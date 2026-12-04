@@ -48,10 +48,11 @@ async function readRunExecutionState(
       ).catch(() => undefined)) as ChildRunState | undefined;
       if (state?.runtime)
         return { readable: true, state: state.runtime.executionState };
+      return { readable: false };
     }
     const file = JSON.parse(
       await fs.promises.readFile(
-        WorkflowPaths.runAddressFilePath(stateRoot, address),
+        WorkflowPaths.runStatePath(stateRoot, address),
         "utf8"
       )
     ) as WorkingFile;

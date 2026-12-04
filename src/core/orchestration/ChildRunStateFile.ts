@@ -1,5 +1,4 @@
 import * as fs from "fs/promises";
-import * as path from "path";
 import type { WorkingFile } from "../../types/CtrlYokeTypes";
 import {
   INITIAL_TIMELINE_REVISION,
@@ -17,10 +16,7 @@ import {
 } from "../../utils/PersistedSchemaGuard";
 import { runDefinitionHashOf } from "../../utils/RunDefinitionAnchor";
 import { runStateWriteOptions } from "../../utils/RunStateWrites";
-import {
-  CHILD_RUN_STATE_FILE_NAME,
-  childRunStatePathForWorkingFile,
-} from "../../utils/WorkflowPaths";
+import { childRunStatePathForWorkingFile } from "../../utils/WorkflowPaths";
 import { visitInlineDefinitionBoundaries } from "../../utils/InlineWorkflowDefinitionWalker";
 import { splitChildRun } from "../ChildDefinitionBuilder";
 
@@ -156,11 +152,9 @@ export async function joinedChildStatePathForWrite(
   workingFilePath: string
 ): Promise<string | undefined> {
   const statePath = await joinedChildStatePath(workingFilePath);
-  if (
-    !statePath &&
-    path.basename(workingFilePath) === CHILD_RUN_STATE_FILE_NAME
-  )
-    throw new ChildRunStateMissingError(workingFilePath);
+  const childStatePath = childRunStatePathForWorkingFile(workingFilePath);
+  if (!statePath && childStatePath)
+    throw new ChildRunStateMissingError(childStatePath);
   return statePath;
 }
 

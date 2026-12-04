@@ -575,10 +575,7 @@ export class RunViewPublisher implements RunLifecycleViewPort {
     const address = requireLineageViewAddress(viewAddress);
     return address.kind === WORKFLOW_VIEW_ADDRESS_KIND.DRAFT
       ? WorkflowPaths.draftFilePath(workspaceRoot, address.workflowKey)
-      : WorkflowPaths.runAddressFilePath(
-          workspaceRoot,
-          runAddressOfView(address)
-        );
+      : WorkflowPaths.runStatePath(workspaceRoot, runAddressOfView(address));
   }
 
   private resolveAddressDirectory(
@@ -1028,20 +1025,14 @@ export class RunViewPublisher implements RunLifecycleViewPort {
     const startTime = Date.now();
     const addressLabel = `${describeViewAddress(address)}`;
     const logPrefix = `[readAddressedRunView] ${logContext} address=${addressLabel}`;
-    // A joined child shows the root's integrity verdict (design §5.6): its
-    // definition is the root run file's, and it has no file of its own.
-    const joinedShown =
-      shownRun !== undefined &&
-      (await ChildRunStore.isJoined(workspaceRoot, shownRun).catch(
-        () => false
-      ));
+    // A child shows the root's integrity verdict (design §5.6): a joined
+    // child's definition is the root run file's, and a legacy child (§8) is
+    // display-only, so its own copy is never verified or acted on.
     const filePath = shownRun
-      ? joinedShown
-        ? WorkflowPaths.runAddressFilePath(workspaceRoot, {
-            workflowKey: shownRun.workflowKey,
-            runRef: shownRun.runRef,
-          })
-        : WorkflowPaths.runAddressFilePath(workspaceRoot, shownRun)
+      ? WorkflowPaths.runStatePath(workspaceRoot, {
+          workflowKey: shownRun.workflowKey,
+          runRef: shownRun.runRef,
+        })
       : this.resolveAddressFilePath(workspaceRoot, address);
     const workingFile = stripLegacyWorkingFileLineageMetadata(
       shownRun

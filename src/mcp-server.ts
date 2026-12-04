@@ -144,7 +144,6 @@ import {
   resolveChildSegmentStep,
 } from "./utils/ChildRunAddress";
 import { childRunAddressOf } from "./core/orchestration/SubWorkflowSettlements";
-import { ownExecutionOf } from "./core/orchestration/ChildRunDirectAction";
 import { ChildRunStore } from "./core/orchestration/ChildRunStore";
 import { isLiveDescendant } from "./core/orchestration/ActiveDescendantScanner";
 import {
@@ -1826,7 +1825,7 @@ export class CtrlYokeMCPServer {
       try {
         const root = JSON.parse(
           await fs.readFile(
-            WorkflowPaths.runAddressFilePath(this.workspaceRoot, rootAddress),
+            WorkflowPaths.runStatePath(this.workspaceRoot, rootAddress),
             "utf8"
           )
         ) as WorkingFile;
@@ -3132,7 +3131,7 @@ export class CtrlYokeMCPServer {
       );
     }
     // The attached run is the one child run allowed to extend its own queue.
-    return address.child ? ownExecutionOf(address) : address;
+    return address;
   }
 
   /**
@@ -3158,23 +3157,12 @@ export class CtrlYokeMCPServer {
    * What a tool reports as `workingFile`.
    */
   private async runFilePathOf(address: RunAddress): Promise<string> {
-    if (address.child) {
-      try {
-        if (
-          await ChildRunStore.isJoined(
-            this.workspaceRoot,
-            address as ChildRunAddress
-          )
+    return address.child
+      ? ChildRunStore.displayFilePathOf(
+          this.workspaceRoot,
+          address as ChildRunAddress
         )
-          return WorkflowPaths.childRunStatePath(
-            this.workspaceRoot,
-            address as ChildRunAddress
-          );
-      } catch {
-        // An unreadable level is classified as self-contained, as the store does.
-      }
-    }
-    return WorkflowPaths.runAddressFilePath(this.workspaceRoot, address);
+      : WorkflowPaths.runStatePath(this.workspaceRoot, address);
   }
 
   /** A selected descendant may execute in a different checkout from its caller. */

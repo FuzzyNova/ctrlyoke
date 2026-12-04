@@ -6,6 +6,7 @@ import {
   EXECUTION_STATES,
   PROMPT_TERMINAL_STATUS,
   RUNNER_IDS,
+  type ExecutionState,
 } from "../../types/DashboardConstants";
 import { WorkflowLockManager } from "../../utils/WorkflowLockManager";
 import { readWorkflowLock } from "../../utils/WorkflowLockInspector";
@@ -1316,24 +1317,25 @@ suite("WorkflowLockManager executing children", () => {
       steps: [runningStep],
       _runtime: { currentIndex: 0, executionState },
     });
-    const activeChild = path.join(
-      WorkflowPaths.childRunDir(workspaceRoot, workflowKey, runRef, pathA),
-      WorkflowPaths.WORKING_FILE_NAME
-    );
-    const nestedChild = path.join(
-      WorkflowPaths.childRunDir(workspaceRoot, workflowKey, runRef, pathB),
-      WorkflowPaths.WORKING_FILE_NAME
-    );
-    const pausedChild = path.join(
-      WorkflowPaths.childRunDir(workspaceRoot, workflowKey, runRef, [
-        { segment: "step-paused", attempt: 1 },
-      ]),
-      WorkflowPaths.WORKING_FILE_NAME
-    );
     await writeTrustedRunFile(rootRun, run(EXECUTION_STATES.RUNNING));
-    await writeTrustedRunFile(activeChild, run(EXECUTION_STATES.RUNNING));
-    await writeTrustedRunFile(nestedChild, run(EXECUTION_STATES.RUNNING));
-    await writeTrustedRunFile(pausedChild, run(EXECUTION_STATES.PAUSED));
+    const activeChild = await writeChildState(pathA, EXECUTION_STATES.RUNNING);
+    const nestedChild = await writeChildState(pathB, EXECUTION_STATES.RUNNING);
+    const pausedChild = await writeChildState(
+      [{ segment: "step-paused", attempt: 1 }],
+      EXECUTION_STATES.PAUSED
+    );
+    // A legacy self-contained child (design §8) is display-only: a stale
+    // RUNNING copy is neither settled nor reported.
+    const legacyChild = (
+      await writeChildRunFixture({
+        stateRoot: workspaceRoot,
+        workflowKey,
+        runRef,
+        child: [{ segment: "step-legacy", attempt: 1 }],
+        state: EXECUTION_STATES.RUNNING,
+        runFileOnly: true,
+      })
+    ).runFilePath;
     assert.ok(rootDir);
 
     // A dead owner (pid 999999) with a stale heartbeat holds the tree.
@@ -1362,9 +1364,9 @@ suite("WorkflowLockManager executing children", () => {
       workspaceRoot,
       [workflowKey]
     );
-    const state = async (file: string) =>
-      JSON.parse(await fs.readFile(file, "utf8"))._runtime.executionState;
+    const state = executionStateOf;
     assert.strictEqual(await state(rootRun), EXECUTION_STATES.STOPPED);
+    assert.strictEqual(await state(legacyChild), EXECUTION_STATES.RUNNING);
     assert.strictEqual(await state(activeChild), EXECUTION_STATES.STOPPED);
     assert.strictEqual(await state(nestedChild), EXECUTION_STATES.STOPPED);
     assert.strictEqual(await state(pausedChild), EXECUTION_STATES.PAUSED);
@@ -1378,8 +1380,43 @@ suite("WorkflowLockManager executing children", () => {
     );
     // The in-flight child step was settled, not left claimable.
     const settled = JSON.parse(await fs.readFile(activeChild, "utf8"));
-    assert.ok(settled.steps[0]._runtime.completedAt !== undefined);
+    assert.ok(settled.stepRuntime.s1.completedAt !== undefined);
   });
+
+  /** A run file's `_runtime` or a joined child's `run.json` runtime. */
+  const executionStateOf = async (file: string) => {
+    const parsed = JSON.parse(await fs.readFile(file, "utf8"));
+    return (parsed._runtime ?? parsed.runtime).executionState;
+  };
+
+  /** A joined child's `run.json` with one in-flight step (`s1`). */
+  async function writeChildState(
+    child: ChildRunPath,
+    executionState: ExecutionState
+  ): Promise<string> {
+    const statePath = WorkflowPaths.childRunStatePath(
+      workspaceRoot,
+      WorkflowPaths.childAddressOf({ workflowKey, runRef }, child)
+    );
+    await fs.mkdir(path.dirname(statePath), { recursive: true });
+    await fs.writeFile(
+      statePath,
+      JSON.stringify(
+        splitChildRun(
+          {
+            steps: [
+              { prompt: "in flight", _runtime: { stepId: "s1", startedAt: 1 } },
+            ],
+            startedAt: 1,
+            definitionRevision: 1,
+            _runtime: { currentIndex: 0, executionState },
+          },
+          "hash"
+        )
+      )
+    );
+    return statePath;
+  }
 
   /**
    * A direct continue's tree (design §7.2): an idle root, one running child
@@ -1399,22 +1436,11 @@ suite("WorkflowLockManager executing children", () => {
       steps: [{ prompt: "root" }],
       _runtime: { currentIndex: 1, executionState: EXECUTION_STATES.COMPLETED },
     });
-    const running = await writeChildRunFixture({
-      stateRoot: workspaceRoot,
-      workflowKey,
-      runRef,
-      child: pathA,
-      state: EXECUTION_STATES.RUNNING,
-      runFileOnly: true,
-    });
-    const paused = await writeChildRunFixture({
-      stateRoot: workspaceRoot,
-      workflowKey,
-      runRef,
-      child: [{ segment: "step-paused", attempt: 1 }],
-      state: EXECUTION_STATES.PAUSED,
-      runFileOnly: true,
-    });
+    const runningChild = await writeChildState(pathA, EXECUTION_STATES.RUNNING);
+    const pausedChild = await writeChildState(
+      [{ segment: "step-paused", attempt: 1 }],
+      EXECUTION_STATES.PAUSED
+    );
     const lockPath = WorkflowLockManager.getLockPath(
       workspaceRoot,
       workflowKey
@@ -1436,13 +1462,10 @@ suite("WorkflowLockManager executing children", () => {
     );
     return {
       rootRun,
-      runningChild: running.runFilePath,
-      pausedChild: paused.runFilePath,
+      runningChild,
+      pausedChild,
     };
   }
-
-  const executionStateOf = async (file: string) =>
-    JSON.parse(await fs.readFile(file, "utf8"))._runtime.executionState;
 
   test("stale reclaim stops a dead direct continue's children although its root is idle", async () => {
     const tree = await writeDirectContinueTree({

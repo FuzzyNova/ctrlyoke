@@ -22,6 +22,7 @@ import { clearRunSummaryCache } from "../../core/orchestration/RunSummaryCache";
 import {
   EXECUTION_PHASES,
   EXECUTION_STATES,
+  type ExecutionState,
   CLI_EVENT_TYPES,
   FINAL_STEP_PHASES,
   GUARDRAIL_STOP_CODES,
@@ -48,7 +49,6 @@ import type {
 } from "../../types/OutputHistoryTypes";
 import type { CliEvent } from "../../types/CliOutputTypes";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
-import { writeTrustedRunFile } from "../helpers/trustedRunFile";
 import { writeChildRunFixture } from "../helpers/childRunTree";
 import type {
   RunRef,
@@ -2068,13 +2068,20 @@ suite("OutputHistoryManager timeline-backed storage", () => {
       3,
       3_000
     );
-    const childState = async (runRef: RunRef, segment: string, state: string) =>
-      writeTrustedRunFile(
-        WorkflowPaths.childRunFilePath(tempWorkspace, workflowKey, runRef, [
-          { segment, attempt: 1 },
-        ]),
-        { steps: [], _runtime: { executionState: state } }
-      );
+    const childState = async (
+      runRef: RunRef,
+      segment: string,
+      state: ExecutionState
+    ) =>
+      writeChildRunFixture({
+        stateRoot: tempWorkspace,
+        workflowKey,
+        runRef,
+        child: [{ segment, attempt: 1 }],
+        state,
+        runFileOnly: true,
+        stateOnly: true,
+      });
     await childState(pausedParent, "step-a", EXECUTION_STATES.COMPLETED);
     await childState(pausedParent, "step-b", EXECUTION_STATES.PAUSED);
     await childState(settledParent, "step-a", EXECUTION_STATES.COMPLETED);
@@ -2133,6 +2140,7 @@ suite("OutputHistoryManager timeline-backed storage", () => {
           child: path,
           state,
           commands: ["retention tree"],
+          stateOnly: true,
         })
       );
     }
@@ -2154,7 +2162,7 @@ suite("OutputHistoryManager timeline-backed storage", () => {
     for (const anchor of settledAnchors) {
       await assert.rejects(() => fs.access(anchor as string), /ENOENT/);
     }
-    await fs.access(written[3].runFilePath);
+    await fs.access(written[3].statePath);
   });
 
   test("finite retention skips an old in-flight source or append target instead of retargeting it", async () => {

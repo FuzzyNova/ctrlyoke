@@ -1,10 +1,6 @@
 import * as fs from "fs";
 import * as path from "path";
-import type {
-  RunRef,
-  WorkflowKey,
-  WorkingFile,
-} from "../../types/CtrlYokeTypes";
+import type { RunRef, WorkflowKey } from "../../types/CtrlYokeTypes";
 import {
   ACTIVE_EXECUTION_STATES,
   EXECUTION_STATES,
@@ -14,13 +10,9 @@ import {
   TIMELINE_STORAGE_FILES,
   type WorkflowTimelineEventDraft,
 } from "../../types/WorkflowTimelineTypes";
-import {
-  launchContextHashFor,
-  writeAnchoredRunDefinition,
-} from "../../utils/RunDefinitionAnchor";
+import { writeChildLaunchAnchor } from "../../utils/RunDefinitionAnchor";
 import { childRunRelativeDir } from "../../utils/ChildRunAddress";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
-import { WorkingFileManager } from "../WorkingFileManager";
 import { writeChildRunStateFile } from "./ChildRunStateFile";
 import type { ChildRunState } from "../../types/SubWorkflowTypes";
 import {
@@ -86,41 +78,25 @@ async function importChild(
 ): Promise<void> {
   const address = WorkflowPaths.childAddressOf(input.root, child.path);
   const dir = path.join(input.stagingRunDir, childRunRelativeDir(child.path));
-  const runFilePath = WorkflowPaths.runAddressFilePath(
-    input.workspaceRoot,
-    address
-  );
   // A joined child restores its `run.json` and no definition: that is the
   // imported root's wrapper (design §3.7). It still anchors its launch context
   // at its final path, vouching for `definitionInputs`, over an empty
   // definition: there is no file of its own to verify.
-  const joinedState = child.state
-    ? normalizeChildState(child.state)
-    : undefined;
-  const runFile: WorkingFile = joinedState
-    ? { steps: [], startedAt: joinedState.startedAt, definitionRevision: 1 }
-    : normalizeChildRunFile(child.runFile!);
-  const state =
-    (joinedState ? joinedState.runtime : runFile._runtime)?.executionState ??
-    EXECUTION_STATES.STOPPED;
+  const joinedState = normalizeChildState(child.state);
+  const state = joinedState.runtime.executionState ?? EXECUTION_STATES.STOPPED;
   const { launchContext } = child.runManifest;
 
-  await writeAnchoredRunDefinition(
-    runFilePath,
-    runFile,
+  await writeChildLaunchAnchor(
+    input.workspaceRoot,
+    address,
+    launchContext,
     async () => {
       await fs.promises.mkdir(dir, { recursive: true });
-      if (joinedState) {
-        await writeChildRunStateFile(
-          path.join(dir, WorkflowPaths.CHILD_RUN_STATE_FILE_NAME),
-          joinedState
-        );
-      } else {
-        await WorkingFileManager.writeWorkingFileAtomic(
-          path.join(dir, WorkflowPaths.WORKING_FILE_NAME),
-          runFile
-        );
-      }
+
+      await writeChildRunStateFile(
+        path.join(dir, WorkflowPaths.CHILD_RUN_STATE_FILE_NAME),
+        joinedState
+      );
       const manifestPath = await recorder.initializeRunAt(
         dir,
         input.root.workflowKey,
@@ -162,15 +138,11 @@ async function importChild(
           "utf8"
         );
       }
-    },
-    {
-      overwriteChangedDefinition: true,
-      launchContextHash: launchContextHashFor(launchContext),
     }
   );
 }
 
-/** A joined child's imported state, settled as {@link normalizeChildRunFile} settles a file. */
+/** A joined child's imported state, settled without restoring its original worktree. */
 function normalizeChildState(state: ChildRunState): ChildRunState {
   const runtime = { ...state.runtime } as ChildRunState["runtime"];
   delete runtime.worktree;
@@ -184,24 +156,6 @@ function normalizeChildState(state: ChildRunState): ChildRunState {
     runtime.executionState = EXECUTION_STATES.STOPPED;
   }
   return { ...state, runtime };
-}
-
-/** An imported child is settled and never resumes a worktree it did not create. */
-function normalizeChildRunFile(file: WorkingFile): WorkingFile {
-  const runtime = { ...(file._runtime ?? {}) } as NonNullable<
-    WorkingFile["_runtime"]
-  >;
-  delete runtime.worktree;
-  delete runtime.stopReason;
-  delete runtime.worktreeNotice;
-  delete runtime.pendingRewind;
-  if (
-    !runtime.executionState ||
-    ACTIVE_EXECUTION_STATES.has(runtime.executionState)
-  ) {
-    runtime.executionState = EXECUTION_STATES.STOPPED;
-  }
-  return { ...file, _runtime: runtime };
 }
 
 function toDraft(

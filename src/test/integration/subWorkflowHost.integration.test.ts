@@ -37,7 +37,7 @@ import {
   removeTempDir as removeTempDirNow,
 } from "../helpers/tempWorkspace";
 import {
-  assertJoinedChildrenHaveNoCopy,
+  assertNoChildRunCopies,
   readRunFileOfQueuePath,
   assertNoDerivedCopy,
   orphanRootWrapper,
@@ -114,7 +114,6 @@ import {
 import {
   ChildRunDirectActionError,
   directContinuationOf,
-  ownExecutionOf,
   PARENT_RUN_RUNNING_MESSAGE,
   SUB_WORKFLOW_RUNNING_MESSAGE,
 } from "../../core/orchestration/ChildRunDirectAction";
@@ -333,7 +332,7 @@ suite("Sub-workflow host end to end", () => {
   /**
    * Directories a scenario removes, kept until its teardown so every joined
    * child under them is checked for a derived copy it must not have
-   * written first (`assertJoinedChildrenHaveNoCopy`, design §11 17b).
+   * written first (`assertNoChildRunCopies`, design §11 17b).
    */
   const scenarioDirs: string[] = [];
   function removeTempDir(dir: string): void {
@@ -363,7 +362,7 @@ suite("Sub-workflow host end to end", () => {
       if (this.currentTest?.state === "passed" && !exempt) {
         let checked = 0;
         for (const dir of dirs)
-          checked += (await assertJoinedChildrenHaveNoCopy(dir)).checked;
+          checked += (await assertNoChildRunCopies(dir)).checked;
         if (!none)
           assert.ok(
             checked > 0,
@@ -2549,6 +2548,7 @@ suite("Sub-workflow host end to end", () => {
 
   test("an imported self-contained child without launch context cannot read its parent", async () => {
     expectNoJoinedChildren("the imported child predates joined launch records");
+    shadowCheckExemption = "the test writes a legacy child directly";
     const workspace = makeTempDir("ctrlyoke-imported-child-scope-");
     const { createInstance, instances } = makeInstanceFactory(workspace);
     try {
@@ -4941,7 +4941,7 @@ suite("Sub-workflow host end to end", () => {
       const siblingBefore = (await readRunFileAt(workspace, rootAddress))
         .steps?.[1];
       const before = await readRunFileAt(workspace, address);
-      const own = ownExecutionOf(address);
+      const own = address;
 
       // A concurrent runtime flush of the live child, and a top-level append
       // to the running root, contend for the same locks.
@@ -4960,7 +4960,7 @@ suite("Sub-workflow host end to end", () => {
       ]);
       const edited = await RunContinuationService.editStepAtRun(
         workspace,
-        ownExecutionOf(address),
+        address,
         1,
         { updates: { script: touchScript("edited.txt") } },
         appended.definitionRevision,
@@ -5055,7 +5055,7 @@ suite("Sub-workflow host end to end", () => {
       const [childAppend, rootAppend] = await Promise.allSettled([
         RunContinuationService.appendStepsToRun(
           workspace,
-          ownExecutionOf(address),
+          address,
           [{ type: "script", script: touchScript("child-tail.txt") }],
           childRevision,
           100,
@@ -5143,7 +5143,7 @@ suite("Sub-workflow host end to end", () => {
       await assert.rejects(
         RunContinuationService.editStepAtRun(
           workspace,
-          ownExecutionOf(address),
+          address,
           0,
           { updates: { script: touchScript("rewritten.txt") } },
           revision,
@@ -5155,7 +5155,7 @@ suite("Sub-workflow host end to end", () => {
       await assert.rejects(
         RunContinuationService.appendStepsToRun(
           workspace,
-          ownExecutionOf(address),
+          address,
           [{ type: "script", script: touchScript("stale.txt") }],
           revision + 5,
           100,
@@ -5193,7 +5193,7 @@ suite("Sub-workflow host end to end", () => {
         await assert.rejects(
           RunContinuationService.appendStepsToRun(
             workspace,
-            ownExecutionOf(address),
+            address,
             [{ type: "script", script: touchScript("newer.txt") }],
             (await readRunFileAt(workspace, address)).definitionRevision ?? 1,
             100,
@@ -5426,7 +5426,7 @@ suite("Sub-workflow host end to end", () => {
       const joined =
         await RunContinuationService.appendStepsToActiveParallelGroup(
           workspace,
-          ownExecutionOf(address),
+          address,
           [{ type: "script", script: touchScript("lane.txt") }],
           before.definitionRevision ?? 1,
           100
@@ -5522,7 +5522,7 @@ suite("Sub-workflow host end to end", () => {
         );
         await RunContinuationService.appendStepsToRun(
           workspace,
-          ownExecutionOf(address),
+          address,
           [{ type: "script", script: appendTail }],
           (await readRunFileAt(workspace, address)).definitionRevision ?? 1,
           100,
@@ -5659,7 +5659,7 @@ suite("Sub-workflow host end to end", () => {
 
       await RunContinuationService.appendStepsToRun(
         workspace,
-        ownExecutionOf(address),
+        address,
         [{ type: "script", script: touchScript("idle-tail.txt") }],
         (await readRunFileAt(workspace, address)).definitionRevision ?? 1,
         100
@@ -5770,7 +5770,7 @@ suite("Sub-workflow host end to end", () => {
 
       const removed = await RunContinuationService.removeStepsAtRun(
         workspace,
-        ownExecutionOf(address),
+        address,
         [1],
         (await readRunFileAt(workspace, address)).definitionRevision ?? 1,
         undefined,
@@ -5778,7 +5778,7 @@ suite("Sub-workflow host end to end", () => {
       );
       const reordered = await RunContinuationService.reorderStepsAtRun(
         workspace,
-        ownExecutionOf(address),
+        address,
         [2, 1],
         removed.definitionRevision,
         undefined,
@@ -5883,7 +5883,7 @@ suite("Sub-workflow host end to end", () => {
 
       const removed = await RunContinuationService.removeStepsAtRun(
         workspace,
-        ownExecutionOf(address),
+        address,
         [2],
         (await readRunFileAt(workspace, address)).definitionRevision ?? 1
       );
@@ -5893,7 +5893,7 @@ suite("Sub-workflow host end to end", () => {
       assert.deepStrictEqual(order, [2, 1]);
       await RunContinuationService.reorderStepsAtRun(
         workspace,
-        ownExecutionOf(address),
+        address,
         order,
         removed.definitionRevision
       );
@@ -6110,7 +6110,7 @@ suite("Sub-workflow host end to end", () => {
       const reorder = (order: number[]) =>
         RunContinuationService.reorderStepsAtRun(
           workspace,
-          ownExecutionOf(address),
+          address,
           order,
           revision,
           undefined,
@@ -6204,7 +6204,7 @@ suite("Sub-workflow host end to end", () => {
         await execution;
       });
       const rootAddress = rootOf(address);
-      const own = ownExecutionOf(address);
+      const own = address;
       const statePath = path.resolve(
         WorkflowPaths.childRunStatePath(workspace, address)
       );
@@ -6419,7 +6419,7 @@ suite("Sub-workflow host end to end", () => {
     return { parent, address: recordedChildAddress(parent, 0) };
   }
 
-  test("an unreadable launch level refuses own-execution mutation and retries a transient read", async () => {
+  test("an unreadable launch level refuses a direct continuation's mutation with its cause and retries a transient read", async () => {
     const workspace = makeTempDir("ctrlyoke-unreadable-level-");
     const { createInstance, instances } = makeInstanceFactory(workspace);
     const original = TimelineRecorder.prototype.readManifest;
@@ -6448,7 +6448,7 @@ suite("Sub-workflow host end to end", () => {
       await assert.rejects(
         RunContinuationService.appendStepsToRun(
           workspace,
-          ownExecutionOf(address),
+          directContinuationOf(address),
           [{ type: "script", script: "true" }],
           1,
           100,
@@ -6486,7 +6486,7 @@ suite("Sub-workflow host end to end", () => {
       const copyPath = WorkflowPaths.runAddressFilePath(workspace, address);
       const appended = await RunContinuationService.appendStepsToRun(
         workspace,
-        ownExecutionOf(address),
+        address,
         [{ type: "script", script: touchScript("follow-up-done.txt") }],
         (await ChildRunStore.readJoined(workspace, address)).rootRevision,
         100
@@ -6561,7 +6561,7 @@ suite("Sub-workflow host end to end", () => {
       await fs.access(state);
 
       // An append, an edit and a reorder of the pending steps.
-      const own = ownExecutionOf(address);
+      const own = address;
       await RunContinuationService.appendStepsToRun(
         workspace,
         own,
@@ -6824,7 +6824,7 @@ suite("Sub-workflow host end to end", () => {
         .rootRevision;
       await RunContinuationService.appendStepsToRun(
         workspace,
-        ownExecutionOf(address),
+        address,
         [{ type: "script", script: "true" }],
         revision,
         100,
@@ -7295,14 +7295,6 @@ suite("Sub-workflow host end to end", () => {
         };
       }
     );
-    const createDraft =
-      WorkingFileManager.prototype.createSelfContainedChildRunDraft;
-    let staged = 0;
-    WorkingFileManager.prototype.createSelfContainedChildRunDraft =
-      async function (...args) {
-        staged++;
-        return createDraft.apply(this, args);
-      };
     try {
       const { address } = await runInlineChildToCompletion(
         workspace,
@@ -7313,7 +7305,6 @@ suite("Sub-workflow host end to end", () => {
           { type: "script", script: touchScript("second.txt") },
         ]
       );
-      assert.strictEqual(staged, 0, "a joined child stages no draft");
 
       // The attempt: run.json and the manifest with its launch record, and no
       // derived `workflow.ctrlyoke.json` (17b).
@@ -7373,8 +7364,6 @@ suite("Sub-workflow host end to end", () => {
       );
       assert.strictEqual(Object.keys(state.stepRuntime).length, 2);
     } finally {
-      WorkingFileManager.prototype.createSelfContainedChildRunDraft =
-        createDraft;
       await disposeAll(instances, workspace);
     }
   });
@@ -7561,7 +7550,6 @@ suite("Sub-workflow host end to end", () => {
       });
       const run = await ChildRunStore.readJoined(workspace, legacy);
       assert.strictEqual(run.legacy, true);
-      assert.strictEqual(run.selfContained, true);
       assert.strictEqual(
         (run.workingFile.steps?.[0] as { prompt?: string }).prompt,
         "child step 1"
@@ -7570,7 +7558,7 @@ suite("Sub-workflow host end to end", () => {
       await assert.rejects(
         RunContinuationService.appendStepsToRun(
           workspace,
-          ownExecutionOf(legacy),
+          legacy,
           [{ type: "script", script: touchScript("never.txt") }],
           run.workingFile.definitionRevision ?? 1,
           100,
@@ -7579,17 +7567,124 @@ suite("Sub-workflow host end to end", () => {
         ),
         /read-only/
       );
-      // The engine still loads it as the plain file it is.
+      // Execution loads refuse legacy definitions too.
       const queue = new PromptQueue();
       queue.setWorkingFileWorkspaceRoot(workspace);
-      const loaded = await queue.readWorkingFile(
-        WorkflowPaths.runAddressFilePath(workspace, legacy)
-      );
-      assert.strictEqual(
-        (loaded.steps?.[0] as { prompt?: string }).prompt,
-        "child step 1"
+      await assert.rejects(
+        queue.readWorkingFile(
+          WorkflowPaths.runAddressFilePath(workspace, legacy)
+        ),
+        ChildRunDirectActionError
       );
     } finally {
+      await disposeAll(instances, workspace);
+    }
+  });
+
+  test("a legacy file child displays, refuses continue and edits, and D6 relaunches it as a joined attempt with a snapshot (design §8)", async () => {
+    shadowCheckExemption = "the test writes a legacy child directly";
+    const workspace = makeTempDir("ctrlyoke-legacy-file-child-");
+    const { createInstance, instances } = makeInstanceFactory(workspace);
+    try {
+      const { parent, child } = await stopParentMidTwoStepChild(
+        workspace,
+        createInstance,
+        instances
+      );
+      await Promise.all(
+        instances.map((instance) =>
+          instance.outputHistoryManager.flushPendingIndexRefresh()
+        )
+      );
+      // Replace the joined attempt with the phase 2 layout: a self-contained
+      // copy, no `run.json`, no `definitionInputs`.
+      await fs.rm(WorkflowPaths.runAddressDir(workspace, child), {
+        recursive: true,
+        force: true,
+      });
+      await writeChildRunFixture({
+        stateRoot: workspace,
+        workflowKey: child.workflowKey,
+        runRef: child.runRef,
+        child: child.child,
+        state: EXECUTION_STATES.STOPPED,
+        launchContext: { sourceDefinitionPath: "child.ctrlyoke.json" },
+      });
+
+      // Displays from its own copy.
+      const run = await ChildRunStore.readJoined(workspace, child);
+      assert.strictEqual(run.legacy, true);
+      assert.strictEqual(
+        (
+          (await ChildRunStore.readRunFileForDisplay(workspace, child))
+            .steps?.[0] as { prompt?: string }
+        ).prompt,
+        "child step 1"
+      );
+      // Refuses continue and edits with one typed error.
+      const readOnly = (error: unknown) =>
+        error instanceof ChildRunDirectActionError &&
+        /read-only/.test(error.message);
+      await assert.rejects(
+        RunContinuationService.validateContinuationTarget(
+          workspace,
+          directContinuationOf(child),
+          undefined,
+          RUN_CONTINUATION_ACTIONS.CONTINUE
+        ),
+        readOnly
+      );
+      await assert.rejects(
+        RunContinuationService.editStepAtRun(
+          workspace,
+          child,
+          0,
+          { updates: { prompt: "edited" } },
+          run.rootRevision
+        ),
+        readOnly
+      );
+      const direct = createInstance();
+      instances.push(direct);
+      await assert.rejects(
+        direct.continueChildRunDirectly(child, run.rootRevision),
+        readOnly
+      );
+
+      // D6: continuing the parent launches a new joined attempt, which
+      // records the file's snapshot in the root run file.
+      await fs.writeFile(path.join(workspace, "sentinel"), "go");
+      await withoutStopFallback(() => continueParent(parent));
+      assert.strictEqual(
+        parent.promptQueue.getState().status,
+        EXECUTION_STATES.COMPLETED,
+        JSON.stringify(parent.promptQueue.getState().results)
+      );
+      const relaunched = recordedChildAddress(parent, 0);
+      assert.strictEqual(relaunched.child[0].attempt, 2);
+      assert.strictEqual(
+        (await ChildRunStore.readJoined(workspace, relaunched)).trusted,
+        true
+      );
+      await assertNoDerivedCopy(
+        WorkflowPaths.runAddressDir(workspace, relaunched)
+      );
+      const wrapper = (await readRunFileAt(workspace, rootOf(child)))
+        .steps?.[0];
+      assert.ok(wrapper?.type === STEP_TYPES.WORKFLOW);
+      assert.strictEqual(
+        wrapper.resolvedWorkflow?.sourcePath,
+        path.join(workspace, "child.ctrlyoke.json")
+      );
+      // The legacy attempt stays as it was.
+      assert.strictEqual(
+        (await ChildRunStore.readJoined(workspace, child)).legacy,
+        true
+      );
+    } finally {
+      await fs
+        .writeFile(path.join(workspace, "sentinel"), "go")
+        .catch(() => {});
       await disposeAll(instances, workspace);
     }
   });
@@ -9172,7 +9267,7 @@ suite("Sub-workflow host end to end", () => {
   ): Promise<number> {
     const appended = await RunContinuationService.appendStepsToRun(
       workspace,
-      ownExecutionOf(address),
+      address,
       [{ type: "script", script: HELD_FOLLOW_UP_SCRIPT }, ...after],
       (await readRunFileAt(workspace, address)).definitionRevision ?? 1,
       100
@@ -9388,7 +9483,7 @@ suite("Sub-workflow host end to end", () => {
       assert.ok(executionRoot);
       const appended = await RunContinuationService.appendStepsToRun(
         workspace,
-        ownExecutionOf(address),
+        address,
         [{ type: "script", script: touchScript("follow-up") }],
         joined.rootRevision,
         100
@@ -9706,7 +9801,7 @@ suite("Sub-workflow host end to end", () => {
       );
       const appended = await RunContinuationService.appendStepsToRun(
         workspace,
-        ownExecutionOf(address),
+        address,
         [{ type: "script", script: "true" }],
         (await readRunFileAt(workspace, address)).definitionRevision ?? 1,
         100
@@ -9748,6 +9843,8 @@ suite("Sub-workflow host end to end", () => {
     expectNoJoinedChildren(
       "its child's manifest is deliberately unreadable, so the child cannot be classified"
     );
+    shadowCheckExemption =
+      "its child's manifest is deliberately unreadable, so its launch chain cannot be read";
     const workspace = makeTempDir("ctrlyoke-child-bad-manifest-");
     const { createInstance, instances } = makeInstanceFactory(workspace);
     try {
@@ -9798,7 +9895,7 @@ suite("Sub-workflow host end to end", () => {
       await assert.rejects(
         RunContinuationService.appendStepsToRun(
           workspace,
-          ownExecutionOf(address),
+          address,
           [{ type: "script", script: "true" }],
           revision + 1,
           100
@@ -9876,7 +9973,7 @@ suite("Sub-workflow host end to end", () => {
         (await readRunFileAt(workspace, address)).definitionRevision ?? 1;
       const appended = await RunContinuationService.appendStepsToRun(
         workspace,
-        ownExecutionOf(address),
+        address,
         [{ type: "script", script: touchScript("nested.txt") }],
         revision,
         100
@@ -9892,7 +9989,7 @@ suite("Sub-workflow host end to end", () => {
       ]);
       await RunContinuationService.removeStepsAtRun(
         workspace,
-        ownExecutionOf(address),
+        address,
         [1],
         appended.definitionRevision
       );
@@ -9919,7 +10016,7 @@ suite("Sub-workflow host end to end", () => {
       );
       const appended = await RunContinuationService.appendStepsToRun(
         workspace,
-        ownExecutionOf(address),
+        address,
         [{ type: "script", script: touchScript("appended.txt") }],
         (await readRunFileAt(workspace, address)).definitionRevision ?? 1,
         100
@@ -10044,7 +10141,7 @@ suite("Sub-workflow host end to end", () => {
       );
       const appended = await RunContinuationService.appendStepsToRun(
         workspace,
-        ownExecutionOf(address),
+        address,
         [
           { type: "script", script: HELD_FOLLOW_UP_SCRIPT },
           { type: "script", script: touchScript("tail.txt") },

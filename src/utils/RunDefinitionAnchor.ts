@@ -609,8 +609,6 @@ async function anchorUnrecordedHistory(runsRoot: string): Promise<number> {
       if (!entry.isDirectory()) continue;
       const runDir = path.join(lineageDir, entry.name);
       const dirs = [runDir];
-      for await (const child of WorkflowPaths.listChildRunDirs(runDir))
-        dirs.push(child.dir);
       for (const dir of dirs) {
         const workingFilePath = path.join(dir, WorkflowPaths.WORKING_FILE_NAME);
         const anchorPath = definitionAnchorPath(workingFilePath);
@@ -999,4 +997,22 @@ export async function removeChildRunDefinitionAnchors(
     recursive: true,
     force: true,
   });
+}
+
+/** Anchor a joined launch's identity without writing a child definition file. */
+export async function writeChildLaunchAnchor(
+  stateRoot: string,
+  address: ChildRunAddress,
+  launchContext: ChildRunLaunchContext | undefined,
+  publish: () => Promise<void>
+): Promise<void> {
+  await writeAnchoredRunDefinition(
+    WorkflowPaths.runAddressFilePath(stateRoot, address),
+    {} as WorkingFile,
+    publish,
+    {
+      overwriteChangedDefinition: true,
+      launchContextHash: launchContextHashFor(launchContext),
+    }
+  );
 }

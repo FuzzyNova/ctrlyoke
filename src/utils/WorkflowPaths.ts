@@ -901,6 +901,13 @@ export function runAddressFilePath(root: string, address: RunAddress): string {
     ? childRunFilePath(root, address.workflowKey, address.runRef, address.child)
     : runFilePath(root, address.workflowKey, address.runRef);
 }
+/** The writable state of a run: a root working file or a child's runtime. */
+export function runStatePath(root: string, address: RunAddress): string {
+  return address.child
+    ? childRunStatePath(root, address as ChildRunAddress)
+    : runFilePath(root, address.workflowKey, address.runRef);
+}
+
 /** A child run's `run.json` (its execution state when it is joined). */
 export function childRunStatePath(
   root: string,

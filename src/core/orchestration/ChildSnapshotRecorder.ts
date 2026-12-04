@@ -89,7 +89,7 @@ async function parentWrapperPath(
   const refusal =
     "Cannot record snapshot: parent launch chain is not trusted and joined";
   const launches = await readJoinedLaunches(stateRoot, parent, {
-    selfContained: refusal,
+    legacy: refusal,
     rejected: () => refusal,
     missingLaunch: refusal,
   });
@@ -162,7 +162,7 @@ export class ChildSnapshotRecorder {
       workflowKey: parent.workflowKey,
       runRef: parent.runRef,
     };
-    const rootPath = WorkflowPaths.runAddressFilePath(stateRoot, root);
+    const rootPath = WorkflowPaths.runStatePath(stateRoot, root);
     const operation = async () => {
       const { rootFile: before } = await readRootDefinitionForChildWrite(
         stateRoot,

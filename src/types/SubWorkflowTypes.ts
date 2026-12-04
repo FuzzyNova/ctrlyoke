@@ -39,11 +39,11 @@ export interface FileSubWorkflowSource extends SubWorkflowSourceBase {
   readonly definition?: never;
 }
 
-/** Inline launches carry their materialized definition, including legacy parents. */
+/** Inline launches carry their seed and materialized definition. */
 export interface InlineSubWorkflowSource extends SubWorkflowSourceBase {
   readonly kind: typeof SUB_WORKFLOW_SOURCE_KINDS.INLINE;
   readonly definition: PromptFile;
-  readonly definitionSeed?: ChildDefinitionSeed;
+  readonly definitionSeed: ChildDefinitionSeed;
 }
 
 /** Host boundary used by the shared workflow executor to launch child runs. */

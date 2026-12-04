@@ -7,59 +7,20 @@ import type { ChildRunAddress, RunAddress } from "../../types/SubWorkflowTypes";
 import { isChildRunAddress } from "../../types/SubWorkflowTypes";
 
 /**
- * A direct action (continue, append, edit, remove, reorder, Re-run) aimed at a
- * self-contained child run. Joined definition mutations are checked by
- * RunContinuationService and committed through ChildDefinitionTransaction;
- * other child actions still require the execution origins below.
+ * A direct action (continue, append, edit, remove, reorder, Re-run) a child run
+ * does not admit: any action on a legacy self-contained child (design §8), and
+ * any but a host's direct continue on a child address. Joined definition
+ * mutations are checked by RunContinuationService and committed through
+ * ChildDefinitionTransaction.
  */
 export class ChildRunDirectActionError extends Error {
-  constructor(action?: RunContinuationAction) {
+  constructor(action?: RunContinuationAction, reason?: string) {
     super(
-      `Cannot ${action ?? "act on"} a sub-workflow child run directly; continue the parent run instead`
+      reason ??
+        `Cannot ${action ?? "act on"} a sub-workflow child run directly; continue the parent run instead`
     );
     this.name = "ChildRunDirectActionError";
   }
-}
-
-/**
- * A child address whose caller is that child's own execution. Only
- * {@link ownExecutionOf} makes one. The vouching lives in a module-private
- * `WeakSet` of the exact objects it returned, so it is not a field: an
- * address parsed from JSON, one a user, the dashboard or the CLI names, and
- * one derived by spreading an own-execution address (a grandchild's) all
- * lack it and are refused.
- */
-export interface OwnChildRunAddress extends ChildRunAddress {
-  readonly [ownExecutionBrand]: true;
-}
-
-declare const ownExecutionBrand: unique symbol;
-
-const ownExecutionAddresses = new WeakSet<ChildRunAddress>();
-
-/**
- * What a child's own execution may do to its own queue: dynamic extension
- * (append) and editing, which covers remove and reorder. These are the
- * validation actions `RunContinuationService` passes for those operations.
- * It may never `continue` itself (its parent's step owns that, D6) and is
- * never re-run or edited from outside.
- */
-const OWN_EXECUTION_ACTIONS: ReadonlySet<string> = new Set([
-  RUN_CONTINUATION_ACTIONS.APPEND,
-  RUN_CONTINUATION_ACTIONS.EDIT,
-]);
-
-/** Mark a child address as acted on by that child's own execution. */
-export function ownExecutionOf(address: ChildRunAddress): OwnChildRunAddress {
-  const own = { ...address } as OwnChildRunAddress;
-  ownExecutionAddresses.add(own);
-  return own;
-}
-
-function isOwnExecution(
-  address: ChildRunAddress
-): address is OwnChildRunAddress {
-  return ownExecutionAddresses.has(address);
 }
 
 /**
@@ -83,20 +44,33 @@ export function childRunNotContinuableMessage(reason: string): string {
   return `Cannot continue this sub-workflow run directly: ${reason}`;
 }
 
-/** Shared execution eligibility for CLI append/continue and the engine. */
+/** Refuse any action on a legacy self-contained child (design §8). */
+export function assertChildRunNotLegacy(
+  joined: JoinedChildRun,
+  action: RunContinuationAction = RUN_CONTINUATION_ACTIONS.CONTINUE
+): void {
+  if (joined.legacy) {
+    throw new ChildRunDirectActionError(
+      action,
+      `Cannot ${action} this sub-workflow run directly: it was recorded before sub-workflow runs joined their parent run and is read-only`
+    );
+  }
+}
+
+/**
+ * Shared execution and mutation eligibility for CLI append/continue, the
+ * definition transactions and the engine. A legacy self-contained child
+ * (design §8) is display-only: every action on it is refused with one typed
+ * error. An untrusted joined child cannot be continued.
+ */
 export function assertChildRunContinuable(
   joined: JoinedChildRun,
   action: RunContinuationAction = RUN_CONTINUATION_ACTIONS.CONTINUE
 ): void {
-  if (joined.selfContained && !joined.legacy)
-    throw new ChildRunDirectActionError(action);
-  if (joined.legacy || !joined.trusted) {
+  assertChildRunNotLegacy(joined, action);
+  if (!joined.trusted) {
     throw new Error(
-      childRunNotContinuableMessage(
-        joined.legacy
-          ? "it was recorded before sub-workflow runs joined their parent run and is read-only"
-          : (joined.reason ?? "it is not trusted")
-      )
+      childRunNotContinuableMessage(joined.reason ?? "it is not trusted")
     );
   }
 }
@@ -104,9 +78,10 @@ export function assertChildRunContinuable(
 /**
  * A child address a host has decided to continue directly (design §7.2).
  * Only {@link directContinuationOf} makes one, vouched for in a
- * module-private `WeakSet` like {@link OwnChildRunAddress}. It admits continue
- * and the append transaction preceding it; the engine still refuses a self-contained,
- * legacy or untrusted child when it loads the run.
+ * module-private `WeakSet`, so an address parsed from JSON or derived by
+ * spreading is not one. It admits continue and the append transaction
+ * preceding it; the engine still refuses a legacy or untrusted child when it
+ * loads the run.
  */
 export interface DirectChildContinuationAddress extends ChildRunAddress {
   readonly [directContinuationBrand]: true;
@@ -133,8 +108,9 @@ export function isDirectContinuation(
 }
 
 /**
- * Joined definition actions use the transaction. Self-contained children
- * still require their own execution; direct continuation requires a host.
+ * Joined definition actions use the transaction (checked by the caller before
+ * this); any other action on a child address needs a host's direct
+ * continuation.
  */
 export function assertChildRunActionAllowed(
   address: RunAddress,
@@ -149,10 +125,5 @@ export function assertChildRunActionAllowed(
   ) {
     return;
   }
-  if (
-    !isOwnExecution(address) ||
-    (action !== undefined && !OWN_EXECUTION_ACTIONS.has(action))
-  ) {
-    throw new ChildRunDirectActionError(action);
-  }
+  throw new ChildRunDirectActionError(action);
 }

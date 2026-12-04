@@ -25,6 +25,7 @@ import {
   isRunHistoryLocationInitialized,
 } from "../../utils/RunHistoryStoragePolicy";
 import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
+import { ChildRunDirectActionError } from "../../core/orchestration/ChildRunDirectAction";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import {
   EXECUTION_STATES,
@@ -808,47 +809,9 @@ suite("CtrlYokeMCPServer relocated child runs", () => {
     });
   });
 
-  test("append_step from the attached child lands in the child's own run file", async () => {
-    const tree = await createTree();
-    const childPath = tree.childFile([entry("step-a", 1)]);
-    const childFile = JSON.parse(
-      await fs.readFile(childPath, "utf8")
-    ) as WorkingFile;
-    childFile._runtime = {
-      currentIndex: 0,
-      executionState: EXECUTION_STATES.RUNNING,
-    };
-    childFile.steps = [{ prompt: "a1 prompt", _runtime: { stepId: "a1-0" } }];
-    await writeTrustedRunFile(childPath, childFile);
-    const parentBefore = await fs.readFile(tree.runFilePath, "utf8");
-    process.env.CTRLYOKE_WORKING_FILE = childPath;
-
-    const result = responseJson(
-      await newServer().invokeTool("append_step", {
-        steps: [{ prompt: "appended by the child" }],
-        position: "end",
-      })
-    );
-
-    assert.strictEqual(result.success, true);
-    assert.strictEqual(result.workflowKey, tree.workflowKey);
-    assert.strictEqual(result.child, "step-a#1");
-    assert.strictEqual(result.workingFile, childPath);
-    const after = JSON.parse(
-      await fs.readFile(childPath, "utf8")
-    ) as WorkingFile;
-    assert.deepStrictEqual(
-      (after.steps ?? []).map((step) => (step as { prompt?: string }).prompt),
-      ["a1 prompt", "appended by the child"]
-    );
-    assert.strictEqual(
-      await fs.readFile(tree.runFilePath, "utf8"),
-      parentBefore,
-      "the parent run file is untouched"
-    );
-  });
-
-  test("edit_step and remove_step responses from the attached child name its child selector", async () => {
+  test("append_step, edit_step and remove_step from an attached legacy child are refused and write nothing (design §8)", async () => {
+    // Joined children take these mutations (McpServer.test.ts); a
+    // self-contained child recorded before they joined is read-only.
     const tree = await createTree();
     const childPath = tree.childFile([entry("step-a", 1)]);
     const childFile = JSON.parse(
@@ -864,23 +827,38 @@ suite("CtrlYokeMCPServer relocated child runs", () => {
       { prompt: "pending two", _runtime: { stepId: "a1-2" } },
     ];
     await writeTrustedRunFile(childPath, childFile);
+    const childBefore = await fs.readFile(childPath, "utf8");
+    const parentBefore = await fs.readFile(tree.runFilePath, "utf8");
     process.env.CTRLYOKE_WORKING_FILE = childPath;
     const server = newServer();
 
-    const edited = responseJson(
-      await server.invokeTool("edit_step", {
-        index: 1,
-        updates: { prompt: "pending one, edited" },
-      })
+    for (const [tool, args] of [
+      [
+        "append_step",
+        { steps: [{ prompt: "appended by the child" }], position: "end" },
+      ],
+      ["edit_step", { index: 1, updates: { prompt: "pending one, edited" } }],
+      ["remove_step", { index: 2 }],
+    ] as const) {
+      await assert.rejects(
+        server.invokeTool(tool, args),
+        // The MCP server is its own bundle, so its error class is not this
+        // module's: match its name.
+        (error: unknown) =>
+          error instanceof Error &&
+          error.name === ChildRunDirectActionError.name &&
+          /recorded before sub-workflow runs joined their parent run and is read-only/.test(
+            error.message
+          ),
+        tool
+      );
+    }
+    assert.strictEqual(await fs.readFile(childPath, "utf8"), childBefore);
+    assert.strictEqual(
+      await fs.readFile(tree.runFilePath, "utf8"),
+      parentBefore,
+      "the parent run file is untouched"
     );
-    assert.strictEqual(edited.workflowKey, tree.workflowKey);
-    assert.strictEqual(edited.runRef, tree.runRef);
-    assert.strictEqual(edited.child, "step-a#1");
-
-    const removed = responseJson(
-      await server.invokeTool("remove_step", { index: 2 })
-    );
-    assert.strictEqual(removed.child, "step-a#1");
   });
 
   test("responses from a top-level attached run carry no child", async () => {

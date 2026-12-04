@@ -33,7 +33,7 @@ class ParentQueue extends PromptQueue {
   }
 }
 
-suite("self-contained inline child launch", () => {
+suite("joined inline child launch", () => {
   test("materializes from the parent's authored root", async () => {
     const promptQueue = new ParentQueue();
     const runner = new TestableSubWorkflowStepRunner({
@@ -57,7 +57,6 @@ suite("self-contained inline child launch", () => {
         namedWorkspaceRoots: [],
         approvedExternalRoots: [],
       },
-      joinsInlineChildren: false,
       workspaceFolderPath: undefined,
       currentPromptFilePath: undefined,
       historyFilePath: "",
@@ -86,6 +85,6 @@ suite("self-contained inline child launch", () => {
     if (result.source.kind !== "inline") return;
     assert.strictEqual(result.source.definition?.harness, undefined);
     assert.strictEqual(result.source.definition?.model, undefined);
-    assert.strictEqual(result.source.definitionSeed, undefined);
+    assert.ok(result.source.definitionSeed);
   });
 });

@@ -18,7 +18,6 @@ import { isRecord } from "../../utils/JsonTypeGuards";
 import {
   CHILD_RUN_STATE_FILE_NAME,
   listChildRunDirs,
-  WORKING_FILE_NAME,
 } from "../../utils/WorkflowPaths";
 
 type StatusFile = Pick<WorkingFile, "steps" | "finalStep" | "_runtime">;
@@ -27,14 +26,12 @@ export interface ActiveDescendant {
   readonly path: ChildRunPath;
   readonly dir: string;
   readonly executionState: ExecutionState;
-  readonly file?: StatusFile;
   /**
-   * The status came from the child's `run.json` (a joined child, design
-   * §5.2), so `file` carries its runtime only and no steps: a reader that
-   * needs the step count or names joins the child through `ChildRunStore`.
+   * The child's runtime from its `run.json` (design §5.2), with no steps: a
+   * reader that needs the step count or names joins the child through
+   * `ChildRunStore`.
    */
-  readonly joined?: true;
-  readonly parentFile?: StatusFile;
+  readonly file?: StatusFile;
   readonly children?: ActiveDescendant[];
 }
 
@@ -62,29 +59,23 @@ async function readRecord(
 }
 
 /**
- * A child's status record: its `run.json` when it has one (a joined child's
- * runtime lives there and it writes no `workflow.ctrlyoke.json`), its own run file otherwise (a file child).
+ * A child's status record, from its `run.json`. A child without one is a
+ * legacy self-contained child (design §8) or one not yet published: a legacy
+ * child can never run again, so its own run file is never read, and a stale
+ * RUNNING copy cannot block trashing its parent (§7.6).
  */
-async function readStatus(
-  dir: string
-): Promise<{ file?: StatusFile; joined?: true }> {
+async function readStatus(dir: string): Promise<StatusFile | undefined> {
   const state = await readRecord(path.join(dir, CHILD_RUN_STATE_FILE_NAME));
-  if (state && isRecord(state.runtime)) {
-    return {
-      file: { _runtime: state.runtime as unknown as StatusFile["_runtime"] },
-      joined: true,
-    };
-  }
-  return {
-    file: (await readRecord(path.join(dir, WORKING_FILE_NAME))) as
-      StatusFile | undefined,
-  };
+  return state && isRecord(state.runtime)
+    ? { _runtime: state.runtime as unknown as StatusFile["_runtime"] }
+    : undefined;
 }
 
 /** One lazy directory walk; deletion protection additionally consults manifests. */
 async function* scanDescendants(runDir: string, includeManifest: boolean) {
   for await (const child of listChildRunDirs(runDir)) {
-    const { file, joined } = await readStatus(child.dir);
+    const file = await readStatus(child.dir);
+    if (!file) continue;
     const state = file?._runtime?.executionState;
     let executionState =
       state && ACTIVE_EXECUTION_STATES.has(state) ? state : undefined;
@@ -100,7 +91,7 @@ async function* scanDescendants(runDir: string, includeManifest: boolean) {
         executionState = manifestState as ExecutionState;
       }
     }
-    yield { ...child, file, executionState, ...(joined ? { joined } : {}) };
+    yield { ...child, file, executionState };
   }
 }
 
@@ -164,12 +155,7 @@ export async function listActiveDescendants(
   for (const [key, candidate] of [...candidates].sort(
     (a, b) => a[1].path.length - b[1].path.length
   )) {
-    const parentKey = childPathKey(candidate.path.slice(0, -1));
-    const node: ActiveDescendant = {
-      ...candidate,
-      parentFile: files.get(parentKey),
-      children: [],
-    };
+    const node: ActiveDescendant = { ...candidate, children: [] };
     let ancestor = candidate.path.slice(0, -1);
     while (ancestor.length && !nodes.has(childPathKey(ancestor))) {
       ancestor = ancestor.slice(0, -1);

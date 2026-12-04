@@ -89,10 +89,7 @@ export async function editStepCommand(
     const workingFile = target.address.child
       ? await ChildRunStore.readRunFile(context.workspaceRoot, target.address)
       : await WorkingFileManager.readWorkingFileFromDisk(
-          WorkflowPaths.runAddressFilePath(
-            context.workspaceRoot,
-            target.address
-          )
+          WorkflowPaths.runStatePath(context.workspaceRoot, target.address)
         );
     const step = workingFile.steps?.[index];
     if (step && isScriptStep(step)) {

@@ -7,7 +7,12 @@ import { WorkflowLineageRepository } from "../../core/orchestration/WorkflowLine
 import type { AllocatedRun } from "../../core/orchestration/WorkflowLineageRepository";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { writeTrustedRunFile } from "../helpers/trustedRunFile";
-import type { RunRef, WorkflowKey } from "../../types/CtrlYokeTypes";
+import { fileWrapperStep, inlineWrapperStep } from "../helpers/childRunTree";
+import type {
+  RunRef,
+  WorkflowKey,
+  WorkflowStep,
+} from "../../types/CtrlYokeTypes";
 import {
   CURRENT_SCHEMA_VERSIONS,
   NewerSchemaError,
@@ -428,46 +433,63 @@ suite("WorkflowLineageRepository", () => {
       await fs.access(sourceRun.runDir);
     });
 
-    test("rejects deleting a run selected as prior context by a child run file", async () => {
-      const ws = await makeWorkspace("ctrlyoke-lineage-priorcontext-child-");
-      const source = await repository.createLineage(ws, "source", "Source");
-      const sourceRun = await publishRun(ws, source.workflowKey);
-      const referencer = await repository.createLineage(
-        ws,
-        "referencer",
-        "Referencer"
-      );
-      const referencerRun = await publishRun(ws, referencer.workflowKey);
-      // Two levels down: only the grandchild's run file names the source run.
-      const grandchild = [
-        { segment: "step-a", attempt: 1 },
-        { segment: "p1", attempt: 1 },
-      ];
-      await writeTrustedRunFile(
-        WorkflowPaths.childRunFilePath(
+    for (const [where, nest] of [
+      [
+        "an inline body two levels down",
+        (step: WorkflowStep) =>
+          inlineWrapperStep("step-a", [
+            { ...inlineWrapperStep("p1", []), workflow: { steps: [step] } },
+          ]),
+      ],
+      [
+        "a file child's snapshot",
+        (step: WorkflowStep) => {
+          const wrapper = fileWrapperStep("step-a", [], "child.ctrlyoke.json");
+          wrapper.resolvedWorkflow!.definition.steps = [step];
+          return wrapper;
+        },
+      ],
+    ] as const) {
+      test(`rejects deleting a run selected as prior context by ${where} of a run file`, async () => {
+        const ws = await makeWorkspace("ctrlyoke-lineage-priorcontext-child-");
+        const source = await repository.createLineage(ws, "source", "Source");
+        const sourceRun = await publishRun(ws, source.workflowKey);
+        const referencer = await repository.createLineage(
           ws,
-          referencer.workflowKey,
-          referencerRun.runRef,
-          grandchild
-        ),
-        {
-          steps: [
-            {
-              priorContext: {
-                workflow: source.workflowKey,
-                run: sourceRun.runRef,
-              },
-            },
-          ],
-        }
-      );
+          "referencer",
+          "Referencer"
+        );
+        const referencerRun = await publishRun(ws, referencer.workflowKey);
+        // A child's definition lives in its root run file (design §8), so
+        // only the nested step there names the source run.
+        await writeTrustedRunFile(
+          WorkflowPaths.runFilePath(
+            ws,
+            referencer.workflowKey,
+            referencerRun.runRef
+          ),
+          {
+            startedAt: 1,
+            definitionRevision: 1,
+            steps: [
+              nest({
+                prompt: "uses it",
+                priorContext: {
+                  workflow: source.workflowKey,
+                  run: sourceRun.runRef,
+                },
+              }),
+            ],
+          }
+        );
 
-      await assert.rejects(
-        repository.deleteRun(ws, source.workflowKey, sourceRun.runRef),
-        /selected as prior context/
-      );
-      await fs.access(sourceRun.runDir);
-    });
+        await assert.rejects(
+          repository.deleteRun(ws, source.workflowKey, sourceRun.runRef),
+          /selected as prior context/
+        );
+        await fs.access(sourceRun.runDir);
+      });
+    }
   });
 
   test("does not move restored runs into a lineage with a newer descriptor", async () => {

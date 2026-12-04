@@ -28,6 +28,8 @@ import { formatChildRunSelector } from "../../utils/ChildRunAddress";
 import {
   assertChildRunActionAllowed,
   assertChildRunContinuable,
+  assertChildRunNotLegacy,
+  ChildRunDirectActionError,
   isDirectContinuation,
   PARENT_RUN_RUNNING_MESSAGE,
   SUB_WORKFLOW_RUNNING_MESSAGE,
@@ -531,10 +533,7 @@ export class RunContinuationService {
       );
       return { ...commitResultOf(commit), ...result };
     }
-    const runFilePath = WorkflowPaths.runAddressFilePath(
-      workspaceRoot,
-      address
-    );
+    const runFilePath = WorkflowPaths.runStatePath(workspaceRoot, address);
     const descriptorPath = WorkflowPaths.descriptorPath(
       workspaceRoot,
       address.workflowKey
@@ -635,10 +634,7 @@ export class RunContinuationService {
       );
       return { ...commitResultOf(commit), ...result };
     }
-    const runFilePath = WorkflowPaths.runAddressFilePath(
-      workspaceRoot,
-      address
-    );
+    const runFilePath = WorkflowPaths.runStatePath(workspaceRoot, address);
     const descriptorPath = WorkflowPaths.descriptorPath(
       workspaceRoot,
       address.workflowKey
@@ -703,19 +699,18 @@ export class RunContinuationService {
     startedAt: number = Date.now(),
     lineageRepository: WorkflowLineageRepository = new WorkflowLineageRepository()
   ): Promise<RunStepClaimResult> {
-    const runFilePath = WorkflowPaths.runAddressFilePath(
-      workspaceRoot,
-      address
-    );
+    const runFilePath = WorkflowPaths.runStatePath(workspaceRoot, address);
     const descriptorPath = WorkflowPaths.descriptorPath(
       workspaceRoot,
       address.workflowKey
     );
-    const joined =
-      isChildRunAddress(address) &&
-      (await ChildRunStore.isJoinedOrOwnFile(workspaceRoot, address))
-        ? address
-        : undefined;
+    // A child's claim is written to its `run.json`; a legacy child (design
+    // §8) has none and is refused.
+    if (isChildRunAddress(address))
+      assertChildRunNotLegacy(
+        await ChildRunStore.readJoined(workspaceRoot, address)
+      );
+    const joined = isChildRunAddress(address) ? address : undefined;
     const lockPath = joined
       ? WorkflowPaths.childRunStatePath(workspaceRoot, joined)
       : runFilePath;
@@ -933,10 +928,7 @@ export class RunContinuationService {
     const lineageRepository =
       options.lineageRepository ?? new WorkflowLineageRepository();
     await assertDefinitionActionAllowed(workspaceRoot, address);
-    const runFilePath = WorkflowPaths.runAddressFilePath(
-      workspaceRoot,
-      address
-    );
+    const runFilePath = WorkflowPaths.runStatePath(workspaceRoot, address);
     const descriptorPath = WorkflowPaths.descriptorPath(
       workspaceRoot,
       address.workflowKey
@@ -1019,10 +1011,8 @@ export class RunContinuationService {
   ): Promise<WorkingFile> {
     if (isChildRunAddress(address)) {
       const joined = await ChildRunStore.readJoined(workspaceRoot, address);
-      if (!joined.selfContained) {
-        assertChildRunContinuable(joined);
-        return joined.workingFile;
-      }
+      assertChildRunContinuable(joined);
+      return joined.workingFile;
     }
     return this.readRun(workspaceRoot, address);
   }
@@ -1031,16 +1021,19 @@ export class RunContinuationService {
     workspaceRoot: string,
     address: RunAddress
   ): Promise<WorkingFile> {
+    // Every child path is joined (or a refused legacy child) before here: a
+    // child's `run.json` is not a run file.
+    if (isChildRunAddress(address)) throw new ChildRunDirectActionError();
     try {
       return JSON.parse(
         await fs.readFile(
-          WorkflowPaths.runAddressFilePath(workspaceRoot, address),
+          WorkflowPaths.runStatePath(workspaceRoot, address),
           "utf8"
         )
       ) as WorkingFile;
     } catch (error) {
       throw new Error(
-        `Failed to read run ${address.workflowKey}/${address.runRef}${address.child ? ` (child ${formatChildRunSelector(address.child)})` : ""}: ${getErrorMessage(error)}`
+        `Failed to read run ${address.workflowKey}/${address.runRef}: ${getErrorMessage(error)}`
       );
     }
   }
@@ -1445,11 +1438,7 @@ async function joinedChildAddress(
   const run = await ChildRunStore.readJoined(workspaceRoot, address).catch(
     () => undefined
   );
-  if (run?.legacy) {
-    throw new Error(
-      "Cannot change this child run's definition: it was written before child runs joined their parent run, so it is read-only"
-    );
-  }
+  if (run) assertChildRunNotLegacy(run, RUN_CONTINUATION_ACTIONS.EDIT);
   return undefined;
 }
 
@@ -2186,9 +2175,10 @@ async function assertDefinitionActionAllowed(
         return;
       }
     } catch (error) {
+      if (error instanceof ChildRunDirectActionError) throw error;
       // A missing/unreadable child cannot prove it is joined. Preserve the
-      // typed direct-action refusal for an unvouched address; an own-execution
-      // caller still gets the store's precise integrity diagnostic.
+      // typed direct-action refusal for an unvouched address; a host's direct
+      // continuation still gets the store's precise integrity diagnostic.
       assertChildRunActionAllowed(address, action);
       throw error;
     }

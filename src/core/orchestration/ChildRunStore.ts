@@ -73,8 +73,10 @@ import {
 /**
  * A child run as its readers see it (design §5.1). For a joined child the
  * definition is rebuilt from the root run file's wrapper and the launch
- * record, and the runtime comes from `run.json`; everything else is its own
- * self-contained `workflow.ctrlyoke.json`.
+ * record, and the runtime comes from `run.json`. A child with a level that
+ * records no `definitionInputs` is legacy (design §8): written self-contained
+ * by phases 2–4, it is read from its own `workflow.ctrlyoke.json` for display
+ * only.
  */
 export interface JoinedChildRun {
   workingFile: WorkingFile;
@@ -89,9 +91,10 @@ export interface JoinedChildRun {
   trusted: boolean;
   /** Why the child is untrusted. */
   reason?: string;
-  /** A self-contained child (a file child, or below one); not rebuilt. */
-  selfContained?: true;
-  /** An inline child written before phase 4 (§3.6): read-only. */
+  /**
+   * A self-contained child written by phases 2–4, or one below such a level
+   * (design §8): read from its own copy, display-only.
+   */
   legacy?: true;
   /** A joined child whose wrapper is gone from its parent (§4.2): read-only. */
   orphaned?: true;
@@ -455,32 +458,6 @@ export class ChildRunStore {
     return { levels };
   }
 
-  /**
-   * {@link isJoined} for a writer that has a self-contained fallback, the one
-   * {@link readOwnFileOr} gives a reader: a child whose manifest cannot be read
-   * is not joined when it has no `run.json` and does hold its own run file.
-   * Otherwise (a `run.json` is its state, and a missing own file leaves
-   * nothing to fall back on) the manifest error stands.
-   */
-  static async isJoinedOrOwnFile(
-    stateRoot: string,
-    address: ChildRunAddress
-  ): Promise<boolean> {
-    try {
-      return await this.isJoined(stateRoot, address);
-    } catch (error) {
-      if (
-        !(error instanceof ChildManifestUnreadableError) ||
-        (await this.hasState(stateRoot, address)) ||
-        (await statStamp(
-          WorkflowPaths.runAddressFilePath(stateRoot, address)
-        )) === MISSING_STAMP
-      )
-        throw error;
-      return false;
-    }
-  }
-
   /** Whether every level of a child claims to be joined. */
   static async isJoined(
     stateRoot: string,
@@ -545,7 +522,7 @@ export class ChildRunStore {
     const joined = await this.readJoined(stateRoot, address).catch(
       () => undefined
     );
-    const positional = joined?.trusted === true && !joined.selfContained;
+    const positional = joined?.trusted === true && !joined.legacy;
     const order = positional
       ? (joined.workingFile.steps ?? [])
           .map((step) => step._runtime?.stepId)
@@ -754,11 +731,9 @@ export class ChildRunStore {
   ): Promise<JoinedChildRun> {
     const chain = await this.readLaunchChain(stateRoot, address);
     const own = chain.levels[chain.levels.length - 1];
-    const firstSelfContained = chain.levels.findIndex(
-      (level) => !level.claimsJoined
-    );
-    if (firstSelfContained !== -1) {
-      // A self-contained child keeps its own file; it is the only reader of it.
+    if (chain.levels.some((level) => !level.claimsJoined)) {
+      // A legacy self-contained child (design §8) keeps its own file; this
+      // display read is the only reader of it.
       const copyPath = WorkflowPaths.runAddressFilePath(stateRoot, address);
       const copy = await readWorkingFileFromDisk(copyPath).catch(
         () => undefined
@@ -767,17 +742,13 @@ export class ChildRunStore {
       const root = await this.readRoot(stateRoot, address).catch(
         () => undefined
       );
-      const legacy =
-        firstSelfContained === chain.levels.length - 1 &&
-        (await this.isInlineWrapperOf(stateRoot, address, chain));
       return {
         workingFile: copy,
         rootRevision: root?.workingFile.definitionRevision ?? 1,
         ...(own.launch ? { launch: own.launch } : {}),
         trusted: !own.rejection,
         ...(own.rejection ? { reason: own.rejection } : {}),
-        selfContained: true,
-        ...(legacy ? { legacy: true as const } : {}),
+        legacy: true,
       };
     }
     // Every result below is built from `run.json`; without it there is no
@@ -899,6 +870,20 @@ export class ChildRunStore {
       );
     return (await this.readJoined(stateRoot, address as ChildRunAddress))
       .workingFile;
+  }
+
+  /**
+   * The file a reader names for a child: a joined child's `run.json`, else a
+   * legacy child's own copy (§8), which is reported and displayed, never
+   * written or executed.
+   */
+  static displayFilePathOf(
+    stateRoot: string,
+    address: ChildRunAddress
+  ): string {
+    return WorkflowPaths.agentWorkingFilePath(
+      WorkflowPaths.runAddressFilePath(stateRoot, address)
+    );
   }
 
   /**
@@ -1034,41 +1019,6 @@ export class ChildRunStore {
         )
       );
       return true;
-    } catch {
-      return false;
-    }
-  }
-
-  /** Whether the first self-contained level's wrapper is inline (a phase 2–3 child). */
-  private static async isInlineWrapperOf(
-    stateRoot: string,
-    address: ChildRunAddress,
-    chain: ChildLaunchChain
-  ): Promise<boolean> {
-    try {
-      const parentLevels = chain.levels.slice(0, -1);
-      let container: PromptFile;
-      if (parentLevels.length === 0) {
-        container = (await this.readRoot(stateRoot, address)).workingFile;
-      } else {
-        const { levels } = await this.readChain(
-          stateRoot,
-          parentLevels[parentLevels.length - 1].address,
-          parentLevels.map((level) => level.launch!)
-        );
-        container = levels?.[levels.length - 1]?.definition ?? {};
-      }
-      const last = address.child[address.child.length - 1];
-      const parsed = parseChildRunSegment(last.segment);
-      const wrapper =
-        parsed?.pass !== undefined
-          ? container.finalStep
-          : resolveChildSegmentStep(container.steps ?? [], last.segment);
-      return Boolean(
-        wrapper &&
-        isSubWorkflowStep(wrapper) &&
-        typeof wrapper.workflow !== "string"
-      );
     } catch {
       return false;
     }

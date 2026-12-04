@@ -963,13 +963,6 @@ export interface WorkflowLineageCreationOptions {
    * use.
    */
   testLineage?: TestLineageLaunch;
-  /**
-   * A parent step's launch of a child run: the draft is written into a
-   * staging directory under the parent run (`children/<segment>/.staging-*`)
-   * and published as the next attempt when the child starts. No lineage is
-   * created.
-   */
-  childRun?: import("./SubWorkflowTypes").ChildRunLaunchTarget;
 }
 
 /** Where a Test run's lineage comes from, and how its launch reserves it. */

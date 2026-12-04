@@ -64,11 +64,42 @@ suite("ActiveDescendantScanner", () => {
     child: { segment: string; attempt: number }[],
     state: string
   ): Promise<void> {
-    await writeTrustedRunFile(
-      WorkflowPaths.childRunFilePath(workspace, workflowKey, runRef, child),
-      { steps: [], _runtime: { executionState: state } }
+    const dir = WorkflowPaths.childRunDir(
+      workspace,
+      workflowKey,
+      runRef,
+      child
+    );
+    await fs.mkdir(dir, { recursive: true });
+    await fs.writeFile(
+      path.join(dir, WorkflowPaths.CHILD_RUN_STATE_FILE_NAME),
+      JSON.stringify({ runtime: { executionState: state } })
     );
   }
+
+  test("a legacy child's own RUNNING or PAUSED file is never active (design §8)", async () => {
+    for (const [segment, state] of [
+      ["legacy-running", EXECUTION_STATES.RUNNING],
+      ["legacy-paused", EXECUTION_STATES.PAUSED],
+    ] as const) {
+      const child = [{ segment, attempt: 1 }];
+      await writeTrustedRunFile(
+        WorkflowPaths.childRunFilePath(workspace, workflowKey, runRef, child),
+        { steps: [], _runtime: { executionState: state } }
+      );
+      await fs.writeFile(
+        WorkflowPaths.childManifestPath(workspace, workflowKey, runRef, child),
+        JSON.stringify({ executionState: state })
+      );
+    }
+    assert.strictEqual(await find(), undefined);
+    assert.deepStrictEqual(
+      await listActiveDescendants(
+        WorkflowPaths.runDir(workspace, workflowKey, runRef)
+      ),
+      []
+    );
+  });
 
   test("a run without children, or with only settled ones, has no active descendant", async () => {
     assert.strictEqual(await find(), undefined);
@@ -169,13 +200,16 @@ suite("ActiveDescendantScanner", () => {
       { recursive: true }
     );
     await fs.writeFile(
-      WorkflowPaths.childRunFilePath(
-        workspace,
-        workflowKey,
-        runRef,
-        notInitialized
+      path.join(
+        WorkflowPaths.childRunDir(
+          workspace,
+          workflowKey,
+          runRef,
+          notInitialized
+        ),
+        WorkflowPaths.CHILD_RUN_STATE_FILE_NAME
       ),
-      JSON.stringify({ steps: [] })
+      JSON.stringify({})
     );
     await writeChild(nested, EXECUTION_STATES.RUNNING);
     const result = await listActiveDescendants(

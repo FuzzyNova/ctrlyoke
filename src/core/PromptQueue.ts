@@ -2759,32 +2759,18 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
     const identifiedPrompts = ensureStepIds(prompts);
     prompts.splice(0, prompts.length, ...identifiedPrompts);
 
-    const { workingFilePath, workflowKey } = options?.childRun
-      ? {
-          workingFilePath:
-            await this.workingFileManager.createSelfContainedChildRunDraft(
-              prompts,
-              workspaceFolderPath,
-              options.childRun,
-              parallelGroups
-            ),
-          workflowKey: undefined,
-        }
-      : await this.workingFileManager.createWorkingFile(
-          nameForFile,
-          prompts,
-          workspaceFolderPath,
-          computedWorkflowName,
-          originalFilePath,
-          options,
-          parallelGroups
-        );
+    const { workingFilePath, workflowKey } =
+      await this.workingFileManager.createWorkingFile(
+        nameForFile,
+        prompts,
+        workspaceFolderPath,
+        computedWorkflowName,
+        originalFilePath,
+        options,
+        parallelGroups
+      );
 
-    this.adoptCreatedWorkingFile(
-      workingFilePath,
-      workflowKey,
-      options?.childRun
-    );
+    this.adoptCreatedWorkingFile(workingFilePath, workflowKey);
     return workingFilePath;
   }
 
@@ -2817,7 +2803,7 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
   private adoptCreatedWorkingFile(
     workingFilePath: string,
     workflowKey: WorkflowKey | undefined,
-    childRun: ChildRunLaunchTarget | undefined
+    childRun?: ChildRunLaunchTarget
   ): void {
     this.state.workingFilePath = workingFilePath;
     this.state.workflowKey = workflowKey;

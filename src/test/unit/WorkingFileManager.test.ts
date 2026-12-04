@@ -1,3 +1,12 @@
+import {
+  ChildRunStore,
+  buildChildLaunch,
+} from "../../core/orchestration/ChildRunStore";
+import {
+  parseChildRunSegment,
+  stepMatchesChildSegment,
+} from "../../utils/ChildRunSelector";
+import type { ChildRunLaunchTarget } from "../../types/SubWorkflowTypes";
 import * as assert from "assert";
 import { executionRuntime } from "../helpers/stepAssertions";
 import * as fs from "fs/promises";
@@ -135,6 +144,59 @@ function makeWorktreeRuntime(): WorkingFileWorktreeRuntime {
   };
 }
 
+/** Stage a real joined launch, so publication tests exercise the production format. */
+async function stageTestChild(root: string, target: ChildRunLaunchTarget) {
+  const file = await ChildRunStore.readRunFileForDisplay(root, target.parent);
+  const parsed = parseChildRunSegment(target.segment);
+  let wrapper = (
+    parsed?.pass !== undefined
+      ? file.finalStep
+      : file.steps?.find(
+          (step) =>
+            step._runtime?.stepId &&
+            stepMatchesChildSegment(step._runtime.stepId, target.segment)
+        )
+  ) as SubWorkflowStep | undefined;
+  if (!wrapper || typeof wrapper.workflow === "string") {
+    wrapper = inlineWrapperStep(
+      parsed?.pass !== undefined
+        ? "final"
+        : (wrapper?._runtime?.stepId ?? target.segment),
+      [{ stepId: "c1", prompt: "child" }],
+      { ...wrapper?._runtime }
+    );
+    if (parsed?.pass !== undefined) file.finalStep = wrapper;
+    else file.steps = [wrapper];
+    await writeTrustedRunFile(
+      WorkflowPaths.runFilePath(
+        root,
+        target.parent.workflowKey,
+        target.parent.runRef
+      ),
+      file
+    );
+  }
+  const built = buildChildLaunch(
+    { wrapper, inherited: {}, displayName: "child" },
+    {},
+    () => ({})
+  );
+  const stagePath = await new WorkingFileManager(
+    makeMockAccess()
+  ).stageChildRunLaunch(root, target);
+  const manager = new WorkingFileManager(makeMockAccess(stagePath));
+  return {
+    promote: () =>
+      manager.promoteChildRun(
+        root,
+        target,
+        Date.now(),
+        { definitionInputs: built.inputs },
+        built.definition
+      ),
+  };
+}
+
 // ─── Tests ───────────────────────────────────────────────────────────────────
 suite("WorkingFileManager", () => {
   const tempPaths: string[] = [];
@@ -200,12 +262,7 @@ suite("WorkingFileManager", () => {
         first
       );
       const target = { parent, segment: childSegmentOfInlineSegment("c2") };
-      const file = await new WorkingFileManager(
-        makeMockAccess()
-      ).createSelfContainedChildRunDraft([], root, target);
-      const published = await new WorkingFileManager(
-        makeMockAccess(file)
-      ).promoteChildRun(root, target, Date.now());
+      const published = await (await stageTestChild(root, target)).promote();
       // No attempt directory exists; the parent's recorded `childRun` (4) says
       // the next one is 5, and that record lives only in the parent's run.json.
       assert.strictEqual(published.address.child[1].attempt, 5);
@@ -237,21 +294,10 @@ suite("WorkingFileManager", () => {
         Date.now(),
         EXECUTION_STATES.RUNNING
       );
-      const stage = async () => {
-        const creator = new WorkingFileManager(makeMockAccess());
-        const file = await creator.createSelfContainedChildRunDraft(
-          [],
-          root,
-          target
-        );
-        return new WorkingFileManager(makeMockAccess(file));
-      };
+      const stage = () => stageTestChild(root, target);
       const first = await stage();
       const second = await stage();
-      const published = await Promise.all([
-        first.promoteChildRun(root, target, Date.now()),
-        second.promoteChildRun(root, target, Date.now()),
-      ]);
+      const published = await Promise.all([first.promote(), second.promote()]);
       assert.deepStrictEqual(
         published.map((value) => value.address.child[0].attempt).sort(),
         [1, 2]
@@ -273,9 +319,7 @@ suite("WorkingFileManager", () => {
           }) +
           "\n"
       );
-      const next = await (
-        await stage()
-      ).promoteChildRun(root, target, Date.now());
+      const next = await (await stage()).promote();
       assert.strictEqual(next.address.child[0].attempt, 3);
     } finally {
       await fs.rm(root, { recursive: true, force: true });
@@ -325,12 +369,7 @@ suite("WorkingFileManager", () => {
         { stateRoot: root, isTreeExecuting: async () => false },
         { ...parent, child: [{ segment: target.segment, attempt: 2 }] }
       );
-      const file = await new WorkingFileManager(
-        makeMockAccess()
-      ).createSelfContainedChildRunDraft([], root, target);
-      const result = await new WorkingFileManager(
-        makeMockAccess(file)
-      ).promoteChildRun(root, target, Date.now());
+      const result = await (await stageTestChild(root, target)).promote();
       assert.strictEqual(result.address.child[0].attempt, 3);
     } finally {
       await removeTempDir(root);
@@ -378,12 +417,7 @@ suite("WorkingFileManager", () => {
         ["final-2", 7],
       ] as const) {
         const target = { parent, segment };
-        const file = await new WorkingFileManager(
-          makeMockAccess()
-        ).createSelfContainedChildRunDraft([], root, target);
-        const result = await new WorkingFileManager(
-          makeMockAccess(file)
-        ).promoteChildRun(root, target, Date.now());
+        const result = await (await stageTestChild(root, target)).promote();
         assert.strictEqual(result.address.child[0].attempt, expected);
       }
     } finally {
@@ -407,12 +441,26 @@ suite("WorkingFileManager", () => {
       );
       const file = await new WorkingFileManager(
         makeMockAccess()
-      ).createSelfContainedChildRunDraft([], root, target);
+      ).stageChildRunLaunch(root, target);
       await assert.rejects(
         new WorkingFileManager(makeMockAccess(file)).promoteChildRun(
           root,
           target,
-          Date.now()
+          Date.now(),
+          {
+            definitionInputs: buildChildLaunch(
+              {
+                wrapper: inlineWrapperStep("p1", [
+                  { stepId: "c1", prompt: "child" },
+                ]),
+                inherited: {},
+                displayName: "child",
+              },
+              {},
+              () => ({})
+            ).inputs,
+          },
+          { steps: [{ prompt: "child" }] }
         ),
         /root run manifest is unreadable or invalid/
       );

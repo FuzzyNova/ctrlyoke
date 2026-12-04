@@ -1,3 +1,4 @@
+import { Log } from "../../utils/Log";
 import * as fs from "fs";
 import * as path from "path";
 import * as crypto from "crypto";
@@ -24,7 +25,6 @@ import {
   parseChildRunSegment,
   positiveInteger,
 } from "../../utils/ChildRunSelector";
-import type { WorkingFile } from "../../types/CtrlYokeTypes";
 import type { ChildRunPath, ChildRunState } from "../../types/SubWorkflowTypes";
 import {
   assertWritableSchema,
@@ -74,14 +74,8 @@ export interface RunBundleChildHeader {
   /** Absolute directory holding the child's bundle files. */
   dir: string;
   runManifest: RunBundleRunManifest;
-  /**
-   * The child's run file (its definition and `_runtime`): a self-contained
-   * child. A joined child carries its `state` instead and has no definition
-   * of its own: it is rebuilt from the imported root.
-   */
-  runFile?: WorkingFile;
   /** A joined child's `run.json`, exported as `CHILD_STATE`. */
-  state?: ChildRunState;
+  state: ChildRunState;
   /** The executing host's last live reading; absent for a settled child. */
   liveUsage?: Record<string, unknown>;
 }
@@ -342,7 +336,7 @@ async function sumChildBytes(
     for (const name of [
       RUN_BUNDLE_FILES.MANIFEST,
       RUN_BUNDLE_FILES.EVENTS,
-      child.state ? RUN_BUNDLE_FILES.CHILD_STATE : RUN_BUNDLE_FILES.RUNTIME,
+      RUN_BUNDLE_FILES.CHILD_STATE,
       ...(child.liveUsage ? [RUN_BUNDLE_FILES.LIVE_USAGE] : []),
     ]) {
       total += (await fs.promises.stat(path.join(child.dir, name))).size;
@@ -374,6 +368,7 @@ async function readChildHeaders(
   const bundleReal = await fs.promises.realpath(bundleDir);
   const seen = new Set<string>();
   const result: RunBundleChildHeader[] = [];
+  const skipped: string[] = [];
   for (const raw of entries as RunBundleChildEntry[]) {
     const childPath = raw?.path;
     if (
@@ -399,6 +394,10 @@ async function readChildHeaders(
       );
     }
     seen.add(key);
+    if (
+      skipped.some((prefix) => key === prefix || key.startsWith(`${prefix}/`))
+    )
+      continue;
     const dir = path.join(bundleDir, childRunRelativeDir(childPath));
     let realDir: string;
     try {
@@ -434,20 +433,16 @@ async function readChildHeaders(
       RUN_BUNDLE_FILES.CHILD_STATE,
       maxBytes
     );
-    let rawRunFile: unknown;
     if (rawState === undefined) {
-      rawRunFile = await readJson(dir, RUN_BUNDLE_FILES.RUNTIME, maxBytes);
-      assertWritableSchema(
-        PERSISTED_STORES.WORKFLOW_DEFINITION,
-        rawRunFile,
-        path.join(dir, RUN_BUNDLE_FILES.RUNTIME)
+      // Phase 2–4 bundles carried a child RUNTIME entry. Keep the root and
+      // its released formats readable, but never resurrect a legacy child.
+      skipped.push(key);
+      Log.warn(
+        `Skipped legacy child run ${key} and its descendants while reading bundle: no CHILD_STATE entry.`
       );
-      assertWritableSchema(
-        PERSISTED_STORES.RUN_FILE,
-        (rawRunFile as { _runtime?: unknown } | null)?._runtime,
-        path.join(dir, RUN_BUNDLE_FILES.RUNTIME)
-      );
-    } else {
+      continue;
+    }
+    {
       assertWritableSchema(
         PERSISTED_STORES.CHILD_RUN_STATE,
         rawState,
@@ -476,9 +471,7 @@ async function readChildHeaders(
       path: childPath,
       dir,
       runManifest,
-      ...(rawState === undefined
-        ? { runFile: load<WorkingFile>(rawRunFile) }
-        : { state: load<ChildRunState>(rawState) }),
+      state: load<ChildRunState>(rawState),
       ...(liveUsage && typeof liveUsage === "object"
         ? { liveUsage: liveUsage as Record<string, unknown> }
         : {}),

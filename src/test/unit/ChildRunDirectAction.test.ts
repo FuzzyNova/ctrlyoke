@@ -4,7 +4,6 @@ import {
   ChildRunDirectActionError,
   assertChildRunActionAllowed,
   directContinuationOf,
-  ownExecutionOf,
 } from "../../core/orchestration/ChildRunDirectAction";
 import type { RunRef, WorkflowKey } from "../../types/CtrlYokeTypes";
 import { childAddressOf } from "../../utils/ChildRunIdentity";
@@ -30,27 +29,15 @@ suite("child action guard", () => {
     [{ segment: childSegmentOfInlineSegment("p1"), attempt: 1 }]
   );
 
-  test("allows the host to continue and the child to edit or append its own steps", () => {
+  test("allows only a host-vouched direct continuation", () => {
     assert.doesNotThrow(() =>
       assertChildRunActionAllowed(
         directContinuationOf(child),
         RUN_CONTINUATION_ACTIONS.CONTINUE
       )
     );
-    for (const action of [
-      RUN_CONTINUATION_ACTIONS.APPEND,
-      RUN_CONTINUATION_ACTIONS.EDIT,
-    ]) {
-      assert.doesNotThrow(() =>
-        assertChildRunActionAllowed(ownExecutionOf(child), action)
-      );
-    }
     assert.throws(
-      () =>
-        assertChildRunActionAllowed(
-          ownExecutionOf(child),
-          RUN_CONTINUATION_ACTIONS.RERUN
-        ),
+      () => assertChildRunActionAllowed(child, RUN_CONTINUATION_ACTIONS.RERUN),
       ChildRunDirectActionError
     );
   });

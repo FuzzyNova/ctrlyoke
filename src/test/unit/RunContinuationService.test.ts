@@ -34,7 +34,7 @@ import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { writeTrustedRunFile } from "../helpers/trustedRunFile";
 import {
   ChildRunDirectActionError,
-  ownExecutionOf,
+  directContinuationOf,
 } from "../../core/orchestration/ChildRunDirectAction";
 import type { ChildRunAddress } from "../../types/SubWorkflowTypes";
 import type {
@@ -2932,62 +2932,77 @@ suite("RunContinuationService child run addresses", () => {
     );
   });
 
-  test("accepts a child address only from the run's own execution, and not for continue", async () => {
-    const vouched = ownExecutionOf(childAddress());
-    // A rebuilt copy, and a JSON-parsed one (even with a forged `origin`
-    // field), are not the vouched object.
-    const rebuilt = { ...vouched };
-    const parsed: unknown = JSON.parse(
-      JSON.stringify({ ...vouched, origin: "own-execution" })
+  test("a legacy self-contained child refuses continue, append, edits and claims with one typed error (design §8)", async () => {
+    // The fixture is written the phase 2 way: the child's own full run file.
+    const address = childAddress();
+    const childFile = WorkflowPaths.childRunFilePath(
+      workspaceRoot,
+      workflowKey,
+      runRef,
+      [...childPath]
     );
-    // A grandchild address derived from an own-execution address by
-    // spreading does not inherit the vouching.
-    const grandchild = {
-      ...vouched,
-      child: [...vouched.child, { segment: "p1", attempt: 1 }],
-    } as ChildRunAddress;
-    for (const candidate of [rebuilt, parsed as ChildRunAddress, grandchild]) {
-      await assert.rejects(
+    const before = await fs.readFile(childFile, "utf8");
+    const legacy =
+      /recorded before sub-workflow runs joined their parent run and is read-only/;
+    const refusals: Array<[string, () => Promise<unknown>]> = [
+      [
+        "continue",
+        () =>
+          RunContinuationService.validateContinuationTarget(
+            workspaceRoot,
+            directContinuationOf(address),
+            new WorkflowLineageRepository(),
+            RUN_CONTINUATION_ACTIONS.CONTINUE
+          ),
+      ],
+      [
+        "append",
         () =>
           RunContinuationService.appendStepsToRun(
             workspaceRoot,
-            candidate,
+            address,
             [{ prompt: "more" }],
             1,
             100
           ),
-        ChildRunDirectActionError
+      ],
+      [
+        "edit",
+        () =>
+          RunContinuationService.editStepAtRun(
+            workspaceRoot,
+            address,
+            0,
+            { updates: { prompt: "edited" } },
+            1
+          ),
+      ],
+      [
+        "remove",
+        () =>
+          RunContinuationService.removeStepsAtRun(
+            workspaceRoot,
+            address,
+            [0],
+            1
+          ),
+      ],
+      [
+        "claim",
+        () =>
+          RunContinuationService.claimStepAtRun(workspaceRoot, address, "s1"),
+      ],
+    ];
+    for (const [label, action] of refusals) {
+      await assert.rejects(
+        action,
+        (error: unknown) =>
+          error instanceof ChildRunDirectActionError &&
+          legacy.test(error.message),
+        label
       );
     }
-    // The own execution may append and edit its queue, never continue itself.
-    await assert.rejects(
-      () =>
-        RunContinuationService.validateContinuationTarget(
-          workspaceRoot,
-          vouched,
-          new WorkflowLineageRepository(),
-          RUN_CONTINUATION_ACTIONS.CONTINUE
-        ),
-      ChildRunDirectActionError
-    );
-
-    const appended = await RunContinuationService.appendStepsToRun(
-      workspaceRoot,
-      vouched,
-      [{ prompt: "more" }],
-      1,
-      100
-    );
-    assert.strictEqual(appended.stepsAdded, 1);
-    const childFile = JSON.parse(
-      await fs.readFile(
-        WorkflowPaths.childRunFilePath(workspaceRoot, workflowKey, runRef, [
-          ...childPath,
-        ]),
-        "utf8"
-      )
-    ) as WorkingFile;
-    assert.strictEqual(childFile.steps?.length, 2);
+    assert.strictEqual(await fs.readFile(childFile, "utf8"), before);
     const parentFile = JSON.parse(
       await fs.readFile(
         WorkflowPaths.runFilePath(workspaceRoot, workflowKey, runRef),
@@ -2997,7 +3012,7 @@ suite("RunContinuationService child run addresses", () => {
     assert.strictEqual(parentFile.steps?.length, 1);
   });
 
-  test("a root run's pending rewind does not admit an edit through a child address", async () => {
+  test("a root run's pending rewind still admits editing the root while a child address is refused", async () => {
     const descriptorPath = WorkflowPaths.descriptorPath(
       workspaceRoot,
       workflowKey
@@ -3023,29 +3038,16 @@ suite("RunContinuationService child run addresses", () => {
       [...childPath]
     );
     const before = await fs.readFile(childFile, "utf8");
-    // The child shares its root's key and runRef, but the rewind is the
-    // root run's, not the child's own: even the attached child is refused.
-    const vouched = ownExecutionOf(childAddress());
     await assert.rejects(
       () =>
         RunContinuationService.editStepAtRun(
           workspaceRoot,
-          vouched,
+          childAddress(),
           0,
           { updates: { prompt: "edited" } },
           1
         ),
-      /draft or pending continuation/
-    );
-    await assert.rejects(
-      () =>
-        RunContinuationService.validateContinuationTarget(
-          workspaceRoot,
-          vouched,
-          new WorkflowLineageRepository(),
-          "edit"
-        ),
-      /draft or pending continuation/
+      ChildRunDirectActionError
     );
     assert.strictEqual(await fs.readFile(childFile, "utf8"), before);
     // The root run itself may still be edited under its own rewind.

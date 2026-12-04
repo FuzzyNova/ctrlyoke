@@ -26,9 +26,12 @@ import type { ChildRunPath } from "../../types/SubWorkflowTypes";
 import { TIMELINE_EVENT_TYPES } from "../../types/WorkflowTimelineTypes";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import {
+  assertNoDerivedCopy,
   writeChildRunFixture,
   writeStagingChildDir,
 } from "../helpers/childRunTree";
+import { childAddressOf } from "../../utils/ChildRunIdentity";
+import { RUN_BUNDLE_FILES } from "../../types/RunBundleTypes";
 import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
 
 type MaterializedRunIdentity = Parameters<
@@ -69,12 +72,14 @@ suite("run bundles with child runs", () => {
       homeDir: root,
     });
 
+  /** A child stored as `run.json` (its state) plus manifest and timeline. */
   const child = (childPath: ChildRunPath, extra = {}) =>
     writeChildRunFixture({
       stateRoot: source,
       workflowKey,
       runRef,
       child: childPath,
+      stateOnly: true,
       ...extra,
     });
 
@@ -140,24 +145,13 @@ suite("run bundles with child runs", () => {
         imported.runRef,
         childPath
       );
-      const importedRunFile = WorkflowPaths.childRunFilePath(
-        target,
-        imported.workflowKey,
-        imported.runRef,
-        childPath
-      );
       const importedManifest = await new TimelineRecorder().readManifest(
         importedManifestPath
       );
       assert.strictEqual(importedManifest.workflowId, imported.workflowKey);
       assert.strictEqual(importedManifest.runId, importedRoot.runId);
       assert.strictEqual(importedManifest.executionState, "completed");
-      assert.strictEqual(
-        (await WorkingFileManager.inspectDefinitionIntegrity(importedRunFile))
-          .status,
-        "trusted",
-        `${path.basename(path.dirname(importedRunFile))} is trusted after import`
-      );
+      await assertNoDerivedCopy(path.dirname(importedManifestPath));
 
       const strip = (events: Awaited<ReturnType<typeof eventsOf>>) =>
         events.map(({ workflowId: _w, runId: _r, ...rest }) => rest);
@@ -301,7 +295,7 @@ suite("run bundles with child runs", () => {
     if (imported.status === "imported") {
       assert.ok(
         !(await exists(
-          WorkflowPaths.childRunFilePath(
+          WorkflowPaths.childRunDir(
             target,
             imported.workflowKey,
             imported.runRef,
@@ -381,7 +375,7 @@ suite("run bundles with child runs", () => {
     assert.strictEqual(imported.status, "imported");
   });
 
-  test("a round trip keeps a child's run file, manifest and live usage, and rewrites its working directories", async () => {
+  test("a round trip keeps a child's run.json, manifest and live usage, and rewrites its working directories", async () => {
     const { manifestPath } = await child(FIRST, { commands: ["work"] });
     await new TimelineRecorder().appendEvents(manifestPath!, [
       {
@@ -416,19 +410,21 @@ suite("run bundles with child runs", () => {
 
     const json = async (file: string) =>
       JSON.parse(await fs.readFile(file, "utf8"));
-    const importedRunFile = await json(
-      WorkflowPaths.childRunFilePath(
-        target,
-        imported.workflowKey,
-        imported.runRef,
-        FIRST
-      )
+    const stateOf = (stateRoot: string, key: WorkflowKey, ref: RunRef) =>
+      json(
+        WorkflowPaths.childRunStatePath(
+          stateRoot,
+          childAddressOf({ workflowKey: key, runRef: ref }, FIRST)
+        )
+      );
+    const importedState = await stateOf(
+      target,
+      imported.workflowKey,
+      imported.runRef
     );
-    const sourceRunFile = await json(
-      WorkflowPaths.childRunFilePath(source, workflowKey, runRef, FIRST)
-    );
-    assert.deepStrictEqual(importedRunFile.steps, sourceRunFile.steps);
-    assert.strictEqual(importedRunFile.startedAt, sourceRunFile.startedAt);
+    const sourceState = await stateOf(source, workflowKey, runRef);
+    assert.deepStrictEqual(importedState.stepRuntime, sourceState.stepRuntime);
+    assert.strictEqual(importedState.startedAt, sourceState.startedAt);
     assert.deepStrictEqual(
       await json(
         WorkflowPaths.childLiveUsagePath(
@@ -583,6 +579,84 @@ suite("run bundles with child runs", () => {
           bundleDir: exported.bundleDir,
         }),
       /escapes/
+    );
+  });
+
+  test("export skips a legacy self-contained child and its subtree with a warning (design §8)", async () => {
+    // Written the phase 2 way: its own full run file, no `run.json`.
+    await writeChildRunFixture({
+      stateRoot: source,
+      workflowKey,
+      runRef,
+      child: FIRST,
+      commands: ["legacy"],
+    });
+    await child(GRANDCHILD, { commands: ["below legacy"] });
+    await child(SECOND, { commands: ["joined"] });
+    const exported = await exportBundle("legacy.ctrlyokerun");
+    assert.match(
+      exported.manifest.warnings!.join(" "),
+      /step1#1.*legacy self-contained child/
+    );
+    assert.deepStrictEqual(
+      exported.manifest.children?.map((entry) => entry.path),
+      [SECOND]
+    );
+    assert.ok(
+      !(await exists(path.join(exported.bundleDir, "children", "step1", "1")))
+    );
+  });
+
+  test("a phase 2–4 bundle with a child RUNTIME entry imports without that child", async () => {
+    await child(FIRST, { commands: ["old"] });
+    await child(GRANDCHILD, { commands: ["below old"] });
+    await child(SECOND, { commands: ["new"] });
+    const exported = await exportBundle("phase2.ctrlyokerun");
+    // Rewrite FIRST as a phase 2–4 build exported it: a whole run file as
+    // its `RUNTIME` entry and no `CHILD_STATE`.
+    const firstDir = path.join(exported.bundleDir, "children", "step1", "1");
+    await fs.rm(path.join(firstDir, RUN_BUNDLE_FILES.CHILD_STATE));
+    await fs.writeFile(
+      path.join(firstDir, RUN_BUNDLE_FILES.RUNTIME),
+      JSON.stringify({
+        steps: [{ prompt: "child step 1" }],
+        startedAt: 100,
+        definitionRevision: 1,
+        _runtime: {
+          currentIndex: 1,
+          executionState: EXECUTION_STATES.COMPLETED,
+        },
+      })
+    );
+    const header = await readRunBundleHeader(exported.bundleDir, target);
+    assert.deepStrictEqual(
+      header.children.map((entry) => entry.path),
+      [SECOND]
+    );
+    const imported = await new RunBundleImporter().importRun({
+      workspaceRoot: target,
+      bundleDir: exported.bundleDir,
+    });
+    assert.strictEqual(imported.status, "imported");
+    if (imported.status !== "imported") return;
+    for (const childPath of [FIRST, GRANDCHILD])
+      assert.ok(
+        !(await exists(
+          WorkflowPaths.childRunDir(
+            target,
+            imported.workflowKey,
+            imported.runRef,
+            childPath
+          )
+        ))
+      );
+    await assertNoDerivedCopy(
+      WorkflowPaths.childRunDir(
+        target,
+        imported.workflowKey,
+        imported.runRef,
+        SECOND
+      )
     );
   });
 

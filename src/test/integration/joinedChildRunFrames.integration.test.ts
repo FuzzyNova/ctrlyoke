@@ -4,7 +4,6 @@ import * as path from "path";
 import { suite, teardown, test } from "mocha";
 import { WorkflowInstance } from "../../core/WorkflowInstance";
 import { ChildRunStore } from "../../core/orchestration/ChildRunStore";
-import { ownExecutionOf } from "../../core/orchestration/ChildRunDirectAction";
 import { PARENT_RUN_RUNNING_MESSAGE } from "../../core/orchestration/ChildRunDirectAction";
 import { inlineAddressOf } from "../../core/orchestration/InlineChildRunResolver";
 import { RunContinuationService } from "../../core/orchestration/RunContinuationService";
@@ -519,7 +518,7 @@ suite("Joined child run-mode frames (dashboard host)", () => {
     // Another writer (the child's own agent) commits first.
     await RunContinuationService.appendStepsToRun(
       workspace,
-      ownExecutionOf(child),
+      child,
       [script(touchScript("agent.txt"))],
       shown,
       100
@@ -578,7 +577,7 @@ suite("Joined child run-mode frames (dashboard host)", () => {
     // A pending inline step queued into the finished child.
     await RunContinuationService.appendStepsToRun(
       workspace,
-      ownExecutionOf(child),
+      child,
       [
         {
           type: STEP_TYPES.WORKFLOW,

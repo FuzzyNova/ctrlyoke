@@ -373,6 +373,7 @@ suite("SubWorkflowLauncher", () => {
         ...request(),
         source: {
           kind: SUB_WORKFLOW_SOURCE_KINDS.INLINE,
+          definitionSeed: FILE_SEED,
           definition: { steps: [{ prompt: "child" }] },
           displayName: "inline child",
           referenceBase: {},
@@ -924,6 +925,7 @@ suite("SubWorkflowLauncher", () => {
       ...request(),
       source: {
         kind: SUB_WORKFLOW_SOURCE_KINDS.INLINE,
+        definitionSeed: FILE_SEED,
         definition: { steps: [], finalStep: { prompt: "finish" } },
         displayName: "inline child",
         referenceBase: {},
@@ -939,6 +941,7 @@ suite("SubWorkflowLauncher", () => {
     const launchRequest = request();
     launchRequest.source = {
       kind: "inline",
+      definitionSeed: FILE_SEED,
       definition: { steps: [] },
       displayName: "inline child",
       referenceBase: {},
@@ -959,6 +962,7 @@ suite("SubWorkflowLauncher", () => {
     };
     const inlineSource = {
       kind: "inline" as const,
+      definitionSeed: FILE_SEED,
       definition: { steps: [{ prompt: "child" }] },
       displayName: "inline child",
       referenceBase: parentDefinition,

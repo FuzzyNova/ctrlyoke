@@ -1,3 +1,4 @@
+import { inlineWrapperStep } from "../helpers/childRunTree";
 import * as assert from "assert";
 import { suite, test } from "mocha";
 import {
@@ -216,10 +217,24 @@ suite("createCliSubWorkflowInstance", () => {
         parentStartedAt,
         EXECUTION_STATES.RUNNING
       );
+      const wrapper = inlineWrapperStep("lane", [
+        {
+          stepId: "c1",
+          prompt: "unused",
+        },
+      ]);
+      wrapper.workflow.steps = [
+        {
+          type: STEP_TYPES.SCRIPT,
+          script: "node --version",
+          executionMode: EXECUTION_MODES.INTERACTIVE,
+          _runtime: { stepId: "c1" },
+        },
+      ];
       // Allocating the child's attempt reads the parent's run file.
       await writeTrustedRunFile(
         WorkflowPaths.runFilePath(workspace, parentKey, parentRunRef),
-        { steps: [] }
+        { steps: [wrapper] }
       );
       let launcher: SubWorkflowLauncher;
       launcher = new SubWorkflowLauncher((options) => {
@@ -234,6 +249,7 @@ suite("createCliSubWorkflowInstance", () => {
       const handle = await launcher.launch({
         source: {
           kind: SUB_WORKFLOW_SOURCE_KINDS.INLINE,
+          definitionSeed: { wrapper, inherited: {}, displayName: "Lane" },
           definition: {
             steps: [
               {
@@ -258,6 +274,7 @@ suite("createCliSubWorkflowInstance", () => {
         },
         delegationChain: [],
         stateRoot: workspace,
+        launchContext: {},
         concurrent: true,
       });
       const result = await handle.done;

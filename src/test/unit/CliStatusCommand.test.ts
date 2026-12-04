@@ -6,12 +6,15 @@ import { suite, teardown, test } from "mocha";
 import { formatStepsHint, statusCommand } from "../../cli/CliStatusCommand";
 import type { CliWorkspaceBootstrap } from "../../cli/CliWorkspaceBootstrap";
 import { WorkflowLineageRepository } from "../../core/orchestration/WorkflowLineageRepository";
+import { ChildRunStore } from "../../core/orchestration/ChildRunStore";
+import { childRunStateOf } from "../../core/orchestration/ChildRunStateFile";
 import {
   EXECUTION_STATES,
   FINAL_STEP_PHASES,
   RUNNER_IDS,
 } from "../../types/DashboardConstants";
 import type { RunRef, WorkflowKey } from "../../types/CtrlYokeTypes";
+import type { ChildRunAddress } from "../../types/SubWorkflowTypes";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { readWorkflowLockInspection } from "../../utils/WorkflowLockInspector";
 
@@ -215,17 +218,22 @@ suite("CliStatusCommand", () => {
       [grandchild, EXECUTION_STATES.RUNNING],
       [[{ segment: "paused", attempt: 1 }], EXECUTION_STATES.PAUSED],
     ] as const) {
-      const file = WorkflowPaths.childRunFilePath(
-        root,
-        workflowKey,
-        runRef,
+      // A child reports its status from its `run.json` (design §8).
+      const childAddress = WorkflowPaths.childAddressOf(
+        { workflowKey, runRef },
         address
+      ) as ChildRunAddress;
+      await fs.mkdir(
+        path.dirname(WorkflowPaths.childRunStatePath(root, childAddress)),
+        { recursive: true }
       );
-      await fs.mkdir(path.dirname(file), { recursive: true });
-      await fs.writeFile(
-        file,
-        JSON.stringify({
-          steps: [{ prompt: "work" }],
+      await ChildRunStore.writeState(
+        root,
+        childAddress,
+        childRunStateOf({
+          startedAt: 1,
+          definitionRevision: 1,
+          steps: [{ prompt: "work", _runtime: { stepId: "s1" } }],
           _runtime: { currentIndex: 0, executionState: state },
         })
       );

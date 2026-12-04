@@ -122,10 +122,6 @@ async function stopInterruptedChildRuns(
         child.dir,
         WorkflowPaths.CHILD_RUN_STATE_FILE_NAME
       );
-      const childRunFile = path.join(
-        child.dir,
-        WorkflowPaths.WORKING_FILE_NAME
-      );
       try {
         // A joined child's state lives in its `run.json` (design §5.2); only
         // a child with none holds its own run file.
@@ -145,12 +141,10 @@ async function stopInterruptedChildRuns(
           ) {
             stopped.push(childStatePath);
           }
-        } else if (await stopInterruptedRunFile(childRunFile)) {
-          stopped.push(childRunFile);
         }
       } catch (childErr) {
         Log.warn(
-          `[WorkflowLockManager] failed to stop interrupted child ${childRunFile}:`,
+          `[WorkflowLockManager] failed to stop interrupted child ${childStatePath}:`,
           childErr
         );
       }

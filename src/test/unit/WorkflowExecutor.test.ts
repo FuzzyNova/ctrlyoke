@@ -117,7 +117,12 @@ import type {
   ChildSnapshotEntry,
   ChildSnapshotOutcome,
 } from "../../core/orchestration/ChildSnapshotRecorder";
-import type { ResolvedWorkflowSnapshot } from "../../types/CtrlYokeTypes";
+import type {
+  ResolvedWorkflowSnapshot,
+  WorkingFile,
+} from "../../types/CtrlYokeTypes";
+import { parseChildRunSegment } from "../../utils/ChildRunSelector";
+import { writeJoinedChildRunFixture } from "../helpers/childRunTree";
 import { childRunAddressOf } from "../../utils/ChildRunIdentity";
 import type {
   ChildRunAddress,
@@ -8015,22 +8020,79 @@ suite("WorkflowExecutor sub-workflow steps", () => {
       return { ...run, history, queueParent, workflowStep, recordedAddress };
     }
 
-    /** Writes the recorded attempt's run file in `executionState`. */
+    /**
+     * Writes the recorded attempt as a joined child in `executionState`
+     * (a self-contained one is legacy and never continued, design §8): the
+     * root's wrapper gains the snapshot a file launch records, and the child
+     * its `run.json` and a launch record built from that wrapper. `legacy`
+     * writes the phase 2–4 self-contained layout instead: its own run file
+     * beside a manifest with no launch record.
+     */
     async function writeChildRunFile(
       address: ChildRunAddress,
       executionState: (typeof EXECUTION_STATES)[keyof typeof EXECUTION_STATES],
-      runtime: Record<string, unknown> = {}
+      options: {
+        runtime?: Record<string, unknown>;
+        body?: WorkflowStep[];
+        runtimeById?: Record<string, Record<string, unknown>>;
+        legacy?: boolean;
+      } = {}
     ): Promise<void> {
-      const runFile = WorkflowPaths.runAddressFilePath(tempRoot, address);
-      await fs.mkdir(path.dirname(runFile), { recursive: true });
-      await fs.writeFile(
-        runFile,
-        JSON.stringify({
-          steps: [],
-          finalStep: { prompt: "final" },
-          _runtime: { currentIndex: 0, executionState, ...runtime },
-        })
-      );
+      if (options.legacy) {
+        await writeTrustedRunFile(
+          WorkflowPaths.runAddressFilePath(tempRoot, address),
+          {
+            steps: options.body ?? [],
+            finalStep: { prompt: "final" },
+            definitionRevision: 1,
+            _runtime: { currentIndex: 0, executionState, ...options.runtime },
+          }
+        );
+        return;
+      }
+      const rootPath = WorkflowPaths.runAddressFilePath(tempRoot, parentRoot);
+      const rootFile = JSON.parse(
+        await fs.readFile(rootPath, "utf8")
+      ) as WorkingFile;
+      const final =
+        parseChildRunSegment(address.child[0].segment)?.pass !== undefined;
+      const authored = (
+        final ? rootFile.finalStep : rootFile.steps?.[0]
+      ) as SubWorkflowStep;
+      const wrapper: SubWorkflowStep =
+        typeof authored.workflow === "string"
+          ? {
+              ...authored,
+              resolvedWorkflow: {
+                definition: {
+                  steps: options.body ?? [],
+                  finalStep: { prompt: "final" },
+                },
+                sourcePath: authored.workflow,
+                sourceHash: "a".repeat(64),
+                loadedAt: 1,
+              },
+            }
+          : authored;
+      if (final) rootFile.finalStep = wrapper;
+      else rootFile.steps![0] = wrapper;
+      await writeTrustedRunFile(rootPath, rootFile);
+      // The setup's manifest has no launch record; the fixture writes one.
+      await fs.rm(WorkflowPaths.runAddressDir(tempRoot, address), {
+        recursive: true,
+        force: true,
+      });
+      await writeJoinedChildRunFixture({
+        stateRoot: tempRoot,
+        workflowKey: parentRoot.workflowKey,
+        runRef: parentRunRef,
+        child: address.child,
+        wrapper,
+        state: executionState,
+        currentIndex: 0,
+        runtime: options.runtime,
+        runtimeById: options.runtimeById,
+      });
     }
 
     function recordedChildRun(queue: PromptQueue): ChildRunRecord | undefined {
@@ -8133,46 +8195,32 @@ suite("WorkflowExecutor sub-workflow steps", () => {
 
     test("a recorded COMPLETED attempt's settlement carries the worktree and ran-with its run file records", async () => {
       const run = await setupRecordedRun();
-      const runFile = WorkflowPaths.runAddressFilePath(
-        tempRoot,
-        run.recordedAddress
-      );
-      await fs.mkdir(path.dirname(runFile), { recursive: true });
-      await fs.writeFile(
-        runFile,
-        JSON.stringify({
-          steps: [
-            {
-              prompt: "lane",
-              _runtime: { harness: "claude-cli", model: "opus" },
-            },
-          ],
-          finalStep: { prompt: "final" },
-          _runtime: {
-            currentIndex: 1,
-            executionState: EXECUTION_STATES.COMPLETED,
-            worktree: {
-              schemaVersion: 1,
-              mode: WORKTREE_MODES.MANAGED,
-              origin: "created",
-              branchName: "ctrlyoke/lane/run-1",
-              worktreePath: "/tmp/worktree",
-              executionRoot: "/tmp/worktree",
-              executionCheckoutRoot: "/tmp/worktree",
-              sourceCheckoutRoot: "/tmp/source",
-              namedWorkspaceRoots: [],
-              baseCommit: "abc",
-              finalBranchTip: "def",
-              mergeOutcome: "merged",
-              lifecycleOwner: "ctrlyoke",
-              lifecycleState: "settled",
-              directoryState: "removed",
-              branchState: "present",
-              updatedAt: 1,
-            },
+      await writeChildRunFile(run.recordedAddress, EXECUTION_STATES.COMPLETED, {
+        body: [{ prompt: "lane", _runtime: { stepId: "lane" } }],
+        runtimeById: { lane: { harness: "claude-cli", model: "opus" } },
+        runtime: {
+          currentIndex: 1,
+          worktree: {
+            schemaVersion: 1,
+            mode: WORKTREE_MODES.MANAGED,
+            origin: "created",
+            branchName: "ctrlyoke/lane/run-1",
+            worktreePath: "/tmp/worktree",
+            executionRoot: "/tmp/worktree",
+            executionCheckoutRoot: "/tmp/worktree",
+            sourceCheckoutRoot: "/tmp/source",
+            namedWorkspaceRoots: [],
+            baseCommit: "abc",
+            finalBranchTip: "def",
+            mergeOutcome: "merged",
+            lifecycleOwner: "ctrlyoke",
+            lifecycleState: "settled",
+            directoryState: "removed",
+            branchState: "present",
+            updatedAt: 1,
           },
-        })
-      );
+        },
+      });
       // The real launcher, whose factory must never be asked for an
       // instance: a COMPLETED child is read, not relaunched.
       run.context.subWorkflowHost = new SubWorkflowLauncher(() => {
@@ -8271,7 +8319,7 @@ suite("WorkflowExecutor sub-workflow steps", () => {
       assert.strictEqual(recordedChildRun(run.queue)?.attempt, FRESH_ATTEMPT);
       // Attempt 1 stays where it was.
       await fs.access(
-        WorkflowPaths.runAddressFilePath(tempRoot, run.recordedAddress)
+        WorkflowPaths.childRunStatePath(tempRoot, run.recordedAddress)
       );
     });
 
@@ -8337,7 +8385,9 @@ suite("WorkflowExecutor sub-workflow steps", () => {
         { prompt: "inline child" },
         null
       );
-      await writeChildRunFile(run.recordedAddress, EXECUTION_STATES.STOPPED);
+      await writeChildRunFile(run.recordedAddress, EXECUTION_STATES.STOPPED, {
+        legacy: true,
+      });
       const host = new RecordingSubWorkflowHost();
       run.context.subWorkflowHost = host;
 

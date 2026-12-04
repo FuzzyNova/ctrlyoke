@@ -381,9 +381,7 @@ export class GlobalWorkflowStatusService {
                 const parent =
                   node.path.length === 1
                     ? data
-                    : node.joined || node.parentFile?.steps === undefined
-                      ? await readJoinedFile(node.path.slice(0, -1))
-                      : node.parentFile;
+                    : await readJoinedFile(node.path.slice(0, -1));
                 let stepName = segment;
                 try {
                   const step =
@@ -396,10 +394,7 @@ export class GlobalWorkflowStatusService {
                     throw error;
                 }
                 const totalSteps =
-                  (node.joined
-                    ? (await readJoinedFile(node.path))?.steps
-                    : node.file?.steps
-                  )?.length ?? 0;
+                  (await readJoinedFile(node.path))?.steps?.length ?? 0;
                 rows.push({
                   child: formatChildRunSelector(node.path),
                   stepName,

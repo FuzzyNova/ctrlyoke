@@ -27,7 +27,7 @@ import { WorkflowLineageRepository } from "../../core/orchestration/WorkflowLine
 import { HistoryTrashRepository } from "../../core/orchestration/HistoryTrashRepository";
 import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
 import { WorkingFileManager } from "../../core/WorkingFileManager";
-import { writeTrustedRunFile } from "../helpers/trustedRunFile";
+import { writeChildRunFixture } from "../helpers/childRunTree";
 import { WorkflowLockManager } from "../../utils/WorkflowLockManager";
 import { SUB_WORKFLOW_RUNNING_MESSAGE } from "../../core/orchestration/ChildRunDirectAction";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
@@ -993,16 +993,15 @@ suite("RunLifecycleService last-run deletion", () => {
         Date.UTC(2026, 0, 2),
         EXECUTION_STATES.COMPLETED
       );
-      await writeTrustedRunFile(
-        WorkflowPaths.childRunFilePath(workspace, hidden, hiddenRef, [
-          { segment: "step-a", attempt: 1 },
-        ]),
-        {
-          steps: [{ type: "script", script: "echo x" }],
-          definitionRevision: 1,
-          _runtime: { executionState: EXECUTION_STATES.PAUSED },
-        }
-      );
+      await writeChildRunFixture({
+        stateRoot: workspace,
+        workflowKey: hidden,
+        runRef: hiddenRef,
+        child: [{ segment: "step-a", attempt: 1 }],
+        state: EXECUTION_STATES.PAUSED,
+        runFileOnly: true,
+        stateOnly: true,
+      });
       const registry = new FakeRegistry();
       const service = new RunLifecycleService({
         ...createHost(registry, new FakeViews(), lineages),

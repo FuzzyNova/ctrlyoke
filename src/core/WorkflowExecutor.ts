@@ -290,12 +290,6 @@ export interface WorkflowExecutionContext extends PromptFileResolutionInput {
   /** This run is inside a Test run's tree (I11): its child launches stay isolated. */
   testIsolation?: boolean;
   /**
-   * This run's definition lives in the root run file: it is a root run or a
-   * joined child. Only then is an inline child it launches joined (records
-   * `definitionInputs`); below a self-contained child it stays self-contained.
-   */
-  joinsInlineChildren?: boolean;
-  /**
    * Where a file child's snapshot is read from and recorded. Defaults to the
    * root run file (`childSnapshotAccess`); a host with no run files (a unit
    * test's in-memory queue) supplies its own.

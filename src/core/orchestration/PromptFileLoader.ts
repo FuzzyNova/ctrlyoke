@@ -394,7 +394,7 @@ export class PromptFileLoader {
       } catch (error) {
         // A child launch without its lineage has no run to report on, so its
         // failure must reach the launching step rather than fall back.
-        if (lineageOptions?.testLineage || lineageOptions?.childRun) {
+        if (lineageOptions?.testLineage) {
           throw error;
         }
         Log.error("[PromptFileLoader] Failed to create working file:", error);

@@ -121,7 +121,6 @@ import {
   hostVarsOf,
   buildChildLaunch,
 } from "./orchestration/ChildRunStore";
-import { joinedChildStatePath } from "./orchestration/ChildRunStateFile";
 import type { RunTreeLockHosts } from "./orchestration/RunTreeLockHost";
 import { WorkflowLineageRepository } from "./orchestration/WorkflowLineageRepository";
 import {
@@ -2038,18 +2037,6 @@ export class WorkflowInstance
   }
 
   /**
-   * Whether this run's definition lives in the root run file: a root run, or a
-   * joined child (its launch recorded `definitionInputs`). A child it launches
-   * from an inline wrapper is then joined too (design §3.2).
-   */
-  private joinsInlineChildren(): boolean {
-    if (!this.promptQueue.getState().childRun) return true;
-    return Boolean(
-      (this.loadedLaunchContext ?? this.restoredLaunchContext)?.definitionInputs
-    );
-  }
-
-  /**
    * A child launched inside a Test run's tree never gets a real checkout
    * (I11): see `isolateDescendantWorktree`. The test root itself has no
    * parent execution and is placed by its launcher, so it is left alone.
@@ -2293,14 +2280,7 @@ export class WorkflowInstance
   private childLineageOptions(
     options: SubWorkflowLoadOptions | undefined
   ): WorkflowLineageCreationOptions | undefined {
-    const parentRun = options?.parentRun;
     const testRun = options?.testRun;
-    if (parentRun) {
-      // A child run lives under its parent run, staged until it starts. It
-      // takes no lineage lock: it registers on the root run's lock when it
-      // executes (member mode, `RunnerLockCoordinator.joinTree`).
-      return { childRun: WorkflowPaths.childLaunchTargetOf(parentRun) };
-    }
     if (!testRun) return undefined;
     return {
       testLineage: {
@@ -2436,7 +2416,7 @@ export class WorkflowInstance
         options.parentRun
       );
     }
-    if ("definitionSeed" in source) {
+    if (options?.parentRun || "definitionSeed" in source) {
       throw new Error(
         "Cannot load child: a definition seed and launch context are required"
       );
@@ -3077,9 +3057,6 @@ export class WorkflowInstance
       get testIsolation() {
         return instance.isTestIsolated();
       },
-      get joinsInlineChildren() {
-        return instance.joinsInlineChildren();
-      },
       get ancestorPaths() {
         if (instance.executionOptions.ancestorPaths) {
           return instance.executionOptions.ancestorPaths;
@@ -3467,10 +3444,9 @@ export class WorkflowInstance
   }
 
   /**
-   * Only a trusted joined inline child (every ancestor inline) is continued
-   * directly. A file child or anything below one keeps the phase 2 layout,
-   * a phase 2–3 inline child is read-only, and an untrusted or orphaned
-   * one cannot be rebuilt.
+   * Only a trusted joined child is continued directly. A legacy
+   * self-contained child (design §8) is read-only, and an untrusted or
+   * orphaned one cannot be rebuilt.
    */
   private async assertDirectlyContinuable(
     stateRoot: string,
@@ -3526,13 +3502,15 @@ export class WorkflowInstance
     if (!workspaceRoot) {
       throw new Error("No workspace folder is open");
     }
-    const addressedFilePath = WorkflowPaths.runAddressFilePath(
-      workspaceRoot,
-      address
-    );
-    // A joined child is addressed by its `run.json`, its only file.
-    const workingFilePath =
-      (await joinedChildStatePath(addressedFilePath)) ?? addressedFilePath;
+    // A child's queue is addressed by its `run.json`; loading it refuses a
+    // legacy self-contained child (design §8).
+    const workingFilePath = isChildRunAddress(address)
+      ? WorkflowPaths.childRunStatePath(workspaceRoot, address)
+      : WorkflowPaths.runFilePath(
+          workspaceRoot,
+          address.workflowKey,
+          address.runRef
+        );
 
     // Binding is intentionally done only here, as part of an explicit action.
     // This load is for running the file, so an inline workflow with no steps

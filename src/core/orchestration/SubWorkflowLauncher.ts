@@ -1,6 +1,9 @@
-import { SUB_WORKFLOW_SOURCE_KINDS } from "../../types/SubWorkflowTypes";
+import { assertChildRunNotLegacy } from "./ChildRunDirectAction";
+import {
+  isChildRunAddress,
+  SUB_WORKFLOW_SOURCE_KINDS,
+} from "../../types/SubWorkflowTypes";
 import type {
-  ChildRunAddress,
   RunAddress,
   SubWorkflowCompletedChildRequest,
   SubWorkflowHandle,
@@ -21,8 +24,8 @@ import {
 import {
   parseRunAddressFromWorkingFile,
   queueRunAddress,
-  runAddressFilePath,
   runAddressManifestPath,
+  runStatePath,
 } from "../../utils/WorkflowPaths";
 import { ChildRunStore } from "./ChildRunStore";
 import { TimelineRecorder } from "./TimelineRecorder";
@@ -182,7 +185,7 @@ export class SubWorkflowLauncher implements SubWorkflowHost {
     let workingFilePath: string;
     try {
       // A recorded identity is read from disk, so its path may not build.
-      workingFilePath = runAddressFilePath(request.stateRoot, request.address);
+      workingFilePath = runStatePath(request.stateRoot, request.address);
     } catch (error) {
       Log.warn(
         `[${LOG_SOURCE}] Could not locate the completed child's run file: ${errorMessage(error)}`
@@ -255,21 +258,29 @@ export class SubWorkflowLauncher implements SubWorkflowHost {
         // The recorded attempt lives under this parent step's own segment,
         // so its path is the parent link: no manifest check is needed.
         const target = request.resumeChildRun;
-        const recordedManifest = await new TimelineRecorder().readManifest(
-          runAddressManifestPath(request.stateRoot, target)
-        );
-        // A joined child is bound at its root run file's revision (design
-        // §7.1): the join carries the root's, and the manifest's is the
-        // child's own timeline counter.
-        const joined = await ChildRunStore.readJoined(
-          request.stateRoot,
-          target as ChildRunAddress
-        ).catch(() => undefined);
+        // A child is bound at its root run file's revision (design §7.1):
+        // the join carries the root's, and the manifest's is the child's own
+        // timeline counter. A legacy self-contained child (§8) is refused
+        // (the parent's step launches a new attempt instead); a top-level
+        // run keeps its manifest's revision.
+        let revision: number;
+        if (isChildRunAddress(target)) {
+          const joined = await ChildRunStore.readJoined(
+            request.stateRoot,
+            target
+          );
+          assertChildRunNotLegacy(joined);
+          revision = joined.rootRevision;
+        } else {
+          revision = (
+            await new TimelineRecorder().readManifest(
+              runAddressManifestPath(request.stateRoot, target)
+            )
+          ).definitionRevision;
+        }
         const execution = instance.executeContinuationAtAddress(
           target,
-          joined && !joined.selfContained
-            ? joined.rootRevision
-            : recordedManifest.definitionRevision,
+          revision,
           undefined,
           {
             parentRun: request.parent,
@@ -291,9 +302,7 @@ export class SubWorkflowLauncher implements SubWorkflowHost {
         }
         return { ok: true, execution, identity };
       }
-      // One load call for both kinds: a seeded launch builds its definition
-      // from the seed, so the in-memory definition is only the unseeded
-      // (legacy-parent) inline child's.
+      // Both kinds build the child from the seed recorded in its launch.
       const loadedPath = await instance.loadFromMemoryOrThrow(
         request.source.kind === SUB_WORKFLOW_SOURCE_KINDS.FILE
           ? request.source

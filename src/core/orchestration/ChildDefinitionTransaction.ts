@@ -557,7 +557,7 @@ export class ChildDefinitionTransaction {
         statePath
       );
     const launches = await readJoinedLaunches(stateRoot, address, {
-      selfContained: `Cannot ${action} child run: it keeps its own definition (it is not joined to its parent run)`,
+      legacy: `Cannot ${action} child run: it was recorded before sub-workflow runs joined their parent run and is read-only`,
       rejected: (reason) => `Cannot ${action} child run: ${reason}`,
       missingLaunch: `Cannot ${action} child run: its launch record is missing`,
     });
@@ -567,7 +567,7 @@ export class ChildDefinitionTransaction {
       );
 
     // 2. Locks: root descriptor, root run file, child `run.json`.
-    const rootPath = WorkflowPaths.runAddressFilePath(stateRoot, root);
+    const rootPath = WorkflowPaths.runStatePath(stateRoot, root);
     const committed = await withFileLock(
       WorkflowPaths.descriptorPath(stateRoot, address.workflowKey),
       () =>

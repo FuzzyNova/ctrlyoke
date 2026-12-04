@@ -1,3 +1,4 @@
+import { visitInlineDefinitionBoundaries } from "../../utils/InlineWorkflowDefinitionWalker";
 import * as fs from "fs";
 import * as path from "path";
 import * as crypto from "crypto";
@@ -1245,8 +1246,6 @@ export class WorkflowLineageRepository {
                 child.path
               ) as ChildRunAddress
             );
-          } else {
-            files.push(path.join(child.dir, WorkflowPaths.WORKING_FILE_NAME));
           }
         }
       }
@@ -1271,12 +1270,16 @@ export class WorkflowLineageRepository {
             steps?: Array<{ priorContext?: unknown }>;
             finalStep?: { priorContext?: unknown };
           };
-          const contexts = [
-            parsed.priorContext,
-            ...(parsed.steps ?? []).map((step) => step.priorContext),
-            parsed.finalStep?.priorContext,
-          ];
-          if (contexts.some(namesRun)) {
+          let referenced = false;
+          visitInlineDefinitionBoundaries(
+            parsed,
+            "",
+            ({ node }) => {
+              if (namesRun(node.priorContext)) referenced = true;
+            },
+            { snapshots: true }
+          );
+          if (referenced) {
             return true;
           }
         } catch {

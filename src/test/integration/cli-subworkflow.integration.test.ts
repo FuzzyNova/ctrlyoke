@@ -11,7 +11,8 @@ import { WorkingFileManager } from "../../core/WorkingFileManager";
 import { ChildRunStore } from "../../core/orchestration/ChildRunStore";
 import { EXECUTION_STATES } from "../../types/DashboardConstants";
 import type { ChildRunAddress } from "../../types/SubWorkflowTypes";
-import { assertJoinedChildrenHaveNoCopy } from "../helpers/childRunTree";
+import { assertNoChildRunCopies } from "../helpers/childRunTree";
+import { writeTrustedRunFile } from "../helpers/trustedRunFile";
 import {
   PARENT_RUN_RUNNING_MESSAGE,
   SUB_WORKFLOW_RUNNING_MESSAGE,
@@ -28,17 +29,21 @@ suite("CLI sub-workflow runs", () => {
   function expectNoJoinedChildren(reason: string): void {
     noJoinedChildrenReason = reason;
   }
+  /** Why the current case leaves a child the no-copy check must skip. */
+  let shadowCheckExemption: string | undefined;
   teardown(async function () {
     const roots = temporaryRoots.splice(0);
     const reason = noJoinedChildrenReason;
+    const exempt = shadowCheckExemption;
     noJoinedChildrenReason = undefined;
+    shadowCheckExemption = undefined;
     // No joined child may leave a `workflow.ctrlyoke.json` (design §11,
     // 17b); checked before the roots go, and only after a pass.
     try {
-      if (this.currentTest?.state === "passed") {
+      if (this.currentTest?.state === "passed" && !exempt) {
         let checked = 0;
         for (const root of roots)
-          checked += (await assertJoinedChildrenHaveNoCopy(root)).checked;
+          checked += (await assertNoChildRunCopies(root)).checked;
         if (!reason)
           assert.ok(
             checked > 0,
@@ -628,6 +633,7 @@ suite("CLI sub-workflow runs", () => {
     expectNoJoinedChildren(
       "the joined child is converted into a legacy file child"
     );
+    shadowCheckExemption = "the test writes a legacy child directly";
     this.timeout(CLI_RUN_TIMEOUT_MS);
     const root = await makeRoot("ctrlyoke-cli-child-refusals-");
     const env = { CTRLYOKE_HOME: path.join(root, "state") };
@@ -715,6 +721,8 @@ suite("CLI sub-workflow runs", () => {
     // any more, so the fixture is written from its join, as phase 3 would
     // have left it.
     const childDir = path.join(runDir, "children", inline.child, "1");
+    const manifestPath = path.join(childDir, "manifest.json");
+    const manifest = JSON.parse(await fs.readFile(manifestPath, "utf8"));
     const originalHome = process.env.CTRLYOKE_HOME;
     try {
       process.env.CTRLYOKE_HOME = env.CTRLYOKE_HOME;
@@ -723,21 +731,21 @@ suite("CLI sub-workflow runs", () => {
         runRef: result.runRef,
         child: [{ segment: inline.child, attempt: 1 }],
       } as ChildRunAddress);
-      // Without its `run.json` the child is self-contained, so the write
-      // below lands in a copy.
+      // ctrlyoke never writes a child's own file any more (design §8), so
+      // the fixture writes it, anchored as phase 3 left it, in place of the
+      // child's `run.json`.
       await fs.rm(path.join(childDir, "run.json"));
-      await WorkingFileManager.writeWorkingFileAtomic(
+      delete manifest.launchContext.definitionInputs;
+      await fs.writeFile(manifestPath, JSON.stringify(manifest));
+      await writeTrustedRunFile(
         path.join(childDir, WorkflowPaths.WORKING_FILE_NAME),
-        joined.workingFile
+        joined.workingFile,
+        { launchContext: manifest.launchContext }
       );
     } finally {
       if (originalHome === undefined) delete process.env.CTRLYOKE_HOME;
       else process.env.CTRLYOKE_HOME = originalHome;
     }
-    const manifestPath = path.join(childDir, "manifest.json");
-    const manifest = JSON.parse(await fs.readFile(manifestPath, "utf8"));
-    delete manifest.launchContext.definitionInputs;
-    await fs.writeFile(manifestPath, JSON.stringify(manifest));
     await refuse(inline.child, /recorded before.*read-only/);
     assert.strictEqual(await fs.readFile(rootFile, "utf8"), before);
 

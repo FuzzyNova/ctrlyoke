@@ -619,7 +619,7 @@ export class WorkflowOrchestrator
               this.requireWorkspaceRoot(),
               address
             );
-            return joined.trusted && !joined.selfContained
+            return joined.trusted && !joined.legacy
               ? joined.workingFile
               : undefined;
           },
@@ -6002,7 +6002,7 @@ export class WorkflowOrchestrator
         readRunFile: async (runAddress) =>
           JSON.parse(
             await fs.promises.readFile(
-              WorkflowPaths.runAddressFilePath(workspaceRoot, runAddress),
+              WorkflowPaths.runStatePath(workspaceRoot, runAddress),
               "utf8"
             )
           ) as PromptFile,

@@ -121,7 +121,7 @@ suite("storage and runtime readers of a joined child (design §5.2)", () => {
     await fs.rm(root, { recursive: true, force: true });
   });
 
-  test("the scanner takes a joined child's state from run.json and a file child's from its file", async () => {
+  test("the scanner takes a joined child's state from run.json and never a legacy child's own file", async () => {
     await writeRoot([wrapper()]);
     await writeJoined({
       state: EXECUTION_STATES.RUNNING,
@@ -138,22 +138,20 @@ suite("storage and runtime readers of a joined child (design §5.2)", () => {
     });
 
     const nodes = await listActiveDescendants(runDir(), []);
-    const joined = nodes.find((node) => node.joined);
-    const file = nodes.find((node) => !node.joined);
-    assert.strictEqual(joined?.executionState, EXECUTION_STATES.RUNNING);
-    assert.strictEqual(joined?.file?._runtime?.currentIndex, 1);
+    assert.strictEqual(nodes.length, 1, "the legacy PAUSED child is ignored");
+    const [joined] = nodes;
+    assert.notDeepStrictEqual(joined.path, FILE_CHILD);
+    assert.strictEqual(joined.executionState, EXECUTION_STATES.RUNNING);
+    assert.strictEqual(joined.file?._runtime?.currentIndex, 1);
     assert.strictEqual(
-      joined?.file?.steps,
+      joined.file?.steps,
       undefined,
       "a state carries no steps"
     );
-    assert.strictEqual(file?.executionState, EXECUTION_STATES.PAUSED);
-    assert.strictEqual(
-      file?.file?.steps?.length,
-      1,
-      "a file child keeps its own file"
+    assert.deepStrictEqual(
+      (await findActiveDescendant(runDir()))?.path,
+      LEVEL1
     );
-    assert.ok(await findActiveDescendant(runDir()));
   });
 
   test("`ctrlyoke status` reports a joined child's step count and name by joining only the reported row", async () => {
@@ -221,7 +219,7 @@ suite("storage and runtime readers of a joined child (design §5.2)", () => {
     );
   });
 
-  test("readRunRuntime answers from run.json for a joined child, from the file for a file child and a root", async () => {
+  test("readRunRuntime answers from run.json for a joined child, from the file for a legacy child and a root", async () => {
     await writeRoot([wrapper()], EXECUTION_STATES.PAUSED);
     await writeJoined({
       state: EXECUTION_STATES.RUNNING,
@@ -360,7 +358,7 @@ suite("storage and runtime readers of a joined child (design §5.2)", () => {
     );
   });
 
-  test("a file child's row still reads its own file", async () => {
+  test("a legacy child's row still displays from its own file", async () => {
     await writeRoot([wrapper()]);
     await writeChildRunFixture({
       stateRoot: root,
@@ -417,7 +415,7 @@ suite("storage and runtime readers of a joined child (design §5.2)", () => {
     await assertNoDerivedCopy(child.dir);
   });
 
-  test("a stale lock still settles a file child through its own file", async () => {
+  test("a stale lock leaves a legacy child's own file alone (design §8)", async () => {
     await writeRoot([wrapper()]);
     const child = await writeChildRunFixture({
       stateRoot: root,
@@ -446,12 +444,13 @@ suite("storage and runtime readers of a joined child (design §5.2)", () => {
       })
     );
     const result = await WorkflowLockManager.normalizeStaleLocks(root, [KEY]);
-    assert.deepStrictEqual(result.recoveredRunFiles, [child.runFilePath]);
+    assert.ok(!result.recoveredRunFiles.includes(child.runFilePath));
     assert.strictEqual(
       JSON.parse(await fs.readFile(child.runFilePath, "utf8"))._runtime
         .executionState,
-      EXECUTION_STATES.STOPPED
+      EXECUTION_STATES.RUNNING
     );
+    assert.strictEqual(await readWorkflowLock(root, KEY), null);
   });
 
   test("the launcher reads a completed joined child's worktree and ran-with from the store", async () => {
@@ -550,16 +549,25 @@ suite("storage and runtime readers of a joined child (design §5.2)", () => {
     assert.ok(joinedEntries.includes(RUN_BUNDLE_FILES.CHILD_STATE));
     assert.ok(!joinedEntries.includes(RUN_BUNDLE_FILES.RUNTIME));
     assert.ok(!joinedEntries.includes(RUN_BUNDLE_FILES.DEFINITION));
-    const fileEntries = await entries(
-      path.join(
-        exported.bundleDir,
-        RUN_BUNDLE_FILES.CHILDREN_DIR,
-        FILE_CHILD[0].segment,
-        "1"
-      )
+    // A legacy self-contained child (design §8) is skipped with a warning.
+    assert.ok(
+      !(await fs
+        .access(
+          path.join(
+            exported.bundleDir,
+            RUN_BUNDLE_FILES.CHILDREN_DIR,
+            FILE_CHILD[0].segment
+          )
+        )
+        .then(
+          () => true,
+          () => false
+        ))
     );
-    assert.ok(fileEntries.includes(RUN_BUNDLE_FILES.RUNTIME));
-    assert.ok(!fileEntries.includes(RUN_BUNDLE_FILES.CHILD_STATE));
+    assert.match(
+      exported.manifest.warnings!.join(" "),
+      /legacy self-contained child/
+    );
 
     const target = path.join(root, "target");
     await fs.mkdir(target, { recursive: true });
@@ -596,10 +604,5 @@ suite("storage and runtime readers of a joined child (design §5.2)", () => {
     );
     assert.strictEqual(joined.workingFile.steps?.[0]._runtime?.completedAt, 4);
     assert.strictEqual(joined.workingFile.steps?.[1]._runtime?.completedAt, 6);
-    // A file child imports as its own file, as before.
-    const fileAddress = WorkflowPaths.childAddressOf(importedRoot, FILE_CHILD);
-    assert.ok(
-      (await ChildRunStore.readRunFileForDisplay(target, fileAddress)).steps
-    );
   });
 });

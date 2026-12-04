@@ -18,7 +18,6 @@ import {
 import {
   ChildRunDirectActionError,
   directContinuationOf,
-  ownExecutionOf,
 } from "../../core/orchestration/ChildRunDirectAction";
 import { ChildRunStore } from "../../core/orchestration/ChildRunStore";
 import { writeChildRunStateFile } from "../../core/orchestration/ChildRunStateFile";
@@ -175,7 +174,7 @@ suite("joined inline child: allowed and refused actions", () => {
     const candidates: ChildRunAddress[] = [
       address,
       directContinuationOf(address),
-      ownExecutionOf(address),
+      address,
     ];
     for (const candidate of candidates) {
       await assert.rejects(
@@ -192,7 +191,7 @@ suite("joined inline child: allowed and refused actions", () => {
     }
     // A plain or own-execution address may not continue either; only a host
     // that vouched for the continuation (`directContinuationOf`) may.
-    for (const candidate of [address, ownExecutionOf(address)]) {
+    for (const candidate of [address, address]) {
       await assert.rejects(
         RunContinuationService.validateContinuationTarget(
           root,

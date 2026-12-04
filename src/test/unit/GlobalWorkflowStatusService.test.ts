@@ -15,6 +15,69 @@ import {
   CURRENT_SCHEMA_VERSIONS,
   PERSISTED_STORES,
 } from "../../utils/PersistedSchemaGuard";
+import type { ExecutionState } from "../../types/DashboardConstants";
+import type { SubWorkflowStep, WorkingFile } from "../../types/CtrlYokeTypes";
+import type { ChildRunPath } from "../../types/SubWorkflowTypes";
+import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
+import {
+  inlineWrapperStep,
+  writeJoinedChildRunFixture,
+} from "../helpers/childRunTree";
+import { writeTrustedRunFile } from "../helpers/trustedRunFile";
+
+/** A one-level inline wrapper whose body has `count` prompt steps. */
+function wrapperOf(stepId: string, count = 1, nested: SubWorkflowStep[] = []) {
+  return inlineWrapperStep(stepId, [
+    ...Array.from({ length: count }, (_, index) => ({
+      stepId: `${stepId}-body-${index}`,
+      prompt: `${stepId} ${index}`,
+    })),
+    ...nested,
+  ]);
+}
+
+/** A root run file with the fields every started run records. */
+function rootFileOf(file: Partial<WorkingFile>): WorkingFile {
+  return { startedAt: 1, definitionRevision: 1, ...file };
+}
+
+/**
+ * Writes the root run file (anchored, with a manifest) and then each joined
+ * child (design §8: only a child's `run.json` reports its status). Each
+ * child names the wrapper its container holds.
+ */
+async function writeJoinedTree(
+  stateRoot: string,
+  workflowKey: WorkflowKey,
+  runRef: RunRef,
+  rootFile: Partial<WorkingFile>,
+  children: readonly {
+    path: ChildRunPath;
+    wrapper: SubWorkflowStep;
+    state: ExecutionState;
+    currentIndex?: number;
+  }[]
+): Promise<void> {
+  const runFile = WorkflowPaths.runFilePath(stateRoot, workflowKey, runRef);
+  await writeTrustedRunFile(runFile, rootFileOf(rootFile));
+  await new TimelineRecorder().initializeRunAt(
+    path.dirname(runFile),
+    workflowKey,
+    1,
+    1,
+    rootFile._runtime?.executionState ?? EXECUTION_STATES.COMPLETED
+  );
+  for (const child of children)
+    await writeJoinedChildRunFixture({
+      stateRoot,
+      workflowKey,
+      runRef,
+      child: child.path,
+      wrapper: child.wrapper,
+      state: child.state,
+      currentIndex: child.currentIndex,
+    });
+}
 
 suite("GlobalWorkflowStatusService", () => {
   let root: string | undefined;
@@ -209,20 +272,25 @@ suite("GlobalWorkflowStatusService", () => {
       ),
       before
     );
-    const childPath = [{ segment: "child", attempt: 1 }];
-    const childFile = WorkflowPaths.childRunFilePath(
+    const wrapper = wrapperOf("child");
+    await writeJoinedTree(
       root,
       workflowKey,
       olderRun,
-      childPath
-    );
-    await fs.mkdir(path.dirname(childFile), { recursive: true });
-    await fs.writeFile(
-      childFile,
-      JSON.stringify({
-        steps: [{ prompt: "work" }],
-        _runtime: { currentIndex: 0, executionState: EXECUTION_STATES.PAUSED },
-      })
+      {
+        startedAt: 1_000,
+        harness: "codex-cli",
+        steps: [wrapper],
+        _runtime: { currentIndex: 0, executionState: EXECUTION_STATES.RUNNING },
+      },
+      [
+        {
+          path: [{ segment: "child", attempt: 1 }],
+          wrapper,
+          state: EXECUTION_STATES.PAUSED,
+          currentIndex: 0,
+        },
+      ]
     );
     const withChild = await service.getStatus({
       workflowKey,
@@ -263,40 +331,35 @@ suite("GlobalWorkflowStatusService", () => {
       latestRunRef: runRef,
     }));
     const runFile = WorkflowPaths.runFilePath(root, workflowKey, runRef);
-    await fs.mkdir(path.dirname(runFile), { recursive: true });
-    const writeRoot = (state: string) =>
-      fs.writeFile(
-        runFile,
-        JSON.stringify({
-          steps: [{ prompt: "root" }],
-          _runtime: { executionState: state, currentIndex: 0 },
-        })
-      );
     const running = [{ segment: "running", attempt: 1 }];
     const paused = [{ segment: "paused", attempt: 1 }];
     const idle = [{ segment: "idle", attempt: 1 }];
     const settled = [{ segment: "settled", attempt: 1 }];
-    for (const [child, state] of [
+    const childStates = [
       [running, EXECUTION_STATES.RUNNING],
       [paused, EXECUTION_STATES.PAUSED],
       [idle, EXECUTION_STATES.IDLE],
       [settled, EXECUTION_STATES.COMPLETED],
-    ] as const) {
-      const file = WorkflowPaths.childRunFilePath(
-        root,
-        workflowKey,
-        runRef,
-        child
-      );
-      await fs.mkdir(path.dirname(file), { recursive: true });
-      await fs.writeFile(
-        file,
-        JSON.stringify({
-          steps: [{ prompt: "child" }],
-          _runtime: { executionState: state },
-        })
-      );
-    }
+    ] as const;
+    const wrappers = childStates.map(([child]) => wrapperOf(child[0].segment));
+    const rootFile = (state: ExecutionState): Partial<WorkingFile> => ({
+      steps: wrappers,
+      _runtime: { executionState: state, currentIndex: 0 },
+    });
+    const writeRoot = (state: ExecutionState) =>
+      writeTrustedRunFile(runFile, rootFileOf(rootFile(state)));
+    await writeJoinedTree(
+      root,
+      workflowKey,
+      runRef,
+      rootFile(EXECUTION_STATES.RUNNING),
+      childStates.map(([child, state], index) => ({
+        path: child,
+        wrapper: wrappers[index],
+        state,
+        ...(state === EXECUTION_STATES.IDLE ? { currentIndex: 0 } : {}),
+      }))
+    );
     const lockPath = WorkflowPaths.runnerLockPath(root, workflowKey);
     const writeLock = (heartbeat: number, pid = process.pid) =>
       fs.writeFile(
@@ -364,32 +427,27 @@ suite("GlobalWorkflowStatusService", () => {
       ...d,
       latestRunRef: runRef,
     }));
-    const runFile = WorkflowPaths.runFilePath(root, workflowKey, runRef);
-    await fs.mkdir(path.dirname(runFile), { recursive: true });
-    await fs.writeFile(
-      runFile,
-      JSON.stringify({
-        steps: [{ prompt: "root" }],
+    const child = [{ segment: "p1", attempt: 1 }];
+    const wrapper = wrapperOf("p1", 2);
+    await writeJoinedTree(
+      root,
+      workflowKey,
+      runRef,
+      {
+        steps: [wrapper],
         _runtime: {
           executionState: EXECUTION_STATES.COMPLETED,
           currentIndex: 1,
         },
-      })
-    );
-    const child = [{ segment: "p1", attempt: 1 }];
-    const childFile = WorkflowPaths.childRunFilePath(
-      root,
-      workflowKey,
-      runRef,
-      child
-    );
-    await fs.mkdir(path.dirname(childFile), { recursive: true });
-    await fs.writeFile(
-      childFile,
-      JSON.stringify({
-        steps: [{ prompt: "child" }, { prompt: "follow-up" }],
-        _runtime: { executionState: EXECUTION_STATES.RUNNING, currentIndex: 1 },
-      })
+      },
+      [
+        {
+          path: child,
+          wrapper,
+          state: EXECUTION_STATES.RUNNING,
+          currentIndex: 1,
+        },
+      ]
     );
     const service = new GlobalWorkflowStatusService(root, repository);
     assert.strictEqual((await service.getStatus()).workflowCount, 0);
@@ -450,42 +508,30 @@ suite("GlobalWorkflowStatusService", () => {
       ...d,
       latestRunRef: runRef,
     }));
-    const file = WorkflowPaths.runFilePath(root, workflowKey, runRef);
-    await fs.mkdir(path.dirname(file), { recursive: true });
-    await fs.writeFile(
-      file,
-      JSON.stringify({
-        steps: [
-          {
-            name: "One",
-            _runtime: { stepId: "abcdef12-0000-0000-0000-000000000001" },
-          },
-          {
-            name: "Two",
-            _runtime: { stepId: "abcdef12-0000-0000-0000-000000000002" },
-          },
-        ],
-        _runtime: { currentIndex: 0, executionState: EXECUTION_STATES.PAUSED },
-      })
-    );
+    const nested = wrapperOf("nested");
+    const one = {
+      ...wrapperOf("abcdef12-0000-0000-0000-000000000001", 1, [nested]),
+      name: "One",
+    };
+    const two = {
+      ...wrapperOf("abcdef12-0000-0000-0000-000000000002"),
+      name: "Two",
+    };
     const child = [{ segment: "abcdef120000", attempt: 1 }];
     const grandchild = [...child, { segment: "nested", attempt: 1 }];
-    for (const address of [child, grandchild]) {
-      const childFile = WorkflowPaths.childRunFilePath(
-        root,
-        workflowKey,
-        runRef,
-        address
-      );
-      await fs.mkdir(path.dirname(childFile), { recursive: true });
-      await fs.writeFile(
-        childFile,
-        JSON.stringify({
-          steps: [],
-          _runtime: { executionState: EXECUTION_STATES.PAUSED },
-        })
-      );
-    }
+    await writeJoinedTree(
+      root,
+      workflowKey,
+      runRef,
+      {
+        steps: [one, two],
+        _runtime: { currentIndex: 0, executionState: EXECUTION_STATES.PAUSED },
+      },
+      [
+        { path: child, wrapper: one, state: EXECUTION_STATES.PAUSED },
+        { path: grandchild, wrapper: nested, state: EXECUTION_STATES.PAUSED },
+      ]
+    );
     const result = await new GlobalWorkflowStatusService(
       root,
       repository

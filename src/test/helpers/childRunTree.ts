@@ -27,10 +27,7 @@ import type {
   ChildRunPath,
   ChildDefinitionSeed,
 } from "../../types/SubWorkflowTypes";
-import {
-  TIMELINE_EVENT_TYPES,
-  type WorkflowRunManifest,
-} from "../../types/WorkflowTimelineTypes";
+import { TIMELINE_EVENT_TYPES } from "../../types/WorkflowTimelineTypes";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { writeTrustedRunFile } from "./trustedRunFile";
 
@@ -45,16 +42,28 @@ export interface ChildRunFixture {
   launchContext?: ChildRunLaunchContext;
   /** Write only the run file, like a synthetic tree that never ran. */
   runFileOnly?: boolean;
+  /**
+   * Store the child's runtime in `run.json` and remove its run file, the
+   * joined layout without a root wrapper: for readers that take a child's
+   * state and timeline only (bundles, stale reclaim). Without it the fixture
+   * is a legacy self-contained child (design §8), written the phase 2 way.
+   */
+  stateOnly?: boolean;
 }
 
 /**
- * Writes one child run the way the launcher publishes it: a trusted (anchored)
- * run file at its tree path, plus a manifest and timeline that name the root
- * key and the root's `runId`. The root run must already exist.
+ * Writes one child run the way phases 2–4 published a self-contained one: a
+ * trusted (anchored) run file at its tree path, plus a manifest and timeline
+ * that name the root key and the root's `runId`. Such a child is legacy
+ * (design §8), display-only; see {@link ChildRunFixture.stateOnly} for its
+ * state in `run.json` instead. The root run must already exist.
  */
-export async function writeChildRunFixture(
-  fixture: ChildRunFixture
-): Promise<{ dir: string; runFilePath: string; manifestPath?: string }> {
+export async function writeChildRunFixture(fixture: ChildRunFixture): Promise<{
+  dir: string;
+  runFilePath: string;
+  statePath: string;
+  manifestPath?: string;
+}> {
   const { stateRoot, workflowKey, runRef, child } = fixture;
   const state = fixture.state ?? EXECUTION_STATES.COMPLETED;
   const runFilePath = WorkflowPaths.childRunFilePath(
@@ -64,17 +73,32 @@ export async function writeChildRunFixture(
     child
   );
   const dir = path.dirname(runFilePath);
-  await writeTrustedRunFile(
-    runFilePath,
-    {
-      steps: [{ prompt: `child step ${child.length}` }],
-      startedAt: 100,
-      definitionRevision: 1,
-      _runtime: { currentIndex: 1, executionState: state },
-    },
-    { launchContext: fixture.launchContext }
-  );
-  if (fixture.runFileOnly) return { dir, runFilePath };
+  const statePath = path.join(dir, WorkflowPaths.CHILD_RUN_STATE_FILE_NAME);
+  const file: WorkingFile = {
+    steps: [
+      {
+        prompt: `child step ${child.length}`,
+        ...(fixture.stateOnly
+          ? { _runtime: { stepId: "s1", startedAt: 110, completedAt: 120 } }
+          : {}),
+      },
+    ],
+    startedAt: 100,
+    definitionRevision: 1,
+    _runtime: { currentIndex: 1, executionState: state },
+  };
+  await writeTrustedRunFile(runFilePath, file, {
+    launchContext: fixture.launchContext,
+  });
+  if (fixture.stateOnly) {
+    await fs.rm(runFilePath);
+    await ChildRunStore.writeState(
+      stateRoot,
+      childAddressOf({ workflowKey, runRef }, child),
+      childRunStateOf(file)
+    );
+  }
+  if (fixture.runFileOnly) return { dir, runFilePath, statePath };
 
   const recorder = new TimelineRecorder();
   const rootManifest = await recorder.readManifest(
@@ -109,7 +133,7 @@ export async function writeChildRunFixture(
     executionState: state,
     stepCount: 1,
   }));
-  return { dir, runFilePath, manifestPath };
+  return { dir, runFilePath, statePath, manifestPath };
 }
 
 /** Writes a file inside a child's `.staging-*` sibling, which must never be exported. */
@@ -159,14 +183,14 @@ async function findRunsRoots(dir: string, depth = 6): Promise<string[]> {
 }
 
 /**
- * The 17b invariant, for every joined child under `dir` (a child whose launch
- * context has `definitionInputs`): its directory holds a `run.json` and **no**
- * `workflow.ctrlyoke.json`, and it still reads through `ChildRunStore` with
- * its launch record believed at every level (the child's anchor, which holds
- * `launchContextHash`, outlives the copy it was named for). Run it after a
+ * The design §8 invariant, for every child under `dir`: its directory holds a
+ * `run.json` and **no** `workflow.ctrlyoke.json`, and it still reads through
+ * `ChildRunStore` with its launch record believed at every level (the child's
+ * anchor, which holds `launchContextHash`, outlives the copy it was named
+ * for). Nothing writes a self-contained child any more. Run it after a
  * scenario, before its workspace is removed.
  */
-export async function assertJoinedChildrenHaveNoCopy(dir: string): Promise<{
+export async function assertNoChildRunCopies(dir: string): Promise<{
   checked: number;
 }> {
   let checked = 0;
@@ -197,10 +221,6 @@ export async function assertJoinedChildrenHaveNoCopy(dir: string): Promise<{
           runRef: parsedRoot.runRef,
         };
         for await (const child of WorkflowPaths.listChildRunDirs(runDir)) {
-          const manifest = await readJson<WorkflowRunManifest>(
-            path.join(child.dir, "manifest.json")
-          );
-          if (!manifest?.launchContext?.definitionInputs) continue;
           const label = `${lineage}/${runRef}/${child.path
             .map((entry) => `${entry.segment}/${entry.attempt}`)
             .join("/")}`;
@@ -281,6 +301,8 @@ export interface JoinedChildFixture {
   runtimeById?: Record<string, Record<string, unknown>>;
   state?: ExecutionState;
   currentIndex?: number;
+  /** Extra run-level `_runtime` (a worktree record, ...). */
+  runtime?: Record<string, unknown>;
   /** One recorded CLI output event per command, at queue step 0. */
   commands?: readonly string[];
   /** Launch record fields besides `definitionInputs` (`parentScope`, ...). */
@@ -353,7 +375,7 @@ export async function writeJoinedChildRunFixture(
     startedAt: 100,
     definitionRevision: 1,
     steps,
-    _runtime: { currentIndex, executionState: state },
+    _runtime: { currentIndex, executionState: state, ...fixture.runtime },
   };
   // The anchor vouches for the launch record; the file it was written
   // beside is then removed, so the child holds only what 17b leaves.

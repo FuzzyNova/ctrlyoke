@@ -878,25 +878,20 @@ export class SubWorkflowStepRunner {
     const { plan: worktreePlan } = classifyInlineChildWorktree(definition);
     // A joined child's definition is rebuilt from the root run file's
     // wrapper plus the inputs its launch records (design §3.3, §4).
-    const definitionSeed: ChildDefinitionSeed | undefined =
-      context.joinsInlineChildren
-        ? {
-            wrapper: {
-              ...authoredStep,
-              workflow: withInlineDefinitionIdentities(inlineBody),
-            },
-            inherited: inheritedParentRootOf(
-              this.deps.promptQueue.getWorkflowFile()
-            ),
-            displayName: materialized.displayName,
-          }
-        : undefined;
+    const definitionSeed: ChildDefinitionSeed = {
+      wrapper: {
+        ...authoredStep,
+        workflow: withInlineDefinitionIdentities(inlineBody),
+      },
+      inherited: inheritedParentRootOf(this.deps.promptQueue.getWorkflowFile()),
+      displayName: materialized.displayName,
+    };
     return {
       ok: true,
       source: {
         kind: SUB_WORKFLOW_SOURCE_KINDS.INLINE,
         displayName: materialized.displayName,
-        ...(definitionSeed ? { definitionSeed } : {}),
+        definitionSeed,
         definition,
         // The inline step was authored in, and validated against, the
         // parent's file: the child resolves references and trust from it.
@@ -1379,10 +1374,7 @@ export class SubWorkflowStepRunner {
       // A legacy inline child (written before phase 4, §3.6) is read-only,
       // and a joined child whose definition cannot be trusted is never
       // continued: both launch a new attempt.
-      if (
-        recordedRun.legacy ||
-        (!recordedRun.selfContained && !recordedRun.trusted)
-      ) {
+      if (recordedRun.legacy || !recordedRun.trusted) {
         Log.warn(
           `[WorkflowExecutor] Recorded sub-workflow ${label} cannot be continued (${recordedRun.legacy ? "it predates joined child runs" : recordedRun.reason}); launching a new attempt`
         );

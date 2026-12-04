@@ -371,9 +371,7 @@ export class ChildRunRowReader {
       const steps = working.steps ?? [];
       const current = steps[index];
       const followUps =
-        joined?.trusted &&
-        !joined.selfContained &&
-        settlement?.stepCount !== undefined
+        joined?.trusted && !joined.legacy && settlement?.stepCount !== undefined
           ? Math.max(0, steps.length - settlement.stepCount)
           : 0;
       const changeCount = await this.readChanges(files[2]);

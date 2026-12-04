@@ -53,7 +53,6 @@ import { getSharedHistorySearchIndexService } from "./HistorySearchIndexServiceR
 import { TimelineRecorder } from "./TimelineRecorder";
 import { findActiveDescendant } from "./ActiveDescendantScanner";
 import { ChildRunStore } from "./ChildRunStore";
-import { joinedChildStatePath } from "./ChildRunStateFile";
 import { withFileLock } from "../../utils/FileLockUtils";
 import type {
   ChildRunAddress,
@@ -1659,7 +1658,7 @@ export class OutputHistoryManager {
         address.runRef,
         WorkflowPaths.runAddressDir(this._workspaceFolderPath, address),
         manifest,
-        WorkflowPaths.runAddressFilePath(this._workspaceFolderPath, address)
+        WorkflowPaths.runStatePath(this._workspaceFolderPath, address)
       );
     } catch (error) {
       Log.debug(
@@ -2196,30 +2195,24 @@ export class OutputHistoryManager {
     tokenTotals: WorkflowTokenTotals
   ): Promise<void> {
     try {
-      const runFilePath = WorkflowPaths.runAddressFilePath(
+      const runFilePath = WorkflowPaths.runStatePath(
         this._workspaceFolderPath,
         address
       );
-      // Only a joined child has a `run.json`; a self-contained child keeps its
-      // totals in its own run file, and takes no lock on a file it lacks.
+      if (
+        address.child &&
+        !(await ChildRunStore.isJoined(
+          this._workspaceFolderPath,
+          address as ChildRunAddress
+        ))
+      )
+        return;
       const statePath = address.child
-        ? await joinedChildStatePath(runFilePath)
-        : undefined;
-      if (address.child && !statePath) {
-        // A joined child whose `run.json` is gone: name that, not the copy it
-        // never had. A self-contained child falls through to its own file.
-        const childAddress = address as ChildRunAddress;
-        if (
-          await ChildRunStore.isJoinedOrOwnFile(
+        ? WorkflowPaths.childRunStatePath(
             this._workspaceFolderPath,
-            childAddress
+            address as ChildRunAddress
           )
-        )
-          await ChildRunStore.readState(
-            this._workspaceFolderPath,
-            childAddress
-          );
-      }
+        : undefined;
       if (statePath) {
         // A joined child's token totals live in its `run.json`, read and
         // written under its one lock so a concurrent state write is not lost.

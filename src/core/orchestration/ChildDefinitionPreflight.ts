@@ -37,7 +37,7 @@ export async function readRootDefinitionForChildWrite(
     root.workflowKey
   );
   if (descriptor.pendingEdit) throw new Error(messages.pending);
-  const rootPath = WorkflowPaths.runAddressFilePath(stateRoot, root);
+  const rootPath = WorkflowPaths.runStatePath(stateRoot, root);
   const verified = await verifyRunDefinitionFile(rootPath);
   if (!verified) throw new Error(messages.missing);
   if (isUntrustedRunDefinition(verified.verdict))
@@ -48,7 +48,8 @@ export async function readRootDefinitionForChildWrite(
 }
 
 export interface JoinedChainRefusals {
-  readonly selfContained: string;
+  /** A legacy self-contained level (design §8): read-only. */
+  readonly legacy: string;
   readonly rejected: (reason: string) => string;
   readonly missingLaunch: string;
 }
@@ -61,7 +62,7 @@ export async function readJoinedLaunches(
 ): Promise<ChildRunLaunchContext[]> {
   const chain = await ChildRunStore.readLaunchChain(stateRoot, address);
   if (chain.levels.some((level) => !level.claimsJoined))
-    throw new Error(messages.selfContained);
+    throw new Error(messages.legacy);
   const rejected = chain.levels.find((level) => level.rejection);
   if (rejected?.rejection)
     throw new Error(messages.rejected(rejected.rejection));
