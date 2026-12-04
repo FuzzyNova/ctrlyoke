@@ -88,12 +88,12 @@ export const OutputSectionHeader: React.FC<OutputSectionHeaderProps> = ({
   return (
     <div
       ref={refCallback}
-      className="relative z-header cy-no-select flex items-center justify-between gap-(--spacing-sm) h-[30px] pl-2 pr-1 border-b border-panel-border shrink-0 bg-sidebar-bg"
+      className="cy-section-header relative z-header cy-no-select justify-between"
     >
       <div className="flex shrink-0 items-center gap-1">
         <button
           type="button"
-          className="flex appearance-none items-center gap-1 border-0 bg-transparent p-0 text-description-fg transition-colors hover:text-foreground"
+          className="icon-btn cy-section-header-btn appearance-none"
           onClick={onToggleCollapse}
           aria-label="Collapse output"
         >
@@ -111,7 +111,7 @@ export const OutputSectionHeader: React.FC<OutputSectionHeaderProps> = ({
           >
             <button
               type="button"
-              className={`cy-tab cy-tab-hc ${activeOutputTab === OUTPUT_TABS.OUTPUT ? "cy-tab-active cy-tab-hc-selected" : "cy-tab-inactive"}`}
+              className={`cy-tab cy-tab-hc h-(--cy-section-header-button) ${activeOutputTab === OUTPUT_TABS.OUTPUT ? "cy-tab-active cy-tab-hc-selected" : "cy-tab-inactive"}`}
               onClick={onSelectOutputTab}
               aria-label="Output"
               aria-selected={activeOutputTab === OUTPUT_TABS.OUTPUT}
@@ -125,7 +125,7 @@ export const OutputSectionHeader: React.FC<OutputSectionHeaderProps> = ({
             </button>
             <button
               type="button"
-              className={`cy-tab cy-tab-hc ${activeOutputTab === OUTPUT_TABS.TERMINAL ? "cy-tab-active cy-tab-hc-selected" : "cy-tab-inactive"}`}
+              className={`cy-tab cy-tab-hc h-(--cy-section-header-button) ${activeOutputTab === OUTPUT_TABS.TERMINAL ? "cy-tab-active cy-tab-hc-selected" : "cy-tab-inactive"}`}
               onClick={onSelectTerminalTab}
               aria-label={
                 terminalExecutionRunLabel
@@ -161,9 +161,9 @@ export const OutputSectionHeader: React.FC<OutputSectionHeaderProps> = ({
         )}
 
         {!isHeaderVeryNarrow && activeOutputTab === OUTPUT_TABS.OUTPUT ? (
-          <div className="flex items-center ml-2">
+          <div className="flex items-center gap-0.5 ml-1">
             <button
-              className="icon-btn py-0 px-0.5"
+              className="icon-btn cy-section-header-btn"
               title="Decrease font size"
               aria-label="Decrease font size"
               onClick={() => onOutputFontSizeChange(outputFontSize - 1)}
@@ -177,7 +177,7 @@ export const OutputSectionHeader: React.FC<OutputSectionHeaderProps> = ({
               </span>
             )}
             <button
-              className="icon-btn py-0 px-0.5"
+              className="icon-btn cy-section-header-btn"
               title="Increase font size"
               aria-label="Increase font size"
               onClick={() => onOutputFontSizeChange(outputFontSize + 1)}
@@ -187,9 +187,9 @@ export const OutputSectionHeader: React.FC<OutputSectionHeaderProps> = ({
             </button>
           </div>
         ) : !isHeaderVeryNarrow && activeOutputTab === OUTPUT_TABS.TERMINAL ? (
-          <div className="flex items-center ml-2">
+          <div className="flex items-center gap-0.5 ml-1">
             <button
-              className="icon-btn py-0 px-0.5"
+              className="icon-btn cy-section-header-btn"
               title="Decrease terminal font size"
               aria-label="Decrease terminal font size"
               onClick={() => onTerminalFontSizeChange(terminalFontSize - 1)}
@@ -203,7 +203,7 @@ export const OutputSectionHeader: React.FC<OutputSectionHeaderProps> = ({
               </span>
             )}
             <button
-              className="icon-btn py-0 px-0.5"
+              className="icon-btn cy-section-header-btn"
               title="Increase terminal font size"
               aria-label="Increase terminal font size"
               onClick={() => onTerminalFontSizeChange(terminalFontSize + 1)}
@@ -215,9 +215,7 @@ export const OutputSectionHeader: React.FC<OutputSectionHeaderProps> = ({
         ) : null}
       </div>
 
-      <div
-        className={`ml-auto flex min-w-0 items-center ${isHeaderNarrow ? "gap-1" : "gap-2"}`}
-      >
+      <div className="ml-auto flex min-w-0 items-center gap-1">
         {activeOutputTab === OUTPUT_TABS.TERMINAL && (
           <>
             {isTerminalCompact && activeTerminalSession && (
@@ -230,7 +228,7 @@ export const OutputSectionHeader: React.FC<OutputSectionHeaderProps> = ({
             )}
 
             <button
-              className="flex items-center gap-1 px-1.5 py-0.5 text-xs text-description-fg hover:text-foreground transition-colors"
+              className="icon-btn cy-section-header-btn px-1.5 text-xs"
               title="New Terminal"
               aria-label="New terminal"
               onClick={onNewTerminal}
@@ -243,7 +241,7 @@ export const OutputSectionHeader: React.FC<OutputSectionHeaderProps> = ({
               activeTerminalSession &&
               terminalCanCloseActiveSession && (
                 <button
-                  className="icon-btn py-0 px-1"
+                  className="icon-btn cy-section-header-btn"
                   title="Close terminal"
                   aria-label="Close terminal"
                   onClick={onTerminalSessionClose}
@@ -274,7 +272,7 @@ export const OutputSectionHeader: React.FC<OutputSectionHeaderProps> = ({
                 onClick={onWorkflowView}
                 title={workflowChangeSummary.title}
                 ariaLabel={workflowChangeSummary.label}
-                className="gap-0.5 px-1 py-0.5 text-xs text-link-fg hover:text-link-active-fg transition-colors"
+                className="h-(--cy-section-header-button) items-center gap-0.5 rounded-sm px-1 text-xs text-link-fg hover:text-link-active-fg hover:bg-toolbar-hover-bg transition-colors"
                 iconClassName="codicon-lg"
               />
             )}
@@ -282,7 +280,7 @@ export const OutputSectionHeader: React.FC<OutputSectionHeaderProps> = ({
                 until focused; Alt+L does the same from anywhere. */}
             <button
               type="button"
-              className="icon-btn py-1 px-1 sr-only focus:not-sr-only"
+              className="icon-btn cy-section-header-btn sr-only focus:not-sr-only"
               title={`Read last response (${READ_LAST_RESPONSE_SHORTCUT.label})`}
               aria-keyshortcuts={READ_LAST_RESPONSE_SHORTCUT.label}
               onClick={onReadLastResponse}
@@ -292,7 +290,7 @@ export const OutputSectionHeader: React.FC<OutputSectionHeaderProps> = ({
             </button>
             <button
               type="button"
-              className={`icon-btn py-1 px-1 ${
+              className={`icon-btn cy-section-header-btn ${
                 isFindOpen
                   ? "text-widget-highlight-fg hover:text-widget-highlight-fg-hover"
                   : ""
@@ -309,10 +307,11 @@ export const OutputSectionHeader: React.FC<OutputSectionHeaderProps> = ({
                 anyDiffCollapsed={anyDiffCollapsed}
                 onExpand={onExpandAllDiffs}
                 onCollapse={onCollapseAllDiffs}
+                className="icon-btn cy-section-header-btn"
               />
             )}
             <button
-              className="icon-btn py-1 px-1"
+              className="icon-btn cy-section-header-btn"
               id="export-btn"
               title="Export output to markdown"
               aria-label="Export output to markdown"
@@ -325,7 +324,7 @@ export const OutputSectionHeader: React.FC<OutputSectionHeaderProps> = ({
         )}
         <button
           type="button"
-          className={`icon-btn py-1 px-1 ${
+          className={`icon-btn cy-section-header-btn ${
             isFullscreen
               ? "text-widget-highlight-fg hover:text-widget-highlight-fg-hover"
               : ""

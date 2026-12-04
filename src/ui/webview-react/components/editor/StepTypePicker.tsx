@@ -100,7 +100,7 @@ export const StepTypePicker: React.FC<StepTypePickerProps> = ({
         aria-label={`Step type: ${label}`}
         aria-haspopup="listbox"
         aria-expanded={isOpen}
-        className="cy-mode-switch-trigger ml-2 mr-1"
+        className="cy-mode-switch-trigger h-(--cy-section-header-button) ml-1"
       >
         <Icon name={getStepKindIconClass(value)} className="text-sm" />
         {showLabel && <span>{label}</span>}

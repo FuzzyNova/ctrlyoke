@@ -1274,17 +1274,24 @@ body.vscode-high-contrast-light {
    height is --cy-editor-footer-height, and `.editor-footer` below gives each
    of its buttons the touch-target height. The terminal key bar
    (TerminalControlBar) uses the same height through `pointer-coarse:`.
+   The Output and Editor section headers (`.cy-section-header`) hold
+   secondary actions, so they grow less: their buttons
+   (`.cy-section-header-btn`) stay below the primary touch target.
    ============================================================================ */
 :root {
   --cy-touch-target: 30px;
   --cy-touch-target-min-width: 30px;
   --cy-editor-footer-height: 2.5rem;
+  --cy-section-header-height: 30px;
+  --cy-section-header-button: 24px;
 }
 
 @media (pointer: coarse) {
   :root {
     --cy-touch-target: 40px;
     --cy-editor-footer-height: calc(var(--cy-touch-target) + 8px);
+    --cy-section-header-height: 40px;
+    --cy-section-header-button: 32px;
   }
 }
 
@@ -1665,6 +1672,20 @@ button .cy-lucide-icon {
            text-description-fg hover:text-foreground hover:bg-toolbar-hover-bg
            transition-colors duration-100
            disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-description-fg;
+  }
+
+  /* Title row of a panel section (OutputSectionHeader, EditorSection): one
+     height, padding and spacing for both, so the two rows read as a pair. */
+  .cy-section-header {
+    @apply flex shrink-0 items-center gap-1 h-(--cy-section-header-height)
+           pl-2 pr-1 border-b border-panel-border bg-sidebar-bg;
+  }
+
+  /* Size for a button in a section header; pair with `.icon-btn` for the
+     shared look (hover background, muted-to-foreground text). */
+  .cy-section-header-btn {
+    @apply shrink-0 gap-1 px-1 leading-none h-(--cy-section-header-button)
+           min-w-(--cy-section-header-button);
   }
 
   /* Find widget, shared by the output pane's floating find bar and the

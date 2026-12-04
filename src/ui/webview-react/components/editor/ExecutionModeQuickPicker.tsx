@@ -103,7 +103,7 @@ export const ExecutionModeQuickPicker: React.FC<
         title={tooltip}
         aria-label="Execution mode"
         aria-pressed={isOverride}
-        className={`control-button flex items-center px-1 bg-transparent border-none cursor-pointer leading-none transition-colors select-none disabled:opacity-50 disabled:cursor-not-allowed ${
+        className={`icon-btn cy-section-header-btn ${
           isOverride
             ? "text-widget-highlight-fg hover:text-widget-highlight-fg-hover"
             : "text-description-fg hover:text-foreground"

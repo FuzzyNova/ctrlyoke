@@ -288,11 +288,11 @@ const EditorSectionInner: React.FC = () => {
           headers — on iOS a stray selection here can swallow the collapse
           tap. The name input stays selectable (see .cy-no-select in
           globals.css). */}
-      <div className="cy-no-select flex items-center h-[30px] pl-2 pr-1 border-b border-panel-border bg-sidebar-bg">
+      <div className="cy-section-header cy-no-select">
         {/* Left: Collapse trigger (chevron + icon + label) */}
         <button
           type="button"
-          className="flex shrink-0 appearance-none items-center gap-1 border-0 bg-transparent p-0 text-description-fg transition-colors hover:text-foreground"
+          className="icon-btn cy-section-header-btn appearance-none"
           onClick={handleToggle}
           aria-label="Collapse editor"
         >
@@ -345,7 +345,7 @@ const EditorSectionInner: React.FC = () => {
                       : "Enable step"
                 }
                 aria-pressed={!enabledMixed && !bulkEnabled}
-                className={`control-button flex items-center shrink-0 px-0.5 bg-transparent border-none leading-none transition-colors ${
+                className={`icon-btn cy-section-header-btn ${
                   !enabledMixed && !bulkEnabled
                     ? "text-warning-fg hover:text-warning-fg cursor-pointer"
                     : "text-description-fg hover:text-foreground cursor-pointer"
@@ -434,7 +434,7 @@ const EditorSectionInner: React.FC = () => {
             disabled={promptFileAction.disabled}
             title={promptFileAction.tooltip}
             aria-label={promptFileAction.tooltip}
-            className="control-button flex items-center px-1 bg-transparent border-none cursor-pointer leading-none transition-colors select-none disabled:opacity-50 disabled:cursor-not-allowed text-description-fg hover:text-foreground"
+            className="icon-btn cy-section-header-btn"
           >
             <Icon name={promptFileAction.icon} className="codicon-lg" />
           </button>
@@ -455,6 +455,7 @@ const EditorSectionInner: React.FC = () => {
             activeTooltip="Respecting .gitignore for completions"
             inactiveTooltip="All files included for completions (ignoring .gitignore)"
             ariaLabel="Respect .gitignore for completions"
+            className="icon-btn cy-section-header-btn"
           />
         )}
       </div>

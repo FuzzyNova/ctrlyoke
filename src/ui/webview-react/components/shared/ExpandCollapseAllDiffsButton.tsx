@@ -6,13 +6,21 @@ interface ExpandCollapseAllDiffsButtonProps {
   onExpand: () => void;
   onCollapse: () => void;
   disabled?: boolean;
+  /** Button classes; defaults to a padded `.icon-btn`. */
+  className?: string;
 }
 
 export const ExpandCollapseAllDiffsButton: React.FC<
   ExpandCollapseAllDiffsButtonProps
-> = ({ anyDiffCollapsed, onExpand, onCollapse, disabled }) => (
+> = ({
+  anyDiffCollapsed,
+  onExpand,
+  onCollapse,
+  disabled,
+  className = "icon-btn py-1 px-1",
+}) => (
   <button
-    className="icon-btn py-1 px-1"
+    className={className}
     title={anyDiffCollapsed ? "Expand all diffs" : "Collapse all diffs"}
     aria-label={anyDiffCollapsed ? "Expand all diffs" : "Collapse all diffs"}
     disabled={disabled}
