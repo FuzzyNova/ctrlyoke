@@ -341,7 +341,8 @@ the file and rewinds gets the old definition; the source-changed notice (§6) sa
 written by ctrlyoke in run files only, and a new `$defs/resolvedWorkflowDefinition`: the
 `inlineWorkflowDefinition` multi-step arm plus `trustedExternalRoots`, with the same `not`
 clauses for `$schema`, `schemaVersion`, `_templateMeta`, `parallelGroups`, `startedAt`,
-`definitionRevision` and root `_runtime`. If the generated outline or descriptions
+`definitionRevision` and root `_runtime`. (Round 24: an authored empty `parallelGroups: []` is the one exception the parser
+accepts, so a file's explicit empty topology rebuilds unchanged; non-empty groups stay forbidden.) If the generated outline or descriptions
 (`WorkflowSchemaOutline.ts`, `SchemaDescriptions.ts`, `docs/reference/workflow-schema.md`)
 become unreasonable through the extra recursion, 23a falls back to
 `definition: { "type": "object" }` with the parser as the only validator, and says so in the

@@ -1,6 +1,6 @@
 # Sub-workflow child runs belong to their parent run
 
-**Status:** in progress (phase 4 complete; phase 5 under way, 23a–23c landed; see Progress). Sub-workflows are unreleased, so nothing here needs a
+**Status:** in progress (phase 4 complete; phase 5 under way, 23a–23d1 landed: file children launch joined from a snapshot; see Progress). Sub-workflows are unreleased, so nothing here needs a
 compatibility path for existing child lineages, the `subWorkflowRuns` JSON, MCP descendant
 arguments or CLI child addressing. Released formats (run file, timeline, descriptor) only gain
 additive content; check each phase against "Persisted state" in `CLAUDE.md`.
@@ -1631,6 +1631,80 @@ as` casts; `raw as ChildRunLevelSelection[]` in `WorkflowViewAddress.ts`; unused
       `SUB_WORKFLOW_SOURCE_KINDS`; `withWrapperBody` casts; `parallelGroups: []` omitted on a
       file build (compensated in `rewriteCopy`).
 
+- **Round 24 (reviewed 2026-12-04): round 23 fixes and the switch (23d1).** Five commits; step
+  110 (24-fix2) failed mid-gate and its resumed session (111) finished and committed it. `npm
+  test` green (extension 10561, ui 5657, packaging). Diffs reviewed by two independent subagent
+  passes; the important findings were confirmed by reading the code. The `committed`
+  end-condition preset was relied on for every step. All five steps did their full scope this
+  time (`gpt-6.1-sol` on the three codex steps).
+  - `82e2a0ab7` (24-fix1): the joined-child refusal matrix through public entry points
+    (`ChildRunRefusalMatrix.test.ts`, CLI integration, `McpServerChildRuns`, the router gate,
+    `WorkflowStartupPipeline`); `assertDefinitionActionAllowed` already refused re-run,
+    continue and rewind, so no production fix was needed there. `rootKeysOf` is the shared
+    root-key helper and the guard names the changed keys. CLI `--force` saves through
+    `PromptQueue.commitInPlaceStepEdits` (`persistForcedStepOverrides`, 3 retries); the step
+    found the overrides never reached the saved steps after a restore, even without a
+    concurrent writer. Typed fakes and the `PromptEditorSupportService` fs seam.
+  - `3b1152272` (24-fix2): dashboard callers of the widened resolvers check the accessor's
+    `kind` and keep refusing a file level (`dashboardInlineDefinitionAt`); `replaceInlineWrapper`
+    strips nested snapshots; the definition-mode commit re-keys before carrying, with tests;
+    `WrapperBody.kind` from `SUB_WORKFLOW_SOURCE_KINDS`.
+  - `cd6730cc4` (24-fix3): `ChildDefinitionPreflight.ts` shared by the transaction and the
+    recorder; shared navigation (`findAuthoredInlinePathStep`); root locks only; real registry
+    adoption, flush, revision-conflict and timeline-hash tests; negative
+    `assertOnlySnapshotsAdded` cases; `siblingKind` from `formatFinalPassPhrase`.
+  - `49052000d` (24-fix4): the shadow suite also wraps the integration suites' child fixtures
+    (`src/test/helpers/fileChildShadow.ts`), settings collisions, level-2 file `finalStep`,
+    builder-version warning; depth-3 mutations at every level, nested orphans,
+    `reconcileLaggingChild`. Production: an authored `parallelGroups: []` survives into a
+    snapshot (see Decisions, round 24) and `rebuildChildChain` now logs the builder-version
+    warning.
+  - `cb651cd49` (23d1): one launch path. A sequential file step reuses the recorded snapshot or
+    reads the file once, records it and launches from it; a group records its members in one
+    `recordGroupSnapshots` batch after `prepareParentCheckoutForGroup`;
+    `PromptFileParser.parsePromptFileContent`; `parseSubWorkflowChild`'s re-read,
+    `hasSubWorkflowChildChanged` and `ParsedSubWorkflowFile` deleted; one `source` shape
+    (`definitionSeed`, `referenceBase`); `startChild` one load call; `promoteChildRun` refuses a
+    file launch without a snapshot; 57 file-child opt-outs removed (4 re-added with true
+    reasons, verified). Extra fix: `mergeWorkflowStepUpdate` drops a recorded snapshot when the
+    wrapper's `workflow` path changes (reaches MCP, CLI, RCS and the dashboard).
+  - Fixed in this review: removed three CHANGELOG **Changed** entries (24-fix2/3/4) that
+    described internal mechanics of the unreleased feature; 24d rewrites the sub-workflow
+    entries.
+  - Carried into round 25 (confirmed by reading the code unless marked):
+    - **Important: a file member prepared outside group dispatch never records its snapshot.**
+      `prepareParallelSubWorkflowMember` always defers the record (`SubWorkflowStepRunner.ts`
+      ~1103), and only `dispatchParallelGroup` calls `recordGroupSnapshots`
+      (`WorkflowExecutor.ts` ~1550). A `parallelWithCurrent` promotion or a late join
+      (`preflightGroupMember`, incl. MCP appends) launches a file child whose snapshot is not in
+      the root run file, so `promoteChildRun` refuses it. §3.2 says late joiners take the
+      sequential path (§3.1). Untested.
+    - **Important: `--force harness` keeps a step's model under the new harness.**
+      `applyAddressedCliPropertyOverrides` (`src/cli.ts` ~2476) applies the overrides to
+      `getWorkflowFile()` first, then `persistForcedStepOverrides` applies them again with the
+      already-changed root harness, so a step with a `model` and an inherited harness keeps its
+      model while the first pass's notice says it was dropped. Untested.
+    - Launch path (minor): one bad entry in a batched record fails every member (§3.3 says
+      that step's start); a lost first-writer race swaps only the seed and path, not
+      `worktreePlan`/`displayName`, and the sequential cycle check used the loser's path;
+      `FakeChildSnapshots.read` ignores `workflowRef`; WORKTREE_COLLISION coverage for a
+      re-prepared member was lost with the rewritten maxParallelSteps test; `source` lost its
+      discriminated union (a FILE source without `definitionSeed` type-checks; an unseeded
+      INLINE source loads `{}`) and the source-kind type is spelled twice; stale comments
+      (`SubWorkflowStepRunner.ts` ~160, ~182); `withStrictCleanupFailure`'s doc comment sits on
+      `fileSeedSourcePath` (`WorkflowInstance.ts` ~392); casts and a prototype patch in the
+      rewritten "no recorded launch scope" integration test, which lost its imported-run case.
+    - Fix commits (minor): production casts moved rather than removed (`carryStep` takes
+      `object`, `ResolvedWorkflowSnapshot.ts` ~82, ~134, ~190, ~201; `rootKeysOf`,
+      `projectionRootOf`); `withWrapperBody`'s `EmptyWrapperBody` overload exists only for the
+      transaction's outside-body guard; the MCP leg of the matrix is a tool-name regex; the
+      rebuild warning is logged on every rebuild; `"parallel" in item` literal in
+      `findAuthoredInlinePathStep`; `createContextExpander` splits a JSDoc from its method in
+      `PromptEditorSupportService.ts`. PLAUSIBLE: the definition-mode carry matches by
+      position, so reordering two file wrappers may drop both snapshots.
+    - CHANGELOG `[Unreleased]` lines 42 and 101 still say file children "remain refused"
+      (23d2 fixes them with the docs).
+
 ### Next
 
 Rounds are a forecast and are re-planned every pass. For phase 5, the step breakdown in
@@ -1638,22 +1712,18 @@ Rounds are a forecast and are re-planned every pass. For phase 5, the step break
 corrected by the Decisions "Phase 5 design note review (round 21 review)" and "Phase 5 note
 corrections (round 22 review)".
 
-1. **Round 24 (queued 2026-12-04): round 23 fixes, then the switch.**
-   - 24-fix1 (claude). Joined-child refusal matrix through public entry points; CLI `--force`
-     vs a concurrent writer; typed fakes and the fs seam; root-key guard reuse and test.
-   - 24-fix2 (codex). Dashboard callers of the widened resolvers keep refusing file wrappers;
-     `replaceInlineWrapper` strip; definition-mode commit own-level carry tests; production
-     casts; `WrapperBody` constants.
-   - 24-fix3 (codex). Recorder: shared navigation and root preflight, drop the `run.json` lock,
-     real adoption/flush/timeline tests, negative assertion tests; `siblingKind` labels.
-   - 24-fix4 (codex). 23b1/23b2 test gaps.
-   - 23d1 (claude). One launch path plus the integration flips.
-2. **Round 25: 23d2 and the dashboard host.** 23d2 (behaviour tests, flush-cost measurement,
-   docs), 24a (host, Test run on file levels incl. `materializeInlineChain`).
-3. **Round 26: webview and cleanup.** 24a (host, Test run on file levels incl.
-   `materializeInlineChain`), 24b (webview), 24c (legacy and deletions), 24d (docs, CHANGELOG,
-   dead code).
-4. **Then: docs and cleanup (phase 6), and a requirement-by-requirement audit.**
+1. **Round 25 (queued 2026-12-04): round 24 fixes, 23d2, then the dashboard host.**
+   - 25-fix1 (codex). Launch path: late-joiner/promotion snapshot record, per-member batch
+     failure, race winner consistency, fake `workflowRef`, collision coverage, `source` union,
+     comments, the integration test casts.
+   - 25-fix2 (codex). CLI `--force` prior harness; production casts; `withWrapperBody`
+     overload; rebuild warning once; nits; verify the reorder carry.
+   - 23d2 (codex). Behaviour tests, size warning, flush measurement, docs and the two stale
+     CHANGELOG lines.
+   - 24a (claude). Dashboard host on file levels.
+2. **Round 26: webview and cleanup.** 24b (webview), 24c (legacy and deletions), 24d (docs,
+   CHANGELOG, dead code).
+3. **Then: docs and cleanup (phase 6), and a requirement-by-requirement audit.**
 
 ### Decisions
 
@@ -2053,3 +2123,18 @@ segment)`, so deleting the newest attempt can't make a later settlement look alr
   94%. The two claude-cli `sonnet` steps are the ones codex has failed at (the refusal matrix,
   deferred twice) or that the note assigns to claude (23d1, the switch); the first queued step
   is a claude step so the codex window resets before the codex steps start.
+- **Round 24 decisions (orchestrator, 2026-12-04; Nathan may overrule).**
+  - **A snapshot keeps an authored `parallelGroups: []`.** 24-fix4 lets the snapshot boundary
+    accept exactly `[]` (the type allows `parallelGroups?: []`), so a file's explicit empty
+    topology rebuilds byte-identically; non-empty groups stay forbidden (their ids are minted
+    at random, §1.3). Accepted and applied to the note's §2.6.
+  - **`continue --child --headless` and similar execution-mode flags are per-invocation**, not
+    settings edits: they apply in memory and are not refused on a joined child.
+  - **`rerun --child` is not an option** (commander rejects it); re-run is by parent only. The
+    refusal matrix pins it.
+  - **CHANGELOG during phase 5:** steps do not add entries for internal fixes to the unreleased
+    sub-workflow feature; user-visible behaviour changes update the existing sub-workflow
+    entries in place (23d2 for the lifted file-child refusal), and 24d rewrites them.
+- **Orchestration (round 25):** Claude Code's weekly window is at 83% (resets 2026-12-06), so
+  only 24a (the note assigns it to claude; broad host work) runs there on `sonnet`; the rest
+  run on codex `gpt-6.1-sol`, which completed every round 24 codex step in full.
