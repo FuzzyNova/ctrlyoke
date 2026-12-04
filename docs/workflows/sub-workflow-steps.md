@@ -72,6 +72,17 @@ the parent's effective variables, including host-provided `--var` values,
 substituted once in the child. Values on the inline definition and its steps take
 precedence, and host `--var` values still beat every authored default.
 
+What the child inherits is the parent's _authored_ workflow settings: the ones
+written in the parent's file or inline definition, not the ones ctrlyoke filled in
+from your settings when the parent started. The child fills what is still unset
+from your settings when it launches, so a parent you resume after changing a
+setting (the harness, say) starts new children with the current setting, while
+the parent itself keeps the value it started with. A partly written
+`toolPermissions` keeps its authored fields and takes the rest from settings. The
+Dry Run preview, the inherited values in the inline editor and **Test run** show
+the same values. A child that has already started keeps the settings it launched
+with.
+
 Without its own `worktree`, the child runs where the parent runs, including
 the parent's worktree. Relative file references in the inline step resolve
 from the parent workflow file's folder, and external roots approved for the

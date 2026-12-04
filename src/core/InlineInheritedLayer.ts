@@ -9,6 +9,7 @@ import type {
   InlineProjectionInheritedLayer,
 } from "../types/WebviewMessageTypes";
 import {
+  authoredWorkingRoot,
   INLINE_INHERITED_EXECUTION_KEYS,
   layerInlineRoot,
 } from "../utils/InlineSubWorkflowMaterializer";
@@ -23,20 +24,8 @@ const INHERITABLE_KEYS: readonly InlineInheritableKey[] = [
   PROMPT_PROPERTIES.TRUSTED_EXTERNAL_ROOTS,
 ] as InlineInheritableKey[];
 
-/**
- * The top-level root as an inline child inherits from it: its authored keys
- * only. A key the working file names in `_runtime.settingsDefaultedKeys` was
- * backfilled from settings, so the child gets it from settings too, never
- * "from the parent".
- */
-export function authoredWorkingRoot(definition: PromptFile): PromptFile {
-  const root = { ...definition } as Record<string, unknown>;
-  const runtime = root[PROMPT_PROPERTIES.RUNTIME] as
-    { settingsDefaultedKeys?: readonly string[] } | undefined;
-  for (const key of runtime?.settingsDefaultedKeys ?? []) delete root[key];
-  delete root[PROMPT_PROPERTIES.RUNTIME];
-  return root as PromptFile;
-}
+// Defined beside the launch's `inheritedParentRootOf`, so both take one root.
+export { authoredWorkingRoot };
 
 function hasVars(root: PromptFile): boolean {
   return Object.keys(root.vars ?? {}).length > 0;

@@ -60,6 +60,7 @@ import { getErrorMessage, hasErrnoCode } from "../utils/ErrorUtils";
 import {
   classifyInlineChildWorktree,
   getInlineSubWorkflowPosition,
+  authoredWorkingRoot,
   inheritedParentRootOf,
   materializeInlineSubWorkflow,
   substituteInlineStepName,
@@ -792,7 +793,7 @@ export class SubWorkflowStepRunner {
         // Materialize from the authored definition: the child substitutes its
         // own fields with its merged vars, exactly once.
         const materialized = materializeInlineSubWorkflow(
-          this.deps.promptQueue.getWorkflowFile(),
+          authoredWorkingRoot(this.deps.promptQueue.getWorkflowFile()),
           this.deps.getRunStartView(context).vars,
           authoredStep,
           getInlineSubWorkflowPosition(
