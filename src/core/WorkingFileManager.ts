@@ -3740,7 +3740,21 @@ export class WorkingFileManager {
       // CRITICAL FIX: Merge steps from disk instead of blindly overwriting
       // This preserves MCP-appended steps that may have been added while we were running
       // BUT: Skip merge for intentional writes (delete/update) to avoid undoing changes
-      if (!skipMerge) {
+      //
+      // A skipMerge write that is not a checked definition mutation is a
+      // runtime or property flush (token totals, workflow name, vars). Memory
+      // is authoritative for its runtime, never for step definitions: if disk
+      // is past the queue's revision, another writer (a child definition
+      // transaction, an MCP append) committed a definition this queue has not
+      // merged, and writing the queue's steps would erase it while the
+      // max(disk, memory) revision below claims it is still there. Disk wins
+      // the definitions through the same merge a non-skipping write runs.
+      // A definition mutation never gets here lagging: it is rejected above
+      // when disk is past its base.
+      const memoryLagsDisk =
+        !isDefinitionMutation &&
+        diskDefinitionRevision > this.queueAccess.getDefinitionRevision();
+      if (!skipMerge || memoryLagsDisk) {
         const diskSteps = workingFile.steps || [];
 
         const newStepsFromDisk = this.queueAccess.mergeDiskSteps(
