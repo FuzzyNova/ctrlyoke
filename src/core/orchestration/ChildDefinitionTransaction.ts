@@ -24,12 +24,16 @@ import {
   resolveChildSegmentStep,
   stepMatchesChildSegment,
 } from "../../utils/ChildRunSelector";
-import { childAddressOf } from "../../utils/ChildRunIdentity";
+import {
+  childAddressOf,
+  describeRunAddress,
+} from "../../utils/ChildRunIdentity";
 import { getErrorMessage, hasErrnoCode } from "../../utils/ErrorUtils";
 import { withFileLock } from "../../utils/FileLockUtils";
 import { Log } from "../../utils/Log";
 import {
   isNewerRunFile,
+  isNewerSchemaVersion,
   PERSISTED_STORES,
   readSchemaVersion,
   refuseNewerSchema,
@@ -271,19 +275,15 @@ export function assertInlineIdsPreserved(
 }
 
 /**
- * The other children built from the addressed child's wrapper body, each as
- * the addressed child's `joined` view carrying that sibling's runtime (its
- * `run.json`): every other attempt of the same segment and, for a `finalStep`
- * wrapper, every attempt of every `final-<pass>` segment. They share one
- * definition, so a step any of them ran is executed for all (design note,
- * round 19). A sibling with no readable `run.json` (a file child, or one not
- * yet written) has run nothing.
+ * The other children built from the addressed child's wrapper body: every
+ * other attempt of the same segment and, for a `finalStep` wrapper, every
+ * attempt of every `final-<pass>` segment. They share one definition, so a
+ * step any of them ran is executed for all (design note, round 19).
  */
-async function readSiblingAttemptViews(
+async function listSiblingAttempts(
   stateRoot: string,
-  address: ChildRunAddress,
-  joined: WorkingFile
-): Promise<WorkingFile[]> {
+  address: ChildRunAddress
+): Promise<ChildRunAddress[]> {
   const own = address.child[address.child.length - 1];
   const parentAddress = WorkflowPaths.parentAddressOf(address);
   const parentDir = WorkflowPaths.runAddressDir(stateRoot, parentAddress);
@@ -294,57 +294,150 @@ async function readSiblingAttemptViews(
       : (await readChildSegments(WorkflowPaths.childRunsDir(parentDir))).filter(
           (segment) => parseChildRunSegment(segment)?.pass !== undefined
         );
-  const views: WorkingFile[] = [];
+  const siblings: ChildRunAddress[] = [];
   for (const segment of segments) {
     for (const attempt of await WorkflowPaths.listChildAttempts(
       parentDir,
       segment
     )) {
       if (segment === own.segment && attempt === own.attempt) continue;
-      const sibling = childAddressOf(parentAddress, [
-        ...(parentAddress.child ?? []),
-        { segment, attempt },
-      ]);
-      let state: ChildRunState | undefined;
-      try {
-        state = (await readJsonIfPresent(
-          WorkflowPaths.childRunStatePath(stateRoot, sibling)
-        )) as ChildRunState | undefined;
-      } catch (error) {
-        Log.debug(
-          `[ChildDefinitionTransaction] Ignoring unreadable sibling run state: ${getErrorMessage(error)}`
-        );
-        continue;
-      }
-      if (!state?.stepRuntime) continue;
-      views.push({
-        ...joined,
-        steps: (joined.steps ?? []).map((step) => {
-          const id = idOf(step);
-          return {
-            ...step,
-            _runtime: {
-              ...(id ? state.stepRuntime[id] : undefined),
-              ...(id ? { stepId: id } : {}),
-            },
-          } as WorkflowStep;
-        }),
-        ...(joined.finalStep
-          ? {
-              finalStep: {
-                ...joined.finalStep,
-                _runtime: {
-                  ...state.finalStepRuntime,
-                  ...(idOf(joined.finalStep)
-                    ? { stepId: idOf(joined.finalStep) }
-                    : {}),
-                },
-              } as WorkflowStep,
-            }
-          : {}),
-        _runtime: { ...state.runtime } as WorkingFile["_runtime"],
-      });
+      siblings.push(
+        childAddressOf(parentAddress, [
+          ...(parentAddress.child ?? []),
+          { segment, attempt },
+        ]) as ChildRunAddress
+      );
     }
+  }
+  return siblings;
+}
+
+/** Hold `paths`' locks (already in their fixed order) around `action`. */
+async function withLocksInOrder<T>(
+  paths: readonly string[],
+  action: () => Promise<T>
+): Promise<T> {
+  if (paths.length === 0) return action();
+  const [first, ...rest] = paths;
+  return withFileLock(first, () => withLocksInOrder(rest, action));
+}
+
+/**
+ * Hold the write lock of every sibling's `run.json` that exists, so a live
+ * sibling cannot record a step start between the guard's read and the commit.
+ * Siblings are taken after the own child's lock, sorted by path: with the
+ * root descriptor and root run file taken first, that is one global order, so
+ * two transactions through different siblings serialize on the root file and
+ * never wait on each other crosswise. A child's own runtime flush takes only
+ * its own `run.json`, never the root's, so it adds no edge. A sibling with no
+ * `run.json` has nothing to lock (staging, a file child).
+ */
+async function withSiblingStateLocks<T>(
+  stateRoot: string,
+  siblings: readonly ChildRunAddress[],
+  action: () => Promise<T>
+): Promise<T> {
+  const present: string[] = [];
+  for (const sibling of siblings) {
+    const statePath = WorkflowPaths.childRunStatePath(stateRoot, sibling);
+    try {
+      await fs.access(statePath);
+      present.push(statePath);
+    } catch (error) {
+      if (!hasErrnoCode(error, NODE_ERROR_CODES.ENOENT)) throw error;
+    }
+  }
+  return withLocksInOrder(present.sort(), action);
+}
+
+/**
+ * `next` as a sibling sees it: the same definition, with the sibling's own
+ * active parallel group (not the addressed child's) as the one that must
+ * still exist.
+ */
+function seenBySibling(next: WorkingFile, sibling: WorkingFile): WorkingFile {
+  const { activeParallelGroup: _own, ...runtime } = next._runtime ?? {};
+  void _own;
+  const active = sibling._runtime?.activeParallelGroup;
+  return {
+    ...next,
+    _runtime: {
+      ...runtime,
+      ...(active ? { activeParallelGroup: active } : {}),
+    } as WorkingFile["_runtime"],
+  };
+}
+
+/** What `joined` would be if it carried `state`'s runtime instead of its own. */
+function siblingViewOf(joined: WorkingFile, state: ChildRunState): WorkingFile {
+  const bare = <T extends WorkflowStep>(step: T): T => {
+    const id = idOf(step);
+    const { _runtime: _own, ...rest } = step as T & Obj;
+    void _own;
+    return (id ? { ...rest, _runtime: { stepId: id } } : rest) as T;
+  };
+  const { _runtime: _ownRuntime, finalStep, ...definition } = joined;
+  void _ownRuntime;
+  return joinChildRun(
+    {
+      ...definition,
+      steps: (joined.steps ?? []).map(bare),
+      ...(finalStep ? { finalStep: bare(finalStep) } : {}),
+    },
+    state,
+    joined.definitionRevision ?? 1
+  );
+}
+
+/**
+ * Each sibling as the addressed child's `joined` view carrying that sibling's
+ * runtime (its `run.json`). Fails closed: a `run.json` that exists but cannot
+ * be read or parsed, or that a newer ctrlyoke wrote, refuses the change (as
+ * the own child's does), since the guards cannot tell what it ran. A missing
+ * one means the sibling ran nothing. Call with the siblings' locks held.
+ */
+async function readSiblingAttemptViews(
+  stateRoot: string,
+  siblings: readonly ChildRunAddress[],
+  joined: WorkingFile,
+  action: RunContinuationAction
+): Promise<{ address: ChildRunAddress; view: WorkingFile }[]> {
+  const views: { address: ChildRunAddress; view: WorkingFile }[] = [];
+  for (const sibling of siblings) {
+    const statePath = WorkflowPaths.childRunStatePath(stateRoot, sibling);
+    const name = describeRunAddress(sibling);
+    let raw: unknown;
+    try {
+      raw = await readJsonIfPresent(statePath);
+    } catch (error) {
+      throw new Error(
+        `Cannot ${action} child run: the run state of its sibling attempt ${name} could not be read (${getErrorMessage(error)})`
+      );
+    }
+    if (raw === undefined) continue;
+    if (
+      isNewerSchemaVersion(
+        PERSISTED_STORES.CHILD_RUN_STATE,
+        readSchemaVersion(raw)
+      )
+    )
+      throw new Error(
+        `Cannot ${action} child run: its sibling attempt ${name} was written by a newer ctrlyoke (${statePath})`
+      );
+    const state = raw as Partial<ChildRunState> | null;
+    if (
+      typeof state !== "object" ||
+      state === null ||
+      typeof state.stepRuntime !== "object" ||
+      state.stepRuntime === null
+    )
+      throw new Error(
+        `Cannot ${action} child run: the run state of its sibling attempt ${name} is malformed (${statePath})`
+      );
+    views.push({
+      address: sibling,
+      view: siblingViewOf(joined, state as ChildRunState),
+    });
   }
   return views;
 }
@@ -368,8 +461,12 @@ async function readChildSegments(dir: string): Promise<string[]> {
  * authoritative, memory keeps `_runtime`); a live child adopts the rewritten
  * copy through its usual disk merge.
  *
- * Lock order: root descriptor, root run file, child `run.json`. No writer holds a child lock while
- * taking a root lock, so there is no cycle.
+ * Lock order: root descriptor, root run file, the child's `run.json`, then
+ * the `run.json` of every sibling attempt or pass that shares its wrapper body
+ * (sorted by path), held through the guards and the commit so a live sibling
+ * cannot start a step in between. No writer holds a child lock while taking a
+ * root lock (a child's runtime flush takes only its own `run.json`), and every
+ * transaction takes the root file first, so there is no cycle.
  *
  * The engine executes from the join (design §5.3): the transaction reads the
  * child's runtime from `run.json`, checks the caller's revision against the
@@ -446,215 +543,239 @@ export class ChildDefinitionTransaction {
       () =>
         withFileLock(rootPath, () =>
           withFileLock(statePath, async () => {
-            // 3. Read and check under the locks.
-            const descriptor = await lineageRepository.readDescriptor(
-              stateRoot,
-              address.workflowKey
-            );
-            if (descriptor.pendingEdit)
-              throw new Error(
-                `Cannot ${action} while this workflow has a draft or pending continuation`
+            // 3. Read and check under the locks, siblings' included.
+            const siblings = await listSiblingAttempts(stateRoot, address);
+            return withSiblingStateLocks(stateRoot, siblings, async () => {
+              const descriptor = await lineageRepository.readDescriptor(
+                stateRoot,
+                address.workflowKey
               );
-            const verified = await verifyRunDefinitionFile(rootPath);
-            if (!verified)
-              throw new Error(`Cannot ${action}: the parent run is missing`);
-            if (isUntrustedRunDefinition(verified.verdict))
-              throw new Error(
-                `Cannot ${action} child run: the root run's definition changed outside ctrlyoke`
+              if (descriptor.pendingEdit)
+                throw new Error(
+                  `Cannot ${action} while this workflow has a draft or pending continuation`
+                );
+              const verified = await verifyRunDefinitionFile(rootPath);
+              if (!verified)
+                throw new Error(`Cannot ${action}: the parent run is missing`);
+              if (isUntrustedRunDefinition(verified.verdict))
+                throw new Error(
+                  `Cannot ${action} child run: the root run's definition changed outside ctrlyoke`
+                );
+              const rootFile = verified.workingFile;
+              if (isNewerRunFile(rootFile))
+                refuseNewerSchema(
+                  PERSISTED_STORES.RUN_FILE,
+                  rootFile._runtime?.schemaVersion as number,
+                  rootPath
+                );
+              const levels = rebuildChildChain(rootFile, address, launches);
+              if (!levels)
+                throw new Error(
+                  `Cannot ${action} child run: its wrapper is missing from the parent run`
+                );
+              // The child as the engine sees it: the rebuilt definition with its
+              // `run.json` runtime (design §5.1).
+              const level = levels[levels.length - 1];
+              const rootRevision = rootFile.definitionRevision ?? 1;
+              const copy = joinChildRun(
+                level.definition,
+                await ChildRunStore.readState(stateRoot, address),
+                rootRevision
               );
-            const rootFile = verified.workingFile;
-            if (isNewerRunFile(rootFile))
-              refuseNewerSchema(
-                PERSISTED_STORES.RUN_FILE,
-                rootFile._runtime?.schemaVersion as number,
-                rootPath
+              // 3b. Recovery: bring a child whose files lag its root up to date
+              // before anything else (see the class comment).
+              const currentState = await reconcileLaggingChild(
+                stateRoot,
+                address,
+                copy,
+                await ChildRunStore.readState(stateRoot, address)
               );
-            const levels = rebuildChildChain(rootFile, address, launches);
-            if (!levels)
-              throw new Error(
-                `Cannot ${action} child run: its wrapper is missing from the parent run`
-              );
-            // The child as the engine sees it: the rebuilt definition with its
-            // `run.json` runtime (design §5.1).
-            const level = levels[levels.length - 1];
-            const rootRevision = rootFile.definitionRevision ?? 1;
-            const copy = joinChildRun(
-              level.definition,
-              await ChildRunStore.readState(stateRoot, address),
-              rootRevision
-            );
-            // 3b. Recovery: bring a child whose files lag its root up to date
-            // before anything else (see the class comment).
-            const currentState = await reconcileLaggingChild(
-              stateRoot,
-              address,
-              copy,
-              await ChildRunStore.readState(stateRoot, address)
-            );
-            // The joined revision is the root's, and so is the check.
-            assertDefinitionRevision(expectedRevision, rootRevision);
-            if (copy._runtime?.pendingRewind)
-              throw new Error(
-                `Cannot ${action} child run while a continuation from an earlier step is pending`
-              );
-            const body = level.wrapper
-              .workflow as AuthoredInlineWorkflowDefinition;
-            const joined = joinedViewOf(body, copy, action);
+              // The joined revision is the root's, and so is the check.
+              assertDefinitionRevision(expectedRevision, rootRevision);
+              if (copy._runtime?.pendingRewind)
+                throw new Error(
+                  `Cannot ${action} child run while a continuation from an earlier step is pending`
+                );
+              const body = level.wrapper
+                .workflow as AuthoredInlineWorkflowDefinition;
+              const joined = joinedViewOf(body, copy, action);
 
-            // 4. The transform, with ids in the body's scheme.
-            const { workingFile: next, result } = transform(
-              structuredClone(joined),
-              inlineIdAllocator(joined)
-            );
+              // 4. The transform, with ids in the body's scheme.
+              const { workingFile: next, result } = transform(
+                structuredClone(joined),
+                inlineIdAllocator(joined)
+              );
 
-            // 5. Nested-path guard.
-            assertStartedStepPositionsPreserved(
-              joined.steps ?? [],
-              next.steps ?? [],
-              action
-            );
-            assertExecutedChildStepsUnchanged(joined, next, action);
-            // Sibling attempts and passes share this wrapper body: what any
-            // of them ran is as fixed as what this child ran.
-            for (const sibling of await readSiblingAttemptViews(
-              stateRoot,
-              address,
-              joined
-            )) {
+              // 5. Nested-path guard.
               assertStartedStepPositionsPreserved(
-                sibling.steps ?? [],
+                joined.steps ?? [],
                 next.steps ?? [],
                 action
               );
-              assertExecutedChildStepsUnchanged(sibling, next, action);
-            }
-            assertInlineIdsPreserved(
-              joined,
-              next,
-              await readChildSegments(
-                WorkflowPaths.childRunsDir(
-                  WorkflowPaths.runAddressDir(stateRoot, address)
-                )
-              )
-            );
-            const unchangedDefinition =
-              isDeepStrictEqual(
-                (joined.steps ?? []).map(definitionOf),
-                (next.steps ?? []).map(definitionOf)
-              ) &&
-              isDeepStrictEqual(
-                (joined.steps ?? []).map(idOf),
-                (next.steps ?? []).map(idOf)
-              ) &&
-              isDeepStrictEqual(
-                joined.parallelGroups ?? [],
-                next.parallelGroups ?? []
-              ) &&
-              isDeepStrictEqual(
-                definitionOf(joined.finalStep),
-                definitionOf(next.finalStep)
-              );
-            if (unchangedDefinition) {
-              return {
-                result,
-                workingFile: withoutChildRunName(copy),
-                definitionRevision: rootRevision,
-                rootDefinitionRevision: rootRevision,
-                descriptorRevision: descriptor.revision,
-                changed: false,
-              } satisfies ChildDefinitionCommit<T>;
-            }
-
-            // 6. The new body, validated as a workflow of its own.
-            const newBody = toRunInlineDefinition(
-              {
-                ...projectionRootOf(body),
-                steps: (next.steps ?? []).map(reduceToId),
-                ...(next.parallelGroups?.length
-                  ? { parallelGroups: next.parallelGroups }
-                  : {}),
-                ...(next.finalStep
-                  ? { finalStep: definitionOf(next.finalStep) as WorkflowStep }
-                  : {}),
-              },
-              body
-            );
-            const newLevelWrapper: SubWorkflowStep = {
-              ...level.wrapper,
-              workflow: newBody,
-            };
-            const issues = inlineWorkflowIssues(newLevelWrapper, `Child run`, {
-              runFile: true,
-            });
-            if (issues.length)
-              throw new Error(
-                `Cannot ${action}: ${issues.map((issue) => issue.message).join("; ")}`
-              );
-
-            // 7. Prepare every write before the first one: the new root (only
-            // the addressed body may differ, §6.3 check 1), the child's
-            // definition rebuilt from it, its regenerated `run.json` and the
-            // timeline snapshot. Anything that can refuse refuses here.
-            const newRoot = replaceWrapperChain(rootFile, levels, newBody);
-            assertOnlyAddressedBodyChanged(
-              rootFile,
-              newRoot,
-              levels.map((entry) => entry.pathSegment),
-              action
-            );
-            const rebuilt = rebuildChildChain(newRoot, address, launches);
-            if (!rebuilt)
-              throw new Error(
-                `Cannot ${action}: the committed wrapper does not rebuild`
-              );
-            const rebuiltDefinition = rebuilt[rebuilt.length - 1].definition;
-            const newCopy = rewriteCopy(
-              copy,
-              joined,
-              next,
-              rebuiltDefinition,
-              newRoot.definitionRevision ?? 1
-            );
-            const nextState = childRunStateOf(newCopy, currentState);
-
-            // 8. Commit: the root write is the commit point.
-            await writeRunFileAtomic(rootPath, newRoot);
-            const commit = {
-              result,
-              workingFile: newCopy,
-              definitionRevision: newRoot.definitionRevision ?? 1,
-              rootDefinitionRevision: newRoot.definitionRevision ?? 1,
-              descriptorRevision: descriptor.revision,
-              changed: true,
-            } satisfies ChildDefinitionCommit<T>;
-
-            // 9. The child's own files, derived from the committed root: its
-            // `run.json` (a joined child has no other file, §5.3), and the
-            // timeline, which records the new revision now rather than at the
-            // child's next output (a stopped child is reattached at the
-            // revision its manifest records, and may never write output
-            // first). A failure here leaves the child lagging its root, which
-            // the next transaction repairs; the change itself has landed.
-            try {
-              await ChildRunStore.writeState(stateRoot, address, nextState, {
-                skipLock: true,
-              });
-              await commitChildTimeline(
+              assertExecutedChildStepsUnchanged(joined, next, action);
+              // Sibling attempts and passes share this wrapper body: what any
+              // of them ran is as fixed as what this child ran, and the ids
+              // their runtime names (an active group, a child run of their own)
+              // must still resolve.
+              for (const {
+                address: siblingAddress,
+                view,
+              } of await readSiblingAttemptViews(
                 stateRoot,
-                address,
-                nextState.timelineRevision,
-                newCopy,
-                rebuiltDefinition.name
+                siblings,
+                joined,
+                action
+              )) {
+                assertStartedStepPositionsPreserved(
+                  view.steps ?? [],
+                  next.steps ?? [],
+                  action
+                );
+                assertExecutedChildStepsUnchanged(view, next, action);
+                assertInlineIdsPreserved(
+                  view,
+                  seenBySibling(next, view),
+                  await readChildSegments(
+                    WorkflowPaths.childRunsDir(
+                      WorkflowPaths.runAddressDir(stateRoot, siblingAddress)
+                    )
+                  )
+                );
+              }
+              assertInlineIdsPreserved(
+                joined,
+                next,
+                await readChildSegments(
+                  WorkflowPaths.childRunsDir(
+                    WorkflowPaths.runAddressDir(stateRoot, address)
+                  )
+                )
               );
-            } catch (error) {
-              return {
-                ...commit,
-                childError: new Error(
-                  `The change was committed to the parent run, but the child run's own files could not be updated (${getErrorMessage(error)}); they are brought up to date on its next change or load`
-                ),
+              const unchangedDefinition =
+                isDeepStrictEqual(
+                  (joined.steps ?? []).map(definitionOf),
+                  (next.steps ?? []).map(definitionOf)
+                ) &&
+                isDeepStrictEqual(
+                  (joined.steps ?? []).map(idOf),
+                  (next.steps ?? []).map(idOf)
+                ) &&
+                isDeepStrictEqual(
+                  joined.parallelGroups ?? [],
+                  next.parallelGroups ?? []
+                ) &&
+                isDeepStrictEqual(
+                  definitionOf(joined.finalStep),
+                  definitionOf(next.finalStep)
+                );
+              if (unchangedDefinition) {
+                return {
+                  result,
+                  workingFile: withoutChildRunName(copy),
+                  definitionRevision: rootRevision,
+                  rootDefinitionRevision: rootRevision,
+                  descriptorRevision: descriptor.revision,
+                  changed: false,
+                } satisfies ChildDefinitionCommit<T>;
+              }
+
+              // 6. The new body, validated as a workflow of its own.
+              const newBody = toRunInlineDefinition(
+                {
+                  ...projectionRootOf(body),
+                  steps: (next.steps ?? []).map(reduceToId),
+                  ...(next.parallelGroups?.length
+                    ? { parallelGroups: next.parallelGroups }
+                    : {}),
+                  ...(next.finalStep
+                    ? {
+                        finalStep: definitionOf(next.finalStep) as WorkflowStep,
+                      }
+                    : {}),
+                },
+                body
+              );
+              const newLevelWrapper: SubWorkflowStep = {
+                ...level.wrapper,
+                workflow: newBody,
               };
-            }
-            return commit;
+              const issues = inlineWorkflowIssues(
+                newLevelWrapper,
+                `Child run`,
+                {
+                  runFile: true,
+                }
+              );
+              if (issues.length)
+                throw new Error(
+                  `Cannot ${action}: ${issues.map((issue) => issue.message).join("; ")}`
+                );
+
+              // 7. Prepare every write before the first one: the new root (only
+              // the addressed body may differ, §6.3 check 1), the child's
+              // definition rebuilt from it, its regenerated `run.json` and the
+              // timeline snapshot. Anything that can refuse refuses here.
+              const newRoot = replaceWrapperChain(rootFile, levels, newBody);
+              assertOnlyAddressedBodyChanged(
+                rootFile,
+                newRoot,
+                levels.map((entry) => entry.pathSegment),
+                action
+              );
+              const rebuilt = rebuildChildChain(newRoot, address, launches);
+              if (!rebuilt)
+                throw new Error(
+                  `Cannot ${action}: the committed wrapper does not rebuild`
+                );
+              const rebuiltDefinition = rebuilt[rebuilt.length - 1].definition;
+              const newCopy = rewriteCopy(
+                copy,
+                joined,
+                next,
+                rebuiltDefinition,
+                newRoot.definitionRevision ?? 1
+              );
+              const nextState = childRunStateOf(newCopy, currentState);
+
+              // 8. Commit: the root write is the commit point.
+              await writeRunFileAtomic(rootPath, newRoot);
+              const commit = {
+                result,
+                workingFile: newCopy,
+                definitionRevision: newRoot.definitionRevision ?? 1,
+                rootDefinitionRevision: newRoot.definitionRevision ?? 1,
+                descriptorRevision: descriptor.revision,
+                changed: true,
+              } satisfies ChildDefinitionCommit<T>;
+
+              // 9. The child's own files, derived from the committed root: its
+              // `run.json` (a joined child has no other file, §5.3), and the
+              // timeline, which records the new revision now rather than at the
+              // child's next output (a stopped child is reattached at the
+              // revision its manifest records, and may never write output
+              // first). A failure here leaves the child lagging its root, which
+              // the next transaction repairs; the change itself has landed.
+              try {
+                await ChildRunStore.writeState(stateRoot, address, nextState, {
+                  skipLock: true,
+                });
+                await commitChildTimeline(
+                  stateRoot,
+                  address,
+                  nextState.timelineRevision,
+                  newCopy,
+                  rebuiltDefinition.name
+                );
+              } catch (error) {
+                return {
+                  ...commit,
+                  childError: new Error(
+                    `The change was committed to the parent run, but the child run's own files could not be updated (${getErrorMessage(error)}); they are brought up to date on its next change or load`
+                  ),
+                };
+              }
+              return commit;
+            });
           })
         )
     );

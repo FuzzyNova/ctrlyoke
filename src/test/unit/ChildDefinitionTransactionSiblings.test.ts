@@ -1,6 +1,8 @@
 import * as assert from "assert";
+import * as fs from "fs/promises";
 import { suite, setup, teardown, test } from "mocha";
 import { ChildDefinitionTransaction } from "../../core/orchestration/ChildDefinitionTransaction";
+import { ChildRunStore } from "../../core/orchestration/ChildRunStore";
 import type {
   SubWorkflowStep,
   WorkingFile,
@@ -8,12 +10,16 @@ import type {
 } from "../../types/CtrlYokeTypes";
 import {
   EXECUTION_STATES,
+  PARALLEL_GROUP_ADMISSION,
   RUN_CONTINUATION_ACTIONS,
   type RunContinuationAction,
 } from "../../types/DashboardConstants";
 import type { ChildRunAddress } from "../../types/SubWorkflowTypes";
 import { childSegmentOfInlineSegment } from "../../utils/ChildRunSelector";
+import { withFileLock } from "../../utils/FileLockUtils";
+import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { childAddressOf } from "../../utils/WorkflowPaths";
+import { writeChildRunStateFile } from "../../core/orchestration/ChildRunStateFile";
 import {
   inlineWrapperStep,
   writeJoinedChildRunFixture,
@@ -27,6 +33,28 @@ import { writeTrustedRunFile } from "../helpers/trustedRunFile";
 
 const RAN = { startedAt: 110, completedAt: 120 };
 const BODY = ["p1", "p2", "p3"].map((stepId) => ({ stepId, prompt: stepId }));
+const HEAD_STEP: WorkflowStep = { prompt: "head" };
+
+/** p1 and p2 as one parallel group, then p3 (an authored inline body). */
+const GROUPED_WRAPPER: SubWorkflowStep = {
+  type: "workflow",
+  workflow: {
+    steps: [
+      {
+        parallel: [
+          { prompt: "p1", _runtime: { stepId: "p1" } },
+          { prompt: "p2", _runtime: { stepId: "p2" } },
+        ],
+        failFast: true,
+      },
+      { prompt: "p3", _runtime: { stepId: "p3" } },
+    ],
+  },
+  _runtime: { stepId: "wrapper" },
+} as SubWorkflowStep;
+
+const pause = (ms: number) =>
+  new Promise<"waiting">((resolve) => setTimeout(() => resolve("waiting"), ms));
 
 type Transform = (joined: WorkingFile) => WorkingFile;
 
@@ -48,11 +76,15 @@ suite("ChildDefinitionTransaction: sibling attempts and passes", () => {
    * children: the first ran the first `firstRan` steps, the second only `p1`.
    * Resolves to the second's address and a mutator against it.
    */
-  async function twoChildren(inFinalStep: boolean, firstRan: number) {
-    const wrapper = inlineWrapperStep("wrapper", BODY);
+  async function twoChildren(
+    inFinalStep: boolean,
+    firstRan: number,
+    options: { wrapper?: SubWorkflowStep; secondRan?: string[] } = {}
+  ) {
+    const wrapper = options.wrapper ?? inlineWrapperStep("wrapper", BODY);
     const parent = await createRunParent(
       root,
-      inFinalStep ? [{ prompt: "head" } as unknown as WorkflowStep] : [wrapper],
+      inFinalStep ? [HEAD_STEP] : [wrapper],
       0
     );
     let working = await readWorkingFile(parent.runPath);
@@ -86,26 +118,47 @@ suite("ChildDefinitionTransaction: sibling attempts and passes", () => {
     await writeJoinedChildRunFixture({
       ...fixture,
       child: [{ segment: segments[1], attempt: attempts[1] }],
-      runtimeById: { p1: RAN },
+      runtimeById: Object.fromEntries(
+        (options.secondRan ?? ["p1"]).map((stepId) => [stepId, RAN])
+      ),
       currentIndex: 1,
       state: EXECUTION_STATES.STOPPED,
     });
-    const address = childAddressOf(
-      { workflowKey: parent.workflowKey, runRef: parent.runRef },
-      [{ segment: segments[1], attempt: attempts[1] }]
-    ) as ChildRunAddress;
-    const mutate = async (
-      transform: Transform,
-      action: RunContinuationAction = RUN_CONTINUATION_ACTIONS.EDIT
-    ) =>
-      ChildDefinitionTransaction.mutate(
-        root,
-        address,
-        working.definitionRevision ?? 1,
-        (joined) => ({ workingFile: transform(joined), result: undefined }),
-        { action }
-      );
-    return { mutate };
+    const addressOf = (index: 0 | 1) =>
+      childAddressOf(
+        { workflowKey: parent.workflowKey, runRef: parent.runRef },
+        [{ segment: segments[index], attempt: attempts[index] }]
+      ) as ChildRunAddress;
+    const mutateAt =
+      (address: ChildRunAddress) =>
+      async (
+        transform: Transform,
+        action: RunContinuationAction = RUN_CONTINUATION_ACTIONS.EDIT
+      ) =>
+        ChildDefinitionTransaction.mutate(
+          root,
+          address,
+          working.definitionRevision ?? 1,
+          (joined) => ({ workingFile: transform(joined), result: undefined }),
+          { action }
+        );
+    const first = addressOf(0);
+    const firstStatePath = WorkflowPaths.childRunStatePath(root, first);
+    return {
+      /** Through the second child (the other is its sibling). */
+      mutate: mutateAt(addressOf(1)),
+      mutateFirst: mutateAt(first),
+      first,
+      firstStatePath,
+      /** Rewrite the first child's `run.json`, as its runtime flush would. */
+      async flushFirst(change: (state: Record<string, any>) => void) {
+        const state = JSON.parse(await fs.readFile(firstStatePath, "utf8"));
+        change(state);
+        await writeChildRunStateFile(firstStatePath, state, {
+          skipLock: true,
+        });
+      },
+    };
   }
 
   const editStep =
@@ -169,4 +222,115 @@ suite("ChildDefinitionTransaction: sibling attempts and passes", () => {
       assert.strictEqual(commit.changed, true);
     });
   }
+
+  suite("sibling run state", () => {
+    test("a flush that lands while the transaction waits for the sibling's lock refuses the edit", async () => {
+      const { mutate, firstStatePath, flushFirst } = await twoChildren(
+        false,
+        1
+      );
+      let outcome!: ReturnType<typeof mutate>;
+      await withFileLock(firstStatePath, async () => {
+        outcome = mutate(editStep("p2"));
+        outcome.catch(() => undefined);
+        // The transaction cannot get past the held lock, so it is still pending.
+        assert.strictEqual(
+          await Promise.race([outcome, pause(300)]),
+          "waiting"
+        );
+        await flushFirst((state) => {
+          state.stepRuntime.p2 = { stepId: "p2", ...RAN };
+        });
+      });
+      await assert.rejects(outcome, /already run|completed/);
+    });
+
+    test("a flush after the edit still sees its step, now edited", async () => {
+      const { mutate, first, flushFirst } = await twoChildren(false, 1);
+      assert.strictEqual((await mutate(editStep("p3"))).changed, true);
+      await flushFirst((state) => {
+        state.stepRuntime.p3 = { stepId: "p3", ...RAN };
+      });
+      const sibling = await ChildRunStore.readJoined(root, first);
+      const p3 = sibling.workingFile.steps!.find(
+        (step) => step._runtime?.stepId === "p3"
+      );
+      assert.strictEqual((p3 as { prompt?: string }).prompt, "edited");
+      assert.strictEqual(p3?._runtime?.startedAt, RAN.startedAt);
+    });
+
+    test("transactions through different siblings both finish", async () => {
+      const { mutate, mutateFirst } = await twoChildren(false, 1);
+      const outcomes = await Promise.allSettled([
+        mutateFirst(editStep("p3")),
+        mutate(editStep("p2")),
+      ]);
+      assert.ok(
+        outcomes.some((outcome) => outcome.status === "fulfilled"),
+        "one lands"
+      );
+      for (const outcome of outcomes) {
+        if (outcome.status === "rejected")
+          assert.match(String(outcome.reason), /revision/);
+      }
+    });
+
+    for (const [label, write, message] of [
+      [
+        "cannot be read",
+        async (statePath: string) => fs.writeFile(statePath, "{ not json"),
+        /sibling attempt .* could not be read/,
+      ],
+      [
+        "has no step runtime",
+        async (statePath: string) => fs.writeFile(statePath, "{}"),
+        /sibling attempt .* is malformed/,
+      ],
+      [
+        "was written by a newer ctrlyoke",
+        async (statePath: string) =>
+          fs.writeFile(statePath, JSON.stringify({ schemaVersion: 9999 })),
+        /sibling attempt .* newer ctrlyoke/,
+      ],
+    ] as const) {
+      test(`a sibling run.json that ${label} refuses the change, an append included`, async () => {
+        const { mutate, firstStatePath } = await twoChildren(false, 1);
+        await write(firstStatePath);
+        await assert.rejects(mutate(editStep("p3")), message);
+        await assert.rejects(
+          mutate(append, RUN_CONTINUATION_ACTIONS.APPEND),
+          message
+        );
+      });
+    }
+
+    test("a sibling with no run.json has run nothing", async () => {
+      const { mutate, firstStatePath } = await twoChildren(false, 3);
+      await fs.rm(firstStatePath);
+      assert.strictEqual((await mutate(editStep("p3"))).changed, true);
+    });
+
+    test("removing the group a paused sibling is inside is refused", async () => {
+      const { mutate, flushFirst } = await twoChildren(false, 0, {
+        wrapper: GROUPED_WRAPPER,
+        secondRan: [],
+      });
+      let groupId: string | undefined;
+      await mutate((joined) => {
+        groupId = joined.parallelGroups![0].id;
+        return joined;
+      });
+      assert.ok(groupId, "the body has a group");
+      await flushFirst((state) => {
+        state.runtime.activeParallelGroup = {
+          groupId,
+          admission: PARALLEL_GROUP_ADMISSION.ACCEPTING,
+        };
+      });
+      await assert.rejects(
+        mutate((joined) => ({ ...joined, parallelGroups: [] })),
+        /active parallel group .* is missing/
+      );
+    });
+  });
 });
