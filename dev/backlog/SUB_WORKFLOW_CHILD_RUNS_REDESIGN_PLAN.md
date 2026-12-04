@@ -2562,3 +2562,8 @@ segment)`, so deleting the newest attempt can't make a later settlement look alr
   antigravity steps now run **interactive**. The banner and CLI/MCP test steps run on
   antigravity `claude-sonnet-5-5-high` (interactive); the core test step, which needs the
   most judgement about the snapshot code, runs on claude `sonnet`.
+  `append_step` refused `endCondition: { use: "committed" }` with "preset 'committed' is used as
+  undefined; attach it as undefined" (`workflow_status` lists the preset with no `usedAs`; the
+  message is not in this branch's source, so it comes from the installed ctrlyoke running the
+  workflow). Round 31's steps are queued without it, so the round 32 review checks by hand that
+  each step committed and left a clean tree.
