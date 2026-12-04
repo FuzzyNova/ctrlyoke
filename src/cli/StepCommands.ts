@@ -15,6 +15,7 @@ import type {
 import { isScriptStep } from "../types/CtrlYokeTypes";
 import {
   RUN_DEFINITION_DECISIONS,
+  RUN_CONTINUATION_ACTIONS,
   RUNNER_IDS,
   type RunDefinitionDecision,
 } from "../types/DashboardConstants";
@@ -313,7 +314,7 @@ async function resolveEditTarget(
     context.workspaceRoot,
     address,
     context.lineageRepository,
-    "edit",
+    RUN_CONTINUATION_ACTIONS.EDIT,
     true,
     context.observer
   );

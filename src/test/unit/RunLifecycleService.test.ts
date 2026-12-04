@@ -594,6 +594,27 @@ suite("RunLifecycleService continuation validation", () => {
           executingChildren: [[{ segment: "p1", attempt: 1 }]],
         });
         try {
+          const lineageDir = path.dirname(path.dirname(runFile));
+          const before = await fs.readdir(lineageDir);
+          await assert.rejects(
+            service.seedAndExecuteAtRun({ workflowKey, runRef }, 1, 1, "panel"),
+            { message: SUB_WORKFLOW_RUNNING_MESSAGE }
+          );
+          await assert.rejects(
+            service.startNewRunInsteadAtRun(
+              { workflowKey, runRef },
+              1,
+              1,
+              true,
+              "panel"
+            ),
+            { message: SUB_WORKFLOW_RUNNING_MESSAGE }
+          );
+          assert.deepStrictEqual(
+            await fs.readdir(lineageDir),
+            before,
+            "refusal creates no run directory"
+          );
           await assert.rejects(
             () =>
               service.validateExplicitContinuationTarget(

@@ -4832,6 +4832,7 @@ export type PromptTerminalStatus =
 
 /** What a caller asks `RunContinuationService.validateContinuationTarget` to allow. */
 export const RUN_CONTINUATION_ACTIONS = {
+  RERUN: "re-run",
   APPEND: "append",
   CONTINUE: "continue",
   EDIT: "edit",

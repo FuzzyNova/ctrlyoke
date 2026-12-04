@@ -22,6 +22,7 @@ import type {
 import type { IDashboardSink } from "../../types/IDashboardSink";
 import {
   COMPATIBILITY_DIAGNOSTIC_SEVERITIES,
+  RUN_CONTINUATION_ACTIONS,
   CONTEXT_RESOLUTION_FAILURE_MODES,
   EXECUTION_STATES,
   FINAL_STEP_PHASES,
@@ -404,7 +405,7 @@ export class WorkflowStartupPipeline {
       // A published child run is re-run only by its parent step, which
       // publishes a new attempt beside it; restarting it in place would
       // overwrite the attempt its parent recorded.
-      throw new ChildRunDirectActionError("re-run");
+      throw new ChildRunDirectActionError(RUN_CONTINUATION_ACTIONS.RERUN);
     }
 
     try {

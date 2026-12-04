@@ -16,6 +16,8 @@ import type { RunRef, WorkflowKey } from "../../types/CtrlYokeTypes";
 import * as path from "path";
 import { errorWithCode } from "../helpers/errnoError";
 import { writeChildRunFixture } from "../helpers/childRunTree";
+import { splitChildRun } from "../../core/ChildDefinitionBuilder";
+import type { WorkingFile } from "../../types/CtrlYokeTypes";
 import {
   CURRENT_SCHEMA_VERSIONS,
   PERSISTED_STORES,
@@ -1518,7 +1520,7 @@ suite("WorkflowLockManager executing children", () => {
     );
   });
 
-  test("acquiring over a dead root holder's lock leaves its tree to normalizeStaleLocks", async () => {
+  test("acquiring over a dead root holder's lock settles its tree", async () => {
     const tree = await writeDirectContinueTree({
       pid: 999999,
       lastHeartbeat: Date.now() - 120_000,
@@ -1528,15 +1530,103 @@ suite("WorkflowLockManager executing children", () => {
       steps: [{ prompt: "root" }],
       _runtime: { currentIndex: 0, executionState: EXECUTION_STATES.RUNNING },
     });
+    // Joined children may have only run.json. Reclaim must settle that state,
+    // including descendants, rather than relying on a derived working copy.
+    const nestedPath = [pathA[0], { segment: "nested", attempt: 1 }] as const;
+    const nestedAddress = { workflowKey, runRef, child: nestedPath };
+    const nestedStatePath = WorkflowPaths.childRunStatePath(
+      workspaceRoot,
+      nestedAddress
+    );
+    const nestedFile: WorkingFile = {
+      startedAt: 1,
+      definitionRevision: 1,
+      steps: [
+        {
+          prompt: "interrupted",
+          _runtime: { stepId: "nested-step", startedAt: 1 },
+        },
+      ],
+      _runtime: { currentIndex: 0, executionState: EXECUTION_STATES.RUNNING },
+    };
+    await fs.mkdir(path.dirname(nestedStatePath), { recursive: true });
+    await fs.writeFile(
+      nestedStatePath,
+      JSON.stringify(splitChildRun(nestedFile, "hash"))
+    );
     await acquire("successor");
     assert.strictEqual(
       await executionStateOf(tree.rootRun),
-      EXECUTION_STATES.RUNNING
+      EXECUTION_STATES.STOPPED
     );
     assert.strictEqual(
       await executionStateOf(tree.runningChild),
-      EXECUTION_STATES.RUNNING
+      EXECUTION_STATES.STOPPED
     );
+    assert.strictEqual(
+      await executionStateOf(tree.pausedChild),
+      EXECUTION_STATES.PAUSED
+    );
+    const nestedState = JSON.parse(await fs.readFile(nestedStatePath, "utf8"));
+    assert.strictEqual(
+      nestedState.runtime.executionState,
+      EXECUTION_STATES.STOPPED
+    );
+    assert.strictEqual(
+      nestedState.stepRuntime["nested-step"].terminalStatus,
+      PROMPT_TERMINAL_STATUS.CANCELLED
+    );
+  });
+
+  test("a released holder is not refused from the pre-reclaim snapshot", async () => {
+    await acquire("holder");
+    const lockPath = WorkflowLockManager.getLockPath(
+      workspaceRoot,
+      workflowKey
+    );
+    const originalRead = fs.readFile;
+    const fsPromises = require("fs/promises") as typeof import("fs/promises");
+    let released = false;
+    Object.defineProperty(fsPromises, "readFile", {
+      configurable: true,
+      value: async (...args: Parameters<typeof fs.readFile>) => {
+        const value = await originalRead(...args);
+        if (args[0] === lockPath && !released) {
+          released = true;
+          await fs.unlink(lockPath);
+        }
+        return value;
+      },
+    });
+    try {
+      await WorkflowLockManager.acquireLock(
+        workspaceRoot,
+        workflowKey,
+        {
+          schemaVersion: CURRENT_SCHEMA_VERSIONS[PERSISTED_STORES.RUNNER_LOCK],
+          workflowKey,
+          runRef,
+          runner: RUNNER_IDS.CLI,
+          pid: process.pid,
+          ownerToken: "successor",
+          hostInstanceId: "host",
+          executionInstanceId: "execution",
+          startedAt: Date.now(),
+          lastHeartbeat: Date.now(),
+        },
+        { refuseLiveHolder: async () => new Error("refused released snapshot") }
+      );
+      assert.ok(released);
+      assert.strictEqual(
+        (await readWorkflowLock(workspaceRoot, workflowKey))?.ownerToken,
+        "successor"
+      );
+    } finally {
+      Object.defineProperty(fsPromises, "readFile", {
+        configurable: true,
+        value: originalRead,
+      });
+    }
   });
 
   test("a live holder refused by the caller fails the acquire at once", async () => {

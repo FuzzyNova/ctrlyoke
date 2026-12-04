@@ -213,28 +213,24 @@ function isIdleRootTreeLock(lock: WorkflowRunnerLock, root: WorkingFile) {
 }
 
 /**
- * Settle a dead direct continue whose lock an acquire is about to reclaim:
- * its children would otherwise stay `running` forever. A dead root holder is
- * left to `normalizeStaleLocks`, whose root recovery this does not change.
+ * Settle the dead owner's whole tree before its lock disappears. Both startup
+ * recovery and acquire must do this: once unlinked, normalization cannot find it.
  */
-async function settleDeadDirectContinue(
+async function settleDeadRunTree(
   workspaceRoot: string,
   workflowKey: WorkflowKey,
   stale: WorkflowRunnerLock | null
-): Promise<void> {
-  if (!stale) return;
+): Promise<string[]> {
+  if (!stale) return [];
   const root = await readLockedRootRun(workspaceRoot, workflowKey, stale);
-  if (!root || !isIdleRootTreeLock(stale, root.run)) return;
+  if (!root) return [];
+  const recovered = await stopInterruptedRunFile(root.runFilePath);
   const stopped = await stopInterruptedChildRuns(
     workspaceRoot,
     workflowKey,
     stale.runRef
   );
-  if (stopped.length) {
-    Log.info(
-      `[WorkflowLockManager] acquireLock: stopped ${stopped.length} interrupted child run(s) of ${workflowKey}/${stale.runRef}`
-    );
-  }
+  return [...stopped, ...(recovered ? [root.runFilePath] : [])];
 }
 
 /** Options for {@link WorkflowLockManager.acquireLock}. */
@@ -288,8 +284,8 @@ export class WorkflowLockManager {
    * itself the exclusive-create, and the mutex only serializes the
    * read-then-unlink of a stale owner's record against a concurrent writer.
    *
-   * Reclaiming a dead direct continue's lock stops its interrupted children
-   * first (`settleDeadDirectContinue`). `options.refuseLiveHolder` lets a
+   * Reclaiming a dead owner's lock settles its interrupted tree
+   * first (`settleDeadRunTree`). `options.refuseLiveHolder` lets a
    * caller fail at once on a live holder it knows will not hand over soon.
    */
   static async acquireLock(
@@ -334,11 +330,16 @@ export class WorkflowLockManager {
       const reclaimed = await reclaimIfStale(
         lockPath,
         existing?.ownerToken,
-        (stale) => settleDeadDirectContinue(workspaceRoot, workflowKey, stale)
+        async (stale) => {
+          await settleDeadRunTree(workspaceRoot, workflowKey, stale);
+        }
       );
-      if (!reclaimed && existing && options.refuseLiveHolder) {
-        const refusal = await options.refuseLiveHolder(existing);
-        if (refusal) throw refusal;
+      if (!reclaimed && options.refuseLiveHolder) {
+        const current = await readWorkflowLock(workspaceRoot, workflowKey);
+        if (current) {
+          const refusal = await options.refuseLiveHolder(current);
+          if (refusal) throw refusal;
+        }
       }
       await sleep(ACQUIRE_RETRY_DELAY_MS);
     } while (Date.now() - startTime < ACQUIRE_TIMEOUT_MS);
@@ -571,32 +572,20 @@ export class WorkflowLockManager {
       }
 
       try {
-        let recovered = false;
-        const recoveredChildRunFiles: string[] = [];
+        let recoveredFiles: string[] = [];
         const reclaimed = await reclaimIfStale(
           WorkflowLockManager.getLockPath(workspaceRoot, workflowKey),
           lock.ownerToken,
-          async () => {
-            recovered = await stopInterruptedRunFile(runFilePath);
-            // Children executing under the dead owner's run are stopped with
-            // it, even when the root's own stop did not apply.
-            recoveredChildRunFiles.push(
-              ...(await stopInterruptedChildRuns(
-                workspaceRoot,
-                workflowKey,
-                lock.runRef
-              ))
+          async (stale) => {
+            recoveredFiles = await settleDeadRunTree(
+              workspaceRoot,
+              workflowKey,
+              stale
             );
           }
         );
-        if (reclaimed && recoveredChildRunFiles.length) {
-          recoveredRunFiles.push(...recoveredChildRunFiles);
-          Log.info(
-            `[WorkflowLockManager] normalizeStaleLocks: stopped ${recoveredChildRunFiles.length} interrupted child run(s) of ${workflowKey}/${lock.runRef}`
-          );
-        }
-        if (reclaimed && recovered) {
-          recoveredRunFiles.push(runFilePath);
+        if (reclaimed) {
+          recoveredRunFiles.push(...recoveredFiles);
           Log.info(
             `[WorkflowLockManager] normalizeStaleLocks: recovered ${workflowKey} from ${lock.runRef}`
           );

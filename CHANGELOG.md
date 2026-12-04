@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Refused Re-runs and new runs leave no extra run behind while a directly continued sub-workflow holds the tree. Lock hand-offs no longer refuse a released child holder, and reclaiming a crashed runner settles its whole run tree. Direct child resumes re-enter the tree lock during release; direct continuation refuses a removed execution checkout before starting work.
+
 - Joined inline children support CLI `step edit|remove|reorder --child` and MCP queue mutations with a descendant `run` selector, with the same lane scope as reads. Child final-step definition edits save through the root wrapper before the first pass starts. Executed steps, file children and legacy children remain protected; CLI mutations refuse a held run tree.
 
 - `CTRLYOKE_WORKING_FILE`, set for hooks, workflow scripts and the ctrlyoke MCP server, now names the child run's `run.json` inside an inline sub-workflow (a `workflow:` step whose steps are written in the parent file) instead of a `workflow.ctrlyoke.json`; a sub-workflow that runs a workflow file is unchanged. The `ctrlyoke` CLI and MCP tools read such a child through its parent run, so `history show` and `steps --child`, `run --json`, `history search --this-workflow` and the MCP `workflow_status` and `read_output` work from inside one.

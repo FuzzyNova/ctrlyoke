@@ -1,6 +1,8 @@
 import type { HookArtifact } from "./notifications/NotificationEventFactory";
 import {
   DERIVED_NOTIFICATION_EVENTS,
+  NODE_ERROR_CODES,
+  RUN_CONTINUATION_ACTIONS,
   HOOK_EVENT_NAMES,
 } from "../types/DashboardConstants";
 import * as fs from "fs";
@@ -177,7 +179,7 @@ import {
   reportWorkflowStarted,
   reportWorkflowCompleted,
 } from "../utils/TelemetryEvents";
-import { getErrorMessage } from "../utils/ErrorUtils";
+import { getErrorMessage, hasErrnoCode } from "../utils/ErrorUtils";
 import { ConfigurationUtils } from "../utils/ConfigurationUtils";
 import { exceedsLimit } from "../utils/LimitUtils";
 import {
@@ -221,6 +223,7 @@ import {
 import { CoordinationParticipantRegistry } from "./orchestration/ExecutionRootCoordination";
 import {
   WorktreeManager,
+  MANAGED_WORKTREE_DIRECTORY_MISSING_MESSAGE,
   prepareParentCheckoutForWorktreeChild,
   type CompleteManagedRunOptions,
   type WorktreeInfo,
@@ -3368,7 +3371,7 @@ export class WorkflowInstance
     const hosts = this.executionOptions.runTreeLockHosts;
     const stateRoot = this.getStateRoot();
     if (!hosts || !stateRoot) {
-      throw new ChildRunDirectActionError("continue");
+      throw new ChildRunDirectActionError(RUN_CONTINUATION_ACTIONS.CONTINUE);
     }
     return { hosts, stateRoot };
   }
@@ -3395,11 +3398,8 @@ export class WorkflowInstance
       await execute(membership.lease);
       await this.whenExecutionSettled();
     } finally {
-      try {
-        await membership.leave();
-      } finally {
-        this.runnerLockCoordinator.leaveTree();
-      }
+      this.runnerLockCoordinator.leaveTree();
+      await membership.leave();
     }
   }
 
@@ -3426,9 +3426,10 @@ export class WorkflowInstance
   ): Promise<void> {
     const address = this.getRunAddress();
     if (!address || !isChildRunAddress(address)) {
-      throw new ChildRunDirectActionError("continue");
+      throw new ChildRunDirectActionError(RUN_CONTINUATION_ACTIONS.CONTINUE);
     }
     const { hosts, stateRoot } = this.requireRunTreeLockHosts();
+    await this.assertDirectlyContinuable(stateRoot, address);
     await this.runUnderTreeLock(hosts, stateRoot, address, async (lease) => {
       this.runnerLockCoordinator.joinTree(lease);
       await resume();
@@ -3447,6 +3448,19 @@ export class WorkflowInstance
   ): Promise<void> {
     const joined = await ChildRunStore.readJoined(stateRoot, address);
     assertChildRunContinuable(joined);
+    const recordedRoot = joined.launch?.executionRoot;
+    // A direct continuation inherits the launch checkout, which may have been
+    // removed after its managed parent settled. Refuse before binding or running.
+    if (recordedRoot && inheritsParentExecutionRoot(joined.workingFile, true)) {
+      const directory = await fs.promises
+        .stat(recordedRoot)
+        .catch((error: unknown) => {
+          if (hasErrnoCode(error, NODE_ERROR_CODES.ENOENT)) return undefined;
+          throw error;
+        });
+      if (!directory?.isDirectory())
+        throw new Error(MANAGED_WORKTREE_DIRECTORY_MISSING_MESSAGE);
+    }
   }
 
   /**
@@ -3467,7 +3481,7 @@ export class WorkflowInstance
         ? !subWorkflowOptions === !childContinuation
         : childContinuation
     ) {
-      throw new ChildRunDirectActionError("continue");
+      throw new ChildRunDirectActionError(RUN_CONTINUATION_ACTIONS.CONTINUE);
     }
     // A continuation without a launching parent carries no parent hand-off:
     // a resident instance a parent once launched must not keep that
@@ -3508,7 +3522,7 @@ export class WorkflowInstance
       // which checkout its parent executed in.
       const recorded = this.restoredLaunchContext;
       if (!recorded?.definitionInputs) {
-        throw new ChildRunDirectActionError("continue");
+        throw new ChildRunDirectActionError(RUN_CONTINUATION_ACTIONS.CONTINUE);
       }
       if (recorded.executionRoot) {
         this.inheritedParentExecution = {
@@ -3833,7 +3847,7 @@ export class WorkflowInstance
   /** Refuse resuming a relocated child run in place; its parent owns re-entry. */
   private assertNotDirectChildResume(): void {
     if (this.getRunAddress()?.child) {
-      throw new ChildRunDirectActionError("continue");
+      throw new ChildRunDirectActionError(RUN_CONTINUATION_ACTIONS.CONTINUE);
     }
   }
 

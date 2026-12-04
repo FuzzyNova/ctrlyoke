@@ -17,6 +17,7 @@ import type {
 import { buildSubWorkflowReferenceStep } from "../../core/SubWorkflowReferenceStep";
 import {
   STOPPED_WAITING_FOR_SETTLEMENT_MESSAGE,
+  MANAGED_WORKTREE_DIRECTORY_MISSING_MESSAGE,
   buildManagedAutoCommitMessage,
 } from "../../core/orchestration/WorktreeManager";
 import {
@@ -8555,10 +8556,100 @@ suite("Sub-workflow host end to end", () => {
     }
   });
 
+  test("a direct child continue refuses its parent's removed managed worktree before execution", async function () {
+    this.timeout(120_000);
+    const restoreGitTimeouts = setGitTimeoutOverridesForTests({
+      shortTimeoutMs: 60_000,
+      mutationTimeoutMs: 120_000,
+    });
+    const workspace = makeTempDir("ctrlyoke-direct-child-removed-worktree-");
+    const { createInstance, instances } = makeInstanceFactory(workspace);
+    try {
+      initGitRepository(workspace);
+      const parentPath = path.join(workspace, "parent.ctrlyoke.json");
+      await writeJson(parentPath, {
+        worktree: { mode: "managed", keep: true },
+        steps: [
+          {
+            type: "workflow",
+            workflow: {
+              steps: [{ type: "script", script: touchScript("child-done") }],
+            },
+          },
+        ],
+      });
+      commitAll(workspace, "add parent");
+      const parent = createInstance();
+      instances.push(parent);
+      assert.strictEqual(await parent.loadPromptFile(parentPath), true);
+      await parent.executeLoadedPromptFile();
+      assert.strictEqual(
+        parent.promptQueue.getState().status,
+        EXECUTION_STATES.COMPLETED
+      );
+      const address = recordedChildAddress(parent, 0);
+      const joined = await ChildRunStore.readJoined(workspace, address);
+      const executionRoot = joined.launch?.executionCheckoutRoot;
+      assert.ok(executionRoot);
+      const appended = await RunContinuationService.appendStepsToRun(
+        workspace,
+        ownExecutionOf(address),
+        [{ type: "script", script: touchScript("follow-up") }],
+        joined.rootRevision,
+        100
+      );
+      execFileSync(
+        "git",
+        ["-C", workspace, "worktree", "remove", "--force", executionRoot],
+        { stdio: "ignore" }
+      );
+      const before = await parentRunRecord(workspace, rootOf(address));
+      const direct = createInstance();
+      instances.push(direct);
+      await assert.rejects(
+        direct.continueChildRunDirectly(address, appended.definitionRevision),
+        { message: MANAGED_WORKTREE_DIRECTORY_MISSING_MESSAGE }
+      );
+      assert.deepStrictEqual(
+        await parentRunRecord(workspace, rootOf(address)),
+        before
+      );
+      assert.strictEqual(
+        await readWorkflowLock(workspace, address.workflowKey),
+        null
+      );
+    } finally {
+      restoreGitTimeouts();
+      await disposeAll(instances, workspace);
+    }
+  });
+
   test("a paused direct-continued child resumes in place by re-entering its root's tree lock", async () => {
     const workspace = makeTempDir("ctrlyoke-direct-child-pause-");
     const { createInstance, instances, runTreeLockHosts } =
       makeInstanceFactory(workspace);
+    let releaseLeave!: () => void;
+    const leaveGate = new Promise<void>((resolve) => {
+      releaseLeave = resolve;
+    });
+    let leaving!: () => void;
+    const leaveStarted = new Promise<void>((resolve) => {
+      leaving = resolve;
+    });
+    const enter = runTreeLockHosts.enter.bind(runTreeLockHosts);
+    let entries = 0;
+    runTreeLockHosts.enter = async (...args) => {
+      const membership = await enter(...args);
+      if (++entries !== 1) return membership;
+      return {
+        ...membership,
+        leave: async () => {
+          await membership.leave();
+          leaving();
+          await leaveGate;
+        },
+      };
+    };
     try {
       const { address } = await runInlineChildToCompletion(
         workspace,
@@ -8576,7 +8667,7 @@ suite("Sub-workflow host end to end", () => {
       await waitForFile(path.join(workspace, "direct-started"));
       await direct.pause();
       await fs.writeFile(path.join(workspace, "direct-go"), "0");
-      await run;
+      await leaveStarted;
       assert.strictEqual(
         direct.promptQueue.getState().status,
         EXECUTION_STATES.PAUSED
@@ -8589,8 +8680,15 @@ suite("Sub-workflow host end to end", () => {
 
       // The in-place Resume takes the tree lock again under a fresh lease.
       const resumed = direct.resume();
-      await waitForFile(path.join(workspace, "after-pause.txt"));
       await resumed;
+      assert.strictEqual(
+        entries,
+        2,
+        "resume re-enters while the previous leave is pending"
+      );
+      await waitForFile(path.join(workspace, "after-pause.txt"));
+      releaseLeave();
+      await run;
       await direct.whenExecutionSettled();
       assert.strictEqual(
         direct.promptQueue.getState().status,
@@ -8604,6 +8702,7 @@ suite("Sub-workflow host end to end", () => {
       );
       assert.deepStrictEqual(runTreeLockHosts.memberPaths(workspace, root), []);
     } finally {
+      releaseLeave();
       await fs
         .writeFile(path.join(workspace, "direct-go"), "0")
         .catch(() => {});

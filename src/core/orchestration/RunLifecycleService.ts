@@ -56,8 +56,15 @@ import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { getErrorMessage, hasErrnoCode } from "../../utils/ErrorUtils";
 import { isUnstartedRunFile } from "../../utils/StepStatusDerivation";
 import { Log } from "../../utils/Log";
-import { readWorkflowLockOwnershipInspection } from "../../utils/WorkflowLockInspector";
-import { classifyRunTreeLock, RUN_TREE_LOCK_STATES } from "./RunTreeLockState";
+import {
+  readWorkflowLockInspection,
+  readWorkflowLockOwnershipInspection,
+} from "../../utils/WorkflowLockInspector";
+import {
+  classifyRunTreeLock,
+  RUN_TREE_LOCK_STATES,
+  subWorkflowHoldsLineageError,
+} from "./RunTreeLockState";
 import { SUB_WORKFLOW_RUNNING_MESSAGE } from "./ChildRunDirectAction";
 import { getPtyProcessManager } from "../harness/PtyProcessManager";
 import { isExecutionOwnerState } from "./WorkflowInstanceRegistry";
@@ -515,6 +522,7 @@ export class RunLifecycleService {
     await this.host.assertNoPendingWorkflowExternalRoots(clientId);
     this.assertViewedRunAddress(address, clientId, "Re-run");
     const workspaceRoot = this.requireWorkspaceRoot();
+    await this.assertNoDirectChildExecution(workspaceRoot, address.workflowKey);
     if (this.findExecutionRunRef(address.workflowKey)) {
       throw new Error(
         "Cannot seed a new run while this workflow lineage is executing"
@@ -703,6 +711,10 @@ export class RunLifecycleService {
     clientId: string = this.host.panelClientId
   ): Promise<{ runRef: RunRef } | { hasSuffixEdits: true }> {
     this.assertViewedRunAddress(address, clientId, "Start new run instead");
+    await this.assertNoDirectChildExecution(
+      this.requireWorkspaceRoot(),
+      address.workflowKey
+    );
     if (this.findExecutionRunRef(address.workflowKey)) {
       throw new Error(
         "Cannot seed a new run while this workflow lineage is executing"
@@ -723,6 +735,22 @@ export class RunLifecycleService {
       discarded.descriptorRevision,
       clientId
     );
+  }
+
+  private async assertNoDirectChildExecution(
+    workspaceRoot: string,
+    workflowKey: WorkflowKey
+  ): Promise<void> {
+    const inspection = await readWorkflowLockInspection(
+      workspaceRoot,
+      workflowKey
+    );
+    if (inspection.liveness !== WORKFLOW_LOCK_LIVENESS.ACTIVE) return;
+    const refusal = await subWorkflowHoldsLineageError(
+      workspaceRoot,
+      inspection.lock
+    );
+    if (refusal) throw refusal;
   }
 
   static describeViewAddress(

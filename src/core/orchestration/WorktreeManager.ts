@@ -133,6 +133,9 @@ import { migrateToCurrent } from "../../utils/FormatMigrations";
 
 export type WorktreeMode =
   typeof WORKTREE_MODES.MANAGED | typeof WORKTREE_MODES.NAMED;
+export const MANAGED_WORKTREE_DIRECTORY_MISSING_MESSAGE =
+  "Managed worktree directory is missing.";
+
 export const WORKTREE_ORIGINS = {
   CREATED: "created",
   DISCOVERED: "discovered",
@@ -1714,7 +1717,7 @@ export class WorktreeManager {
     { ok: true; headCommit: string } | { ok: false; message: string }
   > {
     if (!(await this.pathExists(info.worktreePath))) {
-      return { ok: false, message: "Managed worktree directory is missing." };
+      return { ok: false, message: MANAGED_WORKTREE_DIRECTORY_MISSING_MESSAGE };
     }
     if (await hasGitOperationInProgress(info.worktreePath)) {
       return {

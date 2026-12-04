@@ -13,9 +13,9 @@ import { isChildRunAddress } from "../../types/SubWorkflowTypes";
  * other child actions still require the execution origins below.
  */
 export class ChildRunDirectActionError extends Error {
-  constructor(action = "act on") {
+  constructor(action?: RunContinuationAction) {
     super(
-      `Cannot ${action} a sub-workflow child run directly; continue the parent run instead`
+      `Cannot ${action ?? "act on"} a sub-workflow child run directly; continue the parent run instead`
     );
     this.name = "ChildRunDirectActionError";
   }
@@ -140,7 +140,7 @@ export function isDirectContinuation(
  */
 export function assertChildRunActionAllowed(
   address: RunAddress,
-  action?: string
+  action?: RunContinuationAction
 ): void {
   if (!isChildRunAddress(address)) return;
   if (
