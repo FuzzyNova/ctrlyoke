@@ -102,7 +102,7 @@ export const SEPARATOR_VERTICAL =
  * touch sizing, measured in the hosted dashboard (Playwright, 2026-11-05):
  * the browser's app nav carries the extra Workspace Explorer button (37px), so
  * it needs more room than the VS Code panel. Re-measure if a row-1 button is
- * added or removed, or --cy-touch-target / touch padding changes. Tailwind
+ * added or removed, or --cy-touch-target-min-width / touch padding changes. Tailwind
  * only sees literal class strings, so each class is spelled out in full.
  */
 export const HEADER_RUN_SLOT_FIT_CLASSES = {
@@ -133,7 +133,10 @@ export const HEADER_UNDO_REDO_FIT_CLASSES = {
 
 /**
  * Header button sizing — single source of truth for button/icon size in the Header.
- * To tune the touch target HEIGHT, change --cy-touch-target in globals.css (one place).
+ * To tune the touch target HEIGHT, change --cy-touch-target in globals.css (one place;
+ * touch-first devices override it under `pointer: coarse`). Minimum WIDTH is the
+ * separate --cy-touch-target-min-width, so a taller target never moves the
+ * header's fit breakpoints above.
  * To tune the icon size, change the `icon` value in the `touch` block below.
  */
 export const HEADER_BUTTON_SIZES = {
@@ -156,11 +159,12 @@ export const HEADER_BUTTON_SIZES = {
   },
   /** Mobile / touch: height controlled by --cy-touch-target in globals.css */
   touch: {
-    iconButton: "h-(--cy-touch-target) min-w-(--cy-touch-target) px-2 text-sm",
+    iconButton:
+      "h-(--cy-touch-target) min-w-(--cy-touch-target-min-width) px-2 text-sm",
     groupContainer: "h-(--cy-touch-target)",
     splitButtonMain: "h-full px-2 sm:px-3 text-sm",
     splitButtonDropdown:
-      "h-full min-w-[calc(var(--cy-touch-target)-2px)] px-2 text-sm",
+      "h-full min-w-[calc(var(--cy-touch-target-min-width)-2px)] px-2 text-sm",
     icon: "codicon-lg",
     mobileToggleButton: "h-(--cy-touch-target)",
     separatorPy: "h-full py-0",

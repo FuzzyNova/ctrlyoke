@@ -1262,12 +1262,24 @@ body.vscode-high-contrast-light {
 }
 
 /* ============================================================================
-   Touch target sizing — single location to tune mobile button height.
-   Change --cy-touch-target to experiment (30–44px range).
+   Touch target sizing — single location to tune narrow-layout button size.
+   The narrow (<640px) header layout uses these for every pointer type, which
+   includes a narrow VS Code side panel, so the base values keep it close to
+   VS Code's native density. Only a touch-first device (pointer: coarse)
+   gets taller buttons. Height alone grows: --cy-touch-target-min-width stays
+   fixed so the header's measured fit breakpoints (HEADER_RUN_SLOT_FIT_CLASSES,
+   HEADER_UNDO_REDO_FIT_CLASSES in constants.ts) remain valid.
    44px = Apple HIG / Material Design recommended minimum.
    ============================================================================ */
 :root {
   --cy-touch-target: 30px;
+  --cy-touch-target-min-width: 30px;
+}
+
+@media (pointer: coarse) {
+  :root {
+    --cy-touch-target: 40px;
+  }
 }
 
 /* Align codicons with text in buttons */

@@ -71,6 +71,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- On phones and other touchscreens, the dashboard header's buttons are taller (40px instead of 30px), so they are easier to tap. Their widths and the header layout are unchanged, and a narrow VS Code side panel keeps its compact buttons.
+
 - Template files recognize built-in presets listed in `_templateMeta.conditions` when checking references, so editing a raw template no longer reports those references as unresolved.
 
 - Template dialogs show declared variables in `_templateMeta.variables` order, followed by undeclared variables in their first appearance order.
