@@ -1997,22 +1997,36 @@ _roots`, `as PromptFile & { _runtime?: unknown }`, `root as WorkingFile`,
       `OutputHistoryManager.repairWorkingFileTokenTotals` lost its early return and now takes
       the file lock before `readState` throws (PLAUSIBLE).
 
+- **Round 29 (reviewed 2026-12-04): round 28 fixes.** One of two steps landed.
+  - `972759f22` (29-fix1, claude `sonnet`): `carryDefinition` keeps the recorded object when
+    the client's step deep-equals it through `stableStringify` (the definition-hash canonical
+    form), so unchanged sibling wrappers and a joined child's rebuilt-from-disk steps keep
+    their duplicate copies; both bugs reproduced first (service, unit and four joined-child
+    variants). `mintAndCarryEditedWrapper` in `InlineProjection.ts` single-sources the
+    mint-then-carry pair; the immutability comment and the redundant check are done. The
+    comparison includes `_runtime` (see Decisions, round 29).
+  - 29-cleanup (antigravity) did nothing: its prompt cited the 82-file commit `1bb7b6873` as a
+    commit reference, the expanded diff (~190k characters) sat before the instruction, and the
+    agent saw only the diff and asked what to do. Its `committed` end condition passed on a
+    clean tree. Filed as `dev/bugs/backlog/large-commit-reference-hides-antigravity-instruction.md`;
+    the whole item list is re-queued in round 30 with no commit references.
+
 ### Next
 
 Rounds are a forecast and are re-planned every pass. Phases 1–6 have landed; what remains is
-the round 28 carry and the closing audit.
+the round 28 cleanup carry and the closing audit.
 
-1. **Round 29 (queued 2026-12-04): round 28 fixes.**
-   - 29-fix1 (claude `sonnet`). Unchanged nested bodies keep their recorded copies (Decision,
-     round 28) on the wrapper and joined-child commit paths, the immutability comment, the
-     mint-then-carry DRY, the redundant check.
-   - 29-cleanup (antigravity `claude-sonnet-5-5-high`). Scanner inconsistent-manifest rule
-     (Decision, round 28), phase 6 leftovers, the unreadable-child log spam and the token
-     repair early return.
-2. **Round 30: the closing audit.** A requirement-by-requirement check of the whole spec
-   against the code (a subagent per spec section, or codex audit steps once its window
-   resets), a round for any gaps, then move the spec and
-   `dev/backlog/SUB_WORKFLOW_CHILD_RUNS_PHASE5_DESIGN.md` to `dev/implemented/`.
+1. **Round 30 (queued 2026-12-04): cleanup and the closing audit.** Claude's weekly window is
+   at 89% and Codex's 5-hour window is spent, so the round runs on antigravity.
+   - 30-cleanup (antigravity `claude-sonnet-5-5-high`): round 29's cleanup list unchanged
+     (scanner inconsistent-manifest rule, phase 6 leftovers, the unreadable-child log spam,
+     the token repair early return).
+   - 30-audit A/B/C (antigravity, read-only, parallel after the cleanup): a
+     requirement-by-requirement check of the spec body and the phase 5 design note against
+     the code, split by section, each reporting MET / GAP / CONTRADICTED with evidence.
+2. **Round 31:** review the audit reports, queue fixes for confirmed gaps, then (if none)
+   move the spec and `dev/backlog/SUB_WORKFLOW_CHILD_RUNS_PHASE5_DESIGN.md` to
+   `dev/implemented/`.
 
 ### Decisions
 
@@ -2497,8 +2511,17 @@ segment)`, so deleting the newest attempt can't make a later settlement look alr
     ids" without its id-reuse hole, and covers the joined-child path, whose definition is
     rebuilt from disk and so equals disk wherever the user didn't edit.
   - **A child whose manifest and `run.json` disagree is judged by the root lock.** If the
-    manifest says RUNNING/PAUSED and `run.json` is unreadable *or* readable but not itself
+    manifest says RUNNING/PAUSED and `run.json` is unreadable _or_ readable but not itself
     running or paused, the child counts as active only while the root run's runner lock is
     live, same as the round 27 rule. When both agree, nothing changes.
   - **The "sticky `skipped`" source-check item was unreachable** (28-fix2's finding, confirmed
     in review); its restated rule and test stay.
+- **Round 29 decisions (orchestrator, 2026-12-04; Nathan may overrule).**
+  - **The unchanged-body comparison includes `_runtime`.** 29-fix1 compares whole steps, so a
+    sibling whose run state moved between the client's read and the commit falls to the
+    duplicate guard. Accepted: ignoring `_runtime` would mean returning the recorded object
+    over the client's runtime, and a started step's content is not the client's to change
+    anyway. The audit checks that a started wrapper's recorded copies survive an edit
+    elsewhere at its level.
+  - **Queued prompts cite large commits by bare hash, never as a commit reference.** A
+    reference expands the whole diff ahead of the instruction (see the round 29 entry).
