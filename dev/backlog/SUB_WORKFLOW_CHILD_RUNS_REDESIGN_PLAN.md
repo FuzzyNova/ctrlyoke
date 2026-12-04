@@ -1866,15 +1866,15 @@ corrected by the Decisions "Phase 5 design note review (round 21 review)" and "P
 corrections (round 22 review)".
 
 1. **Round 27 (queued 2026-12-04): round 26 fixes, then 24d with the phase 6 docs.**
-   - 27-fix1 (claude `sonnet`; Codex's 5-hour window is exhausted until about 20:47 UTC).
+   - 27-fix1 (claude `sonnet`).
      Duplicate same-file wrapper identity in definition-mode commits; 24c follow-ups (bundle
      import warning, legacy refusal action, scanner fail-closed, stale comments, claim I/O);
      the rejected-promotion test; literal `in` checks, inline import types, tests shrinking
      their limits.
-   - 27-fix2 (codex). Source check `UNCHECKED` state and parallel-member markers (host and
+   - 27-fix2 (claude `sonnet`). Source check `UNCHECKED` state and parallel-member markers (host and
      webview), Test-run chain materialized once; the webview follow-ups (legacy frames, a
      host flag for "has a recorded copy", constants location, `pluralize`, `topInlineFrame`).
-   - 24d + phase 6 docs (codex). CHANGELOG sub-workflow entries rewritten as user-facing
+   - 24d + phase 6 docs (claude `sonnet`). CHANGELOG sub-workflow entries rewritten as user-facing
      Added entries; `docs/workflows/sub-workflow-steps.md`, `docs/guide/dashboard.md`,
      `docs/cli/ctrlyoke.md`, `docs/cli/ci.md`, `docs/reference/mcp-tools.md` swept;
      `CONTRIBUTING.md` "Changing the schemas" (migrations must reach snapshots and inline bodies
@@ -2340,5 +2340,3 @@ segment)`, so deleting the newest attempt can't make a later settlement look alr
     manifest.
 - **Orchestration (round 27):** Codex's 5-hour window read 100% (resets about 20:47 UTC, 45
   minutes after queueing) and Claude Code's weekly window 86% (resets 2026-12-06); Copilot's
-  credits are at 94%. The first step, the broadest fix, runs on claude `sonnet` so the Codex
-  window resets before the two codex `gpt-6.1-sol` steps start.
