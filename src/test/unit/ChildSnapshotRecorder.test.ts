@@ -1,11 +1,20 @@
+import { WorkflowInstanceRegistry } from "../../core/orchestration/WorkflowInstanceRegistry";
+import { TestWorkflowInstanceRegistryHost } from "../helpers/workflowInstanceRegistryHost";
+import { childRunStateOf } from "../../core/orchestration/ChildRunStateFile";
+import { withoutChildRunName } from "../../core/WorkingFileManager";
+import { DefinitionRevisionConflictError } from "../../core/orchestration/RevisionPrecondition";
+import { WorkflowLineageRepository } from "../../core/orchestration/WorkflowLineageRepository";
+import { wrapperBodyOf } from "../../core/InlineProjection";
 import * as assert from "assert";
 import * as fs from "fs/promises";
-import { watch } from "fs";
 import * as path from "path";
-import { withFileLock, lockFilePath } from "../../utils/FileLockUtils";
+import { withFileLock } from "../../utils/FileLockUtils";
 import { RUN_CONTINUATION_ACTIONS } from "../../types/DashboardConstants";
 import { setup, suite, teardown, test } from "mocha";
-import { ChildSnapshotRecorder } from "../../core/orchestration/ChildSnapshotRecorder";
+import {
+  ChildSnapshotRecorder,
+  assertOnlySnapshotsAdded,
+} from "../../core/orchestration/ChildSnapshotRecorder";
 import { ChildDefinitionTransaction } from "../../core/orchestration/ChildDefinitionTransaction";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { writeTrustedRunFile } from "../helpers/trustedRunFile";
@@ -16,7 +25,10 @@ import {
   inlineWrapperStep,
   writeJoinedChildRunFixture,
 } from "../helpers/childRunTree";
-import type { ChildRunAddress } from "../../types/SubWorkflowTypes";
+import {
+  isChildRunAddress,
+  type RunAddress,
+} from "../../types/SubWorkflowTypes";
 import { EXECUTION_STATES } from "../../types/DashboardConstants";
 import { PromptQueue } from "../../core/PromptQueue";
 import type {
@@ -24,6 +36,7 @@ import type {
   SubWorkflowStep,
   WorkflowStep,
   WorkflowTokenTotals,
+  WorkingFile,
 } from "../../types/CtrlYokeTypes";
 import { STEP_TYPES } from "../../types/DashboardConstants";
 import {
@@ -31,6 +44,26 @@ import {
   readWorkingFile,
 } from "../helpers/inlineProjectionHarness";
 import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
+
+async function registerLiveQueue(address: RunAddress, stateRoot: string) {
+  const registry = new WorkflowInstanceRegistry(
+    new TestWorkflowInstanceRegistryHost()
+  );
+  const instance = registry.createExternalWorkflowInstance();
+  instance.getRunAddress = () => structuredClone(address);
+  instance.getStateRoot = () => stateRoot;
+  instance.promptQueue.setWorkingFileWorkspaceRoot(stateRoot);
+  await instance.promptQueue.restoreFromWorkingFile(
+    WorkflowPaths.runAddressFilePath(stateRoot, address)
+  );
+  return {
+    queue: instance.promptQueue,
+    dispose: () => {
+      registry.dispose();
+      instance.dispose();
+    },
+  };
+}
 
 suite("ChildSnapshotRecorder", () => {
   let root: string;
@@ -44,10 +77,121 @@ suite("ChildSnapshotRecorder", () => {
   });
   const snapshot = (sourceHash: string): ResolvedWorkflowSnapshot => ({
     definition: { steps: [{ prompt: "child" }] },
-    sourcePath: "/child.yaml",
+    sourcePath: path.join(root, "child.yaml"),
     sourceHash,
     loadedAt: 1,
   });
+  test("snapshot guard rejects every change outside the added snapshot", () => {
+    const nested: SubWorkflowStep = {
+      type: STEP_TYPES.WORKFLOW,
+      workflow: "a",
+    };
+    nested._runtime = { stepId: "p1" };
+    nested.resolvedWorkflow = undefined;
+    const outer = inlineWrapperStep("outer", [
+      nested,
+      { stepId: "p2", prompt: "tail" },
+    ]);
+    const before: WorkingFile = {
+      steps: [outer],
+      definitionRevision: 1,
+      startedAt: 1,
+    };
+    const paths = [["outer", "p1"]];
+    const after = structuredClone(before);
+    const body = wrapperBodyOf(after.steps![0])!.body;
+    assert.ok("steps" in body && body.steps);
+    const target = body.steps[0];
+    assert.ok("type" in target && target.type === STEP_TYPES.WORKFLOW);
+    target.resolvedWorkflow = snapshot("first");
+    assert.doesNotThrow(() => assertOnlySnapshotsAdded(before, after, paths));
+    for (const change of [
+      (file: WorkingFile) => {
+        const step = wrapperBodyOf(file.steps![0])!.body;
+        assert.ok("steps" in step && step.steps);
+        const item = step.steps[0];
+        assert.ok("type" in item && item.type === STEP_TYPES.WORKFLOW);
+        item.workflow = "changed";
+      },
+      (file: WorkingFile) => {
+        file.vars = { extra: "key" };
+      },
+      (file: WorkingFile) => {
+        const body = wrapperBodyOf(file.steps![0])!.body;
+        assert.ok("steps" in body && body.steps);
+        const tail = body.steps[1];
+        assert.ok("prompt" in tail);
+        tail.prompt = "changed";
+      },
+    ]) {
+      const invalid = structuredClone(after);
+      change(invalid);
+      assert.throws(
+        () => assertOnlySnapshotsAdded(before, invalid, paths),
+        /outside snapshots/
+      );
+    }
+    const replaced = structuredClone(after);
+    const replacedBody = wrapperBodyOf(replaced.steps![0])!.body;
+    assert.ok("steps" in replacedBody && replacedBody.steps);
+    const replacedStep = replacedBody.steps[0];
+    assert.ok(
+      "type" in replacedStep && replacedStep.type === STEP_TYPES.WORKFLOW
+    );
+    replacedStep.resolvedWorkflow = snapshot("second");
+    assert.throws(
+      () => assertOnlySnapshotsAdded(after, replaced, paths),
+      /invalid snapshot change/
+    );
+  });
+
+  for (const shorthand of [false, true]) {
+    test(`records in an authored ${shorthand ? "shorthand" : "queue"} body without stored IDs`, async () => {
+      const outer: SubWorkflowStep = {
+        type: STEP_TYPES.WORKFLOW,
+        workflow: shorthand
+          ? wrapper("nested")
+          : { steps: [wrapper("nested")] },
+      };
+      const parent = await createRunParent(root, [outer], 0);
+      const file = await readWorkingFile(parent.runPath);
+      const actual = file.steps![0];
+      assert.ok(actual.type === STEP_TYPES.WORKFLOW);
+      // Reproduce a trusted older body before run-file writes filled its IDs.
+      actual.workflow = outer.workflow;
+      await writeTrustedRunFile(parent.runPath, file);
+      const child = [
+        { segment: childSegmentOfInlineSegment(parent.wrapperId), attempt: 1 },
+      ];
+      const address = childAddressOf(parent, child);
+      assert.ok(isChildRunAddress(address));
+      await writeJoinedChildRunFixture({
+        stateRoot: root,
+        ...parent,
+        child,
+        wrapper: actual,
+        currentIndex: 0,
+        state: EXECUTION_STATES.RUNNING,
+      });
+      await withFileLock(
+        WorkflowPaths.childRunStatePath(root, address),
+        async () => {
+          await ChildSnapshotRecorder.record(root, address, [
+            {
+              selector: { stepId: "p1" },
+              workflowRef: "nested",
+              snapshot: snapshot("first"),
+            },
+          ]);
+        }
+      );
+      const joined = await ChildRunStore.readJoined(root, address);
+      const step = joined.workingFile.steps![0];
+      assert.ok(step.type === STEP_TYPES.WORKFLOW);
+      assert.strictEqual(step.resolvedWorkflow?.sourceHash, "first");
+    });
+  }
+
   test("records a batch once and keeps the first snapshot", async () => {
     const parent = await createRunParent(
       root,
@@ -115,17 +259,27 @@ suite("ChildSnapshotRecorder", () => {
         },
       ]
     );
-    queue.setTokenTotals({
+    const totals: WorkflowTokenTotals = {
       total: 42,
       coverage: "complete",
       reportedAttemptCount: 1,
       attemptCount: 1,
       isFinal: false,
-    } as WorkflowTokenTotals);
+      byHarness: {},
+      byLocalDay: {},
+    };
+    queue.setTokenTotals(totals);
     await queue.updateWorkingFile(true);
+    assert.deepStrictEqual(
+      (await readWorkingFile(parent.runPath))._runtime?.tokenTotals,
+      totals
+    );
     await assert.rejects(
       staleQueue.replaceStep(1, { prompt: "edited" }),
-      /revision/i
+      (error: unknown) =>
+        error instanceof DefinitionRevisionConflictError &&
+        error.expected === file.definitionRevision &&
+        error.actual === file.definitionRevision! + 1
     );
     assert.strictEqual(
       (staleQueue.getState().steps[0] as SubWorkflowStep).resolvedWorkflow
@@ -138,6 +292,32 @@ suite("ChildSnapshotRecorder", () => {
       "first"
     );
   });
+  test("the registry adopts a root parent record by address value", async () => {
+    const parent = await createRunParent(root, [wrapper("a")], 0);
+    const file = await readWorkingFile(parent.runPath);
+    file._runtime!.executionState = EXECUTION_STATES.RUNNING;
+    await writeTrustedRunFile(parent.runPath, file);
+    const address = { workflowKey: parent.workflowKey, runRef: parent.runRef };
+    const registry = await registerLiveQueue(address, root);
+    const { queue } = registry;
+    try {
+      await ChildSnapshotRecorder.record(root, address, [
+        {
+          selector: { stepId: parent.wrapperId },
+          workflowRef: "a",
+          snapshot: snapshot("first"),
+        },
+      ]);
+      assert.strictEqual(
+        (queue.getState().steps[0] as SubWorkflowStep).resolvedWorkflow
+          ?.sourceHash,
+        "first"
+      );
+    } finally {
+      registry.dispose();
+    }
+  });
+
   test("refuses an untrusted root", async () => {
     const parent = await createRunParent(root, [wrapper("a")], 0);
     const file = await readWorkingFile(parent.runPath);
@@ -187,7 +367,12 @@ suite("ChildSnapshotRecorder", () => {
     };
     const parent = await createRunParent(
       root,
-      [inlineWrapperStep("outer", [nested])],
+      [
+        inlineWrapperStep("outer", [
+          nested,
+          inlineWrapperStep("p2", [{ stepId: "p1", prompt: "inline" }]),
+        ]),
+      ],
       0
     );
     const rootFile = await readWorkingFile(parent.runPath);
@@ -197,7 +382,8 @@ suite("ChildSnapshotRecorder", () => {
     const address = childAddressOf(
       { workflowKey: parent.workflowKey, runRef: parent.runRef },
       child
-    ) as ChildRunAddress;
+    );
+    assert.ok(isChildRunAddress(address));
     await writeJoinedChildRunFixture({
       stateRoot: root,
       workflowKey: parent.workflowKey,
@@ -207,15 +393,13 @@ suite("ChildSnapshotRecorder", () => {
       state: EXECUTION_STATES.RUNNING,
       currentIndex: 0,
     });
-    const before = await ChildRunStore.readState(root, address);
-    const queue = new PromptQueue();
-    queue.setWorkingFileWorkspaceRoot(root);
-    await queue.restoreFromWorkingFile(
-      WorkflowPaths.runAddressFilePath(root, address)
+    const before = childRunStateOf(
+      withoutChildRunName(
+        (await ChildRunStore.readJoined(root, address)).workingFile
+      )
     );
-    const listener = ChildDefinitionTransaction.onDidCommit(async (event) => {
-      if (event.address === address) await queue.mergeStepsFromDisk();
-    });
+    const registry = await registerLiveQueue(address, root);
+    const { queue } = registry;
     try {
       await ChildSnapshotRecorder.record(root, address, [
         {
@@ -230,10 +414,20 @@ suite("ChildSnapshotRecorder", () => {
         "first"
       );
     } finally {
-      listener.dispose();
+      registry.dispose();
     }
-    const after = await ChildRunStore.readState(root, address);
+    const joinedAfter = (await ChildRunStore.readJoined(root, address))
+      .workingFile;
+    const after = childRunStateOf(withoutChildRunName(joinedAfter), before);
+    assert.strictEqual(after.definitionHash, before.definitionHash);
     assert.strictEqual(after.timelineRevision, before.timelineRevision);
+    const inlineFollowUp = structuredClone(joinedAfter);
+    const inlineBody = wrapperBodyOf(inlineFollowUp.steps![1])!.body;
+    assert.ok("steps" in inlineBody && inlineBody.steps);
+    inlineBody.steps.push({ prompt: "follow-up" });
+    const changed = childRunStateOf(withoutChildRunName(inlineFollowUp), after);
+    assert.notStrictEqual(changed.definitionHash, after.definitionHash);
+    assert.strictEqual(changed.timelineRevision, after.timelineRevision + 1);
     const joined = await ChildRunStore.readJoined(root, address);
     assert.strictEqual(
       (joined.workingFile.steps![0] as SubWorkflowStep).resolvedWorkflow
@@ -259,7 +453,8 @@ suite("ChildSnapshotRecorder", () => {
     const address = childAddressOf(
       { workflowKey: parent.workflowKey, runRef: parent.runRef },
       child
-    ) as ChildRunAddress;
+    );
+    assert.ok(isChildRunAddress(address));
     await writeJoinedChildRunFixture({
       stateRoot: root,
       workflowKey: parent.workflowKey,
@@ -269,50 +464,59 @@ suite("ChildSnapshotRecorder", () => {
       state: EXECUTION_STATES.RUNNING,
       currentIndex: 0,
     });
-    const lockPath = lockFilePath(parent.runPath);
     let recording!: Promise<ResolvedWorkflowSnapshot[]>;
     let mutation!: Promise<unknown>;
-    await withFileLock(
-      WorkflowPaths.childRunStatePath(root, address),
-      async () => {
-        // Watch before starting the recorder, so the root-lock acquisition is a
-        // deterministic barrier while its child-state lock remains held here.
-        await new Promise<void>((resolve, reject) => {
-          const watcher = watch(path.dirname(lockPath), async () => {
-            try {
-              await fs.access(lockPath);
-              watcher.close();
-              resolve();
-            } catch {
-              /* another directory event */
-            }
-          });
-          watcher.on("error", reject);
-          recording = ChildSnapshotRecorder.record(root, address, [
-            {
-              selector: { stepId: "p1" },
-              workflowRef: "nested",
-              snapshot: snapshot("first"),
-            },
-          ]);
-        });
-        mutation = ChildDefinitionTransaction.mutate(
-          root,
-          address,
-          1,
-          (joined) => ({
-            workingFile: {
-              ...joined,
-              steps: [...joined.steps!, { prompt: "added" }],
-            },
-            result: undefined,
-          }),
-          { action: RUN_CONTINUATION_ACTIONS.APPEND }
-        );
-        // Attach the rejection handler before releasing the lock.
-        mutation = assert.rejects(mutation, /revision/i);
+    let release!: () => void;
+    const continueRead = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let entered!: () => void;
+    const atRoot = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    class BarrierRepository extends WorkflowLineageRepository {
+      override async readDescriptor(
+        ...args: Parameters<WorkflowLineageRepository["readDescriptor"]>
+      ) {
+        entered();
+        await continueRead;
+        return super.readDescriptor(...args);
       }
+    }
+    // Holding the root file makes the recorder hold the descriptor while
+    // waiting here. Its injected repository signals entry under both locks.
+    await withFileLock(parent.runPath, async () => {
+      recording = ChildSnapshotRecorder.record(
+        root,
+        address,
+        [
+          {
+            selector: { stepId: "p1" },
+            workflowRef: "nested",
+            snapshot: snapshot("first"),
+          },
+        ],
+        { lineageRepository: new BarrierRepository() }
+      );
+    });
+    await atRoot;
+    mutation = assert.rejects(
+      ChildDefinitionTransaction.mutate(
+        root,
+        address,
+        1,
+        (joined) => ({
+          workingFile: {
+            ...joined,
+            steps: [...joined.steps!, { prompt: "added" }],
+          },
+          result: undefined,
+        }),
+        { action: RUN_CONTINUATION_ACTIONS.APPEND }
+      ),
+      DefinitionRevisionConflictError
     );
+    release();
     await Promise.all([recording, mutation]);
     const joined = await ChildRunStore.readJoined(root, address);
     assert.strictEqual(

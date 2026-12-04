@@ -84,7 +84,11 @@ for (const source of ["inline", "file"] as const) {
       async function twoChildren(
         inFinalStep: boolean,
         firstRan: number,
-        options: { wrapper?: SubWorkflowStep; secondRan?: string[] } = {}
+        options: {
+          wrapper?: SubWorkflowStep;
+          secondRan?: string[];
+          samePass?: boolean;
+        } = {}
       ) {
         let wrapper = options.wrapper ?? inlineWrapperStep("wrapper", BODY);
         if (source === "file") {
@@ -117,7 +121,7 @@ for (const source of ["inline", "file"] as const) {
           working = { ...working, finalStep: wrapper } as WorkingFile;
           await writeTrustedRunFile(parent.runPath, working);
           actual = wrapper;
-          segments = ["final-1", "final-2"];
+          segments = ["final-1", options.samePass ? "final-1" : "final-2"];
         }
         const fixture = {
           stateRoot: root,
@@ -125,7 +129,8 @@ for (const source of ["inline", "file"] as const) {
           runRef: parent.runRef,
           wrapper: actual,
         };
-        const attempts: [number, number] = inFinalStep ? [1, 1] : [1, 2];
+        const attempts: [number, number] =
+          inFinalStep && !options.samePass ? [1, 1] : [1, 2];
         await writeJoinedChildRunFixture({
           ...fixture,
           child: [{ segment: segments[0], attempt: attempts[0] }],
@@ -249,6 +254,21 @@ for (const source of ["inline", "file"] as const) {
       }
 
       suite("sibling run state", () => {
+        for (const samePass of [false, true]) {
+          test(`a final-step sibling error names ${samePass ? "another attempt" : "another pass"}`, async () => {
+            const { mutate, firstStatePath } = await twoChildren(true, 1, {
+              samePass,
+            });
+            await fs.writeFile(firstStatePath, "{ invalid");
+            await assert.rejects(
+              mutate(editStep("p3")),
+              samePass
+                ? /sibling attempt .* could not be read/
+                : /sibling final step pass 1 .* could not be read/
+            );
+          });
+        }
+
         test("a flush that lands while the transaction waits for the sibling's lock refuses the edit", async () => {
           const { mutate, firstStatePath, flushFirst } = await twoChildren(
             false,

@@ -301,3 +301,25 @@ export function replaceInlineWrapper(
       : toAuthoredInlineDefinition(projection, original)
   );
 }
+
+/**
+ * Resolve the authored node behind a projected step, without changing its shape
+ * or filling IDs in the stored body. The projection supplies positional IDs.
+ */
+export function findAuthoredInlinePathStep(
+  body: AuthoredInlineWorkflowDefinition,
+  segment: string
+): WorkflowStep | undefined {
+  const projection = projectInlineDefinition(body);
+  const found = findInlinePathStep(projection, segment);
+  if (!found) return undefined;
+  if (segment === STEP_KEY_FORMAT.FINAL_STEP)
+    return isMultiStepInlineDefinition(body)
+      ? (body.finalStep ?? undefined)
+      : undefined;
+  if (!isMultiStepInlineDefinition(body)) return body;
+  const steps = (body.steps ?? []).flatMap((item) =>
+    "parallel" in item ? item.parallel : [item]
+  );
+  return steps[projection.steps!.indexOf(found)];
+}

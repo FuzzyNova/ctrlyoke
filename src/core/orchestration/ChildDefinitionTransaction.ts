@@ -1,3 +1,8 @@
+import { formatFinalPassPhrase } from "../../utils/FinalStepLabels";
+import {
+  readRootDefinitionForChildWrite,
+  readJoinedLaunches,
+} from "./ChildDefinitionPreflight";
 import * as fs from "fs/promises";
 import { isDeepStrictEqual } from "util";
 import type {
@@ -32,16 +37,11 @@ import { getErrorMessage, hasErrnoCode } from "../../utils/ErrorUtils";
 import { withFileLock } from "../../utils/FileLockUtils";
 import { Log } from "../../utils/Log";
 import {
-  isNewerRunFile,
   isNewerSchemaVersion,
   PERSISTED_STORES,
   readSchemaVersion,
   refuseNewerSchema,
 } from "../../utils/PersistedSchemaGuard";
-import {
-  isUntrustedRunDefinition,
-  verifyRunDefinitionFile,
-} from "../../utils/RunDefinitionAnchor";
 import { hasStarted } from "../../utils/StepStatusDerivation";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import {
@@ -108,7 +108,7 @@ export interface ChildDefinitionMutationOptions {
   readonly lineageRepository?: WorkflowLineageRepository;
 }
 
-/** A committed child definition, for live instances that should adopt it. */
+/** A root definition commit, addressed to the root or joined child that should adopt it. */
 export interface ChildDefinitionCommitted {
   readonly stateRoot: string;
   readonly address: RunAddress;
@@ -324,11 +324,13 @@ async function withLocksInOrder<T>(
   return withFileLock(first, () => withLocksInOrder(rest, action));
 }
 
-function siblingKind(address: ChildRunAddress): string {
+function siblingKind(address: ChildRunAddress, own: ChildRunAddress): string {
   const segment = address.child[address.child.length - 1].segment;
-  return parseChildRunSegment(segment)?.pass === undefined
+  const ownSegment = own.child[own.child.length - 1].segment;
+  const pass = parseChildRunSegment(segment)?.pass;
+  return segment === ownSegment || pass === undefined
     ? "sibling attempt"
-    : "sibling finalStep pass";
+    : `sibling ${formatFinalPassPhrase(pass)}`;
 }
 
 /**
@@ -344,6 +346,7 @@ function siblingKind(address: ChildRunAddress): string {
 async function withSiblingStateLocks<T>(
   stateRoot: string,
   siblings: readonly ChildRunAddress[],
+  own: ChildRunAddress,
   operation: RunContinuationAction,
   action: () => Promise<T>
 ): Promise<T> {
@@ -356,7 +359,7 @@ async function withSiblingStateLocks<T>(
     } catch (error) {
       if (!hasErrnoCode(error, NODE_ERROR_CODES.ENOENT)) {
         throw new Error(
-          `Cannot ${operation} child run: the run state of its ${siblingKind(sibling)} ${describeRunAddress(sibling)} could not be read (${getErrorMessage(error)})`
+          `Cannot ${operation} child run: the run state of its ${siblingKind(sibling, own)} ${describeRunAddress(sibling)} could not be read (${getErrorMessage(error)})`
         );
       }
     }
@@ -413,6 +416,7 @@ function siblingViewOf(joined: WorkingFile, state: ChildRunState): WorkingFile {
 async function readSiblingAttemptViews(
   stateRoot: string,
   siblings: readonly ChildRunAddress[],
+  own: ChildRunAddress,
   joined: WorkingFile,
   action: RunContinuationAction
 ): Promise<{ address: ChildRunAddress; view: WorkingFile }[]> {
@@ -425,7 +429,7 @@ async function readSiblingAttemptViews(
       raw = await readJsonIfPresent(statePath);
     } catch (error) {
       throw new Error(
-        `Cannot ${action} child run: the run state of its ${siblingKind(sibling)} ${name} could not be read (${getErrorMessage(error)})`
+        `Cannot ${action} child run: the run state of its ${siblingKind(sibling, own)} ${name} could not be read (${getErrorMessage(error)})`
       );
     }
     if (raw === undefined) continue;
@@ -436,7 +440,7 @@ async function readSiblingAttemptViews(
       )
     )
       throw new Error(
-        `Cannot ${action} child run: its ${siblingKind(sibling)} ${name} was written by a newer ctrlyoke (${statePath})`
+        `Cannot ${action} child run: its ${siblingKind(sibling, own)} ${name} was written by a newer ctrlyoke (${statePath})`
       );
     const state = raw as Partial<ChildRunState> | null;
     if (
@@ -446,7 +450,7 @@ async function readSiblingAttemptViews(
       state.stepRuntime === null
     )
       throw new Error(
-        `Cannot ${action} child run: the run state of its ${siblingKind(sibling)} ${name} is malformed (${statePath})`
+        `Cannot ${action} child run: the run state of its ${siblingKind(sibling, own)} ${name} is malformed (${statePath})`
       );
     views.push({
       address: sibling,
@@ -502,6 +506,15 @@ async function readChildSegments(dir: string): Promise<string[]> {
  * The locks are taken in the same order either way (root, then child).
  */
 export class ChildDefinitionTransaction {
+  /**
+   * Observe commits, so an in-process host can nudge the live instances of
+   * the child and its root to adopt the change at once (design §5.4).
+   */
+  static onDidCommit(listener: CommitListener): { dispose(): void } {
+    commitListeners.add(listener);
+    return { dispose: () => commitListeners.delete(listener) };
+  }
+
   /** Notify live instances after an anchored root definition write. */
   static async notifyCommit(
     committed: ChildDefinitionCommitted
@@ -515,14 +528,6 @@ export class ChildDefinitionTransaction {
         );
       }
     }
-  }
-  /**
-   * Observe commits, so an in-process host can nudge the live instances of
-   * the child and its root to adopt the change at once (design §5.4).
-   */
-  static onDidCommit(listener: CommitListener): { dispose(): void } {
-    commitListeners.add(listener);
-    return { dispose: () => commitListeners.delete(listener) };
   }
 
   static async mutate<T>(
@@ -549,20 +554,15 @@ export class ChildDefinitionTransaction {
         readSchemaVersion(state) as number,
         statePath
       );
-    const chain = await ChildRunStore.readLaunchChain(stateRoot, address);
-    const selfContained = chain.levels.find((level) => !level.claimsJoined);
-    if (selfContained)
-      throw new Error(
-        `Cannot ${action} child run: it keeps its own definition (it is not joined to its parent run)`
-      );
-    const rejected = chain.levels.find((level) => level.rejection);
-    if (rejected)
-      throw new Error(`Cannot ${action} child run: ${rejected.rejection}`);
+    const launches = await readJoinedLaunches(stateRoot, address, {
+      selfContained: `Cannot ${action} child run: it keeps its own definition (it is not joined to its parent run)`,
+      rejected: (reason) => `Cannot ${action} child run: ${reason}`,
+      missingLaunch: `Cannot ${action} child run: its launch record is missing`,
+    });
     if (state === undefined)
       throw new Error(
         `Cannot ${action} child run: its run state is missing (${statePath})`
       );
-    const launches = chain.levels.map((level) => level.launch!);
 
     // 2. Locks: root descriptor, root run file, child `run.json`.
     const rootPath = WorkflowPaths.runAddressFilePath(stateRoot, root);
@@ -576,31 +576,19 @@ export class ChildDefinitionTransaction {
             return withSiblingStateLocks(
               stateRoot,
               siblings,
+              address,
               action,
               async () => {
-                const descriptor = await lineageRepository.readDescriptor(
-                  stateRoot,
-                  address.workflowKey
-                );
-                if (descriptor.pendingEdit)
-                  throw new Error(
-                    `Cannot ${action} while this workflow has a draft or pending continuation`
-                  );
-                const verified = await verifyRunDefinitionFile(rootPath);
-                if (!verified)
-                  throw new Error(
-                    `Cannot ${action}: the parent run is missing`
-                  );
-                if (isUntrustedRunDefinition(verified.verdict))
-                  throw new Error(
-                    `Cannot ${action} child run: the root run's definition changed outside ctrlyoke`
-                  );
-                const rootFile = verified.workingFile;
-                if (isNewerRunFile(rootFile))
-                  refuseNewerSchema(
-                    PERSISTED_STORES.RUN_FILE,
-                    rootFile._runtime?.schemaVersion as number,
-                    rootPath
+                const { descriptor, rootFile } =
+                  await readRootDefinitionForChildWrite(
+                    stateRoot,
+                    root,
+                    lineageRepository,
+                    {
+                      pending: `Cannot ${action} while this workflow has a draft or pending continuation`,
+                      missing: `Cannot ${action}: the parent run is missing`,
+                      untrusted: `Cannot ${action} child run: the root run's definition changed outside ctrlyoke`,
+                    }
                   );
                 const levels = rebuildChildChain(rootFile, address, launches);
                 if (!levels)
@@ -662,6 +650,7 @@ export class ChildDefinitionTransaction {
                 } of await readSiblingAttemptViews(
                   stateRoot,
                   siblings,
+                  address,
                   joined,
                   action
                 )) {
