@@ -4,6 +4,8 @@ import {
   type InlinePath,
   type ParallelGroupDefinition,
   type PromptFile,
+  type ResolvedWorkflowDefinition,
+  type ResolvedWorkflowSnapshot,
   type SubWorkflowStep,
   type WorkflowStep,
 } from "../types/CtrlYokeTypes";
@@ -16,6 +18,7 @@ import {
 import { stripInlineDefinitionRuntime } from "../utils/InlineWorkflowDefinitionWalker";
 import {
   readInlineGroupId,
+  stripInlineIdentities,
   reduceInlineRuntimeToIdentities,
   withInlineLevelIdentities,
 } from "./InlineIdentity";
@@ -95,11 +98,15 @@ export function toRunInlineDefinition(
 function restoreInlineTopology(
   projection: PromptFile,
   original: AuthoredInlineWorkflowDefinition,
-  keepIdentities: boolean
+  keepIdentities: boolean,
+  keepSnapshots = false
 ): AuthoredInlineWorkflowDefinition {
   const finish = keepIdentities
     ? reduceInlineRuntimeToIdentities
-    : stripInlineDefinitionRuntime;
+    : keepSnapshots
+      ? <T>(body: T): T =>
+          stripInlineIdentities(reduceInlineRuntimeToIdentities(body))
+      : stripInlineDefinitionRuntime;
   const root = structuredClone(projection) as Record<string, any>;
   const steps: WorkflowStep[] = root.steps ?? [];
   const groups: ParallelGroupDefinition[] = root.parallelGroups ?? [];
@@ -151,13 +158,53 @@ function restoreInlineTopology(
   return finish(root) as AuthoredInlineWorkflowDefinition;
 }
 
+/** The body a wrapper runs, in its own definition namespace. */
+export type WrapperBody =
+  | { kind: "inline"; body: AuthoredInlineWorkflowDefinition }
+  | {
+      kind: "file";
+      body: ResolvedWorkflowDefinition;
+      snapshot: ResolvedWorkflowSnapshot;
+    };
+
+/** File wrappers have a body only after their snapshot has been recorded. */
+export function wrapperBodyOf(
+  step: WorkflowStep | undefined
+): WrapperBody | undefined {
+  if (step?.type !== STEP_TYPES.WORKFLOW) return undefined;
+  if (typeof step.workflow !== "string")
+    return { kind: "inline", body: step.workflow };
+  const snapshot = step.resolvedWorkflow;
+  return snapshot
+    ? { kind: "file", body: snapshot.definition, snapshot }
+    : undefined;
+}
+
+/** Replace a wrapper's body without changing its source or snapshot identity. */
+export function withWrapperBody(
+  step: SubWorkflowStep,
+  body: object
+): SubWorkflowStep {
+  if (typeof step.workflow !== "string")
+    return { ...step, workflow: body as AuthoredInlineWorkflowDefinition };
+  if (!step.resolvedWorkflow)
+    throw new Error("File workflow has no recorded snapshot");
+  return {
+    ...step,
+    resolvedWorkflow: {
+      ...step.resolvedWorkflow,
+      definition: body as ResolvedWorkflowDefinition,
+    },
+  };
+}
+
 /** Resolve a wrapper in a flat definition, using carried or positional IDs. */
 export function resolveInlineWrapper(
   definition: PromptFile,
   segment: string
 ): SubWorkflowStep | undefined {
   const step = findInlinePathStep(definition, segment);
-  return step?.type === STEP_TYPES.WORKFLOW && typeof step.workflow !== "string"
+  return step?.type === STEP_TYPES.WORKFLOW && wrapperBodyOf(step) !== undefined
     ? step
     : undefined;
 }
@@ -182,9 +229,7 @@ export function resolveInlinePath(
   for (const segment of path) {
     wrapper = resolveInlineWrapper(current, segment);
     if (!wrapper) return undefined;
-    current = projectInlineDefinition(
-      wrapper.workflow as AuthoredInlineWorkflowDefinition
-    );
+    current = projectInlineDefinition(wrapperBodyOf(wrapper)!.body);
   }
   return wrapper;
 }
@@ -197,10 +242,10 @@ export function replaceInlineWrapper(
   options: { readonly keepIdentities?: boolean } = {}
 ): SubWorkflowStep {
   if (path.length === 0)
-    return { ...topLevelWrapper, workflow: structuredClone(authored) };
-  if (typeof topLevelWrapper.workflow === "string")
-    throw new Error("Cannot descend into a file-backed workflow");
-  const original = topLevelWrapper.workflow;
+    return withWrapperBody(topLevelWrapper, structuredClone(authored));
+  const body = wrapperBodyOf(topLevelWrapper);
+  if (!body) throw new Error("File workflow has no recorded snapshot");
+  const original = body.body;
   const projection = projectInlineDefinition(original);
   const child = resolveInlineWrapper(projection, path[0]);
   if (!child) throw new Error(`Inline wrapper not found: ${path[0]}`);
@@ -216,10 +261,10 @@ export function replaceInlineWrapper(
     projection.steps = projection.steps?.map((step) =>
       step === child ? replacement : step
     );
-  return {
-    ...topLevelWrapper,
-    workflow: options.keepIdentities
+  return withWrapperBody(
+    topLevelWrapper,
+    options.keepIdentities
       ? toRunInlineDefinition(projection, original)
-      : toAuthoredInlineDefinition(projection, original),
-  };
+      : restoreInlineTopology(projection, original, false, true)
+  );
 }

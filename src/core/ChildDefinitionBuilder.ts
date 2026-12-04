@@ -9,6 +9,8 @@ import type {
   ChildDefinitionInputs,
   ChildRunState,
 } from "../types/SubWorkflowTypes";
+import { SUB_WORKFLOW_SOURCE_KINDS } from "../types/SubWorkflowTypes";
+import { wrapperBodyOf } from "./InlineProjection";
 import type { WorkflowDefinitionSnapshot } from "../types/WorkflowTimelineTypes";
 import { layerInlineRoot } from "../utils/InlineSubWorkflowMaterializer";
 import {
@@ -33,18 +35,39 @@ export function buildChildDefinition(
   inputs: ChildDefinitionInputs,
   options: { testIsolation?: boolean } = {}
 ): PromptFile {
-  if (typeof wrapper.workflow === "string")
-    throw new Error("Expected an inline workflow");
-  const identities = readInlineIdentities(wrapper.workflow);
-  const { promptFile } = normalizeInlineWorkflowDefinition(wrapper.workflow);
-  let definition = withPositionalStepIds({
-    ...layerInlineRoot(
-      inputs.inherited,
-      applyInlineIdentities(promptFile, identities),
-      inputs.hostVars
-    ),
-    name: inputs.displayName,
-  });
+  const body = wrapperBodyOf(wrapper);
+  if (!body) throw new Error("File workflow has no recorded snapshot");
+  const file = inputs.source === SUB_WORKFLOW_SOURCE_KINDS.FILE;
+  if (file !== (body.kind === SUB_WORKFLOW_SOURCE_KINDS.FILE))
+    throw new Error("Child definition source does not match its wrapper");
+  const identities = readInlineIdentities(body.body);
+  const { promptFile } = normalizeInlineWorkflowDefinition(body.body);
+  const normalized = applyInlineIdentities(promptFile, identities);
+  let root: PromptFile;
+  if (file && body.kind === SUB_WORKFLOW_SOURCE_KINDS.FILE) {
+    root = {
+      ...normalized,
+      // Snapshots omit the version after migration; a parsed file exposes
+      // the current version to the loader, so restore that metadata here.
+      schemaVersion:
+        CURRENT_SCHEMA_VERSIONS[PERSISTED_STORES.WORKFLOW_DEFINITION],
+      ...(body.body.trustedExternalRoots !== undefined
+        ? {
+            trustedExternalRoots: structuredClone(
+              body.body.trustedExternalRoots
+            ),
+          }
+        : {}),
+      ...(Object.keys(inputs.hostVars).length
+        ? { vars: { ...normalized.vars, ...inputs.hostVars } }
+        : {}),
+    };
+  } else {
+    if (!inputs.inherited)
+      throw new Error("Inline child has no inherited root");
+    root = layerInlineRoot(inputs.inherited, normalized, inputs.hostVars);
+  }
+  let definition = withPositionalStepIds({ ...root, name: inputs.displayName });
   if (options.testIsolation) definition = isolateDescendantWorktree(definition);
   if (definition.steps) {
     const topology = normalizeParallelGroupTopology({
@@ -54,7 +77,9 @@ export function buildChildDefinition(
     definition = {
       ...definition,
       steps: topology.steps.map(stripViewOnlyWorkflowStepFields),
-      parallelGroups: topology.parallelGroups,
+      ...(file && topology.parallelGroups.length === 0
+        ? {}
+        : { parallelGroups: topology.parallelGroups }),
     };
   }
   return Object.assign(definition, inputs.settingsDefaults, {

@@ -71,7 +71,7 @@ suite("child launch inherits the parent's authored root (Q11)", () => {
       (definition as Record<string, unknown>).executionMode,
       "interactive"
     );
-    assert.strictEqual("harness" in inputs.inherited, false);
+    assert.strictEqual("harness" in inputs.inherited!, false);
     assert.strictEqual(
       (inputs.inherited as Record<string, unknown>).model,
       "authored-model"

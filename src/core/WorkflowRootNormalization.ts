@@ -113,6 +113,11 @@ export function buildSubWorkflowStepFromSource(
     const value = source[key];
     if (value !== undefined) Object.assign(step, { [key]: value });
   }
+  // Run-only content must survive normalization, but never join the authored copy list.
+  if (source.resolvedWorkflow !== undefined) {
+    step.resolvedWorkflow =
+      source.resolvedWorkflow as SubWorkflowStep["resolvedWorkflow"];
+  }
   if (source._runtime !== undefined) {
     step._runtime = source._runtime as SubWorkflowStep["_runtime"];
   }

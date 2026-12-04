@@ -207,19 +207,27 @@ export interface ParentLaunchScope {
  * variables and the settings defaults it applied.
  */
 export interface ChildDefinitionSeed {
-  /** The wrapper step, its inline body carrying stable ids at every depth. */
+  /** The wrapper step, its body carrying stable ids at every depth. */
   readonly wrapper: SubWorkflowStep;
-  /** The parent root as `layerInlineRoot` saw it (`inheritedParentRootOf`). */
-  readonly inherited: PromptFile;
+  /** Absent on existing inline launch seeds. */
+  readonly source?: (typeof SUB_WORKFLOW_SOURCE_KINDS)[keyof typeof SUB_WORKFLOW_SOURCE_KINDS];
+  /** Inline only: the parent root `layerInlineRoot` saw (`inheritedParentRootOf`). */
+  readonly inherited?: PromptFile;
   /** The dispatch-substituted display name. */
   readonly displayName: string;
 }
 
-/** Inputs captured when an inline child definition is built. */
+/** Inputs captured when a joined child definition is built. */
 export interface ChildDefinitionInputs {
   readonly version: 1;
   readonly builderVersion: number;
-  readonly inherited: PromptFile;
+  /** Absent for inline records written by phase 4. */
+  readonly source?: typeof SUB_WORKFLOW_SOURCE_KINDS.FILE;
+  readonly snapshot?: {
+    readonly sourcePath: string;
+    readonly sourceHash: string;
+  };
+  readonly inherited?: PromptFile;
   readonly hostVars: Readonly<Record<string, string>>;
   readonly settingsDefaults: Readonly<Record<string, unknown>>;
   readonly displayName: string;

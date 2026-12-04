@@ -52,6 +52,8 @@ import {
   stripInlineIdentities,
   withInlineDefinitionIdentities,
 } from "../InlineIdentity";
+import { wrapperBodyOf } from "../InlineProjection";
+import { SUB_WORKFLOW_SOURCE_KINDS } from "../../types/SubWorkflowTypes";
 import { readWorkingFileFromDisk } from "./RunFileReader";
 import { withFileLock } from "../../utils/FileLockUtils";
 import { settleInterruptedRun } from "../../utils/InterruptedRunSettlement";
@@ -215,7 +217,11 @@ export function hostVarsOf(promptFile: PromptFile): Record<string, string> {
 export function wrapperBodyHashOf(wrapper: SubWorkflowStep): string {
   return crypto
     .createHash("sha256")
-    .update(stableStringify(stripInlineIdentities(wrapper.workflow)))
+    .update(
+      stableStringify(
+        stripInlineIdentities(wrapperBodyOf(wrapper)?.body ?? wrapper.workflow)
+      )
+    )
     .digest("hex");
 }
 
@@ -238,10 +244,22 @@ export function buildChildLaunch(
   settingsDefaultsOf: (definition: PromptFile) => Record<string, unknown>,
   options: { testIsolation?: boolean } = {}
 ): { inputs: ChildDefinitionInputs; definition: PromptFile } {
+  const body = wrapperBodyOf(seed.wrapper);
+  const file = seed.source === SUB_WORKFLOW_SOURCE_KINDS.FILE;
+  if (file && body?.kind !== SUB_WORKFLOW_SOURCE_KINDS.FILE)
+    throw new Error("File workflow has no recorded snapshot");
   const base: ChildDefinitionInputs = {
     version: 1,
     builderVersion: CHILD_DEFINITION_BUILDER_VERSION,
-    inherited: seed.inherited,
+    ...(file && body?.kind === SUB_WORKFLOW_SOURCE_KINDS.FILE
+      ? {
+          source: SUB_WORKFLOW_SOURCE_KINDS.FILE,
+          snapshot: {
+            sourcePath: body.snapshot.sourcePath,
+            sourceHash: body.snapshot.sourceHash,
+          },
+        }
+      : { inherited: seed.inherited }),
     hostVars: { ...hostVars },
     settingsDefaults: {},
     displayName: seed.displayName,
