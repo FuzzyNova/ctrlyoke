@@ -29,6 +29,7 @@ import {
 import { isMultiStepInlineDefinition } from "../types/CtrlYokeTypes";
 import { withInlineDefinitionIdentities } from "./InlineIdentity";
 import { buildAuthoredWorkflow } from "./WorkflowStepSanitizer";
+import { stableStringify } from "../utils/StableJson";
 
 /**
  * A parsed workflow file as a snapshot's `definition`: the inline-body (queue)
@@ -157,6 +158,8 @@ function carryDefinition(
   editedPath?: InlinePath,
   retainedIds?: ReadonlySet<string>
 ): AuthoredInlineWorkflowDefinition {
+  // A body in this set is a finished server-built value: it is returned as is
+  // and treated as immutable, so no caller may mutate one after a carry.
   if (editedPath === undefined && serverBuiltDefinitions.has(body)) return body;
   if (!isMultiStepInlineDefinition(body)) {
     return carryStep(
@@ -189,6 +192,14 @@ function carryDefinition(
   const carry = (step: WorkflowStep): WorkflowStep => {
     const id = step._runtime?.stepId;
     let matched = id === undefined ? undefined : byId.get(id);
+    // A step (or nested body) that equals the recorded one in everything,
+    // ids and any supplied snapshot included, cannot have been changed by the
+    // client, so the server's copy is kept verbatim. The comparison is the
+    // canonical form the definition hashes use. Anything that differs falls
+    // through to the identity rules below; ids are never trusted below the
+    // edited level.
+    if (matched && stableStringify(step) === stableStringify(matched))
+      return matched;
     const ref = fileRef(step);
     if (ref !== undefined && (!matched || fileRef(matched) !== ref)) {
       const candidates = byFile.get(ref);
@@ -202,8 +213,8 @@ function carryDefinition(
     const supplied =
       step.type === STEP_TYPES.WORKFLOW ? step.resolvedWorkflow : undefined;
     if (
-      !(editedPath === undefined && id !== undefined && retainedIds?.has(id)) &&
       editedPath === undefined &&
+      !(id !== undefined && retainedIds?.has(id)) &&
       ref !== undefined &&
       (byFile.get(ref)?.length ?? 0) > 1 &&
       !(

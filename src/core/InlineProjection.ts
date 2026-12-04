@@ -135,6 +135,20 @@ export function replaceEditedInlineWrapper(
     identified ?? authored,
     { keepIdentities: true }
   );
+  return mintAndCarryEditedWrapper(previous, replacement, path, retainedIds);
+}
+
+/**
+ * Fill the stable ids of a server-built wrapper replacement, then carry the
+ * recorded snapshots onto it. The single place a wrapper edit is minted and
+ * carried, so every commit path gives the same snapshot outcome.
+ */
+export function mintAndCarryEditedWrapper(
+  previous: SubWorkflowStep,
+  replacement: SubWorkflowStep,
+  path: InlinePath,
+  retainedIds?: ReadonlySet<string>
+): SubWorkflowStep {
   const minted = withInlineIdentities({ steps: [replacement] })
     .steps[0] as SubWorkflowStep;
   return carryEditedWorkflow(previous, minted, path, { retainedIds });

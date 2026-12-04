@@ -487,7 +487,7 @@ suite("InlineProjectionService", () => {
    * A file level whose recorded body holds an unrelated prompt and two wrappers
    * of the same file, each with follow-ups of its own, opened in a real session.
    */
-  async function openDuplicateFileLevel() {
+  async function openDuplicateFileLevel(options: { nested?: boolean } = {}) {
     const wrapperOf = (id: string, hash: string): SubWorkflowStep => ({
       type: "workflow",
       workflow: "same.ctrlyoke.yaml",
@@ -501,13 +501,26 @@ suite("InlineProjectionService", () => {
         loadedAt: 1,
       },
     });
+    // `nested` hides the duplicates inside an inline sibling wrapper (p2), so
+    // an edit of p1 reaches them only as a clone of a body nobody edited.
     const { host, runAddress, runPath } = await runWithFileStep({
       definition: {
-        steps: [
-          { prompt: "unrelated", _runtime: { stepId: "p1" } },
-          wrapperOf("p2", "a"),
-          wrapperOf("p3", "b"),
-        ],
+        steps: options.nested
+          ? [
+              { prompt: "unrelated", _runtime: { stepId: "p1" } },
+              {
+                type: "workflow",
+                workflow: {
+                  steps: [wrapperOf("p1", "a"), wrapperOf("p2", "b")],
+                },
+                _runtime: { stepId: "p2" },
+              } as SubWorkflowStep,
+            ]
+          : [
+              { prompt: "unrelated", _runtime: { stepId: "p1" } },
+              wrapperOf("p2", "a"),
+              wrapperOf("p3", "b"),
+            ],
       },
     });
     viewAs(host, [[CLIENT_A, runAddress]]);
@@ -518,7 +531,12 @@ suite("InlineProjectionService", () => {
     );
     const hashes = async () => {
       const wrapper = (await readJson(runPath)).steps![1] as SubWorkflowStep;
-      const body = wrapper.resolvedWorkflow!.definition.steps!;
+      let body = wrapper.resolvedWorkflow!.definition.steps!;
+      if (options.nested) {
+        const inner = body[1] as SubWorkflowStep;
+        assert.ok(typeof inner.workflow !== "string");
+        body = (inner.workflow as { steps: WorkflowStep[] }).steps;
+      }
       return body.map((step) =>
         "resolvedWorkflow" in step
           ? step.resolvedWorkflow?.sourceHash?.[0]
@@ -576,6 +594,27 @@ suite("InlineProjectionService", () => {
           : ["prompt:unrelated", "a", "b"]
       );
     });
+
+  test("renaming a step keeps same-file copies inside an unedited inline sibling", async () => {
+    const { host, address, runPath, hashes } = await openDuplicateFileLevel({
+      nested: true,
+    });
+    await editPrompt(
+      host,
+      CLIENT_A,
+      address,
+      (await readJson(runPath)).definitionRevision!,
+      0,
+      "renamed"
+    );
+    assert.deepStrictEqual(await hashes(), ["a", "b"]);
+    const wrapper = (await readJson(runPath)).steps![1] as SubWorkflowStep;
+    assert.strictEqual(
+      (wrapper.resolvedWorkflow!.definition.steps![0] as { prompt?: string })
+        .prompt,
+      "renamed"
+    );
+  });
 
   test("renaming an unrelated step keeps both same-file wrappers' snapshots", async () => {
     const { host, address, runPath, hashes } = await openDuplicateFileLevel();

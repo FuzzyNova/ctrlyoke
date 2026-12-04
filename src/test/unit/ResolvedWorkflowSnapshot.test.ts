@@ -801,6 +801,77 @@ suite("ResolvedWorkflowSnapshot", () => {
       ]);
     });
 
+    test("an unchanged sibling body keeps the recorded object, a changed one falls to the duplicate guard", () => {
+      const copy = (id: string, hash: string, extra = {}): SubWorkflowStep =>
+        fileWrapper("same.ctrlyoke.yaml", {
+          _runtime: { stepId: id },
+          resolvedWorkflow: snapshot({ sourceHash: hash.repeat(64) }),
+          ...extra,
+        });
+      const sibling = (steps: SubWorkflowStep[]): SubWorkflowStep =>
+        ({
+          type: STEP_TYPES.WORKFLOW,
+          workflow: { steps },
+          _runtime: { stepId: "p2" },
+        }) as unknown as SubWorkflowStep;
+      const previous = {
+        steps: [
+          { prompt: "one", _runtime: { stepId: "p1" } },
+          sibling([copy("p1", "a"), copy("p2", "b")]),
+        ],
+      } as unknown as AuthoredInlineWorkflowDefinition;
+      const wrapper = { type: STEP_TYPES.WORKFLOW, workflow: previous };
+      const next = (steps: SubWorkflowStep[]) =>
+        ({
+          type: STEP_TYPES.WORKFLOW,
+          workflow: {
+            steps: [
+              { prompt: "renamed", _runtime: { stepId: "p1" } },
+              sibling(steps),
+            ],
+          },
+        }) as unknown as SubWorkflowStep;
+      const innerOf = (step: SubWorkflowStep) =>
+        (
+          (step.workflow as { steps: SubWorkflowStep[] }).steps[1].workflow as {
+            steps: SubWorkflowStep[];
+          }
+        ).steps;
+      // A clone nobody edited: the server's copy is kept, recorded copies included.
+      const kept = innerOf(
+        carryResolvedWorkflow(
+          wrapper as unknown as SubWorkflowStep,
+          next(structuredClone([copy("p1", "a"), copy("p2", "b")]))
+        )
+      );
+      assert.deepStrictEqual(
+        kept.map((step) => step.resolvedWorkflow?.sourceHash?.[0]),
+        ["a", "b"]
+      );
+      // Each copy is kept only against the identical recorded one, never
+      // swapped: a reorder keeps each by its own id, and a forged copy that
+      // differs falls to the duplicate guard and gets none.
+      const carried = (steps: SubWorkflowStep[]) =>
+        innerOf(
+          carryResolvedWorkflow(
+            wrapper as unknown as SubWorkflowStep,
+            next(steps)
+          )
+        ).map((step) => step.resolvedWorkflow?.sourceHash?.[0]);
+      assert.deepStrictEqual(carried([copy("p2", "b"), copy("p1", "a")]), [
+        "b",
+        "a",
+      ]);
+      assert.deepStrictEqual(carried([copy("p1", "a"), copy("p2", "f")]), [
+        "a",
+        undefined,
+      ]);
+      assert.deepStrictEqual(carried([copy("p1", "b"), copy("p2", "a")]), [
+        undefined,
+        undefined,
+      ]);
+    });
+
     test("a server edit inside one of two same-file wrappers survives the in-memory carry", () => {
       // commitInlineWrapper builds the edit with carryEditedWorkflow; a live
       // queue (PromptQueue.replaceStepInOperation) then carries it again with

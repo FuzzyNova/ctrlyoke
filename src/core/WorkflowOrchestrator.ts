@@ -1,4 +1,3 @@
-import { withInlineIdentities } from "./InlineIdentity";
 import * as fs from "fs";
 import * as path from "path";
 import { HarnessIntegration, HarnessStatus } from "./HarnessIntegration";
@@ -43,11 +42,11 @@ import {
 } from "./WorkflowStepSanitizer";
 import {
   replaceEditedInlineWrapper,
+  mintAndCarryEditedWrapper,
   wrapperAtPath,
   withoutTrustedExternalRoots,
   wrapperBodyOf,
 } from "./InlineProjection";
-import { carryEditedWorkflow } from "./ResolvedWorkflowSnapshot";
 import { isRecord } from "../utils/JsonTypeGuards";
 import { assertStepMutable, positionalStepIds } from "./StepIdentity";
 import {
@@ -4728,10 +4727,12 @@ export class WorkflowOrchestrator
       }
       // A snapshot is never taken from the client; the recorded one is carried
       // by stable id, and dropped when a wrapper's file changed.
-      if (newWrapper) {
-        const minted = withInlineIdentities({ steps: [replacement] }).steps[0];
-        replacement = carryEditedWorkflow(existing, minted, deeper);
-      }
+      if (newWrapper)
+        replacement = mintAndCarryEditedWrapper(
+          existing as SubWorkflowStep,
+          replacement,
+          deeper
+        );
       const forbidden = [
         ...suppliedForbidden,
         // The result is run content: stable ids and file snapshots are legal.
