@@ -7,7 +7,7 @@ work to phase 5 ("File children keep the phase 2 self-contained layout until pha
 applied: … a nested file child stores its snapshot in its own launch record", "An inline child
 below a file child keeps the self-contained phase 2 layout until phase 5"), Test run on file
 children, and the end of the self-contained child layout. It extends what phase 4 built for inline
-chains (`dev/backlog/SUB_WORKFLOW_CHILD_RUNS_PHASE4_DESIGN.md`, "the phase 4 note"): stable inline
+chains (`dev/implemented/SUB_WORKFLOW_CHILD_RUNS_PHASE4_DESIGN.md`, "the phase 4 note"): stable inline
 ids, `ChildRunStore`'s join-on-read, `rebuildChildChain`, the launch record in
 `launchContext.definitionInputs`, `ChildDefinitionTransaction`, the tree lock and
 `assertJoinedChildrenHaveNoCopy`. Symbols were checked against `4a4b6d5cb`. **Decision** marks a

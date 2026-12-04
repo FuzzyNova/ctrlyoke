@@ -1,6 +1,6 @@
 # Sub-workflow child runs belong to their parent run
 
-**Status:** in progress (phase 4 closing, phase 5 design; see Progress). Sub-workflows are unreleased, so nothing here needs a
+**Status:** in progress (phase 4 complete; phase 5 starting; see Progress). Sub-workflows are unreleased, so nothing here needs a
 compatibility path for existing child lineages, the `subWorkflowRuns` JSON, MCP descendant
 arguments or CLI child addressing. Released formats (run file, timeline, descriptor) only gain
 additive content; check each phase against "Persisted state" in `CLAUDE.md`.
@@ -10,15 +10,15 @@ the started-wrapper read-only rule and test-run placement in
 `dev/backlog/INLINE_WORKFLOW_PROJECTION_DESIGN.md`; update that doc as each phase lands.
 Related, independent: `dev/backlog/SYNC_WITH_FILE_PLAN.md`.
 
-**Companion:** `dev/backlog/SUB_WORKFLOW_CHILD_RUNS_PHASE2_DESIGN.md` is the reviewed detailed
+**Companion:** `dev/implemented/SUB_WORKFLOW_CHILD_RUNS_PHASE2_DESIGN.md` is the reviewed detailed
 design for phases 1–2 (round 2–3 steps): the consumer inventory, `RunAddress`, parent-step
 records, the tree lock, scanners, deletions and persisted-format impact. Where it and this spec
 differ, this spec's **Decisions** win; otherwise implement phase 2 from it.
-`dev/backlog/SUB_WORKFLOW_CHILD_RUNS_PHASE3_DESIGN.md` is the same for phase 3 (rounds 8–9):
+`dev/implemented/SUB_WORKFLOW_CHILD_RUNS_PHASE3_DESIGN.md` is the same for phase 3 (rounds 8–9):
 the INLINE `levels`, `InlineChildRunResolver`, frame modes, one breadcrumb, summary rows,
 child undo, runs-of-this-step, attention badge and the CLI/MCP gaps. Its §8 is the step
 breakdown; its §10 amendments are applied below.
-`dev/backlog/SUB_WORKFLOW_CHILD_RUNS_PHASE4_DESIGN.md` is the same for phase 4 (rounds 15–18),
+`dev/implemented/SUB_WORKFLOW_CHILD_RUNS_PHASE4_DESIGN.md` is the same for phase 4 (rounds 15–18),
 as corrected by the Decision "Phase 4 design note review (round 14)"; its §12 amendments were
 applied to the body above in the round 20 review.
 
@@ -47,12 +47,14 @@ keeping those consistent:
 1. **One definition.** A child's definition exists only in its **root** run's file: the inline
    step's `workflow` object, or, for a file child, the file's contents recorded on the parent
    step when it launched (see "File children"). A nested child's definition is a wrapper nested
-   inside its ancestors' wrappers (phase 4 does this for inline chains; file children follow in
-   phase 5). A child run stores **execution only**: per-step runtime keyed by the step's stable
+   inside its ancestors' wrappers (a file child's wrapper holds its snapshot,
+   `resolvedWorkflow`, in the same place). A child run stores **execution only**: per-step runtime keyed by the step's stable
    inline id, its root runtime, timeline and output; the launch record is in its manifest.
    Appending, editing, removing or reordering steps in a child (dashboard, CLI, MCP) edits the
    root run's file directly; lock order is the root run file, then the child's `run.json`.
-   Re-run and **New Run (Don't Start)** of the parent carry it, exactly as for a top-level run.
+   Re-run and **New Run (Don't Start)** of the parent carry it, exactly as for a top-level run,
+   for an inline child; a file child's follow-ups stay in that run, since every new run reads
+   the file again.
 2. **One view.** Opening an inline step on a parent run is the child:
    - on a draft or unstarted run: the editable definition, empty output pane (as today);
    - on a run where the step has run: the child run's output and steps, and you can append
@@ -208,8 +210,17 @@ resolvedWorkflowPath?}` on a queue step or member, `childRunsByPass?: {[pass]: �
 ## File children
 
 A file child's definition is read and validated once at launch and recorded on the parent run
-step as **`resolvedWorkflow { definition, sourcePath, sourceHash, loadedAt }`**, per pass and per
-member like other launch data.
+step as **`resolvedWorkflow { definition, sourcePath, sourceHash, loadedAt }`**, a sibling of
+`workflow` on the wrapper step wherever that step is (a root step, or a step inside an
+ancestor's inline body or snapshot). There is one per wrapper per parent run, shared by its
+attempts and `finalStep` passes (Q5), and one per parallel member by construction. Its
+`definition` is the file in the inline-body queue shape plus `trustedExternalRoots`, with
+stable inline ids at every depth; `sourcePath` is the path read and `sourceHash` the sha256 of
+the bytes parsed. It is written by a root-only recorder (root descriptor, then root run file)
+that may only add snapshots, and reused by every later launch of the wrapper in the run (D6, a
+rewind, later passes): within a run the file is never re-read, and the dashboard shows when it
+changed since. It is dropped only when the wrapper's `workflow` value changes, and stripped by
+seeding. Design: `dev/backlog/SUB_WORKFLOW_CHILD_RUNS_PHASE5_DESIGN.md`.
 
 - **Run-file only, anchored, never authored.** It's part of the run file's definition anchor
   (unlike `_runtime`, which anchors skip, so an external edit would go undetected and the next
@@ -219,13 +230,19 @@ member like other launch data.
   `loadFromMemoryOrThrow`. The snapshot carries "file rules": the child keeps its own execution
   defaults, variables, trusted roots and file metadata (no inheritance), and resolves relative
   paths (scripts, `@` references, nested `workflow:` paths) against `sourcePath`'s directory.
-  Group preflight's existing parse (`request.source.parsed`) becomes the snapshot.
+  Group preflight reads and records every file member's snapshot in one root write; members
+  launch from it whenever they are admitted (a file edited while a member waits is not
+  re-read).
 - **Follow-ups** in a file child edit the snapshot in that parent run. The file is never
-  written. The parent step row shows the snapshot's step count.
-- **Test run** works on file children: the target is the snapshot.
-- **Before phase 5** a file child is reachable in the dashboard view only once it has run
-  (run mode); there is no definition to project until the snapshot exists.
-- **Dry Run** before launch still reads the file.
+  written, and they stay in that run: Re-run and New Run (Don't Start) read the file again. The
+  parent step row shows the snapshot's step count.
+- **Test run** works on file children: the target is the snapshot, built with file rules; a
+  file step without a snapshot has none.
+- A file child opens in definition mode once its wrapper has a snapshot and in run mode once it
+  ran; a file step whose run has not read the file yet does not open.
+- **Dry Run** never reads or expands a file child: it stays one **Runs** entry (it never did).
+- Every child becomes joined; self-contained children written by phases 2–4 (development data)
+  are read-only legacy display until phase 6 deletes that branch.
 
 ## Test runs
 
@@ -329,7 +346,8 @@ Each phase leaves `main` working.
    runs-of-this-step list; attention badge; new CLI and MCP addressing; `subWorkflowRuns` tree.
 4. **One definition** (its first round is the rest of the spike; see "Phase 4 spike"). Runtime-only `run.json`, join-on-read helper, child mutation arm into the
    parent run, undo, nested-path exception to the parent's guards, launch record.
-5. **File snapshots.** `resolvedWorkflow`, one launch path, Test run on file children.
+5. **File snapshots.** `resolvedWorkflow`, one launch path, Test run on file children; every
+   child joined; self-contained children legacy display-only (deleted in phase 6).
 6. **Docs and cleanup.** `docs/workflows/sub-workflow-steps.md` (child history, viewing and
    editing a child, follow-ups, deleting), `docs/guide/dashboard.md`, `docs/cli/ctrlyoke.md`,
    `docs/cli/ci.md`, `docs/reference/mcp-tools.md`, `run-files.md` (generated), changelog Added
@@ -1046,7 +1064,7 @@ as` casts; `raw as ChildRunLevelSelection[]` in `WorkflowViewAddress.ts`; unused
     key and ref, one bounded summary retry.
   - `eb7b0e0dc` (13d): `sub-workflow-steps.md` and comments describe children inside the
     parent run. It converted no test fixtures (claimed none was concurrent; see below).
-  - `bca8f3173` (13e): `dev/backlog/SUB_WORKFLOW_CHILD_RUNS_PHASE4_DESIGN.md`. An independent
+  - `bca8f3173` (13e): `dev/implemented/SUB_WORKFLOW_CHILD_RUNS_PHASE4_DESIGN.md`. An independent
     review confirmed its code claims (launch vs projection inheritance, `finalStep` not
     adopted by a live parent, live-parent edits strip the wrapper record, a direct child
     continue takes no lock, lazily saved revisions) but found blocking defects; see
@@ -1082,7 +1100,7 @@ as` casts; `raw as ChildRunLevelSelection[]` in `WorkflowViewAddress.ts`; unused
 
 - **Round 14 (reviewed 2026-12-03): phase 4 design amended, round 13 carry closed.** All five
   steps landed.
-  - `3dfd8e812` (14a): `dev/backlog/SUB_WORKFLOW_CHILD_RUNS_PHASE4_DESIGN.md` amended with
+  - `3dfd8e812` (14a): `dev/implemented/SUB_WORKFLOW_CHILD_RUNS_PHASE4_DESIGN.md` amended with
     every correction of the round 14 Decision; none reversed. Stable ids live under
     `_runtime: { stepId }` / `_runtime: { groupId }` in the run file's inline bodies (the
     `run.json` id list was not needed). It swapped 15c and 15d (the append transaction lands
@@ -1446,26 +1464,82 @@ as` casts; `raw as ChildRunLevelSelection[]` in `WorkflowViewAddress.ts`; unused
       tell attempts apart; `"sent"/"failed"/"skipped"` flow-control literals there; the
       prompt-editor `run.json` assertion was dropped rather than moved.
 
+- **Round 21 (reviewed 2026-12-04): round 20 fixes, phase 5 design note.** All four steps
+  landed; `npm test` green (extension 10445, ui 5656, packaging). Reviewed by two independent
+  subagent passes over the diffs plus a phase 4 requirement audit; the important findings were
+  confirmed by reading the code. The `committed` end-condition preset was relied on for every
+  step.
+  - `edb8356ce` (21-fix1): the transaction holds every existing sibling's `run.json` lock
+    (order: root descriptor → root run file → own `run.json` → siblings sorted by path; no path
+    takes a root lock while holding a `run.json` lock); an unreadable, malformed or newer
+    sibling refuses every action, appends included (matching the own child); sibling views
+    through `joinChildRun` (`siblingViewOf`); `assertInlineIdsPreserved` per sibling.
+  - `c38af223c` (21-fix2): `updateCompletedPromptInQueue` runs `assertTargetsShownJoinedChildRun`
+    (the audit found no other unguarded admitted mutation); the preparation latch is held
+    through the republish and a latched Stop throws `DirectContinueStoppedError`; a republish
+    failure is logged at warn and the run continues; `readContinuationTarget` asserts trust, so
+    `validateContinuationTarget` refuses an orphan; a skipped wrapper counts as continued;
+    test seams in `ChildLaunchPublication.test.ts`.
+  - `4a4b6d5cb` (21-fix3): Dry Run previews an inline child from `authoredWorkingRoot`; one
+    queued-work predicate `isQueuedChildWork` (`src/utils/StepStatusDerivation.ts`, ignores
+    disabled steps) for host and webview; `assertChildRunActionAllowed(address, action?)`;
+    `createSelfContainedChildRunDraft`; docs and CHANGELOG for `continue --child` on a
+    completed child with a queued step.
+  - `6d33b7ad3` (21-design): `dev/backlog/SUB_WORKFLOW_CHILD_RUNS_PHASE5_DESIGN.md`, reviewed
+    in this pass (see the Decision "Phase 5 design note review (round 21 review)").
+  - **Phase 4 is complete.** The requirement audit found no missing phase 4 deliverable; the
+    phase 2–4 design notes moved to `dev/implemented/` in this review. The remaining items are
+    carried below.
+  - Carried into round 22 (verified by reading the code unless marked):
+    - **Stop window after the latch clears.** In `startDirectChildContinue`
+      (`WorkflowOrchestrator.ts` ~6255) the latch clears in the callback's `finally`, but the
+      continuation still rewinds or claims its step after the callback returns. A Stop then
+      reaches the tree member's `stop()` before any step runs; whether that latches on the
+      instance is unverified (reviewer's claim: the stop is lost and the child runs on).
+    - `assertDefinitionActionAllowed` (`RunContinuationService.ts` ~2178) still exempts joined
+      children before `assertChildRunActionAllowed`; the required refusals (rewind inside a
+      child, settings edits) on a joined child are not pinned by a test (unverified).
+    - Sibling `fs.access` errors other than `ENOENT` are rethrown without naming the sibling;
+      the "two siblings both settle" test cannot detect a lock-order deadlock (both serialize on
+      the descriptor) and over-claims.
+    - `PromptEditorSupportService.test.ts` monkey-patches static
+      `ChildRunStore.readRunFileForDisplay`; `as unknown as` remains there (~124, ~426) and in
+      `joinedChildRunFrames.integration.test.ts` (~694); `SubWorkflowAuthoredLaunch.test.ts`
+      reaches `runner["prepareSubWorkflowLaunch"]` with `as never`; the stop-latch test patches
+      live objects.
+    - `isQueuedChildWork` has no direct unit tests (Mocha or Vitest), including the
+      `terminalStatus`-without-start case.
+    - Docs: `docs/cli/ctrlyoke.md` ~1150 (`CTRLYOKE_WORKING_FILE` inside an inline child names
+      `run.json`), ~343 (`continue --child` on a completed child with a queued step), ~154
+      (point at `continue --child`/`append --child`); the CHANGELOG lacks the 0.10.0-or-earlier
+      inheritance note.
+
 ### Next
 
-Rounds are a forecast and are re-planned every pass. For phase 4, the step breakdown in
-`dev/backlog/SUB_WORKFLOW_CHILD_RUNS_PHASE4_DESIGN.md` §11 is the authoritative plan, and its
-§12 lists the spec amendments that land with the work (applied to the body above in phase 6,
-or earlier where a pass finds the body misleading).
+Rounds are a forecast and are re-planned every pass. For phase 5, the step breakdown in
+`dev/backlog/SUB_WORKFLOW_CHILD_RUNS_PHASE5_DESIGN.md` §12 is the authoritative plan, as
+corrected by the Decision "Phase 5 design note review (round 21 review)" (22-note applies the
+corrections to the note). Its §13 amendments were applied to the body above in this review.
 
-1. **Round 21 (queued 2026-12-04): round 20 fixes and the phase 5 design note.**
-   - 21-fix1. Transaction: sibling reads under locks (fixed order), fail closed, reuse
-     `joinChildRun`, inline-id guard across siblings.
-   - 21-fix2. Orchestrator/router: the completed-step edit address check, the Stop window,
-     validator trust, test conventions in the round 20 host tests.
-   - 21-fix3. Preview and cleanup: Dry Run `authoredWorkingRoot`, one queued-work predicate,
-     `assertChildRunActionAllowed` simplification, naming and comments, test casts, CLI docs.
-   - 21-design. Phase 5 design note (file snapshots), `SUB_WORKFLOW_CHILD_RUNS_PHASE5_DESIGN.md`.
-2. **Round 22: phase 4 close-out and phase 5 start.** Review the phase 5 note (decide its
-   questions), a requirement audit of phase 4 against the body (subagents), move the phase 2–4
-   notes to `dev/implemented/`, then the note's first implementation steps.
-3. **Round 23+: file snapshots (phase 5).**
-4. **Then: docs and cleanup (phase 6), and a requirement-by-requirement audit.**
+1. **Round 22 (queued 2026-12-04): phase 4 leftovers and phase 5 start.**
+   - 22-fix1. Runtime flush clobber: a `skipMerge` write (token totals) must take step
+     definitions from disk, so a transaction commit to a running root survives (CLI too).
+   - 22-fix2. Stop window after the latch, `assertDefinitionActionAllowed` refusals pinned,
+     sibling error naming, the stop-latch test's live-object patches.
+   - 22-fix3. Test-convention cleanup, `isQueuedChildWork` unit tests, CLI docs and CHANGELOG.
+   - 22-note. Apply the review's corrections and Q1–Q5 decisions to the phase 5 note; re-split
+     §12.
+   - 23a. Snapshot shape, schema, validation (authored refusal on top-level file steps),
+     opt-in walker descent, strip and carry (behaviour-neutral).
+2. **Round 23: snapshot plumbing.** 23b1 (body accessor, builder file branch, nested snapshots
+   carried through `buildSubWorkflowStepFromSource`, shadow suite), 23b2 (chain rebuild,
+   transaction file arm, timeline hash, `childRunTree` helper), 23c (the recorder).
+3. **Round 24: the switch.** 23d1 (one launch path plus the integration flips), 23d2 (new
+   behaviour tests, flush-cost measurement, docs).
+4. **Round 25: dashboard and cleanup.** 24a (host, Test run on file levels incl.
+   `materializeInlineChain`), 24b (webview), 24c (legacy and deletions), 24d (docs, CHANGELOG,
+   dead code).
+5. **Then: docs and cleanup (phase 6), and a requirement-by-requirement audit.**
 
 ### Decisions
 
@@ -1792,3 +1866,47 @@ segment)`, so deleting the newest attempt can't make a later settlement look alr
     backfilled values. Accepted; documented in 21-fix3.
   - The phase 5 design note is written on Opus (a design task, rare by the model policy); Claude
     Code's weekly window was at 79%, so it runs on Copilot's `claude-opus-5.5`.
+- **Phase 4 complete (round 21 review).** The requirement audit found no missing phase 4
+  deliverable; the phase 2–4 design notes are in `dev/implemented/`.
+- **Phase 5 design note review (round 21 review, orchestrator; Nathan may overrule).** The note
+  stands (PD1–PD18 accepted), with these corrections, which 22-note applies to the note:
+  - **Not every runtime flush takes definitions from disk.** A `skipMerge` write
+    (`WorkflowInstance`'s token-totals handler → `updateWorkingFile(true)` →
+    `WorkingFileManager.writeQueueState`) writes the queue's in-memory steps over disk. A
+    phase 4 transaction commit to a running root (an inline follow-up) can be lost before the
+    commit nudge, and always in the CLI (no registry). Fixed first (22-fix1); the recorder
+    relies on it.
+  - **Nested snapshots must survive the chain rebuild.** `rebuildChildChain` finds each level's
+    wrapper in the level above's built definition, whose wrappers come from
+    `buildSubWorkflowStepFromSource` (`WorkflowRootNormalization.ts`), which copies a fixed key
+    list; `resolvedWorkflow` must be carried (23b1).
+  - **The walker's snapshot descent is opt-in per caller.** `WorkflowStepPathRebaser` and
+    `WorkflowBundleAnalyzer` must not rebase or collect a snapshot's paths against the parent's
+    directory.
+  - **The authored refusal must cover a top-level file step**: `inlineForbiddenKeyIssues`
+    returns early for a string `workflow`, so the wrapper's own `resolvedWorkflow` is checked
+    before that return.
+  - **A file seed sets its own paths** in `loadJoinedChildLaunch` (`sourcePath` for the loader,
+    `currentPromptFile.filePath`, `this.filePath`); the commit event's address type widens (or
+    the recorder gets its own event) for a root parent.
+  - Inventory additions for 24c: `ChildRunStore.settledState`, the own-file fallback in direct
+    continuation (`WorkflowInstance.ts` ~3507), `runWriteLockPath`/
+    `joinedChildStatePathForWrite`'s own-file fallbacks, the `OutputHistoryManager` token-totals
+    repair; for 24a `InlineProjectionResolution.stepKindToken`; `ParallelGroupPreflight` loses
+    `source.parsed` in 23d.
+  - §12 re-split: 23b → 23b1/23b2, 23d → 23d1 (switch plus integration flips, which must land
+    together) / 23d2; `materializeInlineChain` file levels move to 24a.
+  - The note's §11 questions are renamed so they don't collide with phase 4's Q-numbers.
+- **Phase 5 open questions, decided (orchestrator, 2026-12-04; Nathan may overrule):**
+  - Q1: no reload from file within a run in phase 5; file children are added to
+    `SYNC_WITH_FILE_PLAN.md`'s scope instead, and the source-changed notice points at Re-run.
+  - Q2: file follow-ups are run-local (Re-run re-reads the file); no **Save as workflow file…**
+    in phase 5.
+  - Q3: self-contained children written by phases 2–4 stay as legacy read-only display until
+    phase 6.
+  - Q4: Edit in a new run on a file child keeps phase 3's behaviour (no pre-read at seeding).
+  - Q5: no size cap; 23d2 logs a warning for a snapshot above 256 KB and records the measured
+    flush cost.
+- **Orchestration (round 22):** Copilot's AI credits are at 94%, so no step runs on
+  copilot-cli; Claude Code's weekly window is at 79%, so claude-cli takes only the broad
+  cross-module steps (22-fix1, 23a) and codex the bounded ones.
