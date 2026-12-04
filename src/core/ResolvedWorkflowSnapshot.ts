@@ -14,11 +14,18 @@
  */
 import type {
   AuthoredInlineWorkflowDefinition,
+  InlinePath,
+  ResolvedWorkflowSnapshot,
+  SubWorkflowStep,
   PromptFile,
   ResolvedWorkflowDefinition,
   WorkflowStep,
 } from "../types/CtrlYokeTypes";
-import { PROMPT_PROPERTIES, STEP_TYPES } from "../types/DashboardConstants";
+import {
+  PROMPT_PROPERTIES,
+  STEP_KEY_FORMAT,
+  STEP_TYPES,
+} from "../types/DashboardConstants";
 import { isMultiStepInlineDefinition } from "../types/CtrlYokeTypes";
 import { withInlineDefinitionIdentities } from "./InlineIdentity";
 import { buildAuthoredWorkflow } from "./WorkflowStepSanitizer";
@@ -46,10 +53,28 @@ export function snapshotDefinitionOf(
   });
 }
 
+/** In-process provenance only: JSON payloads cannot supply this capability. */
+const serverBuiltSnapshots = new WeakSet<ResolvedWorkflowSnapshot>();
+
+/**
+ * Carry a server-built replacement after the caller has validated its authored
+ * input. Only snapshots enclosing the edited body may keep their new body;
+ * their envelope still comes from the recorded snapshot. Other snapshots use
+ * the ordinary client carry. Subsequent persistence carries keep this provenance.
+ */
+export function carryEditedWorkflow(
+  previous: WorkflowStep,
+  next: SubWorkflowStep,
+  editedPath: InlinePath
+): SubWorkflowStep {
+  return carryStep(previous, next, editedPath);
+}
+
 /** `step` with any client-supplied snapshot dropped and `previous`'s carried over. */
 function carryStep<T extends WorkflowStep>(
   previous: WorkflowStep | undefined,
-  step: T
+  step: T,
+  editedPath?: InlinePath
 ): T {
   // Also discard a stray snapshot on a non-workflow client step.
   const next = { ...step };
@@ -64,8 +89,28 @@ function carryStep<T extends WorkflowStep>(
       previous.workflow === next.workflow
         ? previous.resolvedWorkflow
         : undefined;
-    if (snapshot) next.resolvedWorkflow = snapshot;
-    else if (PROMPT_PROPERTIES.RESOLVED_WORKFLOW in next)
+    if (snapshot) {
+      const supplied = next.resolvedWorkflow;
+      if (
+        supplied &&
+        (editedPath !== undefined || serverBuiltSnapshots.has(supplied))
+      ) {
+        const definition =
+          editedPath === undefined
+            ? supplied.definition // Already carried by this process; never from JSON.
+            : carryDefinition(
+                snapshot.definition,
+                supplied.definition,
+                editedPath.length ? editedPath : undefined
+              );
+        if (!isMultiStepInlineDefinition(definition))
+          throw new Error(
+            "A file workflow snapshot requires a queue definition"
+          );
+        next.resolvedWorkflow = { ...snapshot, definition };
+        serverBuiltSnapshots.add(next.resolvedWorkflow);
+      } else next.resolvedWorkflow = snapshot;
+    } else if (PROMPT_PROPERTIES.RESOLVED_WORKFLOW in next)
       delete next.resolvedWorkflow;
     else return step;
     return next;
@@ -75,7 +120,11 @@ function carryStep<T extends WorkflowStep>(
     typeof previous.workflow !== "string"
       ? previous.workflow
       : undefined;
-  const workflow = carryDefinition(previousBody, next.workflow);
+  const workflow = carryDefinition(
+    previousBody,
+    next.workflow,
+    editedPath?.length ? editedPath : undefined
+  );
   if (
     workflow === next.workflow &&
     !(PROMPT_PROPERTIES.RESOLVED_WORKFLOW in next)
@@ -98,12 +147,14 @@ function stepsOf(
 
 function carryDefinition(
   previous: AuthoredInlineWorkflowDefinition | undefined,
-  body: AuthoredInlineWorkflowDefinition
+  body: AuthoredInlineWorkflowDefinition,
+  editedPath?: InlinePath
 ): AuthoredInlineWorkflowDefinition {
   if (!isMultiStepInlineDefinition(body)) {
     return carryStep(
       previous && !isMultiStepInlineDefinition(previous) ? previous : undefined,
-      body
+      body,
+      editedPath?.length ? editedPath.slice(1) : undefined
     );
   }
   const oldSteps = stepsOf(previous);
@@ -135,7 +186,28 @@ function carryDefinition(
       if (candidates?.length === 1 && newFileCounts.get(ref) === 1)
         matched = candidates[0];
     }
-    return carryStep(matched, step);
+    // Positional ids cannot identify duplicates after the dashboard re-keys
+    // an authored reorder. Preserve only an actual server-held snapshot identity;
+    // otherwise discard the ambiguous copy rather than attach the wrong one.
+    if (
+      editedPath === undefined &&
+      ref !== undefined &&
+      (byFile.get(ref)?.length ?? 0) > 1 &&
+      !(
+        step.type === STEP_TYPES.WORKFLOW &&
+        step.resolvedWorkflow &&
+        step.resolvedWorkflow ===
+          (matched?.type === STEP_TYPES.WORKFLOW
+            ? matched.resolvedWorkflow
+            : undefined)
+      )
+    )
+      matched = undefined;
+    return carryStep(
+      matched,
+      step,
+      editedPath && editedPath[0] === id ? editedPath.slice(1) : undefined
+    );
   };
   let changed = false;
   const steps = body.steps?.map((item) => {
@@ -155,7 +227,13 @@ function carryDefinition(
       ? previous.finalStep
       : undefined;
   const finalStep = body.finalStep
-    ? carryStep(oldFinal, body.finalStep)
+    ? carryStep(
+        oldFinal,
+        body.finalStep,
+        editedPath?.[0] === STEP_KEY_FORMAT.FINAL_STEP
+          ? editedPath.slice(1)
+          : undefined
+      )
     : body.finalStep;
   changed ||= finalStep !== body.finalStep;
   return changed

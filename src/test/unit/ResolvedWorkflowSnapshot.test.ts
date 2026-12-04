@@ -3,6 +3,7 @@ import * as fs from "fs/promises";
 import * as path from "path";
 import { setup, suite, teardown, test } from "mocha";
 import {
+  carryEditedWorkflow,
   carryResolvedWorkflow,
   carryResolvedWorkflows,
   snapshotDefinitionOf,
@@ -593,6 +594,80 @@ suite("ResolvedWorkflowSnapshot", () => {
         SNAPSHOT_PATH,
         "the recorded snapshot wins"
       );
+    });
+
+    test("only an in-process server edit survives repeated carries, never its JSON copy", () => {
+      const previous = fileWrapper();
+      const replacement = fileWrapper();
+      assert.ok(replacement.resolvedWorkflow);
+      replacement.resolvedWorkflow.definition.steps![0] = {
+        prompt: "server edit",
+        _runtime: { stepId: "p1" },
+      };
+      replacement.resolvedWorkflow = {
+        ...replacement.resolvedWorkflow,
+        sourceHash: "forged envelope",
+      };
+      const edited = carryEditedWorkflow(previous, replacement, []);
+      assert.strictEqual(
+        edited.resolvedWorkflow?.sourceHash,
+        previous.resolvedWorkflow?.sourceHash
+      );
+      const persisted = carryResolvedWorkflow(previous, edited);
+      assert.deepStrictEqual(
+        persisted.resolvedWorkflow?.definition.steps?.[0],
+        { prompt: "server edit", _runtime: { stepId: "p1" } }
+      );
+      assert.deepStrictEqual(
+        carryResolvedWorkflow(previous, structuredClone(edited))
+          .resolvedWorkflow,
+        previous.resolvedWorkflow,
+        "a serialized client payload cannot retain server provenance"
+      );
+      assert.strictEqual(
+        carryResolvedWorkflow(previous, {
+          ...edited,
+          workflow: "changed.ctrlyoke.yaml",
+        }).resolvedWorkflow,
+        undefined
+      );
+    });
+
+    test("positional id matches discard ambiguous duplicate file snapshots after a reorder", () => {
+      const previous: AuthoredInlineWorkflowDefinition = {
+        steps: [
+          fileWrapper("same.ctrlyoke.yaml", {
+            _runtime: { stepId: "p1" },
+            resolvedWorkflow: snapshot({ sourceHash: "a".repeat(64) }),
+          }),
+          fileWrapper("same.ctrlyoke.yaml", {
+            _runtime: { stepId: "p2" },
+            resolvedWorkflow: snapshot({ sourceHash: "b".repeat(64) }),
+          }),
+        ],
+      };
+      // Authored payloads omit ids. The server assigns these new positional
+      // ids before the carry; neither distinguishes the two reordered copies.
+      const next: AuthoredInlineWorkflowDefinition = {
+        steps: [
+          {
+            type: STEP_TYPES.WORKFLOW,
+            workflow: "same.ctrlyoke.yaml",
+            _runtime: { stepId: "p1" },
+          },
+          {
+            type: STEP_TYPES.WORKFLOW,
+            workflow: "same.ctrlyoke.yaml",
+            _runtime: { stepId: "p2" },
+          },
+        ],
+      };
+      const carried = carryResolvedWorkflows(previous, next);
+      assert.ok("steps" in carried);
+      for (const item of carried.steps ?? []) {
+        assert.ok("type" in item && item.type === STEP_TYPES.WORKFLOW);
+        assert.strictEqual(item.resolvedWorkflow, undefined);
+      }
     });
 
     test("carryResolvedWorkflows matches file wrappers inside a body by stable id", () => {

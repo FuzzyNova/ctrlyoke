@@ -46,10 +46,7 @@ import {
   wrapperAtPath,
   wrapperBodyOf,
 } from "./InlineProjection";
-import {
-  carryResolvedWorkflow,
-  carryResolvedWorkflows,
-} from "./ResolvedWorkflowSnapshot";
+import { carryEditedWorkflow } from "./ResolvedWorkflowSnapshot";
 import { isRecord } from "../utils/JsonTypeGuards";
 import { assertStepMutable, positionalStepIds } from "./StepIdentity";
 import {
@@ -4743,21 +4740,7 @@ export class WorkflowOrchestrator
       // by stable id, and dropped when a wrapper's file changed.
       const minted = withInlineIdentities({ steps: [replacement] })
         .steps[0] as SubWorkflowStep;
-      const carried = carryResolvedWorkflow(existing, minted);
-      const targetBody = wrapperBodyOf(target);
-      const editedBody = wrapperBodyOf(wrapperAtPath(minted, deeper));
-      replacement =
-        targetBody?.kind === SUB_WORKFLOW_SOURCE_KINDS.FILE && editedBody
-          ? // The edited level is a file's own copy: carrying would put the
-            // recorded body back over the edit, so the edit is written again,
-            // keeping only the snapshots of the wrappers nested in it.
-            replaceInlineWrapper(
-              carried,
-              deeper,
-              carryResolvedWorkflows(targetBody.body, editedBody.body),
-              { keepIdentities: true }
-            )
-          : carried;
+      replacement = carryEditedWorkflow(existing, minted, deeper);
       const forbidden = [
         ...suppliedForbidden,
         // The result is run content: stable ids and file snapshots are legal.

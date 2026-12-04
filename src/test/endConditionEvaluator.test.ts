@@ -490,52 +490,57 @@ suite("EndConditionEvaluator Tests", () => {
   });
 
   suite("evaluateCondition - Integration", () => {
-    test("file-child source fallback preserves existing script priority and containment", async () => {
+    test("script lookup ignores a workflow folder and uses the execution locations", async () => {
       const flows = path.join(workspaceRoot, "flows");
       fs.mkdirSync(flows);
-      const platform: PlatformAdapter = {
-        interactiveTerminal: INTERACTIVE_TERMINAL_MODES.EMBEDDED_PTY,
-        getWorkspaceRoot: () => workspaceRoot,
-        getWorkspaceRoots: () => [workspaceRoot],
-        getNamedWorkspaceRoots: () => [],
-        getExtensionPath: () => "",
-      };
-      const sourceEvaluator = new TestableEndConditionEvaluator(
-        platform,
-        undefined,
-        () => path.join(flows, "child.ctrlyoke.json")
+      fs.writeFileSync(path.join(flows, "child-only.js"), "source");
+      assert.strictEqual(
+        await evaluator.resolvePathForTest("./child-only.js"),
+        null
       );
-      const sourceScript = path.join(flows, "child-only.js");
-      fs.writeFileSync(sourceScript, "source");
+      const workingDirectory = path.join(workspaceRoot, "execution");
+      const temporaryHome = makeTempDir("ctrlyoke-script-lookup-home-");
+      const priorHome = process.env.HOME;
+      const priorUserProfile = process.env.USERPROFILE;
       try {
-        assert.strictEqual(
-          await sourceEvaluator.resolvePathForTest("./child-only.js"),
-          await fs.promises.realpath(sourceScript)
-        );
-        const existing = path.join(workspaceRoot, "child-only.js");
-        fs.writeFileSync(existing, "existing");
-        assert.strictEqual(
-          await sourceEvaluator.resolvePathForTest("./child-only.js"),
-          await fs.promises.realpath(existing)
-        );
-        const outside = makeTempDir("ctrlyoke-script-outside-");
-        try {
-          fs.writeFileSync(path.join(outside, "escape.js"), "outside");
-          fs.symlinkSync(
-            outside,
-            path.join(flows, "escape"),
-            process.platform === "win32" ? "junction" : "dir"
-          );
-          await assert.rejects(
-            sourceEvaluator.resolvePathForTest("./escape/escape.js"),
-            /Security:/
-          );
-        } finally {
-          fs.unlinkSync(path.join(flows, "escape"));
-          removeTempDir(outside);
+        process.env.HOME = temporaryHome;
+        process.env.USERPROFILE = temporaryHome;
+        const locations = [
+          workingDirectory,
+          workspaceRoot,
+          path.join(workspaceRoot, ".ctrlyoke"),
+          EndConditionEvaluator.getUserHomeScriptsDir(),
+        ];
+        for (const location of locations) {
+          fs.mkdirSync(location, { recursive: true });
+          fs.writeFileSync(path.join(location, "child-only.js"), "script");
         }
+        // Removing the winner exposes the next location, in the same order
+        // used by both top-level and child runs. The source folder never wins.
+        for (const location of locations) {
+          const expected = path.join(location, "child-only.js");
+          assert.strictEqual(
+            await evaluator.resolvePathForTest(
+              "./child-only.js",
+              workingDirectory
+            ),
+            await fs.promises.realpath(expected)
+          );
+          fs.unlinkSync(expected);
+        }
+        assert.strictEqual(
+          await evaluator.resolvePathForTest(
+            "./child-only.js",
+            workingDirectory
+          ),
+          null
+        );
       } finally {
-        sourceEvaluator.dispose();
+        if (priorHome === undefined) delete process.env.HOME;
+        else process.env.HOME = priorHome;
+        if (priorUserProfile === undefined) delete process.env.USERPROFILE;
+        else process.env.USERPROFILE = priorUserProfile;
+        removeTempDir(temporaryHome);
       }
     });
 

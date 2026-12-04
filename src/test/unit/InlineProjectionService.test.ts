@@ -37,6 +37,7 @@ import {
   INLINE_PROJECTION_COMMIT_FAILURE_REASONS,
   MESSAGE_TYPES,
   STEP_KEY_FORMAT,
+  STEP_TYPES,
   WORKFLOW_VIEW_ADDRESS_KIND,
 } from "../../types/DashboardConstants";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
@@ -341,6 +342,91 @@ suite("InlineProjectionService", () => {
     void host;
   });
 
+  for (const middleKinds of [[], [false], [true]]) {
+    test(`definition-mode descendant edit survives file boundaries (${JSON.stringify(middleKinds)})`, async () => {
+      const untouched: SubWorkflowStep = {
+        type: "workflow",
+        workflow: "untouched.ctrlyoke.yaml",
+        resolvedWorkflow: {
+          definition: {
+            steps: [{ prompt: "untouched", _runtime: { stepId: "p1" } }],
+          },
+          sourcePath: path.join(workspace, "untouched.ctrlyoke.yaml"),
+          sourceHash: "b".repeat(64),
+          loadedAt: 1,
+        },
+      };
+      let body: AuthoredInlineWorkflowDefinition = {
+        steps: [{ prompt: "old" }, untouched],
+      };
+      // The target is inline; optional intermediate levels cover inline and file bodies.
+      const wrap = (
+        file: boolean,
+        child: AuthoredInlineWorkflowDefinition
+      ): SubWorkflowStep =>
+        file
+          ? {
+              type: "workflow",
+              workflow: "middle.ctrlyoke.yaml",
+              resolvedWorkflow: {
+                definition: { steps: [], ...child },
+                sourcePath: path.join(workspace, "middle.ctrlyoke.yaml"),
+                sourceHash: "c".repeat(64),
+                loadedAt: 1,
+              },
+            }
+          : { type: "workflow", workflow: child };
+      body = { steps: [wrap(false, body), untouched] };
+      for (const file of middleKinds)
+        body = { steps: [wrap(file, body), untouched] };
+      const { host, runAddress, runPath } = await runWithFileStep({
+        definition: body,
+      });
+      const original = withInlineIdentities(await readJson(runPath));
+      await writeTrustedRunFile(runPath, original);
+      const descriptor = await new WorkflowLineageRepository().readDescriptor(
+        workspace,
+        workflowKey
+      );
+      const inlinePath = [
+        wrapperId,
+        ...Array(middleKinds.length + 1).fill("p1"),
+      ];
+      await host.commitDefinition({
+        clientId: CLIENT_A,
+        base: runAddress,
+        inlinePath,
+        authored: {
+          steps: [
+            { prompt: "edited" },
+            { type: "workflow", workflow: untouched.workflow },
+          ],
+        },
+        expectedDefinitionRevision: original.definitionRevision!,
+        expectedDescriptorRevision: descriptor.revision,
+      });
+      let current = (await readJson(runPath)).steps![1];
+      for (let depth = 0; depth < inlinePath.length; depth++) {
+        assert.ok(current.type === STEP_TYPES.WORKFLOW);
+        const content =
+          typeof current.workflow === "string"
+            ? current.resolvedWorkflow!.definition
+            : current.workflow;
+        assert.ok("steps" in content);
+        const sibling = content.steps![1];
+        assert.ok("type" in sibling && sibling.type === STEP_TYPES.WORKFLOW);
+        assert.deepStrictEqual(
+          sibling.resolvedWorkflow,
+          untouched.resolvedWorkflow,
+          `snapshot at depth ${depth}`
+        );
+        current = content.steps![0] as WorkflowStep;
+      }
+      assert.ok("prompt" in current);
+      assert.strictEqual(current.prompt, "edited");
+    });
+  }
+
   test("a commit that changes a file level's trustedExternalRoots is refused and writes nothing", async () => {
     const { runPath, commit } = await runWithFileStep({
       definition: {
@@ -364,61 +450,68 @@ suite("InlineProjectionService", () => {
     }
   });
 
-  test("a definition-mode reorder keeps each file wrapper's recorded snapshot", async () => {
-    const host = createInlineTestOrchestrator(workspace, "snapshot-reorder");
-    const { runAddress, runPath } = await promoteToRun();
-    assert.ok(runAddress.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN);
-    const source = await readJson(runPath);
-    const files: SubWorkflowStep[] = ["a", "b"].map((name) => ({
-      type: "workflow",
-      workflow: `${name}.ctrlyoke.yaml`,
-      resolvedWorkflow: {
-        definition: {
-          steps: [{ prompt: `recorded ${name}`, _runtime: { stepId: "p1" } }],
+  for (const duplicate of [false, true])
+    test(`a definition-mode reorder keeps snapshots or drops ambiguous duplicate refs (duplicate=${duplicate})`, async () => {
+      const host = createInlineTestOrchestrator(workspace, "snapshot-reorder");
+      const { runAddress, runPath } = await promoteToRun();
+      assert.ok(runAddress.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN);
+      const source = await readJson(runPath);
+      const files: SubWorkflowStep[] = ["a", "b"].map((name) => ({
+        type: "workflow",
+        workflow: `${duplicate ? "same" : name}.ctrlyoke.yaml`,
+        resolvedWorkflow: {
+          definition: {
+            steps: [{ prompt: `recorded ${name}`, _runtime: { stepId: "p1" } }],
+          },
+          sourcePath: runPath,
+          sourceHash: name.repeat(64),
+          loadedAt: 1,
         },
-        sourcePath: runPath,
-        sourceHash: name.repeat(64),
-        loadedAt: 1,
-      },
-    }));
-    source.steps![1] = {
-      ...source.steps![1],
-      type: "workflow",
-      workflow: { steps: files },
-    };
-    await writeTrustedRunFile(runPath, withInlineIdentities(source));
-    viewAs(host, [[CLIENT_A, runAddress]]);
-    const descriptor = await new WorkflowLineageRepository().readDescriptor(
-      workspace,
-      workflowKey
-    );
-    await host.commitDefinition({
-      clientId: CLIENT_A,
-      base: runAddress,
-      inlinePath: [wrapperId],
-      authored: {
-        steps: [...files]
+      }));
+      source.steps![1] = {
+        ...source.steps![1],
+        type: "workflow",
+        workflow: { steps: files },
+      };
+      await writeTrustedRunFile(runPath, withInlineIdentities(source));
+      viewAs(host, [[CLIENT_A, runAddress]]);
+      const descriptor = await new WorkflowLineageRepository().readDescriptor(
+        workspace,
+        workflowKey
+      );
+      await host.commitDefinition({
+        clientId: CLIENT_A,
+        base: runAddress,
+        inlinePath: [wrapperId],
+        authored: {
+          steps: [...files]
+            .reverse()
+            .map((file) => ({ type: "workflow", workflow: file.workflow })),
+        },
+        expectedDefinitionRevision: (await readJson(runPath))
+          .definitionRevision!,
+        expectedDescriptorRevision: descriptor.revision,
+      });
+      const wrapper = (await readJson(runPath)).steps![1];
+      assert.ok(
+        wrapper.type === "workflow" &&
+          typeof wrapper.workflow !== "string" &&
+          "steps" in wrapper.workflow
+      );
+      const reordered = wrapper.workflow.steps!;
+      assert.deepStrictEqual(
+        reordered.map((step) => {
+          assert.ok("type" in step && step.type === "workflow");
+          return [step.workflow, step.resolvedWorkflow];
+        }),
+        [...files]
           .reverse()
-          .map((file) => ({ type: "workflow", workflow: file.workflow })),
-      },
-      expectedDefinitionRevision: (await readJson(runPath)).definitionRevision!,
-      expectedDescriptorRevision: descriptor.revision,
+          .map((file) => [
+            file.workflow,
+            duplicate ? undefined : file.resolvedWorkflow,
+          ])
+      );
     });
-    const wrapper = (await readJson(runPath)).steps![1];
-    assert.ok(
-      wrapper.type === "workflow" &&
-        typeof wrapper.workflow !== "string" &&
-        "steps" in wrapper.workflow
-    );
-    const reordered = wrapper.workflow.steps!;
-    assert.deepStrictEqual(
-      reordered.map((step) => {
-        assert.ok("type" in step && step.type === "workflow");
-        return [step.workflow, step.resolvedWorkflow];
-      }),
-      [...files].reverse().map((file) => [file.workflow, file.resolvedWorkflow])
-    );
-  });
 
   test("definition commits carry own-level and nested file snapshots and refuse supplied snapshots", async () => {
     const host = createInlineTestOrchestrator(workspace, "snapshot-commit");

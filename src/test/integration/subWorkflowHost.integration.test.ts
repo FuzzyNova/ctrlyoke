@@ -8526,7 +8526,7 @@ suite("Sub-workflow host end to end", () => {
     }
   });
 
-  test("a file child resolves its relative script, @ reference and nested workflow beside sourcePath and keeps its own trusted roots", async () => {
+  test("a file child uses top-level script lookup while @ references and nested workflows resolve beside sourcePath", async () => {
     const workspace = makeTempDir("ctrlyoke-file-paths-");
     const external = makeTempDir("ctrlyoke-file-trusted-");
     const recorder = new MockHarnessIntegration(undefined, false);
@@ -8552,7 +8552,11 @@ suite("Sub-workflow host end to end", () => {
       await fs.writeFile(path.join(workspace, "notes.txt"), "WRONG-DIRECTORY");
       await fs.writeFile(
         path.join(flows, "child.js"),
-        "require('fs').writeFileSync('relative-script.txt','yes')"
+        "require('fs').writeFileSync('wrong-script.txt','source')"
+      );
+      await fs.writeFile(
+        path.join(workspace, "child.js"),
+        "require('fs').appendFileSync('relative-script.txt','x')"
       );
       await writeJson(path.join(flows, "nested.ctrlyoke.json"), {
         steps: [{ type: "script", script: touchScript("nested.txt") }],
@@ -8573,9 +8577,28 @@ suite("Sub-workflow host end to end", () => {
       instances.push(parent);
       assert.strictEqual(await parent.loadPromptFile(parentPath), true);
       await rerunParent(parent);
-      await fs.access(path.join(workspace, "relative-script.txt"));
+      assert.strictEqual(
+        await fs.readFile(path.join(workspace, "relative-script.txt"), "utf8"),
+        "x"
+      );
+      await assert.rejects(
+        fs.access(path.join(workspace, "wrong-script.txt")),
+        { code: "ENOENT" }
+      );
+      const standalone = createInstance();
+      instances.push(standalone);
+      assert.strictEqual(await standalone.loadPromptFile(childPath), true);
+      await rerunParent(standalone);
+      assert.strictEqual(
+        await fs.readFile(path.join(workspace, "relative-script.txt"), "utf8"),
+        "xx"
+      );
+      await assert.rejects(
+        fs.access(path.join(workspace, "wrong-script.txt")),
+        { code: "ENOENT" }
+      );
       await fs.access(path.join(workspace, "nested.txt"));
-      assert.deepStrictEqual(seen, [childPath]);
+      assert.deepStrictEqual(seen, [childPath, childPath]);
       assert.ok(recorder.sentPrompts[0].includes("FROM-CHILD-DIRECTORY"));
       assert.ok(!recorder.sentPrompts[0].includes("WRONG-DIRECTORY"));
       const child = launchedChild(instances, parent);
