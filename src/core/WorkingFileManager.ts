@@ -231,7 +231,7 @@ export function applyWorkflowPropertyWrites(
   return appliedKeys;
 }
 
-/** Remove the display name from a child's derived run file. */
+/** Remove the display name from a child's joined run view. */
 export function withoutChildRunName(file: WorkingFile): WorkingFile {
   const { name: _displayName, ...rest } = file;
   void _displayName;
@@ -1256,7 +1256,9 @@ export class WorkingFileManager {
     parallelGroups: ParallelGroupDefinition[] = []
   ): Promise<{ workingFilePath: string; workflowKey: WorkflowKey }> {
     if (options?.childRun) {
-      throw new Error("A child run launch is staged by createChildRunDraft");
+      throw new Error(
+        "A child run launch is staged by createFileChildRunDraft"
+      );
     }
     const { workflowKey, draftFilePath } = options?.testLineage
       ? await this.createTestLineageDraftTarget(
@@ -1281,12 +1283,12 @@ export class WorkingFileManager {
   }
 
   /**
-   * Stage a parent step's child run launch: its draft goes into a fresh
+   * Stage a file child's launch: its draft goes into a fresh
    * staging directory under the parent run (`children/<segment>/.staging-*`)
    * and is published as the step's next attempt by {@link promoteChildRun}.
    * No lineage is created.
    */
-  public async createChildRunDraft(
+  public async createFileChildRunDraft(
     steps: WorkflowStep[],
     workspaceFolderPath: string,
     target: ChildRunLaunchTarget,

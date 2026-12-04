@@ -133,16 +133,22 @@ export function isDirectContinuation(
 }
 
 /**
- * Refuse a child address unless its own execution is appending or editing,
- * or a host continues it directly. A call that names no action is an inner
- * writer (the transaction behind an already validated action), so it needs
- * only the origin.
+ * Joined definition actions use the transaction. Self-contained children
+ * still require their own execution; direct continuation requires a host.
  */
 export function assertChildRunActionAllowed(
   address: RunAddress,
-  action?: RunContinuationAction
+  action?: RunContinuationAction,
+  joined = false
 ): void {
   if (!isChildRunAddress(address)) return;
+  if (
+    joined &&
+    (action === undefined ||
+      action === RUN_CONTINUATION_ACTIONS.APPEND ||
+      action === RUN_CONTINUATION_ACTIONS.EDIT)
+  )
+    return;
   if (
     isDirectContinuation(address) &&
     (action === undefined ||

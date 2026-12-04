@@ -7142,9 +7142,9 @@ suite("Sub-workflow host end to end", () => {
         };
       }
     );
-    const createDraft = WorkingFileManager.prototype.createChildRunDraft;
+    const createDraft = WorkingFileManager.prototype.createFileChildRunDraft;
     let staged = 0;
-    WorkingFileManager.prototype.createChildRunDraft = async function (
+    WorkingFileManager.prototype.createFileChildRunDraft = async function (
       ...args
     ) {
       staged++;
@@ -7220,7 +7220,7 @@ suite("Sub-workflow host end to end", () => {
       );
       assert.strictEqual(Object.keys(state.stepRuntime).length, 2);
     } finally {
-      WorkingFileManager.prototype.createChildRunDraft = createDraft;
+      WorkingFileManager.prototype.createFileChildRunDraft = createDraft;
       await disposeAll(instances, workspace);
     }
   });

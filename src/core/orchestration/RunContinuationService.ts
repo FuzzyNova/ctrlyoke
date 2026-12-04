@@ -2175,7 +2175,10 @@ async function assertDefinitionActionAllowed(
       action === RUN_CONTINUATION_ACTIONS.APPEND)
   ) {
     try {
-      if (await joinedChildAddress(workspaceRoot, address)) return;
+      if (await joinedChildAddress(workspaceRoot, address)) {
+        assertChildRunActionAllowed(address, action, true);
+        return;
+      }
     } catch (error) {
       // A missing/unreadable child cannot prove it is joined. Preserve the
       // typed direct-action refusal for an unvouched address; an own-execution
@@ -2214,7 +2217,7 @@ export function transformFinalStep(
 
 /**
  * A joined child's run for a step claim: the join of its root's wrapper and
- * its `run.json`, never its derived copy. An untrusted child (a rejected
+ * its `run.json`. An untrusted child (a rejected
  * launch record, a changed root, an orphan) is never dispatched.
  */
 async function readJoinedForClaim(

@@ -202,7 +202,7 @@ suite("WorkingFileManager", () => {
       const target = { parent, segment: childSegmentOfInlineSegment("c2") };
       const file = await new WorkingFileManager(
         makeMockAccess()
-      ).createChildRunDraft([], root, target);
+      ).createFileChildRunDraft([], root, target);
       const published = await new WorkingFileManager(
         makeMockAccess(file)
       ).promoteChildRun(root, target, Date.now());
@@ -239,7 +239,7 @@ suite("WorkingFileManager", () => {
       );
       const stage = async () => {
         const creator = new WorkingFileManager(makeMockAccess());
-        const file = await creator.createChildRunDraft([], root, target);
+        const file = await creator.createFileChildRunDraft([], root, target);
         return new WorkingFileManager(makeMockAccess(file));
       };
       const first = await stage();
@@ -323,7 +323,7 @@ suite("WorkingFileManager", () => {
       );
       const file = await new WorkingFileManager(
         makeMockAccess()
-      ).createChildRunDraft([], root, target);
+      ).createFileChildRunDraft([], root, target);
       const result = await new WorkingFileManager(
         makeMockAccess(file)
       ).promoteChildRun(root, target, Date.now());
@@ -376,7 +376,7 @@ suite("WorkingFileManager", () => {
         const target = { parent, segment };
         const file = await new WorkingFileManager(
           makeMockAccess()
-        ).createChildRunDraft([], root, target);
+        ).createFileChildRunDraft([], root, target);
         const result = await new WorkingFileManager(
           makeMockAccess(file)
         ).promoteChildRun(root, target, Date.now());
@@ -403,7 +403,7 @@ suite("WorkingFileManager", () => {
       );
       const file = await new WorkingFileManager(
         makeMockAccess()
-      ).createChildRunDraft([], root, target);
+      ).createFileChildRunDraft([], root, target);
       await assert.rejects(
         new WorkingFileManager(makeMockAccess(file)).promoteChildRun(
           root,
