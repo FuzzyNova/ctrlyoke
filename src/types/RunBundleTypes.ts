@@ -21,6 +21,13 @@ export const RUN_BUNDLE_FILES = {
   MANIFEST: "manifest.json",
   EVENTS: "events.jsonl",
   RUNTIME: "run.ctrlyoke.json",
+  /**
+   * A joined child's `run.json` (its execution state; its definition is the
+   * root run file's wrapper). `RUNTIME` names a whole run file, and `run.json`
+   * already names a bundle's descriptor, so the state has its own name.
+   * Additive: an older importer finds no `RUNTIME` and refuses the child.
+   */
+  CHILD_STATE: "child-state.json",
   CHANGES: "changes.patch",
   ASSETS_DIR: "assets",
   /**

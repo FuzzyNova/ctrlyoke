@@ -8,7 +8,8 @@ import {
   STEP_KEY_FORMAT,
   STEP_STATUS,
 } from "../../types/DashboardConstants";
-import type { RunAddress } from "../../types/SubWorkflowTypes";
+import type { ChildRunAddress, RunAddress } from "../../types/SubWorkflowTypes";
+import { ChildRunStore } from "./ChildRunStore";
 import type { ChildRunRowData } from "../../types/WebviewMessageTypes";
 import {
   TIMELINE_EVENT_TYPES,
@@ -201,6 +202,11 @@ export class ChildRunRowReader {
           childAttemptKey(segment, attempt.attempt)
         );
         const row = await this.readAttempt(
+          stateRoot,
+          WorkflowPaths.childAddressOf(run, [
+            ...(run.child ?? []),
+            { segment, attempt: attempt.attempt },
+          ]) as ChildRunAddress,
           attempt.dir,
           { segment, attempt: attempt.attempt },
           stepId,
@@ -283,6 +289,8 @@ export class ChildRunRowReader {
   }
 
   private async readAttempt(
+    stateRoot: string,
+    address: ChildRunAddress,
     dir: string,
     child: ChildRunRowData["child"],
     stepId: string,
@@ -305,6 +313,10 @@ export class ChildRunRowReader {
       ),
     ];
     const stamp = JSON.stringify([
+      // A joined child's definition is its root run file's wrapper and its
+      // runtime is its `run.json`, so a root edit or a state write must
+      // change the row's stamp (a file child's own file is in the list).
+      await ChildRunStore.stamp(stateRoot, address),
       await Promise.all(
         files.map(async (file) => {
           try {
@@ -324,9 +336,10 @@ export class ChildRunRowReader {
     const cached = this.cache.get(dir);
     if (cached?.stamp === stamp) return cached.row;
     try {
-      const working = JSON.parse(
-        await fs.readFile(files[0], "utf8")
-      ) as WorkingFile;
+      const working = await ChildRunStore.readRunFileForDisplay(
+        stateRoot,
+        address
+      );
       const manifest = JSON.parse(
         await fs.readFile(files[1], "utf8")
       ) as WorkflowRunManifest;

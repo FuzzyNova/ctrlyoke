@@ -52,6 +52,7 @@ import {
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { WorkflowLockManager } from "../../utils/WorkflowLockManager";
 import { OutputHistoryManager } from "./OutputHistoryManager";
+import { ChildRunStore } from "./ChildRunStore";
 import {
   ExternalRunWatchSession,
   type ExternalRunWatchFinishReason,
@@ -249,13 +250,20 @@ export class ExternalRunWatchCoordinator implements RunViewPublisherExternalRunW
       watch.timer = setTimeout(fire, SHOWN_CHILD_RUN_DEBOUNCE_MS);
       watch.maxTimer ??= setTimeout(fire, SHOWN_CHILD_RUN_MAX_WAIT_MS);
     };
-    for (const fileName of [
-      TIMELINE_STORAGE_FILES.MANIFEST,
-      TIMELINE_STORAGE_FILES.EVENTS,
-    ]) {
-      const watcher = this.host.fileWatcherFactory.createForFile(
-        path.join(runDirectory, fileName)
-      );
+    // A joined child's definition is its root run file's wrapper and its
+    // state is its `run.json`, so a follow-up another process appends
+    // through either one re-publishes the view (design §5.4).
+    const watched = [
+      path.join(runDirectory, TIMELINE_STORAGE_FILES.MANIFEST),
+      path.join(runDirectory, TIMELINE_STORAGE_FILES.EVENTS),
+      path.join(runDirectory, WorkflowPaths.CHILD_RUN_STATE_FILE_NAME),
+    ];
+    const rootRunFile = WorkflowPaths.rootRunFilePathForChildWorkingFile(
+      path.join(runDirectory, WorkflowPaths.WORKING_FILE_NAME)
+    );
+    if (rootRunFile) watched.push(rootRunFile);
+    for (const file of watched) {
+      const watcher = this.host.fileWatcherFactory.createForFile(file);
       watcher.onDidChange(schedule);
       watcher.onDidCreate(schedule);
       watch.watchers.push(watcher);
@@ -293,18 +301,26 @@ export class ExternalRunWatchCoordinator implements RunViewPublisherExternalRunW
       watcher.onDidCreate(schedule);
       watch.watchers.push(watcher);
     };
+    const registeredFiles = new Set<string>();
+    const registerFile = (file: string): void => {
+      if (registeredFiles.has(file)) return;
+      registeredFiles.add(file);
+      register(this.host.fileWatcherFactory.createForFile(file));
+    };
     for (const directory of directories) {
       for (const fileName of [
         TIMELINE_STORAGE_FILES.MANIFEST,
         TIMELINE_STORAGE_FILES.EVENTS,
         WorkflowPaths.WORKING_FILE_NAME,
+        WorkflowPaths.CHILD_RUN_STATE_FILE_NAME,
       ]) {
-        register(
-          this.host.fileWatcherFactory.createForFile(
-            path.join(directory, fileName)
-          )
-        );
+        registerFile(path.join(directory, fileName));
       }
+      // A joined child's definition is its root's run file (design §5.4).
+      const rootRunFile = WorkflowPaths.rootRunFilePathForChildWorkingFile(
+        path.join(directory, WorkflowPaths.WORKING_FILE_NAME)
+      );
+      if (rootRunFile) registerFile(rootRunFile);
       const children = path.basename(WorkflowPaths.childRunsDir(directory));
       register(
         this.host.fileWatcherFactory.create(directory, `${children}/*/*`)
@@ -414,9 +430,16 @@ export class ExternalRunWatchCoordinator implements RunViewPublisherExternalRunW
         }
         let stepCount = 0;
         try {
-          const recoveredWorkingFile = JSON.parse(
-            await fs.promises.readFile(recoveredPath, "utf8")
-          ) as { steps?: unknown[] };
+          // A recovered joined child names its `run.json`, which has no steps:
+          // the store joins its definition from the root run file.
+          const recoveredWorkingFile = recoveredAddress.child
+            ? await ChildRunStore.readRunFileForDisplay(
+                workspaceFolderPath,
+                recoveredAddress
+              )
+            : (JSON.parse(
+                await fs.promises.readFile(recoveredPath, "utf8")
+              ) as { steps?: unknown[] });
           stepCount = recoveredWorkingFile.steps?.length ?? 0;
         } catch {
           // The history manifest can still be finalized without a step count.

@@ -25,7 +25,7 @@ import {
   positiveInteger,
 } from "../../utils/ChildRunSelector";
 import type { WorkingFile } from "../../types/CtrlYokeTypes";
-import type { ChildRunPath } from "../../types/SubWorkflowTypes";
+import type { ChildRunPath, ChildRunState } from "../../types/SubWorkflowTypes";
 import {
   assertWritableSchema,
   PERSISTED_STORES,
@@ -74,8 +74,14 @@ export interface RunBundleChildHeader {
   /** Absolute directory holding the child's bundle files. */
   dir: string;
   runManifest: RunBundleRunManifest;
-  /** The child's run file (its definition and `_runtime`). */
-  runFile: WorkingFile;
+  /**
+   * The child's run file (its definition and `_runtime`): a self-contained
+   * child. A joined child carries its `state` instead and has no definition
+   * of its own: it is rebuilt from the imported root.
+   */
+  runFile?: WorkingFile;
+  /** A joined child's `run.json`, exported as `CHILD_STATE`. */
+  state?: ChildRunState;
   /** The executing host's last live reading; absent for a settled child. */
   liveUsage?: Record<string, unknown>;
 }
@@ -336,7 +342,7 @@ async function sumChildBytes(
     for (const name of [
       RUN_BUNDLE_FILES.MANIFEST,
       RUN_BUNDLE_FILES.EVENTS,
-      RUN_BUNDLE_FILES.RUNTIME,
+      child.state ? RUN_BUNDLE_FILES.CHILD_STATE : RUN_BUNDLE_FILES.RUNTIME,
       ...(child.liveUsage ? [RUN_BUNDLE_FILES.LIVE_USAGE] : []),
     ]) {
       total += (await fs.promises.stat(path.join(child.dir, name))).size;
@@ -423,17 +429,43 @@ async function readChildHeaders(
         `Child run ${key} contains invalid run metadata.`
       );
     }
-    const rawRunFile = await readJson(dir, RUN_BUNDLE_FILES.RUNTIME, maxBytes);
-    assertWritableSchema(
-      PERSISTED_STORES.WORKFLOW_DEFINITION,
-      rawRunFile,
-      path.join(dir, RUN_BUNDLE_FILES.RUNTIME)
+    const rawState = await readOptionalJson(
+      dir,
+      RUN_BUNDLE_FILES.CHILD_STATE,
+      maxBytes
     );
-    assertWritableSchema(
-      PERSISTED_STORES.RUN_FILE,
-      (rawRunFile as { _runtime?: unknown } | null)?._runtime,
-      path.join(dir, RUN_BUNDLE_FILES.RUNTIME)
-    );
+    let rawRunFile: unknown;
+    if (rawState === undefined) {
+      rawRunFile = await readJson(dir, RUN_BUNDLE_FILES.RUNTIME, maxBytes);
+      assertWritableSchema(
+        PERSISTED_STORES.WORKFLOW_DEFINITION,
+        rawRunFile,
+        path.join(dir, RUN_BUNDLE_FILES.RUNTIME)
+      );
+      assertWritableSchema(
+        PERSISTED_STORES.RUN_FILE,
+        (rawRunFile as { _runtime?: unknown } | null)?._runtime,
+        path.join(dir, RUN_BUNDLE_FILES.RUNTIME)
+      );
+    } else {
+      assertWritableSchema(
+        PERSISTED_STORES.CHILD_RUN_STATE,
+        rawState,
+        path.join(dir, RUN_BUNDLE_FILES.CHILD_STATE)
+      );
+      const runtime = (rawState as { runtime?: unknown } | null)?.runtime;
+      if (
+        !rawState ||
+        typeof rawState !== "object" ||
+        !runtime ||
+        typeof runtime !== "object" ||
+        typeof (rawState as { stepRuntime?: unknown }).stepRuntime !== "object"
+      ) {
+        throw new RunBundleFormatError(
+          `Child run ${key} contains invalid child state.`
+        );
+      }
+    }
     await safeEventStat(dir);
     const liveUsage = await readOptionalJson(
       dir,
@@ -444,7 +476,9 @@ async function readChildHeaders(
       path: childPath,
       dir,
       runManifest,
-      runFile: load<WorkingFile>(rawRunFile),
+      ...(rawState === undefined
+        ? { runFile: load<WorkingFile>(rawRunFile) }
+        : { state: load<ChildRunState>(rawState) }),
       ...(liveUsage && typeof liveUsage === "object"
         ? { liveUsage: liveUsage as Record<string, unknown> }
         : {}),

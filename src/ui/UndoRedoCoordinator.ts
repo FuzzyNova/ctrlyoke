@@ -12,6 +12,7 @@ import {
   OUTPUT_HISTORY_KINDS,
 } from "../types/DashboardConstants";
 import type { WorkflowOrchestrator } from "../core/WorkflowOrchestrator";
+import { ChildRunStore } from "../core/orchestration/ChildRunStore";
 import type { PostMessageFn } from "./DashboardClientEndpoint";
 import type { ChildRunPath, RunAddress } from "../types/SubWorkflowTypes";
 import { isChildRunAddress } from "../types/SubWorkflowTypes";
@@ -470,13 +471,10 @@ export class UndoRedoCoordinator {
     const current = this.getCurrentWorkspaceRoots();
     let candidate: RunAddress = address;
     for (;;) {
-      const runFilePath = WorkflowPaths.runAddressFilePath(
+      const workingFile = await ChildRunStore.readRunRuntime(
         current.executionRoot,
         candidate
       );
-      const workingFile = JSON.parse(
-        await fs.readFile(runFilePath, "utf8")
-      ) as WorkingFile;
       const recordedWorktree = workingFile._runtime?.worktree;
       if (recordedWorktree) {
         return this.validateRecordedWorktree(recordedWorktree);

@@ -21,6 +21,8 @@ import {
 import { childRunRelativeDir } from "../../utils/ChildRunAddress";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { WorkingFileManager } from "../WorkingFileManager";
+import { writeChildRunStateFile } from "./ChildRunStateFile";
+import type { ChildRunState } from "../../types/SubWorkflowTypes";
 import {
   streamRunBundleChildEvents,
   type ReadRunBundleOptions,
@@ -88,8 +90,19 @@ async function importChild(
     input.workspaceRoot,
     address
   );
-  const runFile = normalizeChildRunFile(child.runFile);
-  const state = runFile._runtime?.executionState ?? EXECUTION_STATES.STOPPED;
+  // A joined child restores its `run.json` and no definition: that is the
+  // imported root's wrapper (design §3.7). It still anchors its launch context
+  // at its final path, vouching for `definitionInputs`, over an empty
+  // definition: there is no file of its own to verify.
+  const joinedState = child.state
+    ? normalizeChildState(child.state)
+    : undefined;
+  const runFile: WorkingFile = joinedState
+    ? { steps: [], startedAt: joinedState.startedAt, definitionRevision: 1 }
+    : normalizeChildRunFile(child.runFile!);
+  const state =
+    (joinedState ? joinedState.runtime : runFile._runtime)?.executionState ??
+    EXECUTION_STATES.STOPPED;
   const { launchContext } = child.runManifest;
 
   await writeAnchoredRunDefinition(
@@ -97,10 +110,17 @@ async function importChild(
     runFile,
     async () => {
       await fs.promises.mkdir(dir, { recursive: true });
-      await WorkingFileManager.writeWorkingFileAtomic(
-        path.join(dir, WorkflowPaths.WORKING_FILE_NAME),
-        runFile
-      );
+      if (joinedState) {
+        await writeChildRunStateFile(
+          path.join(dir, WorkflowPaths.CHILD_RUN_STATE_FILE_NAME),
+          joinedState
+        );
+      } else {
+        await WorkingFileManager.writeWorkingFileAtomic(
+          path.join(dir, WorkflowPaths.WORKING_FILE_NAME),
+          runFile
+        );
+      }
       const manifestPath = await recorder.initializeRunAt(
         dir,
         input.root.workflowKey,
@@ -148,6 +168,22 @@ async function importChild(
       launchContextHash: launchContextHashFor(launchContext),
     }
   );
+}
+
+/** A joined child's imported state, settled as {@link normalizeChildRunFile} settles a file. */
+function normalizeChildState(state: ChildRunState): ChildRunState {
+  const runtime = { ...state.runtime } as ChildRunState["runtime"];
+  delete runtime.worktree;
+  delete runtime.stopReason;
+  delete runtime.worktreeNotice;
+  delete runtime.pendingRewind;
+  if (
+    !runtime.executionState ||
+    ACTIVE_EXECUTION_STATES.has(runtime.executionState)
+  ) {
+    runtime.executionState = EXECUTION_STATES.STOPPED;
+  }
+  return { ...state, runtime };
 }
 
 /** An imported child is settled and never resumes a worktree it did not create. */

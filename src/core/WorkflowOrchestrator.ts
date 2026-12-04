@@ -589,7 +589,7 @@ export class WorkflowOrchestrator
           resolveChildRuns: (address) =>
             resolveInlineChildRuns(this.requireWorkspaceRoot(), address),
           readRunFile: (address) =>
-            ChildRunStore.readCopyOrRunFile(
+            ChildRunStore.readRunFileForDisplay(
               this.requireWorkspaceRoot(),
               address
             ),

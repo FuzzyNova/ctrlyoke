@@ -24,7 +24,7 @@ import {
   executingChildPaths,
 } from "./WorkflowLockInspector";
 import { childPathKey, safeChildPathKey } from "./ChildRunSelector";
-import type { ChildRunPath } from "../types/SubWorkflowTypes";
+import type { ChildRunAddress, ChildRunPath } from "../types/SubWorkflowTypes";
 import { withFileLock } from "./FileLockUtils";
 import {
   WORKFLOW_CRITICAL_RENAME_BUDGET_MS,
@@ -117,12 +117,37 @@ async function stopInterruptedChildRuns(
   const rootRunDir = WorkflowPaths.runDir(workspaceRoot, workflowKey, runRef);
   try {
     for await (const child of WorkflowPaths.listChildRunDirs(rootRunDir)) {
+      const childStatePath = path.join(
+        child.dir,
+        WorkflowPaths.CHILD_RUN_STATE_FILE_NAME
+      );
       const childRunFile = path.join(
         child.dir,
         WorkflowPaths.WORKING_FILE_NAME
       );
       try {
-        if (await stopInterruptedRunFile(childRunFile)) {
+        // A joined child's state lives in its `run.json` (design §5.2); only
+        // a child with none holds its own run file. Loaded lazily:
+        // `ChildRunStore` reaches this module through `WorkingFileManager`.
+        const joined = await fs.promises.access(childStatePath).then(
+          () => true,
+          () => false
+        );
+        if (joined) {
+          const { ChildRunStore } =
+            await import("../core/orchestration/ChildRunStore.js");
+          if (
+            await ChildRunStore.settleInterruptedState(
+              workspaceRoot,
+              WorkflowPaths.childAddressOf(
+                { workflowKey, runRef },
+                child.path
+              ) as ChildRunAddress
+            )
+          ) {
+            stopped.push(childStatePath);
+          }
+        } else if (await stopInterruptedRunFile(childRunFile)) {
           stopped.push(childRunFile);
         }
       } catch (childErr) {

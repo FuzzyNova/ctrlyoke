@@ -21,6 +21,7 @@ import {
   SUB_WORKFLOW_CANCELLATION_SOURCES,
 } from "../../types/DashboardConstants";
 import {
+  parseRunAddressFromWorkingFile,
   queueRunAddress,
   runAddressFilePath,
   runAddressManifestPath,
@@ -159,11 +160,19 @@ export class SubWorkflowLauncher implements SubWorkflowHost {
   constructor(
     private readonly createInstance: SubWorkflowInstanceFactory,
     private readonly releaseInstance?: (instance: SubWorkflowInstance) => void,
-    /** Reads a settled child's run file; tests hold or fail it. */
+    /**
+     * Reads a settled child's run; tests hold or fail it. A run inside the
+     * state root arrives with its address and goes through the store, since
+     * a joined child has no run file at `workingFilePath` to open; any other
+     * path is a plain run file.
+     */
     private readonly readRunFile: (
-      workingFilePath: string
-    ) => Promise<WorkingFile> = (workingFilePath) =>
-      WorkingFileManager.readWorkingFileFromDisk(workingFilePath)
+      workingFilePath: string,
+      run?: { stateRoot: string; address: RunAddress }
+    ) => Promise<WorkingFile> = (workingFilePath, run) =>
+      run
+        ? ChildRunStore.readRunFileForDisplay(run.stateRoot, run.address)
+        : WorkingFileManager.readWorkingFileFromDisk(workingFilePath)
   ) {}
 
   async readCompletedChild(
@@ -182,7 +191,10 @@ export class SubWorkflowLauncher implements SubWorkflowHost {
       );
       return completed;
     }
-    return this.withRecordedRun(workingFilePath, completed);
+    return this.withRecordedRun(workingFilePath, completed, completed, {
+      stateRoot: request.stateRoot,
+      address: request.address,
+    });
   }
 
   async launch(request: SubWorkflowLaunchRequest): Promise<SubWorkflowHandle> {
@@ -209,7 +221,8 @@ export class SubWorkflowLauncher implements SubWorkflowHost {
         instance,
         execution.execution,
         execution.identity,
-        watch
+        watch,
+        request.stateRoot
       );
     } finally {
       if (!handedOver) {
@@ -347,7 +360,8 @@ export class SubWorkflowLauncher implements SubWorkflowHost {
     instance: SubWorkflowInstance,
     execution: Promise<void>,
     identity: RunAddress,
-    watch: LaunchedChildWatch
+    watch: LaunchedChildWatch,
+    stateRoot: string
   ): SubWorkflowHandle {
     let parentStopped = false;
     // Once `done` has settled the child is no longer the parent's to control:
@@ -405,7 +419,7 @@ export class SubWorkflowLauncher implements SubWorkflowHost {
         // Settled before the run-file read below: a parent stop or fail-fast
         // in that window must not stop the finished child again.
         settled = true;
-        return this.withRecordedChildRun(instance, result);
+        return this.withRecordedChildRun(instance, result, stateRoot);
       })
       .finally(() => {
         settled = true;
@@ -704,7 +718,8 @@ export class SubWorkflowLauncher implements SubWorkflowHost {
    */
   private async withRecordedChildRun(
     instance: SubWorkflowInstance,
-    result: SubWorkflowResult
+    result: SubWorkflowResult,
+    stateRoot: string
   ): Promise<SubWorkflowResult> {
     const fallback = withRanWith(
       result,
@@ -712,7 +727,13 @@ export class SubWorkflowLauncher implements SubWorkflowHost {
     );
     const workingFilePath = instance.promptQueue.getState().workingFilePath;
     if (!workingFilePath) return fallback;
-    return this.withRecordedRun(workingFilePath, result, fallback);
+    const address = parseRunAddressFromWorkingFile(stateRoot, workingFilePath);
+    return this.withRecordedRun(
+      workingFilePath,
+      result,
+      fallback,
+      address ? { stateRoot, address } : undefined
+    );
   }
 
   /**
@@ -723,11 +744,12 @@ export class SubWorkflowLauncher implements SubWorkflowHost {
   private async withRecordedRun(
     workingFilePath: string,
     result: SubWorkflowResult,
-    fallback: SubWorkflowResult = result
+    fallback: SubWorkflowResult = result,
+    run?: { stateRoot: string; address: RunAddress }
   ): Promise<SubWorkflowResult> {
     let runFile: WorkingFile;
     try {
-      runFile = await this.readRunFile(workingFilePath);
+      runFile = await this.readRunFile(workingFilePath, run);
     } catch (error) {
       Log.warn(
         `[${LOG_SOURCE}] Could not read the child's run file ${workingFilePath}: ${errorMessage(error)}`

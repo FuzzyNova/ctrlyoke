@@ -76,7 +76,12 @@ import { getCliEntryKey } from "./OutputHistoryTimelineAdapter";
 import { childRunRelativeDir } from "../../utils/ChildRunAddress";
 import { formatChildRunSelector } from "../../utils/ChildRunSelector";
 import { isRecord } from "../../utils/JsonTypeGuards";
-import type { ChildRunPath } from "../../types/SubWorkflowTypes";
+import type {
+  ChildRunAddress,
+  ChildRunPath,
+  ChildRunState,
+} from "../../types/SubWorkflowTypes";
+import { ChildRunStore } from "./ChildRunStore";
 import type { RunBundleChildEntry } from "../../types/RunBundleTypes";
 
 /**
@@ -691,8 +696,11 @@ async function writeChildRuns(
       continue;
     const label = formatChildRunSelector(child.path);
     const manifestFile = path.join(child.dir, TIMELINE_STORAGE_FILES.MANIFEST);
-    const runFile = await readChildRunFile(child.dir);
-    if (!runFile || !fs.existsSync(manifestFile)) {
+    // A joined child is its `run.json` (its definition is the root's wrapper);
+    // anything else is a whole run file.
+    const joinedState = await readChildStateFile(child.dir);
+    const runFile = joinedState ? undefined : await readChildRunFile(child.dir);
+    if ((!runFile && !joinedState) || !fs.existsSync(manifestFile)) {
       skipped.push(child.path as ChildRunPath);
       warnings.push(
         `Skipped child run ${label} and its descendants: run file or manifest is missing.`
@@ -710,7 +718,13 @@ async function writeChildRuns(
     // whole export.
     let childManifest: WorkflowRunManifest;
     let eventCount: number;
-    const settled = settleChildRunFile(runFile);
+    const childAddress = WorkflowPaths.childAddressOf(
+      { workflowKey: options.workflowKey, runRef: options.runRef },
+      child.path
+    ) as ChildRunAddress;
+    const settled = joinedState
+      ? await settleChildState(options.stateRoot, childAddress, joinedState)
+      : settleChildRunFile(runFile!);
     try {
       if (
         !fs.existsSync(
@@ -758,10 +772,20 @@ async function writeChildRuns(
         relative(RUN_BUNDLE_FILES.MANIFEST)
       )
     );
-    await writeJson(
-      path.join(outDir, RUN_BUNDLE_FILES.RUNTIME),
-      transform.apply(settled.file, relative(RUN_BUNDLE_FILES.RUNTIME))
-    );
+    if (settled.joinedState) {
+      await writeJson(
+        path.join(outDir, RUN_BUNDLE_FILES.CHILD_STATE),
+        transform.apply(
+          settled.joinedState,
+          relative(RUN_BUNDLE_FILES.CHILD_STATE)
+        )
+      );
+    } else {
+      await writeJson(
+        path.join(outDir, RUN_BUNDLE_FILES.RUNTIME),
+        transform.apply(settled.file, relative(RUN_BUNDLE_FILES.RUNTIME))
+      );
+    }
     const liveUsage = await readJsonRecord(
       path.join(child.dir, TIMELINE_STORAGE_FILES.LIVE_USAGE)
     );
@@ -795,9 +819,39 @@ async function readChildRunFile(dir: string): Promise<WorkingFile | undefined> {
   )) as WorkingFile | undefined;
 }
 
+async function readChildStateFile(
+  dir: string
+): Promise<ChildRunState | undefined> {
+  return (await readJsonRecord(
+    path.join(dir, WorkflowPaths.CHILD_RUN_STATE_FILE_NAME)
+  )) as ChildRunState | undefined;
+}
+
+/** A joined child's state, exported stopped when it was live with no owner. */
+async function settleChildState(
+  stateRoot: string,
+  address: ChildRunAddress,
+  state: ChildRunState
+): Promise<{
+  file: WorkingFile;
+  joinedState: ChildRunState;
+  state?: ExecutionState;
+}> {
+  const current = state.runtime?.executionState;
+  const live = current && ACTIVE_EXECUTION_STATES.has(current);
+  return {
+    file: {} as WorkingFile,
+    joinedState: live
+      ? await ChildRunStore.settledState(stateRoot, address, state)
+      : state,
+    ...(live ? { state: EXECUTION_STATES.STOPPED } : {}),
+  };
+}
+
 /** A live child with no owner is exported stopped, as an orphaned root is. */
 function settleChildRunFile(runFile: WorkingFile): {
   file: WorkingFile;
+  joinedState?: undefined;
   state?: ExecutionState;
 } {
   const file = runFile;

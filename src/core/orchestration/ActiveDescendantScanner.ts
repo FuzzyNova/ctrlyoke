@@ -15,7 +15,11 @@ import {
 } from "../../utils/ChildRunSelector";
 import { childRunRelativeDir } from "../../utils/ChildRunAddress";
 import { isRecord } from "../../utils/JsonTypeGuards";
-import { listChildRunDirs, WORKING_FILE_NAME } from "../../utils/WorkflowPaths";
+import {
+  CHILD_RUN_STATE_FILE_NAME,
+  listChildRunDirs,
+  WORKING_FILE_NAME,
+} from "../../utils/WorkflowPaths";
 
 type StatusFile = Pick<WorkingFile, "steps" | "finalStep" | "_runtime">;
 
@@ -24,6 +28,12 @@ export interface ActiveDescendant {
   readonly dir: string;
   readonly executionState: ExecutionState;
   readonly file?: StatusFile;
+  /**
+   * The status came from the child's `run.json` (a joined child, design
+   * §5.2), so `file` carries its runtime only and no steps: a reader that
+   * needs the step count or names joins the child through `ChildRunStore`.
+   */
+  readonly joined?: true;
   readonly parentFile?: StatusFile;
   readonly children?: ActiveDescendant[];
 }
@@ -51,11 +61,31 @@ async function readRecord(
   }
 }
 
+/**
+ * A child's status record: its `run.json` when it has one (a joined child's
+ * runtime lives there and its derived `workflow.ctrlyoke.json` is going away,
+ * so the state is read first), its own run file otherwise (a file child).
+ */
+async function readStatus(
+  dir: string
+): Promise<{ file?: StatusFile; joined?: true }> {
+  const state = await readRecord(path.join(dir, CHILD_RUN_STATE_FILE_NAME));
+  if (state && isRecord(state.runtime)) {
+    return {
+      file: { _runtime: state.runtime as unknown as StatusFile["_runtime"] },
+      joined: true,
+    };
+  }
+  return {
+    file: (await readRecord(path.join(dir, WORKING_FILE_NAME))) as
+      StatusFile | undefined,
+  };
+}
+
 /** One lazy directory walk; deletion protection additionally consults manifests. */
 async function* scanDescendants(runDir: string, includeManifest: boolean) {
   for await (const child of listChildRunDirs(runDir)) {
-    const record = await readRecord(path.join(child.dir, WORKING_FILE_NAME));
-    const file = record as StatusFile | undefined;
+    const { file, joined } = await readStatus(child.dir);
     const state = file?._runtime?.executionState;
     let executionState =
       state && ACTIVE_EXECUTION_STATES.has(state) ? state : undefined;
@@ -71,7 +101,7 @@ async function* scanDescendants(runDir: string, includeManifest: boolean) {
         executionState = manifestState as ExecutionState;
       }
     }
-    yield { ...child, file, executionState };
+    yield { ...child, file, executionState, ...(joined ? { joined } : {}) };
   }
 }
 

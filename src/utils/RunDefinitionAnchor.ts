@@ -617,7 +617,10 @@ async function anchorUnrecordedHistory(runsRoot: string): Promise<number> {
         if (
           !anchorPath ||
           fs.existsSync(anchorPath) ||
-          !fs.existsSync(workingFilePath)
+          !fs.existsSync(workingFilePath) ||
+          // A joined child has no definition of its own to anchor (it is the
+          // root's wrapper), and a copy beside its `run.json` is derived.
+          fs.existsSync(path.join(dir, WorkflowPaths.CHILD_RUN_STATE_FILE_NAME))
         )
           continue;
         try {

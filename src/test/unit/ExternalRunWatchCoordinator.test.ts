@@ -55,6 +55,8 @@ class TestLineageRepository implements ExternalRunWatchLineageRepository {
 }
 
 class TestFileWatcher implements FileWatcher {
+  /** The file a `createForFile` watcher was made for. */
+  file?: string;
   disposed = false;
   change?: (filePath: string) => void;
   onDidCreate(): { dispose(): void } {
@@ -83,8 +85,10 @@ class TestFileWatcherFactory implements FileWatcherFactory {
     this.watchers.push(watcher);
     return watcher;
   }
-  createForFile(): FileWatcher {
-    return this.create();
+  createForFile(file?: string): FileWatcher {
+    const watcher = this.create() as TestFileWatcher;
+    watcher.file = file;
+    return watcher;
   }
 }
 
@@ -301,6 +305,69 @@ suite("shown child run watch", () => {
     } finally {
       clearInterval(interval);
       coordinator.dispose();
+    }
+  });
+});
+
+suite("joined child run watches (design §5.4)", () => {
+  const watched = (host: TestHost): string[] =>
+    host.fileWatcherFactory.watchers.flatMap((watcher) =>
+      watcher.file ? [watcher.file] : []
+    );
+  const childDir = path.join(
+    os.tmpdir(),
+    "watch-key",
+    "run-2026-01-01T00-00-00-000Z",
+    "children",
+    "000000000001",
+    "1"
+  );
+
+  test("the shown-child watch covers the child's run.json and its root run file", () => {
+    const { coordinator, host } = createCoordinator(os.tmpdir());
+    try {
+      coordinator.watchShownChildRun("client", childDir, () => undefined);
+      const files = watched(host);
+      assert.ok(files.includes(path.join(childDir, "run.json")));
+      assert.ok(
+        files.includes(
+          path.join(
+            os.tmpdir(),
+            "watch-key",
+            "run-2026-01-01T00-00-00-000Z",
+            WorkflowPaths.WORKING_FILE_NAME
+          )
+        ),
+        `root run file missing from ${files.join(", ")}`
+      );
+    } finally {
+      coordinator.dispose();
+    }
+  });
+
+  test("the row watch covers every child's run.json and the root run file once", async () => {
+    const runDir = await fs.mkdtemp(path.join(os.tmpdir(), "ctrlyoke-rows-"));
+    try {
+      const childRunDir = path.join(runDir, "children", "000000000001", "1");
+      await fs.mkdir(childRunDir, { recursive: true });
+      const { coordinator, host } = createCoordinator(runDir);
+      try {
+        await coordinator.watchChildRows("client", runDir, () => undefined);
+        const files = watched(host);
+        assert.ok(files.includes(path.join(childRunDir, "run.json")));
+        assert.strictEqual(
+          files.filter(
+            (file) =>
+              file === path.join(runDir, WorkflowPaths.WORKING_FILE_NAME)
+          ).length,
+          1,
+          "the root run file is watched once"
+        );
+      } finally {
+        coordinator.dispose();
+      }
+    } finally {
+      await fs.rm(runDir, { recursive: true, force: true });
     }
   });
 });

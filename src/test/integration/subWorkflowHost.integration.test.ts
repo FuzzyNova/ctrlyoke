@@ -5866,6 +5866,10 @@ suite("Sub-workflow host end to end", () => {
         WorkflowPaths.runAddressFilePath(workspace, address),
         "utf8"
       );
+      // Settling the child now reads it through the store, which caches the
+      // manifest verdict by stamp; a new stamp makes the read below real.
+      const later = new Date(Date.now() + 5_000);
+      await fs.utimes(manifestPath, later, later);
       let fail = true;
       TimelineRecorder.prototype.readManifest = async function (filePath) {
         if (filePath === manifestPath && fail)

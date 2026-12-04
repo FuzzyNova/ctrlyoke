@@ -371,12 +371,7 @@ export class RunViewPublisher implements RunLifecycleViewPort {
     const shown = this.shownRunOfClient(clientId);
     if (!root || !shown || !WorkflowPaths.isSameRunAddress(shown, run)) return;
     try {
-      const working = JSON.parse(
-        await fs.promises.readFile(
-          WorkflowPaths.runAddressFilePath(root, run),
-          "utf8"
-        )
-      ) as WorkingFile;
+      const working = await ChildRunStore.readRunFileForDisplay(root, run);
       const rows = await this.childRunRowReader.read(root, run, working);
       if (!sameViewAddress(this.getViewAddress(clientId), address)) return;
       const currentShown = this.shownRunOfClient(clientId);
@@ -1023,12 +1018,24 @@ export class RunViewPublisher implements RunLifecycleViewPort {
     const startTime = Date.now();
     const addressLabel = `${describeViewAddress(address)}`;
     const logPrefix = `[readAddressedRunView] ${logContext} address=${addressLabel}`;
+    // A joined child shows the root's integrity verdict (design §5.6): its
+    // definition is the root run file's, and it has no file of its own.
+    const joinedShown =
+      shownRun !== undefined &&
+      (await ChildRunStore.isJoined(workspaceRoot, shownRun).catch(
+        () => false
+      ));
     const filePath = shownRun
-      ? WorkflowPaths.runAddressFilePath(workspaceRoot, shownRun)
+      ? joinedShown
+        ? WorkflowPaths.runAddressFilePath(workspaceRoot, {
+            workflowKey: shownRun.workflowKey,
+            runRef: shownRun.runRef,
+          })
+        : WorkflowPaths.runAddressFilePath(workspaceRoot, shownRun)
       : this.resolveAddressFilePath(workspaceRoot, address);
     const workingFile = stripLegacyWorkingFileLineageMetadata(
       shownRun
-        ? await ChildRunStore.readCopyOrRunFile(workspaceRoot, shownRun)
+        ? await ChildRunStore.readRunFileForDisplay(workspaceRoot, shownRun)
         : (JSON.parse(
             await fs.promises.readFile(filePath, "utf-8")
           ) as WorkingFile)
@@ -1108,13 +1115,18 @@ export class RunViewPublisher implements RunLifecycleViewPort {
       path.dirname(historyFilePath),
       WorkflowPaths.WORKING_FILE_NAME
     );
+    const stateRoot = this.host.workspaceRoot;
     const [manifest, manifestStat, workingFileMtime] = await Promise.all([
       historyManager.readRunManifest(runAddress),
       fs.promises.stat(historyFilePath),
-      fs.promises.stat(workingFilePath).then(
-        (stat) => stat.mtimeMs,
-        () => null
-      ),
+      runAddress.child && stateRoot
+        ? // `loadHistory` reads a child's runtime from its `run.json`, which
+          // a joined child has beside its root run file, not a copy.
+          ChildRunStore.stamp(stateRoot, runAddress as ChildRunAddress)
+        : fs.promises.stat(workingFilePath).then(
+            (stat) => stat.mtimeMs,
+            () => null
+          ),
     ]);
     return {
       nextSequence: manifest.nextSequence,

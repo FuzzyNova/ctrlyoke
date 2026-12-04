@@ -8,10 +8,11 @@ import {
   IN_FLIGHT_EXECUTION_STATES,
   type ExecutionState,
 } from "../../types/DashboardConstants";
-import type { RunAddress } from "../../types/SubWorkflowTypes";
+import type { ChildRunState, RunAddress } from "../../types/SubWorkflowTypes";
 import { executingChildPaths } from "../../utils/WorkflowLockInspector";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { SUB_WORKFLOW_RUNNING_MESSAGE } from "./ChildRunDirectAction";
+import { readJsonIfPresent } from "./ChildRunStateFile";
 
 /** The top-level run whose tree lock a host holds. */
 export type RunTreeRoot = Pick<WorkflowRunAddress, "workflowKey" | "runRef">;
@@ -35,6 +36,14 @@ async function readRunExecutionState(
   address: RunAddress
 ): Promise<{ readable: boolean; state?: ExecutionState }> {
   try {
+    // A joined child's state is its `run.json`, not a run file (design §5.2).
+    if (address.child) {
+      const state = (await readJsonIfPresent(
+        WorkflowPaths.childRunStatePath(stateRoot, address)
+      ).catch(() => undefined)) as ChildRunState | undefined;
+      if (state?.runtime)
+        return { readable: true, state: state.runtime.executionState };
+    }
     const file = JSON.parse(
       await fs.promises.readFile(
         WorkflowPaths.runAddressFilePath(stateRoot, address),

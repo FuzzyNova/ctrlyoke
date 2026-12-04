@@ -8,6 +8,8 @@ import type {
 } from "../../types/CtrlYokeTypes";
 import { isSubWorkflowStep } from "../../types/CtrlYokeTypes";
 import {
+  ACTIVE_EXECUTION_STATES,
+  EXECUTION_STATES,
   INLINE_CHILD_RUN_NOTICES,
   NODE_ERROR_CODES,
   STEP_KEY_FORMAT,
@@ -50,6 +52,8 @@ import {
   withInlineDefinitionIdentities,
 } from "../InlineIdentity";
 import { WorkingFileManager } from "../WorkingFileManager";
+import { withFileLock } from "../../utils/FileLockUtils";
+import { settleInterruptedRun } from "../../utils/InterruptedRunSettlement";
 import { readJsonIfPresent, writeChildRunStateFile } from "./ChildRunStateFile";
 import { readVerifiedLaunchContext } from "./RunLaunchContextReader";
 import { TimelineRecorder } from "./TimelineRecorder";
@@ -422,6 +426,116 @@ export class ChildRunStore {
     return state as ChildRunState;
   }
 
+  /**
+   * `state` settled as a dead owner leaves it: STOPPED, in-flight steps
+   * cancelled, in memory. A step's position comes from the join; when that
+   * cannot be read the order of the recorded steps stands in.
+   */
+  static async settledState(
+    stateRoot: string,
+    address: ChildRunAddress,
+    state: ChildRunState
+  ): Promise<ChildRunState> {
+    const joined = await this.readJoined(stateRoot, address).catch(
+      () => undefined
+    );
+    const order = joined?.workingFile.steps
+      ?.map((step) => step._runtime?.stepId)
+      .filter((id): id is string => id !== undefined) ?? [
+      ...Object.keys(state.stepRuntime),
+    ];
+    const view: WorkingFile = {
+      startedAt: state.startedAt,
+      steps: order.map((id) => ({
+        _runtime: { stepId: id, ...state.stepRuntime[id] },
+      })) as WorkflowStep[],
+      ...(state.finalStepRuntime
+        ? {
+            finalStep: {
+              _runtime: state.finalStepRuntime,
+            } as WorkingFile["finalStep"],
+          }
+        : {}),
+      _runtime: {
+        ...state.runtime,
+        executionState: EXECUTION_STATES.STOPPED,
+      },
+    } as WorkingFile;
+    settleInterruptedRun(view);
+    const stepRuntime = { ...state.stepRuntime };
+    (view.steps ?? []).forEach((step, index) => {
+      if (step._runtime) stepRuntime[order[index]] = step._runtime;
+    });
+    return {
+      ...state,
+      runtime: view._runtime as ChildRunState["runtime"],
+      stepRuntime,
+      ...(view.finalStep?._runtime
+        ? { finalStepRuntime: view.finalStep._runtime }
+        : {}),
+    };
+  }
+
+  /**
+   * Settle a joined child whose owner is gone, in its `run.json`: an active,
+   * non-PAUSED state becomes STOPPED with its in-flight steps settled (the
+   * same rule as {@link settleInterruptedRun} for a run file). A step's
+   * position comes from the join; when that cannot be read the order of the
+   * recorded steps stands in. Returns whether the child had a `run.json` it
+   * changed; a child with none is not joined, and a newer file is left alone.
+   */
+  static async settleInterruptedState(
+    stateRoot: string,
+    address: ChildRunAddress
+  ): Promise<boolean> {
+    const statePath = WorkflowPaths.childRunStatePath(stateRoot, address);
+    return withFileLock(statePath, async () => {
+      const raw = await readJsonIfPresent(statePath).catch(() => undefined);
+      if (raw === undefined || (await this.hasNewerState(stateRoot, address)))
+        return false;
+      const state = raw as ChildRunState;
+      const executionState = state.runtime?.executionState;
+      if (
+        !executionState ||
+        !ACTIVE_EXECUTION_STATES.has(executionState) ||
+        executionState === EXECUTION_STATES.PAUSED
+      )
+        return false;
+      await writeChildRunStateFile(
+        statePath,
+        await this.settledState(stateRoot, address, state),
+        { skipLock: true }
+      );
+      return true;
+    });
+  }
+
+  /**
+   * A run's execution runtime and nothing else (design §5.2 "`run.json`
+   * only"): a joined child's `run.json` state, its own run file for a root or
+   * a self-contained child. Throws when neither is readable. The state's
+   * runtime has no `schemaVersion`/`settingsDefaultedKeys`/`cliVarNames`; a
+   * reader of those reads the run file.
+   */
+  static async readRunRuntime(
+    stateRoot: string,
+    address: RunAddress
+  ): Promise<Pick<WorkingFile, "_runtime">> {
+    if (address.child) {
+      const state = await readJsonIfPresent(
+        WorkflowPaths.childRunStatePath(stateRoot, address as ChildRunAddress)
+      );
+      if (state !== undefined)
+        return { _runtime: (state as ChildRunState).runtime as never };
+    }
+    return JSON.parse(
+      await fs.readFile(
+        WorkflowPaths.runAddressFilePath(stateRoot, address),
+        "utf8"
+      )
+    ) as WorkingFile;
+  }
+
   /** Whether a child's `run.json` was written by a newer ctrlyoke. */
   static async hasNewerState(
     stateRoot: string,
@@ -719,30 +833,6 @@ export class ChildRunStore {
       return true;
     } catch {
       return false;
-    }
-  }
-
-  /**
-   * A run file as the readers not yet converted to the join read it (until
-   * 17a): its own `workflow.ctrlyoke.json`, parsed as it is; and, once that is
-   * gone, the store's view ({@link readRunFile}). A joined child after 17b, or
-   * an orphaned one (design §4.2) whose copy was removed, stays readable.
-   */
-  static async readCopyOrRunFile(
-    stateRoot: string,
-    address: RunAddress
-  ): Promise<WorkingFile> {
-    try {
-      return JSON.parse(
-        await fs.readFile(
-          WorkflowPaths.runAddressFilePath(stateRoot, address),
-          "utf8"
-        )
-      ) as WorkingFile;
-    } catch (error) {
-      if (!address.child || !hasErrnoCode(error, NODE_ERROR_CODES.ENOENT))
-        throw error;
-      return structuredClone(await this.readRunFile(stateRoot, address));
     }
   }
 

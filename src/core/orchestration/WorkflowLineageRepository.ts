@@ -30,6 +30,7 @@ import {
 import { migrateToCurrent } from "../../utils/FormatMigrations";
 import { removeRunDefinitionAnchors } from "../../utils/RunDefinitionAnchor";
 import { TimelineRecorder } from "./TimelineRecorder";
+import type { ChildRunAddress } from "../../types/SubWorkflowTypes";
 import { selectorNamesLineage } from "./WorkflowRunSelector";
 import { Log } from "../../utils/Log";
 import { validateWorkflowSchedule } from "../../utils/WorkflowSchedule";
@@ -1223,23 +1224,50 @@ export class WorkflowLineageRepository {
 
     for (const key of await this.listLineageKeys(workspaceRoot)) {
       const files = [WorkflowPaths.draftFilePath(workspaceRoot, key)];
+      // A joined child has no run file of its own: its definition is read
+      // through the store (design §1.3).
+      const joinedChildren: ChildRunAddress[] = [];
       for (const candidate of await this.listRunRefs(workspaceRoot, key)) {
         files.push(WorkflowPaths.runFilePath(workspaceRoot, key, candidate));
-        // A child run's own file can name a prior-context run too.
+        // A child run's own definition can name a prior-context run too.
         for await (const child of WorkflowPaths.listChildRunDirs(
           WorkflowPaths.runDir(workspaceRoot, key, candidate)
         )) {
-          files.push(path.join(child.dir, WorkflowPaths.WORKING_FILE_NAME));
+          if (
+            fs.existsSync(
+              path.join(child.dir, WorkflowPaths.CHILD_RUN_STATE_FILE_NAME)
+            )
+          ) {
+            joinedChildren.push(
+              WorkflowPaths.childAddressOf(
+                { workflowKey: key, runRef: candidate },
+                child.path
+              ) as ChildRunAddress
+            );
+          } else {
+            files.push(path.join(child.dir, WorkflowPaths.WORKING_FILE_NAME));
+          }
         }
       }
-      for (const filePath of files) {
-        try {
+      const readers: Array<() => Promise<unknown>> = [
+        ...files.map((filePath) => async () => {
           const stat = await fs.promises.lstat(filePath);
-          if (!stat.isFile() || stat.isSymbolicLink()) continue;
-          const parsed = migrateToCurrent(
-            PERSISTED_STORES.RUN_FILE,
-            JSON.parse(await fs.promises.readFile(filePath, "utf8"))
-          ).doc as {
+          if (!stat.isFile() || stat.isSymbolicLink()) return undefined;
+          return JSON.parse(await fs.promises.readFile(filePath, "utf8"));
+        }),
+        ...joinedChildren.map((address) => async () => {
+          // Loaded lazily: `ChildRunStore` reaches this module through
+          // `WorkingFileManager`, so a static import would make a cycle.
+          const { ChildRunStore } = await import("./ChildRunStore.js");
+          return ChildRunStore.readRunFileForDisplay(workspaceRoot, address);
+        }),
+      ];
+      for (const read of readers) {
+        try {
+          const raw = await read();
+          if (raw === undefined) continue;
+          const parsed = migrateToCurrent(PERSISTED_STORES.RUN_FILE, raw)
+            .doc as {
             priorContext?: unknown;
             steps?: Array<{ priorContext?: unknown }>;
             finalStep?: { priorContext?: unknown };

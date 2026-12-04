@@ -27,6 +27,8 @@ import {
   executingChildPaths,
   readWorkflowLockInspection,
 } from "../../utils/WorkflowLockInspector";
+import type { ChildRunPath } from "../../types/SubWorkflowTypes";
+import { ChildRunStore } from "./ChildRunStore";
 import { WorkflowLineageRepository } from "./WorkflowLineageRepository";
 import { getErrorMessage } from "../../utils/ErrorUtils";
 
@@ -341,14 +343,20 @@ export class GlobalWorkflowStatusService {
                     lock ? executingChildPaths(lock) : []
                   )
                 : [];
-            const project = (
+            /** A joined child's steps come through the store, only for rows reported. */
+            const readJoinedFile = (path: ChildRunPath) =>
+              ChildRunStore.readRunFileForDisplay(
+                this.workspaceRoot,
+                WorkflowPaths.childAddressOf({ workflowKey, runRef }, path)
+              ).catch(() => undefined);
+            const project = async (
               nodes: readonly ActiveDescendant[]
-            ): GlobalWorkflowChildStatusRow[] => {
+            ): Promise<GlobalWorkflowChildStatusRow[]> => {
               const rows: GlobalWorkflowChildStatusRow[] = [];
               for (const node of nodes) {
                 const childRuntime = node.file?._runtime;
                 const state = node.executionState;
-                const nested = project(node.children ?? []);
+                const nested = await project(node.children ?? []);
                 const covered =
                   !!lock &&
                   lockCovers(
@@ -370,7 +378,12 @@ export class GlobalWorkflowStatusService {
                   continue;
                 }
                 const segment = node.path[node.path.length - 1].segment;
-                const parent = node.path.length === 1 ? data : node.parentFile;
+                const parent =
+                  node.path.length === 1
+                    ? data
+                    : node.joined || node.parentFile?.steps === undefined
+                      ? await readJoinedFile(node.path.slice(0, -1))
+                      : node.parentFile;
                 let stepName = segment;
                 try {
                   const step =
@@ -382,7 +395,11 @@ export class GlobalWorkflowStatusService {
                   if (!(error instanceof ChildRunSegmentCollisionError))
                     throw error;
                 }
-                const totalSteps = node.file?.steps?.length ?? 0;
+                const totalSteps =
+                  (node.joined
+                    ? (await readJoinedFile(node.path))?.steps
+                    : node.file?.steps
+                  )?.length ?? 0;
                 rows.push({
                   child: formatChildRunSelector(node.path),
                   stepName,
@@ -404,7 +421,7 @@ export class GlobalWorkflowStatusService {
               }
               return rows;
             };
-            const children = project(descendants);
+            const children = await project(descendants);
             if (children.length) row.children = children;
           }
           return row;

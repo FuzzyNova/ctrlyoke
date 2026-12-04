@@ -52,7 +52,9 @@ import { HistorySearchIndexService } from "./HistorySearchIndexService";
 import { getSharedHistorySearchIndexService } from "./HistorySearchIndexServiceRegistry";
 import { TimelineRecorder } from "./TimelineRecorder";
 import { findActiveDescendant } from "./ActiveDescendantScanner";
+import { ChildRunStore } from "./ChildRunStore";
 import type {
+  ChildRunAddress,
   ChildRunLaunchContext,
   ChildRunPathEntry,
   RunAddress,
@@ -1306,8 +1308,15 @@ export class OutputHistoryManager {
         path.dirname(historyFilePath),
         WorkflowPaths.WORKING_FILE_NAME
       );
-      const workingFile = JSON.parse(
-        await fs.promises.readFile(runFilePath, "utf8")
+      const address = WorkflowPaths.runAddressOfManifestPath(historyFilePath);
+      // Only the runtime is read; a joined child's lives in its `run.json`.
+      const workingFile = (
+        address?.child
+          ? await ChildRunStore.readRunRuntime(
+              this._workspaceFolderPath,
+              address
+            )
+          : JSON.parse(await fs.promises.readFile(runFilePath, "utf8"))
       ) as {
         _runtime?: {
           worktree?: import("../../types/CtrlYokeTypes").WorkingFileWorktreeRuntime;
@@ -1688,8 +1697,17 @@ export class OutputHistoryManager {
     workingFileStepCount?: number;
   }> {
     try {
-      const content = await fs.promises.readFile(runFilePath, "utf8");
-      const workingFile = JSON.parse(content) as {
+      // A joined child has no run file of its own to open: the store joins
+      // its definition from the root with its `run.json` (design §5.2).
+      const childAddress = WorkflowPaths.runAddressOfManifestPath(runFilePath);
+      const workingFile = (
+        childAddress?.child
+          ? await ChildRunStore.readRunFileForDisplay(
+              this._workspaceFolderPath,
+              childAddress
+            )
+          : JSON.parse(await fs.promises.readFile(runFilePath, "utf8"))
+      ) as {
         harness?: HarnessId;
         model?: string;
         _runtime?: ExecutionTiming & {
@@ -2175,11 +2193,39 @@ export class OutputHistoryManager {
     address: RunAddress,
     tokenTotals: WorkflowTokenTotals
   ): Promise<void> {
-    const runFilePath = WorkflowPaths.runAddressFilePath(
-      this._workspaceFolderPath,
-      address
-    );
     try {
+      if (address.child) {
+        // A joined child's token totals live in its `run.json`.
+        const childAddress = address as ChildRunAddress;
+        if (
+          await ChildRunStore.hasNewerState(
+            this._workspaceFolderPath,
+            childAddress
+          )
+        )
+          return;
+        const state = await ChildRunStore.readState(
+          this._workspaceFolderPath,
+          childAddress
+        ).catch(() => undefined);
+        if (state) {
+          if (
+            JSON.stringify(state.runtime.tokenTotals) !==
+            JSON.stringify(tokenTotals)
+          ) {
+            await ChildRunStore.writeState(
+              this._workspaceFolderPath,
+              childAddress,
+              { ...state, runtime: { ...state.runtime, tokenTotals } }
+            );
+          }
+          return;
+        }
+      }
+      const runFilePath = WorkflowPaths.runAddressFilePath(
+        this._workspaceFolderPath,
+        address
+      );
       const workingFile = JSON.parse(
         await fs.promises.readFile(runFilePath, "utf8")
       ) as WorkingFile;
