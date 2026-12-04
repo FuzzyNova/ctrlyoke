@@ -258,10 +258,11 @@ steps:
 
 Before the group starts, ctrlyoke resolves and checks every member's child once.
 A missing or invalid child file, or a cycle, fails that member alone, and its
-`onFail` decides whether the parent continues once the group finishes. A member
-that waits for a free slot starts from its child file as it is when the member
-starts, so an edit made in the meantime is picked up, as it is for a step that
-runs on its own.
+`onFail` decides whether the parent continues once the group finishes. Every
+member's child file is read once, when the group starts (or when the member
+joins a running group), and the run keeps that copy: a member that waits for a
+free slot starts from it, so an edit made to the file in the meantime is picked
+up only by a Re-run.
 
 A member whose child sets `merge: true` merges into the parent's checkout, so
 it cannot share a group with a member that works in that checkout: a prompt or
