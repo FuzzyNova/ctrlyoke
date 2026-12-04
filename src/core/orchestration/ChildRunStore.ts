@@ -1,3 +1,4 @@
+import { Log } from "../../utils/Log";
 import * as fs from "fs/promises";
 import * as crypto from "crypto";
 import type {
@@ -340,6 +341,14 @@ export function rebuildChildChain(
     const definition = buildChildDefinition(wrapper, inputs, {
       testIsolation: launch.testIsolation === true,
     });
+    if (
+      wrapperBodyHashOf(wrapper) === inputs.wrapperBodyHash &&
+      builtDefinitionHashOf(definition) !== inputs.builtDefinitionHash
+    ) {
+      Log.warn(
+        `[ChildRunStore] Unchanged child body rebuilt differently (recorded builder ${inputs.builderVersion}, current builder ${CHILD_DEFINITION_BUILDER_VERSION}); using the rebuilt definition`
+      );
+    }
     levels.push({
       address: childAddressOf(
         rootAddressOf(address),

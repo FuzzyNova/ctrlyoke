@@ -1,3 +1,9 @@
+import { SUB_WORKFLOW_SOURCE_KINDS } from "../../types/SubWorkflowTypes";
+import { snapshotDefinitionOf } from "../../core/ResolvedWorkflowSnapshot";
+import {
+  projectInlineDefinition,
+  wrapperBodyOf,
+} from "../../core/InlineProjection";
 import * as assert from "assert";
 import * as fs from "fs/promises";
 import * as path from "path";
@@ -53,7 +59,7 @@ const GROUPED_WRAPPER: SubWorkflowStep = {
     ],
   },
   _runtime: { stepId: "wrapper" },
-} as SubWorkflowStep;
+};
 
 const pause = (ms: number) =>
   new Promise<"waiting">((resolve) => setTimeout(() => resolve("waiting"), ms));
@@ -64,7 +70,7 @@ type Transform = (joined: WorkingFile) => WorkingFile;
  * Sibling attempts and passes share one wrapper body, so a step any of them
  * ran cannot change through another (design note, round 19).
  */
-for (const source of ["inline", "file"] as const) {
+for (const source of Object.values(SUB_WORKFLOW_SOURCE_KINDS)) {
   suite(
     `ChildDefinitionTransaction: ${source} sibling attempts and passes`,
     () => {
@@ -91,7 +97,7 @@ for (const source of ["inline", "file"] as const) {
         } = {}
       ) {
         let wrapper = options.wrapper ?? inlineWrapperStep("wrapper", BODY);
-        if (source === "file") {
+        if (source === SUB_WORKFLOW_SOURCE_KINDS.FILE) {
           const file = fileWrapperStep(
             "wrapper",
             BODY,
@@ -99,9 +105,9 @@ for (const source of ["inline", "file"] as const) {
           );
           file.resolvedWorkflow = {
             ...file.resolvedWorkflow!,
-            definition: wrapper.workflow as NonNullable<
-              SubWorkflowStep["resolvedWorkflow"]
-            >["definition"],
+            definition: snapshotDefinitionOf(
+              projectInlineDefinition(wrapperBodyOf(wrapper)!.body)
+            ),
           };
           wrapper = file;
         }
@@ -114,11 +120,13 @@ for (const source of ["inline", "file"] as const) {
         let actual: SubWorkflowStep;
         let segments: [string, string];
         if (!inFinalStep) {
-          actual = working.steps![0] as SubWorkflowStep;
+          const step = working.steps![0];
+          assert.ok(step.type === "workflow");
+          actual = step;
           const segment = childSegmentOfInlineSegment(parent.wrapperId);
           segments = [segment, segment];
         } else {
-          working = { ...working, finalStep: wrapper } as WorkingFile;
+          working = { ...working, finalStep: wrapper };
           await writeTrustedRunFile(parent.runPath, working);
           actual = wrapper;
           segments = ["final-1", options.samePass ? "final-1" : "final-2"];
@@ -152,7 +160,7 @@ for (const source of ["inline", "file"] as const) {
           childAddressOf(
             { workflowKey: parent.workflowKey, runRef: parent.runRef },
             [{ segment: segments[index], attempt: attempts[index] }]
-          ) as ChildRunAddress;
+          );
         const mutateAt =
           (address: ChildRunAddress) =>
           async (
@@ -193,9 +201,7 @@ for (const source of ["inline", "file"] as const) {
         (joined) => ({
           ...joined,
           steps: joined.steps!.map((step) =>
-            step._runtime?.stepId === id
-              ? ({ ...step, prompt: "edited" } as WorkflowStep)
-              : step
+            step._runtime?.stepId === id ? { ...step, prompt: "edited" } : step
           ),
         });
       const removeStep =
@@ -216,7 +222,7 @@ for (const source of ["inline", "file"] as const) {
           {
             prompt: "follow-up",
             _runtime: { stepId: "p4" },
-          } as WorkflowStep,
+          },
         ],
       });
 
@@ -300,7 +306,8 @@ for (const source of ["inline", "file"] as const) {
           const p3 = sibling.workingFile.steps!.find(
             (step) => step._runtime?.stepId === "p3"
           );
-          assert.strictEqual((p3 as { prompt?: string }).prompt, "edited");
+          assert.ok(p3 && "prompt" in p3);
+          assert.strictEqual(p3.prompt, "edited");
           assert.strictEqual(p3?._runtime?.startedAt, RAN.startedAt);
         });
 

@@ -23,6 +23,7 @@ import {
   withInlineLevelIdentities,
 } from "./InlineIdentity";
 import { withPositionalStepIds } from "./StepIdentity";
+import { hasEmptyParallelGroups } from "./InlineWorkflowNormalizer";
 
 const SHORTHAND_ROOT_KEYS = [
   "worktree",
@@ -151,6 +152,8 @@ function restoreInlineTopology(
   if (nested.length || PROMPT_PROPERTIES.STEPS in original || steps.length)
     root.steps = nested;
   else delete root.steps;
+  if (keepIdentities && hasEmptyParallelGroups(original) && groups.length === 0)
+    root.parallelGroups = [];
   return finish(root) as AuthoredInlineWorkflowDefinition;
 }
 

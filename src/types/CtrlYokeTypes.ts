@@ -1510,6 +1510,8 @@ export type MultiStepInlineDefinition = Omit<
 
 /** An authored queue definition plus the root keys a file keeps and an inline body may not. */
 export type ResolvedWorkflowDefinition = MultiStepInlineDefinition & {
+  /** Preserve an explicitly empty file topology; nonempty groups use parallel items. */
+  readonly parallelGroups?: [];
   readonly trustedExternalRoots?: string[] | null;
 };
 

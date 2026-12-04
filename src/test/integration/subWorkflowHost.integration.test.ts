@@ -1,5 +1,5 @@
 import * as assert from "assert";
-import * as fs from "fs/promises";
+import { shadowedWorkflowFixtureFs as fs } from "../helpers/fileChildShadow";
 import { promises as fsPromises } from "fs";
 import * as path from "path";
 import { execFileSync } from "child_process";

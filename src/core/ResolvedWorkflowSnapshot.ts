@@ -49,6 +49,7 @@ export function snapshotDefinitionOf(
   // The Save conversion returns queue items; even an empty file records a queue.
   return withInlineDefinitionIdentities({
     ...authored,
+    ...(parsed.parallelGroups?.length === 0 ? { parallelGroups: [] } : {}),
     steps: Array.isArray(authored.steps) ? authored.steps : [],
   });
 }

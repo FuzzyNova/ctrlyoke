@@ -41,7 +41,9 @@ export function buildChildDefinition(
   if (file !== (body.kind === SUB_WORKFLOW_SOURCE_KINDS.FILE))
     throw new Error("Child definition source does not match its wrapper");
   const identities = readInlineIdentities(body.body);
-  const { promptFile } = normalizeInlineWorkflowDefinition(body.body);
+  const { promptFile } = normalizeInlineWorkflowDefinition(body.body, {
+    fileSnapshot: file,
+  });
   const normalized = applyInlineIdentities(promptFile, identities);
   let root: PromptFile;
   if (file && body.kind === SUB_WORKFLOW_SOURCE_KINDS.FILE) {
@@ -77,7 +79,9 @@ export function buildChildDefinition(
     definition = {
       ...definition,
       steps: topology.steps.map(stripViewOnlyWorkflowStepFields),
-      ...(file && topology.parallelGroups.length === 0
+      ...(file &&
+      definition.parallelGroups === undefined &&
+      topology.parallelGroups.length === 0
         ? {}
         : { parallelGroups: topology.parallelGroups }),
     };

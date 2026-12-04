@@ -39,6 +39,7 @@ import type {
 import {
   CTRLYOKE_FILE_KINDS,
   INLINE_WORKFLOW_FORBIDDEN_KEY_MESSAGES,
+  PROMPT_PROPERTIES,
   RUN_DEFINITION_INTEGRITY,
   STEP_TYPES,
 } from "../../types/DashboardConstants";
@@ -411,14 +412,21 @@ suite("ResolvedWorkflowSnapshot", () => {
     });
 
     test("a run file rejects a forbidden root key in a snapshot definition", () => {
-      for (const key of ["schemaVersion", "_runtime", "parallelGroups"]) {
+      for (const key of [
+        "schemaVersion",
+        "_runtime",
+        PROMPT_PROPERTIES.PARALLEL_GROUPS,
+      ]) {
         const issues = inlineWorkflowIssues(
           fileWrapper("child.ctrlyoke.yaml", {
             resolvedWorkflow: {
               ...snapshot(),
               definition: {
                 steps: [{ prompt: "x" }],
-                [key]: key === "parallelGroups" ? [] : 1,
+                [key]:
+                  key === PROMPT_PROPERTIES.PARALLEL_GROUPS
+                    ? [{ startIndex: 0, endIndex: 0 }]
+                    : 1,
               },
             },
           }),

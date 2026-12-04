@@ -59,6 +59,15 @@ export interface NormalizedInlineWorkflow {
   readonly name?: string;
 }
 
+/** A file snapshot may retain only an explicitly empty flat topology. */
+export function hasEmptyParallelGroups(definition: object): boolean {
+  return (
+    PROMPT_PROPERTIES.PARALLEL_GROUPS in definition &&
+    Array.isArray(definition.parallelGroups) &&
+    definition.parallelGroups.length === 0
+  );
+}
+
 /**
  * Normalize an authored inline definition: a single prompt, script or
  * workflow step (with its `worktree`, `vars` and `maxSteps` as root keys), or
@@ -67,7 +76,8 @@ export interface NormalizedInlineWorkflow {
  * shape or its parallel groups are invalid.
  */
 export function normalizeInlineWorkflowDefinition(
-  definition: AuthoredInlineWorkflowDefinition
+  definition: AuthoredInlineWorkflowDefinition,
+  options: { fileSnapshot?: boolean } = {}
 ): NormalizedInlineWorkflow {
   const invalid = describeInvalidInlineSubWorkflowDefinition(definition);
   if (invalid) {
@@ -77,7 +87,13 @@ export function normalizeInlineWorkflowDefinition(
   // the child's definition.
   const source = structuredClone(definition) as Record<string, any>;
   if (isMultiStepInlineDefinition(definition)) {
-    return normalizeQueueDefinition(source);
+    const emptyFileTopology =
+      options.fileSnapshot && hasEmptyParallelGroups(source);
+    if (emptyFileTopology) delete source.parallelGroups;
+    const normalized = normalizeQueueDefinition(source);
+    if (emptyFileTopology && !normalized.promptFile.parallelGroups)
+      normalized.promptFile.parallelGroups = [];
+    return normalized;
   }
   return normalizeShorthandDefinition(source);
 }

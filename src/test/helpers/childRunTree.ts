@@ -23,7 +23,6 @@ import {
   type ExecutionState,
 } from "../../types/DashboardConstants";
 import type {
-  ChildRunAddress,
   ChildRunLaunchContext,
   ChildRunPath,
   ChildDefinitionSeed,
@@ -133,7 +132,7 @@ export async function writeStagingChildDir(
 
 async function readJson<T>(filePath: string): Promise<T | undefined> {
   try {
-    return JSON.parse(await fs.readFile(filePath, "utf8")) as T;
+    return JSON.parse(await fs.readFile(filePath, "utf8"));
   } catch {
     return undefined;
   }
@@ -253,21 +252,21 @@ export function inlineWrapperStep(
     Pick<JoinedBodyStep, "stepId" | "prompt"> | SubWorkflowStep
   )[],
   runtime: Record<string, unknown> = {}
-): SubWorkflowStep {
+): SubWorkflowStep & { workflow: { steps: WorkflowStep[] } } {
   return {
     type: "workflow",
     workflow: {
       steps: body.map((entry) =>
         "prompt" in entry
-          ? ({
+          ? {
               prompt: entry.prompt,
               _runtime: { stepId: entry.stepId },
-            } as WorkflowStep)
+            }
           : entry
       ),
     },
     _runtime: { stepId, ...runtime },
-  } as SubWorkflowStep;
+  };
 }
 
 export interface JoinedChildFixture {
@@ -347,7 +346,7 @@ export async function writeJoinedChildRunFixture(
         ...(recorded ??
           (index < currentIndex ? { startedAt: 110, completedAt: 120 } : {})),
       },
-    } as WorkflowStep;
+    };
   });
   const file: WorkingFile = {
     ...definition,
@@ -364,7 +363,7 @@ export async function writeJoinedChildRunFixture(
   const timelineRevision = followUps.size > 0 ? 2 : 1;
   await ChildRunStore.writeState(
     stateRoot,
-    childAddressOf({ workflowKey, runRef }, child) as ChildRunAddress,
+    childAddressOf({ workflowKey, runRef }, child),
     { ...childRunStateOf(withoutChildRunName(file)), timelineRevision }
   );
   const recorder = new TimelineRecorder();
@@ -486,15 +485,15 @@ export async function orphanRootWrapper(
   runFilePath: string,
   index: number
 ): Promise<void> {
-  const rootFile = JSON.parse(
+  const rootFile: WorkingFile = JSON.parse(
     await fs.readFile(runFilePath, "utf8")
-  ) as WorkingFile;
+  );
   const steps = [...(rootFile.steps ?? [])];
   steps[index] = {
     type: "workflow",
     workflow: "other.ctrlyoke.json",
     _runtime: steps[index]._runtime,
-  } as WorkflowStep;
+  };
   await writeTrustedRunFile(runFilePath, { ...rootFile, steps });
 }
 
@@ -540,11 +539,11 @@ export function fileWrapperStep(
     workflow: sourcePath,
     resolvedWorkflow: {
       definition: {
-        steps: (inline.workflow as { steps: WorkflowStep[] }).steps,
+        steps: inline.workflow.steps,
       },
       sourcePath,
       sourceHash: "a".repeat(64),
       loadedAt: 1,
     },
-  } as SubWorkflowStep;
+  };
 }

@@ -90,7 +90,10 @@ import {
   type ParallelSiblingReferenceIssue,
   type ResolvedParallelItem,
 } from "./ParallelGroupTopology";
-import { normalizeInlineWorkflowDefinition } from "./InlineWorkflowNormalizer";
+import {
+  hasEmptyParallelGroups,
+  normalizeInlineWorkflowDefinition,
+} from "./InlineWorkflowNormalizer";
 import {
   getInlineReferenceBoundIssues,
   inlineFinalParentPosition,
@@ -244,6 +247,12 @@ export function inlineForbiddenKeyIssues(
           : [PROMPT_PROPERTIES.RUNTIME];
     for (const key of keys) {
       if (!hasOwn(node, key)) continue;
+      if (
+        kind === INLINE_BOUNDARY_KINDS.SNAPSHOT &&
+        key === PROMPT_PROPERTIES.PARALLEL_GROUPS &&
+        hasEmptyParallelGroups(node)
+      )
+        continue;
       if (
         runFile &&
         kind === INLINE_BOUNDARY_KINDS.STEP &&
@@ -2055,7 +2064,8 @@ export class PromptFileParser {
     ancestors: Set<object>,
     parentPosition?: InlineParentPosition,
     allowEmpty?: boolean,
-    runFile?: boolean
+    runFile?: boolean,
+    fileSnapshot = false
   ): InlineDefinitionIssue[] {
     const malformed = (message: string): InlineDefinitionIssue[] => [
       { pointer, message, shape: true, stepScoped: false },
@@ -2108,7 +2118,9 @@ export class PromptFileParser {
 
     let promptFile;
     try {
-      promptFile = normalizeInlineWorkflowDefinition(authored).promptFile;
+      promptFile = normalizeInlineWorkflowDefinition(authored, {
+        fileSnapshot,
+      }).promptFile;
     } catch (error) {
       if (error instanceof ParallelSiblingReferenceError) {
         return [
@@ -2187,6 +2199,7 @@ export class PromptFileParser {
       ancestors,
       undefined,
       allowEmpty,
+      true,
       true
     );
   }

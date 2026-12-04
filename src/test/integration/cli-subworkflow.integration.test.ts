@@ -1,6 +1,6 @@
 import * as assert from "assert";
 import { spawn } from "child_process";
-import * as fs from "fs/promises";
+import { shadowedWorkflowFixtureFs as fs } from "../helpers/fileChildShadow";
 import * as os from "os";
 import * as path from "path";
 import { suite, teardown, test } from "mocha";

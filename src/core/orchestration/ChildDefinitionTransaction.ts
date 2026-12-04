@@ -1117,10 +1117,14 @@ function rewriteCopy(
   });
   // A run file never holds `name` (the manifest names a child), so the copy
   // regenerated from the join does not either.
+  const { parallelGroups: _oldGroups, ...copyWithoutGroups } =
+    withoutChildRunName(copy);
   const newCopy: WorkingFile = {
-    ...withoutChildRunName(copy),
+    ...copyWithoutGroups,
     steps,
-    parallelGroups: rebuilt.parallelGroups ?? [],
+    ...(rebuilt.parallelGroups !== undefined
+      ? { parallelGroups: rebuilt.parallelGroups }
+      : {}),
     definitionRevision: rootRevision,
     _runtime: {
       ...copy._runtime!,
@@ -1128,7 +1132,6 @@ function rewriteCopy(
       lastActivityAt: Date.now(),
     },
   };
-  if (rebuilt.parallelGroups === undefined) delete newCopy.parallelGroups;
   if (rebuilt.finalStep) {
     const unchanged = isDeepStrictEqual(
       definitionOf(joined.finalStep),
