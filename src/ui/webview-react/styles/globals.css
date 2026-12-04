@@ -1270,15 +1270,21 @@ body.vscode-high-contrast-light {
    fixed so the header's measured fit breakpoints (HEADER_RUN_SLOT_FIT_CLASSES,
    HEADER_UNDO_REDO_FIT_CLASSES in constants.ts) remain valid.
    44px = Apple HIG / Material Design recommended minimum.
+   The editor footer (EditorFooter) grows with it on touchscreens: its row
+   height is --cy-editor-footer-height, and `.editor-footer` below gives each
+   of its buttons the touch-target height. The terminal key bar
+   (TerminalControlBar) uses the same height through `pointer-coarse:`.
    ============================================================================ */
 :root {
   --cy-touch-target: 30px;
   --cy-touch-target-min-width: 30px;
+  --cy-editor-footer-height: 2.5rem;
 }
 
 @media (pointer: coarse) {
   :root {
     --cy-touch-target: 40px;
+    --cy-editor-footer-height: calc(var(--cy-touch-target) + 8px);
   }
 }
 
@@ -1976,6 +1982,17 @@ button .cy-lucide-icon {
   }
   .cy-button-group-divider {
     @apply w-px self-stretch bg-btn-separator opacity-40;
+  }
+
+  /* Editor footer controls are touch targets on a touchscreen. Height only, so
+     the footer's width breakpoints are unaffected. A button group takes the
+     height as a whole (its buttons stretch to fill it), so its border is not
+     added on top. Popups portal to document.body and are not matched. */
+  @media (pointer: coarse) {
+    .editor-footer button:not(.cy-button-group button),
+    .editor-footer .cy-button-group {
+      min-height: var(--cy-touch-target);
+    }
   }
 
   /* ── True tab style ────────────────────────────────────────────────────────

@@ -112,7 +112,7 @@ import {
 } from "@utils/compatibilityDiagnostics";
 import { HooksEditor } from "../shared/HooksEditor";
 import { StepColorField } from "./StepColorField";
-import { EDITOR_FOOTER_HEIGHT_REM } from "./EditorFooter";
+import { EDITOR_FOOTER_HEIGHT } from "./EditorFooter";
 import {
   DRAWER_PAGES,
   drawerPageTitle,
@@ -718,7 +718,7 @@ export const PromptPropertiesDrawer: React.FC<PromptPropertiesDrawerProps> = ({
       style={{
         transform: isOpen
           ? "translateY(0)"
-          : `translateY(calc(100% + ${EDITOR_FOOTER_HEIGHT_REM}rem + 2px))`,
+          : `translateY(calc(100% + ${EDITOR_FOOTER_HEIGHT} + 2px))`,
       }}
       {...(!isOpen && { inert: true })}
     >

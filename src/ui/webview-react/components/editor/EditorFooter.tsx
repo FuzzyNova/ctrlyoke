@@ -22,7 +22,11 @@ import type {
   SteerDispatchTarget,
 } from "../../hooks/useRunDispatchTargets";
 
-export const EDITOR_FOOTER_HEIGHT_REM = 2.5;
+/**
+ * The footer's row height, as a CSS length. It is a custom property because it
+ * grows on touchscreens (`pointer: coarse`, see globals.css).
+ */
+export const EDITOR_FOOTER_HEIGHT = "var(--cy-editor-footer-height)";
 
 interface EditorFooterProps {
   isEditMode: boolean;
@@ -149,8 +153,8 @@ export const EditorFooter: React.FC<EditorFooterProps> = ({
       /* cy-no-select: all controls, same as `Header`. The quick pickers portal
          their popups to document.body, so popup content sits outside this
          subtree and stays selectable. */
-      className="editor-footer cy-no-select shrink-0 flex items-center gap-1 px-3 h-10 border-t border-panel-border bg-sidebar-bg"
-      style={{ height: `${EDITOR_FOOTER_HEIGHT_REM}rem` }}
+      className="editor-footer cy-no-select shrink-0 flex items-center gap-1 px-3 border-t border-panel-border bg-sidebar-bg"
+      style={{ height: EDITOR_FOOTER_HEIGHT }}
     >
       {/* Properties toggle button — prompt mode only */}
       {isPromptMode && (

@@ -42,6 +42,9 @@ const EMPTY_BAR_LAYOUT: TerminalMobileBarLayout = {
 
 const MORE_POPUP_WIDTH = 192;
 
+/** Key height: the touch-target height on a touchscreen (see globals.css). */
+const KEY_HEIGHT_CLASS = "h-8 pointer-coarse:h-(--cy-touch-target)";
+
 type ResolvedTerminalBarItem =
   | { kind: "ctrl"; id: typeof TERMINAL_BAR_CTRL_ID }
   | {
@@ -311,7 +314,7 @@ export const TerminalControlBar: React.FC<TerminalControlBarProps> = ({
             <button
               key={item.id}
               type="button"
-              className={`h-8 min-w-12 px-2 rounded-sm border text-xs shrink-0 transition-colors ${
+              className={`${KEY_HEIGHT_CLASS} min-w-12 px-2 rounded-sm border text-xs shrink-0 transition-colors ${
                 ctrlActive
                   ? "border-focus-border text-foreground bg-list-active-bg"
                   : "border-panel-border text-description-fg bg-transparent hover:text-foreground hover:bg-toolbar-hover-bg"
@@ -328,7 +331,7 @@ export const TerminalControlBar: React.FC<TerminalControlBarProps> = ({
             <button
               key={item.id}
               type="button"
-              className="h-8 min-w-10 px-2 rounded-sm border border-panel-border text-xs text-description-fg bg-transparent hover:text-foreground hover:bg-toolbar-hover-bg shrink-0 transition-colors"
+              className={`${KEY_HEIGHT_CLASS} min-w-10 px-2 rounded-sm border border-panel-border text-xs text-description-fg bg-transparent hover:text-foreground hover:bg-toolbar-hover-bg shrink-0 transition-colors`}
               title={item.label}
               aria-label={item.label}
               onClick={() => sendKey(item.sequence)}
@@ -343,7 +346,7 @@ export const TerminalControlBar: React.FC<TerminalControlBarProps> = ({
             <button
               ref={moreButtonRef}
               type="button"
-              className={`h-8 min-w-10 px-2 rounded-sm border text-xs shrink-0 transition-colors ${
+              className={`${KEY_HEIGHT_CLASS} min-w-10 px-2 rounded-sm border text-xs shrink-0 transition-colors ${
                 moreOpen
                   ? "border-focus-border text-foreground bg-list-active-bg"
                   : "border-panel-border text-description-fg bg-transparent hover:text-foreground hover:bg-toolbar-hover-bg"
