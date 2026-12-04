@@ -82,11 +82,17 @@ export function constrainPopupToViewport({
     padding,
     Math.min(left, viewportWidth - clampWidth - padding)
   );
+  // `left` is clamped for `clampWidth`, but content-sized popups (long option
+  // descriptions) can grow past it. Cap the max width to the space right of
+  // `left` so such a popup truncates its rows instead of running off-screen.
+  const roomToRight = Math.max(0, viewportWidth - clampedLeft - padding);
+  const cap = (value: number | undefined) =>
+    value === undefined ? undefined : Math.min(value, roomToRight);
 
   return {
     left: clampedLeft,
-    width: effectiveWidth,
-    minWidth: effectiveMinWidth,
-    maxWidth: effectiveMaxWidth,
+    width: cap(effectiveWidth),
+    minWidth: cap(effectiveMinWidth),
+    maxWidth: Math.min(effectiveMaxWidth, roomToRight),
   };
 }

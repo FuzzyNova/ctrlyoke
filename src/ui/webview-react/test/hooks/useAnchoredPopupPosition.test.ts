@@ -65,8 +65,23 @@ describe("useAnchoredPopupPosition", () => {
       left: 40,
       maxHeight: 376,
       minWidth: undefined,
-      maxWidth: 792,
+      maxWidth: 756,
     });
+  });
+
+  it("caps the max width to the room right of the clamped left edge", () => {
+    // A phone-width viewport: content-sized popups (long option descriptions)
+    // must truncate instead of growing past the right edge.
+    setViewport(375, 800);
+    const anchor = makeAnchor({ left: 270, right: 300, width: 30, top: 700 });
+    const anchorRef = { current: anchor };
+    const { result } = renderHook(() =>
+      useAnchoredPopupPosition(anchorRef, true, "top", "220px")
+    );
+
+    const pos = result.current[0];
+    expect(pos).toMatchObject({ left: 151, minWidth: 220, maxWidth: 220 });
+    expect(pos!.left + pos!.maxWidth!).toBeLessThanOrEqual(375 - 4);
   });
 
   it("can match the anchor width while respecting viewport constraints", () => {

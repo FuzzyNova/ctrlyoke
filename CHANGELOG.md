@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- On a narrow screen such as a phone, the editor footer's **Agent** picker no longer runs off the right edge. Agents with long descriptions widened the popup past the screen; it now stays on screen and truncates the descriptions.
 - Opening the diffs of a large run's steps from history no longer freezes the dashboard for about a second per step. ctrlyoke read the whole run timeline once for every step you opened; it now reads it once for the run and answers every step from that.
 - `ctrlyoke history steps` no longer reports every finished final-step pass as `running` (with no completion time) when the final step has a pre- or end-condition, and `history show --step running` no longer selects those finished passes.
 - An end condition with a `retryPrompt` and `maxRetries` but no `onFail` retries when it fails, and the step editor and execution preview now say so: On Fail shows Retry with the retry prompt and max retries, instead of Stop Workflow.
