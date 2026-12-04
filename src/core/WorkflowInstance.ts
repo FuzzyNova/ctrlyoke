@@ -1135,7 +1135,8 @@ export class WorkflowInstance
 
     this.endConditionEvaluator = new EndConditionEvaluator(
       this.platform,
-      executionWorkspace
+      executionWorkspace,
+      () => this.fileChildScriptSourcePath()
     );
     this.endConditionHandler = new EndConditionHandler(
       this.endConditionEvaluator,
@@ -6613,6 +6614,14 @@ export class WorkflowInstance
     });
   }
 
+  /** The file child's source is an additional script lookup base, never its cwd. */
+  private fileChildScriptSourcePath(): string | undefined {
+    return this.loadedLaunchContext?.definitionInputs?.source ===
+      SUB_WORKFLOW_SOURCE_KINDS.FILE
+      ? this.sourceDefinitionPath
+      : undefined;
+  }
+
   private async configureExecutionWorkspace(
     executionWorkspace: ExecutionWorkspace
   ): Promise<void> {
@@ -6624,7 +6633,8 @@ export class WorkflowInstance
     this.executionWorkspaceIdentity = identity;
     this.endConditionEvaluator = new EndConditionEvaluator(
       this.platform,
-      executionWorkspace
+      executionWorkspace,
+      () => this.fileChildScriptSourcePath()
     );
     this.endConditionHandler = new EndConditionHandler(
       this.endConditionEvaluator,

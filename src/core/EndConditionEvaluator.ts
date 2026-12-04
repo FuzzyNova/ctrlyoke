@@ -144,7 +144,8 @@ export class EndConditionEvaluator {
     platform: PlatformAdapter,
     executionWorkspace: ExecutionWorkspace = createNoWorktreeExecutionWorkspace(
       platform
-    )
+    ),
+    private readonly getSourceDefinitionPath?: () => string | undefined
   ) {
     this.platform = platform;
     this.executionWorkspace = executionWorkspace;
@@ -590,7 +591,8 @@ export class EndConditionEvaluator {
     // Try in ~/.ctrlyoke/scripts (user shared scripts directory)
     const homeScriptPath = path.resolve(homeScriptsDir, scriptPath);
     try {
-      if (!(await this.isRegularFile(homeScriptPath))) return null;
+      if (!(await this.isRegularFile(homeScriptPath)))
+        return this.resolveDefinitionScriptPath(scriptPath);
       const canonical =
         await EndConditionEvaluator.canonicalizePath(homeScriptPath);
       const canonicalHomeScripts =
@@ -616,7 +618,19 @@ export class EndConditionEvaluator {
       // Script not found
     }
 
-    return null;
+    return this.resolveDefinitionScriptPath(scriptPath);
+  }
+
+  /** File children can keep scripts beside their source without changing legacy lookup priority. */
+  private async resolveDefinitionScriptPath(
+    scriptPath: string
+  ): Promise<string | null> {
+    const source = this.getSourceDefinitionPath?.();
+    if (!source) return null;
+    // Reuse absolute-path canonicalization and containment checks.
+    return this.resolveScriptPath(
+      path.resolve(path.dirname(source), scriptPath)
+    );
   }
 
   private async isRegularFile(candidatePath: string): Promise<boolean> {

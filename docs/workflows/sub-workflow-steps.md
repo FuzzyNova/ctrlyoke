@@ -917,7 +917,7 @@ A child run has no independent lineage, so the header never offers
 parent and use [Test run](#test-run) there, whether or not the step has started
 in its parent run. A child that
 runs a workflow file has no Test run: open that file to run it on its own. You
-can [continue a joined inline child directly](#continuing-a-child-run-directly), or continue
+can [continue a joined file or inline child directly](#continuing-a-child-run-directly), or continue
 the parent run instead.
 A re-run of a child workflow is refused from every surface, including
 `ctrlyoke rerun`; re-run its top-level workflow instead.
@@ -946,7 +946,7 @@ child run; continuing a pass that was stopped reconnects to that pass's child.
 
 ### Continuing a child run directly {#continuing-a-child-run-directly}
 
-A joined inline child (with inline ancestors all the way to the root) can be
+A joined file or inline child, including descendants below file children, can be
 continued directly from the CLI:
 
 ```bash
@@ -954,8 +954,11 @@ ctrlyoke continue --workflow <workflowKey> --run <runRef> --child <selector>
 ctrlyoke append followup.ctrlyoke.yaml --workflow <workflowKey> --run <runRef> --child <selector>
 ```
 
-`append` saves the new steps in the root run's inline wrapper, then continues
-the child and runs them. A new run seeded from the parent includes those steps.
+`append` saves the new steps in the parent run's recorded definition, then continues
+the child and runs them. File-child follow-ups stay in that run only: continuing,
+rewinding and later final-step passes reuse them without reloading the file.
+Re-run of the parent reads the workflow file again. Inline-child follow-ups are
+included in a new run seeded from the parent.
 The JSON result includes `child`, ready to paste into `--child`. A selector is
 `<segment>[#<attempt>][/…]`; omitting an attempt selects the latest attempt.
 The root must have stopped, and another process must not hold the tree lock.
@@ -969,8 +972,7 @@ also stops any sub-workflow running below it. If the process running the child
 crashes or is force-quit, the child is marked stopped the next time ctrlyoke
 starts or a run of that workflow starts, and you can continue it again.
 
-File children, children below a file child, and legacy inline children recorded
-before joined storage remain refused. `step edit`, `step remove` and
+Legacy children recorded before joined storage remain refused. `step edit`, `step remove` and
 `step reorder` accept the same `--child` selector to save changes to pending steps without continuing the child. Their
 JSON results include the resolved `child` selector. These definition writes are
 allowed while the root runs or another process holds the tree, including during
@@ -981,7 +983,7 @@ child through its launching step instead.
 
 An agent can also pass `run: { workflowKey, runRef, child }` to MCP
 `append_step`, `edit_step`, `remove_step` and `reorder_steps` to change a joined
-inline descendant of its attached run. The same lane restriction as reads applies:
+file or inline descendant of its attached run. The same lane restriction as reads applies:
 a parallel member can reach children started by its own step or before its group,
 never another lane's children. These tools save changes without continuing a child.
 Started steps stay fixed; the child's final-step definition is editable only before
@@ -989,8 +991,8 @@ its first pass starts. Changes to a final-step child's pending work persist into
 later parent passes.
 
 The agent running inside a child can append, edit, remove and reorder its own
-pending steps over MCP. For a joined inline child these changes are saved in the
-parent run's inline workflow too; a `finalStep` child's changes apply to later
+pending steps over MCP. These changes are saved in the parent run's definition
+(the snapshot for a file child, the inline workflow for an inline child); a `finalStep` child's changes apply to later
 passes. A reorder that splits a parallel group or moves a started step is refused.
 The child keeps its recorded launch context. The launch record covers:
 

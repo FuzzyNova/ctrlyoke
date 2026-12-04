@@ -1111,6 +1111,47 @@ suite("CLI sub-workflow runs", () => {
     assert.ok(result.subWorkflowRuns[0]?.stepId);
   });
 
+  test("history steps --json omits a file child snapshot", async function () {
+    this.timeout(CLI_RUN_TIMEOUT_MS);
+    const root = await makeRoot("ctrlyoke-cli-snapshot-output-");
+    const env = { CTRLYOKE_HOME: path.join(root, "state") };
+    await writeWorkflow(root, "child.ctrlyoke.json", {
+      steps: [
+        { type: "script", script: markerScript("PRIVATE-SNAPSHOT-BODY") },
+      ],
+    });
+    const parent = await writeWorkflow(root, "parent.ctrlyoke.json", {
+      steps: [{ type: "workflow", workflow: "child.ctrlyoke.json" }],
+    });
+    const ran = await runCli(
+      ["run", parent, "--headless", "--json", "-d", root],
+      root,
+      env
+    );
+    assert.strictEqual(ran.code, 0, ran.stderr + ran.stdout);
+    assert.ok(!ran.stdout.includes("resolvedWorkflow"));
+    const result = JSON.parse(ran.stdout);
+    const shown = await runCli(
+      [
+        "history",
+        "steps",
+        "--workflow",
+        result.workflowKey,
+        "--run",
+        result.runRef,
+        "--json",
+        "-d",
+        root,
+      ],
+      root,
+      env
+    );
+    assert.strictEqual(shown.code, 0, shown.stderr);
+    assert.strictEqual(JSON.parse(shown.stdout).steps.length, 1);
+    assert.ok(!shown.stdout.includes("resolvedWorkflow"), shown.stdout);
+    assert.ok(!shown.stdout.includes("PRIVATE-SNAPSHOT-BODY"), shown.stdout);
+  });
+
   test("--var overrides a file child's own vars, nested children too, and inline children inherit it (D11)", async function () {
     this.timeout(CLI_RUN_TIMEOUT_MS);
     const root = await makeRoot("ctrlyoke-cli-vars-");

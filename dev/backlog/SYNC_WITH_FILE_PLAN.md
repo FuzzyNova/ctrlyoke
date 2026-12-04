@@ -18,6 +18,11 @@ One **Sync with file** action, offered wherever a definition has a file source:
 
 - **Top-level workflow** whose lineage descriptor has `originalFile`: replaces the editable
   definition with the file's current contents.
+- **File child** whose wrapper holds a `resolvedWorkflow` snapshot: include it in
+  Sync with file (phase 5 PQ1). Within a run the snapshot is reused, including
+  follow-ups; there is no implicit reload. Follow-ups are run-local and Re-run
+  of the parent re-reads the file. The future sync report must explain which
+  follow-ups would be replaced and follow the new-run rule below.
 - **Inline copy** with file provenance: the existing **Refresh from <source>**, renamed or
   aliased so both read the same. Lineage provenance keeps its current wording.
 

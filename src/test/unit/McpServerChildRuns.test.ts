@@ -297,6 +297,38 @@ suite("CtrlYokeMCPServer relocated child runs", () => {
     );
   }
 
+  test("workflow_status and read_output report a file path without resolvedWorkflow", async () => {
+    const tree = await createTree();
+    const file = JSON.parse(
+      await fs.readFile(tree.runFilePath, "utf8")
+    ) as WorkingFile;
+    const step = file.steps![0];
+    file.steps![0] = {
+      _runtime: step._runtime,
+      type: STEP_TYPES.WORKFLOW,
+      workflow: "child.ctrlyoke.json",
+      resolvedWorkflow: {
+        definition: { steps: [{ prompt: "PRIVATE-SNAPSHOT-BODY" }] },
+        sourcePath: path.join(workspaceRoot, "child.ctrlyoke.json"),
+        sourceHash: "hash",
+        loadedAt: 1,
+      },
+    };
+    await writeTrustedRunFile(tree.runFilePath, file);
+    process.env.CTRLYOKE_WORKING_FILE = tree.runFilePath;
+    const server = newServer();
+    for (const [tool, args] of [
+      ["workflow_status", {}],
+      ["read_output", { indices: [0] }],
+    ] as const) {
+      const result = responseJson(await server.invokeTool(tool, args));
+      const json = JSON.stringify(result);
+      assert.ok(!json.includes("resolvedWorkflow"), json);
+      assert.ok(!json.includes("PRIVATE-SNAPSHOT-BODY"), json);
+      assert.ok(json.includes("child.ctrlyoke.json"), json);
+    }
+  });
+
   test("an agent inside a relocated child resolves its own run from the nested working file", async () => {
     const tree = await createTree();
     process.env.CTRLYOKE_WORKING_FILE = tree.childFile([entry("step-a", 1)]);

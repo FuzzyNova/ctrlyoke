@@ -1,3 +1,4 @@
+import { Log } from "../../utils/Log";
 import { workflowStep } from "../helpers/workflowStepAssertions";
 import { WorkflowInstanceRegistry } from "../../core/orchestration/WorkflowInstanceRegistry";
 import { TestWorkflowInstanceRegistryHost } from "../helpers/workflowInstanceRegistryHost";
@@ -14,6 +15,7 @@ import { RUN_CONTINUATION_ACTIONS } from "../../types/DashboardConstants";
 import { setup, suite, teardown, test } from "mocha";
 import {
   ChildSnapshotRecorder,
+  CHILD_SNAPSHOT_WARNING_BYTES,
   type ChildSnapshotOutcome,
   assertOnlySnapshotsAdded,
 } from "../../core/orchestration/ChildSnapshotRecorder";
@@ -82,6 +84,74 @@ suite("ChildSnapshotRecorder", () => {
     sourceHash,
     loadedAt: 1,
   });
+  test("warns only above 256 KB serialized UTF-8 bytes without capping snapshots", async () => {
+    const original = Log.warn;
+    const warnings: string[] = [];
+    Log.warn = (message, ...args) => {
+      if (message.startsWith("[ChildSnapshotRecorder] Snapshot "))
+        warnings.push(message);
+      original.call(Log, message, ...args);
+    };
+    try {
+      const parent = await createRunParent(
+        root,
+        [wrapper("a"), wrapper("b")],
+        0
+      );
+      const file = await readWorkingFile(parent.runPath);
+      const entries = file.steps!.map((step, index) => {
+        const value = snapshot("large");
+        value.definition.steps = [{ prompt: "" }];
+        const overhead = Buffer.byteLength(JSON.stringify(value), "utf8");
+        const payloadBytes = CHILD_SNAPSHOT_WARNING_BYTES + index - overhead;
+        value.definition.steps = [
+          {
+            prompt:
+              "é".repeat(Math.floor(payloadBytes / 2)) +
+              "x".repeat(payloadBytes % 2),
+          },
+        ];
+        assert.strictEqual(
+          Buffer.byteLength(JSON.stringify(value), "utf8"),
+          CHILD_SNAPSHOT_WARNING_BYTES + index
+        );
+        return {
+          selector: { stepId: step._runtime!.stepId! },
+          workflowRef: index ? "b" : "a",
+          snapshot: value,
+        };
+      });
+      const address = {
+        workflowKey: parent.workflowKey,
+        runRef: parent.runRef,
+      };
+      const recorded = await ChildSnapshotRecorder.record(
+        root,
+        address,
+        entries
+      );
+      assert.ok(recorded.every((result) => result.ok));
+      assert.strictEqual(warnings.length, 1);
+      assert.match(warnings[0], /262145 bytes/);
+      const stored = workflowStep(
+        (await readWorkingFile(parent.runPath)).steps![1]
+      ).resolvedWorkflow!;
+      assert.strictEqual(
+        (stored.definition.steps![0] as { prompt: string }).prompt,
+        (entries[1].snapshot.definition.steps![0] as { prompt: string }).prompt
+      );
+      assert.strictEqual(stored.sourceHash, entries[1].snapshot.sourceHash);
+      await ChildSnapshotRecorder.record(root, address, entries);
+      assert.strictEqual(
+        warnings.length,
+        1,
+        "reusing a snapshot does not warn again"
+      );
+    } finally {
+      Log.warn = original;
+    }
+  });
+
   test("snapshot guard rejects every change outside the added snapshot", () => {
     const nested: SubWorkflowStep = {
       type: STEP_TYPES.WORKFLOW,

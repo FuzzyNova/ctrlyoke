@@ -294,8 +294,10 @@ same execution options as `run` apart from `--prompt`, `--var`, the session
 flags, and `--dry-run`. Shared execution flags set workflow defaults for the
 new run.
 
-`rerun --child` remains refused. Use `continue --child` or `append --child`
-for a joined inline child, or continue the parent run instead.
+`rerun --child` remains refused. File-child follow-ups stay in that parent run only;
+Re-run of the parent reads the workflow file again. Within a run, continuing or
+rewinding a file child reuses its recorded definition, including follow-ups. Use `continue --child` or `append --child`
+for a joined file or inline child, or continue the parent run instead.
 
 ## `ctrlyoke append`
 
@@ -315,11 +317,11 @@ workflow defaults for pending work. They do not rewrite completed step
 properties. `append --harness` continues to select the harness for appended
 steps only.
 
-For a joined inline child, add `--child <segment>[#<attempt>][/…]` beside
-`--run`. The append updates the root run’s inline wrapper and always continues
+For a joined file or inline child, add `--child <segment>[#<attempt>][/…]` beside
+`--run`. The append updates the definition recorded in the parent run and always continues
 the child, running the appended steps. The JSON result includes a pasteable
-`child` selector. File children and children below them, and legacy inline
-children recorded before joined storage, remain refused.
+`child` selector. Legacy children recorded before joined storage remain refused.
+File-child follow-ups stay in this run only; Re-run of the parent reads the file again.
 
 ## `ctrlyoke continue`
 
@@ -340,11 +342,10 @@ or `rerun` to start a new run. `--headless`, `--interactive`,
 and the tool permission flags set workflow defaults for pending work; they do
 not rewrite completed step properties. `continue` does not accept `--force`.
 
-Add `--child <segment>[#<attempt>][/…]` to continue a stopped joined inline
+Add `--child <segment>[#<attempt>][/…]` to continue a stopped joined file or inline
 child directly, or to run a queued follow-up on a completed child. Omit an attempt to select the latest one. The JSON result
 includes the resolved `child` selector. The root must be stopped and the tree
-lock available; file children, children below them, and legacy inline children
-remain refused. `rerun --child` remains refused.
+lock available. Legacy children recorded before joined storage remain refused. `rerun --child` remains refused.
 
 Session options are available on `run` only. For `run`, property overrides set
 workflow values by default, and `--force <flag>` applies selected flags to
@@ -1042,10 +1043,9 @@ They address steps by their zero-based absolute index and require both the
 workflow lineage key and a run reference or numeric run ID.
 
 Add `--child <segment>[#<attempt>][/…]` to `step edit`, `step remove` or
-`step reorder` to change pending work in a joined inline child. Omitted attempts
+`step reorder` to change pending work in a joined file or inline child. Omitted attempts
 select the latest one. The JSON result includes the exact, root-relative `child`
-selector. These commands save the change without continuing the child. File
-children, descendants below file children and legacy inline children are refused.
+selector. These commands save the change without continuing the child. Legacy children recorded before joined storage are refused.
 Definition edits are allowed while another process holds the run tree, including
 while a child is continued directly; they do not start or continue work. Started steps stay fixed,
 and reordering cannot split a parallel group.

@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from "util";
+import { Log } from "../../utils/Log";
 import type {
   SubWorkflowStep,
   ResolvedWorkflowSnapshot,
@@ -24,6 +25,9 @@ import { ChildDefinitionTransaction } from "./ChildDefinitionTransaction";
 import { ChildRunStore, rebuildChildChain } from "./ChildRunStore";
 import { writeRunFileAtomic } from "./RunFileWriter";
 import { WorkflowLineageRepository } from "./WorkflowLineageRepository";
+
+/** Warn about flush cost without limiting the recorded definition. */
+export const CHILD_SNAPSHOT_WARNING_BYTES = 256 * 1024;
 
 export interface ChildSnapshotEntry {
   readonly selector: { readonly stepId: string } | { readonly finalStep: true };
@@ -196,6 +200,11 @@ export class ChildSnapshotRecorder {
           };
         if (wrapper.resolvedWorkflow !== undefined)
           return { ok: true, snapshot: wrapper.resolvedWorkflow };
+        const bytes = Buffer.byteLength(JSON.stringify(entry.snapshot), "utf8");
+        if (bytes > CHILD_SNAPSHOT_WARNING_BYTES)
+          Log.warn(
+            `[ChildSnapshotRecorder] Snapshot ${entry.snapshot.sourcePath} is ${bytes} bytes (above ${CHILD_SNAPSHOT_WARNING_BYTES}); large snapshots increase run-file flush cost`
+          );
         wrapper.resolvedWorkflow = structuredClone(entry.snapshot);
         added.push([...path, segment]);
         return { ok: true, snapshot: wrapper.resolvedWorkflow };

@@ -6494,6 +6494,28 @@ suite("WorkflowExecutor sub-workflow steps", () => {
     return { workflowKey, runRef };
   }
 
+  test("a cycle through a reused snapshot is refused without reading the file", async () => {
+    const run = await setupRun();
+    run.snapshots.read = async () => ({
+      definition: { steps: [{ prompt: "cached" }] },
+      sourcePath: run.context.currentPromptFilePath!,
+      sourceHash: "cached",
+      loadedAt: 1,
+    });
+    await fs.unlink(run.childPath);
+    let launched = false;
+    run.context.subWorkflowHost = fakeHost(completedResult(), () => {
+      launched = true;
+    });
+    await run.executor.execute(run.integration, run.context);
+    assert.strictEqual(launched, false);
+    assert.match(
+      run.queue.getState().steps[0]._runtime?.failureMessage ?? "",
+      /cycle detected/
+    );
+    assert.strictEqual(run.snapshots.records.length, 0);
+  });
+
   test("a sequential race checks the winning snapshot's cycle", async () => {
     const run = await setupRun();
     const record = run.snapshots.record.bind(run.snapshots);

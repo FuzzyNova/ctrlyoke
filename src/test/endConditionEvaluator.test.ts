@@ -490,6 +490,55 @@ suite("EndConditionEvaluator Tests", () => {
   });
 
   suite("evaluateCondition - Integration", () => {
+    test("file-child source fallback preserves existing script priority and containment", async () => {
+      const flows = path.join(workspaceRoot, "flows");
+      fs.mkdirSync(flows);
+      const platform: PlatformAdapter = {
+        interactiveTerminal: INTERACTIVE_TERMINAL_MODES.EMBEDDED_PTY,
+        getWorkspaceRoot: () => workspaceRoot,
+        getWorkspaceRoots: () => [workspaceRoot],
+        getNamedWorkspaceRoots: () => [],
+        getExtensionPath: () => "",
+      };
+      const sourceEvaluator = new TestableEndConditionEvaluator(
+        platform,
+        undefined,
+        () => path.join(flows, "child.ctrlyoke.json")
+      );
+      const sourceScript = path.join(flows, "child-only.js");
+      fs.writeFileSync(sourceScript, "source");
+      try {
+        assert.strictEqual(
+          await sourceEvaluator.resolvePathForTest("./child-only.js"),
+          await fs.promises.realpath(sourceScript)
+        );
+        const existing = path.join(workspaceRoot, "child-only.js");
+        fs.writeFileSync(existing, "existing");
+        assert.strictEqual(
+          await sourceEvaluator.resolvePathForTest("./child-only.js"),
+          await fs.promises.realpath(existing)
+        );
+        const outside = makeTempDir("ctrlyoke-script-outside-");
+        try {
+          fs.writeFileSync(path.join(outside, "escape.js"), "outside");
+          fs.symlinkSync(
+            outside,
+            path.join(flows, "escape"),
+            process.platform === "win32" ? "junction" : "dir"
+          );
+          await assert.rejects(
+            sourceEvaluator.resolvePathForTest("./escape/escape.js"),
+            /Security:/
+          );
+        } finally {
+          fs.unlinkSync(path.join(flows, "escape"));
+          removeTempDir(outside);
+        }
+      } finally {
+        sourceEvaluator.dispose();
+      }
+    });
+
     test("ignores directory candidates at every script lookup location", async () => {
       const workingDirectory = path.join(workspaceRoot, "working-directory");
       fs.mkdirSync(workingDirectory);

@@ -98,7 +98,9 @@ A path is looked up relative to the execution directory (the worktree, when the
 run uses one), then the workspace root, then `.ctrlyoke/`, then
 `~/.ctrlyoke/scripts/`. A resolved file must stay inside the workspace or
 `~/.ctrlyoke/scripts/`. Text after the path is passed to the script as
-arguments. The interpreter follows the file extension:
+arguments. A headless file sub-workflow also looks beside its source workflow file if
+those locations contain no matching script. This keeps existing lookup priority
+while allowing scripts to travel with the child file. The interpreter follows the file extension:
 
 | Extension             | Runs with                                    |
 | --------------------- | -------------------------------------------- |
