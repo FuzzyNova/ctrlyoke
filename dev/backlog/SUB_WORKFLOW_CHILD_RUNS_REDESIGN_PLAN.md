@@ -1282,6 +1282,71 @@ as` casts; `raw as ChildRunLevelSelection[]` in `WorkflowViewAddress.ts`; unused
     - `PromptEditorSupportService.ts` ~1561 returns the nonexistent copy path for a shown child
       (only its directory is used; 18a should return `run.json`).
 
+- **Round 19 (reviewed 2026-12-04): round 18 fixes, dashboard follow-ups, "+N follow-ups".**
+  All five steps landed; `npm test` green (extension 10410, ui 5653, packaging). Reviewed by
+  two independent subagent passes over the diffs, with the important findings confirmed by
+  reading the code.
+  - `a4dcce1c3` (19-fix1): `promoteChildRun` adopts the root's build only when it differs and
+    keeps the stop state and runtime; `rebuildChildChain` gets the published attempt; CLI
+    `step … --child` definition writes allowed while a direct continue holds the tree;
+    direct-continue worktree check after the lock, in a new core
+    `RecordedWorktreeValidator.ts`; one Q7 helper (`assertLineageAvailable` in
+    `RunTreeLockState.ts`); the `"edit"` literal.
+  - `37a4d6d38` (19-fix2): `ChildRunStateMissingError` for a write or lock aimed at a joined
+    child's missing `run.json` (`joinedChildStatePathForWrite`); `isJoinedOrOwnFile` claim
+    fallback; token repair locks `run.json` only for joined children; `snapshotCache` keyed by
+    the timeline stat stamp; `assertNoDerivedCopy` requires `run.json`; host scenarios assert
+    `checked > 0` or opt out with `expectNoJoinedChildren(reason)`; the prompt editor names a
+    joined child's `run.json`.
+  - `8a1be3de1` (18a): run-mode sessions built from the join; `commitChildDefinition` port;
+    per-frame `applyReadOnly`; router gate option `joinedChild` admitting step edits, undo
+    sync, the composer's queue/run actions (not RUN_PARALLEL) and new `CONTINUE_CHILD_RUN`;
+    16c's undo arm moved behind the frame's session; Continue/Run continue the child
+    directly and re-bind the frame to the live child for Stop.
+    `joinedChildRunFrames.integration.test.ts`.
+  - `c6ed99daa` (18b): editable joined run-mode frames (executed steps locked through
+    `useRunModeSelectionLock`), composer Queue/Run, header Continue, `PARENT_CONTINUED_NOTE`
+    banner on `InlineProjectionViewFrame.parentContinued`, zundo kept across the frame's own
+    commit; phase 3 follow-up tooltip deleted; docs, CHANGELOG.
+  - `225ca1971` (18c): `SubWorkflowOutput.stepCount`, `ChildRunRowData.followUps`, the row
+    label; docs, CHANGELOG.
+  - Carried into round 20 (verified by reading the code unless marked):
+    - **Important: sibling attempts and passes share one wrapper body.** An edit addressed to
+      one attempt or `final-<pass>` child is guarded only against that child's own `run.json`
+      (`ChildDefinitionTransaction.mutate` → `assertExecutedChildStepsUnchanged`), so editing
+      step 3 through pass 2 (stopped after step 1) rewrites step 3 that pass 1 already ran.
+      Reachable from the dashboard (every joined frame, older attempts included, is editable)
+      and from CLI/MCP since round 17. See Decisions, round 19.
+    - **Important: launch swap leaves `results` stale.** When `promoteChildRun` adopts a
+      changed root build (`PromptQueue.ts` ~2913), `state.steps` is replaced but
+      `state.results` is kept, so an added step has no result entry (`markStepAsSent`,
+      `skipStepState`, `failStepState` return early) and edited steps keep the old prompt.
+      The test asserts `after.results === before.results` on a same-length change.
+    - `RecordedWorktreeValidator.validateRecordedWorktree` duplicates the private
+      `UndoRedoCoordinator.validateRecordedWorktree` and its ancestor walk
+      (`resolveUndoExecutionWorkspace`); make the undo coordinator use the core module.
+      `PromptEditorSupportService.resolveViewedWorkingFilePath` was made `protected` only for
+      a test. `ChildLaunchPublication.test.ts` monkeypatches the `rebuildChildChain` export.
+      Test literals `"stopped"`, `"named"`; a `runTreeLockHosts.enter` override restored
+      outside `finally`. Launch preparation repeats inside the segment lock on retry with the
+      first try's manifest `launchContext` (low risk). The `cli-subworkflow` teardown still
+      ignores `checked`.
+    - **Router address check.** The `joinedChild` gate admits `EXECUTE_PROMPT` Run and the edit
+      types by message type; a RUN-addressed message from a joined frame falls through to the
+      bound parent (`executeEphemeralPromptOnBoundExecutor`). Require the mutation address to
+      equal the top frame's address.
+    - `parentContinued` keys on the wrapper's `completedAt`, which a failed step also gets, so
+      the note shows for a failed child that a parent continue will re-enter (§7.1).
+    - A completed child with queued follow-ups has no Continue (only `STOPPED`/`ERROR`).
+    - `startDirectChildContinue` overwrites `directChildContinues` unconditionally; a
+      double-clicked Continue can delete the first run's settle entry.
+    - Stop is unavailable while a direct continue prepares (re-bind happens after `prepared`).
+    - "+N follow-ups": orphaned (untrusted) joined children are counted; the `readJoined`
+      fallback calls `readJoined` again; `SubWorkflowStepRunner`'s `catch {}` logs nothing;
+      the `settle(2, 0)` test is vacuous (attempt 2 is a file-child fixture).
+    - Webview tests cast `as unknown as` view addresses; `useInlineTestRunControls`
+      re-derives the editable-frame predicate instead of `useIsEditableRunModeFrame`.
+
 ### Next
 
 Rounds are a forecast and are re-planned every pass. For phase 4, the step breakdown in
@@ -1289,18 +1354,20 @@ Rounds are a forecast and are re-planned every pass. For phase 4, the step break
 §12 lists the spec amendments that land with the work (applied to the body above in phase 6,
 or earlier where a pass finds the body misleading).
 
-1. **Round 19 (queued 2026-12-03): round 18 fixes, dashboard host, webview, "+N follow-ups".**
-   - 19-fix1. Launch and lock: `promoteChildRun` swap; CLI definition writes under a direct
-     continue; `validateRecordedWorktree`; the shared Q7 helper; the `"edit"` literal.
-   - 19-fix2. Child state writes: fail closed on a missing joined `run.json`; the claim's
-     file-child fallback; token-repair nits; snapshot cache; test helper assertions.
-   - 18a. Dashboard host (design note §6.5, §6.6, §8.3).
-   - 18b. Webview (§8.3), with `sub-workflow-steps.md` and `dashboard.md`.
-   - 18c. "+N follow-ups" (§8.5).
-2. **Round 20: Q11 inheritance switch (18d), cleanup (18e), phase 4 close-out** (apply the
-   design note's §12 amendments to the body; move the phase 4 note to `dev/implemented/`).
-3. **Round 21: file snapshots (phase 5)**, design first if the phase 5 note is not written.
-4. **Round 22: docs and cleanup (phase 6), then a requirement-by-requirement audit.**
+1. **Round 20 (queued 2026-12-04): round 19 fixes, Q11 inheritance switch, cleanup.**
+   - 20-fix1. Launch and test hygiene: the `results` rebuild on a launch swap; one
+     `validateRecordedWorktree`; test seams and literals; `cli-subworkflow` `checked`.
+   - 20-fix2. Host: the sibling attempt/pass guard; the router address check;
+     `parentContinued`; `directChildContinues`; Stop during preparation; "+N follow-ups" nits.
+   - 20-fix3. Webview: Continue for a completed child with pending steps; test casts; the
+     shared editable-frame predicate.
+   - 18d. Q11 inheritance switch (design note §11 item 4).
+   - 18e. Cleanup (§11 item 5).
+2. **Round 21: phase 4 close-out** (apply the design note's §12 amendments to the body, a
+   requirement audit of phase 4, move the phase 4 note to `dev/implemented/`), and the
+   **phase 5 design note** (file snapshots).
+3. **Round 22+: file snapshots (phase 5).**
+4. **Then: docs and cleanup (phase 6), and a requirement-by-requirement audit.**
 
 ### Decisions
 
@@ -1589,3 +1656,27 @@ segment)`, so deleting the newest attempt can't make a later settlement look alr
     names the manifest error).
   - Reclaiming a dead holder's lock while resuming that same run settles the run's children but
     leaves the run itself to the resumer (`97de1e825`).
+- **Round 19 decisions and deviations (orchestrator, 2026-12-04; Nathan may overrule).**
+  - **A shared wrapper step is executed if any child built from it ran it.** Every attempt of a
+    segment and every `final-<pass>` child of a `finalStep` is rebuilt from the same wrapper
+    body, so the transaction's executed-step and started-position guards take the union over
+    all attempts and passes of that wrapper, not only the addressed child. Appends stay
+    allowed (Q5: a `finalStep` child's appends reach later passes). An older attempt's frame
+    stays editable under the same guards rather than being made read-only outright.
+  - **The "parent has continued" note** shows only when the parent has moved past the
+    wrapper step (the step completed successfully, or the parent records a later attempt),
+    not when the child failed and the parent stopped on that step, since continuing the
+    parent re-enters the child (§7.1).
+  - **Continue is offered on a completed child that has pending steps** (queued follow-ups),
+    as well as on a stopped or failed one.
+  - Accepted from 18a/18b: there is no `APPEND_STEP` message; Queue and Run use
+    `EXECUTE_PROMPT` with the queue/run actions, and Continue is the additive
+    `CONTINUE_CHILD_RUN`. An undo from a run-mode frame ignores the name and properties the
+    webview sends (Q3) rather than refusing. A child undo is refused while the child is in
+    flight; definition edits are allowed (§6.4). The Run button in a child frame is a plain
+    button.
+  - `parentContinued` is computed from the wrapper's `_runtime` and recorded attempt, not by
+    reading `SUB_WORKFLOW_SETTLED` events (§8.3's wording); equivalent once the rule above is
+    applied, and it costs no timeline read.
+  - "+N follow-ups" on a shared wrapper also counts a follow-up added through a sibling
+    attempt on every attempt's row (it follows §8.5's formula). Accepted.
