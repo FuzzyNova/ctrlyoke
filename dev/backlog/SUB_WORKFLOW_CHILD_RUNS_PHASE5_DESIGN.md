@@ -12,7 +12,7 @@ ids, `ChildRunStore`'s join-on-read, `rebuildChildChain`, the launch record in
 `launchContext.definitionInputs`, `ChildDefinitionTransaction`, the tree lock and
 `assertJoinedChildrenHaveNoCopy`. Symbols were checked against `4a4b6d5cb`. **Decision** marks a
 choice the spec leaves open; **Contradiction** marks something in the spec that the code makes
-wrong or unimplementable as written. Open questions for Nathan are listed separately in §11.
+wrong or unimplementable as written. The review accepted PD1–PD18 and decided the phase 5 questions in §11.
 
 ## 0. Summary
 
@@ -92,45 +92,50 @@ An inline child, by contrast, is built by `buildChildLaunch`
 
 **P5** marks a row phase 5 changes; the step that changes it is in §12.
 
-| Site                                                                                                                          | Branch today                                                                           | Phase 5                                                                                                     |
-| ----------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `SubWorkflowStepRunner.prepareSubWorkflowLaunch` (`:785`), `parseSubWorkflowChild` (`:905`), `hasSubWorkflowChildChanged`     | inline materializes; file resolves, parses only for a member, re-parses a changed file | P5 (23d): reuse or read-and-record the snapshot; one seed for both kinds (§3.1); re-parse-on-change deleted |
-| `SubWorkflowStepRunner.resolveRecordedChildRun` (`:1168`)                                                                     | `recordedRun.legacy` / `!selfContained && !trusted`                                    | P5 (24c): `legacy` / `!trusted` only                                                                        |
-| `SubWorkflowStepRunner.buildLaunchContext` (`:608`), `ancestorPathsForChild`                                                  | file: own source and trust path, execution-frame ancestors                             | unchanged; the path is `resolvedWorkflow.sourcePath` (§3.6)                                                 |
-| `WorkflowExecutor` `joinsInlineChildren` (`:296`), `WorkflowInstance.joinsInlineChildren` (`:2032`)                           | false below a self-contained child                                                     | P5 (24c): deleted; every launch is joined                                                                   |
-| `SubWorkflowLaunchRequest.source` (`src/types/SubWorkflowTypes.ts:62`)                                                        | FILE `{ resolvedPath, parsed? }` vs INLINE `{ definition, displayName, … }`            | P5 (23d): one shape with a required `definitionSeed` (§3.4)                                                 |
-| `SubWorkflowLauncher.startChild` (`:241`, FILE `:299`; resume `:275`)                                                         | `loadPromptFile` vs `loadFromMemoryOrThrow`; resume reads `!joined.selfContained`      | P5 (23d): one load call; resume always the root revision                                                    |
-| `WorkflowInstance.loadPromptFile` child options, `childLineageOptions` childRun arm (`:2280`)                                 | stages a self-contained child                                                          | P5 (24c): child arm deleted (top-level and Test-run loads keep the method)                                  |
-| `WorkflowInstance.loadJoinedChildLaunch` (`:2461`), `adoptInheritedParentDefinition`                                          | inline only: inherited source and trust identity                                       | P5 (23d): file seeds set their own source and trust identity (§3.4)                                         |
-| `PromptQueue.createWorkingFile` childRun arm (`:2750`), `WorkingFileManager.createSelfContainedChildRunDraft` (`:1295`)       | self-contained staging                                                                 | P5 (24c): deleted                                                                                           |
-| `WorkingFileManager.publishChildRun` non-joined branch (`:1667–1790`)                                                         | anchored self-contained file                                                           | P5 (24c): deleted; a launch without `definitionInputs` is refused                                           |
-| `WorkingFileManager.readJoinedChild` (`:1081`, `joined.selfContained` `:1100`)                                                | falls back to the own file                                                             | P5 (24c): a legacy child fails the load (read-only)                                                         |
-| `writeWorkingFileAtomicTo` (`:742`), `restoreRejectedDefinition`                                                              | a child path without `run.json` writes a self-contained file                           | P5 (24c): a child path must be joined, else `ChildRunStateMissingError`                                     |
-| `ChildRunStore.readJoined` self-contained branch (`:698`), `isInlineWrapperOf` (`:990`)                                       | returns `selfContained`, `legacy` only for inline wrappers                             | P5 (24c): every self-contained child is `legacy` (§8); `isInlineWrapperOf` deleted                          |
-| `ChildRunStore.isJoinedOrOwnFile` (`:412`) and its callers (`RunContinuationService.claimStepAtRun` `:715`, token repair)     | self-contained fallback for writers                                                    | P5 (24c): deleted; writers take `isJoined`                                                                  |
-| `ChildRunStore.readRunRuntime` (`:587`), `runExists` (`:962`), `readOwnFileOr` (`:913`)                                       | own-file reads                                                                         | kept for legacy display only (§8)                                                                           |
-| `rebuildChildChain` (`:278`)                                                                                                  | a file wrapper ends the chain (orphan)                                                 | P5 (23b): file levels rebuild from the snapshot (§4.2)                                                      |
-| `ChildDefinitionTransaction.mutate` (`:500`), `assertOnlyAddressedBodyChanged` (`:868`), `replaceWrapperChain` (`:992`)       | refuses any non-joined level; bodies are `wrapper.workflow`                            | P5 (23b): body accessor, file-root validation (§5)                                                          |
-| `ChildDefinitionTransaction` step 6, `inlineWorkflowIssues` (`:702`; `PromptFileParser.ts:431`)                               | returns early for a string `workflow`                                                  | P5 (23a/23b): validates `resolvedWorkflow.definition` (§2.6)                                                |
-| `ChildRunDirectAction`: `ownExecutionOf`, `OWN_EXECUTION_ACTIONS`, `assertChildRunActionAllowed`, `assertChildRunContinuable` | self-contained children need the own-execution brand; `selfContained` refused          | P5 (24c): brand deleted; legacy refused with its message                                                    |
-| `RunContinuationService.readContinuationTarget` (`:1021`), `assertDefinitionActionAllowed`                                    | `!joined.selfContained`                                                                | P5 (24c): legacy refused, everything else joined                                                            |
-| `mcp-server.ts` `ownExecutionOf` (`:3135`)                                                                                    | brands the attached child address                                                      | P5 (24c): plain child address (a joined own execution is already allowed)                                   |
-| `WorkflowOrchestrator` `readJoinedChild` port (`:607`)                                                                        | `trusted && !selfContained`                                                            | P5 (24c): `trusted && !legacy`                                                                              |
-| `ChildRunRowReader` "+N follow-ups" (`:375`)                                                                                  | `!joined.selfContained`                                                                | P5 (24c): `!joined.legacy`                                                                                  |
-| `ActiveDescendantScanner.readStatus`/`scanDescendants` (`:62–105`)                                                            | reads a self-contained child's own file                                                | P5 (24c): a child without `run.json` is never active (§8)                                                   |
-| `WorkflowLineageRepository.isReferencedAsPriorContext` (`:1226–1250`)                                                         | pushes self-contained child files                                                      | P5 (24c): joined only; snapshots are in the root file it already reads (§7.6)                               |
-| `RunBundleExporter.writeChildRuns` (`:672`), `RunBundleChildImporter`, `RunBundleReader` (`:78`)                              | self-contained children export and import a `RUNTIME` entry                            | P5 (24c): joined only; a legacy child is skipped with a warning                                             |
-| `RunDefinitionAnchor.anchorUnrecordedHistory` (`:603`), `WorkflowLockManager.stopInterruptedRunFile` walk                     | anchors and settles self-contained child files                                         | P5 (24c): child files skipped (legacy is display-only)                                                      |
-| `InlineProjection.resolveInlineWrapper` (`:155`), `resolveInlinePath` (`:176`), `replaceInlineWrapper` (`:193`)               | inline wrappers only; "Cannot descend into a file-backed workflow"                     | P5 (23b): body accessor (§4.1)                                                                              |
-| `InlineChainMaterializer.materializeInlineChain` (`:48`)                                                                      | inline levels only                                                                     | P5 (23b): file levels with file rules and their own reference base (§7.2)                                   |
-| `InlineProjectionService.open`/`loadSession` (`:1550`)/`loadRunSession` (`:1611`)/`isFileWorkflowStep`, `frameReadOnlyState`  | a file level loads only in run mode, read-only (`fileChild`)                           | P5 (24a): definition mode from the snapshot; run mode joined and editable (§7.1)                            |
-| `InlineTestRunLauncher.launch` (`:187`), `planTestRunPlacement` (`:303`)                                                      | inline chain only                                                                      | P5 (24a): file levels (§7.2)                                                                                |
-| `InlineEditInNewRun.locateFileChild` (`:88`)                                                                                  | a file step opens the new run with the step selected                                   | unchanged (§7.1)                                                                                            |
-| `ExecutionPreviewService.buildSubWorkflowStepPreview` (`:1052`)                                                               | a file step is one **Runs** entry, never read                                          | unchanged (§7.3)                                                                                            |
-| `WorkflowStepSanitizer.stripStepRuntime` (`:133`), `withoutInlineRuntime` (`:118`), `stripInlineDefinitionRuntime`            | strip `_runtime` only                                                                  | P5 (23a): also strip `resolvedWorkflow` at every depth (§2.6)                                               |
-| `InlineWorkflowDefinitionWalker.walkNestedDefinition` (`:97`)                                                                 | descends only into an object `workflow`                                                | P5 (23a): also into `resolvedWorkflow.definition`, as a `SNAPSHOT` boundary (§2.6)                          |
-| webview `useSubWorkflowStepCard` (`:107`), `subWorkflowDisplay.ts`, `SubWorkflowStepFields.tsx` (`:450`)                      | file steps show the path only                                                          | P5 (24b): step count and source-changed marker from the snapshot (§7.1)                                     |
-| `ParallelGroupPreflight.subWorkflowStepWorktreePlan` (`:267`)                                                                 | no plan for an unparsed file child                                                     | unchanged: the plan now always exists, from the snapshot (§3.2)                                             |
+| Site                                                                                                                                                    | Branch today                                                                           | Phase 5                                                                                                      |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `SubWorkflowStepRunner.prepareSubWorkflowLaunch` (`:785`), `parseSubWorkflowChild` (`:905`), `hasSubWorkflowChildChanged`                               | inline materializes; file resolves, parses only for a member, re-parses a changed file | P5 (23d1): reuse or read-and-record the snapshot; one seed for both kinds (§3.1); re-parse-on-change deleted |
+| `SubWorkflowStepRunner.resolveRecordedChildRun` (`:1168`)                                                                                               | `recordedRun.legacy` / `!selfContained && !trusted`                                    | P5 (24c): `legacy` / `!trusted` only                                                                         |
+| `SubWorkflowStepRunner.buildLaunchContext` (`:608`), `ancestorPathsForChild`                                                                            | file: own source and trust path, execution-frame ancestors                             | unchanged; the path is `resolvedWorkflow.sourcePath` (§3.6)                                                  |
+| `WorkflowExecutor` `joinsInlineChildren` (`:296`), `WorkflowInstance.joinsInlineChildren` (`:2032`)                                                     | false below a self-contained child                                                     | P5 (24c): deleted; every launch is joined                                                                    |
+| `SubWorkflowLaunchRequest.source` (`src/types/SubWorkflowTypes.ts:62`)                                                                                  | FILE `{ resolvedPath, parsed? }` vs INLINE `{ definition, displayName, … }`            | P5 (23d1): one shape with a required `definitionSeed` (§3.4)                                                 |
+| `SubWorkflowLauncher.startChild` (`:241`, FILE `:299`; resume `:275`)                                                                                   | `loadPromptFile` vs `loadFromMemoryOrThrow`; resume reads `!joined.selfContained`      | P5 (23d1): one load call; resume always the root revision                                                    |
+| `WorkflowInstance.loadPromptFile` child options, `childLineageOptions` childRun arm (`:2280`)                                                           | stages a self-contained child                                                          | P5 (24c): child arm deleted (top-level and Test-run loads keep the method)                                   |
+| `WorkflowInstance.loadJoinedChildLaunch` (`:2461`), `adoptInheritedParentDefinition`                                                                    | inline only: inherited source and trust identity                                       | P5 (23d1): file seeds set their own source and trust identity (§3.4)                                         |
+| `PromptQueue.createWorkingFile` childRun arm (`:2750`), `WorkingFileManager.createSelfContainedChildRunDraft` (`:1295`)                                 | self-contained staging                                                                 | P5 (24c): deleted                                                                                            |
+| `WorkingFileManager.publishChildRun` non-joined branch (`:1667–1790`)                                                                                   | anchored self-contained file                                                           | P5 (24c): deleted; a launch without `definitionInputs` is refused                                            |
+| `WorkingFileManager.readJoinedChild` (`:1081`, `joined.selfContained` `:1100`)                                                                          | falls back to the own file                                                             | P5 (24c): a legacy child fails the load (read-only)                                                          |
+| `writeWorkingFileAtomicTo` (`:742`), `restoreRejectedDefinition`                                                                                        | a child path without `run.json` writes a self-contained file                           | P5 (24c): a child path must be joined, else `ChildRunStateMissingError`                                      |
+| `ChildRunStore.readJoined` self-contained branch (`:698`), `isInlineWrapperOf` (`:990`)                                                                 | returns `selfContained`, `legacy` only for inline wrappers                             | P5 (24c): every self-contained child is `legacy` (§8); `isInlineWrapperOf` deleted                           |
+| `ChildRunStore.isJoinedOrOwnFile` (`:412`) and its callers (`RunContinuationService.claimStepAtRun` `:715`, `OutputHistoryManager` token-totals repair) | self-contained fallback for writers                                                    | P5 (24c): deleted; writers take `isJoined`                                                                   |
+| `ChildRunStore.readRunRuntime` (`:587`), `runExists` (`:962`), `readOwnFileOr` (`:913`)                                                                 | own-file reads                                                                         | kept for legacy display only (§8)                                                                            |
+| `ChildRunStore.settledState`                                                                                                                            | `trusted && !selfContained` selects positional state                                   | P5 (24c): use trusted joined state; legacy remains display-only                                              |
+| `WorkflowInstance` direct continuation (`:3507`)                                                                                                        | falls back to the addressed own file if no joined state path exists                    | P5 (24c): refuse legacy continuation, remove own-file fallback                                               |
+| `ChildRunStateFile.runWriteLockPath`, `joinedChildStatePathForWrite`                                                                                    | fall back to the own working file when no joined state exists                          | P5 (24c): remove child own-file write fallbacks                                                              |
+| `OutputHistoryManager` token-totals repair                                                                                                              | `isJoinedOrOwnFile` admits own-file repair                                             | P5 (24c): repair joined children only                                                                        |
+| `InlineProjectionResolution.stepKindToken`                                                                                                              | identifies file steps by their path for projection resolution                          | P5 (24a): account for snapshot-backed file frames                                                            |
+| `rebuildChildChain` (`:278`)                                                                                                                            | a file wrapper ends the chain (orphan)                                                 | P5 (23b2): file levels rebuild from the snapshot (§4.2)                                                      |
+| `ChildDefinitionTransaction.mutate` (`:500`), `assertOnlyAddressedBodyChanged` (`:868`), `replaceWrapperChain` (`:992`)                                 | refuses any non-joined level; bodies are `wrapper.workflow`                            | P5 (23b1/23b2): body accessor, file-root validation (§5)                                                     |
+| `ChildDefinitionTransaction` step 6, `inlineWorkflowIssues` (`:702`; `PromptFileParser.ts:431`)                                                         | returns early for a string `workflow`                                                  | P5 (23a/23b2): validates `resolvedWorkflow.definition` (§2.6)                                                |
+| `ChildRunDirectAction`: `ownExecutionOf`, `OWN_EXECUTION_ACTIONS`, `assertChildRunActionAllowed`, `assertChildRunContinuable`                           | self-contained children need the own-execution brand; `selfContained` refused          | P5 (24c): brand deleted; legacy refused with its message                                                     |
+| `RunContinuationService.readContinuationTarget` (`:1021`), `assertDefinitionActionAllowed`                                                              | `!joined.selfContained`                                                                | P5 (24c): legacy refused, everything else joined                                                             |
+| `mcp-server.ts` `ownExecutionOf` (`:3135`)                                                                                                              | brands the attached child address                                                      | P5 (24c): plain child address (a joined own execution is already allowed)                                    |
+| `WorkflowOrchestrator` `readJoinedChild` port (`:607`)                                                                                                  | `trusted && !selfContained`                                                            | P5 (24c): `trusted && !legacy`                                                                               |
+| `ChildRunRowReader` "+N follow-ups" (`:375`)                                                                                                            | `!joined.selfContained`                                                                | P5 (24c): `!joined.legacy`                                                                                   |
+| `ActiveDescendantScanner.readStatus`/`scanDescendants` (`:62–105`)                                                                                      | reads a self-contained child's own file                                                | P5 (24c): a child without `run.json` is never active (§8)                                                    |
+| `WorkflowLineageRepository.isReferencedAsPriorContext` (`:1226–1250`)                                                                                   | pushes self-contained child files                                                      | P5 (24c): joined only; snapshots are in the root file it already reads (§7.6)                                |
+| `RunBundleExporter.writeChildRuns` (`:672`), `RunBundleChildImporter`, `RunBundleReader` (`:78`)                                                        | self-contained children export and import a `RUNTIME` entry                            | P5 (24c): joined only; a legacy child is skipped with a warning                                              |
+| `RunDefinitionAnchor.anchorUnrecordedHistory` (`:603`), `WorkflowLockManager.stopInterruptedRunFile` walk                                               | anchors and settles self-contained child files                                         | P5 (24c): child files skipped (legacy is display-only)                                                       |
+| `InlineProjection.resolveInlineWrapper` (`:155`), `resolveInlinePath` (`:176`), `replaceInlineWrapper` (`:193`)                                         | inline wrappers only; "Cannot descend into a file-backed workflow"                     | P5 (23b1): body accessor (§4.1)                                                                              |
+| `InlineChainMaterializer.materializeInlineChain` (`:48`)                                                                                                | inline levels only                                                                     | P5 (24a): file levels with file rules and their own reference base (§7.2)                                    |
+| `InlineProjectionService.open`/`loadSession` (`:1550`)/`loadRunSession` (`:1611`)/`isFileWorkflowStep`, `frameReadOnlyState`                            | a file level loads only in run mode, read-only (`fileChild`)                           | P5 (24a): definition mode from the snapshot; run mode joined and editable (§7.1)                             |
+| `InlineTestRunLauncher.launch` (`:187`), `planTestRunPlacement` (`:303`)                                                                                | inline chain only                                                                      | P5 (24a): file levels (§7.2)                                                                                 |
+| `InlineEditInNewRun.locateFileChild` (`:88`)                                                                                                            | a file step opens the new run with the step selected                                   | unchanged (§7.1)                                                                                             |
+| `ExecutionPreviewService.buildSubWorkflowStepPreview` (`:1052`)                                                                                         | a file step is one **Runs** entry, never read                                          | unchanged (§7.3)                                                                                             |
+| `WorkflowStepSanitizer.stripStepRuntime` (`:133`), `withoutInlineRuntime` (`:118`), `stripInlineDefinitionRuntime`                                      | strip `_runtime` only                                                                  | P5 (23a): also strip `resolvedWorkflow` at every depth (§2.6)                                                |
+| `InlineWorkflowDefinitionWalker.walkNestedDefinition` (`:97`)                                                                                           | descends only into an object `workflow`                                                | P5 (23a): also into `resolvedWorkflow.definition`, as an opt-in `SNAPSHOT` boundary (§2.6)                   |
+| webview `useSubWorkflowStepCard` (`:107`), `subWorkflowDisplay.ts`, `SubWorkflowStepFields.tsx` (`:450`)                                                | file steps show the path only                                                          | P5 (24b): step count and source-changed marker from the snapshot (§7.1)                                      |
+| `ParallelGroupPreflight.subWorkflowStepWorktreePlan` (`:267`)                                                                                           | no plan for an unparsed file child                                                     | P5 (23d1): remove `source.parsed`; plan from the preflight snapshot (§3.2)                                   |
 
 ### 1.3 Findings
 
@@ -172,7 +177,7 @@ An inline child, by contrast, is built by `buildChildLaunch`
 - **Contradiction: "Re-run and New Run (Don't Start) of the parent carry it."** "The model" item 1
   says this of child follow-ups in general; "File children" says `seedNewRun` strips the snapshot
   "so every new parent run reads the file again". Both cannot hold for a file child. The
-  file-children section wins: a file child's follow-ups are run-local (§2.5, §11 Q2).
+  file-children section wins: a file child's follow-ups are run-local (§2.5, §11 PQ2).
 
 ## 2. The snapshot
 
@@ -242,7 +247,7 @@ Alternatives, rejected:
 `src/utils/RunDefinitionAnchor.ts:193–232`) drops a top-level step's `_runtime` except its
 `stepId`, so a snapshot under `_runtime` would be unanchored, and `PromptQueue.mergeDiskSteps`
 takes `_runtime` from memory, so the next runtime flush of a queue that never adopted it would
-erase it. As a sibling key it is anchored like any definition field and a flush takes it from disk.
+erase it. As a sibling key it is anchored like any definition field. Ordinary merged flushes take disk definitions; since 22-fix1, even a `skipMerge` runtime/property flush merges them when the queue revision lags disk. A checked definition mutation instead rejects a stale base. The recorder relies on this revision-aware merge, including in the CLI without a registry, not on every flush unconditionally reading definitions from disk.
 
 ### 2.3 Stored form (**Decision**)
 
@@ -327,7 +332,7 @@ gets its own snapshot even when two members name the same file.
 **Behaviour change from today (phases 2–4):** a rewind ("continue from step N" to or before the
 wrapper) relaunches from the recorded snapshot, where today it re-reads the file. A user who fixed
 the file and rewinds gets the old definition; the source-changed notice (§6) says so and points at
-**Re-run** (or **Sync with file**, if Q1 brings it into phase 5).
+**Re-run** (or **Sync with file**, when Sync with file supports file children (PQ1)).
 
 ### 2.6 Run-file only
 
@@ -343,16 +348,25 @@ become unreasonable through the extra recursion, 23a falls back to
 description.
 
 **The walker.** `INLINE_BOUNDARY_KINDS` (`src/utils/InlineWorkflowDefinitionWalker.ts`) gains
-`SNAPSHOT`: `walkNestedDefinition` visits `resolvedWorkflow.definition` of a workflow step whose
-`workflow` is a string, as a definition boundary of that kind, then walks it like any definition.
-Visitors that care tell it apart: the parser applies file-root rules there, the id fill treats it as
-a namespace, and the strip and allow-list visitors remove `resolvedWorkflow` at the step boundary
-before the walk reaches it.
+`SNAPSHOT`. Descent into `resolvedWorkflow.definition` is explicitly opt-in per caller; a
+snapshot is a separate file reference base. The walker’s own `stripInlineDefinitionRuntime`
+removes the snapshot at its wrapper and need not enter the discarded body.
+
+| Walker caller                                                                                       | Descend into `SNAPSHOT`?                                                                                         |
+| --------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `InlineIdentity`                                                                                    | Yes: fill and read stable ids in each snapshot namespace.                                                        |
+| `PromptFileParser`                                                                                  | Yes in run-file validation, using file-root rules; authored validation refuses the wrapper field before descent. |
+| `WorkflowStepSanitizer` and walker `stripInlineDefinitionRuntime` (also used by `InlineProjection`) | No: strip the entire snapshot at the wrapper, including nested content.                                          |
+| `WorkflowStepPathRebaser`                                                                           | No: never rebase snapshot paths against the parent directory.                                                    |
+| `WorkflowBundleAnalyzer`                                                                            | No: never collect snapshot `@` references against the parent directory.                                          |
+
+New callers choose explicitly too; tests pin each choice, including a nested snapshot with relative
+paths and references. The walker visits snapshot boundaries only when requested.
 
 **Validation.**
 
 - `inlineForbiddenKeyIssues` refuses `resolvedWorkflow` at any depth unless `runFile` is set,
-  with "`resolvedWorkflow` is written by ctrlyoke in run files only". Every authored input
+  with "`resolvedWorkflow` is written by ctrlyoke in run files only". Check the wrapper’s own field before the existing early return for a string `workflow`; test a top-level file step in an authored file and through MCP `append_step`. Every authored input
   (file loads, MCP `append_step`/`edit_step` arguments, queueing a workflow, the step editor's
   authored checks) stays strict, so an authored file cannot carry a snapshot.
 - In run-file mode it validates a `SNAPSHOT` boundary like an inline definition root, with
@@ -482,8 +496,7 @@ export class ChildSnapshotRecorder {
 - **Write:** through the anchored writer with `definitionRevision + 1`, the root `_runtime` and
   every step's `_runtime` copied from the disk read (as the transaction does).
 - **Nudges:** the transaction's commit listeners (`ChildDefinitionTransaction.onDidCommit`), so a
-  live joined parent child adopts the change (`mergeStepsFromDisk`) at once; a live root adopts it
-  on its next runtime flush, which takes disk definitions (the phase 4 probe).
+  live joined parent child adopts the change (`mergeStepsFromDisk`) at once. Widen the commit event address from `ChildRunAddress` to `RunAddress` so a root parent can be signalled too; existing listeners filter child addresses as needed. This reuses the established notification path. A root flush preserves the record via the revision-aware merge in 22-fix1, independent of a nudge or registry; a stale checked edit is refused.
 
 Why a separate write and not the dispatching queue's own mutation: the wrapper is the running
 step, which `assertEditableDuringExecution` refuses, and for a joined parent the definition is not
@@ -514,7 +527,7 @@ launchContext, parentRun, … }` for both kinds (its `promptFile` argument is un
   root revision.
 - `WorkflowInstance.loadJoinedChildLaunch` for a file seed calls `setSourceDefinition(sourcePath,
 sourcePath)` (its own source and trust identity) instead of keeping the inherited parent
-  definition, then `buildChildLaunch` as today. A restored child takes both from its recorded
+  definition, then `buildChildLaunch` as today. Today the loader receives `inheritedParentDefinition?.sourceDefinitionPath` and `currentPromptFile.filePath` is `displayName`; for a file seed pass `sourcePath` to the loader, set `currentPromptFile.filePath` to it, and set `this.filePath` to it. A restored child takes both from its recorded
   launch context, unchanged (`WorkflowInstance.ts:7816`).
 - `promoteChildRun` is unchanged: it rebuilds from the root file under the root file lock, finds
   the snapshot through the body accessor, and adopts the root's build if it differs. A launch whose
@@ -587,7 +600,7 @@ file-backed workflow"), `materializeInlineChain`, `InlineProjectionService.loadS
 
 ### 4.2 `rebuildChildChain`
 
-At each level, the wrapper is found as today; then:
+At level k, the wrapper is found in level k−1’s built definition. 23b1 must carry `resolvedWorkflow` through the fixed copy list of `buildSubWorkflowStepFromSource` in `WorkflowRootNormalization.ts`; otherwise a nested file wrapper loses its snapshot before this lookup. Carrying it preserves the existing lookup and normalized definition for all consumers. At each level:
 
 - inline wrapper + inline record → build as today;
 - file wrapper with a snapshot + file record whose `sourcePath` and `sourceHash` equal the
@@ -625,7 +638,7 @@ export interface ChildDefinitionInputs {
 }
 ```
 
-`buildChildDefinition(wrapper, inputs, options)` for a file record:
+`buildSubWorkflowStepFromSource` carries `resolvedWorkflow` in 23b1 for both inline and file builds, so nested wrappers survive normalization (§4.2). `buildChildDefinition(wrapper, inputs, options)` for a file record:
 
 1. `readInlineIdentities(snapshot.definition)`, `normalizeInlineWorkflowDefinition`,
    `applyInlineIdentities` (as inline);
@@ -642,8 +655,8 @@ are optional, and sub-workflows are unreleased.
 
 ### 4.4 Proof obligations (built == what today's loader loads)
 
-The switch (23d) replaces `loadPromptFile` for children, so the snapshot path must load what the
-file path loads today. A **shadow test** in 23b, kept as a unit suite after 23d: for every file
+The switch (23d1) replaces `loadPromptFile` for children, so the snapshot path must load what the
+file path loads today. A **shadow test** in 23b1, kept as a unit suite after 23d1: for every file
 fixture the two integration suites launch as a child (and the `src/test/fixtures` workflow
 corpus), compare `buildChildDefinition` over `snapshotDefinitionOf(parse(file))` with today's
 `parsePromptFile` → `prepareParsedWorkflow` → `withPositionalStepIds` result plus the same settings
@@ -667,7 +680,7 @@ timeline snapshot records, since `buildDefinitionSnapshot` strips it (§2.6). So
 - a follow-up inside an **inline** grandchild still moves it, as in phase 4: its body is part of the
   child's snapshot content.
 
-Root and child timeline snapshots never carry snapshot content, which keeps them small; a file
+The built definition must first retain nested snapshots through the 23b1 normalization carry (§4.2); only this hash and timeline serialization strip them. Root and child timeline snapshots never carry snapshot content, which keeps them small; a file
 child's own definition is in its own `initialDefinition` and revision snapshots.
 
 ## 5. Mutations: the transaction on file levels
@@ -700,7 +713,7 @@ of it (§3.3). Nothing about a file child adds a file to lock: its definition is
    `withWrapperBody`; `replaceWrapperChain` descends through file bodies. `run.json`, the timeline
    and the nudges follow as today.
 
-**Settings stay refused (Q3).** The transforms change only steps, groups and `finalStep`; the root
+**Settings stay refused (phase 4 Q3).** The transforms change only steps, groups and `finalStep`; the root
 keys of a file child's body, `trustedExternalRoots` included, never change through a run-mode
 frame, CLI or MCP. That is what keeps a file child's trust approvals (keyed by its file's identity,
 `ExternalRootsTrustStore`) meaning what the file asked for.
@@ -732,7 +745,7 @@ what is still refused: Re-run of a child, a rewind inside a child (Q4), settings
   the file is unchanged, only the copy notice of §7.1 shows.
 - **No re-read within a run** (§2.5). **Re-run** and **New Run (Don't Start)** re-read by
   construction (seeding strips the snapshot). Whether a **Sync with file** for an unstarted file
-  wrapper lands in phase 5 is Q1.
+  wrapper is deferred to Sync with file (PQ1).
 - **CLI and MCP do not report it** (as "+N follow-ups", Q10 of phase 4): the dashboard is where a
   user decides whether to re-run. `history show --child` shows the child's definition, which is the
   snapshot.
@@ -765,7 +778,7 @@ what is still refused: Re-run of a child, a rewind inside a child (Q4), settings
   steps") once one exists, counted like an inline body's (`InlineWorkflowSummary`), plus the
   source-changed marker. A file wrapper without a snapshot shows the path, as today.
 - **Edit in a new run** on a file frame is unchanged (phase 3 §2.6): the new run is seeded without
-  snapshots, so it opens with the file step selected and **Open file** (Q4 asks whether to pre-read).
+  snapshots, so it opens with the file step selected and **Open file** (PQ4: no pre-read).
 - **The properties panel** of a run-mode file frame is read-only (Q3), and of a definition-mode one
   editable except `trustedExternalRoots` (§5).
 
@@ -782,7 +795,7 @@ sourcePath, trustIdentityPath: sourcePath, sourceCheckoutRoot }` (§3.6 mapping 
   checkout (D4a), as an inline one does.
 - **Nested snapshots are kept.** A Test run's definition carries the snapshots its body holds for
   nested file wrappers, so it tests what this run's path would run (a follow-up in a file grandchild
-  included). The Test-run memory load is already in run-file mode.
+  included). The Test-run memory load is already in run-file mode. This depends on 23b1 carrying nested snapshots through `buildSubWorkflowStepFromSource`; test a depth-2 inline → file chain as well as a nested file follow-up.
 - **No snapshot, no Test run.** A file frame cannot open without one (§7.1). The docs' "A child that
   runs a workflow file has no Test run: open that file to run it on its own" becomes "…has a Test
   run once its parent run has read the file".
@@ -794,7 +807,7 @@ Unchanged. A file step stays one **Runs** _file_ entry whether or not the run ho
 the file is not read. The child resolves its harness, model and settings defaults at its own
 launch, so a preview of its steps would show values the child may not use; the snapshot itself is
 visible in the child's own view. Expanding a snapshot-backed entry like an inline one is possible
-later (the file-rules builder exists after 23b) but nothing asks for it. The spec's "Dry Run
+later (the file-rules builder exists after 23b1) but nothing asks for it. The spec's "Dry Run
 before launch still reads the file" is wrong today and stays wrong (§13).
 
 ### 7.4 CLI
@@ -802,13 +815,13 @@ before launch still reads the file" is wrong today and stays wrong (§13).
 - **No new addressing.** `--run <ref> --child <segment>[/…][#n]` already reaches any child, file
   children and the children below them included. `history show/steps --child` already read through
   `ChildRunStore`.
-- **Refusals lift** with the switch (23d), because a file child is then a trusted joined child:
+- **Refusals lift** with the switch (23d1), because a file child is then a trusted joined child:
   `append --child` (always continues), `continue --child`, `step edit|remove|reorder --child`.
   `rerun --child` stays refused. The docs' "File children, children below a file child, and legacy
   inline children recorded before joined storage remain refused" becomes "Legacy children recorded
   before joined storage remain refused".
 - JSON envelopes unchanged (`child` is already there). `history steps`/`show` and `run --json` must
-  not serialize `resolvedWorkflow` for a parent's file step; 23d adds a test that pins it (and strips
+  not serialize `resolvedWorkflow` for a parent's file step; 23d2 adds a test that pins it (and strips
   it at the step formatter if one leaks).
 
 ### 7.5 MCP and `CTRLYOKE_WORKING_FILE`
@@ -822,7 +835,7 @@ before launch still reads the file" is wrong today and stays wrong (§13).
 - **Descendants:** `append_step`, `edit_step`, `remove_step` and `reorder_steps` with `run: {
 workflowKey, runRef, child }` now reach file children under the same lane rule. No schema change.
 - `workflow_status` and `read_output` of a parent report a file step's path, never its snapshot;
-  23d pins it with a test.
+  23d2 pins it with a test.
 
 ### 7.6 Bundles, trash, retention, scanners
 
@@ -844,7 +857,7 @@ workflowKey, runRef, child }` now reach file children under the same lane rule. 
 
 ## 8. Self-contained children on disk (**Decision**)
 
-After 23d nothing writes a self-contained child. Children written by phases 2–4 that are
+After 23d1 nothing writes a self-contained child. Children written by phases 2–4 that are
 self-contained (file children, anything below one, and the phase 2–3 inline children phase 4 already
 calls legacy) are development data.
 
@@ -868,7 +881,7 @@ deliberately (§7.6) rather than by whatever each reader does with an unreadable
 migrate: a self-contained copy may differ from its file (its own agent's MCP edits changed only the
 copy), and there is no snapshot of what it was read from.
 
-**Invariant.** In 23d the `expectNoJoinedChildren(…)` opt-outs that cite a workflow-file child
+**Invariant.** In 23d1 the `expectNoJoinedChildren(…)` opt-outs that cite a workflow-file child
 (about 50 of the 82 in `subWorkflowHost.integration.test.ts`, and those in
 `cli-subworkflow.integration.test.ts`) go, so `assertJoinedChildrenHaveNoCopy` checks file children
 too; the rest stay only for scenarios that launch no child. In 24c it becomes
@@ -947,8 +960,8 @@ D10 cycles, D11 variables) that this note cites.
 
 - **Root run-file size and write amplification.** Each file child adds its definition to the root,
   which every root runtime flush rewrites and hashes. Workflow files are typically a few KB; a group
-  of 20 members of a 50 KB file adds 1 MB. Phase 4 already put inline bodies there. 23d measures a
-  large fixture (flush time before and after) and the note's Q5 asks whether to cap.
+  of 20 members of a 50 KB file adds 1 MB. Phase 4 already put inline bodies there. 23d2 measures a
+  large fixture (flush time before and after) and PQ5 decides no cap; 23d2 warns above 256 KB per snapshot.
 - **Root revision churn.** Each record bumps the root revision, so a root definition edit in flight
   is refused and resynced, as for an MCP append, and the root timeline commits one more (unchanged)
   snapshot per file launch. Batching per group bounds it.
@@ -960,54 +973,44 @@ D10 cycles, D11 variables) that this note cites.
   section in 24d.
 - **Users expect file follow-ups to persist.** They do not survive Re-run (PD4, spec). The copy
   notice (§7.1) and the docs say so plainly.
-- **A rewind no longer re-reads the file** (§2.5). The notice says so; Q1 decides the remedy.
+- **A rewind no longer re-reads the file** (§2.5). The notice says so; PQ1 defers reload to Sync with file.
 - **Cousins** share nested bodies, now nested snapshots too (round 20 gap), unchanged.
 - **Webview payload.** The parent's run view carries every snapshot. Inline bodies are already sent;
   if it matters, the run view publisher can replace `resolvedWorkflow.definition` with a summary for
   the parent (the frame session is built host-side anyway).
-- **The fallback.** If the shadow test cannot pass without per-field exceptions, stop before 23d and
+- **The fallback.** If the shadow test cannot pass without per-field exceptions, stop before 23d1 and
   keep `loadPromptFile` for file children with the snapshot recorded beside it; only follow-ups would
   then need the self-contained arm. Not expected: the conversion is the Save path users rely on.
 
-## 11. Open questions for Nathan
+## 11. Phase 5 questions, decided
 
-- **Q1. Re-reading a file within a run.** Recommended: never automatically (PD4). Should phase 5 add
-  a **Reload from file** for a file wrapper that has a snapshot but has not started in its run
-  (after a rewind, or a member that never started), or leave it to **Sync with file**
-  (`SYNC_WITH_FILE_PLAN.md`, whose rules already say "the draft, or an unstarted run")?
-  Recommendation: leave it to Sync with file and have that plan name file children; the notice
-  (§6) points at Re-run meanwhile.
-- **Q2. File follow-ups are run-local.** Confirm that "The model" item 1's "Re-run and New Run
-  (Don't Start) of the parent carry it" means inline children only (the spec's File children section
-  says the snapshot is stripped). And: should a file frame offer **Save as workflow file…** (write the
-  snapshot to a new file, never the source) so follow-ups can be kept? Recommendation: not in phase
-  5; the copy notice covers it, and Save As of the child can follow.
-- **Q3. Legacy development data.** PD16 keeps the display shim until phase 6. Drop it now instead
-  (any self-contained child reads as `RUN_DELETED` immediately)? Recommendation: keep; it is one
-  branch and avoids per-reader surprises in the developer's history.
-- **Q4. Edit in a new run on a file child.** Keep phase 3's behaviour (open the new run with the step
-  selected and **Open file**), or pre-read the file into the new run so the child is editable before
-  it starts (which moves the read from launch to seeding)? Recommendation: keep.
-- **Q5. Size.** Accept snapshots in the root run file without a cap (recommended, measured in 23d),
-  or refuse a file child above a size, or store large snapshots elsewhere (which reintroduces a
-  second definition home, §2.2)?
+The spec's round 21 review decided these; Nathan may overrule. `PQ` distinguishes them from
+phase 4's Q-numbers.
+
+- **PQ1. Reload:** no reload within a run in phase 5. Add file children to `SYNC_WITH_FILE_PLAN.md`;
+  the source-changed notice points to Re-run meanwhile.
+- **PQ2. Follow-ups:** file follow-ups are run-local; Re-run reads the file again. No **Save as
+  workflow file…** in phase 5.
+- **PQ3. Legacy:** retain phase 2–4 self-contained children as read-only display until phase 6.
+- **PQ4. Edit in a new run:** retain phase 3's selected step and **Open file**, without pre-reading.
+- **PQ5. Size:** no cap; 23d2 measures flush cost and logs a warning above 256 KB per snapshot.
 
 ## 12. Step breakdown
 
 Each step is one session and leaves `npm test` green; docs land with the step that changes what
-users see. Round 22 is the review of this note (deciding §11), the phase 4 requirement audit and
-moving the phase 2–4 notes to `dev/implemented/`; implementation starts in round 23. **Fit** names
+users see. Round 22 applies the review and starts 23a; rounds 23–25 follow the spec forecast. Each step relies on the preceding steps unless stated otherwise. **Fit** names
 the harness that suits the step (round 5 and 8 lessons: broad and cross-module work to claude-cli,
 narrow and file-bounded work to codex).
 
-**Round 23: the snapshot, the builder, the recorder, the switch**
+### Round 22: snapshot shape
 
 1. **23a. Snapshot shape, schema, validation, strip and carry** (behaviour-neutral: nothing records
    a snapshot yet). Fit: claude-cli.
    - `ResolvedWorkflowSnapshot`, `ResolvedWorkflowDefinition`, `SubWorkflowStep.resolvedWorkflow`
      (`src/types/CtrlYokeTypes.ts`); `RESOLVED_WORKFLOW_SOURCE_STATES` (`DashboardConstants.ts`).
+   - Relies on 22-fix1 for later recorder safety; no snapshot is recorded in this step.
    - Schema (§2.6) and `npm run schema:update`.
-   - Walker `SNAPSHOT` boundary (`InlineWorkflowDefinitionWalker.ts`); `withInlineIdentities` fills
+   - Walker opt-in `SNAPSHOT` boundary and per-caller choices (§2.6; `InlineWorkflowDefinitionWalker.ts`, `WorkflowStepPathRebaser.ts`, `WorkflowBundleAnalyzer.ts`, parser and sanitizer); `withInlineIdentities` fills
      inside snapshots (`InlineIdentity.ts`).
    - `PromptFileParser.inlineForbiddenKeyIssues`/`inlineWorkflowIssues`: authored refusal,
      run-file acceptance with file-root rules, snapshot validation.
@@ -1017,7 +1020,7 @@ narrow and file-bounded work to codex).
      the carry wired into `PromptQueue` step replacement, RCS `transformEdit`/`transformUndoRedo`
      and `commitInlineWrapper` (which now keeps ids).
    - Tests: each exit in §2.6 strips (Save, Save As, `seedNewRun`, Extract with a nested snapshot,
-     timeline snapshot, clipboard, bundle `DEFINITION`); an authored file, MCP `edit_step` and a
+     timeline snapshot, clipboard, bundle `DEFINITION`); a top-level file step in an authored file and MCP `append_step`, MCP `edit_step` and a
      queued workflow carrying `resolvedWorkflow` are refused; a run file with a snapshot validates,
      one with a snapshot on an inline wrapper or with a forbidden root key does not; an outside edit
      of a nested snapshot is `CHANGED_OUTSIDE`; the carry keeps a snapshot across a rename and an
@@ -1026,39 +1029,51 @@ narrow and file-bounded work to codex).
      single-step file.
    - Docs: none (generated reference pages follow from `schema:update`).
    - Must not touch: the launch path, `ChildRunStore`, the transaction, the dashboard.
-2. **23b. Body accessor, file builder, chain rebuild, transaction file arm** (behaviour-neutral:
-   proved on synthetic trees). Fit: claude-cli.
+
+### Round 23: snapshot plumbing
+
+2. **23b1. Body accessor and file builder** (behaviour-neutral). Fit: claude-cli. Relies on 23a.
    - `wrapperBodyOf`/`withWrapperBody` (`InlineProjection.ts`) and their use in
      `resolveInlineWrapper`, `resolveInlinePath`, `replaceInlineWrapper`.
    - `ChildDefinitionInputs.source`/`snapshot`, optional `inherited`; `ChildDefinitionSeed.source`
      (`SubWorkflowTypes.ts`); `buildChildDefinition`'s file branch, `buildChildLaunch` for a file
      seed (`ChildDefinitionBuilder.ts`, `ChildRunStore.ts`).
+   - Carry `resolvedWorkflow` through `buildSubWorkflowStepFromSource` (§4.2–§4.3).
+   - Tests: the §4.4 shadow suite and file builder unit cases, including depth-2 inline → file
+     normalization retaining the nested snapshot.
+   - Docs: none (behaviour-neutral).
+   - Must not touch: launch, chain rebuild, transaction, dashboard.
+3. **23b2. Chain rebuild and transaction file arm** (synthetic trees). Fit: claude-cli. Relies on 23a and 23b1.
    - `rebuildChildChain` file levels and the orphan rule (§4.2); `replaceWrapperChain`,
      `assertOnlyAddressedBodyChanged`, `joinedViewOf` through the accessor; step 6 validation
      (`ChildDefinitionTransaction.ts`).
-   - `materializeInlineChain` file levels with the reference base (`InlineChainMaterializer.ts`).
    - `timelineDefinitionHashOf` in `childRunStateOf` (`ChildRunStateFile.ts`) (§4.5).
    - `childRunTree.ts` (test helper) writes a root whose wrapper holds a snapshot and a joined file
      child with a file launch record.
-   - Tests: §4.4's shadow suite and unit cases; a follow-up, edit, reorder and undo through a
+   - Tests: a follow-up, edit, reorder and undo through a
      synthetic joined file child (root idle and running) land in the snapshot and refuse an
      executed-step change, a `sourcePath` change and a `trustedExternalRoots` change; depth 3
      alternating file/inline/file; an attempt whose snapshot was replaced reads orphaned; a
      grandchild snapshot record leaves the child's `timelineRevision` alone while an inline
      grandchild follow-up moves it.
+   - Docs: none (behaviour-neutral).
    - Must not touch: `SubWorkflowStepRunner`, `SubWorkflowLauncher`, `WorkflowInstance`, the
      dashboard host and webview.
-3. **23c. The recorder** (no production caller yet). Fit: codex (a new module with a bounded API).
+4. **23c. The recorder** (no production caller yet). Fit: codex (a new module with a bounded API). Relies on 22-fix1, 23a, 23b1 and 23b2.
    - `src/core/orchestration/ChildSnapshotRecorder.ts` (§3.3): locks, verified read, chain rebuild
-     for a child parent, `assertOnlySnapshotsAdded`, anchored write, commit listeners.
-   - Tests: root idle; root running in a live `PromptQueue` (its next flush keeps the snapshot, a root
+     for a child parent, `assertOnlySnapshotsAdded`, anchored write, commit listeners; widen the commit event address to `RunAddress` (§3.3).
+   - Tests: root idle; root running in a live `PromptQueue` (record, then a token-totals `skipMerge` flush keeps the snapshot, a root
      edit at the old revision is refused and resynced, as the phase 4 probe); a joined parent child
      running (its live queue adopts it; its `run.json` `timelineRevision` does not move); two
      records racing (first writer wins); a batch of three members in one write; a changed
      `workflowRef` refused; an untrusted root refused; lock order under contention with a
      concurrent `ChildDefinitionTransaction.mutate`.
+   - Docs: none (no production caller).
    - Must not touch: anything that launches.
-4. **23d. One launch path (the switch).** Fit: claude-cli.
+
+### Round 24: the switch
+
+5. **23d1. One launch path and integration flips.** Fit: claude-cli. Relies on 23a, 23b1, 23b2 and 23c; the switch and flips land together.
    - `SubWorkflowStepRunner`: §3.1 for sequential file steps, §3.2 for group preflight (one batched
      record), deletion of `parseSubWorkflowChild`'s re-read, `hasSubWorkflowChildChanged` and
      `ParsedSubWorkflowFile`; the parser's content entry point if missing (`PromptFileParser.ts`).
@@ -1071,23 +1086,28 @@ narrow and file-bounded work to codex).
      `expectNoJoinedChildren("its child is a workflow file")` opt-outs are removed, and every test
      that asserted a refusal for a file child (CLI `--child`, MCP own-execution edits of a copy)
      flips to the joined behaviour.
+   - Docs: none yet; 23d2 follows with the user-facing documentation.
+   - Must not touch: the dashboard host and webview, the legacy branch and dead self-contained code.
+6. **23d2. Behaviour tests, measurement and docs.** Fit: codex. Relies on 23d1.
+   - Add the per-snapshot size warning to the recorder (`ChildSnapshotRecorder.ts`).
    - New tests: `--var` reaches a file child; a file child's relative script, `@` reference and
      nested `workflow:` path resolve against `sourcePath`'s directory; its own `trustedExternalRoots`
      apply; a cycle through a reused snapshot is refused; a group member admitted after its file
      changed runs the preflight copy; a rewind relaunches from the snapshot (follow-up included); a
      `finalStep` file child's pass 2 runs pass 1's appended step (Q5); Re-run reads the edited file;
      `history steps --json`, `workflow_status` and `read_output` carry no `resolvedWorkflow`; a large
-     snapshot's flush cost is measured and logged in the commit message.
+     snapshot's flush cost is measured and logged in the commit message; log a warning above 256 KB per snapshot (no cap, PQ5).
    - Docs: `docs/cli/ctrlyoke.md` and `docs/workflows/sub-workflow-steps.md` "Continuing a child run
      directly" (file children no longer refused), `docs/workflows/hooks.md:126`,
-     `docs/cli/ctrlyoke-mcp.md:11`, `:35` (`CTRLYOKE_WORKING_FILE`), `docs/reference/mcp-tools.md` if
+     `docs/cli/ctrlyoke-mcp.md:11`, `:35` (`CTRLYOKE_WORKING_FILE`), `SYNC_WITH_FILE_PLAN.md` (include file children, PQ1), `docs/reference/mcp-tools.md` if
      it names the refusal.
    - Must not touch: the dashboard host and webview (file frames stay read-only until 24a), the
      legacy branch and the dead self-contained code (24c).
 
-**Round 24: dashboard, cleanup, docs**
+### Round 25: dashboard, cleanup, docs
 
-1. **24a. Dashboard host.** Fit: claude-cli.
+1. **24a. Dashboard host.** Fit: claude-cli. Relies on 23d1 and 23d2.
+   - `materializeInlineChain` file levels with their reference base (`InlineChainMaterializer.ts`); update `InlineProjectionResolution.stepKindToken`.
    - `InlineProjectionService`: `loadSession` through the accessor (definition mode on a snapshot),
      joined sessions for file levels in `open`, `frameReadOnlyState` and the definition-mode commit
      for file bodies (with the `trustedExternalRoots` refusal), `fileChild` meaning, reworded
@@ -1101,8 +1121,9 @@ narrow and file-bounded work to codex).
      source states `UNCHANGED`/`CHANGED`/`MISSING` and the cache; Test run of a file frame (file
      rules, reference base, nested snapshot kept) and its placement; a file wrapper without a
      snapshot still refuses to open.
+   - Docs: none (webview documentation lands in 24b).
    - Must not touch: the webview, the legacy branch.
-2. **24b. Webview.** Fit: codex or claude-cli (bounded to `src/ui/webview-react/`).
+2. **24b. Webview.** Relies on 24a. Fit: codex or claude-cli (bounded to `src/ui/webview-react/`).
    - Copy notice and source-changed banner on file frames (`InlineProjectionBanners`), the file
      variant of `PARENT_CONTINUED_NOTE`, step count and marker on the wrapper row and summary card
      (`useSubWorkflowStepCard`, `subWorkflowDisplay.ts`, `InlineWorkflowSummaryCard`), Test run
@@ -1111,7 +1132,7 @@ narrow and file-bounded work to codex).
    - Docs: `docs/workflows/sub-workflow-steps.md` (following up a file child, its copy, the notice,
      Test run of a file child, "Editing after a run"), `docs/guide/dashboard.md`.
    - Must not touch: host code.
-3. **24c. Legacy and deletions.** Fit: claude-cli (broad deletions).
+3. **24c. Legacy and deletions.** Relies on 23d1, 23d2 and 24a. Fit: claude-cli (broad deletions).
    - §8: `readJoined` legacy for every self-contained child, `selfContained` removed; every P5 row
      of §1.2 marked 24c; `ActiveDescendantScanner` ignores children without `run.json`;
      `isReferencedAsPriorContext` walks nested bodies and snapshots; bundle export and import of
@@ -1121,8 +1142,9 @@ childRunTree.ts`); the §8 grep invariant.
    - Tests: a legacy file child (fixture written the phase 2 way) displays, refuses continue and
      edits, relaunches through D6, never blocks trashing its parent, is skipped by export with a
      warning; a phase 2–4 bundle with a child `RUNTIME` entry imports without it.
+   - Docs: none (legacy is development data).
    - Must not touch: user-visible behaviour of joined children.
-4. **24d. Docs, changelog, dead code.** Fit: codex.
+4. **24d. Docs, changelog, dead code.** Relies on 24a–24c. Fit: codex.
    - `CHANGELOG.md` **Added** entries rewritten (unreleased): file children are stored with their
      parent run, can be followed up, test-run and viewed before they run again; a file child's
      changes stay in that run.
@@ -1133,53 +1155,17 @@ childRunTree.ts`); the §8 grep invariant.
    - `scripts/find-dead-methods.mjs` over phase 5 files; `npm run check:docs`.
    - Must not touch: production behaviour.
 
-## 13. Proposed spec amendments
+## 13. Spec amendments still pending
 
-- **Status / Layout and addressing:** delete "**File children until phase 5.** A file child, and every
-  child below one, keeps the phase 2 self-contained layout (its own `workflow.ctrlyoke.json`)", and
-  say instead that every child is joined and no child holds a `workflow.ctrlyoke.json` (legacy
-  development children are read-only until phase 6).
-- **The model, item 1:** "(phase 4 does this for inline chains; file children follow in phase 5)" →
-  "(a file child's wrapper holds its snapshot, `resolvedWorkflow`, in the same place)". After
-  "Re-run and **New Run (Don't Start)** of the parent carry it", add "for an inline child; a file
-  child's follow-ups stay in that run, since every new run reads the file again" (subject to Q2).
-- **Execution, Loading a child:** "(inline: the step's `workflow`; file: the recorded snapshot),
-  layers the inherited settings" → "…; an inline child layers the inherited settings
-  (`layerInlineRoot`, pure), a file child does not (file rules)". Add: "A file child's launch record
-  names the snapshot it was built from (`sourcePath`, `sourceHash`); an attempt whose wrapper now
-  holds another snapshot, or another kind, is orphaned."
-- **Execution, Phase 4 scope:** "and every action on a file child (or below one) stay refused" → move
-  to history; phase 5 lifts it.
-- **File children:**
-  - "recorded on the parent run step as `resolvedWorkflow { … }`, per pass and per member like
-    other launch data" → "recorded on the wrapper step, beside `workflow`, wherever the step is (a
-    root step, or a step inside an ancestor's inline body or snapshot); one per wrapper per parent
-    run, shared by its attempts and `finalStep` passes (Q5); per member by construction".
-  - Add the stored form: "its `definition` is the file in the inline-body queue shape plus
-    `trustedExternalRoots`, with stable inline ids at every depth; `sourcePath` is the path read,
-    `sourceHash` the sha256 of the bytes parsed".
-  - "Group preflight's existing parse (`request.source.parsed`) becomes the snapshot" → "Group
-    preflight reads and records every file member's snapshot in one root write; members launch from
-    it whenever they are admitted".
-  - Add the lifetime: "Reused by every later launch of the wrapper in the run (D6, a rewind, later
-    passes); dropped only when the wrapper's `workflow` value changes; stripped by seeding. Within a
-    run the file is never re-read; the dashboard shows when it changed since."
-  - Add the record: "written by a root-only transaction (root descriptor, then root run file) that
-    may only add snapshots".
-  - "**Test run** works on file children: the target is the snapshot" → add "…built with file rules;
-    a file step without a snapshot has none".
-  - Replace "**Before phase 5** a file child is reachable in the dashboard view only once it has run"
-    with "A file child opens in definition mode once its wrapper has a snapshot and in run mode once
-    it ran; a file step whose run has not read the file yet does not open".
-  - "**Dry Run** before launch still reads the file" → "**Dry Run** never reads or expands a file
-    child: it stays one **Runs** entry".
-- **Test runs:** "The merged view's Run slot on any inline path" → "on any inline path, and on a file
-  child's path once it has a snapshot".
-- **CLI and MCP:** add "`CTRLYOKE_WORKING_FILE` inside any child names its `run.json`".
-- **Bundles, trash, retention:** add "A legacy (self-contained) child is never active, so it never
-  blocks trashing or pruning its parent; bundles skip it".
-- **Phases, 5:** "**File snapshots.** `resolvedWorkflow`, one launch path, Test run on file children"
-  → add "; every child joined; self-contained children legacy display-only (deleted in phase 6)".
-- **Phases, 6:** add "delete the legacy (self-contained) child display branch".
-- **Decisions:** record PD1–PD18 (or the subset Nathan accepts) as "Phase 5 design note review" when
-  round 22 decides §11.
+The round 21 review already applied the File children, The model item 1, and Phases 5
+amendments to the spec. The remaining proposals below should be checked against the spec as
+implementation lands:
+
+- **Status / Layout and addressing:** replace the phase 5 transitional self-contained layout with
+  all children joined; legacy development children remain read-only until phase 6.
+- **Execution, Loading a child:** distinguish inline inheritance from file rules; record the
+  snapshot identity and orphan attempts whose wrapper no longer matches.
+- **Execution, Phase 4 scope:** move the file-child refusal to history when phase 5 lifts it.
+- **Test runs:** include file paths once a snapshot exists.
+- **Bundles, trash, retention:** legacy children are never active and bundles skip them.
+- **Phases, 6:** delete the legacy self-contained display branch.
