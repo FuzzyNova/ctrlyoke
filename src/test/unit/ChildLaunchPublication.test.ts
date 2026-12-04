@@ -9,7 +9,10 @@ import {
   STEP_STATUS,
 } from "../../types/DashboardConstants";
 import { PromptQueue } from "../../core/PromptQueue";
-import { WorkingFileManager } from "../../core/WorkingFileManager";
+import {
+  WorkingFileManager,
+  type IWorkingFileQueueAccess,
+} from "../../core/WorkingFileManager";
 import type { RunRef, WorkflowKey } from "../../types/CtrlYokeTypes";
 import { getWorkflowStepText } from "../../types/CtrlYokeTypes";
 
@@ -24,6 +27,30 @@ import {
   inlineWrapperStep,
   writeRootRunFixture,
 } from "../helpers/childRunTree";
+
+class TestQueue extends PromptQueue {
+  declare manager: TestManager;
+  protected override createWorkingFileManager(
+    access: IWorkingFileQueueAccess
+  ): WorkingFileManager {
+    return (this.manager = new TestManager(access));
+  }
+}
+
+class TestManager extends WorkingFileManager {
+  recorder?: TimelineRecorder;
+  promote?: WorkingFileManager["promoteChildRun"];
+  protected override createChildLaunchRecorder(): TimelineRecorder {
+    return this.recorder ?? super.createChildLaunchRecorder();
+  }
+  override promoteChildRun(
+    ...args: Parameters<WorkingFileManager["promoteChildRun"]>
+  ): ReturnType<WorkingFileManager["promoteChildRun"]> {
+    return this.promote
+      ? this.promote(...args)
+      : super.promoteChildRun(...args);
+  }
+}
 
 suite("child launch definition adoption", () => {
   test("a repeated joined launch rebuilds the attempt it publishes", async () => {
@@ -58,9 +85,22 @@ suite("child launch definition adoption", () => {
           definitionInputs: inputs,
         });
         assert.strictEqual(result.address.child.at(-1)!.attempt, attempt);
+        if (attempt === 2) {
+          const statePath = WorkflowPaths.childRunStatePath(
+            root,
+            result.address
+          );
+          const state = JSON.parse(await fs.readFile(statePath, "utf8"));
+          state.stepRuntime.c1 = { startedAt: 234, completedAt: 345 };
+          await fs.writeFile(statePath, JSON.stringify(state));
+        }
         const joined = await ChildRunStore.readJoined(root, result.address);
         assert.strictEqual(joined.trusted, true);
         assert.strictEqual(joined.workingFile.steps?.length, 1);
+        assert.strictEqual(
+          joined.workingFile.steps?.[0]._runtime?.startedAt,
+          attempt === 2 ? 234 : undefined
+        );
       }
     } finally {
       await fs.rm(root, { recursive: true, force: true });
@@ -79,35 +119,39 @@ suite("child launch definition adoption", () => {
       {},
       () => ({})
     );
-    const initialize = TimelineRecorder.prototype.initializeRunAt;
     try {
       const fixture = await writeRootRunFixture({
         stateRoot: root,
         ...parent,
         steps: [wrapper],
       });
-      const queue = new PromptQueue();
+      const queue = new TestQueue();
       queue.loadPrompts(definition);
       await queue.stageChildRunLaunch(root, { parent, segment: "p1" }, "child");
       let collision = false;
-      TimelineRecorder.prototype.initializeRunAt = async function (...args) {
-        const manifest = await initialize.apply(this, args);
-        if (!collision) {
-          collision = true;
-          const first = WorkflowPaths.childAddressOf(parent, [
-            { segment: "p1", attempt: 1 },
-          ]);
-          const occupied = WorkflowPaths.runAddressDir(root, first);
-          await fs.mkdir(occupied, { recursive: true });
-          await fs.writeFile(path.join(occupied, "occupied"), "collision");
-          await writeTrustedRunFile(fixture.runFilePath, {
-            steps: [updated],
-            startedAt: 1,
-            definitionRevision: 2,
-          });
+      class CollisionRecorder extends TimelineRecorder {
+        override async initializeRunAt(
+          ...args: Parameters<TimelineRecorder["initializeRunAt"]>
+        ) {
+          const manifest = await super.initializeRunAt(...args);
+          if (!collision) {
+            collision = true;
+            const first = WorkflowPaths.childAddressOf(parent, [
+              { segment: "p1", attempt: 1 },
+            ]);
+            const occupied = WorkflowPaths.runAddressDir(root, first);
+            await fs.mkdir(occupied, { recursive: true });
+            await fs.writeFile(path.join(occupied, "occupied"), "collision");
+            await writeTrustedRunFile(fixture.runFilePath, {
+              steps: [updated],
+              startedAt: 1,
+              definitionRevision: 2,
+            });
+          }
+          return manifest;
         }
-        return manifest;
-      };
+      }
+      queue.manager.recorder = new CollisionRecorder();
       const result = await queue.promoteChildRun(root, 100, {
         definitionInputs: inputs,
       });
@@ -131,19 +175,17 @@ suite("child launch definition adoption", () => {
         "new"
       );
     } finally {
-      TimelineRecorder.prototype.initializeRunAt = initialize;
       await fs.rm(root, { recursive: true, force: true });
     }
   });
   for (const changed of [false, true]) {
     test(`publication preserves stop and runtime when definition changed=${changed}`, async () => {
       const root = await fs.mkdtemp(path.join(os.tmpdir(), "child-publish-"));
-      const original = WorkingFileManager.prototype.promoteChildRun;
       const parent = {
         workflowKey: "test" as WorkflowKey,
         runRef: "run-2026-12-03T12-00-00-000Z" as RunRef,
       };
-      const queue = new PromptQueue();
+      const queue = new TestQueue();
       queue.loadPrompts({
         steps: [{ prompt: "original", _runtime: { stepId: "p1" } }],
       });
@@ -165,7 +207,7 @@ suite("child launch definition adoption", () => {
         );
         const before = queue.getState();
         const definition = queue.getWorkflowFile();
-        WorkingFileManager.prototype.promoteChildRun = async () => {
+        queue.manager.promote = async () => {
           queue.getRuntimeStateMachine().requestStop();
           return {
             workingFilePath: path.join(root, "run.json"),
@@ -203,21 +245,23 @@ suite("child launch definition adoption", () => {
           );
         }
       } finally {
-        WorkingFileManager.prototype.promoteChildRun = original;
         await fs.rm(root, { recursive: true, force: true });
       }
     });
   }
   test("a changed launch aligns results by step id and initializes added steps", async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), "child-results-"));
-    const original = WorkingFileManager.prototype.promoteChildRun;
     const parent = {
       workflowKey: "test" as WorkflowKey,
       runRef: "run-2026-12-03T12-00-00-000Z" as RunRef,
     };
     try {
-      for (const action of ["sent", "failed", "skipped"] as const) {
-        const queue = new PromptQueue();
+      for (const action of [
+        STEP_STATUS.SENT,
+        STEP_STATUS.FAILED,
+        STEP_STATUS.SKIPPED,
+      ] as const) {
+        const queue = new TestQueue();
         queue.loadPrompts({
           steps: [
             { prompt: "removed", _runtime: { stepId: "old" } },
@@ -231,7 +275,7 @@ suite("child launch definition adoption", () => {
           { parent, segment: "p1" },
           "child"
         );
-        WorkingFileManager.prototype.promoteChildRun = async () => ({
+        queue.manager.promote = async () => ({
           workingFilePath: path.join(root, "run.json"),
           address: { ...parent, child: [{ segment: "p1", attempt: 1 }] },
           runDir: root,
@@ -255,9 +299,9 @@ suite("child launch definition adoption", () => {
         assert.strictEqual(kept.status, STEP_STATUS.SENT);
         assert.strictEqual(state.results[1].status, STEP_STATUS.PENDING);
         assert.strictEqual(state.results[1].prompt, "added");
-        if (action === "sent") await queue.markStepAsSent(1);
-        if (action === "failed") await queue.failStep(1, "failed");
-        if (action === "skipped") await queue.skipStep(1);
+        if (action === STEP_STATUS.SENT) await queue.markStepAsSent(1);
+        if (action === STEP_STATUS.FAILED) await queue.failStep(1, "failed");
+        if (action === STEP_STATUS.SKIPPED) await queue.skipStep(1);
         assert.strictEqual(
           state.results[1].status,
           {
@@ -268,7 +312,6 @@ suite("child launch definition adoption", () => {
         );
       }
     } finally {
-      WorkingFileManager.prototype.promoteChildRun = original;
       await fs.rm(root, { recursive: true, force: true });
     }
   });

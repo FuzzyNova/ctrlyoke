@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Inline sub-workflows now track results for steps added or edited during launch, and a retried launch retains a verifiable launch record.
 
+- Joined child views reject stale completed-step edits aimed at the parent, preserve Stop while a continued child refreshes, and correctly show when a skipped wrapper has been passed. Continuation validation refuses untrusted child runs.
+
 - Child summary rows show follow-up steps added since the parent last settled the attempt.
 
 - Editing, removing or reordering a joined sub-workflow child's steps is refused for a step that any other attempt of that step, or any other pass of a `finalStep` child, already ran, since they all share one definition. Appends are still allowed.

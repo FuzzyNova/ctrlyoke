@@ -627,7 +627,7 @@ const STEP_STARTED_READ_ONLY: InlineProjectionReadOnlyState = {
 
 /**
  * Whether the parent has moved past the attempt a run-mode frame shows (design
- * §8.3): its wrapper step completed successfully, or the parent records a
+ * §8.3): its wrapper step completed successfully or was skipped, or the parent records a
  * later attempt (or, for a `finalStep` child, a later pass) than the one
  * shown. Not when the child failed and the parent stopped on that step, since
  * continuing the parent re-enters the child (§7.1), and never while the step
@@ -661,7 +661,8 @@ function frameParentContinued(
       : currentProjection(stack[index - 1].session.queue);
   const wrapper = stepAtSegment(parentDefinition, segment);
   return wrapper?._runtime?.completedAt !== undefined &&
-    wrapper._runtime.terminalStatus === PROMPT_TERMINAL_STATUS.COMPLETED
+    (wrapper._runtime.terminalStatus === PROMPT_TERMINAL_STATUS.COMPLETED ||
+      wrapper._runtime.terminalStatus === PROMPT_TERMINAL_STATUS.SKIPPED)
     ? true
     : undefined;
 }

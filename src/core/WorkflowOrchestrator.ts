@@ -568,11 +568,11 @@ export class WorkflowOrchestrator
   // ─────────────────────────────────────────────────────────────────────────
 
   private workflowInstanceRegistryInstance?: WorkflowInstanceRegistry;
-  private get workflowInstanceRegistry(): WorkflowInstanceRegistry {
+  protected get workflowInstanceRegistry(): WorkflowInstanceRegistry {
     return (this.workflowInstanceRegistryInstance ??=
       this.createWorkflowInstanceRegistry());
   }
-  private set workflowInstanceRegistry(value: WorkflowInstanceRegistry) {
+  protected set workflowInstanceRegistry(value: WorkflowInstanceRegistry) {
     this.workflowInstanceRegistryInstance = value;
   }
 
@@ -582,7 +582,7 @@ export class WorkflowOrchestrator
    * by `describeRunAddress`: each resolves once its run settled and its tree
    * lease was released.
    */
-  private readonly directChildContinues = new Map<string, Promise<void>>();
+  protected readonly directChildContinues = new Map<string, Promise<void>>();
   /**
    * Direct continues whose child has not reported prepared yet, keyed by
    * `describeRunAddress`. A stop aimed at the child then has no live instance
@@ -6217,6 +6217,12 @@ export class WorkflowOrchestrator
    * instance, so its output and Stop reach it) or rejects when it could not
    * start; a later failure is the run's own and is only logged.
    */
+  protected async republishContinuedChild(
+    child: ChildRunAddress
+  ): Promise<void> {
+    await this.inlineProjectionService.republishShownRun(child);
+  }
+
   private async startDirectChildContinue(
     child: ChildRunAddress,
     expectedDefinitionRevision: number
@@ -6248,13 +6254,26 @@ export class WorkflowOrchestrator
         markPrepared();
         // Bind every client showing the child to its live instance as soon
         // as it has one, so its output and Stop reach it.
-        await this.inlineProjectionService.republishShownRun(child);
+        try {
+          await this.republishContinuedChild(child);
+        } catch (error) {
+          // Preparation was already reported to the caller. Keep the run going
+          // and report the failed view refresh rather than losing the error.
+          Log.warn(
+            `[WorkflowOrchestrator] Could not republish continued child: ${getErrorMessage(error)}`
+          );
+        } finally {
+          clearLatch();
+        }
+        // The callback still precedes execution. Aborting here also avoids
+        // waiting for this run to settle from inside its own preparation.
+        if (latch.stopRequested) throw new DirectContinueStoppedError();
       }
     );
     let started = false;
     const settled: Promise<void> = run
       .catch((error: unknown) => {
-        if (started) {
+        if (started && !(error instanceof DirectContinueStoppedError)) {
           Log.warn(
             `[WorkflowOrchestrator] direct continue of ${child.workflowKey}/${child.runRef} ended with an error: ${getErrorMessage(error)}`
           );
@@ -6280,15 +6299,6 @@ export class WorkflowOrchestrator
     }
     started = true;
     this.directChildContinues.set(key, settled);
-    clearLatch();
-    // A stop that landed after the preparation check, before the latch
-    // cleared, goes the ordinary way now that the child is live.
-    if (latch.stopRequested) {
-      await this.workflowInstanceRegistry.runTreeLockHosts.stopChild(
-        this.currentWorkspaceFolderPath ?? "",
-        child
-      );
-    }
   }
 
   /**
@@ -7195,6 +7205,7 @@ export class WorkflowOrchestrator
     clearProperties?: string[],
     clientId: string = this.PANEL_CLIENT_ID
   ): Promise<void> {
+    this.assertTargetsShownJoinedChildRun(clientId, mutation);
     assertNotInlineMutation(mutation, "updateCompletedPromptInQueue");
     if (
       mutation.address.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN ||

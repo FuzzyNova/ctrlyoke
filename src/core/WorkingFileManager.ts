@@ -997,6 +997,10 @@ export class WorkingFileManager {
       lineageRepository ?? new WorkflowLineageRepository();
   }
 
+  protected createChildLaunchRecorder(): TimelineRecorder {
+    return new TimelineRecorder();
+  }
+
   // ==================== Pure File Operations ====================
 
   /**
@@ -1778,7 +1782,7 @@ export class WorkingFileManager {
         await this.writeWorkingFileAtomic(stagingFilePath, workingFile);
       }
       const workflowName = this.queueAccess.getWorkflowName() ?? "";
-      const recorder = new TimelineRecorder();
+      const recorder = this.createChildLaunchRecorder();
       const initialDefinition = joined
         ? buildChildDefinitionSnapshot(workflowName, workingFile)
         : buildDefinitionSnapshot(

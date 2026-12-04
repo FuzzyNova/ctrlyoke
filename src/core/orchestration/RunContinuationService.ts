@@ -26,6 +26,7 @@ import {
 import { formatChildRunSelector } from "../../utils/ChildRunAddress";
 import {
   assertChildRunActionAllowed,
+  assertChildRunContinuable,
   isDirectContinuation,
   PARENT_RUN_RUNNING_MESSAGE,
   SUB_WORKFLOW_RUNNING_MESSAGE,
@@ -1011,9 +1012,7 @@ export class RunContinuationService {
    * The run a continuation is validated against. A joined child's definition
    * lives in its root run file, so its revision is the join's (the root's),
    * the one `ChildDefinitionTransaction` checks. A joined child has no file
-   * of its own to echo a revision from. An untrusted or orphaned join still answers here (its state is
-   * `run.json`'s); loading or claiming its steps is what refuses it, with
-   * the reason.
+   * of its own to echo a revision from. Untrusted or orphaned joins are refused before validation.
    */
   private static async readContinuationTarget(
     workspaceRoot: string,
@@ -1021,7 +1020,10 @@ export class RunContinuationService {
   ): Promise<WorkingFile> {
     if (isChildRunAddress(address)) {
       const joined = await ChildRunStore.readJoined(workspaceRoot, address);
-      if (!joined.selfContained) return joined.workingFile;
+      if (!joined.selfContained) {
+        assertChildRunContinuable(joined);
+        return joined.workingFile;
+      }
     }
     return this.readRun(workspaceRoot, address);
   }

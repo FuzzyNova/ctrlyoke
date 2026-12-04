@@ -3,7 +3,6 @@ import * as fs from "fs/promises";
 import * as path from "path";
 import { suite, teardown, test } from "mocha";
 import { WorkflowInstance } from "../../core/WorkflowInstance";
-import type { WorkflowOrchestrator } from "../../core/WorkflowOrchestrator";
 import { ChildRunStore } from "../../core/orchestration/ChildRunStore";
 import { ownExecutionOf } from "../../core/orchestration/ChildRunDirectAction";
 import { PARENT_RUN_RUNNING_MESSAGE } from "../../core/orchestration/ChildRunDirectAction";
@@ -38,6 +37,7 @@ import { childSegmentOfInlineSegment } from "../../utils/ChildRunSelector";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import {
   createInlineTestOrchestrator,
+  type InlineTestOrchestrator,
   createRunParent,
   inlineMutation,
   inlineViews,
@@ -228,7 +228,7 @@ suite("Joined child run-mode frames (dashboard host)", () => {
     /** Open the attempt or pass `child` names, not the one the parent recorded. */
     selectAttempt = false
   ): Promise<{
-    orchestrator: WorkflowOrchestrator;
+    orchestrator: InlineTestOrchestrator;
     frame: InlineAddress;
     messages: Map<string, any[]>;
   }> {
@@ -737,6 +737,20 @@ suite("Joined child run-mode frames (dashboard host)", () => {
       terminalStatus: PROMPT_TERMINAL_STATUS.COMPLETED,
       childRun: { attempt: 1 },
     };
+    assert.strictEqual(
+      await parentContinuedOf(
+        false,
+        {
+          ...ended,
+          terminalStatus: PROMPT_TERMINAL_STATUS.SKIPPED,
+          childRun: { attempt: 1 },
+        },
+        [{ attempt: 1 }],
+        { attempt: 1 },
+        "pc-skipped"
+      ),
+      true
+    );
     const failed = {
       ...ended,
       terminalStatus: PROMPT_TERMINAL_STATUS.FAILED,
@@ -843,6 +857,25 @@ suite("Joined child run-mode frames (dashboard host)", () => {
         /no longer on screen/
       );
     }
+    const rootPath = WorkflowPaths.runFilePath(
+      workspace,
+      child.workflowKey,
+      child.runRef
+    );
+    const rootBefore = await fs.readFile(rootPath, "utf8");
+    await assert.rejects(
+      orchestrator.updateCompletedPromptInQueue(
+        inlineMutation(runAddress, revision),
+        1,
+        "stale",
+        {},
+        undefined,
+        undefined,
+        CLIENT
+      ),
+      /no longer on screen/
+    );
+    assert.strictEqual(await fs.readFile(rootPath, "utf8"), rootBefore);
     assert.deepStrictEqual(await childFiles(workspace, child), before);
     assert.strictEqual(
       await exists(path.join(workspace, "parent-run.txt")),
@@ -1003,21 +1036,15 @@ suite("Joined child run-mode frames (dashboard host)", () => {
         (await childState(workspace, child)) === EXECUTION_STATES.STOPPED
     );
     await fs.rm(path.join(workspace, `${name}-started`));
-    const internal = orchestrator as unknown as {
-      directChildContinues: Map<string, Promise<void>>;
-      workflowInstanceRegistry: {
-        createDirectChildContinueInstance(): WorkflowInstance;
-      };
-    };
     await waitFor(
       "the stopped run to leave its tree lease",
-      async () => internal.directChildContinues.size === 0
+      async () => orchestrator.directContinueCount === 0
     );
-    return { workspace, child, orchestrator, frame, internal };
+    return { workspace, child, orchestrator, frame };
   }
 
   test("a second Continue refused by the tree lock leaves the first run's settle entry in place", async () => {
-    const { workspace, child, orchestrator, frame, internal } =
+    const { workspace, child, orchestrator, frame } =
       await stoppedHeldChild("race");
     const revision = await rootRevision(workspace, child);
     const outcomes = await Promise.allSettled([
@@ -1033,14 +1060,14 @@ suite("Joined child run-mode frames (dashboard host)", () => {
       exists(path.join(workspace, "race-started"))
     );
     assert.strictEqual(
-      internal.directChildContinues.size,
+      orchestrator.directContinueCount,
       1,
       "the running continue is still tracked"
     );
     await fs.writeFile(path.join(workspace, "race-go"), "0");
     await waitFor(
       "the run to settle and release its entry",
-      async () => internal.directChildContinues.size === 0
+      async () => orchestrator.directContinueCount === 0
     );
     assert.strictEqual(
       await childState(workspace, child),
@@ -1049,7 +1076,7 @@ suite("Joined child run-mode frames (dashboard host)", () => {
   });
 
   test("a Stop sent while a direct continue prepares is latched and ends the child before any step runs", async () => {
-    const { workspace, child, orchestrator, frame, internal } =
+    const { workspace, child, orchestrator, frame } =
       await stoppedHeldChild("prep");
     let enteredPreparation!: () => void;
     const entered = new Promise<void>((resolve) => {
@@ -1059,8 +1086,9 @@ suite("Joined child run-mode frames (dashboard host)", () => {
     const held = new Promise<void>((resolve) => {
       release = resolve;
     });
-    const registry = internal.workflowInstanceRegistry;
-    const create = registry.createDirectChildContinueInstance.bind(registry);
+    const registry = orchestrator.testRegistry;
+    const originalCreate = registry.createDirectChildContinueInstance;
+    const create = originalCreate.bind(registry);
     registry.createDirectChildContinueInstance = () => {
       const instance = create();
       const start = instance.continueChildRunDirectly.bind(instance);
@@ -1071,35 +1099,78 @@ suite("Joined child run-mode frames (dashboard host)", () => {
       };
       return instance;
     };
-    const revision = await rootRevision(workspace, child);
-    const continued = orchestrator.continueShownChildRun(
-      CLIENT,
-      frame,
-      revision
-    );
-    await entered;
-    assert.strictEqual(
-      orchestrator.isDirectContinuePreparing(CLIENT),
-      true,
-      "the router admits the child's Stop while it prepares"
-    );
-    await orchestrator.stopShownChildRun(CLIENT, frame);
-    release();
-    await continued;
-    await waitFor(
-      "the stopped continue to settle",
-      async () => internal.directChildContinues.size === 0
-    );
-    assert.strictEqual(orchestrator.isDirectContinuePreparing(CLIENT), false);
-    assert.strictEqual(
-      await exists(path.join(workspace, "prep-started")),
-      false,
-      "no step ran"
-    );
-    assert.strictEqual(
-      await childState(workspace, child),
-      EXECUTION_STATES.STOPPED
-    );
+    try {
+      const revision = await rootRevision(workspace, child);
+      const continued = orchestrator.continueShownChildRun(
+        CLIENT,
+        frame,
+        revision
+      );
+      await entered;
+      assert.strictEqual(
+        orchestrator.isDirectContinuePreparing(CLIENT),
+        true,
+        "the router admits the child's Stop while it prepares"
+      );
+      await orchestrator.stopShownChildRun(CLIENT, frame);
+      release();
+      await continued;
+      await waitFor(
+        "the stopped continue to settle",
+        async () => orchestrator.directContinueCount === 0
+      );
+      assert.strictEqual(orchestrator.isDirectContinuePreparing(CLIENT), false);
+      assert.strictEqual(
+        await exists(path.join(workspace, "prep-started")),
+        false,
+        "no step ran"
+      );
+      assert.strictEqual(
+        await childState(workspace, child),
+        EXECUTION_STATES.STOPPED
+      );
+    } finally {
+      registry.createDirectChildContinueInstance = originalCreate;
+    }
+  });
+
+  test("Stop during the continued child's view refresh is latched", async () => {
+    const { workspace, child, orchestrator, frame } =
+      await stoppedHeldChild("refresh");
+    let enter!: () => void;
+    let release!: () => void;
+    const entered = new Promise<void>((resolve) => {
+      enter = resolve;
+    });
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    orchestrator.republishHook = async () => {
+      enter();
+      await held;
+    };
+    try {
+      await orchestrator.continueShownChildRun(
+        CLIENT,
+        frame,
+        await rootRevision(workspace, child)
+      );
+      await entered;
+      assert.strictEqual(orchestrator.isDirectContinuePreparing(CLIENT), true);
+      await orchestrator.stopShownChildRun(CLIENT, frame);
+      release();
+      await waitFor(
+        "the child to stop after refresh",
+        async () => orchestrator.directContinueCount === 0
+      );
+      assert.strictEqual(
+        await childState(workspace, child),
+        EXECUTION_STATES.STOPPED
+      );
+    } finally {
+      release();
+      orchestrator.republishHook = undefined;
+    }
   });
 
   test("while the root executes, Run and Continue are refused before anything is written, and Queue lands", async () => {

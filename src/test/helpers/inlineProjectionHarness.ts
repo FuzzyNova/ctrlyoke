@@ -29,11 +29,27 @@ import { NoopFileWatcherFactory } from "./NoopFileWatcherFactory";
  * Shared scaffolding for the inline-projection suites: a real orchestrator on
  * a temp workspace, with its client view registries set directly.
  */
+export class InlineTestOrchestrator extends WorkflowOrchestrator {
+  get testRegistry() {
+    return this.workflowInstanceRegistry;
+  }
+  get directContinueCount() {
+    return this.directChildContinues.size;
+  }
+  republishHook?: () => Promise<void>;
+  protected override async republishContinuedChild(
+    child: import("../../types/SubWorkflowTypes").ChildRunAddress
+  ): Promise<void> {
+    await this.republishHook?.();
+    await super.republishContinuedChild(child);
+  }
+}
+
 export function createInlineTestOrchestrator(
   workspace: string,
   hostInstanceId: string
-): WorkflowOrchestrator {
-  const orchestrator = new WorkflowOrchestrator({
+): InlineTestOrchestrator {
+  const orchestrator = new InlineTestOrchestrator({
     platform: new MockPlatform(os.tmpdir()),
     dashboardHostActions: {
       openWorkspaceTarget: async () => ({ status: "unsupported" }),

@@ -30,6 +30,7 @@ import type {
   WorkflowKey,
   WorkflowViewAddress,
 } from "../../types/CtrlYokeTypes";
+import { ChildRunStore } from "../../core/orchestration/ChildRunStore";
 import { RunOutputResolver } from "../../core/orchestration/RunOutputResolver";
 import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
@@ -1381,12 +1382,25 @@ suite("PromptEditorSupportService", () => {
         runRef: parentRunRef,
         child,
       };
-      const preview = await service.buildPriorContextContent(
-        createDashboardClientContext(PANEL_CLIENT_ID, () => {}),
-        "previous",
-        1
-      );
-      assert.match(preview, /joined execution result/);
+      const originalRead = ChildRunStore.readRunFileForDisplay;
+      let readPath: string | undefined;
+      ChildRunStore.readRunFileForDisplay = async (root, address) => {
+        readPath = WorkflowPaths.agentWorkingFilePath(
+          WorkflowPaths.runAddressFilePath(root, address)
+        );
+        return originalRead.call(ChildRunStore, root, address);
+      };
+      try {
+        const preview = await service.buildPriorContextContent(
+          createDashboardClientContext(PANEL_CLIENT_ID, () => {}),
+          "previous",
+          1
+        );
+        assert.match(preview, /joined execution result/);
+        assert.strictEqual(readPath, written.statePath);
+      } finally {
+        ChildRunStore.readRunFileForDisplay = originalRead;
+      }
     });
   });
 });

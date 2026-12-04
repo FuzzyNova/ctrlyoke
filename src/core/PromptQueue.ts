@@ -254,7 +254,13 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
         this.childTimelineRevision = revision;
       },
     };
-    this.workingFileManager = new WorkingFileManager(queueAccess);
+    this.workingFileManager = this.createWorkingFileManager(queueAccess);
+  }
+
+  protected createWorkingFileManager(
+    access: IWorkingFileQueueAccess
+  ): WorkingFileManager {
+    return new WorkingFileManager(access);
   }
 
   /**
