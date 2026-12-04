@@ -111,7 +111,7 @@ export interface ChildDefinitionMutationOptions {
 /** A committed child definition, for live instances that should adopt it. */
 export interface ChildDefinitionCommitted {
   readonly stateRoot: string;
-  readonly address: ChildRunAddress;
+  readonly address: RunAddress;
   readonly root: RunAddress;
 }
 
@@ -502,6 +502,20 @@ async function readChildSegments(dir: string): Promise<string[]> {
  * The locks are taken in the same order either way (root, then child).
  */
 export class ChildDefinitionTransaction {
+  /** Notify live instances after an anchored root definition write. */
+  static async notifyCommit(
+    committed: ChildDefinitionCommitted
+  ): Promise<void> {
+    for (const listener of [...commitListeners]) {
+      try {
+        await listener(committed);
+      } catch (error) {
+        Log.warn(
+          `[ChildDefinitionTransaction] A live instance could not adopt the committed child definition: ${String(error)}`
+        );
+      }
+    }
+  }
   /**
    * Observe commits, so an in-process host can nudge the live instances of
    * the child and its root to adopt the change at once (design §5.4).
@@ -824,15 +838,11 @@ export class ChildDefinitionTransaction {
         )
     );
     if (committed.changed) {
-      for (const listener of [...commitListeners]) {
-        try {
-          await listener({ stateRoot, address, root });
-        } catch (error) {
-          Log.warn(
-            `[ChildDefinitionTransaction] A live instance could not adopt the committed child definition: ${String(error)}`
-          );
-        }
-      }
+      await ChildDefinitionTransaction.notifyCommit({
+        stateRoot,
+        address,
+        root,
+      });
     }
     if ("childError" in committed) throw committed.childError;
     return committed;
