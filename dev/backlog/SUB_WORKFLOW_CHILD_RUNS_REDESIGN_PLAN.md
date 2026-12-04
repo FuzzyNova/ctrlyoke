@@ -1,6 +1,6 @@
 # Sub-workflow child runs belong to their parent run
 
-**Status:** decided, not started. Sub-workflows are unreleased, so nothing here needs a
+**Status:** in progress (phase 4; see Progress). Sub-workflows are unreleased, so nothing here needs a
 compatibility path for existing child lineages, the `subWorkflowRuns` JSON, MCP descendant
 arguments or CLI child addressing. Released formats (run file, timeline, descriptor) only gain
 additive content; check each phase against "Persisted state" in `CLAUDE.md`.
@@ -1227,6 +1227,61 @@ as` casts; `raw as ChildRunLevelSelection[]` in `WorkflowViewAddress.ts`; unused
       remain); `StepCommands.ts` `"edit"`; `selected.address as ChildRunAddress` in
       `mcp-server.ts`.
 
+- **Round 18 (reviewed 2026-12-03): flip prerequisites, round 17 fixes, the flip.** Four
+  commits landed; `npm test` green (extension 10387, ui 5628, packaging). Reviewed by two
+  independent subagent passes over the diffs, with the important finding confirmed by reading
+  the code.
+  - `eb78cfcdb` (18-pre): the step claim reads the join and writes `run.json`; untrusted,
+    orphaned and manifest-unreadable joined children build from the root chain or a snapshot
+    plus `run.json` (`trusted: false`), and name the real cause when nothing builds; child
+    timeline snapshots keep `_runtime.stepId` and an orphan joins the newest one (bundle
+    round trip keeps follow-ups); `statStamp` adds `ino`/`ctimeMs`; the join returns copies;
+    `RunFileReader.ts` leaf module, static imports; token repair under the `run.json` lock.
+  - `29704f7ec` (18-fix1): Q7 checked before seeding a Re-run or new run; `acquireLock`
+    refuses on a fresh read and settles a reclaimed dead holder's tree; the resume race;
+    typed `ChildRunDirectActionError` actions; a direct continue in a removed worktree is
+    refused.
+  - `f93eff2ec` (18-fix2): publish rebuilds a joined child from the root file's wrapper under
+    the root file lock (trusted read); CLI `step … --child` definition writes allowed while
+    another process holds the tree; typed `scopedMcpMutation` caller flag; MCP `append_step`
+    keyed on the child address; `MCP_MUTATION_RUN_DESCRIPTION`; the missing tests.
+  - `4a7abc154` (17b, the flip): a joined child writes only `run.json` (`writeJoinedChildState`);
+    one lock path (`ChildRunStateFile.runWriteLockPath`/`withRunWriteLock`); the launch-context
+    anchor is kept over an empty definition; a joined queue's `workingFilePath` is its
+    `run.json`; `assertChildJoinMatchesLegacy` removed and replaced by
+    `assertJoinedChildrenHaveNoCopy` in every sub-workflow scenario's teardown.
+  - Fixed in review: `97de1e825`. 18-fix1's reclaim stopped the run being resumed (a resume
+    commits RUNNING before taking the lock, and `settleDeadRunTree` stopped the root whatever
+    `runRef` the acquirer named); it now skips the root when the acquirer takes over the same
+    run, and still settles its children.
+  - Carried into round 19 (verified by reading the code unless marked):
+    - `PromptQueue.promoteChildRun` calls `loadPrompts(result.launchedDefinition)` on every
+      joined launch, which resets the state machine (`stopped: false`), `results` and group
+      runtime; a stop requested during child preparation may be lost (unconfirmed). Swap only
+      when the root's build differs, and only the definition. `rebuildChildChain` is called
+      with attempt 1, not the published attempt.
+    - CLI `step edit --child` is refused (`lockCovers`) for a child executing under a direct
+      continue but allowed for one executing under its running root; §6.4 allows definition
+      writes in both, with the running-step guards. Docs don't describe the case.
+    - The direct-continue worktree check (`assertDirectlyContinuable`) runs its own `stat`
+      instead of `validateRecordedWorktree`, ignores `directoryState` and lifecycle, and says
+      "Managed worktree directory is missing" for a non-managed root.
+    - The lock-read-then-refuse Q7 check is duplicated in `cli.ts` (`assertLineageAvailableForCli`)
+      and `RunLifecycleService`; `WorkflowOrchestrator.ts` still passes `"edit"` to
+      `validateContinuationTarget`.
+    - A joined child whose `run.json` vanished while its directory stays falls into the
+      self-contained write branch and writes a WorkingFile-shaped `run.json`
+      (`ChildRunStateFile.joinedChildStatePath`, `withRunWriteLock`); fail closed instead.
+    - `claimStepAtRun` calls `ChildRunStore.isJoined` before falling back, so a file child with
+      an unreadable manifest can no longer claim (suspected).
+    - Token repair takes a `run.json` lock for file children and reads the copy when a joined
+      `run.json` is unparsable (misleading ENOENT). `readSnapshotDefinition` rescans the whole
+      `events.jsonl` on every orphaned/untrusted display read (no cache).
+    - Tests: `assertJoinedChildrenHaveNoCopy`'s `checked` count is ignored; `assertNoDerivedCopy`
+      passes when the directory doesn't exist.
+    - `PromptEditorSupportService.ts` ~1561 returns the nonexistent copy path for a shown child
+      (only its directory is used; 18a should return `run.json`).
+
 ### Next
 
 Rounds are a forecast and are re-planned every pass. For phase 4, the step breakdown in
@@ -1234,22 +1289,18 @@ Rounds are a forecast and are re-planned every pass. For phase 4, the step break
 §12 lists the spec amendments that land with the work (applied to the body above in phase 6,
 or earlier where a pass finds the body misleading).
 
-1. **Round 18 (queued 2026-12-03): flip prerequisites, round 17 fixes, then the flip.**
-   - 18-pre. Flip blockers: the step claim through `run.json`; untrusted and orphaned joined
-     children without the copy; orphans from the latest id-bearing snapshot (bundle fidelity);
-     cache stamp, shared objects, `settledState`, the import cycle.
-   - 18-fix1. Lock and lifecycle: Re-run/new run Q7 before seeding; `acquireLock` refusal on a
-     fresh read and settling a reclaimed dead root's tree; resume race; action literals; a direct continue on a
-     removed managed worktree (carried from round 16).
-   - 18-fix2. Mutation arm and launch: §4.4 item 3 (publish compares the root's wrapper);
-     §6.4 CLI definition writes; `observer` bypass; MCP `append_step` action; missing tests;
-     single-sourced tool description.
-   - 17b. The flip: joined children stop writing `workflow.ctrlyoke.json`;
-     `assertChildJoinMatchesLegacy` removed.
-2. **Round 19: dashboard host (18a), webview (18b).**
-3. **Round 20: "+N follow-ups" (18c), Q11 inheritance switch (18d), cleanup (18e).**
-4. **Round 21: file snapshots (phase 5).**
-5. **Round 22: docs and cleanup (phase 6), then a requirement-by-requirement audit.**
+1. **Round 19 (queued 2026-12-03): round 18 fixes, dashboard host, webview, "+N follow-ups".**
+   - 19-fix1. Launch and lock: `promoteChildRun` swap; CLI definition writes under a direct
+     continue; `validateRecordedWorktree`; the shared Q7 helper; the `"edit"` literal.
+   - 19-fix2. Child state writes: fail closed on a missing joined `run.json`; the claim's
+     file-child fallback; token-repair nits; snapshot cache; test helper assertions.
+   - 18a. Dashboard host (design note §6.5, §6.6, §8.3).
+   - 18b. Webview (§8.3), with `sub-workflow-steps.md` and `dashboard.md`.
+   - 18c. "+N follow-ups" (§8.5).
+2. **Round 20: Q11 inheritance switch (18d), cleanup (18e), phase 4 close-out** (apply the
+   design note's §12 amendments to the body; move the phase 4 note to `dev/implemented/`).
+3. **Round 21: file snapshots (phase 5)**, design first if the phase 5 note is not written.
+4. **Round 22: docs and cleanup (phase 6), then a requirement-by-requirement audit.**
 
 ### Decisions
 
@@ -1528,3 +1579,13 @@ segment)`, so deleting the newest attempt can't make a later settlement look alr
     inside timeline schema 3; no bump.
   - `readRunFileForDisplay` may show a child whose manifest is unreadable (display only);
     execution and mutation still fail closed.
+- **Round 18 deviations, accepted (orchestrator, 2026-12-03; Nathan may overrule).**
+  - A joined child's launch-context anchor is kept over an empty definition (§3.4/§5.3 assumed
+    the full child definition); only `launchContextHash` is read from it.
+  - Snapshots written before `eb78cfcdb` have no step ids, so an orphan built from one shows
+    its steps without runtime. Development data only.
+  - `ChildRunStore.readJoined` throws when a joined child's `run.json` is missing, and
+    `runExists` reports a joined child with an unreadable manifest as present (reading it then
+    names the manifest error).
+  - Reclaiming a dead holder's lock while resuming that same run settles the run's children but
+    leaves the run itself to the resumer (`97de1e825`).
