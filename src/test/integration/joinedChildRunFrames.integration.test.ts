@@ -312,6 +312,11 @@ suite("Joined child run-mode frames (dashboard host)", () => {
     const opened = inlineViews(messages, CLIENT).at(-1)!;
     assert.strictEqual(opened.frames[0].mode, INLINE_FRAME_MODES.RUN);
     assert.strictEqual(opened.readOnly, undefined, "the frame is editable");
+    assert.strictEqual(
+      opened.frames[0].parentContinued,
+      true,
+      "the parent settled this attempt, so the dashboard shows its note"
+    );
     assert.strictEqual(orchestrator.showsJoinedChildRun(CLIENT), true);
     assert.ok(
       opened.definition?.steps?.[0]._runtime?.completedAt,

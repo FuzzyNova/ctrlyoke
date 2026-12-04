@@ -93,6 +93,12 @@ export interface InlineProjectionFrame {
   /** Set on every frame once the level-1 wrapper has started (design §3). */
   readOnly?: InlineProjectionReadOnlyState;
   /**
+   * A run-mode frame whose attempt the parent has settled (phase 4 design
+   * §8.3): the dashboard says an edit here no longer reaches what the parent
+   * used. Recomputed with `readOnly` on every re-resolution.
+   */
+  parentContinued?: true;
+  /**
    * On the outermost frame only: the last view published to the client, so a
    * re-resolution that changed nothing it shows publishes nothing.
    */

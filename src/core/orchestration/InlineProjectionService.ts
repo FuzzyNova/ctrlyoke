@@ -625,6 +625,35 @@ const STEP_STARTED_READ_ONLY: InlineProjectionReadOnlyState = {
 };
 
 /**
+ * Whether the parent has settled the attempt a run-mode frame shows (design
+ * §8.3): its wrapper step ended with that attempt, or records another one.
+ * Never while the step still waits on the child.
+ */
+function frameParentContinued(
+  stack: readonly InlineProjectionFrame[],
+  index: number,
+  baseDefinition: PromptFile
+): true | undefined {
+  const frame = stack[index];
+  if (frameMode(frame) !== INLINE_FRAME_MODES.RUN) return undefined;
+  const segment = frame.inlinePath[frame.inlinePath.length - 1];
+  const level = frame.levels?.[frame.inlinePath.length - 1];
+  if (
+    level?.recordedAttempt !== undefined &&
+    level.selected !== undefined &&
+    level.recordedAttempt !== level.selected
+  ) {
+    return true;
+  }
+  const parentDefinition =
+    index === 0
+      ? baseDefinition
+      : currentProjection(stack[index - 1].session.queue);
+  const wrapper = stepAtSegment(parentDefinition, segment);
+  return wrapper?._runtime?.completedAt !== undefined ? true : undefined;
+}
+
+/**
  * Whether the frame at `index` is frozen, given the state of the frame above
  * it (`above`):
  * - A run-mode frame over a joined child is editable (design §8.3): its steps
@@ -1753,6 +1782,7 @@ export class InlineProjectionService {
         summary: summarizeAuthoredInline(frame.session.authoredBase),
         mode: frameMode(frame),
         ...(frame.fileChild ? { fileChild: true as const } : {}),
+        ...(frame.parentContinued ? { parentContinued: true as const } : {}),
         ...frameLevelFields(frame),
       })),
       base,
@@ -2057,6 +2087,13 @@ export class InlineProjectionService {
       const readOnly = frameReadOnlyState(stack, index, baseDefinition, above);
       if (readOnly) frame.readOnly = readOnly;
       else delete frame.readOnly;
+      const parentContinued = frameParentContinued(
+        stack,
+        index,
+        baseDefinition
+      );
+      if (parentContinued) frame.parentContinued = parentContinued;
+      else delete frame.parentContinued;
       above = readOnly;
     }
   }

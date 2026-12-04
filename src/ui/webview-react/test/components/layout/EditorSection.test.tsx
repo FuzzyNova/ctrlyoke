@@ -9,6 +9,8 @@ import { useUiStore } from "@store/uiStore";
 import { useWorkflowStore } from "@store/workflowStore";
 import {
   INLINE_FRAME_MODES,
+  INLINE_PROJECTION_READ_ONLY_MESSAGES,
+  INLINE_PROJECTION_READ_ONLY_REASONS,
   INLINE_PROJECTION_UI_TEXT,
   PROMPT_PROPERTIES,
   RUNNER_IDS,
@@ -155,7 +157,39 @@ describe("EditorSection", () => {
     expect(onClick).toHaveBeenCalledOnce();
   });
 
-  it("locks the composer with the follow-up reason while a run-mode frame shows a child run", () => {
+  it("locks the composer while a run-mode frame the host keeps read-only shows a child run", () => {
+    useUiStore.setState({
+      inlineFrames: [
+        {
+          depth: 1,
+          address: null,
+          committed: true,
+          label: "Verify",
+          summary: "Inline workflow",
+          mode: INLINE_FRAME_MODES.RUN,
+          fileChild: true,
+        },
+      ],
+      inlineProjectionReadOnly: {
+        reason: INLINE_PROJECTION_READ_ONLY_REASONS.STEP_STARTED,
+        message:
+          INLINE_PROJECTION_READ_ONLY_MESSAGES[
+            INLINE_PROJECTION_READ_ONLY_REASONS.STEP_STARTED
+          ],
+      },
+    });
+
+    render(<EditorSection />);
+
+    const editor = screen.getByTestId("prompt-editor");
+    expect(editor).toHaveAttribute("data-locked", "true");
+    expect(editor).toHaveAttribute(
+      "data-lock-label",
+      INLINE_PROJECTION_UI_TEXT.RUN_MODE_READ_ONLY_LABEL
+    );
+  });
+
+  it("leaves the composer open in a joined child's run-mode frame", () => {
     useUiStore.setState({
       inlineFrames: [
         {
@@ -167,18 +201,13 @@ describe("EditorSection", () => {
           mode: INLINE_FRAME_MODES.RUN,
         },
       ],
+      inlineProjectionReadOnly: null,
     });
 
     render(<EditorSection />);
 
-    const editor = screen.getByTestId("prompt-editor");
-    expect(editor).toHaveAttribute("data-locked", "true");
-    expect(editor).toHaveAttribute(
-      "data-lock-label",
-      INLINE_PROJECTION_UI_TEXT.RUN_MODE_FOLLOW_UP_TOOLTIP
-    );
-    expect(screen.getByTestId("editor-mode")).toHaveTextContent(
-      INLINE_PROJECTION_UI_TEXT.RUN_MODE_FOLLOW_UP_TOOLTIP
+    expect(screen.getByTestId("prompt-editor")).not.toHaveAttribute(
+      "data-locked"
     );
   });
 

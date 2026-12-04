@@ -166,8 +166,9 @@ export const Header: React.FC<{
   // An open inline workflow or Test run shows its trail in the breadcrumb bar
   // (`HeaderStatusBanner`), so the switcher stays available in every view.
   const isInlineProjectionOpen = useIsViewingInlineProjection();
-  // A run-mode frame shows a child run (read-only until phase 4): Save and
-  // Undo/Redo act on a definition it does not offer, so they are hidden there.
+  // A run-mode frame shows a child run: Save acts on a definition file it does
+  // not own, so it is hidden there. Undo/Redo stays (disabled when the host
+  // keeps the frame read-only): a joined child's step edits are undoable.
   const isRunModeFrame = useIsViewingRunModeFrame();
   const testRunControls = useInlineTestRunControls();
   const titleControl = (className: string): React.ReactNode => (
@@ -508,7 +509,7 @@ export const Header: React.FC<{
         <UndoRedoControl
           isRunning={isRunning}
           isPaused={isPaused}
-          disabled={isLineageReadOnly || isRunModeFrame}
+          disabled={isLineageReadOnly}
           embedded
           showHistoryChevronOnDesktopOnly="lg"
           onAction={handleUndoRedoAction}

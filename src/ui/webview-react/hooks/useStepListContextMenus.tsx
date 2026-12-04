@@ -20,6 +20,7 @@ import { useFinalStepContextMenu } from "./useFinalStepContextMenu";
 import { useFinalStepLatestOutput } from "./useLatestStepOutput";
 import { useIsSystemGeneratedWorkflow } from "./useIsSystemGeneratedWorkflow";
 import {
+  useIsEditableRunModeFrame,
   useIsInlineProjectionReadOnly,
   useIsViewingRunModeFrame,
 } from "./useIsViewingInlineProjection";
@@ -58,28 +59,35 @@ export function useStepListContextMenus() {
     isViewingDeletedWorkflow ||
     isSystemGeneratedWorkflow ||
     isInlineProjectionReadOnly;
-  // A run-mode frame shows a child run: read-only (no edit affordance) but
-  // still navigable. Selecting a step, the step's **Runs** menu and scrolling must work,
-  // so only a deleted/system lineage or a started definition-mode wrapper
-  // dims and blocks the whole list.
+  // A run-mode frame shows a child run. One the host keeps read-only (a file
+  // child) has no edit affordance but stays navigable: selecting a step, the
+  // step's **Runs** menu and scrolling must work, so only a deleted/system
+  // lineage or a started definition-mode wrapper dims and blocks the whole
+  // list. A joined child's frame is editable like a finished top-level run
+  // (executed steps locked by `getStepCapabilities`, pending ones free), except
+  // that a rewind ("start from here") stays refused inside a child (Q4).
   const isRunModeFrame = useIsViewingRunModeFrame();
+  const isEditableRunModeFrame = useIsEditableRunModeFrame();
   const isStepListBlocked =
     isViewingDeletedWorkflow ||
     isSystemGeneratedWorkflow ||
     (isInlineProjectionReadOnly && !isRunModeFrame);
   // The context menus treat a run-mode frame like an externally managed run:
   // every edit entry is disabled, with a reason.
-  const menusReadOnly = isExternallyManaged || isRunModeFrame;
-  const menusReadOnlyLabel = isRunModeFrame
-    ? INLINE_PROJECTION_UI_TEXT.RUN_MODE_READ_ONLY_LABEL
-    : externalReadOnlyLabel;
+  const menusReadOnly =
+    isExternallyManaged || (isRunModeFrame && !isEditableRunModeFrame);
+  const menusReadOnlyLabel =
+    isRunModeFrame && !isEditableRunModeFrame
+      ? INLINE_PROJECTION_UI_TEXT.RUN_MODE_READ_ONLY_LABEL
+      : externalReadOnlyLabel;
 
   const isRunning = isWorkflowRunning(executionState);
   const isPaused = executionState === EXECUTION_STATES.PAUSED;
   const canChangeStartPosition =
     !isRunning &&
     executionState !== EXECUTION_STATES.CANCELLING &&
-    !isLineageReadOnly;
+    !isLineageReadOnly &&
+    !isRunModeFrame;
   const canPasteStep =
     executionState !== EXECUTION_STATES.CANCELLING && !isLineageReadOnly;
   const pendingGroups = useMemo(

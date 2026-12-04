@@ -352,6 +352,15 @@ export function applyPauseRequest(
 }
 
 /**
+ * The tooltip of a control that is off because a run is executing: "Execution
+ * is active", naming `target` ("for the parent run") when it is not the run on
+ * screen. Single source for the header slots and the composer's Run.
+ */
+export function executionActiveTitle(target?: string | null): string {
+  return `Execution is active${target ? ` for ${target}` : ""}`;
+}
+
+/**
  * Derive dashboard execution-control state from workflow runtime state.
  *
  * Keep header/button semantics here so components don't each reinterpret
@@ -401,24 +410,24 @@ export function getWorkflowExecutionControls({
         ? disabled(
             "Run",
             "codicon-debug-start",
-            `Execution is active${targetSuffix}`
+            executionActiveTitle(executionRunLabel)
           )
         : pendingRewind
           ? disabled(
               "Continue",
               "codicon-debug-continue",
-              `Execution is active${targetSuffix}`
+              executionActiveTitle(executionRunLabel)
             )
           : startableRun
             ? disabled(
                 "Run",
                 "codicon-debug-start",
-                `Execution is active${targetSuffix}`
+                executionActiveTitle(executionRunLabel)
               )
             : disabled(
                 "Re-run",
                 "codicon-refresh",
-                `Execution is active${targetSuffix}`
+                executionActiveTitle(executionRunLabel)
               );
     const slot2 = isPaused
       ? {

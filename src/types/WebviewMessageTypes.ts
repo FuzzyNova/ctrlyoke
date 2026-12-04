@@ -3002,6 +3002,13 @@ export interface InlineProjectionViewFrame {
   mode?: InlineFrameMode;
   /** The level is a file-backed (`workflow: <path>`) step shown from its run: it has no definition to edit or test. */
   fileChild?: true;
+  /**
+   * A run-mode frame whose attempt the parent has already settled (its step
+   * ended with this attempt, or the parent step records another one): an edit
+   * here changes the parent's next run, not what the parent used. Absent
+   * while the parent step still waits on this child, and in definition mode.
+   */
+  parentContinued?: true;
   /** The pass/attempt the frame effectively shows (absent while it shows a definition). */
   selection?: { pass?: number; attempt?: number };
   /** Every attempt of this level's step on disk, ascending; present when the level resolved against a run. */

@@ -235,4 +235,59 @@ describe("InlineProjectionBanners", () => {
 
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
+
+  describe("the parent-continued note", () => {
+    function openJoinedRunFrame(parentContinued: boolean | undefined): void {
+      useUiStore.setState({
+        inlineFrames: [
+          {
+            depth: 1,
+            address: RUN_FRAME_ADDRESS,
+            committed: true,
+            label: "Step 1",
+            summary: "Inline workflow",
+            mode: INLINE_FRAME_MODES.RUN,
+            ...(parentContinued ? { parentContinued: true as const } : {}),
+          },
+        ],
+        inlineProjectionReadOnly: null,
+      });
+    }
+
+    it("shows the spec's text once the parent has settled this attempt", () => {
+      openJoinedRunFrame(true);
+      render(<InlineProjectionBanners />);
+
+      expect(
+        screen.getByText(INLINE_PROJECTION_UI_TEXT.PARENT_CONTINUED_NOTE)
+      ).toBeInTheDocument();
+      expect(INLINE_PROJECTION_UI_TEXT.PARENT_CONTINUED_NOTE).toBe(
+        "The parent has continued past this step; this follow-up changes this step's definition for the next run of the parent, not what the parent already used"
+      );
+    });
+
+    it("never shows while the parent step still waits on the child", () => {
+      openJoinedRunFrame(undefined);
+      render(<InlineProjectionBanners />);
+
+      expect(
+        screen.queryByText(INLINE_PROJECTION_UI_TEXT.PARENT_CONTINUED_NOTE)
+      ).not.toBeInTheDocument();
+    });
+
+    it("is not shown on a frame the host keeps read-only, where no follow-up is possible", () => {
+      openJoinedRunFrame(true);
+      useUiStore.setState({
+        inlineProjectionReadOnly: {
+          reason: INLINE_PROJECTION_READ_ONLY_REASONS.STEP_STARTED,
+          message: "started",
+        },
+      });
+      render(<InlineProjectionBanners />);
+
+      expect(
+        screen.queryByText(INLINE_PROJECTION_UI_TEXT.PARENT_CONTINUED_NOTE)
+      ).not.toBeInTheDocument();
+    });
+  });
 });

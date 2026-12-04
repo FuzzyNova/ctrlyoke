@@ -291,8 +291,8 @@ You reach it from the step that runs it. On an inline step, **Edit inline workfl
 opens its editable definition before the step has run, and **View run →** replaces
 it once the step has started. On a workflow step that has run, use **Runs**
 (see [Runs of this step](#runs-of-this-step)).
-An opened child run shows its steps, output and history, read-only, like a
-finished run. In the parent's output, each child run a step started also has a
+An opened child run shows its steps, output and history like a finished run, and
+you can follow it up from here (see [Following up a child run](#following-up-a-child-run)). In the parent's output, each child run a step started also has a
 summary row with its progress, duration, tokens, outcome and worktree result,
 and an **Open →** button; see
 [Child summary rows](/workflows/sub-workflow-steps#child-summary-rows).
@@ -324,11 +324,32 @@ remaining attempts, or its definition when none is left. Delete is off for an
 attempt that is running or paused, and refused while the workflow runs. See
 [Deleting a child run](/workflows/sub-workflow-steps#deleting-a-child-run).
 
-While you view a child run, the prompt box is disabled, with a note that
-follow-ups in a sub-workflow arrive in a later version. Re-run, Resume,
-Schedule, Save and step editing are hidden or off, because they would act on the
-parent. Selecting a step opens it read-only, and **Runs** on a step lists the
-runs that step started. **Test run** still works while a child run is on
+### Following up a child run {#following-up-a-child-run}
+
+A child that is written inside its parent (an inline workflow) stays editable
+while you view its run, much as a finished run does. Steps that already ran are
+read-only; pending steps can be edited, dragged and deleted, **+ Add step**,
+insert and the step editor's **Update** work for them, and Undo and Redo apply.
+The workflow's name and settings stay read-only. A child that runs a workflow
+file stays read-only: the prompt box is off and its steps only open for reading.
+
+The prompt box sends a follow-up to the child:
+
+- **Queue** adds the step to the child. It runs when the child next runs: when the
+  parent re-enters the step, or when you continue the child.
+- **Run** adds the step and continues the child directly, without its parent.
+  While the parent run (in this window or another process) is executing, **Run**
+  and the header's **Continue** are off with the usual "Execution is active"
+  tooltip; **Queue** stays on.
+
+A stopped or failed child shows **Continue** in the header, and **Stop** stops
+a child that is running on its own. Re-run, Resume, Schedule and Save stay hidden,
+because they would act on the parent. When the parent has already moved past the
+step, a note says that a follow-up changes the step's definition for the parent's
+next run, not what the parent already used.
+
+Selecting a step shows it, and **Runs** on a step lists the runs that step
+started. **Test run** still works while a child run is on
 screen: it tests the definition in its own Test run lineage and leaves the child
 run alone. A child that runs a workflow file has no Test run. **Edit in a new
 run** in the breadcrumb bar prepares an unstarted run of the parent and reopens

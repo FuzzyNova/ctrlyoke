@@ -2940,8 +2940,18 @@ export function createMessageHandlers(
     // entry it had just recorded — and made the first undo wipe the rest of
     // the stack, redo included. A rollback (Discard) does restart the epoch:
     // its past states describe revisions that no longer exist.
-    const preserveUndoHistory =
-      isCurrentAddress && !isInlineRunSnapshot && !message.definitionRollback;
+    //
+    // A joined child's editable run-mode frame is the same case: its own
+    // commit republishes its snapshot, and the history must survive that. The
+    // frame's INLINE address is applied by the view message before any
+    // snapshot arrives, so `isCurrentAddress` cannot tell a new frame from a
+    // republish there; `isRunModeSnapshotReplay` can (a new epoch resets it),
+    // so entering another frame, attempt or pass still starts fresh.
+    const preserveUndoHistory = isInlineRunSnapshot
+      ? isRunModeSnapshotReplay(address) &&
+        uiStore.inlineProjectionReadOnly === null &&
+        !message.definitionRollback
+      : isCurrentAddress && !message.definitionRollback;
     // The selected address was set optimistically before this asynchronous
     // snapshot arrived. Clearing it here briefly records an addressless route,
     // which makes Back/Forward require several clicks to cross one run switch.

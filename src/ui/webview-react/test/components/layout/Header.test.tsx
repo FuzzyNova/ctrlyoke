@@ -26,6 +26,7 @@ import {
 } from "@/types/messages";
 import {
   INLINE_FRAME_MODES,
+  INLINE_PROJECTION_READ_ONLY_MESSAGES,
   INLINE_PROJECTION_READ_ONLY_REASONS,
   INLINE_PROJECTION_UI_TEXT,
   RERUN_CONFIRMATION_MODES,
@@ -1427,6 +1428,113 @@ describe("Header inline projection breadcrumb", () => {
       expect(
         within(executionControls()).getByRole("button", { name: "Stop" })
       ).toBeDisabled();
+    });
+
+    describe("Continue on a joined child", () => {
+      const runningRoot = {
+        id: "root-instance",
+        workflowKey: "workflow-a" as never,
+        runRef: "run-1" as never,
+        workflowName: "Root",
+        filePath: "workflow.ctrlyoke.json",
+        executionState: EXECUTION_STATES.RUNNING,
+        currentStep: 1,
+        totalSteps: 2,
+      };
+
+      beforeEach(() => {
+        useUiStore.setState({
+          inlineProjectionBase: BASE as never,
+          inlineProjectionReadOnly: null,
+          displayedDefinitionRevision: 7,
+          loadedWorkflows: [],
+        });
+      });
+
+      it.each([EXECUTION_STATES.STOPPED, EXECUTION_STATES.ERROR])(
+        "continues a %s child directly, naming the frame and the root revision",
+        (state) => {
+          useWorkflowStore.setState({ executionState: state });
+          openRunModeFrame(false);
+          render(<Header />);
+
+          const continueButton = within(executionControls()).getByRole(
+            "button",
+            { name: "Continue" }
+          );
+          expect(continueButton).toBeEnabled();
+          expect(continueButton).toHaveAttribute(
+            "title",
+            INLINE_PROJECTION_UI_TEXT.CONTINUE_CHILD_RUN_TITLE
+          );
+          fireEvent.click(continueButton);
+
+          expect(postMessage).toHaveBeenCalledWith({
+            type: MESSAGE_TYPES.CONTINUE_CHILD_RUN,
+            address: FRAME_ADDRESS,
+            expectedDefinitionRevision: 7,
+          });
+        }
+      );
+
+      it("disables Continue, with the running-run tooltip, while the root executes", () => {
+        useWorkflowStore.setState({ executionState: EXECUTION_STATES.STOPPED });
+        useUiStore.setState({ loadedWorkflows: [runningRoot] });
+        openRunModeFrame(false);
+        render(<Header />);
+
+        const continueButton = within(executionControls()).getByRole("button", {
+          name: "Continue",
+        });
+        expect(continueButton).toBeDisabled();
+        expect(continueButton).toHaveAttribute(
+          "title",
+          `Execution is active for ${INLINE_PROJECTION_UI_TEXT.ROOT_RUN_TARGET}`
+        );
+      });
+
+      it("offers no Continue for a completed child, or one the host keeps read-only", () => {
+        useWorkflowStore.setState({
+          executionState: EXECUTION_STATES.COMPLETED,
+        });
+        openRunModeFrame(false);
+        const { unmount } = render(<Header />);
+        expect(
+          within(executionControls()).queryByRole("button", {
+            name: "Continue",
+          })
+        ).not.toBeInTheDocument();
+        unmount();
+
+        useWorkflowStore.setState({ executionState: EXECUTION_STATES.STOPPED });
+        useUiStore.setState({
+          inlineProjectionReadOnly: {
+            reason: INLINE_PROJECTION_READ_ONLY_REASONS.STEP_STARTED,
+            message:
+              INLINE_PROJECTION_READ_ONLY_MESSAGES[
+                INLINE_PROJECTION_READ_ONLY_REASONS.STEP_STARTED
+              ],
+          },
+        });
+        render(<Header />);
+        expect(
+          within(executionControls()).queryByRole("button", {
+            name: "Continue",
+          })
+        ).not.toBeInTheDocument();
+      });
+
+      it("keeps Re-run, Resume, Schedule and Save out of the frame", () => {
+        useWorkflowStore.setState({ executionState: EXECUTION_STATES.STOPPED });
+        openRunModeFrame(false);
+        render(<Header />);
+
+        for (const name of ["Re-run", "Resume", "Save workflow"]) {
+          expect(
+            screen.queryByRole("button", { name })
+          ).not.toBeInTheDocument();
+        }
+      });
     });
   });
 

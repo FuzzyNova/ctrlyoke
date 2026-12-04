@@ -23,7 +23,11 @@ import { useSettingsStore } from "../../store/settingsStore";
 import { usePropertiesTabOverrides } from "../../hooks/usePropertiesTabOverrides";
 import { useCompatibilityDiagnostics } from "../../hooks/useCompatibilityDiagnostics";
 import { useRunDispatchTargets } from "../../hooks/useRunDispatchTargets";
-import { useIsViewingInlineProjection } from "../../hooks/useIsViewingInlineProjection";
+import {
+  useIsEditableRunModeFrame,
+  useIsRootRunExecuting,
+  useIsViewingInlineProjection,
+} from "../../hooks/useIsViewingInlineProjection";
 import { sendEditorDraftAsSteer } from "../../utils/sendEditorSteer";
 import { clearEditorAfterDispatch } from "@utils/editorDraftDispatch";
 import type { RecentPromptsMenuOptions } from "@utils/editorEditMenuItems";
@@ -79,6 +83,7 @@ import {
   USER_FEEDBACK_SEVERITY,
   COMPATIBILITY_DIAGNOSTIC_SEVERITIES,
   STEER_ORIGIN_KINDS,
+  INLINE_PROJECTION_UI_TEXT,
 } from "@root/types/DashboardConstants";
 import type { ExecutePromptErrorMessage } from "@root/types/WebviewMessageTypes";
 import { looksLikeFilePath } from "@root/utils/promptPathUtils";
@@ -86,6 +91,7 @@ import { getDictionaryUris } from "@utils/dictionaryUris";
 import {
   getStepKindLabel,
   isExecutionBusy,
+  executionActiveTitle,
   isWorkflowRunning,
 } from "../../utils/status";
 import { postWorkflowDefinitionMutation } from "../../utils/workflowMutation";
@@ -283,7 +289,17 @@ export const StepEditor: React.FC<StepEditorProps> = ({
   const { globalSettings, workflowProperties } = useSettingsStore();
   const runDispatchTargets = useRunDispatchTargets(activeWorkflowId);
   const viewingInlineProjection = useIsViewingInlineProjection();
-  const isInlineProjection = viewingInlineProjection;
+  // A joined child's run-mode frame serves Run (append and continue the
+  // child); every other projection refuses it.
+  const isEditableRunModeFrame = useIsEditableRunModeFrame();
+  const isInlineProjection = viewingInlineProjection && !isEditableRunModeFrame;
+  // The host refuses to continue a child while its root executes, so Run goes
+  // off (Queue stays open) with the running-run tooltip.
+  const rootRunExecuting = useIsRootRunExecuting();
+  const runBlockedReason =
+    isEditableRunModeFrame && rootRunExecuting
+      ? executionActiveTitle(INLINE_PROJECTION_UI_TEXT.ROOT_RUN_TARGET)
+      : undefined;
 
   // ── Drawer tab state (lifted from PromptPropertiesDrawer for footer tab bar) ─────
   // Persisted in uiStore so reopening the drawer restores the last-viewed tab.
@@ -1413,6 +1429,7 @@ export const StepEditor: React.FC<StepEditorProps> = ({
       !isEditMode &&
       !isExternallyManaged &&
       !isInlineProjection &&
+      runBlockedReason === undefined &&
       promptText.trim().length > 0
     ) {
       executePrompt(ACTION_TYPES.RUN);
@@ -1421,6 +1438,7 @@ export const StepEditor: React.FC<StepEditorProps> = ({
     isEditMode,
     isExternallyManaged,
     isInlineProjection,
+    runBlockedReason,
     promptText,
     executePrompt,
   ]);
@@ -1756,6 +1774,8 @@ export const StepEditor: React.FC<StepEditorProps> = ({
         runButtonText={getRunButtonText()}
         runButtonTooltip={getRunButtonTooltip()}
         queueButtonTooltip={getQueueButtonTooltip()}
+        runBlockedReason={runBlockedReason}
+        isRunModeFrame={isEditableRunModeFrame}
         onRun={() => executePrompt(ACTION_TYPES.RUN)}
         onRunInParallel={runInParallel}
         onRunInNewWorkflow={runInNewWorkflow}

@@ -825,11 +825,35 @@ shows the attempt the parent step recorded. A step that has not run yet opens
 its editable definition at the same address. A file-backed step opens only once it
 has run.
 
-A child run is read-only here for now: the prompt box is disabled, and Re-run,
-Resume, Schedule and Save are hidden. Its steps stay clickable: selecting one
-opens it read-only, and **Runs** on a step lists the runs that step started.
+### Following up a child {#following-up-a-child}
+
+A child whose steps are written inside its parent (an inline workflow) can be
+extended and corrected from its own view. The child's definition lives in the
+root run's inline wrapper, so everything you change there is saved to the parent
+run.
+
+- **Steps that ran are read-only.** Pending steps can be edited, dragged and
+  deleted, and **+ Add step**, insert and **Update** work on them. A step that has
+  started can't be changed, and the child's name and settings can't be changed
+  from its view (use **Edit in a new run** for those). A child that runs a
+  workflow file, and anything below one, is read-only.
+- **Queue** appends the step to the child. It runs the next time the child runs,
+  whether the parent re-enters the step or you continue the child.
+- **Run** appends the step and continues the child on its own, in the checkout it
+  ran in. **Continue** in the header does the same without a new step, for a
+  child that stopped or failed, and **Stop** stops a child you continued this way.
+  Both are refused while the parent run is running in this window or another
+  process; **Queue** is not. Re-run, Resume of the parent, Schedule and Save stay
+  hidden, since they act on the parent.
+- **The parent does not re-run.** A follow-up changes what the child contains for
+  the parent's _next_ run of this step, not what the parent already used. When the
+  parent has moved past the step, a note on the child's view says so. A
+  follow-up added to a `finalStep` child is part of its definition, so later
+  passes of the `finalStep` run it too.
+
 Stop, steer and approvals appear only while the child is running in this
-ctrlyoke window, and **Stop** stops that child only, not its parent.
+ctrlyoke window, and **Stop** stops that child only, not its parent. Selecting a
+step opens it, and **Runs** on a step lists the runs that step started.
 
 ### Runs of this step {#runs-of-this-step}
 

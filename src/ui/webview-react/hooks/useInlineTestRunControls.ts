@@ -12,6 +12,7 @@ import {
 import { useUiStore } from "@store/uiStore";
 import { useWorkflowStore } from "@store/workflowStore";
 import { useIsViewingDeletedWorkflow } from "@hooks/useIsViewingDeletedWorkflow";
+import { useIsRootRunExecuting } from "@hooks/useIsViewingInlineProjection";
 import {
   INLINE_TEST_RUN_LIST_STATUSES,
   useInlineTestRunStore,
@@ -22,6 +23,7 @@ import {
 } from "@store/pauseRequestStore";
 import { sendMessage } from "@messaging/sendMessage";
 import {
+  executionActiveTitle,
   getWorkflowExecutionControls,
   isWorkflowActive,
   type WorkflowExecutionControlsState,
@@ -151,11 +153,37 @@ export function useInlineTestRunControls(): InlineTestRunControls {
   const childExecutionState = useWorkflowStore((s) => s.executionState);
   const childLive =
     childStopAddress !== null && isWorkflowActive(childExecutionState);
+  // A joined child shown in an editable run-mode frame and left stopped or
+  // failed can be continued directly (design §7.2, §8.3). The host refuses it
+  // while the root executes, so the slot disables then.
+  const continuableAddress = useUiStore((s) => {
+    const top = topInlineFrame(s);
+    return topInlineFrameMode(s) === INLINE_FRAME_MODES.RUN &&
+      s.inlineProjectionReadOnly === null &&
+      top?.address?.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE
+      ? top.address
+      : null;
+  });
+  const rootExecuting = useIsRootRunExecuting();
+  const continuable =
+    continuableAddress !== null &&
+    (childExecutionState === EXECUTION_STATES.STOPPED ||
+      childExecutionState === EXECUTION_STATES.ERROR);
 
   const onAction = useCallback(
     (action: WorkflowExecutionControlAction) => {
       if (action === WORKFLOW_EXECUTION_CONTROL_ACTIONS.TEST_RUN) {
         launchTestRun();
+        return;
+      }
+      if (action === WORKFLOW_EXECUTION_CONTROL_ACTIONS.CONTINUE) {
+        const revision = useUiStore.getState().displayedDefinitionRevision;
+        if (continuableAddress && revision !== null) {
+          sendMessage(MESSAGE_TYPES.CONTINUE_CHILD_RUN, {
+            address: continuableAddress,
+            expectedDefinitionRevision: revision,
+          });
+        }
         return;
       }
       if (childLive) {
@@ -177,7 +205,7 @@ export function useInlineTestRunControls(): InlineTestRunControls {
         sendMessage(MESSAGE_TYPES.STOP_RUN, { address: activeAddress });
       }
     },
-    [activeAddress, childLive, childStopAddress]
+    [activeAddress, childLive, childStopAddress, continuableAddress]
   );
 
   const testRunSlot = (enabled: boolean, title: string) => ({
@@ -248,13 +276,27 @@ export function useInlineTestRunControls(): InlineTestRunControls {
     pendingRewind: false,
   });
   const none = INLINE_PROJECTION_UI_TEXT.TEST_RUN_NONE_ACTIVE;
+  const continueSlot = continuable
+    ? {
+        action: rootExecuting
+          ? WORKFLOW_EXECUTION_CONTROL_ACTIONS.NONE
+          : WORKFLOW_EXECUTION_CONTROL_ACTIONS.CONTINUE,
+        label: "Continue",
+        icon: "codicon-debug-continue",
+        enabled: !rootExecuting,
+        title: rootExecuting
+          ? executionActiveTitle(INLINE_PROJECTION_UI_TEXT.ROOT_RUN_TARGET)
+          : INLINE_PROJECTION_UI_TEXT.CONTINUE_CHILD_RUN_TITLE,
+        emphasized: true,
+      }
+    : null;
   return {
     slot1: testRunSlot(
       disabledReason === null && !fileChildRun,
       disabledReason ?? INLINE_PROJECTION_UI_TEXT.TEST_RUN_TOOLTIP
     ),
     slot1Hidden: fileChildRun,
-    slot2: { ...idle.slot2, title: none },
+    slot2: continueSlot ?? { ...idle.slot2, title: none },
     slot3: { ...idle.slot3, title: none },
     isPausing: false,
     onAction,

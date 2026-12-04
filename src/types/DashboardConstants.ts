@@ -3557,9 +3557,21 @@ export const INLINE_PROJECTION_UI_TEXT = {
   HEADER_ACTION_UNAVAILABLE:
     "Not available inside an inline workflow. Go back to the workflow first.",
   BREADCRUMB_BAR_LABEL: "Inline workflow location",
-  /** The follow-up composer's reason while a run-mode frame shows a child run (design §2.4, phase 3 Q10). */
-  RUN_MODE_FOLLOW_UP_TOOLTIP:
-    "Follow-ups in a sub-workflow arrive in a later version. Use Edit in a new run.",
+  /**
+   * The banner on a joined child's run-mode frame whose attempt the parent has
+   * already settled (phase 4 design §8.3, spec "Resolved questions"): an edit
+   * there changes the definition the parent's next run uses, not what the
+   * parent already ran.
+   */
+  PARENT_CONTINUED_NOTE:
+    "The parent has continued past this step; this follow-up changes this step's definition for the next run of the parent, not what the parent already used",
+  /** The root run a joined child belongs to, as a disabled control's target ("Execution is active for …"). */
+  ROOT_RUN_TARGET: "the parent run",
+  /** Header Continue on a stopped or failed joined child run (design §7.2, §8.3). */
+  CONTINUE_CHILD_RUN_TITLE: "Continue this sub-workflow run",
+  /** Why a step of a joined child's run-mode frame cannot be changed: it already ran. */
+  RUN_MODE_EXECUTED_STEP_LABEL:
+    "Read-only — this step already ran in the sub-workflow run",
   /** Header Stop's tooltip target while a run-mode frame shows a live child run. */
   STOP_CHILD_RUN_TARGET: "this sub-workflow run",
   /** Pause and Resume are not offered for a child run shown in a run-mode frame. */
