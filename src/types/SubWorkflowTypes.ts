@@ -39,6 +39,13 @@ export interface FileSubWorkflowSource extends SubWorkflowSourceBase {
   readonly definition?: never;
 }
 
+/** Whether a load source is a file launch rather than a materialized definition. */
+export function isFileSubWorkflowSource(
+  source: PromptFile | FileSubWorkflowSource
+): source is FileSubWorkflowSource {
+  return "kind" in source && source.kind === SUB_WORKFLOW_SOURCE_KINDS.FILE;
+}
+
 /** Inline launches carry their seed and materialized definition. */
 export interface InlineSubWorkflowSource extends SubWorkflowSourceBase {
   readonly kind: typeof SUB_WORKFLOW_SOURCE_KINDS.INLINE;

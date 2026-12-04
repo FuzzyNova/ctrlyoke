@@ -4727,7 +4727,7 @@ export class WorkflowOrchestrator
           replaceInlineWrapper(
             existing as SubWorkflowStep,
             deeper,
-            commit.authored,
+            commit.identified ?? commit.authored,
             { keepIdentities: true }
           );
       } catch {
@@ -4736,7 +4736,9 @@ export class WorkflowOrchestrator
       // A snapshot is never taken from the client; the recorded one is carried
       // by stable id, and dropped when a wrapper's file changed.
       const minted = withInlineIdentities({ steps: [replacement] }).steps[0];
-      replacement = carryEditedWorkflow(existing, minted, deeper);
+      replacement = carryEditedWorkflow(existing, minted, deeper, {
+        trustIds: commit.identified !== undefined,
+      });
       const forbidden = [
         ...suppliedForbidden,
         // The result is run content: stable ids and file snapshots are legal.

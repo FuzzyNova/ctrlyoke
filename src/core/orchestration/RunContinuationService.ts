@@ -513,8 +513,16 @@ export class RunContinuationService {
       throw new Error("Append continuation requires at least one tail step");
     }
     assertIncomingStepsHaveRequiredContent(incomingTopology.steps);
-    await assertDefinitionActionAllowed(workspaceRoot, address);
-    const joinedChild = await joinedChildAddress(workspaceRoot, address);
+    await assertDefinitionActionAllowed(
+      workspaceRoot,
+      address,
+      RUN_CONTINUATION_ACTIONS.APPEND
+    );
+    const joinedChild = await joinedChildAddress(
+      workspaceRoot,
+      address,
+      RUN_CONTINUATION_ACTIONS.APPEND
+    );
     if (joinedChild) {
       const { result, ...commit } = await ChildDefinitionTransaction.mutate(
         workspaceRoot,
@@ -610,8 +618,16 @@ export class RunContinuationService {
     }
     assertIncomingStepsHaveRequiredContent(steps);
 
-    await assertDefinitionActionAllowed(workspaceRoot, address);
-    const joinedChild = await joinedChildAddress(workspaceRoot, address);
+    await assertDefinitionActionAllowed(
+      workspaceRoot,
+      address,
+      RUN_CONTINUATION_ACTIONS.APPEND
+    );
+    const joinedChild = await joinedChildAddress(
+      workspaceRoot,
+      address,
+      RUN_CONTINUATION_ACTIONS.APPEND
+    );
     if (joinedChild) {
       const { result, ...commit } = await ChildDefinitionTransaction.mutate(
         workspaceRoot,
@@ -707,8 +723,10 @@ export class RunContinuationService {
     // A child's claim is written to its `run.json`; a legacy child (design
     // §8) has none and is refused.
     if (isChildRunAddress(address))
-      assertChildRunNotLegacy(
-        await ChildRunStore.readJoined(workspaceRoot, address)
+      await ChildRunStore.assertJoined(
+        workspaceRoot,
+        address,
+        RUN_CONTINUATION_ACTIONS.CONTINUE
       );
     const joined = isChildRunAddress(address) ? address : undefined;
     const lockPath = joined
@@ -1429,7 +1447,8 @@ export interface RunAppendTransformResult {
  */
 async function joinedChildAddress(
   workspaceRoot: string,
-  address: RunAddress
+  address: RunAddress,
+  action: RunContinuationAction = RUN_CONTINUATION_ACTIONS.EDIT
 ): Promise<ChildRunAddress | undefined> {
   if (!isChildRunAddress(address)) return undefined;
   if (await ChildRunStore.isJoined(workspaceRoot, address)) return address;
@@ -1438,7 +1457,7 @@ async function joinedChildAddress(
   const run = await ChildRunStore.readJoined(workspaceRoot, address).catch(
     () => undefined
   );
-  if (run) assertChildRunNotLegacy(run, RUN_CONTINUATION_ACTIONS.EDIT);
+  if (run) assertChildRunNotLegacy(run, action);
   return undefined;
 }
 
@@ -2171,7 +2190,13 @@ async function assertDefinitionActionAllowed(
       action === RUN_CONTINUATION_ACTIONS.APPEND)
   ) {
     try {
-      if (await joinedChildAddress(workspaceRoot, address)) {
+      if (
+        await joinedChildAddress(
+          workspaceRoot,
+          address,
+          action ?? RUN_CONTINUATION_ACTIONS.EDIT
+        )
+      ) {
         return;
       }
     } catch (error) {

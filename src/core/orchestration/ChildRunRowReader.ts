@@ -315,7 +315,7 @@ export class ChildRunRowReader {
     const stamp = JSON.stringify([
       // A joined child's definition is its root run file's wrapper and its
       // runtime is its `run.json`, so a root edit or a state write must
-      // change the row's stamp (a file child's own file is in the list).
+      // change the row's stamp (a legacy child's own copy is in the list).
       await ChildRunStore.stamp(stateRoot, address),
       await Promise.all(
         files.map(async (file) => {

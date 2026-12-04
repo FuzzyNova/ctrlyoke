@@ -483,6 +483,75 @@ suite("InlineProjectionService", () => {
     }
   });
 
+  /**
+   * A file level whose recorded body holds an unrelated prompt and two wrappers
+   * of the same file, each with follow-ups of its own, opened in a real session.
+   */
+  async function openDuplicateFileLevel() {
+    const wrapperOf = (id: string, hash: string): SubWorkflowStep => ({
+      type: "workflow",
+      workflow: "same.ctrlyoke.yaml",
+      _runtime: { stepId: id },
+      resolvedWorkflow: {
+        definition: {
+          steps: [{ prompt: `follow-up ${hash}`, _runtime: { stepId: "p1" } }],
+        },
+        sourcePath: path.join(workspace, "same.ctrlyoke.yaml"),
+        sourceHash: hash.repeat(64),
+        loadedAt: 1,
+      },
+    });
+    const { host, runAddress, runPath } = await runWithFileStep({
+      definition: {
+        steps: [
+          { prompt: "unrelated", _runtime: { stepId: "p1" } },
+          wrapperOf("p2", "a"),
+          wrapperOf("p3", "b"),
+        ],
+      },
+    });
+    viewAs(host, [[CLIENT_A, runAddress]]);
+    const address = await host.openInlineProjection(
+      CLIENT_A,
+      runAddress,
+      wrapperId
+    );
+    const hashes = async () => {
+      const wrapper = (await readJson(runPath)).steps![1] as SubWorkflowStep;
+      const body = wrapper.resolvedWorkflow!.definition.steps!;
+      return body.map((step) =>
+        "resolvedWorkflow" in step
+          ? step.resolvedWorkflow?.sourceHash?.[0]
+          : "prompt:" + (step as { prompt?: string }).prompt
+      );
+    };
+    return { host, address, runPath, hashes };
+  }
+
+  test("renaming an unrelated step keeps both same-file wrappers' snapshots", async () => {
+    const { host, address, runPath, hashes } = await openDuplicateFileLevel();
+    await editPrompt(
+      host,
+      CLIENT_A,
+      address,
+      (await readJson(runPath)).definitionRevision!,
+      0,
+      "renamed"
+    );
+    assert.deepStrictEqual(await hashes(), ["prompt:renamed", "a", "b"]);
+  });
+
+  test("reordering same-file wrappers keeps each one's own snapshot", async () => {
+    const { host, address, runPath, hashes } = await openDuplicateFileLevel();
+    await host.reorderPendingPrompts(
+      mutationFor(address, (await readJson(runPath)).definitionRevision!),
+      [0, 2, 1],
+      CLIENT_A
+    );
+    await host.whenInlineProjectionsIdle();
+    assert.deepStrictEqual(await hashes(), ["prompt:unrelated", "b", "a"]);
+  });
+
   for (const duplicate of [false, true])
     test(`a definition-mode reorder keeps snapshots or drops ambiguous duplicate refs (duplicate=${duplicate})`, async () => {
       const host = createInlineTestOrchestrator(workspace, "snapshot-reorder");

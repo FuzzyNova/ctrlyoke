@@ -76,6 +76,8 @@ export type RunBundleImportResult =
       workflowKey: WorkflowKey;
       runRef: RunRef;
       placement?: RunChangesPlacement;
+      /** Children the import left out (legacy or damaged), with the reason. */
+      warnings?: string[];
     }
   | {
       status: typeof RUN_IMPORT_STATUSES.ALREADY_IMPORTED;
@@ -306,6 +308,7 @@ export class RunBundleImporter {
         status: RUN_IMPORT_STATUSES.IMPORTED,
         workflowKey: materialized.workflowKey,
         runRef: materialized.runRef,
+        ...(header.warnings.length > 0 ? { warnings: header.warnings } : {}),
         ...(placement
           ? {
               placement: (({ rollback: _rollback, ...publicPlacement }) =>

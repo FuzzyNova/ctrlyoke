@@ -4,6 +4,7 @@ import type { WorkingFile } from "../../types/CtrlYokeTypes";
 import {
   ACTIVE_EXECUTION_STATES,
   EXECUTION_STATES,
+  NODE_ERROR_CODES,
   type ExecutionState,
 } from "../../types/DashboardConstants";
 import type { ChildRunPath } from "../../types/SubWorkflowTypes";
@@ -14,6 +15,7 @@ import {
   positiveInteger,
 } from "../../utils/ChildRunSelector";
 import { childRunRelativeDir } from "../../utils/ChildRunAddress";
+import { hasErrnoCode } from "../../utils/ErrorUtils";
 import { isRecord } from "../../utils/JsonTypeGuards";
 import {
   CHILD_RUN_STATE_FILE_NAME,
@@ -59,23 +61,46 @@ async function readRecord(
 }
 
 /**
- * A child's status record, from its `run.json`. A child without one is a
- * legacy self-contained child (design §8) or one not yet published: a legacy
+ * A child's status record, from its `run.json`. A child with no `run.json` is
+ * a legacy self-contained child (design §8) or one not yet published: a legacy
  * child can never run again, so its own run file is never read, and a stale
- * RUNNING copy cannot block trashing its parent (§7.6).
+ * RUNNING copy cannot block trashing its parent (§7.6). A `run.json` that is
+ * there but cannot be read or parsed is not that: its state is unknown, so the
+ * caller falls back to the manifest and fails closed.
  */
-async function readStatus(dir: string): Promise<StatusFile | undefined> {
-  const state = await readRecord(path.join(dir, CHILD_RUN_STATE_FILE_NAME));
-  return state && isRecord(state.runtime)
-    ? { _runtime: state.runtime as unknown as StatusFile["_runtime"] }
-    : undefined;
+async function readStatus(
+  dir: string
+): Promise<{ present: boolean; file?: StatusFile }> {
+  const statePath = path.join(dir, CHILD_RUN_STATE_FILE_NAME);
+  let raw: string;
+  try {
+    raw = await fs.promises.readFile(statePath, "utf8");
+  } catch (error) {
+    return { present: !hasErrnoCode(error, NODE_ERROR_CODES.ENOENT) };
+  }
+  let state: unknown;
+  try {
+    state = JSON.parse(raw);
+  } catch {
+    return { present: true };
+  }
+  return {
+    present: true,
+    ...(isRecord(state) && isRecord(state.runtime)
+      ? {
+          file: {
+            _runtime: state.runtime as unknown as StatusFile["_runtime"],
+          },
+        }
+      : {}),
+  };
 }
 
 /** One lazy directory walk; deletion protection additionally consults manifests. */
 async function* scanDescendants(runDir: string, includeManifest: boolean) {
   for await (const child of listChildRunDirs(runDir)) {
-    const file = await readStatus(child.dir);
-    if (!file) continue;
+    const { present, file } = await readStatus(child.dir);
+    if (!present) continue;
     const state = file?._runtime?.executionState;
     let executionState =
       state && ACTIVE_EXECUTION_STATES.has(state) ? state : undefined;

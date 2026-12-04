@@ -670,6 +670,43 @@ suite("ResolvedWorkflowSnapshot", () => {
       }
     });
 
+    test("a server edit that kept its step ids carries each same-file duplicate to its own copy", () => {
+      const copy = (id: string, hash: string, extra = {}): SubWorkflowStep =>
+        fileWrapper("same.ctrlyoke.yaml", {
+          _runtime: { stepId: id },
+          resolvedWorkflow: snapshot({ sourceHash: hash.repeat(64) }),
+          ...extra,
+        });
+      const previous = {
+        type: STEP_TYPES.WORKFLOW,
+        workflow: { steps: [copy("p1", "a"), copy("p2", "b")] },
+      } as unknown as SubWorkflowStep;
+      const hashes = (step: SubWorkflowStep) =>
+        (
+          (
+            step.workflow as AuthoredInlineWorkflowDefinition & {
+              steps: SubWorkflowStep[];
+            }
+          ).steps ?? []
+        ).map((item) => item.resolvedWorkflow?.sourceHash?.[0]);
+      // Moved, and one copy's authored field edited: the ids say which is which.
+      const next = {
+        type: STEP_TYPES.WORKFLOW,
+        workflow: {
+          steps: [copy("p2", "b", { name: "second" }), copy("p1", "a")],
+        },
+      } as unknown as SubWorkflowStep;
+      assert.deepStrictEqual(
+        hashes(carryEditedWorkflow(previous, next, [], { trustIds: true })),
+        ["b", "a"]
+      );
+      // Without the vouching the same payload is ambiguous and drops both.
+      assert.deepStrictEqual(hashes(carryEditedWorkflow(previous, next, [])), [
+        undefined,
+        undefined,
+      ]);
+    });
+
     test("a server edit inside one of two same-file wrappers survives the in-memory carry", () => {
       // commitInlineWrapper builds the edit with carryEditedWorkflow; a live
       // queue (PromptQueue.replaceStepInOperation) then carries it again with

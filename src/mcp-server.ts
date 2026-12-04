@@ -2115,6 +2115,14 @@ export class CtrlYokeMCPServer {
       args.run,
       context
     );
+    // A child's definition write is validated as an edit (its transaction
+    // serializes it); a legacy child's refusal still names the append.
+    if (isChildRunAddress(selected.address))
+      await ChildRunStore.assertJoined(
+        this.workspaceRoot,
+        selected.address,
+        RUN_CONTINUATION_ACTIONS.APPEND
+      );
     const target = await RunContinuationService.validateContinuationTarget(
       this.workspaceRoot,
       selected.address,
@@ -3130,7 +3138,7 @@ export class CtrlYokeMCPServer {
         `${operation}: no ctrlyoke workflow run is attached to this MCP server. It is launched by ctrlyoke for one run; to drive ctrlyoke from outside a workflow, use the ctrlyoke CLI.`
       );
     }
-    // The attached run is the one child run allowed to extend its own queue.
+    // The attached run: a root run, or a joined child run.
     return address;
   }
 

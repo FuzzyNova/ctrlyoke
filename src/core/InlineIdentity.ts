@@ -450,3 +450,43 @@ export function reduceInlineRuntimeToIdentities<T>(definition: T): T {
   });
   return clone;
 }
+
+/**
+ * `definition` (a copy) keeping, at its own level only, the step and group ids
+ * that are in the body scheme (`p<n>`, `inline-<n>`) and not already taken by
+ * an earlier step or group; every other id is removed so that filling mints a
+ * fresh one. A step the queue created holds an id of another scheme, and a copy
+ * of a step could hold its original's. Nested bodies are left as they are.
+ */
+export function retainOwnLevelIdentities<T>(definition: T): T {
+  if (!isRecord(definition) || !hasQueueShape(definition)) return definition;
+  const clone = structuredClone(definition) as Obj;
+  const items = clone[PROMPT_PROPERTIES.STEPS];
+  if (!Array.isArray(items)) return clone as T;
+  const taken = new Set<string>();
+  const retain = (
+    node: unknown,
+    key: string,
+    valid: (id?: string) => boolean
+  ) => {
+    if (!isRecord(node)) return;
+    const id = readIdentity(node, key);
+    if (id !== undefined && valid(id) && !taken.has(id)) {
+      taken.add(id);
+      return;
+    }
+    const runtime = node[PROMPT_PROPERTIES.RUNTIME];
+    if (!isRecord(runtime)) return;
+    delete runtime[key];
+    if (Object.keys(runtime).length === 0)
+      delete node[PROMPT_PROPERTIES.RUNTIME];
+  };
+  for (const item of items) {
+    if (isParallelItem(item)) {
+      retain(item, GROUP_ID_KEY, isInlineGroupId);
+      for (const member of item[PROMPT_PROPERTIES.PARALLEL] as unknown[])
+        retain(member, STEP_ID_KEY, isInlineStepId);
+    } else retain(item, STEP_ID_KEY, isInlineStepId);
+  }
+  return clone as T;
+}

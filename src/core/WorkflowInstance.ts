@@ -86,6 +86,7 @@ import {
 } from "../types/CtrlYokeTypes";
 import type {
   ChildRunAddress,
+  FileSubWorkflowSource,
   RunAddress,
   SubWorkflowControl,
   SubWorkflowHost,
@@ -100,6 +101,7 @@ import type {
 } from "../types/SubWorkflowTypes";
 import {
   isChildRunAddress,
+  isFileSubWorkflowSource,
   SUB_WORKFLOW_SOURCE_KINDS,
 } from "../types/SubWorkflowTypes";
 import { wrapperBodyOf } from "./InlineProjection";
@@ -2394,8 +2396,7 @@ export class WorkflowInstance
    * semantic base for references and trust (it has no file of its own).
    */
   async loadFromMemoryOrThrow(
-    source:
-      PromptFile | import("../types/SubWorkflowTypes").FileSubWorkflowSource,
+    source: PromptFile | FileSubWorkflowSource,
     displayName: string,
     options?: SubWorkflowLoadOptions
   ): Promise<string | undefined> {
@@ -2416,7 +2417,7 @@ export class WorkflowInstance
         options.parentRun
       );
     }
-    if (options?.parentRun || "definitionSeed" in source) {
+    if (options?.parentRun || isFileSubWorkflowSource(source)) {
       throw new Error(
         "Cannot load child: a definition seed and launch context are required"
       );

@@ -20,6 +20,7 @@ import { stripInlineDefinitionRuntime } from "../utils/InlineWorkflowDefinitionW
 import {
   readInlineGroupId,
   reduceInlineRuntimeToIdentities,
+  retainOwnLevelIdentities,
   withInlineLevelIdentities,
 } from "./InlineIdentity";
 import { withPositionalStepIds } from "./StepIdentity";
@@ -94,6 +95,19 @@ export function toRunInlineDefinition(
   original: AuthoredInlineWorkflowDefinition
 ): AuthoredInlineWorkflowDefinition {
   return restoreInlineTopology(projection, original, true);
+}
+
+/**
+ * Like {@link toAuthoredInlineDefinition}, but each step and group at this
+ * level keeps the stable id it held in the projection, so a commit can tell
+ * which recorded step an edited one came from (a moved, renamed or removed
+ * step keeps its own). Server-side only: a definition from a client holds none.
+ */
+export function toIdentifiedInlineDefinition(
+  projection: PromptFile,
+  original: AuthoredInlineWorkflowDefinition
+): AuthoredInlineWorkflowDefinition {
+  return retainOwnLevelIdentities(toRunInlineDefinition(projection, original));
 }
 
 function restoreInlineTopology(
@@ -284,7 +298,7 @@ export function changesFileTrustedRoots(
   authored: AuthoredInlineWorkflowDefinition
 ): boolean {
   const next =
-    "trustedExternalRoots" in authored
+    PROMPT_PROPERTIES.TRUSTED_EXTERNAL_ROOTS in authored
       ? authored.trustedExternalRoots
       : undefined;
   // `null` is an explicit "no external roots", which unset is not.
@@ -297,7 +311,7 @@ export function changesFileTrustedRoots(
 export function withoutTrustedExternalRoots(
   authored: AuthoredInlineWorkflowDefinition
 ): AuthoredInlineWorkflowDefinition {
-  if (!("trustedExternalRoots" in authored)) return authored;
+  if (!(PROMPT_PROPERTIES.TRUSTED_EXTERNAL_ROOTS in authored)) return authored;
   const { trustedExternalRoots: _roots, ...definition } = authored;
   return definition;
 }

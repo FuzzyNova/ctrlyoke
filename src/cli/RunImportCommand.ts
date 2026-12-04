@@ -125,11 +125,11 @@ export async function importRunCommand(
         "This history-only bundle has no continuation data; --continue and --changes were ignored."
       );
     }
-    if (
-      imported.status === RUN_IMPORT_STATUSES.IMPORTED &&
-      imported.placement?.warning
-    )
-      warnings.push(imported.placement.warning);
+    if (imported.status === RUN_IMPORT_STATUSES.IMPORTED) {
+      if (imported.placement?.warning)
+        warnings.push(imported.placement.warning);
+      warnings.push(...(imported.warnings ?? []));
+    }
     for (const warning of warnings)
       if (!options.json) io.writeOut(`Warning: ${warning}`);
     const shouldContinue = Boolean(

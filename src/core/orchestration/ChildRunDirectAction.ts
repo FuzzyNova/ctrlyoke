@@ -44,17 +44,22 @@ export function childRunNotContinuableMessage(reason: string): string {
   return `Cannot continue this sub-workflow run directly: ${reason}`;
 }
 
+/** The refusal of any action on a legacy self-contained child (design §8). */
+export function legacyChildRunError(
+  action: RunContinuationAction = RUN_CONTINUATION_ACTIONS.CONTINUE
+): ChildRunDirectActionError {
+  return new ChildRunDirectActionError(
+    action,
+    `Cannot ${action} this sub-workflow run directly: it was recorded before sub-workflow runs joined their parent run and is read-only`
+  );
+}
+
 /** Refuse any action on a legacy self-contained child (design §8). */
 export function assertChildRunNotLegacy(
   joined: JoinedChildRun,
   action: RunContinuationAction = RUN_CONTINUATION_ACTIONS.CONTINUE
 ): void {
-  if (joined.legacy) {
-    throw new ChildRunDirectActionError(
-      action,
-      `Cannot ${action} this sub-workflow run directly: it was recorded before sub-workflow runs joined their parent run and is read-only`
-    );
-  }
+  if (joined.legacy) throw legacyChildRunError(action);
 }
 
 /**

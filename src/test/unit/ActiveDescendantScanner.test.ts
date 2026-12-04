@@ -101,6 +101,46 @@ suite("ActiveDescendantScanner", () => {
     );
   });
 
+  test("an unreadable run.json fails closed on an active manifest; a missing one is legacy and never active", async () => {
+    for (const [segment, state, stateFile] of [
+      ["corrupt-running", EXECUTION_STATES.RUNNING, "{not json"],
+      ["empty-paused", EXECUTION_STATES.PAUSED, "{}"],
+    ] as const) {
+      const child = [{ segment, attempt: 1 }];
+      const dir = WorkflowPaths.childRunDir(
+        workspace,
+        workflowKey,
+        runRef,
+        child
+      );
+      await fs.mkdir(dir, { recursive: true });
+      await fs.writeFile(
+        path.join(dir, WorkflowPaths.CHILD_RUN_STATE_FILE_NAME),
+        stateFile
+      );
+      await fs.writeFile(
+        WorkflowPaths.childManifestPath(workspace, workflowKey, runRef, child),
+        JSON.stringify({ executionState: state })
+      );
+      assert.deepStrictEqual((await find())?.path, child, segment);
+      await fs.rm(dir, { recursive: true, force: true });
+    }
+    // No run.json at all: a legacy child, whatever its manifest says.
+    const legacy = [{ segment: "legacy-running", attempt: 1 }];
+    const dir = WorkflowPaths.childRunDir(
+      workspace,
+      workflowKey,
+      runRef,
+      legacy
+    );
+    await fs.mkdir(dir, { recursive: true });
+    await fs.writeFile(
+      WorkflowPaths.childManifestPath(workspace, workflowKey, runRef, legacy),
+      JSON.stringify({ executionState: EXECUTION_STATES.RUNNING })
+    );
+    assert.strictEqual(await find(), undefined);
+  });
+
   test("a run without children, or with only settled ones, has no active descendant", async () => {
     assert.strictEqual(await find(), undefined);
     await writeChild(

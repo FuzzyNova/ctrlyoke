@@ -639,6 +639,11 @@ suite("run bundles with child runs", () => {
     });
     assert.strictEqual(imported.status, "imported");
     if (imported.status !== "imported") return;
+    assert.deepStrictEqual(header.warnings.length, 1);
+    assert.match(
+      imported.warnings!.join(" "),
+      /step1#1.*legacy self-contained child/
+    );
     for (const childPath of [FIRST, GRANDCHILD])
       assert.ok(
         !(await exists(
@@ -657,6 +662,33 @@ suite("run bundles with child runs", () => {
         imported.runRef,
         SECOND
       )
+    );
+  });
+
+  test("a bundle child with neither CHILD_STATE nor RUNTIME is skipped with a damage warning", async () => {
+    await child(FIRST, { commands: ["truncated"] });
+    await child(GRANDCHILD, { commands: ["below truncated"] });
+    await child(SECOND, { commands: ["kept"] });
+    const exported = await exportBundle("truncated.ctrlyokerun");
+    const firstDir = path.join(exported.bundleDir, "children", "step1", "1");
+    await fs.rm(path.join(firstDir, RUN_BUNDLE_FILES.CHILD_STATE));
+    const imported = await new RunBundleImporter().importRun({
+      workspaceRoot: target,
+      bundleDir: exported.bundleDir,
+    });
+    assert.strictEqual(imported.status, "imported");
+    if (imported.status !== "imported") return;
+    assert.strictEqual(imported.warnings?.length, 1);
+    assert.match(imported.warnings![0], /step1#1.*truncated or damaged/);
+    assert.ok(
+      !(await exists(
+        WorkflowPaths.childRunDir(
+          target,
+          imported.workflowKey,
+          imported.runRef,
+          GRANDCHILD
+        )
+      ))
     );
   });
 

@@ -16,7 +16,9 @@ import {
   NODE_ERROR_CODES,
   STEP_KEY_FORMAT,
   type InlineChildRunNotice,
+  type RunContinuationAction,
 } from "../../types/DashboardConstants";
+import { legacyChildRunError } from "./ChildRunDirectAction";
 import type {
   ChildDefinitionInputs,
   ChildDefinitionSeed,
@@ -295,7 +297,26 @@ function rootAddressOf(address: RunAddress): RunAddress {
 
 /** Builder drift is reported once for each child and recorded/rebuilt hash pair. */
 export const MAX_REBUILD_WARNINGS = 256;
-const warnedRebuilds = new Set<string>();
+
+/** The drift reports made so far; the oldest is forgotten past `limit`. */
+export class RebuildWarningLog {
+  protected readonly limit: number = MAX_REBUILD_WARNINGS;
+  private readonly keys = new Set<string>();
+
+  has(key: string): boolean {
+    return this.keys.has(key);
+  }
+
+  add(key: string): void {
+    this.keys.add(key);
+    if (this.keys.size > this.limit) {
+      const oldest = this.keys.values().next().value;
+      if (oldest !== undefined) this.keys.delete(oldest);
+    }
+  }
+}
+
+const sharedRebuildWarnings = new RebuildWarningLog();
 
 /**
  * Rebuild each level of a joined child's definition from the root run file
@@ -308,7 +329,8 @@ const warnedRebuilds = new Set<string>();
 export function rebuildChildChain(
   rootFile: WorkingFile,
   address: ChildRunAddress,
-  launches: readonly ChildRunLaunchContext[]
+  launches: readonly ChildRunLaunchContext[],
+  warnings: RebuildWarningLog = sharedRebuildWarnings
 ): ChildChainLevel[] | undefined {
   const levels: ChildChainLevel[] = [];
   let container: PromptFile = rootFile;
@@ -362,15 +384,11 @@ export function rebuildChildChain(
       rebuiltHash,
     ]);
     if (
-      !warnedRebuilds.has(warningKey) &&
+      !warnings.has(warningKey) &&
       wrapperBodyHashOf(wrapper) === inputs.wrapperBodyHash &&
       rebuiltHash !== inputs.builtDefinitionHash
     ) {
-      warnedRebuilds.add(warningKey);
-      if (warnedRebuilds.size > MAX_REBUILD_WARNINGS) {
-        const oldest = warnedRebuilds.values().next().value;
-        if (oldest !== undefined) warnedRebuilds.delete(oldest);
-      }
+      warnings.add(warningKey);
       Log.warn(
         `[ChildRunStore] Unchanged child body rebuilt differently (recorded builder ${inputs.builderVersion}, current builder ${CHILD_DEFINITION_BUILDER_VERSION}); using the rebuilt definition`
       );
@@ -465,6 +483,20 @@ export class ChildRunStore {
   ): Promise<boolean> {
     const chain = await this.readLaunchChain(stateRoot, address);
     return chain.levels.every((level) => level.claimsJoined);
+  }
+
+  /**
+   * Refuse `action` on a legacy self-contained child (design §8). It reads the
+   * launch chain's manifests only, so a caller that needs just this verdict
+   * does not pay for rebuilding the child's definition.
+   */
+  static async assertJoined(
+    stateRoot: string,
+    address: ChildRunAddress,
+    action: RunContinuationAction
+  ): Promise<void> {
+    if (!(await this.isJoined(stateRoot, address)))
+      throw legacyChildRunError(action);
   }
 
   /** The root run file, verified against its anchor; cached by its stamp. */

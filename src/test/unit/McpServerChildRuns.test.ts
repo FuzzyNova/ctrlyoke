@@ -832,13 +832,21 @@ suite("CtrlYokeMCPServer relocated child runs", () => {
     process.env.CTRLYOKE_WORKING_FILE = childPath;
     const server = newServer();
 
-    for (const [tool, args] of [
+    const refusal = (action: string) =>
+      `Cannot ${action} this sub-workflow run directly: it was recorded before sub-workflow runs joined their parent run and is read-only`;
+    for (const [tool, args, action] of [
       [
         "append_step",
         { steps: [{ prompt: "appended by the child" }], position: "end" },
+        "append",
       ],
-      ["edit_step", { index: 1, updates: { prompt: "pending one, edited" } }],
-      ["remove_step", { index: 2 }],
+      [
+        "edit_step",
+        { index: 1, updates: { prompt: "pending one, edited" } },
+        "edit",
+      ],
+      // Removing steps is an edit of the definition.
+      ["remove_step", { index: 2 }, "edit"],
     ] as const) {
       await assert.rejects(
         server.invokeTool(tool, args),
@@ -847,9 +855,7 @@ suite("CtrlYokeMCPServer relocated child runs", () => {
         (error: unknown) =>
           error instanceof Error &&
           error.name === ChildRunDirectActionError.name &&
-          /recorded before sub-workflow runs joined their parent run and is read-only/.test(
-            error.message
-          ),
+          error.message === refusal(action),
         tool
       );
     }

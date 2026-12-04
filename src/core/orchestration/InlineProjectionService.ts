@@ -66,6 +66,7 @@ import {
   wrapperAtPath,
   wrapperBodyOf,
   toAuthoredInlineDefinition,
+  toIdentifiedInlineDefinition,
 } from "../InlineProjection";
 import {
   levelTopology,
@@ -130,6 +131,12 @@ export interface InlineWrapperCommit {
   base: WorkflowLineageViewAddress;
   inlinePath: InlinePath;
   authored: AuthoredInlineWorkflowDefinition;
+  /**
+   * `authored` with the stable id each step held in the session, so the write
+   * can carry a recorded file snapshot to the step it belongs to. Built here
+   * from the session's queue; never from a client.
+   */
+  identified?: AuthoredInlineWorkflowDefinition;
   expectedDefinitionRevision: number;
   expectedDescriptorRevision: number;
 }
@@ -1504,6 +1511,10 @@ export class InlineProjectionService {
         base: frame.base!,
         inlinePath: frame.inlinePath,
         authored: authored!,
+        identified: toIdentifiedInlineDefinition(
+          currentProjection(frame.session.queue),
+          frame.session.authoredBase
+        ),
         ...expected,
         // The session is what the edit was staged on, so the write must be
         // based on the revision it was projected from, not the one the

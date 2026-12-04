@@ -383,14 +383,17 @@ export class RunImportPreviewService {
       pendingSteps: previewSteps,
       sessions,
       blockers,
-      warnings:
-        (header.manifest.redaction.byFile?.[RUN_BUNDLE_FILES.CHANGES] ?? 0) > 0
+      warnings: [
+        ...((header.manifest.redaction.byFile?.[RUN_BUNDLE_FILES.CHANGES] ??
+          0) > 0
           ? [
               formatRunPatchRedactionWarning(
                 header.manifest.redaction.byFile![RUN_BUNDLE_FILES.CHANGES]!
               ),
             ]
-          : [],
+          : []),
+        ...header.warnings,
+      ],
     };
   }
 

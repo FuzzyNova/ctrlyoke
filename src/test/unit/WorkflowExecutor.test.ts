@@ -7519,6 +7519,49 @@ suite("WorkflowExecutor sub-workflow steps", () => {
       assert.strictEqual(parsedPrompt(requests[1]), "fresh");
     });
 
+    test("a rejected parallelWithCurrent promotion of a file member records no snapshot", async () => {
+      const run = await setupRun([
+        { type: STEP_TYPES.WORKFLOW, workflow: "child.ctrlyoke.yaml" },
+      ]);
+      run.context.dynamicQueueConfig.maxParallelSteps = 3;
+      run.context.parallelGroupFanOutEnabled = true;
+      // Both wrappers want the same named branch, so the promoted one cannot
+      // run beside the anchor.
+      await fs.writeFile(
+        run.childPath,
+        "worktree: {mode: named, branch: refs/heads/shared}\nsteps:\n  - prompt: old\n"
+      );
+      let rejected = false;
+      let recordsAtRejection = -1;
+      let launches = 0;
+      run.context.subWorkflowHost = {
+        launch: async () => {
+          launches++;
+          if (launches === 1) {
+            const insertion = await run.queue.promoteStepToParallelGroup(
+              0,
+              { type: STEP_TYPES.WORKFLOW, workflow: run.childPath },
+              { failFast: false }
+            );
+            const before = run.snapshots.records.length;
+            const joined = await run.executor.joinRunningParallelGroup(
+              insertion.stepIndex
+            );
+            rejected = !joined.accepted;
+            recordsAtRejection = run.snapshots.records.length - before;
+          }
+          return fakeHandle(completedResult());
+        },
+      };
+      await run.executor.execute(run.integration, run.context);
+      assert.strictEqual(rejected, true, "the promotion must be rejected");
+      assert.strictEqual(
+        recordsAtRejection,
+        0,
+        "a rejected promotion must not record"
+      );
+    });
+
     test("a thrown batch record settles every member under its own onFail", async () => {
       const run = await setupRun(
         [

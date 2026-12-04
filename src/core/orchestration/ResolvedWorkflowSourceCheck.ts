@@ -14,6 +14,7 @@ import {
   STEP_TYPES,
   type ResolvedWorkflowSourceState,
 } from "../../types/DashboardConstants";
+import type { InlineParentDefinition } from "../../types/SubWorkflowTypes";
 import { mapExecutionPathToSourceCheckout } from "../../platform/WorkspaceRootResolver";
 
 /**
@@ -62,7 +63,7 @@ export async function snapshotReferenceBase(
   sourcePath: string,
   checkouts: SnapshotCheckouts = {},
   fallbackCheckoutRoot?: string
-): Promise<import("../../types/SubWorkflowTypes").InlineParentDefinition> {
+): Promise<InlineParentDefinition> {
   let resolved = sourcePath;
   for (const candidate of snapshotSourceCandidates(sourcePath, checkouts)) {
     try {

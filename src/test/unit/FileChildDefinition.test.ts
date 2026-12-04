@@ -19,7 +19,7 @@ import {
 import { buildChildDefinition } from "../../core/ChildDefinitionBuilder";
 import {
   buildChildLaunch,
-  MAX_REBUILD_WARNINGS,
+  RebuildWarningLog,
   rebuildChildChain,
   wrapperBodyHashOf,
 } from "../../core/orchestration/ChildRunStore";
@@ -52,6 +52,13 @@ function fileWrapper(
       loadedAt: 1,
     },
   };
+}
+
+const SMALL_WARNING_LIMIT = 3;
+
+/** A rebuild-warning log that evicts after a few reports. */
+class SmallRebuildWarningLog extends RebuildWarningLog {
+  protected override readonly limit = SMALL_WARNING_LIMIT;
 }
 
 suite("file child definition plumbing", () => {
@@ -505,17 +512,24 @@ suite("file child definition plumbing", () => {
     const address: ChildRunAddress = childAddressOf(parent, [
       { segment: childSegmentOfInlineSegment(parent.wrapperId), attempt: 1 },
     ]);
+    // A small log reaches its eviction limit in a few reports.
+    const warnings = new SmallRebuildWarningLog();
     const log = captureLog();
     try {
-      const levels = rebuildChildChain(file, address, [
-        {
-          definitionInputs: {
-            ...inputs,
-            builderVersion: inputs.builderVersion - 1,
-            builtDefinitionHash: "old-builder-output",
+      const levels = rebuildChildChain(
+        file,
+        address,
+        [
+          {
+            definitionInputs: {
+              ...inputs,
+              builderVersion: inputs.builderVersion - 1,
+              builtDefinitionHash: "old-builder-output",
+            },
           },
-        },
-      ]);
+        ],
+        warnings
+      );
       assert.deepStrictEqual(levels?.[0].definition, definition);
       assert.ok(
         log.lines.some((line) =>
@@ -523,15 +537,20 @@ suite("file child definition plumbing", () => {
         ),
         JSON.stringify(log.lines)
       );
-      rebuildChildChain(file, address, [
-        {
-          definitionInputs: {
-            ...inputs,
-            builderVersion: inputs.builderVersion - 1,
-            builtDefinitionHash: "old-builder-output",
+      rebuildChildChain(
+        file,
+        address,
+        [
+          {
+            definitionInputs: {
+              ...inputs,
+              builderVersion: inputs.builderVersion - 1,
+              builtDefinitionHash: "old-builder-output",
+            },
           },
-        },
-      ]);
+        ],
+        warnings
+      );
       assert.strictEqual(
         log.lines.filter((line) =>
           /Unchanged child body rebuilt differently/.test(line.message)
@@ -539,39 +558,54 @@ suite("file child definition plumbing", () => {
         1,
         "repeated rebuilds of the same child and hash pair warn once"
       );
-      for (let pair = 0; pair < MAX_REBUILD_WARNINGS; pair++) {
-        rebuildChildChain(file, address, [
+      for (let pair = 0; pair < SMALL_WARNING_LIMIT; pair++) {
+        rebuildChildChain(
+          file,
+          address,
+          [
+            {
+              definitionInputs: {
+                ...inputs,
+                builtDefinitionHash: `drift-${pair}`,
+              },
+            },
+          ],
+          warnings
+        );
+      }
+      const beforeEvicted = log.lines.length;
+      rebuildChildChain(
+        file,
+        address,
+        [
           {
             definitionInputs: {
               ...inputs,
-              builtDefinitionHash: `drift-${pair}`,
+              builtDefinitionHash: "old-builder-output",
             },
           },
-        ]);
-      }
-      const beforeEvicted = log.lines.length;
-      rebuildChildChain(file, address, [
-        {
-          definitionInputs: {
-            ...inputs,
-            builtDefinitionHash: "old-builder-output",
-          },
-        },
-      ]);
+        ],
+        warnings
+      );
       assert.strictEqual(
         log.lines.length,
         beforeEvicted + 1,
         "an evicted pair can warn again"
       );
       log.lines.splice(0);
-      rebuildChildChain(file, address, [
-        {
-          definitionInputs: {
-            ...inputs,
-            builderVersion: inputs.builderVersion - 1,
+      rebuildChildChain(
+        file,
+        address,
+        [
+          {
+            definitionInputs: {
+              ...inputs,
+              builderVersion: inputs.builderVersion - 1,
+            },
           },
-        },
-      ]);
+        ],
+        warnings
+      );
       assert.deepStrictEqual(
         log.lines,
         [],
