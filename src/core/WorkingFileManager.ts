@@ -111,7 +111,12 @@ import {
   mirrorChildRunState,
   writeChildRunStateFile,
 } from "./orchestration/ChildRunStateFile";
-import { ChildRunStore } from "./orchestration/ChildRunStore";
+import {
+  ChildRunStore,
+  rebuildChildChain,
+  builtDefinitionHashOf,
+  wrapperBodyHashOf,
+} from "./orchestration/ChildRunStore";
 import {
   normalizeParsedWorkingFile,
   readWorkingFileFromDisk,
@@ -1512,6 +1517,45 @@ export class WorkingFileManager {
     address: ChildRunAddress;
     runDir: string;
     runId: number;
+    launchedDefinition?: WorkingFile;
+  }> {
+    const publish = () =>
+      this.publishChildRun(
+        workspaceFolderPath,
+        target,
+        startedAt,
+        launchContext,
+        joinedDefinition
+      );
+    return launchContext?.definitionInputs
+      ? withFileLock(
+          WorkflowPaths.runFilePath(
+            workspaceFolderPath,
+            target.parent.workflowKey,
+            target.parent.runRef
+          ),
+          publish
+        )
+      : publish();
+  }
+
+  private async publishChildRun(
+    workspaceFolderPath: string,
+    target: ChildRunLaunchTarget,
+    startedAt: number,
+    launchContext?: ChildRunLaunchContext,
+    /**
+     * A joined child's launched definition (`buildChildDefinition`, design
+     * §4.3), as the queue holds it. Its launch staged no draft: this is the
+     * definition the published run starts from.
+     */
+    joinedDefinition?: PromptFile
+  ): Promise<{
+    workingFilePath: string;
+    address: ChildRunAddress;
+    runDir: string;
+    runId: number;
+    launchedDefinition?: WorkingFile;
   }> {
     const stagingFilePath = this.queueAccess.getWorkingFilePath();
     if (
@@ -1526,7 +1570,7 @@ export class WorkingFileManager {
       throw new Error("A joined child run launch has no launched definition");
     }
     // A run file never holds `name` (a child's is its manifest's).
-    const head = joined
+    let head = joined
       ? withoutChildRunName(joinedDefinition as WorkingFile)
       : await this.readCurrentDefinitionHead();
     if (head && isNewerRunFile(head)) {
@@ -1561,13 +1605,60 @@ export class WorkingFileManager {
     if (joined) {
       // A joined child's derived copy carries the joined (root) revision from
       // its first write, so a reader that echoes it is never behind the root.
-      const rootFile = await readWorkingFileFromDisk(
+      const rootFile = await WorkingFileManager.readTrustedSourceDefinition(
         WorkflowPaths.runFilePath(
           workspaceFolderPath,
           root.workflowKey,
           root.runRef
         )
       );
+      const ancestors = target.parent.child
+        ? (
+            await ChildRunStore.readLaunchChain(
+              workspaceFolderPath,
+              target.parent as ChildRunAddress
+            )
+          ).levels.map((level) => {
+            if (level.rejection || !level.launch)
+              throw new Error(
+                "Cannot publish child: ancestor launch is untrusted"
+              );
+            return level.launch;
+          })
+        : [];
+      const candidate = WorkflowPaths.childAddressOf(root, [
+        ...(target.parent.child ?? []),
+        { segment: target.segment, attempt: 1 },
+      ]) as ChildRunAddress;
+      const levels = rebuildChildChain(rootFile, candidate, [
+        ...ancestors,
+        launchContext!,
+      ]);
+      const level = levels?.at(-1);
+      if (!level)
+        throw new Error(
+          "Cannot publish child: inline wrapper is missing from the root run"
+        );
+      const builtDefinitionHash = builtDefinitionHashOf(level.definition);
+      if (builtDefinitionHash !== builtDefinitionHashOf(joinedDefinition!)) {
+        Log.info(
+          `[WorkingFileManager] Child ${target.segment} launch adopted the root wrapper instead of the queued definition`
+        );
+      }
+      head = withoutChildRunName(level.definition as WorkingFile);
+      workingFile = {
+        ...this.buildPromotedRunFile(head, startedAt),
+        steps: head.steps,
+        parallelGroups: head.parallelGroups,
+      };
+      launchContext = {
+        ...launchContext!,
+        definitionInputs: {
+          ...launchContext!.definitionInputs!,
+          wrapperBodyHash: wrapperBodyHashOf(level.wrapper),
+          builtDefinitionHash,
+        },
+      };
       workingFile = {
         ...workingFile,
         definitionRevision: rootFile.definitionRevision ?? 1,
@@ -1740,6 +1831,7 @@ export class WorkingFileManager {
       address,
       runDir: WorkflowPaths.runAddressDir(workspaceFolderPath, address),
       runId: rootManifest.runId,
+      ...(joined ? { launchedDefinition: workingFile } : {}),
     };
   }
 

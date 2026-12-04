@@ -932,7 +932,9 @@ starts or a run of that workflow starts, and you can continue it again.
 File children, children below a file child, and legacy inline children recorded
 before joined storage remain refused. `step edit`, `step remove` and
 `step reorder` accept the same `--child` selector to save changes to pending steps without continuing the child. Their
-JSON results include the resolved `child` selector. `rerun --child` remains
+JSON results include the resolved `child` selector. These definition writes are
+allowed while the root runs or another process holds the tree; `append --child`
+and `continue --child` still refuse then because they run work. `rerun --child` remains
 refused. Direct continuation from MCP or the dashboard is not available yet. Continue the parent to reconnect to a stopped
 child through its launching step instead.
 

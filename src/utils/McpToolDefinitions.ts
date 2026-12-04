@@ -513,6 +513,9 @@ const MCP_STEP_CLEARABLE_FIELDS = MCP_STEP_UPDATE_FIELDS.filter(
   (field) => !(MCP_CONDITION_PRESET_FIELDS as readonly string[]).includes(field)
 );
 
+const MCP_MUTATION_RUN_DESCRIPTION =
+  "Pass run to adjust a joined inline descendant; omit it to adjust your own queue.";
+
 /** The single source of truth for ctrlyoke's exposed MCP tool definitions. */
 export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
   {
@@ -527,7 +530,8 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
   {
     name: MCP_APPEND_STEP_TOOL_NAME,
     description:
-      "Add one or more prompt steps or future parallel groups to your workflow's queue. Steps can include agent and skills overrides. Harness arguments and permission fields are never accepted. Script steps cannot be appended through MCP. Give a step worktree { use: <preset> } to queue it as a lane that runs in its own fresh worktree, flat or as a parallel group member; workflow_status lists the presets. Each added step's effective harness, model, execution mode, session behavior, and condition and worktree preset names are returned. Position 'next' queues after an active parallel group and never joins it; use 'parallelWithCurrent' to join the active group. Call list_harnesses first if you want to choose a harness or model for the new steps. Pass run to adjust a joined inline descendant; omit it to adjust your own queue.",
+      "Add one or more prompt steps or future parallel groups to your workflow's queue. Steps can include agent and skills overrides. Harness arguments and permission fields are never accepted. Script steps cannot be appended through MCP. Give a step worktree { use: <preset> } to queue it as a lane that runs in its own fresh worktree, flat or as a parallel group member; workflow_status lists the presets. Each added step's effective harness, model, execution mode, session behavior, and condition and worktree preset names are returned. Position 'next' queues after an active parallel group and never joins it; use 'parallelWithCurrent' to join the active group. Call list_harnesses first if you want to choose a harness or model for the new steps. " +
+      MCP_MUTATION_RUN_DESCRIPTION,
     inputSchema: {
       type: "object",
       properties: {
@@ -601,7 +605,8 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
   {
     name: MCP_EDIT_STEP_TOOL_NAME,
     description:
-      "Change the prompt or configuration of one pending step when you discover that its work needs correction or different settings. A lane queued with worktree { use } is edited like a prompt step: its prompt, name, model and other fields change in place. Set worktree { use } to move a prompt step into its own worktree or switch a lane's preset, and clear worktree to turn a lane back into a plain prompt step. Any other workflow step (a file reference, an inline script, a child with onFail or without a managed worktree) cannot be edited here. Pass run to adjust a joined inline descendant; omit it to adjust your own queue.",
+      "Change the prompt or configuration of one pending step when you discover that its work needs correction or different settings. A lane queued with worktree { use } is edited like a prompt step: its prompt, name, model and other fields change in place. Set worktree { use } to move a prompt step into its own worktree or switch a lane's preset, and clear worktree to turn a lane back into a plain prompt step. Any other workflow step (a file reference, an inline script, a child with onFail or without a managed worktree) cannot be edited here. " +
+      MCP_MUTATION_RUN_DESCRIPTION,
     inputSchema: {
       type: "object",
       properties: {
@@ -625,7 +630,8 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
   {
     name: MCP_REMOVE_STEP_TOOL_NAME,
     description:
-      "Remove one pending step when it is no longer needed or has been superseded by another step. Pass run to adjust a joined inline descendant; omit it to adjust your own queue.",
+      "Remove one pending step when it is no longer needed or has been superseded by another step. " +
+      MCP_MUTATION_RUN_DESCRIPTION,
     inputSchema: {
       type: "object",
       properties: {
@@ -642,7 +648,8 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
   {
     name: MCP_REORDER_STEPS_TOOL_NAME,
     description:
-      "Reorder steps that have not started when their execution order should change. Provide every not-yet-started step's zero-based index in the desired order. Pass run to adjust a joined inline descendant; omit it to adjust your own queue.",
+      "Reorder steps that have not started when their execution order should change. Provide every not-yet-started step's zero-based index in the desired order. " +
+      MCP_MUTATION_RUN_DESCRIPTION,
     inputSchema: {
       type: "object",
       properties: {

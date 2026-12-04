@@ -267,7 +267,8 @@ export class RunContinuationService {
     action: RunContinuationAction = RUN_CONTINUATION_ACTIONS.CONTINUE,
     allowActiveTargetOperation: boolean = false,
     observer?: RunnerHostIdentity,
-    onOwnershipDiagnostic?: (diagnostic: SelfOwnedUntrackedDiagnostic) => void
+    onOwnershipDiagnostic?: (diagnostic: SelfOwnedUntrackedDiagnostic) => void,
+    caller?: { readonly scopedMcpMutation: true }
   ): Promise<RunContinuationTarget> {
     await assertDefinitionActionAllowed(workspaceRoot, address, action);
     const { workflowKey } = address;
@@ -293,15 +294,6 @@ export class RunContinuationService {
       address,
       activeLock
     );
-    if (
-      address.child &&
-      observer &&
-      treeLock !== RUN_TREE_LOCK_STATES.IDLE &&
-      treeLock !== RUN_TREE_LOCK_STATES.OTHER_RUN &&
-      action === RUN_CONTINUATION_ACTIONS.EDIT
-    ) {
-      throw new Error("Cannot edit while another process holds this run tree");
-    }
     if (!address.child && treeLock === RUN_TREE_LOCK_STATES.CHILDREN) {
       throw new Error(SUB_WORKFLOW_RUNNING_MESSAGE);
     }
@@ -338,7 +330,7 @@ export class RunContinuationService {
     // holds the tree, so exact member coverage is not required for its edit.
     const activeTreeMutation =
       address.child !== undefined &&
-      observer === undefined &&
+      caller?.scopedMcpMutation === true &&
       activeLock?.runRef === address.runRef;
     const activeTargetOperation =
       allowActiveTargetOperation &&

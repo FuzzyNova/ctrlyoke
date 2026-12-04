@@ -16,6 +16,7 @@
  *   CTRLYOKE_PARTICIPANT_LABEL - self-chosen label for external participants
  */
 
+import { isChildRunAddress } from "./types/SubWorkflowTypes";
 import { ChildRunDirectActionError } from "./core/orchestration/ChildRunDirectAction";
 import { ensureMinFsThreadpoolSize } from "./utils/ThreadPoolBootstrap";
 import { toError } from "./utils/ErrorUtils";
@@ -2119,10 +2120,13 @@ export class CtrlYokeMCPServer {
       this.workspaceRoot,
       selected.address,
       lineageRepository,
-      args.run
+      isChildRunAddress(selected.address)
         ? RUN_CONTINUATION_ACTIONS.EDIT
         : RUN_CONTINUATION_ACTIONS.APPEND,
-      true
+      true,
+      undefined,
+      undefined,
+      { scopedMcpMutation: true }
     );
 
     const resolvedItems = steps.map((item) =>
@@ -2391,7 +2395,10 @@ export class CtrlYokeMCPServer {
       selected.address,
       lineageRepository,
       RUN_CONTINUATION_ACTIONS.EDIT,
-      true
+      true,
+      undefined,
+      undefined,
+      { scopedMcpMutation: true }
     );
     const workingFile = await this.readAttachedRun(
       MCP_EDIT_STEP_TOOL_NAME,
@@ -2523,7 +2530,10 @@ export class CtrlYokeMCPServer {
       selected.address,
       lineageRepository,
       RUN_CONTINUATION_ACTIONS.EDIT,
-      true
+      true,
+      undefined,
+      undefined,
+      { scopedMcpMutation: true }
     );
     const removed = await RunContinuationService.removeStepsAtRun(
       this.workspaceRoot,
@@ -2563,7 +2573,10 @@ export class CtrlYokeMCPServer {
       selected.address,
       lineageRepository,
       RUN_CONTINUATION_ACTIONS.EDIT,
-      true
+      true,
+      undefined,
+      undefined,
+      { scopedMcpMutation: true }
     );
     const reordered = await RunContinuationService.reorderStepsAtRun(
       this.workspaceRoot,
@@ -3169,11 +3182,11 @@ export class CtrlYokeMCPServer {
     selected: McpResolvedRun,
     requestedRun: McpReadOutputArguments["run"]
   ): Promise<string | undefined> {
-    if (!requestedRun || !selected.address.child)
+    if (!requestedRun || !isChildRunAddress(selected.address))
       return this.launchedExecutionRoot();
     const joined = await ChildRunStore.readJoined(
       this.workspaceRoot,
-      selected.address as ChildRunAddress
+      selected.address
     );
     return (
       joined.workingFile._runtime?.worktree?.executionRoot ??
@@ -3193,11 +3206,8 @@ export class CtrlYokeMCPServer {
     );
     if (
       requestedRun &&
-      selected.address.child &&
-      !(await ChildRunStore.isJoined(
-        this.workspaceRoot,
-        selected.address as ChildRunAddress
-      ))
+      isChildRunAddress(selected.address) &&
+      !(await ChildRunStore.isJoined(this.workspaceRoot, selected.address))
     ) {
       throw new ChildRunDirectActionError();
     }

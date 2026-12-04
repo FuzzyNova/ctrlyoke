@@ -9,7 +9,10 @@ import { projectKey } from "../../utils/ProjectStatePaths";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { WorkingFileManager } from "../../core/WorkingFileManager";
 import { assertChildJoinMatchesLegacy } from "../helpers/childRunTree";
-import { SUB_WORKFLOW_RUNNING_MESSAGE } from "../../core/orchestration/ChildRunDirectAction";
+import {
+  PARENT_RUN_RUNNING_MESSAGE,
+  SUB_WORKFLOW_RUNNING_MESSAGE,
+} from "../../core/orchestration/ChildRunDirectAction";
 
 const temporaryRoots: string[] = [];
 
@@ -108,36 +111,38 @@ suite("CLI sub-workflow runs", () => {
             root,
             env
           );
-          assert.strictEqual(result.code, 2, result.stdout + result.stderr);
-          assert.match(
-            JSON.parse(result.stdout).error,
-            /holds this run tree|executing/
-          );
+          assert.strictEqual(result.code, 0, result.stdout + result.stderr);
+          assert.strictEqual(JSON.parse(result.stdout).child, `${child}#1`);
         }
+        const tail = await writeWorkflow(root, "tail.ctrlyoke.json", {
+          steps: [{ prompt: "refused" }],
+        });
+        const appended = await runCli(
+          [
+            "append",
+            tail,
+            "--workflow",
+            key,
+            "--run",
+            run,
+            "--child",
+            child,
+            "--headless",
+            "--json",
+            "-d",
+            root,
+          ],
+          root,
+          env
+        );
+        assert.strictEqual(appended.code, 2, appended.stdout + appended.stderr);
+        assert.strictEqual(
+          JSON.parse(appended.stdout).error.message,
+          PARENT_RUN_RUNNING_MESSAGE
+        );
       }
     );
-    const { key, run, child, runs } = await target();
-    for (const args of calls) {
-      const result = await runCli(
-        [
-          "step",
-          ...args,
-          "--workflow",
-          key,
-          "--run",
-          run,
-          "--child",
-          child,
-          "--json",
-          "-d",
-          root,
-        ],
-        root,
-        env
-      );
-      assert.strictEqual(result.code, 0, result.stdout + result.stderr);
-      assert.strictEqual(JSON.parse(result.stdout).child, `${child}#1`);
-    }
+    const { run, runs } = await target();
     const persisted = JSON.parse(
       await fs.readFile(
         path.join(runs, run, WorkflowPaths.WORKING_FILE_NAME),

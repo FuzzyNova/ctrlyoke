@@ -907,12 +907,7 @@ export class WorkflowStartupPipeline {
       );
     }
 
-    const currentQueueState = this.port.queue.getState();
-    const totalSteps = currentQueueState.steps.length;
-    const currentStep = currentQueueState.steps[currentQueueState.currentIndex];
-    const executionMode = currentStep
-      ? this.resolveAnnouncedExecutionMode(currentStep)
-      : undefined;
+    let currentQueueState = this.port.queue.getState();
     let workingFilePath = currentQueueState.workingFilePath ?? "";
     const workflowKey = currentQueueState.workflowKey;
     // A child run has no lineage of its own (Q1): it is addressed by its
@@ -979,6 +974,13 @@ export class WorkflowStartupPipeline {
       }
     }
 
+    // Publication may adopt a newer joined definition from the root wrapper.
+    currentQueueState = this.port.queue.getState();
+    const totalSteps = currentQueueState.steps.length;
+    const currentStep = currentQueueState.steps[currentQueueState.currentIndex];
+    const executionMode = currentStep
+      ? this.resolveAnnouncedExecutionMode(currentStep)
+      : undefined;
     return {
       currentQueueState,
       totalSteps,

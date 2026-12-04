@@ -5831,6 +5831,7 @@ suite("Sub-workflow host end to end", () => {
 
       // The running group's started member cannot move.
       await assert.rejects(reorder([2, 1, 3, 4]), /started/i);
+      await assert.rejects(reorder([4, 0, 1, 2, 3]), /started/i);
       // An order-only reorder that splits the pending group is refused with
       // the top-level message.
       await assert.rejects(
@@ -6661,6 +6662,147 @@ suite("Sub-workflow host end to end", () => {
         /Cannot load child run/
       );
     } finally {
+      await disposeAll(instances, workspace);
+    }
+  });
+
+  test("a joined launch refuses a root wrapper changed outside ctrlyoke before publication", async () => {
+    shadowCheckExemption =
+      "the test tampers with the root wrapper before publication";
+    const workspace = makeTempDir("ctrlyoke-child-launch-untrusted-");
+    const { createInstance, instances } = makeInstanceFactory(workspace);
+    const promote = WorkingFileManager.prototype.promoteChildRun;
+    let refusal: unknown;
+    WorkingFileManager.prototype.promoteChildRun = async function (...args) {
+      const rootPath = WorkflowPaths.runFilePath(
+        workspace,
+        args[1].parent.workflowKey,
+        args[1].parent.runRef
+      );
+      const root = JSON.parse(await fs.readFile(rootPath, "utf8"));
+      root.steps[0].workflow.steps[0].script = touchScript("untrusted.txt");
+      await fs.writeFile(rootPath, JSON.stringify(root));
+      try {
+        return await promote.apply(this, args);
+      } catch (error) {
+        refusal = error;
+        throw error;
+      }
+    };
+    try {
+      const parentPath = path.join(workspace, "parent.ctrlyoke.json");
+      await writeJson(parentPath, {
+        ...HEADLESS,
+        steps: [
+          {
+            type: "workflow",
+            workflow: {
+              steps: [{ type: "script", script: touchScript("original.txt") }],
+            },
+          },
+        ],
+      });
+      const parent = createInstance();
+      instances.push(parent);
+      assert.strictEqual(await parent.loadPromptFile(parentPath), true);
+      await parent.executeLoadedPromptFile();
+      assert.ok(
+        refusal instanceof Error,
+        "publication refused the untrusted root"
+      );
+      assert.match(refusal.message, /changed outside ctrlyoke/);
+      assert.strictEqual(
+        parent.promptQueue.getState().status,
+        EXECUTION_STATES.ERROR
+      );
+      await assert.rejects(fs.access(path.join(workspace, "untrusted.txt")));
+    } finally {
+      WorkingFileManager.prototype.promoteChildRun = promote;
+      await disposeAll(instances, workspace);
+    }
+  });
+
+  test("a nested launch adopts a follow-up committed while its queue holds the old wrapper", async () => {
+    const workspace = makeTempDir("ctrlyoke-child-launch-root-");
+    const { createInstance, instances } = makeInstanceFactory(workspace);
+    const claim = PromptQueue.prototype.claimStepById;
+    const promote = WorkingFileManager.prototype.promoteChildRun;
+    let committed = false;
+    let staleLaunch = false;
+    PromptQueue.prototype.claimStepById = async function (...args) {
+      const address = this.getState().childRun;
+      if (!address || committed) return claim.apply(this, args);
+      const stale = structuredClone(
+        this.getState().steps[0] as SubWorkflowStep
+      );
+      const before = await ChildRunStore.readRunFile(workspace, address);
+      await ChildDefinitionTransaction.mutate(
+        workspace,
+        address,
+        before.definitionRevision!,
+        (file) => {
+          const wrapper = file.steps![0] as SubWorkflowStep;
+          const body = wrapper.workflow as { steps: WorkflowStep[] };
+          const appended: WorkflowStep = {
+            type: "script",
+            script: touchScript("appended-at-launch.txt"),
+          };
+          return {
+            workingFile: {
+              ...file,
+              steps: [
+                {
+                  ...wrapper,
+                  workflow: { ...body, steps: [...body.steps, appended] },
+                },
+              ],
+            },
+            result: undefined,
+          };
+        },
+        { action: RUN_CONTINUATION_ACTIONS.EDIT }
+      );
+      committed = true;
+      const result = await claim.apply(this, args);
+      // Hold the dispatching queue at its pre-commit view, modelling an
+      // executor whose next flush has not adopted the transaction yet.
+      (this.getState().steps[0] as SubWorkflowStep).workflow = stale.workflow;
+      if (result.status === STEP_CLAIM_OUTCOMES.CLAIMED)
+        (result.step as SubWorkflowStep).workflow = stale.workflow;
+      return result;
+    };
+    WorkingFileManager.prototype.promoteChildRun = async function (...args) {
+      if (args[1].parent.child) {
+        staleLaunch = args[4]?.steps?.length === 1;
+        assert.ok(staleLaunch, "dispatch still holds the old child definition");
+      }
+      const result = await promote.apply(this, args);
+      if (args[1].parent.child) {
+        const manifest = await new TimelineRecorder().readManifest(
+          WorkflowPaths.runAddressManifestPath(workspace, result.address)
+        );
+        assert.strictEqual(
+          manifest.initialDefinition?.steps.length,
+          2,
+          "the published launch includes the committed follow-up before any execution flush"
+        );
+      }
+      return result;
+    };
+    try {
+      await runInlineChildToCompletion(workspace, createInstance, instances, [
+        {
+          type: "workflow",
+          workflow: {
+            steps: [{ type: "script", script: touchScript("original.txt") }],
+          },
+        },
+      ]);
+      assert.ok(committed && staleLaunch);
+      await fs.access(path.join(workspace, "appended-at-launch.txt"));
+    } finally {
+      PromptQueue.prototype.claimStepById = claim;
+      WorkingFileManager.prototype.promoteChildRun = promote;
       await disposeAll(instances, workspace);
     }
   });

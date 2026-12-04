@@ -2906,12 +2906,16 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
       // definition it loaded (design §4.3).
       launchContext?.definitionInputs ? this.workflowFile : undefined
     );
+    if (result.launchedDefinition) {
+      this.loadPrompts(result.launchedDefinition, result.workingFilePath);
+    }
     this.pendingChildRunLaunch = undefined;
     this.state.workingFilePath = result.workingFilePath;
     this.state.workflowKey = undefined;
     this.state.runRef = undefined;
     this.state.childRun = result.address;
-    this.state.definitionRevision = 1;
+    this.state.definitionRevision =
+      result.launchedDefinition?.definitionRevision ?? 1;
     this.childTimelineRevision = undefined;
     this.state.tokenTotals = undefined;
     this.emitStateChange();

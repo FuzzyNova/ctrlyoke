@@ -1,3 +1,4 @@
+import { RunContinuationService } from "../../core/orchestration/RunContinuationService";
 import { ChildRunStore } from "../../core/orchestration/ChildRunStore";
 import * as assert from "assert";
 import { asPromptStep, executionRuntime } from "../helpers/stepAssertions";
@@ -1631,6 +1632,171 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     assert.ok(
       parentStepOutput.outputs[0].responseText.includes("child response text")
     );
+  });
+
+  test("an explicit top-level append selector retains append validation", async () => {
+    const server = await setup();
+    const { run, ownerToken } = await prepareActiveRun("explicit-append");
+    try {
+      const descriptorPath = WorkflowPaths.descriptorPath(
+        workspaceRoot,
+        run.workflowKey
+      );
+      const descriptor = JSON.parse(await fs.readFile(descriptorPath, "utf8"));
+      await fs.writeFile(
+        descriptorPath,
+        JSON.stringify({
+          ...descriptor,
+          pendingEdit: {
+            kind: "rewind",
+            runRef: run.runRef,
+            fromStepIndex: 0,
+            baseDefinitionRevision: 1,
+          },
+        })
+      );
+      await assert.rejects(
+        server.invokeTool(MCP_APPEND_STEP_TOOL_NAME, {
+          run: { workflowKey: run.workflowKey, runRef: run.runRef },
+          steps: [{ prompt: "queued" }],
+          position: "end",
+        }),
+        /This workflow has a draft or pending continuation/
+      );
+    } finally {
+      await releaseActiveRun(run, ownerToken);
+    }
+  });
+
+  test("an interrupted RUNNING child requires lock coverage outside scoped MCP", async () => {
+    await setup();
+    const { run, ownerToken } = await prepareActiveRun("uncovered-child");
+    try {
+      const wrapper = inlineWrapperStep(
+        "nested",
+        [{ stepId: "p1", prompt: "pending" }],
+        { startedAt: 1 }
+      );
+      const file = JSON.parse(
+        await fs.readFile(run.runFilePath, "utf8")
+      ) as WorkingFile;
+      file.steps![0] = wrapper;
+      await writeTrustedRunFile(run.runFilePath, file);
+      const child = [{ segment: "nested", attempt: 1 }] as const;
+      await writeJoinedChildRunFixture({
+        stateRoot: workspaceRoot,
+        workflowKey: run.workflowKey,
+        runRef: run.runRef,
+        child,
+        wrapper,
+        state: EXECUTION_STATES.RUNNING,
+        currentIndex: 0,
+        runtimeById: {},
+      });
+      await assert.rejects(
+        RunContinuationService.validateContinuationTarget(
+          workspaceRoot,
+          { workflowKey: run.workflowKey, runRef: run.runRef, child },
+          undefined,
+          "edit",
+          true
+        ),
+        /Cannot edit while run is in state running/
+      );
+    } finally {
+      await releaseActiveRun(run, ownerToken);
+    }
+  });
+
+  test("MCP mutations reach an idle joined own-lane child and refuse a joined sibling", async () => {
+    const server = await setup();
+    const { run, ownerToken } = await prepareAttachedGroupRun("joined-lanes");
+    try {
+      const file = JSON.parse(
+        await fs.readFile(run.runFilePath, "utf8")
+      ) as WorkingFile;
+      for (const [index, segment] of [
+        [1, "own"],
+        [2, "sibling"],
+      ] as const) {
+        file.steps![index] = inlineWrapperStep(
+          segment,
+          [{ stepId: "p1", prompt: "pending" }],
+          { startedAt: 1 }
+        );
+      }
+      await writeTrustedRunFile(run.runFilePath, file);
+      for (const [index, segment] of [
+        [1, "own"],
+        [2, "sibling"],
+      ] as const) {
+        await writeJoinedChildRunFixture({
+          stateRoot: workspaceRoot,
+          workflowKey: run.workflowKey,
+          runRef: run.runRef,
+          child: [{ segment, attempt: 1 }],
+          wrapper: file.steps![index] as ReturnType<typeof inlineWrapperStep>,
+          state: EXECUTION_STATES.STOPPED,
+          currentIndex: 0,
+          runtimeById: {},
+        });
+      }
+      const calls = [
+        [
+          MCP_APPEND_STEP_TOOL_NAME,
+          { steps: [{ prompt: "extra" }], position: "end" },
+        ],
+        [MCP_EDIT_STEP_TOOL_NAME, { index: 0, updates: { prompt: "edited" } }],
+        [MCP_REORDER_STEPS_TOOL_NAME, { indices: [1, 0] }],
+        [MCP_REMOVE_STEP_TOOL_NAME, { index: 0 }],
+      ] as const;
+      for (const [tool, args] of calls) {
+        await assert.rejects(
+          server.invokeTool(tool, {
+            ...args,
+            run: {
+              workflowKey: run.workflowKey,
+              runRef: run.runRef,
+              child: "sibling",
+            },
+          }),
+          /parallel group member may only read/
+        );
+        await server.invokeTool(tool, {
+          ...args,
+          run: {
+            workflowKey: run.workflowKey,
+            runRef: run.runRef,
+            child: "own",
+          },
+        });
+      }
+      const own = await ChildRunStore.readRunFile(workspaceRoot, {
+        workflowKey: run.workflowKey,
+        runRef: run.runRef,
+        child: [{ segment: "own", attempt: 1 }],
+      });
+      assert.deepStrictEqual(
+        own.steps?.map((step) => asPromptStep(step).prompt),
+        ["edited"]
+      );
+      assert.strictEqual(
+        own._runtime?.executionState,
+        EXECUTION_STATES.STOPPED
+      );
+      assert.ok(own.steps?.every((step) => !step._runtime?.startedAt));
+      const sibling = await ChildRunStore.readRunFile(workspaceRoot, {
+        workflowKey: run.workflowKey,
+        runRef: run.runRef,
+        child: [{ segment: "sibling", attempt: 1 }],
+      });
+      assert.deepStrictEqual(
+        sibling.steps?.map((step) => asPromptStep(step).prompt),
+        ["pending"]
+      );
+    } finally {
+      await releaseActiveRun(run, ownerToken);
+    }
   });
 
   for (const state of [EXECUTION_STATES.STOPPED, EXECUTION_STATES.PAUSED]) {
