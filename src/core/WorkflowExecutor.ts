@@ -1253,7 +1253,7 @@ export class WorkflowExecutor {
     context: WorkflowExecutionContext
   ) {
     const preflight = await preflightParallelGroup(
-      this.getParallelGroupPreflightOptions(group, context)
+      this.getParallelGroupPreflightOptions(group, context, true)
     );
 
     Log.info(
@@ -1297,7 +1297,8 @@ export class WorkflowExecutor {
 
   private getParallelGroupPreflightOptions(
     group: ParallelGroupDefinition,
-    context: WorkflowExecutionContext
+    context: WorkflowExecutionContext,
+    deferSnapshots = false
   ): ParallelGroupPreflightOptions {
     const workflow = this.promptQueue.getWorkflowFile();
     return {
@@ -1359,7 +1360,8 @@ export class WorkflowExecutor {
         this.subWorkflowRunner.prepareParallelSubWorkflowMember(
           memberStep,
           stepIndex,
-          context
+          context,
+          deferSnapshots
         ),
     };
   }

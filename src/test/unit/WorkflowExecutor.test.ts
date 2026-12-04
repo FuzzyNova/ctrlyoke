@@ -115,6 +115,7 @@ import { RunStartView } from "../../utils/RunStartView";
 import type {
   ChildSnapshotAccess,
   ChildSnapshotEntry,
+  ChildSnapshotOutcome,
 } from "../../core/orchestration/ChildSnapshotRecorder";
 import type { ResolvedWorkflowSnapshot } from "../../types/CtrlYokeTypes";
 import { childRunAddressOf } from "../../utils/ChildRunIdentity";
@@ -6337,7 +6338,7 @@ suite("WorkflowExecutor sub-workflow steps", () => {
   /** An in-memory stand-in for the root run file's snapshots. */
   class FakeChildSnapshots implements ChildSnapshotAccess {
     readonly records: ChildSnapshotEntry[][] = [];
-    private readonly held = new Map<string, ResolvedWorkflowSnapshot>();
+    private readonly held = new Map<string, ChildSnapshotEntry>();
     private static keyOf(selector: ChildSnapshotEntry["selector"]): string {
       return "stepId" in selector ? selector.stepId : "final";
     }
@@ -6345,21 +6346,24 @@ suite("WorkflowExecutor sub-workflow steps", () => {
       _stateRoot: string,
       _parent: RunAddress,
       selector: ChildSnapshotEntry["selector"],
-      _workflowRef: string
+      workflowRef: string
     ): Promise<ResolvedWorkflowSnapshot | undefined> {
-      return this.held.get(FakeChildSnapshots.keyOf(selector));
+      const entry = this.held.get(FakeChildSnapshots.keyOf(selector));
+      return entry?.workflowRef === workflowRef ? entry.snapshot : undefined;
     }
     async record(
       _stateRoot: string,
       _parent: RunAddress,
       entries: readonly ChildSnapshotEntry[]
-    ): Promise<ResolvedWorkflowSnapshot[]> {
+    ): Promise<ChildSnapshotOutcome[]> {
       this.records.push([...entries]);
       return entries.map((entry) => {
         const key = FakeChildSnapshots.keyOf(entry.selector);
-        const winner = this.held.get(key) ?? entry.snapshot;
+        const previous = this.held.get(key);
+        const winner =
+          previous?.workflowRef === entry.workflowRef ? previous : entry;
         this.held.set(key, winner);
-        return winner;
+        return { ok: true, snapshot: winner.snapshot };
       });
     }
   }
@@ -6410,6 +6414,112 @@ suite("WorkflowExecutor sub-workflow steps", () => {
       snapshots,
     };
   }
+
+  test("records a file parallelWithCurrent promotion before launching it", async () => {
+    const run = await setupRun([{ prompt: "anchor" }]);
+    run.context.dynamicQueueConfig.maxParallelSteps = 3;
+    run.context.parallelGroupFanOutEnabled = true;
+    let launched = false;
+    run.context.subWorkflowHost = {
+      launch: async () => {
+        assert.strictEqual(
+          run.snapshots.records.length,
+          1,
+          "a promoted file member must record before launch"
+        );
+        launched = true;
+        return fakeHandle(completedResult());
+      },
+    };
+    run.integration.onSend = async () => {
+      const insertion = await run.queue.promoteStepToParallelGroup(
+        0,
+        {
+          type: STEP_TYPES.WORKFLOW,
+          workflow: run.childPath,
+        },
+        { failFast: false }
+      );
+      const joined = await run.executor.joinRunningParallelGroup(
+        insertion.stepIndex
+      );
+      assert.strictEqual(joined.accepted, true);
+      return { responseText: "anchor" };
+    };
+    await run.executor.execute(run.integration, run.context);
+    assert.strictEqual(
+      launched,
+      true,
+      JSON.stringify(run.queue.getState().results)
+    );
+    assert.strictEqual(run.queue.getState().status, EXECUTION_STATES.COMPLETED);
+  });
+
+  test("a re-pointed wrapper ignores its old file snapshot", async () => {
+    const run = await setupRun();
+    const step = run.queue.getState().steps[0];
+    assert.ok(isSubWorkflowStep(step));
+    const oldPath = run.childPath;
+    const nextPath = path.join(tempRoot, "next.ctrlyoke.yaml");
+    await fs.writeFile(nextPath, "name: next\nsteps:\n  - prompt: new file\n");
+    await run.snapshots.record(tempRoot, queueRunAddressForTest(run.queue), [
+      {
+        selector: { stepId: step._runtime!.stepId! },
+        workflowRef: oldPath,
+        snapshot: {
+          definition: { steps: [{ prompt: "old file" }] },
+          sourcePath: oldPath,
+          sourceHash: "old",
+          loadedAt: 1,
+        },
+      },
+    ]);
+    step.workflow = nextPath;
+    const requests: SubWorkflowLaunchRequest[] = [];
+    run.context.subWorkflowHost = fakeHost(completedResult(), (request) =>
+      requests.push(request)
+    );
+    await run.executor.execute(run.integration, run.context);
+    assert.strictEqual(
+      requests[0]?.source.referenceBase.sourceDefinitionPath,
+      nextPath
+    );
+    assert.strictEqual(requests[0]?.source.displayName, "next");
+    assert.strictEqual(run.snapshots.records.length, 2);
+  });
+
+  function queueRunAddressForTest(queue: PromptQueue): RunAddress {
+    const { workflowKey, runRef } = queue.getState();
+    assert.ok(workflowKey && runRef);
+    return { workflowKey, runRef };
+  }
+
+  test("a sequential race checks the winning snapshot's cycle", async () => {
+    const run = await setupRun();
+    const record = run.snapshots.record.bind(run.snapshots);
+    run.snapshots.record = (root, parent, entries) =>
+      record(
+        root,
+        parent,
+        entries.map((entry) => ({
+          ...entry,
+          snapshot: {
+            ...entry.snapshot,
+            sourcePath: run.context.currentPromptFilePath!,
+          },
+        }))
+      );
+    let launched = false;
+    run.context.subWorkflowHost = fakeHost(completedResult(), () => {
+      launched = true;
+    });
+    await run.executor.execute(run.integration, run.context);
+    assert.strictEqual(launched, false);
+    assert.match(
+      run.queue.getState().steps[0]._runtime?.failureMessage ?? "",
+      /cycle detected/
+    );
+  });
 
   /** The run a fake handle reports: attempt 1 under the parent run. */
   const CHILD_ENTRY: ChildRunPathEntry = {
@@ -7329,6 +7439,168 @@ suite("WorkflowExecutor sub-workflow steps", () => {
         request?.source.definitionSeed?.wrapper.resolvedWorkflow?.definition
           .steps?.[0] as PromptStep | undefined
       )?.prompt;
+
+    test("a batch entry refusal fails only that member under onFail continue", async () => {
+      const run = await setupRun(
+        [
+          {
+            type: STEP_TYPES.WORKFLOW,
+            workflow: "child.ctrlyoke.yaml",
+            onFail: "continue",
+          },
+          { type: STEP_TYPES.WORKFLOW, workflow: "child.ctrlyoke.yaml" },
+        ],
+        group(1)
+      );
+      const record = run.snapshots.record.bind(run.snapshots);
+      run.snapshots.record = async (root, parent, entries) => {
+        const results = await record(root, parent, entries.slice(1));
+        return [
+          {
+            ok: false,
+            failureMessage: "the step changed since it was dispatched",
+          },
+          ...results,
+        ];
+      };
+      const requests: SubWorkflowLaunchRequest[] = [];
+      run.context.subWorkflowHost = recordingHost(requests);
+      await run.executor.execute(run.integration, run.context);
+      assert.strictEqual(requests.length, 1);
+      assert.match(
+        run.queue.getState().steps[0]._runtime?.failureMessage ?? "",
+        /changed since/
+      );
+      assert.strictEqual(
+        run.queue.getState().status,
+        EXECUTION_STATES.COMPLETED
+      );
+    });
+
+    test("a batch race rebuilds the winner's name, path, plan and D4c authorization", async () => {
+      const run = await setupRun(
+        [
+          { type: STEP_TYPES.WORKFLOW, workflow: "child.ctrlyoke.yaml" },
+          { type: STEP_TYPES.WORKFLOW, workflow: "child.ctrlyoke.yaml" },
+        ],
+        group(1)
+      );
+      await fs.writeFile(
+        run.childPath,
+        "name: loser\nworktree: true\nsteps:\n  - prompt: loser\n"
+      );
+      let groupChecks = 0;
+      run.context.prepareSubWorkflowWorktreeChild = async () => {
+        groupChecks++;
+      };
+      const record = run.snapshots.record.bind(run.snapshots);
+      const winnerPath = path.join(tempRoot, "winner.ctrlyoke.yaml");
+      run.snapshots.record = (root, parent, entries) =>
+        record(
+          root,
+          parent,
+          entries.map((entry) => ({
+            ...entry,
+            snapshot: {
+              definition: {
+                name: "winner",
+                worktree: false,
+                steps: [{ prompt: "winner" }],
+              },
+              sourcePath: winnerPath,
+              sourceHash: "winner",
+              loadedAt: 1,
+            },
+          }))
+        );
+      const requests: SubWorkflowLaunchRequest[] = [];
+      run.context.subWorkflowHost = recordingHost(requests);
+      await run.executor.execute(run.integration, run.context);
+      assert.strictEqual(groupChecks, 1);
+      assert.strictEqual(requests.length, 2);
+      for (const request of requests) {
+        assert.strictEqual(request.source.displayName, "winner");
+        assert.strictEqual(sourcePathOf(request), winnerPath);
+        assert.strictEqual(parsedPrompt(request), "winner");
+        assert.strictEqual(
+          request.source.definitionSeed?.wrapper.resolvedWorkflow?.definition
+            .worktree,
+          false
+        );
+        assert.strictEqual(
+          request.parentExecution.prepareWorktreeChild,
+          run.context.prepareSubWorkflowWorktreeChild
+        );
+      }
+    });
+
+    test("dispatch collision preflight uses the winning batch snapshot's worktree plan", async () => {
+      const run = await setupRun(
+        [
+          { type: STEP_TYPES.WORKFLOW, workflow: "child.ctrlyoke.yaml" },
+          { prompt: "quick" },
+          {
+            type: STEP_TYPES.WORKFLOW,
+            workflow: "child.ctrlyoke.yaml",
+            onFail: "continue",
+          },
+        ],
+        group(2)
+      );
+      run.context.dynamicQueueConfig.maxParallelSteps = 2;
+      const firstLaunched = deferred();
+      run.integration.onSend = async () => {
+        await firstLaunched.promise;
+        return { responseText: "quick" };
+      };
+      const record = run.snapshots.record.bind(run.snapshots);
+      run.snapshots.record = (root, parent, entries) =>
+        record(
+          root,
+          parent,
+          entries.map((entry) => ({
+            ...entry,
+            snapshot: {
+              ...entry.snapshot,
+              definition: {
+                ...entry.snapshot.definition,
+                worktree: { mode: "named", branch: "refs/heads/shared" },
+              },
+            },
+          }))
+        );
+      let finishFirst!: (result: SubWorkflowResult) => void;
+      const firstDone = new Promise<SubWorkflowResult>((resolve) => {
+        finishFirst = resolve;
+      });
+      const requests: SubWorkflowLaunchRequest[] = [];
+      run.context.subWorkflowHost = {
+        launch: async (request) => {
+          requests.push(request);
+          firstLaunched.resolve();
+          return fakeHandle(
+            requests.length === 1 ? firstDone : completedResult()
+          );
+        },
+      };
+      // The first member holds its branch until the second has settled its
+      // preflight refusal, making the reservation deterministic.
+      run.context.releaseTargetResources = async (target) => {
+        if (target.kind === FINAL_STEP_PHASES.QUEUE && target.stepIndex === 2) {
+          finishFirst(await completedResult());
+        }
+      };
+      await run.executor.execute(run.integration, run.context);
+      assert.strictEqual(requests.length, 1);
+      assert.match(
+        run.queue.getState().steps[2]._runtime?.failureMessage ?? "",
+        /use the same named worktree "shared"/
+      );
+      assert.strictEqual(
+        run.queue.getState().status,
+        EXECUTION_STATES.COMPLETED
+      );
+    });
 
     test("a Continue after a failed group preflight prepares every child afresh", async () => {
       const missingPath = path.join(tempRoot, "missing-lane.ctrlyoke.yaml");

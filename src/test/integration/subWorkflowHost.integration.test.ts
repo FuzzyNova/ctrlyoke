@@ -1,5 +1,6 @@
+import { ChildSnapshotRecorder } from "../../core/orchestration/ChildSnapshotRecorder";
+import { createPriorContextResolver } from "../../core/orchestration/AddressedPriorContextResolver";
 import { isChildRunAddress } from "../../types/SubWorkflowTypes";
-import { OutputHistoryManager } from "../../core/orchestration/OutputHistoryManager";
 import * as assert from "assert";
 import { shadowedWorkflowFixtureFs as fs } from "../helpers/fileChildShadow";
 import { promises as fsPromises } from "fs";
@@ -2499,7 +2500,17 @@ suite("Sub-workflow host end to end", () => {
     const recorder = parentReadingHarness();
     const { createInstance, instances } = makeInstanceFactory(
       workspace,
-      recorder.create
+      recorder.create,
+      undefined,
+      (child) => {
+        const load = child.loadFromMemoryOrThrow.bind(child);
+        child.loadFromMemoryOrThrow = (definition, name, options) => {
+          assert.ok(options?.launchContext);
+          const { parentScope: _scope, ...launchContext } =
+            options.launchContext;
+          return load(definition, name, { ...options, launchContext });
+        };
+      }
     );
     try {
       await writeJson(path.join(workspace, "child.ctrlyoke.json"), {
@@ -2516,24 +2527,10 @@ suite("Sub-workflow host end to end", () => {
       });
       const parent = createInstance();
       instances.push(parent);
-      // A launch that could not read its parent's timeline position records
-      // no scope; the launch record is otherwise the joined child's own.
-      const original = OutputHistoryManager.prototype.readRunManifest;
-      OutputHistoryManager.prototype.readRunManifest = async function (
-        this: OutputHistoryManager,
-        ...args: Parameters<typeof original>
-      ) {
-        const manifest = await (
-          original as (...a: unknown[]) => Promise<WorkflowRunManifest>
-        ).apply(this, args);
-        return { ...manifest, nextSequence: Number.NaN };
-      } as typeof original;
-      try {
-        assert.strictEqual(await parent.loadPromptFile(parentPath), true);
-        await parent.executeLoadedPromptFile();
-      } finally {
-        OutputHistoryManager.prototype.readRunManifest = original;
-      }
+      // Strip only this child's scope before publication, so its manifest
+      // and anchor agree and every other reader keeps the real timeline.
+      assert.strictEqual(await parent.loadPromptFile(parentPath), true);
+      await parent.executeLoadedPromptFile();
       const child = launchedChild(instances, parent, 1);
       assert.ok(
         JSON.stringify(child.promptQueue.getState().results).includes(
@@ -2543,6 +2540,44 @@ suite("Sub-workflow host end to end", () => {
       );
       assert.ok(
         !recorder.sentPrompts.some((prompt) => prompt.includes("UNSCOPED"))
+      );
+    } finally {
+      await disposeAll(instances, workspace);
+    }
+  });
+
+  test("an imported self-contained child without launch context cannot read its parent", async () => {
+    expectNoJoinedChildren("the imported child predates joined launch records");
+    const workspace = makeTempDir("ctrlyoke-imported-child-scope-");
+    const { createInstance, instances } = makeInstanceFactory(workspace);
+    try {
+      const parentPath = path.join(workspace, "parent.ctrlyoke.json");
+      await writeJson(parentPath, {
+        steps: [{ type: "script", script: "node --version" }],
+      });
+      const parent = createInstance();
+      instances.push(parent);
+      assert.strictEqual(await parent.loadPromptFile(parentPath), true);
+      await parent.executeLoadedPromptFile();
+      const address = parentRootOf(parent);
+      const imported = await writeChildRunFixture({
+        stateRoot: workspace,
+        ...address,
+        child: [{ segment: "abcdef123456", attempt: 1 }],
+      });
+      const resolve = createPriorContextResolver({
+        workspaceRoot: workspace,
+        historyFilePath: imported.manifestPath,
+        outputResolver: parent.outputHistoryManager.getRunOutputResolver(),
+      });
+      const selections = parseInlinePriorContextRefs("$parent:previous").map(
+        (match) => inlinePriorContextRefToSelection(match.ref)
+      );
+      await assert.rejects(
+        resolve(selections, [], 0),
+        (error) =>
+          error instanceof Error &&
+          error.message.includes(PARENT_OUTPUT_UNAVAILABLE_MESSAGE)
       );
     } finally {
       await disposeAll(instances, workspace);
@@ -5177,6 +5212,181 @@ suite("Sub-workflow host end to end", () => {
       await fs
         .writeFile(path.join(workspace, "sentinel"), "go")
         .catch(() => {});
+      await disposeAll(instances, workspace);
+    }
+  });
+
+  test("a file parallelWithCurrent promotion records its snapshot and completes beside a running step", async () => {
+    const workspace = makeTempDir("ctrlyoke-file-promotion-");
+    const { createInstance, instances } = makeInstanceFactory(workspace);
+    try {
+      await writeJson(path.join(workspace, "lane.ctrlyoke.json"), {
+        steps: [{ type: "script", script: touchScript("lane.txt") }],
+      });
+      const parentPath = path.join(workspace, "parent.ctrlyoke.json");
+      await writeJson(parentPath, {
+        steps: [{ type: "script", script: startFinishScript("sentinel") }],
+      });
+      const parent = createInstance();
+      instances.push(parent);
+      assert.strictEqual(await parent.loadPromptFile(parentPath), true);
+      const execution = parent.executeLoadedPromptFile();
+      await waitForFile(path.join(workspace, "marker"));
+      const address = parentRootOf(parent);
+      const joined =
+        await RunContinuationService.appendStepsToActiveParallelGroup(
+          workspace,
+          address,
+          [{ type: STEP_TYPES.WORKFLOW, workflow: "lane.ctrlyoke.json" }],
+          (await readRunFileAt(workspace, address)).definitionRevision ?? 1,
+          100,
+          undefined,
+          QUEUE_POSITION.PARALLEL_WITH_CURRENT,
+          6,
+          workspace
+        );
+      assert.strictEqual(joined.joinedParallelGroup.promoted, true);
+      await parent.promptQueue.mergeStepsFromDisk();
+      await waitFor(
+        "the promoted file member to settle",
+        () =>
+          parent.promptQueue.getState().steps[1]?._runtime?.completedAt !==
+          undefined
+      );
+      const lane = parent.promptQueue.getState().steps[1];
+      assert.strictEqual(lane._runtime?.failureMessage, undefined);
+      assert.ok(childRecordOf(lane), "the file member launched");
+      const root = await readRunFileAt(workspace, address);
+      const wrapper = root.steps?.[1];
+      assert.ok(wrapper?.type === STEP_TYPES.WORKFLOW);
+      assert.strictEqual(
+        wrapper.resolvedWorkflow?.sourcePath,
+        path.join(workspace, "lane.ctrlyoke.json")
+      );
+      await fs.access(path.join(workspace, "lane.txt"));
+      // A further disk append joins the already running group, rather than
+      // promoting it. It takes the same immediate snapshot path.
+      await RunContinuationService.appendStepsToActiveParallelGroup(
+        workspace,
+        address,
+        [{ type: STEP_TYPES.WORKFLOW, workflow: "lane.ctrlyoke.json" }],
+        (await readRunFileAt(workspace, address)).definitionRevision ?? 1,
+        100,
+        undefined,
+        QUEUE_POSITION.PARALLEL_WITH_CURRENT,
+        6,
+        workspace
+      );
+      await parent.promptQueue.mergeStepsFromDisk();
+      await waitFor(
+        "the late file joiner to settle",
+        () =>
+          parent.promptQueue.getState().steps[2]?._runtime?.completedAt !==
+          undefined
+      );
+      const late = parent.promptQueue.getState().steps[2];
+      assert.strictEqual(late._runtime?.failureMessage, undefined);
+      assert.ok(childRecordOf(late));
+      const lateWrapper = (await readRunFileAt(workspace, address)).steps?.[2];
+      assert.ok(lateWrapper?.type === STEP_TYPES.WORKFLOW);
+      assert.strictEqual(
+        lateWrapper.resolvedWorkflow?.sourcePath,
+        path.join(workspace, "lane.ctrlyoke.json")
+      );
+      await fs.writeFile(path.join(workspace, "sentinel"), "go");
+      await execution;
+      assert.strictEqual(
+        parent.promptQueue.getState().status,
+        EXECUTION_STATES.COMPLETED
+      );
+    } finally {
+      await fs
+        .writeFile(path.join(workspace, "sentinel"), "go")
+        .catch(() => {});
+      await disposeAll(instances, workspace);
+    }
+  });
+
+  test("a wrapper changed between group preflight and record fails alone while its file sibling launches", async () => {
+    const workspace = makeTempDir("ctrlyoke-batch-wrapper-race-");
+    const { createInstance, instances } = makeInstanceFactory(workspace);
+    const record = ChildSnapshotRecorder.record;
+    let edited = false;
+    try {
+      for (const name of ["first", "second", "replacement"]) {
+        await writeJson(path.join(workspace, `${name}.ctrlyoke.json`), {
+          steps: [{ type: "script", script: touchScript(`${name}.txt`) }],
+        });
+      }
+      const parentPath = path.join(workspace, "parent.ctrlyoke.json");
+      await writeJson(parentPath, {
+        steps: [
+          {
+            parallel: [
+              { type: STEP_TYPES.WORKFLOW, workflow: "first.ctrlyoke.json" },
+              {
+                type: STEP_TYPES.WORKFLOW,
+                workflow: "second.ctrlyoke.json",
+                onFail: "continue",
+              },
+            ],
+          },
+        ],
+      });
+      const parent = createInstance();
+      instances.push(parent);
+      assert.strictEqual(await parent.loadPromptFile(parentPath), true);
+      ChildSnapshotRecorder.record = async (
+        stateRoot,
+        address,
+        entries,
+        options
+      ) => {
+        if (stateRoot === workspace && entries.length === 2 && !edited) {
+          edited = true;
+          await RunContinuationService.editStepAtRun(
+            workspace,
+            address,
+            1,
+            { updates: { workflow: "replacement.ctrlyoke.json" } },
+            (await readRunFileAt(workspace, address)).definitionRevision!,
+            undefined,
+            true,
+            workspace
+          );
+          await parent.promptQueue.mergeStepsFromDisk();
+        }
+        return record.call(
+          ChildSnapshotRecorder,
+          stateRoot,
+          address,
+          entries,
+          options
+        );
+      };
+      await parent.executeLoadedPromptFile();
+      assert.strictEqual(edited, true);
+      const state = parent.promptQueue.getState();
+      assert.ok(childRecordOf(state.steps[0]));
+      assert.strictEqual(state.steps[0]._runtime?.failureMessage, undefined);
+      assert.strictEqual(childRecordOf(state.steps[1]), undefined);
+      assert.match(
+        state.steps[1]._runtime?.failureMessage ?? "",
+        /changed since/
+      );
+      assert.strictEqual(state.status, EXECUTION_STATES.COMPLETED);
+      await fs.access(path.join(workspace, "first.txt"));
+      await assert.rejects(fs.access(path.join(workspace, "replacement.txt")), {
+        code: "ENOENT",
+      });
+      const root = await readRunFileAt(workspace, parentRootOf(parent));
+      const first = root.steps?.[0];
+      const second = root.steps?.[1];
+      assert.ok(first?.type === STEP_TYPES.WORKFLOW && first.resolvedWorkflow);
+      assert.ok(second?.type === STEP_TYPES.WORKFLOW);
+      assert.strictEqual(second.resolvedWorkflow, undefined);
+    } finally {
+      ChildSnapshotRecorder.record = record;
       await disposeAll(instances, workspace);
     }
   });
@@ -14093,155 +14303,195 @@ suite("Sub-workflow host end to end", () => {
     });
   }
 
-  test("a member dispatched behind maxParallelSteps launches the snapshot its group preflight read, so a file edited since to name a running member's branch does not collide", async function () {
-    // Real git under a loaded `npm test` (see WorktreeManager.test.ts).
-    this.timeout(180_000);
-    const restoreGitTimeouts = setGitTimeoutOverridesForTests({
-      shortTimeoutMs: 60_000,
-      mutationTimeoutMs: 120_000,
-    });
-    // Two slots for three members: the third is dispatched only once the
-    // quick member frees its slot, long after the group preflight.
-    configService.setCliOverlay({ queue: { maxParallelSteps: 2 } });
-    const workspace = makeTempDir("ctrlyoke-width-late-collision-");
-    // Gate files live outside the repository, so the holder's worktree and
-    // the parent's checkout stay clean.
-    const gates = makeTempDir("ctrlyoke-width-late-collision-gates-");
-    const { createInstance, instances } = makeInstanceFactory(workspace);
-    try {
-      initGitRepository(workspace);
-      await fs.writeFile(
-        path.join(workspace, "gate.js"),
-        [
-          "const fs = require('fs');",
-          "const path = require('path');",
-          "const [dir, name] = process.argv.slice(2);",
-          "fs.writeFileSync(path.join(dir, name + '-runs'), 'ran');",
-          "const timer = setInterval(() => {",
-          "  if (fs.existsSync(path.join(dir, name + '-go'))) {",
-          "    clearInterval(timer);",
-          "    process.exit(0);",
-          "  }",
-          "}, 25);",
-        ].join("\n")
-      );
-      const latePath = path.join(workspace, "flows", "late.ctrlyoke.json");
-      await fs.mkdir(path.dirname(latePath), { recursive: true });
-      // Clean at group preflight: no worktree, so nothing collides yet.
-      await writeJson(latePath, {
-        name: "Late",
-        steps: [{ type: "script", script: "node --version" }],
+  for (const editWrapper of [false, true]) {
+    test(`a member dispatched behind maxParallelSteps ${editWrapper ? "re-prepares an edited wrapper and fails alone with WORKTREE_COLLISION" : "keeps its preflight snapshot when the source file changes"}`, async function () {
+      // Real git under a loaded `npm test` (see WorktreeManager.test.ts).
+      this.timeout(180_000);
+      const restoreGitTimeouts = setGitTimeoutOverridesForTests({
+        shortTimeoutMs: 60_000,
+        mutationTimeoutMs: 120_000,
       });
-      const gate = (name: string) =>
-        `node gate.js ${JSON.stringify(gates)} ${name}`;
-      const parentPath = path.join(workspace, "parent.ctrlyoke.json");
-      await writeJson(parentPath, {
-        name: "Width-held collision",
-        steps: [
+      // Two slots for three members: the third is dispatched only once the
+      // quick member frees its slot, long after the group preflight.
+      configService.setCliOverlay({ queue: { maxParallelSteps: 2 } });
+      const workspace = makeTempDir("ctrlyoke-width-late-collision-");
+      // Gate files live outside the repository, so the holder's worktree and
+      // the parent's checkout stay clean.
+      const gates = makeTempDir("ctrlyoke-width-late-collision-gates-");
+      const { createInstance, instances } = makeInstanceFactory(workspace);
+      try {
+        initGitRepository(workspace);
+        await fs.writeFile(
+          path.join(workspace, "gate.js"),
+          [
+            "const fs = require('fs');",
+            "const path = require('path');",
+            "const [dir, name] = process.argv.slice(2);",
+            "fs.writeFileSync(path.join(dir, name + '-runs'), 'ran');",
+            "const timer = setInterval(() => {",
+            "  if (fs.existsSync(path.join(dir, name + '-go'))) {",
+            "    clearInterval(timer);",
+            "    process.exit(0);",
+            "  }",
+            "}, 25);",
+          ].join("\n")
+        );
+        const latePath = path.join(workspace, "flows", "late.ctrlyoke.json");
+        await fs.mkdir(path.dirname(latePath), { recursive: true });
+        // Clean at group preflight: no worktree, so nothing collides yet.
+        await writeJson(latePath, {
+          name: "Late",
+          steps: [{ type: "script", script: "node --version" }],
+        });
+        await writeJson(
+          path.join(workspace, "flows", "collision.ctrlyoke.json"),
           {
-            parallel: [
-              inlineLane("Holder", gate("holder"), {
-                worktree: "lane/shared",
-              }),
-              inlineLane("Quick", gate("quick")),
-              {
-                type: STEP_TYPES.WORKFLOW,
-                name: "Late",
-                workflow: "flows/late.ctrlyoke.json",
-                onFail: "continue",
-              },
-            ],
-          },
-        ],
-      });
-      commitAll(workspace, "add workflows");
+            name: "Collision",
+            worktree: { mode: "named", branch: "refs/heads/lane/shared" },
+            steps: [{ type: "script", script: "node --version" }],
+          }
+        );
+        const gate = (name: string) =>
+          `node gate.js ${JSON.stringify(gates)} ${name}`;
+        const parentPath = path.join(workspace, "parent.ctrlyoke.json");
+        await writeJson(parentPath, {
+          name: "Width-held collision",
+          steps: [
+            {
+              parallel: [
+                inlineLane("Holder", gate("holder"), {
+                  worktree: "lane/shared",
+                }),
+                inlineLane("Quick", gate("quick")),
+                {
+                  type: STEP_TYPES.WORKFLOW,
+                  name: "Late",
+                  workflow: "flows/late.ctrlyoke.json",
+                  onFail: "continue",
+                },
+              ],
+            },
+          ],
+        });
+        commitAll(workspace, "add workflows");
 
-      const parent = createInstance();
-      instances.push(parent);
-      const cancellations = recordAttemptCancellations(parent);
-      assert.strictEqual(await parent.loadPromptFile(parentPath), true);
-      const execution = parent.executeLoadedPromptFile();
-      await waitForFile(path.join(gates, "holder-runs"));
-      await waitForFile(path.join(gates, "quick-runs"));
-      await waitFor(
-        "the holder lane running",
-        () =>
-          laneChildOf(instances, parent, 0)?.promptQueue.getState().status ===
-          EXECUTION_STATES.RUNNING,
-        25000,
-        () => JSON.stringify(parent.promptQueue.getState().results)
-      );
-      assert.strictEqual(
-        parent.promptQueue.getState().steps[2]?._runtime?.startedAt,
-        undefined,
-        "the third member waits for a slot"
-      );
-      const launchesBeforeDispatch = instances.length;
-
-      // Edited while it waits: the member still runs the definition the group
-      // preflight read and checked (design §3.2), which has no worktree, so it
-      // does not meet the branch the running holder leases.
-      await writeJson(latePath, {
-        name: "Late",
-        worktree: { mode: "named", branch: "refs/heads/lane/shared" },
-        steps: [{ type: "script", script: "node --version" }],
-      });
-      await fs.writeFile(path.join(gates, "quick-go"), "");
-      await waitFor(
-        "the width-held member to settle",
-        () =>
-          parent.promptQueue.getState().steps[2]?._runtime?.completedAt !==
+        const parent = createInstance();
+        instances.push(parent);
+        const cancellations = recordAttemptCancellations(parent);
+        assert.strictEqual(await parent.loadPromptFile(parentPath), true);
+        const execution = parent.executeLoadedPromptFile();
+        await waitForFile(path.join(gates, "holder-runs"));
+        await waitForFile(path.join(gates, "quick-runs"));
+        await waitFor(
+          "the holder lane running",
+          () =>
+            laneChildOf(instances, parent, 0)?.promptQueue.getState().status ===
+            EXECUTION_STATES.RUNNING,
+          25000,
+          () => JSON.stringify(parent.promptQueue.getState().results)
+        );
+        assert.strictEqual(
+          parent.promptQueue.getState().steps[2]?._runtime?.startedAt,
           undefined,
-        25000,
-        () => JSON.stringify(parent.promptQueue.getState().results)
-      );
-      const holderStatus = laneChildOf(
-        instances,
-        parent,
-        0
-      )?.promptQueue.getState().status;
-      await fs.writeFile(path.join(gates, "holder-go"), "");
-      await execution;
+          "the third member waits for a slot"
+        );
+        const launchesBeforeDispatch = instances.length;
 
-      const state = parent.promptQueue.getState();
-      assert.strictEqual(
-        holderStatus,
-        EXECUTION_STATES.RUNNING,
-        "the holder kept running while the late member failed"
-      );
-      assert.strictEqual(
-        state.steps[2]?._runtime?.terminalStatus,
-        PROMPT_TERMINAL_STATUS.COMPLETED
-      );
-      assert.strictEqual(state.steps[2]?._runtime?.failureMessage, undefined);
-      assert.ok(
-        childRecordOf(state.steps[2]),
-        "the late member launched its preflight snapshot"
-      );
-      assert.strictEqual(
-        instances.length,
-        launchesBeforeDispatch + 1,
-        "one child instance was created for the late member"
-      );
-      // Neither sibling was cancelled, under the group's default fail-fast.
-      assert.deepStrictEqual(cancellations(), []);
-      assert.deepStrictEqual(
-        state.steps.slice(0, 2).map((step) => step._runtime?.terminalStatus),
-        [PROMPT_TERMINAL_STATUS.COMPLETED, PROMPT_TERMINAL_STATUS.COMPLETED]
-      );
-      assert.strictEqual(
-        state.status,
-        EXECUTION_STATES.COMPLETED,
-        JSON.stringify(state.results)
-      );
-    } finally {
-      configService.setCliOverlay({});
-      restoreGitTimeouts();
-      await disposeAll(instances, workspace);
-      removeTempDir(gates);
-      removeTempDir(`${workspace}.worktrees`);
-    }
-  });
+        if (editWrapper) {
+          // A new workflow value invalidates the cached preparation. Dispatch
+          // must record its new snapshot and check it against the live holder.
+          const address = parentRootOf(parent);
+          await RunContinuationService.editStepAtRun(
+            workspace,
+            address,
+            2,
+            { updates: { workflow: "flows/collision.ctrlyoke.json" } },
+            (await readRunFileAt(workspace, address)).definitionRevision!,
+            undefined,
+            true,
+            workspace
+          );
+          await parent.promptQueue.mergeStepsFromDisk();
+        } else {
+          // Editing the file itself leaves the recorded definition unchanged.
+          await writeJson(latePath, {
+            name: "Late",
+            worktree: { mode: "named", branch: "refs/heads/lane/shared" },
+            steps: [{ type: "script", script: "node --version" }],
+          });
+        }
+        await fs.writeFile(path.join(gates, "quick-go"), "");
+        await waitFor(
+          "the width-held member to settle",
+          () =>
+            parent.promptQueue.getState().steps[2]?._runtime?.completedAt !==
+            undefined,
+          25000,
+          () => JSON.stringify(parent.promptQueue.getState().results)
+        );
+        const holderStatus = laneChildOf(
+          instances,
+          parent,
+          0
+        )?.promptQueue.getState().status;
+        await fs.writeFile(path.join(gates, "holder-go"), "");
+        await execution;
+
+        const state = parent.promptQueue.getState();
+        assert.strictEqual(
+          holderStatus,
+          EXECUTION_STATES.RUNNING,
+          "the holder kept running while the late member failed"
+        );
+        assert.strictEqual(
+          state.steps[2]?._runtime?.terminalStatus,
+          PROMPT_TERMINAL_STATUS.COMPLETED
+        );
+        if (editWrapper) {
+          assert.match(
+            state.steps[2]?._runtime?.failureMessage ?? "",
+            /use the same named worktree "lane\/shared" in one parallel group/
+          );
+          assert.strictEqual(childRecordOf(state.steps[2]), undefined);
+          assert.strictEqual(instances.length, launchesBeforeDispatch);
+          const wrapper = (await readRunFileAt(workspace, parentRootOf(parent)))
+            .steps?.[2];
+          assert.ok(wrapper?.type === STEP_TYPES.WORKFLOW);
+          assert.strictEqual(
+            wrapper.resolvedWorkflow?.sourcePath,
+            path.join(workspace, "flows", "collision.ctrlyoke.json")
+          );
+        } else {
+          assert.strictEqual(
+            state.steps[2]?._runtime?.failureMessage,
+            undefined
+          );
+          assert.ok(
+            childRecordOf(state.steps[2]),
+            "the late member launched its preflight snapshot"
+          );
+          assert.strictEqual(instances.length, launchesBeforeDispatch + 1);
+        }
+        // Neither sibling was cancelled, under the group's default fail-fast.
+        assert.deepStrictEqual(cancellations(), []);
+        assert.deepStrictEqual(
+          state.steps.slice(0, 2).map((step) => step._runtime?.terminalStatus),
+          [PROMPT_TERMINAL_STATUS.COMPLETED, PROMPT_TERMINAL_STATUS.COMPLETED]
+        );
+        assert.strictEqual(
+          state.status,
+          EXECUTION_STATES.COMPLETED,
+          JSON.stringify(state.results)
+        );
+      } finally {
+        configService.setCliOverlay({});
+        restoreGitTimeouts();
+        await disposeAll(instances, workspace);
+        removeTempDir(gates);
+        removeTempDir(`${workspace}.worktrees`);
+      }
+    });
+  }
 
   /**
    * The staging-plan pattern (spec "Parallel Sub-workflow Steps"): wave 1 of

@@ -88,6 +88,11 @@ async function run(
 const FILE_SOURCE: SubWorkflowLaunchRequest["source"] = {
   kind: SUB_WORKFLOW_SOURCE_KINDS.FILE,
   displayName: "child",
+  definitionSeed: {
+    wrapper: { type: STEP_TYPES.WORKFLOW, workflow: "child.ctrlyoke.yaml" },
+    source: SUB_WORKFLOW_SOURCE_KINDS.FILE,
+    displayName: "child",
+  },
   referenceBase: { sourceDefinitionPath: "/child.ctrlyoke.yaml" },
 };
 

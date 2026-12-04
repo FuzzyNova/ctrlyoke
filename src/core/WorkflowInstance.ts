@@ -389,7 +389,6 @@ interface StrictArtifactCleanup {
   readonly strictArtifactCleanupMessage: string | undefined;
 }
 
-/** `cleanup` with one more failure, which blocks the worktree's landing. */
 /** The file a file-child seed was read from (its snapshot's `sourcePath`). */
 function fileSeedSourcePath(seed: ChildDefinitionSeed): string | undefined {
   const body = wrapperBodyOf(seed.wrapper);
@@ -399,6 +398,7 @@ function fileSeedSourcePath(seed: ChildDefinitionSeed): string | undefined {
     : undefined;
 }
 
+/** `cleanup` with one more failure, which blocks the worktree's landing. */
 function withStrictCleanupFailure(
   cleanup: StrictArtifactCleanup,
   message: string | undefined
@@ -2414,7 +2414,7 @@ export class WorkflowInstance
    * semantic base for references and trust (it has no file of its own).
    */
   async loadFromMemoryOrThrow(
-    promptFile: PromptFile,
+    promptFile: PromptFile | undefined,
     displayName: string,
     options?: SubWorkflowLoadOptions
   ): Promise<string | undefined> {
@@ -2433,6 +2433,11 @@ export class WorkflowInstance
         options.definitionSeed,
         options.launchContext,
         options.parentRun
+      );
+    }
+    if (!promptFile) {
+      throw new Error(
+        "Cannot load child: a definition seed and launch context are required"
       );
     }
     // The host re-applies its overrides (the CLI's `--var`) after the

@@ -13,6 +13,7 @@ import { RUN_CONTINUATION_ACTIONS } from "../../types/DashboardConstants";
 import { setup, suite, teardown, test } from "mocha";
 import {
   ChildSnapshotRecorder,
+  type ChildSnapshotOutcome,
   assertOnlySnapshotsAdded,
 } from "../../core/orchestration/ChildSnapshotRecorder";
 import { ChildDefinitionTransaction } from "../../core/orchestration/ChildDefinitionTransaction";
@@ -223,18 +224,53 @@ suite("ChildSnapshotRecorder", () => {
       address,
       entries.map((entry) => ({ ...entry, snapshot: snapshot("second") }))
     );
-    assert.strictEqual(again[0].sourceHash, "first");
+    assert.ok(again[0].ok);
+    assert.strictEqual(again[0].snapshot.sourceHash, "first");
     assert.strictEqual(
       (await readWorkingFile(parent.runPath)).definitionRevision,
       recorded.definitionRevision
     );
-    await assert.rejects(
-      ChildSnapshotRecorder.record(root, address, [
-        { ...entries[0], workflowRef: "changed" },
-      ]),
-      /changed since/
+    const [refused] = await ChildSnapshotRecorder.record(root, address, [
+      { ...entries[0], workflowRef: "changed" },
+    ]);
+    assert.ok(!refused.ok);
+    assert.match(refused.failureMessage, /changed since/);
+  });
+  test("a changed wrapper fails alone while its sibling records in one revision", async () => {
+    const parent = await createRunParent(root, [wrapper("a"), wrapper("b")], 0);
+    const before = await readWorkingFile(parent.runPath);
+    const entries = before.steps!.map((step, i) => ({
+      selector: { stepId: step._runtime!.stepId! },
+      workflowRef: ["a", "b"][i],
+      snapshot: snapshot("first"),
+    }));
+    const changed = before.steps![0];
+    assert.ok(changed.type === STEP_TYPES.WORKFLOW);
+    changed.workflow = "other";
+    await writeTrustedRunFile(parent.runPath, before);
+    const results = await ChildSnapshotRecorder.record(
+      root,
+      { workflowKey: parent.workflowKey, runRef: parent.runRef },
+      entries
+    );
+    assert.ok(!results[0].ok);
+    assert.match(results[0].failureMessage, /changed since/);
+    assert.ok(results[1].ok);
+    const after = await readWorkingFile(parent.runPath);
+    assert.strictEqual(
+      after.definitionRevision,
+      (before.definitionRevision ?? 1) + 1
+    );
+    assert.strictEqual(
+      (after.steps![0] as SubWorkflowStep).resolvedWorkflow,
+      undefined
+    );
+    assert.strictEqual(
+      (after.steps![1] as SubWorkflowStep).resolvedWorkflow?.sourceHash,
+      "first"
     );
   });
+
   test("a runtime flush preserves a record and stale edits resync", async () => {
     const parent = await createRunParent(
       root,
@@ -353,7 +389,11 @@ suite("ChildSnapshotRecorder", () => {
       record("first"),
       record("second"),
     ]);
-    assert.strictEqual(first[0].sourceHash, second[0].sourceHash);
+    assert.ok(first[0].ok && second[0].ok);
+    assert.strictEqual(
+      first[0].snapshot.sourceHash,
+      second[0].snapshot.sourceHash
+    );
     assert.strictEqual(
       (await readWorkingFile(parent.runPath)).definitionRevision,
       2
@@ -464,7 +504,7 @@ suite("ChildSnapshotRecorder", () => {
       state: EXECUTION_STATES.RUNNING,
       currentIndex: 0,
     });
-    let recording!: Promise<ResolvedWorkflowSnapshot[]>;
+    let recording!: Promise<ChildSnapshotOutcome[]>;
     let mutation!: Promise<unknown>;
     let release!: () => void;
     const continueRead = new Promise<void>((resolve) => {

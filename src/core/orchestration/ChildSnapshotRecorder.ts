@@ -31,6 +31,11 @@ export interface ChildSnapshotEntry {
   readonly snapshot: ResolvedWorkflowSnapshot;
 }
 
+/** Per-wrapper admission result; shared storage failures still reject the batch. */
+export type ChildSnapshotOutcome =
+  | { readonly ok: true; readonly snapshot: ResolvedWorkflowSnapshot }
+  | { readonly ok: false; readonly failureMessage: string };
+
 /** Follow shared projection navigation while retaining the stored authored nodes. */
 function snapshotWrapperAt(
   root: WorkingFile,
@@ -111,7 +116,7 @@ export interface ChildSnapshotAccess {
     stateRoot: string,
     parent: RunAddress,
     entries: readonly ChildSnapshotEntry[]
-  ): Promise<ResolvedWorkflowSnapshot[]>;
+  ): Promise<ChildSnapshotOutcome[]>;
 }
 
 export class ChildSnapshotRecorder {
@@ -148,7 +153,7 @@ export class ChildSnapshotRecorder {
     parent: RunAddress,
     entries: readonly ChildSnapshotEntry[],
     options: { readonly lineageRepository?: WorkflowLineageRepository } = {}
-  ): Promise<ResolvedWorkflowSnapshot[]> {
+  ): Promise<ChildSnapshotOutcome[]> {
     const root: RunAddress = {
       workflowKey: parent.workflowKey,
       runRef: parent.runRef,
@@ -173,7 +178,7 @@ export class ChildSnapshotRecorder {
       }
       const after = structuredClone(before);
       const added: string[][] = [];
-      const snapshots = entries.map((entry) => {
+      const snapshots = entries.map((entry): ChildSnapshotOutcome => {
         const segment =
           "stepId" in entry.selector
             ? entry.selector.stepId
@@ -184,14 +189,16 @@ export class ChildSnapshotRecorder {
           wrapper.type !== STEP_TYPES.WORKFLOW ||
           wrapper.workflow !== entry.workflowRef
         )
-          throw new Error(
-            "Cannot record snapshot: the step changed since it was dispatched"
-          );
+          return {
+            ok: false,
+            failureMessage:
+              "Cannot record snapshot: the step changed since it was dispatched",
+          };
         if (wrapper.resolvedWorkflow !== undefined)
-          return wrapper.resolvedWorkflow;
+          return { ok: true, snapshot: wrapper.resolvedWorkflow };
         wrapper.resolvedWorkflow = structuredClone(entry.snapshot);
         added.push([...path, segment]);
-        return wrapper.resolvedWorkflow;
+        return { ok: true, snapshot: wrapper.resolvedWorkflow };
       });
       if (added.length) {
         assertOnlySnapshotsAdded(before, after, added);

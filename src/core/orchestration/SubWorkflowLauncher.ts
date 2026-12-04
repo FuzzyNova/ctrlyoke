@@ -294,7 +294,7 @@ export class SubWorkflowLauncher implements SubWorkflowHost {
       // from the seed, so the in-memory definition is only the unseeded
       // (legacy-parent) inline child's.
       const loadedPath = await instance.loadFromMemoryOrThrow(
-        request.source.definition ?? {},
+        request.source.definition,
         request.source.displayName,
         {
           parentRun: request.parent,

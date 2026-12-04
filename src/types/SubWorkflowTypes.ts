@@ -24,6 +24,28 @@ export const SUB_WORKFLOW_SOURCE_KINDS = {
   INLINE: "inline",
 } as const;
 
+export type SubWorkflowSourceKind =
+  (typeof SUB_WORKFLOW_SOURCE_KINDS)[keyof typeof SUB_WORKFLOW_SOURCE_KINDS];
+
+interface SubWorkflowSourceBase {
+  readonly displayName: string;
+  readonly referenceBase: InlineParentDefinition;
+}
+
+/** A file launch always has a recorded definition; it never loads a file again. */
+export interface FileSubWorkflowSource extends SubWorkflowSourceBase {
+  readonly kind: typeof SUB_WORKFLOW_SOURCE_KINDS.FILE;
+  readonly definitionSeed: ChildDefinitionSeed;
+  readonly definition?: never;
+}
+
+/** Inline launches carry their materialized definition, including legacy parents. */
+export interface InlineSubWorkflowSource extends SubWorkflowSourceBase {
+  readonly kind: typeof SUB_WORKFLOW_SOURCE_KINDS.INLINE;
+  readonly definition: PromptFile;
+  readonly definitionSeed?: ChildDefinitionSeed;
+}
+
 /** Host boundary used by the shared workflow executor to launch child runs. */
 export interface SubWorkflowHost {
   launch(request: SubWorkflowLaunchRequest): Promise<SubWorkflowHandle>;
@@ -59,25 +81,7 @@ export interface ChildRunLaunchTarget {
 
 /** Input needed to create or resume a child workflow run. */
 export interface SubWorkflowLaunchRequest {
-  source: {
-    kind: (typeof SUB_WORKFLOW_SOURCE_KINDS)[keyof typeof SUB_WORKFLOW_SOURCE_KINDS];
-    /** The dispatch-substituted display name. */
-    displayName: string;
-    /**
-     * What the child's launch records in `definitionInputs` (design §3.4).
-     * Always present for a file child; absent only for an inline child of a
-     * legacy self-contained parent (`joinsInlineChildren`, removed in 24c),
-     * which loads `definition` instead.
-     */
-    definitionSeed?: ChildDefinitionSeed;
-    /** The materialized definition an unseeded (legacy-parent) inline child loads. */
-    definition?: PromptFile;
-    /**
-     * The definition the child resolves references and workflow-scoped trust
-     * from: the parent's for an inline child, the file's own for a file child.
-     */
-    referenceBase: InlineParentDefinition;
-  };
+  source: FileSubWorkflowSource | InlineSubWorkflowSource;
   parent: SubWorkflowParentLink;
   /** The parent's tree lock; the child executes under it instead of taking its own. */
   treeLease?: RunnerTreeLease;
@@ -208,7 +212,7 @@ export interface ChildDefinitionSeed {
   /** The wrapper step, its body carrying stable ids at every depth. */
   readonly wrapper: SubWorkflowStep;
   /** Absent on existing inline launch seeds. */
-  readonly source?: (typeof SUB_WORKFLOW_SOURCE_KINDS)[keyof typeof SUB_WORKFLOW_SOURCE_KINDS];
+  readonly source?: SubWorkflowSourceKind;
   /** Inline only: the parent root `layerInlineRoot` saw (`inheritedParentRootOf`). */
   readonly inherited?: PromptFile;
   /** The dispatch-substituted display name. */
@@ -431,7 +435,7 @@ export interface SubWorkflowInstance {
     options?: SubWorkflowLoadOptions
   ): Promise<boolean>;
   loadFromMemoryOrThrow(
-    promptFile: PromptFile,
+    promptFile: PromptFile | undefined,
     displayName: string,
     options?: SubWorkflowLoadOptions
   ): Promise<string | undefined>;

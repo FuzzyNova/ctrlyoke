@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "util";
 import { splitLines } from "../utils/TextLines";
 import { getFinalAssistantText } from "../utils/StepOutputText";
 import {
@@ -95,6 +96,7 @@ import { extractWorkflowName } from "../utils/WorkflowName";
 import {
   childSnapshotAccess,
   type ChildSnapshotEntry,
+  type ChildSnapshotOutcome,
 } from "./orchestration/ChildSnapshotRecorder";
 import { type PromptFileResolutionOptions } from "./PromptFileResolutionOptions";
 import { PromptQueue } from "./PromptQueue";
@@ -115,6 +117,8 @@ interface PreparedSubWorkflowMemberEntry {
   launch: PreparedSubWorkflowLaunch;
   /** A snapshot the member read that `recordGroupSnapshots` has yet to record. */
   pendingSnapshot?: ChildSnapshotEntry;
+  /** A failed batch record settles this admission even if disk merged a new wrapper. */
+  snapshotRecordFailed?: boolean;
 }
 
 export interface NonHarnessStepSettlement {
@@ -159,8 +163,8 @@ export class SubWorkflowStepRunner {
    * `stepId`. Group preflight and each member's dispatch preflight share one
    * entry, so a child file is parsed once and the D4c result recorded for the
    * group reaches that member's launch. Keyed with the authored `workflow`
-   * value, so an edit between the two preflights prepares again, and a child
-   * file whose content changed since its parse is parsed again too.
+   * value, so a wrapper edit between preflights prepares again; edits to the
+   * file itself never replace a recorded snapshot.
    *
    * Scoped to one group dispatch: cleared on every exit from it, including a
    * group preflight that throws before the group run exists, so a Continue
@@ -179,7 +183,7 @@ export class SubWorkflowStepRunner {
     number,
     NonNullable<ChildRunLaunchContext["parentScope"]>
   >();
-  /** Parses sub-workflow members' child files for group preflight. */
+  /** Parses the bytes read for a file child's first snapshot. */
   private subWorkflowParser: PromptFileParser | undefined;
 
   constructor(private readonly deps: SubWorkflowStepRunnerDependencies) {}
@@ -984,11 +988,12 @@ export class SubWorkflowStepRunner {
       } else {
         // First writer wins: a snapshot another launch recorded meanwhile
         // is the one used, and this parse is discarded.
-        [snapshot] = await snapshots.record(stateRoot, parentAddress, [entry]);
+        const [result] = await snapshots.record(stateRoot, parentAddress, [
+          entry,
+        ]);
+        if (!result.ok) return fail(result.failureMessage);
+        snapshot = result.snapshot;
       }
-    } else {
-      const cycle = this.cycleFailure(context, snapshot.sourcePath);
-      if (cycle) return fail(cycle);
     }
     return {
       launch: this.fileLaunchOf(authoredStep, snapshot, context),
@@ -1045,6 +1050,8 @@ export class SubWorkflowStepRunner {
     snapshot: ResolvedWorkflowSnapshot,
     context: WorkflowExecutionContext
   ): PreparedSubWorkflowLaunch {
+    const cycle = this.cycleFailure(context, snapshot.sourcePath);
+    if (cycle) return { ok: false, failureMessage: cycle };
     const { executionRoot, executionCheckoutRoot } = context.executionWorkspace;
     // Inside a Test run's tree the child never gets a real checkout (I11).
     const definition = context.testIsolation
@@ -1086,26 +1093,33 @@ export class SubWorkflowStepRunner {
    * it is admitted: a file edited while a member waits behind
    * `queue.maxParallelSteps` is not read again, so a run uses one definition
    * and the group's D4c check was made against it. The snapshots are recorded
-   * together by `recordGroupSnapshots`. An edited wrapper (a different
-   * `workflow` value) is prepared again.
+   * together by `recordGroupSnapshots` only when `deferRecord` is set for
+   * initial group preflight. Late joiners and edited wrappers (a different
+   * `workflow` value) record immediately through the sequential path.
    */
   async prepareParallelSubWorkflowMember(
     step: SubWorkflowStep,
     stepIndex: number,
-    context: WorkflowExecutionContext
+    context: WorkflowExecutionContext,
+    deferRecord = false
   ): Promise<PreparedSubWorkflowLaunch> {
     const stepId = step._runtime?.stepId;
     const fingerprint = JSON.stringify(step.workflow);
     const cached = stepId
       ? this.preparedSubWorkflowMembers.get(stepId)
       : undefined;
-    if (cached && cached.fingerprint === fingerprint) return cached.launch;
+    if (
+      cached &&
+      (cached.snapshotRecordFailed || cached.fingerprint === fingerprint)
+    ) {
+      return cached.launch;
+    }
     const { launch, pendingSnapshot } = await this.prepareSubWorkflow(
       step,
       stepIndex,
       { kind: FINAL_STEP_PHASES.QUEUE, stepIndex },
       context,
-      true
+      deferRecord
     );
     if (stepId) {
       this.preparedSubWorkflowMembers.set(stepId, {
@@ -1136,7 +1150,7 @@ export class SubWorkflowStepRunner {
     });
     if (pending.length === 0) return;
     const parentAddress = queueRunAddress(this.deps.promptQueue.getState());
-    let recorded: ResolvedWorkflowSnapshot[] | undefined;
+    let recorded: ChildSnapshotOutcome[] | undefined;
     let failureMessage: string | undefined;
     try {
       if (!parentAddress) {
@@ -1152,33 +1166,36 @@ export class SubWorkflowStepRunner {
     }
     pending.forEach((entry, index) => {
       const launch = entry.launch;
-      if (!launch.ok) return;
-      const snapshot = recorded?.[index];
-      if (!snapshot) {
+      if (!launch.ok || launch.source.kind !== SUB_WORKFLOW_SOURCE_KINDS.FILE)
+        return;
+      const result = recorded?.[index];
+      if (!result?.ok) {
+        entry.snapshotRecordFailed = true;
+        entry.pendingSnapshot = undefined;
         entry.launch = {
           ok: false,
           failureMessage:
+            result?.failureMessage ??
             failureMessage ??
             "Sub-workflow could not start: no snapshot recorded",
         };
         return;
       }
-      const seed = launch.source.definitionSeed;
-      entry.launch = {
-        ...launch,
-        source: {
-          ...launch.source,
-          ...(seed
-            ? {
-                definitionSeed: {
-                  ...seed,
-                  wrapper: { ...seed.wrapper, resolvedWorkflow: snapshot },
-                },
-              }
-            : {}),
-        },
-        resolvedPath: snapshot.sourcePath,
-      };
+      // The winner owns every derived field. A D4c check against a different
+      // definition cannot authorize it; dispatch retains its per-child check.
+      const pendingSnapshot = entry.pendingSnapshot!;
+      entry.launch = this.fileLaunchOf(
+        launch.source.definitionSeed.wrapper,
+        result.snapshot,
+        context
+      );
+      if (
+        entry.launch.ok &&
+        launch.parentCheckoutPrepared &&
+        isDeepStrictEqual(pendingSnapshot.snapshot, result.snapshot)
+      ) {
+        entry.launch = { ...entry.launch, parentCheckoutPrepared: true };
+      }
       entry.pendingSnapshot = undefined;
     });
   }
