@@ -4545,7 +4545,7 @@ export class WorkflowOrchestrator
       workspaceRoot,
       { workflowKey: runAddress.workflowKey, runRef: runAddress.runRef },
       this.lineageRepository,
-      "edit"
+      RUN_CONTINUATION_ACTIONS.EDIT
     );
     assertDefinitionRevision(
       expectedDefinitionRevision,

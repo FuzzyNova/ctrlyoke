@@ -8895,7 +8895,8 @@ suite("Sub-workflow host end to end", () => {
       mutationTimeoutMs: 120_000,
     });
     const workspace = makeTempDir("ctrlyoke-direct-child-removed-worktree-");
-    const { createInstance, instances } = makeInstanceFactory(workspace);
+    const { createInstance, instances, runTreeLockHosts } =
+      makeInstanceFactory(workspace);
     try {
       initGitRepository(workspace);
       const parentPath = path.join(workspace, "parent.ctrlyoke.json");
@@ -8930,6 +8931,46 @@ suite("Sub-workflow host end to end", () => {
         joined.rootRevision,
         100
       );
+      const rootPath = WorkflowPaths.runAddressFilePath(
+        workspace,
+        rootOf(address)
+      );
+      const rootFile = await ChildRunStore.readRunFile(
+        workspace,
+        rootOf(address)
+      );
+      const enter = runTreeLockHosts.enter.bind(runTreeLockHosts);
+      for (const lifecycleState of [
+        WORKTREE_LIFECYCLE_STATES.BLOCKED,
+        WORKTREE_LIFECYCLE_STATES.ORPHANED,
+      ]) {
+        runTreeLockHosts.enter = async (...args) => {
+          const membership = await enter(...args);
+          await WorkingFileManager.writeWorkingFileAtomic(rootPath, {
+            ...rootFile,
+            _runtime: {
+              ...rootFile._runtime!,
+              worktree: { ...rootFile._runtime!.worktree!, lifecycleState },
+            },
+          });
+          return membership;
+        };
+        const blocked = createInstance();
+        instances.push(blocked);
+        await assert.rejects(
+          blocked.continueChildRunDirectly(
+            address,
+            appended.definitionRevision
+          ),
+          /no longer an active checkout/
+        );
+        assert.strictEqual(
+          await readWorkflowLock(workspace, address.workflowKey),
+          null
+        );
+        await WorkingFileManager.writeWorkingFileAtomic(rootPath, rootFile);
+      }
+      runTreeLockHosts.enter = enter;
       execFileSync(
         "git",
         ["-C", workspace, "worktree", "remove", "--force", executionRoot],
@@ -8942,6 +8983,28 @@ suite("Sub-workflow host end to end", () => {
         direct.continueChildRunDirectly(address, appended.definitionRevision),
         { message: MANAGED_WORKTREE_DIRECTORY_MISSING_MESSAGE }
       );
+      await WorkingFileManager.writeWorkingFileAtomic(rootPath, {
+        ...rootFile,
+        _runtime: {
+          ...rootFile._runtime!,
+          worktree: { ...rootFile._runtime!.worktree!, mode: "named" },
+        },
+      });
+      const unmanaged = createInstance();
+      instances.push(unmanaged);
+      await assert.rejects(
+        unmanaged.continueChildRunDirectly(
+          address,
+          appended.definitionRevision
+        ),
+        (error: unknown) => {
+          assert.ok(error instanceof Error);
+          assert.ok(error.message.includes(executionRoot));
+          assert.ok(!error.message.includes("Managed"));
+          return true;
+        }
+      );
+      await WorkingFileManager.writeWorkingFileAtomic(rootPath, rootFile);
       assert.deepStrictEqual(
         await parentRunRecord(workspace, rootOf(address)),
         before

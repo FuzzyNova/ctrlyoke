@@ -1,3 +1,4 @@
+import { isChildRunAddress } from "../types/SubWorkflowTypes";
 import * as fs from "fs/promises";
 import { isDeepStrictEqual } from "util";
 import * as path from "path";
@@ -1530,6 +1531,7 @@ export class WorkingFileManager {
     runDir: string;
     runId: number;
     launchedDefinition?: WorkingFile;
+    definitionChanged?: boolean;
   }> {
     const publish = () =>
       this.publishChildRun(
@@ -1568,6 +1570,7 @@ export class WorkingFileManager {
     runDir: string;
     runId: number;
     launchedDefinition?: WorkingFile;
+    definitionChanged?: boolean;
   }> {
     const stagingFilePath = this.queueAccess.getWorkingFilePath();
     if (
@@ -1614,108 +1617,109 @@ export class WorkingFileManager {
       );
     }
     let workingFile = this.buildPromotedRunFile(head, startedAt);
-    if (joined) {
-      // A joined child's first state carries the joined (root) revision, so a
-      // reader that echoes it is never behind the root.
-      const rootFile = await WorkingFileManager.readTrustedSourceDefinition(
-        WorkflowPaths.runFilePath(
-          workspaceFolderPath,
-          root.workflowKey,
-          root.runRef
-        )
-      );
-      const ancestors = target.parent.child
-        ? (
-            await ChildRunStore.readLaunchChain(
-              workspaceFolderPath,
-              target.parent as ChildRunAddress
-            )
-          ).levels.map((level) => {
-            if (level.rejection || !level.launch)
-              throw new Error(
-                "Cannot publish child: ancestor launch is untrusted"
-              );
-            return level.launch;
-          })
-        : [];
-      const candidate = WorkflowPaths.childAddressOf(root, [
-        ...(target.parent.child ?? []),
-        { segment: target.segment, attempt: 1 },
-      ]) as ChildRunAddress;
-      const levels = rebuildChildChain(rootFile, candidate, [
-        ...ancestors,
-        launchContext!,
-      ]);
-      const level = levels?.at(-1);
-      if (!level)
-        throw new Error(
-          "Cannot publish child: inline wrapper is missing from the root run"
+    let definitionChanged = false;
+    const prepareAttempt = async (candidate: ChildRunAddress) => {
+      if (joined) {
+        // A joined child's first state carries the joined (root) revision, so a
+        // reader that echoes it is never behind the root.
+        const rootFile = await WorkingFileManager.readTrustedSourceDefinition(
+          WorkflowPaths.runFilePath(
+            workspaceFolderPath,
+            root.workflowKey,
+            root.runRef
+          )
         );
-      const builtDefinitionHash = builtDefinitionHashOf(level.definition);
-      if (builtDefinitionHash !== builtDefinitionHashOf(joinedDefinition!)) {
-        Log.info(
-          `[WorkingFileManager] Child ${target.segment} launch adopted the root wrapper instead of the queued definition`
+        const ancestors = isChildRunAddress(target.parent)
+          ? (
+              await ChildRunStore.readLaunchChain(
+                workspaceFolderPath,
+                target.parent
+              )
+            ).levels.map((level) => {
+              if (level.rejection || !level.launch)
+                throw new Error(
+                  "Cannot publish child: ancestor launch is untrusted"
+                );
+              return level.launch;
+            })
+          : [];
+        const levels = rebuildChildChain(rootFile, candidate, [
+          ...ancestors,
+          launchContext!,
+        ]);
+        const level = levels?.at(-1);
+        if (!level)
+          throw new Error(
+            "Cannot publish child: inline wrapper is missing from the root run"
+          );
+        const builtDefinitionHash = builtDefinitionHashOf(level.definition);
+        definitionChanged =
+          builtDefinitionHash !== builtDefinitionHashOf(joinedDefinition!);
+        if (definitionChanged) {
+          Log.info(
+            `[WorkingFileManager] Child ${target.segment} launch adopted the root wrapper instead of the queued definition`
+          );
+        }
+        head = withoutChildRunName(level.definition as WorkingFile);
+        workingFile = {
+          ...this.buildPromotedRunFile(head, startedAt),
+          steps: head.steps,
+          parallelGroups: head.parallelGroups,
+        };
+        launchContext = {
+          ...launchContext!,
+          definitionInputs: {
+            ...launchContext!.definitionInputs!,
+            wrapperBodyHash: wrapperBodyHashOf(level.wrapper),
+            builtDefinitionHash,
+          },
+        };
+        workingFile = {
+          ...workingFile,
+          definitionRevision: rootFile.definitionRevision ?? 1,
+        };
+      }
+      if (joined) {
+        // A joined child: its execution state lives in `run.json` (design
+        // §3.1), its definition in the root run file plus the launch record.
+        await writeChildRunStateFile(
+          path.join(stagingDir, WorkflowPaths.CHILD_RUN_STATE_FILE_NAME),
+          childRunStateOf(withInlineIdentities(workingFile)),
+          { skipLock: true }
         );
       }
-      head = withoutChildRunName(level.definition as WorkingFile);
-      workingFile = {
-        ...this.buildPromotedRunFile(head, startedAt),
-        steps: head.steps,
-        parallelGroups: head.parallelGroups,
-      };
-      launchContext = {
-        ...launchContext!,
-        definitionInputs: {
-          ...launchContext!.definitionInputs!,
-          wrapperBodyHash: wrapperBodyHashOf(level.wrapper),
-          builtDefinitionHash,
-        },
-      };
-      workingFile = {
-        ...workingFile,
-        definitionRevision: rootFile.definitionRevision ?? 1,
-      };
-    }
-    if (joined) {
-      // A joined child: its execution state lives in `run.json` (design
-      // §3.1), its definition in the root run file plus the launch record.
-      await writeChildRunStateFile(
-        path.join(stagingDir, WorkflowPaths.CHILD_RUN_STATE_FILE_NAME),
-        childRunStateOf(withInlineIdentities(workingFile)),
-        { skipLock: true }
+      // A joined child has no `workflow.ctrlyoke.json` (design §5.3): the
+      // staged `run.json` above is its whole run state. A file child stages and
+      // publishes its self-contained run file.
+      if (!joined) {
+        await this.writeWorkingFileAtomic(stagingFilePath, workingFile);
+      }
+      const workflowName = this.queueAccess.getWorkflowName() ?? "";
+      await new TimelineRecorder().initializeRunAt(
+        stagingDir,
+        root.workflowKey,
+        rootManifest.runId,
+        startedAt,
+        EXECUTION_STATES.RUNNING,
+        // A joined child's timeline is its own counter, not the root's revision.
+        joined
+          ? INITIAL_TIMELINE_REVISION
+          : (workingFile.definitionRevision ?? 1),
+        // A joined child's snapshot keeps its step ids: an orphaned child
+        // (design §4.2) joins its `run.json` runtime onto it.
+        joined
+          ? buildChildDefinitionSnapshot(workflowName, workingFile)
+          : buildDefinitionSnapshot(
+              workflowName,
+              workingFile.steps ?? [],
+              undefined,
+              workingFile.finalStep,
+              workingFile.worktree,
+              workingFile.parallelGroups
+            ),
+        launchContext
       );
-    }
-    // A joined child has no `workflow.ctrlyoke.json` (design §5.3): the
-    // staged `run.json` above is its whole run state. A file child stages and
-    // publishes its self-contained run file.
-    if (!joined) {
-      await this.writeWorkingFileAtomic(stagingFilePath, workingFile);
-    }
-    const workflowName = this.queueAccess.getWorkflowName() ?? "";
-    await new TimelineRecorder().initializeRunAt(
-      stagingDir,
-      root.workflowKey,
-      rootManifest.runId,
-      startedAt,
-      EXECUTION_STATES.RUNNING,
-      // A joined child's timeline is its own counter, not the root's revision.
-      joined
-        ? INITIAL_TIMELINE_REVISION
-        : (workingFile.definitionRevision ?? 1),
-      // A joined child's snapshot keeps its step ids: an orphaned child
-      // (design §4.2) joins its `run.json` runtime onto it.
-      joined
-        ? buildChildDefinitionSnapshot(workflowName, workingFile)
-        : buildDefinitionSnapshot(
-            workflowName,
-            workingFile.steps ?? [],
-            undefined,
-            workingFile.finalStep,
-            workingFile.worktree,
-            workingFile.parallelGroups
-          ),
-      launchContext
-    );
+    };
     const segmentDir = WorkflowPaths.childSegmentDir(
       workspaceFolderPath,
       target
@@ -1807,6 +1811,7 @@ export class WorkingFileManager {
         } catch (error) {
           if (!hasErrnoCode(error, NODE_ERROR_CODES.ENOENT)) throw error;
         }
+        await prepareAttempt(candidate);
         try {
           // The anchor outlives the copy it was named for: it is keyed by
           // the child's address and holds the `launchContextHash` that
@@ -1851,7 +1856,7 @@ export class WorkingFileManager {
       address,
       runDir: WorkflowPaths.runAddressDir(workspaceFolderPath, address),
       runId: rootManifest.runId,
-      ...(joined ? { launchedDefinition: workingFile } : {}),
+      ...(joined ? { launchedDefinition: workingFile, definitionChanged } : {}),
     };
   }
 

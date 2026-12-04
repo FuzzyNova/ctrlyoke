@@ -1046,8 +1046,8 @@ Add `--child <segment>[#<attempt>][/…]` to `step edit`, `step remove` or
 select the latest one. The JSON result includes the exact, root-relative `child`
 selector. These commands save the change without continuing the child. File
 children, descendants below file children and legacy inline children are refused.
-Definition edits are allowed while another process holds the run tree; they do
-not start or continue work. Started steps stay fixed,
+Definition edits are allowed while another process holds the run tree, including
+while a child is continued directly; they do not start or continue work. Started steps stay fixed,
 and reordering cannot split a parallel group.
 
 ### `ctrlyoke step edit`

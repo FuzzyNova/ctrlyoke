@@ -1,15 +1,20 @@
 import * as fs from "fs";
 import type {
+  WorkflowKey,
   WorkflowRunAddress,
   WorkflowRunnerLock,
   WorkingFile,
 } from "../../types/CtrlYokeTypes";
 import {
+  WORKFLOW_LOCK_LIVENESS,
   IN_FLIGHT_EXECUTION_STATES,
   type ExecutionState,
 } from "../../types/DashboardConstants";
 import type { ChildRunState, RunAddress } from "../../types/SubWorkflowTypes";
-import { executingChildPaths } from "../../utils/WorkflowLockInspector";
+import {
+  readWorkflowLockInspection,
+  executingChildPaths,
+} from "../../utils/WorkflowLockInspector";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { SUB_WORKFLOW_RUNNING_MESSAGE } from "./ChildRunDirectAction";
 import { readJsonIfPresent } from "./ChildRunStateFile";
@@ -114,4 +119,21 @@ export async function subWorkflowHoldsLineageError(
   return state === RUN_TREE_LOCK_STATES.CHILDREN
     ? new Error(SUB_WORKFLOW_RUNNING_MESSAGE)
     : undefined;
+}
+
+/** Refuse Q7 for a live direct-child holder; CLI may also refuse any live holder. */
+export async function assertLineageAvailable(
+  stateRoot: string,
+  workflowKey: WorkflowKey,
+  refuseOtherExecution = false
+): Promise<void> {
+  const inspection = await readWorkflowLockInspection(stateRoot, workflowKey);
+  if (inspection.liveness !== WORKFLOW_LOCK_LIVENESS.ACTIVE) return;
+  const refusal = await subWorkflowHoldsLineageError(
+    stateRoot,
+    inspection.lock
+  );
+  if (refusal) throw refusal;
+  if (refuseOtherExecution)
+    throw new Error("Another run in this workflow lineage is executing");
 }

@@ -273,6 +273,7 @@ suite("CLI sub-workflow runs", () => {
                 type: "script",
                 script: `node -e "const fs=require('fs');fs.writeFileSync(process.argv[1],'ran');const t=setInterval(()=>{if(fs.existsSync(process.argv[2])){clearInterval(t);process.exit(0)}},50)" ${JSON.stringify(marker)} ${JSON.stringify(sentinel)}`,
               },
+              { prompt: "pending" },
             ],
           },
         },
@@ -364,6 +365,104 @@ suite("CLI sub-workflow runs", () => {
       marker,
       async () => {
         await assertRefused(/executing|sub-workflow.*running/);
+        const selector = [
+          "--workflow",
+          key,
+          "--run",
+          runRef,
+          "--child",
+          segment,
+          "--json",
+          "-d",
+          root,
+        ];
+        const edit = await runCli(
+          ["step", "edit", "--index", "1", "--prompt", "edited", ...selector],
+          root,
+          env
+        );
+        assert.strictEqual(edit.code, 0, edit.stdout + edit.stderr);
+        // A stopped child can still hold its tree lease while execution settles.
+        // Definition writes need only file locks even in that release window.
+        const statePath = path.join(
+          runs,
+          runRef,
+          "children",
+          segment,
+          "1",
+          WorkflowPaths.CHILD_RUN_STATE_FILE_NAME
+        );
+        const state = JSON.parse(await fs.readFile(statePath, "utf8"));
+        await fs.writeFile(
+          statePath,
+          JSON.stringify({
+            ...state,
+            runtime: { ...state.runtime, executionState: "stopped" },
+          })
+        );
+        try {
+          const settling = await runCli(
+            [
+              "step",
+              "edit",
+              "--index",
+              "1",
+              "--prompt",
+              "edited during release",
+              ...selector,
+            ],
+            root,
+            env
+          );
+          assert.strictEqual(
+            settling.code,
+            0,
+            settling.stdout + settling.stderr
+          );
+        } finally {
+          const latest = JSON.parse(await fs.readFile(statePath, "utf8"));
+          await fs.writeFile(
+            statePath,
+            JSON.stringify({
+              ...latest,
+              runtime: {
+                ...latest.runtime,
+                executionState: state.runtime.executionState,
+              },
+            })
+          );
+        }
+        const replacement = await writeWorkflow(
+          root,
+          "replacement.ctrlyoke.json",
+          { steps: [{ type: "script", script: "echo refused" }] }
+        );
+        const running = await runCli(
+          ["step", "edit", replacement, "--index", "0", ...selector],
+          root,
+          env
+        );
+        assert.strictEqual(running.code, 2, running.stdout + running.stderr);
+        assert.match(
+          JSON.stringify(JSON.parse(running.stdout).error),
+          /started|executed|running/i
+        );
+        const continued = await runCli(["continue", ...selector], root, env);
+        assert.strictEqual(
+          continued.code,
+          2,
+          continued.stdout + continued.stderr
+        );
+        assert.strictEqual(
+          JSON.parse(continued.stdout).error.message,
+          "Cannot continue while this run is executing (state running)"
+        );
+        const remove = await runCli(
+          ["step", "remove", "--index", "1", ...selector],
+          root,
+          env
+        );
+        assert.strictEqual(remove.code, 0, remove.stdout + remove.stderr);
         // Q7: a Re-run of the lineage is refused with the same reason.
         const rerun = await runCli(
           ["rerun", "--workflow", key, "--from", runRef, "--json", "-d", root],
@@ -398,7 +497,13 @@ suite("CLI sub-workflow runs", () => {
     );
     assert.strictEqual(continued.code, 0, continued.stderr + continued.stdout);
     assert.strictEqual(JSON.parse(continued.stdout).child, `${segment}#1`);
-    assert.strictEqual(await fs.readFile(file, "utf8"), before);
+    const after = JSON.parse(await fs.readFile(file, "utf8"));
+    const original = JSON.parse(before);
+    delete after.definitionRevision;
+    delete original.definitionRevision;
+    // The pending step was removed while the child ran.
+    original.steps[0].workflow.steps.pop();
+    assert.deepStrictEqual(after, original);
   });
 
   test("an orphaned joined child with no copy is shown by history and refused by continue and append", async function () {

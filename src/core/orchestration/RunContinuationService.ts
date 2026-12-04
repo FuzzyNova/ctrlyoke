@@ -329,6 +329,10 @@ export class RunContinuationService {
     // A scoped MCP caller is attached to this executing tree. A paused
     // descendant may have released its member lease while the root still
     // holds the tree, so exact member coverage is not required for its edit.
+    // Joined definition writes serialize through the transaction's file locks,
+    // including the gap between a direct child's stop and its lease release.
+    const childDefinitionWrite =
+      address.child !== undefined && action === RUN_CONTINUATION_ACTIONS.EDIT;
     const activeTreeMutation =
       address.child !== undefined &&
       caller?.scopedMcpMutation === true &&
@@ -338,7 +342,9 @@ export class RunContinuationService {
       (action === RUN_CONTINUATION_ACTIONS.APPEND ||
         action === RUN_CONTINUATION_ACTIONS.EDIT) &&
       activeLock !== undefined &&
-      (lockNamesTarget || activeTreeMutation) &&
+      (lockNamesTarget ||
+        activeTreeMutation ||
+        (childDefinitionWrite && treeLock === RUN_TREE_LOCK_STATES.CHILDREN)) &&
       (executionState === EXECUTION_STATES.RUNNING ||
         executionState === EXECUTION_STATES.PAUSING ||
         executionState === EXECUTION_STATES.PAUSED);
@@ -351,7 +357,8 @@ export class RunContinuationService {
     if (
       lockInspection.liveness === WORKFLOW_LOCK_LIVENESS.ACTIVE &&
       lockInspection.locality === WORKFLOW_LOCK_LOCALITIES.SELF &&
-      (action !== RUN_CONTINUATION_ACTIONS.EDIT || lockNamesTarget)
+      (action !== RUN_CONTINUATION_ACTIONS.EDIT ||
+        (lockNamesTarget && !childDefinitionWrite))
     ) {
       const diagnostic: SelfOwnedUntrackedDiagnostic = {
         event: "workflow-ownership-invariant",
@@ -378,11 +385,14 @@ export class RunContinuationService {
     ) {
       // Editing an idle run is allowed even while a *different* run of the same
       // lineage holds the lock — only starting work (append/continue) is gated by
-      // another run executing. A lock naming *this* run still blocks a static
-      // edit here: the live-executing-run edit path is handled in-place by the
+      // another run executing. For a root run, a lock naming *this* run still
+      // blocks a static edit here: the live-executing-run edit path is handled in-place by the
       // orchestrator before it ever reaches this validator, so reaching here with
       // the lock on this run means a non-resident (e.g. CLI) owner.
-      if (action !== RUN_CONTINUATION_ACTIONS.EDIT || lockNamesTarget) {
+      if (
+        action !== RUN_CONTINUATION_ACTIONS.EDIT ||
+        (lockNamesTarget && !childDefinitionWrite)
+      ) {
         if (lockNamesTarget) {
           throw new Error(
             executionState === EXECUTION_STATES.PAUSED

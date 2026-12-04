@@ -2893,9 +2893,13 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
     }
     this.workingFileWorkspaceRoot = workspaceFolderPath;
     const identifiedSteps = ensureStepIds(this.state.steps);
-    this.state.steps = identifiedSteps;
-    if (this.workflowFile) {
-      this.workflowFile = { ...this.workflowFile, steps: [...identifiedSteps] };
+    if (
+      identifiedSteps.some((step, index) => step !== this.state.steps[index])
+    ) {
+      this.state.steps = identifiedSteps;
+      if (this.workflowFile) {
+        this.workflowFile = { ...this.workflowFile, steps: identifiedSteps };
+      }
     }
     const result = await this.workingFileManager.promoteChildRun(
       workspaceFolderPath,
@@ -2906,8 +2910,21 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
       // definition it loaded (design §4.3).
       launchContext?.definitionInputs ? this.workflowFile : undefined
     );
-    if (result.launchedDefinition) {
-      this.loadPrompts(result.launchedDefinition, result.workingFilePath);
+    if (result.definitionChanged && result.launchedDefinition) {
+      const definition = result.launchedDefinition;
+      const runtimeById = new Map(
+        this.state.steps.map((step) => [step._runtime?.stepId, step._runtime])
+      );
+      this.state.steps = (definition.steps ?? []).map((step) => {
+        const runtime = runtimeById.get(step._runtime?.stepId);
+        return runtime ? { ...step, _runtime: runtime } : step;
+      });
+      this.state.parallelGroups = definition.parallelGroups ?? [];
+      this.workflowFile = {
+        ...definition,
+        steps: this.state.steps,
+        ...this.adoptDiskFinalStepDefinition(definition.finalStep),
+      };
     }
     this.pendingChildRunLaunch = undefined;
     this.state.workingFilePath = result.workingFilePath;
@@ -2917,7 +2934,6 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
     this.state.definitionRevision =
       result.launchedDefinition?.definitionRevision ?? 1;
     this.childTimelineRevision = undefined;
-    this.state.tokenTotals = undefined;
     this.emitStateChange();
     return result;
   }

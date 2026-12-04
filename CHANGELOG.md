@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Publishing an inline sub-workflow preserves a stop requested during preparation and its queue runtime. CLI definition edits to pending child steps also work during a direct child continue. Direct continuation checks the recorded checkout after acquiring the tree lock and refuses removed, blocked or orphaned worktrees; a missing unmanaged directory is reported by path.
+
 - Refused Re-runs and new runs leave no extra run behind while a directly continued sub-workflow holds the tree. Lock hand-offs no longer refuse a released child holder, and reclaiming a crashed runner settles its whole run tree. Direct child resumes re-enter the tree lock during release; direct continuation refuses a removed execution checkout before starting work.
 
 - Joined inline children support CLI `step edit|remove|reorder --child` and MCP queue mutations with a descendant `run` selector, with the same lane scope as reads. Child final-step definition edits save through the root wrapper before the first pass starts. Executed steps, file children and legacy children remain protected; CLI definition edits also work while the root or another process holds the tree; `append --child` and `continue --child` still refuse to run work then. Joined children launch from the persisted root wrapper, including follow-ups committed before launch.

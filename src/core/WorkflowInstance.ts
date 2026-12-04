@@ -1,7 +1,7 @@
+import { validateRecordedWorktree } from "./orchestration/RecordedWorktreeValidator";
 import type { HookArtifact } from "./notifications/NotificationEventFactory";
 import {
   DERIVED_NOTIFICATION_EVENTS,
-  NODE_ERROR_CODES,
   RUN_CONTINUATION_ACTIONS,
   HOOK_EVENT_NAMES,
 } from "../types/DashboardConstants";
@@ -180,7 +180,7 @@ import {
   reportWorkflowStarted,
   reportWorkflowCompleted,
 } from "../utils/TelemetryEvents";
-import { getErrorMessage, hasErrnoCode } from "../utils/ErrorUtils";
+import { getErrorMessage } from "../utils/ErrorUtils";
 import { ConfigurationUtils } from "../utils/ConfigurationUtils";
 import { exceedsLimit } from "../utils/LimitUtils";
 import {
@@ -224,7 +224,6 @@ import {
 import { CoordinationParticipantRegistry } from "./orchestration/ExecutionRootCoordination";
 import {
   WorktreeManager,
-  MANAGED_WORKTREE_DIRECTORY_MISSING_MESSAGE,
   prepareParentCheckoutForWorktreeChild,
   type CompleteManagedRunOptions,
   type WorktreeInfo,
@@ -3353,7 +3352,6 @@ export class WorkflowInstance
     onPrepared?: () => Promise<void>
   ): Promise<void> {
     const { hosts, stateRoot } = this.requireRunTreeLockHosts();
-    await this.assertDirectlyContinuable(stateRoot, address);
     await this.runUnderTreeLock(hosts, stateRoot, address, (lease) =>
       this.executeContinuationAtAddress(
         address,
@@ -3396,6 +3394,7 @@ export class WorkflowInstance
       stopChild: (path) => this.stopChild(path),
     });
     try {
+      await this.assertDirectlyContinuable(stateRoot, address);
       await execute(membership.lease);
       await this.whenExecutionSettled();
     } finally {
@@ -3430,7 +3429,6 @@ export class WorkflowInstance
       throw new ChildRunDirectActionError(RUN_CONTINUATION_ACTIONS.CONTINUE);
     }
     const { hosts, stateRoot } = this.requireRunTreeLockHosts();
-    await this.assertDirectlyContinuable(stateRoot, address);
     await this.runUnderTreeLock(hosts, stateRoot, address, async (lease) => {
       this.runnerLockCoordinator.joinTree(lease);
       await resume();
@@ -3449,18 +3447,24 @@ export class WorkflowInstance
   ): Promise<void> {
     const joined = await ChildRunStore.readJoined(stateRoot, address);
     assertChildRunContinuable(joined);
-    const recordedRoot = joined.launch?.executionRoot;
+    const ownWorktree = joined.workingFile._runtime?.worktree;
+    const recordedRoot =
+      ownWorktree?.executionRoot ?? joined.launch?.executionRoot;
     // A direct continuation inherits the launch checkout, which may have been
     // removed after its managed parent settled. Refuse before binding or running.
-    if (recordedRoot && inheritsParentExecutionRoot(joined.workingFile, true)) {
-      const directory = await fs.promises
-        .stat(recordedRoot)
-        .catch((error: unknown) => {
-          if (hasErrnoCode(error, NODE_ERROR_CODES.ENOENT)) return undefined;
-          throw error;
-        });
-      if (!directory?.isDirectory())
-        throw new Error(MANAGED_WORKTREE_DIRECTORY_MISSING_MESSAGE);
+    if (
+      recordedRoot &&
+      (ownWorktree || inheritsParentExecutionRoot(joined.workingFile, true))
+    ) {
+      let candidate: RunAddress = address;
+      let recordedWorktree = joined.workingFile._runtime?.worktree;
+      while (!recordedWorktree && isChildRunAddress(candidate)) {
+        candidate = WorkflowPaths.parentAddressOf(candidate);
+        recordedWorktree = (
+          await ChildRunStore.readRunRuntime(stateRoot, candidate)
+        )._runtime?.worktree;
+      }
+      await validateRecordedWorktree(recordedWorktree, recordedRoot);
     }
   }
 

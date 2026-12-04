@@ -7,7 +7,7 @@ import { ensureMinFsThreadpoolSize } from "./utils/ThreadPoolBootstrap";
 ensureMinFsThreadpoolSize(64);
 
 import { ChildRunStore } from "./core/orchestration/ChildRunStore";
-import { subWorkflowHoldsLineageError } from "./core/orchestration/RunTreeLockState";
+import { assertLineageAvailable } from "./core/orchestration/RunTreeLockState";
 import { isChildRunAddress } from "./types/SubWorkflowTypes";
 import { formatChildRunSelector } from "./utils/ChildRunSelector";
 import { waitForUsageGuardResumes } from "./cli/CliUsageGuardWait";
@@ -42,7 +42,6 @@ import {
   RUNNER_IDS,
   PROMPT_FILE_RESOLUTION_STATUSES,
   STEP_TYPES,
-  WORKFLOW_LOCK_LIVENESS,
   COMPATIBILITY_DIAGNOSTIC_SEVERITIES,
   CLI_VALIDATE_TARGET_KINDS,
   CLI_VALIDATE_ERROR_CODES,
@@ -150,7 +149,6 @@ import {
   getAuthoredSourcePath,
   PromptFileParser,
 } from "./core/PromptFileParser";
-import { readWorkflowLockInspection } from "./utils/WorkflowLockInspector";
 import * as WorkflowPaths from "./utils/WorkflowPaths";
 import {
   resolveCliChildRun,
@@ -2542,18 +2540,7 @@ async function assertLineageAvailableForCli(
   workspaceRoot: string,
   workflowKey: WorkflowKey
 ): Promise<void> {
-  const lockInspection = await readWorkflowLockInspection(
-    workspaceRoot,
-    workflowKey
-  );
-  if (lockInspection.liveness === WORKFLOW_LOCK_LIVENESS.ACTIVE) {
-    throw (
-      (await subWorkflowHoldsLineageError(
-        workspaceRoot,
-        lockInspection.lock
-      )) ?? new Error("Another run in this workflow lineage is executing")
-    );
-  }
+  await assertLineageAvailable(workspaceRoot, workflowKey, true);
 }
 
 async function readRunDefinition(

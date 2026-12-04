@@ -56,14 +56,11 @@ import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { getErrorMessage, hasErrnoCode } from "../../utils/ErrorUtils";
 import { isUnstartedRunFile } from "../../utils/StepStatusDerivation";
 import { Log } from "../../utils/Log";
-import {
-  readWorkflowLockInspection,
-  readWorkflowLockOwnershipInspection,
-} from "../../utils/WorkflowLockInspector";
+import { readWorkflowLockOwnershipInspection } from "../../utils/WorkflowLockInspector";
 import {
   classifyRunTreeLock,
   RUN_TREE_LOCK_STATES,
-  subWorkflowHoldsLineageError,
+  assertLineageAvailable,
 } from "./RunTreeLockState";
 import { SUB_WORKFLOW_RUNNING_MESSAGE } from "./ChildRunDirectAction";
 import { getPtyProcessManager } from "../harness/PtyProcessManager";
@@ -741,16 +738,7 @@ export class RunLifecycleService {
     workspaceRoot: string,
     workflowKey: WorkflowKey
   ): Promise<void> {
-    const inspection = await readWorkflowLockInspection(
-      workspaceRoot,
-      workflowKey
-    );
-    if (inspection.liveness !== WORKFLOW_LOCK_LIVENESS.ACTIVE) return;
-    const refusal = await subWorkflowHoldsLineageError(
-      workspaceRoot,
-      inspection.lock
-    );
-    if (refusal) throw refusal;
+    await assertLineageAvailable(workspaceRoot, workflowKey);
   }
 
   static describeViewAddress(
