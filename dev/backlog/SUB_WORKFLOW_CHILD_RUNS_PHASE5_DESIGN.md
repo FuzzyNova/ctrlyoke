@@ -1172,8 +1172,7 @@ childRunTree.ts`); the §8 grep invariant.
 ## 13. Spec amendments still pending
 
 The round 21 review already applied the File children, The model item 1, and Phases 5
-amendments to the spec. The remaining proposals below should be checked against the spec as
-implementation lands:
+amendments to the spec. The round 26 review applied the remaining proposals below:
 
 - **Status / Layout and addressing:** replace the phase 5 transitional self-contained layout with
   all children joined; legacy development children remain read-only until phase 6.
