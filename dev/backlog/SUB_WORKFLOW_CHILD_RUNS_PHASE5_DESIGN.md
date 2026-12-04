@@ -402,12 +402,24 @@ when its `workflow` value is unchanged:
 - `carryResolvedWorkflow(previous, next)` for one step, and `carryResolvedWorkflows(oldBody,
 newBody)` for a body (walking `newBody`'s file wrappers and matching `oldBody`'s by stable id),
   in the new `ResolvedWorkflowSnapshot.ts`.
-- Callers: `PromptQueue`'s step replacement paths (`updatePrompt` `:3217`, `replaceStep` `:3381`,
-  `replaceStepById`, which rebuild a step from the client's), RCS `transformEdit`,
-  `transformUndoRedo`, and the definition-mode inline commit
-  (`WorkflowOrchestrator.commitInlineWrapper`, `:4656`). The
-  definition-mode commit keeps ids for this (`replaceInlineWrapper(…, { keepIdentities: true })`),
-  since the shown body round-trips them (phase 4 note §2.2).
+- Callers: `PromptQueue`'s step replacement paths (`updatePrompt` ~`:3241`, `replaceStep`
+  ~`:3423`, `replaceStepById`, which rebuild a step from the client's), RCS `transformEdit`,
+  `transformUndoRedo`, the `finalStep` edits (`buildMergedFinalStepEdit` in
+  `WorkflowStepSanitizer.ts`, used by RCS `transformFinalStep` and
+  `WorkflowInstance.updateFinalStepInQueue`; its merge spreads the existing step, so without the
+  carry it would keep a stale snapshot across a path change and accept a client-supplied nested
+  one), and the definition-mode inline commit (`WorkflowOrchestrator.commitInlineWrapper`).
+- **Correction (round 22 review):** the committed level does _not_ round-trip ids. The session
+  builds `authored` with `toAuthoredInlineDefinition`, which strips ids (and snapshots);
+  `keepIdentities` only keeps the levels between the root and the committed one. So the commit must
+  re-key the committed body's steps against the existing body (the writer's id-assignment rule)
+  before `carryResolvedWorkflows`, or a file wrapper directly in the committed body loses its
+  snapshot. Fixed in 23-fix1, ahead of 23b1.
+- A snapshot on a step that is no longer a workflow step is dropped (the carry applies to every
+  step kind, not only wrappers).
+- `resolvedWorkflow` must never join `SUB_WORKFLOW_STEP_COPY_FIELDS`: that list is spread into
+  `AUTHORED_STEP_FIELDS`, so Save would start writing snapshots. 23b1 carries it through
+  `buildSubWorkflowStepFromSource` explicitly instead.
 - The transaction's transforms see the snapshot as part of the step (`definitionOf` keeps every
   non-`_runtime` key), so an append or reorder keeps it without the helper.
 
@@ -1094,7 +1106,7 @@ narrow and file-bounded work to codex).
      nested `workflow:` path resolve against `sourcePath`'s directory; its own `trustedExternalRoots`
      apply; a cycle through a reused snapshot is refused; a group member admitted after its file
      changed runs the preflight copy; a rewind relaunches from the snapshot (follow-up included); a
-     `finalStep` file child's pass 2 runs pass 1's appended step (Q5); Re-run reads the edited file;
+     `finalStep` file child's pass 2 runs pass 1's appended step (phase 4 Q5); Re-run reads the edited file;
      `history steps --json`, `workflow_status` and `read_output` carry no `resolvedWorkflow`; a large
      snapshot's flush cost is measured and logged in the commit message; log a warning above 256 KB per snapshot (no cap, PQ5).
    - Docs: `docs/cli/ctrlyoke.md` and `docs/workflows/sub-workflow-steps.md` "Continuing a child run
@@ -1106,7 +1118,7 @@ narrow and file-bounded work to codex).
 
 ### Round 25: dashboard, cleanup, docs
 
-1. **24a. Dashboard host.** Fit: claude-cli. Relies on 23d1 and 23d2.
+7. **24a. Dashboard host.** Fit: claude-cli. Relies on 23d1 and 23d2.
    - `materializeInlineChain` file levels with their reference base (`InlineChainMaterializer.ts`); update `InlineProjectionResolution.stepKindToken`.
    - `InlineProjectionService`: `loadSession` through the accessor (definition mode on a snapshot),
      joined sessions for file levels in `open`, `frameReadOnlyState` and the definition-mode commit
@@ -1123,7 +1135,7 @@ narrow and file-bounded work to codex).
      snapshot still refuses to open.
    - Docs: none (webview documentation lands in 24b).
    - Must not touch: the webview, the legacy branch.
-2. **24b. Webview.** Relies on 24a. Fit: codex or claude-cli (bounded to `src/ui/webview-react/`).
+8. **24b. Webview.** Relies on 24a. Fit: codex or claude-cli (bounded to `src/ui/webview-react/`).
    - Copy notice and source-changed banner on file frames (`InlineProjectionBanners`), the file
      variant of `PARENT_CONTINUED_NOTE`, step count and marker on the wrapper row and summary card
      (`useSubWorkflowStepCard`, `subWorkflowDisplay.ts`, `InlineWorkflowSummaryCard`), Test run
@@ -1132,7 +1144,7 @@ narrow and file-bounded work to codex).
    - Docs: `docs/workflows/sub-workflow-steps.md` (following up a file child, its copy, the notice,
      Test run of a file child, "Editing after a run"), `docs/guide/dashboard.md`.
    - Must not touch: host code.
-3. **24c. Legacy and deletions.** Relies on 23d1, 23d2 and 24a. Fit: claude-cli (broad deletions).
+9. **24c. Legacy and deletions.** Relies on 23d1, 23d2 and 24a. Fit: claude-cli (broad deletions).
    - §8: `readJoined` legacy for every self-contained child, `selfContained` removed; every P5 row
      of §1.2 marked 24c; `ActiveDescendantScanner` ignores children without `run.json`;
      `isReferencedAsPriorContext` walks nested bodies and snapshots; bundle export and import of
@@ -1144,16 +1156,17 @@ childRunTree.ts`); the §8 grep invariant.
      warning; a phase 2–4 bundle with a child `RUNTIME` entry imports without it.
    - Docs: none (legacy is development data).
    - Must not touch: user-visible behaviour of joined children.
-4. **24d. Docs, changelog, dead code.** Relies on 24a–24c. Fit: codex.
-   - `CHANGELOG.md` **Added** entries rewritten (unreleased): file children are stored with their
-     parent run, can be followed up, test-run and viewed before they run again; a file child's
-     changes stay in that run.
-   - `docs/workflows/sub-workflow-steps.md` sweep for every "file child … read-only/refused" line
-     (`:852`, `:912`, `:919`, `:972`); `docs/guide/dry-run.md` unchanged (§7.3);
-     `CONTRIBUTING.md` "Changing the schemas" notes that a migration must reach snapshots and inline
-     bodies inside run files.
-   - `scripts/find-dead-methods.mjs` over phase 5 files; `npm run check:docs`.
-   - Must not touch: production behaviour.
+10. **24d. Docs, changelog, dead code.** Relies on 24a–24c. Fit: codex.
+
+- `CHANGELOG.md` **Added** entries rewritten (unreleased): file children are stored with their
+  parent run, can be followed up, test-run and viewed before they run again; a file child's
+  changes stay in that run.
+- `docs/workflows/sub-workflow-steps.md` sweep for every "file child … read-only/refused" line
+  (`:852`, `:912`, `:919`, `:972`); `docs/guide/dry-run.md` unchanged (§7.3);
+  `CONTRIBUTING.md` "Changing the schemas" notes that a migration must reach snapshots and inline
+  bodies inside run files.
+- `scripts/find-dead-methods.mjs` over phase 5 files; `npm run check:docs`.
+- Must not touch: production behaviour.
 
 ## 13. Spec amendments still pending
 

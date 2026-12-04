@@ -1,6 +1,6 @@
 # Sub-workflow child runs belong to their parent run
 
-**Status:** in progress (phase 4 complete; phase 5 starting; see Progress). Sub-workflows are unreleased, so nothing here needs a
+**Status:** in progress (phase 4 complete; phase 5 under way, 23a landed; see Progress). Sub-workflows are unreleased, so nothing here needs a
 compatibility path for existing child lineages, the `subWorkflowRuns` JSON, MCP descendant
 arguments or CLI child addressing. Released formats (run file, timeline, descriptor) only gain
 additive content; check each phase against "Persisted state" in `CLAUDE.md`.
@@ -1514,32 +1514,86 @@ as` casts; `raw as ChildRunLevelSelection[]` in `WorkflowViewAddress.ts`; unused
       (point at `continue --child`/`append --child`); the CHANGELOG lacks the 0.10.0-or-earlier
       inheritance note.
 
+- **Round 22 (reviewed 2026-12-04): phase 4 leftovers, phase 5 note, 23a.** All five steps
+  landed, one commit each; `npm test` green (extension 10486, ui 5657, packaging). Reviewed by two
+  independent subagent passes over the diffs; the important findings were confirmed by reading
+  the code. The `committed` end-condition preset was relied on for every step.
+  - `418b4ade6` (22-fix1): a runtime-only `skipMerge` flush whose queue revision is behind disk
+    merges disk definitions first (`mergeDiskSteps`, memory `_runtime` kept), so a transaction
+    commit to a running root survives a token-totals flush, in the CLI too.
+    `persistDefinitionMutationDirect` keeps its base-revision refusal. New
+    `ChildDefinitionRuntimeFlush.test.ts` (depth 1 and 2).
+  - `d7fcc9872` (22-fix2): the Stop window after the latch is closed (`beginPreDispatchStartup`
+    runs before `onPrepared`, so a Stop takes the startup branch); sibling `fs.access` errors name
+    the sibling; the stop-latch test uses a seam. **Item 2 (pin the joined-child refusals:
+    rewind inside a child, Re-run, settings edit) was deferred** by the step; carried below.
+  - `b2b1a88fa` (22-fix3): `isQueuedChildWork` Mocha and Vitest tests; the
+    `ChildRunStore.readRunFileForDisplay` patch replaced by a protected seam;
+    `prepareSubWorkflowLaunch` protected with a test subclass; CLI docs (`CTRLYOKE_WORKING_FILE`
+    in an inline child, `continue --child` on a completed child, `--child` pointers) and the
+    0.10.0 CHANGELOG note.
+  - `a2b2322d6` (22-note): the round 21 corrections and PQ1–PQ5 applied to the phase 5 note; §12
+    re-split. This review corrected §2.6 further (see Decisions, round 22).
+  - `449a2db99` (23a): `ResolvedWorkflowSnapshot` types, schema (the note's fallback:
+    `definition` is `{type: object}` and the parser validates it, because the recursive form
+    flooded the schema walkers), opt-in walker `SNAPSHOT` descent (rebaser and bundle analyzer
+    don't descend), authored refusal including top-level file steps, `stripRunOnlyStepContent`,
+    `ResolvedWorkflowSnapshot.ts` carry wired into `PromptQueue`, RCS and `commitInlineWrapper`.
+    `withoutInlineRuntime` was folded into `stripStepRuntime`.
+  - Carried into round 23 (verified by reading the code unless marked):
+    - **Important: `finalStep` edits skip the carry.** `buildMergedFinalStepEdit`
+      (`WorkflowStepSanitizer.ts` ~968, used by RCS `transformFinalStep` and
+      `WorkflowInstance.updateFinalStepInQueue`) spreads the existing step, so a path change keeps
+      a stale snapshot, and a client-supplied nested snapshot inside an inline `finalStep` body is
+      not dropped.
+    - **Important: the definition-mode commit drops snapshots on its own level.**
+      `commitInlineWrapper` (`WorkflowOrchestrator.ts` ~4705) carries by stable id, but the
+      committed body arrives without ids (`toAuthoredInlineDefinition` strips them), so a file
+      wrapper directly in it loses its snapshot (live once 23d1 records them). Neither that carry
+      nor its new authored check has a test.
+    - **Important: joined-child refusals unpinned.** `assertDefinitionActionAllowed`
+      (`RunContinuationService.ts` ~2173) returns early for every joined child when `action` is
+      undefined (every definition mutator); whether rewind inside a child and settings edits are
+      refused elsewhere (`assertOnlyAddressedBodyChanged`, the CLI's `--child` operation filter,
+      the dashboard) is unverified and untested.
+    - `carryStep` returns a non-workflow step unchanged, so a snapshot left on a step that
+      changed kind survives. `as unknown as` in production (`ResolvedWorkflowSnapshot.ts` ×4,
+      `PromptFileParser.ts` `checkSnapshotField`); the `inlineWorkflowIssues` doc comment still
+      says a file path has nothing to validate.
+    - CLI `--force` overrides change step definitions in memory without a revision bump, then
+      `updateWorkingFile(true)` (`src/cli.ts` ~2492); if another writer moved the run file in
+      between, the merge now drops the forced harness/model (before, it dropped the other
+      writer's change). Narrow window, not reproduced.
+    - Tests: `ChildDefinitionRuntimeFlush.test.ts` never checks a step's memory `_runtime`
+      (e.g. the wrapper's `startedAt`) survives the merge, has identical ternary branches (~156)
+      and casts; `isQueuedChildWork` tests miss the `status` field (`RUNNING`/`PENDING`) the
+      webview passes; `SubWorkflowAuthoredLaunch.test.ts` ~26 added `as unknown as PromptQueue`;
+      `PromptEditorSupportService.test.ts` still patches `nodeFs.promises.stat`/`readFile`.
+    - Nits: the sibling error always says "sibling attempt" (also for `final-<pass>`); the
+      generated schema doc types `resolvedWorkflow` as "Step runtime".
+
 ### Next
 
 Rounds are a forecast and are re-planned every pass. For phase 5, the step breakdown in
 `dev/backlog/SUB_WORKFLOW_CHILD_RUNS_PHASE5_DESIGN.md` §12 is the authoritative plan, as
-corrected by the Decision "Phase 5 design note review (round 21 review)" (22-note applies the
-corrections to the note). Its §13 amendments were applied to the body above in this review.
+corrected by the Decisions "Phase 5 design note review (round 21 review)" and "Phase 5 note
+corrections (round 22 review)".
 
-1. **Round 22 (queued 2026-12-04): phase 4 leftovers and phase 5 start.**
-   - 22-fix1. Runtime flush clobber: a `skipMerge` write (token totals) must take step
-     definitions from disk, so a transaction commit to a running root survives (CLI too).
-   - 22-fix2. Stop window after the latch, `assertDefinitionActionAllowed` refusals pinned,
-     sibling error naming, the stop-latch test's live-object patches.
-   - 22-fix3. Test-convention cleanup, `isQueuedChildWork` unit tests, CLI docs and CHANGELOG.
-   - 22-note. Apply the review's corrections and Q1–Q5 decisions to the phase 5 note; re-split
-     §12.
-   - 23a. Snapshot shape, schema, validation (authored refusal on top-level file steps),
-     opt-in walker descent, strip and carry (behaviour-neutral).
-2. **Round 23: snapshot plumbing.** 23b1 (body accessor, builder file branch, nested snapshots
-   carried through `buildSubWorkflowStepFromSource`, shadow suite), 23b2 (chain rebuild,
-   transaction file arm, timeline hash, `childRunTree` helper), 23c (the recorder).
-3. **Round 24: the switch.** 23d1 (one launch path plus the integration flips), 23d2 (new
+1. **Round 23 (queued 2026-12-04): 23a fixes, phase 4 refusals, snapshot plumbing.**
+   - 23-fix1. 23a carry gaps: `finalStep` edit carry, the definition-mode commit's re-keying
+     and its tests, non-workflow steps drop a snapshot, production casts, doc comment.
+   - 23-fix2. Joined-child refusal matrix pinned (and fixed if missing); CLI `--force` vs a
+     concurrent writer; the round 22 test gaps.
+   - 23b1. Body accessor, builder file branch, nested snapshots carried through
+     `buildSubWorkflowStepFromSource`, the §4.4 shadow suite.
+   - 23b2. Chain rebuild file levels, transaction file arm, timeline hash, `childRunTree` helper.
+   - 23c. The recorder (`ChildSnapshotRecorder.ts`), commit event widened to `RunAddress`.
+2. **Round 24: the switch.** 23d1 (one launch path plus the integration flips), 23d2 (new
    behaviour tests, flush-cost measurement, docs).
-4. **Round 25: dashboard and cleanup.** 24a (host, Test run on file levels incl.
+3. **Round 25: dashboard and cleanup.** 24a (host, Test run on file levels incl.
    `materializeInlineChain`), 24b (webview), 24c (legacy and deletions), 24d (docs, CHANGELOG,
    dead code).
-5. **Then: docs and cleanup (phase 6), and a requirement-by-requirement audit.**
+4. **Then: docs and cleanup (phase 6), and a requirement-by-requirement audit.**
 
 ### Decisions
 
@@ -1910,3 +1964,14 @@ segment)`, so deleting the newest attempt can't make a later settlement look alr
 - **Orchestration (round 22):** Copilot's AI credits are at 94%, so no step runs on
   copilot-cli; Claude Code's weekly window is at 79%, so claude-cli takes only the broad
   cross-module steps (22-fix1, 23a) and codex the bounded ones.
+- **Phase 5 note corrections (round 22 review, orchestrator; Nathan may overrule).** Applied to
+  the note's §2.6 in this review: the `finalStep` edit (`buildMergedFinalStepEdit`) is a carry
+  caller; the definition-mode commit's own level arrives without ids, so it re-keys against the
+  existing body before carrying (23-fix1); a snapshot on a step that is no longer a workflow step
+  is dropped; `resolvedWorkflow` never joins `SUB_WORKFLOW_STEP_COPY_FIELDS` (it feeds
+  `AUTHORED_STEP_FIELDS`). 23a's schema fallback (`definition: {type: object}`, the parser
+  validates) is accepted.
+- **Orchestration (round 23):** Claude Code's weekly window is at 81% (past the 80% warning,
+  resets 2026-12-06) and Copilot's credits at 94%, so every round 23 step runs on codex-cli:
+  `gpt-6.1-sol` for the cross-module plumbing (23b1, 23b2), `gpt-6.1-terra` for the bounded fixes
+  and the new recorder module.
