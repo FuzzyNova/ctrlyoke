@@ -30,6 +30,13 @@ import { NoopFileWatcherFactory } from "./NoopFileWatcherFactory";
  * a temp workspace, with its client view registries set directly.
  */
 export class InlineTestOrchestrator extends WorkflowOrchestrator {
+  /** Exercise adoption without relying on a later host invalidation to rebuild the session. */
+  suppressInlineRefresh = false;
+  protected override refreshInlineProjections(
+    ...args: Parameters<WorkflowOrchestrator["refreshInlineProjections"]>
+  ): void {
+    if (!this.suppressInlineRefresh) super.refreshInlineProjections(...args);
+  }
   commitDefinition(
     ...args: Parameters<InlineTestOrchestrator["commitInlineWrapper"]>
   ) {

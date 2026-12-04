@@ -42,7 +42,7 @@ import {
   stripViewOnlyWorkflowStepFields,
 } from "./WorkflowStepSanitizer";
 import {
-  replaceInlineWrapper,
+  replaceEditedInlineWrapper,
   wrapperAtPath,
   withoutTrustedExternalRoots,
   wrapperBodyOf,
@@ -701,7 +701,7 @@ export class WorkflowOrchestrator
    * changed outside them (design §3): a parent edit, a run's progress, another
    * client's commit. Cheap when no projection hangs from it.
    */
-  private refreshInlineProjections(match: InlineBaseMatch): void {
+  protected refreshInlineProjections(match: InlineBaseMatch): void {
     this.inlineProjectionServiceInstance?.refreshLinkedViewers(match);
   }
 
@@ -4724,21 +4724,21 @@ export class WorkflowOrchestrator
             : undefined) ??
           // Ids are kept so the siblings' stable ids (and the recorded
           // snapshots reached through them) survive the round trip.
-          replaceInlineWrapper(
+          replaceEditedInlineWrapper(
             existing as SubWorkflowStep,
             deeper,
-            commit.identified ?? commit.authored,
-            { keepIdentities: true }
+            commit.authored,
+            commit.identified
           );
       } catch {
         throw inlineWrapperLost(segment);
       }
       // A snapshot is never taken from the client; the recorded one is carried
       // by stable id, and dropped when a wrapper's file changed.
-      const minted = withInlineIdentities({ steps: [replacement] }).steps[0];
-      replacement = carryEditedWorkflow(existing, minted, deeper, {
-        trustIds: commit.identified !== undefined,
-      });
+      if (newWrapper) {
+        const minted = withInlineIdentities({ steps: [replacement] }).steps[0];
+        replacement = carryEditedWorkflow(existing, minted, deeper);
+      }
       const forbidden = [
         ...suppliedForbidden,
         // The result is run content: stable ids and file snapshots are legal.

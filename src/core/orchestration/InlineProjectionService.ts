@@ -60,10 +60,10 @@ import {
   changesFileTrustedRoots,
   projectInlineDefinition,
   projectedDefinitionAt,
-  replaceInlineWrapper,
   resolveInlinePath,
   resolveInlineWrapper,
   wrapperAtPath,
+  replaceEditedInlineWrapper,
   wrapperBodyOf,
   toAuthoredInlineDefinition,
   toIdentifiedInlineDefinition,
@@ -425,7 +425,8 @@ function childDefinitionKey(projection: PromptFile): unknown {
 function childDefinitionWithWrapper(
   child: JoinedRunFrame,
   frame: InlineProjectionFrame,
-  authored: AuthoredInlineWorkflowDefinition
+  authored: AuthoredInlineWorkflowDefinition,
+  identified: AuthoredInlineWorkflowDefinition
 ): ChildDefinitionBody {
   const body = childDefinitionOf(child.session.queue);
   const depth = child.inlinePath.length;
@@ -436,11 +437,11 @@ function childDefinitionWithWrapper(
     wrapperAtPath(wrapper, frame.inlinePath.slice(depth + 1)),
     authored
   );
-  const replacement = replaceInlineWrapper(
+  const replacement = replaceEditedInlineWrapper(
     wrapper,
     frame.inlinePath.slice(depth + 1),
     authored,
-    { keepIdentities: true }
+    identified
   );
   if (segment === STEP_KEY_FORMAT.FINAL_STEP) {
     return { ...body, finalStep: replacement };
@@ -489,15 +490,15 @@ function childRootKeys(projection: PromptFile): Partial<WorkingFile> {
 
 /**
  * A session after its definition was written: re-projected from what was
- * committed, so its step keys are the canonical positional ones a deeper
- * frame's segment is resolved by, and its topology is current.
+ * committed, preserving its stable identities and current topology.
  */
 function adoptCommitted(
   session: InlineProjectionSession,
   authored: AuthoredInlineWorkflowDefinition,
-  definitionRevision: number
+  definitionRevision: number,
+  identified: AuthoredInlineWorkflowDefinition = authored
 ): void {
-  const projection = projectInlineDefinition(authored);
+  const projection = projectInlineDefinition(identified);
   session.queue = createSessionQueue(projection);
   session.authoredBase = structuredClone(authored);
   session.baseRevision = definitionRevision;
@@ -1242,7 +1243,15 @@ export class InlineProjectionService {
           currentProjection(session.queue),
           session.authoredBase
         );
-        if (isDeepStrictEqual(authored, session.authoredBase)) {
+        // Equal authored content can still move distinct recorded copies of
+        // the same file: their stable identities make that a real edit.
+        if (
+          isDeepStrictEqual(authored, session.authoredBase) &&
+          isDeepStrictEqual(
+            levelTopology(currentProjection(session.queue)),
+            session.topology
+          )
+        ) {
           return result;
         }
       }
@@ -1505,23 +1514,26 @@ export class InlineProjectionService {
     }
   ): Promise<number> {
     const child = this.childCommitTarget(clientId, frame);
+    const identified =
+      authored &&
+      toIdentifiedInlineDefinition(
+        currentProjection(frame.session.queue),
+        frame.session.authoredBase
+      );
     if (!child) {
       const definitionRevision = await this.port.commitWrapper({
         clientId,
         base: frame.base!,
         inlinePath: frame.inlinePath,
         authored: authored!,
-        identified: toIdentifiedInlineDefinition(
-          currentProjection(frame.session.queue),
-          frame.session.authoredBase
-        ),
+        identified,
         ...expected,
         // The session is what the edit was staged on, so the write must be
         // based on the revision it was projected from, not the one the
         // client was last sent: another session's commit moves that on.
         expectedDefinitionRevision: frame.session.baseRevision,
       });
-      adoptCommitted(frame.session, authored!, definitionRevision);
+      adoptCommitted(frame.session, authored!, definitionRevision, identified);
       return definitionRevision;
     }
     const definitionRevision = await this.port.commitChildDefinition({
@@ -1530,11 +1542,11 @@ export class InlineProjectionService {
       body:
         child === frame
           ? childDefinitionOf(frame.session.queue)
-          : childDefinitionWithWrapper(child, frame, authored!),
+          : childDefinitionWithWrapper(child, frame, authored!, identified!),
       expectedRootRevision: frame.session.baseRevision,
     });
     if (child !== frame) {
-      adoptCommitted(frame.session, authored!, definitionRevision);
+      adoptCommitted(frame.session, authored!, definitionRevision, identified);
     }
     await this.reloadJoinedSession(child);
     return definitionRevision;

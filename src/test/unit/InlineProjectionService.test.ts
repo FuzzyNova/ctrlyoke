@@ -528,6 +528,55 @@ suite("InlineProjectionService", () => {
     return { host, address, runPath, hashes };
   }
 
+  for (const second of ["rename", "reorder"] as const)
+    test(`same session preserves duplicate copies after reorder then ${second}`, async () => {
+      const { host, address, runPath, hashes } = await openDuplicateFileLevel();
+      // Keep the originating session: a later host refresh must not repair a bad adoption.
+      host.suppressInlineRefresh = true;
+      const registry = host.testRegistry.getInlineProjectionRegistry();
+      const session = registry.top(CLIENT_A)!.session;
+      await host.reorderPendingPrompts(
+        mutationFor(address, (await readJson(runPath)).definitionRevision!),
+        [0, 2, 1],
+        CLIENT_A
+      );
+      await host.whenInlineProjectionsIdle();
+      assert.deepStrictEqual(await hashes(), ["prompt:unrelated", "b", "a"]);
+      assert.strictEqual(
+        registry.top(CLIENT_A)!.session,
+        session,
+        "the frame session must stay open"
+      );
+      assert.deepStrictEqual(
+        session.queue.getState().steps.map((step) => step._runtime?.stepId),
+        ["p1", "p3", "p2"],
+        "adopt the committed identities"
+      );
+      if (second === "rename")
+        await editPrompt(
+          host,
+          CLIENT_A,
+          address,
+          (await readJson(runPath)).definitionRevision!,
+          0,
+          "renamed"
+        );
+      else {
+        await host.reorderPendingPrompts(
+          mutationFor(address, (await readJson(runPath)).definitionRevision!),
+          [0, 2, 1],
+          CLIENT_A
+        );
+        await host.whenInlineProjectionsIdle();
+      }
+      assert.deepStrictEqual(
+        await hashes(),
+        second === "rename"
+          ? ["prompt:renamed", "b", "a"]
+          : ["prompt:unrelated", "a", "b"]
+      );
+    });
+
   test("renaming an unrelated step keeps both same-file wrappers' snapshots", async () => {
     const { host, address, runPath, hashes } = await openDuplicateFileLevel();
     await editPrompt(

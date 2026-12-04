@@ -1,3 +1,4 @@
+import { carryEditedWorkflow } from "./ResolvedWorkflowSnapshot";
 import { SUB_WORKFLOW_SOURCE_KINDS } from "../types/SubWorkflowTypes";
 import {
   isMultiStepInlineDefinition,
@@ -19,6 +20,8 @@ import {
 import { stripInlineDefinitionRuntime } from "../utils/InlineWorkflowDefinitionWalker";
 import {
   readInlineGroupId,
+  readInlineIdentities,
+  withInlineIdentities,
   reduceInlineRuntimeToIdentities,
   retainOwnLevelIdentities,
   withInlineLevelIdentities,
@@ -108,6 +111,33 @@ export function toIdentifiedInlineDefinition(
   original: AuthoredInlineWorkflowDefinition
 ): AuthoredInlineWorkflowDefinition {
   return retainOwnLevelIdentities(toRunInlineDefinition(projection, original));
+}
+
+/** One server-staged wrapper edit, shared by root and joined-child commits. */
+export function replaceEditedInlineWrapper(
+  previous: SubWorkflowStep,
+  path: InlinePath,
+  authored: AuthoredInlineWorkflowDefinition,
+  identified?: AuthoredInlineWorkflowDefinition
+): SubWorkflowStep {
+  // Capture the vouched-for ids before filling can reuse a removed step's id.
+  const retainedIds =
+    identified === undefined
+      ? undefined
+      : new Set(
+          readInlineIdentities(identified).stepIds.filter(
+            (id): id is string => id !== undefined
+          )
+        );
+  const replacement = replaceInlineWrapper(
+    previous,
+    path,
+    identified ?? authored,
+    { keepIdentities: true }
+  );
+  const minted = withInlineIdentities({ steps: [replacement] })
+    .steps[0] as SubWorkflowStep;
+  return carryEditedWorkflow(previous, minted, path, { retainedIds });
 }
 
 function restoreInlineTopology(

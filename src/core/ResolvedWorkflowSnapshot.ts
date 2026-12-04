@@ -55,6 +55,8 @@ export function snapshotDefinitionOf(
 
 /** In-process provenance only: JSON payloads cannot supply this capability. */
 const serverBuiltSnapshots = new WeakSet<ResolvedWorkflowSnapshot>();
+/** Sanitized bodies retain their carry through subsequent in-process writes. */
+const serverBuiltDefinitions = new WeakSet<AuthoredInlineWorkflowDefinition>();
 
 /**
  * Carry a server-built replacement after the caller has validated its authored
@@ -66,9 +68,9 @@ export function carryEditedWorkflow(
   previous: WorkflowStep,
   next: SubWorkflowStep,
   editedPath: InlinePath,
-  options: { readonly trustIds?: boolean } = {}
+  options: { readonly retainedIds?: ReadonlySet<string> } = {}
 ): SubWorkflowStep {
-  return carryStep(previous, next, editedPath, options.trustIds === true);
+  return carryStep(previous, next, editedPath, options.retainedIds);
 }
 
 /** `step` with any client-supplied snapshot dropped and `previous`'s carried over. */
@@ -76,7 +78,7 @@ function carryStep<T extends WorkflowStep>(
   previous: WorkflowStep | undefined,
   step: T,
   editedPath?: InlinePath,
-  trustIds = false
+  retainedIds?: ReadonlySet<string>
 ): T {
   // Also discard a stray snapshot on a non-workflow client step.
   const next = { ...step };
@@ -104,7 +106,7 @@ function carryStep<T extends WorkflowStep>(
                 snapshot.definition,
                 supplied.definition,
                 editedPath.length ? editedPath : undefined,
-                trustIds
+                retainedIds
               );
         if (!isMultiStepInlineDefinition(definition))
           throw new Error(
@@ -127,7 +129,7 @@ function carryStep<T extends WorkflowStep>(
     previousBody,
     next.workflow,
     editedPath?.length ? editedPath : undefined,
-    trustIds
+    retainedIds
   );
   if (
     workflow === next.workflow &&
@@ -153,14 +155,15 @@ function carryDefinition(
   previous: AuthoredInlineWorkflowDefinition | undefined,
   body: AuthoredInlineWorkflowDefinition,
   editedPath?: InlinePath,
-  trustIds = false
+  retainedIds?: ReadonlySet<string>
 ): AuthoredInlineWorkflowDefinition {
+  if (editedPath === undefined && serverBuiltDefinitions.has(body)) return body;
   if (!isMultiStepInlineDefinition(body)) {
     return carryStep(
       previous && !isMultiStepInlineDefinition(previous) ? previous : undefined,
       body,
       editedPath?.length ? editedPath.slice(1) : undefined,
-      trustIds
+      retainedIds
     );
   }
   const oldSteps = stepsOf(previous);
@@ -192,15 +195,14 @@ function carryDefinition(
       if (candidates?.length === 1 && newFileCounts.get(ref) === 1)
         matched = candidates[0];
     }
-    // Unless the caller vouches for the ids (`trustIds`: a server-built edit
-    // whose steps kept the ids they held in the session), positional ids
-    // cannot identify duplicates after the dashboard re-keys an authored reorder. Preserve only an actual server-held snapshot identity
-    // (the recorded object, or one this process built for an edit of it);
+    // Only retained ids at this edited level identify duplicates. Minted ids
+    // and nested bodies have no such provenance. Otherwise preserve only an
+    // actual server-held snapshot identity (the recorded object, or one this process built for an edit of it);
     // otherwise discard the ambiguous copy rather than attach the wrong one.
     const supplied =
       step.type === STEP_TYPES.WORKFLOW ? step.resolvedWorkflow : undefined;
     if (
-      !trustIds &&
+      !(editedPath === undefined && id !== undefined && retainedIds?.has(id)) &&
       editedPath === undefined &&
       ref !== undefined &&
       (byFile.get(ref)?.length ?? 0) > 1 &&
@@ -216,7 +218,7 @@ function carryDefinition(
       matched,
       step,
       editedPath && editedPath[0] === id ? editedPath.slice(1) : undefined,
-      trustIds
+      editedPath?.length && editedPath[0] === id ? retainedIds : undefined
     );
   };
   let changed = false;
@@ -243,17 +245,20 @@ function carryDefinition(
         editedPath?.[0] === STEP_KEY_FORMAT.FINAL_STEP
           ? editedPath.slice(1)
           : undefined,
-        trustIds
+        editedPath?.[0] === STEP_KEY_FORMAT.FINAL_STEP ? retainedIds : undefined
       )
     : body.finalStep;
   changed ||= finalStep !== body.finalStep;
-  return changed
+  const result = changed
     ? {
         ...body,
         ...(steps === undefined ? {} : { steps }),
         ...(finalStep === undefined ? {} : { finalStep }),
       }
     : body;
+  if (editedPath !== undefined || retainedIds !== undefined)
+    serverBuiltDefinitions.add(result);
+  return result;
 }
 
 /**

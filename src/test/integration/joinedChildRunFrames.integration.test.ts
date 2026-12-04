@@ -567,6 +567,119 @@ suite("Joined child run-mode frames (dashboard host)", () => {
     );
   });
 
+  for (const file of [false, true])
+    test(`running joined child commits pending ${file ? "file" : "inline"} wrapper body and keeps duplicate copies`, async () => {
+      const { workspace } = setUpWorkspace("ctrlyoke-joined-pending-copy-");
+      const copy = (id: string, hash: string): SubWorkflowStep => ({
+        type: STEP_TYPES.WORKFLOW,
+        workflow: "same.ctrlyoke.yaml",
+        _runtime: { stepId: id },
+        resolvedWorkflow: {
+          definition: {
+            steps: [
+              { prompt: `follow-up ${hash}`, _runtime: { stepId: "p1" } },
+            ],
+          },
+          sourcePath: path.join(workspace, "same.ctrlyoke.yaml"),
+          sourceHash: hash.repeat(64),
+          loadedAt: 1,
+        },
+      });
+      const body = {
+        steps: [
+          { prompt: "unrelated", _runtime: { stepId: "p1" } },
+          copy("p2", "a"),
+          copy("p3", "b"),
+        ],
+      };
+      const pending: SubWorkflowStep = {
+        type: STEP_TYPES.WORKFLOW,
+        _runtime: { stepId: "p2" },
+        ...(file
+          ? {
+              workflow: "pending.ctrlyoke.yaml",
+              resolvedWorkflow: {
+                definition: body,
+                sourcePath: path.join(workspace, "pending.ctrlyoke.yaml"),
+                sourceHash: "f".repeat(64),
+                loadedAt: 1,
+              },
+            }
+          : { workflow: body }),
+      };
+      const wrapper = inlineWrapperStep(
+        "wrapper",
+        [{ stepId: "p1", prompt: "running" }, pending],
+        { startedAt: 100, childRun: { attempt: 1 } }
+      );
+      const parent = await createRunParent(workspace, [wrapper], 0);
+      const root = await readWorkingFile(parent.runPath);
+      const recorded = root.steps![0] as SubWorkflowStep;
+      const childPath = [
+        {
+          segment: childSegmentOfInlineSegment(recorded._runtime!.stepId!),
+          attempt: 1,
+        },
+      ];
+      await writeJoinedChildRunFixture({
+        stateRoot: workspace,
+        workflowKey: parent.workflowKey,
+        runRef: parent.runRef,
+        child: childPath,
+        wrapper: recorded,
+        state: EXECUTION_STATES.RUNNING,
+        currentIndex: 0,
+        runtimeById: { p1: { startedAt: 110 } },
+      });
+      const child = childAddressOf(
+        { workflowKey: parent.workflowKey, runRef: parent.runRef },
+        childPath
+      ) as ChildRunAddress;
+      const { orchestrator, frame } = await openChildFrame(
+        workspace,
+        child,
+        "pending-copy"
+      );
+      const nested = await orchestrator.openInlineProjection(
+        CLIENT,
+        frame,
+        "p2"
+      );
+      const mutation = inlineMutation(
+        nested,
+        await rootRevision(workspace, child)
+      );
+      await orchestrator.prepareDefinitionMutation(mutation, CLIENT);
+      await orchestrator.updatePromptInQueue(
+        mutation,
+        0,
+        "renamed",
+        {},
+        undefined,
+        undefined,
+        CLIENT
+      );
+      await orchestrator.whenInlineProjectionsIdle();
+      const written = (
+        await wrapperItems(workspace, child)
+      )[1] as SubWorkflowStep;
+      const writtenBody = file
+        ? written.resolvedWorkflow!.definition
+        : written.workflow;
+      assert.ok(typeof writtenBody !== "string" && "steps" in writtenBody);
+      assert.strictEqual(
+        (writtenBody.steps![0] as { prompt?: string }).prompt,
+        "renamed",
+        "disk must hold the displayed edit"
+      );
+      assert.deepStrictEqual(
+        (writtenBody.steps!.slice(1) as SubWorkflowStep[]).map(
+          (step) => step.resolvedWorkflow?.sourceHash?.[0]
+        ),
+        ["a", "b"]
+      );
+    });
+
   test("a definition frame below a joined child edits its pending wrapper step through the child", async () => {
     const { workspace, createInstance } = setUpWorkspace(
       "ctrlyoke-joined-frame-nested-"

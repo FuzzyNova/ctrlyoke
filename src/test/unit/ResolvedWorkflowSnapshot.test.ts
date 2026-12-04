@@ -16,6 +16,7 @@ import {
 import {
   toAuthoredInlineDefinition,
   projectInlineDefinition,
+  replaceEditedInlineWrapper,
 } from "../../core/InlineProjection";
 import {
   inlineForbiddenKeyIssues,
@@ -670,6 +671,95 @@ suite("ResolvedWorkflowSnapshot", () => {
       }
     });
 
+    test("a newly minted duplicate id cannot inherit the removed copy", () => {
+      const duplicate = (id?: string, hash?: string): SubWorkflowStep =>
+        fileWrapper("same.ctrlyoke.yaml", {
+          ...(id ? { _runtime: { stepId: id } } : {}),
+          ...(hash
+            ? { resolvedWorkflow: snapshot({ sourceHash: hash.repeat(64) }) }
+            : {}),
+        });
+      const previous: SubWorkflowStep = {
+        type: STEP_TYPES.WORKFLOW,
+        workflow: {
+          steps: [duplicate("p1", "a"), duplicate("p2", "b")],
+        },
+      };
+      const identified: AuthoredInlineWorkflowDefinition = {
+        steps: [duplicate("p1"), duplicate()],
+      };
+      const result = replaceEditedInlineWrapper(
+        previous,
+        [],
+        identified,
+        identified
+      );
+      assert.ok(
+        typeof result.workflow !== "string" && "steps" in result.workflow
+      );
+      const steps = result.workflow.steps as SubWorkflowStep[];
+      assert.strictEqual(
+        steps[1]._runtime?.stepId,
+        "p2",
+        "filling reused the removed id"
+      );
+      assert.strictEqual(steps[0].resolvedWorkflow?.sourceHash, "a".repeat(64));
+      assert.strictEqual(steps[1].resolvedWorkflow, undefined);
+    });
+
+    test("an edited level does not vouch for id-less nested duplicate bodies", () => {
+      const nested = (steps: WorkflowStep[]): SubWorkflowStep => ({
+        type: STEP_TYPES.WORKFLOW,
+        workflow: { steps },
+        _runtime: { stepId: "p3" },
+      });
+      const previous: SubWorkflowStep = {
+        type: STEP_TYPES.WORKFLOW,
+        workflow: {
+          steps: [
+            nested(
+              ["a", "b"].map((hash, index) =>
+                fileWrapper("same.ctrlyoke.yaml", {
+                  name: hash,
+                  _runtime: { stepId: `p${index + 1}` },
+                  resolvedWorkflow: snapshot({ sourceHash: hash.repeat(64) }),
+                })
+              )
+            ),
+          ],
+        },
+      };
+      // The step editor replaces this nested body without session identities.
+      const identified: AuthoredInlineWorkflowDefinition = {
+        steps: [
+          nested([
+            fileWrapper("same.ctrlyoke.yaml", { name: "b" }),
+            fileWrapper("same.ctrlyoke.yaml", { name: "a" }),
+          ]),
+        ],
+      };
+      const result = replaceEditedInlineWrapper(
+        previous,
+        [],
+        identified,
+        identified
+      );
+      assert.ok(
+        typeof result.workflow !== "string" && "steps" in result.workflow
+      );
+      const outer = result.workflow.steps![0] as SubWorkflowStep;
+      assert.ok(
+        typeof outer.workflow !== "string" && "steps" in outer.workflow
+      );
+      assert.deepStrictEqual(
+        (outer.workflow.steps as SubWorkflowStep[]).map(
+          (step) => step.resolvedWorkflow
+        ),
+        [undefined, undefined],
+        "nested identities were minted, never vouched for"
+      );
+    });
+
     test("a server edit that kept its step ids carries each same-file duplicate to its own copy", () => {
       const copy = (id: string, hash: string, extra = {}): SubWorkflowStep =>
         fileWrapper("same.ctrlyoke.yaml", {
@@ -693,11 +783,15 @@ suite("ResolvedWorkflowSnapshot", () => {
       const next = {
         type: STEP_TYPES.WORKFLOW,
         workflow: {
-          steps: [copy("p2", "b", { name: "second" }), copy("p1", "a")],
+          steps: [copy("p2", "c", { name: "second" }), copy("p1", "d")],
         },
       } as unknown as SubWorkflowStep;
       assert.deepStrictEqual(
-        hashes(carryEditedWorkflow(previous, next, [], { trustIds: true })),
+        hashes(
+          carryEditedWorkflow(previous, next, [], {
+            retainedIds: new Set(["p1", "p2"]),
+          })
+        ),
         ["b", "a"]
       );
       // Without the vouching the same payload is ambiguous and drops both.
