@@ -1170,6 +1170,63 @@ as` casts; `raw as ChildRunLevelSelection[]` in `WorkflowViewAddress.ts`; unused
       literals; hardcoded `schemaVersion: 2` in test locks; the CLI's `RunTreeLockHosts` never
       disposed; `docs/cli/ci.md` lacks the `child` field; no depth-2 transaction test.
 
+- **Round 17 (reviewed 2026-12-03): round 16 fixes, flip prerequisites, reader fan-out, full
+  mutation arm.** Six commits landed; `npm test` green (extension 10365, ui 5628, packaging).
+  Reviewed by three independent subagent passes over the diffs, with the important findings
+  confirmed by reading the code.
+  - `502fdf691` (17-fix1; the step shows as cancelled, but its commit landed):
+    `RunTreeLockState.ts` split out; stale reclaim settles a dead direct continue's children
+    under an idle root; the joined lease clears on release and an in-place resume of a paused
+    direct-continued child re-enters through the host; a stop naming an ancestor stops the
+    member; `enter` refuses ancestor/descendant paths; Q7 for Re-run and new runs via
+    `RunnerLockCoordinator`'s `refuseLiveHolder`; CLI hosts disposed.
+  - `0452d966c` (17-fix2): undo rebases runtime from the locked state by `stepId`;
+    `readContinuationTarget` fails closed; reconcile touches the child timeline only when
+    lagging; `withoutChildRunName`; depth-2 transaction test; `ci.md` documents `child`.
+  - `2516243ef` (17-pre): joined children launch in memory (`stageChildRunLaunch`, no staged
+    draft); orphans read the manifest's `initialDefinition`, which now keeps
+    `_runtime.stepId` per step (additive). The launch still builds from the dispatching
+    queue's in-memory wrapper (§4.4 item 3 not met).
+  - `ecd2bdf88` (17a1): CLI, MCP and prior-context readers through `ChildRunStore`;
+    `readParentStepRecords`; `WorkflowPaths.agentWorkingFilePath` (`CTRLYOKE_WORKING_FILE` →
+    `run.json`), documented in `hooks.md`, `ctrlyoke-mcp.md` and CHANGELOG **Changed**;
+    `readRunFileForDisplay` is lenient on an unreadable manifest (display only).
+  - `d2563467a` (17a2): scanners, row reader stamp, shown-child watch, bundles
+    (`CHILD_STATE`), `ExternalExecutionResolver`, stale reclaim
+    (`ChildRunStore.settleInterruptedState`), undo workspace, `OutputHistoryManager`.
+    `ChildRunStore` is lazily imported by `WorkflowLockManager` and
+    `WorkflowLineageRepository` to break a cycle through `WorkingFileManager`.
+  - `0ffbb45c9` (17c): joined-child final-step edits with the executed-pass guard; MCP `run`
+    on `append_step`/`edit_step`/`remove_step`/`reorder_steps` with the lane check; CLI
+    `step edit|remove|reorder --child`; docs and CHANGELOG.
+  - Carried into round 18 (verified by reading the code):
+    - **17b blockers.** `RunContinuationService.claimStepAtRun` reads and writes a joined
+      child's derived copy on every step dispatch (`readRun` + `writeRunFileAtomic`), so the
+      flip would fail every child step with `ENOENT`; the claim also never reaches `run.json`.
+      `ChildRunStore.readJoined`'s untrusted result, `readOrphaned`'s fallback,
+      `readRunFileForDisplay`'s manifest-error fallback and `readRunRuntime` all read the copy.
+    - **Lost steps.** An orphan (including every bundle-imported joined child, since a settled
+      root's inline ids regenerate on import) shows only `initialDefinition`: follow-ups and
+      their runtime vanish. Before 17a2 the bundle carried the copy, so this regressed.
+    - **Re-run writes a run before refusing.** `RunLifecycleService.seedAndExecuteAtRun` and
+      `startNewRunInsteadAtRun` call `seedNewRun` before the lock acquire that raises Q7, so a
+      refused Re-run leaves a never-executed RUNNING run in the lineage.
+    - `acquireLock` refuses on the pre-reclaim lock snapshot; `WorkflowInstance`'s in-place
+      resume checks `isTreeMember()` before `leaveTree()` clears it after `await leave()`;
+      `acquireLock`'s reclaim of a dead root holder never settles that tree (the test named
+      "leaves its tree to normalizeStaleLocks" asserts the gap).
+    - CLI `step … --child` refuses whenever any process holds the tree (§6.4 allows the
+      definition write); `activeTreeMutation` treats a missing `observer` as an MCP caller;
+      MCP `append_step` with `run` validates as EDIT even for a top-level `run`.
+    - Missing tests: reorder around a running group in a child, an idle child, a positive
+      own-lane and a joined sibling-lane MCP mutation, an untrusted/orphaned child with no copy.
+    - Minor: `statStamp` is `mtimeMs:size` only; the join returns objects shared with
+      `chainCache`; `settledState`'s fallback order; `repairWorkingFileTokenTotals` reads and
+      writes `run.json` outside one lock; the four MCP tool descriptions repeat one literal;
+      `ChildRunDirectActionError` takes an untyped action (`"continue"`, `"re-run"` literals
+      remain); `StepCommands.ts` `"edit"`; `selected.address as ChildRunAddress` in
+      `mcp-server.ts`.
+
 ### Next
 
 Rounds are a forecast and are re-planned every pass. For phase 4, the step breakdown in
@@ -1177,28 +1234,22 @@ Rounds are a forecast and are re-planned every pass. For phase 4, the step break
 §12 lists the spec amendments that land with the work (applied to the body above in phase 6,
 or earlier where a pass finds the body misleading).
 
-1. **Round 17 (queued 2026-12-03): round 16 fixes, flip prerequisites, reader fan-out, full
-   mutation arm.**
-   - 17-fix1. Tree lock: stale reclaim of a crashed direct continue, paused lease, ancestor
-     stop, Q7 for Re-run/new run, CLI host disposal.
-   - 17-fix2. Transaction and undo: runtime rebase in undo, `readContinuationTarget` fails
-     closed, reconcile only when lagging, literals to constants, `ci.md`, depth-2 test.
-   - 17-pre. The 15d deferrals: in-memory launch (§4.3) and the orphan fallback to the
-     manifest's `initialDefinition` (§4.2). Both must land before the flip.
-   - 17a1. Reader fan-out, CLI/MCP/context side (§5.2): CLI history and `run --json` levels,
-     MCP reads and attached run, `CTRLYOKE_WORKING_FILE` → `run.json`,
-     `AddressedPriorContextResolver`, `RunLaunchContextReader`, `readParentStepRecords`.
-   - 17a2. Reader fan-out, scanners and storage: status and descendant scanners, row reader
-     stamp, bundles (`CHILD_STATE`), shown-child watch, `ExternalExecutionResolver`, stale
-     reclaim, `UndoRedoCoordinator`, `OutputHistoryManager`.
-   - 17c. The full mutation arm: final-step edits, MCP descendant `run` argument, CLI
-     `step edit|remove|reorder --child`.
-2. **Round 18: the flip (17b), then the dashboard host (18a).** 17b first, alone, because a
-   missed reader then fails with `ENOENT`; 18a after it.
-3. **Round 19: webview (18b), "+N follow-ups" (18c), Q11 inheritance switch (18d), cleanup
-   (18e).**
-4. **Round 20: file snapshots (phase 5).**
-5. **Round 21: docs and cleanup (phase 6), then a requirement-by-requirement audit.**
+1. **Round 18 (queued 2026-12-03): flip prerequisites, round 17 fixes, then the flip.**
+   - 18-pre. Flip blockers: the step claim through `run.json`; untrusted and orphaned joined
+     children without the copy; orphans from the latest id-bearing snapshot (bundle fidelity);
+     cache stamp, shared objects, `settledState`, the import cycle.
+   - 18-fix1. Lock and lifecycle: Re-run/new run Q7 before seeding; `acquireLock` refusal on a
+     fresh read and settling a reclaimed dead root's tree; resume race; action literals; a direct continue on a
+     removed managed worktree (carried from round 16).
+   - 18-fix2. Mutation arm and launch: §4.4 item 3 (publish compares the root's wrapper);
+     §6.4 CLI definition writes; `observer` bypass; MCP `append_step` action; missing tests;
+     single-sourced tool description.
+   - 17b. The flip: joined children stop writing `workflow.ctrlyoke.json`;
+     `assertChildJoinMatchesLegacy` removed.
+2. **Round 19: dashboard host (18a), webview (18b).**
+3. **Round 20: "+N follow-ups" (18c), Q11 inheritance switch (18d), cleanup (18e).**
+4. **Round 21: file snapshots (phase 5).**
+5. **Round 22: docs and cleanup (phase 6), then a requirement-by-requirement audit.**
 
 ### Decisions
 
@@ -1461,3 +1512,19 @@ segment)`, so deleting the newest attempt can't make a later settlement look alr
   - 16c's undo arm sits in `WorkflowOrchestrator.syncStepsForUndoRedo` and resolves the child
     from the INLINE address, bypassing `InlineProjectionService`; 18a moves it behind
     `commitChildDefinition` when run-mode frames get sessions.
+- **Round 17 deviations and decisions (orchestrator, 2026-12-03; Nathan may overrule).**
+  - **§6.4 stands for the CLI.** 17c refused CLI `step edit|remove|reorder --child` whenever
+    another process holds the tree, following the round 17 prompt rather than §6.4. The prompt
+    was wrong: a definition write always goes through the transaction (the probe proves a live
+    root adopts it), and MCP already allows it. Round 18 lifts the CLI refusal for definition
+    writes; running a follow-up (`continue`/`append --child`) stays refused.
+  - **Orphans read the newest id-bearing snapshot.** §4.2's "join `initialDefinition` with
+    `run.json`" loses every post-launch follow-up once the copy is gone. The child timeline's
+    definition snapshots (§5.5) keep `_runtime.stepId` like `initialDefinition`, and an orphan
+    joins the newest one. This also restores bundle fidelity: an imported joined child stays
+    orphaned and read-only (a settled root's inline ids regenerate on import; accepted), but
+    keeps its steps.
+  - `initialDefinition` and child snapshots carrying `_runtime.stepId` are an additive change
+    inside timeline schema 3; no bump.
+  - `readRunFileForDisplay` may show a child whose manifest is unreadable (display only);
+    execution and mutation still fail closed.
