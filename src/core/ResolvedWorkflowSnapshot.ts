@@ -79,7 +79,9 @@ function stableIdOf(step: unknown): string | undefined {
 /** `step` with any client-supplied snapshot dropped and `previous`'s carried over. */
 function carryStep(previous: Obj | undefined, step: Obj): Obj {
   if (step[PROMPT_PROPERTIES.STEP_TYPE] !== STEP_TYPES.WORKFLOW) {
-    return step;
+    if (!(PROMPT_PROPERTIES.RESOLVED_WORKFLOW in step)) return step;
+    const { [PROMPT_PROPERTIES.RESOLVED_WORKFLOW]: _supplied, ...rest } = step;
+    return rest;
   }
   const hasSupplied = PROMPT_PROPERTIES.RESOLVED_WORKFLOW in step;
   const { [PROMPT_PROPERTIES.RESOLVED_WORKFLOW]: _supplied, ...rest } = step;

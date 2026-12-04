@@ -461,7 +461,7 @@ function inlineStepSites(
  *
  * Messages are labelled with `label` (`Step 3`, `Final step`) and, for a
  * nested finding, the path down to it (`Step 3 → inline Step 2: ...`). A file
- * path is not an inline definition and has nothing to validate here.
+ * path has no inline definition, but its recorded snapshot is validated in run-file mode.
  */
 export function inlineWorkflowIssues(
   step: SubWorkflowStep,

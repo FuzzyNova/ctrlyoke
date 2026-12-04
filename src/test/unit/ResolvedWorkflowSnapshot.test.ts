@@ -22,7 +22,10 @@ import {
   PromptFileParser,
 } from "../../core/PromptFileParser";
 import { PromptQueue } from "../../core/PromptQueue";
-import { transformEdit } from "../../core/orchestration/RunContinuationService";
+import {
+  transformEdit,
+  transformFinalStep,
+} from "../../core/orchestration/RunContinuationService";
 import { transformUndoRedo } from "../../core/WorkingFileManager";
 import { withInlineIdentities } from "../../core/InlineIdentity";
 import { WorkingFileManager } from "../../core/WorkingFileManager";
@@ -734,6 +737,32 @@ suite("ResolvedWorkflowSnapshot", () => {
       assert.strictEqual(definition.steps[0].prompt, "only step");
       assert.ok(!("prompt" in definition));
     });
+  });
+
+  test("final-step edits carry only the recorded snapshot for an unchanged file", () => {
+    const source = { finalStep: fileWrapper() } as WorkingFile;
+    const unchanged = transformFinalStep(source, fileWrapper()).workingFile
+      .finalStep as SubWorkflowStep;
+    assert.deepStrictEqual(
+      unchanged.resolvedWorkflow,
+      source.finalStep && (source.finalStep as SubWorkflowStep).resolvedWorkflow
+    );
+    const changed = transformFinalStep(
+      source,
+      fileWrapper("other.ctrlyoke.yaml")
+    ).workingFile.finalStep as SubWorkflowStep;
+    assert.strictEqual(changed.resolvedWorkflow, undefined);
+    const fresh = transformFinalStep({} as WorkingFile, fileWrapper())
+      .workingFile.finalStep as SubWorkflowStep;
+    assert.strictEqual(fresh.resolvedWorkflow, undefined);
+  });
+
+  test("carry removes snapshots from non-workflow steps", () => {
+    const changed = carryResolvedWorkflow(fileWrapper(), {
+      prompt: "new",
+      resolvedWorkflow: snapshot(),
+    } as WorkflowStep);
+    assert.ok(!("resolvedWorkflow" in changed));
   });
 
   suite("carry is wired into every client-facing write", () => {

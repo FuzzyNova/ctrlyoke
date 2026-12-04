@@ -1,3 +1,4 @@
+import { carryResolvedWorkflow } from "./ResolvedWorkflowSnapshot";
 import { isRecord } from "../utils/JsonTypeGuards";
 import {
   INLINE_BOUNDARY_KINDS,
@@ -971,12 +972,19 @@ export function buildMergedFinalStepEdit(
   clearProperties?: string[]
 ): WorkflowStep {
   const incomingStep = buildFinalStepUpdate(finalStep);
-  return existingFinalStep
-    ? mergeWorkflowStepUpdate(existingFinalStep, incomingStep, clearProperties)
-    : ({
-        ...incomingStep,
-        ...buildClearUpdates(clearProperties),
-      } as WorkflowStep);
+  return carryResolvedWorkflow(
+    existingFinalStep,
+    existingFinalStep
+      ? mergeWorkflowStepUpdate(
+          existingFinalStep,
+          incomingStep,
+          clearProperties
+        )
+      : ({
+          ...incomingStep,
+          ...buildClearUpdates(clearProperties),
+        } as WorkflowStep)
+  );
 }
 
 /** Normalize a dashboard final-step payload before applying the shared merge rule. */
