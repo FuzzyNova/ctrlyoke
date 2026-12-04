@@ -281,6 +281,13 @@ export class PromptEditorSupportService {
     private readonly completionCore?: CompletionCore
   ) {}
 
+  protected readShownChildRunFile(
+    root: string,
+    address: ChildRunAddress
+  ): ReturnType<typeof ChildRunStore.readRunFileForDisplay> {
+    return ChildRunStore.readRunFileForDisplay(root, address);
+  }
+
   validateWorkflowDocument(
     text: string,
     kind: WorkflowFileKind
@@ -1619,14 +1626,11 @@ export class PromptEditorSupportService {
         // join of its parent's wrapper and its `run.json` (design §5.2).
         const workingFile =
           parsed?.runRef && parsed.childPath?.length
-            ? await ChildRunStore.readRunFileForDisplay(
-                this.getWorkspaceRoot(),
-                {
-                  workflowKey: parsed.workflowKey,
-                  runRef: parsed.runRef,
-                  child: parsed.childPath as ChildRunAddress["child"],
-                }
-              )
+            ? await this.readShownChildRunFile(this.getWorkspaceRoot(), {
+                workflowKey: parsed.workflowKey,
+                runRef: parsed.runRef,
+                child: parsed.childPath as ChildRunAddress["child"],
+              })
             : (JSON.parse(fs.readFileSync(workingFilePath, "utf-8")) as {
                 steps?: unknown[];
               });

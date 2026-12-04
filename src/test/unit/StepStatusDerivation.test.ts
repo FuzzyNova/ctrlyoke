@@ -8,6 +8,7 @@ import {
   deriveStepStatusesFromRuntime,
   getResumableTerminalFailedGroup,
   isGroupMemberRetried,
+  isQueuedChildWork,
   isUnstartedRun,
   isUnstartedRunFile,
 } from "../../utils/StepStatusDerivation";
@@ -54,6 +55,25 @@ suite("isUnstartedRun", () => {
 });
 
 suite("StepStatusDerivation", () => {
+  test("identifies enabled queued child work", () => {
+    assert.strictEqual(isQueuedChildWork({}), true);
+    assert.strictEqual(isQueuedChildWork({ enabled: false }), false);
+    assert.strictEqual(
+      isQueuedChildWork({ _runtime: { startedAt: 1 } }),
+      false
+    );
+    assert.strictEqual(
+      isQueuedChildWork({ _runtime: { terminalStatus: STEP_STATUS.SKIPPED } }),
+      false
+    );
+    assert.strictEqual(
+      isQueuedChildWork({
+        _runtime: { terminalStatus: STEP_STATUS.COMPLETED },
+      }),
+      false
+    );
+  });
+
   test("reads each step's own terminal status rather than its position", () => {
     // `commitStepOutcomeAndAdvance` advances currentIndex past a step even when
     // that step's outcome stopped the workflow, so index 3 here is the failure

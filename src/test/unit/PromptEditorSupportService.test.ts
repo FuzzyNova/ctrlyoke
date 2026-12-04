@@ -30,7 +30,6 @@ import type {
   WorkflowKey,
   WorkflowViewAddress,
 } from "../../types/CtrlYokeTypes";
-import { ChildRunStore } from "../../core/orchestration/ChildRunStore";
 import { RunOutputResolver } from "../../core/orchestration/RunOutputResolver";
 import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
@@ -38,7 +37,12 @@ import { encodePriorContextTokenRef } from "../../utils/FileReferenceParser";
 import { formatMergedPriorContextBody } from "../../utils/PriorContextMerge";
 import { encode } from "gpt-tokenizer";
 import { pathsEqual } from "../../utils/PathCasing";
-import { CompletionCore } from "../../completions/CompletionCore";
+import {
+  CompletionCore,
+  type PlainCompletionItem,
+} from "../../completions/CompletionCore";
+import { WORKSPACE_FILE_INDEX_STATES } from "../../types/DashboardConstants";
+import type { WorkspaceFileIndexState } from "../../types/DashboardConstants";
 import {
   assertNoDerivedCopy,
   inlineWrapperStep,
@@ -121,29 +125,26 @@ suite("PromptEditorSupportService", () => {
   test("estimates oversized excerpt token counts without reading file contents", async () => {
     const filePath = path.join(workspaceRoot, "large.log");
     await fs.writeFile(filePath, "small fixture", "utf8");
-    const mutableFs = nodeFs.promises as unknown as {
-      stat: typeof nodeFs.promises.stat;
-      readFile: typeof nodeFs.promises.readFile;
-    };
-    const originalStat = mutableFs.stat;
-    const originalReadFile = mutableFs.readFile;
-    mutableFs.stat = (async (target: string, ...args: unknown[]) => {
-      if (path.resolve(String(target)) === filePath) {
-        return { size: MAX_CONTENT_SIZE + 1, mtimeMs: 0 } as nodeFs.Stats;
-      }
-      return (originalStat as (...values: unknown[]) => Promise<nodeFs.Stats>)(
-        target,
-        ...args
-      );
-    }) as typeof fs.stat;
-    mutableFs.readFile = (async (target: string, ...args: unknown[]) => {
-      if (path.resolve(String(target)) === filePath)
-        throw new Error("unexpected readFile");
-      return (originalReadFile as (...values: unknown[]) => Promise<Buffer>)(
-        target,
-        ...args
-      );
-    }) as typeof fs.readFile;
+    const originalStat = fs.stat;
+    const originalReadFile = fs.readFile;
+    Object.defineProperty(nodeFs.promises, "stat", {
+      configurable: true,
+      value: async (...args: Parameters<typeof fs.stat>) => {
+        const [target] = args;
+        if (path.resolve(String(target)) === filePath) {
+          return { size: MAX_CONTENT_SIZE + 1, mtimeMs: 0 } as nodeFs.Stats;
+        }
+        return originalStat(...args);
+      },
+    });
+    Object.defineProperty(nodeFs.promises, "readFile", {
+      configurable: true,
+      value: async (...args: Parameters<typeof fs.readFile>) => {
+        if (path.resolve(String(args[0])) === filePath)
+          throw new Error("unexpected readFile");
+        return originalReadFile(...args);
+      },
+    });
     try {
       const emitted: unknown[] = [];
       const service = new PromptEditorSupportService(
@@ -160,8 +161,14 @@ suite("PromptEditorSupportService", () => {
       const response = emitted[0] as { counts: Record<string, number> };
       assert.ok(response.counts["#selection:large.log:1-1"] > 0);
     } finally {
-      mutableFs.stat = originalStat;
-      mutableFs.readFile = originalReadFile;
+      Object.defineProperty(nodeFs.promises, "stat", {
+        configurable: true,
+        value: originalStat,
+      });
+      Object.defineProperty(nodeFs.promises, "readFile", {
+        configurable: true,
+        value: originalReadFile,
+      });
     }
   });
 
@@ -410,20 +417,35 @@ suite("PromptEditorSupportService", () => {
   });
 
   test("streams @ snapshots under one sequence and adds a non-insertable indexing row only while building", async () => {
-    let state = "building";
-    const core = {
-      getFileIndexStatus: () => ({ state, indexed: 23 }),
-      getFileCompletions: async (
+    let state: WorkspaceFileIndexState = WORKSPACE_FILE_INDEX_STATES.BUILDING;
+    class RecordingCompletionCore extends CompletionCore {
+      constructor() {
+        super({
+          files: new InMemoryWorkspaceFileQueries(),
+          isMultiRoot: () => false,
+        });
+      }
+
+      override getFileIndexStatus() {
+        return {
+          state,
+          indexed: 23,
+        };
+      }
+
+      override async getFileCompletions(
         _query: string,
-        options: { onPartial?: (items: any[]) => void }
-      ) => {
-        options.onPartial?.([
+        options: { onPartial?: (items: PlainCompletionItem[]) => void } = {}
+      ): Promise<PlainCompletionItem[]> {
+        const items: PlainCompletionItem[] = [
           { label: "Widget.ts", kind: 17, insertText: "src/Widget.ts" },
-        ]);
-        state = "ready";
-        return [{ label: "Widget.ts", kind: 17, insertText: "src/Widget.ts" }];
-      },
-    } as unknown as CompletionCore;
+        ];
+        options.onPartial?.(items);
+        state = WORKSPACE_FILE_INDEX_STATES.READY;
+        return items;
+      }
+    }
+    const core = new RecordingCompletionCore();
     const service = new PromptEditorSupportService(
       () => workspaceRoot,
       () => undefined,
@@ -1366,7 +1388,20 @@ suite("PromptEditorSupportService", () => {
         workspaceRoot,
         new FakeOutputHistory(workspaceRoot, new RunOutputResolver(recorder))
       );
-      const service = new PromptEditorSupportService(
+      class RecordingPromptEditorSupportService extends PromptEditorSupportService {
+        readPath: string | undefined;
+
+        protected override readShownChildRunFile(
+          root: string,
+          address: ChildRunAddress
+        ) {
+          this.readPath = WorkflowPaths.agentWorkingFilePath(
+            WorkflowPaths.runAddressFilePath(root, address)
+          );
+          return super.readShownChildRunFile(root, address);
+        }
+      }
+      const service = new RecordingPromptEditorSupportService(
         () => workspaceRoot,
         () => orchestrator,
         () => undefined
@@ -1382,25 +1417,13 @@ suite("PromptEditorSupportService", () => {
         runRef: parentRunRef,
         child,
       };
-      const originalRead = ChildRunStore.readRunFileForDisplay;
-      let readPath: string | undefined;
-      ChildRunStore.readRunFileForDisplay = async (root, address) => {
-        readPath = WorkflowPaths.agentWorkingFilePath(
-          WorkflowPaths.runAddressFilePath(root, address)
-        );
-        return originalRead.call(ChildRunStore, root, address);
-      };
-      try {
-        const preview = await service.buildPriorContextContent(
-          createDashboardClientContext(PANEL_CLIENT_ID, () => {}),
-          "previous",
-          1
-        );
-        assert.match(preview, /joined execution result/);
-        assert.strictEqual(readPath, written.statePath);
-      } finally {
-        ChildRunStore.readRunFileForDisplay = originalRead;
-      }
+      const preview = await service.buildPriorContextContent(
+        createDashboardClientContext(PANEL_CLIENT_ID, () => {}),
+        "previous",
+        1
+      );
+      assert.match(preview, /joined execution result/);
+      assert.strictEqual(service.readPath, written.statePath);
     });
   });
 });

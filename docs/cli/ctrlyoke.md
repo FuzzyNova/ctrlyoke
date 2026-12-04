@@ -151,7 +151,7 @@ ctrlyoke run my-workflow.ctrlyoke.yaml
 ctrlyoke run --prompt "Fix the failing unit tests" --headless
 ```
 
-Pass either a file or `--prompt`, not both. `--run` and `--child` are accepted to refuse direct child actions; use `continue` for an existing parent run.
+Pass either a file or `--prompt`, not both. `--run` and `--child` are accepted to refuse direct child actions; use `continue --child` or `append --child` for an existing joined child run.
 
 ### Options
 
@@ -341,7 +341,7 @@ and the tool permission flags set workflow defaults for pending work; they do
 not rewrite completed step properties. `continue` does not accept `--force`.
 
 Add `--child <segment>[#<attempt>][/…]` to continue a stopped joined inline
-child directly. Omit an attempt to select the latest one. The JSON result
+child directly, or to run a queued follow-up on a completed child. Omit an attempt to select the latest one. The JSON result
 includes the resolved `child` selector. The root must be stopped and the tree
 lock available; file children, children below them, and legacy inline children
 remain refused. `rerun --child` remains refused.
@@ -1144,10 +1144,10 @@ object, `step` retains its string-valued `error`, and `validate` retains its
 
 ## Environment variables
 
-| Variable                                            | Effect                                                                                                                                        |
-| --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `CTRLYOKE_HOME`                                     | Moves the user state home (`<ctrlyokeStateHome>`, default `~/.ctrlyoke`) that holds run history. Settings stay in `~/.ctrlyoke/settings.json` |
-| `CTRLYOKE_WORKING_FILE`                             | Set by ctrlyoke for harness and workflow-script processes; names the run a step belongs to. Used by `history search --this-workflow`          |
-| `CTRLYOKE_MAX_STEPS`                                | Set for the built-in MCP server process to the global `queue.maxSteps` value; a workflow's `maxSteps` can override it for that run            |
-| Declared secret names                               | Resolve a workflow's declared secrets without a credential store (env passthrough)                                                            |
-| `CTRLYOKE_LICENSE_KEY_FILE`, `CTRLYOKE_LICENSE_KEY` | Activate a Pro license when `ctrlyoke server` starts; see [Activate a license at startup](/cli/server#activate-a-license-at-startup)          |
+| Variable                                            | Effect                                                                                                                                                                                                      |
+| --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CTRLYOKE_HOME`                                     | Moves the user state home (`<ctrlyokeStateHome>`, default `~/.ctrlyoke`) that holds run history. Settings stay in `~/.ctrlyoke/settings.json`                                                               |
+| `CTRLYOKE_WORKING_FILE`                             | Set by ctrlyoke for harness and workflow-script processes; names the run a step belongs to. Inside an inline (joined) child run, it names that child's `run.json`. Used by `history search --this-workflow` |
+| `CTRLYOKE_MAX_STEPS`                                | Set for the built-in MCP server process to the global `queue.maxSteps` value; a workflow's `maxSteps` can override it for that run                                                                          |
+| Declared secret names                               | Resolve a workflow's declared secrets without a credential store (env passthrough)                                                                                                                          |
+| `CTRLYOKE_LICENSE_KEY_FILE`, `CTRLYOKE_LICENSE_KEY` | Activate a Pro license when `ctrlyoke server` starts; see [Activate a license at startup](/cli/server#activate-a-license-at-startup)                                                                        |

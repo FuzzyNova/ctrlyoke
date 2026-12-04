@@ -782,7 +782,7 @@ export class SubWorkflowStepRunner {
    * member parses it through `parseSubWorkflowChild`. Never throws: a failure
    * is the step's start failure.
    */
-  private async prepareSubWorkflowLaunch(
+  protected async prepareSubWorkflowLaunch(
     authoredStep: SubWorkflowStep,
     stepIndex: number,
     target: ExecutionTarget,
