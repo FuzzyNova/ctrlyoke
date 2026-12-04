@@ -19,6 +19,7 @@ import {
 import { buildChildDefinition } from "../../core/ChildDefinitionBuilder";
 import {
   buildChildLaunch,
+  MAX_REBUILD_WARNINGS,
   rebuildChildChain,
   wrapperBodyHashOf,
 } from "../../core/orchestration/ChildRunStore";
@@ -160,6 +161,25 @@ suite("file child definition plumbing", () => {
       () => materializeInlineChain(bare, [bareId]),
       InlineChainSegmentMissingError
     );
+  });
+
+  test("a file chain retains every file ancestor for cycle checks", () => {
+    const innerPath = path.join(root, "inner.ctrlyoke.yaml");
+    const outerPath = path.join(root, "outer.ctrlyoke.yaml");
+    const base = withPositionalStepIds({
+      steps: [
+        fileWrapper(
+          { steps: [fileWrapper({ steps: [] }, innerPath)] },
+          outerPath
+        ),
+      ],
+    });
+    const chain = materializeInlineChain(base, [
+      base.steps![0]._runtime!.stepId!,
+      "p1",
+    ]);
+    assert.ok("fileSourcePaths" in chain);
+    assert.deepStrictEqual(chain.fileSourcePaths, [outerPath, innerPath]);
   });
 
   test("a file level without a name takes its file-name stem", () => {
@@ -518,6 +538,30 @@ suite("file child definition plumbing", () => {
         ).length,
         1,
         "repeated rebuilds of the same child and hash pair warn once"
+      );
+      for (let pair = 0; pair < MAX_REBUILD_WARNINGS; pair++) {
+        rebuildChildChain(file, address, [
+          {
+            definitionInputs: {
+              ...inputs,
+              builtDefinitionHash: `drift-${pair}`,
+            },
+          },
+        ]);
+      }
+      const beforeEvicted = log.lines.length;
+      rebuildChildChain(file, address, [
+        {
+          definitionInputs: {
+            ...inputs,
+            builtDefinitionHash: "old-builder-output",
+          },
+        },
+      ]);
+      assert.strictEqual(
+        log.lines.length,
+        beforeEvicted + 1,
+        "an evicted pair can warn again"
       );
       log.lines.splice(0);
       rebuildChildChain(file, address, [

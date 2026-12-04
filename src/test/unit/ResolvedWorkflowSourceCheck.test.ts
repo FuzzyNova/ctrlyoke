@@ -5,6 +5,8 @@ import * as fs from "fs/promises";
 import * as path from "path";
 import {
   ResolvedWorkflowSourceCheck,
+  SOURCE_CHECK_MAX_BYTES,
+  snapshotReferenceBase,
   readResolvedWorkflowSources,
   snapshotCheckoutsOf,
   snapshotSourceCandidates,
@@ -40,21 +42,21 @@ suite("ResolvedWorkflowSourceCheck", () => {
   test("reports UNCHANGED, CHANGED and MISSING against the recorded hash", async () => {
     const check = new ResolvedWorkflowSourceCheck();
     assert.strictEqual(
-      await check.check(snapshot(file)),
+      await check.check(snapshot(file), { sourceCheckoutRoot: root }),
       RESOLVED_WORKFLOW_SOURCE_STATES.UNCHANGED
     );
     await fs.writeFile(file, "steps: [a, b]\n");
     assert.strictEqual(
-      await check.check(snapshot(file)),
+      await check.check(snapshot(file), { sourceCheckoutRoot: root }),
       RESOLVED_WORKFLOW_SOURCE_STATES.CHANGED
     );
     await fs.rm(file);
     assert.strictEqual(
-      await check.check(snapshot(file)),
+      await check.check(snapshot(file), { sourceCheckoutRoot: root }),
       RESOLVED_WORKFLOW_SOURCE_STATES.MISSING
     );
     assert.strictEqual(
-      await check.check(snapshot(root)),
+      await check.check(snapshot(root), { sourceCheckoutRoot: root }),
       RESOLVED_WORKFLOW_SOURCE_STATES.MISSING,
       "a directory is not a readable source"
     );
@@ -63,18 +65,20 @@ suite("ResolvedWorkflowSourceCheck", () => {
   test("rehashes when the file's stat stamp changes, and clear forgets the cache", async () => {
     const check = new ResolvedWorkflowSourceCheck();
     assert.strictEqual(
-      await check.check(snapshot(file)),
+      await check.check(snapshot(file), { sourceCheckoutRoot: root }),
       RESOLVED_WORKFLOW_SOURCE_STATES.UNCHANGED
     );
     // A new size is a new stamp.
     await fs.writeFile(file, "steps: [x]\n");
     assert.strictEqual(
-      await check.check(snapshot(file)),
+      await check.check(snapshot(file), { sourceCheckoutRoot: root }),
       RESOLVED_WORKFLOW_SOURCE_STATES.CHANGED
     );
     check.clear();
     assert.strictEqual(
-      await check.check(snapshot(file, "steps: [x]\n")),
+      await check.check(snapshot(file, "steps: [x]\n"), {
+        sourceCheckoutRoot: root,
+      }),
       RESOLVED_WORKFLOW_SOURCE_STATES.UNCHANGED
     );
   });
@@ -141,7 +145,8 @@ suite("ResolvedWorkflowSourceCheck", () => {
         steps: [same, changed, unrecorded, inline],
         finalStep: gone,
       },
-      new ResolvedWorkflowSourceCheck()
+      new ResolvedWorkflowSourceCheck(),
+      root
     );
     assert.deepStrictEqual(sources, {
       p1: RESOLVED_WORKFLOW_SOURCE_STATES.UNCHANGED,
@@ -152,6 +157,62 @@ suite("ResolvedWorkflowSourceCheck", () => {
       await readResolvedWorkflowSources({ steps: [inline, unrecorded] }),
       undefined
     );
+  });
+
+  test("does not inspect sources outside the recorded checkout", async () => {
+    const check = new ResolvedWorkflowSourceCheck();
+    assert.strictEqual(
+      await check.check(snapshot(file), {
+        sourceCheckoutRoot: path.join(root, "other"),
+      }),
+      RESOLVED_WORKFLOW_SOURCE_STATES.MISSING
+    );
+  });
+
+  test("does not hash an oversized source", async () => {
+    const text = "x".repeat(SOURCE_CHECK_MAX_BYTES + 1);
+    await fs.writeFile(file, text);
+    assert.strictEqual(
+      await new ResolvedWorkflowSourceCheck().check(snapshot(file, text), {
+        sourceCheckoutRoot: root,
+      }),
+      RESOLVED_WORKFLOW_SOURCE_STATES.MISSING
+    );
+  });
+
+  test("evicts the least recently used source hash", async () => {
+    class SmallCache extends ResolvedWorkflowSourceCheck {
+      protected override readonly cacheEntryLimit = 2;
+      paths(): string[] {
+        return [...this.hashes.keys()];
+      }
+    }
+    const check = new SmallCache();
+    const second = path.join(root, "second");
+    const third = path.join(root, "third");
+    await fs.writeFile(second, "two");
+    await fs.writeFile(third, "three");
+    const roots = { sourceCheckoutRoot: root };
+    await check.check(snapshot(file), roots);
+    await check.check(snapshot(second), roots);
+    await check.check(snapshot(file), roots);
+    await check.check(snapshot(third), roots);
+    assert.deepStrictEqual(check.paths(), [
+      await fs.realpath(file),
+      await fs.realpath(third),
+    ]);
+  });
+
+  test("the shared reference base maps source and trust after a checkout disappears", async () => {
+    const base = await snapshotReferenceBase(
+      path.join(root, "gone", path.basename(file)),
+      {
+        executionCheckoutRoot: path.join(root, "gone"),
+        sourceCheckoutRoot: root,
+      }
+    );
+    assert.strictEqual(base.sourceDefinitionPath, file);
+    assert.strictEqual(base.trustIdentityPath, file);
   });
 
   test("snapshotCheckoutsOf reads the run's worktree record", () => {

@@ -44,6 +44,7 @@ import {
 import {
   replaceInlineWrapper,
   wrapperAtPath,
+  withoutTrustedExternalRoots,
   wrapperBodyOf,
 } from "./InlineProjection";
 import { carryEditedWorkflow } from "./ResolvedWorkflowSnapshot";
@@ -607,6 +608,7 @@ export class WorkflowOrchestrator
       new InlineProjectionService(
         this.workflowInstanceRegistry.getInlineProjectionRegistry(),
         {
+          workspaceRoot: () => this.currentWorkspaceFolderPath,
           getViewAddress: (clientId) => this.getViewAddress(clientId),
           readBaseDefinition: (base) => this.readLineageDefinition(base),
           commitWrapper: (commit) => this.commitInlineWrapper(commit),
@@ -3714,7 +3716,7 @@ export class WorkflowOrchestrator
       // Below a file level, references and trust resolve from that file, not
       // from the top-level parent (design phase 5 §7.2).
       const fileReference =
-        this.inlineProjectionService.fileReferencePathOf(clientId);
+        await this.inlineProjectionService.fileReferencePathOf(clientId);
       const sourceDefinitionPath =
         fileReference ?? sources.sourceDefinitionPath;
       const trustIdentityPath =
@@ -4704,12 +4706,7 @@ export class WorkflowOrchestrator
       let supplied = commit.authored;
       if (wrapperBodyOf(target)?.kind === SUB_WORKFLOW_SOURCE_KINDS.FILE) {
         assertFileTrustedRootsUnchanged(target, commit.authored);
-        const { trustedExternalRoots: _roots, ...withoutRoots } =
-          commit.authored as AuthoredInlineWorkflowDefinition & {
-            trustedExternalRoots?: unknown;
-          };
-        void _roots;
-        supplied = withoutRoots as AuthoredInlineWorkflowDefinition;
+        supplied = withoutTrustedExternalRoots(commit.authored);
       }
       // What the client sent must be authored content: no run metadata and no
       // snapshot of its own (a `newWrapper` was checked by its caller).
@@ -4738,8 +4735,7 @@ export class WorkflowOrchestrator
       }
       // A snapshot is never taken from the client; the recorded one is carried
       // by stable id, and dropped when a wrapper's file changed.
-      const minted = withInlineIdentities({ steps: [replacement] })
-        .steps[0] as SubWorkflowStep;
+      const minted = withInlineIdentities({ steps: [replacement] }).steps[0];
       replacement = carryEditedWorkflow(existing, minted, deeper);
       const forbidden = [
         ...suppliedForbidden,

@@ -93,12 +93,14 @@ suite("InlineTestRunLauncher (I4)", () => {
   let lineages: WorkflowLineageRepository;
   let instances: WorkflowInstance[];
   let launcher: InlineTestRunLauncher;
+  let currentHostVars: Record<string, string>;
 
   setup(() => {
     workspace = makeTempDir("ctrlyoke-inline-test-run-");
     initGitRepository(workspace);
     lineages = new WorkflowLineageRepository();
     instances = [];
+    currentHostVars = {};
     launcher = new InlineTestRunLauncher({
       workspaceRoot: workspace,
       lineages,
@@ -173,7 +175,13 @@ suite("InlineTestRunLauncher (I4)", () => {
       undefined,
       false,
       undefined,
-      { subWorkflowHost: host, ancestorPaths: options.ancestorPaths }
+      {
+        subWorkflowHost: host,
+        ancestorPaths: options.ancestorPaths,
+        prepareParsedWorkflow: (definition) => {
+          definition.vars = { ...definition.vars, ...currentHostVars };
+        },
+      }
     );
     instances.push(instance);
     return instance;
@@ -865,6 +873,127 @@ suite("InlineTestRunLauncher (I4)", () => {
       inlineAddress(parent.runAddress, [parent.wrapperId])
     );
     assert.ok(planned, "Dry Run plans a started wrapper's Test run too");
+  });
+
+  test("a deeper file Test run refuses recursion into the intermediate file", async () => {
+    const outerPath = path.join(workspace, "outer.ctrlyoke.json");
+    const innerPath = path.join(workspace, "inner.ctrlyoke.json");
+    await fs.writeFile(
+      outerPath,
+      JSON.stringify({ steps: [{ type: "script", script: "node -e 0" }] })
+    );
+    const parent = await draftParent([
+      {
+        type: "workflow",
+        workflow: "outer.ctrlyoke.json",
+        resolvedWorkflow: {
+          sourcePath: outerPath,
+          sourceHash: "a".repeat(64),
+          loadedAt: 1,
+          definition: {
+            steps: [
+              {
+                type: "workflow",
+                workflow: "inner.ctrlyoke.json",
+                resolvedWorkflow: {
+                  sourcePath: innerPath,
+                  sourceHash: "b".repeat(64),
+                  loadedAt: 1,
+                  definition: {
+                    steps: [
+                      { type: "workflow", workflow: "outer.ctrlyoke.json" },
+                    ],
+                  },
+                },
+              },
+            ],
+          },
+        },
+      },
+    ]);
+    const handle = await launcher.launch({
+      address: inlineAddress(parent.base, [parent.stepIds[0], "p1"]),
+      expectedDefinitionRevision: 1,
+      confirmWorkspaceCheckout: async () => true,
+    });
+    await handle.done;
+    const run = await readWorkingFile(
+      WorkflowPaths.runFilePath(workspace, handle.workflowKey, handle.runRef)
+    );
+    assert.match(
+      run.steps?.[0]._runtime?.failureMessage ?? "",
+      /cycle detected/
+    );
+  });
+
+  test("a file Test run applies the current host vars to the recorded body", async () => {
+    const sourcePath = path.join(workspace, "vars.ctrlyoke.json");
+    const parent = await draftParent(
+      [
+        {
+          type: "workflow",
+          workflow: "vars.ctrlyoke.json",
+          resolvedWorkflow: {
+            definition: {
+              vars: { input: "file" },
+              steps: [{ type: "script", script: "node -e 0" }],
+            },
+            sourcePath,
+            sourceHash: "a".repeat(64),
+            loadedAt: 1,
+          },
+        },
+      ],
+      { vars: { input: "old-parent-override" } }
+    );
+    currentHostVars = { input: "current-override" };
+    const handle = await launcher.launch({
+      address: inlineAddress(parent.base, [parent.stepIds[0]]),
+      expectedDefinitionRevision: 1,
+      confirmWorkspaceCheckout: async () => true,
+    });
+    await handle.done;
+    const run = await readWorkingFile(
+      WorkflowPaths.runFilePath(workspace, handle.workflowKey, handle.runRef)
+    );
+    assert.strictEqual(run.vars?.input, "current-override");
+  });
+
+  test("a removed checkout maps the Test run's source and trust together", async () => {
+    const execution = path.join(workspace, "removed");
+    const source = path.join(workspace, "mapped.ctrlyoke.json");
+    await fs.writeFile(source, JSON.stringify({ steps: [] }));
+    const parent = await draftParent([
+      {
+        type: "workflow",
+        workflow: "mapped.ctrlyoke.json",
+        resolvedWorkflow: {
+          definition: { steps: [{ type: "script", script: "node -e 0" }] },
+          sourcePath: path.join(execution, "mapped.ctrlyoke.json"),
+          sourceHash: "a".repeat(64),
+          loadedAt: 1,
+        },
+      },
+    ]);
+    await setRoot(parent.workingFilePath, {
+      _runtime: {
+        worktree: {
+          sourceCheckoutRoot: workspace,
+          executionCheckoutRoot: execution,
+        },
+      },
+    });
+    const handle = await launcher.launch({
+      address: inlineAddress(parent.base, [parent.stepIds[0]]),
+      expectedDefinitionRevision: 1,
+      confirmWorkspaceCheckout: async () => true,
+    });
+    await handle.done;
+    const manifest = await new TimelineRecorder().readManifest(
+      WorkflowPaths.manifestPath(workspace, handle.workflowKey, handle.runRef)
+    );
+    assert.strictEqual(manifest.launchContext?.sourceDefinitionPath, source);
+    assert.strictEqual(manifest.launchContext?.trustIdentityPath, source);
   });
 
   test("a file level's test run uses file rules, resolves from the file, and keeps a nested snapshot", async () => {

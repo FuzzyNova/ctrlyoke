@@ -37,7 +37,9 @@ export function buildChildDefinition(
     "source" | "inherited" | "hostVars" | "settingsDefaults" | "displayName"
   >,
   options: { testIsolation?: boolean } = {}
-): PromptFile {
+): PromptFile & {
+  _runtime?: Pick<WorkingFileRuntime, "settingsDefaultedKeys" | "cliVarNames">;
+} {
   const body = wrapperBodyOf(wrapper);
   if (!body) throw new Error("File workflow has no recorded snapshot");
   const file = inputs.source === SUB_WORKFLOW_SOURCE_KINDS.FILE;

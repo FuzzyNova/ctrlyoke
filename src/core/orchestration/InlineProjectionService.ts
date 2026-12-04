@@ -1,5 +1,4 @@
 import { SUB_WORKFLOW_SOURCE_KINDS } from "../../types/SubWorkflowTypes";
-import { existsSync } from "fs";
 import { isDeepStrictEqual } from "util";
 import type {
   AuthoredInlineWorkflowDefinition,
@@ -102,7 +101,7 @@ import type {
 import {
   resolvedWorkflowSourceCheck,
   snapshotCheckoutsOf,
-  snapshotSourceCandidates,
+  snapshotReferenceBase,
   type ResolvedWorkflowSourceCheck,
 } from "./ResolvedWorkflowSourceCheck";
 import {
@@ -173,6 +172,7 @@ export interface InlineChildDefinitionCommit {
 }
 
 export interface InlineProjectionServicePort {
+  workspaceRoot?(): string | undefined;
   getViewAddress(clientId: string): WorkflowViewAddress | null;
   /** The base's current definition and revision, read from disk. */
   readBaseDefinition(
@@ -511,7 +511,7 @@ function fileSourceOf(
   return {
     sourcePath: body.snapshot.sourcePath,
     sourceHash: body.snapshot.sourceHash,
-    checkouts: snapshotCheckoutsOf(root as WorkingFile),
+    checkouts: snapshotCheckoutsOf(root),
   };
 }
 
@@ -836,16 +836,13 @@ export class InlineProjectionService {
    * trust from (design phase 5 §3.6, §7.2); undefined when no level is a file.
    * A path whose checkout is gone is mapped to the source checkout.
    */
-  fileReferencePathOf(clientId: string): string | undefined {
+  async fileReferencePathOf(clientId: string): Promise<string | undefined> {
     const source = [...this.registry.frames(clientId)]
       .reverse()
       .find((frame) => frame.fileSource)?.fileSource;
     if (!source) return undefined;
-    return (
-      snapshotSourceCandidates(source.sourcePath, source.checkouts).find(
-        (candidate) => existsSync(candidate)
-      ) ?? source.sourcePath
-    );
+    return (await snapshotReferenceBase(source.sourcePath, source.checkouts))
+      .sourceDefinitionPath;
   }
 
   /** The client's whole stack, outermost first (empty: none). */
@@ -1877,7 +1874,10 @@ export class InlineProjectionService {
         try {
           fields.set(frame, {
             sourcePath: source.sourcePath,
-            sourceState: await this.sourceCheck.check(source, source.checkouts),
+            sourceState: await this.sourceCheck.check(source, {
+              sourceCheckoutRoot: this.port.workspaceRoot?.(),
+              ...source.checkouts,
+            }),
           });
         } catch (error) {
           Log.debug(

@@ -2414,7 +2414,8 @@ export class WorkflowInstance
    * semantic base for references and trust (it has no file of its own).
    */
   async loadFromMemoryOrThrow(
-    promptFile: PromptFile | undefined,
+    source:
+      PromptFile | import("../types/SubWorkflowTypes").FileSubWorkflowSource,
     displayName: string,
     options?: SubWorkflowLoadOptions
   ): Promise<string | undefined> {
@@ -2435,11 +2436,12 @@ export class WorkflowInstance
         options.parentRun
       );
     }
-    if (!promptFile) {
+    if ("definitionSeed" in source) {
       throw new Error(
         "Cannot load child: a definition seed and launch context are required"
       );
     }
+    let promptFile = source;
     // The host re-applies its overrides (the CLI's `--var`) after the
     // materializer merged the inline `vars` over the parent's, so an inline
     // default never beats them, exactly as for a file child. The definition

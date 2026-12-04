@@ -193,6 +193,10 @@ export class SubWorkflowStepRunner {
     this.groupParentScopes.clear();
   }
 
+  discardPreparedMember(stepId: string): void {
+    this.preparedSubWorkflowMembers.delete(stepId);
+  }
+
   async executeSubWorkflowStep(
     authoredStep: SubWorkflowStep,
     stepIndex: number,
@@ -1138,17 +1142,19 @@ export class SubWorkflowStepRunner {
    * failed record fails each affected member, under its own `onFail`.
    */
   async recordGroupSnapshots(
-    preflight: ParallelGroupPreflightResult,
+    preflight: Pick<ParallelGroupPreflightResult, "members">,
     context: WorkflowExecutionContext
-  ): Promise<void> {
+  ): Promise<boolean> {
     const pending = preflight.members.flatMap((member) => {
       const stepId = member.step._runtime?.stepId;
       const entry = stepId
         ? this.preparedSubWorkflowMembers.get(stepId)
         : undefined;
-      return entry?.pendingSnapshot && entry.launch.ok ? [entry] : [];
+      return entry?.pendingSnapshot && entry.launch.ok
+        ? [{ entry, pendingSnapshot: entry.pendingSnapshot }]
+        : [];
     });
-    if (pending.length === 0) return;
+    if (pending.length === 0) return false;
     const parentAddress = queueRunAddress(this.deps.promptQueue.getState());
     let recorded: ChildSnapshotOutcome[] | undefined;
     let failureMessage: string | undefined;
@@ -1159,12 +1165,12 @@ export class SubWorkflowStepRunner {
       recorded = await (context.childSnapshots ?? childSnapshotAccess).record(
         context.executionWorkspace.stateRoot,
         parentAddress,
-        pending.map((entry) => entry.pendingSnapshot!)
+        pending.map(({ pendingSnapshot }) => pendingSnapshot)
       );
     } catch (error) {
       failureMessage = `Sub-workflow could not start: ${getErrorMessage(error)}`;
     }
-    pending.forEach((entry, index) => {
+    pending.forEach(({ entry, pendingSnapshot }, index) => {
       const launch = entry.launch;
       if (!launch.ok || launch.source.kind !== SUB_WORKFLOW_SOURCE_KINDS.FILE)
         return;
@@ -1183,7 +1189,6 @@ export class SubWorkflowStepRunner {
       }
       // The winner owns every derived field. A D4c check against a different
       // definition cannot authorize it; dispatch retains its per-child check.
-      const pendingSnapshot = entry.pendingSnapshot!;
       entry.launch = this.fileLaunchOf(
         launch.source.definitionSeed.wrapper,
         result.snapshot,
@@ -1198,6 +1203,7 @@ export class SubWorkflowStepRunner {
       }
       entry.pendingSnapshot = undefined;
     });
+    return true;
   }
 
   /**

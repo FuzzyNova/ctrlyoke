@@ -291,6 +291,7 @@ function rootAddressOf(address: RunAddress): RunAddress {
 }
 
 /** Builder drift is reported once for each child and recorded/rebuilt hash pair. */
+export const MAX_REBUILD_WARNINGS = 256;
 const warnedRebuilds = new Set<string>();
 
 /**
@@ -363,6 +364,10 @@ export function rebuildChildChain(
       rebuiltHash !== inputs.builtDefinitionHash
     ) {
       warnedRebuilds.add(warningKey);
+      if (warnedRebuilds.size > MAX_REBUILD_WARNINGS) {
+        const oldest = warnedRebuilds.values().next().value;
+        if (oldest !== undefined) warnedRebuilds.delete(oldest);
+      }
       Log.warn(
         `[ChildRunStore] Unchanged child body rebuilt differently (recorded builder ${inputs.builderVersion}, current builder ${CHILD_DEFINITION_BUILDER_VERSION}); using the rebuilt definition`
       );

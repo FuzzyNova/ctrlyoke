@@ -283,12 +283,23 @@ export function changesFileTrustedRoots(
   body: ResolvedWorkflowDefinition,
   authored: AuthoredInlineWorkflowDefinition
 ): boolean {
-  const next = (authored as { trustedExternalRoots?: string[] | null })
-    .trustedExternalRoots;
+  const next =
+    "trustedExternalRoots" in authored
+      ? authored.trustedExternalRoots
+      : undefined;
   // `null` is an explicit "no external roots", which unset is not.
-  const key = (roots: string[] | null | undefined) =>
+  const key = (roots: unknown) =>
     roots === undefined ? undefined : JSON.stringify(roots);
   return key(body.trustedExternalRoots) !== key(next);
+}
+
+/** Strip the file-only trust key before checking inline authored keys. */
+export function withoutTrustedExternalRoots(
+  authored: AuthoredInlineWorkflowDefinition
+): AuthoredInlineWorkflowDefinition {
+  if (!("trustedExternalRoots" in authored)) return authored;
+  const { trustedExternalRoots: _roots, ...definition } = authored;
+  return definition;
 }
 
 /** Replace a descendant definition; an empty path names the supplied wrapper. */

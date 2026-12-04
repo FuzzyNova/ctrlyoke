@@ -1,4 +1,3 @@
-import { existsSync } from "fs";
 import type {
   InlinePath,
   PromptFile,
@@ -42,7 +41,7 @@ import {
 } from "./InlineTestRunPlacement";
 import {
   snapshotCheckoutsOf,
-  snapshotSourceCandidates,
+  snapshotReferenceBase,
 } from "./ResolvedWorkflowSourceCheck";
 import { waitForRunIdentity } from "./SubWorkflowLauncher";
 import type { WorkflowLineageRepository } from "./WorkflowLineageRepository";
@@ -194,7 +193,7 @@ export class InlineTestRunLauncher {
         definition,
         inlinePath,
         descriptor.workflowName,
-        this.chainOptions(definition, parentDefinition)
+        await this.chainOptions(definition, parentDefinition, inlinePath)
       );
     } catch (error) {
       if (!(error instanceof InlineChainSegmentMissingError)) throw error;
@@ -230,7 +229,7 @@ export class InlineTestRunLauncher {
       parentDefinition: chain.referenceBase ?? parentDefinition,
       ancestorPaths: uniquePaths([
         parentDefinition.sourceDefinitionPath,
-        chain.referenceBase?.sourceDefinitionPath,
+        ...chain.fileSourcePaths,
       ]),
       ...(referenceParent ? { referenceParent } : {}),
     });
@@ -280,29 +279,40 @@ export class InlineTestRunLauncher {
    * The path the run read may be in a worktree that is gone, so it is mapped
    * to the source checkout when it no longer exists (design phase 5 §3.6).
    */
-  private chainOptions(
+  private async chainOptions(
     definition: PromptFile,
-    parentDefinition: InlineParentDefinition
-  ): MaterializeInlineChainOptions {
-    const checkouts = snapshotCheckoutsOf(definition as WorkingFile);
+    parentDefinition: InlineParentDefinition,
+    inlinePath: InlinePath
+  ): Promise<MaterializeInlineChainOptions> {
+    const checkouts = snapshotCheckoutsOf(definition);
+    const references = new Map<string, InlineParentDefinition>();
+    materializeInlineChain(definition, inlinePath, undefined, {
+      fileReferenceBase: (snapshot) => {
+        references.set(snapshot.sourcePath, {
+          sourceDefinitionPath: snapshot.sourcePath,
+        });
+        return { sourceDefinitionPath: snapshot.sourcePath };
+      },
+    });
+    await Promise.all(
+      [...references.keys()].map(async (sourcePath) => {
+        references.set(
+          sourcePath,
+          await snapshotReferenceBase(
+            sourcePath,
+            checkouts,
+            this.checkoutRootOf(parentDefinition)
+          )
+        );
+      })
+    );
     return {
       sourceCheckoutRoot: this.checkoutRootOf(parentDefinition),
-      fileReferenceBase: (snapshot) => {
-        const sourcePath =
-          snapshotSourceCandidates(snapshot.sourcePath, checkouts).find(
-            (candidate) => existsSync(candidate)
-          ) ?? snapshot.sourcePath;
-        return {
-          sourceDefinitionPath: sourcePath,
+      fileReferenceBase: (snapshot) =>
+        references.get(snapshot.sourcePath) ?? {
+          sourceDefinitionPath: snapshot.sourcePath,
           trustIdentityPath: snapshot.sourcePath,
-          sourceCheckoutRoot:
-            sourcePath === snapshot.sourcePath
-              ? (checkouts.executionCheckoutRoot ??
-                this.checkoutRootOf(parentDefinition))
-              : (checkouts.sourceCheckoutRoot ??
-                this.checkoutRootOf(parentDefinition)),
-        };
-      },
+        },
     };
   }
 
@@ -347,7 +357,7 @@ export class InlineTestRunLauncher {
         definition,
         inlinePath,
         descriptor.workflowName,
-        this.chainOptions(definition, parentDefinition)
+        await this.chainOptions(definition, parentDefinition, inlinePath)
       );
       return await this.planPlacement(
         chain,

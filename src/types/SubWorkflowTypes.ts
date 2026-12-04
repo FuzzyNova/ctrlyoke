@@ -435,7 +435,7 @@ export interface SubWorkflowInstance {
     options?: SubWorkflowLoadOptions
   ): Promise<boolean>;
   loadFromMemoryOrThrow(
-    promptFile: PromptFile | undefined,
+    promptFile: PromptFile | FileSubWorkflowSource,
     displayName: string,
     options?: SubWorkflowLoadOptions
   ): Promise<string | undefined>;

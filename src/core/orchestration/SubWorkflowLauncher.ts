@@ -1,3 +1,4 @@
+import { SUB_WORKFLOW_SOURCE_KINDS } from "../../types/SubWorkflowTypes";
 import type {
   ChildRunAddress,
   RunAddress,
@@ -294,7 +295,9 @@ export class SubWorkflowLauncher implements SubWorkflowHost {
       // from the seed, so the in-memory definition is only the unseeded
       // (legacy-parent) inline child's.
       const loadedPath = await instance.loadFromMemoryOrThrow(
-        request.source.definition,
+        request.source.kind === SUB_WORKFLOW_SOURCE_KINDS.FILE
+          ? request.source
+          : request.source.definition,
         request.source.displayName,
         {
           parentRun: request.parent,

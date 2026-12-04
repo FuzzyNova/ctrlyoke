@@ -198,6 +198,8 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
   public readonly onDidRejectDiskDefinition =
     this.onDiskDefinitionRejectedEmitter.event;
 
+  private adoptRootOnConflict = false;
+
   constructor(stateMachine: WorkflowStateMachine = new WorkflowStateMachine()) {
     this.stateMachine = stateMachine;
     this.state = {
@@ -245,6 +247,7 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
         this.setPendingRewindFromDisk(pendingRewind),
       adoptDiskRuntime: (workingFile) => this.adoptDiskRuntime(workingFile),
       adoptDiskDefinition: (workingFile) => {
+        if (!this.adoptRootOnConflict) return;
         this.workflowFile = {
           ...workingFile,
           steps: [...this.state.steps],
@@ -3288,12 +3291,15 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
    * `DefinitionRevisionConflictError` and the queue resyncs from disk. The
    * caller re-applies its overrides to the resynced definition or gives up.
    * Root/final-step property writes can accompany the step edits in the same
-   * checked save; undefined values clear properties.
+   * checked save; undefined values clear properties. Only the forced-override
+   * retry opts into adopting the competing root definition on a conflict.
    */
   public async commitInPlaceStepEdits(
-    properties: Record<string, unknown> = {}
+    properties: Record<string, unknown> = {},
+    adoptRootOnConflict = false
   ): Promise<void> {
     await this.workingFileManager.runInQueue(async () => {
+      this.adoptRootOnConflict = adoptRootOnConflict;
       this.workflowFile = this.workflowFile
         ? {
             ...this.workflowFile,
@@ -3302,11 +3308,15 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
           }
         : this.workflowFile;
       const baseDefinitionRevision = this.bumpDefinitionRevision();
-      await this.workingFileManager.persistDefinitionMutationDirect(
-        baseDefinitionRevision,
-        false,
-        properties
-      );
+      try {
+        await this.workingFileManager.persistDefinitionMutationDirect(
+          baseDefinitionRevision,
+          false,
+          properties
+        );
+      } finally {
+        this.adoptRootOnConflict = false;
+      }
       this.emitStateChange();
     });
   }

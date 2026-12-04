@@ -1091,7 +1091,8 @@ export class RunViewPublisher implements RunLifecycleViewPort {
     // Display only: a file that cannot be checked simply shows no marker.
     const resolvedWorkflowSources = await readResolvedWorkflowSources(
       workingFile,
-      this.sourceCheck
+      this.sourceCheck,
+      workspaceRoot
     ).catch((error: unknown) => {
       Log.debug(
         `${logPrefix} no file source states: ${getErrorMessage(error)}`

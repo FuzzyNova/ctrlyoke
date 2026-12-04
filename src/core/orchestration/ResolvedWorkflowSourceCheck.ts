@@ -1,9 +1,12 @@
+import { isPathWithinDirectory } from "../../utils/PathSecurity";
 import { createHash } from "crypto";
 import { promises as fs } from "fs";
 import type {
   ResolvedWorkflowSnapshot,
   WorkflowStep,
   WorkingFile,
+  PromptFile,
+  WorkingFileRuntime,
 } from "../../types/CtrlYokeTypes";
 import {
   RESOLVED_WORKFLOW_SOURCE_STATES,
@@ -25,7 +28,9 @@ export interface SnapshotCheckouts {
 
 /** The checkouts a run file records for its worktree, if it ran in one. */
 export function snapshotCheckoutsOf(
-  definition: Pick<WorkingFile, "_runtime"> | undefined
+  definition:
+    | (PromptFile & { _runtime?: Pick<WorkingFileRuntime, "worktree"> })
+    | undefined
 ): SnapshotCheckouts {
   const worktree = definition?._runtime?.worktree;
   return worktree
@@ -52,6 +57,35 @@ export function snapshotSourceCandidates(
   return mapped === sourcePath ? [sourcePath] : [sourcePath, mapped];
 }
 
+/** Shared asynchronous reference/trust placement for a snapshot (phase 5 §3.6). */
+export async function snapshotReferenceBase(
+  sourcePath: string,
+  checkouts: SnapshotCheckouts = {},
+  fallbackCheckoutRoot?: string
+): Promise<import("../../types/SubWorkflowTypes").InlineParentDefinition> {
+  let resolved = sourcePath;
+  for (const candidate of snapshotSourceCandidates(sourcePath, checkouts)) {
+    try {
+      if (!(await fs.stat(candidate)).isFile()) continue;
+      resolved = candidate;
+      break;
+    } catch {
+      /* Try the source checkout after a removed worktree. */
+    }
+  }
+  return {
+    sourceDefinitionPath: resolved,
+    trustIdentityPath: resolved,
+    sourceCheckoutRoot:
+      (resolved === sourcePath
+        ? checkouts.executionCheckoutRoot
+        : checkouts.sourceCheckoutRoot) ?? fallbackCheckoutRoot,
+  };
+}
+
+export const SOURCE_CHECK_MAX_BYTES = 1024 * 1024;
+export const SOURCE_CHECK_CACHE_ENTRIES = 256;
+
 /** What one stat stamp last hashed to, so an unchanged file is not read again. */
 interface CachedHash {
   readonly stamp: string;
@@ -67,10 +101,13 @@ interface CachedHash {
  * nothing else. The hash of a path is cached against its stat stamp (mtime and
  * size), so a parent with many file steps rereads only what was touched; a
  * write inside one timestamp tick that keeps the size is the stamp's blind
- * spot, which the next edit or a reload corrects.
+ * spot, which the next edit or a reload corrects. Paths outside the recorded
+ * checkouts/workspace and sources over SOURCE_CHECK_MAX_BYTES are not read and
+ * report MISSING; the display protocol currently has no unchecked state.
  */
 export class ResolvedWorkflowSourceCheck {
-  private readonly hashes = new Map<string, CachedHash>();
+  protected readonly cacheEntryLimit: number = SOURCE_CHECK_CACHE_ENTRIES;
+  protected readonly hashes = new Map<string, CachedHash>();
 
   async check(
     snapshot: Pick<ResolvedWorkflowSnapshot, "sourcePath" | "sourceHash">,
@@ -80,7 +117,19 @@ export class ResolvedWorkflowSourceCheck {
       snapshot.sourcePath,
       checkouts
     )) {
-      const hash = await this.hashOf(candidate);
+      const roots = [
+        checkouts.sourceCheckoutRoot,
+        checkouts.executionCheckoutRoot,
+      ].filter((root): root is string => root !== undefined);
+      if (!roots.some((root) => isPathWithinDirectory(candidate, root)))
+        continue;
+      const real = await fs.realpath(candidate).catch(() => undefined);
+      const realRoots = await Promise.all(
+        roots.map((root) => fs.realpath(root).catch(() => root))
+      );
+      if (!real || !realRoots.some((root) => isPathWithinDirectory(real, root)))
+        continue;
+      const hash = await this.hashOf(real);
       if (hash === undefined) continue;
       return hash === snapshot.sourceHash
         ? RESOLVED_WORKFLOW_SOURCE_STATES.UNCHANGED
@@ -98,14 +147,45 @@ export class ResolvedWorkflowSourceCheck {
   private async hashOf(filePath: string): Promise<string | undefined> {
     try {
       const stat = await fs.stat(filePath);
-      if (!stat.isFile()) return undefined;
+      if (!stat.isFile() || stat.size > SOURCE_CHECK_MAX_BYTES)
+        return undefined;
       const stamp = `${stat.mtimeMs}:${stat.size}`;
       const cached = this.hashes.get(filePath);
-      if (cached?.stamp === stamp) return cached.hash;
-      const hash = createHash("sha256")
-        .update(await fs.readFile(filePath))
-        .digest("hex");
+      if (cached?.stamp === stamp) {
+        this.hashes.delete(filePath);
+        this.hashes.set(filePath, cached);
+        return cached.hash;
+      }
+      const handle = await fs.open(filePath, "r");
+      let hash: string;
+      try {
+        const bytes = Buffer.alloc(
+          Math.min(stat.size + 1, SOURCE_CHECK_MAX_BYTES + 1)
+        );
+        let length = 0;
+        while (length < bytes.length) {
+          const { bytesRead } = await handle.read(
+            bytes,
+            length,
+            bytes.length - length,
+            length
+          );
+          if (bytesRead === 0) break;
+          length += bytesRead;
+        }
+        if (length > SOURCE_CHECK_MAX_BYTES) return undefined;
+        hash = createHash("sha256")
+          .update(bytes.subarray(0, length))
+          .digest("hex");
+      } finally {
+        await handle.close();
+      }
+      this.hashes.delete(filePath);
       this.hashes.set(filePath, { stamp, hash });
+      while (this.hashes.size > this.cacheEntryLimit) {
+        const oldest = this.hashes.keys().next().value;
+        if (oldest !== undefined) this.hashes.delete(oldest);
+      }
       return hash;
     } catch {
       return undefined;
@@ -127,9 +207,13 @@ export async function readResolvedWorkflowSources(
   check: Pick<
     ResolvedWorkflowSourceCheck,
     "check"
-  > = resolvedWorkflowSourceCheck
+  > = resolvedWorkflowSourceCheck,
+  workspaceRoot?: string
 ): Promise<Record<string, ResolvedWorkflowSourceState> | undefined> {
-  const checkouts = snapshotCheckoutsOf(file);
+  const checkouts = {
+    sourceCheckoutRoot: workspaceRoot,
+    ...snapshotCheckoutsOf(file),
+  };
   const wrappers: [string | undefined, WorkflowStep][] = [
     ...(file.steps ?? []).map((step): [string | undefined, WorkflowStep] => [
       step._runtime?.stepId,

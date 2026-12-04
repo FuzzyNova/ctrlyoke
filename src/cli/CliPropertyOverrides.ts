@@ -476,7 +476,7 @@ export async function persistForcedStepOverrides(
         properties[key] = after.get(key);
     }
     try {
-      await queue.commitInPlaceStepEdits(properties);
+      await queue.commitInPlaceStepEdits(properties, true);
       return notices;
     } catch (error) {
       if (!(error instanceof DefinitionRevisionConflictError)) throw error;

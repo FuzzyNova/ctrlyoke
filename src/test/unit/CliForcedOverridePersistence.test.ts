@@ -61,6 +61,21 @@ suite("CLI --force step overrides vs a concurrent definition writer", () => {
     return { queue, parent };
   }
 
+  test("an unrelated definition conflict preserves a memory-only root property", async () => {
+    const { queue, parent } = await loaded(new PromptQueue());
+    queue.getWorkflowFile().model = "memoryOnly";
+    const disk = await readWorkingFile(parent.runPath);
+    await writeTrustedRunFile(parent.runPath, {
+      ...disk,
+      definitionRevision: disk.definitionRevision! + 1,
+    });
+    await assert.rejects(
+      queue.commitInPlaceStepEdits(),
+      DefinitionRevisionConflictError
+    );
+    assert.deepStrictEqual(queue.getWorkflowFile().model, "memoryOnly");
+  });
+
   for (const conflict of [false, true]) {
     test(`forced harness drops an inherited-harness model and reports the saved change (conflict=${conflict})`, async () => {
       const { queue, parent } = await loaded(new PromptQueue());

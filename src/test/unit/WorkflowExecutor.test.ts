@@ -7462,6 +7462,89 @@ suite("WorkflowExecutor sub-workflow steps", () => {
           .steps?.[0] as PromptStep | undefined
       )?.prompt;
 
+    test("a rejected late file admission leaves no snapshot for its later sequential start", async () => {
+      const run = await setupRun(
+        [
+          { type: STEP_TYPES.WORKFLOW, workflow: "child.ctrlyoke.yaml" },
+          { prompt: "quick" },
+          { type: STEP_TYPES.WORKFLOW, workflow: "child.ctrlyoke.yaml" },
+        ],
+        group(2)
+      );
+      run.queue.getState().parallelGroups[0].endIndex = 1;
+      run.context.dynamicQueueConfig.maxParallelSteps = 3;
+      await fs.writeFile(
+        run.childPath,
+        "worktree: {mode: named, branch: refs/heads/shared}\nsteps:\n  - prompt: old\n"
+      );
+      const started = deferred();
+      let finish!: (result: SubWorkflowResult) => void;
+      const held = new Promise<SubWorkflowResult>((resolve) => {
+        finish = resolve;
+      });
+      const requests: SubWorkflowLaunchRequest[] = [];
+      run.context.subWorkflowHost = {
+        launch: async (request) => {
+          requests.push(request);
+          started.resolve();
+          return fakeHandle(requests.length === 1 ? held : completedResult());
+        },
+      };
+      let rejected = false;
+      let recordsAtRejection = 0;
+      run.integration.onSend = async () => {
+        await started.promise;
+        run.queue.getState().parallelGroups[0].endIndex = 2;
+        const before = run.snapshots.records.length;
+        const joined = await run.executor.joinRunningParallelGroup(2);
+        rejected = !joined.accepted;
+        recordsAtRejection = run.snapshots.records.length - before;
+        run.queue.getState().parallelGroups[0].endIndex = 1;
+        await fs.writeFile(run.childPath, "steps:\n  - prompt: fresh\n");
+        finish(await completedResult());
+        return { responseText: "quick" };
+      };
+      await run.executor.execute(run.integration, run.context);
+      assert.strictEqual(rejected, true);
+      assert.strictEqual(
+        recordsAtRejection,
+        0,
+        "a rejected admission must not record"
+      );
+      assert.strictEqual(parsedPrompt(requests[1]), "fresh");
+    });
+
+    test("a thrown batch record settles every member under its own onFail", async () => {
+      const run = await setupRun(
+        [
+          {
+            type: STEP_TYPES.WORKFLOW,
+            workflow: "child.ctrlyoke.yaml",
+            onFail: "continue",
+          },
+          { type: STEP_TYPES.WORKFLOW, workflow: "child.ctrlyoke.yaml" },
+        ],
+        group(1)
+      );
+      run.snapshots.record = async () => {
+        throw new Error("snapshot storage unavailable");
+      };
+      const requests: SubWorkflowLaunchRequest[] = [];
+      run.context.subWorkflowHost = recordingHost(requests);
+      await run.executor.execute(run.integration, run.context);
+      assert.strictEqual(requests.length, 0);
+      for (const step of run.queue.getState().steps)
+        assert.match(
+          step._runtime?.failureMessage ?? "",
+          /snapshot storage unavailable/
+        );
+      assert.deepStrictEqual(
+        run.queue.getState().results.map((result) => result.status),
+        [STEP_STATUS.COMPLETED, STEP_STATUS.FAILED]
+      );
+      assert.strictEqual(run.queue.getState().status, EXECUTION_STATES.ERROR);
+    });
+
     test("a batch entry refusal fails only that member under onFail continue", async () => {
       const run = await setupRun(
         [

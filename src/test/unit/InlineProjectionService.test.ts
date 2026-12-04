@@ -289,6 +289,39 @@ suite("InlineProjectionService", () => {
     );
   });
 
+  test("a file frame maps both reference and trust after its worktree is removed", async () => {
+    const execution = path.join(workspace, "removed-worktree");
+    const source = path.join(workspace, "child.ctrlyoke.yaml");
+    await fs.writeFile(source, "steps: []\n");
+    const { host, runPath, runAddress } = await runWithFileStep({
+      sourcePath: path.join(execution, "child.ctrlyoke.yaml"),
+    });
+    const run = await readJson(runPath);
+    assert.ok(run._runtime);
+    run._runtime.worktree = {
+      schemaVersion: 1,
+      mode: "managed",
+      origin: "created",
+      branchName: "gone",
+      worktreePath: execution,
+      executionRoot: execution,
+      executionCheckoutRoot: execution,
+      sourceCheckoutRoot: workspace,
+      namedWorkspaceRoots: [],
+      baseCommit: "a".repeat(40),
+      lifecycleOwner: "ctrlyoke",
+      lifecycleState: "settled",
+      directoryState: "removed",
+      branchState: "deleted",
+      updatedAt: 1,
+    };
+    await writeTrustedRunFile(runPath, run);
+    await host.openInlineProjection(CLIENT_A, runAddress, wrapperId);
+    const view = await host.getViewDefinition(CLIENT_A);
+    assert.strictEqual(view?.sourceDefinitionPath, source);
+    assert.strictEqual(view?.trustIdentityPath, source);
+  });
+
   test("a file wrapper with a recorded copy opens in definition mode", async () => {
     const recorded = await runWithFileStep({});
     const address = await recorded.host.openInlineProjection(

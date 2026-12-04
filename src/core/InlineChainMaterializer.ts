@@ -33,6 +33,7 @@ export interface MaterializedInlineChain {
    * innermost one. `ancestors[ancestors.length - 1]` is the immediate parent.
    */
   ancestors: PromptFile[];
+  fileSourcePaths: string[];
   /**
    * Where the definition resolves references and workflow-scoped trust from,
    * when the chain crossed a file level: that file's own location (design
@@ -87,6 +88,7 @@ export function materializeInlineChain(
   let materialized: { definition: PromptFile; displayName: string } | undefined;
   let referenceBase: InlineParentDefinition | undefined;
   const ancestors: PromptFile[] = [];
+  const fileSourcePaths: string[] = [];
   for (const segment of path) {
     const wrapper = resolveInlineWrapper(level, segment);
     const body = wrapperBodyOf(wrapper);
@@ -101,14 +103,15 @@ export function materializeInlineChain(
         extractWorkflowName(body.snapshot.sourcePath);
       // The builder's run bookkeeping (`_runtime`) is a launch's; a Test
       // run's own load adds its own.
-      const { _runtime: launchBookkeeping, ...definition } =
+      const { _runtime: _launchBookkeeping, ...definition } =
         buildChildDefinition(wrapper, {
           source: SUB_WORKFLOW_SOURCE_KINDS.FILE,
+          // §7.2 targets the snapshot body. The independent Test-run load
+          // applies the current host vars and settings, as for inline tests.
           hostVars: {},
           settingsDefaults: {},
           displayName,
-        }) as PromptFile & { _runtime?: unknown };
-      void launchBookkeeping;
+        });
       materialized = { definition, displayName };
       referenceBase = options.fileReferenceBase?.(body.snapshot) ?? {
         sourceDefinitionPath: body.snapshot.sourcePath,
@@ -117,6 +120,8 @@ export function materializeInlineChain(
           ? { sourceCheckoutRoot: options.sourceCheckoutRoot }
           : {}),
       };
+      if (referenceBase.sourceDefinitionPath)
+        fileSourcePaths.push(referenceBase.sourceDefinitionPath);
     } else {
       const isFinalStep = segment === STEP_KEY_FORMAT.FINAL_STEP;
       const stepIndex = isFinalStep
@@ -146,6 +151,7 @@ export function materializeInlineChain(
   return {
     ...materialized,
     ancestors,
+    fileSourcePaths,
     ...(referenceBase ? { referenceBase } : {}),
   };
 }
