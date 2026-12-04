@@ -8202,9 +8202,16 @@ export const INLINE_FRAME_MODES = {
 export type InlineFrameMode =
   (typeof INLINE_FRAME_MODES)[keyof typeof INLINE_FRAME_MODES];
 
-/** Refusal for opening a file-backed workflow step that has not run: it has no projection until it does. */
+/**
+ * Refusal for opening a file-backed workflow step whose parent run has not
+ * read its file yet: it has no definition to project until the run records one.
+ */
 export const INLINE_FILE_CHILD_NOT_RUN_MESSAGE =
-  "This step has not run; open its file to edit it";
+  "This step has not read its file yet; open the file to edit it";
+
+/** Refusal for a commit that changes a file child's `trustedExternalRoots` (phase 5 §5). */
+export const INLINE_FILE_TRUSTED_ROOTS_READ_ONLY_MESSAGE =
+  "A workflow file's trusted external roots are set by the file; this run's copy of it cannot change them";
 
 /** Reasons an inline child-run address could not be shown as requested. */
 export const INLINE_CHILD_RUN_NOTICES = {

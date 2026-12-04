@@ -41,8 +41,11 @@ function hasVars(root: PromptFile): boolean {
  */
 export function computeInlineInheritedLayer(
   topLevelRoot: PromptFile,
-  levels: readonly AuthoredInlineWorkflowDefinition[]
+  levels: readonly AuthoredInlineWorkflowDefinition[],
+  fileLevels: ReadonlySet<number> = new Set()
 ): InlineProjectionInheritedLayer {
+  // A file level inherits nothing: its own definition is all it runs.
+  if (fileLevels.has(levels.length - 1)) return {};
   let effective = topLevelRoot;
   const sources = new Map<InlineInheritableKey, number>();
   for (const key of INHERITABLE_KEYS) {
@@ -58,6 +61,21 @@ export function computeInlineInheritedLayer(
   // inherited layer sits beneath.
   levels.slice(0, -1).forEach((authored, index) => {
     const childRoot = projectInlineDefinition(authored);
+    if (fileLevels.has(index)) {
+      // A file level is its own definition (phase 5 §3.5): nothing above it
+      // reaches it, and its own keys, trust roots included, are what the
+      // levels below it inherit.
+      effective = childRoot;
+      sources.clear();
+      for (const key of INHERITABLE_KEYS) {
+        const supplies =
+          key === PROMPT_PROPERTIES.VARS
+            ? hasVars(childRoot)
+            : childRoot[key] !== undefined;
+        if (supplies) sources.set(key, index + 1);
+      }
+      return;
+    }
     effective = layerInlineRoot(effective, childRoot);
     for (const key of INHERITABLE_KEYS) {
       // A child's own trustedExternalRoots never applies (I2).

@@ -1,5 +1,6 @@
 import { setup, suite, teardown, test } from "mocha";
 import * as assert from "assert";
+import { createHash } from "crypto";
 import * as fs from "fs/promises";
 import * as os from "os";
 import * as path from "path";
@@ -20,7 +21,9 @@ import {
   CLI_EVENT_TYPES,
   EXECUTION_STATES,
   MESSAGE_TYPES,
+  RESOLVED_WORKFLOW_SOURCE_STATES,
   RUN_UNAVAILABLE_NOTICES,
+  STEP_KEY_FORMAT,
   WORKFLOW_ACTION_FAILURE_REASONS,
   WORKFLOW_VIEW_ADDRESS_KIND,
 } from "../../types/DashboardConstants";
@@ -387,6 +390,70 @@ suite("RunViewPublisher", () => {
         snapshot?.importedFrom,
         lineageRepository.importedFrom
       );
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("fills resolvedWorkflowSources for file wrappers that hold a recorded copy", async () => {
+    const { root, publisher } = await createPublisher();
+    try {
+      const workflowKey = "file-sources" as WorkflowKey;
+      const address: WorkflowViewAddress = {
+        workflowKey,
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT,
+      };
+      const kept = path.join(root, "kept.ctrlyoke.yaml");
+      const edited = path.join(root, "edited.ctrlyoke.yaml");
+      await fs.writeFile(kept, "steps: []\n");
+      await fs.writeFile(edited, "steps: [new]\n");
+      const wrapper = (
+        stepId: string,
+        sourcePath: string,
+        text: string
+      ): WorkflowStep =>
+        ({
+          type: "workflow",
+          workflow: path.basename(sourcePath),
+          _runtime: { stepId },
+          resolvedWorkflow: {
+            definition: { steps: [] },
+            sourcePath,
+            sourceHash: createHash("sha256").update(text).digest("hex"),
+            loadedAt: 1,
+          },
+        }) as WorkflowStep;
+      const filePath = WorkflowPaths.draftFilePath(root, workflowKey);
+      await fs.mkdir(path.dirname(filePath), { recursive: true });
+      await fs.writeFile(
+        filePath,
+        JSON.stringify({
+          workflowName: "Test workflow",
+          definitionRevision: 1,
+          steps: [
+            wrapper("p1", kept, "steps: []\n"),
+            wrapper("p2", edited, "steps: [old]\n"),
+            { prompt: "plain", _runtime: { stepId: "p3" } },
+          ],
+          finalStep: wrapper("final", path.join(root, "gone.yaml"), "x"),
+        }),
+        "utf8"
+      );
+      const sent: unknown[] = [];
+      await publisher.loadRunViewForClient(
+        address,
+        (message) => sent.push(message),
+        "file-sources-client"
+      );
+      const snapshot = sent.find(
+        (message) =>
+          (message as { type?: string }).type === MESSAGE_TYPES.RUN_VIEW_LOADED
+      ) as { resolvedWorkflowSources?: Record<string, string> } | undefined;
+      assert.deepStrictEqual(snapshot?.resolvedWorkflowSources, {
+        p1: RESOLVED_WORKFLOW_SOURCE_STATES.UNCHANGED,
+        p2: RESOLVED_WORKFLOW_SOURCE_STATES.CHANGED,
+        [STEP_KEY_FORMAT.FINAL_STEP]: RESOLVED_WORKFLOW_SOURCE_STATES.MISSING,
+      });
     } finally {
       await fs.rm(root, { recursive: true, force: true });
     }

@@ -32,7 +32,10 @@ export const CHILD_DEFINITION_BUILDER_VERSION = 1;
 /** Build a child solely from its persisted wrapper and launch inputs. */
 export function buildChildDefinition(
   wrapper: SubWorkflowStep,
-  inputs: ChildDefinitionInputs,
+  inputs: Pick<
+    ChildDefinitionInputs,
+    "source" | "inherited" | "hostVars" | "settingsDefaults" | "displayName"
+  >,
   options: { testIsolation?: boolean } = {}
 ): PromptFile {
   const body = wrapperBodyOf(wrapper);

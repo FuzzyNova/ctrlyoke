@@ -1,3 +1,4 @@
+import { existsSync } from "fs";
 import type {
   InlinePath,
   PromptFile,
@@ -31,6 +32,7 @@ import { findParentOutputReads } from "../../utils/ParentOutputReads";
 import {
   InlineChainSegmentMissingError,
   materializeInlineChain,
+  type MaterializeInlineChainOptions,
 } from "../InlineChainMaterializer";
 import { computeReferenceParentScope } from "../SubWorkflowLaunchContext";
 import { HiddenLineageBusyError } from "./HiddenLineageReservation";
@@ -38,6 +40,10 @@ import {
   resolveChainTestRunPlacement,
   type TestRunPlacement,
 } from "./InlineTestRunPlacement";
+import {
+  snapshotCheckoutsOf,
+  snapshotSourceCandidates,
+} from "./ResolvedWorkflowSourceCheck";
 import { waitForRunIdentity } from "./SubWorkflowLauncher";
 import type { WorkflowLineageRepository } from "./WorkflowLineageRepository";
 
@@ -187,7 +193,8 @@ export class InlineTestRunLauncher {
       chain = materializeInlineChain(
         definition,
         inlinePath,
-        descriptor.workflowName
+        descriptor.workflowName,
+        this.chainOptions(definition, parentDefinition)
       );
     } catch (error) {
       if (!(error instanceof InlineChainSegmentMissingError)) throw error;
@@ -219,7 +226,12 @@ export class InlineTestRunLauncher {
       inlinePathKey: key,
       definition: definitionToRun,
       displayName: chain.displayName,
-      parentDefinition,
+      // A chain through a file level resolves from that file, not the parent's.
+      parentDefinition: chain.referenceBase ?? parentDefinition,
+      ancestorPaths: uniquePaths([
+        parentDefinition.sourceDefinitionPath,
+        chain.referenceBase?.sourceDefinitionPath,
+      ]),
       ...(referenceParent ? { referenceParent } : {}),
     });
   }
@@ -263,6 +275,37 @@ export class InlineTestRunLauncher {
     return scope ? { ...runAddress, scope } : undefined;
   }
 
+  /**
+   * How a file level of the chain is placed: where its file is read from now.
+   * The path the run read may be in a worktree that is gone, so it is mapped
+   * to the source checkout when it no longer exists (design phase 5 §3.6).
+   */
+  private chainOptions(
+    definition: PromptFile,
+    parentDefinition: InlineParentDefinition
+  ): MaterializeInlineChainOptions {
+    const checkouts = snapshotCheckoutsOf(definition as WorkingFile);
+    return {
+      sourceCheckoutRoot: this.checkoutRootOf(parentDefinition),
+      fileReferenceBase: (snapshot) => {
+        const sourcePath =
+          snapshotSourceCandidates(snapshot.sourcePath, checkouts).find(
+            (candidate) => existsSync(candidate)
+          ) ?? snapshot.sourcePath;
+        return {
+          sourceDefinitionPath: sourcePath,
+          trustIdentityPath: snapshot.sourcePath,
+          sourceCheckoutRoot:
+            sourcePath === snapshot.sourcePath
+              ? (checkouts.executionCheckoutRoot ??
+                this.checkoutRootOf(parentDefinition))
+              : (checkouts.sourceCheckoutRoot ??
+                this.checkoutRootOf(parentDefinition)),
+        };
+      },
+    };
+  }
+
   private checkoutRootOf(parentDefinition: InlineParentDefinition): string {
     return parentDefinition.sourceCheckoutRoot ?? this.deps.workspaceRoot;
   }
@@ -303,7 +346,8 @@ export class InlineTestRunLauncher {
       const chain = materializeInlineChain(
         definition,
         inlinePath,
-        descriptor.workflowName
+        descriptor.workflowName,
+        this.chainOptions(definition, parentDefinition)
       );
       return await this.planPlacement(
         chain,
@@ -409,6 +453,8 @@ export class InlineTestRunLauncher {
     definition: PromptFile;
     displayName: string;
     parentDefinition: InlineParentDefinition;
+    /** The files whose own cycles the test refuses: the parent's and any file level's. */
+    ancestorPaths: readonly string[];
     referenceParent?: ChildRunLaunchContext["referenceParent"];
   }): Promise<InlineTestRunHandle> {
     const { parentDefinition } = input;
@@ -428,8 +474,8 @@ export class InlineTestRunLauncher {
       ...(input.referenceParent
         ? { referenceParent: input.referenceParent }
         : {}),
-      ...(parentDefinition.sourceDefinitionPath
-        ? { ancestorPaths: [parentDefinition.sourceDefinitionPath] }
+      ...(input.ancestorPaths.length
+        ? { ancestorPaths: [...input.ancestorPaths] }
         : {}),
     };
     const instance = this.deps.createInstance({
@@ -487,6 +533,12 @@ export class InlineTestRunLauncher {
       `A Test run of this inline workflow is already in progress: ${run} of ${error.workflowKey} ${why}. Stop or finish it first.`
     );
   }
+}
+
+function uniquePaths(paths: readonly (string | undefined)[]): string[] {
+  return [
+    ...new Set(paths.filter((entry): entry is string => entry !== undefined)),
+  ];
 }
 
 function refusal(

@@ -21,6 +21,7 @@ import type {
   RunAddress,
 } from "./SubWorkflowTypes";
 import {
+  type ResolvedWorkflowSourceState,
   ExecutionState,
   FinalStepPhase,
   StepStatus,
@@ -2423,6 +2424,12 @@ export interface RunViewLoadedMessage {
   runSummaries: RunSummary[];
   childRunRows?: ChildRunRowData[];
   /**
+   * How each file wrapper's recorded copy compares with its file now, keyed by
+   * the wrapper's step key (its stable id, or `finalStep`). Only wrappers that
+   * hold a copy appear. Display only (design phase 5 §6).
+   */
+  resolvedWorkflowSources?: Record<string, ResolvedWorkflowSourceState>;
+  /**
    * A run-mode inline frame's own run summary (the child run it shows); the
    * `runSummaries` above stay the root lineage's. Absent for any other address.
    */
@@ -3001,8 +3008,12 @@ export interface InlineProjectionViewFrame {
    * (additive within the current message version).
    */
   mode?: InlineFrameMode;
-  /** The level is a file-backed (`workflow: <path>`) step shown from its run: it has no definition to edit or test. */
+  /** The level runs a workflow file: its definition is this run's copy of that file. */
   fileChild?: true;
+  /** A file level's file, as the run read it (additive; present with a recorded copy). */
+  sourcePath?: string;
+  /** How that file compares with the run's copy now; absent without a recorded copy. */
+  sourceState?: ResolvedWorkflowSourceState;
   /**
    * A run-mode frame whose attempt the parent has already settled (its step
    * ended with this attempt, or the parent step records another one): an edit

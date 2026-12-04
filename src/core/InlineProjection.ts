@@ -241,6 +241,56 @@ export function resolveInlinePath(
   return wrapper;
 }
 
+/**
+ * The flat definition `path` names in `definition`, descending through every
+ * body the accessor knows: an inline body, or a file wrapper's recorded
+ * snapshot. Undefined when a segment names no wrapper with a body (a file
+ * wrapper that has no snapshot yet has nothing to descend into).
+ */
+export function projectedDefinitionAt(
+  definition: PromptFile,
+  path: InlinePath
+): PromptFile | undefined {
+  let current = definition;
+  for (const segment of path) {
+    const body = wrapperBodyOf(resolveInlineWrapper(current, segment));
+    if (!body) return undefined;
+    current = projectInlineDefinition(body.body);
+  }
+  return current;
+}
+
+/** The wrapper `path` names below `wrapper`; `wrapper` itself for an empty path. */
+export function wrapperAtPath(
+  wrapper: SubWorkflowStep,
+  path: InlinePath
+): SubWorkflowStep | undefined {
+  let current: SubWorkflowStep | undefined = wrapper;
+  for (const segment of path) {
+    const body = wrapperBodyOf(current);
+    if (!body) return undefined;
+    current = resolveInlineWrapper(projectInlineDefinition(body.body), segment);
+  }
+  return current;
+}
+
+/**
+ * Whether `authored` changes the `trustedExternalRoots` of the file `body`
+ * (phase 5 §5): a file's trust approvals are keyed by its identity, so a run's
+ * copy of it may not widen or narrow them.
+ */
+export function changesFileTrustedRoots(
+  body: ResolvedWorkflowDefinition,
+  authored: AuthoredInlineWorkflowDefinition
+): boolean {
+  const next = (authored as { trustedExternalRoots?: string[] | null })
+    .trustedExternalRoots;
+  // `null` is an explicit "no external roots", which unset is not.
+  const key = (roots: string[] | null | undefined) =>
+    roots === undefined ? undefined : JSON.stringify(roots);
+  return key(body.trustedExternalRoots) !== key(next);
+}
+
 /** Replace a descendant definition; an empty path names the supplied wrapper. */
 export function replaceInlineWrapper(
   topLevelWrapper: SubWorkflowStep,

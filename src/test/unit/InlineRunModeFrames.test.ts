@@ -237,34 +237,40 @@ suite("InlineProjectionService run-mode frames", () => {
     );
   });
 
-  for (const recorded of [false, true])
-    test(`an unrun file step is refused with the not-run message (snapshot=${recorded})`, async () => {
-      if (recorded) {
-        const run = await readWorkingFile(runPath);
-        (run.steps![2] as SubWorkflowStep).resolvedWorkflow = {
-          definition: { steps: [{ prompt: "snapshot" }] },
-          sourcePath: runPath,
-          sourceHash: "a".repeat(64),
-          loadedAt: 1,
-        };
-        await writeTrustedRunFile(runPath, run);
+  test("an unrun file step without a recorded copy is refused with the not-run message", async () => {
+    await assert.rejects(
+      orchestrator.openInlineProjection(
+        CLIENT,
+        runAddress,
+        (await readWorkingFile(runPath)).steps![2]._runtime!.stepId!
+      ),
+      (error: unknown) => {
+        assert.ok(
+          String((error as Error).message).includes(
+            INLINE_FILE_CHILD_NOT_RUN_MESSAGE
+          )
+        );
+        return true;
       }
-      await assert.rejects(
-        orchestrator.openInlineProjection(
-          CLIENT,
-          runAddress,
-          (await readWorkingFile(runPath)).steps![2]._runtime!.stepId!
-        ),
-        (error: unknown) => {
-          assert.ok(
-            String((error as Error).message).includes(
-              INLINE_FILE_CHILD_NOT_RUN_MESSAGE
-            )
-          );
-          return true;
-        }
-      );
-    });
+    );
+  });
+
+  test("an unrun file step with a recorded copy opens in definition mode", async () => {
+    const run = await readWorkingFile(runPath);
+    (run.steps![2] as SubWorkflowStep).resolvedWorkflow = {
+      definition: { steps: [{ prompt: "snapshot" }] },
+      sourcePath: runPath,
+      sourceHash: "a".repeat(64),
+      loadedAt: 1,
+    };
+    await writeTrustedRunFile(runPath, run);
+    const address = await orchestrator.openInlineProjection(
+      CLIENT,
+      runAddress,
+      (await readWorkingFile(runPath)).steps![2]._runtime!.stepId!
+    );
+    assert.strictEqual(address.inlinePath.length, 1);
+  });
 
   for (const recorded of [false, true])
     test(`a file-backed step that has run stays a file child (snapshot=${recorded})`, async () => {

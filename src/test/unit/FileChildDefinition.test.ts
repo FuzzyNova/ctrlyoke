@@ -128,24 +128,54 @@ suite("file child definition plumbing", () => {
     );
   });
 
-  test("materialization refuses a recorded file wrapper just like an unrecorded one", () => {
+  test("materialization builds a recorded file level and refuses an unrecorded one", () => {
+    const sourcePath = path.join(root, "child.ctrlyoke.yaml");
     const recorded = fileWrapper(
-      { steps: [{ prompt: "snapshot" }] },
-      path.join(root, "child.ctrlyoke.yaml")
+      { name: "Snapshot child", steps: [{ prompt: "snapshot" }] },
+      sourcePath
     );
-    for (const wrapper of [
-      recorded,
-      {
-        type: "workflow",
-        workflow: recorded.workflow,
-      } satisfies SubWorkflowStep,
-    ]) {
-      const base = withPositionalStepIds({ steps: [wrapper] });
-      assert.throws(
-        () => materializeInlineChain(base, [base.steps![0]._runtime!.stepId!]),
-        InlineChainSegmentMissingError
-      );
-    }
+    const base = withPositionalStepIds({ steps: [recorded] });
+    const chain = materializeInlineChain(base, [
+      base.steps![0]._runtime!.stepId!,
+    ]);
+    assert.strictEqual(chain.displayName, "Snapshot child");
+    assert.strictEqual(
+      (chain.definition.steps?.[0] as { prompt?: string }).prompt,
+      "snapshot"
+    );
+    assert.strictEqual(
+      chain.referenceBase?.trustIdentityPath,
+      sourcePath,
+      "the level resolves from its own file"
+    );
+    assert.strictEqual(chain.referenceBase?.sourceDefinitionPath, sourcePath);
+
+    const bareStep: SubWorkflowStep = {
+      type: "workflow",
+      workflow: recorded.workflow,
+    };
+    const bare = withPositionalStepIds({ steps: [bareStep] });
+    const bareId = bare.steps![0]._runtime!.stepId!;
+    assert.throws(
+      () => materializeInlineChain(bare, [bareId]),
+      InlineChainSegmentMissingError
+    );
+  });
+
+  test("a file level without a name takes its file-name stem", () => {
+    const base = withPositionalStepIds({
+      steps: [
+        fileWrapper(
+          { steps: [{ prompt: "snapshot" }] },
+          path.join(root, "nameless.ctrlyoke.yaml")
+        ),
+      ],
+    });
+    const chain = materializeInlineChain(base, [
+      base.steps![0]._runtime!.stepId!,
+    ]);
+    assert.strictEqual(chain.displayName, "nameless");
+    assert.strictEqual(chain.ancestors.length, 1);
   });
 
   test("authored replacement strips nested snapshots and ids", () => {

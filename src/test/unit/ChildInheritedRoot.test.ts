@@ -164,4 +164,27 @@ suite("child launch inherits the parent's authored root (Q11)", () => {
     assert.strictEqual(rebuilt.model, "old-backfill");
     assert.deepStrictEqual(buildChildDefinition(wrapper, recorded), rebuilt);
   });
+
+  test("a file level inherits nothing, and the levels below it inherit from it", () => {
+    const parent: PromptFile = { steps: [], model: "parent-model" };
+    const fileLevel = { model: "file-model", steps: [] } as never;
+    const below = { steps: [] } as never;
+    assert.deepStrictEqual(
+      computeInlineInheritedLayer(parent, [fileLevel], new Set([0])),
+      {},
+      "the file level itself receives no layer"
+    );
+    assert.strictEqual(
+      computeInlineInheritedLayer(parent, [fileLevel, below]).model?.value,
+      "file-model",
+      "an inline level below the file still layers from it"
+    );
+    const layer = computeInlineInheritedLayer(
+      parent,
+      [fileLevel, below],
+      new Set([0])
+    );
+    assert.strictEqual(layer.model?.value, "file-model");
+    assert.strictEqual(layer.model?.fromDepth, 1);
+  });
 });

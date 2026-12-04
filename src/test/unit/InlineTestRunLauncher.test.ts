@@ -26,6 +26,7 @@ import type {
   PromptFile,
   RunRef,
   SubWorkflowRuntimeMetadata,
+  SubWorkflowStep,
   WorkingFileWorktreeRuntime,
   WorkflowKey,
   WorkflowLineageViewAddress,
@@ -864,6 +865,75 @@ suite("InlineTestRunLauncher (I4)", () => {
       inlineAddress(parent.runAddress, [parent.wrapperId])
     );
     assert.ok(planned, "Dry Run plans a started wrapper's Test run too");
+  });
+
+  test("a file level's test run uses file rules, resolves from the file, and keeps a nested snapshot", async () => {
+    const sourcePath = path.join(workspace, "sub", "child.ctrlyoke.json");
+    const nested: SubWorkflowStep = {
+      type: "workflow",
+      workflow: "nested.ctrlyoke.json",
+      resolvedWorkflow: {
+        definition: { steps: [{ type: "script", script: "node -e 0" }] },
+        sourcePath: path.join(workspace, "sub", "nested.ctrlyoke.json"),
+        sourceHash: "b".repeat(64),
+        loadedAt: 2,
+      },
+    };
+    const file: SubWorkflowStep = {
+      type: "workflow",
+      workflow: "sub/child.ctrlyoke.json",
+      resolvedWorkflow: {
+        definition: {
+          name: "File child",
+          worktree: MANAGED,
+          steps: [{ type: "script", script: "node -e 0" }, nested],
+        },
+        sourcePath,
+        sourceHash: "a".repeat(64),
+        loadedAt: 1,
+      },
+    };
+    const parent = await draftParent([file], { maxSteps: 7 });
+    const address = inlineAddress(parent.base, [parent.stepIds[0]]);
+
+    const planned = await launcher.planTestRunPlacement(address);
+    assert.ok(planned, "Dry Run plans a file level's Test run");
+
+    const handle = await launcher.launch({
+      address,
+      expectedDefinitionRevision: 1,
+    });
+    await handle.done;
+
+    const manifest = await new TimelineRecorder().readManifest(
+      WorkflowPaths.manifestPath(workspace, handle.workflowKey, handle.runRef)
+    );
+    assert.strictEqual(
+      manifest.launchContext?.sourceDefinitionPath,
+      sourcePath,
+      "a file level resolves from its own file, not the parent's"
+    );
+    assert.ok(
+      manifest.launchContext?.ancestorPaths?.includes(parentFile()),
+      "the parent stays an ancestor for the cycle guard"
+    );
+    assert.ok(manifest.launchContext?.ancestorPaths?.includes(sourcePath));
+    const testRun = await readWorkingFile(
+      WorkflowPaths.runFilePath(workspace, handle.workflowKey, handle.runRef)
+    );
+    assert.strictEqual(
+      testRun.maxSteps,
+      undefined,
+      "file rules: nothing is inherited from the parent"
+    );
+    const kept = testRun.steps?.[1] as SubWorkflowStep | undefined;
+    assert.strictEqual(
+      kept?.resolvedWorkflow?.sourceHash,
+      "b".repeat(64),
+      "the nested snapshot is kept, not re-read"
+    );
+    const parentRun = await readWorkingFile(parent.workingFilePath);
+    assert.strictEqual(parentRun.maxSteps, 7);
   });
 
   suite("reference parent scope (I9 on I4)", () => {

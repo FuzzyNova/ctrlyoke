@@ -22,6 +22,7 @@ import type { ResolvedLevel } from "./InlineChildRunResolver";
 import type { PromptQueue } from "../PromptQueue";
 import type { InlineProjectionReadOnlyState } from "../../types/WebviewMessageTypes";
 import type { LevelTopology } from "./InlineProjectionResolution";
+import type { SnapshotCheckouts } from "./ResolvedWorkflowSourceCheck";
 
 /**
  * The in-memory editing state behind one projection frame (design §2). The
@@ -50,6 +51,13 @@ export interface InlineProjectionSession {
   joined?: WorkingFile;
 }
 
+/** What a file level's frame keeps of its snapshot to tell whether the file has changed. */
+export interface FrameFileSource {
+  readonly sourcePath: string;
+  readonly sourceHash: string;
+  readonly checkouts: SnapshotCheckouts;
+}
+
 /**
  * One level of a client's projection stack, outermost first.
  *
@@ -75,8 +83,14 @@ export interface InlineProjectionFrame {
   levels?: ResolvedLevel[];
   /** The child run a run-mode frame shows. */
   runAddress?: ChildRunAddress;
-  /** The level is a `workflow: <path>` step, which has no definition to edit or test (phase 5). */
+  /** The level runs a workflow file: its definition is the run's copy of that file (phase 5 §7.1). */
   fileChild?: true;
+  /**
+   * The snapshot a file level was projected from, with the checkouts its run
+   * used, for the source-changed check (§6). Absent on any other frame and on
+   * a legacy file child (no snapshot).
+   */
+  fileSource?: FrameFileSource;
   /** Whether the wrapper exists in the parent. */
   committed: boolean;
   /** The step-editor wrapper an uncommitted frame will be written as. */

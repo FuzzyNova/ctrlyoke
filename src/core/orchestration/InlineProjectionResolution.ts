@@ -37,17 +37,30 @@ export interface LevelTopology {
 }
 
 const INLINE_WRAPPER_KIND = "workflow-inline";
+/**
+ * A file wrapper keeps one token whether or not its run has recorded its copy
+ * yet: the copy appearing mid-run must not read as a step that moved.
+ */
+const FILE_WRAPPER_KIND = "workflow-file";
 
 function stepKindToken(step: WorkflowStep | undefined): string {
   if (!step) return "";
   const kind =
     step.type === STEP_TYPES.WORKFLOW
       ? typeof step.workflow === "string"
-        ? "workflow-file"
+        ? FILE_WRAPPER_KIND
         : INLINE_WRAPPER_KIND
       : (step.type ?? STEP_TYPES.PROMPT);
   const name = typeof step.name === "string" ? step.name : "";
   return `${kind}:${name}`;
+}
+
+/** Whether a token names a workflow wrapper, which a frame can open (inline, or a file with a recorded copy). */
+function isWrapperToken(token: string): boolean {
+  return (
+    token.startsWith(`${INLINE_WRAPPER_KIND}:`) ||
+    token.startsWith(`${FILE_WRAPPER_KIND}:`)
+  );
 }
 
 /** The topology of a projected (flat, positionally identified) definition. */
@@ -65,9 +78,9 @@ export function levelTopology(definition: PromptFile): LevelTopology {
  * same kind of step under the same positional key: an insert, delete or
  * reorder there moves the step the segment used to name, and the projection
  * must not silently follow a different step under the same breadcrumb (design
- * §3). Changes after the segment cannot move it. A different inline wrapper at
- * the segment's own position is a move too; no inline wrapper there at all is
- * left to resolution, which reports the wrapper as removed. A `finalStep`
+ * §3). Changes after the segment cannot move it. A different workflow wrapper
+ * (inline, or a file) at the segment's own position is a move too; no wrapper
+ * there at all is left to resolution, which reports the wrapper as removed. A `finalStep`
  * segment is not positional.
  */
 export function segmentKeptPlace(
@@ -89,7 +102,7 @@ export function segmentKeptPlace(
   const now = current.tokens[index];
   return (
     now === undefined ||
-    !now.startsWith(`${INLINE_WRAPPER_KIND}:`) ||
+    !isWrapperToken(now) ||
     (current.stepIds[index] === segment && now === previous.tokens[index])
   );
 }

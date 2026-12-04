@@ -1,4 +1,5 @@
 import { SUB_WORKFLOW_SOURCE_KINDS } from "../../types/SubWorkflowTypes";
+import { existsSync } from "fs";
 import { isDeepStrictEqual } from "util";
 import type {
   AuthoredInlineWorkflowDefinition,
@@ -18,6 +19,7 @@ import type {
 import {
   INLINE_CHILD_RUN_NOTICE_MESSAGES,
   INLINE_FILE_CHILD_NOT_RUN_MESSAGE,
+  INLINE_FILE_TRUSTED_ROOTS_READ_ONLY_MESSAGE,
   INLINE_FRAME_MODES,
   INLINE_PROJECTION_COMMIT_FAILURE_REASONS,
   INLINE_PROJECTION_NOTICES,
@@ -56,10 +58,13 @@ import {
   computeInlineInheritedLayer,
 } from "../InlineInheritedLayer";
 import {
+  changesFileTrustedRoots,
   projectInlineDefinition,
+  projectedDefinitionAt,
   replaceInlineWrapper,
   resolveInlinePath,
   resolveInlineWrapper,
+  wrapperAtPath,
   wrapperBodyOf,
   toAuthoredInlineDefinition,
 } from "../InlineProjection";
@@ -95,8 +100,15 @@ import type {
   ResolvedLevel,
 } from "./InlineChildRunResolver";
 import {
+  resolvedWorkflowSourceCheck,
+  snapshotCheckoutsOf,
+  snapshotSourceCandidates,
+  type ResolvedWorkflowSourceCheck,
+} from "./ResolvedWorkflowSourceCheck";
+import {
   frameMode,
   inlineFrameAddress,
+  type FrameFileSource,
   type InlineProjectionFrame,
   type InlineProjectionRegistry,
   type InlineProjectionSession,
@@ -111,20 +123,6 @@ export class InlineProjectionCommitError extends Error {
     super(message);
     this.name = "InlineProjectionCommitError";
   }
-}
-
-/** The dashboard cannot cross a file body until file-definition frames ship. */
-function dashboardInlineDefinitionAt(
-  definition: PromptFile,
-  path: InlinePath
-): PromptFile | undefined {
-  let parent = definition;
-  for (const segment of path) {
-    const body = wrapperBodyOf(resolveInlineWrapper(parent, segment));
-    if (body?.kind !== SUB_WORKFLOW_SOURCE_KINDS.INLINE) return undefined;
-    parent = projectInlineDefinition(body.body);
-  }
-  return parent;
 }
 
 /** What one authoritative commit writes into the parent (design §2 step 3). */
@@ -427,6 +425,10 @@ function childDefinitionWithWrapper(
   const segment = frame.inlinePath[depth];
   const wrapper = resolveInlineWrapper(body as PromptFile, segment);
   if (!wrapper) throw inlineWrapperLost(segment);
+  assertFileTrustedRootsUnchanged(
+    wrapperAtPath(wrapper, frame.inlinePath.slice(depth + 1)),
+    authored
+  );
   const replacement = replaceInlineWrapper(
     wrapper,
     frame.inlinePath.slice(depth + 1),
@@ -442,6 +444,26 @@ function childDefinitionWithWrapper(
       step === wrapper ? replacement : step
     ),
   };
+}
+
+/**
+ * A file level's `trustedExternalRoots` are the file's own (phase 5 §5): a
+ * commit that changes them is refused here, not only hidden in the panel.
+ */
+export function assertFileTrustedRootsUnchanged(
+  target: SubWorkflowStep | undefined,
+  authored: AuthoredInlineWorkflowDefinition
+): void {
+  const body = wrapperBodyOf(target);
+  if (
+    body?.kind === SUB_WORKFLOW_SOURCE_KINDS.FILE &&
+    changesFileTrustedRoots(body.body, authored)
+  ) {
+    throw new InlineProjectionCommitError(
+      INLINE_PROJECTION_COMMIT_FAILURE_REASONS.WRITE_FAILED,
+      INLINE_FILE_TRUSTED_ROOTS_READ_ONLY_MESSAGE
+    );
+  }
 }
 
 /** A joined projection's workflow-level keys (name and properties): read-only in run mode (Q3). */
@@ -473,6 +495,24 @@ function adoptCommitted(
   session.authoredBase = structuredClone(authored);
   session.baseRevision = definitionRevision;
   session.topology = levelTopology(projection);
+}
+
+/**
+ * The file a body was read from, when the body is a file wrapper's recorded
+ * snapshot: what a frame keeps to say whether the file has changed since.
+ * `root` is the run file the wrapper was read from, whose worktree names the
+ * checkouts the path may have to be mapped between.
+ */
+function fileSourceOf(
+  body: NonNullable<ReturnType<typeof wrapperBodyOf>>,
+  root: PromptFile
+): FrameFileSource | undefined {
+  if (body.kind !== SUB_WORKFLOW_SOURCE_KINDS.FILE) return undefined;
+  return {
+    sourcePath: body.snapshot.sourcePath,
+    sourceHash: body.snapshot.sourceHash,
+    checkouts: snapshotCheckoutsOf(root as WorkingFile),
+  };
 }
 
 /** A session freshly projected from the authored definition the parent holds. */
@@ -765,7 +805,11 @@ export class InlineProjectionService {
 
   constructor(
     private readonly registry: InlineProjectionRegistry,
-    private readonly port: InlineProjectionServicePort
+    private readonly port: InlineProjectionServicePort,
+    private readonly sourceCheck: Pick<
+      ResolvedWorkflowSourceCheck,
+      "check"
+    > = resolvedWorkflowSourceCheck
   ) {}
 
   hasFrames(clientId: string): boolean {
@@ -784,6 +828,24 @@ export class InlineProjectionService {
     return frame
       ? { frame, definition: currentProjection(frame.session.queue) }
       : undefined;
+  }
+
+  /**
+   * The file the client's innermost file level was read from, which is where
+   * every definition below that level resolves its relative references and
+   * trust from (design phase 5 §3.6, §7.2); undefined when no level is a file.
+   * A path whose checkout is gone is mapped to the source checkout.
+   */
+  fileReferencePathOf(clientId: string): string | undefined {
+    const source = [...this.registry.frames(clientId)]
+      .reverse()
+      .find((frame) => frame.fileSource)?.fileSource;
+    if (!source) return undefined;
+    return (
+      snapshotSourceCandidates(source.sourcePath, source.checkouts).find(
+        (candidate) => existsSync(candidate)
+      ) ?? source.sourcePath
+    );
   }
 
   /** The client's whole stack, outermost first (empty: none). */
@@ -912,7 +974,13 @@ export class InlineProjectionService {
       label: loaded.label,
       ...(selections ? { selection: selections } : {}),
       ...frameResolutionFields(resolved),
-      ...(definitionLoaded ? {} : { fileChild: true as const }),
+      // A file level: its recorded copy, or (a legacy child) its run's file.
+      ...(definitionLoaded?.fileSource || !definitionLoaded
+        ? { fileChild: true as const }
+        : {}),
+      ...(definitionLoaded?.fileSource
+        ? { fileSource: definitionLoaded.fileSource }
+        : {}),
     };
     this.registry.push(clientId, frame);
     Log.debug(
@@ -1521,10 +1589,10 @@ export class InlineProjectionService {
     if (frame.base) {
       try {
         const { definition } = await this.port.readBaseDefinition(frame.base);
-        const wrapper = resolveInlinePath(definition, frame.inlinePath);
-        if (wrapper && typeof wrapper.workflow !== "string") {
-          authored = wrapper.workflow;
-        }
+        const body = wrapperBodyOf(
+          resolveInlinePath(definition, frame.inlinePath)
+        );
+        if (body) authored = body.body;
       } catch (error) {
         Log.debug(
           `[InlineProjectionService] keeping the shown wrapper body for ${describeViewAddress(frame.base)}: ${getErrorMessage(error)}`
@@ -1563,6 +1631,12 @@ export class InlineProjectionService {
     return frame;
   }
 
+  /**
+   * A definition-mode session for the wrapper `inlinePath` names, read through
+   * the body accessor: an inline body, or a file wrapper's recorded snapshot
+   * (`fileSource` is set for the latter). Undefined when a level has no body
+   * (a file wrapper whose run has not read its file yet).
+   */
   private async loadSession(
     base: WorkflowLineageViewAddress,
     inlinePath: InlinePath
@@ -1571,22 +1645,25 @@ export class InlineProjectionService {
         session: InlineProjectionSession;
         label: string;
         baseDefinition: PromptFile;
+        fileSource?: FrameFileSource;
       }
     | undefined
   > {
     const { definition, definitionRevision } =
       await this.port.readBaseDefinition(base);
     const parentPath = inlinePath.slice(0, -1);
-    const parent = dashboardInlineDefinitionAt(definition, parentPath);
+    const parent = projectedDefinitionAt(definition, parentPath);
     if (!parent) return undefined;
     const segment = inlinePath[inlinePath.length - 1];
     const wrapper = resolveInlineWrapper(parent, segment);
     const body = wrapperBodyOf(wrapper);
-    if (body?.kind !== SUB_WORKFLOW_SOURCE_KINDS.INLINE) return undefined;
+    if (!body) return undefined;
+    const fileSource = fileSourceOf(body, definition);
     return {
       session: freshSession(body.body, definitionRevision),
       label: wrapperLabel(parent, segment),
       baseDefinition: definition,
+      ...(fileSource ? { fileSource } : {}),
     };
   }
 
@@ -1654,7 +1731,7 @@ export class InlineProjectionService {
     try {
       const { definition } = await this.port.readBaseDefinition(base);
       const parentPath = inlinePath.slice(0, -1);
-      const parent = dashboardInlineDefinitionAt(definition, parentPath);
+      const parent = projectedDefinitionAt(definition, parentPath);
       if (!parent) return false;
       const step = findInlinePathStep(
         parent,
@@ -1763,7 +1840,7 @@ export class InlineProjectionService {
         const path = stack[index].inlinePath;
         const wrapper = resolveInlineWrapper(parent, path[path.length - 1]);
         const body = wrapperBodyOf(wrapper);
-        if (body?.kind !== SUB_WORKFLOW_SOURCE_KINDS.INLINE) return undefined;
+        if (!body) return undefined;
         parent = projectInlineDefinition(body.body);
         levels.push(ancestorLevel(index + 1, parent));
       }
@@ -1776,6 +1853,42 @@ export class InlineProjectionService {
     }
   }
 
+  /**
+   * Each file frame's `sourcePath` and how its file compares with the run's
+   * copy now (design phase 5 §6). Display only: a check that cannot answer
+   * leaves the fields off.
+   */
+  private async sourceFieldsOf(
+    stack: readonly InlineProjectionFrame[]
+  ): Promise<
+    Map<
+      InlineProjectionFrame,
+      Pick<InlineProjectionViewFrame, "sourcePath" | "sourceState">
+    >
+  > {
+    const fields = new Map<
+      InlineProjectionFrame,
+      Pick<InlineProjectionViewFrame, "sourcePath" | "sourceState">
+    >();
+    await Promise.all(
+      stack.map(async (frame) => {
+        const source = frame.fileSource;
+        if (!source) return;
+        try {
+          fields.set(frame, {
+            sourcePath: source.sourcePath,
+            sourceState: await this.sourceCheck.check(source, source.checkouts),
+          });
+        } catch (error) {
+          Log.debug(
+            `[InlineProjectionService] no source state for ${source.sourcePath}: ${getErrorMessage(error)}`
+          );
+        }
+      })
+    );
+    return fields;
+  }
+
   /** The client's view; with no frames, the now-empty view of `closedBase`. */
   async buildView(
     clientId: string,
@@ -1785,6 +1898,7 @@ export class InlineProjectionService {
     const top = stack[stack.length - 1];
     if (!top) return emptyView(closedBase);
     const base = stack[0].base;
+    const sourceFields = await this.sourceFieldsOf(stack);
     const view: InlineProjectionViewMessage = {
       type: MESSAGE_TYPES.INLINE_PROJECTION_VIEW,
       frames: stack.map((frame, index): InlineProjectionViewFrame => ({
@@ -1798,6 +1912,7 @@ export class InlineProjectionService {
         ...(frame.fileChild ? { fileChild: true as const } : {}),
         ...(frame.parentContinued ? { parentContinued: true as const } : {}),
         ...frameLevelFields(frame),
+        ...sourceFields.get(frame),
       })),
       base,
       address: inlineFrameAddress(top),
@@ -1848,7 +1963,10 @@ export class InlineProjectionService {
     }
     return computeInlineInheritedLayer(
       topLevelRoot,
-      stack.map((frame) => frame.session.authoredBase)
+      stack.map((frame) => frame.session.authoredBase),
+      new Set(
+        stack.flatMap((frame, index) => (frame.fileSource ? [index] : []))
+      )
     );
   }
 
@@ -1865,10 +1983,11 @@ export class InlineProjectionService {
         )
       : { steps: [] };
     for (const frame of stack) {
-      effective = layerInlineRoot(
-        effective,
-        currentProjection(frame.session.queue)
-      );
+      const projection = currentProjection(frame.session.queue);
+      // A file level is its own definition: it takes nothing from above.
+      effective = frame.fileSource
+        ? projection
+        : layerInlineRoot(effective, projection);
     }
     return effective;
   }
@@ -2033,10 +2152,19 @@ export class InlineProjectionService {
       );
       const wrapper = resolveInlineWrapper(parent, segment);
       const body = wrapperBodyOf(wrapper);
-      if (body?.kind === SUB_WORKFLOW_SOURCE_KINDS.INLINE) {
+      if (body) {
         const authored = body.body;
         frame.label = wrapperLabel(parent, segment);
-        delete frame.fileChild;
+        // A file level keeps its marker and snapshot (it may have been
+        // re-recorded by a rewind and relaunch); an inline one has neither.
+        const fileSource = fileSourceOf(body, definition);
+        if (fileSource) {
+          frame.fileChild = true;
+          frame.fileSource = fileSource;
+        } else {
+          delete frame.fileChild;
+          delete frame.fileSource;
+        }
         // A joined child's frame is re-read whole: its runtime moves with
         // every step it runs, not only when the wrapper's body changes.
         const joined = resolved.runAddress
@@ -2067,6 +2195,7 @@ export class InlineProjectionService {
         frame.label = wrapperLabel(parent, segment);
         frame.session = runFileSession(childFile, definitionRevision);
         frame.fileChild = true;
+        delete frame.fileSource;
         parent = childFile;
       } else {
         notice = INLINE_PROJECTION_NOTICES.WRAPPER_REMOVED;

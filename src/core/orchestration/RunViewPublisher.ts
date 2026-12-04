@@ -46,6 +46,11 @@ import {
   OutputHistoryManager,
 } from "./OutputHistoryManager";
 import { ChildRunRowReader } from "./ChildRunRowReader";
+import {
+  readResolvedWorkflowSources,
+  resolvedWorkflowSourceCheck,
+  type ResolvedWorkflowSourceCheck,
+} from "./ResolvedWorkflowSourceCheck";
 import { ChildRunStore } from "./ChildRunStore";
 import { RunUnavailableError } from "./RunUnavailableError";
 import {
@@ -179,6 +184,7 @@ interface AddressedRunView {
   definitionChangedOutside?: RunViewLoadedMessage["definitionChangedOutside"];
   shownRunSummary?: RunViewLoadedMessage["shownRunSummary"];
   childRunRows?: RunViewLoadedMessage["childRunRows"];
+  resolvedWorkflowSources?: RunViewLoadedMessage["resolvedWorkflowSources"];
 }
 
 /** Keep the snapshot index in run-view messages; full file bodies are fetched per consumer. */
@@ -410,13 +416,17 @@ export class RunViewPublisher implements RunLifecycleViewPort {
     { address: InlineViewAddress; runAddress: ChildRunAddress }
   >();
 
+  private readonly sourceCheck: Pick<ResolvedWorkflowSourceCheck, "check">;
+
   constructor(
     private readonly host: RunViewPublisherHost,
     options: {
       historyCacheLimits?: RunHistoryCacheLimits;
       pagingThresholdBytes?: number;
+      sourceCheck?: Pick<ResolvedWorkflowSourceCheck, "check">;
     } = {}
   ) {
+    this.sourceCheck = options.sourceCheck ?? resolvedWorkflowSourceCheck;
     this.runHistoryCache = new RunHistoryCache(
       options.historyCacheLimits,
       options.pagingThresholdBytes
@@ -1078,6 +1088,16 @@ export class RunViewPublisher implements RunLifecycleViewPort {
     void prompt;
     void steps;
     void finalStep;
+    // Display only: a file that cannot be checked simply shows no marker.
+    const resolvedWorkflowSources = await readResolvedWorkflowSources(
+      workingFile,
+      this.sourceCheck
+    ).catch((error: unknown) => {
+      Log.debug(
+        `${logPrefix} no file source states: ${getErrorMessage(error)}`
+      );
+      return undefined;
+    });
     return {
       workingFile,
       history,
@@ -1092,6 +1112,7 @@ export class RunViewPublisher implements RunLifecycleViewPort {
           }
         : {}),
       ...(shownRunSummary ? { shownRunSummary } : {}),
+      ...(resolvedWorkflowSources ? { resolvedWorkflowSources } : {}),
       importedFrom: descriptor.importedFrom,
       workflowProperties,
       descriptorRevision: descriptor.revision,
@@ -1518,6 +1539,9 @@ export class RunViewPublisher implements RunLifecycleViewPort {
       childRunRows: view.childRunRows,
       ...(view.shownRunSummary
         ? { shownRunSummary: view.shownRunSummary }
+        : {}),
+      ...(view.resolvedWorkflowSources
+        ? { resolvedWorkflowSources: view.resolvedWorkflowSources }
         : {}),
       workflowProperties: view.workflowProperties,
       executionRunRef: isChildView ? undefined : executionRunRef,

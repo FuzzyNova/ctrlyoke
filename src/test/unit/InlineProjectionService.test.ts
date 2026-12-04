@@ -1,6 +1,7 @@
 import { suite, test, setup, teardown } from "mocha";
 import * as assert from "assert";
 import * as fs from "fs/promises";
+import * as path from "path";
 import {
   withInlineIdentities,
   stripInlineIdentities,
@@ -31,6 +32,8 @@ import type {
 } from "../../types/CtrlYokeTypes";
 import {
   EXECUTION_STATES,
+  INLINE_FILE_CHILD_NOT_RUN_MESSAGE,
+  INLINE_FILE_TRUSTED_ROOTS_READ_ONLY_MESSAGE,
   INLINE_PROJECTION_COMMIT_FAILURE_REASONS,
   MESSAGE_TYPES,
   STEP_KEY_FORMAT,
@@ -226,46 +229,139 @@ suite("InlineProjectionService", () => {
     };
   }
 
-  test("opening below a recorded file level keeps the unrecorded-file refusal", async () => {
+  /**
+   * A run whose second step is a file wrapper (`child.ctrlyoke.yaml`), unstarted,
+   * holding a recorded copy when `recorded` is given; resolves the address
+   * of the run, its path and the descriptor.
+   */
+  async function runWithFileStep(
+    recorded?: Partial<NonNullable<SubWorkflowStep["resolvedWorkflow"]>>
+  ) {
+    const host = createInlineTestOrchestrator(workspace, "file-level");
     const { runAddress, runPath } = await promoteToRun();
     if (runAddress.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN)
       throw new Error("Expected run");
     const run = await readJson(runPath);
-    const file: SubWorkflowStep = {
+    run.steps![1] = {
       type: "workflow",
       workflow: "child.ctrlyoke.yaml",
       _runtime: run.steps![1]._runtime,
-    };
-    run.steps![1] = file;
-    const from: InlineAddress = {
-      workflowKey,
-      kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
-      base: runAddress,
-      inlinePath: [wrapperId],
-    };
-    const refusal = async () => {
-      viewAs(orchestrator, [[CLIENT_A, from]]);
-      try {
-        await orchestrator.openInlineProjection(CLIENT_A, from, "p1");
-      } catch (error) {
-        assert.ok(error instanceof Error);
-        return error.message;
-      }
-      assert.fail("A file level must be refused");
-    };
+      ...(recorded
+        ? {
+            resolvedWorkflow: {
+              definition: { steps: [{ prompt: "recorded" }] },
+              sourcePath: path.join(workspace, "child.ctrlyoke.yaml"),
+              sourceHash: "a".repeat(64),
+              loadedAt: 1,
+              ...recorded,
+            },
+          }
+        : {}),
+    } as SubWorkflowStep;
     await writeTrustedRunFile(runPath, run);
-    const without = await refusal();
-    assert.match(without, /not an inline workflow step/);
-    file.resolvedWorkflow = {
+    viewAs(host, [[CLIENT_A, runAddress]]);
+    const descriptor = await new WorkflowLineageRepository().readDescriptor(
+      workspace,
+      workflowKey
+    );
+    assert.ok(descriptor);
+    const commit = async (authored: AuthoredInlineWorkflowDefinition) =>
+      host.commitDefinition({
+        clientId: CLIENT_A,
+        base: runAddress,
+        inlinePath: [wrapperId],
+        authored,
+        expectedDefinitionRevision: (await readJson(runPath))
+          .definitionRevision!,
+        expectedDescriptorRevision: descriptor.revision,
+      });
+    return { host, runAddress, runPath, commit };
+  }
+
+  test("a file wrapper without a recorded copy still refuses to open", async () => {
+    const bare = await runWithFileStep();
+    await assert.rejects(
+      bare.host.openInlineProjection(CLIENT_A, bare.runAddress, wrapperId),
+      (error: unknown) =>
+        error instanceof Error &&
+        error.message.includes(INLINE_FILE_CHILD_NOT_RUN_MESSAGE)
+    );
+  });
+
+  test("a file wrapper with a recorded copy opens in definition mode", async () => {
+    const recorded = await runWithFileStep({});
+    const address = await recorded.host.openInlineProjection(
+      CLIENT_A,
+      recorded.runAddress,
+      wrapperId
+    );
+    assert.deepStrictEqual(address.inlinePath, [wrapperId]);
+  });
+
+  test("a definition-mode edit of a file level rewrites its recorded copy and nothing else", async () => {
+    const { host, runPath, commit } = await runWithFileStep({
       definition: {
-        steps: [{ type: "workflow", workflow: { prompt: "nested" } }],
+        steps: [{ prompt: "recorded" }],
+        trustedExternalRoots: ["../shared"],
       },
-      sourcePath: runPath,
-      sourceHash: "a".repeat(64),
-      loadedAt: 1,
-    };
-    await writeTrustedRunFile(runPath, run);
-    assert.strictEqual(await refusal(), without);
+    });
+    const before = await readJson(runPath);
+    await commit({
+      steps: [{ prompt: "edited" }, { prompt: "added" }],
+      trustedExternalRoots: ["../shared"],
+    } as AuthoredInlineWorkflowDefinition);
+    const after = await readJson(runPath);
+    const wrapper = after.steps![1] as SubWorkflowStep;
+    const was = before.steps![1] as SubWorkflowStep;
+    assert.strictEqual(wrapper.workflow, "child.ctrlyoke.yaml");
+    assert.strictEqual(
+      wrapper.resolvedWorkflow?.sourceHash,
+      was.resolvedWorkflow?.sourceHash
+    );
+    assert.strictEqual(
+      wrapper.resolvedWorkflow?.sourcePath,
+      was.resolvedWorkflow?.sourcePath
+    );
+    assert.deepStrictEqual(
+      wrapper.resolvedWorkflow?.definition.steps?.map(
+        (step) => (step as { prompt?: string }).prompt
+      ),
+      ["edited", "added"],
+      "the edit is not overwritten by the recorded copy"
+    );
+    assert.deepStrictEqual(
+      wrapper.resolvedWorkflow?.definition.trustedExternalRoots,
+      ["../shared"]
+    );
+    assert.strictEqual(
+      after.definitionRevision,
+      before.definitionRevision! + 1
+    );
+    assert.deepStrictEqual(after.steps![0], before.steps![0]);
+    void host;
+  });
+
+  test("a commit that changes a file level's trustedExternalRoots is refused and writes nothing", async () => {
+    const { runPath, commit } = await runWithFileStep({
+      definition: {
+        steps: [{ prompt: "recorded" }],
+        trustedExternalRoots: ["../shared"],
+      },
+    });
+    const before = await fs.readFile(runPath, "utf8");
+    for (const roots of [["../other"], [], null, undefined]) {
+      await assert.rejects(
+        commit({
+          steps: [{ prompt: "edited" }],
+          trustedExternalRoots: roots,
+        } as AuthoredInlineWorkflowDefinition),
+        (error: unknown) =>
+          error instanceof InlineProjectionCommitError &&
+          error.message.includes(INLINE_FILE_TRUSTED_ROOTS_READ_ONLY_MESSAGE),
+        `roots ${JSON.stringify(roots)}`
+      );
+      assert.strictEqual(await fs.readFile(runPath, "utf8"), before);
+    }
   });
 
   test("a definition-mode reorder keeps each file wrapper's recorded snapshot", async () => {

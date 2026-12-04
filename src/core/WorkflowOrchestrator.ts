@@ -41,8 +41,15 @@ import {
   sanitizeClipboardWorkflowStep,
   stripViewOnlyWorkflowStepFields,
 } from "./WorkflowStepSanitizer";
-import { replaceInlineWrapper } from "./InlineProjection";
-import { carryResolvedWorkflow } from "./ResolvedWorkflowSnapshot";
+import {
+  replaceInlineWrapper,
+  wrapperAtPath,
+  wrapperBodyOf,
+} from "./InlineProjection";
+import {
+  carryResolvedWorkflow,
+  carryResolvedWorkflows,
+} from "./ResolvedWorkflowSnapshot";
 import { isRecord } from "../utils/JsonTypeGuards";
 import { assertStepMutable, positionalStepIds } from "./StepIdentity";
 import {
@@ -50,6 +57,7 @@ import {
   InlineProjectionService,
   type InlineBaseMatch,
   type InlineChildDefinitionCommit,
+  assertFileTrustedRootsUnchanged,
   inlineWrapperLost,
   type InlineNewWrapperCommit,
   type InlineNewWrapperResult,
@@ -286,10 +294,11 @@ import {
   inlineProjectionRefusal,
   sameViewAddress,
 } from "../utils/WorkflowViewAddress";
-import type {
-  ChildRunAddress,
-  ChildRunLaunchContext,
-  RunAddress,
+import {
+  SUB_WORKFLOW_SOURCE_KINDS,
+  type ChildRunAddress,
+  type ChildRunLaunchContext,
+  type RunAddress,
 } from "../types/SubWorkflowTypes";
 import {
   RunLifecycleService,
@@ -3705,17 +3714,21 @@ export class WorkflowOrchestrator
       }
       const inheritedLayer =
         await this.inlineProjectionService.inheritedLayer(clientId);
+      // Below a file level, references and trust resolve from that file, not
+      // from the top-level parent (design phase 5 §7.2).
+      const fileReference =
+        this.inlineProjectionService.fileReferencePathOf(clientId);
+      const sourceDefinitionPath =
+        fileReference ?? sources.sourceDefinitionPath;
+      const trustIdentityPath =
+        fileReference ?? sources.workflowTrustSourcePath;
       return {
         definition,
         address: inlineFrameAddress(frame),
         definitionRevision,
         ...(inheritedLayer ? { inheritedLayer } : {}),
-        ...(sources.sourceDefinitionPath
-          ? { sourceDefinitionPath: sources.sourceDefinitionPath }
-          : {}),
-        ...(sources.workflowTrustSourcePath
-          ? { trustIdentityPath: sources.workflowTrustSourcePath }
-          : {}),
+        ...(sourceDefinitionPath ? { sourceDefinitionPath } : {}),
+        ...(trustIdentityPath ? { trustIdentityPath } : {}),
       };
     }
     // An INLINE address whose frames are gone is a stale view, not its parent.
@@ -4672,12 +4685,9 @@ export class WorkflowOrchestrator
       );
     const [segment, ...deeper] = commit.inlinePath;
     const build = (existing: WorkflowStep | undefined): WorkflowStep => {
-      if (
-        !existing ||
-        (!newWrapper &&
-          (existing.type !== STEP_TYPES.WORKFLOW ||
-            typeof existing.workflow === "string"))
-      ) {
+      // A wrapper with a body to edit: an inline body, or a file wrapper's
+      // recorded snapshot (phase 5 §5).
+      if (!existing || (!newWrapper && !wrapperBodyOf(existing))) {
         throw inlineWrapperLost(segment);
       }
       try {
@@ -4688,13 +4698,29 @@ export class WorkflowOrchestrator
           getErrorMessage(error)
         );
       }
+      // The level an edit lands in: a file's `trustedExternalRoots` are the
+      // file's own, so the commit may not change them (and an unchanged
+      // value is not a forbidden key of an inline body, which it would be).
+      const target = newWrapper
+        ? undefined
+        : wrapperAtPath(existing as SubWorkflowStep, deeper);
+      let supplied = commit.authored;
+      if (wrapperBodyOf(target)?.kind === SUB_WORKFLOW_SOURCE_KINDS.FILE) {
+        assertFileTrustedRootsUnchanged(target, commit.authored);
+        const { trustedExternalRoots: _roots, ...withoutRoots } =
+          commit.authored as AuthoredInlineWorkflowDefinition & {
+            trustedExternalRoots?: unknown;
+          };
+        void _roots;
+        supplied = withoutRoots as AuthoredInlineWorkflowDefinition;
+      }
       // What the client sent must be authored content: no run metadata and no
       // snapshot of its own (a `newWrapper` was checked by its caller).
       const suppliedForbidden = newWrapper
         ? []
         : inlineForbiddenKeyIssues({
             type: STEP_TYPES.WORKFLOW,
-            workflow: commit.authored,
+            workflow: supplied,
           });
       let replacement: SubWorkflowStep;
       try {
@@ -4715,10 +4741,23 @@ export class WorkflowOrchestrator
       }
       // A snapshot is never taken from the client; the recorded one is carried
       // by stable id, and dropped when a wrapper's file changed.
-      replacement = carryResolvedWorkflow(
-        existing,
-        withInlineIdentities({ steps: [replacement] }).steps[0]
-      );
+      const minted = withInlineIdentities({ steps: [replacement] })
+        .steps[0] as SubWorkflowStep;
+      const carried = carryResolvedWorkflow(existing, minted);
+      const targetBody = wrapperBodyOf(target);
+      const editedBody = wrapperBodyOf(wrapperAtPath(minted, deeper));
+      replacement =
+        targetBody?.kind === SUB_WORKFLOW_SOURCE_KINDS.FILE && editedBody
+          ? // The edited level is a file's own copy: carrying would put the
+            // recorded body back over the edit, so the edit is written again,
+            // keeping only the snapshots of the wrappers nested in it.
+            replaceInlineWrapper(
+              carried,
+              deeper,
+              carryResolvedWorkflows(targetBody.body, editedBody.body),
+              { keepIdentities: true }
+            )
+          : carried;
       const forbidden = [
         ...suppliedForbidden,
         // The result is run content: stable ids and file snapshots are legal.

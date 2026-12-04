@@ -15,7 +15,6 @@ import {
   EXECUTION_STATES,
   INLINE_FRAME_MODES,
   INLINE_PROJECTION_COMMIT_FAILURE_REASONS,
-  INLINE_PROJECTION_READ_ONLY_REASONS,
   INLINE_RUN_VIEW_PROPERTIES_READ_ONLY_MESSAGE,
   EXECUTION_MODES,
   MESSAGE_TYPES,
@@ -630,19 +629,39 @@ suite("Joined child run-mode frames (dashboard host)", () => {
     );
   });
 
-  test("a file child's run-mode frame stays read-only", async () => {
-    const { workspace, createInstance } = setUpWorkspace(
-      "ctrlyoke-joined-frame-file-"
-    );
+  /** A parent whose only step is a file wrapper over `child.ctrlyoke.json`, run to completion. */
+  async function runFileChild(prefix: string) {
+    const { workspace, createInstance } = setUpWorkspace(prefix);
     await fs.writeFile(
       path.join(workspace, "child.ctrlyoke.json"),
-      JSON.stringify({ steps: [script(touchScript("file-child.txt"))] })
+      // A file child owns its execution keys: it does not inherit the parent's.
+      JSON.stringify({
+        executionMode: EXECUTION_MODES.HEADLESS,
+        steps: [script(touchScript("file-child.txt"))],
+      })
     );
     const { parent, execution } = await startParent(workspace, createInstance, {
       steps: [{ type: "workflow", workflow: "child.ctrlyoke.json" }],
     });
     await execution;
-    const child = childOf(parent, 0);
+    return { workspace, child: childOf(parent, 0) };
+  }
+
+  /** The recorded copy's items in the root's file wrapper. */
+  async function fileSnapshotItems(
+    workspace: string,
+    address: ChildRunAddress
+  ): Promise<Array<Record<string, any>>> {
+    const wrapper = (await readRoot(workspace, address)).steps![0] as {
+      resolvedWorkflow: { definition: { steps: Array<Record<string, any>> } };
+    };
+    return wrapper.resolvedWorkflow.definition.steps;
+  }
+
+  test("a file child's run-mode frame is editable: Queue commits into the recorded copy, never the file", async () => {
+    const { workspace, child } = await runFileChild(
+      "ctrlyoke-joined-frame-file-"
+    );
     const { orchestrator, frame, messages } = await openChildFrame(
       workspace,
       child,
@@ -650,25 +669,113 @@ suite("Joined child run-mode frames (dashboard host)", () => {
     );
     const view = inlineViews(messages, CLIENT).at(-1)!;
     assert.strictEqual(view.frames[0].mode, INLINE_FRAME_MODES.RUN);
+    assert.strictEqual(view.readOnly, undefined, "the frame is editable");
+    assert.strictEqual(view.frames[0].fileChild, true);
+    assert.strictEqual(orchestrator.showsJoinedChildRun(CLIENT), true);
+
+    const fileBefore = await fs.readFile(
+      path.join(workspace, "child.ctrlyoke.json"),
+      "utf8"
+    );
+    const revision = await rootRevision(workspace, child);
+    await orchestrator.executeEphemeralPrompt(
+      touchScript("follow-up.txt"),
+      { type: STEP_TYPES.SCRIPT },
+      ACTION_TYPES.QUEUE,
+      undefined,
+      CLIENT,
+      inlineMutation(frame, revision)
+    );
+    assert.strictEqual(await rootRevision(workspace, child), revision + 1);
+    assert.deepStrictEqual(
+      (await fileSnapshotItems(workspace, child)).map((item) => item.script),
+      [touchScript("file-child.txt"), touchScript("follow-up.txt")]
+    );
     assert.strictEqual(
-      view.readOnly?.reason,
-      INLINE_PROJECTION_READ_ONLY_REASONS.STEP_STARTED
+      await fs.readFile(path.join(workspace, "child.ctrlyoke.json"), "utf8"),
+      fileBefore,
+      "the file on disk is never written"
     );
-    assert.strictEqual(orchestrator.showsJoinedChildRun(CLIENT), false);
-    await assert.rejects(
-      orchestrator.executeEphemeralPrompt(
-        "true",
-        { type: STEP_TYPES.SCRIPT },
-        ACTION_TYPES.QUEUE,
-        undefined,
-        CLIENT,
-        inlineMutation(frame, 1)
-      )
+    const root = (await readRoot(workspace, child)).steps![0] as {
+      workflow: string;
+    };
+    assert.strictEqual(root.workflow, "child.ctrlyoke.json");
+    assert.ok(
+      (await joinedOf(workspace, child)).steps![0]._runtime?.completedAt
     );
-    await assert.rejects(
-      orchestrator.continueShownChildRun(CLIENT, frame, 1),
-      /no longer on screen/
+
+    // Undo, then redo: the recorded copy follows, the file does not.
+    const withAppend = await joinedOf(workspace, child);
+    const queued = await rootRevision(workspace, child);
+    await orchestrator.syncStepsForUndoRedo(
+      inlineMutation(frame, queued),
+      withAppend.steps!.slice(0, 1),
+      null,
+      CLIENT
     );
+    assert.deepStrictEqual(
+      (await fileSnapshotItems(workspace, child)).map((item) => item.script),
+      [touchScript("file-child.txt")]
+    );
+    assert.strictEqual(await rootRevision(workspace, child), queued + 1);
+    await orchestrator.syncStepsForUndoRedo(
+      inlineMutation(frame, queued + 1),
+      withAppend.steps!,
+      null,
+      CLIENT
+    );
+    assert.strictEqual(
+      (await fileSnapshotItems(workspace, child)).length,
+      2,
+      "redo restores the follow-up"
+    );
+    assert.strictEqual(
+      await fs.readFile(path.join(workspace, "child.ctrlyoke.json"), "utf8"),
+      fileBefore
+    );
+  });
+
+  test("a file child's frame Runs a follow-up, Stop stops it and Continue finishes it", async () => {
+    const { workspace, child } = await runFileChild(
+      "ctrlyoke-joined-frame-file-run-"
+    );
+    const { orchestrator, frame } = await openChildFrame(
+      workspace,
+      child,
+      "joined-frame-file-run"
+    );
+    await orchestrator.executeEphemeralPrompt(
+      heldScript("held"),
+      { type: STEP_TYPES.SCRIPT },
+      ACTION_TYPES.RUN,
+      undefined,
+      CLIENT,
+      inlineMutation(frame, await rootRevision(workspace, child))
+    );
+    await waitFor("the follow-up to start", () =>
+      exists(path.join(workspace, "held-started"))
+    );
+    assert.strictEqual((await fileSnapshotItems(workspace, child)).length, 2);
+    assert.strictEqual(orchestrator.isBoundToLiveChildRun(CLIENT), true);
+
+    await orchestrator.stopShownChildRun(CLIENT, frame);
+    await waitFor(
+      "the child to stop",
+      async () =>
+        (await childState(workspace, child)) === EXECUTION_STATES.STOPPED
+    );
+    await fs.writeFile(path.join(workspace, "held-go"), "0");
+    await orchestrator.continueShownChildRun(
+      CLIENT,
+      frame,
+      await rootRevision(workspace, child)
+    );
+    await waitFor(
+      "the continued child to complete",
+      async () =>
+        (await childState(workspace, child)) === EXECUTION_STATES.COMPLETED
+    );
+    assert.ok(await exists(path.join(workspace, "held-done")));
   });
 
   /**
