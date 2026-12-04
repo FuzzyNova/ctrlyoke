@@ -30,6 +30,7 @@ import {
 import { migrateToCurrent } from "../../utils/FormatMigrations";
 import { removeRunDefinitionAnchors } from "../../utils/RunDefinitionAnchor";
 import { TimelineRecorder } from "./TimelineRecorder";
+import { ChildRunStore } from "./ChildRunStore";
 import type { ChildRunAddress } from "../../types/SubWorkflowTypes";
 import { selectorNamesLineage } from "./WorkflowRunSelector";
 import { Log } from "../../utils/Log";
@@ -1255,12 +1256,10 @@ export class WorkflowLineageRepository {
           if (!stat.isFile() || stat.isSymbolicLink()) return undefined;
           return JSON.parse(await fs.promises.readFile(filePath, "utf8"));
         }),
-        ...joinedChildren.map((address) => async () => {
-          // Loaded lazily: `ChildRunStore` reaches this module through
-          // `WorkingFileManager`, so a static import would make a cycle.
-          const { ChildRunStore } = await import("./ChildRunStore.js");
-          return ChildRunStore.readRunFileForDisplay(workspaceRoot, address);
-        }),
+        ...joinedChildren.map(
+          (address) => () =>
+            ChildRunStore.readRunFileForDisplay(workspaceRoot, address)
+        ),
       ];
       for (const read of readers) {
         try {

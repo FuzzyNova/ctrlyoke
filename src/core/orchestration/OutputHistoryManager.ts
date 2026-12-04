@@ -53,6 +53,7 @@ import { getSharedHistorySearchIndexService } from "./HistorySearchIndexServiceR
 import { TimelineRecorder } from "./TimelineRecorder";
 import { findActiveDescendant } from "./ActiveDescendantScanner";
 import { ChildRunStore } from "./ChildRunStore";
+import { withFileLock } from "../../utils/FileLockUtils";
 import type {
   ChildRunAddress,
   ChildRunLaunchContext,
@@ -2195,32 +2196,42 @@ export class OutputHistoryManager {
   ): Promise<void> {
     try {
       if (address.child) {
-        // A joined child's token totals live in its `run.json`.
+        // A joined child's token totals live in its `run.json`, read and
+        // written under its one lock so a concurrent state write is not lost.
         const childAddress = address as ChildRunAddress;
-        if (
-          await ChildRunStore.hasNewerState(
+        const handled = await withFileLock(
+          WorkflowPaths.childRunStatePath(
             this._workspaceFolderPath,
             childAddress
-          )
-        )
-          return;
-        const state = await ChildRunStore.readState(
-          this._workspaceFolderPath,
-          childAddress
-        ).catch(() => undefined);
-        if (state) {
-          if (
-            JSON.stringify(state.runtime.tokenTotals) !==
-            JSON.stringify(tokenTotals)
-          ) {
-            await ChildRunStore.writeState(
+          ),
+          async () => {
+            if (
+              await ChildRunStore.hasNewerState(
+                this._workspaceFolderPath,
+                childAddress
+              )
+            )
+              return true;
+            const state = await ChildRunStore.readState(
               this._workspaceFolderPath,
-              childAddress,
-              { ...state, runtime: { ...state.runtime, tokenTotals } }
-            );
+              childAddress
+            ).catch(() => undefined);
+            if (!state) return false;
+            if (
+              JSON.stringify(state.runtime.tokenTotals) !==
+              JSON.stringify(tokenTotals)
+            ) {
+              await ChildRunStore.writeState(
+                this._workspaceFolderPath,
+                childAddress,
+                { ...state, runtime: { ...state.runtime, tokenTotals } },
+                { skipLock: true }
+              );
+            }
+            return true;
           }
-          return;
-        }
+        );
+        if (handled) return;
       }
       const runFilePath = WorkflowPaths.runAddressFilePath(
         this._workspaceFolderPath,

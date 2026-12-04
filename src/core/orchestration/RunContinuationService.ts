@@ -59,6 +59,7 @@ import {
 } from "../../types/DashboardConstants";
 import { withFileLock } from "../../utils/FileLockUtils";
 import { writeRunFileAtomic } from "./RunFileWriter";
+import { WorkingFileManager, withoutChildRunName } from "../WorkingFileManager";
 import {
   getEffectiveMaxStepsSource,
   resolveWorkflowMaxSteps,
@@ -675,6 +676,13 @@ export class RunContinuationService {
    * Atomically claim one run step for dispatch. The descriptor and run-file
    * locks use the same order as the MCP mutation transactions, so a claim and
    * an external edit/remove have one deterministic winner.
+   *
+   * A joined child's step is read from its join and its claim lands in its
+   * `run.json` (design §5.3), under the descriptor lock and then the child's
+   * own lock, the order `ChildDefinitionTransaction` takes them in (holding
+   * the descriptor also keeps a transaction from committing a new root in
+   * between). File children, and inline children below a file child, keep
+   * their own run file.
    */
   static async claimStepAtRun(
     workspaceRoot: string,
@@ -691,6 +699,11 @@ export class RunContinuationService {
       workspaceRoot,
       address.workflowKey
     );
+    const joined =
+      isChildRunAddress(address) &&
+      (await ChildRunStore.isJoined(workspaceRoot, address))
+        ? address
+        : undefined;
 
     return withFileLock(descriptorPath, async () => {
       // Read the descriptor under the same lock as the mutation paths. The
@@ -700,68 +713,27 @@ export class RunContinuationService {
         workspaceRoot,
         address.workflowKey
       );
+      // A joined child's lock is its copy's path until 17b, the lock the
+      // engine's own writes (and their `run.json` mirror) take.
       return withFileLock(runFilePath, async () => {
-        const source = await this.readRun(workspaceRoot, address);
-        const definitionRevision = source.definitionRevision ?? 1;
-        const topology = normalizeParallelGroupTopology({
-          steps: source.steps ?? [],
-          parallelGroups: source.parallelGroups,
-        });
-        const stepIndex = findStepIndexById(topology.steps, stepId);
-        if (stepIndex < 0) {
-          return {
-            status: STEP_CLAIM_OUTCOMES.MISSING,
-            workingFile: source,
-            definitionRevision,
-          };
+        const source = joined
+          ? await readJoinedForClaim(workspaceRoot, joined)
+          : await this.readRun(workspaceRoot, address);
+        const claim = claimStepIn(source, stepId, startedAt);
+        if (claim.status === STEP_CLAIM_OUTCOMES.CLAIMED) {
+          if (joined) {
+            // The queue's own child-state writer: the derived copy (until
+            // 17b) and its `run.json` mirror, under the lock held here.
+            await WorkingFileManager.writeWorkingFileAtomic(
+              runFilePath,
+              claim.workingFile,
+              { skipLock: true }
+            );
+          } else {
+            await writeRunFileAtomic(runFilePath, claim.workingFile);
+          }
         }
-
-        const step = topology.steps[stepIndex];
-        if (step._runtime?.completedAt !== undefined) {
-          return {
-            status: STEP_CLAIM_OUTCOMES.TERMINAL,
-            workingFile: source,
-            step,
-            stepIndex,
-            definitionRevision,
-          };
-        }
-        if (step._runtime?.startedAt !== undefined) {
-          return {
-            status: STEP_CLAIM_OUTCOMES.ALREADY_CLAIMED,
-            workingFile: source,
-            step,
-            stepIndex,
-            definitionRevision,
-          };
-        }
-
-        const claimedStep: WorkflowStep = {
-          ...step,
-          _runtime: {
-            ...step._runtime,
-            startedAt,
-            rewoundFailure: undefined,
-          },
-        };
-        const workingFile: WorkingFile = {
-          ...source,
-          // Claiming is runtime persistence. It must never create a new
-          // definition revision or invalidate the definition snapshot.
-          definitionRevision,
-          steps: topology.steps.map((candidate, index) =>
-            index === stepIndex ? claimedStep : candidate
-          ),
-          parallelGroups: topology.parallelGroups,
-        };
-        await writeRunFileAtomic(runFilePath, workingFile);
-        return {
-          status: STEP_CLAIM_OUTCOMES.CLAIMED,
-          workingFile,
-          step: claimedStep,
-          stepIndex,
-          definitionRevision,
-        };
+        return claim;
       });
     });
   }
@@ -1030,6 +1002,9 @@ export class RunContinuationService {
    * the one `ChildDefinitionTransaction` checks. Its derived copy can lag the
    * root (a root edit to another step, or a commit that failed after the root
    * write), and echoing the copy's revision would refuse every later change.
+   * An untrusted or orphaned join still answers here (its state is
+   * `run.json`'s); loading or claiming its steps is what refuses it, with
+   * the reason.
    */
   private static async readContinuationTarget(
     workspaceRoot: string,
@@ -1037,8 +1012,7 @@ export class RunContinuationService {
   ): Promise<WorkingFile> {
     if (isChildRunAddress(address)) {
       const joined = await ChildRunStore.readJoined(workspaceRoot, address);
-      if (joined && !joined.selfContained && joined.trusted)
-        return joined.workingFile;
+      if (!joined.selfContained) return joined.workingFile;
     }
     return this.readRun(workspaceRoot, address);
   }
@@ -2228,4 +2202,87 @@ export function transformFinalStep(
     assertStepHasRequiredContent(workingFile.finalStep);
   }
   return { workingFile, result: undefined };
+}
+
+/**
+ * A joined child's run for a step claim: the join of its root's wrapper and
+ * its `run.json`, never its derived copy. An untrusted child (a rejected
+ * launch record, a changed root, an orphan) is never dispatched.
+ */
+async function readJoinedForClaim(
+  workspaceRoot: string,
+  address: ChildRunAddress
+): Promise<WorkingFile> {
+  const joined = await ChildRunStore.readJoined(workspaceRoot, address);
+  if (!joined.trusted)
+    throw new Error(
+      `Cannot run child run ${formatChildRunSelector(address.child)}: ${joined.reason ?? "its definition is not trusted"}`
+    );
+  // A run file never holds `name` (a child's is its manifest's), so neither
+  // does the state its claim writes.
+  return withoutChildRunName(joined.workingFile);
+}
+
+/** The claim of `stepId` in `source`: the outcome, and the run it leaves. */
+function claimStepIn(
+  source: WorkingFile,
+  stepId: string,
+  startedAt: number
+): RunStepClaimResult & { workingFile: WorkingFile } {
+  const definitionRevision = source.definitionRevision ?? 1;
+  const topology = normalizeParallelGroupTopology({
+    steps: source.steps ?? [],
+    parallelGroups: source.parallelGroups,
+  });
+  const stepIndex = findStepIndexById(topology.steps, stepId);
+  if (stepIndex < 0) {
+    return {
+      status: STEP_CLAIM_OUTCOMES.MISSING,
+      workingFile: source,
+      definitionRevision,
+    };
+  }
+  const step = topology.steps[stepIndex];
+  if (step._runtime?.completedAt !== undefined) {
+    return {
+      status: STEP_CLAIM_OUTCOMES.TERMINAL,
+      workingFile: source,
+      step,
+      stepIndex,
+      definitionRevision,
+    };
+  }
+  if (step._runtime?.startedAt !== undefined) {
+    return {
+      status: STEP_CLAIM_OUTCOMES.ALREADY_CLAIMED,
+      workingFile: source,
+      step,
+      stepIndex,
+      definitionRevision,
+    };
+  }
+  const claimedStep: WorkflowStep = {
+    ...step,
+    _runtime: {
+      ...step._runtime,
+      startedAt,
+      rewoundFailure: undefined,
+    },
+  };
+  return {
+    status: STEP_CLAIM_OUTCOMES.CLAIMED,
+    workingFile: {
+      ...source,
+      // Claiming is runtime persistence. It must never create a new
+      // definition revision or invalidate the definition snapshot.
+      definitionRevision,
+      steps: topology.steps.map((candidate, index) =>
+        index === stepIndex ? claimedStep : candidate
+      ),
+      parallelGroups: topology.parallelGroups,
+    },
+    step: claimedStep,
+    stepIndex,
+    definitionRevision,
+  };
 }

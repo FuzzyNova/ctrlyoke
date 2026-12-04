@@ -39,7 +39,10 @@ import {
 } from "../../utils/RunDefinitionAnchor";
 import { hasStarted } from "../../utils/StepStatusDerivation";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
-import { joinChildRun } from "../ChildDefinitionBuilder";
+import {
+  buildChildDefinitionSnapshot,
+  joinChildRun,
+} from "../ChildDefinitionBuilder";
 import {
   inlineIdAllocator,
   withInlineIdentities,
@@ -54,10 +57,7 @@ import {
 import { inlineWorkflowIssues } from "../PromptFileParser";
 import { assertStartedStepPositionsPreserved } from "../StepIdentity";
 import { WorkingFileManager, withoutChildRunName } from "../WorkingFileManager";
-import {
-  buildDefinitionSnapshot,
-  stripViewOnlyWorkflowStepFields,
-} from "../WorkflowStepSanitizer";
+import { stripViewOnlyWorkflowStepFields } from "../WorkflowStepSanitizer";
 import { OutputHistoryManager } from "./OutputHistoryManager";
 import { childRunStateOf, readJsonIfPresent } from "./ChildRunStateFile";
 import { ChildRunStore, rebuildChildChain } from "./ChildRunStore";
@@ -598,14 +598,9 @@ async function commitChildTimeline(
     WorkflowPaths.runAddressManifestPath(stateRoot, address),
     {
       definitionRevision: timelineRevision,
-      definition: buildDefinitionSnapshot(
-        name ?? "",
-        file.steps ?? [],
-        undefined,
-        file.finalStep,
-        file.worktree,
-        file.parallelGroups
-      ),
+      // Keeps each step's stable id, so an orphan joins `run.json` onto the
+      // newest snapshot rather than losing its follow-ups (design §4.2).
+      definition: buildChildDefinitionSnapshot(name ?? "", file),
     }
   );
 }

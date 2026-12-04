@@ -510,10 +510,16 @@ suite("storage and runtime readers of a joined child (design §5.2)", () => {
     });
   });
 
-  test("a bundle with a joined child exports child-state.json, no definition, and imports it back", async () => {
+  test("a bundle with a joined child exports child-state.json, no definition, and imports it back with its follow-up", async () => {
     await writeRoot([wrapper()]);
+    // `c2` was appended after the launch: only the child's timeline snapshot
+    // (not its `initialDefinition`) records it.
     await writeJoined({
-      runtimeById: { c1: { startedAt: 3, completedAt: 4 } },
+      runtimeById: {
+        c1: { startedAt: 3, completedAt: 4 },
+        c2: { startedAt: 5, completedAt: 6 },
+      },
+      followUpStepIds: ["c2"],
       commands: ["child output"],
     });
     await writeChildRunFixture({
@@ -577,9 +583,11 @@ suite("storage and runtime readers of a joined child (design §5.2)", () => {
     // A settled root imports from its authored definition, which carries no
     // stable step ids (only a continuable run ships its raw run file), so the
     // imported child's wrapper cannot be found again: it reads as an orphan,
-    // from its manifest's `initialDefinition` joined with the restored state.
+    // from its newest id-bearing timeline snapshot joined with the restored
+    // state, so the follow-up keeps its step and runtime.
     const joined = await ChildRunStore.readJoined(target, importedAddress);
     assert.strictEqual(joined.orphaned, true);
+    assert.strictEqual(joined.trusted, false);
     assert.deepStrictEqual(
       joined.workingFile.steps?.map(
         (step) => (step as { prompt?: string }).prompt
@@ -587,6 +595,7 @@ suite("storage and runtime readers of a joined child (design §5.2)", () => {
       ["child one", "child two"]
     );
     assert.strictEqual(joined.workingFile.steps?.[0]._runtime?.completedAt, 4);
+    assert.strictEqual(joined.workingFile.steps?.[1]._runtime?.completedAt, 6);
     // A file child imports as its own file, as before.
     const fileAddress = WorkflowPaths.childAddressOf(importedRoot, FILE_CHILD);
     assert.ok(

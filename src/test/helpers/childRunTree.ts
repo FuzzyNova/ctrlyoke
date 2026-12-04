@@ -439,6 +439,13 @@ export interface JoinedChildFixture {
   commands?: readonly string[];
   /** Launch record fields besides `definitionInputs` (`parentScope`, ...). */
   launchExtra?: Partial<ChildRunLaunchContext>;
+  /**
+   * Body step ids appended after the launch: left out of the manifest's
+   * `initialDefinition`, and present in a revision-2 child definition snapshot
+   * committed to the timeline, as a follow-up through the transaction leaves
+   * them (design §5.5).
+   */
+  followUpStepIds?: readonly string[];
 }
 
 /**
@@ -502,10 +509,12 @@ export async function writeJoinedChildRunFixture(
   // beside is then removed, so the child holds only what 17b leaves.
   await writeTrustedRunFile(copyPath, file, { launchContext });
   await fs.rm(copyPath);
+  const followUps = new Set(fixture.followUpStepIds ?? []);
+  const timelineRevision = followUps.size > 0 ? 2 : 1;
   await ChildRunStore.writeState(
     stateRoot,
     childAddressOf({ workflowKey, runRef }, child) as ChildRunAddress,
-    splitChildRun(file, inputs.builtDefinitionHash)
+    splitChildRun(file, inputs.builtDefinitionHash, timelineRevision)
   );
   const recorder = new TimelineRecorder();
   const rootManifest = await recorder.readManifest(
@@ -518,9 +527,21 @@ export async function writeJoinedChildRunFixture(
     100,
     state,
     1,
-    buildChildDefinitionSnapshot("child", file),
+    buildChildDefinitionSnapshot("child", {
+      ...file,
+      steps: steps.filter(
+        (step) => !followUps.has(step._runtime?.stepId ?? "")
+      ),
+    }),
     launchContext
   );
+  if (followUps.size > 0)
+    await recorder.commitDefinitionRevisionIfNewer(
+      manifestPath,
+      timelineRevision,
+      buildChildDefinitionSnapshot("child", file),
+      140
+    );
   await recorder.appendEvents(
     manifestPath,
     (fixture.commands ?? []).map((cliCommand, index) => ({
@@ -598,4 +619,37 @@ export async function writeRootRunFixture(options: {
     { workflowName: "tree", steps }
   );
   return { runFilePath, manifestPath };
+}
+
+/**
+ * Orphans the joined children of root step `index` the way a stopped parent
+ * may (plan, "Round 15 deviations"): the wrapper becomes a file step with its
+ * runtime kept, through an anchored write, as an edit through ctrlyoke is.
+ */
+export async function orphanRootWrapper(
+  runFilePath: string,
+  index: number
+): Promise<void> {
+  const rootFile = JSON.parse(
+    await fs.readFile(runFilePath, "utf8")
+  ) as WorkingFile;
+  const steps = [...(rootFile.steps ?? [])];
+  steps[index] = {
+    type: "workflow",
+    workflow: "other.ctrlyoke.json",
+    _runtime: steps[index]._runtime,
+  } as WorkflowStep;
+  await writeTrustedRunFile(runFilePath, { ...rootFile, steps });
+}
+
+/**
+ * Edits a joined child's launch record in its manifest behind ctrlyoke's
+ * back, so it no longer matches the hash its anchor recorded (§3.4).
+ */
+export async function tamperJoinedLaunchRecord(
+  manifestPath: string
+): Promise<void> {
+  const manifest = JSON.parse(await fs.readFile(manifestPath, "utf8"));
+  manifest.launchContext.definitionInputs.displayName = "forged";
+  await fs.writeFile(manifestPath, JSON.stringify(manifest), "utf8");
 }

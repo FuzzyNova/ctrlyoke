@@ -28,6 +28,7 @@ import {
   TERMINAL_FAILURE_KINDS,
 } from "../utils/TerminalFailure";
 import { assertDefinitionRevision } from "./orchestration/RevisionPrecondition";
+import { buildChildDefinitionSnapshot } from "./ChildDefinitionBuilder";
 import {
   buildDefinitionSnapshot,
   buildEphemeralWorkflowStep,
@@ -7862,18 +7863,28 @@ export class WorkflowInstance
   /** Current definitionRevision + snapshot to commit before this revision's first output. */
   private getDefinitionRevisionContext(): DefinitionRevisionContext {
     const state = this.promptQueue.getState();
+    const workflowFile = this.promptQueue.getWorkflowFile();
     return {
       // A joined child's attempts record its own timeline revision (design
       // §5.5), not its root's definition revision.
       definitionRevision: this.promptQueue.getTimelineRevision(),
-      definition: buildDefinitionSnapshot(
-        state.workflowName ?? "",
-        state.steps,
-        undefined,
-        this.promptQueue.getWorkflowFile().finalStep,
-        this.promptQueue.getWorkflowFile().worktree,
-        state.parallelGroups
-      ),
+      // A joined child's snapshot keeps its step ids: an orphan joins its
+      // `run.json` runtime onto the newest one (design §4.2, §5.5).
+      definition: this.promptQueue.hasChildTimeline()
+        ? buildChildDefinitionSnapshot(state.workflowName ?? "", {
+            steps: state.steps,
+            parallelGroups: state.parallelGroups,
+            finalStep: workflowFile.finalStep,
+            worktree: workflowFile.worktree,
+          })
+        : buildDefinitionSnapshot(
+            state.workflowName ?? "",
+            state.steps,
+            undefined,
+            workflowFile.finalStep,
+            workflowFile.worktree,
+            state.parallelGroups
+          ),
     };
   }
 

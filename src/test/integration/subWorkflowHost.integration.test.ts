@@ -33,6 +33,8 @@ import {
 } from "../helpers/tempWorkspace";
 import {
   assertChildJoinMatchesLegacy,
+  assertNoDerivedCopy,
+  orphanRootWrapper,
   writeChildRunFixture,
 } from "../helpers/childRunTree";
 import { PromptQueue } from "../../core/PromptQueue";
@@ -6179,6 +6181,70 @@ suite("Sub-workflow host end to end", () => {
       );
     } finally {
       TimelineRecorder.prototype.readManifest = original;
+      await disposeAll(instances, workspace);
+    }
+  });
+
+  test("a joined child with no derived copy claims and runs its follow-up, and keeps it once orphaned", async () => {
+    shadowCheckExemption = "the test deletes the derived copy (17b)";
+    const workspace = makeTempDir("ctrlyoke-no-copy-follow-up-");
+    const { createInstance, instances } = makeInstanceFactory(workspace);
+    try {
+      const { address } = await runInlineChildToCompletion(
+        workspace,
+        createInstance,
+        instances
+      );
+      const copyPath = WorkflowPaths.runAddressFilePath(workspace, address);
+      const appended = await RunContinuationService.appendStepsToRun(
+        workspace,
+        ownExecutionOf(address),
+        [{ type: "script", script: touchScript("follow-up-done.txt") }],
+        (await ChildRunStore.readJoined(workspace, address)).rootRevision,
+        100
+      );
+      await fs.rm(copyPath);
+
+      const direct = createInstance();
+      instances.push(direct);
+      await direct.continueChildRunDirectly(
+        address,
+        appended.definitionRevision
+      );
+      assert.strictEqual(
+        direct.promptQueue.getState().status,
+        EXECUTION_STATES.COMPLETED,
+        JSON.stringify(direct.promptQueue.getState().results)
+      );
+      await fs.access(path.join(workspace, "follow-up-done.txt"));
+      const ran = await ChildRunStore.readJoined(workspace, address);
+      assert.strictEqual(ran.workingFile.steps?.length, 2);
+      const followUpRuntime = ran.workingFile.steps?.[1]._runtime;
+      assert.strictEqual(
+        followUpRuntime?.terminalStatus,
+        PROMPT_TERMINAL_STATUS.COMPLETED
+      );
+
+      // Replacing the wrapper orphans the child; it reads its latest
+      // id-bearing snapshot, so the follow-up keeps its runtime.
+      await orphanRootWrapper(
+        WorkflowPaths.runAddressFilePath(workspace, rootOf(address)),
+        0
+      );
+      await fs.rm(copyPath, { force: true });
+      const orphaned = await ChildRunStore.readJoined(workspace, address);
+      assert.strictEqual(orphaned.orphaned, true);
+      assert.strictEqual(orphaned.trusted, false);
+      assert.deepStrictEqual(
+        scriptsOf(orphaned.workingFile.steps),
+        scriptsOf(ran.workingFile.steps)
+      );
+      assert.strictEqual(
+        orphaned.workingFile.steps?.[1]._runtime?.completedAt,
+        followUpRuntime?.completedAt
+      );
+      await assertNoDerivedCopy(path.dirname(copyPath));
+    } finally {
       await disposeAll(instances, workspace);
     }
   });

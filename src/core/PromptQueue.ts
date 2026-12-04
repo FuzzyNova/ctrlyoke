@@ -2937,6 +2937,11 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
     return this.childTimelineRevision ?? this.state.definitionRevision;
   }
 
+  /** Whether this queue runs a joined child, whose timeline is its own (§5.5). */
+  public hasChildTimeline(): boolean {
+    return this.childTimelineRevision !== undefined;
+  }
+
   /**
    * Read working file
    * @param workingFilePath Path to working file

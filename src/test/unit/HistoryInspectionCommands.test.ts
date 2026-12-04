@@ -2,6 +2,8 @@ import { writeTrustedRunFile } from "../helpers/trustedRunFile";
 import {
   assertNoDerivedCopy,
   inlineWrapperStep,
+  orphanRootWrapper,
+  tamperJoinedLaunchRecord,
   writeJoinedChildRunFixture,
   writeRootRunFixture,
 } from "../helpers/childRunTree";
@@ -753,6 +755,89 @@ suite("CLI history inspection command handlers", () => {
       await fs.rm(root, { recursive: true, force: true });
     }
   });
+  for (const variant of [
+    {
+      name: "with a tampered launch record",
+      spoil: (paths: { manifestPath: string }) =>
+        tamperJoinedLaunchRecord(paths.manifestPath),
+    },
+    {
+      name: "orphaned after a follow-up was appended",
+      spoil: (paths: { runFilePath: string }) =>
+        orphanRootWrapper(paths.runFilePath, 0),
+    },
+  ]) {
+    test(`history steps and show --child read a joined child ${variant.name}, with no workflow file of its own`, async () => {
+      const root = await fs.mkdtemp(
+        path.join(os.tmpdir(), "ctrlyoke-history-untrusted-")
+      );
+      const originalHome = process.env.CTRLYOKE_HOME;
+      process.env.CTRLYOKE_HOME = path.join(root, "state-home");
+      const key = "release" as WorkflowKey;
+      const runRef = "run-2026-09-20T12-00-00-000Z" as RunRef;
+      try {
+        const wrapper = inlineWrapperStep(
+          "p1",
+          [
+            { stepId: "c1", prompt: "joined child one" },
+            { stepId: "c2", prompt: "joined child follow-up" },
+          ],
+          { startedAt: 1, completedAt: 2, childRun: { attempt: 1 } }
+        );
+        await writeRootRunFixture({
+          stateRoot: root,
+          workflowKey: key,
+          runRef,
+          steps: [wrapper],
+        });
+        const { dir, manifestPath } = await writeJoinedChildRunFixture({
+          stateRoot: root,
+          workflowKey: key,
+          runRef,
+          child: [{ segment: childSegmentOfInlineSegment("p1"), attempt: 1 }],
+          wrapper,
+          runtimeById: {
+            c1: { startedAt: 3, completedAt: 4 },
+            c2: { startedAt: 5, completedAt: 6 },
+          },
+          followUpStepIds: ["c2"],
+        });
+        await variant.spoil({
+          runFilePath: WorkflowPaths.runFilePath(root, key, runRef),
+          manifestPath,
+        });
+        const deps = dependencies(
+          new TestLineageRepository([key], new Map(), new Map()),
+          historyManagerForShow(key),
+          new TestRunOutputResolver([]),
+          undefined,
+          root
+        );
+        const steps = new TestIo();
+        await stepsHistoryCommand(
+          { workflow: key, run: "3", child: "p1", json: true },
+          steps,
+          deps
+        );
+        assert.strictEqual(JSON.parse(steps.output[0]).child, "p1");
+        assert.ok(steps.output.join("\n").includes("joined child follow-up"));
+        // Index 1 is the follow-up, which the launch snapshot does not have:
+        // `show` validates it against the definition it read for the child.
+        const show = new TestIo();
+        await showHistoryCommand(
+          { workflow: key, run: "3", child: "p1", step: "1", json: true },
+          show,
+          deps
+        );
+        assert.strictEqual(JSON.parse(show.output[0]).child, "p1");
+        await assertNoDerivedCopy(dir);
+      } finally {
+        if (originalHome === undefined) delete process.env.CTRLYOKE_HOME;
+        else process.env.CTRLYOKE_HOME = originalHome;
+        await fs.rm(root, { recursive: true, force: true });
+      }
+    });
+  }
   test("shares character paging behavior and surrogate-safe cursors", () => {
     const paging = parseOutputTextPaging({ limit: 3 }, 1)!;
     assert.deepStrictEqual(pageOutputText("AB😀CD", paging), {

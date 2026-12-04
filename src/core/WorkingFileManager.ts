@@ -80,7 +80,6 @@ import {
   RunDefinitionChangedError,
 } from "../utils/RunDefinitionAnchor";
 import { invalidateRunSummaryFor } from "./orchestration/RunSummaryCache";
-import { stripLegacyWorkingFileLineageMetadata } from "../utils/WorkingFileMetadata";
 import * as WorkflowPaths from "../utils/WorkflowPaths";
 import {
   assertBulkWorkflowStepUpdateAllowed,
@@ -113,6 +112,10 @@ import {
   writeChildRunStateFile,
 } from "./orchestration/ChildRunStateFile";
 import { ChildRunStore } from "./orchestration/ChildRunStore";
+import {
+  normalizeParsedWorkingFile,
+  readWorkingFileFromDisk,
+} from "./orchestration/RunFileReader";
 import { buildChildDefinitionSnapshot } from "./ChildDefinitionBuilder";
 import { readRunLaunchContext } from "./orchestration/RunLaunchContextReader";
 import {
@@ -428,40 +431,6 @@ function applyPropertyValues(
     }
   }
   return appliedKeys;
-}
-
-/**
- * Read a working file straight off disk. Free function (rather than an instance method)
- * so `WorkingFileManager.seedNewRun` can read an arbitrary run's file — one that may not
- * be the one currently loaded into any live queue — without needing an `IWorkingFileQueueAccess`.
- */
-async function readWorkingFileFromDisk(
-  workingFilePath: string
-): Promise<WorkingFile> {
-  try {
-    const content = await fs.readFile(workingFilePath, "utf-8");
-    return normalizeParsedWorkingFile(
-      JSON.parse(content) as WorkingFile,
-      workingFilePath
-    );
-  } catch (error) {
-    if (isNewerSchemaError(error)) throw error;
-    throw new Error(`Failed to read working file: ${getErrorMessage(error)}`);
-  }
-}
-
-/** The in-memory shape of a working file parsed from disk. */
-function normalizeParsedWorkingFile(
-  parsed: WorkingFile,
-  workingFilePath: string
-): WorkingFile {
-  assertWritableSchema(
-    PERSISTED_STORES.WORKFLOW_DEFINITION,
-    parsed,
-    `${workingFilePath.split(/[\\/]/).pop()} (JSON)`
-  );
-  const workingFile = stripLegacyWorkingFileLineageMetadata(parsed);
-  return stripTimelineDuplicatedWorkingFileOutput(workingFile);
 }
 
 type WorkingFileWriteOptions = {

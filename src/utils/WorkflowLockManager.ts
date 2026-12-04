@@ -26,6 +26,7 @@ import {
 import { childPathKey, safeChildPathKey } from "./ChildRunSelector";
 import type { ChildRunAddress, ChildRunPath } from "../types/SubWorkflowTypes";
 import { withFileLock } from "./FileLockUtils";
+import { ChildRunStore } from "../core/orchestration/ChildRunStore";
 import {
   WORKFLOW_CRITICAL_RENAME_BUDGET_MS,
   writeFileAtomic,
@@ -127,15 +128,12 @@ async function stopInterruptedChildRuns(
       );
       try {
         // A joined child's state lives in its `run.json` (design §5.2); only
-        // a child with none holds its own run file. Loaded lazily:
-        // `ChildRunStore` reaches this module through `WorkingFileManager`.
+        // a child with none holds its own run file.
         const joined = await fs.promises.access(childStatePath).then(
           () => true,
           () => false
         );
         if (joined) {
-          const { ChildRunStore } =
-            await import("../core/orchestration/ChildRunStore.js");
           if (
             await ChildRunStore.settleInterruptedState(
               workspaceRoot,
