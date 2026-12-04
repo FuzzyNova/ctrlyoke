@@ -1094,12 +1094,54 @@
           "$ref": "#/$defs/stepOnFail",
           "description": "What to do when the child run fails or cannot start. 'stopWorkflow' fails this step and stops the parent; 'continue' records the failure on the step and advances. A stopped child always stops the parent."
         },
+        "resolvedWorkflow": {
+          "$ref": "#/$defs/resolvedWorkflowSnapshot",
+          "description": "Written by ctrlyoke in run files only, never authored: the definition of the file named by a string `workflow`, as this run read it. Authored files, MCP tool arguments and queued workflows that carry it are rejected. Not substituted: This structural field or identity value stays as authored."
+        },
         "_runtime": {
           "$ref": "#/$defs/subWorkflowRuntimeMetadata",
           "description": "Per-step runtime linkage to the child run (added automatically during execution). Not substituted: This structural field or identity value stays as authored."
         }
       },
       "required": ["type", "workflow"]
+    },
+    "resolvedWorkflowSnapshot": {
+      "type": "object",
+      "description": "The definition of a workflow file as its parent run read it. Written by ctrlyoke in run files only.",
+      "properties": {
+        "definition": {
+          "$ref": "#/$defs/resolvedWorkflowDefinition"
+        },
+        "sourcePath": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The absolute path the launch read."
+        },
+        "sourceHash": {
+          "type": "string",
+          "minLength": 1,
+          "description": "SHA-256 (hex) of the bytes read."
+        },
+        "loadedAt": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "When the file was read (epoch milliseconds)."
+        }
+      },
+      "required": ["definition", "sourcePath", "sourceHash", "loadedAt"],
+      "additionalProperties": false
+    },
+    "resolvedWorkflowDefinition": {
+      "type": "object",
+      "description": "A workflow file's definition in queue form (an authored queue with an optional final step, plus the file's trusted external roots), as recorded in a run file. Written by ctrlyoke in run files only. The schema deliberately does not recurse into it: the workflow parser validates its content as a workflow of its own, with the rules of a file root.",
+      "anyOf": [
+        {
+          "required": ["steps"]
+        },
+        {
+          "required": ["finalStep"]
+        }
+      ]
     },
     "childRunRecord": {
       "type": "object",

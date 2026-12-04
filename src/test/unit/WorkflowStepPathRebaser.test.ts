@@ -377,4 +377,39 @@ suite("WorkflowStepPathRebaser", () => {
       ]);
     });
   });
+
+  test("never rebases the paths inside a file wrapper's resolvedWorkflow snapshot", async () => {
+    const snapshot = {
+      definition: { steps: [{ prompt: "Read @./data.txt and @../root.ts" }] },
+      sourcePath: "/elsewhere/child.ctrlyoke.yaml",
+      sourceHash: "a".repeat(64),
+      loadedAt: 1,
+    };
+    const wrapper = {
+      type: STEP_TYPES.WORKFLOW,
+      workflow: "./child.ctrlyoke.yaml",
+      resolvedWorkflow: snapshot,
+    } as WorkflowStep;
+    const [rebasedStep] = await rebaseWorkflowStepPaths(
+      [wrapper],
+      sourcePath,
+      workspaceRoot
+    );
+    assert.deepStrictEqual(
+      (rebasedStep as { resolvedWorkflow?: unknown }).resolvedWorkflow,
+      snapshot
+    );
+    const nested = await rebaseInlineDefinitionPaths(
+      {
+        steps: [wrapper],
+      } as unknown as AuthoredInlineWorkflowDefinition,
+      sourcePath,
+      workspaceRoot,
+      { targetBaseDir: null }
+    );
+    assert.deepStrictEqual(
+      (nested.definition as any).steps[0].resolvedWorkflow,
+      snapshot
+    );
+  });
 });

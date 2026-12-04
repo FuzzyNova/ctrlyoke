@@ -106,6 +106,7 @@ import {
   stripStepRuntime,
   stripViewOnlyWorkflowStepFields,
 } from "../WorkflowStepSanitizer";
+import { carryResolvedWorkflow } from "../ResolvedWorkflowSnapshot";
 import {
   assertStartedStepPositionsPreserved,
   assertStepMutable,
@@ -1899,12 +1900,18 @@ export function transformEdit(
       "replace" in change ? change.replace : (change.updates as WorkflowStep),
     ])[0]
   );
+  // The merge keeps the recorded `resolvedWorkflow` of a same-kind edit even
+  // when the path changed; the carry drops it then, and never takes one from
+  // the client (`stripStepRuntime` already removed any it supplied).
   const mergedStep = carryQueueSlotRuntime(
     topology.steps[index],
-    mergeWorkflowStepUpdate(
+    carryResolvedWorkflow(
       topology.steps[index],
-      incomingStep,
-      change.clearProperties
+      mergeWorkflowStepUpdate(
+        topology.steps[index],
+        incomingStep,
+        change.clearProperties
+      )
     )
   );
   assertStepHasRequiredContent(mergedStep);

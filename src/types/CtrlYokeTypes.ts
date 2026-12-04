@@ -1448,7 +1448,27 @@ export interface SubWorkflowStep extends StepDisplayProperties {
   type: typeof STEP_TYPES.WORKFLOW;
   workflow: string | AuthoredInlineWorkflowDefinition;
   onFail?: ScriptStepAction;
+  /**
+   * Run files only: the snapshot of the file `workflow` names (never on an
+   * inline wrapper). Written by ctrlyoke; authored input is refused.
+   */
+  resolvedWorkflow?: ResolvedWorkflowSnapshot;
   _runtime?: SubWorkflowRuntimeMetadata;
+}
+
+/** A file child's definition as its parent run recorded it (run files only). */
+export interface ResolvedWorkflowSnapshot {
+  /**
+   * The file's definition in the inline-body (queue) shape, with stable inline
+   * ids at every depth and the file-only root keys.
+   */
+  readonly definition: ResolvedWorkflowDefinition;
+  /** The absolute path the launch read. */
+  readonly sourcePath: string;
+  /** sha256 (hex) of the bytes read. */
+  readonly sourceHash: string;
+  /** When the file was read (epoch ms). */
+  readonly loadedAt: number;
 }
 
 /** A single prompt or script step authored inline as a child workflow. */
@@ -1487,6 +1507,11 @@ export type MultiStepInlineDefinition = Omit<
         finalStep: WorkflowStep;
       }
   );
+
+/** An authored queue definition plus the root keys a file keeps and an inline body may not. */
+export type ResolvedWorkflowDefinition = MultiStepInlineDefinition & {
+  readonly trustedExternalRoots?: string[] | null;
+};
 
 export type AuthoredInlineWorkflowDefinition =
   | SingleStepInlineDefinition

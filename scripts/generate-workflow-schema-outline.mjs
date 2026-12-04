@@ -32,6 +32,8 @@ const RUNTIME_ONLY_KEYS = new Set([
   "startedAt",
   "definitionRevision",
   "parallelGroups",
+  // The recorded snapshot of a file child (run files only).
+  "resolvedWorkflow",
 ]);
 
 /**

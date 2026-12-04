@@ -607,6 +607,35 @@ Child attempt number.
 
 Resolved child workflow path.
 
+### `definition` {#step-runtime-definition}
+
+- **Type:** [Step runtime](#step-runtime)
+- **Required:** yes
+
+### `sourcePath` {#step-runtime-sourcepath}
+
+- **Type:** `string`
+- **Required:** yes
+- **Constraints:** at least 1 character(s)
+
+The absolute path the launch read.
+
+### `sourceHash` {#step-runtime-sourcehash}
+
+- **Type:** `string`
+- **Required:** yes
+- **Constraints:** at least 1 character(s)
+
+SHA-256 (hex) of the bytes read.
+
+### `loadedAt` {#step-runtime-loadedat}
+
+- **Type:** `integer`
+- **Required:** yes
+- **Constraints:** minimum 0
+
+When the file was read (epoch milliseconds).
+
 ## Parallel group topology {#parallel-group-topology}
 
 Normalized working-file topology for one authored parallel group.

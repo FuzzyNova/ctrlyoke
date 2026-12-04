@@ -5963,6 +5963,10 @@ export const PROMPT_PROPERTIES = {
   // Script step properties
   SCRIPT: "script",
   WORKFLOW_REF: "workflow",
+  /** Run-file-only snapshot of the file a `workflow` string names. */
+  RESOLVED_WORKFLOW: "resolvedWorkflow",
+  /** The definition inside a `resolvedWorkflow` snapshot. */
+  SNAPSHOT_DEFINITION: "definition",
   ENV: "env",
   TIMEOUT: "timeoutSec",
   COMPARE_SOURCE: "compareSource",
@@ -6086,6 +6090,19 @@ export const SCRIPT_STEP_COPY_FIELDS = [
   PROMPT_PROPERTIES.ON_PASS,
   PROMPT_PROPERTIES.ON_FAIL,
 ] as const;
+
+/**
+ * Whether the file a recorded `resolvedWorkflow` snapshot was read from still
+ * matches it: unchanged, changed since, or no longer there.
+ */
+export const RESOLVED_WORKFLOW_SOURCE_STATES = {
+  UNCHANGED: "UNCHANGED",
+  CHANGED: "CHANGED",
+  MISSING: "MISSING",
+} as const;
+
+export type ResolvedWorkflowSourceState =
+  (typeof RESOLVED_WORKFLOW_SOURCE_STATES)[keyof typeof RESOLVED_WORKFLOW_SOURCE_STATES];
 
 /** Sub-workflow step fields copied from authored workflow files into normalized steps. */
 export const SUB_WORKFLOW_STEP_COPY_FIELDS = [
@@ -7989,6 +8006,10 @@ export const INLINE_WORKFLOW_FORBIDDEN_KEY_MESSAGES = {
   RUNTIME: "Inline workflow definitions cannot contain run metadata",
   FILE_LEVEL:
     "Inline workflow definitions cannot declare file-level, trust or run-bookkeeping keys",
+  RESOLVED_WORKFLOW:
+    "resolvedWorkflow is written by ctrlyoke in run files only",
+  RESOLVED_WORKFLOW_ON_INLINE:
+    "resolvedWorkflow belongs only on a step whose workflow is a file path",
 } as const;
 
 export const INLINE_WORKFLOW_TEMPLATE_HARNESS_ERROR =

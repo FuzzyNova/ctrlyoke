@@ -217,19 +217,38 @@ export function applyInlineIdentities<
   return copy;
 }
 
-/** Recurse into the inline body of a workflow step, keeping the step when nothing changed. */
+/**
+ * Recurse into the inline body of a workflow step, or into the snapshot of a
+ * file wrapper (its own id namespace), keeping the step when nothing changed.
+ */
 function fillNested(step: Obj, deep: boolean): Obj {
   const body = step[PROMPT_PROPERTIES.WORKFLOW_REF];
-  if (
-    !deep ||
-    step[PROMPT_PROPERTIES.STEP_TYPE] !== STEP_TYPES.WORKFLOW ||
-    !isRecord(body)
-  )
+  if (!deep || step[PROMPT_PROPERTIES.STEP_TYPE] !== STEP_TYPES.WORKFLOW)
     return step;
+  if (typeof body === "string") return fillSnapshot(step);
+  if (!isRecord(body)) return step;
   const filled = fillDefinition(body, deep);
   return filled === body
     ? step
     : { ...step, [PROMPT_PROPERTIES.WORKFLOW_REF]: filled };
+}
+
+/** A file wrapper with ids filled inside its `resolvedWorkflow.definition`. */
+function fillSnapshot(step: Obj): Obj {
+  const snapshot = step[PROMPT_PROPERTIES.RESOLVED_WORKFLOW];
+  if (!isRecord(snapshot)) return step;
+  const definition = snapshot[PROMPT_PROPERTIES.SNAPSHOT_DEFINITION];
+  if (!isRecord(definition)) return step;
+  const filled = fillDefinition(definition, true);
+  return filled === definition
+    ? step
+    : {
+        ...step,
+        [PROMPT_PROPERTIES.RESOLVED_WORKFLOW]: {
+          ...snapshot,
+          [PROMPT_PROPERTIES.SNAPSHOT_DEFINITION]: filled,
+        },
+      };
 }
 
 function fillStep(step: unknown, mint: () => string, deep: boolean): unknown {

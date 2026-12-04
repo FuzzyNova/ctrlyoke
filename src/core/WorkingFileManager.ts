@@ -91,6 +91,7 @@ import {
   stripTimelineDuplicatedWorkingFileOutput,
   stripViewOnlyWorkflowStepFields,
 } from "./WorkflowStepSanitizer";
+import { carryResolvedWorkflow } from "./ResolvedWorkflowSnapshot";
 import { WorkflowLineageRepository } from "./orchestration/WorkflowLineageRepository";
 import {
   assertEditableDuringExecution,
@@ -280,27 +281,32 @@ export function transformUndoRedo(
   );
   const nextSteps = identifiedSteps.map((newStep, index) => {
     const persistableStep = stripViewOnlyWorkflowStepFields(newStep);
-    const hasExecutionRuntime = Object.keys(
-      persistableStep._runtime ?? {}
-    ).some((key) => key !== "stepId");
-    if (hasExecutionRuntime) {
-      return persistableStep;
-    }
     const stepId = persistableStep._runtime?.stepId;
     const existing =
       (stepId === undefined
         ? undefined
         : findStepById(existingTopology.steps, stepId)) ??
       (stepId === undefined ? existingTopology.steps[index] : undefined);
-    return existing?._runtime
-      ? {
-          ...persistableStep,
-          _runtime: {
-            ...existing._runtime,
-            ...(stepId === undefined ? {} : { stepId }),
-          },
-        }
-      : persistableStep;
+    const hasExecutionRuntime = Object.keys(
+      persistableStep._runtime ?? {}
+    ).some((key) => key !== "stepId");
+    // A snapshot is never taken from the restored step: the recorded one
+    // stays while the step names the same file.
+    if (hasExecutionRuntime) {
+      return carryResolvedWorkflow(existing, persistableStep);
+    }
+    return carryResolvedWorkflow(
+      existing,
+      existing?._runtime
+        ? {
+            ...persistableStep,
+            _runtime: {
+              ...existing._runtime,
+              ...(stepId === undefined ? {} : { stepId }),
+            },
+          }
+        : persistableStep
+    );
   });
   return {
     workingFile: {

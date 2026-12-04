@@ -4789,6 +4789,68 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     }
   });
 
+  test("append_step and edit_step never take a resolvedWorkflow", async () => {
+    const server = await setup();
+    const { run, ownerToken } = await prepareActiveRun(
+      "lane-resolved-workflow"
+    );
+    try {
+      await addLanePresets(run);
+      const snapshot = {
+        definition: { steps: [{ prompt: "x" }] },
+        sourcePath: "/work/child.ctrlyoke.yaml",
+        sourceHash: "a".repeat(64),
+        loadedAt: 1,
+      };
+      // The tool input is closed, so an agent cannot supply one.
+      await assert.rejects(
+        server.invokeTool(MCP_APPEND_STEP_TOOL_NAME, {
+          position: "end",
+          steps: [
+            {
+              prompt: "x",
+              worktree: { use: "lane" },
+              resolvedWorkflow: snapshot,
+            },
+          ],
+        }),
+        /append_step\.steps\[0\]/
+      );
+      await assert.rejects(
+        server.invokeTool(MCP_EDIT_STEP_TOOL_NAME, {
+          index: 2,
+          updates: { prompt: "x", resolvedWorkflow: snapshot },
+        }),
+        /edit_step/
+      );
+      // A wrapper that already carries one is refused (it is not a lane's shape),
+      // not laundered into an edit.
+      const workingFile = JSON.parse(
+        await fs.readFile(run.runFilePath, "utf8")
+      ) as WorkingFile;
+      workingFile.steps![2] = {
+        type: STEP_TYPES.WORKFLOW,
+        workflow: {
+          prompt: "lane",
+          worktree: { mode: "managed", merge: true },
+        },
+        resolvedWorkflow: snapshot,
+      } as unknown as WorkflowStep;
+      await writeTrustedRunFile(run.runFilePath, workingFile);
+      const before = await fs.readFile(run.runFilePath, "utf8");
+      await assert.rejects(
+        server.invokeTool(MCP_EDIT_STEP_TOOL_NAME, {
+          index: 2,
+          updates: { prompt: "rewritten" },
+        }),
+        /without a lane's shape/
+      );
+      assert.strictEqual(await fs.readFile(run.runFilePath, "utf8"), before);
+    } finally {
+      await releaseActiveRun(run, ownerToken);
+    }
+  });
+
   test("append_step warns about ungated flat and parallel lanes, and not when they are gated", async () => {
     const server = await setup();
     await createLaneRun("ungated-lanes");

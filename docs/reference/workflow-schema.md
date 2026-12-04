@@ -688,6 +688,12 @@ Accepted forms:
 - `"continue" | "stopWorkflow"` — What to do when the step fails. 'continue': log a warning and advance the queue. 'stopWorkflow': halt execution (default).
 - `string` matching `^\{\{\w+\}\}$` — A whole-value workflow variable placeholder. See https://ctrlyoke.dev/docs/workflows/variables#where-substituted.
 
+### `resolvedWorkflow` {#sub-workflow-step-resolvedworkflow}
+
+- **Type:** [Step runtime](/reference/run-files#step-runtime)
+
+Written by ctrlyoke in run files only, never authored: the definition of the file named by a string `workflow`, as this run read it. Authored files, MCP tool arguments and queued workflows that carry it are rejected. Not substituted: This structural field or identity value stays as authored.
+
 ### `_runtime` {#sub-workflow-step-runtime}
 
 - **Type:** [Step runtime](/reference/run-files#step-runtime)

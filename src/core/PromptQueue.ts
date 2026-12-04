@@ -1,5 +1,6 @@
 import { extractWorkflowName } from "../utils/WorkflowName";
 import { cliVarNamesOf, getWorkflowStepText } from "../types/CtrlYokeTypes";
+import { carryResolvedWorkflow } from "./ResolvedWorkflowSnapshot";
 import { TypedEmitter } from "../utils/TypedEmitter";
 import { isDeepStrictEqual } from "util";
 import { isUnlimited } from "../utils/LimitUtils";
@@ -3235,10 +3236,12 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
           parallelGroups: this.state.parallelGroups,
         },
         index,
-        {
+        // A client never supplies a `resolvedWorkflow`; the recorded one stays
+        // while the step names the same file.
+        carryResolvedWorkflow(this.state.steps[index], {
           ...this.state.steps[index],
           ...updates,
-        } as WorkflowStep
+        } as WorkflowStep)
       );
       assertStartedStepPositionsPreserved(
         this.state.steps,
@@ -3417,10 +3420,11 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
     this.assertPendingRewindSuffixIndex(index, "replace");
     this.assertEditableDuringExecution(index, "replace");
     const existingStepId = this.state.steps[index]._runtime?.stepId;
+    const carried = carryResolvedWorkflow(this.state.steps[index], step);
     const replacement: WorkflowStep =
       existingStepId === undefined
-        ? step
-        : { ...step, _runtime: { stepId: existingStepId } };
+        ? carried
+        : { ...carried, _runtime: { stepId: existingStepId } };
     const nextTopology = replaceParallelGroupStep(
       {
         steps: this.state.steps,

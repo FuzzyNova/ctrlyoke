@@ -41,6 +41,7 @@ import {
   stripViewOnlyWorkflowStepFields,
 } from "./WorkflowStepSanitizer";
 import { replaceInlineWrapper } from "./InlineProjection";
+import { carryResolvedWorkflow } from "./ResolvedWorkflowSnapshot";
 import { isRecord } from "../utils/JsonTypeGuards";
 import { assertStepMutable, positionalStepIds } from "./StepIdentity";
 import {
@@ -4686,21 +4687,39 @@ export class WorkflowOrchestrator
           getErrorMessage(error)
         );
       }
+      // What the client sent must be authored content: no run metadata and no
+      // snapshot of its own (a `newWrapper` was checked by its caller).
+      const suppliedForbidden = newWrapper
+        ? []
+        : inlineForbiddenKeyIssues({
+            type: STEP_TYPES.WORKFLOW,
+            workflow: commit.authored,
+          });
       let replacement: SubWorkflowStep;
       try {
         replacement =
           (newWrapper
             ? { ...newWrapper, _runtime: existing._runtime }
             : undefined) ??
+          // Ids are kept so the siblings' stable ids (and the recorded
+          // snapshots reached through them) survive the round trip.
           replaceInlineWrapper(
             existing as SubWorkflowStep,
             deeper,
-            commit.authored
+            commit.authored,
+            { keepIdentities: true }
           );
       } catch {
         throw inlineWrapperLost(segment);
       }
-      const forbidden = inlineForbiddenKeyIssues(replacement);
+      // A snapshot is never taken from the client; the recorded one is carried
+      // by stable id, and dropped when a wrapper's file changed.
+      replacement = carryResolvedWorkflow(existing, replacement);
+      const forbidden = [
+        ...suppliedForbidden,
+        // The result is run content: stable ids and file snapshots are legal.
+        ...inlineForbiddenKeyIssues(replacement, "", false, true),
+      ];
       if (forbidden.length > 0) {
         throw new InlineProjectionCommitError(
           INLINE_PROJECTION_COMMIT_FAILURE_REASONS.WRITE_FAILED,

@@ -1,0 +1,847 @@
+import * as assert from "assert";
+import * as fs from "fs/promises";
+import * as path from "path";
+import { setup, suite, teardown, test } from "mocha";
+import {
+  carryResolvedWorkflow,
+  carryResolvedWorkflows,
+  snapshotDefinitionOf,
+} from "../../core/ResolvedWorkflowSnapshot";
+import {
+  buildAuthoredWorkflow,
+  buildDefinitionSnapshot,
+  stripStepRuntime,
+} from "../../core/WorkflowStepSanitizer";
+import {
+  toAuthoredInlineDefinition,
+  projectInlineDefinition,
+} from "../../core/InlineProjection";
+import {
+  inlineForbiddenKeyIssues,
+  inlineWorkflowIssues,
+  PromptFileParser,
+} from "../../core/PromptFileParser";
+import { PromptQueue } from "../../core/PromptQueue";
+import { transformEdit } from "../../core/orchestration/RunContinuationService";
+import { transformUndoRedo } from "../../core/WorkingFileManager";
+import { withInlineIdentities } from "../../core/InlineIdentity";
+import { WorkingFileManager } from "../../core/WorkingFileManager";
+import type {
+  AuthoredInlineWorkflowDefinition,
+  PromptFile,
+  SubWorkflowStep,
+  WorkflowStep,
+  WorkingFile,
+} from "../../types/CtrlYokeTypes";
+import {
+  CTRLYOKE_FILE_KINDS,
+  INLINE_WORKFLOW_FORBIDDEN_KEY_MESSAGES,
+  RUN_DEFINITION_INTEGRITY,
+  STEP_TYPES,
+} from "../../types/DashboardConstants";
+import {
+  INLINE_BOUNDARY_KINDS,
+  stripInlineDefinitionRuntime,
+  stripRunOnlyStepContent,
+  visitInlineDefinitionBoundaries,
+  type InlineBoundary,
+} from "../../utils/InlineWorkflowDefinitionWalker";
+import { verifyRunDefinitionFile } from "../../utils/RunDefinitionAnchor";
+import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
+import { createRunParent } from "../helpers/inlineProjectionHarness";
+import { writeTrustedRunFile } from "../helpers/trustedRunFile";
+
+const SNAPSHOT_PATH = "/work/flows/child.ctrlyoke.yaml";
+
+/** A recorded snapshot of `child.ctrlyoke.yaml` with one prompt and one nested file wrapper. */
+function snapshot(
+  extra: Record<string, unknown> = {}
+): Record<string, unknown> {
+  return {
+    definition: {
+      name: "child",
+      trustedExternalRoots: ["/opt/shared"],
+      steps: [
+        { prompt: "inside", _runtime: { stepId: "p1" } },
+        {
+          type: "workflow",
+          workflow: "grandchild.ctrlyoke.yaml",
+          resolvedWorkflow: {
+            definition: {
+              steps: [{ prompt: "deep", _runtime: { stepId: "p1" } }],
+            },
+            sourcePath: "/work/flows/grandchild.ctrlyoke.yaml",
+            sourceHash: "b".repeat(64),
+            loadedAt: 2,
+          },
+          _runtime: { stepId: "p2" },
+        },
+      ],
+    },
+    sourcePath: SNAPSHOT_PATH,
+    sourceHash: "a".repeat(64),
+    loadedAt: 1,
+    ...extra,
+  };
+}
+
+function fileWrapper(
+  workflow = "child.ctrlyoke.yaml",
+  extra: Record<string, unknown> = {}
+): SubWorkflowStep {
+  return {
+    type: STEP_TYPES.WORKFLOW,
+    workflow,
+    resolvedWorkflow: snapshot(),
+    ...extra,
+  } as unknown as SubWorkflowStep;
+}
+
+function hasKey(value: unknown, key: string): boolean {
+  return JSON.stringify(value).includes(`"${key}"`);
+}
+
+suite("ResolvedWorkflowSnapshot", () => {
+  suite("stripped at every exit", () => {
+    test("stripRunOnlyStepContent removes _runtime and the snapshot at every depth", () => {
+      const nestedFile = fileWrapper("grand.ctrlyoke.yaml", {
+        _runtime: { stepId: "p1", completedAt: 5 },
+      });
+      const step = {
+        type: STEP_TYPES.WORKFLOW,
+        workflow: { steps: [nestedFile, { prompt: "x" }] },
+        _runtime: { stepId: "root" },
+      } as unknown as SubWorkflowStep;
+      const stripped = stripRunOnlyStepContent(step);
+      assert.ok(!hasKey(stripped, "resolvedWorkflow"));
+      assert.ok(!hasKey(stripped, "_runtime"));
+      assert.ok(hasKey(step, "resolvedWorkflow"), "the input is untouched");
+      // A step with nothing to strip is returned as it is.
+      const plain = { prompt: "plain" } as WorkflowStep;
+      assert.strictEqual(stripRunOnlyStepContent(plain), plain);
+    });
+
+    test("stripStepRuntime (seedNewRun, timeline snapshots, clipboard) drops a top-level snapshot", () => {
+      const [stripped] = stripStepRuntime([fileWrapper()]);
+      assert.ok(!hasKey(stripped, "resolvedWorkflow"));
+      assert.strictEqual(
+        (stripped as SubWorkflowStep).workflow,
+        "child.ctrlyoke.yaml"
+      );
+    });
+
+    test("stripInlineDefinitionRuntime drops a nested snapshot without entering it", () => {
+      const definition = {
+        steps: [fileWrapper("grand.ctrlyoke.yaml")],
+      } as unknown as AuthoredInlineWorkflowDefinition;
+      const stripped = stripInlineDefinitionRuntime(definition);
+      assert.ok(!hasKey(stripped, "resolvedWorkflow"));
+      assert.ok(hasKey(definition, "resolvedWorkflow"));
+    });
+
+    test("a timeline definition snapshot never carries a snapshot", () => {
+      const recorded = buildDefinitionSnapshot(
+        "run",
+        [fileWrapper()],
+        undefined,
+        fileWrapper("final.ctrlyoke.yaml")
+      );
+      assert.ok(!hasKey(recorded, "resolvedWorkflow"));
+    });
+
+    test("Save, Save As, template save and bundle DEFINITION drop it (buildAuthoredWorkflow)", () => {
+      const authored = buildAuthoredWorkflow(
+        {
+          steps: [fileWrapper(), { prompt: "x" }],
+          finalStep: fileWrapper("final.ctrlyoke.yaml"),
+        },
+        "wf"
+      );
+      assert.ok(!hasKey(authored, "resolvedWorkflow"));
+      assert.strictEqual(
+        (authored.steps as SubWorkflowStep[])[0].workflow,
+        "child.ctrlyoke.yaml"
+      );
+    });
+
+    test("Extract to file drops a nested snapshot", () => {
+      const original = {
+        steps: [
+          {
+            type: STEP_TYPES.WORKFLOW,
+            workflow: { steps: [fileWrapper("grand.ctrlyoke.yaml")] },
+          },
+        ],
+      } as unknown as AuthoredInlineWorkflowDefinition;
+      const authored = toAuthoredInlineDefinition(
+        projectInlineDefinition(original),
+        original
+      );
+      assert.ok(!hasKey(authored, "resolvedWorkflow"));
+      assert.ok(hasKey(authored, "grand.ctrlyoke.yaml"));
+    });
+
+    suite("seedNewRun", () => {
+      let workspaceRoot: string;
+      const originalHome = process.env.CTRLYOKE_HOME;
+
+      setup(() => {
+        workspaceRoot = makeTempDir("ctrlyoke-snapshot-seed-");
+        process.env.CTRLYOKE_HOME = path.join(workspaceRoot, "state-home");
+      });
+      teardown(() => {
+        if (originalHome === undefined) delete process.env.CTRLYOKE_HOME;
+        else process.env.CTRLYOKE_HOME = originalHome;
+        removeTempDir(workspaceRoot);
+      });
+
+      test("the seeded run holds no snapshot, at any depth", async () => {
+        const { workflowKey, runPath, runRef } = await createRunParent(
+          workspaceRoot,
+          [
+            fileWrapper(),
+            {
+              type: STEP_TYPES.WORKFLOW,
+              workflow: { steps: [fileWrapper("grand.ctrlyoke.yaml")] },
+            } as unknown as WorkflowStep,
+          ],
+          0
+        );
+        const source = JSON.parse(await fs.readFile(runPath, "utf8"));
+        source.steps[0].resolvedWorkflow = snapshot();
+        await writeTrustedRunFile(runPath, source);
+        const seeded = await WorkingFileManager.seedNewRun(
+          workspaceRoot,
+          workflowKey,
+          runRef
+        );
+        const text = await fs.readFile(seeded.workingFilePath, "utf8");
+        assert.ok(
+          !text.includes("resolvedWorkflow"),
+          "no snapshot in the seeded run"
+        );
+        assert.ok(text.includes("child.ctrlyoke.yaml"), "the path is kept");
+      });
+    });
+  });
+
+  suite("walker SNAPSHOT boundary", () => {
+    const body = (): AuthoredInlineWorkflowDefinition =>
+      ({
+        steps: [fileWrapper()],
+      }) as unknown as AuthoredInlineWorkflowDefinition;
+
+    function kinds(snapshots: boolean): string[] {
+      const seen: string[] = [];
+      visitInlineDefinitionBoundaries(
+        body(),
+        "",
+        ({ kind }: InlineBoundary) => seen.push(kind),
+        { snapshots }
+      );
+      return seen;
+    }
+
+    test("is not visited unless a caller opts in", () => {
+      assert.ok(!kinds(false).includes(INLINE_BOUNDARY_KINDS.SNAPSHOT));
+    });
+
+    test("opt-in visits each snapshot root, nested ones included, with its pointer", () => {
+      const pointers: string[] = [];
+      visitInlineDefinitionBoundaries(
+        body(),
+        "",
+        ({ kind, pointer }) => {
+          if (kind === INLINE_BOUNDARY_KINDS.SNAPSHOT) pointers.push(pointer);
+        },
+        { snapshots: true }
+      );
+      assert.deepStrictEqual(pointers, [
+        "/steps/0/resolvedWorkflow/definition",
+        "/steps/0/resolvedWorkflow/definition/steps/1/resolvedWorkflow/definition",
+      ]);
+    });
+  });
+
+  suite("ids inside a snapshot", () => {
+    test("withInlineIdentities fills a snapshot's own namespace and keeps present ids", () => {
+      const file = {
+        steps: [
+          {
+            type: STEP_TYPES.WORKFLOW,
+            workflow: "child.ctrlyoke.yaml",
+            resolvedWorkflow: {
+              ...snapshot(),
+              definition: {
+                steps: [
+                  { prompt: "a" },
+                  { parallel: [{ prompt: "b" }, { prompt: "c" }] },
+                ],
+              },
+            },
+          },
+        ],
+      };
+      const filled = withInlineIdentities(file) as any;
+      const definition = filled.steps[0].resolvedWorkflow.definition;
+      assert.strictEqual(definition.steps[0]._runtime.stepId, "p1");
+      assert.strictEqual(
+        definition.steps[1].parallel[0]._runtime.stepId,
+        "p2.1"
+      );
+      assert.strictEqual(
+        definition.steps[1].parallel[1]._runtime.stepId,
+        "p2.2"
+      );
+      assert.strictEqual(definition.steps[1]._runtime.groupId, "inline-1");
+      // The root queue's own namespace is not the snapshot's, and the fill is idempotent.
+      assert.strictEqual(filled.steps[0]._runtime, undefined);
+      assert.strictEqual(withInlineIdentities(filled), filled);
+      assert.strictEqual(
+        (withInlineIdentities(file) as any).steps[0].resolvedWorkflow
+          .sourceHash,
+        "a".repeat(64)
+      );
+    });
+  });
+
+  suite("validation", () => {
+    const parser = new PromptFileParser();
+    const authoredFile = (step: Record<string, unknown>): string =>
+      JSON.stringify({ steps: [step] });
+
+    test("an authored file refuses resolvedWorkflow on a top-level file step", () => {
+      const result = parser.validateWorkflowText(
+        authoredFile({
+          type: "workflow",
+          workflow: "child.ctrlyoke.yaml",
+          resolvedWorkflow: snapshot(),
+        }),
+        CTRLYOKE_FILE_KINDS.WORKFLOW_JSON
+      );
+      assert.ok(
+        result.issues.some((issue) =>
+          issue.message.includes(
+            INLINE_WORKFLOW_FORBIDDEN_KEY_MESSAGES.RESOLVED_WORKFLOW
+          )
+        ),
+        JSON.stringify(result.issues)
+      );
+    });
+
+    test("an authored file refuses it on a nested file step too", () => {
+      const result = parser.validateWorkflowText(
+        authoredFile({
+          type: "workflow",
+          workflow: { steps: [fileWrapper()] },
+        }),
+        CTRLYOKE_FILE_KINDS.WORKFLOW_JSON
+      );
+      assert.ok(
+        result.issues.some((issue) =>
+          issue.message.includes(
+            INLINE_WORKFLOW_FORBIDDEN_KEY_MESSAGES.RESOLVED_WORKFLOW
+          )
+        )
+      );
+    });
+
+    test("an authored file without it validates", () => {
+      assert.deepStrictEqual(
+        parser.validateWorkflowText(
+          authoredFile({ type: "workflow", workflow: "child.ctrlyoke.yaml" }),
+          CTRLYOKE_FILE_KINDS.WORKFLOW_JSON
+        ),
+        { issues: [] }
+      );
+    });
+
+    test("MCP-style and queued steps are refused: top-level file step, lane wrapper, queued definition", () => {
+      for (const step of [
+        fileWrapper(),
+        {
+          type: STEP_TYPES.WORKFLOW,
+          workflow: { prompt: "lane" },
+          resolvedWorkflow: snapshot(),
+        } as unknown as SubWorkflowStep,
+        {
+          type: STEP_TYPES.WORKFLOW,
+          workflow: { steps: [fileWrapper()] },
+        } as unknown as SubWorkflowStep,
+      ]) {
+        const forbidden = inlineForbiddenKeyIssues(step, "/steps/0");
+        assert.strictEqual(forbidden.length, 1, JSON.stringify(forbidden));
+        assert.match(forbidden[0].pointer, /resolvedWorkflow$/);
+        assert.ok(
+          inlineWorkflowIssues(step, "Step 1").some((issue) =>
+            issue.message.includes("resolvedWorkflow")
+          )
+        );
+      }
+    });
+
+    test("a run file accepts a snapshot, trusted roots and ids inside it", () => {
+      const issues = inlineWorkflowIssues(fileWrapper(), "Step 1", {
+        runFile: true,
+      });
+      assert.deepStrictEqual(issues, []);
+    });
+
+    test("a run file rejects a snapshot on an inline wrapper", () => {
+      const issues = inlineWorkflowIssues(
+        {
+          type: STEP_TYPES.WORKFLOW,
+          workflow: { prompt: "lane" },
+          resolvedWorkflow: snapshot(),
+        } as unknown as SubWorkflowStep,
+        "Step 1",
+        { runFile: true }
+      );
+      assert.ok(
+        issues.some((issue) =>
+          issue.message.includes(
+            INLINE_WORKFLOW_FORBIDDEN_KEY_MESSAGES.RESOLVED_WORKFLOW_ON_INLINE
+          )
+        ),
+        JSON.stringify(issues)
+      );
+    });
+
+    test("a run file rejects a forbidden root key in a snapshot definition", () => {
+      for (const key of ["schemaVersion", "_runtime", "parallelGroups"]) {
+        const issues = inlineWorkflowIssues(
+          fileWrapper("child.ctrlyoke.yaml", {
+            resolvedWorkflow: {
+              ...snapshot(),
+              definition: {
+                steps: [{ prompt: "x" }],
+                [key]: key === "parallelGroups" ? [] : 1,
+              },
+            },
+          }),
+          "Step 1",
+          { runFile: true }
+        );
+        assert.ok(
+          issues.some((issue) => issue.pointer.endsWith(`/definition/${key}`)),
+          `${key}: ${JSON.stringify(issues)}`
+        );
+      }
+    });
+
+    test("inlineWorkflowIssues validates the snapshot's definition as a workflow of its own", () => {
+      const issues = inlineWorkflowIssues(
+        fileWrapper("child.ctrlyoke.yaml", {
+          resolvedWorkflow: {
+            ...snapshot(),
+            definition: {
+              steps: [{ prompt: "a" }, { prompt: "reads $step:5" }],
+            },
+          },
+        }),
+        "Step 1",
+        { runFile: true }
+      );
+      assert.ok(issues.length > 0, "a bad reference in the snapshot is found");
+      assert.match(
+        issues[0].pointer,
+        /\/resolvedWorkflow\/definition\/steps\/1/
+      );
+    });
+
+    test("a nested file wrapper's snapshot inside an inline body is validated in a run file", () => {
+      const step = {
+        type: STEP_TYPES.WORKFLOW,
+        workflow: {
+          steps: [
+            fileWrapper("child.ctrlyoke.yaml", {
+              resolvedWorkflow: {
+                ...snapshot(),
+                definition: { steps: [{ prompt: "a" }], schemaVersion: 1 },
+              },
+            }),
+          ],
+        },
+      } as unknown as SubWorkflowStep;
+      const runIssues = inlineWorkflowIssues(step, "Step 1", { runFile: true });
+      assert.ok(
+        runIssues.some((issue) =>
+          issue.pointer.endsWith("/definition/schemaVersion")
+        )
+      );
+      assert.deepStrictEqual(
+        inlineForbiddenKeyIssues(
+          { ...step, workflow: { steps: [fileWrapper()] } } as SubWorkflowStep,
+          "",
+          false,
+          true
+        ),
+        []
+      );
+    });
+  });
+
+  suite("anchoring", () => {
+    let root: string;
+    const originalHome = process.env.CTRLYOKE_HOME;
+    setup(() => {
+      root = makeTempDir("ctrlyoke-snapshot-anchor-");
+      process.env.CTRLYOKE_HOME = path.join(root, "state-home");
+    });
+    teardown(() => {
+      if (originalHome === undefined) delete process.env.CTRLYOKE_HOME;
+      else process.env.CTRLYOKE_HOME = originalHome;
+      removeTempDir(root);
+    });
+
+    test("an outside edit of a nested snapshot reads CHANGED_OUTSIDE", async () => {
+      const runFilePath = path.join(
+        root,
+        "workspace",
+        ".ctrlyoke",
+        ".runs",
+        "anchor-test-2026-01-01T00-00-00",
+        "run-2026-01-01T00-00-00-000Z",
+        "workflow.ctrlyoke.json"
+      );
+      const file = {
+        startedAt: 1,
+        definitionRevision: 1,
+        steps: [
+          {
+            type: "workflow",
+            workflow: { steps: [fileWrapper()] },
+            _runtime: { stepId: "s1" },
+          },
+        ],
+        _runtime: { currentIndex: 0, executionState: "idle" },
+      };
+      await writeTrustedRunFile(runFilePath, file);
+      assert.strictEqual(
+        (await verifyRunDefinitionFile(runFilePath))?.verdict.status,
+        RUN_DEFINITION_INTEGRITY.TRUSTED
+      );
+      const tampered = structuredClone(file) as any;
+      tampered.steps[0].workflow.steps[0].resolvedWorkflow.definition.steps[0].prompt =
+        "tampered";
+      await fs.writeFile(runFilePath, JSON.stringify(tampered));
+      assert.strictEqual(
+        (await verifyRunDefinitionFile(runFilePath))?.verdict.status,
+        RUN_DEFINITION_INTEGRITY.CHANGED_OUTSIDE
+      );
+    });
+  });
+
+  suite("carry", () => {
+    test("keeps the snapshot across a rename and an onFail edit", () => {
+      const previous = fileWrapper();
+      const edited = carryResolvedWorkflow(previous, {
+        type: STEP_TYPES.WORKFLOW,
+        workflow: "child.ctrlyoke.yaml",
+        name: "renamed",
+        onFail: "continue",
+      } as SubWorkflowStep);
+      assert.deepStrictEqual(
+        (edited as SubWorkflowStep).resolvedWorkflow,
+        previous.resolvedWorkflow
+      );
+      assert.strictEqual((edited as SubWorkflowStep).name, "renamed");
+    });
+
+    test("drops the snapshot when the path changes, or the step becomes inline", () => {
+      const previous = fileWrapper();
+      const moved = carryResolvedWorkflow(previous, {
+        type: STEP_TYPES.WORKFLOW,
+        workflow: "other.ctrlyoke.yaml",
+        resolvedWorkflow: previous.resolvedWorkflow,
+      } as SubWorkflowStep);
+      assert.ok(!("resolvedWorkflow" in moved));
+      const inline = carryResolvedWorkflow(previous, {
+        type: STEP_TYPES.WORKFLOW,
+        workflow: { prompt: "inline now" },
+      } as SubWorkflowStep);
+      assert.ok(!("resolvedWorkflow" in inline));
+    });
+
+    test("ignores a client-supplied snapshot, for a new step and over a recorded one", () => {
+      const forged = snapshot({ sourcePath: "/etc/forged.yaml" });
+      const fresh = carryResolvedWorkflow(undefined, {
+        type: STEP_TYPES.WORKFLOW,
+        workflow: "child.ctrlyoke.yaml",
+        resolvedWorkflow: forged,
+      } as unknown as SubWorkflowStep);
+      assert.ok(!("resolvedWorkflow" in fresh));
+      const previous = fileWrapper();
+      const replaced = carryResolvedWorkflow(previous, {
+        type: STEP_TYPES.WORKFLOW,
+        workflow: "child.ctrlyoke.yaml",
+        resolvedWorkflow: forged,
+      } as unknown as SubWorkflowStep);
+      assert.strictEqual(
+        replaced.resolvedWorkflow?.sourcePath,
+        SNAPSHOT_PATH,
+        "the recorded snapshot wins"
+      );
+    });
+
+    test("carryResolvedWorkflows matches file wrappers inside a body by stable id", () => {
+      const oldBody = {
+        steps: [
+          { prompt: "a", _runtime: { stepId: "p1" } },
+          fileWrapper("child.ctrlyoke.yaml", { _runtime: { stepId: "p2" } }),
+          {
+            parallel: [
+              fileWrapper("m.ctrlyoke.yaml", { _runtime: { stepId: "p3.1" } }),
+            ],
+          },
+        ],
+        finalStep: fileWrapper("f.ctrlyoke.yaml", { _runtime: {} }),
+      };
+      // The client sends the body back reordered, one snapshot forged, one
+      // path changed and the final step's file kept.
+      const newBody = {
+        steps: [
+          {
+            type: "workflow",
+            workflow: "child.ctrlyoke.yaml",
+            resolvedWorkflow: snapshot({ sourcePath: "/forged" }),
+            _runtime: { stepId: "p2" },
+          },
+          { prompt: "a", _runtime: { stepId: "p1" } },
+          {
+            parallel: [
+              {
+                type: "workflow",
+                workflow: "changed.ctrlyoke.yaml",
+                _runtime: { stepId: "p3.1" },
+              },
+            ],
+          },
+        ],
+        finalStep: { type: "workflow", workflow: "f.ctrlyoke.yaml" },
+      };
+      const carried = carryResolvedWorkflows(oldBody, newBody) as any;
+      assert.strictEqual(
+        carried.steps[0].resolvedWorkflow.sourcePath,
+        SNAPSHOT_PATH
+      );
+      assert.ok(!("resolvedWorkflow" in carried.steps[2].parallel[0]));
+      // The final step is one slot, so it matches its predecessor without an id.
+      assert.strictEqual(
+        carried.finalStep.resolvedWorkflow.sourcePath,
+        SNAPSHOT_PATH
+      );
+      assert.strictEqual(
+        carryResolvedWorkflows(oldBody, newBody) !== newBody,
+        true
+      );
+    });
+
+    test("is a no-op for steps that have nothing to carry", () => {
+      const step = { prompt: "x" } as WorkflowStep;
+      assert.strictEqual(carryResolvedWorkflow(undefined, step), step);
+      const body = { steps: [step] };
+      assert.strictEqual(carryResolvedWorkflows(body, body), body);
+    });
+  });
+
+  suite("snapshotDefinitionOf", () => {
+    let dir: string;
+    const parser = new PromptFileParser();
+    setup(() => {
+      dir = makeTempDir("ctrlyoke-snapshot-def-");
+    });
+    teardown(() => removeTempDir(dir));
+
+    async function parse(name: string, text: string) {
+      const file = path.join(dir, name);
+      await fs.writeFile(file, text, "utf8");
+      const parsed = await parser.parsePromptFile(file);
+      assert.ok(parsed, `${name} parses`);
+      return parsed;
+    }
+
+    test("a .prompt.md file becomes the queue form with one step", async () => {
+      const parsed = await parse("one.prompt.md", "Do the thing\n");
+      const definition = snapshotDefinitionOf(parsed) as any;
+      assert.strictEqual(definition.steps.length, 1);
+      assert.strictEqual(definition.steps[0].prompt, "Do the thing\n".trim());
+      assert.strictEqual(definition.steps[0]._runtime.stepId, "p1");
+      assert.ok(!("schemaVersion" in definition));
+      assert.ok(!("prompt" in definition));
+    });
+
+    test("a YAML file with a parallel group keeps its parallel item and inline-<k> ids", async () => {
+      const parsed = await parse(
+        "grouped.ctrlyoke.yaml",
+        [
+          "name: grouped",
+          "trustedExternalRoots: []",
+          "steps:",
+          "  - prompt: first",
+          "  - parallel:",
+          "      - prompt: left",
+          "      - prompt: right",
+          "    failFast: false",
+          "  - prompt: last",
+          "finalStep:",
+          "  prompt: wrap up",
+          "",
+        ].join("\n")
+      );
+      const definition = snapshotDefinitionOf(parsed) as any;
+      assert.strictEqual(definition.name, "grouped");
+      assert.deepStrictEqual(definition.trustedExternalRoots, []);
+      assert.ok(!("parallelGroups" in definition));
+      assert.ok(!("schemaVersion" in definition));
+      assert.strictEqual(definition.steps[1].parallel.length, 2);
+      assert.strictEqual(definition.steps[1].failFast, false);
+      assert.strictEqual(definition.steps[1]._runtime.groupId, "inline-1");
+      assert.deepStrictEqual(
+        [
+          definition.steps[0],
+          ...definition.steps[1].parallel,
+          definition.steps[2],
+        ].map((step) => step._runtime.stepId),
+        ["p1", "p2.1", "p2.2", "p3"]
+      );
+      assert.strictEqual(definition.finalStep.prompt, "wrap up");
+      // The stored form is itself valid run content.
+      assert.deepStrictEqual(
+        inlineWorkflowIssues(
+          fileWrapper("grouped.ctrlyoke.yaml", {
+            resolvedWorkflow: {
+              definition,
+              sourcePath: path.join(dir, "grouped.ctrlyoke.yaml"),
+              sourceHash: "c".repeat(64),
+              loadedAt: 1,
+            },
+          }),
+          "Step 1",
+          { runFile: true }
+        ),
+        []
+      );
+    });
+
+    test("a single-step file becomes a one-step queue", async () => {
+      const parsed = await parse(
+        "single.ctrlyoke.yaml",
+        "prompt: only step\nmodel: some-model\n"
+      );
+      const definition = snapshotDefinitionOf(parsed) as any;
+      assert.strictEqual(definition.steps.length, 1);
+      assert.strictEqual(definition.steps[0].prompt, "only step");
+      assert.ok(!("prompt" in definition));
+    });
+  });
+
+  suite("carry is wired into every client-facing write", () => {
+    const recorded = fileWrapper();
+
+    function runFile(): WorkingFile {
+      return {
+        startedAt: 1,
+        definitionRevision: 1,
+        steps: [
+          { ...recorded, _runtime: { stepId: "s1" } },
+          { prompt: "later", _runtime: { stepId: "s2" } },
+        ],
+        _runtime: { currentIndex: 0, executionState: "idle" },
+      } as unknown as WorkingFile;
+    }
+
+    const wrapperAt = (file: WorkingFile, index = 0): SubWorkflowStep =>
+      file.steps![index] as SubWorkflowStep;
+    const edit = (change: Parameters<typeof transformEdit>[2]) =>
+      transformEdit(runFile(), 0, change, { workspaceRoot: "/work" })
+        .workingFile;
+
+    test("RunContinuationService.transformEdit keeps it across a rename and drops it on a path change", () => {
+      const renamed = edit({ updates: { name: "renamed" } });
+      assert.deepStrictEqual(
+        wrapperAt(renamed).resolvedWorkflow,
+        recorded.resolvedWorkflow
+      );
+      const moved = edit({ updates: { workflow: "other.ctrlyoke.yaml" } });
+      assert.ok(!("resolvedWorkflow" in wrapperAt(moved)));
+    });
+
+    test("transformEdit ignores a client-supplied snapshot", () => {
+      const forged = snapshot({ sourcePath: "/etc/forged" });
+      const kept = edit({
+        updates: { name: "x", resolvedWorkflow: forged } as never,
+      });
+      assert.strictEqual(
+        wrapperAt(kept).resolvedWorkflow?.sourcePath,
+        SNAPSHOT_PATH
+      );
+      const replaced = edit({
+        replace: {
+          type: STEP_TYPES.WORKFLOW,
+          workflow: "elsewhere.ctrlyoke.yaml",
+          resolvedWorkflow: forged,
+        } as unknown as WorkflowStep,
+      });
+      assert.ok(!("resolvedWorkflow" in wrapperAt(replaced)));
+    });
+
+    test("transformUndoRedo restores a step without losing the recorded snapshot", () => {
+      const source = runFile();
+      // An undo payload is a stripped step: it has the id and no snapshot.
+      const restored = transformUndoRedo(source, [
+        {
+          type: STEP_TYPES.WORKFLOW,
+          workflow: "child.ctrlyoke.yaml",
+          _runtime: { stepId: "s1" },
+        } as WorkflowStep,
+        { prompt: "later", _runtime: { stepId: "s2" } } as WorkflowStep,
+      ]).workingFile;
+      assert.deepStrictEqual(
+        wrapperAt(restored).resolvedWorkflow,
+        recorded.resolvedWorkflow
+      );
+      const forged = transformUndoRedo(source, [
+        {
+          type: STEP_TYPES.WORKFLOW,
+          workflow: "child.ctrlyoke.yaml",
+          resolvedWorkflow: snapshot({ sourcePath: "/etc/forged" }),
+          _runtime: { stepId: "s1" },
+        } as unknown as WorkflowStep,
+        { prompt: "later", _runtime: { stepId: "s2" } } as WorkflowStep,
+      ]).workingFile;
+      assert.strictEqual(
+        wrapperAt(forged).resolvedWorkflow?.sourcePath,
+        SNAPSHOT_PATH
+      );
+    });
+
+    test("PromptQueue updatePrompt and replaceStep keep, drop and refuse a supplied snapshot", async () => {
+      const queue = new PromptQueue();
+      queue.loadPrompts({ steps: runFile().steps } as PromptFile);
+      const snapshotOf = () =>
+        (queue.getState().steps[0] as SubWorkflowStep).resolvedWorkflow;
+
+      await queue.updatePrompt(0, {
+        name: "renamed",
+        onFail: "continue",
+      } as never);
+      assert.deepStrictEqual(snapshotOf(), recorded.resolvedWorkflow);
+
+      await queue.updatePrompt(0, {
+        resolvedWorkflow: snapshot({ sourcePath: "/etc/forged" }),
+      } as never);
+      assert.strictEqual(snapshotOf()?.sourcePath, SNAPSHOT_PATH);
+
+      await queue.replaceStep(0, {
+        type: STEP_TYPES.WORKFLOW,
+        workflow: "child.ctrlyoke.yaml",
+        resolvedWorkflow: snapshot({ sourcePath: "/etc/forged" }),
+      } as unknown as WorkflowStep);
+      assert.strictEqual(snapshotOf()?.sourcePath, SNAPSHOT_PATH);
+
+      await queue.updatePrompt(0, { workflow: "other.ctrlyoke.yaml" } as never);
+      assert.strictEqual(snapshotOf(), undefined);
+    });
+  });
+});

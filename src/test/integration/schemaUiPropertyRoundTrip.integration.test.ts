@@ -116,6 +116,10 @@ const NOT_AUTHORABLE = new Map<string, string>([
     "author-defined MCP lane preset catalog; preserved as workflow metadata and tested below, not edited as a dashboard execution property",
   ],
   ["runtimeMetadata", "engine-written runtime block"],
+  [
+    "resolvedWorkflow",
+    "engine-written snapshot of a file child's definition (run files only); a client never supplies one and a save drops it (the carry rule)",
+  ],
   ["startedAt", "engine-written timestamp"],
   ["definitionRevision", "engine-written optimistic-concurrency counter"],
   ["steps", "the step list itself, not a property of a step"],

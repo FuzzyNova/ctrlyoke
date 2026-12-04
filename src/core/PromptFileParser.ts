@@ -7,6 +7,8 @@ import {
 import {
   INLINE_BOUNDARY_KINDS,
   visitInlineDefinitionBoundaries,
+  visitResolvedWorkflowBoundaries,
+  type InlineBoundary,
 } from "../utils/InlineWorkflowDefinitionWalker";
 import type { ErrorObject, ValidateFunction } from "ajv";
 import {
@@ -196,53 +198,86 @@ export function inlineForbiddenKeyIssues(
   runFile = false
 ): InlineForbiddenKeyIssue[] {
   const issues: InlineForbiddenKeyIssue[] = [];
-  if (typeof step.workflow === "string") return issues;
   const rootKeys = getForbiddenInlineRootKeys();
+  // A file's own root keeps its trust roots, which an inline body may not.
+  const snapshotRootKeys = rootKeys.filter(
+    (key) => key !== PROMPT_PROPERTIES.TRUSTED_EXTERNAL_ROOTS
+  );
+  const checkSnapshotField = (
+    node: Record<string, unknown>,
+    pointer: string
+  ): void => {
+    if (!hasOwn(node, PROMPT_PROPERTIES.RESOLVED_WORKFLOW)) return;
+    const message = !runFile
+      ? INLINE_WORKFLOW_FORBIDDEN_KEY_MESSAGES.RESOLVED_WORKFLOW
+      : typeof node[PROMPT_PROPERTIES.WORKFLOW_REF] !== "string"
+        ? INLINE_WORKFLOW_FORBIDDEN_KEY_MESSAGES.RESOLVED_WORKFLOW_ON_INLINE
+        : undefined;
+    if (message) {
+      issues.push({
+        pointer: `${pointer}/${PROMPT_PROPERTIES.RESOLVED_WORKFLOW}`,
+        message,
+      });
+    }
+  };
+  const inspect = ({ node, kind, pointer }: InlineBoundary): void => {
+    // A snapshot root is a file's definition, not a wrapper step.
+    if (kind !== INLINE_BOUNDARY_KINDS.SNAPSHOT) {
+      checkSnapshotField(node, pointer);
+    }
+    const harness = node[PROMPT_PROPERTIES.HARNESS];
+    const pattern = getWorkflowSchemaNode("/$defs/templatePlaceholder/pattern");
+    if (
+      !outerTemplate &&
+      typeof harness === "string" &&
+      typeof pattern === "string" &&
+      new RegExp(pattern).test(harness)
+    ) {
+      issues.push({
+        pointer: `${pointer}/harness`,
+        message: INLINE_WORKFLOW_TEMPLATE_HARNESS_ERROR,
+      });
+    }
+    const keys =
+      kind === INLINE_BOUNDARY_KINDS.DEFINITION
+        ? rootKeys
+        : kind === INLINE_BOUNDARY_KINDS.SNAPSHOT
+          ? snapshotRootKeys
+          : [PROMPT_PROPERTIES.RUNTIME];
+    for (const key of keys) {
+      if (!hasOwn(node, key)) continue;
+      if (
+        runFile &&
+        kind === INLINE_BOUNDARY_KINDS.STEP &&
+        key === PROMPT_PROPERTIES.RUNTIME &&
+        isStableIdRuntime(
+          node,
+          pointer.endsWith(`/${PROMPT_PROPERTIES.FINAL_STEP}`)
+        )
+      )
+        continue;
+      const prefix =
+        key === PROMPT_PROPERTIES.RUNTIME
+          ? INLINE_WORKFLOW_FORBIDDEN_KEY_MESSAGES.RUNTIME
+          : INLINE_WORKFLOW_FORBIDDEN_KEY_MESSAGES.FILE_LEVEL;
+      issues.push({
+        pointer: `${pointer}/${key}`,
+        message: `${prefix}: '${key}'`,
+      });
+    }
+  };
+  // The wrapper's own field: refused in authored input before anything else,
+  // including a top-level file step, whose `workflow` is a string.
+  checkSnapshotField(step as unknown as Record<string, unknown>, stepPointer);
+  if (typeof step.workflow === "string") {
+    if (runFile) visitResolvedWorkflowBoundaries(step, stepPointer, inspect);
+    return issues;
+  }
   visitInlineDefinitionBoundaries(
     step.workflow,
     `${stepPointer}/${PROMPT_PROPERTIES.WORKFLOW_REF}`,
-    ({ node, kind, pointer }) => {
-      const harness = node[PROMPT_PROPERTIES.HARNESS];
-      const pattern = getWorkflowSchemaNode(
-        "/$defs/templatePlaceholder/pattern"
-      );
-      if (
-        !outerTemplate &&
-        typeof harness === "string" &&
-        typeof pattern === "string" &&
-        new RegExp(pattern).test(harness)
-      ) {
-        issues.push({
-          pointer: `${pointer}/harness`,
-          message: INLINE_WORKFLOW_TEMPLATE_HARNESS_ERROR,
-        });
-      }
-      const keys =
-        kind === INLINE_BOUNDARY_KINDS.DEFINITION
-          ? rootKeys
-          : [PROMPT_PROPERTIES.RUNTIME];
-      for (const key of keys) {
-        if (!hasOwn(node, key)) continue;
-        if (
-          runFile &&
-          kind === INLINE_BOUNDARY_KINDS.STEP &&
-          key === PROMPT_PROPERTIES.RUNTIME &&
-          isStableIdRuntime(
-            node,
-            pointer.endsWith(`/${PROMPT_PROPERTIES.FINAL_STEP}`)
-          )
-        )
-          continue;
-        const prefix =
-          key === PROMPT_PROPERTIES.RUNTIME
-            ? INLINE_WORKFLOW_FORBIDDEN_KEY_MESSAGES.RUNTIME
-            : INLINE_WORKFLOW_FORBIDDEN_KEY_MESSAGES.FILE_LEVEL;
-        issues.push({
-          pointer: `${pointer}/${key}`,
-          message: `${prefix}: '${key}'`,
-        });
-      }
-    }
+    inspect,
+    { snapshots: runFile }
   );
   return issues;
 }
@@ -1967,7 +2002,6 @@ export class PromptFileParser {
     label: string,
     options: InlineWorkflowValidationOptions = {}
   ): InlineWorkflowIssue[] {
-    if (typeof step.workflow === "string") return [];
     const stepPointer = options.stepPointer ?? "";
     const forbiddenKeys = inlineForbiddenKeyIssues(
       step,
@@ -1979,12 +2013,32 @@ export class PromptFileParser {
       message: `${label}: ${message}`,
       shape: true,
     }));
+    if (typeof step.workflow === "string") {
+      // A file step has no inline definition; in a run file its recorded
+      // snapshot is validated as a workflow of its own.
+      const snapshotIssues = options.runFile
+        ? this.snapshotDefinitionIssues(
+            step as unknown as Record<string, unknown>,
+            stepPointer,
+            new Set(),
+            options.allowEmptyDefinitions
+          )
+        : [];
+      return [
+        ...snapshotIssues.map((issue) => {
+          const { pointer, message, shape } = scopeInlineIssue(label, issue);
+          return { pointer, message, shape };
+        }),
+        ...forbiddenKeys,
+      ];
+    }
     const definitionIssues = this.inlineDefinitionIssues(
       step.workflow,
       `${stepPointer}/${PROMPT_PROPERTIES.WORKFLOW_REF}`,
       new Set(),
       options.parentPosition,
-      options.allowEmptyDefinitions
+      options.allowEmptyDefinitions,
+      options.runFile
     ).map((issue) => {
       const { pointer, message, shape } = scopeInlineIssue(label, issue);
       return { pointer, message, shape };
@@ -2002,7 +2056,8 @@ export class PromptFileParser {
     pointer: string,
     ancestors: Set<object>,
     parentPosition?: InlineParentPosition,
-    allowEmpty?: boolean
+    allowEmpty?: boolean,
+    runFile?: boolean
   ): InlineDefinitionIssue[] {
     const malformed = (message: string): InlineDefinitionIssue[] => [
       { pointer, message, shape: true, stepScoped: false },
@@ -2021,20 +2076,28 @@ export class PromptFileParser {
     const nestedIssues: InlineDefinitionIssue[] = [];
     ancestors.add(definition);
     const visitNested = (site: InlineStepSite, locator: string) => {
-      if (
-        !isObject(site.node) ||
-        site.node.type !== STEP_TYPES.WORKFLOW ||
-        typeof site.node.workflow === "string"
-      ) {
+      if (!isObject(site.node) || site.node.type !== STEP_TYPES.WORKFLOW) {
         return;
       }
-      for (const issue of this.inlineDefinitionIssues(
-        site.node.workflow,
-        `${site.pointer}/${PROMPT_PROPERTIES.WORKFLOW_REF}`,
-        ancestors,
-        site.position,
-        allowEmpty
-      )) {
+      const nested =
+        typeof site.node.workflow === "string"
+          ? runFile
+            ? this.snapshotDefinitionIssues(
+                site.node,
+                site.pointer,
+                ancestors,
+                allowEmpty
+              )
+            : []
+          : this.inlineDefinitionIssues(
+              site.node.workflow,
+              `${site.pointer}/${PROMPT_PROPERTIES.WORKFLOW_REF}`,
+              ancestors,
+              site.position,
+              allowEmpty,
+              runFile
+            );
+      for (const issue of nested) {
         nestedIssues.push(scopeInlineIssue(locator, issue));
       }
     };
@@ -2102,6 +2165,30 @@ export class PromptFileParser {
       ...nestedIssues
     );
     return issues;
+  }
+
+  /**
+   * The findings for the `resolvedWorkflow.definition` of a file wrapper in a
+   * run file, as a workflow of its own (empty when it has none).
+   */
+  private snapshotDefinitionIssues(
+    wrapper: Record<string, unknown>,
+    wrapperPointer: string,
+    ancestors: Set<object>,
+    allowEmpty?: boolean
+  ): InlineDefinitionIssue[] {
+    const snapshot = wrapper[PROMPT_PROPERTIES.RESOLVED_WORKFLOW];
+    if (!isObject(snapshot)) return [];
+    const definition = snapshot[PROMPT_PROPERTIES.SNAPSHOT_DEFINITION];
+    if (!isObject(definition)) return [];
+    return this.inlineDefinitionIssues(
+      definition,
+      `${wrapperPointer}/${PROMPT_PROPERTIES.RESOLVED_WORKFLOW}/${PROMPT_PROPERTIES.SNAPSHOT_DEFINITION}`,
+      ancestors,
+      undefined,
+      allowEmpty,
+      true
+    );
   }
 
   private collectStepValidation(
@@ -2173,7 +2260,9 @@ export class PromptFileParser {
         )
       );
 
-      if (isSubWorkflowStep(item) && typeof item.workflow !== "string") {
+      if (isSubWorkflowStep(item)) {
+        // A file step has no definition to check; this still refuses a
+        // `resolvedWorkflow` it carries outside a run file.
         if (checkInline) {
           errors.push(
             ...formatInlineIssuesAsErrors(
@@ -2189,7 +2278,7 @@ export class PromptFileParser {
             ).map((message) => ({ stepIndex: index, message }))
           );
         }
-        return;
+        if (typeof item.workflow !== "string") return;
       }
 
       // Script steps only require a non-empty script field
@@ -2233,11 +2322,7 @@ export class PromptFileParser {
           "Final step"
         )
       );
-      if (
-        checkInline &&
-        isSubWorkflowStep(options.finalStep) &&
-        typeof options.finalStep.workflow !== "string"
-      ) {
+      if (checkInline && isSubWorkflowStep(options.finalStep)) {
         errors.push(
           ...formatInlineIssuesAsErrors(
             this.validateInlineWorkflow(options.finalStep, "Final step", {
