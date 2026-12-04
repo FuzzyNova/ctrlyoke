@@ -1696,7 +1696,10 @@ export class WorkingFileManager {
     }
     let workingFile = this.buildPromotedRunFile(head, startedAt);
     let definitionChanged = false;
-    const prepareAttempt = async (candidate: ChildRunAddress) => {
+    const prepareAttempt = async (
+      candidate: ChildRunAddress,
+      retry: boolean
+    ) => {
       if (joined) {
         // A joined child's first state carries the joined (root) revision, so a
         // reader that echoes it is never behind the root.
@@ -1773,7 +1776,18 @@ export class WorkingFileManager {
         await this.writeWorkingFileAtomic(stagingFilePath, workingFile);
       }
       const workflowName = this.queueAccess.getWorkflowName() ?? "";
-      await new TimelineRecorder().initializeRunAt(
+      const recorder = new TimelineRecorder();
+      const initialDefinition = joined
+        ? buildChildDefinitionSnapshot(workflowName, workingFile)
+        : buildDefinitionSnapshot(
+            workflowName,
+            workingFile.steps ?? [],
+            undefined,
+            workingFile.finalStep,
+            workingFile.worktree,
+            workingFile.parallelGroups
+          );
+      const manifestPath = await recorder.initializeRunAt(
         stagingDir,
         root.workflowKey,
         rootManifest.runId,
@@ -1785,18 +1799,16 @@ export class WorkingFileManager {
           : (workingFile.definitionRevision ?? 1),
         // A joined child's snapshot keeps its step ids: an orphaned child
         // (design §4.2) joins its `run.json` runtime onto it.
-        joined
-          ? buildChildDefinitionSnapshot(workflowName, workingFile)
-          : buildDefinitionSnapshot(
-              workflowName,
-              workingFile.steps ?? [],
-              undefined,
-              workingFile.finalStep,
-              workingFile.worktree,
-              workingFile.parallelGroups
-            ),
+        initialDefinition,
         launchContext
       );
+      if (retry) {
+        await recorder.updateManifest(manifestPath, (manifest) => ({
+          ...manifest,
+          initialDefinition,
+          ...(launchContext ? { launchContext } : {}),
+        }));
+      }
     };
     const segmentDir = WorkflowPaths.childSegmentDir(
       workspaceFolderPath,
@@ -1889,7 +1901,7 @@ export class WorkingFileManager {
         } catch (error) {
           if (!hasErrnoCode(error, NODE_ERROR_CODES.ENOENT)) throw error;
         }
-        await prepareAttempt(candidate);
+        await prepareAttempt(candidate, tries > 0);
         try {
           // The anchor outlives the copy it was named for: it is keyed by
           // the child's address and holds the `launchContextHash` that

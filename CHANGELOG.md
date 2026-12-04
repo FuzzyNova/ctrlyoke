@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Inline sub-workflows now track results for steps added or edited during launch, and a retried launch retains a verifiable launch record.
+
 - Child summary rows show follow-up steps added since the parent last settled the attempt.
 
 - Publishing an inline sub-workflow preserves a stop requested during preparation and its queue runtime. CLI definition edits to pending child steps also work during a direct child continue. Direct continuation checks the recorded checkout after acquiring the tree lock and refuses removed, blocked or orphaned worktrees; a missing unmanaged directory is reported by path.

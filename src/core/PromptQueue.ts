@@ -142,6 +142,14 @@ import {
   withWarning,
 } from "./StepReferenceShifts";
 
+function createPendingResult(step: WorkflowStep): PromptResult {
+  return {
+    prompt: getWorkflowStepText(step),
+    status: STEP_STATUS.PENDING,
+    timestamp: new Date(),
+  };
+}
+
 /** Where a parallel-group member landed, plus any shifted-reference warning. */
 export interface ParallelGroupMemberInsertion {
   stepIndex: number;
@@ -447,11 +455,7 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
       currentIndex: 0,
       steps: [...prompts],
       parallelGroups: topology.parallelGroups,
-      results: prompts.map((step) => ({
-        prompt: getWorkflowStepText(step),
-        status: STEP_STATUS.PENDING,
-        timestamp: new Date(),
-      })),
+      results: prompts.map(createPendingResult),
       completedIndices: new Set<string>(),
       totalExecutionTime: 0,
       queueExtensions: 0,
@@ -2915,9 +2919,21 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
       const runtimeById = new Map(
         this.state.steps.map((step) => [step._runtime?.stepId, step._runtime])
       );
+      const resultsById = new Map(
+        this.state.steps.map((step, index) => [
+          step._runtime?.stepId,
+          this.state.results[index],
+        ])
+      );
       this.state.steps = (definition.steps ?? []).map((step) => {
         const runtime = runtimeById.get(step._runtime?.stepId);
         return runtime ? { ...step, _runtime: runtime } : step;
+      });
+      this.state.results = this.state.steps.map((step) => {
+        const previous = resultsById.get(step._runtime?.stepId);
+        if (!previous) return createPendingResult(step);
+        previous.prompt = getWorkflowStepText(step);
+        return previous;
       });
       this.state.parallelGroups = definition.parallelGroups ?? [];
       this.workflowFile = {

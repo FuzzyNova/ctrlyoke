@@ -1,4 +1,7 @@
-import { validateRecordedWorktree } from "./orchestration/RecordedWorktreeValidator";
+import {
+  findRecordedWorktree,
+  validateRecordedWorktree,
+} from "./orchestration/RecordedWorktreeValidator";
 import type { HookArtifact } from "./notifications/NotificationEventFactory";
 import {
   DERIVED_NOTIFICATION_EVENTS,
@@ -3456,14 +3459,7 @@ export class WorkflowInstance
       recordedRoot &&
       (ownWorktree || inheritsParentExecutionRoot(joined.workingFile, true))
     ) {
-      let candidate: RunAddress = address;
-      let recordedWorktree = joined.workingFile._runtime?.worktree;
-      while (!recordedWorktree && isChildRunAddress(candidate)) {
-        candidate = WorkflowPaths.parentAddressOf(candidate);
-        recordedWorktree = (
-          await ChildRunStore.readRunRuntime(stateRoot, candidate)
-        )._runtime?.worktree;
-      }
+      const recordedWorktree = await findRecordedWorktree(stateRoot, address);
       await validateRecordedWorktree(recordedWorktree, recordedRoot);
     }
   }

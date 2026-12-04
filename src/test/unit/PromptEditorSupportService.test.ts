@@ -978,16 +978,6 @@ suite("PromptEditorSupportService", () => {
       }
     }
 
-    /** Exposes the view's working-file resolution, which has no public seam. */
-    class ExposedService extends PromptEditorSupportService {
-      viewedWorkingFilePath(
-        orchestrator: PromptEditorOrchestratorPort,
-        clientId: string
-      ): string | undefined {
-        return this.resolveViewedWorkingFilePath(orchestrator, clientId);
-      }
-    }
-
     test("resolves $parent: preview and token counts for a viewed scoped child run and falls back to the note and zero tokens otherwise", async () => {
       const recorder = new TimelineRecorder();
       const resolver = new RunOutputResolver(recorder);
@@ -1375,7 +1365,7 @@ suite("PromptEditorSupportService", () => {
         workspaceRoot,
         new FakeOutputHistory(workspaceRoot, new RunOutputResolver(recorder))
       );
-      const service = new ExposedService(
+      const service = new PromptEditorSupportService(
         () => workspaceRoot,
         () => orchestrator,
         () => undefined
@@ -1391,11 +1381,6 @@ suite("PromptEditorSupportService", () => {
         runRef: parentRunRef,
         child,
       };
-      // A joined child's state is its `run.json`; there is no copy to name.
-      assert.strictEqual(
-        service.viewedWorkingFilePath(orchestrator, PANEL_CLIENT_ID),
-        written.statePath
-      );
       const preview = await service.buildPriorContextContent(
         createDashboardClientContext(PANEL_CLIENT_ID, () => {}),
         "previous",

@@ -63,6 +63,7 @@ import {
   QUEUE_POSITION,
   STEP_TYPES,
   WORKTREE_LIFECYCLE_STATES,
+  WORKTREE_MODES,
   WORKTREE_MERGE_OUTCOMES,
   FINAL_STEP_PHASES,
   INLINE_CHILD_RUN_NOTICES,
@@ -1319,7 +1320,7 @@ suite("Sub-workflow host end to end", () => {
   }
 
   test("stopping a parent while its reattached child is still continuing stops the child before it runs", async () => {
-    expectNoJoinedChildren("it launches no sub-workflow");
+    expectNoJoinedChildren("its child is a workflow file");
     const workspace = makeTempDir("ctrlyoke-subworkflow-continue-stop-");
     const gate = makeContinuationGate();
     const { createInstance, instances, childAt } = makeInstanceFactory(
@@ -1375,7 +1376,7 @@ suite("Sub-workflow host end to end", () => {
   });
 
   test("pausing a parent while its reattached child is still continuing pauses the child before it runs", async () => {
-    expectNoJoinedChildren("it launches no sub-workflow");
+    expectNoJoinedChildren("its child is a workflow file");
     const workspace = makeTempDir("ctrlyoke-subworkflow-continue-pause-");
     const gate = makeContinuationGate();
     const { createInstance, instances, childAt } = makeInstanceFactory(
@@ -1707,7 +1708,7 @@ suite("Sub-workflow host end to end", () => {
   }
 
   test("through the registry, continuing a parent reattaches its unviewed STOPPED child and completes", async () => {
-    expectNoJoinedChildren("it launches no sub-workflow");
+    expectNoJoinedChildren("its child is a workflow file");
     const workspace = makeTempDir("ctrlyoke-subworkflow-registry-stopped-");
     const { registry, parent, residents } = makeRegistry(workspace);
     const built = trackBuiltInstances(registry);
@@ -2968,7 +2969,7 @@ suite("Sub-workflow host end to end", () => {
   }
 
   test("closing the only viewer of a launcher-owned child does not dispose it", async () => {
-    expectNoJoinedChildren("it launches no sub-workflow");
+    expectNoJoinedChildren("its child is a workflow file");
     await checkOwnedChildWhileContinuing(
       makeTempDir("ctrlyoke-subworkflow-registry-owned-unregister-"),
       async ({ registry, continued }) => {
@@ -2980,7 +2981,7 @@ suite("Sub-workflow host end to end", () => {
   });
 
   test("creating a workflow from a panel viewing a launcher-owned child does not dispose it", async () => {
-    expectNoJoinedChildren("it launches no sub-workflow");
+    expectNoJoinedChildren("its child is a workflow file");
     await checkOwnedChildWhileContinuing(
       makeTempDir("ctrlyoke-subworkflow-registry-owned-create-"),
       async ({ registry, host, continued }) => {
@@ -3866,13 +3867,13 @@ suite("Sub-workflow host end to end", () => {
   }
 
   test("a cycle through a managed worktree parent and an inheriting child is refused before a third level launches", async function () {
-    expectNoJoinedChildren("it launches no sub-workflow");
+    expectNoJoinedChildren("its child is a workflow file");
     this.timeout(120_000);
     await cycleThroughManagedParent("ctrlyoke-cycle-inherit-", undefined);
   });
 
   test("a cycle through a managed worktree parent and a child with its own worktree is refused before a third level launches", async function () {
-    expectNoJoinedChildren("it launches no sub-workflow");
+    expectNoJoinedChildren("its child is a workflow file");
     this.timeout(120_000);
     await cycleThroughManagedParent("ctrlyoke-cycle-own-worktree-", {
       mode: "managed",
@@ -4032,7 +4033,7 @@ suite("Sub-workflow host end to end", () => {
   });
 
   test("a workflow file queued as a sub-workflow while the run is RUNNING runs as a child at the next boundary", async () => {
-    expectNoJoinedChildren("it launches no sub-workflow");
+    expectNoJoinedChildren("its child is a workflow file");
     const workspace = makeTempDir("ctrlyoke-queue-subworkflow-");
     const { createInstance, instances, childAt } =
       makeInstanceFactory(workspace);
@@ -7995,9 +7996,7 @@ suite("Sub-workflow host end to end", () => {
   });
 
   test("an inline child with no steps and no finalStep is refused with the no-steps message", async () => {
-    expectNoJoinedChildren(
-      "its sub-workflows are workflow files, which keep their own run file"
-    );
+    expectNoJoinedChildren("the empty inline child is refused before launch");
     const workspace = makeTempDir("ctrlyoke-inline-empty-");
     const { createInstance, instances } = makeInstanceFactory(workspace);
     try {
@@ -8756,7 +8755,7 @@ suite("Sub-workflow host end to end", () => {
   }
 
   test("a stopped child run refuses a direct continue or resume, unchanged, and its parent's continue re-runs the interrupted step (I7)", async () => {
-    expectNoJoinedChildren("it launches no sub-workflow");
+    expectNoJoinedChildren("its child is a workflow file");
     const workspace = makeTempDir("ctrlyoke-child-direct-continue-");
     const { createInstance, instances } = makeInstanceFactory(workspace);
     try {
@@ -9079,37 +9078,40 @@ suite("Sub-workflow host end to end", () => {
         rootOf(address)
       );
       const enter = runTreeLockHosts.enter.bind(runTreeLockHosts);
-      for (const lifecycleState of [
-        WORKTREE_LIFECYCLE_STATES.BLOCKED,
-        WORKTREE_LIFECYCLE_STATES.ORPHANED,
-      ]) {
-        runTreeLockHosts.enter = async (...args) => {
-          const membership = await enter(...args);
-          await WorkingFileManager.writeWorkingFileAtomic(rootPath, {
-            ...rootFile,
-            _runtime: {
-              ...rootFile._runtime!,
-              worktree: { ...rootFile._runtime!.worktree!, lifecycleState },
-            },
-          });
-          return membership;
-        };
-        const blocked = createInstance();
-        instances.push(blocked);
-        await assert.rejects(
-          blocked.continueChildRunDirectly(
-            address,
-            appended.definitionRevision
-          ),
-          /no longer an active checkout/
-        );
-        assert.strictEqual(
-          await readWorkflowLock(workspace, address.workflowKey),
-          null
-        );
-        await WorkingFileManager.writeWorkingFileAtomic(rootPath, rootFile);
+      try {
+        for (const lifecycleState of [
+          WORKTREE_LIFECYCLE_STATES.BLOCKED,
+          WORKTREE_LIFECYCLE_STATES.ORPHANED,
+        ]) {
+          runTreeLockHosts.enter = async (...args) => {
+            const membership = await enter(...args);
+            await WorkingFileManager.writeWorkingFileAtomic(rootPath, {
+              ...rootFile,
+              _runtime: {
+                ...rootFile._runtime!,
+                worktree: { ...rootFile._runtime!.worktree!, lifecycleState },
+              },
+            });
+            return membership;
+          };
+          const blocked = createInstance();
+          instances.push(blocked);
+          await assert.rejects(
+            blocked.continueChildRunDirectly(
+              address,
+              appended.definitionRevision
+            ),
+            /no longer an active checkout/
+          );
+          assert.strictEqual(
+            await readWorkflowLock(workspace, address.workflowKey),
+            null
+          );
+          await WorkingFileManager.writeWorkingFileAtomic(rootPath, rootFile);
+        }
+      } finally {
+        runTreeLockHosts.enter = enter;
       }
-      runTreeLockHosts.enter = enter;
       execFileSync(
         "git",
         ["-C", workspace, "worktree", "remove", "--force", executionRoot],
@@ -9126,7 +9128,10 @@ suite("Sub-workflow host end to end", () => {
         ...rootFile,
         _runtime: {
           ...rootFile._runtime!,
-          worktree: { ...rootFile._runtime!.worktree!, mode: "named" },
+          worktree: {
+            ...rootFile._runtime!.worktree!,
+            mode: WORKTREE_MODES.NAMED,
+          },
         },
       });
       const unmanaged = createInstance();
@@ -9777,7 +9782,7 @@ suite("Sub-workflow host end to end", () => {
   });
 
   test("a child run's own claimStepAtRun writes the child's run file, not its root's", async () => {
-    expectNoJoinedChildren("it launches no sub-workflow");
+    expectNoJoinedChildren("its child is a workflow file");
     const workspace = makeTempDir("ctrlyoke-child-claim-");
     const { createInstance, instances } = makeInstanceFactory(workspace);
     try {
@@ -9985,9 +9990,7 @@ suite("Sub-workflow host end to end", () => {
   });
 
   test("an inline step whose name does not substitute fails before any child is named", async () => {
-    expectNoJoinedChildren(
-      "its sub-workflows are workflow files, which keep their own run file"
-    );
+    expectNoJoinedChildren("the inline child fails substitution before launch");
     const workspace = makeTempDir("ctrlyoke-inline-name-error-");
     const recorder = new MockHarnessIntegration(undefined, false);
     const { createInstance, instances } = makeInstanceFactory(
@@ -10149,9 +10152,7 @@ suite("Sub-workflow host end to end", () => {
   });
 
   test("records a collapsed, bounded failure summary when the child cannot start", async () => {
-    expectNoJoinedChildren(
-      "its sub-workflows are workflow files, which keep their own run file"
-    );
+    expectNoJoinedChildren("the inline child fails before publication");
     const workspace = makeTempDir("ctrlyoke-child-failure-summary-");
     const { createInstance, instances } = makeInstanceFactory(
       workspace,
@@ -11910,7 +11911,7 @@ suite("Sub-workflow host end to end", () => {
   });
 
   test("at width 1 a lane after a member that dirtied the user checkout is refused at its own launch (P6)", async function () {
-    expectNoJoinedChildren("it launches no sub-workflow");
+    expectNoJoinedChildren("the inline lane is refused before launch");
     // Real git under a loaded `npm test` (see WorktreeManager.test.ts).
     this.timeout(120_000);
     const restoreGitTimeouts = setGitTimeoutOverridesForTests({
@@ -12789,7 +12790,7 @@ suite("Sub-workflow host end to end", () => {
 
   test("a group that runs a merge lane beside a member editing the parent's checkout fails preflight before any lane launches", async () => {
     expectNoJoinedChildren(
-      "its sub-workflows are workflow files, which keep their own run file"
+      "preflight refuses the group before its file child launches"
     );
     const workspace = makeTempDir("ctrlyoke-merge-into-shared-root-");
     const { createInstance, instances, concurrentLaunches } =
@@ -14406,7 +14407,7 @@ suite("Sub-workflow host end to end", () => {
   }
 
   test("authored waves: wave 2 branches from the merge step's commit of wave 1's branches", async function () {
-    expectNoJoinedChildren("it launches no sub-workflow");
+    expectNoJoinedChildren("its lanes are workflow files");
     // Real git under a loaded `npm test` (see WorktreeManager.test.ts).
     this.timeout(300_000);
     const restoreGitTimeouts = setGitTimeoutOverridesForTests({
@@ -14497,7 +14498,7 @@ suite("Sub-workflow host end to end", () => {
   });
 
   test("authored waves: a merge step that leaves the main checkout dirty refuses wave 2 before any lane starts (D4c)", async function () {
-    expectNoJoinedChildren("it launches no sub-workflow");
+    expectNoJoinedChildren("its lanes are workflow files");
     // Real git under a loaded `npm test` (see WorktreeManager.test.ts).
     this.timeout(300_000);
     const restoreGitTimeouts = setGitTimeoutOverridesForTests({

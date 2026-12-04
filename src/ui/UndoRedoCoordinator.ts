@@ -5,14 +5,15 @@ import {
   FINAL_STEP_PHASES,
   MESSAGE_TYPES,
   PANEL_CLIENT_ID,
-  WORKTREE_DIRECTORY_STATES,
-  WORKTREE_LIFECYCLE_STATES,
   WORKTREE_MODES,
   UNDO_FILE_ACTIONS,
   OUTPUT_HISTORY_KINDS,
 } from "../types/DashboardConstants";
 import type { WorkflowOrchestrator } from "../core/WorkflowOrchestrator";
-import { ChildRunStore } from "../core/orchestration/ChildRunStore";
+import {
+  findRecordedWorktree,
+  validateRecordedWorktree,
+} from "../core/orchestration/RecordedWorktreeValidator";
 import type { PostMessageFn } from "./DashboardClientEndpoint";
 import type { ChildRunPath, RunAddress } from "../types/SubWorkflowTypes";
 import { isChildRunAddress } from "../types/SubWorkflowTypes";
@@ -469,22 +470,16 @@ export class UndoRedoCoordinator {
     address: RunAddress
   ): Promise<UndoExecutionWorkspace> {
     const current = this.getCurrentWorkspaceRoots();
-    let candidate: RunAddress = address;
-    for (;;) {
-      const workingFile = await ChildRunStore.readRunRuntime(
-        current.executionRoot,
-        candidate
-      );
-      const recordedWorktree = workingFile._runtime?.worktree;
-      if (recordedWorktree) {
-        return this.validateRecordedWorktree(recordedWorktree);
-      }
-      if (!isChildRunAddress(candidate)) return current;
-      candidate = WorkflowPaths.parentAddressOf(candidate);
-    }
+    const recordedWorktree = await findRecordedWorktree(
+      current.executionRoot,
+      address
+    );
+    return recordedWorktree
+      ? this.resolveRecordedUndoWorkspace(recordedWorktree)
+      : current;
   }
 
-  private async validateRecordedWorktree(
+  private async resolveRecordedUndoWorkspace(
     recorded: WorkingFileWorktreeRuntime
   ): Promise<UndoExecutionWorkspace> {
     // Settlement alone does not end undo — losing the directory does. A managed
@@ -492,20 +487,17 @@ export class UndoRedoCoordinator {
     // restore keeps working there (Settled Decision 9 disables undo on directory
     // *removal*). Keying this on `lifecycleState === "settled"` would silently
     // take undo away from the users who asked to keep the directory.
-    const directoryGone =
-      recorded.directoryState !== WORKTREE_DIRECTORY_STATES.PRESENT;
-    if (recorded.mode === WORKTREE_MODES.MANAGED && directoryGone) {
-      throw new Error(
-        "the managed worktree landed as a branch; filesystem undo is unavailable once its directory is removed (Git can show the recorded diff but cannot apply this undo)"
-      );
-    }
-    if (
-      directoryGone ||
-      recorded.lifecycleState === WORKTREE_LIFECYCLE_STATES.ORPHANED ||
-      recorded.lifecycleState === WORKTREE_LIFECYCLE_STATES.BLOCKED
-    ) {
-      throw new Error("the recorded worktree is no longer an active checkout");
-    }
+    await validateRecordedWorktree(recorded, recorded.executionRoot, {
+      missing: () =>
+        new Error(
+          recorded.mode === WORKTREE_MODES.MANAGED
+            ? "the managed worktree landed as a branch; filesystem undo is unavailable once its directory is removed (Git can show the recorded diff but cannot apply this undo)"
+            : "the recorded worktree is no longer an active checkout"
+        ),
+      inactive: () =>
+        new Error("the recorded worktree is no longer an active checkout"),
+      checkDirectory: false,
+    });
 
     const [
       sourceCheckoutRoot,

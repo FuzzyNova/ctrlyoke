@@ -1547,7 +1547,7 @@ export class PromptEditorSupportService {
     await this.openWorkspaceTarget({ path: skill.path });
   }
 
-  protected resolveViewedWorkingFilePath(
+  private resolveViewedWorkingFilePath(
     orchestrator: PromptEditorOrchestratorPort | undefined,
     clientId: string
   ): string | undefined {

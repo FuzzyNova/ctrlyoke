@@ -9,6 +9,7 @@ import { projectKey } from "../../utils/ProjectStatePaths";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { WorkingFileManager } from "../../core/WorkingFileManager";
 import { ChildRunStore } from "../../core/orchestration/ChildRunStore";
+import { EXECUTION_STATES } from "../../types/DashboardConstants";
 import type { ChildRunAddress } from "../../types/SubWorkflowTypes";
 import { assertJoinedChildrenHaveNoCopy } from "../helpers/childRunTree";
 import {
@@ -23,26 +24,36 @@ const temporaryRoots: string[] = [];
 const CLI_RUN_TIMEOUT_MS = 90_000;
 
 suite("CLI sub-workflow runs", () => {
+  let noJoinedChildrenReason: string | undefined;
+  function expectNoJoinedChildren(reason: string): void {
+    noJoinedChildrenReason = reason;
+  }
   teardown(async function () {
     const roots = temporaryRoots.splice(0);
+    const reason = noJoinedChildrenReason;
+    noJoinedChildrenReason = undefined;
     // No joined child may leave a `workflow.ctrlyoke.json` (design §11,
     // 17b); checked before the roots go, and only after a pass.
-    if (this.currentTest?.state === "passed") {
-      try {
-        for (const root of roots) await assertJoinedChildrenHaveNoCopy(root);
-      } catch (error) {
+    try {
+      if (this.currentTest?.state === "passed") {
+        let checked = 0;
         for (const root of roots)
-          await fs.rm(root, { recursive: true, force: true, maxRetries: 5 });
-        throw error;
+          checked += (await assertJoinedChildrenHaveNoCopy(root)).checked;
+        if (!reason)
+          assert.ok(
+            checked > 0,
+            `no joined child was checked in "${this.currentTest?.title}"; if it launches none, call expectNoJoinedChildren(reason)`
+          );
       }
-    }
-    for (const root of roots) {
-      await fs.rm(root, {
-        recursive: true,
-        force: true,
-        maxRetries: 5,
-        retryDelay: 100,
-      });
+    } finally {
+      for (const root of roots) {
+        await fs.rm(root, {
+          recursive: true,
+          force: true,
+          maxRetries: 5,
+          retryDelay: 100,
+        });
+      }
     }
   });
 
@@ -397,7 +408,10 @@ suite("CLI sub-workflow runs", () => {
           statePath,
           JSON.stringify({
             ...state,
-            runtime: { ...state.runtime, executionState: "stopped" },
+            runtime: {
+              ...state.runtime,
+              executionState: EXECUTION_STATES.STOPPED,
+            },
           })
         );
         try {
@@ -611,6 +625,9 @@ suite("CLI sub-workflow runs", () => {
   });
 
   test("child actions refuse file children, descendants below files, legacy children and rerun", async function () {
+    expectNoJoinedChildren(
+      "the joined child is converted into a legacy file child"
+    );
     this.timeout(CLI_RUN_TIMEOUT_MS);
     const root = await makeRoot("ctrlyoke-cli-child-refusals-");
     const env = { CTRLYOKE_HOME: path.join(root, "state") };
@@ -731,6 +748,7 @@ suite("CLI sub-workflow runs", () => {
   });
 
   test("a child run is published under its parent run, with no lineage of its own to rerun", async function () {
+    expectNoJoinedChildren("both children are workflow files");
     this.timeout(CLI_RUN_TIMEOUT_MS);
     const root = await makeRoot("ctrlyoke-cli-child-rerun-");
     const stateHome = path.join(root, "state");
@@ -808,6 +826,7 @@ suite("CLI sub-workflow runs", () => {
   });
 
   test("keeps the root run's progress output unprefixed", async function () {
+    expectNoJoinedChildren("it launches no sub-workflow");
     this.timeout(CLI_RUN_TIMEOUT_MS);
     const root = await makeRoot("ctrlyoke-cli-root-output-");
     const env = await fakeCopilotEnv(root);
@@ -833,6 +852,7 @@ suite("CLI sub-workflow runs", () => {
   });
 
   test("a child that fails under onFail continue runs, fails and leaves the parent at exit 0", async function () {
+    expectNoJoinedChildren("both children are workflow files");
     this.timeout(CLI_RUN_TIMEOUT_MS);
     const root = await makeRoot("ctrlyoke-cli-subfail-");
     const env = { CTRLYOKE_HOME: path.join(root, "state") };
@@ -883,6 +903,7 @@ suite("CLI sub-workflow runs", () => {
   });
 
   test("labels nested progress with the nearest child's name and prints one summary", async function () {
+    expectNoJoinedChildren("both children are workflow files");
     this.timeout(CLI_RUN_TIMEOUT_MS);
     const root = await makeRoot("ctrlyoke-cli-nested-");
     // The grandchild has no `name`: it is labelled from its file name.
@@ -955,6 +976,7 @@ suite("CLI sub-workflow runs", () => {
   });
 
   test("--var overrides a file child's own vars, nested children too, and inline children inherit it (D11)", async function () {
+    expectNoJoinedChildren("the inline child is below a workflow file");
     this.timeout(CLI_RUN_TIMEOUT_MS);
     const root = await makeRoot("ctrlyoke-cli-vars-");
     const env = { CTRLYOKE_HOME: path.join(root, "state") };
@@ -1274,6 +1296,7 @@ suite("CLI sub-workflow runs", () => {
   });
 
   test("continuing an interrupted parent re-runs its child's interrupted step in the same attempt (D6)", async function () {
+    expectNoJoinedChildren("its child is a workflow file");
     // Node cannot deliver SIGINT on Windows (see cli-interrupt.integration).
     if (process.platform === "win32") this.skip();
     this.timeout(CLI_RUN_TIMEOUT_MS);
@@ -1537,6 +1560,7 @@ suite("CLI sub-workflow runs", () => {
   });
 
   test("reports a child's prompt headers and final-step pass label under its prefix", async function () {
+    expectNoJoinedChildren("its child is a workflow file");
     this.timeout(CLI_RUN_TIMEOUT_MS);
     const root = await makeRoot("ctrlyoke-cli-child-final-");
     const env = await fakeCopilotEnv(root);
