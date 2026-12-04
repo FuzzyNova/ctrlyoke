@@ -1,6 +1,6 @@
 # Sub-workflow child runs belong to their parent run
 
-**Status:** in progress (phase 4 complete; phase 5 under way, 23a landed; see Progress). Sub-workflows are unreleased, so nothing here needs a
+**Status:** in progress (phase 4 complete; phase 5 under way, 23a–23c landed; see Progress). Sub-workflows are unreleased, so nothing here needs a
 compatibility path for existing child lineages, the `subWorkflowRuns` JSON, MCP descendant
 arguments or CLI child addressing. Released formats (run file, timeline, descriptor) only gain
 additive content; check each phase against "Persisted state" in `CLAUDE.md`.
@@ -1572,6 +1572,65 @@ as` casts; `raw as ChildRunLevelSelection[]` in `WorkflowViewAddress.ts`; unused
     - Nits: the sibling error always says "sibling attempt" (also for `final-<pass>`); the
       generated schema doc types `resolvedWorkflow` as "Step runtime".
 
+- **Round 23 (reviewed 2026-12-04): 23a fixes, snapshot plumbing, recorder.** Five commits, one
+  per step; `npm test` green (extension 10520, ui 5657, packaging). Diffs reviewed by two
+  independent subagent passes; the important findings were confirmed by reading the code. The
+  `committed` end-condition preset was relied on for every step. Two fix steps were partial
+  (codex `gpt-6.1-terra` again; 23-fix2 committed about a quarter of its scope and said so).
+  - `715fb0865` (23-fix1, **partial**): `buildMergedFinalStepEdit` carries snapshots (both
+    callers share it); `carryStep` drops a snapshot from a non-workflow step; the
+    `inlineWorkflowIssues` doc comment. **Not done:** the definition-mode commit's own-level
+    carry (`commitInlineWrapper` passes `keepIdentities: true`, but no test proves a file
+    wrapper directly in the committed body keeps its snapshot) and the production casts
+    (`ResolvedWorkflowSnapshot.ts` ~56, ~188–190; `PromptFileParser.ts` ~271, ~2021).
+  - `e5c91b51c` (23-fix2, **partial**): `ChildDefinitionRuntimeFlush` asserts memory `_runtime`
+    survives; `isQueuedChildWork` `status` cases; the sibling error names a `finalStep` pass.
+    **Not done (deferred a second time):** the joined-child refusal matrix, CLI `--force` vs a
+    concurrent writer, typed fakes in `SubWorkflowAuthoredLaunch.test.ts`, the
+    `PromptEditorSupportService.test.ts` fs seam. The step noted that the transaction builds a
+    child's body from the existing root settings, so a settings change may be discarded rather
+    than refused (23b2's root-key guard now refuses it; unpinned through public entry points).
+  - `93c6b6181` (23b1): `wrapperBodyOf`/`withWrapperBody`, used by `resolveInlineWrapper`,
+    `resolveInlinePath` and `replaceInlineWrapper`; `ChildDefinitionInputs.source`/`snapshot`;
+    the builder's file branch (restores `schemaVersion`); `buildChildLaunch` for a file seed;
+    `resolvedWorkflow` carried in `buildSubWorkflowStepFromSource`; shadow suite over
+    `src/test/fixtures/prompts`.
+  - `7e65e148e` (23b2): `rebuildChildChain` file levels and the orphan rule (path and hash,
+    kind mismatch either way); the transaction's file arm, `sourcePath`/`trustedExternalRoots`
+    refusals and a new root-key guard; `timelineDefinitionHashOf`; `childRunTree` file helper;
+    the sibling suite now runs for inline and file wrappers (`git diff -w`: no case lost).
+  - `f51f440a9` (23c): `ChildSnapshotRecorder` (descriptor → root run file locks, verified read,
+    chain rebuild, `assertOnlySnapshotsAdded`, batched first-writer-wins, anchored write via
+    `writeRunFileAtomic`, revision bump); `onDidCommit` widened to `RunAddress` (the registry's
+    `adoptChildDefinitionCommit` already matches a root address).
+  - Carried into round 24 (verified by reading the code unless marked):
+    - **Important: `resolveInlineWrapper`/`resolveInlinePath` now return file wrappers with a
+      snapshot, but dashboard callers cast `.workflow` to a body**
+      (`InlineProjectionService.ts` ~1571, ~1654, ~1766, ~2036; `InlineChainMaterializer.ts`
+      ~59, ~82). Unreachable until 23d1 records snapshots; then a frame crossing a file wrapper
+      projects a string. Must be closed before or with 23d1 (see Decisions, round 23).
+    - `replaceInlineWrapper` without `keepIdentities` now leaves nested `resolvedWorkflow` in
+      authored output (no production caller; untested).
+    - Recorder: `stepAt`/`containerAt` re-implement body navigation instead of
+      `findInlinePathStep`/`wrapperBodyOf`; the root preflight (claims-joined, newer root,
+      `pendingEdit`, verify) is re-typed from the transaction rather than shared; it also locks
+      the parent child's `run.json`, which §3.3 does not (see Decisions). Tests: live-queue
+      adoption uses a hand-written listener with reference equality instead of the registry
+      path; the "timelineRevision does not move" assertion is vacuous (the recorder never writes
+      `run.json`); the running-root flush case never asserts the flush wrote; no negative
+      `assertOnlySnapshotsAdded` cases; casts in the test.
+    - `siblingKind` hardcodes "finalStep pass" (labels belong in `FinalStepLabels.ts`) and also
+      says it for another attempt of the same pass; untested.
+    - 23b1/23b2 test gaps: no file `finalStep` at level 2, no builder-version warning case, the
+      shadow suite skips the integration suites' child files and never collides settings keys;
+      depth 3 mutates only the deepest level and has no nested orphan; the timeline-revision
+      case is not exercised through `reconcileLaggingChild`; "root running" only flips
+      `executionState`.
+    - The root-key guard (`ChildDefinitionTransaction.ts` ~628) copies `projectionRootOf`'s
+      destructuring; `WrapperBody.kind` uses string literals instead of
+      `SUB_WORKFLOW_SOURCE_KINDS`; `withWrapperBody` casts; `parallelGroups: []` omitted on a
+      file build (compensated in `rewriteCopy`).
+
 ### Next
 
 Rounds are a forecast and are re-planned every pass. For phase 5, the step breakdown in
@@ -1579,18 +1638,19 @@ Rounds are a forecast and are re-planned every pass. For phase 5, the step break
 corrected by the Decisions "Phase 5 design note review (round 21 review)" and "Phase 5 note
 corrections (round 22 review)".
 
-1. **Round 23 (queued 2026-12-04): 23a fixes, phase 4 refusals, snapshot plumbing.**
-   - 23-fix1. 23a carry gaps: `finalStep` edit carry, the definition-mode commit's re-keying
-     and its tests, non-workflow steps drop a snapshot, production casts, doc comment.
-   - 23-fix2. Joined-child refusal matrix pinned (and fixed if missing); CLI `--force` vs a
-     concurrent writer; the round 22 test gaps.
-   - 23b1. Body accessor, builder file branch, nested snapshots carried through
-     `buildSubWorkflowStepFromSource`, the §4.4 shadow suite.
-   - 23b2. Chain rebuild file levels, transaction file arm, timeline hash, `childRunTree` helper.
-   - 23c. The recorder (`ChildSnapshotRecorder.ts`), commit event widened to `RunAddress`.
-2. **Round 24: the switch.** 23d1 (one launch path plus the integration flips), 23d2 (new
-   behaviour tests, flush-cost measurement, docs).
-3. **Round 25: dashboard and cleanup.** 24a (host, Test run on file levels incl.
+1. **Round 24 (queued 2026-12-04): round 23 fixes, then the switch.**
+   - 24-fix1 (claude). Joined-child refusal matrix through public entry points; CLI `--force`
+     vs a concurrent writer; typed fakes and the fs seam; root-key guard reuse and test.
+   - 24-fix2 (codex). Dashboard callers of the widened resolvers keep refusing file wrappers;
+     `replaceInlineWrapper` strip; definition-mode commit own-level carry tests; production
+     casts; `WrapperBody` constants.
+   - 24-fix3 (codex). Recorder: shared navigation and root preflight, drop the `run.json` lock,
+     real adoption/flush/timeline tests, negative assertion tests; `siblingKind` labels.
+   - 24-fix4 (codex). 23b1/23b2 test gaps.
+   - 23d1 (claude). One launch path plus the integration flips.
+2. **Round 25: 23d2 and the dashboard host.** 23d2 (behaviour tests, flush-cost measurement,
+   docs), 24a (host, Test run on file levels incl. `materializeInlineChain`).
+3. **Round 26: webview and cleanup.** 24a (host, Test run on file levels incl.
    `materializeInlineChain`), 24b (webview), 24c (legacy and deletions), 24d (docs, CHANGELOG,
    dead code).
 4. **Then: docs and cleanup (phase 6), and a requirement-by-requirement audit.**
@@ -1975,3 +2035,21 @@ segment)`, so deleting the newest attempt can't make a later settlement look alr
   resets 2026-12-06) and Copilot's credits at 94%, so every round 23 step runs on codex-cli:
   `gpt-6.1-sol` for the cross-module plumbing (23b1, 23b2), `gpt-6.1-terra` for the bounded fixes
   and the new recorder module.
+- **Round 23 decisions (orchestrator, 2026-12-04; Nathan may overrule).**
+  - **The dashboard keeps refusing to open a file wrapper until 24a,** even once it has a
+    snapshot. 23b1 widened `resolveInlineWrapper`/`resolveInlinePath` to return file wrappers
+    with a snapshot; every dashboard caller that still casts `.workflow` to an inline body
+    (`InlineProjectionService`, `InlineChainMaterializer`) checks the accessor's `kind` and
+    keeps today's "file child not run" refusal for a file level, so 23d1 recording snapshots
+    cannot make a frame project a path string. 24a replaces those refusals with file levels.
+  - **The recorder takes only the root locks** (descriptor → root run file), as §3.3 says. It
+    reads launch records, never `run.json`, so the extra child state lock only made a record
+    wait on runtime writers and would deadlock a caller already holding it.
+  - **No `gpt-6.1-terra` for multi-part fix steps.** Two of two round 23 fix steps on it
+    committed part of their scope. `gpt-6.1-sol` did the large plumbing steps fully; it takes
+    the codex steps now.
+- **Orchestration (round 24):** Codex's 5-hour window was at 85% (resets about an hour after
+  queueing) and Claude Code's weekly window at 81% (resets 2026-12-06); Copilot's credits are at
+  94%. The two claude-cli `sonnet` steps are the ones codex has failed at (the refusal matrix,
+  deferred twice) or that the note assigns to claude (23d1, the switch); the first queued step
+  is a claude step so the codex window resets before the codex steps start.
