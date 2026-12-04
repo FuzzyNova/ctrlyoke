@@ -286,7 +286,7 @@ suite("RunDefinitionAnchor", () => {
     );
     await assert.rejects(fs.stat(anchor), { code: "ENOENT" });
   });
-  test("baseline sweep anchors a run but not a legacy child's own file (design §8)", async () => {
+  test("baseline sweep anchors a run but not an unreadable child's own file (design §8)", async () => {
     const child = path.join(
       path.dirname(workingFilePath),
       "children",
@@ -301,7 +301,8 @@ suite("RunDefinitionAnchor", () => {
     );
     await writeOutside(runFile([{ prompt: "old parent" }]));
     assert.strictEqual(await statusOnDisk(), RUN_DEFINITION_INTEGRITY.TRUSTED);
-    // A legacy child is display-only: nothing verifies or writes its copy.
+    // An unreadable child's own file is never anchored: nothing verifies or
+    // writes its copy.
     assert.strictEqual(await readRunDefinitionAnchor(child), undefined);
   });
   test("history from before anchors is anchored, and trusted, by the baseline sweep", async () => {

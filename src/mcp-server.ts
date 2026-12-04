@@ -1588,7 +1588,7 @@ export class CtrlYokeMCPServer {
 
   /**
    * The identity and live state of a running sub-workflow step's child, read
-   * from the child's own run file. A child whose file cannot be read yet
+   * from the child's `run.json`. A child whose state cannot be read yet
    * (still starting) is reported by identity alone.
    */
   private async readLiveChildRun(

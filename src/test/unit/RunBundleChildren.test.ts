@@ -29,6 +29,7 @@ import {
   assertNoDerivedCopy,
   writeChildRunFixture,
   writeStagingChildDir,
+  childRunFilePath,
 } from "../helpers/childRunTree";
 import { childAddressOf } from "../../utils/ChildRunIdentity";
 import { RUN_BUNDLE_FILES } from "../../types/RunBundleTypes";
@@ -506,7 +507,7 @@ suite("run bundles with child runs", () => {
     );
     for (const childPath of [FIRST, SECOND]) {
       const layout = WorkflowPaths.childDefinitionAnchorLayout(
-        WorkflowPaths.childRunFilePath(target, key, ref, childPath)
+        childRunFilePath(target, key, ref, childPath)
       );
       assert.ok(layout, "the layout resolves for the child's path");
       assert.ok(

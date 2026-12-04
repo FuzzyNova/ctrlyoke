@@ -54,6 +54,7 @@ import {
   writeChildRunFixture,
   writeJoinedChildRunFixture,
   writeRootRunFixture,
+  runAddressFilePath,
 } from "../helpers/childRunTree";
 
 const KEY = "no-derived-copy" as WorkflowKey;
@@ -435,7 +436,7 @@ suite("joined child with no derived copy (17b prerequisites)", () => {
 
   test("a write aimed at a joined child's missing run.json refuses and changes nothing", async () => {
     const child = await writeTree({ currentIndex: 1 });
-    const copyPath = WorkflowPaths.runAddressFilePath(root, address());
+    const copyPath = runAddressFilePath(root, address());
     const anchorPath =
       WorkflowPaths.childDefinitionAnchorLayout(copyPath)!.anchorPath;
     const anchorBefore = await fs.readFile(anchorPath, "utf8");
@@ -511,7 +512,7 @@ suite("joined child with no derived copy (17b prerequisites)", () => {
     );
   });
 
-  test("token repair of a joined child names a missing or unparsable run.json, not the copy it never had", async () => {
+  test("token repair of a joined child names an unparsable run.json, and skips a missing one quietly", async () => {
     const child = await writeTree({
       state: EXECUTION_STATES.STOPPED,
       currentIndex: 1,
@@ -537,8 +538,22 @@ suite("joined child with no derived copy (17b prerequisites)", () => {
 
     await fs.writeFile(child.statePath, "{ not json", "utf8");
     assert.match(await repairWarning(), /JSON/);
+    // A missing run.json has nothing to repair: no lock, no warning.
     await fs.rm(child.statePath);
-    assert.match(await repairWarning(), /Child run state is missing/);
+    const log = captureLog();
+    try {
+      await new OutputHistoryManager(root).recoverInterruptedRunAt(
+        address(),
+        3
+      );
+    } finally {
+      log.restore();
+    }
+    assert.ok(
+      !log.lines.some((line) =>
+        line.message.includes("failed to repair working-file token totals")
+      )
+    );
   });
 
   test("an orphan's snapshot is scanned once per timeline state, and an append is seen", async () => {
@@ -618,7 +633,7 @@ suite("joined child with no derived copy (17b prerequisites)", () => {
     const queue = new PromptQueue();
     queue.setWorkingFileWorkspaceRoot(root);
     await assert.rejects(
-      queue.readWorkingFile(WorkflowPaths.runAddressFilePath(root, address())),
+      queue.readWorkingFile(runAddressFilePath(root, address())),
       reason
     );
     await assert.rejects(

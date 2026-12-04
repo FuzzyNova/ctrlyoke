@@ -28,8 +28,8 @@ import {
   type ExternalExecutionResolverOptions,
 } from "../../core/orchestration/ExternalExecutionResolver";
 import type { ChildRunPath } from "../../types/SubWorkflowTypes";
-import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { inspectWorkflowLockOwnership } from "../../utils/WorkflowLockInspector";
+import { childRunFilePath } from "../helpers/childRunTree";
 
 const NOW = 100_000;
 const WORKFLOW_KEY = "resolver-fixture-2026-08-28T00-00-00-000Z" as WorkflowKey;
@@ -239,7 +239,7 @@ suite("ExternalExecutionResolver", () => {
     async function writeChildFile(
       executionState: ExecutionState
     ): Promise<string> {
-      const childFile = WorkflowPaths.childRunFilePath(
+      const childFile = childRunFilePath(
         fixtureRoot,
         WORKFLOW_KEY,
         MATCHING_RUN_REF,

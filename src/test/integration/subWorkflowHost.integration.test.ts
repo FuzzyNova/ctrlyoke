@@ -41,6 +41,7 @@ import {
   readRunFileOfQueuePath,
   assertNoDerivedCopy,
   orphanRootWrapper,
+  runAddressFilePath,
 } from "../helpers/childRunTree";
 import { PromptQueue } from "../../core/PromptQueue";
 import {
@@ -4580,9 +4581,7 @@ suite("Sub-workflow host end to end", () => {
           address,
           { type: "script", script: touchScript("new-final.txt") },
           undefined,
-          reordered.definitionRevision,
-          undefined,
-          state === "running"
+          reordered.definitionRevision
         );
         const appended = await RunContinuationService.appendStepsToRun(
           workspace,
@@ -4770,7 +4769,7 @@ suite("Sub-workflow host end to end", () => {
         try {
           // The child's own agent, attached to the child's run file.
           const address = recordedChildAddress(parent!, 0);
-          process.env.CTRLYOKE_WORKING_FILE = WorkflowPaths.runAddressFilePath(
+          process.env.CTRLYOKE_WORKING_FILE = runAddressFilePath(
             workspace,
             rootOf(address)
           );
@@ -5498,9 +5497,7 @@ suite("Sub-workflow host end to end", () => {
           },
           undefined,
           (await ChildRunStore.readRunFile(workspace, address))
-            .definitionRevision!,
-          undefined,
-          true
+            .definitionRevision!
         );
         const expected = [startFinishScript("sentinel"), appendTail];
         const committed = await readRunFileAt(workspace, rootOf(address));
@@ -6443,7 +6440,7 @@ suite("Sub-workflow host end to end", () => {
         createInstance,
         instances
       );
-      const copyPath = WorkflowPaths.runAddressFilePath(workspace, address);
+      const copyPath = runAddressFilePath(workspace, address);
       const appended = await RunContinuationService.appendStepsToRun(
         workspace,
         address,
@@ -6475,7 +6472,7 @@ suite("Sub-workflow host end to end", () => {
       // Replacing the wrapper orphans the child; it reads its latest
       // id-bearing snapshot, so the follow-up keeps its runtime.
       await orphanRootWrapper(
-        WorkflowPaths.runAddressFilePath(workspace, rootOf(address)),
+        runAddressFilePath(workspace, rootOf(address)),
         0
       );
       const orphaned = await ChildRunStore.readJoined(workspace, address);
@@ -6688,7 +6685,7 @@ suite("Sub-workflow host end to end", () => {
         createInstance,
         instances
       );
-      const copyPath = WorkflowPaths.runAddressFilePath(workspace, address);
+      const copyPath = runAddressFilePath(workspace, address);
       const root = await readRunFileAt(workspace, rootOf(address));
       await RunContinuationService.appendStepsToRun(
         workspace,
@@ -6825,7 +6822,7 @@ suite("Sub-workflow host end to end", () => {
           ],
         }
       );
-      const copyPath = WorkflowPaths.runAddressFilePath(workspace, address);
+      const copyPath = runAddressFilePath(workspace, address);
       // A joined child has no copy at all (17b): a queue loads it from the
       // join, addressed by either of its paths.
       await assertNoDerivedCopy(path.dirname(copyPath));
@@ -6968,7 +6965,7 @@ suite("Sub-workflow host end to end", () => {
         createInstance,
         instances
       );
-      const copyPath = WorkflowPaths.runAddressFilePath(workspace, address);
+      const copyPath = runAddressFilePath(workspace, address);
       assert.strictEqual(
         (await ChildRunStore.readJoined(workspace, address)).trusted,
         true
@@ -7206,7 +7203,7 @@ suite("Sub-workflow host end to end", () => {
       const anchor = JSON.parse(
         await fs.readFile(
           WorkflowPaths.childDefinitionAnchorLayout(
-            WorkflowPaths.runAddressFilePath(workspace, address)
+            runAddressFilePath(workspace, address)
           )!.anchorPath,
           "utf8"
         )
@@ -7300,10 +7297,7 @@ suite("Sub-workflow host end to end", () => {
         instances,
         [{ type: "script", script: childScript }]
       );
-      const rootPath = WorkflowPaths.runAddressFilePath(
-        workspace,
-        rootOf(address)
-      );
+      const rootPath = runAddressFilePath(workspace, rootOf(address));
       const root = await WorkingFileManager.readWorkingFileFromDisk(rootPath);
       const wrapper = root.steps![0];
       // A stopped parent may switch a started wrapper from inline to a file,
@@ -8891,7 +8885,7 @@ suite("Sub-workflow host end to end", () => {
       fs.readFile(
         isChildRunAddress(run)
           ? WorkflowPaths.childRunStatePath(workspace, run)
-          : WorkflowPaths.runAddressFilePath(workspace, run),
+          : runAddressFilePath(workspace, run),
         "utf8"
       ),
       fs.readFile(WorkflowPaths.runAddressManifestPath(workspace, run), "utf8"),
@@ -9219,10 +9213,7 @@ suite("Sub-workflow host end to end", () => {
         joined.rootRevision,
         100
       );
-      const rootPath = WorkflowPaths.runAddressFilePath(
-        workspace,
-        rootOf(address)
-      );
+      const rootPath = runAddressFilePath(workspace, rootOf(address));
       const rootFile = await ChildRunStore.readRunFile(
         workspace,
         rootOf(address)
@@ -9512,10 +9503,7 @@ suite("Sub-workflow host end to end", () => {
     address: ChildRunAddress
   ): Promise<string[]> {
     return Promise.all([
-      fs.readFile(
-        WorkflowPaths.runAddressFilePath(workspace, rootOf(address)),
-        "utf8"
-      ),
+      fs.readFile(runAddressFilePath(workspace, rootOf(address)), "utf8"),
       fs.readFile(WorkflowPaths.childRunStatePath(workspace, address), "utf8"),
     ]);
   }
@@ -9897,7 +9885,7 @@ suite("Sub-workflow host end to end", () => {
         const joined = (await ChildRunStore.readJoined(workspace, address))
           .workingFile;
         const rootBefore = await fs.readFile(
-          WorkflowPaths.runAddressFilePath(workspace, rootOf(address)),
+          runAddressFilePath(workspace, rootOf(address)),
           "utf8"
         );
         // The pending tail is the only step this undo would drop.
@@ -9915,7 +9903,7 @@ suite("Sub-workflow host end to end", () => {
         );
         assert.strictEqual(
           await fs.readFile(
-            WorkflowPaths.runAddressFilePath(workspace, rootOf(address)),
+            runAddressFilePath(workspace, rootOf(address)),
             "utf8"
           ),
           rootBefore,

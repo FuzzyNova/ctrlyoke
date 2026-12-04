@@ -12,6 +12,7 @@ import { writeTrustedRunFile } from "../helpers/trustedRunFile";
 import { removeTempDir } from "../helpers/tempWorkspace";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import type { RunRef, WorkflowKey } from "../../types/CtrlYokeTypes";
+import { childRunFilePath } from "../helpers/childRunTree";
 
 suite("ActiveDescendantScanner", () => {
   let workspace: string;
@@ -77,14 +78,14 @@ suite("ActiveDescendantScanner", () => {
     );
   }
 
-  test("a legacy child's own RUNNING or PAUSED file is never active (design §8)", async () => {
+  test("a child with no run.json is never active, whatever its own file says (design §8)", async () => {
     for (const [segment, state] of [
-      ["legacy-running", EXECUTION_STATES.RUNNING],
-      ["legacy-paused", EXECUTION_STATES.PAUSED],
+      ["no-state-running", EXECUTION_STATES.RUNNING],
+      ["no-state-paused", EXECUTION_STATES.PAUSED],
     ] as const) {
       const child = [{ segment, attempt: 1 }];
       await writeTrustedRunFile(
-        WorkflowPaths.childRunFilePath(workspace, workflowKey, runRef, child),
+        childRunFilePath(workspace, workflowKey, runRef, child),
         { steps: [], _runtime: { executionState: state } }
       );
       await fs.writeFile(
@@ -148,7 +149,7 @@ suite("ActiveDescendantScanner", () => {
     return child;
   }
 
-  test("an unreadable run.json with an active manifest is active while the root lock is live; a missing one is legacy and never active", async () => {
+  test("an unreadable run.json with an active manifest is active while the root lock is live; a missing one is never active", async () => {
     await writeRunnerLock();
     for (const [segment, state, stateFile] of [
       ["corrupt-running", EXECUTION_STATES.RUNNING, "{not json"],
@@ -163,16 +164,16 @@ suite("ActiveDescendantScanner", () => {
     }
     // No run.json at all: an unreadable child, never active, whatever its
     // manifest says.
-    const legacy = [{ segment: "legacy-running", attempt: 1 }];
+    const missing = [{ segment: "no-state-running", attempt: 1 }];
     const dir = WorkflowPaths.childRunDir(
       workspace,
       workflowKey,
       runRef,
-      legacy
+      missing
     );
     await fs.mkdir(dir, { recursive: true });
     await fs.writeFile(
-      WorkflowPaths.childManifestPath(workspace, workflowKey, runRef, legacy),
+      WorkflowPaths.childManifestPath(workspace, workflowKey, runRef, missing),
       JSON.stringify({ executionState: EXECUTION_STATES.RUNNING })
     );
     assert.strictEqual(await find(), undefined);
@@ -198,12 +199,52 @@ suite("ActiveDescendantScanner", () => {
     }
   });
 
-  test("a readable idle run.json with an active manifest stays active without a lock", async () => {
-    const child = await writeCorruptChild(
-      "idle-readable",
-      JSON.stringify({ runtime: { executionState: EXECUTION_STATES.IDLE } }),
-      EXECUTION_STATES.RUNNING
+  test("a readable run.json that is not active beside an active manifest is active only while the root lock is live", async () => {
+    // The launcher writes `run.json` before the manifest, and a crash can
+    // leave the two disagreeing: the child is judged by the root lock, as for
+    // an unreadable `run.json`.
+    const children = [
+      ["idle-readable", EXECUTION_STATES.IDLE, EXECUTION_STATES.RUNNING],
+      [
+        "completed-readable",
+        EXECUTION_STATES.COMPLETED,
+        EXECUTION_STATES.RUNNING,
+      ],
+      ["stopped-readable", EXECUTION_STATES.STOPPED, EXECUTION_STATES.PAUSED],
+    ] as const;
+    const written = [];
+    for (const [segment, runState, manifestState] of children) {
+      written.push(
+        await writeCorruptChild(
+          segment,
+          JSON.stringify({ runtime: { executionState: runState } }),
+          manifestState
+        )
+      );
+    }
+    assert.strictEqual(await find(), undefined, "no lock");
+    await writeRunnerLock({ lastHeartbeat: Date.now() - 10 * 60_000 });
+    assert.strictEqual(await find(), undefined, "stale lock");
+    await writeRunnerLock();
+    const found = await find();
+    assert.ok(found, "live lock");
+    assert.deepStrictEqual(
+      written.map((child) => child[0].segment).includes(found.path[0].segment),
+      true
     );
+  });
+
+  test("a child whose run.json and manifest agree is unchanged by the root lock", async () => {
+    const child = await writeCorruptChild(
+      "agree-paused",
+      JSON.stringify({
+        runtime: { executionState: EXECUTION_STATES.PAUSED },
+      }),
+      EXECUTION_STATES.PAUSED
+    );
+    // A normally paused tree holds no lock and still blocks.
+    assert.deepStrictEqual((await find())?.path, child);
+    await writeRunnerLock();
     assert.deepStrictEqual((await find())?.path, child);
   });
 
@@ -232,7 +273,7 @@ suite("ActiveDescendantScanner", () => {
     assert.strictEqual(found?.executionState, EXECUTION_STATES.PAUSED);
   });
 
-  test("treats a manifest-active child with an idle run file as active, and skips unreadable records", async () => {
+  test("treats a manifest-active child with an idle run file as active under a live lock, and skips unreadable records", async () => {
     const child = [{ segment: "a", attempt: 1 }];
     await writeChild(child, EXECUTION_STATES.IDLE);
     await fs.writeFile(
@@ -245,6 +286,8 @@ suite("ActiveDescendantScanner", () => {
       ]),
       { recursive: true }
     );
+    assert.strictEqual(await find(), undefined);
+    await writeRunnerLock();
     assert.strictEqual(
       (await find())?.executionState,
       EXECUTION_STATES.RUNNING

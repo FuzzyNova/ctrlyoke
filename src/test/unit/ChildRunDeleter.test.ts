@@ -12,7 +12,10 @@ import type { ChildRunAddress } from "../../types/SubWorkflowTypes";
 import { withFileLock } from "../../utils/FileLockUtils";
 import { childSegmentOfInlineSegment } from "../../utils/ChildRunSelector";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
-import { writeChildRunFixture } from "../helpers/childRunTree";
+import {
+  writeChildRunFixture,
+  runAddressFilePath,
+} from "../helpers/childRunTree";
 import {
   createRunParent,
   readWorkingFile,
@@ -67,7 +70,7 @@ suite("ChildRunDeleter", () => {
     const before = await readWorkingFile(parent.runPath);
     const anchor = (child: Path) =>
       WorkflowPaths.definitionAnchorPath(
-        WorkflowPaths.runAddressFilePath(root, address(child))
+        runAddressFilePath(root, address(child))
       )!;
     const nested: Path = [...first, { segment: "p1", attempt: 1 }];
     assert.ok(fs.existsSync(anchor(first)));
@@ -150,7 +153,7 @@ suite("ChildRunDeleter", () => {
     const { first, address } = await tree();
     const run = address(first);
     const anchor = WorkflowPaths.definitionAnchorPath(
-      WorkflowPaths.runAddressFilePath(root, run)
+      runAddressFilePath(root, run)
     )!;
     await fs.promises.rm(WorkflowPaths.runAddressDir(root, run), {
       recursive: true,

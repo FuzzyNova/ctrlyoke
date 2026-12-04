@@ -36,7 +36,10 @@ import type {
 import { requireLineageViewAddress } from "../../utils/WorkflowViewAddress";
 import type { RunAddress } from "../../types/SubWorkflowTypes";
 import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
-import { writeJoinedRunFileFixture } from "../helpers/childRunTree";
+import {
+  writeJoinedRunFileFixture,
+  childRunFilePath,
+} from "../helpers/childRunTree";
 import { writeReadableChildRunFixture } from "../helpers/childRunTree";
 import { createRunParent } from "../helpers/inlineProjectionHarness";
 import { childSegmentOfInlineSegment } from "../../utils/ChildRunSelector";
@@ -1734,7 +1737,7 @@ suite("RunViewPublisher run-history cache", () => {
         EXECUTION_STATES.COMPLETED
       );
       await writeJoinedRunFileFixture(
-        WorkflowPaths.childRunFilePath(root, workflowKey, runRef, childPath),
+        childRunFilePath(root, workflowKey, runRef, childPath),
         {
           workflowName: "Child",
           definitionRevision: 1,

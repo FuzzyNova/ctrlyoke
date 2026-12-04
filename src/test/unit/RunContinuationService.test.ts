@@ -42,6 +42,7 @@ import type {
   WorkflowStep,
   WorkingFile,
 } from "../../types/CtrlYokeTypes";
+import { childRunFilePath } from "../helpers/childRunTree";
 
 suite("RunContinuationService addressed step editability", () => {
   test("rejects completed and started indices before an addressed batch writes", () => {
@@ -2857,9 +2858,7 @@ suite("RunContinuationService child run addresses", () => {
       _runtime: { currentIndex: 0, executionState: EXECUTION_STATES.IDLE },
     };
     await writeTrustedRunFile(
-      WorkflowPaths.childRunFilePath(workspaceRoot, workflowKey, runRef, [
-        ...childPath,
-      ]),
+      childRunFilePath(workspaceRoot, workflowKey, runRef, [...childPath]),
       child
     );
     await new TimelineRecorder().initializeRunAt(
@@ -2949,12 +2948,9 @@ suite("RunContinuationService child run addresses", () => {
       }),
       "utf8"
     );
-    const childFile = WorkflowPaths.childRunFilePath(
-      workspaceRoot,
-      workflowKey,
-      runRef,
-      [...childPath]
-    );
+    const childFile = childRunFilePath(workspaceRoot, workflowKey, runRef, [
+      ...childPath,
+    ]);
     const before = await fs.readFile(childFile, "utf8");
     await assert.rejects(
       () =>

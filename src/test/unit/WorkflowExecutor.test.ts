@@ -122,7 +122,10 @@ import type {
   WorkingFile,
 } from "../../types/CtrlYokeTypes";
 import { parseChildRunSegment } from "../../utils/ChildRunSelector";
-import { writeJoinedChildRunFixture } from "../helpers/childRunTree";
+import {
+  writeJoinedChildRunFixture,
+  runAddressFilePath,
+} from "../helpers/childRunTree";
 import { childRunAddressOf } from "../../utils/ChildRunIdentity";
 import type {
   ChildRunAddress,
@@ -8032,18 +8035,15 @@ suite("WorkflowExecutor sub-workflow steps", () => {
         parentRoot,
         finalStep ? 1 : undefined
       ) as ChildRunAddress;
-      await writeTrustedRunFile(
-        WorkflowPaths.runAddressFilePath(tempRoot, parentRoot),
-        {
-          steps: run.queue.getState().steps,
-          ...(finalStep ? { finalStep: workflowStep } : {}),
-          definitionRevision: 1,
-          _runtime: {
-            currentIndex: 0,
-            executionState: EXECUTION_STATES.RUNNING,
-          },
-        }
-      );
+      await writeTrustedRunFile(runAddressFilePath(tempRoot, parentRoot), {
+        steps: run.queue.getState().steps,
+        ...(finalStep ? { finalStep: workflowStep } : {}),
+        definitionRevision: 1,
+        _runtime: {
+          currentIndex: 0,
+          executionState: EXECUTION_STATES.RUNNING,
+        },
+      });
       // Every published attempt has a manifest, including self-contained runs.
       // A missing manifest is unreadable, never evidence of a file child.
       await new TimelineRecorder().initializeRunAt(
@@ -8057,12 +8057,11 @@ suite("WorkflowExecutor sub-workflow steps", () => {
     }
 
     /**
-     * Writes the recorded attempt as a joined child in `executionState`
-     * (a self-contained one is legacy and never continued, design §8): the
+     * Writes the recorded attempt as a joined child in `executionState`: the
      * root's wrapper gains the snapshot a file launch records, and the child
-     * its `run.json` and a launch record built from that wrapper. `legacy`
-     * writes the phase 2–4 self-contained layout instead: its own run file
-     * beside a manifest with no launch record.
+     * its `run.json` and a launch record built from that wrapper. `unreadable`
+     * writes only the child's empty directory, with no `run.json`: an
+     * unreadable child that is never continued (design §8).
      */
     async function writeChildRunFile(
       address: ChildRunAddress,
@@ -8071,22 +8070,16 @@ suite("WorkflowExecutor sub-workflow steps", () => {
         runtime?: Record<string, unknown>;
         body?: WorkflowStep[];
         runtimeById?: Record<string, Record<string, unknown>>;
-        legacy?: boolean;
+        unreadable?: boolean;
       } = {}
     ): Promise<void> {
-      if (options.legacy) {
-        await writeTrustedRunFile(
-          WorkflowPaths.runAddressFilePath(tempRoot, address),
-          {
-            steps: options.body ?? [],
-            finalStep: { prompt: "final" },
-            definitionRevision: 1,
-            _runtime: { currentIndex: 0, executionState, ...options.runtime },
-          }
-        );
+      if (options.unreadable) {
+        await fs.mkdir(WorkflowPaths.runAddressDir(tempRoot, address), {
+          recursive: true,
+        });
         return;
       }
-      const rootPath = WorkflowPaths.runAddressFilePath(tempRoot, parentRoot);
+      const rootPath = runAddressFilePath(tempRoot, parentRoot);
       const rootFile = JSON.parse(
         await fs.readFile(rootPath, "utf8")
       ) as WorkingFile;
@@ -8312,10 +8305,7 @@ suite("WorkflowExecutor sub-workflow steps", () => {
       for (const variant of ["missing", "unreadable"] as const) {
         const run = await setupRecordedRun();
         if (variant === "unreadable") {
-          const runFile = WorkflowPaths.runAddressFilePath(
-            tempRoot,
-            run.recordedAddress
-          );
+          const runFile = runAddressFilePath(tempRoot, run.recordedAddress);
           await fs.mkdir(path.dirname(runFile), { recursive: true });
           await fs.writeFile(runFile, "{ not json");
         }
@@ -8415,14 +8405,14 @@ suite("WorkflowExecutor sub-workflow steps", () => {
       assert.strictEqual(step._runtime?.resolvedWorkflowPath, undefined);
     });
 
-    test("a legacy inline child recorded with no resolved path launches a new attempt", async () => {
+    test("an unreadable inline child recorded with no resolved path launches a new attempt", async () => {
       const run = await setupRecordedRun(
         false,
         { prompt: "inline child" },
         null
       );
       await writeChildRunFile(run.recordedAddress, EXECUTION_STATES.STOPPED, {
-        legacy: true,
+        unreadable: true,
       });
       const host = new RecordingSubWorkflowHost();
       run.context.subWorkflowHost = host;

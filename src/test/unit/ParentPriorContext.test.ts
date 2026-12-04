@@ -33,6 +33,7 @@ import {
   parentSelectorsInStep,
   parentSelectorsInText,
 } from "../../utils/ParentReferenceGuard";
+import { childRunFilePath } from "../helpers/childRunTree";
 
 function schemaErrorsFor(priorContext: unknown): string[] {
   const result = new PromptFileParser().validateWorkflowText(
@@ -316,12 +317,7 @@ suite("{ parent } prior context", () => {
         childLaunchContext
       );
       await writeTrustedRunFile(
-        WorkflowPaths.childRunFilePath(
-          workspaceRoot,
-          parentKey,
-          parentRunRef,
-          scopedChild
-        ),
+        childRunFilePath(workspaceRoot, parentKey, parentRunRef, scopedChild),
         { steps: [] },
         { launchContext: childLaunchContext }
       );

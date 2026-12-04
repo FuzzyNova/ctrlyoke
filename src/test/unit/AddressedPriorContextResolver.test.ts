@@ -25,6 +25,7 @@ import type { RunReadCutoff } from "../../core/orchestration/RunOutputResolver";
 import type { PriorContextRequest } from "../../utils/PriorContextMerge";
 import type { ChildRunLaunchContext } from "../../types/SubWorkflowTypes";
 import { writeTrustedRunFile } from "../helpers/trustedRunFile";
+import { childRunFilePath } from "../helpers/childRunTree";
 
 suite("AddressedPriorContextResolver", () => {
   let workspaceRoot: string;
@@ -221,7 +222,7 @@ suite("AddressedPriorContextResolver", () => {
     const anchorChild = (launchContext?: ChildRunLaunchContext) =>
       writeTrustedRunFile(
         own === "child"
-          ? WorkflowPaths.childRunFilePath(
+          ? childRunFilePath(
               workspaceRoot,
               workflowKey,
               parentRunRef,
@@ -298,12 +299,7 @@ suite("AddressedPriorContextResolver", () => {
         ownManifest.launchContext as ChildRunLaunchContext | undefined
       );
       await fs.rm(
-        WorkflowPaths.childRunFilePath(
-          workspaceRoot,
-          workflowKey,
-          parentRunRef,
-          childPath
-        )
+        childRunFilePath(workspaceRoot, workflowKey, parentRunRef, childPath)
       );
       const items = await new AddressedPriorContextResolver(
         workspaceRoot,

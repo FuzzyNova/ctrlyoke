@@ -28,6 +28,7 @@ import { childAddressOf } from "../../utils/ChildRunIdentity";
 import {
   inlineWrapperStep,
   writeJoinedChildRunFixture,
+  runAddressFilePath,
 } from "../helpers/childRunTree";
 import {
   isChildRunAddress,
@@ -57,7 +58,7 @@ async function registerLiveQueue(address: RunAddress, stateRoot: string) {
   instance.getStateRoot = () => stateRoot;
   instance.promptQueue.setWorkingFileWorkspaceRoot(stateRoot);
   await instance.promptQueue.restoreFromWorkingFile(
-    WorkflowPaths.runAddressFilePath(stateRoot, address)
+    runAddressFilePath(stateRoot, address)
   );
   return {
     queue: instance.promptQueue,

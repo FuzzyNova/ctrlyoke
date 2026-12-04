@@ -3,7 +3,10 @@ import * as fs from "fs/promises";
 import * as path from "path";
 import { suite, test } from "mocha";
 import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
-import { writeJoinedRunFileFixture } from "../helpers/childRunTree";
+import {
+  writeJoinedRunFileFixture,
+  runAddressFilePath,
+} from "../helpers/childRunTree";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
 import {
@@ -729,7 +732,7 @@ suite("SubWorkflowLauncher", () => {
       const address = WorkflowPaths.childAddressOf({ workflowKey, runRef }, [
         { segment, attempt: 1 },
       ]);
-      const runFile = WorkflowPaths.runAddressFilePath(stateRoot, address);
+      const runFile = runAddressFilePath(stateRoot, address);
       await fs.mkdir(path.dirname(runFile), { recursive: true });
       await writeJoinedRunFileFixture(runFile, {
         steps: [

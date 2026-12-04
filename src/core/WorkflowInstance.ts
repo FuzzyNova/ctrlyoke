@@ -1790,7 +1790,7 @@ export class WorkflowInstance
    * cancelling in time we persist its final aggregate and terminal status here.
    * Anything that misses it is repaired on the next startup by
    * `WorkflowLockManager.normalizeStaleLocks` plus
-   * `OutputHistoryManager.recoverInterruptedRun`.
+   * `OutputHistoryManager.recoverInterruptedRunAt`.
    *
    * A PAUSED run is never stopped here: nothing is in flight, and the user's
    * deliberate pause must survive the restart. Its runner lock is left for

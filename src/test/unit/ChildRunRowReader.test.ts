@@ -103,6 +103,50 @@ suite("ChildRunRowReader", () => {
     }
   });
 
+  test("warns once per unreadable child directory and state stamp, not on every listing", async () => {
+    const wrapper = inlineWrapperStep("wrapper", [
+      { stepId: "one", prompt: "one" },
+    ]);
+    const parent = await createRunParent(root, [wrapper], 0);
+    const working = await readWorkingFile(parent.runPath);
+    const segment = childSegmentOfInlineSegment(parent.wrapperId);
+    const fixture = await writeJoinedChildRunFixture({
+      stateRoot: root,
+      workflowKey: parent.workflowKey,
+      runRef: parent.runRef,
+      child: [{ segment, attempt: 1 }],
+      wrapper: working.steps![0] as typeof wrapper,
+    });
+    await fs.rm(fixture.statePath);
+    const warnings: string[] = [];
+    const warn = Log.warn;
+    Log.warn = (...args) => {
+      warnings.push(args.map(String).join(" "));
+    };
+    try {
+      const reader = new ChildRunRowReader();
+      for (let listing = 0; listing < 3; listing++)
+        assert.deepStrictEqual(
+          await reader.read(root, parent.runAddress, working),
+          []
+        );
+      assert.strictEqual(warnings.length, 1, warnings.join("\n"));
+      // Clearing the caches is not a change to the child.
+      reader.clearRun(path.dirname(parent.runPath));
+      await reader.read(root, parent.runAddress, working);
+      assert.strictEqual(warnings.length, 1);
+      // A change to the child's files is a new state: warn again, once.
+      const manifest = path.join(fixture.dir, TIMELINE_STORAGE_FILES.MANIFEST);
+      const later = new Date(Date.now() + 60_000);
+      await fs.utimes(manifest, later, later);
+      await reader.read(root, parent.runAddress, working);
+      await reader.read(root, parent.runAddress, working);
+      assert.strictEqual(warnings.length, 2, warnings.join("\n"));
+    } finally {
+      Log.warn = warn;
+    }
+  });
+
   test("counts joined follow-ups since the latest settlement only", async () => {
     const wrapper = inlineWrapperStep("wrapper", [
       { stepId: "one", prompt: "one" },

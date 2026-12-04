@@ -24,6 +24,7 @@ import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { IN_FLIGHT_RUN_UNDO_BLOCKED_MESSAGE } from "../../utils/InFlightRunUndo";
 import { IMPORTED_OUTPUT_READ_ONLY_MESSAGE } from "../../utils/ImportedRunUndo";
 import type { ChildRunPath } from "../../types/SubWorkflowTypes";
+import { childRunFilePath } from "../helpers/childRunTree";
 
 suite("UndoRedoCoordinator", function () {
   function git(cwd: string, ...args: string[]): string {
@@ -944,12 +945,7 @@ suite("UndoRedoCoordinator", function () {
       child: ChildRunPath,
       runtime: Record<string, unknown> = {}
     ): Promise<void> {
-      const filePath = WorkflowPaths.childRunFilePath(
-        stateRoot,
-        workflowKey,
-        runRef,
-        child
-      );
+      const filePath = childRunFilePath(stateRoot, workflowKey, runRef, child);
       await fs.mkdir(path.dirname(filePath), { recursive: true });
       await fs.writeFile(
         path.join(

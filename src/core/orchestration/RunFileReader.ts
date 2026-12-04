@@ -11,8 +11,8 @@ import { stripTimelineDuplicatedWorkingFileOutput } from "../WorkflowStepSanitiz
 
 /**
  * The plain read of a run or draft `workflow.ctrlyoke.json`, the counterpart
- * of `RunFileWriter`. A leaf module on purpose: `ChildRunStore` reads a
- * self-contained child's file through it, and `WorkflowLockManager` and
+ * of `RunFileWriter`. A leaf module on purpose: `ChildRunStore` reads the
+ * root run file through it, and `WorkflowLockManager` and
  * `WorkflowLineageRepository` import `ChildRunStore` statically, which they
  * could not do while it reached them back through `WorkingFileManager`.
  */

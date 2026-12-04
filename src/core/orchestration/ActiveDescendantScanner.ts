@@ -21,7 +21,6 @@ import { Log } from "../../utils/Log";
 import {
   isActiveLock,
   readWorkflowLockInspectionAtPath,
-  type WorkflowLockInspectionOptions,
 } from "../../utils/WorkflowLockInspector";
 import {
   CHILD_RUN_STATE_FILE_NAME,
@@ -69,10 +68,9 @@ async function readRecord(
 
 /**
  * A child's status record, from its `run.json`. A child with no `run.json` is
- * unreadable or not yet published. A stale RUNNING definition copy is never
- * read and cannot block trashing its parent. A `run.json` that is
- * there but cannot be read or parsed is not that: its state is unknown, so the
- * caller falls back to the manifest and fails closed.
+ * unreadable or not yet published, and is never active. A `run.json` that is
+ * there but cannot be read or parsed has an unknown state: the caller falls
+ * back to the manifest, and the root lock decides whether that counts.
  */
 async function readStatus(
   dir: string
@@ -110,6 +108,7 @@ async function* scanDescendants(runDir: string, includeManifest: boolean) {
     const state = file?._runtime?.executionState;
     let executionState =
       state && ACTIVE_EXECUTION_STATES.has(state) ? state : undefined;
+    let manifestOnly = false;
     if (!executionState && includeManifest) {
       const manifest = await readRecord(
         path.join(child.dir, TIMELINE_STORAGE_FILES.MANIFEST)
@@ -120,10 +119,12 @@ async function* scanDescendants(runDir: string, includeManifest: boolean) {
         ACTIVE_EXECUTION_STATES.has(manifestState as ExecutionState)
       ) {
         executionState = manifestState as ExecutionState;
+        manifestOnly = true;
       }
     }
-    // A `run.json` that is there but unusable: its state is unknown.
-    yield { ...child, file, executionState, corrupt: !file };
+    // `manifestOnly`: only the manifest says active, because `run.json` is
+    // unreadable or readable but neither running nor paused.
+    yield { ...child, file, executionState, manifestOnly };
   }
 }
 
@@ -200,13 +201,9 @@ export async function listActiveDescendants(
 }
 
 /** Whether the run's own runner lock is held live (PID alive, heartbeat fresh). */
-async function rootLockLive(
-  runDir: string,
-  options: WorkflowLockInspectionOptions | undefined
-): Promise<boolean> {
+async function rootLockLive(runDir: string): Promise<boolean> {
   const inspection = await readWorkflowLockInspectionAtPath(
-    path.join(path.dirname(runDir), RUNNER_LOCK_FILE_NAME),
-    options
+    path.join(path.dirname(runDir), RUNNER_LOCK_FILE_NAME)
   );
   return (
     isActiveLock(inspection) && inspection.lock.runRef === path.basename(runDir)
@@ -215,24 +212,29 @@ async function rootLockLive(
 
 /**
  * Return the first active descendant, stopping immediately. Deletion guards
- * conservatively consider both run and manifest states, including an idle run
- * whose manifest is already active. Unreadable records prove nothing, except
- * that a child whose `run.json` is unreadable and whose manifest is active
- * counts only while the root run's runner lock is live: with no live lock a
- * crash left it behind, so it is stale and must not block deleting its parent.
+ * conservatively consider both run and manifest states. Unreadable records
+ * prove nothing, except that a child whose manifest is active while its
+ * `run.json` is unreadable, or readable but neither running nor paused (the
+ * launcher writes `run.json` before the manifest, and a crash between the two
+ * writes leaves them disagreeing), counts only while the root run's runner
+ * lock is live: with no live lock a crash left it behind, so it is stale and
+ * must not block deleting its parent. When the two agree, the lock is not
+ * consulted.
  */
 export async function findActiveDescendant(
-  runDir: string,
-  lockOptions?: WorkflowLockInspectionOptions
+  runDir: string
 ): Promise<ActiveDescendant | undefined> {
   let lockLive: boolean | undefined;
-  for await (const { corrupt, ...child } of scanDescendants(runDir, true)) {
+  for await (const { manifestOnly, ...child } of scanDescendants(
+    runDir,
+    true
+  )) {
     if (!child.executionState) continue;
-    if (corrupt) {
-      lockLive ??= await rootLockLive(runDir, lockOptions);
+    if (manifestOnly) {
+      lockLive ??= await rootLockLive(runDir);
       if (!lockLive) {
         Log.warn(
-          `[ActiveDescendantScanner] Ignoring child run ${child.dir}: its run.json is unreadable and its manifest says ${child.executionState}, but the run has no live runner lock`
+          `[ActiveDescendantScanner] Ignoring child run ${child.dir}: its manifest says ${child.executionState} but its run.json is ${child.file ? "not running or paused" : "unreadable"}, and the run has no live runner lock`
         );
         continue;
       }

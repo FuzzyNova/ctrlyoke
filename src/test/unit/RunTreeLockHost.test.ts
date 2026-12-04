@@ -39,6 +39,7 @@ import {
 } from "../../utils/WorkflowStopRequest";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
+import { runAddressFilePath } from "../helpers/childRunTree";
 
 const workflowKey = "tree-lock" as WorkflowKey;
 const runRef = "run-2026-12-01T00-00-00-000Z" as RunRef;
@@ -141,7 +142,7 @@ suite("RunTreeLockHost", () => {
     await writeRootState(EXECUTION_STATES.STOPPED);
     await foreignLock({ executingChildren: [childA] });
     const child: ChildRunAddress = { ...root, child: childA };
-    const file = WorkflowPaths.runAddressFilePath(workspace, child);
+    const file = runAddressFilePath(workspace, child);
     await fs.mkdir(path.dirname(file), { recursive: true });
     await fs.writeFile(
       file,

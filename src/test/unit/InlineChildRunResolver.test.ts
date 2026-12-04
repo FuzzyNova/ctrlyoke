@@ -1,4 +1,7 @@
-import { writeJoinedRunFileFixture } from "../helpers/childRunTree";
+import {
+  writeJoinedRunFileFixture,
+  runAddressFilePath,
+} from "../helpers/childRunTree";
 import type { WorkingFile } from "../../types/CtrlYokeTypes";
 import * as assert from "assert";
 import * as fs from "fs/promises";
@@ -60,7 +63,7 @@ suite("InlineChildRunResolver", () => {
     const target = child.length
       ? WorkflowPaths.childAddressOf(base, child)
       : base;
-    const file = WorkflowPaths.runAddressFilePath(root, target);
+    const file = runAddressFilePath(root, target);
     await fs.mkdir(path.dirname(file), { recursive: true });
     const content = value as WorkingFile;
     content.steps = content.steps?.map((step) =>
@@ -129,7 +132,7 @@ suite("InlineChildRunResolver", () => {
     await write([{ segment: "final-2", attempt: 1 }], {});
     const final = { ...address, inlinePath: ["finalStep"] };
     assert.strictEqual((await resolve(root, final)).levels[0].pass, 2);
-    const childFile = WorkflowPaths.runAddressFilePath(
+    const childFile = runAddressFilePath(
       root,
       WorkflowPaths.childAddressOf(base, [{ segment: "final-2", attempt: 1 }])
     );
@@ -178,7 +181,7 @@ suite("InlineChildRunResolver", () => {
       (await resolve(root, address)).notice,
       INLINE_CHILD_RUN_NOTICES.RUN_DELETED
     );
-    await fs.writeFile(WorkflowPaths.runAddressFilePath(root, base), "{");
+    await fs.writeFile(runAddressFilePath(root, base), "{");
     assert.strictEqual(
       (await resolve(root, address)).notice,
       INLINE_CHILD_RUN_NOTICES.RUN_DELETED

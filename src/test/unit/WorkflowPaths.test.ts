@@ -16,6 +16,7 @@ import {
   resetRunHistoryLocationForTests,
 } from "../../utils/RunHistoryStoragePolicy";
 import { projectStateRoot } from "../../utils/ProjectStatePaths";
+import { childRunFilePath, runAddressFilePath } from "../helpers/childRunTree";
 
 suite("WorkflowPaths", () => {
   test("child launch refuses colliding segments", () => {
@@ -331,7 +332,7 @@ suite("child run paths", () => {
   ];
   test("builds nested artifacts and keeps old parsers isolated", () => {
     const root = path.join(os.tmpdir(), "child-path-test");
-    const file = WorkflowPaths.childRunFilePath(root, key, ref, childPath);
+    const file = childRunFilePath(root, key, ref, childPath);
     assert.deepStrictEqual(WorkflowPaths.parseRunTreeArtifactPath(root, file), {
       workflowKey: key,
       runRef: ref,
@@ -419,7 +420,7 @@ suite("child run paths", () => {
       runRef: ref,
       child: [childPath[0], childPath[1]] as const,
     };
-    const file = WorkflowPaths.runAddressFilePath(root, address);
+    const file = runAddressFilePath(root, address);
     assert.deepStrictEqual(
       WorkflowPaths.parseRunAddressFromWorkingFile(root, file),
       address
@@ -490,7 +491,7 @@ suite("child run paths", () => {
     assert.deepStrictEqual(
       WorkflowPaths.parseRunAddressFromWorkingFile(
         root,
-        WorkflowPaths.runAddressFilePath(root, top)
+        runAddressFilePath(root, top)
       ),
       top
     );

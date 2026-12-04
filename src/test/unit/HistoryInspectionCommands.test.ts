@@ -1,4 +1,7 @@
-import { writeJoinedRunFileFixture } from "../helpers/childRunTree";
+import {
+  writeJoinedRunFileFixture,
+  childRunFilePath,
+} from "../helpers/childRunTree";
 import { writeTrustedRunFile } from "../helpers/trustedRunFile";
 import {
   assertNoDerivedCopy,
@@ -648,7 +651,7 @@ suite("CLI history inspection command handlers", () => {
     const key = "release" as WorkflowKey;
     const runRef = "run-2026-09-20T12-00-00-000Z" as RunRef;
     try {
-      const file = WorkflowPaths.childRunFilePath(root, key, runRef, [
+      const file = childRunFilePath(root, key, runRef, [
         { segment: "p1", attempt: 1 },
       ]);
       await fs.mkdir(path.dirname(file), { recursive: true });

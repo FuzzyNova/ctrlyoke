@@ -34,6 +34,7 @@ import {
   EXECUTION_STATES,
   HARNESS_IDS,
   HISTORY_TRASH_ENTRY_KINDS,
+  NODE_ERROR_CODES,
   OUTPUT_ACTIVITY_KINDS,
   WORKFLOW_LOCK_LIVENESS,
   WORKTREE_EDIT_KINDS,
@@ -42,7 +43,7 @@ import {
   type ExecutionPhase,
 } from "../../types/DashboardConstants";
 import { Log } from "../../utils/Log";
-import { getErrorMessage } from "../../utils/ErrorUtils";
+import { getErrorMessage, hasErrnoCode } from "../../utils/ErrorUtils";
 import { isNewerRunFile } from "../../utils/PersistedSchemaGuard";
 import { readWorkflowLockInspection } from "../../utils/WorkflowLockInspector";
 import { isUnstartedRunFile } from "../../utils/StepStatusDerivation";
@@ -2197,6 +2198,14 @@ export class OutputHistoryManager {
           )
         : undefined;
       if (statePath) {
+        // A child with no `run.json` has nothing to repair: return before
+        // taking a lock on a state file that is not there.
+        try {
+          await fs.promises.access(statePath);
+        } catch (error) {
+          if (hasErrnoCode(error, NODE_ERROR_CODES.ENOENT)) return;
+          throw error;
+        }
         // A joined child's token totals live in its `run.json`, read and
         // written under its one lock so a concurrent state write is not lost.
         // An unreadable `run.json` throws its own error, never the copy's.

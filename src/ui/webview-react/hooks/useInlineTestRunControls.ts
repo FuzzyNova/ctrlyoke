@@ -87,8 +87,6 @@ export interface InlineTestRunControls extends Pick<
   WorkflowExecutionControlsState,
   "slot1" | "slot2" | "slot3" | "isPausing"
 > {
-  /** Test run has nothing to test here (a file child shown from its run, until phase 5). */
-  slot1Hidden?: boolean;
   onAction: (action: WorkflowExecutionControlAction) => void;
 }
 
@@ -234,7 +232,6 @@ export function useInlineTestRunControls(): InlineTestRunControls {
         disabledReason === null,
         disabledReason ?? INLINE_PROJECTION_UI_TEXT.TEST_RUN_TOOLTIP
       ),
-      slot1Hidden: false,
       slot2: {
         ...controls.slot2,
         action: WORKFLOW_EXECUTION_CONTROL_ACTIONS.NONE,
@@ -296,7 +293,6 @@ export function useInlineTestRunControls(): InlineTestRunControls {
       disabledReason === null,
       disabledReason ?? INLINE_PROJECTION_UI_TEXT.TEST_RUN_TOOLTIP
     ),
-    slot1Hidden: false,
     slot2: continueSlot ?? { ...idle.slot2, title: none },
     slot3: { ...idle.slot3, title: none },
     isPausing: false,

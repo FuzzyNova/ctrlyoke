@@ -99,7 +99,7 @@ export function buildChildDefinition(
   });
 }
 
-/** Separate execution state from a self-contained child run. */
+/** Separate a child's execution state (its `run.json`) from a working file's definition. */
 export function splitChildRun(
   file: WorkingFile,
   definitionHash: string,

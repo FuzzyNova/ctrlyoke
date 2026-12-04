@@ -67,6 +67,14 @@ export class ChildRunRowReader {
     { cursor: TimelineCursor; values: Map<string, SubWorkflowOutput> }
   >();
 
+  /**
+   * The state stamp each unreadable child directory was last warned about.
+   * An unreadable child has no cached row, so every listing re-reads it; this
+   * keeps the warning to once per directory and stamp instead of once per
+   * poll. Cache clears leave it alone (a clear is not a change to the child).
+   */
+  private readonly warnedUnreadable = new Map<string, string>();
+
   private readonly fileQueues = new Map<string, Promise<void>>();
   private generation = 0;
 
@@ -393,12 +401,16 @@ export class ChildRunRowReader {
         descendantCount: descendants.length,
         changeCount,
       };
+      this.warnedUnreadable.delete(dir);
       if (generation === this.generation) this.cache.set(dir, { stamp, row });
       return row;
     } catch (error) {
-      Log.warn(
-        `[ChildRunRowReader] Skipped unreadable child ${dir}: ${getErrorMessage(error)}`
-      );
+      if (this.warnedUnreadable.get(dir) !== stamp) {
+        this.warnedUnreadable.set(dir, stamp);
+        Log.warn(
+          `[ChildRunRowReader] Skipped unreadable child ${dir}: ${getErrorMessage(error)}`
+        );
+      }
       return undefined;
     }
   }

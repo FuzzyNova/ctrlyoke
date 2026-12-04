@@ -124,7 +124,7 @@ export class ExternalExecutionResolver {
    * The lock is read twice so the returned inspection proves one stable acquisition.
    */
   async resolve(workingFilePath: string): Promise<ExternalExecutionResolution> {
-    // A relocated child's own run file is a valid target: the persisted
+    // A child's `run.json` is a valid target: the persisted
     // state read below is that child's, and the root's lock covers it only
     // while it lists the child as executing (`lockCovers`).
     const address: ResolvedWorkingFileAddress | undefined =

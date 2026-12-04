@@ -398,8 +398,7 @@ export class RunViewPublisher implements RunLifecycleViewPort {
   /**
    * Redacted run histories shared between clients. The workspace root is fixed
    * for the life of a publisher (a new workspace builds a new one), so this
-   * cache cannot outlive its workspace; `clearRunHistoryCache` exists for
-   * callers that need to drop it early.
+   * cache cannot outlive its workspace.
    */
   private readonly runHistoryCache: RunHistoryCache;
   /** Clients whose current view is an interim child-run view. */
@@ -1022,8 +1021,7 @@ export class RunViewPublisher implements RunLifecycleViewPort {
     const addressLabel = `${describeViewAddress(address)}`;
     const logPrefix = `[readAddressedRunView] ${logContext} address=${addressLabel}`;
     // A child shows the root's integrity verdict (design §5.6): a joined
-    // child's definition is the root run file's, and a legacy child (§8) is
-    // display-only, so its own copy is never verified or acted on.
+    // child's definition is the root run file's.
     const filePath = shownRun
       ? WorkflowPaths.runStatePath(workspaceRoot, {
           workflowKey: shownRun.workflowKey,

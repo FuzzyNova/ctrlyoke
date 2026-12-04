@@ -32,6 +32,7 @@ import type {
   WorkflowKey,
   WorkflowLineageDescriptor,
 } from "../../types/CtrlYokeTypes";
+import { childRunFilePath } from "../helpers/childRunTree";
 
 suite("HistorySearchService", () => {
   let workspaceRoot: string;
@@ -264,12 +265,7 @@ suite("HistorySearchService", () => {
       childPath
     );
     await writeTrustedRunFile(
-      WorkflowPaths.childRunFilePath(
-        workspaceRoot,
-        workflowKey,
-        runRef,
-        childPath
-      ),
+      childRunFilePath(workspaceRoot, workflowKey, runRef, childPath),
       {}
     );
     const manifest = await recorder.initializeRunAt(

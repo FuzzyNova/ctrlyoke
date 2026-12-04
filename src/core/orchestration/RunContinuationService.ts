@@ -279,7 +279,7 @@ export class RunContinuationService {
     onOwnershipDiagnostic?: (diagnostic: SelfOwnedUntrackedDiagnostic) => void,
     caller?: { readonly scopedMcpMutation: true }
   ): Promise<RunContinuationTarget> {
-    await assertDefinitionActionAllowed(workspaceRoot, address, action);
+    await assertDefinitionActionAllowed(address, action);
     const { workflowKey } = address;
     const [lockInspection, descriptor] = await Promise.all([
       readWorkflowLockOwnershipInspection(workspaceRoot, workflowKey, observer),
@@ -513,7 +513,6 @@ export class RunContinuationService {
     }
     assertIncomingStepsHaveRequiredContent(incomingTopology.steps);
     await assertDefinitionActionAllowed(
-      workspaceRoot,
       address,
       RUN_CONTINUATION_ACTIONS.APPEND
     );
@@ -614,7 +613,6 @@ export class RunContinuationService {
     assertIncomingStepsHaveRequiredContent(steps);
 
     await assertDefinitionActionAllowed(
-      workspaceRoot,
       address,
       RUN_CONTINUATION_ACTIONS.APPEND
     );
@@ -759,7 +757,7 @@ export class RunContinuationService {
     allowInterruptedRun = false,
     executionRoot?: string
   ): Promise<RunContinuationMutationResult> {
-    await assertDefinitionActionAllowed(workspaceRoot, address);
+    await assertDefinitionActionAllowed(address);
     const joinedChild = isChildRunAddress(address) ? address : undefined;
     if (joinedChild) {
       const { result: _none, ...commit } =
@@ -805,7 +803,7 @@ export class RunContinuationService {
     lineageRepository: WorkflowLineageRepository = new WorkflowLineageRepository(),
     allowInterruptedRun = false
   ): Promise<RunContinuationMutationResult> {
-    await assertDefinitionActionAllowed(workspaceRoot, address);
+    await assertDefinitionActionAllowed(address);
     const joinedChild = isChildRunAddress(address) ? address : undefined;
     if (joinedChild) {
       const { result, ...commit } = await ChildDefinitionTransaction.mutate(
@@ -845,7 +843,7 @@ export class RunContinuationService {
     pendingGroups?: PendingParallelGroupRange[],
     allowInterruptedRun = false
   ): Promise<RunContinuationMutationResult> {
-    await assertDefinitionActionAllowed(workspaceRoot, address);
+    await assertDefinitionActionAllowed(address);
     const joinedChild = isChildRunAddress(address) ? address : undefined;
     if (joinedChild) {
       const { result, ...commit } = await ChildDefinitionTransaction.mutate(
@@ -891,7 +889,7 @@ export class RunContinuationService {
   ): Promise<RunContinuationMutationResult> {
     const lineageRepository =
       options.lineageRepository ?? new WorkflowLineageRepository();
-    await assertDefinitionActionAllowed(workspaceRoot, address);
+    await assertDefinitionActionAllowed(address);
     const runFilePath = WorkflowPaths.runStatePath(workspaceRoot, address);
     const descriptorPath = WorkflowPaths.descriptorPath(
       workspaceRoot,
@@ -2105,7 +2103,6 @@ function resolvePendingReorder(
 
 /** Definition actions on joined children use the transaction; other child actions retain their origin guard. */
 async function assertDefinitionActionAllowed(
-  _workspaceRoot: string,
   address: RunAddress,
   action?: RunContinuationAction
 ): Promise<void> {

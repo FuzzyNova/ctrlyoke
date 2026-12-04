@@ -64,10 +64,7 @@ function SlotsHarness() {
   const controls = useInlineTestRunControls();
   return (
     <>
-      {(controls.slot1Hidden
-        ? [controls.slot2, controls.slot3]
-        : [controls.slot1, controls.slot2, controls.slot3]
-      ).map((slot) => (
+      {[controls.slot1, controls.slot2, controls.slot3].map((slot) => (
         <button
           key={slot.label}
           type="button"

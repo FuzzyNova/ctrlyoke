@@ -35,6 +35,7 @@ import {
   inlineWrapperStep,
   writeJoinedChildRunFixture,
   writeRootRunFixture,
+  runAddressFilePath,
 } from "../helpers/childRunTree";
 
 const KEY = "fanout-tree" as WorkflowKey;
@@ -253,7 +254,7 @@ suite("child run readers on a joined tree (design §5.2)", () => {
   });
 
   test("CTRLYOKE_WORKING_FILE names run.json only inside a joined child", async () => {
-    const joinedCopy = WorkflowPaths.runAddressFilePath(root, address1());
+    const joinedCopy = runAddressFilePath(root, address1());
     assert.strictEqual(
       WorkflowPaths.agentWorkingFilePath(joinedCopy),
       WorkflowPaths.childRunStatePath(root, address1())

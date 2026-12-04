@@ -1,5 +1,8 @@
 import type { SubWorkflowStep } from "../../types/CtrlYokeTypes";
-import { readRunFileOfQueuePath } from "../helpers/childRunTree";
+import {
+  readRunFileOfQueuePath,
+  childRunFilePath,
+} from "../helpers/childRunTree";
 import { RunContinuationService } from "../../core/orchestration/RunContinuationService";
 import { ChildRunStore } from "../../core/orchestration/ChildRunStore";
 import * as assert from "assert";
@@ -5098,12 +5101,9 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     const run = await createLaneRun("live-lane");
     // The lane's child runs under the parent run; only its run file is read.
     await writeJoinedRunFileFixture(
-      WorkflowPaths.childRunFilePath(
-        workspaceRoot,
-        run.workflowKey,
-        run.runRef,
-        [{ segment: "lane", attempt: 1 }]
-      ),
+      childRunFilePath(workspaceRoot, run.workflowKey, run.runRef, [
+        { segment: "lane", attempt: 1 },
+      ]),
       {
         startedAt: 5,
         definitionRevision: 1,
@@ -5139,15 +5139,10 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       }
     );
     await writeJoinedRunFileFixture(
-      WorkflowPaths.childRunFilePath(
-        workspaceRoot,
-        run.workflowKey,
-        run.runRef,
-        [
-          { segment: "lane", attempt: 1 },
-          { segment: "p1", attempt: 1 },
-        ]
-      ),
+      childRunFilePath(workspaceRoot, run.workflowKey, run.runRef, [
+        { segment: "lane", attempt: 1 },
+        { segment: "p1", attempt: 1 },
+      ]),
       {
         steps: [{ prompt: "nested" }],
         finalStep: {
@@ -5165,19 +5160,14 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     const lanePath = [{ segment: "lane", attempt: 1 }];
     const nestedPath = [...lanePath, { segment: "p1", attempt: 1 }];
     const finalPath = [...nestedPath, { segment: "final-2", attempt: 1 }];
-    const nestedFile = WorkflowPaths.childRunFilePath(
+    const nestedFile = childRunFilePath(
       workspaceRoot,
       run.workflowKey,
       run.runRef,
       nestedPath
     );
     await writeJoinedRunFileFixture(
-      WorkflowPaths.childRunFilePath(
-        workspaceRoot,
-        run.workflowKey,
-        run.runRef,
-        finalPath
-      ),
+      childRunFilePath(workspaceRoot, run.workflowKey, run.runRef, finalPath),
       {
         steps: [],
         _runtime: { currentIndex: 0, executionState: EXECUTION_STATES.RUNNING },
@@ -5300,7 +5290,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     );
     assert.strictEqual(uncovered.steps[1].childRun.activeChildren, undefined);
     await writeLock(1);
-    const laneFile = WorkflowPaths.childRunFilePath(
+    const laneFile = childRunFilePath(
       workspaceRoot,
       run.workflowKey,
       run.runRef,
@@ -5348,7 +5338,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
         attempt: 1,
       }));
       paths.push(childPath);
-      const file = WorkflowPaths.childRunFilePath(
+      const file = childRunFilePath(
         workspaceRoot,
         run.workflowKey,
         run.runRef,

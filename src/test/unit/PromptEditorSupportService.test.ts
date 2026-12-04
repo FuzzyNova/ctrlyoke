@@ -52,6 +52,7 @@ import {
   writeReadableChildRunFixture,
   writeJoinedChildRunFixture,
   writeRootRunFixture,
+  runAddressFilePath,
 } from "../helpers/childRunTree";
 import { childSegmentOfInlineSegment } from "../../utils/ChildRunSelector";
 import type { ChildRunAddress, RunAddress } from "../../types/SubWorkflowTypes";
@@ -1396,7 +1397,7 @@ suite("PromptEditorSupportService", () => {
           address: ChildRunAddress
         ) {
           this.readPath = WorkflowPaths.agentWorkingFilePath(
-            WorkflowPaths.runAddressFilePath(root, address)
+            runAddressFilePath(root, address)
           );
           return super.readShownChildRunFile(root, address);
         }

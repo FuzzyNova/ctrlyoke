@@ -361,12 +361,12 @@ suite("HistoryTrashRepository", () => {
     return statePath;
   }
 
-  test("a legacy child's stale RUNNING copy never blocks trashing its parent (design §8)", async () => {
-    const workflowKey = await createLineage("legacy-tree");
+  test("an unreadable child with no run.json never blocks trashing its parent (design §8)", async () => {
+    const workflowKey = await createLineage("unreadable-tree");
     const runRef = await addRun(workflowKey, 1);
     await addRun(workflowKey, 2);
-    // Written the phase 2 way: its own full run file and no `run.json`.
-    const legacy = await writeChildRunFixture({
+    // No `run.json`: only an own run file and a manifest.
+    const unreadable = await writeChildRunFixture({
       stateRoot: workspace,
       workflowKey,
       runRef,
@@ -380,7 +380,7 @@ suite("HistoryTrashRepository", () => {
       batch
     );
     assert.ok(await batch.commit());
-    assert.ok(!(await exists(legacy.runFilePath)));
+    assert.ok(!(await exists(unreadable.runFilePath)));
   });
 
   test("a crashed child (corrupt run.json, active manifest) does not block trashing its parent once no lock is live", async () => {

@@ -1870,7 +1870,7 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
 
     await this.workingFileManager.runInQueue(async () => {
       const state = this.state;
-      // A child run claims in its own run file (its address), never the root's.
+      // A child run claims in its own `run.json` (its address), never the root's.
       const runAddress = WorkflowPaths.queueRunAddress(state);
       if (!workspaceRoot || !runAddress || !state.workingFilePath) {
         const stepIndex = findStepIndexById(state.steps, stepId);

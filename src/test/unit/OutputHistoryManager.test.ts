@@ -1,6 +1,7 @@
 import { getStepOutputText } from "../../utils/StepOutputText";
 import { StepOutputTextMode } from "../../types/DashboardConstants";
 import * as assert from "assert";
+import { Log } from "../../utils/Log";
 import * as fs from "fs/promises";
 import * as os from "os";
 import * as path from "path";
@@ -1577,6 +1578,70 @@ suite("OutputHistoryManager timeline-backed storage", () => {
     // The root run's own manifest is untouched.
     const root = await recorder.readManifest(filePath);
     assert.notStrictEqual(root.stepCount, 2);
+  });
+
+  test("startup recovery of a child with no run.json skips the token-total repair quietly", async () => {
+    const { workflowKey, runRef } = await initTestRun(
+      manager,
+      tempWorkspace,
+      "wf-child-no-state"
+    );
+    const child = [{ segment: "step-a", attempt: 1 }] as const;
+    await recorder.initializeRunAt(
+      WorkflowPaths.childRunDir(tempWorkspace, workflowKey, runRef, child),
+      workflowKey,
+      1,
+      Date.now(),
+      EXECUTION_STATES.RUNNING
+    );
+    const childManifest = WorkflowPaths.childManifestPath(
+      tempWorkspace,
+      workflowKey,
+      runRef,
+      child
+    );
+    await manager.startStreamingExecutionOutput(
+      childManifest,
+      { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+      {
+        elapsed: 0,
+        isStreaming: false,
+        timestampMs: 100,
+        structured: {
+          events: [],
+          metadata: { harness: HARNESS_IDS.CLAUDE_CLI },
+        },
+        tokens: { prompt: 10, completion: 5, total: 15 },
+      }
+    );
+    const warnings: string[] = [];
+    const warn = Log.warn;
+    Log.warn = (...args) => {
+      warnings.push(args.map(String).join(" "));
+    };
+    try {
+      await manager.recoverInterruptedRunAt({ workflowKey, runRef, child }, 1);
+    } finally {
+      Log.warn = warn;
+    }
+    // The child has no `run.json`: nothing to repair, and no lock taken on a
+    // state file that is not there.
+    assert.deepStrictEqual(warnings, []);
+    assert.strictEqual(
+      (await recorder.readManifest(childManifest)).executionState,
+      EXECUTION_STATES.STOPPED
+    );
+    const childDir = WorkflowPaths.childRunDir(
+      tempWorkspace,
+      workflowKey,
+      runRef,
+      child
+    );
+    assert.ok(
+      !(await fs.readdir(childDir)).includes(
+        `${WorkflowPaths.CHILD_RUN_STATE_FILE_NAME}.lock`
+      )
+    );
   });
 
   test("finalizes the exact interrupted run when a newer run exists", async () => {

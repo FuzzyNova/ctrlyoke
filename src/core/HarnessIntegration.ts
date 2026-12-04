@@ -101,7 +101,7 @@ export type PriorContextItem = {
   containingRun?: { workflowKey: string; runRef: string; child?: ChildRunPath };
   /**
    * Child run output. `childRun` is the run it launched (a child address under
-   * the root run once children are relocated, else the legacy lineage);
+   * the root run);
    * `children` are present only while that run's history is still available.
    */
   subWorkflow?: {

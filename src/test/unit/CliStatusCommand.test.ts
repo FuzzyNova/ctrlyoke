@@ -17,6 +17,7 @@ import type { RunRef, WorkflowKey } from "../../types/CtrlYokeTypes";
 import type { ChildRunAddress } from "../../types/SubWorkflowTypes";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { readWorkflowLockInspection } from "../../utils/WorkflowLockInspector";
+import { childRunFilePath } from "../helpers/childRunTree";
 
 suite("CliStatusCommand", () => {
   let root: string;
@@ -160,12 +161,7 @@ suite("CliStatusCommand", () => {
     );
     const workflowKey = "status-workflow-2026-01-01T00-00-00" as WorkflowKey;
     const runRef = "run-2026-01-01T00-00-00-000Z" as RunRef;
-    const file = WorkflowPaths.childRunFilePath(
-      root,
-      workflowKey,
-      runRef,
-      child
-    );
+    const file = childRunFilePath(root, workflowKey, runRef, child);
     await fs.mkdir(path.dirname(file), { recursive: true });
     await fs.writeFile(
       file,

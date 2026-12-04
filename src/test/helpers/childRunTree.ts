@@ -31,6 +31,7 @@ import type {
   ChildRunLaunchContext,
   ChildRunPath,
   ChildDefinitionSeed,
+  RunAddress,
 } from "../../types/SubWorkflowTypes";
 import { TIMELINE_EVENT_TYPES } from "../../types/WorkflowTimelineTypes";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
@@ -39,6 +40,32 @@ import {
   parseChildRunSegment,
   resolveChildSegmentStep,
 } from "../../utils/ChildRunAddress";
+
+/**
+ * A run address's own `workflow.ctrlyoke.json` path. A joined child has none
+ * (its state is `run.json`), so only tests that fabricate an unreadable child
+ * directory or a root run file build one; production code must not
+ * (`ChildRunOwnFileGuard.test.ts`).
+ */
+export function runAddressFilePath(root: string, address: RunAddress): string {
+  return path.join(
+    WorkflowPaths.runAddressDir(root, address),
+    WorkflowPaths.WORKING_FILE_NAME
+  );
+}
+
+/** {@link runAddressFilePath} for a child run named by its tree path. */
+export function childRunFilePath(
+  root: string,
+  key: WorkflowKey,
+  ref: RunRef,
+  childPath: ChildRunPath
+): string {
+  return path.join(
+    WorkflowPaths.childRunDir(root, key, ref, childPath),
+    WorkflowPaths.WORKING_FILE_NAME
+  );
+}
 
 export interface ChildRunFixture {
   stateRoot: string;
@@ -54,18 +81,19 @@ export interface ChildRunFixture {
   /**
    * Store the child's runtime in `run.json` and remove its run file, the
    * joined layout without a root wrapper: for readers that take a child's
-   * state and timeline only (bundles, stale reclaim). Without it the fixture
-   * has only an unsupported definition copy, for unreadable-child tests.
+   * state and timeline only (bundles, stale reclaim). Without it the child
+   * has no `run.json` (only a stray own run file), for unreadable-child tests.
    */
   stateOnly?: boolean;
 }
 
 /**
- * Writes one child run the way phases 2–4 published a self-contained one: a
- * trusted (anchored) run file at its tree path, plus a manifest and timeline
- * that name the root key and the root's `runId`. Without `run.json` this is
- * an unreadable child; see {@link ChildRunFixture.stateOnly} for its
- * state in `run.json` instead. The root run must already exist.
+ * Writes one child run directory: a trusted (anchored) own run file at its
+ * tree path, plus a manifest and timeline that name the root key and the
+ * root's `runId`. With no `run.json` this is an unreadable child (skipped when
+ * listed, refused when addressed); see {@link ChildRunFixture.stateOnly} for
+ * a child whose state is in `run.json` instead. The root run must already
+ * exist.
  */
 export async function writeChildRunFixture(fixture: ChildRunFixture): Promise<{
   dir: string;
@@ -75,12 +103,7 @@ export async function writeChildRunFixture(fixture: ChildRunFixture): Promise<{
 }> {
   const { stateRoot, workflowKey, runRef, child } = fixture;
   const state = fixture.state ?? EXECUTION_STATES.COMPLETED;
-  const runFilePath = WorkflowPaths.childRunFilePath(
-    stateRoot,
-    workflowKey,
-    runRef,
-    child
-  );
+  const runFilePath = childRunFilePath(stateRoot, workflowKey, runRef, child);
   const dir = path.dirname(runFilePath);
   const statePath = path.join(dir, WorkflowPaths.CHILD_RUN_STATE_FILE_NAME);
   const file: WorkingFile = {
@@ -338,12 +361,7 @@ export async function writeJoinedChildRunFixture(
 ): Promise<{ dir: string; statePath: string; manifestPath: string }> {
   const { stateRoot, workflowKey, runRef, child } = fixture;
   const state = fixture.state ?? EXECUTION_STATES.COMPLETED;
-  const copyPath = WorkflowPaths.childRunFilePath(
-    stateRoot,
-    workflowKey,
-    runRef,
-    child
-  );
+  const copyPath = childRunFilePath(stateRoot, workflowKey, runRef, child);
   const dir = path.dirname(copyPath);
   const statePath = path.join(dir, WorkflowPaths.CHILD_RUN_STATE_FILE_NAME);
   const seed: ChildDefinitionSeed =

@@ -2768,7 +2768,7 @@ export class WorkingFileManager {
 
   /**
    * Addressed step update: `updates` merges into the existing step (matching
-   * `PromptQueue.updatePrompt`); pass a full `WorkflowStep` via `replace` for
+   * `PromptQueue.updateSteps`); pass a full `WorkflowStep` via `replace` for
    * a type-changing edit (matching `PromptQueue.replaceStep`).
    */
   public static async updateStepAtRun(

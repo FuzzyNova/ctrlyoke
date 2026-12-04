@@ -698,14 +698,6 @@ export function childRunDir(
   return dir;
 }
 
-export function childRunFilePath(
-  root: string,
-  key: WorkflowKey,
-  ref: RunRef,
-  childPath: ChildRunPath
-): string {
-  return path.join(childRunDir(root, key, ref, childPath), WORKING_FILE_NAME);
-}
 export function childManifestPath(
   root: string,
   key: WorkflowKey,
@@ -895,9 +887,6 @@ export function runAddressDir(root: string, address: RunAddress): string {
   return address.child
     ? childRunDir(root, address.workflowKey, address.runRef, address.child)
     : runDir(root, address.workflowKey, address.runRef);
-}
-export function runAddressFilePath(root: string, address: RunAddress): string {
-  return path.join(runAddressDir(root, address), WORKING_FILE_NAME);
 }
 /** The writable state of a run: a root working file or a child's runtime. */
 export function runStatePath(root: string, address: RunAddress): string {

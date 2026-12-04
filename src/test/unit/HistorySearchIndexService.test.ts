@@ -46,6 +46,7 @@ import {
   getSearchIndexDir,
   INDEX_SCHEMA_VERSION,
 } from "../../core/orchestration/HistorySearchIndexLayout";
+import { childRunFilePath } from "../helpers/childRunTree";
 
 class SmallSnapshotHistorySearchIndexService extends HistorySearchIndexService {
   protected override get maxSnapshotResults(): number {
@@ -88,12 +89,7 @@ suite("HistorySearchIndexService", () => {
       childPath
     );
     await writeTrustedRunFile(
-      WorkflowPaths.childRunFilePath(
-        workspaceRoot,
-        workflowKey,
-        runRef,
-        childPath
-      ),
+      childRunFilePath(workspaceRoot, workflowKey, runRef, childPath),
       {}
     );
     const manifest = await recorder.initializeRunAt(

@@ -25,8 +25,7 @@ export function updateChildFinalStep(
   finalStep: WorkflowStep | null,
   clearProperties: string[] | undefined,
   revision: number,
-  lineageRepository?: WorkflowLineageRepository,
-  _allowInterrupted?: boolean
+  lineageRepository?: WorkflowLineageRepository
 ) {
   return ChildDefinitionTransaction.mutate(
     workspace,

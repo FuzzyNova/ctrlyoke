@@ -20,6 +20,7 @@ import {
   writeChildRunFixture,
   writeJoinedChildRunFixture,
   writeRootRunFixture,
+  runAddressFilePath,
 } from "../helpers/childRunTree";
 import { childSegmentOfInlineSegment } from "../../utils/ChildRunSelector";
 import { removeTempDir } from "../helpers/tempWorkspace";
@@ -285,7 +286,7 @@ suite("WorkingFileManager", () => {
       const dir = WorkflowPaths.runAddressDir(root, parent);
       await fs.mkdir(dir, { recursive: true });
       await fs.writeFile(
-        WorkflowPaths.runAddressFilePath(root, parent),
+        runAddressFilePath(root, parent),
         JSON.stringify(makeMinimalWorkingFile())
       );
       await new TimelineRecorder().initializeRunAt(
@@ -341,7 +342,7 @@ suite("WorkingFileManager", () => {
       const dir = WorkflowPaths.runAddressDir(root, parent);
       await fs.mkdir(dir, { recursive: true });
       await fs.writeFile(
-        WorkflowPaths.runAddressFilePath(root, parent),
+        runAddressFilePath(root, parent),
         JSON.stringify({
           ...makeMinimalWorkingFile(),
           steps: [
@@ -403,7 +404,7 @@ suite("WorkingFileManager", () => {
         },
       };
       await fs.writeFile(
-        WorkflowPaths.runAddressFilePath(root, parent),
+        runAddressFilePath(root, parent),
         JSON.stringify(parentFile)
       );
       await new TimelineRecorder().initializeRunAt(

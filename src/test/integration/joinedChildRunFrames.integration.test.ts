@@ -45,6 +45,7 @@ import {
 import {
   inlineWrapperStep,
   writeJoinedChildRunFixture,
+  runAddressFilePath,
 } from "../helpers/childRunTree";
 import { writeTrustedRunFile } from "../helpers/trustedRunFile";
 import {
@@ -298,10 +299,7 @@ suite("Joined child run-mode frames (dashboard host)", () => {
     address: ChildRunAddress
   ): Promise<string[]> {
     return Promise.all([
-      fs.readFile(
-        WorkflowPaths.runAddressFilePath(workspace, rootOf(address)),
-        "utf8"
-      ),
+      fs.readFile(runAddressFilePath(workspace, rootOf(address)), "utf8"),
       fs.readFile(WorkflowPaths.childRunStatePath(workspace, address), "utf8"),
     ]);
   }
