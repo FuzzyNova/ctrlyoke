@@ -1,6 +1,6 @@
 # Sub-workflow child runs belong to their parent run
 
-**Status:** in progress (phases 1–5 complete and documented: every new child is joined, file children launch from a snapshot and open, follow up and Test-run in the dashboard, and self-contained children from phases 2–4 are read-only legacy; round 27 review fixes and the phase 6 code remain; see Progress). Sub-workflows are unreleased, so nothing here needs a
+**Status:** in progress (phases 1–6 landed: every child is joined, file children launch from a snapshot and open, follow up and Test-run in the dashboard, and the legacy self-contained branch is deleted; round 28 review fixes and the final requirement audit remain; see Progress). Sub-workflows are unreleased, so nothing here needs a
 compatibility path for existing child lineages, the `subWorkflowRuns` JSON, MCP descendant
 arguments or CLI child addressing. Released formats (run file, timeline, descriptor) only gain
 additive content; check each phase against "Persisted state" in `CLAUDE.md`.
@@ -100,8 +100,9 @@ run-<ts>/
   unused id, never a recomputed one.
 - **Every child is joined (phase 5).** File children, and every child below one, store only
   `run.json` like inline ones; their definition is the wrapper's `resolvedWorkflow`. A child
-  directory with its own `workflow.ctrlyoke.json` and no `run.json` was written by phases 2–4
-  (development data): it is read-only legacy display until phase 6 deletes that branch.
+  directory with no readable `run.json` (including the self-contained children phases 2–4
+  wrote, development data) is an unreadable child: skipped with a warning where children are
+  listed, refused with a clear error where it is addressed (phase 6).
 - **Address.** Extend the INLINE view address (`{workflowKey, kind: "inline", base,
 inlinePath}`) rather than adding a kind: when `base` is a RUN, an optional per-level
   `{pass?, attempt?}` (`levels`) selects which execution the view shows. Default: the attempt
@@ -209,8 +210,8 @@ resolvedWorkflowPath?}` on a queue step or member, `childRunsByPass?: {[pass]: �
   (the step switched between inline and a file, or to another file) is an orphan, shown from
   its newest recorded definition snapshot.
 - **Refused on any child.** Settings edits, "continue from step N" inside a child and Re-run of
-  a child stay refused with `ChildRunDirectActionError`; so does every action on a legacy
-  self-contained child. (Phase 4 also refused every action on a file child; phase 5 lifted
+  a child stay refused with `ChildRunDirectActionError`; an unreadable child refuses every
+  action with the store's error. (Phase 4 also refused every action on a file child; phase 5 lifted
   that.)
 - **Re-run** applies only to top-level runs. A child is re-run by re-running its parent;
   `seedNewRun`'s child refusal goes away because children are no longer lineages.
@@ -250,7 +251,7 @@ seeding. Design: `dev/backlog/SUB_WORKFLOW_CHILD_RUNS_PHASE5_DESIGN.md`.
   ran; a file step whose run has not read the file yet does not open.
 - **Dry Run** never reads or expands a file child: it stays one **Runs** entry (it never did).
 - Every child becomes joined; self-contained children written by phases 2–4 (development data)
-  are read-only legacy display until phase 6 deletes that branch.
+  are unreadable children since phase 6.
 
 ## Test runs
 
@@ -332,9 +333,11 @@ subWorkflowRuns? }` under the parent's `{workflowKey, runRef}`: a tree, so a CI 
 - Trash and retention act on the run directory; a run with any live or paused descendant
   can't be trashed or pruned (one guard replacing `isNeededByResumableParent`,
   `assertNotIndexedChildLineage` and the lineage-tree cascade). Restore brings children back.
-- Legacy self-contained children are never active (scanners read only `run.json`), so they
-  never block trash or pruning; bundle export skips them with a warning, and importing an
-  older bundle's child `RUNTIME` entry drops that child.
+- A child with no `run.json` is never active (scanners read only `run.json`), so it never
+  blocks trash or pruning; one whose `run.json` is unreadable but whose manifest is running or
+  paused blocks only while the root run's runner lock is live (Decisions, round 27). Bundle
+  export skips an unreadable child with a warning, and importing an older bundle's child
+  `RUNTIME` entry drops that child with an import warning.
 - `HistoryTrashTypes.parentWorkflowKey` and existing child lineages on disk: development data
   only (unreleased). Leave the field readable; no migration of old child lineages. They appear
   as ordinary lineages until deleted (see Decisions, round 6).
@@ -359,7 +362,7 @@ Each phase leaves `main` working.
    parent run, undo, nested-path exception to the parent's guards, launch record.
 5. **File snapshots.** `resolvedWorkflow`, one launch path, Test run on file children; every
    child joined; self-contained children legacy display-only (deleted in phase 6).
-6. **Docs and cleanup.** Delete the legacy self-contained display branch (`ChildRunStore`'s
+6. **Docs and cleanup** (done, rounds 27–28). Delete the legacy self-contained display branch (`ChildRunStore`'s
    legacy read, `readOwnFileOr`/`readDisplayAfterJoinFailure`, `displayFilePathOf`, the child
    anchor arithmetic kept for it, and the allow-list in `ChildRunOwnFileGuard.test.ts`).
    `docs/workflows/sub-workflow-steps.md` (child history, viewing and
@@ -1916,28 +1919,100 @@ _roots`, `as PromptFile & { _runtime?: unknown }`, `root as WorkingFile`,
     - CHANGELOG: the attention badge, the child View N changes dialog behaviour and `$parent:`
       preview scoping for a viewed child lost their entries in the rewrite.
 
+- **Round 28 (reviewed 2026-12-04): round 27 fixes and the phase 6 code.** Three step
+  commits plus a follow-up: 28-phase6 (codex) committed and then hit Codex's usage limit
+  before its summary, and a step Nathan added (claude `opus`) verified it and removed a
+  committed scratch file. `npm test` green (extension 10625, ui 5675, packaging). Diffs
+  reviewed by two independent subagent passes, with the important finding confirmed by
+  reading the code. The `committed` end-condition preset was relied on for every step.
+  - `27857690d` (28-fix1): `adoptCommitted` re-projects the identified definition, so a
+    second commit in one frame session keeps the identities it committed (reorder → rename
+    and reorder → reorder back tested); the no-op check compares topology; trust is limited
+    to ids `retainOwnLevelIdentities` kept at the edited level (`retainedIds`, captured before
+    `withInlineIdentities` mints), so delete-then-insert and three-duplicate cases hit the
+    guard; the joined-child commit path carries the edited wrapper through the shared
+    `replaceEditedInlineWrapper`; a pending file wrapper's body edit inside a running joined
+    child now lands on disk; the trust test supplies distinct hashes.
+  - `65327f382` (28-fix2): the scanner's escape hatch reuses `readWorkflowLockInspectionAtPath`
+    and `isActiveLock` and also requires the lock to name the scanned run; a trash test shows
+    a stale corrupt child's parent can be trashed. The source check's "sticky `skipped`" did
+    not reproduce: `mapExecutionPathToSourceCheckout` maps only paths inside the execution
+    root, which is always a checked root, so the case was unreachable; the restated rule and
+    its test are harmless. The source cap is a `protected readonly maxBytes`. CHANGELOG entries
+    restored (the attention badge sits beside a workflow's state in the list, so that wording
+    stayed).
+  - `1bb7b6873` (28-phase6) and `5c77e6722`: the legacy display branch is deleted (an
+    unreadable child is skipped with a warning when listed and refused when addressed; tests
+    for both; empty allow-list in `ChildRunOwnFileGuard.test.ts`; `fileCopy` folded into
+    `fileChild`, which is now set exactly when a recorded copy exists). Dead methods deleted:
+    `carryResolvedWorkflows`, `updateFinalStepAtRun`, `deleteStepsAtRun`,
+    `ResolvedWorkflowSourceCheck.clear`, `parseMarkdownPromptFile`, `PromptQueue.getCurrentPrompt`
+    and `updatePrompt`, both `uninstallCustomTemplate`, `inlineProjectionBaseWorkflowKey`,
+    `isWorkspaceFolderRequired`, `InlineProjectionService.baseWorkflowKey`,
+    `HistorySearchService.enqueueWorkspaceRefresh`, `recoverInterruptedRun`,
+    `getLastSettingsDefaults`, `RunHistoryCache.clear`,
+    `findCurrentResidentInstanceForRunAddress`, `resolveLatestFinalStepAttempts`,
+    `clearRunHistoryCache`; test seams and false positives kept. `parentLineage` has no writer
+    or reader and the catalog filter was already gone. `INLINE_WORKFLOW_PROJECTION_DESIGN.md`
+    updated (started wrapper edited through its child; Test-run children stored under the
+    Test run). No removed name has a remaining caller (checked by grep, including the webview).
+  - Spec body updated in this review: Status, "Every child is joined", "Refused on any child",
+    the file-children list, "Bundles, trash, retention" and Phases item 6 no longer describe a
+    legacy display branch.
+  - Carried into round 29 (confirmed by reading the code unless marked):
+    - **Untouched nested duplicates lose their copies on any edit at their level.** At the
+      edited level a sibling inline wrapper is carried with no `retainedIds`; its body is a
+      clone from the session, so inside it each same-file duplicate's supplied snapshot is
+      neither the recorded object nor server-built, and the guard deletes both
+      (`ResolvedWorkflowSnapshot.ts` `carryDefinition` ~204-222). Renaming a prompt beside an
+      inline wrapper holding two `same.yaml` steps drops both copies and their follow-ups.
+      Round 27 carried these by trusting nested ids, which round 28 rightly removed. See
+      Decisions, round 28.
+    - **The joined-child commit path drops nested duplicates in sibling steps** for the same
+      reason: `childDefinitionOf` sends the whole child definition rebuilt from a session
+      reloaded from disk, so no object is the one the transaction reads (also when the frame is
+      the child itself, e.g. renaming a pending prompt in it).
+    - Scanner (PLAUSIBLE): a readable `run.json` that is not running or paused beside a
+      RUNNING/PAUSED manifest (a crash between the two writes) still blocks trash and
+      retention forever with no lock check, and a test pins that. See Decisions, round 28.
+    - `ResolvedWorkflowSnapshot`: the `serverBuiltDefinitions` early return trusts a body for
+      the object's lifetime (needs a comment that such bodies are immutable, PLAUSIBLE);
+      `WorkflowOrchestrator.ts` ~4731 repeats the mint-then-carry pair that
+      `replaceEditedInlineWrapper` single-sources; a redundant `editedPath === undefined` at
+      ~205.
+    - Phase 6 leftovers: tests and helpers still named or commented "legacy"
+      (`WorkflowExecutor.test.ts` `writeChildRunFile` `options.legacy` ~8061/8418,
+      `RunDefinitionAnchor.test.ts` ~289, `ActiveDescendantScanner.test.ts` ~80/130,
+      `HistoryTrashRepository.test.ts` ~364, `childRunTree.ts` `writeChildRunFixture`); stale
+      source comments (`RunViewPublisher.ts` ~401/~1025, `RunFileReader.ts` ~15,
+      `ChildDefinitionBuilder.ts` ~102, `HarnessIntegration.ts` ~104, `WorkflowInstance.ts`
+      ~1793, `InlineProjectionService.ts` ~1922, `orchestration.instructions.md` ~40);
+      unused parameters (`assertDefinitionActionAllowed`'s `_workspaceRoot` and its 7 call
+      sites, `updateChildFinalStep`'s `_allowInterrupted`, `findActiveDescendant`'s
+      `lockOptions`); a dead `slot1Hidden` (always `false` from `useInlineTestRunControls`, so
+      `Header.tsx`'s branch is dead); `WorkflowPaths.childRunFilePath`/`runAddressFilePath`
+      have test-only callers.
+    - `ChildRunRowReader` warns on every listing for an unreadable child (uncached), spamming
+      the log during polls and for a child not yet published (PLAUSIBLE);
+      `OutputHistoryManager.repairWorkingFileTokenTotals` lost its early return and now takes
+      the file lock before `readState` throws (PLAUSIBLE).
+
 ### Next
 
-Rounds are a forecast and are re-planned every pass. Phase 5 is complete apart from the round
-27 carry below; phase 6 is the remaining phase.
+Rounds are a forecast and are re-planned every pass. Phases 1–6 have landed; what remains is
+the round 28 carry and the closing audit.
 
-1. **Round 28 (queued 2026-12-04): round 27 fixes, then the phase 6 code.**
-   - 28-fix1 (codex `gpt-6.1-sol`). Duplicate snapshot identity across repeated commits in one
-     frame session, trust only at the edited level and only for retained ids, the joined-child
-     commit path, the pending-file-wrapper edit inside a running child, and a stricter trust
-     test.
-   - 28-fix2 (claude `sonnet`). Scanner escape hatch (Decision, round 27), the sticky
-     `skipped` in the source check, the 1 MiB test shrunk through an injected limit, the lost
-     CHANGELOG entries.
-   - 28-phase6 (codex `gpt-6.1-sol`). Delete the legacy self-contained display branch (Phases
-     item 6) and every dead method in the phase 1–5 files that `scripts/find-dead-methods.mjs`
-     reports (`carryResolvedWorkflows`, `RunContinuationService.updateFinalStepAtRun`,
-     `WorkingFileManager.deleteStepsAtRun`, `ResolvedWorkflowSourceCheck.clear`, if still
-     unused); update `dev/backlog/INLINE_WORKFLOW_PROJECTION_DESIGN.md` (read-only rule,
-     test-run placement) as the spec header asks.
-2. **Then: a requirement-by-requirement audit of the whole spec** (a subagent per spec
-   section), a round for any gaps, and move the spec and the phase 5 note to
-   `dev/implemented/`.
+1. **Round 29 (queued 2026-12-04): round 28 fixes.**
+   - 29-fix1 (claude `sonnet`). Unchanged nested bodies keep their recorded copies (Decision,
+     round 28) on the wrapper and joined-child commit paths, the immutability comment, the
+     mint-then-carry DRY, the redundant check.
+   - 29-cleanup (antigravity `claude-sonnet-5-5-high`). Scanner inconsistent-manifest rule
+     (Decision, round 28), phase 6 leftovers, the unreadable-child log spam and the token
+     repair early return.
+2. **Round 30: the closing audit.** A requirement-by-requirement check of the whole spec
+   against the code (a subagent per spec section, or codex audit steps once its window
+   resets), a round for any gaps, then move the spec and
+   `dev/backlog/SUB_WORKFLOW_CHILD_RUNS_PHASE5_DESIGN.md` to `dev/implemented/`.
 
 ### Decisions
 
@@ -2406,3 +2481,24 @@ segment)`, so deleting the newest attempt can't make a later settlement look alr
     members in the flat `steps` list under their own `stepId`.
   - **A migration recursing into nested definitions stays a documented rule, not code**, until a
     migration actually changes a step field (`CONTRIBUTING.md` "Changing the schemas").
+- **Orchestration (round 29):** Codex's 5-hour window reads 100% until about 02:10 UTC,
+  Claude Code's weekly window is at 89% (resets 2026-12-06) and Copilot's credits at 94%. The
+  subtle snapshot fix runs on claude `sonnet`; the mechanical cleanup runs on antigravity
+  `claude-sonnet-5-5-high` (same model family, its quota unused), which is also a first trial
+  of that harness for a headless step here.
+- **Round 28 decisions (orchestrator, 2026-12-04; Nathan may overrule).**
+  - **An unchanged nested body keeps the server's copy verbatim.** Below the edited level
+    (and on every sibling of the edited path) no id is trusted, but a client cannot have
+    changed a body it sends back unchanged. When a nested inline body, or a whole sibling
+    step, deep-equals the previous one in everything authored (ids, fields and any supplied
+    `resolvedWorkflow`, compared through the same canonical form the snapshot hash uses),
+    carry keeps the previous object, recorded copies included. A body that differs in any way
+    falls to the ambiguous-duplicate guard as today. This replaces round 27's "trust nested
+    ids" without its id-reuse hole, and covers the joined-child path, whose definition is
+    rebuilt from disk and so equals disk wherever the user didn't edit.
+  - **A child whose manifest and `run.json` disagree is judged by the root lock.** If the
+    manifest says RUNNING/PAUSED and `run.json` is unreadable *or* readable but not itself
+    running or paused, the child counts as active only while the root run's runner lock is
+    live, same as the round 27 rule. When both agree, nothing changes.
+  - **The "sticky `skipped`" source-check item was unreachable** (28-fix2's finding, confirmed
+    in review); its restated rule and test stay.
