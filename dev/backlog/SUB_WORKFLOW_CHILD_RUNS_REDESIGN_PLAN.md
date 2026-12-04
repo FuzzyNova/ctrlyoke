@@ -2011,22 +2011,53 @@ _roots`, `as PromptFile & { _runtime?: unknown }`, `root as WorkingFile`,
     clean tree. Filed as `dev/bugs/backlog/large-commit-reference-hides-antigravity-instruction.md`;
     the whole item list is re-queued in round 30 with no commit references.
 
+- **Round 30 (reviewed 2026-12-04): cleanup and the closing audit.** The antigravity cleanup
+  step (30-cleanup) wrote its failing tests and part of the fix, then failed while polling
+  background commands headless; a claude `sonnet` step finished it. The three audits ran
+  read-only (A and B on claude `sonnet`, C on antigravity `gemini-4-neon-medium`). `npm test`
+  green after the round (extension 10632, ui 5675, packaging). The `committed` preset was
+  relied on for the cleanup steps.
+  - `b746396bc`: `ActiveDescendantScanner` judges a child by the root lock whenever the
+    manifest says RUNNING/PAUSED and `run.json` is unreadable or not itself running/paused
+    (`manifestOnly`; round 28 decision), `lockOptions` dropped; `ChildRunRowReader` warns once
+    per directory and state stamp; the token repair returns before the lock when `run.json` is
+    missing; `childRunFilePath`/`runAddressFilePath` moved into the `childRunTree` test helper;
+    `_workspaceRoot`, `_allowInterrupted` and `slot1Hidden` removed; stale legacy wording gone
+    from tests, comments and `orchestration.instructions.md`. Reviewed against the diff.
+  - Audit verdicts: nothing in the code contradicts the spec. Confirmed in this review:
+    - **GAP:** §6's banner ("This run uses its own copy of <file>, read <loadedAt>") never
+      shows `loadedAt`; `FILE_WORKFLOW_TEXT.CHANGED`/`MISSING` take no time and no frame
+      carries it.
+    - **CONTRADICTED (docs only), fixed in this review (`838902f71`):** the sub-workflow docs
+      and CHANGELOG still said a group member waiting for a slot re-reads its file (the code
+      launches from the preflight copy, §3.2); `extension.instructions.md` still said MCP
+      mutations require an inline descendant (§7.5 lets them reach file children).
+    - **UNTESTED:** a waiting group member keeps its preflight copy; an outside edit of a
+      nested snapshot makes the root `CHANGED_OUTSIDE` / child untrusted (§2.7); a launch
+      record with the same `sourcePath` and a different `sourceHash` orphans (§4.3); a started
+      wrapper with real `_runtime` beside an edited sibling in a nested body (round 29
+      decision); `continue --child --headless` stays per-invocation (round 24 decision);
+      `history show --json` omits `resolvedWorkflow`; MCP `append/edit/remove/reorder` on a
+      file child, own execution and from an ancestor (§7.5); bundle export/import of a file
+      child's snapshot with a portable `sourcePath` (§7.6).
+    - Not a gap: the recorder already refuses on a pending rewind
+      (`ChildSnapshotRecorder.ts` ~172); audit B could not find its test, and round 31 adds
+      one only if it is missing.
+    - `McpServer.resolveMutationRun` is now a pass-through to `resolveSelectedRun`.
+
 ### Next
 
-Rounds are a forecast and are re-planned every pass. Phases 1–6 have landed; what remains is
-the round 28 cleanup carry and the closing audit.
+Rounds are a forecast and are re-planned every pass. Phases 1–6 and the closing audit are
+done; what remains is the audit's one gap and its missing tests.
 
-1. **Round 30 (queued 2026-12-04): cleanup and the closing audit.** Claude's weekly window is
-   at 89% and Codex's 5-hour window is spent, so the round runs on antigravity.
-   - 30-cleanup (antigravity `claude-sonnet-5-5-high`): round 29's cleanup list unchanged
-     (scanner inconsistent-manifest rule, phase 6 leftovers, the unreadable-child log spam,
-     the token repair early return).
-   - 30-audit A/B/C (antigravity, read-only, parallel after the cleanup): a
-     requirement-by-requirement check of the spec body and the phase 5 design note against
-     the code, split by section, each reporting MET / GAP / CONTRADICTED with evidence.
-2. **Round 31:** review the audit reports, queue fixes for confirmed gaps, then (if none)
-   move the spec and `dev/backlog/SUB_WORKFLOW_CHILD_RUNS_PHASE5_DESIGN.md` to
-   `dev/implemented/`.
+1. **Round 31 (queued 2026-12-04): the audit's gap and tests.**
+   - 31-banner: show `loadedAt` in the file-copy banner (§6), host to webview.
+   - 31-core-tests: the waiting member, snapshot tamper, same-path hash mismatch, started
+     wrapper beside an edited sibling, recorder pending-rewind (if missing).
+   - 31-cli-tests: `continue --child --headless`, `history show --json`, MCP mutations on a
+     file child, bundle round trip of a file child's snapshot; inline `resolveMutationRun`.
+2. **Round 32:** review; if nothing is left, mark the spec complete and move it and
+   `dev/backlog/SUB_WORKFLOW_CHILD_RUNS_PHASE5_DESIGN.md` to `dev/implemented/`.
 
 ### Decisions
 
@@ -2525,3 +2556,9 @@ segment)`, so deleting the newest attempt can't make a later settlement look alr
     elsewhere at its level.
   - **Queued prompts cite large commits by bare hash, never as a commit reference.** A
     reference expands the whole diff ahead of the instruction (see the round 29 entry).
+- **Orchestration (round 31):** Claude Code's weekly window is at 90% (resets 2026-12-06) and
+  Codex's 5-hour window is spent until about 02:10 UTC. The antigravity headless step in round
+  30 failed because its agent backgrounds long commands and cannot wait on them headless, so
+  antigravity steps now run **interactive**. The banner and CLI/MCP test steps run on
+  antigravity `claude-sonnet-5-5-high` (interactive); the core test step, which needs the
+  most judgement about the snapshot code, runs on claude `sonnet`.
