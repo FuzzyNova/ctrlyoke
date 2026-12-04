@@ -3,7 +3,6 @@ import { isDeepStrictEqual } from "util";
 import type {
   AuthoredInlineWorkflowDefinition,
   PromptFile,
-  SubWorkflowStep,
   WorkflowStep,
   WorkingFile,
 } from "../../types/CtrlYokeTypes";
@@ -14,6 +13,7 @@ import {
   STEP_KEY_FORMAT,
   type RunContinuationAction,
 } from "../../types/DashboardConstants";
+import { SUB_WORKFLOW_SOURCE_KINDS } from "../../types/SubWorkflowTypes";
 import type {
   ChildRunAddress,
   ChildRunState,
@@ -54,6 +54,8 @@ import {
   type InlineIdAllocator,
 } from "../InlineIdentity";
 import {
+  wrapperBodyOf,
+  withWrapperBody,
   projectInlineDefinition,
   replaceInlineWrapper,
   resolveInlineWrapper,
@@ -614,8 +616,7 @@ export class ChildDefinitionTransaction {
                   throw new Error(
                     `Cannot ${action} child run while a continuation from an earlier step is pending`
                   );
-                const body = level.wrapper
-                  .workflow as AuthoredInlineWorkflowDefinition;
+                const body = wrapperBodyOf(level.wrapper)!.body;
                 const joined = joinedViewOf(body, copy, action);
 
                 // 4. The transform, with ids in the body's scheme.
@@ -623,6 +624,25 @@ export class ChildDefinitionTransaction {
                   structuredClone(joined),
                   inlineIdAllocator(joined)
                 );
+
+                const rootKeys = (file: WorkingFile) => {
+                  const {
+                    steps,
+                    parallelGroups,
+                    finalStep,
+                    _runtime,
+                    ...root
+                  } = file;
+                  void steps;
+                  void parallelGroups;
+                  void finalStep;
+                  void _runtime;
+                  return root;
+                };
+                if (!isDeepStrictEqual(rootKeys(joined), rootKeys(next)))
+                  throw new Error(
+                    `Cannot ${action} child run: the change reaches outside its own definition settings`
+                  );
 
                 // 5. Nested-path guard.
                 assertStartedStepPositionsPreserved(
@@ -715,10 +735,7 @@ export class ChildDefinitionTransaction {
                   },
                   body
                 );
-                const newLevelWrapper: SubWorkflowStep = {
-                  ...level.wrapper,
-                  workflow: newBody,
-                };
+                const newLevelWrapper = withWrapperBody(level.wrapper, newBody);
                 const issues = inlineWorkflowIssues(
                   newLevelWrapper,
                   `Child run`,
@@ -888,7 +905,8 @@ async function reconcileLaggingChild(
  * `path` (the level-1 wrapper's step id or `finalStep`, then each deeper
  * wrapper's inline id), every container must be unchanged apart from the
  * wrapper the path continues through, and that wrapper apart from its
- * `workflow`. The innermost body, the child's own definition, is the one
+ * body (`workflow` or `resolvedWorkflow.definition`). Snapshot identity and
+ * file trust roots stay fixed. The innermost body, the child's definition, is the one
  * thing that may change; the other guards check it. Bodies are compared with
  * their ids filled, since a run-file write fills them.
  */
@@ -915,15 +933,26 @@ export function assertOnlyAddressedBodyChanged(
     const oldWrapper = resolveInlineWrapper(oldContainer, segment);
     const newWrapper = resolveInlineWrapper(newContainer, segment);
     if (!oldWrapper || !newWrapper) throw refuse();
-    const { workflow: oldBody, ...oldKeys } = oldWrapper;
-    const { workflow: newBody, ...newKeys } = newWrapper;
-    if (!isDeepStrictEqual(oldKeys, newKeys)) throw refuse();
-    oldContainer = projectInlineDefinition(
-      oldBody as AuthoredInlineWorkflowDefinition
-    );
-    newContainer = projectInlineDefinition(
-      newBody as AuthoredInlineWorkflowDefinition
-    );
+    if (
+      !isDeepStrictEqual(
+        withWrapperBody(oldWrapper, {}),
+        withWrapperBody(newWrapper, {})
+      )
+    )
+      throw refuse();
+    const oldBody = wrapperBodyOf(oldWrapper)!;
+    const newBody = wrapperBodyOf(newWrapper)!;
+    if (
+      oldBody.kind === SUB_WORKFLOW_SOURCE_KINDS.FILE &&
+      newBody.kind === SUB_WORKFLOW_SOURCE_KINDS.FILE &&
+      !isDeepStrictEqual(
+        oldBody.body.trustedExternalRoots,
+        newBody.body.trustedExternalRoots
+      )
+    )
+      throw refuse();
+    oldContainer = projectInlineDefinition(oldBody.body);
+    newContainer = projectInlineDefinition(newBody.body);
   }
 }
 
@@ -1035,19 +1064,11 @@ function replaceWrapperChain(
     definitionRevision: (rootFile.definitionRevision ?? 1) + 1,
   };
   if (isFinal) {
-    newRoot.finalStep = {
-      ...(rootFile.finalStep as SubWorkflowStep),
-      workflow: replaced.workflow,
-    };
+    newRoot.finalStep = replaced;
   } else {
     const target = resolveChildSegmentStep(rootFile.steps ?? [], segment);
     newRoot.steps = (rootFile.steps ?? []).map((step) =>
-      step === target
-        ? ({
-            ...(step as SubWorkflowStep),
-            workflow: replaced.workflow,
-          } as WorkflowStep)
-        : step
+      step === target ? replaced : step
     );
   }
   return newRoot;
@@ -1098,6 +1119,7 @@ function rewriteCopy(
       lastActivityAt: Date.now(),
     },
   };
+  if (rebuilt.parallelGroups === undefined) delete newCopy.parallelGroups;
   if (rebuilt.finalStep) {
     const unchanged = isDeepStrictEqual(
       definitionOf(joined.finalStep),

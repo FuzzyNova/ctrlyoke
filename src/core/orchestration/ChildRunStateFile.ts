@@ -4,6 +4,7 @@ import type { WorkingFile } from "../../types/CtrlYokeTypes";
 import {
   INITIAL_TIMELINE_REVISION,
   NODE_ERROR_CODES,
+  PROMPT_PROPERTIES,
 } from "../../types/DashboardConstants";
 import type { ChildRunState } from "../../types/SubWorkflowTypes";
 import { writeFileAtomic } from "../../utils/AtomicFileUtils";
@@ -20,6 +21,7 @@ import {
   CHILD_RUN_STATE_FILE_NAME,
   childRunStatePathForWorkingFile,
 } from "../../utils/WorkflowPaths";
+import { visitInlineDefinitionBoundaries } from "../../utils/InlineWorkflowDefinitionWalker";
 import { splitChildRun } from "../ChildDefinitionBuilder";
 
 /**
@@ -60,13 +62,22 @@ export function childRunStateOf(
   } = workingFile;
   void _revision;
   void _startedAt;
-  const definitionHash = runDefinitionHashOf(definition as WorkingFile);
+  const definitionHash = timelineDefinitionHashOf(definition as WorkingFile);
   const timelineRevision = !previous
     ? INITIAL_TIMELINE_REVISION
     : previous.definitionHash === definitionHash
       ? previous.timelineRevision
       : previous.timelineRevision + 1;
   return splitChildRun(workingFile, definitionHash, timelineRevision);
+}
+
+/** Hash only the definition content recorded on this child's timeline (§4.5). */
+export function timelineDefinitionHashOf(definition: WorkingFile): string {
+  const copy = structuredClone(definition);
+  visitInlineDefinitionBoundaries(copy, "", ({ node }) => {
+    delete node[PROMPT_PROPERTIES.RESOLVED_WORKFLOW];
+  });
+  return runDefinitionHashOf(copy);
 }
 
 /**

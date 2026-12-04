@@ -1,14 +1,13 @@
 import * as assert from "assert";
 import * as fs from "fs/promises";
 import * as path from "path";
-import {
-  buildChildDefinitionSnapshot,
-  splitChildRun,
-} from "../../core/ChildDefinitionBuilder";
+import { buildChildDefinitionSnapshot } from "../../core/ChildDefinitionBuilder";
 import {
   buildChildLaunch,
   ChildRunStore,
 } from "../../core/orchestration/ChildRunStore";
+import { withoutChildRunName } from "../../core/WorkingFileManager";
+import { childRunStateOf } from "../../core/orchestration/ChildRunStateFile";
 import { withInlineDefinitionIdentities } from "../../core/InlineIdentity";
 import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
 import {
@@ -27,6 +26,7 @@ import type {
   ChildRunAddress,
   ChildRunLaunchContext,
   ChildRunPath,
+  ChildDefinitionSeed,
 } from "../../types/SubWorkflowTypes";
 import {
   TIMELINE_EVENT_TYPES,
@@ -316,18 +316,22 @@ export async function writeJoinedChildRunFixture(
   );
   const dir = path.dirname(copyPath);
   const statePath = path.join(dir, WorkflowPaths.CHILD_RUN_STATE_FILE_NAME);
-  const { inputs, definition } = buildChildLaunch(
-    {
-      wrapper: {
-        ...fixture.wrapper,
-        workflow: withInlineDefinitionIdentities(fixture.wrapper.workflow),
-      },
-      inherited: {},
-      displayName: `child ${child.length}`,
-    },
-    {},
-    () => ({})
-  );
+  const seed: ChildDefinitionSeed =
+    typeof fixture.wrapper.workflow === "string"
+      ? {
+          source: "file",
+          wrapper: fixture.wrapper,
+          displayName: `child ${child.length}`,
+        }
+      : {
+          wrapper: {
+            ...fixture.wrapper,
+            workflow: withInlineDefinitionIdentities(fixture.wrapper.workflow),
+          },
+          inherited: {},
+          displayName: `child ${child.length}`,
+        };
+  const { inputs, definition } = buildChildLaunch(seed, {}, () => ({}));
   const launchContext: ChildRunLaunchContext = {
     ...fixture.launchExtra,
     definitionInputs: inputs,
@@ -361,7 +365,7 @@ export async function writeJoinedChildRunFixture(
   await ChildRunStore.writeState(
     stateRoot,
     childAddressOf({ workflowKey, runRef }, child) as ChildRunAddress,
-    splitChildRun(file, inputs.builtDefinitionHash, timelineRevision)
+    { ...childRunStateOf(withoutChildRunName(file)), timelineRevision }
   );
   const recorder = new TimelineRecorder();
   const rootManifest = await recorder.readManifest(
@@ -522,4 +526,25 @@ export async function readRunFileOfQueuePath(
   );
   if (!address) return JSON.parse(await fs.readFile(workingFilePath, "utf8"));
   return ChildRunStore.readRunFile(stateRoot, address);
+}
+
+/** A synthetic file wrapper; no source file is read or written. */
+export function fileWrapperStep(
+  stepId: string,
+  body: Parameters<typeof inlineWrapperStep>[1],
+  sourcePath: string
+): SubWorkflowStep {
+  const inline = inlineWrapperStep(stepId, body);
+  return {
+    ...inline,
+    workflow: sourcePath,
+    resolvedWorkflow: {
+      definition: {
+        steps: (inline.workflow as { steps: WorkflowStep[] }).steps,
+      },
+      sourcePath,
+      sourceHash: "a".repeat(64),
+      loadedAt: 1,
+    },
+  } as SubWorkflowStep;
 }

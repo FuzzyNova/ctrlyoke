@@ -52,7 +52,7 @@ import {
   stripInlineIdentities,
   withInlineDefinitionIdentities,
 } from "../InlineIdentity";
-import { wrapperBodyOf } from "../InlineProjection";
+import { wrapperBodyOf, withWrapperBody } from "../InlineProjection";
 import { SUB_WORKFLOW_SOURCE_KINDS } from "../../types/SubWorkflowTypes";
 import { readWorkingFileFromDisk } from "./RunFileReader";
 import { withFileLock } from "../../utils/FileLockUtils";
@@ -291,7 +291,8 @@ function rootAddressOf(address: RunAddress): RunAddress {
  * (design §4.2). Level 1's wrapper is the root step the first segment names
  * (or the root's `finalStep` for `final-<n>`); level _k_'s is found in level
  * _k − 1_'s built definition by stable id. `undefined` when a wrapper is
- * missing or not inline: the child is orphaned.
+ * missing, or its source kind or snapshot identity differs from the launch
+ * record: the child is orphaned.
  */
 export function rebuildChildChain(
   rootFile: WorkingFile,
@@ -316,16 +317,21 @@ export function rebuildChildChain(
     } catch {
       return undefined;
     }
-    if (
-      !found ||
-      !isSubWorkflowStep(found) ||
-      typeof found.workflow === "string"
-    )
-      return undefined;
-    const wrapper: SubWorkflowStep = {
-      ...found,
-      workflow: withInlineDefinitionIdentities(found.workflow),
-    };
+    if (!found || !isSubWorkflowStep(found)) return undefined;
+    const body = wrapperBodyOf(found);
+    if (!body) return undefined;
+    if (body.kind === SUB_WORKFLOW_SOURCE_KINDS.FILE) {
+      if (
+        inputs.source !== SUB_WORKFLOW_SOURCE_KINDS.FILE ||
+        inputs.snapshot?.sourcePath !== body.snapshot.sourcePath ||
+        inputs.snapshot?.sourceHash !== body.snapshot.sourceHash
+      )
+        return undefined;
+    } else if (inputs.source !== undefined) return undefined;
+    const wrapper = withWrapperBody(
+      found,
+      withInlineDefinitionIdentities(body.body)
+    );
     const pathSegment =
       parsed.pass !== undefined
         ? STEP_KEY_FORMAT.FINAL_STEP
