@@ -4,8 +4,11 @@ import {
   ChildRunDirectActionError,
   assertChildRunActionAllowed,
   directContinuationOf,
+  ownExecutionOf,
 } from "../../core/orchestration/ChildRunDirectAction";
-import type { ChildRunAddress } from "../../types/SubWorkflowTypes";
+import type { RunRef, WorkflowKey } from "../../types/CtrlYokeTypes";
+import { childAddressOf } from "../../utils/ChildRunIdentity";
+import { childSegmentOfInlineSegment } from "../../utils/ChildRunSelector";
 import { RUN_CONTINUATION_ACTIONS } from "../../types/DashboardConstants";
 
 suite("ChildRunDirectActionError", () => {
@@ -21,51 +24,43 @@ suite("ChildRunDirectActionError", () => {
   });
 });
 
-suite("joined child action guard", () => {
-  test("allows joined definition mutations and a host's direct continue", () => {
-    const child = {
-      workflowKey: "workflow",
-      runRef: "run-1",
-      child: [{ segment: "p1", attempt: 1 }],
-    } as unknown as ChildRunAddress;
+suite("child action guard", () => {
+  const child = childAddressOf(
+    { workflowKey: "workflow" as WorkflowKey, runRef: "run-1" as RunRef },
+    [{ segment: childSegmentOfInlineSegment("p1"), attempt: 1 }]
+  );
+
+  test("allows the host to continue and the child to edit or append its own steps", () => {
+    assert.doesNotThrow(() =>
+      assertChildRunActionAllowed(
+        directContinuationOf(child),
+        RUN_CONTINUATION_ACTIONS.CONTINUE
+      )
+    );
     for (const action of [
-      undefined,
       RUN_CONTINUATION_ACTIONS.APPEND,
       RUN_CONTINUATION_ACTIONS.EDIT,
     ]) {
       assert.doesNotThrow(() =>
-        assertChildRunActionAllowed(child, action, true)
+        assertChildRunActionAllowed(ownExecutionOf(child), action)
       );
     }
-    assert.doesNotThrow(() =>
-      assertChildRunActionAllowed(
-        directContinuationOf(child),
-        RUN_CONTINUATION_ACTIONS.CONTINUE,
-        true
-      )
+    assert.throws(
+      () =>
+        assertChildRunActionAllowed(
+          ownExecutionOf(child),
+          RUN_CONTINUATION_ACTIONS.RERUN
+        ),
+      ChildRunDirectActionError
     );
-    for (const action of [
-      RUN_CONTINUATION_ACTIONS.CONTINUE,
-      RUN_CONTINUATION_ACTIONS.RERUN,
-    ]) {
-      assert.throws(() => assertChildRunActionAllowed(child, action, true), {
-        name: "ChildRunDirectActionError",
-        message: `Cannot ${action} a sub-workflow child run directly; continue the parent run instead`,
-      });
-    }
   });
 
-  test("still refuses direct actions on self-contained children", () => {
-    const child = {
-      workflowKey: "workflow",
-      runRef: "run-1",
-      child: [{ segment: "p1", attempt: 1 }],
-    } as unknown as ChildRunAddress;
+  test("refuses unvouched direct actions", () => {
     for (const action of Object.values(RUN_CONTINUATION_ACTIONS)) {
-      assert.throws(() => assertChildRunActionAllowed(child, action), {
-        name: "ChildRunDirectActionError",
-        message: `Cannot ${action} a sub-workflow child run directly; continue the parent run instead`,
-      });
+      assert.throws(
+        () => assertChildRunActionAllowed(child, action),
+        ChildRunDirectActionError
+      );
     }
   });
 });

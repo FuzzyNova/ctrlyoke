@@ -1526,6 +1526,22 @@ describe("Header inline projection breadcrumb", () => {
         ).not.toBeInTheDocument();
       });
 
+      it("offers no Continue when the only queued step is disabled", () => {
+        useWorkflowStore.setState({
+          executionState: EXECUTION_STATES.COMPLETED,
+          steps: [
+            { prompt: "disabled", status: STEP_STATUS.PENDING, enabled: false },
+          ],
+        });
+        openRunModeFrame(false);
+        render(<Header />);
+        expect(
+          within(executionControls()).queryByRole("button", {
+            name: "Continue",
+          })
+        ).not.toBeInTheDocument();
+      });
+
       it("disables Continue on a completed child with a queued step while the root executes", () => {
         useWorkflowStore.setState({
           executionState: EXECUTION_STATES.COMPLETED,

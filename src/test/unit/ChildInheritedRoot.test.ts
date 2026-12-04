@@ -16,11 +16,10 @@ import type {
 import { inlineWrapperStep } from "../helpers/childRunTree";
 
 /** A parent working root: `authored` plus keys the loader backfilled. */
-function workingRoot(
-  authored: Record<string, unknown>,
-  backfilled: Record<string, unknown>
-): PromptFile {
-  return {
+function workingRoot(authored: PromptFile, backfilled: PromptFile): PromptFile {
+  const root: PromptFile & {
+    _runtime: { settingsDefaultedKeys: string[]; cliVarNames: string[] };
+  } = {
     steps: [],
     ...backfilled,
     ...authored,
@@ -28,7 +27,8 @@ function workingRoot(
       settingsDefaultedKeys: Object.keys(backfilled),
       cliVarNames: [],
     },
-  } as unknown as PromptFile;
+  };
+  return root;
 }
 
 suite("child launch inherits the parent's authored root (Q11)", () => {
@@ -97,8 +97,8 @@ suite("child launch inherits the parent's authored root (Q11)", () => {
         model: "authored-model",
         vars: { a: "1" },
         steps: [wrapper],
-      } as Record<string, unknown>,
-      { harness: "claude-cli", hooks: { onStart: "x" } }
+      },
+      { harness: "claude-cli" }
     );
     const launched = launch(parent, {}).definition as Record<string, unknown>;
     // Test run / preview: the same fold a Test run materializes through.

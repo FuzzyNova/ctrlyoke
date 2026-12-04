@@ -1261,7 +1261,7 @@ export class WorkingFileManager {
   ): Promise<{ workingFilePath: string; workflowKey: WorkflowKey }> {
     if (options?.childRun) {
       throw new Error(
-        "A child run launch is staged by createFileChildRunDraft"
+        "A child run launch is staged by createSelfContainedChildRunDraft"
       );
     }
     const { workflowKey, draftFilePath } = options?.testLineage
@@ -1287,12 +1287,12 @@ export class WorkingFileManager {
   }
 
   /**
-   * Stage a file child's launch: its draft goes into a fresh
+   * Stage a self-contained child's launch: its draft goes into a fresh
    * staging directory under the parent run (`children/<segment>/.staging-*`)
    * and is published as the step's next attempt by {@link promoteChildRun}.
    * No lineage is created.
    */
-  public async createFileChildRunDraft(
+  public async createSelfContainedChildRunDraft(
     steps: WorkflowStep[],
     workspaceFolderPath: string,
     target: ChildRunLaunchTarget,

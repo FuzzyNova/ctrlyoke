@@ -527,8 +527,7 @@ export const Header: React.FC<{
   // Inside an inline workflow the same three slots drive its Test run: Run
   // starts one (debug-alt), Pause/Resume and Stop act on the active one. The
   // parent's external owner, lock and root approval do not apply to it.
-  // The child-run view is read-only until phase 3's merged view: the host
-  // refuses Run, Re-run, Resume, Pause and Stop addressed through it.
+  // Joined child runs have their own Continue and Stop controls.
   const parentGated = !isInlineProjectionOpen;
   const blockedByExternal = parentGated && isExternallyManaged;
   const blockedByLock = parentGated && isLineageReadOnly;

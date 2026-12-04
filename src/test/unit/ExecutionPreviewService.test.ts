@@ -2064,6 +2064,19 @@ suite("ExecutionPreviewService", () => {
       );
     });
 
+    test("inline preview excludes settings backfilled on the parent", async () => {
+      const { service, contexts } = await createRecordingService();
+      const workflow = {
+        harness: "claude-cli" as const,
+        model: "stale-model",
+        steps: [{ type: "workflow" as const, workflow: { prompt: "child" } }],
+        _runtime: { settingsDefaultedKeys: ["harness", "model"] },
+      };
+      await service.build({ workflow });
+      assert.strictEqual(contexts[0]?.workflowFile?.harness, undefined);
+      assert.strictEqual(contexts[0]?.workflowFile?.model, undefined);
+    });
+
     test("previews an inline script child with its substituted command", async () => {
       const preview = await createService().build({
         workflow: {

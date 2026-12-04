@@ -81,7 +81,7 @@ the parent itself keeps the value it started with. A partly written
 `toolPermissions` keeps its authored fields and takes the rest from settings. The
 Dry Run preview, the inherited values in the inline editor and **Test run** show
 the same values. A child that has already started keeps the settings it launched
-with.
+with. A run started by ctrlyoke 0.10.0 or earlier did not record which settings it filled in, so an inline step added to that run inherits those filled-in values.
 
 Without its own `worktree`, the child runs where the parent runs, including
 the parent's worktree. Relative file references in the inline step resolve
@@ -975,7 +975,7 @@ before joined storage remain refused. `step edit`, `step remove` and
 JSON results include the resolved `child` selector. These definition writes are
 allowed while the root runs or another process holds the tree, including during
 a direct child continue; `append --child`
-and `continue --child` still refuse then because they run work. `rerun --child` remains
+and `continue --child` still refuse then because they run work. `continue --child` also runs queued enabled steps on a completed child. `rerun --child` remains
 refused. Direct continuation from MCP is not available yet. Continue the parent to reconnect to a stopped
 child through its launching step instead.
 

@@ -2750,7 +2750,7 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
     const { workingFilePath, workflowKey } = options?.childRun
       ? {
           workingFilePath:
-            await this.workingFileManager.createFileChildRunDraft(
+            await this.workingFileManager.createSelfContainedChildRunDraft(
               prompts,
               workspaceFolderPath,
               options.childRun,

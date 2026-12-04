@@ -16,7 +16,7 @@ import {
   useIsEditableRunModeFrame,
   useIsRootRunExecuting,
 } from "@hooks/useIsViewingInlineProjection";
-import { hasStartedLive } from "@root/utils/StepStatusDerivation";
+import { isQueuedChildWork } from "@root/utils/StepStatusDerivation";
 import {
   INLINE_TEST_RUN_LIST_STATUSES,
   useInlineTestRunStore,
@@ -170,7 +170,7 @@ export function useInlineTestRunControls(): InlineTestRunControls {
   });
   const continuableAddress = editableRunMode ? frameAddress : null;
   const hasPendingStep = useWorkflowStore((s) =>
-    s.steps.some((step) => !hasStartedLive(step))
+    s.steps.some(isQueuedChildWork)
   );
   const rootExecuting = useIsRootRunExecuting();
   const continuable =

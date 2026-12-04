@@ -951,6 +951,36 @@ suite("Joined child run-mode frames (dashboard host)", () => {
     assert.ok(await exists(path.join(workspace, "held-done")));
   });
 
+  test("a completed child with only a disabled follow-up cannot continue", async () => {
+    const { workspace, createInstance } = setUpWorkspace(
+      "ctrlyoke-joined-disabled-"
+    );
+    const child = await runInlineChild(workspace, createInstance, [
+      script(touchScript("first.txt")),
+    ]);
+    const { orchestrator, frame } = await openChildFrame(
+      workspace,
+      child,
+      "joined-disabled"
+    );
+    await orchestrator.executeEphemeralPrompt(
+      touchScript("disabled.txt"),
+      { type: STEP_TYPES.SCRIPT, enabled: false },
+      ACTION_TYPES.QUEUE,
+      undefined,
+      CLIENT,
+      inlineMutation(frame, await rootRevision(workspace, child))
+    );
+    await assert.rejects(
+      orchestrator.continueShownChildRun(
+        CLIENT,
+        frame,
+        await rootRevision(workspace, child)
+      ),
+      /no pending work/
+    );
+  });
+
   test("Continue runs the queued follow-up of a completed child, and is refused when none is pending", async () => {
     const { workspace, createInstance } = setUpWorkspace(
       "ctrlyoke-joined-frame-continue-completed-"

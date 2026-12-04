@@ -1,3 +1,4 @@
+import { isQueuedChildWork } from "../../utils/StepStatusDerivation";
 import * as fs from "fs/promises";
 import { isDeepStrictEqual } from "util";
 import type {
@@ -431,10 +432,7 @@ export class RunContinuationService {
         pendingRewindOnThisRun,
         target._runtime?.importedFrom,
         isDirectContinuation(address) &&
-          (target.steps ?? []).some(
-            (step) =>
-              !hasStarted(step) && step._runtime?.terminalStatus === undefined
-          )
+          (target.steps ?? []).some(isQueuedChildWork)
       );
     }
 
@@ -2178,7 +2176,6 @@ async function assertDefinitionActionAllowed(
   ) {
     try {
       if (await joinedChildAddress(workspaceRoot, address)) {
-        assertChildRunActionAllowed(address, action, true);
         return;
       }
     } catch (error) {

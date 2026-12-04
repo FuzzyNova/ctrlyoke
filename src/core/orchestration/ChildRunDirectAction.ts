@@ -138,17 +138,9 @@ export function isDirectContinuation(
  */
 export function assertChildRunActionAllowed(
   address: RunAddress,
-  action?: RunContinuationAction,
-  joined = false
+  action?: RunContinuationAction
 ): void {
   if (!isChildRunAddress(address)) return;
-  if (
-    joined &&
-    (action === undefined ||
-      action === RUN_CONTINUATION_ACTIONS.APPEND ||
-      action === RUN_CONTINUATION_ACTIONS.EDIT)
-  )
-    return;
   if (
     isDirectContinuation(address) &&
     (action === undefined ||

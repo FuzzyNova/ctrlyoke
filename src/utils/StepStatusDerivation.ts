@@ -267,6 +267,17 @@ export function hasStartedLive(
   );
 }
 
+/** Whether a step can be run as queued work on a completed child. */
+export function isQueuedChildWork(
+  step: StepWithRuntimeStatus & { enabled?: boolean; status?: StepStatus }
+): boolean {
+  return (
+    step.enabled !== false &&
+    !hasStartedLive(step) &&
+    step._runtime?.terminalStatus === undefined
+  );
+}
+
 /**
  * The runtime facts that decide whether a run has executed anything. A plain
  * shape so the extension host can pass a run's working file and the webview

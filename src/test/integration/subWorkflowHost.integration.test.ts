@@ -7142,14 +7142,14 @@ suite("Sub-workflow host end to end", () => {
         };
       }
     );
-    const createDraft = WorkingFileManager.prototype.createFileChildRunDraft;
+    const createDraft =
+      WorkingFileManager.prototype.createSelfContainedChildRunDraft;
     let staged = 0;
-    WorkingFileManager.prototype.createFileChildRunDraft = async function (
-      ...args
-    ) {
-      staged++;
-      return createDraft.apply(this, args);
-    };
+    WorkingFileManager.prototype.createSelfContainedChildRunDraft =
+      async function (...args) {
+        staged++;
+        return createDraft.apply(this, args);
+      };
     try {
       const { address } = await runInlineChildToCompletion(
         workspace,
@@ -7220,7 +7220,8 @@ suite("Sub-workflow host end to end", () => {
       );
       assert.strictEqual(Object.keys(state.stepRuntime).length, 2);
     } finally {
-      WorkingFileManager.prototype.createFileChildRunDraft = createDraft;
+      WorkingFileManager.prototype.createSelfContainedChildRunDraft =
+        createDraft;
       await disposeAll(instances, workspace);
     }
   });
