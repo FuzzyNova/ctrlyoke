@@ -219,12 +219,19 @@ function isIdleRootTreeLock(lock: WorkflowRunnerLock, root: WorkingFile) {
 async function settleDeadRunTree(
   workspaceRoot: string,
   workflowKey: WorkflowKey,
-  stale: WorkflowRunnerLock | null
+  stale: WorkflowRunnerLock | null,
+  acquiringRunRef?: RunRef
 ): Promise<string[]> {
   if (!stale) return [];
   const root = await readLockedRootRun(workspaceRoot, workflowKey, stale);
   if (!root) return [];
-  const recovered = await stopInterruptedRunFile(root.runFilePath);
+  // A resume commits RUNNING to its own run file before it takes the lock, so
+  // an acquirer taking over the dead holder's run must not stop that run under
+  // itself. Its children are still settled; D6 re-enters them.
+  const recovered =
+    stale.runRef === acquiringRunRef
+      ? false
+      : await stopInterruptedRunFile(root.runFilePath);
   const stopped = await stopInterruptedChildRuns(
     workspaceRoot,
     workflowKey,
@@ -331,7 +338,12 @@ export class WorkflowLockManager {
         lockPath,
         existing?.ownerToken,
         async (stale) => {
-          await settleDeadRunTree(workspaceRoot, workflowKey, stale);
+          await settleDeadRunTree(
+            workspaceRoot,
+            workflowKey,
+            stale,
+            lock.runRef
+          );
         }
       );
       if (!reclaimed && options.refuseLiveHolder) {

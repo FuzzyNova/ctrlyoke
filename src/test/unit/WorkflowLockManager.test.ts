@@ -1052,11 +1052,15 @@ suite("WorkflowLockManager executing children", () => {
   let workspaceRoot = "";
   let workflowKey: WorkflowKey;
 
-  async function acquire(ownerToken: string, pid = process.pid) {
+  async function acquire(
+    ownerToken: string,
+    pid = process.pid,
+    acquiringRunRef: RunRef = runRef
+  ) {
     await WorkflowLockManager.acquireLock(workspaceRoot, workflowKey, {
       schemaVersion: 2,
       workflowKey,
-      runRef,
+      runRef: acquiringRunRef,
       runner: RUNNER_IDS.VSCODE,
       pid,
       ownerToken,
@@ -1520,7 +1524,10 @@ suite("WorkflowLockManager executing children", () => {
     );
   });
 
-  test("acquiring over a dead root holder's lock settles its tree", async () => {
+  async function assertDeadRootTreeSettled(
+    acquiringRunRef: RunRef,
+    expectedRootState: string
+  ) {
     const tree = await writeDirectContinueTree({
       pid: 999999,
       lastHeartbeat: Date.now() - 120_000,
@@ -1554,11 +1561,8 @@ suite("WorkflowLockManager executing children", () => {
       nestedStatePath,
       JSON.stringify(splitChildRun(nestedFile, "hash"))
     );
-    await acquire("successor");
-    assert.strictEqual(
-      await executionStateOf(tree.rootRun),
-      EXECUTION_STATES.STOPPED
-    );
+    await acquire("successor", process.pid, acquiringRunRef);
+    assert.strictEqual(await executionStateOf(tree.rootRun), expectedRootState);
     assert.strictEqual(
       await executionStateOf(tree.runningChild),
       EXECUTION_STATES.STOPPED
@@ -1576,6 +1580,19 @@ suite("WorkflowLockManager executing children", () => {
       nestedState.stepRuntime["nested-step"].terminalStatus,
       PROMPT_TERMINAL_STATUS.CANCELLED
     );
+  }
+
+  test("acquiring over a dead root holder's lock for another run settles its tree", async () => {
+    await assertDeadRootTreeSettled(
+      "run-2026-01-02T00-00-00-000Z" as RunRef,
+      EXECUTION_STATES.STOPPED
+    );
+  });
+
+  test("resuming the dead holder's own run settles its children but not that run", async () => {
+    // A resume commits RUNNING to its run file before it takes the lock; the
+    // reclaim must not stop the run the acquirer is about to execute.
+    await assertDeadRootTreeSettled(runRef, EXECUTION_STATES.RUNNING);
   });
 
   test("a released holder is not refused from the pre-reclaim snapshot", async () => {
