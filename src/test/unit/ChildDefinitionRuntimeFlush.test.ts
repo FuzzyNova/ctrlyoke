@@ -35,7 +35,9 @@ const TOTALS: WorkflowTokenTotals = {
   reportedAttemptCount: 1,
   attemptCount: 1,
   isFinal: false,
-} as WorkflowTokenTotals;
+  byHarness: {},
+  byLocalDay: {},
+};
 
 const BODY = ["p1", "p2"].map((stepId) => ({ stepId, prompt: stepId }));
 const PARENT_TAIL: WorkflowStep = { prompt: "parent tail" };
@@ -44,7 +46,7 @@ const followUp = (joined: WorkingFile): WorkingFile => ({
   ...joined,
   steps: [
     ...joined.steps!,
-    { prompt: "follow-up", _runtime: { stepId: "p-follow" } } as WorkflowStep,
+    { prompt: "follow-up", _runtime: { stepId: "p-follow" } },
   ],
 });
 
@@ -140,6 +142,8 @@ suite("runtime-only flush of a root queue vs child definition commits", () => {
         "the queue lags the commit"
       );
 
+      queue.getState().steps[0]._runtime!.startedAt = 123;
+
       // What WorkflowInstance's token-totals handler does.
       queue.setTokenTotals(TOTALS);
       await queue.updateWorkingFile(true);
@@ -147,7 +151,7 @@ suite("runtime-only flush of a root queue vs child definition commits", () => {
       const persisted = await readWorkingFile(parent.runPath);
       assert.strictEqual(
         bodyLength(persisted, depth),
-        depth === 1 ? BODY.length + 1 : BODY.length + 1,
+        BODY.length + 1,
         "the follow-up survives in the root run file"
       );
       assert.strictEqual(
@@ -155,6 +159,8 @@ suite("runtime-only flush of a root queue vs child definition commits", () => {
         commit.rootDefinitionRevision
       );
       assert.strictEqual(persisted._runtime?.tokenTotals?.total, 42);
+      assert.strictEqual(persisted.steps![0]._runtime?.startedAt, 123);
+      assert.strictEqual(queue.getState().steps[0]._runtime?.startedAt, 123);
       assert.strictEqual((await readChild()).length, before + 1);
       // The queue adopted it, so no later write puts it back.
       assert.strictEqual(

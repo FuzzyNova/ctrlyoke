@@ -57,6 +57,14 @@ suite("isUnstartedRun", () => {
 suite("StepStatusDerivation", () => {
   test("identifies enabled queued child work", () => {
     assert.strictEqual(isQueuedChildWork({}), true);
+    assert.strictEqual(
+      isQueuedChildWork({ status: STEP_STATUS.RUNNING }),
+      false
+    );
+    assert.strictEqual(
+      isQueuedChildWork({ status: STEP_STATUS.PENDING }),
+      true
+    );
     assert.strictEqual(isQueuedChildWork({ enabled: false }), false);
     assert.strictEqual(
       isQueuedChildWork({ _runtime: { startedAt: 1 } }),

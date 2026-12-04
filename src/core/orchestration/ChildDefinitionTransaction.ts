@@ -322,6 +322,13 @@ async function withLocksInOrder<T>(
   return withFileLock(first, () => withLocksInOrder(rest, action));
 }
 
+function siblingKind(address: ChildRunAddress): string {
+  const segment = address.child[address.child.length - 1].segment;
+  return parseChildRunSegment(segment)?.pass === undefined
+    ? "sibling attempt"
+    : "sibling finalStep pass";
+}
+
 /**
  * Hold the write lock of every sibling's `run.json` that exists, so a live
  * sibling cannot record a step start between the guard's read and the commit.
@@ -347,7 +354,7 @@ async function withSiblingStateLocks<T>(
     } catch (error) {
       if (!hasErrnoCode(error, NODE_ERROR_CODES.ENOENT)) {
         throw new Error(
-          `Cannot ${operation} child run: the run state of its sibling attempt ${describeRunAddress(sibling)} could not be read (${getErrorMessage(error)})`
+          `Cannot ${operation} child run: the run state of its ${siblingKind(sibling)} ${describeRunAddress(sibling)} could not be read (${getErrorMessage(error)})`
         );
       }
     }
@@ -416,7 +423,7 @@ async function readSiblingAttemptViews(
       raw = await readJsonIfPresent(statePath);
     } catch (error) {
       throw new Error(
-        `Cannot ${action} child run: the run state of its sibling attempt ${name} could not be read (${getErrorMessage(error)})`
+        `Cannot ${action} child run: the run state of its ${siblingKind(sibling)} ${name} could not be read (${getErrorMessage(error)})`
       );
     }
     if (raw === undefined) continue;
@@ -427,7 +434,7 @@ async function readSiblingAttemptViews(
       )
     )
       throw new Error(
-        `Cannot ${action} child run: its sibling attempt ${name} was written by a newer ctrlyoke (${statePath})`
+        `Cannot ${action} child run: its ${siblingKind(sibling)} ${name} was written by a newer ctrlyoke (${statePath})`
       );
     const state = raw as Partial<ChildRunState> | null;
     if (
@@ -437,7 +444,7 @@ async function readSiblingAttemptViews(
       state.stepRuntime === null
     )
       throw new Error(
-        `Cannot ${action} child run: the run state of its sibling attempt ${name} is malformed (${statePath})`
+        `Cannot ${action} child run: the run state of its ${siblingKind(sibling)} ${name} is malformed (${statePath})`
       );
     views.push({
       address: sibling,
