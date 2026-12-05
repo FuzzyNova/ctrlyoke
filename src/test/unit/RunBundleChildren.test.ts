@@ -17,17 +17,27 @@ import { WorkflowLineageRepository } from "../../core/orchestration/WorkflowLine
 import { WorkingFileManager } from "../../core/WorkingFileManager";
 import type {
   RunRef,
+  SubWorkflowStep,
   WorkflowKey,
+  WorkflowStep,
   WorkingFile,
 } from "../../types/CtrlYokeTypes";
-import { EXECUTION_STATES } from "../../types/DashboardConstants";
+import {
+  EXECUTION_STATES,
+  type ExecutionState,
+} from "../../types/DashboardConstants";
 import type { RunBundleManifest } from "../../types/RunBundleTypes";
 import type { ChildRunPath } from "../../types/SubWorkflowTypes";
 import { TIMELINE_EVENT_TYPES } from "../../types/WorkflowTimelineTypes";
+import { execGit } from "../../utils/GitUtils";
+import { BUNDLE_WORKSPACE_TOKEN } from "../../utils/RunBundlePaths";
+import { childSegmentOfInlineSegment } from "../../utils/ChildRunSelector";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import {
   assertNoDerivedCopy,
+  fileWrapperStep,
   writeChildRunFixture,
+  writeJoinedChildRunFixture,
   writeStagingChildDir,
   childRunFilePath,
 } from "../helpers/childRunTree";
@@ -711,7 +721,143 @@ suite("run bundles with child runs", () => {
     );
     assert.deepStrictEqual(await repository.listLineageKeys(target), []);
   });
+
+  test("round-trips a continuable run's file child snapshot with a portable sourcePath and without bundling the source file", async () => {
+    await execGit(["init"], { cwd: source });
+    await execGit(["config", "user.email", "test@example.com"], {
+      cwd: source,
+    });
+    await execGit(["config", "user.name", "Test"], { cwd: source });
+    const childFilePath = path.join(source, "sub", "child.ctrlyoke.json");
+    await fs.mkdir(path.dirname(childFilePath), { recursive: true });
+    await fs.writeFile(
+      childFilePath,
+      JSON.stringify({ steps: [{ prompt: "SOURCE-FILE-ONLY-MARKER" }] }),
+      "utf8"
+    );
+    await execGit(["add", "."], { cwd: source });
+    await execGit(["commit", "-m", "base"], { cwd: source });
+
+    const wrapper: SubWorkflowStep = {
+      ...fileWrapperStep(
+        "p1",
+        [
+          { stepId: "c1", prompt: "recorded step one" },
+          { stepId: "c2", prompt: "follow-up step two" },
+        ],
+        childFilePath
+      ),
+      workflow: "sub/child.ctrlyoke.json",
+    };
+    const continuable = await publishRootRun(source, {
+      steps: [
+        wrapper,
+        { prompt: "pending root step", _runtime: { stepId: "p2" } },
+      ],
+      state: EXECUTION_STATES.STOPPED,
+      currentIndex: 1,
+    });
+    await writeJoinedChildRunFixture({
+      stateRoot: source,
+      workflowKey: continuable.workflowKey,
+      runRef: continuable.runRef,
+      child: [{ segment: childSegmentOfInlineSegment("p1"), attempt: 1 }],
+      wrapper,
+      state: EXECUTION_STATES.COMPLETED,
+    });
+
+    const exported = await exportRunBundle({
+      stateRoot: source,
+      workspaceRoot: source,
+      workflowKey: continuable.workflowKey,
+      runRef: continuable.runRef,
+      bundleDir: path.join(root, "file-snapshot.ctrlyokerun"),
+      exportedByVersion: "test",
+      homeDir: root,
+    });
+    assert.strictEqual(exported.continuable, true);
+
+    const runtimeText = await fs.readFile(
+      path.join(exported.bundleDir, RUN_BUNDLE_FILES.RUNTIME),
+      "utf8"
+    );
+    const realSource = await fs.realpath(source);
+    assert.ok(!runtimeText.includes(source), "no absolute exporter path");
+    assert.ok(!runtimeText.includes(realSource), "no realpath exporter path");
+    const exportedRuntime = JSON.parse(runtimeText) as WorkingFile;
+    const exportedWrapper = exportedRuntime.steps![0] as SubWorkflowStep;
+    assert.ok(exportedWrapper.resolvedWorkflow);
+    assert.strictEqual(
+      exportedWrapper.resolvedWorkflow.sourcePath,
+      `${BUNDLE_WORKSPACE_TOKEN}/sub/child.ctrlyoke.json`
+    );
+    assert.ok(!path.isAbsolute(exportedWrapper.resolvedWorkflow.sourcePath));
+    assert.deepStrictEqual(
+      exportedWrapper.resolvedWorkflow.definition,
+      wrapper.resolvedWorkflow!.definition
+    );
+
+    // The source file itself is not bundled (neither as an asset nor anywhere else).
+    assert.deepStrictEqual(exported.manifest.assets ?? [], []);
+    assert.ok(
+      !(await exists(
+        path.join(exported.bundleDir, RUN_BUNDLE_FILES.ASSETS_DIR)
+      ))
+    );
+    for (const file of await listFilesRecursive(exported.bundleDir)) {
+      assert.notStrictEqual(path.basename(file), "child.ctrlyoke.json");
+      const content = await fs.readFile(file, "utf8");
+      assert.ok(
+        !content.includes("SOURCE-FILE-ONLY-MARKER"),
+        `source file content leaked into ${file}`
+      );
+    }
+
+    const imported = await new RunBundleImporter().importRun({
+      workspaceRoot: target,
+      bundleDir: exported.bundleDir,
+    });
+    assert.strictEqual(imported.status, "imported");
+    if (imported.status !== "imported") return;
+
+    const importedRoot = JSON.parse(
+      await fs.readFile(
+        WorkflowPaths.runFilePath(
+          target,
+          imported.workflowKey,
+          imported.runRef
+        ),
+        "utf8"
+      )
+    ) as WorkingFile;
+    const importedWrapper = importedRoot.steps![0] as SubWorkflowStep;
+    assert.ok(importedWrapper.resolvedWorkflow);
+    assert.deepStrictEqual(
+      importedWrapper.resolvedWorkflow.definition,
+      wrapper.resolvedWorkflow!.definition
+    );
+    assert.strictEqual(
+      importedWrapper.resolvedWorkflow.sourceHash,
+      wrapper.resolvedWorkflow!.sourceHash
+    );
+    assert.strictEqual(
+      importedWrapper.resolvedWorkflow.loadedAt,
+      wrapper.resolvedWorkflow!.loadedAt
+    );
+    assert.ok(!importedWrapper.resolvedWorkflow.sourcePath.includes(source));
+    assert.ok(!(await exists(path.join(target, "sub", "child.ctrlyoke.json"))));
+  });
 });
+
+async function listFilesRecursive(dir: string): Promise<string[]> {
+  const files: string[] = [];
+  for (const entry of await fs.readdir(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) files.push(...(await listFilesRecursive(full)));
+    else if (entry.isFile()) files.push(full);
+  }
+  return files;
+}
 
 async function exists(filePath: string): Promise<boolean> {
   return fs.access(filePath).then(
@@ -730,7 +876,12 @@ async function assertNoStagingEntries(dir: string): Promise<void> {
 
 /** A settled root run with one recorded attempt, published and anchored. */
 async function publishRootRun(
-  workspace: string
+  workspace: string,
+  options: {
+    steps?: WorkflowStep[];
+    state?: ExecutionState;
+    currentIndex?: number;
+  } = {}
 ): Promise<{ workflowKey: WorkflowKey; runRef: RunRef }> {
   const repository = new WorkflowLineageRepository();
   const lineage = await repository.createLineage(
@@ -742,13 +893,15 @@ async function publishRootRun(
     workspace,
     lineage.workflowKey
   );
+  const steps = options.steps ?? [{ prompt: "launch the child" }];
+  const state = options.state ?? EXECUTION_STATES.COMPLETED;
   const workingFile = {
-    steps: [{ prompt: "launch the child" }],
+    steps,
     startedAt: 100,
     definitionRevision: 1,
     _runtime: {
-      currentIndex: 1,
-      executionState: EXECUTION_STATES.COMPLETED,
+      currentIndex: options.currentIndex ?? steps.length,
+      executionState: state,
       executionEndTime: 200,
     },
   } as WorkingFile;
@@ -779,8 +932,8 @@ async function publishRootRun(
   await timeline.updateManifest(manifestPath, (manifest) => ({
     ...manifest,
     completedAt: 200,
-    executionState: EXECUTION_STATES.COMPLETED,
-    stepCount: 1,
+    executionState: state,
+    stepCount: steps.length,
   }));
   await WorkingFileManager.publishAnchoredRun(
     workspace,

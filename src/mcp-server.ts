@@ -2109,7 +2109,7 @@ export class CtrlYokeMCPServer {
       );
     }
 
-    const selected = await this.resolveMutationRun(
+    const selected = await this.resolveSelectedRun(
       MCP_APPEND_STEP_TOOL_NAME,
       args.run,
       context
@@ -2383,7 +2383,7 @@ export class CtrlYokeMCPServer {
         `${MCP_EDIT_STEP_TOOL_NAME}: index must be a non-negative integer`
       );
     }
-    const selected = await this.resolveMutationRun(
+    const selected = await this.resolveSelectedRun(
       MCP_EDIT_STEP_TOOL_NAME,
       args.run,
       context
@@ -2518,7 +2518,7 @@ export class CtrlYokeMCPServer {
         `${MCP_REMOVE_STEP_TOOL_NAME}: index must be a non-negative integer`
       );
     }
-    const selected = await this.resolveMutationRun(
+    const selected = await this.resolveSelectedRun(
       MCP_REMOVE_STEP_TOOL_NAME,
       args.run,
       context
@@ -2561,7 +2561,7 @@ export class CtrlYokeMCPServer {
         `${MCP_REORDER_STEPS_TOOL_NAME}.indices must be an array of non-negative integers`
       );
     }
-    const selected = await this.resolveMutationRun(
+    const selected = await this.resolveSelectedRun(
       MCP_REORDER_STEPS_TOOL_NAME,
       args.run,
       context
@@ -3174,19 +3174,6 @@ export class CtrlYokeMCPServer {
       joined.workingFile._runtime?.worktree?.executionRoot ??
       joined.launch?.executionRoot
     );
-  }
-
-  private async resolveMutationRun(
-    operation: string,
-    requestedRun: McpReadOutputArguments["run"],
-    context: McpToolCallingContext
-  ): Promise<McpResolvedRun> {
-    const selected = await this.resolveSelectedRun(
-      operation,
-      requestedRun,
-      context
-    );
-    return selected;
   }
 
   /**

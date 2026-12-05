@@ -522,6 +522,86 @@ suite("CLI sub-workflow runs", () => {
     assert.deepStrictEqual(after, original);
   });
 
+  test("continue --child --headless applies per-invocation without modifying the root run file", async function () {
+    this.timeout(CLI_RUN_TIMEOUT_MS);
+    const root = await makeRoot("ctrlyoke-cli-joined-continue-headless-");
+    const env = { CTRLYOKE_HOME: path.join(root, "state") };
+    const marker = path.join(root, "started");
+    const sentinel = path.join(root, "finish");
+    const childDone = path.join(root, "child-done");
+    const parentAfter = path.join(root, "parent-after");
+    const parent = await writeWorkflow(root, "parent.ctrlyoke.json", {
+      executionMode: "interactive",
+      steps: [
+        {
+          type: "workflow",
+          workflow: {
+            executionMode: "interactive",
+            steps: [
+              {
+                type: "script",
+                script: `node -e "const fs=require('fs');fs.writeFileSync(process.argv[1],'ran');const t=setInterval(()=>{if(fs.existsSync(process.argv[2])){clearInterval(t);process.exit(0)}},50)" ${JSON.stringify(marker)} ${JSON.stringify(sentinel)}`,
+              },
+              { type: "script", script: writeMarkerScript(childDone) },
+            ],
+          },
+        },
+        { type: "script", script: writeMarkerScript(parentAfter) },
+      ],
+    });
+    const interrupted = await runCliUntilFileThenInterrupt(
+      ["run", parent, "-d", root],
+      root,
+      env,
+      marker,
+      async () => {}
+    );
+    assert.strictEqual(interrupted.code, 5, interrupted.stderr);
+    const key = await findOnlyLineageKey(env.CTRLYOKE_HOME);
+    const runs = path.join(
+      WorkflowPaths.runsRootForProjectState(
+        path.join(env.CTRLYOKE_HOME, "projects", projectKey(root))
+      ),
+      key
+    );
+    const runRef = (await fs.readdir(runs)).find((name) =>
+      name.startsWith("run-")
+    )!;
+    const [segment] = await fs.readdir(path.join(runs, runRef, "children"));
+    const rootFile = path.join(runs, runRef, WorkflowPaths.WORKING_FILE_NAME);
+    const before = JSON.parse(await fs.readFile(rootFile, "utf8"));
+    assert.strictEqual(before.executionMode, "interactive");
+    assert.strictEqual(before.steps[0].workflow.executionMode, "interactive");
+
+    await fs.writeFile(sentinel, "go");
+    const continued = await runCli(
+      [
+        "continue",
+        "--workflow",
+        key,
+        "--run",
+        runRef,
+        "--child",
+        segment,
+        "--headless",
+        "--json",
+        "-d",
+        root,
+      ],
+      root,
+      env
+    );
+    assert.strictEqual(continued.code, 0, continued.stderr + continued.stdout);
+    assert.strictEqual(JSON.parse(continued.stdout).child, `${segment}#1`);
+    assert.strictEqual(await fs.readFile(childDone, "utf8"), "ran");
+    await assert.rejects(() => fs.access(parentAfter), { code: "ENOENT" });
+
+    // `--headless` applies in memory only; the root run file's wrapper body
+    // and workflow settings are unchanged.
+    const after = JSON.parse(await fs.readFile(rootFile, "utf8"));
+    assert.deepStrictEqual(after, before);
+  });
+
   test("an orphaned joined child with no copy is shown by history and refused by continue and append", async function () {
     this.timeout(CLI_RUN_TIMEOUT_MS);
     const root = await makeRoot("ctrlyoke-cli-orphaned-child-");

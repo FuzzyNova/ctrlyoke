@@ -568,6 +568,12 @@ suite("CtrlYokeMCPServer relocated child runs", () => {
     const workflowKey = "mcpc-filejoined-2026-01-01T00-00-00" as WorkflowKey;
     const runRef = "run-2026-01-01T00-00-00-000Z" as RunRef;
     const sourcePath = path.join(workspaceRoot, "source-child.ctrlyoke.json");
+    const sourceBytes = JSON.stringify(
+      { steps: [{ prompt: "file one" }, { prompt: "file two" }] },
+      null,
+      2
+    );
+    await fs.writeFile(sourcePath, sourceBytes, "utf8");
     const wrapper = fileWrapperStep(
       "p2",
       [
@@ -613,6 +619,7 @@ suite("CtrlYokeMCPServer relocated child runs", () => {
       statePath: written.statePath,
       rootFilePath,
       sourcePath,
+      sourceBytes,
       snapshotPrompts,
     };
   }
@@ -655,7 +662,10 @@ suite("CtrlYokeMCPServer relocated child runs", () => {
       "file two",
       "file three, edited",
     ]);
-    await assert.rejects(() => fs.access(tree.sourcePath), { code: "ENOENT" });
+    assert.strictEqual(
+      await fs.readFile(tree.sourcePath, "utf8"),
+      tree.sourceBytes
+    );
   });
 
   test("a root agent mutates a file descendant through run.child, landing in the recorded copy", async () => {
@@ -670,18 +680,46 @@ suite("CtrlYokeMCPServer relocated child runs", () => {
     const appended = responseJson(
       await server.invokeTool("append_step", {
         run,
-        steps: [{ prompt: "from the root agent" }],
+        steps: [{ prompt: "from root one" }, { prompt: "from root two" }],
         position: "end",
       })
     );
     assert.strictEqual(appended.success, true);
     assert.strictEqual(appended.child, "p2#1");
+    assert.strictEqual(
+      responseJson(
+        await server.invokeTool("edit_step", {
+          run,
+          index: 2,
+          updates: { prompt: "from root one, edited" },
+        })
+      ).success,
+      true
+    );
+    assert.strictEqual(
+      responseJson(
+        await server.invokeTool("reorder_steps", { run, indices: [3, 2] })
+      ).success,
+      true
+    );
+    assert.strictEqual(
+      responseJson(await server.invokeTool("remove_step", { run, index: 2 }))
+        .success,
+      true
+    );
     assert.deepStrictEqual(await tree.snapshotPrompts(), [
       "file one",
       "file two",
-      "from the root agent",
+      "from root one, edited",
     ]);
-    await assert.rejects(() => fs.access(tree.sourcePath), { code: "ENOENT" });
+    const rootFile = JSON.parse(
+      await fs.readFile(tree.rootFilePath, "utf8")
+    ) as WorkingFile;
+    assert.strictEqual(rootFile.steps!.length, 2);
+    assert.strictEqual(
+      await fs.readFile(tree.sourcePath, "utf8"),
+      tree.sourceBytes
+    );
   });
 
   test("a root agent reads a joined descendant, and its status lists the child's live state", async () => {
