@@ -1060,6 +1060,49 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     assert.strictEqual(failure.stderr, "Unknown tool: unknown_tool\n");
   });
 
+  test("keeps log lines off the CLI's JSON stdout", async () => {
+    // A newer-format user settings file makes FileConfigBackend log a WARN
+    // while the process boots. A dev build used to echo it to stdout ahead of
+    // the tool's JSON (and the stdio server's protocol stream).
+    await setup();
+    await new ProjectStateRegistry().initialize(workspaceRoot);
+    const run = await createRun("cli-log", "2026-01-01T00-00-00-000Z");
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), "ctrlyoke-mcp-home-"));
+    try {
+      await fs.mkdir(path.join(home, ".ctrlyoke"), { recursive: true });
+      await fs.writeFile(
+        path.join(home, ".ctrlyoke", "settings.json"),
+        JSON.stringify({ schemaVersion: 999 }),
+        "utf8"
+      );
+      const result = runMcpToolCli(
+        [
+          "--tool",
+          "workflow_status",
+          "--args",
+          "{}",
+          "--workspace",
+          workspaceRoot,
+          "--working-file",
+          run.runFilePath,
+        ],
+        { ...process.env, HOME: home, USERPROFILE: home }
+      );
+      assert.strictEqual(
+        result.status,
+        0,
+        `CLI failed: stdout=${result.stdout} stderr=${result.stderr}`
+      );
+      assert.strictEqual(
+        JSON.parse(result.stdout).metadata.runRef,
+        run.runRef,
+        `stdout must be the tool's JSON only: ${result.stdout.slice(0, 200)}`
+      );
+    } finally {
+      await removeTempDir(home);
+    }
+  });
+
   test("writes commit output when the CLI receives --commit-output", async () => {
     await setup();
     const outputPath = path.join(workspaceRoot, "commit-output-flag.txt");

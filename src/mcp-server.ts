@@ -19,6 +19,7 @@
 import { isChildRunAddress } from "./types/SubWorkflowTypes";
 import { ensureMinFsThreadpoolSize } from "./utils/ThreadPoolBootstrap";
 import { toError } from "./utils/ErrorUtils";
+import { Log } from "./utils/Log";
 import {
   finalTargetKey,
   outputTargetKey,
@@ -3474,6 +3475,8 @@ export async function initializeMcpStorage(
  * where the extension host's own `configService` must not be repointed.
  */
 async function bootstrapMcpProcess(root: string): Promise<void> {
+  // stdout carries the MCP protocol or the `--tool` JSON: keep `Log` off it.
+  Log.initializeStdioCli(logFile ?? undefined);
   configService.setUserBackend(createUserConfigBackend());
   configService.setWorkspaceBackend(createWorkspaceConfigBackend(root));
   const queue = ConfigurationUtils.getDynamicQueueConfig();

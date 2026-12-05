@@ -180,6 +180,17 @@ export class Log {
     }
   }
 
+  /**
+   * CLI mode for a process whose stdout is a protocol (the MCP server's stdio
+   * transport and its one-shot `--tool` JSON). A dev build would otherwise
+   * echo every log line to stdout through `console.log` and corrupt it. Lines
+   * go only to `logFilePath`, the process's own diagnostic log, when given.
+   */
+  static initializeStdioCli(logFilePath?: string): void {
+    this.cliMode = true;
+    this.cliLogFilePath = logFilePath;
+  }
+
   /** Return the active workspace log path for worker-side log forwarding. */
   static getLogFilePath(): string | undefined {
     return this.logFilePath;
