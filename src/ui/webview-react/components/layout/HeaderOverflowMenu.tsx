@@ -43,7 +43,8 @@ interface MenuRowProps {
 
 /**
  * A full-width row that opens one of the app's views. `aria-pressed` and the
- * check mark stand in for the wide header's highlighted toggle button.
+ * selected-row styling (the same as CustomSelect's current option) stand in
+ * for the wide header's highlighted toggle button.
  */
 const MenuRow: React.FC<MenuRowProps> = ({
   icon,
@@ -54,14 +55,17 @@ const MenuRow: React.FC<MenuRowProps> = ({
 }) => (
   <button
     type="button"
-    className="cy-dropdown-row flex w-full min-h-(--cy-touch-target) items-center gap-2.5 px-3 text-left text-sm text-dropdown-fg transition-colors hover:bg-list-hover-bg hover:text-list-highlight-fg"
+    className={`flex w-full min-h-(--cy-touch-target) items-center gap-2.5 px-3 text-left text-sm transition-colors ${
+      active
+        ? "bg-dropdown-selected-bg text-list-active-fg cy-dropdown-row-selected"
+        : "cy-dropdown-row text-dropdown-fg hover:bg-list-hover-bg hover:text-list-highlight-fg"
+    }`}
     onClick={onClick}
     title={title}
     aria-pressed={active}
   >
     <Icon name={icon} className="codicon-sm shrink-0" />
     <span className="min-w-0 flex-1 truncate">{label}</span>
-    {active && <Icon name="check" className="codicon-sm shrink-0" />}
   </button>
 );
 
