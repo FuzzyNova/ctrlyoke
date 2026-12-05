@@ -2331,14 +2331,21 @@ const WorkflowPropertiesPanelInner: React.FC<{
                         presetsExpanded ? "rotate-90" : ""
                       }`}
                     />
-                    Condition presets (
-                    {Object.keys(workflowProperties.conditions ?? {}).length})
+                    <span className="truncate">
+                      Condition presets (
+                      {Object.keys(workflowProperties.conditions ?? {}).length})
+                    </span>
                   </button>
                   <Button
                     size="sm"
                     variant="secondary"
                     className="shrink-0 gap-1"
-                    title="Open the condition preset library in Settings"
+                    title={
+                      isNarrow
+                        ? "Open library"
+                        : "Open the condition preset library in Settings"
+                    }
+                    aria-label="Open library"
                     onClick={() =>
                       useUiStore
                         .getState()
@@ -2349,8 +2356,8 @@ const WorkflowPropertiesPanelInner: React.FC<{
                         )
                     }
                   >
-                    <Icon name="settings-gear" className="text-xxs" />
-                    Open library
+                    <Icon name="library" className="text-xxs" />
+                    {!isNarrow && "Open library"}
                   </Button>
                 </div>
                 <AnimatedSection visible={presetsExpanded}>
