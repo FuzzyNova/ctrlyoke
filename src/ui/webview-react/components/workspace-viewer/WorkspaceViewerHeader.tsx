@@ -1,7 +1,6 @@
 import React from "react";
 import { useIsMobile } from "@hooks/useMediaQuery";
 import { useWorkspaceViewerStore } from "@store/workspaceViewerStore";
-import { NavHistoryControls } from "../shared/NavHistoryControls";
 import { ExitButton } from "../shared/ExitButton";
 import {
   WORKSPACE_VIEWER_TABS,
@@ -105,8 +104,6 @@ export const WorkspaceViewerHeader: React.FC<WorkspaceViewerHeaderProps> = ({
           <Icon name="search" className="codicon-sm px-1 sm:px-0" />
           <span className="hidden sm:inline">Search</span>
         </button>
-        {/* The dashboard header shows Back/Forward from md up. */}
-        <NavHistoryControls className="ml-2 md:hidden" />
       </div>
 
       {/* Title — takes remaining space, truncates before touching side elements */}
