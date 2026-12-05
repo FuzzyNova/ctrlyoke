@@ -1267,8 +1267,7 @@ body.vscode-high-contrast-light {
    includes a narrow VS Code side panel, so the base values keep it close to
    VS Code's native density. Only a touch-first device (pointer: coarse)
    gets taller buttons. Height alone grows: --cy-touch-target-min-width stays
-   fixed so the header's measured fit breakpoints (HEADER_RUN_SLOT_FIT_CLASSES,
-   HEADER_UNDO_REDO_FIT_CLASSES in constants.ts) remain valid.
+   fixed so the narrow header and footer rows keep their widths.
    44px = Apple HIG / Material Design recommended minimum.
    The editor footer (EditorFooter) grows with it on touchscreens: its row
    height is --cy-editor-footer-height, and `.editor-footer` below gives each

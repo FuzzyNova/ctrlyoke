@@ -65,6 +65,7 @@ import {
 } from "./constants";
 import {
   Header,
+  MobileFooterNav,
   HarnessPreflightPanel,
   WorkflowStepsPanel,
   OutputSection,
@@ -381,7 +382,7 @@ function App() {
     setSidebarChipClosing(true);
   };
 
-  // Header toggle handlers — route through close animation when panels are already open.
+  // Footer toggle handlers — route through close animation when panels are already open.
   // Calling toggleMobileSteps/toggleMobileWorkflowProps directly skips the animation path.
   const handleToggleMobileSteps = () => {
     if (mobileStepsOpen && mobileStepsMode === MOBILE_STEPS_MODES.FULLWIDTH) {
@@ -584,10 +585,7 @@ function App() {
         className={`${MOBILE_ROOT_POSITION_CLASS} w-full flex flex-col bg-editor-bg text-foreground border-l border-r`}
         style={iosVisualViewportRootStyle}
       >
-        <Header
-          onToggleMobileSteps={handleToggleMobileSteps}
-          onToggleMobileWorkflowProps={handleToggleMobileWorkflowProps}
-        />
+        <Header />
         <HarnessPreflightPanel />
 
         {/* Main area — relative container for absolute overlays */}
@@ -816,6 +814,14 @@ function App() {
               addressed cross-lineage switch is loading its snapshot */}
           <WorkflowSwitchOverlay />
         </main>
+
+        {/* Bottom bar — Steps pull, Run / Pause / Stop, Workflow Properties pull.
+            Outside <main>, so the steps and properties overlays leave it in
+            view and its pulls close them again. */}
+        <MobileFooterNav
+          onToggleMobileSteps={handleToggleMobileSteps}
+          onToggleMobileWorkflowProps={handleToggleMobileWorkflowProps}
+        />
 
         {/* Startup overlay — covers full layout (header + content) until STARTUP_COMPLETE arrives */}
         <StartupOverlay />

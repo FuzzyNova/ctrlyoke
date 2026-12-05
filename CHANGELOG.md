@@ -71,6 +71,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- When the dashboard is narrower than 640 px (a phone, or a narrow VS Code side panel), the header is now a single row: **New**, the workflow name, and a **⋮ More actions** button. That menu holds Save, Undo, Redo, Back and Forward in the same order as the wide header, followed by Search history, Explore files and changes (browser only) and Global settings. Run, Pause and Stop moved to a new bar at the bottom of the screen, between the Steps and Workflow Properties buttons, and all three now always show instead of hiding when the header ran out of room. On a touchscreen the bottom bar hides while the keyboard is open.
 - On phones and other touchscreens, the dashboard header's buttons are taller (40px instead of 30px), so they are easier to tap. Their widths and the header layout are unchanged, and a narrow VS Code side panel keeps its compact buttons. The editor footer's buttons (quick pickers, Properties, Run, Queue and the edit buttons) and the terminal key bar's keys get the same height there. The Output and Editor section headers grow too (40px rows with 32px buttons), and their buttons now share one style everywhere: the same spacing, and the same hover background and highlight colour.
 
 - Template files recognize built-in presets listed in `_templateMeta.conditions` when checking references, so editing a raw template no longer reports those references as unresolved.

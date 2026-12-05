@@ -1,4 +1,5 @@
 export { Header } from "./Header";
+export { MobileFooterNav } from "./MobileFooterNav";
 export { HarnessPreflightPanel } from "./HarnessPreflightPanel";
 export { WorkflowStepsPanel } from "./WorkflowStepsPanel";
 export { OutputSection } from "./OutputSection";

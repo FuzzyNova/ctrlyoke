@@ -9,6 +9,8 @@ interface DropdownPortalProps {
   children: ReactNode;
   id?: string;
   role?: AriaRole;
+  /** Accessible name, for popups whose role needs one (e.g. `dialog`). */
+  ariaLabel?: string;
   /** Additional classes appended to the portal container. */
   className?: string;
 }
@@ -26,7 +28,7 @@ interface DropdownPortalProps {
  * Forward-ref so callers can attach a popupRef for outside-click detection.
  */
 export const DropdownPortal = forwardRef<HTMLDivElement, DropdownPortalProps>(
-  ({ isOpen, popupPos, children, id, role, className }, ref) => {
+  ({ isOpen, popupPos, children, id, role, ariaLabel, className }, ref) => {
     if (!isOpen || !popupPos) return null;
 
     return createPortal(
@@ -34,6 +36,7 @@ export const DropdownPortal = forwardRef<HTMLDivElement, DropdownPortalProps>(
         ref={ref}
         id={id}
         role={role}
+        aria-label={ariaLabel}
         className={`cy-dropdown-popup cy-no-select fixed bg-dropdown-bg border border-dropdown-border z-popover flex flex-col${className ? ` ${className}` : ""}`}
         style={{
           top: popupPos.top,

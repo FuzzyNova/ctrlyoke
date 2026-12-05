@@ -14,10 +14,7 @@ import { useExecutionPreviewStore } from "@store/executionPreviewStore";
 import { useSettingsStore } from "@store/settingsStore";
 import { usePauseRequestStore } from "@store/pauseRequestStore";
 import { useTerminalStore } from "@store/terminalStore";
-import {
-  HEADER_RUN_SLOT_FIT_CLASSES,
-  PAUSE_REQUEST_FEEDBACK_TIMEOUT_MS,
-} from "@/constants";
+import { PAUSE_REQUEST_FEEDBACK_TIMEOUT_MS } from "@/constants";
 import {
   EXECUTION_STATES,
   MESSAGE_TYPES,
@@ -351,8 +348,7 @@ describe("Header execution controls", () => {
 
     const runButton = screen.getByRole("button", { name: "Run" });
     expect(runButton).toHaveAttribute("aria-disabled", "true");
-    expect(runButton.className).toContain("flex bg-btn-secondary-bg");
-    expect(runButton.className).not.toContain("hidden");
+    expect(runButton.className).toContain("bg-btn-secondary-bg");
     const [saveButton] = screen.getAllByRole("button", {
       name: "Save workflow",
     });
@@ -367,17 +363,9 @@ describe("Header execution controls", () => {
       },
     });
     for (const label of ["Pause", "Stop"]) {
-      expect(screen.getByRole("button", { name: label }).className).toContain(
-        HEADER_RUN_SLOT_FIT_CLASSES.vscode.slot
-      );
-    }
-    // Neither divider separates two visible slots here.
-    const dividers = controls.querySelectorAll(".cy-button-group-divider");
-    expect(dividers).toHaveLength(2);
-    for (const divider of dividers) {
-      expect(divider.className).toContain(
-        HEADER_RUN_SLOT_FIT_CLASSES.vscode.divider
-      );
+      expect(
+        within(controls).getByRole("button", { name: label })
+      ).toBeDisabled();
     }
   });
 
@@ -401,11 +389,9 @@ describe("Header execution controls", () => {
 
     const rerunButton = screen.getByRole("button", { name: "Re-run" });
     expect(rerunButton).toBeEnabled();
-    expect(rerunButton.className).toContain("flex bg-btn-bg");
+    expect(rerunButton.className).toContain("bg-btn-bg");
     for (const label of ["Pause", "Stop"]) {
-      expect(screen.getByRole("button", { name: label }).className).toContain(
-        HEADER_RUN_SLOT_FIT_CLASSES.vscode.slot
-      );
+      expect(screen.getByRole("button", { name: label })).toBeDisabled();
     }
   });
 
@@ -618,10 +604,7 @@ describe("Header execution controls", () => {
     ).not.toBeInTheDocument();
   });
 
-  // Narrow widths hide only the slots that would be disabled at wider widths:
-  // a stopped run with steps left can be resumed, so Resume must stay visible
-  // beside Re-run instead of collapsing to Re-run alone.
-  it("keeps Re-run and Resume visible where all three slots don't fit, for a stopped run", () => {
+  it("offers Re-run and Resume for a stopped run, with Stop disabled", () => {
     useUiStore.setState({
       displayedViewAddress: {
         workflowKey: "workflow-a" as never,
@@ -636,64 +619,17 @@ describe("Header execution controls", () => {
 
     render(<Header />);
 
-    expect(screen.getByRole("button", { name: "Re-run" }).className).toContain(
-      "flex bg-btn-bg"
+    expect(screen.getByRole("button", { name: "Re-run" })).toHaveAttribute(
+      "aria-disabled",
+      "false"
     );
-    const resumeButton = screen.getByRole("button", { name: "Resume" });
-    expect(resumeButton).toBeEnabled();
-    expect(resumeButton.className).toContain("flex bg-btn-secondary-bg");
-    expect(resumeButton.className).not.toContain("hidden");
-    expect(screen.getByRole("button", { name: "Stop" }).className).toContain(
-      HEADER_RUN_SLOT_FIT_CLASSES.vscode.slot
-    );
-    const dividers = screen
-      .getByRole("group", { name: "Workflow execution controls" })
-      .querySelectorAll(".cy-button-group-divider");
-    expect(dividers[0].className).not.toContain("hidden");
-    expect(dividers[1].className).toContain(
-      HEADER_RUN_SLOT_FIT_CLASSES.vscode.divider
-    );
-  });
-
-  it("keeps a divider visible when both of the slots it separates are", () => {
-    useUiStore.setState({
-      displayedViewAddress: {
-        workflowKey: "workflow-a" as never,
-        kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
-        runRef,
-      },
-      executionRunRef: runRef,
-      pendingRewind: null,
-      runSummaries: [
-        {
-          workflowKey: "workflow-a" as never,
-          runRef,
-          runDirectory: "/runs/workflow-a/run",
-          runId: 4,
-          startedAt: 1,
-          executionState: EXECUTION_STATES.RUNNING,
-          stepCount: 2,
-          definitionRevision: 3,
-          hasMixedHarnesses: false,
-          hasMixedModels: false,
-        },
-      ],
-    });
-    useWorkflowStore.getState().setExecutionState(EXECUTION_STATES.RUNNING);
-
-    render(<Header />);
-
-    // Pause and Stop are both live while running, so the divider between them
-    // must not be hidden.
-    expect(screen.getByRole("button", { name: "Pause" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Stop" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Re-run" }).className).toContain(
-      HEADER_RUN_SLOT_FIT_CLASSES.vscode.slot
-    );
-    const dividers = screen
-      .getByRole("group", { name: "Workflow execution controls" })
-      .querySelectorAll(".cy-button-group-divider");
-    expect(dividers[1].className).not.toContain("hidden");
+    expect(screen.getByRole("button", { name: "Resume" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Stop" })).toBeDisabled();
+    expect(
+      screen
+        .getByRole("group", { name: "Workflow execution controls" })
+        .querySelectorAll(".cy-button-group-divider")
+    ).toHaveLength(2);
   });
 
   it("opens no menu from the Stop button", () => {
@@ -749,9 +685,7 @@ describe("Header execution controls", () => {
 
     expect(screen.getByRole("button", { name: "Re-run" })).toBeEnabled();
     for (const label of ["Pause", "Stop"]) {
-      expect(screen.getByRole("button", { name: label }).className).toContain(
-        HEADER_RUN_SLOT_FIT_CLASSES.vscode.slot
-      );
+      expect(screen.getByRole("button", { name: label })).toBeDisabled();
     }
   });
 
@@ -1484,5 +1418,115 @@ describe("Header inside an inline workflow", () => {
     });
     render(<Header />);
     expect(screen.getByRole("button", { name: /^Undo/ })).toBeDisabled();
+  });
+});
+
+describe("Header narrow layout", () => {
+  beforeEach(() => {
+    useWorkflowStore.getState().resetWorkflow();
+    useUiStore.getState().resetUi();
+    useExecutionPreviewStore.getState().reset();
+    postMessage.mockReset();
+    Object.defineProperty(window, "vscodeApi", {
+      configurable: true,
+      value: { postMessage, getState: vi.fn(), setState: vi.fn() },
+    });
+    useWorkflowStore.getState().loadWorkflow({
+      fileName: "workflow.ctrlyoke.json",
+      workflowName: "Narrow",
+      steps: [{ prompt: "first" }],
+      executionState: EXECUTION_STATES.IDLE,
+    });
+    useUiStore.setState({
+      displayedViewAddress: {
+        workflowKey: "workflow-a" as never,
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT,
+      },
+      displayedDefinitionRevision: 1,
+      displayedDescriptorRevision: 1,
+    });
+    setViewportWidth(375);
+  });
+
+  afterEach(() => {
+    cleanup();
+    resetViewportWidth();
+  });
+
+  it("keeps one row: New, the switcher and the ⋮ menu, with the run controls in the footer", () => {
+    render(<Header />);
+
+    expect(
+      screen.getByRole("button", { name: "More actions" })
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("group", { name: "Workflow execution controls" })
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("group", { name: "Workflow action controls" })
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("group", { name: "App navigation controls" })
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Toggle steps panel" })
+    ).not.toBeInTheDocument();
+  });
+
+  it("holds Save, Undo/Redo and Back/Forward in the wide header's order, then the app views", () => {
+    render(<Header />);
+    fireEvent.click(screen.getByRole("button", { name: "More actions" }));
+
+    const menu = screen.getByRole("dialog", { name: "More actions" });
+    const labels = within(menu)
+      .getAllByRole("button")
+      .map((button) => button.getAttribute("aria-label") ?? button.textContent);
+    expect(labels).toEqual([
+      "Save workflow",
+      "Undo",
+      "Redo",
+      "Go back",
+      "Go forward",
+      "Search history",
+      "Global settings",
+    ]);
+  });
+
+  it("stays open for Save/Undo/Redo and closes when a view row opens its view", () => {
+    render(<Header />);
+    const trigger = screen.getByRole("button", { name: "More actions" });
+    fireEvent.click(trigger);
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+
+    fireEvent.click(screen.getByRole("button", { name: "Save workflow" }));
+    expect(postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ type: MESSAGE_TYPES.SAVE_WORKFLOW_REQUEST })
+    );
+    expect(screen.getByRole("dialog", { name: "More actions" })).toBeVisible();
+
+    fireEvent.click(screen.getByRole("button", { name: "Search history" }));
+    expect(useUiStore.getState().isHistorySearchOpen).toBe(true);
+    expect(
+      screen.queryByRole("dialog", { name: "More actions" })
+    ).not.toBeInTheDocument();
+
+    // The row shows the open view, as the wide header's pressed button does.
+    fireEvent.click(trigger);
+    expect(
+      screen.getByRole("button", { name: "Search history" })
+    ).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("closes on Escape and returns focus to the ⋮ button", () => {
+    render(<Header />);
+    const trigger = screen.getByRole("button", { name: "More actions" });
+    fireEvent.click(trigger);
+
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    expect(
+      screen.queryByRole("dialog", { name: "More actions" })
+    ).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
   });
 });

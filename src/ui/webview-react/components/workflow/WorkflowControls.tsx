@@ -280,10 +280,10 @@ export const WorkflowControls: React.FC<WorkflowControlsProps> = ({
         mainTitle="Create new workflow"
         dropdownTitle="More workflow actions"
         dropdownAriaLabel="Open workflow menu"
-        // Only below `xs` (380px) — the same width at which the header starts
-        // dropping non-actionable run slots outright. Between `xs` and `sm`
-        // the label has already gone icon-only and that buys enough room, so
-        // the chevron stays and keeps advertising the menu. The menu remains
+        // Only below `xs` (380px), where the narrow header's workflow switcher
+        // needs the room. Between `xs` and `sm` the label has already gone
+        // icon-only and that buys enough room, so the chevron stays and keeps
+        // advertising the menu. The menu remains
         // reachable by right-click / press-and-hold at every width, which is
         // what makes the gesture learnable before it becomes the only way in.
         hideMenuButton={isNarrowMobile}

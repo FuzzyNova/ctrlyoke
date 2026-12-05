@@ -23,12 +23,17 @@ dividers to resize them, or collapse the steps panel to a narrow rail of step
 chips with **Collapse to sidebar**.
 
 When the dashboard is narrower than 640 px (a typical side bar, or a phone), the
-steps panel and Workflow Properties become drawers. Open them with the tabs at
-the left and right edges of the header's second row. The workflow name and
-state badge fills the space between them, and the top row keeps every other
-header button. When even that row is too narrow for all three run controls
-(about 425 px in the browser, 388 px in VS Code), they show only the buttons
-you can use right now.
+steps panel and Workflow Properties become drawers, and the header becomes one
+row: **New**, the workflow name and state badge, and **⋮ More actions**. A bar
+at the bottom of the screen holds the button that opens the steps drawer on the
+left, the [run controls](#run-controls) in the middle, and the button that opens
+Workflow Properties on the right. On a touchscreen that bar hides while the
+keyboard is open.
+
+**More actions** holds the rest of the header, in the same order as on a wide
+window: **Save workflow**, **Undo**, **Redo**, **Back** and **Forward** in a row
+at the top (the menu stays open while you tap them), then **Search history**,
+**Explore files and changes** (browser dashboard only) and **Global settings**.
 
 ### The header
 

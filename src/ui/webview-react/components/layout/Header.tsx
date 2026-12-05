@@ -1,35 +1,23 @@
-import React, { useCallback, useMemo } from "react";
+import React, { useCallback } from "react";
 import { useWorkflowStore } from "@store/workflowStore";
 import { useUiStore } from "@store/uiStore";
-import { useSettingsStore } from "@store/settingsStore";
-import { MESSAGE_TYPES, RUNNER_IDS } from "../../types/messages";
+import { MESSAGE_TYPES } from "../../types/messages";
 import { useVsCodeApi, isStandalone } from "@hooks/useVsCodeApi";
 import { useWorkspaceViewerStore } from "@store/workspaceViewerStore";
 import { useIsMobile, useMediaQuery } from "@hooks/useMediaQuery";
-import { useIsViewingDeletedWorkflow } from "@hooks/useIsViewingDeletedWorkflow";
-import { useIsSystemGeneratedWorkflow } from "@hooks/useIsSystemGeneratedWorkflow";
-import { useIsInlineProjectionReadOnly } from "@hooks/useIsViewingInlineProjection";
 import { useIsViewingInlineProjection } from "@hooks/useIsViewingInlineProjection";
-import { useIsDisplayedWorkflowFavorite } from "@hooks/useIsDisplayedWorkflowFavorite";
+import { useWorkflowExecutionControls } from "@hooks/useWorkflowExecutionControls";
 import { sendMessage } from "@messaging/sendMessage";
 import { WebviewLog } from "@utils/logger";
 import { startNewBlankWorkflow } from "@utils/newWorkflow";
-import { useIsViewedRunUnstarted } from "@hooks/useIsViewedRunUnstarted";
-import { getExternalRunnerLabel } from "@utils/externalRunner";
 import { formatShortcut } from "@utils/platform";
 import { useExecutionPreviewStore } from "@store/executionPreviewStore";
-import {
-  useIsPauseRequested,
-  usePauseRequestStore,
-} from "@store/pauseRequestStore";
 import { WorkflowControls } from "../workflow/WorkflowControls";
-import {
-  useChildRunTestSlot,
-  useInlineTestRunControls,
-} from "@hooks/useInlineTestRunControls";
+import { WorkflowExecutionControls } from "../workflow/WorkflowExecutionControls";
 import { WorkflowSwitcher } from "../workflow/WorkflowSwitcher";
 import { InlineTestRunConfirmModal } from "../workflow/InlineTestRunConfirmModal";
 import { HeaderStatusBanner } from "./HeaderStatusBanner";
+import { HeaderOverflowMenu } from "./HeaderOverflowMenu";
 import { SaveWorkflowDialog } from "../workflow/SaveWorkflowDialog";
 import { ExportRunDialog } from "../workflow/ExportRunDialog";
 import { ImportRunDialog } from "../workflow/ImportRunDialog";
@@ -37,28 +25,13 @@ import { DuplicateWorkflowDialog } from "../workflow/DuplicateWorkflowDialog";
 import { TemplateModal } from "../workflow/TemplateModal";
 import { FileBrowserModal } from "../shared/FileBrowserModal";
 import { SuffixEditConfirmModal } from "../shared/SuffixEditConfirmModal";
-import { RerunConfirmModal } from "../shared/RerunConfirmModal";
 import { UndoRedoControl } from "../shared/UndoRedoControl";
 import { NavHistoryControls } from "../shared/NavHistoryControls";
 import { DryRunModal } from "../shared/DryRunModal";
-import {
-  HEADER_BUTTON_SIZES,
-  HEADER_RUN_SLOT_FIT_CLASSES,
-  HEADER_UNDO_REDO_FIT_CLASSES,
-} from "../../constants";
-import {
-  getWorkflowExecutionControls,
-  type WorkflowExecutionControlAction,
-} from "@utils/status";
-import type { WorkflowViewAddress } from "@root/types/CtrlYokeTypes";
+import { HEADER_BUTTON_SIZES } from "../../constants";
 import { isLineageViewAddress } from "@root/utils/WorkflowViewAddress";
 import { saveTargetAddress } from "@utils/viewAddress";
-import {
-  WORKFLOW_EXECUTION_CONTROL_ACTIONS,
-  INLINE_PROJECTION_UI_TEXT,
-  WORKFLOW_VIEW_ADDRESS_KIND,
-  shouldConfirmRerun,
-} from "@root/types/DashboardConstants";
+import { INLINE_PROJECTION_UI_TEXT } from "@root/types/DashboardConstants";
 import { Icon } from "../shared/Icon";
 
 let saveRequestSequence = 0;
@@ -69,61 +42,37 @@ function nextSaveRequestId(): string {
 }
 
 /**
- * Execution state badge configuration
- */
-/**
  * Header Component
  *
  * Button groups (left → right by role):
  *   [action controls] — Save · Undo/Redo (history chevron) — mutate the workflow; sit with WorkflowControls.
  *   [execution]       — Run · Pause/Resume · Stop — the primary controls, centered.
- *   [app navigation]  — Search · Workspace Explorer · Settings — each opens a drawer/overlay; Settings in the corner.
+ *   [app navigation]  — Search · Workspace Explorer · Settings — each opens a view; Settings in the corner.
  *
  * Layout (three tiers):
- *   Wide (lg+):     ([WorkflowControls label][action] left) [spacer] [forward/back] [WorkflowSwitcher] [execution] [spacer] ([app nav] right)  ← one row
- *   Medium (sm–lg): ([WorkflowControls icon][action] left)  ([forward/back][WorkflowSwitcher][execution] center lane) ([app nav] right)  ← one row
- *   Narrow (< sm):  ([WorkflowControls icon][action] left) ([execution] evenly spaced) ([app nav] right)                         ← row 1
- *                   ([Steps]⟵edge [WorkflowSwitcher, filling the row] [Workflow Properties]⟶edge)                                 ← row 2
+ *   Wide (lg+):     ([WorkflowControls label][action] left) [spacer] [forward/back] [WorkflowSwitcher] [execution] [spacer] ([app nav] right)
+ *   Medium (sm–lg): ([WorkflowControls icon][action] left)  ([forward/back][WorkflowSwitcher][execution] center lane) ([app nav] right)
+ *   Narrow (< sm):  ([WorkflowControls icon] left) ([WorkflowSwitcher] filling the middle) ([⋮] right)
  *
- * Grid: mobile uses [max-content · minmax(max-content,1fr) · max-content] with the execution group
- * centered in the middle track, i.e. equal gaps to its neighbours rather than the true screen
- * midpoint: the left group (New + Save/Undo/Redo) is far wider than the app nav, so a
- * screen-centered group sat visibly closer to the left. The side tracks are max-content (not
- * auto) because header-left is min-w-0, and an auto track let it shrink under the run group.
- * Row 2 spans those max-content tracks, so it uses contain:inline-size to keep a long workflow
- * name from contributing its full width to them (which pushed the header past the screen).
- * From sm up the header switches to
- * [auto · minmax(0,1fr) · auto]. At lg+ it expands to
+ * On narrow layouts the header is one row. The ⋮ menu (`HeaderOverflowMenu`)
+ * holds the action controls, Back/Forward and the app navigation, in the wide
+ * header's order, and `MobileFooterNav` (rendered by App below the content)
+ * holds the Steps pull, the execution controls and the Workflow Properties pull.
+ *
+ * Grid: up to lg the header is [auto · minmax(0,1fr) · auto]. At lg+ it expands to
  * [auto · minmax(0,1fr) · auto · minmax(0,500px) · auto · minmax(0,1fr) · auto].
  * The two flexible spacer tracks isolate the centered controls from the left and right groups, while the
  * dedicated nav/status/run tracks keep the status anchored to the page center and aligned with its dropdown.
- * The action controls (Save · Undo/Redo) and app nav render in one location at every tier (one
- * UndoRedoControl instance). Medium and Wide share desktop button sizing (HEADER_BUTTON_SIZES.default),
- * but below lg the WorkflowControls split button stays icon-first (plus + chevron only) to preserve room
- * for the centered status. forward/back (NavHistoryControls, standalone only) is hidden below md. The
- * Steps / Workflow Properties half-pills are edge-anchored drawer pulls at the outer ends of row 2
- * (flat edge flush to the screen, rounded toward the interior). The workflow dropdown anchors to the
- * status button's own bottom and width (see WorkflowSwitcher.updateDropdownTop), so on narrow it opens
- * directly below row 2, spanning the status between the two pulls.
+ * Medium and Wide share desktop button sizing (HEADER_BUTTON_SIZES.default), but below lg the
+ * WorkflowControls split button stays icon-first (plus + chevron only) to preserve room for the centered
+ * status. forward/back (NavHistoryControls) is hidden in the header below md.
  *
- * Features:
- * - WorkflowControls: Split button for New/Load/Queue workflow actions
- * - WorkflowSwitcher: Workflow name + execution state badge (editable name, recent workflows dropdown)
- * - Control buttons: Run/Pause/Stop based on execution state
+ * Stateful children (WorkflowSwitcher, the execution controls, the action controls' UndoRedoControl)
+ * mount in exactly one tier, gated by the same breakpoints via matchMedia.
  */
-export const Header: React.FC<{
-  onToggleMobileSteps?: () => void;
-  onToggleMobileWorkflowProps?: () => void;
-}> = ({ onToggleMobileSteps, onToggleMobileWorkflowProps }) => {
+export const Header: React.FC = () => {
   const vscode = useVsCodeApi();
   const isMobile = useIsMobile();
-  // WorkflowSwitcher is a heavy, stateful component (dropdown-open state, its own
-  // ResizeObserver, document-level outside-click listener). The header's three responsive tiers each have their own
-  // wrapper with tier-specific layout, so historically each tier mounted its own
-  // <WorkflowSwitcher>, hidden/shown purely via Tailwind classes — three simultaneous
-  // live instances at all times, only one of which is ever visible. `layoutTier`
-  // mirrors the header's own sm/lg Tailwind breakpoints via matchMedia so exactly one
-  // tier's WorkflowSwitcher actually mounts; the other two wrappers render without it.
   const isWideLayout = useMediaQuery("(min-width: 1024px)");
   const isMediumLayout = !isMobile && !isWideLayout;
   const btnSize = isMobile
@@ -131,23 +80,12 @@ export const Header: React.FC<{
     : HEADER_BUTTON_SIZES.default;
   const openWorkspaceViewer = useWorkspaceViewerStore((s) => s.open);
   const { fileName, executionState } = useWorkflowStore();
-  const hasSteps = useWorkflowStore((s) => s.steps.length > 0);
-  const hasFinalStep = useWorkflowStore((s) => s.finalStep !== null);
-  const viewedRunUnstarted = useIsViewedRunUnstarted();
   const {
-    loadedWorkflows,
-    activeWorkflowId,
     displayedViewAddress,
-    executionRunRef,
-    runSummaries,
-    displayedDefinitionRevision,
-    displayedDescriptorRevision,
     pendingRewind,
     viewingDeletedWorkflow,
     newWorkflowModalOpen,
     closeNewWorkflowModal,
-    mobileStepsOpen,
-    mobileWorkflowPropsOpen,
     globalSettingsOpen,
     isHistorySearchOpen,
     toggleGlobalSettings,
@@ -155,135 +93,26 @@ export const Header: React.FC<{
     suffixEditConfirmation,
     setSuffixEditConfirmation,
   } = useUiStore();
-  const workflowExternalRootsApprovalRequired = useSettingsStore(
-    (state) => state.workflowExternalRootsApprovalRequired
-  );
-  const rerunConfirmationMode = useSettingsStore(
-    (state) => state.globalSettings.confirmRerunOperations
-  );
-  const isDisplayedFavorite = useIsDisplayedWorkflowFavorite();
-  const workflowName = useWorkflowStore((s) => s.workflowName);
   // An open inline workflow or Test run shows its trail in the breadcrumb bar
   // (`HeaderStatusBanner`), so the switcher stays available in every view.
   const isInlineProjectionOpen = useIsViewingInlineProjection();
-  const testRunControls = useInlineTestRunControls();
-  // On a sub-workflow's child run the Run slot is Test run, never Re-run.
-  const childRunTestSlot = useChildRunTestSlot();
+  const execution = useWorkflowExecutionControls();
+  const {
+    controls: { isRunning, isPausing, isPaused, isCancelling, slot2 },
+    handleSlotAction,
+    postViewedRunAction,
+    isLineageReadOnly,
+    isViewingDeletedWorkflow,
+    isSystemGeneratedWorkflow,
+  } = execution;
   const titleControl = (className: string): React.ReactNode => (
     <WorkflowSwitcher className={className} />
   );
-  const [rerunConfirmOpen, setRerunConfirmOpen] = React.useState(false);
-
-  const activeWorkflow = loadedWorkflows.find(
-    (workflow) => workflow.id === activeWorkflowId
+  const executionControls = (
+    <WorkflowExecutionControls model={execution} btnSize={btnSize} />
   );
 
-  // Any non-local runner owns the live files, so the dashboard is read-only.
-  const externalOwner = activeWorkflow?.externalOwner;
-  const isExternallyManaged = externalOwner != null;
-  const externalManagementLabel = getExternalRunnerLabel(externalOwner);
-  // The lineage on screen was deleted (from history) while being viewed —
-  // its backing files are gone, so every workflow-mutating control is locked
-  // except the prompt editor (see EditorSection — its draft is intentionally
-  // workflow-agnostic).
-  const isViewingDeletedWorkflow = useIsViewingDeletedWorkflow();
-  // The lineage on screen is an internal system lineage (e.g. commit message
-  // generation) — its harness/model/execution settings are overridden by its
-  // owning feature on every real run regardless of what's edited here, and
-  // re-running it from the dashboard would bypass those overrides entirely,
-  // so it gets the same lockdown as a deleted workflow.
-  const isSystemGeneratedWorkflow = useIsSystemGeneratedWorkflow();
-  // An inline workflow whose wrapper step has started is read-only too.
-  const isInlineProjectionReadOnly = useIsInlineProjectionReadOnly();
-  const isLineageReadOnly =
-    isViewingDeletedWorkflow ||
-    isSystemGeneratedWorkflow ||
-    isInlineProjectionReadOnly;
-
   const hasFile = fileName !== null;
-  const executionRunSummary = executionRunRef
-    ? runSummaries.find((summary) => summary.runRef === executionRunRef)
-    : undefined;
-  // `runSummaries` is a snapshot frozen at the last RUN_VIEW_LOADED, so its
-  // executionState goes stale the moment the executing run transitions
-  // (running → pausing → paused) — a run seeded and started in one gesture
-  // leaves that snapshot reading "idle" for its whole lifetime. loadedWorkflows
-  // mirrors every *active* workflow and is kept current by WORKFLOW_ADDED /
-  // WORKFLOW_SUMMARY_UPDATED / WORKFLOW_DISMISSED, so it is the live source for
-  // the executing run's state; the snapshot is only the fallback.
-  const liveExecutionRunState = loadedWorkflows.find((workflow) =>
-    executionRunRef
-      ? workflow.runRef === executionRunRef
-      : workflow.id === activeWorkflowId
-  )?.executionState;
-  const executionRunAddress = useMemo<Extract<
-    WorkflowViewAddress,
-    { kind: "run" }
-  > | null>(() => {
-    // WORKFLOW_ADDED is the first authoritative runtime identity update when a
-    // completed run is reopened by appending another prompt. At that instant
-    // executionRunRef may still be null because the previous terminal state
-    // cleared it, but the visible Pause/Stop controls are already active. Use
-    // the active workflow summary first so those controls never become no-ops.
-    if (activeWorkflow?.workflowKey && activeWorkflow.runRef) {
-      return {
-        workflowKey: activeWorkflow.workflowKey,
-        kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
-        runRef: activeWorkflow.runRef,
-      };
-    }
-    if (!executionRunRef || !displayedViewAddress) return null;
-    return {
-      workflowKey: displayedViewAddress.workflowKey,
-      kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
-      runRef: executionRunRef as Extract<
-        WorkflowViewAddress,
-        { kind: "run" }
-      >["runRef"],
-    };
-  }, [activeWorkflow, displayedViewAddress, executionRunRef]);
-  // A clicked Pause renders as PAUSING until the extension's state update is
-  // applied, which can trail the click badly on a busy dashboard.
-  const pauseRequested = useIsPauseRequested(executionRunAddress);
-  const { isRunning, isPausing, isPaused, isCancelling, slot1, slot2, slot3 } =
-    getWorkflowExecutionControls({
-      viewedExecutionState: executionState,
-      // An inline projection offers no execution controls (it is not a draft or run).
-      viewedKind:
-        displayedViewAddress && isLineageViewAddress(displayedViewAddress)
-          ? displayedViewAddress.kind
-          : null,
-      hasFile,
-      // A workflow can begin with its final step, which may append its first
-      // queue steps. Keep the execution gate open for that final-step-only
-      // workflow shape while retaining `hasSteps` for save affordances.
-      hasSteps: hasSteps || hasFinalStep,
-      pendingRewind: pendingRewind !== null,
-      executionRunState:
-        liveExecutionRunState ?? executionRunSummary?.executionState,
-      executionRunLabel: executionRunSummary
-        ? `run ${executionRunSummary.runId}`
-        : executionRunRef
-          ? "the executing run"
-          : null,
-      // Seeding a run and executing it are separate operations — `Set start
-      // position` on the first step seeds a run and leaves it idle — so a run
-      // can legitimately sit here having executed nothing at all. Offer Run for
-      // it rather than Re-run, which would fork yet another empty run.
-      viewedRunUnstarted,
-      pauseRequested,
-    });
-  const dryRunScope = useExecutionPreviewStore((state) => state.scope);
-
-  const handleStopExternallyManagedRun = useCallback(() => {
-    if (!activeWorkflowId) return;
-    sendMessage(
-      externalOwner?.runner === RUNNER_IDS.VSCODE
-        ? MESSAGE_TYPES.STOP_VSCODE_RUN
-        : MESSAGE_TYPES.STOP_CLI_RUN,
-      { workflowId: activeWorkflowId }
-    );
-  }, [activeWorkflowId, externalOwner]);
 
   // Inside an inline workflow, Save saves the workflow it belongs to (every
   // inline edit is already committed there); an unaddressed root has nothing
@@ -313,97 +142,6 @@ export const Header: React.FC<{
       address: saveAddress,
     });
   }, [vscode, canSave, saveAddress]);
-
-  // Handlers
-  const postViewedRunAction = useCallback(
-    (type: string) => {
-      if (
-        displayedViewAddress?.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN ||
-        displayedDefinitionRevision === null ||
-        displayedDescriptorRevision === null
-      ) {
-        return;
-      }
-      sendMessage(type, {
-        address: displayedViewAddress,
-        expectedDefinitionRevision: displayedDefinitionRevision,
-        expectedDescriptorRevision: displayedDescriptorRevision,
-      });
-    },
-    [
-      displayedDefinitionRevision,
-      displayedDescriptorRevision,
-      displayedViewAddress,
-    ]
-  );
-
-  const handleSlotAction = useCallback(
-    (action: WorkflowExecutionControlAction) => {
-      if (action === WORKFLOW_EXECUTION_CONTROL_ACTIONS.RUN_DRAFT) {
-        if (
-          displayedViewAddress?.kind === WORKFLOW_VIEW_ADDRESS_KIND.DRAFT &&
-          displayedDefinitionRevision !== null &&
-          displayedDescriptorRevision !== null
-        ) {
-          sendMessage(MESSAGE_TYPES.EXECUTE_DRAFT, {
-            address: displayedViewAddress,
-            expectedDefinitionRevision: displayedDefinitionRevision,
-            expectedDescriptorRevision: displayedDescriptorRevision,
-          });
-        }
-      } else if (action === WORKFLOW_EXECUTION_CONTROL_ACTIONS.RERUN) {
-        if (shouldConfirmRerun(rerunConfirmationMode, isDisplayedFavorite)) {
-          setRerunConfirmOpen(true);
-        } else {
-          postViewedRunAction(MESSAGE_TYPES.SEED_NEW_RUN);
-        }
-      } else if (
-        action === WORKFLOW_EXECUTION_CONTROL_ACTIONS.CONTINUE ||
-        action === WORKFLOW_EXECUTION_CONTROL_ACTIONS.START_RUN
-      ) {
-        // Starting a never-executed run *is* a continuation from its own step 0:
-        // the run directory, working file, and timeline already exist, so the
-        // backend only has to bind and execute what is on disk.
-        postViewedRunAction(MESSAGE_TYPES.CONTINUE_RUN);
-      } else if (action === WORKFLOW_EXECUTION_CONTROL_ACTIONS.RESTART) {
-        postViewedRunAction(MESSAGE_TYPES.START_NEW_RUN_INSTEAD);
-      } else if (action === WORKFLOW_EXECUTION_CONTROL_ACTIONS.RESUME) {
-        if (executionRunAddress) {
-          sendMessage(MESSAGE_TYPES.RESUME_RUN, {
-            address: executionRunAddress,
-          });
-        } else {
-          postViewedRunAction(MESSAGE_TYPES.CONTINUE_RUN);
-        }
-      } else if (executionRunAddress) {
-        if (action === WORKFLOW_EXECUTION_CONTROL_ACTIONS.PAUSE) {
-          usePauseRequestStore.getState().requestPause(executionRunAddress);
-        } else if (action === WORKFLOW_EXECUTION_CONTROL_ACTIONS.CANCEL_PAUSE) {
-          usePauseRequestStore.getState().cancelPause(executionRunAddress);
-        } else if (action === WORKFLOW_EXECUTION_CONTROL_ACTIONS.STOP) {
-          sendMessage(MESSAGE_TYPES.STOP_RUN, { address: executionRunAddress });
-        }
-      }
-    },
-    [
-      displayedDefinitionRevision,
-      displayedDescriptorRevision,
-      displayedViewAddress,
-      executionRunAddress,
-      isDisplayedFavorite,
-      postViewedRunAction,
-      rerunConfirmationMode,
-    ]
-  );
-
-  const handleConfirmRerun = useCallback(() => {
-    setRerunConfirmOpen(false);
-    postViewedRunAction(MESSAGE_TYPES.SEED_NEW_RUN);
-  }, [postViewedRunAction]);
-
-  const handleCancelRerun = useCallback(() => {
-    setRerunConfirmOpen(false);
-  }, []);
 
   const handleDiscardContinuation = useCallback(() => {
     postViewedRunAction(MESSAGE_TYPES.DISCARD_CONTINUATION);
@@ -468,8 +206,10 @@ export const Header: React.FC<{
     [executionState, isCancelling, isPaused, isRunning]
   );
 
-  // Action controls — mutate the workflow (Save · Undo/Redo). Rendered once, inline with
-  // WorkflowControls at every tier. History chevron hidden below lg (handled inside UndoRedoControl).
+  // Action controls — mutate the workflow (Save · Undo/Redo). Shown inline with
+  // WorkflowControls from sm up, and in the narrow layout's ⋮ menu; only one
+  // of the two is ever mounted. History chevron hidden below lg (handled inside
+  // UndoRedoControl).
   const actionControls = (
     <div
       className={`cy-button-group ${btnSize.groupContainer}`}
@@ -491,224 +231,32 @@ export const Header: React.FC<{
       >
         <Icon name="save" className={`${btnSize.icon}`} />
       </button>
-
-      {/* Undo / Redo / History — hidden only when the header is too narrow to
-          keep the app nav on screen (see HEADER_UNDO_REDO_FIT_CLASSES). */}
-      <div
-        className={
-          isStandalone
-            ? HEADER_UNDO_REDO_FIT_CLASSES.standalone
-            : HEADER_UNDO_REDO_FIT_CLASSES.vscode
-        }
-      >
-        <div className="cy-button-group-divider" />
-        <UndoRedoControl
-          isRunning={isRunning}
-          isPaused={isPaused}
-          disabled={isLineageReadOnly}
-          embedded
-          showHistoryChevronOnDesktopOnly="lg"
-          onAction={handleUndoRedoAction}
-        />
-      </div>
-    </div>
-  );
-
-  // All three slots show whenever row 1 has room for them. Below the measured
-  // fit width (HEADER_RUN_SLOT_FIT_CLASSES) a slot is hidden only when it would
-  // be disabled at wider widths, so narrow never offers fewer actions than wide.
-  // If no slot is actionable, retain the disabled Run slot so the primary
-  // affordance never disappears completely.
-  //
-  // Inside an inline workflow the same three slots drive its Test run: Run
-  // starts one (debug-alt), Pause/Resume and Stop act on the active one. The
-  // parent's external owner, lock and root approval do not apply to it.
-  const parentGated = !isInlineProjectionOpen;
-  const blockedByExternal = parentGated && isExternallyManaged;
-  const blockedByLock = parentGated && isLineageReadOnly;
-  const slots = isInlineProjectionOpen
-    ? testRunControls
-    : childRunTestSlot
-      ? {
-          slot1: childRunTestSlot.slot,
-          slot2,
-          slot3,
-          isPausing,
-          onAction: (action: WorkflowExecutionControlAction) =>
-            action === WORKFLOW_EXECUTION_CONTROL_ACTIONS.TEST_RUN
-              ? childRunTestSlot.launch()
-              : handleSlotAction(action),
-        }
-      : { slot1, slot2, slot3, isPausing, onAction: handleSlotAction };
-  const slot1Enabled =
-    slots.slot1.enabled &&
-    !blockedByExternal &&
-    !blockedByLock &&
-    !(parentGated && workflowExternalRootsApprovalRequired);
-  const slot2Enabled =
-    slots.slot2.enabled && !blockedByExternal && !blockedByLock;
-  const slot3Enabled =
-    (slots.slot3.enabled || blockedByExternal) && !blockedByLock;
-  const parentTitle = (slotTitle: string): string =>
-    !parentGated
-      ? slotTitle
-      : externalManagementLabel
-        ? `Workflow is running via ${externalManagementLabel}`
-        : isViewingDeletedWorkflow
-          ? "This workflow has been deleted"
-          : isSystemGeneratedWorkflow
-            ? "Managed automatically by commit message generation"
-            : slotTitle;
-  const slot1NarrowVisible = slot1Enabled || (!slot2Enabled && !slot3Enabled);
-  const runSlotFit = isStandalone
-    ? HEADER_RUN_SLOT_FIT_CLASSES.standalone
-    : HEADER_RUN_SLOT_FIT_CLASSES.vscode;
-  const HIDDEN_UNTIL_FITS = runSlotFit.slot;
-  const dividerClass = (bothVisible: boolean) =>
-    `cy-button-group-divider${bothVisible ? "" : ` ${runSlotFit.divider}`}`;
-
-  const executionControls = (
-    <div className="header-run-controls flex items-center shrink-0">
-      <div
-        className={`cy-button-group ${btnSize.groupContainer}`}
-        role="group"
-        aria-label="Workflow execution controls"
-      >
-        <button
-          className={`control-button h-full self-stretch items-center justify-center ${btnSize.iconButton} rounded-none border-0 transition-colors ${
-            slots.slot1.emphasized ? "font-bold" : ""
-          } ${
-            slot1Enabled
-              ? "flex bg-btn-bg text-btn-fg hover:bg-btn-hover"
-              : `${slot1NarrowVisible ? "flex" : HIDDEN_UNTIL_FITS} bg-btn-secondary-bg text-btn-secondary-fg opacity-50 cursor-not-allowed`
-          }`}
-          onClick={() => {
-            if (!slot1Enabled) return;
-            slots.onAction(slots.slot1.action);
-          }}
-          aria-disabled={!slot1Enabled}
-          title={parentTitle(
-            parentGated && workflowExternalRootsApprovalRequired
-              ? "Approve requested external file roots before running"
-              : slots.slot1.title
-          )}
-          aria-label={slots.slot1.label}
-        >
-          <Icon name={slots.slot1.icon} className={btnSize.icon} />
-        </button>
-
-        <div className={dividerClass(slot1NarrowVisible && slot2Enabled)} />
-
-        <button
-          className={`control-button h-full self-stretch items-center justify-center ${btnSize.iconButton} rounded-none border-0 transition-colors ${
-            slots.slot2.emphasized ? "font-bold" : ""
-          } ${
-            slot2Enabled
-              ? "flex bg-btn-secondary-bg text-btn-secondary-fg hover:bg-btn-secondary-hover"
-              : `${HIDDEN_UNTIL_FITS} bg-btn-secondary-bg text-btn-secondary-fg opacity-50 cursor-not-allowed`
-          }`}
-          onClick={() => slots.onAction(slots.slot2.action)}
-          disabled={!slot2Enabled}
-          title={parentTitle(slots.slot2.title)}
-          aria-label={slots.slot2.label}
-        >
-          <Icon
-            name={slots.slot2.icon}
-            className={`${slots.isPausing ? "animate-pulse-cancelling" : ""} ${btnSize.icon}`}
-          />
-        </button>
-
-        <div className={dividerClass(slot2Enabled && slot3Enabled)} />
-
-        <button
-          className={`control-button h-full self-stretch items-center justify-center ${btnSize.iconButton} rounded-none border-0 transition-colors ${
-            slot3Enabled
-              ? "flex bg-btn-secondary-bg text-btn-secondary-fg hover:bg-btn-secondary-hover"
-              : `${HIDDEN_UNTIL_FITS} bg-btn-secondary-bg text-btn-secondary-fg opacity-50 cursor-not-allowed`
-          }`}
-          onClick={() => {
-            if (blockedByExternal) {
-              handleStopExternallyManagedRun();
-            } else {
-              slots.onAction(slots.slot3.action);
-            }
-          }}
-          disabled={!slot3Enabled}
-          title={
-            blockedByExternal
-              ? externalOwner?.runner === RUNNER_IDS.CLI
-                ? "Stop CLI run"
-                : "Stop run in another ctrlyoke window"
-              : parentTitle(slots.slot3.title)
-          }
-          aria-label={slots.slot3.label}
-        >
-          <Icon name={slots.slot3.icon} className={btnSize.icon} />
-        </button>
-      </div>
+      <div className="cy-button-group-divider" />
+      <UndoRedoControl
+        isRunning={isRunning}
+        isPaused={isPaused}
+        disabled={isLineageReadOnly}
+        embedded
+        showHistoryChevronOnDesktopOnly="lg"
+        onAction={handleUndoRedoAction}
+      />
     </div>
   );
 
   return (
     <>
-      <header className="header cy-no-select grid grid-cols-[max-content_minmax(max-content,1fr)_max-content] sm:grid-cols-[auto_minmax(0,1fr)_auto] lg:grid-cols-[auto_minmax(0,1fr)_auto_minmax(0,500px)_auto_minmax(0,1fr)_auto] gap-x-1 gap-y-1.5 items-center sm:px-3 py-1.5 border-b-2 border-panel-border bg-sidebar-bg shrink-0 overflow-visible">
-        {/* Left Section: Workflow Controls + action controls — always top-left (col 1 / row 1) at
+      <header className="header cy-no-select grid grid-cols-[auto_minmax(0,1fr)_auto] lg:grid-cols-[auto_minmax(0,1fr)_auto_minmax(0,500px)_auto_minmax(0,1fr)_auto] gap-x-1 items-center sm:px-3 py-1.5 border-b-2 border-panel-border bg-sidebar-bg shrink-0 overflow-visible">
+        {/* Left Section: Workflow Controls + action controls — always top-left (col 1) at
             every tier so the workflow picker anchors the corner. */}
         <div className="header-left col-start-1 row-start-1 justify-self-start min-w-0 flex items-center gap-1 sm:gap-2 pl-1 sm:pl-0">
           <WorkflowControls compactUntilLg />
-          {actionControls}
+          {!isMobile && actionControls}
         </div>
 
-        {/* Row-2 (mobile only): Steps pull | WorkflowSwitcher | Workflow Properties pull.
-            Spans all 3 outer grid columns; the status takes every pixel between the two edge pulls,
-            and its dropdown anchors to the status's own bottom, so it opens below this row.
-            contain:inline-size is load-bearing: this row spans the outer max-content tracks, so
-            without it the workflow name's full max-content width is distributed into those tracks
-            and a long name widens the whole header past the screen instead of truncating. */}
-        <div className="header-status col-start-1 col-end-4 row-start-2 sm:hidden grid grid-cols-[auto_minmax(0,1fr)_auto] gap-x-1 items-center contain-[inline-size]">
-          {/* Left (auto): Steps drawer pull — flat left edge to screen, rounded toward content */}
-          <div className="flex items-center">
-            <button
-              className={`control-button flex items-center justify-center gap-0.5 pl-3.5 pr-2 ${btnSize.mobileToggleButton} rounded-r-button border-y border-r border-btn-border transition-colors ${
-                mobileStepsOpen ? "cy-contrast-active " : ""
-              }${
-                mobileStepsOpen
-                  ? "bg-btn-bg text-btn-fg"
-                  : "bg-btn-secondary-bg text-btn-secondary-fg hover:bg-btn-secondary-hover"
-              }`}
-              onClick={onToggleMobileSteps}
-              title="Steps"
-              aria-label="Toggle steps panel"
-              aria-pressed={mobileStepsOpen}
-            >
-              <Icon name="list-ordered" className={`${btnSize.icon}`} />
-            </button>
-          </div>
-
-          {/* Center (1fr): WorkflowSwitcher fills the space between the pulls. Mount-gated on
-              isMobile so only one tier's (stateful) WorkflowSwitcher ever exists. */}
-          <div className="flex items-center min-w-0">
-            {isMobile && titleControl("flex-1 min-w-0")}
-          </div>
-
-          {/* Right (auto): Workflow Properties drawer pull — rounded toward content, flat right edge to screen */}
-          <div className="flex items-center justify-end">
-            <button
-              className={`control-button flex items-center justify-center gap-0.5 pl-2 pr-3.5 ${btnSize.mobileToggleButton} rounded-l-button border-y border-l border-btn-border transition-colors ${
-                mobileWorkflowPropsOpen ? "cy-contrast-active " : ""
-              }${
-                mobileWorkflowPropsOpen
-                  ? "bg-btn-bg text-btn-fg"
-                  : "bg-btn-secondary-bg text-btn-secondary-fg hover:bg-btn-secondary-hover"
-              }`}
-              onClick={onToggleMobileWorkflowProps}
-              title="Workflow Properties"
-              aria-label="Toggle workflow properties"
-              aria-pressed={mobileWorkflowPropsOpen}
-            >
-              <Icon name="settings" className={`${btnSize.icon}`} />
-            </button>
-          </div>
+        {/* Narrow: the WorkflowSwitcher fills the middle track. Mount-gated on isMobile so only
+            one tier's (stateful) WorkflowSwitcher ever exists. */}
+        <div className="header-status col-start-2 row-start-1 flex sm:hidden min-w-0 items-center">
+          {isMobile && titleControl("flex-1 min-w-0")}
         </div>
 
         {/* Save Workflow Dialog — rendered here for co-location with SaveWorkflowButton */}
@@ -756,15 +304,7 @@ export const Header: React.FC<{
           onCancel={handleCancelSuffixEditConfirmation}
         />
 
-        {rerunConfirmOpen && (
-          <RerunConfirmModal
-            workflowName={workflowName}
-            onConfirm={handleConfirmRerun}
-            onCancel={handleCancelRerun}
-          />
-        )}
-
-        {dryRunScope && <DryRunModal scope={dryRunScope} />}
+        <DryRunPreview />
 
         {/* Desktop center lane: medium keeps a shared flex row, while lg+ promotes the centered
             region back into dedicated tracks so WorkflowSwitcher stays perfectly page-centered. */}
@@ -787,70 +327,72 @@ export const Header: React.FC<{
           {isWideLayout && executionControls}
         </div>
 
-        {/* Mobile run controls: centered in row 1's middle track, so equal gaps on either side. */}
-        <div className="col-start-2 row-start-1 justify-self-center flex items-center sm:hidden">
-          {isMobile && executionControls}
-        </div>
-
-        {/* Right Section: App navigation — Search / Workspace Explorer / Settings. Top-right at
-            every tier. */}
+        {/* Right Section: App navigation — Search / Workspace Explorer / Settings, or the narrow
+            layout's ⋮ menu that holds them. Top-right at every tier. */}
         <div className="header-nav flex col-start-3 col-end-4 row-start-1 lg:col-start-7 lg:col-end-8 justify-self-end min-w-0 items-center justify-end pr-1 sm:pr-0">
-          <div
-            className={`cy-button-group ${btnSize.groupContainer}`}
-            role="group"
-            aria-label="App navigation controls"
-          >
-            {/* Search */}
-            <button
-              className={`control-button flex h-full self-stretch items-center justify-center ${btnSize.iconButton} rounded-none border-0 transition-colors ${
-                isHistorySearchOpen ? "cy-contrast-active " : ""
-              }${
-                isHistorySearchOpen
-                  ? "bg-btn-bg text-btn-fg hover:bg-btn-hover"
-                  : "bg-btn-secondary-bg text-btn-secondary-fg hover:bg-btn-secondary-hover"
-              }`}
-              onClick={toggleHistorySearch}
-              title={`Search History (${formatShortcut("Ctrl", "Shift", "F")})`}
-              aria-label="Search history"
-              aria-pressed={isHistorySearchOpen}
+          {isMobile ? (
+            <HeaderOverflowMenu
+              actionControls={actionControls}
+              btnSize={btnSize}
+            />
+          ) : (
+            <div
+              className={`cy-button-group ${btnSize.groupContainer}`}
+              role="group"
+              aria-label="App navigation controls"
             >
-              <Icon name="search" className={`${btnSize.icon}`} />
-            </button>
+              {/* Search */}
+              <button
+                className={`control-button flex h-full self-stretch items-center justify-center ${btnSize.iconButton} rounded-none border-0 transition-colors ${
+                  isHistorySearchOpen ? "cy-contrast-active " : ""
+                }${
+                  isHistorySearchOpen
+                    ? "bg-btn-bg text-btn-fg hover:bg-btn-hover"
+                    : "bg-btn-secondary-bg text-btn-secondary-fg hover:bg-btn-secondary-hover"
+                }`}
+                onClick={toggleHistorySearch}
+                title={`Search History (${formatShortcut("Ctrl", "Shift", "F")})`}
+                aria-label="Search history"
+                aria-pressed={isHistorySearchOpen}
+              >
+                <Icon name="search" className={`${btnSize.icon}`} />
+              </button>
 
-            {/* Workspace Explorer — standalone (browser) mode only */}
-            {isStandalone && (
-              <>
-                <div className="cy-button-group-divider" />
-                <button
-                  className={`control-button flex h-full self-stretch items-center justify-center ${btnSize.iconButton} rounded-none border-0 transition-colors bg-btn-secondary-bg text-btn-secondary-fg hover:bg-btn-secondary-hover`}
-                  onClick={openWorkspaceViewer}
-                  title="Explore files and changes"
-                  aria-label="Explore files and changes"
-                >
-                  <Icon name="files" className={`${btnSize.icon}`} />
-                </button>
-              </>
-            )}
+              {/* Workspace Explorer — standalone (browser) mode only */}
+              {isStandalone && (
+                <>
+                  <div className="cy-button-group-divider" />
+                  <button
+                    className={`control-button flex h-full self-stretch items-center justify-center ${btnSize.iconButton} rounded-none border-0 transition-colors bg-btn-secondary-bg text-btn-secondary-fg hover:bg-btn-secondary-hover`}
+                    onClick={openWorkspaceViewer}
+                    title="Explore files and changes"
+                    aria-label="Explore files and changes"
+                  >
+                    <Icon name="files" className={`${btnSize.icon}`} />
+                  </button>
+                </>
+              )}
 
-            <div className="cy-button-group-divider" />
+              <div className="cy-button-group-divider" />
 
-            {/* Settings button */}
-            <button
-              className={`control-button flex h-full self-stretch items-center justify-center ${btnSize.iconButton} rounded-none border-0 transition-colors ${
-                globalSettingsOpen ? "cy-contrast-active " : ""
-              }${
-                globalSettingsOpen
-                  ? "bg-btn-bg text-btn-fg hover:bg-btn-hover"
-                  : "bg-btn-secondary-bg text-btn-secondary-fg hover:bg-btn-secondary-hover"
-              }`}
-              onClick={toggleGlobalSettings}
-              title="Global Settings"
-              aria-label="Open global settings"
-              aria-pressed={globalSettingsOpen}
-            >
-              <Icon name="settings-gear" className={`${btnSize.icon}`} />
-            </button>
-          </div>
+              {/* Settings button */}
+              <button
+                className={`control-button flex h-full self-stretch items-center justify-center ${btnSize.iconButton} rounded-none border-0 transition-colors ${
+                  globalSettingsOpen ? "cy-contrast-active " : ""
+                }${
+                  globalSettingsOpen
+                    ? "bg-btn-bg text-btn-fg hover:bg-btn-hover"
+                    : "bg-btn-secondary-bg text-btn-secondary-fg hover:bg-btn-secondary-hover"
+                }`}
+                onClick={toggleGlobalSettings}
+                title="Global Settings"
+                aria-label="Open global settings"
+                aria-pressed={globalSettingsOpen}
+              >
+                <Icon name="settings-gear" className={`${btnSize.icon}`} />
+              </button>
+            </div>
+          )}
         </div>
       </header>
       <HeaderStatusBanner
@@ -865,4 +407,10 @@ export const Header: React.FC<{
       />
     </>
   );
+};
+
+/** The dry-run modal, mounted while a preview scope is set. */
+const DryRunPreview: React.FC = () => {
+  const dryRunScope = useExecutionPreviewStore((state) => state.scope);
+  return dryRunScope ? <DryRunModal scope={dryRunScope} /> : null;
 };
