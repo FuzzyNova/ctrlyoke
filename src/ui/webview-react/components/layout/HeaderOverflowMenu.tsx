@@ -33,6 +33,13 @@ interface HeaderOverflowMenuProps {
 /** Gap between the trigger and the popup, and the popup and the screen edge. */
 const POPUP_GAP_PX = 4;
 
+/** Unmounts just after the 220ms exit transition (WorkflowSwitcher's timing). */
+const UNMOUNT_FALLBACK_MS = 320;
+/** Slack so the clip does not cut off the popup's shadow once revealed. */
+const SHADOW_BLEED_PX = 16;
+const CLIP_REVEALED = `inset(0 -${SHADOW_BLEED_PX}px -${SHADOW_BLEED_PX}px -${SHADOW_BLEED_PX}px)`;
+const CLIP_HIDDEN = `inset(0 -${SHADOW_BLEED_PX}px 100% -${SHADOW_BLEED_PX}px)`;
+
 interface MenuRowProps {
   icon: string;
   label: string;
@@ -85,7 +92,13 @@ export const HeaderOverflowMenu: React.FC<HeaderOverflowMenuProps> = ({
   actionControls,
   btnSize,
 }) => {
+  // `isOpen` is the logical state (trigger, Escape, outside click). The popup
+  // stays mounted through the exit transition, so `isMounted` outlives it and
+  // `isRevealed` drives the slide: hidden first, revealed once positioned.
   const [isOpen, setIsOpen] = useState(false);
+  const [isMounted, setIsMounted] = useState(false);
+  const [isRevealed, setIsRevealed] = useState(false);
+  const unmountTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [popupPos, setPopupPos] = useState<PopupPosition | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popupRef = useRef<HTMLDivElement>(null);
@@ -126,12 +139,42 @@ export const HeaderOverflowMenu: React.FC<HeaderOverflowMenuProps> = ({
   }, []);
 
   useLayoutEffect(() => {
-    if (!isOpen) {
-      setPopupPos(null);
+    if (isOpen) positionPopup();
+  }, [isOpen, positionPopup]);
+
+  useEffect(() => {
+    if (unmountTimerRef.current) {
+      clearTimeout(unmountTimerRef.current);
+      unmountTimerRef.current = null;
+    }
+    if (isOpen) {
+      setIsMounted(true);
       return;
     }
-    positionPopup();
-  }, [isOpen, positionPopup]);
+    setIsRevealed(false);
+    unmountTimerRef.current = setTimeout(() => {
+      unmountTimerRef.current = null;
+      setIsMounted(false);
+      setPopupPos(null);
+    }, UNMOUNT_FALLBACK_MS);
+    return () => {
+      if (unmountTimerRef.current) clearTimeout(unmountTimerRef.current);
+    };
+  }, [isOpen]);
+
+  // Wait two frames so the hidden state is painted before revealing; otherwise
+  // the browser coalesces both styles and the menu pops in without sliding.
+  useEffect(() => {
+    if (!isOpen || !isMounted || !popupPos) return;
+    let inner = 0;
+    const outer = window.requestAnimationFrame(() => {
+      inner = window.requestAnimationFrame(() => setIsRevealed(true));
+    });
+    return () => {
+      window.cancelAnimationFrame(outer);
+      window.cancelAnimationFrame(inner);
+    };
+  }, [isOpen, isMounted, popupPos]);
 
   // The first position is computed before the popup exists to be measured.
   useLayoutEffect(() => {
@@ -193,11 +236,16 @@ export const HeaderOverflowMenu: React.FC<HeaderOverflowMenuProps> = ({
       <DropdownPortal
         ref={popupRef}
         id={popupId}
-        isOpen={isOpen}
+        isOpen={isMounted}
         popupPos={popupPos}
         role="dialog"
         ariaLabel="More actions"
-        className="overflow-y-auto py-1"
+        className={`overflow-y-auto py-1 transition-[opacity,clip-path] ${
+          isRevealed
+            ? "duration-250 ease-out opacity-100"
+            : "duration-220 ease-in opacity-0 pointer-events-none"
+        }`}
+        style={{ clipPath: isRevealed ? CLIP_REVEALED : CLIP_HIDDEN }}
       >
         <div className="flex items-center gap-2 px-2 pb-1.5 pt-0.5">
           {actionControls}

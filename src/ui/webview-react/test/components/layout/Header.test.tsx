@@ -4,6 +4,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -1770,7 +1771,7 @@ describe("Header narrow layout", () => {
     ]);
   });
 
-  it("stays open for Save/Undo/Redo and closes when a view row opens its view", () => {
+  it("stays open for Save/Undo/Redo and closes when a view row opens its view", async () => {
     render(<Header />);
     const trigger = screen.getByRole("button", { name: "More actions" });
     fireEvent.click(trigger);
@@ -1784,9 +1785,12 @@ describe("Header narrow layout", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Search history" }));
     expect(useUiStore.getState().isHistorySearchOpen).toBe(true);
-    expect(
-      screen.queryByRole("dialog", { name: "More actions" })
-    ).not.toBeInTheDocument();
+    // The menu slides up before it unmounts.
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "More actions" })
+      ).not.toBeInTheDocument()
+    );
 
     // The row shows the open view, as the wide header's pressed button does.
     fireEvent.click(trigger);
@@ -1795,16 +1799,19 @@ describe("Header narrow layout", () => {
     ).toHaveAttribute("aria-pressed", "true");
   });
 
-  it("closes on Escape and returns focus to the ⋮ button", () => {
+  it("closes on Escape and returns focus to the ⋮ button", async () => {
     render(<Header />);
     const trigger = screen.getByRole("button", { name: "More actions" });
     fireEvent.click(trigger);
 
     fireEvent.keyDown(document, { key: "Escape" });
 
-    expect(
-      screen.queryByRole("dialog", { name: "More actions" })
-    ).not.toBeInTheDocument();
+    // The menu slides up before it unmounts.
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "More actions" })
+      ).not.toBeInTheDocument()
+    );
     expect(trigger).toHaveFocus();
   });
 });

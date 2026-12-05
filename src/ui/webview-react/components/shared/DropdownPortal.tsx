@@ -1,5 +1,5 @@
 import { forwardRef } from "react";
-import type { AriaRole, ReactNode } from "react";
+import type { AriaRole, CSSProperties, ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { PopupPosition } from "@utils/dropdownUtils";
 
@@ -13,6 +13,8 @@ interface DropdownPortalProps {
   ariaLabel?: string;
   /** Additional classes appended to the portal container. */
   className?: string;
+  /** Extra inline styles, merged after the computed position. */
+  style?: CSSProperties;
 }
 
 /**
@@ -28,7 +30,10 @@ interface DropdownPortalProps {
  * Forward-ref so callers can attach a popupRef for outside-click detection.
  */
 export const DropdownPortal = forwardRef<HTMLDivElement, DropdownPortalProps>(
-  ({ isOpen, popupPos, children, id, role, ariaLabel, className }, ref) => {
+  (
+    { isOpen, popupPos, children, id, role, ariaLabel, className, style },
+    ref
+  ) => {
     if (!isOpen || !popupPos) return null;
 
     return createPortal(
@@ -46,6 +51,7 @@ export const DropdownPortal = forwardRef<HTMLDivElement, DropdownPortalProps>(
           minWidth: popupPos.minWidth,
           maxWidth: popupPos.maxWidth,
           maxHeight: popupPos.maxHeight,
+          ...style,
         }}
       >
         {children}
