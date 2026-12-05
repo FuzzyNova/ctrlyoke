@@ -110,6 +110,21 @@ Hover doesn't exist on touch. Options:
 Recommend (b) for field labels. Dropdown rows on touch can keep the visible truncated
 description and have no tooltip, which is today's behaviour, since mobile browsers ignore `title`.
 
+**Long-press shows the tooltip (proposed 2026-12-04).** On touch, holding a button for the long-press
+delay opens its tooltip, and the tooltip stays open for as long as the finger is held; lifting or
+moving into a scroll closes it. Nothing appears on a quick tap, so there's no flash on first
+touch. Skip elements that already act on long-press (dropdown rows and the other `useLongPress`
+callers that open a menu). Lifting the finger after the tooltip has shown should probably not
+also activate the button, so a long press is a safe way to ask "what is this?".
+
+This replaces an earlier attempt, the touch press preview: a document-level listener that showed a
+2x copy of the pressed button above the finger as soon as it touched, like a phone keyboard's key
+pop-up. It was dropped because the copy was too big, appeared instantly and looked glitchy, and was
+no longer needed once the touch buttons got bigger. It was committed in `f62cbc904` and reverted
+in the next commit; its pointer handling (primary touch only, hide after 10px of movement, hide at
+the long-press delay, skip disabled and large controls, `data-cy-press-preview="off"` opt-out,
+placing beside header-row buttons) is a useful starting point for the long-press trigger.
+
 ## 3. Migration order
 
 1. Add `TooltipContent`, `TooltipLayer` and `useTooltip`, with tests (open and close timing,

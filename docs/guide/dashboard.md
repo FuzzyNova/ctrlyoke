@@ -35,10 +35,6 @@ window: **Save workflow**, **Undo**, **Redo**, **Back** and **Forward** in a row
 at the top (the menu stays open while you tap them), then **Search history**,
 **Explore files and changes** (browser dashboard only) and **Global settings**.
 
-On a touchscreen, pressing one of the small buttons shows an enlarged copy of
-it above your finger, with its name underneath. Buttons act when you lift your
-finger, so if it's the wrong one, slide off before letting go.
-
 ### The header
 
 From left to right:

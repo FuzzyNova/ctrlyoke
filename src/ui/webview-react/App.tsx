@@ -17,7 +17,6 @@ import { useTerminalScreenReaderModeSync } from "@hooks/useTerminalScreenReaderM
 import { useRunViewLoadWatchdog } from "@hooks/useRunViewLoadWatchdog";
 import { useDuplicateWorkflowWatchdog } from "@hooks/useDuplicateWorkflowWatchdog";
 import { useExclusiveAppViews } from "@hooks/useExclusiveAppViews";
-import { useTouchPressPreview } from "@hooks/useTouchPressPreview";
 import {
   useVsCodeApi,
   isStandalone,
@@ -443,7 +442,6 @@ function App() {
   useRunViewLoadWatchdog();
   useDuplicateWorkflowWatchdog();
   useExclusiveAppViews();
-  useTouchPressPreview();
 
   // Sample the panel's memory into the session log (see memorySampler).
   useEffect(() => startPanelMemorySampler(), []);
