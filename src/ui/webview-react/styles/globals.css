@@ -1267,7 +1267,8 @@ body.vscode-high-contrast-light {
    44px = Apple HIG / Material Design recommended minimum.
    The editor footer (EditorFooter) grows with it on touchscreens: its row
    height is --cy-editor-footer-height, and `.editor-footer` below gives each
-   of its buttons the touch-target height. The terminal key bar
+   of its buttons --cy-editor-footer-button-height (4px under the touch
+   target, so the footer is 4px shorter than the header). The terminal key bar
    (TerminalControlBar) uses the same height through `pointer-coarse:`.
    The Output and Editor section headers (`.cy-section-header`) hold
    secondary actions, so they grow less: their buttons
@@ -1282,6 +1283,7 @@ body.vscode-high-contrast-light {
   --cy-touch-target: 30px;
   --cy-touch-target-min-width: 30px;
   --cy-footer-nav-button-height: var(--cy-touch-target);
+  --cy-editor-footer-button-height: var(--cy-touch-target);
   --cy-editor-footer-height: 2.5rem;
   --cy-section-header-height: 30px;
   --cy-section-header-button: 24px;
@@ -1291,7 +1293,10 @@ body.vscode-high-contrast-light {
   :root {
     --cy-touch-target: 40px;
     --cy-footer-nav-button-height: calc(var(--cy-touch-target) - 8px);
-    --cy-editor-footer-height: calc(var(--cy-touch-target) + 8px);
+    --cy-editor-footer-button-height: calc(var(--cy-touch-target) - 4px);
+    --cy-editor-footer-height: calc(
+      var(--cy-editor-footer-button-height) + 8px
+    );
     --cy-section-header-height: 38px;
     --cy-section-header-button: 32px;
   }
@@ -2017,7 +2022,7 @@ button .cy-lucide-icon {
   @media (pointer: coarse) {
     .editor-footer button:not(.cy-button-group button),
     .editor-footer .cy-button-group {
-      min-height: var(--cy-touch-target);
+      min-height: var(--cy-editor-footer-button-height);
     }
   }
 

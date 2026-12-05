@@ -1821,7 +1821,7 @@ export const WorkflowSwitcher: React.FC<WorkflowSwitcherProps> = ({
           onChange={(e) => setEditValue(e.target.value)}
           onKeyDown={handleKeyDown}
           onBlur={saveEdit}
-          className="workflow-name-edit-input w-full px-2 py-1 text-sm font-semibold bg-input-bg text-input-fg border border-focus-border rounded-sm outline-hidden"
+          className={`workflow-name-edit-input w-full ${wfStatusSize.editInput} text-sm font-semibold bg-input-bg text-input-fg border border-focus-border rounded-sm outline-hidden`}
           style={{
             boxShadow: "0 0 0 1px var(--vscode-focusBorder)",
           }}

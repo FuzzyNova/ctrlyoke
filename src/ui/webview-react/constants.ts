@@ -348,6 +348,7 @@ export const WORKFLOW_STATUS_BUTTON_SIZES = {
     mainButton: "px-3 py-1",
     triggerButton: "px-2 py-1",
     separatorPy: "py-1",
+    editInput: "px-2 py-1",
   },
   /** Mobile / touch: height controlled by --cy-touch-target in globals.css */
   touch: {
@@ -355,5 +356,6 @@ export const WORKFLOW_STATUS_BUTTON_SIZES = {
     mainButton: "h-full px-3",
     triggerButton: "h-full px-3",
     separatorPy: "h-full py-0",
+    editInput: "h-(--cy-touch-target) px-2",
   },
 } as const;
