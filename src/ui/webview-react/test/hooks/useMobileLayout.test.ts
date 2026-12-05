@@ -79,6 +79,7 @@ describe("useMobileLayout — keyboard-aware editor collapse", () => {
         uiLayoutReady: true,
         outputCollapsed: useUiStore.getState().outputCollapsed,
         editorCollapsed: useUiStore.getState().editorCollapsed,
+        panelCollapsedPx: 30,
         ...overrides,
       })
     );

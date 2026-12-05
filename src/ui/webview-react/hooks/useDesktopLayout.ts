@@ -25,11 +25,7 @@ import {
   BOTH_SIDEBARS_MIN_WIDTH_PX,
   buildSidebarLayout,
 } from "@utils/sidebarLayout";
-import {
-  PANEL_COLLAPSED_SIZE_DEFAULT_PX,
-  PANEL_MIN_SIZE_CENTER,
-  PANEL_MIN_SIZE_EDITOR_PX,
-} from "../constants";
+import { PANEL_MIN_SIZE_CENTER, PANEL_MIN_SIZE_EDITOR_PX } from "../constants";
 import { getErrorMessage } from "@root/utils/ErrorUtils";
 
 interface DesktopLayoutParams {
@@ -39,6 +35,8 @@ interface DesktopLayoutParams {
   promptsCollapsed: boolean;
   outputCollapsed: boolean;
   editorCollapsed: boolean;
+  /** Height of a collapsed Output or Editor panel (usePanelCollapsedSizePx). */
+  panelCollapsedPx: number;
 }
 
 /**
@@ -53,6 +51,7 @@ export function useDesktopLayout({
   promptsCollapsed,
   outputCollapsed,
   editorCollapsed,
+  panelCollapsedPx,
 }: DesktopLayoutParams) {
   // Panel imperative refs for JSX panelRef / groupRef props
   const settingsRef = useRef<PanelImperativeHandle>(null);
@@ -101,7 +100,8 @@ export function useDesktopLayout({
   const { output: initOutput, editor: initEditor } = centerPanelMountDefaults(
     outputCollapsed,
     editorCollapsed,
-    lastDesktopSizes.current.editor
+    lastDesktopSizes.current.editor,
+    panelCollapsedPx
   );
   const mountDefaultOutput = useRef<string | undefined>(initOutput);
   const mountDefaultEditor = useRef<string | undefined>(initEditor);
@@ -331,12 +331,12 @@ export function useDesktopLayout({
     }
 
     const totalPx = getVerticalGroupTotalPx();
-    if (totalPx <= PANEL_COLLAPSED_SIZE_DEFAULT_PX) {
+    if (totalPx <= panelCollapsedPx) {
       return false;
     }
 
     const collapsedPct = Number(
-      ((PANEL_COLLAPSED_SIZE_DEFAULT_PX / totalPx) * 100).toFixed(3)
+      ((panelCollapsedPx / totalPx) * 100).toFixed(3)
     );
     if (!(collapsedPct > 0 && collapsedPct < 100)) {
       return false;

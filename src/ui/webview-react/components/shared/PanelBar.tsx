@@ -42,7 +42,7 @@ export const PanelBar: React.FC<PanelBarProps> = ({
   return (
     <button
       type="button"
-      className="flex h-[30px] w-full appearance-none flex-row items-center gap-1 border-0 border-b border-panel-border bg-sidebar-bg px-2 text-left text-description-fg transition-colors hover:text-foreground"
+      className="cy-panel-bar"
       onClick={onClick}
       aria-label={`Expand ${title}`}
     >

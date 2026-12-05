@@ -1271,11 +1271,17 @@ body.vscode-high-contrast-light {
    (TerminalControlBar) uses the same height through `pointer-coarse:`.
    The Output and Editor section headers (`.cy-section-header`) hold
    secondary actions, so they grow less: their buttons
-   (`.cy-section-header-btn`) stay below the primary touch target.
+   (`.cy-section-header-btn`) stay below the primary touch target. A
+   collapsed Output or Editor panel is exactly its header row, so the panel
+   layout reads --cy-section-header-height (hooks/usePanelCollapsedSize.ts).
+   The narrow layout's bottom bar (MobileFooterNav) uses
+   --cy-footer-nav-button-height: its buttons are wide, so on touchscreens
+   they can be a little shorter than the header's.
    ============================================================================ */
 :root {
   --cy-touch-target: 30px;
   --cy-touch-target-min-width: 30px;
+  --cy-footer-nav-button-height: var(--cy-touch-target);
   --cy-editor-footer-height: 2.5rem;
   --cy-section-header-height: 30px;
   --cy-section-header-button: 24px;
@@ -1284,8 +1290,9 @@ body.vscode-high-contrast-light {
 @media (pointer: coarse) {
   :root {
     --cy-touch-target: 40px;
+    --cy-footer-nav-button-height: calc(var(--cy-touch-target) - 4px);
     --cy-editor-footer-height: calc(var(--cy-touch-target) + 8px);
-    --cy-section-header-height: 40px;
+    --cy-section-header-height: 38px;
     --cy-section-header-button: 32px;
   }
 }
@@ -1674,6 +1681,17 @@ button .cy-lucide-icon {
   .cy-section-header {
     @apply flex shrink-0 items-center gap-1 h-(--cy-section-header-height)
            pl-2 pr-1 border-b border-panel-border bg-sidebar-bg;
+  }
+
+  /* The bar a collapsed Output or Editor panel shows in place of its section
+     header (OutputSection's collapsed header, PanelBar). It is the header's
+     height because the collapsed panel is exactly that tall
+     (hooks/usePanelCollapsedSize.ts). */
+  .cy-panel-bar {
+    @apply flex shrink-0 w-full appearance-none flex-row items-center gap-1
+           h-(--cy-section-header-height) border-0 border-b border-panel-border
+           bg-sidebar-bg px-2 text-left text-description-fg transition-colors
+           hover:text-foreground;
   }
 
   /* Size for a button in a section header; pair with `.icon-btn` for the

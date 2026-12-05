@@ -24,8 +24,11 @@ export const WORKFLOW_SCHEDULE_FILTER_OPTIONS = [
   },
 ];
 
-/** Collapsed panel size - fixed height/width bar when panel is minimized */
-export const PANEL_COLLAPSED_SIZE_DEFAULT = "30px";
+/**
+ * Collapsed Output/Editor panel height when `--cy-section-header-height` can't
+ * be read (no stylesheet, as in unit tests). The live value comes from
+ * usePanelCollapsedSizePx.
+ */
 export const PANEL_COLLAPSED_SIZE_DEFAULT_PX = 30;
 
 /** Alternative collapsed size for prompts/settings panels (desktop) */
@@ -130,6 +133,22 @@ export const HEADER_BUTTON_SIZES = {
       "h-full min-w-[calc(var(--cy-touch-target-min-width)-2px)] px-2 text-sm",
     icon: "codicon-lg",
     mobileToggleButton: "h-(--cy-touch-target)",
+    separatorPy: "h-full py-0",
+  },
+  /**
+   * The narrow layout's bottom bar (MobileFooterNav): the touch sizes at
+   * --cy-footer-nav-button-height, a little shorter on touchscreens since its
+   * buttons are wide.
+   */
+  footerNav: {
+    iconButton:
+      "h-(--cy-footer-nav-button-height) min-w-(--cy-touch-target-min-width) px-2 text-sm",
+    groupContainer: "h-(--cy-footer-nav-button-height)",
+    splitButtonMain: "h-full px-2 sm:px-3 text-sm",
+    splitButtonDropdown:
+      "h-full min-w-[calc(var(--cy-touch-target-min-width)-2px)] px-2 text-sm",
+    icon: "codicon-lg",
+    mobileToggleButton: "h-(--cy-footer-nav-button-height)",
     separatorPy: "h-full py-0",
   },
 } as const;

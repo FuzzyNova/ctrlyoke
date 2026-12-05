@@ -24,6 +24,8 @@ interface MobileLayoutParams {
   uiLayoutReady: boolean;
   outputCollapsed: boolean;
   editorCollapsed: boolean;
+  /** Height of a collapsed Output or Editor panel (usePanelCollapsedSizePx). */
+  panelCollapsedPx: number;
 }
 
 /**
@@ -36,6 +38,7 @@ export function useMobileLayout({
   uiLayoutReady,
   outputCollapsed,
   editorCollapsed,
+  panelCollapsedPx,
 }: MobileLayoutParams) {
   // Mobile panel refs for JSX panelRef / groupRef props
   const mobileOutputRef = useRef<PanelImperativeHandle>(null);
@@ -51,7 +54,7 @@ export function useMobileLayout({
   });
 
   // Stable mount defaults for each center panel.
-  // Collapsed panels mount at "30px"; the open sibling gets undefined (flexGrow:1)
+  // Collapsed panels mount at panelCollapsedPx; the open sibling gets undefined (flexGrow:1)
   // so ne(group) measures the real container height and collapsedSize% is correct.
   const mobileMountDefaults = useRef<{
     output: string | undefined;
@@ -60,7 +63,8 @@ export function useMobileLayout({
     centerPanelMountDefaults(
       outputCollapsed,
       editorCollapsed,
-      lastMobileSizes.current.editor
+      lastMobileSizes.current.editor,
+      panelCollapsedPx
     )
   );
 

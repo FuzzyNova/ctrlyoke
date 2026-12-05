@@ -25,6 +25,7 @@ describe("useDesktopLayout — vertical remount sync vs. mobile transitions", ()
           promptsCollapsed: false,
           outputCollapsed: false,
           editorCollapsed: true,
+          panelCollapsedPx: 30,
           ...props,
         }),
       { initialProps: overrides }

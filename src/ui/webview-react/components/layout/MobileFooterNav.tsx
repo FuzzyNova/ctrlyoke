@@ -11,7 +11,7 @@ interface MobileFooterNavProps {
   onToggleMobileWorkflowProps: () => void;
 }
 
-const btnSize = HEADER_BUTTON_SIZES.touch;
+const btnSize = HEADER_BUTTON_SIZES.footerNav;
 
 /** Edge-anchored drawer pull: flat against the screen edge, rounded inward. */
 const pullClass = (open: boolean, edge: "left" | "right"): string =>

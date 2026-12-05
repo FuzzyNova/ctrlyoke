@@ -33,6 +33,7 @@ import {
   clearNotificationBadgeCount,
 } from "@utils/browserNotifications";
 import { centerPanelMountDefaults } from "@utils/panelSync";
+import { usePanelCollapsedSizePx } from "@hooks/usePanelCollapsedSize";
 import {
   animateEditorHeightPx,
   applyEditorHeightPx,
@@ -54,7 +55,6 @@ import { MESSAGE_TYPES } from "@/types/messages";
 // uiStore uses vscode.getState()/setState() as its persist storage (see
 // uiStore.ts) and is rehydrated from main.tsx before App mounts.
 import {
-  PANEL_COLLAPSED_SIZE_DEFAULT,
   PANEL_COLLAPSED_SIZE_SIDEBAR,
   PANEL_MIN_SIZE_CENTER,
   PANEL_MIN_SIZE_EDITOR,
@@ -152,6 +152,10 @@ function App() {
     (s) => s.closeMobileWorkflowProps
   );
 
+  // A collapsed Output or Editor panel is exactly its header row.
+  const panelCollapsedPx = usePanelCollapsedSizePx();
+  const panelCollapsedSize = `${panelCollapsedPx}px`;
+
   const desktop = useDesktopLayout({
     isMobile,
     uiLayoutReady,
@@ -159,6 +163,7 @@ function App() {
     promptsCollapsed,
     outputCollapsed,
     editorCollapsed,
+    panelCollapsedPx,
   });
 
   const mobile = useMobileLayout({
@@ -166,6 +171,7 @@ function App() {
     uiLayoutReady,
     outputCollapsed,
     editorCollapsed,
+    panelCollapsedPx,
   });
 
   // ── Editor expansion refs ──────────────────────────────────────────────────────────
@@ -513,7 +519,8 @@ function App() {
       const { output, editor } = centerPanelMountDefaults(
         outputCollapsed,
         editorCollapsed,
-        mobile.lastMobileSizes.current.editor
+        mobile.lastMobileSizes.current.editor,
+        panelCollapsedPx
       );
       mobile.mobileMountDefaults.current.output = output;
       mobile.mobileMountDefaults.current.editor = editor;
@@ -539,7 +546,8 @@ function App() {
         const { output, editor } = centerPanelMountDefaults(
           outputCollapsed,
           editorCollapsed,
-          desktop.lastDesktopSizes.current.editor
+          desktop.lastDesktopSizes.current.editor,
+          panelCollapsedPx
         );
         desktop.mountDefaultOutput.current = output;
         desktop.mountDefaultEditor.current = editor;
@@ -567,7 +575,8 @@ function App() {
       const { output, editor } = centerPanelMountDefaults(
         outputCollapsed,
         editorCollapsed,
-        desktop.lastDesktopSizes.current.editor
+        desktop.lastDesktopSizes.current.editor,
+        panelCollapsedPx
       );
       desktop.mountDefaultOutput.current = output;
       desktop.mountDefaultEditor.current = editor;
@@ -590,7 +599,8 @@ function App() {
       const { output, editor } = centerPanelMountDefaults(
         outputCollapsed,
         editorCollapsed,
-        mobile.lastMobileSizes.current.editor
+        mobile.lastMobileSizes.current.editor,
+        panelCollapsedPx
       );
       mobile.mobileMountDefaults.current.output = output;
       mobile.mobileMountDefaults.current.editor = editor;
@@ -652,7 +662,7 @@ function App() {
                   panelRef={mobile.mobileOutputRef}
                   defaultSize={mobile.mobileMountDefaults.current.output}
                   collapsible
-                  collapsedSize={PANEL_COLLAPSED_SIZE_DEFAULT}
+                  collapsedSize={panelCollapsedSize}
                   minSize={PANEL_MIN_SIZE_CENTER}
                   id={CENTER_PANEL_IDS.mobile.output}
                   onResize={() => {
@@ -753,7 +763,7 @@ function App() {
                   defaultSize={mobile.mobileMountDefaults.current.editor}
                   groupResizeBehavior="preserve-pixel-size"
                   collapsible
-                  collapsedSize={PANEL_COLLAPSED_SIZE_DEFAULT}
+                  collapsedSize={panelCollapsedSize}
                   minSize={PANEL_MIN_SIZE_EDITOR}
                   id={CENTER_PANEL_IDS.mobile.editor}
                   onResize={() => {
@@ -957,7 +967,7 @@ function App() {
                   panelRef={desktop.outputRef}
                   defaultSize={desktop.mountDefaultOutput.current}
                   collapsible
-                  collapsedSize={PANEL_COLLAPSED_SIZE_DEFAULT}
+                  collapsedSize={panelCollapsedSize}
                   minSize={PANEL_MIN_SIZE_CENTER}
                   id={CENTER_PANEL_IDS.desktop.output}
                   onResize={() => {
@@ -1008,7 +1018,7 @@ function App() {
                   defaultSize={desktop.mountDefaultEditor.current}
                   groupResizeBehavior="preserve-pixel-size"
                   collapsible
-                  collapsedSize={PANEL_COLLAPSED_SIZE_DEFAULT}
+                  collapsedSize={panelCollapsedSize}
                   minSize={PANEL_MIN_SIZE_EDITOR}
                   id={CENTER_PANEL_IDS.desktop.editor}
                   onResize={() => {
