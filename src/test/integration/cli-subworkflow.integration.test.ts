@@ -1095,6 +1095,28 @@ suite("CLI sub-workflow runs", () => {
     assert.strictEqual(JSON.parse(shown.stdout).steps.length, 1);
     assert.ok(!shown.stdout.includes("resolvedWorkflow"), shown.stdout);
     assert.ok(!shown.stdout.includes("PRIVATE-SNAPSHOT-BODY"), shown.stdout);
+    for (const extra of [[], ["--summary"], ["--events"]]) {
+      const full = await runCli(
+        [
+          "history",
+          "show",
+          "--workflow",
+          result.workflowKey,
+          "--run",
+          result.runRef,
+          "--json",
+          ...extra,
+          "-d",
+          root,
+        ],
+        root,
+        env
+      );
+      assert.strictEqual(full.code, 0, full.stderr + full.stdout);
+      // `resolvedWorkflowPath` is a legitimate field; only the snapshot key is barred.
+      assert.ok(!full.stdout.includes('"resolvedWorkflow"'), full.stdout);
+      assert.ok(!full.stdout.includes("PRIVATE-SNAPSHOT-BODY"), full.stdout);
+    }
   });
 
   test("--var overrides a file child's own vars, nested children too, and inline children inherit it (D11)", async function () {

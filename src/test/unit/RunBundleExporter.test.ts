@@ -370,6 +370,58 @@ suite("RunBundleExporter secrets", () => {
     );
   });
 
+  test("a continuable run keeps a file child's recorded copy in its runtime with a portable sourcePath", async () => {
+    const sourcePath = path.join(workspace, "child.ctrlyoke.json");
+    const { workflowKey, runRef } = await createRun({
+      state: EXECUTION_STATES.STOPPED,
+      currentIndex: 0,
+      steps: [
+        {
+          type: "workflow",
+          workflow: sourcePath,
+          resolvedWorkflow: {
+            definition: { steps: [{ prompt: "RECORDED-COPY-BODY" }] },
+            sourcePath,
+            sourceHash: "a".repeat(64),
+            loadedAt: 1,
+          },
+          _runtime: { stepId: "p1" },
+        },
+        { prompt: "next" },
+      ],
+    });
+    const exported = await exportRunBundle({
+      stateRoot: workspace,
+      workspaceRoot: workspace,
+      workflowKey,
+      runRef,
+      bundleDir: path.join(root, "file-child.ctrlyokerun"),
+      exportedByVersion: "test",
+      homeDir: root,
+    });
+    assert.strictEqual(exported.continuable, true);
+    const runtimeText = await fs.readFile(
+      path.join(exported.bundleDir, RUN_BUNDLE_FILES.RUNTIME),
+      "utf8"
+    );
+    assert.ok(!runtimeText.includes(workspace), "no absolute workspace path");
+    const runtime = JSON.parse(runtimeText) as WorkingFile;
+    const step = runtime.steps![0] as unknown as {
+      resolvedWorkflow: {
+        definition: { steps: Array<{ prompt: string }> };
+        sourcePath: string;
+      };
+    };
+    assert.strictEqual(
+      step.resolvedWorkflow.definition.steps[0].prompt,
+      "RECORDED-COPY-BODY"
+    );
+    assert.ok(!path.isAbsolute(step.resolvedWorkflow.sourcePath));
+    assert.ok(step.resolvedWorkflow.sourcePath.endsWith("child.ctrlyoke.json"));
+    const loaded = await readRunBundle(exported.bundleDir, workspace);
+    assert.ok(loaded.runtime);
+  });
+
   test("exports a failed terminal step as the next continuation step", async () => {
     const run = await createRun({
       state: EXECUTION_STATES.ERROR,

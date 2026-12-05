@@ -15,6 +15,7 @@ import { ensureMcpStorageInitialized } from "../helpers/mcpStorage";
 import { writeTrustedRunFile } from "../helpers/trustedRunFile";
 import {
   assertNoDerivedCopy,
+  fileWrapperStep,
   inlineWrapperStep,
   writeJoinedChildRunFixture,
   writeRootRunFixture,
@@ -560,6 +561,127 @@ suite("CtrlYokeMCPServer relocated child runs", () => {
         .length,
       3
     );
+  });
+
+  /** Root `p1` + file wrapper `p2` (joined child `p2#1`) whose body lives in `resolvedWorkflow`. */
+  async function createJoinedFileTree() {
+    const workflowKey = "mcpc-filejoined-2026-01-01T00-00-00" as WorkflowKey;
+    const runRef = "run-2026-01-01T00-00-00-000Z" as RunRef;
+    const sourcePath = path.join(workspaceRoot, "source-child.ctrlyoke.json");
+    const wrapper = fileWrapperStep(
+      "p2",
+      [
+        { stepId: "c1", prompt: "file one" },
+        { stepId: "c2", prompt: "file two" },
+      ],
+      sourcePath
+    );
+    wrapper._runtime = { ...wrapper._runtime, startedAt: 1 };
+    await writeRootRunFixture({
+      stateRoot: workspaceRoot,
+      workflowKey,
+      runRef,
+      steps: [promptStep("root prompt", "p1"), wrapper],
+      state: EXECUTION_STATES.RUNNING,
+    });
+    const written = await writeJoinedChildRunFixture({
+      stateRoot: workspaceRoot,
+      workflowKey,
+      runRef,
+      child: [{ segment: childSegmentOfInlineSegment("p2"), attempt: 1 }],
+      wrapper,
+      state: EXECUTION_STATES.RUNNING,
+      currentIndex: 1,
+    });
+    const rootFilePath = WorkflowPaths.runFilePath(
+      workspaceRoot,
+      workflowKey,
+      runRef
+    );
+    const snapshotPrompts = async () =>
+      (
+        (JSON.parse(await fs.readFile(rootFilePath, "utf8")) as WorkingFile)
+          .steps![1] as {
+          resolvedWorkflow: {
+            definition: { steps: Array<{ prompt: string }> };
+          };
+        }
+      ).resolvedWorkflow.definition.steps.map((step) => step.prompt);
+    return {
+      workflowKey,
+      runRef,
+      statePath: written.statePath,
+      rootFilePath,
+      sourcePath,
+      snapshotPrompts,
+    };
+  }
+
+  test("an agent inside a file child mutates its steps in the root's recorded copy, never the source file", async () => {
+    const tree = await createJoinedFileTree();
+    process.env.CTRLYOKE_WORKING_FILE = tree.statePath;
+    const server = newServer();
+
+    const appended = responseJson(
+      await server.invokeTool("append_step", {
+        steps: [{ prompt: "file three" }, { prompt: "file four" }],
+        position: "end",
+      })
+    );
+    assert.strictEqual(appended.success, true);
+    assert.strictEqual(appended.child, "p2#1");
+    assert.strictEqual(
+      responseJson(
+        await server.invokeTool("edit_step", {
+          index: 2,
+          updates: { prompt: "file three, edited" },
+        })
+      ).success,
+      true
+    );
+    assert.strictEqual(
+      responseJson(
+        await server.invokeTool("reorder_steps", { indices: [3, 2] })
+      ).success,
+      true
+    );
+    assert.strictEqual(
+      responseJson(await server.invokeTool("remove_step", { index: 2 }))
+        .success,
+      true
+    );
+    assert.deepStrictEqual(await tree.snapshotPrompts(), [
+      "file one",
+      "file two",
+      "file three, edited",
+    ]);
+    await assert.rejects(() => fs.access(tree.sourcePath), { code: "ENOENT" });
+  });
+
+  test("a root agent mutates a file descendant through run.child, landing in the recorded copy", async () => {
+    const tree = await createJoinedFileTree();
+    process.env.CTRLYOKE_WORKING_FILE = tree.rootFilePath;
+    const server = newServer();
+    const run = {
+      workflowKey: tree.workflowKey,
+      runRef: tree.runRef,
+      child: "p2",
+    };
+    const appended = responseJson(
+      await server.invokeTool("append_step", {
+        run,
+        steps: [{ prompt: "from the root agent" }],
+        position: "end",
+      })
+    );
+    assert.strictEqual(appended.success, true);
+    assert.strictEqual(appended.child, "p2#1");
+    assert.deepStrictEqual(await tree.snapshotPrompts(), [
+      "file one",
+      "file two",
+      "from the root agent",
+    ]);
+    await assert.rejects(() => fs.access(tree.sourcePath), { code: "ENOENT" });
   });
 
   test("a root agent reads a joined descendant, and its status lists the child's live state", async () => {
