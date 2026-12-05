@@ -1275,6 +1275,9 @@ body.vscode-high-contrast-light {
    (`.cy-section-header-btn`) stay below the primary touch target. A
    collapsed Output or Editor panel is exactly its header row, so the panel
    layout reads --cy-section-header-height (hooks/usePanelCollapsedSize.ts).
+   The header overflow menu (HeaderOverflowMenu) is taller still: its popup
+   (`.cy-overflow-menu`) re-points --cy-touch-target at
+   --cy-overflow-menu-touch-target, so its rows and buttons are 8px taller.
    The narrow layout's bottom bar (MobileFooterNav) uses
    --cy-footer-nav-button-height: its buttons are wide, so on touchscreens
    they are 8px shorter than the header's.
@@ -1283,6 +1286,7 @@ body.vscode-high-contrast-light {
   --cy-touch-target: 30px;
   --cy-touch-target-min-width: 30px;
   --cy-footer-nav-button-height: var(--cy-touch-target);
+  --cy-overflow-menu-touch-target: var(--cy-touch-target);
   --cy-editor-footer-button-height: var(--cy-touch-target);
   --cy-editor-footer-height: 2.5rem;
   --cy-section-header-height: 30px;
@@ -1293,6 +1297,7 @@ body.vscode-high-contrast-light {
   :root {
     --cy-touch-target: 40px;
     --cy-footer-nav-button-height: calc(var(--cy-touch-target) - 8px);
+    --cy-overflow-menu-touch-target: calc(var(--cy-touch-target) + 8px);
     --cy-editor-footer-button-height: calc(var(--cy-touch-target) - 4px);
     --cy-editor-footer-height: calc(
       var(--cy-editor-footer-button-height) + 8px
@@ -1300,6 +1305,13 @@ body.vscode-high-contrast-light {
     --cy-section-header-height: 38px;
     --cy-section-header-button: 32px;
   }
+}
+
+/* The header overflow menu's rows and buttons size from --cy-touch-target, so
+   re-pointing it here grows them all together. Popups portal to document.body,
+   so this must be a class on the popup itself, not a descendant selector. */
+.cy-overflow-menu {
+  --cy-touch-target: var(--cy-overflow-menu-touch-target);
 }
 
 /* Align codicons with text in buttons */

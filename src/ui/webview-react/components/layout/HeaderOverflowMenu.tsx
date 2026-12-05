@@ -240,7 +240,7 @@ export const HeaderOverflowMenu: React.FC<HeaderOverflowMenuProps> = ({
         popupPos={popupPos}
         role="dialog"
         ariaLabel="More actions"
-        className={`overflow-y-auto py-1 transition-[opacity,clip-path] ${
+        className={`cy-overflow-menu overflow-y-auto py-1 transition-[opacity,clip-path] ${
           isRevealed
             ? "duration-250 ease-out opacity-100"
             : "duration-220 ease-in opacity-0 pointer-events-none"
