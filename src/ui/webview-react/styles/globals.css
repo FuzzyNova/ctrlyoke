@@ -1276,7 +1276,7 @@ body.vscode-high-contrast-light {
    layout reads --cy-section-header-height (hooks/usePanelCollapsedSize.ts).
    The narrow layout's bottom bar (MobileFooterNav) uses
    --cy-footer-nav-button-height: its buttons are wide, so on touchscreens
-   they can be a little shorter than the header's.
+   they are 8px shorter than the header's.
    ============================================================================ */
 :root {
   --cy-touch-target: 30px;
@@ -1290,7 +1290,7 @@ body.vscode-high-contrast-light {
 @media (pointer: coarse) {
   :root {
     --cy-touch-target: 40px;
-    --cy-footer-nav-button-height: calc(var(--cy-touch-target) - 4px);
+    --cy-footer-nav-button-height: calc(var(--cy-touch-target) - 8px);
     --cy-editor-footer-height: calc(var(--cy-touch-target) + 8px);
     --cy-section-header-height: 38px;
     --cy-section-header-button: 32px;

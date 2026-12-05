@@ -4,7 +4,9 @@ import { useIsSoftKeyboardLikelyOpen } from "@hooks/useIsSoftKeyboardLikelyOpen"
 import { useWorkflowExecutionControls } from "@hooks/useWorkflowExecutionControls";
 import { HEADER_BUTTON_SIZES } from "@/constants";
 import { WorkflowExecutionControls } from "../workflow/WorkflowExecutionControls";
+import { useElementNarrow } from "@hooks/useElementNarrow";
 import { Icon } from "../shared/Icon";
+import { EDITOR_FOOTER_SMALL_WIDTH } from "../editor/EditorFooter";
 
 interface MobileFooterNavProps {
   onToggleMobileSteps: () => void;
@@ -13,12 +15,25 @@ interface MobileFooterNavProps {
 
 const btnSize = HEADER_BUTTON_SIZES.footerNav;
 
+/**
+ * Widths (px) of the edge pull tabs. The right tab's inner edge lines up with
+ * the left edge of the editor footer's Run button above it (the left tab just
+ * matches it): the footer's 12px gutter plus the Run split button's border box.
+ * Run is its 40px main button between 1px borders, and with the chevron
+ * (shown at `EDITOR_FOOTER_SMALL_WIDTH` and wider) also a 1px divider and the
+ * 28px menu button. Re-measure if the Run button's padding or icon changes.
+ */
+const PULL_TAB_WIDTH = {
+  withoutMenu: 54,
+  withMenu: 83,
+} as const;
+
 /** Edge-anchored drawer pull: flat against the screen edge, rounded inward. */
 const pullClass = (open: boolean, edge: "left" | "right"): string =>
   `control-button flex items-center justify-center ${btnSize.mobileToggleButton} ${
     edge === "left"
-      ? "pl-3.5 pr-3 rounded-r-button border-y border-r"
-      : "pl-3 pr-3.5 rounded-l-button border-y border-l"
+      ? "rounded-r-button border-y border-r"
+      : "rounded-l-button border-y border-l"
   } border-btn-border transition-colors ${
     open
       ? "cy-contrast-active bg-btn-bg text-btn-fg"
@@ -43,9 +58,16 @@ export const MobileFooterNav: React.FC<MobileFooterNavProps> = ({
   const mobileWorkflowPropsOpen = useUiStore((s) => s.mobileWorkflowPropsOpen);
   const executionControls = useWorkflowExecutionControls();
   const keyboardOpen = useIsSoftKeyboardLikelyOpen();
+  const [footerRef, hasNoMenuRoom] = useElementNarrow(
+    EDITOR_FOOTER_SMALL_WIDTH
+  );
+  const pullWidth = {
+    width: hasNoMenuRoom ? PULL_TAB_WIDTH.withoutMenu : PULL_TAB_WIDTH.withMenu,
+  };
 
   return (
     <footer
+      ref={footerRef}
       className={`mobile-footer-nav cy-no-select grid shrink-0 grid-cols-[1fr_auto_1fr] items-center border-t-2 border-panel-border bg-sidebar-bg py-1.5 ${
         keyboardOpen ? "hidden" : ""
       }`}
@@ -55,6 +77,7 @@ export const MobileFooterNav: React.FC<MobileFooterNavProps> = ({
         <button
           type="button"
           className={pullClass(mobileStepsOpen, "left")}
+          style={pullWidth}
           onClick={onToggleMobileSteps}
           title="Steps"
           aria-label="Toggle steps panel"
@@ -67,13 +90,14 @@ export const MobileFooterNav: React.FC<MobileFooterNavProps> = ({
       <WorkflowExecutionControls
         model={executionControls}
         btnSize={btnSize}
-        buttonClassName="w-12"
+        buttonClassName="w-13"
       />
 
       <div className="flex items-center justify-end">
         <button
           type="button"
           className={pullClass(mobileWorkflowPropsOpen, "right")}
+          style={pullWidth}
           onClick={onToggleMobileWorkflowProps}
           title="Workflow Properties"
           aria-label="Toggle workflow properties"

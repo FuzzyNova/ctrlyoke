@@ -28,6 +28,13 @@ import type {
  */
 export const EDITOR_FOOTER_HEIGHT = "var(--cy-editor-footer-height)";
 
+/**
+ * Footer width (px) below which the Run split button drops its chevron.
+ * `MobileFooterNav` reads the same threshold to keep its edge buttons aligned
+ * with that button's left edge.
+ */
+export const EDITOR_FOOTER_SMALL_WIDTH = 400;
+
 interface EditorFooterProps {
   isEditMode: boolean;
   isFinalStepMode?: boolean;
@@ -133,7 +140,9 @@ export const EditorFooter: React.FC<EditorFooterProps> = ({
   const viewingInlineProjection = useIsViewingInlineProjection();
   const isInlineProjection = viewingInlineProjection;
   const [footerRef, isMediumWidth] = useElementNarrow(768);
-  const [footerRefSmall, isSmallWidth] = useElementNarrow(400);
+  const [footerRefSmall, isSmallWidth] = useElementNarrow(
+    EDITOR_FOOTER_SMALL_WIDTH
+  );
   // Must be a stable identity: an inline arrow here is a new function every
   // render, so React detaches and re-attaches it each time, which tears down
   // and rebuilds both ResizeObservers and re-measures on every render.
