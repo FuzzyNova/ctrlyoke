@@ -26,7 +26,14 @@ export function isTouchContextMenuEvent(event: MouseEvent): boolean {
 }
 
 /** Pixels the touch point must travel before cancelling the long-press timer. */
-const MOVE_THRESHOLD = 10;
+export const LONG_PRESS_MOVE_THRESHOLD_PX = 10;
+
+/**
+ * How long a touch must be held to count as a long press. Every caller uses
+ * this default, and the touch press preview (`utils/touchPressPreview.ts`)
+ * hides at the same moment so it never sits over a long-press menu.
+ */
+export const LONG_PRESS_DELAY_MS = 500;
 
 /**
  * Detects a long press (press-and-hold) on touch devices — the standard mobile
@@ -36,7 +43,7 @@ const MOVE_THRESHOLD = 10;
  * without the finger moving or lifting, `callback` is invoked with the touch
  * coordinates so the caller can open a context menu at that position.
  *
- * If the finger moves more than MOVE_THRESHOLD pixels the timer is cancelled,
+ * If the finger moves more than LONG_PRESS_MOVE_THRESHOLD_PX pixels the timer is cancelled,
  * allowing normal scroll behaviour to proceed uninterrupted.
  *
  * Pass `null` or `undefined` as `callback` to disable — the returned handlers
@@ -55,7 +62,7 @@ export function useLongPress(
     | ((x: number, y: number, opener: HTMLElement | null) => void)
     | null
     | undefined,
-  delay = 500,
+  delay = LONG_PRESS_DELAY_MS,
   requireSelf = false,
   shouldStart?: (x: number, y: number) => boolean
 ) {
@@ -99,7 +106,7 @@ export function useLongPress(
       const touch = e.touches[0];
       const dx = touch.clientX - startPosRef.current.x;
       const dy = touch.clientY - startPosRef.current.y;
-      if (Math.sqrt(dx * dx + dy * dy) > MOVE_THRESHOLD) {
+      if (Math.sqrt(dx * dx + dy * dy) > LONG_PRESS_MOVE_THRESHOLD_PX) {
         cancel();
       }
     },

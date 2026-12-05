@@ -31,6 +31,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- On a touchscreen, pressing one of the dashboard's small buttons shows an enlarged copy of it above your finger, with the button's name underneath, like the key pop-ups on a phone keyboard. Buttons act when you lift your finger, so you can see which one you're on and slide off to cancel. The pop-up hides when you start scrolling, and when a press-and-hold menu opens.
+
 - Settings can store a condition preset library and select presets to seed new runs and drafts. **Settings > Workflow Defaults > Validation** has a **Condition Presets** card to add, edit, rename and delete library presets, duplicate the built-in `committed`, and check the presets new workflows start with; a checked name that no longer exists is flagged and can be removed.
 
 - Workflow Properties has a **Condition presets** section (on the Validation page) to add, edit, rename and remove the workflow's presets, and to copy built-in and library presets in or out with a checkbox on each row; a differing copy can be reset to its source, and workflow-only presets can be saved to the User or Workspace library; **Edit preset** on a reference opens its row there. Resetting to defaults restores seeded presets while preserving referenced workflow presets.
