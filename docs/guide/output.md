@@ -54,15 +54,15 @@ that pass's number.
 
 ## The toolbar
 
-| Control                                       | What it does                                                                                                                   |
-| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| **−** / **+**                                 | Change the output font size (10–24 px, saved as `ui.outputFontSize`). On the **Terminal** tab they change `terminal.fontSize`. |
-| **N hidden · Show all**                       | Appears when you have hidden steps. Click it to show every step again. See [Hiding steps](#hiding-steps).                      |
-| **View N changes**                            | Opens every file the run changed. See [File changes and undo](/guide/file-changes).                                            |
-| **Find in output**                            | Opens the find bar. See [Finding text](#finding-text).                                                                         |
-| **Collapse all diffs** / **Expand all diffs** | Collapses or expands every file diff in the output at once.                                                                    |
-| **Export output to markdown**                 | Exports the output as a Markdown file. See [Copying and exporting](#copying-and-exporting).                                    |
-| **Full screen**                               | Fills the dashboard with the output pane. Press `Esc` or click the button again to leave.                                      |
+| Control                                       | What it does                                                                                                                                                                                                                                                                                      |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **−** / **+**                                 | Change the output font size (10–24 px, saved as `ui.outputFontSize`). On the **Terminal** tab they change `terminal.fontSize`.                                                                                                                                                                    |
+| **N hidden · Show all**                       | Appears when you have hidden steps. Click it to show every step again. See [Hiding steps](#hiding-steps).                                                                                                                                                                                         |
+| **View N changes**                            | Opens every file the run changed. See [File changes and undo](/guide/file-changes).                                                                                                                                                                                                               |
+| **Find in output**                            | Opens the find bar. See [Finding text](#finding-text).                                                                                                                                                                                                                                            |
+| **Collapse all diffs** / **Expand all diffs** | Collapses or expands every file diff in the output at once.                                                                                                                                                                                                                                       |
+| **Export output to markdown**                 | Exports the output as a Markdown file. See [Copying and exporting](#copying-and-exporting).                                                                                                                                                                                                       |
+| **Focus mode**                                | Hides the header, side panels and phone footer so the output and step editor fill the dashboard, and you can read and reply without leaving it. Collapse the editor for output alone. Press `Esc` outside the editor, or click the button again (it stays on the collapsed output bar), to leave. |
 
 On a narrow dashboard, some controls show only their icon.
 

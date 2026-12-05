@@ -7,10 +7,7 @@ import { useSettingsStore } from "@store/settingsStore";
 import { useTerminalStore } from "@store/terminalStore";
 import { useUiStore } from "@store/uiStore";
 import { useWorkflowStore } from "@store/workflowStore";
-import {
-  KEYBOARD_KEYS,
-  WORKFLOW_VIEW_ADDRESS_KIND,
-} from "@root/types/DashboardConstants";
+import { WORKFLOW_VIEW_ADDRESS_KIND } from "@root/types/DashboardConstants";
 
 const applyScrollTargetSpy = vi.fn();
 const closeFindSpy = vi.fn();
@@ -238,17 +235,17 @@ vi.mock("@components/layout/output-section/ExportOutputModal", () => ({
 vi.mock("@components/layout/output-section/OutputSectionHeader", () => ({
   OutputSectionHeader: ({
     isFindOpen,
-    isFullscreen,
+    isFocusMode,
     onToggleFind,
     onToggleCollapse,
-    onToggleFullscreen,
+    onToggleFocusMode,
     terminalExecutionRunLabel,
   }: {
     isFindOpen: boolean;
-    isFullscreen: boolean;
+    isFocusMode: boolean;
     onToggleFind: () => void;
     onToggleCollapse: () => void;
-    onToggleFullscreen: () => void;
+    onToggleFocusMode: () => void;
     terminalExecutionRunLabel: string | null;
   }) => (
     <>
@@ -260,11 +257,11 @@ vi.mock("@components/layout/output-section/OutputSectionHeader", () => ({
       </button>
       <button
         type="button"
-        aria-label={isFullscreen ? "Exit full screen" : "Full screen"}
-        aria-pressed={isFullscreen}
-        onClick={onToggleFullscreen}
+        aria-label={isFocusMode ? "Exit focus mode" : "Focus mode"}
+        aria-pressed={isFocusMode}
+        onClick={onToggleFocusMode}
       >
-        Toggle output fullscreen
+        Toggle focus mode
       </button>
       {terminalExecutionRunLabel && (
         <span data-testid="terminal-execution-run-label">
@@ -511,25 +508,49 @@ describe("OutputSection", () => {
     expect(openFindSpy).toHaveBeenCalledOnce();
   });
 
-  it("exits fullscreen when Escape is pressed", () => {
+  it("toggles focus mode in the ui store from the header", () => {
     render(<OutputSection />);
 
-    const fullscreenButton = screen.getByRole("button", {
-      name: "Full screen",
+    fireEvent.click(screen.getByRole("button", { name: "Focus mode" }));
+
+    expect(useUiStore.getState().focusModeOpen).toBe(true);
+    expect(
+      screen.getByRole("button", { name: "Exit focus mode" })
+    ).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("keeps the focus mode exit on the collapsed output bar", () => {
+    useUiStore.setState({ outputCollapsed: true, focusModeOpen: true });
+    render(<OutputSection />);
+
+    expect(
+      screen.getByRole("button", { name: "Expand output" })
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Exit focus mode" }));
+
+    expect(useUiStore.getState().focusModeOpen).toBe(false);
+  });
+
+  it("keeps the focus mode exit when both center panels are collapsed", () => {
+    useUiStore.setState({
+      outputCollapsed: true,
+      editorCollapsed: true,
+      focusModeOpen: true,
     });
-    fireEvent.click(fullscreenButton);
+    render(<OutputSection />);
 
-    const outputSection = document.getElementById("output-section");
-    expect(outputSection).toHaveClass("fixed");
-    expect(fullscreenButton).toHaveAttribute("aria-pressed", "true");
+    expect(
+      screen.getByRole("button", { name: "Exit focus mode" })
+    ).toBeInTheDocument();
+  });
 
-    fireEvent.keyDown(document, { key: KEYBOARD_KEYS.ESCAPE });
+  it("shows no focus mode control on the collapsed bar outside focus mode", () => {
+    useUiStore.setState({ outputCollapsed: true });
+    render(<OutputSection />);
 
-    expect(outputSection).toHaveClass("min-h-0");
-    expect(screen.getByRole("button", { name: "Full screen" })).toHaveAttribute(
-      "aria-pressed",
-      "false"
-    );
+    expect(
+      screen.queryByRole("button", { name: "Focus mode" })
+    ).not.toBeInTheDocument();
   });
 
   it("labels terminal ownership with the exact executing run ID while viewing another run", () => {

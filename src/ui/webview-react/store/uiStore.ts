@@ -689,6 +689,13 @@ interface UiState {
    */
   newWorkflowNamingRequest: number;
 
+  /**
+   * Focus mode (transient, not persisted): the output and step editor fill the
+   * window, and the header, side panels and mobile footer are hidden. Toggled
+   * from the output header; Escape outside the step editor leaves it.
+   */
+  focusModeOpen: boolean;
+
   // History search drawer state (transient, not persisted)
   isHistorySearchOpen: boolean;
   /**
@@ -1189,6 +1196,8 @@ interface UiActions {
   ) => void;
   setPendingFindRequest: (request: PendingOutputFindRequest | null) => void;
   requestNewWorkflowNaming: () => void;
+  setFocusModeOpen: (open: boolean) => void;
+  toggleFocusMode: () => void;
   openHistorySearch: () => void;
   closeHistorySearch: () => void;
   toggleHistorySearch: () => void;
@@ -1598,6 +1607,7 @@ const initialState: UiState = {
   outputStepFilterVersion: 0,
   pendingFindRequest: null,
   newWorkflowNamingRequest: 0,
+  focusModeOpen: false,
   isHistorySearchOpen: false,
   historySearchResults: [],
   historySearchQuery: "",
@@ -1994,6 +2004,11 @@ export const useUiStore = create<UiState & UiActions>()(
         set((state) => ({
           newWorkflowNamingRequest: state.newWorkflowNamingRequest + 1,
         })),
+
+      setFocusModeOpen: (open) => set({ focusModeOpen: open }),
+
+      toggleFocusMode: () =>
+        set((state) => ({ focusModeOpen: !state.focusModeOpen })),
 
       openHistorySearch: () =>
         set({ isHistorySearchOpen: true, globalSettingsOpen: false }),
@@ -3286,6 +3301,7 @@ export const useUiStore = create<UiState & UiActions>()(
           templates: [],
           templateCatalog: [],
           currentTemplate: null,
+          focusModeOpen: false,
           isHistorySearchOpen: false,
           historySearchResults: [],
           historySearchQuery: "",

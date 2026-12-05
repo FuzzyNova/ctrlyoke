@@ -36,6 +36,7 @@ import {
 import { useIsReadOnlyRunModeFrame } from "@hooks/useIsViewingInlineProjection";
 import { useRunModeSelectionLock } from "@hooks/useRunModeSelectionLock";
 import { triggerPanelAnimation } from "@utils/panelAnimation";
+import { EDITOR_SECTION_ID } from "@utils/focusMode";
 import { getExternalReadOnlyLabel } from "@utils/externalRunner";
 import { formatSessionIdPreview } from "@utils/stepOverrideChips";
 import { useActiveWorkflowExternalOwner } from "@hooks/useActiveWorkflowExternalOwner";
@@ -296,7 +297,7 @@ const EditorSectionInner: React.FC = () => {
   return (
     <section
       ref={sectionRef}
-      id="editor-section"
+      id={EDITOR_SECTION_ID}
       className="editor-section flex flex-col h-full min-h-0 bg-editor-bg"
     >
       {/* Section Header. cy-no-select: all controls, same as the other

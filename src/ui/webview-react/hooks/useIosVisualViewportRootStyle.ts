@@ -18,7 +18,7 @@ export type IosVisualViewportRootStyle = CSSProperties & {
  * by another element's use of this hook elsewhere in the DOM — each such root
  * needs its own instance, mirroring how `.safe-area-spacer` is reproduced
  * locally in every `fixed inset-0` overlay (see WorkspaceViewerModal,
- * OutputSection fullscreen, Modal size="full"). Multiple concurrent instances
+ * App.tsx desktop focus mode, Modal size="full"). Multiple concurrent instances
  * are safe: each tracks its own scroll-lock state from the same pristine
  * saved values, so their lock/unlock calls stay consistent regardless of
  * mount order.

@@ -4,7 +4,6 @@ import React, {
   useMemo,
   useRef,
   useCallback,
-  useState,
 } from "react";
 import { useWorkflowStore } from "@store/workflowStore";
 import { useUiStore, type OutputScrollTarget } from "@store/uiStore";
@@ -70,6 +69,7 @@ import type { TerminalSession } from "@store/terminalStore";
 import { terminalRegistry } from "../../terminalRegistry";
 import { ExportOutputModal } from "./output-section/ExportOutputModal";
 import { OutputSectionHeader } from "./output-section/OutputSectionHeader";
+import { FocusModeButton } from "./output-section/FocusModeButton";
 import { OutputPane } from "./output-section/OutputPane";
 import { OutputUndoDialogs } from "./output-section/OutputUndoDialogs";
 import { ChildRunChangesDialog } from "@components/output/ChildRunChangesDialog";
@@ -108,10 +108,7 @@ import {
   collapsibleOutputSectionSelector,
   getEnclosingCollapsibleOutputSection,
 } from "@components/output/CollapsibleOutputSection";
-import {
-  KEYBOARD_KEYS,
-  WORKFLOW_VIEW_ADDRESS_KIND,
-} from "@root/types/DashboardConstants";
+import { WORKFLOW_VIEW_ADDRESS_KIND } from "@root/types/DashboardConstants";
 import {
   isRunShown,
   topInlineFrameMode,
@@ -1590,27 +1587,8 @@ const OutputSectionInner: React.FC = () => {
     toggleOutputCollapse();
   }, [outputCollapsed, toggleOutputCollapse]);
 
-  const [isFullscreen, setIsFullscreen] = useState(false);
-  const handleToggleFullscreen = useCallback(() => {
-    setIsFullscreen((prev) => !prev);
-  }, []);
-
-  useEffect(() => {
-    if (!isFullscreen) return;
-
-    const handleFullscreenEscape = (event: KeyboardEvent) => {
-      if (event.key !== KEYBOARD_KEYS.ESCAPE || event.defaultPrevented) {
-        return;
-      }
-
-      event.preventDefault();
-      setIsFullscreen(false);
-    };
-
-    document.addEventListener("keydown", handleFullscreenEscape);
-    return () =>
-      document.removeEventListener("keydown", handleFullscreenEscape);
-  }, [isFullscreen]);
+  const focusModeOpen = useUiStore((s) => s.focusModeOpen);
+  const toggleFocusMode = useUiStore((s) => s.toggleFocusMode);
 
   const handleSelectOutputTab = useCallback(() => {
     setActiveOutputTab(terminalWorkflowId, OUTPUT_TABS.OUTPUT);
@@ -1712,7 +1690,7 @@ const OutputSectionInner: React.FC = () => {
     />
   );
 
-  const collapsedHeader = (
+  const collapsedExpandButton = (
     <button
       type="button"
       ref={mergedHeaderRef}
@@ -1733,6 +1711,21 @@ const OutputSectionInner: React.FC = () => {
     </button>
   );
 
+  // In focus mode the collapsed bar keeps the exit control, so collapsing the
+  // output never leaves Escape as the only way back.
+  const collapsedHeader = focusModeOpen ? (
+    <div className="flex shrink-0 items-stretch border-b border-panel-border bg-sidebar-bg">
+      <div className="min-w-0 flex-1 [&>.cy-panel-bar]:border-b-0">
+        {collapsedExpandButton}
+      </div>
+      <div className="flex items-center pr-2">
+        <FocusModeButton isFocusMode onToggle={toggleFocusMode} />
+      </div>
+    </div>
+  ) : (
+    collapsedExpandButton
+  );
+
   if (outputCollapsed && editorCollapsed) {
     return collapsedHeader;
   }
@@ -1742,17 +1735,7 @@ const OutputSectionInner: React.FC = () => {
       ref={sectionRef}
       id="output-section"
       aria-label="Output"
-      className={`bg-editor-bg flex flex-col overflow-hidden ${
-        // `inset-0` alone fills the fixed element to the viewport; pairing it
-        // with an explicit h-screen/w-screen over-constrains position+size
-        // (top+bottom+height), which resolves to height:100vh — the *large*
-        // mobile viewport that ignores safe-area/toolbar shrinkage — and lets
-        // the bottom edge (TerminalControlBar, EditorSection's collapsed
-        // header behind it) land off the visible screen.
-        isFullscreen
-          ? "fixed inset-0 z-output-fullscreen"
-          : "min-h-0 flex-1 h-full"
-      }`}
+      className="bg-editor-bg flex flex-col overflow-hidden min-h-0 flex-1 h-full"
     >
       {/* Section Header */}
       {outputCollapsed ? (
@@ -1766,7 +1749,7 @@ const OutputSectionInner: React.FC = () => {
           hiddenOutputCount={hiddenOutputCount}
           isFindOpen={findState.isOpen}
           isExecutionActive={isExecutionActive}
-          isFullscreen={isFullscreen}
+          isFocusMode={focusModeOpen}
           isHeaderNarrow={isHeaderNarrow}
           isHeaderVeryNarrow={isHeaderVeryNarrow}
           isTerminalCompact={isTerminalCompact}
@@ -1790,7 +1773,7 @@ const OutputSectionInner: React.FC = () => {
           onSelectTerminalTab={handleSelectTerminalTab}
           onTerminalFontSizeChange={setTerminalFontSize}
           onTerminalSessionClose={handleCloseActiveTerminalSession}
-          onToggleFullscreen={handleToggleFullscreen}
+          onToggleFocusMode={toggleFocusMode}
           onToggleCollapse={handleToggleOutputCollapse}
           onWorkflowView={handleWorkflowView}
           outputFontSize={outputFontSize}
@@ -1913,13 +1896,6 @@ const OutputSectionInner: React.FC = () => {
           onStepRangeChange={outputExport.updateStepRange}
         />
       )}
-
-      {/* Fullscreen escapes the App root's flex layout (position: fixed), so
-          the root's own trailing .safe-area-spacer no longer shrinks this
-          section's height. Reproduce it locally — same mechanism as
-          App.tsx — so TerminalControlBar/EditorSection content chained
-          through the flex-1 area above clears the home indicator. */}
-      {isFullscreen && <div className="safe-area-spacer" aria-hidden="true" />}
     </section>
   );
 };

@@ -510,10 +510,10 @@
   --z-index-drawer: 40;
   --z-index-floating: 50;
   --z-index-panel: 100;
-  /* Full-viewport takeover for the output/terminal section's fullscreen
-     toggle. Above ordinary panels, but below modal dialogs so Export/Undo
-     dialogs rendered from inside the fullscreened section still appear on top. */
-  --z-index-output-fullscreen: 150;
+  /* Full-viewport takeover for focus mode (output + step editor). Above
+     ordinary panels, but below modal dialogs so Export/Undo dialogs rendered
+     from inside the focused sections still appear on top. */
+  --z-index-focus-mode: 150;
   --z-index-modal-backdrop: 200;
   --z-index-modal: 210;
   --z-index-modal-prominent: 220;

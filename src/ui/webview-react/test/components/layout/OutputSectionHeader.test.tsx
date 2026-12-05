@@ -17,7 +17,7 @@ function renderHeader(overrides: Partial<OutputSectionHeaderProps> = {}) {
       hiddenOutputCount={0}
       isFindOpen={false}
       isExecutionActive={true}
-      isFullscreen={false}
+      isFocusMode={false}
       isHeaderNarrow={false}
       isHeaderVeryNarrow={false}
       isTerminalCompact={false}
@@ -50,7 +50,7 @@ function renderHeader(overrides: Partial<OutputSectionHeaderProps> = {}) {
       onTerminalFontSizeChange={noop}
       onTerminalSessionClose={noop}
       onToggleCollapse={noop}
-      onToggleFullscreen={noop}
+      onToggleFocusMode={noop}
       onWorkflowView={noop}
       outputFontSize={14}
       {...overrides}
@@ -199,7 +199,7 @@ describe("OutputSectionHeader find action", () => {
         hiddenOutputCount={0}
         isFindOpen={false}
         isExecutionActive={true}
-        isFullscreen={false}
+        isFocusMode={false}
         isHeaderNarrow={false}
         isHeaderVeryNarrow={false}
         isTerminalCompact={false}
@@ -232,7 +232,7 @@ describe("OutputSectionHeader find action", () => {
         onTerminalFontSizeChange={vi.fn()}
         onTerminalSessionClose={vi.fn()}
         onToggleCollapse={vi.fn()}
-        onToggleFullscreen={vi.fn()}
+        onToggleFocusMode={vi.fn()}
         onWorkflowView={vi.fn()}
         outputFontSize={14}
       />
@@ -316,7 +316,7 @@ describe("OutputSectionHeader workflow changes action", () => {
         hiddenOutputCount={0}
         isFindOpen={false}
         isExecutionActive={true}
-        isFullscreen={false}
+        isFocusMode={false}
         isHeaderNarrow
         isHeaderVeryNarrow={false}
         isTerminalCompact={false}
@@ -349,7 +349,7 @@ describe("OutputSectionHeader workflow changes action", () => {
         onTerminalFontSizeChange={vi.fn()}
         onTerminalSessionClose={vi.fn()}
         onToggleCollapse={vi.fn()}
-        onToggleFullscreen={vi.fn()}
+        onToggleFocusMode={vi.fn()}
         onWorkflowView={vi.fn()}
         outputFontSize={14}
       />
@@ -361,24 +361,26 @@ describe("OutputSectionHeader workflow changes action", () => {
   });
 });
 
-describe("OutputSectionHeader fullscreen action", () => {
-  it("highlights the fullscreen toggle while active", () => {
-    renderHeader({ isFullscreen: true });
+describe("OutputSectionHeader focus mode action", () => {
+  it("highlights the focus mode toggle while active", () => {
+    renderHeader({ isFocusMode: true });
 
-    const fullscreenButton = screen.getByRole("button", {
-      name: "Exit full screen",
+    const focusButton = screen.getByRole("button", {
+      name: "Exit focus mode",
     });
 
-    expect(fullscreenButton).toHaveClass("text-widget-highlight-fg");
-    expect(fullscreenButton).toHaveAttribute("aria-pressed", "true");
+    expect(focusButton).toHaveClass("text-widget-highlight-fg");
+    expect(focusButton).toHaveAttribute("aria-pressed", "true");
   });
 
-  it("routes fullscreen toggle clicks to the callback", () => {
-    const onToggleFullscreen = vi.fn();
-    renderHeader({ onToggleFullscreen });
+  it("routes focus mode toggle clicks to the callback", () => {
+    const onToggleFocusMode = vi.fn();
+    renderHeader({ onToggleFocusMode });
 
-    fireEvent.click(screen.getByRole("button", { name: "Full screen" }));
+    const focusButton = screen.getByRole("button", { name: "Focus mode" });
+    expect(focusButton).toHaveAttribute("title", "Focus mode (Esc to exit)");
+    fireEvent.click(focusButton);
 
-    expect(onToggleFullscreen).toHaveBeenCalledOnce();
+    expect(onToggleFocusMode).toHaveBeenCalledOnce();
   });
 });

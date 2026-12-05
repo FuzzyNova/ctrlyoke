@@ -26,6 +26,7 @@ import { useIsMobile } from "@hooks/useMediaQuery";
 import { useDesktopLayout } from "@hooks/useDesktopLayout";
 import { useMobileLayout } from "@hooks/useMobileLayout";
 import { useIosVisualViewportRootStyle } from "@hooks/useIosVisualViewportRootStyle";
+import { useFocusModeEscape } from "@hooks/useFocusModeEscape";
 import { useUiStore } from "@store/uiStore";
 import { useSettingsStore } from "@store/settingsStore";
 import {
@@ -134,6 +135,8 @@ function App() {
   const promptsCollapsed = useUiStore((s) => s.stepsCollapsed);
   const setPromptsCollapsed = useUiStore((s) => s.setPromptsCollapsed);
   const outputCollapsed = useUiStore((s) => s.outputCollapsed);
+  const focusModeOpen = useUiStore((s) => s.focusModeOpen);
+  useFocusModeEscape();
   const setOutputCollapsed = useUiStore((s) => s.setOutputCollapsed);
   const editorCollapsed = useUiStore((s) => s.editorCollapsed);
   const setEditorCollapsed = useUiStore((s) => s.setEditorCollapsed);
@@ -614,8 +617,14 @@ function App() {
         className={`${MOBILE_ROOT_POSITION_CLASS} w-full flex flex-col bg-editor-bg text-foreground border-l border-r`}
         style={iosVisualViewportRootStyle}
       >
-        <Header />
-        <HarnessPreflightPanel />
+        {/* Focus mode hides the chrome in place rather than lifting the
+            center panels into a fixed overlay: this root carries the iOS
+            keyboard pinning, and the step editor is typed into here. Hidden,
+            not unmounted, so the header's stateful controls keep their state. */}
+        <div className={focusModeOpen ? "hidden" : "contents"}>
+          <Header />
+          <HarnessPreflightPanel />
+        </div>
 
         {/* Content + bottom bar, the area the app views (Settings, Search,
             workspace viewer) open over: below the header, covering both.
@@ -698,27 +707,28 @@ function App() {
                   <div className="flex h-full overflow-hidden">
                     {/* Sidebar chip rail — width-animated flex sibling so the output
                       panel is pushed/pulled by the layout, not a transform. */}
-                    {(sidebarShouldShow || sidebarChipClosing) && (
-                      <div
-                        className={`shrink-0 h-full border-r border-panel-border bg-sidebar-bg overflow-hidden ${sidebarChipClosing ? "animate-slide-out-sidebar" : "animate-slide-in-sidebar"}`}
-                        onAnimationEnd={
-                          sidebarChipClosing
-                            ? (event) => {
-                                if (event.currentTarget !== event.target) {
-                                  return;
+                    {!focusModeOpen &&
+                      (sidebarShouldShow || sidebarChipClosing) && (
+                        <div
+                          className={`shrink-0 h-full border-r border-panel-border bg-sidebar-bg overflow-hidden ${sidebarChipClosing ? "animate-slide-out-sidebar" : "animate-slide-in-sidebar"}`}
+                          onAnimationEnd={
+                            sidebarChipClosing
+                              ? (event) => {
+                                  if (event.currentTarget !== event.target) {
+                                    return;
+                                  }
+                                  setSidebarChipClosing(false);
+                                  sidebarAfterClose.current?.();
+                                  sidebarAfterClose.current = null;
                                 }
-                                setSidebarChipClosing(false);
-                                sidebarAfterClose.current?.();
-                                sidebarAfterClose.current = null;
-                              }
-                            : undefined
-                        }
-                      >
-                        <div className="w-[32px] h-full">
-                          <StepChipRail onExpand={handleSidebarExpand} />
+                              : undefined
+                          }
+                        >
+                          <div className="w-[32px] h-full">
+                            <StepChipRail onExpand={handleSidebarExpand} />
+                          </div>
                         </div>
-                      </div>
-                    )}
+                      )}
 
                     {/* Output area: takes remaining space; fullwidth overlay is
                       absolute here so it cannot bleed into the editor panel */}
@@ -854,10 +864,12 @@ function App() {
           {/* Bottom bar — Steps pull, Run / Pause / Stop, Workflow Properties pull.
             Outside <main>, so the steps and properties overlays leave it in
             view and its pulls close them again. */}
-          <MobileFooterNav
-            onToggleMobileSteps={handleToggleMobileSteps}
-            onToggleMobileWorkflowProps={handleToggleMobileWorkflowProps}
-          />
+          <div className={focusModeOpen ? "hidden" : "contents"}>
+            <MobileFooterNav
+              onToggleMobileSteps={handleToggleMobileSteps}
+              onToggleMobileWorkflowProps={handleToggleMobileWorkflowProps}
+            />
+          </div>
 
           <AppViews />
         </div>
@@ -954,127 +966,148 @@ function App() {
             id={SIDEBAR_LAYOUT_PANEL_IDS.center}
             minSize={PANEL_MIN_SIZE_CENTER_COLUMN}
           >
-            {outputCollapsed && editorCollapsed ? (
-              <CenterContentArea />
-            ) : (
-              <Group
-                groupRef={desktop.verticalGroupRef}
-                orientation="vertical"
-                className="h-full"
-                id="ctrlyoke-vertical-layout"
-              >
-                <Panel
-                  panelRef={desktop.outputRef}
-                  defaultSize={desktop.mountDefaultOutput.current}
-                  collapsible
-                  collapsedSize={panelCollapsedSize}
-                  minSize={PANEL_MIN_SIZE_CENTER}
-                  id={CENTER_PANEL_IDS.desktop.output}
-                  onResize={() => {
-                    const isRemountUnstable =
-                      desktop.needsForcedResize.current ||
-                      desktop.isForcingResize.current;
-                    const isOutputCollapsed =
-                      desktop.outputRef.current?.isCollapsed() ?? false;
-                    if (!desktop.initializedRef.current || !uiLayoutReady)
-                      return;
-                    const isEditorCollapsed =
-                      desktop.editorRef.current?.isCollapsed() ??
-                      editorCollapsed;
-                    if (
-                      !isRemountUnstable &&
-                      !isOutputCollapsed &&
-                      !isEditorCollapsed
-                    ) {
-                      const sizePct =
-                        desktop.outputRef.current?.getSize().asPercentage;
-                      if (
-                        sizePct != null &&
-                        Math.abs(
-                          desktop.lastDesktopSizes.current.output - sizePct
-                        ) >= 0.001
-                      ) {
-                        desktop.lastDesktopSizes.current.output = sizePct;
-                        useUiStore
-                          .getState()
-                          .setLastDesktopSizes({ output: sizePct });
-                      }
-                    }
-                    if (
-                      !isRemountUnstable &&
-                      isOutputCollapsed !== outputCollapsed
-                    ) {
-                      setOutputCollapsed(isOutputCollapsed);
-                    }
-                  }}
-                >
-                  <OutputSection />
-                </Panel>
-
-                <Separator className={SEPARATOR_HORIZONTAL} />
-
-                <Panel
-                  panelRef={desktop.editorRef}
-                  defaultSize={desktop.mountDefaultEditor.current}
-                  groupResizeBehavior="preserve-pixel-size"
-                  collapsible
-                  collapsedSize={panelCollapsedSize}
-                  minSize={PANEL_MIN_SIZE_EDITOR}
-                  id={CENTER_PANEL_IDS.desktop.editor}
-                  onResize={() => {
-                    const isRemountUnstable =
-                      desktop.needsForcedResize.current ||
-                      desktop.isForcingResize.current;
-                    const isEditorCollapsed =
-                      desktop.editorRef.current?.isCollapsed() ?? false;
-                    if (!desktop.initializedRef.current || !uiLayoutReady)
-                      return;
-                    const isOutputCollapsed =
-                      desktop.outputRef.current?.isCollapsed() ??
-                      outputCollapsed;
-                    if (
-                      !isRemountUnstable &&
-                      !isEditorCollapsed &&
-                      !isOutputCollapsed
-                    ) {
-                      const sizePx =
-                        desktop.editorRef.current?.getSize().inPixels;
-                      if (sizePx != null) {
-                        const px = Math.round(sizePx);
-                        const basePx = desktop.lastDesktopSizes.current.editor;
-                        const autoExpectedPx =
-                          basePx + editorAutoExpandPxRef.current;
-                        const isExpansionResize =
-                          Date.now() < expansionSettledAtRef.current ||
-                          (editorAutoExpandPxRef.current > 0 &&
-                            Math.abs(px - autoExpectedPx) < 3);
+            {/* Focus mode lifts the whole center column (output + editor, or
+                the logo with both collapsed) over the header and side panels.
+                `inset-0` alone fills the fixed element to the viewport;
+                pairing it with h-screen/w-screen over-constrains it to 100vh,
+                the large mobile viewport, and pushes the bottom edge off
+                screen. Escaping the root's flex layout also escapes its
+                trailing .safe-area-spacer, so the overlay reproduces it. */}
+            <div
+              className={`flex flex-col ${
+                focusModeOpen
+                  ? "fixed inset-0 z-focus-mode bg-editor-bg"
+                  : "h-full"
+              }`}
+            >
+              <div className="min-h-0 flex-1">
+                {outputCollapsed && editorCollapsed ? (
+                  <CenterContentArea />
+                ) : (
+                  <Group
+                    groupRef={desktop.verticalGroupRef}
+                    orientation="vertical"
+                    className="h-full"
+                    id="ctrlyoke-vertical-layout"
+                  >
+                    <Panel
+                      panelRef={desktop.outputRef}
+                      defaultSize={desktop.mountDefaultOutput.current}
+                      collapsible
+                      collapsedSize={panelCollapsedSize}
+                      minSize={PANEL_MIN_SIZE_CENTER}
+                      id={CENTER_PANEL_IDS.desktop.output}
+                      onResize={() => {
+                        const isRemountUnstable =
+                          desktop.needsForcedResize.current ||
+                          desktop.isForcingResize.current;
+                        const isOutputCollapsed =
+                          desktop.outputRef.current?.isCollapsed() ?? false;
+                        if (!desktop.initializedRef.current || !uiLayoutReady)
+                          return;
+                        const isEditorCollapsed =
+                          desktop.editorRef.current?.isCollapsed() ??
+                          editorCollapsed;
                         if (
-                          !isExpansionResize &&
-                          desktop.lastDesktopSizes.current.editor !== px
+                          !isRemountUnstable &&
+                          !isOutputCollapsed &&
+                          !isEditorCollapsed
                         ) {
-                          desktop.lastDesktopSizes.current.editor = px;
-                          useUiStore
-                            .getState()
-                            .setLastDesktopSizes({ editor: px });
-                          editorAutoExpandPxRef.current = 0;
-                          // The user chose this height: stop holding the panel
-                          // open for the drawer and stop restoring on close.
-                          drawerExpansionRef.current = null;
+                          const sizePct =
+                            desktop.outputRef.current?.getSize().asPercentage;
+                          if (
+                            sizePct != null &&
+                            Math.abs(
+                              desktop.lastDesktopSizes.current.output - sizePct
+                            ) >= 0.001
+                          ) {
+                            desktop.lastDesktopSizes.current.output = sizePct;
+                            useUiStore
+                              .getState()
+                              .setLastDesktopSizes({ output: sizePct });
+                          }
                         }
-                      }
-                    }
-                    if (
-                      !isRemountUnstable &&
-                      isEditorCollapsed !== editorCollapsed
-                    ) {
-                      setEditorCollapsed(isEditorCollapsed);
-                    }
-                  }}
-                >
-                  <EditorSection />
-                </Panel>
-              </Group>
-            )}
+                        if (
+                          !isRemountUnstable &&
+                          isOutputCollapsed !== outputCollapsed
+                        ) {
+                          setOutputCollapsed(isOutputCollapsed);
+                        }
+                      }}
+                    >
+                      <OutputSection />
+                    </Panel>
+
+                    <Separator className={SEPARATOR_HORIZONTAL} />
+
+                    <Panel
+                      panelRef={desktop.editorRef}
+                      defaultSize={desktop.mountDefaultEditor.current}
+                      groupResizeBehavior="preserve-pixel-size"
+                      collapsible
+                      collapsedSize={panelCollapsedSize}
+                      minSize={PANEL_MIN_SIZE_EDITOR}
+                      id={CENTER_PANEL_IDS.desktop.editor}
+                      onResize={() => {
+                        const isRemountUnstable =
+                          desktop.needsForcedResize.current ||
+                          desktop.isForcingResize.current;
+                        const isEditorCollapsed =
+                          desktop.editorRef.current?.isCollapsed() ?? false;
+                        if (!desktop.initializedRef.current || !uiLayoutReady)
+                          return;
+                        const isOutputCollapsed =
+                          desktop.outputRef.current?.isCollapsed() ??
+                          outputCollapsed;
+                        if (
+                          !isRemountUnstable &&
+                          !isEditorCollapsed &&
+                          !isOutputCollapsed
+                        ) {
+                          const sizePx =
+                            desktop.editorRef.current?.getSize().inPixels;
+                          if (sizePx != null) {
+                            const px = Math.round(sizePx);
+                            const basePx =
+                              desktop.lastDesktopSizes.current.editor;
+                            const autoExpectedPx =
+                              basePx + editorAutoExpandPxRef.current;
+                            const isExpansionResize =
+                              Date.now() < expansionSettledAtRef.current ||
+                              (editorAutoExpandPxRef.current > 0 &&
+                                Math.abs(px - autoExpectedPx) < 3);
+                            if (
+                              !isExpansionResize &&
+                              desktop.lastDesktopSizes.current.editor !== px
+                            ) {
+                              desktop.lastDesktopSizes.current.editor = px;
+                              useUiStore
+                                .getState()
+                                .setLastDesktopSizes({ editor: px });
+                              editorAutoExpandPxRef.current = 0;
+                              // The user chose this height: stop holding the panel
+                              // open for the drawer and stop restoring on close.
+                              drawerExpansionRef.current = null;
+                            }
+                          }
+                        }
+                        if (
+                          !isRemountUnstable &&
+                          isEditorCollapsed !== editorCollapsed
+                        ) {
+                          setEditorCollapsed(isEditorCollapsed);
+                        }
+                      }}
+                    >
+                      <EditorSection />
+                    </Panel>
+                  </Group>
+                )}
+              </div>
+              {focusModeOpen && (
+                <div className="safe-area-spacer" aria-hidden="true" />
+              )}
+            </div>
           </Panel>
 
           <Separator className={SEPARATOR_VERTICAL} />

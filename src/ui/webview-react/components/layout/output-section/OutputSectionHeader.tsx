@@ -7,6 +7,7 @@ import { TerminalSessionIcon } from "@components/output/TerminalSessionIcon";
 import type { PromptChangeSummary } from "@utils/promptUndo";
 import type { TerminalSession } from "@store/terminalStore";
 import { Icon } from "../../shared/Icon";
+import { FocusModeButton } from "./FocusModeButton";
 import { READ_LAST_RESPONSE_SHORTCUT } from "@hooks/useReadLastResponseKeyHandler";
 
 export interface OutputSectionHeaderProps {
@@ -17,7 +18,7 @@ export interface OutputSectionHeaderProps {
   hiddenOutputCount: number;
   isFindOpen: boolean;
   isExecutionActive: boolean;
-  isFullscreen: boolean;
+  isFocusMode: boolean;
   isHeaderNarrow: boolean;
   isHeaderVeryNarrow: boolean;
   isTerminalCompact: boolean;
@@ -39,7 +40,7 @@ export interface OutputSectionHeaderProps {
   onNewTerminal: () => void;
   onSelectOutputTab: () => void;
   onSelectTerminalTab: () => void;
-  onToggleFullscreen: () => void;
+  onToggleFocusMode: () => void;
   onTerminalFontSizeChange: (size: number) => void;
   onTerminalSessionClose: () => void;
   onToggleCollapse: () => void;
@@ -56,7 +57,7 @@ export const OutputSectionHeader: React.FC<OutputSectionHeaderProps> = ({
   hiddenOutputCount,
   isFindOpen,
   isExecutionActive,
-  isFullscreen,
+  isFocusMode,
   isHeaderNarrow,
   isHeaderVeryNarrow,
   isTerminalCompact,
@@ -77,7 +78,7 @@ export const OutputSectionHeader: React.FC<OutputSectionHeaderProps> = ({
   onNewTerminal,
   onSelectOutputTab,
   onSelectTerminalTab,
-  onToggleFullscreen,
+  onToggleFocusMode,
   onTerminalFontSizeChange,
   onTerminalSessionClose,
   onToggleCollapse,
@@ -322,25 +323,10 @@ export const OutputSectionHeader: React.FC<OutputSectionHeaderProps> = ({
             </button>
           </>
         )}
-        <button
-          type="button"
-          className={`icon-btn cy-section-header-btn ${
-            isFullscreen
-              ? "text-widget-highlight-fg hover:text-widget-highlight-fg-hover"
-              : ""
-          }`}
-          title={isFullscreen ? "Exit full screen" : "Full screen"}
-          aria-label={isFullscreen ? "Exit full screen" : "Full screen"}
-          aria-pressed={isFullscreen}
-          onClick={onToggleFullscreen}
-        >
-          <Icon
-            name={
-              isFullscreen ? "codicon-screen-normal" : "codicon-screen-full"
-            }
-            className="codicon-lg"
-          />
-        </button>
+        <FocusModeButton
+          isFocusMode={isFocusMode}
+          onToggle={onToggleFocusMode}
+        />
       </div>
     </div>
   );
