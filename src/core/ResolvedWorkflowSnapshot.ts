@@ -8,7 +8,7 @@
  * identity nor lose the one on disk. Every write that takes a step or body from
  * a client therefore drops whatever snapshot it supplied and **carries** the
  * recorded one onto the new step, by stable id, while the step still names the
- * same file. See `dev/backlog/SUB_WORKFLOW_CHILD_RUNS_PHASE5_DESIGN.md` §2.6.
+ * same file. See `dev/implemented/SUB_WORKFLOW_CHILD_RUNS_PHASE5_DESIGN.md` §2.6.
  *
  * Node-free on purpose: nothing here reads a file or the platform.
  */

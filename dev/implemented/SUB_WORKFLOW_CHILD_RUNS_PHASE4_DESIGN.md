@@ -1,7 +1,7 @@
 # Sub-workflow child runs: phase 4 design (one definition)
 
 **Status:** design note for phase 4 (rounds 15–18) of
-`dev/backlog/SUB_WORKFLOW_CHILD_RUNS_REDESIGN_PLAN.md` (the spec), amended by step 14a to apply the
+`dev/implemented/SUB_WORKFLOW_CHILD_RUNS_REDESIGN_PLAN.md` (the spec), amended by step 14a to apply the
 Decision "Phase 4 design note review (round 14)". It covers "The model" item 1, "Execution: the
 joined view", the remaining "Phase 4 spike" scope, the "+N follow-ups" note and the child
 follow-ups the merged view (phase 3 note §2.4) left disabled. Phase 4 converts **inline** children

@@ -1,6 +1,6 @@
 # Sub-workflow child runs: phase 5 design (file snapshots)
 
-**Status:** design note for phase 5 of `dev/backlog/SUB_WORKFLOW_CHILD_RUNS_REDESIGN_PLAN.md` (the
+**Status:** design note for phase 5 of `dev/implemented/SUB_WORKFLOW_CHILD_RUNS_REDESIGN_PLAN.md` (the
 spec), written in round 21 (21-design) for review in round 22. It covers the spec's "File
 children" section, the file-child half of "The model" item 1, the round 14 Decisions that deferred
 work to phase 5 ("File children keep the phase 2 self-contained layout until phase 5", "Not

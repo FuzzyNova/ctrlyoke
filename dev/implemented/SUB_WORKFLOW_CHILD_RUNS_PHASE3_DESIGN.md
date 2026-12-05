@@ -1,7 +1,7 @@
 # Sub-workflow child runs: phase 3 design (dashboard, CLI, MCP)
 
 **Status:** design note for rounds 8–9 of
-`dev/backlog/SUB_WORKFLOW_CHILD_RUNS_REDESIGN_PLAN.md` (the spec). It replaces the interim
+`dev/implemented/SUB_WORKFLOW_CHILD_RUNS_REDESIGN_PLAN.md` (the spec). It replaces the interim
 child view of the phase 2 note (`SUB_WORKFLOW_CHILD_RUNS_PHASE2_DESIGN.md` §2.4) and builds on
 the INLINE address of `INLINE_WORKFLOW_PROJECTION_DESIGN.md` §1. Symbols were checked against
 `4b5297fb1`. **Decision** marks a choice the spec leaves open; **Contradiction** marks code

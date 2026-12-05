@@ -1,7 +1,7 @@
 # Sub-workflow child runs: phase 2 design (storage relocation and tree lock)
 
 **Status:** design note for rounds 2–3 of
-`dev/backlog/SUB_WORKFLOW_CHILD_RUNS_REDESIGN_PLAN.md`. The orchestrator folds it into that
+`dev/implemented/SUB_WORKFLOW_CHILD_RUNS_REDESIGN_PLAN.md`. The orchestrator folds it into that
 plan. Line numbers are from `48aacb096`.
 
 ## 0. Round 1 helpers: verified

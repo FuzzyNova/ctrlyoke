@@ -1,6 +1,6 @@
 # Sub-workflow child runs belong to their parent run
 
-**Status:** in progress (phases 1–6 landed: every child is joined, file children launch from a snapshot and open, follow up and Test-run in the dashboard, and the legacy self-contained branch is deleted; round 28 review fixes and the final requirement audit remain; see Progress). Sub-workflows are unreleased, so nothing here needs a
+**Status:** implemented (2026-12-05). Phases 1–6, the closing audit and its follow-ups landed; see Progress. Sub-workflows are unreleased, so nothing here needs a
 compatibility path for existing child lineages, the `subWorkflowRuns` JSON, MCP descendant
 arguments or CLI child addressing. Released formats (run file, timeline, descriptor) only gain
 additive content; check each phase against "Persisted state" in `CLAUDE.md`.
@@ -229,7 +229,7 @@ the bytes parsed. It is written by a root-only recorder (root descriptor, then r
 that may only add snapshots, and reused by every later launch of the wrapper in the run (D6, a
 rewind, later passes): within a run the file is never re-read, and the dashboard shows when it
 changed since. It is dropped only when the wrapper's `workflow` value changes, and stripped by
-seeding. Design: `dev/backlog/SUB_WORKFLOW_CHILD_RUNS_PHASE5_DESIGN.md`.
+seeding. Design: `dev/implemented/SUB_WORKFLOW_CHILD_RUNS_PHASE5_DESIGN.md`.
 
 - **Run-file only, anchored, never authored.** It's part of the run file's definition anchor
   (unlike `_runtime`, which anchors skip, so an external edit would go undetected and the next
@@ -1502,7 +1502,7 @@ as` casts; `raw as ChildRunLevelSelection[]` in `WorkflowViewAddress.ts`; unused
     disabled steps) for host and webview; `assertChildRunActionAllowed(address, action?)`;
     `createSelfContainedChildRunDraft`; docs and CHANGELOG for `continue --child` on a
     completed child with a queued step.
-  - `6d33b7ad3` (21-design): `dev/backlog/SUB_WORKFLOW_CHILD_RUNS_PHASE5_DESIGN.md`, reviewed
+  - `6d33b7ad3` (21-design): `dev/implemented/SUB_WORKFLOW_CHILD_RUNS_PHASE5_DESIGN.md`, reviewed
     in this pass (see the Decision "Phase 5 design note review (round 21 review)").
   - **Phase 4 is complete.** The requirement audit found no missing phase 4 deliverable; the
     phase 2–4 design notes moved to `dev/implemented/` in this review. The remaining items are
@@ -2075,16 +2075,26 @@ _roots`, `as PromptFile & { _runtime?: unknown }`, `root as WorkingFile`,
     isolated `HOME` that fails without the fix). Extension 10650, ui 5675, packaging green
     otherwise.
 
+- **Round 32 (reviewed 2026-12-05): the banner read time.** One step (claude `sonnet`,
+  headless) committed and left a clean tree. `npm test` green on review (extension 10653,
+  ui 5676, packaging).
+  - `87abaf21f` (32-banner): `InlineProjectionViewFrame.loadedAt` (additive, set exactly with
+    `sourcePath`) comes from the recorded snapshot through `FrameFileSource`;
+    `FILE_WORKFLOW_TEXT.COPY(file, readAt?)` says when the run read the file (formatted with
+    the existing `formatTimestamp`, clause omitted without a time); `CHANGED`/`MISSING` take
+    the note's §6 "next run of the workflow reads the file again" wording. Covered by the
+    joined-child frame integration test and a Vitest case for both the shown and absent
+    time. No doc quotes the notice text. Reviewed against the diff; nothing deferred.
+- **Complete (2026-12-05).** The round 30 closing audit checked the whole spec against the
+  code requirement by requirement; its one functional gap (the read time) landed in round 32
+  and its untested items were pinned in round 31. Nothing else changed since that audit
+  besides tests and the banner, so it stands as the final audit. The spec and the phase 5
+  design note move to `dev/implemented/`. Open follow-up outside this spec:
+  `dev/bugs/backlog/large-commit-reference-hides-antigravity-instruction.md`.
+
 ### Next
 
-Rounds are a forecast and are re-planned every pass. Phases 1–6, the closing audit and its
-tests are done; only the §6 banner read time remains.
-
-1. **Round 32 (queued 2026-12-04):** 32-banner: carry `loadedAt` on
-   `InlineProjectionViewFrame` and show it in the file-copy notice (§6, phase 5 note §6).
-2. **Round 33:** review; if nothing is left, mark the spec complete and move it and
-   `dev/backlog/SUB_WORKFLOW_CHILD_RUNS_PHASE5_DESIGN.md` to `dev/implemented/`.
-
+Nothing. The spec is complete.
 
 ### Decisions
 
