@@ -10,6 +10,8 @@ import {
   WORKFLOW_LOCK_LOCALITIES,
   type WorkflowLockLocality,
 } from "../types/DashboardConstants";
+import type { ChildRunPath, RunAddress } from "../types/SubWorkflowTypes";
+import { childPathKey, safeChildPathKey } from "./ChildRunSelector";
 import * as WorkflowPaths from "./WorkflowPaths";
 import {
   CURRENT_SCHEMA_VERSIONS,
@@ -205,6 +207,40 @@ export function inspectWorkflowLockOwnership(
     locality: WORKFLOW_LOCK_LOCALITIES.EXTERNAL,
     lock: rawLock,
   };
+}
+
+/**
+ * Whether `lock` covers `address`: same lineage and run, and either the
+ * address is the root run itself or its child path is registered as
+ * executing. "The tree executes" stays `lock.runRef === address.runRef`.
+ */
+export function lockCovers(
+  lock: Pick<
+    WorkflowRunnerLock,
+    "workflowKey" | "runRef" | "executingChildren"
+  >,
+  address: RunAddress
+): boolean {
+  if (
+    lock.workflowKey !== address.workflowKey ||
+    lock.runRef !== address.runRef
+  )
+    return false;
+  if (!address.child) return true;
+  const wanted = childPathKey(address.child);
+  return executingChildPaths(lock).some(
+    (entry) => safeChildPathKey(entry) === wanted
+  );
+}
+
+/**
+ * The lock's executing child paths. A lock file is shared state, so a field
+ * that is not an array (written by something else) reads as no children.
+ */
+export function executingChildPaths(
+  lock: Pick<WorkflowRunnerLock, "executingChildren">
+): ChildRunPath[] {
+  return Array.isArray(lock.executingChildren) ? lock.executingChildren : [];
 }
 
 function isWorkflowRunnerLock(value: unknown): value is WorkflowRunnerLock {

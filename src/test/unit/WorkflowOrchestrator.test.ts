@@ -33,20 +33,31 @@ import type {
 } from "../../types/WebviewMessageTypes";
 import { WorkingFileManager } from "../../core/WorkingFileManager";
 import { PromptQueue } from "../../core/PromptQueue";
+import { stripInlineIdentities } from "../../core/InlineIdentity";
 import { WorkflowLineageRepository } from "../../core/orchestration/WorkflowLineageRepository";
 import { RunDidNotPrepareError } from "../../core/orchestration/RunLifecycleService";
 import { OutputHistoryManager } from "../../core/orchestration/OutputHistoryManager";
 import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
-import type { ChildRunLaunchContext } from "../../types/SubWorkflowTypes";
+import type {
+  ChildRunAddress,
+  ChildRunLaunchContext,
+} from "../../types/SubWorkflowTypes";
 import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
 import { HistoryTrashRepository } from "../../core/orchestration/HistoryTrashRepository";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
+import {
+  CURRENT_SCHEMA_VERSIONS,
+  PERSISTED_STORES,
+} from "../../utils/PersistedSchemaGuard";
 import { writeTrustedRunFile } from "../helpers/trustedRunFile";
 import { ConfigurationUtils } from "../../utils/ConfigurationUtils";
 import { WorkflowLockManager } from "../../utils/WorkflowLockManager";
 import { ExternalExecutionResolver } from "../../core/orchestration/ExternalExecutionResolver";
 import { TypedEmitter } from "../../utils/TypedEmitter";
 import { DashboardUserInteractionPort } from "../../ui/DashboardUserInteractionPort";
+import { UndoRedoCoordinator } from "../../ui/UndoRedoCoordinator";
+import type { PostMessageFn } from "../../ui/DashboardClientEndpoint";
+import { IN_FLIGHT_RUN_UNDO_BLOCKED_MESSAGE } from "../../utils/InFlightRunUndo";
 import {
   initPtyProcessManager,
   PtySession,
@@ -80,6 +91,7 @@ import {
   QUEUE_POSITION,
   RUNNER_IDS,
   SCHEDULER_CLIENT_ID,
+  UNDO_FILE_ACTIONS,
   VSCODE_CONTEXT_KEYS,
   WORKFLOW_VIEW_ADDRESS_KIND,
 } from "../../types/DashboardConstants";
@@ -541,7 +553,7 @@ suite("WorkflowOrchestrator run in flight", () => {
 
       // The local instance was retired, so only the lock shows the owner.
       await WorkflowLockManager.acquireLock(workspace, workflowKey, {
-        schemaVersion: 2,
+        schemaVersion: CURRENT_SCHEMA_VERSIONS[PERSISTED_STORES.RUNNER_LOCK],
         workflowKey,
         runRef,
         runner: RUNNER_IDS.CLI,
@@ -567,6 +579,118 @@ suite("WorkflowOrchestrator run in flight", () => {
     } finally {
       await WorkflowLockManager.releaseLock(workspace, workflowKey, ownerToken);
       await fs.rm(workspace, { recursive: true, force: true });
+    }
+  });
+
+  test("a child continued directly under an idle root puts the tree in flight and refuses undo", async () => {
+    const workspace = makeTempDir("ctrlyoke-in-flight-direct-child-");
+    const workflowKey = "direct-child-in-flight" as WorkflowKey;
+    const runRef = "run-2026-12-01T00-00-00-000Z" as RunRef;
+    const address = { workflowKey, runRef };
+    const childPath: ChildRunAddress["child"] = [{ segment: "p1", attempt: 1 }];
+    const child: ChildRunAddress = { ...address, child: childPath };
+    const sibling: ChildRunAddress = {
+      ...address,
+      child: [{ segment: "p2", attempt: 1 }],
+    };
+    const ownerToken = "external-direct-child-owner";
+    const orchestrator = createTestOrchestrator();
+    (orchestrator as any).currentWorkspaceFolderPath = workspace;
+    const hosts = orchestrator.getRunTreeLockHosts();
+    try {
+      const runFilePath = WorkflowPaths.runFilePath(
+        workspace,
+        workflowKey,
+        runRef
+      );
+      await fs.mkdir(path.dirname(runFilePath), { recursive: true });
+      await fs.writeFile(
+        runFilePath,
+        JSON.stringify({
+          steps: [],
+          _runtime: { executionState: EXECUTION_STATES.COMPLETED },
+        }),
+        "utf8"
+      );
+      assert.strictEqual(await orchestrator.isRunInFlight(address), false);
+
+      const undo = async (): Promise<string[]> => {
+        const messages: Array<Record<string, any>> = [];
+        await new UndoRedoCoordinator(
+          () => orchestrator,
+          () => ({ executionRoot: workspace, namedWorkspaceRoots: [] })
+        ).handleUndoPromptChanges(
+          {
+            type: MESSAGE_TYPES.UNDO_PROMPT_CHANGES,
+            data: {
+              requestId: "undo-direct-child",
+              target: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+              workflowKey,
+              runRef,
+              child: childPath,
+              files: [{ path: "a.txt", action: UNDO_FILE_ACTIONS.DELETE }],
+            },
+          },
+          ((message: Record<string, any>) => {
+            messages.push(message);
+          }) as PostMessageFn
+        );
+        const result = messages.find(
+          (message) => message.type === MESSAGE_TYPES.UNDO_PROMPT_RESULT
+        );
+        return (
+          (
+            result?.data.failedFiles as Array<{ error: string }> | undefined
+          )?.map((file) => file.error) ?? []
+        );
+      };
+
+      // This window continues the child directly: the root's run file stays idle.
+      const membership = await hosts.enter(workspace, child, {
+        runnerHostIdentity: {
+          runner: RUNNER_IDS.VSCODE,
+          hostInstanceId: "direct-child-host",
+          pid: process.pid,
+        },
+        stop: async () => undefined,
+        stopChild: async () => false,
+      });
+      try {
+        assert.strictEqual(await orchestrator.isRunInFlight(address), true);
+        assert.strictEqual(await orchestrator.isRunInFlight(child), true);
+        assert.strictEqual(await orchestrator.isRunInFlight(sibling), false);
+        assert.deepStrictEqual(await undo(), [
+          IN_FLIGHT_RUN_UNDO_BLOCKED_MESSAGE,
+        ]);
+      } finally {
+        await membership.leave();
+      }
+      assert.strictEqual(await orchestrator.isRunInFlight(address), false);
+
+      // Another process continues it: only its lock lists the child.
+      await WorkflowLockManager.acquireLock(workspace, workflowKey, {
+        schemaVersion: CURRENT_SCHEMA_VERSIONS[PERSISTED_STORES.RUNNER_LOCK],
+        workflowKey,
+        runRef,
+        runner: RUNNER_IDS.CLI,
+        pid: process.ppid,
+        ownerToken,
+        hostInstanceId: "another-process",
+        executionInstanceId: "another-instance",
+        startedAt: Date.now(),
+        lastHeartbeat: Date.now(),
+        executingChildren: [childPath],
+      });
+      assert.strictEqual(await orchestrator.isRunInFlight(address), true);
+      assert.strictEqual(await orchestrator.isRunInFlight(child), true);
+      assert.strictEqual(await orchestrator.isRunInFlight(sibling), false);
+      assert.deepStrictEqual(await undo(), [
+        IN_FLIGHT_RUN_UNDO_BLOCKED_MESSAGE,
+      ]);
+    } finally {
+      await WorkflowLockManager.releaseLock(workspace, workflowKey, ownerToken);
+      await hosts.dispose();
+      removeTempDir(workspace);
     }
   });
 });
@@ -783,8 +907,10 @@ suite("WorkflowOrchestrator run-view pin wiring", () => {
     const orchestrator = createTestOrchestrator();
     const internal = orchestrator as any;
     const dropped: string[] = [];
+    const forgotten: string[] = [];
     internal.runViewPublisherInstance = {
       dropClientPin: (id: string) => dropped.push(id),
+      forgetClient: (id: string) => forgotten.push(id),
     };
     internal.workflowInstanceRegistry.setViewAddress("client-a", {
       workflowKey: "lineage-a",
@@ -795,7 +921,10 @@ suite("WorkflowOrchestrator run-view pin wiring", () => {
       kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT,
     });
     orchestrator.unregisterClient("client-a");
-    assert.deepStrictEqual(dropped, ["client-a", "client-a", "client-a"]);
+    // Navigation drops the pin; disconnecting forgets the client (which drops
+    // the pin itself in the real publisher).
+    assert.deepStrictEqual(dropped, ["client-a", "client-a"]);
+    assert.deepStrictEqual(forgotten, ["client-a"]);
   });
 });
 
@@ -903,12 +1032,6 @@ suite("WorkflowOrchestrator execution preview definition sources", () => {
 });
 
 suite("WorkflowOrchestrator addressed run launch context", () => {
-  const parent = {
-    workflowKey: "parent-key" as WorkflowKey,
-    runRef: "run-parent" as RunRef,
-    phase: "queue",
-    stepId: "step-1",
-  } as const;
   let root: string;
   let key: WorkflowKey;
   const runA = WorkflowPaths.formatRunRef(Date.UTC(2026, 10, 1));
@@ -939,7 +1062,6 @@ suite("WorkflowOrchestrator addressed run launch context", () => {
         EXECUTION_STATES.COMPLETED,
         1,
         undefined,
-        launchContext ? parent : undefined,
         launchContext
       );
       await writeTrustedRunFile(
@@ -1097,6 +1219,8 @@ function createEmptyExternalRunWatchCoordinator() {
     }),
     shouldDeclineUntrackedOwnership: () => false,
     getActivationWorktreeOwnership: () => undefined,
+    watchShownChildRun: () => undefined,
+    unwatchShownChildRun: () => undefined,
   };
 }
 
@@ -1388,7 +1512,6 @@ suite("WorkflowOrchestrator startup auto-load gating", () => {
     // A reloaded panel must land on the same prompt, not a blank dashboard.
     await orchestrator.setDashboardReady();
 
-    assert.strictEqual(orchestrator.isWorkspaceFolderRequired(), true);
     assert.strictEqual(getAutoLoadCalls(), 0);
     assert.deepStrictEqual(posted, [
       MESSAGE_TYPES.WORKSPACE_FOLDER_REQUIRED,
@@ -2103,7 +2226,7 @@ suite("WorkflowOrchestrator triggerAutoLoad view-ownership", () => {
       await fs.writeFile(
         WorkflowLockManager.getLockPath(workspace, workflowKey),
         JSON.stringify({
-          schemaVersion: 2,
+          schemaVersion: CURRENT_SCHEMA_VERSIONS[PERSISTED_STORES.RUNNER_LOCK],
           workflowKey,
           runRef,
           runner: RUNNER_IDS.VSCODE,
@@ -4215,7 +4338,7 @@ suite("WorkflowOrchestrator draft mutation preparation", () => {
         workflowKey
       );
       await WorkflowLockManager.acquireLock(workspace, workflowKey, {
-        schemaVersion: 2,
+        schemaVersion: CURRENT_SCHEMA_VERSIONS[PERSISTED_STORES.RUNNER_LOCK],
         workflowKey,
         runRef: promoted.runRef,
         runner: RUNNER_IDS.VSCODE,
@@ -6671,7 +6794,7 @@ suite("WorkflowOrchestrator explicit append and continue", () => {
       await fs.writeFile(
         WorkflowLockManager.getLockPath(workspace, run.workflowKey),
         JSON.stringify({
-          schemaVersion: 2,
+          schemaVersion: CURRENT_SCHEMA_VERSIONS[PERSISTED_STORES.RUNNER_LOCK],
           workflowKey: run.workflowKey,
           runRef: run.runRef,
           runner: RUNNER_IDS.VSCODE,
@@ -7324,7 +7447,11 @@ suite("WorkflowOrchestrator explicit append and continue", () => {
         assert.strictEqual(written.steps.length, 2);
         assert.strictEqual(written.steps[1].type, STEP_TYPES.WORKFLOW);
         assert.strictEqual(written.steps[1].name, "Copied flow");
-        assert.deepStrictEqual(written.steps[1].workflow, definition());
+        // The run stores the body's stable ids; the definition is otherwise as given.
+        assert.deepStrictEqual(
+          stripInlineIdentities(written.steps[1].workflow),
+          definition()
+        );
         assert.deepStrictEqual(await sources(run.workflowKey), {
           [inlinePathKey([written.steps[1]._runtime.stepId])]:
             COPY_SOURCE.source,
@@ -7380,7 +7507,11 @@ suite("WorkflowOrchestrator explicit append and continue", () => {
         const written = await readRun(run.workingFilePath);
         assert.strictEqual(written.steps.length, 2);
         assert.strictEqual(written.steps[1].name, "Copied flow");
-        assert.deepStrictEqual(written.steps[1].workflow, definition());
+        // The run stores the body's stable ids; the definition is otherwise as given.
+        assert.deepStrictEqual(
+          stripInlineIdentities(written.steps[1].workflow),
+          definition()
+        );
         assert.deepStrictEqual(
           written.parallelGroups.map((group: any) => [
             group.startIndex,

@@ -1175,7 +1175,7 @@ export function promoteStepToParallelGroup(
   topology: ParallelGroupTopology,
   stepIndex: number,
   step: WorkflowStep,
-  options?: { failFast?: boolean }
+  options?: { failFast?: boolean; groupId?: string }
 ): ParallelGroupTopology {
   const normalized = normalizeParallelGroupTopology(topology);
   assertIndex(stepIndex, "Promotion step index");
@@ -1208,7 +1208,7 @@ export function promoteStepToParallelGroup(
     stepIndex,
     stepIndex + 1,
     options?.failFast ?? false,
-    undefined,
+    options?.groupId,
     hasStarted(normalized.steps[stepIndex]) ? stepIndex : undefined
   );
 }

@@ -5,6 +5,7 @@ import * as os from "os";
 import * as path from "path";
 import { suite, test, setup, teardown } from "mocha";
 import {
+  ActiveDescendantDeleteError,
   HistoryTrashRepository,
   LiveLineageDeleteError,
   toHistoryTrashedMessage,
@@ -24,6 +25,8 @@ import { WorkflowLockManager } from "../../utils/WorkflowLockManager";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { removeTempDir } from "../helpers/tempWorkspace";
 import { writeTrustedRunFile } from "../helpers/trustedRunFile";
+import { writeChildRunFixture } from "../helpers/childRunTree";
+import { WorkingFileManager } from "../../core/WorkingFileManager";
 import {
   CURRENT_SCHEMA_VERSIONS,
   NewerSchemaError,
@@ -338,6 +341,124 @@ suite("HistoryTrashRepository", () => {
     );
   });
 
+  /** A child's `run.json` with `state`; returns its path. */
+  async function addChildRun(
+    workflowKey: WorkflowKey,
+    runRef: RunRef,
+    state: string
+  ): Promise<string> {
+    const statePath = path.join(
+      WorkflowPaths.childRunDir(workspace, workflowKey, runRef, [
+        { segment: "step-a", attempt: 1 },
+      ]),
+      WorkflowPaths.CHILD_RUN_STATE_FILE_NAME
+    );
+    await fs.mkdir(path.dirname(statePath), { recursive: true });
+    await fs.writeFile(
+      statePath,
+      JSON.stringify({ runtime: { executionState: state } })
+    );
+    return statePath;
+  }
+
+  test("an unreadable child with no run.json never blocks trashing its parent (design §8)", async () => {
+    const workflowKey = await createLineage("unreadable-tree");
+    const runRef = await addRun(workflowKey, 1);
+    await addRun(workflowKey, 2);
+    // No `run.json`: only an own run file and a manifest.
+    const unreadable = await writeChildRunFixture({
+      stateRoot: workspace,
+      workflowKey,
+      runRef,
+      child: [{ segment: "step-a", attempt: 1 }],
+      state: EXECUTION_STATES.RUNNING,
+    });
+    const batch = trash.begin(HISTORY_TRASH_ENTRY_KINDS.RUN, REQUESTER);
+    await new OutputHistoryManager(workspace).deleteRunByRef(
+      workflowKey,
+      runRef,
+      batch
+    );
+    assert.ok(await batch.commit());
+    assert.ok(!(await exists(unreadable.runFilePath)));
+  });
+
+  test("a crashed child (corrupt run.json, active manifest) does not block trashing its parent once no lock is live", async () => {
+    const workflowKey = await createLineage("crashed-tree");
+    const runRef = await addRun(workflowKey, 1);
+    await addRun(workflowKey, 2);
+    const statePath = await addChildRun(
+      workflowKey,
+      runRef,
+      EXECUTION_STATES.RUNNING
+    );
+    await fs.writeFile(statePath, "{not json");
+    await fs.writeFile(
+      WorkflowPaths.childManifestPath(workspace, workflowKey, runRef, [
+        { segment: "step-a", attempt: 1 },
+      ]),
+      JSON.stringify({ executionState: EXECUTION_STATES.RUNNING })
+    );
+    const manager = new OutputHistoryManager(workspace);
+    const batch = trash.begin(HISTORY_TRASH_ENTRY_KINDS.RUN, REQUESTER);
+    await manager.deleteRunByRef(workflowKey, runRef, batch);
+    assert.ok(await batch.commit());
+    assert.ok(
+      !(await exists(WorkflowPaths.runDir(workspace, workflowKey, runRef)))
+    );
+  });
+
+  test("refuses to trash a run, a lineage or clear-all over a running descendant", async () => {
+    const workflowKey = await createLineage("busy-tree");
+    const runRef = await addRun(workflowKey, 1);
+    await addChildRun(workflowKey, runRef, EXECUTION_STATES.RUNNING);
+    const manager = new OutputHistoryManager(workspace);
+
+    await assert.rejects(
+      () => manager.deleteRunByRef(workflowKey, runRef),
+      ActiveDescendantDeleteError
+    );
+    await assert.rejects(
+      () => trash.trashLineage(workflowKey, REQUESTER),
+      (error: unknown) =>
+        error instanceof ActiveDescendantDeleteError &&
+        /running or paused/.test(error.message)
+    );
+    assert.deepStrictEqual(
+      (await trash.previewClearAll()).liveLineages.length,
+      1
+    );
+    const cleared = await trash.trashAllLineages(REQUESTER);
+    assert.strictEqual(cleared.entry, undefined);
+    assert.deepStrictEqual(cleared.skippedLive, [workflowKey]);
+    assert.ok(
+      await exists(WorkflowPaths.runDir(workspace, workflowKey, runRef))
+    );
+    assert.deepStrictEqual(await trash.list(30), []);
+  });
+
+  test("a trashed run takes its children along and restore brings them back intact", async () => {
+    const workflowKey = await createLineage("tree-restore");
+    const runRef = await addRun(workflowKey, 1);
+    await addRun(workflowKey, 2);
+    const childFile = await addChildRun(
+      workflowKey,
+      runRef,
+      EXECUTION_STATES.COMPLETED
+    );
+    const before = await fs.readFile(childFile, "utf8");
+    const manager = new OutputHistoryManager(workspace);
+
+    const batch = trash.begin(HISTORY_TRASH_ENTRY_KINDS.RUN, REQUESTER);
+    await manager.deleteRunByRef(workflowKey, runRef, batch);
+    const entry = await batch.commit();
+    assert.ok(entry);
+    assert.ok(!(await exists(childFile)));
+
+    await trash.restore(entry.id);
+    assert.strictEqual(await fs.readFile(childFile, "utf8"), before);
+  });
+
   test("clear all moves idle workflows into one entry and keeps live ones", async () => {
     const idleA = await createLineage("idle-a");
     await addRun(idleA, 1);
@@ -470,6 +591,123 @@ suite("HistoryTrashRepository", () => {
       assert.strictEqual(await exists(runAnchor), false);
       assert.strictEqual(await exists(draftAnchor), false);
       assert.strictEqual(await exists(path.dirname(runAnchor)), false);
+    });
+
+    suite("run trees", () => {
+      const CHILD = [{ segment: "step-a", attempt: 1 }];
+      const GRANDCHILD = [...CHILD, { segment: "p0", attempt: 1 }];
+
+      async function seedTree(name: string) {
+        const workflowKey = await createLineage(name);
+        const runRef = await addRun(workflowKey, 1);
+        const files = [];
+        for (const child of [CHILD, GRANDCHILD]) {
+          const written = await writeChildRunFixture({
+            stateRoot: workspace,
+            workflowKey,
+            runRef,
+            child,
+            commands: ["tree command"],
+          });
+          files.push(written.runFilePath);
+        }
+        const anchors = files.map((file) => {
+          const anchorPath =
+            WorkflowPaths.childDefinitionAnchorLayout(file)?.anchorPath;
+          assert.ok(anchorPath);
+          return anchorPath;
+        });
+        return { workflowKey, runRef, files, anchors };
+      }
+
+      async function assertTrusted(files: readonly string[]) {
+        for (const file of files) {
+          assert.strictEqual(
+            (await WorkingFileManager.inspectDefinitionIntegrity(file)).status,
+            "trusted",
+            file
+          );
+        }
+      }
+
+      test("restoring a trashed run brings back every child with its anchor", async () => {
+        const { workflowKey, runRef, files, anchors } =
+          await seedTree("tree-a");
+        await assertTrusted(files);
+
+        const entry = await trashRun(workflowKey, runRef);
+        for (const file of files) assert.strictEqual(await exists(file), false);
+        for (const anchor of anchors) assert.ok(await exists(anchor));
+
+        await trash.restore(entry.id);
+        for (const file of files) assert.ok(await exists(file));
+        await assertTrusted(files);
+        assert.ok(
+          await exists(
+            WorkflowPaths.childManifestPath(
+              workspace,
+              workflowKey,
+              runRef,
+              GRANDCHILD
+            )
+          )
+        );
+      });
+
+      test("restoring a trashed workflow brings back its trees", async () => {
+        const { workflowKey, files } = await seedTree("tree-b");
+
+        const entry = await trash.trashLineage(workflowKey, REQUESTER);
+        assert.ok(entry);
+        for (const file of files) assert.strictEqual(await exists(file), false);
+
+        await trash.restore(entry.id);
+        await assertTrusted(files);
+      });
+
+      test("purging a trashed run removes its whole anchor subtree", async () => {
+        const { workflowKey, runRef, anchors } = await seedTree("tree-c");
+        const runAnchorDir = path.join(
+          path.dirname(
+            WorkflowPaths.definitionAnchorPath(
+              runFile(workflowKey, runRef)
+            ) as string
+          ),
+          runRef
+        );
+        assert.ok(await exists(runAnchorDir));
+
+        const entry = await trashRun(workflowKey, runRef);
+        await trash.purge(entry.id, "test");
+
+        for (const anchor of anchors)
+          assert.strictEqual(await exists(anchor), false);
+        assert.strictEqual(await exists(runAnchorDir), false);
+      });
+
+      test("a paused grandchild blocks trashing the run until it settles", async () => {
+        const { workflowKey, runRef, files } = await seedTree("tree-d");
+        // The grandchild's state moves to `run.json`: only that is live.
+        await writeChildRunFixture({
+          stateRoot: workspace,
+          workflowKey,
+          runRef,
+          child: GRANDCHILD,
+          state: EXECUTION_STATES.PAUSED,
+          runFileOnly: true,
+          stateOnly: true,
+        });
+
+        await assert.rejects(
+          () =>
+            new OutputHistoryManager(workspace).deleteRunByRef(
+              workflowKey,
+              runRef
+            ),
+          ActiveDescendantDeleteError
+        );
+        assert.ok(await exists(path.dirname(files[1])));
+      });
     });
 
     test("a purge keeps the anchor of a live run under the same reference", async () => {

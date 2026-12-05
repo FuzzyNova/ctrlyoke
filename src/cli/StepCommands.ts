@@ -1,3 +1,6 @@
+import { ChildRunStore } from "../core/orchestration/ChildRunStore";
+import type { RunAddress } from "../types/SubWorkflowTypes";
+import { formatChildRunSelector } from "../utils/ChildRunSelector";
 import { parseCliPromptFile } from "./CliPromptFile";
 import { resolveCliFileArgument } from "./CliFileArgument";
 import { RunContinuationService } from "../core/orchestration/RunContinuationService";
@@ -12,6 +15,7 @@ import type {
 import { isScriptStep } from "../types/CtrlYokeTypes";
 import {
   RUN_DEFINITION_DECISIONS,
+  RUN_CONTINUATION_ACTIONS,
   RUNNER_IDS,
   type RunDefinitionDecision,
 } from "../types/DashboardConstants";
@@ -19,6 +23,7 @@ import { WorkingFileManager } from "../core/WorkingFileManager";
 import * as WorkflowPaths from "../utils/WorkflowPaths";
 import {
   resolveCliWorkflowKey,
+  resolveCliChildRun,
   resolveCliRunRefAtLineage,
   parseCliStepIndex,
   type CliRunSummaryProvider,
@@ -52,6 +57,7 @@ export interface StepCommandContext {
 }
 
 interface StepMutationJsonResult {
+  child?: string;
   schemaVersion: typeof CLI_STEP_MUTATION_JSON_SCHEMA_VERSION;
   success: true;
   operation: (typeof STEP_MUTATION_OPERATIONS)[keyof typeof STEP_MUTATION_OPERATIONS];
@@ -76,16 +82,15 @@ export async function editStepCommand(
     options.workflow,
     options.run,
     context,
-    io
+    io,
+    options.child
   );
   if (options.prompt !== undefined) {
-    const workingFile = await WorkingFileManager.readWorkingFileFromDisk(
-      WorkflowPaths.runFilePath(
-        context.workspaceRoot,
-        target.workflowKey,
-        target.runRef
-      )
-    );
+    const workingFile = target.address.child
+      ? await ChildRunStore.readRunFile(context.workspaceRoot, target.address)
+      : await WorkingFileManager.readWorkingFileFromDisk(
+          WorkflowPaths.runStatePath(context.workspaceRoot, target.address)
+        );
     const step = workingFile.steps?.[index];
     if (step && isScriptStep(step)) {
       throw new Error(
@@ -95,8 +100,7 @@ export async function editStepCommand(
   }
   const edited = await RunContinuationService.editStepAtRun(
     context.workspaceRoot,
-    target.workflowKey,
-    target.runRef,
+    target.address,
     index,
     change,
     target.definitionRevision,
@@ -110,6 +114,9 @@ export async function editStepCommand(
     {
       schemaVersion: CLI_STEP_MUTATION_JSON_SCHEMA_VERSION,
       success: true,
+      ...(target.address.child
+        ? { child: formatChildRunSelector(target.address.child) }
+        : {}),
       operation: STEP_MUTATION_OPERATIONS.EDIT,
       workflowKey: target.workflowKey,
       runRef: target.runRef,
@@ -132,12 +139,12 @@ export async function removeStepCommand(
     options.workflow,
     options.run,
     context,
-    io
+    io,
+    options.child
   );
   const removed = await RunContinuationService.removeStepsAtRun(
     context.workspaceRoot,
-    target.workflowKey,
-    target.runRef,
+    target.address,
     [index],
     target.definitionRevision,
     context.lineageRepository,
@@ -150,6 +157,9 @@ export async function removeStepCommand(
     {
       schemaVersion: CLI_STEP_MUTATION_JSON_SCHEMA_VERSION,
       success: true,
+      ...(target.address.child
+        ? { child: formatChildRunSelector(target.address.child) }
+        : {}),
       operation: STEP_MUTATION_OPERATIONS.REMOVE,
       workflowKey: target.workflowKey,
       runRef: target.runRef,
@@ -173,12 +183,12 @@ export async function reorderStepsCommand(
     options.workflow,
     options.run,
     context,
-    io
+    io,
+    options.child
   );
   const reordered = await RunContinuationService.reorderStepsAtRun(
     context.workspaceRoot,
-    target.workflowKey,
-    target.runRef,
+    target.address,
     order,
     target.definitionRevision,
     context.lineageRepository,
@@ -192,6 +202,9 @@ export async function reorderStepsCommand(
     {
       schemaVersion: CLI_STEP_MUTATION_JSON_SCHEMA_VERSION,
       success: true,
+      ...(target.address.child
+        ? { child: formatChildRunSelector(target.address.child) }
+        : {}),
       operation: STEP_MUTATION_OPERATIONS.REORDER,
       workflowKey: target.workflowKey,
       runRef: target.runRef,
@@ -267,8 +280,10 @@ async function resolveEditTarget(
   workflow: string,
   selector: string,
   context: StepCommandContext,
-  io: StepCommandIo
+  io: StepCommandIo,
+  child?: string
 ): Promise<{
+  address: RunAddress;
   workflowKey: WorkflowKey;
   runRef: RunRef;
   definitionRevision: number;
@@ -287,16 +302,20 @@ async function resolveEditTarget(
     selector,
     "--run"
   );
+  const address = await resolveCliChildRun(
+    context.workspaceRoot,
+    { workflowKey, runRef },
+    child
+  );
   const target = await RunContinuationService.validateContinuationTarget(
     context.workspaceRoot,
-    workflowKey,
-    runRef,
+    address,
     context.lineageRepository,
-    "edit",
+    RUN_CONTINUATION_ACTIONS.EDIT,
     true,
     context.observer
   );
-  return { workflowKey, runRef, ...target };
+  return { workflowKey, runRef, address, ...target };
 }
 
 async function parseStepChange(

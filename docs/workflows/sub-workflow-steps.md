@@ -2,29 +2,30 @@
 
 A sub-workflow step runs another workflow as a child run and waits for it to
 finish. The workflow is either a file or an [inline definition](#inline-definitions)
-written inside the step. The child has its own run history and workflow settings, while the parent
-continues with the next step after the child completes.
+written inside the step. The child has its own workflow settings and its own
+output, kept inside the parent run, while the parent continues with the next step
+after the child completes.
 
-Each step keeps one child history. When you run the parent again (Run, Re-run or
-Continue), the step's next child run is added to the same child workflow and
-numbered in that history, whether the step runs a file or an inline definition.
-Each member of a parallel group, and the final step, has a history of its own.
-If an earlier child run of the step is still running or paused, the new child
-cannot start, and the step fails under its `onFail` without touching that run.
+A child run is stored inside the parent run that started it. It has no workflow
+of its own and no row in the workflow dropdown, so you reach it from its step.
+When you run the parent again (Run, Re-run or Continue), the step's child run is
+recorded in that parent run, whether the step runs a file or an inline definition.
+A step that runs more than once in the same parent run, such as after **Continue
+from step**, keeps each of its child runs as a numbered attempt; the parent step
+records which attempt it is showing. Each member of a parallel group, and each
+pass of the final step, has its own child runs. If an earlier child run of the
+step is still running or paused, the new child cannot start, and the step fails
+under its `onFail` without touching that run.
 
-A step's child history belongs to its parent workflow. Deleting the parent
-workflow, or using Clear all history, moves its child workflows to Recently
-deleted with it, at every depth, as one entry that Undo restores whole. The
-delete is refused, and nothing moves, while any child workflow is running or
-paused. Deleting one parent run does not touch child history, since that
-history also serves the parent's other runs. A child workflow cannot be deleted
-on its own: the workflow dropdown offers no delete for it, and ctrlyoke refuses
-one with a message naming the parent. You can still delete single child runs
-from the child's run panel. A step's **Open run →** that leads to a deleted
-child run shows a short notice and leaves you where you were, and then reads
-**Run deleted**. When `runs.maxRuns` prunes a child
-workflow's runs, it keeps any child run that a paused, stopped or interrupted
-parent run would reattach to when you continue it.
+A child run goes wherever its parent run goes. Moving a run to Recently deleted,
+deleting its workflow, Clear all history, pruning under `runs.maxRuns`, and
+exporting the run all include its child runs, at every depth. Restoring the run
+brings them back. A run with a child that is running or paused cannot be moved to
+Recently deleted or pruned, so the count can briefly exceed `runs.maxRuns`. To
+remove one attempt without touching the rest of the run, use **Delete** in the
+step's **Runs** list; see [Deleting a child run](#deleting-a-child-run). A step's
+**View run →** that leads to a child run which has since been deleted shows a
+short notice and returns you to the step's current attempt, or to its definition.
 
 ```yaml
 steps:
@@ -74,6 +75,17 @@ A parent root `endCondition` or `preCondition` written as a preset reference
 (`{ use: committed }`) uses the parent's preset in the child: the reference is
 resolved against the parent's `conditions`, not the inline definition's, so the
 child gets the parent's check even when it declares no presets.
+
+What the child inherits is the parent's _authored_ workflow settings: the ones
+written in the parent's file or inline definition, not the ones ctrlyoke filled in
+from your settings when the parent started. The child fills what is still unset
+from your settings when it launches, so a parent you resume after changing a
+setting (the harness, say) starts new children with the current setting, while
+the parent itself keeps the value it started with. A partly written
+`toolPermissions` keeps its authored fields and takes the rest from settings. The
+Dry Run preview, the inherited values in the inline editor and **Test run** show
+the same values. A child that has already started keeps the settings it launched
+with. A run started by ctrlyoke 0.10.0 or earlier did not record which settings it filled in, so an inline step added to that run inherits those filled-in values.
 
 Without its own `worktree`, the child runs where the parent runs, including
 the parent's worktree. Relative file references in the inline step resolve
@@ -160,6 +172,21 @@ The `workflow` path is resolved like a
 prompt file reference and is not variable-substituted. A relative path is
 resolved using the same workflow and workspace locations as a prompt file path.
 
+### The recorded copy of a workflow file {#file-child-copy}
+
+The first time a parent run starts a step that runs a workflow file, ctrlyoke
+reads and validates the file once and records a copy of it on that step in the
+parent run (a parallel group reads every member's file before any member
+starts). The child launches from that copy, and so does every later attempt of
+the step, every `finalStep` pass and a rewind in the same run. Within a run the
+file is not read again, so an edit to the file while the run is going does not
+reach it. The copy lives only in the run: **Save**, **Extract to file…** and
+starting a new run leave it behind, so Re-run and **New Run (Don't Start)** read
+the file again. Relative paths inside the child (scripts, `@` references and
+nested `workflow:` paths) still resolve from the file's own folder. Follow-ups
+you add to the child change this run's copy and never write the file; see
+[Following up a child](#following-up-a-child).
+
 ## Execution directory and worktrees
 
 The child's own `worktree` setting is honoured:
@@ -190,11 +217,11 @@ child's worktree and merge into it. Once the child's steps finish, it merges
 the combined work into the main checkout. All three worktrees sit side by side
 in `<main>.worktrees/`.
 
-Continuing a child run directly, from its own run or with `ctrlyoke continue`,
-keeps the checkout its worktree branched from: it reuses its worktree and base,
-its target branch is still the parent's, and `merge: true` still merges into the
-parent's checkout. If that checkout has since been removed, the continue fails
-and names it rather than merging somewhere else.
+Continuing the parent run, which resumes a stopped child, keeps the checkout
+the child's worktree branched from: it reuses its worktree and base, its target
+branch is still the parent's, and `merge: true` still merges into the parent's
+checkout. If that checkout has since been removed, the continue fails and names
+it rather than merging somewhere else.
 
 Before a fresh child with a worktree starts, ctrlyoke checks the parent's
 execution checkout. A clean checkout proceeds. Dirty changes in a ctrlyoke
@@ -235,10 +262,11 @@ steps:
 
 Before the group starts, ctrlyoke resolves and checks every member's child once.
 A missing or invalid child file, or a cycle, fails that member alone, and its
-`onFail` decides whether the parent continues once the group finishes. A member
-that waits for a free slot starts from its child file as it is when the member
-starts, so an edit made in the meantime is picked up, as it is for a step that
-runs on its own.
+`onFail` decides whether the parent continues once the group finishes. Every
+member's child file is read once, when the group starts (or when the member
+joins a running group), and the run keeps that copy: a member that waits for a
+free slot starts from it, so an edit made to the file in the meantime is picked
+up only by a Re-run.
 
 A member whose child sets `merge: true` merges into the parent's checkout, so
 it cannot share a group with a member that works in that checkout: a prompt or
@@ -433,7 +461,7 @@ or use the **Run with ctrlyoke** menu in the editor title bar, and choose
 it appears once the active queue has at least one step.
 This adds one workflow step that runs the file as a child run, instead of
 copying the file's steps into the workflow the way **Queue Steps with
-ctrlyoke** does. The child keeps its own settings, history and `worktree`.
+ctrlyoke** does. The child keeps its own settings and `worktree`, and its run is recorded in the parent run.
 
 The step goes onto the workflow the dashboard panel is showing:
 
@@ -513,9 +541,9 @@ The Inline form shows:
 - **New inline workflow** while the step has no definition. It opens an empty
   inline workflow; nothing is added to this workflow until you change it.
 - Once the step has a definition, a summary card with its step count, harness,
-  worktree and final step, and **Edit inline workflow →**. A step whose child
-  run has started shows a link to that child run instead; see
-  [Editing an inline workflow](#editing-an-inline-workflow).
+  worktree and final step, and **Edit inline workflow →**. A step that has
+  started shows **View run →** instead, which opens its child run; see
+  [Viewing a child run](#viewing-a-child-run).
 - **On Fail** and the step colour, as in the File form.
 
 The steps, prompts, scripts and settings of an inline workflow are edited inside
@@ -635,10 +663,15 @@ inline workflow on its own, isolated from the parent run, without changing it.
 It runs the version the parent has saved, which is every edit you have made, so
 it needs no Save. Hover the button for the reminder.
 
+It works the same after the step has run: opening the inline workflow from a
+started step, or looking at its child run, still offers **Test run**, which
+tests the definition the parent holds in its own Test run lineage and never
+changes the parent run or the child run on screen.
+
 It is turned off, with a tooltip saying why, when the inline workflow has not
-been added to its parent yet (make a change first), when its step has already
-started (open its child run instead), while a rejected edit is being reloaded or
-a Test run is starting, or while one of its Test runs is active. **Pause**,
+been added to its parent yet (make a change first), while a rejected edit is
+being reloaded or a Test run is starting, or while one of its Test runs is
+active. **Pause**,
 **Resume** and **Stop** beside it control that active Test run without leaving
 the inline workflow.
 
@@ -693,9 +726,11 @@ the inline workflow.
 ### When the parent changes
 
 - **Read-only.** When the step that holds the inline workflow starts in its
-  parent run, the inline workflow is read-only and a banner says so. If its
-  child run exists, the banner links to **Open the child run**. If the step ended
-  before its child run started, the banner says that and has no link.
+  parent run, the inline workflow is read-only and a banner says so. Once its
+  child run exists, the same step opens that child run instead; see
+  [Viewing a child run](#viewing-a-child-run). If the step ended before its child
+  run started, the banner says that. The banner has **Edit in a new run**; see
+  [Editing after a run](#editing-after-a-run).
 - **Edit not saved.** If the parent workflow changed since you opened the inline
   workflow, or the step has started, your edit is not saved. A banner says so,
   and your input stays in the field so you can apply it again. Dismiss the banner
@@ -735,20 +770,11 @@ resuming a child directly does not pause or resume the parent.
 
 Workflow steps appear with a Workflow badge, the referenced workflow file, and a
 live child state when that child is tracked. Once the child run is created, use
-**Open run →** to view its own output and history. The parent's output shows the
-child outcome and any worktree branch, merge result and conflicting files.
+**Runs** to list its attempts and open one to view its own output and steps. The
+parent's output shows a [summary row](#child-summary-rows) for each child run.
 
-In the workflow dropdown, a step's child workflow has no row of its own. It is
-listed under its parent's row, in an expandable **sub-workflows** group, live
-ones first; each entry names the parent step it came from, and selecting it
-opens that workflow like any other. A child that has children of its own shows
-a group of its own. The group header stays visible when collapsed and shows the
-most urgent state among all the parent's descendants: waiting on a terminal,
-failed, paused, then running. A child that needs attention can therefore be
-found from the parent's row without opening it. Searching the dropdown for a
-child's name or state keeps its parent listed and opens the group. A child whose
-parent is no longer in the project, for instance because it was deleted on its
-own, appears at the top level, so it can always be reached.
+A child run has no row of its own in the workflow dropdown. Reach it from the
+step: [Viewing a child run](#viewing-a-child-run) shows how.
 
 An inline step is titled by its `name`, or else by its prompt or script, with
 the prompt or script below a name. An inline prompt shows the harness and model
@@ -769,29 +795,171 @@ that completes but whose
 `merge: true` ends `conflict` or `blocked` keeps its completed status and gets a
 **Merge conflict** or **Merge blocked** badge; hover it for the reason and any
 conflicting files. A clean merge adds no badge. In a parallel group's output,
-each lane's chip filters its outcome block like any member's output. The child's
-run row shows **Started by** _parent_, linked to the parent run; the link is
-unavailable when that parent is not present in the current project.
+each lane's chip filters its outcome block like any member's output.
+
+### Child summary rows {#child-summary-rows}
+
+Where a workflow step's output belongs, the parent's output pane shows one
+summary row for each child run the step started: one for each attempt when the
+step ran more than once, and under its pass heading for a `finalStep`. A row
+appears as soon as the child starts and updates while it runs. It shows:
+
+- the child's name, a state icon, the step it belongs to (`Step 2`, or `Attempt 2`
+  as well when the step ran again) and how many of its steps have run
+  (`3 / 5 steps`). For a child, `+N follow-ups` counts queue steps added
+  since the parent last settled that attempt; it resets when the parent settles
+  the attempt again;
+- how long it ran, its token total and, when cost estimates are on, its cost.
+  These cover that attempt, including any workflows it started in turn;
+- one line: the step it is running now while it runs, then the failure message if
+  it failed, otherwise the last line of its final response;
+- for a child with a worktree, its branch, the merge result and any conflicting
+  files, as a warning when the merge did not land;
+- `N nested` when the child started workflows of its own. Open the child to see
+  them;
+- **View N changes**, when the child changed files: see
+  [Viewing and undoing a child's changes](#child-changes);
+- **Open →**, which opens that attempt in place of its parent, as
+  [Viewing a child run](#viewing-a-child-run) describes.
+
+A step that failed before any child run existed has nothing to open, so its
+failure message stays in the output as a status line instead of a row.
+
+### Viewing and undoing a child's changes {#child-changes}
+
+**View N changes** on a summary row opens the same workflow-level changes dialog
+a top-level run has, listing the files that attempt changed, step by step. Its
+steps are numbered by position (`Step 1`, `Step 2`, `Pass 1`). Undo and redo from
+it restore the child's files only. A workflow the child started in turn is not
+listed on this row; its count is shown as `N nested`, and you open the child to
+reach it and its own changes. The steps of a child you have opened offer the same
+change buttons.
+
+The files are restored in the checkout the child ran in: its own worktree, or
+when it has none the nearest parent's worktree, or the main checkout. Undo is
+refused while the workflow tree is running, when a later step (of the parent or
+another child) changed the same file so the change no longer applies cleanly, and
+when that worktree has been removed. A run imported from another run is
+read-only here: its children's changes cannot be undone. After an undo or redo,
+the row's count and the dialog update.
 
 ### Viewing a child run {#viewing-a-child-run}
 
-A child run opens with a breadcrumb bar under the header, from the top-level
-workflow down to the child on screen, for example
-`Release › Verify › Smoke tests`. Each level links to the exact run that
-started the level below it, and **Back** returns to the direct parent's run.
-When the parent run is gone, the bar says **Parent run unavailable** instead.
+Open the child from its step in the parent's run: **Runs** on a workflow step
+(see [Runs of this step](#runs-of-this-step)), or **View run →** on an inline
+step's summary card. (Before the step has
+run, **Edit inline workflow →** opens its editable definition.) The child opens in place of its parent, under one breadcrumb bar
+that runs from the top-level workflow down to the child on screen, for example
+`Release — Run 7 › Verify › Smoke tests`. **Back** returns one level, and each
+crumb jumps to its level. A step that ran more than once in this run (for
+example after a **Continue from step**) adds the attempt to its crumb, `Verify
+#2`, with a menu for the other attempts; a `finalStep` crumb shows its pass, such
+as `Final Step Pass 2`, with a menu for the other passes. The step on screen
+shows the attempt the parent step recorded. A step that has not run yet opens
+its editable definition at the same address. A file-backed step opens once its
+parent run has read and recorded the file.
 
-A child workflow only runs as a step of its parent, so the header never offers
-**Re-run** on it. In its place is **Test run**, which runs the inline workflow
-the child ran, as its top-level run holds it, on its own, the same as
-[Test run](#test-run) inside the inline workflow, and adds it to that inline
-workflow's Test runs. It works even though the step has already started.
-It reads no output from the parent run, so a step that reads `$parent:` output
-asks before it starts. A child that runs a workflow file has no Test run: open
-that file to run it on its own. **Resume** and **Stop** still act on the child
-run itself, and you can still [continue a stopped child run](#continuing-a-child-run-directly).
-A re-run of a child workflow is refused from every surface, including
-`ctrlyoke rerun`; re-run its top-level workflow instead.
+### Following up a child {#following-up-a-child}
+
+A file or inline child can be extended and corrected from its own view.
+The child's definition lives in the root run's wrapper, as a recorded file copy
+or an inline workflow, so changes there are saved to the parent run.
+For a file child, the copy notice explains that edits never change the file and
+stay in this run. A warning reports a changed or missing source file; **Re-run**
+of the parent reads the file again and does not carry these follow-ups forward.
+
+- **Steps that ran are read-only.** Pending steps can be edited, dragged and
+  deleted, and **+ Add step**, insert and **Update** work on them. A step that has
+  started can't be changed, and the child's name and settings can't be changed
+  from its run view. In a file definition frame, trusted external roots are
+  read-only and come from the file itself.
+- **Queue** appends the step to the child. It runs the next time the child runs,
+  whether the parent re-enters the step or you continue the child.
+- **Run** appends the step and continues the child on its own, in the checkout it
+  ran in. **Continue** in the header does the same without a new step, for a
+  child that stopped or failed, or that completed with a queued step still
+  pending, and **Stop** stops a child you continued this way.
+  Both are refused while the parent run is running in this window or another
+  process; **Queue** is not. Re-run, Resume of the parent, Schedule and Save stay
+  hidden, since they act on the parent.
+- **The parent does not re-run.** A follow-up changes what the child contains for
+  the parent's _next_ run of this step, not what the parent already used. When the
+  parent has moved past the step, a note on the child's view says so. For a file
+  child, this note explains that the follow-up changes only this run's copy. A
+  follow-up added to a `finalStep` child is part of its definition, so later
+  passes of the `finalStep` run it too. For the same reason, a step that any
+  earlier pass ran (or any other attempt of the same step) cannot be edited,
+  removed or moved from another pass or attempt; steps none of them ran can.
+
+Stop, steer and approvals appear only while the child is running in this
+ctrlyoke window, and **Stop** stops that child only, not its parent. Selecting a
+step opens it, and **Runs** on a step lists the runs that step started.
+
+### Runs of this step {#runs-of-this-step}
+
+**Runs** on a workflow step (and on a `finalStep` card) lists the step's child
+runs. **This run** lists every attempt of the step under the run on screen,
+newest first, with every pass of a `finalStep`; the attempt the step opens by
+default (the one its record names) is marked _current_, and each entry shows its
+state. **Other runs** lists, newest run first, the attempts of the same step in
+the workflow's other runs. It appears only for a step of the top-level workflow:
+below that, a step is identified by its position, and the same position in
+another run can be a different step, so only the chain you are viewing is listed.
+A draft offers only **Other runs**. ctrlyoke reads at most 200 other
+runs (fewer when `runs.maxRuns` is lower). Choosing an entry opens the merged view
+at that attempt.
+
+### Deleting a child run {#deleting-a-child-run}
+
+**Delete** beside an entry removes that attempt's folder (its output, history and
+anything it ran below it) after a confirmation. The delete is permanent: it does
+not go to Recently deleted and Undo does not bring it back. Nothing else changes.
+The step's definition, the parent's record of the step and the step's other
+attempts are untouched. If the deleted attempt was the one the step recorded, the
+step shows its definition until it runs again; a view open on a deleted attempt
+returns to the step's current attempt, or to its definition, with a short notice.
+The delete is refused while the parent workflow is running, and for an attempt,
+or any child run inside it, that is running or paused (stop it first). Any other viewer of the run is refreshed.
+
+### Editing after a run {#editing-after-a-run}
+
+Steps that already ran stay read-only; pending steps and follow-ups in a
+file or inline child can be edited from its dashboard run view. A file child
+shows this run's copy: changes stay in this run and never change its source file.
+Its notice says when that file changed since it was read, or is missing; a file
+outside the workspace and the run's checkouts, or larger than 1 MiB, is not
+checked, so no notice or marker appears for it.
+**Re-run** of the parent reads the file again, without this run's follow-ups.
+The wrapper row and summary card show the copy's step count and a marker when
+the source changed or disappeared. In a file definition frame, properties are
+editable except trusted external roots; in run mode, all properties are read-only.
+
+To change an inline workflow for a new parent run, choose
+**Edit in a new run**, in the breadcrumb bar of a child run or in the read-only
+banner of a started step's definition, to change that inline workflow for the
+next run. ctrlyoke prepares an unstarted run of the parent and reopens the same
+inline path in it, editable. The run you were looking at is left as it was.
+
+It reuses the newest unstarted run of the workflow when the inline workflow there
+is identical to the one on screen. Otherwise it makes a new run from the one you
+were viewing, so you never land on a different definition than the one you saw.
+It is refused while the workflow is running, like any new run. A step that runs a
+workflow file has no copy yet in the new run: it opens with that step
+selected so you can open its file.
+
+A child run has no independent lineage, so the header never offers
+**Re-run** on it. To test an inline child on its own, open it inline from its
+parent and use [Test run](#test-run) there, whether or not the step has started
+in its parent run. A child that
+runs a workflow file has **Test run** once its parent run has read the file.
+It tests this run's copy, including follow-ups and nested file copies, using
+the file's own settings and reference base. Before that, open the file to run
+it on its own. You
+can [continue a file or inline child directly](#continuing-a-child-run-directly), or continue
+the parent run instead.
+A child run cannot be re-run on its own: the dashboard offers no **Re-run** for
+it, `ctrlyoke rerun` has no `--child` option, and `ctrlyoke run --child` is
+refused. Re-run its top-level workflow instead.
 
 In a [Dry Run](/guide/dry-run#workflow-steps), a workflow step that runs a file
 is a single **Runs** _file_ entry: the child's steps, harness and model are not
@@ -817,11 +985,56 @@ child run; continuing a pass that was stopped reconnects to that pass's child.
 
 ### Continuing a child run directly {#continuing-a-child-run-directly}
 
-You can also continue a stopped child run on its own, from its row in the
-workflow dropdown or with `ctrlyoke continue --workflow <child> --run <run>`.
-It continues as its parent's step would: it re-runs the step its stop
-interrupted, then the rest of the child. The child keeps what its launch
-recorded rather than what its parent or its workflow file says now:
+A file or inline child, including descendants below file children, can be
+continued directly from the CLI:
+
+```bash
+ctrlyoke continue --workflow <workflowKey> --run <runRef> --child <selector>
+ctrlyoke append followup.ctrlyoke.yaml --workflow <workflowKey> --run <runRef> --child <selector>
+```
+
+`append` saves the new steps in the parent run's recorded definition, then continues
+the child and runs them. File-child follow-ups stay in that run only: continuing,
+rewinding and later final-step passes reuse them without reloading the file.
+Re-run of the parent reads the workflow file again. Inline-child follow-ups are
+included in a new run seeded from the parent.
+The JSON result includes `child`, ready to paste into `--child`. A selector is
+`<segment>[#<attempt>][/…]`; omitting an attempt selects the latest attempt.
+The root must have stopped, and another process must not hold the tree lock.
+Continuing the child does not change its parent's settled step or resume the parent.
+
+While the child runs, the parent run cannot be continued, re-run or started
+again: each is refused with "A sub-workflow of this run is running; wait for it
+to finish or stop it first". If the child pauses, for example at a usage-guard
+limit, resuming it continues it in place under the same rules. Stopping a child
+also stops any sub-workflow running below it. If the process running the child
+crashes or is force-quit, the child is marked stopped the next time ctrlyoke
+starts or a run of that workflow starts, and you can continue it again.
+
+`step edit`, `step remove` and `step reorder` accept the same `--child`
+selector to save changes to pending steps without continuing the child. Their
+JSON results include the resolved `child` selector. These definition writes are
+allowed while the root runs or another process holds the tree, including during
+a direct child continue; `append --child` and `continue --child` still refuse
+then because they run work. `continue --child` also runs queued enabled steps on
+a completed child. `ctrlyoke rerun` has no `--child` option, and `ctrlyoke run
+--child` is refused. Direct continuation from MCP is not available. Continue the
+parent to reconnect to a stopped child through its launching step instead.
+
+An agent can also pass `run: { workflowKey, runRef, child }` to MCP
+`append_step`, `edit_step`, `remove_step` and `reorder_steps` to change a file
+or inline descendant of its attached run. The same lane restriction as reads applies:
+a parallel member can reach children started by its own step or before its group,
+never another lane's children. These tools save changes without continuing a child.
+Started steps stay fixed; the child's final-step definition is editable only before
+its first pass starts. Changes to a final-step child's pending work persist into
+later parent passes.
+
+The agent running inside a child can append, edit, remove and reorder its own
+pending steps over MCP. These changes are saved in the parent run's definition
+(the snapshot for a file child, the inline workflow for an inline child); a `finalStep` child's changes apply to later
+passes. A reorder that splits a parallel group or moves a started step is refused.
+The child keeps its recorded launch context. The launch record covers:
 
 - `./` and `../` references resolve from the same folder as when it launched,
   and trust approvals come from the same workflow file.
@@ -830,25 +1043,18 @@ recorded rather than what its parent or its workflow file says now:
   described in [Execution directory and worktrees](#execution-directory-and-worktrees).
 - A workflow step inside it still refuses a file already active above it.
 
-The child runs on its own account, not under its parent. The continue is
-refused, and the run is left unchanged, while:
-
-- its parent's step is reconnecting to it, or a newer parent run is starting
-  the step's next child run (that launch is refused in turn while the child
-  runs);
-- another run of the same child history is running or paused;
-- another run works in the checkout the child runs in, for example the parent
-  itself in its managed worktree;
-- that checkout no longer exists.
-
-A child run imported from a run bundle continues as a top-level run does: it
-moves on past the step its stop interrupted.
+To look at a child without changing it, use the dashboard's
+[Viewing a child run](#viewing-a-child-run), or from a shell
+`ctrlyoke history show --workflow <workflowKey> --run <runRef> --child <segment>[#<attempt>]`
+(`history steps` takes the same selector); see
+[Inspecting a child run from an agent](#inspecting-a-child-run-from-an-agent).
 
 ## Using child output in later steps
 
 `$previous` and `$step:N` count a workflow step as one step, whatever the child
 runs. They include the workflow step's metadata (the workflow file, the child's
-`workflowKey` and `runRef`, and its outcome; for a child with a worktree, also
+`workflowKey` and `runRef` of the run that holds the child, the `child` selector
+that names it inside that run, and its outcome; for a child with a worktree, also
 its mode, branch, base, tip, files changed and merge result) and the full
 output of each child step, including nested child output. Use `:summary` to
 bound the output while retaining the child metadata and recent step summaries:
@@ -874,7 +1080,7 @@ A workflow step that fails before a child run exists (an unresolvable path, a
 cycle, a bad inline definition, a dirty parent checkout, a refused launch) still
 has output, so `onFail: continue` does not hide it from later steps. Its
 metadata carries the outcome `failed` and the failure message in a `<failure>`
-element, with no `workflowKey` or `runRef` and no child steps. There is no child
+element, with no `workflowKey`, `runRef` or `child` and no child steps. There is no child
 run to read, so it has no `readOutput` hint either.
 
 ## Reading the parent's output {#reading-parent-output}
@@ -939,25 +1145,34 @@ any new one; the workflow author writes them in the file.
 ## Inspecting a child run from an agent
 
 When a step needs more detail than prior context includes, call MCP
-`read_output` with the child's `workflowKey` and `runRef` from the workflow
-step's `childRun` metadata. `workflow_status` accepts the same `run` object to list the
-child's steps first. Both tools accept this attached run itself and runs started by
+`read_output` with the `workflowKey`, `runRef` and `child` selector from the
+workflow step's `childRun` metadata. The `workflowKey` and `runRef` name the run
+that contains the child; the `child` selector names the child within it.
+`workflow_status` accepts the same `run` object (`{ workflowKey, runRef, child }`)
+to list the child's steps first. Both tools accept this attached run itself and runs started by
 this workflow's sub-workflow steps, including descendants at any depth; `indices`, `cursor`,
 `limit`, and `tail` work as usual.
 
 ```json
 {
-  "run": { "workflowKey": "<childWorkflowKey>", "runRef": "<childRunRef>" },
+  "run": {
+    "workflowKey": "<workflowKey>",
+    "runRef": "<runRef>",
+    "child": "<selector>"
+  },
   "indices": [1],
   "tail": 4000
 }
 ```
 
+A step that failed before a child run existed has no `child` selector and no
+child steps to read; its failure message is its output.
+
 From a shell, use the main checkout as the CLI directory, especially when the
 step runs in a managed worktree:
 
 ```sh
-ctrlyoke history show --workflow <childWorkflowKey> --run <childRunRef> -d <main checkout>
+ctrlyoke history show --workflow <workflowKey> --run <runRef> --child <selector> -d <main checkout>
 ```
 
 ## Extracting an inline workflow to a file

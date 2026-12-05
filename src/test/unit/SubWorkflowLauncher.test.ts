@@ -3,7 +3,10 @@ import * as fs from "fs/promises";
 import * as path from "path";
 import { suite, test } from "mocha";
 import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
-import { writeTrustedRunFile } from "../helpers/trustedRunFile";
+import {
+  writeJoinedRunFileFixture,
+  runAddressFilePath,
+} from "../helpers/childRunTree";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
 import {
@@ -12,17 +15,18 @@ import {
 } from "../../core/orchestration/SubWorkflowLauncher";
 import { TypedEmitter } from "../../utils/TypedEmitter";
 import type {
+  ChildDefinitionSeed,
+  ChildRunLaunchContext,
+  RunAddress,
   SubWorkflowInstance,
   SubWorkflowInstanceOptions,
   SubWorkflowLaunchRequest,
 } from "../../types/SubWorkflowTypes";
 import {
-  isSameSubWorkflowParentLink,
   readSubWorkflowRanWith,
   SUB_WORKFLOW_SOURCE_KINDS,
 } from "../../types/SubWorkflowTypes";
 import type {
-  ParsedPromptFile,
   PromptFile,
   PromptStep,
   QueueState,
@@ -161,7 +165,8 @@ class FakeChild implements SubWorkflowInstance {
         },
       };
     },
-    getWorkflowFile: () => this.worktree ?? ({ steps: [] } as PromptFile),
+    getWorkflowFile: () =>
+      this.worktree ?? ({ steps: [{ prompt: "child" }] } as PromptFile),
   };
 
   fileLoadArgs?: Parameters<SubWorkflowInstance["loadPromptFile"]>;
@@ -173,15 +178,17 @@ class FakeChild implements SubWorkflowInstance {
     return this.loadResult;
   }
 
+  memoryLoadArgs?: Parameters<SubWorkflowInstance["loadFromMemoryOrThrow"]>;
   memoryLoadOptions?: Parameters<
     SubWorkflowInstance["loadFromMemoryOrThrow"]
   >[2];
   async loadFromMemoryOrThrow(
     ...args: Parameters<SubWorkflowInstance["loadFromMemoryOrThrow"]>
-  ): Promise<string> {
+  ): Promise<string | undefined> {
+    this.memoryLoadArgs = args;
     this.memoryLoadOptions = args[2];
     if (this.loadError) throw this.loadError;
-    return "memory";
+    return this.loadResult ? "memory" : undefined;
   }
 
   async executeLoadedPromptFile(): Promise<void> {
@@ -210,12 +217,14 @@ class FakeChild implements SubWorkflowInstance {
 
   continuationError?: Error;
   continuationOptions?: Parameters<
-    SubWorkflowInstance["executeContinuationAtRun"]
-  >[4];
-  async executeContinuationAtRun(
-    ...args: Parameters<SubWorkflowInstance["executeContinuationAtRun"]>
+    SubWorkflowInstance["executeContinuationAtAddress"]
+  >[3];
+  continuationAddress?: RunAddress;
+  async executeContinuationAtAddress(
+    ...args: Parameters<SubWorkflowInstance["executeContinuationAtAddress"]>
   ): Promise<void> {
-    this.continuationOptions = args[4];
+    this.continuationAddress = args[0];
+    this.continuationOptions = args[3];
     this.executeCalls += 1;
     this.status = EXECUTION_STATES.RUNNING;
     await this.startCycle();
@@ -278,9 +287,33 @@ class FakeFactory {
   };
 }
 
+const FILE_SEED: ChildDefinitionSeed = {
+  wrapper: {
+    type: STEP_TYPES.WORKFLOW,
+    workflow: "child.ctrlyoke.yaml",
+    resolvedWorkflow: {
+      definition: { steps: [{ prompt: "child" }] },
+      sourcePath: "/tmp/child.ctrlyoke.yaml",
+      sourceHash: "hash",
+      loadedAt: 1,
+    },
+  },
+  source: SUB_WORKFLOW_SOURCE_KINDS.FILE,
+  displayName: "child",
+};
+
 function request(): SubWorkflowLaunchRequest {
   return {
-    source: { kind: "file", resolvedPath: "/tmp/child.ctrlyoke.yaml" },
+    source: {
+      kind: SUB_WORKFLOW_SOURCE_KINDS.FILE,
+      displayName: "child",
+      definitionSeed: FILE_SEED,
+      referenceBase: {
+        sourceDefinitionPath: "/tmp/child.ctrlyoke.yaml",
+        trustIdentityPath: "/tmp/child.ctrlyoke.yaml",
+        sourceCheckoutRoot: "/tmp",
+      },
+    },
     ancestorPaths: ["/tmp/root.ctrlyoke.yaml", "/tmp/child.ctrlyoke.yaml"],
     parent: {
       workflowKey: "parent-key" as WorkflowKey,
@@ -296,26 +329,27 @@ function request(): SubWorkflowLaunchRequest {
 }
 
 suite("SubWorkflowLauncher", () => {
-  test("loads a group preflight's parse and forwards concurrent to the factory", async () => {
+  test("loads a file child through the one load call, from its seed, and forwards concurrent", async () => {
     const factory = new FakeFactory();
-    const parsed = { steps: [{ prompt: "child" }] } as ParsedPromptFile;
     const launcher = new SubWorkflowLauncher(factory.create);
+    const base = request();
     const handle = await launcher.launch({
-      ...request(),
-      source: {
-        kind: SUB_WORKFLOW_SOURCE_KINDS.FILE,
-        resolvedPath: "/tmp/child.ctrlyoke.yaml",
-        parsed,
-      },
+      ...base,
+      launchContext: { executionRoot: "/tmp" } as ChildRunLaunchContext,
       concurrent: true,
     });
     await handle.done;
     assert.equal(factory.options?.concurrent, true);
+    assert.strictEqual(factory.child.fileLoadArgs, undefined);
+    assert.strictEqual(factory.child.memoryLoadArgs?.[1], "child");
     assert.strictEqual(
-      factory.child.fileLoadArgs?.[0],
-      "/tmp/child.ctrlyoke.yaml"
+      factory.child.memoryLoadOptions?.definitionSeed,
+      FILE_SEED
     );
-    assert.strictEqual(factory.child.fileLoadArgs?.[1], parsed);
+    assert.deepStrictEqual(
+      factory.child.memoryLoadOptions?.parentDefinition,
+      base.source.referenceBase
+    );
   });
 
   test("hands the request's delegation chain to the child only through its load and continuation options", async () => {
@@ -328,7 +362,7 @@ suite("SubWorkflowLauncher", () => {
       })
     ).done;
     assert.deepStrictEqual(
-      fileFactory.child.fileLoadArgs?.[2]?.delegationChain,
+      fileFactory.child.memoryLoadOptions?.delegationChain,
       chain
     );
     assert.ok(
@@ -342,9 +376,10 @@ suite("SubWorkflowLauncher", () => {
         ...request(),
         source: {
           kind: SUB_WORKFLOW_SOURCE_KINDS.INLINE,
+          definitionSeed: FILE_SEED,
           definition: { steps: [{ prompt: "child" }] },
           displayName: "inline child",
-          parentDefinition: {},
+          referenceBase: {},
         },
         delegationChain: chain,
       })
@@ -355,19 +390,13 @@ suite("SubWorkflowLauncher", () => {
     );
   });
 
-  test("parses the file itself when no preflight parse is supplied", async () => {
-    const factory = new FakeFactory();
-    const launcher = new SubWorkflowLauncher(factory.create);
-    await (
-      await launcher.launch(request())
-    ).done;
-    assert.strictEqual(factory.child.fileLoadArgs?.[1], undefined);
-  });
-
   test("runs parent dirty-check only for a fresh child with worktree enabled", async () => {
     const factory = new FakeFactory();
     let checks = 0;
-    factory.child.worktree = { steps: [], worktree: true } as PromptFile;
+    factory.child.worktree = {
+      steps: [{ prompt: "child" }],
+      worktree: true,
+    } as PromptFile;
     const launchRequest = request();
     launchRequest.parentExecution.prepareWorktreeChild = async () => {
       checks += 1;
@@ -375,14 +404,20 @@ suite("SubWorkflowLauncher", () => {
     await new SubWorkflowLauncher(factory.create).launch(launchRequest);
     assert.strictEqual(checks, 1);
 
-    factory.child.worktree = { steps: [], worktree: false } as PromptFile;
+    factory.child.worktree = {
+      steps: [{ prompt: "child" }],
+      worktree: false,
+    } as PromptFile;
     await new SubWorkflowLauncher(factory.create).launch(launchRequest);
     assert.strictEqual(checks, 1);
   });
 
   test("reports a parent dirty-check rejection as failedToStart", async () => {
     const factory = new FakeFactory();
-    factory.child.worktree = { steps: [], worktree: true } as PromptFile;
+    factory.child.worktree = {
+      steps: [{ prompt: "child" }],
+      worktree: true,
+    } as PromptFile;
     const launchRequest = request();
     launchRequest.parentExecution.prepareWorktreeChild = async () => {
       throw new Error("dirty parent");
@@ -399,28 +434,10 @@ suite("SubWorkflowLauncher", () => {
     assert.strictEqual(factory.child.executeCalls, 0);
   });
 
-  test("compares parent links by fields regardless of key order", () => {
-    const expected = request().parent;
-    const reordered = {
-      stepId: "step-1",
-      phase: "queue",
-      runRef: "run-parent" as RunRef,
-      workflowKey: "parent-key" as WorkflowKey,
-    } as const;
-    assert.strictEqual(isSameSubWorkflowParentLink(reordered, expected), true);
-    assert.strictEqual(
-      isSameSubWorkflowParentLink(
-        { ...expected, runRef: "other-run" as RunRef },
-        expected
-      ),
-      false
-    );
-  });
-
   test("maps a completed child and projects its worktree", async () => {
     const factory = new FakeFactory();
     factory.child.worktree = {
-      steps: [],
+      steps: [{ prompt: "child" }],
       _runtime: {
         worktree: {
           schemaVersion: 1,
@@ -442,7 +459,7 @@ suite("SubWorkflowLauncher", () => {
     };
     const launcher = new SubWorkflowLauncher(factory.create);
     const handle = await launcher.launch(request());
-    assert.equal(handle.workflowKey, "child-key");
+    assert.equal(handle.address.workflowKey, "child-key");
     assert.deepEqual(await handle.done, {
       status: PROMPT_TERMINAL_STATUS.COMPLETED,
       worktree: {
@@ -677,8 +694,10 @@ suite("SubWorkflowLauncher", () => {
       assert.deepStrictEqual(
         await launcher.readCompletedChild({
           stateRoot,
-          workflowKey: "child-key" as WorkflowKey,
-          runRef: "../escape" as RunRef,
+          address: {
+            workflowKey: "child-key" as WorkflowKey,
+            runRef: "../escape" as RunRef,
+          },
         }),
         { status: PROMPT_TERMINAL_STATUS.COMPLETED }
       );
@@ -707,52 +726,49 @@ suite("SubWorkflowLauncher", () => {
   test("reads a reattached COMPLETED child's worktree and ran-with from its run file", async () => {
     const stateRoot = makeTempDir("ctrlyoke-launcher-completed-");
     try {
-      const workflowKey = "child-key" as WorkflowKey;
+      const workflowKey = "parent-key" as WorkflowKey;
       const runRef = WorkflowPaths.formatRunRef(Date.UTC(2026, 10, 27, 12));
-      const runFile = WorkflowPaths.runFilePath(stateRoot, workflowKey, runRef);
+      const segment = "0123456789ab";
+      const address = WorkflowPaths.childAddressOf({ workflowKey, runRef }, [
+        { segment, attempt: 1 },
+      ]);
+      const runFile = runAddressFilePath(stateRoot, address);
       await fs.mkdir(path.dirname(runFile), { recursive: true });
-      await fs.writeFile(
-        runFile,
-        JSON.stringify({
-          steps: [
-            {
-              prompt: "lane",
-              _runtime: { harness: "claude-cli", model: "opus" },
-            },
-          ],
-          _runtime: {
-            currentIndex: 1,
-            executionState: EXECUTION_STATES.COMPLETED,
-            worktree: {
-              schemaVersion: 1,
-              mode: WORKTREE_MODES.MANAGED,
-              origin: "created",
-              branchName: "ctrlyoke/lane/run-1",
-              worktreePath: "/tmp/worktree",
-              executionRoot: "/tmp/worktree",
-              executionCheckoutRoot: "/tmp/worktree",
-              sourceCheckoutRoot: "/tmp/source",
-              namedWorkspaceRoots: [],
-              baseCommit: "abc",
-              finalBranchTip: "def",
-              mergeOutcome: "merged",
-              lifecycleOwner: "ctrlyoke",
-              lifecycleState: "settled",
-              directoryState: "removed",
-              branchState: "present",
-              updatedAt: 1,
-            },
+      await writeJoinedRunFileFixture(runFile, {
+        steps: [
+          {
+            prompt: "lane",
+            _runtime: { harness: "claude-cli", model: "opus" },
           },
-        })
-      );
+        ],
+        _runtime: {
+          currentIndex: 1,
+          executionState: EXECUTION_STATES.COMPLETED,
+          worktree: {
+            schemaVersion: 1,
+            mode: WORKTREE_MODES.MANAGED,
+            origin: "created",
+            branchName: "ctrlyoke/lane/run-1",
+            worktreePath: "/tmp/worktree",
+            executionRoot: "/tmp/worktree",
+            executionCheckoutRoot: "/tmp/worktree",
+            sourceCheckoutRoot: "/tmp/source",
+            namedWorkspaceRoots: [],
+            baseCommit: "abc",
+            finalBranchTip: "def",
+            mergeOutcome: "merged",
+            lifecycleOwner: "ctrlyoke",
+            lifecycleState: "settled",
+            directoryState: "removed",
+            branchState: "present",
+            updatedAt: 1,
+          },
+        },
+      });
       const factory = new FakeFactory();
       const launcher = new SubWorkflowLauncher(factory.create);
 
-      const result = await launcher.readCompletedChild({
-        stateRoot,
-        workflowKey,
-        runRef,
-      });
+      const result = await launcher.readCompletedChild({ stateRoot, address });
 
       assert.deepStrictEqual(result, {
         status: PROMPT_TERMINAL_STATUS.COMPLETED,
@@ -775,8 +791,9 @@ suite("SubWorkflowLauncher", () => {
       assert.deepStrictEqual(
         await launcher.readCompletedChild({
           stateRoot,
-          workflowKey,
-          runRef: WorkflowPaths.formatRunRef(Date.UTC(2026, 10, 27, 13)),
+          address: WorkflowPaths.childAddressOf({ workflowKey, runRef }, [
+            { segment, attempt: 2 },
+          ]),
         }),
         { status: PROMPT_TERMINAL_STATUS.COMPLETED }
       );
@@ -831,7 +848,7 @@ suite("SubWorkflowLauncher", () => {
         const factory = new FakeFactory();
         factory.child.workingFilePath = workingFilePath;
         factory.child.worktree = {
-          steps: [],
+          steps: [{ prompt: "child" }],
           _runtime: {
             worktree: {
               schemaVersion: 1,
@@ -908,9 +925,10 @@ suite("SubWorkflowLauncher", () => {
       ...request(),
       source: {
         kind: SUB_WORKFLOW_SOURCE_KINDS.INLINE,
+        definitionSeed: FILE_SEED,
         definition: { steps: [], finalStep: { prompt: "finish" } },
         displayName: "inline child",
-        parentDefinition: {},
+        referenceBase: {},
       },
     });
     await handle.done;
@@ -923,9 +941,10 @@ suite("SubWorkflowLauncher", () => {
     const launchRequest = request();
     launchRequest.source = {
       kind: "inline",
+      definitionSeed: FILE_SEED,
       definition: { steps: [] },
       displayName: "inline child",
-      parentDefinition: {},
+      referenceBase: {},
     };
     const handle = await new SubWorkflowLauncher(factory.create).launch(
       launchRequest
@@ -943,9 +962,10 @@ suite("SubWorkflowLauncher", () => {
     };
     const inlineSource = {
       kind: "inline" as const,
+      definitionSeed: FILE_SEED,
       definition: { steps: [{ prompt: "child" }] },
       displayName: "inline child",
-      parentDefinition,
+      referenceBase: parentDefinition,
     };
     const factory = new FakeFactory();
     await (
@@ -961,12 +981,14 @@ suite("SubWorkflowLauncher", () => {
 
     const stateRoot = makeTempDir("ctrlyoke-launcher-inline-resume-");
     try {
-      const childRunRef = WorkflowPaths.formatRunRef(Date.UTC(2026, 10, 27));
+      const lineageChildRun = WorkflowPaths.formatRunRef(
+        Date.UTC(2026, 10, 27)
+      );
       const launchRequest = { ...request(), stateRoot, source: inlineSource };
       const childRunDir = WorkflowPaths.runDir(
         stateRoot,
         "child-key" as WorkflowKey,
-        childRunRef
+        lineageChildRun
       );
       await fs.mkdir(childRunDir, { recursive: true });
       await new TimelineRecorder().initializeRunAt(
@@ -975,9 +997,7 @@ suite("SubWorkflowLauncher", () => {
         1,
         Date.now(),
         EXECUTION_STATES.STOPPED,
-        1,
-        undefined,
-        launchRequest.parent
+        1
       );
       const resumeFactory = new FakeFactory();
       resumeFactory.child.continuationError = new Error("stop here");
@@ -986,7 +1006,7 @@ suite("SubWorkflowLauncher", () => {
           ...launchRequest,
           resumeChildRun: {
             workflowKey: "child-key" as WorkflowKey,
-            runRef: childRunRef,
+            runRef: lineageChildRun,
           },
         })
       ).done;
@@ -1023,12 +1043,11 @@ suite("SubWorkflowLauncher", () => {
           EXECUTION_STATES.STOPPED,
           1,
           undefined,
-          launchRequest.parent,
           runRef === withContext
             ? { ancestorPaths: ["/tmp/recorded-root.ctrlyoke.yaml"] }
             : undefined
         );
-        await writeTrustedRunFile(
+        await writeJoinedRunFileFixture(
           WorkflowPaths.runFilePath(stateRoot, key, runRef),
           { steps: [] },
           runRef === withContext
@@ -1097,12 +1116,14 @@ suite("SubWorkflowLauncher", () => {
   test("settles a continuation whose execution rejects as FAILED with the error", async () => {
     const stateRoot = makeTempDir("ctrlyoke-launcher-resume-");
     try {
-      const childRunRef = WorkflowPaths.formatRunRef(Date.UTC(2026, 10, 26));
+      const lineageChildRun = WorkflowPaths.formatRunRef(
+        Date.UTC(2026, 10, 26)
+      );
       const launchRequest = { ...request(), stateRoot };
       const childRunDir = WorkflowPaths.runDir(
         stateRoot,
         "child-key" as WorkflowKey,
-        childRunRef
+        lineageChildRun
       );
       await fs.mkdir(childRunDir, { recursive: true });
       await new TimelineRecorder().initializeRunAt(
@@ -1111,9 +1132,7 @@ suite("SubWorkflowLauncher", () => {
         1,
         Date.now(),
         EXECUTION_STATES.STOPPED,
-        1,
-        undefined,
-        launchRequest.parent
+        1
       );
       const factory = new FakeFactory();
       factory.child.continuationError = new Error("continuation exploded");
@@ -1121,7 +1140,7 @@ suite("SubWorkflowLauncher", () => {
         ...launchRequest,
         resumeChildRun: {
           workflowKey: "child-key" as WorkflowKey,
-          runRef: childRunRef,
+          runRef: lineageChildRun,
         },
       });
       const result = await handle.done;

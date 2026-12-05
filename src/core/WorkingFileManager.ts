@@ -1,6 +1,19 @@
+import { writeChildLaunchAnchor } from "../utils/RunDefinitionAnchor";
+import {
+  isChildRunAddress,
+  SUB_WORKFLOW_SOURCE_KINDS,
+} from "../types/SubWorkflowTypes";
 import * as fs from "fs/promises";
 import { isDeepStrictEqual } from "util";
 import * as path from "path";
+import * as crypto from "crypto";
+import { streamFileLines } from "../utils/TextLines";
+import {
+  childPathKey,
+  parseChildRunSegment,
+  stepMatchesChildSegment,
+} from "../utils/ChildRunSelector";
+import { TIMELINE_EVENT_TYPES } from "../types/WorkflowTimelineTypes";
 import type {
   RunRef,
   WorkflowKey,
@@ -8,23 +21,28 @@ import type {
   WorkflowStep,
   PromptRuntimeMetadata,
   WorkingFile,
+  SubWorkflowRuntimeMetadata,
   WorkingFileRuntime,
   ActiveParallelGroupRuntime,
   WorkingFileWorktreeRuntimePatch,
   WorkflowTokenTotals,
   WorkflowLineageCreationOptions,
-  ChildLineageLaunch,
+  TestLineageLaunch,
   ParallelGroupDefinition,
+  PromptFile,
 } from "../types/CtrlYokeTypes";
 import type { FinalStepRuntimeState } from "../types/CtrlYokeTypes";
 import type {
+  ChildRunAddress,
   ChildRunLaunchContext,
-  SubWorkflowParentLink,
+  ChildRunLaunchTarget,
+  RunAddress,
 } from "../types/SubWorkflowTypes";
 import {
   ACTIVE_EXECUTION_STATES,
   EXECUTION_STATES,
   IN_FLIGHT_EXECUTION_STATES,
+  INITIAL_TIMELINE_REVISION,
   PROMPT_PROPERTIES,
   QUEUE_POSITION,
   RUN_DEFINITION_DECISIONS,
@@ -37,7 +55,6 @@ import {
   type RunDefinitionDecision,
   type RunDefinitionIntegrity,
   NODE_ERROR_CODES,
-  subWorkflowRerunRefusal,
 } from "../types/DashboardConstants";
 import { isRecord } from "../utils/JsonTypeGuards";
 import { pathsEqual } from "../utils/PathCasing";
@@ -46,7 +63,10 @@ import { Log } from "../utils/Log";
 import { getErrorMessage, hasErrnoCode } from "../utils/ErrorUtils";
 import { ConfigurationUtils } from "../utils/ConfigurationUtils";
 import { withFileLock } from "../utils/FileLockUtils";
-import { writeFileAtomic } from "../utils/AtomicFileUtils";
+import {
+  renameWithTransientRetry,
+  writeFileAtomic,
+} from "../utils/AtomicFileUtils";
 import { runStateWriteOptions } from "../utils/RunStateWrites";
 import {
   anchorRunDefinitionOnDisk,
@@ -65,22 +85,20 @@ import {
   RunDefinitionChangedError,
 } from "../utils/RunDefinitionAnchor";
 import { invalidateRunSummaryFor } from "./orchestration/RunSummaryCache";
-import { stripLegacyWorkingFileLineageMetadata } from "../utils/WorkingFileMetadata";
 import * as WorkflowPaths from "../utils/WorkflowPaths";
 import {
   assertBulkWorkflowStepUpdateAllowed,
   buildDefinitionSnapshot,
-  buildMergedFinalStepEdit,
   mergeWorkflowStepUpdate,
   normalizeAgentSelection,
   stripStepRuntime,
   stripTimelineDuplicatedWorkingFileOutput,
   stripViewOnlyWorkflowStepFields,
 } from "./WorkflowStepSanitizer";
+import { carryResolvedWorkflow } from "./ResolvedWorkflowSnapshot";
 import { WorkflowLineageRepository } from "./orchestration/WorkflowLineageRepository";
 import {
   assertEditableDuringExecution,
-  assertRemovableTerminalFailure,
   protectedTerminalFailureOf,
   rewindTargetedFailure,
 } from "./orchestration/RunContinuationService";
@@ -88,8 +106,30 @@ import {
   assertDefinitionRevision,
   assertDescriptorRevision,
 } from "./orchestration/RevisionPrecondition";
-import { RunContinuationService } from "./orchestration/RunContinuationService";
+import {
+  RunContinuationService,
+  transformFinalStep,
+} from "./orchestration/RunContinuationService";
 import { TimelineRecorder } from "./orchestration/TimelineRecorder";
+import {
+  childRunStateOf,
+  joinedChildStatePath,
+  joinedChildStatePathForWrite,
+  withRunWriteLock,
+  writeChildRunStateFile,
+  writeJoinedChildState,
+} from "./orchestration/ChildRunStateFile";
+import {
+  ChildRunStore,
+  rebuildChildChain,
+  builtDefinitionHashOf,
+  wrapperBodyHashOf,
+} from "./orchestration/ChildRunStore";
+import {
+  normalizeParsedWorkingFile,
+  readWorkingFileFromDisk,
+} from "./orchestration/RunFileReader";
+import { buildChildDefinitionSnapshot } from "./ChildDefinitionBuilder";
 import { readRunLaunchContext } from "./orchestration/RunLaunchContextReader";
 import {
   getTerminalFailureRetry,
@@ -102,6 +142,13 @@ import {
   findStepIndexById,
   resetStepRuntimeForRewind,
 } from "./StepIdentity";
+import {
+  inlineIdAllocator,
+  isInlineGroupId,
+  isInlineStepId,
+  withInlineIdentities,
+  type InlineIdAllocator,
+} from "./InlineIdentity";
 import { assertUndoRedoPreservesExecutedSteps } from "./UndoRedoStepGuard";
 import {
   assertWritableSchema,
@@ -113,7 +160,6 @@ import {
 } from "../utils/PersistedSchemaGuard";
 import {
   assertNoParallelSiblingReferences,
-  deleteParallelGroupSteps,
   insertParallelGroupSteps,
   normalizeParallelGroupTopology,
   reorderParallelGroupPendingSteps,
@@ -127,7 +173,6 @@ import {
 import {
   describeShiftedStepReferences,
   describeStepInsertion,
-  describeStepRemoval,
   findShiftedStepReferences,
   STEP_REFERENCE_CHANGES,
   withWarning,
@@ -186,6 +231,163 @@ export function applyWorkflowPropertyWrites(
   }
   if (options.cliVarNames) recordCliVarNames(target, options.cliVarNames);
   return appliedKeys;
+}
+
+/** Remove the display name from a child's joined run view. */
+export function withoutChildRunName(file: WorkingFile): WorkingFile {
+  const { name: _displayName, ...rest } = file;
+  void _displayName;
+  return rest;
+}
+
+/**
+ * Replace a run's steps with an undo/redo snapshot: the pure half of
+ * {@link WorkingFileManager.syncStepsForUndoRedoAtRun}, so a joined child's
+ * transaction runs the same guards on its joined view (design §6.6). Preserves
+ * `_runtime` from the source step with the same `stepId`; for incoming steps
+ * without an ID, it falls back to the same index. Otherwise it trusts whatever
+ * `_runtime` the restored snapshot carries. `ids` mints ids in the child
+ * body's scheme; omitted, new steps get random ones as a top-level run's
+ * always have. The caller bumps `definitionRevision`.
+ */
+export function transformUndoRedo(
+  source: WorkingFile,
+  newSteps: WorkflowStep[],
+  parallelGroups?: ParallelGroupDefinition[],
+  ids?: InlineIdAllocator
+): { workingFile: WorkingFile; result: undefined } {
+  const existingTopology = normalizeParallelGroupTopology({
+    steps: source.steps ?? [],
+    parallelGroups: source.parallelGroups,
+  });
+  const incomingTopology = normalizeParallelGroupTopology({
+    steps: newSteps,
+    parallelGroups: parallelGroups ?? existingTopology.parallelGroups,
+  });
+  const failureRetry = getTerminalFailureRetry({
+    executionState: source._runtime?.executionState,
+    currentIndex: source._runtime?.currentIndex,
+    steps: existingTopology.steps,
+    parallelGroups: existingTopology.parallelGroups,
+  });
+  assertUndoRedoPreservesExecutedSteps(
+    existingTopology.steps,
+    incomingTopology.steps,
+    new Set(failureRetry?.resetIndices ?? [])
+  );
+  const identifiedSteps = ensureStepIds(
+    incomingTopology.steps,
+    existingTopology.steps,
+    ids
+  );
+  const nextSteps = identifiedSteps.map((newStep, index) => {
+    const persistableStep = stripViewOnlyWorkflowStepFields(newStep);
+    const stepId = persistableStep._runtime?.stepId;
+    const existing =
+      (stepId === undefined
+        ? undefined
+        : findStepById(existingTopology.steps, stepId)) ??
+      (stepId === undefined ? existingTopology.steps[index] : undefined);
+    const hasExecutionRuntime = Object.keys(
+      persistableStep._runtime ?? {}
+    ).some((key) => key !== "stepId");
+    // A snapshot is never taken from the restored step: the recorded one
+    // stays while the step names the same file.
+    if (hasExecutionRuntime) {
+      return carryResolvedWorkflow(existing, persistableStep);
+    }
+    return carryResolvedWorkflow(
+      existing,
+      existing?._runtime
+        ? {
+            ...persistableStep,
+            _runtime: {
+              ...existing._runtime,
+              ...(stepId === undefined ? {} : { stepId }),
+            },
+          }
+        : persistableStep
+    );
+  });
+  return {
+    workingFile: {
+      ...source,
+      steps: nextSteps,
+      parallelGroups: incomingTopology.parallelGroups,
+    },
+    result: undefined,
+  };
+}
+
+/**
+ * Replace a joined child's definition with `staged`, an edit staged on a
+ * session queue built from the child's join (design §6.5, §6.6). Each step
+ * keeps the runtime `source` holds for its id, so runtime written after the
+ * session was read is never rolled back. A step or group `source` does not
+ * know keeps an id in the body's scheme (a redo restores the id it had) and
+ * otherwise (a UUID a session queue minted) takes the next unused one. The
+ * executed-step guard of {@link transformUndoRedo} runs. The final step keeps
+ * its runtime, and a staged definition without one removes it.
+ */
+export function transformDefinitionReplacement(
+  source: WorkingFile,
+  staged: Pick<WorkingFile, "steps" | "parallelGroups" | "finalStep">
+): { workingFile: WorkingFile; result: undefined } {
+  const runtimeById = new Map(
+    (source.steps ?? []).flatMap((step) =>
+      step._runtime?.stepId ? [[step._runtime.stepId, step._runtime]] : []
+    )
+  );
+  const knownGroups = new Set(
+    (source.parallelGroups ?? []).map((group) => group.id)
+  );
+  const stagedSteps = staged.steps ?? [];
+  const stagedGroups = staged.parallelGroups ?? [];
+  const keepsStepId = (id: string | undefined): id is string =>
+    id !== undefined && (runtimeById.has(id) || isInlineStepId(id));
+  const keepsGroupId = (id: string) =>
+    knownGroups.has(id) || isInlineGroupId(id);
+  const ids = inlineIdAllocator({
+    steps: [
+      ...(source.steps ?? []),
+      ...stagedSteps.filter((step) => keepsStepId(step._runtime?.stepId)),
+    ],
+    parallelGroups: [
+      ...(source.parallelGroups ?? []),
+      ...stagedGroups.filter((group) => keepsGroupId(group.id)),
+    ],
+  });
+  const steps = stagedSteps.map((step) => {
+    const { _runtime: stagedRuntime, ...definition } =
+      stripViewOnlyWorkflowStepFields(step);
+    const id = stagedRuntime?.stepId;
+    const runtime = id === undefined ? undefined : runtimeById.get(id);
+    return {
+      ...definition,
+      _runtime: runtime
+        ? { ...runtime }
+        : { stepId: keepsStepId(id) ? id : ids.stepId() },
+    } as WorkflowStep;
+  });
+  const parallelGroups = stagedGroups.map((group) =>
+    keepsGroupId(group.id) ? { ...group } : { ...group, id: ids.groupId() }
+  );
+  const { workingFile } = transformUndoRedo(source, steps, parallelGroups);
+  const next: WorkingFile = { ...workingFile };
+  if (staged.finalStep) {
+    const { _runtime: _stagedRuntime, ...definition } =
+      stripViewOnlyWorkflowStepFields(staged.finalStep);
+    void _stagedRuntime;
+    next.finalStep = {
+      ...definition,
+      ...(source.finalStep?._runtime
+        ? { _runtime: { ...source.finalStep._runtime } }
+        : {}),
+    } as WorkflowStep;
+  } else {
+    delete next.finalStep;
+  }
+  return { workingFile: next, result: undefined };
 }
 
 /** What the `cliVarNames` helpers read and write: any working-file shape, typed loosely. */
@@ -269,6 +471,9 @@ export function recordSettingsDefaultedKeys(
   else delete runtime.settingsDefaultedKeys;
 }
 
+/** Attempts a child run publish makes before giving up on a contended segment. */
+const MAX_CHILD_ATTEMPT_PUBLISH_TRIES = 25;
+
 /**
  * The settings-defaulted keys a new run inherits from the file it is built
  * from, minus keys the new run sets explicitly.
@@ -319,40 +524,6 @@ function applyPropertyValues(
     }
   }
   return appliedKeys;
-}
-
-/**
- * Read a working file straight off disk. Free function (rather than an instance method)
- * so `WorkingFileManager.seedNewRun` can read an arbitrary run's file — one that may not
- * be the one currently loaded into any live queue — without needing an `IWorkingFileQueueAccess`.
- */
-async function readWorkingFileFromDisk(
-  workingFilePath: string
-): Promise<WorkingFile> {
-  try {
-    const content = await fs.readFile(workingFilePath, "utf-8");
-    return normalizeParsedWorkingFile(
-      JSON.parse(content) as WorkingFile,
-      workingFilePath
-    );
-  } catch (error) {
-    if (isNewerSchemaError(error)) throw error;
-    throw new Error(`Failed to read working file: ${getErrorMessage(error)}`);
-  }
-}
-
-/** The in-memory shape of a working file parsed from disk. */
-function normalizeParsedWorkingFile(
-  parsed: WorkingFile,
-  workingFilePath: string
-): WorkingFile {
-  assertWritableSchema(
-    PERSISTED_STORES.WORKFLOW_DEFINITION,
-    parsed,
-    `${workingFilePath.split(/[\\/]/).pop()} (JSON)`
-  );
-  const workingFile = stripLegacyWorkingFileLineageMetadata(parsed);
-  return stripTimelineDuplicatedWorkingFileOutput(workingFile);
 }
 
 type WorkingFileWriteOptions = {
@@ -577,9 +748,26 @@ async function writeWorkingFileAtomicTo(
   options: WorkingFileWriteOptions = {}
 ): Promise<void> {
   // Outside the try below so a NewerSchemaError keeps its type for callers.
-  const stamped = prepareRunFileForWrite(workingFile, workingFilePath);
+  // No run-storage file is written with an inline body missing its ids
+  // (`withInlineIdentities`), so a step or group keeps its name from here on.
+  const stamped = prepareRunFileForWrite(
+    withInlineIdentities(workingFile),
+    workingFilePath
+  );
+  // A joined child has no `workflow.ctrlyoke.json` (design §5.3): its writes
+  // go to `run.json`, under that file's lock, and nothing is anchored (its
+  // definition is the root's, its launch record is anchored at publish).
+  const statePath = await joinedChildStatePathForWrite(workingFilePath);
   const writeAction = async () => {
     try {
+      if (statePath) {
+        await writeJoinedChildState(
+          statePath,
+          stripTimelineDuplicatedWorkingFileOutput(stamped),
+          { skipLock: true }
+        );
+        return;
+      }
       await logWorkingFileWriteDiagnostics(workingFilePath, stamped, options);
       await writeAnchoredRunDefinition(
         workingFilePath,
@@ -618,7 +806,7 @@ async function writeWorkingFileAtomicTo(
     return;
   }
 
-  await withFileLock(workingFilePath, writeAction);
+  await withFileLock(statePath ?? workingFilePath, writeAction);
 }
 
 /** Atomically writes an opaque snapshot without reserializing its JSON bytes. */
@@ -688,6 +876,12 @@ export interface DiskStepMergeOptions {
    * the queue must adopt it or its next write erases the admission.
    */
   diskActiveParallelGroup?: ActiveParallelGroupRuntime;
+  /**
+   * The disk file's `finalStep`. Its definition is adopted (memory keeps the
+   * final step's `_runtime`), so a definition committed by another writer,
+   * such as a child's follow-up in a final-step wrapper, reaches the next pass.
+   */
+  diskFinalStep?: WorkflowStep;
 }
 
 /**
@@ -719,6 +913,19 @@ export interface IWorkingFileQueueAccess {
   /** Reconcile the in-memory definition revision counter after a disk-authoritative write. */
   setDefinitionRevision(revision: number): void;
 
+  /**
+   * The state root this queue's run storage lives under, when the host knows
+   * it. A joined child's file is read through `ChildRunStore`, which needs it;
+   * without it every working file is read as a plain file.
+   */
+  getStateRoot?(): string | undefined;
+
+  /**
+   * A joined child's own timeline revision (design §5.5), adopted from its
+   * `run.json` whenever the join is read; `undefined` for any other file.
+   */
+  setTimelineRevision?(revision: number | undefined): void;
+
   /** Current workflow name */
   getWorkflowName(): string | undefined;
 
@@ -749,6 +956,9 @@ export interface IWorkingFileQueueAccess {
 
   /** Adopt the rewind marker present in the working file. */
   setPendingRewind?(pendingRewind: WorkingFileRuntime["pendingRewind"]): void;
+
+  /** Adopt root definition properties after a rejected local mutation. */
+  adoptDiskDefinition?(workingFile: WorkingFile): void;
 
   /** Adopt the queue position and runtime state from an authoritative snapshot. */
   adoptDiskRuntime?(workingFile: WorkingFile): void;
@@ -797,6 +1007,10 @@ export class WorkingFileManager {
       lineageRepository ?? new WorkflowLineageRepository();
   }
 
+  protected createChildLaunchRecorder(): TimelineRecorder {
+    return new TimelineRecorder();
+  }
+
   // ==================== Pure File Operations ====================
 
   /**
@@ -824,6 +1038,8 @@ export class WorkingFileManager {
     workingFile: WorkingFile;
     untrusted?: UntrustedRunDefinitionVerdict;
   }> {
+    const joined = await this.readJoinedChild(workingFilePath);
+    if (joined) return { workingFile: joined };
     let verified: Awaited<ReturnType<typeof verifyRunDefinitionFile>>;
     try {
       verified = await verifyRunDefinitionFile(workingFilePath);
@@ -862,6 +1078,48 @@ export class WorkingFileManager {
   }
 
   /**
+   * A joined child's run as the join of its root run file's wrapper and its
+   * `run.json` (design §5.3), or `undefined` when `workingFilePath` is not a
+   * child's file: a root run, a draft, or a host that does not report a
+   * state root. The path is the child's `run.json` (or its address as a
+   * `workflow.ctrlyoke.json` path, which no joined child writes); it is only
+   * an address, never read here. An untrusted child (tampered or unhashed launch
+   * record, changed root definition, missing state, §3.4) fails the load, with
+   * the reason in the error.
+   */
+  private async readJoinedChild(
+    workingFilePath: string
+  ): Promise<WorkingFile | undefined> {
+    const stateRoot = this.queueAccess.getStateRoot?.();
+    if (!stateRoot) return undefined;
+    let address: RunAddress | undefined;
+    try {
+      address = WorkflowPaths.parseRunAddressFromWorkingFile(
+        stateRoot,
+        workingFilePath
+      );
+    } catch {
+      return undefined;
+    }
+    if (!address?.child) {
+      this.queueAccess.setTimelineRevision?.(undefined);
+      return undefined;
+    }
+    const joined = await ChildRunStore.readJoined(stateRoot, address);
+
+    if (!joined.trusted) {
+      throw new Error(
+        `Cannot load child run ${workingFilePath}: ${joined.reason ?? "its definition is not trusted"}`
+      );
+    }
+    this.trustedDefinitionPath = workingFilePath;
+    this.queueAccess.setTimelineRevision?.(joined.timelineRevision);
+    // A run file never holds `name` (the lineage owns it, and a child's is its
+    // manifest's), so neither does the copy the engine's next write derives.
+    return withoutChildRunName(joined.workingFile);
+  }
+
+  /**
    * Puts the trusted definition back on disk when an outside change to this
    * queue's file is waiting to be rejected. The queue's own writes do that on
    * their own; this is for the cross-process transactions the live queue runs
@@ -873,7 +1131,10 @@ export class WorkingFileManager {
     if (!workingFilePath || !this.holdsTrustedDefinition(workingFilePath)) {
       return;
     }
-    await withFileLock(workingFilePath, async () => {
+    // A joined child holds no definition of its own to restore (it is the
+    // root's, whose queue restores it).
+    if (await joinedChildStatePath(workingFilePath)) return;
+    await withRunWriteLock(workingFilePath, async () => {
       const verified = await verifyRunDefinitionFile(workingFilePath);
       if (
         verified?.verdict.status !== RUN_DEFINITION_INTEGRITY.CHANGED_OUTSIDE
@@ -929,9 +1190,11 @@ export class WorkingFileManager {
   /** Write a run-storage working file atomically without requiring a live queue adapter. */
   public static async writeWorkingFileAtomic(
     workingFilePath: string,
-    workingFile: WorkingFile
+    workingFile: WorkingFile,
+    /** `skipLock`: the caller already holds the working file's lock. */
+    options: Pick<WorkingFileWriteOptions, "skipLock"> = {}
   ): Promise<void> {
-    return writeWorkingFileAtomicTo(workingFilePath, workingFile);
+    return writeWorkingFileAtomicTo(workingFilePath, workingFile, options);
   }
 
   /**
@@ -1002,18 +1265,13 @@ export class WorkingFileManager {
     options?: WorkflowLineageCreationOptions,
     parallelGroups: ParallelGroupDefinition[] = []
   ): Promise<{ workingFilePath: string; workflowKey: WorkflowKey }> {
-    const topology = normalizeParallelGroupTopology({
-      steps,
-      parallelGroups,
-    });
-    const identifiedSteps = ensureStepIds(topology.steps);
-    const { workflowKey, draftFilePath } = options?.childLineage
-      ? await this.createChildLineageDraftTarget(
+    const { workflowKey, draftFilePath } = options?.testLineage
+      ? await this.createTestLineageDraftTarget(
           workspaceFolderPath,
           nameForFile,
           workflowName,
           originalFilePath,
-          options.childLineage,
+          options.testLineage,
           options.isSystemGenerated
         )
       : await this.lineageRepository.createLineage(
@@ -1025,6 +1283,42 @@ export class WorkingFileManager {
           options
         );
 
+    await this.writeNewDraft(draftFilePath, steps, parallelGroups);
+    return { workingFilePath: draftFilePath, workflowKey };
+  }
+
+  /**
+   * Stage a joined child's launch (design §4.3): a fresh staging directory
+   * under the parent run, and nothing in it. The launch loads the built
+   * definition straight into the queue; {@link promoteChildRun} writes the
+   * staging `run.json` and the manifest from it, then publishes the
+   * directory. The returned path names the staging directory's run file and
+   * is only the launch's address: no `workflow.ctrlyoke.json` is written.
+   */
+  public async stageChildRunLaunch(
+    workspaceFolderPath: string,
+    target: ChildRunLaunchTarget
+  ): Promise<string> {
+    const stagingDir = WorkflowPaths.childStagingRunDir(
+      workspaceFolderPath,
+      target,
+      crypto.randomUUID()
+    );
+    await fs.mkdir(stagingDir, { recursive: true });
+    return path.join(stagingDir, WorkflowPaths.WORKING_FILE_NAME);
+  }
+
+  /** Write a new, never-executed draft working file. */
+  private async writeNewDraft(
+    draftFilePath: string,
+    steps: WorkflowStep[],
+    parallelGroups: ParallelGroupDefinition[]
+  ): Promise<void> {
+    const topology = normalizeParallelGroupTopology({
+      steps,
+      parallelGroups,
+    });
+    const identifiedSteps = ensureStepIds(topology.steps);
     const workingFile: WorkingFile = {
       startedAt: Date.now(),
       definitionRevision: 1,
@@ -1045,32 +1339,27 @@ export class WorkingFileManager {
     Log.info(
       `[WorkingFileManager] Created draft working file: ${draftFilePath}`
     );
-    return { workingFilePath: draftFilePath, workflowKey };
   }
 
   /**
-   * The draft target of a parent step's child launch (I5): the child lineage
-   * the parent's index names for that step, allocated on first use, reserved
+   * The draft target of a Test run's launch (I4): the test lineage the
+   * root's index names for that inline path, allocated on first use, reserved
    * before anything in it is written. A reused lineage's name and source file
    * follow the definition being launched now; a refused reservation leaves the
    * lineage, its runs and its descriptor exactly as they were.
    */
-  private async createChildLineageDraftTarget(
+  private async createTestLineageDraftTarget(
     workspaceFolderPath: string,
     nameForFile: string,
     workflowName: string,
     originalFilePath: string | undefined,
-    launch: ChildLineageLaunch,
+    launch: TestLineageLaunch,
     isSystemGenerated: boolean | undefined
   ): Promise<{ workflowKey: WorkflowKey; draftFilePath: string }> {
-    const resolve = launch.testRun
-      ? this.lineageRepository.resolveTestLineage
-      : this.lineageRepository.resolveChildLineage;
-    const resolved = await resolve.call(
-      this.lineageRepository,
+    const resolved = await this.lineageRepository.resolveTestLineage(
       workspaceFolderPath,
-      launch.parentWorkflowKey,
-      launch.stepKey,
+      launch.rootWorkflowKey,
+      launch.inlinePathKey,
       {
         nameHint: nameForFile,
         workflowName,
@@ -1144,7 +1433,6 @@ export class WorkingFileManager {
     workspaceFolderPath: string,
     workflowKey: WorkflowKey,
     startedAt: number,
-    parentRun?: SubWorkflowParentLink,
     launchContext?: ChildRunLaunchContext,
     reservedRunRef?: RunRef
   ): Promise<{
@@ -1197,28 +1485,7 @@ export class WorkingFileManager {
     // dropped all of it, so a workflow's first execution ran with global
     // defaults and every later view of that run showed no saved settings.
     // Mirrors `seedNewRun`, which already carries its source forward.
-    const finalStepRuntime = this.queueAccess.getFinalStepRuntime();
-    const workingFile: WorkingFile = {
-      ...head,
-      startedAt,
-      definitionRevision: 1,
-      steps: ensureStepIds(this.queueAccess.getSteps()).map(
-        stripViewOnlyWorkflowStepFields
-      ),
-      parallelGroups: normalizeParallelGroupTopology({
-        steps: this.queueAccess.getSteps(),
-        parallelGroups:
-          this.queueAccess.getParallelGroups?.() ?? head?.parallelGroups,
-      }).parallelGroups,
-      _runtime: {
-        currentIndex: this.queueAccess.getCurrentIndex(),
-        executionState: this.queueAccess.getStatus(),
-        ...this.getPersistedExecutionTiming(),
-        ...(finalStepRuntime ? { finalStep: finalStepRuntime } : {}),
-        ...carriedSettingsDefaultedKeys(head),
-        ...carriedCliVarNames(head),
-      },
-    };
+    const workingFile = this.buildPromotedRunFile(head, startedAt);
 
     await this.writeWorkingFileAtomic(
       allocation.stagingRunFilePath,
@@ -1239,7 +1506,6 @@ export class WorkingFileManager {
         workingFile.worktree,
         workingFile.parallelGroups
       ),
-      parentRun,
       launchContext
     );
     await WorkingFileManager.publishAnchoredRun(
@@ -1266,6 +1532,398 @@ export class WorkingFileManager {
       stagingRunDir: allocation.stagingRunDir,
       stagingWorkingFilePath: allocation.stagingRunFilePath,
       allocation,
+    };
+  }
+
+  /**
+   * A new run's starting file: the current head's settings with the queue's
+   * in-memory steps and runtime (see {@link promoteToNewRun}).
+   */
+  private buildPromotedRunFile(
+    head: WorkingFile | undefined,
+    startedAt: number
+  ): WorkingFile {
+    const finalStepRuntime = this.queueAccess.getFinalStepRuntime();
+    return {
+      ...head,
+      ...(head?.finalStep
+        ? { finalStep: resetStepRuntimeForRewind(head.finalStep) }
+        : {}),
+      startedAt,
+      definitionRevision: 1,
+      steps: ensureStepIds(this.queueAccess.getSteps()).map(
+        stripViewOnlyWorkflowStepFields
+      ),
+      parallelGroups: normalizeParallelGroupTopology({
+        steps: this.queueAccess.getSteps(),
+        parallelGroups:
+          this.queueAccess.getParallelGroups?.() ?? head?.parallelGroups,
+      }).parallelGroups,
+      _runtime: {
+        currentIndex: this.queueAccess.getCurrentIndex(),
+        executionState: this.queueAccess.getStatus(),
+        ...this.getPersistedExecutionTiming(),
+        ...(finalStepRuntime ? { finalStep: finalStepRuntime } : {}),
+        ...carriedSettingsDefaultedKeys(head),
+        ...carriedCliVarNames(head),
+      },
+    };
+  }
+
+  /**
+   * Publishes a child run launch's staged draft as the next attempt under its
+   * parent run (`children/<segment>/<attempt>/`). The run file and timeline
+   * are written in the staging directory first; the timeline names the root
+   * lineage and run (`workflowId`, `runId`) and records no `parentRun`, since
+   * the path is the parent link. The attempt exceeds the attempts on disk and
+   * those recorded by the parent, decided under the segment's file lock.
+   * No lineage is touched.
+   */
+  public async promoteChildRun(
+    workspaceFolderPath: string,
+    target: ChildRunLaunchTarget,
+    startedAt: number,
+    launchContext?: ChildRunLaunchContext,
+    /**
+     * A joined child's launched definition (`buildChildDefinition`, design
+     * §4.3), as the queue holds it. Its launch staged no draft: this is the
+     * definition the published run starts from.
+     */
+    joinedDefinition?: PromptFile
+  ): Promise<{
+    workingFilePath: string;
+    address: ChildRunAddress;
+    runDir: string;
+    runId: number;
+    launchedDefinition?: WorkingFile;
+    definitionChanged?: boolean;
+  }> {
+    const publish = () =>
+      this.publishChildRun(
+        workspaceFolderPath,
+        target,
+        startedAt,
+        launchContext,
+        joinedDefinition
+      );
+    return launchContext?.definitionInputs
+      ? withFileLock(
+          WorkflowPaths.runFilePath(
+            workspaceFolderPath,
+            target.parent.workflowKey,
+            target.parent.runRef
+          ),
+          publish
+        )
+      : publish();
+  }
+
+  private async publishChildRun(
+    workspaceFolderPath: string,
+    target: ChildRunLaunchTarget,
+    startedAt: number,
+    launchContext?: ChildRunLaunchContext,
+    /**
+     * A joined child's launched definition (`buildChildDefinition`, design
+     * §4.3), as the queue holds it. Its launch staged no draft: this is the
+     * definition the published run starts from.
+     */
+    joinedDefinition?: PromptFile
+  ): Promise<{
+    workingFilePath: string;
+    address: ChildRunAddress;
+    runDir: string;
+    runId: number;
+    launchedDefinition?: WorkingFile;
+    definitionChanged?: boolean;
+  }> {
+    const stagingFilePath = this.queueAccess.getWorkingFilePath();
+    if (
+      !stagingFilePath ||
+      !WorkflowPaths.isChildStagingRunDir(path.dirname(stagingFilePath))
+    ) {
+      throw new Error("Child run launch has no staged draft to publish");
+    }
+    const stagingDir = path.dirname(stagingFilePath);
+    if (!launchContext?.definitionInputs) {
+      throw new Error("Cannot publish child: definition inputs are missing");
+    }
+    if (!joinedDefinition) {
+      throw new Error("A joined child run launch has no launched definition");
+    }
+    // A run file never holds `name` (a child's is its manifest's).
+    let head = withoutChildRunName(joinedDefinition as WorkingFile);
+    if (head && isNewerRunFile(head)) {
+      refuseNewerSchema(
+        PERSISTED_STORES.RUN_FILE,
+        head._runtime?.schemaVersion as number,
+        stagingFilePath
+      );
+    }
+    const root = {
+      workflowKey: target.parent.workflowKey,
+      runRef: target.parent.runRef,
+    };
+    const rootManifestPath = WorkflowPaths.manifestPath(
+      workspaceFolderPath,
+      root.workflowKey,
+      root.runRef
+    );
+    let rootManifest: Awaited<ReturnType<TimelineRecorder["readManifest"]>>;
+    try {
+      rootManifest = await new TimelineRecorder().readManifest(
+        rootManifestPath
+      );
+      if (!Number.isSafeInteger(rootManifest.runId) || rootManifest.runId < 1)
+        throw new Error("invalid run ID");
+    } catch (error) {
+      throw new Error(
+        `Cannot publish child: root run manifest is unreadable or invalid (${rootManifestPath}): ${getErrorMessage(error)}`
+      );
+    }
+    let workingFile = this.buildPromotedRunFile(head, startedAt);
+    let definitionChanged = false;
+    const prepareAttempt = async (
+      candidate: ChildRunAddress,
+      retry: boolean
+    ) => {
+      {
+        // A joined child's first state carries the joined (root) revision, so a
+        // reader that echoes it is never behind the root.
+        const rootFile = await WorkingFileManager.readTrustedSourceDefinition(
+          WorkflowPaths.runFilePath(
+            workspaceFolderPath,
+            root.workflowKey,
+            root.runRef
+          )
+        );
+        const ancestors = isChildRunAddress(target.parent)
+          ? (
+              await ChildRunStore.readLaunchChain(
+                workspaceFolderPath,
+                target.parent
+              )
+            ).levels.map((level) => {
+              if (level.rejection || !level.launch)
+                throw new Error(
+                  "Cannot publish child: ancestor launch is untrusted"
+                );
+              return level.launch;
+            })
+          : [];
+        const levels = rebuildChildChain(rootFile, candidate, [
+          ...ancestors,
+          launchContext!,
+        ]);
+        const level = levels?.at(-1);
+        if (!level)
+          throw new Error(
+            // A file wrapper whose snapshot never landed (or no longer
+            // matches the launch record) rebuilds to nothing too.
+            launchContext!.definitionInputs?.source ===
+              SUB_WORKFLOW_SOURCE_KINDS.FILE
+              ? "Cannot publish child: the file child's definition is missing from the parent run"
+              : "Cannot publish child: inline wrapper is missing from the root run"
+          );
+        const builtDefinitionHash = builtDefinitionHashOf(level.definition);
+        definitionChanged =
+          builtDefinitionHash !== builtDefinitionHashOf(joinedDefinition!);
+        if (definitionChanged) {
+          Log.info(
+            `[WorkingFileManager] Child ${target.segment} launch adopted the root wrapper instead of the queued definition`
+          );
+        }
+        head = withoutChildRunName(level.definition as WorkingFile);
+        workingFile = {
+          ...this.buildPromotedRunFile(head, startedAt),
+          steps: head.steps,
+          parallelGroups: head.parallelGroups,
+        };
+        launchContext = {
+          ...launchContext!,
+          definitionInputs: {
+            ...launchContext!.definitionInputs!,
+            wrapperBodyHash: wrapperBodyHashOf(level.wrapper),
+            builtDefinitionHash,
+          },
+        };
+        workingFile = {
+          ...workingFile,
+          definitionRevision: rootFile.definitionRevision ?? 1,
+        };
+      }
+      {
+        // A joined child: its execution state lives in `run.json` (design
+        // §3.1), its definition in the root run file plus the launch record.
+        await writeChildRunStateFile(
+          path.join(stagingDir, WorkflowPaths.CHILD_RUN_STATE_FILE_NAME),
+          childRunStateOf(withInlineIdentities(workingFile)),
+          { skipLock: true }
+        );
+      }
+      const workflowName = this.queueAccess.getWorkflowName() ?? "";
+      const recorder = this.createChildLaunchRecorder();
+      const initialDefinition = buildChildDefinitionSnapshot(
+        workflowName,
+        workingFile
+      );
+      const manifestPath = await recorder.initializeRunAt(
+        stagingDir,
+        root.workflowKey,
+        rootManifest.runId,
+        startedAt,
+        EXECUTION_STATES.RUNNING,
+        // A joined child's timeline is its own counter, not the root's revision.
+        INITIAL_TIMELINE_REVISION,
+        // A joined child's snapshot keeps its step ids: an orphaned child
+        // (design §4.2) joins its `run.json` runtime onto it.
+        initialDefinition,
+        launchContext
+      );
+      if (retry) {
+        await recorder.updateManifest(manifestPath, (manifest) => ({
+          ...manifest,
+          initialDefinition,
+          ...(launchContext ? { launchContext } : {}),
+        }));
+      }
+    };
+    const segmentDir = WorkflowPaths.childSegmentDir(
+      workspaceFolderPath,
+      target
+    );
+    const address = await withFileLock(segmentDir, async () => {
+      for (let tries = 0; tries < MAX_CHILD_ATTEMPT_PUBLISH_TRIES; tries++) {
+        const parentDir = WorkflowPaths.runAddressDir(
+          workspaceFolderPath,
+          target.parent
+        );
+        const attempts = await WorkflowPaths.listChildAttempts(
+          parentDir,
+          target.segment
+        );
+        const parentFile = await ChildRunStore.readParentStepRecords(
+          workspaceFolderPath,
+          target.parent
+        );
+        const parsed = parseChildRunSegment(target.segment);
+        const records =
+          parsed?.pass === undefined
+            ? parentFile.steps
+                .filter(
+                  (step) =>
+                    step._runtime?.stepId &&
+                    stepMatchesChildSegment(
+                      step._runtime.stepId,
+                      target.segment
+                    )
+                )
+                .map(
+                  (step) =>
+                    (step._runtime as SubWorkflowRuntimeMetadata | undefined)
+                      ?.childRun?.attempt
+                )
+            : [
+                (
+                  parentFile.finalStep?._runtime as
+                    SubWorkflowRuntimeMetadata | undefined
+                )?.childRunsByPass?.[parsed.pass]?.attempt,
+              ];
+        let maxAttempt = Math.max(
+          0,
+          ...attempts,
+          ...records.filter((value): value is number => value !== undefined)
+        );
+        const eventsPath = TimelineRecorder.getEventsPathFromManifestPath(
+          WorkflowPaths.runAddressManifestPath(
+            workspaceFolderPath,
+            target.parent
+          )
+        );
+        try {
+          for await (const line of streamFileLines(eventsPath)) {
+            if (
+              !line.includes(
+                JSON.stringify(TIMELINE_EVENT_TYPES.SUB_WORKFLOW_SETTLED)
+              )
+            )
+              continue;
+            try {
+              const event = JSON.parse(line);
+              if (
+                event.eventType === TIMELINE_EVENT_TYPES.SUB_WORKFLOW_SETTLED &&
+                event.payload?.child?.segment === target.segment &&
+                Number.isSafeInteger(event.payload.child.attempt) &&
+                event.payload.child.attempt > 0
+              )
+                maxAttempt = Math.max(maxAttempt, event.payload.child.attempt);
+            } catch {
+              // An incomplete or malformed event must not block a new child.
+            }
+          }
+        } catch (error) {
+          if (!hasErrnoCode(error, NODE_ERROR_CODES.ENOENT)) throw error;
+        }
+        const attempt = maxAttempt + 1;
+        const candidate = WorkflowPaths.childAddressOf(root, [
+          ...(target.parent.child ?? []),
+          { segment: target.segment, attempt },
+        ]);
+        const attemptDir = WorkflowPaths.runAddressDir(
+          workspaceFolderPath,
+          candidate
+        );
+        try {
+          await fs.lstat(attemptDir);
+          continue;
+        } catch (error) {
+          if (!hasErrnoCode(error, NODE_ERROR_CODES.ENOENT)) throw error;
+        }
+        await prepareAttempt(candidate, tries > 0);
+        try {
+          // The anchor outlives the copy it was named for: it is keyed by
+          // the child's address and holds the `launchContextHash` that
+          // `readLaunchChain` verifies (design §3.4). A joined child's
+          // definition is the root's, so what it anchors is an empty run.
+          await writeChildLaunchAnchor(
+            workspaceFolderPath,
+            candidate,
+            launchContext,
+            () => renameWithTransientRetry(stagingDir, attemptDir)
+          );
+          return candidate;
+        } catch (error) {
+          if (
+            hasErrnoCode(error, NODE_ERROR_CODES.EEXIST) ||
+            hasErrnoCode(error, NODE_ERROR_CODES.ENOTEMPTY)
+          ) {
+            continue;
+          }
+          throw error;
+        }
+      }
+      throw new Error(
+        `Failed to publish a child run attempt for segment "${target.segment}"`
+      );
+    });
+    // A joined child's queue is addressed by its `run.json` (design §5.3): it
+    // has no `workflow.ctrlyoke.json`, and the watcher, the lock and
+    // `CTRLYOKE_WORKING_FILE` all name the file that holds its state.
+    const workingFilePath = WorkflowPaths.childRunStatePath(
+      workspaceFolderPath,
+      address
+    );
+    this.trustedDefinitionPath = workingFilePath;
+    Log.info(
+      `[WorkingFileManager] Published child run ${address.workflowKey}/${address.runRef}/${childPathKey(address.child)}`
+    );
+    return {
+      workingFilePath,
+      address,
+      runDir: WorkflowPaths.runAddressDir(workspaceFolderPath, address),
+      runId: rootManifest.runId,
+      launchedDefinition: workingFile,
+      definitionChanged,
     };
   }
 
@@ -1332,17 +1990,6 @@ export class WorkingFileManager {
       workspaceFolderPath,
       workflowKey
     );
-    // A sub-workflow's lineage holds the runs its parent launched; a root run
-    // seeded into it would be nobody's child yet sit in that history. Every
-    // Re-run path (dashboard, start-from-the-top, CLI) seeds through here.
-    if (sourceDescriptor.parentLineage) {
-      throw new Error(subWorkflowRerunRefusal(sourceDescriptor.workflowName));
-    }
-    const sourceManifest = await new TimelineRecorder()
-      .readManifest(
-        WorkflowPaths.manifestPath(workspaceFolderPath, workflowKey, fromRunRef)
-      )
-      .catch(() => undefined);
     const sourceContext = await readRunLaunchContext(
       workspaceFolderPath,
       { workflowKey, runRef: fromRunRef },
@@ -1352,15 +1999,6 @@ export class WorkingFileManager {
         ),
       }
     );
-    if (
-      sourceManifest?.parentRun &&
-      !sourceContext &&
-      (sourceDescriptor.importedFrom || source._runtime?.importedFrom)
-    ) {
-      throw new Error(
-        "Cannot re-run an imported child run: its source definition paths belong to another workspace"
-      );
-    }
     // A child run's context, or a seeded re-run's (which kept only these two
     // paths), carries over so a re-run of a re-run keeps the same definition.
     // A Test run's re-run is still a test (its lineage is the test lineage), so
@@ -1458,7 +2096,6 @@ export class WorkingFileManager {
         workingFile.worktree,
         workingFile.parallelGroups
       ),
-      undefined,
       seededContext
     );
     await WorkingFileManager.publishAnchoredRun(
@@ -1832,8 +2469,7 @@ export class WorkingFileManager {
   }> {
     return RunContinuationService.appendStepsToRun(
       workspaceFolderPath,
-      workflowKey,
-      runRef,
+      { workflowKey, runRef },
       tail,
       expectedDefinitionRevision,
       globalMaxSteps,
@@ -2132,7 +2768,7 @@ export class WorkingFileManager {
 
   /**
    * Addressed step update: `updates` merges into the existing step (matching
-   * `PromptQueue.updatePrompt`); pass a full `WorkflowStep` via `replace` for
+   * `PromptQueue.updateSteps`); pass a full `WorkflowStep` via `replace` for
    * a type-changing edit (matching `PromptQueue.replaceStep`).
    */
   public static async updateStepAtRun(
@@ -2342,105 +2978,9 @@ export class WorkingFileManager {
       workflowKey,
       runRef,
       expectedDefinitionRevision,
-      (source) => {
-        const workingFile: WorkingFile = { ...source };
-        if (finalStep === null) {
-          delete workingFile.finalStep;
-          if (workingFile._runtime?.finalStep) {
-            const { finalStep: _finalStep, ...runtime } = workingFile._runtime;
-            void _finalStep;
-            workingFile._runtime = runtime;
-          }
-          return { workingFile, result: undefined };
-        }
-
-        workingFile.finalStep = buildMergedFinalStepEdit(
-          source.finalStep,
-          finalStep,
-          clearProperties
-        );
-        return { workingFile, result: undefined };
-      },
+      (source) => transformFinalStep(source, finalStep, clearProperties),
       { lineageRepository, allowDuringPendingRewind: true }
     );
-  }
-
-  /**
-   * Addressed step delete, mirroring `PromptQueue.deletePrompts`' splice and
-   * `currentIndex` shift.
-   */
-  public static async deleteStepsAtRun(
-    workspaceFolderPath: string,
-    workflowKey: WorkflowKey,
-    runRef: RunRef,
-    indices: number[],
-    expectedDefinitionRevision: number,
-    lineageRepository: WorkflowLineageRepository = new WorkflowLineageRepository()
-  ): Promise<{
-    workingFile: WorkingFile;
-    definitionRevision: number;
-    descriptorRevision: number;
-    /** Steps whose positional references the change left resolving differently. */
-    warning?: string;
-  }> {
-    let warning: string | undefined;
-    const written = await this.mutateRunDefinition(
-      workspaceFolderPath,
-      workflowKey,
-      runRef,
-      expectedDefinitionRevision,
-      (source) => {
-        const topology = normalizeParallelGroupTopology({
-          steps: source.steps ?? [],
-          parallelGroups: source.parallelGroups,
-        });
-        const steps = topology.steps;
-        const unique = [...new Set(indices)];
-        if (unique.length !== indices.length || unique.length === 0) {
-          throw new Error(
-            "Delete indices must be a non-empty set of unique indices"
-          );
-        }
-        for (const index of unique) {
-          if (!Number.isInteger(index) || index < 0 || index >= steps.length) {
-            throw new Error(`Invalid prompt index: ${index}`);
-          }
-          assertRemovableTerminalFailure(source, steps, index);
-          rewindTargetedFailure(source, steps, index);
-          assertEditableDuringExecution(source, steps, index, "delete");
-        }
-        const nextTopology = deleteParallelGroupSteps(topology, unique);
-        const shiftedReferences = findShiftedStepReferences(
-          topology.steps,
-          nextTopology.steps,
-          {
-            finalStep: source.finalStep,
-            workflowDefaults: source,
-          }
-        );
-        warning = describeShiftedStepReferences(
-          describeStepRemoval(unique),
-          shiftedReferences
-        );
-
-        const currentIndex = source._runtime?.currentIndex ?? 0;
-        const nextCurrentIndex =
-          currentIndex - unique.filter((index) => index < currentIndex).length;
-        return {
-          workingFile: {
-            ...source,
-            steps: nextTopology.steps,
-            parallelGroups: nextTopology.parallelGroups,
-            _runtime: source._runtime
-              ? { ...source._runtime, currentIndex: nextCurrentIndex }
-              : source._runtime,
-          },
-          result: undefined,
-        };
-      },
-      { lineageRepository }
-    );
-    return { ...written, ...withWarning(warning) };
   }
 
   public static async updateStepColorsAtRun(
@@ -2612,63 +3152,7 @@ export class WorkingFileManager {
       workflowKey,
       runRef,
       expectedDefinitionRevision,
-      (source) => {
-        const existingTopology = normalizeParallelGroupTopology({
-          steps: source.steps ?? [],
-          parallelGroups: source.parallelGroups,
-        });
-        const incomingTopology = normalizeParallelGroupTopology({
-          steps: newSteps,
-          parallelGroups: parallelGroups ?? existingTopology.parallelGroups,
-        });
-        const failureRetry = getTerminalFailureRetry({
-          executionState: source._runtime?.executionState,
-          currentIndex: source._runtime?.currentIndex,
-          steps: existingTopology.steps,
-          parallelGroups: existingTopology.parallelGroups,
-        });
-        assertUndoRedoPreservesExecutedSteps(
-          existingTopology.steps,
-          incomingTopology.steps,
-          new Set(failureRetry?.resetIndices ?? [])
-        );
-        const identifiedSteps = ensureStepIds(
-          incomingTopology.steps,
-          existingTopology.steps
-        );
-        const nextSteps = identifiedSteps.map((newStep, index) => {
-          const persistableStep = stripViewOnlyWorkflowStepFields(newStep);
-          const hasExecutionRuntime = Object.keys(
-            persistableStep._runtime ?? {}
-          ).some((key) => key !== "stepId");
-          if (hasExecutionRuntime) {
-            return persistableStep;
-          }
-          const stepId = persistableStep._runtime?.stepId;
-          const existing =
-            (stepId === undefined
-              ? undefined
-              : findStepById(existingTopology.steps, stepId)) ??
-            (stepId === undefined ? existingTopology.steps[index] : undefined);
-          return existing?._runtime
-            ? {
-                ...persistableStep,
-                _runtime: {
-                  ...existing._runtime,
-                  ...(stepId === undefined ? {} : { stepId }),
-                },
-              }
-            : persistableStep;
-        });
-        return {
-          workingFile: {
-            ...source,
-            steps: nextSteps,
-            parallelGroups: incomingTopology.parallelGroups,
-          },
-          result: undefined,
-        };
-      },
+      (source) => transformUndoRedo(source, newSteps, parallelGroups),
       { lineageRepository }
     );
   }
@@ -3045,12 +3529,14 @@ export class WorkingFileManager {
    */
   public async persistDefinitionMutationDirect(
     baseDefinitionRevision: number,
-    alreadyLocked: boolean = false
+    alreadyLocked: boolean = false,
+    definitionProperties?: Record<string, unknown>
   ): Promise<void> {
     await this.writeQueueState({
       skipMerge: true,
       alreadyLocked,
       definitionBase: baseDefinitionRevision,
+      definitionProperties,
     });
   }
 
@@ -3073,8 +3559,10 @@ export class WorkingFileManager {
       {
         authoritativeRuntime,
         diskActiveParallelGroup: workingFile._runtime?.activeParallelGroup,
+        diskFinalStep: workingFile.finalStep,
       }
     );
+    this.queueAccess.adoptDiskDefinition?.(workingFile);
     this.queueAccess.setDefinitionRevision(workingFile.definitionRevision ?? 1);
     this.queueAccess.setPendingRewind?.(workingFile._runtime?.pendingRewind);
     if (authoritativeRuntime) {
@@ -3110,6 +3598,7 @@ export class WorkingFileManager {
     skipMerge: boolean;
     alreadyLocked: boolean;
     definitionBase?: number;
+    definitionProperties?: Record<string, unknown>;
   }): Promise<void> {
     const { skipMerge, alreadyLocked, definitionBase } = options;
     const workingFilePath = this.queueAccess.getWorkingFilePath();
@@ -3120,7 +3609,7 @@ export class WorkingFileManager {
 
     const update = async () => {
       // Read current working file from disk
-      const workingFile = await this.readWorkingFile(workingFilePath);
+      const workingFile = { ...(await this.readWorkingFile(workingFilePath)) };
       const diskDefinitionRevision = workingFile.definitionRevision ?? 1;
       try {
         this.assertExpectedDefinitionRevision(workingFile);
@@ -3148,7 +3637,21 @@ export class WorkingFileManager {
       // CRITICAL FIX: Merge steps from disk instead of blindly overwriting
       // This preserves MCP-appended steps that may have been added while we were running
       // BUT: Skip merge for intentional writes (delete/update) to avoid undoing changes
-      if (!skipMerge) {
+      //
+      // A skipMerge write that is not a checked definition mutation is a
+      // runtime or property flush (token totals, workflow name, vars). Memory
+      // is authoritative for its runtime, never for step definitions: if disk
+      // is past the queue's revision, another writer (a child definition
+      // transaction, an MCP append) committed a definition this queue has not
+      // merged, and writing the queue's steps would erase it while the
+      // max(disk, memory) revision below claims it is still there. Disk wins
+      // the definitions through the same merge a non-skipping write runs.
+      // A definition mutation never gets here lagging: it is rejected above
+      // when disk is past its base.
+      const memoryLagsDisk =
+        !isDefinitionMutation &&
+        diskDefinitionRevision > this.queueAccess.getDefinitionRevision();
+      if (!skipMerge || memoryLagsDisk) {
         const diskSteps = workingFile.steps || [];
 
         const newStepsFromDisk = this.queueAccess.mergeDiskSteps(
@@ -3156,6 +3659,7 @@ export class WorkingFileManager {
           workingFile.parallelGroups,
           {
             diskActiveParallelGroup: workingFile._runtime?.activeParallelGroup,
+            diskFinalStep: workingFile.finalStep,
           }
         );
 
@@ -3233,6 +3737,15 @@ export class WorkingFileManager {
           ? { ...finalStepDefinition, _runtime: finalStepExecutionMetadata }
           : finalStepDefinition;
       }
+      // Root and final-step overrides belong to the same checked definition
+      // mutation as in-place queue edits. Runtime-only writes never use this.
+      const definitionProperties = options.definitionProperties;
+      if (definitionProperties) {
+        applyWorkflowPropertyWrites(workingFile, definitionProperties, {
+          allowDeletes: true,
+        });
+      }
+
       // Count steps with _runtime metadata (Phase 4: Session Management)
       const stepsWithRuntime = workingFile.steps.filter(
         (p) => p._runtime
@@ -3296,12 +3809,19 @@ export class WorkingFileManager {
           "_runtime",
         ],
       });
+      if (options.definitionProperties) {
+        for (const [key, value] of Object.entries(
+          options.definitionProperties
+        )) {
+          this.queueAccess.updateWorkflowProperty(key, value);
+        }
+      }
     };
 
     if (alreadyLocked) {
       await update();
     } else {
-      await withFileLock(workingFilePath, update);
+      await withRunWriteLock(workingFilePath, update);
     }
   }
 
@@ -3390,7 +3910,7 @@ export class WorkingFileManager {
     }
 
     const operation = this.operationQueue.then(async () => {
-      await withFileLock(workingFilePath, async () => {
+      await withRunWriteLock(workingFilePath, async () => {
         const workingFile = await this.readWorkingFile(workingFilePath);
         const currentRuntime = workingFile._runtime ?? {
           currentIndex: this.queueAccess.getCurrentIndex(),
@@ -3427,7 +3947,7 @@ export class WorkingFileManager {
     }
 
     const operation = this.operationQueue.then(async () => {
-      await withFileLock(workingFilePath, async () => {
+      await withRunWriteLock(workingFilePath, async () => {
         const workingFile = await this.readWorkingFile(workingFilePath);
         const currentRuntime = workingFile._runtime ?? {
           currentIndex: this.queueAccess.getCurrentIndex(),
@@ -3484,7 +4004,7 @@ export class WorkingFileManager {
     const operation = this.operationQueue.then(async () => {
       const appliedKeys: string[] = [];
 
-      await withFileLock(workingFilePath, async () => {
+      await withRunWriteLock(workingFilePath, async () => {
         const workingFile = await this.readWorkingFile(workingFilePath);
         this.assertExpectedDefinitionRevision(workingFile);
         const effectiveProperties = options.resolveProperties
@@ -3602,7 +4122,7 @@ export class WorkingFileManager {
       if (!workingFilePath) {
         return fn();
       }
-      return withFileLock(workingFilePath, fn);
+      return withRunWriteLock(workingFilePath, fn);
     });
     this.operationQueue = operation.then(
       () => undefined,

@@ -413,8 +413,7 @@ suite("multi-instance runner ownership regression", () => {
       await assert.rejects(
         RunContinuationService.validateContinuationTarget(
           workspaceRoot,
-          WORKFLOW_KEY,
-          RUN_REF,
+          { workflowKey: WORKFLOW_KEY, runRef: RUN_REF },
           new WorkflowLineageRepository(),
           "continue",
           false,
@@ -589,8 +588,7 @@ suite("multi-instance runner ownership regression", () => {
       await assert.rejects(
         RunContinuationService.validateContinuationTarget(
           workspaceRoot,
-          WORKFLOW_KEY,
-          RUN_REF,
+          { workflowKey: WORKFLOW_KEY, runRef: RUN_REF },
           new WorkflowLineageRepository(),
           "continue",
           false,

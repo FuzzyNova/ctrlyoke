@@ -1,17 +1,46 @@
+import {
+  ChildRunStore,
+  buildChildLaunch,
+} from "../../core/orchestration/ChildRunStore";
+import {
+  parseChildRunSegment,
+  stepMatchesChildSegment,
+} from "../../utils/ChildRunSelector";
+import type { ChildRunLaunchTarget } from "../../types/SubWorkflowTypes";
 import * as assert from "assert";
 import { executionRuntime } from "../helpers/stepAssertions";
 import * as fs from "fs/promises";
 import * as os from "os";
 import * as path from "path";
 import { suite, test, afterEach } from "mocha";
+import { deleteChildRunAttempt } from "../../core/orchestration/ChildRunDeleter";
+import {
+  assertNoDerivedCopy,
+  inlineWrapperStep,
+  writeChildRunFixture,
+  writeJoinedChildRunFixture,
+  writeRootRunFixture,
+  runAddressFilePath,
+} from "../helpers/childRunTree";
+import { childSegmentOfInlineSegment } from "../../utils/ChildRunSelector";
+import { removeTempDir } from "../helpers/tempWorkspace";
+import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
+import { TIMELINE_EVENT_TYPES } from "../../types/WorkflowTimelineTypes";
+import {
+  readInlineIdentities,
+  stripInlineIdentities,
+} from "../../core/InlineIdentity";
+import { resolveInlinePath } from "../../core/InlineProjection";
 import { WorkingFileManager } from "../../core/WorkingFileManager";
 import type { IWorkingFileQueueAccess } from "../../core/WorkingFileManager";
 import { PromptQueue } from "../../core/PromptQueue";
 import { WorkflowLineageRepository } from "../../core/orchestration/WorkflowLineageRepository";
 import type {
+  PromptFile,
   PromptRuntimeMetadata,
   PromptStep,
   RunRef,
+  SubWorkflowStep,
   WorkingFile,
   WorkingFileWorktreeRuntime,
   WorkflowKey,
@@ -22,7 +51,6 @@ import {
   EXECUTION_STATES,
   STEP_STATUS,
   STEP_TYPES,
-  subWorkflowRerunRefusal,
 } from "../../types/DashboardConstants";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { writeTrustedRunFile } from "../helpers/trustedRunFile";
@@ -42,6 +70,7 @@ import type {
   ChildRunLaunchContext,
   SubWorkflowParentLink,
 } from "../../types/SubWorkflowTypes";
+import { RunContinuationService } from "../../core/orchestration/RunContinuationService";
 
 // ─── Minimal mock for IWorkingFileQueueAccess ────────────────────────────────
 
@@ -117,6 +146,59 @@ function makeWorktreeRuntime(): WorkingFileWorktreeRuntime {
   };
 }
 
+/** Stage a real joined launch, so publication tests exercise the production format. */
+async function stageTestChild(root: string, target: ChildRunLaunchTarget) {
+  const file = await ChildRunStore.readRunFileForDisplay(root, target.parent);
+  const parsed = parseChildRunSegment(target.segment);
+  let wrapper = (
+    parsed?.pass !== undefined
+      ? file.finalStep
+      : file.steps?.find(
+          (step) =>
+            step._runtime?.stepId &&
+            stepMatchesChildSegment(step._runtime.stepId, target.segment)
+        )
+  ) as SubWorkflowStep | undefined;
+  if (!wrapper || typeof wrapper.workflow === "string") {
+    wrapper = inlineWrapperStep(
+      parsed?.pass !== undefined
+        ? "final"
+        : (wrapper?._runtime?.stepId ?? target.segment),
+      [{ stepId: "c1", prompt: "child" }],
+      { ...wrapper?._runtime }
+    );
+    if (parsed?.pass !== undefined) file.finalStep = wrapper;
+    else file.steps = [wrapper];
+    await writeTrustedRunFile(
+      WorkflowPaths.runFilePath(
+        root,
+        target.parent.workflowKey,
+        target.parent.runRef
+      ),
+      file
+    );
+  }
+  const built = buildChildLaunch(
+    { wrapper, inherited: {}, displayName: "child" },
+    {},
+    () => ({})
+  );
+  const stagePath = await new WorkingFileManager(
+    makeMockAccess()
+  ).stageChildRunLaunch(root, target);
+  const manager = new WorkingFileManager(makeMockAccess(stagePath));
+  return {
+    promote: () =>
+      manager.promoteChildRun(
+        root,
+        target,
+        Date.now(),
+        { definitionInputs: built.inputs },
+        built.definition
+      ),
+  };
+}
+
 // ─── Tests ───────────────────────────────────────────────────────────────────
 suite("WorkingFileManager", () => {
   const tempPaths: string[] = [];
@@ -137,6 +219,259 @@ suite("WorkingFileManager", () => {
       } catch {
         // best-effort cleanup
       }
+    }
+  });
+
+  test("child publication under a joined parent allocates its attempt from the parent's run.json records", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "cy-joined-parent-"));
+    const originalHome = process.env.CTRLYOKE_HOME;
+    process.env.CTRLYOKE_HOME = path.join(root, "state-home");
+    try {
+      const workflowKey = "joined-parent" as WorkflowKey;
+      const runRef = "run-2026-01-01T00-00-00-000Z" as RunRef;
+      const inner = inlineWrapperStep(
+        "c2",
+        [{ stepId: "g1", prompt: "grand" }],
+        { startedAt: 2, childRun: { attempt: 4 } }
+      );
+      const wrapper = inlineWrapperStep("p2", [inner], {
+        startedAt: 1,
+        childRun: { attempt: 1 },
+      });
+      await writeRootRunFixture({
+        stateRoot: root,
+        workflowKey,
+        runRef,
+        steps: [wrapper],
+        state: EXECUTION_STATES.RUNNING,
+      });
+      const first = [
+        { segment: childSegmentOfInlineSegment("p2"), attempt: 1 },
+      ];
+      const written = await writeJoinedChildRunFixture({
+        stateRoot: root,
+        workflowKey,
+        runRef,
+        child: first,
+        wrapper,
+        state: EXECUTION_STATES.RUNNING,
+        currentIndex: 0,
+        runtimeById: { c2: { startedAt: 2, childRun: { attempt: 4 } } },
+      });
+      await assertNoDerivedCopy(written.dir);
+      const parent = WorkflowPaths.childAddressOf(
+        { workflowKey, runRef },
+        first
+      );
+      const target = { parent, segment: childSegmentOfInlineSegment("c2") };
+      const published = await (await stageTestChild(root, target)).promote();
+      // No attempt directory exists; the parent's recorded `childRun` (4) says
+      // the next one is 5, and that record lives only in the parent's run.json.
+      assert.strictEqual(published.address.child[1].attempt, 5);
+    } finally {
+      if (originalHome === undefined) delete process.env.CTRLYOKE_HOME;
+      else process.env.CTRLYOKE_HOME = originalHome;
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("child publication allocates distinct attempts and does not reuse a settled one", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "cy-child-attempt-"));
+    try {
+      const parent = {
+        workflowKey: "parent" as WorkflowKey,
+        runRef: "run-2026-01-01T00-00-00-000Z" as RunRef,
+      };
+      const target = { parent, segment: "p1" };
+      const dir = WorkflowPaths.runAddressDir(root, parent);
+      await fs.mkdir(dir, { recursive: true });
+      await fs.writeFile(
+        runAddressFilePath(root, parent),
+        JSON.stringify(makeMinimalWorkingFile())
+      );
+      await new TimelineRecorder().initializeRunAt(
+        dir,
+        parent.workflowKey,
+        1,
+        Date.now(),
+        EXECUTION_STATES.RUNNING
+      );
+      const stage = () => stageTestChild(root, target);
+      const first = await stage();
+      const second = await stage();
+      const published = await Promise.all([first.promote(), second.promote()]);
+      assert.deepStrictEqual(
+        published.map((value) => value.address.child[0].attempt).sort(),
+        [1, 2]
+      );
+      await fs.rm(
+        WorkflowPaths.runAddressDir(
+          root,
+          published.find((value) => value.address.child[0].attempt === 2)!
+            .address
+        ),
+        { recursive: true }
+      );
+      await fs.appendFile(
+        path.join(dir, "events.jsonl"),
+        `{ "eventType": ${JSON.stringify(TIMELINE_EVENT_TYPES.SUB_WORKFLOW_SETTLED)}, bad }\n` +
+          JSON.stringify({
+            eventType: TIMELINE_EVENT_TYPES.SUB_WORKFLOW_SETTLED,
+            payload: { child: { segment: "p1", attempt: 2 } },
+          }) +
+          "\n"
+      );
+      const next = await (await stage()).promote();
+      assert.strictEqual(next.address.child[0].attempt, 3);
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("allocates attempt 3 after deleting recorded attempt 2", async () => {
+    const root = await fs.mkdtemp(
+      path.join(os.tmpdir(), "cy-child-delete-allocate-")
+    );
+    try {
+      const parent = {
+        workflowKey: "parent" as WorkflowKey,
+        runRef: "run-2026-01-01T00-00-00-000Z" as RunRef,
+      };
+      const stepId = "12345678-1234-0000-0000-000000000001";
+      const target = { parent, segment: "123456781234" };
+      const dir = WorkflowPaths.runAddressDir(root, parent);
+      await fs.mkdir(dir, { recursive: true });
+      await fs.writeFile(
+        runAddressFilePath(root, parent),
+        JSON.stringify({
+          ...makeMinimalWorkingFile(),
+          steps: [
+            {
+              type: STEP_TYPES.WORKFLOW,
+              workflow: "child.yaml",
+              _runtime: { stepId, childRun: { attempt: 2 } },
+            },
+          ],
+        })
+      );
+      await new TimelineRecorder().initializeRunAt(
+        dir,
+        parent.workflowKey,
+        1,
+        Date.now(),
+        EXECUTION_STATES.COMPLETED
+      );
+      for (const attempt of [1, 2])
+        await writeChildRunFixture({
+          stateRoot: root,
+          ...parent,
+          child: [{ segment: target.segment, attempt }],
+        });
+      await deleteChildRunAttempt(
+        { stateRoot: root, isTreeExecuting: async () => false },
+        { ...parent, child: [{ segment: target.segment, attempt: 2 }] }
+      );
+      const result = await (await stageTestChild(root, target)).promote();
+      assert.strictEqual(result.address.child[0].attempt, 3);
+    } finally {
+      await removeTempDir(root);
+    }
+  });
+
+  test("child publication advances attempts recorded only in the parent", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "cy-child-record-"));
+    try {
+      const parent = {
+        workflowKey: "parent" as WorkflowKey,
+        runRef: "run-2026-01-01T00-00-00-000Z" as RunRef,
+      };
+      const dir = WorkflowPaths.runAddressDir(root, parent);
+      await fs.mkdir(dir, { recursive: true });
+      const stepId = "12345678-1234-0000-0000-000000000001";
+      const parentFile = {
+        ...makeMinimalWorkingFile(),
+        steps: [
+          {
+            type: STEP_TYPES.WORKFLOW,
+            workflow: "child.yaml",
+            _runtime: { stepId, childRun: { attempt: 4 } },
+          },
+        ],
+        finalStep: {
+          type: STEP_TYPES.WORKFLOW,
+          workflow: "child.yaml",
+          _runtime: { childRunsByPass: { 2: { attempt: 6 } } },
+        },
+      };
+      await fs.writeFile(
+        runAddressFilePath(root, parent),
+        JSON.stringify(parentFile)
+      );
+      await new TimelineRecorder().initializeRunAt(
+        dir,
+        parent.workflowKey,
+        1,
+        Date.now(),
+        EXECUTION_STATES.RUNNING
+      );
+      for (const [segment, expected] of [
+        ["123456781234", 5],
+        ["final-2", 7],
+      ] as const) {
+        const target = { parent, segment };
+        const result = await (await stageTestChild(root, target)).promote();
+        assert.strictEqual(result.address.child[0].attempt, expected);
+      }
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("child publication refuses a corrupt root manifest", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "cy-child-corrupt-"));
+    try {
+      const parent = {
+        workflowKey: "parent" as WorkflowKey,
+        runRef: "run-2026-01-01T00-00-00-000Z" as RunRef,
+      };
+      const target = { parent, segment: "p1" };
+      const dir = WorkflowPaths.runAddressDir(root, parent);
+      await fs.mkdir(dir, { recursive: true });
+      await fs.writeFile(
+        WorkflowPaths.runAddressManifestPath(root, parent),
+        "{}"
+      );
+      const file = await new WorkingFileManager(
+        makeMockAccess()
+      ).stageChildRunLaunch(root, target);
+      await assert.rejects(
+        new WorkingFileManager(makeMockAccess(file)).promoteChildRun(
+          root,
+          target,
+          Date.now(),
+          {
+            definitionInputs: buildChildLaunch(
+              {
+                wrapper: inlineWrapperStep("p1", [
+                  { stepId: "c1", prompt: "child" },
+                ]),
+                inherited: {},
+                displayName: "child",
+              },
+              {},
+              () => ({})
+            ).inputs,
+          },
+          { steps: [{ prompt: "child" }] }
+        ),
+        /root run manifest is unreadable or invalid/
+      );
+      assert.deepStrictEqual(
+        await WorkflowPaths.listChildAttempts(dir, target.segment),
+        []
+      );
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
     }
   });
 
@@ -1296,7 +1631,6 @@ suite("WorkingFileManager", () => {
         workspace,
         workflowKey as any,
         Date.now(),
-        launch?.parentRun,
         launch?.launchContext
       );
       return { workflowKey, runRef };
@@ -1367,68 +1701,6 @@ suite("WorkingFileManager", () => {
       });
     });
 
-    test("refuses a re-run of a sub-workflow's own lineage", async () => {
-      tmpWorkspace = await makeTmpWorkspace();
-      const { workflowKey, runRef } = await makeSourceRun(
-        tmpWorkspace,
-        [],
-        EXECUTION_STATES.COMPLETED
-      );
-      const descriptorPath = WorkflowPaths.descriptorPath(
-        tmpWorkspace,
-        workflowKey as WorkflowKey
-      );
-      const descriptor = JSON.parse(await fs.readFile(descriptorPath, "utf8"));
-      descriptor.parentLineage = { workflowKey: "parent", stepKey: "step" };
-      await fs.writeFile(descriptorPath, JSON.stringify(descriptor));
-      await assert.rejects(
-        WorkingFileManager.seedNewRun(
-          tmpWorkspace,
-          workflowKey as WorkflowKey,
-          runRef as RunRef
-        ),
-        (error: Error) =>
-          error.message === subWorkflowRerunRefusal("Source Workflow")
-      );
-    });
-
-    test("refuses a re-run of an imported child", async () => {
-      tmpWorkspace = await makeTmpWorkspace();
-      const { workflowKey, runRef } = await makeSourceRun(
-        tmpWorkspace,
-        [],
-        EXECUTION_STATES.COMPLETED
-      );
-      const manifestPath = WorkflowPaths.manifestPath(
-        tmpWorkspace,
-        workflowKey as WorkflowKey,
-        runRef as RunRef
-      );
-      const manifest = JSON.parse(await fs.readFile(manifestPath, "utf8"));
-      manifest.parentRun = {
-        workflowKey: "parent",
-        runRef: "run-parent",
-        phase: "queue",
-        stepId: "step",
-      };
-      await fs.writeFile(manifestPath, JSON.stringify(manifest));
-      const descriptorPath = WorkflowPaths.descriptorPath(
-        tmpWorkspace,
-        workflowKey as WorkflowKey
-      );
-      const descriptor = JSON.parse(await fs.readFile(descriptorPath, "utf8"));
-      descriptor.importedFrom = { source: "bundle" };
-      await fs.writeFile(descriptorPath, JSON.stringify(descriptor));
-      await assert.rejects(
-        WorkingFileManager.seedNewRun(
-          tmpWorkspace,
-          workflowKey as WorkflowKey,
-          runRef as RunRef
-        ),
-        /imported child run/
-      );
-    });
-
     test("seeds a new run from an existing run's persisted definition", async () => {
       tmpWorkspace = await makeTmpWorkspace();
       const steps: WorkingFile["steps"] = [
@@ -1456,6 +1728,144 @@ suite("WorkingFileManager", () => {
         (content.steps![0] as PromptStep).prompt,
         "first step"
       );
+    });
+
+    suite("inline body ids", () => {
+      const wrapperBody = (): SubWorkflowStep =>
+        ({
+          type: "workflow",
+          workflow: {
+            steps: [
+              { prompt: "a", _runtime: { stepId: "p7" } },
+              {
+                parallel: [
+                  { prompt: "b", _runtime: { stepId: "p8" } },
+                  { prompt: "c", _runtime: { stepId: "p9" } },
+                ],
+                _runtime: { groupId: "inline-9" },
+              },
+            ],
+          },
+        }) as unknown as SubWorkflowStep;
+
+      /** Reads the ids of one wrapper's body, in flat order. */
+      async function bodyIds(filePath: string): Promise<{
+        steps: unknown[];
+        groups: unknown[];
+      }> {
+        const file = JSON.parse(await fs.readFile(filePath, "utf8")) as {
+          steps: SubWorkflowStep[];
+        };
+        const { stepIds, groupIds } = readInlineIdentities(
+          file.steps[0].workflow
+        );
+        return { steps: [...stepIds], groups: [...groupIds] };
+      }
+
+      test("seeding a re-run gives the body fresh positional ids and records none", async () => {
+        tmpWorkspace = await makeTmpWorkspace();
+        const { workflowKey, runRef } = await makeSourceRun(
+          tmpWorkspace,
+          [wrapperBody()],
+          EXECUTION_STATES.COMPLETED
+        );
+        const sourcePath = WorkflowPaths.runFilePath(
+          tmpWorkspace,
+          workflowKey as WorkflowKey,
+          runRef as RunRef
+        );
+        assert.deepStrictEqual((await bodyIds(sourcePath)).groups, [
+          "inline-9",
+        ]);
+
+        const seeded = await WorkingFileManager.seedNewRun(
+          tmpWorkspace,
+          workflowKey as WorkflowKey,
+          runRef as RunRef
+        );
+
+        assert.deepStrictEqual(await bodyIds(seeded.workingFilePath), {
+          steps: ["p1", "p2.1", "p2.2"],
+          groups: ["inline-1"],
+        });
+        const manifest = await fs.readFile(
+          WorkflowPaths.manifestPath(
+            tmpWorkspace,
+            workflowKey as WorkflowKey,
+            seeded.runRef
+          ),
+          "utf8"
+        );
+        assert.strictEqual(manifest.includes("inline-1"), false);
+        assert.strictEqual(manifest.includes('"p2.1"'), false);
+      });
+
+      test("an anchored write gives a body written without ids its positional ones", async () => {
+        tmpWorkspace = await makeTmpWorkspace();
+        const { workflowKey, runRef } = await makeSourceRun(
+          tmpWorkspace,
+          [],
+          EXECUTION_STATES.COMPLETED
+        );
+        const filePath = WorkflowPaths.runFilePath(
+          tmpWorkspace,
+          workflowKey as WorkflowKey,
+          runRef as RunRef
+        );
+        // A run written by phases 2-3: bodies hold no ids.
+        const inner = {
+          type: "workflow",
+          workflow: { steps: [{ prompt: "deep" }] },
+        };
+        const phase3 = {
+          ...(JSON.parse(await fs.readFile(filePath, "utf8")) as WorkingFile),
+          steps: [
+            {
+              type: "workflow",
+              _runtime: { stepId: "top" },
+              workflow: {
+                steps: [
+                  { prompt: "a" },
+                  inner,
+                  { parallel: [{ prompt: "b" }, { prompt: "c" }] },
+                ],
+              },
+            },
+          ],
+        } as unknown as WorkingFile;
+        await writeTrustedRunFile(filePath, phase3);
+        assert.strictEqual(
+          readInlineIdentities(
+            (phase3.steps![0] as SubWorkflowStep).workflow
+          ).stepIds.every((id) => id === undefined),
+          true
+        );
+        const grandchildBefore = resolveInlinePath(
+          phase3 as unknown as PromptFile,
+          ["top", "p2"]
+        );
+        assert.ok(grandchildBefore);
+
+        await WorkingFileManager.writeWorkingFileAtomic(filePath, phase3);
+
+        assert.deepStrictEqual(await bodyIds(filePath), {
+          steps: ["p1", "p2", "p3.1", "p3.2"],
+          groups: ["inline-1"],
+        });
+        const after = JSON.parse(
+          await fs.readFile(filePath, "utf8")
+        ) as PromptFile;
+        const grandchildAfter = resolveInlinePath(after, ["top", "p2"]);
+        assert.ok(grandchildAfter);
+        assert.strictEqual(
+          grandchildAfter._runtime?.stepId,
+          grandchildBefore._runtime?.stepId
+        );
+        assert.deepStrictEqual(
+          stripInlineIdentities(grandchildAfter.workflow),
+          stripInlineIdentities(grandchildBefore.workflow)
+        );
+      });
     });
 
     test("promoting a draft retains its step identities", async () => {
@@ -1541,7 +1951,7 @@ suite("WorkingFileManager", () => {
       source.steps[0]._runtime = {
         ...source.steps[0]._runtime,
         startedAt: 1,
-        childRunRef: "run-old" as RunRef,
+        childRun: { attempt: 1 },
       };
       await writeTrustedRunFile(sourcePath, source);
 
@@ -2602,10 +3012,9 @@ suite("WorkingFileManager", () => {
       assert.deepStrictEqual(inserted.workingFile.parallelGroups, [
         { id: "group-1", startIndex: 1, endIndex: 3, failFast: false },
       ]);
-      const deleted = await WorkingFileManager.deleteStepsAtRun(
+      const deleted = await RunContinuationService.removeStepsAtRun(
         workspace,
-        grouped.workflowKey,
-        grouped.runRef,
+        { workflowKey: grouped.workflowKey, runRef: grouped.runRef },
         [2],
         2
       );
@@ -2832,16 +3241,15 @@ suite("WorkingFileManager", () => {
       assert.strictEqual(after.definitionRevision, 2);
     });
 
-    test("deleteStepsAtRun removes pending steps and preserves currentIndex", async () => {
+    test("removeStepsAtRun removes pending steps and preserves currentIndex", async () => {
       const { workflowKey, runRef, runFilePath } = await makeIdleRun(
         EXECUTION_STATES.IDLE,
         true
       );
 
-      const result = await WorkingFileManager.deleteStepsAtRun(
+      const result = await RunContinuationService.removeStepsAtRun(
         workspace,
-        workflowKey,
-        runRef,
+        { workflowKey: workflowKey, runRef: runRef },
         [0],
         1
       );
@@ -2858,7 +3266,7 @@ suite("WorkingFileManager", () => {
       assert.strictEqual(after.definitionRevision, 2);
     });
 
-    test("updateStepsAtRun accepts but deleteStepsAtRun rejects the terminal failure", async () => {
+    test("updateStepsAtRun accepts but removeStepsAtRun rejects the terminal failure", async () => {
       const { workflowKey, runRef, runFilePath } = await makeIdleRun(
         EXECUTION_STATES.IDLE,
         true
@@ -2904,10 +3312,9 @@ suite("WorkingFileManager", () => {
 
       await seedErroredRun();
       await assert.rejects(
-        WorkingFileManager.deleteStepsAtRun(
+        RunContinuationService.removeStepsAtRun(
           workspace,
-          workflowKey,
-          runRef,
+          { workflowKey: workflowKey, runRef: runRef },
           [0],
           1
         ),
@@ -2920,29 +3327,27 @@ suite("WorkingFileManager", () => {
       assert.strictEqual(afterRejectedDelete._runtime?.currentIndex, 1);
     });
 
-    test("deleteStepsAtRun validates atomically and writes one revision", async () => {
+    test("removeStepsAtRun validates atomically and writes one revision", async () => {
       const { workflowKey, runRef, runFilePath } = await makeIdleRun(
         EXECUTION_STATES.IDLE,
         true
       );
       await assert.rejects(
-        WorkingFileManager.deleteStepsAtRun(
+        RunContinuationService.removeStepsAtRun(
           workspace,
-          workflowKey,
-          runRef,
+          { workflowKey: workflowKey, runRef: runRef },
           [0, 4],
           1
         ),
-        /Invalid prompt index/
+        /Invalid (?:prompt|remove) index/
       );
       const before = JSON.parse(
         await fs.readFile(runFilePath, "utf8")
       ) as WorkingFile;
       assert.strictEqual(before.steps?.length, 2);
-      const result = await WorkingFileManager.deleteStepsAtRun(
+      const result = await RunContinuationService.removeStepsAtRun(
         workspace,
-        workflowKey,
-        runRef,
+        { workflowKey: workflowKey, runRef: runRef },
         [0, 1],
         1
       );
@@ -2981,7 +3386,7 @@ suite("WorkingFileManager", () => {
           { enabled: false },
           1
         ),
-        /Invalid prompt index/
+        /Invalid (?:prompt|remove) index/
       );
       const unchanged = JSON.parse(
         await fs.readFile(runFilePath, "utf8")
@@ -3213,10 +3618,9 @@ suite("WorkingFileManager", () => {
       assert.ok(stepA._runtime?.stepId);
       assert.ok(stepB._runtime?.stepId);
 
-      const deleted = await WorkingFileManager.deleteStepsAtRun(
+      const deleted = await RunContinuationService.removeStepsAtRun(
         workspace,
-        workflowKey,
-        promoted.runRef,
+        { workflowKey: workflowKey, runRef: promoted.runRef },
         [1],
         before.definitionRevision!
       );

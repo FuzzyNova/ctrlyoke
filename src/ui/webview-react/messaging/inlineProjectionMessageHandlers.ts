@@ -10,6 +10,7 @@
  */
 import {
   EXECUTION_STATES,
+  INLINE_FRAME_MODES,
   INLINE_PROJECTION_UI_TEXT,
   MESSAGE_TYPES,
   USER_FEEDBACK_SEVERITY,
@@ -37,6 +38,7 @@ import { inlineFrameEpochKey, useUiStore } from "@store/uiStore";
 import { useEditorStore } from "@store/editorStore";
 import { useWorkflowStore, type WorkflowStep } from "@store/workflowStore";
 import { WebviewLog } from "@utils/logger";
+import { topInlineFrameMode, workflowViewAddressKey } from "@utils/viewAddress";
 import { showWebviewToast } from "@utils/notifyUser";
 import { navigateToWorkflowAddress } from "@utils/runNavigation";
 import {
@@ -99,6 +101,24 @@ interface BaseEpochStash {
 
 let baseEpochStash: BaseEpochStash | null = null;
 
+/**
+ * The run-mode INLINE address whose child-run snapshot is on screen. A later
+ * snapshot for the same address is a replay of it (a run's definition revision
+ * is the child's own, so it cannot be compared with the base's); anything else
+ * is a view change that clears runtime state.
+ */
+let appliedRunModeKey: string | null = null;
+
+/** Whether `address`'s child-run snapshot is already the one on screen. */
+export function isRunModeSnapshotReplay(address: WorkflowViewAddress): boolean {
+  return appliedRunModeKey === workflowViewAddressKey(address);
+}
+
+/** Record the child-run snapshot just applied under `address`. */
+export function markRunModeSnapshotApplied(address: WorkflowViewAddress): void {
+  appliedRunModeKey = workflowViewAddressKey(address);
+}
+
 function stashBaseEpoch(): void {
   const workflow = useWorkflowStore.getState();
   baseEpochStash = {
@@ -122,6 +142,7 @@ function leaveInlineProjection(
 ): void {
   const ui = useUiStore.getState();
   const wasInProjection = ui.inlineFrames.length > 0;
+  appliedRunModeKey = null;
   ui.clearInlineProjection(exit?.notice ?? null);
   if (exit?.notice) announceInlineNotice(exit.notice);
   useSettingsStore.getState().setInheritedWorkflowProperties(null);
@@ -206,11 +227,23 @@ export function deliversWhileInlineProjectionOpen(message: {
   type: string;
   address?: WorkflowViewAddress | null;
 }): boolean {
-  if (useUiStore.getState().inlineFrames.length === 0) return true;
+  const ui = useUiStore.getState();
+  if (ui.inlineFrames.length === 0) return true;
+  // A run-mode frame's own view: the snapshot is addressed to the INLINE
+  // address, so it belongs to the open stack and does not leave it.
+  if (
+    message.type === MESSAGE_TYPES.RUN_VIEW_LOADED &&
+    message.address?.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE
+  ) {
+    return true;
+  }
   if (MESSAGES_THAT_LEAVE_PROJECTION.has(message.type)) {
     leaveInlineProjection(null);
     return true;
   }
+  // The client is bound to the child run's instance while a run-mode frame
+  // shows it: its pushes describe that run, not the parent.
+  if (topInlineFrameMode(ui) === INLINE_FRAME_MODES.RUN) return true;
   if (PARENT_PUSHES_SHADOWED_BY_PROJECTION.has(message.type)) {
     WebviewLog.debug(
       `[inlineProjection] ignoring parent ${message.type} while frames are open`
@@ -293,6 +326,9 @@ function applyInlineProjectionView(
     sameEpoch,
   });
   if (!sameEpoch) {
+    // Step keys are local to a level. Never attach the parent's source
+    // markers to a newly opened definition; run-mode snapshots supply theirs.
+    useUiStore.setState({ resolvedWorkflowSources: {} });
     ui.setInlineCommitFailure(null);
     applyWorkflowChange({ preserveViewAddress: true });
     // Each level has its own step editor: the level left was parked above, and
@@ -302,9 +338,13 @@ function applyInlineProjectionView(
   } else {
     reconcileCommitFailure(message.definitionRevision);
   }
+  const runMode =
+    topInlineFrameMode({ inlineFrames: [top] }) === INLINE_FRAME_MODES.RUN;
+  if (!sameEpoch) appliedRunModeKey = null;
   ui.setInlineProjectionView({
     frames: message.frames,
     base: message.base,
+    baseLabel: message.baseLabel ?? null,
     readOnly: message.readOnly ?? null,
     notice: message.notice ?? null,
     epochKey,
@@ -318,25 +358,29 @@ function applyInlineProjectionView(
       ? currentPresent()
       : null;
   const definition = message.definition ?? { steps: [] };
-  const name = definition.name?.trim() || top.label;
-  useWorkflowStore.getState().loadWorkflow({
-    fileName: name,
-    workflowName: name,
-    steps: definition.steps ?? [],
-    parallelGroups: definition.parallelGroups ?? [],
-    finalStep: definition.finalStep ?? null,
-    executionState: EXECUTION_STATES.IDLE,
-    preserveLiveOutput: sameEpoch,
-    preserveUndoHistory: sameEpoch,
-  });
-  const properties = projectionProperties(definition);
   const settings = useSettingsStore.getState();
-  settings.setWorkflowProperties(properties);
+  if (!runMode) {
+    const name = definition.name?.trim() || top.label;
+    useWorkflowStore.getState().loadWorkflow({
+      fileName: name,
+      workflowName: name,
+      steps: definition.steps ?? [],
+      parallelGroups: definition.parallelGroups ?? [],
+      finalStep: definition.finalStep ?? null,
+      executionState: EXECUTION_STATES.IDLE,
+      preserveLiveOutput: sameEpoch,
+      preserveUndoHistory: sameEpoch,
+    });
+    const properties = projectionProperties(definition);
+    settings.setWorkflowProperties(properties);
+    useWorkflowStore.getState().syncIncomingWorkflowProperties(properties);
+  }
+  // A run-mode frame shows the child run's own file, which the run view that
+  // follows this message loads (it carries the steps this definition lacks).
   // Non-null marks "inside a projection" for the resolvers even when the
   // host could not read the base and sent no layer.
   settings.setInheritedWorkflowProperties(message.inheritedLayer ?? {});
-  useWorkflowStore.getState().syncIncomingWorkflowProperties(properties);
-  if (beforeRepublish) recordInlineRepublishEdit(beforeRepublish);
+  if (beforeRepublish && !runMode) recordInlineRepublishEdit(beforeRepublish);
   // Going back: the level's own history replaces the fresh epoch's empty one.
   if (returnedLevel) restoreInlineStashEntry(returnedLevel);
   // A commit landed: every ancestor's parked history takes one more entry.
@@ -348,7 +392,7 @@ function applyInlineProjectionView(
     displayedViewAddress: message.address,
     appliedViewAddress: message.address,
     displayedRunDirectory: null,
-    isViewingHistory: false,
+    isViewingHistory: runMode,
     ...(typeof message.definitionRevision === "number"
       ? {
           displayedDefinitionRevision: message.definitionRevision,

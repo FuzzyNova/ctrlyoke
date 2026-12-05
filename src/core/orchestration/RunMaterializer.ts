@@ -8,6 +8,7 @@ import {
   type ExecutionState,
 } from "../../types/DashboardConstants";
 import type {
+  RunRef,
   WorkflowKey,
   WorkflowLineageDescriptor,
   WorkingFile,
@@ -21,15 +22,13 @@ import {
   type TimelineAttemptTerminalState,
 } from "../../types/WorkflowTimelineTypes";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
+import { removeRunDefinitionAnchors } from "../../utils/RunDefinitionAnchor";
 import { WorkflowLineageRepository } from "./WorkflowLineageRepository";
 import { OutputHistoryManager } from "./OutputHistoryManager";
 import { TimelineRecorder } from "./TimelineRecorder";
 import { WorkingFileManager } from "../WorkingFileManager";
 import { getErrorMessage } from "../../utils/ErrorUtils";
-import type {
-  ChildRunLaunchContext,
-  SubWorkflowParentLink,
-} from "../../types/SubWorkflowTypes";
+import type { ChildRunLaunchContext } from "../../types/SubWorkflowTypes";
 
 export interface RunMaterializationInput {
   workspaceRoot: string;
@@ -43,13 +42,21 @@ export interface RunMaterializationInput {
   runtimeState?: Partial<WorkingFileRuntime>;
   startedAt?: number;
   activeExecutionMs?: number;
-  parentRun?: SubWorkflowParentLink;
   /** Kept for display only; an imported run never acts on it. */
   launchContext?: ChildRunLaunchContext;
   provenance: NonNullable<WorkflowLineageDescriptor["importedFrom"]>;
+  /**
+   * Writes additional run files into staging before publication.
+   */
+  beforePublish?: (identity: {
+    workflowKey: WorkflowKey;
+    runRef: RunRef;
+    stagingRunDir: string;
+    rootRunId: number;
+  }) => Promise<void>;
   beforeEvents?: (identity: {
     workflowKey: WorkflowKey;
-    runRef: import("../../types/CtrlYokeTypes").RunRef;
+    runRef: RunRef;
   }) => Promise<{
     runtimeState?: Partial<WorkingFileRuntime>;
     rollback?: () => Promise<void>;
@@ -58,7 +65,7 @@ export interface RunMaterializationInput {
 
 export interface MaterializedRun {
   workflowKey: WorkflowKey;
-  runRef: import("../../types/CtrlYokeTypes").RunRef;
+  runRef: RunRef;
   runFilePath: string;
   manifestPath: string;
 }
@@ -152,7 +159,6 @@ export class RunMaterializer {
         startedAt,
         [],
         initialDefinition,
-        input.parentRun,
         input.launchContext
       );
       const manifestPath = initialized.filePath;
@@ -191,6 +197,12 @@ export class RunMaterializer {
           payload: {},
         },
       ]);
+      await input.beforePublish?.({
+        workflowKey: created.workflowKey,
+        runRef: allocation.runRef,
+        stagingRunDir: allocation.stagingRunDir,
+        rootRunId: allocation.runId,
+      });
       await WorkingFileManager.publishAnchoredRun(
         input.workspaceRoot,
         created.workflowKey,
@@ -202,6 +214,10 @@ export class RunMaterializer {
         // reader still only displays it (`LAUNCH_CONTEXT_PURPOSES.DISPLAY`).
         input.launchContext
       );
+      // Nothing after the publish rename can fail, so a published run is always
+      // complete and the catch below never has a published run to clean up:
+      // `refreshSearchIndex` swallows its own failures (the index is derived
+      // and rebuilt on demand) and the rest of this block only builds paths.
       await history.refreshSearchIndex();
       return {
         workflowKey: created.workflowKey,
@@ -224,6 +240,13 @@ export class RunMaterializer {
       } catch (cleanupError) {
         rollbackError = cleanupError;
       }
+      if (allocation)
+        await removeRunDefinitionAnchors(
+          input.workspaceRoot,
+          created.workflowKey,
+          [allocation.runRef],
+          { includeDraft: true }
+        ).catch(() => undefined);
       if (allocation)
         await fs.promises
           .rm(allocation.stagingRunDir, { recursive: true, force: true })

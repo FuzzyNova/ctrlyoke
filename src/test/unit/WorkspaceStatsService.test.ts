@@ -268,4 +268,50 @@ suite("WorkspaceStatsService", () => {
       assert.strictEqual(snapshot.totals.total, 41);
     });
   }
+
+  test("folds a run's child run tree into the root run and counts no extra workflow", async () => {
+    const workflowKey = "tree-workflow" as WorkflowKey;
+    const plainKey = "plain-workflow" as WorkflowKey;
+    await createLineage(workflowKey);
+    await createLineage(plainKey);
+    const runRef = await writeRun(workflowKey, baseTime, 7);
+    await writeRun(plainKey, baseTime, 4);
+    const child = [{ segment: "step-1", attempt: 1 }];
+    const grandchild = [...child, { segment: "p0", attempt: 2 }];
+    for (const [childPath, total] of [
+      [child, 10],
+      [grandchild, 20],
+    ] as const) {
+      const dir = WorkflowPaths.childRunDir(
+        workspaceRoot,
+        workflowKey,
+        runRef,
+        childPath
+      );
+      await fs.mkdir(dir, { recursive: true });
+      await fs.writeFile(
+        path.join(dir, "manifest.json"),
+        JSON.stringify({
+          schemaVersion: TIMELINE_SCHEMA_VERSION,
+          storageKind: "timeline",
+          workflowId: workflowKey,
+          runId: 1,
+          startedAt: baseTime,
+          completedAt: baseTime + 500,
+          executionState: EXECUTION_STATES.COMPLETED,
+          definitionRevision: 1,
+          stepCount: 3,
+          eventCount: 1,
+          nextSequence: 2,
+          lastUpdatedAt: baseTime + 500,
+          tokenTotals: tokenTotals(total),
+        })
+      );
+    }
+
+    const snapshot = await new WorkspaceStatsService(workspaceRoot).refresh();
+    assert.strictEqual(snapshot.workflowCount, 2);
+    assert.strictEqual(snapshot.runCount, 2, "children are not runs");
+    assert.strictEqual(snapshot.totals.total, 7 + 10 + 20 + 4);
+  });
 });

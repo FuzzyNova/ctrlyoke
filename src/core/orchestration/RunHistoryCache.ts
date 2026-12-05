@@ -76,7 +76,6 @@ export class RunHistoryCache {
   private totalBytes = 0;
   private hits = 0;
   private misses = 0;
-  private generationOfClear = 0;
 
   constructor(
     private readonly limits: RunHistoryCacheLimits = {
@@ -236,14 +235,6 @@ export class RunHistoryCache {
     return this.entries.get(key)?.history;
   }
 
-  clear(): void {
-    this.entries.clear();
-    this.pins.clear();
-    this.totalBytes = 0;
-    // Builds already running finish for their callers but are not stored.
-    this.generationOfClear += 1;
-  }
-
   get size(): number {
     return this.entries.size;
   }
@@ -255,7 +246,6 @@ export class RunHistoryCache {
     build: () => Promise<WorkflowOutputHistory | null>
   ): Promise<RunHistoryCacheEntry | null> {
     const startedAt = Date.now();
-    const clearEpoch = this.generationOfClear;
     let raw = await build();
     if (!raw) return null;
 
@@ -282,7 +272,7 @@ export class RunHistoryCache {
       secretRedactionService.markRedacted(history);
     }
 
-    const stored = generationUnchanged && clearEpoch === this.generationOfClear;
+    const stored = generationUnchanged;
     if (stored) {
       this.store(key, entry);
       if (bytes > this.limits.maxBytes) {

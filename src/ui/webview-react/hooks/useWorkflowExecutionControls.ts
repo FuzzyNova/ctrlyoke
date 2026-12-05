@@ -16,10 +16,7 @@ import {
 } from "@hooks/useIsViewingInlineProjection";
 import { useIsDisplayedWorkflowFavorite } from "@hooks/useIsDisplayedWorkflowFavorite";
 import { useIsViewedRunUnstarted } from "@hooks/useIsViewedRunUnstarted";
-import {
-  useChildRunTestSlot,
-  useInlineTestRunControls,
-} from "@hooks/useInlineTestRunControls";
+import { useInlineTestRunControls } from "@hooks/useInlineTestRunControls";
 import { getExternalRunnerLabel } from "@utils/externalRunner";
 import {
   getWorkflowExecutionControls,
@@ -103,8 +100,6 @@ export function useWorkflowExecutionControls(): WorkflowExecutionControlsModel {
   const isDisplayedFavorite = useIsDisplayedWorkflowFavorite();
   const isInlineProjectionOpen = useIsViewingInlineProjection();
   const testRunControls = useInlineTestRunControls();
-  // On a sub-workflow's child run the Run slot is Test run, never Re-run.
-  const childRunTestSlot = useChildRunTestSlot();
   const [rerunConfirmOpen, setRerunConfirmOpen] = useState(false);
 
   const activeWorkflow = loadedWorkflows.find(
@@ -299,21 +294,11 @@ export function useWorkflowExecutionControls(): WorkflowExecutionControlsModel {
   // Inside an inline workflow the same three slots drive its Test run: Run
   // starts one (debug-alt), Pause/Resume and Stop act on the active one. The
   // parent's external owner, lock and root approval do not apply to it.
+  // Joined child runs have their own Continue and Stop controls.
   const { slot1, slot2, slot3, isPausing } = controls;
   const slotSource = isInlineProjectionOpen
     ? testRunControls
-    : childRunTestSlot
-      ? {
-          slot1: childRunTestSlot.slot,
-          slot2,
-          slot3,
-          isPausing,
-          onAction: (action: WorkflowExecutionControlAction) =>
-            action === WORKFLOW_EXECUTION_CONTROL_ACTIONS.TEST_RUN
-              ? childRunTestSlot.launch()
-              : handleSlotAction(action),
-        }
-      : { slot1, slot2, slot3, isPausing, onAction: handleSlotAction };
+    : { slot1, slot2, slot3, isPausing, onAction: handleSlotAction };
   const parentGated = !isInlineProjectionOpen;
   const blockedByExternal = parentGated && isExternallyManaged;
   const blockedByLock = parentGated && isLineageReadOnly;

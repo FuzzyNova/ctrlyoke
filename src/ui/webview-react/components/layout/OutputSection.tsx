@@ -9,6 +9,7 @@ import React, {
 import { useWorkflowStore } from "@store/workflowStore";
 import { useUiStore, type OutputScrollTarget } from "@store/uiStore";
 import { isFindShortcut } from "@utils/findShortcut";
+import { isExecutionFinished, isWorkflowActive } from "@utils/status";
 import { useSettingsStore } from "@store/settingsStore";
 import { getVsCodeApi } from "@hooks/useVsCodeApi";
 import {
@@ -71,6 +72,7 @@ import { ExportOutputModal } from "./output-section/ExportOutputModal";
 import { OutputSectionHeader } from "./output-section/OutputSectionHeader";
 import { OutputPane } from "./output-section/OutputPane";
 import { OutputUndoDialogs } from "./output-section/OutputUndoDialogs";
+import { ChildRunChangesDialog } from "@components/output/ChildRunChangesDialog";
 
 import { triggerPanelAnimation } from "@utils/panelAnimation";
 import { useOutputContextMenu } from "@hooks/useOutputContextMenu";
@@ -110,7 +112,11 @@ import {
   KEYBOARD_KEYS,
   WORKFLOW_VIEW_ADDRESS_KIND,
 } from "@root/types/DashboardConstants";
-import { workflowViewAddressKey } from "@utils/viewAddress";
+import {
+  isRunShown,
+  topInlineFrameMode,
+  workflowViewAddressKey,
+} from "@utils/viewAddress";
 import { Icon } from "../shared/Icon";
 
 // Stable empty fallback — avoids infinite re-render from `?? []` returning a new
@@ -202,11 +208,14 @@ const OutputSectionInner: React.FC = () => {
   // row key, and the same key can have a very different height in another run,
   // so anything keyed on "which run am I looking at" must key on the address —
   // never on a list position, which shifts when runs are deleted.
-  const displayedRunRef = useUiStore((s) =>
-    s.displayedViewAddress?.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN
-      ? s.displayedViewAddress.runRef
-      : null
-  );
+  // A run-mode inline frame shows a child run: its address key is its identity.
+  const displayedRunRef = useUiStore((s) => {
+    const address = s.displayedViewAddress;
+    if (address?.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN) return address.runRef;
+    return isRunShown(address, topInlineFrameMode(s))
+      ? workflowViewAddressKey(address!)
+      : null;
+  });
   // Terminal sessions remain owned by the executing run when the client
   // navigates to a historical run (or the lineage draft). Resolve that run's
   // manifest-backed ID so the terminal context can state the split explicitly
@@ -237,13 +246,18 @@ const OutputSectionInner: React.FC = () => {
   // stable — and the component doesn't re-render — while unrelated store
   // fields change; only the useMemo below allocates the combined object,
   // and only when one of its inputs actually changes.
+  // A run-mode inline frame shows a child run: its own summary (sent by the
+  // host with the run view) stands in for the lineage's list entry.
   const displayedRunSummary = useUiStore((s) => {
     const displayedAddress = s.displayedViewAddress;
-    if (displayedAddress?.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN)
-      return undefined;
-    return s.runSummaries.find(
-      (summary) => summary.runRef === displayedAddress.runRef
-    );
+    if (displayedAddress?.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
+      return s.runSummaries.find(
+        (summary) => summary.runRef === displayedAddress.runRef
+      );
+    }
+    return isRunShown(displayedAddress, topInlineFrameMode(s))
+      ? (s.shownRunSummary ?? undefined)
+      : undefined;
   });
   const displayedAddress = useUiStore((s) => s.displayedViewAddress);
   const outputFilterAddressKey = displayedAddress
@@ -254,6 +268,7 @@ const OutputSectionInner: React.FC = () => {
     s.loadedWorkflows.find((w) => w.id === s.activeWorkflowId)
   );
   const executionRunRef = useUiStore((s) => s.executionRunRef);
+  const shownRunBoundLive = useUiStore((s) => s.shownRunBoundLive);
   const historyRunMetadata = useWorkflowStore(
     (s) => s.historyOutputs?.runMetadata
   );
@@ -264,12 +279,21 @@ const OutputSectionInner: React.FC = () => {
   );
   const toggleRunBannerPinned = useUiStore((s) => s.toggleRunBannerPinned);
   const displayedRunBanner = useMemo<RunBannerData | undefined>(() => {
-    if (
-      !displayedRunSummary ||
-      displayedAddress?.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN
-    )
-      return undefined;
-    const isDisplayedExecutionRun = executionRunRef === displayedAddress.runRef;
+    if (!displayedRunSummary || !displayedAddress) return undefined;
+    // The banner's merge action names a top-level run; a child run has none.
+    const bannerAddress =
+      displayedAddress.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN
+        ? displayedAddress
+        : undefined;
+    // A child run is live only while this client is bound to its running
+    // instance (the snapshot carried live state and it has not settled). A
+    // finished child, or an older attempt, shows its own summary: the active
+    // workflow's live summary may still be the parent's.
+    const isDisplayedExecutionRun = bannerAddress
+      ? executionRunRef === bannerAddress.runRef
+      : shownRunBoundLive &&
+        liveWorkflowSummary !== undefined &&
+        isWorkflowActive(executionState);
     if (!isDisplayedExecutionRun) {
       const matchingHistoryMetadata =
         historyRunMetadata?.runId === displayedRunSummary.runId
@@ -277,12 +301,20 @@ const OutputSectionInner: React.FC = () => {
           : undefined;
       return {
         runId: displayedRunSummary.runId,
-        address: displayedAddress,
+        address: bannerAddress,
         startedAt:
           matchingHistoryMetadata?.startedAt ?? displayedRunSummary.startedAt,
+        // The history metadata is as old as the view load. A child that settled
+        // since then has its final summary pushed (SHOWN_RUN_SUMMARY_UPDATED),
+        // which must not lose to the load-time state.
         executionState:
-          matchingHistoryMetadata?.executionState ??
-          displayedRunSummary.executionState,
+          matchingHistoryMetadata &&
+          !(
+            isExecutionFinished(displayedRunSummary.executionState) &&
+            !isExecutionFinished(matchingHistoryMetadata.executionState)
+          )
+            ? matchingHistoryMetadata.executionState
+            : displayedRunSummary.executionState,
         stopReason:
           matchingHistoryMetadata?.stopReason ?? displayedRunSummary.stopReason,
         pauseReason,
@@ -297,7 +329,7 @@ const OutputSectionInner: React.FC = () => {
     }
     return {
       runId: displayedRunSummary.runId,
-      address: displayedAddress,
+      address: bannerAddress,
       startedAt:
         liveWorkflowSummary?.startedAt ?? displayedRunSummary.startedAt,
       executionState: liveWorkflowSummary?.executionState ?? executionState,
@@ -321,6 +353,7 @@ const OutputSectionInner: React.FC = () => {
     pauseReason,
     historyRunMetadata,
     liveWorkflowSummary,
+    shownRunBoundLive,
     displayedAddress,
   ]);
   const diffsCollapsed = useUiStore((s) => s.diffsCollapsed);
@@ -1857,6 +1890,8 @@ const OutputSectionInner: React.FC = () => {
         onCloseMinimapDialog={closeMinimapDialog}
         onCloseWorkflowDialog={closeWorkflowDialog}
       />
+
+      <ChildRunChangesDialog undoBlockedReason={undoBlockedReason} />
 
       {/* Output tab right-click context menu */}
       {outputContextMenuPortal}

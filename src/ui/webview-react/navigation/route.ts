@@ -1,3 +1,7 @@
+import {
+  childRunLevelsKey,
+  parseChildRunLevels,
+} from "@root/utils/ChildRunSelector";
 /**
  * Pure URL ↔ Route mapping for the hosted dashboard's browser navigation.
  *
@@ -80,6 +84,7 @@ export interface Route {
    * route at its last committed one.
    */
   inline?: string;
+  levels?: string;
   /** Open workspace viewer tab; absent means the viewer is closed. */
   viewer?: ViewerTab;
   /** Explorer-selected file, or (in scm) the diff file. */
@@ -235,6 +240,15 @@ export function routeForAddress(address: WorkflowViewAddress): Route {
   return {
     workflow: normalizeWorkflowAddress(address),
     inline: inlineKeyOf(address),
+    levels:
+      address.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE
+        ? childRunLevelsKey(
+            address.levels?.slice(
+              0,
+              parseInlinePathKey(inlineKeyOf(address) ?? "").length
+            )
+          ) || undefined
+        : undefined,
   };
 }
 
@@ -265,6 +279,9 @@ export function routeViewAddress(
     kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
     base,
     inlinePath: parseInlinePathKey(key),
+    ...(base.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN && route.levels
+      ? { levels: parseChildRunLevels(route.levels, parseInlinePathKey(key)) }
+      : {}),
   };
 }
 
@@ -289,6 +306,17 @@ export function normalizeRoute(route: Route): Route {
   if (workflow) out.workflow = workflow;
   const inline = workflow ? cleanInlineKey(route.inline) : undefined;
   if (inline) out.inline = inline;
+  if (
+    inline &&
+    workflow?.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN &&
+    route.levels !== undefined
+  ) {
+    const levels = parseChildRunLevels(
+      route.levels,
+      parseInlinePathKey(inline)
+    );
+    if (levels) out.levels = childRunLevelsKey(levels) || undefined;
+  }
 
   if (!route.viewer) return out;
   out.viewer = route.viewer;
@@ -374,6 +402,7 @@ export function parseRoute(search: string): Route {
     searchIncludeGitIgnored: parseBoolean(params.get("includeGitIgnored")),
     searchRepo: clean(params.get("repo")),
     inline: clean(params.get("inline")),
+    levels: params.get("levels") ?? undefined,
   });
 }
 
@@ -395,6 +424,7 @@ export function serializeRoute(route: Route, currentSearch = ""): string {
       params.set("runRef", normalized.workflow.runRef);
     }
     if (normalized.inline) params.set("inline", normalized.inline);
+    if (normalized.levels) params.set("levels", normalized.levels);
   }
 
   if (normalized.viewer) {
@@ -452,6 +482,7 @@ export function sameNavigation(a: Route, b: Route): boolean {
   return (
     workflowAddressesEqual(na.workflow, nb.workflow) &&
     na.inline === nb.inline &&
+    na.levels === nb.levels &&
     na.viewer === nb.viewer &&
     na.file === nb.file &&
     na.dir === nb.dir &&
@@ -474,6 +505,7 @@ export function routesEqual(a: Route, b: Route): boolean {
   return (
     workflowAddressesEqual(na.workflow, nb.workflow) &&
     na.inline === nb.inline &&
+    na.levels === nb.levels &&
     na.viewer === nb.viewer &&
     na.file === nb.file &&
     na.dir === nb.dir &&
@@ -501,7 +533,8 @@ export function isSearchStateChange(a: Route, b: Route): boolean {
     na.viewer === WORKSPACE_VIEWER_TABS.SEARCH &&
     nb.viewer === WORKSPACE_VIEWER_TABS.SEARCH &&
     workflowAddressesEqual(na.workflow, nb.workflow) &&
-    na.inline === nb.inline
+    na.inline === nb.inline &&
+    na.levels === nb.levels
   );
 }
 
@@ -518,6 +551,7 @@ export function deriveRoute(s: RouteSourceState): Route {
   if (s.displayedViewAddress) {
     raw.workflow = normalizeWorkflowAddress(s.displayedViewAddress);
     raw.inline = inlineKeyOf(s.displayedViewAddress);
+    raw.levels = routeForAddress(s.displayedViewAddress).levels;
   }
 
   if (s.isOpen) {

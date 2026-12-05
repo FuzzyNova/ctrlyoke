@@ -1,3 +1,4 @@
+import type { HookArtifact } from "./notifications/NotificationEventFactory";
 import {
   PromptStep,
   ScriptRuntimeOutput,
@@ -62,6 +63,12 @@ import {
   isHarnessShellEscape,
 } from "../utils/HarnessShellEscape";
 import type { CtrlYokeNotificationEvent } from "./notifications/NotificationEventFactory";
+import type { ChildRunPath, RunAddress } from "../types/SubWorkflowTypes";
+import {
+  formatChildRunSelector,
+  safeChildPathKey,
+} from "../utils/ChildRunSelector";
+import { hasNoChildRun } from "../utils/ChildRunIdentity";
 import { HarnessAdapterUtils } from "./harness/shared/HarnessAdapterUtils";
 import type { DisposableRegistry } from "./HostPorts";
 import type { HeadlessControlTargetMessage } from "../types/WebviewMessageTypes";
@@ -91,9 +98,17 @@ export type PriorContextItem = {
   scriptOutput?: ScriptRuntimeOutput;
   stepKind: WorkflowStepType;
   /** Address of the run that contains this item; present only for nested items. */
-  containingRun?: { workflowKey: string; runRef: string };
-  /** Child run output, when its history directory is still available. */
-  subWorkflow?: { output: SubWorkflowOutput; children?: PriorContextItem[] };
+  containingRun?: { workflowKey: string; runRef: string; child?: ChildRunPath };
+  /**
+   * Child run output. `childRun` is the run it launched (a child address under
+   * the root run);
+   * `children` are present only while that run's history is still available.
+   */
+  subWorkflow?: {
+    output: SubWorkflowOutput;
+    childRun?: RunAddress;
+    children?: PriorContextItem[];
+  };
   workflowPath?: string;
   /** The script step's pass/fail verdict, rendered as a `<verdict/>` element. */
   scriptVerdict?: ScriptVerdict;
@@ -422,9 +437,12 @@ function readOutputCall(
   tail?: number
 ): string | undefined {
   if (!item.containingRun) return undefined;
-  const { workflowKey, runRef } = item.containingRun;
+  const { workflowKey, runRef, child } = item.containingRun;
+  const childArgument = child
+    ? `, child: ${formatChildRunSelector(child)}`
+    : "";
   const tailArgument = tail === undefined ? "" : `, tail: ${tail}`;
-  return `read_output { run: { workflowKey: ${workflowKey}, runRef: ${runRef} }, indices: [${item.index}]${tailArgument} }`;
+  return `read_output { run: { workflowKey: ${workflowKey}, runRef: ${runRef}${childArgument} }, indices: [${item.index}]${tailArgument} }`;
 }
 
 /** ` readOutput="…"` for a marker inside a child-run step, else nothing. */
@@ -449,10 +467,18 @@ function renderPriorContextStep(item: PriorContextItem): string {
     case STEP_TYPES.WORKFLOW: {
       if (!item.subWorkflow) return `<step ${attributes}/>`;
       const output = item.subWorkflow.output;
+      // A child is named by the root run plus its selector.
+      const childRun = item.subWorkflow.childRun;
+      const childPath =
+        childRun?.child ?? (output.child ? [output.child] : undefined);
+      const childSelector = childPath ? safeChildPathKey(childPath) : undefined;
+      const invalidChild =
+        childPath !== undefined && childSelector === undefined;
       const attrs = [
         ["workflow", item.workflowPath],
-        ["workflowKey", output.childWorkflowKey],
-        ["runRef", output.childRunRef],
+        ["workflowKey", childRun?.workflowKey],
+        ["runRef", childRun?.runRef],
+        ["child", childSelector],
         ["outcome", output.outcome.status],
       ]
         .filter(
@@ -484,9 +510,9 @@ function renderPriorContextStep(item: PriorContextItem): string {
         : "";
       // A step that failed before any child run existed (D12a) has no
       // children to render and none to read: its failure message is its output.
-      const children =
-        output.childWorkflowKey === undefined ||
-        output.childRunRef === undefined
+      const children = invalidChild
+        ? "<childRunUnavailable>Invalid child run selector</childRunUnavailable>"
+        : hasNoChildRun(output)
           ? `<failure>${escapeXmlAttribute(output.outcome.failureMessage ?? "Sub-workflow failed before a child run existed")}</failure>`
           : (item.subWorkflow.children
               ?.map(renderPriorContextStep)
@@ -712,6 +738,8 @@ export abstract class HarnessIntegration {
   protected notificationEventEmitter =
     new TypedEmitter<CtrlYokeNotificationEvent>();
   public readonly onNotificationEvent = this.notificationEventEmitter.event;
+  protected hookArtifactEmitter = new TypedEmitter<HookArtifact>();
+  public readonly onHookArtifact = this.hookArtifactEmitter.event;
 
   /**
    * Event emitter for session activity observed *after* a prompt's per-prompt
@@ -801,6 +829,7 @@ export abstract class HarnessIntegration {
     this.contextWindowUpdateEmitter.dispose();
     this.promptReadyEmitter.dispose();
     this.notificationEventEmitter.dispose();
+    this.hookArtifactEmitter.dispose();
     this.sessionActivityResumedEmitter.dispose();
   }
 

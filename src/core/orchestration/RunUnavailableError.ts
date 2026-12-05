@@ -7,7 +7,7 @@ import {
 /**
  * A run view was requested for a run that no longer exists: it was deleted
  * (moved to Recently deleted) or pruned while something still linked to it,
- * such as a sub-workflow step's "Open run →" or a child's "Started by" link.
+ * such as a sub-workflow step's link to its child run.
  * This is an expected outcome, not a failure, and its message is the notice
  * the dashboard shows the user as it is.
  */

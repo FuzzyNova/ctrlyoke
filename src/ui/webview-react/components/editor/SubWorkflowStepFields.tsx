@@ -13,7 +13,11 @@ import {
   openInlineWorkflowStep,
   openNewInlineWorkflow,
 } from "@utils/inlineWrapperEditor";
-import { navigateToWorkflowAddress } from "@utils/runNavigation";
+import { runtimeChildKey } from "@root/utils/ChildRunIdentity";
+import {
+  openChildRunAddress,
+  stepChildRunAddress,
+} from "@utils/inlineAddressNavigation";
 import { InlineWorkflowSummaryCard } from "./InlineWorkflowSummaryCard";
 import { useWorkflowFilePicker } from "@hooks/useSubWorkflowFilePicker";
 import {
@@ -28,7 +32,6 @@ import {
   STEP_COLOR_MODES,
   SUB_WORKFLOW_EDITOR_FORMS,
   SUB_WORKFLOW_EDITOR_LABELS,
-  WORKFLOW_VIEW_ADDRESS_KIND,
   STEP_STATUS,
   type SubWorkflowEditorForm,
 } from "@root/types/DashboardConstants";
@@ -156,6 +159,7 @@ export const SubWorkflowStepFields: React.FC<SubWorkflowStepFieldsProps> = ({
   const finalStepStatus = useWorkflowStore((s) => s.finalStepStatus);
   const projectionReadOnly = useInlineProjectionReadOnly();
   const displayedAddress = useUiStore((s) => s.displayedViewAddress);
+  const inlineFrames = useUiStore((s) => s.inlineFrames);
   const recentWorkflows = useUiStore((s) => s.recentWorkflows);
   const recentWorkflowsLoaded = useUiStore((s) => s.recentWorkflowsLoaded);
   const copySource = useInlineCopyStore((s) => s.sourceInfo);
@@ -435,15 +439,11 @@ export const SubWorkflowStepFields: React.FC<SubWorkflowStepFieldsProps> = ({
   // Why Extract and Refresh cannot act on this step: the inline view would be
   // read-only for it (started step, or a read-only frame).
   const mutationBlockedReason = startedReason ?? copyBlockedReason;
-  const openChildRun =
-    startedChild?.childWorkflowKey && startedChild.childRunRef
-      ? () =>
-          navigateToWorkflowAddress(vscode, {
-            workflowKey: startedChild.childWorkflowKey!,
-            kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
-            runRef: startedChild.childRunRef!,
-          })
-      : null;
+  const childRunAddress = stepChildRunAddress(
+    startedChild,
+    displayedAddress,
+    inlineFrames
+  );
   const savedInline =
     editedStep &&
     isSubWorkflowStep(editedStep) &&
@@ -456,6 +456,14 @@ export const SubWorkflowStepFields: React.FC<SubWorkflowStepFieldsProps> = ({
     JSON.stringify(savedInline) !==
       JSON.stringify(subWorkflowInline?.definition);
   const segment = editedWrapperSegment();
+  const fileSnapshot =
+    editedStep &&
+    isSubWorkflowStep(editedStep) &&
+    typeof editedStep.workflow === "string" &&
+    editedStep.workflow === subWorkflowPath
+      ? editedStep.resolvedWorkflow
+      : undefined;
+  const sourceStates = useUiStore((state) => state.resolvedWorkflowSources);
   const editDisabledReason =
     projectionReadOnly?.message ??
     (disabled
@@ -530,7 +538,10 @@ export const SubWorkflowStepFields: React.FC<SubWorkflowStepFieldsProps> = ({
         started={
           startedChild
             ? {
-                onOpenChildRun: openChildRun,
+                hasChildRun: runtimeChildKey(startedChild) !== undefined,
+                onViewRun: childRunAddress
+                  ? () => openChildRunAddress(vscode, childRunAddress)
+                  : null,
                 childRunPending:
                   editedStep?._runtime?.completedAt === undefined &&
                   (liveStatus === STEP_STATUS.RUNNING ||
@@ -596,7 +607,29 @@ export const SubWorkflowStepFields: React.FC<SubWorkflowStepFieldsProps> = ({
 
   return (
     <div className="flex flex-col gap-3">
-      {subWorkflowInline === null ? fileField : inlineField}
+      {subWorkflowInline === null ? (
+        <>
+          {fileField}
+          {fileSnapshot && (
+            <InlineWorkflowSummaryCard
+              definition={fileSnapshot.definition}
+              filePath={subWorkflowPath}
+              sourceState={segment ? sourceStates[segment] : undefined}
+              onEdit={() => {
+                if (segment) openInlineWorkflowStep(vscode, segment);
+              }}
+              {...(editDisabledReason
+                ? {
+                    disabled: true as const,
+                    disabledReason: editDisabledReason,
+                  }
+                : { disabled: false as const })}
+            />
+          )}
+        </>
+      ) : (
+        inlineField
+      )}
       <div className="flex flex-col gap-1">
         <label
           htmlFor={SUB_WORKFLOW_EDITOR_CONTROL_IDS.onFail}

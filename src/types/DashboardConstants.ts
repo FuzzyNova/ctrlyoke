@@ -907,6 +907,12 @@ export const MESSAGE_TYPES = {
   FIND_IN_RUN_VIEW_RESULT: "findInRunViewResult",
   LOAD_RUN_VIEW_PAGES: "loadRunViewPages", // Webview -> Extension: Fetch bodies of a paged run view by page id
   RUN_VIEW_PAGES_LOADED: "runViewPagesLoaded", // Extension -> Webview: Page bodies for a LOAD_RUN_VIEW_PAGES request
+  LOAD_CHILD_RUN_CHANGES: "loadChildRunChanges", // Webview -> Extension: Fetch one child attempt's redacted history for its changes dialog
+  CHILD_RUN_CHANGES: "childRunChanges", // Extension -> Webview: A child attempt's redacted history, request-correlated
+  LIST_STEP_CHILD_RUNS: "listStepChildRuns", // Webview -> Extension: List one workflow step's child runs (this run, and other runs at level 1)
+  STEP_CHILD_RUNS: "stepChildRuns", // Extension -> Webview: A workflow step's child runs, request-correlated
+  DELETE_CHILD_RUN: "deleteChildRun", // Webview -> Extension: Permanently delete one child attempt's directory
+  CHILD_RUN_DELETED: "childRunDeleted", // Extension -> Webview: A child attempt was deleted, request-correlated
   LOAD_RUN_SUMMARIES: "loadRunSummaries", // Webview -> Extension: Fetch another lineage's run list (summary-only, no view switch)
   RUN_SUMMARIES_LOADED: "runSummariesLoaded", // Extension -> Webview: Manifest-only run listing for one lineage, request-correlated
   SEARCH_HISTORY: "searchHistory", // Webview -> Extension: Search global run history
@@ -917,11 +923,15 @@ export const MESSAGE_TYPES = {
   OPEN_HISTORY_SEARCH: "openHistorySearch", // Extension -> Webview: Open global history search UI
   DELETE_RUN_HISTORY: "deleteRunHistory", // Webview -> Extension: Delete a single run by address, any run in the lineage (not required to be the viewed run)
   DELETE_ALL_RUNS_FOR_LINEAGE: "deleteAllRunsForLineage", // Webview -> Extension: Delete every non-executing run of an explicit lineage (run-navigation panel's "Delete all runs")
+  CHILD_RUN_ROWS_UPDATED: "childRunRowsUpdated", // Extension -> Webview: refreshed child attempt rows
+  SHOWN_RUN_SUMMARY_UPDATED: "shownRunSummaryUpdated", // Extension -> Webview: fresh summary of the child run a run-mode frame shows, pushed when it settles
   RUN_VIEW_LOADED: "runViewLoaded", // Extension -> Webview: Atomic definition/settings/output snapshot for a view address
   REQUEST_WORKSPACE_SNAPSHOT_CONTENT: "requestWorkspaceSnapshotContent", // Webview -> Extension: Fetch one changed file's captured snapshot content
   WORKSPACE_SNAPSHOT_CONTENT: "workspaceSnapshotContent", // Extension -> Webview: Request-correlated snapshot content
   WORKFLOW_VIEW_IDENTITY: "workflowViewIdentity", // Extension -> Webview: Authoritative address + revisions after a definition write
   WORKFLOW_ACTION_FAILED: "workflowActionFailed", // Extension -> Webview: { action, error, requestId? } an addressed view/mutation/run action was rejected
+  EDIT_INLINE_IN_NEW_RUN: "editInlineInNewRun", // Webview -> Extension: { address: InlineViewAddress } reopen this inline path editable in an unstarted run (reused when it holds the same definition, else seeded from the viewed run)
+  OPEN_INLINE_ADDRESS: "openInlineAddress", // Webview -> Extension: { address?: InlineViewAddress; child?: ChildRunAddress } close this client's stack and restore the chain an INLINE address (or a child run) names
   OPEN_INLINE_PROJECTION: "openInlineProjection", // Webview -> Extension: { from, segment } push one inline-projection frame over this client's current address
   CLOSE_INLINE_PROJECTION: "closeInlineProjection", // Webview -> Extension: { toDepth } pop this client's inline-projection frames (Back, breadcrumb jump)
   INLINE_PROJECTION_ACTION_REFUSED: "inlineProjectionActionRefused", // Extension -> Webview: action blocked while a projection is open
@@ -932,8 +942,6 @@ export const MESSAGE_TYPES = {
   INLINE_TEST_RUN_RESULT: "inlineTestRunResult", // Extension -> Webview: { status: launched | refused | needsConfirmation, ... } the answer to RUN_INLINE_TEST
   LOAD_INLINE_TEST_RUNS: "loadInlineTestRuns", // Webview -> Extension: { requestId, address: INLINE } list the Test runs of that inline path
   INLINE_TEST_RUNS_LOADED: "inlineTestRunsLoaded", // Extension -> Webview: request-correlated Test run list of one inline path, each labelled "Test run"
-  RESOLVE_CHILD_RUN_TEST: "resolveChildRunTest", // Webview -> Extension: { requestId, run } which inline workflow a sub-workflow child run's Test run would test (read-only)
-  CHILD_RUN_TEST_RESOLVED: "childRunTestResolved", // Extension -> Webview: request-correlated answer to RESOLVE_CHILD_RUN_TEST
   INLINE_TEST_RUN_BADGES: "inlineTestRunBadges", // Extension -> Webview: { address, badges } wrapper rows of the viewed definition with a live or paused Test run at or below them
   COPY_INLINE_DEFINITION: "copyInlineDefinition", // Webview -> Extension: { requestId, address, source: { kind: lineage, workflowKey } | { kind: file, path } } build an inline copy of a workflow (writes nothing)
   INLINE_DEFINITION_COPIED: "inlineDefinitionCopied", // Extension -> Webview: { requestId, address, ok: true, definition, report } | { ok: false, code, message } the answer to COPY_INLINE_DEFINITION
@@ -1045,6 +1053,8 @@ export const MESSAGE_TYPES = {
   STOP_RUN: "stopRun",
   STOP_CLI_RUN: "stopCliRun", // Kill the CLI process for a CLI-managed workflow: { workflowId }
   STOP_VSCODE_RUN: "stopVscodeRun", // Request a sibling VS Code owner to stop via its sentinel: { workflowId }
+  STOP_CHILD_RUN: "stopChildRun", // Webview -> Extension: { address: InlineViewAddress } stop the live sub-workflow run a run-mode frame shows (only that child, never its parent)
+  CONTINUE_CHILD_RUN: "continueChildRun", // Webview -> Extension: { address: InlineViewAddress, expectedDefinitionRevision } continue the joined sub-workflow run a run-mode frame shows directly (design §7.2), never its parent
   WORKSPACE_WORKTREE_OWNERSHIP: "workspaceWorktreeOwnership", // Extension -> Webview: current folder's managed-worktree ownership
 
   // Recent workflow management — Webview → Extension
@@ -1772,6 +1782,16 @@ export const FINAL_STEP_PHASES = {
   FINAL_STEP: "finalStep",
 } as const;
 
+/**
+ * Child runs live under their parent run: `children/<segment>/<attempt>/`.
+ * A final-step pass's segment is `final-<pass>` (1-based).
+ */
+export const CHILD_RUN_LAYOUT = {
+  CHILDREN_DIR: "children",
+  FINAL_PREFIX: "final-",
+  UUID_SEGMENT_LENGTH: 12,
+} as const;
+
 // ============================================================================
 // STEP KEYS - Durable step identity formats (I10)
 // ============================================================================
@@ -1788,6 +1808,17 @@ export const STEP_KEY_FORMAT = {
   INLINE_PATH_SEPARATOR: "/",
   /** Placeholder path segment of an uncommitted inline frame, until its wrapper is written and gets a real key. */
   PENDING_PREFIX: "pending-",
+} as const;
+
+/**
+ * The stable ids a run file stores inside an inline sub-workflow body: a queue
+ * step or parallel member keeps `_runtime.stepId`, a `parallel` item keeps
+ * `_runtime.groupId`. A group's positional id is `inline-<k>`.
+ */
+export const INLINE_ID_FORMAT = {
+  STEP_ID_KEY: "stepId",
+  GROUP_ID_KEY: "groupId",
+  GROUP_PREFIX: "inline-",
 } as const;
 
 // ============================================================================
@@ -3346,8 +3377,6 @@ export type InlineProjectionCommitFailureReason =
 export const INLINE_TEST_RUN_REFUSAL_REASONS = {
   /** The frame's wrapper is not in the parent yet (its path holds a pending segment). */
   UNCOMMITTED: "uncommitted",
-  /** The level-1 wrapper has started in its parent run, so the frame is read-only. */
-  READ_ONLY: "readOnly",
   /** The caller's revision is not the base's current one: a commit failed or is in flight. */
   STALE_REVISION: "staleRevision",
   /** The path no longer names an inline workflow step in the parent. */
@@ -3365,18 +3394,6 @@ export const INLINE_TEST_RUN_REFUSAL_REASONS = {
 } as const;
 export type InlineTestRunRefusalReason =
   (typeof INLINE_TEST_RUN_REFUSAL_REASONS)[keyof typeof INLINE_TEST_RUN_REFUSAL_REASONS];
-
-/** What a sub-workflow child run's Test run would test (`CHILD_RUN_TEST_RESOLVED.target.kind`). */
-export const CHILD_RUN_TEST_TARGET_KINDS = {
-  /** Every level from the top-level run down is inline: Test run tests that path. */
-  INLINE: "inline",
-  /** A level on the way is a workflow file, which has no Test run. */
-  FILE: "file",
-  /** Not a child run, or a run on the way up is gone or unreadable. */
-  UNAVAILABLE: "unavailable",
-} as const;
-export type ChildRunTestTargetKind =
-  (typeof CHILD_RUN_TEST_TARGET_KINDS)[keyof typeof CHILD_RUN_TEST_TARGET_KINDS];
 
 /** Placement of an inline workflow Test run. */
 export const TEST_RUN_PLACEMENT_KINDS = {
@@ -3433,6 +3450,13 @@ export const INLINE_PROJECTION_READ_ONLY_MESSAGES: Record<
     "This step ended before its child run started, so its inline workflow can no longer be edited here.",
 };
 
+/**
+ * Refusal for a name or settings change in a run-mode frame (Q3): a joined
+ * child's steps are editable, its workflow name and properties are not.
+ */
+export const INLINE_RUN_VIEW_PROPERTIES_READ_ONLY_MESSAGE =
+  "A sub-workflow run's name and settings can't be changed here; use Edit in a new run to change them.";
+
 /** Why re-resolution closed some of a client's inline-projection frames (`INLINE_PROJECTION_VIEW.notice`). */
 export const INLINE_PROJECTION_NOTICES = {
   /** The base draft or run was deleted or moved to Recently deleted. */
@@ -3469,6 +3493,10 @@ export const INLINE_PROJECTION_UI_TEXT = {
   /** Shown when the host refused a message because a projection is open (`INLINE_PROJECTION_ACTION_REFUSED`). */
   ACTION_REFUSED:
     "That action is not available inside an inline workflow. Go back to its parent workflow to use it.",
+  /** Reopens a started inline workflow's path editable in a new parent run. */
+  EDIT_IN_NEW_RUN_LABEL: "Edit in a new run",
+  EDIT_IN_NEW_RUN_TITLE:
+    "Prepares a new run of the parent workflow and opens this inline workflow in it, editable. This run stays as it is.",
   /** The Run control's replacement inside a projection. */
   TEST_RUN_LABEL: "Test run",
   /** The Test run control's tooltip while it can start a run. */
@@ -3477,8 +3505,6 @@ export const INLINE_PROJECTION_UI_TEXT = {
   /** Why Test run is disabled, by cause. */
   TEST_RUN_DISABLED_UNCOMMITTED:
     "Make an edit first: this inline workflow is not part of the parent yet, and Test run runs what the parent has saved.",
-  TEST_RUN_DISABLED_READ_ONLY:
-    "This inline workflow's step has already started, so it can no longer be tested here. Open its child run instead.",
   TEST_RUN_DISABLED_IN_FLIGHT:
     "Waiting for the parent to finish saving the latest edit. Test run runs what the parent has saved.",
   TEST_RUN_DISABLED_STARTING: "Starting the Test run…",
@@ -3523,7 +3549,6 @@ export const INLINE_PROJECTION_UI_TEXT = {
   /** Why the sub-workflow file picker is unavailable inside a projection. */
   BROWSE_UNAVAILABLE_TOOLTIP:
     "Browsing for a workflow file is not available inside an inline workflow. Type a path instead.",
-  READ_ONLY_CHILD_RUN_LINK: "Open the child run",
   COMMIT_FAILURE_DISMISS: "Dismiss",
   /** Source labels beside an inherited value. */
   INHERITED_FROM_PARENT: "from parent",
@@ -3539,6 +3564,32 @@ export const INLINE_PROJECTION_UI_TEXT = {
   HEADER_ACTION_UNAVAILABLE:
     "Not available inside an inline workflow. Go back to the workflow first.",
   BREADCRUMB_BAR_LABEL: "Inline workflow location",
+  /**
+   * The banner on a joined child's run-mode frame whose attempt the parent has
+   * already settled (phase 4 design §8.3, spec "Resolved questions"): an edit
+   * there changes the definition the parent's next run uses, not what the
+   * parent already ran.
+   */
+  PARENT_CONTINUED_NOTE:
+    "The parent has continued past this step; this follow-up changes this step's definition for the next run of the parent, not what the parent already used",
+  /** The root run a joined child belongs to, as a disabled control's target ("Execution is active for …"). */
+  ROOT_RUN_TARGET: "the parent run",
+  /** Header Continue on a stopped or failed joined child run (design §7.2, §8.3). */
+  CONTINUE_CHILD_RUN_TITLE: "Continue this sub-workflow run",
+  /** Why a step of a joined child's run-mode frame cannot be changed: it already ran. */
+  RUN_MODE_EXECUTED_STEP_LABEL:
+    "Read-only — this step already ran in the sub-workflow run",
+  /** Header Stop's tooltip target while a run-mode frame shows a live child run. */
+  STOP_CHILD_RUN_TARGET: "this sub-workflow run",
+  /** Pause and Resume are not offered for a child run shown in a run-mode frame. */
+  CHILD_RUN_NO_PAUSE: "Pause is not available for a sub-workflow run",
+  /** Why every edit entry is off while a run-mode frame shows a child run. */
+  RUN_MODE_READ_ONLY_LABEL: "Read-only — this is a sub-workflow run",
+  /** The breadcrumb's attempt/pass picker. */
+  BREADCRUMB_PICKER_LABEL: "Choose another run of this step",
+  BREADCRUMB_ATTEMPT_ITEM: "Attempt",
+  /** Label for the breadcrumb root while the host sent none. */
+  BREADCRUMB_NAV_LABEL: "Inline workflow breadcrumb",
 } as const;
 
 /**
@@ -3627,10 +3678,11 @@ export const INLINE_PROJECTION_MESSAGE_POLICY = {
 
   // ── Navigation and the projection itself ─────────────────────────────────
   [MESSAGE_TYPES.OPEN_INLINE_PROJECTION]: IP.SERVED,
+  [MESSAGE_TYPES.EDIT_INLINE_IN_NEW_RUN]: IP.SWITCHES, // prepares a run and reopens the path in it; offered in run mode and on a started wrapper
+  [MESSAGE_TYPES.OPEN_INLINE_ADDRESS]: IP.SWITCHES, // closes this client's stack and restores the chain the address names
   [MESSAGE_TYPES.CLOSE_INLINE_PROJECTION]: IP.SERVED,
   [MESSAGE_TYPES.RUN_INLINE_TEST]: IP.SERVED, // the one run a projection offers: it never touches the bound parent
   [MESSAGE_TYPES.LOAD_INLINE_TEST_RUNS]: IP.SERVED,
-  [MESSAGE_TYPES.RESOLVE_CHILD_RUN_TEST]: IP.SERVED, // read-only: walks the child run's parent links
   [MESSAGE_TYPES.COPY_INLINE_DEFINITION]: IP.SERVED, // read-only: builds a copy for the editor draft and never touches the bound parent
   [MESSAGE_TYPES.LOAD_INLINE_COPY_SOURCE]: IP.SERVED, // read-only: reads the parent lineage's copy-source record
   [MESSAGE_TYPES.EXTRACT_INLINE_DEFINITION]: IP.SERVED, // its commit edits through the projection commit when the address is INLINE, never through the bound parent
@@ -3852,6 +3904,11 @@ export const INLINE_PROJECTION_MESSAGE_POLICY = {
   [MESSAGE_TYPES.CONVERT_PROMPT_TO_FILE]: IP.REFUSED,
   [MESSAGE_TYPES.SAVE_OUTPUT_SNAPSHOT]: IP.REFUSED,
   [MESSAGE_TYPES.REQUEST_WORKSPACE_SNAPSHOT_CONTENT]: IP.REFUSED,
+  // Reads one child attempt's history; served in a run-mode frame for that frame's own child or a descendant.
+  [MESSAGE_TYPES.LOAD_CHILD_RUN_CHANGES]: IP.REFUSED,
+  // Both name the runs they act on and never touch the bound executor, so any frame may send them.
+  [MESSAGE_TYPES.LIST_STEP_CHILD_RUNS]: IP.ADDRESSED,
+  [MESSAGE_TYPES.DELETE_CHILD_RUN]: IP.ADDRESSED,
   [MESSAGE_TYPES.WORKFLOW_VARIANT_CREATED]: IP.REFUSED,
   [MESSAGE_TYPES.WORKFLOW_VARIANT_FAILED]: IP.REFUSED,
   [MESSAGE_TYPES.CREATE_CUSTOM_TEMPLATE]: IP.REFUSED,
@@ -3865,6 +3922,10 @@ export const INLINE_PROJECTION_MESSAGE_POLICY = {
   [MESSAGE_TYPES.APPEND_AND_CONTINUE_RUN]: IP.REFUSED,
   [MESSAGE_TYPES.STOP_CLI_RUN]: IP.REFUSED,
   [MESSAGE_TYPES.STOP_VSCODE_RUN]: IP.REFUSED,
+  // Names the child run its run-mode frame shows; served only there, while bound to the live child.
+  [MESSAGE_TYPES.STOP_CHILD_RUN]: IP.REFUSED,
+  // Names the child run its run-mode frame shows; served only there, for a joined child.
+  [MESSAGE_TYPES.CONTINUE_CHILD_RUN]: IP.REFUSED,
   [MESSAGE_TYPES.UNDO_PROMPT_CHANGES]: IP.REFUSED,
   [MESSAGE_TYPES.REDO_PROMPT_CHANGES]: IP.REFUSED,
   [MESSAGE_TYPES.UNDO_WORKFLOW_CHANGES]: IP.REFUSED,
@@ -3936,6 +3997,204 @@ export function isInlineProjectionAllowedRequest(message: unknown): boolean {
       return true;
     case INLINE_PROJECTION_POLICY.CONDITIONAL:
       return isInlineProjectionConditionMet(request.type, request);
+    default:
+      return false;
+  }
+}
+
+/**
+ * Served types that only read, and so stay available while a client views a
+ * run-mode inline frame (a sub-workflow child run, read-only until phase 4).
+ */
+const CHILD_RUN_VIEW_READ_ONLY_TYPES: ReadonlySet<string> = new Set([
+  MESSAGE_TYPES.READY,
+  MESSAGE_TYPES.LOAD_RUN_VIEW,
+  MESSAGE_TYPES.GET_RECENT_WORKFLOWS,
+  MESSAGE_TYPES.SELECT_PROMPT_FOR_EDIT,
+  MESSAGE_TYPES.OPEN_PRIOR_CONTEXT,
+  MESSAGE_TYPES.REQUEST_PRIOR_CONTEXT_PREVIEW,
+]);
+
+/**
+ * Reads that answer from the run's recorded state or the client's bound
+ * instance and change nothing, so a child view offers them like any run view.
+ */
+const CHILD_RUN_VIEW_RECORD_READ_TYPES: ReadonlySet<string> = new Set([
+  MESSAGE_TYPES.REQUEST_WORKSPACE_SNAPSHOT_CONTENT,
+  MESSAGE_TYPES.SHOW_OUTPUT,
+  MESSAGE_TYPES.EXPORT_OUTPUT,
+  MESSAGE_TYPES.VIEW_WORKTREE_DIFF,
+  MESSAGE_TYPES.EXPORT_CONTENT_PREVIEW,
+  // Counts prior-context refs against the shown child run (`PromptEditorSupportService`
+  // reads `getShownChildRunAddress`), so the footer's token count works there.
+  MESSAGE_TYPES.REQUEST_ATTACHMENT_TOKEN_COUNTS,
+]);
+
+/**
+ * Changes dialog traffic that names a run explicitly: the child attempt's own
+ * history read and its undo/redo. A run-mode frame serves them only for the
+ * run it shows or one of that run's descendants (`namesShownRun`); a message
+ * naming the root or a sibling would restore files for a run the client is
+ * not looking at.
+ */
+const CHILD_RUN_VIEW_SCOPED_TYPES: ReadonlySet<string> = new Set([
+  MESSAGE_TYPES.LOAD_CHILD_RUN_CHANGES,
+  MESSAGE_TYPES.UNDO_PROMPT_CHANGES,
+  MESSAGE_TYPES.REDO_PROMPT_CHANGES,
+  MESSAGE_TYPES.UNDO_WORKFLOW_CHANGES,
+  MESSAGE_TYPES.REDO_WORKFLOW_CHANGES,
+]);
+
+/**
+ * Controls on a live headless turn. They act on the client's bound instance,
+ * so they are safe in a child view only while that instance is the live child
+ * itself; against anything else they would steer the root run.
+ */
+const CHILD_RUN_VIEW_LIVE_CONTROL_TYPES: ReadonlySet<string> = new Set([
+  MESSAGE_TYPES.RESPOND_TO_HEADLESS_APPROVAL,
+  MESSAGE_TYPES.SEND_STEER_MESSAGE,
+  MESSAGE_TYPES.INTERRUPT_HEADLESS_TURN,
+  MESSAGE_TYPES.STOP_CHILD_RUN,
+]);
+
+/**
+ * Projection navigation a client viewing a run-mode frame still needs: Back
+ * (`CLOSE_INLINE_PROJECTION`) and opening a deeper level. Neither edits or
+ * runs anything; the host decides each frame's mode.
+ */
+const INLINE_RUN_VIEW_NAVIGATION_TYPES: ReadonlySet<string> = new Set([
+  MESSAGE_TYPES.OPEN_INLINE_PROJECTION,
+  MESSAGE_TYPES.CLOSE_INLINE_PROJECTION,
+]);
+
+/**
+ * What a run-mode frame showing a joined child run (`joinedChild`) also
+ * serves (design §8.3): the step-definition edits, each committed into the
+ * root run through the child's definition transaction, and Continue. The
+ * workflow name and properties stay read-only there (Q3), so
+ * `UPDATE_WORKFLOW_NAME`, `UPDATE_WORKFLOW_PROPERTY` and
+ * `UPDATE_WORKFLOW_PROPERTIES` are not here. `EXECUTE_PROMPT` passes by its
+ * action ({@link INLINE_RUN_VIEW_COMPOSER_ACTIONS}).
+ */
+const JOINED_CHILD_RUN_VIEW_MUTATION_TYPES: ReadonlySet<string> = new Set([
+  MESSAGE_TYPES.UPDATE_PROMPT,
+  MESSAGE_TYPES.UPDATE_STEP_COLOR,
+  MESSAGE_TYPES.UPDATE_STEPS,
+  MESSAGE_TYPES.INSERT_WORKFLOW_STEP,
+  MESSAGE_TYPES.UPDATE_FINAL_PROMPT,
+  MESSAGE_TYPES.DELETE_PROMPT,
+  MESSAGE_TYPES.REORDER_PROMPTS,
+  MESSAGE_TYPES.UNDO_REDO_SYNC,
+  MESSAGE_TYPES.CONTINUE_CHILD_RUN,
+]);
+
+/**
+ * The step editor's reads, which a joined child's editable frame needs as a
+ * definition frame does. They read the projection or nothing, never the
+ * bound parent.
+ */
+const JOINED_CHILD_RUN_VIEW_EDITOR_TYPES: ReadonlySet<string> = new Set([
+  MESSAGE_TYPES.REQUEST_COMPLETIONS,
+  MESSAGE_TYPES.SCRIPT_COMPLETIONS_REQUEST,
+  MESSAGE_TYPES.HARNESS_FLAG_COMPLETIONS_REQUEST,
+  MESSAGE_TYPES.PERMISSION_COMPLETIONS_REQUEST,
+  MESSAGE_TYPES.REQUEST_EXECUTION_PREVIEW,
+  MESSAGE_TYPES.VALIDATE_FILE_REF,
+  MESSAGE_TYPES.VALIDATE_CONTEXT_REFS,
+  MESSAGE_TYPES.VALIDATE_WORKFLOW_DOCUMENT,
+  MESSAGE_TYPES.BRANCH_LIST_REQUEST,
+  MESSAGE_TYPES.WORKTREE_DIRECTORY_LIST_REQUEST,
+  MESSAGE_TYPES.NORMALIZE_SUB_WORKFLOW_STEP_FILE,
+]);
+
+/**
+ * The composer actions a joined child's run-mode frame serves: the queue
+ * actions append to the child, and the run actions append and then continue
+ * the child directly (design §7.2). `RUN_PARALLEL` is not one: it joins the
+ * bound executor's live group.
+ */
+export const INLINE_RUN_VIEW_COMPOSER_ACTIONS: ReadonlySet<ActionType> =
+  new Set<ActionType>([
+    ACTION_TYPES.QUEUE,
+    ACTION_TYPES.QUEUE_NEXT,
+    ACTION_TYPES.RUN,
+    ACTION_TYPES.RUN_NEXT,
+    ACTION_TYPES.RUN_BEFORE_CURRENT,
+  ]);
+
+/** Whether a composer action appends a step to a joined child and then continues it. */
+export function isInlineRunViewContinueAction(action: unknown): boolean {
+  return (
+    INLINE_RUN_VIEW_COMPOSER_ACTIONS.has(action as ActionType) &&
+    !isInlineProjectionQueueAction(action)
+  );
+}
+
+/** Options the host computes for {@link isInlineRunViewAllowedRequest}; never read from the message. */
+export interface InlineRunViewGateOptions {
+  /** The client is bound to the live child instance its frame shows. */
+  boundToLiveChild?: boolean;
+  /** A changes-dialog message names the shown run or one beneath it. */
+  namesShownRun?: boolean;
+  /** The frame shows a joined (inline, trusted) child run, whose definition is editable. */
+  joinedChild?: boolean;
+  /**
+   * A direct continue of the shown child is still preparing, so the client is
+   * not bound to it yet: only its Stop is admitted (the host latches it).
+   */
+  preparingChild?: boolean;
+}
+
+/**
+ * The gate for a client whose innermost inline frame is in run mode (it shows
+ * a child run). Anything that edits, runs or continues would act on the parent
+ * through the client's bound executor, which a run-mode frame does not own, so
+ * only workspace-global, switching, addressed and read-only types pass, plus
+ * the recorded-state reads and projection navigation, the changes dialog's
+ * run-naming messages when they name the shown run or a descendant
+ * (`namesShownRun`), and the live controls while the client is bound to the
+ * live child (`boundToLiveChild`). A joined child (`joinedChild`) also serves
+ * its step-definition edits, the step editor's reads, the composer and
+ * Continue, which the host routes to the child, never the bound parent.
+ */
+export function isInlineRunViewAllowedRequest(
+  message: unknown,
+  options: InlineRunViewGateOptions = {}
+): boolean {
+  const { type, action } = (message ?? {}) as {
+    type?: unknown;
+    action?: unknown;
+  };
+  if (!isClientMessageType(type)) return false;
+  if (CHILD_RUN_VIEW_SCOPED_TYPES.has(type)) {
+    return options.namesShownRun === true;
+  }
+  if (INLINE_RUN_VIEW_NAVIGATION_TYPES.has(type)) return true;
+  if (CHILD_RUN_VIEW_READ_ONLY_TYPES.has(type)) return true;
+  if (CHILD_RUN_VIEW_RECORD_READ_TYPES.has(type)) return true;
+  if (CHILD_RUN_VIEW_LIVE_CONTROL_TYPES.has(type)) {
+    return (
+      options.boundToLiveChild === true ||
+      (type === MESSAGE_TYPES.STOP_CHILD_RUN && options.preparingChild === true)
+    );
+  }
+  if (
+    JOINED_CHILD_RUN_VIEW_MUTATION_TYPES.has(type) ||
+    JOINED_CHILD_RUN_VIEW_EDITOR_TYPES.has(type)
+  ) {
+    return options.joinedChild === true;
+  }
+  if (type === MESSAGE_TYPES.EXECUTE_PROMPT) {
+    return (
+      options.joinedChild === true &&
+      INLINE_RUN_VIEW_COMPOSER_ACTIONS.has(action as ActionType)
+    );
+  }
+  switch (INLINE_PROJECTION_MESSAGE_POLICY[type]) {
+    case INLINE_PROJECTION_POLICY.WORKSPACE_GLOBAL:
+    case INLINE_PROJECTION_POLICY.SWITCHES:
+    case INLINE_PROJECTION_POLICY.ADDRESSED:
+      return true;
     default:
       return false;
   }
@@ -4073,7 +4332,7 @@ export type WorkflowDeleteScope =
 export const WORKFLOW_ACTION_FAILURE_REASONS = {
   /**
    * The addressed run (or its whole workflow) was deleted. A link into it,
-   * such as a sub-workflow step's "Open run →", is stale, not broken.
+   * such as a sub-workflow step's link to its child run, is stale, not broken.
    */
   RUN_UNAVAILABLE: "runUnavailable",
 } as const;
@@ -4084,8 +4343,6 @@ export type WorkflowActionFailureReason =
 /** What the dashboard says when a link leads to a deleted run. */
 export const RUN_UNAVAILABLE_NOTICES = {
   RUN: "This run was deleted and is no longer available.",
-  SUB_WORKFLOW_RUN:
-    "This sub-workflow run was deleted and is no longer available.",
   WORKFLOW: "This run's workflow was deleted and is no longer available.",
 } as const;
 
@@ -4699,6 +4956,17 @@ export const PROMPT_TERMINAL_STATUS = {
 export type PromptTerminalStatus =
   (typeof PROMPT_TERMINAL_STATUS)[keyof typeof PROMPT_TERMINAL_STATUS];
 
+/** What a caller asks `RunContinuationService.validateContinuationTarget` to allow. */
+export const RUN_CONTINUATION_ACTIONS = {
+  RERUN: "re-run",
+  APPEND: "append",
+  CONTINUE: "continue",
+  EDIT: "edit",
+} as const;
+
+export type RunContinuationAction =
+  (typeof RUN_CONTINUATION_ACTIONS)[keyof typeof RUN_CONTINUATION_ACTIONS];
+
 /** Identifies who initiated cancellation of a child workflow run. */
 export const SUB_WORKFLOW_CANCELLATION_SOURCES = {
   PARENT: "parent",
@@ -5003,9 +5271,9 @@ export const PRIOR_CONTEXT_PARENT_KEY = "parent";
 /**
  * Raised at dispatch when a step reads its parent's output (`$parent:…` or
  * `priorContext: { parent }`) but this run has no verifiable record of what
- * its parent looked like at launch: an imported run with only a `parentRun`
- * backlink, a run launched before launch contexts existed, or a parent run
- * that no longer exists. Never falls back to the parent's latest run.
+ * its parent looked like at launch: a run launched before launch contexts
+ * existed, or a parent run that no longer exists. Never falls back to the
+ * parent's latest run.
  */
 export const PARENT_OUTPUT_UNAVAILABLE_MESSAGE =
   "Parent output is unavailable: this run has no recorded view of its parent workflow at launch, or the parent run no longer exists";
@@ -5716,6 +5984,7 @@ export const PROMPT_PROPERTIES = {
 
   // Workflow-level properties (multi-step format)
   STEPS: "steps",
+  PARALLEL_GROUPS: "parallelGroups",
   PARALLEL: "parallel",
   FAIL_FAST: "failFast",
   FINAL_STEP: "finalStep",
@@ -5738,6 +6007,10 @@ export const PROMPT_PROPERTIES = {
   /** Internal MCP provenance: env/param keys supplied as literal values. */
   MCP_LITERAL_ENV_KEYS: "mcpLiteralEnvKeys",
   WORKFLOW_REF: "workflow",
+  /** Run-file-only snapshot of the file a `workflow` string names. */
+  RESOLVED_WORKFLOW: "resolvedWorkflow",
+  /** The definition inside a `resolvedWorkflow` snapshot. */
+  SNAPSHOT_DEFINITION: "definition",
   ENV: "env",
   TIMEOUT: "timeoutSec",
   COMPARE_SOURCE: "compareSource",
@@ -5864,6 +6137,21 @@ export const SCRIPT_STEP_COPY_FIELDS = [
   PROMPT_PROPERTIES.ON_PASS,
   PROMPT_PROPERTIES.ON_FAIL,
 ] as const;
+
+/**
+ * Whether the file a recorded `resolvedWorkflow` snapshot was read from still
+ * matches it: unchanged, changed since, or no longer there.
+ */
+export const RESOLVED_WORKFLOW_SOURCE_STATES = {
+  UNCHANGED: "UNCHANGED",
+  CHANGED: "CHANGED",
+  MISSING: "MISSING",
+  /** The source is outside the checked roots or over the size cap, so it was not read. */
+  UNCHECKED: "UNCHECKED",
+} as const;
+
+export type ResolvedWorkflowSourceState =
+  (typeof RESOLVED_WORKFLOW_SOURCE_STATES)[keyof typeof RESOLVED_WORKFLOW_SOURCE_STATES];
 
 /** Sub-workflow step fields copied from authored workflow files into normalized steps. */
 export const SUB_WORKFLOW_STEP_COPY_FIELDS = [
@@ -6359,16 +6647,30 @@ export const OUTPUT_HISTORY_KINDS = {
 
 export const SUB_WORKFLOW_DASHBOARD_LABELS = {
   workflow: "Workflow",
-  openRun: "Open run →",
-  /** Replaces "Open run →" once the child run is known to be deleted. */
-  runDeleted: "Run deleted",
+  /** Shown when a child attempt's history cannot be read for its changes dialog. */
+  childChangesUnavailable:
+    "Couldn't load this sub-workflow's changes. Its run may have been deleted.",
+  /** Shown when a child attempt's history holds no file changes to list. */
+  childChangesEmpty: "This sub-workflow has no recorded file changes to show.",
+  /** The "Runs of this step" button; a count follows once the step's attempts are known. */
+  runsButton: "Runs",
+  runsButtonTitle: "Show this step's child runs",
+  runsThisRun: "This run",
+  runsOtherRuns: "Other runs",
+  runsLoading: "Loading runs…",
+  runsEmpty: "This step has no child runs.",
+  runsEmptyThisRun: "No runs in this run.",
+  runsCurrent: "current",
+  runsAttemptPrefix: "Attempt",
+  runsRunPrefix: "Run",
+  runsDelete: "Delete",
+  runsDeleteTitle: "Permanently delete this child run",
+  runsDeleteDialogTitle: "Delete child run?",
+  runsDeleteBody:
+    "This permanently deletes this child run's directory, its output and its history. This cannot be undone. The step's definition is not changed.",
+  runsDeleteConfirm: "Delete permanently",
+  runsDeleteCancel: "Cancel",
   warning: "Completed with a warning",
-  startedBy: "Started by",
-  unavailable: "unavailable",
-  /** Accessible name of a child run's breadcrumb (`ChildRunBreadcrumb`). */
-  breadcrumbNav: "Sub-workflow breadcrumb",
-  /** A child run's breadcrumb root when its parent run is gone. */
-  parentRunUnavailable: "Parent run unavailable",
   outcome: "Outcome",
   failure: "Failure",
   branch: "Branch",
@@ -6397,23 +6699,45 @@ export const SUB_WORKFLOW_DASHBOARD_LABELS = {
     "Runs as a child run with this workflow's settings and variables. Its earlier-step references address the child run.",
   previewDisabledChildNote:
     "The child's step is disabled, so the child starts, skips it and runs nothing.",
-  /** The Run slot's tooltip on a sub-workflow child run whose definition is a file (no Test run). */
-  testRunFileChild:
-    "This sub-workflow runs from a workflow file. Open that file to run it on its own, or re-run its top-level workflow.",
-  /** The Run slot's tooltip on a sub-workflow child run whose top-level run is gone. */
-  testRunChildUnavailable:
-    "This sub-workflow's top-level run is no longer available, so there is nothing to test it from.",
-  /** The Run slot's tooltip on a sub-workflow child run while its Test run can start. */
-  testRunChildTooltip:
-    "Runs this sub-workflow's inline definition on its own, isolated from its parent run, as a Test run.",
+  /** Child summary row in the parent's output pane. */
+  openChild: "Open →",
+  openChildTitle: "Open this child run",
+  childRowSearchLabel: "Sub-workflow run",
+  earlierAttemptsOmitted:
+    "Earlier attempts are omitted. Open Runs to see them.",
 } as const;
 
-/**
- * Why a sub-workflow's own lineage cannot be re-run directly: it runs only as
- * a step of its parent (or as a Test run of its inline definition).
- */
-export function subWorkflowRerunRefusal(workflowName: string): string {
-  return `"${workflowName}" is a sub-workflow, so it runs only as a step of its parent workflow. Re-run the top-level workflow, or use Test run to run an inline sub-workflow on its own.`;
+export function formatStepChildRunsButton(count?: number): string {
+  return count
+    ? `${SUB_WORKFLOW_DASHBOARD_LABELS.runsButton} (${count})`
+    : SUB_WORKFLOW_DASHBOARD_LABELS.runsButton;
+}
+
+export function joinStepChildRunLabel(parts: readonly string[]): string {
+  return parts.join(" · ");
+}
+
+/** "3 / 5 steps" for a child row: steps run over the child's step count. */
+export function formatChildRunStepsLabel(
+  stepsRun: number,
+  stepCount: number
+): string {
+  return `${stepsRun} / ${stepCount} ${stepCount === 1 ? "step" : "steps"}`;
+}
+
+/** Follow-up queue steps added since the parent last settled this attempt. */
+export function formatChildRunFollowUpsLabel(count: number): string {
+  return `+${count} follow-up${count === 1 ? "" : "s"}`;
+}
+
+/** "2 nested" for a child row whose attempt launched descendants. */
+export function formatChildRunNestedLabel(descendantCount: number): string {
+  return `${descendantCount} nested`;
+}
+
+/** "Attempt 2" for a child row of a step that ran more than once. */
+export function formatChildRunAttemptLabel(attempt: number): string {
+  return `Attempt ${attempt}`;
 }
 
 /** The execution preview's "Runs <file>" entry for a file-referenced child. */
@@ -6477,6 +6801,34 @@ export const SUB_WORKFLOW_EDITOR_LABELS = {
   inlineRequired: "Create the inline workflow first",
 } as const;
 
+/** The one refusal wording for preparing a new run while its lineage executes (host and menu tooltip). */
+export const PREPARE_NEW_RUN_EXECUTING_ERROR =
+  "Cannot prepare a new run while this workflow is executing";
+
+/**
+ * Wording shared by file-copy frames, wrapper rows and editor cards (phase 5).
+ * `RUNS` takes the step count already formatted ("3 steps"), so pluralization
+ * stays with the dashboard's own helper.
+ */
+export const FILE_WORKFLOW_TEXT = {
+  TITLE: "This run's file copy",
+  /** `readAt` is the already-formatted read time; omit it when the run did not record one. */
+  COPY: (file: string, readAt?: string) =>
+    `Changes here apply to this run's copy of ${file}${readAt ? `, read ${readAt}` : ""}. Changes stay in this run; the file is not changed. Re-run reads the file again.`,
+  CHANGED:
+    "The file has changed since; this run keeps its copy, and the next run of the workflow reads the file again.",
+  MISSING:
+    "The file is no longer there; this run keeps its copy, and the next run of the workflow needs the file restored to read it again.",
+  CHANGED_MARKER: "File changed",
+  MISSING_MARKER: "File missing",
+  PARENT_CONTINUED: (file: string) =>
+    `The parent has continued past this step; this follow-up changes this run's copy of ${file} only, not what the parent already used.`,
+  TRUSTED_ROOTS:
+    "Trusted external roots are set by the workflow file and cannot be changed in this run's copy.",
+  EDIT: "Open this run's copy",
+  RUNS: (file: string, steps: string) => `Runs ${file} · ${steps}`,
+} as const;
+
 /**
  * The step editor's inline-workflow controls (design §6): the empty form's
  * New button and the defined form's summary card.
@@ -6516,6 +6868,9 @@ export const INLINE_WORKFLOW_CARD_TEXT = {
   EDIT_SAVE_FIRST: "Save this step before editing its inline workflow.",
   EDIT_MANAGED: "This workflow is externally managed and cannot be edited.",
   EDIT_ARROW: "→",
+  /** Opens the child run a started step launched (replaces Edit). */
+  VIEW_RUN: "View run",
+  VIEW_RUN_TITLE: "Open the run this step started",
   TITLE: "Inline workflow",
   STEPS_LABEL: "Steps",
   HARNESS_LABEL: "Harness",
@@ -6525,7 +6880,6 @@ export const INLINE_WORKFLOW_CARD_TEXT = {
   FINAL_STEP_NO: "None",
   HARNESS_INHERITED: "Inherited",
   /** Shown beside a started wrapper whose child run exists. */
-  OPEN_CHILD_RUN: "Open the child run",
   /** Shown for a started wrapper that ended before a child run was created. */
   NO_CHILD_RUN: "This step ended before its child run started.",
   STARTED_TITLE: "This step has started and can no longer be edited.",
@@ -6785,6 +7139,8 @@ export const PARALLEL_GROUP_HEADER_LABELS = {
 export const OUTPUT_ROW_KINDS = {
   ATTEMPT_GROUP_SUMMARY: "attempt-group-summary",
   PARALLEL_GROUP_HEADER: "parallel-group-header",
+  /** One child attempt of a workflow step, summarized in the parent's output. */
+  SUB_WORKFLOW_CHILD: "sub-workflow-child",
   STEP_ANCHOR: "step-anchor",
   STEP_HIDDEN: "step-hidden",
   FINAL_STEP_LABEL: "final-step-label",
@@ -7739,6 +8095,10 @@ export const INLINE_WORKFLOW_FORBIDDEN_KEY_MESSAGES = {
   RUNTIME: "Inline workflow definitions cannot contain run metadata",
   FILE_LEVEL:
     "Inline workflow definitions cannot declare file-level, trust or run-bookkeeping keys",
+  RESOLVED_WORKFLOW:
+    "resolvedWorkflow is written by ctrlyoke in run files only",
+  RESOLVED_WORKFLOW_ON_INLINE:
+    "resolvedWorkflow belongs only on a step whose workflow is a file path",
 } as const;
 
 export const INLINE_WORKFLOW_TEMPLATE_HARNESS_ERROR =
@@ -7918,3 +8278,62 @@ export const INLINE_EXTRACT_TRUST_SCOPES = {
 } as const;
 export type InlineExtractTrustScope =
   (typeof INLINE_EXTRACT_TRUST_SCOPES)[keyof typeof INLINE_EXTRACT_TRUST_SCOPES];
+
+/**
+ * What an INLINE frame shows (design note §2.1): the projected definition, or
+ * the child run its level resolved to on disk.
+ */
+export const INLINE_FRAME_MODES = {
+  DEFINITION: "definition",
+  RUN: "run",
+} as const;
+export type InlineFrameMode =
+  (typeof INLINE_FRAME_MODES)[keyof typeof INLINE_FRAME_MODES];
+
+/**
+ * Refusal for opening a file-backed workflow step whose parent run has not
+ * read its file yet: it has no definition to project until the run records one.
+ */
+export const INLINE_FILE_CHILD_NOT_RUN_MESSAGE =
+  "This step has not read its file yet; open the file to edit it";
+
+/** Refusal for a commit that changes a file child's `trustedExternalRoots` (phase 5 §5). */
+export const INLINE_FILE_TRUSTED_ROOTS_READ_ONLY_MESSAGE =
+  "A workflow file's trusted external roots are set by the file; this run's copy of it cannot change them";
+
+/** Reasons an inline child-run address could not be shown as requested. */
+export const INLINE_CHILD_RUN_NOTICES = {
+  ATTEMPT_MISSING: "attemptMissing",
+  RUN_DELETED: "runDeleted",
+  /** A joined child's wrapper is gone from its parent run (phase 4, §4.2). */
+  DEFINITION_MISSING: "definitionMissing",
+} as const;
+
+/**
+ * The `definitionRevision` a run's timeline starts at: its manifest is seeded
+ * with it and `RunOutputResolver` treats the manifest's `initialDefinition` as
+ * this revision. A joined child's own timeline counter starts here too,
+ * whatever revision its root run file is at (phase 4, §5.5).
+ */
+export const INITIAL_TIMELINE_REVISION = 1;
+export type InlineChildRunNotice =
+  (typeof INLINE_CHILD_RUN_NOTICES)[keyof typeof INLINE_CHILD_RUN_NOTICES];
+
+/** The `INLINE_PROJECTION_VIEW.notice` text for each {@link INLINE_CHILD_RUN_NOTICES} value. */
+export const INLINE_CHILD_RUN_NOTICE_MESSAGES: Record<
+  InlineChildRunNotice,
+  string
+> = {
+  [INLINE_CHILD_RUN_NOTICES.ATTEMPT_MISSING]:
+    "The attempt you asked for no longer exists; showing the step's current run.",
+  [INLINE_CHILD_RUN_NOTICES.RUN_DELETED]:
+    "This step's run no longer exists, so its definition is shown.",
+  [INLINE_CHILD_RUN_NOTICES.DEFINITION_MISSING]:
+    "This run's step is missing from its parent run, so it is read-only.",
+};
+
+export const DESCENDANT_ATTENTION_LABELS = {
+  awaitingInput: "A sub-workflow is waiting for input",
+  paused: "A sub-workflow is paused",
+  failed: "A sub-workflow failed",
+} as const;

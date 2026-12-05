@@ -73,7 +73,7 @@ suite("RunBundleExporter secrets", () => {
     assert.ok(values.includes("step-secret"));
   });
 
-  test("exports parentRun in the bundled run manifest", async () => {
+  test("a manifest an earlier build stamped with parentRun still exports and imports, ignoring it", async () => {
     const { workflowKey, runRef } = await createRun({
       state: EXECUTION_STATES.STOPPED,
       currentIndex: 0,
@@ -91,10 +91,14 @@ suite("RunBundleExporter secrets", () => {
       phase: "finalStep" as const,
       loopIndex: 1,
     };
-    await recorder.updateManifest(manifestPath, (manifest) => ({
-      ...manifest,
-      parentRun,
-    }));
+    await recorder.updateManifest(
+      manifestPath,
+      (manifest) =>
+        ({
+          ...manifest,
+          parentRun,
+        }) as typeof manifest
+    );
     const exported = await exportRunBundle({
       stateRoot: workspace,
       workspaceRoot: workspace,
@@ -104,7 +108,12 @@ suite("RunBundleExporter secrets", () => {
       exportedByVersion: "test",
     });
     const bundle = await readRunBundle(exported.bundleDir, workspace);
-    assert.deepStrictEqual(bundle.runManifest.parentRun, parentRun);
+    assert.strictEqual(bundle.runManifest.eventCount >= 0, true);
+    const imported = await new RunBundleImporter().importRun({
+      workspaceRoot: workspace,
+      bundleDir: exported.bundleDir,
+    });
+    assert.strictEqual(imported.status, "imported");
   });
 
   test("exports an inline definition with its authored parallel topology and no run metadata", async () => {
@@ -127,7 +136,7 @@ suite("RunBundleExporter secrets", () => {
         {
           type: "workflow",
           workflow: inline,
-          _runtime: { stepId: "s1", startedAt: 5, childRunRef: "run-x" },
+          _runtime: { stepId: "s1", startedAt: 5, childRun: { attempt: 1 } },
         },
       ],
     });
@@ -165,8 +174,7 @@ suite("RunBundleExporter secrets", () => {
         attemptIndex: 2,
         definitionRevision: 1,
         payload: {
-          childWorkflowKey: "child-key" as never,
-          childRunRef: "run-2026-11-26T23-00-00-000Z" as never,
+          child: { segment: "child-key", attempt: 1 },
           outcome: {
             status: PROMPT_TERMINAL_STATUS.FAILED,
             failureMessage: "child failed",
@@ -189,7 +197,10 @@ suite("RunBundleExporter secrets", () => {
     );
     assert.ok(event);
     assert.strictEqual(event.attemptIndex, 2);
-    assert.strictEqual(event.payload.childWorkflowKey, "child-key");
+    assert.deepStrictEqual(event.payload.child, {
+      segment: "child-key",
+      attempt: 1,
+    });
     assert.strictEqual(event.payload.outcome.failureMessage, "child failed");
     const imported = await new RunBundleImporter().importRun({
       bundleDir: exported.bundleDir,
@@ -209,10 +220,10 @@ suite("RunBundleExporter secrets", () => {
         candidate.eventType === TIMELINE_EVENT_TYPES.SUB_WORKFLOW_SETTLED
     );
     assert.ok(importedSettlement);
-    assert.strictEqual(
-      importedSettlement.payload.childRunRef,
-      "run-2026-11-26T23-00-00-000Z"
-    );
+    assert.deepStrictEqual(importedSettlement.payload.child, {
+      segment: "child-key",
+      attempt: 1,
+    });
     assert.strictEqual(
       importedSettlement.payload.outcome.failureMessage,
       "child failed"
@@ -357,6 +368,58 @@ suite("RunBundleExporter secrets", () => {
       readRunBundle(exported.bundleDir, workspace),
       /failed its SHA-256 check/
     );
+  });
+
+  test("a continuable run keeps a file child's recorded copy in its runtime with a portable sourcePath", async () => {
+    const sourcePath = path.join(workspace, "child.ctrlyoke.json");
+    const { workflowKey, runRef } = await createRun({
+      state: EXECUTION_STATES.STOPPED,
+      currentIndex: 0,
+      steps: [
+        {
+          type: "workflow",
+          workflow: sourcePath,
+          resolvedWorkflow: {
+            definition: { steps: [{ prompt: "RECORDED-COPY-BODY" }] },
+            sourcePath,
+            sourceHash: "a".repeat(64),
+            loadedAt: 1,
+          },
+          _runtime: { stepId: "p1" },
+        },
+        { prompt: "next" },
+      ],
+    });
+    const exported = await exportRunBundle({
+      stateRoot: workspace,
+      workspaceRoot: workspace,
+      workflowKey,
+      runRef,
+      bundleDir: path.join(root, "file-child.ctrlyokerun"),
+      exportedByVersion: "test",
+      homeDir: root,
+    });
+    assert.strictEqual(exported.continuable, true);
+    const runtimeText = await fs.readFile(
+      path.join(exported.bundleDir, RUN_BUNDLE_FILES.RUNTIME),
+      "utf8"
+    );
+    assert.ok(!runtimeText.includes(workspace), "no absolute workspace path");
+    const runtime = JSON.parse(runtimeText) as WorkingFile;
+    const step = runtime.steps![0] as unknown as {
+      resolvedWorkflow: {
+        definition: { steps: Array<{ prompt: string }> };
+        sourcePath: string;
+      };
+    };
+    assert.strictEqual(
+      step.resolvedWorkflow.definition.steps[0].prompt,
+      "RECORDED-COPY-BODY"
+    );
+    assert.ok(!path.isAbsolute(step.resolvedWorkflow.sourcePath));
+    assert.ok(step.resolvedWorkflow.sourcePath.endsWith("child.ctrlyoke.json"));
+    const loaded = await readRunBundle(exported.bundleDir, workspace);
+    assert.ok(loaded.runtime);
   });
 
   test("exports a failed terminal step as the next continuation step", async () => {

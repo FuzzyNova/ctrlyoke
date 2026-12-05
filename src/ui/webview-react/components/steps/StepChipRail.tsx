@@ -408,7 +408,7 @@ export const StepChipRail: React.FC<StepChipRailProps> = ({
     (state) => state.fullGlobalSettings?.settings.ui.showCostEstimates !== false
   );
   const {
-    isLineageReadOnly,
+    isStepListBlocked,
     isPaused,
     stepContextMenu: {
       openContextMenu,
@@ -664,7 +664,7 @@ export const StepChipRail: React.FC<StepChipRailProps> = ({
 
       {/* Prompt chips — scrollable, scrollbars hidden */}
       <div
-        className={`flex-1 overflow-y-auto overflow-x-hidden min-h-0 scrollbar-hide${isLineageReadOnly ? " pointer-events-none opacity-60 select-none" : ""}`}
+        className={`flex-1 overflow-y-auto overflow-x-hidden min-h-0 scrollbar-hide${isStepListBlocked ? " pointer-events-none opacity-60 select-none" : ""}`}
         role="listbox"
         tabIndex={0}
         onClick={(e) => {

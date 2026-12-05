@@ -1,3 +1,4 @@
+import type { ChildRunLevelSelection } from "../utils/ChildRunSelector";
 import {
   EXECUTION_STATES,
   FINAL_STEP_PHASES,
@@ -57,7 +58,12 @@ import {
   type WorkflowFileFormat,
 } from "./DashboardConstants";
 import type { ResolverWorkspaceFolder } from "../platform/WorkspaceRootResolver";
-import type { SubWorkflowResult } from "./SubWorkflowTypes";
+import type {
+  ChildRunAddress,
+  ChildRunPath,
+  ChildRunPathEntry,
+  SubWorkflowResult,
+} from "./SubWorkflowTypes";
 export type {
   HarnessId,
   HookEvent,
@@ -616,6 +622,8 @@ export interface CoordinationParticipant {
   address?: {
     workflowKey: WorkflowKey;
     runRef: RunRef;
+    /** Child selector from the root run; absent for a top-level run (display and identity only). */
+    child?: string;
     stepIndex?: number;
     stepName?: string;
     parallelGroupId?: string;
@@ -721,18 +729,21 @@ export interface InlinePendingWrapper {
  * A client's addressed view: the lineage's mutable draft, one promoted run, or
  * an in-memory projection of an inline definition inside either.
  */
+export type InlineViewAddress = {
+  /** Always `base.workflowKey`, so lineage-keyed UI keeps working. */
+  workflowKey: WorkflowKey;
+  kind: typeof WORKFLOW_VIEW_ADDRESS_KIND.INLINE;
+  base: WorkflowLineageViewAddress;
+  inlinePath: InlinePath;
+  levels?: readonly ChildRunLevelSelection[];
+};
+
 export type WorkflowViewAddress =
-  | WorkflowLineageViewAddress
-  | {
-      /** Always `base.workflowKey`, so lineage-keyed UI keeps working. */
-      workflowKey: WorkflowKey;
-      kind: typeof WORKFLOW_VIEW_ADDRESS_KIND.INLINE;
-      base: WorkflowLineageViewAddress;
-      inlinePath: InlinePath;
-    };
+  WorkflowLineageViewAddress | InlineViewAddress;
 
 /** Addresses exactly one promoted run within a lineage. */
 export interface WorkflowRunAddress {
+  readonly child?: undefined;
   workflowKey: WorkflowKey;
   runRef: RunRef;
 }
@@ -908,18 +919,9 @@ export interface WorkflowLineageDescriptor {
     bundleName: string;
   };
   /**
-   * Child lineages launched from this lineage's steps, keyed by the parent
-   * step key (`stepKeyOfParentLink`). Written only by
-   * `WorkflowLineageRepository.resolveChildLineage`, under this descriptor's
-   * lock. Optional and additive: no schema bump, older writers spread it along.
-   */
-  childLineages?: { [stepKey: string]: WorkflowKey };
-  /** Back-link on a child lineage: the parent lineage and step it belongs to. */
-  parentLineage?: { workflowKey: WorkflowKey; stepKey: string };
-  /**
    * Test lineages of this (root) lineage's inline workflows (I4), keyed by
    * `inlinePathKey`. Written only by `WorkflowLineageRepository.resolveTestLineage`
-   * under this descriptor's lock. Optional and additive, like `childLineages`.
+   * under this descriptor's lock. Optional and additive.
    */
   testRunLineages?: { [inlinePathKey: string]: WorkflowKey };
   /**
@@ -934,7 +936,7 @@ export interface WorkflowLineageDescriptor {
   /**
    * Back-link on a test lineage: the root lineage and the inline path (an
    * `inlinePathKey`) it tests. Never carries a client or projection identity.
-   * A test lineage has no `parentLineage`: it is not a child run of anything.
+   * A test lineage is not a child run of anything.
    */
   testRunOf?: { workflowKey: WorkflowKey; inlinePath: string };
   /** Monotonic; never decremented after deletion. */
@@ -960,25 +962,21 @@ export interface WorkflowLineageCreationOptions {
   existingWorkflowKey?: WorkflowKey;
   isSystemGenerated?: boolean;
   /**
-   * A parent step's launch of a child (I5): the draft goes into the child
-   * lineage the parent's index names for this step, allocated on first use.
+   * A Test run's launch (I4): the draft goes into the hidden test lineage the
+   * root's `testRunLineages` names for this inline path, allocated on first
+   * use.
    */
-  childLineage?: ChildLineageLaunch;
+  testLineage?: TestLineageLaunch;
 }
 
-/** Where a launched child's lineage comes from, and how its launch reserves it. */
-export interface ChildLineageLaunch {
-  parentWorkflowKey: WorkflowKey;
-  /** `stepKeyOfParentLink` of the launching step (an `inlinePathKey` for a test run). */
-  stepKey: string;
+/** Where a Test run's lineage comes from, and how its launch reserves it. */
+export interface TestLineageLaunch {
+  /** The root lineage whose inline workflow is tested. */
+  rootWorkflowKey: WorkflowKey;
+  /** The `inlinePathKey` of the tested inline workflow. */
+  inlinePathKey: string;
   /**
-   * The launch is a Test run (I4): `parentWorkflowKey` is the root lineage and
-   * `stepKey` the inline path key, resolved through the root's
-   * `testRunLineages` instead of `childLineages`.
-   */
-  testRun?: true;
-  /**
-   * Takes the child lineage's start reservation (its runner lock). Called
+   * Takes the test lineage's start reservation (its runner lock). Called
    * after the lineage is resolved and before anything in it is touched;
    * throws when an older run still owns the lineage.
    */
@@ -1496,7 +1494,27 @@ export interface SubWorkflowStep extends StepDisplayProperties {
   type: typeof STEP_TYPES.WORKFLOW;
   workflow: string | AuthoredInlineWorkflowDefinition;
   onFail?: ScriptStepAction;
+  /**
+   * Run files only: the snapshot of the file `workflow` names (never on an
+   * inline wrapper). Written by ctrlyoke; authored input is refused.
+   */
+  resolvedWorkflow?: ResolvedWorkflowSnapshot;
   _runtime?: SubWorkflowRuntimeMetadata;
+}
+
+/** A file child's definition as its parent run recorded it (run files only). */
+export interface ResolvedWorkflowSnapshot {
+  /**
+   * The file's definition in the inline-body (queue) shape, with stable inline
+   * ids at every depth and the file-only root keys.
+   */
+  readonly definition: ResolvedWorkflowDefinition;
+  /** The absolute path the launch read. */
+  readonly sourcePath: string;
+  /** sha256 (hex) of the bytes read. */
+  readonly sourceHash: string;
+  /** When the file was read (epoch ms). */
+  readonly loadedAt: number;
 }
 
 /** A single prompt or script step authored inline as a child workflow. */
@@ -1536,6 +1554,13 @@ export type MultiStepInlineDefinition = Omit<
       }
   );
 
+/** An authored queue definition plus the root keys a file keeps and an inline body may not. */
+export type ResolvedWorkflowDefinition = MultiStepInlineDefinition & {
+  /** Preserve an explicitly empty file topology; nonempty groups use parallel items. */
+  readonly parallelGroups?: [];
+  readonly trustedExternalRoots?: string[] | null;
+};
+
 export type AuthoredInlineWorkflowDefinition =
   | SingleStepInlineDefinition
   | WorkflowStepInlineDefinition
@@ -1572,10 +1597,15 @@ export function isSingleStepInlineDefinition(
 export type InlineSubWorkflowStepKind =
   typeof STEP_TYPES.PROMPT | typeof STEP_TYPES.SCRIPT;
 
+export interface ChildRunRecord {
+  attempt: number;
+  resolvedWorkflowPath?: string;
+}
+
 /** Runtime link to the child run launched by a sub-workflow step. */
 export interface SubWorkflowRuntimeMetadata extends StepLifecycleRuntime {
-  childWorkflowKey?: WorkflowKey;
-  childRunRef?: RunRef;
+  childRun?: ChildRunRecord;
+  childRunsByPass?: Record<string, ChildRunRecord>;
   resolvedWorkflowPath?: string;
 }
 
@@ -1833,12 +1863,16 @@ export interface ScriptRuntimeOutput {
 export type SubWorkflowOutput = {
   resolvedWorkflowPath?: string;
   /**
-   * Absent when the step failed before a child run existed (an unresolvable
-   * path, a cycle, a bad inline definition, a refused launch): the event then
-   * records only the outcome and its `failureMessage`. Read tolerantly.
+   * The child's path relative to the run that records the event. Absent when
+   * the step failed before a child run existed (an unresolvable path, a
+   * cycle, a bad inline definition, a refused launch): the event then records
+   * only the outcome and its `failureMessage`. Read tolerantly.
    */
-  childWorkflowKey?: WorkflowKey;
-  childRunRef?: RunRef;
+  child?: ChildRunPathEntry;
+  /** Queue steps in the child definition at settlement (excludes finalStep). */
+  stepCount?: number;
+  /** Last non-empty response line, or the failure message. */
+  summaryLine?: string;
   outcome: Omit<SubWorkflowResult, "worktree" | "ranWith">;
   worktree?: SubWorkflowResult["worktree"];
   /** Optional and read tolerantly: older events omit it (no format bump). */
@@ -2060,6 +2094,7 @@ export interface ConditionPresetReference {
  * here by spreading stateMachine.getSnapshot() last in getState().
  */
 export interface QueueState extends WorkflowRuntimeState {
+  childRun?: ChildRunAddress;
   currentIndex: number;
   steps: WorkflowStep[];
   parallelGroups: ParallelGroupDefinition[];
@@ -2194,6 +2229,17 @@ export interface ExternalExecutionOwnerSummary {
  * Summary of a workflow instance — used by WorkflowOrchestrator to expose
  * lightweight status information without leaking the full WorkflowInstance.
  */
+/**
+ * The most urgent thing a run's sub-workflow children want from the user.
+ * Children have no rows of their own, so it rides on the root run's summary.
+ */
+export interface DescendantAttention {
+  /** The needy descendant's own state. */
+  state: ExecutionState;
+  /** That descendant is waiting on an interactive terminal. */
+  awaitingInput: boolean;
+}
+
 export interface WorkflowSummary {
   /** In-memory instance identity, retained only for live execution/terminal ownership. */
   id: string;
@@ -2233,6 +2279,11 @@ export interface WorkflowSummary {
   /** Run-navigation metadata for this lineage's list row. Not yet populated for running workflows. */
   runNav?: WorkflowRunNavigationSummary;
   tokenTotals?: WorkflowTokenTotals;
+  /**
+   * The most urgent need among this run's sub-workflow children (waiting on a
+   * terminal, paused, failed). Children have no rows, so it folds in here.
+   */
+  descendantAttention?: DescendantAttention;
 }
 
 /**
@@ -2344,6 +2395,11 @@ export interface WorkflowRunnerLock {
   startedAt: number;
   /** Unix ms timestamp updated every 5s while running — guards against PID recycling */
   lastHeartbeat: number;
+  /**
+   * Child runs executing inside `runRef`'s tree, relative to it. Additive to
+   * schema 2: an older reader sees only "the root run executes", which holds.
+   */
+  executingChildren?: ChildRunPath[];
 }
 
 // Re-export constants for convenience

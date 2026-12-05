@@ -59,6 +59,31 @@ suite("HistoryRunDocumentBuilder", () => {
     );
   });
 
+  test("keeps root documents unchanged and distinguishes child documents", () => {
+    const builder = new HistoryRunDocumentBuilder();
+    const context = {
+      manifest: createManifest(),
+      workflowKey: "builder-test" as WorkflowKey,
+      runRef: "run-1000" as RunRef,
+      workflowName: "Builder Test",
+    };
+    const event = createEvents()[0];
+    const [root] = builder.buildEventDocuments(event, context);
+    const childPath = [{ segment: "p1", attempt: 1 }];
+    const [child] = builder.buildEventDocuments(event, {
+      ...context,
+      childPath,
+    });
+    assert.strictEqual(root.id, "builder-test:run-1000:7:1:prompt:content:0");
+    assert.strictEqual(
+      JSON.stringify(root),
+      '{"id":"builder-test:run-1000:7:1:prompt:content:0","workflowKey":"builder-test","runRef":"run-1000","workflowName":"Builder Test","runId":7,"startedAt":1000,"executionState":"completed","target":{"kind":"queue","stepIndex":0},"attemptIndex":2,"sequence":1,"timestampMs":1000,"eventKind":"prompt","matchField":"content","text":"prompt","textLower":"prompt"}'
+    );
+    assert.strictEqual(Object.hasOwn(root, "childPath"), false);
+    assert.notStrictEqual(root.id, child.id);
+    assert.deepStrictEqual(child.childPath, childPath);
+  });
+
   test("indexes script stdout as output text", () => {
     const builder = new HistoryRunDocumentBuilder();
     const target = { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 } as const;
@@ -106,8 +131,7 @@ suite("HistoryRunDocumentBuilder", () => {
         attemptIndex: 3,
         definitionRevision: 1,
         payload: {
-          childWorkflowKey: "child-search-key" as WorkflowKey,
-          childRunRef: "run-search-ref" as RunRef,
+          child: { segment: "child-search-key", attempt: 1 },
           outcome: {
             status: "failed",
             failureMessage: "distinctive child failure",
@@ -123,12 +147,7 @@ suite("HistoryRunDocumentBuilder", () => {
     );
     assert.deepStrictEqual(
       documents.map((item) => item.text),
-      [
-        "child-search-key",
-        "run-search-ref",
-        "failed",
-        "distinctive child failure",
-      ]
+      ["child-search-key#1", "failed", "distinctive child failure"]
     );
     assert.ok(documents.every((item) => item.attemptIndex === 3));
   });

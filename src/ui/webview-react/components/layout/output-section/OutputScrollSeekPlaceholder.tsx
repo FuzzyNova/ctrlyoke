@@ -1,7 +1,10 @@
 import React from "react";
 import type { OutputRenderRow } from "@utils/outputRows";
 import { isPagedStructuredEventType } from "@root/utils/RunViewPaging";
-import { OUTPUT_ROW_KINDS } from "@root/types/DashboardConstants";
+import {
+  OUTPUT_ROW_KINDS,
+  SUB_WORKFLOW_DASHBOARD_LABELS,
+} from "@root/types/DashboardConstants";
 import { CLI_EVENT_TYPES } from "@/types/messages";
 import { getStepIdentityBarStyle } from "@components/output/outputStyles";
 
@@ -78,6 +81,8 @@ function getScrollSeekRowLabel(row: OutputRenderRow): string {
       return "Hidden step";
     case OUTPUT_ROW_KINDS.PARALLEL_GROUP_HEADER:
       return "Parallel group";
+    case OUTPUT_ROW_KINDS.SUB_WORKFLOW_CHILD:
+      return SUB_WORKFLOW_DASHBOARD_LABELS.childRowSearchLabel;
     case OUTPUT_ROW_KINDS.FINAL_STEP_LABEL:
       return row.label;
     case OUTPUT_ROW_KINDS.HEADLESS_APPROVAL:

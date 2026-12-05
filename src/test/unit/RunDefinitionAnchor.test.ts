@@ -17,12 +17,15 @@ import {
   isRunDefinitionChangedError,
   launchContextHashOf,
   readRunDefinitionAnchor,
+  removeRunDefinitionAnchors,
   verifyLaunchContextAnchor,
   restoreTrustedRunDefinition,
   runDefinitionHashOf,
   verifyRunDefinitionFile,
   writeAnchoredRunDefinition,
 } from "../../utils/RunDefinitionAnchor";
+import { writeTrustedRunFile } from "../helpers/trustedRunFile";
+import type { WorkflowKey, RunRef } from "../../types/CtrlYokeTypes";
 import { definitionAnchorPath } from "../../utils/WorkflowPaths";
 import { projectKey, userProjectsRoot } from "../../utils/ProjectStatePaths";
 
@@ -186,6 +189,30 @@ suite("RunDefinitionAnchor", () => {
     );
   });
 
+  test("strict mode rejects an anchor with no recorded hash and still trusts a matching one", async () => {
+    await writeOutside(
+      runFile([{ type: "prompt", prompt: "first" } as WorkflowStep])
+    );
+    await anchorRunDefinitionOnDisk(workingFilePath);
+    const claimed = { sourceDefinitionPath: "flow.yaml" };
+    // A joined child's launch record must be anchored (design §3.4).
+    assert.deepStrictEqual(
+      await verifyLaunchContextAnchor(workingFilePath, claimed, {
+        requireHash: true,
+      }),
+      { trusted: false, reason: "the launch record is not anchored" }
+    );
+    await anchorRunDefinitionOnDisk(workingFilePath, {
+      launchContextHash: launchContextHashOf(claimed),
+    });
+    assert.deepStrictEqual(
+      await verifyLaunchContextAnchor(workingFilePath, claimed, {
+        requireHash: true,
+      }),
+      { trusted: true }
+    );
+  });
+
   test("an anchor with a hash still rejects a context that does not match it", async () => {
     await writeOutside(
       runFile([{ type: "prompt", prompt: "first" } as WorkflowStep])
@@ -229,6 +256,55 @@ suite("RunDefinitionAnchor", () => {
     );
   }
 
+  test("nested run anchors detect tampering and are removed with the run", async () => {
+    const child = path.join(
+      path.dirname(workingFilePath),
+      "children",
+      "step",
+      "1",
+      "workflow.ctrlyoke.json"
+    );
+    await writeTrustedRunFile(child, runFile([{ prompt: "trusted" }]));
+    assert.strictEqual(
+      (await verifyRunDefinitionFile(child))?.verdict.status,
+      RUN_DEFINITION_INTEGRITY.TRUSTED
+    );
+    const anchor = definitionAnchorPath(child)!;
+    await fs.writeFile(
+      child,
+      JSON.stringify(runFile([{ prompt: "tampered" }]))
+    );
+    assert.strictEqual(
+      (await verifyRunDefinitionFile(child))?.verdict.status,
+      RUN_DEFINITION_INTEGRITY.CHANGED_OUTSIDE
+    );
+    await fs.rm(path.dirname(workingFilePath), { recursive: true });
+    await removeRunDefinitionAnchors(
+      workspaceRoot,
+      WORKFLOW_KEY as WorkflowKey,
+      [RUN_REF as RunRef]
+    );
+    await assert.rejects(fs.stat(anchor), { code: "ENOENT" });
+  });
+  test("baseline sweep anchors a run but not an unreadable child's own file (design §8)", async () => {
+    const child = path.join(
+      path.dirname(workingFilePath),
+      "children",
+      "step",
+      "1",
+      "workflow.ctrlyoke.json"
+    );
+    await fs.mkdir(path.dirname(child), { recursive: true });
+    await fs.writeFile(
+      child,
+      JSON.stringify(runFile([{ prompt: "old child" }]))
+    );
+    await writeOutside(runFile([{ prompt: "old parent" }]));
+    assert.strictEqual(await statusOnDisk(), RUN_DEFINITION_INTEGRITY.TRUSTED);
+    // An unreadable child's own file is never anchored: nothing verifies or
+    // writes its copy.
+    assert.strictEqual(await readRunDefinitionAnchor(child), undefined);
+  });
   test("history from before anchors is anchored, and trusted, by the baseline sweep", async () => {
     const sibling = siblingRunFile("older");
     await fs.mkdir(path.dirname(sibling), { recursive: true });
@@ -306,6 +382,37 @@ suite("RunDefinitionAnchor", () => {
       })
     );
     assert.strictEqual(await statusOnDisk(), RUN_DEFINITION_INTEGRITY.TRUSTED);
+  });
+
+  test("an outside edit of a nested inline id is a definition change", async () => {
+    const wrapperWith = (stepId: string, groupId: string): WorkflowStep =>
+      ({
+        type: "workflow",
+        workflow: {
+          steps: [
+            { prompt: "a", _runtime: { stepId: "p1" } },
+            {
+              parallel: [
+                { prompt: "b", _runtime: { stepId } },
+                { prompt: "c", _runtime: { stepId: "p2.2" } },
+              ],
+              _runtime: { groupId },
+            },
+          ],
+        },
+      }) as unknown as WorkflowStep;
+    await writeAsCtrlyoke(runFile([wrapperWith("p2.1", "inline-1")]));
+    assert.strictEqual(await statusOnDisk(), RUN_DEFINITION_INTEGRITY.TRUSTED);
+    for (const edited of [
+      wrapperWith("p9", "inline-1"),
+      wrapperWith("p2.1", "inline-9"),
+    ]) {
+      await writeOutside(runFile([edited]));
+      assert.strictEqual(
+        await statusOnDisk(),
+        RUN_DEFINITION_INTEGRITY.CHANGED_OUTSIDE
+      );
+    }
   });
 
   test("reports an outside sandbox change", async () => {

@@ -16,8 +16,10 @@
  *   CTRLYOKE_PARTICIPANT_LABEL - self-chosen label for external participants
  */
 
+import { isChildRunAddress } from "./types/SubWorkflowTypes";
 import { ensureMinFsThreadpoolSize } from "./utils/ThreadPoolBootstrap";
 import { toError } from "./utils/ErrorUtils";
+import { Log } from "./utils/Log";
 import {
   finalTargetKey,
   outputTargetKey,
@@ -42,12 +44,13 @@ import { isRecord } from "./utils/ctrlyokeToolViews/shared";
 import * as path from "path";
 import type {
   PromptStep,
+  SubWorkflowOutput,
   WorkflowStep,
   WorkingFile,
   WorkingFileWorktreeRuntime,
+  WorkflowRunnerLock,
   CoordinationParticipant,
 } from "./types/CtrlYokeTypes";
-import type { WorkflowRunManifest } from "./types/WorkflowTimelineTypes";
 import {
   assertNever,
   getFinalStepPassCount,
@@ -135,7 +138,24 @@ import {
   type RunHistoryLocation,
 } from "./types/CtrlYokeSettings";
 import { resolveStepHarnessAndModel } from "./types/ExecutionPropertyResolver";
-import type { SubWorkflowParentLink } from "./types/SubWorkflowTypes";
+import type {
+  ChildRunAddress,
+  RunAddress,
+  SubWorkflowParentLink,
+} from "./types/SubWorkflowTypes";
+import {
+  formatChildRunSelector,
+  parseChildRunSelector,
+  resolveChildSegmentStep,
+} from "./utils/ChildRunAddress";
+import { childRunAddressOf } from "./core/orchestration/SubWorkflowSettlements";
+import { ChildRunStore } from "./core/orchestration/ChildRunStore";
+import { isLiveDescendant } from "./core/orchestration/ActiveDescendantScanner";
+import {
+  isActiveLock,
+  lockCovers,
+  readWorkflowLockInspection,
+} from "./utils/WorkflowLockInspector";
 import { configService } from "./config/CtrlYokeConfigService";
 import { SettingsPropertyResolver } from "./utils/SettingsPropertyResolver";
 import { ConfigurationUtils } from "./utils/ConfigurationUtils";
@@ -162,6 +182,7 @@ import {
   StepOutputTextMode,
   LOGS_DIR,
   QUEUE_POSITION,
+  RUN_CONTINUATION_ACTIONS,
   STEP_TYPES,
   SCRIPT_STEP_COPY_FIELDS,
   PROMPT_PROPERTIES,
@@ -348,13 +369,7 @@ export interface McpToolCallingContext {
    * to an agent that cannot see which of several very different causes applied.
    */
   readonly unattestedReason?: string;
-  readonly address?: {
-    workflowKey: WorkflowKey;
-    runRef: RunRef;
-    stepIndex?: number;
-    stepName?: string;
-    parallelGroupId?: string;
-  };
+  readonly address?: NonNullable<CoordinationParticipant["address"]>;
 }
 
 interface CoordinationState {
@@ -616,12 +631,63 @@ function gateableAppendOffsets(
 }
 
 /** A running workflow step's child, as `workflow_status` reports it. */
+/** The run a tool resolved: its address, with `workflowKey`/`runRef` always the root run's. */
+interface McpResolvedRun {
+  address: RunAddress;
+  workflowKey: WorkflowKey;
+  runRef: RunRef;
+  filePath: string;
+  descriptorRevision: number;
+}
+
+/** The identity a status report gives a child run: the root's key and run, plus the child selector for a child address. */
+function childRunIdentity(address: RunAddress): McpLiveChildRun {
+  return {
+    workflowKey: address.workflowKey,
+    runRef: address.runRef,
+    ...(address.child ? { child: formatChildRunSelector(address.child) } : {}),
+  };
+}
+
+/** `{ child }` (the selector from the root run) for a child address, else nothing. */
+function childSelectorField(address: RunAddress): { child?: string } {
+  return address.child ? { child: formatChildRunSelector(address.child) } : {};
+}
+
+/**
+ * The `childRun` a settled workflow step reports. A relocated child is named
+ * by its selector under the root run, and absent altogether when the step
+ * failed before a child existed.
+ */
+function settledChildRun(
+  parent: RunAddress,
+  output: SubWorkflowOutput
+): Partial<McpLiveChildRun> & { outcome: SubWorkflowOutput["outcome"] } {
+  if (output.child) {
+    return {
+      ...childRunIdentity(
+        WorkflowPaths.childAddressOf(parent, [
+          ...(parent.child ?? []),
+          output.child,
+        ])
+      ),
+      outcome: output.outcome,
+    };
+  }
+  return { outcome: output.outcome };
+}
+
 interface McpLiveChildRun {
   workflowKey: WorkflowKey;
   runRef: RunRef;
+  /** Selector from the root run to the child; absent for a child lineage. */
+  child?: string;
   executionState?: ExecutionState;
+  activeChildren?: McpLiveChildRun[];
   worktree?: Pick<WorkingFileWorktreeRuntime, "mode" | "branchName">;
 }
+
+const MAX_LIVE_CHILD_STATUS_DEPTH = 32;
 
 /**
  * The edit_step change for a lane, or for a prompt step being wrapped into one
@@ -961,13 +1027,21 @@ export class CtrlYokeMCPServer {
       case MCP_WORKFLOW_STATUS_TOOL_NAME:
         return this.handleWorkflowStatus(call.args, callingContext);
       case MCP_APPEND_STEP_TOOL_NAME:
-        return this.queueOperation(() => this.handleAppendStep(call.args));
+        return this.queueOperation(() =>
+          this.handleAppendStep(call.args, callingContext)
+        );
       case MCP_EDIT_STEP_TOOL_NAME:
-        return this.queueOperation(() => this.handleStepEdit(call.args));
+        return this.queueOperation(() =>
+          this.handleStepEdit(call.args, callingContext)
+        );
       case MCP_REMOVE_STEP_TOOL_NAME:
-        return this.queueOperation(() => this.handleStepRemove(call.args));
+        return this.queueOperation(() =>
+          this.handleStepRemove(call.args, callingContext)
+        );
       case MCP_REORDER_STEPS_TOOL_NAME:
-        return this.queueOperation(() => this.handleStepsReorder(call.args));
+        return this.queueOperation(() =>
+          this.handleStepsReorder(call.args, callingContext)
+        );
       case MCP_LIST_HARNESSES_TOOL_NAME:
         return this.handleListHarnesses();
       case MCP_READ_OUTPUT_TOOL_NAME:
@@ -1044,9 +1118,16 @@ export class CtrlYokeMCPServer {
     const workingFilePath = process.env[CTRLYOKE_ENV_VARS.WORKING_FILE];
     if (workingFilePath) {
       try {
-        const workingFile = JSON.parse(
-          await fs.readFile(workingFilePath, "utf8")
-        ) as WorkingFile;
+        const address = this.parsePinnedRunAddress(workingFilePath);
+        // A joined child's `run.json` is not a run file; read the run's join.
+        const workingFile = address
+          ? await ChildRunStore.readRunFileForDisplay(
+              this.workspaceRoot,
+              address
+            )
+          : (JSON.parse(
+              await fs.readFile(workingFilePath, "utf8")
+            ) as WorkingFile);
         const runtimeRoot = workingFile._runtime?.worktree?.executionRoot;
         if (runtimeRoot) return path.resolve(runtimeRoot);
       } catch {
@@ -1080,9 +1161,10 @@ export class CtrlYokeMCPServer {
     let workingFile: WorkingFile;
     try {
       selected = await this.resolveRun("tool availability");
-      workingFile = JSON.parse(
-        await fs.readFile(selected.filePath, "utf8")
-      ) as WorkingFile;
+      workingFile = await ChildRunStore.readRunFileForDisplay(
+        this.workspaceRoot,
+        selected.address
+      );
     } catch (error) {
       const detail = getErrorMessage(error);
       if (cliMode) {
@@ -1203,6 +1285,7 @@ export class CtrlYokeMCPServer {
       address: {
         workflowKey: selected.workflowKey,
         runRef: selected.runRef,
+        ...childSelectorField(selected.address),
         ...(stepIndex !== undefined ? { stepIndex } : {}),
         ...(stepName ? { stepName } : {}),
         ...(group ? { parallelGroupId: group.id } : {}),
@@ -1527,39 +1610,88 @@ export class CtrlYokeMCPServer {
 
   /**
    * The identity and live state of a running sub-workflow step's child, read
-   * from the child's own run file. A child whose file cannot be read yet
+   * from the child's `run.json`. A child whose state cannot be read yet
    * (still starting) is reported by identity alone.
    */
   private async readLiveChildRun(
-    workflowKey: WorkflowKey,
-    runRef: RunRef
-  ): Promise<McpLiveChildRun> {
-    const childRun: McpLiveChildRun = { workflowKey, runRef };
+    address: RunAddress,
+    lock: WorkflowRunnerLock | undefined,
+    rootPaused: boolean,
+    depth = 0,
+    requireLive = false
+  ): Promise<McpLiveChildRun | undefined> {
+    const childRun = childRunIdentity(address);
+    let child: WorkingFile;
     try {
-      const child = JSON.parse(
-        await fs.readFile(
-          WorkflowPaths.runFilePath(this.workspaceRoot, workflowKey, runRef),
-          "utf8"
-        )
-      ) as WorkingFile;
-      const worktree = child._runtime?.worktree;
-      return {
-        ...childRun,
-        ...(child._runtime?.executionState
-          ? { executionState: child._runtime.executionState }
-          : {}),
-        ...(worktree
-          ? {
-              worktree: {
-                mode: worktree.mode,
-                branchName: worktree.branchName,
-              },
-            }
-          : {}),
-      };
+      child = await ChildRunStore.readRunFileForDisplay(
+        this.workspaceRoot,
+        address
+      );
     } catch {
-      return childRun;
+      return !requireLive || (lock && lockCovers(lock, address))
+        ? childRun
+        : undefined;
     }
+    const state = child._runtime?.executionState;
+    const covered = !!lock && lockCovers(lock, address);
+    const live = isLiveDescendant(state, rootPaused, !!lock, covered);
+    if (requireLive && !live) return undefined;
+    const worktree = child._runtime?.worktree;
+    let activeChildren: McpLiveChildRun[] = [];
+    if (live && depth < MAX_LIVE_CHILD_STATUS_DEPTH) {
+      activeChildren = (
+        await Promise.all(
+          (child.steps ?? []).map(async (step) => {
+            if (
+              !isSubWorkflowStep(step) ||
+              step._runtime?.startedAt === undefined ||
+              step._runtime.completedAt !== undefined
+            )
+              return undefined;
+            const nested = childRunAddressOf(step._runtime, address);
+            return nested
+              ? this.readLiveChildRun(nested, lock, rootPaused, depth + 1, true)
+              : undefined;
+          })
+        )
+      ).filter((entry): entry is McpLiveChildRun => entry !== undefined);
+      const finalStep = child.finalStep;
+      if (
+        finalStep &&
+        isSubWorkflowStep(finalStep) &&
+        child._runtime?.finalStep?.phase === FINAL_STEP_PHASES.FINAL_STEP &&
+        child._runtime.finalStep.completedAt === undefined
+      ) {
+        const nested = childRunAddressOf(
+          finalStep._runtime,
+          address,
+          child._runtime.finalStep.loopCount + 1
+        );
+        if (nested) {
+          const entry = await this.readLiveChildRun(
+            nested,
+            lock,
+            rootPaused,
+            depth + 1,
+            true
+          );
+          if (entry) activeChildren.push(entry);
+        }
+      }
+    }
+    return {
+      ...childRun,
+      ...(activeChildren.length ? { activeChildren } : {}),
+      ...(state ? { executionState: state } : {}),
+      ...(worktree
+        ? {
+            worktree: {
+              mode: worktree.mode,
+              branchName: worktree.branchName,
+            },
+          }
+        : {}),
+    };
   }
 
   /**
@@ -1568,16 +1700,13 @@ export class CtrlYokeMCPServer {
    * any failure leaves `self` out rather than failing the status read.
    */
   private async resolveSelfUsage(
-    selected: { workflowKey: WorkflowKey; runRef: RunRef },
+    selected: McpResolvedRun,
     steps: readonly WorkflowStep[],
     finalPassCount: number,
     runningTargets: ReadonlySet<string>
   ): Promise<SelfUsage | undefined> {
     const attached = this.requireRunAddress(MCP_WORKFLOW_STATUS_TOOL_NAME);
-    if (
-      attached.workflowKey !== selected.workflowKey ||
-      attached.runRef !== selected.runRef
-    ) {
+    if (!WorkflowPaths.isSameRunAddress(attached, selected.address)) {
       return undefined;
     }
     const address = resolveCallingStepAddress(
@@ -1591,18 +1720,16 @@ export class CtrlYokeMCPServer {
     }
     try {
       const live = await readLiveUsageEntry(
-        WorkflowPaths.liveUsagePath(
+        WorkflowPaths.runAddressLiveUsagePath(
           this.workspaceRoot,
-          selected.workflowKey,
-          selected.runRef
+          selected.address
         ),
         address.liveKey
       );
       const resolved = await new RunOutputResolver().resolveLatestAttempts(
-        WorkflowPaths.manifestPath(
+        WorkflowPaths.runAddressManifestPath(
           this.workspaceRoot,
-          selected.workflowKey,
-          selected.runRef
+          selected.address
         ),
         [address.target]
       );
@@ -1637,7 +1764,7 @@ export class CtrlYokeMCPServer {
 
     const queueData = await this.readAttachedRun(
       MCP_WORKFLOW_STATUS_TOOL_NAME,
-      workingFile
+      selected.address
     );
 
     const runtime = queueData._runtime || {
@@ -1658,10 +1785,9 @@ export class CtrlYokeMCPServer {
     try {
       ({ workspaceSnapshots, subWorkflowSettlements } =
         await new RunMetadataScanner().scanQueueStatusMetadata(
-          WorkflowPaths.manifestPath(
+          WorkflowPaths.runAddressManifestPath(
             this.workspaceRoot,
-            selected.workflowKey,
-            selected.runRef
+            selected.address
           )
         ));
     } catch {
@@ -1707,23 +1833,52 @@ export class CtrlYokeMCPServer {
       });
     // A workflow step whose child is still running has no settlement yet;
     // report the child it launched, with that child's own live state.
+    const inspection = await readWorkflowLockInspection(
+      this.workspaceRoot,
+      selected.workflowKey
+    );
+    const rootAddress = {
+      workflowKey: selected.workflowKey,
+      runRef: selected.address.runRef,
+    };
+    let rootState: ExecutionState | undefined = runtime.executionState;
+    if (selected.address.child) {
+      try {
+        const root = JSON.parse(
+          await fs.readFile(
+            WorkflowPaths.runStatePath(this.workspaceRoot, rootAddress),
+            "utf8"
+          )
+        ) as WorkingFile;
+        rootState = root._runtime?.executionState;
+      } catch {
+        rootState = undefined;
+      }
+    }
+    const rootPaused = rootState === EXECUTION_STATES.PAUSED;
+    const lock =
+      rootState &&
+      ACTIVE_EXECUTION_STATES.has(rootState) &&
+      isActiveLock(inspection) &&
+      lockCovers(inspection.lock, rootAddress)
+        ? inspection.lock
+        : undefined;
     const liveChildRuns = new Map<number, McpLiveChildRun>();
     await Promise.all(
       allSteps.map(async (step, index) => {
         if (!isSubWorkflowStep(step)) return;
         const child = step._runtime;
-        if (
-          child?.startedAt === undefined ||
-          child.completedAt !== undefined ||
-          !child.childWorkflowKey ||
-          !child.childRunRef
-        ) {
+        if (child?.startedAt === undefined || child.completedAt !== undefined) {
           return;
         }
-        liveChildRuns.set(
-          index,
-          await this.readLiveChildRun(child.childWorkflowKey, child.childRunRef)
+        const childAddress = childRunAddressOf(child, selected.address);
+        if (!childAddress) return;
+        const childRun = await this.readLiveChildRun(
+          childAddress,
+          lock,
+          rootPaused
         );
+        if (childRun) liveChildRuns.set(index, childRun);
       })
     );
     // Token, cost and context-window facts for finished prompt steps: one
@@ -1756,10 +1911,9 @@ export class CtrlYokeMCPServer {
     ) {
       try {
         const resolved = await new RunOutputResolver().resolveLatestAttempts(
-          WorkflowPaths.manifestPath(
+          WorkflowPaths.runAddressManifestPath(
             this.workspaceRoot,
-            selected.workflowKey,
-            selected.runRef
+            selected.address
           ),
           [
             ...finishedPromptIndices.map(
@@ -1840,20 +1994,12 @@ export class CtrlYokeMCPServer {
           ? { childRun: liveChildRuns.get(index) }
           : getStepType(p) === STEP_TYPES.WORKFLOW &&
               subWorkflowOutputs.has(index)
-            ? (() => {
-                const output = subWorkflowOutputs.get(index)!;
-                return {
-                  childRun: {
-                    ...(output.childWorkflowKey !== undefined
-                      ? { workflowKey: output.childWorkflowKey }
-                      : {}),
-                    ...(output.childRunRef !== undefined
-                      ? { runRef: output.childRunRef }
-                      : {}),
-                    outcome: output.outcome,
-                  },
-                };
-              })()
+            ? {
+                childRun: settledChildRun(
+                  selected.address,
+                  subWorkflowOutputs.get(index)!
+                ),
+              }
             : {}),
       };
     });
@@ -1870,9 +2016,11 @@ export class CtrlYokeMCPServer {
     const response = {
       workflowKey: selected.workflowKey,
       runRef: selected.runRef,
+      ...childSelectorField(selected.address),
       metadata: {
         workflowKey: selected.workflowKey,
         runRef: selected.runRef,
+        ...childSelectorField(selected.address),
         workflowName: await lineageRepository.readWorkflowDisplayName(
           this.workspaceRoot,
           selected.workflowKey
@@ -1910,19 +2058,10 @@ export class CtrlYokeMCPServer {
                 : {}),
               ...(finalStepSubWorkflow
                 ? {
-                    childRun: {
-                      ...(finalStepSubWorkflow.output.childWorkflowKey !==
-                      undefined
-                        ? {
-                            workflowKey:
-                              finalStepSubWorkflow.output.childWorkflowKey,
-                          }
-                        : {}),
-                      ...(finalStepSubWorkflow.output.childRunRef !== undefined
-                        ? { runRef: finalStepSubWorkflow.output.childRunRef }
-                        : {}),
-                      outcome: finalStepSubWorkflow.output.outcome,
-                    },
+                    childRun: settledChildRun(
+                      selected.address,
+                      finalStepSubWorkflow.output
+                    ),
                   }
                 : {}),
             },
@@ -1943,10 +2082,12 @@ export class CtrlYokeMCPServer {
 
   /**
    * Handle append_step tool invocation.
-   * Adds prompts to this server's own run with position control. The target is
-   * never taken from the arguments — see `resolveRun`.
+   * Adds prompts to the attached run or a scoped joined descendant.
    */
-  private async handleAppendStep(args: McpAppendStepArguments) {
+  private async handleAppendStep(
+    args: McpAppendStepArguments,
+    context: McpToolCallingContext
+  ) {
     log(`Processing ${MCP_APPEND_STEP_TOOL_NAME} request...`);
     const { steps, position, source = "MCP Tool" } = args;
 
@@ -1993,14 +2134,22 @@ export class CtrlYokeMCPServer {
       );
     }
 
-    const selected = await this.resolveRun(MCP_APPEND_STEP_TOOL_NAME);
+    const selected = await this.resolveSelectedRun(
+      MCP_APPEND_STEP_TOOL_NAME,
+      args.run,
+      context
+    );
     const target = await RunContinuationService.validateContinuationTarget(
       this.workspaceRoot,
-      selected.workflowKey,
-      selected.runRef,
+      selected.address,
       lineageRepository,
-      "append",
-      true
+      isChildRunAddress(selected.address)
+        ? RUN_CONTINUATION_ACTIONS.EDIT
+        : RUN_CONTINUATION_ACTIONS.APPEND,
+      true,
+      undefined,
+      undefined,
+      { scopedMcpMutation: true }
     );
 
     const resolvedItems = steps.map((item) =>
@@ -2021,7 +2170,7 @@ export class CtrlYokeMCPServer {
     }
     const attachedRun = await this.readAttachedRun(
       MCP_APPEND_STEP_TOOL_NAME,
-      selected.filePath
+      selected.address
     );
     const materializedItems: ResolvedParallelItem[] = resolvedItems.map(
       (item) =>
@@ -2058,15 +2207,14 @@ export class CtrlYokeMCPServer {
       const joined =
         await RunContinuationService.appendStepsToActiveParallelGroup(
           this.workspaceRoot,
-          selected.workflowKey,
-          selected.runRef,
+          selected.address,
           flattened.topology.steps,
           target.definitionRevision,
           globalMaxSteps,
           lineageRepository,
           position,
           getMaxParallelSteps(),
-          this.launchedExecutionRoot()
+          await this.mutationExecutionRoot(selected, args.run)
         );
       updatedWorkingFile = joined.workingFile;
       response = {
@@ -2088,14 +2236,14 @@ export class CtrlYokeMCPServer {
         ),
         workflowKey: selected.workflowKey,
         runRef: selected.runRef,
+        ...childSelectorField(selected.address),
         definitionRevision: joined.definitionRevision,
         descriptorRevision: joined.descriptorRevision,
       };
     } else {
       const appended = await RunContinuationService.appendStepsToRun(
         this.workspaceRoot,
-        selected.workflowKey,
-        selected.runRef,
+        selected.address,
         flattened.topology,
         target.definitionRevision,
         globalMaxSteps,
@@ -2125,6 +2273,7 @@ export class CtrlYokeMCPServer {
         ),
         workflowKey: selected.workflowKey,
         runRef: selected.runRef,
+        ...childSelectorField(selected.address),
         definitionRevision: appended.definitionRevision,
         descriptorRevision: appended.descriptorRevision,
       };
@@ -2228,7 +2377,10 @@ export class CtrlYokeMCPServer {
   }
 
   /** Handle edit_step for a zero-based pending step index. */
-  private async handleStepEdit(args: McpEditStepArguments) {
+  private async handleStepEdit(
+    args: McpEditStepArguments,
+    context: McpToolCallingContext
+  ) {
     const { index, updates, clearProperties } = args;
     const { worktree: worktreeUpdate, ...stepUpdates } = updates;
     const clearsWorktree =
@@ -2259,18 +2411,24 @@ export class CtrlYokeMCPServer {
         `${MCP_EDIT_STEP_TOOL_NAME}: index must be a non-negative integer`
       );
     }
-    const selected = await this.resolveRun(MCP_EDIT_STEP_TOOL_NAME);
+    const selected = await this.resolveSelectedRun(
+      MCP_EDIT_STEP_TOOL_NAME,
+      args.run,
+      context
+    );
     const target = await RunContinuationService.validateContinuationTarget(
       this.workspaceRoot,
-      selected.workflowKey,
-      selected.runRef,
+      selected.address,
       lineageRepository,
-      "edit",
-      true
+      RUN_CONTINUATION_ACTIONS.EDIT,
+      true,
+      undefined,
+      undefined,
+      { scopedMcpMutation: true }
     );
     const workingFile = await this.readAttachedRun(
       MCP_EDIT_STEP_TOOL_NAME,
-      selected.filePath
+      selected.address
     );
     const existingStep = workingFile.steps?.[index];
     if (existingStep) {
@@ -2350,8 +2508,7 @@ export class CtrlYokeMCPServer {
     }
     const edited = await RunContinuationService.editStepAtRun(
       this.workspaceRoot,
-      selected.workflowKey,
-      selected.runRef,
+      selected.address,
       index,
       change ?? {
         updates: materializeConditionUpdates(workingFile, stepUpdates),
@@ -2360,7 +2517,7 @@ export class CtrlYokeMCPServer {
       target.definitionRevision,
       lineageRepository,
       target.allowInterruptedRun,
-      this.launchedExecutionRoot()
+      await this.mutationExecutionRoot(selected, args.run)
     );
     const editedStep = edited.workingFile.steps?.[index];
     const editedPromptStep = editedStep
@@ -2379,26 +2536,34 @@ export class CtrlYokeMCPServer {
   }
 
   /** Handle remove_step for a zero-based pending step index. */
-  private async handleStepRemove(args: McpRemoveStepArguments) {
+  private async handleStepRemove(
+    args: McpRemoveStepArguments,
+    context: McpToolCallingContext
+  ) {
     const { index } = args;
     if (!Number.isInteger(index)) {
       throw new Error(
         `${MCP_REMOVE_STEP_TOOL_NAME}: index must be a non-negative integer`
       );
     }
-    const selected = await this.resolveRun(MCP_REMOVE_STEP_TOOL_NAME);
+    const selected = await this.resolveSelectedRun(
+      MCP_REMOVE_STEP_TOOL_NAME,
+      args.run,
+      context
+    );
     const target = await RunContinuationService.validateContinuationTarget(
       this.workspaceRoot,
-      selected.workflowKey,
-      selected.runRef,
+      selected.address,
       lineageRepository,
-      "edit",
-      true
+      RUN_CONTINUATION_ACTIONS.EDIT,
+      true,
+      undefined,
+      undefined,
+      { scopedMcpMutation: true }
     );
     const removed = await RunContinuationService.removeStepsAtRun(
       this.workspaceRoot,
-      selected.workflowKey,
-      selected.runRef,
+      selected.address,
       [index],
       target.definitionRevision,
       lineageRepository,
@@ -2414,26 +2579,34 @@ export class CtrlYokeMCPServer {
   }
 
   /** Handle reorder_steps using absolute zero-based pending step indices. */
-  private async handleStepsReorder(args: McpReorderStepsArguments) {
+  private async handleStepsReorder(
+    args: McpReorderStepsArguments,
+    context: McpToolCallingContext
+  ) {
     const { indices } = args;
     if (indices.some((index) => !Number.isInteger(index))) {
       throw new Error(
         `${MCP_REORDER_STEPS_TOOL_NAME}.indices must be an array of non-negative integers`
       );
     }
-    const selected = await this.resolveRun(MCP_REORDER_STEPS_TOOL_NAME);
+    const selected = await this.resolveSelectedRun(
+      MCP_REORDER_STEPS_TOOL_NAME,
+      args.run,
+      context
+    );
     const target = await RunContinuationService.validateContinuationTarget(
       this.workspaceRoot,
-      selected.workflowKey,
-      selected.runRef,
+      selected.address,
       lineageRepository,
-      "edit",
-      true
+      RUN_CONTINUATION_ACTIONS.EDIT,
+      true,
+      undefined,
+      undefined,
+      { scopedMcpMutation: true }
     );
     const reordered = await RunContinuationService.reorderStepsAtRun(
       this.workspaceRoot,
-      selected.workflowKey,
-      selected.runRef,
+      selected.address,
       indices,
       target.definitionRevision,
       lineageRepository,
@@ -2458,11 +2631,10 @@ export class CtrlYokeMCPServer {
    */
   private mutationResponse(
     operation: string,
-    selected: {
-      workflowKey: WorkflowKey;
-      runRef: RunRef;
-      filePath: string;
-    },
+    selected: Pick<
+      McpResolvedRun,
+      "address" | "workflowKey" | "runRef" | "filePath"
+    >,
     mutation: {
       workingFile: WorkingFile;
       definitionRevision: number;
@@ -2495,6 +2667,7 @@ export class CtrlYokeMCPServer {
               ),
               workflowKey: selected.workflowKey,
               runRef: selected.runRef,
+              ...childSelectorField(selected.address),
               definitionRevision: mutation.definitionRevision,
               descriptorRevision: mutation.descriptorRevision,
             },
@@ -2672,11 +2845,9 @@ export class CtrlYokeMCPServer {
       args.run,
       context
     );
-    const workingFile = selected.filePath;
-
     const queueData = await this.readAttachedRun(
       MCP_READ_OUTPUT_TOOL_NAME,
-      workingFile
+      selected.address
     );
     const allSteps = (queueData.steps || []) as WorkflowStep[];
 
@@ -2695,11 +2866,12 @@ export class CtrlYokeMCPServer {
     const attachedAddress = this.requireRunAddress(MCP_READ_OUTPUT_TOOL_NAME);
     // A descendant run's own steps are not group-scoped; `resolveSelectedRun`
     // already confined a member to descendants on its side of the group.
-    const groupBoundary =
-      selected.workflowKey === attachedAddress.workflowKey &&
-      selected.runRef === attachedAddress.runRef
-        ? context.groupStartBoundary
-        : undefined;
+    const groupBoundary = WorkflowPaths.isSameRunAddress(
+      selected.address,
+      attachedAddress
+    )
+      ? context.groupStartBoundary
+      : undefined;
     const defaultIndices =
       groupBoundary === undefined
         ? allSteps.map((_, i) => i)
@@ -2733,10 +2905,9 @@ export class CtrlYokeMCPServer {
     const resolver = new RunOutputResolver();
     const resolved = selected.runRef
       ? await resolver.resolveLatestAttempts(
-          WorkflowPaths.manifestPath(
+          WorkflowPaths.runAddressManifestPath(
             this.workspaceRoot,
-            selected.workflowKey,
-            selected.runRef
+            selected.address
           ),
           requestedIndices
             .filter((i) => i >= 0 && i < allSteps.length)
@@ -2747,10 +2918,9 @@ export class CtrlYokeMCPServer {
     const subWorkflowOutputs = selectLatestSubWorkflowSettlements(
       selected.runRef
         ? await new RunMetadataScanner().findSubWorkflowSettlements(
-            WorkflowPaths.manifestPath(
+            WorkflowPaths.runAddressManifestPath(
               this.workspaceRoot,
-              selected.workflowKey,
-              selected.runRef
+              selected.address
             )
           )
         : [],
@@ -2766,10 +2936,9 @@ export class CtrlYokeMCPServer {
           const subWorkflowOutput = subWorkflowOutputs.get(i);
           if (isSubWorkflowStep(p) && subWorkflowOutput) {
             workflowItem = await resolver.resolveWorkflowPriorContextItem(
-              WorkflowPaths.manifestPath(
+              WorkflowPaths.runAddressManifestPath(
                 this.workspaceRoot,
-                selected.workflowKey,
-                selected.runRef
+                selected.address
               ),
               i,
               p,
@@ -2810,6 +2979,7 @@ export class CtrlYokeMCPServer {
             {
               workflowKey: selected.workflowKey,
               runRef: selected.runRef,
+              ...childSelectorField(selected.address),
               outputs,
             },
             null,
@@ -2977,105 +3147,186 @@ export class CtrlYokeMCPServer {
    * a process without one has no workflow to answer for. No tool argument
    * participates in this — there is no addressing to get wrong or to abuse.
    */
-  private requireRunAddress(operation: string): {
-    workflowKey: WorkflowKey;
-    runRef: RunRef;
-  } {
+  private requireRunAddress(operation: string): RunAddress {
     const pinnedPath = process.env[CTRLYOKE_ENV_VARS.WORKING_FILE];
     const address = pinnedPath
-      ? WorkflowPaths.parseWorkingFileAddressFromPath(pinnedPath)
+      ? this.parsePinnedRunAddress(pinnedPath)
       : undefined;
-    if (!address?.runRef) {
+    if (!address) {
       throw new Error(
         `${operation}: no ctrlyoke workflow run is attached to this MCP server. It is launched by ctrlyoke for one run; to drive ctrlyoke from outside a workflow, use the ctrlyoke CLI.`
       );
     }
-    return { workflowKey: address.workflowKey, runRef: address.runRef };
+    // The attached run: a root run, or a joined child run.
+    return address;
+  }
+
+  /**
+   * The run `CTRLYOKE_WORKING_FILE` names. A top-level run file is read by
+   * directory shape alone, as it always was. Only a nested path (a run
+   * relocated under its parent's `children/`) takes the containment-checked
+   * tree parser, which accepts a child's `workflow.ctrlyoke.json` and a joined
+   * inline child's `run.json` alike.
+   */
+  private parsePinnedRunAddress(pinnedPath: string): RunAddress | undefined {
+    const topLevel = WorkflowPaths.parseWorkingFileAddressFromPath(pinnedPath);
+    return topLevel?.runRef
+      ? { workflowKey: topLevel.workflowKey, runRef: topLevel.runRef }
+      : WorkflowPaths.parseRunAddressFromWorkingFile(
+          this.workspaceRoot,
+          pinnedPath
+        );
+  }
+
+  /**
+   * The file that names a run to its agent: a joined inline child's `run.json`
+   * (it may have no workflow file of its own), any other run's working file.
+   * What a tool reports as `workingFile`.
+   */
+  private async runFilePathOf(address: RunAddress): Promise<string> {
+    return WorkflowPaths.runStatePath(this.workspaceRoot, address);
+  }
+
+  /** A selected descendant may execute in a different checkout from its caller. */
+  private async mutationExecutionRoot(
+    selected: McpResolvedRun,
+    requestedRun: McpReadOutputArguments["run"]
+  ): Promise<string | undefined> {
+    if (!requestedRun || !isChildRunAddress(selected.address))
+      return this.launchedExecutionRoot();
+    const joined = await ChildRunStore.readJoined(
+      this.workspaceRoot,
+      selected.address
+    );
+    return (
+      joined.workingFile._runtime?.worktree?.executionRoot ??
+      joined.launch?.executionRoot
+    );
   }
 
   /**
    * Resolve either the attached run or a verified descendant shared by read
    * tools. A parallel group member may only reach descendants started by a
    * step before its group or by its own step, never a sibling lane's.
+   *
+   * A descendant is named by `child`, a selector from the attached run's
+   * root, resolved by path.
    */
   private async resolveSelectedRun(
     operation: string,
-    requestedRun?: { workflowKey: string; runRef: string },
+    requestedRun?: { workflowKey: string; runRef: string; child?: string },
     context?: McpToolCallingContext
-  ): Promise<Awaited<ReturnType<CtrlYokeMCPServer["resolveRun"]>>> {
+  ): Promise<McpResolvedRun> {
     const attached = await this.resolveRun(operation);
     if (!requestedRun) return attached;
 
     const scopeMessage = `${operation}: run must be this workflow or a descendant started by one of its sub-workflow steps`;
-    // The link from the attached run's direct child down to the requested run.
-    let topLevelLink: SubWorkflowParentLink | undefined;
-    let workflowKey = requestedRun.workflowKey as WorkflowKey;
-    let runRef = requestedRun.runRef as RunRef;
-    const addressKey = (key: string, ref: string) => `${key}\0${ref}`;
-    const seen = new Set<string>();
-    for (let depth = 0; depth < 128; depth++) {
-      const key = addressKey(workflowKey, runRef);
-      if (seen.has(key)) throw new Error(scopeMessage);
-      seen.add(key);
-      if (workflowKey === attached.workflowKey && runRef === attached.runRef) {
-        if (key === addressKey(requestedRun.workflowKey, requestedRun.runRef)) {
-          return attached;
-        }
-        const filePath = WorkflowPaths.runFilePath(
-          this.workspaceRoot,
-          requestedRun.workflowKey as WorkflowKey,
-          requestedRun.runRef as RunRef
-        );
-        let descriptorRevision: number;
-        try {
-          descriptorRevision = (
-            await lineageRepository.readDescriptor(
-              this.workspaceRoot,
-              requestedRun.workflowKey as WorkflowKey
-            )
-          ).revision;
-          await fs.access(filePath);
-        } catch {
-          throw new Error(scopeMessage);
-        }
-        if (context?.groupStartBoundary !== undefined) {
-          await this.assertGroupMemberMayReadDescendant(
-            operation,
-            attached.filePath,
-            topLevelLink,
-            context
-          );
-        }
-        return {
-          workflowKey: requestedRun.workflowKey as WorkflowKey,
-          runRef: requestedRun.runRef as RunRef,
-          filePath,
-          descriptorRevision,
-        };
-      }
-
-      let manifestPath: string;
-      let manifest: WorkflowRunManifest;
-      try {
-        manifestPath = WorkflowPaths.manifestPath(
-          this.workspaceRoot,
-          workflowKey,
-          runRef
-        );
-        manifest = JSON.parse(
-          await fs.readFile(manifestPath, "utf8")
-        ) as WorkflowRunManifest;
-      } catch {
-        throw new Error(scopeMessage);
-      }
-      if (manifest.workflowId !== workflowKey || !manifest.parentRun) {
-        throw new Error(scopeMessage);
-      }
-      topLevelLink = manifest.parentRun;
-      workflowKey = manifest.parentRun.workflowKey;
-      runRef = manifest.parentRun.runRef;
+    if (requestedRun.child !== undefined) {
+      return this.resolveSelectedChildRun(
+        operation,
+        attached,
+        { ...requestedRun, child: requestedRun.child },
+        scopeMessage,
+        context
+      );
+    }
+    // A descendant is only reachable by `child` selector: a bare lineage
+    // address can name nothing but the attached run itself.
+    if (
+      requestedRun.workflowKey === attached.workflowKey &&
+      requestedRun.runRef === attached.runRef &&
+      !attached.address.child
+    ) {
+      return attached;
     }
     throw new Error(scopeMessage);
+  }
+
+  /**
+   * Resolve a descendant named by a child selector under the attached run's
+   * root. The selector's path must extend the attached run's own path (a
+   * prefix check on entries); a level with no `#attempt` is the attached run's
+   * attempt where it is an ancestor-or-self, otherwise the latest attempt on
+   * disk.
+   */
+  private async resolveSelectedChildRun(
+    operation: string,
+    attached: McpResolvedRun,
+    requestedRun: { workflowKey: string; runRef: string; child: string },
+    scopeMessage: string,
+    context?: McpToolCallingContext
+  ): Promise<McpResolvedRun> {
+    if (
+      requestedRun.workflowKey !== attached.workflowKey ||
+      requestedRun.runRef !== attached.runRef
+    ) {
+      throw new Error(scopeMessage);
+    }
+    const selector = parseChildRunSelector(requestedRun.child);
+    if (!selector) {
+      throw new Error(
+        `${operation}: run.child '${requestedRun.child}' is not a valid child selector; use segment names joined by '/', each optionally followed by '#<attempt>' (for example final-2/p3#1)`
+      );
+    }
+    const attachedPath = attached.address.child ?? [];
+    if (selector.length < attachedPath.length) throw new Error(scopeMessage);
+    for (let level = 0; level < attachedPath.length; level += 1) {
+      const entry = selector[level];
+      const own = attachedPath[level];
+      if (
+        entry.segment !== own.segment ||
+        (entry.attempt !== undefined && entry.attempt !== own.attempt)
+      )
+        throw new Error(scopeMessage);
+    }
+    if (selector.length === attachedPath.length) return attached;
+    const address = await WorkflowPaths.resolveChildRunSelector(
+      this.workspaceRoot,
+      attached,
+      selector,
+      attachedPath
+    );
+    if (!address) {
+      for (
+        let level = attachedPath.length;
+        level < selector.length;
+        level += 1
+      ) {
+        if (
+          !(await WorkflowPaths.resolveChildRunSelector(
+            this.workspaceRoot,
+            attached,
+            selector.slice(0, level + 1),
+            attachedPath
+          ))
+        ) {
+          throw new Error(
+            `${operation}: the run has no child run '${formatChildRunSelector([selector[level]])}' at that level; call ${MCP_WORKFLOW_STATUS_TOOL_NAME} to see the child runs it started`
+          );
+        }
+      }
+      throw new Error(scopeMessage);
+    }
+    const filePath = await this.runFilePathOf(address);
+    try {
+      await fs.access(filePath);
+    } catch {
+      throw new Error(scopeMessage);
+    }
+    if (context?.groupStartBoundary !== undefined) {
+      await this.assertGroupMemberMayReadDescendant(
+        operation,
+        attached.address,
+        WorkflowPaths.parentLinkOf(
+          WorkflowPaths.childAddressOf(
+            attached,
+            address.child.slice(0, attachedPath.length + 1)
+          )
+        ),
+        context
+      );
+    }
+    return { ...attached, address, filePath };
   }
 
   /**
@@ -3086,20 +3337,17 @@ export class CtrlYokeMCPServer {
    */
   private async assertGroupMemberMayReadDescendant(
     operation: string,
-    attachedFilePath: string,
+    attached: RunAddress,
     topLevelLink: SubWorkflowParentLink | undefined,
     context: McpToolCallingContext
   ): Promise<void> {
     const boundary = context.groupStartBoundary;
     let startingIndex = -1;
     if (topLevelLink?.phase === FINAL_STEP_PHASES.QUEUE) {
-      const attachedRun = await this.readAttachedRun(
-        operation,
-        attachedFilePath
-      );
-      startingIndex = (attachedRun.steps ?? []).findIndex(
-        (step) => step._runtime?.stepId === topLevelLink.stepId
-      );
+      const attachedRun = await this.readAttachedRun(operation, attached);
+      const steps = attachedRun.steps ?? [];
+      const step = resolveChildSegmentStep(steps, topLevelLink.stepId);
+      startingIndex = step ? steps.indexOf(step) : -1;
     }
     const allowed =
       boundary !== undefined &&
@@ -3113,18 +3361,10 @@ export class CtrlYokeMCPServer {
     }
   }
 
-  private async resolveRun(operation: string): Promise<{
-    workflowKey: WorkflowKey;
-    runRef: RunRef;
-    filePath: string;
-    descriptorRevision: number;
-  }> {
-    const { workflowKey, runRef } = this.requireRunAddress(operation);
-    const filePath = WorkflowPaths.runFilePath(
-      this.workspaceRoot,
-      workflowKey,
-      runRef
-    );
+  private async resolveRun(operation: string): Promise<McpResolvedRun> {
+    const address = this.requireRunAddress(operation);
+    const { workflowKey, runRef } = address;
+    const filePath = await this.runFilePathOf(address);
     try {
       await fs.access(filePath);
     } catch (error) {
@@ -3134,7 +3374,9 @@ export class CtrlYokeMCPServer {
     }
     // Mutations resolve here before reaching the shared continuation service;
     // refuse a newer definition root at the MCP boundary as well as on reads.
-    await this.readAttachedRun(operation, filePath);
+    await this.readAttachedRun(operation, address);
+    // A child run has no descriptor of its own; its root lineage's descriptor
+    // is the mutex and revision source.
     let descriptorRevision: number;
     try {
       descriptorRevision = (
@@ -3146,6 +3388,7 @@ export class CtrlYokeMCPServer {
       );
     }
     return {
+      address,
       workflowKey,
       runRef,
       filePath,
@@ -3160,23 +3403,46 @@ export class CtrlYokeMCPServer {
    */
   private async readAttachedRun(
     operation: string,
-    filePath: string
+    address: RunAddress
   ): Promise<WorkingFile> {
-    let content: string;
+    const filePath = await this.runFilePathOf(address);
+    let workingFile: WorkingFile;
     try {
-      content = await fs.readFile(filePath, "utf8");
+      workingFile = await ChildRunStore.readRunFileForDisplay(
+        this.workspaceRoot,
+        address
+      );
     } catch (error) {
+      if (error instanceof SyntaxError) {
+        throw new Error(
+          `${operation}: the attached ctrlyoke run file ${filePath} is not valid JSON, so nothing was done (${getErrorMessage(error)}).`
+        );
+      }
       throw new Error(
         `${operation}: could not read the attached ctrlyoke run file ${filePath}, so nothing was done (${getErrorMessage(error)}).`
       );
     }
     try {
-      const workingFile = JSON.parse(content) as WorkingFile;
-      assertWritableSchema(
-        PERSISTED_STORES.WORKFLOW_DEFINITION,
-        workingFile,
-        `${path.basename(filePath)} (JSON)`
-      );
+      // A joined child's state belongs to its own store; its definition is
+      // the root's, which carries the definition schema.
+      if (
+        address.child &&
+        filePath.endsWith(WorkflowPaths.CHILD_RUN_STATE_FILE_NAME)
+      )
+        assertWritableSchema(
+          PERSISTED_STORES.CHILD_RUN_STATE,
+          await ChildRunStore.readState(
+            this.workspaceRoot,
+            address as ChildRunAddress
+          ),
+          `${path.basename(filePath)} (JSON)`
+        );
+      else
+        assertWritableSchema(
+          PERSISTED_STORES.WORKFLOW_DEFINITION,
+          workingFile,
+          `${path.basename(filePath)} (JSON)`
+        );
       return workingFile;
     } catch (error) {
       if (isNewerSchemaError(error)) throw error;
@@ -3236,6 +3502,8 @@ export async function initializeMcpStorage(
  * where the extension host's own `configService` must not be repointed.
  */
 async function bootstrapMcpProcess(root: string): Promise<void> {
+  // stdout carries the MCP protocol or the `--tool` JSON: keep `Log` off it.
+  Log.initializeStdioCli(logFile ?? undefined);
   configService.setUserBackend(createUserConfigBackend());
   configService.setWorkspaceBackend(createWorkspaceConfigBackend(root));
   const queue = ConfigurationUtils.getDynamicQueueConfig();

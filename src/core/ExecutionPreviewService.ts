@@ -77,6 +77,7 @@ import { SUB_WORKFLOW_SOURCE_KINDS } from "../types/SubWorkflowTypes";
 import {
   classifyInlineChildWorktree,
   getInlineSubWorkflowPosition,
+  authoredWorkingRoot,
   materializeInlineSubWorkflow,
   substituteInlineStepName,
 } from "../utils/InlineSubWorkflowMaterializer";
@@ -1125,7 +1126,7 @@ export class ExecutionPreviewService {
       : target.stepIndex;
     const outerName = substituteInlineStepName(authored, variables, viewIndex);
     const { definition, displayName } = materializeInlineSubWorkflow(
-      authoredWorkflow,
+      authoredWorkingRoot(authoredWorkflow),
       variables,
       authored,
       getInlineSubWorkflowPosition(

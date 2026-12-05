@@ -16,6 +16,8 @@ import {
 import {
   INLINE_BOUNDARY_KINDS,
   visitInlineDefinitionBoundaries,
+  visitResolvedWorkflowBoundaries,
+  type InlineBoundary,
 } from "../utils/InlineWorkflowDefinitionWalker";
 import type { ErrorObject, ValidateFunction } from "ajv";
 import {
@@ -47,6 +49,7 @@ import {
 import { toError } from "../utils/ErrorUtils";
 import { isRecord as isObject } from "../utils/JsonTypeGuards";
 import * as WorkflowPaths from "../utils/WorkflowPaths";
+import { isStableIdRuntime } from "./InlineIdentity";
 import { stripLegacyWorkingFileLineageMetadata } from "../utils/WorkingFileMetadata";
 import { Log } from "../utils/Log";
 import { stripLeadingBom, truncateText } from "../utils/TextUtils";
@@ -100,7 +103,10 @@ import {
   type ParallelSiblingReferenceIssue,
   type ResolvedParallelItem,
 } from "./ParallelGroupTopology";
-import { normalizeInlineWorkflowDefinition } from "./InlineWorkflowNormalizer";
+import {
+  hasEmptyParallelGroups,
+  normalizeInlineWorkflowDefinition,
+} from "./InlineWorkflowNormalizer";
 import {
   getInlineReferenceBoundIssues,
   inlineFinalParentPosition,
@@ -196,50 +202,102 @@ export interface InlineForbiddenKeyIssue {
  *
  * @param stepPointer JSON pointer of the wrapper step; each issue points at
  *   the offending key beneath it.
+ * @param runFile The step comes from a draft or run file, which stores the
+ *   stable ids of an inline body (`_runtime.stepId` on a step or member,
+ *   `_runtime.groupId` on a `parallel` item) and nothing else in `_runtime`.
+ *   Authored input never sets it, so an authored file cannot carry an id.
  */
 export function inlineForbiddenKeyIssues(
   step: SubWorkflowStep,
   stepPointer = "",
-  outerTemplate = false
+  outerTemplate = false,
+  runFile = false
 ): InlineForbiddenKeyIssue[] {
   const issues: InlineForbiddenKeyIssue[] = [];
-  if (typeof step.workflow === "string") return issues;
   const rootKeys = getForbiddenInlineRootKeys();
+  // A file's own root keeps its trust roots, which an inline body may not.
+  const snapshotRootKeys = rootKeys.filter(
+    (key) => key !== PROMPT_PROPERTIES.TRUSTED_EXTERNAL_ROOTS
+  );
+  const checkSnapshotField = (node: object, pointer: string): void => {
+    if (!isObject(node) || !hasOwn(node, PROMPT_PROPERTIES.RESOLVED_WORKFLOW))
+      return;
+    const message = !runFile
+      ? INLINE_WORKFLOW_FORBIDDEN_KEY_MESSAGES.RESOLVED_WORKFLOW
+      : typeof node[PROMPT_PROPERTIES.WORKFLOW_REF] !== "string"
+        ? INLINE_WORKFLOW_FORBIDDEN_KEY_MESSAGES.RESOLVED_WORKFLOW_ON_INLINE
+        : undefined;
+    if (message) {
+      issues.push({
+        pointer: `${pointer}/${PROMPT_PROPERTIES.RESOLVED_WORKFLOW}`,
+        message,
+      });
+    }
+  };
+  const inspect = ({ node, kind, pointer }: InlineBoundary): void => {
+    // A snapshot root is a file's definition, not a wrapper step.
+    if (kind !== INLINE_BOUNDARY_KINDS.SNAPSHOT) {
+      checkSnapshotField(node, pointer);
+    }
+    const harness = node[PROMPT_PROPERTIES.HARNESS];
+    const pattern = getWorkflowSchemaNode("/$defs/templatePlaceholder/pattern");
+    if (
+      !outerTemplate &&
+      typeof harness === "string" &&
+      typeof pattern === "string" &&
+      new RegExp(pattern).test(harness)
+    ) {
+      issues.push({
+        pointer: `${pointer}/harness`,
+        message: INLINE_WORKFLOW_TEMPLATE_HARNESS_ERROR,
+      });
+    }
+    const keys =
+      kind === INLINE_BOUNDARY_KINDS.DEFINITION
+        ? rootKeys
+        : kind === INLINE_BOUNDARY_KINDS.SNAPSHOT
+          ? snapshotRootKeys
+          : [PROMPT_PROPERTIES.RUNTIME];
+    for (const key of keys) {
+      if (!hasOwn(node, key)) continue;
+      if (
+        kind === INLINE_BOUNDARY_KINDS.SNAPSHOT &&
+        key === PROMPT_PROPERTIES.PARALLEL_GROUPS &&
+        hasEmptyParallelGroups(node)
+      )
+        continue;
+      if (
+        runFile &&
+        kind === INLINE_BOUNDARY_KINDS.STEP &&
+        key === PROMPT_PROPERTIES.RUNTIME &&
+        isStableIdRuntime(
+          node,
+          pointer.endsWith(`/${PROMPT_PROPERTIES.FINAL_STEP}`)
+        )
+      )
+        continue;
+      const prefix =
+        key === PROMPT_PROPERTIES.RUNTIME
+          ? INLINE_WORKFLOW_FORBIDDEN_KEY_MESSAGES.RUNTIME
+          : INLINE_WORKFLOW_FORBIDDEN_KEY_MESSAGES.FILE_LEVEL;
+      issues.push({
+        pointer: `${pointer}/${key}`,
+        message: `${prefix}: '${key}'`,
+      });
+    }
+  };
+  // The wrapper's own field: refused in authored input before anything else,
+  // including a top-level file step, whose `workflow` is a string.
+  checkSnapshotField(step, stepPointer);
+  if (typeof step.workflow === "string") {
+    if (runFile) visitResolvedWorkflowBoundaries(step, stepPointer, inspect);
+    return issues;
+  }
   visitInlineDefinitionBoundaries(
     step.workflow,
     `${stepPointer}/${PROMPT_PROPERTIES.WORKFLOW_REF}`,
-    ({ node, kind, pointer }) => {
-      const harness = node[PROMPT_PROPERTIES.HARNESS];
-      const pattern = getWorkflowSchemaNode(
-        "/$defs/templatePlaceholder/pattern"
-      );
-      if (
-        !outerTemplate &&
-        typeof harness === "string" &&
-        typeof pattern === "string" &&
-        new RegExp(pattern).test(harness)
-      ) {
-        issues.push({
-          pointer: `${pointer}/harness`,
-          message: INLINE_WORKFLOW_TEMPLATE_HARNESS_ERROR,
-        });
-      }
-      const keys =
-        kind === INLINE_BOUNDARY_KINDS.DEFINITION
-          ? rootKeys
-          : [PROMPT_PROPERTIES.RUNTIME];
-      for (const key of keys) {
-        if (!hasOwn(node, key)) continue;
-        const prefix =
-          key === PROMPT_PROPERTIES.RUNTIME
-            ? INLINE_WORKFLOW_FORBIDDEN_KEY_MESSAGES.RUNTIME
-            : INLINE_WORKFLOW_FORBIDDEN_KEY_MESSAGES.FILE_LEVEL;
-        issues.push({
-          pointer: `${pointer}/${key}`,
-          message: `${prefix}: '${key}'`,
-        });
-      }
-    }
+    inspect,
+    { snapshots: runFile }
   );
   return issues;
 }
@@ -279,6 +337,8 @@ export interface InlineWorkflowValidationOptions {
    * Authored loads, `ctrlyoke validate` and launch never set this.
    */
   readonly allowEmptyDefinitions?: boolean;
+  /** The step is in a draft or run file, where an inline body may hold its stable ids. */
+  readonly runFile?: boolean;
 }
 
 /** Controls whether a working-file path may carry an empty inline draft. */
@@ -334,6 +394,11 @@ interface StepValidationOptions {
   workingFile?: boolean;
   /** Set only for a nested inline definition validated in a working file. */
   allowEmptyInline?: boolean;
+  /**
+   * The steps are read from run storage, so an inline body may hold its stable
+   * ids. Independent of `workingFile`, which a load-to-run turns off.
+   */
+  runFile?: boolean;
 }
 
 /** Where each flat step of an authored inline definition sits in its document. */
@@ -416,7 +481,7 @@ function inlineStepSites(
  *
  * Messages are labelled with `label` (`Step 3`, `Final step`) and, for a
  * nested finding, the path down to it (`Step 3 → inline Step 2: ...`). A file
- * path is not an inline definition and has nothing to validate here.
+ * path has no inline definition, but its recorded snapshot is validated in run-file mode.
  */
 export function inlineWorkflowIssues(
   step: SubWorkflowStep,
@@ -535,6 +600,36 @@ export class PromptFileParser {
     filePath: string,
     options: PromptFileParseOptions = {}
   ): Promise<ParsedPromptFile | null> {
+    return this.parsePromptFileFrom(
+      filePath,
+      () => this.readWorkflowFileContent(filePath),
+      options
+    );
+  }
+
+  /**
+   * {@link parsePromptFile} for content the caller already read: `bytes` are
+   * what `filePath` held, so a caller that hashes them records the hash of
+   * exactly what was parsed. `filePath` names the format and is the base for
+   * relative references; it is not read.
+   */
+  async parsePromptFileContent(
+    filePath: string,
+    bytes: Buffer,
+    options: PromptFileParseOptions = {}
+  ): Promise<ParsedPromptFile | null> {
+    return this.parsePromptFileFrom(
+      filePath,
+      async () => stripLeadingBom(bytes.toString("utf8")),
+      options
+    );
+  }
+
+  private async parsePromptFileFrom(
+    filePath: string,
+    readContent: () => Promise<string>,
+    options: PromptFileParseOptions
+  ): Promise<ParsedPromptFile | null> {
     this.lastNewerSchemaError = undefined;
     this.lastParseError = undefined;
     try {
@@ -542,10 +637,10 @@ export class PromptFileParser {
 
       // Handle markdown prompt files differently
       if (ext === ".md") {
-        return this.parseMarkdownPromptFile(filePath);
+        return this.parseMarkdownPromptFrom(filePath, readContent);
       }
 
-      const content = await this.readWorkflowFileContent(filePath);
+      const content = await readContent();
       let parsed: any;
 
       // Parse based on file extension
@@ -785,7 +880,8 @@ export class PromptFileParser {
       contentPath,
       path.extname(contentPath).toLowerCase() === ".json" ? "JSON" : "YAML",
       false,
-      workingFile
+      workingFile,
+      WorkflowPaths.parseWorkingFileAddressFromPath(contentPath) !== undefined
     );
     const errors = validation.issues.filter(
       (issue) => issue.severity === COMPATIBILITY_DIAGNOSTIC_SEVERITIES.ERROR
@@ -813,7 +909,8 @@ export class PromptFileParser {
     contentPath: string,
     format: string,
     markdownFrontmatter = false,
-    workingFile = false
+    workingFile = false,
+    runFile = false
   ): {
     parsed: unknown;
     issues: WorkflowTextValidationIssue[];
@@ -985,6 +1082,7 @@ export class PromptFileParser {
             stepPointer: candidate.stepPointer,
             outerTemplate: hasOwn(parsed, "_templateMeta"),
             allowEmptyDefinitions: workingFile,
+            runFile,
             parentPosition:
               candidate.flatIndex !== undefined
                 ? inlineParentPositionAt(candidate.flatIndex, parallelRanges)
@@ -1460,16 +1558,12 @@ export class PromptFileParser {
     return segment.replace(/~1/g, "/").replace(/~0/g, "~");
   }
 
-  /**
-   * Parse a .prompt.md file as a single prompt
-   * @param filePath Path to the .prompt.md file
-   * @returns PromptFile with single prompt item
-   */
-  async parseMarkdownPromptFile(
-    filePath: string
+  private async parseMarkdownPromptFrom(
+    filePath: string,
+    readContent: () => Promise<string>
   ): Promise<ParsedPromptFile | null> {
     try {
-      const content = await this.readWorkflowFileContent(filePath);
+      const content = await readContent();
 
       const frontmatterSplit = splitMarkdownFrontmatter(content);
       let description: unknown;
@@ -2035,23 +2129,43 @@ export class PromptFileParser {
     label: string,
     options: InlineWorkflowValidationOptions = {}
   ): InlineWorkflowIssue[] {
-    if (typeof step.workflow === "string") return [];
     const stepPointer = options.stepPointer ?? "";
     const forbiddenKeys = inlineForbiddenKeyIssues(
       step,
       stepPointer,
-      options.outerTemplate
+      options.outerTemplate,
+      options.runFile
     ).map(({ pointer, message }) => ({
       pointer,
       message: `${label}: ${message}`,
       shape: true,
     }));
+    if (typeof step.workflow === "string") {
+      // A file step has no inline definition; in a run file its recorded
+      // snapshot is validated as a workflow of its own.
+      const snapshotIssues = options.runFile
+        ? this.snapshotDefinitionIssues(
+            step,
+            stepPointer,
+            new Set(),
+            options.allowEmptyDefinitions
+          )
+        : [];
+      return [
+        ...snapshotIssues.map((issue) => {
+          const { pointer, message, shape } = scopeInlineIssue(label, issue);
+          return { pointer, message, shape };
+        }),
+        ...forbiddenKeys,
+      ];
+    }
     const definitionIssues = this.inlineDefinitionIssues(
       step.workflow,
       `${stepPointer}/${PROMPT_PROPERTIES.WORKFLOW_REF}`,
       new Set(),
       options.parentPosition,
-      options.allowEmptyDefinitions
+      options.allowEmptyDefinitions,
+      options.runFile
     ).map((issue) => {
       const { pointer, message, shape } = scopeInlineIssue(label, issue);
       return { pointer, message, shape };
@@ -2069,7 +2183,9 @@ export class PromptFileParser {
     pointer: string,
     ancestors: Set<object>,
     parentPosition?: InlineParentPosition,
-    allowEmpty?: boolean
+    allowEmpty?: boolean,
+    runFile?: boolean,
+    fileSnapshot = false
   ): InlineDefinitionIssue[] {
     const malformed = (message: string): InlineDefinitionIssue[] => [
       { pointer, message, shape: true, stepScoped: false },
@@ -2088,20 +2204,28 @@ export class PromptFileParser {
     const nestedIssues: InlineDefinitionIssue[] = [];
     ancestors.add(definition);
     const visitNested = (site: InlineStepSite, locator: string) => {
-      if (
-        !isObject(site.node) ||
-        site.node.type !== STEP_TYPES.WORKFLOW ||
-        typeof site.node.workflow === "string"
-      ) {
+      if (!isObject(site.node) || site.node.type !== STEP_TYPES.WORKFLOW) {
         return;
       }
-      for (const issue of this.inlineDefinitionIssues(
-        site.node.workflow,
-        `${site.pointer}/${PROMPT_PROPERTIES.WORKFLOW_REF}`,
-        ancestors,
-        site.position,
-        allowEmpty
-      )) {
+      const nested =
+        typeof site.node.workflow === "string"
+          ? runFile
+            ? this.snapshotDefinitionIssues(
+                site.node,
+                site.pointer,
+                ancestors,
+                allowEmpty
+              )
+            : []
+          : this.inlineDefinitionIssues(
+              site.node.workflow,
+              `${site.pointer}/${PROMPT_PROPERTIES.WORKFLOW_REF}`,
+              ancestors,
+              site.position,
+              allowEmpty,
+              runFile
+            );
+      for (const issue of nested) {
         nestedIssues.push(scopeInlineIssue(locator, issue));
       }
     };
@@ -2114,7 +2238,9 @@ export class PromptFileParser {
 
     let promptFile;
     try {
-      promptFile = normalizeInlineWorkflowDefinition(authored).promptFile;
+      promptFile = normalizeInlineWorkflowDefinition(authored, {
+        fileSnapshot,
+      }).promptFile;
     } catch (error) {
       if (error instanceof ParallelSiblingReferenceError) {
         return [
@@ -2169,6 +2295,33 @@ export class PromptFileParser {
       ...nestedIssues
     );
     return issues;
+  }
+
+  /**
+   * The findings for the `resolvedWorkflow.definition` of a file wrapper in a
+   * run file, as a workflow of its own (empty when it has none).
+   */
+  private snapshotDefinitionIssues(
+    wrapper: object,
+    wrapperPointer: string,
+    ancestors: Set<object>,
+    allowEmpty?: boolean
+  ): InlineDefinitionIssue[] {
+    const snapshot = isObject(wrapper)
+      ? wrapper[PROMPT_PROPERTIES.RESOLVED_WORKFLOW]
+      : undefined;
+    if (!isObject(snapshot)) return [];
+    const definition = snapshot[PROMPT_PROPERTIES.SNAPSHOT_DEFINITION];
+    if (!isObject(definition)) return [];
+    return this.inlineDefinitionIssues(
+      definition,
+      `${wrapperPointer}/${PROMPT_PROPERTIES.RESOLVED_WORKFLOW}/${PROMPT_PROPERTIES.SNAPSHOT_DEFINITION}`,
+      ancestors,
+      undefined,
+      allowEmpty,
+      true,
+      true
+    );
   }
 
   private collectStepValidation(
@@ -2240,13 +2393,16 @@ export class PromptFileParser {
         )
       );
 
-      if (isSubWorkflowStep(item) && typeof item.workflow !== "string") {
+      if (isSubWorkflowStep(item)) {
+        // A file step has no definition to check; this still refuses a
+        // `resolvedWorkflow` it carries outside a run file.
         if (checkInline) {
           errors.push(
             ...formatInlineIssuesAsErrors(
               this.validateInlineWorkflow(item, `Step ${index + 1}`, {
                 outerTemplate: options?.outerTemplate,
                 allowEmptyDefinitions: options?.workingFile,
+                runFile: options?.runFile,
                 parentPosition: inlineParentPositionAt(
                   index,
                   options?.parallelGroups
@@ -2255,7 +2411,7 @@ export class PromptFileParser {
             ).map((message) => ({ stepIndex: index, message }))
           );
         }
-        return;
+        if (typeof item.workflow !== "string") return;
       }
 
       // Script steps only require a non-empty script field
@@ -2300,16 +2456,13 @@ export class PromptFileParser {
           "Final step"
         )
       );
-      if (
-        checkInline &&
-        isSubWorkflowStep(options.finalStep) &&
-        typeof options.finalStep.workflow !== "string"
-      ) {
+      if (checkInline && isSubWorkflowStep(options.finalStep)) {
         errors.push(
           ...formatInlineIssuesAsErrors(
             this.validateInlineWorkflow(options.finalStep, "Final step", {
               outerTemplate: options.outerTemplate,
               allowEmptyDefinitions: options.workingFile,
+              runFile: options.runFile,
               parentPosition: inlineFinalParentPosition(items.length),
             })
           ).map((message) => ({ message }))

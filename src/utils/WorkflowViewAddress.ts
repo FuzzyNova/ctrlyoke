@@ -1,4 +1,13 @@
 import { inlinePathKey } from "./InlinePath";
+import {
+  parseChildRunSegment,
+  childRunLevelsKey,
+  formatChildRunLevel,
+  type ChildRunLevelSelection,
+  parseChildRunLevels,
+} from "./ChildRunSelector";
+export { childPathKey } from "./ChildRunSelector";
+import type { ChildRunAddress, ChildRunPath } from "../types/SubWorkflowTypes";
 import type {
   WorkflowLineageViewAddress,
   WorkflowRunAddress,
@@ -25,13 +34,32 @@ export function sameViewAddress(
       b.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE &&
       sameViewAddress(a.base, b.base) &&
       a.inlinePath.length === b.inlinePath.length &&
-      a.inlinePath.every((segment, index) => segment === b.inlinePath[index])
+      a.inlinePath.every((segment, index) => segment === b.inlinePath[index]) &&
+      childRunLevelsKey(a.levels) === childRunLevelsKey(b.levels)
     );
   }
   return (
     a.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN ||
     (b.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN && a.runRef === b.runRef)
   );
+}
+
+/** A well-formed child path received from a client, or undefined. */
+export function parseClientChildPath(value: unknown): ChildRunPath | undefined {
+  if (!Array.isArray(value) || value.length === 0) return undefined;
+  const entries = value.map((entry: unknown) => {
+    const candidate = entry as { segment?: unknown; attempt?: unknown };
+    return typeof candidate?.segment === "string" &&
+      parseChildRunSegment(candidate.segment) &&
+      typeof candidate.attempt === "number" &&
+      Number.isSafeInteger(candidate.attempt) &&
+      candidate.attempt > 0
+      ? { segment: candidate.segment, attempt: candidate.attempt }
+      : undefined;
+  });
+  return entries.every((entry) => entry !== undefined)
+    ? (entries as ChildRunPath)
+    : undefined;
 }
 
 /** True for the draft and run arms: an address that names a lineage file on disk. */
@@ -72,7 +100,7 @@ export function describeViewAddress(
     case WORKFLOW_VIEW_ADDRESS_KIND.DRAFT:
       return `${address.workflowKey}/draft`;
     case WORKFLOW_VIEW_ADDRESS_KIND.INLINE:
-      return `${describeViewAddress(address.base)}#${inlinePathKey(address.inlinePath)}`;
+      return `${describeViewAddress(address.base)}#${inlinePathKey(address.inlinePath)}${childRunLevelsKey(address.levels) ? `?levels=${childRunLevelsKey(address.levels)}` : ""}`;
   }
 }
 
@@ -90,6 +118,7 @@ export function parseClientLineageViewAddress(
     workflowKey?: unknown;
     kind?: unknown;
     runRef?: unknown;
+    child?: unknown;
   };
   if (typeof candidate.workflowKey !== "string") return undefined;
   if (candidate.kind === WORKFLOW_VIEW_ADDRESS_KIND.DRAFT) {
@@ -99,7 +128,18 @@ export function parseClientLineageViewAddress(
     candidate.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN &&
     typeof candidate.runRef === "string"
   ) {
-    return value as WorkflowLineageViewAddress;
+    // A RUN address names a top-level run. A stale client naming a child is
+    // refused rather than read as the root run; a child is reached through an
+    // INLINE address.
+    if (candidate.child !== undefined && candidate.child !== null) {
+      return undefined;
+    }
+    return {
+      workflowKey:
+        candidate.workflowKey as WorkflowLineageViewAddress["workflowKey"],
+      kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+      runRef: candidate.runRef as WorkflowRunAddress["runRef"],
+    };
   }
   return undefined;
 }
@@ -121,6 +161,18 @@ export function parseClientRunAddress(
     : undefined;
 }
 
+/** Validate a child run's directory address (`{ workflowKey, runRef, child }`) received from a client. */
+export function parseClientChildRunAddress(
+  value: unknown
+): ChildRunAddress | undefined {
+  const root = parseClientRunAddress(value);
+  const child = parseClientChildPath((value as { child?: unknown }).child);
+  // `parseClientChildPath` refuses an empty path, so the tuple's head exists.
+  return root && child
+    ? { ...root, child: child as ChildRunAddress["child"] }
+    : undefined;
+}
+
 /**
  * Validate a view address received from a client, accepting an INLINE address
  * whose base is a valid draft/run address and whose path is a non-empty list
@@ -138,6 +190,7 @@ export function parseClientViewAddress(
     kind?: unknown;
     base?: unknown;
     inlinePath?: unknown;
+    levels?: unknown;
   };
   if (candidate.kind !== WORKFLOW_VIEW_ADDRESS_KIND.INLINE) return undefined;
   const base = parseClientLineageViewAddress(candidate.base);
@@ -152,11 +205,49 @@ export function parseClientViewAddress(
   ) {
     return undefined;
   }
+  let levels: ChildRunLevelSelection[] | undefined;
+  if (candidate.levels !== undefined) {
+    if (
+      base.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN ||
+      !Array.isArray(candidate.levels) ||
+      candidate.levels.length !== candidate.inlinePath.length ||
+      !candidate.levels.every(
+        (level: unknown) =>
+          typeof level === "object" &&
+          level !== null &&
+          !Array.isArray(level) &&
+          Object.keys(level).every((key) => key === "pass" || key === "attempt")
+      )
+    )
+      return undefined;
+    const selections: ChildRunLevelSelection[] = [];
+    for (const level of candidate.levels as {
+      pass?: unknown;
+      attempt?: unknown;
+    }[]) {
+      const { pass, attempt } = level;
+      if (
+        (pass !== undefined && typeof pass !== "number") ||
+        (attempt !== undefined && typeof attempt !== "number")
+      )
+        return undefined;
+      selections.push({
+        ...(pass === undefined ? {} : { pass }),
+        ...(attempt === undefined ? {} : { attempt }),
+      });
+    }
+    levels = parseChildRunLevels(
+      selections.map(formatChildRunLevel).join("/"),
+      candidate.inlinePath as string[]
+    );
+    if (!levels) return undefined;
+  }
   return {
     workflowKey: base.workflowKey,
     kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
     base,
     inlinePath: [...(candidate.inlinePath as string[])],
+    ...(levels ? { levels } : {}),
   };
 }
 

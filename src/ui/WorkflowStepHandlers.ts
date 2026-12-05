@@ -7,11 +7,13 @@ import {
   WORKFLOW_PROPERTY_KEYS,
   INLINE_PROJECTION_NOT_AVAILABLE,
   FINAL_STEP_PHASES,
+  INLINE_FRAME_MODES,
   WORKFLOW_VIEW_ADDRESS_KIND,
   type WorkflowPropertyKey,
 } from "../types/DashboardConstants";
 import type {
   AppendAndContinueRunMessage,
+  ContinueChildRunMessage,
   ContinueRunMessage,
   DiscardContinuationMessage,
   ResolveRunDefinitionChangeMessage,
@@ -19,6 +21,7 @@ import type {
   ExecuteDraftMessage,
   InsertWorkflowStepMessage,
   RunExecutionControlMessage,
+  StopChildRunMessage,
   ReorderPromptsMessage,
   SeedNewRunMessage,
   PrepareNewRunMessage,
@@ -36,6 +39,7 @@ import { parseInlineCopyProvenanceChange } from "../utils/InlineCopyProvenanceGu
 import { logUserFeedback } from "../core/UserFeedbackSink";
 import { getErrorMessage } from "../utils/ErrorUtils";
 import { restoreClearedWorkflowProperties } from "../utils/WorkflowPropertyPatch";
+import { parseClientViewAddress } from "../utils/WorkflowViewAddress";
 import type { DashboardClientContext } from "./DashboardClientContext";
 import type { DashboardSettingsSync } from "./DashboardSettingsSync";
 import type { WorkflowMutationCoordinator } from "./WorkflowMutationCoordinator";
@@ -556,6 +560,16 @@ export class WorkflowStepHandlers {
       ctx.clientId,
       message.parallelGroups
     );
+    // A run-mode frame's undo history holds step edits only: a run's name and
+    // properties are read-only there (Q3), so the snapshot's copies of them
+    // are the shown values and are not written back.
+    if (
+      orchestrator?.inlineProjectionTopFrameMode?.(ctx.clientId) ===
+      INLINE_FRAME_MODES.RUN
+    ) {
+      await this.mutationCoordinator.publishViewIdentity(ctx);
+      return;
+    }
     if (typeof message.workflowName === "string") {
       // Undo/redo tracks workflowName as part of its zundo-covered state
       // (UndoRedoControl's describeChange shows "Renamed to X" and the
@@ -806,6 +820,63 @@ export class WorkflowStepHandlers {
       this.mutationCoordinator.showRunActionFailure(
         ctx,
         "control execution",
+        error
+      );
+    }
+  }
+
+  /** Stop the live child run the client's run-mode frame shows (not its parent). */
+  async handleStopChildRun(
+    ctx: DashboardClientContext,
+    message: StopChildRunMessage
+  ): Promise<void> {
+    try {
+      const address = parseClientViewAddress(message.address);
+      if (address?.kind !== WORKFLOW_VIEW_ADDRESS_KIND.INLINE) {
+        throw new Error("Stop names no inline workflow");
+      }
+      const orchestrator = this.getOrchestrator();
+      if (!orchestrator) {
+        throw new Error("WorkflowOrchestrator not initialized");
+      }
+      await orchestrator.stopShownChildRun(ctx.clientId, address);
+    } catch (error) {
+      this.mutationCoordinator.showRunActionFailure(
+        ctx,
+        "stop sub-workflow run",
+        error
+      );
+    }
+  }
+
+  /** Continue the joined child run the client's run-mode frame shows, directly (design §7.2). */
+  async handleContinueChildRun(
+    ctx: DashboardClientContext,
+    message: ContinueChildRunMessage
+  ): Promise<void> {
+    if (!this.mutationCoordinator.canStartRun(ctx, "continue sub-workflow run"))
+      return;
+    try {
+      const address = parseClientViewAddress(message.address);
+      if (address?.kind !== WORKFLOW_VIEW_ADDRESS_KIND.INLINE) {
+        throw new Error("Continue names no inline workflow");
+      }
+      if (typeof message.expectedDefinitionRevision !== "number") {
+        throw new Error("Continue is missing its definition revision");
+      }
+      const orchestrator = this.getOrchestrator();
+      if (!orchestrator) {
+        throw new Error("WorkflowOrchestrator not initialized");
+      }
+      await orchestrator.continueShownChildRun(
+        ctx.clientId,
+        address,
+        message.expectedDefinitionRevision
+      );
+    } catch (error) {
+      this.mutationCoordinator.showRunActionFailure(
+        ctx,
+        "continue sub-workflow run",
         error
       );
     }

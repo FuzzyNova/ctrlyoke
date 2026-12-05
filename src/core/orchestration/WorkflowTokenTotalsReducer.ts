@@ -252,6 +252,116 @@ export class WorkflowTokenTotalsReducer {
   }
 }
 
+/**
+ * Sum several runs' aggregates into one (a root run and its child run tree).
+ * Counters and costs add; coverage is complete only when every part is, and
+ * the sum is final only when every part is. Parts with no usage are ignored.
+ */
+export function sumWorkflowTokenTotals(
+  parts: readonly (WorkflowTokenTotals | undefined)[]
+): WorkflowTokenTotals | undefined {
+  const present = parts.filter(
+    (part): part is WorkflowTokenTotals => part !== undefined
+  );
+  if (present.length === 0) return undefined;
+  if (present.length === 1) return present[0];
+  const byHarness: Partial<Record<HarnessId, WorkflowHarnessTokenTotals>> = {};
+  const byLocalDay: WorkflowTokenTotals["byLocalDay"] = {};
+  const costSources = new Set<AttemptCostSource>();
+  let costUsd = 0;
+  let hasCost = false;
+  for (const part of present) {
+    addHarnessMap(byHarness, part.byHarness);
+    for (const [day, harnesses] of Object.entries(part.byLocalDay)) {
+      addHarnessMap((byLocalDay[day] ??= {}), harnesses);
+    }
+    if (part.costUsd !== undefined) {
+      costUsd += part.costUsd;
+      hasCost = true;
+    }
+    for (const source of part.costSources ?? []) costSources.add(source);
+  }
+  return {
+    total: present.reduce((sum, part) => sum + part.total, 0),
+    coverage: present.every(
+      (part) => part.coverage === WORKFLOW_TOKEN_COVERAGE.COMPLETE
+    )
+      ? WORKFLOW_TOKEN_COVERAGE.COMPLETE
+      : WORKFLOW_TOKEN_COVERAGE.PARTIAL,
+    reportedAttemptCount: present.reduce(
+      (sum, part) => sum + part.reportedAttemptCount,
+      0
+    ),
+    attemptCount: present.reduce((sum, part) => sum + part.attemptCount, 0),
+    isFinal: present.every((part) => part.isFinal),
+    ...(hasCost ? { costUsd } : {}),
+    ...(present.some((part) => part.costPartial) ? { costPartial: true } : {}),
+    ...(costSources.size > 0
+      ? { costSources: orderCostSources(costSources) }
+      : {}),
+    byHarness,
+    byLocalDay: Object.fromEntries(
+      Object.entries(byLocalDay).sort(([left], [right]) =>
+        left.localeCompare(right)
+      )
+    ),
+  };
+}
+
+function addHarnessMap(
+  target: Partial<Record<HarnessId, WorkflowHarnessTokenTotals>>,
+  source: Partial<Record<HarnessId, WorkflowHarnessTokenTotals>>
+): void {
+  for (const [harness, totals] of Object.entries(source) as [
+    HarnessId,
+    WorkflowHarnessTokenTotals | undefined,
+  ][]) {
+    if (!totals) continue;
+    const current = target[harness];
+    if (!current) {
+      target[harness] = { ...totals };
+      continue;
+    }
+    const costSources = new Set<AttemptCostSource>([
+      ...(current.costSources ?? []),
+      ...(totals.costSources ?? []),
+    ]);
+    const hasCost =
+      current.costUsd !== undefined || totals.costUsd !== undefined;
+    const optional = (
+      field: "cachedInput" | "cacheCreated" | "reasoningOutput"
+    ) =>
+      current[field] === undefined && totals[field] === undefined
+        ? {}
+        : { [field]: (current[field] ?? 0) + (totals[field] ?? 0) };
+    target[harness] = {
+      input: current.input + totals.input,
+      output: current.output + totals.output,
+      ...optional("cachedInput"),
+      ...optional("cacheCreated"),
+      ...optional("reasoningOutput"),
+      total: current.total + totals.total,
+      coverage:
+        current.coverage === WORKFLOW_TOKEN_COVERAGE.COMPLETE &&
+        totals.coverage === WORKFLOW_TOKEN_COVERAGE.COMPLETE
+          ? WORKFLOW_TOKEN_COVERAGE.COMPLETE
+          : WORKFLOW_TOKEN_COVERAGE.PARTIAL,
+      reportedAttemptCount:
+        current.reportedAttemptCount + totals.reportedAttemptCount,
+      attemptCount: current.attemptCount + totals.attemptCount,
+      ...(hasCost
+        ? { costUsd: (current.costUsd ?? 0) + (totals.costUsd ?? 0) }
+        : {}),
+      ...(current.costPartial || totals.costPartial
+        ? { costPartial: true }
+        : {}),
+      ...(costSources.size > 0
+        ? { costSources: orderCostSources(costSources) }
+        : {}),
+    };
+  }
+}
+
 function isUsableTotal(total: number | undefined): total is number {
   return total !== undefined && Number.isFinite(total) && total >= 0;
 }

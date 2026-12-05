@@ -20,6 +20,7 @@ import {
   FINAL_STEP_PHASES,
   STEP_TYPES,
   PRIOR_CONTEXT_DETAILS,
+  INITIAL_TIMELINE_REVISION,
   PRIOR_CONTEXT_ITEM_TYPES,
   PRIOR_CONTEXT_KEYWORDS,
   RUN_OUTPUT_RESOLVER_EVENT_KINDS,
@@ -57,6 +58,7 @@ import {
   type WorkflowRuntimeTransitionPayload,
   type WorkflowDefinitionSnapshot,
   type WorkflowRunManifest,
+  TIMELINE_STORAGE_FILES,
   type WorkflowTimelineEvent,
   type AttemptStartedEvent,
   type AttemptTerminatedEvent,
@@ -77,6 +79,8 @@ import {
   type OutputContextWindow,
 } from "../../utils/OutputContextWindow";
 import { Log } from "../../utils/Log";
+import { formatChildRunSelector } from "../../utils/ChildRunSelector";
+import type { RunAddress } from "../../types/SubWorkflowTypes";
 import { TimelineRecorder } from "./TimelineRecorder";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import {
@@ -403,13 +407,61 @@ function subWorkflowVisitKey(workflowKey: string, runRef: string): string {
   return `${workflowKey}/${runRef}`;
 }
 
+/**
+ * The address of the run a manifest belongs to, nested or top-level; undefined
+ * for a manifest outside the run storage (a test or tooling path).
+ */
+function runAddressOfManifest(
+  workspaceRoot: string,
+  manifestPath: string
+): RunAddress | undefined {
+  const parsed = WorkflowPaths.parseRunTreeArtifactPath(
+    workspaceRoot,
+    manifestPath
+  );
+  if (!parsed || parsed.fileName !== TIMELINE_STORAGE_FILES.MANIFEST)
+    return undefined;
+  return parsed.childPath?.length
+    ? WorkflowPaths.childAddressOf(parsed, parsed.childPath)
+    : { workflowKey: parsed.workflowKey, runRef: parsed.runRef };
+}
+
+/** Visited-set key of a run address: the root run, then its child selector. */
+function runAddressVisitKey(address: RunAddress): string {
+  const root = subWorkflowVisitKey(address.workflowKey, address.runRef);
+  return address.child
+    ? `${root}/${formatChildRunSelector(address.child)}`
+    : root;
+}
+
 /** The same key, from a run's manifest path (`<runsRoot>/<workflowKey>/<runRef>/manifest.json`). */
-function subWorkflowVisitKeyFromManifest(manifestPath: string): string {
+function subWorkflowVisitKeyFromManifest(
+  manifestPath: string,
+  workspaceRoot: string
+): string {
+  const address = runAddressOfManifest(workspaceRoot, manifestPath);
+  if (address) return runAddressVisitKey(address);
   const runDirectory = path.dirname(manifestPath);
   return subWorkflowVisitKey(
     path.basename(path.dirname(runDirectory)),
     path.basename(runDirectory)
   );
+}
+
+/**
+ * The run a settled workflow step launched. A relocated child is the
+ * settlement's `child` entry under the run that recorded it. Undefined when
+ * the step failed before a child run existed.
+ */
+function childRunOfSettlement(
+  parent: RunAddress | undefined,
+  output: SubWorkflowOutput
+): RunAddress | undefined {
+  if (!output.child || !parent) return undefined;
+  return WorkflowPaths.childAddressOf(parent, [
+    ...(parent.child ?? []),
+    output.child,
+  ]);
 }
 
 export class RunOutputResolver {
@@ -430,7 +482,11 @@ export class RunOutputResolver {
     const items = await this.resolveSubWorkflowChildren(
       [item],
       options,
-      new Set([subWorkflowVisitKeyFromManifest(manifestPath)])
+      new Set([
+        subWorkflowVisitKeyFromManifest(manifestPath, options.workspaceRoot),
+      ]),
+      undefined,
+      manifestPath
     );
     return items[0];
   }
@@ -498,10 +554,13 @@ export class RunOutputResolver {
     events:
       Iterable<WorkflowTimelineEvent> | AsyncIterable<WorkflowTimelineEvent>
   ): AsyncGenerator<RunOutputResolverEvent, void, undefined> {
+    // The manifest's initial definition is the timeline's first revision. A
+    // joined child's own counter starts there regardless of its root's
+    // revision (design §5.5), so this holds for every run.
     let activeDefinition: ResolvedAttemptDefinition | undefined =
       manifest.initialDefinition
         ? {
-            definitionRevision: 1,
+            definitionRevision: INITIAL_TIMELINE_REVISION,
             definition: manifest.initialDefinition,
           }
         : undefined;
@@ -1637,8 +1696,11 @@ export class RunOutputResolver {
       deduplicatePriorContextItems([...queueItems, ...selectedFinalItems]),
       options,
       visitedSubWorkflows ??
-        new Set([subWorkflowVisitKeyFromManifest(manifestPath)]),
-      childCutoff
+        new Set([
+          subWorkflowVisitKeyFromManifest(manifestPath, options.workspaceRoot),
+        ]),
+      childCutoff,
+      manifestPath
     );
   }
 
@@ -1646,27 +1708,35 @@ export class RunOutputResolver {
     items: PriorContextItem[],
     options: RunOutputProjectionOptions,
     visited: Set<string>,
-    cutoff?: RunReadCutoff
+    cutoff: RunReadCutoff | undefined,
+    parentManifestPath: string
   ): Promise<PriorContextItem[]> {
+    const parent = runAddressOfManifest(
+      options.workspaceRoot,
+      parentManifestPath
+    );
     for (const item of items) {
       if (!item.subWorkflow) continue;
-      const { childWorkflowKey, childRunRef } = item.subWorkflow.output;
       // A step that failed before a child run existed has no child to read.
-      if (childWorkflowKey === undefined || childRunRef === undefined) continue;
+      const childAddress = childRunOfSettlement(
+        parent,
+        item.subWorkflow.output
+      );
+      if (!childAddress) continue;
+      item.subWorkflow.childRun = childAddress;
       try {
-        const address = subWorkflowVisitKey(childWorkflowKey, childRunRef);
-        if (visited.has(address)) {
-          Log.warn(`[RunOutputResolver] Sub-workflow cycle at ${address}`);
+        const visitKey = runAddressVisitKey(childAddress);
+        if (visited.has(visitKey)) {
+          Log.warn(`[RunOutputResolver] Sub-workflow cycle at ${visitKey}`);
           continue;
         }
-        const childManifestPath = WorkflowPaths.manifestPath(
+        const childManifestPath = WorkflowPaths.runAddressManifestPath(
           options.workspaceRoot,
-          childWorkflowKey,
-          childRunRef
+          childAddress
         );
         await fs.promises.access(childManifestPath);
         const childVisited = new Set(visited);
-        childVisited.add(address);
+        childVisited.add(visitKey);
         item.subWorkflow.children = await this.resolveAllPriorContextItems(
           childManifestPath,
           options,
@@ -1675,10 +1745,7 @@ export class RunOutputResolver {
           cutoff
         );
         for (const child of item.subWorkflow.children)
-          child.containingRun = {
-            workflowKey: childWorkflowKey,
-            runRef: childRunRef,
-          };
+          child.containingRun = childAddress;
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === "ENOENT") {
           Log.debug(
@@ -1726,7 +1793,9 @@ export class RunOutputResolver {
       maxIndex + 1,
       options,
       visitedSubWorkflows ??
-        new Set([subWorkflowVisitKeyFromManifest(manifestPath)]),
+        new Set([
+          subWorkflowVisitKeyFromManifest(manifestPath, options.workspaceRoot),
+        ]),
       cutoff
     );
   }
@@ -1734,16 +1803,6 @@ export class RunOutputResolver {
   /** Narrow manifest access for address authorization without exposing paths to callers. */
   async getManifest(manifestPath: string) {
     return this.recorder.readManifest(manifestPath);
-  }
-
-  /** Resolve all final-step loop attempts while retaining only one value per loop. */
-  async resolveLatestFinalStepAttempts(
-    manifestPath: string
-  ): Promise<Map<string, ResolvedRunAttemptValue>> {
-    return this.resolveLatestAttempts(
-      manifestPath,
-      await this.getFinalStepTargets(manifestPath)
-    );
   }
 
   private async getFinalStepTargets(

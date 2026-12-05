@@ -923,14 +923,6 @@ export class WorkflowLibraryHandlers {
     );
   }
 
-  /** Delete one installed custom template; returns the deleted file's path. */
-  uninstallCustomTemplate(
-    templateName: string,
-    scope: TemplateScope
-  ): Promise<string> {
-    return this.templateManager.uninstallCustomTemplate(templateName, scope);
-  }
-
   uninstallCommunityTemplate(
     name: string,
     scope: TemplateScope
@@ -1770,6 +1762,8 @@ export class WorkflowLibraryHandlers {
     const pm = postMessage ?? this.postMessage;
     const manager = this.getManager();
     if (!manager) return;
+    // Deleting a child run is not a direct action yet; refuse it rather
+    // than delete the root run its address hangs from.
     await manager.deleteRunAtAddress(address, pm, clientId);
   }
 

@@ -1,12 +1,19 @@
 import * as assert from "assert";
 import { spawn } from "child_process";
-import * as fs from "fs/promises";
+import { shadowedWorkflowFixtureFs as fs } from "../helpers/fileChildShadow";
 import * as os from "os";
 import * as path from "path";
 import { suite, teardown, test } from "mocha";
 import { runCli } from "./helpers/cliProcess";
 import { projectKey } from "../../utils/ProjectStatePaths";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
+import { WorkingFileManager } from "../../core/WorkingFileManager";
+import { EXECUTION_STATES } from "../../types/DashboardConstants";
+import { assertNoChildRunCopies } from "../helpers/childRunTree";
+import {
+  PARENT_RUN_RUNNING_MESSAGE,
+  SUB_WORKFLOW_RUNNING_MESSAGE,
+} from "../../core/orchestration/ChildRunDirectAction";
 
 const temporaryRoots: string[] = [];
 
@@ -15,18 +22,892 @@ const temporaryRoots: string[] = [];
 const CLI_RUN_TIMEOUT_MS = 90_000;
 
 suite("CLI sub-workflow runs", () => {
-  teardown(async () => {
-    for (const root of temporaryRoots.splice(0)) {
-      await fs.rm(root, {
-        recursive: true,
-        force: true,
-        maxRetries: 5,
-        retryDelay: 100,
-      });
+  let noJoinedChildrenReason: string | undefined;
+  function expectNoJoinedChildren(reason: string): void {
+    noJoinedChildrenReason = reason;
+  }
+  /** Why the current case leaves a child the no-copy check must skip. */
+  let shadowCheckExemption: string | undefined;
+  teardown(async function () {
+    const roots = temporaryRoots.splice(0);
+    const reason = noJoinedChildrenReason;
+    const exempt = shadowCheckExemption;
+    noJoinedChildrenReason = undefined;
+    shadowCheckExemption = undefined;
+    // No joined child may leave a `workflow.ctrlyoke.json` (design §11,
+    // 17b); checked before the roots go, and only after a pass.
+    try {
+      if (this.currentTest?.state === "passed" && !exempt) {
+        let checked = 0;
+        for (const root of roots)
+          checked += (await assertNoChildRunCopies(root)).checked;
+        if (!reason)
+          assert.ok(
+            checked > 0,
+            `no joined child was checked in "${this.currentTest?.title}"; if it launches none, call expectNoJoinedChildren(reason)`
+          );
+      }
+    } finally {
+      for (const root of roots) {
+        await fs.rm(root, {
+          recursive: true,
+          force: true,
+          maxRetries: 5,
+          retryDelay: 100,
+        });
+      }
     }
   });
 
-  test("rerun of a child workflow is refused and seeds nothing", async function () {
+  test("step edit, remove and reorder --child persist pending changes and report the exact selector", async function () {
+    this.timeout(CLI_RUN_TIMEOUT_MS);
+    const root = await makeRoot("ctrlyoke-cli-child-step-");
+    const env = { CTRLYOKE_HOME: path.join(root, "state") };
+    const marker = path.join(root, "started");
+    const parent = await writeWorkflow(root, "parent.ctrlyoke.json", {
+      steps: [
+        {
+          type: "workflow",
+          workflow: {
+            steps: [
+              {
+                type: "script",
+                script: `node -e "require('fs').writeFileSync(process.argv[1],'ran');setInterval(()=>{},1000)" ${JSON.stringify(marker)}`,
+              },
+              { prompt: "a" },
+              { prompt: "b" },
+              { prompt: "c" },
+            ],
+          },
+        },
+      ],
+    });
+    const target = async () => {
+      const key = await findOnlyLineageKey(env.CTRLYOKE_HOME);
+      const runs = path.join(
+        WorkflowPaths.runsRootForProjectState(
+          path.join(env.CTRLYOKE_HOME, "projects", projectKey(root))
+        ),
+        key
+      );
+      const run = (await fs.readdir(runs)).find((name) =>
+        name.startsWith("run-")
+      )!;
+      const [child] = await fs.readdir(path.join(runs, run, "children"));
+      return { key, run, child, runs };
+    };
+    const calls = [
+      ["edit", "--index", "1", "--prompt", "edited"],
+      ["remove", "--index", "2"],
+      ["reorder", "--order", "2,1"],
+    ];
+    await runCliUntilFileThenInterrupt(
+      ["run", parent, "--headless", "-d", root],
+      root,
+      env,
+      marker,
+      async () => {
+        const { key, run, child } = await target();
+        for (const args of calls) {
+          const result = await runCli(
+            [
+              "step",
+              ...args,
+              "--workflow",
+              key,
+              "--run",
+              run,
+              "--child",
+              child,
+              "--json",
+              "-d",
+              root,
+            ],
+            root,
+            env
+          );
+          assert.strictEqual(result.code, 0, result.stdout + result.stderr);
+          assert.strictEqual(JSON.parse(result.stdout).child, `${child}#1`);
+        }
+        const tail = await writeWorkflow(root, "tail.ctrlyoke.json", {
+          steps: [{ prompt: "refused" }],
+        });
+        const appended = await runCli(
+          [
+            "append",
+            tail,
+            "--workflow",
+            key,
+            "--run",
+            run,
+            "--child",
+            child,
+            "--headless",
+            "--json",
+            "-d",
+            root,
+          ],
+          root,
+          env
+        );
+        assert.strictEqual(appended.code, 2, appended.stdout + appended.stderr);
+        assert.strictEqual(
+          JSON.parse(appended.stdout).error.message,
+          PARENT_RUN_RUNNING_MESSAGE
+        );
+      }
+    );
+    const { run, runs } = await target();
+    const persisted = JSON.parse(
+      await fs.readFile(
+        path.join(runs, run, WorkflowPaths.WORKING_FILE_NAME),
+        "utf8"
+      )
+    );
+    assert.deepStrictEqual(
+      persisted.steps[0].workflow.steps
+        .slice(1)
+        .map((step: { prompt: string }) => step.prompt),
+      ["c", "edited"]
+    );
+  });
+
+  test("append --child runs a follow-up, commits the wrapper and seeds a clean new parent", async function () {
+    this.timeout(CLI_RUN_TIMEOUT_MS);
+    const root = await makeRoot("ctrlyoke-cli-joined-append-");
+    const env = { CTRLYOKE_HOME: path.join(root, "state") };
+    const parent = await writeWorkflow(root, "parent.ctrlyoke.json", {
+      steps: [
+        {
+          type: "workflow",
+          workflow: {
+            steps: [{ type: "script", script: markerScript("initial") }],
+          },
+        },
+      ],
+    });
+    const initial = await runCli(
+      ["run", parent, "--headless", "--json", "-d", root],
+      root,
+      env
+    );
+    assert.strictEqual(initial.code, 0, initial.stderr + initial.stdout);
+    const result = JSON.parse(initial.stdout);
+    const selector = result.subWorkflowRuns[0].child;
+    const marker = path.join(root, "appended-ran");
+    const tail = await writeWorkflow(root, "tail.ctrlyoke.json", {
+      steps: [{ type: "script", script: writeMarkerScript(marker) }],
+    });
+    const appended = await runCli(
+      [
+        "append",
+        tail,
+        "--headless",
+        "--workflow",
+        result.workflowKey,
+        "--run",
+        result.runRef,
+        "--child",
+        selector,
+        "--json",
+        "-d",
+        root,
+      ],
+      root,
+      env
+    );
+    assert.strictEqual(appended.code, 0, appended.stderr + appended.stdout);
+    const output = JSON.parse(appended.stdout);
+    assert.strictEqual(output.child, `${selector}#1`);
+    assert.strictEqual(output.schemaVersion, 1);
+    assert.strictEqual(output.workflowKey, result.workflowKey);
+    assert.strictEqual(output.runRef, result.runRef);
+    assert.strictEqual(output.steps.length, 2);
+    assert.strictEqual(await fs.readFile(marker, "utf8"), "ran");
+    const rootFile = path.join(
+      WorkflowPaths.runsRootForProjectState(
+        path.join(env.CTRLYOKE_HOME, "projects", projectKey(root))
+      ),
+      result.workflowKey,
+      result.runRef,
+      WorkflowPaths.WORKING_FILE_NAME
+    );
+    const persisted = JSON.parse(await fs.readFile(rootFile, "utf8"));
+    assert.strictEqual(persisted.steps[0].workflow.steps.length, 2);
+    assert.strictEqual(
+      persisted.steps[0].workflow.steps[1].script,
+      writeMarkerScript(marker)
+    );
+    const originalHome = process.env.CTRLYOKE_HOME;
+    try {
+      process.env.CTRLYOKE_HOME = env.CTRLYOKE_HOME;
+      const seeded = await WorkingFileManager.seedNewRun(
+        root,
+        result.workflowKey,
+        result.runRef
+      );
+      const next = JSON.parse(
+        await fs.readFile(seeded.workingFilePath, "utf8")
+      );
+      assert.strictEqual(next.steps[0].workflow.steps.length, 2);
+      // The new run gets fresh positional ids on disk (§2.3). Its authored
+      // initial definition, used by New Run (Don't Start), has no runtime.
+      const manifest = JSON.parse(
+        await fs.readFile(path.join(seeded.runDir, "manifest.json"), "utf8")
+      );
+      const body = manifest.initialDefinition.steps[0].workflow;
+      assert.strictEqual(body.steps.length, 2);
+      assert.strictEqual(body.steps[1].script, writeMarkerScript(marker));
+      assert.ok(
+        !JSON.stringify(body).includes('"_runtime"'),
+        JSON.stringify(body)
+      );
+      assert.ok(!JSON.stringify(body).includes('"stepId"'));
+      assert.ok(!JSON.stringify(body).includes('"groupId"'));
+    } finally {
+      if (originalHome === undefined) delete process.env.CTRLYOKE_HOME;
+      else process.env.CTRLYOKE_HOME = originalHome;
+    }
+  });
+
+  test("continue --child resumes a stopped joined child without continuing its parent", async function () {
+    this.timeout(CLI_RUN_TIMEOUT_MS);
+    const root = await makeRoot("ctrlyoke-cli-joined-continue-");
+    const env = { CTRLYOKE_HOME: path.join(root, "state") };
+    const marker = path.join(root, "started");
+    const sentinel = path.join(root, "finish");
+    const parent = await writeWorkflow(root, "parent.ctrlyoke.json", {
+      steps: [
+        {
+          type: "workflow",
+          workflow: {
+            steps: [
+              {
+                type: "script",
+                script: `node -e "const fs=require('fs');fs.writeFileSync(process.argv[1],'ran');const t=setInterval(()=>{if(fs.existsSync(process.argv[2])){clearInterval(t);process.exit(0)}},50)" ${JSON.stringify(marker)} ${JSON.stringify(sentinel)}`,
+              },
+              { prompt: "pending" },
+            ],
+          },
+        },
+      ],
+    });
+    const assertRefused = async (pattern: RegExp): Promise<void> => {
+      const key = await findOnlyLineageKey(env.CTRLYOKE_HOME);
+      const runs = path.join(
+        WorkflowPaths.runsRootForProjectState(
+          path.join(env.CTRLYOKE_HOME, "projects", projectKey(root))
+        ),
+        key
+      );
+      const runRef = (await fs.readdir(runs)).find((name) =>
+        name.startsWith("run-")
+      )!;
+      const [segment] = await fs.readdir(path.join(runs, runRef, "children"));
+      const before = await fs.readFile(
+        path.join(runs, runRef, WorkflowPaths.WORKING_FILE_NAME),
+        "utf8"
+      );
+      for (const command of ["continue", "append"]) {
+        const refused = await runCli(
+          [
+            command,
+            "--workflow",
+            key,
+            "--run",
+            runRef,
+            "--child",
+            segment,
+            ...(command === "append"
+              ? ["--prompt", "must not be committed"]
+              : []),
+            "--json",
+            "-d",
+            root,
+          ],
+          root,
+          env
+        );
+        assert.strictEqual(refused.code, 2, refused.stdout + refused.stderr);
+        assert.match(JSON.parse(refused.stdout).error.message, pattern);
+      }
+      assert.strictEqual(
+        await fs.readFile(
+          path.join(runs, runRef, WorkflowPaths.WORKING_FILE_NAME),
+          "utf8"
+        ),
+        before
+      );
+    };
+    const interrupted = await runCliUntilFileThenInterrupt(
+      ["run", parent, "--headless", "-d", root],
+      root,
+      env,
+      marker,
+      () => assertRefused(/parent run is running/)
+    );
+    assert.strictEqual(interrupted.code, 5, interrupted.stderr);
+    const key = await findOnlyLineageKey(env.CTRLYOKE_HOME);
+    const runs = path.join(
+      WorkflowPaths.runsRootForProjectState(
+        path.join(env.CTRLYOKE_HOME, "projects", projectKey(root))
+      ),
+      key
+    );
+    const runRef = (await fs.readdir(runs)).find((name) =>
+      name.startsWith("run-")
+    )!;
+    const file = path.join(runs, runRef, WorkflowPaths.WORKING_FILE_NAME);
+    const before = await fs.readFile(file, "utf8");
+    const [segment] = await fs.readdir(path.join(runs, runRef, "children"));
+    await fs.rm(marker);
+    const held = await runCliUntilFileThenInterrupt(
+      [
+        "continue",
+        "--workflow",
+        key,
+        "--run",
+        runRef,
+        "--child",
+        segment,
+        "-d",
+        root,
+      ],
+      root,
+      env,
+      marker,
+      async () => {
+        await assertRefused(/executing|sub-workflow.*running/);
+        const selector = [
+          "--workflow",
+          key,
+          "--run",
+          runRef,
+          "--child",
+          segment,
+          "--json",
+          "-d",
+          root,
+        ];
+        const edit = await runCli(
+          ["step", "edit", "--index", "1", "--prompt", "edited", ...selector],
+          root,
+          env
+        );
+        assert.strictEqual(edit.code, 0, edit.stdout + edit.stderr);
+        // A stopped child can still hold its tree lease while execution settles.
+        // Definition writes need only file locks even in that release window.
+        const statePath = path.join(
+          runs,
+          runRef,
+          "children",
+          segment,
+          "1",
+          WorkflowPaths.CHILD_RUN_STATE_FILE_NAME
+        );
+        const state = JSON.parse(await fs.readFile(statePath, "utf8"));
+        await fs.writeFile(
+          statePath,
+          JSON.stringify({
+            ...state,
+            runtime: {
+              ...state.runtime,
+              executionState: EXECUTION_STATES.STOPPED,
+            },
+          })
+        );
+        try {
+          const settling = await runCli(
+            [
+              "step",
+              "edit",
+              "--index",
+              "1",
+              "--prompt",
+              "edited during release",
+              ...selector,
+            ],
+            root,
+            env
+          );
+          assert.strictEqual(
+            settling.code,
+            0,
+            settling.stdout + settling.stderr
+          );
+        } finally {
+          const latest = JSON.parse(await fs.readFile(statePath, "utf8"));
+          await fs.writeFile(
+            statePath,
+            JSON.stringify({
+              ...latest,
+              runtime: {
+                ...latest.runtime,
+                executionState: state.runtime.executionState,
+              },
+            })
+          );
+        }
+        const replacement = await writeWorkflow(
+          root,
+          "replacement.ctrlyoke.json",
+          { steps: [{ type: "script", script: "echo refused" }] }
+        );
+        const running = await runCli(
+          ["step", "edit", replacement, "--index", "0", ...selector],
+          root,
+          env
+        );
+        assert.strictEqual(running.code, 2, running.stdout + running.stderr);
+        assert.match(
+          JSON.stringify(JSON.parse(running.stdout).error),
+          /started|executed|running/i
+        );
+        const continued = await runCli(["continue", ...selector], root, env);
+        assert.strictEqual(
+          continued.code,
+          2,
+          continued.stdout + continued.stderr
+        );
+        assert.strictEqual(
+          JSON.parse(continued.stdout).error.message,
+          "Cannot continue while this run is executing (state running)"
+        );
+        const remove = await runCli(
+          ["step", "remove", "--index", "1", ...selector],
+          root,
+          env
+        );
+        assert.strictEqual(remove.code, 0, remove.stdout + remove.stderr);
+        // Q7: a Re-run of the lineage is refused with the same reason.
+        const rerun = await runCli(
+          ["rerun", "--workflow", key, "--from", runRef, "--json", "-d", root],
+          root,
+          env
+        );
+        assert.strictEqual(rerun.code, 2, rerun.stdout + rerun.stderr);
+        assert.strictEqual(
+          JSON.parse(rerun.stdout).error.message,
+          SUB_WORKFLOW_RUNNING_MESSAGE
+        );
+      }
+    );
+    assert.strictEqual(held.code, 5, held.stderr);
+    await fs.writeFile(sentinel, "go");
+    const continued = await runCli(
+      [
+        "continue",
+        "--workflow",
+        key,
+        "--run",
+        runRef,
+        "--child",
+        segment,
+        "--headless",
+        "--json",
+        "-d",
+        root,
+      ],
+      root,
+      env
+    );
+    assert.strictEqual(continued.code, 0, continued.stderr + continued.stdout);
+    assert.strictEqual(JSON.parse(continued.stdout).child, `${segment}#1`);
+    const after = JSON.parse(await fs.readFile(file, "utf8"));
+    const original = JSON.parse(before);
+    delete after.definitionRevision;
+    delete original.definitionRevision;
+    // The pending step was removed while the child ran.
+    original.steps[0].workflow.steps.pop();
+    assert.deepStrictEqual(after, original);
+  });
+
+  test("continue --child --headless applies per-invocation without modifying the root run file", async function () {
+    this.timeout(CLI_RUN_TIMEOUT_MS);
+    const root = await makeRoot("ctrlyoke-cli-joined-continue-headless-");
+    const env = { CTRLYOKE_HOME: path.join(root, "state") };
+    const marker = path.join(root, "started");
+    const sentinel = path.join(root, "finish");
+    const childDone = path.join(root, "child-done");
+    const parentAfter = path.join(root, "parent-after");
+    const parent = await writeWorkflow(root, "parent.ctrlyoke.json", {
+      executionMode: "interactive",
+      steps: [
+        {
+          type: "workflow",
+          workflow: {
+            executionMode: "interactive",
+            steps: [
+              {
+                type: "script",
+                script: `node -e "const fs=require('fs');fs.writeFileSync(process.argv[1],'ran');const t=setInterval(()=>{if(fs.existsSync(process.argv[2])){clearInterval(t);process.exit(0)}},50)" ${JSON.stringify(marker)} ${JSON.stringify(sentinel)}`,
+              },
+              { type: "script", script: writeMarkerScript(childDone) },
+            ],
+          },
+        },
+        { type: "script", script: writeMarkerScript(parentAfter) },
+      ],
+    });
+    const interrupted = await runCliUntilFileThenInterrupt(
+      ["run", parent, "-d", root],
+      root,
+      env,
+      marker,
+      async () => {}
+    );
+    assert.strictEqual(interrupted.code, 5, interrupted.stderr);
+    const key = await findOnlyLineageKey(env.CTRLYOKE_HOME);
+    const runs = path.join(
+      WorkflowPaths.runsRootForProjectState(
+        path.join(env.CTRLYOKE_HOME, "projects", projectKey(root))
+      ),
+      key
+    );
+    const runRef = (await fs.readdir(runs)).find((name) =>
+      name.startsWith("run-")
+    )!;
+    const [segment] = await fs.readdir(path.join(runs, runRef, "children"));
+    const rootFile = path.join(runs, runRef, WorkflowPaths.WORKING_FILE_NAME);
+    const before = JSON.parse(await fs.readFile(rootFile, "utf8"));
+    assert.strictEqual(before.executionMode, "interactive");
+    assert.strictEqual(before.steps[0].workflow.executionMode, "interactive");
+
+    await fs.writeFile(sentinel, "go");
+    const continued = await runCli(
+      [
+        "continue",
+        "--workflow",
+        key,
+        "--run",
+        runRef,
+        "--child",
+        segment,
+        "--headless",
+        "--json",
+        "-d",
+        root,
+      ],
+      root,
+      env
+    );
+    assert.strictEqual(continued.code, 0, continued.stderr + continued.stdout);
+    assert.strictEqual(JSON.parse(continued.stdout).child, `${segment}#1`);
+    assert.strictEqual(await fs.readFile(childDone, "utf8"), "ran");
+    await assert.rejects(() => fs.access(parentAfter), { code: "ENOENT" });
+
+    // `--headless` applies in memory only; the root run file's wrapper body
+    // and workflow settings are unchanged.
+    const after = JSON.parse(await fs.readFile(rootFile, "utf8"));
+    assert.deepStrictEqual(after, before);
+  });
+
+  test("an orphaned joined child with no copy is shown by history and refused by continue and append", async function () {
+    this.timeout(CLI_RUN_TIMEOUT_MS);
+    const root = await makeRoot("ctrlyoke-cli-orphaned-child-");
+    const env = { CTRLYOKE_HOME: path.join(root, "state") };
+    const parent = await writeWorkflow(root, "parent.ctrlyoke.json", {
+      steps: [
+        {
+          type: "workflow",
+          workflow: {
+            steps: [{ type: "script", script: markerScript("orphan") }],
+          },
+        },
+      ],
+    });
+    const initial = await runCli(
+      ["run", parent, "--headless", "--json", "-d", root],
+      root,
+      env
+    );
+    assert.strictEqual(initial.code, 0, initial.stderr + initial.stdout);
+    const result = JSON.parse(initial.stdout);
+    const selector = result.subWorkflowRuns[0].child;
+    const runDir = path.join(
+      WorkflowPaths.runsRootForProjectState(
+        path.join(env.CTRLYOKE_HOME, "projects", projectKey(root))
+      ),
+      result.workflowKey,
+      result.runRef
+    );
+    const originalHome = process.env.CTRLYOKE_HOME;
+    try {
+      process.env.CTRLYOKE_HOME = env.CTRLYOKE_HOME;
+      // The stopped parent's wrapper becomes a file step (an anchored write,
+      // as an edit through ctrlyoke is), which orphans the inline attempt.
+      const rootFile = path.join(runDir, WorkflowPaths.WORKING_FILE_NAME);
+      const persisted =
+        await WorkingFileManager.readWorkingFileFromDisk(rootFile);
+      await WorkingFileManager.writeWorkingFileAtomic(rootFile, {
+        ...persisted,
+        steps: [
+          {
+            type: "workflow",
+            workflow: "other.ctrlyoke.json",
+            _runtime: persisted.steps![0]._runtime,
+          },
+        ] as typeof persisted.steps,
+      });
+    } finally {
+      if (originalHome === undefined) delete process.env.CTRLYOKE_HOME;
+      else process.env.CTRLYOKE_HOME = originalHome;
+    }
+    const [segment] = await fs.readdir(path.join(runDir, "children"));
+    // A joined child has no copy to remove: it never wrote one.
+    await assert.rejects(
+      fs.access(
+        path.join(
+          runDir,
+          "children",
+          segment,
+          "1",
+          WorkflowPaths.WORKING_FILE_NAME
+        )
+      ),
+      { code: "ENOENT" }
+    );
+    const childArgs = [
+      "--workflow",
+      result.workflowKey,
+      "--run",
+      result.runRef,
+      "--child",
+      selector,
+    ];
+    for (const command of ["show", "steps"]) {
+      const shown = await runCli(
+        ["history", command, ...childArgs, "--json", "-d", root],
+        root,
+        env
+      );
+      assert.strictEqual(shown.code, 0, `${command}: ${shown.stderr}`);
+      assert.ok(
+        shown.stdout.includes("orphan-marker"),
+        `${command}: ${shown.stdout}`
+      );
+    }
+    const continued = await runCli(
+      ["continue", ...childArgs, "--headless", "--json", "-d", root],
+      root,
+      env
+    );
+    assert.notStrictEqual(continued.code, 0, continued.stdout);
+    assert.match(continued.stdout + continued.stderr, /wrapper is missing/);
+    const tail = await writeWorkflow(root, "tail.ctrlyoke.json", {
+      steps: [{ type: "script", script: markerScript("tail") }],
+    });
+    const appended = await runCli(
+      ["append", tail, ...childArgs, "--headless", "--json", "-d", root],
+      root,
+      env
+    );
+    assert.notStrictEqual(appended.code, 0, appended.stdout);
+    assert.match(appended.stdout + appended.stderr, /wrapper is missing/);
+  });
+
+  test("child actions reach a file child and its descendants and refuse rerun", async function () {
+    this.timeout(CLI_RUN_TIMEOUT_MS);
+    const root = await makeRoot("ctrlyoke-cli-child-refusals-");
+    const env = { CTRLYOKE_HOME: path.join(root, "state") };
+    await writeWorkflow(root, "file.ctrlyoke.json", {
+      steps: [
+        {
+          type: "workflow",
+          workflow: { type: "script", script: markerScript("below-file") },
+        },
+      ],
+    });
+    const parent = await writeWorkflow(root, "parent.ctrlyoke.json", {
+      steps: [
+        { type: "workflow", workflow: "file.ctrlyoke.json" },
+        {
+          type: "workflow",
+          workflow: { type: "script", script: markerScript("inline") },
+        },
+      ],
+    });
+    const initial = await runCli(
+      ["run", parent, "--headless", "--json", "-d", root],
+      root,
+      env
+    );
+    assert.strictEqual(initial.code, 0, initial.stdout + initial.stderr);
+    const result = JSON.parse(initial.stdout);
+    const file = result.subWorkflowRuns[0];
+    const inline = result.subWorkflowRuns[1];
+    const runDir = path.join(
+      WorkflowPaths.runsRootForProjectState(
+        path.join(env.CTRLYOKE_HOME, "projects", projectKey(root))
+      ),
+      result.workflowKey,
+      result.runRef
+    );
+    const rootFile = path.join(runDir, WorkflowPaths.WORKING_FILE_NAME);
+    const before = await fs.readFile(rootFile, "utf8");
+    const rerun = await runCli(
+      [
+        "rerun",
+        "--workflow",
+        result.workflowKey,
+        "--from",
+        result.runRef,
+        "--child",
+        inline.child,
+        "--json",
+        "-d",
+        root,
+      ],
+      root,
+      env
+    );
+    assert.strictEqual(rerun.code, 2, rerun.stderr + rerun.stdout);
+    assert.match(
+      JSON.parse(rerun.stdout).error.message,
+      /unknown option.*--child/
+    );
+    // A file child is joined too: its definition is the snapshot its parent
+    // run recorded, so a child action addresses it (and the inline child
+    // below it) like any joined child instead of refusing it as a copy.
+    const snapshotted = JSON.parse(before).steps[0].resolvedWorkflow;
+    assert.ok(snapshotted, "the root run file records the file child");
+    for (const child of [file.child, file.subWorkflowRuns[0].child]) {
+      const selector = child;
+      const completed = await runCli(
+        [
+          "continue",
+          "--workflow",
+          result.workflowKey,
+          "--run",
+          result.runRef,
+          "--child",
+          selector,
+          "--json",
+          "-d",
+          root,
+        ],
+        root,
+        env
+      );
+      assert.strictEqual(
+        completed.code,
+        2,
+        completed.stderr + completed.stdout
+      );
+      assert.match(
+        JSON.parse(completed.stdout).error.message,
+        /no pending work to continue/
+      );
+    }
+    assert.strictEqual(await fs.readFile(rootFile, "utf8"), before);
+    // An append reaches the file child through its snapshot in the root run
+    // file, where its definition lives.
+    const appended = await runCli(
+      [
+        "append",
+        "--workflow",
+        result.workflowKey,
+        "--run",
+        result.runRef,
+        "--child",
+        file.child,
+        "--prompt",
+        "extra step",
+        "--json",
+        "-d",
+        root,
+      ],
+      root,
+      env
+    );
+    assert.strictEqual(appended.code, 0, appended.stderr + appended.stdout);
+    const afterAppend = JSON.parse(await fs.readFile(rootFile, "utf8"));
+    assert.ok(
+      JSON.stringify(afterAppend.steps[0].resolvedWorkflow.definition).includes(
+        "extra step"
+      ),
+      "the appended step is in the file child's snapshot"
+    );
+  });
+
+  test("run --run --child and rerun --child refuse a joined inline child and leave its definition alone", async function () {
+    this.timeout(CLI_RUN_TIMEOUT_MS);
+    const root = await makeRoot("ctrlyoke-cli-child-direct-refusals-");
+    const env = { CTRLYOKE_HOME: path.join(root, "state") };
+    const parent = await writeWorkflow(root, "parent.ctrlyoke.json", {
+      steps: [
+        {
+          type: "workflow",
+          workflow: { type: "script", script: markerScript("inline") },
+        },
+      ],
+    });
+    const initial = await runCli(
+      ["run", parent, "--headless", "--json", "-d", root],
+      root,
+      env
+    );
+    assert.strictEqual(initial.code, 0, initial.stdout + initial.stderr);
+    const result = JSON.parse(initial.stdout);
+    const inline = result.subWorkflowRuns[0];
+    const rootFile = path.join(
+      WorkflowPaths.runsRootForProjectState(
+        path.join(env.CTRLYOKE_HOME, "projects", projectKey(root))
+      ),
+      result.workflowKey,
+      result.runRef,
+      WorkflowPaths.WORKING_FILE_NAME
+    );
+    const before = await fs.readFile(rootFile, "utf8");
+
+    // Run: a run-and-child address is not a way to start a child directly.
+    const run = await runCli(
+      [
+        "run",
+        parent,
+        "--run",
+        result.runRef,
+        "--child",
+        inline.child,
+        "--headless",
+        "--json",
+        "-d",
+        root,
+      ],
+      root,
+      env
+    );
+    assert.strictEqual(run.code, 2, run.stderr + run.stdout);
+    assert.match(
+      JSON.parse(run.stdout).error.message,
+      /Cannot act on a sub-workflow child run directly/
+    );
+    // Re-run: a child is re-run by re-running its parent, so rerun names no child.
+    const rerun = await runCli(
+      [
+        "rerun",
+        "--workflow",
+        result.workflowKey,
+        "--from",
+        result.runRef,
+        "--child",
+        inline.child,
+        "--json",
+        "-d",
+        root,
+      ],
+      root,
+      env
+    );
+    assert.strictEqual(rerun.code, 2, rerun.stderr + rerun.stdout);
+    assert.match(
+      JSON.parse(rerun.stdout).error.message,
+      /unknown option.*--child/
+    );
+    assert.strictEqual(await fs.readFile(rootFile, "utf8"), before);
+  });
+
+  test("a child run is published under its parent run, with no lineage of its own to rerun", async function () {
     this.timeout(CLI_RUN_TIMEOUT_MS);
     const root = await makeRoot("ctrlyoke-cli-child-rerun-");
     const stateHome = path.join(root, "state");
@@ -47,21 +928,43 @@ suite("CLI sub-workflow runs", () => {
       env
     );
     assert.strictEqual(initial.code, 0, initial.stderr);
-    const child = (JSON.parse(initial.stdout) as CliJsonWithChildren)
-      .subWorkflowRuns[0];
+    const initialResult = JSON.parse(initial.stdout) as CliJsonWithChildren & {
+      workflowKey: string;
+      runRef: string;
+    };
+    const child = initialResult.subWorkflowRuns[0];
+    assert.strictEqual(child.workflowKey, undefined);
+    assert.strictEqual(child.attempt, 1);
+    assert.ok(child.child);
     const stateRoot = path.join(stateHome, "projects", projectKey(root));
-    const lineageRoot = path.join(
-      WorkflowPaths.runsRootForProjectState(stateRoot),
-      child.workflowKey
+    const runsRoot = WorkflowPaths.runsRootForProjectState(stateRoot);
+    // Child and grandchild live under the parent run: the parent's lineage
+    // is the only one, so there is no child lineage to rerun or seed.
+    assert.deepStrictEqual(await fs.readdir(runsRoot), [
+      initialResult.workflowKey,
+    ]);
+    // The file child is joined: its directory holds runtime only, and its
+    // definition is the snapshot in the parent run's file.
+    const childDir = path.join(
+      runsRoot,
+      initialResult.workflowKey,
+      initialResult.runRef,
+      "children",
+      child.child!,
+      String(child.attempt)
     );
-    const runsBefore = (await fs.readdir(lineageRoot)).sort();
+    await fs.access(path.join(childDir, "run.json"));
+    await assert.rejects(
+      fs.access(path.join(childDir, WorkflowPaths.WORKING_FILE_NAME)),
+      { code: "ENOENT" }
+    );
     const rerun = await runCli(
       [
         "rerun",
         "--workflow",
-        child.workflowKey,
+        initialResult.workflowKey,
         "--from",
-        child.runRef,
+        initialResult.runRef,
         "--headless",
         "--json",
         "--cwd",
@@ -70,12 +973,23 @@ suite("CLI sub-workflow runs", () => {
       root,
       env
     );
-    assert.notStrictEqual(rerun.code, 0, rerun.stdout);
-    assert.match(rerun.stdout + rerun.stderr, /is a sub-workflow/);
-    assert.deepStrictEqual((await fs.readdir(lineageRoot)).sort(), runsBefore);
+    assert.strictEqual(rerun.code, 0, rerun.stderr);
+    const rerunResult = JSON.parse(rerun.stdout) as CliJsonWithChildren & {
+      runRef: string;
+    };
+    // The parent's rerun publishes its own child, attempt 1 of its own run.
+    assert.notStrictEqual(rerunResult.runRef, initialResult.runRef);
+    assert.deepStrictEqual(
+      rerunResult.subWorkflowRuns.map((entry) => [entry.child, entry.attempt]),
+      [[child.child, 1]]
+    );
+    assert.deepStrictEqual(await fs.readdir(runsRoot), [
+      initialResult.workflowKey,
+    ]);
   });
 
   test("keeps the root run's progress output unprefixed", async function () {
+    expectNoJoinedChildren("it launches no sub-workflow");
     this.timeout(CLI_RUN_TIMEOUT_MS);
     const root = await makeRoot("ctrlyoke-cli-root-output-");
     const env = await fakeCopilotEnv(root);
@@ -215,9 +1129,74 @@ suite("CLI sub-workflow runs", () => {
     const result = JSON.parse(json.stdout) as CliJsonWithChildren;
     assert.strictEqual(result.subWorkflowRuns.length, 1);
     assert.strictEqual(result.subWorkflowRuns[0]?.status, "completed");
-    assert.ok(result.subWorkflowRuns[0]?.workflowKey);
-    assert.ok(result.subWorkflowRuns[0]?.runRef);
+    // A child published under the run is named by its segment and attempt.
+    assert.ok(result.subWorkflowRuns[0]?.child);
+    assert.strictEqual(result.subWorkflowRuns[0]?.attempt, 1);
+    assert.strictEqual(result.subWorkflowRuns[0]?.workflowKey, undefined);
     assert.ok(result.subWorkflowRuns[0]?.stepId);
+  });
+
+  test("history steps --json omits a file child snapshot", async function () {
+    this.timeout(CLI_RUN_TIMEOUT_MS);
+    const root = await makeRoot("ctrlyoke-cli-snapshot-output-");
+    const env = { CTRLYOKE_HOME: path.join(root, "state") };
+    await writeWorkflow(root, "child.ctrlyoke.json", {
+      steps: [
+        { type: "script", script: markerScript("PRIVATE-SNAPSHOT-BODY") },
+      ],
+    });
+    const parent = await writeWorkflow(root, "parent.ctrlyoke.json", {
+      steps: [{ type: "workflow", workflow: "child.ctrlyoke.json" }],
+    });
+    const ran = await runCli(
+      ["run", parent, "--headless", "--json", "-d", root],
+      root,
+      env
+    );
+    assert.strictEqual(ran.code, 0, ran.stderr + ran.stdout);
+    assert.ok(!ran.stdout.includes("resolvedWorkflow"));
+    const result = JSON.parse(ran.stdout);
+    const shown = await runCli(
+      [
+        "history",
+        "steps",
+        "--workflow",
+        result.workflowKey,
+        "--run",
+        result.runRef,
+        "--json",
+        "-d",
+        root,
+      ],
+      root,
+      env
+    );
+    assert.strictEqual(shown.code, 0, shown.stderr);
+    assert.strictEqual(JSON.parse(shown.stdout).steps.length, 1);
+    assert.ok(!shown.stdout.includes("resolvedWorkflow"), shown.stdout);
+    assert.ok(!shown.stdout.includes("PRIVATE-SNAPSHOT-BODY"), shown.stdout);
+    for (const extra of [[], ["--summary"], ["--events"]]) {
+      const full = await runCli(
+        [
+          "history",
+          "show",
+          "--workflow",
+          result.workflowKey,
+          "--run",
+          result.runRef,
+          "--json",
+          ...extra,
+          "-d",
+          root,
+        ],
+        root,
+        env
+      );
+      assert.strictEqual(full.code, 0, full.stderr + full.stdout);
+      // `resolvedWorkflowPath` is a legitimate field; only the snapshot key is barred.
+      assert.ok(!full.stdout.includes('"resolvedWorkflow"'), full.stdout);
+      assert.ok(!full.stdout.includes("PRIVATE-SNAPSHOT-BODY"), full.stdout);
+    }
   });
 
   test("--var overrides a file child's own vars, nested children too, and inline children inherit it (D11)", async function () {
@@ -529,17 +1508,17 @@ suite("CLI sub-workflow runs", () => {
       ["completed", "completed"]
     );
     assert.strictEqual(
-      new Set(result.subWorkflowRuns.map((child) => child.runRef)).size,
+      new Set(result.subWorkflowRuns.map((child) => child.child)).size,
       2,
-      "each lane has its own child run"
+      "each lane has its own segment"
     );
     for (const child of result.subWorkflowRuns) {
-      assert.ok(child.workflowKey);
+      assert.strictEqual(child.attempt, 1);
       assert.ok(child.stepId);
     }
   });
 
-  test("continuing an interrupted child run directly re-runs the step its stop interrupted (I7)", async function () {
+  test("continuing an interrupted parent re-runs its child's interrupted step in the same attempt (D6)", async function () {
     // Node cannot deliver SIGINT on Windows (see cli-interrupt.integration).
     if (process.platform === "win32") this.skip();
     this.timeout(CLI_RUN_TIMEOUT_MS);
@@ -584,16 +1563,17 @@ suite("CLI sub-workflow runs", () => {
     assert.strictEqual(interrupted.code, 5, interrupted.stderr);
     assert.strictEqual(await fs.readFile(marker, "utf8"), "start\n");
 
-    const childKey = await findChildLineageKey(path.join(root, "state"));
+    const parentKey = await findOnlyLineageKey(path.join(root, "state"));
     await fs.writeFile(sentinel, "go");
     const continued = await runCli(
       [
         "continue",
         "--workflow",
-        childKey,
+        parentKey,
         "--run",
         "1",
         "--headless",
+        "--json",
         "--cwd",
         root,
       ],
@@ -602,10 +1582,202 @@ suite("CLI sub-workflow runs", () => {
     );
 
     assert.strictEqual(continued.code, 0, continued.stderr);
+    const result = JSON.parse(continued.stdout) as CliJsonWithChildren;
+    assert.deepStrictEqual(
+      result.subWorkflowRuns.map((child) => [child.attempt, child.status]),
+      [[1, "completed"]],
+      "the continue reattached attempt 1 rather than publishing attempt 2"
+    );
     // The old rule moved past the interrupted step: "start\nsecond\n".
     assert.strictEqual(
       await fs.readFile(marker, "utf8"),
       "start\nstart\ndone\nsecond\n"
+    );
+  });
+
+  test("run --json nests a grandchild under its child, and each child selector addresses its run directory", async function () {
+    this.timeout(CLI_RUN_TIMEOUT_MS);
+    const root = await makeRoot("ctrlyoke-cli-child-tree-");
+    const stateHome = path.join(root, "state");
+    const env = { CTRLYOKE_HOME: stateHome };
+    const parentPath = await writeWorkflow(root, "parent.ctrlyoke.json", {
+      steps: [
+        {
+          type: "workflow",
+          workflow: {
+            steps: [
+              { type: "script", script: markerScript("child") },
+              {
+                type: "workflow",
+                workflow: {
+                  type: "script",
+                  script: markerScript("grandchild"),
+                },
+              },
+            ],
+          },
+        },
+      ],
+    });
+    const run = await runCli(
+      ["run", parentPath, "--headless", "--json", "--cwd", root],
+      root,
+      env
+    );
+    assert.strictEqual(run.code, 0, run.stderr);
+    const result = JSON.parse(run.stdout) as CliJsonWithChildren & {
+      workflowKey: string;
+      runRef: string;
+    };
+    assert.strictEqual(result.subWorkflowRuns.length, 1, run.stdout);
+    const [child] = result.subWorkflowRuns;
+    assert.strictEqual(child.status, "completed");
+    assert.strictEqual(child.attempt, 1);
+    assert.strictEqual(child.subWorkflowRuns?.length, 1, run.stdout);
+    const [grandchild] = child.subWorkflowRuns!;
+    assert.strictEqual(grandchild.status, "completed");
+    assert.strictEqual(grandchild.attempt, 1);
+    assert.strictEqual(grandchild.subWorkflowRuns, undefined);
+    // A direct child is its bare segment; the grandchild's selector carries
+    // the child's attempt, so it is the path from the top-level run.
+    assert.ok(child.child && !child.child.includes("/"), String(child.child));
+    assert.ok(
+      grandchild.child?.startsWith(`${child.child}#1/`),
+      String(grandchild.child)
+    );
+
+    const stateRoot = path.join(stateHome, "projects", projectKey(root));
+    const runDir = path.join(
+      WorkflowPaths.runsRootForProjectState(stateRoot),
+      result.workflowKey,
+      result.runRef
+    );
+    const segments = grandchild
+      .child!.split("/")
+      .map((part) => part.split("#"));
+    const attempts = [child.attempt, grandchild.attempt];
+    let directory = runDir;
+    segments.forEach(([segment, attempt], index) => {
+      directory = path.join(
+        directory,
+        "children",
+        segment,
+        attempt ?? String(attempts[index])
+      );
+    });
+    // An inline grandchild's state is its `run.json`; it writes no copy.
+    await fs.access(
+      path.join(directory, WorkflowPaths.CHILD_RUN_STATE_FILE_NAME)
+    );
+
+    // The same selector works as `--child`.
+    const shown = await runCli(
+      [
+        "history",
+        "show",
+        "--workflow",
+        result.workflowKey,
+        "--run",
+        result.runRef,
+        "--child",
+        grandchild.child!,
+        "--json",
+        "-d",
+        root,
+      ],
+      root,
+      env
+    );
+    assert.strictEqual(shown.code, 0, shown.stderr);
+
+    const nestedTail = await writeWorkflow(root, "nested-tail.ctrlyoke.json", {
+      steps: [
+        {
+          type: "workflow",
+          workflow: {
+            type: "workflow",
+            workflow: { type: "script", script: markerScript("nested-tail") },
+          },
+        },
+      ],
+    });
+    const appended = await runCli(
+      [
+        "append",
+        nestedTail,
+        "--workflow",
+        result.workflowKey,
+        "--run",
+        result.runRef,
+        "--child",
+        child.child!,
+        "--json",
+        "-d",
+        root,
+      ],
+      root,
+      env
+    );
+    assert.strictEqual(appended.code, 0, appended.stdout + appended.stderr);
+    const followups = JSON.parse(appended.stdout);
+    assert.strictEqual(followups.subWorkflowRuns.length, 2);
+    assert.strictEqual(followups.subWorkflowRuns[0].child, grandchild.child);
+    const branch = followups.subWorkflowRuns[1];
+    assert.ok(branch.child.startsWith(`${child.child}#1/`), branch.child);
+    assert.ok(branch.subWorkflowRuns[0].child.startsWith(`${branch.child}#1/`));
+
+    const leafTail = await writeWorkflow(root, "leaf-tail.ctrlyoke.json", {
+      steps: [{ type: "script", script: markerScript("leaf-tail") }],
+    });
+    const leafAppend = await runCli(
+      [
+        "append",
+        leafTail,
+        "--workflow",
+        result.workflowKey,
+        "--run",
+        result.runRef,
+        "--child",
+        grandchild.child!,
+        "--json",
+        "-d",
+        root,
+      ],
+      root,
+      env
+    );
+    assert.strictEqual(
+      leafAppend.code,
+      0,
+      leafAppend.stdout + leafAppend.stderr
+    );
+    assert.strictEqual(
+      JSON.parse(leafAppend.stdout).child,
+      `${grandchild.child}#1`
+    );
+    // A descendant edit changes its ancestor's joined definition. Its next
+    // append must reconcile the derived copy from that join (§5.5).
+    const ancestorAppend = await runCli(
+      [
+        "append",
+        leafTail,
+        "--workflow",
+        result.workflowKey,
+        "--run",
+        result.runRef,
+        "--child",
+        child.child!,
+        "--json",
+        "-d",
+        root,
+      ],
+      root,
+      env
+    );
+    assert.strictEqual(
+      ancestorAppend.code,
+      0,
+      ancestorAppend.stdout + ancestorAppend.stderr
     );
   });
 
@@ -652,13 +1824,18 @@ suite("CLI sub-workflow runs", () => {
   });
 });
 
+interface CliJsonChildRun {
+  stepId?: string;
+  child?: string;
+  attempt?: number;
+  workflowKey?: string;
+  runRef?: string;
+  status: string | null;
+  subWorkflowRuns?: CliJsonChildRun[];
+}
+
 interface CliJsonWithChildren {
-  subWorkflowRuns: Array<{
-    stepId?: string;
-    workflowKey: string;
-    runRef: string;
-    status: string | null;
-  }>;
+  subWorkflowRuns: CliJsonChildRun[];
 }
 
 /** The root's output before child reporting was single-sourced. */
@@ -715,7 +1892,8 @@ async function runCliUntilFileThenInterrupt(
   args: string[],
   cwd: string,
   env: NodeJS.ProcessEnv,
-  file: string
+  file: string,
+  whileRunning?: () => Promise<void>
 ): Promise<{ code: number | null; stderr: string }> {
   const cliPath = path.join(__dirname, "..", "..", "cli.js");
   const child = spawn("node", [cliPath, ...args], {
@@ -752,26 +1930,27 @@ async function runCliUntilFileThenInterrupt(
     }
     await new Promise((resolve) => setTimeout(resolve, 25));
   }
-  child.kill("SIGINT");
+  try {
+    await whileRunning?.();
+  } finally {
+    child.kill("SIGINT");
+    await closed;
+  }
   return { code: await closed, stderr };
 }
 
-/** The one lineage under `stateHome` that a parent step launched. */
-async function findChildLineageKey(stateHome: string): Promise<string> {
+/**
+ * The one lineage under `stateHome`: a parent's children are published under
+ * its run, so they add none.
+ */
+async function findOnlyLineageKey(stateHome: string): Promise<string> {
   const keys: string[] = [];
   const projects = path.join(stateHome, "projects");
   for (const project of await fs.readdir(projects)) {
     const runs = path.join(projects, project, ".runs");
-    const lineages = await fs.readdir(runs).catch(() => [] as string[]);
-    for (const key of lineages) {
-      const descriptor = await fs
-        .readFile(path.join(runs, key, "workflow.json"), "utf8")
-        .then((text) => JSON.parse(text) as { parentLineage?: unknown })
-        .catch(() => undefined);
-      if (descriptor?.parentLineage) keys.push(key);
-    }
+    keys.push(...(await fs.readdir(runs).catch(() => [] as string[])));
   }
-  assert.strictEqual(keys.length, 1, `child lineages: ${keys.join(", ")}`);
+  assert.strictEqual(keys.length, 1, `lineages: ${keys.join(", ")}`);
   return keys[0];
 }
 

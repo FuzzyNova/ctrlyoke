@@ -21,7 +21,8 @@ export function getContextMenuOpener(
  */
 export function isTouchContextMenuEvent(event: MouseEvent): boolean {
   return (
-    "pointerType" in event && (event as PointerEvent).pointerType === "touch"
+    "pointerType" in event &&
+    (event as PointerEvent).pointerType === TOUCH_POINTER_TYPE
   );
 }
 
@@ -33,6 +34,9 @@ export const LONG_PRESS_MOVE_THRESHOLD_PX = 10;
  * this default, and the touch press preview (`utils/touchPressPreview.ts`)
  * hides at the same moment so it never sits over a long-press menu.
  */
+/** `PointerEvent.pointerType` of a finger. */
+export const TOUCH_POINTER_TYPE = "touch";
+
 export const LONG_PRESS_DELAY_MS = 500;
 
 /**

@@ -33,6 +33,7 @@ import {
   parentSelectorsInStep,
   parentSelectorsInText,
 } from "../../utils/ParentReferenceGuard";
+import { childRunFilePath } from "../helpers/childRunTree";
 
 function schemaErrorsFor(priorContext: unknown): string[] {
   const result = new PromptFileParser().validateWorkflowText(
@@ -152,9 +153,7 @@ suite("{ parent } prior context", () => {
   suite("preview", () => {
     let workspaceRoot: string;
     const parentKey = "parent-2026-07-22T00-00-00" as WorkflowKey;
-    const childKey = "child-2026-07-22T00-05-00" as WorkflowKey;
     const parentRunRef = "run-2026-07-22T00-00-00-000Z" as RunRef;
-    const childRunRef = "run-2026-07-22T00-05-00-000Z" as RunRef;
 
     setup(async () => {
       workspaceRoot = await fs.mkdtemp(
@@ -287,10 +286,12 @@ suite("{ parent } prior context", () => {
         },
       ]);
 
-      const childRunDir = WorkflowPaths.runDir(
+      const scopedChild = [{ segment: "000000000001", attempt: 1 }];
+      const childRunDir = WorkflowPaths.childRunDir(
         workspaceRoot,
-        childKey,
-        childRunRef
+        parentKey,
+        parentRunRef,
+        scopedChild
       );
       await fs.mkdir(childRunDir, { recursive: true });
       const childLaunchContext = {
@@ -304,7 +305,7 @@ suite("{ parent } prior context", () => {
       };
       const childManifest = await recorder.initializeRunAt(
         childRunDir,
-        childKey,
+        parentKey,
         1,
         12,
         EXECUTION_STATES.RUNNING,
@@ -313,16 +314,10 @@ suite("{ parent } prior context", () => {
           workflowName: "Child",
           steps: [{ prompt: "local child step" }, { prompt: "use parent" }],
         },
-        {
-          workflowKey: parentKey,
-          runRef: parentRunRef,
-          phase: FINAL_STEP_PHASES.QUEUE,
-          stepId: "s2",
-        },
         childLaunchContext
       );
       await writeTrustedRunFile(
-        WorkflowPaths.runFilePath(workspaceRoot, childKey, childRunRef),
+        childRunFilePath(workspaceRoot, parentKey, parentRunRef, scopedChild),
         { steps: [] },
         { launchContext: childLaunchContext }
       );
@@ -489,27 +484,21 @@ suite("{ parent } prior context", () => {
         localOnlyXml
       );
 
-      const unscopedRunRef = "run-2026-07-22T00-15-00-000Z" as RunRef;
-      const unscopedDir = WorkflowPaths.runDir(
+      const unscopedDir = WorkflowPaths.childRunDir(
         workspaceRoot,
-        childKey,
-        unscopedRunRef
+        parentKey,
+        parentRunRef,
+        [{ segment: "000000000002", attempt: 1 }]
       );
       await fs.mkdir(unscopedDir, { recursive: true });
       const unscopedManifest = await recorder.initializeRunAt(
         unscopedDir,
-        childKey,
+        parentKey,
         2,
         40,
         EXECUTION_STATES.COMPLETED,
         1,
-        { workflowName: "Unscoped", steps: [{ prompt: "use parent" }] },
-        {
-          workflowKey: parentKey,
-          runRef: parentRunRef,
-          phase: FINAL_STEP_PHASES.QUEUE,
-          stepId: "s2",
-        }
+        { workflowName: "Unscoped", steps: [{ prompt: "use parent" }] }
       );
       assert.strictEqual(
         await PriorContextPreviewBuilder.buildPreview(

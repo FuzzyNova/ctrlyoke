@@ -21,9 +21,38 @@ import {
   stripLegacyWorkingFileLineageMetadata,
   getLineageLastModifiedAt,
 } from "../../utils/WorkingFileMetadata";
-import { readWorkflowLockInspection } from "../../utils/WorkflowLockInspector";
+import {
+  isActiveLock,
+  lockCovers,
+  executingChildPaths,
+  readWorkflowLockInspection,
+} from "../../utils/WorkflowLockInspector";
+import type { ChildRunPath } from "../../types/SubWorkflowTypes";
+import { ChildRunStore } from "./ChildRunStore";
 import { WorkflowLineageRepository } from "./WorkflowLineageRepository";
 import { getErrorMessage } from "../../utils/ErrorUtils";
+
+import {
+  isLiveDescendant,
+  listActiveDescendants,
+  type ActiveDescendant,
+} from "./ActiveDescendantScanner";
+import {
+  ChildRunSegmentCollisionError,
+  formatChildRunSelector,
+  parseChildRunSegment,
+  resolveChildSegmentStep,
+} from "../../utils/ChildRunSelector";
+
+export interface GlobalWorkflowChildStatusRow {
+  child: string;
+  stepName: string;
+  executionState: ExecutionState;
+  pauseReason?: WorkflowPauseReason;
+  currentStep: number | null;
+  totalSteps: number;
+  children?: GlobalWorkflowChildStatusRow[];
+}
 
 export const MAX_GLOBAL_STATUS_RESULTS = 100;
 
@@ -35,6 +64,7 @@ export interface GlobalWorkflowStatusSelector {
 /** One executing workflow, as both MCP `global_status` and `ctrlyoke status` report it. */
 export interface GlobalWorkflowStatusRow {
   workflowKey: WorkflowKey;
+  children?: GlobalWorkflowChildStatusRow[];
   runRef: RunRef | null;
   workflowName: string;
   executionState: ExecutionState;
@@ -118,7 +148,8 @@ export class GlobalWorkflowStatusService {
   constructor(
     private readonly workspaceRoot: string,
     private readonly lineageRepository = new WorkflowLineageRepository(),
-    private readonly wording: GlobalWorkflowStatusWording = MCP_GLOBAL_STATUS_WORDING
+    private readonly wording: GlobalWorkflowStatusWording = MCP_GLOBAL_STATUS_WORDING,
+    private readonly inspectLock = readWorkflowLockInspection
   ) {}
 
   private async describeTestRun(
@@ -164,6 +195,10 @@ export class GlobalWorkflowStatusService {
       workflowKeys.map(async (workflowKey) => {
         let filePath: string;
         let runRef: RunRef | null;
+        const lockInspection = await this.inspectLock(
+          this.workspaceRoot,
+          workflowKey
+        );
         try {
           if (selector.runRef) {
             filePath = WorkflowPaths.runFilePath(
@@ -178,10 +213,6 @@ export class GlobalWorkflowStatusService {
               workflowKey
             );
             runRef = descriptor.latestRunRef ?? null;
-            const lockInspection = await readWorkflowLockInspection(
-              this.workspaceRoot,
-              workflowKey
-            );
             if (
               lockInspection.liveness !== WORKFLOW_LOCK_LIVENESS.ABSENT &&
               lockInspection.lock.workflowKey === workflowKey
@@ -224,7 +255,18 @@ export class GlobalWorkflowStatusService {
             currentIndex: 0,
             executionState: EXECUTION_STATES.IDLE,
           };
-          if (!ACTIVE_EXECUTION_STATES.has(runtime.executionState)) {
+          // A child continued directly runs under an idle root (design
+          // §7.3): the root is reported, in its own state, for the live
+          // lock that lists its executing children.
+          const hostsChildren =
+            runRef !== null &&
+            isActiveLock(lockInspection) &&
+            lockInspection.lock.runRef === runRef &&
+            executingChildPaths(lockInspection.lock).length > 0;
+          if (
+            !ACTIVE_EXECUTION_STATES.has(runtime.executionState) &&
+            !hostsChildren
+          ) {
             if (narrowed) {
               notes.push(
                 `${workflowKey}${runRef ? `/${runRef}` : " (never run)"} exists but is not executing (state: ${runtime.executionState}), so it is not listed here.`
@@ -256,7 +298,7 @@ export class GlobalWorkflowStatusService {
             model: data.model ?? null,
             currentStep: finalStepRunning
               ? null
-              : Math.min(runtime.currentIndex + 1, totalSteps),
+              : Math.min((runtime.currentIndex ?? 0) + 1, totalSteps),
             finalStepPass: finalStepRunning
               ? (runtime.finalStep?.loopCount ?? 0) + 1
               : null,
@@ -288,6 +330,95 @@ export class GlobalWorkflowStatusService {
               ? { testRunOf: await this.describeTestRun(descriptor.testRunOf) }
               : {}),
           };
+          if (runRef) {
+            const lock =
+              isActiveLock(lockInspection) &&
+              lockCovers(lockInspection.lock, { workflowKey, runRef })
+                ? lockInspection.lock
+                : undefined;
+            const descendants =
+              lock || runtime.executionState === EXECUTION_STATES.PAUSED
+                ? await listActiveDescendants(
+                    row.runDirectory,
+                    lock ? executingChildPaths(lock) : []
+                  )
+                : [];
+            /** A joined child's steps come through the store, only for rows reported. */
+            const readJoinedFile = (path: ChildRunPath) =>
+              ChildRunStore.readRunFileForDisplay(
+                this.workspaceRoot,
+                WorkflowPaths.childAddressOf({ workflowKey, runRef }, path)
+              ).catch(() => undefined);
+            const project = async (
+              nodes: readonly ActiveDescendant[]
+            ): Promise<GlobalWorkflowChildStatusRow[]> => {
+              const rows: GlobalWorkflowChildStatusRow[] = [];
+              for (const node of nodes) {
+                const childRuntime = node.file?._runtime;
+                const state = node.executionState;
+                const nested = await project(node.children ?? []);
+                const covered =
+                  !!lock &&
+                  lockCovers(
+                    lock,
+                    WorkflowPaths.childAddressOf(
+                      { workflowKey, runRef },
+                      node.path
+                    )
+                  );
+                if (
+                  !isLiveDescendant(
+                    state,
+                    runtime.executionState === EXECUTION_STATES.PAUSED,
+                    !!lock,
+                    covered
+                  )
+                ) {
+                  rows.push(...nested);
+                  continue;
+                }
+                const segment = node.path[node.path.length - 1].segment;
+                const parent =
+                  node.path.length === 1
+                    ? data
+                    : await readJoinedFile(node.path.slice(0, -1));
+                let stepName = segment;
+                try {
+                  const step =
+                    parseChildRunSegment(segment)?.pass !== undefined
+                      ? parent?.finalStep
+                      : resolveChildSegmentStep(parent?.steps ?? [], segment);
+                  stepName = step?.name ?? segment;
+                } catch (error) {
+                  if (!(error instanceof ChildRunSegmentCollisionError))
+                    throw error;
+                }
+                const totalSteps =
+                  (await readJoinedFile(node.path))?.steps?.length ?? 0;
+                rows.push({
+                  child: formatChildRunSelector(node.path),
+                  stepName,
+                  executionState: state,
+                  ...(childRuntime?.pauseReason
+                    ? { pauseReason: childRuntime.pauseReason }
+                    : {}),
+                  currentStep:
+                    childRuntime?.finalStep?.phase ===
+                    FINAL_STEP_PHASES.FINAL_STEP
+                      ? null
+                      : Math.min(
+                          (childRuntime?.currentIndex ?? 0) + 1,
+                          totalSteps
+                        ),
+                  totalSteps,
+                  ...(nested.length ? { children: nested } : {}),
+                });
+              }
+              return rows;
+            };
+            const children = await project(descendants);
+            if (children.length) row.children = children;
+          }
           return row;
         } catch (error) {
           if (narrowed) {

@@ -5,6 +5,7 @@ import * as path from "path";
 import {
   createWorkflowLineageNotFoundError,
   resolveCliRunRef,
+  resolveCliChildRun,
   resolveCliRunRefAtLineage,
 } from "../../cli/CliRunSelector";
 import type { OutputHistoryManager } from "../../core/orchestration/OutputHistoryManager";
@@ -44,7 +45,77 @@ function historyWith(summaries: RunSummary[]): OutputHistoryManager {
 }
 
 suite("CliRunSelector", () => {
-  test("child lineages match keys but do not contribute names or slugs", async () => {
+  test("resolves latest and explicit child attempts at each level", async () => {
+    const root = await fs.mkdtemp(
+      path.join(os.tmpdir(), "ctrlyoke-child-selector-")
+    );
+    try {
+      const address = { workflowKey, runRef: WorkflowPaths.formatRunRef(7000) };
+      for (const child of [
+        [{ segment: "step", attempt: 1 }],
+        [{ segment: "step", attempt: 2 }],
+        [
+          { segment: "step", attempt: 2 },
+          { segment: "nested", attempt: 3 },
+        ],
+      ]) {
+        await fs.mkdir(
+          WorkflowPaths.childRunDir(root, workflowKey, address.runRef, child),
+          { recursive: true }
+        );
+      }
+      assert.deepStrictEqual(
+        (await resolveCliChildRun(root, address, "step/nested")).child,
+        [
+          { segment: "step", attempt: 2 },
+          { segment: "nested", attempt: 3 },
+        ]
+      );
+      assert.deepStrictEqual(
+        (await resolveCliChildRun(root, address, "step#1")).child,
+        [{ segment: "step", attempt: 1 }]
+      );
+      const pinned = [{ segment: "step", attempt: 1 }];
+      assert.deepStrictEqual(
+        (
+          await WorkflowPaths.resolveChildRunSelector(
+            root,
+            address,
+            [{ segment: "step" }],
+            pinned
+          )
+        )?.child,
+        pinned
+      );
+      assert.strictEqual(
+        await WorkflowPaths.resolveChildRunSelector(
+          root,
+          address,
+          [{ segment: "step", attempt: 2 }],
+          pinned
+        ),
+        undefined
+      );
+      assert.strictEqual(
+        await WorkflowPaths.resolveChildRunSelector(root, address, [
+          { segment: "missing" },
+        ]),
+        undefined
+      );
+      await assert.rejects(
+        resolveCliChildRun(root, address, "step/missing"),
+        /No child run/
+      );
+      await assert.rejects(
+        resolveCliChildRun(root, address, "../bad"),
+        /Invalid --child/
+      );
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("test lineages match keys but do not contribute names or slugs", async () => {
     const parent = "build-2026-07-20T10-30-00-000" as WorkflowKey;
     const child = "build-2026-07-21T10-30-00-000" as WorkflowKey;
     const childOnly = "tests-2026-07-21T10-30-00-000" as WorkflowKey;
@@ -54,14 +125,14 @@ suite("CliRunSelector", () => {
         child,
         {
           workflowName: "Build",
-          parentLineage: { workflowKey: parent, stepKey: "build" },
+          testRunOf: { workflowKey: parent, inlinePath: "build" },
         } as WorkflowLineageDescriptor,
       ],
       [
         childOnly,
         {
           workflowName: "Tests",
-          parentLineage: { workflowKey: parent, stepKey: "tests" },
+          testRunOf: { workflowKey: parent, inlinePath: "tests" },
         } as WorkflowLineageDescriptor,
       ],
     ]);

@@ -97,7 +97,8 @@ export const WorkflowControls: React.FC<WorkflowControlsProps> = ({
   // root workflow before they act (`utils/inlineProjectionExit.ts`). Queueing
   // a file and duplicating act on the open workflow itself, which an inline
   // workflow does not offer, so they stay off with a reason.
-  const isInlineProjectionOpen = useIsViewingInlineProjection();
+  const viewingInlineProjection = useIsViewingInlineProjection();
+  const isInlineProjectionOpen = viewingInlineProjection;
   const inlineUnavailableTitle = isInlineProjectionOpen
     ? INLINE_PROJECTION_UI_TEXT.HEADER_ACTION_UNAVAILABLE
     : undefined;

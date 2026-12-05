@@ -16,7 +16,8 @@ import type {
   ParsedPromptFile,
   WorkflowLineageCreationOptions,
 } from "../../types/CtrlYokeTypes";
-import { ChildLineageBusyError } from "./ChildLineageReservation";
+import type { ChildRunLaunchTarget } from "../../types/SubWorkflowTypes";
+import { HiddenLineageBusyError } from "./HiddenLineageReservation";
 import type { IDashboardSink } from "../../types/IDashboardSink";
 import { normalizeAgentSelection } from "../WorkflowStepSanitizer";
 import type { CompatibilityDiagnostic } from "../../types/CompatibilityTypes";
@@ -42,6 +43,7 @@ import { StatusMessageReporter } from "./StatusMessageReporter";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { WorkflowLineageRepository } from "./WorkflowLineageRepository";
 import { readRunLaunchContext } from "./RunLaunchContextReader";
+import { TimelineRecorder } from "./TimelineRecorder";
 
 /** How a working file is being loaded. */
 export interface WorkingFileLoadOptions {
@@ -68,7 +70,6 @@ export class PromptFileLoader {
   private readonly lineageRepository = new WorkflowLineageRepository();
   private lastMissingAssetDirectories: string[] = [];
   private lastSchemaWarnings: WorkflowValidationWarning[] = [];
-
   constructor(
     private promptFileParser: PromptFileParser,
     private promptQueue: PromptQueue,
@@ -137,7 +138,7 @@ export class PromptFileLoader {
       );
     } catch (error) {
       // The parent's step reports a busy child lineage under its onFail.
-      if (error instanceof ChildLineageBusyError) throw error;
+      if (error instanceof HiddenLineageBusyError) throw error;
       notifyUserFeedback(
         this.userFeedbackSink,
         USER_FEEDBACK_SEVERITY.ERROR,
@@ -187,6 +188,9 @@ export class PromptFileLoader {
    * @param lineageName The exact name for the new lineage. Without it the
    *   name is derived from `displayName` like a file name, which keeps only
    *   the text after its last slash.
+   * @param runFile The definition is a run's own (a child launched from a run
+   *   file's inline body), so a nested inline body may hold its stable ids.
+   *   Authored and template loads leave it off, which refuses them.
    */
   async loadFromMemoryOrThrow(
     promptFile: PromptFile,
@@ -194,7 +198,8 @@ export class PromptFileLoader {
     workspaceFolderPath?: string,
     lineageName?: string,
     sourceDefinitionPath?: string,
-    lineageOptions?: WorkflowLineageCreationOptions
+    lineageOptions?: WorkflowLineageCreationOptions,
+    runFile = false
   ): Promise<string | undefined> {
     return this.loadParsedPromptFile(
       promptFile,
@@ -205,7 +210,54 @@ export class PromptFileLoader {
       lineageName,
       true,
       sourceDefinitionPath,
-      lineageOptions
+      lineageOptions,
+      runFile
+    );
+  }
+
+  /**
+   * Load a joined child's launch (design §4.3): `definition` is what
+   * `buildChildDefinition` built, settings defaults included, and it goes
+   * straight into the queue. No draft is written: the launch is staged under
+   * its parent run and the run is written from the queue when it starts
+   * (`PromptQueue.promoteChildRun`). Throws on any failure.
+   */
+  async loadJoinedChildLaunchOrThrow(
+    definition: PromptFile,
+    displayName: string,
+    workspaceFolderPath: string,
+    target: ChildRunLaunchTarget,
+    sourceDefinitionPath?: string
+  ): Promise<string | undefined> {
+    const workingFilePath = await this.loadParsedPromptFile(
+      definition,
+      displayName,
+      workspaceFolderPath,
+      undefined,
+      [],
+      displayName,
+      true,
+      sourceDefinitionPath,
+      undefined,
+      true,
+      target
+    );
+    return workingFilePath;
+  }
+
+  /**
+   * The settings defaults a load applies to `promptFile`: every execution
+   * property it does not set, from settings (see `populateSettingsDefaults`).
+   * An inline child passes `seedConditions: false`: it inherits its parent's
+   * condition presets, so the settings library must not seed its own.
+   */
+  static settingsDefaultsFor(
+    promptFile: PromptFile,
+    seedConditions = true
+  ): Record<string, unknown> {
+    return PromptFileLoader.populateSettingsDefaults(
+      PromptFileLoader.extractWorkflowProperties(promptFile),
+      seedConditions
     );
   }
 
@@ -227,7 +279,10 @@ export class PromptFileLoader {
     authoredName?: string,
     throwOnFailure = false,
     assetSourceDefinitionPath?: string,
-    lineageOptions?: WorkflowLineageCreationOptions
+    lineageOptions?: WorkflowLineageCreationOptions,
+    runFile = false,
+    /** A joined child's launch: staged, never written (see `loadJoinedChildLaunchOrThrow`). */
+    joinedChildLaunch?: ChildRunLaunchTarget
   ): Promise<string | undefined> {
     this.lastSchemaWarnings = [...schemaWarnings];
     if (!promptFile.steps) {
@@ -250,6 +305,7 @@ export class PromptFileLoader {
         parallelGroups: promptFile.parallelGroups,
         workflowProperties: promptFile,
         outerTemplate: promptFile.outerTemplate,
+        runFile,
       }
     );
     if (!validation.valid) {
@@ -272,7 +328,15 @@ export class PromptFileLoader {
 
     // Create the lineage's draft under run storage/<workflowKey>/draft/.
     let workingFilePath: string | undefined;
-    if (workspaceFolderPath) {
+    if (workspaceFolderPath && joinedChildLaunch) {
+      // The definition is already complete (`buildChildDefinition` applied
+      // the recorded settings defaults); nothing is written until it starts.
+      workingFilePath = await this.promptQueue.stageChildRunLaunch(
+        workspaceFolderPath,
+        joinedChildLaunch,
+        authoredName ?? displayName
+      );
+    } else if (workspaceFolderPath) {
       try {
         workingFilePath = await this.promptQueue.createWorkingFile(
           displayName,
@@ -286,7 +350,8 @@ export class PromptFileLoader {
         // Copy workflow-level properties from loaded file to working file
         // This ensures file properties take precedence over pending/global settings
         if (workingFilePath) {
-          const updates = this.extractWorkflowProperties(promptFile);
+          const updates =
+            PromptFileLoader.extractWorkflowProperties(promptFile);
 
           if (Object.keys(updates).length > 0) {
             const result = await this.promptQueue.updateWorkingFileProperties(
@@ -312,10 +377,7 @@ export class PromptFileLoader {
           // not explicitly specified in the source file. Apply to both the on-disk
           // working file AND the in-memory promptFile so getWorkflowFile() reflects
           // the full resolved configuration (e.g. toolPermissions from --headless).
-          const defaults = PromptFileLoader.populateSettingsDefaults(
-            updates,
-            !(lineageOptions?.childLineage && !originalFilePath)
-          );
+          const defaults = PromptFileLoader.populateSettingsDefaults(updates);
 
           if (Object.keys(defaults).length > 0) {
             await this.promptQueue.updateWorkingFileProperties(defaults, {
@@ -330,7 +392,9 @@ export class PromptFileLoader {
       } catch (error) {
         // A child launch without its lineage has no run to report on, so its
         // failure must reach the launching step rather than fall back.
-        if (lineageOptions?.childLineage) throw error;
+        if (lineageOptions?.testLineage) {
+          throw error;
+        }
         Log.error("[PromptFileLoader] Failed to create working file:", error);
         // Continue without working file (fallback to in-memory queue)
       }
@@ -393,6 +457,9 @@ export class PromptFileLoader {
     loadOptions: WorkingFileLoadOptions = {}
   ): Promise<void> {
     try {
+      // A joined child is read through `ChildRunStore`, which resolves its
+      // root run file from the state root.
+      this.promptQueue.setWorkingFileWorkspaceRoot?.(workspaceFolderPath);
       // Read working file
       const workingFile =
         await this.promptQueue.readWorkingFile(workingFilePath);
@@ -408,18 +475,39 @@ export class PromptFileLoader {
       if (descriptor) {
         this.promptQueue.syncWorkflowName(descriptor.workflowName);
       }
+      // A relocated child run has no descriptor: it is addressed by its path
+      // under the root run, and its name is the one its timeline recorded.
+      const childAddress = workspaceFolderPath
+        ? WorkflowPaths.parseRunAddressFromWorkingFile(
+            workspaceFolderPath,
+            workingFilePath
+          )
+        : undefined;
+      const runAddress = childAddress?.child
+        ? childAddress
+        : address?.runRef
+          ? { workflowKey: address.workflowKey, runRef: address.runRef }
+          : undefined;
+      if (childAddress?.child && workspaceFolderPath) {
+        const childName = await new TimelineRecorder()
+          .readManifest(
+            WorkflowPaths.runAddressManifestPath(
+              workspaceFolderPath,
+              childAddress
+            )
+          )
+          .then((manifest) => manifest.initialDefinition?.workflowName)
+          .catch(() => undefined);
+        if (childName) this.promptQueue.syncWorkflowName(childName);
+      }
       // A child run's own recorded base, not the lineage's latest file.
       const runLaunchContext =
-        address?.runRef && workspaceFolderPath
-          ? await readRunLaunchContext(
-              workspaceFolderPath,
-              { workflowKey: address.workflowKey, runRef: address.runRef },
-              {
-                imported: Boolean(
-                  descriptor?.importedFrom || workingFile._runtime?.importedFrom
-                ),
-              }
-            )
+        runAddress && workspaceFolderPath
+          ? await readRunLaunchContext(workspaceFolderPath, runAddress, {
+              imported: Boolean(
+                descriptor?.importedFrom || workingFile._runtime?.importedFrom
+              ),
+            })
           : undefined;
       const originalFilePath = runLaunchContext
         ? runLaunchContext.sourceDefinitionPath
@@ -437,6 +525,9 @@ export class PromptFileLoader {
             // so far, so a view or restore load accepts it with a diagnostic.
             // Loading it to run it, and authored loads, still refuse it.
             workingFile: !loadOptions.refuseEmptyInlineWorkflows,
+            // Run storage is where an inline body keeps its stable ids; the
+            // flag above is off when loading to run, so it cannot carry this.
+            runFile: true,
           }
         );
         if (!validation.valid) {
@@ -471,7 +562,8 @@ export class PromptFileLoader {
         );
         await this.promptQueue.restoreFromWorkingFile(
           workingFilePath,
-          preventRunningAutoStart
+          preventRunningAutoStart,
+          workspaceFolderPath
         );
         if (descriptor) {
           this.promptQueue.syncWorkflowName(descriptor.workflowName);
@@ -629,7 +721,7 @@ export class PromptFileLoader {
    * Extract workflow-level ExecutionProperties from a parsed prompt file.
    * Type-safe access without `as any` casts — uses the known keys from ExecutionProperties.
    */
-  private extractWorkflowProperties(
+  private static extractWorkflowProperties(
     promptFile: PromptFile
   ): Record<string, unknown> {
     const updates: Record<string, unknown> = {};

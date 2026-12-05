@@ -90,7 +90,10 @@ import {
 import { getBranchCompletions } from "../completions/BranchCompletionHelpers";
 import { getWorktreeDirectoryCompletions } from "../completions/WorktreeDirectoryCompletionHelpers";
 import { getStashList, gitRefExists } from "../utils/GitUtils";
-import { ContextExpander } from "../utils/ContextExpander";
+import {
+  ContextExpander,
+  type ContextExpanderOptions,
+} from "../utils/ContextExpander";
 import {
   decodePriorContextTokenRef,
   isParentPriorContextRef,
@@ -105,24 +108,22 @@ import type {
   RunOutputResolver,
 } from "../core/orchestration/RunOutputResolver";
 import { PromptFileParser } from "../core/PromptFileParser";
+import type { ChildRunAddress, RunAddress } from "../types/SubWorkflowTypes";
 import type { WorkflowFileKind } from "../types/DashboardConstants";
-import type {
-  RunRef,
-  WorkflowKey,
-  WorkflowStep,
-  WorkflowViewAddress,
-} from "../types/CtrlYokeTypes";
+import type { WorkflowStep, WorkflowViewAddress } from "../types/CtrlYokeTypes";
+import { ChildRunStore } from "../core/orchestration/ChildRunStore";
 import type { ViewDefinitionSource } from "../core/orchestration/ViewDefinitionSource";
 import type { DashboardClientContext } from "./DashboardClientContext";
 import type { SecretRegistryService } from "./SecretRegistryService";
 
 export interface PromptEditorOutputHistoryPort {
   getRunOutputResolver(): RunOutputResolver;
-  getHistoryFilePath(workflowKey: WorkflowKey, runRef: RunRef): string;
+  getHistoryFilePath(address: RunAddress): string;
 }
 
 export interface PromptEditorOrchestratorPort extends ViewDefinitionSource {
   getViewAddress(clientId: string): WorkflowViewAddress | null;
+  getShownChildRunAddress(clientId: string): ChildRunAddress | undefined;
   getViewFilePath(clientId: string): string | null;
   getViewSourceDefinitionPath(clientId: string): Promise<string | null>;
   updateWorkflowTrustedExternalRootsForClient(
@@ -282,6 +283,13 @@ export class PromptEditorSupportService {
     private readonly fileWatcherFactory?: FileWatcherFactory,
     private readonly completionCore?: CompletionCore
   ) {}
+
+  protected readShownChildRunFile(
+    root: string,
+    address: ChildRunAddress
+  ): ReturnType<typeof ChildRunStore.readRunFileForDisplay> {
+    return ChildRunStore.readRunFileForDisplay(root, address);
+  }
 
   validateWorkflowDocument(
     text: string,
@@ -1556,7 +1564,14 @@ export class PromptEditorSupportService {
     if (!orchestrator) return undefined;
     // A projection's definition is never a file, and the bound instance's
     // queue is its parent's: neither may answer for it.
-    if (orchestrator.viewsInlineProjection(clientId)) return undefined;
+    if (orchestrator.viewsInlineProjection(clientId)) {
+      const child = orchestrator.getShownChildRunAddress(clientId);
+      const root = this.getWorkspaceRoot();
+      // A child's state is its `run.json`.
+      return child && root
+        ? WorkflowPaths.runStatePath(root, child)
+        : undefined;
+    }
     const viewFilePath = orchestrator.getViewFilePath(clientId);
     if (viewFilePath && fs.existsSync(viewFilePath)) {
       return viewFilePath;
@@ -1587,7 +1602,10 @@ export class PromptEditorSupportService {
     const isParentRef = Boolean(parsed && isParentPriorContextRef(parsed.ref));
     const parentNote = `<!-- $${ref}: ${PARENT_OUTPUT_PREVIEW_NOTE} -->`;
     const orchestrator = this.getOrchestrator();
-    if (orchestrator?.viewsInlineProjection(ctx.clientId)) {
+    if (
+      orchestrator?.viewsInlineProjection(ctx.clientId) &&
+      !orchestrator.getShownChildRunAddress(ctx.clientId)
+    ) {
       // A projection has no run of its own and its steps have never executed:
       // local step refs have no output to show, exactly as in a draft.
       // Parent refs keep their note.
@@ -1603,12 +1621,22 @@ export class PromptEditorSupportService {
     );
     if (workingFilePath && orchestrator) {
       try {
-        const raw = fs.readFileSync(workingFilePath, "utf-8");
-        const workingFile = JSON.parse(raw) as { steps?: unknown[] };
+        const parsed =
+          WorkflowPaths.parseTreeWorkingFileAddressFromPath(workingFilePath);
+        // A joined child has no definition file of its own: its steps are the
+        // join of its parent's wrapper and its `run.json` (design §5.2).
+        const workingFile =
+          parsed?.runRef && parsed.childPath?.length
+            ? await this.readShownChildRunFile(this.getWorkspaceRoot(), {
+                workflowKey: parsed.workflowKey,
+                runRef: parsed.runRef,
+                child: parsed.childPath as ChildRunAddress["child"],
+              })
+            : (JSON.parse(fs.readFileSync(workingFilePath, "utf-8")) as {
+                steps?: unknown[];
+              });
         const steps = (workingFile.steps ?? []) as WorkflowStep[];
-        const address =
-          WorkflowPaths.parseWorkingFileAddressFromPath(workingFilePath);
-        if (!address?.runRef) {
+        if (!parsed?.runRef) {
           return isParentRef
             ? parentNote
             : `<!-- $${ref}: no executed run output is available for this draft -->`;
@@ -1619,10 +1647,14 @@ export class PromptEditorSupportService {
           stepCount,
           steps,
           outputHistoryManager.getRunOutputResolver(),
-          outputHistoryManager.getHistoryFilePath(
-            address.workflowKey,
-            address.runRef
-          ),
+          outputHistoryManager.getHistoryFilePath({
+            workflowKey: parsed.workflowKey,
+            runRef: parsed.runRef,
+            // A relocated child resolves `$parent:` against its own launch scope.
+            ...(parsed.childPath?.length
+              ? { child: parsed.childPath as ChildRunAddress["child"] }
+              : {}),
+          }),
           orchestrator.getPriorContextProjectionOptions()
         );
       } catch {
@@ -1670,6 +1702,13 @@ export class PromptEditorSupportService {
         error
       );
     }
+  }
+
+  /** The expander attachment token counts are estimated with; a seam for tests. */
+  protected createContextExpander(
+    options: ContextExpanderOptions
+  ): ContextExpander {
+    return new ContextExpander(options);
   }
 
   /**
@@ -1749,7 +1788,7 @@ export class PromptEditorSupportService {
               return;
             }
 
-            const expander = new ContextExpander({
+            const expander = this.createContextExpander({
               workspaceRoot,
               additionalTrustedRoots: trustedRoots,
               namedRoots,

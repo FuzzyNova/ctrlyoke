@@ -9,6 +9,7 @@ import type {
   InlineProjectionInheritedLayer,
 } from "../types/WebviewMessageTypes";
 import {
+  authoredWorkingRoot,
   INLINE_INHERITED_EXECUTION_KEYS,
   layerInlineRoot,
 } from "../utils/InlineSubWorkflowMaterializer";
@@ -23,20 +24,8 @@ const INHERITABLE_KEYS: readonly InlineInheritableKey[] = [
   PROMPT_PROPERTIES.TRUSTED_EXTERNAL_ROOTS,
 ] as InlineInheritableKey[];
 
-/**
- * The top-level root as an inline child inherits from it: its authored keys
- * only. A key the working file names in `_runtime.settingsDefaultedKeys` was
- * backfilled from settings, so the child gets it from settings too, never
- * "from the parent".
- */
-export function authoredWorkingRoot(definition: PromptFile): PromptFile {
-  const root = { ...definition } as Record<string, unknown>;
-  const runtime = root[PROMPT_PROPERTIES.RUNTIME] as
-    { settingsDefaultedKeys?: readonly string[] } | undefined;
-  for (const key of runtime?.settingsDefaultedKeys ?? []) delete root[key];
-  delete root[PROMPT_PROPERTIES.RUNTIME];
-  return root as PromptFile;
-}
+// Defined beside the launch's `inheritedParentRootOf`, so both take one root.
+export { authoredWorkingRoot };
 
 function hasVars(root: PromptFile): boolean {
   return Object.keys(root.vars ?? {}).length > 0;
@@ -52,8 +41,11 @@ function hasVars(root: PromptFile): boolean {
  */
 export function computeInlineInheritedLayer(
   topLevelRoot: PromptFile,
-  levels: readonly AuthoredInlineWorkflowDefinition[]
+  levels: readonly AuthoredInlineWorkflowDefinition[],
+  fileLevels: ReadonlySet<number> = new Set()
 ): InlineProjectionInheritedLayer {
+  // A file level inherits nothing: its own definition is all it runs.
+  if (fileLevels.has(levels.length - 1)) return {};
   let effective = topLevelRoot;
   const sources = new Map<InlineInheritableKey, number>();
   for (const key of INHERITABLE_KEYS) {
@@ -69,6 +61,21 @@ export function computeInlineInheritedLayer(
   // inherited layer sits beneath.
   levels.slice(0, -1).forEach((authored, index) => {
     const childRoot = projectInlineDefinition(authored);
+    if (fileLevels.has(index)) {
+      // A file level is its own definition (phase 5 §3.5): nothing above it
+      // reaches it, and its own keys, trust roots included, are what the
+      // levels below it inherit.
+      effective = childRoot;
+      sources.clear();
+      for (const key of INHERITABLE_KEYS) {
+        const supplies =
+          key === PROMPT_PROPERTIES.VARS
+            ? hasVars(childRoot)
+            : childRoot[key] !== undefined;
+        if (supplies) sources.set(key, index + 1);
+      }
+      return;
+    }
     effective = layerInlineRoot(effective, childRoot);
     for (const key of INHERITABLE_KEYS) {
       // A child's own trustedExternalRoots never applies (I2).

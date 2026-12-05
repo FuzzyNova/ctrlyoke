@@ -49,6 +49,7 @@ import { useIsSystemGeneratedWorkflow } from "../../hooks/useIsSystemGeneratedWo
 import {
   useIsInlineProjectionReadOnly,
   useIsViewingInlineProjection,
+  useIsViewingRunModeFrame,
 } from "../../hooks/useIsViewingInlineProjection";
 import { InlineInheritedSourceNote } from "../shared/InlineInheritedSourceNote";
 import { InlineTrustedRootsReadOnly } from "../shared/InlineTrustedRootsReadOnly";
@@ -71,6 +72,7 @@ import {
 } from "../../types/dropdownNamespaces";
 import { useModelDropdownHiding } from "../../hooks/useModelDropdownHiding";
 import { triggerPanelAnimation } from "@utils/panelAnimation";
+import { topInlineFrame } from "@utils/viewAddress";
 import { defaultModelForHarness } from "@utils/harnessChangeCascade";
 import {
   PanelBar,
@@ -345,6 +347,10 @@ const WorkflowPropertiesPanelInner: React.FC<{
   // wrapper step having started makes every control read-only.
   const isInlineProjection = useIsViewingInlineProjection();
   const isInlineProjectionReadOnly = useIsInlineProjectionReadOnly();
+  // A run's name and settings can't change in a run-mode frame, whether or not
+  // its steps do (Q3).
+  const isRunModeFrame = useIsViewingRunModeFrame();
+  const isFileFrame = useUiStore((s) => topInlineFrame(s)?.fileChild === true);
   const inheritedLayer = useSettingsStore((s) => s.inheritedWorkflowProperties);
   const {
     availableAgents,
@@ -1619,7 +1625,7 @@ const WorkflowPropertiesPanelInner: React.FC<{
       {/* Body - Scrollable (pointer-events disabled in CLI watch mode) */}
       <div
         ref={scrollBodyRef}
-        className={`flex-1 overflow-y-auto${activePage === DRAWER_PAGES.MCP ? " flex flex-col" : ""}${isExternallyManaged || isViewingDeletedWorkflow || isSystemGeneratedWorkflow || isInlineProjectionReadOnly ? " pointer-events-none opacity-60 select-none" : ""}`}
+        className={`flex-1 overflow-y-auto${activePage === DRAWER_PAGES.MCP ? " flex flex-col" : ""}${isExternallyManaged || isViewingDeletedWorkflow || isSystemGeneratedWorkflow || isInlineProjectionReadOnly || isRunModeFrame ? " pointer-events-none opacity-60 select-none" : ""}`}
       >
         <PageTitle
           title={drawerPageTitle(activePage)}
@@ -2617,10 +2623,16 @@ const WorkflowPropertiesPanelInner: React.FC<{
                   >
                     {isInlineProjection ? (
                       <InlineTrustedRootsReadOnly
+                        fileChild={isFileFrame}
                         roots={
-                          inheritedTrustedRoots === undefined
-                            ? liveTrustedExternalRoots
-                            : inheritedTrustedRoots
+                          isFileFrame
+                            ? workflowProperties.trustedExternalRoots ===
+                              undefined
+                              ? liveTrustedExternalRoots
+                              : workflowProperties.trustedExternalRoots
+                            : inheritedTrustedRoots === undefined
+                              ? liveTrustedExternalRoots
+                              : inheritedTrustedRoots
                         }
                       />
                     ) : (

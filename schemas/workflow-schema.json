@@ -874,6 +874,18 @@
           "description": "Stop the remaining members as soon as one member fails. Default: true. Not substituted: This structural field or identity value stays as authored.",
           "type": "boolean",
           "default": true
+        },
+        "_runtime": {
+          "type": "object",
+          "description": "Written by ctrlyoke in run files only, inside an inline workflow definition: the group's stable id. An authored file cannot carry it. Not substituted: This structural field or identity value stays as authored.",
+          "properties": {
+            "groupId": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The group's stable id within its inline workflow definition. Not substituted: This structural field or identity value stays as authored."
+            }
+          },
+          "additionalProperties": false
         }
       },
       "required": ["parallel"],
@@ -1089,7 +1101,7 @@
     },
     "subWorkflowStep": {
       "type": "object",
-      "description": "Runs another ctrlyoke workflow, a file or an inline definition, to completion as its own child run, with its own lineage and run history. A file child keeps its own harness, vars, and finalStep; an inline child inherits the parent's workflow-level settings and variables. If the child has no worktree key, it runs in the parent's execution root; otherwise its worktree setting is honoured. The parent step waits until the child run ends. A stopped child always stops the parent; onFail controls failed children.",
+      "description": "Runs another ctrlyoke workflow, a file or an inline definition, to completion as its own child run, stored inside the parent run. A file child keeps its own harness, vars, and finalStep; an inline child inherits the parent's workflow-level settings and variables. If the child has no worktree key, it runs in the parent's execution root; otherwise its worktree setting is honoured. The parent step waits until the child run ends. A stopped child always stops the parent; onFail controls failed children.",
       "allOf": [
         {
           "$ref": "#/$defs/stepDisplayProperties"
@@ -1117,12 +1129,71 @@
           "$ref": "#/$defs/stepOnFail",
           "description": "What to do when the child run fails or cannot start. 'stopWorkflow' fails this step and stops the parent; 'continue' records the failure on the step and advances. A stopped child always stops the parent."
         },
+        "resolvedWorkflow": {
+          "$ref": "#/$defs/resolvedWorkflowSnapshot",
+          "description": "Written by ctrlyoke in run files only, never authored: the definition of the file named by a string `workflow`, as this run read it. Authored files, MCP tool arguments and queued workflows that carry it are rejected. Not substituted: This structural field or identity value stays as authored."
+        },
         "_runtime": {
           "$ref": "#/$defs/subWorkflowRuntimeMetadata",
           "description": "Per-step runtime linkage to the child run (added automatically during execution). Not substituted: This structural field or identity value stays as authored."
         }
       },
       "required": ["type", "workflow"]
+    },
+    "resolvedWorkflowSnapshot": {
+      "type": "object",
+      "description": "The definition of a workflow file as its parent run read it. Written by ctrlyoke in run files only.",
+      "properties": {
+        "definition": {
+          "$ref": "#/$defs/resolvedWorkflowDefinition"
+        },
+        "sourcePath": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The absolute path the launch read."
+        },
+        "sourceHash": {
+          "type": "string",
+          "minLength": 1,
+          "description": "SHA-256 (hex) of the bytes read."
+        },
+        "loadedAt": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "When the file was read (epoch milliseconds)."
+        }
+      },
+      "required": ["definition", "sourcePath", "sourceHash", "loadedAt"],
+      "additionalProperties": false
+    },
+    "resolvedWorkflowDefinition": {
+      "type": "object",
+      "description": "A workflow file's definition in queue form (an authored queue with an optional final step, plus the file's trusted external roots), as recorded in a run file. Written by ctrlyoke in run files only. The schema deliberately does not recurse into it: the workflow parser validates its content as a workflow of its own, with the rules of a file root.",
+      "anyOf": [
+        {
+          "required": ["steps"]
+        },
+        {
+          "required": ["finalStep"]
+        }
+      ]
+    },
+    "childRunRecord": {
+      "type": "object",
+      "description": "The child attempt recorded for this execution.",
+      "properties": {
+        "attempt": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Child attempt number."
+        },
+        "resolvedWorkflowPath": {
+          "type": "string",
+          "description": "Resolved child workflow path."
+        }
+      },
+      "required": ["attempt"],
+      "additionalProperties": false
     },
     "subWorkflowRuntimeMetadata": {
       "type": "object",
@@ -1133,13 +1204,12 @@
         },
         {
           "properties": {
-            "childWorkflowKey": {
-              "type": "string",
-              "description": "Lineage key of the child run."
-            },
-            "childRunRef": {
-              "type": "string",
-              "description": "Run reference of the child run, used to locate its output and history."
+            "childRun": { "$ref": "#/$defs/childRunRecord" },
+            "childRunsByPass": {
+              "type": "object",
+              "description": "Child run records keyed by final step pass (1-based).",
+              "propertyNames": { "pattern": "^[1-9]\\d*$" },
+              "additionalProperties": { "$ref": "#/$defs/childRunRecord" }
             },
             "resolvedWorkflowPath": {
               "type": "string",

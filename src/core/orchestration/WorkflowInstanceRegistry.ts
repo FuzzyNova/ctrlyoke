@@ -1,5 +1,15 @@
+import { pathsEqual } from "../../utils/PathCasing";
+import { RunTreeLockHosts } from "./RunTreeLockHost";
+import { childPathKey } from "../../utils/ChildRunSelector";
+import { isSameRunAddress } from "../../utils/WorkflowPaths";
 import * as path from "path";
+import type { ChildRunAddress } from "../../types/SubWorkflowTypes";
+import { foldDescendantAttention } from "../../utils/DescendantAttention";
 import { InlineProjectionRegistry } from "./InlineProjectionRegistry";
+import {
+  ChildDefinitionTransaction,
+  type ChildDefinitionCommitted,
+} from "./ChildDefinitionTransaction";
 import { HarnessCapabilityRegistry } from "../HarnessCapabilityRegistry";
 import { HarnessIntegration } from "../HarnessIntegration";
 import { IntegrationFactory } from "../IntegrationFactory";
@@ -9,6 +19,7 @@ import {
 } from "../WorkflowInstance";
 import { SubWorkflowLauncher } from "./SubWorkflowLauncher";
 import type {
+  RunAddress,
   SubWorkflowInstance,
   SubWorkflowInstanceOptions,
 } from "../../types/SubWorkflowTypes";
@@ -26,6 +37,7 @@ import { workflowDisplayStep } from "../../types/CtrlYokeTypes";
 import {
   ACTIVE_EXECUTION_STATES,
   EXECUTION_STATES,
+  IN_FLIGHT_EXECUTION_STATES,
   TERMINAL_SESSION_STATUS,
   WORKFLOW_VIEW_ADDRESS_KIND,
   type HarnessId,
@@ -144,6 +156,12 @@ export interface WorkflowInstanceRegistryHost extends WorkflowInstanceRegistryBu
   /** Every instance state change, before a terminal state retires it. */
   readonly observeWorkflowActivity: (summary: WorkflowSummary) => void;
   /**
+   * A child run's progress changed, so its parent's summary rows refresh.
+   * `settled` is set once the child's execution is over: a client showing that
+   * child needs its final summary too.
+   */
+  readonly childProgress?: (child: ChildRunAddress, settled: boolean) => void;
+  /**
    * A resident instance's queue changed: inline projections open on its draft
    * (`runRef: null`) or run re-resolve against it (design §3).
    */
@@ -175,6 +193,17 @@ export class WorkflowInstanceRegistry
   private readonly subWorkflowLauncher: SubWorkflowLauncher;
   private readonly instances = new Map<string, WorkflowInstance>();
   private readonly retiredInstances = new Map<string, WorkflowInstance>();
+  private readonly retiredChildAttention = new Map<
+    string,
+    Map<string, typeof EXECUTION_STATES.ERROR>
+  >();
+
+  private rootRunKey(address: {
+    workflowKey: WorkflowKey;
+    runRef: RunRef;
+  }): string {
+    return JSON.stringify([address.workflowKey, address.runRef]);
+  }
   private readonly viewerRegistry = new Map<string, string | null>();
   private readonly viewAddressRegistry = new Map<
     string,
@@ -208,12 +237,77 @@ export class WorkflowInstanceRegistry
    */
   private readonly launcherOwnedInstanceIds = new Set<string>();
 
-  constructor(private readonly host: WorkflowInstanceRegistryHost) {
+  /**
+   * This window's run tree locks: a joined child continued directly runs
+   * under its root's lock through these (design §7.2). A root with a step in
+   * flight here refuses such a continue (Q6).
+   */
+  readonly runTreeLockHosts = new RunTreeLockHosts((root) => {
+    const status = this.findInstanceForRunAddress(root)?.getQueueState().status;
+    return status !== undefined && IN_FLIGHT_EXECUTION_STATES.has(status);
+  });
+
+  constructor(
+    private readonly host: WorkflowInstanceRegistryHost,
+    private readonly instanceFactory: (
+      ...args: ConstructorParameters<typeof WorkflowInstance>
+    ) => WorkflowInstance = (...args) => new WorkflowInstance(...args)
+  ) {
     this.viewerRegistry.set(this.host.panelClientId, null);
     this.subWorkflowLauncher = new SubWorkflowLauncher(
       (options) => this.createLauncherOwnedInstance(options),
       (instance) => this.releaseLauncherOwnedInstance(instance)
     );
+    this.childDefinitionCommits = ChildDefinitionTransaction.onDidCommit(
+      (committed) => this.adoptChildDefinitionCommit(committed)
+    );
+  }
+
+  private readonly childDefinitionCommits: { dispose(): void };
+
+  /**
+   * A joined child's definition was committed into its root's run file: the
+   * active root and child in this state root adopt it before their watchers'
+   * next event (design §5.4). Idle residents reconcile when next addressed;
+   * reloading them here could adopt another process's RUNNING state.
+   */
+  private async adoptChildDefinitionCommit({
+    stateRoot,
+    address,
+    root,
+  }: ChildDefinitionCommitted): Promise<void> {
+    const live = [
+      ...this.instances.values(),
+      ...this.retiredInstances.values(),
+    ];
+    await Promise.all(
+      live
+        .filter((instance) => {
+          const own = instance.getRunAddress();
+          const instanceRoot = instance.getStateRoot();
+          return (
+            instanceRoot !== undefined &&
+            pathsEqual(instanceRoot, stateRoot) &&
+            ACTIVE_EXECUTION_STATES.has(instance.getQueueState().status) &&
+            own !== undefined &&
+            (isSameRunAddress(own, root) || isSameRunAddress(own, address))
+          );
+        })
+        .map((instance) => instance.adoptDiskDefinition())
+    );
+  }
+
+  /** Stop listening for joined-child commits (host shutdown). */
+  dispose(): void {
+    this.childDefinitionCommits.dispose();
+    this.runTreeLockHosts
+      .dispose()
+      .catch((error) =>
+        Log.warn(
+          "[WorkflowInstanceRegistry] failed to release the run tree locks:",
+          error
+        )
+      );
   }
 
   /**
@@ -239,6 +333,20 @@ export class WorkflowInstanceRegistry
   }
 
   /**
+   * An instance for a joined child the dashboard continues directly (design
+   * §7.2). Owned like a launched child until {@link releaseLauncherOwnedInstance};
+   * its ancestor paths come from the child's own launch record, not from a
+   * launching parent.
+   */
+  createDirectChildContinueInstance(): WorkflowInstance {
+    const instance = this.createExternalWorkflowInstance({
+      subWorkflowHost: this.subWorkflowLauncher,
+    });
+    this.launcherOwnedInstanceIds.add(instance.id);
+    return instance;
+  }
+
+  /**
    * The launcher is done with a child: retire it as any finished instance.
    * A child it leaves unfinished (IDLE after a failed launch, PAUSED after a
    * failed resume) is retired too when no client views it, as closing the
@@ -250,6 +358,7 @@ export class WorkflowInstanceRegistry
     if (!this.launcherOwnedInstanceIds.delete(child.id)) return;
     const instance = this.instances.get(child.id);
     if (!instance || instance.isDisposed) return;
+    const childRun = instance.getQueueState().childRun;
     const status = instance.getQueueState().status;
     const inFlight =
       isExecutionOwnerState(status) && status !== EXECUTION_STATES.PAUSED;
@@ -259,6 +368,56 @@ export class WorkflowInstanceRegistry
     ) {
       this.retireWorkflow(instance.id);
     }
+    // A retired child no longer asks for anything.
+    if (childRun) this.foldDescendantAttention(childRun);
+  }
+
+  /**
+   * Recompute what a root run's launcher-owned children want from the user and
+   * publish it on the root's summary when it changed. Children are summarized
+   * nowhere else, so this is the dashboard's only sign that one is waiting.
+   */
+  private foldDescendantAttention(childRun: {
+    workflowKey: WorkflowKey;
+    runRef: RunRef;
+  }): void {
+    const root = this.findInstanceForRunAddress({
+      workflowKey: childRun.workflowKey,
+      runRef: childRun.runRef,
+    });
+    if (!root) return;
+    const descendants = [...this.instances.values()]
+      .filter((candidate) => {
+        const address = candidate.getQueueState().childRun;
+        return (
+          address?.workflowKey === childRun.workflowKey &&
+          address.runRef === childRun.runRef
+        );
+      })
+      .map((candidate) => ({
+        state: candidate.getQueueState().status,
+        awaitingInput: candidate.isAwaitingInput,
+      }));
+    for (const state of this.retiredChildAttention
+      .get(this.rootRunKey(childRun))
+      ?.values() ?? []) {
+      descendants.push({ state, awaitingInput: false });
+    }
+    const attention =
+      root.getQueueState().status === EXECUTION_STATES.ERROR
+        ? undefined
+        : foldDescendantAttention(descendants);
+    const previous = root.getSummary().descendantAttention;
+    if (
+      previous?.state === attention?.state &&
+      previous?.awaitingInput === attention?.awaitingInput
+    ) {
+      return;
+    }
+    root.setDescendantAttention(attention);
+    this.host.dashboardBroadcast.notifyWorkflowSummaryUpdated(
+      root.getSummary()
+    );
   }
 
   private get panelClientId(): string {
@@ -426,6 +585,25 @@ export class WorkflowInstanceRegistry
       );
       return;
     }
+    const childRun = instance.getQueueState().childRun;
+    if (
+      childRun &&
+      instance.getQueueState().status === EXECUTION_STATES.ERROR
+    ) {
+      const key = this.rootRunKey(childRun);
+      const retired = this.retiredChildAttention.get(key) ?? new Map();
+      retired.set(childPathKey(childRun.child), EXECUTION_STATES.ERROR);
+      this.retiredChildAttention.set(key, retired);
+    }
+    const retiredState = instance.getQueueState();
+    if (!childRun && retiredState.workflowKey && retiredState.runRef) {
+      this.retiredChildAttention.delete(
+        this.rootRunKey({
+          workflowKey: retiredState.workflowKey,
+          runRef: retiredState.runRef,
+        })
+      );
+    }
     const isViewed = this.isWorkflowViewedByAnyClient(workflowId);
     const ptyManager = getPtyProcessManager();
     const activePtySessions = ptyManager
@@ -450,6 +628,11 @@ export class WorkflowInstanceRegistry
     }
     this.host.dashboardBroadcast.notifyWorkflowDismissed(workflowId);
     void this.host.saveState();
+  }
+
+  /** Forget every retired child's attention; the registry is going away. */
+  clearRetiredChildAttention(): void {
+    this.retiredChildAttention.clear();
   }
 
   getWorkflow(workflowId: string): WorkflowInstance | undefined {
@@ -501,6 +684,20 @@ export class WorkflowInstanceRegistry
   getBoundInstance(clientId: string): WorkflowInstance | null {
     const id = this.getViewedWorkflowId(clientId);
     return id ? (this.findInstance(id) ?? null) : null;
+  }
+
+  findInstanceForRunAddress(address: RunAddress): WorkflowInstance | undefined {
+    const matches = (instance: WorkflowInstance | undefined): boolean => {
+      const candidate = instance?.getRunAddress();
+      return candidate !== undefined && isSameRunAddress(candidate, address);
+    };
+    if (!address.child) {
+      const instance = this.findInstanceForLineage(address.workflowKey);
+      return matches(instance) ? instance : undefined;
+    }
+    return [...this.instances.values(), ...this.retiredInstances.values()].find(
+      matches
+    );
   }
 
   findInstanceForLineage(
@@ -684,7 +881,7 @@ export class WorkflowInstanceRegistry
     }
   ): WorkflowInstance {
     const host = this.host;
-    const instance = new WorkflowInstance(
+    const instance = this.instanceFactory(
       host.platform,
       host.dashboardSink,
       host.integrationFactory,
@@ -706,16 +903,59 @@ export class WorkflowInstanceRegistry
       host.fileWatcherFactory,
       false,
       host.dashboardHostActions,
-      executionOptions
+      { runTreeLockHosts: this.runTreeLockHosts, ...executionOptions }
     );
     Log.debug(
       `[WorkflowOrchestrator] buildWorkflowInstance: created inst:${instance.id.slice(0, 8)}`
     );
+    instance.onAttentionChanged(() => {
+      const childRun = instance.getQueueState().childRun;
+      if (childRun) this.foldDescendantAttention(childRun);
+    });
+    instance.onDidStartExecutionCycle(() => {
+      const state = instance.getQueueState();
+      if (!state.childRun && state.workflowKey && state.runRef) {
+        this.retiredChildAttention.delete(
+          this.rootRunKey({
+            workflowKey: state.workflowKey,
+            runRef: state.runRef,
+          })
+        );
+        // Re-fold so a cleared failure reaches the dashboard, not just memory.
+        this.foldDescendantAttention({
+          workflowKey: state.workflowKey,
+          runRef: state.runRef,
+        });
+      }
+    });
     let lastLineageIdentity = "";
     instance.promptQueue.onDidChangeState((state) => {
       host.ensureCoordinationWatchSession(instance.getExecutionRoot());
       if (host.getActiveWorkflowId() === instance.id) {
         host.fireActiveQueueStateChanged(state);
+      }
+      if (state.childRun) {
+        // A sub-workflow child has no row of its own (§2.2): nothing is
+        // announced for it, and what needs the user folds onto its root run.
+        this.foldDescendantAttention(state.childRun);
+        host.childProgress?.(
+          state.childRun,
+          isSpentExecutionOwnerState(state.status)
+        );
+        return;
+      }
+      if (
+        state.workflowKey &&
+        state.runRef &&
+        isSpentExecutionOwnerState(state.status)
+      ) {
+        this.retiredChildAttention.delete(
+          this.rootRunKey({
+            workflowKey: state.workflowKey,
+            runRef: state.runRef,
+          })
+        );
+        instance.setDescendantAttention(undefined);
       }
       const summary = instance.getSummary();
       host.observeWorkflowActivity(summary);

@@ -7,6 +7,26 @@ import {
   type SubWorkflowRuntimeMetadata,
   type WorkflowStep,
 } from "../../types/CtrlYokeTypes";
+import {
+  parseChildRunSegment,
+  stepMatchesChildSegment,
+} from "../../utils/ChildRunSelector";
+import {
+  childRunAddressOf,
+  hasNoChildRun,
+  latestChildPass,
+  runtimeChildKey,
+  settlementChildKey,
+} from "../../utils/ChildRunIdentity";
+
+// Re-exported for the host consumers that already import them from here.
+export {
+  childRunAddressOf,
+  hasNoChildRun,
+  latestChildPass,
+  runtimeChildKey,
+  settlementChildKey,
+};
 import type { OutputExecutionTarget } from "../../types/OutputHistoryTypes";
 import type { SubWorkflowSettledEvent } from "../../types/WorkflowTimelineTypes";
 
@@ -32,34 +52,21 @@ export function toSubWorkflowSettlement(
   };
 }
 
-/**
- * A child run's identity. A `RunRef` is unique only within its own lineage,
- * so two children of different workflows can share one; the pair cannot.
- */
-export function subWorkflowChildKey(
-  child: Required<Pick<SubWorkflowOutput, "childWorkflowKey" | "childRunRef">>
-): string {
-  return JSON.stringify([child.childWorkflowKey, child.childRunRef]);
-}
-
 function linksChild(
   runtime: SubWorkflowRuntimeMetadata | undefined,
   output: SubWorkflowOutput
 ): boolean {
   // A settlement with no child identity (the step failed before a child run
   // existed) links nothing: two absent identities are not the same child.
+  if (!output.child) return false;
+  const pass = parseChildRunSegment(output.child.segment)?.pass;
+  const record =
+    pass === undefined ? runtime?.childRun : runtime?.childRunsByPass?.[pass];
   return (
-    output.childWorkflowKey !== undefined &&
-    output.childRunRef !== undefined &&
-    runtime?.childWorkflowKey === output.childWorkflowKey &&
-    runtime.childRunRef === output.childRunRef
-  );
-}
-
-/** A settlement written for a step that failed before any child run existed. */
-export function hasNoChildRun(output: SubWorkflowOutput): boolean {
-  return (
-    output.childWorkflowKey === undefined || output.childRunRef === undefined
+    record?.attempt === output.child.attempt &&
+    (pass !== undefined ||
+      (runtime?.stepId !== undefined &&
+        stepMatchesChildSegment(runtime.stepId, output.child.segment)))
   );
 }
 

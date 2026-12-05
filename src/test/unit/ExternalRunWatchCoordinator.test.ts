@@ -14,6 +14,7 @@ import {
   type ExternalRunWatchLineageRepository,
 } from "../../core/orchestration/ExternalRunWatchCoordinator";
 import type { FileWatcher, FileWatcherFactory } from "../../core/HostPorts";
+import { NodeFileWatcherFactory } from "../../platform/NodeFileWatcher";
 import { OutputHistoryManager } from "../../core/orchestration/OutputHistoryManager";
 import type {
   QueueState,
@@ -54,12 +55,16 @@ class TestLineageRepository implements ExternalRunWatchLineageRepository {
 }
 
 class TestFileWatcher implements FileWatcher {
+  /** The file a `createForFile` watcher was made for. */
+  file?: string;
   disposed = false;
+  change?: (filePath: string) => void;
   onDidCreate(): { dispose(): void } {
     return { dispose: () => undefined };
   }
 
-  onDidChange(): { dispose(): void } {
+  onDidChange(callback: (filePath: string) => void): { dispose(): void } {
+    this.change = callback;
     return { dispose: () => undefined };
   }
 
@@ -80,8 +85,10 @@ class TestFileWatcherFactory implements FileWatcherFactory {
     this.watchers.push(watcher);
     return watcher;
   }
-  createForFile(): FileWatcher {
-    return this.create();
+  createForFile(file?: string): FileWatcher {
+    const watcher = this.create() as TestFileWatcher;
+    watcher.file = file;
+    return watcher;
   }
 }
 
@@ -279,6 +286,243 @@ function fakeInstance(
     getQueueState: () => ({ status: executionState }) as QueueState,
   };
 }
+
+suite("shown child run watch", () => {
+  test("refreshes during continuous changes and disposes the watch", async () => {
+    const { coordinator, host } = createCoordinator(os.tmpdir());
+    let calls = 0;
+    coordinator.watchShownChildRun("client", os.tmpdir(), () => calls++);
+    const watcher = host.fileWatcherFactory.watchers[0];
+    const interval = setInterval(() => watcher.change?.("file"), 50);
+    try {
+      watcher.change?.("file");
+      await new Promise((resolve) => setTimeout(resolve, 1300));
+      assert.ok(calls >= 1);
+      coordinator.unwatchShownChildRun("client");
+      assert.ok(
+        host.fileWatcherFactory.watchers.every((item) => item.disposed)
+      );
+    } finally {
+      clearInterval(interval);
+      coordinator.dispose();
+    }
+  });
+});
+
+suite("joined child run watches (design §5.4)", () => {
+  const watched = (host: TestHost): string[] =>
+    host.fileWatcherFactory.watchers.flatMap((watcher) =>
+      watcher.file ? [watcher.file] : []
+    );
+  const childDir = path.join(
+    os.tmpdir(),
+    "watch-key",
+    "run-2026-01-01T00-00-00-000Z",
+    "children",
+    "000000000001",
+    "1"
+  );
+
+  test("the shown-child watch covers the child's run.json and its root run file", () => {
+    const { coordinator, host } = createCoordinator(os.tmpdir());
+    try {
+      coordinator.watchShownChildRun("client", childDir, () => undefined);
+      const files = watched(host);
+      assert.ok(files.includes(path.join(childDir, "run.json")));
+      assert.ok(
+        files.includes(
+          path.join(
+            os.tmpdir(),
+            "watch-key",
+            "run-2026-01-01T00-00-00-000Z",
+            WorkflowPaths.WORKING_FILE_NAME
+          )
+        ),
+        `root run file missing from ${files.join(", ")}`
+      );
+    } finally {
+      coordinator.dispose();
+    }
+  });
+
+  test("the row watch covers every child's run.json and the root run file once", async () => {
+    const runDir = await fs.mkdtemp(path.join(os.tmpdir(), "ctrlyoke-rows-"));
+    try {
+      const childRunDir = path.join(runDir, "children", "000000000001", "1");
+      await fs.mkdir(childRunDir, { recursive: true });
+      const { coordinator, host } = createCoordinator(runDir);
+      try {
+        await coordinator.watchChildRows("client", runDir, () => undefined);
+        const files = watched(host);
+        assert.ok(files.includes(path.join(childRunDir, "run.json")));
+        assert.strictEqual(
+          files.filter(
+            (file) =>
+              file === path.join(runDir, WorkflowPaths.WORKING_FILE_NAME)
+          ).length,
+          1,
+          "the root run file is watched once"
+        );
+      } finally {
+        coordinator.dispose();
+      }
+    } finally {
+      await fs.rm(runDir, { recursive: true, force: true });
+    }
+  });
+});
+
+suite("child row watch", () => {
+  const dirs: string[] = [];
+
+  teardown(async () => {
+    for (const dir of dirs.splice(0))
+      await fs.rm(dir, { recursive: true, force: true });
+  });
+
+  async function tempRunDir(): Promise<string> {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "ctrlyoke-rows-"));
+    dirs.push(dir);
+    await fs.writeFile(
+      path.join(dir, WorkflowPaths.WORKING_FILE_NAME),
+      "{}",
+      "utf8"
+    );
+    return dir;
+  }
+
+  test("notices the first child appearing under a run with no children", async () => {
+    const runDir = await tempRunDir();
+    const { coordinator, host } = createCoordinator(runDir);
+    (host as { fileWatcherFactory: FileWatcherFactory }).fileWatcherFactory =
+      new NodeFileWatcherFactory();
+    let changed: () => void = () => undefined;
+    const fired = new Promise<void>((resolve) => {
+      changed = resolve;
+    });
+    try {
+      await coordinator.watchChildRows("client", runDir, () => changed());
+      // Let the OS watchers become ready before the child is published.
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      await fs.mkdir(path.join(runDir, "children", "000000000001", "1"), {
+        recursive: true,
+      });
+      await Promise.race([
+        fired,
+        new Promise((_, reject) =>
+          setTimeout(
+            () => reject(new Error("no refresh after children/ appeared")),
+            5000
+          )
+        ),
+      ]);
+    } finally {
+      coordinator.dispose();
+    }
+  });
+
+  test("notices an attempt appearing beneath an existing empty children directory", async () => {
+    const runDir = await tempRunDir();
+    const segmentDir = path.join(runDir, "children", "000000000001");
+    await fs.mkdir(path.dirname(segmentDir), { recursive: true });
+    const { coordinator, host } = createCoordinator(runDir);
+    (host as { fileWatcherFactory: FileWatcherFactory }).fileWatcherFactory =
+      new NodeFileWatcherFactory();
+    let changed: () => void = () => undefined;
+    let published = false;
+    const fired = new Promise<void>((resolve) => {
+      changed = resolve;
+    });
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await coordinator.watchChildRows("client", runDir, () => {
+        if (published) changed();
+      });
+      await new Promise((resolve) => setTimeout(resolve, 750));
+      await fs.mkdir(segmentDir);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      published = true;
+      await fs.mkdir(path.join(segmentDir, "1"));
+      await Promise.race([
+        fired,
+        new Promise((_, reject) => {
+          timeout = setTimeout(
+            () => reject(new Error("no refresh after attempt appeared")),
+            5000
+          );
+        }),
+      ]);
+    } finally {
+      if (timeout) clearTimeout(timeout);
+      coordinator.dispose();
+    }
+  });
+
+  test("notices another attempt after a child is already present", async () => {
+    const runDir = await tempRunDir();
+    const segmentDir = path.join(runDir, "children", "000000000001");
+    await fs.mkdir(path.join(segmentDir, "1"), { recursive: true });
+    const { coordinator, host } = createCoordinator(runDir);
+    (host as { fileWatcherFactory: FileWatcherFactory }).fileWatcherFactory =
+      new NodeFileWatcherFactory();
+    let changed: () => void = () => undefined;
+    let published = false;
+    const fired = new Promise<void>((resolve) => {
+      changed = resolve;
+    });
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await coordinator.watchChildRows("client", runDir, () => {
+        if (published) changed();
+      });
+      await new Promise((resolve) => setTimeout(resolve, 750));
+      published = true;
+      await fs.mkdir(path.join(segmentDir, "2"));
+      await Promise.race([
+        fired,
+        new Promise((_, reject) => {
+          timeout = setTimeout(
+            () => reject(new Error("no refresh after second attempt appeared")),
+            5000
+          );
+        }),
+      ]);
+    } finally {
+      if (timeout) clearTimeout(timeout);
+      coordinator.dispose();
+    }
+  });
+
+  test("a watch superseded while listing children installs nothing", async () => {
+    const first = await tempRunDir();
+    const second = await tempRunDir();
+    const { coordinator, host } = createCoordinator(first);
+    try {
+      const superseded = coordinator.watchChildRows("client", first, () => {});
+      const current = coordinator.watchChildRows("client", second, () => {});
+      await Promise.all([superseded, current]);
+      // Only the current watch's watchers exist: the same count as a watch
+      // that was never superseded.
+      const baseline = createCoordinator(second);
+      try {
+        await baseline.coordinator.watchChildRows("client", second, () => {});
+        assert.ok(baseline.host.fileWatcherFactory.watchers.length > 0);
+        assert.strictEqual(
+          host.fileWatcherFactory.watchers.length,
+          baseline.host.fileWatcherFactory.watchers.length
+        );
+      } finally {
+        baseline.coordinator.dispose();
+      }
+      coordinator.unwatchChildRows("client");
+      assert.ok(
+        host.fileWatcherFactory.watchers.every((watcher) => watcher.disposed)
+      );
+    } finally {
+      coordinator.dispose();
+    }
+  });
+});
 
 suite("ExternalRunWatchCoordinator dashboard state", () => {
   test("broadcasts streamed changes and the completed aggregate for one attempt", async () => {

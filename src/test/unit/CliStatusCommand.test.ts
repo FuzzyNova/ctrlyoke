@@ -6,13 +6,18 @@ import { suite, teardown, test } from "mocha";
 import { formatStepsHint, statusCommand } from "../../cli/CliStatusCommand";
 import type { CliWorkspaceBootstrap } from "../../cli/CliWorkspaceBootstrap";
 import { WorkflowLineageRepository } from "../../core/orchestration/WorkflowLineageRepository";
+import { ChildRunStore } from "../../core/orchestration/ChildRunStore";
+import { childRunStateOf } from "../../core/orchestration/ChildRunStateFile";
 import {
   EXECUTION_STATES,
   FINAL_STEP_PHASES,
   RUNNER_IDS,
 } from "../../types/DashboardConstants";
 import type { RunRef, WorkflowKey } from "../../types/CtrlYokeTypes";
+import type { ChildRunAddress } from "../../types/SubWorkflowTypes";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
+import { readWorkflowLockInspection } from "../../utils/WorkflowLockInspector";
+import { childRunFilePath } from "../helpers/childRunTree";
 
 suite("CliStatusCommand", () => {
   let root: string;
@@ -99,6 +104,42 @@ suite("CliStatusCommand", () => {
       }
     );
     const result = JSON.parse(output[0]);
+    const workflowKey = "status-workflow-2026-01-01T00-00-00" as WorkflowKey;
+    const runRef = "run-2026-01-01T00-00-00-000Z" as RunRef;
+    assert.strictEqual(
+      output[0],
+      JSON.stringify({
+        workspaceRoot: root,
+        workflowCount: 1,
+        workflows: [
+          {
+            workflowKey,
+            runRef,
+            workflowName: "Status fixture",
+            executionState: EXECUTION_STATES.RUNNING,
+            harness: "codex-cli",
+            model: "gpt-6-luna",
+            currentStep: 1,
+            finalStepPass: null,
+            totalSteps: 1,
+            completedSteps: 0,
+            startedAt: 1000,
+            lastModifiedAt: 1000,
+            workingFile: WorkflowPaths.runFilePath(root, workflowKey, runRef),
+            runDirectory: WorkflowPaths.runDir(root, workflowKey, runRef),
+            liveness: {
+              state: "alive",
+              reason: "active",
+              heartbeatAgeMs: 500,
+              pid: process.pid,
+              lastHeartbeat: 9500,
+            },
+          },
+        ],
+        truncated: false,
+        omittedCount: 0,
+      })
+    );
     assert.strictEqual(result.workflowCount, 1);
     assert.deepStrictEqual(result.workflows[0].liveness, {
       state: "alive",
@@ -109,6 +150,131 @@ suite("CliStatusCommand", () => {
     });
     assert.strictEqual(result.workflows[0].workflowName, "Status fixture");
     assert.strictEqual(result.workflows[0].currentStep, 1);
+  });
+
+  test("reports a child continued directly nested under its idle root", async () => {
+    const child = [{ segment: "first", attempt: 1 }];
+    const workspace = await createWorkspace(
+      true,
+      { lastHeartbeat: Date.now(), executingChildren: [child] },
+      EXECUTION_STATES.COMPLETED
+    );
+    const workflowKey = "status-workflow-2026-01-01T00-00-00" as WorkflowKey;
+    const runRef = "run-2026-01-01T00-00-00-000Z" as RunRef;
+    const file = childRunFilePath(root, workflowKey, runRef, child);
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.writeFile(
+      file,
+      JSON.stringify({
+        steps: [{ prompt: "follow-up" }],
+        _runtime: { currentIndex: 0, executionState: EXECUTION_STATES.RUNNING },
+      })
+    );
+    const output: string[] = [];
+    const deps = { bootstrapCliWorkspace: async () => workspace };
+    await statusCommand(
+      { json: true },
+      { writeOut: (value) => output.push(value) },
+      deps
+    );
+    const result = JSON.parse(output[0]);
+    assert.strictEqual(result.workflowCount, 1);
+    const [row] = result.workflows;
+    assert.strictEqual(row.executionState, EXECUTION_STATES.COMPLETED);
+    assert.deepStrictEqual(
+      row.children.map((entry: { child: string; executionState: string }) => [
+        entry.child,
+        entry.executionState,
+      ]),
+      [["first#1", EXECUTION_STATES.RUNNING]]
+    );
+
+    // Once the continue releases the lock, the idle root is not listed.
+    await fs.rm(WorkflowPaths.runnerLockPath(root, workflowKey));
+    await statusCommand(
+      { json: true },
+      { writeOut: (value) => output.push(value) },
+      deps
+    );
+    assert.strictEqual(JSON.parse(output[1]).workflowCount, 0);
+  });
+
+  test("prints and serializes active child trees", async () => {
+    const child = [{ segment: "first", attempt: 1 }];
+    const grandchild = [...child, { segment: "p1", attempt: 1 }];
+    const workspace = await createWorkspace(true, {
+      lastHeartbeat: Date.now(),
+      executingChildren: [child, grandchild],
+    });
+
+    const workflowKey = "status-workflow-2026-01-01T00-00-00" as WorkflowKey;
+    const runRef = "run-2026-01-01T00-00-00-000Z" as RunRef;
+    for (const [address, state] of [
+      [child, EXECUTION_STATES.RUNNING],
+      [grandchild, EXECUTION_STATES.RUNNING],
+      [[{ segment: "paused", attempt: 1 }], EXECUTION_STATES.PAUSED],
+    ] as const) {
+      // A child reports its status from its `run.json` (design §8).
+      const childAddress = WorkflowPaths.childAddressOf(
+        { workflowKey, runRef },
+        address
+      ) as ChildRunAddress;
+      await fs.mkdir(
+        path.dirname(WorkflowPaths.childRunStatePath(root, childAddress)),
+        { recursive: true }
+      );
+      await ChildRunStore.writeState(
+        root,
+        childAddress,
+        childRunStateOf({
+          startedAt: 1,
+          definitionRevision: 1,
+          steps: [{ prompt: "work", _runtime: { stepId: "s1" } }],
+          _runtime: { currentIndex: 0, executionState: state },
+        })
+      );
+    }
+    const output: string[] = [];
+    const deps = { bootstrapCliWorkspace: async () => workspace };
+    await statusCommand(
+      { json: true },
+      { writeOut: (value) => output.push(value) },
+      deps
+    );
+    const rows = JSON.parse(output[0]).workflows[0].children;
+    assert.strictEqual(
+      rows.find((row: { child: string }) => row.child === "first#1").children[0]
+        .child,
+      "first#1/p1#1"
+    );
+    assert.strictEqual(
+      rows.find((row: { child: string }) => row.child === "paused#1")
+        .executionState,
+      EXECUTION_STATES.PAUSED
+    );
+    await statusCommand({}, { writeOut: (value) => output.push(value) }, deps);
+    assert.match(output[1], /  first \(first#1\).*running/);
+    assert.match(output[1], /    p1 \(first#1\/p1#1\).*running/);
+    assert.match(output[1], /paused \(paused#1\).*paused/);
+  });
+
+  test("reads each runner lock once for both children and liveness", async () => {
+    const workspace = await createWorkspace(true, {
+      lastHeartbeat: Date.now(),
+    });
+    let reads = 0;
+    await statusCommand(
+      { json: true },
+      { writeOut: () => {} },
+      {
+        bootstrapCliWorkspace: async () => workspace,
+        readWorkflowLockInspection: async (...args) => {
+          reads++;
+          return readWorkflowLockInspection(...args);
+        },
+      }
+    );
+    assert.strictEqual(reads, 1);
   });
 
   test("shows a paused run's reason in JSON and human output", async () => {

@@ -615,7 +615,6 @@ suite("Inline workflow Test run: host wiring (RUN_INLINE_TEST)", () => {
     const manifest = await new TimelineRecorder().readManifest(
       WorkflowPaths.manifestPath(workspace, testRun.workflowKey, testRun.runRef)
     );
-    assert.strictEqual(manifest.parentRun, undefined);
     assert.strictEqual(
       manifest.launchContext?.referenceParent?.runRef,
       parent.runRef

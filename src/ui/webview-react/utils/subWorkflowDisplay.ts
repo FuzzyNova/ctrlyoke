@@ -1,11 +1,26 @@
 import {
+  EXECUTION_STATES,
   OUTPUT_HISTORY_KINDS,
   SUB_WORKFLOW_DASHBOARD_LABELS,
   WORKTREE_MERGE_OUTCOMES,
+  formatChildRunStepsLabel,
   isTerminalStepStatus,
   type HarnessId,
   type StepStatus,
+  RESOLVED_WORKFLOW_SOURCE_STATES,
+  type ResolvedWorkflowSourceState,
+  FILE_WORKFLOW_TEXT,
 } from "@root/types/DashboardConstants";
+import {
+  runtimeChildKey,
+  settlementChildKey,
+} from "@root/utils/ChildRunIdentity";
+import { formatCostLabel, formatTokenCount } from "@root/utils/TokenFormatting";
+import type { ChildRunRowData } from "@root/types/WebviewMessageTypes";
+import { formatClockDuration } from "./time";
+import { pluralize } from "./string";
+import { describeInlineWorkflowDefinition } from "@root/utils/InlineWorkflowSummary";
+import { getExecutionStateBadgeIcon, isExecutionBusy } from "./status";
 import type { OrderedHistoryEntry } from "@root/types/OutputHistoryTypes";
 import {
   isPromptStep,
@@ -21,15 +36,38 @@ import {
   subWorkflowCreatesWorktree,
 } from "@root/utils/WorktreeConfigShape";
 
-/**
- * A sub-workflow (child) lineage that its parent still vouches for. It is
- * deleted with its parent, never on its own, so the switcher offers no
- * lineage-level Delete for it (the host refuses one too).
- */
-export function isSubWorkflowLineage(workflow: {
-  parentLineage?: unknown;
-}): boolean {
-  return workflow.parentLineage !== undefined;
+export function fileSourceMarker(
+  state: ResolvedWorkflowSourceState | undefined
+): string | undefined {
+  switch (state) {
+    case RESOLVED_WORKFLOW_SOURCE_STATES.CHANGED:
+      return FILE_WORKFLOW_TEXT.CHANGED_MARKER;
+    case RESOLVED_WORKFLOW_SOURCE_STATES.MISSING:
+      return FILE_WORKFLOW_TEXT.MISSING_MARKER;
+    default:
+      return undefined;
+  }
+}
+
+/** A file wrapper's current run-local body, using the inline queue counting rules. */
+export function fileWorkflowSummary(
+  step: SubWorkflowStep,
+  state?: ResolvedWorkflowSourceState
+): string | undefined {
+  if (typeof step.workflow !== "string" || !step.resolvedWorkflow)
+    return undefined;
+  const summary = describeInlineWorkflowDefinition(
+    step.resolvedWorkflow.definition
+  );
+  return [
+    FILE_WORKFLOW_TEXT.RUNS(
+      step.workflow,
+      pluralize(summary.stepCount, "step")
+    ),
+    fileSourceMarker(state),
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 /** A lane's merge that did not land cleanly (D4e): a badge label and its reason. */
@@ -80,7 +118,7 @@ export function getInlinePromptStep(
     : undefined;
 }
 
-/** What each settled child ran with, keyed by its `childRunRef`. */
+/** What each settled child ran with, keyed by `settlementChildKey`. */
 export type SubWorkflowRanWithIndex = ReadonlyMap<string, SubWorkflowRanWith>;
 
 /**
@@ -93,9 +131,10 @@ export function indexSubWorkflowRanWith(
   const index = new Map<string, SubWorkflowRanWith>();
   for (const output of outputs) {
     // A step that failed before a child run existed has nothing to index.
-    if (output.childRunRef === undefined) continue;
-    if (output.ranWith) index.set(output.childRunRef, output.ranWith);
-    else index.delete(output.childRunRef);
+    const key = settlementChildKey(output);
+    if (key === undefined) continue;
+    if (output.ranWith) index.set(key, output.ranWith);
+    else index.delete(key);
   }
   return index;
 }
@@ -107,7 +146,7 @@ export function indexSubWorkflowRanWith(
  * existed.
  *
  * Only a step in a terminal status counts as settled. A child continued in
- * place (D6) keeps its `childRunRef`, so its earlier settlement stays in the
+ * place (D6) keeps its recorded `childRun`, so its earlier settlement stays in the
  * index while the continuation runs; that run may use other settings, so its
  * values are expected again until it settles once more. `status` is the
  * displayed status where the caller derives one (the steps list and the chip
@@ -126,8 +165,8 @@ export function getRecordedLaneRanWith(
   ) {
     return undefined;
   }
-  const childRunRef = step._runtime?.childRunRef;
-  return childRunRef ? recorded.get(childRunRef) : undefined;
+  const childKey = runtimeChildKey(step._runtime);
+  return childKey ? recorded.get(childKey) : undefined;
 }
 
 /**
@@ -193,16 +232,115 @@ export function getInlineWorktreeDefinedBranch(
  */
 export function findLatestSubWorkflowSettlement(
   entries: readonly OrderedHistoryEntry[],
-  childRunRef: string
+  childKey: string
 ): SubWorkflowOutput | undefined {
   for (let i = entries.length - 1; i >= 0; i--) {
     const entry = entries[i];
     if (
       entry.kind === OUTPUT_HISTORY_KINDS.SUB_WORKFLOW &&
-      entry.subWorkflowOutput.childRunRef === childRunRef
+      settlementChildKey(entry.subWorkflowOutput) === childKey
     ) {
       return entry.subWorkflowOutput;
     }
   }
   return undefined;
+}
+
+/**
+ * The worktree lines a settled child reports: its branch, how the merge went
+ * and the files that conflicted. The one place these strings are built, so the
+ * settlement status row and the child summary row read the same.
+ */
+export function getSubWorkflowWorktreeParts(
+  worktree: SubWorkflowOutput["worktree"]
+): string[] {
+  return [
+    worktree?.branchName
+      ? `${SUB_WORKFLOW_DASHBOARD_LABELS.branch}: ${worktree.branchName}`
+      : undefined,
+    worktree?.mergeOutcome
+      ? `${SUB_WORKFLOW_DASHBOARD_LABELS.merge}: ${worktree.mergeOutcome}`
+      : undefined,
+    worktree?.conflictFiles?.length
+      ? `${SUB_WORKFLOW_DASHBOARD_LABELS.conflictFiles}: ${worktree.conflictFiles.join(", ")}`
+      : undefined,
+  ].filter((value): value is string => value !== undefined);
+}
+
+/** What the single detail line under a child row's header says. */
+export type ChildRunRowDetailKind = "current" | "failure" | "summary";
+
+export interface ChildRunRowDisplay {
+  /** Codicon class for the child's state. */
+  statusIcon: string;
+  /** Steps run over step count, duration and tokens, in reading order. */
+  meta: string[];
+  /** Cost label, shown only when the user keeps cost estimates on. */
+  cost?: string;
+  /** The one line under the header: current step, failure or summary. */
+  detail?: { kind: ChildRunRowDetailKind; text: string };
+  worktree: string[];
+  mergeWarning?: SubWorkflowMergeWarning;
+  /** Whether the child is still executing (its summary line is not final). */
+  isActive: boolean;
+  failed: boolean;
+}
+
+function collapseToOneLine(text: string): string {
+  return text.replace(/\s+/g, " ").trim();
+}
+
+/**
+ * Everything a child summary row prints, as plain strings. The row view and the
+ * height estimator both read it so they size the same content. Fields the host
+ * has not produced yet (a running child has no worktree outcome, failure or
+ * summary line) are simply absent.
+ */
+export function buildChildRunRowDisplay(
+  data: ChildRunRowData,
+  options: { showCostEstimates?: boolean } = {}
+): ChildRunRowDisplay {
+  const isActive = isExecutionBusy(data.executionState);
+  const failed = data.executionState === EXECUTION_STATES.ERROR;
+  const durationMs =
+    data.activeExecutionMs ??
+    (data.startedAt !== undefined && data.completedAt !== undefined
+      ? data.completedAt - data.startedAt
+      : undefined);
+  const totals = data.tokenTotals;
+  const tokenLabel = totals ? formatTokenCount(totals.total) : "";
+  const meta = [
+    formatChildRunStepsLabel(data.stepsRun, data.stepCount),
+    durationMs === undefined ? undefined : formatClockDuration(durationMs),
+    tokenLabel ? `${tokenLabel} tokens` : undefined,
+  ].filter((value): value is string => value !== undefined);
+  const cost =
+    options.showCostEstimates !== false && totals?.costUsd !== undefined
+      ? formatCostLabel(totals.costUsd, totals.costPartial) || undefined
+      : undefined;
+  let detail: ChildRunRowDisplay["detail"];
+  if (isActive) {
+    if (data.currentStep) {
+      detail = {
+        kind: "current",
+        text: collapseToOneLine(
+          `${data.currentStep.label} · ${data.currentStep.status}`
+        ),
+      };
+    }
+  } else if (data.failureMessage) {
+    detail = { kind: "failure", text: collapseToOneLine(data.failureMessage) };
+  } else if (data.summaryLine) {
+    detail = { kind: "summary", text: collapseToOneLine(data.summaryLine) };
+  }
+  return {
+    statusIcon: getExecutionStateBadgeIcon(data.executionState),
+    meta,
+    cost,
+    detail,
+    worktree: getSubWorkflowWorktreeParts(data.worktree),
+    mergeWarning: getSubWorkflowMergeWarning(data.worktree),
+    isActive,
+    failed,
+  };
 }

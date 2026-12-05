@@ -64,18 +64,25 @@ export class HookEventMonitor {
       (f) => f.startsWith(this.filePrefix) && f.endsWith(".json")
     );
 
+    // Read the whole batch before dispatching: readdir order is not name
+    // order on APFS or ext4, and the attention fold depends on order (a busy
+    // event handled after the awaiting-input event it preceded would clear a
+    // prompt that is still on screen).
+    const batch: Array<{ file: string; artifact: HookArtifact }> = [];
     for (const file of matching) {
       const filePath = path.join(this.opts.notifyDir, file);
-      let artifact: HookArtifact;
       try {
         const raw = fs.readFileSync(filePath, "utf8");
-        artifact = JSON.parse(raw) as HookArtifact;
+        const artifact = JSON.parse(raw) as HookArtifact;
         fs.unlinkSync(filePath);
+        batch.push({ file, artifact });
       } catch (err) {
         Log.trace(`[HookEventMonitor] failed to read/delete ${file}: ${err}`);
-        continue;
       }
+    }
+    batch.sort((a, b) => a.artifact.timestamp - b.artifact.timestamp);
 
+    for (const { file, artifact } of batch) {
       try {
         this.opts.onArtifact?.(artifact);
         const settings = configService.getAll().notifications;

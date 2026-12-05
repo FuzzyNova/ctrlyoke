@@ -1,15 +1,19 @@
 import * as path from "path";
-import type { RunRef, WorkflowKey } from "../../types/CtrlYokeTypes";
+import type { WorkflowKey } from "../../types/CtrlYokeTypes";
 import type {
   ChildRunLaunchContext,
-  SubWorkflowParentLink,
+  RunAddress,
 } from "../../types/SubWorkflowTypes";
 import type { WorkflowRunManifest } from "../../types/WorkflowTimelineTypes";
 import { Log } from "../../utils/Log";
 import { verifyLaunchContextAnchor } from "../../utils/RunDefinitionAnchor";
-import { manifestPath, WORKING_FILE_NAME } from "../../utils/WorkflowPaths";
+import {
+  runAddressManifestPath,
+  WORKING_FILE_NAME,
+} from "../../utils/WorkflowPaths";
 import { TimelineRecorder } from "./TimelineRecorder";
 import type { WorkflowLineageRepository } from "./WorkflowLineageRepository";
+import { CHILD_RUN_STATE_FILE_NAME } from "../../utils/WorkflowPaths";
 
 /** What a reader will do with a run's launch context. */
 export const LAUNCH_CONTEXT_PURPOSES = {
@@ -25,6 +29,13 @@ export type LaunchContextPurpose =
 interface LaunchContextReadOptions {
   imported?: boolean;
   purpose?: LaunchContextPurpose;
+  /**
+   * The run sits under a parent run (its path names the parent), so a missing
+   * context is still checked against its anchor instead of reading as a root.
+   */
+  child?: boolean;
+  /** Reject a context whose anchor records no hash (a joined child, §3.4). */
+  requireHash?: boolean;
 }
 
 /** Runs already warned about, so a reader called per message warns once. */
@@ -44,8 +55,7 @@ const MAX_WARNED_REJECTIONS = 500;
  * only and never for resolution or trust.
  */
 export function readChildLaunchContext(
-  manifest:
-    Pick<WorkflowRunManifest, "parentRun" | "launchContext"> | undefined,
+  manifest: Pick<WorkflowRunManifest, "launchContext"> | undefined,
   options: LaunchContextReadOptions = {}
 ): ChildRunLaunchContext | undefined {
   if (!manifest?.launchContext) return undefined;
@@ -77,24 +87,28 @@ export interface VerifiedLaunchContext {
  * the run. Runs recorded before hashes existed are trusted as their
  * definitions are.
  *
- * A manifest with neither a context nor a parent is a root run: nothing to
- * claim, nothing read. A child whose context was removed is still checked, so
+ * A manifest with neither a context nor a parent path is a root run: nothing
+ * to claim, nothing read. A child whose context was removed is still checked, so
  * deleting it (or just `testIsolation`) is a rejection, not a silent
  * de-isolation.
  */
 export async function readVerifiedLaunchContext(
   manifestFilePath: string,
-  manifest:
-    Pick<WorkflowRunManifest, "parentRun" | "launchContext"> | undefined,
+  manifest: Pick<WorkflowRunManifest, "launchContext"> | undefined,
   options: LaunchContextReadOptions = {}
 ): Promise<VerifiedLaunchContext> {
   const claimed = manifest?.launchContext;
-  if (!claimed && !manifest?.parentRun) return { rejected: false };
+  if (!claimed && !options.child) return { rejected: false };
+  // The anchor is keyed by where the run's working file is (or was) beside
+  // the manifest. That is a lexical key (`childDefinitionAnchorLayout`), never
+  // opened here: a joined child has no working file of its own to read.
   const runFilePath = path.join(
     path.dirname(manifestFilePath),
-    WORKING_FILE_NAME
+    options.child ? CHILD_RUN_STATE_FILE_NAME : WORKING_FILE_NAME
   );
-  const verdict = await verifyLaunchContextAnchor(runFilePath, claimed);
+  const verdict = await verifyLaunchContextAnchor(runFilePath, claimed, {
+    requireHash: options.requireHash,
+  });
   if (!verdict.trusted) {
     warnRejectedOnce(runFilePath, verdict.reason);
     return { rejected: true };
@@ -113,47 +127,31 @@ function warnRejectedOnce(runFilePath: string, reason: string): void {
   );
 }
 
-/** Longest `parentLineage` chain followed before assuming the worst. */
-const MAX_LINEAGE_CHAIN_DEPTH = 64;
-
 /**
- * Whether a lineage is inside a Test run's tree: its descriptor has
- * `testRunOf`, or its `parentLineage` chain reaches one that does. The
- * descriptors are ctrlyoke's own (not the agent-writable run directory), so an
- * edited manifest cannot change the answer.
- *
- * Isolation only ever restricts, so doubt keeps it: a chain that cannot be
- * read past a descriptor that names a parent, loops, or is implausibly deep
- * counts as inside the tree. A lineage whose own descriptor cannot be read
- * has no chain to follow and is not.
+ * Whether a lineage is a Test run's: its descriptor has `testRunOf`. A child
+ * run lives under its root run and is addressed by the root's key, so the
+ * root's descriptor decides for the whole tree. The descriptors are
+ * ctrlyoke's own (not the agent-writable run directory), so an edited
+ * manifest cannot change the answer. A lineage whose descriptor cannot be
+ * read is not one.
  */
 export async function isTestLineage(
   lineages: Pick<WorkflowLineageRepository, "tryReadDescriptor">,
   stateRoot: string,
   workflowKey: WorkflowKey
 ): Promise<boolean> {
-  const visited = new Set<WorkflowKey>();
-  let current = await lineages.tryReadDescriptor(stateRoot, workflowKey);
-  while (current) {
-    if (current.testRunOf) return true;
-    const parent = current.parentLineage?.workflowKey;
-    if (!parent) return false;
-    if (visited.has(parent) || visited.size >= MAX_LINEAGE_CHAIN_DEPTH) {
-      return true;
-    }
-    visited.add(parent);
-    current = await lineages.tryReadDescriptor(stateRoot, parent);
-  }
-  // Only reachable past the first descriptor: an ancestor could not be read.
-  return visited.size > 0;
+  return Boolean(
+    (await lineages.tryReadDescriptor(stateRoot, workflowKey))?.testRunOf
+  );
 }
 
 /**
  * Whether a restored run is inside a Test run's tree (I11): its verified
- * launch context says so, or its lineage chain does ({@link isTestLineage}).
- * A rejected context says nothing either way: an ordinary child run whose
- * manifest or anchor was rewritten is not a test, and a descendant of a test
- * lineage is isolated by the chain whatever its manifest holds.
+ * launch context says so, or its root lineage is a Test run's
+ * ({@link isTestLineage}). A rejected context says nothing either way: an
+ * ordinary child run whose manifest or anchor was rewritten is not a test, and
+ * a descendant of a test lineage is isolated by its root whatever its
+ * manifest holds.
  */
 export async function isRestoredTestIsolation(
   launch: { launchContext?: ChildRunLaunchContext },
@@ -168,39 +166,27 @@ export async function isRestoredTestIsolation(
 }
 
 /**
- * One recorded run's launch: its verified context, the parent step that
- * started it (only with a context, as a continue restores both, I7) and
- * whether the manifest's context was rejected. Never throws: a missing or
+ * One recorded run's launch: its verified context and whether the
+ * manifest's context was rejected. Never throws: a missing or
  * unreadable manifest has no context.
  */
 export async function readRunLaunch(
   stateRoot: string,
-  address: { workflowKey: WorkflowKey; runRef: RunRef },
+  address: RunAddress,
   options: LaunchContextReadOptions = {}
 ): Promise<{
   launchContext?: ChildRunLaunchContext;
-  parentRun?: SubWorkflowParentLink;
   rejected: boolean;
 }> {
   try {
-    const recorded = manifestPath(
-      stateRoot,
-      address.workflowKey,
-      address.runRef
-    );
+    const recorded = runAddressManifestPath(stateRoot, address);
     const manifest = await new TimelineRecorder().readManifest(recorded);
     const { context, rejected } = await readVerifiedLaunchContext(
       recorded,
       manifest,
-      options
+      { ...options, child: Boolean(address.child) }
     );
-    return {
-      ...(context ? { launchContext: context } : {}),
-      ...(context && manifest.parentRun
-        ? { parentRun: manifest.parentRun }
-        : {}),
-      rejected,
-    };
+    return { ...(context ? { launchContext: context } : {}), rejected };
   } catch {
     return { rejected: false };
   }
@@ -217,30 +203,8 @@ export async function readRunLaunch(
  */
 export async function readRunLaunchContext(
   stateRoot: string,
-  address: { workflowKey: WorkflowKey; runRef: RunRef },
+  address: RunAddress,
   options: LaunchContextReadOptions = {}
 ): Promise<ChildRunLaunchContext | undefined> {
   return (await readRunLaunch(stateRoot, address, options)).launchContext;
-}
-
-/**
- * A recorded child run's launch: the exact parent step that started it and
- * the launch context it recorded, under the same rules as
- * {@link readVerifiedLaunchContext}. A direct continue of the child restores
- * both (I7). Never throws.
- */
-export async function readRunChildLaunch(
-  stateRoot: string,
-  address: { workflowKey: WorkflowKey; runRef: RunRef },
-  options: LaunchContextReadOptions = {}
-): Promise<
-  | { parentRun: SubWorkflowParentLink; launchContext: ChildRunLaunchContext }
-  | undefined
-> {
-  const { launchContext, parentRun } = await readRunLaunch(
-    stateRoot,
-    address,
-    options
-  );
-  return launchContext && parentRun ? { parentRun, launchContext } : undefined;
 }

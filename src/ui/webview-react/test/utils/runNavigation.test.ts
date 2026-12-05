@@ -310,4 +310,36 @@ describe("navigateToWorkflowAddress", () => {
     );
     expect(useUiStore.getState().isViewingHistory).toBe(false);
   });
+
+  it("opens an INLINE address through the host, without an optimistic load", () => {
+    const base = {
+      workflowKey: WORKFLOW_KEY,
+      kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+      runRef: "run-1" as never,
+    };
+    const address = {
+      workflowKey: WORKFLOW_KEY,
+      kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
+      base,
+      inlinePath: ["step-1"],
+      levels: [{ attempt: 2 }],
+    } as never;
+    useUiStore.setState({
+      displayedViewAddress: base,
+      appliedViewAddress: base,
+    });
+
+    navigateToWorkflowAddress(vscode, address);
+
+    expect(postMessage).toHaveBeenCalledWith({
+      type: MESSAGE_TYPES.OPEN_INLINE_ADDRESS,
+      address,
+    });
+    expect(postMessage).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: MESSAGE_TYPES.LOAD_RUN_VIEW })
+    );
+    // The host owns the transition: nothing moved locally.
+    expect(useUiStore.getState().displayedViewAddress).toEqual(base);
+    expect(useUiStore.getState().pendingRunViewRequestId).toBeNull();
+  });
 });

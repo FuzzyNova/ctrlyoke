@@ -27,7 +27,9 @@ import {
   type ExternalExecutionDecisionLog,
   type ExternalExecutionResolverOptions,
 } from "../../core/orchestration/ExternalExecutionResolver";
+import type { ChildRunPath } from "../../types/SubWorkflowTypes";
 import { inspectWorkflowLockOwnership } from "../../utils/WorkflowLockInspector";
+import { childRunFilePath } from "../helpers/childRunTree";
 
 const NOW = 100_000;
 const WORKFLOW_KEY = "resolver-fixture-2026-08-28T00-00-00-000Z" as WorkflowKey;
@@ -228,6 +230,84 @@ suite("ExternalExecutionResolver", () => {
     assert.deepStrictEqual(resolution, {
       kind: EXTERNAL_EXECUTION_RESOLUTION_KINDS.NOT_EXTERNAL,
       reason: EXTERNAL_EXECUTION_REASONS.TERMINAL_RUN,
+    });
+  });
+
+  suite("an executing relocated child", () => {
+    const childPath: ChildRunPath = [{ segment: "step-a", attempt: 1 }];
+
+    async function writeChildFile(
+      executionState: ExecutionState
+    ): Promise<string> {
+      const childFile = childRunFilePath(
+        fixtureRoot,
+        WORKFLOW_KEY,
+        MATCHING_RUN_REF,
+        [...childPath]
+      );
+      await fs.mkdir(path.dirname(childFile), { recursive: true });
+      await fs.writeFile(
+        childFile,
+        JSON.stringify(makeWorkingFile(executionState)),
+        "utf8"
+      );
+      return childFile;
+    }
+
+    function resolveWith(
+      lock: WorkflowRunnerLock,
+      childFile: string
+    ): Promise<ExternalExecutionResolution> {
+      return new ExternalExecutionResolver(fixtureRoot, makeObserver(), {
+        now: () => NOW,
+        isProcessAlive: () => true,
+        onDecision: () => undefined,
+        inspectLock: injectLockInspection(() => lock),
+      }).resolve(childFile);
+    }
+
+    test("reads the child's own run file, so a stopped root does not hide it", async () => {
+      // The root run file is terminal; only the child's file is active.
+      await writeWorkingFile(MATCHING_RUN_REF, EXECUTION_STATES.STOPPED);
+      const childFile = await writeChildFile(EXECUTION_STATES.RUNNING);
+      const resolution = await resolveWith(
+        {
+          ...makeLock(WORKFLOW_LOCK_LOCALITIES.EXTERNAL),
+          executingChildren: [childPath],
+        },
+        childFile
+      );
+      assert.strictEqual(
+        resolution.kind,
+        EXTERNAL_EXECUTION_RESOLUTION_KINDS.EXTERNAL_ACTIVE_RUN
+      );
+    });
+
+    test("is not external when the lock does not list that child", async () => {
+      const childFile = await writeChildFile(EXECUTION_STATES.RUNNING);
+      const resolution = await resolveWith(
+        makeLock(WORKFLOW_LOCK_LOCALITIES.EXTERNAL),
+        childFile
+      );
+      assert.deepStrictEqual(resolution, {
+        kind: EXTERNAL_EXECUTION_RESOLUTION_KINDS.NOT_EXTERNAL,
+        reason: EXTERNAL_EXECUTION_REASONS.RUN_REF_MISMATCH,
+      });
+    });
+
+    test("a settled child is terminal even while its root lock lists it", async () => {
+      const childFile = await writeChildFile(EXECUTION_STATES.COMPLETED);
+      const resolution = await resolveWith(
+        {
+          ...makeLock(WORKFLOW_LOCK_LOCALITIES.EXTERNAL),
+          executingChildren: [childPath],
+        },
+        childFile
+      );
+      assert.deepStrictEqual(resolution, {
+        kind: EXTERNAL_EXECUTION_RESOLUTION_KINDS.NOT_EXTERNAL,
+        reason: EXTERNAL_EXECUTION_REASONS.TERMINAL_RUN,
+      });
     });
   });
 

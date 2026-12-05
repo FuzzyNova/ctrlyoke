@@ -34,9 +34,23 @@ export const AWAITING_INPUT_SOURCES: Record<
   [HARNESS_IDS.ANTIGRAVITY_CLI]: null,
 };
 
+/**
+ * Events that mean the AI is working again, so an awaiting-input state ends.
+ * Every harness with an awaiting-input source exposes these events (OpenCode maps
+ * `userPromptSubmit` to `session.status busy`). They are installed only to
+ * reach the hook-artifact stream, never emitted as user notifications.
+ */
+export const AWAITING_INPUT_BUSY_EVENTS: readonly HookEvent[] = [
+  HOOK_EVENT_NAMES.PRE_TOOL_USE,
+  HOOK_EVENT_NAMES.POST_TOOL_USE,
+  HOOK_EVENT_NAMES.USER_PROMPT_SUBMIT,
+];
+
 export interface HookNotificationPlan {
   installEvents: HookEvent[];
   emitRawEvents: HookEvent[];
+  /** Install-only events that clear awaiting input; empty without a source. */
+  busyEvents: HookEvent[];
   awaitingInput?: AwaitingInputSource;
 }
 
@@ -68,6 +82,7 @@ export function resolveHookNotificationPlan(
   const installEventSet = new Set(emitRawEvents);
   if (!options.hooksDisabled && source) {
     installEventSet.add(source.event);
+    for (const event of AWAITING_INPUT_BUSY_EVENTS) installEventSet.add(event);
   }
 
   return {
@@ -75,6 +90,7 @@ export function resolveHookNotificationPlan(
       ? []
       : HOOK_EVENT_ORDER.filter((event) => installEventSet.has(event)),
     emitRawEvents,
+    busyEvents: source ? [...AWAITING_INPUT_BUSY_EVENTS] : [],
     ...(source ? { awaitingInput: source } : {}),
   };
 }

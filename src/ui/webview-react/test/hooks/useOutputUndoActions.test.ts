@@ -5,6 +5,7 @@ import { useUiStore } from "@store/uiStore";
 import type { RunRef, WorkflowKey } from "@root/types/CtrlYokeTypes";
 import {
   FINAL_STEP_PHASES,
+  INLINE_FRAME_MODES,
   MESSAGE_TYPES,
   USER_FEEDBACK_SEVERITY,
   WORKFLOW_VIEW_ADDRESS_KIND,
@@ -80,6 +81,32 @@ describe("useOutputUndoActions", () => {
       workflowKey: RUN_ADDRESS.workflowKey,
       runRef: RUN_ADDRESS.runRef,
     });
+  });
+
+  it("names the shown child attempt on the workflow dialog in a run-mode frame", async () => {
+    useUiStore.setState({
+      displayedViewAddress: {
+        workflowKey: RUN_ADDRESS.workflowKey,
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
+        base: RUN_ADDRESS,
+        inlinePath: ["p1"],
+      } as never,
+      inlineFrames: [
+        { mode: INLINE_FRAME_MODES.RUN, selection: { attempt: 2 } },
+      ] as never,
+    });
+    const { result } = renderUndoActions();
+
+    await act(async () => {
+      result.current.handleWorkflowView();
+    });
+
+    expect(result.current.workflowDialogState?.address).toEqual({
+      workflowKey: RUN_ADDRESS.workflowKey,
+      runRef: RUN_ADDRESS.runRef,
+      child: [{ segment: "p1", attempt: 2 }],
+    });
+    useUiStore.setState({ inlineFrames: [] });
   });
 
   it("does not open a workflow dialog without a displayed run address", () => {

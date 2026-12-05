@@ -6,9 +6,8 @@ import {
 } from "./RunContinuationService";
 import { OutputHistoryManager } from "./OutputHistoryManager";
 import { WorkflowLineageRepository } from "./WorkflowLineageRepository";
-import { assertChildRunContinuable } from "./ChildLineageReservation";
-import { readRunChildLaunch } from "./RunLaunchContextReader";
 import {
+  ActiveDescendantDeleteError,
   HistoryTrashRepository,
   LiveLineageDeleteError,
   toHistoryTrashedMessage,
@@ -18,6 +17,7 @@ import {
   assertDescriptorRevision,
 } from "./RevisionPrecondition";
 import { readDraftAtRevisions } from "./DraftRevisionPrecondition";
+import type { RunAddress } from "../../types/SubWorkflowTypes";
 import type {
   RunnerHostIdentity,
   QueueState,
@@ -42,6 +42,7 @@ import {
   WORKTREE_EDIT_KINDS,
   type RunDefinitionDecision,
   NODE_ERROR_CODES,
+  PREPARE_NEW_RUN_EXECUTING_ERROR,
 } from "../../types/DashboardConstants";
 import type { DefinitionRollbackInvalidation } from "./RunViewPublisher";
 import { notifyUserFeedback, type UserFeedbackSink } from "../UserFeedbackSink";
@@ -56,6 +57,12 @@ import { getErrorMessage, hasErrnoCode } from "../../utils/ErrorUtils";
 import { isUnstartedRunFile } from "../../utils/StepStatusDerivation";
 import { Log } from "../../utils/Log";
 import { readWorkflowLockOwnershipInspection } from "../../utils/WorkflowLockInspector";
+import {
+  classifyRunTreeLock,
+  RUN_TREE_LOCK_STATES,
+  assertLineageAvailable,
+} from "./RunTreeLockState";
+import { SUB_WORKFLOW_RUNNING_MESSAGE } from "./ChildRunDirectAction";
 import { getPtyProcessManager } from "../harness/PtyProcessManager";
 import { isExecutionOwnerState } from "./WorkflowInstanceRegistry";
 import { ConfigurationUtils } from "../../utils/ConfigurationUtils";
@@ -227,7 +234,7 @@ export class RunLifecycleService {
   }
 
   async setStartPositionAtRun(
-    address: { workflowKey: WorkflowKey; runRef: RunRef },
+    address: WorkflowRunAddress,
     toIndex: number,
     expectedDefinitionRevision: number,
     expectedDescriptorRevision: number,
@@ -450,9 +457,7 @@ export class RunLifecycleService {
   ): Promise<{ runRef: RunRef; reused: boolean }> {
     const workspaceRoot = this.requireWorkspaceRoot();
     if (this.findActiveInstanceForLineage(address.workflowKey)) {
-      throw new Error(
-        "Cannot prepare a new run while this workflow is executing"
-      );
+      throw new Error(PREPARE_NEW_RUN_EXECUTING_ERROR);
     }
     const source = await this.readRunFile(workspaceRoot, address);
     if (isUnstartedRunFile(source)) {
@@ -491,7 +496,7 @@ export class RunLifecycleService {
 
   private async readRunFile(
     workspaceRoot: string,
-    address: { workflowKey: WorkflowKey; runRef: RunRef }
+    address: WorkflowRunAddress
   ): Promise<WorkingFile> {
     return JSON.parse(
       await fs.readFile(
@@ -514,6 +519,7 @@ export class RunLifecycleService {
     await this.host.assertNoPendingWorkflowExternalRoots(clientId);
     this.assertViewedRunAddress(address, clientId, "Re-run");
     const workspaceRoot = this.requireWorkspaceRoot();
+    await this.assertNoDirectChildExecution(workspaceRoot, address.workflowKey);
     if (this.findExecutionRunRef(address.workflowKey)) {
       throw new Error(
         "Cannot seed a new run while this workflow lineage is executing"
@@ -702,6 +708,10 @@ export class RunLifecycleService {
     clientId: string = this.host.panelClientId
   ): Promise<{ runRef: RunRef } | { hasSuffixEdits: true }> {
     this.assertViewedRunAddress(address, clientId, "Start new run instead");
+    await this.assertNoDirectChildExecution(
+      this.requireWorkspaceRoot(),
+      address.workflowKey
+    );
     if (this.findExecutionRunRef(address.workflowKey)) {
       throw new Error(
         "Cannot seed a new run while this workflow lineage is executing"
@@ -722,6 +732,13 @@ export class RunLifecycleService {
       discarded.descriptorRevision,
       clientId
     );
+  }
+
+  private async assertNoDirectChildExecution(
+    workspaceRoot: string,
+    workflowKey: WorkflowKey
+  ): Promise<void> {
+    await assertLineageAvailable(workspaceRoot, workflowKey);
   }
 
   static describeViewAddress(
@@ -751,7 +768,7 @@ export class RunLifecycleService {
   }
 
   async appendAndContinueAtRun(
-    address: { workflowKey: WorkflowKey; runRef: RunRef },
+    address: WorkflowRunAddress,
     tail: WorkflowStep[],
     expectedDefinitionRevision: number,
     expectedDescriptorRevision: number,
@@ -779,13 +796,9 @@ export class RunLifecycleService {
     const resident =
       activeInstance ??
       this.findResidentInstanceForRun(address.workflowKey, address.runRef);
-    // A child run's continuation claims its lineage's runner lock, and a
-    // refused claim must not leave the appended steps behind.
-    await this.assertChildRunClaimable(workspaceRoot, address, resident);
     const appended = await RunContinuationService.appendStepsToRun(
       workspaceRoot,
-      address.workflowKey,
-      address.runRef,
+      { workflowKey: address.workflowKey, runRef: address.runRef },
       tail,
       expectedDefinitionRevision,
       ConfigurationUtils.getGlobalMaxSteps(),
@@ -811,7 +824,7 @@ export class RunLifecycleService {
   }
 
   async continueAtRun(
-    address: { workflowKey: WorkflowKey; runRef: RunRef },
+    address: WorkflowRunAddress,
     expectedDefinitionRevision: number,
     expectedDescriptorRevision: number,
     clientId: string = this.host.panelClientId
@@ -854,37 +867,6 @@ export class RunLifecycleService {
   }
 
   /**
-   * Refuse, before anything is written, a continuation that
-   * `executeContinuationAtRun` would refuse when it claims a child run's
-   * lineage. A resident that already owns the lock is the claim's owner.
-   * Top-level and imported runs take no claim. The claim itself stays
-   * authoritative; this only keeps a refusal from following an append.
-   */
-  private async assertChildRunClaimable(
-    workspaceRoot: string,
-    address: { workflowKey: WorkflowKey; runRef: RunRef },
-    resident: RunLifecycleInstancePort | undefined
-  ): Promise<void> {
-    if (resident?.ownsRunnerLock()) return;
-    const descriptor = await this.host
-      .getLineageRepository()
-      .tryReadDescriptor(workspaceRoot, address.workflowKey);
-    const target = await this.readRunFile(workspaceRoot, address);
-    const launch = await readRunChildLaunch(workspaceRoot, address, {
-      imported: Boolean(
-        descriptor?.importedFrom || target._runtime?.importedFrom
-      ),
-    });
-    if (!launch) return;
-    await assertChildRunContinuable(
-      workspaceRoot,
-      address.workflowKey,
-      address.runRef,
-      this.host.getLineageRepository()
-    );
-  }
-
-  /**
    * Make sure nothing still claims a pending continuation on a run that is
    * about to continue. A descriptor-backed rewind is committed; a run-file
    * flag the descriptor does not back (an orphan written back by a stale
@@ -894,7 +876,7 @@ export class RunLifecycleService {
    */
   private async settlePendingRewindForContinuation(
     workspaceRoot: string,
-    address: { workflowKey: WorkflowKey; runRef: RunRef },
+    address: WorkflowRunAddress,
     pendingRewindOnThisRun: boolean,
     expectedDefinitionRevision: number,
     expectedDescriptorRevision: number
@@ -925,7 +907,7 @@ export class RunLifecycleService {
   }
 
   async validateExplicitContinuationTarget(
-    address: { workflowKey: WorkflowKey; runRef: RunRef },
+    address: WorkflowRunAddress,
     expectedDefinitionRevision: number,
     expectedDescriptorRevision: number,
     clientId: string
@@ -976,6 +958,15 @@ export class RunLifecycleService {
         : undefined;
     const activeLock = activeInspection?.lock;
     const lockNamesTarget = activeLock?.runRef === address.runRef;
+    // Q7 (design §7.2): a child continued directly holds this run's tree
+    // lock over its idle run file; continuing the run would take it over.
+    if (
+      lockNamesTarget &&
+      (await classifyRunTreeLock(workspaceRoot, address, activeLock)) ===
+        RUN_TREE_LOCK_STATES.CHILDREN
+    ) {
+      throw new Error(SUB_WORKFLOW_RUNNING_MESSAGE);
+    }
     if (activeLock && !activeInstance) {
       if (activeInspection.locality === WORKFLOW_LOCK_LOCALITIES.SELF) {
         const retainedResident = lockNamesTarget
@@ -1050,7 +1041,7 @@ export class RunLifecycleService {
   }
 
   async discardContinuationAtRun(
-    address: { workflowKey: WorkflowKey; runRef: RunRef },
+    address: WorkflowRunAddress,
     expectedDefinitionRevision: number,
     expectedDescriptorRevision: number,
     confirmEditedSuffix: boolean = false,
@@ -1161,7 +1152,7 @@ export class RunLifecycleService {
   }
 
   async deleteRunAtAddress(
-    address: { workflowKey: WorkflowKey; runRef: RunRef },
+    address: WorkflowRunAddress,
     send: (message: unknown) => void,
     clientId: string = this.host.panelClientId
   ): Promise<void> {
@@ -1328,7 +1319,8 @@ export class RunLifecycleService {
 
   /**
    * A lineage left with no runs and no draft goes to Recently deleted with
-   * its hidden child lineages. A live descendant keeps the (empty) lineage
+   * its hidden child lineages. A live descendant lineage, or a run with a live
+   * or paused child run, keeps the (empty) lineage
    * instead: the runs already in the batch stay deleted and nothing else moves.
    */
   private async moveEmptiedLineage(
@@ -1342,7 +1334,12 @@ export class RunLifecycleService {
       );
       return true;
     } catch (error) {
-      if (!(error instanceof LiveLineageDeleteError)) throw error;
+      if (
+        !(error instanceof LiveLineageDeleteError) &&
+        !(error instanceof ActiveDescendantDeleteError)
+      ) {
+        throw error;
+      }
       Log.warn(
         `[RunLifecycleService] kept ${workflowKey}: ${getErrorMessage(error)}`
       );
@@ -1516,12 +1513,20 @@ export class RunLifecycleService {
    */
   async reconcileResidentWithRunFile(
     instance: RunLifecycleInstancePort,
-    runRef: RunRef
+    /**
+     * The run: a top-level run's `RunRef`, or the full address of a child run
+     * (a joined child's resident is a cache of the join of its root file and
+     * its `run.json`, design §5.4, and goes stale the same way).
+     */
+    target: RunRef | RunAddress
   ): Promise<void> {
     const state = instance.getQueueState();
+    const bound = WorkflowPaths.queueRunAddress(state);
     const executesRun =
       isExecutionOwnerState(state.status) &&
-      (instance.getExecutionRunRef() ?? state.runRef) === runRef;
+      (typeof target === "string"
+        ? (instance.getExecutionRunRef() ?? state.runRef) === target
+        : bound !== undefined && WorkflowPaths.isSameRunAddress(bound, target));
     if (executesRun || instance.ownsRunnerLock()) {
       return;
     }

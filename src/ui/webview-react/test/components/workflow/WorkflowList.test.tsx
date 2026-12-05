@@ -17,7 +17,10 @@ import {
   WORKFLOW_ROW_TIERS,
   type WorkflowRowTier,
 } from "@/constants";
-import { WORKFLOW_VIEW_ADDRESS_KIND } from "@root/types/DashboardConstants";
+import {
+  WORKFLOW_VIEW_ADDRESS_KIND,
+  type ExecutionState,
+} from "@root/types/DashboardConstants";
 import { useUiStore } from "@/store/uiStore";
 
 const totalsBase: WorkflowTokenTotals = {
@@ -43,7 +46,9 @@ function makeTotals(
 function renderWorkflowList(
   tier: WorkflowRowTier,
   kind: (typeof WORKFLOW_ROW_KINDS)[keyof typeof WORKFLOW_ROW_KINDS],
-  totals?: WorkflowTokenTotals
+  totals?: WorkflowTokenTotals,
+  descendantAttention?: import("@root/types/CtrlYokeTypes").DescendantAttention,
+  rootState: ExecutionState = EXECUTION_STATES.RUNNING
 ) {
   const row: UnifiedWorkflowRow =
     kind === WORKFLOW_ROW_KINDS.RECENT
@@ -70,11 +75,12 @@ function renderWorkflowList(
             id: "workflow-id",
             workflowName: "Token workflow",
             filePath: "workflow.prompt.md",
-            executionState: EXECUTION_STATES.RUNNING,
+            executionState: rootState,
             currentStep: 1,
             totalSteps: 2,
             harness: HARNESS_IDS.CLAUDE_CLI,
             tokenTotals: totals,
+            descendantAttention,
           },
         };
 
@@ -489,54 +495,6 @@ describe("WorkflowList row action scoping", () => {
       kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT,
     });
   });
-
-  // A sub-workflow lineage goes with its parent; deleting it alone left the
-  // parent step's "Open run →" pointing at a run that no longer existed.
-  it("offers no remove action on a sub-workflow lineage row", () => {
-    render(
-      <WorkflowList
-        rows={[
-          {
-            kind: WORKFLOW_ROW_KINDS.RECENT,
-            key: "child",
-            workflow: {
-              address: {
-                workflowKey: "child" as never,
-                kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT,
-              },
-              workflowName: "Child",
-              executionState: EXECUTION_STATES.COMPLETED,
-              isFavorite: false,
-              parentLineage: {
-                workflowKey: "parent" as never,
-                stepKey: "step-1",
-                stepLabel: "Step 1",
-              },
-            },
-          },
-        ]}
-        currentAddress={null}
-        activeWorkflowId={null}
-        runningHasActiveTerminal={() => false}
-        onSelectRecent={() => undefined}
-        onSwitchRunning={() => undefined}
-        onPauseRunning={() => undefined}
-        onCancelPauseRunning={() => undefined}
-        onResumeRunning={() => undefined}
-        onStopRunning={() => undefined}
-        onToggleFavorite={vi.fn()}
-        onRemove={vi.fn()}
-      />
-    );
-
-    const row = screen.getByRole("listitem", { name: /Child/ });
-    expect(
-      within(row).getByRole("button", { name: "Add to favorites" })
-    ).toBeInTheDocument();
-    expect(
-      within(row).queryByRole("button", { name: "Remove from history" })
-    ).toBeNull();
-  });
 });
 
 describe("WorkflowList recent row worktree", () => {
@@ -685,5 +643,42 @@ describe("WorkflowList context targets", () => {
       }),
       expect.any(HTMLButtonElement)
     );
+  });
+});
+
+describe("sub-workflow attention", () => {
+  afterEach(cleanup);
+  it.each([
+    [
+      { state: EXECUTION_STATES.RUNNING, awaitingInput: true },
+      "A sub-workflow is waiting for input",
+    ],
+    [
+      { state: EXECUTION_STATES.PAUSED, awaitingInput: false },
+      "A sub-workflow is paused",
+    ],
+    [
+      { state: EXECUTION_STATES.ERROR, awaitingInput: false },
+      "A sub-workflow failed",
+    ],
+  ])("shows the need beside the state", (attention, label) => {
+    renderWorkflowList(
+      WORKFLOW_ROW_TIERS.STACKED,
+      WORKFLOW_ROW_KINDS.RUNNING,
+      undefined,
+      attention
+    );
+    expect(screen.getByLabelText(label)).toHaveAttribute("title", label);
+  });
+
+  it("hides the badge while the root itself is in error", () => {
+    renderWorkflowList(
+      WORKFLOW_ROW_TIERS.STACKED,
+      WORKFLOW_ROW_KINDS.RUNNING,
+      undefined,
+      { state: EXECUTION_STATES.ERROR, awaitingInput: false },
+      EXECUTION_STATES.ERROR
+    );
+    expect(screen.queryByLabelText("A sub-workflow failed")).toBeNull();
   });
 });

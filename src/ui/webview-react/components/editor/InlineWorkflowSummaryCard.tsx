@@ -3,21 +3,29 @@ import type { AuthoredInlineWorkflowDefinition } from "@root/types/CtrlYokeTypes
 import {
   INLINE_WORKFLOW_CARD_TEXT,
   INLINE_WORKFLOW_CARD_WORKTREE_LABELS,
+  FILE_WORKFLOW_TEXT,
 } from "@root/types/DashboardConstants";
 import { describeInlineWorkflowDefinition } from "@root/utils/InlineWorkflowSummary";
 import { Button } from "../shared/Button";
+import { fileSourceMarker } from "@utils/subWorkflowDisplay";
+import type { ResolvedWorkflowSourceState } from "@root/types/DashboardConstants";
 
 type InlineWorkflowSummaryCardProps = {
   definition: AuthoredInlineWorkflowDefinition;
+  filePath?: string;
+  sourceState?: ResolvedWorkflowSourceState;
   /** Opens the inline workflow's projection. */
   onEdit: () => void;
   /**
    * Replaces Edit once the step has started: a link to its child run, or the
-   * note that it ended before one existed.
+   * note that it has none yet.
    */
   started?: {
-    onOpenChildRun: (() => void) | null;
-    /** The step is still running, so no child link exists yet (not "never launched"). */
+    /** The step launched a child run (the card then shows no note). */
+    hasChildRun: boolean;
+    /** Opens that run; null when no run on screen can name it (a draft). */
+    onViewRun?: (() => void) | null;
+    /** The step is still running, so its child has not launched yet (not "never launched"). */
     childRunPending?: boolean;
   };
   /** Room for further actions beside Edit (Extract, Copy, Refresh). */
@@ -30,7 +38,6 @@ type InlineWorkflowSummaryCardProps = {
 /** Control ids, kept as literals in webview source (see `SUB_WORKFLOW_EDITOR_CONTROL_IDS`). */
 export const INLINE_WORKFLOW_CARD_CONTROL_IDS = {
   edit: "inline-workflow-edit",
-  openChildRun: "inline-workflow-open-child-run",
 } as const;
 
 const ROW_CLASS = "flex items-baseline gap-2 text-xs";
@@ -45,6 +52,8 @@ export const InlineWorkflowSummaryCard: React.FC<
   InlineWorkflowSummaryCardProps
 > = ({
   definition,
+  filePath,
+  sourceState,
   onEdit,
   disabled = false,
   disabledReason,
@@ -52,6 +61,7 @@ export const InlineWorkflowSummaryCard: React.FC<
   children,
 }) => {
   const summary = describeInlineWorkflowDefinition(definition);
+  const sourceMarker = fileSourceMarker(sourceState);
   const worktree =
     INLINE_WORKFLOW_CARD_WORKTREE_LABELS[summary.worktreePlacement];
   return (
@@ -60,14 +70,17 @@ export const InlineWorkflowSummaryCard: React.FC<
       data-testid="inline-workflow-summary-card"
     >
       <div className="text-xs font-medium text-foreground">
-        {INLINE_WORKFLOW_CARD_TEXT.TITLE}
+        {filePath ? FILE_WORKFLOW_TEXT.TITLE : INLINE_WORKFLOW_CARD_TEXT.TITLE}
       </div>
       <dl className="m-0 flex flex-col gap-1">
         <div className={ROW_CLASS}>
           <dt className={LABEL_CLASS}>
             {INLINE_WORKFLOW_CARD_TEXT.STEPS_LABEL}
           </dt>
-          <dd className="m-0">{summary.stepCount}</dd>
+          <dd className="m-0">
+            {summary.stepCount}
+            {sourceMarker && ` · ${sourceMarker}`}
+          </dd>
         </div>
         <div className={ROW_CLASS}>
           <dt className={LABEL_CLASS}>
@@ -100,17 +113,18 @@ export const InlineWorkflowSummaryCard: React.FC<
       </dl>
       <div className="flex flex-wrap items-center gap-2">
         {started ? (
-          started.onOpenChildRun ? (
-            <Button
-              id={INLINE_WORKFLOW_CARD_CONTROL_IDS.openChildRun}
-              variant="secondary"
-              size="sm"
-              onClick={started.onOpenChildRun}
-              title={INLINE_WORKFLOW_CARD_TEXT.STARTED_TITLE}
-            >
-              {INLINE_WORKFLOW_CARD_TEXT.OPEN_CHILD_RUN}{" "}
-              {INLINE_WORKFLOW_CARD_TEXT.EDIT_ARROW}
-            </Button>
+          started.hasChildRun ? (
+            started.onViewRun ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={started.onViewRun}
+                title={INLINE_WORKFLOW_CARD_TEXT.VIEW_RUN_TITLE}
+              >
+                {INLINE_WORKFLOW_CARD_TEXT.VIEW_RUN}{" "}
+                {INLINE_WORKFLOW_CARD_TEXT.EDIT_ARROW}
+              </Button>
+            ) : null
           ) : (
             <span
               className="text-xs text-description-fg"
@@ -130,7 +144,9 @@ export const InlineWorkflowSummaryCard: React.FC<
             disabled={disabled}
             title={disabled ? disabledReason : undefined}
           >
-            {INLINE_WORKFLOW_CARD_TEXT.EDIT}{" "}
+            {filePath
+              ? FILE_WORKFLOW_TEXT.EDIT
+              : INLINE_WORKFLOW_CARD_TEXT.EDIT}{" "}
             {INLINE_WORKFLOW_CARD_TEXT.EDIT_ARROW}
           </Button>
         )}

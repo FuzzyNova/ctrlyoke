@@ -145,6 +145,14 @@ const EXTERNAL_API_CONSTANTS = new Set([
  * rather than trust the suppression blindly.
  */
 const KNOWN_UNRELATED_LITERALS = new Set([
+  // "start": GlobalSettingsDrawer.tsx compares a scrollIntoView-style align
+  // option; subWorkflowHost.integration.test.ts counts the "start" lines a
+  // fixture script appended to a marker file. Unrelated.
+  "start",
+  // "true": useTouchPressPreview.ts reads the ARIA string value
+  // `aria-disabled="true"`; SchedulePanel.test.tsx reads `aria-pressed`.
+  // Both are DOM attribute strings of different attributes.
+  "true",
   // "partial": workspaceStatsExport.ts compares a cost-coverage discriminant
   // ("full" | "partial" | "none"); WorkflowList.test.tsx compares an
   // unrelated token-totals-variant discriminant ("complete" | "partial" |

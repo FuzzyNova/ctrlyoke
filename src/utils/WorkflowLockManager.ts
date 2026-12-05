@@ -2,12 +2,14 @@ import * as fs from "fs";
 import * as path from "path";
 import {
   WorkflowRunnerLock,
+  type RunRef,
   type WorkflowKey,
   type WorkingFile,
 } from "../types/CtrlYokeTypes";
 import {
   ACTIVE_EXECUTION_STATES,
   EXECUTION_STATES,
+  IN_FLIGHT_EXECUTION_STATES,
   WORKFLOW_LOCK_LIVENESS,
   NODE_ERROR_CODES,
 } from "../types/DashboardConstants";
@@ -19,8 +21,12 @@ import {
   readWorkflowLock,
   readWorkflowLockAtPath,
   readWorkflowLockInspection,
+  executingChildPaths,
 } from "./WorkflowLockInspector";
+import { childPathKey, safeChildPathKey } from "./ChildRunSelector";
+import type { ChildRunAddress, ChildRunPath } from "../types/SubWorkflowTypes";
 import { withFileLock } from "./FileLockUtils";
+import { ChildRunStore } from "../core/orchestration/ChildRunStore";
 import {
   WORKFLOW_CRITICAL_RENAME_BUDGET_MS,
   writeFileAtomic,
@@ -45,7 +51,7 @@ function sleep(ms: number): Promise<void> {
 async function reclaimIfStale(
   lockPath: string,
   expectedToken: string | undefined,
-  beforeUnlink?: () => Promise<void>
+  beforeUnlink?: (stale: WorkflowRunnerLock | null) => Promise<void>
 ): Promise<boolean> {
   return withFileLock(lockPath, async () => {
     const current = await readWorkflowLockAtPath(lockPath);
@@ -58,12 +64,185 @@ async function reclaimIfStale(
       return false;
     }
 
-    await beforeUnlink?.();
+    await beforeUnlink?.(current);
     await fs.promises.unlink(lockPath).catch((error) => {
       if (!hasErrnoCode(error, NODE_ERROR_CODES.ENOENT)) throw error;
     });
     return true;
   });
+}
+
+/**
+ * Settle one run file whose owner is gone: an active, non-PAUSED run becomes
+ * STOPPED with its in-flight work settled. PAUSED keeps its state (see
+ * `normalizeStaleLocks`). Returns whether the file was changed.
+ */
+async function stopInterruptedRunFile(runFilePath: string): Promise<boolean> {
+  let runningFile: WorkingFile;
+  try {
+    runningFile = JSON.parse(await fs.promises.readFile(runFilePath, "utf8"));
+  } catch {
+    return false;
+  }
+  const executionState = runningFile._runtime?.executionState;
+  if (
+    isNewerRunFile(runningFile) ||
+    !executionState ||
+    !ACTIVE_EXECUTION_STATES.has(executionState as ExecutionState) ||
+    executionState === EXECUTION_STATES.PAUSED
+  )
+    return false;
+
+  runningFile._runtime!.executionState = EXECUTION_STATES.STOPPED;
+  settleInterruptedRun(runningFile);
+  await writeFileAtomic(
+    runFilePath,
+    JSON.stringify(runningFile, null, 2),
+    runStateWriteOptions(runFilePath, "WorkflowLockManager.normalizeStaleLocks")
+  );
+  return true;
+}
+
+/**
+ * Stop every interrupted child run in a dead owner's run tree, at any depth
+ * (a PAUSED child keeps its state, see {@link stopInterruptedRunFile}). A
+ * failed walk must not lose the caller's own recovery, so it is logged, not
+ * thrown. Returns the child run files it stopped.
+ */
+async function stopInterruptedChildRuns(
+  workspaceRoot: string,
+  workflowKey: WorkflowKey,
+  runRef: RunRef
+): Promise<string[]> {
+  const stopped: string[] = [];
+  const rootRunDir = WorkflowPaths.runDir(workspaceRoot, workflowKey, runRef);
+  try {
+    for await (const child of WorkflowPaths.listChildRunDirs(rootRunDir)) {
+      const childStatePath = path.join(
+        child.dir,
+        WorkflowPaths.CHILD_RUN_STATE_FILE_NAME
+      );
+      try {
+        // Child state lives in run.json; a missing state is never settled
+        // through a definition copy.
+        const hasState = await fs.promises.access(childStatePath).then(
+          () => true,
+          () => false
+        );
+        if (hasState) {
+          if (
+            await ChildRunStore.settleInterruptedState(
+              workspaceRoot,
+              WorkflowPaths.childAddressOf(
+                { workflowKey, runRef },
+                child.path
+              ) as ChildRunAddress
+            )
+          ) {
+            stopped.push(childStatePath);
+          }
+        }
+      } catch (childErr) {
+        Log.warn(
+          `[WorkflowLockManager] failed to stop interrupted child ${childStatePath}:`,
+          childErr
+        );
+      }
+    }
+  } catch (walkErr) {
+    Log.warn(
+      `[WorkflowLockManager] failed to walk child runs of ${rootRunDir}:`,
+      walkErr
+    );
+  }
+  return stopped;
+}
+
+/** The root run a lock names, or undefined when it cannot be read or settled here. */
+async function readLockedRootRun(
+  workspaceRoot: string,
+  workflowKey: WorkflowKey,
+  lock: WorkflowRunnerLock
+): Promise<{ runFilePath: string; run: WorkingFile } | undefined> {
+  try {
+    WorkflowPaths.assertValidRunRef(lock.runRef);
+  } catch {
+    Log.warn(
+      `[WorkflowLockManager] skipping ${workflowKey} with invalid runRef: ${String(lock.runRef)}`
+    );
+    return undefined;
+  }
+  const runFilePath = WorkflowPaths.runFilePath(
+    workspaceRoot,
+    workflowKey,
+    lock.runRef
+  );
+  let run: WorkingFile;
+  try {
+    run = JSON.parse(await fs.promises.readFile(runFilePath, "utf8"));
+  } catch {
+    return undefined;
+  }
+  return isNewerRunFile(run) ? undefined : { runFilePath, run };
+}
+
+function isActiveRun(run: WorkingFile): boolean {
+  const state = run._runtime?.executionState;
+  return Boolean(state && ACTIVE_EXECUTION_STATES.has(state as ExecutionState));
+}
+
+/**
+ * A direct continue (design §7.2) runs children under its root's lock while
+ * the root run has no step in flight, so the lock lists `executingChildren`
+ * over an idle (or paused) root. The root's own recovery never reaches such a
+ * tree. Mirrors `classifyRunTreeLock`'s `CHILDREN` state.
+ */
+function isIdleRootTreeLock(lock: WorkflowRunnerLock, root: WorkingFile) {
+  const state = root._runtime?.executionState;
+  return (
+    executingChildPaths(lock).length > 0 &&
+    state !== undefined &&
+    !IN_FLIGHT_EXECUTION_STATES.has(state as ExecutionState)
+  );
+}
+
+/**
+ * Settle the dead owner's whole tree before its lock disappears. Both startup
+ * recovery and acquire must do this: once unlinked, normalization cannot find it.
+ */
+async function settleDeadRunTree(
+  workspaceRoot: string,
+  workflowKey: WorkflowKey,
+  stale: WorkflowRunnerLock | null,
+  acquiringRunRef?: RunRef
+): Promise<string[]> {
+  if (!stale) return [];
+  const root = await readLockedRootRun(workspaceRoot, workflowKey, stale);
+  if (!root) return [];
+  // A resume commits RUNNING to its own run file before it takes the lock, so
+  // an acquirer taking over the dead holder's run must not stop that run under
+  // itself. Its children are still settled; D6 re-enters them.
+  const recovered =
+    stale.runRef === acquiringRunRef
+      ? false
+      : await stopInterruptedRunFile(root.runFilePath);
+  const stopped = await stopInterruptedChildRuns(
+    workspaceRoot,
+    workflowKey,
+    stale.runRef
+  );
+  return [...stopped, ...(recovered ? [root.runFilePath] : [])];
+}
+
+/** Options for {@link WorkflowLockManager.acquireLock}. */
+export interface AcquireLockOptions {
+  /**
+   * Asked about a live holder the acquire would otherwise wait out: an error
+   * it returns is thrown at once instead of retrying until the timeout.
+   */
+  readonly refuseLiveHolder?: (
+    holder: WorkflowRunnerLock
+  ) => Promise<Error | undefined>;
 }
 
 /**
@@ -105,11 +284,16 @@ export class WorkflowLockManager {
    * Correctness does not need the wider hold: each attempt's `open(…, "wx")` is
    * itself the exclusive-create, and the mutex only serializes the
    * read-then-unlink of a stale owner's record against a concurrent writer.
+   *
+   * Reclaiming a dead owner's lock settles its interrupted tree
+   * first (`settleDeadRunTree`). `options.refuseLiveHolder` lets a
+   * caller fail at once on a live holder it knows will not hand over soon.
    */
   static async acquireLock(
     workspaceRoot: string,
     workflowKey: WorkflowKey,
-    lock: WorkflowRunnerLock
+    lock: WorkflowRunnerLock,
+    options: AcquireLockOptions = {}
   ): Promise<void> {
     const lockPath = WorkflowLockManager.getLockPath(
       workspaceRoot,
@@ -144,7 +328,25 @@ export class WorkflowLockManager {
       const existing = await readWorkflowLock(workspaceRoot, workflowKey);
       // Never remove a lock that changed after inspection; revalidate it under
       // the shared mutex before reclaiming.
-      await reclaimIfStale(lockPath, existing?.ownerToken);
+      const reclaimed = await reclaimIfStale(
+        lockPath,
+        existing?.ownerToken,
+        async (stale) => {
+          await settleDeadRunTree(
+            workspaceRoot,
+            workflowKey,
+            stale,
+            lock.runRef
+          );
+        }
+      );
+      if (!reclaimed && options.refuseLiveHolder) {
+        const current = await readWorkflowLock(workspaceRoot, workflowKey);
+        if (current) {
+          const refusal = await options.refuseLiveHolder(current);
+          if (refusal) throw refusal;
+        }
+      }
       await sleep(ACQUIRE_RETRY_DELAY_MS);
     } while (Date.now() - startTime < ACQUIRE_TIMEOUT_MS);
 
@@ -239,6 +441,80 @@ export class WorkflowLockManager {
   }
 
   /**
+   * Record a child run as executing under the lock's run. Refuses (returns
+   * false) when the lock is gone or `ownerToken` is not the holder's, so a
+   * stale process can never edit a successor's lock. Idempotent per path.
+   */
+  static async registerExecutingChild(
+    workspaceRoot: string,
+    workflowKey: WorkflowKey,
+    ownerToken: string,
+    childPath: ChildRunPath
+  ): Promise<boolean> {
+    const wanted = childPathKey(childPath);
+    return WorkflowLockManager.editExecutingChildren(
+      workspaceRoot,
+      workflowKey,
+      ownerToken,
+      (current) =>
+        current.some((entry) => safeChildPathKey(entry) === wanted)
+          ? current
+          : [...current, childPath]
+    );
+  }
+
+  /** Remove a child run from the lock's executing list; same refusals as register. */
+  static async unregisterExecutingChild(
+    workspaceRoot: string,
+    workflowKey: WorkflowKey,
+    ownerToken: string,
+    childPath: ChildRunPath
+  ): Promise<boolean> {
+    const wanted = childPathKey(childPath);
+    return WorkflowLockManager.editExecutingChildren(
+      workspaceRoot,
+      workflowKey,
+      ownerToken,
+      (current) => current.filter((entry) => safeChildPathKey(entry) !== wanted)
+    );
+  }
+
+  private static async editExecutingChildren(
+    workspaceRoot: string,
+    workflowKey: WorkflowKey,
+    ownerToken: string,
+    edit: (current: ChildRunPath[]) => ChildRunPath[]
+  ): Promise<boolean> {
+    const lockPath = WorkflowLockManager.getLockPath(
+      workspaceRoot,
+      workflowKey
+    );
+    return withFileLock(lockPath, async () => {
+      const existing = await readWorkflowLock(workspaceRoot, workflowKey);
+      if (!existing || existing.ownerToken !== ownerToken) {
+        Log.warn(
+          `[WorkflowLockManager] executingChildren edit refused for ${workflowKey}: lock missing or not owned`
+        );
+        return false;
+      }
+      const executingChildren = edit(executingChildPaths(existing));
+      const { executingChildren: _previous, ...rest } = existing;
+      const updated: WorkflowRunnerLock = {
+        ...rest,
+        ...(executingChildren.length ? { executingChildren } : {}),
+      };
+      await writeFileAtomic(lockPath, JSON.stringify(updated, null, 2), {
+        ...runStateWriteOptions(
+          lockPath,
+          "WorkflowLockManager.editExecutingChildren"
+        ),
+        budgetMs: Math.min(WORKFLOW_CRITICAL_RENAME_BUDGET_MS, 1_000),
+      });
+      return true;
+    });
+  }
+
+  /**
    * Normalize stale locks on extension startup.
    *
    * Scans every lineage directory under run storage. For each lineage whose
@@ -251,6 +527,10 @@ export class WorkflowLockManager {
    * owner left nothing in flight to settle, and PAUSED is how the dashboard tells a
    * run the user deliberately paused apart from one that was stopped or interrupted.
    * Resume re-acquires the lock (and any worktree) on whichever host continues it.
+   *
+   * A stale lock that lists `executingChildren` over an idle root (a dead direct
+   * continue, design §7.2) is reclaimed too, and its interrupted children are
+   * stopped; the idle root is left as it is and is not reported.
    *
    * Returns the exact run file paths recovered/still-active, keyed by lineage.
    * A paused run is in neither list: it was not interrupted and is not executing.
@@ -279,82 +559,39 @@ export class WorkflowLockManager {
           ? await readWorkflowLock(workspaceRoot, workflowKey)
           : lockInspection.lock;
       if (!lock) continue;
-      try {
-        WorkflowPaths.assertValidRunRef(lock.runRef);
-      } catch {
-        Log.warn(
-          `[WorkflowLockManager] normalizeStaleLocks: skipping ${workflowKey} with invalid runRef: ${String(lock.runRef)}`
-        );
-        continue;
-      }
-
-      const runFilePath = WorkflowPaths.runFilePath(
-        workspaceRoot,
-        workflowKey,
-        lock.runRef
-      );
-      let initialRun: WorkingFile;
-      try {
-        initialRun = JSON.parse(
-          await fs.promises.readFile(runFilePath, "utf8")
-        );
-      } catch {
-        continue;
-      }
-      const initialState = initialRun._runtime?.executionState;
-      if (
-        isNewerRunFile(initialRun) ||
-        !initialState ||
-        !ACTIVE_EXECUTION_STATES.has(initialState as ExecutionState)
-      )
-        continue;
+      const root = await readLockedRootRun(workspaceRoot, workflowKey, lock);
+      if (!root) continue;
+      const runFilePath = root.runFilePath;
+      const rootActive = isActiveRun(root.run);
+      // A dead direct continue leaves its children running under an idle
+      // root; only a lock listing them is worth recovering then.
+      if (!rootActive && !isIdleRootTreeLock(lock, root.run)) continue;
 
       if (lockInspection.liveness === WORKFLOW_LOCK_LIVENESS.ACTIVE) {
-        Log.info(
-          `[WorkflowLockManager] normalizeStaleLocks: ${workflowKey} has an active lock — preserving live run`
-        );
-        activeRunFiles.push(runFilePath);
+        if (rootActive) {
+          Log.info(
+            `[WorkflowLockManager] normalizeStaleLocks: ${workflowKey} has an active lock — preserving live run`
+          );
+          activeRunFiles.push(runFilePath);
+        }
         continue;
       }
 
       try {
-        let recovered = false;
+        let recoveredFiles: string[] = [];
         const reclaimed = await reclaimIfStale(
           WorkflowLockManager.getLockPath(workspaceRoot, workflowKey),
           lock.ownerToken,
-          async () => {
-            let runningFile: WorkingFile;
-            try {
-              runningFile = JSON.parse(
-                await fs.promises.readFile(runFilePath, "utf8")
-              );
-            } catch {
-              return;
-            }
-            const executionState = runningFile._runtime?.executionState;
-            if (
-              isNewerRunFile(runningFile) ||
-              !executionState ||
-              !ACTIVE_EXECUTION_STATES.has(executionState as ExecutionState) ||
-              executionState === EXECUTION_STATES.PAUSED
-            )
-              return;
-
-            runningFile._runtime!.executionState = EXECUTION_STATES.STOPPED;
-            settleInterruptedRun(runningFile);
-            await writeFileAtomic(
-              runFilePath,
-              JSON.stringify(runningFile, null, 2),
-              runStateWriteOptions(
-                runFilePath,
-                "WorkflowLockManager.normalizeStaleLocks"
-              )
+          async (stale) => {
+            recoveredFiles = await settleDeadRunTree(
+              workspaceRoot,
+              workflowKey,
+              stale
             );
-            recovered = true;
           }
         );
-        if (reclaimed && recovered) {
-          recoveredRunFiles.push(runFilePath);
+        if (reclaimed) {
+          recoveredRunFiles.push(...recoveredFiles);
           Log.info(
             `[WorkflowLockManager] normalizeStaleLocks: recovered ${workflowKey} from ${lock.runRef}`
           );

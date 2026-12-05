@@ -141,10 +141,8 @@ suite("RunHistoryCache", () => {
     }
   });
 
-  test("clear drops every entry and returns null for an address without history", async () => {
+  test("returns null for an address without history", async () => {
     const cache = new RunHistoryCache();
-    await cache.getOrBuild(parts("a"), async () => history());
-    cache.clear();
     assert.strictEqual(cache.size, 0);
     assert.strictEqual(
       await cache.getOrBuild(parts("b"), async () => null),

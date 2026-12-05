@@ -4,29 +4,29 @@ ctrlyoke's built-in MCP server gives a harness tools to inspect and adjust the r
 
 ## How the server is scoped
 
-- **One run per server.** ctrlyoke starts the server for each harness launch and pins it to the executing run. No tool takes a workflow or run address, so a tool can never act on another workflow by mistake. Responses still report the resolved `workflowKey` and `runRef`.
+- **One run per server.** ctrlyoke starts the server for each harness launch and pins it to the executing run. Read and queue tools can select the attached run or its descendants with `run: { workflowKey, runRef, child }`; another workflow, ancestor or sibling is refused. Responses still report the resolved `workflowKey` and `runRef`.
 - **No lifecycle control.** No tool starts, stops, pauses, or resumes a run.
 - **Every call does what it says or returns an error.** An error result (`isError: true`, text starting `Error:`) means nothing was changed.
-- **Queue changes need a live run.** `append_step`, `edit_step`, `remove_step`, and `reorder_steps` are refused unless the run is running, pausing, or paused. They are refused while a run is cancelling, because Stop discards the current step's outcome.
+- **Queue changes need a live caller.** `append_step`, `edit_step`, `remove_step`, and `reorder_steps` are refused unless the attached run is running, pausing, or paused. A selected descendant may be stopped or finished. They are refused while a run is cancelling, because Stop discards the current step's outcome.
 - All responses are a single text block containing JSON.
 
 ## Tool list
 
-| Tool                    | Purpose                                                    | Parameters                                                  |
-| ----------------------- | ---------------------------------------------------------- | ----------------------------------------------------------- |
-| `workflow_status`       | The run's steps, their status, and run metadata            | none                                                        |
-| `append_step`           | Add steps or parallel groups to the run                    | `steps` (required), `position` (required), `source`         |
-| `edit_step`             | Change a pending step's prompt or configuration            | `index` (required), `updates` (required), `clearProperties` |
-| `remove_step`           | Remove a pending step                                      | `index` (required)                                          |
-| `reorder_steps`         | Reorder the pending steps                                  | `indices` (required)                                        |
-| `list_harnesses`        | Installed harnesses, their models, and quota usage         | none                                                        |
-| `read_output`           | Read output from earlier steps                             | `indices`, `cursor`, `limit`, `tail`                        |
-| `global_status`         | List executing workflows in the workspace                  | `workflowKey`, `runRef`                                     |
-| `post_note`             | Post a coordination note for other participants            | `text` (required), `to`                                     |
-| `read_notes`            | Read coordination notes                                    | `since`, `from`                                             |
-| `claim_paths`           | Advisory claim on files before editing them                | `paths` (required), `reason`                                |
-| `release_paths`         | Release your path claims                                   | `paths`                                                     |
-| `submit_commit_message` | Submit a generated commit message (commit generation only) | `message` (required)                                        |
+| Tool                    | Purpose                                                    | Parameters                                                         |
+| ----------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------ |
+| `workflow_status`       | The run's steps, their status, and run metadata            | `run`                                                              |
+| `append_step`           | Add steps or parallel groups to the run                    | `steps` (required), `position` (required), `source`, `run`         |
+| `edit_step`             | Change a pending step's prompt or configuration            | `index` (required), `updates` (required), `clearProperties`, `run` |
+| `remove_step`           | Remove a pending step                                      | `index` (required), `run`                                          |
+| `reorder_steps`         | Reorder the pending steps                                  | `indices` (required), `run`                                        |
+| `list_harnesses`        | Installed harnesses, their models, and quota usage         | none                                                               |
+| `read_output`           | Read output from earlier steps                             | `indices`, `cursor`, `limit`, `tail`, `run`                        |
+| `global_status`         | List executing workflows in the workspace                  | `workflowKey`, `runRef`                                            |
+| `post_note`             | Post a coordination note for other participants            | `text` (required), `to`                                            |
+| `read_notes`            | Read coordination notes                                    | `since`, `from`                                                    |
+| `claim_paths`           | Advisory claim on files before editing them                | `paths` (required), `reason`                                       |
+| `release_paths`         | Release your path claims                                   | `paths`                                                            |
+| `submit_commit_message` | Submit a generated commit message (commit generation only) | `message` (required)                                               |
 
 Step indices are **zero-based** everywhere in these tools, except `sessionId` inside a step, which is a 1-based step number like in workflow files.
 
@@ -39,13 +39,23 @@ Returns `workflowKey`, `runRef`, a `metadata` object, and `steps`.
 - `metadata.conditionPresets` lists every [condition preset](/workflows/end-conditions#condition-presets) the workflow declares, in order, as `{ name, usedAs, script, params, maxRetries }`. `usedAs` identifies the permitted use; `any` also permits a script step. `script` is the first line of the preset's script. `params` names every param the caller must supply. `maxRetries` is the preset's retry limit (`-1` means unlimited), which a caller's own `maxRetries` cannot exceed. The list is empty when the workflow declares no presets.
 - `metadata.worktreePresets` lists every [worktree preset](/workflows/sub-workflow-steps#agent-queued-lanes) the workflow declares, in order, as `{ name, merge, setup }`. `merge` says whether a lane's branch merges back into this run's checkout when it finishes. `setup` is the first line of the preset's setup command, or `""` when it has none. An empty list means the workflow declares no presets, so `append_step` cannot queue lanes.
 - `steps[]`: `index`, `prompt` for prompt steps, or `type: "script"` and `script` for script steps, `status` (`completed`, `failed`, `cancelled`, `skipped`, `noTurnStarted`, `running`, or `pending`), `resumeSession`, `sessionId`, and `harness`, `executionMode` and `model` for prompt steps. The workflow-level `harness`, `model`, `resumeSession` and `executionMode` are what an appended step inherits. A step that has started reports the harness and mode it actually ran with. A `ctrlyoke run` without a terminal runs interactive steps headless, for example. A pending step reports its configured value.
-- A workflow step, including a lane queued with `worktree`, has `type: "workflow"` and, once its child run exists, `childRun` with the child's `workflowKey` and `runRef`. While the child runs, `childRun` also has the child's `executionState` and, for a lane, `worktree` with its `mode` and `branchName`. Once the child settles, `childRun` has `outcome` instead: its `status`, and for a lane its `worktree` record with `branchName`, `finalBranchTip`, `landingOutcome` and `mergeOutcome` (`fast-forward`, `merge-commit`, `conflict` or `blocked`, for example). Pass `childRun` as `run` to `workflow_status` or `read_output` to inspect the child itself.
+- A workflow step, including a lane queued with `worktree`, has `type: "workflow"` and, once its child run exists, `childRun` with the child's `workflowKey` and `runRef`. While the child runs, `childRun` also has the child's `executionState` and, for a lane, `worktree` with its `mode` and `branchName`. Once the child settles, `childRun` has `outcome` instead: its `status`, and for a lane its `worktree` record with `branchName`, `finalBranchTip`, `landingOutcome` and `mergeOutcome` (`fast-forward`, `merge-commit`, `conflict` or `blocked`, for example). A child with active workflow steps also includes `activeChildren`, recursively, with the same child identities and live state. Running or pausing descendants require a live root lock that lists them; paused descendants require a paused root or a live root lock. Pass `childRun` as `run` to `workflow_status` or `read_output` to inspect the child itself. A child run stored inside its parent run reports `child` as well: a selector from the run named by `workflowKey` and `runRef` down to the child (path segments joined by `/`, each followed by `#<attempt>`, for example `final-2#1/p3#1`). Pass `run: { workflowKey, runRef, child }` to inspect it; leave out `#<attempt>` for the latest attempt. `child` must name the attached run or one of its descendants. `workflow_status`'s `metadata` and `read_output`'s response also carry `child` when the run they describe is a child run.
 - Finished prompt steps (`completed`, `failed` or `cancelled`) may include `tokens` (the last attempt's prompt, completion, cached, cacheCreated, reasoning and total counts, plus totalConfidence when known), `cost` (the estimate recorded for that attempt), `contextWindow` (`usedTokens`, `size` and `percentUsed`, where a reading taken after the step finished wins) and `compactionCount`. Each is left out when the attempt did not record it, so an absent field means "unknown", not zero. Pending and running steps never have them.
 - `finalStep` may carry the same usage fields for its latest finished pass; `usagePass` identifies that 1-based pass. Its `pass` and `childRun` describe the latest final-step child when present.
 - `self` describes the step making the call: `step` (its 1-based position, or `final:N` for pass N of the final step), `contextWindow` (`usedTokens`, `size` and `percentUsed`), `tokens`, `compactionCount` and `asOf` (epoch milliseconds of the reading). While the step runs, `self` carries ctrlyoke's latest reading, which is the same figure the dashboard shows, so a step can check how full its context is before deciding to stop early. Once its attempt has been recorded, `self` reports that attempt instead. Each field is left out when no reading exists. `self` is left out altogether when the call can't be tied to a step of this run, for example when `run` names a descendant run. A step continued in a terminal that an earlier step opened is still identified as itself, as long as it is the only step running. On Antigravity, `self` also depends on the CLI passing its environment on to MCP servers, so it may be missing there.
 - Finished prompt steps may include `gitOutcome` when git snapshots are available. `repositories` lists `headAtStart`, `headAtEnd` and `dirtyAtEnd` for each captured repository; top-level `dirtyAtEnd` is present only when every workspace root had a successful git status capture. This is advisory data and is omitted when unavailable, including filesystem snapshots and unfinished steps.
 
 A headless step cannot wait for background work: the harness process, and anything it started, exits when the agent ends its turn. Prompts queued for headless steps should run long commands in the foreground or poll until they finish. Codex cannot wait on background work in interactive mode either.
+
+The four queue mutation tools accept an optional `run: { workflowKey, runRef,
+child }`, using the same root-relative child selector as `workflow_status` and
+`read_output`. Omit it to mutate the attached run. A descendant is a file or
+inline child, including descendants below file children; a file child's change
+edits this run's recorded copy of the file, never the file. A parallel group member can select only a
+child started by its own step or by a step before its group. Responses include
+the resolved `child` selector. Mutations save pending work; they never start or
+continue the selected child. The attached agent must still belong to a running,
+pausing or paused run.
 
 ## `append_step`
 
@@ -183,7 +193,7 @@ zero-based step numbers; omit it to read them all. The response has `workflowKey
 events or script execution record; it is not stored as a duplicate output field. Naming a
 step that does not exist is an error. Only queue steps are readable, not the `finalStep`.
 
-A workflow step's entry, a lane's included, returns the same output a later step's `$step:N` gets once its child settles: the child's outcome, its worktree branch and merge result, and each child step's output. Pass `run` with the step's `childRun` to read the child run itself.
+A workflow step's entry, a lane's included, returns the same output a later step's `$step:N` gets once its child settles: the child's outcome, its worktree branch and merge result, and each child step's output. Pass `run` with the step's `childRun` to read the child run itself. Use `run.child` for a child stored inside the run, as described under `workflow_status`.
 
 A member of a parallel group can read only steps before the group started.
 
@@ -215,7 +225,7 @@ up to 100. Each entry has `workflowKey`, `runRef`, `workflowName`, `executionSta
 `totalSteps`, `completedSteps`,
 `startedAt`, `lastModifiedAt`, `workingFile`, `runDirectory`, and `worktree` details
 when the run uses one. The response also carries `workspaceRoot`, `workflowCount`,
-`truncated`, and `omittedCount`.
+`truncated`, and `omittedCount`. A listed root with active descendants includes `children`, a recursive tree whose entries contain `child`, `stepName`, `executionState`, optional `pauseReason`, `currentStep`, `totalSteps`, and optional nested `children`. Running or pausing descendants require a live root lock that lists them; paused descendants require a paused root or a live root lock. A lock-listed child can appear before its run file becomes active. The field is omitted when there are no active children.
 
 Pass `workflowKey` (from an earlier listing) to report one workflow, and optionally
 `runRef` (requires `workflowKey`) for one run. When a named workflow exists but is not

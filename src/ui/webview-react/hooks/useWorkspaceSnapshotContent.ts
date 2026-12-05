@@ -5,7 +5,7 @@ import {
   type RequestWorkspaceSnapshotContentMessage,
   type WorkspaceSnapshotContentMessage,
 } from "@/types/messages";
-import type { WorkflowRunAddress } from "@root/types/CtrlYokeTypes";
+import type { RunAddress } from "@root/types/SubWorkflowTypes";
 import type { OutputExecutionTarget } from "@root/types/OutputHistoryTypes";
 import type { WorkspaceSnapshot } from "@root/types/OutputHistoryTypes";
 import { getVsCodeApi } from "./useVsCodeApi";
@@ -37,13 +37,14 @@ export class WorkspaceSnapshotContentClient {
   ) {}
 
   request(
-    address: WorkflowRunAddress,
+    address: RunAddress,
     target: OutputExecutionTarget,
     path: string
   ): Promise<SnapshotContent> {
     const key = JSON.stringify([
       address.workflowKey,
       address.runRef,
+      address.child ?? null,
       target,
       path,
     ]);
@@ -137,7 +138,7 @@ const snapshotContentClient = new WorkspaceSnapshotContentClient((message) =>
 );
 
 export function useWorkspaceSnapshotContent(): (
-  address: WorkflowRunAddress,
+  address: RunAddress,
   target: OutputExecutionTarget,
   path: string
 ) => Promise<SnapshotContent> {
@@ -151,7 +152,7 @@ export function useWorkspaceSnapshotContent(): (
 /** Fill every on-demand file body before a snapshot is used to build undo UI. */
 export async function hydrateSnapshot(
   requestContent: ReturnType<typeof useWorkspaceSnapshotContent>,
-  address: WorkflowRunAddress,
+  address: RunAddress,
   target: OutputExecutionTarget,
   snapshot: WorkspaceSnapshot | undefined
 ): Promise<WorkspaceSnapshot | undefined> {

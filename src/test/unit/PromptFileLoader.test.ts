@@ -19,7 +19,6 @@ import type { UserFeedback } from "../../core/UserFeedbackSink";
 import {
   PromptFile,
   WorkflowStep,
-  WorkflowKey,
   isPromptStep,
 } from "../../types/CtrlYokeTypes";
 import { ConfigurationUtils } from "../../utils/ConfigurationUtils";
@@ -72,53 +71,17 @@ suite("PromptFileLoader Tests", () => {
     );
   });
 
-  test("seeds file children but not inline definition children", async () => {
+  test("seeds condition presets for file children but not inline definition children", () => {
     configService.setCliOverlay({ defaults: { conditions: ["committed"] } });
-    const workspace = await fs.mkdtemp(
-      path.join(os.tmpdir(), "ctrlyoke-child-seeding-")
-    );
-    tempDirs.push(workspace);
-    const lineage = {
-      childLineage: {
-        parentWorkflowKey: "parent" as WorkflowKey,
-        stepKey: "step",
-        reserve: async () => {},
-      },
-    } as Parameters<PromptFileLoader["loadPromptFile"]>[3];
+    const definition = {
+      steps: [{ type: "script" as const, script: "echo hi" }],
+    };
     for (const inline of [false, true]) {
-      const queue = new PromptQueue();
-      queue.createWorkingFile = async () =>
-        path.join(workspace, "working.json");
-      const writes: Record<string, unknown>[] = [];
-      queue.updateWorkingFileProperties = async (values) => {
-        writes.push(values);
-        return null;
-      };
-      const loader = new PromptFileLoader(new PromptFileParser(), queue);
-      const definition = {
-        steps: [{ type: "script" as const, script: "echo hi" }],
-      };
-      if (inline) {
-        await loader.loadFromMemoryOrThrow(
-          definition,
-          "inline",
-          workspace,
-          undefined,
-          undefined,
-          lineage
-        );
-      } else {
-        await loader.loadPromptFile(
-          path.join(workspace, "child.ctrlyoke.json"),
-          workspace,
-          { ...definition, warnings: [] },
-          lineage
-        );
-      }
-      const defaults = writes.find((value) =>
-        Object.prototype.hasOwnProperty.call(value, "harness")
+      const defaults = PromptFileLoader.settingsDefaultsFor(
+        definition,
+        !inline
       );
-      assert.ok(defaults);
+      assert.ok(Object.prototype.hasOwnProperty.call(defaults, "harness"));
       assert.strictEqual(
         Object.prototype.hasOwnProperty.call(defaults, "conditions"),
         !inline

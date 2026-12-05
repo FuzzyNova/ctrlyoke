@@ -8,7 +8,6 @@ import type { IWorkingFileQueueAccess } from "../../core/WorkingFileManager";
 import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
 import {
   isRestoredTestIsolation,
-  readRunChildLaunch,
   readRunLaunch,
   readRunLaunchContext,
 } from "../../core/orchestration/RunLaunchContextReader";
@@ -118,7 +117,6 @@ suite("launchContext anchoring", () => {
       workspace,
       workflowKey as WorkflowKey,
       Date.now(),
-      launch?.parentRun,
       launch?.launchContext
     );
     return { workflowKey: workflowKey as WorkflowKey, runRef };
@@ -152,10 +150,6 @@ suite("launchContext anchoring", () => {
     );
     assert.strictEqual(anchor?.launchContextHash, launchContextHashOf(context));
     assert.deepStrictEqual(await readRunLaunchContext(workspace, run), context);
-    assert.deepStrictEqual(await readRunChildLaunch(workspace, run), {
-      parentRun: parent,
-      launchContext: context,
-    });
     assert.deepStrictEqual(warnings(run), []);
   });
 
@@ -191,7 +185,6 @@ suite("launchContext anchoring", () => {
         manifest.launchContext = tamper(context);
       });
       assert.strictEqual(await readRunLaunchContext(workspace, run), undefined);
-      assert.strictEqual(await readRunChildLaunch(workspace, run), undefined);
       assert.strictEqual((await readRunLaunch(workspace, run)).rejected, true);
       assert.strictEqual(warnings(run).length, 1);
     });
@@ -215,10 +208,6 @@ suite("launchContext anchoring", () => {
     editDescriptor(key, (d) => {
       d.testRunOf = { workflowKey: "root", inlinePath: "step" };
     });
-  const markChildOf = (key: WorkflowKey, parentKey: string) =>
-    editDescriptor(key, (d) => {
-      d.parentLineage = { workflowKey: parentKey, stepKey: "step-1" };
-    });
 
   test("removing testIsolation, or the whole context, does not release a Test run", async () => {
     const run = await promoteRun({ parentRun: parent, launchContext: context });
@@ -239,26 +228,17 @@ suite("launchContext anchoring", () => {
     assert.strictEqual(await isolated(run, removed), true);
   });
 
-  test("a descendant of a test lineage stays isolated with its manifest context removed", async () => {
+  test("a child run is isolated by its root lineage, whatever its manifest context holds", async () => {
+    // A child run is addressed by its root's key, so the root's `testRunOf`
+    // decides for the whole tree; an old `parentLineage` link decides nothing.
     const testRun = await promoteRun(undefined, "test-root");
     await markTestRoot(testRun.workflowKey);
-    const middle = await promoteRun(
-      { parentRun: parent, launchContext: { ancestorPaths: [] } },
-      "middle"
-    );
-    await markChildOf(middle.workflowKey, testRun.workflowKey);
-    const leaf = await promoteRun(
-      { parentRun: parent, launchContext: { ancestorPaths: [] } },
-      "leaf"
-    );
-    await markChildOf(leaf.workflowKey, middle.workflowKey);
-    await editManifest(leaf, (manifest) => {
-      delete manifest.launchContext;
+    assert.strictEqual(await isolated(testRun, {}), true);
+    const unrelated = await promoteRun(undefined, "unrelated");
+    await editDescriptor(unrelated.workflowKey, (d) => {
+      d.parentLineage = { workflowKey: testRun.workflowKey, stepKey: "step-1" };
     });
-    const read = await readRunLaunch(workspace, leaf);
-    assert.strictEqual(read.launchContext, undefined);
-    assert.strictEqual(await isolated(leaf, read), true);
-    assert.strictEqual(await isolated(middle, {}), true);
+    assert.strictEqual(await isolated(unrelated, {}), false);
   });
 
   test("a rejected context on a non-test run does not isolate it", async () => {
@@ -274,7 +254,7 @@ suite("launchContext anchoring", () => {
     assert.strictEqual(await isolated(run, read), false);
   });
 
-  test("isolation follows the verified context's marker, and the chain's doubts", async () => {
+  test("isolation follows the verified context's marker and the root's testRunOf", async () => {
     const plain = await promoteRun(undefined, "plain");
     assert.strictEqual(await isolated(plain, {}), false);
     assert.strictEqual(
@@ -282,19 +262,11 @@ suite("launchContext anchoring", () => {
       false
     );
     assert.strictEqual(await isolated(plain, { launchContext: context }), true);
-    // An unreadable own descriptor has no chain to follow.
+    // An unreadable own descriptor is not a test lineage.
     assert.strictEqual(
       await isolated({ workflowKey: "missing" as WorkflowKey }, {}),
       false
     );
-    // An ancestor that cannot be read, or a loop, keeps isolation on.
-    await markChildOf(plain.workflowKey, "gone-key");
-    assert.strictEqual(await isolated(plain, {}), true);
-    const a = await promoteRun(undefined, "loop-a");
-    const b = await promoteRun(undefined, "loop-b");
-    await markChildOf(a.workflowKey, b.workflowKey);
-    await markChildOf(b.workflowKey, a.workflowKey);
-    assert.strictEqual(await isolated(a, {}), true);
   });
 
   test("a run recorded before anchors keeps its context", async () => {
@@ -310,7 +282,6 @@ suite("launchContext anchoring", () => {
       EXECUTION_STATES.COMPLETED,
       1,
       undefined,
-      parent,
       context
     );
     await fs.writeFile(
@@ -369,7 +340,6 @@ suite("launchContext anchoring", () => {
       EXECUTION_STATES.COMPLETED,
       1,
       undefined,
-      parent,
       context
     );
     // No run file, so no baseline can anchor it either.

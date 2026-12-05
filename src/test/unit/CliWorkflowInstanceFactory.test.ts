@@ -1,10 +1,14 @@
+import { inlineWrapperStep } from "../helpers/childRunTree";
 import * as assert from "assert";
 import { suite, test } from "mocha";
 import {
+  cliRunTreeLockHosts,
   createCliSubWorkflowInstance,
+  disposeCliRunTreeLockHosts,
   resolveCliSubWorkflowInstanceConfig,
   type CliWorkflowInstanceDependencies,
 } from "../../cli/CliWorkflowInstanceFactory";
+import { readWorkflowLock } from "../../utils/WorkflowLockInspector";
 import { CompositeUserFeedbackSink } from "../../core/CompositeUserFeedbackSink";
 import {
   MockHarnessIntegration,
@@ -29,6 +33,9 @@ import { WorkflowLineageRepository } from "../../core/orchestration/WorkflowLine
 import type { WorkflowInstance } from "../../core/WorkflowInstance";
 import { isScriptStep, type RunRef } from "../../types/CtrlYokeTypes";
 import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
+import { writeTrustedRunFile } from "../helpers/trustedRunFile";
+import * as WorkflowPaths from "../../utils/WorkflowPaths";
+import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
 
 class UnusedSubWorkflowHost implements SubWorkflowHost {
   async launch(): Promise<SubWorkflowHandle> {
@@ -54,6 +61,50 @@ function makeDependencies(workspace?: string): CliWorkflowInstanceDependencies {
     workflowSessionIdFromOverride: true,
   };
 }
+
+suite("CLI run tree locks", () => {
+  test("a finished command releases the tree locks its process still holds", async () => {
+    const workspace = makeTempDir("ctrlyoke-cli-tree-locks-");
+    try {
+      const workflowKey = await WorkflowPaths.allocateWorkflowKey(
+        workspace,
+        "cli-tree"
+      );
+      const runRef = WorkflowPaths.formatRunRef(Date.now());
+      await writeTrustedRunFile(
+        WorkflowPaths.runFilePath(workspace, workflowKey, runRef),
+        {
+          steps: [],
+          _runtime: {
+            currentIndex: 0,
+            executionState: EXECUTION_STATES.COMPLETED,
+          },
+        }
+      );
+      const child = [{ segment: "step-a", attempt: 1 }] as const;
+      await cliRunTreeLockHosts.enter(
+        workspace,
+        { workflowKey, runRef, child: [...child] },
+        {
+          runnerHostIdentity: makeDependencies(workspace).runnerHostIdentity,
+          stop: async () => undefined,
+          stopChild: async () => false,
+        }
+      );
+      assert.ok(await readWorkflowLock(workspace, workflowKey));
+
+      await disposeCliRunTreeLockHosts();
+      assert.strictEqual(await readWorkflowLock(workspace, workflowKey), null);
+      assert.deepStrictEqual(
+        cliRunTreeLockHosts.memberPaths(workspace, { workflowKey, runRef }),
+        []
+      );
+    } finally {
+      await disposeCliRunTreeLockHosts();
+      removeTempDir(workspace);
+    }
+  });
+});
 
 suite("createCliSubWorkflowInstance", () => {
   test("disables PTY support for concurrent children only", () => {
@@ -148,13 +199,43 @@ suite("createCliSubWorkflowInstance", () => {
     const children: WorkflowInstance[] = [];
     try {
       const dependencies = makeDependencies(workspace);
-      // A launch files its child under the parent's lineage, so it needs one.
+      // A launch publishes its child under the parent's run, so it needs one.
       const { workflowKey: parentKey } =
         await new WorkflowLineageRepository().createLineage(
           workspace,
           "parent",
           "Parent"
         );
+      const parentStartedAt = Date.UTC(2026, 10, 27);
+      const parentRunRef = WorkflowPaths.formatRunRef(
+        parentStartedAt
+      ) as RunRef;
+      await new TimelineRecorder().initializeRunAt(
+        WorkflowPaths.runDir(workspace, parentKey, parentRunRef),
+        parentKey,
+        1,
+        parentStartedAt,
+        EXECUTION_STATES.RUNNING
+      );
+      const wrapper = inlineWrapperStep("lane", [
+        {
+          stepId: "c1",
+          prompt: "unused",
+        },
+      ]);
+      wrapper.workflow.steps = [
+        {
+          type: STEP_TYPES.SCRIPT,
+          script: "node --version",
+          executionMode: EXECUTION_MODES.INTERACTIVE,
+          _runtime: { stepId: "c1" },
+        },
+      ];
+      // Allocating the child's attempt reads the parent's run file.
+      await writeTrustedRunFile(
+        WorkflowPaths.runFilePath(workspace, parentKey, parentRunRef),
+        { steps: [wrapper] }
+      );
       let launcher: SubWorkflowLauncher;
       launcher = new SubWorkflowLauncher((options) => {
         const child = createCliSubWorkflowInstance(
@@ -168,6 +249,7 @@ suite("createCliSubWorkflowInstance", () => {
       const handle = await launcher.launch({
         source: {
           kind: SUB_WORKFLOW_SOURCE_KINDS.INLINE,
+          definitionSeed: { wrapper, inherited: {}, displayName: "Lane" },
           definition: {
             steps: [
               {
@@ -178,11 +260,11 @@ suite("createCliSubWorkflowInstance", () => {
             ],
           },
           displayName: "Lane",
-          parentDefinition: {},
+          referenceBase: {},
         },
         parent: {
           workflowKey: parentKey,
-          runRef: "run-parent" as RunRef,
+          runRef: parentRunRef,
           phase: FINAL_STEP_PHASES.QUEUE,
           stepId: "lane",
         },
@@ -192,6 +274,7 @@ suite("createCliSubWorkflowInstance", () => {
         },
         delegationChain: [],
         stateRoot: workspace,
+        launchContext: {},
         concurrent: true,
       });
       const result = await handle.done;

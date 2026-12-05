@@ -34,9 +34,7 @@ interface FinalStepRuntimeSnapshot {
 export function announceSubWorkflowChildLaunch(
   sink: ChildLaunchSink | undefined,
   target: WorkflowAttemptTarget,
-  identity: Required<
-    Pick<SubWorkflowRuntimeMetadata, "childWorkflowKey" | "childRunRef">
-  >,
+  identity: Pick<SubWorkflowRuntimeMetadata, "childRun" | "childRunsByPass">,
   finalStepRuntime: FinalStepRuntimeSnapshot | undefined
 ): void {
   if (!sink) return;

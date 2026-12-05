@@ -7,6 +7,7 @@ import type { WorkflowViewAddress } from "@root/types/CtrlYokeTypes";
 import {
   EXECUTION_STATES,
   MESSAGE_TYPES,
+  PREPARE_NEW_RUN_EXECUTING_ERROR,
   QUEUE_POSITION,
   SUB_WORKFLOW_QUEUE_LABELS,
   USER_FEEDBACK_SEVERITY,
@@ -33,7 +34,6 @@ import { useWorkflowStore } from "@store/workflowStore";
 import type { WorkflowSchedule } from "@root/types/CtrlYokeTypes";
 import { WORKFLOW_SCHEDULE_LABELS } from "@/constants";
 import { upcomingScheduleRunLabel } from "@utils/workflowScheduleDisplay";
-import { isSubWorkflowLineage } from "@utils/subWorkflowDisplay";
 
 export interface WorkflowContextMenuTarget {
   address: WorkflowViewAddress;
@@ -151,17 +151,6 @@ export function useWorkflowContextMenu({
         : hasOpenTerminal
           ? undefined
           : "This workflow has no open terminal";
-      // A sub-workflow lineage is deleted with its parent, never on its own;
-      // its single runs stay deletable from the run panel.
-      const isSubWorkflowTarget =
-        target.scope === WORKFLOW_DELETE_SCOPES.LINEAGE &&
-        useUiStore
-          .getState()
-          .recentWorkflows.some(
-            (workflow) =>
-              workflow.address.workflowKey === target.address.workflowKey &&
-              isSubWorkflowLineage(workflow)
-          );
       const deleteLabel =
         target.scope === WORKFLOW_DELETE_SCOPES.LINEAGE
           ? "Delete Workflow"
@@ -251,7 +240,7 @@ export function useWorkflowContextMenu({
                     ? "This run has not started yet — open it to edit or run it"
                     : "Create the next run from these steps and settings without running it",
                   disabledTitle: target.isExecuting
-                    ? "Cannot prepare a new run while this workflow is executing"
+                    ? PREPARE_NEW_RUN_EXECUTING_ERROR
                     : undefined,
                   onClick: () => {
                     onCloseDropdown();
@@ -409,20 +398,16 @@ export function useWorkflowContextMenu({
             disabled: false,
             onClick: () => onToggleFavorite(target.address),
           },
-          ...(isSubWorkflowTarget
-            ? []
-            : [
-                {
-                  label: deleteLabel,
-                  icon: "codicon-trash",
-                  disabled: target.isExecuting || isDraftRun,
-                  disabledTitle: deleteDisabledTitle,
-                  onClick: () => {
-                    onCloseDropdown();
-                    onDelete(target);
-                  },
-                },
-              ]),
+          {
+            label: deleteLabel,
+            icon: "codicon-trash",
+            disabled: target.isExecuting || isDraftRun,
+            disabledTitle: deleteDisabledTitle,
+            onClick: () => {
+              onCloseDropdown();
+              onDelete(target);
+            },
+          },
         ],
       });
     },

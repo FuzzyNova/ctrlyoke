@@ -1142,6 +1142,7 @@ export class CliIntegration extends HarnessIntegration {
           this.logResponse(response, statistics),
         onContextWindowUpdate: (used, size) =>
           this.emitContextWindowUpdate(used, size),
+        onHookArtifact: (artifact) => this.hookArtifactEmitter.fire(artifact),
         onNotificationEvent: (event) =>
           this.notificationEventEmitter.fire(event),
         onHeadlessPermissionWarning: (

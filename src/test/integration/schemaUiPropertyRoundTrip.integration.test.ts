@@ -124,6 +124,10 @@ const NOT_AUTHORABLE = new Map<string, string>([
     "MCP-written provenance for literal agent values, like `_runtime`; carried through saves by the reference round-trip test below",
   ],
   ["runtimeMetadata", "engine-written runtime block"],
+  [
+    "resolvedWorkflow",
+    "engine-written snapshot of a file child's definition (run files only); a client never supplies one and a save drops it (the carry rule)",
+  ],
   ["startedAt", "engine-written timestamp"],
   ["definitionRevision", "engine-written optimistic-concurrency counter"],
   ["steps", "the step list itself, not a property of a step"],
@@ -672,7 +676,6 @@ const CONTENT_CONTROLS: ReadonlyMap<
         "sub-workflow-step-form-inline",
         "sub-workflow-step-new-inline",
         "inline-workflow-edit",
-        "inline-workflow-open-child-run",
       ],
       renderSuite: "components/editor/SubWorkflowStepFields.test.tsx",
     },

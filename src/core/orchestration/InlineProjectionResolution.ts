@@ -3,10 +3,9 @@ import {
   type InlinePathSegment,
   type InlinePendingWrapper,
   type PromptFile,
-  type RunRef,
-  type WorkflowKey,
   type WorkflowStep,
 } from "../../types/CtrlYokeTypes";
+import { hasRecordedChildRun } from "../../utils/ChildRunIdentity";
 import {
   INLINE_PROJECTION_READ_ONLY_MESSAGES,
   INLINE_PROJECTION_READ_ONLY_REASONS,
@@ -38,17 +37,30 @@ export interface LevelTopology {
 }
 
 const INLINE_WRAPPER_KIND = "workflow-inline";
+/**
+ * A file wrapper keeps one token whether or not its run has recorded its copy
+ * yet: the copy appearing mid-run must not read as a step that moved.
+ */
+const FILE_WRAPPER_KIND = "workflow-file";
 
 function stepKindToken(step: WorkflowStep | undefined): string {
   if (!step) return "";
   const kind =
     step.type === STEP_TYPES.WORKFLOW
       ? typeof step.workflow === "string"
-        ? "workflow-file"
+        ? FILE_WRAPPER_KIND
         : INLINE_WRAPPER_KIND
       : (step.type ?? STEP_TYPES.PROMPT);
   const name = typeof step.name === "string" ? step.name : "";
   return `${kind}:${name}`;
+}
+
+/** Whether a token names a workflow wrapper, which a frame can open (inline, or a file with a recorded copy). */
+function isWrapperToken(token: string): boolean {
+  return (
+    token.startsWith(`${INLINE_WRAPPER_KIND}:`) ||
+    token.startsWith(`${FILE_WRAPPER_KIND}:`)
+  );
 }
 
 /** The topology of a projected (flat, positionally identified) definition. */
@@ -66,9 +78,9 @@ export function levelTopology(definition: PromptFile): LevelTopology {
  * same kind of step under the same positional key: an insert, delete or
  * reorder there moves the step the segment used to name, and the projection
  * must not silently follow a different step under the same breadcrumb (design
- * §3). Changes after the segment cannot move it. A different inline wrapper at
- * the segment's own position is a move too; no inline wrapper there at all is
- * left to resolution, which reports the wrapper as removed. A `finalStep`
+ * §3). Changes after the segment cannot move it. A different workflow wrapper
+ * (inline, or a file) at the segment's own position is a move too; no wrapper
+ * there at all is left to resolution, which reports the wrapper as removed. A `finalStep`
  * segment is not positional.
  */
 export function segmentKeptPlace(
@@ -90,7 +102,7 @@ export function segmentKeptPlace(
   const now = current.tokens[index];
   return (
     now === undefined ||
-    !now.startsWith(`${INLINE_WRAPPER_KIND}:`) ||
+    !isWrapperToken(now) ||
     (current.stepIds[index] === segment && now === previous.tokens[index])
   );
 }
@@ -140,48 +152,20 @@ export function pendingWrapperLabel(pending: InlinePendingWrapper): string {
   return summarizeInlineWorkflowDefinition({ steps: [] });
 }
 
-/** The run a sub-workflow step launched, as its `_runtime` records it. */
-export interface LaunchedChildRun {
-  workflowKey?: WorkflowKey;
-  runRef: RunRef;
-}
-
-export function launchedChildRun(
-  step: WorkflowStep | undefined
-): LaunchedChildRun | undefined {
-  const runtime = step?._runtime as
-    { childWorkflowKey?: WorkflowKey; childRunRef?: RunRef } | undefined;
-  if (!runtime?.childRunRef) return undefined;
-  return {
-    runRef: runtime.childRunRef,
-    ...(runtime.childWorkflowKey
-      ? { workflowKey: runtime.childWorkflowKey }
-      : {}),
-  };
-}
-
 /**
  * Whether a level-1 wrapper has started, and so freezes every frame of the
  * stack. Undefined while the wrapper is still editable.
  */
 export function wrapperReadOnlyState(
-  wrapper: WorkflowStep | undefined,
-  childRun: { workflowKey: WorkflowKey; runRef: RunRef } | undefined
+  wrapper: WorkflowStep | undefined
 ): InlineProjectionReadOnlyState | undefined {
   if (!hasStarted(wrapper)) return undefined;
-  if (childRun) {
-    const reason = INLINE_PROJECTION_READ_ONLY_REASONS.STEP_STARTED;
-    return {
-      reason,
-      message: INLINE_PROJECTION_READ_ONLY_MESSAGES[reason],
-      childRun,
-    };
-  }
   // A step that ended (failed or skipped) without ever launching its child
-  // has no run to link to. One that is still starting gets its link on the
-  // next re-resolution, once the launch records it.
+  // has no run to open. One that is still starting becomes a run-mode frame
+  // on the next re-resolution, once the launch records its child.
   const reason =
-    wrapper?._runtime?.completedAt !== undefined && !launchedChildRun(wrapper)
+    wrapper?._runtime?.completedAt !== undefined &&
+    !hasRecordedChildRun(wrapper?._runtime)
       ? INLINE_PROJECTION_READ_ONLY_REASONS.ENDED_BEFORE_CHILD_RUN
       : INLINE_PROJECTION_READ_ONLY_REASONS.STEP_STARTED;
   return { reason, message: INLINE_PROJECTION_READ_ONLY_MESSAGES[reason] };

@@ -28,6 +28,8 @@ import {
 } from "@root/types/DashboardConstants";
 import type { HistoryEventKind } from "@root/types/WorkflowTimelineTypes";
 import type { WorkflowKey } from "@root/types/CtrlYokeTypes";
+import { openChildRunAddress } from "@utils/inlineAddressNavigation";
+import { isRunShown, topInlineFrameMode } from "@utils/viewAddress";
 import { formatRelativeTimeVerbose } from "@utils/time";
 import { formatSearchResultCount, truncateSnippet } from "@utils/string";
 import {
@@ -215,6 +217,7 @@ export function HistorySearchDrawer() {
   const historySearchFilters = useUiStore((s) => s.historySearchFilters);
   const workflowKey = useUiStore((s) => s.displayedViewAddress?.workflowKey);
   const displayedViewAddress = useUiStore((s) => s.displayedViewAddress);
+  const inlineFrameMode = useUiStore((s) => topInlineFrameMode(s));
   const workflowName = useWorkflowStore((s) => s.workflowName);
   const closeHistorySearch = useUiStore((s) => s.closeHistorySearch);
   const setHistorySearchQuery = useUiStore((s) => s.setHistorySearchQuery);
@@ -336,12 +339,13 @@ export function HistorySearchDrawer() {
   const navigateToResult = useCallback(
     (result: HistorySearchResult) => {
       closeHistorySearch();
+      const address = {
+        workflowKey: result.workflowKey,
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+        runRef: result.runRef,
+      } as const;
       setPendingHistorySearchNavigation({
-        address: {
-          workflowKey: result.workflowKey,
-          kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
-          runRef: result.runRef,
-        },
+        address,
         findQuery: query.trim(),
         target: result.target,
       });
@@ -351,11 +355,13 @@ export function HistorySearchDrawer() {
       // the result is actually visible after navigating.
       ui.setOutputCollapsed(false);
       ui.forceOutputTabForWorkflow(result.workflowKey, OUTPUT_TABS.OUTPUT);
-      const address = {
-        workflowKey: result.workflowKey,
-        kind: "run" as const,
-        runRef: result.runRef,
-      };
+      // A hit inside a relocated child run opens that child through the host's
+      // one entry for child navigation; only the host can turn a directory
+      // path into the INLINE address that shows it.
+      if (result.childPath?.length) {
+        openChildRunAddress(vscode, { ...address, child: result.childPath });
+        return;
+      }
       const requestId = ui.requestRunViewLoad(
         address,
         ui.runSummaries,
@@ -696,8 +702,9 @@ export function HistorySearchDrawer() {
     )}${activeFilterCount > 0 ? " (filtered)" : ""}`;
   }, [activeFilterCount, countState, totalCount, trimmedQuery.length]);
 
+  // A run-mode inline frame shows a run too: the lineage scope applies to it.
   const workflowScopeAvailable =
-    displayedViewAddress?.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN &&
+    isRunShown(displayedViewAddress, inlineFrameMode) &&
     Boolean(workflowKey && workflowName);
 
   return (

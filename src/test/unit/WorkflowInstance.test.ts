@@ -1,4 +1,6 @@
 import * as assert from "assert";
+import { ChildRunDirectActionError } from "../../core/orchestration/ChildRunDirectAction";
+import { SubWorkflowControlRelay } from "../../core/orchestration/SubWorkflowControlRelay";
 import * as fs from "fs/promises";
 import * as os from "os";
 import * as path from "path";
@@ -38,7 +40,17 @@ import {
   type TerminalEndReason,
   INTERACTIVE_TERMINAL_MODES,
 } from "../../types/DashboardConstants";
-import { PromptStep, WorkflowStep } from "../../types/CtrlYokeTypes";
+import {
+  PromptStep,
+  WorkflowStep,
+  type RunRef,
+  type WorkflowKey,
+} from "../../types/CtrlYokeTypes";
+import type {
+  ChildRunAddress,
+  SubWorkflowControl,
+  ChildRunPath,
+} from "../../types/SubWorkflowTypes";
 import type {
   UserFeedback,
   UserFeedbackSink,
@@ -413,6 +425,364 @@ suite("WorkflowInstance target resources", () => {
       await instance.stop();
       assert.ok(Date.now() - stopStartedAt < 8000);
       assert.ok(calls.includes("stop"));
+    } finally {
+      instance.dispose();
+    }
+  });
+
+  test("stopChild stops exactly the named descendant and hands a deeper path down", async () => {
+    const platform = new MockPlatform();
+    const instance = new WorkflowInstance(
+      platform,
+      undefined,
+      new MockIntegrationFactory(platform),
+      () => new MockHarnessIntegration(undefined, false),
+      () => {},
+      () => {},
+      process.cwd()
+    );
+    const workflowKey = "root-lineage" as WorkflowKey;
+    const runRef = "run-2026-01-01T00-00-00-000Z" as RunRef;
+    instance.getRunAddress = () => ({ workflowKey, runRef });
+    const calls: string[] = [];
+    const handleFor = (segment: string) => ({
+      address: {
+        workflowKey,
+        runRef,
+        child: [{ segment, attempt: 1 }],
+      } as ChildRunAddress,
+      done: new Promise(() => {}),
+      async stop() {
+        calls.push(`stop:${segment}`);
+      },
+      async pause() {},
+      async cancelPause() {},
+      async stopChild(childPath: ChildRunPath) {
+        calls.push(
+          `below:${segment}:${childPath.map((entry) => entry.segment).join("/")}`
+        );
+      },
+    });
+    try {
+      (instance as any).registerActiveTarget(
+        { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+        0,
+        handleFor("member-a")
+      );
+      (instance as any).registerActiveTarget(
+        { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 1 },
+        0,
+        handleFor("member-b")
+      );
+
+      await instance.stopChild([{ segment: "member-b", attempt: 1 }]);
+      assert.deepStrictEqual(calls, ["stop:member-b"]);
+
+      await instance.stopChild([
+        { segment: "member-a", attempt: 1 },
+        { segment: "p2", attempt: 1 },
+      ]);
+      assert.deepStrictEqual(calls, ["stop:member-b", "below:member-a:p2"]);
+
+      // A different attempt, or a child that already settled, is a no-op.
+      await instance.stopChild([{ segment: "member-b", attempt: 2 }]);
+      await instance.stopChild([{ segment: "gone", attempt: 1 }]);
+      assert.strictEqual(calls.length, 2);
+    } finally {
+      instance.dispose();
+    }
+  });
+
+  test("release of an unstarted child removes its staging directory", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "cy-child-staging-"));
+    const platform = new MockPlatform();
+    const instance = new WorkflowInstance(
+      platform,
+      undefined,
+      new MockIntegrationFactory(platform),
+      () => new MockHarnessIntegration(undefined, false),
+      () => {},
+      () => {},
+      root
+    );
+    try {
+      const target = {
+        parent: {
+          workflowKey: "parent" as WorkflowKey,
+          runRef: "run-2026-01-01T00-00-00-000Z" as RunRef,
+        },
+        segment: "p1",
+      };
+      const dir = WorkflowPaths.childStagingRunDir(root, target, "token");
+      await fs.mkdir(dir, { recursive: true });
+      const file = path.join(dir, WorkflowPaths.WORKING_FILE_NAME);
+      await fs.writeFile(file, "{}");
+      (instance.promptQueue as any).pendingChildRunLaunch = target;
+      (instance.promptQueue as any).state.workingFilePath = file;
+      await instance.releaseLaunchReservation();
+      await assert.rejects(fs.access(dir));
+    } finally {
+      instance.dispose();
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("stopChild while a step launches ignores only an attempt older than the recorded one", async () => {
+    const platform = new MockPlatform();
+    const instance = new WorkflowInstance(
+      platform,
+      undefined,
+      new MockIntegrationFactory(platform),
+      () => new MockHarnessIntegration(undefined, false),
+      () => {},
+      () => {},
+      process.cwd()
+    );
+    instance.getRunAddress = () => ({
+      workflowKey: "root-lineage" as WorkflowKey,
+      runRef: "run-2026-01-01T00-00-00-000Z" as RunRef,
+    });
+    const target = {
+      kind: FINAL_STEP_PHASES.FINAL_STEP,
+      loopIndex: 1,
+    } as const;
+    try {
+      const relay = new SubWorkflowControlRelay();
+      (instance as any).registerActiveTarget(target, 0, relay);
+      (instance.promptQueue as any).workflowFile = {
+        steps: [],
+        finalStep: { _runtime: { childRunsByPass: { 2: { attempt: 2 } } } },
+      };
+      // Older than the recorded attempt: a settled attempt's stale stop.
+      assert.strictEqual(
+        await instance.stopChild([{ segment: "final-2", attempt: 1 }]),
+        false
+      );
+      assert.strictEqual(relay.wasStopRequested, false);
+      // Naming the recorded attempt: the attempt being resumed, so it latches.
+      assert.strictEqual(
+        await instance.stopChild([{ segment: "final-2", attempt: 2 }]),
+        true
+      );
+      assert.strictEqual(relay.wasStopRequested, true);
+    } finally {
+      instance.dispose();
+    }
+  });
+
+  test("stopChild while a step launches latches a newer attempt than the recorded one", async () => {
+    const platform = new MockPlatform();
+    const instance = new WorkflowInstance(
+      platform,
+      undefined,
+      new MockIntegrationFactory(platform),
+      () => new MockHarnessIntegration(undefined, false),
+      () => {},
+      () => {},
+      process.cwd()
+    );
+    instance.getRunAddress = () => ({
+      workflowKey: "root-lineage" as WorkflowKey,
+      runRef: "run-2026-01-01T00-00-00-000Z" as RunRef,
+    });
+    try {
+      const relay = new SubWorkflowControlRelay();
+      (instance as any).registerActiveTarget(
+        { kind: FINAL_STEP_PHASES.FINAL_STEP, loopIndex: 1 },
+        0,
+        relay
+      );
+      (instance.promptQueue as any).workflowFile = {
+        steps: [],
+        finalStep: { _runtime: { childRunsByPass: { 2: { attempt: 2 } } } },
+      };
+      assert.strictEqual(
+        await instance.stopChild([{ segment: "final-2", attempt: 3 }]),
+        true
+      );
+      assert.strictEqual(relay.wasStopRequested, true);
+    } finally {
+      instance.dispose();
+    }
+  });
+
+  test("stopChild while a step launches with no record latches any attempt", async () => {
+    const platform = new MockPlatform();
+    const instance = new WorkflowInstance(
+      platform,
+      undefined,
+      new MockIntegrationFactory(platform),
+      () => new MockHarnessIntegration(undefined, false),
+      () => {},
+      () => {},
+      process.cwd()
+    );
+    instance.getRunAddress = () => ({
+      workflowKey: "root-lineage" as WorkflowKey,
+      runRef: "run-2026-01-01T00-00-00-000Z" as RunRef,
+    });
+    try {
+      const relay = new SubWorkflowControlRelay();
+      (instance as any).registerActiveTarget(
+        { kind: FINAL_STEP_PHASES.FINAL_STEP, loopIndex: 1 },
+        0,
+        relay
+      );
+      (instance.promptQueue as any).workflowFile = {
+        steps: [],
+        finalStep: { _runtime: {} },
+      };
+      assert.strictEqual(
+        await instance.stopChild([{ segment: "final-2", attempt: 7 }]),
+        true
+      );
+      assert.strictEqual(relay.wasStopRequested, true);
+    } finally {
+      instance.dispose();
+    }
+  });
+
+  test("stopChild latches a stop for a child still launching and replays it when the handle binds", async () => {
+    const platform = new MockPlatform();
+    const instance = new WorkflowInstance(
+      platform,
+      undefined,
+      new MockIntegrationFactory(platform),
+      () => new MockHarnessIntegration(undefined, false),
+      () => {},
+      () => {},
+      process.cwd()
+    );
+    const workflowKey = "root-lineage" as WorkflowKey;
+    const runRef = "run-2026-01-01T00-00-00-000Z" as RunRef;
+    instance.getRunAddress = () => ({ workflowKey, runRef });
+    try {
+      // The step registered its relay before its child exists: no address.
+      const relay = new SubWorkflowControlRelay();
+      (instance as any).registerActiveTarget(
+        { kind: FINAL_STEP_PHASES.FINAL_STEP, loopIndex: 1 },
+        0,
+        relay
+      );
+      assert.strictEqual(relay.address, undefined);
+
+      // A path naming nothing live or launching reports false (the request
+      // is then dropped), and a path below a launching child has no target.
+      assert.strictEqual(
+        await instance.stopChild([{ segment: "final-3", attempt: 1 }]),
+        false
+      );
+      assert.strictEqual(
+        await instance.stopChild([
+          { segment: "final-2", attempt: 1 },
+          { segment: "p1", attempt: 1 },
+        ]),
+        false
+      );
+      assert.strictEqual(relay.wasStopRequested, false);
+
+      assert.strictEqual(
+        await instance.stopChild([{ segment: "final-2", attempt: 1 }]),
+        true
+      );
+      assert.strictEqual(relay.wasStopRequested, true);
+
+      const calls: string[] = [];
+      await relay.attach({
+        address: {
+          workflowKey,
+          runRef,
+          child: [{ segment: "final-2", attempt: 1 }],
+        } as ChildRunAddress,
+        async stop() {
+          calls.push("stop");
+        },
+        async pause() {},
+        async cancelPause() {},
+      } as SubWorkflowControl);
+      assert.deepStrictEqual(calls, ["stop"]);
+    } finally {
+      instance.dispose();
+    }
+  });
+
+  test("a relocated child builds its coordination address from its run address, with the child selector", async () => {
+    const platform = new MockPlatform();
+    const instance = new WorkflowInstance(
+      platform,
+      undefined,
+      new MockIntegrationFactory(platform),
+      () => new MockHarnessIntegration(undefined, false),
+      () => {},
+      () => {},
+      process.cwd()
+    );
+    const workflowKey = "root-lineage" as WorkflowKey;
+    const runRef = "run-2026-01-01T00-00-00-000Z" as RunRef;
+    const target = { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 } as const;
+    try {
+      assert.strictEqual(
+        (instance as any).getCoordinationAddress(target),
+        undefined
+      );
+      instance.getRunAddress = () => ({ workflowKey, runRef });
+      assert.deepStrictEqual((instance as any).getCoordinationAddress(target), {
+        workflowKey,
+        runRef,
+        stepIndex: 0,
+      });
+      instance.getRunAddress = () => ({
+        workflowKey,
+        runRef,
+        child: [{ segment: "abc123def456", attempt: 2 }],
+      });
+      assert.deepStrictEqual((instance as any).getCoordinationAddress(target), {
+        workflowKey,
+        runRef,
+        child: "abc123def456#2",
+        stepIndex: 0,
+      });
+    } finally {
+      instance.dispose();
+    }
+  });
+
+  test("resume refuses a relocated child run in place, restored launch context or not", async () => {
+    const platform = new MockPlatform();
+    const instance = new WorkflowInstance(
+      platform,
+      undefined,
+      new MockIntegrationFactory(platform),
+      () => new MockHarnessIntegration(undefined, false),
+      () => {},
+      () => {},
+      process.cwd()
+    );
+    const workflowKey = "root-lineage" as WorkflowKey;
+    const runRef = "run-2026-01-01T00-00-00-000Z" as RunRef;
+    instance.getRunAddress = () => ({
+      workflowKey,
+      runRef,
+      child: [{ segment: "abc123def456", attempt: 1 }],
+    });
+    try {
+      const runtime = instance.promptQueue.getRuntimeStateMachine();
+      // An idle child repositioned past step 0.
+      const queue = instance.promptQueue as any;
+      const getState = queue.getState;
+      queue.getState = function (this: unknown) {
+        return { ...getState.call(this), currentIndex: 1 };
+      };
+      assert.strictEqual(runtime.status, EXECUTION_STATES.IDLE);
+      await assert.rejects(() => instance.resume(), ChildRunDirectActionError);
+      queue.getState = getState;
+
+      // A stopped child with no restored launch context or parent run.
+      runtime.startExecution();
+      runtime.requestStop();
+      runtime.confirmStopped();
+      assert.strictEqual(runtime.status, EXECUTION_STATES.STOPPED);
+      await assert.rejects(() => instance.resume(), ChildRunDirectActionError);
     } finally {
       instance.dispose();
     }
@@ -3814,8 +4184,10 @@ suite("WorkflowInstance append-and-continue", () => {
     const history = (instance as any).outputHistoryManager;
     // The published run exists; only its timeline init fails.
     history.initializeRunAt = async () => ({ filePath: "" });
-    history.getHistoryFilePath = (key: string, ref: string) =>
-      `${key}/${ref}/manifest.json`;
+    history.getHistoryFilePath = (address: {
+      workflowKey: string;
+      runRef: string;
+    }) => `${address.workflowKey}/${address.runRef}/manifest.json`;
     const finalized: Array<{ path: string; state: string }> = [];
     history.finalizeRun = async (filePath: string, state: string) => {
       finalized.push({ path: filePath, state });

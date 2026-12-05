@@ -14,9 +14,6 @@ import {
   INLINE_TEST_RUN_CONFIRMATION_KINDS,
   INLINE_TEST_RUN_REFUSAL_REASONS,
   STEP_KEY_FORMAT,
-  SUB_WORKFLOW_DASHBOARD_LABELS,
-  STEP_TYPES,
-  CHILD_RUN_TEST_TARGET_KINDS,
   WORKFLOW_VIEW_ADDRESS_KIND,
   type InlineTestRunConfirmationKind,
   type InlineTestRunRefusalReason,
@@ -26,31 +23,26 @@ import type {
   InlineParentDefinition,
   SubWorkflowInstance,
   SubWorkflowInstanceFactory,
-  SubWorkflowParentLink,
 } from "../../types/SubWorkflowTypes";
-import type { ChildRunTestTarget } from "../../types/WebviewMessageTypes";
-import { MAX_RUN_ANCESTOR_DEPTH } from "../../types/WorkflowTimelineTypes";
-import { stepKeyOfParentLink } from "../StepIdentity";
-import {
-  findInlinePathStep,
-  projectInlineDefinition,
-} from "../InlineProjection";
 import { inlinePathKey } from "../../utils/InlinePath";
-import { sameViewAddress } from "../../utils/WorkflowViewAddress";
 import { getErrorMessage } from "../../utils/ErrorUtils";
 import { Log } from "../../utils/Log";
 import { findParentOutputReads } from "../../utils/ParentOutputReads";
-import { hasStarted } from "../../utils/StepStatusDerivation";
 import {
   InlineChainSegmentMissingError,
   materializeInlineChain,
+  type MaterializedInlineChain,
 } from "../InlineChainMaterializer";
 import { computeReferenceParentScope } from "../SubWorkflowLaunchContext";
-import { ChildLineageBusyError } from "./ChildLineageReservation";
+import { HiddenLineageBusyError } from "./HiddenLineageReservation";
 import {
   resolveChainTestRunPlacement,
   type TestRunPlacement,
 } from "./InlineTestRunPlacement";
+import {
+  snapshotCheckoutsOf,
+  snapshotReferenceBase,
+} from "./ResolvedWorkflowSourceCheck";
 import { waitForRunIdentity } from "./SubWorkflowLauncher";
 import type { WorkflowLineageRepository } from "./WorkflowLineageRepository";
 
@@ -120,14 +112,6 @@ export interface InlineTestRunLauncherDeps {
   ): Promise<number | undefined>;
   /** Called once the test run's execution has settled, or its launch failed. */
   releaseInstance?(instance: SubWorkflowInstance): void;
-  /**
-   * A run's own parent link from its manifest: `{}` for a top-level run,
-   * `null` when the manifest is gone or unreadable. Needed only to test from
-   * a sub-workflow child run ({@link InlineTestRunLauncher.resolveChildRunTarget}).
-   */
-  readRunParentLink?(
-    address: WorkflowRunAddress
-  ): Promise<{ parentRun?: SubWorkflowParentLink } | null>;
 }
 
 export interface InlineTestRunRequest {
@@ -154,13 +138,6 @@ export interface InlineTestRunRequest {
     /** Why, finishing "This Test run would run in the workspace checkout because …". */
     why: string;
   }): Promise<boolean>;
-  /**
-   * Pressed on this sub-workflow child run of the inline workflow. Its wrapper
-   * has started by definition, so the read-only rule does not apply; the run
-   * must still resolve to `address`. No reference parent is served: the
-   * wrapper's parent run has moved past what its step could see.
-   */
-  fromChildRun?: WorkflowRunAddress;
 }
 
 /** A launched Test run. */
@@ -212,10 +189,11 @@ export class InlineTestRunLauncher {
 
     let chain;
     try {
-      chain = materializeInlineChain(
+      chain = await this.materializeChain(
         definition,
         inlinePath,
-        descriptor.workflowName
+        descriptor.workflowName,
+        parentDefinition
       );
     } catch (error) {
       if (!(error instanceof InlineChainSegmentMissingError)) throw error;
@@ -224,22 +202,12 @@ export class InlineTestRunLauncher {
         error.message
       );
     }
-    if (request.fromChildRun) {
-      await this.assertChildRunTarget(request.fromChildRun, request.address);
-    } else if (hasStarted(chain.levelOneWrapper)) {
-      throw refusal(
-        INLINE_TEST_RUN_REFUSAL_REASONS.READ_ONLY,
-        "This inline workflow's step has already started in its parent run, so it is read-only and cannot be test-run from here."
-      );
-    }
-    const referenceParent = request.fromChildRun
-      ? undefined
-      : await this.readReferenceParent(
-          base,
-          inlinePath,
-          definition,
-          definitionRevision
-        );
+    const referenceParent = await this.readReferenceParent(
+      base,
+      inlinePath,
+      definition,
+      definitionRevision
+    );
     // A `$parent:` read only warns when no parent run will serve it.
     if (!referenceParent) {
       this.assertParentReadsAcknowledged(chain.definition, request);
@@ -257,101 +225,14 @@ export class InlineTestRunLauncher {
       inlinePathKey: key,
       definition: definitionToRun,
       displayName: chain.displayName,
-      parentDefinition,
+      // A chain through a file level resolves from that file, not the parent's.
+      parentDefinition: chain.referenceBase ?? parentDefinition,
+      ancestorPaths: uniquePaths([
+        parentDefinition.sourceDefinitionPath,
+        ...chain.fileSourcePaths,
+      ]),
       ...(referenceParent ? { referenceParent } : {}),
     });
-  }
-
-  /**
-   * What a Test run pressed on a sub-workflow child run would test: walk the
-   * run's parent links up to the top-level run, collecting each launching
-   * step's key as an inline path segment (I10), then check every level of
-   * that path is inline in the top-level run's committed definition. Reads
-   * only. A file-referenced level has no Test run.
-   */
-  async resolveChildRunTarget(
-    run: WorkflowRunAddress
-  ): Promise<ChildRunTestTarget> {
-    const unavailable = { kind: CHILD_RUN_TEST_TARGET_KINDS.UNAVAILABLE };
-    const readLink = this.deps.readRunParentLink;
-    if (!readLink) return unavailable;
-    const segments: string[] = [];
-    const seen = new Set<string>();
-    let current: WorkflowRunAddress = run;
-    for (;;) {
-      const id = `${current.workflowKey}\0${current.runRef}`;
-      if (seen.has(id) || segments.length > MAX_RUN_ANCESTOR_DEPTH) {
-        return unavailable;
-      }
-      seen.add(id);
-      let manifest: { parentRun?: SubWorkflowParentLink } | null;
-      try {
-        manifest = await readLink(current);
-      } catch {
-        manifest = null;
-      }
-      if (!manifest) return unavailable;
-      if (!manifest.parentRun) break;
-      segments.unshift(stepKeyOfParentLink(manifest.parentRun));
-      current = {
-        workflowKey: manifest.parentRun.workflowKey,
-        runRef: manifest.parentRun.runRef,
-      };
-    }
-    if (segments.length === 0) return unavailable;
-    const base: WorkflowLineageViewAddress = {
-      workflowKey: current.workflowKey,
-      kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
-      runRef: current.runRef,
-    };
-    let definition: PromptFile;
-    let definitionRevision: number;
-    try {
-      ({ definition, definitionRevision } = await this.deps.readBase(base));
-    } catch {
-      return unavailable;
-    }
-    let level = definition;
-    for (const segment of segments) {
-      const step = findInlinePathStep(level, segment);
-      if (!step || step.type !== STEP_TYPES.WORKFLOW) return unavailable;
-      if (typeof step.workflow === "string") {
-        return { kind: CHILD_RUN_TEST_TARGET_KINDS.FILE };
-      }
-      level = projectInlineDefinition(step.workflow);
-    }
-    return {
-      kind: CHILD_RUN_TEST_TARGET_KINDS.INLINE,
-      address: {
-        workflowKey: base.workflowKey,
-        kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
-        base,
-        inlinePath: segments,
-      },
-      definitionRevision,
-    };
-  }
-
-  private async assertChildRunTarget(
-    run: WorkflowRunAddress,
-    address: Extract<WorkflowViewAddress, { kind: "inline" }>
-  ): Promise<void> {
-    const target = await this.resolveChildRunTarget(run);
-    if (target.kind === CHILD_RUN_TEST_TARGET_KINDS.FILE) {
-      throw refusal(
-        INLINE_TEST_RUN_REFUSAL_REASONS.WRAPPER_MISSING,
-        SUB_WORKFLOW_DASHBOARD_LABELS.testRunFileChild
-      );
-    }
-    if (
-      target.kind !== CHILD_RUN_TEST_TARGET_KINDS.INLINE ||
-      !sameViewAddress(target.address, address)
-    ) {
-      throw refusal(
-        INLINE_TEST_RUN_REFUSAL_REASONS.FAILED,
-        "This sub-workflow run no longer leads to that inline workflow. Open it again, then run the test."
-      );
-    }
   }
 
   /**
@@ -393,6 +274,39 @@ export class InlineTestRunLauncher {
     return scope ? { ...runAddress, scope } : undefined;
   }
 
+  /**
+   * Build the chain once, then place its file levels: the path the run read
+   * may be in a worktree that is gone, so each is mapped to the source checkout
+   * when it no longer exists (design phase 5 §3.6). The last file level is the
+   * reference base of everything below it; every file level is an ancestor for
+   * the cycle check.
+   */
+  private async materializeChain(
+    definition: PromptFile,
+    inlinePath: InlinePath,
+    parentName: string,
+    parentDefinition: InlineParentDefinition
+  ): Promise<MaterializedInlineChain> {
+    const checkoutRoot = this.checkoutRootOf(parentDefinition);
+    const chain = materializeInlineChain(definition, inlinePath, parentName, {
+      sourceCheckoutRoot: checkoutRoot,
+    });
+    if (chain.fileSourcePaths.length === 0) return chain;
+    const checkouts = snapshotCheckoutsOf(definition);
+    const placed = await Promise.all(
+      chain.fileSourcePaths.map((sourcePath) =>
+        snapshotReferenceBase(sourcePath, checkouts, checkoutRoot)
+      )
+    );
+    return {
+      ...chain,
+      fileSourcePaths: placed.flatMap((base) =>
+        base.sourceDefinitionPath ? [base.sourceDefinitionPath] : []
+      ),
+      referenceBase: placed[placed.length - 1],
+    };
+  }
+
   private checkoutRootOf(parentDefinition: InlineParentDefinition): string {
     return parentDefinition.sourceCheckoutRoot ?? this.deps.workspaceRoot;
   }
@@ -416,7 +330,7 @@ export class InlineTestRunLauncher {
    * for Dry Run: the same chain and the same resolution as {@link launch}, but
    * it only reads (the parent, git) and creates nothing. Undefined when no
    * Test run could be planned: the path is not committed, or the parent, the
-   * wrapper or its descriptor cannot be read, or the step has started.
+   * wrapper or its descriptor cannot be read.
    */
   async planTestRunPlacement(
     address: Extract<WorkflowViewAddress, { kind: "inline" }>
@@ -430,12 +344,12 @@ export class InlineTestRunLauncher {
         base.workflowKey
       );
       if (!descriptor || descriptor.testRunOf) return undefined;
-      const chain = materializeInlineChain(
+      const chain = await this.materializeChain(
         definition,
         inlinePath,
-        descriptor.workflowName
+        descriptor.workflowName,
+        parentDefinition
       );
-      if (hasStarted(chain.levelOneWrapper)) return undefined;
       return await this.planPlacement(
         chain,
         base,
@@ -540,6 +454,8 @@ export class InlineTestRunLauncher {
     definition: PromptFile;
     displayName: string;
     parentDefinition: InlineParentDefinition;
+    /** The files whose own cycles the test refuses: the parent's and any file level's. */
+    ancestorPaths: readonly string[];
     referenceParent?: ChildRunLaunchContext["referenceParent"];
   }): Promise<InlineTestRunHandle> {
     const { parentDefinition } = input;
@@ -559,8 +475,8 @@ export class InlineTestRunLauncher {
       ...(input.referenceParent
         ? { referenceParent: input.referenceParent }
         : {}),
-      ...(parentDefinition.sourceDefinitionPath
-        ? { ancestorPaths: [parentDefinition.sourceDefinitionPath] }
+      ...(input.ancestorPaths.length
+        ? { ancestorPaths: [...input.ancestorPaths] }
         : {}),
     };
     const instance = this.deps.createInstance({
@@ -607,7 +523,7 @@ export class InlineTestRunLauncher {
 
   /** A busy test lineage is the "already running" refusal, naming the run. */
   private async translateLaunchFailure(error: unknown): Promise<unknown> {
-    if (!(error instanceof ChildLineageBusyError)) return error;
+    if (!(error instanceof HiddenLineageBusyError)) return error;
     const run = error.runRef ? `run ${error.runRef}` : "an earlier run";
     const why =
       error.executionState === undefined
@@ -618,6 +534,12 @@ export class InlineTestRunLauncher {
       `A Test run of this inline workflow is already in progress: ${run} of ${error.workflowKey} ${why}. Stop or finish it first.`
     );
   }
+}
+
+function uniquePaths(paths: readonly (string | undefined)[]): string[] {
+  return [
+    ...new Set(paths.filter((entry): entry is string => entry !== undefined)),
+  ];
 }
 
 function refusal(

@@ -4,6 +4,7 @@ import type {
   WorkflowTimelineEvent,
 } from "./WorkflowTimelineTypes";
 import type { ExecutionState } from "./DashboardConstants";
+import type { ChildRunPathEntry } from "./SubWorkflowTypes";
 
 /**
  * A run bundle: one run exported as a reviewable directory
@@ -20,8 +21,22 @@ export const RUN_BUNDLE_FILES = {
   MANIFEST: "manifest.json",
   EVENTS: "events.jsonl",
   RUNTIME: "run.ctrlyoke.json",
+  /**
+   * A joined child's `run.json` (its execution state; its definition is the
+   * root run file's wrapper). `RUNTIME` names a whole run file, and `run.json`
+   * already names a bundle's descriptor, so the state has its own name.
+   * Additive: an older importer finds no `RUNTIME` and refuses the child.
+   */
+  CHILD_STATE: "child-state.json",
   CHANGES: "changes.patch",
   ASSETS_DIR: "assets",
+  /**
+   * Child runs of a sub-workflow run (additive; absent in older bundles).
+   * `children/<segment>/<attempt>/` holds a child's `MANIFEST`, `EVENTS`,
+   * `RUNTIME` and `LIVE_USAGE`, nested like the run storage itself.
+   */
+  CHILDREN_DIR: "children",
+  LIVE_USAGE: "live-usage.json",
 } as const;
 
 /** The redaction pass every export applies (§2.1): resolved secrets plus heuristics. */
@@ -149,6 +164,18 @@ export interface RunBundleManifest {
   assets?: Array<{ path: string; sha256: string; bytes: number }>;
   /** Present when the run has pending work and can continue. */
   continuation?: RunBundleContinuation;
+  /**
+   * The child runs stored under `children/`, parents before their children.
+   * Absent when the run launched none; older importers ignore it.
+   */
+  children?: RunBundleChildEntry[];
+  /** Warnings encountered while preparing the export. */
+  warnings?: string[];
+}
+
+/** One child run in a bundle, addressed relative to the exported run. */
+export interface RunBundleChildEntry {
+  path: readonly ChildRunPathEntry[];
 }
 
 /** A timeline event in a bundle: the run identity is in `provenance` instead. */

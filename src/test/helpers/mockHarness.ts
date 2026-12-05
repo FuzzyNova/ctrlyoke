@@ -191,6 +191,15 @@ export class HeldResponseHarnessIntegration extends MockHarnessIntegration {
  * the workflow's unkeyed default integration, which is never retained
  * across a pause).
  */
+/**
+ * Passing one `MockHarnessIntegration` hands that same object to every
+ * instance that executes, which is only safe while one instance runs at a
+ * time. Each instance disposes its integration when its run ends, and
+ * `dispose()` removes every listener, so a concurrent instance still waiting
+ * for its response loses it and hangs; one instance's response event also
+ * completes another's wait. A test with parallel lanes or child runs passes a
+ * factory function that builds a harness per call instead.
+ */
 export class MockIntegrationFactory extends IntegrationFactory {
   constructor(
     platform: PlatformAdapter,
@@ -209,6 +218,53 @@ export class MockIntegrationFactory extends IntegrationFactory {
     );
   }
 }
+
+/**
+ * A factory for tests where a parent and its child runs (or parallel lanes)
+ * each need a harness. Every call builds a fresh `T`, as production does, so
+ * one instance disposing its harness cannot strip another's listeners.
+ *
+ * `shared` is the one object the test configures and reads, exactly as it
+ * would a single shared harness: each listed field on every built harness
+ * reads and writes that object's field (so `shared.sentPrompts`, a counter or
+ * a hook assigned after the factory is built stays live). The shared object
+ * is never run itself. Use `perInstanceHarnesses` only when the test does not
+ * itself assert on a single harness's `dispose()` or listeners.
+ */
+export function perInstanceHarnesses<T extends MockHarnessIntegration>(
+  shared: T,
+  build: () => T,
+  forwarded: ReadonlyArray<keyof T & string>
+): () => T {
+  return () => {
+    const harness = build();
+    for (const key of forwarded) {
+      Object.defineProperty(harness, key, {
+        configurable: true,
+        enumerable: true,
+        get: () => shared[key],
+        set: (value: T[typeof key]) => {
+          shared[key] = value;
+        },
+      });
+    }
+    return harness;
+  };
+}
+
+/** The `MockHarnessIntegration` state tests read or configure across instances. */
+export const MOCK_HARNESS_SHARED_FIELDS = [
+  "sentPrompts",
+  "prepareSentPrompt",
+  "onSend",
+  "lastParsedOutput",
+  "lastFailureOutput",
+  "lastCliCommandValue",
+  "processExitFailure",
+  "harnessErrorFailure",
+  "timeoutFailure",
+  "completeResponseOnCancel",
+] as const satisfies ReadonlyArray<keyof MockHarnessIntegration>;
 
 /** Permissive `HarnessConfig.versionPolicy` for provider test doubles. */
 export const TEST_VERSION_POLICY: HarnessVersionPolicy = {

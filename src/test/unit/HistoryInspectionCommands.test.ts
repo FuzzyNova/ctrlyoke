@@ -1,3 +1,17 @@
+import {
+  writeJoinedRunFileFixture,
+  childRunFilePath,
+} from "../helpers/childRunTree";
+import { writeTrustedRunFile } from "../helpers/trustedRunFile";
+import {
+  assertNoDerivedCopy,
+  inlineWrapperStep,
+  orphanRootWrapper,
+  tamperJoinedLaunchRecord,
+  writeJoinedChildRunFixture,
+  writeRootRunFixture,
+} from "../helpers/childRunTree";
+import { childSegmentOfInlineSegment } from "../../utils/ChildRunSelector";
 import * as assert from "assert";
 import chalk from "chalk";
 import { Command } from "commander";
@@ -585,6 +599,246 @@ suite("CLI history inspection command parser", () => {
 });
 
 suite("CLI history inspection command handlers", () => {
+  test("lists a child even when its short segment is ambiguous", async () => {
+    const root = await fs.mkdtemp(
+      path.join(os.tmpdir(), "ctrlyoke-history-collision-")
+    );
+    const key = "release" as WorkflowKey;
+    const runRef = "run-2026-09-20T12-00-00-000Z" as RunRef;
+    const segment = "3f9c2a1b7d4e";
+    try {
+      await writeTrustedRunFile(WorkflowPaths.runFilePath(root, key, runRef), {
+        steps: [
+          {
+            prompt: "one",
+            _runtime: { stepId: "3f9c2a1b-7d4e-4000-8000-000000000001" },
+          },
+          {
+            prompt: "two",
+            _runtime: { stepId: "3f9c2a1b-7d4e-4000-8000-000000000002" },
+          },
+        ],
+      });
+      await fs.mkdir(
+        WorkflowPaths.childRunDir(root, key, runRef, [{ segment, attempt: 1 }]),
+        { recursive: true }
+      );
+      const deps = dependencies(
+        new TestLineageRepository([key], new Map(), new Map()),
+        historyManagerForShow(key),
+        new TestRunOutputResolver([]),
+        undefined,
+        root
+      );
+      const io = new TestIo();
+      await stepsHistoryCommand({ workflow: key, run: "3" }, io, deps);
+      assert.ok(
+        io.output.some((line) => line.includes(`--child ${segment}#1`))
+      );
+      assert.ok(
+        io.errors.some((line) =>
+          line.includes(`Multiple steps map to child run segment "${segment}"`)
+        )
+      );
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+  test("child history JSON identifies the child and uses its definition", async () => {
+    const root = await fs.mkdtemp(
+      path.join(os.tmpdir(), "ctrlyoke-history-child-")
+    );
+    const key = "release" as WorkflowKey;
+    const runRef = "run-2026-09-20T12-00-00-000Z" as RunRef;
+    try {
+      const file = childRunFilePath(root, key, runRef, [
+        { segment: "p1", attempt: 1 },
+      ]);
+      await fs.mkdir(path.dirname(file), { recursive: true });
+      await writeJoinedRunFileFixture(file, { steps: [{ prompt: "child" }] });
+      const deps = dependencies(
+        new TestLineageRepository([key], new Map(), new Map()),
+        historyManagerForShow(key),
+        new TestRunOutputResolver([]),
+        undefined,
+        root
+      );
+      const steps = new TestIo();
+      await stepsHistoryCommand(
+        { workflow: key, run: "3", child: "p1", json: true },
+        steps,
+        deps
+      );
+      assert.strictEqual(JSON.parse(steps.output[0]).child, "p1");
+      const show = new TestIo();
+      await showHistoryCommand(
+        { workflow: key, run: "3", child: "p1", step: "0", json: true },
+        show,
+        deps
+      );
+      assert.strictEqual(JSON.parse(show.output[0]).child, "p1");
+      await assert.rejects(
+        showHistoryCommand(
+          { workflow: key, run: "3", child: "p1", step: "final" },
+          new TestIo(),
+          deps
+        ),
+        /no final step/
+      );
+      await assert.rejects(
+        showHistoryCommand(
+          { workflow: key, run: "3", child: "p1", step: "1" },
+          new TestIo(),
+          deps
+        ),
+        /Invalid --step/
+      );
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+  test("history steps and show --child read a joined child with no workflow file of its own", async () => {
+    const root = await fs.mkdtemp(
+      path.join(os.tmpdir(), "ctrlyoke-history-joined-")
+    );
+    const originalHome = process.env.CTRLYOKE_HOME;
+    process.env.CTRLYOKE_HOME = path.join(root, "state-home");
+    const key = "release" as WorkflowKey;
+    const runRef = "run-2026-09-20T12-00-00-000Z" as RunRef;
+    try {
+      const wrapper = inlineWrapperStep(
+        "p1",
+        [
+          { stepId: "c1", prompt: "joined child one" },
+          { stepId: "c2", prompt: "joined child two" },
+        ],
+        { startedAt: 1, completedAt: 2, childRun: { attempt: 1 } }
+      );
+      await writeRootRunFixture({
+        stateRoot: root,
+        workflowKey: key,
+        runRef,
+        steps: [wrapper],
+      });
+      const { dir } = await writeJoinedChildRunFixture({
+        stateRoot: root,
+        workflowKey: key,
+        runRef,
+        child: [{ segment: childSegmentOfInlineSegment("p1"), attempt: 1 }],
+        wrapper,
+      });
+      await assertNoDerivedCopy(dir);
+      const deps = dependencies(
+        new TestLineageRepository([key], new Map(), new Map()),
+        historyManagerForShow(key),
+        new TestRunOutputResolver([]),
+        undefined,
+        root
+      );
+      const steps = new TestIo();
+      await stepsHistoryCommand(
+        { workflow: key, run: "3", child: "p1", json: true },
+        steps,
+        deps
+      );
+      assert.strictEqual(JSON.parse(steps.output[0]).child, "p1");
+      assert.ok(steps.output.join("\n").includes("joined child two"));
+      const show = new TestIo();
+      await showHistoryCommand(
+        { workflow: key, run: "3", child: "p1", step: "1", json: true },
+        show,
+        deps
+      );
+      assert.strictEqual(JSON.parse(show.output[0]).child, "p1");
+    } finally {
+      if (originalHome === undefined) delete process.env.CTRLYOKE_HOME;
+      else process.env.CTRLYOKE_HOME = originalHome;
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+  for (const variant of [
+    {
+      name: "with a tampered launch record",
+      spoil: (paths: { manifestPath: string }) =>
+        tamperJoinedLaunchRecord(paths.manifestPath),
+    },
+    {
+      name: "orphaned after a follow-up was appended",
+      spoil: (paths: { runFilePath: string }) =>
+        orphanRootWrapper(paths.runFilePath, 0),
+    },
+  ]) {
+    test(`history steps and show --child read a joined child ${variant.name}, with no workflow file of its own`, async () => {
+      const root = await fs.mkdtemp(
+        path.join(os.tmpdir(), "ctrlyoke-history-untrusted-")
+      );
+      const originalHome = process.env.CTRLYOKE_HOME;
+      process.env.CTRLYOKE_HOME = path.join(root, "state-home");
+      const key = "release" as WorkflowKey;
+      const runRef = "run-2026-09-20T12-00-00-000Z" as RunRef;
+      try {
+        const wrapper = inlineWrapperStep(
+          "p1",
+          [
+            { stepId: "c1", prompt: "joined child one" },
+            { stepId: "c2", prompt: "joined child follow-up" },
+          ],
+          { startedAt: 1, completedAt: 2, childRun: { attempt: 1 } }
+        );
+        await writeRootRunFixture({
+          stateRoot: root,
+          workflowKey: key,
+          runRef,
+          steps: [wrapper],
+        });
+        const { dir, manifestPath } = await writeJoinedChildRunFixture({
+          stateRoot: root,
+          workflowKey: key,
+          runRef,
+          child: [{ segment: childSegmentOfInlineSegment("p1"), attempt: 1 }],
+          wrapper,
+          runtimeById: {
+            c1: { startedAt: 3, completedAt: 4 },
+            c2: { startedAt: 5, completedAt: 6 },
+          },
+          followUpStepIds: ["c2"],
+        });
+        await variant.spoil({
+          runFilePath: WorkflowPaths.runFilePath(root, key, runRef),
+          manifestPath,
+        });
+        const deps = dependencies(
+          new TestLineageRepository([key], new Map(), new Map()),
+          historyManagerForShow(key),
+          new TestRunOutputResolver([]),
+          undefined,
+          root
+        );
+        const steps = new TestIo();
+        await stepsHistoryCommand(
+          { workflow: key, run: "3", child: "p1", json: true },
+          steps,
+          deps
+        );
+        assert.strictEqual(JSON.parse(steps.output[0]).child, "p1");
+        assert.ok(steps.output.join("\n").includes("joined child follow-up"));
+        // Index 1 is the follow-up, which the launch snapshot does not have:
+        // `show` validates it against the definition it read for the child.
+        const show = new TestIo();
+        await showHistoryCommand(
+          { workflow: key, run: "3", child: "p1", step: "1", json: true },
+          show,
+          deps
+        );
+        assert.strictEqual(JSON.parse(show.output[0]).child, "p1");
+        await assertNoDerivedCopy(dir);
+      } finally {
+        if (originalHome === undefined) delete process.env.CTRLYOKE_HOME;
+        else process.env.CTRLYOKE_HOME = originalHome;
+        await fs.rm(root, { recursive: true, force: true });
+      }
+    });
+  }
   test("shares character paging behavior and surrogate-safe cursors", () => {
     const paging = parseOutputTextPaging({ limit: 3 }, 1)!;
     assert.deepStrictEqual(pageOutputText("AB😀CD", paging), {
@@ -1649,62 +1903,6 @@ suite("CLI history inspection command handlers", () => {
     assert.match(io.output[1], /completed/);
   });
 
-  test("groups child lineages in text and retains flat JSON rows with parent links", async () => {
-    const [parent, child, grandchild, orphan] = [
-      "parent",
-      "child",
-      "grandchild",
-      "orphan",
-    ] as WorkflowKey[];
-    const link = { workflowKey: parent, stepKey: "build" };
-    const repository = new TestLineageRepository(
-      [child, orphan, grandchild, parent],
-      new Map([
-        [parent, descriptor(parent)],
-        [child, descriptor(child, { parentLineage: link })],
-        [
-          grandchild,
-          descriptor(grandchild, {
-            parentLineage: { workflowKey: child, stepKey: "test" },
-          }),
-        ],
-        [
-          orphan,
-          descriptor(orphan, {
-            parentLineage: {
-              workflowKey: "missing" as WorkflowKey,
-              stepKey: "x",
-            },
-          }),
-        ],
-      ]),
-      new Map()
-    );
-    const deps = dependencies(
-      repository,
-      new TestHistoryManager(new Map(), new Map())
-    );
-    const text = new TestIo();
-    await listHistoryCommand({}, text, deps);
-    const lines = text.output.slice(1);
-    const parentIndex = lines.findIndex((line) => line.startsWith("parent"));
-    assert.ok(parentIndex >= 0);
-    assert.ok(lines[parentIndex + 1].startsWith("  child"));
-    assert.ok(lines[parentIndex + 2].startsWith("    grandchild"));
-    assert.ok(lines.some((line) => line.startsWith("orphan")));
-    const json = new TestIo();
-    await listHistoryCommand({ json: true }, json, deps);
-    const rows = JSON.parse(json.output[0]) as Array<{
-      workflowKey: WorkflowKey;
-      parentLineage?: typeof link;
-    }>;
-    assert.strictEqual(rows.length, 4);
-    assert.deepStrictEqual(
-      rows.find((row) => row.workflowKey === child)?.parentLineage,
-      link
-    );
-  });
-
   test("hides test lineages unless --include-tests, then nests them under their root", async () => {
     const [root, test, other] = ["root", "test-run", "other"] as WorkflowKey[];
     const testRunOf = { workflowKey: root, inlinePath: "step-1/p2" };
@@ -1736,12 +1934,10 @@ suite("CLI history inspection command handlers", () => {
     const rows = JSON.parse(shown.output[0]) as Array<{
       workflowKey: WorkflowKey;
       testRunOf?: typeof testRunOf;
-      parentLineage?: unknown;
     }>;
     assert.strictEqual(rows.length, 3);
     const testRow = rows.find((row) => row.workflowKey === test);
     assert.deepStrictEqual(testRow?.testRunOf, testRunOf);
-    assert.strictEqual(testRow?.parentLineage, undefined);
     assert.ok(
       !("testRunOf" in (rows.find((row) => row.workflowKey === root) ?? {}))
     );
@@ -4233,6 +4429,47 @@ suite("CLI history search command", () => {
       exhaustive: false,
       filters: { workflowKeys: ["release"] },
     });
+  });
+
+  test("derives --this-workflow from a step of a sub-workflow child, by either file it may name", async () => {
+    const child = path.join(
+      "/workspace",
+      "release",
+      "run-2026-09-20T12-00-00-000Z",
+      "children",
+      "p1",
+      "1"
+    );
+    for (const name of ["run.json", "workflow.ctrlyoke.json"]) {
+      const service = new TestHistorySearchService(searchResponse());
+      const originalWorkingFile = process.env.CTRLYOKE_WORKING_FILE;
+      process.env.CTRLYOKE_WORKING_FILE = path.join(child, name);
+      try {
+        await searchHistoryCommand(
+          "EPERM",
+          { thisWorkflow: true },
+          new TestIo(),
+          dependencies(
+            new TestLineageRepository([], new Map(), new Map()),
+            new TestHistoryManager(new Map(), new Map()),
+            undefined,
+            service
+          )
+        );
+      } finally {
+        if (originalWorkingFile === undefined) {
+          delete process.env.CTRLYOKE_WORKING_FILE;
+        } else {
+          process.env.CTRLYOKE_WORKING_FILE = originalWorkingFile;
+        }
+      }
+      assert.deepStrictEqual(
+        (service.request as { filters?: unknown }).filters,
+        {
+          workflowKeys: ["release"],
+        }
+      );
+    }
   });
 
   test("rejects invalid taxonomy values and missing --this-workflow context", async () => {

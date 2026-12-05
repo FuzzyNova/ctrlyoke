@@ -9,9 +9,12 @@ import * as path from "path";
 import {
   type RunRef,
   type WorkflowKey,
+  type WorkflowLineageViewAddress,
   type WorkflowViewAddress,
+  type InlineViewAddress,
   type WorkingFile,
   type WorkflowSummary,
+  type WorkflowRunAddress,
 } from "../../types/CtrlYokeTypes";
 import {
   MESSAGE_TYPES,
@@ -38,8 +41,26 @@ import { noteMemoryActivity } from "../../utils/MemoryDiagnostics";
 import { getErrorMessage, hasErrnoCode } from "../../utils/ErrorUtils";
 import { secretRedactionService } from "../../utils/SecretRedactionService";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
-import { OutputHistoryManager } from "./OutputHistoryManager";
+import {
+  isTerminalExecutionState,
+  OutputHistoryManager,
+} from "./OutputHistoryManager";
+import { ChildRunRowReader } from "./ChildRunRowReader";
+import {
+  readResolvedWorkflowSources,
+  resolvedWorkflowSourceCheck,
+  type ResolvedWorkflowSourceCheck,
+} from "./ResolvedWorkflowSourceCheck";
+import { ChildRunStore } from "./ChildRunStore";
 import { RunUnavailableError } from "./RunUnavailableError";
+import {
+  isChildRunAddress,
+  type ChildRunAddress,
+  type RunAddress,
+} from "../../types/SubWorkflowTypes";
+import { childPathKey } from "../../utils/ChildRunSelector";
+import { resolve as resolveInlineChildRun } from "./InlineChildRunResolver";
+import type { InlineChildRunResolution } from "./InlineChildRunResolver";
 import type {
   WorkflowOutputHistory,
   WorkspaceSnapshot,
@@ -58,6 +79,9 @@ import {
 } from "../../utils/WorkingFileMetadata";
 import type { RunLifecycleViewPort } from "./RunLifecycleService";
 import { RunHistoryCache, type RunHistoryCacheLimits } from "./RunHistoryCache";
+
+/** The active-workflow id announced for a child view no live instance serves. */
+const CHILD_RUN_VIEW_WORKFLOW_ID_PREFIX = "child-run-view:";
 
 export interface DefinitionRollbackInvalidation {
   fromRevision: number;
@@ -81,6 +105,10 @@ export interface RunViewPublisherRegistryPort {
   findInstanceForLineage(
     workflowKey: WorkflowKey
   ): RunViewPublisherInstance | undefined;
+  /** The live instance executing exactly this run (a launcher-owned child included). */
+  findInstanceForRunAddress(
+    address: RunAddress
+  ): RunViewPublisherInstance | undefined;
   findInstance(workflowId: string): RunViewPublisherInstance | undefined;
 }
 
@@ -99,6 +127,12 @@ export interface RunViewPublisherInstance {
 }
 
 export interface RunViewPublisherExternalRunWatchPort {
+  watchChildRows?(
+    clientId: string,
+    runDirectory: string,
+    onChange: () => void
+  ): Promise<void>;
+  unwatchChildRows?(clientId: string): void;
   hasSession(workflowId: string): boolean;
   getEntry(workflowId: string): { summary: WorkflowSummary } | undefined;
 }
@@ -135,7 +169,6 @@ export interface RunViewPublisherLineageRepository {
     workflowName: string;
     isSystemGenerated?: boolean;
     importedFrom?: import("../../types/CtrlYokeTypes").WorkflowLineageDescriptor["importedFrom"];
-    parentLineage?: import("../../types/CtrlYokeTypes").WorkflowLineageDescriptor["parentLineage"];
   }>;
 }
 
@@ -149,6 +182,9 @@ interface AddressedRunView {
   importedFrom?: import("../../types/CtrlYokeTypes").WorkflowLineageDescriptor["importedFrom"];
   isSystemGenerated: boolean;
   definitionChangedOutside?: RunViewLoadedMessage["definitionChangedOutside"];
+  shownRunSummary?: RunViewLoadedMessage["shownRunSummary"];
+  childRunRows?: RunViewLoadedMessage["childRunRows"];
+  resolvedWorkflowSources?: RunViewLoadedMessage["resolvedWorkflowSources"];
 }
 
 /** Keep the snapshot index in run-view messages; full file bodies are fetched per consumer. */
@@ -199,35 +235,313 @@ interface HistoryCacheStamp {
   sourceFilesStamp: string;
 }
 
+/** The top-level run a RUN view address names. */
+export function runAddressOfView(
+  address: Extract<WorkflowViewAddress, { kind: "run" }>
+): WorkflowRunAddress {
+  return { workflowKey: address.workflowKey, runRef: address.runRef };
+}
+
+/**
+ * The run whose data a view address shows, or undefined when it shows none: a
+ * RUN address maps to its root, and
+ * a run-mode INLINE address to the child run its resolution selected. A draft
+ * and a definition-mode INLINE address show no run.
+ */
+export function runAddressOfViewAddress(
+  address: WorkflowViewAddress,
+  resolution?: Pick<InlineChildRunResolution, "runAddress">
+): RunAddress | undefined {
+  switch (address.kind) {
+    case WORKFLOW_VIEW_ADDRESS_KIND.RUN:
+      return runAddressOfView(address);
+    case WORKFLOW_VIEW_ADDRESS_KIND.INLINE:
+      return resolution?.runAddress;
+    default:
+      return undefined;
+  }
+}
+
+const CHILD_ROWS_THROTTLE_MS = 500;
+
 /** Owns addressed run-view reads, fan-out, identity publication, and refreshes. */
 export class RunViewPublisher implements RunLifecycleViewPort {
+  private readonly childRunRowReader = new ChildRunRowReader();
+  private disposed = false;
+  private readonly childRowTimers = new Map<
+    string,
+    ReturnType<typeof setTimeout>
+  >();
+
+  /** A child attempt was deleted: drop its cached row and the rows of anything beneath it. */
+  forgetChildRun(child: ChildRunAddress): void {
+    const root = this.host.workspaceRoot;
+    if (!root) return;
+    this.childRunRowReader.clearRun(WorkflowPaths.runAddressDir(root, child));
+  }
+
+  /** Coalesce a child's progress into one parent-row refresh per client. */
+  scheduleChildRows(child: ChildRunAddress): void {
+    const parent = WorkflowPaths.parentAddressOf(child);
+    for (const [clientId] of this.host.registry.getViewMessageSinks()) {
+      const shown = this.shownRunOfClient(clientId);
+      if (
+        !shown ||
+        !WorkflowPaths.isSameRunAddress(shown, parent) ||
+        this.childRowTimers.has(clientId)
+      )
+        continue;
+      this.scheduleRowsForClient(clientId, parent);
+    }
+  }
+
+  /**
+   * A child run settled: send its final summary to every client showing it.
+   * Coalesced like the rows, which also lets the run file's final write land
+   * before it is read.
+   */
+  scheduleShownChildSummary(child: ChildRunAddress): void {
+    for (const [clientId] of this.host.registry.getViewMessageSinks()) {
+      const shown = this.shownRunOfClient(clientId);
+      const timerKey = `${clientId}:summary`;
+      if (
+        !shown ||
+        !WorkflowPaths.isSameRunAddress(shown, child) ||
+        this.childRowTimers.has(timerKey)
+      )
+        continue;
+      this.childRowTimers.set(
+        timerKey,
+        setTimeout(() => {
+          this.childRowTimers.delete(timerKey);
+          void this.publishShownChildSummary(clientId, child);
+        }, CHILD_ROWS_THROTTLE_MS)
+      );
+    }
+  }
+
+  private async publishShownChildSummary(
+    clientId: string,
+    child: ChildRunAddress
+  ): Promise<void> {
+    const root = this.host.workspaceRoot;
+    if (!root) return;
+    const stillShown = (): boolean => {
+      // A dispose() while a read is in flight must not arm the retry or push.
+      if (this.disposed) return false;
+      const shown = this.shownRunOfClient(clientId);
+      return !!shown && WorkflowPaths.isSameRunAddress(shown, child);
+    };
+    if (!stillShown()) return;
+    const history = new OutputHistoryManager(root);
+    let summary = await history.getRunSummaryAtAddress(child);
+    if (
+      summary &&
+      !isTerminalExecutionState(summary.executionState) &&
+      stillShown()
+    ) {
+      const timerKey = `${clientId}:summary-retry`;
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(() => {
+          this.childRowTimers.delete(timerKey);
+          resolve();
+        }, CHILD_ROWS_THROTTLE_MS);
+        this.childRowTimers.set(timerKey, timer);
+      });
+      if (!stillShown()) return;
+      summary = await history.getRunSummaryAtAddress(child);
+    }
+    if (!summary || !stillShown()) return;
+    this.host.registry.getViewMessageSinks().get(clientId)?.({
+      type: MESSAGE_TYPES.SHOWN_RUN_SUMMARY_UPDATED,
+      run: child,
+      summary,
+    });
+  }
+
+  private scheduleRowsForClient(clientId: string, run: RunAddress): void {
+    if (this.childRowTimers.has(clientId)) return;
+    const timer = setTimeout(() => {
+      this.childRowTimers.delete(clientId);
+      void this.publishChildRows(clientId, run);
+    }, CHILD_ROWS_THROTTLE_MS);
+    this.childRowTimers.set(clientId, timer);
+  }
+
+  private async publishChildRows(
+    clientId: string,
+    run: RunAddress
+  ): Promise<void> {
+    const root = this.host.workspaceRoot;
+    const address = this.getViewAddress(clientId);
+    const shown = this.shownRunOfClient(clientId);
+    if (!root || !shown || !WorkflowPaths.isSameRunAddress(shown, run)) return;
+    try {
+      const working = await ChildRunStore.readRunFileForDisplay(root, run);
+      const rows = await this.childRunRowReader.read(root, run, working);
+      if (!sameViewAddress(this.getViewAddress(clientId), address)) return;
+      const currentShown = this.shownRunOfClient(clientId);
+      if (!currentShown || !WorkflowPaths.isSameRunAddress(currentShown, run))
+        return;
+      this.watchChildRows(clientId, run);
+      this.host.registry.getViewMessageSinks().get(clientId)?.({
+        type: MESSAGE_TYPES.CHILD_RUN_ROWS_UPDATED,
+        run,
+        rows,
+      });
+    } catch (error) {
+      Log.warn(
+        `[RunViewPublisher] Could not refresh child rows: ${String(error)}`
+      );
+    }
+  }
   /**
    * Redacted run histories shared between clients. The workspace root is fixed
    * for the life of a publisher (a new workspace builds a new one), so this
-   * cache cannot outlive its workspace; `clearRunHistoryCache` exists for
-   * callers that need to drop it early.
+   * cache cannot outlive its workspace.
    */
   private readonly runHistoryCache: RunHistoryCache;
+  /** Clients whose current view is an interim child-run view. */
+  private readonly childViewClients = new Set<string>();
+  /** The in-flight view load per client; a newer load or forgetting the client voids it. */
+  private readonly loadTokens = new Map<string, symbol>();
+  /** The run whose child rows each client was last sent, for cache eviction. */
+  private readonly rowRuns = new Map<string, RunAddress>();
+  /** Evictions deferred while a related run is still shown. */
+  private readonly deferredRowEvictions = new Set<string>();
+  /** The child run each run-mode client was last shown, so paging need not re-resolve its address. */
+  private readonly shownRuns = new Map<
+    string,
+    { address: InlineViewAddress; runAddress: ChildRunAddress }
+  >();
+
+  private readonly sourceCheck: Pick<ResolvedWorkflowSourceCheck, "check">;
 
   constructor(
     private readonly host: RunViewPublisherHost,
     options: {
       historyCacheLimits?: RunHistoryCacheLimits;
       pagingThresholdBytes?: number;
+      sourceCheck?: Pick<ResolvedWorkflowSourceCheck, "check">;
     } = {}
   ) {
+    this.sourceCheck = options.sourceCheck ?? resolvedWorkflowSourceCheck;
     this.runHistoryCache = new RunHistoryCache(
       options.historyCacheLimits,
       options.pagingThresholdBytes
     );
   }
 
-  clearRunHistoryCache(): void {
-    this.runHistoryCache.clear();
+  private beginLoad(clientId: string): symbol {
+    const token = Symbol(clientId);
+    this.loadTokens.set(clientId, token);
+    return token;
+  }
+
+  private isCurrentLoad(clientId: string, token: symbol): boolean {
+    return this.loadTokens.get(clientId) === token;
+  }
+
+  private endLoad(clientId: string, token: symbol): void {
+    if (this.isCurrentLoad(clientId, token)) this.loadTokens.delete(clientId);
+  }
+
+  /** Void the client's in-flight load, so it delivers nothing and installs nothing. */
+  voidClientLoad(clientId: string): void {
+    this.loadTokens.delete(clientId);
+  }
+
+  private shownRunOfClient(clientId: string): RunAddress | undefined {
+    const address = this.getViewAddress(clientId);
+    return address?.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE
+      ? this.shownRuns.get(clientId)?.runAddress
+      : address?.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN
+        ? runAddressOfView(address)
+        : undefined;
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    for (const timer of this.childRowTimers.values()) clearTimeout(timer);
+    this.childRowTimers.clear();
+    this.rowRuns.clear();
+    this.deferredRowEvictions.clear();
+    this.loadTokens.clear();
+    for (const [clientId] of this.host.registry.getViewMessageSinks()) {
+      this.runHistoryCache.unpin(clientId);
+      this.host.externalRunWatch.unwatchChildRows?.(clientId);
+    }
+    this.childRunRowReader.clear();
+  }
+
+  private watchChildRows(clientId: string, run: RunAddress): void {
+    const root = this.host.workspaceRoot;
+    if (!root) return;
+    const watch = this.host.externalRunWatch.watchChildRows?.(
+      clientId,
+      WorkflowPaths.runAddressDir(root, run),
+      () => {
+        const shown = this.shownRunOfClient(clientId);
+        if (!shown || !WorkflowPaths.isSameRunAddress(shown, run)) {
+          this.host.externalRunWatch.unwatchChildRows?.(clientId);
+          return;
+        }
+        this.scheduleRowsForClient(clientId, run);
+      }
+    );
+    void watch?.catch((error: unknown) =>
+      Log.warn(
+        `[RunViewPublisher] Could not watch child rows: ${String(error)}`
+      )
+    );
   }
 
   dropClientPin(clientId: string): void {
+    this.releaseClientPin(clientId);
+    const run = this.rowRuns.get(clientId);
+    this.rowRuns.delete(clientId);
+    if (run) this.evictRowCaches(run);
+  }
+
+  private releaseClientPin(clientId: string): void {
     this.runHistoryCache.unpin(clientId);
+    this.host.externalRunWatch.unwatchChildRows?.(clientId);
+    for (const key of [
+      clientId,
+      `${clientId}:summary`,
+      `${clientId}:summary-retry`,
+    ]) {
+      const timer = this.childRowTimers.get(key);
+      if (timer) clearTimeout(timer);
+      this.childRowTimers.delete(key);
+    }
+  }
+
+  /**
+   * Drop the reader caches of the run a client's rows described, unless
+   * a client still shows that run, one inside it, or one containing it.
+   */
+  private evictRowCaches(run: RunAddress): void {
+    const root = this.host.workspaceRoot;
+    if (!root) return;
+    const dir = WorkflowPaths.runAddressDir(root, run);
+    this.deferredRowEvictions.add(dir);
+    const shownDirs = [...this.rowRuns.values()].map((other) =>
+      WorkflowPaths.runAddressDir(root, other)
+    );
+    for (const pending of this.deferredRowEvictions) {
+      if (
+        shownDirs.some(
+          (other) =>
+            other === pending ||
+            other.startsWith(pending + path.sep) ||
+            pending.startsWith(other + path.sep)
+        )
+      )
+        continue;
+      this.deferredRowEvictions.delete(pending);
+      this.childRunRowReader.clearRun(pending);
+    }
   }
 
   /** The cached JSON of a history this publisher delivered, for transports that splice it. */
@@ -256,11 +570,7 @@ export class RunViewPublisher implements RunLifecycleViewPort {
     const address = requireLineageViewAddress(viewAddress);
     return address.kind === WORKFLOW_VIEW_ADDRESS_KIND.DRAFT
       ? WorkflowPaths.draftFilePath(workspaceRoot, address.workflowKey)
-      : WorkflowPaths.runFilePath(
-          workspaceRoot,
-          address.workflowKey,
-          address.runRef
-        );
+      : WorkflowPaths.runStatePath(workspaceRoot, runAddressOfView(address));
   }
 
   private resolveAddressDirectory(
@@ -270,11 +580,7 @@ export class RunViewPublisher implements RunLifecycleViewPort {
     const address = requireLineageViewAddress(viewAddress);
     return address.kind === WORKFLOW_VIEW_ADDRESS_KIND.DRAFT
       ? WorkflowPaths.draftDir(workspaceRoot, address.workflowKey)
-      : WorkflowPaths.runDir(
-          workspaceRoot,
-          address.workflowKey,
-          address.runRef
-        );
+      : WorkflowPaths.runAddressDir(workspaceRoot, runAddressOfView(address));
   }
 
   async getViewIdentity(
@@ -376,7 +682,10 @@ export class RunViewPublisher implements RunLifecycleViewPort {
     const resident = this.host.externalRunWatch.hasSession(address.workflowKey)
       ? address.workflowKey
       : this.host.registry.findInstanceForLineage(address.workflowKey)?.id;
-    if (boundId === resident) return null;
+    // Coming back from a child view the client's active workflow is the
+    // child's (or a placeholder), so the unchanged binding is re-announced.
+    const leavingChildView = this.childViewClients.delete(clientId);
+    if (boundId === resident && !leavingChildView) return null;
 
     binding.add(clientId);
     try {
@@ -397,6 +706,174 @@ export class RunViewPublisher implements RunLifecycleViewPort {
     }
   }
 
+  /**
+   * Bind a client to the run it is shown. A child run (a run-mode INLINE frame) binds to the child's own live instance when
+   * this process runs it, so its terminal and live output still reach the
+   * client; otherwise it announces a placeholder that matches no live message,
+   * so the root run's output (the host's binding is untouched) never paints
+   * there. A lineage re-binds to the lineage's resident, re-announcing it when
+   * the client was last shown a child.
+   */
+  async bindClientToShownRun(
+    target: ChildRunAddress,
+    clientId: string
+  ): Promise<string | null> {
+    this.childViewClients.add(clientId);
+    const child = this.host.registry.findInstanceForRunAddress(target);
+    if (child) {
+      this.host.registry.setViewedWorkflowId(clientId, child.id);
+      return child.id;
+    }
+    return `${CHILD_RUN_VIEW_WORKFLOW_ID_PREFIX}${target.workflowKey}/${target.runRef}/${childPathKey(target.child)}`;
+  }
+
+  /**
+   * Show a run-mode INLINE frame's child run: bind the client to it and send
+   * `RUN_VIEW_LOADED` under the INLINE `address`, with the child's own working
+   * file and history. `runSummaries` stay the root lineage's. Resolves to false
+   * (and delivers nothing) when the client was forgotten while the view was
+   * being read, so a disconnect cannot leave state behind.
+   */
+  async loadShownRunViewForClient(
+    address: InlineViewAddress,
+    runAddress: ChildRunAddress,
+    send: (message: unknown) => void,
+    clientId: string,
+    requestId?: string
+  ): Promise<boolean> {
+    const workspaceRoot = this.requireWorkspaceRoot();
+    const token = this.beginLoad(clientId);
+    try {
+      const view = await this.readAddressedRunView(
+        workspaceRoot,
+        address,
+        `request=${requestId ?? "none"}`,
+        runAddress
+      );
+      // A voided load must not bind: the bind is synchronous, so checking
+      // first and binding straight after leaves nothing behind.
+      if (!this.isCurrentLoad(clientId, token)) return false;
+      const boundWorkflowId = await this.bindClientToShownRun(
+        runAddress,
+        clientId
+      );
+      this.shownRuns.set(clientId, { address, runAddress });
+      this.deliverRunView(
+        address,
+        view,
+        send,
+        clientId,
+        boundWorkflowId,
+        requestId,
+        undefined,
+        false,
+        false,
+        runAddress
+      );
+      return true;
+    } finally {
+      this.endLoad(clientId, token);
+    }
+  }
+
+  /**
+   * The client stopped being shown a child run: it binds to its parent's
+   * lineage again, and, when it returned to the base itself, gets the base's
+   * view back (a definition-mode frame needs no snapshot: its own view
+   * carries the definition).
+   */
+  async leaveShownRunView(
+    base: WorkflowLineageViewAddress,
+    send: (message: unknown) => void,
+    clientId: string,
+    options: { reloadBase: boolean }
+  ): Promise<void> {
+    this.shownRuns.delete(clientId);
+    if (options.reloadBase) {
+      await this.loadRunViewForClient(base, send, clientId);
+      return;
+    }
+    const boundWorkflowId = await this.bindClientToAddressedLineage(
+      base,
+      send,
+      clientId
+    );
+    if (!boundWorkflowId) return;
+    this.announceBinding(send, boundWorkflowId);
+    this.host.replayTerminalSessionsTo(boundWorkflowId, send, clientId);
+  }
+
+  /** Release state retained for a disconnected or navigating client. */
+  forgetClient(clientId: string): void {
+    this.voidClientLoad(clientId);
+    this.childViewClients.delete(clientId);
+    this.shownRuns.delete(clientId);
+    this.dropClientPin(clientId);
+  }
+
+  /** Tell a client which workflow it is now bound to. */
+  private announceBinding(
+    send: (message: unknown) => void,
+    workflowId: string,
+    requestId?: string
+  ): void {
+    const instance = this.host.registry.findInstance(workflowId);
+    send({
+      type: MESSAGE_TYPES.ACTIVE_TERMINAL_WORKFLOWS,
+      workflows: this.host.getActiveTerminalWorkflowRefs(),
+    });
+    send({
+      type: MESSAGE_TYPES.ACTIVE_WORKFLOW_CHANGED,
+      workflowId,
+      workingFilePath:
+        instance?.getSummary().workingFilePath ??
+        this.host.externalRunWatch.getEntry(workflowId)?.summary
+          .workingFilePath ??
+        null,
+      requestId,
+    });
+  }
+
+  /**
+   * The run a client's view address shows: the cached child run of its
+   * run-mode frame when `address` is the one it was shown, else resolved from
+   * disk. Undefined when the address shows no run.
+   */
+  private async resolveShownRun(
+    clientId: string,
+    address: WorkflowViewAddress
+  ): Promise<RunAddress | undefined> {
+    if (address.kind !== WORKFLOW_VIEW_ADDRESS_KIND.INLINE) {
+      return runAddressOfViewAddress(address);
+    }
+    const shown = this.shownRuns.get(clientId);
+    if (shown && sameViewAddress(shown.address, address)) {
+      return shown.runAddress;
+    }
+    const workspaceRoot = this.host.workspaceRoot;
+    if (!workspaceRoot) return undefined;
+    return runAddressOfViewAddress(
+      address,
+      await resolveInlineChildRun(workspaceRoot, address)
+    );
+  }
+
+  /** Re-send a client's current run view: its run-mode child, or a draft/run lineage view. */
+  private async reloadShownView(
+    address: WorkflowViewAddress,
+    send: (message: unknown) => void,
+    clientId: string
+  ): Promise<void> {
+    if (address.kind !== WORKFLOW_VIEW_ADDRESS_KIND.INLINE) {
+      await this.loadRunViewForClient(address, send, clientId);
+      return;
+    }
+    const runAddress = await this.resolveShownRun(clientId, address);
+    if (runAddress && isChildRunAddress(runAddress)) {
+      await this.loadShownRunViewForClient(address, runAddress, send, clientId);
+    }
+  }
+
   async loadRunViewForClient(
     address: WorkflowViewAddress,
     send: (message: unknown) => void,
@@ -410,29 +887,52 @@ export class RunViewPublisher implements RunLifecycleViewPort {
     // A deleted run is refused before anything is bound, so the client keeps
     // the view it had instead of being bound to a lineage it never shows.
     await this.assertRunAvailable(workspaceRoot, address);
-    // This must remain first: binding is lineage-scoped and controls terminals,
-    // live-message filtering, prompt execution, and every edit.
-    const boundWorkflowId = await this.bindClientToAddressedLineage(
-      address,
-      send,
-      clientId
-    );
-    const view = await this.readAddressedRunView(
-      workspaceRoot,
-      address,
-      `request=${requestId ?? "none"}`
-    );
-    this.deliverRunView(
-      address,
-      view,
-      send,
-      clientId,
-      boundWorkflowId,
-      requestId,
-      definitionRollback,
-      announceReplayBoundary,
-      skipTerminalReplay
-    );
+    // Only now is the client really leaving a child view, so its shown run and
+    // pin go. `childViewClients` stays for the bind below to consume: it is
+    // what makes a placeholder-bound child re-announce its binding and replay.
+    this.releaseShownRun(clientId);
+    const token = this.beginLoad(clientId);
+    try {
+      // This must remain first: binding is lineage-scoped and controls terminals,
+      // live-message filtering, prompt execution, and every edit.
+      const boundWorkflowId = await this.bindClientToAddressedLineage(
+        address,
+        send,
+        clientId
+      );
+      const view = await this.readAddressedRunView(
+        workspaceRoot,
+        address,
+        `request=${requestId ?? "none"}`
+      );
+      // The client disconnected or moved on while the view was read.
+      if (!this.isCurrentLoad(clientId, token)) return;
+      this.deliverRunView(
+        address,
+        view,
+        send,
+        clientId,
+        boundWorkflowId,
+        requestId,
+        definitionRollback,
+        announceReplayBoundary,
+        skipTerminalReplay
+      );
+    } finally {
+      this.endLoad(clientId, token);
+    }
+  }
+
+  /** The client's shown child run and history pin, released; its binding is left to the next bind. */
+  private releaseShownRun(clientId: string): void {
+    this.voidClientLoad(clientId);
+    this.shownRuns.delete(clientId);
+    this.releaseClientPin(clientId);
+  }
+
+  /** Refuses (see {@link assertRunAvailable}) before a caller tears down state that the navigation would replace. */
+  async assertAddressAvailable(address: WorkflowViewAddress): Promise<void> {
+    await this.assertRunAvailable(this.requireWorkspaceRoot(), address);
   }
 
   /**
@@ -449,11 +949,7 @@ export class RunViewPublisher implements RunLifecycleViewPort {
     if (address.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN) return;
     try {
       await fs.promises.access(
-        WorkflowPaths.runFilePath(
-          workspaceRoot,
-          address.workflowKey,
-          address.runRef
-        )
+        this.resolveAddressFilePath(workspaceRoot, address)
       );
       return;
     } catch (error) {
@@ -464,9 +960,7 @@ export class RunViewPublisher implements RunLifecycleViewPort {
       .catch(() => undefined);
     const notice = !descriptor
       ? RUN_UNAVAILABLE_NOTICES.WORKFLOW
-      : descriptor.parentLineage
-        ? RUN_UNAVAILABLE_NOTICES.SUB_WORKFLOW_RUN
-        : RUN_UNAVAILABLE_NOTICES.RUN;
+      : RUN_UNAVAILABLE_NOTICES.RUN;
     Log.info(
       `[RunViewPublisher] ${describeViewAddress(address)} is no longer available (lineage ${descriptor ? "present" : "gone"})`
     );
@@ -512,39 +1006,60 @@ export class RunViewPublisher implements RunLifecycleViewPort {
     }
   }
 
+  /**
+   * `shownRun` is the child run a run-mode INLINE `address` shows: its file and
+   * history are read instead of the address's own, while the run summaries,
+   * descriptor and integrity stay the root lineage's.
+   */
   private async readAddressedRunView(
     workspaceRoot: string,
     address: WorkflowViewAddress,
-    logContext: string
+    logContext: string,
+    shownRun?: ChildRunAddress
   ): Promise<AddressedRunView> {
     const startTime = Date.now();
     const addressLabel = `${describeViewAddress(address)}`;
     const logPrefix = `[readAddressedRunView] ${logContext} address=${addressLabel}`;
-    const filePath = this.resolveAddressFilePath(workspaceRoot, address);
-    const content = await fs.promises.readFile(filePath, "utf-8");
+    // A child shows the root's integrity verdict (design §5.6): a joined
+    // child's definition is the root run file's.
+    const filePath = shownRun
+      ? WorkflowPaths.runStatePath(workspaceRoot, {
+          workflowKey: shownRun.workflowKey,
+          runRef: shownRun.runRef,
+        })
+      : this.resolveAddressFilePath(workspaceRoot, address);
     const workingFile = stripLegacyWorkingFileLineageMetadata(
-      JSON.parse(content) as WorkingFile
+      shownRun
+        ? await ChildRunStore.readRunFileForDisplay(workspaceRoot, shownRun)
+        : (JSON.parse(
+            await fs.promises.readFile(filePath, "utf-8")
+          ) as WorkingFile)
     );
     Log.debug(`${logPrefix} definition read at ${Date.now() - startTime}ms`);
 
     const historyManager = new OutputHistoryManager(workspaceRoot);
-    const [runSummaries, descriptor, integrity] = await Promise.all([
-      historyManager.getRunSummaries(address.workflowKey),
-      this.host.lineageRepository.readDescriptor(
-        workspaceRoot,
-        address.workflowKey
-      ),
-      WorkingFileManager.inspectDefinitionIntegrity(filePath),
-    ]);
-    const history =
-      address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN
-        ? await this.readCachedRunHistory(
-            historyManager,
-            address.workflowKey,
-            address.runRef,
-            descriptor.importedFrom
-          )
-        : null;
+    const [runSummaries, descriptor, integrity, shownRunSummary] =
+      await Promise.all([
+        historyManager.getRunSummaries(address.workflowKey),
+        this.host.lineageRepository.readDescriptor(
+          workspaceRoot,
+          address.workflowKey
+        ),
+        WorkingFileManager.inspectDefinitionIntegrity(filePath),
+        shownRun ? historyManager.getRunSummaryAtAddress(shownRun) : undefined,
+      ]);
+    const historyRun =
+      shownRun ??
+      (address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN
+        ? runAddressOfView(address)
+        : undefined);
+    const history = historyRun
+      ? await this.readCachedRunHistory(
+          historyManager,
+          historyRun,
+          descriptor.importedFrom
+        )
+      : null;
     if (descriptor.importedFrom) {
       for (const summary of runSummaries) {
         summary.importedFrom = descriptor.importedFrom;
@@ -558,10 +1073,32 @@ export class RunViewPublisher implements RunLifecycleViewPort {
     void prompt;
     void steps;
     void finalStep;
+    // Display only: a file that cannot be checked simply shows no marker.
+    const resolvedWorkflowSources = await readResolvedWorkflowSources(
+      workingFile,
+      this.sourceCheck,
+      workspaceRoot
+    ).catch((error: unknown) => {
+      Log.debug(
+        `${logPrefix} no file source states: ${getErrorMessage(error)}`
+      );
+      return undefined;
+    });
     return {
       workingFile,
       history,
       runSummaries,
+      ...(historyRun
+        ? {
+            childRunRows: await this.childRunRowReader.read(
+              workspaceRoot,
+              historyRun,
+              workingFile
+            ),
+          }
+        : {}),
+      ...(shownRunSummary ? { shownRunSummary } : {}),
+      ...(resolvedWorkflowSources ? { resolvedWorkflowSources } : {}),
       importedFrom: descriptor.importedFrom,
       workflowProperties,
       descriptorRevision: descriptor.revision,
@@ -578,21 +1115,25 @@ export class RunViewPublisher implements RunLifecycleViewPort {
   /** What `loadHistory` reads besides the event log, as a cheap freshness stamp. */
   private async readHistoryCacheStamp(
     historyManager: OutputHistoryManager,
-    workflowKey: WorkflowKey,
-    runRef: RunRef,
+    runAddress: RunAddress,
     historyFilePath: string
   ): Promise<HistoryCacheStamp> {
     const workingFilePath = path.join(
       path.dirname(historyFilePath),
       WorkflowPaths.WORKING_FILE_NAME
     );
+    const stateRoot = this.host.workspaceRoot;
     const [manifest, manifestStat, workingFileMtime] = await Promise.all([
-      historyManager.readRunManifest(workflowKey, runRef),
+      historyManager.readRunManifest(runAddress),
       fs.promises.stat(historyFilePath),
-      fs.promises.stat(workingFilePath).then(
-        (stat) => stat.mtimeMs,
-        () => null
-      ),
+      runAddress.child && stateRoot
+        ? // `loadHistory` reads a child's runtime from its `run.json`, which
+          // a joined child has beside its root run file, not a copy.
+          ChildRunStore.stamp(stateRoot, runAddress as ChildRunAddress)
+        : fs.promises.stat(workingFilePath).then(
+            (stat) => stat.mtimeMs,
+            () => null
+          ),
     ]);
     return {
       nextSequence: manifest.nextSequence,
@@ -640,7 +1181,7 @@ export class RunViewPublisher implements RunLifecycleViewPort {
       Log.info(
         `[RunViewPaging] pages stale cache=stale ${label} request=${requestId} requested=${nextSequence} current=${delivery?.nextSequence ?? "none"} pageIds=${pageIds.length} ms=${Date.now() - startedAt}`
       );
-      await this.loadRunViewForClient(address, send, clientId);
+      await this.reloadShownView(address, send, clientId);
       return;
     }
     const pages: RunViewPages = {};
@@ -706,7 +1247,7 @@ export class RunViewPublisher implements RunLifecycleViewPort {
     );
     if (!sameViewAddress(this.getViewAddress(clientId), address)) return;
     if (!delivery || delivery.nextSequence !== nextSequence) {
-      await this.loadRunViewForClient(address, send, clientId);
+      await this.reloadShownView(address, send, clientId);
       return;
     }
     const { candidates, truncated } = findRunViewBodyCandidates(
@@ -737,16 +1278,19 @@ export class RunViewPublisher implements RunLifecycleViewPort {
     clientId: string,
     nextSequence: number
   ) {
-    let delivery = await this.peekPagedDelivery(address);
+    const runAddress = await this.resolveShownRun(clientId, address);
+    let delivery = runAddress
+      ? await this.peekPagedDelivery(address.workflowKey, runAddress)
+      : undefined;
     let cache = "hit";
     if (
+      runAddress &&
       delivery?.nextSequence !== nextSequence &&
-      address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN &&
       this.host.workspaceRoot
     ) {
       const manifestPath = new OutputHistoryManager(
         this.host.workspaceRoot
-      ).getHistoryFilePath(address.workflowKey, address.runRef);
+      ).getHistoryFilePath(runAddress);
       const history = this.runHistoryCache.peekPinned(
         clientId,
         manifestPath,
@@ -760,7 +1304,7 @@ export class RunViewPublisher implements RunLifecycleViewPort {
         }
       }
     }
-    if (!delivery && address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
+    if (!delivery && runAddress) {
       const workspaceRoot = this.requireWorkspaceRoot();
       const descriptor = await this.host.lineageRepository.readDescriptor(
         workspaceRoot,
@@ -768,8 +1312,7 @@ export class RunViewPublisher implements RunLifecycleViewPort {
       );
       const history = await this.readCachedRunHistory(
         new OutputHistoryManager(workspaceRoot),
-        address.workflowKey,
-        address.runRef,
+        runAddress,
         descriptor.importedFrom
       );
       if (history) {
@@ -782,8 +1325,11 @@ export class RunViewPublisher implements RunLifecycleViewPort {
     return { delivery, cache };
   }
 
-  /** The current cached paged form for a run address, or undefined. */
-  private async peekPagedDelivery(address: WorkflowViewAddress): Promise<
+  /** The current cached paged form for a run, or undefined. */
+  private async peekPagedDelivery(
+    workflowKey: WorkflowKey,
+    runAddress: RunAddress
+  ): Promise<
     | {
         history: WorkflowOutputHistory;
         nextSequence: number;
@@ -792,26 +1338,13 @@ export class RunViewPublisher implements RunLifecycleViewPort {
     | undefined
   > {
     const workspaceRoot = this.host.workspaceRoot;
-    if (!workspaceRoot || address.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
-      return undefined;
-    }
+    if (!workspaceRoot) return undefined;
     const historyManager = new OutputHistoryManager(workspaceRoot);
-    const historyFilePath = historyManager.getHistoryFilePath(
-      address.workflowKey,
-      address.runRef
-    );
+    const historyFilePath = historyManager.getHistoryFilePath(runAddress);
     try {
       const [stamp, descriptor] = await Promise.all([
-        this.readHistoryCacheStamp(
-          historyManager,
-          address.workflowKey,
-          address.runRef,
-          historyFilePath
-        ),
-        this.host.lineageRepository.readDescriptor(
-          workspaceRoot,
-          address.workflowKey
-        ),
+        this.readHistoryCacheStamp(historyManager, runAddress, historyFilePath),
+        this.host.lineageRepository.readDescriptor(workspaceRoot, workflowKey),
       ]);
       const history = this.runHistoryCache.peek({
         manifestPath: historyFilePath,
@@ -832,6 +1365,34 @@ export class RunViewPublisher implements RunLifecycleViewPort {
   }
 
   /**
+   * One child attempt's redacted history, for its "View N changes" dialog. It
+   * is the child's own timeline (not the root's), read through the same cache
+   * and redaction as a run view; undefined when the attempt cannot be read.
+   */
+  async readChildRunChanges(
+    run: ChildRunAddress
+  ): Promise<WorkflowOutputHistory | undefined> {
+    try {
+      const workspaceRoot = this.requireWorkspaceRoot();
+      const descriptor = await this.host.lineageRepository.readDescriptor(
+        workspaceRoot,
+        run.workflowKey
+      );
+      const history = await this.readCachedRunHistory(
+        new OutputHistoryManager(workspaceRoot),
+        run,
+        descriptor.importedFrom
+      );
+      return history ?? undefined;
+    } catch (error) {
+      Log.debug(
+        `[ChildRunChanges] history unreadable: ${getErrorMessage(error)}`
+      );
+      return undefined;
+    }
+  }
+
+  /**
    * The run's history as clients receive it: snapshot contents stripped,
    * `importedFrom` applied and secrets redacted, built once per
    * (manifest state, redaction generation, importedFrom) and then shared.
@@ -839,14 +1400,10 @@ export class RunViewPublisher implements RunLifecycleViewPort {
    */
   private async readCachedRunHistory(
     historyManager: OutputHistoryManager,
-    workflowKey: WorkflowKey,
-    runRef: RunRef,
+    runAddress: RunAddress,
     importedFrom: AddressedRunView["importedFrom"]
   ): Promise<WorkflowOutputHistory | null> {
-    const historyFilePath = historyManager.getHistoryFilePath(
-      workflowKey,
-      runRef
-    );
+    const historyFilePath = historyManager.getHistoryFilePath(runAddress);
     const build = async (): Promise<WorkflowOutputHistory | null> => {
       const loaded = await historyManager.loadHistory(historyFilePath);
       if (importedFrom) loaded.importedFrom = importedFrom;
@@ -856,8 +1413,7 @@ export class RunViewPublisher implements RunLifecycleViewPort {
     try {
       stamp = await this.readHistoryCacheStamp(
         historyManager,
-        workflowKey,
-        runRef,
+        runAddress,
         historyFilePath
       );
     } catch (error) {
@@ -888,7 +1444,8 @@ export class RunViewPublisher implements RunLifecycleViewPort {
     requestId?: string,
     definitionRollback?: DefinitionRollbackInvalidation,
     announceReplayBoundary = false,
-    skipTerminalReplay = false
+    skipTerminalReplay = false,
+    shownRun?: ChildRunAddress
   ): void {
     const { workingFile } = view;
     const executionRunRef = this.host.findExecutionRunRef(address.workflowKey);
@@ -904,10 +1461,15 @@ export class RunViewPublisher implements RunLifecycleViewPort {
     // must be evaluated independently of `boundWorkflowId` — that is non-null on
     // every lineage switch, so folding the check into the `??` fallback below
     // left it unreachable in exactly the case that matters.
-    const isLiveAddress =
-      address.kind === WORKFLOW_VIEW_ADDRESS_KIND.DRAFT ||
-      (address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN &&
-        address.runRef === executionRunRef);
+    const isChildView = shownRun !== undefined;
+    // A child view is live only through the child's own instance, which the
+    // bind returned; the root's executing run is not what it shows.
+    const isLiveAddress = isChildView
+      ? boundWorkflowId !== null &&
+        !boundWorkflowId.startsWith(CHILD_RUN_VIEW_WORKFLOW_ID_PREFIX)
+      : address.kind === WORKFLOW_VIEW_ADDRESS_KIND.DRAFT ||
+        (address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN &&
+          address.runRef === executionRunRef);
     const runtimeWorkflowId =
       boundWorkflowId ??
       (isLiveAddress ? this.host.registry.getViewedWorkflowId(clientId) : null);
@@ -921,7 +1483,7 @@ export class RunViewPublisher implements RunLifecycleViewPort {
       : { nextSequence: 0 };
     if (delivery.paged && view.history)
       this.runHistoryCache.pin(clientId, view.history);
-    else this.dropClientPin(clientId);
+    else this.runHistoryCache.unpin(clientId);
     const initialPages: RunViewPages = {};
     if (delivery.paged) {
       let bytes = 2; // JSON object braces
@@ -944,7 +1506,11 @@ export class RunViewPublisher implements RunLifecycleViewPort {
       requestId,
       address,
       ...(workspaceRoot
-        ? { runDirectory: this.resolveAddressDirectory(workspaceRoot, address) }
+        ? {
+            runDirectory: shownRun
+              ? WorkflowPaths.runAddressDir(workspaceRoot, shownRun)
+              : this.resolveAddressDirectory(workspaceRoot, address),
+          }
         : {}),
       workingFile,
       workflowName: view.workflowName,
@@ -956,8 +1522,15 @@ export class RunViewPublisher implements RunLifecycleViewPort {
         ? { pageTable: delivery.paged.pageTable, initialPages }
         : {}),
       runSummaries: view.runSummaries,
+      childRunRows: view.childRunRows,
+      ...(view.shownRunSummary
+        ? { shownRunSummary: view.shownRunSummary }
+        : {}),
+      ...(view.resolvedWorkflowSources
+        ? { resolvedWorkflowSources: view.resolvedWorkflowSources }
+        : {}),
       workflowProperties: view.workflowProperties,
-      executionRunRef,
+      executionRunRef: isChildView ? undefined : executionRunRef,
       // Never persisted (see WorkflowInstance.getActiveStepIndices), so this
       // is the only place a switch to a running workflow's addressed view can
       // learn which step(s) are actually executing right now — without it,
@@ -994,25 +1567,28 @@ export class RunViewPublisher implements RunLifecycleViewPort {
         ? this.host.registry.getViewedWorkflowId(clientId)
         : null);
     if (announcedWorkflowId) {
-      const announcedInstance =
-        this.host.registry.findInstance(announcedWorkflowId);
-      send({
-        type: MESSAGE_TYPES.ACTIVE_TERMINAL_WORKFLOWS,
-        workflows: this.host.getActiveTerminalWorkflowRefs(),
-      });
-      send({
-        type: MESSAGE_TYPES.ACTIVE_WORKFLOW_CHANGED,
-        workflowId: announcedWorkflowId,
-        workingFilePath:
-          announcedInstance?.getSummary().workingFilePath ??
-          this.host.externalRunWatch.getEntry(announcedWorkflowId)?.summary
-            .workingFilePath ??
-          null,
-        requestId,
-      });
+      this.announceBinding(send, announcedWorkflowId, requestId);
     }
 
     send(snapshot);
+    const rowRun =
+      shownRun ??
+      (address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN
+        ? runAddressOfView(address)
+        : undefined);
+    const previousRowRun = this.rowRuns.get(clientId);
+    if (rowRun) {
+      this.rowRuns.set(clientId, rowRun);
+      this.watchChildRows(clientId, rowRun);
+    } else {
+      this.rowRuns.delete(clientId);
+      this.host.externalRunWatch.unwatchChildRows?.(clientId);
+    }
+    if (
+      previousRowRun &&
+      (!rowRun || !WorkflowPaths.isSameRunAddress(previousRowRun, rowRun))
+    )
+      this.evictRowCaches(previousRowRun);
     noteMemoryActivity(
       `runView ${describeViewAddress(address)} client=${clientId.slice(0, 12)} historyEntries=${view.history?.orderedEntries?.length ?? 0}`
     );
@@ -1035,7 +1611,11 @@ export class RunViewPublisher implements RunLifecycleViewPort {
       boundInstance.replayOpenHeadlessControlTargets(send);
       boundInstance.replayPendingHeadlessApprovals(send);
     }
-    if (boundWorkflowId && !skipTerminalReplay) {
+    if (
+      boundWorkflowId &&
+      !skipTerminalReplay &&
+      !boundWorkflowId.startsWith(CHILD_RUN_VIEW_WORKFLOW_ID_PREFIX)
+    ) {
       this.host.replayTerminalSessionsTo(boundWorkflowId, send, clientId);
     }
   }

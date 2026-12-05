@@ -25,6 +25,7 @@ import {
 } from "../../core/orchestration/RunMaterializer";
 import { parseAtReferences } from "../../utils/FileReferenceParser";
 import { resolveReferencePath } from "../../platform/WorkspaceRootResolver";
+import { getSharedHistorySearchIndexService } from "../../core/orchestration/HistorySearchIndexServiceRegistry";
 
 suite("RunBundleImporter", () => {
   let root: string;
@@ -100,39 +101,12 @@ suite("RunBundleImporter", () => {
     );
     assert.strictEqual(manifest.executionState, "completed");
     const search = new HistorySearchService();
-    await search.enqueueWorkspaceRefresh(workspace);
+    await getSharedHistorySearchIndexService(workspace).enqueueWorkspaceRefresh(
+      workspace
+    );
     assert.ok(
       (await search.search("bundlefixture", workspace)).results.length > 0
     );
-  });
-
-  test("imports parentRun metadata even when its parent is absent", async () => {
-    const sourceParent = {
-      workflowKey: "missing-parent" as never,
-      runRef: "missing-run" as never,
-      phase: "finalStep" as const,
-      loopIndex: 2,
-    };
-    const bundleManifestPath = path.join(bundle, "manifest.json");
-    const bundleManifest = JSON.parse(
-      await fs.readFile(bundleManifestPath, "utf8")
-    );
-    bundleManifest.parentRun = sourceParent;
-    await fs.writeFile(bundleManifestPath, JSON.stringify(bundleManifest));
-    const result = await importer.importRun({
-      workspaceRoot: workspace,
-      bundleDir: bundle,
-    });
-    assert.strictEqual(result.status, "imported");
-    if (result.status !== "imported") return;
-    const importedManifest = await new TimelineRecorder().readManifest(
-      WorkflowPaths.manifestPath(
-        workspace,
-        result.workflowKey as never,
-        result.runRef as never
-      )
-    );
-    assert.deepStrictEqual(importedManifest.parentRun, sourceParent);
   });
 
   test("rebuilds history-only step runtime from the latest attempts", async () => {
@@ -794,11 +768,10 @@ suite("RunBundleImporter", () => {
     assert.ok(runFile._runtime.importedFrom);
     assert.strictEqual(
       (
-        await RunContinuationService.validateContinuationTarget(
-          workspace,
-          result.workflowKey,
-          result.runRef
-        )
+        await RunContinuationService.validateContinuationTarget(workspace, {
+          workflowKey: result.workflowKey,
+          runRef: result.runRef,
+        })
       ).allowInterruptedRun,
       false
     );
@@ -1030,11 +1003,10 @@ suite("RunBundleImporter", () => {
       /Base commit .* unavailable/
     );
     await assert.rejects(
-      RunContinuationService.validateContinuationTarget(
-        workspace,
-        result.workflowKey,
-        result.runRef
-      ),
+      RunContinuationService.validateContinuationTarget(workspace, {
+        workflowKey: result.workflowKey,
+        runRef: result.runRef,
+      }),
       /This run was imported view-only:.*Base commit .* unavailable/
     );
   });
@@ -1047,11 +1019,10 @@ suite("RunBundleImporter", () => {
     assert.strictEqual(result.status, "imported");
     if (result.status !== "imported") return;
     await assert.rejects(
-      RunContinuationService.validateContinuationTarget(
-        workspace,
-        result.workflowKey,
-        result.runRef
-      ),
+      RunContinuationService.validateContinuationTarget(workspace, {
+        workflowKey: result.workflowKey,
+        runRef: result.runRef,
+      }),
       /This run was imported view-only: this bundle contains history only/
     );
   });

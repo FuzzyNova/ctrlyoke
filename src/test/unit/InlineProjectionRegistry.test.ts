@@ -45,4 +45,58 @@ suite("InlineProjectionRegistry frame removal", () => {
       assert.strictEqual(registry.hasFrames("client"), false);
     });
   }
+  test("restores only the stack snapshotted before a rebind", () => {
+    const base = { kind: "draft", workflowKey: "wf" } as any;
+    let address: WorkflowViewAddress | null = base;
+    const registry = new InlineProjectionRegistry({
+      getViewAddress: () => address,
+      setViewAddress: (_, value) => {
+        address = value;
+      },
+      getViewedWorkflowId: () => null,
+    });
+    const frame = {
+      base,
+      inlinePath: ["s1"],
+      committed: true,
+      session: {} as InlineProjectionFrame["session"],
+    } as InlineProjectionFrame;
+    registry.push("client", frame);
+    const snapshot = registry.snapshot("client");
+    address = base;
+    registry.frames("client"); // rebind discards the temporarily stale stack
+    registry.restoreAfterRebind("client", snapshot);
+    assert.strictEqual(registry.top("client"), frame);
+    const closed = registry.snapshot("client");
+    address = base;
+    registry.frames("client");
+    registry.popTo("client", 0); // another message closes it during the await
+    registry.restoreAfterRebind("client", closed);
+    assert.strictEqual(registry.hasFrames("client"), false);
+    registry.push("client", frame);
+    const replaced = registry.snapshot("client");
+    registry.reinstall("client", [{ ...frame, inlinePath: ["s2"] }]);
+    address = base;
+    registry.restoreAfterRebind("client", replaced);
+    assert.deepStrictEqual(address, base);
+  });
+
+  test("drops the client's revision when it disconnects", () => {
+    const base = { kind: "draft", workflowKey: "wf" } as any;
+    let address: WorkflowViewAddress | null = base;
+    const registry = new InlineProjectionRegistry({
+      getViewAddress: () => address,
+      setViewAddress: (_, value) => {
+        address = value;
+      },
+      getViewedWorkflowId: () => null,
+    });
+    registry.clear("client");
+    registry.dropClient("client");
+    expectRevision(registry, "client");
+  });
 });
+
+function expectRevision(registry: InlineProjectionRegistry, clientId: string) {
+  assert.strictEqual(registry.snapshot(clientId).revision, 0);
+}

@@ -1,4 +1,5 @@
 import { isRecord } from "../../../../utils/JsonTypeGuards";
+import { readRunTreeChildManifests } from "./RunTreeManifests";
 import * as fs from "fs/promises";
 import type { Dirent } from "fs";
 import * as path from "path";
@@ -436,6 +437,45 @@ function contributionFromManifest(
       )
     ) as Partial<Record<HarnessId, LifetimeHarnessContribution>>,
   });
+}
+
+/**
+ * A run's contribution including its child run tree (Q5: children fold into
+ * the root run). Tokens and attempts are summed over every child manifest.
+ * Duration, outcome and step count stay the root's: a child runs inside its
+ * parent step's wall clock, and its steps are not the parent's steps.
+ * `updatedAt` is the latest of the root and every child manifest, so a child
+ * that is still writing usage moves the run's change stamp. A run without a
+ * `children/` directory yields exactly `contributionFromManifest`.
+ */
+async function contributionFromRunTree(
+  workspaceRoot: string,
+  workflowKey: WorkflowKey,
+  runRef: RunRef,
+  manifest: WorkflowRunManifest
+): Promise<LifetimeRunContribution> {
+  const root = contributionFromManifest(workflowKey, runRef, manifest);
+  const byHarness: Partial<Record<HarnessId, LifetimeHarnessContribution>> = {};
+  addByHarness(byHarness, root.byHarness, 1);
+  let updatedAt = root.updatedAt;
+  let foldedChildren = false;
+  for await (const childManifest of readRunTreeChildManifests(
+    workspaceRoot,
+    workflowKey,
+    runRef
+  )) {
+    const contribution = contributionFromManifest(
+      workflowKey,
+      runRef,
+      childManifest
+    );
+    addByHarness(byHarness, contribution.byHarness, 1);
+    updatedAt = Math.max(updatedAt, contribution.updatedAt);
+    foldedChildren = true;
+  }
+  return foldedChildren
+    ? normalizeContribution({ ...root, updatedAt, byHarness })
+    : root;
 }
 
 function toLifetimeHarnessContribution(
@@ -1014,7 +1054,12 @@ export class LifetimeUsageStore {
         );
         const manifest = JSON.parse(raw) as WorkflowRunManifest;
         contributions.push(
-          contributionFromManifest(workflowKey, runRef, manifest)
+          await contributionFromRunTree(
+            this.workspaceRoot,
+            workflowKey,
+            runRef,
+            manifest
+          )
         );
       } catch {
         skippedRunCount++;
@@ -1156,4 +1201,4 @@ export class LifetimeUsageStore {
   }
 }
 
-export { contributionFromManifest };
+export { contributionFromManifest, contributionFromRunTree };

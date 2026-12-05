@@ -36,6 +36,7 @@ import {
 } from "../../utils/promptUndo";
 import type { OutputExecutionTarget } from "@root/types/OutputHistoryTypes";
 import type { RunRef, WorkflowKey } from "@root/types/CtrlYokeTypes";
+import type { ChildRunPath } from "@root/types/SubWorkflowTypes";
 import { useWorkflowStore } from "@store/workflowStore";
 import { useUiStore } from "@store/uiStore";
 import { sendMessage } from "@messaging/sendMessage";
@@ -52,6 +53,8 @@ export interface UndoChangesDialogProps {
   target: OutputExecutionTarget;
   workflowKey: WorkflowKey;
   runRef: RunRef;
+  /** The sub-workflow child attempt under `runRef` these changes belong to. */
+  child?: ChildRunPath;
   /** Legacy display-only input; never sent to the extension host. */
   workspacePath?: string;
   input?: UndoDialogInput;
@@ -155,6 +158,7 @@ export const UndoChangesDialog: React.FC<UndoChangesDialogProps> = ({
   target,
   workflowKey,
   runRef,
+  child,
   input,
   redoInstructions,
   requestId,
@@ -302,6 +306,8 @@ export const UndoChangesDialog: React.FC<UndoChangesDialogProps> = ({
     }
   }
 
+  const childField = child ? { child } : {};
+
   function handleConfirm() {
     if (blockedReason) return;
     if (isWorkflowMode) {
@@ -316,7 +322,7 @@ export const UndoChangesDialog: React.FC<UndoChangesDialogProps> = ({
         activeDirection === UNDO_REDO_DIRECTIONS.REDO
           ? MESSAGE_TYPES.REDO_WORKFLOW_CHANGES
           : MESSAGE_TYPES.UNDO_WORKFLOW_CHANGES,
-        { data: { requestId, workflowKey, runRef, entries } }
+        { data: { requestId, workflowKey, runRef, ...childField, entries } }
       );
     } else if (activeDirection === UNDO_REDO_DIRECTIONS.REDO) {
       const selectedInstructions = model.redoRows
@@ -330,6 +336,7 @@ export const UndoChangesDialog: React.FC<UndoChangesDialogProps> = ({
           target,
           workflowKey,
           runRef,
+          ...childField,
           files: selectedInstructions,
         },
       });
@@ -345,6 +352,7 @@ export const UndoChangesDialog: React.FC<UndoChangesDialogProps> = ({
           target,
           workflowKey,
           runRef,
+          ...childField,
           files: instructions,
         },
       });

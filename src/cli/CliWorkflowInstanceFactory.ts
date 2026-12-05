@@ -9,6 +9,8 @@ import type { UserFeedbackSink } from "../core/UserFeedbackSink";
 import type { HarnessId, RunnerHostIdentity } from "../types/CtrlYokeTypes";
 import type { HarnessIntegration } from "../core/HarnessIntegration";
 import { mergeCliVarsIntoWorkflow } from "./CliVarOverrides";
+import { RunTreeLockHosts } from "../core/orchestration/RunTreeLockHost";
+import { Log } from "../utils/Log";
 import type {
   SubWorkflowHost,
   SubWorkflowInstanceOptions,
@@ -36,6 +38,26 @@ export interface CliWorkflowInstanceDependencies {
    * never refreshes providers). Child instances get the same reader.
    */
   readHarnessQuota?: WorkflowInstanceExecutionOptions["readHarnessQuota"];
+}
+
+/**
+ * The CLI process's run tree locks (design §7.2), shared by the top-level
+ * instance and every child it launches. A CLI process executes one root at a
+ * time, and that root's own lock already refuses a direct child continue
+ * while it runs, so no resident check is needed here.
+ */
+export const cliRunTreeLockHosts = new RunTreeLockHosts();
+
+/**
+ * Release the run tree locks a command left behind (its timers too), when
+ * it finishes or is interrupted. Idempotent; the hosts stay usable.
+ */
+export async function disposeCliRunTreeLockHosts(): Promise<void> {
+  await cliRunTreeLockHosts
+    .dispose()
+    .catch((error: unknown) =>
+      Log.warn("[CLI] failed to release the run tree locks:", error)
+    );
 }
 
 export function createCliWorkflowInstance(
@@ -76,6 +98,7 @@ export function createCliWorkflowInstance(
     workflowSessionIdFromOverride,
     undefined,
     {
+      runTreeLockHosts: cliRunTreeLockHosts,
       ...executionOptions,
       readHarnessQuota: executionOptions.readHarnessQuota ?? readHarnessQuota,
     }

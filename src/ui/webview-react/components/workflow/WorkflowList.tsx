@@ -48,12 +48,11 @@ import type { WorkflowContextMenuTarget } from "@hooks/useWorkflowContextMenu";
 import { Icon } from "../shared/Icon";
 import {
   WORKFLOW_LIST_SECTIONS,
+  DESCENDANT_ATTENTION_LABELS,
+  EXECUTION_STATES,
   type WorkflowListSection,
 } from "@root/types/DashboardConstants";
 import { useUiStore } from "../../store/uiStore";
-import { bubbledChildState } from "@root/utils/RecentWorkflowTree";
-import { isSubWorkflowLineage } from "@utils/subWorkflowDisplay";
-import type { WorkflowKey } from "@root/types/CtrlYokeTypes";
 
 /**
  * One row of the unified workflow dropdown list: either a lineage executing
@@ -119,8 +118,6 @@ interface WorkflowListProps {
   ) => void;
   onNewWorkflow?: () => void;
   onClose?: () => void;
-  /** Direct child lineages per parent (`buildRecentWorkflowTree`); parents get a disclosure. */
-  childrenOf?: ReadonlyMap<WorkflowKey, readonly RecentWorkflow[]>;
   searchValue?: string;
   onSearchChange?: (value: string) => void;
   filtersOpen?: boolean;
@@ -155,8 +152,6 @@ interface RecentWorkflowRowProps {
   ) => void;
   /** Row sits in the Scheduled section: its metadata shows the next run instead of the last activity. */
   scheduled?: boolean;
-  /** Nesting level under a parent row; 0 for a top-level row. */
-  depth?: number;
 }
 
 /**
@@ -206,122 +201,6 @@ const PinnedSectionHeader: React.FC<PinnedSectionHeaderProps> = ({
   );
 };
 
-/** Width/indent of a row nested under a parent; the usable-width lock is measured on top-level rows only. */
-function nestedRowStyle(depth: number): React.CSSProperties | undefined {
-  if (depth <= 0) return undefined;
-  const indent = `${depth}rem`;
-  const width = `calc(var(--workflow-row-usable-width, 100%) - ${indent})`;
-  return { marginLeft: indent, width, maxWidth: width };
-}
-
-interface ChildLineageDisclosureProps extends Omit<
-  RecentWorkflowRowProps,
-  "workflow" | "scheduled" | "depth"
-> {
-  workflowKey: WorkflowKey;
-  workflowName: string;
-  childrenOf: ReadonlyMap<WorkflowKey, readonly RecentWorkflow[]>;
-  depth: number;
-  /** Start expanded (an active search must show the match it found). */
-  defaultExpanded?: boolean;
-}
-
-/**
- * The nested list of a parent row's child lineages, live ones first. Its
- * header is always visible beneath the row and carries the most urgent state
- * among all descendants, so a child that needs attention is findable without
- * opening the parent. Each child is a normal row (it navigates to that
- * lineage) and may have a disclosure of its own.
- */
-const ChildLineageDisclosure: React.FC<ChildLineageDisclosureProps> = ({
-  workflowKey,
-  workflowName,
-  childrenOf,
-  depth,
-  defaultExpanded = false,
-  ...rowProps
-}) => {
-  const [expandedByUser, setExpandedByUser] = React.useState<
-    boolean | undefined
-  >(undefined);
-  const listId = React.useId();
-  const children = childrenOf.get(workflowKey);
-  const { hasActiveTerminal } = rowProps;
-  if (!children || children.length === 0) return null;
-
-  const expanded = expandedByUser ?? defaultExpanded;
-  const bubbled = bubbledChildState(
-    childrenOf,
-    workflowKey,
-    hasActiveTerminal ?? (() => false)
-  );
-  const count = `${children.length} sub-workflow${children.length === 1 ? "" : "s"}`;
-  const attention = bubbled
-    ? bubbled.waitingOnTerminal
-      ? `waiting on a terminal in ${bubbled.source.workflowName}`
-      : `${bubbled.state}: ${bubbled.source.workflowName}`
-    : undefined;
-
-  return (
-    <div role="listitem" className="workflow-child-disclosure">
-      <button
-        type="button"
-        aria-expanded={expanded}
-        aria-controls={listId}
-        aria-label={`${count} of ${workflowName}${attention ? `, ${attention}` : ""}`}
-        title={expanded ? `Hide ${count}` : `Show ${count}`}
-        onClick={() => setExpandedByUser(!expanded)}
-        style={nestedRowStyle(depth + 1)}
-        className="cy-dropdown-row flex items-center gap-1.5 px-3 py-0.5 text-left text-xs text-description-fg hover:bg-list-hover-bg hover:text-list-hover-fg"
-      >
-        <Icon name={expanded ? "chevron-down" : "chevron-right"} />
-        <span className="min-w-0 truncate">{count}</span>
-        {bubbled && (
-          <>
-            <ExecutionStateBadge
-              state={bubbled.state}
-              labelOverride={`child ${bubbled.state}`}
-              titleOverride={attention}
-              className="shrink-0"
-            />
-            {bubbled.waitingOnTerminal && (
-              <Icon
-                name="terminal"
-                title="A sub-workflow is waiting on a terminal"
-              />
-            )}
-          </>
-        )}
-      </button>
-      {expanded && (
-        <div
-          id={listId}
-          role="list"
-          aria-label={`Sub-workflows of ${workflowName}`}
-        >
-          {children.map((child) => (
-            <React.Fragment key={child.address.workflowKey}>
-              <RecentWorkflowRow
-                {...rowProps}
-                workflow={child}
-                depth={depth + 1}
-              />
-              <ChildLineageDisclosure
-                {...rowProps}
-                workflowKey={child.address.workflowKey}
-                workflowName={child.workflowName}
-                childrenOf={childrenOf}
-                depth={depth + 1}
-                defaultExpanded={defaultExpanded}
-              />
-            </React.Fragment>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-};
-
 const RecentWorkflowRow: React.FC<RecentWorkflowRowProps> = ({
   workflow,
   currentAddress,
@@ -334,7 +213,6 @@ const RecentWorkflowRow: React.FC<RecentWorkflowRowProps> = ({
   onDrillIntoRuns,
   onOpenContextMenu,
   scheduled = false,
-  depth = 0,
 }) => {
   const isCurrent = areWorkflowAddressesEqual(workflow.address, currentAddress);
   const hostTimeZone = useUiStore((s) => s.hostTimeZone);
@@ -345,10 +223,8 @@ const RecentWorkflowRow: React.FC<RecentWorkflowRowProps> = ({
     ? (upcomingScheduleRunLabel(workflow, Date.now(), hostTimeZone) ??
       WORKFLOW_SCHEDULE_LABELS.pausedNextRun)
     : formatRelativeTimeVerbose(workflow.lastModifiedAt || workflow.startedAt);
-  const stepLabel = workflow.parentLineage?.stepLabel;
   const accessibleName = composeRowAccessibleName([
     workflow.workflowName,
-    stepLabel && `sub-workflow of ${stepLabel}`,
     workflow.executionState,
     showStepCount &&
       `${workflow.totalSteps} step${workflow.totalSteps === 1 ? "" : "s"}`,
@@ -402,8 +278,6 @@ const RecentWorkflowRow: React.FC<RecentWorkflowRowProps> = ({
       role="listitem"
       aria-label={accessibleName}
       title={workflow.address.workflowKey}
-      data-nested={depth > 0 ? "" : undefined}
-      style={nestedRowStyle(depth)}
       className={`workflow-menu-item ${WORKFLOW_ROW_CONTAINER_CLASS} group text-left text-sm transition-colors ${
         isCurrent
           ? "bg-list-active-bg text-list-active-fg font-semibold cy-dropdown-row-selected"
@@ -424,11 +298,6 @@ const RecentWorkflowRow: React.FC<RecentWorkflowRowProps> = ({
         }
         label={
           <span className="workflow-menu-item-name">
-            {depth > 0 && stepLabel && (
-              <span className="font-normal text-description-fg">
-                {stepLabel} ·{" "}
-              </span>
-            )}
             {workflow.workflowName}
           </span>
         }
@@ -523,8 +392,7 @@ const RecentWorkflowRow: React.FC<RecentWorkflowRowProps> = ({
               }
             />
           )}
-          {/* A sub-workflow lineage goes with its parent, never alone. */}
-          {onRemove && !isSubWorkflowLineage(workflow) && (
+          {onRemove && (
             <RowActionButton
               icon="trash"
               title="Remove from history"
@@ -590,7 +458,6 @@ export const WorkflowList = React.forwardRef<
     onOpenContextMenu,
     onNewWorkflow,
     onClose,
-    childrenOf,
     searchValue = "",
     onSearchChange,
     filtersOpen = false,
@@ -670,27 +537,6 @@ export const WorkflowList = React.forwardRef<
       !expanded ? "shrink-0" : hasRecentRows ? pinnedCapClass : "flex-1 min-h-0"
     }`;
   const estimatedRowHeight = WORKFLOW_DROPDOWN_ROW_HEIGHT_ESTIMATE;
-  // A search must show the child it matched, so it opens every disclosure.
-  const renderChildLineages = (workflowKey: WorkflowKey, name: string) =>
-    childrenOf?.has(workflowKey) ? (
-      <ChildLineageDisclosure
-        workflowKey={workflowKey}
-        workflowName={name}
-        childrenOf={childrenOf}
-        depth={0}
-        defaultExpanded={isFiltering}
-        currentAddress={currentAddress}
-        hasActiveTerminal={recentHasActiveTerminal}
-        tier={tier}
-        onSelect={onSelectRecent}
-        onToggleFavorite={onToggleFavorite}
-        onEditSchedule={onEditSchedule}
-        onRemove={onRemove}
-        onDrillIntoRuns={onDrillIntoRuns}
-        onOpenContextMenu={onOpenContextMenu}
-      />
-    ) : null;
-
   return (
     <div className={`recent-workflows flex flex-col h-full ${className}`}>
       {/* Header — owns search/filter/close for both regions below */}
@@ -751,6 +597,27 @@ export const WorkflowList = React.forwardRef<
                   <>
                     <RunningWorkflowItem
                       workflow={row.workflow}
+                      attentionBadge={
+                        row.workflow.descendantAttention &&
+                        row.workflow.executionState !== EXECUTION_STATES.ERROR
+                          ? (() => {
+                              const attention =
+                                row.workflow.descendantAttention;
+                              const label = attention.awaitingInput
+                                ? DESCENDANT_ATTENTION_LABELS.awaitingInput
+                                : attention.state === EXECUTION_STATES.PAUSED
+                                  ? DESCENDANT_ATTENTION_LABELS.paused
+                                  : DESCENDANT_ATTENTION_LABELS.failed;
+                              return (
+                                <Icon
+                                  name="warning"
+                                  title={label}
+                                  aria-label={label}
+                                />
+                              );
+                            })()
+                          : undefined
+                      }
                       isCurrent={row.workflow.id === activeWorkflowId}
                       hasActiveTerminal={runningHasActiveTerminal(
                         row.workflow.id
@@ -771,11 +638,6 @@ export const WorkflowList = React.forwardRef<
                       onResume={() => onResumeRunning(row.workflow)}
                       onStop={() => onStopRunning(row.workflow)}
                     />
-                    {row.workflow.workflowKey &&
-                      renderChildLineages(
-                        row.workflow.workflowKey,
-                        row.lineage?.workflowName ?? row.workflow.workflowName
-                      )}
                   </>
                 )}
               />
@@ -833,10 +695,6 @@ export const WorkflowList = React.forwardRef<
                       onOpenContextMenu={onOpenContextMenu}
                       scheduled
                     />
-                    {renderChildLineages(
-                      workflow.address.workflowKey,
-                      workflow.workflowName
-                    )}
                   </>
                 )}
               />
@@ -886,10 +744,6 @@ export const WorkflowList = React.forwardRef<
                   onDrillIntoRuns={onDrillIntoRuns}
                   onOpenContextMenu={onOpenContextMenu}
                 />
-                {renderChildLineages(
-                  row.workflow.address.workflowKey,
-                  row.workflow.workflowName
-                )}
               </>
             )}
           />

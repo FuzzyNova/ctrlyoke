@@ -1,6 +1,7 @@
 import { getStepOutputText } from "../../utils/StepOutputText";
 import { StepOutputTextMode } from "../../types/DashboardConstants";
 import * as assert from "assert";
+import { Log } from "../../utils/Log";
 import * as fs from "fs/promises";
 import * as os from "os";
 import * as path from "path";
@@ -23,6 +24,7 @@ import { clearRunSummaryCache } from "../../core/orchestration/RunSummaryCache";
 import {
   EXECUTION_PHASES,
   EXECUTION_STATES,
+  type ExecutionState,
   CLI_EVENT_TYPES,
   FINAL_STEP_PHASES,
   GUARDRAIL_STOP_CODES,
@@ -49,6 +51,7 @@ import type {
 } from "../../types/OutputHistoryTypes";
 import type { CliEvent } from "../../types/CliOutputTypes";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
+import { writeChildRunFixture } from "../helpers/childRunTree";
 import type {
   RunRef,
   WorkflowKey,
@@ -170,15 +173,9 @@ suite("OutputHistoryManager timeline-backed storage", () => {
     await fs.rm(tempWorkspace, { recursive: true, force: true });
   });
 
-  test("resolves the exact parent run and refreshes cached availability", async () => {
+  test("a run summary carries no parent or ancestry, even for an older manifest that names a parent", async () => {
     const parent = await initTestRun(manager, tempWorkspace, "Parent workflow");
     const child = await initTestRun(manager, tempWorkspace, "Child workflow");
-    const parentRun = {
-      workflowKey: parent.workflowKey,
-      runRef: parent.runRef,
-      phase: FINAL_STEP_PHASES.QUEUE,
-      stepId: "step-id",
-    };
     const manifestPath = WorkflowPaths.manifestPath(
       tempWorkspace,
       child.workflowKey,
@@ -187,88 +184,22 @@ suite("OutputHistoryManager timeline-backed storage", () => {
     const manifest = JSON.parse(await fs.readFile(manifestPath, "utf8"));
     await fs.writeFile(
       manifestPath,
-      JSON.stringify({ ...manifest, parentRun })
+      JSON.stringify({
+        ...manifest,
+        parentRun: {
+          workflowKey: parent.workflowKey,
+          runRef: parent.runRef,
+          phase: FINAL_STEP_PHASES.QUEUE,
+          stepId: "step-id",
+        },
+      })
     );
 
-    assert.strictEqual(
-      (await manager.getRunSummaries(child.workflowKey))[0].parentRunName,
-      "Parent workflow"
-    );
-    await fs.rm(
-      WorkflowPaths.runDir(tempWorkspace, parent.workflowKey, parent.runRef),
-      { recursive: true }
-    );
-    assert.strictEqual(
-      (await manager.getRunSummaries(child.workflowKey))[0].parentRunName,
-      undefined
-    );
-    await fs.rm(WorkflowPaths.lineageDir(tempWorkspace, parent.workflowKey), {
-      recursive: true,
-    });
-    assert.strictEqual(
-      (await manager.getRunSummaries(child.workflowKey))[0].parentRunName,
-      undefined
-    );
-    const root = await initTestRun(manager, tempWorkspace, "Root workflow");
-    const rootSummary = (await manager.getRunSummaries(root.workflowKey))[0];
-    assert.strictEqual("parentRunName" in rootSummary, false);
-    assert.strictEqual("ancestorRuns" in rootSummary, false);
-  });
-
-  test("lists a nested child run's ancestors root first, stopping at a gone run", async () => {
-    const root = await initTestRun(manager, tempWorkspace, "Root workflow");
-    const middle = await initTestRun(manager, tempWorkspace, "Middle workflow");
-    const leaf = await initTestRun(manager, tempWorkspace, "Leaf workflow");
-    const linkTo = async (
-      child: { workflowKey: WorkflowKey; runRef: RunRef },
-      parent: { workflowKey: WorkflowKey; runRef: RunRef }
-    ) => {
-      const manifestPath = WorkflowPaths.manifestPath(
-        tempWorkspace,
-        child.workflowKey,
-        child.runRef
-      );
-      const manifest = JSON.parse(await fs.readFile(manifestPath, "utf8"));
-      await fs.writeFile(
-        manifestPath,
-        JSON.stringify({
-          ...manifest,
-          parentRun: {
-            workflowKey: parent.workflowKey,
-            runRef: parent.runRef,
-            phase: FINAL_STEP_PHASES.QUEUE,
-            stepId: "p1",
-          },
-        })
-      );
-    };
-    await linkTo(middle, root);
-    await linkTo(leaf, middle);
-
-    const summary = (await manager.getRunSummaries(leaf.workflowKey))[0];
-    assert.strictEqual(summary.parentRunName, "Middle workflow");
-    assert.deepStrictEqual(
-      summary.ancestorRuns?.map((run) => [
-        run.workflowKey,
-        run.runRef,
-        run.workflowName,
-      ]),
-      [
-        [root.workflowKey, root.runRef, "Root workflow"],
-        [middle.workflowKey, middle.runRef, "Middle workflow"],
-      ]
-    );
-
-    await fs.rm(
-      WorkflowPaths.runDir(tempWorkspace, root.workflowKey, root.runRef),
-      { recursive: true }
-    );
-    assert.deepStrictEqual(
-      (await manager.getRunSummaries(leaf.workflowKey))[0].ancestorRuns?.map(
-        (run) => run.workflowName
-      ),
-      ["Middle workflow"]
-    );
+    const summary = (await manager.getRunSummaries(child.workflowKey))[0];
+    assert.strictEqual(summary.runRef, child.runRef);
+    assert.strictEqual("parentRun" in summary, false);
+    assert.strictEqual("parentRunName" in summary, false);
+    assert.strictEqual("ancestorRuns" in summary, false);
   });
 
   test("strips wire-only scriptOutput before persisting the CLI aggregate", async () => {
@@ -615,7 +546,7 @@ suite("OutputHistoryManager timeline-backed storage", () => {
       "utf8"
     );
 
-    await manager.recoverInterruptedRun(workflowKey, runRef, 1);
+    await manager.recoverInterruptedRunAt({ workflowKey, runRef }, 1);
     const repaired = JSON.parse(
       await fs.readFile(
         WorkflowPaths.runFilePath(tempWorkspace, workflowKey, runRef),
@@ -625,7 +556,7 @@ suite("OutputHistoryManager timeline-backed storage", () => {
     assert.strictEqual(repaired._runtime?.tokenTotals?.total, 15);
     assert.strictEqual(repaired._runtime?.tokenTotals?.isFinal, true);
 
-    await manager.recoverInterruptedRun(workflowKey, runRef, 1);
+    await manager.recoverInterruptedRunAt({ workflowKey, runRef }, 1);
     const manifest = await recorder.readManifest(filePath);
     assert.strictEqual(manifest.tokenTotals?.total, 15);
   });
@@ -1599,7 +1530,7 @@ suite("OutputHistoryManager timeline-backed storage", () => {
       }
     );
 
-    await manager.recoverInterruptedRun(workflowKey, runRef, 3);
+    await manager.recoverInterruptedRunAt({ workflowKey, runRef }, 3);
 
     const manifest = await recorder.readManifest(filePath);
     assert.strictEqual(manifest.executionState, EXECUTION_STATES.STOPPED);
@@ -1611,6 +1542,107 @@ suite("OutputHistoryManager timeline-backed storage", () => {
     );
     assert.ok(output?.kind === OUTPUT_HISTORY_KINDS.CLI);
     assert.strictEqual(output.cliOutput.isStreaming, false);
+  });
+
+  test("finalizes an interrupted child run in the tree by address", async () => {
+    const { filePath, workflowKey, runRef } = await initTestRun(
+      manager,
+      tempWorkspace,
+      "wf-child-interrupted"
+    );
+    const child = [{ segment: "step-a", attempt: 1 }] as const;
+    const childDir = WorkflowPaths.childRunDir(
+      tempWorkspace,
+      workflowKey,
+      runRef,
+      child
+    );
+    await recorder.initializeRunAt(
+      childDir,
+      workflowKey,
+      1,
+      Date.now(),
+      EXECUTION_STATES.RUNNING
+    );
+    const childManifest = WorkflowPaths.childManifestPath(
+      tempWorkspace,
+      workflowKey,
+      runRef,
+      child
+    );
+
+    await manager.recoverInterruptedRunAt({ workflowKey, runRef, child }, 2);
+
+    const recovered = await recorder.readManifest(childManifest);
+    assert.strictEqual(recovered.executionState, EXECUTION_STATES.STOPPED);
+    assert.strictEqual(recovered.stepCount, 2);
+    // The root run's own manifest is untouched.
+    const root = await recorder.readManifest(filePath);
+    assert.notStrictEqual(root.stepCount, 2);
+  });
+
+  test("startup recovery of a child with no run.json skips the token-total repair quietly", async () => {
+    const { workflowKey, runRef } = await initTestRun(
+      manager,
+      tempWorkspace,
+      "wf-child-no-state"
+    );
+    const child = [{ segment: "step-a", attempt: 1 }] as const;
+    await recorder.initializeRunAt(
+      WorkflowPaths.childRunDir(tempWorkspace, workflowKey, runRef, child),
+      workflowKey,
+      1,
+      Date.now(),
+      EXECUTION_STATES.RUNNING
+    );
+    const childManifest = WorkflowPaths.childManifestPath(
+      tempWorkspace,
+      workflowKey,
+      runRef,
+      child
+    );
+    await manager.startStreamingExecutionOutput(
+      childManifest,
+      { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+      {
+        elapsed: 0,
+        isStreaming: false,
+        timestampMs: 100,
+        structured: {
+          events: [],
+          metadata: { harness: HARNESS_IDS.CLAUDE_CLI },
+        },
+        tokens: { prompt: 10, completion: 5, total: 15 },
+      }
+    );
+    const warnings: string[] = [];
+    const warn = Log.warn;
+    Log.warn = (...args) => {
+      warnings.push(args.map(String).join(" "));
+    };
+    try {
+      await manager.recoverInterruptedRunAt({ workflowKey, runRef, child }, 1);
+    } finally {
+      Log.warn = warn;
+    }
+    // The child has no `run.json`: nothing to repair, and no lock taken on a
+    // state file that is not there.
+    assert.deepStrictEqual(warnings, []);
+    assert.strictEqual(
+      (await recorder.readManifest(childManifest)).executionState,
+      EXECUTION_STATES.STOPPED
+    );
+    const childDir = WorkflowPaths.childRunDir(
+      tempWorkspace,
+      workflowKey,
+      runRef,
+      child
+    );
+    assert.ok(
+      !(await fs.readdir(childDir)).includes(
+        `${WorkflowPaths.CHILD_RUN_STATE_FILE_NAME}.lock`
+      )
+    );
   });
 
   test("finalizes the exact interrupted run when a newer run exists", async () => {
@@ -1627,7 +1659,7 @@ suite("OutputHistoryManager timeline-backed storage", () => {
       Date.now() + 100_000
     );
 
-    await manager.recoverInterruptedRun(workflowKey, runRef, 2);
+    await manager.recoverInterruptedRunAt({ workflowKey, runRef }, 2);
 
     const interrupted = await recorder.readManifest(filePath);
     const newer = await recorder.readManifest(
@@ -1653,7 +1685,7 @@ suite("OutputHistoryManager timeline-backed storage", () => {
         executionState,
       }));
 
-      await manager.recoverInterruptedRun(workflowKey, runRef, 1);
+      await manager.recoverInterruptedRunAt({ workflowKey, runRef }, 1);
 
       const manifest = await recorder.readManifest(filePath);
       assert.strictEqual(manifest.executionState, EXECUTION_STATES.STOPPED);
@@ -2071,6 +2103,132 @@ suite("OutputHistoryManager timeline-backed storage", () => {
       !(await manager.getRunsForWorkflow(workflowKey)).includes(oldest),
       "the oldest complete run should be retained only until pruning runs"
     );
+  });
+
+  test("retention keeps a run with a paused descendant and prunes one whose children are completed", async () => {
+    const workflowKey = (
+      await new WorkflowLineageRepository().createLineage(
+        tempWorkspace,
+        "wf-prune-descendant",
+        "wf-prune-descendant"
+      )
+    ).workflowKey;
+    const pausedParent = await initAdditionalRun(
+      recorder,
+      tempWorkspace,
+      workflowKey,
+      1,
+      1_000
+    );
+    const settledParent = await initAdditionalRun(
+      recorder,
+      tempWorkspace,
+      workflowKey,
+      2,
+      2_000
+    );
+    const newest = await initAdditionalRun(
+      recorder,
+      tempWorkspace,
+      workflowKey,
+      3,
+      3_000
+    );
+    const childState = async (
+      runRef: RunRef,
+      segment: string,
+      state: ExecutionState
+    ) =>
+      writeChildRunFixture({
+        stateRoot: tempWorkspace,
+        workflowKey,
+        runRef,
+        child: [{ segment, attempt: 1 }],
+        state,
+        runFileOnly: true,
+        stateOnly: true,
+      });
+    await childState(pausedParent, "step-a", EXECUTION_STATES.COMPLETED);
+    await childState(pausedParent, "step-b", EXECUTION_STATES.PAUSED);
+    await childState(settledParent, "step-a", EXECUTION_STATES.COMPLETED);
+
+    await manager.pruneOldRuns(workflowKey, 1);
+
+    assert.deepStrictEqual(
+      new Set(await manager.getRunsForWorkflow(workflowKey)),
+      new Set([newest, pausedParent])
+    );
+  });
+
+  test("retention prunes a settled tree whole and keeps a run whose grandchild is paused", async () => {
+    const workflowKey = (
+      await new WorkflowLineageRepository().createLineage(
+        tempWorkspace,
+        "wf-prune-tree",
+        "wf-prune-tree"
+      )
+    ).workflowKey;
+    const settledParent = await initAdditionalRun(
+      recorder,
+      tempWorkspace,
+      workflowKey,
+      1,
+      1_000
+    );
+    const deepPaused = await initAdditionalRun(
+      recorder,
+      tempWorkspace,
+      workflowKey,
+      2,
+      2_000
+    );
+    const newest = await initAdditionalRun(
+      recorder,
+      tempWorkspace,
+      workflowKey,
+      3,
+      3_000
+    );
+    const child = [{ segment: "step-a", attempt: 1 }];
+    const grandchild = [...child, { segment: "p0", attempt: 1 }];
+    const written = [];
+    for (const [runRef, path, state] of [
+      [settledParent, child, EXECUTION_STATES.COMPLETED],
+      [settledParent, grandchild, EXECUTION_STATES.COMPLETED],
+      [deepPaused, child, EXECUTION_STATES.COMPLETED],
+      [deepPaused, grandchild, EXECUTION_STATES.PAUSED],
+    ] as const) {
+      written.push(
+        await writeChildRunFixture({
+          stateRoot: tempWorkspace,
+          workflowKey,
+          runRef,
+          child: path,
+          state,
+          commands: ["retention tree"],
+          stateOnly: true,
+        })
+      );
+    }
+    const settledAnchors = [written[0], written[1]].map(
+      (file) =>
+        WorkflowPaths.childDefinitionAnchorLayout(file.runFilePath)?.anchorPath
+    );
+    assert.ok(settledAnchors.every(Boolean));
+
+    await manager.pruneOldRuns(workflowKey, 1);
+
+    assert.deepStrictEqual(
+      new Set(await manager.getRunsForWorkflow(workflowKey)),
+      new Set([newest, deepPaused])
+    );
+    for (const file of [written[0], written[1]]) {
+      await assert.rejects(() => fs.access(file.dir), /ENOENT/);
+    }
+    for (const anchor of settledAnchors) {
+      await assert.rejects(() => fs.access(anchor as string), /ENOENT/);
+    }
+    await fs.access(written[3].statePath);
   });
 
   test("finite retention skips an old in-flight source or append target instead of retargeting it", async () => {
@@ -2813,8 +2971,7 @@ suite("OutputHistoryManager timeline-backed storage", () => {
     // The MCP server appends from another process...
     const append = await RunContinuationService.appendStepsToRun(
       tempWorkspace,
-      historyInit.workflowKey,
-      historyInit.runRef,
+      { workflowKey: historyInit.workflowKey, runRef: historyInit.runRef },
       [{ prompt: "appended by MCP" }],
       1,
       100,
@@ -3476,6 +3633,106 @@ suite("OutputHistoryManager usage store feed", () => {
     assert.strictEqual(lifetime.wallClockDurationRunCount, 1);
     assert.strictEqual(lifetime.totalActiveExecutionMs, 1500);
     assert.ok(Object.keys(observed.runs).length > 0);
+  });
+
+  test("a child's finalize re-feeds its root once with the whole tree's totals, idempotently", async () => {
+    const { filePath, workflowKey, runRef } = await initTestRun(
+      manager,
+      tempWorkspace,
+      "wf-usage-tree",
+      { startedAt: 1000 }
+    );
+    const internals = manager as unknown as {
+      timelineRecorder: TimelineRecorder;
+      feedUsageStores: (historyFilePath: string) => void;
+      pendingObservedUsageFeed: Promise<void>;
+    };
+    const today = new Date();
+    const localDay = `${today.getFullYear()}-${String(
+      today.getMonth() + 1
+    ).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+    const totalsOf = (total: number) => {
+      const harness = {
+        input: total,
+        output: 0,
+        total,
+        coverage: "complete" as const,
+        reportedAttemptCount: 1,
+        attemptCount: 1,
+      };
+      return {
+        total,
+        coverage: "complete" as const,
+        reportedAttemptCount: 1,
+        attemptCount: 1,
+        isFinal: true,
+        byHarness: { [HARNESS_IDS.CLAUDE_CLI]: harness },
+        byLocalDay: { [localDay]: { [HARNESS_IDS.CLAUDE_CLI]: harness } },
+      };
+    };
+    await internals.timelineRecorder.updateManifest(filePath, (manifest) => ({
+      ...manifest,
+      completedAt: 2500,
+      lastUpdatedAt: Date.now(),
+      executionState: EXECUTION_STATES.COMPLETED,
+      stepCount: 1,
+      tokenTotals: totalsOf(5),
+    }));
+    const rootManifest =
+      await internals.timelineRecorder.readManifest(filePath);
+    const child = [{ segment: "step-1", attempt: 1 }];
+    const grandchild = [...child, { segment: "p1", attempt: 1 }];
+    const childManifestFile = WorkflowPaths.childManifestPath(
+      tempWorkspace,
+      workflowKey,
+      runRef,
+      child
+    );
+    const grandchildManifestFile = WorkflowPaths.childManifestPath(
+      tempWorkspace,
+      workflowKey,
+      runRef,
+      grandchild
+    );
+    for (const [file, total] of [
+      [childManifestFile, 8],
+      [grandchildManifestFile, 13],
+    ] as const) {
+      await fs.mkdir(path.dirname(file), { recursive: true });
+      await fs.writeFile(
+        file,
+        JSON.stringify({
+          ...rootManifest,
+          lastUpdatedAt: rootManifest.lastUpdatedAt + total,
+          tokenTotals: totalsOf(total),
+        })
+      );
+    }
+
+    const observedTotal = async () => {
+      const observed = await new ObservedHarnessUsageStore(
+        tempWorkspace
+      ).read();
+      const runs = Object.values(observed.runs);
+      assert.strictEqual(runs.length, 1, "one contribution, keyed by the root");
+      assert.strictEqual(runs[0].workflowKey, workflowKey);
+      assert.strictEqual(runs[0].runRef, runRef);
+      return runs[0].byLocalDay[localDay]?.[HARNESS_IDS.CLAUDE_CLI]?.total;
+    };
+
+    // The grandchild finalizing feeds the root, with all three manifests summed.
+    internals.feedUsageStores(grandchildManifestFile);
+    await internals.pendingObservedUsageFeed;
+    assert.strictEqual(await observedTotal(), 26);
+    // Re-feeding from any manifest in the tree changes nothing.
+    internals.feedUsageStores(childManifestFile);
+    internals.feedUsageStores(filePath);
+    await internals.pendingObservedUsageFeed;
+    assert.strictEqual(await observedTotal(), 26);
+    assert.strictEqual(
+      (await new LifetimeUsageStore(tempWorkspace).read()).totals.total,
+      26
+    );
   });
 
   test("requests one Copilot refresh after terminal recording without blocking on failure", async () => {

@@ -40,6 +40,7 @@ export interface HistoryShowOptions {
   cwd?: string;
   workflow: string;
   run?: string;
+  child?: string;
   step?: string;
   attempt?: string;
   kind?: string[];
@@ -58,6 +59,7 @@ export interface HistoryStepsOptions {
   cwd?: string;
   workflow: string;
   run?: string;
+  child?: string;
   json?: boolean;
   fullPrompts?: boolean;
 }
@@ -182,6 +184,7 @@ export function registerHistoryCommands(
     .description("Show a compact overview of a run's workflow steps")
     .requiredOption(CLI_WORKFLOW_OPTION_FLAGS, CLI_WORKFLOW_OPTION_DESCRIPTION)
     .option("--run <ref|runId>", "Target run (default: latest)")
+    .option("--child <selector>", "Read a child run (requires --run)")
     .option(
       "-d, --cwd <path>",
       "Working directory (default: current directory)"
@@ -206,6 +209,7 @@ export function registerHistoryCommands(
     .description("Print a run's recorded output")
     .requiredOption(CLI_WORKFLOW_OPTION_FLAGS, CLI_WORKFLOW_OPTION_DESCRIPTION)
     .option("--run <ref|runId>", "Target run (default: latest)")
+    .option("--child <selector>", "Read a child run (requires --run)")
     .option(
       "--step <selector>",
       "Select indices/ranges, final[:pass], running, or latest"

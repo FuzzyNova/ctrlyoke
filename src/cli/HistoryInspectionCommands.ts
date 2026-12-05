@@ -1,9 +1,16 @@
+import type { RunAddress } from "../types/SubWorkflowTypes";
+import { ChildRunStore } from "../core/orchestration/ChildRunStore";
+import {
+  ChildRunSegmentCollisionError,
+  formatChildRunSelector,
+  parseChildRunSegment,
+  resolveChildSegmentStep,
+} from "../utils/ChildRunAddress";
 import { getWorkflowStepDisplayText } from "../utils/InlineWorkflowSummary";
 import {
   isTerminalExecutionState,
   type OutputHistoryManager,
 } from "../core/orchestration/OutputHistoryManager";
-import * as fs from "node:fs/promises";
 import type { WorkflowLineageRepository } from "../core/orchestration/WorkflowLineageRepository";
 import type { RunNavigationSummary } from "../core/orchestration/OutputHistoryManager";
 import { bootstrapCliWorkspace } from "./CliWorkspaceBootstrap";
@@ -17,6 +24,7 @@ import type {
 import {
   resolveCliWorkflowKey,
   resolveCliRunRef,
+  resolveCliChildRun,
   parseHistoryShowAttempt,
   parseHistoryShowStep,
   formatCliStepSelector,
@@ -207,7 +215,6 @@ export interface HistorySearchCommandService {
 interface HistoryListRow {
   workflowKey: WorkflowKey;
   workflowName: string;
-  parentLineage?: WorkflowLineageDescriptor["parentLineage"];
   /** Set on a test run's lineage (I4); listed only with `--include-tests`. */
   testRunOf?: WorkflowLineageDescriptor["testRunOf"];
   isFavorite: boolean;
@@ -626,6 +633,7 @@ export async function showHistoryCommand(
   );
   const pathNeedle = normalizeHistoryPathFilter(options.path);
 
+  if (options.child && !options.run) throw new Error("--child requires --run");
   const workspace = await (
     dependencies.bootstrapCliWorkspace ?? bootstrapCliWorkspace
   )(options);
@@ -635,11 +643,20 @@ export async function showHistoryCommand(
     options.workflow,
     options.run
   );
+  const address = await resolveCliChildRun(
+    workspace.workspaceRoot,
+    { workflowKey, runRef },
+    options.child
+  );
   const workingDefinition = await readRunWorkingDefinition(
     workspace.workspaceRoot,
-    workflowKey,
-    runRef
+    address
   );
+  if (options.child && !workingDefinition) {
+    throw new Error(
+      `Child run "${options.child}" has no readable workflow working file.`
+    );
+  }
   const stepCount =
     workingDefinition?.steps.length ??
     runSummary.workingFileStepCount ??
@@ -671,16 +688,17 @@ export async function showHistoryCommand(
     }
   } else if (
     targetFilter?.kind === FINAL_STEP_PHASES.FINAL_STEP &&
-    runSummary.hasFinalStep === false
+    (options.child
+      ? !workingDefinition?.finalStep
+      : runSummary.hasFinalStep === false)
   ) {
     throw new Error(
       `Invalid --step value "${options.step}". This run has no final step; ${formatValidStepIndexRange(stepCount)}.`
     );
   }
-  const manifestPath = WorkflowPaths.manifestPath(
+  const manifestPath = WorkflowPaths.runAddressManifestPath(
     workspace.workspaceRoot,
-    workflowKey,
-    runRef
+    address
   );
   const resolver =
     dependencies.createRunOutputResolver?.() ?? new RunOutputResolver();
@@ -842,7 +860,7 @@ export async function showHistoryCommand(
       workingDefinition,
       passes,
       undefined,
-      runSummary.hasFinalStep
+      options.child ? !!workingDefinition?.finalStep : runSummary.hasFinalStep
     );
     notices.push({
       selector,
@@ -873,6 +891,7 @@ export async function showHistoryCommand(
       io.writeOut(
         JSON.stringify({
           runRef,
+          ...(options.child ? { child: options.child } : {}),
           selector: notice.selector,
           ...(notice.step !== undefined ? { step: notice.step } : {}),
           ...(notice.status !== undefined ? { status: notice.status } : {}),
@@ -1131,7 +1150,13 @@ function writeHistoryAttemptJson(
       : undefined;
   const nextCursor = page?.nextCursor;
   const write = (value: unknown) =>
-    io.writeOut(JSON.stringify(secretRedactionService.redactValue(value)));
+    io.writeOut(
+      JSON.stringify(
+        secretRedactionService.redactValue(
+          options.child ? { ...(value as object), child: options.child } : value
+        )
+      )
+    );
 
   if (options.events) {
     const events: CliEvent[] = page
@@ -1284,6 +1309,7 @@ export async function stepsHistoryCommand(
   io: HistoryInspectionCommandIo,
   dependencies: HistoryInspectionCommandDependencies = {}
 ): Promise<void> {
+  if (options.child && !options.run) throw new Error("--child requires --run");
   const workspace = await (
     dependencies.bootstrapCliWorkspace ?? bootstrapCliWorkspace
   )(options);
@@ -1293,26 +1319,34 @@ export async function stepsHistoryCommand(
     options.workflow,
     options.run
   );
+  const address = await resolveCliChildRun(
+    workspace.workspaceRoot,
+    { workflowKey, runRef },
+    options.child
+  );
   const definition = await readRunWorkingDefinition(
     workspace.workspaceRoot,
-    workflowKey,
-    runRef
+    address
   );
   if (!definition) {
-    throw new Error(`Run "${runRef}" has no readable workflow working file.`);
+    throw new Error(
+      options.child
+        ? `Child run "${options.child}" has no readable workflow working file.`
+        : `Run "${runRef}" has no readable workflow working file.`
+    );
   }
 
   const resolver =
     dependencies.createRunOutputResolver?.() ?? new RunOutputResolver();
   const index = await collectHistoryAttemptIndex(
     resolver,
-    WorkflowPaths.manifestPath(workspace.workspaceRoot, workflowKey, runRef)
+    WorkflowPaths.runAddressManifestPath(workspace.workspaceRoot, address)
   );
   // The last attempt's recorded usage; a second streamed read, because the
   // lifecycle pre-pass above never parses output payloads.
   const usage = await collectLatestAttemptUsage(
     resolver.streamAttempts(
-      WorkflowPaths.manifestPath(workspace.workspaceRoot, workflowKey, runRef)
+      WorkflowPaths.runAddressManifestPath(workspace.workspaceRoot, address)
     )
   );
   const currentIndex = definition._runtime?.currentIndex;
@@ -1366,7 +1400,12 @@ export async function stepsHistoryCommand(
   if (options.json) {
     io.writeOut(
       JSON.stringify(
-        secretRedactionService.redactValue({ runRef, steps, finalStep })
+        secretRedactionService.redactValue({
+          runRef,
+          ...(options.child ? { child: options.child } : {}),
+          steps,
+          finalStep,
+        })
       )
     );
     return;
@@ -1417,6 +1456,24 @@ export async function stepsHistoryCommand(
   io.writeOut(formatTableRow(headers, widths));
   for (const value of values) {
     io.writeOut(formatTableRow(value, widths));
+  }
+  for await (const child of WorkflowPaths.listChildRunDirs(
+    WorkflowPaths.runAddressDir(workspace.workspaceRoot, address)
+  )) {
+    if (child.path.length === 1) {
+      const segment = child.path[0].segment;
+      if (parseChildRunSegment(segment)?.pass === undefined) {
+        try {
+          resolveChildSegmentStep(definition.steps, segment);
+        } catch (error) {
+          if (!(error instanceof ChildRunSegmentCollisionError)) throw error;
+          io.writeErr(`Warning: ${error.message}`);
+        }
+      }
+      io.writeOut(
+        `  --child ${formatChildRunSelector([...(address.child ?? []), ...child.path])}`
+      );
+    }
   }
 }
 
@@ -1628,7 +1685,10 @@ function buildHistorySearchQuery(
         `--this-workflow requires ${CTRLYOKE_ENV_VARS.WORKING_FILE} to be set.`
       );
     }
-    const address = WorkflowPaths.parseWorkingFileAddressFromPath(workingFile);
+    // The tree-aware parser: a step of a sub-workflow child names its own
+    // `workflow.ctrlyoke.json` or `run.json`, and only the root key is used.
+    const address =
+      WorkflowPaths.parseTreeWorkingFileAddressFromPath(workingFile);
     if (!address) {
       throw new Error(
         `${CTRLYOKE_ENV_VARS.WORKING_FILE} does not identify a ctrlyoke workflow file: ${workingFile}`
@@ -1807,7 +1867,7 @@ function formatHistorySearchResult(
   const step = formatHistoryTargetSelector(result.target);
   const lines = [
     `${index + 1}. ${result.workflowName} · run ${result.runId} · ${result.matchContext} · ${result.eventKind}/${result.matchField} · ${formatDate(result.startedAt)}`,
-    `   --workflow ${result.workflowKey} --run ${result.runRef} --step ${step}`,
+    `   --workflow ${result.workflowKey} --run ${result.runRef}${result.childPath ? ` --child ${formatChildRunSelector(result.childPath)}` : ""} --step ${step}`,
   ];
   if (result.filePath) {
     lines.push(`   ${result.filePath}`);
@@ -2121,9 +2181,6 @@ function createHistoryListRow(
   return {
     workflowKey,
     workflowName,
-    ...(descriptor?.parentLineage
-      ? { parentLineage: descriptor.parentLineage }
-      : {}),
     ...(descriptor?.testRunOf ? { testRunOf: descriptor.testRunOf } : {}),
     isFavorite: descriptor?.isFavorite ?? false,
     createdAt: descriptor?.createdAt ?? null,
@@ -2133,9 +2190,9 @@ function createHistoryListRow(
   };
 }
 
-/** The lineage a row nests under: its parent run's lineage, or the root it tests. */
+/** The lineage a row nests under: the root it tests. */
 function historyListRowParent(row: HistoryListRow): WorkflowKey | undefined {
-  return row.parentLineage?.workflowKey ?? row.testRunOf?.workflowKey;
+  return row.testRunOf?.workflowKey;
 }
 
 function renderHistoryList(
@@ -2249,6 +2306,7 @@ interface RunWorkingDefinition {
     prompt?: string;
     script?: string;
     _runtime?: {
+      stepId?: string;
       harness?: string;
       model?: string;
       startedAt?: number;
@@ -2262,15 +2320,12 @@ interface RunWorkingDefinition {
 
 async function readRunWorkingDefinition(
   workspaceRoot: string,
-  workflowKey: WorkflowKey,
-  runRef: RunRef
+  address: RunAddress
 ): Promise<RunWorkingDefinition | undefined> {
   try {
-    const raw: unknown = JSON.parse(
-      await fs.readFile(
-        WorkflowPaths.runFilePath(workspaceRoot, workflowKey, runRef),
-        "utf8"
-      )
+    const raw: unknown = await ChildRunStore.readRunFileForDisplay(
+      workspaceRoot,
+      address
     );
     if (!raw || typeof raw !== "object") return undefined;
     const candidate = raw as Partial<RunWorkingDefinition>;

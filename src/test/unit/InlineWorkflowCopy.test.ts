@@ -170,7 +170,7 @@ suite("InlineWorkflowCopy", () => {
             finalStep: { prompt: "Inner final", _runtime: {} },
             _runtime: { currentIndex: 0 },
           },
-          _runtime: { childWorkflowKey: "child-1" },
+          _runtime: { childRun: { attempt: 1 } },
         },
       ],
       parallelGroups: [{ startIndex: 1, endIndex: 2, failFast: false }],

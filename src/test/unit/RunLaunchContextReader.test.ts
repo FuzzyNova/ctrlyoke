@@ -5,26 +5,15 @@ import { suite, suiteTeardown, suiteSetup, test } from "mocha";
 import {
   LAUNCH_CONTEXT_PURPOSES,
   readChildLaunchContext,
-  readRunChildLaunch,
   readRunLaunchContext,
 } from "../../core/orchestration/RunLaunchContextReader";
 import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
 import { EXECUTION_STATES } from "../../types/CtrlYokeTypes";
-import type { RunRef, WorkflowKey } from "../../types/CtrlYokeTypes";
-import type {
-  ChildRunLaunchContext,
-  SubWorkflowParentLink,
-} from "../../types/SubWorkflowTypes";
+import type { WorkflowKey } from "../../types/CtrlYokeTypes";
+import type { ChildRunLaunchContext } from "../../types/SubWorkflowTypes";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
 import { writeTrustedRunFile } from "../helpers/trustedRunFile";
-
-const parent: SubWorkflowParentLink = {
-  workflowKey: "parent-key" as WorkflowKey,
-  runRef: "run-parent" as RunRef,
-  phase: "queue",
-  stepId: "step-1",
-};
 
 const context: ChildRunLaunchContext = {
   sourceDefinitionPath: "flows/a.ctrlyoke.yaml",
@@ -57,7 +46,7 @@ suite("RunLaunchContextReader", () => {
 
   test("a child manifest yields its own context", () => {
     assert.deepStrictEqual(
-      readChildLaunchContext({ parentRun: parent, launchContext: context }),
+      readChildLaunchContext({ launchContext: context }),
       context
     );
   });
@@ -65,10 +54,6 @@ suite("RunLaunchContextReader", () => {
   test("a root run or a run recorded before launchContext has none", () => {
     assert.strictEqual(readChildLaunchContext(undefined), undefined);
     assert.strictEqual(readChildLaunchContext({}), undefined);
-    assert.strictEqual(
-      readChildLaunchContext({ parentRun: parent }),
-      undefined
-    );
     assert.deepStrictEqual(
       readChildLaunchContext({ launchContext: context }),
       context
@@ -76,7 +61,7 @@ suite("RunLaunchContextReader", () => {
   });
 
   test("an imported run never resolves from it, but still displays it", () => {
-    const manifest = { parentRun: parent, launchContext: context };
+    const manifest = { launchContext: context };
     assert.strictEqual(
       readChildLaunchContext(manifest, { imported: true }),
       undefined
@@ -112,7 +97,6 @@ suite("RunLaunchContextReader", () => {
       EXECUTION_STATES.IDLE,
       1,
       undefined,
-      undefined,
       paths
     );
     await writeTrustedRunFile(
@@ -123,10 +107,6 @@ suite("RunLaunchContextReader", () => {
     assert.deepStrictEqual(
       await readRunLaunchContext(stateRoot, { workflowKey: key, runRef }),
       paths
-    );
-    assert.strictEqual(
-      await readRunChildLaunch(stateRoot, { workflowKey: key, runRef }),
-      undefined
     );
   });
 
@@ -154,7 +134,6 @@ suite("RunLaunchContextReader", () => {
         EXECUTION_STATES.COMPLETED,
         1,
         undefined,
-        parent,
         launch
       );
       await writeTrustedRunFile(

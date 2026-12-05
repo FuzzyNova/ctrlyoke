@@ -34,6 +34,7 @@ import {
   EXECUTION_STATES,
   HARNESS_IDS,
   HISTORY_TRASH_ENTRY_KINDS,
+  NODE_ERROR_CODES,
   OUTPUT_ACTIVITY_KINDS,
   WORKFLOW_LOCK_LIVENESS,
   WORKTREE_EDIT_KINDS,
@@ -42,6 +43,7 @@ import {
   type ExecutionPhase,
 } from "../../types/DashboardConstants";
 import { Log } from "../../utils/Log";
+import { getErrorMessage, hasErrnoCode } from "../../utils/ErrorUtils";
 import { isNewerRunFile } from "../../utils/PersistedSchemaGuard";
 import { readWorkflowLockInspection } from "../../utils/WorkflowLockInspector";
 import { isUnstartedRunFile } from "../../utils/StepStatusDerivation";
@@ -51,17 +53,23 @@ import { HistorySearchIndexService } from "./HistorySearchIndexService";
 import { getSharedHistorySearchIndexService } from "./HistorySearchIndexServiceRegistry";
 import { TimelineRecorder } from "./TimelineRecorder";
 import { outputTargetKey } from "../../utils/OutputTargetKeys";
+import { findActiveDescendant } from "./ActiveDescendantScanner";
+import { ChildRunStore } from "./ChildRunStore";
+import { withFileLock } from "../../utils/FileLockUtils";
 import type {
+  ChildRunAddress,
   ChildRunLaunchContext,
-  SubWorkflowParentLink,
+  ChildRunPathEntry,
+  RunAddress,
 } from "../../types/SubWorkflowTypes";
 import { RunOutputResolver } from "./RunOutputResolver";
 import { RunMetadataScanner } from "./RunMetadataScanner";
 import { WorkflowTokenTotalsReducer } from "./WorkflowTokenTotalsReducer";
+import { observedTotalsFromRunTree } from "../harness/shared/usage/RunTreeManifests";
 import { ObservedHarnessUsageStore } from "../harness/shared/usage/ObservedHarnessUsageStore";
 import {
   LifetimeUsageStore,
-  contributionFromManifest,
+  contributionFromRunTree,
 } from "../harness/shared/usage/LifetimeUsageStore";
 import {
   TIMELINE_EVENT_TYPES,
@@ -73,8 +81,6 @@ import {
   type TimelineAttemptTerminalState,
   type WorkflowTimelineEventDraft,
   type WorkflowDefinitionSnapshot,
-  MAX_RUN_ANCESTOR_DEPTH,
-  type RunAncestor,
   type RunSummary,
   type WorkflowRunManifest,
 } from "../../types/WorkflowTimelineTypes";
@@ -87,7 +93,6 @@ import {
 } from "./HistoryTrashRepository";
 import {
   lookupRunSummary,
-  resolveParentRun,
   stampRunFiles,
   storeRunSummary,
   type RunFilesStamp,
@@ -386,35 +391,48 @@ export class OutputHistoryManager {
   }
 
   /** Get the manifest path for an already-known run. */
-  getHistoryFilePath(workflowKey: WorkflowKey, runRef: RunRef): string {
-    return WorkflowPaths.manifestPath(
+  getHistoryFilePath(address: RunAddress): string;
+  getHistoryFilePath(workflowKey: WorkflowKey, runRef: RunRef): string;
+  getHistoryFilePath(
+    addressOrKey: RunAddress | WorkflowKey,
+    runRef?: RunRef
+  ): string {
+    const address =
+      typeof addressOrKey === "string"
+        ? { workflowKey: addressOrKey, runRef: runRef! }
+        : addressOrKey;
+    return WorkflowPaths.runAddressManifestPath(
       this._workspaceFolderPath,
-      workflowKey,
-      runRef
+      address
     );
   }
 
   /** Read the manifest of an already-known run; throws when it is missing. */
+  async readRunManifest(address: RunAddress): Promise<WorkflowRunManifest>;
   async readRunManifest(
     workflowKey: WorkflowKey,
     runRef: RunRef
+  ): Promise<WorkflowRunManifest>;
+  async readRunManifest(
+    addressOrKey: RunAddress | WorkflowKey,
+    runRef?: RunRef
   ): Promise<WorkflowRunManifest> {
-    return this.timelineRecorder.readManifest(
-      this.getHistoryFilePath(workflowKey, runRef)
-    );
+    const address =
+      typeof addressOrKey === "string"
+        ? { workflowKey: addressOrKey, runRef: runRef! }
+        : addressOrKey;
+    return this.timelineRecorder.readManifest(this.getHistoryFilePath(address));
   }
 
   /** Whether `historyFilePath` already records the settlement of this child run. */
   async hasSubWorkflowSettlement(
     historyFilePath: string,
-    childWorkflowKey: WorkflowKey,
-    childRunRef: RunRef
+    child: ChildRunPathEntry
   ): Promise<boolean> {
     if (!historyFilePath) return false;
     return this.runMetadataScanner.hasSubWorkflowSettlement(
       historyFilePath,
-      childWorkflowKey,
-      childRunRef
+      child
     );
   }
 
@@ -438,7 +456,6 @@ export class OutputHistoryManager {
     startedAt: number,
     retentionProtectedRunRefs: readonly RunRef[] = [],
     initialDefinition?: WorkflowDefinitionSnapshot,
-    parentRun?: SubWorkflowParentLink,
     launchContext?: ChildRunLaunchContext
   ): Promise<{ filePath: string; runCount: number }> {
     Log.debug(
@@ -453,7 +470,6 @@ export class OutputHistoryManager {
         EXECUTION_STATES.RUNNING,
         1,
         initialDefinition,
-        parentRun,
         launchContext
       );
 
@@ -1336,13 +1352,15 @@ export class OutputHistoryManager {
     this.refreshSearchIndex();
   }
 
-  /** Finalize the exact interrupted run after startup detects a dead owner. */
-  async recoverInterruptedRun(
-    workflowKey: WorkflowKey,
-    runRef: RunRef,
+  /** Finalize the exact interrupted root or child run after detecting a dead owner. */
+  async recoverInterruptedRunAt(
+    address: RunAddress,
     stepCount: number
   ): Promise<void> {
-    const historyFilePath = this.getHistoryFilePath(workflowKey, runRef);
+    const historyFilePath = WorkflowPaths.runAddressManifestPath(
+      this._workspaceFolderPath,
+      address
+    );
     try {
       const manifest =
         await this.timelineRecorder.readManifest(historyFilePath);
@@ -1357,11 +1375,7 @@ export class OutputHistoryManager {
       const recoveredTotals =
         this.tokenReducers.get(historyFilePath)?.snapshot() ?? totals;
       if (recoveredTotals) {
-        await this.repairWorkingFileTokenTotals(
-          workflowKey,
-          runRef,
-          recoveredTotals
-        );
+        await this.repairWorkingFileTokenTotals(address, recoveredTotals);
       }
     } catch (error) {
       Log.warn(
@@ -1384,8 +1398,15 @@ export class OutputHistoryManager {
         path.dirname(historyFilePath),
         WorkflowPaths.WORKING_FILE_NAME
       );
-      const workingFile = JSON.parse(
-        await fs.promises.readFile(runFilePath, "utf8")
+      const address = WorkflowPaths.runAddressOfManifestPath(historyFilePath);
+      // Only the runtime is read; a joined child's lives in its `run.json`.
+      const workingFile = (
+        address?.child
+          ? await ChildRunStore.readRunRuntime(
+              this._workspaceFolderPath,
+              address
+            )
+          : JSON.parse(await fs.promises.readFile(runFilePath, "utf8"))
       ) as {
         _runtime?: {
           worktree?: import("../../types/CtrlYokeTypes").WorkingFileWorktreeRuntime;
@@ -1600,75 +1621,9 @@ export class OutputHistoryManager {
     const records = stamped.map(
       (entry) => entry.cached ?? missedRecords.get(entry.runRef) ?? null
     );
-    return Promise.all(
-      records
-        .filter((record): record is RunSummaryRecord => record !== null)
-        .map(async (record) => {
-          const parent = record.summary.parentRun;
-          if (!parent) return record;
-          const ancestorRuns = await this.resolveAncestorRuns(parent);
-          const direct = ancestorRuns[ancestorRuns.length - 1];
-          const parentRunName =
-            direct &&
-            direct.workflowKey === parent.workflowKey &&
-            direct.runRef === parent.runRef
-              ? direct.workflowName
-              : undefined;
-          return {
-            ...record,
-            summary: {
-              ...record.summary,
-              parentRunName,
-              ...(ancestorRuns.length > 0 ? { ancestorRuns } : {}),
-            },
-          };
-        })
+    return records.filter(
+      (record): record is RunSummaryRecord => record !== null
     );
-  }
-
-  /**
-   * The runs above a child run, root first and ending with `parent`. The walk
-   * stops at the first run that is gone (its chain above it is unknowable), so
-   * a missing direct parent gives an empty chain. Bounded against a corrupt
-   * manifest that links back into its own chain.
-   */
-  private async resolveAncestorRuns(
-    parent: Pick<SubWorkflowParentLink, "workflowKey" | "runRef">
-  ): Promise<RunAncestor[]> {
-    const chain: RunAncestor[] = [];
-    const seen = new Set<string>();
-    let next: { workflowKey: string; runRef: string } | undefined = parent;
-    while (next && chain.length < MAX_RUN_ANCESTOR_DEPTH) {
-      const id = `${next.workflowKey}\0${next.runRef}`;
-      if (seen.has(id)) break;
-      seen.add(id);
-      let resolved: Awaited<ReturnType<typeof resolveParentRun>>;
-      try {
-        resolved = await resolveParentRun(
-          WorkflowPaths.descriptorPath(
-            this._workspaceFolderPath,
-            next.workflowKey as WorkflowKey
-          ),
-          WorkflowPaths.manifestPath(
-            this._workspaceFolderPath,
-            next.workflowKey as WorkflowKey,
-            next.runRef as RunRef
-          )
-        );
-      } catch {
-        // Invalid or missing parent references are unavailable.
-        resolved = undefined;
-      }
-      if (!resolved) break;
-      chain.unshift({
-        workflowKey: next.workflowKey as WorkflowKey,
-        runRef: next.runRef as RunRef,
-        workflowName: resolved.name,
-        ...(resolved.runId !== undefined ? { runId: resolved.runId } : {}),
-      });
-      next = resolved.parentRun;
-    }
-    return chain;
   }
 
   private async readRunSummaryRecord(
@@ -1687,64 +1642,15 @@ export class OutputHistoryManager {
     try {
       const manifest =
         await this.timelineRecorder.readManifest(historyFilePath);
-      const {
-        executionState,
-        executionEndTime,
-        primaryHarness,
-        primaryModel,
-        hasMixedHarnesses,
-        hasMixedModels,
-        hasFinalStep,
-        workingFileStepCount,
-        unstarted,
-        tokenTotals,
-        activeExecutionMs,
-        worktree,
-        worktreeNotice,
-        stopReason,
-      } = await this.readRunFileSummaryFields(runFilePath);
-      const runActiveExecutionMs =
-        activeExecutionMs ?? manifest.activeExecutionMs;
-
       const record: RunSummaryRecord = {
         manifestExecutionState: manifest.executionState,
-        summary: {
+        summary: await this.buildRunSummary(
           workflowKey,
           runRef,
-          ...(manifest.parentRun ? { parentRun: manifest.parentRun } : {}),
-          runDirectory: runDirectoryPath,
-          runId: manifest.runId,
-          startedAt: manifest.startedAt,
-          // The run's own working file wins over the manifest's denormalized
-          // copy whenever the two disagree. `_runtime.executionState` is written
-          // on every transition by the executor itself, while the manifest copy
-          // is written by a separate best-effort path that can be skipped
-          // entirely (see `appendRuntimeTransition`'s empty-path early return) —
-          // so the manifest can lag permanently behind a run that actually
-          // finished. Reading it here is free: this file is already open for
-          // harness disclosure. Manifest values remain the fallback for a run
-          // whose working file is missing or unreadable.
-          completedAt: executionEndTime ?? manifest.completedAt,
-          executionState: executionState ?? manifest.executionState,
-          definitionRevision: manifest.definitionRevision,
-          stepCount: manifest.stepCount,
-          ...(workingFileStepCount !== undefined
-            ? { workingFileStepCount }
-            : {}),
-          ...(hasFinalStep !== undefined ? { hasFinalStep } : {}),
-          primaryHarness,
-          primaryModel,
-          hasMixedHarnesses,
-          hasMixedModels,
-          ...(runActiveExecutionMs !== undefined
-            ? { activeExecutionMs: runActiveExecutionMs }
-            : {}),
-          ...(unstarted ? { unstarted } : {}),
-          tokenTotals: tokenTotals ?? manifest.tokenTotals,
-          worktree,
-          worktreeNotice,
-          stopReason: stopReason ?? manifest.stopReason,
-        },
+          runDirectoryPath,
+          manifest,
+          runFilePath
+        ),
       };
 
       storeRunSummary(runDirectoryPath, stamp, record);
@@ -1758,6 +1664,96 @@ export class OutputHistoryManager {
         error
       );
       return null;
+    }
+  }
+
+  /**
+   * The summary of one run directory from its manifest and run file. Shared by
+   * the lineage listing and by a child run's own summary
+   * ({@link getRunSummaryAtAddress}).
+   */
+  private async buildRunSummary(
+    workflowKey: WorkflowKey,
+    runRef: RunRef,
+    runDirectoryPath: string,
+    manifest: WorkflowRunManifest,
+    runFilePath: string
+  ): Promise<RunSummary> {
+    const {
+      executionState,
+      executionEndTime,
+      primaryHarness,
+      primaryModel,
+      hasMixedHarnesses,
+      hasMixedModels,
+      hasFinalStep,
+      workingFileStepCount,
+      unstarted,
+      tokenTotals,
+      activeExecutionMs,
+      worktree,
+      worktreeNotice,
+      stopReason,
+    } = await this.readRunFileSummaryFields(runFilePath);
+    const runActiveExecutionMs =
+      activeExecutionMs ?? manifest.activeExecutionMs;
+    return {
+      workflowKey,
+      runRef,
+      runDirectory: runDirectoryPath,
+      runId: manifest.runId,
+      startedAt: manifest.startedAt,
+      // The run's own working file wins over the manifest's denormalized copy
+      // whenever the two disagree. `_runtime.executionState` is written on
+      // every transition by the executor itself, while the manifest copy is
+      // written by a separate best-effort path that can be skipped entirely
+      // (see `appendRuntimeTransition`'s empty-path early return), so the
+      // manifest can lag permanently behind a run that actually finished.
+      // Manifest values remain the fallback for a run whose working file is
+      // missing or unreadable.
+      completedAt: executionEndTime ?? manifest.completedAt,
+      executionState: executionState ?? manifest.executionState,
+      definitionRevision: manifest.definitionRevision,
+      stepCount: manifest.stepCount,
+      ...(workingFileStepCount !== undefined ? { workingFileStepCount } : {}),
+      ...(hasFinalStep !== undefined ? { hasFinalStep } : {}),
+      primaryHarness,
+      primaryModel,
+      hasMixedHarnesses,
+      hasMixedModels,
+      ...(runActiveExecutionMs !== undefined
+        ? { activeExecutionMs: runActiveExecutionMs }
+        : {}),
+      ...(unstarted ? { unstarted } : {}),
+      tokenTotals: tokenTotals ?? manifest.tokenTotals,
+      worktree,
+      worktreeNotice,
+      stopReason: stopReason ?? manifest.stopReason,
+    };
+  }
+
+  /**
+   * One run's summary by directory address, for a child run a run-mode view
+   * shows (the lineage listing holds top-level runs only). Undefined when the
+   * run's manifest cannot be read. Not cached: a view load reads one run.
+   */
+  async getRunSummaryAtAddress(
+    address: RunAddress
+  ): Promise<RunSummary | undefined> {
+    try {
+      const manifest = await this.readRunManifest(address);
+      return await this.buildRunSummary(
+        address.workflowKey,
+        address.runRef,
+        WorkflowPaths.runAddressDir(this._workspaceFolderPath, address),
+        manifest,
+        WorkflowPaths.runStatePath(this._workspaceFolderPath, address)
+      );
+    } catch (error) {
+      Log.debug(
+        `[OutputHistoryManager] no summary for ${address.workflowKey}/${address.runRef}: ${getErrorMessage(error)}`
+      );
+      return undefined;
     }
   }
 
@@ -1791,8 +1787,17 @@ export class OutputHistoryManager {
     workingFileStepCount?: number;
   }> {
     try {
-      const content = await fs.promises.readFile(runFilePath, "utf8");
-      const workingFile = JSON.parse(content) as {
+      // A joined child has no run file of its own to open: the store joins
+      // its definition from the root with its `run.json` (design §5.2).
+      const childAddress = WorkflowPaths.runAddressOfManifestPath(runFilePath);
+      const workingFile = (
+        childAddress?.child
+          ? await ChildRunStore.readRunFileForDisplay(
+              this._workspaceFolderPath,
+              childAddress
+            )
+          : JSON.parse(await fs.promises.readFile(runFilePath, "utf8"))
+      ) as {
         harness?: HarnessId;
         model?: string;
         _runtime?: ExecutionTiming & {
@@ -1897,23 +1902,17 @@ export class OutputHistoryManager {
     for (const runRef of runs.slice(0, maxRuns)) {
       protectedRunRefs.add(runRef);
     }
-    // A child lineage's runs serve parent runs. Only the runs about to be
-    // deleted are checked, so the cost is O(deletion candidates): one manifest
-    // and one parent run file each, never a scan of other lineages.
+    // Only the runs about to be deleted are checked, so the cost is
+    // O(deletion candidates): one child-tree walk each.
     const candidates = runs.filter((runRef) => !protectedRunRefs.has(runRef));
     const toDelete: RunRef[] = [];
-    const isChildLineage =
-      candidates.length > 0 &&
-      (
-        await this.lineageRepository.tryReadDescriptor(
-          this._workspaceFolderPath,
-          workflowKey
-        )
-      )?.parentLineage !== undefined;
     for (const runRef of candidates) {
+      // A run whose child run tree still has a live or paused child run is
+      // kept, however the candidate itself looks.
       if (
-        isChildLineage &&
-        (await this.isNeededByResumableParent(workflowKey, runRef))
+        await findActiveDescendant(
+          WorkflowPaths.runDir(this._workspaceFolderPath, workflowKey, runRef)
+        )
       ) {
         continue;
       }
@@ -1936,47 +1935,6 @@ export class OutputHistoryManager {
     }
     if (toDelete.length > 0) {
       await this.refreshSearchIndex();
-    }
-  }
-
-  /**
-   * True when this child run is the one a still-resumable parent run recorded
-   * for its step (`_runtime.childRunRef`), i.e. the run a parent continue
-   * reattaches to (D6). The exact parent run comes from this run's manifest
-   * `parentRun`. A parent that completed, never started, or is gone does not
-   * need it; neither does a run whose manifest or parent file is unreadable,
-   * which keeps the existing unavailable state for pruned history (D12a).
-   */
-  private async isNeededByResumableParent(
-    childWorkflowKey: WorkflowKey,
-    childRunRef: RunRef
-  ): Promise<boolean> {
-    try {
-      const parent = (await this.readRunManifest(childWorkflowKey, childRunRef))
-        .parentRun;
-      if (!parent) return false;
-      const parentFile = JSON.parse(
-        await fs.promises.readFile(
-          WorkflowPaths.runFilePath(
-            this._workspaceFolderPath,
-            parent.workflowKey,
-            parent.runRef
-          ),
-          "utf8"
-        )
-      ) as WorkingFile;
-      const state = parentFile._runtime?.executionState;
-      if (
-        state === undefined ||
-        state === EXECUTION_STATES.COMPLETED ||
-        (state === EXECUTION_STATES.IDLE &&
-          (parentFile._runtime?.currentIndex ?? 0) <= 0)
-      ) {
-        return false;
-      }
-      return recordsChildRun(parentFile, childWorkflowKey, childRunRef);
-    } catch {
-      return false;
     }
   }
 
@@ -2322,16 +2280,59 @@ export class OutputHistoryManager {
 
   /** Repair the fast-path copy during startup recovery without rescanning on list reads. */
   private async repairWorkingFileTokenTotals(
-    workflowKey: WorkflowKey,
-    runRef: RunRef,
+    address: RunAddress,
     tokenTotals: WorkflowTokenTotals
   ): Promise<void> {
-    const runFilePath = WorkflowPaths.runFilePath(
-      this._workspaceFolderPath,
-      workflowKey,
-      runRef
-    );
     try {
+      const runFilePath = WorkflowPaths.runStatePath(
+        this._workspaceFolderPath,
+        address
+      );
+      const statePath = address.child
+        ? WorkflowPaths.childRunStatePath(
+            this._workspaceFolderPath,
+            address as ChildRunAddress
+          )
+        : undefined;
+      if (statePath) {
+        // A child with no `run.json` has nothing to repair: return before
+        // taking a lock on a state file that is not there.
+        try {
+          await fs.promises.access(statePath);
+        } catch (error) {
+          if (hasErrnoCode(error, NODE_ERROR_CODES.ENOENT)) return;
+          throw error;
+        }
+        // A joined child's token totals live in its `run.json`, read and
+        // written under its one lock so a concurrent state write is not lost.
+        // An unreadable `run.json` throws its own error, never the copy's.
+        const childAddress = address as ChildRunAddress;
+        await withFileLock(statePath, async () => {
+          if (
+            await ChildRunStore.hasNewerState(
+              this._workspaceFolderPath,
+              childAddress
+            )
+          )
+            return;
+          const state = await ChildRunStore.readState(
+            this._workspaceFolderPath,
+            childAddress
+          );
+          if (
+            JSON.stringify(state.runtime.tokenTotals) !==
+            JSON.stringify(tokenTotals)
+          ) {
+            await ChildRunStore.writeState(
+              this._workspaceFolderPath,
+              childAddress,
+              { ...state, runtime: { ...state.runtime, tokenTotals } },
+              { skipLock: true }
+            );
+          }
+        });
+        return;
+      }
       const workingFile = JSON.parse(
         await fs.promises.readFile(runFilePath, "utf8")
       ) as WorkingFile;
@@ -2352,7 +2353,7 @@ export class OutputHistoryManager {
       await WorkingFileManager.writeWorkingFileAtomic(runFilePath, updated);
     } catch (error) {
       Log.warn(
-        `[OutputHistoryManager] failed to repair working-file token totals for ${workflowKey}/${runRef}:`,
+        `[OutputHistoryManager] failed to repair working-file token totals for ${address.workflowKey}/${address.runRef}${address.child ? ` (child)` : ""}:`,
         error
       );
     }
@@ -2384,18 +2385,32 @@ export class OutputHistoryManager {
    */
   private feedUsageStores(historyFilePath: string): void {
     if (!ConfigurationUtils.shouldPersistObservedHarnessUsage()) return;
-    const address = WorkflowPaths.parseRunArtifactPath(
+    // A child run counts as its root run (Q5): its finalize re-feeds the
+    // root, whose tree totals include every descendant.
+    const address = WorkflowPaths.parseRunTreeArtifactPath(
       this._workspaceFolderPath,
       historyFilePath
     );
     if (!address || address.fileName !== TIMELINE_STORAGE_FILES.MANIFEST) {
       return;
     }
+    const rootManifestPath = WorkflowPaths.manifestPath(
+      this._workspaceFolderPath,
+      address.workflowKey,
+      address.runRef
+    );
     this.pendingObservedUsageFeed = this.pendingObservedUsageFeed
       .then(async () => {
         const manifest =
-          await this.timelineRecorder.readManifest(historyFilePath);
-        const lifetimeContribution = contributionFromManifest(
+          await this.timelineRecorder.readManifest(rootManifestPath);
+        const lifetimeContribution = await contributionFromRunTree(
+          this._workspaceFolderPath,
+          address.workflowKey,
+          address.runRef,
+          manifest
+        );
+        const tree = await observedTotalsFromRunTree(
+          this._workspaceFolderPath,
           address.workflowKey,
           address.runRef,
           manifest
@@ -2404,12 +2419,12 @@ export class OutputHistoryManager {
           this.observedHarnessUsageStore.upsertRunContribution(
             address.workflowKey,
             address.runRef,
-            manifest.tokenTotals,
-            manifest.lastUpdatedAt
+            tree.tokenTotals,
+            tree.updatedAt
           ),
           this.lifetimeUsageStore.upsertRunContribution(
             lifetimeContribution,
-            manifest.lastUpdatedAt
+            lifetimeContribution.updatedAt
           ),
         ]);
       })
@@ -2475,35 +2490,4 @@ function mostUsedValue(
     }
   }
   return best;
-}
-
-/**
- * Whether any step of `value` (queue, parallel member, or final step, at any
- * depth) records this child run in its `_runtime`.
- */
-function recordsChildRun(
-  value: unknown,
-  childWorkflowKey: WorkflowKey,
-  childRunRef: RunRef
-): boolean {
-  if (Array.isArray(value)) {
-    return value.some((item) =>
-      recordsChildRun(item, childWorkflowKey, childRunRef)
-    );
-  }
-  if (typeof value !== "object" || value === null) return false;
-  const record = value as Record<string, unknown>;
-  const runtime = record._runtime as
-    { childWorkflowKey?: unknown; childRunRef?: unknown } | undefined;
-  if (
-    runtime?.childWorkflowKey === childWorkflowKey &&
-    runtime.childRunRef === childRunRef
-  ) {
-    return true;
-  }
-  return Object.entries(record).some(
-    ([key, child]) =>
-      key !== "_runtime" &&
-      recordsChildRun(child, childWorkflowKey, childRunRef)
-  );
 }

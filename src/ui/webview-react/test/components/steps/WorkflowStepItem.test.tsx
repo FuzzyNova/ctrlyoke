@@ -4,18 +4,12 @@ import { WorkflowStepItem } from "@components/steps/WorkflowStepItem";
 import { STEP_STATUS, type CliOutput } from "@/types/messages";
 import { CTRLYOKE_SETTINGS_DEFAULTS } from "@root/types/CtrlYokeSettings";
 import { useSettingsStore } from "@store/settingsStore";
-import {
-  RUN_UNAVAILABLE_NOTICES,
-  STEP_TYPES,
-  SUB_WORKFLOW_DASHBOARD_LABELS,
-  WORKFLOW_VIEW_ADDRESS_KIND,
-} from "@root/types/DashboardConstants";
-import { useUiStore } from "@store/uiStore";
-import { workflowViewAddressKey } from "@utils/viewAddress";
-import { navigateToWorkflowAddress } from "@utils/runNavigation";
+import { STEP_TYPES } from "@root/types/DashboardConstants";
 
-vi.mock("@hooks/useVsCodeApi", () => ({ getVsCodeApi: () => ({}) }));
-vi.mock("@utils/runNavigation", () => ({ navigateToWorkflowAddress: vi.fn() }));
+const { postMessage } = vi.hoisted(() => ({ postMessage: vi.fn() }));
+vi.mock("@hooks/useVsCodeApi", () => ({
+  getVsCodeApi: () => ({ postMessage }),
+}));
 import type { FullGlobalSettings } from "@root/types/WebviewMessageTypes";
 import type { UsagePercentDirection } from "@root/utils/StatuslineFormat";
 
@@ -156,7 +150,7 @@ describe("WorkflowStepItem workflow variant", () => {
     expect(container).not.toHaveTextContent("Claude");
   });
 
-  it("shows the D9 warning and opens the child run address", () => {
+  it("shows the D9 warning and the child state, with the step's runs one click away", () => {
     render(
       <WorkflowStepItem
         text="workflows/verify.ctrlyoke.yaml"
@@ -165,63 +159,22 @@ describe("WorkflowStepItem workflow variant", () => {
         stepType={STEP_TYPES.WORKFLOW}
         showFailureWarning
         childExecutionState="running"
-        workflowRun={{
-          workflowKey: "child-key" as never,
-          runRef: "child-run" as never,
-          workflowName: "Verification",
+        childRunsMenu={{
+          parent: {
+            workflowKey: "child-key" as never,
+            runRef: "child-run" as never,
+          },
+          stepKey: "step-uuid",
+          thisRunCount: 2,
+          stepName: "Verification",
         }}
       />
     );
 
     expect(screen.getByRole("status")).toHaveTextContent("running");
-    fireEvent.click(screen.getByRole("button", { name: "Open run →" }));
-    expect(navigateToWorkflowAddress).toHaveBeenCalledWith(
-      {},
-      { workflowKey: "child-key", kind: "run", runRef: "child-run" },
-      "Verification"
-    );
-  });
-
-  it("offers no link to a child run the host reported deleted", () => {
-    vi.mocked(navigateToWorkflowAddress).mockClear();
-    useUiStore.setState({
-      unavailableRunKeys: {
-        [workflowViewAddressKey({
-          workflowKey: "child-key" as never,
-          kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
-          runRef: "child-run" as never,
-        })]: true,
-      },
-    });
-    try {
-      render(
-        <WorkflowStepItem
-          text="workflows/verify.ctrlyoke.yaml"
-          index={0}
-          status={STEP_STATUS.COMPLETED}
-          stepType={STEP_TYPES.WORKFLOW}
-          workflowRun={{
-            workflowKey: "child-key" as never,
-            runRef: "child-run" as never,
-          }}
-        />
-      );
-
-      expect(
-        screen.queryByRole("button", { name: "Open run →" })
-      ).not.toBeInTheDocument();
-      const deleted = screen.getByText(
-        SUB_WORKFLOW_DASHBOARD_LABELS.runDeleted
-      );
-      expect(deleted).toHaveAttribute(
-        "title",
-        RUN_UNAVAILABLE_NOTICES.SUB_WORKFLOW_RUN
-      );
-      fireEvent.click(deleted);
-      expect(navigateToWorkflowAddress).not.toHaveBeenCalled();
-    } finally {
-      useUiStore.setState({ unavailableRunKeys: {} });
-    }
+    expect(
+      screen.getByRole("button", { name: "Runs (2): Verification" })
+    ).toBeInTheDocument();
   });
 
   it("renders an inline lane with harness, worktree branch and merge warning", () => {

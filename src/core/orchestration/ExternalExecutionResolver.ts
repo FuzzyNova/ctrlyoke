@@ -2,6 +2,7 @@ import { isRecord } from "../../utils/JsonTypeGuards";
 import * as fs from "fs/promises";
 import type {
   RunnerHostIdentity,
+  RunRef,
   WorkflowKey,
   WorkflowRunnerLock,
   WorkingFile,
@@ -22,11 +23,14 @@ import {
 } from "../../types/DashboardConstants";
 import {
   isExternalOwnedLock,
+  lockCovers,
   readWorkflowLockOwnershipInspection,
   type WorkflowLockInspection,
   type WorkflowLockInspectionOptions,
 } from "../../utils/WorkflowLockInspector";
+import type { ChildRunAddress } from "../../types/SubWorkflowTypes";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
+import { ChildRunStore } from "./ChildRunStore";
 
 /** Stable reasons why a working file is not eligible for external execution. */
 export type NotExternalReason = ExternalExecutionReason;
@@ -95,12 +99,40 @@ export class ExternalExecutionResolver {
   ) {}
 
   /**
+   * A joined child's persisted state is its `run.json`, never a run file
+   * (design §5.2): the shape the checks below read, from the state alone.
+   * `undefined` for a root, a file child, or a child with no `run.json`.
+   */
+  private async readChildState(
+    address: ResolvedWorkingFileAddress
+  ): Promise<unknown> {
+    if (!address.child) return undefined;
+    try {
+      const state = await ChildRunStore.readState(this.workspaceRoot, address);
+      return {
+        startedAt: state.startedAt,
+        steps: [],
+        _runtime: state.runtime,
+      };
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
    * Resolve external ownership for the exact working file supplied by the caller.
    * The lock is read twice so the returned inspection proves one stable acquisition.
    */
   async resolve(workingFilePath: string): Promise<ExternalExecutionResolution> {
-    const address =
-      WorkflowPaths.parseWorkingFileAddressFromPath(workingFilePath);
+    // A child's `run.json` is a valid target: the persisted
+    // state read below is that child's, and the root's lock covers it only
+    // while it lists the child as executing (`lockCovers`).
+    const address: ResolvedWorkingFileAddress | undefined =
+      WorkflowPaths.parseWorkingFileAddressFromPath(workingFilePath) ??
+      WorkflowPaths.parseRunAddressFromWorkingFile(
+        this.workspaceRoot,
+        workingFilePath
+      );
     const decision: ExternalExecutionDecisionLog = {
       event: "external-execution-resolution",
       workflowKey: address?.workflowKey,
@@ -119,9 +151,11 @@ export class ExternalExecutionResolver {
 
     let workingFile: WorkingFile;
     try {
-      const rawWorkingFile = await (
-        this.options.readWorkingFile ?? readWorkingFile
-      )(workingFilePath);
+      const rawWorkingFile =
+        (await this.readChildState(address)) ??
+        (await (this.options.readWorkingFile ?? readWorkingFile)(
+          workingFilePath
+        ));
       if (!isWorkingFile(rawWorkingFile)) {
         return this.finish(
           decision,
@@ -303,12 +337,20 @@ function isExecutionState(value: unknown): value is ExecutionState {
   return Object.values(EXECUTION_STATES).includes(value as ExecutionState);
 }
 
+/** What a working-file path names: a top-level file (a draft has no run) or a child run. */
+type ResolvedWorkingFileAddress =
+  | { workflowKey: WorkflowKey; runRef?: RunRef; child?: undefined }
+  | ChildRunAddress;
+
 function sameAddress(
   lock: WorkflowRunnerLock,
-  address: { workflowKey: WorkflowKey; runRef?: string }
+  address: ResolvedWorkingFileAddress
 ): boolean {
-  return (
-    lock.workflowKey === address.workflowKey && lock.runRef === address.runRef
+  const { workflowKey, runRef, child } = address;
+  if (runRef === undefined) return false;
+  return lockCovers(
+    lock,
+    child ? { workflowKey, runRef, child } : { workflowKey, runRef }
   );
 }
 

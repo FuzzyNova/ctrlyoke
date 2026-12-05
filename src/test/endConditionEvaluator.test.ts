@@ -490,6 +490,60 @@ suite("EndConditionEvaluator Tests", () => {
   });
 
   suite("evaluateCondition - Integration", () => {
+    test("script lookup ignores a workflow folder and uses the execution locations", async () => {
+      const flows = path.join(workspaceRoot, "flows");
+      fs.mkdirSync(flows);
+      fs.writeFileSync(path.join(flows, "child-only.js"), "source");
+      assert.strictEqual(
+        await evaluator.resolvePathForTest("./child-only.js"),
+        null
+      );
+      const workingDirectory = path.join(workspaceRoot, "execution");
+      const temporaryHome = makeTempDir("ctrlyoke-script-lookup-home-");
+      const priorHome = process.env.HOME;
+      const priorUserProfile = process.env.USERPROFILE;
+      try {
+        process.env.HOME = temporaryHome;
+        process.env.USERPROFILE = temporaryHome;
+        const locations = [
+          workingDirectory,
+          workspaceRoot,
+          path.join(workspaceRoot, ".ctrlyoke"),
+          EndConditionEvaluator.getUserHomeScriptsDir(),
+        ];
+        for (const location of locations) {
+          fs.mkdirSync(location, { recursive: true });
+          fs.writeFileSync(path.join(location, "child-only.js"), "script");
+        }
+        // Removing the winner exposes the next location, in the same order
+        // used by both top-level and child runs. The source folder never wins.
+        for (const location of locations) {
+          const expected = path.join(location, "child-only.js");
+          assert.strictEqual(
+            await evaluator.resolvePathForTest(
+              "./child-only.js",
+              workingDirectory
+            ),
+            await fs.promises.realpath(expected)
+          );
+          fs.unlinkSync(expected);
+        }
+        assert.strictEqual(
+          await evaluator.resolvePathForTest(
+            "./child-only.js",
+            workingDirectory
+          ),
+          null
+        );
+      } finally {
+        if (priorHome === undefined) delete process.env.HOME;
+        else process.env.HOME = priorHome;
+        if (priorUserProfile === undefined) delete process.env.USERPROFILE;
+        else process.env.USERPROFILE = priorUserProfile;
+        removeTempDir(temporaryHome);
+      }
+    });
+
     test("ignores directory candidates at every script lookup location", async () => {
       const workingDirectory = path.join(workspaceRoot, "working-directory");
       fs.mkdirSync(workingDirectory);

@@ -172,8 +172,7 @@ suite("OutputHistoryTimelineAdapter", () => {
   test("projects settled sub-workflow metadata as an ordered history item", () => {
     const payload = {
       resolvedWorkflowPath: "/work/child.yaml",
-      childWorkflowKey: "child-key" as never,
-      childRunRef: "child-run" as never,
+      child: { segment: "child-seg", attempt: 1 },
       outcome: { status: "completed" as const },
     };
     const history = new OutputHistoryTimelineAdapter().project(MANIFEST, [
@@ -211,8 +210,7 @@ suite("OutputHistoryTimelineAdapter", () => {
       attemptIndex: 0,
       definitionRevision: 1,
       payload: {
-        childWorkflowKey: "child-key" as never,
-        childRunRef: "child-run" as never,
+        child: { segment: "child-seg", attempt: 1 },
         outcome: { status: "completed" as const },
         ranWith: ranWith as never,
       },

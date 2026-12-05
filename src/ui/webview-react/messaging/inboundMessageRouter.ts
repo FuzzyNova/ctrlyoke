@@ -90,6 +90,8 @@ import { terminalRegistry } from "../terminalRegistry";
 import { registerTerminalHandlers } from "./terminalMessageHandlers";
 import {
   deliversWhileInlineProjectionOpen,
+  isRunModeSnapshotReplay,
+  markRunModeSnapshotApplied,
   registerInlineProjectionHandlers,
   restoreInlineBaseReturn,
 } from "./inlineProjectionMessageHandlers";
@@ -115,6 +117,7 @@ import {
   isHarnessId,
   NOTIFICATION_KINDS,
   USER_FEEDBACK_SEVERITY,
+  SUB_WORKFLOW_DASHBOARD_LABELS,
   UX_SNAPSHOT_STATUSES,
   type UserFeedbackSeverity,
   WORKFLOW_VIEW_ADDRESS_KIND,
@@ -124,6 +127,9 @@ import type {
   UserFeedbackMessage,
   BatchedDashboardMessage,
   RunViewPagesLoadedMessage,
+  ChildRunChangesMessage,
+  ChildRunDeletedMessage,
+  StepChildRunsMessage,
   FindInRunViewResultMessage,
 } from "@root/types/WebviewMessageTypes";
 import type { WorkflowOutputHistory } from "@root/types/OutputHistoryTypes";
@@ -140,10 +146,17 @@ import { mergeSubWorkflowRuntime } from "@utils/subWorkflowRuntimeMerge";
 import { getReadyPreferredViewAddress } from "@/navigation/readyRoute";
 import {
   areWorkflowAddressesEqual,
+  isEditableRunModeState,
+  isTopRunModeFrameAddress,
   workflowViewAddressKey,
   saveTargetAddress,
 } from "@utils/viewAddress";
 import { getTargetKey, toOutputMessageTarget } from "@utils/outputProjection";
+import { isSameRunAddress } from "@root/utils/ChildRunIdentity";
+import type { ChildRunAddress } from "@root/types/SubWorkflowTypes";
+import { shownRunAddressOfView } from "@utils/inlineAddressNavigation";
+import { childRunChangesKey } from "@utils/childRunChanges";
+import { requestChildRunChanges } from "@utils/childRunChangesRequest";
 import { navigateToWorkflowAddress } from "@utils/runNavigation";
 import { routeForAddress, serializeRoute } from "@/navigation/route";
 import { notifyUser, showWebviewToast } from "@utils/notifyUser";
@@ -756,13 +769,6 @@ export function createMessageHandlers(
     ) {
       useUiStore.getState().setViewingDeletedWorkflow(null);
     }
-    // A restore can bring back runs a link learned were deleted.
-    if (
-      message.action === HISTORY_TRASH_ACTIONS.RESTORE &&
-      message.ok === true
-    ) {
-      useUiStore.getState().clearUnavailableRuns();
-    }
     if (typeof message.entryId === "string") {
       useHistoryTrashStore.getState().clearEntryPending(message.entryId);
     }
@@ -985,6 +991,34 @@ export function createMessageHandlers(
         .markAppliedDefinitionRevision(incomingDefinitionRevision);
     }
     applyWorkflowPropertiesFromMessage(message);
+  };
+
+  // --------------------------------------------------------------------------
+  // SELECT_PROMPT_FOR_EDIT - The host asks to select a step once its view is
+  // loaded (Edit in a new run on a file-backed step). It follows that view's
+  // RUN_VIEW_LOADED in order, so the step list it indexes is already applied
+  // when that load landed. It names the view the index belongs to and is dropped
+  // unless that view is on screen: a load that was superseded or dropped would
+  // otherwise select that index in whatever view is loaded instead.
+  // --------------------------------------------------------------------------
+  handlers[MESSAGE_TYPES.SELECT_PROMPT_FOR_EDIT] = (message) => {
+    const index = message.index;
+    if (
+      !areWorkflowAddressesEqual(
+        message.viewAddress,
+        useUiStore.getState().displayedViewAddress
+      )
+    ) {
+      return;
+    }
+    const step =
+      typeof index === "number" && Number.isInteger(index)
+        ? useWorkflowStore.getState().steps[index]
+        : undefined;
+    if (!step) return;
+    useEditorStore
+      .getState()
+      .selectPrompt({ kind: FINAL_STEP_PHASES.QUEUE, index }, step);
   };
 
   // --------------------------------------------------------------------------
@@ -1702,11 +1736,36 @@ export function createMessageHandlers(
     // The card offers the child run instead of Edit once it knows the child.
     const { output } = message;
     mergeSubWorkflowRuntime(message.target, {
-      childWorkflowKey: output.childWorkflowKey,
-      childRunRef: output.childRunRef,
+      child: output.child,
       startedAt: message.timestampMs,
       completedAt: message.timestampMs,
     });
+  };
+
+  // Refreshed child attempt rows. The host throttles them per client, so one can
+  // land after the client moved on; only the run still on screen takes them.
+  handlers[MESSAGE_TYPES.CHILD_RUN_ROWS_UPDATED] = (message) => {
+    const ui = useUiStore.getState();
+    const shown = shownRunAddressOfView(ui.appliedViewAddress, ui.inlineFrames);
+    if (!shown || !isSameRunAddress(shown, message.run)) return;
+    useUiStore.setState({ childRunRows: message.rows });
+  };
+
+  // The shown child settled: its final summary replaces the load-time one the
+  // banner reads. A push that arrives after the client moved on is dropped.
+  handlers[MESSAGE_TYPES.SHOWN_RUN_SUMMARY_UPDATED] = (message) => {
+    const ui = useUiStore.getState();
+    // Use the applied address: during a load the displayed address is already
+    // optimistic, while the workflow stores still belong to the applied run.
+    const shown = shownRunAddressOfView(ui.appliedViewAddress, ui.inlineFrames);
+    if (
+      !shown ||
+      !message.run ||
+      !message.summary ||
+      !isSameRunAddress(shown, message.run)
+    )
+      return;
+    useUiStore.setState({ shownRunSummary: message.summary });
   };
 
   // --------------------------------------------------------------------------
@@ -2641,19 +2700,12 @@ export function createMessageHandlers(
     const answersPendingRequest =
       !!message.requestId &&
       uiStore.pendingRunViewRequestId === message.requestId;
-    const requestedAddress = answersPendingRequest
-      ? uiStore.pendingRunViewAddress
-      : null;
     if (answersPendingRequest) {
       uiStore.rollbackRunViewLoad();
     }
-    // A link into a deleted run (a sub-workflow step's "Open run →", a
-    // child's "Started by") is stale, not broken: say so calmly, stay on the
-    // view the user was on, and stop offering that link.
+    // A link into a deleted run is stale, not broken: say so calmly and stay
+    // on the view the user was on.
     if (message.reason === WORKFLOW_ACTION_FAILURE_REASONS.RUN_UNAVAILABLE) {
-      if (requestedAddress?.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
-        uiStore.markRunUnavailable(requestedAddress);
-      }
       notifyUser(message.error, USER_FEEDBACK_SEVERITY.INFO);
     } else {
       notifyUser(
@@ -2744,6 +2796,18 @@ export function createMessageHandlers(
       liveState,
     } = message;
     if (!address || !workingFile) return;
+    // A child run's snapshot belongs to the innermost run-mode frame only: one
+    // built before Back (or for a level no longer shown) must not paint over
+    // the view the client returned to.
+    if (
+      address.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE &&
+      !isTopRunModeFrameAddress(useUiStore.getState(), address)
+    ) {
+      WebviewLog.debug(
+        "[RUN_VIEW_LOADED] dropping a child-run snapshot for a frame that is not on top"
+      );
+      return;
+    }
     // A paged history ships CLI aggregates as `structured.pagedEventRefs`
     // (indices into the activity events *as received*). Expand them here, once,
     // before the history reaches workflowStore and before any live event can
@@ -2754,6 +2818,12 @@ export function createMessageHandlers(
         ? expandPagedAggregateEvents(rawHistory)
         : rawHistory;
     const incomingDefinitionRevision = workingFile.definitionRevision ?? 1;
+    // A run-mode inline frame's snapshot is the *child's* run file, addressed
+    // by the INLINE address: its definition revision is not the base's, so the
+    // monotonic-revision guards and the revision bookkeeping below leave the
+    // base's revisions (which the next mutation names) alone.
+    const isInlineRunSnapshot =
+      address.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE;
     // A late response from a previous selector click must not overwrite the
     // most recently requested address.
     const uiStore = useUiStore.getState();
@@ -2811,6 +2881,7 @@ export function createMessageHandlers(
     if (
       !message.requestId &&
       isCurrentAddress &&
+      !isInlineRunSnapshot &&
       isRegressiveDefinitionSnapshot(
         incomingDefinitionRevision,
         currentDefinitionRevision,
@@ -2857,11 +2928,12 @@ export function createMessageHandlers(
     // state so unchanged rows keep their identities and nothing in the output
     // pane redraws. Anything else is a genuine view change and clears runtime
     // state as before.
-    const isSameViewReplay =
-      isCurrentAddress &&
-      currentDefinitionRevision !== null &&
-      incomingDefinitionRevision === currentDefinitionRevision &&
-      !message.definitionRollback;
+    const isSameViewReplay = isInlineRunSnapshot
+      ? isRunModeSnapshotReplay(address) && !message.definitionRollback
+      : isCurrentAddress &&
+        currentDefinitionRevision !== null &&
+        incomingDefinitionRevision === currentDefinitionRevision &&
+        !message.definitionRollback;
     // The undo history is scoped to the *address*, not to a revision of it.
     // Every run-addressed write pushes a full invalidation snapshot back to
     // the client that made it, one revision ahead of the applied head, so
@@ -2869,7 +2941,18 @@ export function createMessageHandlers(
     // entry it had just recorded — and made the first undo wipe the rest of
     // the stack, redo included. A rollback (Discard) does restart the epoch:
     // its past states describe revisions that no longer exist.
-    const preserveUndoHistory = isCurrentAddress && !message.definitionRollback;
+    //
+    // A joined child's editable run-mode frame is the same case: its own
+    // commit republishes its snapshot, and the history must survive that. The
+    // frame's INLINE address is applied by the view message before any
+    // snapshot arrives, so `isCurrentAddress` cannot tell a new frame from a
+    // republish there; `isRunModeSnapshotReplay` can (a new epoch resets it),
+    // so entering another frame, attempt or pass still starts fresh.
+    const preserveUndoHistory = isInlineRunSnapshot
+      ? isRunModeSnapshotReplay(address) &&
+        isEditableRunModeState(uiStore) &&
+        !message.definitionRollback
+      : isCurrentAddress && !message.definitionRollback;
     // The selected address was set optimistically before this asynchronous
     // snapshot arrived. Clearing it here briefly records an addressless route,
     // which makes Back/Forward require several clicks to cross one run switch.
@@ -2993,24 +3076,38 @@ export function createMessageHandlers(
     useWorkflowStore.getState().syncIncomingWorkflowProperties(normalized);
     // Back out of an inline projection: this is the base the client was sent
     // to, so the history it had before the first frame opened comes back.
-    restoreInlineBaseReturn(address);
+    if (!isInlineRunSnapshot) restoreInlineBaseReturn(address);
     const ui = useUiStore.getState();
+    // The base's own revisions stay the ones the next mutation names.
+    const baseDefinitionRevision = isInlineRunSnapshot
+      ? (uiStore.appliedDefinitionRevision ?? incomingDefinitionRevision)
+      : incomingDefinitionRevision;
+    const displayedRevisions = {
+      definitionRevision: isInlineRunSnapshot
+        ? (uiStore.displayedDefinitionRevision ?? incomingDefinitionRevision)
+        : (workingFile.definitionRevision ?? 1),
+      descriptorRevision: message.descriptorRevision,
+    };
     // workflowStore now genuinely holds this address's content — record it
     // separately from the optimistic displayedViewAddress below so a later
     // requestless snapshot's stale-check has an honest baseline.
-    ui.markViewAddressApplied(address, incomingDefinitionRevision);
+    ui.markViewAddressApplied(address, baseDefinitionRevision);
+    if (isInlineRunSnapshot) markRunModeSnapshotApplied(address);
     ui.setDisplayedRunView(
       address,
       runSummaries,
       executionRunRef,
-      {
-        definitionRevision: workingFile.definitionRevision ?? 1,
-        descriptorRevision: message.descriptorRevision,
-      },
+      displayedRevisions,
       pendingRewind ?? runtime?.pendingRewind,
       message.runDirectory,
       message.isSystemGenerated
     );
+    useUiStore.setState({
+      shownRunSummary: message.shownRunSummary ?? null,
+      childRunRows: message.childRunRows ?? [],
+      resolvedWorkflowSources: message.resolvedWorkflowSources ?? {},
+      shownRunBoundLive: isInlineRunSnapshot && liveState !== undefined,
+    });
     ui.setDefinitionChangedOutside(
       message.definitionChangedOutside
         ? { address, ...message.definitionChangedOutside }
@@ -3044,10 +3141,13 @@ export function createMessageHandlers(
       );
     }
     if (history) {
-      const isExecutionRun =
-        address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN &&
-        executionRunRef !== undefined &&
-        address.runRef === executionRunRef;
+      // A run-mode frame bound to the live child instance carries its state
+      // (`liveState`); a stored child run has none.
+      const isExecutionRun = isInlineRunSnapshot
+        ? liveState !== undefined
+        : address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN &&
+          executionRunRef !== undefined &&
+          address.runRef === executionRunRef;
       if (isExecutionRun) {
         // An executing run is a live view, but its persisted timeline is still
         // the authoritative baseline. Hydrate that complete history before the
@@ -3625,6 +3725,33 @@ export function createMessageHandlers(
     const m = message as UndoRecordUpdatedMessage;
     if (!m.target || !m.undoRecord) return;
     const uiStore = useUiStore.getState();
+    if (m.child) {
+      const run = {
+        workflowKey: m.workflowKey,
+        runRef: m.runRef,
+        child: m.child,
+      } as ChildRunAddress;
+      // A client that is showing that child holds its steps and records in the
+      // workflow store, like any shown run.
+      // Match the applied address for the same in-flight-load reason as the
+      // summary push above.
+      const shown = shownRunAddressOfView(
+        uiStore.appliedViewAddress,
+        uiStore.inlineFrames
+      );
+      if (shown && isSameRunAddress(shown, run)) {
+        useWorkflowStore.getState().setUndoRecord(m.target, m.undoRecord);
+        useWorkflowStore
+          .getState()
+          .updateHistoryStepUndoRecord(m.target, m.undoRecord);
+      }
+      // A loaded history (behind a row's changes dialog) is now stale: re-read
+      // it so the dialog and its counts follow the undo.
+      if (uiStore.childChangeHistories[childRunChangesKey(run)]) {
+        requestChildRunChanges(run);
+      }
+      return;
+    }
     const messageAddress: WorkflowViewAddress = {
       workflowKey: m.workflowKey,
       kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
@@ -3639,6 +3766,39 @@ export function createMessageHandlers(
     useWorkflowStore
       .getState()
       .updateHistoryStepUndoRecord(m.target, m.undoRecord);
+  };
+
+  // --------------------------------------------------------------------------
+  // CHILD_RUN_CHANGES - a child attempt's history for its changes dialog
+  // --------------------------------------------------------------------------
+  handlers[MESSAGE_TYPES.CHILD_RUN_CHANGES] = (message) => {
+    const m = message as ChildRunChangesMessage;
+    if (!m.run) return;
+    const uiStore = useUiStore.getState();
+    if (m.history) {
+      uiStore.setChildChangeHistory(childRunChangesKey(m.run), m.history);
+      return;
+    }
+    // The attempt could not be read: do not leave its dialog loading forever.
+    if (uiStore.childChangesDialog?.requestId === m.requestId) {
+      uiStore.closeChildChangesDialog();
+      notifyUser(
+        SUB_WORKFLOW_DASHBOARD_LABELS.childChangesUnavailable,
+        USER_FEEDBACK_SEVERITY.ERROR
+      );
+    }
+  };
+
+  // --------------------------------------------------------------------------
+  // STEP_CHILD_RUNS / CHILD_RUN_DELETED - the "Runs of this step" menu's list
+  // --------------------------------------------------------------------------
+  handlers[MESSAGE_TYPES.STEP_CHILD_RUNS] = (message) => {
+    const m = message as StepChildRunsMessage;
+    useUiStore.getState().setStepChildRuns(m.requestId, m.entries ?? []);
+  };
+  handlers[MESSAGE_TYPES.CHILD_RUN_DELETED] = (message) => {
+    const m = message as ChildRunDeletedMessage;
+    useUiStore.getState().removeStepChildRun(m.run);
   };
 
   // --------------------------------------------------------------------------

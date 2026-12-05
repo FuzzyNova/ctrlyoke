@@ -52,9 +52,9 @@ export function selectorNamesLineage(
   selector: string,
   workflowKey: WorkflowKey,
   workflowName: string | undefined,
-  hiddenLink?: Pick<WorkflowLineageDescriptor, "parentLineage" | "testRunOf">
+  hiddenLink?: Pick<WorkflowLineageDescriptor, "testRunOf">
 ): boolean {
-  if (hiddenLink?.parentLineage || hiddenLink?.testRunOf) return false;
+  if (hiddenLink?.testRunOf) return false;
   const normalized = selector.toLowerCase();
   return (
     workflowName?.toLowerCase() === normalized ||

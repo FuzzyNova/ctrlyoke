@@ -1,6 +1,15 @@
+import {
+  directContinuationOf,
+  assertChildRunContinuable,
+  ChildRunDirectActionError,
+} from "./core/orchestration/ChildRunDirectAction";
 import { ensureMinFsThreadpoolSize } from "./utils/ThreadPoolBootstrap";
 ensureMinFsThreadpoolSize(64);
 
+import { ChildRunStore } from "./core/orchestration/ChildRunStore";
+import { assertLineageAvailable } from "./core/orchestration/RunTreeLockState";
+import { isChildRunAddress } from "./types/SubWorkflowTypes";
+import { formatChildRunSelector } from "./utils/ChildRunSelector";
 import { waitForUsageGuardResumes } from "./cli/CliUsageGuardWait";
 import { recordContinueUsageGuardOverride } from "./cli/CliUsageGuardOverride";
 import { Command } from "commander";
@@ -12,6 +21,7 @@ import { NodePlatformAdapter } from "./platform/NodePlatformAdapter";
 import {
   applyCliPropertyOverrides,
   buildCliPropertyOverrides,
+  persistForcedStepOverrides,
 } from "./cli/CliPropertyOverrides";
 import { ConsoleUserFeedbackSink } from "./platform/ConsoleUserFeedbackSink";
 import type { ResolvedCliConfig } from "./platform/NodePlatformAdapter";
@@ -22,6 +32,7 @@ import type { SubWorkflowInstance } from "./types/SubWorkflowTypes";
 import {
   createCliSubWorkflowInstance,
   createCliWorkflowInstance,
+  disposeCliRunTreeLockHosts,
 } from "./cli/CliWorkflowInstanceFactory";
 import { mergeCliVarsIntoWorkflow } from "./cli/CliVarOverrides";
 import { rebaseWorkflowStepPaths } from "./core/WorkflowStepPathRebaser";
@@ -32,7 +43,6 @@ import {
   RUNNER_IDS,
   PROMPT_FILE_RESOLUTION_STATUSES,
   STEP_TYPES,
-  WORKFLOW_LOCK_LIVENESS,
   COMPATIBILITY_DIAGNOSTIC_SEVERITIES,
   CLI_VALIDATE_TARGET_KINDS,
   CLI_VALIDATE_ERROR_CODES,
@@ -100,6 +110,7 @@ import {
   buildCliValidationJsonResult,
   type CliValidationJsonHarness,
 } from "./cli/CliJsonResultBuilder";
+import { resolveCliSubWorkflowLevels } from "./cli/CliSubWorkflowLevels";
 import { Log } from "./utils/Log";
 import { setRuntimeMode } from "./utils/RuntimeMode";
 import {
@@ -139,9 +150,9 @@ import {
   getAuthoredSourcePath,
   PromptFileParser,
 } from "./core/PromptFileParser";
-import { readWorkflowLockInspection } from "./utils/WorkflowLockInspector";
 import * as WorkflowPaths from "./utils/WorkflowPaths";
 import {
+  resolveCliChildRun,
   resolveCliRunRefAtLineage,
   resolveCliWorkflowKey,
 } from "./cli/CliRunSelector";
@@ -991,6 +1002,23 @@ async function runCommand(
     });
   };
   if (
+    options.child !== undefined &&
+    operation.kind !== CLI_RUN_OPERATION_KINDS.APPEND &&
+    operation.kind !== CLI_RUN_OPERATION_KINDS.CONTINUE
+  ) {
+    reportRunUsageError(
+      new CliUsageError(new ChildRunDirectActionError().message)
+    );
+  }
+  if (
+    operation.kind === CLI_RUN_OPERATION_KINDS.RUN &&
+    (options as RunOptions).run !== undefined
+  ) {
+    reportRunUsageError(
+      new CliUsageError("Use `ctrlyoke continue` to continue a run")
+    );
+  }
+  if (
     operation.kind === CLI_RUN_OPERATION_KINDS.RUN &&
     options.sessionId !== undefined &&
     options.resumeSession === false
@@ -1346,6 +1374,7 @@ async function runCommand(
     },
     dispose: async () => {
       await instance.shutdown();
+      await disposeCliRunTreeLockHosts();
       // Flush any pending retry aggregate so an interrupted run still reports
       // the attempts it made. Idempotent with normal/error exit paths.
       releaseLiveOutputState();
@@ -1497,6 +1526,7 @@ async function runCommand(
       },
     });
     releaseLiveOutputState();
+    await disposeCliRunTreeLockHosts();
 
     const state = instance.promptQueue.getState();
     const schemaRefusal = runStateRefusals.first();
@@ -1513,13 +1543,17 @@ async function runCommand(
 
     if (options.json) {
       const promptFile = instance.promptQueue.getWorkflowFile();
-      const outputProjection = await resolveCliJsonOutputProjection(
+      const resolvedOutput = await resolveCliJsonOutputProjection(
         instance,
         state,
         workingDir
       );
       const result = buildCliJsonResult({
         state,
+        child: options.child,
+        childPath: instance.getRunAddress()?.child,
+        workflowKey: instance.getRunAddress()?.workflowKey,
+        runRef: instance.getRunAddress()?.runRef,
         promptFile,
         ...resolveCliRunHarnessAndModel(
           getCliReportingWorkflow(
@@ -1531,7 +1565,8 @@ async function runCommand(
         ),
         workflowFileReference: file,
         workspaceRoot: workingDir,
-        outputProjection,
+        outputProjection: resolvedOutput?.projection,
+        subWorkflowLevels: resolvedOutput?.subWorkflowLevels,
         finalStepRuntime: instance.promptQueue.getFinalStepRuntime(),
       });
       if (emitJsonResult) {
@@ -1586,6 +1621,7 @@ async function runCommand(
     process.exit(exitCode);
   } catch (err) {
     releaseLiveOutputState();
+    await disposeCliRunTreeLockHosts();
     reportCliError(err, {
       json: options.json && emitJsonResult,
       ...(returnExitCode
@@ -1595,6 +1631,7 @@ async function runCommand(
         const state = instance.getQueueState();
         return buildCliJsonResult({
           state: undefined,
+          child: options.child,
           promptFile: instance.promptQueue.getWorkflowFile(),
           ...resolveCliRunHarnessAndModel(
             getCliReportingWorkflow(
@@ -1606,8 +1643,9 @@ async function runCommand(
           ),
           workflowFileReference: file,
           workspaceRoot: workingDir,
-          workflowKey: state.workflowKey,
-          runRef: state.runRef,
+          workflowKey:
+            instance.getRunAddress()?.workflowKey ?? state.workflowKey,
+          runRef: instance.getRunAddress()?.runRef ?? state.runRef,
           error: message,
         });
       },
@@ -2179,9 +2217,12 @@ async function resolveCliJsonOutputProjection(
   state: QueueState,
   workspaceRoot: string
 ) {
-  if (!state.workflowKey || !state.runRef) {
-    return undefined;
-  }
+  const address =
+    instance.getRunAddress() ??
+    (state.workflowKey && state.runRef
+      ? { workflowKey: state.workflowKey, runRef: state.runRef }
+      : undefined);
+  if (!address) return undefined;
 
   const workflowFile = instance.promptQueue.getWorkflowFile();
   const finalStepRuntime = instance.promptQueue.getFinalStepRuntime();
@@ -2200,18 +2241,31 @@ async function resolveCliJsonOutputProjection(
     : [];
   const manifestPath = instance
     .getOutputHistoryManager()
-    .getHistoryFilePath(state.workflowKey, state.runRef);
+    .getHistoryFilePath(address);
 
-  return instance
-    .getOutputHistoryManager()
-    .getRunOutputResolver()
-    .resolveAttemptProjection(manifestPath, queueTargets, finalStepTargets, {
+  const resolver = instance.getOutputHistoryManager().getRunOutputResolver();
+  const projectionOptions = {
+    workspaceRoot,
+    approvedExternalRoots:
+      ConfigurationUtils.getEffectiveApprovedExternalFileRoots(
+        ExternalRootsTrustStore.canonicalizeRoot(workspaceRoot)
+      ),
+  };
+  return {
+    projection: await resolver.resolveAttemptProjection(
+      manifestPath,
+      queueTargets,
+      finalStepTargets,
+      projectionOptions
+    ),
+    subWorkflowLevels: await resolveCliSubWorkflowLevels(
       workspaceRoot,
-      approvedExternalRoots:
-        ConfigurationUtils.getEffectiveApprovedExternalFileRoots(
-          ExternalRootsTrustStore.canonicalizeRoot(workspaceRoot)
-        ),
-    });
+      manifestPath,
+      resolver,
+      projectionOptions,
+      address.child
+    ),
+  };
 }
 
 async function executeAddressedCliOperation(
@@ -2304,15 +2358,51 @@ async function executeAddressedCliOperation(
     operation.run,
     "--run"
   );
-  const target = await validateCliContinuationTarget(
+  const resolved = await resolveCliChildRun(
     workspaceRoot,
-    workflowKey,
-    runRef,
+    { workflowKey, runRef },
+    options.child
+  );
+  const address = isChildRunAddress(resolved)
+    ? directContinuationOf(resolved)
+    : resolved;
+  if (isChildRunAddress(address)) {
+    const joined = await ChildRunStore.readJoined(workspaceRoot, address);
+    assertChildRunContinuable(joined);
+    // Return an exact, pasteable selector even when the caller omitted attempts.
+    options.child = formatChildRunSelector(address.child);
+  }
+  const target = await RunContinuationService.validateContinuationTarget(
+    workspaceRoot,
+    address,
     lineageRepository,
     operation.kind === CLI_RUN_OPERATION_KINDS.APPEND
       ? RUN_CONTINUATION_ACTIONS.APPEND
-      : RUN_CONTINUATION_ACTIONS.CONTINUE
+      : RUN_CONTINUATION_ACTIONS.CONTINUE,
+    false,
+    cliRunnerHostIdentity
   );
+  const execute = async (revision: number): Promise<void> => {
+    const prepared = async (): Promise<void> => {
+      await applyAddressedCliPropertyOverrides(
+        instance,
+        options,
+        ConfigurationUtils.getIntegrationMode(),
+        false
+      );
+      await warnIfNeeded();
+    };
+    if (isChildRunAddress(address)) {
+      await instance.continueChildRunDirectly(address, revision, prepared);
+    } else {
+      await instance.executeContinuationAtRun(
+        workflowKey,
+        runRef,
+        revision,
+        prepared
+      );
+    }
+  };
 
   if (operation.kind === CLI_RUN_OPERATION_KINDS.APPEND) {
     const descriptor = await lineageRepository.readDescriptor(
@@ -2323,7 +2413,7 @@ async function executeAddressedCliOperation(
     // lineage's latest source file.
     const runLaunchContext = await readRunLaunchContext(
       workspaceRoot,
-      { workflowKey, runRef },
+      address,
       { imported: Boolean(descriptor.importedFrom) }
     );
     const tail = await parseAppendTail(
@@ -2337,8 +2427,7 @@ async function executeAddressedCliOperation(
     );
     const appended = await RunContinuationService.appendStepsToRun(
       workspaceRoot,
-      workflowKey,
-      runRef,
+      address,
       tail,
       target.definitionRevision,
       ConfigurationUtils.getGlobalMaxSteps(),
@@ -2357,40 +2446,15 @@ async function executeAddressedCliOperation(
         )
       );
     }
-    await instance.executeContinuationAtRun(
-      workflowKey,
-      runRef,
-      appended.definitionRevision,
-      async () => {
-        await applyAddressedCliPropertyOverrides(
-          instance,
-          options,
-          ConfigurationUtils.getIntegrationMode(),
-          false
-        );
-        await warnIfNeeded();
-      }
-    );
+    await execute(appended.definitionRevision);
     return;
   }
 
-  const persisted = await readRunDefinition(workspaceRoot, workflowKey, runRef);
+  const persisted = isChildRunAddress(address)
+    ? (await ChildRunStore.readJoined(workspaceRoot, address)).workingFile
+    : await readRunDefinition(workspaceRoot, workflowKey, runRef);
   recordContinueUsageGuardOverride(instance, persisted);
-
-  await instance.executeContinuationAtRun(
-    workflowKey,
-    runRef,
-    target.definitionRevision,
-    async () => {
-      await applyAddressedCliPropertyOverrides(
-        instance,
-        options,
-        ConfigurationUtils.getIntegrationMode(),
-        false
-      );
-      await warnIfNeeded();
-    }
-  );
+  await execute(target.definitionRevision);
 }
 
 async function applyAddressedCliPropertyOverrides(
@@ -2409,24 +2473,29 @@ async function applyAddressedCliPropertyOverrides(
         : { ...options, harness: undefined, model: undefined },
       defaultHarness
     );
-  const originalModel = workflow.model;
-  const notices = applyCliPropertyOverrides(workflow, overrides);
-  const workflowProperties: Record<string, unknown> = {
-    ...overrides.workflow,
-  };
-  if (overrides.workflow.toolPermissions) {
-    workflowProperties.toolPermissions = workflow.toolPermissions;
-  }
-  if (originalModel !== undefined && workflow.model === undefined) {
-    workflowProperties.model = undefined;
-  }
-  if (Object.keys(workflowProperties).length > 0) {
-    await instance.promptQueue.updateWorkingFileProperties(workflowProperties, {
-      allowDeletes: true,
-    });
-  }
+  let notices: string[];
   if (overrides.forced.size > 0) {
-    await instance.promptQueue.updateWorkingFile(true);
+    notices = await persistForcedStepOverrides(instance.promptQueue, overrides);
+  } else {
+    const originalModel = workflow.model;
+    notices = applyCliPropertyOverrides(workflow, overrides);
+    const workflowProperties: Record<string, unknown> = {
+      ...overrides.workflow,
+    };
+    if (overrides.workflow.toolPermissions) {
+      workflowProperties.toolPermissions = workflow.toolPermissions;
+    }
+    if (originalModel !== undefined && workflow.model === undefined) {
+      workflowProperties.model = undefined;
+    }
+    if (Object.keys(workflowProperties).length > 0) {
+      await instance.promptQueue.updateWorkingFileProperties(
+        workflowProperties,
+        {
+          allowDeletes: true,
+        }
+      );
+    }
   }
   if (!options.quiet && !options.json) {
     for (const notice of notices) console.log(chalk.yellow(notice));
@@ -2477,37 +2546,7 @@ async function assertLineageAvailableForCli(
   workspaceRoot: string,
   workflowKey: WorkflowKey
 ): Promise<void> {
-  const lockInspection = await readWorkflowLockInspection(
-    workspaceRoot,
-    workflowKey
-  );
-  if (lockInspection.liveness === WORKFLOW_LOCK_LIVENESS.ACTIVE) {
-    throw new Error("Another run in this workflow lineage is executing");
-  }
-}
-
-async function validateCliContinuationTarget(
-  workspaceRoot: string,
-  workflowKey: WorkflowKey,
-  runRef: RunRef,
-  lineageRepository: WorkflowLineageRepository,
-  action:
-    | typeof RUN_CONTINUATION_ACTIONS.APPEND
-    | typeof RUN_CONTINUATION_ACTIONS.CONTINUE
-): Promise<{
-  definitionRevision: number;
-  descriptorRevision: number;
-  allowInterruptedRun: boolean;
-}> {
-  return RunContinuationService.validateContinuationTarget(
-    workspaceRoot,
-    workflowKey,
-    runRef,
-    lineageRepository,
-    action,
-    false,
-    cliRunnerHostIdentity
-  );
+  await assertLineageAvailable(workspaceRoot, workflowKey, true);
 }
 
 async function readRunDefinition(

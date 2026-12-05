@@ -1,3 +1,4 @@
+import { writeTrustedRunFile } from "../helpers/trustedRunFile";
 import * as assert from "assert";
 import * as fs from "fs/promises";
 import * as os from "os";
@@ -45,6 +46,7 @@ import {
   getSearchIndexDir,
   INDEX_SCHEMA_VERSION,
 } from "../../core/orchestration/HistorySearchIndexLayout";
+import { childRunFilePath } from "../helpers/childRunTree";
 
 class SmallSnapshotHistorySearchIndexService extends HistorySearchIndexService {
   protected override get maxSnapshotResults(): number {
@@ -68,6 +70,56 @@ suite("HistorySearchIndexService", () => {
 
   teardown(async () => {
     await fs.rm(workspaceRoot, { recursive: true, force: true });
+  });
+
+  test("indexes child runs separately from their root", async () => {
+    const workflowKey = "nested-search" as WorkflowKey;
+    const runRef = WorkflowPaths.formatRunRef(1000);
+    const childPath = [
+      { segment: "p1", attempt: 1 },
+      { segment: "p2", attempt: 2 },
+    ];
+    await createRun(workflowKey, 1, 1000, [
+      createStatusDraft(1100, "tree shared term"),
+    ]);
+    const childDir = WorkflowPaths.childRunDir(
+      workspaceRoot,
+      workflowKey,
+      runRef,
+      childPath
+    );
+    await writeTrustedRunFile(
+      childRunFilePath(workspaceRoot, workflowKey, runRef, childPath),
+      {}
+    );
+    const manifest = await recorder.initializeRunAt(
+      childDir,
+      workflowKey,
+      1,
+      1000,
+      EXECUTION_STATES.COMPLETED
+    );
+    await recorder.appendEvents(manifest, [
+      createStatusDraft(1100, "tree shared term"),
+    ]);
+    const sources = await listRunSources(workspaceRoot);
+    assert.strictEqual(sources.length, 3);
+    assert.ok(
+      sources.some(
+        (source) =>
+          JSON.stringify(source.childPath) === JSON.stringify(childPath)
+      )
+    );
+    const response = await new HistorySearchIndexService().search(
+      { query: "tree shared term", limit: 10 },
+      workspaceRoot
+    );
+    assert.strictEqual(response.results.length, 2);
+    assert.ok(response.results.some((result) => !result.childPath));
+    assert.deepStrictEqual(
+      response.results.find((result) => result.childPath)?.childPath,
+      childPath
+    );
   });
 
   test("preserves harness attribution across same-step reruns", async () => {

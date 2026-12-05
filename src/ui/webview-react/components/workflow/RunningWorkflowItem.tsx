@@ -42,6 +42,7 @@ import {
 
 interface RunningWorkflowItemProps {
   workflow: WorkflowSummary;
+  attentionBadge?: React.ReactNode;
   isCurrent: boolean;
   hasActiveTerminal: boolean;
   tier?: WorkflowRowTier;
@@ -83,6 +84,7 @@ interface RunningWorkflowItemProps {
  */
 export const RunningWorkflowItem: React.FC<RunningWorkflowItemProps> = ({
   workflow,
+  attentionBadge,
   isCurrent,
   hasActiveTerminal,
   tier = "stacked",
@@ -202,10 +204,13 @@ export const RunningWorkflowItem: React.FC<RunningWorkflowItemProps> = ({
           )
         }
         badge={
-          <ExecutionStateBadge
-            state={executionState}
-            isNarrow={isCompactRow(tier)}
-          />
+          <>
+            <ExecutionStateBadge
+              state={executionState}
+              isNarrow={isCompactRow(tier)}
+            />
+            {attentionBadge}
+          </>
         }
         usage={
           hasWorkflowTokenUsage(workflow.tokenTotals) ? (

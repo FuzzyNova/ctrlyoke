@@ -5,7 +5,10 @@ import { MESSAGE_TYPES } from "../../types/messages";
 import { useVsCodeApi, isStandalone } from "@hooks/useVsCodeApi";
 import { useWorkspaceViewerStore } from "@store/workspaceViewerStore";
 import { useIsMobile, useMediaQuery } from "@hooks/useMediaQuery";
-import { useIsViewingInlineProjection } from "@hooks/useIsViewingInlineProjection";
+import {
+  useIsViewingInlineProjection,
+  useIsViewingRunModeFrame,
+} from "@hooks/useIsViewingInlineProjection";
 import { useWorkflowExecutionControls } from "@hooks/useWorkflowExecutionControls";
 import { sendMessage } from "@messaging/sendMessage";
 import { WebviewLog } from "@utils/logger";
@@ -97,6 +100,10 @@ export const Header: React.FC = () => {
   // An open inline workflow or Test run shows its trail in the breadcrumb bar
   // (`HeaderStatusBanner`), so the switcher stays available in every view.
   const isInlineProjectionOpen = useIsViewingInlineProjection();
+  // A run-mode frame shows a child run: Save acts on a definition file it does
+  // not own, so it is hidden there. Undo/Redo stays (disabled when the host
+  // keeps the frame read-only): a joined child's step edits are undoable.
+  const isRunModeFrame = useIsViewingRunModeFrame();
   const execution = useWorkflowExecutionControls();
   const {
     controls: { isRunning, isPausing, isPaused, isCancelling, slot2 },
@@ -218,21 +225,25 @@ export const Header: React.FC = () => {
       aria-label="Workflow action controls"
     >
       {/* Save button — inside an inline workflow it saves the workflow the
-          projection belongs to. */}
-      <button
-        className={`control-button flex h-full self-stretch items-center justify-center ${btnSize.iconButton} rounded-none border-0 transition-colors ${
-          canSave
-            ? "bg-btn-secondary-bg text-btn-secondary-fg hover:bg-btn-secondary-hover"
-            : "bg-btn-secondary-bg text-btn-secondary-fg opacity-50 cursor-not-allowed"
-        }`}
-        onClick={handleSave}
-        disabled={!canSave}
-        title={saveTitle}
-        aria-label="Save workflow"
-      >
-        <Icon name="save" className={`${btnSize.icon}`} />
-      </button>
-      <div className="cy-button-group-divider" />
+          projection belongs to; a run-mode frame has nothing to save. */}
+      {!isRunModeFrame && (
+        <>
+          <button
+            className={`control-button flex h-full self-stretch items-center justify-center ${btnSize.iconButton} rounded-none border-0 transition-colors ${
+              canSave
+                ? "bg-btn-secondary-bg text-btn-secondary-fg hover:bg-btn-secondary-hover"
+                : "bg-btn-secondary-bg text-btn-secondary-fg opacity-50 cursor-not-allowed"
+            }`}
+            onClick={handleSave}
+            disabled={!canSave}
+            title={saveTitle}
+            aria-label="Save workflow"
+          >
+            <Icon name="save" className={`${btnSize.icon}`} />
+          </button>
+          <div className="cy-button-group-divider" />
+        </>
+      )}
       <UndoRedoControl
         isRunning={isRunning}
         isPaused={isPaused}

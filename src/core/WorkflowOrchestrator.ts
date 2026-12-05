@@ -15,9 +15,21 @@ import {
 import {
   WorkingFileManager,
   applyWorkflowPropertyWrites,
+  transformDefinitionReplacement,
 } from "./WorkingFileManager";
 import type { ExecutionWorkspace } from "../types/WorkflowContextTypes";
 import { RunContinuationService } from "./orchestration/RunContinuationService";
+import { ChildDefinitionTransaction } from "./orchestration/ChildDefinitionTransaction";
+import { ChildRunStore } from "./orchestration/ChildRunStore";
+import {
+  assertChildRunContinuable,
+  directContinuationOf,
+} from "./orchestration/ChildRunDirectAction";
+import { describeRunAddress } from "../utils/ChildRunIdentity";
+import {
+  isTreeExecuting,
+  type RunTreeLockHosts,
+} from "./orchestration/RunTreeLockHost";
 import { createPriorContextResolver } from "./orchestration/AddressedPriorContextResolver";
 import {
   buildEphemeralWorkflowStep,
@@ -28,19 +40,32 @@ import {
   sanitizeClipboardWorkflowStep,
   stripViewOnlyWorkflowStepFields,
 } from "./WorkflowStepSanitizer";
-import { replaceInlineWrapper } from "./InlineProjection";
+import {
+  replaceEditedInlineWrapper,
+  mintAndCarryEditedWrapper,
+  wrapperAtPath,
+  withoutTrustedExternalRoots,
+  wrapperBodyOf,
+} from "./InlineProjection";
 import { isRecord } from "../utils/JsonTypeGuards";
 import { assertStepMutable, positionalStepIds } from "./StepIdentity";
 import {
   InlineProjectionCommitError,
   InlineProjectionService,
   type InlineBaseMatch,
+  type InlineChildDefinitionCommit,
+  assertFileTrustedRootsUnchanged,
   inlineWrapperLost,
   type InlineNewWrapperCommit,
   type InlineNewWrapperResult,
   type InlineWrapperCommit,
 } from "./orchestration/InlineProjectionService";
 import { inlineFrameAddress } from "./orchestration/InlineProjectionRegistry";
+import { planEditInNewRun } from "./orchestration/InlineEditInNewRun";
+import {
+  inlineAddressOf as inlineAddressOfChildRun,
+  resolve as resolveInlineChildRuns,
+} from "./orchestration/InlineChildRunResolver";
 import {
   InlineTestRunLauncher,
   InlineTestRunNeedsConfirmationError,
@@ -81,6 +106,7 @@ import {
   type InlinePendingWrapper,
   type AuthoredInlineWorkflowDefinition,
   type WorkflowLineageViewAddress,
+  type InlineViewAddress,
   type WorkflowLineageDescriptor,
   type CoordinationScopeSnapshot,
   type WorktreeRunProjection,
@@ -91,6 +117,7 @@ import type { OutputExecutionTarget } from "../types/OutputHistoryTypes";
 import {
   ACTION_TYPES,
   isInlineProjectionQueueAction,
+  isInlineRunViewContinueAction,
   queuePositionForAction,
   EXTERNAL_EXECUTION_RESOLUTION_KINDS,
   HARNESS_IDS,
@@ -99,6 +126,7 @@ import {
   INLINE_COPY_PROVENANCE_ACTIONS,
   INLINE_PROJECTION_COMMIT_FAILURE_REASONS,
   IN_FLIGHT_EXECUTION_STATES,
+  RUN_CONTINUATION_ACTIONS,
   PROMPT_PROPERTIES,
   STEP_TYPES,
   getHarnessDisplayName,
@@ -119,6 +147,7 @@ import {
   type ActionType,
   type WorktreeManagementAction,
   type RunDefinitionDecision,
+  type RunContinuationAction,
   ACTIVE_EXECUTION_STATES,
   APPEND_MODES,
   DEFAULT_WORKFLOW_NAME,
@@ -128,6 +157,7 @@ import {
   INLINE_TEST_RUN_CONFIRMATION_KINDS,
   INLINE_TEST_RUN_REFUSAL_REASONS,
   INLINE_TEST_RUN_RESULT_STATUSES,
+  type InlineFrameMode,
   WORKFLOW_VIEW_ADDRESS_KIND,
   SESSION_KINDS,
   TERMINAL_SESSION_STATUS,
@@ -169,8 +199,6 @@ import type {
   InlineCopyProvenanceChange,
   InlineWrapperTarget,
   RunInlineTestMessage,
-  ResolveChildRunTestMessage,
-  ChildRunTestResolvedMessage,
 } from "../types/WebviewMessageTypes";
 import type { PendingParallelGroupRange } from "./ParallelGroupTopology";
 import { Log } from "../utils/Log";
@@ -190,12 +218,17 @@ import { OutputHistoryManager } from "./orchestration/OutputHistoryManager";
 import { clearRunSummaryCache } from "./orchestration/RunSummaryCache";
 import { EndConditionEvaluator } from "./EndConditionEvaluator";
 import * as WorkflowPaths from "../utils/WorkflowPaths";
+import { changesMessageRunAddress } from "../utils/ChangesMessageRunAddress";
+import { deleteChildRunAttempt } from "./orchestration/ChildRunDeleter";
+import {
+  listStepChildRuns,
+  type StepChildRunsRequest,
+} from "./orchestration/StepChildRunLister";
+import type { StepChildRunEntry } from "../types/WebviewMessageTypes";
 import { TimelineRecorder } from "./orchestration/TimelineRecorder";
 import {
   isActiveLock,
-  isSelfOwnedLock,
   readWorkflowLockInspection,
-  readWorkflowLockOwnershipInspection,
 } from "../utils/WorkflowLockInspector";
 import { readRunLaunchContext } from "./orchestration/RunLaunchContextReader";
 import { WorkflowLineageRepository } from "./orchestration/WorkflowLineageRepository";
@@ -250,6 +283,7 @@ import {
 } from "./orchestration/WorkflowInstanceRegistry";
 import {
   RunViewPublisher,
+  runAddressOfView,
   type DefinitionRollbackInvalidation,
   type StepColorInvalidation,
 } from "./orchestration/RunViewPublisher";
@@ -257,7 +291,12 @@ import {
   inlineProjectionRefusal,
   sameViewAddress,
 } from "../utils/WorkflowViewAddress";
-import type { ChildRunLaunchContext } from "../types/SubWorkflowTypes";
+import {
+  SUB_WORKFLOW_SOURCE_KINDS,
+  type ChildRunAddress,
+  type ChildRunLaunchContext,
+  type RunAddress,
+} from "../types/SubWorkflowTypes";
 import {
   RunLifecycleService,
   type RunLifecycleViewPort,
@@ -518,6 +557,14 @@ export function insertedStepIndex(
   return index;
 }
 
+/** A direct continue ended during preparation because a stop was latched. */
+class DirectContinueStoppedError extends Error {
+  constructor() {
+    super("The sub-workflow run was stopped before it started");
+    this.name = "DirectContinueStoppedError";
+  }
+}
+
 export class WorkflowOrchestrator
   implements
     SubWorkflowQueueTarget,
@@ -529,24 +576,50 @@ export class WorkflowOrchestrator
   // ─────────────────────────────────────────────────────────────────────────
 
   private workflowInstanceRegistryInstance?: WorkflowInstanceRegistry;
-  private get workflowInstanceRegistry(): WorkflowInstanceRegistry {
+  protected get workflowInstanceRegistry(): WorkflowInstanceRegistry {
     return (this.workflowInstanceRegistryInstance ??=
       this.createWorkflowInstanceRegistry());
   }
-  private set workflowInstanceRegistry(value: WorkflowInstanceRegistry) {
+  protected set workflowInstanceRegistry(value: WorkflowInstanceRegistry) {
     this.workflowInstanceRegistryInstance = value;
   }
 
   private inlineProjectionServiceInstance?: InlineProjectionService;
+  /**
+   * Joined children this process is continuing directly (design §7.2), keyed
+   * by `describeRunAddress`: each resolves once its run settled and its tree
+   * lease was released.
+   */
+  protected readonly directChildContinues = new Map<string, Promise<void>>();
+  /**
+   * Direct continues whose child has not reported prepared yet, keyed by
+   * `describeRunAddress`. A stop aimed at the child then has no live instance
+   * to reach, so it is latched here and honored the moment the child is ready
+   * (before any step runs).
+   */
+  private readonly preparingDirectContinues = new Map<
+    string,
+    { stopRequested: boolean }
+  >();
   /** Sessions and commits behind every client's inline-projection frames. */
   private get inlineProjectionService(): InlineProjectionService {
     return (this.inlineProjectionServiceInstance ??=
       new InlineProjectionService(
         this.workflowInstanceRegistry.getInlineProjectionRegistry(),
         {
+          workspaceRoot: () => this.currentWorkspaceFolderPath,
           getViewAddress: (clientId) => this.getViewAddress(clientId),
           readBaseDefinition: (base) => this.readLineageDefinition(base),
           commitWrapper: (commit) => this.commitInlineWrapper(commit),
+          commitChildDefinition: (commit) =>
+            this.commitInlineChildDefinition(commit),
+          readJoinedChild: async (address) => {
+            const joined = await ChildRunStore.readJoined(
+              this.requireWorkspaceRoot(),
+              address
+            );
+            return joined.trusted ? joined.workingFile : undefined;
+          },
           commitNewWrapper: (commit) => this.commitInlineNewWrapper(commit),
           sendToClient: (clientId, message) =>
             this.viewMessageSinks.get(clientId)?.(message),
@@ -561,25 +634,63 @@ export class WorkflowOrchestrator
             return {
               definitionRevision,
               descriptorRevision: descriptor.revision,
+              baseLabel: await this.baseCrumbLabel(base, descriptor),
             };
           },
-          readChildLineages: async (workflowKey) =>
-            (
-              await this.lineageRepository.readDescriptor(
-                this.requireWorkspaceRoot(),
-                workflowKey
-              )
-            ).childLineages,
-          readRunDefinition: async (workflowKey, runRef) =>
-            (
-              await this.readLineageDefinition({
-                workflowKey,
-                kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
-                runRef,
-              })
-            ).definition,
+          resolveChildRuns: (address) =>
+            resolveInlineChildRuns(this.requireWorkspaceRoot(), address),
+          readRunFile: (address) =>
+            ChildRunStore.readRunFileForDisplay(
+              this.requireWorkspaceRoot(),
+              address
+            ),
+          publishRunModeView: async (clientId, address, runAddress, reply) => {
+            const shown = await this.runViewPublisher.loadShownRunViewForClient(
+              address,
+              runAddress,
+              reply ?? this.requireViewSink(clientId),
+              clientId
+            );
+            // A client forgotten meanwhile (disconnect, switch) gets no watch.
+            if (shown) this.watchShownChildRun(clientId, runAddress);
+          },
+          forgetRunMode: (clientId) => {
+            this.externalRunWatchCoordinator.unwatchShownChildRun(clientId);
+            this.runViewPublisher.forgetClient(clientId);
+          },
+          leaveRunMode: async (clientId, base, options, reply) => {
+            this.externalRunWatchCoordinator.unwatchShownChildRun(clientId);
+            await this.runViewPublisher.leaveShownRunView(
+              base,
+              reply ?? this.requireViewSink(clientId),
+              clientId,
+              options
+            );
+          },
         }
       ));
+  }
+
+  /**
+   * The root crumb's text for an inline stack (design §3): the workflow's name,
+   * and for a run base `— Run <runId>`. Best effort: an unreadable manifest
+   * leaves the bare name.
+   */
+  private async baseCrumbLabel(
+    base: WorkflowLineageViewAddress,
+    descriptor: { workflowName?: string }
+  ): Promise<string> {
+    const name = descriptor.workflowName || base.workflowKey;
+    if (base.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN) return name;
+    try {
+      const { runId } = await this.getOutputHistoryManager().readRunManifest({
+        workflowKey: base.workflowKey,
+        runRef: base.runRef,
+      });
+      return `${name} — Run ${runId}`;
+    } catch {
+      return name;
+    }
   }
 
   /**
@@ -587,7 +698,7 @@ export class WorkflowOrchestrator
    * changed outside them (design §3): a parent edit, a run's progress, another
    * client's commit. Cheap when no projection hangs from it.
    */
-  private refreshInlineProjections(match: InlineBaseMatch): void {
+  protected refreshInlineProjections(match: InlineBaseMatch): void {
     this.inlineProjectionServiceInstance?.refreshLinkedViewers(match);
   }
 
@@ -695,6 +806,12 @@ export class WorkflowOrchestrator
       observeWorkflowActivity: (summary) =>
         this.observeWorkflowActivity(summary),
       refreshInlineProjections: (match) => this.refreshInlineProjections(match),
+      childProgress: (child, settled) => {
+        this.runViewPublisherInstance?.scheduleChildRows(child);
+        if (settled) {
+          this.runViewPublisherInstance?.scheduleShownChildSummary(child);
+        }
+      },
       viewAddressChanged: (clientId) =>
         this.runViewPublisherInstance?.dropClientPin(clientId),
       viewAddressUpdated: (clientId) => {
@@ -2065,11 +2182,6 @@ export class WorkflowOrchestrator
     );
   }
 
-  /** True when the host window has no folder open; see {@link setWorkspaceFolderRequired}. */
-  isWorkspaceFolderRequired(): boolean {
-    return this.workspaceFolderRequired;
-  }
-
   /**
    * Mark ctrlyoke as not yet initialized in this workspace. Blocks startup
    * auto-load and broadcasts WORKSPACE_INIT_REQUIRED to the webview instead of
@@ -2731,7 +2843,7 @@ export class WorkflowOrchestrator
    * child beside an editing member up front, as it does for a lane.
    */
   private async runSubWorkflowAlongsideCurrentStep(
-    runAddress: { workflowKey: WorkflowKey; runRef: RunRef } | undefined,
+    runAddress: WorkflowRunAddress | undefined,
     source: SubWorkflowAppendSource,
     clientId: string
   ): Promise<void> {
@@ -2754,16 +2866,14 @@ export class WorkflowOrchestrator
       this.findLiveInstanceForRun(address) ??
       this.findResidentInstanceForRun(address.workflowKey, address.runRef);
     const definitionRevision =
-      await RunContinuationService.readRunDefinitionRevision(
-        workspaceRoot,
-        address.workflowKey,
-        address.runRef
-      );
+      await RunContinuationService.readRunDefinitionRevision(workspaceRoot, {
+        workflowKey: address.workflowKey,
+        runRef: address.runRef,
+      });
     const joined =
       await RunContinuationService.appendStepsToActiveParallelGroup(
         workspaceRoot,
-        address.workflowKey,
-        address.runRef,
+        { workflowKey: address.workflowKey, runRef: address.runRef },
         [await source.stepFor(resident)],
         definitionRevision,
         ConfigurationUtils.getGlobalMaxSteps(),
@@ -3535,7 +3645,7 @@ export class WorkflowOrchestrator
     descriptor: Pick<WorkflowLineageDescriptor, "importedFrom">
   ): Promise<ChildRunLaunchContext | undefined> {
     if (address.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN) return undefined;
-    return readRunLaunchContext(workspaceRoot, address, {
+    return readRunLaunchContext(workspaceRoot, runAddressOfView(address), {
       imported: Boolean(descriptor.importedFrom),
     });
   }
@@ -3595,17 +3705,21 @@ export class WorkflowOrchestrator
       }
       const inheritedLayer =
         await this.inlineProjectionService.inheritedLayer(clientId);
+      // Below a file level, references and trust resolve from that file, not
+      // from the top-level parent (design phase 5 §7.2).
+      const fileReference =
+        await this.inlineProjectionService.fileReferencePathOf(clientId);
+      const sourceDefinitionPath =
+        fileReference ?? sources.sourceDefinitionPath;
+      const trustIdentityPath =
+        fileReference ?? sources.workflowTrustSourcePath;
       return {
         definition,
         address: inlineFrameAddress(frame),
         definitionRevision,
         ...(inheritedLayer ? { inheritedLayer } : {}),
-        ...(sources.sourceDefinitionPath
-          ? { sourceDefinitionPath: sources.sourceDefinitionPath }
-          : {}),
-        ...(sources.workflowTrustSourcePath
-          ? { trustIdentityPath: sources.workflowTrustSourcePath }
-          : {}),
+        ...(sourceDefinitionPath ? { sourceDefinitionPath } : {}),
+        ...(trustIdentityPath ? { trustIdentityPath } : {}),
       };
     }
     // An INLINE address whose frames are gone is a stale view, not its parent.
@@ -4110,7 +4224,15 @@ export class WorkflowOrchestrator
     // Loading a draft or run view is switching workflows: any inline
     // projection this client had open is left (design §1). Its edits are
     // already committed, so nothing is lost.
+    // A refused navigation (a deleted run) leaves the client's view, its
+    // frames and the publisher's record of what it shows untouched.
+    await this.runViewPublisher.assertAddressAvailable(address);
     this.inlineProjectionService.clear(clientId);
+    // Void an in-flight run-mode load first: one that finished between the
+    // unwatch and the publisher's own release would install a watcher that
+    // nothing removes.
+    this.runViewPublisher.voidClientLoad(clientId);
+    this.externalRunWatchCoordinator.unwatchShownChildRun(clientId);
     await this.runViewPublisher.loadRunViewForClient(
       address,
       send,
@@ -4135,6 +4257,57 @@ export class WorkflowOrchestrator
     );
   }
 
+  /**
+   * A child attempt's recorded changes moved (an undo or redo was recorded in
+   * its timeline): refresh its row in the parent's output, whose change count
+   * and "View N changes" button read that timeline.
+   */
+  notifyChildRunChangesRecorded(child: ChildRunAddress): void {
+    this.runViewPublisher.scheduleChildRows(child);
+  }
+
+  /** The child runs of one workflow step: this run's attempts, and for level 1 the lineage's other runs. */
+  async listStepChildRuns(
+    request: StepChildRunsRequest
+  ): Promise<StepChildRunEntry[]> {
+    const stateRoot = this.currentWorkspaceFolderPath;
+    if (!stateRoot) return [];
+    return listStepChildRuns(
+      {
+        stateRoot,
+        listRunRefs: (workflowKey) =>
+          this.lineageRepository.listRunRefs(stateRoot, workflowKey),
+        maxRuns: ConfigurationUtils.getMaxRuns(),
+      },
+      request
+    );
+  }
+
+  /**
+   * Permanently delete one child attempt (design §4.3). Refused while the
+   * root's tree executes. Afterwards every client showing the root, or a
+   * frame inside it, is re-resolved: a frame on the deleted attempt falls
+   * back like a missing recorded attempt, and the parent's rows drop it.
+   * Resolves false when the attempt was already gone.
+   */
+  async deleteChildRun(run: ChildRunAddress): Promise<boolean> {
+    const stateRoot = this.currentWorkspaceFolderPath;
+    if (!stateRoot) throw new Error("No workspace is open");
+    const deleted = await deleteChildRunAttempt(
+      { stateRoot, isTreeExecuting: (root) => this.isRunInFlight(root) },
+      run
+    );
+    this.runViewPublisher.forgetChildRun(run);
+    await this.invalidateRunViews(run.workflowKey, run.runRef);
+    this.runViewPublisher.scheduleChildRows(run);
+    return deleted;
+  }
+
+  /** One child attempt's redacted history for its changes dialog. */
+  async readChildRunChanges(run: ChildRunAddress) {
+    return this.runViewPublisher.readChildRunChanges(run);
+  }
+
   async findInRunViewForClient(
     request: Parameters<RunViewPublisher["findInRunViewForClient"]>[0],
     send: (message: unknown) => void,
@@ -4152,57 +4325,33 @@ export class WorkflowOrchestrator
    * When a CLI or another window owns the run, the local instance is retired
    * and only the runner lock and run file show it, so a live lock held by
    * anyone else that names the run is judged by the run file's execution
-   * state, the same state the dashboard shows for a watched run.
+   * state, the same state the dashboard shows for a watched run. A child
+   * continued directly runs under an idle root (design §7.3), so the tree's
+   * executing children count too: this window's `RunTreeLockHosts` and a
+   * foreign lock's `executingChildren`.
    */
-  async isRunInFlight(address: WorkflowRunAddress): Promise<boolean> {
+  /** This window's run tree locks, under which joined children are continued directly. */
+  getRunTreeLockHosts(): RunTreeLockHosts {
+    return this.workflowInstanceRegistry.runTreeLockHosts;
+  }
+
+  async isRunInFlight(address: RunAddress): Promise<boolean> {
     const state = this.workflowInstanceRegistry
-      .findInstanceForLineage(address.workflowKey)
+      .findInstanceForRunAddress(address)
       ?.getQueueState();
-    if (
-      state?.runRef === address.runRef &&
-      IN_FLIGHT_EXECUTION_STATES.has(state.status)
-    ) {
+    if (state && IN_FLIGHT_EXECUTION_STATES.has(state.status)) {
       return true;
     }
     const workspaceRoot = this.currentWorkspaceFolderPath;
     if (!workspaceRoot) return false;
-    const inspection = await readWorkflowLockOwnershipInspection(
-      workspaceRoot,
-      address.workflowKey,
-      this.runnerHostIdentity
-    );
-    if (
-      !isActiveLock(inspection) ||
-      isSelfOwnedLock(inspection) ||
-      inspection.lock.runRef !== address.runRef
-    ) {
-      return false;
-    }
-    try {
-      const runFile = JSON.parse(
-        await fs.promises.readFile(
-          WorkflowPaths.runFilePath(
-            workspaceRoot,
-            address.workflowKey,
-            address.runRef
-          ),
-          "utf8"
-        )
-      ) as WorkingFile;
-      const executionState = runFile._runtime?.executionState;
-      // An owner that has not written a state yet is starting the run.
-      return (
-        executionState === undefined ||
-        IN_FLIGHT_EXECUTION_STATES.has(executionState)
-      );
-    } catch {
-      // Unreadable mid-write: another process holds the run, so refuse.
-      return true;
-    }
+    return isTreeExecuting(workspaceRoot, address, {
+      hosts: this.workflowInstanceRegistry.runTreeLockHosts,
+      observer: this.runnerHostIdentity,
+    });
   }
 
   async getWorkspaceSnapshotFileContent(
-    address: WorkflowRunAddress,
+    address: RunAddress,
     target: OutputExecutionTarget,
     filePath: string
   ): Promise<
@@ -4216,6 +4365,7 @@ export class WorkflowOrchestrator
     const key = JSON.stringify([
       address.workflowKey,
       address.runRef,
+      address.child ?? null,
       target,
       filePath,
     ]);
@@ -4243,7 +4393,7 @@ export class WorkflowOrchestrator
   }
 
   private async readWorkspaceSnapshotFileContent(
-    address: WorkflowRunAddress,
+    address: RunAddress,
     target: OutputExecutionTarget,
     filePath: string
   ): Promise<
@@ -4255,15 +4405,22 @@ export class WorkflowOrchestrator
     | undefined
   > {
     const workspaceRoot = this.requireWorkspaceRoot();
-    const liveInstance = this.workflowInstanceRegistry.findInstanceForLineage(
-      address.workflowKey
-    );
-    const historyManager =
-      liveInstance?.getQueueState().runRef === address.runRef
-        ? liveInstance.getOutputHistoryManager()
-        : new OutputHistoryManager(workspaceRoot);
+    // A child run is read through its own address; the live instance serves it
+    // only when that instance is exactly this run's (a lineage's resident owns
+    // the root run, never a child's history).
+    const liveInstance = address.child
+      ? this.workflowInstanceRegistry.findInstanceForRunAddress(address)
+      : this.workflowInstanceRegistry.findInstanceForLineage(
+          address.workflowKey
+        );
+    const isLiveRun = address.child
+      ? liveInstance !== undefined
+      : liveInstance?.getQueueState().runRef === address.runRef;
+    const historyManager = isLiveRun
+      ? liveInstance!.getOutputHistoryManager()
+      : new OutputHistoryManager(workspaceRoot);
     return historyManager.getSnapshotFileContent(
-      historyManager.getHistoryFilePath(address.workflowKey, address.runRef),
+      historyManager.getHistoryFilePath(address),
       target,
       filePath
     );
@@ -4370,7 +4527,10 @@ export class WorkflowOrchestrator
    */
   private prepareInlineMutation(
     mutation: WorkflowDefinitionMutation,
-    address: Extract<WorkflowViewAddress, { kind: "inline" }>,
+    address: Extract<
+      WorkflowViewAddress,
+      { kind: typeof WORKFLOW_VIEW_ADDRESS_KIND.INLINE }
+    >,
     clientId: string,
     viewed: WorkflowViewAddress | null
   ): void {
@@ -4433,10 +4593,9 @@ export class WorkflowOrchestrator
 
     const target = await RunContinuationService.validateContinuationTarget(
       workspaceRoot,
-      runAddress.workflowKey,
-      runAddress.runRef,
+      { workflowKey: runAddress.workflowKey, runRef: runAddress.runRef },
       this.lineageRepository,
-      "edit"
+      RUN_CONTINUATION_ACTIONS.EDIT
     );
     assertDefinitionRevision(
       expectedDefinitionRevision,
@@ -4500,7 +4659,7 @@ export class WorkflowOrchestrator
    * step key and checked mutable inside the write, against the definition
    * about to be persisted. Resolves to the base's new definition revision.
    */
-  private async commitInlineWrapper(
+  protected async commitInlineWrapper(
     commit: InlineWrapperCommit,
     newWrapper?: SubWorkflowStep
   ): Promise<number> {
@@ -4517,12 +4676,9 @@ export class WorkflowOrchestrator
       );
     const [segment, ...deeper] = commit.inlinePath;
     const build = (existing: WorkflowStep | undefined): WorkflowStep => {
-      if (
-        !existing ||
-        (!newWrapper &&
-          (existing.type !== STEP_TYPES.WORKFLOW ||
-            typeof existing.workflow === "string"))
-      ) {
+      // A wrapper with a body to edit: an inline body, or a file wrapper's
+      // recorded snapshot (phase 5 §5).
+      if (!existing || (!newWrapper && !wrapperBodyOf(existing))) {
         throw inlineWrapperLost(segment);
       }
       try {
@@ -4533,21 +4689,55 @@ export class WorkflowOrchestrator
           getErrorMessage(error)
         );
       }
+      // The level an edit lands in: a file's `trustedExternalRoots` are the
+      // file's own, so the commit may not change them (and an unchanged
+      // value is not a forbidden key of an inline body, which it would be).
+      const target = newWrapper
+        ? undefined
+        : wrapperAtPath(existing as SubWorkflowStep, deeper);
+      let supplied = commit.authored;
+      if (wrapperBodyOf(target)?.kind === SUB_WORKFLOW_SOURCE_KINDS.FILE) {
+        assertFileTrustedRootsUnchanged(target, commit.authored);
+        supplied = withoutTrustedExternalRoots(commit.authored);
+      }
+      // What the client sent must be authored content: no run metadata and no
+      // snapshot of its own (a `newWrapper` was checked by its caller).
+      const suppliedForbidden = newWrapper
+        ? []
+        : inlineForbiddenKeyIssues({
+            type: STEP_TYPES.WORKFLOW,
+            workflow: supplied,
+          });
       let replacement: SubWorkflowStep;
       try {
         replacement =
           (newWrapper
             ? { ...newWrapper, _runtime: existing._runtime }
             : undefined) ??
-          replaceInlineWrapper(
+          // Ids are kept so the siblings' stable ids (and the recorded
+          // snapshots reached through them) survive the round trip.
+          replaceEditedInlineWrapper(
             existing as SubWorkflowStep,
             deeper,
-            commit.authored
+            commit.authored,
+            commit.identified
           );
       } catch {
         throw inlineWrapperLost(segment);
       }
-      const forbidden = inlineForbiddenKeyIssues(replacement);
+      // A snapshot is never taken from the client; the recorded one is carried
+      // by stable id, and dropped when a wrapper's file changed.
+      if (newWrapper)
+        replacement = mintAndCarryEditedWrapper(
+          existing as SubWorkflowStep,
+          replacement,
+          deeper
+        );
+      const forbidden = [
+        ...suppliedForbidden,
+        // The result is run content: stable ids and file snapshots are legal.
+        ...inlineForbiddenKeyIssues(replacement, "", false, true),
+      ];
       if (forbidden.length > 0) {
         throw new InlineProjectionCommitError(
           INLINE_PROJECTION_COMMIT_FAILURE_REASONS.WRITE_FAILED,
@@ -4629,6 +4819,57 @@ export class WorkflowOrchestrator
       expectedDefinitionRevision
     );
     return definitionRevision;
+  }
+
+  /**
+   * Commit an edit staged in a joined child's run-mode frame (or a definition
+   * frame below one) into its root run (design §6.5), in place of
+   * {@link commitInlineWrapper}, which refuses a started wrapper. The commit
+   * is `ChildDefinitionTransaction`'s, which re-checks under the root and
+   * child locks that no started step changed or moved; each step keeps the
+   * runtime the child holds then. Root viewers then get the new revisions
+   * before their snapshot, as for any run-addressed write.
+   */
+  private async commitInlineChildDefinition({
+    clientId,
+    address,
+    body,
+    expectedRootRevision,
+  }: InlineChildDefinitionCommit): Promise<number> {
+    const root: WorkflowLineageViewAddress = {
+      workflowKey: address.workflowKey,
+      kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+      runRef: address.runRef,
+    };
+    const { expectedDefinitionRevision } = this.reconcileExpectedRevisions(
+      root,
+      clientId,
+      expectedRootRevision,
+      0
+    );
+    const commit = await ChildDefinitionTransaction.mutate(
+      this.requireWorkspaceRoot(),
+      address,
+      expectedDefinitionRevision,
+      (current) => transformDefinitionReplacement(current, body),
+      {
+        action: RUN_CONTINUATION_ACTIONS.EDIT,
+        lineageRepository: this.lineageRepository,
+      }
+    );
+    await this.recordDefinitionWrite(
+      root,
+      clientId,
+      commit.definitionRevision,
+      expectedDefinitionRevision
+    );
+    // Before the invalidation, never after (see `applyRunAddressedMutation`).
+    await this.publishRunRevisionsToViewers(
+      address.workflowKey,
+      address.runRef
+    );
+    await this.invalidateRunViews(address.workflowKey, address.runRef);
+    return commit.definitionRevision;
   }
 
   /**
@@ -4785,7 +5026,12 @@ export class WorkflowOrchestrator
     from: WorkflowViewAddress,
     segment: string,
     reply?: (message: unknown) => void
-  ): Promise<Extract<WorkflowViewAddress, { kind: "inline" }>> {
+  ): Promise<
+    Extract<
+      WorkflowViewAddress,
+      { kind: typeof WORKFLOW_VIEW_ADDRESS_KIND.INLINE }
+    >
+  > {
     return this.inlineProjectionService.open(clientId, from, segment, reply);
   }
 
@@ -4798,7 +5044,10 @@ export class WorkflowOrchestrator
     from: WorkflowViewAddress | null,
     pending: InlinePendingWrapper,
     reply?: (message: unknown) => void
-  ): Promise<Extract<WorkflowViewAddress, { kind: "inline" }> | null> {
+  ): Promise<Extract<
+    WorkflowViewAddress,
+    { kind: typeof WORKFLOW_VIEW_ADDRESS_KIND.INLINE }
+  > | null> {
     return this.inlineProjectionService.openPending(
       clientId,
       from,
@@ -4869,44 +5118,12 @@ export class WorkflowOrchestrator
             )
           )
         ).nextSequence,
-      readRunParentLink: async (address) => {
-        try {
-          const manifest = await new TimelineRecorder().readManifest(
-            WorkflowPaths.manifestPath(
-              workspaceRoot,
-              address.workflowKey,
-              address.runRef
-            )
-          );
-          return manifest.parentRun ? { parentRun: manifest.parentRun } : {};
-        } catch {
-          return null;
-        }
-      },
       defaultWorktree: () => ConfigurationUtils.getDefaultWorktree(),
       createInstance: (options) =>
         registry.createLauncherOwnedInstance(options),
       releaseInstance: (instance) =>
         registry.releaseLauncherOwnedInstance(instance),
     });
-  }
-
-  /**
-   * What the Test run of a sub-workflow child run would test (read-only): the
-   * inline workflow at the run's path from its top-level run, or why there is
-   * none (a workflow file on the way, or a run that is gone).
-   */
-  async resolveChildRunTest(
-    request: ResolveChildRunTestMessage
-  ): Promise<ChildRunTestResolvedMessage> {
-    return {
-      type: MESSAGE_TYPES.CHILD_RUN_TEST_RESOLVED,
-      requestId: request.requestId,
-      run: request.run,
-      target: await this.createInlineTestRunLauncher().resolveChildRunTarget(
-        request.run
-      ),
-    };
   }
 
   /**
@@ -4971,31 +5188,16 @@ export class WorkflowOrchestrator
       address: request.address,
     } as const;
     try {
-      // A stale message after Back, or another client's address, tests
-      // nothing. Pressed on a child run, the view is that run; the launcher
-      // checks it still leads to `address`.
-      const viewed = this.getViewAddress(clientId);
-      const fromChildRun = request.fromChildRun;
-      if (
-        fromChildRun
-          ? !sameViewAddress(viewed, {
-              workflowKey: fromChildRun.workflowKey,
-              kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
-              runRef: fromChildRun.runRef,
-            })
-          : !sameViewAddress(viewed, request.address)
-      ) {
+      // A stale message after Back, or another client's address, tests nothing.
+      if (!sameViewAddress(this.getViewAddress(clientId), request.address)) {
         throw new InlineTestRunRefusedError(
           INLINE_TEST_RUN_REFUSAL_REASONS.FAILED,
-          fromChildRun
-            ? "This sub-workflow run is no longer the one open here. Open it again, then run the test."
-            : "This inline workflow is no longer the one open here. Open it again, then run the test."
+          "This inline workflow is no longer the one open here. Open it again, then run the test."
         );
       }
       const handle = await this.createInlineTestRunLauncher().launch({
         address: request.address,
         expectedDefinitionRevision: request.expectedDefinitionRevision,
-        ...(fromChildRun ? { fromChildRun } : {}),
         acknowledgeParentOutputReads: request.acknowledgeParentOutputReads,
         confirmWorkspaceCheckout: (checkout) =>
           this.confirmTestRunWorkspaceCheckout(
@@ -5667,6 +5869,516 @@ export class WorkflowOrchestrator
     await this.inlineProjectionServiceInstance?.whenIdle();
   }
 
+  /**
+   * Keep a run-mode client's view of a child run current when another process
+   * executes it (a child has no `runner.json`, so nothing else would tell this
+   * one). A child this process runs is bound live and needs no watch. The watch
+   * ends itself once the client no longer shows that run.
+   */
+  private watchShownChildRun(
+    clientId: string,
+    runAddress: ChildRunAddress
+  ): void {
+    const coordinator = this.externalRunWatchCoordinator;
+    if (this.workflowInstanceRegistry.findInstanceForRunAddress(runAddress)) {
+      coordinator.unwatchShownChildRun(clientId);
+      return;
+    }
+    coordinator.watchShownChildRun(
+      clientId,
+      WorkflowPaths.runAddressDir(this.requireWorkspaceRoot(), runAddress),
+      () => {
+        const shown = this.inlineProjectionService.shownRunAddress(clientId);
+        const address = this.getViewAddress(clientId);
+        if (
+          !shown ||
+          !WorkflowPaths.isSameRunAddress(shown, runAddress) ||
+          address?.kind !== WORKFLOW_VIEW_ADDRESS_KIND.INLINE
+        ) {
+          coordinator.unwatchShownChildRun(clientId);
+          return;
+        }
+        void Promise.resolve()
+          .then(() =>
+            this.runViewPublisher.loadShownRunViewForClient(
+              address,
+              runAddress,
+              this.requireViewSink(clientId),
+              clientId
+            )
+          )
+          .catch((error: unknown) => {
+            Log.warn(
+              `[WorkflowOrchestrator] refreshing the shown child run for client=${clientId.slice(0, 12)} failed: ${getErrorMessage(error)}`
+            );
+          });
+      }
+    );
+  }
+
+  /** The client's send channel, or a clear error when it has none. */
+  private requireViewSink(clientId: string): (message: unknown) => void {
+    const sink = this.viewMessageSinks.get(clientId);
+    if (!sink) throw new Error(`Client ${clientId} has no message channel`);
+    return sink;
+  }
+
+  /**
+   * Navigate to an INLINE address, or to a child run's directory address
+   * (converted here: only the host can resolve a level-1 segment against the
+   * root run's definition). Closes the client's stack, shows the address's base
+   * when the client is not already on it, and restores the chain; the frames'
+   * modes are computed from disk as they open.
+   */
+  async openInlineAddress(
+    clientId: string,
+    request: {
+      address?: Extract<
+        WorkflowViewAddress,
+        { kind: typeof WORKFLOW_VIEW_ADDRESS_KIND.INLINE }
+      >;
+      child?: ChildRunAddress;
+    },
+    reply?: (message: unknown) => void
+  ): Promise<void> {
+    if ((request.address === undefined) === (request.child === undefined)) {
+      throw new Error(
+        "Opening an inline address needs exactly one of an address or a child run"
+      );
+    }
+    const address =
+      request.address ??
+      (await inlineAddressOfChildRun(
+        this.requireWorkspaceRoot(),
+        request.child!
+      ));
+    if (!address) {
+      throw new Error("That child run no longer exists in its parent run");
+    }
+    const send = reply ?? this.requireViewSink(clientId);
+    if (this.inlineProjectionService.hasFrames(clientId)) {
+      await this.inlineProjectionService.close(clientId, 0, send);
+    }
+    if (!sameViewAddress(this.getViewAddress(clientId), address.base)) {
+      await this.loadRunViewForClient(address.base, send, clientId);
+    }
+    if (
+      !(await this.inlineProjectionService.restoreChain(
+        clientId,
+        address,
+        send
+      ))
+    ) {
+      throw new Error(
+        "That inline workflow can no longer be opened: its step is gone or has not run"
+      );
+    }
+  }
+
+  /**
+   * "Edit in a new run" (design §2.6): reopen the inline path an address names
+   * editable in an unstarted run of the same lineage. The newest unstarted run
+   * is reused only when the wrapper there holds what is on screen, otherwise
+   * a new run is seeded from the viewed one. A path through a file-backed step
+   * opens the levels above it and selects the step instead. Refused while the
+   * lineage executes, like any new run.
+   */
+  async editInlineInNewRun(
+    clientId: string,
+    address: Extract<
+      WorkflowViewAddress,
+      { kind: typeof WORKFLOW_VIEW_ADDRESS_KIND.INLINE }
+    >,
+    reply?: (message: unknown) => void
+  ): Promise<void> {
+    const workspaceRoot = this.requireWorkspaceRoot();
+    const plan = await planEditInNewRun(
+      {
+        isLineageExecuting: (key) => this.isLineageExecuting(key),
+        readRunFile: async (runAddress) =>
+          JSON.parse(
+            await fs.promises.readFile(
+              WorkflowPaths.runStatePath(workspaceRoot, runAddress),
+              "utf8"
+            )
+          ) as PromptFile,
+        listRunSummaries: (key) =>
+          new OutputHistoryManager(workspaceRoot).getRunSummaries(key),
+      },
+      address
+    );
+    const base = address.base;
+    if (base.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN) return;
+    let runRef = plan.reuseRunRef;
+    if (!runRef) {
+      ({ runRef } = await this.prepareNewRun(
+        { workflowKey: base.workflowKey, runRef: base.runRef },
+        clientId
+      ));
+    }
+    const targetBase = {
+      workflowKey: base.workflowKey,
+      kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+      runRef,
+    } as const;
+    const inlineAddress = {
+      workflowKey: base.workflowKey,
+      kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
+      base: targetBase,
+      inlinePath: plan.inlinePath,
+    } as const;
+    const openedAddress: WorkflowViewAddress =
+      plan.inlinePath.length === 0 ? targetBase : inlineAddress;
+    if (plan.inlinePath.length === 0) {
+      // Nothing to project: land on the new run's own view.
+      const send = reply ?? this.requireViewSink(clientId);
+      if (this.inlineProjectionService.hasFrames(clientId)) {
+        await this.inlineProjectionService.close(clientId, 0, send);
+      }
+      if (!sameViewAddress(this.getViewAddress(clientId), targetBase)) {
+        await this.loadRunViewForClient(targetBase, send, clientId);
+      }
+    } else {
+      await this.openInlineAddress(clientId, { address: inlineAddress }, reply);
+    }
+    if (plan.selectStepIndex !== undefined) {
+      (reply ?? this.requireViewSink(clientId))({
+        type: MESSAGE_TYPES.SELECT_PROMPT_FOR_EDIT,
+        index: plan.selectStepIndex,
+        // The view the index belongs to: the client drops the message if it is
+        // not showing it (its RUN_VIEW_LOADED was superseded or dropped).
+        viewAddress: openedAddress,
+      });
+    }
+  }
+
+  /** The mode of the client's innermost inline frame; undefined while it has none. */
+  inlineProjectionTopFrameMode(clientId: string): InlineFrameMode | undefined {
+    return this.inlineProjectionService.topFrameMode(clientId);
+  }
+
+  /**
+   * The run the client is shown when it is not its lineage's own run: its
+   * run-mode frame's child run. Undefined for a client showing a draft, a
+   * top-level run or a definition.
+   */
+  getShownChildRunAddress(clientId: string): ChildRunAddress | undefined {
+    return this.inlineProjectionService.shownRunAddress(clientId);
+  }
+
+  /**
+   * Whether a changes-dialog message (`workflowKey`, `runRef` and optional
+   * `child`, directly or under `run`) names the run the client's run-mode
+   * frame shows, or a run beneath it. A message naming the root, a sibling or
+   * a malformed path is not served there.
+   */
+  namesShownChildRun(clientId: string, message: unknown): boolean {
+    const shown = this.getShownChildRunAddress(clientId);
+    if (!shown) return false;
+    const named = changesMessageRunAddress(message);
+    return (
+      named !== undefined && WorkflowPaths.isRunAddressWithin(named, shown)
+    );
+  }
+
+  /**
+   * Whether the client views a child run and is bound to that child's live
+   * instance, the one case where a headless approval, steer or interrupt
+   * reaches the child rather than the root run.
+   */
+  isBoundToLiveChildRun(clientId: string): boolean {
+    const shown = this.getShownChildRunAddress(clientId);
+    if (!shown) return false;
+    const live = this.workflowInstanceRegistry.findInstanceForRunAddress(shown);
+    return live !== undefined && live === this.getBoundInstance(clientId);
+  }
+
+  /**
+   * Whether a direct continue of the child the client's run-mode frame shows
+   * is still preparing. Its Stop is then latched rather than routed to a live
+   * instance, so the router admits that one message (not the other live
+   * controls, which would reach the bound parent).
+   */
+  isDirectContinuePreparing(clientId: string): boolean {
+    const shown = this.getShownChildRunAddress(clientId);
+    return (
+      shown !== undefined &&
+      this.preparingDirectContinues.has(describeRunAddress(shown))
+    );
+  }
+
+  /**
+   * Stop the live sub-workflow run the client's run-mode frame shows (design
+   * §2.4). `address` must be that frame's own address, so a stop built before
+   * Back cannot reach a run the client no longer shows, and the client must be
+   * bound to the live child: a child this process does not run has nothing to
+   * stop here. The stop goes through the tree's root instance with the child
+   * path relative to it, so the child (and what it runs) stops and its parent
+   * keeps going.
+   */
+  async stopShownChildRun(
+    clientId: string,
+    address: Extract<WorkflowViewAddress, { kind: "inline" }>
+  ): Promise<void> {
+    const shown = this.getShownChildRunAddress(clientId);
+    const top = this.inlineProjectionService.topFrame(clientId);
+    const topAddress = top ? inlineFrameAddress(top) : null;
+    if (!shown || !topAddress || !sameViewAddress(topAddress, address)) {
+      throw new Error("This sub-workflow run is no longer on screen");
+    }
+    const preparing = this.preparingDirectContinues.get(
+      describeRunAddress(shown)
+    );
+    if (preparing) {
+      preparing.stopRequested = true;
+      return;
+    }
+    if (!this.isBoundToLiveChildRun(clientId)) {
+      throw new Error("This sub-workflow run is not running in this window");
+    }
+    const root = this.workflowInstanceRegistry.findInstanceForRunAddress({
+      workflowKey: shown.workflowKey,
+      runRef: shown.runRef,
+    });
+    // A child continued directly has no executing root to route through;
+    // the tree lock host it runs under stops it (design §7.2).
+    const stopped =
+      (root && (await root.stopChild(shown.child))) ||
+      (await this.workflowInstanceRegistry.runTreeLockHosts.stopChild(
+        this.currentWorkspaceFolderPath ?? "",
+        shown
+      ));
+    if (!stopped) {
+      throw new Error("This sub-workflow run is no longer running");
+    }
+  }
+
+  /**
+   * Whether the client's innermost frame shows a joined child run (design
+   * §8.3). The router's run-mode gate then admits that frame's step edits,
+   * composer and Continue, which act on the child, never the bound parent.
+   */
+  showsJoinedChildRun(clientId: string): boolean {
+    return (
+      this.inlineProjectionService.shownJoinedRunAddress(clientId) !== undefined
+    );
+  }
+
+  /**
+   * Continue the joined child run the client's run-mode frame shows, directly
+   * under its root's tree lock (design §7.2). `address` must be that frame's
+   * own address. Refused while the root run executes (Q6). Resolves once the
+   * child's execution has started; it runs on in the background.
+   */
+  async continueShownChildRun(
+    clientId: string,
+    address: InlineViewAddress,
+    expectedDefinitionRevision: number
+  ): Promise<void> {
+    const child = this.requireShownJoinedChildRun(clientId, address);
+    await this.validateDirectChildContinue(
+      child,
+      RUN_CONTINUATION_ACTIONS.CONTINUE
+    );
+    const root: WorkflowLineageViewAddress = {
+      workflowKey: child.workflowKey,
+      kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+      runRef: child.runRef,
+    };
+    await this.startDirectChildContinue(
+      child,
+      this.reconcileExpectedRevisions(
+        root,
+        clientId,
+        expectedDefinitionRevision,
+        0
+      ).expectedDefinitionRevision
+    );
+  }
+
+  /** The joined child run the client's innermost frame, at `address`, shows. */
+  private requireShownJoinedChildRun(
+    clientId: string,
+    address: WorkflowViewAddress
+  ): ChildRunAddress {
+    const shown = this.inlineProjectionService.shownJoinedRunAddress(clientId);
+    const top = this.inlineProjectionService.topFrame(clientId);
+    const topAddress = top ? inlineFrameAddress(top) : null;
+    if (!shown || !topAddress || !sameViewAddress(topAddress, address)) {
+      throw new Error("This sub-workflow run is no longer on screen");
+    }
+    return shown;
+  }
+
+  /**
+   * The checks a direct continue of `child` must pass before anything is
+   * written for it: a trusted joined child, a root that is not executing
+   * (Q6) and no other sub-workflow of the tree running (Q7).
+   */
+  private async validateDirectChildContinue(
+    child: ChildRunAddress,
+    action: RunContinuationAction
+  ): Promise<void> {
+    const stateRoot = this.requireWorkspaceRoot();
+    // A direct continue this process just stopped leaves its tree lease once
+    // its execution settles; wait for that rather than read our own lock as
+    // an untracked owner. One still running is left to the refusal below.
+    const settling = this.directChildContinues.get(describeRunAddress(child));
+    const live = this.workflowInstanceRegistry.findInstanceForRunAddress(child);
+    if (
+      settling &&
+      !(live && IN_FLIGHT_EXECUTION_STATES.has(live.getQueueState().status))
+    ) {
+      await settling;
+    }
+    const direct = directContinuationOf(child);
+    assertChildRunContinuable(
+      await ChildRunStore.readJoined(stateRoot, direct)
+    );
+    await RunContinuationService.validateContinuationTarget(
+      stateRoot,
+      direct,
+      this.lineageRepository,
+      action,
+      false,
+      this.runnerHostIdentity
+    );
+  }
+
+  /**
+   * Run `child` directly on a launcher-owned instance (design §7.2): the
+   * instance enters the root's tree lock, refusing while the root executes,
+   * and leaves it when the execution settles. Resolves once the run is
+   * prepared (then every client showing the child re-binds to its live
+   * instance, so its output and Stop reach it) or rejects when it could not
+   * start; a later failure is the run's own and is only logged.
+   */
+  protected async republishContinuedChild(
+    child: ChildRunAddress
+  ): Promise<void> {
+    await this.inlineProjectionService.republishShownRun(child);
+  }
+
+  protected continueDirectChildInstance(
+    instance: WorkflowInstance,
+    child: ChildRunAddress,
+    revision: number,
+    onPrepared: () => Promise<void>
+  ): Promise<void> {
+    return instance.continueChildRunDirectly(child, revision, onPrepared);
+  }
+
+  private async startDirectChildContinue(
+    child: ChildRunAddress,
+    expectedDefinitionRevision: number
+  ): Promise<void> {
+    const registry = this.workflowInstanceRegistry;
+    const instance = registry.createDirectChildContinueInstance();
+    const key = describeRunAddress(child);
+    const latch = { stopRequested: false };
+    // As with the settle entry below, only the continue that got there first
+    // owns the latch; a refused second one must not replace or clear it.
+    const ownsLatch = !this.preparingDirectContinues.has(key);
+    if (ownsLatch) this.preparingDirectContinues.set(key, latch);
+    const clearLatch = () => {
+      if (this.preparingDirectContinues.get(key) === latch) {
+        this.preparingDirectContinues.delete(key);
+      }
+    };
+    let markPrepared!: () => void;
+    const prepared = new Promise<void>((resolve) => {
+      markPrepared = resolve;
+    });
+    const run = this.continueDirectChildInstance(
+      instance,
+      directContinuationOf(child),
+      expectedDefinitionRevision,
+      async () => {
+        // A stop that arrived while the child was preparing ends it here,
+        // before the continuation rewinds anything or runs a step.
+        if (latch.stopRequested) throw new DirectContinueStoppedError();
+        markPrepared();
+        // Bind every client showing the child to its live instance as soon
+        // as it has one, so its output and Stop reach it.
+        try {
+          await this.republishContinuedChild(child);
+        } catch (error) {
+          // Preparation was already reported to the caller. Keep the run going
+          // and report the failed view refresh rather than losing the error.
+          Log.warn(
+            `[WorkflowOrchestrator] Could not republish continued child: ${getErrorMessage(error)}`
+          );
+        } finally {
+          clearLatch();
+        }
+        // The callback still precedes execution. Aborting here also avoids
+        // waiting for this run to settle from inside its own preparation.
+        if (latch.stopRequested) throw new DirectContinueStoppedError();
+      }
+    );
+    let started = false;
+    const settled: Promise<void> = run
+      .catch((error: unknown) => {
+        if (started && !(error instanceof DirectContinueStoppedError)) {
+          Log.warn(
+            `[WorkflowOrchestrator] direct continue of ${child.workflowKey}/${child.runRef} ended with an error: ${getErrorMessage(error)}`
+          );
+        }
+      })
+      .finally(() => {
+        clearLatch();
+        registry.releaseLauncherOwnedInstance(instance);
+        if (this.directChildContinues.get(key) === settled) {
+          this.directChildContinues.delete(key);
+        }
+      });
+    // Only the continue that holds the tree owns the entry: a second one,
+    // refused by the tree lock, must neither replace the first's nor delete it.
+    if (!this.directChildContinues.has(key)) {
+      this.directChildContinues.set(key, settled);
+    }
+    try {
+      await Promise.race([prepared, run]);
+    } catch (error) {
+      if (error instanceof DirectContinueStoppedError) return;
+      throw error;
+    }
+    started = true;
+    this.directChildContinues.set(key, settled);
+  }
+
+  /**
+   * The composer's Run in a joined child's run-mode frame (design §7.2):
+   * append the step to the child, then continue it directly. Refused before
+   * anything is written while the root executes (Q6). A child this process is
+   * already running just takes the step, as a running top-level run does.
+   */
+  private async appendAndContinueShownChildRun(
+    clientId: string,
+    mutation: WorkflowDefinitionMutation,
+    append: (queue: PromptQueue) => Promise<void>
+  ): Promise<void> {
+    const child = this.requireShownJoinedChildRun(clientId, mutation.address);
+    const live = this.workflowInstanceRegistry.findInstanceForRunAddress(child);
+    const running =
+      live !== undefined &&
+      IN_FLIGHT_EXECUTION_STATES.has(live.getQueueState().status);
+    if (!running) {
+      await this.validateDirectChildContinue(
+        child,
+        RUN_CONTINUATION_ACTIONS.APPEND
+      );
+    }
+    await this.inlineProjectionService.applyEdit(clientId, mutation, append);
+    if (running) return;
+    const revision =
+      this.inlineProjectionService.topFrame(clientId)?.session.baseRevision;
+    if (revision === undefined) {
+      throw new Error("This sub-workflow run is no longer on screen");
+    }
+    await this.startDirectChildContinue(child, revision);
+  }
+
   hasInlineProjectionFrames(clientId: string): boolean {
     return this.inlineProjectionService.hasFrames(clientId);
   }
@@ -5681,11 +6393,6 @@ export class WorkflowOrchestrator
     send: (message: unknown) => void
   ): void {
     this.inlineProjectionService.leaveForSwitch(clientId, send);
-  }
-
-  /** The lineage the client's open inline projection belongs to, if any. */
-  inlineProjectionBaseWorkflowKey(clientId: string): WorkflowKey | null {
-    return this.inlineProjectionService.baseWorkflowKey(clientId);
   }
 
   /**
@@ -5829,6 +6536,23 @@ export class WorkflowOrchestrator
     return this.getBoundInstance(clientId)?.promptQueue ?? null;
   }
 
+  /**
+   * The router's run-mode gate admits a joined child's edits by message type
+   * alone. While the client's innermost frame shows a joined child run, every
+   * mutation must name exactly that frame: any other address (or none) would
+   * fall to the bound instance, which is the parent's.
+   */
+  private assertTargetsShownJoinedChildRun(
+    clientId: string,
+    mutation: WorkflowDefinitionMutation | undefined
+  ): void {
+    if (!this.showsJoinedChildRun(clientId)) return;
+    if (!mutation) {
+      throw new Error("This sub-workflow run is no longer on screen");
+    }
+    this.requireShownJoinedChildRun(clientId, mutation.address);
+  }
+
   /** Whether a definition mutation edits the client's inline projection. */
   private targetsInlineProjection(
     mutation: WorkflowDefinitionMutation | undefined,
@@ -5861,6 +6585,7 @@ export class WorkflowOrchestrator
       inline: (queue: PromptQueue) => Promise<T>;
     }
   ): Promise<T> {
+    this.assertTargetsShownJoinedChildRun(clientId, mutation);
     // A chain hanging from an unaddressed new workflow has no address to
     // name, so its edits arrive without a mutation. They must never fall to the
     // draft arm: the bound instance is the parent's.
@@ -6521,6 +7246,7 @@ export class WorkflowOrchestrator
     clearProperties?: string[],
     clientId: string = this.PANEL_CLIENT_ID
   ): Promise<void> {
+    this.assertTargetsShownJoinedChildRun(clientId, mutation);
     assertNotInlineMutation(mutation, "updateCompletedPromptInQueue");
     if (
       mutation.address.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN ||
@@ -6732,8 +7458,10 @@ export class WorkflowOrchestrator
           (workspaceRoot) =>
             RunContinuationService.removeStepsAtRun(
               workspaceRoot,
-              runAddress.workflowKey,
-              runAddress.runRef,
+              {
+                workflowKey: runAddress.workflowKey,
+                runRef: runAddress.runRef,
+              },
               indices,
               runMutation.expectedDefinitionRevision,
               this.lineageRepository
@@ -6873,7 +7601,17 @@ export class WorkflowOrchestrator
         );
         return latest;
       },
+      // A joined child's run-mode frame stages the undo on a session built
+      // from the child's join, so the executed-step guard below runs against
+      // the child's runtime, and its commit goes through the child's
+      // definition transaction (design §6.6).
       inline: async (queue) => {
+        const { status } = queue.getState();
+        if (IN_FLIGHT_EXECUTION_STATES.has(status)) {
+          throw new Error(
+            `Cannot undo or redo while the child run is in state ${status}`
+          );
+        }
         await queue.syncStepsForUndoRedo(
           steps,
           parallelGroups ?? queue.getState().parallelGroups
@@ -6895,7 +7633,7 @@ export class WorkflowOrchestrator
    * agree. UI/message contracts will call this once they carry that context.
    */
   async setStartPositionAtRun(
-    address: { workflowKey: WorkflowKey; runRef: RunRef },
+    address: WorkflowRunAddress,
     toIndex: number,
     expectedDefinitionRevision: number,
     expectedDescriptorRevision: number,
@@ -7123,7 +7861,7 @@ export class WorkflowOrchestrator
    * before the instance is allowed to bind this run for execution.
    */
   async appendAndContinueAtRun(
-    address: { workflowKey: WorkflowKey; runRef: RunRef },
+    address: WorkflowRunAddress,
     tail: WorkflowStep[],
     expectedDefinitionRevision: number,
     expectedDescriptorRevision: number,
@@ -7165,7 +7903,7 @@ export class WorkflowOrchestrator
 
   /** Continue an unchanged addressed run; no target is inferred from recency. */
   async continueAtRun(
-    address: { workflowKey: WorkflowKey; runRef: RunRef },
+    address: WorkflowRunAddress,
     expectedDefinitionRevision: number,
     expectedDescriptorRevision: number,
     clientId: string = this.PANEL_CLIENT_ID
@@ -7197,7 +7935,7 @@ export class WorkflowOrchestrator
 
   /** One lifecycle operation shared by dashboard actions and startup recovery. */
   async discardContinuationAtRun(
-    address: { workflowKey: WorkflowKey; runRef: RunRef },
+    address: WorkflowRunAddress,
     expectedDefinitionRevision: number,
     expectedDescriptorRevision: number,
     confirmEditedSuffix: boolean = false,
@@ -7306,7 +8044,7 @@ export class WorkflowOrchestrator
   }
 
   async deleteRunAtAddress(
-    address: { workflowKey: WorkflowKey; runRef: RunRef },
+    address: WorkflowRunAddress,
     send: (message: unknown) => void,
     clientId: string = this.PANEL_CLIENT_ID
   ): Promise<void> {
@@ -7446,11 +8184,22 @@ export class WorkflowOrchestrator
     mutation?: WorkflowDefinitionMutation
   ): Promise<void> {
     // A projection serves the queue actions only: a run action would execute
-    // the client's bound instance, which is the parent's.
+    // the client's bound instance, which is the parent's. A joined child's
+    // run-mode frame also serves Run, which continues that child instead.
+    this.assertTargetsShownJoinedChildRun(clientId, mutation);
+    const append = (queue: PromptQueue) =>
+      this.appendComposerStep(queue, text, properties, promptName, action);
     if (
       this.targetsInlineProjection(mutation, clientId) &&
       !isInlineProjectionQueueAction(action)
     ) {
+      if (
+        mutation &&
+        isInlineRunViewContinueAction(action) &&
+        this.showsJoinedChildRun(clientId)
+      ) {
+        return this.appendAndContinueShownChildRun(clientId, mutation, append);
+      }
       throw inlineProjectionRefusal(`executeEphemeralPrompt(${action})`);
     }
     const onBoundExecutor = () =>
@@ -7467,21 +8216,30 @@ export class WorkflowOrchestrator
       // The bound-executor path routes a run-addressed mutation itself.
       run: onBoundExecutor,
       // The step the draft path builds, appended to the projection's queue.
-      inline: async (queue) => {
-        const warning = await queue.appendSteps(
-          [buildEphemeralWorkflowStep(text, properties, promptName)],
-          "Dashboard editor",
-          queuePositionForAction(action)
-        );
-        if (warning) {
-          notifyUserFeedback(
-            this.userFeedbackSink,
-            USER_FEEDBACK_SEVERITY.WARNING,
-            warning
-          );
-        }
-      },
+      inline: append,
     });
+  }
+
+  /** Append the composer's step to a projection's queue at the action's position. */
+  private async appendComposerStep(
+    queue: PromptQueue,
+    text: string,
+    properties: unknown,
+    promptName: string | undefined,
+    action: ActionType
+  ): Promise<void> {
+    const warning = await queue.appendSteps(
+      [buildEphemeralWorkflowStep(text, properties, promptName)],
+      "Dashboard editor",
+      queuePositionForAction(action)
+    );
+    if (warning) {
+      notifyUserFeedback(
+        this.userFeedbackSink,
+        USER_FEEDBACK_SEVERITY.WARNING,
+        warning
+      );
+    }
   }
 
   private async executeEphemeralPromptOnBoundExecutor(
@@ -7838,6 +8596,8 @@ export class WorkflowOrchestrator
       }
     }
     this.retiredInstances.clear();
+    this.workflowInstanceRegistry.clearRetiredChildAttention();
+    this.workflowInstanceRegistry.dispose();
     this.setViewedWorkflowId(this.PANEL_CLIENT_ID, null);
 
     if (disposeInstances) {
@@ -7847,6 +8607,7 @@ export class WorkflowOrchestrator
     }
     this.instances.clear();
 
+    this.runViewPublisherInstance?.dispose();
     this.externalRunWatchCoordinator.dispose();
 
     for (const session of this.coordinationWatchSessions?.values() ?? []) {
@@ -8019,7 +8780,9 @@ export class WorkflowOrchestrator
     this.sentTestRunBadges.delete(clientId);
     this.testRunBadgeSequence.delete(clientId);
     this.forcedTestRunBadgeClients.delete(clientId);
-    this.runViewPublisherInstance?.dropClientPin(clientId);
+    this.inlineProjectionServiceInstance?.clear(clientId);
+    this.runViewPublisherInstance?.forgetClient(clientId);
+    this.externalRunWatchCoordinator.unwatchShownChildRun(clientId);
     this.workflowInstanceRegistry.unregisterClient(clientId);
   }
 

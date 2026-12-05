@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import {
   LONG_PRESS_DELAY_MS,
   LONG_PRESS_MOVE_THRESHOLD_PX,
+  TOUCH_POINTER_TYPE,
 } from "@hooks/useLongPress";
 
 /**
@@ -181,7 +182,7 @@ export function installTouchPressPreview(doc: Document = document): () => void {
 
   const onPointerDown = (event: PointerEvent) => {
     hide();
-    if (event.pointerType !== "touch" || !event.isPrimary) return;
+    if (event.pointerType !== TOUCH_POINTER_TYPE || !event.isPrimary) return;
     const control = findPreviewTarget(event.target);
     if (!control) return;
 

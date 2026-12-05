@@ -1,3 +1,8 @@
+import {
+  applyInlineIdentities,
+  readInlineIdentities,
+  withInlineDefinitionIdentities,
+} from "../core/InlineIdentity";
 import { normalizeInlineWorkflowDefinition } from "../core/InlineWorkflowNormalizer";
 import {
   EXECUTION_PROPERTY_KEYS,
@@ -143,9 +148,15 @@ export function materializeInlineSubWorkflow(
   if (typeof step.workflow === "string") {
     throw new Error("Cannot materialize a file-backed sub-workflow");
   }
-  const inline = step.workflow as AuthoredInlineWorkflowDefinition;
-  const { promptFile: normalized, name: inlineDefinitionName } =
+  // The child's step and group ids are the body's own, so they match what a
+  // projection of the same body calls them, however many times it is built.
+  // A body not yet written with ids gets the ones a run-file write would give.
+  const inline = withInlineDefinitionIdentities(
+    step.workflow as AuthoredInlineWorkflowDefinition
+  );
+  const { promptFile: flat, name: inlineDefinitionName } =
     normalizeInlineWorkflowDefinition(inline);
+  const normalized = applyInlineIdentities(flat, readInlineIdentities(inline));
   const definition = layerInlineRoot(parent, normalized, hostOverrides);
 
   const workflowName = parentName?.trim() || parent.name?.trim() || "Workflow";
@@ -178,6 +189,48 @@ function isConditionSite(
     key === CONDITION_USE_SITES.END_CONDITION ||
     key === CONDITION_USE_SITES.PRE_CONDITION
   );
+}
+
+/**
+ * The top-level root as an inline child inherits from it: its authored keys
+ * only. A key the working file names in `_runtime.settingsDefaultedKeys` was
+ * backfilled from settings, so the child gets it from settings too, never
+ * "from the parent".
+ */
+export function authoredWorkingRoot(definition: PromptFile): PromptFile {
+  const root = { ...definition } as Record<string, unknown>;
+  const runtime = root[PROMPT_PROPERTIES.RUNTIME] as
+    { settingsDefaultedKeys?: readonly string[] } | undefined;
+  for (const key of runtime?.settingsDefaultedKeys ?? []) delete root[key];
+  delete root[PROMPT_PROPERTIES.RUNTIME];
+  return root as PromptFile;
+}
+
+/**
+ * The part of a parent root {@link layerInlineRoot} reads: its inheritable
+ * execution keys, a run-form `priorContext`, `trustedExternalRoots`,
+ * `maxSteps` and `vars`. Layering a child over it gives exactly what
+ * layering over the whole parent gives, so a joined child's launch record
+ * (`ChildDefinitionInputs.inherited`) holds only this.
+ */
+export function inheritedParentRootOf(workingRoot: PromptFile): PromptFile {
+  const inherited: Record<string, unknown> = {};
+  // A child inherits the parent's authored root (Q11): a key settings
+  // backfilled into the working root comes from settings again, at the
+  // child's own load. This is the one place a launch (and so its record)
+  // takes the root, as projection, preview and Test run do.
+  const parent = authoredWorkingRoot(workingRoot);
+  const parentRoot = parent as Record<string, unknown>;
+  for (const key of INLINE_INHERITED_EXECUTION_KEYS) {
+    if (parentRoot[key] !== undefined) inherited[key] = parentRoot[key];
+  }
+  if (isPriorContextRunSource(parent.priorContext))
+    inherited.priorContext = parent.priorContext;
+  if (parent.trustedExternalRoots !== undefined)
+    inherited.trustedExternalRoots = parent.trustedExternalRoots;
+  if (parent.maxSteps !== undefined) inherited.maxSteps = parent.maxSteps;
+  if (parent.vars !== undefined) inherited.vars = parent.vars;
+  return structuredClone(inherited) as PromptFile;
 }
 
 /** Apply one inline inheritance boundary without changing either input. */

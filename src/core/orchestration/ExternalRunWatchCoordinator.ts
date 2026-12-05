@@ -36,8 +36,9 @@ import {
   NODE_ERROR_CODES,
 } from "../../types/DashboardConstants";
 import type { CliOutput } from "../../types/WebviewMessageTypes";
+import { TIMELINE_STORAGE_FILES } from "../../types/WorkflowTimelineTypes";
 import type { IDashboardSink } from "../../types/IDashboardSink";
-import type { FileWatcherFactory } from "../HostPorts";
+import type { FileWatcher, FileWatcherFactory } from "../HostPorts";
 import {
   deriveStepStatusesFromRuntime,
   type StepWithRuntimeStatus,
@@ -51,6 +52,7 @@ import {
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { WorkflowLockManager } from "../../utils/WorkflowLockManager";
 import { OutputHistoryManager } from "./OutputHistoryManager";
+import { ChildRunStore } from "./ChildRunStore";
 import {
   ExternalRunWatchSession,
   type ExternalRunWatchFinishReason,
@@ -66,6 +68,19 @@ import { WorkingFileManager } from "../WorkingFileManager";
 import { stripLegacyWorkingFileLineageMetadata } from "../../utils/WorkingFileMetadata";
 import type { RunViewPublisherExternalRunWatchPort } from "./RunViewPublisher";
 import { getErrnoCode } from "../../utils/ErrorUtils";
+
+/** Quiet time after a shown child run's files change before its view is re-published. */
+const SHOWN_CHILD_RUN_DEBOUNCE_MS = 250;
+const SHOWN_CHILD_RUN_MAX_WAIT_MS = 1000;
+
+/** A client's watch on the files of the child run it is shown. */
+interface ShownChildRunWatch {
+  /** The run directory watched; a watch on another directory is replaced. */
+  runDirectory: string;
+  watchers: FileWatcher[];
+  timer?: ReturnType<typeof setTimeout>;
+  maxTimer?: ReturnType<typeof setTimeout>;
+}
 
 const RUNNER_JSON_DISCOVERY_POLL_INTERVAL_MS = 10_000;
 const RUNNER_JSON_DISCOVERY_STAT_CONCURRENCY = 4;
@@ -194,14 +209,144 @@ export class ExternalRunWatchCoordinator implements RunViewPublisherExternalRunW
     ExternalRunWatchEntry
   >();
   private readonly pendingStarts = new Map<string, Promise<boolean>>();
-  private runnerJsonCreateWatcher?: import("../HostPorts").FileWatcher;
+  private runnerJsonCreateWatcher?: FileWatcher;
   private runnerJsonDiscoveryPollInterval?: ReturnType<typeof setInterval>;
   private runnerJsonDiscoveryPollInProgress = false;
   private readonly polledRunnerJsonMtimes = new Map<string, number>();
   private lastLoggedExternalExecutionDecision?: Map<string, string>;
   private activationWorktreeOwnership?: WorkspaceWorktreeOwnership;
+  private readonly shownChildRunWatches = new Map<string, ShownChildRunWatch>();
+  private readonly childRowWatches = new Map<string, ShownChildRunWatch>();
+  private readonly childRowWatchGenerations = new Map<string, object>();
 
   constructor(private readonly host: ExternalRunWatchHost) {}
+
+  /**
+   * Watch the files of the child run a client is shown (its `manifest.json` and
+   * `events.jsonl`) and call `onChange`, debounced, when another process writes
+   * them. A child has no `runner.json` of its own, so this is the only way a
+   * view of a child run that this process does not execute learns of progress.
+   * One watch per client: watching the same directory again keeps the existing
+   * one, a different directory replaces it.
+   */
+  watchShownChildRun(
+    clientId: string,
+    runDirectory: string,
+    onChange: () => void
+  ): void {
+    const existing = this.shownChildRunWatches.get(clientId);
+    if (existing?.runDirectory === runDirectory) return;
+    this.unwatchShownChildRun(clientId);
+    const watch: ShownChildRunWatch = { runDirectory, watchers: [] };
+    const fire = (): void => {
+      if (watch.timer) clearTimeout(watch.timer);
+      if (watch.maxTimer) clearTimeout(watch.maxTimer);
+      watch.timer = undefined;
+      watch.maxTimer = undefined;
+      onChange();
+    };
+    const schedule = (): void => {
+      if (watch.timer) clearTimeout(watch.timer);
+      watch.timer = setTimeout(fire, SHOWN_CHILD_RUN_DEBOUNCE_MS);
+      watch.maxTimer ??= setTimeout(fire, SHOWN_CHILD_RUN_MAX_WAIT_MS);
+    };
+    // A joined child's definition is its root run file's wrapper and its
+    // state is its `run.json`, so a follow-up another process appends
+    // through either one re-publishes the view (design §5.4).
+    const watched = [
+      path.join(runDirectory, TIMELINE_STORAGE_FILES.MANIFEST),
+      path.join(runDirectory, TIMELINE_STORAGE_FILES.EVENTS),
+      path.join(runDirectory, WorkflowPaths.CHILD_RUN_STATE_FILE_NAME),
+    ];
+    const rootRunFile = WorkflowPaths.rootRunFilePathForChildWorkingFile(
+      path.join(runDirectory, WorkflowPaths.WORKING_FILE_NAME)
+    );
+    if (rootRunFile) watched.push(rootRunFile);
+    for (const file of watched) {
+      const watcher = this.host.fileWatcherFactory.createForFile(file);
+      watcher.onDidChange(schedule);
+      watcher.onDidCreate(schedule);
+      watch.watchers.push(watcher);
+    }
+    this.shownChildRunWatches.set(clientId, watch);
+  }
+
+  /** Watch a shown run and its descendants for row changes from another host. */
+  async watchChildRows(
+    clientId: string,
+    runDirectory: string,
+    onChange: () => void
+  ): Promise<void> {
+    const generation = {};
+    this.childRowWatchGenerations.set(clientId, generation);
+    const directories = [runDirectory];
+    for await (const child of WorkflowPaths.listChildRunDirs(runDirectory))
+      directories.push(child.dir);
+    if (this.childRowWatchGenerations.get(clientId) !== generation) return;
+    const stamp = directories.sort().join("\n");
+    if (this.childRowWatches.get(clientId)?.runDirectory === stamp) return;
+    this.unwatchChildRows(clientId);
+    this.childRowWatchGenerations.set(clientId, generation);
+    const watch: ShownChildRunWatch = { runDirectory: stamp, watchers: [] };
+    const fire = () => {
+      watch.timer = undefined;
+      onChange();
+    };
+    const schedule = () => {
+      if (!watch.timer)
+        watch.timer = setTimeout(fire, SHOWN_CHILD_RUN_DEBOUNCE_MS);
+    };
+    const register = (watcher: FileWatcher): void => {
+      watcher.onDidChange(schedule);
+      watcher.onDidCreate(schedule);
+      watch.watchers.push(watcher);
+    };
+    const registeredFiles = new Set<string>();
+    const registerFile = (file: string): void => {
+      if (registeredFiles.has(file)) return;
+      registeredFiles.add(file);
+      register(this.host.fileWatcherFactory.createForFile(file));
+    };
+    for (const directory of directories) {
+      for (const fileName of [
+        TIMELINE_STORAGE_FILES.MANIFEST,
+        TIMELINE_STORAGE_FILES.EVENTS,
+        WorkflowPaths.WORKING_FILE_NAME,
+        WorkflowPaths.CHILD_RUN_STATE_FILE_NAME,
+      ]) {
+        registerFile(path.join(directory, fileName));
+      }
+      // A joined child's definition is its root's run file (design §5.4).
+      const rootRunFile = WorkflowPaths.rootRunFilePathForChildWorkingFile(
+        path.join(directory, WorkflowPaths.WORKING_FILE_NAME)
+      );
+      if (rootRunFile) registerFile(rootRunFile);
+      const children = path.basename(WorkflowPaths.childRunsDir(directory));
+      register(
+        this.host.fileWatcherFactory.create(directory, `${children}/*/*`)
+      );
+    }
+    this.childRowWatches.set(clientId, watch);
+  }
+
+  unwatchChildRows(clientId: string): void {
+    this.childRowWatchGenerations.delete(clientId);
+    const watch = this.childRowWatches.get(clientId);
+    if (!watch) return;
+    if (watch.timer) clearTimeout(watch.timer);
+    for (const watcher of watch.watchers) watcher.dispose();
+    this.childRowWatches.delete(clientId);
+  }
+
+  /** Drop a client's child-run watch (it left the frame, or disconnected). */
+  unwatchShownChildRun(clientId: string): void {
+    const watch = this.shownChildRunWatches.get(clientId);
+    if (!watch) return;
+    if (watch.timer) clearTimeout(watch.timer);
+    if (watch.maxTimer) clearTimeout(watch.maxTimer);
+    for (const watcher of watch.watchers) watcher.dispose();
+    this.shownChildRunWatches.delete(clientId);
+  }
 
   hasSession(workflowId: string): boolean {
     return this.externalRunSessions.has(workflowId);
@@ -275,7 +420,8 @@ export class ExternalRunWatchCoordinator implements RunViewPublisherExternalRunW
     try {
       const historyManager = new OutputHistoryManager(workspaceFolderPath);
       for (const recoveredPath of recoveredPaths) {
-        const recoveredAddress = WorkflowPaths.parseRunFilePath(
+        // Recovered paths include child runs in a dead owner's tree.
+        const recoveredAddress = WorkflowPaths.parseRunAddressFromWorkingFile(
           workspaceFolderPath,
           recoveredPath
         );
@@ -284,16 +430,22 @@ export class ExternalRunWatchCoordinator implements RunViewPublisherExternalRunW
         }
         let stepCount = 0;
         try {
-          const recoveredWorkingFile = JSON.parse(
-            await fs.promises.readFile(recoveredPath, "utf8")
-          ) as { steps?: unknown[] };
+          // A recovered joined child names its `run.json`, which has no steps:
+          // the store joins its definition from the root run file.
+          const recoveredWorkingFile = recoveredAddress.child
+            ? await ChildRunStore.readRunFileForDisplay(
+                workspaceFolderPath,
+                recoveredAddress
+              )
+            : (JSON.parse(
+                await fs.promises.readFile(recoveredPath, "utf8")
+              ) as { steps?: unknown[] });
           stepCount = recoveredWorkingFile.steps?.length ?? 0;
         } catch {
           // The history manifest can still be finalized without a step count.
         }
-        await historyManager.recoverInterruptedRun(
-          recoveredAddress.workflowKey,
-          recoveredAddress.runRef,
+        await historyManager.recoverInterruptedRunAt(
+          recoveredAddress,
           stepCount
         );
       }
@@ -1255,6 +1407,12 @@ export class ExternalRunWatchCoordinator implements RunViewPublisherExternalRunW
   }
 
   dispose(): void {
+    for (const clientId of [...this.childRowWatches.keys()])
+      this.unwatchChildRows(clientId);
+    this.childRowWatchGenerations.clear();
+    for (const clientId of [...this.shownChildRunWatches.keys()]) {
+      this.unwatchShownChildRun(clientId);
+    }
     for (const entry of this.externalRunSessions.values()) {
       entry.session.dispose();
     }

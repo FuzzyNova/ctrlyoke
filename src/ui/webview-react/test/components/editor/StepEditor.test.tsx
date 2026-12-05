@@ -7,9 +7,16 @@
  * happens to hold (typically the latest), which silently targeted the wrong
  * run when an older run was selected.
  */
-import type { WorkflowKey } from "@root/types/CtrlYokeTypes";
-import type { FinalStepPhase } from "@root/types/DashboardConstants";
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import type { WorkflowKey, WorkflowSummary } from "@root/types/CtrlYokeTypes";
+import type {
+  ExecutionState,
+  FinalStepPhase,
+} from "@root/types/DashboardConstants";
+import {
+  inlineViewAddress,
+  runViewAddress,
+} from "../../fixtures/viewAddresses";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
   act,
   fireEvent,
@@ -101,6 +108,7 @@ import {
   INLINE_COPY_REQUEST_SOURCE_KINDS,
   SUB_WORKFLOW_EDITOR_FORMS,
   SUB_WORKFLOW_EDITOR_LABELS,
+  INLINE_PROJECTION_UI_TEXT,
 } from "@root/types/DashboardConstants";
 
 // The vscode mock is set up in test/setup.ts (window.vscodeApi).
@@ -2277,5 +2285,161 @@ describe("StepEditor — Workflow (sub-workflow step) mode", () => {
       type: MESSAGE_TYPES.SELECT_SUB_WORKFLOW_STEP_FILE,
       targetKey: EDITOR_TARGET_KINDS.NEW_PROMPT,
     });
+  });
+});
+
+describe("StepEditor — composer in a joined child's run-mode frame", () => {
+  const BASE = runViewAddress("wf-1", "run-1");
+  const FRAME_ADDRESS = inlineViewAddress(BASE, ["step-a"], [{ attempt: 1 }]);
+  const rootRun = (executionState: ExecutionState): WorkflowSummary => ({
+    id: "root-instance",
+    workflowKey: BASE.workflowKey,
+    runRef: BASE.runRef,
+    workflowName: "Root",
+    filePath: "workflow.ctrlyoke.json",
+    executionState,
+    currentStep: 1,
+    totalSteps: 2,
+  });
+
+  function openJoinedChildFrame(
+    root: ExecutionState | null,
+    childState: ExecutionState
+  ) {
+    useUiStore.setState({
+      displayedViewAddress: FRAME_ADDRESS,
+      displayedDefinitionRevision: 4,
+      displayedDescriptorRevision: 9,
+      inlineProjectionBase: BASE,
+      inlineProjectionReadOnly: null,
+      loadedWorkflows: root ? [rootRun(root)] : [],
+      inlineFrames: [
+        {
+          depth: 1,
+          address: FRAME_ADDRESS,
+          committed: true,
+          label: "Verify",
+          summary: "Inline workflow",
+          mode: "run",
+        },
+      ],
+    });
+    useWorkflowStore.setState({
+      steps: [
+        { prompt: "ran", status: STEP_STATUS.COMPLETED },
+        { prompt: "later", status: STEP_STATUS.PENDING },
+      ],
+      currentStep: 1,
+      executionState: childState,
+    });
+    useEditorStore.getState().setPromptText("follow-up");
+  }
+
+  afterEach(() => {
+    useUiStore.setState({
+      inlineFrames: [],
+      inlineProjectionBase: null,
+      inlineProjectionReadOnly: null,
+      loadedWorkflows: [],
+    });
+  });
+
+  it("with the root idle, Queue and Run both append to the frame's INLINE address", async () => {
+    const user = userEvent.setup();
+    openJoinedChildFrame(null, EXECUTION_STATES.STOPPED);
+    render(<StepEditor />);
+
+    expect(screen.getByRole("button", { name: "Queue" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Run" })).toBeEnabled();
+    // Steering, parallel and new-workflow runs act on the bound parent.
+    expect(
+      screen.queryByRole("button", { name: "More options" })
+    ).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Queue" }));
+    expect(findExecutePromptMessage()).toMatchObject({
+      text: "follow-up",
+      action: ACTION_TYPES.QUEUE,
+      mutation: { address: FRAME_ADDRESS },
+    });
+
+    postMessageSpy.mockClear();
+    useEditorStore.getState().setPromptText("run it");
+    await user.click(screen.getByRole("button", { name: "Run" }));
+    expect(findExecutePromptMessage()).toMatchObject({
+      text: "run it",
+      mutation: { address: FRAME_ADDRESS },
+    });
+    expect(findExecutePromptMessage()?.action).not.toBe(ACTION_TYPES.QUEUE);
+  });
+
+  it("while the root executes, Run is disabled with the running-run tooltip and Queue stays open", async () => {
+    const user = userEvent.setup();
+    openJoinedChildFrame(EXECUTION_STATES.RUNNING, EXECUTION_STATES.COMPLETED);
+    render(<StepEditor />);
+
+    const run = screen.getByRole("button", { name: "Run" });
+    expect(run).toBeDisabled();
+    expect(run).toHaveAttribute(
+      "title",
+      `Execution is active for ${INLINE_PROJECTION_UI_TEXT.ROOT_RUN_TARGET}`
+    );
+    expect(
+      screen.queryByRole("button", { name: "More options" })
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Queue" })).toBeEnabled();
+
+    await user.click(screen.getByRole("button", { name: "Queue" }));
+    expect(findExecutePromptMessage()).toMatchObject({
+      action: ACTION_TYPES.QUEUE,
+    });
+  });
+
+  it("a root run in another process also disables Run", () => {
+    openJoinedChildFrame(EXECUTION_STATES.PAUSED, EXECUTION_STATES.COMPLETED);
+    useUiStore.setState({
+      loadedWorkflows: [
+        {
+          ...rootRun(EXECUTION_STATES.PAUSED),
+          externalOwner: { runner: "cli" },
+        } as WorkflowSummary,
+      ],
+    });
+    render(<StepEditor />);
+    expect(screen.getByRole("button", { name: "Run" })).toBeDisabled();
+  });
+
+  it("while the child itself runs, Run follows the top-level rule for a running run", async () => {
+    const user = userEvent.setup();
+    openJoinedChildFrame(null, EXECUTION_STATES.RUNNING);
+    render(<StepEditor />);
+
+    expect(screen.getByRole("button", { name: "Queue" })).toBeEnabled();
+    await user.click(screen.getByRole("button", { name: "Run" }));
+    expect(findExecutePromptMessage()).toMatchObject({
+      action: ACTION_TYPES.RUN_NEXT,
+      mutation: { address: FRAME_ADDRESS },
+    });
+  });
+
+  it("keeps Run out of a definition-mode frame", () => {
+    openJoinedChildFrame(null, EXECUTION_STATES.IDLE);
+    useUiStore.setState({
+      inlineFrames: [
+        {
+          depth: 1,
+          address: FRAME_ADDRESS,
+          committed: true,
+          label: "Verify",
+          summary: "Inline workflow",
+          mode: "definition",
+        },
+      ],
+    });
+    render(<StepEditor />);
+    expect(
+      screen.queryByRole("button", { name: "Run" })
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Queue" })).toBeEnabled();
   });
 });

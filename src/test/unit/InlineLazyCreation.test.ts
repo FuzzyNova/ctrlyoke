@@ -33,6 +33,10 @@ import {
   WORKFLOW_VIEW_ADDRESS_KIND,
 } from "../../types/DashboardConstants";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
+import {
+  readInlineIdentities,
+  stripInlineIdentities,
+} from "../../core/InlineIdentity";
 import { verifyRunDefinitionFile } from "../../utils/RunDefinitionAnchor";
 import { writeTrustedRunFile } from "../helpers/trustedRunFile";
 import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
@@ -59,6 +63,11 @@ const PARENT_STEPS: WorkflowStep[] = [
     workflow: { name: "Existing definition", steps: [{ prompt: "inner one" }] },
   } as WorkflowStep,
 ];
+
+/** A wrapper's body without the stable ids a run-storage write adds to it. */
+function authoredBody(wrapper: SubWorkflowStep): unknown {
+  return stripInlineIdentities(wrapper.workflow);
+}
 
 function pendingAt(afterIndex: number): InlinePendingWrapper {
   return { wrapperFields: { ...WRAPPER_FIELDS }, placement: { afterIndex } };
@@ -553,12 +562,17 @@ suite("Inline projection lazy creation", () => {
       assert.strictEqual(wrapper.type, "workflow");
       assert.strictEqual(wrapper.name, "Review");
       assert.strictEqual(wrapper.color, "#3366aa");
-      assert.deepStrictEqual(wrapper.workflow, {
+      assert.deepStrictEqual(authoredBody(wrapper), {
         steps: [{ prompt: "hello" }],
       });
+      // A run-storage write gives the body its stable ids and nothing else.
+      assert.deepStrictEqual(
+        [...readInlineIdentities(wrapper.workflow).stepIds],
+        ["p1"]
+      );
       assert.ok(
-        !JSON.stringify(wrapper.workflow).includes("_runtime"),
-        "no runtime metadata inside the inline definition"
+        !JSON.stringify(authoredBody(wrapper)).includes("_runtime"),
+        "no runtime metadata inside the inline definition but its ids"
       );
 
       const frames = committedFrames(messages.get(PANEL)!);
@@ -602,7 +616,7 @@ suite("Inline projection lazy creation", () => {
       assert.strictEqual(draft.steps!.length, 1, "one top-level wrapper");
       const outer = draft.steps![0] as SubWorkflowStep;
       assert.strictEqual(outer.name, "Outer");
-      assert.deepStrictEqual(outer.workflow, {
+      assert.deepStrictEqual(authoredBody(outer), {
         steps: [
           {
             type: "workflow",
@@ -806,7 +820,7 @@ suite("Inline projection lazy creation", () => {
           depth === 1
             ? after.steps![0]
             : ((after.steps![1] as SubWorkflowStep).workflow as any).steps[0];
-        assert.deepStrictEqual((step as SubWorkflowStep).workflow, {
+        assert.deepStrictEqual(authoredBody(step as SubWorkflowStep), {
           steps: [{ prompt: "new" }],
         });
         assert.strictEqual(
@@ -868,7 +882,9 @@ suite("Inline projection lazy creation", () => {
       assert.strictEqual(after.steps!.length, 3);
       const added = after.steps![1] as SubWorkflowStep;
       assert.strictEqual(added.name, "Review");
-      assert.deepStrictEqual(added.workflow, { steps: [{ prompt: "fresh" }] });
+      assert.deepStrictEqual(authoredBody(added), {
+        steps: [{ prompt: "fresh" }],
+      });
       assert.deepStrictEqual(after.steps![0], before.steps![0]);
       assert.deepStrictEqual(after.steps![2], before.steps![1]);
       const frames = committedFrames(messages.get(CLIENT_A)!);
@@ -942,7 +958,9 @@ suite("Inline projection lazy creation", () => {
         after.definitionRevision,
         (before.definitionRevision ?? 1) + 1
       );
-      const definition = (after.steps![1] as SubWorkflowStep).workflow as any;
+      const definition = stripInlineIdentities(
+        (after.steps![1] as SubWorkflowStep).workflow
+      ) as any;
       assert.strictEqual(definition.name, "Existing definition");
       assert.deepStrictEqual(definition.steps[0], { prompt: "inner one" });
       assert.strictEqual(definition.steps[1].name, "Review");
@@ -1031,7 +1049,7 @@ suite("Inline projection lazy creation", () => {
           const after = await readJson(runPath);
           assert.strictEqual(after.steps![0]._runtime!.stepId, wrapperId);
           assert.deepStrictEqual(
-            (after.steps![0] as SubWorkflowStep).workflow,
+            authoredBody(after.steps![0] as SubWorkflowStep),
             {
               steps: [{ prompt: "new" }],
             }
@@ -1107,7 +1125,7 @@ suite("Inline projection lazy creation", () => {
       assert.strictEqual(after.steps!.length, 3);
       const added = after.steps![1] as SubWorkflowStep;
       assert.strictEqual(added.name, "Review");
-      assert.deepStrictEqual(added.workflow, {
+      assert.deepStrictEqual(authoredBody(added), {
         steps: [{ prompt: "run fresh" }],
       });
       assert.strictEqual(

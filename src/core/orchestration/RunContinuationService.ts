@@ -1,3 +1,4 @@
+import { isQueuedChildWork } from "../../utils/StepStatusDerivation";
 import * as fs from "fs/promises";
 import { isDeepStrictEqual } from "util";
 import type {
@@ -18,7 +19,32 @@ import {
   describeInvalidInlineSubWorkflowDefinition,
 } from "../../types/CtrlYokeTypes";
 import { CTRLYOKE_SETTINGS_DEFAULTS } from "../../types/CtrlYokeSettings";
-import type { SubWorkflowWorktreePlan } from "../../types/SubWorkflowTypes";
+import {
+  isChildRunAddress,
+  type ChildRunAddress,
+  type RunAddress,
+  type SubWorkflowWorktreePlan,
+} from "../../types/SubWorkflowTypes";
+import { formatChildRunSelector } from "../../utils/ChildRunAddress";
+import {
+  assertChildRunActionAllowed,
+  assertChildRunContinuable,
+  ChildRunDirectActionError,
+  isDirectContinuation,
+  PARENT_RUN_RUNNING_MESSAGE,
+  SUB_WORKFLOW_RUNNING_MESSAGE,
+} from "./ChildRunDirectAction";
+import { classifyRunTreeLock, RUN_TREE_LOCK_STATES } from "./RunTreeLockState";
+import {
+  ChildDefinitionTransaction,
+  type ChildDefinitionCommit,
+} from "./ChildDefinitionTransaction";
+import { ChildRunStore } from "./ChildRunStore";
+import { writeJoinedChildState } from "./ChildRunStateFile";
+import {
+  RUN_CONTINUATION_ACTIONS,
+  type RunContinuationAction,
+} from "../../types/DashboardConstants";
 import {
   EXECUTION_STATES,
   ACTIVE_EXECUTION_STATES,
@@ -37,9 +63,8 @@ import {
   type QueuePosition,
 } from "../../types/DashboardConstants";
 import { withFileLock } from "../../utils/FileLockUtils";
-import { writeFileAtomic } from "../../utils/AtomicFileUtils";
-import { runStateWriteOptions } from "../../utils/RunStateWrites";
-import { invalidateRunSummaryFor } from "./RunSummaryCache";
+import { writeRunFileAtomic } from "./RunFileWriter";
+import { withoutChildRunName } from "../WorkingFileManager";
 import {
   getEffectiveMaxStepsSource,
   resolveWorkflowMaxSteps,
@@ -47,7 +72,10 @@ import {
 } from "../../utils/QueueLimitUtils";
 import { buildQueueSizeLimitAgentMessage } from "../../utils/GuardrailStopMessages";
 import { exceedsLimit } from "../../utils/LimitUtils";
-import { readWorkflowLockOwnershipInspection } from "../../utils/WorkflowLockInspector";
+import {
+  lockCovers,
+  readWorkflowLockOwnershipInspection,
+} from "../../utils/WorkflowLockInspector";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { WorkflowLineageRepository } from "./WorkflowLineageRepository";
 import { assertDefinitionRevision } from "./RevisionPrecondition";
@@ -76,9 +104,11 @@ import {
 } from "../ParallelGroupPreflight";
 import {
   mergeWorkflowStepUpdate,
+  buildMergedFinalStepEdit,
   stripStepRuntime,
   stripViewOnlyWorkflowStepFields,
 } from "../WorkflowStepSanitizer";
+import { carryResolvedWorkflow } from "../ResolvedWorkflowSnapshot";
 import {
   assertStartedStepPositionsPreserved,
   assertStepMutable,
@@ -105,25 +135,11 @@ import {
   STEP_REFERENCE_CHANGES,
   withWarning,
 } from "../StepReferenceShifts";
-import {
-  isNewerSchemaError,
-  prepareRunFileForWrite,
-} from "../../utils/PersistedSchemaGuard";
-import {
-  isRunDefinitionChangedError,
-  writeAnchoredRunDefinition,
-} from "../../utils/RunDefinitionAnchor";
 import { assertStepIndex } from "./StepIndexValidation";
+import type { InlineIdAllocator } from "../InlineIdentity";
 import { getErrorMessage } from "../../utils/ErrorUtils";
 
-export const RUN_CONTINUATION_ACTIONS = {
-  APPEND: "append",
-  CONTINUE: "continue",
-  EDIT: "edit",
-} as const;
-
-type RunContinuationAction =
-  (typeof RUN_CONTINUATION_ACTIONS)[keyof typeof RUN_CONTINUATION_ACTIONS];
+export { RUN_CONTINUATION_ACTIONS };
 
 /**
  * A completed run has no pending work, so continuing it would only start
@@ -131,11 +147,14 @@ type RunContinuationAction =
  * run's suffix. Shared by the CLI/MCP and dashboard continuation paths; the
  * dashboard never offers Continue for a completed run either. Appending is the
  * way to add work to a completed run, so this guards `continue` only.
+ * `hasQueuedWork` is a joined child's follow-up queued after it completed,
+ * which a direct continue runs.
  */
 export function assertRunHasWorkToContinue(
   executionState: ExecutionState,
   pendingRewindOnThisRun: boolean,
-  importedFrom?: NonNullable<WorkingFile["_runtime"]>["importedFrom"]
+  importedFrom?: NonNullable<WorkingFile["_runtime"]>["importedFrom"],
+  hasQueuedWork: boolean = false
 ): void {
   if (importedFrom?.viewOnly) {
     throw new Error(
@@ -144,7 +163,8 @@ export function assertRunHasWorkToContinue(
   }
   if (
     executionState === EXECUTION_STATES.COMPLETED &&
-    !pendingRewindOnThisRun
+    !pendingRewindOnThisRun &&
+    !hasQueuedWork
   ) {
     throw new Error(
       "This run has completed and has no pending work to continue; append steps to add work, or re-run the workflow to start a new run"
@@ -252,26 +272,60 @@ export function getReorderableStepIndices(
 export class RunContinuationService {
   static async validateContinuationTarget(
     workspaceRoot: string,
-    workflowKey: WorkflowKey,
-    runRef: RunRef,
+    address: RunAddress,
     lineageRepository: WorkflowLineageRepository = new WorkflowLineageRepository(),
     action: RunContinuationAction = RUN_CONTINUATION_ACTIONS.CONTINUE,
     allowActiveTargetOperation: boolean = false,
     observer?: RunnerHostIdentity,
-    onOwnershipDiagnostic?: (diagnostic: SelfOwnedUntrackedDiagnostic) => void
+    onOwnershipDiagnostic?: (diagnostic: SelfOwnedUntrackedDiagnostic) => void,
+    caller?: { readonly scopedMcpMutation: true }
   ): Promise<RunContinuationTarget> {
+    await assertDefinitionActionAllowed(address, action);
+    const { workflowKey } = address;
     const [lockInspection, descriptor] = await Promise.all([
       readWorkflowLockOwnershipInspection(workspaceRoot, workflowKey, observer),
       lineageRepository.readDescriptor(workspaceRoot, workflowKey),
     ]);
-    const target = await this.readRun(workspaceRoot, workflowKey, runRef);
+    const target = await this.readContinuationTarget(workspaceRoot, address);
     const executionState =
       target._runtime?.executionState ?? EXECUTION_STATES.IDLE;
     const activeLock =
       lockInspection.liveness === WORKFLOW_LOCK_LIVENESS.ACTIVE
         ? lockInspection.lock
         : undefined;
-    const lockNamesTarget = activeLock?.runRef === runRef;
+    const lockNamesTarget =
+      activeLock !== undefined && lockCovers(activeLock, address);
+    // A child continued directly runs under its idle root's tree lock
+    // (design §7.2). Starting the root then would take over that lock (Q7);
+    // a direct child continue while the root executes is refused (Q6).
+    // Kept in step with `RunLifecycleService.validateExplicitContinuationTarget`.
+    const treeLock = await classifyRunTreeLock(
+      workspaceRoot,
+      address,
+      activeLock
+    );
+    if (!address.child && treeLock === RUN_TREE_LOCK_STATES.CHILDREN) {
+      throw new Error(SUB_WORKFLOW_RUNNING_MESSAGE);
+    }
+    if (
+      isDirectContinuation(address) &&
+      treeLock === RUN_TREE_LOCK_STATES.ROOT
+    ) {
+      throw new Error(PARENT_RUN_RUNNING_MESSAGE);
+    }
+    if (
+      address.child &&
+      (action === RUN_CONTINUATION_ACTIONS.CONTINUE ||
+        isDirectContinuation(address)) &&
+      !lockNamesTarget
+    ) {
+      if (treeLock === RUN_TREE_LOCK_STATES.ROOT) {
+        throw new Error(PARENT_RUN_RUNNING_MESSAGE);
+      }
+      if (treeLock === RUN_TREE_LOCK_STATES.CHILDREN) {
+        throw new Error(SUB_WORKFLOW_RUNNING_MESSAGE);
+      }
+    }
     // The executing step of a live run may still shape its own queue. Pause
     // means "let the current step finish, then pause", and queuing follow-up
     // work can be part of that step, so PAUSING keeps the exception: appended
@@ -281,12 +335,25 @@ export class RunContinuationService {
     // change, and Resume's first write merges disk under the working-file
     // lock before the next step starts. CANCELLING does not — Stop discards
     // the step's outcome.
+    // A scoped MCP caller is attached to this executing tree. A paused
+    // descendant may have released its member lease while the root still
+    // holds the tree, so exact member coverage is not required for its edit.
+    // Joined definition writes serialize through the transaction's file locks,
+    // including the gap between a direct child's stop and its lease release.
+    const childDefinitionWrite =
+      address.child !== undefined && action === RUN_CONTINUATION_ACTIONS.EDIT;
+    const activeTreeMutation =
+      address.child !== undefined &&
+      caller?.scopedMcpMutation === true &&
+      activeLock?.runRef === address.runRef;
     const activeTargetOperation =
       allowActiveTargetOperation &&
       (action === RUN_CONTINUATION_ACTIONS.APPEND ||
         action === RUN_CONTINUATION_ACTIONS.EDIT) &&
       activeLock !== undefined &&
-      lockNamesTarget &&
+      (lockNamesTarget ||
+        activeTreeMutation ||
+        (childDefinitionWrite && treeLock === RUN_TREE_LOCK_STATES.CHILDREN)) &&
       (executionState === EXECUTION_STATES.RUNNING ||
         executionState === EXECUTION_STATES.PAUSING ||
         executionState === EXECUTION_STATES.PAUSED);
@@ -299,7 +366,8 @@ export class RunContinuationService {
     if (
       lockInspection.liveness === WORKFLOW_LOCK_LIVENESS.ACTIVE &&
       lockInspection.locality === WORKFLOW_LOCK_LOCALITIES.SELF &&
-      (action !== RUN_CONTINUATION_ACTIONS.EDIT || lockNamesTarget)
+      (action !== RUN_CONTINUATION_ACTIONS.EDIT ||
+        (lockNamesTarget && !childDefinitionWrite))
     ) {
       const diagnostic: SelfOwnedUntrackedDiagnostic = {
         event: "workflow-ownership-invariant",
@@ -326,11 +394,14 @@ export class RunContinuationService {
     ) {
       // Editing an idle run is allowed even while a *different* run of the same
       // lineage holds the lock — only starting work (append/continue) is gated by
-      // another run executing. A lock naming *this* run still blocks a static
-      // edit here: the live-executing-run edit path is handled in-place by the
+      // another run executing. For a root run, a lock naming *this* run still
+      // blocks a static edit here: the live-executing-run edit path is handled in-place by the
       // orchestrator before it ever reaches this validator, so reaching here with
       // the lock on this run means a non-resident (e.g. CLI) owner.
-      if (action !== RUN_CONTINUATION_ACTIONS.EDIT || lockNamesTarget) {
+      if (
+        action !== RUN_CONTINUATION_ACTIONS.EDIT ||
+        (lockNamesTarget && !childDefinitionWrite)
+      ) {
         if (lockNamesTarget) {
           throw new Error(
             executionState === EXECUTION_STATES.PAUSED
@@ -350,7 +421,8 @@ export class RunContinuationService {
     }
     const pendingRewindOnThisRun =
       descriptor.pendingEdit?.kind === WORKTREE_EDIT_KINDS.REWIND &&
-      descriptor.pendingEdit.runRef === runRef;
+      descriptor.pendingEdit.runRef === address.runRef &&
+      !address.child;
     if (
       descriptor.pendingEdit &&
       !(action === RUN_CONTINUATION_ACTIONS.EDIT && pendingRewindOnThisRun)
@@ -361,7 +433,9 @@ export class RunContinuationService {
       assertRunHasWorkToContinue(
         executionState,
         pendingRewindOnThisRun,
-        target._runtime?.importedFrom
+        target._runtime?.importedFrom,
+        isDirectContinuation(address) &&
+          (target.steps ?? []).some(isQueuedChildWork)
       );
     }
 
@@ -408,8 +482,7 @@ export class RunContinuationService {
    */
   static async appendStepsToRun(
     workspaceRoot: string,
-    workflowKey: WorkflowKey,
-    runRef: RunRef,
+    address: RunAddress,
     tail: WorkflowStep[] | ParallelGroupTopology,
     expectedDefinitionRevision: number,
     globalMaxSteps: number,
@@ -440,19 +513,38 @@ export class RunContinuationService {
       throw new Error("Append continuation requires at least one tail step");
     }
     assertIncomingStepsHaveRequiredContent(incomingTopology.steps);
-    const runFilePath = WorkflowPaths.runFilePath(
-      workspaceRoot,
-      workflowKey,
-      runRef
+    await assertDefinitionActionAllowed(
+      address,
+      RUN_CONTINUATION_ACTIONS.APPEND
     );
+    const joinedChild = isChildRunAddress(address) ? address : undefined;
+    if (joinedChild) {
+      const { result, ...commit } = await ChildDefinitionTransaction.mutate(
+        workspaceRoot,
+        joinedChild,
+        expectedDefinitionRevision,
+        (joined, ids) =>
+          transformAppend(
+            joined,
+            incomingTopology,
+            position,
+            globalMaxSteps,
+            allowInterruptedRun,
+            ids
+          ),
+        { action: RUN_CONTINUATION_ACTIONS.APPEND, lineageRepository }
+      );
+      return { ...commitResultOf(commit), ...result };
+    }
+    const runFilePath = WorkflowPaths.runStatePath(workspaceRoot, address);
     const descriptorPath = WorkflowPaths.descriptorPath(
       workspaceRoot,
-      workflowKey
+      address.workflowKey
     );
     return withFileLock(descriptorPath, async () => {
       const descriptor = await lineageRepository.readDescriptor(
         workspaceRoot,
-        workflowKey
+        address.workflowKey
       );
       if (descriptor.pendingEdit) {
         throw new Error(
@@ -460,147 +552,26 @@ export class RunContinuationService {
         );
       }
       return withFileLock(runFilePath, async () => {
-        const source = await this.readRun(workspaceRoot, workflowKey, runRef);
+        const source = await this.readRun(workspaceRoot, address);
         const sourceRevision = source.definitionRevision ?? 1;
         assertDefinitionRevision(expectedDefinitionRevision, sourceRevision);
-        const sourceState = source._runtime?.executionState;
-        if (
-          !allowInterruptedRun &&
-          sourceState !== undefined &&
-          IN_FLIGHT_EXECUTION_STATES.has(sourceState)
-        ) {
-          throw new Error(`Cannot append while run is in state ${sourceState}`);
-        }
-        const currentQueueSize = source.steps?.length ?? 0;
-        const stepsToAdd = incomingTopology.steps.length;
-        // Resolve against the run file read under this lock, so workflow edits
-        // take effect at the next append and concurrent appends cannot pass
-        // against stale counts.
-        const workflowMaxSteps = resolveWorkflowMaxSteps(source);
-        const effectiveMaxSteps = resolveEffectiveMaxSteps(
-          workflowMaxSteps,
-          globalMaxSteps
-        );
-        if (exceedsLimit(currentQueueSize + stepsToAdd, effectiveMaxSteps)) {
-          throw new Error(
-            buildQueueSizeLimitAgentMessage(
-              currentQueueSize,
-              effectiveMaxSteps,
-              getEffectiveMaxStepsSource(workflowMaxSteps)
-            )
-          );
-        }
-        // Resolve the splice point from the run file read under this same
-        // lock. Reading it earlier (or from the caller's snapshot) would let
-        // the executing run advance in between and land `next` on the wrong
-        // step.
-        const sourceTopology = normalizeParallelGroupTopology({
-          steps: ensureStepIds(source.steps ?? []),
-          parallelGroups: source.parallelGroups,
-        });
-        const identifiedTail = ensureStepIds([
-          ...sourceTopology.steps,
-          ...stripStepRuntime(incomingTopology.steps),
-        ]).slice(sourceTopology.steps.length);
-        const sanitizedIncomingTopology = {
-          steps: identifiedTail.map(stripViewOnlyWorkflowStepFields),
-          parallelGroups: incomingTopology.parallelGroups,
-        };
-        // A paused run's currentIndex already names the next pending step (pause
-        // lands on a step boundary), so `next` means "before current" there.
-        const effectivePosition =
-          position === QUEUE_POSITION.NEXT &&
-          sourceState === EXECUTION_STATES.PAUSED
-            ? QUEUE_POSITION.BEFORE_CURRENT
-            : position;
-        const requestedIndex =
-          typeof effectivePosition === "number"
-            ? effectivePosition
-            : Math.max(
-                resolveQueueInsertIndex(
-                  effectivePosition,
-                  source._runtime?.currentIndex ?? sourceTopology.steps.length,
-                  sourceTopology.steps.length,
-                  sourceTopology.parallelGroups
-                ),
-                immutablePrefixLength(sourceTopology.steps)
-              );
-        if (
-          typeof position === "number" &&
-          (!Number.isInteger(requestedIndex) ||
-            requestedIndex < 0 ||
-            requestedIndex > sourceTopology.steps.length)
-        ) {
-          throw new Error(`Invalid insert index: ${requestedIndex}`);
-        }
-        const placement = resolveParallelGroupInsertIndex(
-          sourceTopology,
-          requestedIndex,
-          PARALLEL_GROUP_INSERT_POSITIONS.AFTER
-        );
-        if (typeof position === "number") {
-          assertEditableDuringExecution(
-            source,
-            sourceTopology.steps,
-            placement.insertedIndex,
-            "insert"
-          );
-        }
-        const nextTopology = insertParallelGroupTopology(
-          sourceTopology,
-          requestedIndex,
-          sanitizedIncomingTopology
-        );
-        const shiftedReferences = findShiftedStepReferences(
-          sourceTopology.steps,
-          nextTopology.steps,
-          {
-            finalStep: source.finalStep,
-            workflowDefaults: source,
-          }
-        );
-
-        assertNoParallelSiblingReferences(
-          {
-            steps: nextTopology.steps,
-            parallelGroups: nextTopology.parallelGroups,
-          },
-          source
-        );
-        const incomingGroupIds = new Set(
-          sanitizedIncomingTopology.parallelGroups.map((group) => group.id)
-        );
-        const parallelGroupsAdded = nextTopology.parallelGroups.filter(
-          (group) => incomingGroupIds.has(group.id)
+        const { workingFile: transformed, result } = transformAppend(
+          source,
+          incomingTopology,
+          position,
+          globalMaxSteps,
+          allowInterruptedRun
         );
         const workingFile: WorkingFile = {
-          ...source,
+          ...transformed,
           definitionRevision: sourceRevision + 1,
-          steps: nextTopology.steps,
-          parallelGroups: nextTopology.parallelGroups,
-          _runtime: {
-            currentIndex: source._runtime?.currentIndex ?? 0,
-            executionState:
-              source._runtime?.executionState ?? EXECUTION_STATES.IDLE,
-            ...source._runtime,
-            lastActivityAt: Date.now(),
-          },
         };
-        await writeWorkingFileAtomic(runFilePath, workingFile);
+        await writeRunFileAtomic(runFilePath, workingFile);
         return {
           workingFile,
-          definitionRevision: workingFile.definitionRevision,
+          definitionRevision: sourceRevision + 1,
           descriptorRevision: descriptor.revision,
-          placement,
-          insertIndex: placement.insertedIndex,
-          parallelGroupsAdded,
-          stepsAdded: stepsToAdd,
-          ...withWarning(
-            describeShiftedStepReferences(
-              describeStepInsertion(stepsToAdd),
-              shiftedReferences
-            )
-          ),
+          ...result,
         };
       });
     });
@@ -617,8 +588,7 @@ export class RunContinuationService {
    */
   static async appendStepsToActiveParallelGroup(
     workspaceRoot: string,
-    workflowKey: WorkflowKey,
-    runRef: RunRef,
+    address: RunAddress,
     steps: WorkflowStep[],
     expectedDefinitionRevision: number,
     globalMaxSteps: number,
@@ -643,19 +613,42 @@ export class RunContinuationService {
     }
     assertIncomingStepsHaveRequiredContent(steps);
 
-    const runFilePath = WorkflowPaths.runFilePath(
-      workspaceRoot,
-      workflowKey,
-      runRef
+    await assertDefinitionActionAllowed(
+      address,
+      RUN_CONTINUATION_ACTIONS.APPEND
     );
+    const joinedChild = isChildRunAddress(address) ? address : undefined;
+    if (joinedChild) {
+      const { result, ...commit } = await ChildDefinitionTransaction.mutate(
+        workspaceRoot,
+        joinedChild,
+        expectedDefinitionRevision,
+        (joined, ids) =>
+          transformJoinActiveGroup(
+            joined,
+            steps,
+            globalMaxSteps,
+            {
+              configuredParallelWidth,
+              workspaceRoot,
+              executionRoot,
+              incomingWorktreePlans,
+            },
+            ids
+          ),
+        { action: RUN_CONTINUATION_ACTIONS.APPEND, lineageRepository }
+      );
+      return { ...commitResultOf(commit), ...result };
+    }
+    const runFilePath = WorkflowPaths.runStatePath(workspaceRoot, address);
     const descriptorPath = WorkflowPaths.descriptorPath(
       workspaceRoot,
-      workflowKey
+      address.workflowKey
     );
     return withFileLock(descriptorPath, async () => {
       const descriptor = await lineageRepository.readDescriptor(
         workspaceRoot,
-        workflowKey
+        address.workflowKey
       );
       if (descriptor.pendingEdit) {
         throw new Error(
@@ -664,215 +657,30 @@ export class RunContinuationService {
       }
 
       return withFileLock(runFilePath, async () => {
-        const source = await this.readRun(workspaceRoot, workflowKey, runRef);
+        const source = await this.readRun(workspaceRoot, address);
         const sourceRevision = source.definitionRevision ?? 1;
         assertDefinitionRevision(expectedDefinitionRevision, sourceRevision);
-
-        const sourceState = source._runtime?.executionState;
-        if (sourceState !== EXECUTION_STATES.RUNNING) {
-          throw new Error(
-            `parallelWithCurrent requires a running queue step; run is in state ${sourceState ?? EXECUTION_STATES.IDLE}`
-          );
-        }
-        if (
-          source._runtime?.finalStep?.phase === FINAL_STEP_PHASES.FINAL_STEP
-        ) {
-          throw new Error(
-            "The final step cannot run in parallel. parallelWithCurrent was rejected."
-          );
-        }
-        const effectiveWidth = getEffectiveParallelGroupWidth(
-          configuredParallelWidth
-        );
-        if (effectiveWidth <= 1) {
-          throw new Error(
-            "Parallel width is 1. Raise queue.maxParallelSteps to run in parallel."
-          );
-        }
-
-        const sourceTopology = normalizeParallelGroupTopology({
-          steps: ensureStepIds(source.steps ?? []),
-          parallelGroups: source.parallelGroups,
-        });
-        const currentIndex = source._runtime?.currentIndex ?? 0;
-        const activeRuntime = source._runtime?.activeParallelGroup;
-        const containingGroup = sourceTopology.parallelGroups.find(
-          (group) =>
-            currentIndex >= group.startIndex && currentIndex <= group.endIndex
-        );
-        if (
-          !isActiveQueueWorkRunning(
-            sourceTopology.steps,
-            currentIndex,
-            containingGroup
-          )
-        ) {
-          throw new Error(
-            "No queue step is currently running. parallelWithCurrent was rejected."
-          );
-        }
-        if (activeRuntime) {
-          if (activeRuntime.admission !== PARALLEL_GROUP_ADMISSION.ACCEPTING) {
-            throw new Error(
-              "No parallel group is accepting members. parallelWithCurrent was rejected."
-            );
-          }
-          if (
-            !containingGroup ||
-            containingGroup.id !== activeRuntime.groupId
-          ) {
-            throw new Error(
-              "The active parallel group is missing from the current definition. parallelWithCurrent was rejected."
-            );
-          }
-        } else if (containingGroup) {
-          throw new Error(
-            "No parallel group is accepting members. parallelWithCurrent was rejected."
-          );
-        }
-
-        const currentQueueSize = sourceTopology.steps.length;
-        const workflowMaxSteps = resolveWorkflowMaxSteps(source);
-        const effectiveMaxSteps = resolveEffectiveMaxSteps(
-          workflowMaxSteps,
-          globalMaxSteps
-        );
-        if (exceedsLimit(currentQueueSize + steps.length, effectiveMaxSteps)) {
-          throw new Error(
-            buildQueueSizeLimitAgentMessage(
-              currentQueueSize,
-              effectiveMaxSteps,
-              getEffectiveMaxStepsSource(workflowMaxSteps)
-            )
-          );
-        }
-
-        const identifiedSteps = ensureStepIds([
-          ...sourceTopology.steps,
-          ...stripStepRuntime(steps).map(stripViewOnlyWorkflowStepFields),
-        ]).slice(sourceTopology.steps.length);
-
-        let nextTopology: ParallelGroupTopology;
-        let joinedGroupId: string;
-        let promoted = false;
-        const insertionIndex = containingGroup
-          ? containingGroup.endIndex + 1
-          : currentIndex + 1;
-        if (containingGroup) {
-          nextTopology = appendParallelGroupMembers(
-            sourceTopology,
-            containingGroup.id,
-            identifiedSteps
-          );
-          joinedGroupId = containingGroup.id;
-        } else {
-          nextTopology = promoteStepToParallelGroup(
-            sourceTopology,
-            currentIndex,
-            identifiedSteps[0],
-            { failFast: false }
-          );
-          const promotedGroup = nextTopology.parallelGroups.find(
-            (group) =>
-              currentIndex >= group.startIndex && currentIndex <= group.endIndex
-          );
-          if (!promotedGroup) {
-            throw new Error("Failed to create the ad-hoc parallel group");
-          }
-          joinedGroupId = promotedGroup.id;
-          promoted = true;
-          if (identifiedSteps.length > 1) {
-            nextTopology = appendParallelGroupMembers(
-              nextTopology,
-              joinedGroupId,
-              identifiedSteps.slice(1)
-            );
-          }
-        }
-
-        const shiftedReferences = findShiftedStepReferences(
-          sourceTopology.steps,
-          nextTopology.steps,
-          {
-            finalStep: source.finalStep,
-            workflowDefaults: source,
-          }
-        );
-
-        assertNoParallelSiblingReferences(
-          {
-            steps: nextTopology.steps,
-            parallelGroups: nextTopology.parallelGroups,
-          },
-          source
-        );
-
-        const joinedGroup = nextTopology.parallelGroups.find(
-          (group) => group.id === joinedGroupId
-        );
-        if (!joinedGroup) {
-          throw new Error(
-            `Cannot join parallel group ${joinedGroupId}: group is missing after insertion`
-          );
-        }
-        const plansByStepId = new Map<string, SubWorkflowWorktreePlan>();
-        identifiedSteps.forEach((step, index) => {
-          const plan = incomingWorktreePlans?.[index];
-          const stepId = step._runtime?.stepId;
-          if (plan && stepId) plansByStepId.set(stepId, plan);
-        });
-        const mergeIssue = mergeIntoSharedRootIssueInGroup(
+        const { workingFile: transformed, result } = transformJoinActiveGroup(
           source,
-          nextTopology.steps,
-          joinedGroup,
-          runExecutesInMainCheckout(source, workspaceRoot, executionRoot),
-          plansByStepId
+          steps,
+          globalMaxSteps,
+          {
+            configuredParallelWidth,
+            workspaceRoot,
+            executionRoot,
+            incomingWorktreePlans,
+          }
         );
-        if (mergeIssue) {
-          throw new Error(
-            `${QUEUE_POSITION.PARALLEL_WITH_CURRENT} was rejected: ${mergeIssue.message}`
-          );
-        }
-        const placement: ParallelGroupInsertPlacement = {
-          requestedIndex: insertionIndex,
-          insertedIndex: insertionIndex,
-        };
         const workingFile: WorkingFile = {
-          ...source,
+          ...transformed,
           definitionRevision: sourceRevision + 1,
-          steps: nextTopology.steps,
-          parallelGroups: nextTopology.parallelGroups,
-          _runtime: {
-            ...source._runtime!,
-            activeParallelGroup: {
-              groupId: joinedGroup.id,
-              admission: PARALLEL_GROUP_ADMISSION.ACCEPTING,
-            },
-            lastActivityAt: Date.now(),
-          },
         };
-        await writeWorkingFileAtomic(runFilePath, workingFile);
-        const parallelGroupsAdded = promoted ? [joinedGroup] : [];
+        await writeRunFileAtomic(runFilePath, workingFile);
         return {
           workingFile,
-          definitionRevision: workingFile.definitionRevision,
+          definitionRevision: sourceRevision + 1,
           descriptorRevision: descriptor.revision,
-          placement,
-          insertIndex: placement.insertedIndex,
-          parallelGroupsAdded,
-          stepsAdded: steps.length,
-          joinedParallelGroup: {
-            id: joinedGroup.id,
-            startIndex: joinedGroup.startIndex,
-            endIndex: joinedGroup.endIndex,
-            promoted,
-          },
-          ...withWarning(
-            describeShiftedStepReferences(
-              describeStepInsertion(steps.length),
-              shiftedReferences
-            )
-          ),
+          ...result,
         };
       });
     });
@@ -882,92 +690,55 @@ export class RunContinuationService {
    * Atomically claim one run step for dispatch. The descriptor and run-file
    * locks use the same order as the MCP mutation transactions, so a claim and
    * an external edit/remove have one deterministic winner.
+   *
+   * A joined child's step is read from its join and its claim lands in its
+   * `run.json` (design §5.3), under the descriptor lock and then the child's
+   * own lock, the order `ChildDefinitionTransaction` takes them in (holding
+   * the descriptor also keeps a transaction from committing a new root in
+   * between). This applies at both inline and file-snapshot levels.
    */
   static async claimStepAtRun(
     workspaceRoot: string,
-    workflowKey: WorkflowKey,
-    runRef: RunRef,
+    address: RunAddress,
     stepId: string,
     startedAt: number = Date.now(),
     lineageRepository: WorkflowLineageRepository = new WorkflowLineageRepository()
   ): Promise<RunStepClaimResult> {
-    const runFilePath = WorkflowPaths.runFilePath(
-      workspaceRoot,
-      workflowKey,
-      runRef
-    );
+    const runFilePath = WorkflowPaths.runStatePath(workspaceRoot, address);
     const descriptorPath = WorkflowPaths.descriptorPath(
       workspaceRoot,
-      workflowKey
+      address.workflowKey
     );
+    const joined = isChildRunAddress(address) ? address : undefined;
+    const lockPath = joined
+      ? WorkflowPaths.childRunStatePath(workspaceRoot, joined)
+      : runFilePath;
 
     return withFileLock(descriptorPath, async () => {
       // Read the descriptor under the same lock as the mutation paths. The
       // claim does not alter it, but taking this lock is what serializes the
       // claim with append/edit/remove/reorder transactions.
-      await lineageRepository.readDescriptor(workspaceRoot, workflowKey);
-      return withFileLock(runFilePath, async () => {
-        const source = await this.readRun(workspaceRoot, workflowKey, runRef);
-        const definitionRevision = source.definitionRevision ?? 1;
-        const topology = normalizeParallelGroupTopology({
-          steps: source.steps ?? [],
-          parallelGroups: source.parallelGroups,
-        });
-        const stepIndex = findStepIndexById(topology.steps, stepId);
-        if (stepIndex < 0) {
-          return {
-            status: STEP_CLAIM_OUTCOMES.MISSING,
-            workingFile: source,
-            definitionRevision,
-          };
+      await lineageRepository.readDescriptor(
+        workspaceRoot,
+        address.workflowKey
+      );
+      // A joined child's write lock is its `run.json` (design §5.3), the lock
+      // the engine's own writes take; its definition is the root's.
+      return withFileLock(lockPath, async () => {
+        const source = joined
+          ? await readJoinedForClaim(workspaceRoot, joined)
+          : await this.readRun(workspaceRoot, address);
+        const claim = claimStepIn(source, stepId, startedAt);
+        if (claim.status === STEP_CLAIM_OUTCOMES.CLAIMED) {
+          if (joined) {
+            await writeJoinedChildState(lockPath, claim.workingFile, {
+              skipLock: true,
+            });
+          } else {
+            await writeRunFileAtomic(runFilePath, claim.workingFile);
+          }
         }
-
-        const step = topology.steps[stepIndex];
-        if (step._runtime?.completedAt !== undefined) {
-          return {
-            status: STEP_CLAIM_OUTCOMES.TERMINAL,
-            workingFile: source,
-            step,
-            stepIndex,
-            definitionRevision,
-          };
-        }
-        if (step._runtime?.startedAt !== undefined) {
-          return {
-            status: STEP_CLAIM_OUTCOMES.ALREADY_CLAIMED,
-            workingFile: source,
-            step,
-            stepIndex,
-            definitionRevision,
-          };
-        }
-
-        const claimedStep: WorkflowStep = {
-          ...step,
-          _runtime: {
-            ...step._runtime,
-            startedAt,
-            rewoundFailure: undefined,
-          },
-        };
-        const workingFile: WorkingFile = {
-          ...source,
-          // Claiming is runtime persistence. It must never create a new
-          // definition revision or invalidate the definition snapshot.
-          definitionRevision,
-          steps: topology.steps.map((candidate, index) =>
-            index === stepIndex ? claimedStep : candidate
-          ),
-          parallelGroups: topology.parallelGroups,
-        };
-        await writeWorkingFileAtomic(runFilePath, workingFile);
-        return {
-          status: STEP_CLAIM_OUTCOMES.CLAIMED,
-          workingFile,
-          step: claimedStep,
-          stepIndex,
-          definitionRevision,
-        };
+        return claim;
       });
     });
   }
@@ -979,8 +750,7 @@ export class RunContinuationService {
    */
   static async editStepAtRun(
     workspaceRoot: string,
-    workflowKey: WorkflowKey,
-    runRef: RunRef,
+    address: RunAddress,
     index: number,
     change: RunStepChange,
     expectedDefinitionRevision: number,
@@ -988,64 +758,32 @@ export class RunContinuationService {
     allowInterruptedRun = false,
     executionRoot?: string
   ): Promise<RunContinuationMutationResult> {
+    await assertDefinitionActionAllowed(address);
+    const joinedChild = isChildRunAddress(address) ? address : undefined;
+    if (joinedChild) {
+      const { result: _none, ...commit } =
+        await ChildDefinitionTransaction.mutate(
+          workspaceRoot,
+          joinedChild,
+          expectedDefinitionRevision,
+          (joined) => {
+            assertEditableState(joined, allowInterruptedRun);
+            return transformEdit(joined, index, change, {
+              workspaceRoot,
+              executionRoot,
+            });
+          },
+          { action: RUN_CONTINUATION_ACTIONS.EDIT, lineageRepository }
+        );
+      void _none;
+      return commitResultOf(commit);
+    }
     return this.mutateRunDefinition(
       workspaceRoot,
-      workflowKey,
-      runRef,
+      address,
       expectedDefinitionRevision,
-      (source) => {
-        const topology = normalizeParallelGroupTopology({
-          steps: source.steps ?? [],
-          parallelGroups: source.parallelGroups,
-        });
-        assertStepIndex(topology.steps.length, index, "edit");
-        rewindTargetedFailure(source, topology.steps, index);
-        assertEditableDuringExecution(source, topology.steps, index, "edit");
-        assertPendingRewindSuffix(source, index, "edit");
-        assertClearablePropertiesAreEditable(change.clearProperties);
-        const incomingStep = stripViewOnlyWorkflowStepFields(
-          stripStepRuntime([
-            "replace" in change
-              ? change.replace
-              : (change.updates as WorkflowStep),
-          ])[0]
-        );
-        const mergedStep = carryQueueSlotRuntime(
-          topology.steps[index],
-          mergeWorkflowStepUpdate(
-            topology.steps[index],
-            incomingStep,
-            change.clearProperties
-          )
-        );
-        assertStepHasRequiredContent(mergedStep);
-        const nextTopology = replaceParallelGroupStep(
-          topology,
-          index,
-          mergedStep
-        );
-        assertNoParallelSiblingReferences(nextTopology, source);
-        assertEditDoesNotMergeIntoSharedRoot(
-          source,
-          topology,
-          nextTopology.steps,
-          index,
-          runExecutesInMainCheckout(source, workspaceRoot, executionRoot)
-        );
-        assertStartedStepPositionsPreserved(
-          topology.steps,
-          nextTopology.steps,
-          "edit"
-        );
-        return {
-          workingFile: {
-            ...source,
-            steps: nextTopology.steps,
-            parallelGroups: nextTopology.parallelGroups,
-          },
-          result: undefined,
-        };
-      },
+      (source) =>
+        transformEdit(source, index, change, { workspaceRoot, executionRoot }),
       {
         lineageRepository,
         allowDuringPendingRewind: true,
@@ -1060,79 +798,36 @@ export class RunContinuationService {
    */
   static async removeStepsAtRun(
     workspaceRoot: string,
-    workflowKey: WorkflowKey,
-    runRef: RunRef,
+    address: RunAddress,
     indices: number[],
     expectedDefinitionRevision: number,
     lineageRepository: WorkflowLineageRepository = new WorkflowLineageRepository(),
     allowInterruptedRun = false
   ): Promise<RunContinuationMutationResult> {
+    await assertDefinitionActionAllowed(address);
+    const joinedChild = isChildRunAddress(address) ? address : undefined;
+    if (joinedChild) {
+      const { result, ...commit } = await ChildDefinitionTransaction.mutate(
+        workspaceRoot,
+        joinedChild,
+        expectedDefinitionRevision,
+        (joined) => {
+          assertEditableState(joined, allowInterruptedRun);
+          return transformRemove(joined, indices);
+        },
+        { action: RUN_CONTINUATION_ACTIONS.EDIT, lineageRepository }
+      );
+      return { ...commitResultOf(commit), ...withWarning(result.warning) };
+    }
     let warning: string | undefined;
     const written = await this.mutateRunDefinition(
       workspaceRoot,
-      workflowKey,
-      runRef,
+      address,
       expectedDefinitionRevision,
       (source) => {
-        const topology = normalizeParallelGroupTopology({
-          steps: source.steps ?? [],
-          parallelGroups: source.parallelGroups,
-        });
-        const unique = [...new Set(indices)];
-        if (unique.length !== indices.length || unique.length === 0) {
-          throw new Error(
-            "Remove indices must be a non-empty set of unique indices"
-          );
-        }
-        for (const index of unique) {
-          assertStepIndex(topology.steps.length, index, "remove");
-          assertRemovableTerminalFailure(source, topology.steps, index);
-          rewindTargetedFailure(source, topology.steps, index);
-          assertEditableDuringExecution(
-            source,
-            topology.steps,
-            index,
-            "remove"
-          );
-        }
-        const nextTopology = deleteParallelGroupSteps(topology, unique);
-        const shiftedReferences = findShiftedStepReferences(
-          topology.steps,
-          nextTopology.steps,
-          {
-            finalStep: source.finalStep,
-            workflowDefaults: source,
-          }
-        );
-
-        if (isExecutionActiveState(source._runtime?.executionState)) {
-          assertStartedStepPositionsPreserved(
-            topology.steps,
-            nextTopology.steps,
-            "remove"
-          );
-        }
-        warning = describeShiftedStepReferences(
-          describeStepRemoval(unique),
-          shiftedReferences
-        );
-        const currentIndex = source._runtime?.currentIndex ?? 0;
-        return {
-          workingFile: {
-            ...source,
-            steps: nextTopology.steps,
-            parallelGroups: nextTopology.parallelGroups,
-            _runtime: source._runtime
-              ? {
-                  ...source._runtime,
-                  currentIndex:
-                    currentIndex -
-                    unique.filter((index) => index < currentIndex).length,
-                }
-              : source._runtime,
-          },
-          result: undefined,
-        };
+        const { workingFile, result } = transformRemove(source, indices);
+        warning = result.warning;
+        return { workingFile, result: undefined };
       },
       { lineageRepository, allowInterruptedRun }
     );
@@ -1142,179 +837,41 @@ export class RunContinuationService {
   /** Reorder the pending suffix using absolute workflow step indices. */
   static async reorderStepsAtRun(
     workspaceRoot: string,
-    workflowKey: WorkflowKey,
-    runRef: RunRef,
+    address: RunAddress,
     absoluteOrder: number[],
     expectedDefinitionRevision: number,
     lineageRepository: WorkflowLineageRepository = new WorkflowLineageRepository(),
     pendingGroups?: PendingParallelGroupRange[],
     allowInterruptedRun = false
   ): Promise<RunContinuationMutationResult> {
-    return this.reorderStepsWithOrder(
-      workspaceRoot,
-      workflowKey,
-      runRef,
-      expectedDefinitionRevision,
-      (source, topology, currentIndex) => {
-        const protectedFailure = protectedTerminalFailureOf(
-          source,
-          topology.steps,
-          currentIndex
-        );
-        const reordered = protectedFailure.indices.filter((index) =>
-          absoluteOrder.includes(index)
-        );
-        if (
-          reorderMovesProtectedFailure(
-            protectedFailure.indices,
-            Math.min(...absoluteOrder),
-            absoluteOrder
-          )
-        ) {
-          throw new Error(
-            terminalFailureMutationMessage(
-              "reorder",
-              protectedFailure.inParallelGroup
-            )
-          );
-        }
-        if (reordered.length > 0) {
-          rewindTargetedFailure(source, topology.steps, reordered[0]);
-          currentIndex = source._runtime?.currentIndex ?? currentIndex;
-        }
-        if (absoluteOrder.some((index) => !Number.isInteger(index))) {
-          throw new Error("Reorder indices must be integers");
-        }
-        const fixedIndices = new Set<number>();
-        const movableIndices = getReorderableStepIndices(
-          source,
-          topology.steps
-        );
-        const executionIsInFlight = hasInFlightStep(
-          source._runtime?.executionState,
-          source._runtime?.finalStep?.phase
-        );
-        for (let index = currentIndex; index < topology.steps.length; index++) {
-          const isRunningHead = executionIsInFlight && index === currentIndex;
-          if (isRunningHead || hasStarted(topology.steps[index])) {
-            fixedIndices.add(index);
-          }
-        }
-
-        if (movableIndices.length === 0) {
-          throw new Error(
-            "No steps are pending, so there is nothing to reorder"
-          );
-        }
-
-        if (
-          absoluteOrder.length !== movableIndices.length ||
-          absoluteOrder.some(
-            (index) =>
-              !Number.isInteger(index) || !movableIndices.includes(index)
-          ) ||
-          new Set(absoluteOrder).size !== absoluteOrder.length
-        ) {
-          throw new Error(
-            `Reorder indices must contain exactly ${movableIndices.length} not-yet-started step indices (${movableIndices.join(", ")})`
-          );
-        }
-
-        let nextMovable = 0;
-        return Array.from(
-          { length: topology.steps.length - currentIndex },
-          (_, offset) => {
-            const absoluteIndex = currentIndex + offset;
-            const sourceIndex = fixedIndices.has(absoluteIndex)
-              ? absoluteIndex
-              : absoluteOrder[nextMovable++];
-            return sourceIndex - currentIndex;
-          }
-        );
-      },
-      lineageRepository,
-      pendingGroups,
-      allowInterruptedRun
-    );
-  }
-
-  private static async reorderStepsWithOrder(
-    workspaceRoot: string,
-    workflowKey: WorkflowKey,
-    runRef: RunRef,
-    expectedDefinitionRevision: number,
-    resolvePendingOrder: (
-      source: WorkingFile,
-      topology: ReturnType<typeof normalizeParallelGroupTopology>,
-      currentIndex: number
-    ) => number[],
-    lineageRepository: WorkflowLineageRepository,
-    pendingGroups: PendingParallelGroupRange[] | undefined,
-    allowInterruptedRun: boolean
-  ): Promise<RunContinuationMutationResult> {
+    await assertDefinitionActionAllowed(address);
+    const joinedChild = isChildRunAddress(address) ? address : undefined;
+    if (joinedChild) {
+      const { result, ...commit } = await ChildDefinitionTransaction.mutate(
+        workspaceRoot,
+        joinedChild,
+        expectedDefinitionRevision,
+        (joined) => {
+          assertEditableState(joined, allowInterruptedRun);
+          return transformReorder(joined, absoluteOrder, pendingGroups);
+        },
+        { action: RUN_CONTINUATION_ACTIONS.EDIT, lineageRepository }
+      );
+      return { ...commitResultOf(commit), ...withWarning(result.warning) };
+    }
     let warning: string | undefined;
     const written = await this.mutateRunDefinition(
       workspaceRoot,
-      workflowKey,
-      runRef,
+      address,
       expectedDefinitionRevision,
       (source) => {
-        const topology = normalizeParallelGroupTopology({
-          steps: source.steps ?? [],
-          parallelGroups: source.parallelGroups,
-        });
-        const newPendingOrder = resolvePendingOrder(
+        const { workingFile, result } = transformReorder(
           source,
-          topology,
-          source._runtime?.currentIndex ?? 0
+          absoluteOrder,
+          pendingGroups
         );
-        // Read the head after resolving: a resolver that moves the terminal
-        // failure rewinds the head to it, and the order is relative to that.
-        const currentIndex = source._runtime?.currentIndex ?? 0;
-        assertPendingReorderIsSafe(source, topology.steps, newPendingOrder);
-        const nextTopology = reorderParallelGroupPendingSteps(
-          topology,
-          currentIndex,
-          newPendingOrder,
-          pendingGroups,
-          hasInFlightStep(
-            source._runtime?.executionState,
-            source._runtime?.finalStep?.phase
-          )
-        );
-        assertStartedStepPositionsPreserved(
-          topology.steps,
-          nextTopology.steps,
-          "reorder"
-        );
-        const shiftedReferences = findShiftedStepReferences(
-          topology.steps,
-          nextTopology.steps,
-          {
-            finalStep: source.finalStep,
-            workflowDefaults: source,
-          }
-        );
-
-        assertNoParallelSiblingReferences(
-          {
-            steps: nextTopology.steps,
-            parallelGroups: nextTopology.parallelGroups,
-          },
-          source
-        );
-        warning = describeShiftedStepReferences(
-          STEP_REFERENCE_CHANGES.REORDER,
-          shiftedReferences
-        );
-        return {
-          workingFile: {
-            ...source,
-            steps: nextTopology.steps,
-            parallelGroups: nextTopology.parallelGroups,
-          },
-          result: undefined,
-        };
+        warning = result.warning;
+        return { workingFile, result: undefined };
       },
       { lineageRepository, allowInterruptedRun }
     );
@@ -1323,8 +880,7 @@ export class RunContinuationService {
 
   private static async mutateRunDefinition(
     workspaceRoot: string,
-    workflowKey: WorkflowKey,
-    runRef: RunRef,
+    address: RunAddress,
     expectedDefinitionRevision: number,
     transform: (source: WorkingFile) => {
       workingFile: WorkingFile;
@@ -1334,24 +890,22 @@ export class RunContinuationService {
   ): Promise<RunContinuationMutationResult> {
     const lineageRepository =
       options.lineageRepository ?? new WorkflowLineageRepository();
-    const runFilePath = WorkflowPaths.runFilePath(
-      workspaceRoot,
-      workflowKey,
-      runRef
-    );
+    await assertDefinitionActionAllowed(address);
+    const runFilePath = WorkflowPaths.runStatePath(workspaceRoot, address);
     const descriptorPath = WorkflowPaths.descriptorPath(
       workspaceRoot,
-      workflowKey
+      address.workflowKey
     );
     return withFileLock(descriptorPath, async () => {
       const descriptor = await lineageRepository.readDescriptor(
         workspaceRoot,
-        workflowKey
+        address.workflowKey
       );
       if (descriptor.pendingEdit) {
         const pendingRewindOnThisRun =
           descriptor.pendingEdit.kind === WORKTREE_EDIT_KINDS.REWIND &&
-          descriptor.pendingEdit.runRef === runRef;
+          descriptor.pendingEdit.runRef === address.runRef &&
+          !address.child;
         if (!options.allowDuringPendingRewind || !pendingRewindOnThisRun) {
           throw new Error(
             "Cannot edit while this workflow has a draft or pending continuation"
@@ -1359,16 +913,10 @@ export class RunContinuationService {
         }
       }
       return withFileLock(runFilePath, async () => {
-        const source = await this.readRun(workspaceRoot, workflowKey, runRef);
+        const source = await this.readRun(workspaceRoot, address);
         const sourceRevision = source.definitionRevision ?? 1;
         assertDefinitionRevision(expectedDefinitionRevision, sourceRevision);
-        const sourceState = source._runtime?.executionState;
-        if (
-          !options.allowInterruptedRun &&
-          isInFlightExecutionState(sourceState)
-        ) {
-          throw new Error(`Cannot edit while run is in state ${sourceState}`);
-        }
+        assertEditableState(source, options.allowInterruptedRun);
         const { workingFile, result } = transform(source);
         // A transform that produced the definition already on disk must not
         // bump `definitionRevision`. That revision is the optimistic-concurrency
@@ -1390,7 +938,7 @@ export class RunContinuationService {
           ...workingFile,
           definitionRevision: sourceRevision + 1,
         };
-        await writeWorkingFileAtomic(runFilePath, persisted);
+        await writeRunFileAtomic(runFilePath, persisted);
         return {
           workingFile: persisted,
           definitionRevision: persisted.definitionRevision,
@@ -1408,28 +956,47 @@ export class RunContinuationService {
    */
   static async readRunDefinitionRevision(
     workspaceRoot: string,
-    workflowKey: WorkflowKey,
-    runRef: RunRef
+    address: RunAddress
   ): Promise<number> {
-    const run = await this.readRun(workspaceRoot, workflowKey, runRef);
+    const run = await this.readContinuationTarget(workspaceRoot, address);
     return run.definitionRevision ?? 1;
+  }
+
+  /**
+   * The run a continuation is validated against. A joined child's definition
+   * lives in its root run file, so its revision is the join's (the root's),
+   * the one `ChildDefinitionTransaction` checks. A joined child has no file
+   * of its own to echo a revision from. Untrusted or orphaned joins are refused before validation.
+   */
+  private static async readContinuationTarget(
+    workspaceRoot: string,
+    address: RunAddress
+  ): Promise<WorkingFile> {
+    if (isChildRunAddress(address)) {
+      const joined = await ChildRunStore.readJoined(workspaceRoot, address);
+      assertChildRunContinuable(joined);
+      return joined.workingFile;
+    }
+    return this.readRun(workspaceRoot, address);
   }
 
   private static async readRun(
     workspaceRoot: string,
-    workflowKey: WorkflowKey,
-    runRef: RunRef
+    address: RunAddress
   ): Promise<WorkingFile> {
+    // Every child is read through its store before here: a
+    // child's `run.json` is not a run file.
+    if (isChildRunAddress(address)) throw new ChildRunDirectActionError();
     try {
       return JSON.parse(
         await fs.readFile(
-          WorkflowPaths.runFilePath(workspaceRoot, workflowKey, runRef),
+          WorkflowPaths.runStatePath(workspaceRoot, address),
           "utf8"
         )
       ) as WorkingFile;
     } catch (error) {
       throw new Error(
-        `Failed to read run ${workflowKey}/${runRef}: ${getErrorMessage(error)}`
+        `Failed to read run ${address.workflowKey}/${address.runRef}: ${getErrorMessage(error)}`
       );
     }
   }
@@ -1809,36 +1376,853 @@ function immutablePrefixLength(steps: WorkflowStep[]): number {
   return boundary;
 }
 
+/** What {@link transformAppend} reports besides the new file. */
+export interface RunAppendTransformResult {
+  placement: ParallelGroupInsertPlacement;
+  /** @deprecated Use placement.insertedIndex. */
+  insertIndex: number;
+  parallelGroupsAdded: ParallelGroupDefinition[];
+  stepsAdded: number;
+  /** Steps whose positional references now resolve differently. */
+  warning?: string;
+}
+
 /**
- * These are run working files mid-execution, so they get the same
- * transient-rename budget `WorkingFileManager`'s writes get: a hand-rolled
- * `writeFile` + `rename` pair here had none, and a Windows `EPERM` from a
- * reader holding the destination for a few milliseconds failed the whole run.
- *
- * `invalidateRunSummaryFor` is the write-through hook `RunSummaryCache`
- * requires of every in-process writer of a cached run file.
+ * A joined child's commit in the shape a run mutation returns. The revision
+ * is the joined one (the root's).
  */
-async function writeWorkingFileAtomic(
-  filePath: string,
-  workingFile: WorkingFile
-): Promise<void> {
-  const stamped = prepareRunFileForWrite(workingFile, filePath);
-  try {
-    // Every transaction here builds its content from the file it read, so a
-    // definition changed outside ctrlyoke is refused rather than anchored.
-    await writeAnchoredRunDefinition(filePath, stamped, () =>
-      writeFileAtomic(
-        filePath,
-        JSON.stringify(stamped, null, 2),
-        runStateWriteOptions(filePath, "RunContinuationService")
+function commitResultOf(
+  commit: Omit<ChildDefinitionCommit<unknown>, "result">
+): RunContinuationMutationResult {
+  return {
+    workingFile: commit.workingFile,
+    definitionRevision: commit.definitionRevision,
+    descriptorRevision: commit.descriptorRevision,
+  };
+}
+
+function assertEditableState(
+  source: WorkingFile,
+  allowInterruptedRun: boolean | undefined
+): void {
+  const sourceState = source._runtime?.executionState;
+  if (!allowInterruptedRun && isInFlightExecutionState(sourceState)) {
+    throw new Error(`Cannot edit while run is in state ${sourceState}`);
+  }
+}
+
+/**
+ * Append (or insert at `position`) a tail of steps, the pure half of
+ * {@link RunContinuationService.appendStepsToRun}: every guard that reads the
+ * run is here, so a joined child run's transaction runs the same ones on its
+ * joined view (design §6.2). `ids` mints the new steps' ids; omitted, they
+ * get random UUIDs as a top-level run's always have. The caller bumps
+ * `definitionRevision`.
+ */
+export function transformAppend(
+  source: WorkingFile,
+  incomingTopology: ParallelGroupTopology,
+  position: QueuePosition | number,
+  globalMaxSteps: number,
+  allowInterruptedRun: boolean,
+  ids?: InlineIdAllocator
+): { workingFile: WorkingFile; result: RunAppendTransformResult } {
+  const sourceState = source._runtime?.executionState;
+  if (
+    !allowInterruptedRun &&
+    sourceState !== undefined &&
+    IN_FLIGHT_EXECUTION_STATES.has(sourceState)
+  ) {
+    throw new Error(`Cannot append while run is in state ${sourceState}`);
+  }
+  const currentQueueSize = source.steps?.length ?? 0;
+  const stepsToAdd = incomingTopology.steps.length;
+  // Resolve against the run file read under this lock, so workflow edits
+  // take effect at the next append and concurrent appends cannot pass
+  // against stale counts.
+  const workflowMaxSteps = resolveWorkflowMaxSteps(source);
+  const effectiveMaxSteps = resolveEffectiveMaxSteps(
+    workflowMaxSteps,
+    globalMaxSteps
+  );
+  if (exceedsLimit(currentQueueSize + stepsToAdd, effectiveMaxSteps)) {
+    throw new Error(
+      buildQueueSizeLimitAgentMessage(
+        currentQueueSize,
+        effectiveMaxSteps,
+        getEffectiveMaxStepsSource(workflowMaxSteps)
       )
     );
-  } catch (error) {
-    if (isRunDefinitionChangedError(error) || isNewerSchemaError(error)) {
-      throw error;
-    }
-    throw new Error(`Failed to write working file: ${getErrorMessage(error)}`);
-  } finally {
-    invalidateRunSummaryFor(filePath);
   }
+  // Resolve the splice point from the run file read under this same
+  // lock. Reading it earlier (or from the caller's snapshot) would let
+  // the executing run advance in between and land `next` on the wrong
+  // step.
+  const sourceTopology = normalizeParallelGroupTopology({
+    steps: ensureStepIds(source.steps ?? []),
+    parallelGroups: source.parallelGroups,
+  });
+  const identifiedTail = ensureStepIds(
+    [...sourceTopology.steps, ...stripStepRuntime(incomingTopology.steps)],
+    undefined,
+    ids
+  ).slice(sourceTopology.steps.length);
+  const sanitizedIncomingTopology = {
+    steps: identifiedTail.map(stripViewOnlyWorkflowStepFields),
+    // A joined child's new groups take the body's id scheme (`inline-<k>`).
+    parallelGroups: ids
+      ? incomingTopology.parallelGroups.map((group) => ({
+          ...group,
+          id: ids.groupId(),
+        }))
+      : incomingTopology.parallelGroups,
+  };
+  // A paused run's currentIndex already names the next pending step (pause
+  // lands on a step boundary), so `next` means "before current" there.
+  const effectivePosition =
+    position === QUEUE_POSITION.NEXT && sourceState === EXECUTION_STATES.PAUSED
+      ? QUEUE_POSITION.BEFORE_CURRENT
+      : position;
+  const requestedIndex =
+    typeof effectivePosition === "number"
+      ? effectivePosition
+      : Math.max(
+          resolveQueueInsertIndex(
+            effectivePosition,
+            source._runtime?.currentIndex ?? sourceTopology.steps.length,
+            sourceTopology.steps.length,
+            sourceTopology.parallelGroups
+          ),
+          immutablePrefixLength(sourceTopology.steps)
+        );
+  if (
+    typeof position === "number" &&
+    (!Number.isInteger(requestedIndex) ||
+      requestedIndex < 0 ||
+      requestedIndex > sourceTopology.steps.length)
+  ) {
+    throw new Error(`Invalid insert index: ${requestedIndex}`);
+  }
+  const placement = resolveParallelGroupInsertIndex(
+    sourceTopology,
+    requestedIndex,
+    PARALLEL_GROUP_INSERT_POSITIONS.AFTER
+  );
+  if (typeof position === "number") {
+    assertEditableDuringExecution(
+      source,
+      sourceTopology.steps,
+      placement.insertedIndex,
+      "insert"
+    );
+  }
+  const nextTopology = insertParallelGroupTopology(
+    sourceTopology,
+    requestedIndex,
+    sanitizedIncomingTopology
+  );
+  const shiftedReferences = findShiftedStepReferences(
+    sourceTopology.steps,
+    nextTopology.steps,
+    {
+      finalStep: source.finalStep,
+      workflowDefaults: source,
+    }
+  );
+
+  assertNoParallelSiblingReferences(
+    {
+      steps: nextTopology.steps,
+      parallelGroups: nextTopology.parallelGroups,
+    },
+    source
+  );
+  const incomingGroupIds = new Set(
+    sanitizedIncomingTopology.parallelGroups.map((group) => group.id)
+  );
+  const parallelGroupsAdded = nextTopology.parallelGroups.filter((group) =>
+    incomingGroupIds.has(group.id)
+  );
+  const workingFile: WorkingFile = {
+    ...source,
+    steps: nextTopology.steps,
+    parallelGroups: nextTopology.parallelGroups,
+    _runtime: {
+      currentIndex: source._runtime?.currentIndex ?? 0,
+      executionState: source._runtime?.executionState ?? EXECUTION_STATES.IDLE,
+      ...source._runtime,
+      lastActivityAt: Date.now(),
+    },
+  };
+  return {
+    workingFile,
+    result: {
+      placement,
+      insertIndex: placement.insertedIndex,
+      parallelGroupsAdded,
+      stepsAdded: stepsToAdd,
+      ...withWarning(
+        describeShiftedStepReferences(
+          describeStepInsertion(stepsToAdd),
+          shiftedReferences
+        )
+      ),
+    },
+  };
+}
+
+/** What {@link transformJoinActiveGroup} reports besides the new file. */
+export type RunParallelJoinTransformResult = Omit<
+  RunParallelJoinMutationResult,
+  "workingFile" | "definitionRevision" | "descriptorRevision"
+>;
+
+/**
+ * Admit flat members into the running group, or promote the running step into
+ * an ad-hoc group (`parallelWithCurrent`): the pure half of
+ * {@link RunContinuationService.appendStepsToActiveParallelGroup}. A joined
+ * child's transaction runs it on its joined view, whose `activeParallelGroup`
+ * is the child's own (design §6.2). `ids` mints the members' ids and a
+ * promoted group's; omitted, they are random UUIDs. The caller bumps
+ * `definitionRevision`.
+ */
+export function transformJoinActiveGroup(
+  source: WorkingFile,
+  steps: WorkflowStep[],
+  globalMaxSteps: number,
+  options: {
+    configuredParallelWidth: number;
+    workspaceRoot: string;
+    executionRoot?: string;
+    incomingWorktreePlans?: readonly (SubWorkflowWorktreePlan | undefined)[];
+  },
+  ids?: InlineIdAllocator
+): { workingFile: WorkingFile; result: RunParallelJoinTransformResult } {
+  const sourceState = source._runtime?.executionState;
+  if (sourceState !== EXECUTION_STATES.RUNNING) {
+    throw new Error(
+      `parallelWithCurrent requires a running queue step; run is in state ${sourceState ?? EXECUTION_STATES.IDLE}`
+    );
+  }
+  if (source._runtime?.finalStep?.phase === FINAL_STEP_PHASES.FINAL_STEP) {
+    throw new Error(
+      "The final step cannot run in parallel. parallelWithCurrent was rejected."
+    );
+  }
+  const effectiveWidth = getEffectiveParallelGroupWidth(
+    options.configuredParallelWidth
+  );
+  if (effectiveWidth <= 1) {
+    throw new Error(
+      "Parallel width is 1. Raise queue.maxParallelSteps to run in parallel."
+    );
+  }
+
+  const sourceTopology = normalizeParallelGroupTopology({
+    steps: ensureStepIds(source.steps ?? []),
+    parallelGroups: source.parallelGroups,
+  });
+  const currentIndex = source._runtime?.currentIndex ?? 0;
+  const activeRuntime = source._runtime?.activeParallelGroup;
+  const containingGroup = sourceTopology.parallelGroups.find(
+    (group) =>
+      currentIndex >= group.startIndex && currentIndex <= group.endIndex
+  );
+  if (
+    !isActiveQueueWorkRunning(
+      sourceTopology.steps,
+      currentIndex,
+      containingGroup
+    )
+  ) {
+    throw new Error(
+      "No queue step is currently running. parallelWithCurrent was rejected."
+    );
+  }
+  if (activeRuntime) {
+    if (activeRuntime.admission !== PARALLEL_GROUP_ADMISSION.ACCEPTING) {
+      throw new Error(
+        "No parallel group is accepting members. parallelWithCurrent was rejected."
+      );
+    }
+    if (!containingGroup || containingGroup.id !== activeRuntime.groupId) {
+      throw new Error(
+        "The active parallel group is missing from the current definition. parallelWithCurrent was rejected."
+      );
+    }
+  } else if (containingGroup) {
+    throw new Error(
+      "No parallel group is accepting members. parallelWithCurrent was rejected."
+    );
+  }
+
+  const currentQueueSize = sourceTopology.steps.length;
+  const workflowMaxSteps = resolveWorkflowMaxSteps(source);
+  const effectiveMaxSteps = resolveEffectiveMaxSteps(
+    workflowMaxSteps,
+    globalMaxSteps
+  );
+  if (exceedsLimit(currentQueueSize + steps.length, effectiveMaxSteps)) {
+    throw new Error(
+      buildQueueSizeLimitAgentMessage(
+        currentQueueSize,
+        effectiveMaxSteps,
+        getEffectiveMaxStepsSource(workflowMaxSteps)
+      )
+    );
+  }
+
+  const identifiedSteps = ensureStepIds(
+    [
+      ...sourceTopology.steps,
+      ...stripStepRuntime(steps).map(stripViewOnlyWorkflowStepFields),
+    ],
+    undefined,
+    ids
+  ).slice(sourceTopology.steps.length);
+
+  let nextTopology: ParallelGroupTopology;
+  let joinedGroupId: string;
+  let promoted = false;
+  const insertionIndex = containingGroup
+    ? containingGroup.endIndex + 1
+    : currentIndex + 1;
+  if (containingGroup) {
+    nextTopology = appendParallelGroupMembers(
+      sourceTopology,
+      containingGroup.id,
+      identifiedSteps
+    );
+    joinedGroupId = containingGroup.id;
+  } else {
+    nextTopology = promoteStepToParallelGroup(
+      sourceTopology,
+      currentIndex,
+      identifiedSteps[0],
+      { failFast: false, ...(ids ? { groupId: ids.groupId() } : {}) }
+    );
+    const promotedGroup = nextTopology.parallelGroups.find(
+      (group) =>
+        currentIndex >= group.startIndex && currentIndex <= group.endIndex
+    );
+    if (!promotedGroup) {
+      throw new Error("Failed to create the ad-hoc parallel group");
+    }
+    joinedGroupId = promotedGroup.id;
+    promoted = true;
+    if (identifiedSteps.length > 1) {
+      nextTopology = appendParallelGroupMembers(
+        nextTopology,
+        joinedGroupId,
+        identifiedSteps.slice(1)
+      );
+    }
+  }
+
+  const shiftedReferences = findShiftedStepReferences(
+    sourceTopology.steps,
+    nextTopology.steps,
+    {
+      finalStep: source.finalStep,
+      workflowDefaults: source,
+    }
+  );
+
+  assertNoParallelSiblingReferences(
+    {
+      steps: nextTopology.steps,
+      parallelGroups: nextTopology.parallelGroups,
+    },
+    source
+  );
+
+  const joinedGroup = nextTopology.parallelGroups.find(
+    (group) => group.id === joinedGroupId
+  );
+  if (!joinedGroup) {
+    throw new Error(
+      `Cannot join parallel group ${joinedGroupId}: group is missing after insertion`
+    );
+  }
+  const plansByStepId = new Map<string, SubWorkflowWorktreePlan>();
+  identifiedSteps.forEach((step, index) => {
+    const plan = options.incomingWorktreePlans?.[index];
+    const stepId = step._runtime?.stepId;
+    if (plan && stepId) plansByStepId.set(stepId, plan);
+  });
+  const mergeIssue = mergeIntoSharedRootIssueInGroup(
+    source,
+    nextTopology.steps,
+    joinedGroup,
+    runExecutesInMainCheckout(
+      source,
+      options.workspaceRoot,
+      options.executionRoot
+    ),
+    plansByStepId
+  );
+  if (mergeIssue) {
+    throw new Error(
+      `${QUEUE_POSITION.PARALLEL_WITH_CURRENT} was rejected: ${mergeIssue.message}`
+    );
+  }
+  const placement: ParallelGroupInsertPlacement = {
+    requestedIndex: insertionIndex,
+    insertedIndex: insertionIndex,
+  };
+  const workingFile: WorkingFile = {
+    ...source,
+    steps: nextTopology.steps,
+    parallelGroups: nextTopology.parallelGroups,
+    _runtime: {
+      ...source._runtime!,
+      activeParallelGroup: {
+        groupId: joinedGroup.id,
+        admission: PARALLEL_GROUP_ADMISSION.ACCEPTING,
+      },
+      lastActivityAt: Date.now(),
+    },
+  };
+  const parallelGroupsAdded = promoted ? [joinedGroup] : [];
+  return {
+    workingFile,
+    result: {
+      placement,
+      insertIndex: placement.insertedIndex,
+      parallelGroupsAdded,
+      stepsAdded: steps.length,
+      joinedParallelGroup: {
+        id: joinedGroup.id,
+        startIndex: joinedGroup.startIndex,
+        endIndex: joinedGroup.endIndex,
+        promoted,
+      },
+      ...withWarning(
+        describeShiftedStepReferences(
+          describeStepInsertion(steps.length),
+          shiftedReferences
+        )
+      ),
+    },
+  };
+}
+
+/**
+ * Edit one step in place: the pure half of
+ * {@link RunContinuationService.editStepAtRun}, with every guard (executed
+ * prefix, running head, required content, sibling references, shared-root
+ * merges, started positions). A joined child's transaction runs it on its
+ * joined view (design §6.2). The caller bumps `definitionRevision`.
+ */
+export function transformEdit(
+  source: WorkingFile,
+  index: number,
+  change: RunStepChange,
+  options: { workspaceRoot: string; executionRoot?: string }
+): { workingFile: WorkingFile; result: undefined } {
+  const topology = normalizeParallelGroupTopology({
+    steps: source.steps ?? [],
+    parallelGroups: source.parallelGroups,
+  });
+  assertStepIndex(topology.steps.length, index, "edit");
+  rewindTargetedFailure(source, topology.steps, index);
+  assertEditableDuringExecution(source, topology.steps, index, "edit");
+  assertPendingRewindSuffix(source, index, "edit");
+  assertClearablePropertiesAreEditable(change.clearProperties);
+  const incomingStep = stripViewOnlyWorkflowStepFields(
+    stripStepRuntime([
+      "replace" in change ? change.replace : (change.updates as WorkflowStep),
+    ])[0]
+  );
+  // The merge keeps the recorded `resolvedWorkflow` of a same-kind edit even
+  // when the path changed; the carry drops it then, and never takes one from
+  // the client (`stripStepRuntime` already removed any it supplied).
+  const mergedStep = carryQueueSlotRuntime(
+    topology.steps[index],
+    carryResolvedWorkflow(
+      topology.steps[index],
+      mergeWorkflowStepUpdate(
+        topology.steps[index],
+        incomingStep,
+        change.clearProperties
+      )
+    )
+  );
+  assertStepHasRequiredContent(mergedStep);
+  const nextTopology = replaceParallelGroupStep(topology, index, mergedStep);
+  assertNoParallelSiblingReferences(nextTopology, source);
+  assertEditDoesNotMergeIntoSharedRoot(
+    source,
+    topology,
+    nextTopology.steps,
+    index,
+    runExecutesInMainCheckout(
+      source,
+      options.workspaceRoot,
+      options.executionRoot
+    )
+  );
+  assertStartedStepPositionsPreserved(
+    topology.steps,
+    nextTopology.steps,
+    "edit"
+  );
+  return {
+    workingFile: {
+      ...source,
+      steps: nextTopology.steps,
+      parallelGroups: nextTopology.parallelGroups,
+    },
+    result: undefined,
+  };
+}
+
+/** What {@link transformRemove} and {@link transformReorder} report besides the new file. */
+export interface RunTopologyEditTransformResult {
+  /** Steps whose positional references now resolve differently. */
+  warning?: string;
+}
+
+/**
+ * Remove steps by index: the pure half of
+ * {@link RunContinuationService.removeStepsAtRun}, with every guard (protected
+ * terminal failures, the executed prefix and running head, started positions
+ * while executing). A joined child's transaction runs it on its joined view
+ * (design §6.2). The caller bumps `definitionRevision`.
+ */
+export function transformRemove(
+  source: WorkingFile,
+  indices: number[]
+): { workingFile: WorkingFile; result: RunTopologyEditTransformResult } {
+  const topology = normalizeParallelGroupTopology({
+    steps: source.steps ?? [],
+    parallelGroups: source.parallelGroups,
+  });
+  const unique = [...new Set(indices)];
+  if (unique.length !== indices.length || unique.length === 0) {
+    throw new Error("Remove indices must be a non-empty set of unique indices");
+  }
+  for (const index of unique) {
+    assertStepIndex(topology.steps.length, index, "remove");
+    assertRemovableTerminalFailure(source, topology.steps, index);
+    rewindTargetedFailure(source, topology.steps, index);
+    assertEditableDuringExecution(source, topology.steps, index, "remove");
+  }
+  const nextTopology = deleteParallelGroupSteps(topology, unique);
+  const shiftedReferences = findShiftedStepReferences(
+    topology.steps,
+    nextTopology.steps,
+    {
+      finalStep: source.finalStep,
+      workflowDefaults: source,
+    }
+  );
+
+  if (isExecutionActiveState(source._runtime?.executionState)) {
+    assertStartedStepPositionsPreserved(
+      topology.steps,
+      nextTopology.steps,
+      "remove"
+    );
+  }
+  const warning = describeShiftedStepReferences(
+    describeStepRemoval(unique),
+    shiftedReferences
+  );
+  const currentIndex = source._runtime?.currentIndex ?? 0;
+  return {
+    workingFile: {
+      ...source,
+      steps: nextTopology.steps,
+      parallelGroups: nextTopology.parallelGroups,
+      _runtime: source._runtime
+        ? {
+            ...source._runtime,
+            currentIndex:
+              currentIndex -
+              unique.filter((index) => index < currentIndex).length,
+          }
+        : source._runtime,
+    },
+    result: { warning },
+  };
+}
+
+/**
+ * Reorder the pending suffix by absolute step indices: the pure half of
+ * {@link RunContinuationService.reorderStepsAtRun}. Started steps and the
+ * running head stay fixed, a protected terminal failure may not move, and a
+ * running parallel group refuses a reorder that splits it
+ * (`assertPendingReorderIsSafe`). A joined child's transaction runs it on its
+ * joined view (design §6.2). The caller bumps `definitionRevision`.
+ */
+export function transformReorder(
+  source: WorkingFile,
+  absoluteOrder: number[],
+  pendingGroups?: PendingParallelGroupRange[]
+): { workingFile: WorkingFile; result: RunTopologyEditTransformResult } {
+  const topology = normalizeParallelGroupTopology({
+    steps: source.steps ?? [],
+    parallelGroups: source.parallelGroups,
+  });
+  const newPendingOrder = resolvePendingReorder(
+    source,
+    topology,
+    source._runtime?.currentIndex ?? 0,
+    absoluteOrder
+  );
+  // Read the head after resolving: a resolver that moves the terminal
+  // failure rewinds the head to it, and the order is relative to that.
+  const currentIndex = source._runtime?.currentIndex ?? 0;
+  assertPendingReorderIsSafe(source, topology.steps, newPendingOrder);
+  const nextTopology = reorderParallelGroupPendingSteps(
+    topology,
+    currentIndex,
+    newPendingOrder,
+    pendingGroups,
+    hasInFlightStep(
+      source._runtime?.executionState,
+      source._runtime?.finalStep?.phase
+    )
+  );
+  assertStartedStepPositionsPreserved(
+    topology.steps,
+    nextTopology.steps,
+    "reorder"
+  );
+  const shiftedReferences = findShiftedStepReferences(
+    topology.steps,
+    nextTopology.steps,
+    {
+      finalStep: source.finalStep,
+      workflowDefaults: source,
+    }
+  );
+
+  assertNoParallelSiblingReferences(
+    {
+      steps: nextTopology.steps,
+      parallelGroups: nextTopology.parallelGroups,
+    },
+    source
+  );
+  return {
+    workingFile: {
+      ...source,
+      steps: nextTopology.steps,
+      parallelGroups: nextTopology.parallelGroups,
+    },
+    result: {
+      warning: describeShiftedStepReferences(
+        STEP_REFERENCE_CHANGES.REORDER,
+        shiftedReferences
+      ),
+    },
+  };
+}
+
+/**
+ * The new order of the pending suffix, relative to the head, for an absolute
+ * reorder request. Rewinds a targeted terminal failure first, which moves the
+ * head (`source._runtime.currentIndex`) to it.
+ */
+function resolvePendingReorder(
+  source: WorkingFile,
+  topology: ReturnType<typeof normalizeParallelGroupTopology>,
+  currentIndex: number,
+  absoluteOrder: number[]
+): number[] {
+  const protectedFailure = protectedTerminalFailureOf(
+    source,
+    topology.steps,
+    currentIndex
+  );
+  const reordered = protectedFailure.indices.filter((index) =>
+    absoluteOrder.includes(index)
+  );
+  if (
+    reorderMovesProtectedFailure(
+      protectedFailure.indices,
+      Math.min(...absoluteOrder),
+      absoluteOrder
+    )
+  ) {
+    throw new Error(
+      terminalFailureMutationMessage(
+        "reorder",
+        protectedFailure.inParallelGroup
+      )
+    );
+  }
+  if (reordered.length > 0) {
+    rewindTargetedFailure(source, topology.steps, reordered[0]);
+    currentIndex = source._runtime?.currentIndex ?? currentIndex;
+  }
+  if (absoluteOrder.some((index) => !Number.isInteger(index))) {
+    throw new Error("Reorder indices must be integers");
+  }
+  const fixedIndices = new Set<number>();
+  const movableIndices = getReorderableStepIndices(source, topology.steps);
+  const executionIsInFlight = hasInFlightStep(
+    source._runtime?.executionState,
+    source._runtime?.finalStep?.phase
+  );
+  for (let index = currentIndex; index < topology.steps.length; index++) {
+    const isRunningHead = executionIsInFlight && index === currentIndex;
+    if (isRunningHead || hasStarted(topology.steps[index])) {
+      fixedIndices.add(index);
+    }
+  }
+
+  if (movableIndices.length === 0) {
+    throw new Error("No steps are pending, so there is nothing to reorder");
+  }
+
+  if (
+    absoluteOrder.length !== movableIndices.length ||
+    absoluteOrder.some(
+      (index) => !Number.isInteger(index) || !movableIndices.includes(index)
+    ) ||
+    new Set(absoluteOrder).size !== absoluteOrder.length
+  ) {
+    throw new Error(
+      `Reorder indices must contain exactly ${movableIndices.length} not-yet-started step indices (${movableIndices.join(", ")})`
+    );
+  }
+
+  let nextMovable = 0;
+  return Array.from(
+    { length: topology.steps.length - currentIndex },
+    (_, offset) => {
+      const absoluteIndex = currentIndex + offset;
+      const sourceIndex = fixedIndices.has(absoluteIndex)
+        ? absoluteIndex
+        : absoluteOrder[nextMovable++];
+      return sourceIndex - currentIndex;
+    }
+  );
+}
+
+/** Definition actions on joined children use the transaction; other child actions retain their origin guard. */
+async function assertDefinitionActionAllowed(
+  address: RunAddress,
+  action?: RunContinuationAction
+): Promise<void> {
+  if (
+    isChildRunAddress(address) &&
+    (action === undefined ||
+      action === RUN_CONTINUATION_ACTIONS.EDIT ||
+      action === RUN_CONTINUATION_ACTIONS.APPEND)
+  ) {
+    return;
+  }
+  assertChildRunActionAllowed(address, action);
+}
+
+/** Shared final-step transform; the child transaction guards executed passes. */
+export function transformFinalStep(
+  source: WorkingFile,
+  finalStep: WorkflowStep | null,
+  clearProperties?: string[]
+): { workingFile: WorkingFile; result: undefined } {
+  const workingFile = { ...source };
+  if (finalStep === null) {
+    delete workingFile.finalStep;
+    if (workingFile._runtime?.finalStep) {
+      const { finalStep: removed, ...rest } = workingFile._runtime;
+      void removed;
+      workingFile._runtime = rest;
+    }
+  } else {
+    workingFile.finalStep = buildMergedFinalStepEdit(
+      source.finalStep,
+      finalStep,
+      clearProperties
+    );
+    assertStepHasRequiredContent(workingFile.finalStep);
+  }
+  return { workingFile, result: undefined };
+}
+
+/**
+ * A joined child's run for a step claim: the join of its root's wrapper and
+ * its `run.json`. An untrusted child (a rejected
+ * launch record, a changed root, an orphan) is never dispatched.
+ */
+async function readJoinedForClaim(
+  workspaceRoot: string,
+  address: ChildRunAddress
+): Promise<WorkingFile> {
+  const joined = await ChildRunStore.readJoined(workspaceRoot, address);
+  if (!joined.trusted)
+    throw new Error(
+      `Cannot run child run ${formatChildRunSelector(address.child)}: ${joined.reason ?? "its definition is not trusted"}`
+    );
+  // A run file never holds `name` (a child's is its manifest's), so neither
+  // does the state its claim writes.
+  return withoutChildRunName(joined.workingFile);
+}
+
+/** The claim of `stepId` in `source`: the outcome, and the run it leaves. */
+function claimStepIn(
+  source: WorkingFile,
+  stepId: string,
+  startedAt: number
+): RunStepClaimResult & { workingFile: WorkingFile } {
+  const definitionRevision = source.definitionRevision ?? 1;
+  const topology = normalizeParallelGroupTopology({
+    steps: source.steps ?? [],
+    parallelGroups: source.parallelGroups,
+  });
+  const stepIndex = findStepIndexById(topology.steps, stepId);
+  if (stepIndex < 0) {
+    return {
+      status: STEP_CLAIM_OUTCOMES.MISSING,
+      workingFile: source,
+      definitionRevision,
+    };
+  }
+  const step = topology.steps[stepIndex];
+  if (step._runtime?.completedAt !== undefined) {
+    return {
+      status: STEP_CLAIM_OUTCOMES.TERMINAL,
+      workingFile: source,
+      step,
+      stepIndex,
+      definitionRevision,
+    };
+  }
+  if (step._runtime?.startedAt !== undefined) {
+    return {
+      status: STEP_CLAIM_OUTCOMES.ALREADY_CLAIMED,
+      workingFile: source,
+      step,
+      stepIndex,
+      definitionRevision,
+    };
+  }
+  const claimedStep: WorkflowStep = {
+    ...step,
+    _runtime: {
+      ...step._runtime,
+      startedAt,
+      rewoundFailure: undefined,
+    },
+  };
+  return {
+    status: STEP_CLAIM_OUTCOMES.CLAIMED,
+    workingFile: {
+      ...source,
+      // Claiming is runtime persistence. It must never create a new
+      // definition revision or invalidate the definition snapshot.
+      definitionRevision,
+      steps: topology.steps.map((candidate, index) =>
+        index === stepIndex ? claimedStep : candidate
+      ),
+      parallelGroups: topology.parallelGroups,
+    },
+    step: claimedStep,
+    stepIndex,
+    definitionRevision,
+  };
 }

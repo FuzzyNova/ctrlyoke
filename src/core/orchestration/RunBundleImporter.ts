@@ -37,6 +37,10 @@ import {
   type ReadRunBundleOptions,
 } from "./RunBundleReader";
 import {
+  importBundleChildren,
+  rewriteWorkingDirectories,
+} from "./RunBundleChildImporter";
+import {
   ATTEMPT_RUNTIME_EVENT_TYPES,
   projectAttemptRuntime,
   RunMaterializer,
@@ -72,6 +76,8 @@ export type RunBundleImportResult =
       workflowKey: WorkflowKey;
       runRef: RunRef;
       placement?: RunChangesPlacement;
+      /** Children the import left out (unreadable), with the reason. */
+      warnings?: string[];
     }
   | {
       status: typeof RUN_IMPORT_STATUSES.ALREADY_IMPORTED;
@@ -177,19 +183,10 @@ export class RunBundleImporter {
         const { sequence: _sequence, ...draft } = event as RunBundleEvent & {
           sequence?: number;
         };
-        const rewriteWorkingDirectories = (value: unknown): unknown => {
-          if (Array.isArray(value)) return value.map(rewriteWorkingDirectories);
-          if (!value || typeof value !== "object") return value;
-          return Object.fromEntries(
-            Object.entries(value).map(([key, child]) => [
-              key,
-              key === "workingDirectory"
-                ? executionRoot
-                : rewriteWorkingDirectories(child),
-            ])
-          );
-        };
-        yield rewriteWorkingDirectories(draft) as WorkflowTimelineEventDraft;
+        yield rewriteWorkingDirectories(
+          draft,
+          executionRoot
+        ) as WorkflowTimelineEventDraft;
       }
     }
     try {
@@ -214,9 +211,18 @@ export class RunBundleImporter {
         currentIndex: (definition.steps as unknown[] | undefined)?.length ?? 0,
         startedAt: header.runManifest.startedAt,
         activeExecutionMs: header.runManifest.activeExecutionMs,
-        parentRun: header.runManifest.parentRun,
         launchContext: header.runManifest.launchContext,
         provenance,
+        beforePublish: (root) =>
+          importBundleChildren({
+            workspaceRoot: options.workspaceRoot,
+            header,
+            root,
+            stagingRunDir: root.stagingRunDir,
+            rootRunId: root.rootRunId,
+            executionRoot,
+            options,
+          }).then(() => undefined),
         ...(header.manifest.continuation
           ? {
               beforeEvents: async ({ workflowKey, runRef }) => {
@@ -302,6 +308,7 @@ export class RunBundleImporter {
         status: RUN_IMPORT_STATUSES.IMPORTED,
         workflowKey: materialized.workflowKey,
         runRef: materialized.runRef,
+        ...(header.warnings.length > 0 ? { warnings: header.warnings } : {}),
         ...(placement
           ? {
               placement: (({ rollback: _rollback, ...publicPlacement }) =>

@@ -1,3 +1,4 @@
+import type { ChildRunPath } from "./SubWorkflowTypes";
 import {
   HISTORY_EVENT_KINDS,
   HISTORY_MATCH_FIELDS,
@@ -20,10 +21,7 @@ import type {
   WorkflowStopReason,
   SubWorkflowOutput,
 } from "./CtrlYokeTypes";
-import type {
-  ChildRunLaunchContext,
-  SubWorkflowParentLink,
-} from "./SubWorkflowTypes";
+import type { ChildRunLaunchContext } from "./SubWorkflowTypes";
 import type {
   OutputExecutionTarget,
   WorkspaceSnapshot,
@@ -117,11 +115,9 @@ export interface WorkflowRunManifest {
   completedAt?: number;
   /** Pause-aware active execution time; absent on runs created before this field. */
   activeExecutionMs?: number;
-  /** The sub-workflow step that launched this run, when it has a parent. */
-  parentRun?: SubWorkflowParentLink;
   /**
    * How this run was launched by its parent, written once in its first
-   * manifest write. Optional like `parentRun`; manifest rewrites spread the
+   * manifest write. Optional; manifest rewrites spread the
    * current manifest, so it survives continuation.
    */
   launchContext?: ChildRunLaunchContext;
@@ -145,20 +141,6 @@ export interface WorkflowRunManifest {
   tokenTotals?: WorkflowTokenTotals;
 }
 
-/** One run above a child run, as `RunSummary.ancestorRuns` lists it. */
-export interface RunAncestor {
-  workflowKey: WorkflowKey;
-  runRef: RunRef;
-  workflowName: string;
-  runId?: number;
-}
-
-/**
- * How far `RunSummary.ancestorRuns` walks up: sub-workflows have no depth
- * limit (D10), so this only stops a corrupt manifest chain from looping.
- */
-export const MAX_RUN_ANCESTOR_DEPTH = 32;
-
 /**
  * Lightweight, manifest-only projection of a run's identity and state — the
  * shape `OutputHistoryManager.getRunSummaries` returns for run listing/navigation
@@ -167,16 +149,6 @@ export const MAX_RUN_ANCESTOR_DEPTH = 32;
 export interface RunSummary {
   workflowKey: WorkflowKey;
   runRef: RunRef;
-  parentRun?: SubWorkflowParentLink;
-  /** Display name only when the exact parent run is available. */
-  parentRunName?: string;
-  /**
-   * The runs above this child run, root first and ending with its direct
-   * parent: the dashboard's breadcrumb. Stops at the first ancestor that is
-   * gone, so it may start below the true root; absent on a top-level run or
-   * when even the direct parent is gone. Display-only.
-   */
-  ancestorRuns?: RunAncestor[];
   runDirectory: string;
   runId: number;
   startedAt: number;
@@ -215,6 +187,7 @@ export interface RunSummary {
 }
 
 export interface HistorySearchResult {
+  childPath?: ChildRunPath;
   workflowKey: WorkflowKey;
   runRef: RunRef;
   workflowName: string;
@@ -286,6 +259,7 @@ export interface HistorySearchResponse {
 }
 
 export interface HistorySearchDocument {
+  childPath?: ChildRunPath;
   id: string;
   workflowKey: WorkflowKey;
   runRef: RunRef;

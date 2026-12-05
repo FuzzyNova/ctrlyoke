@@ -29,11 +29,56 @@ import { NoopFileWatcherFactory } from "./NoopFileWatcherFactory";
  * Shared scaffolding for the inline-projection suites: a real orchestrator on
  * a temp workspace, with its client view registries set directly.
  */
+export class InlineTestOrchestrator extends WorkflowOrchestrator {
+  /** Exercise adoption without relying on a later host invalidation to rebuild the session. */
+  suppressInlineRefresh = false;
+  protected override refreshInlineProjections(
+    ...args: Parameters<WorkflowOrchestrator["refreshInlineProjections"]>
+  ): void {
+    if (!this.suppressInlineRefresh) super.refreshInlineProjections(...args);
+  }
+  commitDefinition(
+    ...args: Parameters<InlineTestOrchestrator["commitInlineWrapper"]>
+  ) {
+    return this.commitInlineWrapper(...args);
+  }
+  get testRegistry() {
+    return this.workflowInstanceRegistry;
+  }
+  get directContinueCount() {
+    return this.directChildContinues.size;
+  }
+  republishHook?: () => Promise<void>;
+  beforeDirectContinue?: () => Promise<void>;
+  afterDirectPrepared?: () => Promise<void>;
+  protected override async continueDirectChildInstance(
+    ...args: Parameters<WorkflowOrchestrator["continueDirectChildInstance"]>
+  ): Promise<void> {
+    await this.beforeDirectContinue?.();
+    const [instance, child, revision, prepared] = args;
+    return super.continueDirectChildInstance(
+      instance,
+      child,
+      revision,
+      async () => {
+        await prepared();
+        await this.afterDirectPrepared?.();
+      }
+    );
+  }
+  protected override async republishContinuedChild(
+    child: import("../../types/SubWorkflowTypes").ChildRunAddress
+  ): Promise<void> {
+    await this.republishHook?.();
+    await super.republishContinuedChild(child);
+  }
+}
+
 export function createInlineTestOrchestrator(
   workspace: string,
   hostInstanceId: string
-): WorkflowOrchestrator {
-  const orchestrator = new WorkflowOrchestrator({
+): InlineTestOrchestrator {
+  const orchestrator = new InlineTestOrchestrator({
     platform: new MockPlatform(os.tmpdir()),
     dashboardHostActions: {
       openWorkspaceTarget: async () => ({ status: "unsupported" }),

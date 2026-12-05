@@ -91,6 +91,7 @@ export type McpAppendQueueItem =
   McpAppendFlatStepInput | McpAppendParallelGroupInput;
 
 export interface McpAppendStepArguments {
+  run?: McpReadOutputArguments["run"];
   steps: McpAppendQueueItem[];
   position: QueuePosition | number;
   source?: string;
@@ -173,21 +174,24 @@ export type McpStepUpdateArguments = Omit<
 };
 
 export interface McpEditStepArguments {
+  run?: McpReadOutputArguments["run"];
   index: number;
   updates: McpStepUpdateArguments;
   clearProperties?: string[];
 }
 
 export interface McpRemoveStepArguments {
+  run?: McpReadOutputArguments["run"];
   index: number;
 }
 
 export interface McpReorderStepsArguments {
+  run?: McpReadOutputArguments["run"];
   indices: number[];
 }
 
 export interface McpReadOutputArguments {
-  run?: { workflowKey: string; runRef: string };
+  run?: { workflowKey: string; runRef: string; child?: string };
   indices?: number[];
   cursor?: string;
   limit?: number;
@@ -195,16 +199,21 @@ export interface McpReadOutputArguments {
 }
 
 export interface McpWorkflowStatusArguments {
-  run?: { workflowKey: string; runRef: string };
+  run?: { workflowKey: string; runRef: string; child?: string };
 }
 
 const MCP_DESCENDANT_RUN_SCHEMA: McpToolInputSchema = {
   type: "object",
   description:
-    "Inspect the attached run or a descendant started by one of its sub-workflow steps. Descendants at any depth are accepted.",
+    "Select the attached run or a descendant started by one of its sub-workflow steps. Descendants at any depth are accepted; name a child run with child.",
   properties: {
     workflowKey: { type: "string" },
     runRef: { type: "string" },
+    child: {
+      type: "string",
+      description:
+        "Optional. Selects one of the run's child runs by path from the run named by workflowKey and runRef: segment names joined by '/', each optionally followed by '#<attempt>' (the latest attempt when omitted), for example 'final-2/p3#1'. Use the child selector a childRun entry in workflow_status reports.",
+    },
   },
   required: ["workflowKey", "runRef"],
   additionalProperties: false,
@@ -527,12 +536,15 @@ const MCP_STEP_CLEARABLE_FIELDS = MCP_STEP_UPDATE_FIELDS.filter(
   (field) => !(MCP_CONDITION_PRESET_FIELDS as readonly string[]).includes(field)
 );
 
+const MCP_MUTATION_RUN_DESCRIPTION =
+  "Pass run to adjust a descendant child run; omit it to adjust your own queue.";
+
 /** The single source of truth for ctrlyoke's exposed MCP tool definitions. */
 export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
   {
     name: MCP_WORKFLOW_STATUS_TOOL_NAME,
     description:
-      "See each workflow step's type, status, sessionId, and whether it resumes an earlier session (resumeSession, including a value inherited from the workflow). Each prompt step also shows its harness and executionMode (interactive or headless): what it ran with once started, otherwise what it will run with. Finished prompt steps include gitOutcome when the git snapshot succeeded: HEAD at start and end for each repository, plus whether the tree was dirty at the end. This is advisory data, not an execution gate; it is omitted when unavailable. Prompt steps include a prompt preview; script steps include a script preview. A workflow step, including a lane queued with worktree { use }, includes childRun with its workflowKey and runRef (omitted when the step failed before a child run existed, leaving only its outcome): while the child runs, also its executionState and, for a lane, its worktree branch; once settled, its outcome, including a lane's branch and merge result. metadata shows the workflow's harness, model, resumeSession, and executionMode, which appended prompt steps inherit; append_step can override these. metadata.conditionPresets lists the condition presets you can attach to a step as endCondition or preCondition { use: name }, with each one's usedAs, script preview, required params, and retry limit; usedAs any also permits a script step; an empty list means the workflow declares none. metadata.worktreePresets lists the worktree presets you can queue a step in its own worktree with (append_step worktree { use: name }), with whether each merges back and its setup preview; an empty list means lanes are unavailable. A headless step cannot wait on background work: its process exits when the agent ends its turn. Codex cannot wait on background work in either mode. Finished prompt steps also report tokens, cost and contextWindow. self shows your own step's contextWindow (usedTokens, size, percentUsed) and tokens while you run: check self.contextWindow before cutting a task short for context, and finish the work if you're below ~80%. self is omitted when the call can't be tied to a step of the attached run. Call read_output with a step's index to read its full prompt or script. Pass run to inspect the attached workflow or one of its descendant runs; descendants at any depth are accepted.",
+      "See each workflow step's type, status, sessionId, and whether it resumes an earlier session (resumeSession, including a value inherited from the workflow). Each prompt step also shows its harness and executionMode (interactive or headless): what it ran with once started, otherwise what it will run with. Finished prompt steps include gitOutcome when the git snapshot succeeded: HEAD at start and end for each repository, plus whether the tree was dirty at the end. This is advisory data, not an execution gate; it is omitted when unavailable. Prompt steps include a prompt preview; script steps include a script preview. A workflow step, including a lane queued with worktree { use }, includes childRun with its workflowKey and runRef (and child, the selector to pass as run.child, when the child is stored inside the run) (omitted when the step failed before a child run existed, leaving only its outcome): while the child runs, also its executionState and, for a lane, its worktree branch; once settled, its outcome, including a lane's branch and merge result. metadata shows the workflow's harness, model, resumeSession, and executionMode, which appended prompt steps inherit; append_step can override these. metadata.conditionPresets lists the condition presets you can attach to a step as endCondition or preCondition { use: name }, with each one's usedAs, script preview, required params, and retry limit; usedAs any also permits a script step; an empty list means the workflow declares none. metadata.worktreePresets lists the worktree presets you can queue a step in its own worktree with (append_step worktree { use: name }), with whether each merges back and its setup preview; an empty list means lanes are unavailable. A headless step cannot wait on background work: its process exits when the agent ends its turn. Codex cannot wait on background work in either mode. Finished prompt steps also report tokens, cost and contextWindow. self shows your own step's contextWindow (usedTokens, size, percentUsed) and tokens while you run: check self.contextWindow before cutting a task short for context, and finish the work if you're below ~80%. self is omitted when the call can't be tied to a step of the attached run. Call read_output with a step's index to read its full prompt or script. Pass run to inspect the attached workflow or one of its descendant runs; descendants at any depth are accepted.",
     inputSchema: {
       type: "object",
       properties: { run: MCP_DESCENDANT_RUN_SCHEMA },
@@ -541,10 +553,12 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
   {
     name: MCP_APPEND_STEP_TOOL_NAME,
     description:
-      "Add one or more prompt steps, preset script steps, or future parallel groups to your workflow's queue. Steps can include agent and skills overrides. Harness arguments and permission fields are never accepted. Queue a script with { type: script, use: <preset>, params?: {...}, name?: <label> }; only usedAs any presets qualify and their params are literal. Give a step worktree { use: <preset> } to queue it as a lane that runs in its own fresh worktree, flat or as a parallel group member; workflow_status lists the presets. Each added step's effective harness, model, execution mode, session behavior, and condition and worktree preset names are returned. Position 'next' queues after an active parallel group and never joins it; use 'parallelWithCurrent' to join the active group. Call list_harnesses first if you want to choose a harness or model for the new steps.",
+      "Add one or more prompt steps, preset script steps, or future parallel groups to your workflow's queue. Steps can include agent and skills overrides. Harness arguments and permission fields are never accepted. Queue a script with { type: script, use: <preset>, params?: {...}, name?: <label> }; only usedAs any presets qualify and their params are literal. Give a step worktree { use: <preset> } to queue it as a lane that runs in its own fresh worktree, flat or as a parallel group member; workflow_status lists the presets. Each added step's effective harness, model, execution mode, session behavior, and condition and worktree preset names are returned. Position 'next' queues after an active parallel group and never joins it; use 'parallelWithCurrent' to join the active group. Call list_harnesses first if you want to choose a harness or model for the new steps. " +
+      MCP_MUTATION_RUN_DESCRIPTION,
     inputSchema: {
       type: "object",
       properties: {
+        run: MCP_DESCENDANT_RUN_SCHEMA,
         steps: {
           type: "array",
           items: MCP_APPEND_QUEUE_ITEM_SCHEMA,
@@ -614,10 +628,12 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
   {
     name: MCP_EDIT_STEP_TOOL_NAME,
     description:
-      "Change the prompt or configuration of one pending step when you discover that its work needs correction or different settings. A lane queued with worktree { use } is edited like a prompt step: its prompt, name, model and other fields change in place. Set worktree { use } to move a prompt step into its own worktree or switch a lane's preset, and clear worktree to turn a lane back into a plain prompt step. Any other workflow step (a file reference, an inline script, a child with onFail or without a managed worktree) cannot be edited here.",
+      "Change the prompt or configuration of one pending step when you discover that its work needs correction or different settings. A lane queued with worktree { use } is edited like a prompt step: its prompt, name, model and other fields change in place. Set worktree { use } to move a prompt step into its own worktree or switch a lane's preset, and clear worktree to turn a lane back into a plain prompt step. Any other workflow step (a file reference, an inline script, a child with onFail or without a managed worktree) cannot be edited here. " +
+      MCP_MUTATION_RUN_DESCRIPTION,
     inputSchema: {
       type: "object",
       properties: {
+        run: MCP_DESCENDANT_RUN_SCHEMA,
         index: {
           type: "number",
           minimum: 0,
@@ -637,10 +653,12 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
   {
     name: MCP_REMOVE_STEP_TOOL_NAME,
     description:
-      "Remove one pending step when it is no longer needed or has been superseded by another step.",
+      "Remove one pending step when it is no longer needed or has been superseded by another step. " +
+      MCP_MUTATION_RUN_DESCRIPTION,
     inputSchema: {
       type: "object",
       properties: {
+        run: MCP_DESCENDANT_RUN_SCHEMA,
         index: {
           type: "number",
           minimum: 0,
@@ -653,10 +671,12 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
   {
     name: MCP_REORDER_STEPS_TOOL_NAME,
     description:
-      "Reorder steps that have not started when their execution order should change. Provide every not-yet-started step's zero-based index in the desired order.",
+      "Reorder steps that have not started when their execution order should change. Provide every not-yet-started step's zero-based index in the desired order. " +
+      MCP_MUTATION_RUN_DESCRIPTION,
     inputSchema: {
       type: "object",
       properties: {
+        run: MCP_DESCENDANT_RUN_SCHEMA,
         indices: {
           type: "array",
           items: { type: "number", minimum: 0 },

@@ -41,9 +41,10 @@ import {
   getErrnoCode,
 } from "../../utils/ErrorUtils";
 import { Log } from "../../utils/Log";
+import { findActiveDescendant } from "./ActiveDescendantScanner";
 import {
   WorkflowLineageRepository,
-  type ChildLineageLink,
+  type HiddenLineageLink,
 } from "./WorkflowLineageRepository";
 import { getSharedHistorySearchIndexService } from "./HistorySearchIndexServiceRegistry";
 
@@ -94,22 +95,57 @@ export class LiveLineageDeleteError extends Error {
 }
 
 /**
- * Thrown when a delete targets a sub-workflow (child) lineage on its own. A
- * child lineage lives and dies with its parent: deleting the parent takes it
- * along, and restoring the parent brings it back. Deleting single child runs
- * stays allowed.
+ * Thrown when a delete targets a run whose child run tree still has a live or
+ * paused child run. Deleting the parent would strand it mid-execution.
  */
-export class ChildLineageDeleteError extends Error {
+export class ActiveDescendantDeleteError extends Error {
   constructor(
     readonly workflowKey: WorkflowKey,
-    readonly parentWorkflowKey: WorkflowKey,
-    workflowName: string,
-    parentWorkflowName: string
+    readonly runRef: RunRef
   ) {
     super(
-      `"${workflowName}" is a sub-workflow of "${parentWorkflowName}". Delete the parent workflow instead.`
+      `A sub-workflow run inside "${WorkflowPaths.workflowNameFromKey(workflowKey)}" (${runRef}) is running or paused. Stop it before deleting the run.`
     );
-    this.name = "ChildLineageDeleteError";
+    this.name = "ActiveDescendantDeleteError";
+  }
+}
+
+/** Throws {@link ActiveDescendantDeleteError} when the run has an active child run. */
+async function assertNoActiveDescendant(
+  workflowKey: WorkflowKey,
+  runRef: RunRef,
+  runDir: string
+): Promise<void> {
+  if (await findActiveDescendant(runDir)) {
+    throw new ActiveDescendantDeleteError(workflowKey, runRef);
+  }
+}
+
+async function hasActiveDescendantRun(
+  stateRoot: string,
+  workflowKey: WorkflowKey
+): Promise<boolean> {
+  try {
+    await assertLineageHasNoActiveDescendant(stateRoot, workflowKey);
+    return false;
+  } catch (error) {
+    if (error instanceof ActiveDescendantDeleteError) return true;
+    throw error;
+  }
+}
+
+/** Every run of the lineage, so one with an active child run refuses the lineage. */
+async function assertLineageHasNoActiveDescendant(
+  stateRoot: string,
+  workflowKey: WorkflowKey
+): Promise<void> {
+  const lineageDir = WorkflowPaths.lineageDir(stateRoot, workflowKey);
+  for (const runRef of await listRunDirNames(lineageDir)) {
+    await assertNoActiveDescendant(
+      workflowKey,
+      runRef,
+      path.join(lineageDir, runRef)
+    );
   }
 }
 
@@ -314,6 +350,7 @@ export class HistoryTrashBatch {
     runRef: RunRef,
     runDir: string
   ): Promise<void> {
+    await assertNoActiveDescendant(workflowKey, runRef, runDir);
     const runId = await readRunId(runDir);
     const workflowName = await this.repository.readWorkflowName(workflowKey);
     await this.ensureCreated();
@@ -364,14 +401,14 @@ export class HistoryTrashBatch {
   }
 
   /**
-   * Moves a lineage and every hidden child lineage under it (recursively
-   * through `childLineages`, back-linked children only) into this batch, so one
+   * Moves a lineage and every hidden test lineage under it (recursively
+   * through `testRunLineages`, back-linked ones only) into this batch, so one
    * Undo restores the whole tree. Nothing is moved when a descendant is live:
    * the whole call fails with {@link LiveLineageDeleteError} for `workflowKey`.
    * The tree is collected under the root descriptor's lock, which excludes a
-   * concurrent child allocation; a launch that loses the race afterwards finds
-   * its parent gone and fails (see `resolveChildLineage`). The root moves
-   * first so no new child can be indexed into it. A lineage already in this
+   * concurrent test-lineage allocation; a launch that loses the race afterwards
+   * finds its parent gone and fails (see `resolveTestLineage`). The root moves
+   * first so no new test lineage can be indexed into it. A lineage already in this
    * batch is not moved twice.
    */
   async moveLineageTree(
@@ -382,6 +419,9 @@ export class HistoryTrashBatch {
       workflowKey,
       isExecuting
     );
+    for (const key of [workflowKey, ...descendants.map((d) => d.workflowKey)]) {
+      await assertLineageHasNoActiveDescendant(this.repository.stateRoot, key);
+    }
     const moved: Array<{ key: WorkflowKey; previous?: HistoryTrashItem }> = [];
     try {
       for (const link of [
@@ -552,14 +592,14 @@ export class HistoryTrashRepository {
   }
 
   /**
-   * The hidden child lineages that travel with `workflowKey`, collected under
+   * The hidden test lineages that travel with `workflowKey`, collected under
    * its descriptor lock. Throws {@link LiveLineageDeleteError} for
    * `workflowKey` when any of them is live.
    */
   async collectTrashableDescendants(
     workflowKey: WorkflowKey,
     isExecuting?: ExecutingLineagePredicate
-  ): Promise<ChildLineageLink[]> {
+  ): Promise<HiddenLineageLink[]> {
     const descendants = await this.lineageRepository.collectChildLineagesLocked(
       this.stateRoot,
       workflowKey
@@ -573,43 +613,13 @@ export class HistoryTrashRepository {
   }
 
   /**
-   * Throws {@link ChildLineageDeleteError} when `workflowKey` is a child
-   * lineage its parent still indexes. An orphaned child (its parent gone or
-   * no longer naming it) stands alone and can be deleted.
-   */
-  async assertNotIndexedChildLineage(workflowKey: WorkflowKey): Promise<void> {
-    if (
-      !(await this.lineageRepository.isIndexedChildLineage(
-        this.stateRoot,
-        workflowKey
-      ))
-    ) {
-      return;
-    }
-    const descriptor = await this.lineageRepository.tryReadDescriptor(
-      this.stateRoot,
-      workflowKey
-    );
-    const parentWorkflowKey = descriptor?.parentLineage?.workflowKey;
-    if (!parentWorkflowKey) return;
-    throw new ChildLineageDeleteError(
-      workflowKey,
-      parentWorkflowKey,
-      await this.readWorkflowName(workflowKey),
-      await this.readWorkflowName(parentWorkflowKey)
-    );
-  }
-
-  /**
-   * Moves one whole lineage to Recently deleted, refusing a live one and a
-   * sub-workflow lineage (which goes with its parent instead).
+   * Moves one whole lineage to Recently deleted, refusing a live one.
    */
   async trashLineage(
     workflowKey: WorkflowKey,
     requestedBy: string,
     isExecuting?: ExecutingLineagePredicate
   ): Promise<HistoryTrashEntry | undefined> {
-    await this.assertNotIndexedChildLineage(workflowKey);
     if (await this.isLineageLive(workflowKey, isExecuting)) {
       throw new LiveLineageDeleteError(workflowKey);
     }
@@ -661,7 +671,10 @@ export class HistoryTrashRepository {
       try {
         await batch.moveLineageTree(workflowKey, isExecuting);
       } catch (error) {
-        if (error instanceof LiveLineageDeleteError) {
+        if (
+          error instanceof LiveLineageDeleteError ||
+          error instanceof ActiveDescendantDeleteError
+        ) {
           batch.markSkippedLive(workflowKey);
           continue;
         }
@@ -707,7 +720,10 @@ export class HistoryTrashRepository {
       ];
       let live = false;
       for (const key of tree) {
-        if (await this.isLineageLive(key, isExecuting)) {
+        if (
+          (await this.isLineageLive(key, isExecuting)) ||
+          (await hasActiveDescendantRun(this.stateRoot, key))
+        ) {
           live = true;
           break;
         }

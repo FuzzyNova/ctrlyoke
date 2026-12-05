@@ -577,23 +577,64 @@ Context window tokens in use, captured from the last completed output
 
 Context window size in tokens, captured from the last completed output
 
-### `childWorkflowKey` {#step-runtime-childworkflowkey}
+### `childRun` {#step-runtime-childrun}
 
-- **Type:** `string`
+- **Type:** [Step runtime](#step-runtime)
 
-Lineage key of the child run.
+### `childRunsByPass` {#step-runtime-childrunsbypass}
 
-### `childRunRef` {#step-runtime-childrunref}
+- **Type:** map of [Step runtime](#step-runtime)
 
-- **Type:** `string`
-
-Run reference of the child run, used to locate its output and history.
+Child run records keyed by final step pass (1-based).
 
 ### `resolvedWorkflowPath` {#step-runtime-resolvedworkflowpath}
 
 - **Type:** `string`
 
 Absolute path the workflow reference resolved to when the child launched.
+
+### `attempt` {#step-runtime-attempt}
+
+- **Type:** `integer`
+- **Required:** yes
+- **Constraints:** minimum 1
+
+Child attempt number.
+
+### `resolvedWorkflowPath` {#step-runtime-resolvedworkflowpath}
+
+- **Type:** `string`
+
+Resolved child workflow path.
+
+### `definition` {#step-runtime-definition}
+
+- **Type:** [Step runtime](#step-runtime)
+- **Required:** yes
+
+### `sourcePath` {#step-runtime-sourcepath}
+
+- **Type:** `string`
+- **Required:** yes
+- **Constraints:** at least 1 character(s)
+
+The absolute path the launch read.
+
+### `sourceHash` {#step-runtime-sourcehash}
+
+- **Type:** `string`
+- **Required:** yes
+- **Constraints:** at least 1 character(s)
+
+SHA-256 (hex) of the bytes read.
+
+### `loadedAt` {#step-runtime-loadedat}
+
+- **Type:** `integer`
+- **Required:** yes
+- **Constraints:** minimum 0
+
+When the file was read (epoch milliseconds).
 
 ## Parallel group topology {#parallel-group-topology}
 

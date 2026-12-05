@@ -10,7 +10,6 @@ import {
   USER_FEEDBACK_SEVERITY,
 } from "@root/types/DashboardConstants";
 import type {
-  ChildRunTestResolvedMessage,
   InlineTestRunBadgesMessage,
   InlineTestRunResultMessage,
   InlineTestRunsLoadedMessage,
@@ -80,9 +79,6 @@ export function registerInlineTestRunHandlers(
   handlers[MESSAGE_TYPES.INLINE_TEST_RUN_RESULT] = (
     message: InlineTestRunResultMessage
   ) => applyResult(message);
-  handlers[MESSAGE_TYPES.CHILD_RUN_TEST_RESOLVED] = (
-    message: ChildRunTestResolvedMessage
-  ) => useInlineTestRunStore.getState().resolveChildRunTarget(message);
   handlers[MESSAGE_TYPES.INLINE_TEST_RUNS_LOADED] = (
     message: InlineTestRunsLoadedMessage
   ) => useInlineTestRunStore.getState().resolveRuns(message);

@@ -31,7 +31,10 @@ import {
   PROMPT_PROPERTIES,
   BULK_EDIT_DISABLED_REASONS,
   SUB_WORKFLOW_EDITOR_LABELS,
+  INLINE_PROJECTION_UI_TEXT,
 } from "@root/types/DashboardConstants";
+import { useIsReadOnlyRunModeFrame } from "@hooks/useIsViewingInlineProjection";
+import { useRunModeSelectionLock } from "@hooks/useRunModeSelectionLock";
 import { triggerPanelAnimation } from "@utils/panelAnimation";
 import { getExternalReadOnlyLabel } from "@utils/externalRunner";
 import { formatSessionIdPreview } from "@utils/stepOverrideChips";
@@ -98,8 +101,20 @@ const EditorSectionInner: React.FC = () => {
 
   // Derive whether the active workflow is CLI-managed (read-only watch mode)
   const activeExternalOwner = useActiveWorkflowExternalOwner();
-  const isExternallyManaged = activeExternalOwner != null;
-  const externalReadOnlyLabel = getExternalReadOnlyLabel(activeExternalOwner);
+  // A run-mode frame the host keeps read-only (a file child) shows a child run
+  // the composer cannot append to, and the step editor opens read-only — the
+  // same lock an externally managed run gets. A joined child's frame is
+  // editable (design §8.3): the composer works, and only an executed step's
+  // editor locks, with the reason as its tooltip.
+  const isReadOnlyRunModeFrame = useIsReadOnlyRunModeFrame();
+  const executedStepLock = useRunModeSelectionLock();
+  const isExternallyManaged =
+    activeExternalOwner != null ||
+    isReadOnlyRunModeFrame ||
+    executedStepLock !== null;
+  const externalReadOnlyLabel = isReadOnlyRunModeFrame
+    ? INLINE_PROJECTION_UI_TEXT.RUN_MODE_READ_ONLY_LABEL
+    : (executedStepLock ?? getExternalReadOnlyLabel(activeExternalOwner));
 
   const isEditMode = selectionTarget.kind !== EDITOR_TARGET_KINDS.NEW_PROMPT;
   const bulkGates = useBulkSelectionGates();

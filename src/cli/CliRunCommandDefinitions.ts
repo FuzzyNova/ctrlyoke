@@ -41,6 +41,7 @@ export interface CliExecutionOptions {
   harness?: string;
   model?: string;
   cwd?: string;
+  child?: string;
   timeout?: number;
   scriptTimeout?: number;
   force?: string[];
@@ -80,6 +81,7 @@ export interface ContinueOptions extends CliExecutionOptions {
 }
 
 export interface RunCommandOptions extends CliExecutionOptions {
+  run?: string;
   harness: string;
   var: Record<string, string>;
   dryRun?: boolean;
@@ -102,6 +104,14 @@ export function registerRunCommand(
   addExecutionOptions(
     program
       .command("run [file]")
+      .option(
+        "--run <ref|runId>",
+        "Target run reference (child actions are refused)"
+      )
+      .option(
+        "--child <selector>",
+        "Child run selector (direct actions are refused)"
+      )
       .description(
         "Execute a prompt or workflow file (env passthrough works without a credential backend)"
       )
@@ -205,6 +215,10 @@ export function registerRunScopedCommands(
   addExecutionOptions(
     program
       .command("append [file]")
+      .option(
+        "--child <selector>",
+        "Child run selector (segment[#attempt][/…])"
+      )
       .description("Append steps to one run and continue it")
       .requiredOption(
         CLI_WORKFLOW_OPTION_FLAGS,
@@ -226,6 +240,10 @@ export function registerRunScopedCommands(
   addExecutionOptions(
     program
       .command("continue")
+      .option(
+        "--child <selector>",
+        "Child run selector (segment[#attempt][/…])"
+      )
       .description("Continue unchanged pending work in one run")
       .requiredOption(
         CLI_WORKFLOW_OPTION_FLAGS,

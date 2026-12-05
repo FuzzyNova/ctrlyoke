@@ -32,9 +32,26 @@ suite("HookNotificationPlan", () => {
         expected[harnessId],
         harnessId
       );
+      // The awaiting-input source plus the busy events that end it, in
+      // canonical order; a harness with no source installs nothing.
+      const source = expected[harnessId];
       assert.deepStrictEqual(
         plan.installEvents,
-        expected[harnessId] ? [expected[harnessId]] : [],
+        source
+          ? HOOK_EVENT_ORDER.filter((event) =>
+              [
+                source,
+                "preToolUse",
+                "postToolUse",
+                "userPromptSubmit",
+              ].includes(event)
+            )
+          : [],
+        harnessId
+      );
+      assert.deepStrictEqual(
+        plan.busyEvents,
+        source ? ["preToolUse", "postToolUse", "userPromptSubmit"] : [],
         harnessId
       );
       assert.deepStrictEqual(plan.emitRawEvents, [], harnessId);
@@ -49,6 +66,7 @@ suite("HookNotificationPlan", () => {
       });
 
       assert.deepStrictEqual(plan.installEvents, [], harnessId);
+      assert.deepStrictEqual(plan.busyEvents, [], harnessId);
       assert.deepStrictEqual(plan.emitRawEvents, [], harnessId);
       assert.strictEqual(plan.awaitingInput, undefined, harnessId);
     }
@@ -67,7 +85,12 @@ suite("HookNotificationPlan", () => {
       },
     });
 
-    assert.deepStrictEqual(plan.installEvents, ["permissionRequest"]);
+    assert.deepStrictEqual(plan.installEvents, [
+      "preToolUse",
+      "postToolUse",
+      "userPromptSubmit",
+      "permissionRequest",
+    ]);
     assert.deepStrictEqual(plan.emitRawEvents, []);
     assert.deepStrictEqual(plan.awaitingInput, { event: "permissionRequest" });
   });
@@ -84,7 +107,12 @@ suite("HookNotificationPlan", () => {
       },
     });
 
-    assert.deepStrictEqual(plan.installEvents, ["permissionRequest"]);
+    assert.deepStrictEqual(plan.installEvents, [
+      "preToolUse",
+      "postToolUse",
+      "userPromptSubmit",
+      "permissionRequest",
+    ]);
     assert.deepStrictEqual(plan.emitRawEvents, ["permissionRequest"]);
   });
 
@@ -96,6 +124,7 @@ suite("HookNotificationPlan", () => {
     );
 
     assert.deepStrictEqual(plan.installEvents, []);
+    assert.deepStrictEqual(plan.busyEvents, []);
     assert.deepStrictEqual(plan.emitRawEvents, []);
     assert.strictEqual(plan.awaitingInput, undefined);
   });
@@ -116,9 +145,38 @@ suite("HookNotificationPlan", () => {
     assert.deepStrictEqual(
       plan.installEvents,
       HOOK_EVENT_ORDER.filter((event) =>
-        ["stop", "permissionRequest", "notification"].includes(event)
+        [
+          "stop",
+          "preToolUse",
+          "postToolUse",
+          "userPromptSubmit",
+          "permissionRequest",
+          "notification",
+        ].includes(event)
       )
     );
+  });
+
+  test("busy events are install-only: a user event selection never turns them into notifications", () => {
+    const plan = resolveHookNotificationPlan(HARNESS_IDS.CLAUDE_CLI, {
+      ...notificationSettings,
+      events: {
+        ...notificationSettings.events,
+        hookEvents: {
+          ...notificationSettings.events.hookEvents,
+          preToolUse: false,
+          postToolUse: false,
+          userPromptSubmit: false,
+        },
+      },
+    });
+
+    assert.deepStrictEqual(plan.busyEvents, [
+      "preToolUse",
+      "postToolUse",
+      "userPromptSubmit",
+    ]);
+    assert.deepStrictEqual(plan.emitRawEvents, []);
   });
 
   test("serializes notification filters and unfiltered sources", () => {

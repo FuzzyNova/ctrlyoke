@@ -290,8 +290,91 @@ Right-click a workflow or run for:
 - **Schedule…** / **Edit Schedule…** opens the workflow's schedule view.
 - **Delete Workflow** / **Delete Run**: moves it to Recently deleted. You can
   restore it from **Settings → Advanced → Run History**. A sub-workflow's child
-  workflow has no **Delete Workflow**; it is deleted with its parent (see
+  runs are stored inside their parent run, so they go with it (see
   [Sub-workflow steps](/workflows/sub-workflow-steps)).
+
+### Opening a sub-workflow {#opening-a-sub-workflow}
+
+A [sub-workflow](/workflows/sub-workflow-steps) has no row in the workflow menu.
+You reach it from the step that runs it. On an inline step, **Edit inline workflow →**
+opens its editable definition before the step has run, and **View run →** replaces
+it once the step has started. On a workflow step that has run, use **Runs**
+(see [Runs of this step](#runs-of-this-step)).
+An opened child run shows its steps, output and history like a finished run, and
+you can follow it up from here (see [Following up a child run](#following-up-a-child-run)). In the parent's output, each child run a step started also has a
+summary row with its progress, duration, tokens, outcome and worktree result,
+and an **Open →** button; see
+[Child summary rows](/workflows/sub-workflow-steps#child-summary-rows).
+
+A breadcrumb bar under the header shows where you are, for example
+`Release — Run 7 › Verify › Smoke tests`. The first crumb is the top-level
+workflow and its run; each crumb after it is one level down. **Back** returns one
+level, and clicking a crumb jumps to that level. When a step ran more than once
+in this run, its crumb adds the attempt (`Verify #2`) and a small menu to open
+another attempt; a `finalStep` crumb names its pass (`Final Step Pass 2`) and
+the menu lists the other passes. Choosing one reopens that level and closes the
+levels below it, because another attempt has different nested runs.
+
+### Runs of this step {#runs-of-this-step}
+
+A workflow step that has started a child run shows a **Runs** button (**Runs (3)**
+once it knows how many attempts this run holds). It opens a list with two
+sections. **This run** holds every attempt of the step in the run on screen,
+newest first, and every pass of a `finalStep`; the attempt the step shows by
+default is marked _current_. **Other runs** holds the attempts of the same step
+in the workflow's other runs, newest run first, and appears only for a step of
+the top-level workflow, since a step nested deeper has no identity across runs.
+On a draft only **Other runs** is offered. Choosing an entry opens that attempt.
+
+**Delete** on an entry permanently removes that attempt's folder after a
+confirmation. It cannot be undone and nothing goes to Recently deleted. The
+step's definition and its other attempts stay; the step then shows its
+remaining attempts, or its definition when none is left. Delete is off for an
+attempt that is running or paused, and refused while the workflow runs. See
+[Deleting a child run](/workflows/sub-workflow-steps#deleting-a-child-run).
+
+### Following up a child run {#following-up-a-child-run}
+
+A file child with a recorded copy, or a child written inside its parent (an inline workflow), stays editable
+while you view its run, much as a finished run does. Steps that already ran are
+read-only; pending steps can be edited, dragged and deleted, **+ Add step**,
+insert and the step editor's **Update** work for them, and Undo and Redo apply.
+The workflow's name and settings stay read-only. A file child shows this run's
+copy of its file: edits and follow-ups stay in this run and never change the file.
+Its copy notice explains this; a warning says when the source file changed or
+is missing. A file outside the workspace, or larger than 1 MiB, is not checked,
+so it shows no warning. **Re-run** of the parent reads the file again. Its
+wrapper row and summary card show the copy's step count and a source marker when
+needed.
+
+The prompt box sends a follow-up to the child:
+
+- **Queue** adds the step to the child. It runs when the child next runs: when the
+  parent re-enters the step, or when you continue the child.
+- **Run** adds the step and continues the child directly, without its parent.
+  While the parent run (in this window or another process) is executing, **Run**
+  and the header's **Continue** are off with the usual "Execution is active"
+  tooltip; **Queue** stays on.
+
+A stopped or failed child shows **Continue** in the header, and so does a
+completed child that has a queued step still pending (add one with **Queue**,
+then **Continue** runs it). **Stop** stops
+a child that is running on its own. Re-run, Resume, Schedule and Save stay hidden,
+because they would act on the parent. When the parent has already moved past the
+step, a note says that a follow-up changes the step's definition for the parent's
+next run, not what the parent already used. For a file child, that note instead
+says the follow-up changes only this run's copy.
+
+Selecting a step shows it, and **Runs** on a step lists the runs that step
+started. **Test run** still works while a child run is on
+screen: it tests the definition in its own Test run lineage and leaves the child
+run alone. A file child offers **Test run** once its parent has read the file;
+it tests this run's copy, including its follow-ups. **Edit in a new
+run** in the breadcrumb bar prepares an unstarted run of the parent and reopens
+the same inline workflow in it, editable; see
+[Editing after a run](/workflows/sub-workflow-steps#editing-after-a-run).
+Stop, steer and approvals appear only while the child is running in this
+ctrlyoke window, and **Stop** stops that child only, not its parent.
 
 ### Scheduling workflows
 
@@ -379,3 +462,7 @@ shell.
 - [Error handling](/workflows/error-handling)
 - [Settings](/guide/settings)
 - [Commands](/reference/commands)
+
+### Sub-workflow attention
+
+A badge beside a running workflow’s state shows when a sub-workflow is waiting for input, paused, or failed. Hover over it to see what needs attention. Waiting for input includes pending approvals and awaiting-input hooks when those notifications are enabled.

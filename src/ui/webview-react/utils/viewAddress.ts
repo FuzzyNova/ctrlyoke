@@ -1,3 +1,4 @@
+import { childRunLevelsKey } from "@root/utils/ChildRunSelector";
 import { inlinePathKey } from "@root/utils/InlinePath";
 /**
  * Stable client view-address comparison.
@@ -12,7 +13,11 @@ import type {
   WorkflowSummary,
   WorkflowViewAddress,
 } from "@root/types/CtrlYokeTypes";
-import { WORKFLOW_VIEW_ADDRESS_KIND } from "@root/types/DashboardConstants";
+import {
+  INLINE_FRAME_MODES,
+  WORKFLOW_VIEW_ADDRESS_KIND,
+  type InlineFrameMode,
+} from "@root/types/DashboardConstants";
 import { sameViewAddress } from "@root/utils/WorkflowViewAddress";
 
 export function areWorkflowAddressesEqual(
@@ -59,8 +64,80 @@ export function workflowViewAddressKey(address: WorkflowViewAddress): string {
     case WORKFLOW_VIEW_ADDRESS_KIND.RUN:
       return `${address.workflowKey}:run:${address.runRef}`;
     case WORKFLOW_VIEW_ADDRESS_KIND.INLINE:
-      return `${workflowViewAddressKey(address.base)}:inline:${inlinePathKey(address.inlinePath)}`;
+      return `${workflowViewAddressKey(address.base)}:inline:${inlinePathKey(address.inlinePath)}${childRunLevelsKey(address.levels) ? `:levels:${childRunLevelsKey(address.levels)}` : ""}`;
     case WORKFLOW_VIEW_ADDRESS_KIND.DRAFT:
       return `${address.workflowKey}:draft`;
   }
+}
+
+/** An inline stack's innermost frame; undefined with no frames. */
+export function topInlineFrame<Frame>(state: {
+  inlineFrames: ReadonlyArray<Frame>;
+}): Frame | undefined {
+  return state.inlineFrames[state.inlineFrames.length - 1];
+}
+
+/** The mode of an inline stack's innermost frame; undefined with no frames (a frame without a mode is a definition). */
+export function topInlineFrameMode(state: {
+  inlineFrames: ReadonlyArray<{ mode?: InlineFrameMode }>;
+}): InlineFrameMode | undefined {
+  const top = topInlineFrame(state);
+  return top ? (top.mode ?? INLINE_FRAME_MODES.DEFINITION) : undefined;
+}
+
+/**
+ * The single answer to "does the innermost frame show a joined child run the
+ * host lets this client edit": a run-mode frame the host sent no read-only
+ * state for (a file child, and anything below one, carries it). Pure so the
+ * hooks and the inbound message router share one predicate.
+ */
+export function isEditableRunModeState(state: {
+  inlineFrames: ReadonlyArray<{ mode?: InlineFrameMode }>;
+  inlineProjectionReadOnly: unknown;
+}): boolean {
+  return (
+    topInlineFrameMode(state) === INLINE_FRAME_MODES.RUN &&
+    state.inlineProjectionReadOnly === null
+  );
+}
+
+/**
+ * Whether the view on screen is a run's (a stored or live run's output and
+ * steps) rather than an editable definition: a RUN address, or an INLINE
+ * address whose innermost frame is in run mode. The single answer for display
+ * decisions (history paging, run summary, minimap); edit gates stay on
+ * `useIsViewingInlineProjection`, which is true in both modes.
+ */
+export function isRunShown(
+  address: WorkflowViewAddress | null | undefined,
+  frameMode: InlineFrameMode | undefined
+): boolean {
+  if (!address) return false;
+  if (address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN) return true;
+  return (
+    address.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE &&
+    frameMode === INLINE_FRAME_MODES.RUN
+  );
+}
+
+/**
+ * Whether `address` is the INLINE address of the innermost frame, which must be
+ * in run mode. A child-run snapshot is only meaningful for that frame: one that
+ * arrives after Back, or for a level the stack no longer shows, is stale.
+ */
+export function isTopRunModeFrameAddress(
+  state: {
+    inlineFrames: ReadonlyArray<{
+      mode?: InlineFrameMode;
+      address?: WorkflowViewAddress | null;
+    }>;
+  },
+  address: WorkflowViewAddress
+): boolean {
+  const top = topInlineFrame(state);
+  return (
+    top?.mode === INLINE_FRAME_MODES.RUN &&
+    !!top.address &&
+    workflowViewAddressKey(top.address) === workflowViewAddressKey(address)
+  );
 }

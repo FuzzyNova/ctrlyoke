@@ -106,6 +106,7 @@ import {
   livePreviewSortingStrategy,
   stepDragId,
 } from "@utils/dndKit";
+import { runtimeChildKey } from "@root/utils/ChildRunIdentity";
 import { Icon } from "../shared/Icon";
 import { ParallelStepsIcon } from "../shared/ParallelStepsIcon";
 import { remapIndicesThroughPermutation } from "@utils/stepMultiSelection";
@@ -871,6 +872,7 @@ const WorkflowStepsPanelInner: React.FC<{
   const {
     isExternallyManaged,
     isLineageReadOnly,
+    isStepListBlocked,
     isPaused,
     canChangeStartPosition,
     canPasteStep,
@@ -975,7 +977,7 @@ const WorkflowStepsPanelInner: React.FC<{
         return {
           ...getPendingHarnessModel(inlinePrompt),
           harnessId,
-          harnessModelIsExpected: Boolean(step._runtime?.childRunRef),
+          harnessModelIsExpected: Boolean(runtimeChildKey(step._runtime)),
         };
       }
       if (!isPromptStep(step))
@@ -1047,6 +1049,7 @@ const WorkflowStepsPanelInner: React.FC<{
     [currentStep, parallelGroups]
   );
   const canReorder =
+    !isLineageReadOnly &&
     executionState !== EXECUTION_STATES.CANCELLING &&
     reorderableStepCount > 1 &&
     !straddlingGroup;
@@ -1387,7 +1390,7 @@ const WorkflowStepsPanelInner: React.FC<{
   // edited locally. The editor footer prevents updating or deleting it until
   // execution finishes; only CLI-managed / read-only lineages block editor
   // selection outright.
-  const finalStepSelectionIsReadOnly = isExternallyManaged || isLineageReadOnly;
+  const finalStepSelectionIsReadOnly = isExternallyManaged || isStepListBlocked;
 
   // Compute resolved harness/model for the final step using the same
   // three-tier logic as regular steps, so defaults are shown correctly.
@@ -1815,7 +1818,7 @@ const WorkflowStepsPanelInner: React.FC<{
 
       {/* Step list */}
       <div
-        className={`flex-1 overflow-y-auto min-h-0${isLineageReadOnly ? " pointer-events-none opacity-60 select-none" : ""}`}
+        className={`flex-1 overflow-y-auto min-h-0${isStepListBlocked ? " pointer-events-none opacity-60 select-none" : ""}`}
         role="listbox"
         tabIndex={0}
         {...{ [SELECT_ALL_SCOPE_ATTRIBUTE]: SELECT_ALL_SCOPES.HANDLED }}

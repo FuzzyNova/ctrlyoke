@@ -1,7 +1,8 @@
+import { carryResolvedWorkflow } from "./ResolvedWorkflowSnapshot";
 import { isRecord } from "../utils/JsonTypeGuards";
 import {
   INLINE_BOUNDARY_KINDS,
-  stripInlineDefinitionRuntime,
+  stripRunOnlyStepContent,
   visitInlineDefinitionBoundaries,
   type InlineBoundaryKind,
 } from "../utils/InlineWorkflowDefinitionWalker";
@@ -116,32 +117,14 @@ export function normalizeAgentSelection(agent: string | null): string | null {
 }
 
 /**
- * A step with run metadata removed from inside its inline workflow definition.
- * The wrapper's own `_runtime` is the run's linkage and is the caller's to keep
- * or drop; an authored inline definition never holds any.
- */
-function withoutInlineRuntime<T extends object>(step: T): T {
-  const inline = (step as Record<string, unknown>)[
-    PROMPT_PROPERTIES.WORKFLOW_REF
-  ];
-  const stripped = stripInlineDefinitionRuntime(inline);
-  return stripped === inline
-    ? step
-    : { ...step, [PROMPT_PROPERTIES.WORKFLOW_REF]: stripped };
-}
-
-/**
- * Removes per-step `_runtime` (session/response/attempt metadata) from every step.
- * Used wherever a definition must be recorded or seeded independent of what has
- * already executed, such as timeline snapshots and copied steps.
+ * Removes per-step `_runtime` (session/response/attempt metadata) and a file
+ * wrapper's `resolvedWorkflow` snapshot from every step, and from every
+ * boundary inside an inline definition. Used wherever a definition must be
+ * recorded or seeded independent of what has already executed, such as
+ * timeline snapshots, copied steps and the seeding of a new run.
  */
 export function stripStepRuntime(steps: WorkflowStep[]): WorkflowStep[] {
-  return steps.map((step) => {
-    const { _runtime: _omitted, ...rest } = step as WorkflowStep & {
-      _runtime?: unknown;
-    };
-    return withoutInlineRuntime(rest) as WorkflowStep;
-  });
+  return steps.map((step) => stripRunOnlyStepContent(step));
 }
 
 /**
@@ -1019,7 +1002,7 @@ export function mergeWorkflowStepUpdate(
     incomingType !== undefined &&
     getStepType(existingStep) !== incomingType
   ) {
-    return incomingStep as WorkflowStep;
+    return carryResolvedWorkflow(existingStep, incomingStep as WorkflowStep);
   }
 
   // A script step switching between a full script and a preset reference is
@@ -1035,11 +1018,13 @@ export function mergeWorkflowStepUpdate(
     return carryScriptStepFields(existingStep, incomingStep, clearProperties);
   }
 
-  return {
+  // The merge copies the old step's snapshot onto the result; it stays only
+  // while the step still names the same file (design §2.6).
+  return carryResolvedWorkflow(existingStep, {
     ...existingStep,
     ...incomingStep,
     ...buildClearUpdates(clearProperties),
-  } as WorkflowStep;
+  } as WorkflowStep);
 }
 
 /**
@@ -1077,12 +1062,19 @@ export function buildMergedFinalStepEdit(
   clearProperties?: string[]
 ): WorkflowStep {
   const incomingStep = buildFinalStepUpdate(finalStep);
-  return existingFinalStep
-    ? mergeWorkflowStepUpdate(existingFinalStep, incomingStep, clearProperties)
-    : ({
-        ...incomingStep,
-        ...buildClearUpdates(clearProperties),
-      } as WorkflowStep);
+  return carryResolvedWorkflow(
+    existingFinalStep,
+    existingFinalStep
+      ? mergeWorkflowStepUpdate(
+          existingFinalStep,
+          incomingStep,
+          clearProperties
+        )
+      : ({
+          ...incomingStep,
+          ...buildClearUpdates(clearProperties),
+        } as WorkflowStep)
+  );
 }
 
 /** Normalize a dashboard final-step payload before applying the shared merge rule. */

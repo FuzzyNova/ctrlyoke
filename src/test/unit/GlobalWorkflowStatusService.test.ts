@@ -11,6 +11,73 @@ import {
 import { WorkflowLineageRepository } from "../../core/orchestration/WorkflowLineageRepository";
 import type { RunRef, WorkflowKey } from "../../types/CtrlYokeTypes";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
+import {
+  CURRENT_SCHEMA_VERSIONS,
+  PERSISTED_STORES,
+} from "../../utils/PersistedSchemaGuard";
+import type { ExecutionState } from "../../types/DashboardConstants";
+import type { SubWorkflowStep, WorkingFile } from "../../types/CtrlYokeTypes";
+import type { ChildRunPath } from "../../types/SubWorkflowTypes";
+import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
+import {
+  inlineWrapperStep,
+  writeJoinedChildRunFixture,
+} from "../helpers/childRunTree";
+import { writeTrustedRunFile } from "../helpers/trustedRunFile";
+
+/** A one-level inline wrapper whose body has `count` prompt steps. */
+function wrapperOf(stepId: string, count = 1, nested: SubWorkflowStep[] = []) {
+  return inlineWrapperStep(stepId, [
+    ...Array.from({ length: count }, (_, index) => ({
+      stepId: `${stepId}-body-${index}`,
+      prompt: `${stepId} ${index}`,
+    })),
+    ...nested,
+  ]);
+}
+
+/** A root run file with the fields every started run records. */
+function rootFileOf(file: Partial<WorkingFile>): WorkingFile {
+  return { startedAt: 1, definitionRevision: 1, ...file };
+}
+
+/**
+ * Writes the root run file (anchored, with a manifest) and then each joined
+ * child (design §8: only a child's `run.json` reports its status). Each
+ * child names the wrapper its container holds.
+ */
+async function writeJoinedTree(
+  stateRoot: string,
+  workflowKey: WorkflowKey,
+  runRef: RunRef,
+  rootFile: Partial<WorkingFile>,
+  children: readonly {
+    path: ChildRunPath;
+    wrapper: SubWorkflowStep;
+    state: ExecutionState;
+    currentIndex?: number;
+  }[]
+): Promise<void> {
+  const runFile = WorkflowPaths.runFilePath(stateRoot, workflowKey, runRef);
+  await writeTrustedRunFile(runFile, rootFileOf(rootFile));
+  await new TimelineRecorder().initializeRunAt(
+    path.dirname(runFile),
+    workflowKey,
+    1,
+    1,
+    rootFile._runtime?.executionState ?? EXECUTION_STATES.COMPLETED
+  );
+  for (const child of children)
+    await writeJoinedChildRunFixture({
+      stateRoot,
+      workflowKey,
+      runRef,
+      child: child.path,
+      wrapper: child.wrapper,
+      state: child.state,
+      currentIndex: child.currentIndex,
+    });
+}
 
 suite("GlobalWorkflowStatusService", () => {
   let root: string | undefined;
@@ -151,7 +218,7 @@ suite("GlobalWorkflowStatusService", () => {
     await fs.writeFile(
       WorkflowPaths.runnerLockPath(root, workflowKey),
       JSON.stringify({
-        schemaVersion: 2,
+        schemaVersion: CURRENT_SCHEMA_VERSIONS[PERSISTED_STORES.RUNNER_LOCK],
         workflowKey,
         runRef: olderRun,
         runner: RUNNER_IDS.CLI,
@@ -160,11 +227,84 @@ suite("GlobalWorkflowStatusService", () => {
         executionInstanceId: "test-execution",
         ownerToken: "test-token",
         startedAt: 1_000,
-        lastHeartbeat: 9_500,
+        lastHeartbeat: Date.now(),
       })
     );
 
     const service = new GlobalWorkflowStatusService(root);
+    const before = JSON.stringify(
+      await service.getStatus({ workflowKey, runRef: olderRun })
+    );
+    assert.strictEqual(
+      before,
+      JSON.stringify({
+        workspaceRoot: root,
+        workflowCount: 1,
+        workflows: [
+          {
+            workflowKey,
+            runRef: olderRun,
+            workflowName: "Status fixture",
+            executionState: EXECUTION_STATES.RUNNING,
+            harness: "codex-cli",
+            model: null,
+            currentStep: 1,
+            finalStepPass: null,
+            totalSteps: 1,
+            completedSteps: 0,
+            startedAt: 1000,
+            lastModifiedAt: 1000,
+            workingFile: WorkflowPaths.runFilePath(root, workflowKey, olderRun),
+            runDirectory: WorkflowPaths.runDir(root, workflowKey, olderRun),
+          },
+        ],
+        truncated: false,
+        omittedCount: 0,
+      })
+    );
+    await fs.mkdir(
+      path.join(WorkflowPaths.runDir(root, workflowKey, olderRun), "children"),
+      { recursive: true }
+    );
+    assert.strictEqual(
+      JSON.stringify(
+        await service.getStatus({ workflowKey, runRef: olderRun })
+      ),
+      before
+    );
+    const wrapper = wrapperOf("child");
+    await writeJoinedTree(
+      root,
+      workflowKey,
+      olderRun,
+      {
+        startedAt: 1_000,
+        harness: "codex-cli",
+        steps: [wrapper],
+        _runtime: { currentIndex: 0, executionState: EXECUTION_STATES.RUNNING },
+      },
+      [
+        {
+          path: [{ segment: "child", attempt: 1 }],
+          wrapper,
+          state: EXECUTION_STATES.PAUSED,
+          currentIndex: 0,
+        },
+      ]
+    );
+    const withChild = await service.getStatus({
+      workflowKey,
+      runRef: olderRun,
+    });
+    assert.deepStrictEqual(withChild.workflows[0].children, [
+      {
+        child: "child#1",
+        stepName: "child",
+        executionState: EXECUTION_STATES.PAUSED,
+        currentStep: 1,
+        totalSteps: 1,
+      },
+    ]);
     for (const selector of [{}, { workflowKey }]) {
       const result = await service.getStatus(selector);
       assert.strictEqual(result.workflowCount, 1);
@@ -175,5 +315,234 @@ suite("GlobalWorkflowStatusService", () => {
       );
       assert.strictEqual(result.note, undefined);
     }
+  });
+
+  test("requires root liveness for descendants and includes lock-registered idle children", async () => {
+    root = await fs.mkdtemp(path.join(os.tmpdir(), "ctrlyoke-global-status-"));
+    const repository = new WorkflowLineageRepository();
+    const { workflowKey } = await repository.createLineage(
+      root,
+      "status",
+      "Status"
+    );
+    const runRef = "run-2026-01-01T00-00-00-000Z" as RunRef;
+    await repository.updateDescriptor(root, workflowKey, (d) => ({
+      ...d,
+      latestRunRef: runRef,
+    }));
+    const runFile = WorkflowPaths.runFilePath(root, workflowKey, runRef);
+    const running = [{ segment: "running", attempt: 1 }];
+    const paused = [{ segment: "paused", attempt: 1 }];
+    const idle = [{ segment: "idle", attempt: 1 }];
+    const settled = [{ segment: "settled", attempt: 1 }];
+    const childStates = [
+      [running, EXECUTION_STATES.RUNNING],
+      [paused, EXECUTION_STATES.PAUSED],
+      [idle, EXECUTION_STATES.IDLE],
+      [settled, EXECUTION_STATES.COMPLETED],
+    ] as const;
+    const wrappers = childStates.map(([child]) => wrapperOf(child[0].segment));
+    const rootFile = (state: ExecutionState): Partial<WorkingFile> => ({
+      steps: wrappers,
+      _runtime: { executionState: state, currentIndex: 0 },
+    });
+    const writeRoot = (state: ExecutionState) =>
+      writeTrustedRunFile(runFile, rootFileOf(rootFile(state)));
+    await writeJoinedTree(
+      root,
+      workflowKey,
+      runRef,
+      rootFile(EXECUTION_STATES.RUNNING),
+      childStates.map(([child, state], index) => ({
+        path: child,
+        wrapper: wrappers[index],
+        state,
+        ...(state === EXECUTION_STATES.IDLE ? { currentIndex: 0 } : {}),
+      }))
+    );
+    const lockPath = WorkflowPaths.runnerLockPath(root, workflowKey);
+    const writeLock = (heartbeat: number, pid = process.pid) =>
+      fs.writeFile(
+        lockPath,
+        JSON.stringify({
+          schemaVersion: CURRENT_SCHEMA_VERSIONS[PERSISTED_STORES.RUNNER_LOCK],
+          workflowKey,
+          runRef,
+          runner: RUNNER_IDS.CLI,
+          pid,
+          ownerToken: "status",
+          startedAt: 1,
+          lastHeartbeat: heartbeat,
+          executingChildren: [
+            running,
+            idle,
+            settled,
+            [{ segment: "bad" }],
+            [null],
+          ],
+        })
+      );
+    const service = new GlobalWorkflowStatusService(root, repository);
+    const children = async () =>
+      (await service.getStatus({ workflowKey, runRef })).workflows[0].children;
+    await writeRoot(EXECUTION_STATES.RUNNING);
+    assert.strictEqual(await children(), undefined);
+    await writeLock(1);
+    assert.strictEqual(await children(), undefined);
+    await writeLock(Date.now(), 2147483647);
+    assert.strictEqual(await children(), undefined);
+    await writeRoot(EXECUTION_STATES.PAUSED);
+    assert.deepStrictEqual(
+      (await children())?.map((row) => row.child),
+      ["paused#1"]
+    );
+    await writeRoot(EXECUTION_STATES.RUNNING);
+    await writeLock(Date.now());
+    const live = await children();
+    assert.deepStrictEqual(live?.map((row) => row.child).sort(), [
+      "idle#1",
+      "paused#1",
+      "running#1",
+    ]);
+    assert.strictEqual(
+      live?.find((row) => row.child === "idle#1")?.executionState,
+      EXECUTION_STATES.RUNNING
+    );
+    assert.strictEqual(
+      live?.find((row) => row.child === "idle#1")?.currentStep,
+      1
+    );
+  });
+
+  test("global_status reports a child continued directly under its idle root, nested in the root's own state", async () => {
+    root = await fs.mkdtemp(path.join(os.tmpdir(), "ctrlyoke-global-status-"));
+    const repository = new WorkflowLineageRepository();
+    const { workflowKey } = await repository.createLineage(
+      root,
+      "direct",
+      "Direct"
+    );
+    const runRef = "run-2026-01-01T00-00-00-000Z" as RunRef;
+    await repository.updateDescriptor(root, workflowKey, (d) => ({
+      ...d,
+      latestRunRef: runRef,
+    }));
+    const child = [{ segment: "p1", attempt: 1 }];
+    const wrapper = wrapperOf("p1", 2);
+    await writeJoinedTree(
+      root,
+      workflowKey,
+      runRef,
+      {
+        steps: [wrapper],
+        _runtime: {
+          executionState: EXECUTION_STATES.COMPLETED,
+          currentIndex: 1,
+        },
+      },
+      [
+        {
+          path: child,
+          wrapper,
+          state: EXECUTION_STATES.RUNNING,
+          currentIndex: 1,
+        },
+      ]
+    );
+    const service = new GlobalWorkflowStatusService(root, repository);
+    assert.strictEqual((await service.getStatus()).workflowCount, 0);
+
+    const lockPath = WorkflowPaths.runnerLockPath(root, workflowKey);
+    await fs.writeFile(
+      lockPath,
+      JSON.stringify({
+        schemaVersion: CURRENT_SCHEMA_VERSIONS[PERSISTED_STORES.RUNNER_LOCK],
+        workflowKey,
+        runRef,
+        runner: RUNNER_IDS.VSCODE,
+        pid: process.pid,
+        hostInstanceId: "direct-host",
+        executionInstanceId: "direct-host-lease",
+        ownerToken: "direct",
+        startedAt: 1,
+        lastHeartbeat: Date.now(),
+        executingChildren: [child],
+      })
+    );
+    const status = await service.getStatus();
+    assert.strictEqual(status.workflowCount, 1);
+    const [row] = status.workflows;
+    assert.strictEqual(row.runRef, runRef);
+    assert.strictEqual(row.executionState, EXECUTION_STATES.COMPLETED);
+    assert.deepStrictEqual(
+      row.children?.map((entry) => [
+        entry.child,
+        entry.executionState,
+        entry.currentStep,
+      ]),
+      [["p1#1", EXECUTION_STATES.RUNNING, 2]]
+    );
+
+    // A stale lock admits nothing.
+    await fs.writeFile(
+      lockPath,
+      JSON.stringify({
+        ...JSON.parse(await fs.readFile(lockPath, "utf8")),
+        lastHeartbeat: 1,
+        pid: 2147483647,
+      })
+    );
+    assert.strictEqual((await service.getStatus()).workflowCount, 0);
+  });
+
+  test("keeps a colliding step and its descendant in the status tree", async () => {
+    root = await fs.mkdtemp(path.join(os.tmpdir(), "ctrlyoke-global-status-"));
+    const repository = new WorkflowLineageRepository();
+    const { workflowKey } = await repository.createLineage(
+      root,
+      "collision",
+      "Collision"
+    );
+    const runRef = "run-2026-01-01T00-00-00-000Z" as RunRef;
+    await repository.updateDescriptor(root, workflowKey, (d) => ({
+      ...d,
+      latestRunRef: runRef,
+    }));
+    const nested = wrapperOf("nested");
+    const one = {
+      ...wrapperOf("abcdef12-0000-0000-0000-000000000001", 1, [nested]),
+      name: "One",
+    };
+    const two = {
+      ...wrapperOf("abcdef12-0000-0000-0000-000000000002"),
+      name: "Two",
+    };
+    const child = [{ segment: "abcdef120000", attempt: 1 }];
+    const grandchild = [...child, { segment: "nested", attempt: 1 }];
+    await writeJoinedTree(
+      root,
+      workflowKey,
+      runRef,
+      {
+        steps: [one, two],
+        _runtime: { currentIndex: 0, executionState: EXECUTION_STATES.PAUSED },
+      },
+      [
+        { path: child, wrapper: one, state: EXECUTION_STATES.PAUSED },
+        { path: grandchild, wrapper: nested, state: EXECUTION_STATES.PAUSED },
+      ]
+    );
+    const result = await new GlobalWorkflowStatusService(
+      root,
+      repository
+    ).getStatus({ workflowKey, runRef });
+    assert.strictEqual(
+      result.workflows[0].children?.[0].stepName,
+      "abcdef120000"
+    );
+    assert.strictEqual(
+      result.workflows[0].children?.[0].children?.[0].child,
+      "abcdef120000#1/nested#1"
+    );
   });
 });

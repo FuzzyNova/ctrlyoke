@@ -174,7 +174,12 @@ function schemaBackedFieldNames(): {
         field !== "returns"
     ),
     // Its own list: the step fields above would put prompt keys on it.
-    subWorkflowStep: subWorkflowFields.filter((field) => field !== "_runtime"),
+    // `resolvedWorkflow` is a run file's recorded snapshot: engine-written,
+    // and a save must drop it rather than round-trip it.
+    subWorkflowStep: subWorkflowFields.filter(
+      (field) =>
+        field !== "_runtime" && field !== PROMPT_PROPERTIES.RESOLVED_WORKFLOW
+    ),
   };
 }
 

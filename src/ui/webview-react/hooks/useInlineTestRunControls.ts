@@ -1,8 +1,7 @@
 import { useCallback, useEffect } from "react";
 import {
-  CHILD_RUN_TEST_TARGET_KINDS,
-  SUB_WORKFLOW_DASHBOARD_LABELS,
   EXECUTION_STATES,
+  INLINE_FRAME_MODES,
   INLINE_PROJECTION_UI_TEXT,
   INLINE_TEST_RUN_ICON,
   MESSAGE_TYPES,
@@ -12,11 +11,14 @@ import {
 } from "@root/types/DashboardConstants";
 import { useUiStore } from "@store/uiStore";
 import { useWorkflowStore } from "@store/workflowStore";
-import { useDisplayedChildRun } from "@hooks/useDisplayedChildRun";
 import { useIsViewingDeletedWorkflow } from "@hooks/useIsViewingDeletedWorkflow";
 import {
+  useIsEditableRunModeFrame,
+  useIsRootRunExecuting,
+} from "@hooks/useIsViewingInlineProjection";
+import { isQueuedChildWork } from "@root/utils/StepStatusDerivation";
+import {
   INLINE_TEST_RUN_LIST_STATUSES,
-  childRunTargetKey,
   useInlineTestRunStore,
 } from "@store/inlineTestRunStore";
 import {
@@ -25,20 +27,28 @@ import {
 } from "@store/pauseRequestStore";
 import { sendMessage } from "@messaging/sendMessage";
 import {
+  executionActiveTitle,
   getWorkflowExecutionControls,
   isWorkflowActive,
   type WorkflowExecutionControlsState,
 } from "@utils/status";
-import { workflowRunAddress, workflowViewAddressKey } from "@utils/viewAddress";
+import {
+  topInlineFrame,
+  topInlineFrameMode,
+  workflowRunAddress,
+  workflowViewAddressKey,
+} from "@utils/viewAddress";
 
 /**
  * Why Test run cannot start now, or null when it can. The host re-checks every
  * one of these (it tests only what the parent has committed, at the revision
  * sent), so this only keeps the dashboard from offering what would be refused.
+ * A read-only frame (its wrapper has started, or it shows a child run) does
+ * not disable it: a Test run runs in its own lineage and never touches the
+ * parent run.
  */
 export function useTestRunDisabledReason(): string | null {
-  const top = useUiStore((s) => s.inlineFrames[s.inlineFrames.length - 1]);
-  const readOnly = useUiStore((s) => s.inlineProjectionReadOnly);
+  const top = useUiStore((s) => topInlineFrame(s));
   const commitFailed = useUiStore((s) => s.inlineCommitFailure !== null);
   const switching = useUiStore((s) => s.pendingRunViewRequestId !== null);
   const revision = useUiStore((s) => s.displayedDefinitionRevision);
@@ -49,7 +59,6 @@ export function useTestRunDisabledReason(): string | null {
   if (!top || !top.committed || !top.address || revision === null) {
     return INLINE_PROJECTION_UI_TEXT.TEST_RUN_DISABLED_UNCOMMITTED;
   }
-  if (readOnly) return INLINE_PROJECTION_UI_TEXT.TEST_RUN_DISABLED_READ_ONLY;
   // A refused commit leaves the parent behind the editor until the host's reload lands.
   if (commitFailed || switching) {
     return INLINE_PROJECTION_UI_TEXT.TEST_RUN_DISABLED_IN_FLIGHT;
@@ -61,7 +70,7 @@ export function useTestRunDisabledReason(): string | null {
 /** Start a Test run of the open inline workflow, at the revision the parent has committed. */
 function launchTestRun(): void {
   const ui = useUiStore.getState();
-  const top = ui.inlineFrames[ui.inlineFrames.length - 1];
+  const top = topInlineFrame(ui);
   const address = top?.address;
   const revision = ui.displayedDefinitionRevision;
   if (!top || !address || address.kind !== WORKFLOW_VIEW_ADDRESS_KIND.INLINE) {
@@ -125,11 +134,63 @@ export function useInlineTestRunControls(): InlineTestRunControls {
   const activeAddress = active ? workflowRunAddress(active) : null;
   const pauseRequested = useIsPauseRequested(activeAddress);
   const disabledReason = useTestRunDisabledReason();
+  // A run-mode frame bound to its live child: Stop acts on that child, not on
+  // a Test run, and the frame's own execution state drives it.
+  const childStopAddress = useUiStore((s) => {
+    const top = topInlineFrame(s);
+    return topInlineFrameMode(s) === INLINE_FRAME_MODES.RUN &&
+      s.shownRunBoundLive &&
+      top?.address?.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE
+      ? top.address
+      : null;
+  });
+  const childExecutionState = useWorkflowStore((s) => s.executionState);
+  const childLive =
+    childStopAddress !== null && isWorkflowActive(childExecutionState);
+  // A joined child shown in an editable run-mode frame can be continued
+  // directly (design §7.2, §8.3) once it stopped or failed, or when it
+  // completed with a queued follow-up still pending. The host refuses it
+  // while the root executes, so the slot disables then.
+  const editableRunMode = useIsEditableRunModeFrame();
+  const frameAddress = useUiStore((s) => {
+    const top = topInlineFrame(s);
+    return top?.address?.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE
+      ? top.address
+      : null;
+  });
+  const continuableAddress = editableRunMode ? frameAddress : null;
+  const hasPendingStep = useWorkflowStore((s) =>
+    s.steps.some(isQueuedChildWork)
+  );
+  const rootExecuting = useIsRootRunExecuting();
+  const continuable =
+    continuableAddress !== null &&
+    (childExecutionState === EXECUTION_STATES.STOPPED ||
+      childExecutionState === EXECUTION_STATES.ERROR ||
+      (childExecutionState === EXECUTION_STATES.COMPLETED && hasPendingStep));
 
   const onAction = useCallback(
     (action: WorkflowExecutionControlAction) => {
       if (action === WORKFLOW_EXECUTION_CONTROL_ACTIONS.TEST_RUN) {
         launchTestRun();
+        return;
+      }
+      if (action === WORKFLOW_EXECUTION_CONTROL_ACTIONS.CONTINUE) {
+        const revision = useUiStore.getState().displayedDefinitionRevision;
+        if (continuableAddress && revision !== null) {
+          sendMessage(MESSAGE_TYPES.CONTINUE_CHILD_RUN, {
+            address: continuableAddress,
+            expectedDefinitionRevision: revision,
+          });
+        }
+        return;
+      }
+      if (childLive) {
+        if (action === WORKFLOW_EXECUTION_CONTROL_ACTIONS.STOP) {
+          sendMessage(MESSAGE_TYPES.STOP_CHILD_RUN, {
+            address: childStopAddress,
+          });
+        }
         return;
       }
       if (!activeAddress) return;
@@ -143,7 +204,7 @@ export function useInlineTestRunControls(): InlineTestRunControls {
         sendMessage(MESSAGE_TYPES.STOP_RUN, { address: activeAddress });
       }
     },
-    [activeAddress]
+    [activeAddress, childLive, childStopAddress, continuableAddress]
   );
 
   const testRunSlot = (enabled: boolean, title: string) => ({
@@ -155,6 +216,33 @@ export function useInlineTestRunControls(): InlineTestRunControls {
     enabled,
     title,
   });
+
+  if (childLive) {
+    const controls = getWorkflowExecutionControls({
+      viewedExecutionState: childExecutionState,
+      viewedKind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+      hasFile: true,
+      hasSteps: true,
+      pendingRewind: false,
+      executionRunLabel: INLINE_PROJECTION_UI_TEXT.STOP_CHILD_RUN_TARGET,
+      pauseRequested: false,
+    });
+    return {
+      slot1: testRunSlot(
+        disabledReason === null,
+        disabledReason ?? INLINE_PROJECTION_UI_TEXT.TEST_RUN_TOOLTIP
+      ),
+      slot2: {
+        ...controls.slot2,
+        action: WORKFLOW_EXECUTION_CONTROL_ACTIONS.NONE,
+        enabled: false,
+        title: INLINE_PROJECTION_UI_TEXT.CHILD_RUN_NO_PAUSE,
+      },
+      slot3: controls.slot3,
+      isPausing: false,
+      onAction,
+    };
+  }
 
   if (active) {
     const controls = getWorkflowExecutionControls({
@@ -186,99 +274,28 @@ export function useInlineTestRunControls(): InlineTestRunControls {
     pendingRewind: false,
   });
   const none = INLINE_PROJECTION_UI_TEXT.TEST_RUN_NONE_ACTIVE;
+  const continueSlot = continuable
+    ? {
+        action: rootExecuting
+          ? WORKFLOW_EXECUTION_CONTROL_ACTIONS.NONE
+          : WORKFLOW_EXECUTION_CONTROL_ACTIONS.CONTINUE,
+        label: "Continue",
+        icon: "codicon-debug-continue",
+        enabled: !rootExecuting,
+        title: rootExecuting
+          ? executionActiveTitle(INLINE_PROJECTION_UI_TEXT.ROOT_RUN_TARGET)
+          : INLINE_PROJECTION_UI_TEXT.CONTINUE_CHILD_RUN_TITLE,
+        emphasized: true,
+      }
+    : null;
   return {
     slot1: testRunSlot(
       disabledReason === null,
       disabledReason ?? INLINE_PROJECTION_UI_TEXT.TEST_RUN_TOOLTIP
     ),
-    slot2: { ...idle.slot2, title: none },
+    slot2: continueSlot ?? { ...idle.slot2, title: none },
     slot3: { ...idle.slot3, title: none },
     isPausing: false,
     onAction,
   };
-}
-
-/**
- * The header's Run slot on a sub-workflow child run, or null on any other
- * view. A child lineage only runs as a step of its parent, so its Run slot
- * never re-runs it: it starts a Test run of the inline workflow it ran (the
- * definition its top-level run holds), disabled with the reason when the
- * child comes from a workflow file or a run above it is gone. Pause, Resume
- * and Stop keep acting on the run on screen.
- */
-export interface ChildRunTestSlot {
-  slot: InlineTestRunControls["slot1"];
-  /** Starts the Test run; a no-op while the slot is disabled. */
-  launch: () => void;
-}
-
-export function useChildRunTestSlot(): ChildRunTestSlot | null {
-  const childRun = useDisplayedChildRun();
-  const workflowName = useWorkflowStore((s) => s.workflowName);
-  const run = childRun
-    ? { workflowKey: childRun.workflowKey, runRef: childRun.runRef }
-    : null;
-  const key = run ? childRunTargetKey(run) : null;
-  const entry = useInlineTestRunStore((s) =>
-    key ? s.childRunTargets[key] : undefined
-  );
-  const launching = useInlineTestRunStore((s) => s.launching);
-  const hasEntry = entry !== undefined;
-
-  useEffect(() => {
-    if (run && !hasEntry) {
-      useInlineTestRunStore.getState().requestChildRunTarget(run);
-    }
-    // `run` is rebuilt per render; its key is its identity.
-  }, [key, hasEntry]);
-
-  if (!childRun || !run) return null;
-  const target =
-    entry?.status === INLINE_TEST_RUN_LIST_STATUSES.LOADED
-      ? entry.target
-      : undefined;
-  const slot = (
-    enabled: boolean,
-    title: string,
-    launch: () => void = () => undefined
-  ): ChildRunTestSlot => ({
-    slot: {
-      action: enabled
-        ? WORKFLOW_EXECUTION_CONTROL_ACTIONS.TEST_RUN
-        : WORKFLOW_EXECUTION_CONTROL_ACTIONS.NONE,
-      label: INLINE_PROJECTION_UI_TEXT.TEST_RUN_LABEL,
-      icon: `codicon-${INLINE_TEST_RUN_ICON}`,
-      enabled,
-      title,
-    },
-    launch,
-  });
-  if (!target) {
-    return slot(false, INLINE_PROJECTION_UI_TEXT.TEST_RUN_DISABLED_STARTING);
-  }
-  if (target.kind === CHILD_RUN_TEST_TARGET_KINDS.FILE) {
-    return slot(false, SUB_WORKFLOW_DASHBOARD_LABELS.testRunFileChild);
-  }
-  if (target.kind !== CHILD_RUN_TEST_TARGET_KINDS.INLINE) {
-    return slot(false, SUB_WORKFLOW_DASHBOARD_LABELS.testRunChildUnavailable);
-  }
-  if (launching) {
-    return slot(false, INLINE_PROJECTION_UI_TEXT.TEST_RUN_DISABLED_STARTING);
-  }
-  // Breadcrumb labels for the levels below the top-level run: each ancestor
-  // under the root, then this run's own workflow.
-  const frameLabels = [
-    ...(childRun.ancestorRuns ?? []).slice(1).map((a) => a.workflowName),
-    workflowName ?? childRun.workflowKey,
-  ];
-  return slot(true, SUB_WORKFLOW_DASHBOARD_LABELS.testRunChildTooltip, () =>
-    useInlineTestRunStore.getState().launch(
-      {
-        address: target.address,
-        expectedDefinitionRevision: target.definitionRevision,
-        fromChildRun: run,
-      },
-      frameLabels
-    )
-  );
 }

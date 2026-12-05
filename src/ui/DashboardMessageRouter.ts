@@ -12,7 +12,9 @@ import {
 } from "../platform/WorkspaceRootResolver";
 import {
   MESSAGE_TYPES,
+  INLINE_FRAME_MODES,
   isInlineProjectionAllowedRequest,
+  isInlineRunViewAllowedRequest,
   type ClientMessageType,
   FINAL_STEP_PHASES,
   HISTORY_TRASH_ACTIONS,
@@ -75,11 +77,22 @@ import { Log } from "../utils/Log";
 import {
   inlineProjectionRefusal,
   messageNamesInlineAddress,
+  parseClientChildRunAddress,
   parseClientViewAddress,
-  parseClientRunAddress,
 } from "../utils/WorkflowViewAddress";
 import type { WorkflowOrchestrator } from "../core/WorkflowOrchestrator";
-import type { WorkspaceSnapshotContentMessage } from "../types/WebviewMessageTypes";
+import type {
+  ChildRunChangesMessage,
+  ChildRunDeletedMessage,
+  StepChildRunsMessage,
+  WorkspaceSnapshotContentMessage,
+} from "../types/WebviewMessageTypes";
+import { isChildRunAddress } from "../types/SubWorkflowTypes";
+import {
+  changesMessageRunAddress,
+  parseStepChildRunsParent,
+} from "../utils/ChangesMessageRunAddress";
+import { isRunAddressWithin } from "../utils/ChildRunIdentity";
 import type { DashboardSettingsSync } from "./DashboardSettingsSync";
 import type { PostMessageFn } from "./DashboardClientEndpoint";
 import type { WorkflowLibraryHandlers } from "./WorkflowLibraryHandlers";
@@ -92,8 +105,10 @@ import type {
   PrepareNewRunMessage,
   StartNewRunInsteadMessage,
   ContinueRunMessage,
+  ContinueChildRunMessage,
   AppendAndContinueRunMessage,
   RunExecutionControlMessage,
+  StopChildRunMessage,
   SetStartPositionMessage,
   ReorderPromptsMessage,
   DiscardContinuationMessage,
@@ -147,10 +162,11 @@ import type {
   ValidateWorkflowDocumentMessage,
   RequestAttachmentTokenCountsMessage,
   ExitIdleTerminalsMessage,
+  OpenInlineAddressMessage,
+  EditInlineInNewRunMessage,
   OpenInlineProjectionMessage,
   CloseInlineProjectionMessage,
   LoadInlineTestRunsMessage,
-  ResolveChildRunTestMessage,
   AppendInlineSubWorkflowMessage,
   CopyInlineDefinitionMessage,
   ExtractInlineDefinitionMessage,
@@ -899,6 +915,33 @@ export class DashboardMessageRouter {
     }
   }
 
+  /**
+   * Whether the inline gate admits `message` from a client that has frames: a
+   * definition-mode frame serves the projection allowlist, a run-mode frame
+   * (which shows a child run) the child-run one, whose live controls pass only
+   * while the client is bound to that live child.
+   */
+  private isAllowedWhileInline(
+    message: unknown,
+    ctx: DashboardClientContext
+  ): boolean {
+    const orchestrator = this.getOrchestrator();
+    return orchestrator?.inlineProjectionTopFrameMode?.(ctx.clientId) ===
+      INLINE_FRAME_MODES.RUN
+      ? isInlineRunViewAllowedRequest(message, {
+          boundToLiveChild: orchestrator.isBoundToLiveChildRun?.(ctx.clientId),
+          namesShownRun: orchestrator.namesShownChildRun?.(
+            ctx.clientId,
+            message
+          ),
+          joinedChild: orchestrator.showsJoinedChildRun?.(ctx.clientId),
+          preparingChild: orchestrator.isDirectContinuePreparing?.(
+            ctx.clientId
+          ),
+        })
+      : isInlineProjectionAllowedRequest(message);
+  }
+
   private async routeSingleMessage(
     message: any,
     ctx: DashboardClientContext
@@ -907,7 +950,7 @@ export class DashboardMessageRouter {
     // even messages without an address before they can reach that executor.
     if (
       this.getOrchestrator()?.hasInlineProjectionFrames?.(ctx.clientId) &&
-      !isInlineProjectionAllowedRequest(message)
+      !this.isAllowedWhileInline(message, ctx)
     ) {
       Log.warn(
         `[DashboardMessageRouter] Refused ${String(message?.type)}${
@@ -935,7 +978,9 @@ export class DashboardMessageRouter {
     if (
       message?.type !== MESSAGE_TYPES.READY &&
       (message?.type === MESSAGE_TYPES.LOAD_RUN_VIEW ||
-        !isInlineProjectionAllowedRequest(message)) &&
+        !(this.getOrchestrator()?.hasInlineProjectionFrames?.(ctx.clientId)
+          ? this.isAllowedWhileInline(message, ctx)
+          : isInlineProjectionAllowedRequest(message))) &&
       messageNamesInlineAddress(message)
     ) {
       const refusal = inlineProjectionRefusal(String(message?.type));
@@ -1898,6 +1943,8 @@ export class DashboardMessageRouter {
       ctx.emit({
         type: MESSAGE_TYPES.SELECT_PROMPT_FOR_EDIT,
         index: message.index,
+        // The webview drops a select that does not name the view on screen.
+        viewAddress: message.viewAddress,
       });
     });
 
@@ -2559,6 +2606,84 @@ export class DashboardMessageRouter {
     );
 
     table.set(
+      MESSAGE_TYPES.OPEN_INLINE_ADDRESS,
+      async (message: OpenInlineAddressMessage, ctx) => {
+        try {
+          const orchestrator = this.getOrchestrator();
+          if (!orchestrator) {
+            throw new Error(
+              "ctrlyoke is still starting up — try again in a moment"
+            );
+          }
+          const address =
+            message.address === undefined
+              ? undefined
+              : parseClientViewAddress(message.address);
+          const child =
+            message.child === undefined
+              ? undefined
+              : parseClientChildRunAddress(message.child);
+          if (
+            (message.address !== undefined &&
+              address?.kind !== WORKFLOW_VIEW_ADDRESS_KIND.INLINE) ||
+            (message.child !== undefined && !child)
+          ) {
+            throw new Error("That inline address is not valid");
+          }
+          await orchestrator.openInlineAddress(
+            ctx.clientId,
+            {
+              ...(address?.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE
+                ? { address }
+                : {}),
+              ...(child ? { child } : {}),
+            },
+            (reply) => ctx.emit(reply)
+          );
+          await this.mutationCoordinator.publishViewIdentity(ctx);
+        } catch (error) {
+          await this.mutationCoordinator.reportActionFailure(
+            ctx,
+            "open inline address",
+            error,
+            message.requestId
+          );
+        }
+      }
+    );
+
+    table.set(
+      MESSAGE_TYPES.EDIT_INLINE_IN_NEW_RUN,
+      async (message: EditInlineInNewRunMessage, ctx) => {
+        try {
+          const orchestrator = this.getOrchestrator();
+          if (!orchestrator) {
+            throw new Error(
+              "ctrlyoke is still starting up — try again in a moment"
+            );
+          }
+          const address = parseClientViewAddress(message.address);
+          if (address?.kind !== WORKFLOW_VIEW_ADDRESS_KIND.INLINE) {
+            throw new Error("That inline address is not valid");
+          }
+          await orchestrator.editInlineInNewRun(
+            ctx.clientId,
+            address,
+            (reply) => ctx.emit(reply)
+          );
+          await this.mutationCoordinator.publishViewIdentity(ctx);
+        } catch (error) {
+          await this.mutationCoordinator.reportActionFailure(
+            ctx,
+            "edit in a new run",
+            error,
+            message.requestId
+          );
+        }
+      }
+    );
+
+    table.set(
       MESSAGE_TYPES.CLOSE_INLINE_PROJECTION,
       async (message: CloseInlineProjectionMessage, ctx) => {
         try {
@@ -2611,21 +2736,12 @@ export class DashboardMessageRouter {
               "A Test run needs the inline workflow's address and the parent revision it last saw"
             );
           }
-          const fromChildRun = message.fromChildRun
-            ? parseClientRunAddress(message.fromChildRun)
-            : undefined;
-          if (message.fromChildRun && !fromChildRun) {
-            throw new Error(
-              "A Test run from a sub-workflow run needs its run address"
-            );
-          }
           ctx.emit(
             await orchestrator.runInlineTest(ctx.clientId, {
               type: MESSAGE_TYPES.RUN_INLINE_TEST,
               requestId: message.requestId,
               address,
               expectedDefinitionRevision: message.expectedDefinitionRevision,
-              ...(fromChildRun ? { fromChildRun } : {}),
               confirmWorkspaceCheckout:
                 message.confirmWorkspaceCheckout === true,
               acknowledgeParentOutputReads:
@@ -2642,34 +2758,6 @@ export class DashboardMessageRouter {
             reason: INLINE_TEST_RUN_REFUSAL_REASONS.FAILED,
             error: getErrorMessage(error),
           });
-        }
-      }
-    );
-
-    table.set(
-      MESSAGE_TYPES.RESOLVE_CHILD_RUN_TEST,
-      async (message: ResolveChildRunTestMessage, ctx) => {
-        try {
-          const orchestrator = this.getOrchestrator();
-          if (!orchestrator) return;
-          const run = parseClientRunAddress(message.run);
-          if (!run) {
-            throw new Error("Resolving a Test run needs a run address");
-          }
-          ctx.emit(
-            await orchestrator.resolveChildRunTest({
-              type: MESSAGE_TYPES.RESOLVE_CHILD_RUN_TEST,
-              requestId: message.requestId,
-              run,
-            })
-          );
-        } catch (error) {
-          await this.mutationCoordinator.reportActionFailure(
-            ctx,
-            "resolve a sub-workflow Test run",
-            error,
-            message.requestId
-          );
         }
       }
     );
@@ -2911,6 +2999,86 @@ export class DashboardMessageRouter {
       }
     });
 
+    table.set(MESSAGE_TYPES.LOAD_CHILD_RUN_CHANGES, async (message, ctx) => {
+      const run = changesMessageRunAddress(message);
+      if (
+        typeof message.requestId !== "string" ||
+        !run ||
+        !isChildRunAddress(run)
+      ) {
+        Log.warn("[ChildRunChanges] ignored malformed LOAD_CHILD_RUN_CHANGES");
+        return;
+      }
+      const history = await this.getOrchestrator()?.readChildRunChanges(run);
+      const reply: ChildRunChangesMessage = {
+        type: MESSAGE_TYPES.CHILD_RUN_CHANGES,
+        requestId: message.requestId,
+        run,
+        ...(history ? { history } : {}),
+      };
+      ctx.emit(reply);
+    });
+
+    table.set(MESSAGE_TYPES.LIST_STEP_CHILD_RUNS, async (message, ctx) => {
+      const parent = parseStepChildRunsParent(message.parent);
+      if (
+        typeof message.requestId !== "string" ||
+        typeof message.stepKey !== "string" ||
+        !parent
+      ) {
+        Log.warn("[StepChildRuns] ignored malformed LIST_STEP_CHILD_RUNS");
+        return;
+      }
+      const entries =
+        (await this.getOrchestrator()?.listStepChildRuns({
+          parent,
+          stepKey: message.stepKey,
+          ...(typeof message.pass === "number" ? { pass: message.pass } : {}),
+        })) ?? [];
+      const reply: StepChildRunsMessage = {
+        type: MESSAGE_TYPES.STEP_CHILD_RUNS,
+        requestId: message.requestId,
+        stepKey: message.stepKey,
+        ...(typeof message.pass === "number" ? { pass: message.pass } : {}),
+        entries,
+      };
+      ctx.emit(reply);
+    });
+
+    table.set(MESSAGE_TYPES.DELETE_CHILD_RUN, async (message, ctx) => {
+      const run = changesMessageRunAddress(message);
+      if (
+        typeof message.requestId !== "string" ||
+        !run ||
+        !isChildRunAddress(run)
+      ) {
+        Log.warn("[ChildRunDelete] ignored malformed DELETE_CHILD_RUN");
+        return;
+      }
+      try {
+        const orchestrator = this.getOrchestrator();
+        if (!orchestrator) {
+          throw new Error(
+            "ctrlyoke is still starting up — try again in a moment"
+          );
+        }
+        await orchestrator.deleteChildRun(run);
+        const reply: ChildRunDeletedMessage = {
+          type: MESSAGE_TYPES.CHILD_RUN_DELETED,
+          requestId: message.requestId,
+          run,
+        };
+        ctx.emit(reply);
+      } catch (error) {
+        await this.mutationCoordinator.reportActionFailure(
+          ctx,
+          "delete child run",
+          error,
+          message.requestId
+        );
+      }
+    });
+
     table.set(MESSAGE_TYPES.LOAD_RUN_VIEW_PAGES, async (message, ctx) => {
       const orchestrator = this.getOrchestrator();
       if (
@@ -2947,10 +3115,29 @@ export class DashboardMessageRouter {
     table.set(
       MESSAGE_TYPES.REQUEST_WORKSPACE_SNAPSHOT_CONTENT,
       async (message, ctx) => {
+        // A client showing a child run reads that run's snapshots, whatever
+        // address the request names (an INLINE address has no `runRef` of its
+        // own): the host resolves the run from the client's own view.
+        const shownRun = this.getOrchestrator()?.getShownChildRunAddress?.(
+          ctx.clientId
+        );
+        // A request may name a child attempt itself (the changes dialog of a
+        // summary row reads that attempt's snapshots from any view). A frame
+        // showing a child serves only that child or one beneath it.
+        const named =
+          message.address?.child !== undefined
+            ? changesMessageRunAddress({ data: message.address })
+            : undefined;
+        const namesOutsideShown =
+          (message.address?.child !== undefined && !named) ||
+          (shownRun !== undefined &&
+            named !== undefined &&
+            !isRunAddressWithin(named, shownRun));
         if (
+          namesOutsideShown ||
           typeof message.requestId !== "string" ||
           typeof message.address?.workflowKey !== "string" ||
-          typeof message.address?.runRef !== "string" ||
+          (!shownRun && typeof message.address?.runRef !== "string") ||
           typeof message.path !== "string" ||
           !isValidOutputExecutionTarget(message.target)
         ) {
@@ -2966,12 +3153,20 @@ export class DashboardMessageRouter {
           return;
         }
 
-        const request = {
-          requestId: message.requestId as string,
-          address: {
+        const readAddress = named ??
+          shownRun ?? {
             workflowKey: message.address.workflowKey,
             runRef: message.address.runRef,
-          },
+          };
+        const request = {
+          requestId: message.requestId as string,
+          address:
+            shownRun || named
+              ? message.address
+              : {
+                  workflowKey: message.address.workflowKey,
+                  runRef: message.address.runRef,
+                },
           target: message.target,
           path: message.path as string,
         };
@@ -2985,7 +3180,7 @@ export class DashboardMessageRouter {
         try {
           content =
             await this.getOrchestrator()?.getWorkspaceSnapshotFileContent(
-              request.address,
+              readAddress,
               request.target,
               request.path
             );
@@ -4339,6 +4534,20 @@ export class DashboardMessageRouter {
       void this.workflowStepHandlers.handleRunExecutionControl(
         ctx,
         message as RunExecutionControlMessage
+      );
+    });
+
+    table.set(MESSAGE_TYPES.STOP_CHILD_RUN, (message, ctx) => {
+      void this.workflowStepHandlers.handleStopChildRun(
+        ctx,
+        message as StopChildRunMessage
+      );
+    });
+
+    table.set(MESSAGE_TYPES.CONTINUE_CHILD_RUN, (message, ctx) => {
+      void this.workflowStepHandlers.handleContinueChildRun(
+        ctx,
+        message as ContinueChildRunMessage
       );
     });
 

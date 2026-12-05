@@ -12,7 +12,6 @@ import type {
 } from "../../types/CtrlYokeTypes";
 import {
   EXECUTION_STATES,
-  FINAL_STEP_PHASES,
   WORKTREE_EDIT_KINDS,
   type HarnessId,
 } from "../../types/DashboardConstants";
@@ -28,10 +27,11 @@ import { WorkflowLineageRepository } from "../../core/orchestration/WorkflowLine
 import { HistoryTrashRepository } from "../../core/orchestration/HistoryTrashRepository";
 import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
 import { WorkingFileManager } from "../../core/WorkingFileManager";
-import { ChildLineageBusyError } from "../../core/orchestration/ChildLineageReservation";
-import { writeTrustedRunFile } from "../helpers/trustedRunFile";
+import { writeChildRunFixture } from "../helpers/childRunTree";
+import { WorkflowLockManager } from "../../utils/WorkflowLockManager";
+import { SUB_WORKFLOW_RUNNING_MESSAGE } from "../../core/orchestration/ChildRunDirectAction";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
-import type { SubWorkflowParentLink } from "../../types/SubWorkflowTypes";
+import type { ChildRunAddress } from "../../types/SubWorkflowTypes";
 import type {
   UserFeedback,
   UserFeedbackSink,
@@ -553,6 +553,98 @@ suite("RunLifecycleService continuation validation", () => {
     );
   });
 
+  test("refuses continuing a run while a child continued directly holds its tree lock (Q7)", async () => {
+    const workspace = await fs.mkdtemp(
+      path.join(os.tmpdir(), "ctrlyoke-lifecycle-q7-")
+    );
+    try {
+      const runFile = WorkflowPaths.runFilePath(workspace, workflowKey, runRef);
+      await fs.mkdir(path.dirname(runFile), { recursive: true });
+      await fs.writeFile(
+        runFile,
+        JSON.stringify({
+          definitionRevision: 1,
+          steps: [{ prompt: "root" }],
+          _runtime: { executionState: EXECUTION_STATES.COMPLETED },
+        })
+      );
+      const service = new RunLifecycleService({
+        ...createHost(
+          new FakeRegistry(),
+          new FakeViews(),
+          new FakeLineageRepository(descriptor())
+        ),
+        getWorkspaceRoot: () => workspace,
+      });
+      // Held by this window's run tree lock host or another process: both
+      // are refused, and neither is taken for the root's own execution.
+      for (const hostInstanceId of ["test-host", "another-process"]) {
+        const ownerToken = `q7-${hostInstanceId}`;
+        await WorkflowLockManager.acquireLock(workspace, workflowKey, {
+          schemaVersion: CURRENT_SCHEMA_VERSIONS[PERSISTED_STORES.RUNNER_LOCK],
+          workflowKey,
+          runRef,
+          runner: "vscode",
+          pid: process.pid,
+          hostInstanceId,
+          executionInstanceId: "tree-lock-host",
+          ownerToken,
+          startedAt: Date.now(),
+          lastHeartbeat: Date.now(),
+          executingChildren: [[{ segment: "p1", attempt: 1 }]],
+        });
+        try {
+          const lineageDir = path.dirname(path.dirname(runFile));
+          const before = await fs.readdir(lineageDir);
+          await assert.rejects(
+            service.seedAndExecuteAtRun({ workflowKey, runRef }, 1, 1, "panel"),
+            { message: SUB_WORKFLOW_RUNNING_MESSAGE }
+          );
+          await assert.rejects(
+            service.startNewRunInsteadAtRun(
+              { workflowKey, runRef },
+              1,
+              1,
+              true,
+              "panel"
+            ),
+            { message: SUB_WORKFLOW_RUNNING_MESSAGE }
+          );
+          assert.deepStrictEqual(
+            await fs.readdir(lineageDir),
+            before,
+            "refusal creates no run directory"
+          );
+          await assert.rejects(
+            () =>
+              service.validateExplicitContinuationTarget(
+                { workflowKey, runRef },
+                1,
+                1,
+                "panel"
+              ),
+            { message: SUB_WORKFLOW_RUNNING_MESSAGE }
+          );
+        } finally {
+          await WorkflowLockManager.releaseLock(
+            workspace,
+            workflowKey,
+            ownerToken
+          );
+        }
+      }
+      const validated = await service.validateExplicitContinuationTarget(
+        { workflowKey, runRef },
+        1,
+        1,
+        "panel"
+      );
+      assert.strictEqual(validated.targetState, EXECUTION_STATES.COMPLETED);
+    } finally {
+      await fs.rm(workspace, { recursive: true, force: true });
+    }
+  });
+
   test("rejects when another resident run owns the lineage", async () => {
     const registry = new FakeRegistry();
     const views = new FakeViews();
@@ -631,6 +723,42 @@ suite("RunLifecycleService resident reconciliation", () => {
 
     await service.reconcileResidentWithRunFile(other, runRef);
 
+    assert.strictEqual(other.resyncCount, 1);
+  });
+
+  test("resyncs a resident joined child, a cache of its root file and run.json, unless it executes", async () => {
+    const childAddress: ChildRunAddress = {
+      workflowKey,
+      runRef,
+      child: [{ segment: "p-abcdef012345", attempt: 1 }],
+    };
+    const idle = new FakeInstance({
+      ...queueState(EXECUTION_STATES.COMPLETED),
+      childRun: childAddress,
+    });
+    const service = createService(idle);
+    // Neither the root's `runRef` nor the child's bare run ref names it.
+    assert.strictEqual(
+      await service.reconcileResidentWithRunFile(idle, childAddress),
+      undefined
+    );
+    assert.strictEqual(idle.resyncCount, 1);
+
+    const executing = new FakeInstance({
+      ...queueState(EXECUTION_STATES.RUNNING),
+      childRun: childAddress,
+    });
+    await service.reconcileResidentWithRunFile(executing, childAddress);
+    assert.strictEqual(executing.resyncCount, 0);
+
+    const other = new FakeInstance({
+      ...queueState(EXECUTION_STATES.RUNNING),
+      childRun: {
+        ...childAddress,
+        child: [{ segment: "p-abcdef012345", attempt: 2 }],
+      },
+    });
+    await service.reconcileResidentWithRunFile(other, childAddress);
     assert.strictEqual(other.resyncCount, 1);
   });
 });
@@ -725,7 +853,7 @@ suite("RunLifecycleService last-run deletion", () => {
         await lineages.createLineage(workspace, "parent", "parent")
       ).workflowKey;
       const child = (
-        await lineages.resolveChildLineage(workspace, parent, "a", {
+        await lineages.resolveTestLineage(workspace, parent, "a", {
           nameHint: "child",
           workflowName: "child",
         })
@@ -786,7 +914,7 @@ suite("RunLifecycleService last-run deletion", () => {
         await lineages.createLineage(workspace, "parent", "parent")
       ).workflowKey;
       const child = (
-        await lineages.resolveChildLineage(workspace, parent, "a", {
+        await lineages.resolveTestLineage(workspace, parent, "a", {
           nameHint: "child",
           workflowName: "child",
         })
@@ -830,104 +958,63 @@ suite("RunLifecycleService last-run deletion", () => {
       await fs.rm(workspace, { recursive: true, force: true });
     }
   });
-});
 
-suite("RunLifecycleService append-and-continue of a child run", () => {
-  test("a refused child claim leaves the run's steps unappended", async () => {
-    const workspace = await fs.mkdtemp(
-      path.join(os.tmpdir(), "ctrlyoke-append-child-claim-")
-    );
+  test("a paused child run in a hidden lineage keeps the emptied lineage", async () => {
+    const workspace = await fs.mkdtemp(path.join(os.tmpdir(), "cy-kept-desc-"));
     try {
       const lineages = new WorkflowLineageRepository();
       const recorder = new TimelineRecorder();
-      const parent = (await lineages.createLineage(workspace, "p", "p"))
-        .workflowKey;
-      const child = (
-        await lineages.resolveChildLineage(workspace, parent, "a", {
-          nameHint: "child-a",
-          workflowName: "child a",
+      const parent = (
+        await lineages.createLineage(workspace, "parent", "parent")
+      ).workflowKey;
+      const hidden = (
+        await lineages.resolveTestLineage(workspace, parent, "a", {
+          nameHint: "hidden",
+          workflowName: "hidden",
         })
       ).workflowKey;
-      const parentRun: SubWorkflowParentLink = {
-        workflowKey: parent,
-        runRef: WorkflowPaths.formatRunRef(Date.UTC(2026, 0, 1)),
-        phase: FINAL_STEP_PHASES.QUEUE,
-        stepId: "step-1",
-      };
-      const addChildRun = async (
-        runId: number,
-        state: QueueState["status"]
-      ): Promise<RunRef> => {
-        const startedAt = Date.UTC(2026, 0, 2) + runId * 1000;
-        const ref = WorkflowPaths.formatRunRef(startedAt);
-        await recorder.initializeRunAt(
-          WorkflowPaths.runDir(workspace, child, ref),
-          child,
-          runId,
-          startedAt,
-          state,
-          1,
-          undefined,
-          parentRun,
-          { ancestorPaths: [] }
-        );
-        await writeTrustedRunFile(
-          WorkflowPaths.runFilePath(workspace, child, ref),
-          {
-            steps: [{ type: "script", script: "echo x" }],
-            definitionRevision: 1,
-            _runtime: { executionState: state },
-          },
-          { launchContext: { ancestorPaths: [] } }
-        );
-        await lineages.updateDescriptor(workspace, child, (d) => ({
-          ...d,
-          latestRunRef: ref,
-          nextRunId: runId + 1,
-        }));
-        return ref;
-      };
-      const older = await addChildRun(1, EXECUTION_STATES.STOPPED);
-      // A paused newer run holds no lock but owns the lineage.
-      await addChildRun(2, EXECUTION_STATES.PAUSED);
-      const descriptorRevision = (
-        await lineages.readDescriptor(workspace, child)
-      ).revision;
-
+      const ref = WorkflowPaths.formatRunRef(Date.UTC(2026, 0, 1));
+      await recorder.initializeRunAt(
+        WorkflowPaths.runDir(workspace, parent, ref),
+        parent,
+        1,
+        Date.UTC(2026, 0, 1),
+        EXECUTION_STATES.COMPLETED
+      );
+      await lineages.updateDescriptor(workspace, parent, (d) => ({
+        ...d,
+        latestRunRef: ref,
+      }));
+      const hiddenRef = WorkflowPaths.formatRunRef(Date.UTC(2026, 0, 2));
+      await recorder.initializeRunAt(
+        WorkflowPaths.runDir(workspace, hidden, hiddenRef),
+        hidden,
+        1,
+        Date.UTC(2026, 0, 2),
+        EXECUTION_STATES.COMPLETED
+      );
+      await writeChildRunFixture({
+        stateRoot: workspace,
+        workflowKey: hidden,
+        runRef: hiddenRef,
+        child: [{ segment: "step-a", attempt: 1 }],
+        state: EXECUTION_STATES.PAUSED,
+        runFileOnly: true,
+        stateOnly: true,
+      });
       const registry = new FakeRegistry();
-      const views = new FakeViews();
-      views.address = { workflowKey: child, kind: "run", runRef: older };
-      const instance = new FakeInstance(queueState(EXECUTION_STATES.IDLE));
-      registry.viewedInstance = instance;
-      let continued = 0;
-      instance.executeContinuationAtRun = async () => {
-        continued++;
-      };
       const service = new RunLifecycleService({
-        ...createHost(registry, views, lineages),
+        ...createHost(registry, new FakeViews(), lineages),
         getWorkspaceRoot: () => workspace,
-        buildWorkflowInstance: () => instance,
       });
 
-      await assert.rejects(
-        service.appendAndContinueAtRun(
-          { workflowKey: child, runRef: older },
-          [{ prompt: "appended" }],
-          1,
-          descriptorRevision,
-          "panel"
-        ),
-        ChildLineageBusyError
+      await service.deleteRunAtAddress(
+        { workflowKey: parent, runRef: ref },
+        () => {}
       );
 
-      const file = JSON.parse(
-        await fs.readFile(
-          WorkflowPaths.runFilePath(workspace, child, older),
-          "utf8"
-        )
-      );
-      assert.strictEqual(file.steps.length, 1, "nothing was appended");
-      assert.strictEqual(continued, 0);
+      await fs.access(WorkflowPaths.lineageDir(workspace, parent));
+      await fs.access(WorkflowPaths.lineageDir(workspace, hidden));
     } finally {
       await fs.rm(workspace, { recursive: true, force: true });
     }

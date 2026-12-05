@@ -8,7 +8,10 @@ import type {
   WorkingFile,
   WorkflowStep,
 } from "../types/CtrlYokeTypes";
-import type { ChildRunLaunchContext } from "../types/SubWorkflowTypes";
+import type {
+  ChildRunAddress,
+  ChildRunLaunchContext,
+} from "../types/SubWorkflowTypes";
 import {
   RUN_DEFINITION_CHANGE_SCOPES,
   RUN_DEFINITION_INTEGRITY,
@@ -309,7 +312,15 @@ export type LaunchContextAnchorVerdict =
  */
 export async function verifyLaunchContextAnchor(
   workingFilePath: string,
-  claimed: ChildRunLaunchContext | undefined
+  claimed: ChildRunLaunchContext | undefined,
+  options: {
+    /**
+     * A missing hash is untrusted. A joined child run has no definition of its
+     * own, so its launch record is all that chooses its settings; no released
+     * ctrlyoke writes a child anchor, and every launch records the hash.
+     */
+    readonly requireHash?: boolean;
+  } = {}
 ): Promise<LaunchContextAnchorVerdict> {
   const layout = WorkflowPaths.definitionAnchorLayout(workingFilePath);
   if (!layout) {
@@ -329,7 +340,9 @@ export async function verifyLaunchContextAnchor(
           reason: "it differs from the launch context ctrlyoke recorded",
         };
   }
-  return { trusted: true };
+  return options.requireHash
+    ? { trusted: false, reason: "the launch record is not anchored" }
+    : { trusted: true };
 }
 
 function changedFields(trusted: unknown, current: unknown): string[] {
@@ -505,6 +518,10 @@ export async function removeRunDefinitionAnchors(
       continue;
     }
     await fs.promises.rm(anchorPath, { force: true });
+    await fs.promises.rm(anchorPath.slice(0, -".json".length), {
+      recursive: true,
+      force: true,
+    });
   }
   if (
     options.includeDraft &&
@@ -590,25 +607,28 @@ async function anchorUnrecordedHistory(runsRoot: string): Promise<number> {
     const lineageDir = path.join(runsRoot, lineage.name);
     for (const entry of await readDirIfPresent(lineageDir)) {
       if (!entry.isDirectory()) continue;
+      const runDir = path.join(lineageDir, entry.name);
       const workingFilePath = path.join(
-        lineageDir,
-        entry.name,
+        runDir,
         WorkflowPaths.WORKING_FILE_NAME
       );
       const anchorPath = definitionAnchorPath(workingFilePath);
       if (
         !anchorPath ||
         fs.existsSync(anchorPath) ||
-        !fs.existsSync(workingFilePath)
-      ) {
+        !fs.existsSync(workingFilePath) ||
+        // A joined child has no definition of its own to anchor (it is the
+        // root's wrapper), and a copy beside its `run.json` is derived.
+        fs.existsSync(
+          path.join(runDir, WorkflowPaths.CHILD_RUN_STATE_FILE_NAME)
+        )
+      )
         continue;
-      }
       try {
         await anchorRunDefinitionOnDisk(workingFilePath);
         anchored += 1;
       } catch {
-        // Unreadable or written by a newer ctrlyoke: left unanchored, so it
-        // is reviewed like any other unrecorded run.
+        // Unreadable or newer files remain unanchored for review.
       }
     }
   }
@@ -953,4 +973,48 @@ async function readJsonIfPresent(filePath: string): Promise<unknown> {
     // An unparseable file has no definition to launder; the write replaces it.
     return undefined;
   }
+}
+
+/**
+ * Remove the anchors of one deleted child attempt: its own anchor and the
+ * subtree holding its descendants' (`<anchors>/<key>/<runRef>/children/...`).
+ * A sibling attempt and the parent's anchor are untouched. An attempt whose
+ * directory exists again keeps its anchors, like `removeRunDefinitionAnchors`.
+ */
+export async function removeChildRunDefinitionAnchors(
+  stateRoot: string,
+  address: ChildRunAddress
+): Promise<void> {
+  const anchorPath = definitionAnchorPath(
+    WorkflowPaths.runStatePath(stateRoot, address)
+  );
+  if (
+    !anchorPath ||
+    fs.existsSync(WorkflowPaths.runAddressDir(stateRoot, address))
+  ) {
+    return;
+  }
+  await fs.promises.rm(anchorPath, { force: true });
+  await fs.promises.rm(anchorPath.slice(0, -".json".length), {
+    recursive: true,
+    force: true,
+  });
+}
+
+/** Anchor a joined launch's identity without writing a child definition file. */
+export async function writeChildLaunchAnchor(
+  stateRoot: string,
+  address: ChildRunAddress,
+  launchContext: ChildRunLaunchContext | undefined,
+  publish: () => Promise<void>
+): Promise<void> {
+  await writeAnchoredRunDefinition(
+    WorkflowPaths.runStatePath(stateRoot, address),
+    {} as WorkingFile,
+    publish,
+    {
+      overwriteChangedDefinition: true,
+      launchContextHash: launchContextHashFor(launchContext),
+    }
+  );
 }

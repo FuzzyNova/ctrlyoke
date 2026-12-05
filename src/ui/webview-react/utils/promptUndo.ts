@@ -1457,3 +1457,61 @@ export function computePromptChangeSummary(
     blockedCount
   );
 }
+
+/**
+ * One step's entry for a workflow-level changes dialog, or undefined when the
+ * step has nothing to undo or redo. The undo record's redo instructions mark
+ * files already undone, which stop counting as undoable candidates. Shared by
+ * the displayed run's dialog and a child attempt's, so both list the same way.
+ */
+export function buildStepChangeEntry(input: {
+  target: UndoExecutionTarget;
+  label: string;
+  stepOutputs: CliOutput[];
+  snapshot: WorkspaceSnapshot | undefined;
+  undoRecord: UndoRecord | undefined;
+}): WorkflowStepEntry | undefined {
+  const { target, label, stepOutputs, snapshot, undoRecord } = input;
+  const redoInstructions =
+    undoRecord != null && undoRecord.isRedone !== true
+      ? (undoRecord.redoInstructions ?? [])
+      : [];
+  const workspaceRoot = stepOutputs.find(
+    (output) => output.workingDirectory
+  )?.workingDirectory;
+  const candidates = excludeUndoneCandidates(
+    buildUndoCandidatesForOutputs(stepOutputs, snapshot, workspaceRoot),
+    redoInstructions,
+    workspaceRoot
+  );
+  if (candidates.length === 0 && redoInstructions.length === 0) {
+    return undefined;
+  }
+  return {
+    target,
+    label,
+    undoCandidates: candidates,
+    redoInstructions,
+  };
+}
+
+/** The "View N changes" counts for a set of step entries, merged per file. */
+export function summarizeWorkflowChangeEntries(
+  entries: WorkflowStepEntry[]
+): PromptChangeSummary {
+  const files = aggregateWorkflowUndoFiles(entries);
+  const blocked = files.filter(
+    (file) => file.steps[0]?.instruction === null
+  ).length;
+  const undoable = files.filter(
+    (file) =>
+      file.direction === UNDO_REDO_DIRECTIONS.UNDO &&
+      file.steps[0]?.instruction !== null
+  ).length;
+  const undone = files.filter(
+    (file) =>
+      file.direction === UNDO_REDO_DIRECTIONS.REDO &&
+      file.steps[0]?.instruction !== null
+  ).length;
+  return createPromptChangeSummary(files.length, undoable, undone, blocked);
+}

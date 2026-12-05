@@ -1,6 +1,7 @@
 import { suite, test, setup, teardown } from "mocha";
 import * as assert from "assert";
 import * as fs from "fs/promises";
+import { stripInlineIdentities } from "../../core/InlineIdentity";
 import { WorkflowOrchestrator } from "../../core/WorkflowOrchestrator";
 import type {
   SubWorkflowStep,
@@ -116,14 +117,17 @@ suite("Inline projection: queueing a step from the editor", () => {
       );
       assert.strictEqual(after.steps!.length, 2, "the parent queue is intact");
       assert.deepStrictEqual(after.steps![0], before.steps![0]);
-      const steps = ((after.steps![1] as SubWorkflowStep).workflow as any)
-        .steps;
+      const steps = (
+        stripInlineIdentities(
+          (after.steps![1] as SubWorkflowStep).workflow
+        ) as any
+      ).steps;
       assert.strictEqual(steps.length, 3);
       assert.strictEqual(steps[2].prompt, "queued at depth one");
       assert.deepStrictEqual(steps[1], { prompt: "outer tail" });
       assert.ok(
         !JSON.stringify(steps[2]).includes("_runtime"),
-        "no runtime metadata inside an inline definition"
+        "no runtime metadata inside an inline definition but its ids"
       );
     });
 
@@ -149,7 +153,9 @@ suite("Inline projection: queueing a step from the editor", () => {
       );
 
       const after = await readWorkingFile(draftPath);
-      const outer = (after.steps![1] as SubWorkflowStep).workflow as any;
+      const outer = stripInlineIdentities(
+        (after.steps![1] as SubWorkflowStep).workflow
+      ) as any;
       assert.strictEqual(outer.steps.length, 2, "the outer level is untouched");
       assert.deepStrictEqual(
         outer.steps[1],
@@ -220,9 +226,10 @@ suite("Inline projection: queueing a step from the editor", () => {
       assert.strictEqual(after.steps!.length, 3);
       const added = after.steps![1] as SubWorkflowStep;
       assert.strictEqual(added.name, "Fresh");
-      assert.deepStrictEqual((added.workflow as any).steps, [
-        { prompt: "first step of a new workflow" },
-      ]);
+      assert.deepStrictEqual(
+        (stripInlineIdentities(added.workflow) as any).steps,
+        [{ prompt: "first step of a new workflow" }]
+      );
       const committed = messages
         .get(CLIENT)!
         .find(
@@ -263,7 +270,7 @@ suite("Inline projection: queueing a step from the editor", () => {
       assert.strictEqual(after.steps!.length, 3);
       const outer = after.steps![2] as SubWorkflowStep;
       assert.strictEqual(outer.name, "Outer new");
-      assert.deepStrictEqual(outer.workflow, {
+      assert.deepStrictEqual(stripInlineIdentities(outer.workflow), {
         steps: [
           {
             type: "workflow",
@@ -349,7 +356,7 @@ suite("Inline projection: queueing a step from the editor", () => {
       assert.strictEqual(draft.steps!.length, 1);
       const wrapper = draft.steps![0] as SubWorkflowStep;
       assert.strictEqual(wrapper.name, "Review");
-      assert.deepStrictEqual(wrapper.workflow, {
+      assert.deepStrictEqual(stripInlineIdentities(wrapper.workflow), {
         steps: [{ prompt: "queued into a new workflow" }],
       });
     });

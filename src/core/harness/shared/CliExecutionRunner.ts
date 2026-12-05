@@ -19,6 +19,7 @@ import {
   type InteractiveTerminalMode,
 } from "../../../types/DashboardConstants";
 import { HARNESS_REPORTED_ERROR } from "./interfaces/INotificationMonitor";
+import * as WorkflowPaths from "../../../utils/WorkflowPaths";
 import { ConfigurationUtils } from "../../../utils/ConfigurationUtils";
 import { getErrorMessage } from "../../../utils/ErrorUtils";
 import { Log } from "../../../utils/Log";
@@ -105,6 +106,7 @@ export interface CliExecutionRunnerDeps {
     logResponse: (response: string, statistics?: string) => void;
     onContextWindowUpdate?: (used: number, size: number) => void;
     onNotificationEvent?: (event: CtrlYokeNotificationEvent) => void;
+    onHookArtifact?: (artifact: HookArtifact) => void;
     onHeadlessPermissionWarning?: (
       toolPermissions: ResolvedProperties["toolPermissions"] | undefined,
       channelAnswersApprovalRequests: boolean,
@@ -294,7 +296,10 @@ export class CliExecutionRunner {
         runId,
         notifyDir,
         onEvent: this.deps.hostCallbacks.onNotificationEvent,
-        onArtifact: (artifact) => this.onTurnStartArtifact(artifact),
+        onArtifact: (artifact) => {
+          this.onTurnStartArtifact(artifact);
+          this.deps.hostCallbacks.onHookArtifact?.(artifact);
+        },
       });
       hookMonitor.start();
     }
@@ -498,6 +503,7 @@ export class CliExecutionRunner {
             notifyDir,
             onEvent: (event) =>
               this.deps.hostCallbacks.onNotificationEvent!(event),
+            onArtifact: this.deps.hostCallbacks.onHookArtifact,
           })
         : null;
     hookMonitor?.start();
@@ -737,7 +743,9 @@ export class CliExecutionRunner {
     };
     const workingFilePath = session.workflowContext?.workingFilePath;
     if (workingFilePath) {
-      env[CTRLYOKE_ENV_VARS.WORKING_FILE] = workingFilePath.replace(/\\/g, "/");
+      env[CTRLYOKE_ENV_VARS.WORKING_FILE] = WorkflowPaths.agentWorkingFilePath(
+        workingFilePath
+      ).replace(/\\/g, "/");
     }
     if (ConfigurationUtils.isDiagnosticLogsEnabled()) {
       env.CTRLYOKE_DIAGNOSTIC_LOGS = "true";
@@ -844,6 +852,9 @@ export class CliExecutionRunner {
       { hooksDisabled: ctx?.resolvedProperties?.hooks === null }
     );
     const emittedEvents = new Set(notificationPlan.emitRawEvents);
+    // Busy events reach the hook-artifact stream (attention); whether they
+    // also notify is decided by the user's settings in buildHookNotificationEvent.
+    for (const event of notificationPlan.busyEvents) emittedEvents.add(event);
     const turnStartEvent =
       this.deps.provider.notificationMonitor?.getTurnStartHookEvent?.();
     if (turnStartEvent && ctx?.resolvedProperties?.hooks !== null) {
@@ -944,7 +955,10 @@ export class CliExecutionRunner {
             runId,
             notifyDir,
             onEvent: this.deps.hostCallbacks.onNotificationEvent,
-            onArtifact: (artifact) => this.onTurnStartArtifact(artifact),
+            onArtifact: (artifact) => {
+              this.onTurnStartArtifact(artifact);
+              this.deps.hostCallbacks.onHookArtifact?.(artifact);
+            },
           })
         : null;
       const turnStartWatchdog = this.createTurnStartWatchdog(

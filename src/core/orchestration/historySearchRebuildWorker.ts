@@ -1,3 +1,4 @@
+import type { ChildRunPath } from "../../types/SubWorkflowTypes";
 import * as crypto from "crypto";
 import * as fs from "fs";
 import * as path from "path";
@@ -99,6 +100,7 @@ interface WorkflowMetadata {
 }
 
 export interface WorkflowRunSource {
+  childPath?: ChildRunPath;
   workflowKey: WorkflowKey;
   runRef: RunRef;
   manifestPath: string;
@@ -506,7 +508,8 @@ export async function runHistorySearchRebuild(
             source.manifestPath,
             metadata,
             source.workflowKey,
-            source.runRef
+            source.runRef,
+            source.childPath
           );
         await writeDocumentsShard(
           getDocumentsShardPath(rebuildDir, source.manifestPath),
@@ -628,7 +631,8 @@ async function runIncrementalHistorySearchRebuild(
         source.manifestPath,
         metadata,
         source.workflowKey,
-        source.runRef
+        source.runRef,
+        source.childPath
       );
     await writeDocumentsShardAtomically(shardPath, documents);
     documentCount += documents.length;
@@ -729,6 +733,23 @@ export async function listRunSources(
           run.runRef
         ),
       });
+      const runDir = WorkflowPaths.runDir(
+        workspaceFolderPath,
+        workflowKey,
+        run.runRef
+      );
+      for await (const child of WorkflowPaths.listChildRunDirs(runDir)) {
+        sources.push({
+          workflowKey,
+          runRef: run.runRef,
+          childPath: child.path,
+          manifestPath: path.join(
+            child.dir,
+            TimelineRecorder.MANIFEST_FILE_NAME
+          ),
+          eventsPath: path.join(child.dir, TimelineRecorder.EVENTS_FILE_NAME),
+        });
+      }
     }
   }
 
@@ -899,12 +920,14 @@ async function buildRunDocuments(
   events: AsyncIterable<WorkflowTimelineEvent>,
   metadata: WorkflowMetadata,
   workflowKey: WorkflowKey,
-  runRef: RunRef
+  runRef: RunRef,
+  childPath?: ChildRunPath
 ): Promise<HistorySearchDocument[]> {
   return runDocumentBuilder.buildRunDocuments(events, {
     manifest,
     workflowKey,
     runRef,
+    ...(childPath ? { childPath } : {}),
     workflowName: metadata.workflowName,
   });
 }
@@ -914,7 +937,8 @@ async function buildRunDocumentsForSource(
   manifestPath: string,
   metadata: WorkflowMetadata,
   workflowKey: WorkflowKey,
-  runRef: RunRef
+  runRef: RunRef,
+  childPath?: ChildRunPath
 ): Promise<{
   documents: HistorySearchDocument[];
   overCapCandidateCount: number;
@@ -927,7 +951,8 @@ async function buildRunDocumentsForSource(
     }),
     metadata,
     workflowKey,
-    runRef
+    runRef,
+    childPath
   );
   return { documents, overCapCandidateCount };
 }

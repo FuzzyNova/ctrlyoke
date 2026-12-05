@@ -193,4 +193,56 @@ describe("WorkspaceSnapshotContentClient", () => {
     ).resolves.toEqual({});
     expect(sent).toHaveLength(1);
   });
+
+  it("keys the cache by the child attempt, so a child never reads the root's or a sibling's content", async () => {
+    const sent: any[] = [];
+    const client = new WorkspaceSnapshotContentClient(
+      (message) => sent.push(message),
+      () => `request-${sent.length + 1}`
+    );
+    const root = {
+      workflowKey: "workflow-a" as WorkflowKey,
+      runRef: "run-2026-01-01T00-00-00-000Z" as RunRef,
+    };
+    const child = (attempt: number) => ({
+      ...root,
+      child: [{ segment: "abcdef012345", attempt }] as const,
+    });
+    const target = { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 } as const;
+    const answer = (index: number, beforeContent: string) =>
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          data: {
+            type: MESSAGE_TYPES.WORKSPACE_SNAPSHOT_CONTENT,
+            requestId: sent[index].requestId,
+            beforeContent,
+          },
+        })
+      );
+
+    const rootRead = client.request(root, target, "src/file.ts");
+    answer(0, "root");
+    await expect(rootRead).resolves.toEqual({ beforeContent: "root" });
+
+    const firstAttempt = client.request(child(1), target, "src/file.ts");
+    expect(sent).toHaveLength(2);
+    expect(sent[1].address).toEqual(child(1));
+    answer(1, "attempt one");
+    await expect(firstAttempt).resolves.toEqual({
+      beforeContent: "attempt one",
+    });
+
+    const secondAttempt = client.request(child(2), target, "src/file.ts");
+    expect(sent).toHaveLength(3);
+    answer(2, "attempt two");
+    await expect(secondAttempt).resolves.toEqual({
+      beforeContent: "attempt two",
+    });
+
+    // Each is now cached under its own key.
+    await expect(
+      client.request(child(1), target, "src/file.ts")
+    ).resolves.toEqual({ beforeContent: "attempt one" });
+    expect(sent).toHaveLength(3);
+  });
 });

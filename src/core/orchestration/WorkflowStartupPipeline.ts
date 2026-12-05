@@ -1,4 +1,7 @@
 import * as path from "path";
+import { queueRunAddress } from "../../utils/WorkflowPaths";
+import { ChildRunDirectActionError } from "./ChildRunDirectAction";
+import type { RunAddress } from "../../types/SubWorkflowTypes";
 import { HarnessIntegration, HarnessStatus } from "../HarnessIntegration";
 import type { WorkflowExecutionContext } from "../WorkflowExecutor";
 import { isExecutionStep, isPromptStep } from "../../types/CtrlYokeTypes";
@@ -19,6 +22,7 @@ import type {
 import type { IDashboardSink } from "../../types/IDashboardSink";
 import {
   COMPATIBILITY_DIAGNOSTIC_SEVERITIES,
+  RUN_CONTINUATION_ACTIONS,
   CONTEXT_RESOLUTION_FAILURE_MODES,
   EXECUTION_STATES,
   FINAL_STEP_PHASES,
@@ -108,6 +112,8 @@ export type WorkflowStartupQueuePort = Pick<
   | "restart"
   | "restoreCompletedOrSkippedSteps"
   | "promoteToNewRun"
+  | "promoteChildRun"
+  | "getPendingChildRunLaunch"
   | "updateWorktreeNotice"
   | "finalizeFailedInFlightPrompt"
   | "commitRuntimeTransition"
@@ -178,8 +184,6 @@ export interface WorkflowStartupExecutionPort {
     missingDirectories: readonly string[]
   ) => string;
   readonly getDefinitionRevisionContext: () => DefinitionRevisionContext;
-  readonly getParentRun?: () =>
-    import("../../types/SubWorkflowTypes").SubWorkflowParentLink | undefined;
   readonly getLaunchContext?: () =>
     import("../../types/SubWorkflowTypes").ChildRunLaunchContext | undefined;
   /**
@@ -307,7 +311,7 @@ export interface WorkflowContinuationClassification {
 /** Owns the ordered preflight and startup phases for one execution call. */
 export class WorkflowStartupPipeline {
   private historyFilePath: string;
-  private promotedRunRef: RunRef | undefined;
+  private promotedRunAddress: RunAddress | undefined;
   private worktreeNotice: string | undefined;
   private missingSecretNames: string[] = [];
   private compatibilityDiagnostics: CompatibilityDiagnostic[] = [];
@@ -361,7 +365,7 @@ export class WorkflowStartupPipeline {
     }
 
     this.historyFilePath = preinitializedHistoryFilePath;
-    this.promotedRunRef = undefined;
+    this.promotedRunAddress = undefined;
     this.worktreeNotice = undefined;
     this.missingSecretNames = [];
     this.compatibilityDiagnostics = [];
@@ -389,6 +393,19 @@ export class WorkflowStartupPipeline {
       this.port.status.resetDedupeState(
         missingAssetDedupeKey ? [missingAssetDedupeKey] : []
       );
+    }
+
+    if (
+      this.port.queue.getState().childRun &&
+      !continueFromCurrent &&
+      !classification.isAppendContinuation &&
+      !classification.isIdleContinuation &&
+      !prePromotedFreshStart
+    ) {
+      // A published child run is re-run only by its parent step, which
+      // publishes a new attempt beside it; restarting it in place would
+      // overwrite the attempt its parent recorded.
+      throw new ChildRunDirectActionError(RUN_CONTINUATION_ACTIONS.RERUN);
     }
 
     try {
@@ -665,7 +682,7 @@ export class WorkflowStartupPipeline {
       !isAppendContinuation &&
       prevExecutionState === EXECUTION_STATES.IDLE &&
       prevQueueState.currentIndex > 0 &&
-      prevQueueState.runRef !== undefined;
+      queueRunAddress(prevQueueState) !== undefined;
 
     Log.debug(
       `[executeLoadedPromptFile] continueFromCurrent=${continueFromCurrent}, ` +
@@ -890,63 +907,54 @@ export class WorkflowStartupPipeline {
       );
     }
 
-    const currentQueueState = this.port.queue.getState();
-    const totalSteps = currentQueueState.steps.length;
-    const currentStep = currentQueueState.steps[currentQueueState.currentIndex];
-    const executionMode = currentStep
-      ? this.resolveAnnouncedExecutionMode(currentStep)
-      : undefined;
+    let currentQueueState = this.port.queue.getState();
     let workingFilePath = currentQueueState.workingFilePath ?? "";
     const workflowKey = currentQueueState.workflowKey;
-
-    if (
+    // A child run has no lineage of its own (Q1): it is addressed by its
+    // path under the root run.
+    const runAddress = queueRunAddress(currentQueueState);
+    const hasIdentity = workflowKey !== undefined || runAddress !== undefined;
+    const freshStart =
       !continueFromCurrent &&
       !classification.isAppendContinuation &&
       !classification.isIdleContinuation &&
-      !prePromotedFreshStart &&
-      workflowKey
-    ) {
+      !prePromotedFreshStart;
+
+    if (freshStart && this.port.queue.getPendingChildRunLaunch()) {
+      workingFilePath = await this.promoteFreshChildRun();
+    } else if (freshStart && workflowKey) {
       workingFilePath = await this.promoteFreshRun(
         workflowKey,
         workingFilePath
       );
-    } else if (classification.isAppendContinuation && workflowKey) {
-      const runRef = currentQueueState.runRef;
-      if (!runRef) {
+    } else if (classification.isAppendContinuation && hasIdentity) {
+      if (!runAddress) {
         throw new Error(
           "Append continuation requires an explicit promoted run"
         );
       }
-      this.historyFilePath = this.port.history.getHistoryFilePath(
-        workflowKey,
-        runRef
-      );
+      this.historyFilePath = this.port.history.getHistoryFilePath(runAddress);
       Log.debug(
         `[WorkflowInstance] [APPEND-DEBUG] Reusing explicit history file for append continuation: ${this.historyFilePath}`
       );
       await this.cacheHistoricalStepOutputs(
         classification.prevSettledStepCount
       );
-    } else if (continueFromCurrent && workflowKey) {
-      const runRef = currentQueueState.runRef;
-      if (!runRef) {
+    } else if (continueFromCurrent && hasIdentity) {
+      if (!runAddress) {
         throw new Error("Continuation requires an explicit promoted run");
       }
       this.historyFilePath =
         this.historyFilePath ||
-        this.port.history.getHistoryFilePath(workflowKey, runRef);
+        this.port.history.getHistoryFilePath(runAddress);
       Log.debug(
         `[WorkflowInstance] [APPEND-DEBUG] Manual resume: Reusing existing history file: ${this.historyFilePath}`
       );
-    } else if (classification.isIdleContinuation && workflowKey) {
-      const runRef = currentQueueState.runRef;
-      if (!runRef) {
+    } else if (classification.isIdleContinuation && hasIdentity) {
+      if (!runAddress) {
         throw new Error("Idle continuation requires an explicit promoted run");
       }
-      this.historyFilePath = this.port.history.getHistoryFilePath(
-        workflowKey,
-        runRef
-      );
+      this.historyFilePath = this.port.history.getHistoryFilePath(runAddress);
       Log.debug(
         `[WorkflowInstance] [APPEND-DEBUG] Idle continuation (stop+skip): Reusing existing history file: ${this.historyFilePath}`
       );
@@ -966,6 +974,13 @@ export class WorkflowStartupPipeline {
       }
     }
 
+    // Publication may adopt a newer joined definition from the root wrapper.
+    currentQueueState = this.port.queue.getState();
+    const totalSteps = currentQueueState.steps.length;
+    const currentStep = currentQueueState.steps[currentQueueState.currentIndex];
+    const executionMode = currentStep
+      ? this.resolveAnnouncedExecutionMode(currentStep)
+      : undefined;
     return {
       currentQueueState,
       totalSteps,
@@ -1390,6 +1405,29 @@ export class WorkflowStartupPipeline {
     );
   }
 
+  /**
+   * Publish a loaded child run launch as the next attempt under its parent
+   * run. Its timeline is written in the staging directory before the publish,
+   * so there is nothing to initialize here, and no lineage to prune.
+   */
+  private async promoteFreshChildRun(): Promise<string> {
+    const runWorkspaceRoot =
+      this.port.workspaceFolderPath ?? requireWorkspaceRoot(this.port.platform);
+    const promoted = await this.port.queue.promoteChildRun(
+      runWorkspaceRoot,
+      Date.now(),
+      this.port.execution.getLaunchContext?.()
+    );
+    this.promotedRunAddress = promoted.address;
+    this.port.execution.syncCurrentPromptFileFromQueue(
+      promoted.workingFilePath
+    );
+    this.historyFilePath = this.port.history.getHistoryFilePath(
+      promoted.address
+    );
+    return promoted.workingFilePath;
+  }
+
   private async promoteFreshRun(
     workflowKey: WorkflowKey,
     workingFilePath: string
@@ -1400,13 +1438,12 @@ export class WorkflowStartupPipeline {
     const promoted = await this.port.queue.promoteToNewRun(
       runWorkspaceRoot,
       startedAt,
-      this.port.execution.getParentRun?.(),
       this.port.execution.getLaunchContext?.(),
       this.port.execution.takeReservedRunRef?.()
     );
     if (!promoted) return workingFilePath;
 
-    this.promotedRunRef = promoted.runRef;
+    this.promotedRunAddress = { workflowKey, runRef: promoted.runRef };
     this.port.execution.syncCurrentPromptFileFromQueue(
       promoted.workingFilePath
     );
@@ -1419,7 +1456,6 @@ export class WorkflowStartupPipeline {
       startedAt,
       [],
       this.port.execution.getDefinitionRevisionContext().definition,
-      this.port.execution.getParentRun?.(),
       this.port.execution.getLaunchContext?.()
     );
     if (!historyInit.filePath) {
@@ -1575,14 +1611,10 @@ export class WorkflowStartupPipeline {
   }
 
   public async finalizePromotedRunAfterEarlyFailure(): Promise<string> {
-    const failedRunKey = this.port.queue.getState().workflowKey;
     const runToFinalize =
       this.historyFilePath ||
-      (this.promotedRunRef && failedRunKey
-        ? this.port.history.getHistoryFilePath(
-            failedRunKey,
-            this.promotedRunRef
-          )
+      (this.promotedRunAddress
+        ? this.port.history.getHistoryFilePath(this.promotedRunAddress)
         : "");
     if (!runToFinalize) return "";
     await this.port.history

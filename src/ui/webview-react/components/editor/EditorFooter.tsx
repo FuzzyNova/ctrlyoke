@@ -48,6 +48,10 @@ interface EditorFooterProps {
   runButtonTooltip: string;
   queueButtonTooltip: string;
   onRun: () => void;
+  /** Why Run is off while Queue stays open (a joined child's root is executing); unset when Run is allowed. */
+  runBlockedReason?: string;
+  /** A joined child's run-mode frame: Run appends and continues the child, with no Run menu. */
+  isRunModeFrame?: boolean;
   onRunInParallel: () => void;
   onRunInNewWorkflow: () => void;
   onSendSteerMessage: (sessionId: string) => void;
@@ -100,6 +104,8 @@ export const EditorFooter: React.FC<EditorFooterProps> = ({
   runButtonTooltip,
   queueButtonTooltip,
   onRun,
+  runBlockedReason,
+  isRunModeFrame = false,
   onRunInParallel,
   onRunInNewWorkflow,
   onSendSteerMessage,
@@ -119,9 +125,13 @@ export const EditorFooter: React.FC<EditorFooterProps> = ({
   drawerHarnessId,
   drawerTabOverrides,
 }) => {
-  // A projection serves EXECUTE_PROMPT's queue action only (it appends a step to
-  // the inline workflow); the host refuses Run, so Run and its menu are hidden.
-  const isInlineProjection = useIsViewingInlineProjection();
+  // A definition projection serves EXECUTE_PROMPT's queue action only (it
+  // appends a step to the inline workflow); the host refuses Run, so Run and
+  // its menu are hidden. A joined child's run-mode frame also serves Run
+  // (append and continue the child), without the menu: steering, parallel and
+  // new-workflow runs all act on the bound parent.
+  const viewingInlineProjection = useIsViewingInlineProjection();
+  const isInlineProjection = viewingInlineProjection;
   const [footerRef, isMediumWidth] = useElementNarrow(768);
   const [footerRefSmall, isSmallWidth] = useElementNarrow(400);
   // Must be a stable identity: an inline arrow here is a new function every
@@ -356,7 +366,33 @@ export const EditorFooter: React.FC<EditorFooterProps> = ({
               {!isMediumWidth && <span className="btn-text">Queue</span>}
             </button>
 
-            {!isInlineProjection && (
+            {isRunModeFrame && (
+              // No Run menu: steering, parallel and new-workflow runs all act
+              // on the bound parent, so a child's frame offers the one action.
+              <button
+                className="btn-editor-run border border-btn-border px-3 py-1 text-xs rounded-sm flex items-center gap-1 bg-btn-bg text-btn-fg hover:bg-btn-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                onClick={onRun}
+                disabled={
+                  isExternallyManaged ||
+                  isBulkMode ||
+                  !hasContent ||
+                  runBlockedReason !== undefined
+                }
+                aria-label="Run"
+                title={
+                  isExternallyManaged
+                    ? (externalReadOnlyLabel ?? "Read-only — external run")
+                    : (runBlockedReason ?? runButtonTooltip)
+                }
+              >
+                <Icon name="send" />
+                {!isMediumWidth && (
+                  <span className="btn-text">{runButtonText}</span>
+                )}
+              </button>
+            )}
+
+            {!isInlineProjection && !isRunModeFrame && (
               <SplitButton
                 mainLabel={
                   <>

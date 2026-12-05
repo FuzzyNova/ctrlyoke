@@ -21,11 +21,17 @@ import type {
   WorkflowListSection,
 } from "@root/types/DashboardConstants";
 import {
+  INLINE_FRAME_MODES,
   PICKER_SHORTCUT_BINDINGS,
   SETTING_SCOPES,
   TEMPLATE_VARIABLE_DEFAULT_SOURCES,
 } from "@root/types/DashboardConstants";
-import type { OutputExecutionTarget } from "@root/types/OutputHistoryTypes";
+import type {
+  OutputExecutionTarget,
+  WorkflowOutputHistory,
+} from "@root/types/OutputHistoryTypes";
+import type { ChildRunAddress } from "@root/types/SubWorkflowTypes";
+import { childPathKey } from "@root/utils/ChildRunSelector";
 import type {
   HistorySearchCountState,
   HistorySearchIndexState,
@@ -50,8 +56,10 @@ import type {
   InlineProjectionCommitFailedMessage,
   InlineProjectionReadOnlyState,
   InlineProjectionViewFrame,
-  RecentWorkflowParentLink,
   TemplateCatalogItem,
+  ChildRunRowData,
+  StepChildRunEntry,
+  RunViewLoadedMessage,
 } from "@root/types/WebviewMessageTypes";
 import type { SaveWorkflowBundlePreview } from "../types/messages";
 import type { RunImportPreview } from "@root/types/RunImportPreviewTypes";
@@ -59,8 +67,14 @@ import type { WorkspaceEntrySort } from "@root/types/HostedWorkspaceViewerTypes"
 import { DEFAULT_WORKSPACE_ENTRY_SORT } from "@root/types/HostedWorkspaceViewerTypes";
 import {
   areWorkflowAddressesEqual,
+  isRunShown,
+  topInlineFrameMode,
   workflowViewAddressKey,
 } from "@utils/viewAddress";
+import {
+  isChildRunChangesKeyUnder,
+  rootRunOfViewAddress,
+} from "@utils/childRunChangesKey";
 import { isWorkflowRunning } from "@utils/status";
 import {
   DEFAULT_DESKTOP_SIZES,
@@ -108,6 +122,17 @@ export interface RunViewLoadRollback {
   } | null;
   isViewingHistory: boolean;
   viewedLineageIsSystemGenerated: boolean;
+  /**
+   * Per-shown-run data `requestRunViewLoad` drops when the address changes (it
+   * belongs to the run being left), so a rollback that restores the address
+   * restores these with it.
+   */
+  childRunRows: ChildRunRowData[];
+  resolvedWorkflowSources: NonNullable<
+    RunViewLoadedMessage["resolvedWorkflowSources"]
+  >;
+  shownRunSummary: RunSummary | null;
+  shownRunBoundLive: boolean;
 }
 
 export interface ToastItem {
@@ -195,11 +220,37 @@ function reconcileObservedRunning(
  * `markInlineFramesCommitted` rekeys a frame whose pending address became real.
  */
 export function inlineFrameEpochKey(
-  frame: Pick<InlineProjectionViewFrame, "depth" | "address">
+  frame: Pick<InlineProjectionViewFrame, "depth" | "address" | "mode">
 ): string {
+  // A frame that moves from its definition to its run (the step launched) is a
+  // new epoch: the run's content replaces the projection's.
+  const mode = frame.mode === INLINE_FRAME_MODES.RUN ? ":run" : "";
   return frame.address
-    ? workflowViewAddressKey(frame.address)
+    ? `${workflowViewAddressKey(frame.address)}${mode}`
     : `inline-unaddressed:${frame.depth}`;
+}
+
+/**
+ * What leaving a view does to the child changes state. The dialog and the
+ * loaded histories belong to the run tree on screen: another address closes
+ * the dialog, and histories of other trees are dropped.
+ */
+function childChangesPatchForAddress(
+  state: Pick<UiState, "displayedViewAddress" | "childChangeHistories">,
+  next: WorkflowViewAddress | null
+): Pick<UiState, "childChangesDialog" | "childChangeHistories"> | undefined {
+  if (areWorkflowAddressesEqual(state.displayedViewAddress, next)) {
+    return undefined;
+  }
+  const root = rootRunOfViewAddress(next);
+  return {
+    childChangesDialog: null,
+    childChangeHistories: Object.fromEntries(
+      Object.entries(state.childChangeHistories).filter(
+        ([key]) => root !== undefined && isChildRunChangesKeyUnder(key, root)
+      )
+    ),
+  };
 }
 
 function mergeDescriptorRevision(
@@ -371,8 +422,6 @@ export interface RecentWorkflow {
   scheduleNextRunAt?: number;
   scheduleLastMissedAt?: number;
   scheduleOnOtherHost?: boolean;
-  /** Set on a child lineage whose parent exists; the dropdown nests it there. */
-  parentLineage?: RecentWorkflowParentLink;
 }
 
 /** Panel size snapshot for the desktop layout (steps/settings/editor in px; output as %). */
@@ -687,6 +736,19 @@ interface UiState {
   /** The displayed lineage's runs, newest first. Stable identities only — run
    * navigation addresses runs by `runRef`, never by position in this array. */
   runSummaries: RunSummary[];
+  /** The child run a run-mode inline frame shows, as the host summarized it; null otherwise. */
+  shownRunSummary: RunSummary | null;
+  /**
+   * Child attempt rows of the run on screen, as the host summarized them. Replaced by
+   * every `RUN_VIEW_LOADED` (so a switch clears them) and refreshed by
+   * `CHILD_RUN_ROWS_UPDATED` while that same run stays shown.
+   */
+  childRunRows: ChildRunRowData[];
+  resolvedWorkflowSources: NonNullable<
+    RunViewLoadedMessage["resolvedWorkflowSources"]
+  >;
+  /** The run-mode frame's child run is the live instance this client is bound to (its snapshot carried live state). */
+  shownRunBoundLive: boolean;
   /**
    * Mirrors `WorkflowLineageDescriptor.isSystemGenerated` for the lineage
    * currently displayed (e.g. commit message generation) — set on every
@@ -769,14 +831,6 @@ interface UiState {
    * on a half-applied one, so the give-up path restores this verbatim.
    */
   runViewLoadRollback: RunViewLoadRollback | null;
-  /**
-   * Runs the host reported deleted when this client tried to open them
-   * (`RUN_UNAVAILABLE`), keyed by `workflowViewAddressKey`. Links into them,
-   * such as "Open run →", stop offering navigation. Learned from a failed
-   * navigation rather than checked per render; cleared by a trash restore.
-   * Not persisted.
-   */
-  unavailableRunKeys: Readonly<Record<string, true>>;
   executionRunRef: string | null;
   /** Optimistic revisions paired with the current addressed definition snapshot. */
   displayedDefinitionRevision: number | null;
@@ -805,8 +859,32 @@ interface UiState {
    * uncommitted chain cannot survive a reload.
    */
   inlineFrames: InlineProjectionViewFrame[];
+  /**
+   * Child attempts' redacted histories, loaded for their "View N changes"
+   * dialog and keyed by `childRunChangesKey`. Not persisted; the newest few
+   * are kept (`CHILD_CHANGE_HISTORY_LIMIT`).
+   */
+  childChangeHistories: Record<string, WorkflowOutputHistory>;
+  /** The child attempt whose changes dialog is open or loading; null when none. */
+  childChangesDialog: {
+    run: ChildRunAddress;
+    requestId: string;
+    /** The attempt's workflow name, for the dialog subtitle. */
+    name: string;
+  } | null;
+  /**
+   * The open "Runs of this step" menu's list: the request it waits on and,
+   * once the host answered, its entries. One menu is open at a time. Not
+   * persisted; cleared when the menu closes.
+   */
+  stepChildRuns: {
+    requestId: string;
+    entries: StepChildRunEntry[] | null;
+  } | null;
   /** The draft or run the stack hangs from; null under an unaddressed new workflow. */
   inlineProjectionBase: WorkflowLineageViewAddress | null;
+  /** The breadcrumb's root crumb text, as the host built it; null while it sent none. */
+  inlineBaseLabel: string | null;
   /** Why the innermost frame cannot be edited, while its level-1 step has started. */
   inlineProjectionReadOnly: InlineProjectionReadOnlyState | null;
   /** Why the host last closed frames on its own (re-resolution), until the next view. */
@@ -1350,10 +1428,25 @@ interface UiActions {
   setDefinitionChangedOutside: (
     value: UiState["definitionChangedOutside"]
   ) => void;
+  setChildChangeHistory: (key: string, history: WorkflowOutputHistory) => void;
+  openChildChangesDialog: (
+    run: ChildRunAddress,
+    requestId: string,
+    name: string
+  ) => void;
+  closeChildChangesDialog: () => void;
+  /** Start waiting for a step's child-run list (replaces any earlier one). */
+  beginStepChildRuns: (requestId: string) => void;
+  /** Apply the host's list when it answers the request still being waited on. */
+  setStepChildRuns: (requestId: string, entries: StepChildRunEntry[]) => void;
+  /** Drop a deleted attempt from the open list. */
+  removeStepChildRun: (run: ChildRunAddress) => void;
+  clearStepChildRuns: () => void;
   /** Adopt a published inline-projection stack with at least one frame. */
   setInlineProjectionView: (view: {
     frames: InlineProjectionViewFrame[];
     base: WorkflowLineageViewAddress | null;
+    baseLabel?: string | null;
     readOnly: InlineProjectionReadOnlyState | null;
     notice: string | null;
     epochKey: string;
@@ -1387,10 +1480,6 @@ interface UiActions {
    * actually showing rather than on a header/content mismatch.
    */
   rollbackRunViewLoad: () => void;
-  /** Records that the host reported this run deleted (see `unavailableRunKeys`). */
-  markRunUnavailable: (address: WorkflowViewAddress) => void;
-  /** Forgets every deleted-run mark, e.g. after Recently deleted restored history. */
-  clearUnavailableRuns: () => void;
 
   // Dropdown hide feature
   hideDropdownOption: (namespace: string, value: string) => void;
@@ -1565,6 +1654,10 @@ const initialState: UiState = {
   terminalRailSizePx: 140,
   isViewingHistory: false,
   runSummaries: [],
+  shownRunSummary: null,
+  childRunRows: [],
+  resolvedWorkflowSources: {},
+  shownRunBoundLive: false,
   viewedLineageIsSystemGenerated: false,
   displayedViewAddress: null,
   displayedRunDirectory: null,
@@ -1576,14 +1669,17 @@ const initialState: UiState = {
   pendingRunViewSwitch: null,
   runViewLoadRetrying: false,
   runViewLoadRollback: null,
-  unavailableRunKeys: {},
   executionRunRef: null,
   displayedDefinitionRevision: null,
   displayedDescriptorRevision: null,
   pendingRewind: null,
   definitionChangedOutside: null,
   inlineFrames: [],
+  childChangeHistories: {},
+  childChangesDialog: null,
+  stepChildRuns: null,
   inlineProjectionBase: null,
+  inlineBaseLabel: null,
   inlineProjectionReadOnly: null,
   inlineProjectionNotice: null,
   inlineCommitFailure: null,
@@ -1665,6 +1761,9 @@ const persistedFields = [
   "fileBrowserLastDirectory",
   "workspaceEntrySort",
 ] as const;
+
+/** How many child attempts' histories the store keeps for their changes dialogs. */
+const CHILD_CHANGE_HISTORY_LIMIT = 8;
 
 export const useUiStore = create<UiState & UiActions>()(
   persist(
@@ -2595,6 +2694,7 @@ export const useUiStore = create<UiState & UiActions>()(
         isSystemGenerated
       ) =>
         set((state) => ({
+          ...childChangesPatchForAddress(state, address),
           displayedViewAddress: address,
           displayedRunDirectory: runDirectory ?? null,
           executionRunRef: executionRunRef ?? null,
@@ -2606,7 +2706,7 @@ export const useUiStore = create<UiState & UiActions>()(
           ),
           pendingRewind: pendingRewind ?? null,
           runSummaries: summaries,
-          isViewingHistory: address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+          isViewingHistory: isRunShown(address, topInlineFrameMode(state)),
           viewedLineageIsSystemGenerated: isSystemGenerated ?? false,
         })),
 
@@ -2629,6 +2729,7 @@ export const useUiStore = create<UiState & UiActions>()(
             address
           );
           return {
+            ...childChangesPatchForAddress(state, address),
             displayedViewAddress: address,
             displayedRunDirectory: runDirectory ?? null,
             displayedDefinitionRevision: definitionRevision,
@@ -2752,10 +2853,60 @@ export const useUiStore = create<UiState & UiActions>()(
       setDefinitionChangedOutside: (value) =>
         set({ definitionChangedOutside: value }),
 
-      setInlineProjectionView: ({ frames, base, readOnly, notice, epochKey }) =>
+      setChildChangeHistory: (key, history) =>
+        set((state) => {
+          const { [key]: _replaced, ...rest } = state.childChangeHistories;
+          const keys = Object.keys(rest).slice(
+            -(CHILD_CHANGE_HISTORY_LIMIT - 1)
+          );
+          return {
+            childChangeHistories: {
+              ...Object.fromEntries(keys.map((k) => [k, rest[k]])),
+              [key]: history,
+            },
+          };
+        }),
+      openChildChangesDialog: (run, requestId, name) =>
+        set({ childChangesDialog: { run, requestId, name } }),
+      closeChildChangesDialog: () => set({ childChangesDialog: null }),
+      beginStepChildRuns: (requestId) =>
+        set({ stepChildRuns: { requestId, entries: null } }),
+      setStepChildRuns: (requestId, entries) =>
+        set((state) =>
+          state.stepChildRuns?.requestId === requestId
+            ? { stepChildRuns: { requestId, entries } }
+            : {}
+        ),
+      removeStepChildRun: (run) =>
+        set((state) => {
+          const current = state.stepChildRuns;
+          if (!current?.entries) return {};
+          const key = childPathKey(run.child);
+          return {
+            stepChildRuns: {
+              ...current,
+              entries: current.entries.filter(
+                (entry) =>
+                  entry.runRef !== run.runRef ||
+                  childPathKey(entry.child) !== key
+              ),
+            },
+          };
+        }),
+      clearStepChildRuns: () => set({ stepChildRuns: null }),
+
+      setInlineProjectionView: ({
+        frames,
+        base,
+        baseLabel,
+        readOnly,
+        notice,
+        epochKey,
+      }) =>
         set({
           inlineFrames: frames,
           inlineProjectionBase: base,
+          inlineBaseLabel: baseLabel ?? null,
           inlineProjectionReadOnly: readOnly,
           inlineProjectionNotice: notice,
           inlineEpochKey: epochKey,
@@ -2794,6 +2945,7 @@ export const useUiStore = create<UiState & UiActions>()(
         set({
           inlineFrames: [],
           inlineProjectionBase: null,
+          inlineBaseLabel: null,
           inlineProjectionReadOnly: null,
           inlineProjectionNotice: notice,
           inlineCommitFailure: null,
@@ -2829,7 +2981,19 @@ export const useUiStore = create<UiState & UiActions>()(
           isViewingHistory: previous.isViewingHistory,
           viewedLineageIsSystemGenerated:
             previous.viewedLineageIsSystemGenerated,
+          childRunRows: previous.childRunRows,
+          resolvedWorkflowSources: previous.resolvedWorkflowSources,
+          shownRunSummary: previous.shownRunSummary,
+          shownRunBoundLive: previous.shownRunBoundLive,
         };
+        // Child rows and the shown child summary describe the run on screen and
+        // are matched to steps by stepId, so they must not outlive the address
+        // they were read for: until the new snapshot arrives they would attach
+        // to the new run's steps.
+        const addressChanged = !areWorkflowAddressesEqual(
+          previous.displayedViewAddress,
+          address
+        );
         get().setDisplayedRunView(
           address,
           sameLineage ? summaries : [],
@@ -2841,6 +3005,14 @@ export const useUiStore = create<UiState & UiActions>()(
           pendingRunViewAddress: address,
           runViewLoadRetrying: false,
           runViewLoadRollback: rollback,
+          ...(addressChanged
+            ? {
+                childRunRows: [],
+                resolvedWorkflowSources: {},
+                shownRunSummary: null,
+                shownRunBoundLive: false,
+              }
+            : {}),
           // A cross-lineage request is a workflow switch: until its snapshot
           // arrives the panels still render the previous workflow, so record
           // the target for instant header feedback and the switch overlay.
@@ -2876,6 +3048,10 @@ export const useUiStore = create<UiState & UiActions>()(
           };
           if (!rollback) return retired;
           return {
+            ...childChangesPatchForAddress(
+              state,
+              rollback.displayedViewAddress
+            ),
             ...rollback,
             ...retired,
             // Restored verbatim, including the descriptor revision: while a
@@ -2893,26 +3069,6 @@ export const useUiStore = create<UiState & UiActions>()(
             appliedDefinitionRevision: null,
           };
         }),
-
-      markRunUnavailable: (address) =>
-        set((state) => {
-          const key = workflowViewAddressKey(address);
-          return state.unavailableRunKeys[key]
-            ? state
-            : {
-                unavailableRunKeys: {
-                  ...state.unavailableRunKeys,
-                  [key]: true as const,
-                },
-              };
-        }),
-
-      clearUnavailableRuns: () =>
-        set((state) =>
-          Object.keys(state.unavailableRunKeys).length === 0
-            ? state
-            : { unavailableRunKeys: {} }
-        ),
 
       // ============================================================================
       // DROPDOWN HIDE FEATURE
@@ -3164,8 +3320,11 @@ export const useUiStore = create<UiState & UiActions>()(
           suffixEditConfirmation: null,
           contentPreviewModal: null,
           harnessDetectionRetryResult: null,
+          childRunRows: [],
+          resolvedWorkflowSources: {},
           inlineFrames: [],
           inlineProjectionBase: null,
+          inlineBaseLabel: null,
           inlineProjectionReadOnly: null,
           inlineProjectionNotice: null,
           inlineCommitFailure: null,

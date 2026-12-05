@@ -555,8 +555,7 @@ suite("Parallel mutation integration", () => {
           const joined =
             await RunContinuationService.appendStepsToActiveParallelGroup(
               workspace,
-              workflowKey,
-              runRef,
+              { workflowKey, runRef },
               [{ prompt: "first helper" }, { prompt: "second helper" }],
               onDisk.definitionRevision ?? 1,
               100,
@@ -685,7 +684,7 @@ suite("Parallel mutation integration", () => {
 
       let firstHelperId: string | undefined;
       RunContinuationService.claimStepAtRun = async (...args) => {
-        if (args[3] === firstHelperId) {
+        if (args[2] === firstHelperId) {
           markFirstClaimHeld();
           await firstClaimMayProceed;
         }
@@ -698,8 +697,7 @@ suite("Parallel mutation integration", () => {
           const firstAppend =
             await RunContinuationService.appendStepsToActiveParallelGroup(
               workspace,
-              workflowKey,
-              runRef,
+              { workflowKey, runRef },
               [{ prompt: "first helper" }],
               (await readWorkingFile(runPath)).definitionRevision ?? 1,
               100,
@@ -718,8 +716,7 @@ suite("Parallel mutation integration", () => {
           const secondAppendSource = await readWorkingFile(runPath);
           await RunContinuationService.appendStepsToActiveParallelGroup(
             workspace,
-            workflowKey,
-            runRef,
+            { workflowKey, runRef },
             [{ prompt: "second helper" }],
             secondAppendSource.definitionRevision ?? 1,
             100,

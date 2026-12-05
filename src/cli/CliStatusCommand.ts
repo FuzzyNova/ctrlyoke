@@ -5,10 +5,11 @@ import {
   GlobalWorkflowStatusService,
   formatTestRunLabel,
   type GlobalWorkflowStatusRow,
+  type GlobalWorkflowChildStatusRow,
   type GlobalWorkflowStatusWording,
 } from "../core/orchestration/GlobalWorkflowStatusService";
 import { resolveCliWorkflowKey } from "./CliRunSelector";
-import type { RunRef } from "../types/CtrlYokeTypes";
+import type { RunRef, WorkflowKey } from "../types/CtrlYokeTypes";
 import {
   CLI_STATUS_LIVENESS_REASONS,
   CLI_STATUS_LIVENESS_STATES,
@@ -80,24 +81,36 @@ export async function statusCommand(
         io.writeErr ?? ((message) => console.error(message))
       )
     : undefined;
-  const result = await new GlobalWorkflowStatusService(
-    workspace.workspaceRoot,
-    workspace.createLineageRepository(),
-    CLI_STATUS_WORDING
-  ).getStatus({
-    ...(workflowKey && { workflowKey }),
-    ...(options.run && { runRef: options.run as RunRef }),
-  });
   const now = (dependencies.now ?? Date.now)();
   const processAlive = dependencies.isProcessAlive ?? isProcessAlive;
   const inspectLock =
     dependencies.readWorkflowLockInspection ?? readWorkflowLockInspection;
+  const inspections = new Map<WorkflowKey, Promise<WorkflowLockInspection>>();
+  const inspectOnce: typeof readWorkflowLockInspection = (root, key) => {
+    let inspection = inspections.get(key);
+    if (!inspection) {
+      inspection = inspectLock(root, key, {
+        now: () => now,
+        isProcessAlive: processAlive,
+      });
+      inspections.set(key, inspection);
+    }
+    return inspection;
+  };
+  const result = await new GlobalWorkflowStatusService(
+    workspace.workspaceRoot,
+    workspace.createLineageRepository(),
+    CLI_STATUS_WORDING,
+    inspectOnce
+  ).getStatus({
+    ...(workflowKey && { workflowKey }),
+    ...(options.run && { runRef: options.run as RunRef }),
+  });
   const workflows: CliStatusWorkflow[] = await Promise.all(
     result.workflows.map(async (row) => {
-      const inspection = await inspectLock(
+      const inspection = await inspectOnce(
         workspace.workspaceRoot,
-        row.workflowKey,
-        { now: () => now, isProcessAlive: processAlive }
+        row.workflowKey
       );
       return {
         ...row,
@@ -227,7 +240,21 @@ function formatStatusTable(workflows: readonly CliStatusWorkflow[]): string {
       .map((cell, index) => cell.padEnd(widths[index]))
       .join("  ")
       .trimEnd();
-  return [render(columns), ...rows.map(render)].join("\n");
+  const renderChildren = (
+    children: readonly GlobalWorkflowChildStatusRow[],
+    depth: number
+  ): string[] =>
+    children.flatMap((child) => [
+      `${"  ".repeat(depth)}${child.stepName} (${child.child})  ${child.executionState}  ${child.currentStep ?? "—"}/${child.totalSteps}${child.pauseReason ? `  ${child.pauseReason.message}` : ""}`,
+      ...renderChildren(child.children ?? [], depth + 1),
+    ]);
+  return [
+    render(columns),
+    ...rows.flatMap((row, index) => [
+      render(row),
+      ...renderChildren(workflows[index].children ?? [], 1),
+    ]),
+  ].join("\n");
 }
 
 /**

@@ -1163,4 +1163,33 @@ suite("WorkflowBundleAnalyzer", () => {
       await fs.rm(workspace, { recursive: true, force: true });
     }
   });
+
+  test("does not collect references from a file wrapper's resolvedWorkflow snapshot", async () => {
+    const workspace = await makeWorkspace("ctrlyoke-bundle-snapshot-");
+    try {
+      await fs.writeFile(path.join(workspace, "data.txt"), "data", "utf8");
+      const snapshot = {
+        definition: { steps: [{ prompt: "Read @./data.txt and @../root.ts" }] },
+        sourcePath: "/elsewhere/child.ctrlyoke.yaml",
+        sourceHash: "a".repeat(64),
+        loadedAt: 1,
+      };
+      const result = await analyze(workspace, {
+        steps: [
+          {
+            type: "workflow",
+            workflow: "./child.ctrlyoke.yaml",
+            resolvedWorkflow: snapshot,
+          },
+        ],
+      });
+      assert.strictEqual(result.plan.copies.length, 0);
+      assert.deepStrictEqual(
+        (result.workflow.steps as any[])[0].resolvedWorkflow,
+        snapshot
+      );
+    } finally {
+      await fs.rm(workspace, { recursive: true, force: true });
+    }
+  });
 });

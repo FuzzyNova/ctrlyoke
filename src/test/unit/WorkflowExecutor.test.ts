@@ -1,3 +1,4 @@
+import { writeTrustedRunFile } from "../helpers/trustedRunFile";
 import * as assert from "assert";
 import { executionRuntime } from "../helpers/stepAssertions";
 import { execFileSync } from "child_process";
@@ -27,9 +28,12 @@ import type { UserFeedbackSink } from "../../core/UserFeedbackSink";
 import {
   PromptFile,
   type ConditionPreset,
+  type ChildRunRecord,
   type SubWorkflowOutput,
   PromptStep,
   type ScriptProperties,
+  type RunRef,
+  type SubWorkflowRuntimeMetadata,
   type WorkflowKey,
   type WorkflowStep,
   type SubWorkflowStep,
@@ -110,6 +114,24 @@ import { MockHarnessIntegration, MockPlatform } from "../helpers/mockHarness";
 import type { ResolvedProperties } from "../../types/ExecutionPropertyTypes";
 import { RunStartView } from "../../utils/RunStartView";
 import type {
+  ChildSnapshotAccess,
+  ChildSnapshotEntry,
+  ChildSnapshotOutcome,
+} from "../../core/orchestration/ChildSnapshotRecorder";
+import type {
+  ResolvedWorkflowSnapshot,
+  WorkingFile,
+} from "../../types/CtrlYokeTypes";
+import { parseChildRunSegment } from "../../utils/ChildRunSelector";
+import {
+  writeJoinedChildRunFixture,
+  runAddressFilePath,
+} from "../helpers/childRunTree";
+import { childRunAddressOf } from "../../utils/ChildRunIdentity";
+import type {
+  ChildRunAddress,
+  ChildRunPathEntry,
+  RunAddress,
   SubWorkflowControl,
   SubWorkflowHandle,
   SubWorkflowHost,
@@ -124,6 +146,7 @@ import {
 } from "../../utils/VarSubstitutionPolicy";
 import { STEP_TYPES, WORKTREE_MODES } from "../../types/DashboardConstants";
 import { PromptFileParser } from "../../core/PromptFileParser";
+import { updateQueueStep } from "../helpers/queueStepMutation";
 
 interface Deferred {
   readonly promise: Promise<void>;
@@ -1958,7 +1981,7 @@ suite("WorkflowExecutor finalStep phase 2", () => {
     const first = new MockHarnessIntegration(undefined, false);
     const second = new MockHarnessIntegration(undefined, false);
     first.onSend = async () => {
-      await queue.updatePrompt(1, { prompt: "edited-before-dispatch" });
+      await updateQueueStep(queue, 1, { prompt: "edited-before-dispatch" });
       return { responseText: "first" };
     };
     const integrations = new Map<number, MockHarnessIntegration>([
@@ -2942,17 +2965,9 @@ suite("WorkflowExecutor finalStep phase 2", () => {
 
     test("an edited failed member rewinds the group and runs as edited", async () => {
       const { queue, integrations, context, fix } = await failGroup();
-      await queue.updatePrompt(1, { prompt: "fixed" });
+      await updateQueueStep(queue, 1, { prompt: "fixed" });
 
       assert.strictEqual(queue.getState().currentIndex, 0);
-      assert.strictEqual(
-        executionRuntime(queue.getState().steps[1])?.rewoundFailure,
-        true
-      );
-      await assert.rejects(
-        () => queue.deletePrompts([1]),
-        /failed parallel group member.*recorded history/i
-      );
 
       fix();
       await makeExecutor(queue).execute(integrations.get(0)!, context);
@@ -4117,7 +4132,7 @@ suite("WorkflowExecutor finalStep phase 2", () => {
       const integration = new MockHarnessIntegration(undefined, false);
       const queue = new PromptQueue();
       queue.loadPrompts({ steps: [{ prompt: "inline" }] });
-      await queue.updatePrompt(0, { prompt: "./current.prompt.md" });
+      await updateQueueStep(queue, 0, { prompt: "./current.prompt.md" });
 
       await makeExecutor(queue).execute(integration, {
         ...makeContext(integration),
@@ -5196,8 +5211,7 @@ suite("WorkflowExecutor finalStep phase 2", () => {
           // only the executor's own merge can see this step.
           await RunContinuationService.appendStepsToRun(
             workspace,
-            workflowKey,
-            promotion.runRef,
+            { workflowKey, runRef: promotion.runRef },
             [{ prompt: "disk-appended" }],
             queue.getState().definitionRevision,
             100,
@@ -6685,6 +6699,39 @@ suite("WorkflowExecutor sub-workflow steps", () => {
     await fs.rm(tempRoot, { recursive: true, force: true });
   });
 
+  /** An in-memory stand-in for the root run file's snapshots. */
+  class FakeChildSnapshots implements ChildSnapshotAccess {
+    readonly records: ChildSnapshotEntry[][] = [];
+    private readonly held = new Map<string, ChildSnapshotEntry>();
+    private static keyOf(selector: ChildSnapshotEntry["selector"]): string {
+      return "stepId" in selector ? selector.stepId : "final";
+    }
+    async read(
+      _stateRoot: string,
+      _parent: RunAddress,
+      selector: ChildSnapshotEntry["selector"],
+      workflowRef: string
+    ): Promise<ResolvedWorkflowSnapshot | undefined> {
+      const entry = this.held.get(FakeChildSnapshots.keyOf(selector));
+      return entry?.workflowRef === workflowRef ? entry.snapshot : undefined;
+    }
+    async record(
+      _stateRoot: string,
+      _parent: RunAddress,
+      entries: readonly ChildSnapshotEntry[]
+    ): Promise<ChildSnapshotOutcome[]> {
+      this.records.push([...entries]);
+      return entries.map((entry) => {
+        const key = FakeChildSnapshots.keyOf(entry.selector);
+        const previous = this.held.get(key);
+        const winner =
+          previous?.workflowRef === entry.workflowRef ? previous : entry;
+        this.held.set(key, winner);
+        return { ok: true, snapshot: winner.snapshot };
+      });
+    }
+  }
+
   async function setupRun(
     steps: PromptFile["steps"] = [
       {
@@ -6699,9 +6746,10 @@ suite("WorkflowExecutor sub-workflow steps", () => {
     context: WorkflowExecutionContext;
     integration: MockHarnessIntegration;
     childPath: string;
+    snapshots: FakeChildSnapshots;
   }> {
     const childPath = path.join(tempRoot, "child.ctrlyoke.yaml");
-    await fs.writeFile(childPath, "name: child\nsteps: []\n");
+    await fs.writeFile(childPath, "name: child\nsteps:\n  - prompt: hi\n");
     const queue = new PromptQueue();
     queue.loadPrompts({ steps, ...(parallelGroups ? { parallelGroups } : {}) });
     const queueState = queue as unknown as {
@@ -6719,19 +6767,164 @@ suite("WorkflowExecutor sub-workflow steps", () => {
     context.currentPromptFilePath = path.join(tempRoot, "parent.ctrlyoke.yaml");
     context.sourceDefinitionPath = context.currentPromptFilePath;
     context.ancestorPaths = [context.currentPromptFilePath];
+    const snapshots = new FakeChildSnapshots();
+    context.childSnapshots = snapshots;
     return {
       queue,
       executor: makeExecutor(queue),
       context,
       integration,
       childPath,
+      snapshots,
     };
   }
 
-  function fakeHandle(result: Promise<SubWorkflowResult>): SubWorkflowHandle {
+  test("records a file parallelWithCurrent promotion before launching it", async () => {
+    const run = await setupRun([{ prompt: "anchor" }]);
+    run.context.dynamicQueueConfig.maxParallelSteps = 3;
+    run.context.parallelGroupFanOutEnabled = true;
+    let launched = false;
+    run.context.subWorkflowHost = {
+      launch: async () => {
+        assert.strictEqual(
+          run.snapshots.records.length,
+          1,
+          "a promoted file member must record before launch"
+        );
+        launched = true;
+        return fakeHandle(completedResult());
+      },
+    };
+    run.integration.onSend = async () => {
+      const insertion = await run.queue.promoteStepToParallelGroup(
+        0,
+        {
+          type: STEP_TYPES.WORKFLOW,
+          workflow: run.childPath,
+        },
+        { failFast: false }
+      );
+      const joined = await run.executor.joinRunningParallelGroup(
+        insertion.stepIndex
+      );
+      assert.strictEqual(joined.accepted, true);
+      return { responseText: "anchor" };
+    };
+    await run.executor.execute(run.integration, run.context);
+    assert.strictEqual(
+      launched,
+      true,
+      JSON.stringify(run.queue.getState().results)
+    );
+    assert.strictEqual(run.queue.getState().status, EXECUTION_STATES.COMPLETED);
+  });
+
+  test("a re-pointed wrapper ignores its old file snapshot", async () => {
+    const run = await setupRun();
+    const step = run.queue.getState().steps[0];
+    assert.ok(isSubWorkflowStep(step));
+    const oldPath = run.childPath;
+    const nextPath = path.join(tempRoot, "next.ctrlyoke.yaml");
+    await fs.writeFile(nextPath, "name: next\nsteps:\n  - prompt: new file\n");
+    await run.snapshots.record(tempRoot, queueRunAddressForTest(run.queue), [
+      {
+        selector: { stepId: step._runtime!.stepId! },
+        workflowRef: oldPath,
+        snapshot: {
+          definition: { steps: [{ prompt: "old file" }] },
+          sourcePath: oldPath,
+          sourceHash: "old",
+          loadedAt: 1,
+        },
+      },
+    ]);
+    step.workflow = nextPath;
+    const requests: SubWorkflowLaunchRequest[] = [];
+    run.context.subWorkflowHost = fakeHost(completedResult(), (request) =>
+      requests.push(request)
+    );
+    await run.executor.execute(run.integration, run.context);
+    assert.strictEqual(
+      requests[0]?.source.referenceBase.sourceDefinitionPath,
+      nextPath
+    );
+    assert.strictEqual(requests[0]?.source.displayName, "next");
+    assert.strictEqual(run.snapshots.records.length, 2);
+  });
+
+  function queueRunAddressForTest(queue: PromptQueue): RunAddress {
+    const { workflowKey, runRef } = queue.getState();
+    assert.ok(workflowKey && runRef);
+    return { workflowKey, runRef };
+  }
+
+  test("a cycle through a reused snapshot is refused without reading the file", async () => {
+    const run = await setupRun();
+    run.snapshots.read = async () => ({
+      definition: { steps: [{ prompt: "cached" }] },
+      sourcePath: run.context.currentPromptFilePath!,
+      sourceHash: "cached",
+      loadedAt: 1,
+    });
+    await fs.unlink(run.childPath);
+    let launched = false;
+    run.context.subWorkflowHost = fakeHost(completedResult(), () => {
+      launched = true;
+    });
+    await run.executor.execute(run.integration, run.context);
+    assert.strictEqual(launched, false);
+    assert.match(
+      run.queue.getState().steps[0]._runtime?.failureMessage ?? "",
+      /cycle detected/
+    );
+    assert.strictEqual(run.snapshots.records.length, 0);
+  });
+
+  test("a sequential race checks the winning snapshot's cycle", async () => {
+    const run = await setupRun();
+    const record = run.snapshots.record.bind(run.snapshots);
+    run.snapshots.record = (root, parent, entries) =>
+      record(
+        root,
+        parent,
+        entries.map((entry) => ({
+          ...entry,
+          snapshot: {
+            ...entry.snapshot,
+            sourcePath: run.context.currentPromptFilePath!,
+          },
+        }))
+      );
+    let launched = false;
+    run.context.subWorkflowHost = fakeHost(completedResult(), () => {
+      launched = true;
+    });
+    await run.executor.execute(run.integration, run.context);
+    assert.strictEqual(launched, false);
+    assert.match(
+      run.queue.getState().steps[0]._runtime?.failureMessage ?? "",
+      /cycle detected/
+    );
+  });
+
+  /** The run a fake handle reports: attempt 1 under the parent run. */
+  const CHILD_ENTRY: ChildRunPathEntry = {
+    segment: "0123456789ab",
+    attempt: 1,
+  };
+
+  function fakeHandle(
+    result: Promise<SubWorkflowResult>,
+    entry: ChildRunPathEntry = CHILD_ENTRY
+  ): SubWorkflowHandle {
     return {
-      workflowKey: "child-key" as never,
-      runRef: "run-child" as never,
+      address: WorkflowPaths.childAddressOf(
+        {
+          workflowKey: "parent-key" as WorkflowKey,
+          runRef: "run-parent" as RunRef,
+        },
+        [entry]
+      ),
       done: result,
       pause: async () => undefined,
       cancelPause: async () => undefined,
@@ -6769,10 +6962,17 @@ suite("WorkflowExecutor sub-workflow steps", () => {
       queue.getState().results[0]?.status,
       STEP_STATUS.COMPLETED
     );
-    assert.deepStrictEqual(request?.source, {
-      kind: "file",
-      resolvedPath: childPath,
+    assert.strictEqual(request?.source.kind, "file");
+    assert.strictEqual(request?.source.displayName, "child");
+    assert.deepStrictEqual(request?.source.referenceBase, {
+      sourceDefinitionPath: childPath,
+      trustIdentityPath: childPath,
+      sourceCheckoutRoot: tempRoot,
     });
+    assert.strictEqual(
+      request?.source.definitionSeed?.wrapper.resolvedWorkflow?.sourcePath,
+      childPath
+    );
     assert.strictEqual(request?.concurrent, false);
     assert.deepStrictEqual(request?.ancestorPaths, [
       context.currentPromptFilePath,
@@ -6858,14 +7058,12 @@ suite("WorkflowExecutor sub-workflow steps", () => {
       assert.strictEqual(recorded.length, 1);
       const payload = (recorded[0] as unknown[])[4] as {
         resolvedWorkflowPath: string;
-        childWorkflowKey: string;
-        childRunRef: string;
+        child?: ChildRunPathEntry;
         outcome: SubWorkflowResult;
         worktree?: SubWorkflowResult["worktree"];
       };
       assert.strictEqual(payload.resolvedWorkflowPath, run.childPath);
-      assert.strictEqual(payload.childWorkflowKey, "child-key");
-      assert.strictEqual(payload.childRunRef, "run-child");
+      assert.deepStrictEqual(payload.child, CHILD_ENTRY);
       const { worktree: _worktree, ...expectedOutcome } = result;
       assert.deepStrictEqual(payload.outcome, expectedOutcome);
       assert.deepStrictEqual(payload.worktree, result.worktree);
@@ -6938,8 +7136,7 @@ suite("WorkflowExecutor sub-workflow steps", () => {
     await run.executor.execute(run.integration, run.context);
     assert.strictEqual(recorded.length, 1);
     const payload = recorded[0][4] as SubWorkflowOutput;
-    assert.strictEqual(payload.childWorkflowKey, undefined);
-    assert.strictEqual(payload.childRunRef, undefined);
+    assert.strictEqual(payload.child, undefined);
     assert.strictEqual(payload.outcome.status, PROMPT_TERMINAL_STATUS.FAILED);
     assert.match(payload.outcome.failureMessage ?? "", /not supported/);
   });
@@ -6973,7 +7170,7 @@ suite("WorkflowExecutor sub-workflow steps", () => {
     );
     assert.strictEqual(recorded.length, 1);
     const payload = recorded[0][4] as SubWorkflowOutput;
-    assert.strictEqual(payload.childWorkflowKey, undefined);
+    assert.strictEqual(payload.child, undefined);
     assert.match(payload.outcome.failureMessage ?? "", /cycle detected/i);
 
     // A child that launched and failed records its own event only.
@@ -7001,9 +7198,9 @@ suite("WorkflowExecutor sub-workflow steps", () => {
       failedChild.context
     );
     assert.strictEqual(childRecorded.length, 1);
-    assert.strictEqual(
-      (childRecorded[0][4] as SubWorkflowOutput).childWorkflowKey,
-      "child-key"
+    assert.deepStrictEqual(
+      (childRecorded[0][4] as SubWorkflowOutput).child,
+      CHILD_ENTRY
     );
   });
 
@@ -7033,8 +7230,7 @@ suite("WorkflowExecutor sub-workflow steps", () => {
     );
     assert.strictEqual(recorded.length, 1);
     const payload = recorded[0][4] as SubWorkflowOutput;
-    assert.strictEqual(payload.childWorkflowKey, "child-key");
-    assert.strictEqual(payload.childRunRef, "run-child");
+    assert.deepStrictEqual(payload.child, CHILD_ENTRY);
     assert.deepStrictEqual(payload.outcome, {
       status: PROMPT_TERMINAL_STATUS.FAILED,
       failureMessage: "child host crashed",
@@ -7135,7 +7331,7 @@ suite("WorkflowExecutor sub-workflow steps", () => {
     );
     assert.strictEqual(request?.source.kind, "inline");
     if (request?.source.kind === "inline") {
-      assert.deepStrictEqual(request.source.definition.steps, [
+      assert.deepStrictEqual(request.source.definition?.steps, [
         { prompt: "inline child" },
       ]);
       assert.deepStrictEqual(request.ancestorPaths, [
@@ -7284,7 +7480,7 @@ suite("WorkflowExecutor sub-workflow steps", () => {
     assert.strictEqual(count, 2);
   });
 
-  test("persists child linkage before done resolves with finalStep phase and loopIndex", async () => {
+  test("persists child linkage before done resolves with finalStep phase and loopIndex, keeping each pass's record", async () => {
     let resolvePending!: (result: SubWorkflowResult) => void;
     const pending = new Promise<SubWorkflowResult>((resolve) => {
       resolvePending = resolve;
@@ -7320,25 +7516,50 @@ suite("WorkflowExecutor sub-workflow steps", () => {
       finalStep!,
       run.context
     );
+    const finalRuntime = () =>
+      (
+        run.queue.getWorkflowFile().finalStep as
+          { _runtime?: SubWorkflowRuntimeMetadata } | undefined
+      )?._runtime;
     for (
       let index = 0;
-      index < 10 &&
-      !(
-        run.queue.getWorkflowFile().finalStep as
-          { _runtime?: { childRunRef?: string } } | undefined
-      )?._runtime?.childRunRef;
+      index < 10 && !finalRuntime()?.childRunsByPass?.[1];
       index++
     ) {
       await new Promise((resolve) => setTimeout(resolve, 0));
     }
-    // finalStep runtime is stored at the steps.length slot, including an empty queue.
-    const finalRuntime = (
-      run.queue.getWorkflowFile().finalStep as
-        { _runtime?: { childRunRef?: string } } | undefined
-    )?._runtime;
-    assert.strictEqual(finalRuntime?.childRunRef, "run-child");
+    // finalStep runtime is stored at the steps.length slot, including an
+    // empty queue, keyed by its 1-based pass.
+    assert.deepStrictEqual(finalRuntime()?.childRunsByPass, {
+      1: { attempt: 1, resolvedWorkflowPath: run.childPath },
+    });
+    assert.strictEqual(finalRuntime()?.childRun, undefined);
     resolvePending({ status: PROMPT_TERMINAL_STATUS.COMPLETED });
     await execution;
+
+    // Pass 2 publishes its own child (its own `final-2` segment) and
+    // records it beside pass 1's, which it must not overwrite.
+    const secondEntry: ChildRunPathEntry = { segment: "final-2", attempt: 1 };
+    run.context.subWorkflowHost = {
+      launch: async (request) => {
+        assert.deepStrictEqual(request.parent, {
+          workflowKey: "parent-key",
+          runRef: "run-parent",
+          phase: FINAL_STEP_PHASES.FINAL_STEP,
+          loopIndex: 1,
+        });
+        return fakeHandle(completedResult(), secondEntry);
+      },
+    };
+    await dispatch.executeTargetContract(
+      { kind: FINAL_STEP_PHASES.FINAL_STEP, loopIndex: 1 },
+      finalStep!,
+      run.context
+    );
+    assert.deepStrictEqual(finalRuntime()?.childRunsByPass, {
+      1: { attempt: 1, resolvedWorkflowPath: run.childPath },
+      2: { attempt: 1, resolvedWorkflowPath: run.childPath },
+    });
   });
 
   suite("parallel members", () => {
@@ -7351,6 +7572,12 @@ suite("WorkflowExecutor sub-workflow steps", () => {
       await fs.writeFile(lanePath, content);
       return lanePath;
     }
+
+    /** The file a prepared file child was read from. */
+    const sourcePathOf = (request: SubWorkflowLaunchRequest): string =>
+      request.source.kind === "file"
+        ? (request.source.referenceBase.sourceDefinitionPath ?? "")
+        : "";
 
     function recordingHost(
       requests: SubWorkflowLaunchRequest[],
@@ -7365,7 +7592,7 @@ suite("WorkflowExecutor sub-workflow steps", () => {
       };
     }
 
-    test("launches every file member concurrently with the parse its preflight made", async () => {
+    test("launches every file member concurrently from the snapshot its preflight read and the group recorded once", async () => {
       const lanePath = await writeLane(
         "lane.ctrlyoke.yaml",
         "steps:\n  - prompt: lane work\n"
@@ -7380,15 +7607,19 @@ suite("WorkflowExecutor sub-workflow steps", () => {
       const requests: SubWorkflowLaunchRequest[] = [];
       run.context.subWorkflowHost = recordingHost(requests);
       const parses: string[] = [];
-      const originalParse = PromptFileParser.prototype.parsePromptFile;
-      PromptFileParser.prototype.parsePromptFile = function (filePath) {
+      const originalParse = PromptFileParser.prototype.parsePromptFileContent;
+      PromptFileParser.prototype.parsePromptFileContent = function (
+        filePath,
+        bytes,
+        options
+      ) {
         parses.push(filePath);
-        return originalParse.call(this, filePath);
+        return originalParse.call(this, filePath, bytes, options);
       };
       try {
         await run.executor.execute(run.integration, run.context);
       } finally {
-        PromptFileParser.prototype.parsePromptFile = originalParse;
+        PromptFileParser.prototype.parsePromptFileContent = originalParse;
       }
 
       assert.strictEqual(
@@ -7399,16 +7630,15 @@ suite("WorkflowExecutor sub-workflow steps", () => {
       for (const request of requests) {
         assert.strictEqual(request.concurrent, true);
         assert.strictEqual(request.source.kind, "file");
-        assert.strictEqual(
-          request.source.kind === "file"
-            ? (request.source.parsed?.steps?.[0] as PromptStep | undefined)
-                ?.prompt
-            : undefined,
-          "lane work"
-        );
+        assert.strictEqual(parsedPrompt(request), "lane work");
       }
-      // Group preflight and each dispatch preflight share one parse per member.
+      // Group preflight and each dispatch preflight share one parse per member,
+      // and the group records both snapshots in one call.
       assert.deepStrictEqual(parses, [lanePath, lanePath]);
+      assert.deepStrictEqual(
+        run.snapshots.records.map((entries) => entries.length),
+        [2]
+      );
     });
 
     test("a member that cannot start fails alone under its own onFail", async () => {
@@ -7446,12 +7676,7 @@ suite("WorkflowExecutor sub-workflow steps", () => {
       await run.executor.execute(run.integration, run.context);
 
       const state = run.queue.getState();
-      assert.deepStrictEqual(
-        requests.map((request) =>
-          request.source.kind === "file" ? request.source.resolvedPath : ""
-        ),
-        [lanePath]
-      );
+      assert.deepStrictEqual(requests.map(sourcePathOf), [lanePath]);
       assert.deepStrictEqual(
         state.results.map((result) => result.status),
         [
@@ -7519,7 +7744,7 @@ suite("WorkflowExecutor sub-workflow steps", () => {
       const byScript = new Map(
         requests.map((request) => [
           request.source.kind === "inline"
-            ? (request.source.definition.steps?.[0] as { script?: string })
+            ? (request.source.definition?.steps?.[0] as { script?: string })
                 ?.script
             : undefined,
           request,
@@ -7594,10 +7819,300 @@ suite("WorkflowExecutor sub-workflow steps", () => {
       );
     });
 
+    /** The first prompt of the snapshot a launch's seed carries. */
     const parsedPrompt = (request: SubWorkflowLaunchRequest | undefined) =>
-      request?.source.kind === "file"
-        ? (request.source.parsed?.steps?.[0] as PromptStep | undefined)?.prompt
-        : undefined;
+      (
+        request?.source.definitionSeed?.wrapper.resolvedWorkflow?.definition
+          .steps?.[0] as PromptStep | undefined
+      )?.prompt;
+
+    test("a rejected late file admission leaves no snapshot for its later sequential start", async () => {
+      const run = await setupRun(
+        [
+          { type: STEP_TYPES.WORKFLOW, workflow: "child.ctrlyoke.yaml" },
+          { prompt: "quick" },
+          { type: STEP_TYPES.WORKFLOW, workflow: "child.ctrlyoke.yaml" },
+        ],
+        group(2)
+      );
+      run.queue.getState().parallelGroups[0].endIndex = 1;
+      run.context.dynamicQueueConfig.maxParallelSteps = 3;
+      await fs.writeFile(
+        run.childPath,
+        "worktree: {mode: named, branch: refs/heads/shared}\nsteps:\n  - prompt: old\n"
+      );
+      const started = deferred();
+      let finish!: (result: SubWorkflowResult) => void;
+      const held = new Promise<SubWorkflowResult>((resolve) => {
+        finish = resolve;
+      });
+      const requests: SubWorkflowLaunchRequest[] = [];
+      run.context.subWorkflowHost = {
+        launch: async (request) => {
+          requests.push(request);
+          started.resolve();
+          return fakeHandle(requests.length === 1 ? held : completedResult());
+        },
+      };
+      let rejected = false;
+      let recordsAtRejection = 0;
+      run.integration.onSend = async () => {
+        await started.promise;
+        run.queue.getState().parallelGroups[0].endIndex = 2;
+        const before = run.snapshots.records.length;
+        const joined = await run.executor.joinRunningParallelGroup(2);
+        rejected = !joined.accepted;
+        recordsAtRejection = run.snapshots.records.length - before;
+        run.queue.getState().parallelGroups[0].endIndex = 1;
+        await fs.writeFile(run.childPath, "steps:\n  - prompt: fresh\n");
+        finish(await completedResult());
+        return { responseText: "quick" };
+      };
+      await run.executor.execute(run.integration, run.context);
+      assert.strictEqual(rejected, true);
+      assert.strictEqual(
+        recordsAtRejection,
+        0,
+        "a rejected admission must not record"
+      );
+      assert.strictEqual(parsedPrompt(requests[1]), "fresh");
+    });
+
+    test("a rejected parallelWithCurrent promotion of a file member records no snapshot", async () => {
+      const run = await setupRun([
+        { type: STEP_TYPES.WORKFLOW, workflow: "child.ctrlyoke.yaml" },
+      ]);
+      run.context.dynamicQueueConfig.maxParallelSteps = 3;
+      run.context.parallelGroupFanOutEnabled = true;
+      // Both wrappers want the same named branch, so the promoted one cannot
+      // run beside the anchor.
+      await fs.writeFile(
+        run.childPath,
+        "worktree: {mode: named, branch: refs/heads/shared}\nsteps:\n  - prompt: old\n"
+      );
+      let rejected = false;
+      let recordsAtRejection = -1;
+      let launches = 0;
+      run.context.subWorkflowHost = {
+        launch: async () => {
+          launches++;
+          if (launches === 1) {
+            const insertion = await run.queue.promoteStepToParallelGroup(
+              0,
+              { type: STEP_TYPES.WORKFLOW, workflow: run.childPath },
+              { failFast: false }
+            );
+            const before = run.snapshots.records.length;
+            const joined = await run.executor.joinRunningParallelGroup(
+              insertion.stepIndex
+            );
+            rejected = !joined.accepted;
+            recordsAtRejection = run.snapshots.records.length - before;
+          }
+          return fakeHandle(completedResult());
+        },
+      };
+      await run.executor.execute(run.integration, run.context);
+      assert.strictEqual(rejected, true, "the promotion must be rejected");
+      assert.strictEqual(
+        recordsAtRejection,
+        0,
+        "a rejected promotion must not record"
+      );
+    });
+
+    test("a thrown batch record settles every member under its own onFail", async () => {
+      const run = await setupRun(
+        [
+          {
+            type: STEP_TYPES.WORKFLOW,
+            workflow: "child.ctrlyoke.yaml",
+            onFail: "continue",
+          },
+          { type: STEP_TYPES.WORKFLOW, workflow: "child.ctrlyoke.yaml" },
+        ],
+        group(1)
+      );
+      run.snapshots.record = async () => {
+        throw new Error("snapshot storage unavailable");
+      };
+      const requests: SubWorkflowLaunchRequest[] = [];
+      run.context.subWorkflowHost = recordingHost(requests);
+      await run.executor.execute(run.integration, run.context);
+      assert.strictEqual(requests.length, 0);
+      for (const step of run.queue.getState().steps)
+        assert.match(
+          step._runtime?.failureMessage ?? "",
+          /snapshot storage unavailable/
+        );
+      assert.deepStrictEqual(
+        run.queue.getState().results.map((result) => result.status),
+        [STEP_STATUS.COMPLETED, STEP_STATUS.FAILED]
+      );
+      assert.strictEqual(run.queue.getState().status, EXECUTION_STATES.ERROR);
+    });
+
+    test("a batch entry refusal fails only that member under onFail continue", async () => {
+      const run = await setupRun(
+        [
+          {
+            type: STEP_TYPES.WORKFLOW,
+            workflow: "child.ctrlyoke.yaml",
+            onFail: "continue",
+          },
+          { type: STEP_TYPES.WORKFLOW, workflow: "child.ctrlyoke.yaml" },
+        ],
+        group(1)
+      );
+      const record = run.snapshots.record.bind(run.snapshots);
+      run.snapshots.record = async (root, parent, entries) => {
+        const results = await record(root, parent, entries.slice(1));
+        return [
+          {
+            ok: false,
+            failureMessage: "the step changed since it was dispatched",
+          },
+          ...results,
+        ];
+      };
+      const requests: SubWorkflowLaunchRequest[] = [];
+      run.context.subWorkflowHost = recordingHost(requests);
+      await run.executor.execute(run.integration, run.context);
+      assert.strictEqual(requests.length, 1);
+      assert.match(
+        run.queue.getState().steps[0]._runtime?.failureMessage ?? "",
+        /changed since/
+      );
+      assert.strictEqual(
+        run.queue.getState().status,
+        EXECUTION_STATES.COMPLETED
+      );
+    });
+
+    test("a batch race rebuilds the winner's name, path, plan and D4c authorization", async () => {
+      const run = await setupRun(
+        [
+          { type: STEP_TYPES.WORKFLOW, workflow: "child.ctrlyoke.yaml" },
+          { type: STEP_TYPES.WORKFLOW, workflow: "child.ctrlyoke.yaml" },
+        ],
+        group(1)
+      );
+      await fs.writeFile(
+        run.childPath,
+        "name: loser\nworktree: true\nsteps:\n  - prompt: loser\n"
+      );
+      let groupChecks = 0;
+      run.context.prepareSubWorkflowWorktreeChild = async () => {
+        groupChecks++;
+      };
+      const record = run.snapshots.record.bind(run.snapshots);
+      const winnerPath = path.join(tempRoot, "winner.ctrlyoke.yaml");
+      run.snapshots.record = (root, parent, entries) =>
+        record(
+          root,
+          parent,
+          entries.map((entry) => ({
+            ...entry,
+            snapshot: {
+              definition: {
+                name: "winner",
+                worktree: false,
+                steps: [{ prompt: "winner" }],
+              },
+              sourcePath: winnerPath,
+              sourceHash: "winner",
+              loadedAt: 1,
+            },
+          }))
+        );
+      const requests: SubWorkflowLaunchRequest[] = [];
+      run.context.subWorkflowHost = recordingHost(requests);
+      await run.executor.execute(run.integration, run.context);
+      assert.strictEqual(groupChecks, 1);
+      assert.strictEqual(requests.length, 2);
+      for (const request of requests) {
+        assert.strictEqual(request.source.displayName, "winner");
+        assert.strictEqual(sourcePathOf(request), winnerPath);
+        assert.strictEqual(parsedPrompt(request), "winner");
+        assert.strictEqual(
+          request.source.definitionSeed?.wrapper.resolvedWorkflow?.definition
+            .worktree,
+          false
+        );
+        assert.strictEqual(
+          request.parentExecution.prepareWorktreeChild,
+          run.context.prepareSubWorkflowWorktreeChild
+        );
+      }
+    });
+
+    test("dispatch collision preflight uses the winning batch snapshot's worktree plan", async () => {
+      const run = await setupRun(
+        [
+          { type: STEP_TYPES.WORKFLOW, workflow: "child.ctrlyoke.yaml" },
+          { prompt: "quick" },
+          {
+            type: STEP_TYPES.WORKFLOW,
+            workflow: "child.ctrlyoke.yaml",
+            onFail: "continue",
+          },
+        ],
+        group(2)
+      );
+      run.context.dynamicQueueConfig.maxParallelSteps = 2;
+      const firstLaunched = deferred();
+      run.integration.onSend = async () => {
+        await firstLaunched.promise;
+        return { responseText: "quick" };
+      };
+      const record = run.snapshots.record.bind(run.snapshots);
+      run.snapshots.record = (root, parent, entries) =>
+        record(
+          root,
+          parent,
+          entries.map((entry) => ({
+            ...entry,
+            snapshot: {
+              ...entry.snapshot,
+              definition: {
+                ...entry.snapshot.definition,
+                worktree: { mode: "named", branch: "refs/heads/shared" },
+              },
+            },
+          }))
+        );
+      let finishFirst!: (result: SubWorkflowResult) => void;
+      const firstDone = new Promise<SubWorkflowResult>((resolve) => {
+        finishFirst = resolve;
+      });
+      const requests: SubWorkflowLaunchRequest[] = [];
+      run.context.subWorkflowHost = {
+        launch: async (request) => {
+          requests.push(request);
+          firstLaunched.resolve();
+          return fakeHandle(
+            requests.length === 1 ? firstDone : completedResult()
+          );
+        },
+      };
+      // The first member holds its branch until the second has settled its
+      // preflight refusal, making the reservation deterministic.
+      run.context.releaseTargetResources = async (target) => {
+        if (target.kind === FINAL_STEP_PHASES.QUEUE && target.stepIndex === 2) {
+          finishFirst(await completedResult());
+        }
+      };
+      await run.executor.execute(run.integration, run.context);
+      assert.strictEqual(requests.length, 1);
+      assert.match(
+        run.queue.getState().steps[2]._runtime?.failureMessage ?? "",
+        /use the same named worktree "shared"/
+      );
+      assert.strictEqual(
+        run.queue.getState().status,
+        EXECUTION_STATES.COMPLETED
+      );
+    });
 
     test("a Continue after a failed group preflight prepares every child afresh", async () => {
       const missingPath = path.join(tempRoot, "missing-lane.ctrlyoke.yaml");
@@ -7644,18 +8159,15 @@ suite("WorkflowExecutor sub-workflow steps", () => {
         JSON.stringify(state.results)
       );
       const byPath = new Map(
-        requests.map((request) => [
-          request.source.kind === "file" ? request.source.resolvedPath : "",
-          request,
-        ])
+        requests.map((request) => [sourcePathOf(request), request])
       );
       assert.strictEqual(parsedPrompt(byPath.get(missingPath)), "created");
       assert.strictEqual(parsedPrompt(byPath.get(editedPath)), "after the fix");
     });
 
-    test("a member waiting for a slot launches its child file as it is when it starts", async () => {
+    test("a member waiting for a slot launches the snapshot its group preflight read, not the file as edited since", async () => {
       // Every child creates a worktree, so the group's fan-out check covers
-      // the members as they were prepared.
+      // the members as they were prepared, and a run uses one definition.
       const laneContent = (prompt: string) =>
         `worktree:\n  mode: managed\nsteps:\n  - prompt: ${prompt}\n`;
       const lanePaths = await Promise.all(
@@ -7690,22 +8202,13 @@ suite("WorkflowExecutor sub-workflow steps", () => {
       );
       assert.strictEqual(groupChecks, 1);
       const byPath = new Map(
-        requests.map((request) => [
-          request.source.kind === "file" ? request.source.resolvedPath : "",
-          request,
-        ])
+        requests.map((request) => [sourcePathOf(request), request])
       );
-      assert.strictEqual(parsedPrompt(byPath.get(lanePaths[2]!)), "edited");
-      // Re-prepared after the group's fan-out, it keeps the launcher's own
-      // D4c check, as a late joiner does; the unchanged members rely on the
-      // group's check.
-      assert.strictEqual(
-        byPath.get(lanePaths[2]!)?.parentExecution.prepareWorktreeChild,
-        run.context.prepareSubWorkflowWorktreeChild
-      );
-      for (const unchanged of lanePaths.slice(0, 2)) {
+      assert.strictEqual(parsedPrompt(byPath.get(lanePaths[2]!)), "c");
+      // Every member relies on the group's one D4c check.
+      for (const lanePath of lanePaths) {
         assert.strictEqual(
-          byPath.get(unchanged)?.parentExecution.prepareWorktreeChild,
+          byPath.get(lanePath)?.parentExecution.prepareWorktreeChild,
           undefined
         );
       }
@@ -7766,12 +8269,19 @@ suite("WorkflowExecutor sub-workflow steps", () => {
 
   suite("D6 reattach to the recorded child run", () => {
     const parentRunRef = WorkflowPaths.formatRunRef(Date.UTC(2026, 10, 26, 12));
-    const childKey = "child-key" as WorkflowKey;
-    const childRunRef = WorkflowPaths.formatRunRef(Date.UTC(2026, 10, 26, 13));
-    const freshRunRef = WorkflowPaths.formatRunRef(Date.UTC(2026, 10, 26, 14));
+    const parentRoot = {
+      workflowKey: "parent-key" as WorkflowKey,
+      runRef: parentRunRef,
+    };
+    /** The attempt a fresh launch publishes beside the recorded attempt 1. */
+    const FRESH_ATTEMPT = 2;
     const histories: OutputHistoryManager[] = [];
 
-    /** Records every launch; a resumed launch returns the requested child identity. */
+    /**
+     * Records every launch. A resumed launch returns the address it was asked
+     * to continue; a fresh one publishes the next attempt under the parent
+     * step's segment, as `WorkingFileManager.promoteChildRun` would.
+     */
     class RecordingSubWorkflowHost implements SubWorkflowHost {
       readonly requests: SubWorkflowLaunchRequest[] = [];
       constructor(
@@ -7783,9 +8293,14 @@ suite("WorkflowExecutor sub-workflow steps", () => {
         request: SubWorkflowLaunchRequest
       ): Promise<SubWorkflowHandle> {
         this.requests.push(request);
+        const target = WorkflowPaths.childLaunchTargetOf(request.parent);
         return {
-          workflowKey: request.resumeChildRun?.workflowKey ?? childKey,
-          runRef: request.resumeChildRun?.runRef ?? freshRunRef,
+          address:
+            request.resumeChildRun ??
+            WorkflowPaths.childAddressOf(parentRoot, [
+              ...(target.parent.child ?? []),
+              { segment: target.segment, attempt: FRESH_ATTEMPT },
+            ]),
           done: Promise.resolve(this.result),
           pause: async () => undefined,
           cancelPause: async () => undefined,
@@ -7805,8 +8320,9 @@ suite("WorkflowExecutor sub-workflow steps", () => {
     });
 
     /**
-     * A parent run with a real timeline whose step (queue step 0, or the
-     * finalStep when `finalStep` is set) recorded `childKey`/`childRunRef`.
+     * A parent run with a real timeline whose step (queue step 0, or pass 1
+     * of the finalStep when `finalStep` is set) recorded attempt 1 of its
+     * child (`childRun` / `childRunsByPass`).
      */
     async function setupRecordedRun(
       finalStep = false,
@@ -7821,10 +8337,9 @@ suite("WorkflowExecutor sub-workflow steps", () => {
         "child.ctrlyoke.yaml"
       )
     ) {
-      // A launch records the file it resolved beside the child's identity.
-      const childRuntime = {
-        childWorkflowKey: childKey,
-        childRunRef,
+      // A launch records the file it resolved beside the child's attempt.
+      const record: ChildRunRecord = {
+        attempt: 1,
         ...(recordedWorkflowPath === null
           ? {}
           : { resolvedWorkflowPath: recordedWorkflowPath }),
@@ -7836,14 +8351,14 @@ suite("WorkflowExecutor sub-workflow steps", () => {
               {
                 type: STEP_TYPES.WORKFLOW,
                 workflow: currentWorkflowPath,
-                _runtime: { stepId: "step-1", ...childRuntime },
+                _runtime: { stepId: "step-1", childRun: record },
               },
             ]
       );
       const workflowStep = {
         type: STEP_TYPES.WORKFLOW,
         workflow: currentWorkflowPath,
-        _runtime: childRuntime,
+        _runtime: { childRunsByPass: { 1: record } },
       } as NonNullable<PromptFile["finalStep"]>;
       if (finalStep) {
         run.queue.loadPrompts({ steps: [], finalStep: workflowStep });
@@ -7851,18 +8366,18 @@ suite("WorkflowExecutor sub-workflow steps", () => {
       const queueState = run.queue as unknown as {
         state: { workflowKey?: string; runRef?: string };
       };
-      queueState.state.workflowKey = "parent-key";
+      queueState.state.workflowKey = parentRoot.workflowKey;
       queueState.state.runRef = parentRunRef;
       const parentRunDir = WorkflowPaths.runDir(
         tempRoot,
-        "parent-key" as WorkflowKey,
+        parentRoot.workflowKey,
         parentRunRef
       );
       await fs.mkdir(parentRunDir, { recursive: true });
       run.context.historyFilePath =
         await new TimelineRecorder().initializeRunAt(
           parentRunDir,
-          "parent-key",
+          parentRoot.workflowKey,
           1,
           Date.now(),
           EXECUTION_STATES.RUNNING
@@ -7872,36 +8387,110 @@ suite("WorkflowExecutor sub-workflow steps", () => {
       run.context.outputHistoryManager = history;
       const stepId = run.queue.getState().steps[0]?._runtime?.stepId;
       const queueParent: SubWorkflowParentLink = {
-        workflowKey: "parent-key" as WorkflowKey,
-        runRef: parentRunRef,
+        ...parentRoot,
         phase: FINAL_STEP_PHASES.QUEUE,
         stepId: stepId ?? "",
       };
-      return { ...run, history, queueParent, workflowStep };
-    }
-
-    async function writeChildManifest(
-      executionState: (typeof EXECUTION_STATES)[keyof typeof EXECUTION_STATES],
-      parentRun: SubWorkflowParentLink
-    ): Promise<void> {
-      const childRunDir = WorkflowPaths.runDir(tempRoot, childKey, childRunRef);
-      await fs.mkdir(childRunDir, { recursive: true });
+      const recordedAddress = childRunAddressOf(
+        finalStep
+          ? (workflowStep._runtime as SubWorkflowRuntimeMetadata)
+          : { stepId, childRun: record },
+        parentRoot,
+        finalStep ? 1 : undefined
+      ) as ChildRunAddress;
+      await writeTrustedRunFile(runAddressFilePath(tempRoot, parentRoot), {
+        steps: run.queue.getState().steps,
+        ...(finalStep ? { finalStep: workflowStep } : {}),
+        definitionRevision: 1,
+        _runtime: {
+          currentIndex: 0,
+          executionState: EXECUTION_STATES.RUNNING,
+        },
+      });
+      // Every published attempt has a manifest, including self-contained runs.
+      // A missing manifest is unreadable, never evidence of a file child.
       await new TimelineRecorder().initializeRunAt(
-        childRunDir,
-        childKey,
+        WorkflowPaths.runAddressDir(tempRoot, recordedAddress),
+        parentRoot.workflowKey,
         1,
         Date.now(),
-        executionState,
-        1,
-        undefined,
-        parentRun
+        EXECUTION_STATES.STOPPED
       );
+      return { ...run, history, queueParent, workflowStep, recordedAddress };
     }
 
-    function recordedChildRunRef(queue: PromptQueue): string | undefined {
+    /**
+     * Writes the recorded attempt as a joined child in `executionState`: the
+     * root's wrapper gains the snapshot a file launch records, and the child
+     * its `run.json` and a launch record built from that wrapper. `unreadable`
+     * writes only the child's empty directory, with no `run.json`: an
+     * unreadable child that is never continued (design §8).
+     */
+    async function writeChildRunFile(
+      address: ChildRunAddress,
+      executionState: (typeof EXECUTION_STATES)[keyof typeof EXECUTION_STATES],
+      options: {
+        runtime?: Record<string, unknown>;
+        body?: WorkflowStep[];
+        runtimeById?: Record<string, Record<string, unknown>>;
+        unreadable?: boolean;
+      } = {}
+    ): Promise<void> {
+      if (options.unreadable) {
+        await fs.mkdir(WorkflowPaths.runAddressDir(tempRoot, address), {
+          recursive: true,
+        });
+        return;
+      }
+      const rootPath = runAddressFilePath(tempRoot, parentRoot);
+      const rootFile = JSON.parse(
+        await fs.readFile(rootPath, "utf8")
+      ) as WorkingFile;
+      const final =
+        parseChildRunSegment(address.child[0].segment)?.pass !== undefined;
+      const authored = (
+        final ? rootFile.finalStep : rootFile.steps?.[0]
+      ) as SubWorkflowStep;
+      const wrapper: SubWorkflowStep =
+        typeof authored.workflow === "string"
+          ? {
+              ...authored,
+              resolvedWorkflow: {
+                definition: {
+                  steps: options.body ?? [],
+                  finalStep: { prompt: "final" },
+                },
+                sourcePath: authored.workflow,
+                sourceHash: "a".repeat(64),
+                loadedAt: 1,
+              },
+            }
+          : authored;
+      if (final) rootFile.finalStep = wrapper;
+      else rootFile.steps![0] = wrapper;
+      await writeTrustedRunFile(rootPath, rootFile);
+      // The setup's manifest has no launch record; the fixture writes one.
+      await fs.rm(WorkflowPaths.runAddressDir(tempRoot, address), {
+        recursive: true,
+        force: true,
+      });
+      await writeJoinedChildRunFixture({
+        stateRoot: tempRoot,
+        workflowKey: parentRoot.workflowKey,
+        runRef: parentRunRef,
+        child: address.child,
+        wrapper,
+        state: executionState,
+        currentIndex: 0,
+        runtime: options.runtime,
+        runtimeById: options.runtimeById,
+      });
+    }
+
+    function recordedChildRun(queue: PromptQueue): ChildRunRecord | undefined {
       const step = queue.getState().steps[0];
       return step && isSubWorkflowStep(step)
-        ? step._runtime?.childRunRef
+        ? step._runtime?.childRun
         : undefined;
     }
 
@@ -7911,6 +8500,13 @@ suite("WorkflowExecutor sub-workflow steps", () => {
       );
     }
 
+    async function resetRuns(): Promise<void> {
+      await fs.rm(WorkflowPaths.runsRoot(tempRoot), {
+        recursive: true,
+        force: true,
+      });
+    }
+
     /** What every launch from `setupRecordedRun`'s queue step must carry. */
     function assertFreshLaunchShape(
       request: SubWorkflowLaunchRequest | undefined,
@@ -7918,10 +8514,15 @@ suite("WorkflowExecutor sub-workflow steps", () => {
     ): void {
       assert.ok(request);
       assert.deepStrictEqual(request.parent, run.queueParent);
-      assert.deepStrictEqual(request.source, {
-        kind: "file",
-        resolvedPath: run.childPath,
-      });
+      assert.strictEqual(request.source.kind, "file");
+      assert.strictEqual(
+        request.source.referenceBase.sourceDefinitionPath,
+        run.childPath
+      );
+      assert.strictEqual(
+        request.source.definitionSeed?.wrapper.resolvedWorkflow?.sourcePath,
+        run.childPath
+      );
       assert.strictEqual(request.stateRoot, tempRoot);
       assert.deepStrictEqual(
         {
@@ -7937,10 +8538,14 @@ suite("WorkflowExecutor sub-workflow steps", () => {
       ]);
     }
 
-    test("a recorded COMPLETED child settles the step without a launch and records one settlement", async () => {
+    test("a recorded COMPLETED attempt settles the step without a launch and records one settlement", async () => {
       for (const alreadyRecorded of [false, true]) {
         const run = await setupRecordedRun();
-        await writeChildManifest(EXECUTION_STATES.COMPLETED, run.queueParent);
+        const entry = run.recordedAddress.child[0];
+        await writeChildRunFile(
+          run.recordedAddress,
+          EXECUTION_STATES.COMPLETED
+        );
         if (alreadyRecorded) {
           await run.history.recordSubWorkflowSettled(
             run.context.historyFilePath,
@@ -7949,8 +8554,7 @@ suite("WorkflowExecutor sub-workflow steps", () => {
             0,
             {
               resolvedWorkflowPath: run.childPath,
-              childWorkflowKey: childKey,
-              childRunRef,
+              child: entry,
               outcome: { status: PROMPT_TERMINAL_STATUS.COMPLETED },
             }
           );
@@ -7975,51 +8579,40 @@ suite("WorkflowExecutor sub-workflow steps", () => {
           1,
           `alreadyRecorded=${alreadyRecorded}`
         );
-        assert.strictEqual(settled[0]?.payload.childRunRef, childRunRef);
-        await fs.rm(WorkflowPaths.runsRoot(tempRoot), {
-          recursive: true,
-          force: true,
-        });
+        assert.deepStrictEqual(settled[0]?.payload.child, entry);
+        assert.deepStrictEqual(recordedChildRun(run.queue)?.attempt, 1);
+        await resetRuns();
       }
     });
 
-    test("a recorded COMPLETED child's settlement carries the worktree and ran-with its run file records", async () => {
+    test("a recorded COMPLETED attempt's settlement carries the worktree and ran-with its run file records", async () => {
       const run = await setupRecordedRun();
-      await writeChildManifest(EXECUTION_STATES.COMPLETED, run.queueParent);
-      await fs.writeFile(
-        WorkflowPaths.runFilePath(tempRoot, childKey, childRunRef),
-        JSON.stringify({
-          steps: [
-            {
-              prompt: "lane",
-              _runtime: { harness: "claude-cli", model: "opus" },
-            },
-          ],
-          _runtime: {
-            currentIndex: 1,
-            executionState: EXECUTION_STATES.COMPLETED,
-            worktree: {
-              schemaVersion: 1,
-              mode: WORKTREE_MODES.MANAGED,
-              origin: "created",
-              branchName: "ctrlyoke/lane/run-1",
-              worktreePath: "/tmp/worktree",
-              executionRoot: "/tmp/worktree",
-              executionCheckoutRoot: "/tmp/worktree",
-              sourceCheckoutRoot: "/tmp/source",
-              namedWorkspaceRoots: [],
-              baseCommit: "abc",
-              finalBranchTip: "def",
-              mergeOutcome: "merged",
-              lifecycleOwner: "ctrlyoke",
-              lifecycleState: "settled",
-              directoryState: "removed",
-              branchState: "present",
-              updatedAt: 1,
-            },
+      await writeChildRunFile(run.recordedAddress, EXECUTION_STATES.COMPLETED, {
+        body: [{ prompt: "lane", _runtime: { stepId: "lane" } }],
+        runtimeById: { lane: { harness: "claude-cli", model: "opus" } },
+        runtime: {
+          currentIndex: 1,
+          worktree: {
+            schemaVersion: 1,
+            mode: WORKTREE_MODES.MANAGED,
+            origin: "created",
+            branchName: "ctrlyoke/lane/run-1",
+            worktreePath: "/tmp/worktree",
+            executionRoot: "/tmp/worktree",
+            executionCheckoutRoot: "/tmp/worktree",
+            sourceCheckoutRoot: "/tmp/source",
+            namedWorkspaceRoots: [],
+            baseCommit: "abc",
+            finalBranchTip: "def",
+            mergeOutcome: "merged",
+            lifecycleOwner: "ctrlyoke",
+            lifecycleState: "settled",
+            directoryState: "removed",
+            branchState: "present",
+            updatedAt: 1,
           },
-        })
-      );
+        },
+      });
       // The real launcher, whose factory must never be asked for an
       // instance: a COMPLETED child is read, not relaunched.
       run.context.subWorkflowHost = new SubWorkflowLauncher(() => {
@@ -8035,6 +8628,8 @@ suite("WorkflowExecutor sub-workflow steps", () => {
       const settled = await settledEvents(run.context.historyFilePath);
       assert.strictEqual(settled.length, 1);
       const payload = settled[0]!.payload as SubWorkflowOutput;
+      assert.strictEqual(payload.stepCount, 1);
+      assert.deepStrictEqual(payload.child, run.recordedAddress.child[0]);
       assert.strictEqual(payload.worktree?.branchName, "ctrlyoke/lane/run-1");
       assert.strictEqual(payload.worktree?.mergeOutcome, "merged");
       assert.deepStrictEqual(payload.ranWith, {
@@ -8043,10 +8638,10 @@ suite("WorkflowExecutor sub-workflow steps", () => {
       });
     });
 
-    test("a recorded STOPPED or ERROR child is continued with the same launch request a fresh launch gets", async () => {
+    test("a recorded STOPPED or ERROR attempt is continued with the same launch request a fresh launch gets", async () => {
       for (const state of [EXECUTION_STATES.STOPPED, EXECUTION_STATES.ERROR]) {
         const run = await setupRecordedRun();
-        await writeChildManifest(state, run.queueParent);
+        await writeChildRunFile(run.recordedAddress, state);
         const host = new RecordingSubWorkflowHost();
         run.context.subWorkflowHost = host;
 
@@ -8055,66 +8650,77 @@ suite("WorkflowExecutor sub-workflow steps", () => {
         assert.strictEqual(host.requests.length, 1, state);
         const [request] = host.requests;
         assertFreshLaunchShape(request, run);
-        assert.deepStrictEqual(request?.resumeChildRun, {
-          workflowKey: childKey,
-          runRef: childRunRef,
+        // The same attempt, by path: no parent-link comparison any more.
+        assert.deepStrictEqual(request?.resumeChildRun, run.recordedAddress);
+        assert.deepStrictEqual(recordedChildRun(run.queue), {
+          attempt: 1,
+          resolvedWorkflowPath: run.childPath,
         });
-        assert.strictEqual(recordedChildRunRef(run.queue), childRunRef);
         assert.strictEqual(
           run.queue.getState().results[0]?.status,
           STEP_STATUS.COMPLETED
         );
-        await fs.rm(WorkflowPaths.runsRoot(tempRoot), {
-          recursive: true,
-          force: true,
-        });
+        await resetRuns();
       }
     });
 
-    test("a child recorded for another parent step or run, or with no run directory, launches fresh", async () => {
-      const foreignParents: Array<
-        (parent: SubWorkflowParentLink) => SubWorkflowParentLink | undefined
-      > = [
-        (parent) =>
-          ({ ...parent, stepId: "other-step" }) as SubWorkflowParentLink,
-        (parent) => ({
-          ...parent,
-          runRef: WorkflowPaths.formatRunRef(Date.UTC(2026, 10, 25)),
-        }),
-        () => undefined,
-      ];
-      for (const foreignParent of foreignParents) {
+    test("a recorded attempt that is missing or unreadable launches a new attempt", async () => {
+      for (const variant of ["missing", "unreadable"] as const) {
         const run = await setupRecordedRun();
-        const recordedParent = foreignParent(run.queueParent);
-        if (recordedParent) {
-          await writeChildManifest(EXECUTION_STATES.STOPPED, recordedParent);
+        if (variant === "unreadable") {
+          const runFile = runAddressFilePath(tempRoot, run.recordedAddress);
+          await fs.mkdir(path.dirname(runFile), { recursive: true });
+          await fs.writeFile(runFile, "{ not json");
         }
         const host = new RecordingSubWorkflowHost();
         run.context.subWorkflowHost = host;
 
         await run.executor.execute(run.integration, run.context);
 
-        assert.strictEqual(host.requests.length, 1);
+        assert.strictEqual(host.requests.length, 1, variant);
         const [request] = host.requests;
         assertFreshLaunchShape(request, run);
-        assert.strictEqual(request?.resumeChildRun, undefined);
-        assert.strictEqual(recordedChildRunRef(run.queue), freshRunRef);
-        await fs.rm(WorkflowPaths.runsRoot(tempRoot), {
-          recursive: true,
-          force: true,
-        });
+        assert.strictEqual(request?.resumeChildRun, undefined, variant);
+        assert.strictEqual(
+          recordedChildRun(run.queue)?.attempt,
+          FRESH_ATTEMPT,
+          variant
+        );
+        await resetRuns();
       }
     });
 
-    test("a file child whose step now names another file launches fresh instead of continuing the recorded child", async () => {
+    test("a step whose runtime a rewind cleared launches a new attempt beside the old one", async () => {
+      const run = await setupRecordedRun();
+      await writeChildRunFile(run.recordedAddress, EXECUTION_STATES.STOPPED);
+      // A rewind clears the step's `_runtime` (keeping only its identity),
+      // so the record that named attempt 1 is gone.
+      const step = run.queue.getState().steps[0];
+      assert.ok(step && isSubWorkflowStep(step));
+      step._runtime = { stepId: step._runtime?.stepId };
+      const host = new RecordingSubWorkflowHost();
+      run.context.subWorkflowHost = host;
+
+      await run.executor.execute(run.integration, run.context);
+
+      assert.strictEqual(host.requests.length, 1);
+      assert.strictEqual(host.requests[0]?.resumeChildRun, undefined);
+      assert.strictEqual(recordedChildRun(run.queue)?.attempt, FRESH_ATTEMPT);
+      // Attempt 1 stays where it was.
+      await fs.access(
+        WorkflowPaths.childRunStatePath(tempRoot, run.recordedAddress)
+      );
+    });
+
+    test("a file child whose step now names another file launches a new attempt instead of continuing the recorded one", async () => {
       const otherPath = path.join(tempRoot, "other.ctrlyoke.yaml");
-      await fs.writeFile(otherPath, "name: other\nsteps: []\n");
+      await fs.writeFile(otherPath, "name: other\nsteps:\n  - prompt: other\n");
       for (const state of [
         EXECUTION_STATES.STOPPED,
         EXECUTION_STATES.COMPLETED,
       ]) {
         const run = await setupRecordedRun(false, otherPath);
-        await writeChildManifest(state, run.queueParent);
+        await writeChildRunFile(run.recordedAddress, state);
         const host = new RecordingSubWorkflowHost();
         run.context.subWorkflowHost = host;
 
@@ -8123,25 +8729,27 @@ suite("WorkflowExecutor sub-workflow steps", () => {
         assert.strictEqual(host.requests.length, 1, state);
         const [request] = host.requests;
         assert.strictEqual(request?.resumeChildRun, undefined, state);
+        assert.strictEqual(request?.source.kind, "file", state);
+        assert.strictEqual(
+          request?.source.referenceBase.sourceDefinitionPath,
+          otherPath,
+          state
+        );
         assert.deepStrictEqual(
-          request?.source,
-          { kind: "file", resolvedPath: otherPath },
+          recordedChildRun(run.queue),
+          { attempt: FRESH_ATTEMPT, resolvedWorkflowPath: otherPath },
           state
         );
         const step = run.queue.getState().steps[0];
         assert.ok(step && isSubWorkflowStep(step));
-        assert.strictEqual(step._runtime?.childRunRef, freshRunRef, state);
         assert.strictEqual(step._runtime?.resolvedWorkflowPath, otherPath);
-        await fs.rm(WorkflowPaths.runsRoot(tempRoot), {
-          recursive: true,
-          force: true,
-        });
+        await resetRuns();
       }
     });
 
-    test("a file child under a step since edited to an inline definition launches fresh", async () => {
+    test("a file child under a step since edited to an inline definition launches a new attempt", async () => {
       const run = await setupRecordedRun(false, { prompt: "inline now" });
-      await writeChildManifest(EXECUTION_STATES.STOPPED, run.queueParent);
+      await writeChildRunFile(run.recordedAddress, EXECUTION_STATES.STOPPED);
       const host = new RecordingSubWorkflowHost();
       run.context.subWorkflowHost = host;
 
@@ -8151,39 +8759,41 @@ suite("WorkflowExecutor sub-workflow steps", () => {
       const [request] = host.requests;
       assert.strictEqual(request?.resumeChildRun, undefined);
       assert.strictEqual(request?.source.kind, "inline");
+      // The inline launch records no file, so a later Continue reattaches.
+      assert.deepStrictEqual(recordedChildRun(run.queue), {
+        attempt: FRESH_ATTEMPT,
+      });
       const step = run.queue.getState().steps[0];
       assert.ok(step && isSubWorkflowStep(step));
-      assert.strictEqual(step._runtime?.childRunRef, freshRunRef);
-      // The inline launch clears the old file so a later Continue reattaches.
       assert.strictEqual(step._runtime?.resolvedWorkflowPath, undefined);
     });
 
-    test("an inline child recorded with no resolved path reattaches", async () => {
+    test("an unreadable inline child recorded with no resolved path launches a new attempt", async () => {
       const run = await setupRecordedRun(
         false,
         { prompt: "inline child" },
         null
       );
-      await writeChildManifest(EXECUTION_STATES.STOPPED, run.queueParent);
+      await writeChildRunFile(run.recordedAddress, EXECUTION_STATES.STOPPED, {
+        unreadable: true,
+      });
       const host = new RecordingSubWorkflowHost();
       run.context.subWorkflowHost = host;
 
       await run.executor.execute(run.integration, run.context);
 
       assert.strictEqual(host.requests.length, 1);
-      assert.deepStrictEqual(host.requests[0]?.resumeChildRun, {
-        workflowKey: childKey,
-        runRef: childRunRef,
-      });
+      assert.strictEqual(host.requests[0]?.resumeChildRun, undefined);
+      assert.strictEqual(recordedChildRun(run.queue)?.attempt, FRESH_ATTEMPT);
     });
 
-    test("a file child recorded with no resolved path cannot be confirmed and launches fresh", async () => {
+    test("a file child recorded with no resolved path cannot be confirmed and launches a new attempt", async () => {
       const run = await setupRecordedRun(
         false,
         path.join(tempRoot, "child.ctrlyoke.yaml"),
         null
       );
-      await writeChildManifest(EXECUTION_STATES.STOPPED, run.queueParent);
+      await writeChildRunFile(run.recordedAddress, EXECUTION_STATES.STOPPED);
       const host = new RecordingSubWorkflowHost();
       run.context.subWorkflowHost = host;
 
@@ -8193,15 +8803,10 @@ suite("WorkflowExecutor sub-workflow steps", () => {
       assert.strictEqual(host.requests[0]?.resumeChildRun, undefined);
     });
 
-    test("a finalStep child reattaches only within its own pass", async () => {
+    test("a finalStep child reattaches only within its own pass and keeps the other passes' records", async () => {
       for (const loopIndex of [0, 1]) {
         const run = await setupRecordedRun(true);
-        await writeChildManifest(EXECUTION_STATES.STOPPED, {
-          workflowKey: "parent-key" as WorkflowKey,
-          runRef: parentRunRef,
-          phase: FINAL_STEP_PHASES.FINAL_STEP,
-          loopIndex: 0,
-        });
+        await writeChildRunFile(run.recordedAddress, EXECUTION_STATES.STOPPED);
         const host = new RecordingSubWorkflowHost();
         run.context.subWorkflowHost = host;
         const dispatch = run.executor as unknown as {
@@ -8220,22 +8825,33 @@ suite("WorkflowExecutor sub-workflow steps", () => {
 
         assert.strictEqual(host.requests.length, 1);
         assert.deepStrictEqual(host.requests[0]?.parent, {
-          workflowKey: "parent-key",
-          runRef: parentRunRef,
+          ...parentRoot,
           phase: FINAL_STEP_PHASES.FINAL_STEP,
           loopIndex,
         });
         assert.deepStrictEqual(
           host.requests[0]?.resumeChildRun,
-          loopIndex === 0
-            ? { workflowKey: childKey, runRef: childRunRef }
-            : undefined,
+          loopIndex === 0 ? run.recordedAddress : undefined,
           `loopIndex=${loopIndex}`
         );
-        await fs.rm(WorkflowPaths.runsRoot(tempRoot), {
-          recursive: true,
-          force: true,
-        });
+        const recorded = (
+          run.queue.getWorkflowFile().finalStep as
+            { _runtime?: SubWorkflowRuntimeMetadata } | undefined
+        )?._runtime?.childRunsByPass;
+        assert.deepStrictEqual(
+          recorded,
+          loopIndex === 0
+            ? { 1: { attempt: 1, resolvedWorkflowPath: run.childPath } }
+            : {
+                1: { attempt: 1, resolvedWorkflowPath: run.childPath },
+                2: {
+                  attempt: FRESH_ATTEMPT,
+                  resolvedWorkflowPath: run.childPath,
+                },
+              },
+          `loopIndex=${loopIndex}`
+        );
+        await resetRuns();
       }
     });
   });

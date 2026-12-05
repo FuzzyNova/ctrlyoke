@@ -1,3 +1,13 @@
+import { isDeepStrictEqual } from "util";
+import { splitLines } from "../utils/TextLines";
+import { getFinalAssistantText } from "../utils/StepOutputText";
+import {
+  TIMELINE_EVENT_TYPES,
+  TIMELINE_STORAGE_FILES,
+} from "../types/WorkflowTimelineTypes";
+import { runAddressDir } from "../utils/WorkflowPaths";
+import { describeRunAddress } from "../utils/ChildRunIdentity";
+import { createHash } from "crypto";
 import { promises as fs } from "fs";
 import * as path from "path";
 import { PlatformAdapter } from "../platform/PlatformAdapter";
@@ -6,12 +16,14 @@ import {
   mapSourceDefinitionPathToExecution,
 } from "../platform/WorkspaceRootResolver";
 import type {
-  RunRef,
+  ChildRunRecord,
   SubWorkflowOutput,
-  WorkflowKey,
+  SubWorkflowRuntimeMetadata,
 } from "../types/CtrlYokeTypes";
 import {
   EXECUTION_STATES,
+  type AuthoredInlineWorkflowDefinition,
+  type ResolvedWorkflowSnapshot,
   SubWorkflowStep,
   getFinalStepPassCount,
   type WorkflowAttemptTarget,
@@ -25,27 +37,41 @@ import {
   type SubWorkflowCancellationSource,
 } from "../types/DashboardConstants";
 import type {
+  ChildDefinitionSeed,
+  ChildRunAddress,
   ChildRunLaunchContext,
+  ChildRunPathEntry,
   PreparedSubWorkflowLaunch,
+  RunAddress,
   SubWorkflowHandle,
   SubWorkflowHost,
-  SubWorkflowParentLink,
   SubWorkflowResult,
   SubWorkflowWorktreePlan,
 } from "../types/SubWorkflowTypes";
 import {
-  isSameSubWorkflowParentLink,
+  isChildRunAddress,
   SUB_WORKFLOW_SOURCE_KINDS,
 } from "../types/SubWorkflowTypes";
-import type { WorkflowRunManifest } from "../types/WorkflowTimelineTypes";
-import { getErrorMessage } from "../utils/ErrorUtils";
+import { childRunAddressOf } from "../utils/ChildRunIdentity";
+import {
+  childLaunchTargetOf,
+  queueRunAddress,
+  isSameRunAddress,
+  parentAddressOf,
+} from "../utils/WorkflowPaths";
+import { ChildRunStore } from "./orchestration/ChildRunStore";
+import { getErrorMessage, hasErrnoCode } from "../utils/ErrorUtils";
 import {
   classifyInlineChildWorktree,
   getInlineSubWorkflowPosition,
+  authoredWorkingRoot,
+  inheritedParentRootOf,
   materializeInlineSubWorkflow,
   substituteInlineStepName,
 } from "../utils/InlineSubWorkflowMaterializer";
 import { Log } from "../utils/Log";
+import { withInlineDefinitionIdentities } from "./InlineIdentity";
+import { tracedAwait } from "../utils/TracedAwait";
 import { pathsEqual } from "../utils/PathCasing";
 import { RunStartView } from "../utils/RunStartView";
 import { VAR_SUBSTITUTION_PHASES } from "../utils/VarSubstitutionPolicy";
@@ -59,27 +85,29 @@ import { computeParentLaunchScope } from "./SubWorkflowLaunchContext";
 import { announceSubWorkflowChildLaunch } from "./SubWorkflowChildLaunchNotice";
 import { toOutputExecutionTarget as toWorkflowOutputExecutionTarget } from "./orchestration/StatusMessageReporter";
 import { SubWorkflowControlRelay } from "./orchestration/SubWorkflowControlRelay";
+import { scanTimelineLines } from "../utils/TimelineLineScanner";
 import {
   type ParallelGroupPreflightMember,
   type ParallelGroupPreflightResult,
 } from "./ParallelGroupPreflight";
 import { PromptFileParser } from "./PromptFileParser";
+import { snapshotDefinitionOf } from "./ResolvedWorkflowSnapshot";
+import { extractWorkflowName } from "../utils/WorkflowName";
+import {
+  childSnapshotAccess,
+  type ChildSnapshotEntry,
+  type ChildSnapshotOutcome,
+} from "./orchestration/ChildSnapshotRecorder";
 import { type PromptFileResolutionOptions } from "./PromptFileResolutionOptions";
 import { PromptQueue } from "./PromptQueue";
 import { resolveSubWorkflowReference } from "./SubWorkflowReferenceStep";
 
 import type { WorkflowExecutionContext } from "./WorkflowExecutor";
 type ExecutionTarget = WorkflowAttemptTarget;
-/** The child file content a sub-workflow preparation parsed. */
-interface ParsedSubWorkflowFile {
-  readonly path: string;
-  readonly content: string;
-}
-
-/** A sub-workflow preparation, with the file content a parse read. */
+/** A sub-workflow preparation, with a file snapshot a group has yet to record. */
 interface SubWorkflowPreparation {
   readonly launch: PreparedSubWorkflowLaunch;
-  readonly parsedFile?: ParsedSubWorkflowFile;
+  readonly pendingSnapshot?: ChildSnapshotEntry;
 }
 
 /** One parallel sub-workflow member's preparation, shared by its preflights. */
@@ -87,7 +115,10 @@ interface PreparedSubWorkflowMemberEntry {
   /** The authored `workflow` value the entry was prepared from. */
   readonly fingerprint: string;
   launch: PreparedSubWorkflowLaunch;
-  readonly parsedFile?: ParsedSubWorkflowFile;
+  /** A snapshot the member read that `recordGroupSnapshots` has yet to record. */
+  pendingSnapshot?: ChildSnapshotEntry;
+  /** A failed batch record settles this admission even if disk merged a new wrapper. */
+  snapshotRecordFailed?: boolean;
 }
 
 export interface NonHarnessStepSettlement {
@@ -132,8 +163,8 @@ export class SubWorkflowStepRunner {
    * `stepId`. Group preflight and each member's dispatch preflight share one
    * entry, so a child file is parsed once and the D4c result recorded for the
    * group reaches that member's launch. Keyed with the authored `workflow`
-   * value, so an edit between the two preflights prepares again, and a child
-   * file whose content changed since its parse is parsed again too.
+   * value, so a wrapper edit between preflights prepares again; edits to the
+   * file itself never replace a recorded snapshot.
    *
    * Scoped to one group dispatch: cleared on every exit from it, including a
    * group preflight that throws before the group run exists, so a Continue
@@ -152,7 +183,7 @@ export class SubWorkflowStepRunner {
     number,
     NonNullable<ChildRunLaunchContext["parentScope"]>
   >();
-  /** Parses sub-workflow members' child files for group preflight. */
+  /** Parses the bytes read for a file child's first snapshot. */
   private subWorkflowParser: PromptFileParser | undefined;
 
   constructor(private readonly deps: SubWorkflowStepRunnerDependencies) {}
@@ -160,6 +191,10 @@ export class SubWorkflowStepRunner {
   clearPreparedMembers(): void {
     this.preparedSubWorkflowMembers.clear();
     this.groupParentScopes.clear();
+  }
+
+  discardPreparedMember(stepId: string): void {
+    this.preparedSubWorkflowMembers.delete(stepId);
   }
 
   async executeSubWorkflowStep(
@@ -331,13 +366,18 @@ export class SubWorkflowStepRunner {
 
     const queueState = this.deps.promptQueue.getState();
     const stepId = authoredStep._runtime?.stepId;
+    // This run is the child's parent: a root run, or itself a child run.
+    const parentAddress = queueRunAddress(queueState);
     if (
-      !queueState.workflowKey ||
-      !queueState.runRef ||
+      !parentAddress ||
       (target.kind === FINAL_STEP_PHASES.QUEUE && !stepId)
     ) {
       return settleFailure("Sub-workflow parent run identity is unavailable");
     }
+    const pass =
+      target.kind === FINAL_STEP_PHASES.FINAL_STEP
+        ? target.loopIndex + 1
+        : undefined;
 
     let handle: SubWorkflowHandle | undefined;
     let completedChild = false;
@@ -345,8 +385,9 @@ export class SubWorkflowStepRunner {
     try {
       try {
         const parent = {
-          workflowKey: queueState.workflowKey,
-          runRef: queueState.runRef,
+          workflowKey: parentAddress.workflowKey,
+          runRef: parentAddress.runRef,
+          ...(parentAddress.child ? { child: parentAddress.child } : {}),
           ...(target.kind === FINAL_STEP_PHASES.QUEUE
             ? { phase: FINAL_STEP_PHASES.QUEUE, stepId: stepId! }
             : {
@@ -356,7 +397,8 @@ export class SubWorkflowStepRunner {
         } as const;
         const recorded = await this.resolveRecordedChildRun(
           authoredStep,
-          parent,
+          parentAddress,
+          pass,
           context,
           filePath
         );
@@ -382,13 +424,11 @@ export class SubWorkflowStepRunner {
             host.readCompletedChild
               ? host.readCompletedChild({
                   stateRoot: context.executionWorkspace.stateRoot,
-                  workflowKey: recorded.run.workflowKey,
-                  runRef: recorded.run.runRef,
+                  address: recorded.run,
                 })
               : Promise.resolve({ status: PROMPT_TERMINAL_STATUS.COMPLETED });
           handle = {
-            workflowKey: recorded.run.workflowKey,
-            runRef: recorded.run.runRef,
+            address: recorded.run,
             done: completedResult,
             pause: async () => undefined,
             cancelPause: async () => undefined,
@@ -396,12 +436,16 @@ export class SubWorkflowStepRunner {
           };
         } else if (control.wasStopRequested) {
           return settleCancelled();
-        } else
+        } else {
+          if (!resumeChildRun) childLaunchTargetOf(parent, queueState.steps);
           handle = await host.launch({
             source,
             parent,
             ...(launchContext ? { launchContext } : {}),
             ...(resumeChildRun ? { resumeChildRun } : {}),
+            ...(context.getRunTreeLease?.()
+              ? { treeLease: context.getRunTreeLease() }
+              : {}),
             stateRoot: context.executionWorkspace.stateRoot,
             parentExecution: {
               executionRoot: context.executionWorkspace.executionRoot,
@@ -434,6 +478,7 @@ export class SubWorkflowStepRunner {
             // sibling that is still running.
             concurrent: (preflightMember?.groupEffectiveWidth ?? 1) > 1,
           });
+        }
       } catch (error) {
         if (control.wasStopRequested) return settleCancelled();
         // No child run exists yet (e.g. the file failed to load before the
@@ -445,13 +490,20 @@ export class SubWorkflowStepRunner {
         );
       }
       await control.attach(handle);
+      const launched = handle;
+      const childEntry = relativeChildEntry(launched.address, parentAddress);
       const runtimeIndex =
         target.kind === FINAL_STEP_PHASES.QUEUE
           ? target.stepIndex
           : queueState.steps.length;
+      const record = this.childRunRecordFor(
+        runtimeIndex,
+        childEntry,
+        pass,
+        filePath
+      );
       await this.deps.promptQueue.persistRuntimeMetadata(runtimeIndex, {
-        childWorkflowKey: handle.workflowKey,
-        childRunRef: handle.runRef,
+        ...record,
         // Runtime metadata merges, so an inline launch clears the file an
         // earlier file launch of this step recorded (D6 matches on it).
         resolvedWorkflowPath: filePath,
@@ -459,16 +511,15 @@ export class SubWorkflowStepRunner {
       announceSubWorkflowChildLaunch(
         context.dashboardProvider,
         target,
-        { childWorkflowKey: handle.workflowKey, childRunRef: handle.runRef },
+        record,
         this.deps.promptQueue.getFinalStepRuntime()
       );
-      const result = this.asStepOutcome(await handle.done, control);
+      const result = this.asStepOutcome(await launched.done, control);
       const settlementAlreadyRecorded =
-        completedChild && context.historyFilePath
+        completedChild && context.historyFilePath && childEntry
           ? await context.outputHistoryManager?.hasSubWorkflowSettlement(
               context.historyFilePath,
-              handle.workflowKey,
-              handle.runRef
+              childEntry
             )
           : false;
       if (!settlementAlreadyRecorded) {
@@ -481,8 +532,7 @@ export class SubWorkflowStepRunner {
             ...(filePath !== undefined
               ? { resolvedWorkflowPath: filePath }
               : {}),
-            childWorkflowKey: handle.workflowKey,
-            childRunRef: handle.runRef,
+            ...childEntryField(childEntry),
             outcome: {
               status: result.status,
               ...(result.failedToStart !== undefined
@@ -495,9 +545,18 @@ export class SubWorkflowStepRunner {
                 ? { failureMessage: result.failureMessage }
                 : {}),
             },
+            ...(!result.failureMessage && launched.address
+              ? {
+                  summaryLine: await readChildSummaryLine(
+                    context.executionWorkspace.stateRoot,
+                    launched.address
+                  ),
+                }
+              : {}),
             ...(result.worktree ? { worktree: result.worktree } : {}),
             ...(result.ranWith ? { ranWith: result.ranWith } : {}),
-          }
+          },
+          launched.address
         );
       }
       childSettlementRecorded = true;
@@ -537,13 +596,15 @@ export class SubWorkflowStepRunner {
             ...(filePath !== undefined
               ? { resolvedWorkflowPath: filePath }
               : {}),
-            childWorkflowKey: handle.workflowKey,
-            childRunRef: handle.runRef,
+            ...childEntryField(
+              relativeChildEntry(handle.address, parentAddress)
+            ),
             outcome: {
               status: PROMPT_TERMINAL_STATUS.FAILED,
               failureMessage: message,
             },
-          }
+          },
+          handle.address
         );
       }
       return settleFailure(message, handle !== undefined);
@@ -565,18 +626,13 @@ export class SubWorkflowStepRunner {
   ): Promise<ChildRunLaunchContext> {
     const { executionRoot, executionCheckoutRoot } = context.executionWorkspace;
     const checkoutRoot = executionCheckoutRoot ?? executionRoot;
-    const inlineParent =
-      prepared.source.kind === SUB_WORKFLOW_SOURCE_KINDS.INLINE
-        ? prepared.source.parentDefinition
-        : undefined;
+    const base = prepared.source.referenceBase;
     return {
       // A file child is its own definition, resolved in the parent's
       // execution checkout; an inline child resolves against its parent's.
-      sourceDefinitionPath: filePath ?? inlineParent?.sourceDefinitionPath,
-      trustIdentityPath: filePath ?? inlineParent?.trustIdentityPath,
-      sourceCheckoutRoot: inlineParent
-        ? inlineParent.sourceCheckoutRoot
-        : checkoutRoot,
+      sourceDefinitionPath: base.sourceDefinitionPath,
+      trustIdentityPath: base.trustIdentityPath,
+      sourceCheckoutRoot: base.sourceCheckoutRoot,
       executionRoot,
       executionCheckoutRoot: checkoutRoot,
       ancestorPaths: this.ancestorPathsForChild(
@@ -605,16 +661,13 @@ export class SubWorkflowStepRunner {
       const shared = this.groupParentScopes.get(groupStart);
       if (shared) return { parentScope: shared };
     }
-    if (!queueState.workflowKey || !queueState.runRef) return {};
+    const ownAddress = queueRunAddress(queueState);
+    if (!ownAddress) return {};
     let nextSequence: number;
     try {
       nextSequence =
-        (
-          await context.outputHistoryManager?.readRunManifest(
-            queueState.workflowKey,
-            queueState.runRef
-          )
-        )?.nextSequence ?? Number.NaN;
+        (await context.outputHistoryManager?.readRunManifest(ownAddress))
+          ?.nextSequence ?? Number.NaN;
     } catch {
       return {};
     }
@@ -628,7 +681,9 @@ export class SubWorkflowStepRunner {
         this.deps.promptQueue.getFinalStepRuntime()
       ),
       timelineCutoff: nextSequence - 1,
-      definitionRevision: queueState.definitionRevision,
+      // The parent's timeline revision: its own definition revision, or for a
+      // joined child its own counter (design §5.5), which attempts record.
+      definitionRevision: this.deps.promptQueue.getTimelineRevision(),
     });
     if (groupMember) this.groupParentScopes.set(groupStart, parentScope);
     return { parentScope };
@@ -644,21 +699,54 @@ export class SubWorkflowStepRunner {
     target: ExecutionTarget,
     attemptIndex: number,
     stepId: string | undefined,
-    settledOutput: SubWorkflowOutput
+    settledOutput: SubWorkflowOutput,
+    childAddress?: RunAddress
   ): Promise<void> {
+    if (childAddress) {
+      try {
+        const child = await ChildRunStore.readRunFile(
+          context.executionWorkspace.stateRoot,
+          childAddress
+        );
+        settledOutput = {
+          ...settledOutput,
+          stepCount: child.steps?.length ?? 0,
+        };
+      } catch (error) {
+        // A child that could not be read has no reliable count.
+        Log.debug(
+          `[SubWorkflowStepRunner] No step count for the settled child: ${getErrorMessage(error)}`
+        );
+      }
+    }
+    const failureMessage = settledOutput.outcome.failureMessage;
+    if (failureMessage && !settledOutput.summaryLine) {
+      settledOutput = {
+        ...settledOutput,
+        summaryLine: failureMessage.trim().replace(/\s+/g, " ").slice(0, 200),
+      };
+    }
     if (!context.historyFilePath || !context.outputHistoryManager) return;
     try {
-      const eventAddress =
-        await context.outputHistoryManager.recordSubWorkflowSettled(
-          context.historyFilePath,
-          toWorkflowOutputExecutionTarget(target),
-          this.deps.getRunIndexForTarget(context, target),
-          attemptIndex,
-          settledOutput,
-          context.getDefinitionRevisionContext?.(),
-          undefined,
-          target.kind === FINAL_STEP_PHASES.QUEUE ? stepId : undefined
-        );
+      const { historyFilePath, outputHistoryManager } = context;
+      // Traced: a lane settling here while a sibling reads this run's prior
+      // context is the suspected overlap of the `$parent:` hang (see
+      // dev/bugs/backlog/parallel-workflow-lane-hangs-in-parent-prior-context.md).
+      const eventAddress = await tracedAwait(
+        "SubWorkflowStepRunner",
+        `record settlement of step ${stepId ?? target.kind}`,
+        () =>
+          outputHistoryManager.recordSubWorkflowSettled(
+            historyFilePath,
+            toWorkflowOutputExecutionTarget(target),
+            this.deps.getRunIndexForTarget(context, target),
+            attemptIndex,
+            settledOutput,
+            context.getDefinitionRevisionContext?.(),
+            undefined,
+            target.kind === FINAL_STEP_PHASES.QUEUE ? stepId : undefined
+          )
+      );
       if (eventAddress) {
         context.dashboardProvider?.updateSubWorkflowSettled?.({
           target: toWorkflowOutputExecutionTarget(target),
@@ -696,247 +784,426 @@ export class SubWorkflowStepRunner {
 
   /**
    * Resolve a sub-workflow step's child before launch: materialize an inline
-   * definition (D13), or resolve a file reference (D5) and check it against
-   * the active chain (D10). A file child stays unparsed here; a parallel
-   * member parses it through `parseSubWorkflowChild`. Never throws: a failure
-   * is the step's start failure.
+   * definition (D13), or take a file child's snapshot (§3.1): the one the
+   * root run file already holds, else the file read once, parsed and recorded.
+   * Never throws: a failure is the step's start failure.
    */
-  private async prepareSubWorkflowLaunch(
+  protected async prepareSubWorkflowLaunch(
     authoredStep: SubWorkflowStep,
     stepIndex: number,
     target: ExecutionTarget,
     context: WorkflowExecutionContext
   ): Promise<PreparedSubWorkflowLaunch> {
-    try {
-      if (typeof authoredStep.workflow !== "string") {
-        // Materialize from the authored definition: the child substitutes its
-        // own fields with its merged vars, exactly once.
-        const materialized = materializeInlineSubWorkflow(
-          this.deps.promptQueue.getWorkflowFile(),
-          this.deps.getRunStartView(context).vars,
-          authoredStep,
-          getInlineSubWorkflowPosition(
-            target.kind === FINAL_STEP_PHASES.FINAL_STEP
-              ? { isFinalStep: true, passNumber: target.loopIndex + 1 }
-              : { isFinalStep: false, stepIndex }
-          ),
-          this.deps.promptQueue.getState().workflowName,
-          substituteInlineStepName(
-            authoredStep,
-            this.deps.getRunStartView(context).vars,
-            target.kind === FINAL_STEP_PHASES.FINAL_STEP ? -1 : stepIndex
-          )
-        );
-        // Inside a Test run's tree the child never gets a real checkout
-        // (I11); the plan, and so the preflight, sees the isolated one.
-        const definition = context.testIsolation
-          ? isolateDescendantWorktree(materialized.definition)
-          : materialized.definition;
-        const { plan: worktreePlan } = classifyInlineChildWorktree(definition);
-        return {
-          ok: true,
-          source: {
-            kind: SUB_WORKFLOW_SOURCE_KINDS.INLINE,
-            ...materialized,
-            definition,
-            // The inline step was authored in, and validated against, the
-            // parent's file: the child resolves references and trust from it.
-            parentDefinition: {
-              ...this.inlineParentReferenceBase(
-                context,
-                subWorkflowCreatesWorktree(worktreePlan)
-              ),
-              trustIdentityPath: context.workflowTrustSourcePath,
-            },
-          },
-          worktreePlan,
-        };
-      }
-      // A workflow path is never variable-substituted (D11).
-      const workflowPath = authoredStep.workflow;
-      const { promptFileResolver, sourceDefinitionPath } =
-        this.deps.getPromptFileResolutionOptions(context);
-      const resolution = await resolveSubWorkflowReference(
-        workflowPath,
-        promptFileResolver,
-        sourceDefinitionPath
-      );
-      if (!resolution.ok) {
-        return { ok: false, failureMessage: resolution.message };
-      }
-      const resolvedPath = path.resolve(resolution.path);
-      // The ancestors are in this workflow's source checkout (the root's
-      // authored file); the resolved path is in its execution checkout.
-      const comparable = this.toSourceCheckoutFrame(context, resolvedPath);
-      const ancestors = context.ancestorPaths ?? [];
-      if (
-        ancestors.some((ancestor) =>
-          pathsEqual(path.resolve(ancestor), comparable)
-        )
-      ) {
-        const chain = [...ancestors, comparable]
-          .map((candidate) => path.basename(candidate))
-          .join(" → ");
-        return {
-          ok: false,
-          failureMessage: `Sub-workflow cycle detected: ${chain}`,
-        };
-      }
-      // Unparsed: the launcher parses the file and runs the D4c check itself,
-      // unless `parseSubWorkflowChild` parses it first.
-      return {
-        ok: true,
-        source: { kind: SUB_WORKFLOW_SOURCE_KINDS.FILE, resolvedPath },
-        resolvedPath,
-      };
-    } catch (error) {
-      return {
-        ok: false,
-        failureMessage: `Sub-workflow could not start: ${getErrorMessage(error)}`,
-      };
-    }
+    return (
+      await this.prepareSubWorkflow(
+        authoredStep,
+        stepIndex,
+        target,
+        context,
+        false
+      )
+    ).launch;
   }
 
   /**
-   * Parse and validate a prepared file child, so a parallel member fails alone
-   * in preflight and its launch reuses the parse. The content is read before
-   * the parse, so comparing it later can only over-detect an edit, never miss
-   * one. Never throws: a failure is the step's start failure.
+   * `prepareSubWorkflowLaunch`, optionally leaving a newly read file snapshot
+   * unrecorded (`deferRecord`) for the group to record in one batch (§3.2).
    */
-  private async parseSubWorkflowChild(
-    launch: PreparedSubWorkflowLaunch,
-    testIsolation: boolean
+  private async prepareSubWorkflow(
+    authoredStep: SubWorkflowStep,
+    stepIndex: number,
+    target: ExecutionTarget,
+    context: WorkflowExecutionContext,
+    deferRecord: boolean
   ): Promise<SubWorkflowPreparation> {
-    if (!launch.ok || launch.source.kind !== SUB_WORKFLOW_SOURCE_KINDS.FILE) {
-      return { launch };
-    }
-    const resolvedPath = launch.source.resolvedPath;
-    let parsedFile: ParsedSubWorkflowFile | undefined;
     try {
-      parsedFile = {
-        path: resolvedPath,
-        content: await fs.readFile(resolvedPath, "utf8"),
-      };
-    } catch {
-      // Unreadable: the parse below reports it.
-    }
-    const withFile = (
-      prepared: PreparedSubWorkflowLaunch
-    ): SubWorkflowPreparation => ({
-      launch: prepared,
-      ...(parsedFile ? { parsedFile } : {}),
-    });
-    try {
-      this.subWorkflowParser ??= new PromptFileParser(this.deps.platform);
-      const parser = this.subWorkflowParser;
-      const parsed = await parser.parsePromptFile(resolvedPath);
-      const invalid = (detail: string) =>
-        withFile({
-          ok: false,
-          failureMessage: `Sub-workflow could not start: ${path.basename(resolvedPath)} is invalid: ${detail}`,
-        });
-      if (!parsed?.steps) {
-        return invalid(
-          parser.lastNewerSchemaError?.message ??
-            parser.lastParseError?.message ??
-            "it could not be parsed"
-        );
+      if (typeof authoredStep.workflow !== "string") {
+        return {
+          launch: this.prepareInlineLaunch(
+            authoredStep,
+            authoredStep.workflow,
+            stepIndex,
+            target,
+            context
+          ),
+        };
       }
-      const validation = parser.validateWorkflowSteps(parsed.steps, {
-        finalStep: parsed.finalStep,
-        parallelGroups: parsed.parallelGroups,
-        workflowProperties: parsed,
-        outerTemplate: parsed.outerTemplate,
-      });
-      if (!validation.valid) return invalid(validation.errors.join("; "));
-      // Inside a Test run's tree the child never gets a real checkout (I11).
-      const placed = testIsolation ? isolateDescendantWorktree(parsed) : parsed;
-      return withFile({
-        ok: true,
-        source: {
-          kind: SUB_WORKFLOW_SOURCE_KINDS.FILE,
-          resolvedPath,
-          parsed: placed,
-        },
-        resolvedPath,
-        worktreePlan: classifySubWorkflowWorktree(placed.worktree),
-      });
+      return await this.prepareFileLaunch(
+        authoredStep,
+        authoredStep.workflow,
+        target,
+        context,
+        deferRecord
+      );
     } catch (error) {
-      return withFile({
-        ok: false,
-        failureMessage: `Sub-workflow could not start: ${getErrorMessage(error)}`,
-      });
+      return {
+        launch: {
+          ok: false,
+          failureMessage: `Sub-workflow could not start: ${getErrorMessage(error)}`,
+        },
+      };
     }
   }
 
-  /** Whether a parsed child file's content changed since it was parsed. */
-  private async hasSubWorkflowChildChanged(
-    parsedFile: ParsedSubWorkflowFile | undefined
-  ): Promise<boolean> {
-    if (!parsedFile) return false;
-    try {
-      return (
-        (await fs.readFile(parsedFile.path, "utf8")) !== parsedFile.content
-      );
-    } catch {
-      // Gone or unreadable since: prepare again so the launch reports it.
-      return true;
+  private prepareInlineLaunch(
+    authoredStep: SubWorkflowStep,
+    inlineBody: AuthoredInlineWorkflowDefinition,
+    stepIndex: number,
+    target: ExecutionTarget,
+    context: WorkflowExecutionContext
+  ): PreparedSubWorkflowLaunch {
+    // Materialize from the authored definition: the child substitutes its
+    // own fields with its merged vars, exactly once.
+    const materialized = materializeInlineSubWorkflow(
+      authoredWorkingRoot(this.deps.promptQueue.getWorkflowFile()),
+      this.deps.getRunStartView(context).vars,
+      authoredStep,
+      getInlineSubWorkflowPosition(
+        target.kind === FINAL_STEP_PHASES.FINAL_STEP
+          ? { isFinalStep: true, passNumber: target.loopIndex + 1 }
+          : { isFinalStep: false, stepIndex }
+      ),
+      this.deps.promptQueue.getState().workflowName,
+      substituteInlineStepName(
+        authoredStep,
+        this.deps.getRunStartView(context).vars,
+        target.kind === FINAL_STEP_PHASES.FINAL_STEP ? -1 : stepIndex
+      )
+    );
+    // Inside a Test run's tree the child never gets a real checkout
+    // (I11); the plan, and so the preflight, sees the isolated one.
+    const definition = context.testIsolation
+      ? isolateDescendantWorktree(materialized.definition)
+      : materialized.definition;
+    const { plan: worktreePlan } = classifyInlineChildWorktree(definition);
+    // A joined child's definition is rebuilt from the root run file's
+    // wrapper plus the inputs its launch records (design §3.3, §4).
+    const definitionSeed: ChildDefinitionSeed = {
+      wrapper: {
+        ...authoredStep,
+        workflow: withInlineDefinitionIdentities(inlineBody),
+      },
+      inherited: inheritedParentRootOf(this.deps.promptQueue.getWorkflowFile()),
+      displayName: materialized.displayName,
+    };
+    return {
+      ok: true,
+      source: {
+        kind: SUB_WORKFLOW_SOURCE_KINDS.INLINE,
+        displayName: materialized.displayName,
+        definitionSeed,
+        definition,
+        // The inline step was authored in, and validated against, the
+        // parent's file: the child resolves references and trust from it.
+        referenceBase: {
+          ...this.inlineParentReferenceBase(
+            context,
+            subWorkflowCreatesWorktree(worktreePlan)
+          ),
+          trustIdentityPath: context.workflowTrustSourcePath,
+        },
+      },
+      worktreePlan,
+    };
+  }
+
+  /** D10: the refusal for a file already active above the child, if any. */
+  private cycleFailure(
+    context: WorkflowExecutionContext,
+    resolvedPath: string
+  ): string | undefined {
+    // The ancestors are in this workflow's source checkout (the root's
+    // authored file); the resolved path is in its execution checkout.
+    const comparable = this.toSourceCheckoutFrame(context, resolvedPath);
+    const ancestors = context.ancestorPaths ?? [];
+    if (
+      !ancestors.some((ancestor) =>
+        pathsEqual(path.resolve(ancestor), comparable)
+      )
+    ) {
+      return undefined;
     }
+    const chain = [...ancestors, comparable]
+      .map((candidate) => path.basename(candidate))
+      .join(" → ");
+    return `Sub-workflow cycle detected: ${chain}`;
+  }
+
+  /** §3.1 for a file wrapper. */
+  private async prepareFileLaunch(
+    authoredStep: SubWorkflowStep,
+    workflowRef: string,
+    target: ExecutionTarget,
+    context: WorkflowExecutionContext,
+    deferRecord: boolean
+  ): Promise<SubWorkflowPreparation> {
+    const fail = (failureMessage: string): SubWorkflowPreparation => ({
+      launch: { ok: false, failureMessage },
+    });
+    const parentAddress = queueRunAddress(this.deps.promptQueue.getState());
+    const stepId = authoredStep._runtime?.stepId;
+    if (
+      !parentAddress ||
+      (target.kind === FINAL_STEP_PHASES.QUEUE && !stepId)
+    ) {
+      return fail("Sub-workflow parent run identity is unavailable");
+    }
+    const selector: ChildSnapshotEntry["selector"] =
+      target.kind === FINAL_STEP_PHASES.FINAL_STEP
+        ? { finalStep: true }
+        : { stepId: stepId! };
+    const { stateRoot } = context.executionWorkspace;
+    const snapshots = context.childSnapshots ?? childSnapshotAccess;
+    let snapshot = await snapshots.read(
+      stateRoot,
+      parentAddress,
+      selector,
+      workflowRef
+    );
+    let pendingSnapshot: ChildSnapshotEntry | undefined;
+    if (!snapshot) {
+      // A workflow path is never variable-substituted (D11).
+      const { promptFileResolver, sourceDefinitionPath } =
+        this.deps.getPromptFileResolutionOptions(context);
+      const resolution = await resolveSubWorkflowReference(
+        workflowRef,
+        promptFileResolver,
+        sourceDefinitionPath
+      );
+      if (!resolution.ok) return fail(resolution.message);
+      const resolvedPath = path.resolve(resolution.path);
+      const cycle = this.cycleFailure(context, resolvedPath);
+      if (cycle) return fail(cycle);
+      const read = await this.readChildSnapshot(resolvedPath);
+      if (!read.ok) return fail(read.failureMessage);
+      const entry: ChildSnapshotEntry = {
+        selector,
+        workflowRef,
+        snapshot: read.snapshot,
+      };
+      if (deferRecord) {
+        snapshot = read.snapshot;
+        pendingSnapshot = entry;
+      } else {
+        // First writer wins: a snapshot another launch recorded meanwhile
+        // is the one used, and this parse is discarded.
+        const [result] = await snapshots.record(stateRoot, parentAddress, [
+          entry,
+        ]);
+        if (!result.ok) return fail(result.failureMessage);
+        snapshot = result.snapshot;
+      }
+    }
+    return {
+      launch: this.fileLaunchOf(authoredStep, snapshot, context),
+      ...(pendingSnapshot ? { pendingSnapshot } : {}),
+    };
+  }
+
+  /**
+   * Read a child file once, and hash and parse those same bytes, so the
+   * recorded hash is exactly the content the definition came from.
+   */
+  private async readChildSnapshot(
+    resolvedPath: string
+  ): Promise<
+    | { readonly ok: true; readonly snapshot: ResolvedWorkflowSnapshot }
+    | { readonly ok: false; readonly failureMessage: string }
+  > {
+    const bytes = await fs.readFile(resolvedPath);
+    this.subWorkflowParser ??= new PromptFileParser(this.deps.platform);
+    const parser = this.subWorkflowParser;
+    const parsed = await parser.parsePromptFileContent(resolvedPath, bytes);
+    const invalid = (detail: string) => ({
+      ok: false as const,
+      failureMessage: `Sub-workflow could not start: ${path.basename(resolvedPath)} is invalid: ${detail}`,
+    });
+    if (!parsed?.steps) {
+      return invalid(
+        parser.lastNewerSchemaError?.message ??
+          parser.lastParseError?.message ??
+          "it could not be parsed"
+      );
+    }
+    const validation = parser.validateWorkflowSteps(parsed.steps, {
+      finalStep: parsed.finalStep,
+      parallelGroups: parsed.parallelGroups,
+      workflowProperties: parsed,
+      outerTemplate: parsed.outerTemplate,
+    });
+    if (!validation.valid) return invalid(validation.errors.join("; "));
+    return {
+      ok: true,
+      snapshot: {
+        definition: snapshotDefinitionOf(parsed),
+        sourcePath: resolvedPath,
+        sourceHash: createHash("sha256").update(bytes).digest("hex"),
+        loadedAt: Date.now(),
+      },
+    };
+  }
+
+  /** The prepared launch of a file wrapper whose snapshot is `snapshot`. */
+  private fileLaunchOf(
+    authoredStep: SubWorkflowStep,
+    snapshot: ResolvedWorkflowSnapshot,
+    context: WorkflowExecutionContext
+  ): PreparedSubWorkflowLaunch {
+    const cycle = this.cycleFailure(context, snapshot.sourcePath);
+    if (cycle) return { ok: false, failureMessage: cycle };
+    const { executionRoot, executionCheckoutRoot } = context.executionWorkspace;
+    // Inside a Test run's tree the child never gets a real checkout (I11).
+    const definition = context.testIsolation
+      ? isolateDescendantWorktree(snapshot.definition)
+      : snapshot.definition;
+    // The file's `name`, else its file name's stem (as the loader names it).
+    const displayName =
+      (typeof snapshot.definition.name === "string" &&
+        snapshot.definition.name.trim()) ||
+      extractWorkflowName(snapshot.sourcePath);
+    return {
+      ok: true,
+      source: {
+        kind: SUB_WORKFLOW_SOURCE_KINDS.FILE,
+        displayName,
+        definitionSeed: {
+          wrapper: { ...authoredStep, resolvedWorkflow: snapshot },
+          source: SUB_WORKFLOW_SOURCE_KINDS.FILE,
+          displayName,
+        },
+        // A file child is its own definition, resolved in the parent's
+        // execution checkout.
+        referenceBase: {
+          sourceDefinitionPath: snapshot.sourcePath,
+          trustIdentityPath: snapshot.sourcePath,
+          sourceCheckoutRoot: executionCheckoutRoot ?? executionRoot,
+        },
+      },
+      resolvedPath: snapshot.sourcePath,
+      worktreePlan: classifySubWorkflowWorktree(definition.worktree),
+    };
   }
 
   /**
    * The preparation a group shares between its preflight and each member's
    * dispatch preflight (`preparedSubWorkflowMembers`).
    *
-   * A member's dispatch preflight runs when it is claimed, which for a member
-   * waiting behind `queue.maxParallelSteps` can be long after the group
-   * preflight. A child file edited in between is parsed again, so a member
-   * launches what its file says when it starts, as a sequential step does.
-   * The new preparation carries no group D4c result: its launch runs the
-   * launcher's own check, as a late joiner's does.
+   * A file member is read once, here, and launches from that snapshot whenever
+   * it is admitted: a file edited while a member waits behind
+   * `queue.maxParallelSteps` is not read again, so a run uses one definition
+   * and the group's D4c check was made against it. The snapshots are recorded
+   * together by `recordGroupSnapshots` only when `deferRecord` is set for
+   * initial group preflight. Late joiners and edited wrappers (a different
+   * `workflow` value) record immediately through the sequential path.
    */
   async prepareParallelSubWorkflowMember(
     step: SubWorkflowStep,
     stepIndex: number,
-    context: WorkflowExecutionContext
+    context: WorkflowExecutionContext,
+    deferRecord = false
   ): Promise<PreparedSubWorkflowLaunch> {
     const stepId = step._runtime?.stepId;
     const fingerprint = JSON.stringify(step.workflow);
     const cached = stepId
       ? this.preparedSubWorkflowMembers.get(stepId)
       : undefined;
-    if (cached && cached.fingerprint === fingerprint) {
-      if (!(await this.hasSubWorkflowChildChanged(cached.parsedFile))) {
-        return cached.launch;
-      }
-      Log.info(
-        `[WorkflowExecutor] Parallel step ${stepIndex + 1}: ${path.basename(
-          cached.parsedFile?.path ?? ""
-        )} changed since group preflight; parsing it again`
-      );
+    if (
+      cached &&
+      (cached.snapshotRecordFailed || cached.fingerprint === fingerprint)
+    ) {
+      return cached.launch;
     }
-    const { launch, parsedFile } = await this.parseSubWorkflowChild(
-      await this.prepareSubWorkflowLaunch(
-        step,
-        stepIndex,
-        { kind: FINAL_STEP_PHASES.QUEUE, stepIndex },
-        context
-      ),
-      context.testIsolation === true
+    const { launch, pendingSnapshot } = await this.prepareSubWorkflow(
+      step,
+      stepIndex,
+      { kind: FINAL_STEP_PHASES.QUEUE, stepIndex },
+      context,
+      deferRecord
     );
     if (stepId) {
       this.preparedSubWorkflowMembers.set(stepId, {
         fingerprint,
         launch,
-        ...(parsedFile ? { parsedFile } : {}),
+        ...(pendingSnapshot ? { pendingSnapshot } : {}),
       });
     }
     return launch;
   }
 
   /**
-   * A member's prepared launch, consumed: a parsed child definition is loaded
-   * by exactly one launch.
+   * Record every file snapshot a group's members read, in one record (one
+   * root revision bump for the group, §3.2), then point each member's launch
+   * at the snapshot that won (another launch may have recorded first). A
+   * failed record fails each affected member, under its own `onFail`.
+   */
+  async recordGroupSnapshots(
+    preflight: Pick<ParallelGroupPreflightResult, "members">,
+    context: WorkflowExecutionContext
+  ): Promise<boolean> {
+    const pending = preflight.members.flatMap((member) => {
+      const stepId = member.step._runtime?.stepId;
+      const entry = stepId
+        ? this.preparedSubWorkflowMembers.get(stepId)
+        : undefined;
+      return entry?.pendingSnapshot && entry.launch.ok
+        ? [{ entry, pendingSnapshot: entry.pendingSnapshot }]
+        : [];
+    });
+    if (pending.length === 0) return false;
+    const parentAddress = queueRunAddress(this.deps.promptQueue.getState());
+    let recorded: ChildSnapshotOutcome[] | undefined;
+    let failureMessage: string | undefined;
+    try {
+      if (!parentAddress) {
+        throw new Error("parent run identity is unavailable");
+      }
+      recorded = await (context.childSnapshots ?? childSnapshotAccess).record(
+        context.executionWorkspace.stateRoot,
+        parentAddress,
+        pending.map(({ pendingSnapshot }) => pendingSnapshot)
+      );
+    } catch (error) {
+      failureMessage = `Sub-workflow could not start: ${getErrorMessage(error)}`;
+    }
+    pending.forEach(({ entry, pendingSnapshot }, index) => {
+      const launch = entry.launch;
+      if (!launch.ok || launch.source.kind !== SUB_WORKFLOW_SOURCE_KINDS.FILE)
+        return;
+      const result = recorded?.[index];
+      if (!result?.ok) {
+        entry.snapshotRecordFailed = true;
+        entry.pendingSnapshot = undefined;
+        entry.launch = {
+          ok: false,
+          failureMessage:
+            result?.failureMessage ??
+            failureMessage ??
+            "Sub-workflow could not start: no snapshot recorded",
+        };
+        return;
+      }
+      // The winner owns every derived field. A D4c check against a different
+      // definition cannot authorize it; dispatch retains its per-child check.
+      entry.launch = this.fileLaunchOf(
+        launch.source.definitionSeed.wrapper,
+        result.snapshot,
+        context
+      );
+      if (
+        entry.launch.ok &&
+        launch.parentCheckoutPrepared &&
+        isDeepStrictEqual(pendingSnapshot.snapshot, result.snapshot)
+      ) {
+        entry.launch = { ...entry.launch, parentCheckoutPrepared: true };
+      }
+      entry.pendingSnapshot = undefined;
+    });
+    return true;
+  }
+
+  /**
+   * A member's prepared launch, consumed: a prepared child definition is
+   * loaded by exactly one launch.
    */
   private takePreparedSubWorkflowMember(
     step: SubWorkflowStep,
@@ -1057,28 +1324,30 @@ export class SubWorkflowStepRunner {
   }
 
   /**
-   * D6: the child run this step recorded on an earlier attempt, when it still
-   * belongs to this exact parent step (run, phase and step or pass). A
-   * completed child settles the step without a launch; any other state is
-   * continued. A missing, unreadable or foreign child launches fresh, and so
-   * does a file child recorded for a different file than the step now names
-   * (its `workflow` path was edited since the stop), or for a file when the
-   * step is now an inline definition.
+   * D6: the child run attempt this step's record names, under this parent
+   * run's own directory for this step (or finalStep pass), so its path is the
+   * parent link. A completed attempt settles the step without a launch; any
+   * other state is continued. No record, a missing or unreadable attempt, or
+   * a file child recorded for a different file than the step now names (its
+   * `workflow` path was edited since the stop), or for a file when the step
+   * is now an inline definition, launches a new attempt.
    */
   private async resolveRecordedChildRun(
     authoredStep: SubWorkflowStep,
-    parent: SubWorkflowParentLink,
+    parentAddress: RunAddress,
+    pass: number | undefined,
     context: WorkflowExecutionContext,
     currentResolvedPath: string | undefined
-  ): Promise<
-    | { completed: boolean; run: { workflowKey: WorkflowKey; runRef: RunRef } }
-    | undefined
-  > {
-    const workflowKey = authoredStep._runtime?.childWorkflowKey;
-    const runRef = authoredStep._runtime?.childRunRef;
-    const history = context.outputHistoryManager;
-    if (!workflowKey || !runRef || !history) return undefined;
-    const recordedPath = authoredStep._runtime?.resolvedWorkflowPath;
+  ): Promise<{ completed: boolean; run: ChildRunAddress } | undefined> {
+    const runtime = this.recordedRuntime(authoredStep, pass);
+    const record =
+      pass === undefined ? runtime?.childRun : runtime?.childRunsByPass?.[pass];
+    if (!record) return undefined;
+    const address = childRunAddressOf(runtime, parentAddress, pass);
+    if (!address?.child) return undefined;
+    const stateRoot = context.executionWorkspace.stateRoot;
+    const label = describeRunAddress(address);
+    const recordedPath = record.resolvedWorkflowPath;
     // An inline launch records no file, so a recorded file under a step that
     // is now inline means the step was edited from a file into an inline one.
     if (
@@ -1091,29 +1360,75 @@ export class SubWorkflowStepRunner {
           )
     ) {
       Log.warn(
-        `[WorkflowExecutor] Recorded sub-workflow ${workflowKey}/${runRef} ran ${recordedPath ?? "no recorded file"}, not ${currentResolvedPath ?? "an inline definition"}; launching fresh`
+        `[WorkflowExecutor] Recorded sub-workflow ${label} ran ${recordedPath ?? "no recorded file"}, not ${currentResolvedPath ?? "an inline definition"}; launching a new attempt`
       );
       return undefined;
     }
-    let manifest: WorkflowRunManifest;
+    let executionState: string | undefined;
     try {
-      manifest = await history.readRunManifest(workflowKey, runRef);
+      const recordedRun = await ChildRunStore.readJoined(
+        stateRoot,
+        address as ChildRunAddress
+      );
+      // A child whose definition cannot be trusted launches a new attempt.
+      if (!recordedRun.trusted) {
+        Log.warn(
+          `[WorkflowExecutor] Recorded sub-workflow ${label} cannot be continued (${recordedRun.reason}); launching a new attempt`
+        );
+        return undefined;
+      }
+      executionState = recordedRun.workingFile._runtime?.executionState;
     } catch {
       Log.warn(
-        `[WorkflowExecutor] Recorded sub-workflow ${workflowKey}/${runRef} is missing or unreadable; launching fresh`
-      );
-      return undefined;
-    }
-    if (!isSameSubWorkflowParentLink(manifest.parentRun, parent)) {
-      Log.warn(
-        `[WorkflowExecutor] Recorded sub-workflow ${workflowKey}/${runRef} has a different parent link; launching fresh`
+        `[WorkflowExecutor] Recorded sub-workflow ${label} is missing or unreadable; launching a new attempt`
       );
       return undefined;
     }
     return {
-      completed: manifest.executionState === EXECUTION_STATES.COMPLETED,
-      run: { workflowKey, runRef },
+      completed: executionState === EXECUTION_STATES.COMPLETED,
+      run: address as ChildRunAddress,
     };
+  }
+
+  /**
+   * The runtime a step's child record lives on: the queue step's own, or for
+   * a finalStep pass the final step's slot, which holds every pass's record.
+   */
+  private recordedRuntime(
+    authoredStep: SubWorkflowStep,
+    pass: number | undefined
+  ): SubWorkflowRuntimeMetadata | undefined {
+    if (pass === undefined) return authoredStep._runtime;
+    const slot = this.deps.promptQueue.getState().steps.length;
+    return (
+      (this.deps.promptQueue.getRuntimeStepRuntime(slot) as
+        SubWorkflowRuntimeMetadata | undefined) ?? authoredStep._runtime
+    );
+  }
+
+  /**
+   * The parent-step record of a launched child (design note §3): `childRun`
+   * on a queue step or member, or this pass's entry of the finalStep slot's
+   * `childRunsByPass`, merged over the passes already recorded so pass N+1
+   * never overwrites pass N.
+   */
+  private childRunRecordFor(
+    runtimeIndex: number,
+    entry: ChildRunPathEntry | undefined,
+    pass: number | undefined,
+    filePath: string | undefined
+  ): Pick<SubWorkflowRuntimeMetadata, "childRun" | "childRunsByPass"> {
+    if (!entry) return {};
+    const record: ChildRunRecord = {
+      attempt: entry.attempt,
+      ...(filePath !== undefined ? { resolvedWorkflowPath: filePath } : {}),
+    };
+    if (pass === undefined) return { childRun: record };
+    const existing = (
+      this.deps.promptQueue.getRuntimeStepRuntime(runtimeIndex) as
+        SubWorkflowRuntimeMetadata | undefined
+    )?.childRunsByPass;
+    return { childRunsByPass: { ...existing, [pass]: record } };
   }
 
   private inlineParentReferenceBase(
@@ -1138,5 +1453,83 @@ export class SubWorkflowStepRunner {
           sourceDefinitionPath: context.sourceDefinitionPath,
           sourceCheckoutRoot,
         };
+  }
+}
+
+/**
+ * A launched child's last path entry, relative to the parent run that
+ * records it; undefined for a run that is not this parent's child, such as a
+ * fake host's top-level run.
+ */
+function relativeChildEntry(
+  child: RunAddress,
+  parent: RunAddress
+): ChildRunPathEntry | undefined {
+  if (
+    !isChildRunAddress(child) ||
+    !isSameRunAddress(parentAddressOf(child), parent)
+  )
+    return undefined;
+  return child.child[child.child.length - 1];
+}
+
+/** A settlement's child identity: the relative entry, when there is one. */
+function childEntryField(
+  entry: ChildRunPathEntry | undefined
+): Pick<SubWorkflowOutput, "child"> {
+  return entry ? { child: entry } : {};
+}
+
+/** Read the last response once, at settlement, rather than during every view load. */
+async function readChildSummaryLine(
+  stateRoot: string,
+  address: RunAddress
+): Promise<string | undefined> {
+  try {
+    let response: string | undefined;
+    const handle = await fs.open(
+      path.join(
+        runAddressDir(stateRoot, address),
+        TIMELINE_STORAGE_FILES.EVENTS
+      ),
+      "r"
+    );
+    try {
+      const { size } = await handle.stat();
+      await scanTimelineLines(
+        handle,
+        0,
+        size,
+        undefined,
+        [Buffer.from(TIMELINE_EVENT_TYPES.CLI_OUTPUT_RECORDED)],
+        (line) => {
+          try {
+            const event = JSON.parse(line);
+            if (event.eventType !== TIMELINE_EVENT_TYPES.CLI_OUTPUT_RECORDED)
+              return;
+            const events = event.payload?.cliOutput?.structured?.events;
+            if (Array.isArray(events)) {
+              const tail = splitLines(getFinalAssistantText(events))
+                .map((part) => part.trim())
+                .filter(Boolean)
+                .at(-1);
+              if (tail) response = tail.replace(/\s+/g, " ").slice(0, 200);
+            }
+          } catch {
+            /* tolerate malformed or incomplete events */
+          }
+        },
+        true
+      );
+    } finally {
+      await handle.close();
+    }
+    return response;
+  } catch (error) {
+    if (!hasErrnoCode(error, "ENOENT"))
+      Log.warn(
+        `[SubWorkflowStepRunner] Could not read child summary: ${getErrorMessage(error)}`
+      );
+    return undefined;
   }
 }

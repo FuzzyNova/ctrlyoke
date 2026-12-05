@@ -1,3 +1,4 @@
+import { writeTrustedRunFile } from "../helpers/trustedRunFile";
 import * as assert from "assert";
 import * as fs from "fs/promises";
 import * as path from "path";
@@ -31,6 +32,7 @@ import type {
   WorkflowKey,
   WorkflowLineageDescriptor,
 } from "../../types/CtrlYokeTypes";
+import { childRunFilePath } from "../helpers/childRunTree";
 
 suite("HistorySearchService", () => {
   let workspaceRoot: string;
@@ -249,6 +251,53 @@ suite("HistorySearchService", () => {
     const retried = (await service.search("retried-pass-term", workspaceRoot))
       .results;
     assert.strictEqual(retried[0]?.matchContext, "Final Step Pass 1");
+  });
+
+  test("disk-scan fallback finds nested child content", async () => {
+    const workflowKey = "legacy-tree" as WorkflowKey;
+    const runRef = WorkflowPaths.formatRunRef(1000);
+    const childPath = [{ segment: "p1", attempt: 1 }];
+    await createRun(workflowKey, 1, 1000, []);
+    const childDir = WorkflowPaths.childRunDir(
+      workspaceRoot,
+      workflowKey,
+      runRef,
+      childPath
+    );
+    await writeTrustedRunFile(
+      childRunFilePath(workspaceRoot, workflowKey, runRef, childPath),
+      {}
+    );
+    const manifest = await recorder.initializeRunAt(
+      childDir,
+      workflowKey,
+      1,
+      1000,
+      EXECUTION_STATES.COMPLETED
+    );
+    await recorder.appendEvents(manifest, [
+      createStatusDraft(
+        1100,
+        { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+        "nested legacy needle"
+      ),
+    ]);
+    const legacy = service as unknown as {
+      searchLegacy: (
+        query: string,
+        root: string,
+        limit: number,
+        filters: undefined
+      ) => Promise<Array<{ childPath?: unknown }>>;
+    };
+    const results = await legacy.searchLegacy(
+      "nested legacy needle",
+      workspaceRoot,
+      50,
+      undefined
+    );
+    assert.strictEqual(results.length, 1);
+    assert.deepStrictEqual(results[0].childPath, childPath);
   });
 
   test("disk-scan fallback indexes structured events streamed via cliOutputEventsAppended", async () => {

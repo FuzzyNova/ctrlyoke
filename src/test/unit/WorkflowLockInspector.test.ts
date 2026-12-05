@@ -18,6 +18,8 @@ import {
   isActiveLock,
   isExternalOwnedLock,
   isSelfOwnedLock,
+  executingChildPaths,
+  lockCovers,
   type WorkflowLockInspection,
 } from "../../utils/WorkflowLockInspector";
 
@@ -260,6 +262,89 @@ suite("WorkflowLockInspector ownership classification", () => {
     assert.strictEqual(
       replacementInspection.lock.ownerToken,
       replacementLock.ownerToken
+    );
+  });
+});
+
+suite("lockCovers", () => {
+  const key = "wf" as WorkflowKey;
+  const runRef = "run-2026-01-01T00-00-00-000Z" as RunRef;
+  const other = "run-2026-01-02T00-00-00-000Z" as RunRef;
+  const child = [{ segment: "step-a", attempt: 1 }] as const;
+  const lock = (
+    executingChildren?: WorkflowRunnerLock["executingChildren"]
+  ) => ({
+    workflowKey: key,
+    runRef,
+    ...(executingChildren ? { executingChildren } : {}),
+  });
+
+  test("the root run is covered by a matching lock only", () => {
+    assert.strictEqual(lockCovers(lock(), { workflowKey: key, runRef }), true);
+    assert.strictEqual(
+      lockCovers(lock(), { workflowKey: key, runRef: other }),
+      false
+    );
+    assert.strictEqual(
+      lockCovers(lock(), { workflowKey: "x" as WorkflowKey, runRef }),
+      false
+    );
+  });
+
+  test("a child is covered only when registered as executing", () => {
+    const address = { workflowKey: key, runRef, child };
+    assert.strictEqual(lockCovers(lock(), address), false);
+    assert.strictEqual(lockCovers(lock([[...child]]), address), true);
+    assert.strictEqual(
+      lockCovers(lock([[{ segment: "step-a", attempt: 2 }]]), address),
+      false
+    );
+    assert.strictEqual(
+      lockCovers(lock([[{ segment: "bad/seg", attempt: 1 }]]), address),
+      false
+    );
+    assert.strictEqual(
+      lockCovers(lock([[...child]]), { ...address, runRef: other }),
+      false
+    );
+  });
+});
+
+suite("WorkflowLockInspector executingChildren", () => {
+  const observer = makeObserver();
+
+  test("locks with and without the field are valid and keep it", () => {
+    const plain = inspect(makeLock(), observer);
+    assert.strictEqual(plain.liveness, WORKFLOW_LOCK_LIVENESS.ACTIVE);
+    const children = [[{ segment: "step-a", attempt: 1 }]];
+    const withChildren = inspect(
+      makeLock({ executingChildren: children }),
+      observer
+    );
+    assert.strictEqual(withChildren.liveness, WORKFLOW_LOCK_LIVENESS.ACTIVE);
+    assert.deepStrictEqual(
+      withChildren.liveness === WORKFLOW_LOCK_LIVENESS.ACTIVE &&
+        withChildren.lock.executingChildren,
+      children
+    );
+  });
+
+  test("a non-array field leaves the lock live and reads as no executing children", () => {
+    const bad = inspect(
+      { ...makeLock(), executingChildren: "step-a#1" },
+      observer
+    );
+    assert.strictEqual(bad.liveness, WORKFLOW_LOCK_LIVENESS.ACTIVE);
+    assert.ok(bad.liveness === WORKFLOW_LOCK_LIVENESS.ACTIVE);
+    const lock = bad.lock;
+    assert.deepStrictEqual(executingChildPaths(lock), []);
+    assert.strictEqual(
+      lockCovers(lock, {
+        workflowKey: lock.workflowKey,
+        runRef: lock.runRef,
+        child: [{ segment: "step-a", attempt: 1 }],
+      }),
+      false
     );
   });
 });

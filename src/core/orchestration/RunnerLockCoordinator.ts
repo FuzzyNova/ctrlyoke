@@ -4,6 +4,10 @@ import type {
   RunRef,
   WorkflowKey,
 } from "../../types/CtrlYokeTypes";
+import type {
+  ChildRunPath,
+  RunnerTreeLease,
+} from "../../types/SubWorkflowTypes";
 import { WorkflowLockManager } from "../../utils/WorkflowLockManager";
 import {
   deleteWorkflowStopRequest,
@@ -11,6 +15,7 @@ import {
 } from "../../utils/WorkflowStopRequest";
 import { HEARTBEAT_INTERVAL_MS } from "../../utils/LockSafetyPrimitives";
 import type { ExecutionLeaseHandle } from "./ExecutionRootLeaseManager";
+import { subWorkflowHoldsLineageError } from "./RunTreeLockState";
 import { Log } from "../../utils/Log";
 import {
   CURRENT_SCHEMA_VERSIONS,
@@ -24,6 +29,23 @@ export interface RunnerLockCoordinatorPort {
   readonly getWorkspaceRoot: () => string | undefined;
   readonly stop: () => Promise<void>;
   readonly getExecutionLease: () => ExecutionLeaseHandle | undefined;
+  /**
+   * Stop one live child of this run, named by its path relative to the run
+   * the lock names. Routed from a targeted stop request. The instance finds
+   * its live (or still launching) child and recurses for the rest of the
+   * path. Resolves false when the path names no live or launching child.
+   */
+  readonly stopChild: (path: ChildRunPath) => Promise<boolean>;
+}
+
+/**
+ * Member mode: this coordinator belongs to a child run executing under the
+ * root holder's lock. It registers on that lock instead of acquiring one.
+ */
+export interface RunnerLockMembership {
+  readonly lease: RunnerTreeLease;
+  /** The child's path relative to the lease's run. */
+  readonly childPath: ChildRunPath;
 }
 
 /**
@@ -69,19 +91,97 @@ export class RunnerLockCoordinator {
    * queue has a lineage, so release cannot read it off the queue.
    */
   private lockedLineage:
-    { workspaceRoot: string; workflowKey: WorkflowKey } | undefined;
+    | { workspaceRoot: string; workflowKey: WorkflowKey; runRef: RunRef }
+    | undefined;
   private stopRequestPollInterval: ReturnType<typeof setInterval> | undefined;
   private stopRequestPollInFlight = false;
   private heartbeatInterval: ReturnType<typeof setInterval> | undefined;
 
-  constructor(private readonly port: RunnerLockCoordinatorPort) {}
+  /** The membership handed in at construction; it survives a release. */
+  private readonly fixedMembership: RunnerLockMembership | undefined;
+  /** The membership currently registered, kept for release and cleared by it. */
+  private membership: RunnerLockMembership | undefined;
+  /** The root's lease a launcher handed us; the child path resolves lazily. */
+  private joinedLease: RunnerTreeLease | undefined;
+
+  constructor(
+    private readonly port: RunnerLockCoordinatorPort,
+    membership?: RunnerLockMembership
+  ) {
+    this.fixedMembership = membership;
+  }
+
+  /**
+   * Execute under the root holder's lock instead of acquiring one. A launcher
+   * calls this before the child loads; the child's path is read from its
+   * queue's run address once it exists (a staged draft has none yet).
+   */
+  joinTree(lease: RunnerTreeLease | undefined): void {
+    this.joinedLease = lease;
+  }
+
+  /**
+   * The tree lease a launcher handed in has been released by its holder (a
+   * direct continue's host, once the run settled): forget it and any
+   * registration on it, so nothing later registers on a dead token. A
+   * resume must join a fresh lease first.
+   */
+  leaveTree(): void {
+    if (this.fixedMembership) return;
+    this.joinedLease = undefined;
+    if (this.membership) {
+      this.membership = undefined;
+      this.currentLockOwnerToken = undefined;
+    }
+  }
+
+  /** Whether this coordinator is, or will be, a member of another run's tree lock. */
+  isTreeMember(): boolean {
+    return this.fixedMembership !== undefined || this.joinedLease !== undefined;
+  }
+
+  private resolveMembership(): RunnerLockMembership | undefined {
+    if (this.fixedMembership) return this.fixedMembership;
+    const child = this.port.getQueueState().childRun?.child;
+    if (!this.joinedLease || !child) return undefined;
+    return { lease: this.joinedLease, childPath: child };
+  }
 
   ownsLock(): boolean {
     return this.currentLockOwnerToken !== undefined;
   }
 
+  /** The lock this coordinator holds or is registered on, for children to join. */
+  getTreeLease(): RunnerTreeLease | undefined {
+    if (this.isTreeMember()) {
+      return this.currentLockOwnerToken ? this.membership?.lease : undefined;
+    }
+    if (!this.currentLockOwnerToken || !this.lockedLineage) return undefined;
+    return { ...this.lockedLineage, ownerToken: this.currentLockOwnerToken };
+  }
+
   async ensureRunnerLock(workingFilePath?: string): Promise<void> {
     if (this.currentLockOwnerToken) return;
+    if (this.isTreeMember()) {
+      const membership = this.resolveMembership();
+      // A joined child with no run address yet has nothing to register.
+      if (!membership) return;
+      const { lease, childPath } = membership;
+      const registered = await WorkflowLockManager.registerExecutingChild(
+        lease.workspaceRoot,
+        lease.workflowKey,
+        lease.ownerToken,
+        childPath
+      );
+      if (!registered) {
+        throw new Error(
+          "The run tree's runner lock is no longer held; cannot execute this child run"
+        );
+      }
+      this.membership = membership;
+      this.currentLockOwnerToken = lease.ownerToken;
+      return;
+    }
     const state = this.port.getQueueState();
     const lockWorkspaceRoot = this.port.getWorkspaceRoot();
     if (
@@ -118,25 +218,37 @@ export class RunnerLockCoordinator {
     runRef: RunRef
   ): Promise<void> {
     const ownerToken = WorkflowLockManager.generateOwnerToken();
-    await WorkflowLockManager.acquireLock(workspaceRoot, workflowKey, {
-      schemaVersion: CURRENT_SCHEMA_VERSIONS[PERSISTED_STORES.RUNNER_LOCK],
+    await WorkflowLockManager.acquireLock(
+      workspaceRoot,
       workflowKey,
-      runRef,
-      runner: this.port.runnerHostIdentity.runner,
-      pid: this.port.runnerHostIdentity.pid,
-      hostInstanceId: this.port.runnerHostIdentity.hostInstanceId,
-      executionInstanceId: this.port.id,
-      ownerToken,
-      startedAt: Date.now(),
-      lastHeartbeat: Date.now(),
-    });
+      {
+        schemaVersion: CURRENT_SCHEMA_VERSIONS[PERSISTED_STORES.RUNNER_LOCK],
+        workflowKey,
+        runRef,
+        runner: this.port.runnerHostIdentity.runner,
+        pid: this.port.runnerHostIdentity.pid,
+        hostInstanceId: this.port.runnerHostIdentity.hostInstanceId,
+        executionInstanceId: this.port.id,
+        ownerToken,
+        startedAt: Date.now(),
+        lastHeartbeat: Date.now(),
+      },
+      // Every top-level start (a run, Re-run, new run or Test run) comes
+      // through here, so Q7 is refused once for all of them.
+      {
+        refuseLiveHolder: (holder) =>
+          subWorkflowHoldsLineageError(workspaceRoot, holder),
+      }
+    );
     this.currentLockOwnerToken = ownerToken;
-    this.lockedLineage = { workspaceRoot, workflowKey };
+    this.lockedLineage = { workspaceRoot, workflowKey, runRef };
     this.startStopRequestPolling();
   }
 
   startStopRequestPolling(): void {
     this.stopStopRequestPolling();
+    // The root holder polls for the whole tree.
+    if (this.isTreeMember()) return;
     this.stopRequestPollInterval = setInterval(() => {
       void this.pollStopRequest();
     }, 1_000);
@@ -150,7 +262,7 @@ export class RunnerLockCoordinator {
   }
 
   async pollStopRequest(): Promise<void> {
-    if (this.stopRequestPollInFlight) return;
+    if (this.stopRequestPollInFlight || this.isTreeMember()) return;
     const state = this.port.getQueueState();
     const workspaceRoot = this.port.getWorkspaceRoot();
     const ownerToken = this.currentLockOwnerToken;
@@ -168,7 +280,16 @@ export class RunnerLockCoordinator {
       Log.info(
         `[inst:${this.port.id.slice(0, 8)}] honoring stop request ${request.requestId}`
       );
-      await this.port.stop();
+      if (request.target) {
+        const applied = await this.port.stopChild(request.target);
+        if (!applied) {
+          Log.info(
+            `[inst:${this.port.id.slice(0, 8)}] stop request ${request.requestId} names no live or launching child; dropping it`
+          );
+        }
+      } else {
+        await this.port.stop();
+      }
       await deleteWorkflowStopRequest(
         workspaceRoot,
         state.workflowKey,
@@ -185,6 +306,11 @@ export class RunnerLockCoordinator {
   }
 
   async releaseRunnerLock(): Promise<void> {
+    if (this.isTreeMember()) {
+      await this.unregisterMembership();
+      this.stopHeartbeat();
+      return;
+    }
     const state = this.port.getQueueState();
     const lockWorkspaceRoot =
       this.lockedLineage?.workspaceRoot ?? this.port.getWorkspaceRoot();
@@ -204,12 +330,38 @@ export class RunnerLockCoordinator {
     );
   }
 
+  /**
+   * Take a member off the root's executing list without ending its own
+   * heartbeat (a paused child keeps its execution lease). The token and
+   * membership are cleared only once the unregister was answered, so a
+   * thrown failure leaves them for a retry. A no-op for a root holder or a
+   * coordinator that is not registered.
+   */
+  async unregisterMembership(): Promise<void> {
+    const membership = this.membership;
+    if (!this.isTreeMember() || !this.currentLockOwnerToken || !membership) {
+      return;
+    }
+    const { lease, childPath } = membership;
+    await WorkflowLockManager.unregisterExecutingChild(
+      lease.workspaceRoot,
+      lease.workflowKey,
+      lease.ownerToken,
+      childPath
+    );
+    this.currentLockOwnerToken = undefined;
+    this.membership = undefined;
+  }
+
   startHeartbeat(workspaceRoot: string, workflowKey: WorkflowKey): void {
     // Startup can request this after lock acquisition and execution can
     // request it again after setup. Keep the original interval so there is
     // only one timer to clear when the reservation is released.
     if (this.heartbeatInterval !== undefined) return;
-    const ownerToken = this.currentLockOwnerToken;
+    // A member rides the root's heartbeat; it only keeps its own execution lease.
+    const ownerToken = this.isTreeMember()
+      ? undefined
+      : this.currentLockOwnerToken;
     if (!ownerToken && !this.port.getExecutionLease()) {
       return;
     }

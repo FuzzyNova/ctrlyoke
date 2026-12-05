@@ -127,18 +127,13 @@ suite("Test-run lineage lifecycle (I4)", () => {
         workflowKey: root,
         inlinePath: PATH_KEY,
       });
-      assert.strictEqual(resolved.descriptor.parentLineage, undefined);
       const after = await lineages.readDescriptor(workspace, root);
       assert.deepStrictEqual(after.testRunLineages, {
         [PATH_KEY]: resolved.workflowKey,
       });
       assert.strictEqual(after.revision, before.revision);
-      assert.strictEqual(after.childLineages, undefined);
       assert.ok(
         await lineages.isIndexedTestLineage(workspace, resolved.workflowKey)
-      );
-      assert.ok(
-        !(await lineages.isIndexedChildLineage(workspace, resolved.workflowKey))
       );
       assert.ok(
         await lineages.isIndexedHiddenLineage(workspace, resolved.workflowKey)
@@ -165,38 +160,6 @@ suite("Test-run lineage lifecycle (I4)", () => {
           [PATH_KEY]: first,
           "step-1": other,
         }
-      );
-    });
-
-    test("child and test indexes of one parent do not collide on the same entry key", async () => {
-      const root = await createLineage("root");
-      const child = (
-        await lineages.resolveChildLineage(workspace, root, PATH_KEY, OPTIONS)
-      ).workflowKey;
-      const test = await createTest(root);
-
-      assert.notStrictEqual(child, test);
-      const descriptor = await lineages.readDescriptor(workspace, root);
-      assert.deepStrictEqual(descriptor.childLineages, { [PATH_KEY]: child });
-      assert.deepStrictEqual(descriptor.testRunLineages, { [PATH_KEY]: test });
-    });
-
-    test("a root that is itself a child lineage can have test lineages", async () => {
-      const top = await createLineage("top");
-      const child = (
-        await lineages.resolveChildLineage(workspace, top, "a", OPTIONS)
-      ).workflowKey;
-      const test = await createTest(child);
-
-      assert.deepStrictEqual(
-        (await lineages.collectChildLineages(workspace, top)).map((l) => [
-          l.workflowKey,
-          l.parentWorkflowKey,
-        ]),
-        [
-          [child, top],
-          [test, child],
-        ]
       );
     });
 
@@ -320,32 +283,6 @@ suite("Test-run lineage lifecycle (I4)", () => {
           inlinePath: PATH_KEY,
         }
       );
-    });
-
-    test("child resolution keeps behaving as before alongside test lineages", async () => {
-      const root = await createLineage("root");
-      await createTest(root);
-      const first = await lineages.resolveChildLineage(
-        workspace,
-        root,
-        "a",
-        OPTIONS
-      );
-      const again = await lineages.resolveChildLineage(
-        workspace,
-        root,
-        "a",
-        OPTIONS
-      );
-
-      assert.strictEqual(first.created, true);
-      assert.strictEqual(again.created, false);
-      assert.strictEqual(again.workflowKey, first.workflowKey);
-      assert.deepStrictEqual(first.descriptor.parentLineage, {
-        workflowKey: root,
-        stepKey: "a",
-      });
-      assert.strictEqual(first.descriptor.testRunOf, undefined);
     });
   });
 

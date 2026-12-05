@@ -639,7 +639,17 @@ suite("ExecutionPlanBuilder", () => {
       );
 
       assert.deepStrictEqual(plan.emitRawEvents, []);
-      assert.deepStrictEqual(plan.installEvents, ["permissionRequest"]);
+      assert.deepStrictEqual(plan.installEvents, [
+        "preToolUse",
+        "postToolUse",
+        "userPromptSubmit",
+        "permissionRequest",
+      ]);
+      assert.deepStrictEqual(plan.busyEvents, [
+        "preToolUse",
+        "postToolUse",
+        "userPromptSubmit",
+      ]);
       assert.deepStrictEqual(capturedEvents, plan.installEvents);
     } finally {
       await fsPromises.rm(workspaceRoot, { recursive: true, force: true });

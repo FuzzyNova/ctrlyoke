@@ -8,9 +8,12 @@ import {
   hasInlineWorktree,
   indexSubWorkflowRanWith,
   resolveEffectiveStepHarness,
+  fileWorkflowSummary,
+  fileSourceMarker,
 } from "@utils/subWorkflowDisplay";
 import {
   HARNESS_IDS,
+  RESOLVED_WORKFLOW_SOURCE_STATES,
   PROMPT_TERMINAL_STATUS,
   STEP_STATUS,
   STEP_TYPES,
@@ -23,13 +26,64 @@ import type {
   SubWorkflowStep,
 } from "@root/types/CtrlYokeTypes";
 
+/** The attempt a `run-<n>` label names, on the one step these tests share. */
+const attemptOf = (run: string) => Number(run.replace("run-", ""));
+
+describe("file snapshot display", () => {
+  const step: SubWorkflowStep = {
+    type: STEP_TYPES.WORKFLOW,
+    workflow: "child.yaml",
+    resolvedWorkflow: {
+      definition: {
+        steps: [
+          { parallel: [{ prompt: "one" }, { prompt: "two" }] },
+          { prompt: "three" },
+        ],
+        finalStep: { prompt: "finish" },
+      },
+      sourcePath: "child.yaml",
+      sourceHash: "a".repeat(64),
+      loadedAt: 1,
+    },
+  };
+  it("counts parallel members like inline bodies and marks changed or missing files", () => {
+    expect(fileWorkflowSummary(step)).toBe("Runs child.yaml · 3 steps");
+    expect(
+      fileWorkflowSummary(step, RESOLVED_WORKFLOW_SOURCE_STATES.CHANGED)
+    ).toBe("Runs child.yaml · 3 steps · File changed");
+    expect(
+      fileWorkflowSummary(step, RESOLVED_WORKFLOW_SOURCE_STATES.MISSING)
+    ).toBe("Runs child.yaml · 3 steps · File missing");
+    expect(
+      fileSourceMarker(RESOLVED_WORKFLOW_SOURCE_STATES.UNCHANGED)
+    ).toBeUndefined();
+    // A source the host did not read gets no marker, and no "missing" claim.
+    expect(
+      fileSourceMarker(RESOLVED_WORKFLOW_SOURCE_STATES.UNCHECKED)
+    ).toBeUndefined();
+    expect(
+      fileWorkflowSummary(step, RESOLVED_WORKFLOW_SOURCE_STATES.UNCHECKED)
+    ).toBe("Runs child.yaml · 3 steps");
+  });
+  it("leaves unrecorded files and inline wrappers alone", () => {
+    expect(
+      fileWorkflowSummary({ type: STEP_TYPES.WORKFLOW, workflow: "child.yaml" })
+    ).toBeUndefined();
+    expect(
+      fileWorkflowSummary({
+        type: STEP_TYPES.WORKFLOW,
+        workflow: { prompt: "inline" },
+      })
+    ).toBeUndefined();
+  });
+});
+
 function settled(
-  childRunRef: string,
+  run: string,
   ranWith?: SubWorkflowOutput["ranWith"]
 ): SubWorkflowOutput {
   return {
-    childWorkflowKey: "child" as SubWorkflowOutput["childWorkflowKey"],
-    childRunRef: childRunRef as SubWorkflowOutput["childRunRef"],
+    child: { segment: "lane-step", attempt: attemptOf(run) },
     outcome: { status: PROMPT_TERMINAL_STATUS.COMPLETED },
     ...(ranWith ? { ranWith } : {}),
   };
@@ -185,7 +239,7 @@ describe("subWorkflowDisplay", () => {
       settled("run-2"),
     ]);
     expect([...index]).toEqual([
-      ["run-1", { harness: HARNESS_IDS.CODEX_CLI, model: "m" }],
+      ["lane-step#1", { harness: HARNESS_IDS.CODEX_CLI, model: "m" }],
     ]);
   });
 
@@ -201,7 +255,7 @@ describe("subWorkflowDisplay", () => {
       settled("run-1", { harness: HARNESS_IDS.CLAUDE_CLI }),
     ]);
     expect([...index]).toEqual([
-      ["run-1", { harness: HARNESS_IDS.CLAUDE_CLI }],
+      ["lane-step#1", { harness: HARNESS_IDS.CLAUDE_CLI }],
     ]);
   });
 
@@ -209,11 +263,14 @@ describe("subWorkflowDisplay", () => {
     const index = indexSubWorkflowRanWith([
       settled("run-1", { harness: HARNESS_IDS.CLAUDE_CLI }),
     ]);
-    const started = (step: SubWorkflowStep, childRunRef: string) =>
+    const started = (step: SubWorkflowStep, run: string) =>
       ({
         ...step,
         status: STEP_STATUS.COMPLETED,
-        _runtime: { childWorkflowKey: "child", childRunRef },
+        _runtime: {
+          stepId: "lane-step",
+          childRun: { attempt: attemptOf(run) },
+        },
       }) as WorkflowStep;
 
     expect(getRecordedLaneRanWith(started(lane, "run-1"), index)).toEqual({
@@ -248,7 +305,7 @@ describe("subWorkflowDisplay", () => {
   });
 
   it("applies a recorded harness only once the step is in a terminal status", () => {
-    // A child continued in place (D6) keeps its childRunRef, so its earlier
+    // A child continued in place (D6) keeps its recorded child, so its earlier
     // settlement is still indexed while the continuation runs.
     const index = indexSubWorkflowRanWith([
       settled("run-1", { harness: HARNESS_IDS.CLAUDE_CLI }),
@@ -256,7 +313,7 @@ describe("subWorkflowDisplay", () => {
     const continued = {
       ...lane,
       status: STEP_STATUS.RUNNING,
-      _runtime: { childWorkflowKey: "child", childRunRef: "run-1" },
+      _runtime: { stepId: "lane-step", childRun: { attempt: 1 } },
     } as WorkflowStep;
 
     expect(getRecordedLaneRanWith(continued, index)).toBeUndefined();

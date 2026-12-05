@@ -1,3 +1,4 @@
+import { Log } from "../../utils/Log";
 import * as fs from "fs";
 import * as path from "path";
 import * as crypto from "crypto";
@@ -9,6 +10,7 @@ import {
   type RunBundleManifest,
   type RunBundleRunManifest,
   type RunBundleContinuation,
+  type RunBundleChildEntry,
 } from "../../types/RunBundleTypes";
 import { TIMELINE_EVENT_TYPES } from "../../types/WorkflowTimelineTypes";
 import {
@@ -17,6 +19,13 @@ import {
 } from "../../utils/RunBundlePaths";
 import { LineTooLongError, streamFileLines } from "../../utils/TextLines";
 import { isPathWithinDirectory } from "../../utils/PathSecurity";
+import { childRunRelativeDir } from "../../utils/ChildRunAddress";
+import {
+  childPathKey,
+  parseChildRunSegment,
+  positiveInteger,
+} from "../../utils/ChildRunSelector";
+import type { ChildRunPath, ChildRunState } from "../../types/SubWorkflowTypes";
 import {
   assertWritableSchema,
   PERSISTED_STORES,
@@ -35,6 +44,8 @@ import {
 const MAX_BUNDLE_FILE_BYTES = 64 * 1024 * 1024;
 /** A single JSONL event is bounded while the events file itself is streamed. */
 const MAX_EVENT_LINE_BYTES = 64 * 1024 * 1024;
+const MAX_BUNDLE_CHILDREN = 10_000;
+const MAX_BUNDLE_EVENTS = 1_000_000;
 
 export interface ReadRunBundleOptions {
   /** Override for tests that need to exercise the per-event limit cheaply. */
@@ -43,6 +54,7 @@ export interface ReadRunBundleOptions {
   maxBundleFileBytes?: number;
   maxTotalBytes?: number;
   maxEventCount?: number;
+  maxChildren?: number;
 }
 
 export interface RunBundleHeader {
@@ -51,7 +63,23 @@ export interface RunBundleHeader {
   runManifest: RunBundleRunManifest;
   definition: Record<string, unknown>;
   runtime?: Record<string, unknown>;
+  /** Validated child runs, parents before their children. */
+  children: RunBundleChildHeader[];
+  /** Children left out of the import (an unreadable child and its subtree). */
+  warnings: string[];
   resolve: <T>(value: unknown) => T;
+}
+
+/** A child run's validated bundle files (`children/<segment>/<attempt>/`). */
+export interface RunBundleChildHeader {
+  path: ChildRunPath;
+  /** Absolute directory holding the child's bundle files. */
+  dir: string;
+  runManifest: RunBundleRunManifest;
+  /** A joined child's `run.json`, exported as `CHILD_STATE`. */
+  state: ChildRunState;
+  /** The executing host's last live reading; absent for a settled child. */
+  liveUsage?: Record<string, unknown>;
 }
 
 export interface LoadedRunBundle {
@@ -202,6 +230,28 @@ export async function readRunBundleHeader(
       );
     }
   }
+  const { children, warnings } = await readChildHeaders(
+    resolvedDir,
+    manifest.children,
+    load,
+    maxBundleFileBytes,
+    options.maxChildren
+  );
+  let eventCount = 0;
+  const maxEvents = options.maxEventCount ?? MAX_BUNDLE_EVENTS;
+  for (const dir of [resolvedDir, ...children.map((child) => child.dir)]) {
+    for await (const _event of readEvents(
+      dir,
+      load,
+      options.maxEventLineBytes,
+      maxEvents
+    )) {
+      if (++eventCount > maxEvents)
+        throw new RunBundleFormatError(
+          `events.jsonl exceeds the ${maxEvents}-event limit.`
+        );
+    }
+  }
   const resolvedManifest = load<RunBundleManifest>(manifest);
   // sourceRoot is provenance, not an input path. Preserve the exporter's value
   // instead of resolving its workspace token onto the importing workspace.
@@ -233,7 +283,8 @@ export async function readRunBundleHeader(
           )
         ).size
       : 0) +
-    (manifest.assets ?? []).reduce((sum, asset) => sum + asset.bytes, 0);
+    (manifest.assets ?? []).reduce((sum, asset) => sum + asset.bytes, 0) +
+    (await sumChildBytes(children));
   if (totalBytes > (options.maxTotalBytes ?? 512 * 1024 * 1024)) {
     throw new RunBundleFormatError("Run bundle exceeds the total size limit.");
   }
@@ -242,6 +293,8 @@ export async function readRunBundleHeader(
     manifest: resolvedManifest,
     runManifest,
     definition,
+    children,
+    warnings,
     ...(runtime !== undefined
       ? { runtime: load<Record<string, unknown>>(runtime) }
       : {}),
@@ -262,6 +315,171 @@ export async function* streamRunBundleEvents(
   )) {
     yield event;
   }
+}
+
+/** Stream one child's validated JSONL events (same caps as the root's). */
+export async function* streamRunBundleChildEvents(
+  header: RunBundleHeader,
+  child: RunBundleChildHeader,
+  options: ReadRunBundleOptions = {}
+): AsyncGenerator<RunBundleEvent, void, undefined> {
+  yield* readEvents(
+    child.dir,
+    <T>(value: unknown) => header.resolve<T>(value),
+    options.maxEventLineBytes,
+    options.maxEventCount
+  );
+}
+
+async function sumChildBytes(
+  children: readonly RunBundleChildHeader[]
+): Promise<number> {
+  let total = 0;
+  for (const child of children) {
+    for (const name of [
+      RUN_BUNDLE_FILES.MANIFEST,
+      RUN_BUNDLE_FILES.EVENTS,
+      RUN_BUNDLE_FILES.CHILD_STATE,
+      ...(child.liveUsage ? [RUN_BUNDLE_FILES.LIVE_USAGE] : []),
+    ]) {
+      total += (await fs.promises.stat(path.join(child.dir, name))).size;
+    }
+  }
+  return total;
+}
+
+/**
+ * Validate the manifest's `children` list and read each child's files. A
+ * child's directory comes only from a validated {@link ChildRunPath}, so
+ * nothing in the bundle chooses a location outside `children/`.
+ */
+async function readChildHeaders(
+  bundleDir: string,
+  entries: unknown,
+  load: <T>(value: unknown) => T,
+  maxBytes: number | undefined,
+  maxChildren = MAX_BUNDLE_CHILDREN
+): Promise<{ children: RunBundleChildHeader[]; warnings: string[] }> {
+  if (entries === undefined) return { children: [], warnings: [] };
+  if (!Array.isArray(entries)) {
+    throw new RunBundleFormatError("run.json children must be an array.");
+  }
+  if (entries.length > maxChildren)
+    throw new RunBundleFormatError(
+      `run.json exceeds the ${maxChildren}-child limit.`
+    );
+  const bundleReal = await fs.promises.realpath(bundleDir);
+  const seen = new Set<string>();
+  const result: RunBundleChildHeader[] = [];
+  const skipped: string[] = [];
+  const warnings: string[] = [];
+  for (const raw of entries as RunBundleChildEntry[]) {
+    const childPath = raw?.path;
+    if (
+      !Array.isArray(childPath) ||
+      !childPath.length ||
+      childPath.some(
+        (entry) =>
+          !entry ||
+          typeof entry.segment !== "string" ||
+          !parseChildRunSegment(entry.segment) ||
+          !Number.isSafeInteger(entry.attempt) ||
+          !positiveInteger(entry.attempt)
+      )
+    ) {
+      throw new RunBundleFormatError("run.json contains an invalid child run.");
+    }
+    const key = childPathKey(childPath);
+    const parentKey =
+      childPath.length > 1 && childPathKey(childPath.slice(0, -1));
+    if (seen.has(key) || (parentKey && !seen.has(parentKey))) {
+      throw new RunBundleFormatError(
+        `run.json lists child run ${key} twice or before its parent.`
+      );
+    }
+    seen.add(key);
+    if (
+      skipped.some((prefix) => key === prefix || key.startsWith(`${prefix}/`))
+    )
+      continue;
+    const dir = path.join(bundleDir, childRunRelativeDir(childPath));
+    let realDir: string;
+    try {
+      realDir = await fs.promises.realpath(dir);
+    } catch {
+      throw new RunBundleFormatError(`Child run ${key} has no bundle files.`);
+    }
+    if (!isPathWithinDirectory(realDir, bundleReal)) {
+      throw new RunBundleFormatError(`Child run ${key} escapes the bundle.`);
+    }
+    const rawManifest = await readJson(
+      dir,
+      RUN_BUNDLE_FILES.MANIFEST,
+      maxBytes
+    );
+    assertWritableSchema(
+      PERSISTED_STORES.TIMELINE,
+      rawManifest,
+      path.join(dir, RUN_BUNDLE_FILES.MANIFEST)
+    );
+    const runManifest = load<RunBundleRunManifest>(rawManifest);
+    if (
+      !Number.isSafeInteger(runManifest.nextSequence) ||
+      runManifest.nextSequence < 1 ||
+      !Number.isFinite(runManifest.startedAt)
+    ) {
+      throw new RunBundleFormatError(
+        `Child run ${key} contains invalid run metadata.`
+      );
+    }
+    const rawState = await readOptionalJson(
+      dir,
+      RUN_BUNDLE_FILES.CHILD_STATE,
+      maxBytes
+    );
+    if (rawState === undefined) {
+      skipped.push(key);
+      const warning = `Skipped child run ${key} and its descendants: the bundle has no child state for it (it may be truncated or damaged).`;
+      warnings.push(warning);
+      Log.warn(`${warning} (while reading bundle)`);
+      continue;
+    }
+    {
+      assertWritableSchema(
+        PERSISTED_STORES.CHILD_RUN_STATE,
+        rawState,
+        path.join(dir, RUN_BUNDLE_FILES.CHILD_STATE)
+      );
+      const runtime = (rawState as { runtime?: unknown } | null)?.runtime;
+      if (
+        !rawState ||
+        typeof rawState !== "object" ||
+        !runtime ||
+        typeof runtime !== "object" ||
+        typeof (rawState as { stepRuntime?: unknown }).stepRuntime !== "object"
+      ) {
+        throw new RunBundleFormatError(
+          `Child run ${key} contains invalid child state.`
+        );
+      }
+    }
+    await safeEventStat(dir);
+    const liveUsage = await readOptionalJson(
+      dir,
+      RUN_BUNDLE_FILES.LIVE_USAGE,
+      maxBytes
+    );
+    result.push({
+      path: childPath,
+      dir,
+      runManifest,
+      state: load<ChildRunState>(rawState),
+      ...(liveUsage && typeof liveUsage === "object"
+        ? { liveUsage: liveUsage as Record<string, unknown> }
+        : {}),
+    });
+  }
+  return { children: result, warnings };
 }
 
 async function safeEventStat(bundleDir: string): Promise<fs.Stats> {
@@ -352,7 +570,7 @@ async function* readEvents(
   bundleDir: string,
   load: <T>(value: unknown) => T,
   maxEventLineBytes = MAX_EVENT_LINE_BYTES,
-  maxEventCount = 1_000_000
+  maxEventCount = MAX_BUNDLE_EVENTS
 ): AsyncGenerator<RunBundleEvent, void, undefined> {
   const fileName = RUN_BUNDLE_FILES.EVENTS;
   const filePath = path.join(bundleDir, fileName);

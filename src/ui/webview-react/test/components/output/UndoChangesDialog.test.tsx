@@ -930,6 +930,77 @@ describe("UndoChangesDialog", () => {
     );
   });
 
+  it("names the child attempt on workflow undo and redo", () => {
+    const child = [{ segment: "lane", attempt: 1 }];
+    const undoInstruction: UndoFileInstruction = {
+      path: "src/undo.ts",
+      action: "delete",
+    };
+    const redoInstruction: UndoFileInstruction = {
+      path: "src/redo.ts",
+      action: "restore-content",
+      contentToRestore: "after",
+    };
+    const entries = [
+      {
+        target: queueTarget,
+        label: "Step 1",
+        undoCandidates: [
+          {
+            path: undoInstruction.path,
+            changeType: "created" as const,
+            tier: "tier1" as const,
+            instruction: undoInstruction,
+          },
+        ],
+        redoInstructions: [redoInstruction],
+      },
+    ];
+    const view = render(
+      <UndoChangesDialog
+        mode="undo"
+        target={queueTarget}
+        workflowKey={workflowKey}
+        runRef={runRef}
+        child={child}
+        workspacePath="C:/dev/ctrlyoke"
+        workflowEntries={entries}
+        requestId="child-undo"
+        onClose={vi.fn()}
+      />
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Undo 1 file" }));
+    expect(sendMessageMock).toHaveBeenCalledWith(
+      MESSAGE_TYPES.UNDO_WORKFLOW_CHANGES,
+      expect.objectContaining({
+        data: expect.objectContaining({ requestId: "child-undo", child }),
+      })
+    );
+
+    view.unmount();
+    sendMessageMock.mockReset();
+    render(
+      <UndoChangesDialog
+        mode="redo"
+        target={queueTarget}
+        workflowKey={workflowKey}
+        runRef={runRef}
+        child={child}
+        workspacePath="C:/dev/ctrlyoke"
+        workflowEntries={entries}
+        requestId="child-redo"
+        onClose={vi.fn()}
+      />
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Redo 1 file" }));
+    expect(sendMessageMock).toHaveBeenCalledWith(
+      MESSAGE_TYPES.REDO_WORKFLOW_CHANGES,
+      expect.objectContaining({
+        data: expect.objectContaining({ requestId: "child-redo", child }),
+      })
+    );
+  });
+
   it("keeps workflow undo and redo payloads unchanged", () => {
     const undoInstruction: UndoFileInstruction = {
       path: "src/undo.ts",

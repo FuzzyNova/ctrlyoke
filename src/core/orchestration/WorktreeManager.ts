@@ -52,6 +52,8 @@ import {
   type WorktreeRootResolution,
 } from "../../utils/WorktreeUtils";
 import { writeFileAtomic } from "../../utils/AtomicFileUtils";
+import { childPathKey, safeChildPathKey } from "../../utils/ChildRunSelector";
+import type { ChildRunPath } from "../../types/SubWorkflowTypes";
 import {
   FileLockAbortedError,
   FileLockTimeoutError,
@@ -131,6 +133,9 @@ import { migrateToCurrent } from "../../utils/FormatMigrations";
 
 export type WorktreeMode =
   typeof WORKTREE_MODES.MANAGED | typeof WORKTREE_MODES.NAMED;
+export const MANAGED_WORKTREE_DIRECTORY_MISSING_MESSAGE =
+  "Managed worktree directory is missing.";
+
 export const WORKTREE_ORIGINS = {
   CREATED: "created",
   DISCOVERED: "discovered",
@@ -165,6 +170,12 @@ export interface ManagedWorktreeOwnershipRecord {
   stateRoot: string;
   workflowKey: WorkflowKey;
   runRef: RunRef;
+  /**
+   * A sub-workflow child's path under its root run. `workflowKey`/`runRef`
+   * then hold its execution identity (root key, derived ref), and lookups
+   * match this path exactly. Absent on a top-level run's record.
+   */
+  childPath?: ChildRunPath;
   createdAt: number;
   lifecycleState: (typeof WORKTREE_LIFECYCLE_STATES)[keyof typeof WORKTREE_LIFECYCLE_STATES];
   directoryState: (typeof WORKTREE_DIRECTORY_STATES)[keyof typeof WORKTREE_DIRECTORY_STATES];
@@ -223,6 +234,15 @@ function findGitWorktreeEntryForRecord(
   return entries.find((entry) =>
     pathsEqual(entry.worktreePath, record.worktreePath)
   );
+}
+
+/** Whether a record's child path is exactly the requested one (both absent included). */
+function sameManagedChildPath(
+  recorded: ChildRunPath | undefined,
+  requested: ChildRunPath | undefined
+): boolean {
+  const recordedKey = safeChildPathKey(recorded ?? []);
+  return recordedKey !== undefined && recordedKey === childPathKey(requested);
 }
 
 /**
@@ -682,6 +702,8 @@ export interface EnsureManagedWorktreeOptions extends Omit<
   /** Existing promoted identity. A resolver may supply it for fresh runs. */
   workflowKey?: WorkflowKey;
   runRef?: RunRef;
+  /** The child path `workflowKey`/`runRef` is the execution identity of. */
+  childPath?: ChildRunPath;
   /** Resolve/promote the run before any Git discovery or mutation. */
   resolveRun?: () => Promise<{ workflowKey: WorkflowKey; runRef: RunRef }>;
   /** Must acquire the lineage runner lock before worktree mutation begins. */
@@ -1695,7 +1717,7 @@ export class WorktreeManager {
     { ok: true; headCommit: string } | { ok: false; message: string }
   > {
     if (!(await this.pathExists(info.worktreePath))) {
-      return { ok: false, message: "Managed worktree directory is missing." };
+      return { ok: false, message: MANAGED_WORKTREE_DIRECTORY_MISSING_MESSAGE };
     }
     if (await hasGitOperationInProgress(info.worktreePath)) {
       return {
@@ -2001,7 +2023,8 @@ export class WorktreeManager {
         const existingRecord = records.find(
           (record) =>
             record.workflowKey === identity.workflowKey &&
-            record.runRef === identity.runRef
+            record.runRef === identity.runRef &&
+            sameManagedChildPath(record.childPath, options.childPath)
         );
         if (existingRecord) {
           assertWritableSchema(
@@ -2113,6 +2136,9 @@ export class WorktreeManager {
           stateRoot: path.resolve(options.stateRoot),
           workflowKey: identity.workflowKey,
           runRef: identity.runRef,
+          ...(options.childPath?.length
+            ? { childPath: options.childPath }
+            : {}),
           createdAt: this.now(),
           lifecycleState: WORKTREE_LIFECYCLE_STATES.PROVISIONING,
           directoryState: WORKTREE_DIRECTORY_STATES.MISSING,
@@ -3631,6 +3657,7 @@ export class WorktreeManager {
       additionalTrustedRoots: options.additionalTrustedRoots,
       workflowKey: record.workflowKey,
       runRef: record.runRef,
+      ...(record.childPath?.length ? { childPath: record.childPath } : {}),
       runner: options.runner ?? "vscode",
       instanceId: options.instanceId,
       targetBranch: record.targetBranch,

@@ -93,7 +93,6 @@ import {
   WORKFLOW_VIEW_ADDRESS_KIND,
 } from "@root/types/DashboardConstants";
 import {
-  HISTORY_TRASH_ACTIONS,
   HISTORY_TRASH_ENTRY_KINDS,
   RUN_UNAVAILABLE_NOTICES,
   USER_FEEDBACK_SEVERITY,
@@ -3277,9 +3276,9 @@ describe("run view revision snapshots", () => {
     expect(useUiStore.getState().pendingRunViewRequestId).toBe("run-view-8");
   });
 
-  // "Open run →" on a parent step whose child run was deleted used to raise
-  // "Failed to load run: ENOENT …". It is a stale link, not an error.
-  it("treats a deleted run as a calm notice, stays put, and marks the link", async () => {
+  // A link into a deleted run used to raise "Failed to load run: ENOENT …". It
+  // is a stale link, not an error.
+  it("treats a deleted run as a calm notice and stays put", async () => {
     const { WebviewLog } = await import("@utils/logger");
     renderHook(() => useInboundMessageRouter());
     const parentAddress = {
@@ -3289,16 +3288,15 @@ describe("run view revision snapshots", () => {
     useUiStore.setState({
       displayedViewAddress: parentAddress,
       appliedViewAddress: parentAddress,
-      unavailableRunKeys: {},
     });
-    const childRun = {
+    const deletedRun = {
       workflowKey: "wf-child" as never,
       kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
       runRef: "run-2026-01-01T00-00-00-000Z" as never,
     };
     let requestId = "";
     act(() => {
-      requestId = useUiStore.getState().requestRunViewLoad(childRun, []);
+      requestId = useUiStore.getState().requestRunViewLoad(deletedRun, []);
     });
     vi.mocked(WebviewLog.error).mockClear();
     vi.mocked(WebviewLog.info).mockClear();
@@ -3306,7 +3304,7 @@ describe("run view revision snapshots", () => {
     act(() => {
       dispatch(MESSAGE_TYPES.WORKFLOW_ACTION_FAILED, {
         action: "load run",
-        error: RUN_UNAVAILABLE_NOTICES.SUB_WORKFLOW_RUN,
+        error: RUN_UNAVAILABLE_NOTICES.RUN,
         requestId,
         reason: WORKFLOW_ACTION_FAILURE_REASONS.RUN_UNAVAILABLE,
       });
@@ -3315,23 +3313,10 @@ describe("run view revision snapshots", () => {
     const ui = useUiStore.getState();
     expect(ui.pendingRunViewRequestId).toBeNull();
     expect(ui.displayedViewAddress).toEqual(parentAddress);
-    expect(ui.unavailableRunKeys).toEqual({
-      [workflowViewAddressKey(childRun)]: true,
-    });
     expect(WebviewLog.error).not.toHaveBeenCalled();
     expect(WebviewLog.info).toHaveBeenCalledWith(
-      `[Toast] ${RUN_UNAVAILABLE_NOTICES.SUB_WORKFLOW_RUN}`
+      `[Toast] ${RUN_UNAVAILABLE_NOTICES.RUN}`
     );
-
-    act(() => {
-      dispatch(MESSAGE_TYPES.HISTORY_TRASH_RESULT, {
-        action: HISTORY_TRASH_ACTIONS.RESTORE,
-        ok: true,
-        message: "Restored",
-        workflowKeys: ["wf-child"],
-      });
-    });
-    expect(useUiStore.getState().unavailableRunKeys).toEqual({});
   });
 
   it("stops addressing the previous workflow when a new one is selected", () => {

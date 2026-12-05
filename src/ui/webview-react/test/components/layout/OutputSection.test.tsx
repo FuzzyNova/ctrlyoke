@@ -768,4 +768,138 @@ describe("OutputSection", () => {
     expect(banner).toHaveAttribute("data-run-id", "1031");
     expect(banner).toHaveTextContent("410000");
   });
+  describe("run banner for a run-mode inline frame", () => {
+    const CHILD_ADDRESS = {
+      workflowKey: "workflow-1" as never,
+      kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
+      base: {
+        workflowKey: "workflow-1" as never,
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+        runRef: "run-parent" as never,
+      },
+      inlinePath: ["step-1"],
+      levels: [{ attempt: 1 }],
+    } as never;
+    const childSummary = (executionState: string) =>
+      ({
+        workflowKey: "child-wf" as never,
+        runRef: "run-child" as never,
+        runDirectory: "/runs/child",
+        runId: 3,
+        startedAt: 1000,
+        executionState: executionState as never,
+        definitionRevision: 1,
+        stepCount: 1,
+        hasMixedHarnesses: false,
+        hasMixedModels: false,
+      }) as never;
+    // The active workflow is the parent, still running.
+    const parentLive = {
+      id: "workflow-1",
+      workflowName: "Parent",
+      filePath: "parent.prompt.md",
+      executionState: "running" as never,
+      currentStep: 1,
+      totalSteps: 2,
+      startedAt: 2000,
+    };
+
+    function showChild(
+      shownRunBoundLive: boolean,
+      childState: string,
+      summaryState: string
+    ) {
+      useWorkflowStore.setState({ executionState: childState as never });
+      useUiStore.setState({
+        activeWorkflowId: "workflow-1",
+        loadedWorkflows: [parentLive as never],
+        displayedViewAddress: CHILD_ADDRESS,
+        shownRunSummary: childSummary(summaryState),
+        shownRunBoundLive,
+        inlineFrames: [
+          {
+            depth: 1,
+            address: CHILD_ADDRESS,
+            committed: true,
+            label: "Verify",
+            summary: "Inline workflow",
+            mode: "run",
+          },
+        ] as never,
+      });
+    }
+
+    it("shows the child's own summary once it has finished, not the parent's live state", () => {
+      showChild(true, "completed", "completed");
+      render(<OutputSection />);
+
+      const banner = screen.getByTestId("run-banner");
+      expect(banner).toHaveAttribute("data-run-id", "3");
+      expect(banner).toHaveAttribute("data-execution-state", "completed");
+    });
+
+    it("shows the pushed final summary of a bound child that settled, not its load-time one", () => {
+      // The state the app really reaches: a settled child has no entry in
+      // loadedWorkflows (terminal summaries are removed), the view's history
+      // metadata is as old as the load (running), and the host has pushed the
+      // final summary into shownRunSummary.
+      showChild(true, "completed", "completed");
+      useUiStore.setState({
+        loadedWorkflows: [],
+        shownRunSummary: {
+          ...(childSummary("completed") as object),
+          tokenTotals: { total: 4242 },
+          activeExecutionMs: 9000,
+        } as never,
+      });
+      useWorkflowStore.setState({
+        historyOutputs: {
+          runMetadata: { runId: 3, executionState: "running" },
+        } as never,
+      });
+      render(<OutputSection />);
+
+      const banner = screen.getByTestId("run-banner");
+      expect(banner).toHaveAttribute("data-execution-state", "completed");
+      expect(banner).toHaveTextContent("4242");
+    });
+
+    it("does not borrow the still-running parent's tokens or start for a settled child", () => {
+      showChild(true, "completed", "completed");
+      useUiStore.setState({
+        loadedWorkflows: [
+          { ...parentLive, tokenTotals: { total: 777 } } as never,
+        ],
+      });
+      render(<OutputSection />);
+
+      const banner = screen.getByTestId("run-banner");
+      expect(banner).toHaveAttribute("data-execution-state", "completed");
+      expect(banner).not.toHaveTextContent("777");
+    });
+
+    it("shows the child's own summary for a stored attempt this window does not run", () => {
+      showChild(false, "completed", "stopped");
+      render(<OutputSection />);
+
+      expect(screen.getByTestId("run-banner")).toHaveAttribute(
+        "data-execution-state",
+        "stopped"
+      );
+    });
+
+    it("follows the live summary only while the bound child is running", () => {
+      showChild(true, "running", "running");
+      render(<OutputSection />);
+
+      expect(screen.getByTestId("run-banner")).toHaveAttribute(
+        "data-run-id",
+        "3"
+      );
+      expect(screen.getByTestId("run-banner")).toHaveAttribute(
+        "data-execution-state",
+        "running"
+      );
+    });
+  });
 });

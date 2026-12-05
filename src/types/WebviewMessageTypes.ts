@@ -15,7 +15,13 @@
  * - React webview: src/ui/webview-react/components/**
  */
 
+import type {
+  ChildRunAddress,
+  ChildRunPath,
+  RunAddress,
+} from "./SubWorkflowTypes";
 import {
+  type ResolvedWorkflowSourceState,
   ExecutionState,
   FinalStepPhase,
   StepStatus,
@@ -30,6 +36,7 @@ import {
   EXECUTION_MODES,
   STEP_TYPES,
   PREVIEW_SCOPES,
+  WORKFLOW_VIEW_ADDRESS_KIND,
   type TokenTotalConfidence,
   type ApprovalDecision,
   type ScriptOutputSource,
@@ -73,9 +80,9 @@ import {
   type HeadlessSteerDelivery,
   type InlineProjectionCommitFailureReason,
   type InlineProjectionReadOnlyReason,
+  type InlineFrameMode,
   type InlineTestRunConfirmationKind,
   type InlineTestRunRefusalReason,
-  type ChildRunTestTargetKind,
   type InlineTestRunResultStatus,
   type InlineCopyRefusalCode,
   type InlineCopyProvenanceAction,
@@ -1104,7 +1111,7 @@ export interface UpdateFinalStepMessage {
  */
 export type FinalStepStatusDetails = Pick<
   SubWorkflowRuntimeMetadata,
-  "childWorkflowKey" | "childRunRef"
+  "childRun" | "childRunsByPass"
 >;
 
 /**
@@ -1372,22 +1379,6 @@ export interface RecentWorkflowEntry {
   /** Primary run's pause-aware run time, once its clock has stopped (`frozenActiveExecutionMs`). */
   activeExecutionMs?: number;
   worktree?: Pick<WorktreeRunProjection, "branchName" | "worktreePath">;
-  /**
-   * Set on a child lineage launched from a parent's step, and only while that
-   * parent exists and links back to it. The dropdown nests such a row under
-   * its parent instead of listing it at the top level; a child whose parent
-   * is gone carries no link and so stays reachable at the top level.
-   */
-  parentLineage?: RecentWorkflowParentLink;
-}
-
-/** A child lineage's link to the parent lineage and step it was launched from. */
-export interface RecentWorkflowParentLink {
-  workflowKey: WorkflowKey;
-  /** `stepKeyOfParentLink` of the launching step. */
-  stepKey: string;
-  /** The launching step's name, or its position ("Step 3", "Final Step"). */
-  stepLabel: string;
 }
 
 export interface SetScheduleMessage {
@@ -2377,6 +2368,51 @@ export interface OutputHistoryLoadedMessage {
   workflowId?: string;
 }
 
+/** Host projection of one child attempt; rows are ordered by step, pass, then attempt ascending. */
+export interface ChildRunRowData {
+  /** Earlier attempts were omitted by the host limit. */
+  attemptsTruncated: boolean;
+  child: import("./SubWorkflowTypes").ChildRunPathEntry;
+  stepId: string;
+  pass?: number;
+  name: string;
+  executionState: import("./DashboardConstants").ExecutionState;
+  stepsRun: number;
+  stepCount: number;
+  followUps?: number;
+  currentStep?: {
+    label: string;
+    status: import("./DashboardConstants").StepStatus;
+  };
+  startedAt?: number;
+  completedAt?: number;
+  activeExecutionMs?: number;
+  tokenTotals?: import("./CtrlYokeTypes").WorkflowTokenTotals;
+  summaryLine?: string;
+  failureMessage?: string;
+  worktree?: SubWorkflowOutput["worktree"];
+  changeCount?: { total: number; undone: number };
+  descendantCount: number;
+}
+
+export interface ChildRunRowsUpdatedMessage {
+  type: typeof MESSAGE_TYPES.CHILD_RUN_ROWS_UPDATED;
+  run: RunAddress;
+  rows: ChildRunRowData[];
+}
+
+/**
+ * The shown child run's summary after it settled. The load-time summary of a
+ * bound child reads running, and a settled child is no longer in the live
+ * workflow list, so the host sends the final one. Applied only while `run` is
+ * still the run on screen.
+ */
+export interface ShownRunSummaryUpdatedMessage {
+  type: typeof MESSAGE_TYPES.SHOWN_RUN_SUMMARY_UPDATED;
+  run: import("./SubWorkflowTypes").RunAddress;
+  summary: RunSummary;
+}
+
 /** One coherent, client-local view of either a lineage draft or a promoted run. */
 export interface RunViewLoadedMessage {
   type: typeof MESSAGE_TYPES.RUN_VIEW_LOADED;
@@ -2394,6 +2430,18 @@ export interface RunViewLoadedMessage {
   pageTable?: import("../utils/RunViewPagedHistory").RunViewPageTableEntry[];
   initialPages?: import("../utils/RunViewPagedHistory").RunViewPages;
   runSummaries: RunSummary[];
+  childRunRows?: ChildRunRowData[];
+  /**
+   * How each file wrapper's recorded copy compares with its file now, keyed by
+   * the wrapper's step key (its stable id, or `finalStep`). Only wrappers that
+   * hold a copy appear. Display only (design phase 5 §6).
+   */
+  resolvedWorkflowSources?: Record<string, ResolvedWorkflowSourceState>;
+  /**
+   * A run-mode inline frame's own run summary (the child run it shows); the
+   * `runSummaries` above stay the root lineage's. Absent for any other address.
+   */
+  shownRunSummary?: RunSummary;
   workflowProperties: Record<string, unknown>;
   /** The exact run currently bound to execution, if the lineage is active. */
   executionRunRef?: import("./CtrlYokeTypes").RunRef;
@@ -2459,7 +2507,10 @@ export interface RunViewLoadedMessage {
 export interface RequestWorkspaceSnapshotContentMessage {
   type: typeof MESSAGE_TYPES.REQUEST_WORKSPACE_SNAPSHOT_CONTENT;
   requestId: string;
-  address: WorkflowRunAddress;
+  /** `child` names a sub-workflow attempt under the run; absent for the run itself. */
+  address: Pick<WorkflowRunAddress, "workflowKey" | "runRef"> & {
+    child?: ChildRunPath;
+  };
   target: OutputExecutionTarget;
   path: string;
 }
@@ -2468,7 +2519,9 @@ export interface RequestWorkspaceSnapshotContentMessage {
 export interface WorkspaceSnapshotContentMessage {
   type: typeof MESSAGE_TYPES.WORKSPACE_SNAPSHOT_CONTENT;
   requestId: string;
-  address: WorkflowRunAddress;
+  address: Pick<WorkflowRunAddress, "workflowKey" | "runRef"> & {
+    child?: ChildRunPath;
+  };
   target: OutputExecutionTarget;
   path: string;
   beforeContent?: string;
@@ -2581,6 +2634,32 @@ export interface OpenInlineProjectionMessage {
   requestId?: string;
 }
 
+/**
+ * Navigate to an INLINE address, or to a child run named by its directory
+ * address: closes this client's stack and restores the chain. Exactly one of
+ * `address` and `child`; a `child` is converted by the host (only it can resolve
+ * a level-1 segment against the root run's definition).
+ */
+export interface OpenInlineAddressMessage {
+  type: typeof MESSAGE_TYPES.OPEN_INLINE_ADDRESS;
+  address?: Extract<WorkflowViewAddress, { kind: "inline" }>;
+  child?: ChildRunAddress;
+  requestId?: string;
+}
+
+/**
+ * "Edit in a new run": reopen the inline path `address` names editable in an
+ * unstarted run of the same lineage. The host reuses the newest unstarted run
+ * when its wrapper holds the definition on screen, otherwise it seeds a new run
+ * from `address.base` (which must be a run), then opens the path there without
+ * `levels`. Refused while the lineage executes.
+ */
+export interface EditInlineInNewRunMessage {
+  type: typeof MESSAGE_TYPES.EDIT_INLINE_IN_NEW_RUN;
+  address: Extract<WorkflowViewAddress, { kind: "inline" }>;
+  requestId?: string;
+}
+
 /** Pop this client's inline-projection frames down to `toDepth` (0 returns to the base). */
 export interface CloseInlineProjectionMessage {
   type: typeof MESSAGE_TYPES.CLOSE_INLINE_PROJECTION;
@@ -2645,39 +2724,6 @@ export interface RunInlineTestMessage {
   confirmWorkspaceCheckout?: boolean;
   /** The user agreed to run although steps read the parent's output (`PARENT_OUTPUT_READS`). */
   acknowledgeParentOutputReads?: boolean;
-  /**
-   * Pressed on this sub-workflow child run rather than inside the inline
-   * workflow: the client views this run, not `address`, and the wrapper has
-   * necessarily started. The host re-resolves the run's target and refuses
-   * unless it is `address`.
-   */
-  fromChildRun?: WorkflowRunAddress;
-}
-
-/** What a sub-workflow child run's Test run would test (`CHILD_RUN_TEST_RESOLVED`). */
-export type ChildRunTestTarget =
-  | {
-      kind: Extract<ChildRunTestTargetKind, "inline">;
-      /** The inline workflow, addressed from the top-level run. */
-      address: Extract<WorkflowViewAddress, { kind: "inline" }>;
-      /** The top-level run's definition revision when resolved. */
-      definitionRevision: number;
-    }
-  | { kind: Exclude<ChildRunTestTargetKind, "inline"> };
-
-/** Webview → Extension: which inline workflow a child run's Test run would test. Read-only. */
-export interface ResolveChildRunTestMessage {
-  type: typeof MESSAGE_TYPES.RESOLVE_CHILD_RUN_TEST;
-  requestId: string;
-  run: WorkflowRunAddress;
-}
-
-/** Extension → Webview: the answer to `RESOLVE_CHILD_RUN_TEST`. */
-export interface ChildRunTestResolvedMessage {
-  type: typeof MESSAGE_TYPES.CHILD_RUN_TEST_RESOLVED;
-  requestId: string;
-  run: WorkflowRunAddress;
-  target: ChildRunTestTarget;
 }
 
 /** A Test run the dashboard can open: its test lineage and run. */
@@ -2964,19 +3010,40 @@ export interface InlineProjectionViewFrame {
   label: string;
   /** "Inline workflow: 2 steps", for a tooltip or summary card. */
   summary: string;
+  /**
+   * What the frame shows: its projected definition, or the child run its level
+   * resolved to. The host always sends it; a missing value means definition
+   * (additive within the current message version).
+   */
+  mode?: InlineFrameMode;
+  /** The level runs a workflow file: its definition is this run's copy of that file. */
+  fileChild?: true;
+  /** A file level's file, as the run read it (additive; present with a recorded copy). */
+  sourcePath?: string;
+  /** When the run read that file, epoch milliseconds (additive; present exactly when `sourcePath` is). */
+  loadedAt?: number;
+  /** How that file compares with the run's copy now; absent without a recorded copy. */
+  sourceState?: ResolvedWorkflowSourceState;
+  /**
+   * A run-mode frame whose attempt the parent has already settled (its step
+   * ended with this attempt, or the parent step records another one): an edit
+   * here changes the parent's next run, not what the parent used. Absent
+   * while the parent step still waits on this child, and in definition mode.
+   */
+  parentContinued?: true;
+  /** The pass/attempt the frame effectively shows (absent while it shows a definition). */
+  selection?: { pass?: number; attempt?: number };
+  /** Every attempt of this level's step on disk, ascending; present when the level resolved against a run. */
+  attempts?: number[];
+  /** Every recorded pass of a finalStep level, ascending. */
+  passes?: number[];
 }
 
-/** Why the stack cannot be edited, and the exact run to open instead when one exists. */
+/** Why the stack cannot be edited. */
 export interface InlineProjectionReadOnlyState {
   reason: InlineProjectionReadOnlyReason;
   /** Banner text for `reason`. */
   message: string;
-  /**
-   * The run that executes the innermost frame's definition, followed from the
-   * level-1 wrapper's child run down the path. Absent when the wrapper never
-   * launched one.
-   */
-  childRun?: { workflowKey: WorkflowKey; runRef: RunRef };
 }
 
 /** A root property an inline workflow inherits, and the ancestor that supplies it. */
@@ -3029,6 +3096,8 @@ export interface InlineProjectionViewMessage {
   /** The base's revisions: a projection has none of its own. */
   definitionRevision?: number;
   descriptorRevision?: number;
+  /** The breadcrumb's root crumb: `<workflow name> — Run <runId>` for a run base, the bare name for a draft. */
+  baseLabel?: string;
   readOnly?: InlineProjectionReadOnlyState;
   /** Set when re-resolution closed frames; says why. */
   notice?: string;
@@ -3299,6 +3368,28 @@ export interface RunExecutionControlMessage {
     | typeof MESSAGE_TYPES.RESUME_RUN
     | typeof MESSAGE_TYPES.STOP_RUN;
   address: Extract<WorkflowViewAddress, { kind: "run" }>;
+}
+
+/**
+ * Webview -> Extension: stop the live sub-workflow run a run-mode inline frame
+ * shows. `address` is that frame's INLINE address; the host stops only that
+ * child through its root instance and refuses unless this client is bound to it.
+ */
+export interface StopChildRunMessage {
+  type: typeof MESSAGE_TYPES.STOP_CHILD_RUN;
+  address: Extract<WorkflowViewAddress, { kind: "inline" }>;
+}
+
+/**
+ * Webview -> Extension: continue the joined sub-workflow run a run-mode inline
+ * frame shows, directly under its root's tree lock (design §7.2). `address`
+ * is that frame's INLINE address and `expectedDefinitionRevision` the root
+ * run's revision the frame was shown at. Refused while the root run executes.
+ */
+export interface ContinueChildRunMessage {
+  type: typeof MESSAGE_TYPES.CONTINUE_CHILD_RUN;
+  address: Extract<WorkflowViewAddress, { kind: "inline" }>;
+  expectedDefinitionRevision: number;
 }
 
 /** Webview -> Extension: ask a sibling VS Code owner to stop without touching its lock. */
@@ -3728,6 +3819,8 @@ export interface UndoPromptChangesMessage {
     target: UndoExecutionTarget;
     workflowKey: WorkflowKey;
     runRef: RunRef;
+    /** Names a sub-workflow child attempt under `runRef`; absent for the run itself. */
+    child?: ChildRunPath;
     files: UndoFileInstruction[];
   };
 }
@@ -3768,6 +3861,87 @@ export interface UndoRecordUpdatedMessage {
   undoRecord: UndoRecord;
   workflowKey: WorkflowKey;
   runRef: RunRef;
+  /** Set when the record belongs to a sub-workflow child attempt under `runRef`. */
+  child?: ChildRunPath;
+}
+
+/** Webview → Extension: read one child attempt's history for its changes dialog. */
+export interface LoadChildRunChangesMessage {
+  type: typeof MESSAGE_TYPES.LOAD_CHILD_RUN_CHANGES;
+  requestId: string;
+  run: ChildRunAddress;
+}
+
+/**
+ * Extension → Webview: a child attempt's redacted history (snapshot contents
+ * stripped, like a run view's). `history` is absent when the attempt's
+ * timeline cannot be read.
+ */
+export interface ChildRunChangesMessage {
+  type: typeof MESSAGE_TYPES.CHILD_RUN_CHANGES;
+  requestId: string;
+  run: ChildRunAddress;
+  history?: WorkflowOutputHistory;
+}
+
+/**
+ * What a "Runs of this step" request is made against: the run on screen (a
+ * root run, or a child run in a run-mode frame, which has a `child` path) or
+ * a draft lineage address.
+ */
+export type StepChildRunsParent =
+  | import("./SubWorkflowTypes").RunAddress
+  | { workflowKey: WorkflowKey; kind: typeof WORKFLOW_VIEW_ADDRESS_KIND.DRAFT };
+
+/** Webview → Extension: list the child runs of one workflow step. */
+export interface ListStepChildRunsMessage {
+  type: typeof MESSAGE_TYPES.LIST_STEP_CHILD_RUNS;
+  requestId: string;
+  parent: StepChildRunsParent;
+  /** The step's `stepId` (positional below level 1), or `finalStep` for the final-step slot. */
+  stepKey: string;
+  /** A final-step pass; absent lists every pass. */
+  pass?: number;
+}
+
+/** One attempt of a step, in this run or (level 1 only) another run of the lineage. */
+export interface StepChildRunEntry {
+  runRef: RunRef;
+  runId: number;
+  /** The attempt's path below `runRef`. */
+  child: ChildRunPath;
+  pass?: number;
+  attempt: number;
+  executionState: ExecutionState;
+  startedAt?: number;
+  completedAt?: number;
+  /** This is the attempt the step's runtime records in the run on screen, which the view opens by default. */
+  current: boolean;
+  /** The attempt belongs to the run on screen rather than another run. */
+  inThisRun: boolean;
+}
+
+/** Extension → Webview: a step's child runs, newest first (this run, then other runs). */
+export interface StepChildRunsMessage {
+  type: typeof MESSAGE_TYPES.STEP_CHILD_RUNS;
+  requestId: string;
+  stepKey: string;
+  pass?: number;
+  entries: StepChildRunEntry[];
+}
+
+/** Webview → Extension: permanently delete one child attempt. */
+export interface DeleteChildRunMessage {
+  type: typeof MESSAGE_TYPES.DELETE_CHILD_RUN;
+  requestId: string;
+  run: ChildRunAddress;
+}
+
+/** Extension → Webview: the attempt of a `DELETE_CHILD_RUN` was deleted. */
+export interface ChildRunDeletedMessage {
+  type: typeof MESSAGE_TYPES.CHILD_RUN_DELETED;
+  requestId: string;
+  run: ChildRunAddress;
 }
 
 /** Webview → Extension: request to redo previously undone changes */
@@ -3778,6 +3952,8 @@ export interface RedoPromptChangesMessage {
     target: OutputExecutionTarget;
     workflowKey: WorkflowKey;
     runRef: RunRef;
+    /** Names a sub-workflow child attempt under `runRef`; absent for the run itself. */
+    child?: ChildRunPath;
     files: UndoFileInstruction[];
   };
 }
@@ -3789,6 +3965,8 @@ export interface UndoWorkflowChangesMessage {
     requestId: string;
     workflowKey: WorkflowKey;
     runRef: RunRef;
+    /** Names a sub-workflow child attempt under `runRef`; absent for the run itself. */
+    child?: ChildRunPath;
     entries: Array<{
       target: UndoExecutionTarget;
       files: UndoFileInstruction[];
@@ -3803,6 +3981,8 @@ export interface RedoWorkflowChangesMessage {
     requestId: string;
     workflowKey: WorkflowKey;
     runRef: RunRef;
+    /** Names a sub-workflow child attempt under `runRef`; absent for the run itself. */
+    child?: ChildRunPath;
     entries: Array<{
       target: OutputExecutionTarget;
       files: UndoFileInstruction[];

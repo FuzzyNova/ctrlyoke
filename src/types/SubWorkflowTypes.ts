@@ -1,10 +1,15 @@
 import type {
   PromptFile,
+  PromptRuntimeMetadata,
+  SubWorkflowRuntimeMetadata,
+  SubWorkflowStep,
+  WorkingFileRuntime,
   ParsedPromptFile,
   QueueState,
   RunRef,
   WorkingFileWorktreeRuntime,
   WorkflowKey,
+  WorkflowRunAddress,
 } from "./CtrlYokeTypes";
 import type {
   HarnessId,
@@ -18,6 +23,35 @@ export const SUB_WORKFLOW_SOURCE_KINDS = {
   FILE: "file",
   INLINE: "inline",
 } as const;
+
+export type SubWorkflowSourceKind =
+  (typeof SUB_WORKFLOW_SOURCE_KINDS)[keyof typeof SUB_WORKFLOW_SOURCE_KINDS];
+
+interface SubWorkflowSourceBase {
+  readonly displayName: string;
+  readonly referenceBase: InlineParentDefinition;
+}
+
+/** A file launch always has a recorded definition; it never loads a file again. */
+export interface FileSubWorkflowSource extends SubWorkflowSourceBase {
+  readonly kind: typeof SUB_WORKFLOW_SOURCE_KINDS.FILE;
+  readonly definitionSeed: ChildDefinitionSeed;
+  readonly definition?: never;
+}
+
+/** Whether a load source is a file launch rather than a materialized definition. */
+export function isFileSubWorkflowSource(
+  source: PromptFile | FileSubWorkflowSource
+): source is FileSubWorkflowSource {
+  return "kind" in source && source.kind === SUB_WORKFLOW_SOURCE_KINDS.FILE;
+}
+
+/** Inline launches carry their seed and materialized definition. */
+export interface InlineSubWorkflowSource extends SubWorkflowSourceBase {
+  readonly kind: typeof SUB_WORKFLOW_SOURCE_KINDS.INLINE;
+  readonly definition: PromptFile;
+  readonly definitionSeed: ChildDefinitionSeed;
+}
 
 /** Host boundary used by the shared workflow executor to launch child runs. */
 export interface SubWorkflowHost {
@@ -38,29 +72,26 @@ export interface SubWorkflowHost {
 /** The recorded child run a reattaching parent step settles on. */
 export interface SubWorkflowCompletedChildRequest {
   stateRoot: string;
-  workflowKey: WorkflowKey;
-  runRef: RunRef;
+  address: RunAddress;
+}
+
+/**
+ * Where a launched child run is published: under its parent run's directory,
+ * at `children/<segment>/<attempt>/` (the attempt is allocated when the child
+ * starts executing). The parent is the launching step's own run, a root run
+ * or another child.
+ */
+export interface ChildRunLaunchTarget {
+  readonly parent: RunAddress;
+  readonly segment: ChildRunSegment;
 }
 
 /** Input needed to create or resume a child workflow run. */
 export interface SubWorkflowLaunchRequest {
-  source:
-    | {
-        kind: typeof SUB_WORKFLOW_SOURCE_KINDS.FILE;
-        resolvedPath: string;
-        /**
-         * The child file as parallel-group preflight already parsed it. The
-         * launcher loads this instead of parsing the file again.
-         */
-        parsed?: ParsedPromptFile;
-      }
-    | {
-        kind: typeof SUB_WORKFLOW_SOURCE_KINDS.INLINE;
-        definition: PromptFile;
-        displayName: string;
-        parentDefinition: InlineParentDefinition;
-      };
+  source: FileSubWorkflowSource | InlineSubWorkflowSource;
   parent: SubWorkflowParentLink;
+  /** The parent's tree lock; the child executes under it instead of taking its own. */
+  treeLease?: RunnerTreeLease;
   /**
    * What the child run records about how it was launched, computed once at
    * dispatch. Absent when continuing a recorded child (`resumeChildRun`),
@@ -79,8 +110,8 @@ export interface SubWorkflowLaunchRequest {
     prepareWorktreeChild?: () => Promise<void>;
   };
   delegationChain: readonly string[];
-  /** Continue this exact child run instead of creating a new lineage. */
-  resumeChildRun?: { workflowKey: WorkflowKey; runRef: RunRef };
+  /** Continue this exact child run (attempt) instead of launching a new attempt. */
+  resumeChildRun?: RunAddress;
   stateRoot: string;
   /**
    * The workflow files already active above the child, root first (D10), in
@@ -123,7 +154,7 @@ export type PreparedSubWorkflowLaunch =
       readonly resolvedPath?: string;
       /**
        * How the child uses checkouts, from its definition's `worktree` key.
-       * Absent while a file child is still unparsed.
+       * Absent only for a prepared launch that carries no definition yet.
        */
       readonly worktreePlan?: SubWorkflowWorktreePlan;
       /**
@@ -180,14 +211,66 @@ export interface ParentLaunchScope {
 }
 
 /**
- * Per-run launch context, recorded on the child's manifest beside `parentRun`
- * in its first manifest write. Optional everywhere (no schema bump): a run
+ * The parent's half of a joined child's launch record. The child's load
+ * completes it into {@link ChildDefinitionInputs} once it knows the host
+ * variables and the settings defaults it applied.
+ */
+export interface ChildDefinitionSeed {
+  /** The wrapper step, its body carrying stable ids at every depth. */
+  readonly wrapper: SubWorkflowStep;
+  /** Absent on existing inline launch seeds. */
+  readonly source?: SubWorkflowSourceKind;
+  /** Inline only: the parent root `layerInlineRoot` saw (`inheritedParentRootOf`). */
+  readonly inherited?: PromptFile;
+  /** The dispatch-substituted display name. */
+  readonly displayName: string;
+}
+
+/** Inputs captured when a joined child definition is built. */
+export interface ChildDefinitionInputs {
+  readonly version: 1;
+  readonly builderVersion: number;
+  /** Absent for inline records written by phase 4. */
+  readonly source?: typeof SUB_WORKFLOW_SOURCE_KINDS.FILE;
+  readonly snapshot?: {
+    readonly sourcePath: string;
+    readonly sourceHash: string;
+  };
+  readonly inherited?: PromptFile;
+  readonly hostVars: Readonly<Record<string, string>>;
+  readonly settingsDefaults: Readonly<Record<string, unknown>>;
+  readonly displayName: string;
+  readonly wrapperBodyHash: string;
+  readonly builtDefinitionHash: string;
+}
+
+/** Execution state for a joined inline child. */
+export interface ChildRunState {
+  schemaVersion: number;
+  startedAt: number;
+  runtime: Omit<
+    WorkingFileRuntime,
+    "schemaVersion" | "settingsDefaultedKeys" | "cliVarNames"
+  >;
+  stepRuntime: Record<
+    string,
+    PromptRuntimeMetadata | SubWorkflowRuntimeMetadata
+  >;
+  finalStepRuntime?: PromptRuntimeMetadata | SubWorkflowRuntimeMetadata;
+  timelineRevision: number;
+  definitionHash: string;
+}
+
+/**
+ * Per-run launch context, recorded on the child's manifest in its first
+ * manifest write. Optional everywhere (no schema bump): a run
  * seeded re-run can retain the source and trust paths without a parent, and an
  * older manifest without it still reads.
  * Replay, reattach and direct continue read the run's own value, never the
  * lineage's latest source.
  */
 export interface ChildRunLaunchContext {
+  readonly definitionInputs?: ChildDefinitionInputs;
   /** Base for `./`/`../` references in the child's definition (not Save's destination). */
   readonly sourceDefinitionPath?: string;
   /** Path workflow-scoped trust approvals are keyed by. */
@@ -215,7 +298,7 @@ export interface ChildRunLaunchContext {
   /**
    * Only on a Test run of a level-1 inline workflow opened from a run (I9 on
    * I4): the parent run its `$parent:` reads are served from, and what the
-   * wrapper's step could see of it at test launch. It is **not** `parentRun`:
+   * wrapper's step could see of it at test launch. It is **not** a parent link:
    * the test is nobody's child, so nothing links the parent run to it.
    */
   readonly referenceParent?: {
@@ -225,18 +308,30 @@ export interface ChildRunLaunchContext {
   };
 }
 
+/** The runner lock a tree of runs executes under, shared with in-process children. */
+export interface RunnerTreeLease {
+  readonly workspaceRoot: string;
+  readonly workflowKey: WorkflowKey;
+  readonly runRef: RunRef;
+  readonly ownerToken: string;
+}
+
 /** Load-time inputs a parent hands to the child instance it launches. */
 export interface SubWorkflowLoadOptions {
   parentRun?: SubWorkflowParentLink;
+  /** The root run's runner lock, which this child registers on (member mode). */
+  treeLease?: RunnerTreeLease;
   /** Recorded on the child's first manifest write. */
   launchContext?: ChildRunLaunchContext;
   parentExecution?: SubWorkflowLaunchRequest["parentExecution"];
   delegationChain?: readonly string[];
   /** Only for an inline child; see {@link InlineParentDefinition}. */
   parentDefinition?: InlineParentDefinition;
+  /** Only for a joined inline child; see {@link ChildDefinitionSeed}. */
+  definitionSeed?: ChildDefinitionSeed;
   /**
    * Load as a Test run (I4) into the test lineage of `rootWorkflowKey` at
-   * `inlinePathKey`. A test run has no `parentRun`; this is its only link.
+   * `inlinePathKey`. A test run is nobody's child; this is its only link.
    */
   testRun?: { rootWorkflowKey: WorkflowKey; inlinePathKey: string };
 }
@@ -245,30 +340,22 @@ export interface SubWorkflowLoadOptions {
 export type SubWorkflowParentLink = {
   workflowKey: WorkflowKey;
   runRef: RunRef;
+  /** In-memory address of a nested parent. */
+  child?: ChildRunPath;
 } & (
   | { phase: typeof FINAL_STEP_PHASES.QUEUE; stepId: string }
   | { phase: typeof FINAL_STEP_PHASES.FINAL_STEP; loopIndex: number }
 );
 
-export function isSameSubWorkflowParentLink(
-  left: SubWorkflowParentLink | undefined,
-  right: SubWorkflowParentLink
-): boolean {
-  if (
-    !left ||
-    left.workflowKey !== right.workflowKey ||
-    left.runRef !== right.runRef ||
-    left.phase !== right.phase
-  )
-    return false;
-  return left.phase === FINAL_STEP_PHASES.QUEUE
-    ? right.phase === FINAL_STEP_PHASES.QUEUE && left.stepId === right.stepId
-    : right.phase === FINAL_STEP_PHASES.FINAL_STEP &&
-        left.loopIndex === right.loopIndex;
-}
-
 /** The stop/pause controls a parent forwards to the child its step runs. */
 export interface SubWorkflowControl {
+  /** The child run this control reaches, once it exists. */
+  readonly address?: RunAddress;
+  /**
+   * Stop one descendant of this child, named by its path relative to the
+   * child's own run. Absent on a control that cannot reach below the child.
+   */
+  stopChild?(path: ChildRunPath): Promise<boolean>;
   pause(): Promise<void>;
   /** Resume a pausing or paused child; never awaits the child's remaining run. */
   cancelPause(): Promise<void>;
@@ -277,8 +364,8 @@ export interface SubWorkflowControl {
 
 /** Control surface and run identity for a launched child. */
 export interface SubWorkflowHandle extends SubWorkflowControl {
-  readonly workflowKey: WorkflowKey;
-  readonly runRef: RunRef;
+  /** The child run: under its parent run's directory once relocated. */
+  readonly address: RunAddress;
   readonly done: Promise<SubWorkflowResult>;
 }
 
@@ -355,23 +442,25 @@ export interface SubWorkflowInstance {
     options?: SubWorkflowLoadOptions
   ): Promise<boolean>;
   loadFromMemoryOrThrow(
-    promptFile: PromptFile,
+    promptFile: PromptFile | FileSubWorkflowSource,
     displayName: string,
     options?: SubWorkflowLoadOptions
   ): Promise<string | undefined>;
   executeLoadedPromptFile(): Promise<void>;
+  /** Stop one live descendant, named relative to this instance's run. */
+  stopChild?(path: ChildRunPath): Promise<boolean>;
   /**
    * Give back the child lineage reservation a load took (I5) when the launch
    * fails before a run consumes it. A no-op once a run was promoted.
    */
   releaseLaunchReservation?(): Promise<void>;
-  executeContinuationAtRun(
-    workflowKey: WorkflowKey,
-    runRef: RunRef,
+  executeContinuationAtAddress(
+    address: RunAddress,
     expectedDefinitionRevision: number,
     onPrepared?: () => Promise<void>,
     options?: {
       parentRun: SubWorkflowParentLink;
+      treeLease?: RunnerTreeLease;
       parentExecution: SubWorkflowLaunchRequest["parentExecution"];
       delegationChain: readonly string[];
       parentDefinition?: InlineParentDefinition;
@@ -407,3 +496,34 @@ export interface SubWorkflowInstanceOptions {
 export type SubWorkflowInstanceFactory = (
   options: SubWorkflowInstanceOptions
 ) => SubWorkflowInstance;
+
+/** Directory identity of a launching step or a final-step pass. */
+export type ChildRunSegment = string;
+
+export interface ChildRunPathEntry {
+  readonly segment: ChildRunSegment;
+  readonly attempt: number;
+}
+
+export type ChildRunPath = readonly ChildRunPathEntry[];
+
+export interface ChildRunAddress {
+  readonly workflowKey: WorkflowKey;
+  readonly runRef: RunRef;
+  readonly child: readonly [ChildRunPathEntry, ...ChildRunPathEntry[]];
+}
+
+export type RunAddress = WorkflowRunAddress | ChildRunAddress;
+
+export function isChildRunAddress(
+  address: RunAddress
+): address is ChildRunAddress {
+  return address.child !== undefined;
+}
+
+export interface ChildRunSelectorEntry {
+  readonly segment: ChildRunSegment;
+  readonly attempt?: number;
+}
+
+export type ChildRunSelector = readonly ChildRunSelectorEntry[];

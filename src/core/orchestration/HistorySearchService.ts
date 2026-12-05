@@ -1,3 +1,4 @@
+import type { ChildRunPath } from "../../types/SubWorkflowTypes";
 import * as fs from "fs";
 import * as path from "path";
 import {
@@ -59,6 +60,7 @@ interface WorkflowMetadata {
 interface WorkflowRunEntry {
   runRef: import("../../types/CtrlYokeTypes").RunRef;
   timestamp: number;
+  childPath?: ChildRunPath;
 }
 
 export class HistorySearchService {
@@ -72,14 +74,6 @@ export class HistorySearchService {
   private readonly runDocumentBuilder = new HistoryRunDocumentBuilder(
     MAX_INDEXED_TEXT_LENGTH
   );
-
-  enqueueWorkspaceRefresh(
-    workspaceFolderPath: string
-  ): Promise<RefreshOutcome> {
-    return getSharedHistorySearchIndexService(
-      workspaceFolderPath
-    ).enqueueWorkspaceRefresh(workspaceFolderPath);
-  }
 
   waitForActiveRefresh(workspaceFolderPath: string): Promise<RefreshOutcome> {
     return getSharedHistorySearchIndexService(
@@ -289,9 +283,16 @@ export class HistorySearchService {
           break;
         }
 
-        const manifestPath = TimelineRecorder.getManifestPathForRunDirectory(
-          path.join(workflow.workflowHistoryDir, run.runRef)
-        );
+        const manifestPath = run.childPath
+          ? WorkflowPaths.childManifestPath(
+              workspaceFolderPath,
+              workflow.workflowKey,
+              run.runRef,
+              run.childPath
+            )
+          : TimelineRecorder.getManifestPathForRunDirectory(
+              path.join(workflow.workflowHistoryDir, run.runRef)
+            );
         const manifest = await this.readManifestSafe(manifestPath);
         scannedRuns += 1;
         if (scannedRuns % PROGRESS_LOG_INTERVAL === 0) {
@@ -314,7 +315,8 @@ export class HistorySearchService {
             manifest,
             metadata,
             workflow.workflowKey,
-            run.runRef
+            run.runRef,
+            run.childPath
           );
 
           for (const document of eventDocuments) {
@@ -369,13 +371,23 @@ export class HistorySearchService {
       const entries = await fs.promises.readdir(workflowHistoryDir, {
         withFileTypes: true,
       });
-      return entries
+      const runs = entries
         .filter((entry) => WorkflowPaths.isRunDirEntry(entry))
         .map((entry) => ({
           runRef: entry.name as import("../../types/CtrlYokeTypes").RunRef,
           timestamp: WorkflowPaths.parseRunRefTimestamp(entry.name) ?? 0,
         }))
         .sort((left, right) => right.timestamp - left.timestamp);
+      const expanded: WorkflowRunEntry[] = [];
+      for (const run of runs) {
+        expanded.push(run);
+        for await (const child of WorkflowPaths.listChildRunDirs(
+          path.join(workflowHistoryDir, run.runRef)
+        )) {
+          expanded.push({ ...run, childPath: child.path });
+        }
+      }
+      return expanded;
     } catch {
       return [];
     }
@@ -422,12 +434,14 @@ export class HistorySearchService {
     manifest: WorkflowRunManifest,
     metadata: WorkflowMetadata,
     workflowKey: WorkflowKey,
-    runRef: import("../../types/CtrlYokeTypes").RunRef
+    runRef: import("../../types/CtrlYokeTypes").RunRef,
+    childPath?: ChildRunPath
   ) {
     return this.runDocumentBuilder.buildEventDocuments(event, {
       manifest,
       workflowKey,
       runRef,
+      ...(childPath ? { childPath } : {}),
       workflowName: metadata.workflowName,
     });
   }

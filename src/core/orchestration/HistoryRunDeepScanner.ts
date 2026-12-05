@@ -1,3 +1,4 @@
+import * as path from "path";
 import * as fs from "fs";
 import type { WorkflowKey } from "../../types/CtrlYokeTypes";
 import { MAX_INDEXED_TEXT_LENGTH } from "./historySearchRebuildWorker";
@@ -40,7 +41,7 @@ export async function* scanHistoryRunDeep(
   resolveWorkflowName: HistoryWorkflowNameResolver,
   signal?: AbortSignal
 ): AsyncGenerator<HistorySearchDocument, void, undefined> {
-  const address = WorkflowPaths.parseRunArtifactPath(
+  const address = WorkflowPaths.parseRunTreeArtifactPath(
     workspaceFolderPath,
     manifestPath
   );
@@ -66,10 +67,9 @@ export async function* scanHistoryRunDeep(
     return;
   }
 
-  const eventsPath = WorkflowPaths.eventsPath(
-    workspaceFolderPath,
-    address.workflowKey,
-    address.runRef
+  const eventsPath = path.join(
+    path.dirname(manifestPath),
+    TimelineRecorder.EVENTS_FILE_NAME
   );
   try {
     await fs.promises.access(eventsPath, fs.constants.R_OK);
@@ -100,6 +100,7 @@ export async function* scanHistoryRunDeep(
     manifest,
     workflowKey: address.workflowKey,
     runRef: address.runRef,
+    ...(address.childPath ? { childPath: address.childPath } : {}),
     workflowName,
   };
 

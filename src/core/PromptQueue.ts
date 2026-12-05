@@ -1,5 +1,6 @@
 import { extractWorkflowName } from "../utils/WorkflowName";
 import { cliVarNamesOf, getWorkflowStepText } from "../types/CtrlYokeTypes";
+import { carryResolvedWorkflow } from "./ResolvedWorkflowSnapshot";
 import { TypedEmitter } from "../utils/TypedEmitter";
 import { isDeepStrictEqual } from "util";
 import { isUnlimited } from "../utils/LimitUtils";
@@ -26,12 +27,14 @@ import {
   WorkingFileRuntime,
   type WorkingFileWorktreeRuntimePatch,
   type RunRef,
+  type WorkflowKey,
   type WorkflowLineageCreationOptions,
 } from "../types/CtrlYokeTypes";
 import type { SubWorkflowRuntimeMetadata } from "../types/CtrlYokeTypes";
 import type {
   ChildRunLaunchContext,
-  SubWorkflowParentLink,
+  ChildRunAddress,
+  ChildRunLaunchTarget,
 } from "../types/SubWorkflowTypes";
 import {
   ACTIVE_EXECUTION_STATES,
@@ -94,6 +97,7 @@ export interface ParallelGroupReconcileResult {
 import { SettingsPropertyResolver } from "../utils/SettingsPropertyResolver";
 import { reportPromptCompleted } from "../utils/TelemetryEvents";
 import * as WorkflowPaths from "../utils/WorkflowPaths";
+import { hasRecordedChildRun } from "../utils/ChildRunIdentity";
 import { WorkingFileManager } from "./WorkingFileManager";
 import { isNewerRunFile } from "../utils/PersistedSchemaGuard";
 import type {
@@ -142,6 +146,14 @@ import {
   withWarning,
 } from "./StepReferenceShifts";
 
+function createPendingResult(step: WorkflowStep): PromptResult {
+  return {
+    prompt: getWorkflowStepText(step),
+    status: STEP_STATUS.PENDING,
+    timestamp: new Date(),
+  };
+}
+
 /** Where a parallel-group member landed, plus any shifted-reference warning. */
 export interface ParallelGroupMemberInsertion {
   stepIndex: number;
@@ -161,7 +173,15 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
   private state: InternalQueueState;
   private workflowFile?: PromptFile; // Store complete workflow file with workflow-level properties
   private workingFileWorkspaceRoot?: string;
+  /**
+   * A joined child's own timeline revision (design §5.5), adopted from its
+   * `run.json` each time its join is read; `undefined` for every other run,
+   * whose timeline revision is `definitionRevision`.
+   */
+  private childTimelineRevision?: number;
   private finalStepRuntime?: FinalStepRuntimeState;
+  /** Set between a child run launch's load and its publish (`promoteChildRun`). */
+  private pendingChildRunLaunch?: ChildRunLaunchTarget;
   private onStateChanged = new TypedEmitter<QueueState>();
   private readonly workingFileManager: WorkingFileManager;
   private readonly stateMachine: WorkflowStateMachine;
@@ -180,6 +200,8 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
   /** Fired when a definition change made outside ctrlyoke was rejected. */
   public readonly onDidRejectDiskDefinition =
     this.onDiskDefinitionRejectedEmitter.event;
+
+  private adoptRootOnConflict = false;
 
   constructor(stateMachine: WorkflowStateMachine = new WorkflowStateMachine()) {
     this.stateMachine = stateMachine;
@@ -227,14 +249,33 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
       setPendingRewind: (pendingRewind) =>
         this.setPendingRewindFromDisk(pendingRewind),
       adoptDiskRuntime: (workingFile) => this.adoptDiskRuntime(workingFile),
+      adoptDiskDefinition: (workingFile) => {
+        if (!this.adoptRootOnConflict) return;
+        this.workflowFile = {
+          ...workingFile,
+          steps: [...this.state.steps],
+          parallelGroups: this.state.parallelGroups,
+          ...this.adoptDiskFinalStepDefinition(workingFile.finalStep),
+        };
+      },
       updateWorkflowProperty: (key: string, value: unknown) =>
         this.updateWorkflowProperty(key, value),
       getDefinitionRevision: () => this.state.definitionRevision,
       setDefinitionRevision: (revision: number) => {
         this.state.definitionRevision = revision;
       },
+      getStateRoot: () => this.workingFileWorkspaceRoot,
+      setTimelineRevision: (revision) => {
+        this.childTimelineRevision = revision;
+      },
     };
-    this.workingFileManager = new WorkingFileManager(queueAccess);
+    this.workingFileManager = this.createWorkingFileManager(queueAccess);
+  }
+
+  protected createWorkingFileManager(
+    access: IWorkingFileQueueAccess
+  ): WorkingFileManager {
+    return new WorkingFileManager(access);
   }
 
   /**
@@ -281,6 +322,7 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
       workingFilePath: undefined,
       workflowName: undefined,
     };
+    this.pendingChildRunLaunch = undefined;
 
     this.workflowFile = undefined; // Clear workflow file reference
     this.finalStepRuntime = undefined;
@@ -434,11 +476,7 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
       currentIndex: 0,
       steps: [...prompts],
       parallelGroups: topology.parallelGroups,
-      results: prompts.map((step) => ({
-        prompt: getWorkflowStepText(step),
-        status: STEP_STATUS.PENDING,
-        timestamp: new Date(),
-      })),
+      results: prompts.map(createPendingResult),
       completedIndices: new Set<string>(),
       totalExecutionTime: 0,
       queueExtensions: 0,
@@ -451,6 +489,7 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
       // would silently keep writing to the draft forever instead of promoting a run.
       workflowKey: this.state.workflowKey,
       runRef: this.state.runRef,
+      ...(this.state.childRun ? { childRun: this.state.childRun } : {}),
       definitionRevision: this.state.definitionRevision, // Preserve across reloads (restoreFromWorkingFile sets the authoritative value)
       pendingRewind: this.state.pendingRewind,
       tokenTotals: undefined,
@@ -475,13 +514,27 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
   }
 
   /**
+   * Load a joined child run's view (`ChildRunStore.readJoined`) into this
+   * queue as an in-memory session: steps with their `_runtime`, the current
+   * index, results and execution state, so the queue's own guards (undo/redo's
+   * executed-step check, in-flight refusals) run against the child's runtime.
+   * It reads and writes no file; a session queue has no working file path.
+   */
+  loadJoinedRun(joined: WorkingFile): void {
+    this.loadPrompts(structuredClone(joined));
+    this.adoptDiskRuntime(joined);
+    this.state.definitionRevision = joined.definitionRevision ?? 1;
+  }
+
+  /**
    * Restore queue state from a working file (including runtime state)
    * This is used when resuming a previous session from run storage.
    * @param workingFilePath Path to the working file
    */
   async restoreFromWorkingFile(
     workingFilePath: string,
-    preventRunningAutoStart: boolean = false
+    preventRunningAutoStart: boolean = false,
+    workspaceRoot?: string
   ): Promise<void> {
     try {
       // Read the working file
@@ -575,8 +628,26 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
         }
       }
 
-      const lineageAddress =
-        WorkflowPaths.parseWorkingFileAddressFromPath(workingFilePath);
+      // A child run's file is addressed by its path under the root run; it
+      // has no lineage of its own (Q1), so key and ref stay undefined.
+      const treeAddress =
+        WorkflowPaths.parseTreeWorkingFileAddressFromPath(workingFilePath);
+      if (
+        treeAddress?.childPath?.length &&
+        !(workspaceRoot ?? this.workingFileWorkspaceRoot)
+      ) {
+        throw new Error("Workspace root is required to restore a child run");
+      }
+      const address =
+        (workspaceRoot ?? this.workingFileWorkspaceRoot)
+          ? WorkflowPaths.parseRunAddressFromWorkingFile(
+              (workspaceRoot ?? this.workingFileWorkspaceRoot)!,
+              workingFilePath
+            )
+          : undefined;
+      const childRun = address?.child ? address : undefined;
+      const lineageAddress = childRun ? undefined : treeAddress;
+      this.pendingChildRunLaunch = undefined;
 
       const currentIndex =
         pendingRewind?.fromStepIndex ?? runtime?.currentIndex ?? 0;
@@ -630,6 +701,7 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
         workingFilePath,
         workflowKey: lineageAddress?.workflowKey,
         runRef: lineageAddress?.runRef,
+        ...(childRun ? { childRun } : {}),
         definitionRevision: workingFile.definitionRevision ?? 1,
         pendingRewind,
         tokenTotals: runtime?.tokenTotals,
@@ -719,6 +791,12 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
     // Stale session IDs from a previous run would cause log discovery and session
     // resumption to find the wrong session when re-running the same workflow.
     this.state.steps = this.state.steps.map(resetStepRuntimeForRewind);
+    if (this.workflowFile?.finalStep) {
+      this.workflowFile = {
+        ...this.workflowFile,
+        finalStep: resetStepRuntimeForRewind(this.workflowFile.finalStep),
+      };
+    }
 
     this.emitStateChange();
     Log.info("[PromptQueue] Queue restarted from beginning");
@@ -751,7 +829,7 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
    * attempt counters the way a genuine mid-run skip does.
    */
   public async setStartPosition(toIndex: number): Promise<void> {
-    if (this.state.runRef !== undefined) {
+    if (WorkflowPaths.queueRunAddress(this.state) !== undefined) {
       throw new Error(
         "Only a draft's start position can be set in place; a promoted run rewinds instead"
       );
@@ -1045,7 +1123,7 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
     return (
       step !== undefined &&
       isSubWorkflowStep(step) &&
-      !!step._runtime?.childRunRef &&
+      hasRecordedChildRun(step._runtime) &&
       this.state.results[index]?.status === STEP_STATUS.CANCELLED
     );
   }
@@ -1117,16 +1195,6 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
         )
       );
     }
-  }
-
-  /**
-   * Get current prompt
-   */
-  getCurrentPrompt(): WorkflowStep | null {
-    if (!this.hasNext()) {
-      return null;
-    }
-    return this.state.steps[this.state.currentIndex];
   }
 
   async markStepAsSent(stepIndex: number): Promise<void> {
@@ -1805,12 +1873,9 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
 
     await this.workingFileManager.runInQueue(async () => {
       const state = this.state;
-      if (
-        !workspaceRoot ||
-        !state.workflowKey ||
-        !state.runRef ||
-        !state.workingFilePath
-      ) {
+      // A child run claims in its own `run.json` (its address), never the root's.
+      const runAddress = WorkflowPaths.queueRunAddress(state);
+      if (!workspaceRoot || !runAddress || !state.workingFilePath) {
         const stepIndex = findStepIndexById(state.steps, stepId);
         if (stepIndex < 0) {
           result = {
@@ -1863,8 +1928,7 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
       await this.workingFileManager.restoreRejectedDefinition();
       result = await RunContinuationService.claimStepAtRun(
         workspaceRoot,
-        state.workflowKey,
-        state.runRef,
+        runAddress,
         stepId,
         startedAt
       );
@@ -1916,6 +1980,13 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
       return;
     }
     await this.persistRuntimeMetadata(promptIndex, { sessionId });
+  }
+
+  /** The `_runtime` of a queue step, or of the finalStep at `steps.length`. */
+  public getRuntimeStepRuntime(
+    promptIndex: number
+  ): WorkflowStep["_runtime"] | undefined {
+    return this.getRuntimeStep(promptIndex)?._runtime;
   }
 
   private getRuntimeStep(promptIndex: number): WorkflowStep | undefined {
@@ -2053,11 +2124,33 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
         ...this.workflowFile,
         steps: [...identifiedSteps],
         parallelGroups: diskTopology.parallelGroups,
+        ...this.adoptDiskFinalStepDefinition(options.diskFinalStep),
       };
     }
     this.state.results = newResults;
     this.adoptDiskParallelGroupPromotion(options.diskActiveParallelGroup);
     return newStepsFromDisk;
+  }
+
+  /**
+   * The disk `finalStep` definition with memory's `_runtime` (the queue owns
+   * a final step's execution metadata, as it owns each step's). The definition
+   * is disk-authoritative like every step's: a child's follow-up committed into
+   * a final-step wrapper's body must reach the next pass's launch, which reads
+   * the in-memory final step. A disk file without a final step changes nothing.
+   */
+  private adoptDiskFinalStepDefinition(
+    diskFinalStep: WorkflowStep | undefined
+  ): Pick<PromptFile, "finalStep"> {
+    if (!diskFinalStep) return {};
+    const { _runtime: _diskRuntime, ...definition } = diskFinalStep;
+    void _diskRuntime;
+    const memoryRuntime = this.workflowFile?.finalStep?._runtime;
+    return {
+      finalStep: (memoryRuntime
+        ? { ...definition, _runtime: memoryRuntime }
+        : definition) as WorkflowStep,
+    };
   }
 
   /**
@@ -2670,14 +2763,49 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
         parallelGroups
       );
 
-    // Update queue state with working file path and lineage identity
+    this.adoptCreatedWorkingFile(workingFilePath, workflowKey);
+    return workingFilePath;
+  }
+
+  /**
+   * Stage a joined child's launch (design §4.3): no draft is written. The
+   * launch loads its built definition with `loadPrompts`, and
+   * {@link promoteChildRun} writes the run from it when it starts.
+   * @returns The staged working file path the launch is addressed by
+   */
+  public async stageChildRunLaunch(
+    workspaceFolderPath: string,
+    target: ChildRunLaunchTarget,
+    workflowName: string
+  ): Promise<string> {
+    this.workingFileWorkspaceRoot = workspaceFolderPath;
+    this.state.workflowName = workflowName;
+    const workingFilePath = await this.workingFileManager.stageChildRunLaunch(
+      workspaceFolderPath,
+      target
+    );
+    this.adoptCreatedWorkingFile(workingFilePath, undefined, target);
+    return workingFilePath;
+  }
+
+  /**
+   * Bind the queue to a just-created working file and its lineage identity.
+   * A child run launch has none: it is published under its parent run when
+   * it starts (see `promoteChildRun`).
+   */
+  private adoptCreatedWorkingFile(
+    workingFilePath: string,
+    workflowKey: WorkflowKey | undefined,
+    childRun?: ChildRunLaunchTarget
+  ): void {
     this.state.workingFilePath = workingFilePath;
     this.state.workflowKey = workflowKey;
     this.state.runRef = undefined;
+    this.state.childRun = undefined;
+    this.pendingChildRunLaunch = childRun;
     this.state.definitionRevision = 1;
+    this.childTimelineRevision = undefined;
     this.emitStateChange();
-
-    return workingFilePath;
   }
 
   /**
@@ -2689,7 +2817,6 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
   public async promoteToNewRun(
     workspaceFolderPath: string,
     startedAt: number,
-    parentRun?: SubWorkflowParentLink,
     launchContext?: ChildRunLaunchContext,
     /** A RunRef this instance already holds the lineage's runner lock under. */
     reservedRunRef?: RunRef
@@ -2718,7 +2845,6 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
       workspaceFolderPath,
       workflowKey,
       startedAt,
-      parentRun,
       launchContext,
       reservedRunRef
     );
@@ -2728,6 +2854,7 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
     // A promoted run starts its own definition-revision sequence (mirrors the
     // hardcoded `definitionRevision: 1` WorkingFileManager.promoteToNewRun writes).
     this.state.definitionRevision = 1;
+    this.childTimelineRevision = undefined;
     this.state.tokenTotals = undefined;
     this.emitStateChange();
 
@@ -2740,6 +2867,113 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
       stagingWorkingFilePath: result.stagingWorkingFilePath,
       allocation: result.allocation,
     };
+  }
+
+  /** The parent run and segment a loaded, not yet started child run publishes under. */
+  public getPendingChildRunLaunch(): ChildRunLaunchTarget | undefined {
+    return this.pendingChildRunLaunch;
+  }
+
+  /**
+   * Publishes a loaded child run launch (see {@link getPendingChildRunLaunch})
+   * as the next attempt under its parent run. The queue's identity becomes
+   * the child address; `workflowKey`/`runRef` stay undefined (Q1).
+   */
+  public async promoteChildRun(
+    workspaceFolderPath: string,
+    startedAt: number,
+    launchContext?: ChildRunLaunchContext
+  ): Promise<{
+    workingFilePath: string;
+    address: ChildRunAddress;
+    runDir: string;
+    runId: number;
+  }> {
+    const target = this.pendingChildRunLaunch;
+    if (!target) {
+      throw new Error("This queue has no child run launch to publish");
+    }
+    this.workingFileWorkspaceRoot = workspaceFolderPath;
+    const identifiedSteps = ensureStepIds(this.state.steps);
+    if (
+      identifiedSteps.some((step, index) => step !== this.state.steps[index])
+    ) {
+      this.state.steps = identifiedSteps;
+      if (this.workflowFile) {
+        this.workflowFile = { ...this.workflowFile, steps: identifiedSteps };
+      }
+    }
+    const result = await this.workingFileManager.promoteChildRun(
+      workspaceFolderPath,
+      target,
+      startedAt,
+      launchContext,
+      // A joined child's launch staged no draft: the run starts from the
+      // definition it loaded (design §4.3).
+      launchContext?.definitionInputs ? this.workflowFile : undefined
+    );
+    if (result.definitionChanged && result.launchedDefinition) {
+      const definition = result.launchedDefinition;
+      const runtimeById = new Map(
+        this.state.steps.map((step) => [step._runtime?.stepId, step._runtime])
+      );
+      const resultsById = new Map(
+        this.state.steps.map((step, index) => [
+          step._runtime?.stepId,
+          this.state.results[index],
+        ])
+      );
+      this.state.steps = (definition.steps ?? []).map((step) => {
+        const runtime = runtimeById.get(step._runtime?.stepId);
+        return runtime ? { ...step, _runtime: runtime } : step;
+      });
+      this.state.results = this.state.steps.map((step) => {
+        const previous = resultsById.get(step._runtime?.stepId);
+        if (!previous) return createPendingResult(step);
+        previous.prompt = getWorkflowStepText(step);
+        return previous;
+      });
+      this.state.parallelGroups = definition.parallelGroups ?? [];
+      this.workflowFile = {
+        ...definition,
+        steps: this.state.steps,
+        ...this.adoptDiskFinalStepDefinition(definition.finalStep),
+      };
+    }
+    this.pendingChildRunLaunch = undefined;
+    this.state.workingFilePath = result.workingFilePath;
+    this.state.workflowKey = undefined;
+    this.state.runRef = undefined;
+    this.state.childRun = result.address;
+    this.state.definitionRevision =
+      result.launchedDefinition?.definitionRevision ?? 1;
+    this.childTimelineRevision = undefined;
+    this.emitStateChange();
+    return result;
+  }
+
+  /**
+   * The state root run storage is resolved from, for a queue that reads its
+   * working file before it has created or promoted one (a restore). A joined
+   * child is read through `ChildRunStore`, which needs it.
+   */
+  public setWorkingFileWorkspaceRoot(root: string | undefined): void {
+    if (root) this.workingFileWorkspaceRoot = root;
+  }
+
+  /**
+   * The revision this run's timeline records attempts under: a joined child's
+   * own counter (design §5.5), else the definition revision. A joined child's
+   * `definitionRevision` is its root's, which moves with every unrelated root
+   * edit and is not a revision of the child's definition.
+   */
+  public getTimelineRevision(): number {
+    return this.childTimelineRevision ?? this.state.definitionRevision;
+  }
+
+  /** Whether this queue runs a joined child, whose timeline is its own (§5.5). */
+  public hasChildTimeline(): boolean {
+    return this.childTimelineRevision !== undefined;
   }
 
   /**
@@ -2953,7 +3187,10 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
     const newStepsFromDisk = this.mergeDiskSteps(
       workingFile.steps ?? [],
       workingFile.parallelGroups,
-      { diskActiveParallelGroup: workingFile._runtime?.activeParallelGroup }
+      {
+        diskActiveParallelGroup: workingFile._runtime?.activeParallelGroup,
+        diskFinalStep: workingFile.finalStep,
+      }
     );
     this.state.definitionRevision = Math.max(
       this.state.definitionRevision ?? 1,
@@ -2963,44 +3200,24 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
   }
 
   /**
-   * Update an existing prompt in the queue
-   * @param index - Prompt index (0-based)
-   * @param updates - Partial PromptStep updates to apply
-   * @throws Error if index is out of range
+   * Persist step definitions the caller changed in place (the CLI's `--force`
+   * harness/model overrides write through `getState().steps`) as a checked
+   * definition mutation. A runtime-only flush would merge a concurrently
+   * committed definition from disk over them and drop the overrides without a
+   * word; this bumps the revision instead, so a writer that landed since the
+   * queue's last merge is detected: the write is refused with a
+   * `DefinitionRevisionConflictError` and the queue resyncs from disk. The
+   * caller re-applies its overrides to the resynced definition or gives up.
+   * Root/final-step property writes can accompany the step edits in the same
+   * checked save; undefined values clear properties. Only the forced-override
+   * retry opts into adopting the competing root definition on a conflict.
    */
-  public async updatePrompt(
-    index: number,
-    updates: Partial<WorkflowStep>
+  public async commitInPlaceStepEdits(
+    properties: Record<string, unknown> = {},
+    adoptRootOnConflict = false
   ): Promise<void> {
-    await this.rewindFailureTargetedBy([index]);
-    // Mutation and write run as one serialized operation, so no other
-    // queued write can persist (or disk-merge away) the half-applied state.
     await this.workingFileManager.runInQueue(async () => {
-      if (index < 0 || index >= this.state.steps.length) {
-        throw new Error(`Invalid prompt index: ${index}`);
-      }
-      this.assertPendingRewindSuffixIndex(index, "update");
-      this.assertEditableDuringExecution(index, "edit");
-
-      // Merge updates into existing step
-      const nextTopology = replaceParallelGroupStep(
-        {
-          steps: this.state.steps,
-          parallelGroups: this.state.parallelGroups,
-        },
-        index,
-        {
-          ...this.state.steps[index],
-          ...updates,
-        } as WorkflowStep
-      );
-      assertStartedStepPositionsPreserved(
-        this.state.steps,
-        nextTopology.steps,
-        "edit"
-      );
-      this.state.steps = nextTopology.steps;
-      this.state.parallelGroups = nextTopology.parallelGroups;
+      this.adoptRootOnConflict = adoptRootOnConflict;
       this.workflowFile = this.workflowFile
         ? {
             ...this.workflowFile,
@@ -3008,16 +3225,17 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
             parallelGroups: this.state.parallelGroups,
           }
         : this.workflowFile;
-
       const baseDefinitionRevision = this.bumpDefinitionRevision();
-
-      // Persist to working file (skip merge to avoid undoing the update)
-      await this.persistDefinitionMutation(baseDefinitionRevision);
-
-      // Emit state change
+      try {
+        await this.workingFileManager.persistDefinitionMutationDirect(
+          baseDefinitionRevision,
+          false,
+          properties
+        );
+      } finally {
+        this.adoptRootOnConflict = false;
+      }
       this.emitStateChange();
-
-      Log.debug(`[PromptQueue] Updated prompt at index ${index}`);
     });
   }
 
@@ -3171,10 +3389,11 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
     this.assertPendingRewindSuffixIndex(index, "replace");
     this.assertEditableDuringExecution(index, "replace");
     const existingStepId = this.state.steps[index]._runtime?.stepId;
+    const carried = carryResolvedWorkflow(this.state.steps[index], step);
     const replacement: WorkflowStep =
       existingStepId === undefined
-        ? step
-        : { ...step, _runtime: { stepId: existingStepId } };
+        ? carried
+        : { ...carried, _runtime: { stepId: existingStepId } };
     const nextTopology = replaceParallelGroupStep(
       {
         steps: this.state.steps,

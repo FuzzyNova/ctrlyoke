@@ -42,6 +42,7 @@ import { WorkingFileManager } from "../core/WorkingFileManager";
 import * as WorkflowPaths from "../utils/WorkflowPaths";
 import { writeTrustedRunFile } from "./helpers/trustedRunFile";
 import { withFileLock } from "../utils/FileLockUtils";
+import { updateQueueStep } from "./helpers/queueStepMutation";
 
 /**
  * Helper to wrap prompts array into PromptFile for tests
@@ -65,18 +66,18 @@ async function startQueueExecution(queue: PromptQueue): Promise<void> {
 
 /** Steps for the group-rewind tests: `before`, a group of two lanes and a prompt member, `after`. */
 function laneGroupQueue(): PromptQueue {
-  const lane = (childRunRef: string) =>
+  const lane = (attempt: number) =>
     ({
       type: STEP_TYPES.WORKFLOW,
       workflow: "child.ctrlyoke.yaml",
-      _runtime: { childWorkflowKey: "child-key", childRunRef },
+      _runtime: { stepId: `lane-${attempt}`, childRun: { attempt } },
     }) as unknown as NonNullable<PromptFile["steps"]>[number];
   const queue = new PromptQueue();
   queue.loadPrompts({
     steps: [
       { prompt: "before" },
-      lane("run-2026-11-27T10-00-00-000Z"),
-      lane("run-2026-11-27T10-00-01-000Z"),
+      lane(1),
+      lane(2),
       { prompt: "cancelled prompt member" },
       { prompt: "after" },
     ],
@@ -351,8 +352,10 @@ suite("PromptQueue State Machine Tests", () => {
 
         await RunContinuationService.removeStepsAtRun(
           workspace,
-          queue.getState().workflowKey!,
-          promotion.runRef,
+          {
+            workflowKey: queue.getState().workflowKey!,
+            runRef: promotion.runRef,
+          },
           [0],
           queue.getState().definitionRevision
         );
@@ -404,8 +407,7 @@ suite("PromptQueue State Machine Tests", () => {
           async () => {
             const claimPromise = RunContinuationService.claimStepAtRun(
               workspace,
-              workflowKey,
-              promotion.runRef,
+              { workflowKey, runRef: promotion.runRef },
               stepId,
               123
             );
@@ -422,8 +424,7 @@ suite("PromptQueue State Machine Tests", () => {
             assert.ok(sawDescriptorLock);
             const mutationPromise = RunContinuationService.removeStepsAtRun(
               workspace,
-              workflowKey,
-              promotion.runRef,
+              { workflowKey, runRef: promotion.runRef },
               [0],
               1
             );
@@ -670,7 +671,7 @@ suite("PromptQueue State Machine Tests", () => {
         .getState()
         .steps.map((step) => step._runtime?.stepId);
 
-      await queue.updatePrompt(0, { prompt: "edited" });
+      await updateQueueStep(queue, 0, { prompt: "edited" });
       await queue.replaceStep(1, { prompt: "replaced" });
       await queue.reorderPendingPrompts([2, 0, 1]);
 
@@ -929,7 +930,7 @@ suite("PromptQueue State Machine Tests", () => {
       });
 
       test("exposes normalized groups on queue state and preserves them on edits", async () => {
-        await queue.updatePrompt(2, { name: "renamed" });
+        await updateQueueStep(queue, 2, { name: "renamed" });
         await queue.replaceStep(1, { prompt: "replacement" });
         const state = queue.getState();
         assert.deepStrictEqual(state.parallelGroups, [
@@ -1633,28 +1634,6 @@ suite("PromptQueue State Machine Tests", () => {
     test("hasNext() should return false when queue is empty", () => {
       assert.strictEqual(queue.hasNext(), false);
     });
-
-    test("getCurrentPrompt() should return current prompt", () => {
-      queue.loadPrompts(createPromptFile(samplePrompts));
-      const current = queue.getCurrentPrompt();
-      assert.ok(current);
-      assert.strictEqual((current as PromptStep).prompt, "First prompt");
-    });
-
-    test("getCurrentPrompt() should return null at end of queue", async () => {
-      queue.loadPrompts(createPromptFile([{ prompt: "Only one" }]));
-      await startQueueExecution(queue);
-      await queue.markStepAsSent(queue.getState().currentIndex);
-      await queue.commitStepOutcomeAndAdvance({
-        target: { kind: "queue", stepIndex: queue.getState().currentIndex },
-        status: "completed",
-      });
-      assert.strictEqual(queue.getCurrentPrompt(), null);
-    });
-
-    test("getCurrentPrompt() should return null when queue is empty", () => {
-      assert.strictEqual(queue.getCurrentPrompt(), null);
-    });
   });
 
   suite("markStepAsSent()", () => {
@@ -1883,10 +1862,7 @@ suite("PromptQueue State Machine Tests", () => {
       const workflowStep = {
         type: STEP_TYPES.WORKFLOW,
         workflow: "child.ctrlyoke.yaml",
-        _runtime: {
-          childWorkflowKey: "child-key",
-          childRunRef: "run-2026-11-26T12-00-00-000Z",
-        },
+        _runtime: { stepId: "lane-1", childRun: { attempt: 1 } },
       } as unknown as NonNullable<PromptFile["steps"]>[number];
       const stopAtFirstStep = async (
         steps: NonNullable<PromptFile["steps"]>
@@ -1925,8 +1901,9 @@ suite("PromptQueue State Machine Tests", () => {
       assert.strictEqual(rewound.steps[0]._runtime?.terminalStatus, undefined);
       assert.strictEqual(rewound.steps[0]._runtime?.rewoundFailure, undefined);
       assert.strictEqual(
-        (rewound.steps[0]._runtime as { childRunRef?: string })?.childRunRef,
-        "run-2026-11-26T12-00-00-000Z"
+        (rewound.steps[0]._runtime as { childRun?: { attempt: number } })
+          ?.childRun?.attempt,
+        1
       );
 
       const prompt = await stopAtFirstStep([
@@ -1976,8 +1953,9 @@ suite("PromptQueue State Machine Tests", () => {
         ]
       );
       assert.strictEqual(
-        (rewound.steps[2]._runtime as { childRunRef?: string })?.childRunRef,
-        "run-2026-11-27T10-00-01-000Z"
+        (rewound.steps[2]._runtime as { childRun?: { attempt: number } })
+          ?.childRun?.attempt,
+        2
       );
       assert.strictEqual(rewound.steps[2]._runtime?.terminalStatus, undefined);
       assert.strictEqual(
@@ -2009,37 +1987,37 @@ suite("PromptQueue State Machine Tests", () => {
           STEP_STATUS.PENDING,
         ]
       );
-      for (const [index, childRunRef] of [
-        [1, "run-2026-11-27T10-00-00-000Z"],
-        [2, "run-2026-11-27T10-00-01-000Z"],
+      for (const [index, attempt] of [
+        [1, 1],
+        [2, 2],
       ] as const) {
         assert.strictEqual(
           rewound.steps[index]._runtime?.completedAt,
           undefined
         );
         assert.strictEqual(
-          (rewound.steps[index]._runtime as { childRunRef?: string })
-            ?.childRunRef,
-          childRunRef
+          (rewound.steps[index]._runtime as { childRun?: { attempt: number } })
+            ?.childRun?.attempt,
+          attempt
         );
       }
     });
 
     test("a run stopped inside a group that starts right after a joined group re-enters the open one", async () => {
-      const lane = (childRunRef: string) =>
+      const lane = (attempt: number) =>
         ({
           type: STEP_TYPES.WORKFLOW,
           workflow: "child.ctrlyoke.yaml",
-          _runtime: { childWorkflowKey: "child-key", childRunRef },
+          _runtime: { stepId: `lane-${attempt}`, childRun: { attempt } },
         }) as unknown as NonNullable<PromptFile["steps"]>[number];
       const queue = new PromptQueue();
       queue.loadPrompts({
         steps: [
           { prompt: "before" },
-          lane("run-2026-11-27T10-00-00-000Z"),
-          lane("run-2026-11-27T10-00-01-000Z"),
-          lane("run-2026-11-27T10-00-02-000Z"),
-          lane("run-2026-11-27T10-00-03-000Z"),
+          lane(1),
+          lane(2),
+          lane(3),
+          lane(4),
           { prompt: "after" },
         ],
         parallelGroups: [
@@ -2207,26 +2185,6 @@ suite("PromptQueue State Machine Tests", () => {
       assert.strictEqual(
         queue.getState().results[0].status,
         STEP_STATUS.FAILED
-      );
-    });
-
-    test("editing a failed step keeps its history position protected", async () => {
-      queue.loadPrompts(createPromptFile(samplePrompts));
-      await failCurrentPrompt(queue);
-      await queue.updatePrompt(0, { prompt: "edited failed prompt" });
-
-      await assert.rejects(() => queue.deletePrompts([0]), /recorded history/i);
-      await assert.rejects(
-        () => queue.reorderPendingPrompts([1, 0, 2]),
-        /recorded history/i
-      );
-      assert.strictEqual(
-        (queue.getState().steps[0] as PromptStep).prompt,
-        "edited failed prompt"
-      );
-      assert.strictEqual(
-        executionRuntime(queue.getState().steps[0])?.rewoundFailure,
-        true
       );
     });
 
@@ -2828,10 +2786,10 @@ suite("PromptQueue State Machine Tests", () => {
       );
 
       await assert.rejects(
-        () => queue.updatePrompt(0, { prompt: "edited prefix" }),
+        () => updateQueueStep(queue, 0, { prompt: "edited prefix" }),
         /preserved prefix/i
       );
-      await queue.updatePrompt(1, { prompt: "edited suffix" });
+      await updateQueueStep(queue, 1, { prompt: "edited suffix" });
       assert.strictEqual(
         (queue.getState().steps[1] as PromptStep).prompt,
         "edited suffix"
@@ -2908,8 +2866,7 @@ suite("PromptQueue State Machine Tests", () => {
         appendFromMcp: (prompt: string, expectedRevision: number) =>
           RunContinuationService.appendStepsToRun(
             workspace,
-            workflowKey,
-            promotion.runRef,
+            { workflowKey, runRef: promotion.runRef },
             [{ prompt }],
             expectedRevision,
             100,
@@ -3062,7 +3019,7 @@ suite("PromptQueue State Machine Tests", () => {
       );
 
       await assert.rejects(
-        () => queue.updatePrompt(1, { prompt: "edited" }),
+        () => updateQueueStep(queue, 1, { prompt: "edited" }),
         /Definition revision conflict/
       );
       let persisted = await run.readRunFile();
@@ -3074,7 +3031,7 @@ suite("PromptQueue State Machine Tests", () => {
         "mcp",
       ]);
 
-      await queue.updatePrompt(1, { prompt: "edited" });
+      await updateQueueStep(queue, 1, { prompt: "edited" });
       persisted = await run.readRunFile();
       assert.ok(persisted.definitionRevision! > mcp.definitionRevision);
       assert.deepStrictEqual(promptsOf(persisted.steps), [
@@ -3136,7 +3093,7 @@ suite("PromptQueue State Machine Tests", () => {
         rewind.definitionRevision,
         false
       );
-      await queue.updatePrompt(1, { prompt: "edited suffix" });
+      await updateQueueStep(queue, 1, { prompt: "edited suffix" });
       const edited = await run.readRunFile();
       assert.strictEqual(
         edited.definitionRevision,
@@ -3361,14 +3318,14 @@ suite("PromptQueue State Machine Tests", () => {
     test("update rejects the running/completed steps, allows a pending step", async () => {
       await runningAtStepOne(queue);
       await assert.rejects(
-        () => queue.updatePrompt(1, { prompt: "edited running" }),
+        () => updateQueueStep(queue, 1, { prompt: "edited running" }),
         /currently executing step/i
       );
       await assert.rejects(
-        () => queue.updatePrompt(0, { prompt: "edited completed" }),
+        () => updateQueueStep(queue, 0, { prompt: "edited completed" }),
         /step that has already run/i
       );
-      await queue.updatePrompt(3, { prompt: "edited pending" });
+      await updateQueueStep(queue, 3, { prompt: "edited pending" });
       assert.strictEqual(
         (queue.getState().steps[3] as PromptStep).prompt,
         "edited pending"
@@ -3403,7 +3360,7 @@ suite("PromptQueue State Machine Tests", () => {
         status: STEP_STATUS.RUNNING,
       });
 
-      await queue.updatePrompt(1, { prompt: "edited s1" });
+      await updateQueueStep(queue, 1, { prompt: "edited s1" });
       await queue.reorderPendingPrompts([1, 0, 2, 3]);
       await queue.insertStepAfterIndex(0, { prompt: "inserted" });
       await queue.deletePrompts([1]);
@@ -3436,7 +3393,7 @@ suite("PromptQueue State Machine Tests", () => {
 
     test("paused allows editing the next step to run", async () => {
       await pausedAtStepTwo(queue);
-      await queue.updatePrompt(2, { prompt: "edited next" });
+      await updateQueueStep(queue, 2, { prompt: "edited next" });
       assert.strictEqual(
         (queue.getState().steps[2] as PromptStep).prompt,
         "edited next"
@@ -3446,7 +3403,7 @@ suite("PromptQueue State Machine Tests", () => {
     test("paused still rejects editing a completed step", async () => {
       await pausedAtStepTwo(queue);
       await assert.rejects(
-        () => queue.updatePrompt(1, { prompt: "edited completed" }),
+        () => updateQueueStep(queue, 1, { prompt: "edited completed" }),
         /step that has already run/i
       );
     });
@@ -3489,7 +3446,7 @@ suite("PromptQueue State Machine Tests", () => {
       queue.loadPrompts(createPromptFile(fiveSteps));
       (queue as any).state.currentIndex = 2;
       // IDLE: nothing is executing, so any step may be edited/deleted.
-      await queue.updatePrompt(0, { prompt: "edited idle" });
+      await updateQueueStep(queue, 0, { prompt: "edited idle" });
       await queue.deletePrompts([1]);
       const steps = queue.getState().steps as PromptStep[];
       assert.strictEqual((steps[0] as PromptStep).prompt, "edited idle");

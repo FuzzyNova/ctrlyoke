@@ -27,6 +27,8 @@ import {
 } from "../../types/RunBundleTypes";
 import {
   TIMELINE_EVENT_TYPES,
+  TIMELINE_STORAGE_FILES,
+  type WorkflowRunManifest,
   type WorkflowTimelineEvent,
   type WorkflowTimelineEventType,
 } from "../../types/WorkflowTimelineTypes";
@@ -55,9 +57,11 @@ import { analyzeWorkflowBundle } from "../../utils/WorkflowBundleAnalyzer";
 import { writeWorkflowBundle } from "../../utils/WorkflowBundleWriter";
 import { getTerminalFailureRetry } from "../../utils/StepStatusDerivation";
 import {
+  ACTIVE_EXECUTION_STATES,
   EXECUTION_STATES,
   FINAL_STEP_PHASES,
   WORKTREE_MODES,
+  type ExecutionState,
 } from "../../types/DashboardConstants";
 import {
   execGit,
@@ -69,6 +73,16 @@ import {
 import { settleInterruptedRun } from "../../utils/InterruptedRunSettlement";
 import { assertRunHasWorkToContinue } from "./RunContinuationService";
 import { getCliEntryKey } from "./OutputHistoryTimelineAdapter";
+import { childRunRelativeDir } from "../../utils/ChildRunAddress";
+import { formatChildRunSelector } from "../../utils/ChildRunSelector";
+import { isRecord } from "../../utils/JsonTypeGuards";
+import type {
+  ChildRunAddress,
+  ChildRunPath,
+  ChildRunState,
+} from "../../types/SubWorkflowTypes";
+import { ChildRunStore } from "./ChildRunStore";
+import type { RunBundleChildEntry } from "../../types/RunBundleTypes";
 
 /**
  * Exports one settled run as a portable, redacted run bundle
@@ -563,10 +577,19 @@ export async function exportRunBundle(
         },
       };
     }
+    const childWarnings: string[] = [];
+    const children = await writeChildRuns(
+      options,
+      stagingDir,
+      transform,
+      recorder,
+      childWarnings
+    );
     const warnings = [
       ...analysis.plan.blockers.map((blocker) => blocker.message),
       ...analysis.plan.warnings.map((warning) => warning.message),
       ...writeResult.warnings,
+      ...childWarnings,
     ];
     const importedFrom =
       workingFile._runtime?.importedFrom ??
@@ -616,6 +639,8 @@ export async function exportRunBundle(
       externalPaths: transform.externalPaths(),
       ...(writeResult.files.length > 0 ? { assets: writeResult.files } : {}),
       ...(continuation ? { continuation } : {}),
+      ...(children.length > 0 ? { children } : {}),
+      ...(warnings.length > 0 ? { warnings } : {}),
     };
     await writeJson(
       path.join(stagingDir, RUN_BUNDLE_FILES.BUNDLE),
@@ -635,6 +660,186 @@ export async function exportRunBundle(
     await fs.promises.rm(stagingDir, { recursive: true, force: true });
     throw error;
   }
+}
+
+/**
+ * Writes every child run under the exported run into `children/` (same
+ * redaction as the root, nested like the run storage), parents before their
+ * children. A child that was live when its owner died is exported settled,
+ * exactly as the root is (`readExportableWorkingFile`); `.staging-*`
+ * directories are never listed.
+ */
+async function writeChildRuns(
+  options: RunBundleExportOptions,
+  stagingDir: string,
+  transform: BundleTransform,
+  recorder: TimelineRecorder,
+  warnings: string[]
+): Promise<RunBundleChildEntry[]> {
+  const entries: RunBundleChildEntry[] = [];
+  const rootDir = WorkflowPaths.runDir(
+    options.stateRoot,
+    options.workflowKey,
+    options.runRef
+  );
+  const skipped: ChildRunPath[] = [];
+  for await (const child of WorkflowPaths.listChildRunDirs(rootDir)) {
+    if (
+      skipped.some((prefix) =>
+        prefix.every(
+          (part, index) =>
+            child.path[index]?.segment === part.segment &&
+            child.path[index]?.attempt === part.attempt
+        )
+      )
+    )
+      continue;
+    const label = formatChildRunSelector(child.path);
+    const manifestFile = path.join(child.dir, TIMELINE_STORAGE_FILES.MANIFEST);
+    // A child is its `run.json` (its definition is the root's wrapper). One
+    // without readable state is skipped with its descendants and a warning.
+    const joinedState = await readChildStateFile(child.dir);
+    if (!joinedState) {
+      skipped.push(child.path as ChildRunPath);
+      warnings.push(
+        `Skipped child run ${label} and its descendants: its run.json is missing or unreadable.`
+      );
+      continue;
+    }
+    if (!fs.existsSync(manifestFile)) {
+      skipped.push(child.path as ChildRunPath);
+      warnings.push(
+        `Skipped child run ${label} and its descendants: manifest is missing.`
+      );
+      continue;
+    }
+    const outDir = path.join(stagingDir, childRunRelativeDir(child.path));
+    await fs.promises.mkdir(outDir, { recursive: true });
+    const relative = (name: string): string =>
+      `${RUN_BUNDLE_FILES.CHILDREN_DIR}/${label}/${name}`;
+
+    // A damaged child (corrupt manifest, missing or unreadable events) is
+    // skipped with its subtree, like a missing run file: the importer refuses a
+    // child without a readable timeline, and one bad child must not sink the
+    // whole export.
+    let childManifest: WorkflowRunManifest;
+    let eventCount: number;
+    const childAddress = WorkflowPaths.childAddressOf(
+      { workflowKey: options.workflowKey, runRef: options.runRef },
+      child.path
+    ) as ChildRunAddress;
+    const settled = await settleChildState(
+      options.stateRoot,
+      childAddress,
+      joinedState
+    );
+    try {
+      if (
+        !fs.existsSync(
+          TimelineRecorder.getEventsPathFromManifestPath(manifestFile)
+        )
+      ) {
+        throw new Error("events.jsonl is missing");
+      }
+      childManifest = await recorder.readManifest(manifestFile);
+      const collapsed =
+        options.includeStreamDeltas === true
+          ? new Set<number>()
+          : await findSupersededChunkSequences(
+              recorder.streamEvents(manifestFile)
+            );
+      eventCount = await writeEvents(
+        recorder.streamEvents(manifestFile),
+        path.join(outDir, RUN_BUNDLE_FILES.EVENTS),
+        transform,
+        options.includeSnapshots === true,
+        collapsed,
+        options.includeStreamDeltas === true
+      );
+    } catch (error) {
+      await fs.promises.rm(outDir, { recursive: true, force: true });
+      skipped.push(child.path as ChildRunPath);
+      warnings.push(
+        `Skipped child run ${label} and its descendants: ${
+          error instanceof Error ? error.message : String(error)
+        }.`
+      );
+      continue;
+    }
+    const {
+      workflowId: _workflowId,
+      runId: _runId,
+      ...portable
+    } = childManifest;
+    portable.eventCount = eventCount;
+    if (settled.state) portable.executionState = settled.state;
+    await writeJson(
+      path.join(outDir, RUN_BUNDLE_FILES.MANIFEST),
+      transform.apply<RunBundleRunManifest>(
+        portable,
+        relative(RUN_BUNDLE_FILES.MANIFEST)
+      )
+    );
+
+    await writeJson(
+      path.join(outDir, RUN_BUNDLE_FILES.CHILD_STATE),
+      transform.apply(
+        settled.joinedState,
+        relative(RUN_BUNDLE_FILES.CHILD_STATE)
+      )
+    );
+    const liveUsage = await readJsonRecord(
+      path.join(child.dir, TIMELINE_STORAGE_FILES.LIVE_USAGE)
+    );
+    if (liveUsage) {
+      await writeJson(
+        path.join(outDir, RUN_BUNDLE_FILES.LIVE_USAGE),
+        transform.apply(liveUsage, relative(RUN_BUNDLE_FILES.LIVE_USAGE))
+      );
+    }
+    entries.push({ path: child.path as ChildRunPath });
+  }
+  return entries;
+}
+
+async function readJsonRecord(
+  filePath: string
+): Promise<Record<string, unknown> | undefined> {
+  try {
+    const parsed: unknown = JSON.parse(
+      await fs.promises.readFile(filePath, "utf8")
+    );
+    return isRecord(parsed) ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+async function readChildStateFile(
+  dir: string
+): Promise<ChildRunState | undefined> {
+  return (await readJsonRecord(
+    path.join(dir, WorkflowPaths.CHILD_RUN_STATE_FILE_NAME)
+  )) as ChildRunState | undefined;
+}
+
+/** A joined child's state, exported stopped when it was live with no owner. */
+async function settleChildState(
+  stateRoot: string,
+  address: ChildRunAddress,
+  state: ChildRunState
+): Promise<{
+  joinedState: ChildRunState;
+  state?: ExecutionState;
+}> {
+  const current = state.runtime?.executionState;
+  const live = current && ACTIVE_EXECUTION_STATES.has(current);
+  return {
+    joinedState: live
+      ? await ChildRunStore.settledState(stateRoot, address, state)
+      : state,
+    ...(live ? { state: EXECUTION_STATES.STOPPED } : {}),
+  };
 }
 
 /** Redact UTF-8 text assets; binary attachment bytes remain byte-for-byte. */

@@ -10,6 +10,14 @@ import {
   dropInlineUndoStash,
 } from "@utils/inlineUndoStash";
 import type { InlineProjectionViewFrame } from "@root/types/WebviewMessageTypes";
+import {
+  INLINE_FRAME_MODES,
+  WORKFLOW_VIEW_ADDRESS_KIND,
+} from "@root/types/DashboardConstants";
+import type {
+  InlinePath,
+  WorkflowViewAddress,
+} from "@root/types/CtrlYokeTypes";
 
 function frame(depth: number, label: string): InlineProjectionViewFrame {
   return {
@@ -142,5 +150,156 @@ describe("InlineProjectionBreadcrumb", () => {
     act(() => useUiStore.setState({ inlineFrames: [frame(1, "Step 3")] }));
     expect(screen.queryByText("Step 2")).not.toBeInTheDocument();
     expect(screen.getByText("Step 3")).toHaveAttribute("aria-current", "page");
+  });
+
+  describe("over a run (design §3)", () => {
+    const BASE = {
+      workflowKey: "wf",
+      kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+      runRef: "run-1",
+    } as unknown as Extract<WorkflowViewAddress, { kind: "run" }>;
+
+    function runFrame(
+      depth: number,
+      path: string[],
+      extra: Partial<InlineProjectionViewFrame>
+    ): InlineProjectionViewFrame {
+      return {
+        depth,
+        address: {
+          workflowKey: BASE.workflowKey,
+          kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
+          base: BASE,
+          inlinePath: path as unknown as InlinePath,
+          ...(depth > 1 ? { levels: [{ attempt: 2 }] } : {}),
+        },
+        committed: true,
+        label: `Step ${depth}`,
+        summary: "s",
+        mode: INLINE_FRAME_MODES.RUN,
+        ...extra,
+      };
+    }
+
+    it("names the root the way the host built it and suffixes the attempt once there is more than one", () => {
+      useUiStore.setState({
+        inlineBaseLabel: "Release — Run 7",
+        inlineFrames: [
+          runFrame(1, ["a"], {
+            selection: { attempt: 2 },
+            attempts: [1, 2],
+          }),
+          runFrame(2, ["a", "p1"], {
+            selection: { attempt: 1 },
+            attempts: [1],
+          }),
+        ],
+      });
+      render(<InlineProjectionBreadcrumb />);
+
+      const items = screen
+        .getByRole("navigation", { name: "Inline workflow breadcrumb" })
+        .querySelectorAll("li");
+      expect(Array.from(items).map((item) => item.textContent)).toEqual([
+        "Release — Run 7",
+        "›Step 1 #2",
+        "›Step 2",
+      ]);
+      // Back names the level above, attempt suffix included.
+      fireEvent.click(
+        screen.getByRole("button", { name: "Back to Step 1 #2" })
+      );
+      expect(postMessage).toHaveBeenCalledWith({
+        type: MESSAGE_TYPES.CLOSE_INLINE_PROJECTION,
+        toDepth: 1,
+      });
+    });
+
+    it("labels a finalStep level with its pass", () => {
+      useUiStore.setState({
+        inlineFrames: [
+          runFrame(1, ["finalStep"], {
+            label: "Verify",
+            selection: { pass: 2, attempt: 1 },
+            passes: [1, 2],
+            attempts: [1],
+          }),
+        ],
+      });
+      render(<InlineProjectionBreadcrumb />);
+      expect(
+        screen.getByText("Verify (Final Step Pass 2)")
+      ).toBeInTheDocument();
+    });
+
+    it("picking another attempt opens that level with the selection changed and deeper levels cut off", () => {
+      useUiStore.setState({
+        inlineFrames: [
+          runFrame(1, ["a"], { selection: { attempt: 1 }, attempts: [1, 2] }),
+          runFrame(2, ["a", "p1"], {
+            selection: { attempt: 1 },
+            attempts: [1, 3],
+          }),
+        ],
+      });
+      render(<InlineProjectionBreadcrumb />);
+
+      // The first frame's picker: attempt 2 of the level-1 step.
+      fireEvent.click(
+        screen.getAllByRole("button", {
+          name: "Choose another run of this step",
+        })[0]
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Attempt 2" }));
+
+      expect(postMessage).toHaveBeenCalledWith({
+        type: MESSAGE_TYPES.OPEN_INLINE_ADDRESS,
+        address: expect.objectContaining({
+          kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
+          inlinePath: ["a"],
+          levels: [{ attempt: 2 }],
+        }),
+      });
+    });
+
+    it("picking a pass of a finalStep keeps the path and selects the pass", () => {
+      useUiStore.setState({
+        inlineFrames: [
+          runFrame(1, ["finalStep"], {
+            selection: { pass: 2, attempt: 1 },
+            passes: [1, 2],
+            attempts: [1],
+          }),
+        ],
+      });
+      render(<InlineProjectionBreadcrumb />);
+      fireEvent.click(
+        screen.getByRole("button", { name: "Choose another run of this step" })
+      );
+      fireEvent.click(
+        screen.getByRole("button", { name: "Final Step Pass 1" })
+      );
+      expect(postMessage).toHaveBeenCalledWith({
+        type: MESSAGE_TYPES.OPEN_INLINE_ADDRESS,
+        address: expect.objectContaining({
+          inlinePath: ["finalStep"],
+          levels: [{ pass: 1 }],
+        }),
+      });
+    });
+
+    it("offers no picker for a level with one attempt", () => {
+      useUiStore.setState({
+        inlineFrames: [
+          runFrame(1, ["a"], { selection: { attempt: 1 }, attempts: [1] }),
+        ],
+      });
+      render(<InlineProjectionBreadcrumb />);
+      expect(
+        screen.queryByRole("button", {
+          name: "Choose another run of this step",
+        })
+      ).not.toBeInTheDocument();
+    });
   });
 });

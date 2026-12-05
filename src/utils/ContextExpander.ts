@@ -337,6 +337,18 @@ export class ContextExpander {
     }
   }
 
+  /** The size and mtime of a file; a seam so a test can report a size without writing it. */
+  protected statFile(
+    absolutePath: string
+  ): Promise<{ size: number; mtimeMs: number }> {
+    return fs.promises.stat(absolutePath);
+  }
+
+  /** A file's whole text; a seam so a test can prove a path is never read in full. */
+  protected readFileText(absolutePath: string): Promise<string> {
+    return fs.promises.readFile(absolutePath, "utf8");
+  }
+
   /**
    * Estimate selection/symbol refs into files over `MAX_CONTENT_SIZE` from the
    * streamed size of just the requested lines, without tokenizing them or
@@ -353,7 +365,7 @@ export class ContextExpander {
     try {
       await this.prepareSourceRuntimeResolutions([ref]);
       const absolutePath = await this.resolveWorkspacePath(ref.path);
-      const stat = await fs.promises.stat(absolutePath);
+      const stat = await this.statFile(absolutePath);
       if (stat.size <= MAX_CONTENT_SIZE) return null;
       let excerptBytes = 0;
       for await (const line of this.streamLineRange(
@@ -1037,7 +1049,7 @@ export class ContextExpander {
     const language =
       path.extname(filePath).toLowerCase().slice(1) || "plaintext";
 
-    const stat = await fs.promises.stat(absolutePath);
+    const stat = await this.statFile(absolutePath);
     const lineRange = { startLine, endLine };
     // Selection and symbol excerpts both address a line range, so in a file
     // over the cap either is streamed and only the requested lines are kept.
@@ -1056,7 +1068,7 @@ export class ContextExpander {
     }
     const rawContent = streamedLines
       ? undefined
-      : await fs.promises.readFile(absolutePath, "utf8");
+      : await this.readFileText(absolutePath);
     Log.trace(
       `[ContextExpander] Read ${filePath} (${stat.size} bytes) in ${Date.now() - t0}ms`
     );

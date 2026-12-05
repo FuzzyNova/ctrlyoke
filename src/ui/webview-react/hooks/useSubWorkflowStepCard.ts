@@ -4,10 +4,20 @@ import {
 } from "@root/types/CtrlYokeTypes";
 import {
   EXECUTION_STATES,
+  STEP_KEY_FORMAT,
   PROMPT_TERMINAL_STATUS,
   STEP_STATUS,
 } from "@root/types/DashboardConstants";
 import type { SubWorkflowOutput } from "@root/types/CtrlYokeTypes";
+import {
+  hasRecordedChildRun,
+  runtimeChildKey,
+} from "@root/utils/ChildRunIdentity";
+import {
+  isLevelOneParent,
+  stepChildRunsParentOfView,
+  type StepChildRunsMenuInput,
+} from "@utils/stepChildRuns";
 import { getWorkflowStepDisplayText } from "@root/utils/InlineWorkflowSummary";
 import { VAR_SUBSTITUTION_POLICY } from "@root/utils/VarSubstitutionPolicy";
 import { useSettingsStore } from "@store/settingsStore";
@@ -18,20 +28,23 @@ import {
   getInlineWorktreeDefinedBranch,
   getSubWorkflowMergeWarning,
   hasInlineWorktree,
+  fileWorkflowSummary,
 } from "@utils/subWorkflowDisplay";
+import { useMemo } from "react";
 import type { ExecutionState, StepStatus } from "../types/messages";
 import type { WorkflowStepComponentProps } from "../components/steps/WorkflowStepRow";
 
 /** The child-run facts a workflow step's card shows (queue row or final step). */
 export type SubWorkflowStepCardProps = Pick<
   WorkflowStepComponentProps,
-  | "workflowRun"
+  | "childRunsMenu"
   | "childExecutionState"
   | "showFailureWarning"
   | "workflowIsInline"
   | "inlineWorkflowTitle"
   | "worktreeBadge"
   | "mergeWarning"
+  | "fileWorkflowSummary"
 >;
 
 /**
@@ -43,45 +56,67 @@ export type SubWorkflowStepCardProps = Pick<
 export function useSubWorkflowStepCard(
   step: WorkflowStep | null | undefined,
   status: StepStatus | null | undefined,
-  name: string | undefined
+  name: string | undefined,
+  isFinalStep = false
 ): SubWorkflowStepCardProps {
   const subStep = step && isSubWorkflowStep(step) ? step : undefined;
-  const childWorkflowKey = subStep?._runtime?.childWorkflowKey;
-  const childRunRef = subStep?._runtime?.childRunRef;
-  const childWorkflow = useUiStore((state) =>
-    childWorkflowKey
-      ? state.loadedWorkflows.find(
-          (workflow) => workflow.workflowKey === childWorkflowKey
-        )
-      : undefined
+  const childKey = runtimeChildKey(subStep?._runtime);
+  const displayedAddress = useUiStore((state) => state.displayedViewAddress);
+  const inlineFrames = useUiStore((state) => state.inlineFrames);
+  const childRunRows = useUiStore((state) => state.childRunRows);
+  const runCount = useUiStore((state) => state.runSummaries.length);
+  const stepKey = isFinalStep
+    ? STEP_KEY_FORMAT.FINAL_STEP
+    : subStep?._runtime?.stepId;
+  const sourceState = useUiStore((state) =>
+    stepKey ? state.resolvedWorkflowSources[stepKey] : undefined
   );
+  const childRunsMenu = useMemo((): StepChildRunsMenuInput | undefined => {
+    const parent = stepChildRunsParentOfView(displayedAddress, inlineFrames);
+    if (!subStep || !parent || !stepKey) return undefined;
+    // A step offers its runs once it has launched one, or, at level 1, when
+    // the lineage has other runs that may have (a draft counts every run).
+    const otherRunsPossible =
+      isLevelOneParent(parent) &&
+      ("runRef" in parent ? runCount > 1 : runCount > 0);
+    if (!hasRecordedChildRun(subStep._runtime) && !otherRunsPossible) {
+      return undefined;
+    }
+    const attempts = childRunRows.filter(
+      (row) => row.stepId === stepKey
+    ).length;
+    return {
+      parent,
+      stepKey,
+      ...(attempts > 0 ? { thisRunCount: attempts } : {}),
+      stepName: getSubWorkflowDisplayName(subStep),
+    };
+  }, [
+    displayedAddress,
+    inlineFrames,
+    subStep,
+    stepKey,
+    runCount,
+    childRunRows,
+  ]);
   const isViewingHistory = useUiStore((state) => state.isViewingHistory);
   const childSettlement = useWorkflowStore((state) => {
-    if (!childRunRef) return undefined;
+    if (!childKey) return undefined;
     const entries =
       isViewingHistory && state.historyOutputs
         ? state.historyOutputs.orderedEntries
         : state.liveOrderedEntries;
-    return findLatestSubWorkflowSettlement(entries, childRunRef);
+    return findLatestSubWorkflowSettlement(entries, childKey);
   });
   if (!subStep) return {};
   const isInline = typeof subStep.workflow !== "string";
   return {
-    workflowRun:
-      childWorkflowKey && childRunRef
-        ? {
-            workflowKey: childWorkflowKey,
-            runRef: childRunRef,
-            workflowName:
-              childWorkflow?.workflowName ?? getSubWorkflowDisplayName(subStep),
-          }
-        : undefined,
-    childExecutionState:
-      childWorkflow?.executionState ??
-      settledChildExecutionState(childSettlement),
+    childRunsMenu,
+    childExecutionState: settledChildExecutionState(childSettlement),
     showFailureWarning:
       status === STEP_STATUS.COMPLETED && !!subStep._runtime?.failureMessage,
     workflowIsInline: isInline,
+    fileWorkflowSummary: fileWorkflowSummary(subStep, sourceState),
     inlineWorkflowTitle: isInline
       ? name?.trim()
         ? name
@@ -90,7 +125,6 @@ export function useSubWorkflowStepCard(
     worktreeBadge: hasInlineWorktree(subStep)
       ? {
           branchName:
-            childWorkflow?.worktree?.branchName ??
             childSettlement?.worktree?.branchName ??
             getInlineWorktreeDefinedBranch(subStep),
         }

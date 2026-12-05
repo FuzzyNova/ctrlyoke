@@ -1,40 +1,61 @@
-import type {
-  InlinePath,
-  PromptFile,
-  SubWorkflowStep,
-  AuthoredInlineWorkflowDefinition,
-} from "../types/CtrlYokeTypes";
+import {
+  SUB_WORKFLOW_SOURCE_KINDS,
+  type InlineParentDefinition,
+} from "../types/SubWorkflowTypes";
+import type { InlinePath, PromptFile } from "../types/CtrlYokeTypes";
 import { STEP_KEY_FORMAT } from "../types/DashboardConstants";
 import {
   getInlineSubWorkflowPosition,
   materializeInlineSubWorkflow,
   substituteInlineStepName,
 } from "../utils/InlineSubWorkflowMaterializer";
+import { extractWorkflowName } from "../utils/WorkflowName";
+import { buildChildDefinition } from "./ChildDefinitionBuilder";
 import { authoredWorkingRoot } from "./InlineInheritedLayer";
 import {
   projectInlineDefinition,
   resolveInlineWrapper,
+  wrapperBodyOf,
 } from "./InlineProjection";
 
-/** A materialized inline definition, with the level-1 wrapper it came from. */
+/** A materialized inline definition and the layers it was built over. */
 export interface MaterializedInlineChain {
   /** The self-contained definition a real launch of the innermost wrapper would load. */
   definition: PromptFile;
   displayName: string;
-  /** The wrapper step in `base` that the first path segment names. */
-  levelOneWrapper: SubWorkflowStep;
   /**
    * The definitions the chain was layered over, outermost first: the
    * top-level parent's authored root, then each materialized level above the
    * innermost one. `ancestors[ancestors.length - 1]` is the immediate parent.
    */
   ancestors: PromptFile[];
+  /**
+   * The recorded `sourcePath` of every file level, outermost first. A host
+   * that can see the disk maps each one (a gone worktree, §3.6) after the
+   * chain is built, once, rather than building the chain twice.
+   */
+  fileSourcePaths: string[];
+  /**
+   * Where the definition resolves references and workflow-scoped trust from,
+   * when the chain crossed a file level: that file's own location (design
+   * phase 5 §7.2). Absent for an all-inline chain, whose base is the
+   * top-level parent's.
+   */
+  referenceBase?: InlineParentDefinition;
 }
 
-/** A path segment that no longer names an inline workflow step. */
+/** What {@link materializeInlineChain} needs from a host to place a file level. */
+export interface MaterializeInlineChainOptions {
+  /** The checkout a file level's `sourcePath` lives in. */
+  sourceCheckoutRoot?: string;
+}
+
+/** A path segment that no longer names a workflow step with a body to run. */
 export class InlineChainSegmentMissingError extends Error {
   constructor(readonly segment: string) {
-    super(`Inline workflow step "${segment}" no longer exists in its parent`);
+    super(
+      `Workflow step "${segment}" no longer has a definition in its parent`
+    );
     this.name = "InlineChainSegmentMissingError";
   }
 }
@@ -51,44 +72,78 @@ export class InlineChainSegmentMissingError extends Error {
 export function materializeInlineChain(
   base: PromptFile,
   path: InlinePath,
-  parentName?: string
+  parentName?: string,
+  options: MaterializeInlineChainOptions = {}
 ): MaterializedInlineChain {
   let level: PromptFile = base;
   let parent: PromptFile = authoredWorkingRoot(base);
   let name = parentName;
   let materialized: { definition: PromptFile; displayName: string } | undefined;
-  let levelOneWrapper: SubWorkflowStep | undefined;
+  let referenceBase: InlineParentDefinition | undefined;
   const ancestors: PromptFile[] = [];
+  const fileSourcePaths: string[] = [];
   for (const segment of path) {
     const wrapper = resolveInlineWrapper(level, segment);
-    if (!wrapper) throw new InlineChainSegmentMissingError(segment);
-    levelOneWrapper ??= wrapper;
+    const body = wrapperBodyOf(wrapper);
+    if (!wrapper || !body) throw new InlineChainSegmentMissingError(segment);
     ancestors.push(parent);
-    const isFinalStep = segment === STEP_KEY_FORMAT.FINAL_STEP;
-    const stepIndex = isFinalStep
-      ? -1
-      : (level.steps ?? []).findIndex((step) => step === wrapper);
-    const vars = (parent.vars ?? {}) as Record<string, string>;
-    materialized = materializeInlineSubWorkflow(
-      parent,
-      vars,
-      wrapper,
-      getInlineSubWorkflowPosition(
-        isFinalStep
-          ? { isFinalStep: true, passNumber: 1 }
-          : { isFinalStep: false, stepIndex }
-      ),
-      name,
-      substituteInlineStepName(wrapper, vars, stepIndex)
-    );
+    if (body.kind === SUB_WORKFLOW_SOURCE_KINDS.FILE) {
+      // A file level is its own definition (§3.5): built from its snapshot
+      // with no layering over the level above, and it becomes the reference
+      // base of everything below it, as it does at launch.
+      const displayName =
+        (typeof body.body.name === "string" && body.body.name.trim()) ||
+        extractWorkflowName(body.snapshot.sourcePath);
+      // The builder's run bookkeeping (`_runtime`) is a launch's; a Test
+      // run's own load adds its own.
+      const { _runtime: _launchBookkeeping, ...definition } =
+        buildChildDefinition(wrapper, {
+          source: SUB_WORKFLOW_SOURCE_KINDS.FILE,
+          // §7.2 targets the snapshot body. The independent Test-run load
+          // applies the current host vars and settings, as for inline tests.
+          hostVars: {},
+          settingsDefaults: {},
+          displayName,
+        });
+      materialized = { definition, displayName };
+      referenceBase = {
+        sourceDefinitionPath: body.snapshot.sourcePath,
+        trustIdentityPath: body.snapshot.sourcePath,
+        ...(options.sourceCheckoutRoot
+          ? { sourceCheckoutRoot: options.sourceCheckoutRoot }
+          : {}),
+      };
+      fileSourcePaths.push(body.snapshot.sourcePath);
+    } else {
+      const isFinalStep = segment === STEP_KEY_FORMAT.FINAL_STEP;
+      const stepIndex = isFinalStep
+        ? -1
+        : (level.steps ?? []).findIndex((step) => step === wrapper);
+      const vars = (parent.vars ?? {}) as Record<string, string>;
+      materialized = materializeInlineSubWorkflow(
+        parent,
+        vars,
+        wrapper,
+        getInlineSubWorkflowPosition(
+          isFinalStep
+            ? { isFinalStep: true, passNumber: 1 }
+            : { isFinalStep: false, stepIndex }
+        ),
+        name,
+        substituteInlineStepName(wrapper, vars, stepIndex)
+      );
+    }
     parent = materialized.definition;
     name = materialized.displayName;
-    level = projectInlineDefinition(
-      wrapper.workflow as AuthoredInlineWorkflowDefinition
-    );
+    level = projectInlineDefinition(body.body);
   }
-  if (!materialized || !levelOneWrapper) {
+  if (!materialized) {
     throw new Error("An inline path names at least one wrapper");
   }
-  return { ...materialized, levelOneWrapper, ancestors };
+  return {
+    ...materialized,
+    ancestors,
+    fileSourcePaths,
+    ...(referenceBase ? { referenceBase } : {}),
+  };
 }

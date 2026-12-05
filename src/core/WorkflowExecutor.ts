@@ -87,6 +87,7 @@ import {
   WorkspaceSnapshot,
 } from "../types/OutputHistoryTypes";
 import type {
+  RunnerTreeLease,
   SubWorkflowControl,
   SubWorkflowHost,
 } from "../types/SubWorkflowTypes";
@@ -103,6 +104,7 @@ import {
   type TimelineAttemptStartReason,
   type TimelineAttemptTerminalState,
 } from "../types/WorkflowTimelineTypes";
+import * as WorkflowPaths from "../utils/WorkflowPaths";
 import { ConfigurationUtils } from "../utils/ConfigurationUtils";
 import {
   resolveScriptStepReference,
@@ -226,6 +228,7 @@ import {
   resolvePromptTextWithVariables,
 } from "./PromptTextResolver";
 import { LiveUsageRecorder } from "./orchestration/LiveUsageRecorder";
+import type { ChildSnapshotAccess } from "./orchestration/ChildSnapshotRecorder";
 import {
   finalPassLiveUsageKey,
   queueLiveUsageKey,
@@ -298,8 +301,16 @@ export interface WorkflowExecutionContext extends PromptFileResolutionInput {
   ancestorPaths?: readonly string[];
   /** This run is inside a Test run's tree (I11): its child launches stay isolated. */
   testIsolation?: boolean;
+  /**
+   * Where a file child's snapshot is read from and recorded. Defaults to the
+   * root run file (`childSnapshotAccess`); a host with no run files (a unit
+   * test's in-memory queue) supplies its own.
+   */
+  childSnapshots?: ChildSnapshotAccess;
   delegationChain?: readonly string[];
   getExecutionLeaseOwnerToken?(): string | undefined;
+  /** The runner lock this run executes under, for its children to register on. */
+  getRunTreeLease?(): RunnerTreeLease | undefined;
   statusReporter: StatusMessageReporter;
   dashboardProvider?: IDashboardSink;
   reportCompatibilityDiagnostics?: WorkflowContext["reportCompatibilityDiagnostics"];
@@ -1250,7 +1261,7 @@ export class WorkflowExecutor {
     context: WorkflowExecutionContext
   ) {
     const preflight = await preflightParallelGroup(
-      this.getParallelGroupPreflightOptions(group, context)
+      this.getParallelGroupPreflightOptions(group, context, true)
     );
 
     Log.info(
@@ -1294,7 +1305,8 @@ export class WorkflowExecutor {
 
   private getParallelGroupPreflightOptions(
     group: ParallelGroupDefinition,
-    context: WorkflowExecutionContext
+    context: WorkflowExecutionContext,
+    deferSnapshots = false
   ): ParallelGroupPreflightOptions {
     const workflow = this.promptQueue.getWorkflowFile();
     return {
@@ -1356,7 +1368,8 @@ export class WorkflowExecutor {
         this.subWorkflowRunner.prepareParallelSubWorkflowMember(
           memberStep,
           stepIndex,
-          context
+          context,
+          deferSnapshots
         ),
     };
   }
@@ -1366,15 +1379,35 @@ export class WorkflowExecutor {
     step: WorkflowStep,
     stepIndex: number,
     context: WorkflowExecutionContext,
-    runningMembers: readonly ParallelGroupPreflightMember[]
+    runningMembers: readonly ParallelGroupPreflightMember[],
+    admissionOnly = false
   ): Promise<ParallelGroupMemberPreflightResult> {
     const result = await preflightParallelGroupMember({
-      ...this.getParallelGroupPreflightOptions(group, context),
+      ...this.getParallelGroupPreflightOptions(group, context, true),
       step,
       stepIndex,
       reservedMembers: runningMembers,
     });
     this.warnIfParallelMemberStartsFresh(result.member);
+    // Admission rejection must leave no snapshot. A member already admitted
+    // to the group records at its start even if dispatch preflight rejects
+    // its plan, as the sequential start path does (§3.1).
+    if (!admissionOnly && isSubWorkflowStep(step)) {
+      const recorded = await this.subWorkflowRunner.recordGroupSnapshots(
+        { members: [result.member] },
+        context
+      );
+      // The winning snapshot can change the worktree plan. Check that plan
+      // before dispatch, just as for the initial group's batched record.
+      if (recorded)
+        return this.preflightGroupMember(
+          group,
+          step,
+          stepIndex,
+          context,
+          runningMembers
+        );
+    }
     return result;
   }
 
@@ -1544,6 +1577,7 @@ export class WorkflowExecutor {
       preflight,
       context
     );
+    await this.subWorkflowRunner.recordGroupSnapshots(preflight, context);
     let groupBeforeState: RawWorkspaceState | undefined;
     const state = this.promptQueue.getState();
     if (preflight.effectiveWidth > 1 && snapshotStrategy) {
@@ -1962,7 +1996,7 @@ export class WorkflowExecutor {
     let anchorReservation: ParallelGroupPreflightMember;
     try {
       const { ensureIsolatedIntegration: _ignored, ...preflightOptions } =
-        this.getParallelGroupPreflightOptions(group, active.context);
+        this.getParallelGroupPreflightOptions(group, active.context, true);
       anchorReservation = (
         await preflightParallelGroupMember({
           ...preflightOptions,
@@ -1994,7 +2028,8 @@ export class WorkflowExecutor {
         member,
         memberIndex,
         active.context,
-        [anchorReservation]
+        [anchorReservation],
+        true
       );
     } catch (error: unknown) {
       // No group run exists to own the preparations this promotion made.
@@ -2281,7 +2316,8 @@ export class WorkflowExecutor {
             member.stepIndex !== stepIndex &&
             member.stepIndex >= liveGroup.startIndex &&
             member.stepIndex <= liveGroup.endIndex
-        )
+        ),
+        true
       );
     } catch (error: unknown) {
       await this.releaseRejectedParallelGroupMemberResources(
@@ -2322,6 +2358,9 @@ export class WorkflowExecutor {
     context: WorkflowExecutionContext,
     stepIndex: number
   ): Promise<void> {
+    const stepId =
+      this.promptQueue.getState().steps[stepIndex]?._runtime?.stepId;
+    if (stepId) this.subWorkflowRunner.discardPreparedMember(stepId);
     try {
       await context.releaseTargetResources?.({
         kind: FINAL_STEP_PHASES.QUEUE,
@@ -4999,10 +5038,9 @@ export class WorkflowExecutor {
       ) ?? {}),
     };
     if (context.workingFilePath) {
-      env[CTRLYOKE_ENV_VARS.WORKING_FILE] = context.workingFilePath.replace(
-        /\\/g,
-        "/"
-      );
+      env[CTRLYOKE_ENV_VARS.WORKING_FILE] = WorkflowPaths.agentWorkingFilePath(
+        context.workingFilePath
+      ).replace(/\\/g, "/");
     }
     return env;
   }

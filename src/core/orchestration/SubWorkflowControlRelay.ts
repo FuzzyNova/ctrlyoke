@@ -1,7 +1,11 @@
-import type { SubWorkflowControl } from "../../types/SubWorkflowTypes";
+import type {
+  ChildRunPath,
+  RunAddress,
+  SubWorkflowControl,
+} from "../../types/SubWorkflowTypes";
 import { Log } from "../../utils/Log";
 
-export type SubWorkflowControlAction = keyof SubWorkflowControl;
+export type SubWorkflowControlAction = "pause" | "cancelPause" | "stop";
 
 const RELAY_LOG_SOURCE = "SubWorkflowControlRelay";
 
@@ -39,6 +43,16 @@ export class SubWorkflowControlRelay implements SubWorkflowControl {
   private handle: SubWorkflowControl | undefined;
   private stopRequested = false;
   private pauseRequested = false;
+
+  /** The attached child's run, once a handle is bound. */
+  get address(): RunAddress | undefined {
+    return this.handle?.address;
+  }
+
+  /** Stop a descendant below the attached child. */
+  async stopChild(path: ChildRunPath): Promise<boolean> {
+    return (await this.handle?.stopChild?.(path)) ?? false;
+  }
 
   /** A stop arrived, whether or not a handle was attached yet. */
   get wasStopRequested(): boolean {
