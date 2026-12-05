@@ -55,6 +55,8 @@ export interface InlineProjectionSession {
 export interface FrameFileSource {
   readonly sourcePath: string;
   readonly sourceHash: string;
+  /** When the run read the file, epoch milliseconds (the snapshot's `loadedAt`). */
+  readonly loadedAt: number;
   readonly checkouts: SnapshotCheckouts;
 }
 

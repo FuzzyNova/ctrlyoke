@@ -3012,6 +3012,8 @@ export interface InlineProjectionViewFrame {
   fileChild?: true;
   /** A file level's file, as the run read it (additive; present with a recorded copy). */
   sourcePath?: string;
+  /** When the run read that file, epoch milliseconds (additive; present exactly when `sourcePath` is). */
+  loadedAt?: number;
   /** How that file compares with the run's copy now; absent without a recorded copy. */
   sourceState?: ResolvedWorkflowSourceState;
   /**

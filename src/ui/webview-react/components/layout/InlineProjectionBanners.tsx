@@ -12,6 +12,7 @@ import {
 import { useEditInNewRun } from "@hooks/useEditInNewRun";
 import { useUiStore } from "@store/uiStore";
 import { topInlineFrame } from "@utils/viewAddress";
+import { formatTimestamp } from "@utils/time";
 import { RESOLVED_WORKFLOW_SOURCE_STATES } from "@root/types/DashboardConstants";
 import { StatusBanner, STATUS_BANNER_TONES } from "../shared/StatusBanner";
 
@@ -43,6 +44,10 @@ export const InlineProjectionBanners: React.FC = () => {
   // File frames always show the recorded snapshot.
   const fileFrameWithCopy =
     fileFrame?.fileChild === true ? fileFrame : undefined;
+  const readAt =
+    fileFrameWithCopy?.loadedAt === undefined
+      ? undefined
+      : formatTimestamp(fileFrameWithCopy.loadedAt);
   const continuedNote = fileFrameWithCopy
     ? FILE_WORKFLOW_TEXT.PARENT_CONTINUED(file)
     : INLINE_PROJECTION_UI_TEXT.PARENT_CONTINUED_NOTE;
@@ -60,7 +65,7 @@ export const InlineProjectionBanners: React.FC = () => {
           icon="files"
           aria-label={FILE_WORKFLOW_TEXT.TITLE}
         >
-          {FILE_WORKFLOW_TEXT.COPY(file)}
+          {FILE_WORKFLOW_TEXT.COPY(file, readAt)}
         </StatusBanner>
       )}
       {fileFrameWithCopy &&

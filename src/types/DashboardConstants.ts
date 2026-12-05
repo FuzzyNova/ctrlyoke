@@ -6750,12 +6750,13 @@ export const PREPARE_NEW_RUN_EXECUTING_ERROR =
  */
 export const FILE_WORKFLOW_TEXT = {
   TITLE: "This run's file copy",
-  COPY: (file: string) =>
-    `Changes here apply to this run's copy of ${file}. Changes stay in this run; the file is not changed. Re-run reads the file again.`,
+  /** `readAt` is the already-formatted read time; omit it when the run did not record one. */
+  COPY: (file: string, readAt?: string) =>
+    `Changes here apply to this run's copy of ${file}${readAt ? `, read ${readAt}` : ""}. Changes stay in this run; the file is not changed. Re-run reads the file again.`,
   CHANGED:
-    "The file changed since this run read it. This run keeps its copy; Re-run reads the file again.",
+    "The file has changed since; this run keeps its copy, and the next run of the workflow reads the file again.",
   MISSING:
-    "The file is no longer there. This run keeps its copy; restore the file before Re-run reads it again.",
+    "The file is no longer there; this run keeps its copy, and the next run of the workflow needs the file restored to read it again.",
   CHANGED_MARKER: "File changed",
   MISSING_MARKER: "File missing",
   PARENT_CONTINUED: (file: string) =>

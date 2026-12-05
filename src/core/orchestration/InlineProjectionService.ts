@@ -519,6 +519,7 @@ function fileSourceOf(
   return {
     sourcePath: body.snapshot.sourcePath,
     sourceHash: body.snapshot.sourceHash,
+    loadedAt: body.snapshot.loadedAt,
     checkouts: snapshotCheckoutsOf(root),
   };
 }
@@ -1869,12 +1870,12 @@ export class InlineProjectionService {
   ): Promise<
     Map<
       InlineProjectionFrame,
-      Pick<InlineProjectionViewFrame, "sourcePath" | "sourceState">
+      Pick<InlineProjectionViewFrame, "sourcePath" | "loadedAt" | "sourceState">
     >
   > {
     const fields = new Map<
       InlineProjectionFrame,
-      Pick<InlineProjectionViewFrame, "sourcePath" | "sourceState">
+      Pick<InlineProjectionViewFrame, "sourcePath" | "loadedAt" | "sourceState">
     >();
     await Promise.all(
       stack.map(async (frame) => {
@@ -1883,6 +1884,7 @@ export class InlineProjectionService {
         try {
           fields.set(frame, {
             sourcePath: source.sourcePath,
+            loadedAt: source.loadedAt,
             sourceState: await this.sourceCheck.check(source, {
               sourceCheckoutRoot: this.port.workspaceRoot?.(),
               ...source.checkouts,

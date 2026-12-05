@@ -807,6 +807,11 @@ suite("Joined child run-mode frames (dashboard host)", () => {
     assert.strictEqual(view.frames[0].mode, INLINE_FRAME_MODES.RUN);
     assert.strictEqual(view.readOnly, undefined, "the frame is editable");
     assert.strictEqual(view.frames[0].fileChild, true);
+    assert.strictEqual(
+      typeof view.frames[0].loadedAt,
+      "number",
+      "a file frame carries when its copy was read"
+    );
     assert.strictEqual(orchestrator.showsJoinedChildRun(CLIENT), true);
 
     const fileBefore = await fs.readFile(

@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { InlineProjectionBanners } from "@components/layout/InlineProjectionBanners";
+import { formatTimestamp } from "@utils/time";
 import { useUiStore } from "@store/uiStore";
 import {
   FILE_WORKFLOW_TEXT,
@@ -131,6 +132,35 @@ describe("InlineProjectionBanners", () => {
     ).toBeInTheDocument();
     expect(screen.queryByText(FILE_WORKFLOW_TEXT.CHANGED)).toBeNull();
     expect(screen.queryByText(FILE_WORKFLOW_TEXT.MISSING)).toBeNull();
+  });
+
+  it("says when the copy was read, and omits the clause without a read time", () => {
+    const loadedAt = Date.UTC(2026, 0, 2, 3, 4, 5);
+    const readAt = formatTimestamp(loadedAt);
+    for (const withTime of [true, false]) {
+      openFrameOnRun(INLINE_FRAME_MODES.DEFINITION);
+      useUiStore.setState({
+        inlineProjectionReadOnly: null,
+        inlineFrames: [
+          {
+            ...useUiStore.getState().inlineFrames[0],
+            fileChild: true,
+            sourcePath: "child.yaml",
+            ...(withTime ? { loadedAt } : {}),
+            sourceState: RESOLVED_WORKFLOW_SOURCE_STATES.CHANGED,
+          },
+        ],
+      });
+      const view = render(<InlineProjectionBanners />);
+      const expected = withTime
+        ? FILE_WORKFLOW_TEXT.COPY("child.yaml", readAt)
+        : FILE_WORKFLOW_TEXT.COPY("child.yaml");
+      expect(screen.getByText(expected)).toBeInTheDocument();
+      expect(expected.includes(`, read ${readAt}`)).toBe(withTime);
+      expect(expected).not.toContain("undefined");
+      expect(screen.getByText(FILE_WORKFLOW_TEXT.CHANGED)).toBeInTheDocument();
+      view.unmount();
+    }
   });
 
   it("renders nothing outside a projection, whatever state is left over", () => {
