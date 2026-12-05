@@ -29,6 +29,7 @@ import { useWorkflowStore } from "@store/workflowStore";
 import { useHarnessCapabilityStore } from "@store/harnessCapabilityStore";
 import { useExecutionPreviewStore } from "@store/executionPreviewStore";
 import { useEditorStore } from "@store/editorStore";
+import { useWorkspaceViewerStore } from "@store/workspaceViewerStore";
 import { EXECUTION_STATES, FINAL_STEP_PHASES } from "@/types/messages";
 import {
   PREVIEW_SCOPES,
@@ -213,6 +214,27 @@ describe("dashboard mount smoke", () => {
     seedDisplayedRun();
 
     mountDashboard("mobile mount");
+  });
+
+  it("mounts the mobile layout with the workspace viewer open over the bottom bar", () => {
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+      matches: query.includes("max-width"),
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    })) as typeof window.matchMedia;
+    seedDisplayedRun();
+    useWorkspaceViewerStore.setState({ isOpen: true });
+
+    try {
+      mountDashboard("mobile workspace viewer mount");
+    } finally {
+      useWorkspaceViewerStore.getState().reset();
+    }
   });
 
   it("mounts with the settings drawer and editor open", () => {

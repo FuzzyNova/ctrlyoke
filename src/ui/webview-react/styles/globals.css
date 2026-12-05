@@ -517,8 +517,9 @@
   --z-index-modal-backdrop: 200;
   --z-index-modal: 210;
   --z-index-modal-prominent: 220;
-  --z-index-workspace-viewer: 300;
-  /* Modals opened from inside the workspace viewer must sit above it. */
+  /* `Modal elevated`: modals opened from inside the workspace viewer. The
+     viewer now sits at the drawer layer, below every modal, so this tier only
+     keeps them above ordinary modals they might be opened alongside. */
   --z-index-viewer-modal-backdrop: 310;
   --z-index-viewer-modal: 320;
   --z-index-popover: 9999;

@@ -235,6 +235,8 @@ interface WorkspaceViewerActions {
   // Modal control
   open(): void;
   close(): void;
+  /** Open when closed, close when open — the header's Explore button. */
+  toggle(): void;
   reset(): void;
   setActiveTab(tab: "explorer" | "sourceControl" | "search"): void;
 
@@ -440,6 +442,11 @@ export const useWorkspaceViewerStore = create<
 
       open() {
         set({ isOpen: true });
+      },
+
+      toggle() {
+        if (get().isOpen) get().close();
+        else get().open();
       },
 
       // The modal stays mounted while hidden, so a reopened viewer should show

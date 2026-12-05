@@ -14,7 +14,7 @@ serves.
 ## Opening the viewer
 
 - Select **Explore files and changes** (the files icon) at the right of the
-  dashboard header.
+  dashboard header, or in its **⋮ More actions** menu on a narrow screen.
 - Select a file, folder, line or symbol reference anywhere in the output or in
   a prompt. The viewer opens at that file or folder, scrolled to the line.
 - Select a `~git` reference, such as uncommitted changes or a commit, to open
@@ -24,7 +24,13 @@ serves.
 - Select **View Diff** on a finished [worktree](/workflows/worktrees) run's
   summary to see the branch against its base commit.
 
-Close it with the **×** at the top right. The viewer keeps its state while
+The viewer opens below the dashboard header, so the header still shows which
+workflow you're on. Like Search History and Global Settings it covers the rest
+of the dashboard, and only one of the three is open at a time: opening one
+closes the other.
+
+Close it with the **×** at the top right, or select **Explore files and
+changes** again. The viewer keeps its state while
 closed: when you reopen it, the same file is open at the same scroll position,
 with its undo history and any unsaved edits intact.
 

@@ -128,7 +128,7 @@ export function GlobalSettingsDrawer() {
     : selectedScope;
   const [shouldRender, setShouldRender] = useState(globalSettingsOpen);
   // Drives the slide transform separately from `globalSettingsOpen` so a fresh
-  // mount first paints off-screen (translate-y-full) and only then slides in.
+  // mount first paints off-screen (-translate-y-full, above its slot) and only then slides in.
   const [isSlidIn, setIsSlidIn] = useState(false);
   const visibleTabs = ALL_TABS.filter(
     (t: SettingsTab) => !t.devOnly || dev?.enabled
@@ -207,7 +207,7 @@ export function GlobalSettingsDrawer() {
       setShouldRender(true);
       return;
     }
-    // The drawer is now mounted at translate-y-full. Wait two frames so that
+    // The drawer is now mounted at -translate-y-full. Wait two frames so that
     // off-screen position is actually painted before flipping to translate-y-0;
     // otherwise the browser coalesces both styles and the drawer pops in.
     let innerFrame = 0;
@@ -365,7 +365,7 @@ export function GlobalSettingsDrawer() {
       ref={mergedDrawerRef}
       className={`absolute inset-0 flex flex-col z-drawer bg-panel-bg border-t border-panel-border
         transition-transform duration-200 ease-out
-        ${isSlidIn ? "translate-y-0" : "translate-y-full pointer-events-none"}`}
+        ${isSlidIn ? "translate-y-0" : "-translate-y-full pointer-events-none"}`}
       aria-hidden={!globalSettingsOpen}
       onTransitionEnd={(event) => {
         if (

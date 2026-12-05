@@ -78,7 +78,8 @@ export const Header: React.FC = () => {
   const btnSize = isMobile
     ? HEADER_BUTTON_SIZES.touch
     : HEADER_BUTTON_SIZES.default;
-  const openWorkspaceViewer = useWorkspaceViewerStore((s) => s.open);
+  const workspaceViewerOpen = useWorkspaceViewerStore((s) => s.isOpen);
+  const toggleWorkspaceViewer = useWorkspaceViewerStore((s) => s.toggle);
   const { fileName, executionState } = useWorkflowStore();
   const {
     displayedViewAddress,
@@ -363,10 +364,17 @@ export const Header: React.FC = () => {
                 <>
                   <div className="cy-button-group-divider" />
                   <button
-                    className={`control-button flex h-full self-stretch items-center justify-center ${btnSize.iconButton} rounded-none border-0 transition-colors bg-btn-secondary-bg text-btn-secondary-fg hover:bg-btn-secondary-hover`}
-                    onClick={openWorkspaceViewer}
+                    className={`control-button flex h-full self-stretch items-center justify-center ${btnSize.iconButton} rounded-none border-0 transition-colors ${
+                      workspaceViewerOpen ? "cy-contrast-active " : ""
+                    }${
+                      workspaceViewerOpen
+                        ? "bg-btn-bg text-btn-fg hover:bg-btn-hover"
+                        : "bg-btn-secondary-bg text-btn-secondary-fg hover:bg-btn-secondary-hover"
+                    }`}
+                    onClick={toggleWorkspaceViewer}
                     title="Explore files and changes"
                     aria-label="Explore files and changes"
+                    aria-pressed={workspaceViewerOpen}
                   >
                     <Icon name="files" className={`${btnSize.icon}`} />
                   </button>

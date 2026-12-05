@@ -92,7 +92,7 @@ export const HeaderOverflowMenu: React.FC<HeaderOverflowMenuProps> = ({
   const toggleHistorySearch = useUiStore((s) => s.toggleHistorySearch);
   const toggleGlobalSettings = useUiStore((s) => s.toggleGlobalSettings);
   const workspaceViewerOpen = useWorkspaceViewerStore((s) => s.isOpen);
-  const openWorkspaceViewer = useWorkspaceViewerStore((s) => s.open);
+  const toggleWorkspaceViewer = useWorkspaceViewerStore((s) => s.toggle);
 
   const close = useCallback(() => setIsOpen(false), []);
   useClickOutside([triggerRef, popupRef], isOpen, close);
@@ -212,7 +212,7 @@ export const HeaderOverflowMenu: React.FC<HeaderOverflowMenuProps> = ({
             icon="files"
             label="Explore files and changes"
             active={workspaceViewerOpen}
-            onClick={runAndClose(openWorkspaceViewer)}
+            onClick={runAndClose(toggleWorkspaceViewer)}
           />
         )}
         <MenuRow

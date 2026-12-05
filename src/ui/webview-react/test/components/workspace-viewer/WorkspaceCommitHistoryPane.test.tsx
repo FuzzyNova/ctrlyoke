@@ -506,7 +506,7 @@ describe("WorkspaceCommitHistoryPane", () => {
     );
 
     // Regression guard: the confirm dialog must use the elevated z-layer so it
-    // is not hidden behind the full-screen workspace viewer (z-workspace-viewer).
+    // stays above ordinary modals (the viewer-modal layer).
     expect(document.querySelector(".z-viewer-modal")).not.toBeNull();
   });
 

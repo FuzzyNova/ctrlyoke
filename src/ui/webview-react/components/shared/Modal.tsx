@@ -27,9 +27,9 @@ interface ModalProps {
   /** Ref for the existing scrollable body element. */
   bodyRef?: React.Ref<HTMLDivElement>;
   /**
-   * When true, render above the full-screen workspace viewer overlay
-   * (z-workspace-viewer). Required for modals opened from inside the viewer,
-   * otherwise the default modal layer renders behind it and stays invisible.
+   * When true, render on the viewer-modal layer, above ordinary modals. Used
+   * by modals opened from inside the workspace viewer; the viewer itself now
+   * sits at the drawer layer, so the default layer would also cover it.
    */
   elevated?: boolean;
   /** Restore focus to the control that opened the modal when it closes. */

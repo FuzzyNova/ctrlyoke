@@ -1,9 +1,6 @@
 import React, { useCallback, useState, useEffect, useRef } from "react";
-import { createPortal } from "react-dom";
 import { useWorkspaceViewerStore } from "@store/workspaceViewerStore";
 import { useSettingsStore } from "@store/settingsStore";
-import { useIsMobile } from "@hooks/useMediaQuery";
-import { useIosVisualViewportRootStyle } from "@hooks/useIosVisualViewportRootStyle";
 import { WorkspaceViewerHeader } from "./WorkspaceViewerHeader";
 import { WorkspaceExplorerPane } from "./WorkspaceExplorerPane";
 import { WorkspaceSourceControlPane } from "./WorkspaceSourceControlPane";
@@ -13,18 +10,23 @@ import { WORKSPACE_VIEWER_TABS } from "@root/types/DashboardConstants";
 
 const EXIT_DURATION_MS = 220;
 
+/**
+ * The workspace viewer: Explorer, Source Control and Search over the
+ * workspace, in the hosted browser dashboard only.
+ *
+ * It opens like Global Settings and History Search: inside App's layout,
+ * below the dashboard header (which keeps showing the workflow the viewer
+ * belongs to) and over the content and the narrow layout's bottom bar. App
+ * places it; `useExclusiveAppViews` keeps it and those two drawers from being
+ * open together. Living inside App's root also means App's iOS keyboard
+ * pinning and safe-area spacer already cover it.
+ */
 export const WorkspaceViewerModal: React.FC = () => {
   const isOpen = useWorkspaceViewerStore((s) => s.isOpen);
   const activeTab = useWorkspaceViewerStore((s) => s.activeTab);
   const close = useWorkspaceViewerStore((s) => s.close);
   const setActiveTab = useWorkspaceViewerStore((s) => s.setActiveTab);
   const workspacePath = useSettingsStore((s) => s.globalSettings.workspaceRoot);
-  const isMobile = useIsMobile();
-  // This modal is portaled to document.body as its own `fixed inset-0` tree,
-  // outside App's root div — App's own use of this hook only pins App's root,
-  // so the mobile-keyboard treatment must be reproduced locally here too (see
-  // useIosVisualViewportRootStyle's doc comment).
-  const iosVisualViewportRootStyle = useIosVisualViewportRootStyle(isMobile);
 
   // Once opened, the modal stays mounted (hidden via CSS) rather than
   // unmounting on close. This keeps WorkspaceExplorerPane / WorkspaceFileEditor
@@ -71,9 +73,9 @@ export const WorkspaceViewerModal: React.FC = () => {
 
   if (!everOpened) return null;
 
-  return createPortal(
+  return (
     <div
-      className={`fixed inset-0 z-workspace-viewer flex flex-col bg-sidebar-bg ${
+      className={`absolute inset-0 z-drawer flex flex-col bg-sidebar-bg ${
         closing
           ? "animate-modal-exit"
           : isOpen
@@ -82,7 +84,6 @@ export const WorkspaceViewerModal: React.FC = () => {
       }`}
       aria-hidden={!isOpen}
       onAnimationEnd={handleAnimationEnd}
-      style={iosVisualViewportRootStyle}
     >
       <WorkspaceViewerHeader
         activeTab={activeTab}
@@ -106,13 +107,6 @@ export const WorkspaceViewerModal: React.FC = () => {
           <WorkspaceLanguageReferencesPanel />
         )}
       </div>
-
-      {/* fixed inset-0 escapes the App root's flex layout (and its trailing
-          .safe-area-spacer), so reproduce it here — otherwise bottom-anchored
-          content in the active pane can sit under the home indicator. No-op
-          (0px) on desktop/non-notch devices via env(safe-area-inset-bottom). */}
-      <div className="safe-area-spacer" aria-hidden="true" />
-    </div>,
-    document.body
+    </div>
   );
 };

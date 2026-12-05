@@ -16,6 +16,7 @@ import { useReadLastResponseKeyHandler } from "@hooks/useReadLastResponseKeyHand
 import { useTerminalScreenReaderModeSync } from "@hooks/useTerminalScreenReaderModeSync";
 import { useRunViewLoadWatchdog } from "@hooks/useRunViewLoadWatchdog";
 import { useDuplicateWorkflowWatchdog } from "@hooks/useDuplicateWorkflowWatchdog";
+import { useExclusiveAppViews } from "@hooks/useExclusiveAppViews";
 import {
   useVsCodeApi,
   isStandalone,
@@ -99,6 +100,23 @@ import { isIosDevice } from "@utils/platform";
 const MOBILE_ROOT_POSITION_CLASS = isIosDevice()
   ? "fixed inset-0"
   : "h-dvh relative";
+
+/**
+ * The app views: Global Settings, History Search and the workspace viewer
+ * (browser dashboard only). Each opens below the header, over the content —
+ * and over the narrow layout's bottom bar, since workflow controls have no
+ * business being tapped from inside them. `useExclusiveAppViews` keeps at
+ * most one open.
+ */
+function AppViews() {
+  return (
+    <>
+      <GlobalSettingsDrawer />
+      <HistorySearchDrawer />
+      <WorkspaceViewerModal />
+    </>
+  );
+}
 
 function App() {
   const vscode = useVsCodeApi();
@@ -423,6 +441,7 @@ function App() {
   // suppresses every server-initiated view update until it is retired.
   useRunViewLoadWatchdog();
   useDuplicateWorkflowWatchdog();
+  useExclusiveAppViews();
 
   // Sample the panel's memory into the session log (see memorySampler).
   useEffect(() => startPanelMemorySampler(), []);
@@ -588,246 +607,254 @@ function App() {
         <Header />
         <HarnessPreflightPanel />
 
-        {/* Main area — relative container for absolute overlays */}
-        <main className="flex-1 relative overflow-hidden flex flex-col">
-          {allMobileCenterCollapsed ? (
-            /* Both collapsed: plain flex stack of the two collapsed bars */
-            <div className="flex flex-col flex-1 relative bg-editor-bg">
-              {(() => {
-                const logoUrl =
-                  document.body.getAttribute("data-logo-uri") || "";
-                return (
-                  <div
-                    className="background-logo"
-                    style={{
-                      WebkitMaskImage: logoUrl ? `url('${logoUrl}')` : "none",
-                      maskImage: logoUrl ? `url('${logoUrl}')` : "none",
-                    }}
-                    aria-hidden="true"
-                  />
-                );
-              })()}
-              <div className="relative flex flex-col flex-1">
-                <div className="flex-none">
-                  <OutputSection />
-                </div>
-                <div className="flex-none">
-                  <EditorSection />
+        {/* Content + bottom bar, the area the app views (Settings, Search,
+            workspace viewer) open over: below the header, covering both.
+            overflow-hidden is load-bearing: a closed drawer parks itself one
+            full height above this area, which would paint over the header. */}
+        <div className="flex-1 relative flex flex-col min-h-0 overflow-hidden">
+          {/* Main area — relative container for absolute overlays */}
+          <main className="flex-1 relative overflow-hidden flex flex-col">
+            {allMobileCenterCollapsed ? (
+              /* Both collapsed: plain flex stack of the two collapsed bars */
+              <div className="flex flex-col flex-1 relative bg-editor-bg">
+                {(() => {
+                  const logoUrl =
+                    document.body.getAttribute("data-logo-uri") || "";
+                  return (
+                    <div
+                      className="background-logo"
+                      style={{
+                        WebkitMaskImage: logoUrl ? `url('${logoUrl}')` : "none",
+                        maskImage: logoUrl ? `url('${logoUrl}')` : "none",
+                      }}
+                      aria-hidden="true"
+                    />
+                  );
+                })()}
+                <div className="relative flex flex-col flex-1">
+                  <div className="flex-none">
+                    <OutputSection />
+                  </div>
+                  <div className="flex-none">
+                    <EditorSection />
+                  </div>
                 </div>
               </div>
-            </div>
-          ) : (
-            /* At least one center panel open: vertical resizable Group */
-            <Group
-              groupRef={mobile.mobileCenterGroupRef}
-              orientation="vertical"
-              className="flex-1"
-              id="ctrlyoke-mobile-layout"
-            >
-              <Panel
-                panelRef={mobile.mobileOutputRef}
-                defaultSize={mobile.mobileMountDefaults.current.output}
-                collapsible
-                collapsedSize={PANEL_COLLAPSED_SIZE_DEFAULT}
-                minSize={PANEL_MIN_SIZE_CENTER}
-                id={CENTER_PANEL_IDS.mobile.output}
-                onResize={() => {
-                  if (!mobile.mobileInitializedRef.current || !uiLayoutReady) {
-                    return;
-                  }
-                  const isCollapsed =
-                    mobile.mobileOutputRef.current?.isCollapsed() ?? false;
-                  const isEditorCollapsed =
-                    mobile.mobileEditorRef.current?.isCollapsed() ??
-                    editorCollapsed;
-                  if (!isCollapsed && !isEditorCollapsed) {
-                    const sizePct =
-                      mobile.mobileOutputRef.current?.getSize().asPercentage;
-                    if (sizePct != null) {
-                      mobile.lastMobileSizes.current.output = sizePct;
-                      useUiStore
-                        .getState()
-                        .setLastMobileSizes({ output: sizePct });
-                    }
-                  }
-                  if (isCollapsed !== outputCollapsed) {
-                    setOutputCollapsed(isCollapsed);
-                  }
-                }}
+            ) : (
+              /* At least one center panel open: vertical resizable Group */
+              <Group
+                groupRef={mobile.mobileCenterGroupRef}
+                orientation="vertical"
+                className="flex-1"
+                id="ctrlyoke-mobile-layout"
               >
-                {/* Flex row so the sidebar PUSHES the output right rather than
+                <Panel
+                  panelRef={mobile.mobileOutputRef}
+                  defaultSize={mobile.mobileMountDefaults.current.output}
+                  collapsible
+                  collapsedSize={PANEL_COLLAPSED_SIZE_DEFAULT}
+                  minSize={PANEL_MIN_SIZE_CENTER}
+                  id={CENTER_PANEL_IDS.mobile.output}
+                  onResize={() => {
+                    if (
+                      !mobile.mobileInitializedRef.current ||
+                      !uiLayoutReady
+                    ) {
+                      return;
+                    }
+                    const isCollapsed =
+                      mobile.mobileOutputRef.current?.isCollapsed() ?? false;
+                    const isEditorCollapsed =
+                      mobile.mobileEditorRef.current?.isCollapsed() ??
+                      editorCollapsed;
+                    if (!isCollapsed && !isEditorCollapsed) {
+                      const sizePct =
+                        mobile.mobileOutputRef.current?.getSize().asPercentage;
+                      if (sizePct != null) {
+                        mobile.lastMobileSizes.current.output = sizePct;
+                        useUiStore
+                          .getState()
+                          .setLastMobileSizes({ output: sizePct });
+                      }
+                    }
+                    if (isCollapsed !== outputCollapsed) {
+                      setOutputCollapsed(isCollapsed);
+                    }
+                  }}
+                >
+                  {/* Flex row so the sidebar PUSHES the output right rather than
                     overlaying it. Fullwidth overlay is absolute inside the
                     output area — scoped to the output panel, never the editor. */}
-                <div className="flex h-full overflow-hidden">
-                  {/* Sidebar chip rail — width-animated flex sibling so the output
+                  <div className="flex h-full overflow-hidden">
+                    {/* Sidebar chip rail — width-animated flex sibling so the output
                       panel is pushed/pulled by the layout, not a transform. */}
-                  {(sidebarShouldShow || sidebarChipClosing) && (
-                    <div
-                      className={`shrink-0 h-full border-r border-panel-border bg-sidebar-bg overflow-hidden ${sidebarChipClosing ? "animate-slide-out-sidebar" : "animate-slide-in-sidebar"}`}
-                      onAnimationEnd={
-                        sidebarChipClosing
-                          ? (event) => {
-                              if (event.currentTarget !== event.target) {
-                                return;
-                              }
-                              setSidebarChipClosing(false);
-                              sidebarAfterClose.current?.();
-                              sidebarAfterClose.current = null;
-                            }
-                          : undefined
-                      }
-                    >
-                      <div className="w-[32px] h-full">
-                        <StepChipRail onExpand={handleSidebarExpand} />
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Output area: takes remaining space; fullwidth overlay is
-                      absolute here so it cannot bleed into the editor panel */}
-                  <div className="relative flex-1 min-w-0 h-full">
-                    <OutputSection />
-
-                    {/* Fullwidth steps — covers the output area only */}
-                    {((mobileStepsOpen &&
-                      mobileStepsMode === MOBILE_STEPS_MODES.FULLWIDTH) ||
-                      promptsOverlayClosing) && (
+                    {(sidebarShouldShow || sidebarChipClosing) && (
                       <div
-                        className={`absolute inset-0 z-header bg-editor-bg flex flex-col ${promptsOverlayClosing ? "animate-slide-out-left" : "animate-slide-in-left"}`}
+                        className={`shrink-0 h-full border-r border-panel-border bg-sidebar-bg overflow-hidden ${sidebarChipClosing ? "animate-slide-out-sidebar" : "animate-slide-in-sidebar"}`}
                         onAnimationEnd={
-                          promptsOverlayClosing
+                          sidebarChipClosing
                             ? (event) => {
                                 if (event.currentTarget !== event.target) {
                                   return;
                                 }
-                                setPromptsOverlayClosing(false);
-                                promptsAfterClose.current?.();
-                                promptsAfterClose.current = null;
+                                setSidebarChipClosing(false);
+                                sidebarAfterClose.current?.();
+                                sidebarAfterClose.current = null;
                               }
                             : undefined
                         }
                       >
-                        <nav className="h-full" aria-label="Workflow steps">
-                          <WorkflowStepsPanel
-                            onRequestSidebar={handlePromptsRequestSidebar}
-                            onRequestClose={handlePromptsRequestClose}
-                          />
-                        </nav>
+                        <div className="w-[32px] h-full">
+                          <StepChipRail onExpand={handleSidebarExpand} />
+                        </div>
                       </div>
                     )}
+
+                    {/* Output area: takes remaining space; fullwidth overlay is
+                      absolute here so it cannot bleed into the editor panel */}
+                    <div className="relative flex-1 min-w-0 h-full">
+                      <OutputSection />
+
+                      {/* Fullwidth steps — covers the output area only */}
+                      {((mobileStepsOpen &&
+                        mobileStepsMode === MOBILE_STEPS_MODES.FULLWIDTH) ||
+                        promptsOverlayClosing) && (
+                        <div
+                          className={`absolute inset-0 z-header bg-editor-bg flex flex-col ${promptsOverlayClosing ? "animate-slide-out-left" : "animate-slide-in-left"}`}
+                          onAnimationEnd={
+                            promptsOverlayClosing
+                              ? (event) => {
+                                  if (event.currentTarget !== event.target) {
+                                    return;
+                                  }
+                                  setPromptsOverlayClosing(false);
+                                  promptsAfterClose.current?.();
+                                  promptsAfterClose.current = null;
+                                }
+                              : undefined
+                          }
+                        >
+                          <nav className="h-full" aria-label="Workflow steps">
+                            <WorkflowStepsPanel
+                              onRequestSidebar={handlePromptsRequestSidebar}
+                              onRequestClose={handlePromptsRequestClose}
+                            />
+                          </nav>
+                        </div>
+                      )}
+                    </div>
                   </div>
-                </div>
-              </Panel>
+                </Panel>
 
-              <Separator className={SEPARATOR_HORIZONTAL} />
+                <Separator className={SEPARATOR_HORIZONTAL} />
 
-              <Panel
-                panelRef={mobile.mobileEditorRef}
-                defaultSize={mobile.mobileMountDefaults.current.editor}
-                groupResizeBehavior="preserve-pixel-size"
-                collapsible
-                collapsedSize={PANEL_COLLAPSED_SIZE_DEFAULT}
-                minSize={PANEL_MIN_SIZE_EDITOR}
-                id={CENTER_PANEL_IDS.mobile.editor}
-                onResize={() => {
-                  if (!mobile.mobileInitializedRef.current || !uiLayoutReady) {
-                    return;
-                  }
-                  const isCollapsed =
-                    mobile.mobileEditorRef.current?.isCollapsed() ?? false;
-                  const isOutputCollapsed =
-                    mobile.mobileOutputRef.current?.isCollapsed() ??
-                    outputCollapsed;
-                  if (!isCollapsed && !isOutputCollapsed) {
-                    const sizePx =
-                      mobile.mobileEditorRef.current?.getSize().inPixels;
-                    if (sizePx != null) {
-                      const px = Math.round(sizePx);
-                      const basePx = mobile.lastMobileSizes.current.editor;
-                      const autoExpectedPx =
-                        basePx + editorAutoExpandPxRef.current;
-                      const isExpansionResize =
-                        Date.now() < expansionSettledAtRef.current ||
-                        (editorAutoExpandPxRef.current > 0 &&
-                          Math.abs(px - autoExpectedPx) < 3);
-                      if (!isExpansionResize) {
-                        mobile.lastMobileSizes.current.editor = px;
-                        useUiStore
-                          .getState()
-                          .setLastMobileSizes({ editor: px });
-                        editorAutoExpandPxRef.current = 0;
-                        // The user chose this height: stop holding the panel
-                        // open for the drawer and stop restoring on close.
-                        drawerExpansionRef.current = null;
+                <Panel
+                  panelRef={mobile.mobileEditorRef}
+                  defaultSize={mobile.mobileMountDefaults.current.editor}
+                  groupResizeBehavior="preserve-pixel-size"
+                  collapsible
+                  collapsedSize={PANEL_COLLAPSED_SIZE_DEFAULT}
+                  minSize={PANEL_MIN_SIZE_EDITOR}
+                  id={CENTER_PANEL_IDS.mobile.editor}
+                  onResize={() => {
+                    if (
+                      !mobile.mobileInitializedRef.current ||
+                      !uiLayoutReady
+                    ) {
+                      return;
+                    }
+                    const isCollapsed =
+                      mobile.mobileEditorRef.current?.isCollapsed() ?? false;
+                    const isOutputCollapsed =
+                      mobile.mobileOutputRef.current?.isCollapsed() ??
+                      outputCollapsed;
+                    if (!isCollapsed && !isOutputCollapsed) {
+                      const sizePx =
+                        mobile.mobileEditorRef.current?.getSize().inPixels;
+                      if (sizePx != null) {
+                        const px = Math.round(sizePx);
+                        const basePx = mobile.lastMobileSizes.current.editor;
+                        const autoExpectedPx =
+                          basePx + editorAutoExpandPxRef.current;
+                        const isExpansionResize =
+                          Date.now() < expansionSettledAtRef.current ||
+                          (editorAutoExpandPxRef.current > 0 &&
+                            Math.abs(px - autoExpectedPx) < 3);
+                        if (!isExpansionResize) {
+                          mobile.lastMobileSizes.current.editor = px;
+                          useUiStore
+                            .getState()
+                            .setLastMobileSizes({ editor: px });
+                          editorAutoExpandPxRef.current = 0;
+                          // The user chose this height: stop holding the panel
+                          // open for the drawer and stop restoring on close.
+                          drawerExpansionRef.current = null;
+                        }
                       }
                     }
-                  }
-                  if (isCollapsed !== editorCollapsed) {
-                    setEditorCollapsed(isCollapsed);
-                  }
-                }}
-              >
-                <EditorSection />
-              </Panel>
-            </Group>
-          )}
+                    if (isCollapsed !== editorCollapsed) {
+                      setEditorCollapsed(isCollapsed);
+                    }
+                  }}
+                >
+                  <EditorSection />
+                </Panel>
+              </Group>
+            )}
 
-          {/* Settings overlay drawer */}
-          {(mobileWorkflowPropsOpen || settingsOverlayClosing) && (
-            <>
-              {/* Backdrop — tap outside closes (hidden while closing) */}
-              {!settingsOverlayClosing && (
-                <button
-                  type="button"
-                  className="absolute inset-0 z-overlay appearance-none border-0 bg-transparent p-0"
-                  aria-label="Close settings"
-                  onClick={handleSettingsRequestClose}
-                />
-              )}
-              <div
-                className={`absolute inset-0 z-drawer bg-editor-bg flex flex-col ${settingsOverlayClosing ? "animate-slide-out-right" : "animate-slide-in-right"}`}
-                onAnimationEnd={
-                  settingsOverlayClosing
-                    ? (event) => {
-                        if (event.currentTarget !== event.target) {
-                          return;
+            {/* Settings overlay drawer */}
+            {(mobileWorkflowPropsOpen || settingsOverlayClosing) && (
+              <>
+                {/* Backdrop — tap outside closes (hidden while closing) */}
+                {!settingsOverlayClosing && (
+                  <button
+                    type="button"
+                    className="absolute inset-0 z-overlay appearance-none border-0 bg-transparent p-0"
+                    aria-label="Close settings"
+                    onClick={handleSettingsRequestClose}
+                  />
+                )}
+                <div
+                  className={`absolute inset-0 z-drawer bg-editor-bg flex flex-col ${settingsOverlayClosing ? "animate-slide-out-right" : "animate-slide-in-right"}`}
+                  onAnimationEnd={
+                    settingsOverlayClosing
+                      ? (event) => {
+                          if (event.currentTarget !== event.target) {
+                            return;
+                          }
+                          setSettingsOverlayClosing(false);
+                          settingsAfterClose.current?.();
+                          settingsAfterClose.current = null;
                         }
-                        setSettingsOverlayClosing(false);
-                        settingsAfterClose.current?.();
-                        settingsAfterClose.current = null;
-                      }
-                    : undefined
-                }
-              >
-                <WorkflowPropertiesPanel
-                  onRequestClose={handleSettingsRequestClose}
-                />
-              </div>
-            </>
-          )}
+                      : undefined
+                  }
+                >
+                  <WorkflowPropertiesPanel
+                    onRequestClose={handleSettingsRequestClose}
+                  />
+                </div>
+              </>
+            )}
 
-          {/* Global drawers - scoped below the header inside the main content area */}
-          <GlobalSettingsDrawer />
-          <HistorySearchDrawer />
-
-          {/* Workflow switch overlay — covers panels (not the header) while an
+            {/* Workflow switch overlay — covers panels (not the header) while an
               addressed cross-lineage switch is loading its snapshot */}
-          <WorkflowSwitchOverlay />
-        </main>
+            <WorkflowSwitchOverlay />
+          </main>
 
-        {/* Bottom bar — Steps pull, Run / Pause / Stop, Workflow Properties pull.
+          {/* Bottom bar — Steps pull, Run / Pause / Stop, Workflow Properties pull.
             Outside <main>, so the steps and properties overlays leave it in
             view and its pulls close them again. */}
-        <MobileFooterNav
-          onToggleMobileSteps={handleToggleMobileSteps}
-          onToggleMobileWorkflowProps={handleToggleMobileWorkflowProps}
-        />
+          <MobileFooterNav
+            onToggleMobileSteps={handleToggleMobileSteps}
+            onToggleMobileWorkflowProps={handleToggleMobileWorkflowProps}
+          />
+
+          <AppViews />
+        </div>
 
         {/* Startup overlay — covers full layout (header + content) until STARTUP_COMPLETE arrives */}
         <StartupOverlay />
 
-        {/* Workspace viewer — fixed fullscreen overlay, standalone mode only */}
-        <WorkspaceViewerModal />
         <WorkspaceRenameConfirmationModal />
 
         {/* Content preview modal — git diff / prior-context XML */}
@@ -1077,9 +1104,7 @@ function App() {
           </Panel>
         </Group>
 
-        {/* Global drawers - scoped below the header inside the main content area */}
-        <GlobalSettingsDrawer />
-        <HistorySearchDrawer />
+        <AppViews />
 
         {/* Workflow switch overlay — covers panels (not the header) while an
             addressed cross-lineage switch is loading its snapshot */}
@@ -1089,8 +1114,6 @@ function App() {
       {/* Startup overlay — covers full layout (header + content) until STARTUP_COMPLETE arrives */}
       <StartupOverlay />
 
-      {/* Workspace viewer — fixed fullscreen overlay, standalone mode only */}
-      <WorkspaceViewerModal />
       <WorkspaceRenameConfirmationModal />
 
       {/* Content preview modal — git diff / prior-context XML */}
