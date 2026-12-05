@@ -2045,19 +2045,46 @@ _roots`, `as PromptFile & { _runtime?: unknown }`, `root as WorkingFile`,
       one only if it is missing.
     - `McpServer.resolveMutationRun` is now a pass-through to `resolveSelectedRun`.
 
+- **Round 31 (reviewed 2026-12-04): the audit's tests; the banner gap is still open.** All
+  three commits are tests plus one inlining; each step left a clean tree (no `committed`
+  preset could be attached, see round 31 orchestration).
+  - 31-banner (antigravity `claude-sonnet-5-5-high`) failed with no output: antigravity's
+    third-party 5-hour quota was spent. Nathan's follow-up step ("see `$previous` … continue")
+    resolved `$previous` to the last step that _produced output_, audit C, so it did audit C's
+    CLI/MCP/bundle items instead (`8c7995e16`). The banner (`loadedAt`) was never touched and
+    is re-queued in round 32.
+  - `4d3d2f94f` (31-core-tests, claude `sonnet`): a width-held file member runs its group
+    preflight copy (integration, §3.2); outside edits of a top-level and a final-step snapshot
+    read `CHANGED_OUTSIDE` and leave a joined child untrusted (§2.7); same `sourcePath` with a
+    different `sourceHash` orphans (§4.3); a started wrapper's copy survives an edited pending
+    sibling (round 29 decision); the recorder refuses on a draft or pending rewind and writes
+    nothing.
+  - `8c7995e16` and `2fda6dca7` (31-cli-tests, antigravity `gemini-4-neon-high`, overlapping):
+    MCP `append/edit/remove/reorder` on a file child, own execution and via `run.child`, land in
+    the root's recorded copy and leave the source file byte-identical (§7.5); `history show
+    --json` (and `--summary`/`--events`) never serialize `resolvedWorkflow`; `continue --child
+    --headless --json` stays in memory (round 24 decision); a continuable bundle round trip
+    keeps a file child's snapshot with a portable `sourcePath` and never bundles the source
+    file (§7.6, in both `RunBundleExporter.test.ts` and `RunBundleChildren.test.ts`, which
+    overlap but are kept); `resolveMutationRun` inlined in `src/mcp-server.ts`.
+  - Review: `npm test` failed two `McpServer` `--tool` CLI cases (not round work). Main's
+    settings format 3 had stamped the developer's `~/.ctrlyoke/settings.json`, and the MCP
+    server never put `Log` in CLI mode, so a dev build printed the resulting WARN on stdout
+    ahead of the tool's JSON (the stdio protocol stream was exposed the same way). Fixed in
+    `463999df8` (`Log.initializeStdioCli` in `bootstrapMcpProcess`, a regression test with an
+    isolated `HOME` that fails without the fix). Extension 10650, ui 5675, packaging green
+    otherwise.
+
 ### Next
 
-Rounds are a forecast and are re-planned every pass. Phases 1–6 and the closing audit are
-done; what remains is the audit's one gap and its missing tests.
+Rounds are a forecast and are re-planned every pass. Phases 1–6, the closing audit and its
+tests are done; only the §6 banner read time remains.
 
-1. **Round 31 (queued 2026-12-04): the audit's gap and tests.**
-   - 31-banner: show `loadedAt` in the file-copy banner (§6), host to webview.
-   - 31-core-tests: the waiting member, snapshot tamper, same-path hash mismatch, started
-     wrapper beside an edited sibling, recorder pending-rewind (if missing).
-   - 31-cli-tests: `continue --child --headless`, `history show --json`, MCP mutations on a
-     file child, bundle round trip of a file child's snapshot; inline `resolveMutationRun`.
-2. **Round 32:** review; if nothing is left, mark the spec complete and move it and
+1. **Round 32 (queued 2026-12-04):** 32-banner: carry `loadedAt` on
+   `InlineProjectionViewFrame` and show it in the file-copy notice (§6, phase 5 note §6).
+2. **Round 33:** review; if nothing is left, mark the spec complete and move it and
    `dev/backlog/SUB_WORKFLOW_CHILD_RUNS_PHASE5_DESIGN.md` to `dev/implemented/`.
+
 
 ### Decisions
 
@@ -2567,3 +2594,8 @@ segment)`, so deleting the newest attempt can't make a later settlement look alr
   message is not in this branch's source, so it comes from the installed ctrlyoke running the
   workflow). Round 31's steps are queued without it, so the round 32 review checks by hand that
   each step committed and left a clean tree.
+- **Orchestration (round 32):** Codex's 5-hour window and antigravity's third-party window are
+  both spent, so the banner step runs on claude `sonnet`, headless, foreground waits. Never
+  queue claude or GPT models on antigravity (Nathan): their quota there is tiny. A follow-up
+  that continues a failed step must name it by number (`$step:N`), not `$previous`, which skips
+  steps that produced no output.
