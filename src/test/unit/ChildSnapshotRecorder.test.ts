@@ -34,7 +34,10 @@ import {
   isChildRunAddress,
   type RunAddress,
 } from "../../types/SubWorkflowTypes";
-import { EXECUTION_STATES } from "../../types/DashboardConstants";
+import {
+  EXECUTION_STATES,
+  WORKTREE_EDIT_KINDS,
+} from "../../types/DashboardConstants";
 import { PromptQueue } from "../../core/PromptQueue";
 import type {
   ResolvedWorkflowSnapshot,
@@ -442,6 +445,44 @@ suite("ChildSnapshotRecorder", () => {
       ),
       /outside ctrlyoke/
     );
+  });
+  test("refuses while the lineage has a draft or pending rewind and writes nothing", async () => {
+    const parent = await createRunParent(root, [wrapper("a")], 0);
+    const address = { workflowKey: parent.workflowKey, runRef: parent.runRef };
+    const repository = new WorkflowLineageRepository();
+    const before = await fs.readFile(parent.runPath, "utf8");
+    const pendingEdits = [
+      { kind: WORKTREE_EDIT_KINDS.DRAFT },
+      {
+        kind: WORKTREE_EDIT_KINDS.REWIND,
+        runRef: parent.runRef,
+        fromStepIndex: 0,
+        baseDefinitionRevision: 1,
+      },
+    ] as const;
+    for (const pendingEdit of pendingEdits) {
+      await repository.updateDescriptor(
+        root,
+        parent.workflowKey,
+        (descriptor) => ({ ...descriptor, pendingEdit })
+      );
+      await assert.rejects(
+        ChildSnapshotRecorder.record(root, address, [
+          {
+            selector: { stepId: parent.wrapperId },
+            workflowRef: "a",
+            snapshot: snapshot("first"),
+          },
+        ]),
+        /draft or pending continuation/,
+        pendingEdit.kind
+      );
+      assert.strictEqual(
+        await fs.readFile(parent.runPath, "utf8"),
+        before,
+        `${pendingEdit.kind} left the run file untouched`
+      );
+    }
   });
   test("racing records use one snapshot", async () => {
     const parent = await createRunParent(root, [wrapper("a")], 0);

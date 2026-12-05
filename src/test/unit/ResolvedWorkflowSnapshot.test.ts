@@ -41,6 +41,7 @@ import {
   CTRLYOKE_FILE_KINDS,
   INLINE_WORKFLOW_FORBIDDEN_KEY_MESSAGES,
   PROMPT_PROPERTIES,
+  PROMPT_TERMINAL_STATUS,
   RUN_DEFINITION_INTEGRITY,
   STEP_TYPES,
 } from "../../types/DashboardConstants";
@@ -545,6 +546,90 @@ suite("ResolvedWorkflowSnapshot", () => {
     });
   });
 
+  suite("anchoring of top-level and final-step snapshots", () => {
+    let root: string;
+    const originalHome = process.env.CTRLYOKE_HOME;
+    setup(() => {
+      root = makeTempDir("ctrlyoke-snapshot-anchor-top-");
+      process.env.CTRLYOKE_HOME = path.join(root, "state-home");
+    });
+    teardown(() => {
+      if (originalHome === undefined) delete process.env.CTRLYOKE_HOME;
+      else process.env.CTRLYOKE_HOME = originalHome;
+      removeTempDir(root);
+    });
+
+    for (const location of ["steps[0]", "finalStep"] as const) {
+      for (const field of ["definition", "sourcePath", "sourceHash"] as const) {
+        test(`an outside edit of ${location}.resolvedWorkflow.${field} reads CHANGED_OUTSIDE`, async () => {
+          const runFilePath = path.join(
+            root,
+            "workspace",
+            ".ctrlyoke",
+            ".runs",
+            "anchor-test-2026-01-01T00-00-00",
+            "run-2026-01-01T00-00-00-000Z",
+            "workflow.ctrlyoke.json"
+          );
+          const wrapper = (id: string) => ({
+            ...fileWrapper(),
+            _runtime: { stepId: id },
+          });
+          const file = {
+            startedAt: 1,
+            definitionRevision: 1,
+            steps: [wrapper("s1")],
+            finalStep: wrapper("final"),
+            _runtime: { currentIndex: 0, executionState: "idle" },
+          };
+          await writeTrustedRunFile(runFilePath, file);
+          assert.strictEqual(
+            (await verifyRunDefinitionFile(runFilePath))?.verdict.status,
+            RUN_DEFINITION_INTEGRITY.TRUSTED
+          );
+          const tampered = structuredClone(file) as any;
+          const target =
+            location === "finalStep" ? tampered.finalStep : tampered.steps[0];
+          if (field === "definition")
+            target.resolvedWorkflow.definition.steps[0].prompt = "tampered";
+          else target.resolvedWorkflow[field] = "/etc/forged";
+          await fs.writeFile(runFilePath, JSON.stringify(tampered));
+          assert.strictEqual(
+            (await verifyRunDefinitionFile(runFilePath))?.verdict.status,
+            RUN_DEFINITION_INTEGRITY.CHANGED_OUTSIDE
+          );
+        });
+      }
+    }
+
+    test("a runtime-only change beside a recorded snapshot stays TRUSTED", async () => {
+      const runFilePath = path.join(
+        root,
+        "workspace",
+        ".ctrlyoke",
+        ".runs",
+        "anchor-test-2026-01-01T00-00-00",
+        "run-2026-01-01T00-00-00-000Z",
+        "workflow.ctrlyoke.json"
+      );
+      const file = {
+        startedAt: 1,
+        definitionRevision: 1,
+        steps: [{ ...fileWrapper(), _runtime: { stepId: "s1" } }],
+        _runtime: { currentIndex: 0, executionState: "idle" },
+      };
+      await writeTrustedRunFile(runFilePath, file);
+      const moved = structuredClone(file) as any;
+      moved.steps[0]._runtime.status = "completed";
+      moved._runtime.currentIndex = 1;
+      await fs.writeFile(runFilePath, JSON.stringify(moved));
+      assert.strictEqual(
+        (await verifyRunDefinitionFile(runFilePath))?.verdict.status,
+        RUN_DEFINITION_INTEGRITY.TRUSTED
+      );
+    });
+  });
+
   suite("carry", () => {
     test("keeps the snapshot across a rename and an onFail edit", () => {
       const previous = fileWrapper();
@@ -871,6 +956,153 @@ suite("ResolvedWorkflowSnapshot", () => {
         undefined,
       ]);
     });
+
+    suite(
+      "a started file wrapper beside an edited pending sibling (round 29)",
+      () => {
+        const startedRuntime = {
+          stepId: "p1",
+          startedAt: 1_000,
+          completedAt: 2_000,
+          terminalStatus: PROMPT_TERMINAL_STATUS.COMPLETED,
+        };
+        const started = (
+          id: string,
+          hash: string,
+          runtime: Record<string, unknown> = { ...startedRuntime, stepId: id }
+        ): SubWorkflowStep =>
+          fileWrapper("same.ctrlyoke.yaml", {
+            name: `started ${id}`,
+            _runtime: runtime,
+            resolvedWorkflow: snapshot({ sourceHash: hash.repeat(64) }),
+          });
+        const pending = (name: string): SubWorkflowStep =>
+          ({
+            prompt: name,
+            _runtime: { stepId: "p9" },
+          }) as unknown as SubWorkflowStep;
+        const outer = (steps: SubWorkflowStep[]): SubWorkflowStep => ({
+          type: STEP_TYPES.WORKFLOW,
+          workflow: { steps },
+          _runtime: { stepId: "p3" },
+        });
+        const stepsOf = (step: SubWorkflowStep): SubWorkflowStep[] => {
+          assert.ok(
+            typeof step.workflow !== "string" && "steps" in step.workflow
+          );
+          return step.workflow.steps as SubWorkflowStep[];
+        };
+
+        test("a client sending the started wrapper back unchanged keeps the recorded object, even beside a same-file duplicate", () => {
+          // Two wrappers of one file make the duplicate guard live: only the
+          // unchanged-body rule can keep either recorded copy.
+          const previous = outer([
+            started("p1", "a"),
+            started("p2", "b"),
+            pending("pending"),
+          ]);
+          const sent = structuredClone(previous);
+          stepsOf(sent)[2] = pending("renamed by the client");
+          const carried = stepsOf(carryResolvedWorkflow(undefined, sent));
+          // Without a previous step nothing is recorded to keep.
+          assert.deepStrictEqual(
+            carried.map((step) => step.resolvedWorkflow),
+            [undefined, undefined, undefined]
+          );
+          const result = stepsOf(carryResolvedWorkflow(previous, sent));
+          const recorded = stepsOf(previous);
+          assert.strictEqual(result[0], recorded[0], "kept verbatim");
+          assert.strictEqual(result[1], recorded[1], "kept verbatim");
+          assert.deepStrictEqual(
+            result.slice(0, 2).map((step) => step._runtime),
+            [
+              { ...startedRuntime, stepId: "p1" },
+              { ...startedRuntime, stepId: "p2" },
+            ]
+          );
+          assert.deepStrictEqual(
+            result.slice(0, 2).map((step) => step.resolvedWorkflow?.sourceHash),
+            ["a".repeat(64), "b".repeat(64)]
+          );
+          assert.strictEqual(
+            (result[2] as unknown as { prompt: string }).prompt,
+            "renamed by the client"
+          );
+        });
+
+        test("a client view without the copy gets it back from the recorded wrapper when the file is unique", () => {
+          const previous = outer([started("p1", "a"), pending("pending")]);
+          const sent = structuredClone(previous);
+          const sentSteps = stepsOf(sent);
+          delete sentSteps[0].resolvedWorkflow;
+          sentSteps[1] = pending("renamed by the client");
+          const result = stepsOf(carryResolvedWorkflow(previous, sent));
+          assert.deepStrictEqual(
+            result[0].resolvedWorkflow,
+            stepsOf(previous)[0].resolvedWorkflow
+          );
+          assert.deepStrictEqual(
+            result[0]._runtime,
+            { ...startedRuntime, stepId: "p1" },
+            "the started runtime is the client's, unchanged"
+          );
+        });
+
+        test("a started wrapper whose runtime moved under a same-file duplicate loses its copy (accepted: the comparison includes _runtime)", () => {
+          const previous = outer([
+            started("p1", "a"),
+            started("p2", "b"),
+            pending("pending"),
+          ]);
+          const sent = structuredClone(previous);
+          const sentSteps = stepsOf(sent);
+          sentSteps[0]._runtime = {
+            ...startedRuntime,
+            stepId: "p1",
+            completedAt: 9_999,
+          };
+          sentSteps[2] = pending("renamed by the client");
+          const result = stepsOf(carryResolvedWorkflow(previous, sent));
+          assert.strictEqual(
+            result[0].resolvedWorkflow,
+            undefined,
+            "differs from the recorded step, and a duplicate file reference is ambiguous"
+          );
+          assert.strictEqual(
+            result[1],
+            stepsOf(previous)[1],
+            "the sibling that did not move keeps its copy"
+          );
+        });
+
+        test("a server-staged edit of the pending sibling keeps the started wrapper's copy and identity", () => {
+          const previous = outer([started("p1", "a"), pending("pending")]);
+          // The edit commit sends the edited level with its own ids only.
+          const identified: AuthoredInlineWorkflowDefinition = {
+            steps: [
+              fileWrapper("same.ctrlyoke.yaml", {
+                name: "started p1",
+                _runtime: { stepId: "p1" },
+              }),
+              pending("renamed by the editor"),
+            ],
+          };
+          const result = stepsOf(
+            replaceEditedInlineWrapper(previous, [], identified, identified)
+          );
+          assert.strictEqual(
+            result[0].resolvedWorkflow?.sourceHash,
+            "a".repeat(64),
+            "the recorded copy survives the sibling's edit"
+          );
+          assert.strictEqual(result[0]._runtime?.stepId, "p1");
+          assert.strictEqual(
+            (result[1] as unknown as { prompt: string }).prompt,
+            "renamed by the editor"
+          );
+        });
+      }
+    );
 
     test("a server edit inside one of two same-file wrappers survives the in-memory carry", () => {
       // commitInlineWrapper builds the edit with carryEditedWorkflow; a live

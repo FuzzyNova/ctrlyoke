@@ -2,6 +2,7 @@ import { buildChildDefinitionSnapshot } from "../../core/ChildDefinitionBuilder"
 import { childAddressOf } from "../../utils/ChildRunIdentity";
 import { captureLog } from "../helpers/logCapture";
 import * as assert from "assert";
+import * as fs from "fs/promises";
 import * as path from "path";
 import { suite, test, setup, teardown } from "mocha";
 import type {
@@ -427,6 +428,110 @@ suite("joined file child transactions", () => {
         /missing|orphan|read.only/
       );
     }
+  });
+
+  test("a launch record naming the snapshot's path with a different hash is orphaned, while the unchanged hash stays trusted", async () => {
+    const sourcePath = path.join(root, "child.ctrlyoke.yaml");
+    const wrapper = fileWrapperStep(
+      "wrapper",
+      [{ stepId: "p1", prompt: "leaf" }],
+      sourcePath
+    );
+    const parent = await createRunParent(root, [wrapper], 0);
+    const file = await readWorkingFile(parent.runPath);
+    const actual = file.steps![0];
+    assert.ok(actual.type === "workflow" && actual.resolvedWorkflow);
+    const child = [
+      { segment: childSegmentOfInlineSegment(parent.wrapperId), attempt: 1 },
+    ];
+    const address: ChildRunAddress = childAddressOf(parent, child);
+    await writeJoinedChildRunFixture({
+      stateRoot: root,
+      ...parent,
+      child,
+      wrapper: actual,
+      currentIndex: 0,
+      state: EXECUTION_STATES.STOPPED,
+    });
+    const control = await ChildRunStore.readJoined(root, address);
+    assert.strictEqual(control.trusted, true);
+    assert.strictEqual(control.orphaned, undefined);
+
+    const changed = structuredClone(file);
+    const changedWrapper = changed.steps![0];
+    assert.ok(changedWrapper.type === "workflow");
+    const recorded = changedWrapper.resolvedWorkflow!;
+    assert.notStrictEqual(recorded.sourceHash, "c".repeat(64));
+    changedWrapper.resolvedWorkflow = {
+      ...recorded,
+      sourceHash: "c".repeat(64),
+    };
+    assert.strictEqual(changedWrapper.resolvedWorkflow.sourcePath, sourcePath);
+    await writeTrustedRunFile(parent.runPath, changed);
+    const orphan = await ChildRunStore.readJoined(root, address);
+    assert.strictEqual(orphan.orphaned, true);
+    assert.strictEqual(orphan.trusted, false);
+
+    await writeTrustedRunFile(parent.runPath, file);
+    assert.strictEqual(
+      (await ChildRunStore.readJoined(root, address)).trusted,
+      true,
+      "restoring the recorded hash re-adopts the child"
+    );
+  });
+
+  test("an outside edit of the recorded snapshot leaves the child readable but untrusted and refuses to mutate it", async () => {
+    const wrapper = fileWrapperStep(
+      "wrapper",
+      [{ stepId: "p1", prompt: "leaf" }],
+      path.join(root, "child.ctrlyoke.yaml")
+    );
+    const parent = await createRunParent(root, [wrapper], 0);
+    const file = await readWorkingFile(parent.runPath);
+    const actual = file.steps![0];
+    assert.ok(actual.type === "workflow" && actual.resolvedWorkflow);
+    const child = [
+      { segment: childSegmentOfInlineSegment(parent.wrapperId), attempt: 1 },
+    ];
+    const address: ChildRunAddress = childAddressOf(parent, child);
+    await writeJoinedChildRunFixture({
+      stateRoot: root,
+      ...parent,
+      child,
+      wrapper: actual,
+      currentIndex: 0,
+      state: EXECUTION_STATES.STOPPED,
+    });
+    assert.strictEqual(
+      (await ChildRunStore.readJoined(root, address)).trusted,
+      true
+    );
+    const tampered = structuredClone(file);
+    const tamperedWrapper = tampered.steps![0];
+    assert.ok(
+      tamperedWrapper.type === "workflow" && tamperedWrapper.resolvedWorkflow
+    );
+    tamperedWrapper.resolvedWorkflow = {
+      ...tamperedWrapper.resolvedWorkflow,
+      definition: {
+        ...tamperedWrapper.resolvedWorkflow.definition,
+        steps: [{ prompt: "injected outside ctrlyoke" }],
+      },
+    };
+    // A raw write, not writeTrustedRunFile: the anchor keeps the old hash.
+    await fs.writeFile(parent.runPath, JSON.stringify(tampered));
+    const joined = await ChildRunStore.readJoined(root, address);
+    assert.strictEqual(joined.trusted, false);
+    assert.match(joined.reason ?? "", /outside ctrlyoke/);
+    await assert.rejects(
+      ChildDefinitionTransaction.mutate(
+        root,
+        address,
+        file.definitionRevision!,
+        (view) => ({ workingFile: view, result: undefined }),
+        { action: RUN_CONTINUATION_ACTIONS.EDIT }
+      )
+    );
   });
 
   test("reconcileLaggingChild ignores grandchild snapshot records and file follow-ups but recovers an inline follow-up", async () => {

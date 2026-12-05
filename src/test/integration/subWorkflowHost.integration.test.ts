@@ -14491,6 +14491,101 @@ suite("Sub-workflow host end to end", () => {
     });
   }
 
+  test("a file member waiting for a slot runs its group-preflight copy, not a later edit of its file (§3.2)", async () => {
+    const workspace = makeTempDir("ctrlyoke-width-held-preflight-copy-");
+    // One slot for two file members: B is dispatched only after A settles,
+    // long after the group preflight recorded both snapshots. No shared
+    // execution harness: the default factory builds one per call.
+    configService.setCliOverlay({ queue: { maxParallelSteps: 1 } });
+    const { createInstance, instances } = makeInstanceFactory(workspace);
+    try {
+      await writeGateScript(workspace);
+      const flows = path.join(workspace, "flows");
+      await fs.mkdir(flows, { recursive: true });
+      const bPath = path.join(flows, "b.ctrlyoke.json");
+      const markerScript = (text: string) =>
+        `node -e "require('fs').writeFileSync('b-ran', '${text}')"`;
+      await writeJson(path.join(flows, "a.ctrlyoke.json"), {
+        name: "A",
+        steps: [{ type: "script", script: "node gate.js a" }],
+      });
+      await writeJson(bPath, {
+        name: "B",
+        steps: [{ type: "script", script: markerScript("PREFLIGHT") }],
+      });
+      const parentPath = path.join(workspace, "parent.ctrlyoke.json");
+      await writeJson(parentPath, {
+        name: "Width-held file members",
+        steps: [
+          {
+            parallel: [
+              {
+                type: STEP_TYPES.WORKFLOW,
+                name: "A",
+                workflow: "flows/a.ctrlyoke.json",
+              },
+              {
+                type: STEP_TYPES.WORKFLOW,
+                name: "B",
+                workflow: "flows/b.ctrlyoke.json",
+              },
+            ],
+          },
+        ],
+      });
+      const parent = createInstance();
+      instances.push(parent);
+      assert.strictEqual(await parent.loadPromptFile(parentPath), true);
+      const execution = parent.executeLoadedPromptFile();
+      await waitForFile(path.join(workspace, "a-runs"));
+      const address = parentRootOf(parent);
+      const snapshotOfB = async () => {
+        const wrapper = (await readRunFileAt(workspace, address)).steps?.[1];
+        assert.ok(wrapper?.type === STEP_TYPES.WORKFLOW);
+        return wrapper.resolvedWorkflow;
+      };
+      const preflight = await snapshotOfB();
+      assert.ok(preflight, "the group preflight recorded B's snapshot");
+      assert.strictEqual(
+        parent.promptQueue.getState().steps[1]?._runtime?.startedAt,
+        undefined,
+        "B waits for a slot"
+      );
+      assert.strictEqual(
+        childRecordOf(parent.promptQueue.getState().steps[1]),
+        undefined
+      );
+
+      await writeJson(bPath, {
+        name: "B",
+        steps: [{ type: "script", script: markerScript("EDITED") }],
+      });
+      await fs.writeFile(path.join(workspace, "a-go"), "");
+      await execution;
+
+      const state = parent.promptQueue.getState();
+      assert.strictEqual(
+        state.status,
+        EXECUTION_STATES.COMPLETED,
+        JSON.stringify(state.results)
+      );
+      assert.ok(childRecordOf(state.steps[1]), "B launched");
+      assert.strictEqual(
+        await fs.readFile(path.join(workspace, "b-ran"), "utf8"),
+        "PREFLIGHT",
+        "B's child ran the preflight content"
+      );
+      const after = await snapshotOfB();
+      assert.strictEqual(after?.sourceHash, preflight.sourceHash);
+      assert.deepStrictEqual(after?.definition, preflight.definition);
+      assert.strictEqual(after?.loadedAt, preflight.loadedAt);
+    } finally {
+      configService.setCliOverlay({});
+      await fs.writeFile(path.join(workspace, "a-go"), "").catch(() => {});
+      await disposeAll(instances, workspace);
+    }
+  });
+
   /**
    * The staging-plan pattern (spec "Parallel Sub-workflow Steps"): wave 1 of
    * managed-worktree file children, a script step that merges the branches
