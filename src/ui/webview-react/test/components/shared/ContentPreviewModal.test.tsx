@@ -22,17 +22,12 @@ describe("ContentPreviewModal", () => {
       });
     });
 
-  it("uses the normal modal layer when the workspace viewer is closed", () => {
-    render(<ContentPreviewModal />);
-    openPreview();
-    expect(document.querySelector(".z-modal")).not.toBeNull();
-    expect(document.querySelector(".z-viewer-modal")).toBeNull();
-  });
-
-  it("renders above the workspace viewer when a chip in it opened the preview", () => {
+  // The viewer sits at the drawer layer, so the ordinary modal layer covers
+  // it: a preview opened from a chip inside the viewer needs no special layer.
+  it("uses the normal modal layer even while the workspace viewer is open", () => {
     useWorkspaceViewerStore.setState({ isOpen: true });
     render(<ContentPreviewModal />);
     openPreview();
-    expect(document.querySelector(".z-viewer-modal")).not.toBeNull();
+    expect(document.querySelector(".z-modal")).not.toBeNull();
   });
 });

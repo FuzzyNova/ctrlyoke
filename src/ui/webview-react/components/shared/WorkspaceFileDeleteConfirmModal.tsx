@@ -33,7 +33,6 @@ export const WorkspaceFileDeleteConfirmModal: React.FC<
   <Modal
     isOpen={isOpen}
     onClose={onClose}
-    elevated
     title={title}
     size="sm"
     footer={

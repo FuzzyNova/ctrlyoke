@@ -489,7 +489,7 @@ describe("WorkspaceCommitHistoryPane", () => {
     ).toContain("opacity-60");
   });
 
-  it("renders the checkout-confirm modal elevated above the workspace viewer", () => {
+  it("renders the checkout-confirm modal on the modal layer, above the workspace viewer", () => {
     vi.useFakeTimers();
     // A non-HEAD commit so the "Checkout Commit" item is enabled.
     renderPane([{ ...commit, isHead: false }]);
@@ -505,9 +505,8 @@ describe("WorkspaceCommitHistoryPane", () => {
       screen.getByRole("menuitem", { name: "Checkout Commit (Detach HEAD)" })
     );
 
-    // Regression guard: the confirm dialog must use the elevated z-layer so it
-    // stays above ordinary modals (the viewer-modal layer).
-    expect(document.querySelector(".z-viewer-modal")).not.toBeNull();
+    // The viewer sits at the drawer layer, below every modal.
+    expect(document.querySelector(".z-modal")).not.toBeNull();
   });
 
   it("checks out the selected commit from the windowed context menu", async () => {

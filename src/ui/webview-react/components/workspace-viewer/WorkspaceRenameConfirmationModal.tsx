@@ -19,7 +19,6 @@ export function WorkspaceRenameConfirmationModal() {
       onClose={() => request.respond(false)}
       title="Rename Workspace Files?"
       size="sm"
-      elevated
       footer={
         <div className="flex w-full justify-end gap-2">
           <Button variant="secondary" onClick={() => request.respond(false)}>

@@ -26,12 +26,6 @@ interface ModalProps {
   bodyClassName?: string;
   /** Ref for the existing scrollable body element. */
   bodyRef?: React.Ref<HTMLDivElement>;
-  /**
-   * When true, render on the viewer-modal layer, above ordinary modals. Used
-   * by modals opened from inside the workspace viewer; the viewer itself now
-   * sits at the drawer layer, so the default layer would also cover it.
-   */
-  elevated?: boolean;
   /** Restore focus to the control that opened the modal when it closes. */
   restoreFocusOnClose?: boolean;
   /**
@@ -53,15 +47,12 @@ export const Modal: React.FC<ModalProps> = ({
   fullWidthOnNarrow = false,
   bodyClassName = "px-6 py-4",
   bodyRef,
-  elevated = false,
   restoreFocusOnClose = false,
   wrapTitle = false,
 }) => {
   const modalRef = useRef<HTMLDivElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const titleId = useId();
-  const backdropZ = elevated ? "z-viewer-modal-backdrop" : "z-modal-backdrop";
-  const contentZ = elevated ? "z-viewer-modal" : "z-modal";
   const isMobile = useIsMobile();
   // Modal portals to document.body as its own `fixed inset-0` tree, outside
   // App's root div — App's own use of this hook only pins App's root, so the
@@ -141,13 +132,13 @@ export const Modal: React.FC<ModalProps> = ({
       {/* Backdrop */}
       <button
         type="button"
-        className={`fixed inset-0 ${backdropZ} flex items-center justify-center overflow-y-auto bg-black/50 border-0 p-0 cursor-default`}
+        className="fixed inset-0 z-modal-backdrop flex items-center justify-center overflow-y-auto bg-black/50 border-0 p-0 cursor-default"
         onClick={onClose}
         aria-label="Close modal backdrop"
       />
       {/* Modal content wrapper */}
       <div
-        className={`fixed inset-0 ${contentZ} ${isFullScreen ? "flex flex-col overflow-hidden" : "flex items-center justify-center overflow-y-auto"} pointer-events-none`}
+        className={`fixed inset-0 z-modal ${isFullScreen ? "flex flex-col overflow-hidden" : "flex items-center justify-center overflow-y-auto"} pointer-events-none`}
         style={contentWrapperStyle}
       >
         {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events,jsx-a11y/no-noninteractive-element-interactions -- stopPropagation only, no action triggered */}

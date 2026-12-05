@@ -137,8 +137,6 @@ const DIAGNOSTIC_SEVERITY_STYLE: Record<
 
 export interface DryRunModalProps {
   scope: ExecutionPreviewScope;
-  /** Required when opened from within WorkspaceViewerModal. */
-  elevated?: boolean;
 }
 
 function getWorstSeverity(
@@ -1875,10 +1873,7 @@ function Rail({
   );
 }
 
-export const DryRunModal: React.FC<DryRunModalProps> = ({
-  scope,
-  elevated = false,
-}) => {
+export const DryRunModal: React.FC<DryRunModalProps> = ({ scope }) => {
   const storeScope = useExecutionPreviewStore((state) => state.scope);
   const status = useExecutionPreviewStore((state) => state.status);
   const preview = useExecutionPreviewStore((state) => state.preview);
@@ -2014,7 +2009,6 @@ export const DryRunModal: React.FC<DryRunModalProps> = ({
       onClose={close}
       size="full"
       bodyClassName="p-0"
-      elevated={elevated}
       footer={
         <>
           <button
