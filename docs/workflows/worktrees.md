@@ -29,7 +29,7 @@ dashboard it is the **Worktree** picker on the Harness tab of the
 | `false`                                 | None      | The workflow runs in your working checkout and shares it with your own edits.                    |
 | `true` or `{ mode: managed, … }`        | Managed   | A throw-away worktree and branch for each run. The branch is kept for review afterwards.         |
 | `"branch-name"` or `{ mode: named, … }` | Named     | A persistent worktree on a branch you own. ctrlyoke never commits, merges or removes it.         |
-| `{ use: name }`                         | —         | The worktree the workflow's `worktreePresets` entry describes. See [presets](#worktree-presets). |
+| `{ use: name }`                         | Preset    | The worktree the workflow's `worktreePresets` entry describes. See [presets](#worktree-presets). |
 
 When a workflow omits `worktree`, the
 [`defaults.worktree`](/reference/settings#defaults-worktree) setting applies. Its
@@ -223,6 +223,19 @@ Presets serve two readers:
   `append_step` (see [Agent-queued lanes](/workflows/sub-workflow-steps#agent-queued-lanes)).
   An agent can name a preset but never supply or change its fields, including
   `setup`.
+
+### Picking a preset in the dashboard
+
+In **Workflow Properties > Worktree**, the mode selector lists the workflow's
+presets before **Managed** and **Named**. Choosing one writes
+`worktree: { use: "<name>" }` and shows a read-only summary of the preset: its
+mode, branch, base, setup command, and whether it merges or is kept. The
+reference has no fields to edit; **Customize** copies the preset into the
+Managed or Named form, where you can change it for this workflow only.
+
+Inside an inline sub-workflow, the selector lists the presets of the workflow
+that contains it, because the parent creates the child's worktree. A name the
+catalog doesn't define stays in the selector with a warning.
 
 ### Where a reference can go
 

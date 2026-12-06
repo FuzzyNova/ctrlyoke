@@ -3767,6 +3767,8 @@ export class WorkflowOrchestrator
       }
       const inheritedLayer =
         await this.inlineProjectionService.inheritedLayer(clientId);
+      const containingWorktreePresets =
+        await this.inlineProjectionService.containingWorktreePresets(clientId);
       // Below a file level, references and trust resolve from that file, not
       // from the top-level parent (design phase 5 §7.2).
       const fileReference =
@@ -3780,6 +3782,7 @@ export class WorkflowOrchestrator
         address: inlineFrameAddress(frame),
         definitionRevision,
         ...(inheritedLayer ? { inheritedLayer } : {}),
+        ...(containingWorktreePresets ? { containingWorktreePresets } : {}),
         ...(sourceDefinitionPath ? { sourceDefinitionPath } : {}),
         ...(trustIdentityPath ? { trustIdentityPath } : {}),
       };

@@ -2,6 +2,7 @@ import type {
   PromptFile,
   WorkflowViewAddress,
   WorkingFile,
+  WorktreePresets,
 } from "../../types/CtrlYokeTypes";
 import type { InlineProjectionInheritedLayer } from "../../types/WebviewMessageTypes";
 
@@ -24,6 +25,8 @@ export interface ViewDefinition {
   trustIdentityPath?: string;
   /** A projection only: what its root inherits from its ancestors (design §3). */
   inheritedLayer?: InlineProjectionInheritedLayer;
+  /** A projection only: the catalog its root worktree reference resolves against. */
+  containingWorktreePresets?: WorktreePresets;
 }
 
 /**

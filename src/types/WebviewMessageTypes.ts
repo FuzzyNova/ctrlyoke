@@ -94,6 +94,7 @@ import type {
   ScriptRuntimeOutput,
   SubWorkflowOutput,
   SubWorkflowRuntimeMetadata,
+  WorktreePresets,
 } from "./CtrlYokeTypes";
 import type { OutputExecutionTarget } from "./OutputHistoryTypes";
 import type { HarnessVersionAssessment } from "../utils/HarnessVersion";
@@ -1291,6 +1292,8 @@ export interface WorkflowPropertiesUpdateMessage {
    * a projection.
    */
   inheritedLayer?: InlineProjectionInheritedLayer;
+  /** See {@link InlineProjectionViewMessage.containingWorktreePresets}. */
+  containingWorktreePresets?: WorktreePresets;
 }
 
 /** One template as listed to the webview by every template-catalog message. */
@@ -3107,6 +3110,13 @@ export interface InlineProjectionViewMessage {
    */
   leftForSwitch?: boolean;
   inheritedLayer?: InlineProjectionInheritedLayer;
+  /**
+   * The `worktreePresets` the innermost frame's root `worktree: { use }`
+   * resolves against: the containing workflow's (the top-level root at depth
+   * 1, the enclosing frame's below it), or the frame's own for a file child.
+   * Absent when that workflow declares none.
+   */
+  containingWorktreePresets?: WorktreePresets;
   /**
    * Set only on the view that follows a successful commit (an edit, or an
    * undo/redo): what every level above the innermost frame now holds, so the

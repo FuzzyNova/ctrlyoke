@@ -517,6 +517,9 @@ export class DashboardSettingsSync {
           ...(view?.inheritedLayer
             ? { inheritedLayer: view.inheritedLayer }
             : {}),
+          ...(view?.containingWorktreePresets
+            ? { containingWorktreePresets: view.containingWorktreePresets }
+            : {}),
         },
         postMessage
       );

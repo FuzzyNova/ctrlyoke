@@ -14,6 +14,7 @@ import type {
   WorkflowViewAddress,
   InlineViewAddress,
   WorkingFile,
+  WorktreePresets,
 } from "../../types/CtrlYokeTypes";
 import {
   INLINE_CHILD_RUN_NOTICE_MESSAGES,
@@ -54,6 +55,7 @@ import {
 } from "../../utils/WorkflowViewAddress";
 import {
   authoredWorkingRoot,
+  computeContainingWorktreePresets,
   computeInlineInheritedLayer,
 } from "../InlineInheritedLayer";
 import {
@@ -1944,6 +1946,8 @@ export class InlineProjectionService {
     }
     const inheritedLayer = await this.inheritedLayer(clientId);
     if (inheritedLayer) view.inheritedLayer = inheritedLayer;
+    const containing = await this.containingWorktreePresets(clientId);
+    if (containing) view.containingWorktreePresets = containing;
     return view;
   }
 
@@ -1973,6 +1977,38 @@ export class InlineProjectionService {
       }
     }
     return computeInlineInheritedLayer(
+      topLevelRoot,
+      stack.map((frame) => frame.session.authoredBase),
+      new Set(
+        stack.flatMap((frame, index) => (frame.fileSource ? [index] : []))
+      )
+    );
+  }
+
+  /**
+   * The `worktreePresets` the innermost frame's root `worktree` reference
+   * resolves against (decision 4 of the worktree presets plan). The authored
+   * map, not the settings-seeded one. Undefined with no frames or no map.
+   */
+  async containingWorktreePresets(
+    clientId: string
+  ): Promise<WorktreePresets | undefined> {
+    const stack = this.registry.frames(clientId);
+    if (stack.length === 0) return undefined;
+    const base = stack[0].base;
+    let topLevelRoot: PromptFile = { steps: [] };
+    if (base) {
+      try {
+        topLevelRoot = authoredWorkingRoot(
+          (await this.port.readBaseDefinition(base)).definition
+        );
+      } catch (error) {
+        Log.debug(
+          `[InlineProjectionService] no base root for ${describeViewAddress(base)}: ${getErrorMessage(error)}`
+        );
+      }
+    }
+    return computeContainingWorktreePresets(
       topLevelRoot,
       stack.map((frame) => frame.session.authoredBase),
       new Set(

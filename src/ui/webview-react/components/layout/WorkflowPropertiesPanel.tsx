@@ -24,6 +24,7 @@ import type {
   UserHookConfig,
   WorkflowUsageGuard,
   WorktreeConfig,
+  WorktreePresets,
 } from "@root/types/CtrlYokeTypes";
 import { EXECUTION_PROPERTY_KEYS } from "@root/types/CtrlYokeTypes";
 import { resolveWorkflowUsageGuard } from "@root/types/ExecutionPropertyResolver";
@@ -105,6 +106,7 @@ import {
   WorktreeConfigEditor,
   WORKTREE_CONFIG_CHANGES,
   type WorktreeConfigChange,
+  type SelectOption,
   SchemaFormField,
   AutoResumeStatusRow,
   ExitButton,
@@ -199,6 +201,7 @@ import { findKeyValueRowValueInput } from "../shared/KeyValueRowsEditor";
 import { schemaFieldTitle } from "@utils/schemaPropertyLabels";
 import { commitWorkflowVars } from "@utils/workflowVars";
 import { toWorktreeObjectConfig } from "@root/utils/WorktreeConfigShape";
+import { isWorktreePresetReference } from "@root/types/WorktreePresetResolver";
 /** Single breakpoint (px) where the settings drawer switches to narrow layout */
 const WORKFLOW_PANEL_BREAKPOINT = 400;
 const WORKFLOW_VARS_EDITOR_ID = "settings-vars";
@@ -240,6 +243,20 @@ const INLINE_WORKTREE_OPTIONS = toSelectOptions(
   INLINE_SUB_WORKFLOW_WORKTREE_SELECTION_OPTIONS_META,
   "worktree"
 );
+
+/**
+ * The root's selector offers Inherit only while the settings default names a
+ * preset, so the entry can say which (`Inherit (<preset>)`).
+ */
+const ROOT_INHERIT_DEFAULT_OPTIONS: SelectOption[] = [
+  {
+    ...INLINE_WORKTREE_OPTIONS.find(
+      (option) => option.value === WORKTREE_MODE_SELECTIONS.INHERIT
+    )!,
+    description: "Uses the worktree set as the default in settings",
+  },
+  ...WORKFLOW_WORKTREE_OPTIONS,
+];
 
 const BUTTON_STATE = {
   IDLE: "idle",
@@ -364,7 +381,7 @@ const WorkflowPropertiesPanelInner: React.FC<{
     getEffectiveHarness: getEffectiveHarness,
     getEffectiveModel,
     getEffectiveExecutionMode,
-    getEffectiveWorktree,
+    getEffectiveWorktreeSelection,
     getEffectiveAgent,
     getEffectiveSkills,
     getEffectiveSecrets,
@@ -432,14 +449,27 @@ const WorkflowPropertiesPanelInner: React.FC<{
   const effectiveHarness = getEffectiveHarness();
   const effectiveModel = getEffectiveModel();
   const effectiveExecutionMode = getEffectiveExecutionMode();
-  const effectiveWorktree = getEffectiveWorktree();
-  // INHERIT only inside an inline projection: the parent's checkout.
+  const {
+    value: worktreeEditorValue,
+    effective: effectiveWorktree,
+    presets: worktreePresetCatalog,
+  } = getEffectiveWorktreeSelection();
+  // INHERIT only inside an inline projection: the parent's checkout. A
+  // dangling reference has no effective worktree and so no mode.
   const effectiveWorktreeMode =
-    effectiveWorktree === false
-      ? WORKTREE_MODE_SELECTIONS.NONE
-      : effectiveWorktree === WORKTREE_MODE_SELECTIONS.INHERIT
-        ? WORKTREE_MODE_SELECTIONS.INHERIT
-        : effectiveWorktree.mode;
+    effectiveWorktree === undefined
+      ? undefined
+      : effectiveWorktree === false
+        ? WORKTREE_MODE_SELECTIONS.NONE
+        : effectiveWorktree === WORKTREE_MODE_SELECTIONS.INHERIT
+          ? WORKTREE_MODE_SELECTIONS.INHERIT
+          : effectiveWorktree.mode;
+  // The settings default's preset, named on the root's Inherit entry. An
+  // inline projection's Inherit is the parent's checkout, never a default.
+  const worktreeInheritLabel =
+    !isInlineProjection && isWorktreePresetReference(globalSettings.worktree)
+      ? `Inherit (${globalSettings.worktree.use})`
+      : undefined;
   const effectiveAgent = getEffectiveAgent();
   const effectiveSkills = getEffectiveSkills();
   const effectiveSecrets = getEffectiveSecrets();
@@ -653,8 +683,12 @@ const WorkflowPropertiesPanelInner: React.FC<{
         }
       }
       if (property === PROMPT_PROPERTIES.WORKTREE) {
-        const normalize = (value: WorktreeConfig | undefined) => {
-          const config = toWorktreeObjectConfig(value);
+        const normalize = (
+          value: WorktreeConfig | undefined,
+          presets?: Readonly<WorktreePresets>
+        ) => {
+          // A reference compares by the preset it resolves to.
+          const config = toWorktreeObjectConfig(value, presets);
           if (config === false) return false;
           return {
             mode: config.mode,
@@ -669,8 +703,9 @@ const WorkflowPropertiesPanelInner: React.FC<{
           };
         };
         return (
-          JSON.stringify(normalize(workflowProperties.worktree)) !==
-          JSON.stringify(normalize(globalSettings.worktree))
+          JSON.stringify(
+            normalize(workflowProperties.worktree, worktreePresetCatalog)
+          ) !== JSON.stringify(normalize(globalSettings.worktree))
         );
       }
       if (property === PROMPT_PROPERTIES.USAGE_GUARD) {
@@ -822,7 +857,13 @@ const WorkflowPropertiesPanelInner: React.FC<{
       }
       return workflowValue !== globalValue;
     },
-    [workflowProperties, globalSettings, effectiveHarness, inheritedLayer]
+    [
+      workflowProperties,
+      globalSettings,
+      effectiveHarness,
+      inheritedLayer,
+      worktreePresetCatalog,
+    ]
   );
 
   const postWorkflowPropertiesUpdate = useCallback(
@@ -937,9 +978,10 @@ const WorkflowPropertiesPanelInner: React.FC<{
 
   const handleWorktreeChange = useCallback(
     (next: WorktreeConfig | undefined, change: WorktreeConfigChange) => {
-      // Only an inline workflow's selector has an inherit option. Choosing it
-      // clears the key (the parent's checkout) rather than writing a value.
-      if (next === undefined && isInlineProjection) {
+      // Only an inline workflow's selector, or the root's while the settings
+      // default names a preset, has an inherit option. Choosing it clears the
+      // key rather than writing a value.
+      if (next === undefined) {
         postWorkflowPropertiesUpdate({ worktree: undefined });
         return;
       }
@@ -958,12 +1000,7 @@ const WorkflowPropertiesPanelInner: React.FC<{
         value,
       });
     },
-    [
-      isInlineProjection,
-      postWorkflowPropertiesUpdate,
-      syncWorkflowPropertiesForUndo,
-      vscode,
-    ]
+    [postWorkflowPropertiesUpdate, syncWorkflowPropertiesForUndo, vscode]
   );
 
   const handleTrustedRootsModeChange = useCallback(
@@ -1979,15 +2016,15 @@ const WorkflowPropertiesPanelInner: React.FC<{
                 <WorktreeConfigEditor
                   idPrefix="settings"
                   label="Worktree"
-                  value={
-                    effectiveWorktree === WORKTREE_MODE_SELECTIONS.INHERIT
-                      ? undefined
-                      : effectiveWorktree
-                  }
+                  value={worktreeEditorValue}
+                  presets={worktreePresetCatalog}
+                  inheritLabel={worktreeInheritLabel}
                   options={
                     isInlineProjection
                       ? INLINE_WORKTREE_OPTIONS
-                      : WORKFLOW_WORKTREE_OPTIONS
+                      : worktreeInheritLabel
+                        ? ROOT_INHERIT_DEFAULT_OPTIONS
+                        : WORKFLOW_WORKTREE_OPTIONS
                   }
                   seedDefaults={globalSettings.worktree}
                   onChange={handleWorktreeChange}
@@ -2007,6 +2044,7 @@ const WorkflowPropertiesPanelInner: React.FC<{
                 />
 
                 {workflowProperties.worktree === undefined &&
+                  effectiveWorktreeMode !== undefined &&
                   effectiveWorktreeMode !== WORKTREE_MODE_SELECTIONS.NONE &&
                   effectiveWorktreeMode !==
                     WORKTREE_MODE_SELECTIONS.INHERIT && (

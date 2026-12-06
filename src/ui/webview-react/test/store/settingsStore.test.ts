@@ -560,6 +560,23 @@ describe("inline projection middle layer", () => {
     expect(store().getEffectiveTrustedExternalRoots()).toBeUndefined();
   });
 
+  it("carries the containing worktree catalog with the projection layer only", () => {
+    const catalog = { lane: { mode: "managed" as const } };
+    store().setInheritedWorkflowProperties({}, catalog);
+    expect(store().containingWorktreePresets).toEqual(catalog);
+
+    store().setInheritedWorkflowProperties({});
+    expect(store().containingWorktreePresets).toBeUndefined();
+
+    store().setInheritedWorkflowProperties({}, catalog);
+    store().setInheritedWorkflowProperties(null, catalog);
+    expect(store().containingWorktreePresets).toBeUndefined();
+
+    store().setInheritedWorkflowProperties({}, catalog);
+    store().resetSettings();
+    expect(store().containingWorktreePresets).toBeUndefined();
+  });
+
   it("resetSettings drops the projection layer", () => {
     store().setInheritedWorkflowProperties({
       harness: { value: HARNESS_IDS.CLAUDE_CLI, fromDepth: 0 },

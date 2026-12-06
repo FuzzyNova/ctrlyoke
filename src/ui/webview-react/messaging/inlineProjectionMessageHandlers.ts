@@ -386,7 +386,10 @@ function applyInlineProjectionView(
   // follows this message loads (it carries the steps this definition lacks).
   // Non-null marks "inside a projection" for the resolvers even when the
   // host could not read the base and sent no layer.
-  settings.setInheritedWorkflowProperties(message.inheritedLayer ?? {});
+  settings.setInheritedWorkflowProperties(
+    message.inheritedLayer ?? {},
+    message.containingWorktreePresets
+  );
   if (beforeRepublish && !runMode) recordInlineRepublishEdit(beforeRepublish);
   // Going back: the level's own history replaces the fresh epoch's empty one.
   if (returnedLevel) restoreInlineStashEntry(returnedLevel, carriedNewStep);
