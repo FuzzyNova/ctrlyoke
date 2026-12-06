@@ -2368,6 +2368,23 @@ suite("PromptFileParser Tests", () => {
     );
   });
 
+  test("rejects worktree preset references in root workflow and script step files", async () => {
+    for (const document of [
+      { type: "script", script: "npm test", worktree: { use: "lane" } },
+      {
+        type: "workflow",
+        workflow: "child.ctrlyoke.yaml",
+        worktree: { use: "lane" },
+      },
+    ]) {
+      await assert.rejects(
+        () =>
+          parser.validateAndNormalize(document, "root-step.ctrlyoke.yaml"),
+        /Validation failed/
+      );
+    }
+  });
+
   test("warns about a root worktree reference its own catalog lacks", async () => {
     const parsed = await parser.validateAndNormalize(
       {

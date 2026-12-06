@@ -263,6 +263,17 @@
     "worktreeConfig": {
       "oneOf": [
         {
+          "$ref": "#/$defs/worktreeConfigForm"
+        },
+        {
+          "$ref": "#/$defs/worktreePresetReference"
+        }
+      ]
+    },
+    "worktreeConfigForm": {
+      "description": "A worktree configuration without a preset reference. A root workflow or script step file cannot declare `worktreePresets`, so it cannot name a preset.",
+      "oneOf": [
+        {
           "type": "boolean",
           "const": false,
           "description": "No worktree: the workflow runs directly in the ordinary workspace checkout, sharing it with your own edits."
@@ -282,9 +293,6 @@
         },
         {
           "$ref": "#/$defs/namedWorktreeConfig"
-        },
-        {
-          "$ref": "#/$defs/worktreePresetReference"
         }
       ]
     },
@@ -524,6 +532,9 @@
         "trustedExternalRoots": {
           "$ref": "#/$defs/workflowOnlyProperties/properties/trustedExternalRoots"
         },
+        "worktree": {
+          "$ref": "#/$defs/worktreeConfigForm"
+        },
         "_templateMeta": {
           "$ref": "#/properties/_templateMeta"
         }
@@ -551,6 +562,9 @@
         },
         "trustedExternalRoots": {
           "$ref": "#/$defs/workflowOnlyProperties/properties/trustedExternalRoots"
+        },
+        "worktree": {
+          "$ref": "#/$defs/worktreeConfigForm"
         },
         "_templateMeta": {
           "$ref": "#/properties/_templateMeta"

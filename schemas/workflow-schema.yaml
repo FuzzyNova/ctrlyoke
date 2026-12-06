@@ -275,6 +275,13 @@ $defs:
         title: Description
   worktreeConfig:
     oneOf:
+      - $ref: '#/$defs/worktreeConfigForm'
+      - $ref: '#/$defs/worktreePresetReference'
+  worktreeConfigForm:
+    description: >-
+      A worktree configuration without a preset reference. A root workflow or script step file
+      cannot declare `worktreePresets`, so it cannot name a preset.
+    oneOf:
       - type: boolean
         const: false
         description: >-
@@ -288,7 +295,6 @@ $defs:
         description: Named-worktree branch shorthand. The value must be a valid local Git branch name.
       - $ref: '#/$defs/managedWorktreeConfig'
       - $ref: '#/$defs/namedWorktreeConfig'
-      - $ref: '#/$defs/worktreePresetReference'
   namedWorktreeConfig:
     type: object
     description: >-
@@ -596,6 +602,9 @@ $defs:
       trustedExternalRoots:
         $ref: '#/$defs/workflowOnlyProperties/properties/trustedExternalRoots'
         title: Trusted External Roots
+      worktree:
+        $ref: '#/$defs/worktreeConfigForm'
+        title: Worktree
       _templateMeta:
         $ref: '#/properties/_templateMeta'
         title: Template Meta
@@ -621,6 +630,9 @@ $defs:
       trustedExternalRoots:
         $ref: '#/$defs/workflowOnlyProperties/properties/trustedExternalRoots'
         title: Trusted External Roots
+      worktree:
+        $ref: '#/$defs/worktreeConfigForm'
+        title: Worktree
       _templateMeta:
         $ref: '#/properties/_templateMeta'
         title: Template Meta

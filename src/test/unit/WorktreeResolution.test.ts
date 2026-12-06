@@ -323,6 +323,9 @@ suite("WorktreeResolution", () => {
         worktreeConfig: {
           oneOf: Array<{ $ref?: string; properties?: Record<string, unknown> }>;
         };
+        worktreeConfigForm: {
+          oneOf: Array<{ $ref?: string; properties?: Record<string, unknown> }>;
+        };
         managedWorktreeConfig: { properties?: Record<string, unknown> };
         namedWorktreeConfig: { properties?: Record<string, unknown> };
       };
@@ -332,8 +335,11 @@ suite("WorktreeResolution", () => {
         workflowSchema.$defs.managedWorktreeConfig,
       "#/$defs/namedWorktreeConfig": workflowSchema.$defs.namedWorktreeConfig,
     };
-    const variants = workflowSchema.$defs.worktreeConfig.oneOf.map((variant) =>
-      variant.$ref && resolved[variant.$ref] ? resolved[variant.$ref] : variant
+    const variants = workflowSchema.$defs.worktreeConfigForm.oneOf.map(
+      (variant) =>
+        variant.$ref && resolved[variant.$ref]
+          ? resolved[variant.$ref]
+          : variant
     );
 
     assert.strictEqual(

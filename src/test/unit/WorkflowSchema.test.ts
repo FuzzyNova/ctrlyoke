@@ -442,13 +442,19 @@ suite("Workflow template schema", () => {
     assert.deepStrictEqual(parsed.worktreePresets, { lane });
   });
 
-  test("accepts a worktree preset reference wherever a worktree is authored", () => {
+  test("accepts preset references only where a worktree preset catalog can be declared", () => {
     const use = { use: "lane" };
     for (const document of [
-      { steps: [{ prompt: "x" }], worktree: use },
-      { prompt: "x", worktree: use },
-      { type: "script", script: "npm test", worktree: use },
-      { type: "workflow", workflow: "child.ctrlyoke.yaml", worktree: use },
+      {
+        steps: [{ prompt: "x" }],
+        worktreePresets: { lane: { mode: "managed" } },
+        worktree: use,
+      },
+      {
+        prompt: "x",
+        worktreePresets: { lane: { mode: "managed" } },
+        worktree: use,
+      },
       {
         steps: [{ type: "workflow", workflow: { prompt: "x", worktree: use } }],
       },
@@ -475,6 +481,16 @@ suite("Workflow template schema", () => {
         `${JSON.stringify(document)} ${JSON.stringify(validate.errors)}`
       );
     }
+    for (const document of [
+      { type: "script", script: "npm test", worktree: use },
+      { type: "workflow", workflow: "child.ctrlyoke.yaml", worktree: use },
+    ]) {
+      assert.strictEqual(
+        validate(document),
+        false,
+        `${JSON.stringify(document)} ${JSON.stringify(validate.errors)}`
+      );
+    }
     for (const worktree of [
       { use: "lane", base: "main" },
       { use: "lane", setup: "npm ci" },
@@ -494,6 +510,12 @@ suite("Workflow template schema", () => {
       schema.$defs.worktreeConfig.oneOf.some(
         (variant: { $ref?: string }) =>
           variant.$ref === "#/$defs/worktreePresetReference"
+      )
+    );
+    assert.ok(
+      schema.$defs.worktreeConfigForm.oneOf.every(
+        (variant: { $ref?: string }) =>
+          variant.$ref !== "#/$defs/worktreePresetReference"
       )
     );
   });
@@ -733,12 +755,12 @@ suite("Workflow template schema", () => {
     }
 
     // worktreePresets (D14) reuse this def, so it must be the managed object
-    // arm of worktreeConfig, not the named-branch string shorthand.
+    // arm of the non-reference worktree form, not the named-branch shorthand.
     const managed = schema.$defs.managedWorktreeConfig;
     assert.strictEqual(managed.type, "object");
     assert.strictEqual(managed.properties.mode.const, "managed");
     assert.ok(
-      schema.$defs.worktreeConfig.oneOf.some(
+      schema.$defs.worktreeConfigForm.oneOf.some(
         (variant: { $ref?: string }) =>
           variant.$ref === "#/$defs/managedWorktreeConfig"
       )
