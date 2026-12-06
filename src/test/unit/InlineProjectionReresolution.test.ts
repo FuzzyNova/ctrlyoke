@@ -301,6 +301,25 @@ suite("Inline projection re-resolution", () => {
     assert.strictEqual(inlineViews(messages, CLIENT_A).length, viewsBefore);
   });
 
+  test("reattaches a resident instance to the restored run file", async () => {
+    const instance = (orchestrator as any).buildWorkflowInstance();
+    await instance.loadWorkingFile(runPath);
+    const entry = await new HistoryTrashRepository(workspace).trashLineage(
+      workflowKey,
+      CLIENT_A
+    );
+    assert.ok(entry, "the lineage moved to Recently deleted");
+    instance.clearWorkingFilePath();
+    const registry = (orchestrator as any).workflowInstanceRegistry;
+    registry.getAllRegisteredWorkflows = () => [instance];
+
+    await new HistoryTrashRepository(workspace).restore(entry.id);
+    orchestrator.reattachRestoredWorkingFiles([workflowKey]);
+
+    assert.strictEqual(instance.getQueueState().workingFilePath, runPath);
+    await instance.dispose?.();
+  });
+
   test("deleting the single run an inline workflow hangs from closes it and returns the client to the run", async () => {
     const messages = viewClientsAs(orchestrator, [[CLIENT_A, runAddress]]);
     await openTwoLevels(CLIENT_A);

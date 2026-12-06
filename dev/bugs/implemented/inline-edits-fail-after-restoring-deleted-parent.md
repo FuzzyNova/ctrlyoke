@@ -2,7 +2,7 @@
 
 - **Found:** 2026-12-01 by the inline-workflow header review (Playwright, hosted dev dashboard)
 - **Area:** `src/core/WorkflowOrchestrator.ts` (inline commit draft branches), `src/ui/DashboardMessageRouter.ts` (`REMOVE_WORKFLOW_HISTORY`)
-- **Severity:** medium
+- **Resolution:** fixed in this commit
 
 ## Symptom
 

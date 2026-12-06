@@ -6562,6 +6562,27 @@ export class WorkflowOrchestrator
     this.getInstanceForClient(clientId).clearWorkingFilePath();
   }
 
+  /** Restore working-file ownership for resident instances whose lineage was restored. */
+  reattachRestoredWorkingFiles(
+    restoredWorkflowKeys: readonly WorkflowKey[]
+  ): void {
+    if (restoredWorkflowKeys.length === 0) return;
+    const workspaceRoot = this.currentWorkspaceFolderPath;
+    if (!workspaceRoot) return;
+    const restored = new Set(restoredWorkflowKeys);
+    for (const instance of this.workflowInstanceRegistry.getAllRegisteredWorkflows()) {
+      const state = instance.getQueueState();
+      const workflowKey = state.workflowKey;
+      if (!workflowKey || !restored.has(workflowKey) || state.workingFilePath) {
+        continue;
+      }
+      const workingFilePath = state.runRef
+        ? WorkflowPaths.runFilePath(workspaceRoot, workflowKey, state.runRef)
+        : WorkflowPaths.draftFilePath(workspaceRoot, workflowKey);
+      instance.promptQueue.reattachWorkingFilePath(workingFilePath);
+    }
+  }
+
   /**
    * Get the PromptQueue of the workflow instance a client is viewing.
    * Returns null if that client has no instance. Defaults to the panel because

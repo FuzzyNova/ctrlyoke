@@ -643,6 +643,10 @@ export class WorkflowInstanceRegistry
     return [...this.instances.values()];
   }
 
+  getAllRegisteredWorkflows(): WorkflowInstance[] {
+    return [...this.instances.values(), ...this.retiredInstances.values()];
+  }
+
   getActiveWorkflow(): WorkflowInstance | undefined {
     const id = this.getViewedWorkflowId(this.panelClientId);
     return id

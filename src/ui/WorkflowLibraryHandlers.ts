@@ -1707,6 +1707,9 @@ export class WorkflowLibraryHandlers {
         case HISTORY_TRASH_ACTIONS.RESTORE: {
           if (!entryId) throw new Error(TRASH_ENTRY_GONE_MESSAGE);
           const restored = await trash.restore(entryId);
+          this.getManager()?.reattachRestoredWorkingFiles?.(
+            restored.restoredWorkflowKeys
+          );
           reply(
             true,
             describeRestoreResult(restored),
