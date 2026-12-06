@@ -1,4 +1,8 @@
 import { preserveReferences } from "./structuralSharing";
+import {
+  presetNameFromOptionValue,
+  presetOptionValue,
+} from "./presetSourceValue";
 import type { ResolvedConditionByUseSite } from "@root/types/ConditionPresetResolver";
 /**
  * Dashboard helpers for choosing a condition source: inherit, none, a
@@ -60,12 +64,6 @@ export type ConditionSource =
 /** Select value of the "(mixed)" entry of a bulk selection whose steps differ. */
 export const CONDITION_SOURCE_MIXED_VALUE = "__condition_source_mixed__";
 
-/**
- * Preset entries carry a prefix so a preset named `none` or `custom` can't
- * collide with the sentinel entries.
- */
-const PRESET_OPTION_PREFIX = "preset:";
-
 export type ConditionPresets = Readonly<Record<string, ConditionPreset>>;
 
 /** The select value for a source. */
@@ -80,17 +78,15 @@ export function conditionSourceToValue(source: ConditionSource): string {
     case CONDITION_SOURCE_KINDS.MIXED:
       return CONDITION_SOURCE_MIXED_VALUE;
     case CONDITION_SOURCE_KINDS.PRESET:
-      return `${PRESET_OPTION_PREFIX}${source.name}`;
+      return presetOptionValue(source.name);
   }
 }
 
 /** The source a select value stands for. */
 export function conditionSourceFromValue(value: string): ConditionSource {
-  if (value.startsWith(PRESET_OPTION_PREFIX)) {
-    return {
-      kind: CONDITION_SOURCE_KINDS.PRESET,
-      name: value.slice(PRESET_OPTION_PREFIX.length),
-    };
+  const presetName = presetNameFromOptionValue(value);
+  if (presetName !== undefined) {
+    return { kind: CONDITION_SOURCE_KINDS.PRESET, name: presetName };
   }
   switch (value) {
     case PROPERTY_EDITOR_MODES.INHERIT:
