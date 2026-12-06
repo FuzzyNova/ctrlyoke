@@ -2,7 +2,7 @@
 
 - **Found:** 2026-12-04 by the sub-workflow redesign orchestrator (final step, pass 30), reviewing step 132 of run `run-2026-12-02T20-03-52-142Z`
 - **Area:** `src/core/HarnessIntegration.ts` (`buildPromptSections`), `src/core/harness/shared/CliPromptPreparer.ts`, `src/core/harness/antigravity/`
-- **Severity:** medium
+- **Resolution:** fixed in this commit
 
 ## Symptom
 

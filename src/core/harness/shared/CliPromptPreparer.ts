@@ -149,6 +149,7 @@ export interface CliPromptPreparerDeps {
     secretRefs: string[]
   ) => string;
   shouldInlineGeneratedPromptOnStdin?: () => boolean;
+  maxInlineGeneratedPromptChars?: number;
   transformInlinedGeneratedPrompt?: (text: string) => string;
   requiresNonSlashInlinePromptPrefix?: boolean;
   /** Resolve a name without exposing its value to prompt preparation. */
@@ -1109,14 +1110,17 @@ export class CliPromptPreparer {
       return `<${INLINE_GENERATED_PROMPT_ROOT_TAG}>\n${inlineContent}\n</${INLINE_GENERATED_PROMPT_ROOT_TAG}>`
         .length;
     };
-    if (getInlineLength() > MAX_INLINE_GENERATED_PROMPT_CHARS) {
+    const maxInlineChars =
+      this.deps.maxInlineGeneratedPromptChars ??
+      MAX_INLINE_GENERATED_PROMPT_CHARS;
+    if (getInlineLength() > maxInlineChars) {
       for (const section of [...sectionsToInline].sort((left, right) => {
         const leftLength = transformedContent.get(left.category)?.length ?? 0;
         const rightLength = transformedContent.get(right.category)?.length ?? 0;
         return rightLength - leftLength;
       })) {
         selectedForFallback.add(section);
-        if (getInlineLength() <= MAX_INLINE_GENERATED_PROMPT_CHARS) {
+        if (getInlineLength() <= maxInlineChars) {
           break;
         }
       }
