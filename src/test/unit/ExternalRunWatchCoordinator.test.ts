@@ -177,7 +177,8 @@ class TestHost implements ExternalRunWatchHost {
   }
 
   findInstanceForWorkingFile(
-    workingFilePath: string
+    workingFilePath: string,
+    _includeRetired = false
   ): ExternalRunWatchInstance[] {
     return this.instances.filter(
       (instance) =>
@@ -283,7 +284,8 @@ async function createLiveRun(
 function fakeInstance(
   id: string,
   workingFilePath: string,
-  executionState: string
+  executionState: string,
+  onStopFollowUpCapture: () => void = () => {}
 ): ExternalRunWatchInstance {
   return {
     id,
@@ -294,6 +296,7 @@ function fakeInstance(
         executionState,
       }) as WorkflowSummary,
     getQueueState: () => ({ status: executionState }) as QueueState,
+    stopFollowUpCaptureForExternalRun: async () => onStopFollowUpCapture(),
   };
 }
 
@@ -1302,8 +1305,11 @@ suite("ExternalRunWatchCoordinator ownership", () => {
       assert.deepStrictEqual(host.retired, []);
 
       host.instances.length = 0;
+      let stoppedFollowUpCapture = false;
       host.instances.push(
-        fakeInstance("paused", run.filePath, EXECUTION_STATES.PAUSED)
+        fakeInstance("paused", run.filePath, EXECUTION_STATES.PAUSED, () => {
+          stoppedFollowUpCapture = true;
+        })
       );
       assert.strictEqual(
         await coordinator.startExternalRunWatchSessionIfExternal(
@@ -1313,6 +1319,7 @@ suite("ExternalRunWatchCoordinator ownership", () => {
         true
       );
       assert.deepStrictEqual(host.retired, ["paused"]);
+      assert.strictEqual(stoppedFollowUpCapture, true);
       assert.ok(coordinator.getEntry(run.workflowKey));
       assert.deepStrictEqual(host.rebound, [
         { workflowKey: run.workflowKey, runRef: run.runRef },

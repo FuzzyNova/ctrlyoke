@@ -164,6 +164,7 @@ export interface ExternalRunWatchInstance {
   readonly id: string;
   getSummary(): WorkflowSummary;
   getQueueState(): QueueState;
+  stopFollowUpCaptureForExternalRun(): Promise<void>;
 }
 
 export interface ExternalRunWatchLineageRepository {
@@ -767,7 +768,8 @@ export class ExternalRunWatchCoordinator implements RunViewPublisherExternalRunW
     };
 
     for (const instance of this.host.findInstanceForWorkingFile(
-      workingFilePath
+      workingFilePath,
+      true
     )) {
       const localSummary = instance.getSummary();
       const hasInFlightStep = IN_FLIGHT_EXECUTION_STATES.has(
@@ -782,6 +784,7 @@ export class ExternalRunWatchCoordinator implements RunViewPublisherExternalRunW
       Log.info(
         `[WorkflowOrchestrator] startExternalRunWatchSession: retiring conflicting WorkflowInstance inst:${instance.id.slice(0, 8)} for "${workflowId}"`
       );
+      await instance.stopFollowUpCaptureForExternalRun();
       this.host.retireWorkflow(instance.id);
     }
 

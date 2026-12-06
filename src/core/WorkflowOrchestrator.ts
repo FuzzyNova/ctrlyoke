@@ -1197,8 +1197,8 @@ export class WorkflowOrchestrator
     this.externalRunWatchCoordinator = new ExternalRunWatchCoordinator({
       broadcast: this.dashboardBroadcastHub,
       lineageRepository: this.lineageRepository,
-      findInstanceForWorkingFile: (workingFilePath) =>
-        this.findInstancesForExternalRunWatch(workingFilePath),
+      findInstanceForWorkingFile: (workingFilePath, includeRetired) =>
+        this.findInstancesForExternalRunWatch(workingFilePath, includeRetired),
       retireWorkflow: (workflowId) => this.retireWorkflow(workflowId),
       rebindExternalRunViewers: async (workflowKey, runRef, workingFilePath) => {
         const localInstanceIds = new Set(

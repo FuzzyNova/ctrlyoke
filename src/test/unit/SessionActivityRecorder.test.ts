@@ -102,7 +102,53 @@ class MockIntegrationFactory extends IntegrationFactory {
 }
 
 suite("WorkflowInstance session activity forwarding", () => {
-  test("buffers SessionActivityWatcher handoff events until the completed step target is known", () => {
+  test("does not stream or persist resumed activity while another host owns the run lock", async () => {
+    const tempWorkspace = await fs.mkdtemp(
+      path.join(os.tmpdir(), "cy-session-activity-external-lock-")
+    );
+    const platform = new MockPlatform();
+    const instance = new WorkflowInstance(
+      platform,
+      undefined,
+      new MockIntegrationFactory(platform),
+      () => new MockHarnessIntegration(undefined, false),
+      () => {},
+      () => {},
+      tempWorkspace
+    );
+    const streamed: unknown[] = [];
+    let persisted = false;
+    const disposable = instance.onTargetStreamingEvents(({ events }) =>
+      streamed.push(...events)
+    );
+    try {
+      (instance as any).sessionActivityRecorder.lastCompletedActivityTarget = {
+        target: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+        runIndex: 0,
+        attemptIndex: 0,
+      };
+      (instance as any).sessionActivityRecorder.port.isRunLockedByAnotherHost =
+        async () => true;
+      (instance.outputHistoryManager as any).recordFollowUpResponse = async () => {
+        persisted = true;
+      };
+      await (instance as any).handleSessionActivityResumed([
+        {
+          type: CLI_EVENT_TYPES.TEXT,
+          timestamp: Date.now(),
+          data: { text: "sibling output" },
+        },
+      ]);
+      assert.deepStrictEqual(streamed, []);
+      assert.strictEqual(persisted, false);
+    } finally {
+      disposable.dispose();
+      instance.dispose();
+      await fs.rm(tempWorkspace, { recursive: true, force: true });
+    }
+  });
+
+  test("buffers SessionActivityWatcher handoff events until the completed step target is known", async () => {
     const platform = new MockPlatform();
     const streamingEventsCalls: Array<{
       stepIndex: number;
@@ -180,6 +226,7 @@ suite("WorkflowInstance session activity forwarding", () => {
       0,
       0
     );
+    await new Promise((resolve) => setTimeout(resolve, 25));
 
     assert.strictEqual(streamingEventsCalls.length, 1);
     assert.strictEqual(streamingEventsCalls[0].stepIndex, 0);
