@@ -1,4 +1,5 @@
 import { useCallback } from "react";
+import { useShallow } from "zustand/react/shallow";
 import { useWorkflowStore, type CliOutput } from "@store/workflowStore";
 import { useUiStore } from "@store/uiStore";
 import {
@@ -34,6 +35,32 @@ function useLatestFinalPromptEntry(): OrderedCliHistoryEntry | undefined {
         ? state.historyOutputs.orderedEntries
         : state.liveOrderedEntries
     )
+  );
+}
+
+/** Subscribe only to the latest prompt-phase entry for each queue step. */
+function useLatestQueuePromptEntries(): readonly (
+  OrderedCliHistoryEntry | undefined
+)[] {
+  const isViewingHistory = useUiStore((state) => state.isViewingHistory);
+  return useWorkflowStore(
+    useShallow((state) => {
+      const entries =
+        isViewingHistory && state.historyOutputs
+          ? state.historyOutputs.orderedEntries
+          : state.liveOrderedEntries;
+      const latest: (OrderedCliHistoryEntry | undefined)[] = [];
+      for (const entry of entries) {
+        if (
+          entry.kind === OUTPUT_HISTORY_KINDS.CLI &&
+          isPromptExecutionPhase(entry.phase) &&
+          entry.target.kind === FINAL_STEP_PHASES.QUEUE
+        ) {
+          latest[entry.target.stepIndex] = entry;
+        }
+      }
+      return latest;
+    })
   );
 }
 
@@ -78,46 +105,20 @@ export function useFinalStepLatestPrompt(): string | undefined {
  * Shared by WorkflowStepsPanel and StepChipRail.
  */
 export function useLatestStepOutput() {
-  return useCallback((index: number) => {
-    const state = useWorkflowStore.getState();
-    const { isViewingHistory } = useUiStore.getState();
-    const entries =
-      isViewingHistory && state.historyOutputs
-        ? state.historyOutputs.orderedEntries
-        : state.liveOrderedEntries;
-    for (let i = entries.length - 1; i >= 0; i--) {
-      const entry = entries[i];
-      if (
-        entry.kind === OUTPUT_HISTORY_KINDS.CLI &&
-        isPromptExecutionPhase(entry.phase) &&
-        entry.target.kind === FINAL_STEP_PHASES.QUEUE &&
-        entry.target.stepIndex === index
-      )
-        return entry.cliOutput;
-    }
-    return null;
-  }, []);
+  const latestEntries = useLatestQueuePromptEntries();
+  return useCallback(
+    (index: number) => latestEntries[index]?.cliOutput ?? null,
+    [latestEntries]
+  );
 }
 
 /** Returns a queue step's latest prompt-phase request text by step index. */
 export function useLatestStepPrompt() {
-  return useCallback((index: number) => {
-    const state = useWorkflowStore.getState();
-    const { isViewingHistory } = useUiStore.getState();
-    const entries =
-      isViewingHistory && state.historyOutputs
-        ? state.historyOutputs.orderedEntries
-        : state.liveOrderedEntries;
-    for (let i = entries.length - 1; i >= 0; i--) {
-      const entry = entries[i];
-      if (
-        entry.kind === OUTPUT_HISTORY_KINDS.CLI &&
-        isPromptExecutionPhase(entry.phase) &&
-        entry.target.kind === FINAL_STEP_PHASES.QUEUE &&
-        entry.target.stepIndex === index
-      )
-        return entry.prompt;
-    }
-    return undefined;
-  }, []);
+  const latestEntries = useLatestQueuePromptEntries();
+  return useCallback(
+    (index: number) => latestEntries[index]?.prompt,
+    [latestEntries]
+  );
 }
+
+export { useLatestQueuePromptEntries };

@@ -1,17 +1,11 @@
 import { useShallow } from "zustand/react/shallow";
 import { useWorkflowStore } from "@store/workflowStore";
-import { useUiStore } from "@store/uiStore";
 import { calcContextPct } from "@utils/tokenUtils";
 import { getOutputContextWindow } from "@root/utils/OutputContextWindow";
 import { getExecutionRuntime } from "@root/types/CtrlYokeTypes";
-import type { OrderedCliHistoryEntry } from "@root/types/OutputHistoryTypes";
-import {
-  OUTPUT_HISTORY_KINDS,
-  FINAL_STEP_PHASES,
-  STEP_STATUS,
-  isPromptExecutionPhase,
-} from "../types/messages";
+import { STEP_STATUS } from "../types/messages";
 import { isWorkflowRunning } from "@utils/status";
+import { useLatestQueuePromptEntries } from "./useLatestStepOutput";
 
 /**
  * Returns a `getContextPct(stepIndex)` helper that looks up the context-window
@@ -29,7 +23,7 @@ export function useContextPct() {
         liveContextWindow: state.liveContextWindow,
       }))
     );
-  const { isViewingHistory } = useUiStore();
+  const latestEntries = useLatestQueuePromptEntries();
 
   return function getContextPct(index: number): number | undefined {
     const stepStatus = steps[index]?.status;
@@ -48,26 +42,10 @@ export function useContextPct() {
       }
     }
 
-    const state = useWorkflowStore.getState();
-    const entries =
-      isViewingHistory && state.historyOutputs
-        ? state.historyOutputs.orderedEntries
-        : state.liveOrderedEntries;
     // Condition/setup scripts emit later CLI entries at this same stepIndex and
     // carry no tokens, so only the step's own prompt phase can answer this.
-    const cliEntry = [...entries]
-      .reverse()
-      .find(
-        (e) =>
-          e.kind === OUTPUT_HISTORY_KINDS.CLI &&
-          isPromptExecutionPhase((e as OrderedCliHistoryEntry).phase) &&
-          "target" in e &&
-          (e as any).target?.kind === FINAL_STEP_PHASES.QUEUE &&
-          (e as any).target?.stepIndex === index
-      );
-    const completedContextWindow = getOutputContextWindow(
-      cliEntry ? (cliEntry as OrderedCliHistoryEntry).cliOutput : undefined
-    );
+    const cliEntry = latestEntries[index];
+    const completedContextWindow = getOutputContextWindow(cliEntry?.cliOutput);
     const completedPct = calcContextPct(
       completedContextWindow?.used,
       completedContextWindow?.size

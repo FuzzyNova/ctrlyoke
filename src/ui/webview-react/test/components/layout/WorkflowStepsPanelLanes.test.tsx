@@ -10,6 +10,7 @@ import { useWorkflowStore, type WorkflowStep } from "@store/workflowStore";
 import {
   HARNESS_CHART_COLORS,
   HARNESS_IDS,
+  EXECUTION_PHASES,
   OUTPUT_ACTIVITY_KINDS,
   OUTPUT_HISTORY_KINDS,
   PROMPT_TERMINAL_STATUS,
@@ -215,6 +216,33 @@ describe("WorkflowStepsPanel lane rows", () => {
   });
 
   afterEach(cleanup);
+
+  it("updates a row when its prompt-phase output arrives", () => {
+    loadSteps([
+      {
+        type: STEP_TYPES.PROMPT,
+        prompt: "Step 0",
+        status: STEP_STATUS.COMPLETED,
+      } as WorkflowStep,
+    ]);
+    render(<WorkflowStepsPanel />);
+
+    expect(row(0).textContent).not.toContain("00:05");
+    act(() => {
+      useWorkflowStore.getState().appendLiveEntry({
+        kind: OUTPUT_HISTORY_KINDS.CLI,
+        target: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+        timestampMs: 5000,
+        sequence: 1,
+        runIndex: 0,
+        attemptIndex: 0,
+        phase: "prompt",
+        cliOutput: { output: "done", elapsed: 5 },
+      } as never);
+    });
+
+    expect(row(0).textContent).toContain("0:05");
+  });
 
   it("resolves a lane's harness and model inner step, then workflow, then global", () => {
     loadSteps([
@@ -508,6 +536,7 @@ describe("useSubWorkflowRanWithIndex", () => {
       sequence: sequence + 1000,
       runIndex: 0,
       attemptIndex: sequence,
+      phase: EXECUTION_PHASES.END_CONDITION,
       cliOutput: { output: `chunk ${sequence}` },
     } as never);
   }
