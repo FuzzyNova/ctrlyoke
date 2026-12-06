@@ -85,6 +85,95 @@ suite("InlineWorkflowExtract", () => {
     };
   }
 
+  suite("worktree preset references", () => {
+    const lane = { mode: "managed", merge: true, setup: "npm ci" };
+    const build = async (
+      inline: Record<string, unknown>,
+      working: WorkingFile,
+      overrides: Partial<InlineExtractParent> = {}
+    ) =>
+      expectBuilt(
+        await buildExtractedWorkflowFile(
+          inline as unknown as AuthoredInlineWorkflowDefinition,
+          parentOf(working, overrides),
+          target("parents/lane.ctrlyoke.yaml"),
+          environment
+        )
+      );
+
+    test("copies the containing workflow's preset into the file and keeps the reference", async () => {
+      const { document, report } = await build(
+        { worktree: { use: "lane" }, steps: [{ prompt: "x" }] },
+        root({ worktreePresets: { lane } })
+      );
+      assert.deepStrictEqual(document.worktreePresets, { lane });
+      assert.deepStrictEqual(document.worktree, { use: "lane" });
+      assert.ok(report.addedKeys.includes("worktreePresets"));
+    });
+
+    test("carries a single-step shorthand's reference into the steps form", async () => {
+      const { document } = await build(
+        { worktree: { use: "lane" }, prompt: "x" },
+        root({ worktreePresets: { lane } })
+      );
+      assert.deepStrictEqual(document.worktreePresets, { lane });
+      assert.deepStrictEqual(document.worktree, { use: "lane" });
+    });
+
+    test("keeps the reference without reporting when the file holds an identical preset", async () => {
+      const { document, report } = await build(
+        {
+          worktree: { use: "lane" },
+          worktreePresets: { lane: { ...lane } },
+          steps: [{ prompt: "x" }],
+        },
+        root({ worktreePresets: { lane } })
+      );
+      assert.deepStrictEqual(document.worktreePresets, { lane });
+      assert.deepStrictEqual(document.worktree, { use: "lane" });
+      assert.strictEqual(report.addedKeys.includes("worktreePresets"), false);
+    });
+
+    test("bakes the resolved config when the file holds a different preset of that name", async () => {
+      const own = { mode: "managed" };
+      const { document, report } = await build(
+        {
+          worktree: { use: "lane" },
+          worktreePresets: { lane: own },
+          steps: [{ prompt: "x" }],
+        },
+        root({ worktreePresets: { lane } })
+      );
+      assert.deepStrictEqual(document.worktreePresets, { lane: own });
+      assert.deepStrictEqual(document.worktree, lane);
+      assert.strictEqual(report.addedKeys.includes("worktreePresets"), false);
+    });
+
+    test("leaves a reference the containing workflow cannot resolve as written", async () => {
+      const { document } = await build(
+        { worktree: { use: "missing" }, steps: [{ prompt: "x" }] },
+        root({ worktreePresets: { lane } })
+      );
+      assert.deepStrictEqual(document.worktree, { use: "missing" });
+      assert.strictEqual("worktreePresets" in document, false);
+    });
+
+    test("resolves against the enclosing definition's catalog, not the top-level one", async () => {
+      const middle = {
+        worktreePresets: { lane: { mode: "named", branch: "agent/docs" } },
+        steps: [{ prompt: "m" }],
+      } as unknown as AuthoredInlineWorkflowDefinition;
+      const { document } = await build(
+        { worktree: { use: "lane" }, steps: [{ prompt: "x" }] },
+        root({ worktreePresets: { lane } }),
+        { enclosing: [middle] }
+      );
+      assert.deepStrictEqual(document.worktreePresets, {
+        lane: { mode: "named", branch: "agent/docs" },
+      });
+    });
+  });
+
   suite("baked keys", () => {
     test("bakes each inherited key the inline root omits, explicit clears included, but never a settings default", async () => {
       const working = root({

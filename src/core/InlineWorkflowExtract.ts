@@ -4,6 +4,14 @@ import { isDeepStrictEqual } from "util";
 import { isReferenceUnresolvedInParent } from "../types/ConditionPresetResolver";
 import { getDeclaredPreset } from "../utils/McpNamedPresets";
 import {
+  decidePresetCarry,
+  PRESET_CARRY_DECISIONS,
+} from "../types/PresetResolution";
+import {
+  isWorktreePresetReference,
+  resolveWorktreePreset,
+} from "../types/WorktreePresetResolver";
+import {
   isMultiStepInlineDefinition,
   type AuthoredInlineWorkflowDefinition,
   type InlineExtractReport,
@@ -132,18 +140,59 @@ function bakeInheritedCondition(
     string,
     unknown
   >;
-  const existing = getDeclaredPreset(own, name);
-  if (existing === undefined) {
+  const decision = decidePresetCarry(
+    getDeclaredPreset(own, name),
+    preset,
+    isDeepStrictEqual
+  );
+  if (decision === PRESET_CARRY_DECISIONS.CARRY) {
     projection[PROMPT_PROPERTIES.CONDITIONS] = {
       ...own,
       [name]: structuredClone(preset),
     };
     copiedPresets.add(name);
-    return structuredClone(written);
   }
-  return isDeepStrictEqual(existing, preset)
-    ? structuredClone(written)
-    : resolved;
+  return decision === PRESET_CARRY_DECISIONS.BAKE
+    ? resolved
+    : structuredClone(written);
+}
+
+/**
+ * An inline child's root `worktree: { use }` resolves against the catalog of
+ * the workflow that contains the definition (decision 4), but the extracted
+ * file resolves it against its own `worktreePresets`. Write the preset into
+ * that map under its name and keep the reference, unless the file already
+ * holds a different preset of that name, in which case the resolved config is
+ * written instead. A reference the containing workflow cannot resolve was
+ * already dangling and stays as written. Returns whether a preset was added.
+ */
+function carryWorktreeReference(
+  projection: Record<string, unknown>,
+  containingCatalog: Parameters<typeof resolveWorktreePreset>[0]
+): boolean {
+  const reference = projection[PROMPT_PROPERTIES.WORKTREE];
+  if (!isWorktreePresetReference(reference)) return false;
+  const resolution = resolveWorktreePreset(containingCatalog, reference);
+  if (!resolution.resolved) return false;
+  const own = (projection[PROMPT_PROPERTIES.WORKTREE_PRESETS] ?? {}) as Record<
+    string,
+    unknown
+  >;
+  const decision = decidePresetCarry(
+    getDeclaredPreset(own, reference.use),
+    resolution.value,
+    isDeepStrictEqual
+  );
+  if (decision === PRESET_CARRY_DECISIONS.BAKE) {
+    projection[PROMPT_PROPERTIES.WORKTREE] = resolution.value;
+  } else if (decision === PRESET_CARRY_DECISIONS.CARRY) {
+    projection[PROMPT_PROPERTIES.WORKTREE_PRESETS] = {
+      ...own,
+      [reference.use]: resolution.value,
+    };
+    return true;
+  }
+  return false;
 }
 
 /** The parent an inline workflow is extracted from. */
@@ -521,6 +570,15 @@ export async function buildExtractedWorkflowFile(
     addedKeys.push(key);
   }
   if (copiedPresets.size > 0) addedKeys.push(PROMPT_PROPERTIES.CONDITIONS);
+  // The containing workflow is the nearest enclosing definition, else the
+  // top-level parent, whose working root carries any settings-seeded presets.
+  const containing =
+    levels.length > 1
+      ? projectInlineDefinition(levels[levels.length - 2])
+      : parent.workingRoot;
+  if (carryWorktreeReference(projection, containing.worktreePresets)) {
+    addedKeys.push(PROMPT_PROPERTIES.WORKTREE_PRESETS);
+  }
   const inheritedVars = (inherited.vars?.value ?? {}) as Record<string, string>;
   const ownVars = (projection[PROMPT_PROPERTIES.VARS] ?? {}) as Record<
     string,
