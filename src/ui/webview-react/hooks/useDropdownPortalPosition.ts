@@ -22,7 +22,8 @@ function visibleViewportBounds(): { top: number; bottom: number } {
  *
  * - Measures the trigger button via getBoundingClientRect() on open.
  * - Flips above the button when insufficient space below (< 80 px).
- * - Re-measures on resize and capture-phase scroll events.
+ * - Re-measures on resize, capture-phase scroll events, and when any
+ *   animation or transition ends (a trigger that opens mid slide-in).
  * - Resets to null on close so stale coordinates never flash on next open.
  *
  * @param buttonRef          Ref attached to the trigger button element.
@@ -75,10 +76,17 @@ export function useDropdownPortalPosition(
       const visualViewport = window.visualViewport;
       window.addEventListener("resize", updatePosition);
       window.addEventListener("scroll", updatePosition, true);
+      // A trigger can open while an ancestor is still sliding into place (the
+      // narrow layout's workflow properties drawer, opened by Alt+H/M/R), so
+      // the first measurement lands off-screen. Re-measure once it settles.
+      window.addEventListener("animationend", updatePosition, true);
+      window.addEventListener("transitionend", updatePosition, true);
       visualViewport?.addEventListener("resize", updatePosition);
       return () => {
         window.removeEventListener("resize", updatePosition);
         window.removeEventListener("scroll", updatePosition, true);
+        window.removeEventListener("animationend", updatePosition, true);
+        window.removeEventListener("transitionend", updatePosition, true);
         visualViewport?.removeEventListener("resize", updatePosition);
       };
     } else {

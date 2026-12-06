@@ -1,4 +1,4 @@
-import { renderHook } from "@testing-library/react";
+import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useDropdownPortalPosition } from "@hooks/useDropdownPortalPosition";
 
@@ -52,5 +52,36 @@ describe("useDropdownPortalPosition", () => {
 
     expect(result.current?.top).toBeUndefined();
     expect(result.current).toMatchObject({ bottom: 404, maxHeight: 300 });
+  });
+
+  it("re-measures when an ancestor's slide-in animation ends", () => {
+    vi.stubGlobal("innerHeight", 800);
+    // The workflow properties drawer is still at translateX(100%) when the
+    // Alt+H picker opens, so the first measurement is off-screen.
+    let left = 400;
+    const button = document.createElement("button");
+    button.getBoundingClientRect = () =>
+      ({
+        top: 100,
+        bottom: 130,
+        left,
+        right: left + 40,
+        width: 40,
+        height: 30,
+        x: left,
+        y: 100,
+        toJSON: () => ({}),
+      }) as DOMRect;
+    const ref = { current: button };
+    const { result } = renderHook(() =>
+      useDropdownPortalPosition(ref, true, "300px")
+    );
+    expect(result.current?.left).toBe(400);
+
+    left = 10;
+    act(() => {
+      document.body.dispatchEvent(new Event("animationend", { bubbles: true }));
+    });
+    expect(result.current?.left).toBe(10);
   });
 });
