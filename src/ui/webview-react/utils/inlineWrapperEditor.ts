@@ -26,11 +26,15 @@ import {
 import type { OpenInlineProjectionMessage } from "@root/types/WebviewMessageTypes";
 import {
   captureInlineEditorDraft,
+  captureCurrentNewStepDraft,
+  carryNewStepDraft,
   restoreInlineEditorDraft,
   useEditorStore,
   type InlineEditorDraft,
+  type SavedNewStepState,
 } from "@store/editorStore";
 import { useUiStore } from "@store/uiStore";
+import type { InlineEditorDraftHandlers } from "./inlineUndoStash";
 import { useWorkflowStore, type WorkflowStep } from "@store/workflowStore";
 import {
   createInlineSubWorkflowShell,
@@ -146,13 +150,54 @@ function inlineDefinitionOf(
 }
 
 /**
- * Put the parked draft back after Back. A pending wrapper that a commit wrote
- * is the added step now, so the editor shows that step instead of a new-step
- * draft that would add it twice. An existing wrapper's draft takes the
- * definition the parent holds now, since edits inside the projection changed
- * it after the draft was parked.
+ * Whether the level was opened by **New inline workflow** from the new-step
+ * draft itself: that draft is the wrapper being written, so it stays with the
+ * level and no other level's new-step draft replaces it.
  */
-export function restoreInlineEditorStash(stash: InlineEditorStash): void {
+function openedFromNewStepDraft(stash: InlineEditorStash): boolean {
+  return (
+    stash.origin !== null &&
+    stash.draft.selectionTarget.kind === EDITOR_TARGET_KINDS.NEW_PROMPT
+  );
+}
+
+/**
+ * A level entered for the first time: a fresh editor holding the new-step
+ * draft carried from the level left (`left`, null when none was parked).
+ */
+export function openInlineLevelEditorDraft(
+  left: InlineEditorStash | null,
+  carried: SavedNewStepState | null
+): void {
+  useEditorStore.getState().resetEditor();
+  if (left && openedFromNewStepDraft(left)) return;
+  carryNewStepDraft(carried);
+}
+
+/**
+ * Put the parked draft back after Back, keeping the new-step draft carried
+ * from the level left (unless the parked draft is a pending wrapper, see
+ * {@link openedFromNewStepDraft}).
+ */
+export function restoreInlineEditorStash(
+  stash: InlineEditorStash,
+  carried: SavedNewStepState | null
+): void {
+  restoreParkedDraft(stash);
+  const stillPending =
+    openedFromNewStepDraft(stash) &&
+    useEditorStore.getState().selectionTarget.kind ===
+      EDITOR_TARGET_KINDS.NEW_PROMPT;
+  if (!stillPending) carryNewStepDraft(carried);
+}
+
+/**
+ * A pending wrapper that a commit wrote is the added step now, so the editor
+ * shows that step instead of a new-step draft that would add it twice. An
+ * existing wrapper's draft takes the definition the parent holds now, since
+ * edits inside the projection changed it after the draft was parked.
+ */
+function restoreParkedDraft(stash: InlineEditorStash): void {
   const { steps, finalStep } = useWorkflowStore.getState();
   const { draft, origin } = stash;
   restoreInlineEditorDraft(draft);
@@ -199,3 +244,25 @@ export function restoreInlineEditorStash(stash: InlineEditorStash): void {
     });
   }
 }
+
+/**
+ * How the step editor parks, opens, restores and salvages its draft across
+ * inline levels; StepEditor registers it with the undo stash.
+ */
+export const stepEditorInlineDraftHandlers: InlineEditorDraftHandlers = {
+  capture: captureInlineEditorStash,
+  captureNewStep: captureCurrentNewStepDraft,
+  openLevel: (left, carried) =>
+    openInlineLevelEditorDraft(
+      left as InlineEditorStash | null,
+      carried as SavedNewStepState | null
+    ),
+  restore: (stash, carried) => {
+    if (stash) {
+      restoreInlineEditorStash(
+        stash as InlineEditorStash,
+        carried as SavedNewStepState | null
+      );
+    }
+  },
+};

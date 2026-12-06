@@ -621,8 +621,9 @@ step list shows for an unnamed one, such as `Inline workflow: 2 steps`. The step
 list row uses the same label. **Back**, on the
 left of the breadcrumb, returns one level, and clicking a crumb jumps to that
 level. The bar sits above any status banner, so a paused or read-only inline
-workflow shows both. Each level keeps its own step editor:
-a draft you were writing in the level above is still there when you come back.
+workflow shows both. Text typed in the prompt editor for a new step stays
+there as you open an inline workflow, go back, or switch workflows. A step you
+were editing at a level is still selected when you come back to it.
 
 Editing works as it does in the workflow itself: the steps panel, the step
 editor, **Queue** and the workflow properties panel all act on the inline

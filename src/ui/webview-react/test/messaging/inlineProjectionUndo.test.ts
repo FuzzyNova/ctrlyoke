@@ -37,6 +37,7 @@ import {
   registerInlineEditorDraftHandlers,
 } from "@utils/inlineUndoStash";
 import { postUndoRedoSync } from "@utils/undoRedoSync";
+import { stepEditorInlineDraftHandlers } from "@utils/inlineWrapperEditor";
 
 type InlineAddress = Extract<WorkflowViewAddress, { kind: "inline" }>;
 
@@ -433,7 +434,12 @@ describe("the undo stash", () => {
   it("parks and restores the step editor's open draft through its handlers", () => {
     const capture = vi.fn(() => ({ name: "half-typed" }));
     const restore = vi.fn();
-    registerInlineEditorDraftHandlers({ capture, restore });
+    registerInlineEditorDraftHandlers({
+      capture,
+      captureNewStep: () => null,
+      openLevel: vi.fn(),
+      restore,
+    });
     startOnBase();
 
     publishView({
@@ -601,57 +607,74 @@ describe("undo after queueing a step inside a projection", () => {
 describe("the step editor at each projection level", () => {
   const typeIn = (promptText: string) =>
     act(() => useEditorStore.setState({ promptText }));
+  const editor = () => useEditorStore.getState();
 
   beforeEach(() => {
-    // The real handlers: what StepEditor registers.
-    registerInlineEditorDraftHandlers({
-      capture: () => ({ promptText: useEditorStore.getState().promptText }),
-      restore: (draft) =>
-        useEditorStore.setState({
-          promptText: (draft as { promptText: string }).promptText,
-        }),
-    });
+    registerInlineEditorDraftHandlers(stepEditorInlineDraftHandlers);
     startOnBase();
   });
 
-  it("opens each level with a default prompt editor, and gives a returned level its own draft back", () => {
-    useEditorStore.setState({ stepType: "workflow" as never });
+  it("carries the typed new step into each level and back out", () => {
     typeIn("parent draft");
     publishQueued(LEVEL_1, [frame(1, LEVEL_1)], [{ prompt: "one" }]);
-    expect(useEditorStore.getState().promptText).toBe("");
-    expect(useEditorStore.getState().stepType).toBe("prompt");
+    expect(editor().promptText).toBe("parent draft");
 
-    typeIn("level one draft");
+    typeIn("edited at level one");
     publishQueued(
       LEVEL_2,
       [frame(1, LEVEL_1), frame(2, LEVEL_2)],
       [{ prompt: "two" }]
     );
-    expect(useEditorStore.getState().promptText).toBe("");
+    expect(editor().promptText).toBe("edited at level one");
 
-    // Back one level: that level's own draft, not the parent's.
+    typeIn("edited at level two");
     publishQueued(LEVEL_1, [frame(1, LEVEL_1)], [{ prompt: "one" }]);
-    expect(useEditorStore.getState().promptText).toBe("level one draft");
+    expect(editor().promptText).toBe("edited at level two");
   });
 
-  it("a breadcrumb jump back to a level restores that level's draft", () => {
+  it("keeps the step a level was editing while the typed new step follows", () => {
     publishQueued(LEVEL_1, [frame(1, LEVEL_1)], [{ prompt: "one" }]);
-    typeIn("level one draft");
+    typeIn("half-typed");
+    act(() => editor().enterEditMode(0, { prompt: "one" } as never, false));
+
     publishQueued(
       LEVEL_2,
       [frame(1, LEVEL_1), frame(2, LEVEL_2)],
       [{ prompt: "two" }]
     );
-    typeIn("level two draft");
-    // Jump to level 1 (frames shrink by one), then re-enter level 2 fresh.
+    expect(editor().selectionTarget.kind).toBe("newPrompt");
+    expect(editor().promptText).toBe("half-typed");
+
     publishQueued(LEVEL_1, [frame(1, LEVEL_1)], [{ prompt: "one" }]);
-    expect(useEditorStore.getState().promptText).toBe("level one draft");
+    expect(editor().selectedPromptIndex).toBe(0);
+    expect(editor().promptText).toBe("one");
+    act(() => editor().cancelEdit());
+    expect(editor().promptText).toBe("half-typed");
+  });
+
+  it("carries a cleared draft as cleared, never back to an older one", () => {
+    typeIn("parent draft");
+    publishQueued(LEVEL_1, [frame(1, LEVEL_1)], [{ prompt: "one" }]);
+    typeIn("");
     publishQueued(
       LEVEL_2,
       [frame(1, LEVEL_1), frame(2, LEVEL_2)],
       [{ prompt: "two" }]
     );
-    expect(useEditorStore.getState().promptText).toBe("");
+    publishQueued(LEVEL_1, [frame(1, LEVEL_1)], [{ prompt: "one" }]);
+    expect(editor().promptText).toBe("");
+  });
+
+  it("does not carry a step edit into a level", () => {
+    publishQueued(LEVEL_1, [frame(1, LEVEL_1)], [{ prompt: "one" }]);
+    act(() => editor().enterEditMode(0, { prompt: "one" } as never, false));
+    publishQueued(
+      LEVEL_2,
+      [frame(1, LEVEL_1), frame(2, LEVEL_2)],
+      [{ prompt: "two" }]
+    );
+    expect(editor().selectionTarget.kind).toBe("newPrompt");
+    expect(editor().promptText).toBe("");
   });
 
   it("keeps the editor when the frame on screen is re-published", () => {
@@ -662,6 +685,103 @@ describe("the step editor at each projection level", () => {
       [frame(1, LEVEL_1)],
       [{ prompt: "one" }, { prompt: "queued" }]
     );
-    expect(useEditorStore.getState().promptText).toBe("typing");
+    expect(editor().promptText).toBe("typing");
+  });
+});
+
+describe("the prompt editor's draft when the projection is left", () => {
+  const OTHER: WorkflowLineageViewAddress = {
+    workflowKey: "other" as never,
+    kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT,
+  };
+  const wrapper = {
+    type: "workflow",
+    workflow: { steps: [{ prompt: "x" }] },
+    _runtime: { stepId: "w1" },
+  } as never;
+  const editor = () => useEditorStore.getState();
+  const BACK_TO_BASE = {
+    frames: [],
+    base: BASE,
+    address: BASE,
+    definitionRevision: 4,
+    descriptorRevision: 2,
+  };
+
+  beforeEach(() => {
+    registerInlineEditorDraftHandlers(stepEditorInlineDraftHandlers);
+  });
+
+  /**
+   * Type a new step, then open the wrapper step and its inline workflow. In
+   * the test body, not `beforeEach`: the dispatcher queues a message that
+   * arrives in a later task of the same burst.
+   */
+  function openWrapperWithTypedDraft(): void {
+    act(() =>
+      useWorkflowStore.getState().loadWorkflow({
+        fileName: "Parent",
+        workflowName: "Parent",
+        steps: [wrapper],
+      })
+    );
+    act(() => useEditorStore.setState({ promptText: "half-typed" }));
+    act(() => editor().enterEditMode(0, wrapper, false));
+    publishQueued(LEVEL_1, [frame(1, LEVEL_1)], [{ prompt: "x" }]);
+    // Opening the inline workflow keeps what was typed.
+    expect(editor().selectionTarget.kind).toBe("newPrompt");
+    expect(editor().promptText).toBe("half-typed");
+    // What is typed inside is what every way out keeps.
+    act(() => useEditorStore.setState({ promptText: "typed inside" }));
+  }
+
+  function otherRunViewLoaded(): void {
+    act(() =>
+      dispatch(MESSAGE_TYPES.RUN_VIEW_LOADED, {
+        address: OTHER,
+        workingFile: { steps: [{ prompt: "o" }], definitionRevision: 1 },
+        runSummaries: [],
+        workflowProperties: {},
+        descriptorRevision: 1,
+      })
+    );
+  }
+
+  it("stays when another workflow opens over the projection", () => {
+    openWrapperWithTypedDraft();
+    otherRunViewLoaded();
+    expect(useUiStore.getState().inlineFrames).toHaveLength(0);
+    expect(editor().selectionTarget.kind).toBe("newPrompt");
+    expect(editor().promptText).toBe("typed inside");
+  });
+
+  it("stays when the host leaves the projection for a switch", () => {
+    openWrapperWithTypedDraft();
+    publishView({
+      frames: [],
+      base: BASE,
+      address: BASE,
+      definitionRevision: 4,
+      descriptorRevision: 2,
+      leftForSwitch: true,
+    } as never);
+    expect(editor().selectionTarget.kind).toBe("newPrompt");
+    expect(editor().promptText).toBe("typed inside");
+  });
+
+  it("stays when Back lands on a different view than the base", () => {
+    openWrapperWithTypedDraft();
+    publishView({ ...BACK_TO_BASE });
+    otherRunViewLoaded();
+    expect(editor().promptText).toBe("typed inside");
+  });
+
+  it("Back to the base returns to the wrapper being edited and keeps the draft", () => {
+    openWrapperWithTypedDraft();
+    publishView({ ...BACK_TO_BASE });
+    baseRunViewLoaded([wrapper as never]);
+    expect(editor().selectedPromptIndex).toBe(0);
+    act(() => editor().cancelEdit());
+    expect(editor().promptText).toBe("typed inside");
   });
 });

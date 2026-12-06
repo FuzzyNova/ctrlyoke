@@ -43,11 +43,32 @@ const STASH_HISTORY_LIMIT = 100;
  */
 export type InlineStashedEditorDraft = unknown;
 
+/**
+ * The new-step draft (the prompt editor's current text for a step not yet
+ * added), taken from the level being left. Unlike the rest of the editor it is
+ * not per level: navigation into, out of or away from a projection carries it
+ * as it is and never clears it, as across workflow switches. Opaque here.
+ */
+export type InlineCarriedNewStepDraft = unknown;
+
 export interface InlineEditorDraftHandlers {
   /** The open step-editor draft of the level on screen, or null when it has none. */
   capture: () => InlineStashedEditorDraft | null;
-  /** Put a parked draft back after Back (null: the level had none). */
-  restore: (draft: InlineStashedEditorDraft | null) => void;
+  /** The new-step draft of the level on screen, to carry to the next one. */
+  captureNewStep: () => InlineCarriedNewStepDraft;
+  /**
+   * A level entered for the first time: a fresh editor holding `carried`.
+   * `left` is the parked draft of the level just left (null when none).
+   */
+  openLevel: (
+    left: InlineStashedEditorDraft | null,
+    carried: InlineCarriedNewStepDraft
+  ) => void;
+  /** Put a parked draft back after Back (null: the level had none), keeping `carried`. */
+  restore: (
+    draft: InlineStashedEditorDraft | null,
+    carried: InlineCarriedNewStepDraft
+  ) => void;
 }
 
 export interface InlineUndoStashEntry {
@@ -188,13 +209,43 @@ export function advanceInlineStash(change: {
   return null;
 }
 
-/** Put a returned-to level's history (and step-editor draft) back into the stores. */
-export function restoreInlineStashEntry(entry: InlineUndoStashEntry): void {
+/**
+ * The new-step draft on screen, taken before the editor is cleared for
+ * another level (see {@link InlineCarriedNewStepDraft}).
+ */
+export function captureInlineCarriedNewStep(): InlineCarriedNewStepDraft {
+  return editorDraftHandlers?.captureNewStep() ?? null;
+}
+
+/**
+ * Give a level entered for the first time a fresh editor that still holds
+ * the carried new-step draft. `leftDepth` is the stash index of the level
+ * just parked by {@link advanceInlineStash}.
+ */
+export function openInlineLevelEditor(
+  leftDepth: number,
+  carried: InlineCarriedNewStepDraft
+): void {
+  editorDraftHandlers?.openLevel(
+    stash[leftDepth]?.editorDraft ?? null,
+    carried
+  );
+}
+
+/**
+ * Put a returned-to level's history (and step-editor draft) back into the
+ * stores. `carried` defaults to the new-step draft on screen now; pass it
+ * when the editor was already cleared.
+ */
+export function restoreInlineStashEntry(
+  entry: InlineUndoStashEntry,
+  carried: InlineCarriedNewStepDraft = captureInlineCarriedNewStep()
+): void {
   useWorkflowStore.temporal.setState({
     pastStates: [...entry.past],
     futureStates: [...entry.future],
   });
-  editorDraftHandlers?.restore(entry.editorDraft);
+  editorDraftHandlers?.restore(entry.editorDraft, carried);
 }
 
 /**

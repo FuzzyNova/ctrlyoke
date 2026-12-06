@@ -6,11 +6,12 @@ import {
   STEP_TYPES,
   SUB_WORKFLOW_EDITOR_FORMS,
 } from "@root/types/DashboardConstants";
-import { useEditorStore } from "@store/editorStore";
+import { captureCurrentNewStepDraft, useEditorStore } from "@store/editorStore";
 import { useUiStore } from "@store/uiStore";
 import { useWorkflowStore } from "@store/workflowStore";
 import {
   captureInlineEditorStash,
+  openInlineLevelEditorDraft,
   openInlineWorkflowStep,
   openNewInlineWorkflow,
   restoreInlineEditorStash,
@@ -56,7 +57,7 @@ describe("the editor stash around an opened inline workflow", () => {
     const stash = captureInlineEditorStash();
     store().resetEditor();
 
-    restoreInlineEditorStash(stash);
+    restoreInlineEditorStash(stash, null);
 
     expect(store().selectionTarget.kind).toBe(EDITOR_TARGET_KINDS.NEW_PROMPT);
     expect(store()).toMatchObject({
@@ -78,7 +79,7 @@ describe("the editor stash around an opened inline workflow", () => {
       .getState()
       .setPrompts([scriptStep("a"), wrapper("new-id")]);
 
-    restoreInlineEditorStash(stash);
+    restoreInlineEditorStash(stash, null);
 
     expect(store().selectionTarget).toEqual({
       kind: FINAL_STEP_PHASES.QUEUE,
@@ -99,7 +100,7 @@ describe("the editor stash around an opened inline workflow", () => {
     store().resetEditor();
     useWorkflowStore.getState().setFinalStep(wrapper("final-id"));
 
-    restoreInlineEditorStash(stash);
+    restoreInlineEditorStash(stash, null);
 
     expect(store().selectionTarget).toEqual({
       kind: FINAL_STEP_PHASES.FINAL_STEP,
@@ -121,7 +122,7 @@ describe("the editor stash around an opened inline workflow", () => {
     };
     useWorkflowStore.getState().setPrompts([wrapper("w1", edited)]);
 
-    restoreInlineEditorStash(stash);
+    restoreInlineEditorStash(stash, null);
 
     expect(store().selectionTarget).toEqual({
       kind: FINAL_STEP_PHASES.QUEUE,
@@ -174,5 +175,46 @@ describe("opening from the editor", () => {
         }),
       })
     );
+  });
+});
+
+describe("the prompt editor's draft across a New inline workflow level", () => {
+  it("opens the level fresh: the draft is the wrapper being written", () => {
+    useWorkflowStore.getState().setPrompts([scriptStep("a")]);
+    startNewInlineDraft();
+    openNewInlineWorkflow(vscode);
+    const carried = captureCurrentNewStepDraft();
+    const stash = captureInlineEditorStash();
+
+    openInlineLevelEditorDraft(stash, carried);
+
+    expect(store().stepType).toBe(STEP_TYPES.PROMPT);
+    expect(store().promptName).toBe("");
+  });
+
+  it("keeps the uncommitted wrapper draft over what was typed inside", () => {
+    useWorkflowStore.getState().setPrompts([scriptStep("a")]);
+    startNewInlineDraft();
+    openNewInlineWorkflow(vscode);
+    const stash = captureInlineEditorStash();
+    store().resetEditor();
+    store().setPromptText("typed inside");
+
+    restoreInlineEditorStash(stash, captureCurrentNewStepDraft());
+
+    expect(store()).toMatchObject({
+      stepType: STEP_TYPES.WORKFLOW,
+      promptName: "Lane",
+    });
+  });
+
+  it("carries the draft into a level opened by Edit inline workflow", () => {
+    store().setPromptText("half-typed");
+    const carried = captureCurrentNewStepDraft();
+    const stash = captureInlineEditorStash();
+
+    openInlineLevelEditorDraft(stash, carried);
+
+    expect(store().promptText).toBe("half-typed");
   });
 });

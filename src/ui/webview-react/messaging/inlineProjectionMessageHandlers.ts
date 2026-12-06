@@ -44,12 +44,15 @@ import { navigateToWorkflowAddress } from "@utils/runNavigation";
 import {
   advanceInlineStash,
   appendInlineAncestorEntries,
+  captureInlineCarriedNewStep,
   currentPresent,
   dropInlineUndoStash,
+  openInlineLevelEditor,
   parkInlineBaseReturn,
   recordInlineRepublishEdit,
   restoreInlineStashEntry,
   takeInlineBaseReturn,
+  type InlineCarriedNewStepDraft,
 } from "@utils/inlineUndoStash";
 import { useAnnouncerStore } from "@store/announcerStore";
 import type { MessageHandlerMap } from "./inboundMessageRouter";
@@ -325,6 +328,7 @@ function applyInlineProjectionView(
     nextDepth: message.frames.length,
     sameEpoch,
   });
+  let carriedNewStep: InlineCarriedNewStepDraft = null;
   if (!sameEpoch) {
     // Step keys are local to a level. Never attach the parent's source
     // markers to a newly opened definition; run-mode snapshots supply theirs.
@@ -332,9 +336,12 @@ function applyInlineProjectionView(
     ui.setInlineCommitFailure(null);
     applyWorkflowChange({ preserveViewAddress: true });
     // Each level has its own step editor: the level left was parked above, and
-    // a level entered for the first time starts from a default prompt editor
-    // (a level returned to gets its parked draft back below).
-    useEditorStore.getState().resetEditor();
+    // a level entered for the first time starts from a default editor (a level
+    // returned to gets its parked draft back below). Only the new-step draft
+    // is carried across, so typed text survives opening or leaving a level.
+    carriedNewStep = captureInlineCarriedNewStep();
+    if (returnedLevel) useEditorStore.getState().resetEditor();
+    else openInlineLevelEditor(prevDepth, carriedNewStep);
   } else {
     reconcileCommitFailure(message.definitionRevision);
   }
@@ -382,7 +389,7 @@ function applyInlineProjectionView(
   settings.setInheritedWorkflowProperties(message.inheritedLayer ?? {});
   if (beforeRepublish && !runMode) recordInlineRepublishEdit(beforeRepublish);
   // Going back: the level's own history replaces the fresh epoch's empty one.
-  if (returnedLevel) restoreInlineStashEntry(returnedLevel);
+  if (returnedLevel) restoreInlineStashEntry(returnedLevel, carriedNewStep);
   // A commit landed: every ancestor's parked history takes one more entry.
   if (message.ancestors) appendInlineAncestorEntries(message.ancestors);
   if (message.notice) announceInlineNotice(message.notice);

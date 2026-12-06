@@ -8,11 +8,7 @@ import React, {
 } from "react";
 import { useEditorStore } from "../../store/editorStore";
 import { registerInlineEditorDraftHandlers } from "@utils/inlineUndoStash";
-import {
-  captureInlineEditorStash,
-  restoreInlineEditorStash,
-  type InlineEditorStash,
-} from "@utils/inlineWrapperEditor";
+import { stepEditorInlineDraftHandlers } from "@utils/inlineWrapperEditor";
 import type { PropertyValues } from "../../store/editorStore";
 import {
   useWorkflowStore,
@@ -217,12 +213,7 @@ export const StepEditor: React.FC<StepEditorProps> = ({
   onPromptFileContentChange,
 }) => {
   useEffect(() => {
-    registerInlineEditorDraftHandlers({
-      capture: captureInlineEditorStash,
-      restore: (stash) => {
-        if (stash) restoreInlineEditorStash(stash as InlineEditorStash);
-      },
-    });
+    registerInlineEditorDraftHandlers(stepEditorInlineDraftHandlers);
     return () => registerInlineEditorDraftHandlers(null);
   }, []);
 

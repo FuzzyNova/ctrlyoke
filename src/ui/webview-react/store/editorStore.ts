@@ -467,10 +467,39 @@ export function restoreInlineEditorDraft(draft: InlineEditorDraft): void {
   useEditorStore.setState({ ...draft, subWorkflowPathValidationRequest: null });
 }
 
+/**
+ * The new-step draft of the editor on screen: its own fields in new-step
+ * mode, otherwise the draft it set aside on entering edit mode. This is the
+ * prompt editor's current text, which navigation carries and never clears.
+ */
+export function captureCurrentNewStepDraft(): SavedNewStepState | null {
+  const state = useEditorStore.getState();
+  return state.selectionTarget.kind === EDITOR_TARGET_KINDS.NEW_PROMPT
+    ? captureNewStepDraft(state)
+    : state.savedNewPromptState;
+}
+
+/**
+ * Put a carried new-step draft into the editor on screen: into its fields in
+ * new-step mode, otherwise as the draft it returns to when the edit ends.
+ */
+export function carryNewStepDraft(saved: SavedNewStepState | null): void {
+  if (!saved) return;
+  const state = useEditorStore.getState();
+  if (state.selectionTarget.kind === EDITOR_TARGET_KINDS.NEW_PROMPT) {
+    useEditorStore.setState({
+      ...restoreNewStepDraft(saved),
+      isDirty: isNewStepDraftDirty(saved),
+    });
+  } else {
+    useEditorStore.setState({ savedNewPromptState: saved });
+  }
+}
+
 /** @deprecated Use SavedNewStepState */
 export type SavedNewPromptState = SavedNewStepState;
 
-function captureNewStepDraft(state: EditorState): SavedNewStepState {
+function captureNewStepDraft(state: NewStepDraftFields): SavedNewStepState {
   return Object.fromEntries(
     NEW_STEP_DRAFT_FIELDS.map((field) => [field, state[field]])
   ) as SavedNewStepState;
