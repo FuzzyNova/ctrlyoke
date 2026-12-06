@@ -13,13 +13,16 @@ import { useUiStore } from "@store/uiStore";
 import { useWorkspaceViewerStore } from "@store/workspaceViewerStore";
 import { useRouteHistoryStore } from "./routeHistoryStore";
 import { deriveCurrentRoute } from "./navState";
-import { isApplyingRoute } from "./applyRoute";
+import { isApplyingRoute, isAwaitingRoute } from "./applyRoute";
 import { setupBrowserNavigation } from "./browserNavigation";
 import { isSearchStateChange } from "./route";
 
 function recordCurrentRoute(): void {
   if (isApplyingRoute()) return;
   const route = deriveCurrentRoute();
+  // A Back/Forward step still reopening an inline chain: the views it passes
+  // through are not navigations of their own.
+  if (isAwaitingRoute(route)) return;
   const history = useRouteHistoryStore.getState();
   if (history.current && isSearchStateChange(history.current, route)) {
     history.replace(route);

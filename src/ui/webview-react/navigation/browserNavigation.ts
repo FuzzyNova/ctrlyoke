@@ -17,12 +17,7 @@ import { getVsCodeApi } from "@hooks/useVsCodeApi";
 import { useUiStore } from "@store/uiStore";
 import { useWorkflowStore } from "@store/workflowStore";
 import { useWorkspaceViewerStore } from "@store/workspaceViewerStore";
-import {
-  applyRoute,
-  inlineCloseDepth,
-  isApplyingRoute,
-  routeInlineReachable,
-} from "./applyRoute";
+import { applyRoute, isApplyingRoute, isAwaitingRoute } from "./applyRoute";
 import { useBrowserHistoryCursorStore } from "./browserHistoryCursorStore";
 import { deriveCurrentRoute } from "./navState";
 import { currentWorkflowTitle, routeTitle } from "./navTitle";
@@ -134,8 +129,12 @@ export function setupBrowserNavigation(): () => void {
         lastRoute = route;
         pendingPopRoute = null;
         updateTitle(route);
+        return;
       }
-      return;
+      // Reopening a chain can stop short (its step is gone): once the view
+      // leaves the way to it, this is a navigation of its own again.
+      if (!pendingPopRoute.inline || isAwaitingRoute(route)) return;
+      pendingPopRoute = null;
     }
 
     // A line range within the same file is not a distinct history entry, so the
@@ -166,15 +165,9 @@ export function setupBrowserNavigation(): () => void {
   };
 
   const handlePopState = (event: PopStateEvent): void => {
-    const parsed = parseRoute(window.location.search);
-    // History reaches an ancestor of the open chain (frames pop) but never
-    // reopens one, so an entry naming a chain the client lacks lands on its base.
-    const route =
-      parsed.inline &&
-      inlineCloseDepth(parsed) === null &&
-      !routeInlineReachable(parsed)
-        ? { ...parsed, inline: undefined }
-        : parsed;
+    // An entry naming a chain the client does not have open is reopened by
+    // the host (`applyRoute`), base and every level.
+    const route = parseRoute(window.location.search);
     lastRoute = route;
     pendingPopRoute = route;
     const state = event.state as { idx?: number } | null;

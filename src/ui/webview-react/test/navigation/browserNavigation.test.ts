@@ -1,4 +1,6 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { getVsCodeApi } from "@hooks/useVsCodeApi";
+import { MESSAGE_TYPES } from "@/types/messages";
 import { setupBrowserNavigation } from "@/navigation/browserNavigation";
 import { useBrowserHistoryCursorStore } from "@/navigation/browserHistoryCursorStore";
 import { useWorkspaceViewerStore } from "@store/workspaceViewerStore";
@@ -281,6 +283,39 @@ describe("setupBrowserNavigation", () => {
     expect(wv.activeTab).toBe("sourceControl");
     expect(wv.selectedDiffPath).toBe("src/c.ts");
     expect(useBrowserHistoryCursorStore.getState().idx).toBe(1);
+  });
+
+  it("reopens an inline chain on popstate without pushing the views on its way", () => {
+    const parent = { workflowKey: "parent" as never, kind: "draft" as const };
+    window.history.replaceState({}, "", "/?token=t&workflowKey=parent");
+    cleanup = setupBrowserNavigation();
+    useUiStore.setState({ displayedViewAddress: parent });
+    const postMessage = vi.spyOn(getVsCodeApi(), "postMessage");
+
+    window.history.replaceState(
+      { idx: 1 },
+      "",
+      "/?token=t&workflowKey=parent&inline=step-1%2Fp2"
+    );
+    window.dispatchEvent(new PopStateEvent("popstate", { state: { idx: 1 } }));
+    const inline = (...inlinePath: string[]) => ({
+      workflowKey: "parent" as never,
+      kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
+      base: parent,
+      inlinePath,
+    });
+    expect(postMessage).toHaveBeenCalledWith({
+      type: MESSAGE_TYPES.OPEN_INLINE_ADDRESS,
+      address: inline("step-1", "p2"),
+    });
+    postMessage.mockRestore();
+
+    useUiStore.setState({ displayedViewAddress: inline("step-1") });
+    useUiStore.setState({ displayedViewAddress: inline("step-1", "p2") });
+    expect(useBrowserHistoryCursorStore.getState().idx).toBe(1);
+    expect(new URLSearchParams(window.location.search).get("inline")).toBe(
+      "step-1/p2"
+    );
   });
 
   it("does not push stale file entries while a popstate file route settles", () => {
