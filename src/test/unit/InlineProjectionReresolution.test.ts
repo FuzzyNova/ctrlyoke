@@ -185,12 +185,72 @@ suite("Inline projection re-resolution", () => {
     assert.ok(messages.get(CLIENT_A)!.length > 0);
   }
 
+  /** The first commit takes the static run route when no instance owns this run. */
+  async function commitAfterReturningFromStaticWrite(): Promise<void> {
+    const messages = viewClientsAs(orchestrator, [[CLIENT_A, runAddress]]);
+    assert.strictEqual(
+      (orchestrator as any).workflowInstanceRegistry.findInstanceForRunAddress(
+        runAddress
+      ),
+      undefined,
+      "the initial inline commit must have no resident writer"
+    );
+    const initialRevision = await revision();
+    const first = (await orchestrator.openInlineProjection(
+      CLIENT_A,
+      runAddress,
+      wrapperId
+    )) as InlineAddress;
+    await queueInlinePrompt(orchestrator, first, initialRevision, "first edit");
+    await orchestrator.whenInlineProjectionsIdle();
+    assert.strictEqual(await revision(), initialRevision + 1);
+    assert.strictEqual(
+      (orchestrator as any).workflowInstanceRegistry.findInstanceForRunAddress(
+        runAddress
+      ),
+      undefined,
+      "the static write must leave the run without a resident instance"
+    );
+
+    orchestrator.leaveInlineProjectionForSwitch(CLIENT_A, (message) =>
+      messages.get(CLIENT_A)!.push(message)
+    );
+    await (orchestrator as any).runLifecycleService.switchClientToRunAddress(
+      runAddress,
+      CLIENT_A
+    );
+    const reloaded = (orchestrator as any).workflowInstanceRegistry
+      .findInstanceForLineage(workflowKey);
+    assert.ok(reloaded, "returning to the run should bind/materialize a resident");
+    assert.strictEqual(
+      reloaded.getQueueState().definitionRevision,
+      await revision(),
+      "the rebound resident should reflect the disk revision"
+    );
+
+    const currentRevision = await revision();
+    const reopened = (await orchestrator.openInlineProjection(
+      CLIENT_A,
+      runAddress,
+      wrapperId
+    )) as InlineAddress;
+    await assert.doesNotReject(
+      queueInlinePrompt(orchestrator, reopened, currentRevision, "second edit")
+    );
+    await orchestrator.whenInlineProjectionsIdle();
+    assert.strictEqual(await revision(), currentRevision + 1);
+  }
+
   test.skip("the first inline edit after returning from a switch commits (pending: harness does not recreate the reported resident/disk divergence)", async () => {
     await commitAfterReturning("switch");
   });
 
   test.skip("the first inline edit after returning through Back commits (pending: harness does not recreate the reported resident/disk divergence)", async () => {
     await commitAfterReturning("back");
+  });
+
+  test.skip("a static first inline write stays current after switching back (pending: fixture does not reproduce the reported conflict)", async () => {
+    await commitAfterReturningFromStaticWrite();
   });
 
   test("the parent dispatching the wrapper turns every frame read-only with the exact child run at depth 1 and 2", async () => {
