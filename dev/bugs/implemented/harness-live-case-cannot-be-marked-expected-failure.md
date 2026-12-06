@@ -2,7 +2,7 @@
 
 - **Found:** 2026-12-05 by the backlog review (split from `antigravity-auto-sandbox-blocks-workspace-writes.md`)
 - **Area:** `src/test/harness/inline-config.harness.test.ts`, `src/test/harness/capabilityEvidence.ts`
-- **Severity:** low
+- **Resolution:** fixed in this commit
 
 ## Symptom
 

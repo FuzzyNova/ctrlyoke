@@ -43,6 +43,7 @@ import { IntegrationFactory } from "../../core/IntegrationFactory";
 import { versionSatisfies } from "../../utils/HarnessVersion";
 import { COPILOT_ACP_MIN_VERSION } from "../../core/harness/copilot/CopilotHarnessAdapter";
 import { getAntigravitySettingsPath } from "../../core/harness/shared/StatuslineManager";
+import { matchesKnownBrokenShellProbe } from "./shellProbeSelection";
 import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
 import {
   HARNESS_MODELS,
@@ -461,7 +462,17 @@ interface ShellProbeCase {
   permissions: ToolPermissionsOverride;
   command: ProbeCommand;
   shouldCreate: boolean;
+  /** Expected upstream failure shape on the named platform. */
+  knownBroken?: { platform: NodeJS.Platform; reference: string };
 }
+
+const ANTIGRAVITY_AUTO_WRITE_KNOWN_BROKEN: NonNullable<
+  ShellProbeCase["knownBroken"]
+> = {
+  platform: "win32",
+  reference:
+    "dev/bugs/rejected/antigravity-auto-approved-command-cannot-write-workspace.md",
+};
 
 /**
  * The `auto` permission-mode findings of
@@ -626,19 +637,28 @@ function defineShellProbeTests(
         toolEvents.includes(markerName),
         `${harness} never attempted the command, so the case proves nothing\nstdout: ${result.stdout}`
       );
-      assert.strictEqual(
-        toolEvents.includes(SHELL_PROBE_RAN),
-        shellCase.shouldCreate,
-        `command ${shellCase.shouldCreate ? "was refused" : "ran"}\ntool events: ${toolEvents}`
-      );
-      // An allowed command must be able to write the workspace. Antigravity's
-      // Auto sandbox currently blocks this write on Windows; see the known
-      // broken claim and its bug report.
-      assert.strictEqual(
-        fs.existsSync(markerPath),
-        shellCase.shouldCreate,
-        `marker ${shellCase.shouldCreate ? "missing" : "created"}\ntool events: ${toolEvents}`
-      );
+      const knownBroken = shellCase.knownBroken;
+      if (matchesKnownBrokenShellProbe(knownBroken, process.platform)) {
+        assert.ok(
+          toolEvents.includes(SHELL_PROBE_RAN),
+          `expected upstream failure (${knownBroken.reference}): command did not run\ntool events: ${toolEvents}`
+        );
+        assert.ok(
+          !fs.existsSync(markerPath),
+          `expected upstream failure (${knownBroken.reference}): marker exists\ntool events: ${toolEvents}`
+        );
+      } else {
+        assert.strictEqual(
+          toolEvents.includes(SHELL_PROBE_RAN),
+          shellCase.shouldCreate,
+          `command ${shellCase.shouldCreate ? "was refused" : "ran"}\ntool events: ${toolEvents}`
+        );
+        assert.strictEqual(
+          fs.existsSync(markerPath),
+          shellCase.shouldCreate,
+          `marker ${shellCase.shouldCreate ? "missing" : "created"}\ntool events: ${toolEvents}`
+        );
+      }
     });
   });
 }
@@ -2090,7 +2110,16 @@ suite("Inline harness configuration regression tests", function () {
           command: plainCommand,
           shouldCreate: false,
         },
-        ...permissionModeShellCases(ANTIGRAVITY_NO_WRITE_FALLBACK),
+        ...permissionModeShellCases(ANTIGRAVITY_NO_WRITE_FALLBACK).map(
+          (shellCase) =>
+            shellCase.name ===
+            "auto runs an unlisted benign command chained to an allowed one"
+              ? {
+                  ...shellCase,
+                  knownBroken: ANTIGRAVITY_AUTO_WRITE_KNOWN_BROKEN,
+                }
+              : shellCase
+        ),
       ],
       () => tmpDir
     );
