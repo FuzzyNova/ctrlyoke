@@ -1,3 +1,4 @@
+import { useShallow } from "zustand/react/shallow";
 import { useWorkflowStore } from "@store/workflowStore";
 import { useUiStore } from "@store/uiStore";
 import { calcContextPct } from "@utils/tokenUtils";
@@ -19,14 +20,13 @@ import { isWorkflowRunning } from "@utils/status";
  * Single source of truth shared by WorkflowStepsPanel and StepChipRail.
  */
 export function useContextPct() {
-  const {
-    steps,
-    currentStep,
-    executionState,
-    liveOrderedEntries,
-    historyOutputs,
-    liveContextWindow,
-  } = useWorkflowStore();
+  const { steps, currentStep, executionState, liveContextWindow } =
+    useWorkflowStore(useShallow((state) => ({
+      steps: state.steps,
+      currentStep: state.currentStep,
+      executionState: state.executionState,
+      liveContextWindow: state.liveContextWindow,
+    })));
   const { isViewingHistory } = useUiStore();
 
   return function getContextPct(index: number): number | undefined {
@@ -46,10 +46,11 @@ export function useContextPct() {
       }
     }
 
+    const state = useWorkflowStore.getState();
     const entries =
-      isViewingHistory && historyOutputs
-        ? historyOutputs.orderedEntries
-        : liveOrderedEntries;
+      isViewingHistory && state.historyOutputs
+        ? state.historyOutputs.orderedEntries
+        : state.liveOrderedEntries;
     // Condition/setup scripts emit later CLI entries at this same stepIndex and
     // carry no tokens, so only the step's own prompt phase can answer this.
     const cliEntry = [...entries]

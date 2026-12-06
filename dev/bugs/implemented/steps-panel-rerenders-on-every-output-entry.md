@@ -2,7 +2,7 @@
 
 - **Found:** 2026-11-27 by the round-14 dashboard step of the workflow-step plan (claude-cli)
 - **Area:** `src/ui/webview-react/components/layout/WorkflowStepsPanel.tsx`, `src/ui/webview-react/components/steps/StepChipRail.tsx`
-- **Severity:** low
+- **Resolution:** fixed in this commit
 
 ## Symptom
 

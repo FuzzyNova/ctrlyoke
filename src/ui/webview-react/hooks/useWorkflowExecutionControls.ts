@@ -1,3 +1,4 @@
+import { useShallow } from "zustand/react/shallow";
 import { useCallback, useMemo, useState } from "react";
 import { useWorkflowStore } from "@store/workflowStore";
 import { useUiStore } from "@store/uiStore";
@@ -77,7 +78,7 @@ export interface WorkflowExecutionControlsModel {
  * handlers (including the Re-run confirmation).
  */
 export function useWorkflowExecutionControls(): WorkflowExecutionControlsModel {
-  const { fileName, executionState } = useWorkflowStore();
+  const { fileName, executionState } = useWorkflowStore(useShallow((state) => ({ fileName: state.fileName, executionState: state.executionState })));
   const hasSteps = useWorkflowStore((s) => s.steps.length > 0);
   const hasFinalStep = useWorkflowStore((s) => s.finalStep !== null);
   const viewedRunUnstarted = useIsViewedRunUnstarted();

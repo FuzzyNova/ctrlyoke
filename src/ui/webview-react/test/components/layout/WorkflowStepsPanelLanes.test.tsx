@@ -1,3 +1,4 @@
+import { Profiler } from "react";
 import { act, cleanup, render, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WorkflowStepsPanel } from "@components/layout/WorkflowStepsPanel";
@@ -508,6 +509,18 @@ describe("useSubWorkflowRanWithIndex", () => {
       cliOutput: { output: `chunk ${sequence}` },
     } as never);
   }
+
+  it("does not commit the steps panel for ordinary streamed output", () => {
+    let commits = 0;
+    render(
+      <Profiler id="WorkflowStepsPanel" onRender={() => commits++}>
+        <WorkflowStepsPanel />
+      </Profiler>
+    );
+    const initialCommits = commits;
+    act(() => appendOrdinaryOutput(20));
+    expect(commits).toBe(initialCommits);
+  });
 
   it("re-renders its subscriber only when a settlement's ran-with data changes", () => {
     let renders = 0;

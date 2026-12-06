@@ -1,3 +1,4 @@
+import { Profiler } from "react";
 import {
   act,
   cleanup,
@@ -121,6 +122,26 @@ describe("Header execution controls", () => {
   afterEach(() => {
     cleanup();
     resetViewportWidth();
+  });
+
+  it("does not commit for ordinary streamed output", () => {
+    let commits = 0;
+    render(
+      <Profiler id="Header" onRender={() => commits++}>
+        <Header />
+      </Profiler>
+    );
+    const initialCommits = commits;
+    act(() => {
+      useWorkflowStore.getState().appendLiveEntry({
+        kind: "status",
+        target: { kind: "queue", stepIndex: 0 },
+        timestampMs: 10,
+        sequence: 1,
+        statusMessage: { message: "streaming", severity: "info" },
+      } as never);
+    });
+    expect(commits).toBe(initialCommits);
   });
 
   it.each([

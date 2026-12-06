@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from "react";
+import { useCallback } from "react";
 import { useWorkflowStore, type CliOutput } from "@store/workflowStore";
 import { useUiStore } from "@store/uiStore";
 import {
@@ -6,52 +6,31 @@ import {
   FINAL_STEP_PHASES,
   isPromptExecutionPhase,
 } from "../types/messages";
-import type { OrderedCliHistoryEntry } from "@root/types/OutputHistoryTypes";
+import type { OrderedCliHistoryEntry, OrderedHistoryEntry } from "@root/types/OutputHistoryTypes";
 
-/** The displayed output history: the viewed run's when browsing history, else live. */
-function useDisplayedOrderedEntries() {
-  const { liveOrderedEntries, historyOutputs } = useWorkflowStore();
-  const { isViewingHistory } = useUiStore();
-  return isViewingHistory && historyOutputs
-    ? historyOutputs.orderedEntries
-    : liveOrderedEntries;
+function findLatestFinalPromptEntry(
+  entries: readonly OrderedHistoryEntry[]
+): OrderedCliHistoryEntry | undefined {
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const entry = entries[i];
+    if (
+      entry.kind === OUTPUT_HISTORY_KINDS.CLI &&
+      isPromptExecutionPhase(entry.phase) &&
+      entry.target.kind === FINAL_STEP_PHASES.FINAL_STEP
+    ) return entry;
+  }
+  return undefined;
 }
 
 function useLatestFinalPromptEntry(): OrderedCliHistoryEntry | undefined {
-  const entries = useDisplayedOrderedEntries();
-
-  return useMemo(() => {
-    for (let i = entries.length - 1; i >= 0; i--) {
-      const entry = entries[i];
-      if (
-        entry.kind === OUTPUT_HISTORY_KINDS.CLI &&
-        isPromptExecutionPhase(entry.phase) &&
-        entry.target.kind === FINAL_STEP_PHASES.FINAL_STEP
-      ) {
-        return entry;
-      }
-    }
-    return undefined;
-  }, [entries]);
-}
-
-function useLatestQueuePromptEntries(): Map<number, OrderedCliHistoryEntry> {
-  const entries = useDisplayedOrderedEntries();
-
-  return useMemo(() => {
-    const result = new Map<number, OrderedCliHistoryEntry>();
-    for (const entry of entries) {
-      if (
-        entry.kind !== OUTPUT_HISTORY_KINDS.CLI ||
-        !isPromptExecutionPhase(entry.phase) ||
-        entry.target.kind !== FINAL_STEP_PHASES.QUEUE
-      ) {
-        continue;
-      }
-      result.set(entry.target.stepIndex, entry);
-    }
-    return result;
-  }, [entries]);
+  const isViewingHistory = useUiStore((state) => state.isViewingHistory);
+  return useWorkflowStore((state) =>
+    findLatestFinalPromptEntry(
+      isViewingHistory && state.historyOutputs
+        ? state.historyOutputs.orderedEntries
+        : state.liveOrderedEntries
+    )
+  );
 }
 
 /**
@@ -95,20 +74,42 @@ export function useFinalStepLatestPrompt(): string | undefined {
  * Shared by WorkflowStepsPanel and StepChipRail.
  */
 export function useLatestStepOutput() {
-  const latestEntries = useLatestQueuePromptEntries();
-
-  return useCallback(
-    (index: number) => latestEntries.get(index)?.cliOutput ?? null,
-    [latestEntries]
-  );
+  return useCallback((index: number) => {
+    const state = useWorkflowStore.getState();
+    const { isViewingHistory } = useUiStore.getState();
+    const entries = isViewingHistory && state.historyOutputs
+      ? state.historyOutputs.orderedEntries
+      : state.liveOrderedEntries;
+    for (let i = entries.length - 1; i >= 0; i--) {
+      const entry = entries[i];
+      if (
+        entry.kind === OUTPUT_HISTORY_KINDS.CLI &&
+        isPromptExecutionPhase(entry.phase) &&
+        entry.target.kind === FINAL_STEP_PHASES.QUEUE &&
+        entry.target.stepIndex === index
+      ) return entry.cliOutput;
+    }
+    return null;
+  }, []);
 }
 
 /** Returns a queue step's latest prompt-phase request text by step index. */
 export function useLatestStepPrompt() {
-  const latestEntries = useLatestQueuePromptEntries();
-
-  return useCallback(
-    (index: number) => latestEntries.get(index)?.prompt,
-    [latestEntries]
-  );
+  return useCallback((index: number) => {
+    const state = useWorkflowStore.getState();
+    const { isViewingHistory } = useUiStore.getState();
+    const entries = isViewingHistory && state.historyOutputs
+      ? state.historyOutputs.orderedEntries
+      : state.liveOrderedEntries;
+    for (let i = entries.length - 1; i >= 0; i--) {
+      const entry = entries[i];
+      if (
+        entry.kind === OUTPUT_HISTORY_KINDS.CLI &&
+        isPromptExecutionPhase(entry.phase) &&
+        entry.target.kind === FINAL_STEP_PHASES.QUEUE &&
+        entry.target.stepIndex === index
+      ) return entry.prompt;
+    }
+    return undefined;
+  }, []);
 }
