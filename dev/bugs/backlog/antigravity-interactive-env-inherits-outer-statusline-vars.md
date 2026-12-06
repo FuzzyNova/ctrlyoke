@@ -20,13 +20,13 @@ statusline to the outer run's sidecar directory.
 It isn't limited to agy or to interactive spawns. Every harness that uses the registration
 is affected:
 
-| Harness | Variables                                      | Registration                    |
-| ------- | ---------------------------------------------- | ------------------------------- |
-| claude  | `CTRLYOKE_CLAUDE_STATUSLINE_TOKEN` / `_DIR`    | `ClaudeHarnessAdapter.ts:166`   |
-| copilot | `CTRLYOKE_COPILOT_STATUSLINE_TOKEN` / `_DIR`   | `CopilotHarnessAdapter.ts:304`  |
-| qwen    | `CTRLYOKE_QWEN_STATUSLINE_TOKEN` / `_DIR`      | `QwenHarnessAdapter.ts:235`     |
-| agy     | `CTRLYOKE_AGY_STATUSLINE_TOKEN` / `_DIR`       | `AntigravityHarnessAdapter.ts:258` |
-| all     | `CTRLYOKE_STATUSLINE_WORKSPACE_ROOT` (shared)  |                                 |
+| Harness | Variables                                     | Registration                       |
+| ------- | --------------------------------------------- | ---------------------------------- |
+| claude  | `CTRLYOKE_CLAUDE_STATUSLINE_TOKEN` / `_DIR`   | `ClaudeHarnessAdapter.ts:166`      |
+| copilot | `CTRLYOKE_COPILOT_STATUSLINE_TOKEN` / `_DIR`  | `CopilotHarnessAdapter.ts:304`     |
+| qwen    | `CTRLYOKE_QWEN_STATUSLINE_TOKEN` / `_DIR`     | `QwenHarnessAdapter.ts:235`        |
+| agy     | `CTRLYOKE_AGY_STATUSLINE_TOKEN` / `_DIR`      | `AntigravityHarnessAdapter.ts:258` |
+| all     | `CTRLYOKE_STATUSLINE_WORKSPACE_ROOT` (shared) |                                    |
 
 Headless spawns leak the same way: `CliTransportCoordinator.ts:1356-1360` spreads
 `buildProcessEnv()` and then `getHeadlessSpawnEnv()`.

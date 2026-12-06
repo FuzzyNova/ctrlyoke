@@ -83,24 +83,24 @@ here assumes npm, a test runner or a particular language. "Start" means
 
 ### Tier 1: fixes real gaps seen in ctrlyoke's own loops
 
-| Name (working) | usedAs | Check | Why |
-| --- | --- | --- | --- |
-| `committed-changes` | endCondition | Tree clean **and** `HEAD` ≠ start | The motivating case. Fix and implementation steps and lanes should use it. The retry prompt says no commit was made and asks the agent to finish and commit, or to explain in its reply why nothing is needed. |
-| `clean-tree` | preCondition | `git status --porcelain` empty, `onFail: stopWorkflow` | Replaces the hand-written gate on every loop's `finalStep` and makes sure a step starts from a known state. (Making `committed` itself `usedAs: any` would be the alternative, but its retry prompt makes no sense as a pre-condition.) |
-| `no-git-operation-in-progress` | preCondition | None of `MERGE_HEAD`, `REBASE_HEAD`, `CHERRY_PICK_HEAD`, `REVERT_HEAD` or `rebase-merge/` in `git rev-parse --git-dir` | A step started in the middle of a rebase or merge commits into a half-finished operation. That failure is hard to notice and painful to undo. |
-| `no-conflict-markers` | endCondition | `git diff --check <start>` reports no conflict markers in what the step touched | Agents that merge or rebase sometimes commit `<<<<<<<` markers. `--check` also flags whitespace errors, so filter its output to conflict markers or make whitespace opt-in. |
+| Name (working)                 | usedAs       | Check                                                                                                                  | Why                                                                                                                                                                                                                                     |
+| ------------------------------ | ------------ | ---------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `committed-changes`            | endCondition | Tree clean **and** `HEAD` ≠ start                                                                                      | The motivating case. Fix and implementation steps and lanes should use it. The retry prompt says no commit was made and asks the agent to finish and commit, or to explain in its reply why nothing is needed.                          |
+| `clean-tree`                   | preCondition | `git status --porcelain` empty, `onFail: stopWorkflow`                                                                 | Replaces the hand-written gate on every loop's `finalStep` and makes sure a step starts from a known state. (Making `committed` itself `usedAs: any` would be the alternative, but its retry prompt makes no sense as a pre-condition.) |
+| `no-git-operation-in-progress` | preCondition | None of `MERGE_HEAD`, `REBASE_HEAD`, `CHERRY_PICK_HEAD`, `REVERT_HEAD` or `rebase-merge/` in `git rev-parse --git-dir` | A step started in the middle of a rebase or merge commits into a half-finished operation. That failure is hard to notice and painful to undo.                                                                                           |
+| `no-conflict-markers`          | endCondition | `git diff --check <start>` reports no conflict markers in what the step touched                                        | Agents that merge or rebase sometimes commit `<<<<<<<` markers. `--check` also flags whitespace errors, so filter its output to conflict markers or make whitespace opt-in.                                                             |
 
 ### Tier 2: guardrails that take a param
 
-| Name (working) | usedAs | Params | Check |
-| --- | --- | --- | --- |
-| `on-branch` | preCondition | `BRANCH` | The current branch equals `BRANCH`, which catches a step about to commit to the wrong branch or a detached HEAD. |
-| `changes-within-paths` | endCondition | `PATHS` (globs) | Every file changed since start matches `PATHS`. Use it for lanes and for steps told to touch only docs or only one package. |
-| `max-diff-size` | endCondition | `MAX_LINES` | Lines added plus deleted since start ≤ `MAX_LINES`. Catches a runaway rewrite or a reformat of the whole repo. |
-| `commit-message-matches` | endCondition | `PATTERN` | Every commit subject since start (`git log <start>..HEAD --format=%s`) matches `PATTERN`, e.g. conventional commits. The retry prompt asks for `git commit --amend` or a reword only of the step's own commits. |
-| `file-exists` | any | `PATH` | Pre-condition: an input the step needs exists, such as a plan doc. End condition: the step produced it. |
-| `file-changed` | endCondition | `PATH` | The step changed `PATH` since start, for example "update the plan doc" or "add a CHANGELOG entry". |
-| `command-succeeds` | any | `COMMAND` | Runs the project's own gate (`npm test`, `cargo test`, `make check`) with a polished retry prompt that includes the tail of stdout and stderr. The preset is project-agnostic; only the param is project-specific. It is mainly a well-written retry prompt, so weigh it against simply documenting the pattern. |
+| Name (working)           | usedAs       | Params          | Check                                                                                                                                                                                                                                                                                                            |
+| ------------------------ | ------------ | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `on-branch`              | preCondition | `BRANCH`        | The current branch equals `BRANCH`, which catches a step about to commit to the wrong branch or a detached HEAD.                                                                                                                                                                                                 |
+| `changes-within-paths`   | endCondition | `PATHS` (globs) | Every file changed since start matches `PATHS`. Use it for lanes and for steps told to touch only docs or only one package.                                                                                                                                                                                      |
+| `max-diff-size`          | endCondition | `MAX_LINES`     | Lines added plus deleted since start ≤ `MAX_LINES`. Catches a runaway rewrite or a reformat of the whole repo.                                                                                                                                                                                                   |
+| `commit-message-matches` | endCondition | `PATTERN`       | Every commit subject since start (`git log <start>..HEAD --format=%s`) matches `PATTERN`, e.g. conventional commits. The retry prompt asks for `git commit --amend` or a reword only of the step's own commits.                                                                                                  |
+| `file-exists`            | any          | `PATH`          | Pre-condition: an input the step needs exists, such as a plan doc. End condition: the step produced it.                                                                                                                                                                                                          |
+| `file-changed`           | endCondition | `PATH`          | The step changed `PATH` since start, for example "update the plan doc" or "add a CHANGELOG entry".                                                                                                                                                                                                               |
+| `command-succeeds`       | any          | `COMMAND`       | Runs the project's own gate (`npm test`, `cargo test`, `make check`) with a polished retry prompt that includes the tail of stdout and stderr. The preset is project-agnostic; only the param is project-specific. It is mainly a well-written retry prompt, so weigh it against simply documenting the pattern. |
 
 ### Tier 3: worth discussing, probably not built-ins
 
@@ -145,6 +145,7 @@ here assumes npm, a test runner or a particular language. "Start" means
    Leaning (a). It also lets a built-in be fixed in a later release without rewriting
    workflows, although a workflow's copied preset would then run new logic under an old
    copy. Decide whether that's acceptable, or whether the scheme should carry a version.
+
 2. Should a pre-condition also see the starting commit (always `HEAD` at that point), or
    only end conditions?
 3. Naming: `committed-changes` versus `made-commits`, and `clean-tree` versus making

@@ -25,7 +25,7 @@ has no way to express it:
 - Add an optional field to `ShellProbeCase` (around line 459), for example
   `knownBroken?: { platform: NodeJS.Platform; reference: string }`.
 - At the antigravity call site (around line 2093), tag the `auto runs an unlisted benign command
-  chained to an allowed one` case with `platform: "win32"` and
+chained to an allowed one` case with `platform: "win32"` and
   `reference: "dev/bugs/rejected/antigravity-auto-approved-command-cannot-write-workspace.md"`.
 - In `defineShellProbeTests`, when `knownBroken` matches `process.platform`, assert the current
   broken shape instead: the command ran (`SHELL_PROBE_RAN`/`SHELL_PROBE_EXECUTED` is in the

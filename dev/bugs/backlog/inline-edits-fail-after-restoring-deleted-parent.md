@@ -41,7 +41,7 @@ inline workflow, or switching away and back, does not help.
   `getInstanceForClient` (`dispatchDefinitionMutation`, `WorkflowOrchestrator.ts:6603`).
   `WorkflowInstance.insertWorkflowStepAfterIndex` (around `:5045`) calls
   `ensureEphemeralWorkingFile`, which ends in `createLineage`. So a parent edit after
-  delete-and-restore most likely writes a *new* lineage and leaves the restored one untouched.
+  delete-and-restore most likely writes a _new_ lineage and leaves the restored one untouched.
   Confirm this in the test.
 
 ## Suggested Fix
@@ -58,5 +58,5 @@ Decided 2026-12-05: reattach the instance when the workflow is restored.
   change. It is the counterpart of `clearWorkingFilePath`.
 - Cover the Undo-toast path as well, if it doesn't already go through `HISTORY_TRASH_RESTORE`.
 - Tests: trash and restore the base lineage, then (a) commit an inline edit and (b) make a
-  parent draft edit. Assert that both land in the *original* lineage and that no new lineage
+  parent draft edit. Assert that both land in the _original_ lineage and that no new lineage
   is created.

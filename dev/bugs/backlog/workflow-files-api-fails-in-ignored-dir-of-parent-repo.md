@@ -32,7 +32,7 @@ directory that the enclosing repository ignores:
   **empty output**. With `includeGitIgnored` off, the list is silently empty, with no 500,
   and the endpoint reports `isGitRepo: true`.
 - `getGitIgnoredEntries` (`GitUtils.ts:1708`, `ls-files --others --ignored --exclude-standard
-  --directory`) fails with `fatal: ... directory entry not superset of prefix` (exit 128).
+--directory`) fails with `fatal: ... directory entry not superset of prefix` (exit 128).
   `isGitUnavailableError` (`GitUtils.ts:411`) doesn't match that error, so it is rethrown and
   the endpoint returns 500. This happens only when `includeGitIgnored` is on.
 - `HostedWorkspaceViewerService.searchRootFiles` (around `:1041-1067`) has the same rethrow

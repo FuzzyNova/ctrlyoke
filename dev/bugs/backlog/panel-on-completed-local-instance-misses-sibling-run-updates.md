@@ -46,9 +46,10 @@ Line numbers verified 2026-12-05.
   The webview drops all of them, because `isForInactiveWorkflow` (`inboundMessageRouter.ts:264`)
   compares that id with the active id `inst:1b0a31cc`. `STEPS_EXTENDED` is dropped at `:1029`
   and `CLI_WATCH_OUTPUT` at `:1860`.
+
 - The local instance's file watcher also refuses to pick up the change:
   `PromptFileWatcher` logs `Working file changed but ignoring reload (state: completed)
-  to preserve dashboard view` (`PromptFileWatcher.ts:288`).
+to preserve dashboard view` (`PromptFileWatcher.ts:288`).
 - `handleExternalRunFinished` (`:1120`) does **not** put viewers back on a local instance.
   It sends the final summary and step statuses under the workflow-key id, then calls
   `notifyWorkflowDismissed`.
@@ -68,7 +69,7 @@ stale, and its header controls would act on an instance that doesn't own the run
   (`getViewAddressRegistry()`) is this run's `workflowKey`/`runRef`, or whose viewed id
   belongs to a local instance of the same working file. Use the same path a reload takes:
   `setViewedWorkflowId(client, workflowKey)` plus `replayWorkflowStateTo(workflowKey, sink,
-  client)`, exposed to the coordinator as a new host-port method.
+client)`, exposed to the coordinator as a new host-port method.
 - Retire any local instance that isn't in flight (paused, completed, stopped or error), not
   only a paused one.
 - In `handleExternalRunFinished`, after the terminal summary, reload the same viewers onto a

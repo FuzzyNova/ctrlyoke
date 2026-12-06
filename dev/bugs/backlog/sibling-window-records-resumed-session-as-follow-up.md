@@ -77,6 +77,7 @@ without the lock. That gate would break the follow-up feature. The condition has
    `PtyProcessManager`, and window B can't warn before resuming because it can't see A's
    terminals. Anything typed but not yet sent in A's terminal is lost; that's acceptable
    because B already owns the session. Add a **Changed** entry to `CHANGELOG.md`.
+
 2. **Backstop for the gap between watch polls:** skip both `persistResumedSessionActivity`
    and the live `updateCliStreamingEvents` when another host holds the run's lock.
    `SessionActivityRecorder` can't query the lock today. Pass in a port callback built on
@@ -95,6 +96,7 @@ Fix this in the same step as `panel-on-completed-local-instance-misses-sibling-r
 or immediately after it. Both change the same local-instance loop.
 
 Tests:
+
 - Starting an external watch on a run whose local instance has an open interactive terminal
   ends that terminal as SUPERSEDED and stops follow-up capture.
 - With an external lock holder, `handleSessionActivityResumed` persists nothing and streams

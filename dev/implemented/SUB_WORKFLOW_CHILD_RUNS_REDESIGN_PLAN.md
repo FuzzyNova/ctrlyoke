@@ -2062,8 +2062,8 @@ _roots`, `as PromptFile & { _runtime?: unknown }`, `root as WorkingFile`,
   - `8c7995e16` and `2fda6dca7` (31-cli-tests, antigravity `gemini-4-neon-high`, overlapping):
     MCP `append/edit/remove/reorder` on a file child, own execution and via `run.child`, land in
     the root's recorded copy and leave the source file byte-identical (§7.5); `history show
-    --json` (and `--summary`/`--events`) never serialize `resolvedWorkflow`; `continue --child
-    --headless --json` stays in memory (round 24 decision); a continuable bundle round trip
+--json` (and `--summary`/`--events`) never serialize `resolvedWorkflow`; `continue --child
+--headless --json` stays in memory (round 24 decision); a continuable bundle round trip
     keeps a file child's snapshot with a portable `sourcePath` and never bundles the source
     file (§7.6, in both `RunBundleExporter.test.ts` and `RunBundleChildren.test.ts`, which
     overlap but are kept); `resolveMutationRun` inlined in `src/mcp-server.ts`.
