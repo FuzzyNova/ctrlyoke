@@ -1,6 +1,9 @@
 import {
+  PANEL_SHORTCUT_BINDINGS,
   PICKER_SHORTCUT_BINDINGS,
   UI_PLATFORMS,
+  type AltShortcutBinding,
+  type PanelShortcutTarget,
   type PickerShortcutTarget,
   type UiPlatform,
 } from "@root/types/DashboardConstants";
@@ -52,10 +55,17 @@ export function formatShortcut(...parts: string[]): string {
     .join("+");
 }
 
+/** Label for an Alt shortcut, e.g. "Alt+Shift+M" ("Option+Shift+M" on macOS). */
+export function formatAltShortcut({
+  shift,
+  letter,
+}: AltShortcutBinding): string {
+  return formatShortcut("Alt", ...(shift ? ["Shift"] : []), letter);
+}
+
 /** Label for a picker shortcut, e.g. "Alt+Shift+M" ("Option+Shift+M" on macOS). */
 export function formatPickerShortcut(target: PickerShortcutTarget): string {
-  const { shift, letter } = PICKER_SHORTCUT_BINDINGS[target];
-  return formatShortcut("Alt", ...(shift ? ["Shift"] : []), letter);
+  return formatAltShortcut(PICKER_SHORTCUT_BINDINGS[target]);
 }
 
 /** Append a picker's shortcut to its tooltip as a final paragraph. */
@@ -66,4 +76,17 @@ export function withPickerShortcutHint(
   if (!target) return title;
   const hint = `Shortcut: ${formatPickerShortcut(target)}`;
   return title ? `${title}\n\n${hint}` : hint;
+}
+
+/** Label for a panel shortcut, e.g. "Alt+S" ("Option+S" on macOS). */
+export function formatPanelShortcut(target: PanelShortcutTarget): string {
+  return formatAltShortcut(PANEL_SHORTCUT_BINDINGS[target]);
+}
+
+/** A panel toggle's tooltip with its shortcut, e.g. "Steps (Alt+S)". */
+export function withPanelShortcutHint(
+  title: string,
+  target: PanelShortcutTarget
+): string {
+  return `${title} (${formatPanelShortcut(target)})`;
 }

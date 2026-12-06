@@ -7,22 +7,20 @@ import {
   type PickerShortcutTarget,
 } from "@root/types/DashboardConstants";
 import { WebviewLog } from "@utils/logger";
-
-type PickerShortcutKeyEvent = Pick<
-  KeyboardEvent,
-  "altKey" | "ctrlKey" | "metaKey" | "shiftKey" | "code"
->;
+import {
+  isAltShortcutLeftToFocus,
+  matchesAltShortcut,
+  type AltShortcutKeyEvent,
+} from "@utils/altShortcuts";
 
 /** The picker an Alt/Alt+Shift keypress targets, if any. */
 export function resolvePickerShortcutTarget(
-  event: PickerShortcutKeyEvent
+  event: AltShortcutKeyEvent
 ): PickerShortcutTarget | null {
-  if (!event.altKey || event.ctrlKey || event.metaKey) return null;
   return (
-    Object.values(PICKER_SHORTCUT_TARGETS).find((target) => {
-      const binding = PICKER_SHORTCUT_BINDINGS[target];
-      return binding.code === event.code && binding.shift === event.shiftKey;
-    }) ?? null
+    Object.values(PICKER_SHORTCUT_TARGETS).find((target) =>
+      matchesAltShortcut(event, PICKER_SHORTCUT_BINDINGS[target])
+    ) ?? null
   );
 }
 
@@ -50,15 +48,7 @@ export function usePickerShortcutKeyHandler() {
       const target = resolvePickerShortcutTarget(e);
       if (!target) return;
 
-      // Leave the keys to an open modal, and to a terminal, where Alt+letter
-      // is a readline/meta binding the shell expects to receive.
-      const focused = e.target instanceof Element ? e.target : null;
-      if (
-        focused?.closest(".xterm") ||
-        document.querySelector('[aria-modal="true"]')
-      ) {
-        return;
-      }
+      if (isAltShortcutLeftToFocus(e)) return;
 
       e.preventDefault();
       e.stopPropagation();

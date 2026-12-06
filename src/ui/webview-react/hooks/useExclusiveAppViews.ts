@@ -16,7 +16,7 @@ import { useWorkspaceViewerStore } from "@store/workspaceViewerStore";
  *
  * Opening any of them also leaves focus mode. On desktop focus mode is a
  * full-window overlay above the app views, so a view opened from a shortcut
- * (Ctrl+Shift+F) or a file link would otherwise open hidden beneath it.
+ * (Alt+K) or a file link would otherwise open hidden beneath it.
  */
 export function useExclusiveAppViews(): void {
   useEffect(() => {

@@ -58,6 +58,12 @@ The Prompt Editor's `Ctrl+Enter` (Run) and `Ctrl+Shift+Enter` (Queue) are wired 
 
 The harness/model/resume pickers (`Alt+H/M/R`, `Alt+Shift+H/M/R` for the step) had to fire from inside the prompt editor, and every Ctrl variant was already taken somewhere on that path: `Ctrl+H` (VS Code Replace; browser history in the hosted dashboard), `Ctrl+M` (CodeMirror's `defaultKeymap` toggles tab-focus mode), `Ctrl+Shift+M` (CodeMirror `lintKeymap` lint panel; VS Code Problems), `Ctrl+R` (VS Code Open Recent; page reload in a browser), `Ctrl+Shift+H` (VS Code Replace in Files). None of the Alt forms are bound in the webview or CodeMirror. `Ctrl+Alt` was rejected because it is AltGr on many European layouts (`Ctrl+Alt+M` types `µ` on a German keyboard).
 
+### Why every panel and picker shortcut is Alt
+
+Every webview shortcut that opens a picker or a panel is Alt+letter (`AltShortcutBinding` in `DashboardConstants.ts`), with one convention: plain Alt acts on the workflow, Alt+Shift on the step being edited (`Alt+P` Workflow Properties / `Alt+Shift+P` prompt properties, `Alt+H` / `Alt+Shift+H` harness). Ctrl/Cmd is left to the host on purpose. A capture-phase handler that consumes `Ctrl+,` or `Ctrl+Shift+F` stops VS Code (or the browser) from ever seeing it while the dashboard has focus — and the panel nearly always has focus — so users could no longer open VS Code's own Settings or Search from there. `Ctrl+Shift+F` was history search until it moved to `Alt+K` for this reason; don't reintroduce a Ctrl/Cmd panel shortcut that reuses a VS Code view shortcut.
+
+Letters to keep off: `E` and `F` (Chrome on Windows reserves Alt+E/Alt+F for its own menu, so the hosted dashboard can't claim them), and `E`, `I`, `N`, `U` (dead keys with Option on a US Mac layout). Ctrl+Alt is out too (AltGr on European layouts). A test in `usePanelShortcuts.test.ts` fails if two picker/panel/`Alt+L` bindings share a key.
+
 ### Key combos with low VS Code occupancy (safe to use for new `package.json` bindings)
 
 - `Ctrl+Shift+*` — most combinations are unbound globally
@@ -205,12 +211,28 @@ When a webview shortcut needs to trigger extension host logic, use `postMessage`
 | `Alt+H` / `Alt+M` / `Alt+R`              | `usePickerShortcutKeyHandler` (window, capture)            | Open the workflow-level harness / model / resume-session picker in Workflow Properties (expanding the panel and switching to its page). A repeat press while that picker's list has focus moves the highlight to the next option. Fires while a CodeMirror editor has focus; ignored while an `.xterm` terminal has focus (Alt+letter is a readline meta binding there) or an `aria-modal` dialog is open. Matched on `e.code`, because Option+letter on macOS reports a symbol (`µ`, `®`) in `e.key`. |
 | `Alt+Shift+H` / `M` / `R`                | `usePickerShortcutKeyHandler` (window, capture)            | The same for the step being edited, via the prompt editor footer's quick pickers. Same guards.                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `Alt+L`                                  | `useReadLastResponseKeyHandler` (window, capture)          | Announce the latest finished response through the screen-reader live region (`ScreenReaderAnnouncer`), in every `ui.accessibility.outputAnnouncements` mode including `none`. Same guards and `e.code` matching as the picker shortcuts.                                                                                                                                                                                                                                                               |
-| `Ctrl+Shift+F` / `Cmd+Shift+F`           | `useHistorySearchKeyHandler` (window, capture)             | Toggle the history search drawer (`HistorySearchDrawer`) — same action as the search button in `Header.tsx`. Fires even while a CodeMirror editor is focused: `createFindKeyHandlerExtension`'s own Ctrl/Cmd+F check ignores `shiftKey`, so this handler must win the capture phase before the event ever reaches the editor's DOM node, rather than deferring to it the way plain `Ctrl+F` below does.                                                                                                |
 | `Escape`                                 | `Modal`                                                    | Close the open modal                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `Escape`                                 | `GlobalSettingsDrawer`                                     | Close the settings search row when it is open; otherwise close the global settings drawer.                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `Escape`                                 | `StepEditor`                                               | Close the properties drawer                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `Escape`                                 | `HistorySearchDrawer`                                      | Close the history search drawer                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `Escape`                                 | `ContextMenu`                                              | Close the open context menu                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+
+### Panel toggles (`usePanelShortcuts`, window, capture)
+
+Each press opens a closed panel and closes an open one. App registers them through `useAppPanelShortcuts`, except `Alt+O`, which `OutputSection` registers so the collapse goes through `handleToggleOutputCollapse` and sets its `suppressOutputLayoutWorkRef` first. A target with no action (the workspace viewer in VS Code) leaves the key unconsumed, and so does an action that returns `false` — the drawer does that for a script or workflow step or a multi-selection, reading `editorStore` at keypress time so App doesn't re-render on every editor change. Matching and the modal/terminal guard are shared with the picker and `Alt+L` handlers in `@utils/altShortcuts`. All fire while a CodeMirror editor has focus.
+
+| Key           | Panel                                                                                                            |
+| ------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `Alt+S`       | Steps panel — desktop side panel (with `triggerPanelAnimation`); narrow layout overlay via App's animated toggle |
+| `Alt+Shift+S` | Step editor (`editorCollapsed`)                                                                                  |
+| `Alt+O`       | Output (`OutputSection`)                                                                                         |
+| `Alt+P`       | Workflow Properties — same split as Steps                                                                        |
+| `Alt+Shift+P` | Prompt properties drawer; expands a collapsed step editor with the drawer open                                   |
+| `Alt+G`       | Global Settings drawer                                                                                           |
+| `Alt+K`       | History Search drawer                                                                                            |
+| `Alt+X`       | Workspace viewer (browser dashboard only)                                                                        |
+
+Tooltips show them through `withPanelShortcutHint` (`@utils/platform`).
 
 ### Picker shortcuts: request flow
 
@@ -301,11 +323,11 @@ are deliberately exempt:
   terminals never remap these to Cmd on macOS.
 
 `formatShortcut` only belongs on tooltips for shortcuts whose handler truly
-treats Ctrl and Cmd as interchangeable — currently the history search
-tooltip (`Header.tsx`) and the undo/redo `<kbd>` labels (`UndoRedoControl.tsx`).
+treats Ctrl and Cmd as interchangeable — currently the undo/redo `<kbd>` labels (`UndoRedoControl.tsx`).
 It also renders `"Alt"` as `"Option"` on macOS, which is always correct
 (`e.altKey` is the Option key); the picker shortcuts' tooltip hints go through
-`formatPickerShortcut` / `withPickerShortcutHint`, which build on it.
+`formatPickerShortcut` / `withPickerShortcutHint` and the panel toggles' through
+`formatPanelShortcut` / `withPanelShortcutHint`, all built on `formatAltShortcut`.
 
 ## Key Formatting Cheat Sheet
 

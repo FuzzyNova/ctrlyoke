@@ -10,10 +10,13 @@ import { useUiStore } from "@store/uiStore";
 import { useWorkspaceViewerStore } from "@store/workspaceViewerStore";
 import { isStandalone } from "@hooks/useVsCodeApi";
 import { useClickOutside } from "@hooks/useClickOutside";
-import { formatShortcut } from "@utils/platform";
+import { withPanelShortcutHint } from "@utils/platform";
 import type { PopupPosition } from "@utils/dropdownUtils";
 import { HEADER_BUTTON_SIZES } from "@/constants";
-import { KEYBOARD_KEYS } from "@root/types/DashboardConstants";
+import {
+  KEYBOARD_KEYS,
+  PANEL_SHORTCUT_TARGETS,
+} from "@root/types/DashboardConstants";
 import { DropdownPortal } from "../shared/DropdownPortal";
 import { NavHistoryControls } from "../shared/NavHistoryControls";
 import { Icon } from "../shared/Icon";
@@ -255,7 +258,10 @@ export const HeaderOverflowMenu: React.FC<HeaderOverflowMenuProps> = ({
         <MenuRow
           icon="search"
           label="Search history"
-          title={`Search History (${formatShortcut("Ctrl", "Shift", "F")})`}
+          title={withPanelShortcutHint(
+            "Search History",
+            PANEL_SHORTCUT_TARGETS.HISTORY_SEARCH
+          )}
           active={isHistorySearchOpen}
           onClick={runAndClose(toggleHistorySearch)}
         />
@@ -263,6 +269,10 @@ export const HeaderOverflowMenu: React.FC<HeaderOverflowMenuProps> = ({
           <MenuRow
             icon="files"
             label="Explore files and changes"
+            title={withPanelShortcutHint(
+              "Explore files and changes",
+              PANEL_SHORTCUT_TARGETS.WORKSPACE_VIEWER
+            )}
             active={workspaceViewerOpen}
             onClick={runAndClose(toggleWorkspaceViewer)}
           />
@@ -270,6 +280,10 @@ export const HeaderOverflowMenu: React.FC<HeaderOverflowMenuProps> = ({
         <MenuRow
           icon="settings-gear"
           label="Global settings"
+          title={withPanelShortcutHint(
+            "Global Settings",
+            PANEL_SHORTCUT_TARGETS.GLOBAL_SETTINGS
+          )}
           active={globalSettingsOpen}
           onClick={runAndClose(toggleGlobalSettings)}
         />

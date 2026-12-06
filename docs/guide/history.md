@@ -7,7 +7,7 @@ getting back to a run, and how long runs are kept.
 ## Search History {#search}
 
 Open the **Search History** drawer with the magnifier button in the header,
-`Ctrl+Shift+F` (`Cmd+Shift+F` on macOS) while the dashboard has focus, or the
+`Alt+K` (`Option+K` on macOS) while the dashboard has focus, or the
 **ctrlyoke: Search ctrlyoke History** command. It searches every run in this
 workspace's history.
 

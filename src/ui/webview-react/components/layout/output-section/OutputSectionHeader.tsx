@@ -1,4 +1,9 @@
-import { OUTPUT_TABS, type OutputTab } from "@root/types/DashboardConstants";
+import {
+  OUTPUT_TABS,
+  PANEL_SHORTCUT_TARGETS,
+  type OutputTab,
+} from "@root/types/DashboardConstants";
+import { withPanelShortcutHint } from "@utils/platform";
 import { FONT_SIZE_LIMITS } from "@root/types/CtrlYokeSettings";
 import React from "react";
 import { ExpandCollapseAllDiffsButton, LiveDot } from "@components/shared";
@@ -97,6 +102,10 @@ export const OutputSectionHeader: React.FC<OutputSectionHeaderProps> = ({
           className="icon-btn cy-section-header-btn appearance-none"
           onClick={onToggleCollapse}
           aria-label="Collapse output"
+          title={withPanelShortcutHint(
+            "Collapse output",
+            PANEL_SHORTCUT_TARGETS.OUTPUT
+          )}
         >
           <Icon
             name="chevron-right"

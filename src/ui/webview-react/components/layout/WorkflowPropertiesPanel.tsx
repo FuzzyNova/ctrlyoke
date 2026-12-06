@@ -31,9 +31,11 @@ import type { InlineInheritableKey } from "@root/types/WebviewMessageTypes";
 import {
   CONDITION_USE_SITES,
   COMPATIBILITY_DIAGNOSTIC_SEVERITIES,
+  PANEL_SHORTCUT_TARGETS,
   TRUST_DECISIONS,
   WORKFLOW_PROPERTY_KEYS,
 } from "@root/types/DashboardConstants";
+import { withPanelShortcutHint } from "@utils/platform";
 import {
   useSettingsStore,
   type WorkflowProperties,
@@ -1551,6 +1553,7 @@ const WorkflowPropertiesPanelInner: React.FC<{
         icon="settings"
         title="Workflow Properties"
         onClick={handleToggle}
+        shortcutTarget={PANEL_SHORTCUT_TARGETS.WORKFLOW_PROPERTIES}
       />
     );
   }
@@ -1592,6 +1595,10 @@ const WorkflowPropertiesPanelInner: React.FC<{
               className="flex min-w-0 flex-1 items-center gap-1 border-none bg-transparent p-0 text-left text-description-fg transition-colors hover:text-foreground"
               onClick={handleToggle}
               aria-label="Collapse workflow properties"
+              title={withPanelShortcutHint(
+                "Collapse workflow properties",
+                PANEL_SHORTCUT_TARGETS.WORKFLOW_PROPERTIES
+              )}
             >
               {sectionHeaderContent}
             </button>

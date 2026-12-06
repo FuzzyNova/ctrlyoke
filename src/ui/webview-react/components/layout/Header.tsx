@@ -13,7 +13,7 @@ import { useWorkflowExecutionControls } from "@hooks/useWorkflowExecutionControl
 import { sendMessage } from "@messaging/sendMessage";
 import { WebviewLog } from "@utils/logger";
 import { startNewBlankWorkflow } from "@utils/newWorkflow";
-import { formatShortcut } from "@utils/platform";
+import { withPanelShortcutHint } from "@utils/platform";
 import { useExecutionPreviewStore } from "@store/executionPreviewStore";
 import { WorkflowControls } from "../workflow/WorkflowControls";
 import { WorkflowExecutionControls } from "../workflow/WorkflowExecutionControls";
@@ -34,7 +34,10 @@ import { DryRunModal } from "../shared/DryRunModal";
 import { HEADER_BUTTON_SIZES } from "../../constants";
 import { isLineageViewAddress } from "@root/utils/WorkflowViewAddress";
 import { saveTargetAddress } from "@utils/viewAddress";
-import { INLINE_PROJECTION_UI_TEXT } from "@root/types/DashboardConstants";
+import {
+  INLINE_PROJECTION_UI_TEXT,
+  PANEL_SHORTCUT_TARGETS,
+} from "@root/types/DashboardConstants";
 import { Icon } from "../shared/Icon";
 
 let saveRequestSequence = 0;
@@ -363,7 +366,10 @@ export const Header: React.FC = () => {
                     : "bg-btn-secondary-bg text-btn-secondary-fg hover:bg-btn-secondary-hover"
                 }`}
                 onClick={toggleHistorySearch}
-                title={`Search History (${formatShortcut("Ctrl", "Shift", "F")})`}
+                title={withPanelShortcutHint(
+                  "Search History",
+                  PANEL_SHORTCUT_TARGETS.HISTORY_SEARCH
+                )}
                 aria-label="Search history"
                 aria-pressed={isHistorySearchOpen}
               >
@@ -383,7 +389,10 @@ export const Header: React.FC = () => {
                         : "bg-btn-secondary-bg text-btn-secondary-fg hover:bg-btn-secondary-hover"
                     }`}
                     onClick={toggleWorkspaceViewer}
-                    title="Explore files and changes"
+                    title={withPanelShortcutHint(
+                      "Explore files and changes",
+                      PANEL_SHORTCUT_TARGETS.WORKSPACE_VIEWER
+                    )}
                     aria-label="Explore files and changes"
                     aria-pressed={workspaceViewerOpen}
                   >
@@ -404,7 +413,10 @@ export const Header: React.FC = () => {
                     : "bg-btn-secondary-bg text-btn-secondary-fg hover:bg-btn-secondary-hover"
                 }`}
                 onClick={toggleGlobalSettings}
-                title="Global Settings"
+                title={withPanelShortcutHint(
+                  "Global Settings",
+                  PANEL_SHORTCUT_TARGETS.GLOBAL_SETTINGS
+                )}
                 aria-label="Open global settings"
                 aria-pressed={globalSettingsOpen}
               >

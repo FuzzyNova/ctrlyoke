@@ -32,7 +32,9 @@ import {
   BULK_EDIT_DISABLED_REASONS,
   SUB_WORKFLOW_EDITOR_LABELS,
   INLINE_PROJECTION_UI_TEXT,
+  PANEL_SHORTCUT_TARGETS,
 } from "@root/types/DashboardConstants";
+import { withPanelShortcutHint } from "@utils/platform";
 import { useIsReadOnlyRunModeFrame } from "@hooks/useIsViewingInlineProjection";
 import { useRunModeSelectionLock } from "@hooks/useRunModeSelectionLock";
 import { triggerPanelAnimation } from "@utils/panelAnimation";
@@ -290,6 +292,7 @@ const EditorSectionInner: React.FC = () => {
         icon="edit"
         title="Editor"
         onClick={handleToggle}
+        shortcutTarget={PANEL_SHORTCUT_TARGETS.STEP_EDITOR}
       />
     );
   }
@@ -311,6 +314,10 @@ const EditorSectionInner: React.FC = () => {
           className="icon-btn cy-section-header-btn appearance-none"
           onClick={handleToggle}
           aria-label="Collapse editor"
+          title={withPanelShortcutHint(
+            "Collapse editor",
+            PANEL_SHORTCUT_TARGETS.STEP_EDITOR
+          )}
         >
           <Icon
             name="chevron-right"

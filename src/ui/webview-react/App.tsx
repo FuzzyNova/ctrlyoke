@@ -9,7 +9,7 @@ import { captureAndSendThemeVars } from "@messaging/sendMessage";
 import { useUndoRedoKeyHandler } from "@hooks/useUndoRedoKeyHandler";
 import { useFontSizeSync } from "@hooks/useFontSizeSync";
 import { useNewWorkflowKeyHandler } from "@hooks/useNewWorkflowKeyHandler";
-import { useHistorySearchKeyHandler } from "@hooks/useHistorySearchKeyHandler";
+import { useAppPanelShortcuts } from "@hooks/usePanelShortcuts";
 import { useScopedSelectAll } from "@hooks/useScopedSelectAll";
 import { usePickerShortcutKeyHandler } from "@hooks/usePickerShortcutKeyHandler";
 import { useReadLastResponseKeyHandler } from "@hooks/useReadLastResponseKeyHandler";
@@ -441,7 +441,10 @@ function App() {
   useInboundMessageRouter();
   useUndoRedoKeyHandler();
   useNewWorkflowKeyHandler();
-  useHistorySearchKeyHandler();
+  useAppPanelShortcuts({
+    onToggleMobileSteps: handleToggleMobileSteps,
+    onToggleMobileWorkflowProps: handleToggleMobileWorkflowProps,
+  });
   useScopedSelectAll();
   usePickerShortcutKeyHandler();
   useReadLastResponseKeyHandler();

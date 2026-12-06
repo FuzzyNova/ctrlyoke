@@ -12,8 +12,10 @@ import {
   DOCS_URLS,
   KEYBOARD_KEYS,
   SELECT_ALL_SCOPE_ATTRIBUTE,
+  PANEL_SHORTCUT_TARGETS,
   SELECT_ALL_SCOPES,
 } from "@root/types/DashboardConstants";
+import { withPanelShortcutHint } from "@utils/platform";
 import type { ParallelGroupDefinition } from "@root/types/CtrlYokeTypes";
 import { useUiStore } from "@store/uiStore";
 import { useEditorStore } from "@store/editorStore";
@@ -1768,6 +1770,14 @@ const WorkflowStepsPanelInner: React.FC<{
         onClick={isMobileMode ? undefined : handleToggle}
         role={isMobileMode ? undefined : "button"}
         aria-label={isMobileMode ? undefined : "Collapse steps"}
+        title={
+          isMobileMode
+            ? undefined
+            : withPanelShortcutHint(
+                "Collapse steps",
+                PANEL_SHORTCUT_TARGETS.STEPS
+              )
+        }
         tabIndex={isMobileMode ? undefined : 0}
         onKeyDown={
           isMobileMode

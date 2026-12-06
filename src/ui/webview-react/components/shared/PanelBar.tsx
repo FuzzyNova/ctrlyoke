@@ -1,5 +1,7 @@
 import React from "react";
 import { Icon } from "./Icon";
+import type { PanelShortcutTarget } from "@root/types/DashboardConstants";
+import { withPanelShortcutHint } from "@utils/platform";
 
 interface PanelBarProps {
   /** Section title (shown in horizontal bars, hidden in vertical bars) */
@@ -11,6 +13,8 @@ interface PanelBarProps {
   orientation: "horizontal" | "vertical";
   /** Called when the bar is clicked to expand the panel */
   onClick: () => void;
+  /** The shortcut that also expands the panel, shown in the tooltip. */
+  shortcutTarget?: PanelShortcutTarget;
 }
 
 /**
@@ -22,7 +26,11 @@ export const PanelBar: React.FC<PanelBarProps> = ({
   icon,
   orientation,
   onClick,
+  shortcutTarget,
 }) => {
+  const tooltip = shortcutTarget
+    ? withPanelShortcutHint(`Expand ${title}`, shortcutTarget)
+    : undefined;
   if (orientation === "vertical") {
     // Thin vertical column: just chevron + icon, no title text
     return (
@@ -31,6 +39,7 @@ export const PanelBar: React.FC<PanelBarProps> = ({
         className="flex h-full w-full appearance-none flex-col items-center justify-start gap-1 border-0 bg-transparent p-0 pt-1.5 text-description-fg transition-colors hover:text-foreground"
         onClick={onClick}
         aria-label={`Expand ${title}`}
+        title={tooltip}
       >
         <Icon name="chevron-right" className="text-xs" />
         <Icon name={icon} className="text-sm" />
@@ -45,6 +54,7 @@ export const PanelBar: React.FC<PanelBarProps> = ({
       className="cy-panel-bar"
       onClick={onClick}
       aria-label={`Expand ${title}`}
+      title={tooltip}
     >
       <Icon name="chevron-right" className="text-xs" />
       <Icon name={icon} className="text-sm" />

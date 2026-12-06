@@ -62,9 +62,9 @@ From left to right:
   when it has none. Renaming doesn't edit the file; the next Save writes the
   new name into it.
 - The [run controls](#run-controls).
-- **Search History** (`Ctrl+Shift+F`), **Explore files and changes** (browser
-  dashboard only; see [Workspace viewer](/guide/workspace-viewer)) and **Global
-  Settings**. See [Settings](/guide/settings).
+- **Search History** (`Alt+K`), **Explore files and changes** (`Alt+X`,
+  browser dashboard only; see [Workspace viewer](/guide/workspace-viewer)) and
+  **Global Settings** (`Alt+G`). See [Settings](/guide/settings).
 
 The state badge reads **Ready**, **Running**, **Pausing...**, **Paused**,
 **Stopped**, **Cancelling...**, **Completed** or **Error**.
@@ -424,7 +424,14 @@ These work while the dashboard has focus. On macOS, use `Cmd` for `Ctrl` and
 | `Ctrl+Shift+N`     | New workflow from a template                                                           |
 | `Ctrl+Enter`       | Run the prompt in the editor                                                           |
 | `Ctrl+Shift+Enter` | Queue the prompt in the editor                                                         |
-| `Ctrl+Shift+F`     | Search history                                                                         |
+| `Alt+S`            | Expand or collapse the Steps panel                                                     |
+| `Alt+Shift+S`      | Expand or collapse the step editor                                                     |
+| `Alt+O`            | Expand or collapse the output                                                          |
+| `Alt+P`            | Expand or collapse Workflow Properties                                                 |
+| `Alt+Shift+P`      | Open or close the properties drawer of the prompt you're editing                       |
+| `Alt+G`            | Open or close Global Settings                                                          |
+| `Alt+K`            | Open or close Search History                                                           |
+| `Alt+X`            | Open or close the [workspace viewer](/guide/workspace-viewer) (browser dashboard only) |
 | `Alt+H`            | Pick the workflow harness                                                              |
 | `Alt+M`            | Pick the workflow model                                                                |
 | `Alt+R`            | Pick the workflow's resume session setting                                             |
@@ -446,6 +453,16 @@ name to jump to it. `Enter` applies the highlighted option and `Escape` closes
 the picker; either way the cursor returns to where it was. The shortcuts are
 left alone while the terminal has focus, where `Alt` + letter belongs to the
 shell.
+
+The panel shortcuts open a closed panel and close an open one. As with the
+pickers, `Alt` acts on the workflow and `Alt+Shift` on the step you're
+editing. In a narrow layout, `Alt+S` and `Alt+P` slide the Steps and Workflow
+Properties panels in and out. `Alt+Shift+P` expands a collapsed step editor
+to show the drawer, and does nothing when the editor holds a script or
+workflow step or several steps are selected. Every dashboard shortcut that
+opens a panel or picker uses `Alt`, so VS Code's and the browser's own
+`Ctrl`/`Cmd` shortcuts, such as `Ctrl+,` for VS Code's settings, keep
+working while the dashboard has focus.
 
 ## Related
 

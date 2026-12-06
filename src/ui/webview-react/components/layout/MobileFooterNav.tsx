@@ -6,6 +6,8 @@ import { HEADER_BUTTON_SIZES } from "@/constants";
 import { WorkflowExecutionControls } from "../workflow/WorkflowExecutionControls";
 import { useElementNarrow } from "@hooks/useElementNarrow";
 import { Icon } from "../shared/Icon";
+import { withPanelShortcutHint } from "@utils/platform";
+import { PANEL_SHORTCUT_TARGETS } from "@root/types/DashboardConstants";
 import { EDITOR_FOOTER_SMALL_WIDTH } from "../editor/EditorFooter";
 
 interface MobileFooterNavProps {
@@ -83,7 +85,7 @@ export const MobileFooterNav: React.FC<MobileFooterNavProps> = ({
           className={pullClass(mobileStepsOpen, "left")}
           style={pullWidth}
           onClick={onToggleMobileSteps}
-          title="Steps"
+          title={withPanelShortcutHint("Steps", PANEL_SHORTCUT_TARGETS.STEPS)}
           aria-label="Toggle steps panel"
           aria-pressed={mobileStepsOpen}
         >
@@ -103,7 +105,10 @@ export const MobileFooterNav: React.FC<MobileFooterNavProps> = ({
           className={pullClass(mobileWorkflowPropsOpen, "right")}
           style={pullWidth}
           onClick={onToggleMobileWorkflowProps}
-          title="Workflow Properties"
+          title={withPanelShortcutHint(
+            "Workflow Properties",
+            PANEL_SHORTCUT_TARGETS.WORKFLOW_PROPERTIES
+          )}
           aria-label="Toggle workflow properties"
           aria-pressed={mobileWorkflowPropsOpen}
         >

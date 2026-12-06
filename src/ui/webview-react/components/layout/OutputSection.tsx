@@ -17,6 +17,7 @@ import {
   useElementTier,
 } from "@hooks/useElementNarrow";
 import { useOutputExport } from "@hooks/useOutputExport";
+import { usePanelShortcuts } from "@hooks/usePanelShortcuts";
 import { announceLastResponse } from "@hooks/useOutputAnnouncer";
 import { useOutputMinimapModel } from "@hooks/useOutputMinimapModel";
 import {
@@ -52,6 +53,7 @@ import {
   OUTPUT_SCROLL_APPLY_PHASES,
   OUTPUT_SCROLL_TARGET_KINDS,
   OUTPUT_TABS,
+  PANEL_SHORTCUT_TARGETS,
   type DiffViewType,
 } from "@root/types/DashboardConstants";
 import { type MinimapStep } from "../output/OutputMinimap";
@@ -75,6 +77,7 @@ import { OutputUndoDialogs } from "./output-section/OutputUndoDialogs";
 import { ChildRunChangesDialog } from "@components/output/ChildRunChangesDialog";
 
 import { triggerPanelAnimation } from "@utils/panelAnimation";
+import { withPanelShortcutHint } from "@utils/platform";
 import { useOutputContextMenu } from "@hooks/useOutputContextMenu";
 import { useLongPress } from "@hooks/useLongPress";
 import { useDelayedFlag } from "@hooks/useDelayedFlag";
@@ -1586,6 +1589,11 @@ const OutputSectionInner: React.FC = () => {
     triggerPanelAnimation();
     toggleOutputCollapse();
   }, [outputCollapsed, toggleOutputCollapse]);
+  // Alt+O goes through the same toggle so a collapse suppresses the layout
+  // bookkeeping above; the other panel shortcuts live in useAppPanelShortcuts.
+  usePanelShortcuts({
+    [PANEL_SHORTCUT_TARGETS.OUTPUT]: handleToggleOutputCollapse,
+  });
 
   const focusModeOpen = useUiStore((s) => s.focusModeOpen);
   const toggleFocusMode = useUiStore((s) => s.toggleFocusMode);
@@ -1697,6 +1705,10 @@ const OutputSectionInner: React.FC = () => {
       className="cy-panel-bar"
       onClick={handleToggleOutputCollapse}
       aria-label="Expand output"
+      title={withPanelShortcutHint(
+        "Expand output",
+        PANEL_SHORTCUT_TARGETS.OUTPUT
+      )}
     >
       <Icon name="chevron-right" className="text-xs" />
       <Icon name="output" className="text-sm" />

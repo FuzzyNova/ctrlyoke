@@ -23,7 +23,7 @@ export {
 } from "./useScrollOverflowEdges";
 export { useUndoRedoKeyHandler } from "./useUndoRedoKeyHandler";
 export { useNewWorkflowKeyHandler } from "./useNewWorkflowKeyHandler";
-export { useHistorySearchKeyHandler } from "./useHistorySearchKeyHandler";
+export { useAppPanelShortcuts, usePanelShortcuts } from "./usePanelShortcuts";
 export { useScopedSelectAll } from "./useScopedSelectAll";
 export { useLanguageIntelligence } from "./useLanguageIntelligence";
 export { usePropertiesTabOverrides } from "./usePropertiesTabOverrides";

@@ -7255,7 +7255,13 @@ export const PICKER_SHORTCUT_TARGETS = {
 export type PickerShortcutTarget =
   (typeof PICKER_SHORTCUT_TARGETS)[keyof typeof PICKER_SHORTCUT_TARGETS];
 
-export interface PickerShortcutBinding {
+/**
+ * An Alt (Option on macOS) or Alt+Shift keyboard shortcut. Every dashboard
+ * shortcut that opens a picker or a panel is one of these, so Ctrl/Cmd stay
+ * free for the host (VS Code or the browser) even while the dashboard has
+ * focus. See dev/reference/KEYBOARD_SHORTCUTS.md.
+ */
+export interface AltShortcutBinding {
   /**
    * `KeyboardEvent.code`, not `key`: Option+letter on macOS types a symbol
    * (Option+M is "µ"), so `key` never equals the letter there.
@@ -7263,13 +7269,13 @@ export interface PickerShortcutBinding {
   code: string;
   /** The letter shown in shortcut labels. */
   letter: string;
-  /** Shift selects the step-level picker; plain Alt the workflow-level one. */
+  /** Shift selects the step-level target; plain Alt the workflow-level one. */
   shift: boolean;
 }
 
 export const PICKER_SHORTCUT_BINDINGS: Record<
   PickerShortcutTarget,
-  PickerShortcutBinding
+  AltShortcutBinding
 > = {
   [PICKER_SHORTCUT_TARGETS.WORKFLOW_HARNESS]: {
     code: "KeyH",
@@ -7310,6 +7316,68 @@ export const PICKER_SHORTCUT_BINDINGS: Record<
  * ignored rather than popping a picker open on some later, unrelated mount.
  */
 export const PICKER_SHORTCUT_REQUEST_TTL_MS = 3000;
+
+/**
+ * Panels and app views one Alt shortcut opens and closes (see
+ * dev/reference/KEYBOARD_SHORTCUTS.md). As with the pickers, plain Alt acts
+ * on the workflow and Alt+Shift on the step being edited.
+ */
+export const PANEL_SHORTCUT_TARGETS = {
+  STEPS: "steps",
+  STEP_EDITOR: "stepEditor",
+  OUTPUT: "output",
+  WORKFLOW_PROPERTIES: "workflowProperties",
+  PROMPT_PROPERTIES: "promptProperties",
+  GLOBAL_SETTINGS: "globalSettings",
+  HISTORY_SEARCH: "historySearch",
+  WORKSPACE_VIEWER: "workspaceViewer",
+} as const;
+
+export type PanelShortcutTarget =
+  (typeof PANEL_SHORTCUT_TARGETS)[keyof typeof PANEL_SHORTCUT_TARGETS];
+
+/**
+ * Letters to stay off: E and F open Chrome's own menu on Windows (the browser
+ * dashboard cannot claim them), and E, I, N and U are dead keys with Option on
+ * a US Mac layout.
+ */
+export const PANEL_SHORTCUT_BINDINGS: Record<
+  PanelShortcutTarget,
+  AltShortcutBinding
+> = {
+  [PANEL_SHORTCUT_TARGETS.STEPS]: { code: "KeyS", letter: "S", shift: false },
+  [PANEL_SHORTCUT_TARGETS.STEP_EDITOR]: {
+    code: "KeyS",
+    letter: "S",
+    shift: true,
+  },
+  [PANEL_SHORTCUT_TARGETS.OUTPUT]: { code: "KeyO", letter: "O", shift: false },
+  [PANEL_SHORTCUT_TARGETS.WORKFLOW_PROPERTIES]: {
+    code: "KeyP",
+    letter: "P",
+    shift: false,
+  },
+  [PANEL_SHORTCUT_TARGETS.PROMPT_PROPERTIES]: {
+    code: "KeyP",
+    letter: "P",
+    shift: true,
+  },
+  [PANEL_SHORTCUT_TARGETS.GLOBAL_SETTINGS]: {
+    code: "KeyG",
+    letter: "G",
+    shift: false,
+  },
+  [PANEL_SHORTCUT_TARGETS.HISTORY_SEARCH]: {
+    code: "KeyK",
+    letter: "K",
+    shift: false,
+  },
+  [PANEL_SHORTCUT_TARGETS.WORKSPACE_VIEWER]: {
+    code: "KeyX",
+    letter: "X",
+    shift: false,
+  },
+};
 
 /** Friendly host-OS tag detected client-side from `navigator`, distinct from Node's `process.platform`. */
 export const UI_PLATFORMS = {

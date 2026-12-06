@@ -11,7 +11,11 @@ import type { DrawerPage } from "../../types/drawerPages";
 import type { HarnessId } from "../../types/messages";
 import type { TabIconOverride } from "../shared/tabBadgeUtils";
 import { useEditorStore } from "../../store/editorStore";
-import { BULK_EDIT_DISABLED_REASONS } from "@root/types/DashboardConstants";
+import {
+  BULK_EDIT_DISABLED_REASONS,
+  PANEL_SHORTCUT_TARGETS,
+} from "@root/types/DashboardConstants";
+import { withPanelShortcutHint } from "@utils/platform";
 import { useIsViewingInlineProjection } from "../../hooks/useIsViewingInlineProjection";
 import { Icon } from "../shared/Icon";
 import { ParallelStepsIcon } from "../shared/ParallelStepsIcon";
@@ -185,7 +189,10 @@ export const EditorFooter: React.FC<EditorFooterProps> = ({
           }`}
           onClick={onToggleProperties}
           disabled={isBulkMode}
-          title="Toggle prompt properties"
+          title={withPanelShortcutHint(
+            "Toggle prompt properties",
+            PANEL_SHORTCUT_TARGETS.PROMPT_PROPERTIES
+          )}
           aria-label="Toggle prompt properties"
         >
           <Icon name="settings" />
