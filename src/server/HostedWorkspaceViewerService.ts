@@ -123,6 +123,7 @@ import {
   getGitMutationTimeoutMs,
   getGitWholeRepoTimeoutMs,
   literalGitPathspec,
+  workspaceGitRoot,
 } from "../utils/GitUtils";
 import {
   DIFF_CHANGE_TYPES,
@@ -1042,6 +1043,10 @@ export class HostedWorkspaceViewerService {
     root: string,
     includeGitIgnored: boolean
   ): AsyncGenerator<string[]> {
+    if (!(await workspaceGitRoot(root))) {
+      yield* iterateSearchFiles(root);
+      return;
+    }
     const trackedFiles = new Set<string>();
     const trackedChunks: string[][] = [];
     let ignoredEntries: string[] = [];

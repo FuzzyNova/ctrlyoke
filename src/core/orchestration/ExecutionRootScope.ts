@@ -4,6 +4,7 @@ import * as path from "path";
 import {
   absoluteGitDir,
   liveGitLocations,
+  workspaceGitRoot,
   type GitLocationLookup,
 } from "../../utils/GitUtils";
 import { writeFileAtomic } from "../../utils/AtomicFileUtils";
@@ -58,7 +59,10 @@ export async function resolveExecutionRootScope(
   git: GitLocationLookup = liveGitLocations
 ): Promise<ExecutionRootScope> {
   const canonicalExecutionRoot = await realpathOrResolved(executionRoot);
-  const worktreeGitDir = await absoluteGitDir(canonicalExecutionRoot);
+  const gitRoot = await workspaceGitRoot(canonicalExecutionRoot);
+  const worktreeGitDir = gitRoot
+    ? await absoluteGitDir(canonicalExecutionRoot)
+    : null;
   const identity = foldPathForCompare(
     await realpathOrResolved(worktreeGitDir ?? canonicalExecutionRoot)
   );

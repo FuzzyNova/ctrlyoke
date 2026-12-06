@@ -2,7 +2,7 @@
 
 - **Found:** 2026-12-01 by the inline-workflow plan's pass 27 Playwright review
 - **Area:** `scripts/reset-dev-tempdir.mjs`, `scripts/dev-host.mjs`
-- **Severity:** low
+- **Resolution:** fixed in this commit
 
 ## Symptom
 

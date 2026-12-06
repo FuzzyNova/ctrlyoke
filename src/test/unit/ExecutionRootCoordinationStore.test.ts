@@ -109,6 +109,21 @@ suite("ExecutionRootCoordinationStore", function () {
     }
   });
 
+  test("uses local storage for a workspace ignored by its parent repository", async () => {
+    const root = await tempDirectory("ignored-workspace");
+    const workspace = path.join(root, "ignored");
+    await fs.mkdir(workspace);
+    try {
+      execFileSync("git", ["init", "--quiet"], { cwd: root });
+      await fs.writeFile(path.join(root, ".gitignore"), "ignored/\n");
+      const scope = await resolveExecutionRootScope(workspace);
+      assert.strictEqual(scope.gitCommonDir, undefined);
+      assert.strictEqual(scope.executionRoot, await fs.realpath(workspace));
+    } finally {
+      await removeDirectory(root);
+    }
+  });
+
   test("uses worktree-specific identity with common Git storage", async () => {
     const parent = await tempDirectory("git-shapes");
     const source = path.join(parent, "source");

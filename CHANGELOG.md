@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Workspaces inside directories ignored by an enclosing Git repository are treated as non-Git workspaces for workflow discovery, hosted search and execution lease scoping.
+
 ### Added
 
 - Settings can store a condition preset library and select presets to seed new runs and drafts. **Settings > Workflow Defaults > Validation** has a **Condition Presets** card to add, edit, rename and delete library presets, duplicate the built-in `committed`, and check the presets new workflows start with; a checked name that no longer exists is flagged and can be removed.

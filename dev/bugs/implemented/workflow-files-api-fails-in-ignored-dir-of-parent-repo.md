@@ -2,7 +2,7 @@
 
 - **Found:** 2026-12-01 by the inline-workflow orchestrator's Playwright pass (round 22 review)
 - **Area:** `src/server/` (`/api/workflow-files`), `src/utils/GitUtils.ts`
-- **Severity:** low
+- **Resolution:** fixed in this commit
 
 ## Symptom
 

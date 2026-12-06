@@ -5,6 +5,7 @@ import {
   getGitFilesIncludingNestedRepos,
   getGitIgnoredEntries,
   isGitUnavailableError,
+  workspaceGitRoot,
 } from "./GitUtils";
 import { iterateSearchFiles } from "./WorkspaceSearchFileWalker";
 import { BUNDLE_MANIFEST_FILE_NAME } from "../types/DashboardConstants";
@@ -83,44 +84,7 @@ export async function findWorkflowFilesInWorkspace(
   const dependencies = { ...DEFAULT_DEPENDENCIES, ...options.dependencies };
   const entries: Array<{ relativePath: string; gitIgnored?: boolean }> = [];
 
-  try {
-    for await (const chunk of dependencies.getGitFilesIncludingNestedRepos(
-      root
-    )) {
-      for (const gitPath of chunk) {
-        const relativePath = toPortablePath(gitPath);
-        if (getCtrlYokeFileKind(path.basename(relativePath)) === null) continue;
-        entries.push({ relativePath, gitIgnored: false });
-      }
-    }
-    if (options.includeGitIgnored) {
-      const ignored = await dependencies.getGitIgnoredEntries(root);
-      const ignoredFiles = ignored.filter((entry) => !entry.endsWith("/"));
-      const ignoredDirectories = ignored
-        .filter((entry) => entry.endsWith("/"))
-        .map((entry) => entry.slice(0, -1));
-      for (const entry of ignoredFiles) {
-        const relativePath = toPortablePath(entry);
-        if (getCtrlYokeFileKind(path.basename(relativePath)) !== null) {
-          entries.push({ relativePath, gitIgnored: true });
-        }
-      }
-      for await (const files of iterateSearchFiles(
-        root,
-        ignoredDirectories,
-        IGNORED_WORKFLOW_SCAN_DIRS,
-        false
-      )) {
-        for (const file of files) {
-          const relativePath = toPortablePath(file);
-          if (getCtrlYokeFileKind(path.basename(relativePath)) !== null) {
-            entries.push({ relativePath, gitIgnored: true });
-          }
-        }
-      }
-    }
-  } catch (error) {
-    if (!isGitUnavailableError(error)) throw error;
+  if (!(await workspaceGitRoot(root))) {
     for await (const files of iterateSearchFiles(
       root,
       [""],
@@ -129,8 +93,61 @@ export async function findWorkflowFilesInWorkspace(
     )) {
       for (const file of files) {
         const relativePath = toPortablePath(file);
-        if (getCtrlYokeFileKind(path.basename(relativePath)) !== null) {
+        if (getCtrlYokeFileKind(path.basename(relativePath)) !== null)
           entries.push({ relativePath });
+      }
+    }
+  } else {
+    try {
+      for await (const chunk of dependencies.getGitFilesIncludingNestedRepos(
+        root
+      )) {
+        for (const gitPath of chunk) {
+          const relativePath = toPortablePath(gitPath);
+          if (getCtrlYokeFileKind(path.basename(relativePath)) === null)
+            continue;
+          entries.push({ relativePath, gitIgnored: false });
+        }
+      }
+      if (options.includeGitIgnored) {
+        const ignored = await dependencies.getGitIgnoredEntries(root);
+        const ignoredFiles = ignored.filter((entry) => !entry.endsWith("/"));
+        const ignoredDirectories = ignored
+          .filter((entry) => entry.endsWith("/"))
+          .map((entry) => entry.slice(0, -1));
+        for (const entry of ignoredFiles) {
+          const relativePath = toPortablePath(entry);
+          if (getCtrlYokeFileKind(path.basename(relativePath)) !== null) {
+            entries.push({ relativePath, gitIgnored: true });
+          }
+        }
+        for await (const files of iterateSearchFiles(
+          root,
+          ignoredDirectories,
+          IGNORED_WORKFLOW_SCAN_DIRS,
+          false
+        )) {
+          for (const file of files) {
+            const relativePath = toPortablePath(file);
+            if (getCtrlYokeFileKind(path.basename(relativePath)) !== null) {
+              entries.push({ relativePath, gitIgnored: true });
+            }
+          }
+        }
+      }
+    } catch (error) {
+      if (!isGitUnavailableError(error)) throw error;
+      for await (const files of iterateSearchFiles(
+        root,
+        [""],
+        IGNORED_WORKFLOW_SCAN_DIRS,
+        false
+      )) {
+        for (const file of files) {
+          const relativePath = toPortablePath(file);
+          if (getCtrlYokeFileKind(path.basename(relativePath)) !== null) {
+            entries.push({ relativePath });
+          }
         }
       }
     }
