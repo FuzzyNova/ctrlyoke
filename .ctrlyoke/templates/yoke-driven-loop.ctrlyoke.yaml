@@ -127,10 +127,11 @@ finalStep:
     you can use subagents to help review and plan.
     you can also use playwright and dev server to review and test changes if needed.
 
-    For model selection, prefer haiku or 6-luna for most tasks, sonnet, 6.1-terra for moderately
+    For model selection, prefer haiku or 6-luna for most tasks, sonnet or 6.1-terra or Gemini Neon for moderately
     complex steps, and only use opus or 6.2-sol for highly complex tasks (should be rare),
     only use fable or 6.2-Astra in extreme circumstances that are worth the high price
-    (should be almost never). Try to spread the work out between claude code and codex harnesses.
+    (should be almost never). Try to spread the work out between claude code and codex harnesses
+    since they have the most generous usage limits. Use antigravity only to supplement if usage is getting low.
   # The final step never runs alongside other steps, so each pass can require a
   # clean tree when it ends. A dirty tree resumes the step's session to finish
   # and commit; after two retries the workflow stops. stderr is folded into
