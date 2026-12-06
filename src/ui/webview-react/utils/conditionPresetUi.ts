@@ -16,7 +16,6 @@ import {
   CONDITION_PRESET_ALLOWED_ACTIONS,
   CONDITION_PRESET_ALLOWED_END_ONLY_FIELDS,
   CONDITION_PRESET_END_ONLY_FIELDS,
-  CONDITION_PRESET_NAME_PATTERN,
   CONDITION_PRESET_PARAM_PATTERN,
   CONDITION_PRESET_UNRESOLVED_REASONS,
   USE_SITE_LABELS,
@@ -280,25 +279,6 @@ export function blankPreset(): ConditionPreset {
 }
 
 /**
- * Why `name` can't be a preset name, or `undefined` when it can. `existing` is
- * every name already in the map; `ignore` is the name being renamed.
- */
-export function presetNameError(
-  name: string,
-  existing: readonly string[],
-  ignore?: string
-): string | undefined {
-  if (name === "") return "Enter a preset name.";
-  if (!CONDITION_PRESET_NAME_PATTERN.test(name)) {
-    return "Use letters, digits, '-' and '_', starting with a letter.";
-  }
-  if (name !== ignore && existing.includes(name)) {
-    return `A preset named '${name}' already exists.`;
-  }
-  return undefined;
-}
-
-/**
  * Why `param` can't be added to `preset`, or `undefined` when it can. A param
  * is an environment-variable name and may not collide with the preset's `env`.
  */
@@ -313,32 +293,6 @@ export function presetParamError(
     return `'${param}' is already set in this preset's env.`;
   }
   return undefined;
-}
-
-/** A name for a copy of `name` that no entry of `existing` uses. */
-export function uniqueCopyName(
-  name: string,
-  existing: readonly string[]
-): string {
-  const base = `${name}Copy`;
-  if (!existing.includes(base)) return base;
-  let n = 2;
-  while (existing.includes(`${base}${n}`)) n += 1;
-  return `${base}${n}`;
-}
-
-/** `value` with `from` renamed to `to`, keeping map order. */
-export function renamePreset(
-  value: ConditionPresets,
-  from: string,
-  to: string
-): Record<string, ConditionPreset> {
-  return Object.fromEntries(
-    Object.entries(value).map(([name, preset]) => [
-      name === from ? to : name,
-      preset,
-    ])
-  );
 }
 
 /** One row of the properties panel's presets section. */
