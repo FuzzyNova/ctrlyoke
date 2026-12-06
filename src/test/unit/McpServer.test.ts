@@ -4524,9 +4524,43 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
 
     const status = responseJson(await server.invokeTool("workflow_status", {}));
     assert.deepStrictEqual(status.metadata.worktreePresets, [
-      { name: "lane", merge: true, setup: "npm ci" },
-      { name: "scratch", merge: false, setup: "" },
+      { name: "lane", mode: "managed", merge: true, setup: "npm ci" },
+      { name: "scratch", mode: "managed", merge: false, setup: "" },
     ]);
+  });
+
+  test("append_step rejects named lanes sharing a parallel branch or the run branch", async () => {
+    const server = await setup();
+    const run = await createLaneRun("named-lane-collision", {
+      docs: { mode: "named", branch: "agent/docs" },
+      alias: { mode: "named", branch: "refs/heads/agent/docs" },
+    });
+    await assert.rejects(
+      server.invokeTool(MCP_APPEND_STEP_TOOL_NAME, {
+        position: "end",
+        steps: [
+          {
+            parallel: [
+              { prompt: "one", worktree: { use: "docs" } },
+              { prompt: "two", worktree: { use: "alias" } },
+            ],
+          },
+        ],
+      }),
+      /same named worktree "agent\/docs"/
+    );
+    const workingFile = JSON.parse(
+      await fs.readFile(run.runFilePath, "utf8")
+    ) as WorkingFile;
+    workingFile.worktree = { mode: "named", branch: "agent/docs" };
+    await writeJoinedRunFileFixture(run.runFilePath, workingFile);
+    await assert.rejects(
+      server.invokeTool(MCP_APPEND_STEP_TOOL_NAME, {
+        position: "end",
+        steps: [{ prompt: "one", worktree: { use: "docs" } }],
+      }),
+      /held by the attached run/
+    );
   });
 
   test("append_step wraps flat items and parallel members into lanes with a copied preset", async () => {
@@ -4726,7 +4760,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     };
     workingFile.worktreePresets = {
       lane: { mode: "managed", merge: true, setup: "npm ci" },
-      solo: { mode: "managed", keep: true },
+      solo: { mode: "named", branch: "agent/solo" },
     };
     await writeJoinedRunFileFixture(run.runFilePath, workingFile);
   }
@@ -4744,7 +4778,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     try {
       await addLanePresets(run);
       const laneMerge = { mode: "managed", merge: true, setup: "npm ci" };
-      const solo = { mode: "managed", keep: true };
+      const solo = { mode: "named", branch: "agent/solo" };
       await server.invokeTool(MCP_APPEND_STEP_TOOL_NAME, {
         position: 2,
         steps: [
@@ -4795,6 +4829,20 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
         },
       });
 
+      // A named lane remains editable and can switch back to managed.
+      await server.invokeTool(MCP_EDIT_STEP_TOOL_NAME, {
+        index: 2,
+        updates: { prompt: "named edit", worktree: { use: "lane" } },
+      });
+      assert.deepStrictEqual(
+        ((await readStep(run, 2)) as SubWorkflowStep).workflow,
+        {
+          prompt: "named edit",
+          endCondition: committedGate,
+          worktree: laneMerge,
+        }
+      );
+
       // Clearing worktree unwraps the lane into a plain prompt step.
       const unwrapped = responseJson(
         await server.invokeTool(MCP_EDIT_STEP_TOOL_NAME, {
@@ -4806,7 +4854,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       assert.strictEqual(unwrapped.changed, true);
       assert.deepStrictEqual(stripStepIds(await readStep(run, 2)), {
         name: "Renamed",
-        prompt: "lane work v2",
+        prompt: "named edit",
         endCondition: committedGate,
       });
       assert.strictEqual((await readStep(run, 2))._runtime?.stepId, stepId);

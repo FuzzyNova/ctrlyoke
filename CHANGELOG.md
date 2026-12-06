@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- MCP lanes can use named worktree presets sequentially; status reports each preset’s mode and named branch, and conflicting parallel lanes are refused.
+
 - Secondary buttons show the theme's button border, so they read as buttons in themes with a transparent secondary background, such as Default Dark Modern.
 - Dashboard dropdowns unroll from their button when they open and roll back when they close (instantly when the system asks for reduced motion).
 - Template variables can opt in to preserving an explicitly cleared value with `allowEmpty: true`, so Spec-Driven Loop can create lanes with no setup command.

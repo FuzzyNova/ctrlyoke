@@ -312,19 +312,34 @@ function worktreeCollisionIssue(
 ): ParallelGroupPreflightIssue | undefined {
   const branch = memberNamedBranch(member, workflow.worktreePresets);
   if (branch === undefined) return undefined;
-  const holders = reservedMembers
-    .filter(
-      (reserved) =>
-        memberNamedBranch(reserved, workflow.worktreePresets) === branch
-    )
-    .map((reserved) => reserved.stepIndex);
-  if (holders.length === 0) return undefined;
-  const indices = [...holders, member.stepIndex].sort((a, b) => a - b);
-  return {
-    code: PARALLEL_GROUP_PREFLIGHT_DIAGNOSTIC_CODES.WORKTREE_COLLISION,
-    memberIndices: indices,
-    message: `${memberList(workflow, indices)} use the same named worktree "${branch}" in one parallel group. ${WORKTREE_COLLISION_GUIDANCE}`,
-  };
+  return worktreeCollisionIssueAmong(workflow, [
+    ...reservedMembers.map((reserved) => ({
+      stepIndex: reserved.stepIndex,
+      branch: memberNamedBranch(reserved, workflow.worktreePresets),
+    })),
+    { stepIndex: member.stepIndex, branch },
+  ]);
+}
+
+/** Find a named branch shared by members, using the same diagnostics at admission and preflight. */
+export function worktreeCollisionIssueAmong(
+  workflow: PromptFile,
+  members: readonly { stepIndex: number; branch: string | undefined }[]
+): ParallelGroupPreflightIssue | undefined {
+  for (const member of members) {
+    if (member.branch === undefined) continue;
+    const indices = members
+      .filter((other) => other.branch === member.branch)
+      .map((other) => other.stepIndex)
+      .sort((a, b) => a - b);
+    if (indices.length > 1)
+      return {
+        code: PARALLEL_GROUP_PREFLIGHT_DIAGNOSTIC_CODES.WORKTREE_COLLISION,
+        memberIndices: indices,
+        message: `${memberList(workflow, indices)} use the same named worktree "${member.branch}" in one parallel group. ${WORKTREE_COLLISION_GUIDANCE}`,
+      };
+  }
+  return undefined;
 }
 
 /**

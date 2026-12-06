@@ -1,3 +1,6 @@
+import { worktreeCollisionIssueAmong } from "./core/ParallelGroupPreflight";
+import { classifySubWorkflowWorktree } from "./utils/WorktreeConfigShape";
+import { normalizeNamedWorktreeBranch } from "./utils/BranchName";
 /**
  * ctrlyoke MCP Server
  *
@@ -2183,6 +2186,35 @@ export class CtrlYokeMCPServer {
             }
           : materializeAppendStep(attachedRun, item)
     );
+    const branchOf = (step: WorkflowStep): string | undefined => {
+      if (!agentLaneParts(step)) return undefined;
+      const lane = agentLaneParts(step)!;
+      return classifySubWorkflowWorktree(lane.worktree).namedBranch;
+    };
+    const ownWorktree = attachedRun._runtime?.worktree;
+    const ownBranch =
+      ownWorktree?.mode === "named"
+        ? normalizeNamedWorktreeBranch(ownWorktree.branchName)
+        : classifySubWorkflowWorktree(
+            attachedRun.worktree,
+            attachedRun.worktreePresets
+          ).namedBranch;
+    for (const item of materializedItems) {
+      const members = "parallel" in item ? item.parallel : [item];
+      if (ownBranch && members.some((step) => branchOf(step) === ownBranch)) {
+        throw new Error(
+          `append_step: named worktree branch "${ownBranch}" is held by the attached run.`
+        );
+      }
+      const issue = worktreeCollisionIssueAmong(
+        { ...attachedRun, steps: members },
+        members.map((step, stepIndex) => ({
+          stepIndex,
+          branch: branchOf(step),
+        }))
+      );
+      if (issue) throw new Error(`append_step: ${issue.message}`);
+    }
     const flattened = flattenParallelItems(materializedItems);
     const requestedSteps = resolvedItems.flatMap((item) =>
       "parallel" in item ? item.parallel : [item]
