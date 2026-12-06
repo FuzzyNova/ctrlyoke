@@ -254,8 +254,9 @@ Numbered so each matches the conditions plan where one exists.
 
 5. **Picking a preset writes a reference.** `WorktreeConfigEditor` gets a
    preset source like `ConditionSourceSelect`. Its mode select becomes:
-   - **Inherit** (inline projections), labelled with an inherited preset,
-     e.g. "Inherit (isolated)";
+   - **Inherit**, labelled with the settings default's preset when that
+     default is a reference, e.g. "Inherit (isolated)" (the root only: an
+     inline projection's Inherit is the parent's checkout);
    - **None**;
    - one entry per preset;
    - **Managed** / **Named**.
@@ -469,8 +470,9 @@ Numbered so each matches the conditions plan where one exists.
 
 `WorktreeConfigEditor`'s preset source, summary, Customize and Edit preset
 (decision 5), in the panel (root and inline projection). Dangling or
-missing-name warnings use the shared dropdown validation styling. Until
-stage 3, Edit preset opens the file at the preset.
+missing-name warnings use the shared dropdown validation styling. Edit
+preset and the no-presets hint reveal stage 3's section (see Progress >
+Decisions).
 
 ### Stage 3: Edit a workflow's presets in the panel
 
@@ -564,23 +566,41 @@ stage 3, Edit preset opens the file at the preset.
   - Stage 1.7, docs (`worktrees.md`, `sub-workflow-steps.md`,
     `mcp-tools.md`) and CHANGELOG (`aeec750f9`).
   - Review cleanup: Prettier on three files round 2 left unformatted.
+- **Round 3** (reviewed 2026-12-06): stage 2 partly landed.
+  - The preset source in `WorktreeConfigEditor` (decision 5): props
+    `presets`, `onEditPreset`, `onRevealPresets`, `inheritLabel`; the
+    read-only `WorktreePresetSummary`, Customize, the dangling warning, the
+    empty-catalog hint, no Set as default on a reference; the select-value
+    encoding shared with conditions in `utils/presetSourceValue.ts`
+    (`308332766`).
+  - Sub-workflow cards, step badges and `InlineWorkflowSummary` resolve a
+    referenced child worktree against the containing catalog through
+    `classifySubWorkflowWorktreeForDisplay`, and show a missing preset as a
+    warning instead of the main checkout (`dc959479f`).
+  - The panel wiring step made no changes: it found that the inline
+    projection doesn't carry the containing workflow's catalog and gave up.
+    Requeued in round 4 with that plumbing spelled out.
+  - Review cleanup: the CHANGELOG line folded into the Added reference entry
+    (it had landed under Changed with a stray blank line); a redundant alias
+    in the editor.
 
 ### Next
 
-- **Round 3 (queued):** Stage 2.
-  - The preset source in `WorktreeConfigEditor` (decision 5): pure helpers
-    and the component, with Vitest coverage.
-  - Panel wiring for the root and inline projections: dangling warnings,
-    the Inherit label, Edit preset opening the file at the preset, Set as
-    default hidden for references until stage 4. Docs.
-  - `subWorkflowDisplay.ts` and `InlineWorkflowSummary.ts` show a
-    referenced preset's worktree (resolved against the containing catalog)
-    instead of "main checkout".
-- **Round 4:** Stage 3. Extract `PresetCatalogEditor`, add
-  `WorktreePresetsEditor` with the named note and the conflict warnings,
-  switch Edit preset to reveal the section, and move the parity guard.
+- **Round 4 (queued):** the rest of stage 2 and stage 3.
+  - The inline projection message and settings store carry the containing
+    workflow's `worktreePresets` (level n-1 of the stack, the base for depth
+    1); the panel passes the root's own catalog or that one to
+    `WorktreeConfigEditor`, handles a reference as the effective worktree,
+    and computes the Inherit label.
+  - Extract `PresetCatalogEditor` and rewrap `ConditionPresetsEditor`.
+  - `WorktreePresetsEditor`, generalized use counts, the named note and the
+    conflict warnings (pure helpers and the component).
+  - The panel's "Worktree presets (N)" section, `revealWorktreePresets`,
+    Edit preset and the no-presets hint wired to it, the parity guard move,
+    docs and CHANGELOG.
 - **Round 5:** Stage 4: the settings library, defaults,
-  `defaults.worktree` `{ use }`, the effective-catalog lookup for inline
+  `defaults.worktree` `{ use }` (including the Inherit label when the
+  settings default is a reference), the effective-catalog lookup for inline
   children; generalize `seedConditionPresets`/`resetConditions` and the
   settings-default helpers here.
 - **Round 6:** Stage 5, the library in the panel, then a whole-spec audit.
@@ -611,3 +631,12 @@ stage 3, Edit preset opens the file at the preset.
 - Known lows, left as is: preflight classifies a dangling inline reference
   as the main checkout, so it can miss a merge-into-shared-root conflict.
   The step still fails at launch.
+- Edit preset has no interim "open the file at the preset" form (stage 2
+  said so until stage 3). A workflow being edited may have no source file
+  (a draft or a run copy), and stage 3 is in the same round, so Edit preset
+  and the no-presets hint go straight to the panel section.
+- An inline projection's Inherit means the parent's checkout (a worktree is
+  never inherited), so it gets no preset label. The Inherit label only
+  applies at the root, when the settings default is a reference (stage 4).
+- Until stage 4, the catalog an inline projection's editor offers is the
+  containing workflow's authored map, the same one launch uses today.
