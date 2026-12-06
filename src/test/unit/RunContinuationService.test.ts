@@ -25,7 +25,10 @@ import {
 } from "../../core/InlineIdentity";
 import { resolveInlinePath } from "../../core/InlineProjection";
 import { WorkingFileManager } from "../../core/WorkingFileManager";
-import { MERGE_INTO_SHARED_ROOT_GUIDANCE } from "../../core/ParallelGroupPreflight";
+import {
+  MERGE_INTO_SHARED_ROOT_GUIDANCE,
+  WORKTREE_COLLISION_GUIDANCE,
+} from "../../core/ParallelGroupPreflight";
 import type { ParallelGroupTopology } from "../../core/ParallelGroupTopology";
 import { WorkflowLineageRepository } from "../../core/orchestration/WorkflowLineageRepository";
 import { WorkflowLockManager } from "../../utils/WorkflowLockManager";
@@ -1350,6 +1353,58 @@ suite("RunContinuationService topology append transaction", () => {
       };
       await writeTrustedRunFile(runPath, source);
       await assert.doesNotReject(join([mergeLane("merging")]));
+    });
+
+    const namedLane = (prompt: string, branch: string): WorkflowStep =>
+      ({
+        type: STEP_TYPES.WORKFLOW,
+        workflow: { prompt, worktree: { mode: "named", branch } },
+      }) as WorkflowStep;
+
+    test("rejects a named lane joining beside a running lane that holds its branch, without writing", async () => {
+      const runPath = await seedActiveGroup(
+        namedLane("running", "agent/docs"),
+        ownLane("sibling")
+      );
+      const before = await fs.readFile(runPath, "utf8");
+      await assert.rejects(
+        join([namedLane("joiner", "agent/docs")]),
+        (error: Error) =>
+          error.message ===
+          `parallelWithCurrent was rejected: Step 2, Step 4 use the same named worktree "agent/docs" in one parallel group. ${WORKTREE_COLLISION_GUIDANCE}`
+      );
+      assert.strictEqual(await fs.readFile(runPath, "utf8"), before);
+    });
+
+    test("rejects two named lanes on one branch promoted beside a running prompt step", async () => {
+      await seedActiveGroup({ prompt: "running" });
+      await assert.rejects(
+        join([
+          namedLane("first", "agent/docs"),
+          namedLane("second", "agent/docs"),
+        ]),
+        /use the same named worktree "agent\/docs" in one parallel group/
+      );
+    });
+
+    test("admits named lanes on different branches, and one whose holder already completed", async () => {
+      await seedActiveGroup(namedLane("running", "agent/docs"));
+      await assert.doesNotReject(join([namedLane("other", "agent/spike")]));
+      await fs.rm(workspace, { recursive: true, force: true });
+
+      const runPath = await seedActiveGroup(
+        ownLane("running"),
+        namedLane("done", "agent/docs")
+      );
+      const source = JSON.parse(
+        await fs.readFile(runPath, "utf8")
+      ) as WorkingFile;
+      source.steps![2] = {
+        ...source.steps![2],
+        _runtime: { ...source.steps![2]._runtime, completedAt: 3 },
+      };
+      await writeTrustedRunFile(runPath, source);
+      await assert.doesNotReject(join([namedLane("again", "agent/docs")]));
     });
   });
 });

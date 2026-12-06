@@ -21,6 +21,7 @@ import { RunOutputResolver } from "../../core/orchestration/RunOutputResolver";
 import { TIMELINE_EVENT_TYPES } from "../../types/WorkflowTimelineTypes";
 import { inlinePathKey } from "../../utils/InlinePath";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
+import { WorktreePresetUnresolvedError } from "../../types/WorktreePresetResolver";
 import { childRunAddressOf } from "../../utils/ChildRunIdentity";
 import type {
   PromptFile,
@@ -1392,5 +1393,58 @@ suite("materializeInlineChain", () => {
     assert.strictEqual("maxSteps" in definition, false);
     assert.deepStrictEqual(chain.definition.vars, { a: "1", b: "2" });
     assert.strictEqual(chain.displayName, "Outer · step 2");
+  });
+
+  test("a nested child's worktree reference resolves against the middle definition's catalog, not the top-level one", () => {
+    const nested = {
+      worktreePresets: {
+        lane: { mode: "named", branch: "top-lane" },
+        top: { mode: "named", branch: "top-only" },
+      },
+      steps: [
+        {
+          type: "workflow",
+          _runtime: { stepId: "s-middle" },
+          workflow: {
+            worktreePresets: { lane: { mode: "named", branch: "middle-lane" } },
+            steps: [
+              { prompt: "a" },
+              {
+                type: "workflow",
+                _runtime: { stepId: "s-inner" },
+                workflow: {
+                  worktree: { use: "lane" },
+                  steps: [{ prompt: "x" }, { prompt: "y" }],
+                },
+              },
+            ],
+          },
+        },
+      ],
+    } as unknown as PromptFile;
+    const chain = materializeInlineChain(nested, ["s-middle", "s-inner"]);
+    assert.deepStrictEqual(chain.definition.worktree, {
+      mode: "named",
+      branch: "middle-lane",
+    });
+
+    // A name only the top-level catalog defines is not visible to the
+    // nested child: the middle definition is its parent.
+    const middleLacksIt = structuredClone(nested);
+    (
+      middleLacksIt.steps![0] as unknown as {
+        workflow: {
+          worktreePresets?: unknown;
+          steps: Array<{ workflow?: { worktree?: unknown } }>;
+        };
+      }
+    ).workflow.steps[1].workflow!.worktree = { use: "top" };
+    assert.throws(
+      () => materializeInlineChain(middleLacksIt, ["s-middle", "s-inner"]),
+      (error: Error) =>
+        error instanceof WorktreePresetUnresolvedError &&
+        error.message ===
+          "worktree: Preset 'top' isn't defined in this workflow."
+    );
   });
 });
