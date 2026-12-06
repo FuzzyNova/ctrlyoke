@@ -63,6 +63,8 @@ Built-in default models (`DEFAULT_MODELS` in `src/types/DashboardConstants.ts`) 
 
 Files under `schemas/archive/` stay published forever so old `$schema` links keep resolving; never edit them. The full policy is in `dev/implemented/SCHEMA_RELEASE_READINESS_PLAN.md` §2.6–2.7. Since the first public release (`0.2.0`), every breaking change needs the bump and its migration; there is no unreleased exemption.
 
+A version that no release has shipped yet is still open: if `main`'s `v<N>` is newer than the one in the latest `v*` tag (`git show <tag>:schemas/workflow-schema.json`, and the same for settings), later changes, breaking ones included, edit `v<N>` in place instead of bumping again, and extend its existing migration if older files need it. No released ctrlyoke reads or writes `v<N>` yet, so nothing needs to tell the two apart. `v<N>` is already served from `ctrlyoke.dev` by `deploy.yml`, though, so prefer widening it; narrowing it can invalidate files written by a development build. Once a release ships `v<N>`, it is frozen and the next breaking change bumps again.
+
 ## Deprecations
 
 When a CLI flag, `--json` envelope field, exit code, MCP tool or tool input, command ID or setting key has to go, deprecate it first rather than removing it outright. Keep the old form working, or make it fail with an error that says why, and note the deprecation under **Changed** in `CHANGELOG.md`. Workflow and settings schema fields follow [Changing the schemas](#changing-the-schemas) instead.
