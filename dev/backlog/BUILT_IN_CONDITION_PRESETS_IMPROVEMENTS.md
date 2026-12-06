@@ -1,0 +1,166 @@
+# Built-in Condition Presets Improvements
+
+**Status:** Proposed. Not started. The candidate list is a brainstorm; it hasn't been triaged.
+
+Last reviewed against code: 2026-12-06
+
+**Related:** `dev/implemented/CONDITION_PRESETS_UX_PLAN.md` (the presets UI this extends),
+`dev/implemented/END_CONDITIONS.md`, `dev/implemented/PRE_CONDITION_PLAN.md`,
+`dev/bugs/backlog/large-commit-reference-hides-antigravity-instruction.md` (the step that
+showed the first gap)
+
+## The ask
+
+ctrlyoke ships exactly one built-in condition preset, `committed`. Add more built-ins that
+are useful in any project, whatever its language or build tool. Start with the gap that a
+real run exposed: no built-in check fails an implementation step that changed nothing.
+
+### Motivating case: a step that did nothing still passes
+
+A headless `antigravity-cli` fix step never saw its instruction (see the related bug),
+replied that there was nothing to do, and changed nothing. Its
+`endCondition: { use: committed }` passed because the tree was clean, so the step reported
+`completed`.
+
+That isn't a bug in `committed`. It is deliberately a clean-tree gate, documented in
+`docs/workflows/end-conditions.md:109` and `docs/workflows/templates.md:34`. Some steps that
+use it legitimately change nothing:
+
+- every loop template's `finalStep`. A pass that queues nothing commits nothing, and that
+  pass is how the loop ends;
+- review, planning and bug-hunting steps that find nothing to change.
+
+So `committed` keeps its meaning. A second preset is needed for steps that must change
+something.
+
+## Current state (verified 2026-12-06)
+
+- `BUILT_IN_CONDITION_PRESETS` (`src/types/BuiltInConditionPresets.ts`) holds only `committed`:
+  `git status --porcelain 2>&1`, `stdout isEmpty`, `maxRetries: 2`, with a finish-and-commit
+  retry prompt.
+- A preset is a script condition (`ConditionPreset extends ScriptProperties`,
+  `CtrlYokeTypes.ts:2062`). Its fields are `usedAs` (`endCondition` / `preCondition` / `any`),
+  the retry fields, `onPass`/`onFail`, and `params`, which a reference fills in as environment
+  variables.
+- Operators: `eq ne contains notContains gte gt lte lt matches isEmpty isNotEmpty`.
+  `compareSource` is `stdout`, `stderr` or `exitCode`.
+- Built-in names are reserved: see `getReservedConditionPresetNames`, and
+  `schemas/settings-schema.json` rejects `committed` as a library preset name.
+- Built-ins reach a workflow by being copied. `_templateMeta.conditions: [committed]`,
+  `defaults.conditions` and the presets UI all write an editable copy into the workflow's
+  `conditions` map.
+- A condition script receives only secrets, `CTRLYOKE_WORKING_FILE` and `CTRLYOKE_VAR_*`
+  (`EndConditionEvaluator.executeScript`, around line 987). **It can't tell where `HEAD` was
+  when the step started**, which several candidates below need.
+- Hand-written copies of common checks already exist. For example,
+  `.ctrlyoke/templates/bug-drain-loop.ctrlyoke.yaml` writes its own clean-tree pre-condition
+  on `finalStep`.
+
+## Foundations (needed before most candidates)
+
+1. **The step's starting commit.** When a step's first attempt starts, record `HEAD` in its
+   execution directory. Keep it unchanged across end-condition retries, which resume the same
+   step. Expose it to condition scripts as a new `CTRLYOKE_ENV_VARS` entry, e.g.
+   `CTRLYOKE_STEP_START_HEAD`. Leave it unset when the directory isn't a git repository or
+   has no commits. Document it, because user-written conditions can use it too.
+2. **Built-in scripts that work on every platform.** Condition scripts run through the
+   platform's shell, so a preset that reads a param or `CTRLYOKE_STEP_START_HEAD` with `$VAR`
+   won't work under `cmd` or PowerShell. `committed` only works everywhere because it
+   expands no variables. Built-ins need one script form that is the same on every platform
+   (see open question 1).
+3. **Reserving new names is a breaking change for settings.** Each new built-in name
+   narrows the settings schema, because a user library preset may already use that name. Do
+   one `npm run schema:bump` covering all the names a release adds, plus a migration in
+   `src/utils/FormatMigrations.ts` that renames a clashing library preset, with a fixture.
+   See "Changing the schemas" in `CONTRIBUTING.md`. Decide what happens when a workflow's own
+   `conditions` map uses a new built-in name; today the workflow's preset wins.
+
+## Candidates (brainstorm)
+
+Every candidate assumes only git, which every ctrlyoke loop already depends on. Nothing
+here assumes npm, a test runner or a particular language. "Start" means
+`CTRLYOKE_STEP_START_HEAD`.
+
+### Tier 1: fixes real gaps seen in ctrlyoke's own loops
+
+| Name (working) | usedAs | Check | Why |
+| --- | --- | --- | --- |
+| `committed-changes` | endCondition | Tree clean **and** `HEAD` ≠ start | The motivating case. Fix and implementation steps and lanes should use it. The retry prompt says no commit was made and asks the agent to finish and commit, or to explain in its reply why nothing is needed. |
+| `clean-tree` | preCondition | `git status --porcelain` empty, `onFail: stopWorkflow` | Replaces the hand-written gate on every loop's `finalStep` and makes sure a step starts from a known state. (Making `committed` itself `usedAs: any` would be the alternative, but its retry prompt makes no sense as a pre-condition.) |
+| `no-git-operation-in-progress` | preCondition | None of `MERGE_HEAD`, `REBASE_HEAD`, `CHERRY_PICK_HEAD`, `REVERT_HEAD` or `rebase-merge/` in `git rev-parse --git-dir` | A step started in the middle of a rebase or merge commits into a half-finished operation. That failure is hard to notice and painful to undo. |
+| `no-conflict-markers` | endCondition | `git diff --check <start>` reports no conflict markers in what the step touched | Agents that merge or rebase sometimes commit `<<<<<<<` markers. `--check` also flags whitespace errors, so filter its output to conflict markers or make whitespace opt-in. |
+
+### Tier 2: guardrails that take a param
+
+| Name (working) | usedAs | Params | Check |
+| --- | --- | --- | --- |
+| `on-branch` | preCondition | `BRANCH` | The current branch equals `BRANCH`, which catches a step about to commit to the wrong branch or a detached HEAD. |
+| `changes-within-paths` | endCondition | `PATHS` (globs) | Every file changed since start matches `PATHS`. Use it for lanes and for steps told to touch only docs or only one package. |
+| `max-diff-size` | endCondition | `MAX_LINES` | Lines added plus deleted since start ≤ `MAX_LINES`. Catches a runaway rewrite or a reformat of the whole repo. |
+| `commit-message-matches` | endCondition | `PATTERN` | Every commit subject since start (`git log <start>..HEAD --format=%s`) matches `PATTERN`, e.g. conventional commits. The retry prompt asks for `git commit --amend` or a reword only of the step's own commits. |
+| `file-exists` | any | `PATH` | Pre-condition: an input the step needs exists, such as a plan doc. End condition: the step produced it. |
+| `file-changed` | endCondition | `PATH` | The step changed `PATH` since start, for example "update the plan doc" or "add a CHANGELOG entry". |
+| `command-succeeds` | any | `COMMAND` | Runs the project's own gate (`npm test`, `cargo test`, `make check`) with a polished retry prompt that includes the tail of stdout and stderr. The preset is project-agnostic; only the param is project-specific. It is mainly a well-written retry prompt, so weigh it against simply documenting the pattern. |
+
+### Tier 3: worth discussing, probably not built-ins
+
+- **`up-to-date-with-upstream`** (pre-condition: `HEAD` isn't behind `@{u}`). It needs a
+  `git fetch`, which means network, credentials and slowness inside a condition. Probably
+  better as a documented recipe.
+- **Usage or quota headroom** (pre-condition: the harness has quota left before an expensive
+  step). ctrlyoke already tracks usage, but a script can't see it. This would be a native
+  check type, not a script preset, so it belongs in its own plan if wanted.
+- **No new TODO/FIXME lines in the step's diff.** Easy to write, but noisy and a matter of
+  taste. Leave it to user libraries.
+- **Secret scanning.** It needs a tool such as gitleaks, so it isn't project-agnostic.
+  Document it as a library preset recipe instead.
+
+## Rollout
+
+1. Add the foundations (starting commit, a script form that works on every platform, and
+   the schema bump with its migration).
+2. Add the Tier 1 presets.
+3. Have the orchestrator use them. In `src/templates/agents/workflow-orchestrator.agent.md`,
+   attach `committed-changes` to implementation and fix steps and to lanes, and keep
+   `committed` for steps that may legitimately change nothing. Put `clean-tree` on every
+   loop `finalStep`. Add both to `_templateMeta.conditions` in the loop templates under
+   `src/templates/workflows/`, and to this repo's own copies in `.ctrlyoke/templates/`.
+   Revisit `LANE_COMMIT_PRESET_NAME` and `formatUngatedAppendedStepsWarning` in
+   `McpConditionPresetResolver.ts`.
+4. Add Tier 2 presets one at a time, as real workflows ask for them.
+5. Docs: `docs/workflows/end-conditions.md` (each preset and the new environment variable),
+   `docs/workflows/templates.md:34-35`, and the script-steps page's list of environment
+   variables. `CHANGELOG.md`: **Added** for the presets and the variable, **Changed** for the
+   new behavior of the templates and the orchestrator.
+
+## Open questions
+
+1. **What form should a built-in's script take?** Options:
+   - **(a)** A reserved script scheme, e.g. `script: ctrlyoke:committed-changes`, that ctrlyoke
+     resolves at run time to a checker it ships, so a copied preset stays portable.
+   - **(b)** `node -e` inline. It is portable, but quoting it through every shell is
+     error-prone, which the repo's own `fileEditing` rules warn about.
+   - **(c)** Per-shell variants.
+
+   Leaning (a). It also lets a built-in be fixed in a later release without rewriting
+   workflows, although a workflow's copied preset would then run new logic under an old
+   copy. Decide whether that's acceptable, or whether the scheme should carry a version.
+2. Should a pre-condition also see the starting commit (always `HEAD` at that point), or
+   only end conditions?
+3. Naming: `committed-changes` versus `made-commits`, and `clean-tree` versus making
+   `committed` usable as `any`.
+4. When `committed-changes` fails because the work genuinely isn't needed, the agent
+   currently has no way to say so except by failing the retries. Should it get one, such as
+   a verdict that maps to `onFail: continue`, or should the orchestrator just not attach the
+   preset when "nothing to do" is a valid outcome?
+
+## Testing
+
+- Evaluator: the starting commit is recorded once and survives a retry; it is unset outside
+  a repository and in an empty one.
+- Each preset: pass and fail cases in a scratch repository. Run its script through the
+  bundled checker so the same test covers Windows.
+- Seeding: `_templateMeta.conditions` and `defaults.conditions` copy the new built-ins, and
+  the migration renames a clashing library preset, with a fixture.
+- Orchestrator guidance: the MCP warning text names the right preset for steps that aren't
+  gated.

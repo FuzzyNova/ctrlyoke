@@ -60,4 +60,5 @@ Decided 2026-12-05: a per-harness inline cap.
   a large excerpt out at the lower threshold; a harness without it keeps the 400k default.
 
 Out of scope here: capping git excerpts for every harness, and the `committed` end condition
-passing a step that did nothing.
+passing a step that did nothing (tracked as `committed-changes` in
+`dev/backlog/BUILT_IN_CONDITION_PRESETS_IMPROVEMENTS.md`).
