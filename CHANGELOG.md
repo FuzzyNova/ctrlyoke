@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Template variables can opt in to preserving an explicitly cleared value with `allowEmpty: true`, so Spec-Driven Loop can create lanes with no setup command.
 - The steps panel and header ignore unrelated streamed output entries, keeping their renders stable during ordinary CLI/status appends.
 - Dry Run and inline step cards show harness details only for prompt steps; script and workflow steps no longer inherit a harness or permission display.
 - Antigravity moves generated prompt content to a temporary file above 150,000 characters so long commit excerpts do not hide the step instruction.

@@ -270,6 +270,8 @@ suite("TemplateManager variable metadata", () => {
         "      description: The test command.",
         "      multiline: true",
         "      required: true",
+        "    optionalEmpty:",
+        "      allowEmpty: true",
         "steps:",
         "  - prompt: hi",
         "",
@@ -290,6 +292,7 @@ suite("TemplateManager variable metadata", () => {
         multiline: true,
         required: true,
       });
+      assert.deepStrictEqual(meta.variables.optionalEmpty, { allowEmpty: true });
     });
 
     test("returns empty variables when _templateMeta is absent or malformed", () => {
@@ -1429,6 +1432,54 @@ suite("TemplateManager variable metadata", () => {
       );
     });
 
+    test("preserves explicit allowEmpty blanks while defaulting absent and ordinary blank variables", async () => {
+      const tm = makeManager();
+      tm.getTemplateContent = async () =>
+        [
+          "_templateMeta:",
+          "  variables:",
+          "    intentional:",
+          "      default: fallback",
+          "      allowEmpty: true",
+          "    ordinary:",
+          "      default: fallback",
+          "steps:",
+          "  - prompt: 'intentional=[{intentional}], ordinary=[{ordinary}]'",
+        ].join("\n");
+
+      const blank = await tm.createWorkflow("custom:test", {
+        intentional: "",
+        ordinary: "",
+      });
+      assert.strictEqual(
+        blank.steps![0].prompt,
+        "intentional=[], ordinary=[fallback]"
+      );
+      const absent = await tm.createWorkflow("custom:test", {});
+      assert.strictEqual(
+        absent.steps![0].prompt,
+        "intentional=[fallback], ordinary=[fallback]"
+      );
+    });
+
+    test("refuses required and allowEmpty together", async () => {
+      const tm = makeManager();
+      tm.getTemplateContent = async () =>
+        [
+          "_templateMeta:",
+          "  variables:",
+          "    value:",
+          "      required: true",
+          "      allowEmpty: true",
+          "steps:",
+          "  - prompt: '{value}'",
+        ].join("\n");
+      await assert.rejects(
+        tm.createWorkflow("custom:test", { value: "ok" }),
+        /cannot be both required and allowEmpty/
+      );
+    });
+
     test("preserves multiline feature descriptions in simple-feature prompts", async () => {
       const tm = makeManager();
       const workspaceDir = makeTempDir();
@@ -1646,8 +1697,8 @@ suite("TemplateManager variable metadata", () => {
     });
 
     // The orchestrator queues parallel work as lanes from this preset; the
-    // setup command comes from the laneSetup template variable, and a blank
-    // field falls back to its default like every other template variable.
+    // setup command comes from laneSetup; an explicitly blank value disables
+    // setup because this variable opts in to allowEmpty.
     test("declares spec-driven-loop's lane worktree preset from laneSetup", async () => {
       const tm = makeManager();
       tm.getWorkspaceFolder = () => ({ uri: { fsPath: makeTempDir() } });
@@ -1657,7 +1708,7 @@ suite("TemplateManager variable metadata", () => {
 
       for (const [laneSetup, setup] of [
         [undefined, "npm ci"],
-        ["", "npm ci"],
+        ["", ""],
         ["pnpm install --frozen-lockfile", "pnpm install --frozen-lockfile"],
       ] as const) {
         const workflow = await tm.createWorkflow("spec-driven-loop", {

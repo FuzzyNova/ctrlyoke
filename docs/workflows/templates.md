@@ -134,6 +134,8 @@ Placeholders are allowed in fields that normally accept only fixed values, such 
 
 A top-level `_templateMeta` block names the template, describes it, and adds UI metadata to the variables extracted from the body. It is stripped from the generated workflow — it exists only for authoring.
 
+By default, variables with a `default` use it when left unchanged or cleared. Set `allowEmpty: true` to preserve a blank value as an empty string; this option cannot be combined with `required`.
+
 ```yaml
 _templateMeta:
   name: Full Feature

@@ -217,7 +217,7 @@ export const TemplateVariableField: React.FC<TemplateVariableFieldProps> = ({
       aria-required={variable.required || undefined}
       {...errorAria}
       onKeyDown={onKeyDown}
-      placeholder={`Enter ${variable.name}`}
+      placeholder={variable.allowEmpty ? "(none)" : `Enter ${variable.name}`}
       rows={3}
       className={`${inputClass} resize-y w-full`}
     />
@@ -242,9 +242,11 @@ export const TemplateVariableField: React.FC<TemplateVariableFieldProps> = ({
       placeholder={
         isDirectory
           ? "path/to/dir"
-          : isFile
-            ? "path/to/spec.md"
-            : `Enter ${variable.name}`
+            : isFile
+              ? "path/to/spec.md"
+              : variable.allowEmpty
+                ? "(none)"
+                : `Enter ${variable.name}`
       }
       className={`${inputClass}${isPicker ? " flex-1" : ""}`}
     />

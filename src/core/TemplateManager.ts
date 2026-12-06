@@ -74,10 +74,11 @@ const CUSTOM_TEMPLATE_EXTENSIONS = [
  *         default: claude-cli        # no `options` needed — the choices are the fixed HarnessId set
  *       testCommand:
  *         type: text
- *         default: npm test          # pre-filled in the UI; substituted if left blank
+ *         default: npm test          # pre-filled in the UI; substituted if unchanged/blank
  *         description: The command that runs your test suite.  # helper text under the input
  *         multiline: true            # render a textarea instead of a single-line input
  *         required: true             # the user must provide a non-blank value
+ *         allowEmpty: true           # a deliberately blank value is preserved
  *
  * If multiple variables declare autoFillFilename: true, only the first wins.
  */
@@ -100,7 +101,7 @@ export interface TemplateVariable {
   autoFillFilename?: boolean;
   /** Helper text shown under the input in the template-instantiation UI */
   description?: string;
-  /** Default value pre-filled in the UI and substituted when the field is left blank */
+  /** Default value pre-filled in the UI and used when unchanged/blank, unless allowEmpty is true */
   default?: string;
   /** Value authored in `_templateMeta`, before a saved settings overlay. */
   authoredDefault?: string;
@@ -110,6 +111,8 @@ export interface TemplateVariable {
   multiline?: boolean;
   /** When true, workflow creation requires a non-blank value for this variable */
   required?: boolean;
+  /** When true, an explicitly blank value is substituted as an empty string. */
+  allowEmpty?: boolean;
 }
 
 /**
@@ -283,6 +286,7 @@ export class TemplateManager {
           if (typeof vm["default"] === "string") entry.default = vm["default"];
           if (vm["multiline"] === true) entry.multiline = true;
           if (vm["required"] === true) entry.required = true;
+          if (vm["allowEmpty"] === true) entry.allowEmpty = true;
           result.variables[varName] = entry;
         }
       }
@@ -329,6 +333,12 @@ export class TemplateManager {
       const varMeta = meta[variable.name];
       if (!varMeta) return variable;
 
+      if (varMeta.required && varMeta.allowEmpty) {
+        throw new Error(
+          `[TemplateManager] Template "${templateName}": variable "${variable.name}" cannot be both required and allowEmpty.`
+        );
+      }
+
       const merged: TemplateVariable = { ...variable };
       if (varMeta.type) merged.type = varMeta.type;
       if (varMeta.fileFilter) merged.fileFilter = varMeta.fileFilter;
@@ -337,6 +347,7 @@ export class TemplateManager {
       if (varMeta.default !== undefined) merged.default = varMeta.default;
       if (varMeta.multiline) merged.multiline = true;
       if (varMeta.required) merged.required = true;
+      if (varMeta.allowEmpty) merged.allowEmpty = true;
       if (merged.type === TEMPLATE_VARIABLE_TYPES.MODEL && varMeta.harness) {
         if (harnessVariables.has(varMeta.harness)) {
           merged.harness = varMeta.harness;
@@ -666,9 +677,8 @@ export class TemplateManager {
     // Get template content (built-ins are YAML; custom templates may be YAML or JSON)
     const templateContent = await this.getTemplateContent(templateId);
 
-    // Apply declared defaults for any variable the caller left blank or absent,
-    // so an untouched field substitutes its default instead of leaving a literal
-    // {token} in the generated workflow.
+    // Apply defaults to absent values, and to blank values unless the author
+    // opted in to treating a blank as intentional.
     const declared = this.mergeTemplateVariables(
       this.extractVariables(templateContent),
       this.parseTemplateMeta(templateContent).variables,
@@ -677,8 +687,14 @@ export class TemplateManager {
     const withDefaults: Record<string, string> = { ...variables };
     for (const variable of declared) {
       const provided = withDefaults[variable.name];
-      if (!provided?.trim() && variable.default !== undefined) {
+      if (
+        provided === undefined ||
+        (!variable.allowEmpty && !provided.trim())
+      ) {
+        if (variable.default === undefined) continue;
         withDefaults[variable.name] = variable.default;
+      } else if (variable.allowEmpty && !provided.trim()) {
+        withDefaults[variable.name] = "";
       }
     }
 

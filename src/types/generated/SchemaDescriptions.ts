@@ -172,6 +172,7 @@ export const SCHEMA_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "_templateMeta.name": "Display name shown in the template picker. Not substituted: This structural field or identity value stays as authored.",
   "_templateMeta.tags": "Short keywords for filtering the community template gallery, such as `review` or `testing`.",
   "_templateMeta.variables": "Metadata for placeholders used by this template, keyed by variable name.",
+  "_templateMeta.variables.*.allowEmpty": "Preserve an explicitly blank value as an empty string instead of using the default. Mutually exclusive with `required`.",
   "_templateMeta.variables.*.autoFillFilename": "Use the selected file or directory basename as the initial workflow name.",
   "_templateMeta.variables.*.default": "Initial value used when the user leaves the variable unchanged.",
   "_templateMeta.variables.*.description": "Help text shown below the variable control.",

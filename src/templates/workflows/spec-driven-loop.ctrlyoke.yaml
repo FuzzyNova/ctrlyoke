@@ -37,7 +37,8 @@ _templateMeta:
     laneSetup:
       type: text
       default: npm ci
-      description: Installs dependencies in each parallel lane's fresh worktree. A blank field uses the default; for no setup, set the lane preset's setup to "" in the created workflow.
+      allowEmpty: true
+      description: Installs dependencies in each parallel lane's fresh worktree; leave blank for no setup.
   conditions: [committed]
 
 # Every queued step is its own island: a fresh, headless session that gets all
