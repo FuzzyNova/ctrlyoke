@@ -56,16 +56,22 @@ export function summarizeInlineWorkflowDefinition(
 }
 
 /**
- * The text a row or status preview shows for a step. It is
- * {@link getWorkflowStepText} (the real prompt, script or path, including a
- * single-step shorthand's own prompt or script, so a lane row and its status
- * preview keep saying what the lane does) except for a full inline
- * definition, which is summarized from its current steps: its inner `name`
- * may be a stale summary. An empty shorthand falls back to the summary too.
- * Content consumers keep calling `getWorkflowStepText`.
+ * The text a row or status preview shows for a step. For an inline
+ * definition that is its own `name` (the name its child run gets), so a
+ * named child reads the same in the step list, the breadcrumb and the child's
+ * own title. Otherwise it is {@link getWorkflowStepText} (the real prompt,
+ * script or path, including a single-step shorthand's own prompt or script, so
+ * a lane row and its status preview keep saying what the lane does), except
+ * for an unnamed full definition, which is summarized from its current steps.
+ * An empty shorthand falls back to the summary too. Content consumers keep
+ * calling `getWorkflowStepText`.
  */
 export function getWorkflowStepDisplayText(step: WorkflowStep): string {
   if (isSubWorkflowStep(step) && typeof step.workflow !== "string") {
+    const ownName = step.workflow.name;
+    if (ownName?.trim()) {
+      return ownName;
+    }
     if (isMultiStepInlineDefinition(step.workflow)) {
       return summarizeInlineWorkflowDefinition(step.workflow);
     }

@@ -154,8 +154,16 @@ suite("InlineProjection", () => {
       _runtime: { stepId: "b" },
       workflow: { steps: [{ prompt: "x" }, { prompt: "y" }] },
     } as unknown as SubWorkflowStep;
-    const parent = { steps: [{ prompt: "p" }, unnamed, named] } as PromptFile;
+    const namedDefinition = {
+      type: "workflow",
+      _runtime: { stepId: "c" },
+      workflow: { name: "child1", steps: [{ prompt: "x" }] },
+    } as unknown as SubWorkflowStep;
+    const parent = {
+      steps: [{ prompt: "p" }, unnamed, named, namedDefinition],
+    } as PromptFile;
     assert.strictEqual(wrapperLabel(parent, "a"), "Build");
+    assert.strictEqual(wrapperLabel(parent, "c"), "child1");
     assert.strictEqual(
       wrapperLabel(parent, "b"),
       getWorkflowStepDisplayText(unnamed)

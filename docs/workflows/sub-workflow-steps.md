@@ -615,8 +615,10 @@ Choose **Inline** in the step editor, then **New inline workflow**, or
 **Edit inline workflow →** on a defined step's summary card. The inline workflow
 opens in place of its parent. A breadcrumb bar under the header starts with the
 parent workflow's name and adds the inline workflow's label, such as
-`Release › Verify`. The label is the step's name, or the summary the step list
-shows for an unnamed step, such as `Inline workflow: 2 steps`. **Back**, on the
+`Release › Verify`. The label is the step's name, otherwise the inline
+workflow's own name (the name shown above its steps), otherwise the summary the
+step list shows for an unnamed one, such as `Inline workflow: 2 steps`. The step
+list row uses the same label. **Back**, on the
 left of the breadcrumb, returns one level, and clicking a crumb jumps to that
 level. The bar sits above any status banner, so a paused or read-only inline
 workflow shows both. Each level keeps its own step editor:

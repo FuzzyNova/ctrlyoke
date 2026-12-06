@@ -2761,10 +2761,10 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     });
   });
 
-  test("workflow_status and read_output summarize a full inline definition and keep a shorthand step's text", async () => {
+  test("workflow_status and read_output name or summarize an inline definition and keep a shorthand step's text", async () => {
     const server = await setup();
     const run = await createRun("inline-summary", "2026-01-01T00-00-00-000Z", {
-      stepCount: 4,
+      stepCount: 5,
     });
     const parentFile = JSON.parse(
       await fs.readFile(run.runFilePath, "utf8")
@@ -2774,6 +2774,16 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
         type: STEP_TYPES.WORKFLOW,
         workflow: {
           name: "Named child",
+          steps: [
+            { prompt: "a" },
+            { parallel: [{ prompt: "b" }, { prompt: "c" }] },
+          ],
+          finalStep: { prompt: "wrap up" },
+        },
+      },
+      {
+        type: STEP_TYPES.WORKFLOW,
+        workflow: {
           steps: [
             { prompt: "a" },
             { parallel: [{ prompt: "b" }, { prompt: "c" }] },
@@ -2794,6 +2804,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     await writeJoinedRunFileFixture(run.runFilePath, parentFile);
     process.env.CTRLYOKE_WORKING_FILE = run.runFilePath;
     const expected = [
+      "Named child",
       "Inline workflow: 3 steps + final step",
       "Inline workflow: final step only",
       "Inline workflow: no steps",
@@ -2808,7 +2819,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       expected
     );
     const output = responseJson(
-      await server.invokeTool("read_output", { indices: [0, 1, 2, 3] })
+      await server.invokeTool("read_output", { indices: [0, 1, 2, 3, 4] })
     ) as { outputs: Array<{ workflow?: string }> };
     assert.deepStrictEqual(
       output.outputs.map((item) => item.workflow),

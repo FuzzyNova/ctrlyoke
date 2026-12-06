@@ -51,7 +51,7 @@ suite("InlineWorkflowSummary", () => {
     );
   });
 
-  test("display text keeps real text for every step except a full inline definition", () => {
+  test("display text prefers an inline definition's name, then real text, then the summary", () => {
     const step = (workflow: unknown) =>
       ({ type: STEP_TYPES.WORKFLOW, workflow }) as WorkflowStep;
     assert.strictEqual(getWorkflowStepDisplayText({ prompt: "p" }), "p");
@@ -75,9 +75,19 @@ suite("InlineWorkflowSummary", () => {
     );
     assert.strictEqual(
       getWorkflowStepDisplayText(
-        step({ name: "Inline workflow: 2 steps", steps: [{ prompt: "a" }] })
+        step({ name: "child1", steps: [{ prompt: "a" }] })
+      ),
+      "child1"
+    );
+    assert.strictEqual(
+      getWorkflowStepDisplayText(
+        step({ name: "  ", steps: [{ prompt: "a" }] })
       ),
       "Inline workflow: 1 step"
+    );
+    assert.strictEqual(
+      getWorkflowStepDisplayText(step({ name: "Lint lane", prompt: "lint" })),
+      "Lint lane"
     );
     assert.strictEqual(
       getWorkflowStepDisplayText(

@@ -113,15 +113,23 @@ describe("WorkflowStepRow inline lane variant", () => {
     useWorkflowStore.setState({ liveOrderedEntries: [], historyOutputs: null });
   });
 
-  it("shows the current count when an inner name contains a stale summary", () => {
+  it("shows an unnamed definition's current step count", () => {
     renderWorkflowRow({
       type: STEP_TYPES.WORKFLOW,
       workflow: {
-        name: "Inline workflow: 2 steps",
         steps: [{ prompt: "a" }, { prompt: "b" }, { prompt: "queued" }],
       },
     } as never);
     expect(screen.getByText("Inline workflow: 3 steps")).toBeInTheDocument();
+  });
+
+  it("shows a named definition's own name", () => {
+    renderWorkflowRow({
+      type: STEP_TYPES.WORKFLOW,
+      workflow: { name: "grandchild", steps: [{ prompt: "a" }] },
+    } as never);
+    expect(screen.getByText("grandchild")).toBeInTheDocument();
+    expect(screen.queryByText("Inline workflow: 1 step")).toBeNull();
   });
 
   const lanePrompt = "Implement the lint rules, run the tests, then commit.";
