@@ -263,8 +263,7 @@ export const WorktreeConfigEditor: React.FC<WorktreeConfigEditorProps> = ({
   // helpers, which would read it as `false`.
   const plainValue = reference ? undefined : value;
   const config = toWorktreeObjectConfig(plainValue);
-  const selection = selectionFor(value);
-  const mode = selection;
+  const mode = selectionFor(value);
   const resolved = reference
     ? resolveWorktreePreset(presets, reference)
     : undefined;
