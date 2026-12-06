@@ -25,30 +25,59 @@ The panel then loads the external-watch entry, so it shows running with N+1 step
 
 ## Root Cause
 
-- `ExternalRunWatchCoordinator.startExternalRunWatchSession` registers the external
-  watch under `workflowId = workflowKey`, which is separate from any local
-  `WorkflowInstance` for the same working file. It retires a conflicting local instance
-  only when that instance is **paused** (`ExternalRunWatchCoordinator.ts:623`). A
-  completed instance hits `continue` and stays the panel's active workflow.
-- Every update from the watcher is addressed to the workflow-key id: the step-list
-  update (`notifyCliPromptsExtended`, `:703`), the per-step status updates, and the
-  live output (`notifyCliWatchOutput`, `:959`). The webview drops all of them because
-  `isForInactiveWorkflow` compares that id with the active id `inst:1b0a31cc`
-  (`inboundMessageRouter.ts:251`, `:1800`).
-- The local instance's file watcher also refuses to pick the change up:
+Line numbers verified 2026-12-05.
+
+- `ExternalRunWatchCoordinator.createExternalRunWatchSession` registers the external
+  watch under `workflowId = workflowKey`. That id is separate from any local
+  `WorkflowInstance` for the same working file. The local-instance loop (around `:762-783`)
+  retires a conflicting local instance only when it is **paused** (the `!== PAUSED → continue`
+  check is at `:775`; `retireWorkflow` is at `:781`). A completed instance hits `continue` and
+  stays the panel's active workflow.
+- **Retiring an instance doesn't move its viewers.** `WorkflowInstanceRegistry.retireWorkflow`
+  (`WorkflowInstanceRegistry.ts:574-622`) parks a viewed instance in `retiredInstances`
+  without disposing it, and `notifyWorkflowDismissed` only drops it from the webview's
+  `loadedWorkflows`. So the paused case is likely just as blind; only the completed case has
+  been observed.
+- Every update from the watcher is addressed to the workflow-key id:
+  - the step-list update (`notifyCliPromptsExtended`, `:855`)
+  - the per-step status updates
+  - the live output (`notifyCliWatchOutput` in `handleExternalRunWatchOutput`, `:1111`)
+
+  The webview drops all of them, because `isForInactiveWorkflow` (`inboundMessageRouter.ts:264`)
+  compares that id with the active id `inst:1b0a31cc`. `STEPS_EXTENDED` is dropped at `:1029`
+  and `CLI_WATCH_OUTPUT` at `:1860`.
+- The local instance's file watcher also refuses to pick up the change:
   `PromptFileWatcher` logs `Working file changed but ignoring reload (state: completed)
-  to preserve dashboard view` (`PromptFileWatcher.ts:203`).
+  to preserve dashboard view` (`PromptFileWatcher.ts:288`).
+- `handleExternalRunFinished` (`:1120`) does **not** put viewers back on a local instance.
+  It sends the final summary and step statuses under the workflow-key id, then calls
+  `notifyWorkflowDismissed`.
+- Navigating away and back works because `WorkflowOrchestrator.ts:1779` calls
+  `ensureExternalRunWatchSession`, then `setViewedWorkflowId`, then `replayWorkflowStateTo`.
+  The external branch of `replayWorkflowStateTo` (around `:1560-1574`) sends
+  `ACTIVE_WORKFLOW_CHANGED` and a full-state replay.
 
 ## Suggested Fix
 
-When an external watch starts for a working file that a local *terminal* instance
-also represents, hand that instance's viewers over to the watch entry:
+Move the viewers onto the watch entry. Don't address watch messages to every instance id
+that views the run: that would fan out every broadcast, the local instance's queue is
+stale, and its header controls would act on an instance that doesn't own the run.
 
-- Retire the completed/stopped local instance too, not only a paused one, and move
-  its viewers onto the watch entry (`setViewedWorkflowId` plus a full-state replay),
-  so the panel switches to `agent-pi` and receives `STEPS_EXTENDED` and
-  `CLI_WATCH_OUTPUT`.
-- Or address watch messages to every instance id currently viewing that `RunRef`.
+- In `createExternalRunWatchSession`, after `notifyWorkflowAdded`, rebind every client
+  viewing this run to the watch entry. That is every client whose view address
+  (`getViewAddressRegistry()`) is this run's `workflowKey`/`runRef`, or whose viewed id
+  belongs to a local instance of the same working file. Use the same path a reload takes:
+  `setViewedWorkflowId(client, workflowKey)` plus `replayWorkflowStateTo(workflowKey, sink,
+  client)`, exposed to the coordinator as a new host-port method.
+- Retire any local instance that isn't in flight (paused, completed, stopped or error), not
+  only a paused one.
+- In `handleExternalRunFinished`, after the terminal summary, reload the same viewers onto a
+  local view of the run, for example through `RunLifecycleService.refreshRunViewsForLineages`
+  (around `:1406`), so the panel isn't left on a dismissed id.
+- Tests: cover both a paused and a completed local instance. The viewer switches to the
+  watch entry, receives `STEPS_EXTENDED` and the live output, and lands on a local view after
+  the watch finishes.
 
-When the watch finishes, its viewers need to land back on a normal local instance of
-the run, the same as the current path after `handleExternalRunFinished`.
+Fix this together with `sibling-window-records-resumed-session-as-follow-up.md` (same step),
+or immediately before it. Both change the same local-instance loop in
+`createExternalRunWatchSession`.

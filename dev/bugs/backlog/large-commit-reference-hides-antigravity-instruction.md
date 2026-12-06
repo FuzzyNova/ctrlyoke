@@ -26,15 +26,38 @@ whatever cut the message off removed the instruction and kept the attachment.
 
 ## Root Cause
 
-Not yet confirmed. Most likely Antigravity, or its transcript, caps the user message at about
-196k characters. ctrlyoke places attachment excerpts ahead of the instruction, so a large
-attachment pushes the instruction past that cap. Other harnesses given similar prompts in this
-run (claude-cli, codex-cli) followed the instruction.
+agy caps the user message at about 196k characters. ctrlyoke sends the whole prompt and puts
+the instruction last, so a large excerpt pushes the instruction past agy's cap:
+
+- Headless Antigravity sets `inlinesGeneratedPromptOnStdin: true` (`AntigravityHarnessAdapter.ts:205`).
+  The whole prompt goes to stdin as one stream-json user record
+  (`AntigravityHeadlessControlChannel.ts:29-42`), not on argv, so a command-line length limit
+  is not involved, and the stdin write completes (`CliTransportCoordinator.ts:868-889`).
+- Section order is agent, secrets, skills, context, excerpts, then `<userPrompt>` last
+  (`CliPromptPreparer.ts:1053-1092`). Git excerpts have no size cap
+  (`ContextExpander.ts:897-905`); `MAX_EXCERPT_BYTES` applies only to file excerpts.
+- ctrlyoke moves sections out to files only above `MAX_INLINE_GENERATED_PROMPT_CHARS`
+  (400,000, `DashboardConstants.ts:4788`), so this prompt was sent inline in full.
+- ctrlyoke doesn't add `<USER_REQUEST>`; that is agy's transcript wrapper. Its closing tag is
+  missing, so `unwrapUserRequest` (`AntigravityLogParser.ts:1278`) kept the raw text. ctrlyoke
+  truncates nothing on this path, and the model's reply shows it never saw the instruction.
+
+Other harnesses given similar prompts in this run (claude-cli, codex-cli) followed the instruction.
 
 ## Suggested Fix
 
-- Cap the size of each `~commit`/`~diff` excerpt (for example, the `--stat` plus a truncated
-  diff with a note to run `git show` for the rest), or
-- put the user's instruction before the excerpts (or repeat it after them) when the expanded
-  prompt is large, and/or
-- warn in the dashboard when an expanded prompt is larger than a harness's known input cap.
+Decided 2026-12-05: a per-harness inline cap.
+
+- Add an optional `maxInlineGeneratedPromptChars` to the harness config (`HarnessConfig`). When
+  it is set, `CliPromptPreparer` uses it in place of `MAX_INLINE_GENERATED_PROMPT_CHARS` for
+  that harness. Set it for antigravity-cli at about 150,000. Before choosing the exact value,
+  look for a documented agy limit. Don't run a live probe without the user's permission.
+- No new overflow logic is needed. The existing fallback (`CliPromptPreparer.ts:1112-1122`)
+  already moves the largest section, the excerpt here, into a temp file and keeps the
+  instruction inline. Check that a ~200k `~commit` excerpt is moved out and `<userPrompt>`
+  stays in the inline text.
+- Tests: add cases to the existing `CliPromptPreparer` unit tests. A harness with the cap moves
+  a large excerpt out at the lower threshold; a harness without it keeps the 400k default.
+
+Out of scope here: capping git excerpts for every harness, and the `committed` end condition
+passing a step that did nothing.

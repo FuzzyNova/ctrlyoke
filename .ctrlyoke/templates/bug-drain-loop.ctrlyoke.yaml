@@ -1,7 +1,7 @@
 schemaVersion: 2
 _templateMeta:
   name: bug-drain-loop
-  description: Final-step-only loop that reviews the last round of bug fixes, then queues fixes for every bug in dev/bugs/backlog/ until the backlog is empty. Never files new bugs.
+  description: Final-step-only loop that reviews the last round of bug fixes, then queues fixes for every bug in dev/bugs/backlog/ until only Blocked bugs remain. Never files new bugs.
   variables:
     orchestratorHarness:
       type: harness
@@ -84,6 +84,10 @@ finalStep:
     this workflow only drains the existing backlog. If you notice a new bug while
     reviewing, mention it in your summary instead.
 
+    Skip any bug whose header has a `**Blocked:**` line (see dev/bugs/README.md): it
+    waits on something outside ctrlyoke, usually a closed-source harness. Do not queue
+    it, move it, or work around the blocker. List it in your summary by name only.
+
     If a bug's description or recommended fix is clearly wrong, update the bug doc first.
     If a bug needs more thought than you can give it here, make finalizing it the first
     queued step.
@@ -102,8 +106,9 @@ finalStep:
 
     If a bug needs my decision on the fix direction, skip it, queue the rest, and list it
     in your summary with the decision you need from me. If every remaining bug is blocked
-    on me, queue nothing. If the backlog is empty and your review found nothing left to
-    fix, queue nothing; that ends the workflow.
+    (on me, or by a `Blocked:` line), queue nothing. If the backlog is empty, or holds only
+    blocked bugs, and your review found nothing left to fix, queue nothing; that ends the
+    workflow.
 
     End with a short summary: what you reviewed and fixed, what you queued, and anything
     that needs my input.

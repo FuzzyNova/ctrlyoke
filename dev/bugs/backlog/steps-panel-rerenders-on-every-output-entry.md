@@ -22,12 +22,18 @@ long run spends render time in the steps list for output it never shows.
 
 Several hooks the panel and the rail call read the whole store with a
 selector-less `useWorkflowStore()`, which subscribes to every field:
-`WorkflowStepsPanel.tsx` (the destructure ending around line 862),
-`StepChipRail.tsx:404`, `hooks/useStepListContextMenus.tsx:36`,
-`hooks/useStepStatus.ts:22`, `hooks/useContextPct.ts:29` and
-`hooks/useLatestStepOutput.ts:13`. The last one also derives `getLatestOutput`
+`WorkflowStepsPanel.tsx` (the destructure ending around line 864),
+`StepChipRail.tsx:404`, `hooks/useStepListContextMenus.tsx:42`,
+`hooks/useStepStatus.ts:22`, `hooks/useContextPct.ts:29`,
+`hooks/useLatestStepOutput.ts:13`, and `components/steps/StepCounter.tsx:24`
+(rendered inside the panel). `useLatestStepOutput` also derives `getLatestOutput`
 from `liveOrderedEntries`/`historyOutputs.orderedEntries`, so its identity
 changes on every entry append and every row receives a new prop.
+
+The same selector-less call re-renders components outside the panel on every
+entry too: `Header.tsx:86` (always mounted), `WorkflowControls.tsx:67`,
+`hooks/useWorkflowExecutionControls.ts:80`, `StepEditor.tsx:289` and
+`StepColorField.tsx:36`. (Line numbers checked 2026-12-05.)
 
 This predates the sub-workflow work: the round-13 review attributed the churn
 to `useSubWorkflowRanWithIndex`, but before `cfda4254f` the panel already
@@ -37,10 +43,15 @@ its own; it could not by itself stop the panel re-rendering.
 
 ## Suggested Fix
 
-Replace each selector-less `useWorkflowStore()` with field selectors (or
-`useShallow`) for exactly the fields read, and make the latest-output lookup
-per row (a selector that returns the stored entry reference for one step, or a
-callback that reads `getState()` lazily where only event handlers need it).
-Then extend the render-count test in
-`test/components/layout/WorkflowStepsPanelLanes.test.tsx` to profile the whole
-panel across ordinary appends.
+Replace each selector-less `useWorkflowStore()` listed above, both inside and outside
+the panel, with field selectors or `useShallow` (`zustand/react/shallow`; zustand ^5,
+not used in the webview yet), reading exactly the fields each one uses. Make the
+latest-output lookup per row: either a selector that returns the stored entry reference
+for one step, or a callback that reads `getState()` lazily where only event handlers
+need it.
+
+Then add a test that wraps the whole `<WorkflowStepsPanel />` in a React `Profiler`
+and asserts no commit across ordinary appends. `test/components/layout/WorkflowStepsPanelLanes.test.tsx`
+already has a render-count test (around line 496), but it profiles a
+`useSubWorkflowRanWithIndex` probe, not the panel, so this is a new test rather than an
+extension of that one. Add a similar check for `Header`.

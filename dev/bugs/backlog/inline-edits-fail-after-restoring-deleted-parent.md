@@ -21,18 +21,42 @@ inline workflow, or switching away and back, does not help.
 
 ## Root Cause
 
-The delete's `REMOVE_WORKFLOW_HISTORY` handler calls `clearWorkingFilePath` on the
-client's bound instance. Parent edits after the restore are routed by address and
-succeed. The inline commit's draft branches (`WorkflowOrchestrator`, the two
-"no longer holds the draft" checks) require `getInstanceForClient(clientId)` to
-hold the draft path. After the restore the client is never bound to an instance
-holding it again. A tried fix reloaded the base view and reopened the chain
-(`loadRunViewForClient` + `restoreChain`, as a reconnect does); it did not rebind
-the instance and was not kept.
+- On delete, the `REMOVE_WORKFLOW_HISTORY` handler calls `clearWorkingFilePath` on the
+  client's bound instance (`DashboardMessageRouter.ts:4589`). `CLEAR_WORKFLOW_HISTORY` does the
+  same (`:3722`). `PromptQueue.clearWorkingFilePath` (`PromptQueue.ts:458`) clears only the
+  path. The instance keeps its `workflowKey`.
+- The inline commit's draft branches require `getInstanceForClient(clientId)` to hold the
+  draft path: `WorkflowOrchestrator.ts:4790-4800` (commit into an existing wrapper) and
+  `:4941-4954` (commit of a new wrapper).
+- Restore never points that instance back at its file. It runs
+  `refreshRunViewsForLineages` and then `bindClientToAddressedLineage` (`RunViewPublisher.ts`).
+  That call finds `resident === boundId` and returns early, so no fresh instance is loaded.
+  `RunLifecycleService.ts:1440` also skips inline-projection clients when the target address
+  hasn't changed. This is why the tried fix (`loadRunViewForClient` + `restoreChain`, as a
+  reconnect does) changed nothing.
+- Resolving the owner by lineage would not help. `findInstanceForLineage`
+  (`WorkflowInstanceRegistry.ts:703`) returns the same path-less instance, because it still
+  carries the `workflowKey`.
+- **Parent edits probably don't really work either.** Parent draft edits also go through
+  `getInstanceForClient` (`dispatchDefinitionMutation`, `WorkflowOrchestrator.ts:6603`).
+  `WorkflowInstance.insertWorkflowStepAfterIndex` (around `:5045`) calls
+  `ensureEphemeralWorkingFile`, which ends in `createLineage`. So a parent edit after
+  delete-and-restore most likely writes a *new* lineage and leaves the restored one untouched.
+  Confirm this in the test.
 
 ## Suggested Fix
 
-Resolve the draft's owner for an inline commit the way parent draft mutations do
-(by lineage, e.g. `findInstanceForLineage`, or a binding step after restore),
-rather than requiring the client's bound instance to still hold the draft path.
-Add a test: trash and restore the base lineage, then commit an inline edit.
+Decided 2026-12-05: reattach the instance when the workflow is restored.
+
+- In the `HISTORY_TRASH_RESTORE` branch (`WorkflowLibraryHandlers.ts`, around line 1710),
+  after `trash.restore`, call a new orchestrator method such as
+  `reattachRestoredWorkingFiles(restoredWorkflowKeys)`. For every registered instance, live
+  or retired, whose `workflowKey` is one of the restored keys and whose `workingFilePath` is
+  unset, point the instance back at its file: the run's working file when `runRef` is set,
+  otherwise the lineage's draft file.
+- Add a small `PromptQueue.reattachWorkingFilePath(path)` that sets the path and emits a state
+  change. It is the counterpart of `clearWorkingFilePath`.
+- Cover the Undo-toast path as well, if it doesn't already go through `HISTORY_TRASH_RESTORE`.
+- Tests: trash and restore the base lineage, then (a) commit an inline edit and (b) make a
+  parent draft edit. Assert that both land in the *original* lineage and that no new lineage
+  is created.

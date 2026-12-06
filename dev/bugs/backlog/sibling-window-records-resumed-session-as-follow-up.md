@@ -56,15 +56,47 @@ index 3. The last stray event was at 21:06:13, just before step 4 completed.
 
 ## Suggested Fix
 
-- When this process does not hold the run's runner lock, it must not write follow-up
-  activity to that run. Either gate `persistResumedSessionActivity` on lock ownership,
-  or have the external-watch start (`ExternalRunWatchCoordinator.startExternalRunWatchSession`)
-  retire follow-up capture for the local instance's sessions. Either way, live streaming
-  of those events to this window's dashboard should stop too.
-- Decide what happens to the old owner's still-open interactive terminal when another
-  instance resumes its session. Options: close it, detach it (read-only), or warn
-  before resuming a session that a sibling process still has attached. The lock alone
-  does not stop two Claude processes from sharing one session.
-- Add a debug log line for each persisted follow-up burst (target, event count, session id).
-- Consider a repair for runs that are already affected: drop follow-up events on a
-  target that overlap events of a later step in the same session.
+Reviewed and decided 2026-12-05. The `SessionActivityRecorder.ts` line numbers above
+(`:191`, `:287`, `:342`) are still accurate.
+
+**Don't gate on "this process doesn't hold the runner lock".** A finished run releases its
+lock (`WorkflowInstance.ts:7594`, the `finally` block in `startWorkflowExecution`), so a
+genuine follow-up typed into window A's own terminal after the run completes always arrives
+without the lock. That gate would break the follow-up feature. The condition has to be
+"**another host actively holds the lock**".
+
+1. **When an external watch starts, close the old terminal.** In the local-instance loop of
+   `ExternalRunWatchCoordinator.createExternalRunWatchSession` (around `:762-783`), find every
+   local instance of the run's working file, including retired ones (they stay alive while
+   someone views them or while they hold a terminal). For each one:
+   - stop its follow-up capture;
+   - end its interactive terminals with `TERMINAL_END_REASONS.SUPERSEDED`, which
+     `DashboardConstants.ts:5100` already defines as "a new process replaces it".
+
+   Closing is the smallest safe behavior. A read-only terminal mode doesn't exist in
+   `PtyProcessManager`, and window B can't warn before resuming because it can't see A's
+   terminals. Anything typed but not yet sent in A's terminal is lost; that's acceptable
+   because B already owns the session. Add a **Changed** entry to `CHANGELOG.md`.
+2. **Backstop for the gap between watch polls:** skip both `persistResumedSessionActivity`
+   and the live `updateCliStreamingEvents` when another host holds the run's lock.
+   `SessionActivityRecorder` can't query the lock today. Pass in a port callback built on
+   `readWorkflowLockOwnershipInspection(stateRoot, workflowKey, runnerHostIdentity)` and
+   `isExternalOwnedLock` (`WorkflowLockInspector.ts:372`, `:92`).
+   `WorkflowInstance.ownsRunnerLock()` (around `:2205`) doesn't fit, because it only reports
+   this instance's own lock.
+3. Log each persisted follow-up burst at debug level, with the target, event count and
+   session id.
+
+Not in scope: repairing runs that are already affected. That would be a heuristic rewrite
+of persisted timelines and would need a migrate-on-read change, which is out of proportion
+for a two-window edge case. Start a fresh run instead.
+
+Fix this in the same step as `panel-on-completed-local-instance-misses-sibling-run-updates.md`,
+or immediately after it. Both change the same local-instance loop.
+
+Tests:
+- Starting an external watch on a run whose local instance has an open interactive terminal
+  ends that terminal as SUPERSEDED and stops follow-up capture.
+- With an external lock holder, `handleSessionActivityResumed` persists nothing and streams
+  nothing.
+- Without one, a genuine follow-up is still recorded.
