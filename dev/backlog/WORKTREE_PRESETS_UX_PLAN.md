@@ -410,8 +410,11 @@ Numbered so each matches the conditions plan where one exists.
    `WorkflowProperties`, the properties payload, the store and undo/redo.
    The inline projection reads and writes the definition's own map. The
    reset handler leaves it alone until stage 5.
-2. Parity guard: `NOT_AUTHORABLE` → `UI_CONTROL_IDS` (stage 4's control id).
-   Add preservation and acceptance tests through the generic surfaces.
+2. Preservation tests: store, payload, undo/redo, inline projection.
+   The parity guard move (`NOT_AUTHORABLE` → `UI_CONTROL_IDS`) waits for
+   stage 3. The guard requires the registered control id to exist in
+   `src/ui/webview-react`, and the first control for this field is stage 3's
+   `WorktreePresetsEditor` section.
 
 ### Stage 1: Schema (in place at v2), named presets, references
 
@@ -453,7 +456,8 @@ stage 3, Edit preset opens the file at the preset.
 1. Extract `PresetCatalogEditor` and rewrap `ConditionPresetsEditor`
    (decision 11). Its tests must pass unchanged.
 2. `WorktreePresetsEditor` in a collapsed "Worktree presets (N)" section
-   directly under the Worktree group:
+   directly under the Worktree group (control id `settings-worktree-presets`,
+   which the parity guard registers in this stage):
    - shown for the root and multi-step inline projections; hidden for a
      single-step inline root;
    - the decision 1 note and conflict warnings;
@@ -496,8 +500,33 @@ stage 3, Edit preset opens the file at the preset.
 
 ### Done
 
-- Nothing yet.
+- Nothing yet. Pass 1 (2026-12-06) checked Today's state against the code
+  and queued round 1.
 
 ### Next
 
-- Stage 0.
+- **Round 1 (queued):**
+  - Stage 0: carry the field through the dashboard.
+  - Stage 1.1: schema in place at v2, plus types.
+  - Stage 1.3: the shared reference resolver and its scope rules.
+  - Stage 1.2: named lanes and the MCP refusals.
+- **Round 2:**
+  - Stage 1.4 Copy/Extract.
+  - Stage 1.5 built-ins and `_templateMeta.worktreePresets`.
+  - Stage 1.7 docs and CHANGELOG.
+  - Any stage 1 test gaps.
+- **Round 3:** Stage 2, the preset source in `WorktreeConfigEditor`.
+- **Round 4:** Stage 3. Extract `PresetCatalogEditor`, add
+  `WorktreePresetsEditor`, and move the parity guard.
+- **Round 5:** Stage 4, the settings library, defaults and
+  `defaults.worktree` `{ use }`.
+- **Round 6:** Stage 5, the library in the panel, then a whole-spec audit.
+
+### Decisions
+
+- No release since v0.10.0 (checked `git tag` on 2026-12-06). Workflow v2
+  and settings v3 are still unreleased, so they are edited in place as the
+  spec says.
+- The parity guard move goes to stage 3, not stage 0. A registered control id
+  must exist in the webview source, and the first control for the field ships
+  in stage 3 (see Stage 0 item 2).
