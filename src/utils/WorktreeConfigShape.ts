@@ -186,6 +186,19 @@ export function classifySubWorkflowWorktree(
       };
 }
 
+/** Classify for display without disguising a dangling reference as a checkout. */
+export function classifySubWorkflowWorktreeForDisplay(
+  worktree: WorktreeConfig | undefined,
+  presets?: Readonly<WorktreePresets>
+):
+  | { plan: SubWorkflowWorktreePlan; warning?: never }
+  | { plan?: never; warning: string } {
+  const resolution = resolveWorktreeConfig(worktree, presets);
+  return resolution.resolved
+    ? { plan: classifySubWorkflowWorktree(resolution.value) }
+    : { warning: resolution.message };
+}
+
 function namedBranchField(branch: string): { namedBranch?: string } {
   const namedBranch = normalizeNamedWorktreeBranch(branch);
   return namedBranch && !namedBranch.includes("{{") ? { namedBranch } : {};

@@ -29,11 +29,12 @@ import {
   type PromptStep,
   type SubWorkflowOutput,
   type SubWorkflowStep,
+  type WorktreePresets,
 } from "@root/types/CtrlYokeTypes";
 import type { SubWorkflowRanWith } from "@root/types/SubWorkflowTypes";
 import type { WorkflowStep } from "@store/workflowStore";
 import {
-  classifySubWorkflowWorktree,
+  classifySubWorkflowWorktreeForDisplay,
   subWorkflowCreatesWorktree,
 } from "@root/utils/WorktreeConfigShape";
 
@@ -204,13 +205,24 @@ export function resolveEffectiveStepHarness(
   );
 }
 
+/** The authored inline child's worktree, resolved in its containing workflow. */
+export function describeInlineWorktree(
+  step: SubWorkflowStep,
+  presets?: Readonly<WorktreePresets>
+) {
+  return typeof step.workflow === "string"
+    ? undefined
+    : classifySubWorkflowWorktreeForDisplay(step.workflow.worktree, presets);
+}
+
 /** True when an inline definition declares its own worktree (a lane). */
-export function hasInlineWorktree(step: SubWorkflowStep): boolean {
+export function hasInlineWorktree(
+  step: SubWorkflowStep,
+  presets?: Readonly<WorktreePresets>
+): boolean {
   return (
     typeof step.workflow !== "string" &&
-    subWorkflowCreatesWorktree(
-      classifySubWorkflowWorktree(step.workflow.worktree)
-    )
+    subWorkflowCreatesWorktree(describeInlineWorktree(step, presets)?.plan)
   );
 }
 
@@ -222,11 +234,12 @@ export function hasInlineWorktree(step: SubWorkflowStep): boolean {
  * substitutes it and the authored text is not the branch it will use.
  */
 export function getInlineWorktreeDefinedBranch(
-  step: SubWorkflowStep
+  step: SubWorkflowStep,
+  presets?: Readonly<WorktreePresets>
 ): string | undefined {
   return typeof step.workflow === "string"
     ? undefined
-    : classifySubWorkflowWorktree(step.workflow.worktree).namedBranch;
+    : describeInlineWorktree(step, presets)?.plan?.namedBranch;
 }
 
 /**

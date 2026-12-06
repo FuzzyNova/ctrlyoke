@@ -24,6 +24,7 @@ import { useSettingsStore } from "@store/settingsStore";
 import { useUiStore } from "@store/uiStore";
 import { useWorkflowStore, type WorkflowStep } from "@store/workflowStore";
 import {
+  describeInlineWorktree,
   findLatestSubWorkflowSettlement,
   getInlineWorktreeDefinedBranch,
   getSubWorkflowMergeWarning,
@@ -59,6 +60,9 @@ export function useSubWorkflowStepCard(
   name: string | undefined,
   isFinalStep = false
 ): SubWorkflowStepCardProps {
+  const presets = useSettingsStore(
+    (state) => state.workflowProperties.worktreePresets
+  );
   const subStep = step && isSubWorkflowStep(step) ? step : undefined;
   const childKey = runtimeChildKey(subStep?._runtime);
   const displayedAddress = useUiStore((state) => state.displayedViewAddress);
@@ -110,6 +114,7 @@ export function useSubWorkflowStepCard(
   });
   if (!subStep) return {};
   const isInline = typeof subStep.workflow !== "string";
+  const worktreeWarning = describeInlineWorktree(subStep, presets)?.warning;
   return {
     childRunsMenu,
     childExecutionState: settledChildExecutionState(childSettlement),
@@ -122,13 +127,15 @@ export function useSubWorkflowStepCard(
         ? name
         : getWorkflowStepDisplayText(subStep)
       : undefined,
-    worktreeBadge: hasInlineWorktree(subStep)
-      ? {
-          branchName:
-            childSettlement?.worktree?.branchName ??
-            getInlineWorktreeDefinedBranch(subStep),
-        }
-      : undefined,
+    worktreeBadge: worktreeWarning
+      ? { warning: worktreeWarning }
+      : hasInlineWorktree(subStep, presets)
+        ? {
+            branchName:
+              childSettlement?.worktree?.branchName ??
+              getInlineWorktreeDefinedBranch(subStep, presets),
+          }
+        : undefined,
     mergeWarning:
       status === STEP_STATUS.COMPLETED
         ? getSubWorkflowMergeWarning(childSettlement?.worktree)

@@ -5,12 +5,13 @@ import {
   type AuthoredInlineWorkflowDefinition,
   type MultiStepInlineDefinition,
   type WorkflowStep,
+  type WorktreePresets,
 } from "../types/CtrlYokeTypes";
 import {
   PROMPT_PROPERTIES,
   type SubWorkflowWorktreePlacement,
 } from "../types/DashboardConstants";
-import { classifySubWorkflowWorktree } from "./WorktreeConfigShape";
+import { classifySubWorkflowWorktreeForDisplay } from "./WorktreeConfigShape";
 
 /**
  * Number of queue members a full inline definition runs: parallel members
@@ -90,7 +91,8 @@ export interface InlineWorkflowCardSummary {
   /** The definition's own `harness`, or undefined when it inherits the parent's. */
   harness: string | undefined;
   /** Where its `worktree` places the child; `inherited` when it names none. */
-  worktreePlacement: SubWorkflowWorktreePlacement;
+  worktreePlacement: SubWorkflowWorktreePlacement | undefined;
+  worktreeWarning: string | undefined;
   /** The named branch, when the worktree is a named one. */
   worktreeBranch: string | undefined;
   hasFinalStep: boolean;
@@ -103,16 +105,21 @@ export interface InlineWorkflowCardSummary {
  * being edited.
  */
 export function describeInlineWorkflowDefinition(
-  definition: AuthoredInlineWorkflowDefinition
+  definition: AuthoredInlineWorkflowDefinition,
+  presets?: Readonly<WorktreePresets>
 ): InlineWorkflowCardSummary {
   const multi = isMultiStepInlineDefinition(definition);
-  const plan = classifySubWorkflowWorktree(definition.worktree);
+  const { plan, warning } = classifySubWorkflowWorktreeForDisplay(
+    definition.worktree,
+    presets
+  );
   const harness = (definition as { harness?: unknown }).harness;
   return {
     stepCount: multi ? countInlineQueueSteps(definition) : 1,
     harness: typeof harness === "string" ? harness : undefined,
-    worktreePlacement: plan.placement,
-    worktreeBranch: plan.namedBranch,
+    worktreePlacement: plan?.placement,
+    worktreeWarning: warning,
+    worktreeBranch: plan?.namedBranch,
     hasFinalStep:
       multi &&
       typeof definition.finalStep === "object" &&

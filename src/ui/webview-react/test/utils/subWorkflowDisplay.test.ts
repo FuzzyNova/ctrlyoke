@@ -10,6 +10,7 @@ import {
   resolveEffectiveStepHarness,
   fileWorkflowSummary,
   fileSourceMarker,
+  describeInlineWorktree,
 } from "@utils/subWorkflowDisplay";
 import {
   HARNESS_IDS,
@@ -28,6 +29,31 @@ import type {
 
 /** The attempt a `run-<n>` label names, on the one step these tests share. */
 const attemptOf = (run: string) => Number(run.replace("run-", ""));
+
+describe("preset worktree display", () => {
+  const presets = {
+    managed: { mode: WORKTREE_MODES.MANAGED },
+    named: { mode: WORKTREE_MODES.NAMED, branch: "middle-branch" },
+  };
+  const step = (name: string): SubWorkflowStep => ({
+    type: STEP_TYPES.WORKFLOW,
+    workflow: { prompt: "child", worktree: { use: name } },
+  });
+  it("shows managed and named worktrees from the containing catalog", () => {
+    expect(hasInlineWorktree(step("managed"), presets)).toBe(true);
+    expect(hasInlineWorktree(step("named"), presets)).toBe(true);
+    expect(getInlineWorktreeDefinedBranch(step("named"), presets)).toBe(
+      "middle-branch"
+    );
+    expect(describeInlineWorktree(step("missing"), presets)?.warning).toMatch(
+      /missing/
+    );
+    const middle = { worktreePresets: presets, steps: [step("named")] };
+    expect(
+      getInlineWorktreeDefinedBranch(middle.steps[0], middle.worktreePresets)
+    ).toBe("middle-branch");
+  });
+});
 
 describe("file snapshot display", () => {
   const step: SubWorkflowStep = {

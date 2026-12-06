@@ -1,5 +1,8 @@
 import React from "react";
-import type { AuthoredInlineWorkflowDefinition } from "@root/types/CtrlYokeTypes";
+import type {
+  AuthoredInlineWorkflowDefinition,
+  WorktreePresets,
+} from "@root/types/CtrlYokeTypes";
 import {
   INLINE_WORKFLOW_CARD_TEXT,
   INLINE_WORKFLOW_CARD_WORKTREE_LABELS,
@@ -12,6 +15,7 @@ import type { ResolvedWorkflowSourceState } from "@root/types/DashboardConstants
 
 type InlineWorkflowSummaryCardProps = {
   definition: AuthoredInlineWorkflowDefinition;
+  presets?: Readonly<WorktreePresets>;
   filePath?: string;
   sourceState?: ResolvedWorkflowSourceState;
   /** Opens the inline workflow's projection. */
@@ -52,6 +56,7 @@ export const InlineWorkflowSummaryCard: React.FC<
   InlineWorkflowSummaryCardProps
 > = ({
   definition,
+  presets,
   filePath,
   sourceState,
   onEdit,
@@ -60,10 +65,13 @@ export const InlineWorkflowSummaryCard: React.FC<
   started,
   children,
 }) => {
-  const summary = describeInlineWorkflowDefinition(definition);
+  const summary = describeInlineWorkflowDefinition(definition, presets);
   const sourceMarker = fileSourceMarker(sourceState);
   const worktree =
-    INLINE_WORKFLOW_CARD_WORKTREE_LABELS[summary.worktreePlacement];
+    summary.worktreeWarning ??
+    (summary.worktreePlacement
+      ? INLINE_WORKFLOW_CARD_WORKTREE_LABELS[summary.worktreePlacement]
+      : "");
   return (
     <div
       className="flex flex-col gap-2 rounded-sm border border-panel-border p-3"

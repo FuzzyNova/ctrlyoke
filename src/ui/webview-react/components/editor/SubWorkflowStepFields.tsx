@@ -172,6 +172,9 @@ export const SubWorkflowStepFields: React.FC<SubWorkflowStepFieldsProps> = ({
     (s) => s.setSubWorkflowPathValidationRequest
   );
   const setSubWorkflowOnFail = useEditorStore((s) => s.setSubWorkflowOnFail);
+  const worktreePresets = useSettingsStore(
+    (s) => s.workflowProperties.worktreePresets
+  );
   const stepColorMode = useSettingsStore((s) => s.globalSettings.stepColorMode);
   const validationTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const validationRequestSequence = useRef(0);
@@ -529,6 +532,7 @@ export const SubWorkflowStepFields: React.FC<SubWorkflowStepFieldsProps> = ({
     ) : (
       <InlineWorkflowSummaryCard
         definition={subWorkflowInline.definition}
+        presets={worktreePresets}
         onEdit={() => {
           if (segment !== undefined) openInlineWorkflowStep(vscode, segment);
         }}
@@ -613,6 +617,7 @@ export const SubWorkflowStepFields: React.FC<SubWorkflowStepFieldsProps> = ({
           {fileSnapshot && (
             <InlineWorkflowSummaryCard
               definition={fileSnapshot.definition}
+              presets={fileSnapshot.definition.worktreePresets}
               filePath={subWorkflowPath}
               sourceState={segment ? sourceStates[segment] : undefined}
               onEdit={() => {
