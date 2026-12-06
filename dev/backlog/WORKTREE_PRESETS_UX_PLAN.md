@@ -242,10 +242,12 @@ Numbered so each matches the conditions plan where one exists.
      the plain checkout.
 
    Copy and Extract never create a dangling reference:
-   - **Copy** (a file into an inline definition) carries a root reference
-     into the parent's catalog when the parent lacks the name. When the
-     parent has a different preset of that name, Copy bakes the resolved
-     config instead.
+   - **Copy** (a file into an inline definition) always bakes a root
+     reference into the resolved config, using the file's own catalog. Copy
+     builds the definition without seeing or editing the parent's catalog,
+     and a single-step inline root can't declare one, so baking is the only
+     form that can never dangle. A reference the file itself can't resolve
+     stays as written.
    - **Extract** (an inline definition out to a new file) writes the
      preset into the new file's catalog under its name, or bakes the resolved
      config on a name clash, as conditions Extract does.
@@ -543,32 +545,44 @@ stage 3, Edit preset opens the file at the preset.
     `workflow_status` description and the orchestrator template
     (`d53d95423`). Review cleanup: imports and changelog placement
     (`6a2a5366f`).
+- **Round 2** (reviewed 2026-12-06; `npm test` green: 10880 extension, 5890
+  UI): stage 1 is complete.
+  - Root workflow/script step files' `worktree` narrowed to
+    `$defs/worktreeConfigForm` (no `{ use }`) (`5e507579c`).
+  - Round 1 test gaps: a named lane end to end, two sequential lanes sharing
+    one named worktree, a lease conflict, the `parallelWithCurrent`
+    refusals, a nested inline child resolving against the middle
+    definition's catalog (`caddfa1d1`). The file-child dangling-reference
+    launch failure was already covered.
+  - Stage 1.4, Copy/Extract: Extract carries, keeps or bakes through the
+    shared `decidePresetCarry` (`src/types/PresetResolution.ts`, also used
+    by condition Extract); Copy always bakes (`d6bd19b50`; see decision 4).
+  - Stage 1.5, built-ins `isolated` and `merge-back`
+    (`src/types/BuiltInWorktreePresets.ts`) and
+    `_templateMeta.worktreePresets`, sharing `effectiveTemplatePresets`
+    (`src/types/TemplatePresets.ts`) with conditions (`e2eaf890c`).
+  - Stage 1.7, docs (`worktrees.md`, `sub-workflow-steps.md`,
+    `mcp-tools.md`) and CHANGELOG (`aeec750f9`).
+  - Review cleanup: Prettier on three files round 2 left unformatted.
 
 ### Next
 
-- **Round 2 (queued):**
-  - Narrow root workflow/script step files' `worktree` to the
-    non-reference forms (decision 2).
-  - Fill the round 1 test gaps:
-    - a named lane end to end;
-    - two sequential lanes sharing one named worktree;
-    - a lease conflict surfacing the retryable error;
-    - the active-group (`parallelWithCurrent`) refusal;
-    - a nested inline child resolving against the middle definition's
-      catalog;
-    - a file child failing at launch on a dangling reference.
-  - Stage 1.4, Copy/Extract.
-  - Stage 1.5, built-ins and `_templateMeta.worktreePresets`.
-  - Stage 1.7, docs and CHANGELOG.
-- **Round 3:** Stage 2, the preset source in `WorktreeConfigEditor`. Also
-  make `subWorkflowDisplay.ts` (`classifySubWorkflowWorktree` without
-  presets) and `InlineWorkflowSummary.ts` show a referenced preset's
-  worktree instead of "main checkout".
+- **Round 3 (queued):** Stage 2.
+  - The preset source in `WorktreeConfigEditor` (decision 5): pure helpers
+    and the component, with Vitest coverage.
+  - Panel wiring for the root and inline projections: dangling warnings,
+    the Inherit label, Edit preset opening the file at the preset, Set as
+    default hidden for references until stage 4. Docs.
+  - `subWorkflowDisplay.ts` and `InlineWorkflowSummary.ts` show a
+    referenced preset's worktree (resolved against the containing catalog)
+    instead of "main checkout".
 - **Round 4:** Stage 3. Extract `PresetCatalogEditor`, add
-  `WorktreePresetsEditor`, and move the parity guard.
+  `WorktreePresetsEditor` with the named note and the conflict warnings,
+  switch Edit preset to reveal the section, and move the parity guard.
 - **Round 5:** Stage 4: the settings library, defaults,
-  `defaults.worktree` `{ use }`, and the effective-catalog lookup for inline
-  children.
+  `defaults.worktree` `{ use }`, the effective-catalog lookup for inline
+  children; generalize `seedConditionPresets`/`resetConditions` and the
+  settings-default helpers here.
 - **Round 6:** Stage 5, the library in the panel, then a whole-spec audit.
 
 ### Decisions
@@ -584,7 +598,16 @@ stage 3, Edit preset opens the file at the preset.
 - An inline child's run file holds the resolved copy; the parent's files
   keep the reference (decision 4).
 - The dry run reports a dangling reference as a blocker, not a warning
-  (decision 4).
+  (decision 4), for the whole run and for an inline child's step.
+- Copy bakes instead of carrying into the parent's catalog (round 2): Copy
+  never sees or edits the parent's catalog. Decision 4 now says so.
+- Until stage 4 there is no settings library, so **Set as default** is not
+  offered while the worktree is a preset reference (decision 5's
+  identical-content rule needs the library).
+- A named lane, like any worktree child, fails at start when the parent's
+  checkout is dirty (the existing dirty-parent check), before the lease
+  check. This is general worktree behavior, not specific to named presets;
+  no change.
 - Known lows, left as is: preflight classifies a dangling inline reference
   as the main checkout, so it can miss a merge-into-shared-root conflict.
   The step still fails at launch.
