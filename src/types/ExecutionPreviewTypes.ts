@@ -1,4 +1,5 @@
 import {
+  PREVIEW_STEP_TYPES,
   type HarnessId,
   type PreviewPermissionAction,
   type PreviewPermissionRuleStatus,
@@ -15,6 +16,11 @@ import type { CommandDisplayShell } from "./CommandDisplayFormatter";
 import type { ParallelGroupDefinition } from "./CtrlYokeTypes";
 import type { SUB_WORKFLOW_SOURCE_KINDS } from "./SubWorkflowTypes";
 import type { TEST_RUN_PLACEMENT_KINDS } from "./DashboardConstants";
+
+/** Whether a preview step starts a harness process itself. */
+export function previewStepRunsHarness(step: StepExecutionPreview): boolean {
+  return step.type === PREVIEW_STEP_TYPES.PROMPT;
+}
 
 export type { CommandDisplayShell } from "./CommandDisplayFormatter";
 

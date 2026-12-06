@@ -50,6 +50,7 @@ import type {
   WorkspaceMutationPreview,
   WorktreeExecutionPreview,
 } from "@root/types/ExecutionPreviewTypes";
+import { previewStepRunsHarness } from "@root/types/ExecutionPreviewTypes";
 import type { ExecutionPreviewScope } from "@root/types/WebviewMessageTypes";
 import type { PortabilityReport } from "@root/types/PortabilityReport";
 import {
@@ -197,8 +198,7 @@ function stepLabel(step: StepExecutionPreview): string {
 }
 
 /**
- * The harness a step runs on, or the workflow kind icon for a file child,
- * which resolves its own harness when it starts.
+ * The harness a step runs on, or its script/workflow kind icon.
  */
 function StepKindIcon({
   step,
@@ -207,11 +207,11 @@ function StepKindIcon({
   step: StepExecutionPreview;
   size: number;
 }): React.ReactElement {
-  return getFileSubWorkflowPath(step) !== undefined ? (
+  return !previewStepRunsHarness(step) ? (
     <Icon
-      name={getStepKindIconClass(STEP_TYPES.WORKFLOW)}
+      name={getStepKindIconClass(step.type)}
       className="shrink-0 text-description-fg"
-      title={SUB_WORKFLOW_DASHBOARD_LABELS.workflow}
+      title={stepKindDescription(step)}
     />
   ) : (
     <HarnessIcon harnessId={step.resolvedProperties.harnessId} size={size} />
@@ -219,9 +219,14 @@ function StepKindIcon({
 }
 
 function stepKindDescription(step: StepExecutionPreview): string {
-  return getFileSubWorkflowPath(step) !== undefined
-    ? SUB_WORKFLOW_DASHBOARD_LABELS.workflow
-    : getHarnessDisplayName(step.resolvedProperties.harnessId);
+  switch (step.type) {
+    case STEP_TYPES.PROMPT:
+      return getHarnessDisplayName(step.resolvedProperties.harnessId);
+    case STEP_TYPES.SCRIPT:
+      return "Script";
+    case STEP_TYPES.WORKFLOW:
+      return SUB_WORKFLOW_DASHBOARD_LABELS.workflow;
+  }
 }
 
 function stepForScope(
@@ -1014,6 +1019,7 @@ function SummaryPanel({
   onNavigate: (tab: DryRunTab) => void;
 }): React.ReactElement {
   const properties = step.resolvedProperties;
+  const showsHarness = previewStepRunsHarness(step);
   const permissionMode = properties.permissions.mode ?? "none";
   const substituted = (value: React.ReactNode, path: string) => (
     <SubstitutedValue
@@ -1022,6 +1028,21 @@ function SummaryPanel({
       substitutions={step.substitutions}
     />
   );
+  const harnessEntries: [string, React.ReactNode][] = [
+    [
+      "Harness",
+      substituted(getHarnessDisplayName(properties.harnessId), "harness"),
+    ],
+    ["Harness version", properties.harnessVersion ?? "Not reported"],
+    ["Model", substituted(properties.model ?? "Default", "model")],
+    [
+      "Execution mode",
+      substituted(properties.executionMode ?? "Default", "executionMode"),
+    ],
+    ["Continuation", properties.continuationMode ?? "Default"],
+    ["Session", properties.session.present ? "Present" : "Not present"],
+    ["Permission mode", permissionMode],
+  ];
   return (
     <div className="flex flex-col gap-5 p-4">
       <section>
@@ -1030,25 +1051,7 @@ function SummaryPanel({
         </h3>
         <DefinitionList
           entries={[
-            [
-              "Harness",
-              substituted(
-                getHarnessDisplayName(properties.harnessId),
-                "harness"
-              ),
-            ],
-            ["Harness version", properties.harnessVersion ?? "Not reported"],
-            ["Model", substituted(properties.model ?? "Default", "model")],
-            [
-              "Execution mode",
-              substituted(
-                properties.executionMode ?? "Default",
-                "executionMode"
-              ),
-            ],
-            ["Continuation", properties.continuationMode ?? "Default"],
-            ["Session", properties.session.present ? "Present" : "Not present"],
-            ["Permission mode", permissionMode],
+            ...(showsHarness ? harnessEntries : []),
             [
               SANDBOX_UI_LABELS.FIELD,
               effectiveSandboxLabel(
@@ -1618,9 +1621,11 @@ function StepDetail({
         badgeColor: style.text,
       };
     }
-    const permissionBadge = getPermissionModeBadge(
+    const permissionBadge = previewStepRunsHarness(step)
+      ? getPermissionModeBadge(
       step.resolvedProperties.permissions.mode ?? ""
-    );
+        )
+      : undefined;
     if (permissionBadge) {
       overrides[DRY_RUN_TABS.COMMAND] = permissionBadge;
     }
@@ -1680,7 +1685,11 @@ function StepDetail({
             activeTab={activeTab}
             onTabChange={onTabChange}
             ariaLabel="Dry run sections"
-            harnessId={step.resolvedProperties.harnessId}
+            harnessId={
+              previewStepRunsHarness(step)
+                ? step.resolvedProperties.harnessId
+                : undefined
+            }
             tabOverrides={tabOverrides}
             className="flex shrink-0 items-center border-b border-panel-border bg-sidebar-bg overflow-x-hidden h-10"
           />

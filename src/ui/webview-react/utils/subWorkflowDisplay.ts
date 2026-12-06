@@ -24,6 +24,7 @@ import { getExecutionStateBadgeIcon, isExecutionBusy } from "./status";
 import type { OrderedHistoryEntry } from "@root/types/OutputHistoryTypes";
 import {
   isPromptStep,
+  isSingleStepInlineDefinition,
   isSubWorkflowStep,
   type PromptStep,
   type SubWorkflowOutput,
@@ -113,7 +114,11 @@ export function getSubWorkflowMergeWarning(
 export function getInlinePromptStep(
   step: SubWorkflowStep
 ): PromptStep | undefined {
-  return typeof step.workflow !== "string" && isPromptStep(step.workflow)
+  return (
+    typeof step.workflow !== "string" &&
+    isSingleStepInlineDefinition(step.workflow) &&
+    isPromptStep(step.workflow)
+  )
     ? step.workflow
     : undefined;
 }

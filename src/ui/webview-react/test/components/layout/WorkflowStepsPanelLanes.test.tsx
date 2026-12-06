@@ -268,6 +268,22 @@ describe("WorkflowStepsPanel lane rows", () => {
     expect(script.queryByText("workflow-model")).toBeNull();
   });
 
+  it("gives a one-script steps-form inline lane no harness line", () => {
+    loadSteps([
+      {
+        ...scriptLane,
+        workflow: { steps: [{ type: STEP_TYPES.SCRIPT, script: "npm test" }] },
+      } as WorkflowStep,
+    ]);
+    setSettings(WORKFLOW_HARNESS, "workflow-model");
+
+    render(<WorkflowStepsPanel />);
+
+    const script = within(row(0));
+    expect(script.queryByText(getHarnessDisplayName(WORKFLOW_HARNESS))).toBeNull();
+    expect(script.queryByText("workflow-model")).toBeNull();
+  });
+
   it("marks a started lane's harness and model as expected", () => {
     loadSteps([lane("Started", {}, childRuntime(0, "run-1")), lane("Pending")]);
     setSettings(WORKFLOW_HARNESS, "workflow-model");

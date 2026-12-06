@@ -119,6 +119,7 @@ import {
   type WorkspaceMutationPreview,
   type WorktreeExecutionPreview,
 } from "../types/ExecutionPreviewTypes";
+import { previewStepRunsHarness } from "../types/ExecutionPreviewTypes";
 import {
   COMMAND_DISPLAY_SHELLS,
   renderCommandForDisplay,
@@ -628,8 +629,7 @@ export class ExecutionPreviewService {
         ...new Set(
           steps
             .filter(
-              (step) =>
-                step.subWorkflow?.source !== SUB_WORKFLOW_SOURCE_KINDS.FILE
+              (step) => previewStepRunsHarness(step)
             )
             .map((step) => step.resolvedProperties.harnessId)
         ),

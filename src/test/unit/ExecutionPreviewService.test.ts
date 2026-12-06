@@ -1234,6 +1234,7 @@ suite("ExecutionPreviewService", () => {
       })
     );
     assert.strictEqual(configured.steps[0].command?.executable, "bash");
+    assert.deepStrictEqual(configured.workflow.harnessIds, []);
     assert.deepStrictEqual(configured.steps[0].command?.args, ["-c", script]);
     assert.strictEqual(
       configured.steps[0].command?.displayShell,
@@ -2131,6 +2132,7 @@ suite("ExecutionPreviewService", () => {
         source: SUB_WORKFLOW_SOURCE_KINDS.INLINE,
         childName: "check core",
       });
+      assert.deepStrictEqual(preview.workflow.harnessIds, []);
     });
 
     /** The prompt body, without the notice a headless harness appends. */

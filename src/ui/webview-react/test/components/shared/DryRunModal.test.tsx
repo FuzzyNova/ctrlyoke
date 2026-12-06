@@ -539,6 +539,38 @@ describe("DryRunModal", () => {
     expect(screen.queryByText("super-secret-value")).not.toBeInTheDocument();
   });
 
+  it("hides harness details for script and workflow steps", () => {
+    for (const [type, subWorkflow] of [
+      [PREVIEW_STEP_TYPES.SCRIPT, undefined],
+      [
+        PREVIEW_STEP_TYPES.WORKFLOW,
+        {
+          source: SUB_WORKFLOW_SOURCE_KINDS.FILE,
+          workflowPath: "child.ctrlyoke.yaml",
+        },
+      ],
+    ] as const) {
+      const step = {
+        ...preview.steps[0],
+        type,
+        ...(subWorkflow ? { subWorkflow } : {}),
+      } as WorkflowExecutionPreview["steps"][number];
+      openPreview({ kind: "step", stepIndex: 0 }, {
+        ...preview,
+        steps: [step],
+      });
+      const { unmount } = render(
+        <DryRunModal scope={{ kind: "step", stepIndex: 0 }} />
+      );
+
+      expect(screen.queryByText("Harness", { selector: "dt" })).toBeNull();
+      expect(screen.queryByText("Model", { selector: "dt" })).toBeNull();
+      expect(screen.queryByText("Permission mode", { selector: "dt" })).toBeNull();
+      expect(screen.queryByTitle("Claude Code")).toBeNull();
+      unmount();
+    }
+  });
+
   it("collapses the workflow rail into CustomSelect below the narrow breakpoint", () => {
     openPreview({ kind: "workflow" });
 

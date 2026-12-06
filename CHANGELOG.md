@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Dry Run and inline step cards show harness details only for prompt steps; script and workflow steps no longer inherit a harness or permission display.
 - Antigravity moves generated prompt content to a temporary file above 150,000 characters so long commit excerpts do not hide the step instruction.
 - Restoring a deleted workflow reattaches resident instances to their original run or draft file, so inline and parent edits continue in the restored lineage.
 - When a sibling VS Code window continues a run, viewers switch to its external watch entry for live updates and return to the local run view when it finishes.
