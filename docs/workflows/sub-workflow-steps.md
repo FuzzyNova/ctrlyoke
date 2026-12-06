@@ -75,6 +75,13 @@ A parent root `endCondition` or `preCondition` written as a preset reference
 (`{ use: committed }`) uses the parent's preset in the child: the reference is
 resolved against the parent's `conditions`, not the inline definition's, so the
 child gets the parent's check even when it declares no presets.
+A root `worktree: { use: name }` follows the same rule: the parent creates the
+child's worktree before the child exists, so the name is looked up in the
+`worktreePresets` of the workflow that contains the inline definition, not in
+the definition's own. A child run file holds the resolved copy. A child that
+runs a workflow _file_ resolves its reference against that file's own presets.
+An undefined name fails the step when it launches. See
+[worktree presets](/workflows/worktrees#preset-resolution).
 
 What the child inherits is the parent's _authored_ workflow settings: the ones
 written in the parent's file or inline definition, not the ones ctrlyoke filled in
@@ -387,11 +394,11 @@ its work on it. To resolve the lanes together in one place, drop
 ### Agent-queued lanes {#agent-queued-lanes}
 
 An agent can queue lanes too, through the built-in ctrlyoke MCP server's
-`append_step`, but only from worktree presets the workflow author declares in
-the root `worktreePresets` map. A worktree's `setup` is a script, and agents
-never supply scripts, so the author owns every field of a preset; the agent only
-names one. A preset is always the managed form, so each lane gets a fresh
-branch:
+`append_step`, but only from [worktree presets](/workflows/worktrees#worktree-presets)
+the workflow author declares in the root `worktreePresets` map. A worktree's
+`setup` is a script, and agents never supply scripts, so the author owns every
+field of a preset; the agent only names one. A managed preset gives each lane a
+fresh branch:
 
 ```yaml
 worktreePresets:
@@ -416,7 +423,8 @@ group member, and ctrlyoke queues it as an inline workflow step whose child
 runs in its own worktree, exactly like an authored lane. The preset is copied
 into the step when it is queued, so editing the preset later does not change
 lanes already queued. `workflow_status` lists the presets under
-`metadata.worktreePresets`; an empty list means the workflow declares none, and
+`metadata.worktreePresets`, with each one's `mode` and, for a named preset, its
+`branch`; an empty list means the workflow declares none, and
 then `append_step` refuses `worktree` altogether. See
 [MCP tools](/reference/mcp-tools#append-step) for the request shape.
 
@@ -437,7 +445,8 @@ While a lane is pending, the agent can change it with `edit_step`: edit its
 prompt and other prompt-step fields, switch it to another preset, or clear
 `worktree` to turn it back into an ordinary prompt step. Setting `worktree` on
 a pending prompt step makes it a lane. Any pending workflow step with exactly a
-lane's shape (an inline prompt step with a managed worktree and no `onFail`)
+lane's shape (an inline prompt step with a managed or named worktree and no
+`onFail`)
 counts as a lane, whoever wrote it; other workflow steps cannot be edited
 through MCP. `workflow_status` lists a lane as a workflow step with
 its child run, the child's live state and branch while it runs, and its merge
@@ -452,6 +461,35 @@ into. A lane without `merge`, or one joining a group of lanes, is admitted.
 `edit_step` follows the same rule for a pending member of the running group:
 switching it to a merging preset, wrapping it into a merging lane, or turning
 it back into a prompt step beside a merging lane is refused the same way.
+
+#### Named presets {#named-lanes}
+
+A preset can also be the named form, for sequential lanes that keep feeding
+one long-lived branch:
+
+```yaml
+worktreePresets:
+  docs:
+    mode: named
+    branch: agent/docs
+    setup: npm ci
+```
+
+Lanes from a named preset share that one worktree:
+
+- They run one at a time. `append_step` refuses two lanes on one branch in a
+  parallel group, a lane that joins the running group with
+  `parallelWithCurrent` while a member holds the branch, and a lane on the
+  attached run's own named branch. A lane also fails when it starts while
+  another run holds the worktree, with a retryable error that names
+  the run.
+- Each lane starts where the last one left off, with its commits and any
+  uncommitted changes, and a dirty directory is not switched to another
+  branch. Give a named lane the `committed` end condition.
+- ctrlyoke never merges the branch, so the lane has no merge result and an
+  orchestrator's integration step leaves it alone.
+
+Use a managed preset for parallel lanes.
 
 ## Queuing a workflow file as a sub-workflow
 

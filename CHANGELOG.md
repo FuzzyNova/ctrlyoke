@@ -9,8 +9,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Templates can copy the built-in `isolated` and `merge-back` worktree presets into new workflows with `_templateMeta.worktreePresets`.
-
 - Secondary buttons show the theme's button border, so they read as buttons in themes with a transparent secondary background, such as Default Dark Modern.
 - Dashboard dropdowns unroll from their button when they open and roll back when they close (instantly when the system asks for reduced motion).
 - Template variables can opt in to preserving an explicitly cleared value with `allowEmpty: true`, so Spec-Driven Loop can create lanes with no setup command.
@@ -23,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- A workflow's `worktree` can name a preset from its `worktreePresets` with `{ use: "<name>" }`, on the workflow root or an inline sub-workflow's root, so a workflow or child can run in the same worktree a preset describes without copying its fields. The name is resolved when the worktree is prepared: an inline child's reference uses the `worktreePresets` of the workflow that contains it, and a file child's uses its own file's. An undefined name warns when the file loads and shows as a blocker in Dry Run; the run, or the sub-workflow step, fails before it starts instead of using your working checkout.
+- Two built-in worktree presets, `isolated` (a fresh branch left for review) and `merge-back` (a fresh branch merged back when it ends), can be copied into new workflows with `_templateMeta.worktreePresets`; a template's own preset of the same name wins, and an unknown name fails when the workflow is created.
 - A workflow's `worktreePresets` can hold named worktrees as well as managed ones. MCP lanes can use a named preset for sequential work in one long-lived branch, which ctrlyoke never merges; `workflow_status` reports each preset's `mode` and named `branch`, and `append_step` refuses two named lanes on one branch in a parallel group, or a lane on the run's own named branch.
 - **Extract to file…** and **Inline a copy** never leave a worktree preset reference dangling. Extracting an inline workflow whose `worktree` is `{ "use": "<name>" }` copies the containing workflow's preset into the new file's `worktreePresets` and keeps the reference, or writes the preset's config instead when the file already has a different preset of that name; copying a file into an inline workflow writes the preset's config into its `worktree`.
 - Settings can store a condition preset library and select presets to seed new runs and drafts. **Settings > Workflow Defaults > Validation** has a **Condition Presets** card to add, edit, rename and delete library presets, duplicate the built-in `committed`, and check the presets new workflows start with; a checked name that no longer exists is flagged and can be removed.
