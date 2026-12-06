@@ -463,7 +463,7 @@ Fields:
 
 ### `defaults.worktree` {#defaults-worktree}
 
-- **Type:** `false` or `true` or `string` or `{ mode: "managed", merge?, keep?, … }` or `{ mode: "named", branch, directory?, … }`
+- **Type:** `false` or `true` or `string` or `{ mode: "managed", merge?, keep?, … }` or `{ mode: "named", branch, directory?, … }` or `{ use }`
 - **Default:** `false`
 - **Workflow field:** [`worktree`](/reference/workflow-schema#workflow-file-worktree) — a workflow or step value overrides this default
 
@@ -476,6 +476,7 @@ Accepted forms:
 - `string` — Named-worktree branch shorthand. The value must be a valid local Git branch name.
 - `{ mode: "managed", merge?, keep?, … }` — Managed creates a throw-away worktree and branch per run and removes the directory when the workflow completes, leaving the branch for review; pick it for isolated runs you will not follow up on.
 - `{ mode: "named", branch, directory?, … }` — Named targets a persistent worktree you own, which ctrlyoke never commits, merges, or removes; pick it for conversational workflows you will append to.
+- `{ use }` — A reference to a preset declared in a `worktreePresets` map. It has no override fields: a worktree has no params or retry prompts, and overriding `base` or `setup` would be a copy of the preset; write the worktree out instead. Resolved where the worktree is prepared (run start for a root, child launch for a sub-workflow step), never when the file loads.
 
 **When `mode` is `"managed"`:**
 
@@ -494,6 +495,10 @@ Fields:
 - `directory` · `string` — Optional long-lived directory for this named worktree, so one directory can hold different branches over time. Use an absolute path, a ~-prefixed path, or a bare name with no slash or backslash; relative paths containing separators are rejected. A bare name reuses the registered linked worktree whose directory has that exact name (or the directory ctrlyoke derived for a branch of that name); otherwise ctrlyoke creates the directory as `<worktree root>/<name>`, with no hash suffix, or as `<worktrees.root>/<repository>-<hash>/<name>` when the shared `worktrees.root` setting is set. When `branch` differs from the branch the directory holds, ctrlyoke switches it only when it is clean and never switches it back. Omit to derive the directory from the branch.
 - `base` · `string` — Optional Git ref resolved to a commit when the worktree is created.
 - `setup` · `string` — Optional setup command run in the named worktree at the start of every run, such as `npm ci` to pick up dependency changes since the last run. Resuming or continuing a run whose setup already succeeded does not run it again. Omit it for no setup. Setup is outside the step-scoped errorBehavior policy: it runs before any step is in flight, so a failed setup blocks the worktree and the next Run re-runs it.
+
+Fields:
+
+- `use` · `string` · required — Name of a preset in the `worktreePresets` map that applies to this worktree. A root or a file-referenced child uses its own file's map; an inline child's root reference uses the map of the workflow that contains the inline definition. A name that is not defined fails the run (or the sub-workflow step) before any step runs; it never falls back to the plain checkout. Not substituted: This structural field or identity value stays as authored.
 
 ### `defaults.usageGuard` {#defaults-usageguard}
 

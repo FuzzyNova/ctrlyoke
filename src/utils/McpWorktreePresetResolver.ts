@@ -5,6 +5,7 @@ import {
   isMultiStepInlineDefinition,
   type ManagedWorktreeConfig,
   type PromptStep,
+  type WorktreePreset,
   type SubWorkflowStep,
   type WorkflowStep,
   type WorkingFile,
@@ -20,6 +21,7 @@ import {
   type McpWorktreePresetSummary,
   type McpWorktreePresetUse,
 } from "./McpToolDefinitions";
+import { isWorktreePresetReference } from "../types/WorktreePresetResolver";
 import { formatDeclaredPresetList, getDeclaredPreset } from "./McpNamedPresets";
 import {
   promptFirstLinePreview,
@@ -50,7 +52,7 @@ export function summarizeMcpWorktreePresets(
   return Object.entries(workingFile.worktreePresets ?? {}).map(
     ([name, preset]) => ({
       name,
-      merge: preset.merge === true,
+      merge: preset.mode === WORKTREE_MODES.MANAGED && preset.merge === true,
       setup: promptFirstLinePreview(
         preset.setup ?? "",
         STEP_LISTING_PROMPT_PREVIEW_MAX_CHARS
@@ -67,7 +69,7 @@ export function summarizeMcpWorktreePresets(
 export function materializeMcpWorktreePreset(
   workingFile: WorkingFile,
   reference: McpWorktreePresetUse
-): ManagedWorktreeConfig {
+): WorktreePreset {
   if (!hasWorktreePresets(workingFile)) {
     throw new Error(`worktree: ${MCP_NO_WORKTREE_PRESETS_MESSAGE}.`);
   }
@@ -95,7 +97,7 @@ const LANE_WRAPPER_FIELDS = ["name", "enabled", "color", "_runtime"] as const;
  */
 export function wrapPromptStepAsLane(
   step: PromptStep,
-  worktree: ManagedWorktreeConfig
+  worktree: WorktreePreset
 ): SubWorkflowStep {
   const { name, enabled, color, _runtime, ...promptFields } = step;
   return {
@@ -153,6 +155,7 @@ function inlineLaneParts(inline: SubWorkflowStep["workflow"]):
   if (
     worktree === undefined ||
     typeof worktree !== "object" ||
+    isWorktreePresetReference(worktree) ||
     worktree.mode !== WORKTREE_MODES.MANAGED
   ) {
     return undefined;

@@ -110,7 +110,7 @@ Accepted forms:
 - **Type:** [Worktree](#worktree)
 - **Settings default:** [`defaults.worktree`](/reference/settings#defaults-worktree)
 
-Run the workflow in the working checkout or in a Git worktree. When omitted, the `defaults.worktree` setting applies.
+Run the workflow in the working checkout or in a Git worktree, or name a preset from `worktreePresets` with `{ use: "<name>" }`. When omitted, the `defaults.worktree` setting applies. A reference is resolved where the worktree is prepared (run start for the workflow root, child launch for a sub-workflow step), not when the file loads. A top-level workflow, or a root workflow or script step file, resolves it against its own `worktreePresets`, with no fallback to settings or built-ins. An inline child's root reference resolves against the `worktreePresets` of the workflow that contains the inline definition, because the parent creates the child's worktree before the child exists; a file-referenced child resolves against its own file's map. An undefined name fails the run, or the sub-workflow step at launch, before any step runs.
 
 ### `vars` {#workflow-file-vars}
 
@@ -134,41 +134,66 @@ Before each prompt step starts, pause at its boundary if its harness has a fresh
 
 ### `worktreePresets` {#workflow-file-worktreepresets}
 
-- **Type:** map of `{ mode: "managed", merge?, keep?, … }`
+- **Type:** map of (`{ mode: "managed", merge?, keep?, … }` or `{ mode: "named", branch, directory?, … }`)
 
-Named worktree presets that MCP agents may attach to an appended step by name (`worktree: { use: "<name>" }`), queuing it as a lane: a single-step sub-workflow that runs in its own managed worktree. Only the managed object form is accepted, so every use creates a fresh branch. Agents can choose a preset but can never supply or override its fields, including `setup`. The preset is copied into the lane when it is queued, so later edits do not change lanes already queued. Without this property, agents cannot queue steps in their own worktree. Not substituted: Preset definitions are author-only contracts; a preset's base and setup are substituted by the lane once copied into its worktree.
+Named worktree presets, each the managed or the named object form (`worktree: { use: "<name>" }`). MCP agents may attach one to an appended step by name, queuing it as a lane: a single-step sub-workflow in that worktree. Authored `worktree` values can reference a preset the same way. Agents can choose a preset but can never supply or override its fields, including `setup`. A lane holds a copy taken when it is queued, so later edits do not change lanes already queued. Without this property, agents cannot queue steps in their own worktree. A managed preset gives every use a fresh branch. A named preset targets one persistent worktree that ctrlyoke never commits, merges or removes: lanes from it share that worktree, so they run one at a time (two members of one parallel group may not use it, and a lane fails at start while another run holds that worktree), each starts where the last one left off, with its commits and any uncommitted changes, and the branch is never merged. Use a managed preset for parallel lanes. Not substituted: Preset definitions are author-only contracts; a preset's base and setup are substituted by the lane once copied into its worktree.
 
-### `worktreePresets.*.mode` {#workflow-file-worktreepresets-items-mode}
+**When `mode` is `"managed"`:**
 
-- **Type:** `"managed"`
-- **Required:** yes
-
-Always `managed`: a fresh worktree and branch for each run.
-
-### `worktreePresets.*.merge` {#workflow-file-worktreepresets-items-merge}
+#### `worktreePresets.*.merge` {#workflow-file-worktreepresets-items-managed-merge}
 
 - **Type:** `boolean`
 
 Merge the managed branch into the captured source checkout after the run. Not substituted: This structural field or identity value stays as authored.
 
-### `worktreePresets.*.keep` {#workflow-file-worktreepresets-items-keep}
+#### `worktreePresets.*.keep` {#workflow-file-worktreepresets-items-managed-keep}
 
 - **Type:** `boolean`
 
 Keeps the managed worktree directory after the run instead of removing it. Without it, appending a follow-up prompt recreates the directory from the branch; ignored files such as node\_modules are gone and the setup command runs again, so a long setup pays that cost on every append. Removing the directory also ends filesystem undo for that run. Not substituted: This structural field or identity value stays as authored.
 
-### `worktreePresets.*.base` {#workflow-file-worktreepresets-items-base}
+#### `worktreePresets.*.base` {#workflow-file-worktreepresets-items-managed-base}
 
 - **Type:** `string`
 - **Constraints:** at least 1 character(s)
 
 Optional Git ref resolved to a commit when the worktree is created.
 
-### `worktreePresets.*.setup` {#workflow-file-worktreepresets-items-setup}
+#### `worktreePresets.*.setup` {#workflow-file-worktreepresets-items-managed-setup}
 
 - **Type:** `string`
 
 Optional setup command run after a new managed worktree is created. Setup is outside the step-scoped errorBehavior policy: it runs before any step is in flight, so a non-succeeded setup blocks the worktree and the next Run re-runs it; a succeeded outcome is skipped.
+
+**When `mode` is `"named"`:**
+
+#### `worktreePresets.*.branch` {#workflow-file-worktreepresets-items-named-branch}
+
+- **Type:** `string`
+- **Required:** yes
+- **Constraints:** at least 1 character(s)
+
+Local Git branch name for the named worktree.
+
+#### `worktreePresets.*.directory` {#workflow-file-worktreepresets-items-named-directory}
+
+- **Type:** `string`
+- **Constraints:** at least 1 character(s) · pattern `^(?:~[/\\].*|/.*|[A-Za-z]:[/\\].*|\\\\.*|[^/\\]+)$`
+
+Optional long-lived directory for this named worktree, so one directory can hold different branches over time. Use an absolute path, a ~-prefixed path, or a bare name with no slash or backslash; relative paths containing separators are rejected. A bare name reuses the registered linked worktree whose directory has that exact name (or the directory ctrlyoke derived for a branch of that name); otherwise ctrlyoke creates the directory as `<worktree root>/<name>`, with no hash suffix, or as `<worktrees.root>/<repository>-<hash>/<name>` when the shared `worktrees.root` setting is set. When `branch` differs from the branch the directory holds, ctrlyoke switches it only when it is clean and never switches it back. Omit to derive the directory from the branch.
+
+#### `worktreePresets.*.base` {#workflow-file-worktreepresets-items-named-base}
+
+- **Type:** `string`
+- **Constraints:** at least 1 character(s)
+
+Optional Git ref resolved to a commit when the worktree is created.
+
+#### `worktreePresets.*.setup` {#workflow-file-worktreepresets-items-named-setup}
+
+- **Type:** `string`
+
+Optional setup command run in the named worktree at the start of every run, such as `npm ci` to pick up dependency changes since the last run. Resuming or continuing a run whose setup already succeeded does not run it again. Omit it for no setup. Setup is outside the step-scoped errorBehavior policy: it runs before any step is in flight, so a failed setup blocks the worktree and the next Run re-runs it.
 
 ### `trustedExternalRoots` {#workflow-file-trustedexternalroots}
 
@@ -1364,7 +1389,7 @@ Short summary of the prompt. When the file runs on its own, it becomes the step'
 
 Where the workflow runs: the working checkout or a Git worktree.
 
-- **Type:** `false` or `true` or `string` or `{ mode: "managed", merge?, keep?, … }` or `{ mode: "named", branch, directory?, … }`
+- **Type:** `false` or `true` or `string` or `{ mode: "managed", merge?, keep?, … }` or `{ mode: "named", branch, directory?, … }` or `{ use }`
 
 Accepted forms:
 
@@ -1373,6 +1398,7 @@ Accepted forms:
 - `string` — Named-worktree branch shorthand. The value must be a valid local Git branch name.
 - `{ mode: "managed", merge?, keep?, … }` — Managed creates a throw-away worktree and branch per run and removes the directory when the workflow completes, leaving the branch for review; pick it for isolated runs you will not follow up on.
 - `{ mode: "named", branch, directory?, … }` — Named targets a persistent worktree you own, which ctrlyoke never commits, merges, or removes; pick it for conversational workflows you will append to.
+- `{ use }` — A reference to a preset declared in a `worktreePresets` map. It has no override fields: a worktree has no params or retry prompts, and overriding `base` or `setup` would be a copy of the preset; write the worktree out instead. Resolved where the worktree is prepared (run start for a root, child launch for a sub-workflow step), never when the file loads.
 
 **When `mode` is `"managed"`:**
 
@@ -1430,6 +1456,14 @@ Optional Git ref resolved to a commit when the worktree is created.
 - **Type:** `string`
 
 Optional setup command run in the named worktree at the start of every run, such as `npm ci` to pick up dependency changes since the last run. Resuming or continuing a run whose setup already succeeded does not run it again. Omit it for no setup. Setup is outside the step-scoped errorBehavior policy: it runs before any step is in flight, so a failed setup blocks the worktree and the next Run re-runs it.
+
+## `worktree.use` {#worktree-use}
+
+- **Type:** `string`
+- **Required:** yes
+- **Constraints:** pattern `^[A-Za-z][A-Za-z0-9_-]*$`
+
+Name of a preset in the `worktreePresets` map that applies to this worktree. A root or a file-referenced child uses its own file's map; an inline child's root reference uses the map of the workflow that contains the inline definition. A name that is not defined fails the run (or the sub-workflow step) before any step runs; it never falls back to the plain checkout. Not substituted: This structural field or identity value stays as authored.
 
 ## Variables {#vars}
 

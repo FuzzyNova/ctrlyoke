@@ -1,4 +1,7 @@
-import type { ScriptProperties } from "../../types/CtrlYokeTypes";
+import type {
+  ManagedWorktreeConfig,
+  ScriptProperties,
+} from "../../types/CtrlYokeTypes";
 import type { SubWorkflowStep } from "../../types/CtrlYokeTypes";
 import {
   readRunFileOfQueuePath,
@@ -4601,7 +4604,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
 
     // The preset was copied by value: editing it later leaves queued lanes alone.
     persisted.worktreePresets!.lane.setup = "echo changed later";
-    persisted.worktreePresets!.lane.merge = false;
+    (persisted.worktreePresets!.lane as ManagedWorktreeConfig).merge = false;
     await writeJoinedRunFileFixture(run.runFilePath, persisted);
     const later = JSON.parse(
       await fs.readFile(run.runFilePath, "utf8")

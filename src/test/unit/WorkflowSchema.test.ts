@@ -392,9 +392,11 @@ suite("Workflow template schema", () => {
     }
   });
 
-  test("accepts managed worktree presets only at a steps or prompt root", async () => {
+  test("accepts managed and named worktree presets only at a steps or prompt root", async () => {
     const lane = { mode: "managed", merge: true, setup: "npm ci" };
+    const docs = { mode: "named", branch: "agent/docs", setup: "npm ci" };
     for (const document of [
+      { steps: [{ prompt: "x" }], worktreePresets: { lane, docs } },
       { steps: [{ prompt: "x" }], worktreePresets: { lane } },
       { prompt: "x", worktreePresets: { lane, scratch: { mode: "managed" } } },
       { steps: [{ prompt: "x" }], worktreePresets: {} },
@@ -408,8 +410,9 @@ suite("Workflow template schema", () => {
     for (const worktreePresets of [
       { lane: true },
       { lane: "feature/x" },
-      { lane: { mode: "named", branch: "feature/x" } },
       { lane: { mode: "managed", branch: "feature/x" } },
+      { lane: { mode: "named" } },
+      { lane: { use: "other" } },
       { lane: { merge: true } },
       { "bad name": { mode: "managed" } },
       { lane: { mode: "managed", setup: "{{laneSetup}}", extra: 1 } },
@@ -437,6 +440,80 @@ suite("Workflow template schema", () => {
       process.cwd()
     );
     assert.deepStrictEqual(parsed.worktreePresets, { lane });
+  });
+
+  test("accepts a worktree preset reference wherever a worktree is authored", () => {
+    const use = { use: "lane" };
+    for (const document of [
+      { steps: [{ prompt: "x" }], worktree: use },
+      { prompt: "x", worktree: use },
+      { type: "script", script: "npm test", worktree: use },
+      { type: "workflow", workflow: "child.ctrlyoke.yaml", worktree: use },
+      {
+        steps: [{ type: "workflow", workflow: { prompt: "x", worktree: use } }],
+      },
+      {
+        steps: [
+          {
+            type: "workflow",
+            workflow: { steps: [{ prompt: "x" }], worktree: use },
+          },
+        ],
+      },
+      {
+        steps: [
+          {
+            type: "workflow",
+            workflow: { type: "script", script: "true", worktree: use },
+          },
+        ],
+      },
+    ]) {
+      assert.strictEqual(
+        validate(document),
+        true,
+        `${JSON.stringify(document)} ${JSON.stringify(validate.errors)}`
+      );
+    }
+    for (const worktree of [
+      { use: "lane", base: "main" },
+      { use: "lane", setup: "npm ci" },
+      { use: "lane", mode: "managed" },
+      { use: "" },
+      { use: "bad name" },
+      { use: 1 },
+      {},
+    ]) {
+      assert.strictEqual(
+        validate({ steps: [{ prompt: "x" }], worktree }),
+        false,
+        JSON.stringify(worktree)
+      );
+    }
+    assert.ok(
+      schema.$defs.worktreeConfig.oneOf.some(
+        (variant: { $ref?: string }) =>
+          variant.$ref === "#/$defs/worktreePresetReference"
+      )
+    );
+  });
+
+  test("keeps every existing worktree form valid", () => {
+    for (const worktree of [
+      false,
+      true,
+      "feature/x",
+      { mode: "managed" },
+      { mode: "managed", merge: true, keep: true, base: "main", setup: "x" },
+      { mode: "named", branch: "feature/x" },
+      { mode: "named", branch: "x", directory: "d", base: "main", setup: "y" },
+    ]) {
+      assert.strictEqual(
+        validate({ steps: [{ prompt: "x" }], worktree }),
+        true,
+        JSON.stringify(worktree)
+      );
+    }
   });
 
   test("validates and preserves the workflow usage guard", async () => {

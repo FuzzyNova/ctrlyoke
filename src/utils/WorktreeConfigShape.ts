@@ -8,6 +8,7 @@ import type {
   WorktreeConfig,
   WorktreeObjectConfig,
 } from "../types/CtrlYokeTypes";
+import { isWorktreePresetReference } from "../types/WorktreePresetResolver";
 import type { SubWorkflowWorktreePlan } from "../types/SubWorkflowTypes";
 import { normalizeNamedWorktreeBranch } from "./BranchName";
 
@@ -42,11 +43,17 @@ export function worktreeDirectoryNameError(name: string): string | undefined {
   return undefined;
 }
 
-/** Convert shorthand worktree selections to the object form used by the UI. */
+/**
+ * Convert shorthand worktree selections to the object form used by the UI.
+ * A preset reference has no object form until it is resolved; stage 1.3 of
+ * `dev/backlog/WORKTREE_PRESETS_UX_PLAN.md` replaces this boundary with real
+ * resolution. Until then it is excluded here and counts as no worktree.
+ */
 export function toWorktreeObjectConfig(
   value: WorktreeConfig | undefined
 ): WorktreeObjectConfig | false {
   if (value === undefined || value === false) return false;
+  if (isWorktreePresetReference(value)) return false;
   if (value === true) return { mode: WORKTREE_MODES.MANAGED };
   if (typeof value === "string") {
     return { mode: WORKTREE_MODES.NAMED, branch: value };
