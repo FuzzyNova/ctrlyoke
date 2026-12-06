@@ -4,6 +4,12 @@
  */
 export const COLLAPSE_ANIMATION_DURATION_MS = 300;
 
+/**
+ * Open/close duration of a `DropdownPortal` popup — mirrors
+ * `--cy-dropdown-duration` in globals.css.
+ */
+export const DROPDOWN_ANIMATION_DURATION_MS = 150;
+
 /** Default panel animation duration — mirrors the fallback in globals.css. */
 export const PANEL_ANIMATION_DURATION_MS = 200;
 

@@ -112,36 +112,38 @@ export const ExecutionModeQuickPicker: React.FC<
         <Icon name={iconClass} className="codicon-lg" />
       </button>
 
-      {isOpen && !disabled && (
-        <DropdownPortal isOpen={isOpen} popupPos={popupPos} ref={popupRef}>
-          <div className="flex items-center px-3 py-2 border-b border-dropdown-border bg-editor-bg shrink-0">
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-foreground">
-              Execution Mode
-            </h3>
-          </div>
-          <CustomSelect
-            schemaPath="executionMode"
-            value={properties.executionMode ?? INHERIT_DEFAULT_OPTION}
-            onChange={(v) => {
-              setProperty(
-                "executionMode",
-                v === INHERIT_DEFAULT_OPTION ? undefined : (v as ExecutionMode)
-              );
-              setFooterOpenPicker(null);
-            }}
-            options={[
-              {
-                value: INHERIT_DEFAULT_OPTION,
-                label: defaultLabel,
-                pseudo: { omit: true },
-              },
-              ...toSelectOptions(EXECUTION_MODE_OPTIONS_META, "executionMode"),
-            ]}
-            dropdownMaxHeight="200px"
-            inline={true}
-          />
-        </DropdownPortal>
-      )}
+      <DropdownPortal
+        isOpen={isOpen && !disabled}
+        popupPos={popupPos}
+        ref={popupRef}
+      >
+        <div className="flex items-center px-3 py-2 border-b border-dropdown-border bg-editor-bg shrink-0">
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-foreground">
+            Execution Mode
+          </h3>
+        </div>
+        <CustomSelect
+          schemaPath="executionMode"
+          value={properties.executionMode ?? INHERIT_DEFAULT_OPTION}
+          onChange={(v) => {
+            setProperty(
+              "executionMode",
+              v === INHERIT_DEFAULT_OPTION ? undefined : (v as ExecutionMode)
+            );
+            setFooterOpenPicker(null);
+          }}
+          options={[
+            {
+              value: INHERIT_DEFAULT_OPTION,
+              label: defaultLabel,
+              pseudo: { omit: true },
+            },
+            ...toSelectOptions(EXECUTION_MODE_OPTIONS_META, "executionMode"),
+          ]}
+          dropdownMaxHeight="200px"
+          inline={true}
+        />
+      </DropdownPortal>
     </>
   );
 };

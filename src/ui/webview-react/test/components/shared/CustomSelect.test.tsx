@@ -258,8 +258,10 @@ describe("CustomSelect — basic behavior", () => {
     // Verify it opened — Option B should be discoverable via portal
     expect(screen.queryByText("Option B")).not.toBeNull();
     await user.click(screen.getByTestId("outside"));
-    // Should close again — portal unmounted, options gone from DOM
-    expect(screen.queryByText("Option B")).toBeNull();
+    // Closes at once; the portal unmounts once its exit animation has played.
+    expect(getTrigger()).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("listbox")).toBeNull();
+    await waitFor(() => expect(screen.queryByText("Option B")).toBeNull());
   });
 
   it("applies custom className to container", () => {

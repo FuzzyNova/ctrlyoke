@@ -714,6 +714,8 @@
   --cy-collapse-ease-open: ease-out;
   --cy-collapse-ease-close: ease-in;
   --cy-collapse-offset: -4px;
+  /* Dropdown popups open and close faster than in-place sections. */
+  --cy-dropdown-duration: 150ms;
 
   /* Spacing — used via arbitrary values in CliOutput, outputStyles, StatusMessage */
   --spacing-xs: 4px;
@@ -1650,6 +1652,15 @@ button .cy-lucide-icon {
   .cy-collapsible-cap {
     transition: none;
   }
+  /* No unroll: a closing dropdown disappears at once instead of lingering
+     until DropdownPortal's unmount timer fires. */
+  .cy-dropdown-enter,
+  .cy-dropdown-exit {
+    animation: none;
+  }
+  .cy-dropdown-exit {
+    visibility: hidden;
+  }
 }
 
 /* ============================================================================
@@ -1763,6 +1774,50 @@ button .cy-lucide-icon {
   .cy-dropdown-popup {
     @apply rounded-sm overflow-hidden;
     box-shadow: var(--cy-dropdown-popup-shadow);
+  }
+
+  /* DropdownPortal's open/close motion: the popup unrolls away from its
+     trigger and rolls back toward it (downward from a trigger above it,
+     upward when it flips above the trigger). The clip leaves room on the
+     other three sides so the shadow is not cut off mid-animation, and the
+     opening animation does not fill forwards, so the clip is gone once it
+     ends. DROPDOWN_ANIMATION_DURATION_MS mirrors the duration for the
+     unmount timer. */
+  .cy-dropdown-enter {
+    animation: cy-dropdown-unroll var(--cy-dropdown-duration) ease-out backwards;
+  }
+  .cy-dropdown-exit {
+    animation: cy-dropdown-unroll var(--cy-dropdown-duration) ease-in reverse
+      forwards;
+    pointer-events: none;
+  }
+  .cy-dropdown-enter.cy-dropdown-up,
+  .cy-dropdown-exit.cy-dropdown-up {
+    animation-name: cy-dropdown-unroll-up;
+  }
+  @keyframes cy-dropdown-unroll {
+    from {
+      opacity: 0;
+      clip-path: inset(0 -16px 100% -16px);
+      transform: translateY(-4px);
+    }
+    to {
+      opacity: 1;
+      clip-path: inset(0 -16px -16px -16px);
+      transform: translateY(0);
+    }
+  }
+  @keyframes cy-dropdown-unroll-up {
+    from {
+      opacity: 0;
+      clip-path: inset(100% -16px -16px -16px);
+      transform: translateY(4px);
+    }
+    to {
+      opacity: 1;
+      clip-path: inset(-16px -16px -16px -16px);
+      transform: translateY(0);
+    }
   }
 
   /* ── Dropdown / select rows and triggers ───────────────────────────────────

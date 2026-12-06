@@ -1,4 +1,5 @@
-import React, { useState, useRef, useEffect, useCallback } from "react";
+import React from "react";
+import { usePresence } from "@hooks/usePresence";
 import { COLLAPSE_ANIMATION_DURATION_MS as ANIMATION_DURATION_MS } from "@utils/panelAnimation";
 
 /**
@@ -14,52 +15,12 @@ export const AnimatedSection: React.FC<{
   children: React.ReactNode;
   className?: string;
 }> = ({ visible, children, className }) => {
-  const [rendering, setRendering] = useState(visible);
-  const [closing, setClosing] = useState(false);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const { rendered, closing, onAnimationEnd } = usePresence(
+    visible,
+    ANIMATION_DURATION_MS
+  );
 
-  // Clean up timer on unmount
-  useEffect(() => {
-    return () => {
-      if (timerRef.current) clearTimeout(timerRef.current);
-    };
-  }, []);
-
-  // When visibility changes, manage the mount/unmount animation cycle
-  useEffect(() => {
-    if (visible) {
-      // Opening: render immediately, play slide-in animation. Cancel any
-      // in-flight close timer first — reopening before a previous close
-      // finished would otherwise let that timer unmount the now-visible
-      // content (and leave it unmounted until `visible` changes again).
-      if (timerRef.current) {
-        clearTimeout(timerRef.current);
-        timerRef.current = null;
-      }
-      setClosing(false);
-      setRendering(true);
-    } else {
-      // Closing: play slide-out animation first, then unmount
-      setClosing(true);
-      if (timerRef.current) clearTimeout(timerRef.current);
-      timerRef.current = setTimeout(() => {
-        setRendering(false);
-        setClosing(false);
-      }, ANIMATION_DURATION_MS);
-    }
-  }, [visible]);
-
-  const handleAnimationEnd = useCallback(() => {
-    if (closing) {
-      // Animation already handled by the useEffect timeout; this is a safety net
-      // in case the CSS animation ends before the timer fires.
-      if (timerRef.current) clearTimeout(timerRef.current);
-      setRendering(false);
-      setClosing(false);
-    }
-  }, [closing]);
-
-  if (!rendering) return null;
+  if (!rendered) return null;
 
   return (
     <div
@@ -70,7 +31,7 @@ export const AnimatedSection: React.FC<{
       ]
         .filter(Boolean)
         .join(" ")}
-      onAnimationEnd={handleAnimationEnd}
+      onAnimationEnd={onAnimationEnd}
     >
       <div className="overflow-hidden min-h-0">{children}</div>
     </div>

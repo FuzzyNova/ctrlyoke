@@ -107,29 +107,31 @@ export const StepTypePicker: React.FC<StepTypePickerProps> = ({
         <Icon name="chevron-down" className="text-xxs" />
       </button>
 
-      {isOpen && !disabled && (
-        <DropdownPortal isOpen={isOpen} popupPos={popupPos} ref={popupRef}>
-          <div className="flex items-center px-3 py-2 border-b border-dropdown-border bg-editor-bg shrink-0">
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-foreground">
-              Step Type
-            </h3>
-          </div>
-          <CustomSelect
-            value={value}
-            onChange={(next) => {
-              if (isStepTypeOption(next)) onChange(next);
-              close();
-            }}
-            onRequestClose={() => {
-              close();
-              buttonRef.current?.focus();
-            }}
-            options={STEP_TYPE_SELECT_OPTIONS}
-            dropdownMaxHeight="300px"
-            inline={true}
-          />
-        </DropdownPortal>
-      )}
+      <DropdownPortal
+        isOpen={isOpen && !disabled}
+        popupPos={popupPos}
+        ref={popupRef}
+      >
+        <div className="flex items-center px-3 py-2 border-b border-dropdown-border bg-editor-bg shrink-0">
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-foreground">
+            Step Type
+          </h3>
+        </div>
+        <CustomSelect
+          value={value}
+          onChange={(next) => {
+            if (isStepTypeOption(next)) onChange(next);
+            close();
+          }}
+          onRequestClose={() => {
+            close();
+            buttonRef.current?.focus();
+          }}
+          options={STEP_TYPE_SELECT_OPTIONS}
+          dropdownMaxHeight="300px"
+          inline={true}
+        />
+      </DropdownPortal>
     </>
   );
 };

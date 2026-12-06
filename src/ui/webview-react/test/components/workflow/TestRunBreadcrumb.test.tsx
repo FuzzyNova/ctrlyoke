@@ -337,6 +337,59 @@ describe("InlineTestRunsMenu (the projection's run panel)", () => {
     ).toBeVisible();
   });
 
+  function trigger(): HTMLElement {
+    return screen.getByRole("button", {
+      name: INLINE_PROJECTION_UI_TEXT.TEST_RUNS_MENU_LABEL,
+    });
+  }
+
+  it("closes when the user clicks outside it", () => {
+    renderMenu();
+    fireEvent.click(trigger());
+    expect(
+      screen.getByText(INLINE_PROJECTION_UI_TEXT.TEST_RUNS_LOADING)
+    ).toBeVisible();
+    expect(trigger()).toHaveAttribute("aria-expanded", "true");
+
+    fireEvent.mouseDown(document.body);
+
+    expect(trigger()).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("closes on Escape and hands focus back to its button", () => {
+    renderMenu();
+    fireEvent.click(trigger());
+    const list = Object.values(useInlineTestRunStore.getState().runLists)[0];
+    act(() => {
+      useInlineTestRunStore.getState().resolveRuns({
+        requestId: list.requestId,
+        address: INLINE,
+        workflowKey: "test-lineage" as never,
+        runs: [
+          {
+            summary: {
+              workflowKey: "test-lineage",
+              runRef: "run-2",
+              runId: 2,
+              executionState: "completed",
+            } as unknown as RunSummary,
+            label: "Test run",
+            crumbLabel: "Test run #2",
+          },
+        ],
+      } as never);
+    });
+
+    fireEvent.keyDown(screen.getByRole("button", { name: /Test run #2/ }), {
+      key: "Escape",
+    });
+
+    expect(trigger()).toHaveAttribute("aria-expanded", "false");
+    expect(trigger()).toHaveFocus();
+    // Animating closed: still painted, but no longer offered to assistive tech.
+    expect(screen.queryByRole("button", { name: /Test run #2/ })).toBeNull();
+  });
+
   it("choosing a run opens it as a frame under the projection's labels", () => {
     renderMenu();
     fireEvent.click(
