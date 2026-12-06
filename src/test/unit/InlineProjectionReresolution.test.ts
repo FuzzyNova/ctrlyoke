@@ -219,9 +219,13 @@ suite("Inline projection re-resolution", () => {
       runAddress,
       CLIENT_A
     );
-    const reloaded = (orchestrator as any).workflowInstanceRegistry
-      .findInstanceForLineage(workflowKey);
-    assert.ok(reloaded, "returning to the run should bind/materialize a resident");
+    const reloaded = (
+      orchestrator as any
+    ).workflowInstanceRegistry.findInstanceForLineage(workflowKey);
+    assert.ok(
+      reloaded,
+      "returning to the run should bind/materialize a resident"
+    );
     assert.strictEqual(
       reloaded.getQueueState().definitionRevision,
       await revision(),
