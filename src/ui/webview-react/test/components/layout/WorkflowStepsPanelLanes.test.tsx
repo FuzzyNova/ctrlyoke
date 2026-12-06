@@ -236,7 +236,7 @@ describe("WorkflowStepsPanel lane rows", () => {
         sequence: 1,
         runIndex: 0,
         attemptIndex: 0,
-        phase: "prompt",
+        phase: EXECUTION_PHASES.PROMPT,
         cliOutput: { output: "done", elapsed: 5 },
       } as never);
     });

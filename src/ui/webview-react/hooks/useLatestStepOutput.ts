@@ -39,7 +39,7 @@ function useLatestFinalPromptEntry(): OrderedCliHistoryEntry | undefined {
 }
 
 /** Subscribe only to the latest prompt-phase entry for each queue step. */
-function useLatestQueuePromptEntries(): readonly (
+export function useLatestQueuePromptEntries(): readonly (
   OrderedCliHistoryEntry | undefined
 )[] {
   const isViewingHistory = useUiStore((state) => state.isViewingHistory);
@@ -120,5 +120,3 @@ export function useLatestStepPrompt() {
     [latestEntries]
   );
 }
-
-export { useLatestQueuePromptEntries };
