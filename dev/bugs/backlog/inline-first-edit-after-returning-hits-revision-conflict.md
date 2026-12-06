@@ -45,6 +45,34 @@ Not confirmed. The search is narrowed to two candidates (2026-12-05 review):
 Not yet checked: whether leaving through **Back**, rather than New (which uses the
 leave-at-switch path added on 2026-12-01), also reproduces it.
 
+## Investigation (2026-12-06)
+
+Added extension cases for both leave paths in
+`InlineProjectionReresolution.test.ts`: an inline edit is committed, the client
+leaves through `leaveInlineProjectionForSwitch` or closes Back to the base, the
+run view is loaded again, and a second inline edit is committed. Both variants
+passed when run, so they do **not** reproduce the reported conflict or identify
+which check throws. They are marked pending with the fixture limitation in the
+test names so they do not imply that the bug is covered.
+
+The test uses a resident instance registered against the run. Its first inline
+commit therefore exercises `applyRunAddressedMutation`'s resident-instance path;
+the run lifecycle reconciles that resident from disk before the write, and the
+write advances its queue revision along with disk. This covers the ownership
+context of the immediately preceding `fix: reattach workflow files after
+restore` commit: a resident instance can outlive a view switch and retain its
+working-file binding. The test does not itself exercise deleted-lineage
+restoration or reproduce the possibility that a static run-addressed write
+advances disk around a stale resident instance. The run-view reload and
+`loadSession` both read the on-disk definition, so this sequence also provides
+no evidence for candidate (a).
+
+The original New → choose workflow interaction is not fully represented by this
+fixture: it does not create the reported resident/disk divergence or establish
+which writer path the first commit takes in that hosted dashboard sequence. The
+root cause remains unconfirmed; do not apply a retry or refresh workaround until
+that state and the throwing check are captured.
+
 ## Suggested Fix
 
 1. Write a failing test first: commit an inline edit, leave through a switch

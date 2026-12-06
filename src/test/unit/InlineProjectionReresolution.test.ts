@@ -11,6 +11,7 @@ import type {
   WorkflowViewAddress,
 } from "../../types/CtrlYokeTypes";
 import {
+  ACTION_TYPES,
   INLINE_PROJECTION_COMMIT_FAILURE_REASONS,
   INLINE_PROJECTION_NOTICES,
   INLINE_PROJECTION_READ_ONLY_REASONS,
@@ -37,6 +38,22 @@ const CLIENT_A = "browser:reresolve-a";
 const CLIENT_B = "browser:reresolve-b";
 const CLIENT_C = "browser:reresolve-c";
 const CLIENT_D = "browser:reresolve-d";
+
+async function queueInlinePrompt(
+  orchestrator: WorkflowOrchestrator,
+  address: InlineAddress,
+  revision: number,
+  prompt: string
+): Promise<void> {
+  await orchestrator.executeEphemeralPrompt(
+    prompt,
+    {},
+    ACTION_TYPES.QUEUE,
+    undefined,
+    CLIENT_A,
+    inlineMutation(address, revision)
+  );
+}
 
 /** A plain step, then "Outer" holding a prompt and a nested wrapper, plus a final-step wrapper. */
 const PARENT_STEPS: WorkflowStep[] = [
@@ -124,6 +141,57 @@ suite("Inline projection re-resolution", () => {
     );
     return orchestrator.openInlineProjection(clientId, level1, "p2");
   }
+
+  async function commitAfterReturning(leave: "switch" | "back"): Promise<void> {
+    const messages = viewClientsAs(orchestrator, [[CLIENT_A, runAddress]]);
+    const instance = (
+      orchestrator as any
+    ).workflowInstanceRegistry.registerNewInstance(CLIENT_A);
+    await instance.loadWorkingFile(runPath);
+
+    const initialRevision = await revision();
+    const first = (await orchestrator.openInlineProjection(
+      CLIENT_A,
+      runAddress,
+      wrapperId
+    )) as InlineAddress;
+    await queueInlinePrompt(orchestrator, first, initialRevision, "first edit");
+    await orchestrator.whenInlineProjectionsIdle();
+
+    if (leave === "switch") {
+      orchestrator.leaveInlineProjectionForSwitch(CLIENT_A, (message) =>
+        messages.get(CLIENT_A)!.push(message)
+      );
+    } else {
+      await orchestrator.closeInlineProjection(CLIENT_A, 0);
+    }
+    await orchestrator.loadRunViewForClient(
+      runAddress,
+      (message) => messages.get(CLIENT_A)!.push(message),
+      CLIENT_A
+    );
+
+    const currentRevision = await revision();
+    const reopened = (await orchestrator.openInlineProjection(
+      CLIENT_A,
+      runAddress,
+      wrapperId
+    )) as InlineAddress;
+    await assert.doesNotReject(
+      queueInlinePrompt(orchestrator, reopened, currentRevision, "second edit")
+    );
+    await orchestrator.whenInlineProjectionsIdle();
+    assert.strictEqual(await revision(), currentRevision + 1);
+    assert.ok(messages.get(CLIENT_A)!.length > 0);
+  }
+
+  test.skip("the first inline edit after returning from a switch commits (pending: harness does not recreate the reported resident/disk divergence)", async () => {
+    await commitAfterReturning("switch");
+  });
+
+  test.skip("the first inline edit after returning through Back commits (pending: harness does not recreate the reported resident/disk divergence)", async () => {
+    await commitAfterReturning("back");
+  });
 
   test("the parent dispatching the wrapper turns every frame read-only with the exact child run at depth 1 and 2", async () => {
     const messages = viewClientsAs(orchestrator, [
