@@ -58,6 +58,7 @@ import type {
   ErrorBehavior,
   UserHookConfig,
   WorktreeConfig,
+  WorktreePresets,
 } from "@root/types/CtrlYokeTypes";
 import { inheritsWorkflowHarnessScopedValues } from "@root/types/ExecutionPropertyResolver";
 import {
@@ -236,6 +237,7 @@ export interface WorkflowProperties {
   sandbox?: SandboxRequest;
   sandboxMode?: SandboxMode;
   worktree?: WorktreeConfig;
+  worktreePresets?: WorktreePresets;
   trustedExternalRoots?: string[] | null;
 }
 

@@ -1695,6 +1695,7 @@ suite("DashboardSettingsSync", () => {
         JSON.stringify({
           workflowName: "with-conditions",
           conditions,
+          worktreePresets: { lane: { mode: "managed", setup: "npm ci" } },
           steps: [{ prompt: "step one" }],
         }),
         "utf-8"
@@ -1714,6 +1715,9 @@ suite("DashboardSettingsSync", () => {
         propsMsg.workflowProperties.conditions,
         conditions
       );
+      assert.deepStrictEqual(propsMsg.workflowProperties.worktreePresets, {
+        lane: { mode: "managed", setup: "npm ci" },
+      });
     });
 
     test("an inline projection's payload carries the inline workflow's own conditions", async () => {
@@ -1723,6 +1727,7 @@ suite("DashboardSettingsSync", () => {
       orchestrator.getViewDefinition = async () => ({
         definition: {
           conditions: inlineConditions,
+          worktreePresets: { inner: { mode: "managed" } },
           steps: [{ prompt: "inner" }],
         },
       });
@@ -1739,6 +1744,9 @@ suite("DashboardSettingsSync", () => {
         propsMsg.workflowProperties.conditions,
         inlineConditions
       );
+      assert.deepStrictEqual(propsMsg.workflowProperties.worktreePresets, {
+        inner: { mode: "managed" },
+      });
     });
 
     test("should send WORKFLOW_PROPERTIES_UPDATE with undefined optional fields for a minimal working file", async () => {

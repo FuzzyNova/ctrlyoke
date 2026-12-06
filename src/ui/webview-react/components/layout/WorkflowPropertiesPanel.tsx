@@ -1392,7 +1392,9 @@ const WorkflowPropertiesPanelInner: React.FC<{
       setSessionIdInput("");
       postWorkflowPropertiesUpdate({
         ...Object.fromEntries(
-          WORKFLOW_PROPERTY_KEYS.map((key) => [key, undefined])
+          WORKFLOW_PROPERTY_KEYS.filter(
+            (key) => key !== PROMPT_PROPERTIES.WORKTREE_PRESETS
+          ).map((key) => [key, undefined])
         ),
         conditions,
       } as Partial<WorkflowProperties>);
@@ -1433,9 +1435,12 @@ const WorkflowPropertiesPanelInner: React.FC<{
       worktree: globalSettings.worktree,
       trustedExternalRoots: undefined,
       conditions,
+      worktreePresets: undefined,
     } satisfies Record<keyof WorkflowProperties, unknown>;
+    const { worktreePresets: unchangedPresets, ...updates } = resetValues;
+    void unchangedPresets;
     setSessionIdInput("");
-    postWorkflowPropertiesUpdate(resetValues);
+    postWorkflowPropertiesUpdate(updates);
   }, [
     globalSettings,
     isInlineProjection,

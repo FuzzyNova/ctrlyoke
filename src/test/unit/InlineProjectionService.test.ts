@@ -1150,7 +1150,10 @@ suite("InlineProjectionService", () => {
     );
     await orchestrator.updateWorkingFileProperties(
       mutationFor(address, revision + 1),
-      { model: "inline-model" },
+      {
+        model: "inline-model",
+        worktreePresets: { inner: { mode: "managed" } },
+      },
       {},
       CLIENT_A
     );
@@ -1165,6 +1168,10 @@ suite("InlineProjectionService", () => {
     const definition = authoredOf((after.steps![1] as any).workflow);
     assert.strictEqual(definition.name, "Renamed inline");
     assert.strictEqual(definition.model, "inline-model");
+    assert.deepStrictEqual(definition.worktreePresets, {
+      inner: { mode: "managed" },
+    });
+    assert.strictEqual(after.worktreePresets, undefined);
     assert.deepStrictEqual(
       definition.steps.map((step: any) => step.prompt ?? step.type),
       ["inner one", "inserted", "workflow"]

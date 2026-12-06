@@ -1054,6 +1054,39 @@ describe("WorkflowPropertiesPanel undo/redo through the extension", () => {
 
   afterEach(cleanup);
 
+  it("persists undo and redo of a worktree preset edit", () => {
+    seedBaseline();
+    workingFile.seedFromStore();
+    renderPanel();
+    const baseline = workingFile.json();
+    const worktreePresets = {
+      lane: { mode: WORKTREE_MODES.MANAGED, setup: "npm ci" },
+    };
+    act(() => {
+      useSettingsStore
+        .getState()
+        .updateWorkflowProperty("worktreePresets", worktreePresets);
+      useWorkflowStore
+        .getState()
+        .setUndoWorkflowProperties(
+          useSettingsStore.getState().workflowProperties
+        );
+      workingFile.receive({
+        type: MESSAGE_TYPES.UPDATE_WORKFLOW_PROPERTIES,
+        properties: { worktreePresets },
+      });
+    });
+    workingFile.flush();
+    const edited = workingFile.json();
+    expect(edited).not.toBe(baseline);
+    clickUndo();
+    workingFile.flush();
+    expect(workingFile.json()).toBe(baseline);
+    clickRedo();
+    workingFile.flush();
+    expect(workingFile.json()).toBe(edited);
+  });
+
   for (const { group, cases } of ALL_CASES) {
     describe(group, () => {
       for (const testCase of cases) {

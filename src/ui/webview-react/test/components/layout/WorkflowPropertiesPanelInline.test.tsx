@@ -359,6 +359,7 @@ describe("WorkflowPropertiesPanel inside an inline workflow", () => {
       harness: "codex-cli",
       model: "opus",
       conditions: { verify: { usedAs: "endCondition", script: "true" } },
+      worktreePresets: { lane: { mode: "managed" } },
     });
 
     render(<WorkflowPropertiesPanel />);
@@ -368,11 +369,16 @@ describe("WorkflowPropertiesPanel inside an inline workflow", () => {
 
     const update = lastPropertiesUpdate();
     expect(update?.clearedProperties).toEqual(
-      WORKFLOW_PROPERTY_KEYS.filter((key) => key !== "conditions")
+      WORKFLOW_PROPERTY_KEYS.filter(
+        (key) => key !== "conditions" && key !== "worktreePresets"
+      )
     );
     expect(useSettingsStore.getState().workflowProperties.conditions).toEqual(
       {}
     );
+    expect(
+      useSettingsStore.getState().workflowProperties.worktreePresets
+    ).toEqual({ lane: { mode: "managed" } });
     expect(
       Object.values({
         ...(update?.properties as Record<string, unknown>),
