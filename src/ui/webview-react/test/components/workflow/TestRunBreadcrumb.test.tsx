@@ -88,6 +88,44 @@ describe("TestRunBreadcrumb", () => {
     );
   });
 
+  it("keeps the trail when another run of the Test run lineage is on screen (re-run)", () => {
+    openTestRun(["Build"], ["step-1"]);
+    useInlineTestRunStore.setState((s) => ({
+      opened: s.opened && { ...s.opened, crumbLabel: "Test run #2" },
+    }));
+    const rerun: WorkflowViewAddress = {
+      ...RUN_ADDRESS,
+      runRef: "run-3" as never,
+    };
+    useUiStore.setState({
+      displayedViewAddress: rerun,
+      appliedViewAddress: rerun,
+      runSummaries: [
+        { runRef: "run-2", runId: 2 } as unknown as RunSummary,
+        { runRef: "run-3", runId: 3 } as unknown as RunSummary,
+      ],
+    });
+    render(<TestRunBreadcrumb />);
+
+    const items = screen
+      .getByRole("navigation", { name: "Test run breadcrumb" })
+      .querySelectorAll("li");
+    expect(Array.from(items).map((item) => item.textContent)).toEqual([
+      "Parent",
+      "›Build",
+      "›Test run #3",
+    ]);
+  });
+
+  it("renders nothing on a run of another lineage", () => {
+    openTestRun(["Build"], ["step-1"]);
+    useUiStore.setState({
+      displayedViewAddress: { ...RUN_ADDRESS, workflowKey: "other" as never },
+    });
+    const { container } = render(<TestRunBreadcrumb />);
+    expect(container).toBeEmptyDOMElement();
+  });
+
   it("shows an ellipsis for levels it has no label for", () => {
     openTestRun(["Build"], ["step-1", "p2"]);
     render(<TestRunBreadcrumb />);
