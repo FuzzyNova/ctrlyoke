@@ -1,3 +1,4 @@
+import { effectiveTemplateWorktreePresets } from "../types/BuiltInWorktreePresets";
 import { effectiveTemplateConditions } from "../types/BuiltInConditionPresets";
 import {
   isWorktreePresetReference,
@@ -1221,7 +1222,12 @@ export class PromptFileParser {
     const inlineSuffix = `/${PROMPT_PROPERTIES.WORKFLOW_REF}`;
     visitInlineDefinitionBoundaries(parsed, "", ({ node, pointer, kind }) => {
       if (kind !== INLINE_BOUNDARY_KINDS.DEFINITION) return;
-      catalogs.set(pointer, node[PROMPT_PROPERTIES.WORKTREE_PRESETS]);
+      catalogs.set(
+        pointer,
+        pointer === ""
+          ? effectiveTemplateWorktreePresets(node)
+          : node[PROMPT_PROPERTIES.WORKTREE_PRESETS]
+      );
       const worktree = node[PROMPT_PROPERTIES.WORKTREE];
       if (!isWorktreePresetReference(worktree)) return;
       let scope = pointer;

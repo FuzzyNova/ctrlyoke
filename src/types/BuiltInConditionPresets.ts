@@ -1,3 +1,4 @@
+import { effectiveTemplatePresets } from "./TemplatePresets";
 import { CONDITION_PRESET_USED_AS } from "./DashboardConstants";
 import type { ConditionPreset } from "./CtrlYokeTypes";
 
@@ -27,34 +28,13 @@ export function effectiveTemplateConditions(
   template: Record<string, unknown>,
   strict = false
 ): unknown {
-  const meta = template._templateMeta;
-  const names =
-    meta && typeof meta === "object" && !Array.isArray(meta)
-      ? (meta as Record<string, unknown>).conditions
-      : undefined;
-  const authored = template.conditions;
-  if (!Array.isArray(names)) return authored;
-  const builtIns: Record<string, unknown> = {};
-  for (const name of names) {
-    if (
-      typeof name !== "string" ||
-      !Object.prototype.hasOwnProperty.call(BUILT_IN_CONDITION_PRESETS, name)
-    ) {
-      if (strict)
-        throw new Error(`Unknown built-in condition preset: ${String(name)}`);
-      continue;
-    }
-    builtIns[name] = { ...BUILT_IN_CONDITION_PRESETS[name] };
-  }
-  if (
-    authored !== undefined &&
-    (authored === null ||
-      typeof authored !== "object" ||
-      Array.isArray(authored))
-  ) {
-    return authored;
-  }
-  return { ...builtIns, ...(authored as Record<string, unknown> | undefined) };
+  return effectiveTemplatePresets(
+    template,
+    "conditions",
+    BUILT_IN_CONDITION_PRESETS,
+    "condition",
+    strict
+  );
 }
 
 /** Copy checked presets into a new workflow, reporting stale names. */

@@ -1522,6 +1522,17 @@ suite("Workflow template schema", () => {
     }
   });
 
+  test("accepts template worktree preset names", () => {
+    assert.strictEqual(
+      validate({
+        _templateMeta: { worktreePresets: ["isolated", "merge-back"] },
+        steps: [{ prompt: "work" }],
+      }),
+      true,
+      JSON.stringify(validate.errors)
+    );
+  });
+
   test("accepts a harness placeholder in a declared template", () => {
     const valid = validate({
       _templateMeta: {

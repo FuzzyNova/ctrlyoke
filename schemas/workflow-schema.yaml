@@ -159,6 +159,14 @@ $defs:
           Names of built-in condition presets copied into the workflow. An authored preset of the
           same name takes precedence. Unknown names fail instantiation.
         title: Conditions
+      worktreePresets:
+        type: array
+        items:
+          type: string
+        description: >-
+          Names of built-in worktree presets copied into the workflow. An authored preset of the
+          same name takes precedence. Unknown names fail instantiation.
+        title: Worktree Presets
       variables:
         type: object
         description: Metadata for placeholders used by this template, keyed by variable name.
