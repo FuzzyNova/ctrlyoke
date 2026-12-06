@@ -1,4 +1,4 @@
-import { useState, useCallback, useMemo } from "react";
+import { useState, useCallback } from "react";
 import {
   ContextMenu,
   type ContextMenuState,
@@ -82,19 +82,6 @@ export function useFinalStepContextMenu({
   const liveContextWindow = useWorkflowStore(
     (s) => s.liveFinalStepContextWindow[s.finalStepLoopCount]
   );
-  const liveOrderedEntries = useWorkflowStore((s) => s.liveOrderedEntries);
-  const historyOutputs = useWorkflowStore((s) => s.historyOutputs);
-  const outputEntries = isViewingHistory
-    ? (historyOutputs?.orderedEntries ?? EMPTY_ORDERED_ENTRIES)
-    : liveOrderedEntries;
-  const presentOutputTargetKeys = useMemo(
-    () => getPresentOutputTargetKeys(outputEntries),
-    [outputEntries]
-  );
-  const presentFinalStepTargetKeys = useMemo(
-    () => getPresentFinalStepTargetKeys(outputEntries),
-    [outputEntries]
-  );
   const outputFilterWorkflowKey = displayedViewAddress
     ? workflowViewAddressKey(displayedViewAddress)
     : SHELL_WORKFLOW_ID;
@@ -104,6 +91,14 @@ export function useFinalStepContextMenu({
 
   const openFinalStepContextMenu = useCallback(
     (x: number, y: number) => {
+      const workflowState = useWorkflowStore.getState();
+      const outputEntries = isViewingHistory
+        ? (workflowState.historyOutputs?.orderedEntries ??
+          EMPTY_ORDERED_ENTRIES)
+        : workflowState.liveOrderedEntries;
+      const presentOutputTargetKeys = getPresentOutputTargetKeys(outputEntries);
+      const presentFinalStepTargetKeys =
+        getPresentFinalStepTargetKeys(outputEntries);
       const hasFinalStep = !!finalStep;
       const isRunningFinalStep =
         status === STEP_STATUS.RUNNING &&
@@ -220,13 +215,12 @@ export function useFinalStepContextMenu({
       finalStepLoopCount,
       hiddenOutputKeys,
       outputFilterWorkflowKey,
-      presentFinalStepTargetKeys,
-      presentOutputTargetKeys,
       setOutputTargetsHidden,
       soloOutputTargets,
       activeWorkflowId,
       steerTargets,
       isExternallyManaged,
+      isViewingHistory,
     ]
   );
 

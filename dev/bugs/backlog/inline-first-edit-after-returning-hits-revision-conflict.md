@@ -45,6 +45,60 @@ Not confirmed. The search is narrowed to two candidates (2026-12-05 review):
 Not yet checked: whether leaving through **Back**, rather than New (which uses the
 leave-at-switch path added on 2026-12-01), also reproduces it.
 
+## Investigation (2026-12-06)
+
+Added extension cases for both leave paths in
+`InlineProjectionReresolution.test.ts`: an inline edit is committed, the client
+leaves through `leaveInlineProjectionForSwitch` or closes Back to the base, the
+run view is loaded again, and a second inline edit is committed. Both variants
+passed when run, so they do **not** reproduce the reported conflict or identify
+which check throws. They are marked pending with the fixture limitation in the
+test names so they do not imply that the bug is covered.
+
+The test uses a resident instance registered against the run. Its first inline
+commit therefore exercises `applyRunAddressedMutation`'s resident-instance path;
+the run lifecycle reconciles that resident from disk before the write, and the
+write advances its queue revision along with disk. This covers the ownership
+context of the immediately preceding `fix: reattach workflow files after
+restore` commit: a resident instance can outlive a view switch and retain its
+working-file binding. The test does not itself exercise deleted-lineage
+restoration or reproduce the possibility that a static run-addressed write
+advances disk around a stale resident instance. The run-view reload and
+`loadSession` both read the on-disk definition, so this sequence also provides
+no evidence for candidate (a).
+
+The original New → choose workflow interaction is not fully represented by this
+fixture: it does not create the reported resident/disk divergence or establish
+which writer path the first commit takes in that hosted dashboard sequence. The
+root cause remains unconfirmed; do not apply a retry or refresh workaround until
+that state and the throwing check are captured.
+
+## Investigation (2026-12-06, static-writer variant)
+
+Added a pending variant in `InlineProjectionReresolution.test.ts` that begins
+with no resident instance for the run. The first inline commit therefore takes
+`applyRunAddressedMutation`'s static branch and calls
+`WorkingFileManager.replaceStepByKeyAtRun`; disk advances from revision 2 to 3
+while the run still has no resident. The test then leaves through
+`leaveInlineProjectionForSwitch` and returns through
+`RunLifecycleService.switchClientToRunAddress` → `loadRunViewForClient` →
+`RunViewPublisher.bindClientToAddressedLineage`. Because no resident exists for
+the lineage, that path calls `loadFreshInstanceAndReplay`, which loads the run
+file from disk. The reloaded instance reports revision 3. Reopening the inline
+view calls `loadSession` → `readBaseDefinition`, also reading revision 3; the
+second edit commits successfully and advances disk to revision 4.
+
+Together with the preceding switch and Back cases, all three fixture sequences
+pass when run. The static-writer case consequently does not reach either
+candidate conflict check: `session.baseRevision` is primed at 3, and the
+reloaded/bound instance is also at 3. The exact New → choose workflow dashboard
+sequence and its session log remain unrepresented. This fixture did not attempt
+the separate case of a pre-existing resident for the lineage bound to another
+run before the static write; constructing that state through the run switcher
+without changing the target run's resident writer selection remains the next
+test setup to build. Keep the root cause unconfirmed and capture the hosted
+dashboard's `[WorkingFileManager]` revision lines on the next reproduction.
+
 ## Suggested Fix
 
 1. Write a failing test first: commit an inline edit, leave through a switch

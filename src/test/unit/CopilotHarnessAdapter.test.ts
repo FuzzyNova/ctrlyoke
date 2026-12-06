@@ -131,6 +131,28 @@ suite("CopilotHarnessAdapter", () => {
     }
   });
 
+  test("overrides inherited statusline variables when tracking is disabled", () => {
+    const keys = [
+      "CTRLYOKE_COPILOT_STATUSLINE_TOKEN",
+      "CTRLYOKE_COPILOT_STATUSLINE_DIR",
+      "CTRLYOKE_STATUSLINE_WORKSPACE_ROOT",
+    ];
+    const original = Object.fromEntries(
+      keys.map((key) => [key, process.env[key]])
+    );
+    try {
+      for (const key of keys) process.env[key] = "outer-value";
+      const provider = new CopilotHarnessAdapter();
+      const childEnv = { ...process.env, ...provider.getHeadlessSpawnEnv() };
+      for (const key of keys) assert.strictEqual(childEnv[key], undefined);
+    } finally {
+      for (const [key, value] of Object.entries(original)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+  });
+
   test("probes Copilot session logs by ID only", async () => {
     const home = await makeTempDir("copilot-probe-");
     const oldHome = process.env.HOME;

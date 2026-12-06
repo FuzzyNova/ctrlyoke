@@ -2,7 +2,11 @@
 
 - **Found:** 2026-11-27 by the round-14 dashboard step of the workflow-step plan (claude-cli)
 - **Area:** `src/ui/webview-react/components/layout/WorkflowStepsPanel.tsx`, `src/ui/webview-react/components/steps/StepChipRail.tsx`
-- **Severity:** low
+- **Resolution:** fixed in this commit
+
+Follow-up: queue rows and context percentages subscribe to the latest
+prompt-phase output references, so they update when relevant output arrives
+without re-rendering for unrelated entries.
 
 ## Symptom
 

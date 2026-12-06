@@ -1854,6 +1854,25 @@ export async function repoToplevel(dir: string): Promise<string | null> {
   }
 }
 
+/** Return the Git root for this workspace, excluding ignored folders inside an outer repo. */
+export async function workspaceGitRoot(dir: string): Promise<string | null> {
+  const root = await repoToplevel(dir);
+  if (
+    !root ||
+    foldPathForCompare(path.resolve(root)) ===
+      foldPathForCompare(path.resolve(dir))
+  ) {
+    return root;
+  }
+  try {
+    await execGit(["-C", dir, "check-ignore", "-q", "."]);
+    return null;
+  } catch {
+    // Only a successful check-ignore result means the workspace is ignored.
+    return root;
+  }
+}
+
 /** Return the absolute administrative Git directory for the checkout. */
 export async function absoluteGitDir(dir: string): Promise<string | null> {
   try {

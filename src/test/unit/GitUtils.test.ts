@@ -47,11 +47,34 @@ import {
   countGitWorkingTreeChanges,
   describeGitFailure,
   execGit,
+  workspaceGitRoot,
   parseUntrackedFiles,
   GIT_FAILURE_MESSAGE_MAX_CHARS,
   type GitLocationLookup,
 } from "../../utils/GitUtils";
 import { classifyWorktreeComparison } from "../../utils/WorktreeComparison";
+
+suite("GitUtils.workspaceGitRoot", function () {
+  test("excludes ignored workspaces but keeps tracked repository subfolders", async () => {
+    const root = await fs.mkdtemp(
+      path.join(os.tmpdir(), "cy-workspace-git-root-")
+    );
+    try {
+      execFileSync("git", ["init", "--quiet"], { cwd: root });
+      await fs.writeFile(path.join(root, ".gitignore"), "ignored/\n");
+      const ignored = path.join(root, "ignored");
+      const tracked = path.join(root, "tracked");
+      await fs.mkdir(ignored);
+      await fs.mkdir(tracked);
+      await fs.writeFile(path.join(tracked, "file.txt"), "tracked");
+      execFileSync("git", ["add", "-f", "tracked/file.txt"], { cwd: root });
+      assert.strictEqual(await workspaceGitRoot(ignored), null);
+      assert.strictEqual(await workspaceGitRoot(tracked), root);
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+});
 
 suite("GitUtils.countGitWorkingTreeChanges", function () {
   test("splits porcelain entries into posh-git staged, unstaged and conflict counts", () => {

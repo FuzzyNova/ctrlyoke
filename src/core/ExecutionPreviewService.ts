@@ -119,6 +119,7 @@ import {
   type WorkspaceMutationPreview,
   type WorktreeExecutionPreview,
 } from "../types/ExecutionPreviewTypes";
+import { previewStepRunsHarness } from "../types/ExecutionPreviewTypes";
 import {
   COMMAND_DISPLAY_SHELLS,
   renderCommandForDisplay,
@@ -627,10 +628,7 @@ export class ExecutionPreviewService {
       harnessIds: [
         ...new Set(
           steps
-            .filter(
-              (step) =>
-                step.subWorkflow?.source !== SUB_WORKFLOW_SOURCE_KINDS.FILE
-            )
+            .filter((step) => previewStepRunsHarness(step))
             .map((step) => step.resolvedProperties.harnessId)
         ),
       ],
@@ -1758,11 +1756,13 @@ export class ExecutionPreviewService {
     const isInteractive =
       properties.executionMode === EXECUTION_MODES.INTERACTIVE;
     const environmentKeys = new Set<string>([
-      ...Object.keys(
+      ...Object.entries(
         isInteractive
           ? (provider.getInteractiveSpawnEnv?.() ?? {})
           : (provider.getHeadlessSpawnEnv?.() ?? {})
-      ),
+      )
+        .filter(([, value]) => value !== undefined)
+        .map(([key]) => key),
     ]);
     const promptOnStdin =
       !isInteractive &&

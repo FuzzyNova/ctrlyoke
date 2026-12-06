@@ -203,6 +203,8 @@ export class AntigravityHarnessAdapter implements IHarnessAdapter {
     shouldStreamHeadlessOutput: true,
     headlessPromptDelivery: HEADLESS_PROMPT_DELIVERIES.STDIN,
     inlinesGeneratedPromptOnStdin: true,
+    // Keep the user instruction below agy's observed ~196k message ceiling.
+    maxInlineGeneratedPromptChars: 150_000,
     usesInteractiveNotificationMonitor: true,
   };
 

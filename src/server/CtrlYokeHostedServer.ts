@@ -85,7 +85,7 @@ import {
 import type { WorkspaceSnapshot } from "../types/OutputHistoryTypes";
 import { PostMessageDashboardSink } from "../ui/PostMessageDashboardSink";
 import { findWorkflowFilesInWorkspace } from "../utils/WorkflowFileDiscovery";
-import { repoToplevel } from "../utils/GitUtils";
+import { workspaceGitRoot } from "../utils/GitUtils";
 import { Log } from "../utils/Log";
 import { configService } from "../config/CtrlYokeConfigService";
 import { createHostedHarnessStatusUpdate } from "./HostedServerMessageFactory";
@@ -1571,7 +1571,7 @@ export class CtrlYokeHostedServer
             includeGitIgnored:
               req.query.includeGitIgnored === BOOLEAN_STRING_VALUES.TRUE,
           }),
-          repoToplevel(this.workspaceRoot),
+          workspaceGitRoot(this.workspaceRoot),
         ]);
         res.json({
           workspaceRoot: this.workspaceRoot,

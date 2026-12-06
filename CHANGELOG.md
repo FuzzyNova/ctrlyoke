@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Template variables can opt in to preserving an explicitly cleared value with `allowEmpty: true`, so Spec-Driven Loop can create lanes with no setup command.
+- The steps panel and header ignore unrelated streamed output entries, keeping their renders stable during ordinary CLI/status appends.
+- Dry Run and inline step cards show harness details only for prompt steps; script and workflow steps no longer inherit a harness or permission display.
+- Antigravity moves generated prompt content to a temporary file above 150,000 characters so long commit excerpts do not hide the step instruction.
+- Restoring a deleted workflow reattaches resident instances to their original run or draft file, so inline and parent edits continue in the restored lineage.
+- When a sibling VS Code window continues a run, viewers switch to its external watch entry for live updates and return to the local run view when it finishes.
+- Workspaces inside directories ignored by an enclosing Git repository are treated as non-Git workspaces for workflow discovery, hosted search and execution lease scoping.
+
 ### Added
 
 - Settings can store a condition preset library and select presets to seed new runs and drafts. **Settings > Workflow Defaults > Validation** has a **Condition Presets** card to add, edit, rename and delete library presets, duplicate the built-in `committed`, and check the presets new workflows start with; a checked name that no longer exists is flagged and can be removed.
@@ -49,6 +59,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Search History now opens and closes with `Alt+K` (`Option+K` on macOS) instead of `Ctrl+Shift+F`, matching the dashboard's other panel shortcuts, so `Ctrl+Shift+F` reaches VS Code's own Search again while the dashboard has focus.
+- When another VS Code window takes over a run, local instances close retained interactive terminals as superseded and stop recording follow-up activity.
+- Harness processes no longer report statusline data to an outer ctrlyoke run when their own statusline tracking is disabled.
 - The output pane's **Full screen** button is now **Focus mode**: the output and the step editor fill the dashboard together, with the header, side panels and phone footer hidden, so you can reply to a response without leaving it. Collapse the step editor to get the old output-only view. `Esc` leaves focus mode only when pressed outside the step editor, and the exit button stays on the output bar when the output is collapsed. Opening Search History, Global Settings or the workspace viewer leaves focus mode, so they no longer open hidden behind it.
 - When the dashboard is narrower than 640 px (a phone, or a narrow VS Code side panel), the header is now a single row: **New**, the workflow name, and a **⋮ More actions** button. That menu holds Save, Undo, Redo, Back and Forward in the same order as the wide header, followed by Search history, Explore files and changes (browser only) and Global settings. Run, Pause and Stop moved to a new bar at the bottom of the screen, between the Steps and Workflow Properties buttons, and all three now always show instead of hiding when the header ran out of room. The bar shares the header's background, and its buttons sit on its bottom edge with a wide gap above them, so a tap aimed at the editor footer's pickers doesn't land on Run, Pause or Stop. On a touchscreen the bottom bar hides while the keyboard is open.
 - The workspace viewer now opens below the dashboard header instead of covering the whole window, like Search History and Global Settings, so the header keeps showing which workflow you're on. Only one of the three is open at a time: opening one closes the others. **Explore files and changes** now stays highlighted while the viewer is open and closes it when selected again. Global Settings now slides down from the header like the other two. On narrow screens all three also cover the bottom bar.

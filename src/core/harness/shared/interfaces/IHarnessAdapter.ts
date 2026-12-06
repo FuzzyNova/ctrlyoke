@@ -111,6 +111,9 @@ export interface HarnessConfig {
   /** Inline ctrlyoke-generated prompt sections for headless stdin delivery. */
   inlinesGeneratedPromptOnStdin?: boolean;
 
+  /** Override the shared inline generated-prompt limit for this CLI. */
+  maxInlineGeneratedPromptChars?: number;
+
   /**
    * Whether this provider uses notification-based completion detection in interactive mode.
    * When true, CliIntegration will use log file monitoring for completion detection.

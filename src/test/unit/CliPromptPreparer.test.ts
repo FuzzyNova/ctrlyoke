@@ -272,6 +272,74 @@ suite("CliPromptPreparer", () => {
     }
   });
 
+  test("uses a harness-specific inline cap and keeps the user prompt inline", async () => {
+    const workspaceRoot = makeTempDir("ctrlyoke-inline-harness-cap-");
+    const excerpt = "diff".repeat(50_000);
+    const preparer = new CliPromptPreparer({
+      shouldOmitPreviouslyAttachedAgentsAndSkillsOnResume: () => false,
+      buildPromptSections: async () =>
+        createSections({
+          excerptContent: excerpt,
+          userPromptText: "Do the work.",
+        }),
+      extractLeadingSlashCommand: () => null,
+      isSimplePrompt: () => false,
+      buildPriorContextXmlFromItems: () => "",
+      getWorkspaceRoot: () => workspaceRoot,
+      getTempFileSplitConfig: () => ({ maxTokensPerFile: 100_000 }),
+      formatDirectFileRef: (absolutePath) => `@${absolutePath}`,
+      formatTempFileRef: (_tempMgr, absolutePath) => `@${absolutePath}`,
+      formatCategorizedReferences: (...refs) => refs.flat().join(" "),
+      shouldInlineGeneratedPromptOnStdin: () => true,
+      maxInlineGeneratedPromptChars: 150_000,
+    });
+    try {
+      const plan = await preparer.planPrompt(
+        { prompt: "Do the work." },
+        undefined,
+        { executionMode: EXECUTION_MODES.HEADLESS } as ResolvedProperties,
+        undefined
+      );
+      assert.ok(plan.tempFilePaths.length > 0);
+      assert.ok(!plan.promptWithInstruction.includes(excerpt));
+      assert.ok(plan.promptWithInstruction.includes("<userPrompt>"));
+      assert.ok(plan.promptWithInstruction.includes("Do the work."));
+    } finally {
+      removeTempDir(workspaceRoot);
+    }
+  });
+
+  test("keeps a 400k excerpt inline when the harness has no override", async () => {
+    const workspaceRoot = makeTempDir("ctrlyoke-inline-default-cap-");
+    const excerpt = "d".repeat(390_000);
+    const preparer = new CliPromptPreparer({
+      shouldOmitPreviouslyAttachedAgentsAndSkillsOnResume: () => false,
+      buildPromptSections: async () =>
+        createSections({ excerptContent: excerpt }),
+      extractLeadingSlashCommand: () => null,
+      isSimplePrompt: () => false,
+      buildPriorContextXmlFromItems: () => "",
+      getWorkspaceRoot: () => workspaceRoot,
+      getTempFileSplitConfig: () => ({ maxTokensPerFile: 500_000 }),
+      formatDirectFileRef: (absolutePath) => `@${absolutePath}`,
+      formatTempFileRef: (_tempMgr, absolutePath) => `@${absolutePath}`,
+      formatCategorizedReferences: (...refs) => refs.flat().join(" "),
+      shouldInlineGeneratedPromptOnStdin: () => true,
+    });
+    try {
+      const plan = await preparer.planPrompt(
+        { prompt: "Do the work." },
+        undefined,
+        { executionMode: EXECUTION_MODES.HEADLESS } as ResolvedProperties,
+        undefined
+      );
+      assert.strictEqual(plan.tempFilePaths.length, 0);
+      assert.ok(plan.promptWithInstruction.includes(excerpt));
+    } finally {
+      removeTempDir(workspaceRoot);
+    }
+  });
+
   test("omits the empty root block when every section falls back to files", async () => {
     const workspaceRoot = makeTempDir("ctrlyoke-inline-all-fallback-");
     const oversizedPrompt = "p".repeat(MAX_INLINE_GENERATED_PROMPT_CHARS + 1);

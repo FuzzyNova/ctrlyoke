@@ -261,6 +261,10 @@ import {
 } from "./orchestration/OutputHistoryManager";
 import { StatusMessageReporter } from "./orchestration/StatusMessageReporter";
 import { SessionActivityRecorder } from "./orchestration/SessionActivityRecorder";
+import {
+  isExternalOwnedLock,
+  readWorkflowLockOwnershipInspection,
+} from "../utils/WorkflowLockInspector";
 import { RunnerLockCoordinator } from "./orchestration/RunnerLockCoordinator";
 import {
   WorkflowStartupPipeline,
@@ -1069,6 +1073,20 @@ export class WorkflowInstance
       outputHistoryManager: this.outputHistoryManager,
       resolveHistoryFilePath: () => this.resolveHistoryFilePath(),
       getDefinitionRevisionContext: () => this.getDefinitionRevisionContext(),
+      isRunLockedByAnotherHost: async () => {
+        const state = this.promptQueue.getState();
+        const stateRoot = this.getStateRoot();
+        if (!stateRoot || !state.workflowKey) return false;
+        const inspection = await readWorkflowLockOwnershipInspection(
+          stateRoot,
+          state.workflowKey,
+          this.runnerHostIdentity
+        );
+        return (
+          isExternalOwnedLock(inspection) &&
+          inspection.lock.runRef === state.runRef
+        );
+      },
       onResumedActivityEvents: (target, events) => {
         const stepName = getTargetStreamingStepName(
           target,
@@ -1726,6 +1744,12 @@ export class WorkflowInstance
    */
   async closeRetainedTerminalsForFreshRun(): Promise<void> {
     await this.closeRetainedTerminals(TERMINAL_END_REASONS.SUPERSEDED);
+  }
+
+  /** Stop stale follow-up watchers and terminals when another host takes this run. */
+  async stopFollowUpCaptureForExternalRun(): Promise<void> {
+    this.sessionActivityRecorder.stopFollowUpCapture();
+    await this.closeRetainedTerminalsForFreshRun();
   }
 
   /**

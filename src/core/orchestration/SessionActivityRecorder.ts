@@ -41,6 +41,7 @@ export interface SessionActivityRecorderPort {
     target: OutputExecutionTarget,
     events: CliEvent[]
   ) => void;
+  readonly isRunLockedByAnotherHost: () => Promise<boolean>;
 }
 
 interface CompletedActivityTarget {
@@ -74,6 +75,7 @@ export class SessionActivityRecorder {
   private readonly followUpPersistQueue = new Map<string, Promise<void>>();
   /** Keeps the one-time follow-up divider unique while bursts are queued. */
   private readonly followUpDividerKeys = new Set<string>();
+  private followUpCaptureStopped = false;
   private readonly pendingSessionActivityIntegrations = new Map<
     string,
     { integration: HarnessIntegration; sessionId: string | undefined }
@@ -82,6 +84,7 @@ export class SessionActivityRecorder {
   constructor(private readonly port: SessionActivityRecorderPort) {}
 
   clear(): void {
+    this.followUpCaptureStopped = false;
     this.completedActivityTargets.clear();
     this.latestCompletedActivityBySession.clear();
     this.legacyCompletedActivityTarget = undefined;
@@ -90,6 +93,11 @@ export class SessionActivityRecorder {
     this.pendingSessionActivityIntegrations.clear();
     this.followUpPersistQueue.clear();
     this.followUpDividerKeys.clear();
+  }
+
+  stopFollowUpCapture(): void {
+    this.clear();
+    this.followUpCaptureStopped = true;
   }
 
   getActivityIntegrationId(integration?: HarnessIntegration): string {
@@ -196,6 +204,15 @@ export class SessionActivityRecorder {
     if (events.length === 0) {
       return;
     }
+    if (this.followUpCaptureStopped) {
+      return;
+    }
+    if (await this.port.isRunLockedByAnotherHost()) {
+      Log.debug(
+        `[inst:${this.port.id.slice(0, 8)}] Ignoring resumed session activity while another host owns the run lock`
+      );
+      return;
+    }
     const sessionKey = this.getActivitySessionKey(integration, sessionId);
     const activityTarget =
       this.latestCompletedActivityBySession.get(sessionKey) ??
@@ -257,7 +274,8 @@ export class SessionActivityRecorder {
               used: latestContextWindowSync.used,
               size: latestContextWindowSync.size,
             }
-          : undefined
+          : undefined,
+        sessionId
       )
     );
   }
@@ -290,7 +308,8 @@ export class SessionActivityRecorder {
     attemptIndex: number,
     contentEvents: CliEvent[],
     followUpText: string,
-    contextWindow: { used: number; size: number } | undefined
+    contextWindow: { used: number; size: number } | undefined,
+    sessionId?: string
   ): Promise<void> {
     const historyFilePath = this.port.resolveHistoryFilePath();
     let existingOutput: CliOutput | LegacyCliOutputV1 | undefined;
@@ -348,6 +367,9 @@ export class SessionActivityRecorder {
           eventsToAppend,
           contextWindow,
           this.port.getDefinitionRevisionContext()
+        );
+        Log.debug(
+          `[inst:${this.port.id.slice(0, 8)}] Persisted follow-up burst target=${JSON.stringify(target)} eventCount=${eventsToAppend.length} sessionId=${sessionId ?? "unknown"}`
         );
       } catch (error) {
         Log.warn(

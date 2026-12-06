@@ -1,4 +1,4 @@
-import { useState, useCallback, useMemo } from "react";
+import { useState, useCallback } from "react";
 import {
   ContextMenu,
   type ContextMenuState,
@@ -152,17 +152,8 @@ export function useStepContextMenu({
   );
   const soloOutputTargets = useUiStore((s) => s.soloOutputTargets);
   const isViewingHistory = useUiStore((s) => s.isViewingHistory);
-  const liveOrderedEntries = useWorkflowStore((s) => s.liveOrderedEntries);
-  const historyOutputs = useWorkflowStore((s) => s.historyOutputs);
   const steps = useWorkflowStore((s) => s.steps);
   const finalStepPhase = useWorkflowStore((s) => s.finalStepPhase);
-  const outputEntries = isViewingHistory
-    ? (historyOutputs?.orderedEntries ?? EMPTY_ORDERED_ENTRIES)
-    : liveOrderedEntries;
-  const presentOutputTargetKeys = useMemo(
-    () => getPresentOutputTargetKeys(outputEntries),
-    [outputEntries]
-  );
   const getLatestPrompt = useLatestStepPrompt();
   const outputFilterWorkflowKey = displayedViewAddress
     ? workflowViewAddressKey(displayedViewAddress)
@@ -486,6 +477,12 @@ export function useStepContextMenu({
         kind: FINAL_STEP_PHASES.QUEUE,
         index: deleteIndex,
       });
+      const workflowState = useWorkflowStore.getState();
+      const outputEntries = isViewingHistory
+        ? (workflowState.historyOutputs?.orderedEntries ??
+          EMPTY_ORDERED_ENTRIES)
+        : workflowState.liveOrderedEntries;
+      const presentOutputTargetKeys = getPresentOutputTargetKeys(outputEntries);
       const allPresentTargetKeys = presentOutputTargetKeys.includes(targetKey)
         ? presentOutputTargetKeys
         : [...presentOutputTargetKeys, targetKey];
@@ -765,7 +762,6 @@ export function useStepContextMenu({
       hiddenOutputKeys,
       moveQueueStep,
       outputFilterWorkflowKey,
-      presentOutputTargetKeys,
       pendingRewind?.fromStepIndex,
       soloOutputTargets,
       totalSteps,
@@ -776,6 +772,7 @@ export function useStepContextMenu({
       activeWorkflowId,
       steerTargets,
       isInlineProjection,
+      isViewingHistory,
     ]
   );
 

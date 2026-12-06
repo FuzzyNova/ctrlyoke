@@ -2,7 +2,7 @@
 
 - **Found:** 2026-12-01 by the inline-workflow plan's pass 27 Playwright review (hosted dashboard, onboarding dev host)
 - **Area:** `src/ui/webview-react/` (Dry Run preview, step cards)
-- **Severity:** low
+- **Resolution:** fixed in this commit
 
 ## Symptom
 

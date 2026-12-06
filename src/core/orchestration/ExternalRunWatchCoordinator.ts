@@ -11,6 +11,7 @@ import {
   EXECUTION_STATES,
   deriveWorkflowFinalStepSummary,
   type QueueState,
+  type RunRef,
   type RunnerHostIdentity,
   type WorkflowKey,
   type WorkflowStep,
@@ -163,6 +164,7 @@ export interface ExternalRunWatchInstance {
   readonly id: string;
   getSummary(): WorkflowSummary;
   getQueueState(): QueueState;
+  stopFollowUpCaptureForExternalRun(): Promise<void>;
 }
 
 export interface ExternalRunWatchLineageRepository {
@@ -185,6 +187,12 @@ export interface ExternalRunWatchHost {
     includeRetired?: boolean
   ): ReadonlyArray<ExternalRunWatchInstance>;
   retireWorkflow(workflowId: string): void;
+  rebindExternalRunViewers(
+    workflowKey: WorkflowKey,
+    runRef: RunRef,
+    workingFilePath: string
+  ): Promise<void>;
+  refreshExternalRunViews(workflowKey: WorkflowKey): Promise<void>;
   workspaceRoot: string | undefined;
   saveState(): Promise<void>;
   getOutputHistoryManager(): OutputHistoryManager;
@@ -760,7 +768,8 @@ export class ExternalRunWatchCoordinator implements RunViewPublisherExternalRunW
     };
 
     for (const instance of this.host.findInstanceForWorkingFile(
-      workingFilePath
+      workingFilePath,
+      true
     )) {
       const localSummary = instance.getSummary();
       const hasInFlightStep = IN_FLIGHT_EXECUTION_STATES.has(
@@ -772,14 +781,11 @@ export class ExternalRunWatchCoordinator implements RunViewPublisherExternalRunW
         );
         return false;
       }
-      if (localSummary.executionState !== EXECUTION_STATES.PAUSED) {
-        continue;
-      }
       Log.info(
         `[WorkflowOrchestrator] startExternalRunWatchSession: retiring conflicting WorkflowInstance inst:${instance.id.slice(0, 8)} for "${workflowId}"`
       );
+      await instance.stopFollowUpCaptureForExternalRun();
       this.host.retireWorkflow(instance.id);
-      break;
     }
 
     const currentIndex = workingFile._runtime?.currentIndex ?? 0;
@@ -904,6 +910,11 @@ export class ExternalRunWatchCoordinator implements RunViewPublisherExternalRunW
       return false;
     }
     this.host.broadcast.notifyWorkflowAdded(activeEntry.summary);
+    await this.host.rebindExternalRunViewers(
+      workflowKey,
+      runRef,
+      workingFilePath
+    );
     Log.info(
       `[WorkflowOrchestrator] external run watch session started for "${workflowId}" (runner=${externalOwner.runner})`
     );
@@ -1226,6 +1237,9 @@ export class ExternalRunWatchCoordinator implements RunViewPublisherExternalRunW
       );
       this.host.broadcast.notifyWorkflowSummaryUpdated(finalSummary);
       this.host.broadcast.notifyWorkflowDismissed(workflowId);
+      if (finalSummary.workflowKey) {
+        await this.host.refreshExternalRunViews(finalSummary.workflowKey);
+      }
       void this.host.saveState();
     } catch (err) {
       Log.warn(

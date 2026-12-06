@@ -1197,9 +1197,53 @@ export class WorkflowOrchestrator
     this.externalRunWatchCoordinator = new ExternalRunWatchCoordinator({
       broadcast: this.dashboardBroadcastHub,
       lineageRepository: this.lineageRepository,
-      findInstanceForWorkingFile: (workingFilePath) =>
-        this.findInstancesForExternalRunWatch(workingFilePath),
+      findInstanceForWorkingFile: (workingFilePath, includeRetired) =>
+        this.findInstancesForExternalRunWatch(workingFilePath, includeRetired),
       retireWorkflow: (workflowId) => this.retireWorkflow(workflowId),
+      rebindExternalRunViewers: async (
+        workflowKey,
+        runRef,
+        workingFilePath
+      ) => {
+        const localInstanceIds = new Set(
+          this.findInstancesForExternalRunWatch(workingFilePath, true).map(
+            (instance) => instance.id
+          )
+        );
+        const addressMatches = (address: WorkflowViewAddress | null) => {
+          const lineageAddress =
+            address?.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE
+              ? address.base
+              : address;
+          return (
+            lineageAddress?.workflowKey === workflowKey &&
+            (lineageAddress.kind !== WORKFLOW_VIEW_ADDRESS_KIND.RUN ||
+              lineageAddress.runRef === runRef)
+          );
+        };
+        for (const [clientId, address] of this.viewAddressRegistry) {
+          const viewedId = this.getViewedWorkflowId(clientId);
+          if (
+            !addressMatches(address) &&
+            !localInstanceIds.has(viewedId ?? "")
+          ) {
+            continue;
+          }
+          const send = this.viewMessageSinks.get(clientId);
+          if (!send) continue;
+          this.setViewedWorkflowId(clientId, workflowKey);
+          await this.replayWorkflowStateTo(workflowKey, send, clientId);
+        }
+      },
+      refreshExternalRunViews: async (workflowKey) => {
+        const send =
+          this.viewMessageSinks.get(this.PANEL_CLIENT_ID) ?? (() => undefined);
+        await this.runLifecycleService.refreshRunViewsForLineages(
+          [workflowKey],
+          send,
+          this.PANEL_CLIENT_ID
+        );
+      },
       workspaceRoot: this.currentWorkspaceFolderPath,
       saveState: () => this.saveState(),
       getOutputHistoryManager: () => this.getOutputHistoryManager(),
@@ -6523,6 +6567,27 @@ export class WorkflowOrchestrator
 
   clearWorkingFilePath(clientId: string): void {
     this.getInstanceForClient(clientId).clearWorkingFilePath();
+  }
+
+  /** Restore working-file ownership for resident instances whose lineage was restored. */
+  reattachRestoredWorkingFiles(
+    restoredWorkflowKeys: readonly WorkflowKey[]
+  ): void {
+    if (restoredWorkflowKeys.length === 0) return;
+    const workspaceRoot = this.currentWorkspaceFolderPath;
+    if (!workspaceRoot) return;
+    const restored = new Set(restoredWorkflowKeys);
+    for (const instance of this.workflowInstanceRegistry.getAllRegisteredWorkflows()) {
+      const state = instance.getQueueState();
+      const workflowKey = state.workflowKey;
+      if (!workflowKey || !restored.has(workflowKey) || state.workingFilePath) {
+        continue;
+      }
+      const workingFilePath = state.runRef
+        ? WorkflowPaths.runFilePath(workspaceRoot, workflowKey, state.runRef)
+        : WorkflowPaths.draftFilePath(workspaceRoot, workflowKey);
+      instance.promptQueue.reattachWorkingFilePath(workingFilePath);
+    }
   }
 
   /**

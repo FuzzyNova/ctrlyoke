@@ -11,6 +11,7 @@ import type {
   WorkflowViewAddress,
 } from "../../types/CtrlYokeTypes";
 import {
+  ACTION_TYPES,
   INLINE_PROJECTION_COMMIT_FAILURE_REASONS,
   INLINE_PROJECTION_NOTICES,
   INLINE_PROJECTION_READ_ONLY_REASONS,
@@ -37,6 +38,22 @@ const CLIENT_A = "browser:reresolve-a";
 const CLIENT_B = "browser:reresolve-b";
 const CLIENT_C = "browser:reresolve-c";
 const CLIENT_D = "browser:reresolve-d";
+
+async function queueInlinePrompt(
+  orchestrator: WorkflowOrchestrator,
+  address: InlineAddress,
+  revision: number,
+  prompt: string
+): Promise<void> {
+  await orchestrator.executeEphemeralPrompt(
+    prompt,
+    {},
+    ACTION_TYPES.QUEUE,
+    undefined,
+    CLIENT_A,
+    inlineMutation(address, revision)
+  );
+}
 
 /** A plain step, then "Outer" holding a prompt and a nested wrapper, plus a final-step wrapper. */
 const PARENT_STEPS: WorkflowStep[] = [
@@ -124,6 +141,117 @@ suite("Inline projection re-resolution", () => {
     );
     return orchestrator.openInlineProjection(clientId, level1, "p2");
   }
+
+  async function commitAfterReturning(leave: "switch" | "back"): Promise<void> {
+    const messages = viewClientsAs(orchestrator, [[CLIENT_A, runAddress]]);
+    const instance = (
+      orchestrator as any
+    ).workflowInstanceRegistry.registerNewInstance(CLIENT_A);
+    await instance.loadWorkingFile(runPath);
+
+    const initialRevision = await revision();
+    const first = (await orchestrator.openInlineProjection(
+      CLIENT_A,
+      runAddress,
+      wrapperId
+    )) as InlineAddress;
+    await queueInlinePrompt(orchestrator, first, initialRevision, "first edit");
+    await orchestrator.whenInlineProjectionsIdle();
+
+    if (leave === "switch") {
+      orchestrator.leaveInlineProjectionForSwitch(CLIENT_A, (message) =>
+        messages.get(CLIENT_A)!.push(message)
+      );
+    } else {
+      await orchestrator.closeInlineProjection(CLIENT_A, 0);
+    }
+    await orchestrator.loadRunViewForClient(
+      runAddress,
+      (message) => messages.get(CLIENT_A)!.push(message),
+      CLIENT_A
+    );
+
+    const currentRevision = await revision();
+    const reopened = (await orchestrator.openInlineProjection(
+      CLIENT_A,
+      runAddress,
+      wrapperId
+    )) as InlineAddress;
+    await assert.doesNotReject(
+      queueInlinePrompt(orchestrator, reopened, currentRevision, "second edit")
+    );
+    await orchestrator.whenInlineProjectionsIdle();
+    assert.strictEqual(await revision(), currentRevision + 1);
+    assert.ok(messages.get(CLIENT_A)!.length > 0);
+  }
+
+  /** The first commit takes the static run route when no instance owns this run. */
+  async function commitAfterReturningFromStaticWrite(): Promise<void> {
+    const messages = viewClientsAs(orchestrator, [[CLIENT_A, runAddress]]);
+    assert.strictEqual(
+      (orchestrator as any).workflowInstanceRegistry.findInstanceForRunAddress(
+        runAddress
+      ),
+      undefined,
+      "the initial inline commit must have no resident writer"
+    );
+    const initialRevision = await revision();
+    const first = (await orchestrator.openInlineProjection(
+      CLIENT_A,
+      runAddress,
+      wrapperId
+    )) as InlineAddress;
+    await queueInlinePrompt(orchestrator, first, initialRevision, "first edit");
+    await orchestrator.whenInlineProjectionsIdle();
+    assert.strictEqual(await revision(), initialRevision + 1);
+    assert.strictEqual(
+      (orchestrator as any).workflowInstanceRegistry.findInstanceForRunAddress(
+        runAddress
+      ),
+      undefined,
+      "the static write must leave the run without a resident instance"
+    );
+
+    orchestrator.leaveInlineProjectionForSwitch(CLIENT_A, (message) =>
+      messages.get(CLIENT_A)!.push(message)
+    );
+    await (orchestrator as any).runLifecycleService.switchClientToRunAddress(
+      runAddress,
+      CLIENT_A
+    );
+    const reloaded = (orchestrator as any).workflowInstanceRegistry
+      .findInstanceForLineage(workflowKey);
+    assert.ok(reloaded, "returning to the run should bind/materialize a resident");
+    assert.strictEqual(
+      reloaded.getQueueState().definitionRevision,
+      await revision(),
+      "the rebound resident should reflect the disk revision"
+    );
+
+    const currentRevision = await revision();
+    const reopened = (await orchestrator.openInlineProjection(
+      CLIENT_A,
+      runAddress,
+      wrapperId
+    )) as InlineAddress;
+    await assert.doesNotReject(
+      queueInlinePrompt(orchestrator, reopened, currentRevision, "second edit")
+    );
+    await orchestrator.whenInlineProjectionsIdle();
+    assert.strictEqual(await revision(), currentRevision + 1);
+  }
+
+  test.skip("the first inline edit after returning from a switch commits (pending: harness does not recreate the reported resident/disk divergence)", async () => {
+    await commitAfterReturning("switch");
+  });
+
+  test.skip("the first inline edit after returning through Back commits (pending: harness does not recreate the reported resident/disk divergence)", async () => {
+    await commitAfterReturning("back");
+  });
+
+  test.skip("a static first inline write stays current after switching back (pending: fixture does not reproduce the reported conflict)", async () => {
+    await commitAfterReturningFromStaticWrite();
+  });
 
   test("the parent dispatching the wrapper turns every frame read-only with the exact child run at depth 1 and 2", async () => {
     const messages = viewClientsAs(orchestrator, [
@@ -299,6 +427,25 @@ suite("Inline projection re-resolution", () => {
     await publishRunWrite();
     assert.strictEqual(orchestrator.hasInlineProjectionFrames(CLIENT_A), true);
     assert.strictEqual(inlineViews(messages, CLIENT_A).length, viewsBefore);
+  });
+
+  test("reattaches a resident instance to the restored run file", async () => {
+    const instance = (orchestrator as any).buildWorkflowInstance();
+    await instance.loadWorkingFile(runPath);
+    const entry = await new HistoryTrashRepository(workspace).trashLineage(
+      workflowKey,
+      CLIENT_A
+    );
+    assert.ok(entry, "the lineage moved to Recently deleted");
+    instance.clearWorkingFilePath();
+    const registry = (orchestrator as any).workflowInstanceRegistry;
+    registry.getAllRegisteredWorkflows = () => [instance];
+
+    await new HistoryTrashRepository(workspace).restore(entry.id);
+    orchestrator.reattachRestoredWorkingFiles([workflowKey]);
+
+    assert.strictEqual(instance.getQueueState().workingFilePath, runPath);
+    await instance.dispose?.();
   });
 
   test("deleting the single run an inline workflow hangs from closes it and returns the client to the run", async () => {

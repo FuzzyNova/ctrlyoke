@@ -1,3 +1,4 @@
+import { useShallow } from "zustand/react/shallow";
 import React from "react";
 import { useWorkflowStore } from "@store/workflowStore";
 import { useStepStatus } from "@hooks/index";
@@ -21,7 +22,17 @@ export const StepCounter: React.FC<StepCounterProps> = ({
   className = "",
   narrow = false,
 }) => {
-  const { steps: prompts, totalSteps, executionState } = useWorkflowStore();
+  const {
+    steps: prompts,
+    totalSteps,
+    executionState,
+  } = useWorkflowStore(
+    useShallow((state) => ({
+      steps: state.steps,
+      totalSteps: state.totalSteps,
+      executionState: state.executionState,
+    }))
+  );
   const getStepStatus = useStepStatus();
   const selectedCount = useMultiSelectionCount();
 

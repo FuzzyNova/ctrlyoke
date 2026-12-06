@@ -1,3 +1,4 @@
+import { useShallow } from "zustand/react/shallow";
 import { useCallback, useMemo } from "react";
 import { useEditorStore } from "@store/editorStore";
 import { useSettingsStore } from "@store/settingsStore";
@@ -39,7 +40,17 @@ export function useStepListContextMenus() {
     finalStep,
     finalStepStatus,
     finalStepPhase,
-  } = useWorkflowStore();
+  } = useWorkflowStore(
+    useShallow((state) => ({
+      steps: state.steps,
+      parallelGroups: state.parallelGroups,
+      currentStep: state.currentStep,
+      executionState: state.executionState,
+      finalStep: state.finalStep,
+      finalStepStatus: state.finalStepStatus,
+      finalStepPhase: state.finalStepPhase,
+    }))
+  );
   const { pendingRewind, setFinalStepFooterExpanded } = useUiStore();
   const { selectFinalStep, selectPrompt } = useEditorStore();
   const { globalSettings } = useSettingsStore();

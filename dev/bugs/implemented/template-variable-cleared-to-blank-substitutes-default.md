@@ -2,7 +2,7 @@
 
 - **Found:** 2026-11-29 by Copilot CLI (sub-workflow cleanup review; carried over from `WORKFLOW_STEP_PLAN.md` round 11)
 - **Area:** `src/core/TemplateManager.ts`, `src/ui/webview-react/components/workflow/TemplateModal.tsx`
-- **Severity:** low
+- **Resolution:** fixed in this commit
 
 ## Symptom
 

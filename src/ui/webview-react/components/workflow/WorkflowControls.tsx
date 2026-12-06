@@ -1,3 +1,4 @@
+import { useShallow } from "zustand/react/shallow";
 import React, { useCallback, useState } from "react";
 import { isStandalone, useVsCodeApi } from "@hooks/useVsCodeApi";
 import { useIsMobile, useIsNarrowMobile } from "@hooks/useMediaQuery";
@@ -64,7 +65,9 @@ export const WorkflowControls: React.FC<WorkflowControlsProps> = ({
   const btnSizes = isMobile
     ? HEADER_BUTTON_SIZES.touch
     : HEADER_BUTTON_SIZES.default;
-  const { fileName } = useWorkflowStore();
+  const { fileName } = useWorkflowStore(
+    useShallow((state) => ({ fileName: state.fileName }))
+  );
   const workflowName = useWorkflowStore((state) => state.workflowName);
   const { displayedViewAddress } = useUiStore();
   const openDuplicateWorkflowDialog = useUiStore(

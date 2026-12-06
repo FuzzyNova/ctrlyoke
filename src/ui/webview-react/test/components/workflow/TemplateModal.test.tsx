@@ -423,6 +423,30 @@ describe("TemplateModal variable defaults", () => {
     );
   });
 
+  it("shows the none placeholder and sends a cleared allowEmpty value", () => {
+    openModal(
+      template([
+        {
+          name: "laneSetup",
+          type: "text",
+          default: "npm ci",
+          allowEmpty: true,
+        },
+      ])
+    );
+    const field = screen.getByRole("textbox", { name: "laneSetup" });
+    expect(field).toHaveAttribute("placeholder", "(none)");
+    fireEvent.change(field, { target: { value: "" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Workflow Name" }), {
+      target: { value: "new-workflow" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    const request = postMessage.mock.calls.find(
+      ([message]) => message.type === MESSAGE_TYPES.CREATE_WORKFLOW
+    )?.[0];
+    expect(request.variables).toHaveProperty("laneSetup", "");
+  });
+
   it("ignores repeated Ctrl+Enter and allows retry after an error reply", () => {
     openModal(template([]));
     const name = screen.getByRole("textbox", { name: "Workflow Name" });

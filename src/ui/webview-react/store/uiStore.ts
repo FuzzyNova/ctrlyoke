@@ -305,6 +305,8 @@ export interface TemplateVariable {
   multiline?: boolean;
   /** When true, workflow creation requires a non-blank value for this variable */
   required?: boolean;
+  /** When true, an explicitly blank value is preserved during substitution. */
+  allowEmpty?: boolean;
 }
 
 /**

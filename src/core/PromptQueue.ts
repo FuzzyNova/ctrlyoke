@@ -460,6 +460,12 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
     this.emitStateChange();
   }
 
+  /** Reattach this queue to its restored working file without replacing state. */
+  reattachWorkingFilePath(workingFilePath: string): void {
+    this.state.workingFilePath = workingFilePath;
+    this.emitStateChange();
+  }
+
   /**
    * Load prompts into the queue
    * @param promptFile Complete workflow file with prompts and workflow-level properties

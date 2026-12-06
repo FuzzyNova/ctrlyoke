@@ -1016,6 +1016,8 @@ export class CliIntegration extends HarnessIntegration {
       shouldInlineGeneratedPromptOnStdin: () =>
         this.provider.config.inlinesGeneratedPromptOnStdin === true &&
         ConfigurationUtils.shouldInlineGeneratedPromptOnStdin(),
+      maxInlineGeneratedPromptChars:
+        this.provider.config.maxInlineGeneratedPromptChars,
       transformInlinedGeneratedPrompt: (text) =>
         this.provider.transformInlinedGeneratedPrompt?.(text) ?? text,
       requiresNonSlashInlinePromptPrefix:

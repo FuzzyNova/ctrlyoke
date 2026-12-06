@@ -1,3 +1,4 @@
+import { useShallow } from "zustand/react/shallow";
 import React, { useCallback } from "react";
 import { useWorkflowStore } from "@store/workflowStore";
 import { useUiStore } from "@store/uiStore";
@@ -86,7 +87,12 @@ export const Header: React.FC = () => {
     : HEADER_BUTTON_SIZES.default;
   const workspaceViewerOpen = useWorkspaceViewerStore((s) => s.isOpen);
   const toggleWorkspaceViewer = useWorkspaceViewerStore((s) => s.toggle);
-  const { fileName, executionState } = useWorkflowStore();
+  const { fileName, executionState } = useWorkflowStore(
+    useShallow((state) => ({
+      fileName: state.fileName,
+      executionState: state.executionState,
+    }))
+  );
   const {
     displayedViewAddress,
     pendingRewind,

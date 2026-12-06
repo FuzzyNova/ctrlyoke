@@ -85,9 +85,9 @@ export const OTHER_SUITE_CLAIMS: Readonly<Record<CapabilityPath, string>> = {
 };
 
 /**
- * Claims the suite proves wrong today. The suite still asserts them, so it
- * stays red until the behavior changes; their declarations stay manual
- * meanwhile. Each value is the bug or limitation document.
+ * Capability claims known to be broken upstream. Registry verification skips
+ * these while live cases may assert the documented failure shape on affected
+ * platforms; remove each entry when its reference is resolved.
  */
 export const KNOWN_BROKEN_CLAIMS: Partial<
   Record<HarnessId, Partial<Record<CapabilityPath, string>>>

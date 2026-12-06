@@ -1,3 +1,4 @@
+import { Profiler } from "react";
 import { act, cleanup, render, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WorkflowStepsPanel } from "@components/layout/WorkflowStepsPanel";
@@ -9,6 +10,7 @@ import { useWorkflowStore, type WorkflowStep } from "@store/workflowStore";
 import {
   HARNESS_CHART_COLORS,
   HARNESS_IDS,
+  EXECUTION_PHASES,
   OUTPUT_ACTIVITY_KINDS,
   OUTPUT_HISTORY_KINDS,
   PROMPT_TERMINAL_STATUS,
@@ -215,6 +217,33 @@ describe("WorkflowStepsPanel lane rows", () => {
 
   afterEach(cleanup);
 
+  it("updates a row when its prompt-phase output arrives", () => {
+    loadSteps([
+      {
+        type: STEP_TYPES.PROMPT,
+        prompt: "Step 0",
+        status: STEP_STATUS.COMPLETED,
+      } as WorkflowStep,
+    ]);
+    render(<WorkflowStepsPanel />);
+
+    expect(row(0).textContent).not.toContain("00:05");
+    act(() => {
+      useWorkflowStore.getState().appendLiveEntry({
+        kind: OUTPUT_HISTORY_KINDS.CLI,
+        target: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+        timestampMs: 5000,
+        sequence: 1,
+        runIndex: 0,
+        attemptIndex: 0,
+        phase: EXECUTION_PHASES.PROMPT,
+        cliOutput: { output: "done", elapsed: 5 },
+      } as never);
+    });
+
+    expect(row(0).textContent).toContain("0:05");
+  });
+
   it("resolves a lane's harness and model inner step, then workflow, then global", () => {
     loadSteps([
       lane("Own harness", { harness: LANE_HARNESS }),
@@ -262,6 +291,24 @@ describe("WorkflowStepsPanel lane rows", () => {
 
     const script = within(row(0));
     expect(script.getByText("npm test")).toBeVisible();
+    expect(
+      script.queryByText(getHarnessDisplayName(WORKFLOW_HARNESS))
+    ).toBeNull();
+    expect(script.queryByText("workflow-model")).toBeNull();
+  });
+
+  it("gives a one-script steps-form inline lane no harness line", () => {
+    loadSteps([
+      {
+        ...scriptLane,
+        workflow: { steps: [{ type: STEP_TYPES.SCRIPT, script: "npm test" }] },
+      } as WorkflowStep,
+    ]);
+    setSettings(WORKFLOW_HARNESS, "workflow-model");
+
+    render(<WorkflowStepsPanel />);
+
+    const script = within(row(0));
     expect(
       script.queryByText(getHarnessDisplayName(WORKFLOW_HARNESS))
     ).toBeNull();
@@ -489,9 +536,22 @@ describe("useSubWorkflowRanWithIndex", () => {
       sequence: sequence + 1000,
       runIndex: 0,
       attemptIndex: sequence,
+      phase: EXECUTION_PHASES.END_CONDITION,
       cliOutput: { output: `chunk ${sequence}` },
     } as never);
   }
+
+  it("does not commit the steps panel for ordinary streamed output", () => {
+    let commits = 0;
+    render(
+      <Profiler id="WorkflowStepsPanel" onRender={() => commits++}>
+        <WorkflowStepsPanel />
+      </Profiler>
+    );
+    const initialCommits = commits;
+    act(() => appendOrdinaryOutput(20));
+    expect(commits).toBe(initialCommits);
+  });
 
   it("re-renders its subscriber only when a settlement's ran-with data changes", () => {
     let renders = 0;

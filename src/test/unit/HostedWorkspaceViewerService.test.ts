@@ -2113,6 +2113,28 @@ suite("HostedWorkspaceViewerService", function () {
   });
 
   suite("searchWorkspace", () => {
+    test("searches an ignored workspace inside its parent repository", async () => {
+      const root = createWorkspace();
+      runGit(root, "init");
+      const workspace = path.join(root, "ignored");
+      fs.mkdirSync(workspace);
+      fs.writeFileSync(path.join(root, ".gitignore"), "ignored/\n");
+      fs.writeFileSync(
+        path.join(workspace, "needle.txt"),
+        "ignoredrootneedle\n"
+      );
+      const results = await new HostedWorkspaceViewerService(
+        workspace
+      ).searchWorkspace({
+        query: "ignoredrootneedle",
+        scope: "content",
+      });
+      assert.deepStrictEqual(
+        results.results.map((result) => result.path),
+        ["needle.txt"]
+      );
+    });
+
     test("searches nested repositories and never returns their directories as files", async () => {
       const root = createWorkspace();
       runGit(root, "init");

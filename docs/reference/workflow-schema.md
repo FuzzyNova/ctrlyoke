@@ -1668,6 +1668,12 @@ Render a text variable as a multiline input.
 
 Require a non-blank value for this variable before creating a workflow.
 
+### `allowEmpty` {#template-variable-allowempty}
+
+- **Type:** `boolean`
+
+Preserve an explicitly blank value as an empty string instead of using the default. Mutually exclusive with `required`.
+
 ## Template placeholder {#template-placeholder}
 
 A template variable placeholder such as {harness}. Only accepted in authoring files that declare \_templateMeta.

@@ -175,6 +175,27 @@ suite("WorkflowFileDiscovery", () => {
     );
   });
 
+  test("walks an ignored workspace inside its parent repository", async () => {
+    const root = await fs.mkdtemp(
+      path.join(os.tmpdir(), "ctrlyoke-ignored-workspace-")
+    );
+    tempDirs.push(root);
+    await execFileAsync("git", ["init", "--quiet"], { cwd: root });
+    const workspaceRoot = path.join(root, "ignored");
+    await fs.mkdir(workspaceRoot);
+    await fs.writeFile(path.join(root, ".gitignore"), "ignored/\n");
+    await fs.writeFile(
+      path.join(workspaceRoot, "inside.ctrlyoke.yaml"),
+      "steps: []"
+    );
+    assert.deepStrictEqual(
+      (await findWorkflowFilesInWorkspace(workspaceRoot)).map(
+        (file) => file.relativePath
+      ),
+      ["inside.ctrlyoke.yaml"]
+    );
+  });
+
   test("falls back to the filesystem walk when Git cannot spawn", async () => {
     const workspaceRoot = await fs.mkdtemp(
       path.join(os.tmpdir(), "ctrlyoke-workflow-discovery-no-git-")

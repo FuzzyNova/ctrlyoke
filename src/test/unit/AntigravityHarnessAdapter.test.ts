@@ -78,9 +78,17 @@ suite("AntigravityHarnessAdapter", () => {
   let workspaceRoot: string;
   let originalHome: string | undefined;
   let originalUserProfile: string | undefined;
+  let originalStatuslineEnv: Record<string, string | undefined>;
   let extensionPath: string;
 
   setup(async () => {
+    originalStatuslineEnv = Object.fromEntries(
+      [
+        "CTRLYOKE_AGY_STATUSLINE_TOKEN",
+        "CTRLYOKE_AGY_STATUSLINE_DIR",
+        "CTRLYOKE_STATUSLINE_WORKSPACE_ROOT",
+      ].map((key) => [key, process.env[key]])
+    );
     tempHome = await fs.mkdtemp(path.join(os.tmpdir(), "agy-provider-home-"));
     workspaceRoot = await fs.mkdtemp(
       path.join(os.tmpdir(), "agy-provider-workspace-")
@@ -104,6 +112,10 @@ suite("AntigravityHarnessAdapter", () => {
   });
 
   teardown(async () => {
+    for (const [key, value] of Object.entries(originalStatuslineEnv)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
     HarnessSettingsJsonStore.resetAll();
     configService.setUserBackend(makeBackend({}));
     configService.setWorkspaceBackend(makeBackend({}));
@@ -520,6 +532,9 @@ suite("AntigravityHarnessAdapter", () => {
   });
 
   test("does not write settings or statusline env when tracking is disabled", async () => {
+    process.env.CTRLYOKE_AGY_STATUSLINE_TOKEN = "outer-token";
+    process.env.CTRLYOKE_AGY_STATUSLINE_DIR = "outer-directory";
+    process.env.CTRLYOKE_STATUSLINE_WORKSPACE_ROOT = "outer-workspace";
     const original = { theme: "dark" };
     await fs.mkdir(path.dirname(settingsPath()), { recursive: true });
     await fs.writeFile(settingsPath(), JSON.stringify(original));
@@ -551,6 +566,10 @@ suite("AntigravityHarnessAdapter", () => {
     );
     assert.strictEqual(
       provider.getInteractiveSpawnEnv().CTRLYOKE_AGY_STATUSLINE_DIR,
+      undefined
+    );
+    assert.strictEqual(
+      provider.getHeadlessSpawnEnv().CTRLYOKE_STATUSLINE_WORKSPACE_ROOT,
       undefined
     );
 

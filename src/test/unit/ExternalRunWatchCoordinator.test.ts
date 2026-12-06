@@ -158,6 +158,8 @@ class TestHost implements ExternalRunWatchHost {
   readonly fileWatcherFactory = new TestFileWatcherFactory();
   readonly instances: ExternalRunWatchInstance[] = [];
   readonly retired: string[] = [];
+  readonly rebound: Array<{ workflowKey: WorkflowKey; runRef: RunRef }> = [];
+  readonly refreshed: WorkflowKey[] = [];
   readonly outputHistoryManager: OutputHistoryManager;
   readonly runnerHostIdentity: RunnerHostIdentity;
   constructor(
@@ -175,7 +177,8 @@ class TestHost implements ExternalRunWatchHost {
   }
 
   findInstanceForWorkingFile(
-    workingFilePath: string
+    workingFilePath: string,
+    _includeRetired = false
   ): ExternalRunWatchInstance[] {
     return this.instances.filter(
       (instance) =>
@@ -190,6 +193,17 @@ class TestHost implements ExternalRunWatchHost {
       (instance) => instance.id === workflowId
     );
     if (index !== -1) this.instances.splice(index, 1);
+  }
+
+  async rebindExternalRunViewers(
+    workflowKey: WorkflowKey,
+    runRef: RunRef
+  ): Promise<void> {
+    this.rebound.push({ workflowKey, runRef });
+  }
+
+  async refreshExternalRunViews(workflowKey: WorkflowKey): Promise<void> {
+    this.refreshed.push(workflowKey);
   }
 
   saveState(): Promise<void> {
@@ -273,7 +287,8 @@ async function createLiveRun(
 function fakeInstance(
   id: string,
   workingFilePath: string,
-  executionState: string
+  executionState: string,
+  onStopFollowUpCapture: () => void = () => {}
 ): ExternalRunWatchInstance {
   return {
     id,
@@ -284,6 +299,7 @@ function fakeInstance(
         executionState,
       }) as WorkflowSummary,
     getQueueState: () => ({ status: executionState }) as QueueState,
+    stopFollowUpCaptureForExternalRun: async () => onStopFollowUpCapture(),
   };
 }
 
@@ -1270,7 +1286,7 @@ suite("ExternalRunWatchCoordinator ownership", () => {
     }
   });
 
-  test("preserves the active local execution and retires only a paused one", async () => {
+  test("preserves in-flight instances and retires paused and completed ones", async () => {
     const workspace = await fs.mkdtemp(
       path.join(os.tmpdir(), "ctrlyoke-coordinator-local-")
     );
@@ -1292,8 +1308,11 @@ suite("ExternalRunWatchCoordinator ownership", () => {
       assert.deepStrictEqual(host.retired, []);
 
       host.instances.length = 0;
+      let stoppedFollowUpCapture = false;
       host.instances.push(
-        fakeInstance("paused", run.filePath, EXECUTION_STATES.PAUSED)
+        fakeInstance("paused", run.filePath, EXECUTION_STATES.PAUSED, () => {
+          stoppedFollowUpCapture = true;
+        })
       );
       assert.strictEqual(
         await coordinator.startExternalRunWatchSessionIfExternal(
@@ -1303,7 +1322,43 @@ suite("ExternalRunWatchCoordinator ownership", () => {
         true
       );
       assert.deepStrictEqual(host.retired, ["paused"]);
+      assert.strictEqual(stoppedFollowUpCapture, true);
       assert.ok(coordinator.getEntry(run.workflowKey));
+      assert.deepStrictEqual(host.rebound, [
+        { workflowKey: run.workflowKey, runRef: run.runRef },
+      ]);
+
+      await coordinator.handleExternalRunFinished(
+        run.workflowKey,
+        run.filePath,
+        "lock-deleted"
+      );
+      assert.deepStrictEqual(host.refreshed, [run.workflowKey]);
+
+      const completedRun = await createLiveRun(
+        workspace,
+        RUNNER_IDS.CLI,
+        "takeover-completed"
+      );
+      host.instances.push(
+        fakeInstance(
+          "completed",
+          completedRun.filePath,
+          EXECUTION_STATES.COMPLETED
+        )
+      );
+      assert.strictEqual(
+        await coordinator.startExternalRunWatchSessionIfExternal(
+          completedRun.filePath,
+          workspace
+        ),
+        true
+      );
+      assert.ok(host.retired.some((id) => id === "completed"));
+      assert.strictEqual(
+        host.rebound.at(-1)?.workflowKey,
+        completedRun.workflowKey
+      );
     } finally {
       ExternalRunWatchSession.prototype.start = originalStart;
       await fs.rm(workspace, { recursive: true, force: true });
