@@ -829,10 +829,9 @@ class SchemaRenderer {
     const lines = ["Accepted forms:", ""];
     const flatten = (alt) => {
       const resolved = this.sectionTarget(alt) ? alt : this.deref(alt);
-      const nested =
-        alt.$ref?.endsWith("#/$defs/worktreeConfigForm")
-          ? alternativesOf(resolved)
-          : null;
+      const nested = alt.$ref?.endsWith("#/$defs/worktreeConfigForm")
+        ? alternativesOf(resolved)
+        : null;
       return nested ? nested.flatMap(flatten) : [alt];
     };
     for (const alt of alternatives.flatMap(flatten)) {

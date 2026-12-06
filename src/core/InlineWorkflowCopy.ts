@@ -189,8 +189,7 @@ async function finishCopy(
   const source = withResolvedWorktreeReference(
     selected.root as { worktree?: WorktreeConfig },
     selected.root[PROMPT_PROPERTIES.WORKTREE_PRESETS] as
-      | WorktreePresets
-      | undefined
+      WorktreePresets | undefined
   ) as Record<string, unknown>;
   const authored = copyAuthoredInlineDefinition(
     buildAuthoredWorkflow(source, selected.name)

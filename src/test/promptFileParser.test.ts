@@ -2378,8 +2378,7 @@ suite("PromptFileParser Tests", () => {
       },
     ]) {
       await assert.rejects(
-        () =>
-          parser.validateAndNormalize(document, "root-step.ctrlyoke.yaml"),
+        () => parser.validateAndNormalize(document, "root-step.ctrlyoke.yaml"),
         /Validation failed/
       );
     }
