@@ -84,7 +84,9 @@ export async function findWorkflowFilesInWorkspace(
   const dependencies = { ...DEFAULT_DEPENDENCIES, ...options.dependencies };
   const entries: Array<{ relativePath: string; gitIgnored?: boolean }> = [];
 
-  if (!(await workspaceGitRoot(root))) {
+  // Non-repository folders, and folders Git ignores inside an outer repo, are
+  // walked on disk instead of listed through Git.
+  const scanWithoutGit = async (): Promise<void> => {
     for await (const files of iterateSearchFiles(
       root,
       [""],
@@ -93,10 +95,15 @@ export async function findWorkflowFilesInWorkspace(
     )) {
       for (const file of files) {
         const relativePath = toPortablePath(file);
-        if (getCtrlYokeFileKind(path.basename(relativePath)) !== null)
+        if (getCtrlYokeFileKind(path.basename(relativePath)) !== null) {
           entries.push({ relativePath });
+        }
       }
     }
+  };
+
+  if (!(await workspaceGitRoot(root))) {
+    await scanWithoutGit();
   } else {
     try {
       for await (const chunk of dependencies.getGitFilesIncludingNestedRepos(
@@ -137,19 +144,7 @@ export async function findWorkflowFilesInWorkspace(
       }
     } catch (error) {
       if (!isGitUnavailableError(error)) throw error;
-      for await (const files of iterateSearchFiles(
-        root,
-        [""],
-        IGNORED_WORKFLOW_SCAN_DIRS,
-        false
-      )) {
-        for (const file of files) {
-          const relativePath = toPortablePath(file);
-          if (getCtrlYokeFileKind(path.basename(relativePath)) !== null) {
-            entries.push({ relativePath });
-          }
-        }
-      }
+      await scanWithoutGit();
     }
   }
 

@@ -555,17 +555,22 @@ describe("DryRunModal", () => {
         type,
         ...(subWorkflow ? { subWorkflow } : {}),
       } as WorkflowExecutionPreview["steps"][number];
-      openPreview({ kind: "step", stepIndex: 0 }, {
-        ...preview,
-        steps: [step],
-      });
+      openPreview(
+        { kind: "step", stepIndex: 0 },
+        {
+          ...preview,
+          steps: [step],
+        }
+      );
       const { unmount } = render(
         <DryRunModal scope={{ kind: "step", stepIndex: 0 }} />
       );
 
       expect(screen.queryByText("Harness", { selector: "dt" })).toBeNull();
       expect(screen.queryByText("Model", { selector: "dt" })).toBeNull();
-      expect(screen.queryByText("Permission mode", { selector: "dt" })).toBeNull();
+      expect(
+        screen.queryByText("Permission mode", { selector: "dt" })
+      ).toBeNull();
       expect(screen.queryByTitle("Claude Code")).toBeNull();
       unmount();
     }

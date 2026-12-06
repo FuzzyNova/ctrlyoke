@@ -292,7 +292,9 @@ suite("TemplateManager variable metadata", () => {
         multiline: true,
         required: true,
       });
-      assert.deepStrictEqual(meta.variables.optionalEmpty, { allowEmpty: true });
+      assert.deepStrictEqual(meta.variables.optionalEmpty, {
+        allowEmpty: true,
+      });
     });
 
     test("returns empty variables when _templateMeta is absent or malformed", () => {

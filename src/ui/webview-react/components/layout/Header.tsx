@@ -84,7 +84,12 @@ export const Header: React.FC = () => {
     : HEADER_BUTTON_SIZES.default;
   const workspaceViewerOpen = useWorkspaceViewerStore((s) => s.isOpen);
   const toggleWorkspaceViewer = useWorkspaceViewerStore((s) => s.toggle);
-  const { fileName, executionState } = useWorkflowStore(useShallow((state) => ({ fileName: state.fileName, executionState: state.executionState })));
+  const { fileName, executionState } = useWorkflowStore(
+    useShallow((state) => ({
+      fileName: state.fileName,
+      executionState: state.executionState,
+    }))
+  );
   const {
     displayedViewAddress,
     pendingRewind,

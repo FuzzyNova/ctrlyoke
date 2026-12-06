@@ -3,7 +3,7 @@
 - **Found:** 2026-11-19 by the 0.8.0 release `npm run test:harness` run
 - **Area:** `src/core/harness/antigravity/AntigravityToolPermissionMapper.ts`
 - **Severity:** medium
-- **Blocked:** upstream (antigravity-cli): agy's Auto-mode terminal sandbox refuses workspace writes on Windows, and no supported per-run setting lifts it. Re-check on each new agy release (last tested here: 1.5.14; installed 1.5.25 and `testedWith` 1.5.16 are unchecked). The ctrlyoke-side work is split into `dev/bugs/backlog/harness-live-case-cannot-be-marked-expected-failure.md`.
+- **Blocked:** upstream (antigravity-cli): agy's Auto-mode terminal sandbox refuses workspace writes on Windows, and no supported per-run setting lifts it. Re-check on each new agy release (last tested here: 1.5.14; installed 1.5.25 and `testedWith` 1.5.16 are unchecked). The Windows expected-failure mark for its live case landed via `dev/bugs/implemented/harness-live-case-cannot-be-marked-expected-failure.md`.
 
 This is the open watch item for the same limitation closed as
 `dev/bugs/rejected/antigravity-auto-approved-command-cannot-write-workspace.md` (agy 1.5.9/1.5.11
@@ -47,8 +47,8 @@ public tracker is known; report it through agy's `/feedback` or Google's channel
 failure on Windows so the release `test:harness` run stops failing on it, and lift that mark (and
 close this bug) once an agy release writes the workspace again.
 
-The expected-failure mark was never made because the harness suite has no mechanism for it. On
-2026-12-05 that work was split into
-`dev/bugs/backlog/harness-live-case-cannot-be-marked-expected-failure.md`, and this doc was marked
-**Blocked** so the bug-drain loop leaves it alone. Close this bug, and lift the mark, when an agy
-release writes the workspace again.
+The expected-failure mark landed on 2026-12-06 (`dev/bugs/implemented/harness-live-case-cannot-be-marked-expected-failure.md`):
+`ANTIGRAVITY_AUTO_WRITE_KNOWN_BROKEN` in `src/test/harness/inline-config.harness.test.ts` makes that
+case assert the upstream failure shape (command runs, marker absent) on `win32` only. This doc stays
+**Blocked** so the bug-drain loop leaves it alone. Close this bug, and remove that `knownBroken`
+mark, when an agy release writes the workspace again.

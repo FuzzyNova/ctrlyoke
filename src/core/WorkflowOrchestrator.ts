@@ -1200,7 +1200,11 @@ export class WorkflowOrchestrator
       findInstanceForWorkingFile: (workingFilePath, includeRetired) =>
         this.findInstancesForExternalRunWatch(workingFilePath, includeRetired),
       retireWorkflow: (workflowId) => this.retireWorkflow(workflowId),
-      rebindExternalRunViewers: async (workflowKey, runRef, workingFilePath) => {
+      rebindExternalRunViewers: async (
+        workflowKey,
+        runRef,
+        workingFilePath
+      ) => {
         const localInstanceIds = new Set(
           this.findInstancesForExternalRunWatch(workingFilePath, true).map(
             (instance) => instance.id
@@ -1219,7 +1223,10 @@ export class WorkflowOrchestrator
         };
         for (const [clientId, address] of this.viewAddressRegistry) {
           const viewedId = this.getViewedWorkflowId(clientId);
-          if (!addressMatches(address) && !localInstanceIds.has(viewedId ?? "")) {
+          if (
+            !addressMatches(address) &&
+            !localInstanceIds.has(viewedId ?? "")
+          ) {
             continue;
           }
           const send = this.viewMessageSinks.get(clientId);

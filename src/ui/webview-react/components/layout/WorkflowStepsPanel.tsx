@@ -862,7 +862,22 @@ const WorkflowStepsPanelInner: React.FC<{
     finalStepPhase,
     liveContextWindow,
     liveFinalStepContextWindow,
-  } = useWorkflowStore(useShallow((state) => ({ steps: state.steps, parallelGroups: state.parallelGroups, currentStep: state.currentStep, activeStepIndices: state.activeStepIndices, executionState: state.executionState, retryStates: state.retryStates, finalStep: state.finalStep, finalStepStatus: state.finalStepStatus, finalStepLoopCount: state.finalStepLoopCount, finalStepPhase: state.finalStepPhase, liveContextWindow: state.liveContextWindow, liveFinalStepContextWindow: state.liveFinalStepContextWindow })));
+  } = useWorkflowStore(
+    useShallow((state) => ({
+      steps: state.steps,
+      parallelGroups: state.parallelGroups,
+      currentStep: state.currentStep,
+      activeStepIndices: state.activeStepIndices,
+      executionState: state.executionState,
+      retryStates: state.retryStates,
+      finalStep: state.finalStep,
+      finalStepStatus: state.finalStepStatus,
+      finalStepLoopCount: state.finalStepLoopCount,
+      finalStepPhase: state.finalStepPhase,
+      liveContextWindow: state.liveContextWindow,
+      liveFinalStepContextWindow: state.liveFinalStepContextWindow,
+    }))
+  );
   const {
     stepsCollapsed,
     togglePromptsCollapse,

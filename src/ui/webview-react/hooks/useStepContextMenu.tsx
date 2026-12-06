@@ -479,7 +479,8 @@ export function useStepContextMenu({
       });
       const workflowState = useWorkflowStore.getState();
       const outputEntries = isViewingHistory
-        ? (workflowState.historyOutputs?.orderedEntries ?? EMPTY_ORDERED_ENTRIES)
+        ? (workflowState.historyOutputs?.orderedEntries ??
+          EMPTY_ORDERED_ENTRIES)
         : workflowState.liveOrderedEntries;
       const presentOutputTargetKeys = getPresentOutputTargetKeys(outputEntries);
       const allPresentTargetKeys = presentOutputTargetKeys.includes(targetKey)

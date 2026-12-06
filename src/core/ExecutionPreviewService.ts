@@ -628,9 +628,7 @@ export class ExecutionPreviewService {
       harnessIds: [
         ...new Set(
           steps
-            .filter(
-              (step) => previewStepRunsHarness(step)
-            )
+            .filter((step) => previewStepRunsHarness(step))
             .map((step) => step.resolvedProperties.harnessId)
         ),
       ],

@@ -278,7 +278,10 @@ suite("CliPromptPreparer", () => {
     const preparer = new CliPromptPreparer({
       shouldOmitPreviouslyAttachedAgentsAndSkillsOnResume: () => false,
       buildPromptSections: async () =>
-        createSections({ excerptContent: excerpt, userPromptText: "Do the work." }),
+        createSections({
+          excerptContent: excerpt,
+          userPromptText: "Do the work.",
+        }),
       extractLeadingSlashCommand: () => null,
       isSimplePrompt: () => false,
       buildPriorContextXmlFromItems: () => "",
@@ -292,7 +295,8 @@ suite("CliPromptPreparer", () => {
     });
     try {
       const plan = await preparer.planPrompt(
-        { prompt: "Do the work." }, undefined,
+        { prompt: "Do the work." },
+        undefined,
         { executionMode: EXECUTION_MODES.HEADLESS } as ResolvedProperties,
         undefined
       );
@@ -310,7 +314,8 @@ suite("CliPromptPreparer", () => {
     const excerpt = "d".repeat(390_000);
     const preparer = new CliPromptPreparer({
       shouldOmitPreviouslyAttachedAgentsAndSkillsOnResume: () => false,
-      buildPromptSections: async () => createSections({ excerptContent: excerpt }),
+      buildPromptSections: async () =>
+        createSections({ excerptContent: excerpt }),
       extractLeadingSlashCommand: () => null,
       isSimplePrompt: () => false,
       buildPriorContextXmlFromItems: () => "",
@@ -323,7 +328,8 @@ suite("CliPromptPreparer", () => {
     });
     try {
       const plan = await preparer.planPrompt(
-        { prompt: "Do the work." }, undefined,
+        { prompt: "Do the work." },
+        undefined,
         { executionMode: EXECUTION_MODES.HEADLESS } as ResolvedProperties,
         undefined
       );

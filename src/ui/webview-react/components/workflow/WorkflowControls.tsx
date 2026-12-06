@@ -65,7 +65,9 @@ export const WorkflowControls: React.FC<WorkflowControlsProps> = ({
   const btnSizes = isMobile
     ? HEADER_BUTTON_SIZES.touch
     : HEADER_BUTTON_SIZES.default;
-  const { fileName } = useWorkflowStore(useShallow((state) => ({ fileName: state.fileName })));
+  const { fileName } = useWorkflowStore(
+    useShallow((state) => ({ fileName: state.fileName }))
+  );
   const workflowName = useWorkflowStore((state) => state.workflowName);
   const { displayedViewAddress } = useUiStore();
   const openDuplicateWorkflowDialog = useUiStore(

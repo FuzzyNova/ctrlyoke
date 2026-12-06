@@ -21,12 +21,14 @@ import { isWorkflowRunning } from "@utils/status";
  */
 export function useContextPct() {
   const { steps, currentStep, executionState, liveContextWindow } =
-    useWorkflowStore(useShallow((state) => ({
-      steps: state.steps,
-      currentStep: state.currentStep,
-      executionState: state.executionState,
-      liveContextWindow: state.liveContextWindow,
-    })));
+    useWorkflowStore(
+      useShallow((state) => ({
+        steps: state.steps,
+        currentStep: state.currentStep,
+        executionState: state.executionState,
+        liveContextWindow: state.liveContextWindow,
+      }))
+    );
   const { isViewingHistory } = useUiStore();
 
   return function getContextPct(index: number): number | undefined {

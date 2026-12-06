@@ -1622,9 +1622,7 @@ function StepDetail({
       };
     }
     const permissionBadge = previewStepRunsHarness(step)
-      ? getPermissionModeBadge(
-      step.resolvedProperties.permissions.mode ?? ""
-        )
+      ? getPermissionModeBadge(step.resolvedProperties.permissions.mode ?? "")
       : undefined;
     if (permissionBadge) {
       overrides[DRY_RUN_TABS.COMMAND] = permissionBadge;

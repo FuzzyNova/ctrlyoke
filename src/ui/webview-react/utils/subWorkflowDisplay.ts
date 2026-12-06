@@ -114,11 +114,9 @@ export function getSubWorkflowMergeWarning(
 export function getInlinePromptStep(
   step: SubWorkflowStep
 ): PromptStep | undefined {
-  return (
-    typeof step.workflow !== "string" &&
+  return typeof step.workflow !== "string" &&
     isSingleStepInlineDefinition(step.workflow) &&
     isPromptStep(step.workflow)
-  )
     ? step.workflow
     : undefined;
 }

@@ -242,11 +242,11 @@ export const TemplateVariableField: React.FC<TemplateVariableFieldProps> = ({
       placeholder={
         isDirectory
           ? "path/to/dir"
-            : isFile
-              ? "path/to/spec.md"
-              : variable.allowEmpty
-                ? "(none)"
-                : `Enter ${variable.name}`
+          : isFile
+            ? "path/to/spec.md"
+            : variable.allowEmpty
+              ? "(none)"
+              : `Enter ${variable.name}`
       }
       className={`${inputClass}${isPicker ? " flex-1" : ""}`}
     />

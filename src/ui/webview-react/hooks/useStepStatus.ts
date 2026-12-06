@@ -20,7 +20,14 @@ import { getProtectedTerminalFailure } from "@root/utils/StepStatusDerivation";
  */
 export function useStepStatus() {
   const { currentStep, executionState, steps, activeStepIndices } =
-    useWorkflowStore(useShallow((state) => ({ currentStep: state.currentStep, executionState: state.executionState, steps: state.steps, activeStepIndices: state.activeStepIndices })));
+    useWorkflowStore(
+      useShallow((state) => ({
+        currentStep: state.currentStep,
+        executionState: state.executionState,
+        steps: state.steps,
+        activeStepIndices: state.activeStepIndices,
+      }))
+    );
   const parallelGroups = useWorkflowStore((state) => state.parallelGroups);
   const finalStepPhase = useWorkflowStore((state) => state.finalStepPhase);
   // While the final step runs, `currentStep` points one past the last queue

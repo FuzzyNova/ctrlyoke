@@ -93,10 +93,12 @@ export function useFinalStepContextMenu({
     (x: number, y: number) => {
       const workflowState = useWorkflowStore.getState();
       const outputEntries = isViewingHistory
-        ? (workflowState.historyOutputs?.orderedEntries ?? EMPTY_ORDERED_ENTRIES)
+        ? (workflowState.historyOutputs?.orderedEntries ??
+          EMPTY_ORDERED_ENTRIES)
         : workflowState.liveOrderedEntries;
       const presentOutputTargetKeys = getPresentOutputTargetKeys(outputEntries);
-      const presentFinalStepTargetKeys = getPresentFinalStepTargetKeys(outputEntries);
+      const presentFinalStepTargetKeys =
+        getPresentFinalStepTargetKeys(outputEntries);
       const hasFinalStep = !!finalStep;
       const isRunningFinalStep =
         status === STEP_STATUS.RUNNING &&

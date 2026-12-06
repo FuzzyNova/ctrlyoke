@@ -129,9 +129,10 @@ suite("WorkflowInstance session activity forwarding", () => {
       };
       (instance as any).sessionActivityRecorder.port.isRunLockedByAnotherHost =
         async () => true;
-      (instance.outputHistoryManager as any).recordFollowUpResponse = async () => {
-        persisted = true;
-      };
+      (instance.outputHistoryManager as any).recordFollowUpResponse =
+        async () => {
+          persisted = true;
+        };
       await (instance as any).handleSessionActivityResumed([
         {
           type: CLI_EVENT_TYPES.TEXT,

@@ -22,7 +22,17 @@ export const StepCounter: React.FC<StepCounterProps> = ({
   className = "",
   narrow = false,
 }) => {
-  const { steps: prompts, totalSteps, executionState } = useWorkflowStore(useShallow((state) => ({ steps: state.steps, totalSteps: state.totalSteps, executionState: state.executionState })));
+  const {
+    steps: prompts,
+    totalSteps,
+    executionState,
+  } = useWorkflowStore(
+    useShallow((state) => ({
+      steps: state.steps,
+      totalSteps: state.totalSteps,
+      executionState: state.executionState,
+    }))
+  );
   const getStepStatus = useStepStatus();
   const selectedCount = useMultiSelectionCount();
 

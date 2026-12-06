@@ -287,7 +287,19 @@ export const StepEditor: React.FC<StepEditorProps> = ({
     finalStep,
     schemaWarnings,
     parallelGroups,
-  } = useWorkflowStore(useShallow((state) => ({ steps: state.steps, fileName: state.fileName, workflowName: state.workflowName, executionState: state.executionState, currentStep: state.currentStep, finalStepStatus: state.finalStepStatus, finalStep: state.finalStep, schemaWarnings: state.schemaWarnings, parallelGroups: state.parallelGroups })));
+  } = useWorkflowStore(
+    useShallow((state) => ({
+      steps: state.steps,
+      fileName: state.fileName,
+      workflowName: state.workflowName,
+      executionState: state.executionState,
+      currentStep: state.currentStep,
+      finalStepStatus: state.finalStepStatus,
+      finalStep: state.finalStep,
+      schemaWarnings: state.schemaWarnings,
+      parallelGroups: state.parallelGroups,
+    }))
+  );
   const {
     promptPropertiesDrawerOpen,
     togglePromptPropertiesDrawer,

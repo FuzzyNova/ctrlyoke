@@ -281,7 +281,9 @@ describe("WorkflowStepsPanel lane rows", () => {
     render(<WorkflowStepsPanel />);
 
     const script = within(row(0));
-    expect(script.queryByText(getHarnessDisplayName(WORKFLOW_HARNESS))).toBeNull();
+    expect(
+      script.queryByText(getHarnessDisplayName(WORKFLOW_HARNESS))
+    ).toBeNull();
     expect(script.queryByText("workflow-model")).toBeNull();
   });
 

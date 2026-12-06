@@ -40,7 +40,17 @@ export function useStepListContextMenus() {
     finalStep,
     finalStepStatus,
     finalStepPhase,
-  } = useWorkflowStore(useShallow((state) => ({ steps: state.steps, parallelGroups: state.parallelGroups, currentStep: state.currentStep, executionState: state.executionState, finalStep: state.finalStep, finalStepStatus: state.finalStepStatus, finalStepPhase: state.finalStepPhase })));
+  } = useWorkflowStore(
+    useShallow((state) => ({
+      steps: state.steps,
+      parallelGroups: state.parallelGroups,
+      currentStep: state.currentStep,
+      executionState: state.executionState,
+      finalStep: state.finalStep,
+      finalStepStatus: state.finalStepStatus,
+      finalStepPhase: state.finalStepPhase,
+    }))
+  );
   const { pendingRewind, setFinalStepFooterExpanded } = useUiStore();
   const { selectFinalStep, selectPrompt } = useEditorStore();
   const { globalSettings } = useSettingsStore();

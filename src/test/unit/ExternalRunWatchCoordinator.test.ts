@@ -195,7 +195,10 @@ class TestHost implements ExternalRunWatchHost {
     if (index !== -1) this.instances.splice(index, 1);
   }
 
-  async rebindExternalRunViewers(workflowKey: WorkflowKey, runRef: RunRef): Promise<void> {
+  async rebindExternalRunViewers(
+    workflowKey: WorkflowKey,
+    runRef: RunRef
+  ): Promise<void> {
     this.rebound.push({ workflowKey, runRef });
   }
 

@@ -34,7 +34,9 @@ export function useStepColorInput(): StepColorInputState {
     bulkPatch,
     clearBulkPatchField,
   } = useEditorStore();
-  const { steps } = useWorkflowStore(useShallow((state) => ({ steps: state.steps })));
+  const { steps } = useWorkflowStore(
+    useShallow((state) => ({ steps: state.steps }))
+  );
   const { globalSettings, getEffectiveHarness } = useSettingsStore();
   const inheritedColor = getInheritedStepColor(
     // Only a prompt step runs on the workflow's harness; a script runs none
