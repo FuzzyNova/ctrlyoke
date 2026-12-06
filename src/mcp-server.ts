@@ -1,6 +1,3 @@
-import { worktreeCollisionIssueAmong } from "./core/ParallelGroupPreflight";
-import { classifySubWorkflowWorktree } from "./utils/WorktreeConfigShape";
-import { normalizeNamedWorktreeBranch } from "./utils/BranchName";
 /**
  * ctrlyoke MCP Server
  *
@@ -19,6 +16,9 @@ import { normalizeNamedWorktreeBranch } from "./utils/BranchName";
  *   CTRLYOKE_PARTICIPANT_LABEL - self-chosen label for external participants
  */
 
+import { worktreeCollisionIssueAmong } from "./core/ParallelGroupPreflight";
+import { classifySubWorkflowWorktree } from "./utils/WorktreeConfigShape";
+import { normalizeNamedWorktreeBranch } from "./utils/BranchName";
 import { isChildRunAddress } from "./types/SubWorkflowTypes";
 import { ensureMinFsThreadpoolSize } from "./utils/ThreadPoolBootstrap";
 import { toError } from "./utils/ErrorUtils";
@@ -2187,9 +2187,10 @@ export class CtrlYokeMCPServer {
           : materializeAppendStep(attachedRun, item)
     );
     const branchOf = (step: WorkflowStep): string | undefined => {
-      if (!agentLaneParts(step)) return undefined;
-      const lane = agentLaneParts(step)!;
-      return classifySubWorkflowWorktree(lane.worktree).namedBranch;
+      const lane = agentLaneParts(step);
+      return lane
+        ? classifySubWorkflowWorktree(lane.worktree).namedBranch
+        : undefined;
     };
     const ownWorktree = attachedRun._runtime?.worktree;
     const ownBranch =

@@ -9,8 +9,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- MCP lanes can use named worktree presets sequentially; status reports each preset’s mode and named branch, and conflicting parallel lanes are refused.
-
 - Secondary buttons show the theme's button border, so they read as buttons in themes with a transparent secondary background, such as Default Dark Modern.
 - Dashboard dropdowns unroll from their button when they open and roll back when they close (instantly when the system asks for reduced motion).
 - Template variables can opt in to preserving an explicitly cleared value with `allowEmpty: true`, so Spec-Driven Loop can create lanes with no setup command.
@@ -23,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- A workflow's `worktreePresets` can hold named worktrees as well as managed ones. MCP lanes can use a named preset for sequential work in one long-lived branch, which ctrlyoke never merges; `workflow_status` reports each preset's `mode` and named `branch`, and `append_step` refuses two named lanes on one branch in a parallel group, or a lane on the run's own named branch.
 - Settings can store a condition preset library and select presets to seed new runs and drafts. **Settings > Workflow Defaults > Validation** has a **Condition Presets** card to add, edit, rename and delete library presets, duplicate the built-in `committed`, and check the presets new workflows start with; a checked name that no longer exists is flagged and can be removed.
 - Workflow Properties has a **Condition presets** section (on the Validation page) to add, edit, rename and remove the workflow's presets, and to copy built-in and library presets in or out with a checkbox on each row; a differing copy can be reset to its source, and workflow-only presets can be saved to the User or Workspace library; **Edit preset** on a reference opens its row there. Resetting to defaults restores seeded presets while preserving referenced workflow presets.
 - The script step editor's Source select and the workflow and step properties editors' Pre-Condition and End Condition selects list the workflow's condition presets that fit the field. Choosing one writes a `{ use: name }` reference and shows the preset read-only with its params and, for an end condition, retry overrides; **Customize** turns it into a custom condition, and a missing or non-fitting preset shows a warning. A multi-step selection can be given a preset too.
