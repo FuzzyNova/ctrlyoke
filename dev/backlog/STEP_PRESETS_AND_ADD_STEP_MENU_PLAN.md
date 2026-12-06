@@ -1,0 +1,597 @@
+# Step presets and the Add step menu
+
+**Status:** not started (planned 2026-12-06). Follows
+`dev/implemented/CONDITION_PRESETS_UX_PLAN.md` and builds on the shared catalog
+pieces that `dev/backlog/WORKTREE_PRESETS_UX_PLAN.md` extracts. Two connected
+features:
+
+- **Step presets.** Saved steps of any type ("Fix tests", "Lint and commit",
+  "Merge branch X and fix conflicts") that an author can drop into a queue in
+  one or two taps, and that an orchestrator agent can queue through
+  `append_step`.
+- **An Add step menu** in the steps panel header. It is the entry point for
+  presets, and also the missing obvious way to add a step without running it.
+
+## Problem
+
+- **Adding a step without running it is hard to discover.** The only way is to
+  write the step in `StepEditor` and press **Queue** (the `+` button in
+  `EditorFooter`). **Send** runs the step at once, and it is the button a new
+  user reaches for. The empty steps panel offers only **Create from Template**,
+  a pointer to the `ctrlyoke-tech-support` agent and the docs link. Nothing
+  says how to add a single step.
+- **There is no way to reuse a single step.** Favorite workflows come close: a
+  sub-workflow step can **Copy from existing…** a favorite lineage into an
+  inline definition. That gives you a whole child workflow, though, with its own
+  run, output nesting and settings. Most of the time the author wants one prompt
+  step in the current queue.
+- **Agents can queue only what the author spelled out.** `append_step` accepts
+  a prompt the agent writes, or a script step from an `any` condition preset.
+  An author can't say "here are the five steps I trust you to queue, use them
+  by name".
+- **The header's step counter takes the space** where an Add control belongs,
+  and it has room for just one number.
+
+## Today's state (verified 2026-12-06)
+
+- **Steps panel header** (`WorkflowStepsPanel.tsx`, around line 1780): a 30 px
+  row that collapses the panel when clicked (not in mobile mode, where
+  `onRequestClose` makes the panel a full-screen overlay). It shows the chevron,
+  the `list-ordered` icon, "STEPS", a spacer, `StepCounter` (`narrow` from
+  `isHeaderNarrow`) and, on mobile, `ExitButton`. Any control added here must
+  stop click propagation or it will collapse the panel.
+- **`StepCounter`** (`components/steps/StepCounter.tsx`) already counts every
+  `STEP_STATUS` per step, but it shows only "N selected", "Completed N of M"
+  (or `N/M`) or "N steps". The other counts appear only in its tooltip.
+- **Empty state:** the same file, `steps.length === 0`. Create from Template is
+  hidden for an inline projection.
+- **Background context menu:** `usePasteToEndContextMenu` (right-click or long
+  press on blank list space) has one item, Paste Step, which inserts at the end
+  through `MESSAGE_TYPES.INSERT_WORKFLOW_STEP` (`afterIndex`, `step`).
+  `useStepContextMenu` has Paste Step (after the step), Copy items, Reply,
+  Move, grouping and Delete. Neither can create a step.
+- **The draft:** `editorStore.selectionTarget` is `NEW_PROMPT` (the draft), a
+  `QUEUE` index, or `FINAL_STEP`. `executePrompt` in `StepEditor` posts
+  `EXECUTE_PROMPT` with an `ACTION_TYPES` action (`queue` appends without
+  running). It returns early on empty text.
+- **Empty steps:** the schema already accepts an empty `prompt` and an empty
+  `script` (neither has `minLength`). Only the loader rejects them
+  (`PromptFileParser`, "Empty prompt text" and "Empty script command", around
+  line 2417). `RunContinuationService` also refuses to save an edit that empties
+  a prompt ("A prompt step must keep a non-empty prompt"). An inline workflow
+  with no steps already loads, with a warning ("the inline workflow has no
+  steps yet, so this workflow cannot run until one is added", around line
+  2504). That is the model for decision 7.
+- **Step types:** `StepTypePicker` lists prompt, script and workflow
+  (`STEP_TYPES`) through a `DropdownPortal` + `CustomSelect` sharing
+  `footerOpenPicker`. Switching type goes through `resetStepKindFields(kind)` in
+  `editorStore.ts`. That resets the kind fields but keeps `promptText`.
+- **Menus with drill-down:** `ContextMenu` already supports `submenu` entries.
+  It drills in place (a stack of open submenus, re-measured and clamped to the
+  viewport on every drill), so it works on a phone without fly-outs.
+  `CustomSelect` has no group headers.
+- **Script steps from presets already exist.** A script step may be
+  `{ type: script, use: <any condition preset>, params? }`, and `append_step`
+  queues one (`MCP_APPEND_QUEUE_ITEM_FLAT_SCHEMA` in
+  `src/utils/McpToolDefinitions.ts`). A script step preset therefore sits on
+  top of that mechanism rather than replacing it.
+- **MCP lanes:** a prompt item's `worktree: { use }` wraps it as an inline
+  single-step workflow (`wrapPromptStepAsLane`). Agents can't append a
+  `type: workflow` step any other way.
+- **Template placeholders:** `TemplateManager.extractVariables` and
+  `replaceVariables` handle `{name}`, `{file:name}` and `{text:name}`.
+  `replaceVariables` replaces only the names it is given values for, and quotes
+  a value that follows `@`. Field metadata is `$defs/templateVariableMetadata`
+  (text, file, directory, select, multiline, default, description).
+- **Favorites** are lineages (`isFavorite` on the workflow list payload). A
+  favorite may be a draft with no file. `INLINE_COPY_REQUEST_SOURCE_KINDS.LINEAGE`
+  copies a lineage into an inline definition (`InlineCopyService`).
+- **Shared preset pieces:** the conditions work built `PresetRowControls`,
+  `ConditionSourceSelect`, `PresetReferenceSummary`, the per-scope settings
+  writes (`conditionPresetsByScope`) and "Save to library" with a User/Workspace
+  choice. The worktree plan (stage 3) extracts `PresetCatalogEditor` and
+  generalizes the row, usage and settings-default helpers.
+- **Schema versions:** `main` is at workflow v2 and settings v3, and neither has
+  been released (v0.10.0 shipped workflow v1 and settings v2). Per "Changing the
+  schemas" in `CONTRIBUTING.md`, changes here are made in place in v2/v3. They
+  are all additive (widening), so they need no bump and no new migration.
+
+## Decisions
+
+1. **A step preset is a whole step, copied in when it's used.** Inserting a
+   preset (from the menu or from MCP) writes an ordinary step into the queue.
+   The step doesn't refer back to the preset, and editing the preset later
+   doesn't change steps already added.
+
+   This deliberately differs from conditions, where a step holds a
+   `{ use }` reference:
+   - A gate is reused across many steps of one workflow, and fixing it once
+     should fix all of them. A preset step is usually a one-off ("now fix the
+     tests"), and the author often tweaks it after adding it.
+   - A reference would put a resolution step in front of every reader of a
+     step's prompt (expansion, token counts, history labels, dry run, reply to
+     step, MCP status, CLI JSON). Script references already took most of a
+     stage to thread through; prompt text has many more readers.
+   - A workflow file stays self-contained, and every existing tool understands
+     it, without a preset resolver.
+
+   Authors who do want one gate shared across steps keep using condition
+   presets. A step preset can carry those (decision 6).
+
+2. **Presets cover all three step types.** A preset has a `step` of type
+   prompt, script or workflow, plus preset metadata:
+
+   ```yaml
+   fix-tests:
+     description: Run the test suite and fix every failure
+     step:
+       name: Fix tests
+       prompt: Run the project's tests, fix every failure, and commit the fix.
+   merge-branch:
+     description: Merge a branch in and resolve conflicts
+     params:
+       branch: { description: Branch to merge, default: main }
+     step:
+       name: Merge {branch}
+       prompt: Merge {branch} into the current branch and resolve every conflict...
+   ```
+
+   - `step` is a queue step as the schema already defines it
+     (`$defs/workflowStep`), so a preset can set anything a step can:
+     harness, model, agent, skills, conditions, color, `enabled`.
+   - `description` is shown in the menu and in `workflow_status`.
+   - `params` declares placeholders (see decision 3).
+   - `mcp: false` hides the preset from agents (decision 9). The default is
+     `true`.
+
+   Keeping the step under `step` instead of flattening it means the step
+   definition is used unchanged, and preset metadata can never collide with a
+   step field (`name` is both a step field and an obvious preset field).
+
+3. **Params are declared placeholders, filled in when the preset is
+   inserted.**
+   - A param is written `{name}` in the step's text fields, using the template
+     placeholder syntax and `TemplateManager.replaceVariables` (including its
+     quoting after `@`). Its metadata is a subset of
+     `$defs/templateVariableMetadata`: `type` text, file, directory or select,
+     plus `description`, `default`, `options` and `multiline`.
+   - **Only declared names are substituted.** Templates extract every `{word}`,
+     but a prompt can legitimately contain `{foo}` in code, so an undeclared
+     placeholder stays as written.
+   - **Prompt presets:** values are substituted into the prompt text and the
+     step `name`.
+   - **Script presets:** values never go into the script text. They become
+     `env` entries, as condition preset `params` do, so a value can't inject
+     shell syntax. From MCP they are also listed in `mcpLiteralEnvKeys`, so
+     they skip `{{var}}` substitution.
+   - **Workflow presets** have no params in this plan.
+   - `{{var}}` workflow variables are untouched by insertion. They are
+     substituted at run time like any authored step's.
+   - A param with no `default` is required. Insertion with a missing required
+     value is rejected, from the UI (the form won't submit) and from MCP (an
+     error listing the params).
+
+4. **Presets live in three places.** Each preset is identified by its name
+   (`^[A-Za-z][A-Za-z0-9_-]*$`, the condition preset pattern).
+   - **Built-ins**, defined once in code (`src/types/BuiltInStepPresets.ts`)
+     and read-only. They start with `fix-tests`, `lint-and-commit` and
+     `merge-branch` (param `branch`). Each has generic text that names no
+     project command; the prompts say "the project's tests" and "the project's
+     linter", as the built-in `committed` retry prompt does. Their names are
+     reserved in the library.
+   - **The settings library** (`stepPresets`), at user or workspace scope. It
+     is edited per scope, like `conditionPresets`.
+   - **The workflow's own map** (`stepPresets` at the workflow root, or at a
+     multi-step inline definition's root). This is for presets that belong
+     with a workflow: a template's orchestrator presets, or one-off presets the
+     author wants agents to use for this workflow only. A template can copy
+     built-ins in with `_templateMeta.stepPresets: [name]`. An authored preset
+     of the same name wins, and an unknown name fails instantiation, sharing
+     `effectiveTemplateConditions`' logic.
+
+   **Lookup order:** workflow map, then workspace library, then user library,
+   then built-ins. The first name found wins; the others are hidden in the
+   menu, never merged. Because presets are copied (decision 1), nothing is ever
+   seeded into a workflow and there is no "differs from library" badge or
+   reset. Those exist for conditions because a workflow's copy keeps being
+   used.
+
+5. **The Add step menu.** A new control in the steps panel header, in the
+   space `StepCounter` frees up (decision 11). It is a `+` icon with a chevron,
+   styled like the `StepTypePicker` trigger (`cy-mode-switch-trigger`). A wide
+   header also shows the label "Add".
+
+   **Structure: a drill-down menu, built on `ContextMenu`'s `submenu` support,
+   not a flat grouped list.** Top level:
+
+   | Row                   | Action                                |
+   | --------------------- | ------------------------------------- |
+   | New prompt step       | decision 7                            |
+   | New script step       | decision 7                            |
+   | New sub-workflow step | decision 7                            |
+   | ── divider ──         |                                       |
+   | Prompt presets ›      | drills in (only if any exist)         |
+   | Script presets ›      | drills in (only if any exist)         |
+   | Workflow presets ›    | drills in (presets and favorites)     |
+   | ── divider ──         |                                       |
+   | Manage presets…       | opens the settings page (decision 10) |
+
+   Why this shape:
+   - The most common action, a blank step of a given type, takes one tap.
+   - A preset takes two taps, and each list stays short.
+   - A flat list with group headers would put every preset and every favorite
+     on one screen. On an iPhone, the "New sub-workflow" row would end up
+     several screens below the prompt presets.
+   - `ContextMenu` drills in place, clamps to the viewport and has keyboard
+     navigation, so it needs no new primitive. `CustomSelect` would need group
+     headers added.
+
+   A submenu row shows the preset's name, with its `description` as secondary
+   text. Prompt presets show their harness and model if they set them.
+
+   - **Script presets ›** lists script-type step presets first. Under a "This
+     workflow's condition presets" heading it then lists the workflow's
+     `usedAs: any` condition presets. Choosing one of those inserts
+     `{ type: script, use: <name> }`, a reference, exactly as the step editor's
+     Source select would.
+   - **Workflow presets ›** lists workflow-type step presets, then "Favorite
+     workflows". Choosing a favorite that has a file inserts a sub-workflow
+     step referencing that file. Choosing a draft-only favorite, which has no
+     file, inlines a copy through `InlineCopyService` (`LINEAGE`). The editor's
+     existing **Inline a copy** converts a file reference later.
+   - Disabled states and reasons match Paste Step: externally managed,
+     read-only lineage, cancelling, history view. In an inline projection the
+     step goes into the inline definition, as paste does.
+
+   **The same menu model is used in three places**, built once by
+   `buildAddStepMenuItems({ afterIndex })`:
+   - the header button, which adds at the end of the queue;
+   - the blank-area context menu (`usePasteToEndContextMenu`), as an
+     **Add step ›** submenu beside Paste Step, also adding at the end;
+   - the step context menu (`useStepContextMenu`), as **Insert step after ›**
+     next to Paste Step.
+
+6. **Inserting a preset** writes one step through `INSERT_WORKFLOW_STEP`, as an
+   undoable workflow mutation. It never runs anything, even if the workflow is
+   running: the step simply waits in the queue.
+   - A preset with params first opens a small **Add "merge-branch"** form. It
+     is a modal on desktop and a bottom sheet on mobile, and reuses the
+     template dialog's variable controls. A preset without params is inserted
+     at once.
+   - The new step is selected, so it opens in the editor with **Save**, not
+     **Send**, as its action. It is not focused.
+   - **Condition and script references inside a preset are carried along.**
+     When a preset is saved, the condition presets its step refers to (by
+     `endCondition`/`preCondition` `use`, or a script step's `use`) are stored
+     in the preset as a `conditions` map. On insertion, each one is:
+     - copied into the target workflow's `conditions` if the workflow lacks
+       that name;
+     - left alone if the workflow already has the same content under it;
+     - baked into the step as the resolved full condition if the workflow has
+       a different preset of that name.
+
+     This is the rule `InlineWorkflowExtract` already applies, so share its
+     helper. An inserted step never dangles.
+
+   - The pure part of insertion (substitute params, carry conditions, return
+     the step plus a `conditions` patch) is one webview-safe module,
+     `src/types/StepPresetMaterializer.ts`. The dashboard and the MCP server
+     both use it.
+
+7. **"New … step" inserts an empty step into the queue and opens it.** **New
+   prompt step** adds a prompt step with an empty `prompt`. **New script step**
+   adds a script step with an empty `script`. **New sub-workflow step** adds a
+   sub-workflow step with an inline definition that has no steps. Each is
+   inserted through `INSERT_WORKFLOW_STEP` as an undoable mutation (at the end,
+   or after the step for **Insert step after ›**), then selected, so the
+   editor opens it in edit mode with **Save**. The editor gets focus: the
+   prompt or script field, or the inline definition's first control. On
+   mobile the full-screen steps overlay closes first. The focus call must run
+   synchronously inside the tap handler, or iOS won't open the keyboard. The
+   editor's footer buttons never move or change for this. The step is
+   already in the queue, and editing it uses Save, as for any existing step.
+
+   **An empty step is an unfinished step: it loads, shows a warning, and never
+   runs.** This follows the empty inline workflow:
+   - **Loader:** `PromptFileParser` turns "Empty prompt text" and "Empty
+     script command" from rejections into warnings ("Step 3 is empty, so this
+     workflow can't run until it is written or disabled"). A script step
+     reference with an empty `use` stays an error, because that is a broken
+     reference, not an unfinished step.
+   - **Panel and editor:** the row reads _Empty prompt_ / _Empty script_ in
+     the description color, with the shared warning border from
+     `utils/dropdownValidation.ts`. The editor shows placeholder text ("Write
+     a prompt…", "Enter a command…") that is never written to the file.
+   - **Run and dry run:** starting or resuming a run refuses while any
+     enabled, still-pending step is empty, and names the steps. The dry run
+     reports them. A disabled empty step is fine. A step added while a run is
+     in progress, and reached while still empty, fails as an internal error
+     under its `errorBehavior` (default: stop). This is the rule already used
+     for an unresolvable preset reference. It is never sent to a harness or a
+     shell.
+   - **Editing:** Save may leave a step empty. `RunContinuationService`'s
+     "must keep a non-empty prompt" check becomes the same warning, so an
+     author can clear a step and come back to it.
+   - **Not relaxed:** **Send** and **Queue** still refuse an empty draft. The
+     only way to create an empty step is New … step (or writing one in the
+     file). `append_step` and `edit_step` still reject an empty prompt from an
+     agent: an agent has no reason to queue an unfinished step.
+   - **Never auto-deleted.** An empty step the author leaves stays in the
+     queue, with its warning, until they write it, disable it or delete it.
+     Removing it on deselect would turn a click elsewhere into a silent
+     delete.
+
+   Why not starter text ("Please edit me", `echo "please edit me"`)? It would
+   run: an agent would spend a turn on it, or the script would pass as a
+   success, and a diff would show it as a finished step. Making starter text
+   safe would need the same "can't run" check, with fake text added on top.
+   Why not a draft in the editor? The step wouldn't appear in the panel until
+   the author pressed Queue, and that is the step people miss.
+
+   The schema needs no change: it already accepts an empty `prompt` and
+   `script`. The loader, the run-start and dry-run checks, and the step runner
+   are what change. Check each reader that trims or expands prompt text
+   (`ExecutionPreviewService`, `WorkflowExecutor`) for an assumption that the
+   text is non-empty.
+
+8. **Saving a step as a preset.**
+   - **Step context menu:** **Save as Preset…** for a single step, a queue
+     step or the final step. It is hidden for a multi-selection.
+   - **Editor:** a **Save as preset** icon button in the editor header (next to
+     the existing header actions), for the draft or the step being edited. It
+     saves what the editor currently shows, unsaved edits included.
+   - Both open one **Save as preset** dialog with these fields:
+     - **Name**, validated, with a warning if it would shadow another preset;
+     - **Description**;
+     - **Save to**: This workflow / User library / Workspace library. Library
+       saves go through `UPDATE_GLOBAL_SETTING` after a fresh settings reload,
+       exactly as the panel's Save to library does;
+     - **Params:** every `{word}` found in the prompt text (or, for a script,
+       in its `env` values) is listed with a checkbox. Checking it declares a
+       param, with a description and default;
+     - **Available to agents (MCP)**, on by default.
+   - **What's kept:** the step as written, with its condition references
+     carried as in decision 6. **What's stripped:** `_runtime`, step ids, and
+     parallel group membership. A sub-workflow step with a relative `workflow`
+     path keeps the path, and the dialog warns that a library preset resolves
+     it against whichever workspace it is used in.
+   - Saving under an existing name of the same scope asks before replacing it.
+
+9. **Agents queue step presets with `append_step`.** A new queue item,
+   `{ preset: "<name>", params?, name?, worktree? }`. It is accepted alone,
+   between other items, and as a parallel member.
+   - The key is `preset`, not `use`, because `use` already means a condition
+     preset on a script item, and the two lookups differ.
+   - **Which presets an agent may use:** the workflow's map plus the library,
+     skipping any entry with `mcp: false`. Built-ins are available only once
+     they are copied into the library or the workflow map, so an orchestrator's
+     list contains only presets someone chose. Workspace-scope library entries
+     are behind workspace trust (decision 12).
+   - The step is materialized at append time by `StepPresetMaterializer`, as
+     condition and worktree presets already are. A script preset's params go
+     into `env` and `mcpLiteralEnvKeys`.
+   - `worktree: { use }` is allowed only on a prompt preset, which makes it a
+     lane the same way a prompt item does. A workflow-type preset appends the
+     sub-workflow step the author saved. That is a new kind of step for MCP,
+     but the author wrote and approved all of it.
+   - Agents can't override anything else (harness, model, prompt text). An
+     agent that wants a variation writes a plain prompt item.
+   - An unknown name, a hidden name, or a missing required param is rejected,
+     and the error lists the usable presets and their params.
+   - `workflow_status` adds `metadata.stepPresets`: each entry has `name`,
+     `type`, `description`, `source` (workflow or library) and `params`
+     (name, description, required).
+   - `edit_step` is unchanged: an inserted step is an ordinary step.
+
+   All of this is additive within the current MCP contract.
+
+10. **Managing presets.**
+    - **Settings:** a **Step presets** page next to Templates
+      (`TemplatesSection.tsx`). It uses the shared `PresetCatalogEditor` from
+      the worktree plan, single column, and list-beside-editor when wide:
+      - built-ins first and read-only, with **Duplicate**;
+      - then the active scope's library, with the other scope's entries shown
+        read-only and labelled, as on the condition card;
+      - a collapsed row shows the name, a type chip, the description, "Hidden
+        from agents" when `mcp: false`, and the step's first line truncated;
+      - an expanded row has description, params, the MCP toggle, rename,
+        delete and **Edit step**.
+    - **Edit step** opens the preset's step in `StepEditor` under a new editor
+      target, `{ kind: PRESET, source, name }`, with a banner reading "Editing
+      preset 'fix-tests' (user library)". **Save** writes the step back to the
+      preset; the editor offers neither Send nor Queue. This reuses the full
+      editor (harness and model pickers, conditions, script Source select)
+      instead of building a second step form in settings. On mobile the
+      settings page closes and the editor takes the screen.
+    - **Properties panel:** a collapsed **Step presets (N)** section on the
+      workflow's own map, built on the same catalog editor, with **Save to
+      library** through the shared `PresetRowControls`. It has no include
+      checkboxes: library presets are usable everywhere without being copied
+      in.
+
+11. **The step counter moves to a sub-row.** Directly under the header, a 22 px
+    row (hidden while the queue is empty) shows compact status chips:
+    - **Progress:** "4/12 done", or "12 steps" when idle;
+    - **Running N**, always shown while N > 0, since it is the count that
+      changes most;
+    - **Failed N** and **Skipped N**, only when non-zero.
+
+    Multi-selection replaces the row's content with "N selected" and a Clear
+    link. A narrow panel shows icons and numbers only. The existing tooltip
+    breakdown stays. Retry counts are left out: they live in attempt data, not
+    `STEP_STATUS`, and the retry-row work in
+    `WORKFLOW_STEP_PANEL_IMPROVEMENTS.md` is the place to surface them. The
+    collapsed `StepChipRail` is unchanged.
+
+12. **The library is sensitive.** Workspace-scope `stepPresets` joins
+    `SENSITIVE_WORKSPACE_SETTINGS`. Its entries are scripts, prompts and
+    sub-workflow references that agents may queue by name, the same reasoning
+    as `conditionPresets`.
+
+13. **The empty steps panel teaches adding a step.** It keeps "No workflow
+    steps yet", and below that offers:
+    - a primary **Add a step** button that opens the Add step menu;
+    - **Create from Template**, now secondary, and still hidden for an inline
+      projection;
+    - a short hint: "Or write a prompt in the editor and press **Queue (+)** to
+      add it, or **Send** to run it now." On mobile, where the editor sits
+      behind the overlay, it reads "…in the editor below the steps list…";
+    - the tech-support agent and docs pointers, as today.
+
+## Settings shape
+
+```jsonc
+{
+  // Library: name -> preset ($defs/stepPreset in the workflow schema).
+  // Built-in names are reserved.
+  "stepPresets": {
+    "typecheck-and-fix": {
+      "description": "Type-check and fix every error",
+      "step": {
+        "name": "Type check",
+        "prompt": "Run npm run typecheck and fix every error.",
+      },
+    },
+    "review": {
+      "description": "Independent review of the last commit",
+      "mcp": false,
+      "step": { "prompt": "Review the last commit…", "model": "opus" },
+    },
+  },
+}
+```
+
+There are no `defaults.stepPresets`. Nothing is seeded (decision 4).
+
+## Schema changes (in place: workflow v2, settings v3)
+
+- **Workflow schema:**
+  - `$defs/stepPreset`: `{ description?, params?, mcp?, conditions?, step }`.
+    `step` is `$ref: #/$defs/workflowStep`. `params` maps a name to a subset of
+    `templateVariableMetadata`. `conditions` is a map of `conditionPreset`
+    holding the carried presets (decision 6).
+  - `stepPresets` in `workflowOnlyProperties`, a map of `stepPreset`, allowed
+    where `worktreePresets` and `conditions` are.
+  - `_templateMeta.stepPresets: string[]`.
+  - Descriptions say the preset is copied in when it's used and is never
+    substituted in place. `VarSubstitutionPolicy` needs entries for every new
+    location; its coverage test requires them.
+- **Settings schema:** `stepPresets`, referencing the workflow schema's
+  `$defs/stepPreset`. A library name equal to a built-in is a validation
+  error. `WorkflowDefaultsSchemaCoverage.test.ts` opts `stepPresets` out of
+  settings defaults, with the reason "presets are copied when used, never
+  seeded".
+- Everything here only widens the schemas, so no file valid against today's v2
+  or v3 becomes invalid, and the existing migrations need no change. Check
+  `git tag` before stage 1: if a release has shipped v2/v3 by then, this needs a
+  real bump.
+- The parity guard (`schemaUiPropertyRoundTrip.integration.test.ts`) gets
+  `stepPresets` in `UI_CONTROL_IDS` once the panel section exists (stage 5).
+  Until then it goes in `NOT_AUTHORABLE`, with a note pointing here.
+
+## Stages
+
+**Dependency:** stages 3 and 5 use `PresetCatalogEditor` and the generalized
+row and settings helpers from the worktree plan's stage 3. If this plan gets
+there first, do that extraction here instead, as the worktree plan describes
+it.
+
+### Stage 0: Add step menu, counter row, empty state (no presets)
+
+Ships on its own and fixes the discoverability problem.
+
+1. **Empty steps (engine, decision 7):** loader warnings instead of
+   rejections, the run-start and resume refusal, dry-run reporting, the
+   run-time internal error, and the relaxed `RunContinuationService` check.
+   Do this first: the menu depends on it.
+2. `buildAddStepMenuItems` with the three **New … step** rows and
+   **Manage presets…** (hidden until stage 4). Wire it into the header button,
+   the blank-area menu and **Insert step after ›** in the step menu. Each row
+   inserts its empty step through `INSERT_WORKFLOW_STEP`, then selects and
+   focuses it.
+3. The _Empty prompt_ / _Empty script_ row label, the warning border, and the
+   editor placeholders.
+4. The status sub-row (decision 11), and `StepCounter` refactored into it.
+5. The new empty state (decision 13).
+6. Tests:
+   - parser warnings for empty prompt and script steps, while an empty `use`
+     stays an error;
+   - run start and resume refused, a disabled empty step allowed, the dry
+     run report, and the run-time error for an empty step reached mid-run;
+   - Save leaving a step empty;
+   - `append_step`/`edit_step` still rejecting empty prompts;
+   - menu items and disabled reasons, insert-and-select, mobile overlay close
+     and focus, the counter row's states.
+
+   Docs: the steps panel page and the empty-step behaviour. CHANGELOG under
+   **Added** (the menu) and **Changed** (the counter, the empty state, and
+   empty steps loading with a warning instead of failing).
+
+### Stage 1: Schema, built-ins, materializer
+
+1. The schema edits above, then `npm run schema:update`.
+2. `BuiltInStepPresets.ts`, reserved names, and `_templateMeta.stepPresets` in
+   `TemplateManager`.
+3. `StepPresetMaterializer.ts`: lookup order, param validation and
+   substitution (prompt text versus script `env`), condition carry-in shared
+   with `InlineWorkflowExtract`, and stripping.
+4. Settings plumbing: `CtrlYokeSettings.ts`, `ConfigurationUtils`,
+   `SETTING_PATHS`, sensitivity, and per-scope payloads in the webview settings
+   store.
+5. Tests: materializer cases (declared versus undeclared placeholders, `@`
+   quoting, a script param never reaching the script text, missing required
+   params, each condition carry-in case), template instantiation including an
+   unknown name, settings validation of a reserved name.
+
+### Stage 2: Presets in the Add step menu
+
+1. The three preset submenus, with the condition `any` presets and favorites
+   (decision 5).
+2. The params form (modal or sheet) and insertion through
+   `INSERT_WORKFLOW_STEP`, with the `conditions` patch in the same mutation so
+   one undo removes both.
+3. Tests: insertion of each type, params, condition carry-in, a favorite with
+   and without a file, inline projection, the read-only states.
+
+### Stage 3: Save as preset
+
+1. **Save as Preset…** in `useStepContextMenu` (and the final step's menu),
+   and the editor header button.
+2. The dialog (decision 8), writing to the workflow map or a library scope.
+3. Tests: what is kept and stripped, param detection, the replace
+   confirmation, the scope writes not leaking across scopes.
+
+### Stage 4: MCP
+
+1. The `preset` queue item in `MCP_APPEND_QUEUE_ITEM_FLAT_SCHEMA` and
+   `McpAppendStepArguments`, materialized through `StepPresetMaterializer`.
+2. `metadata.stepPresets` in `workflow_status`, and the `append_step`
+   description.
+3. Update the `workflow-orchestrator` agent template and the `ctrlyoke-syntax`
+   skill where they describe what an orchestrator can queue.
+4. Tests in `McpServer.test.ts`: alone, between prompt items, as a parallel
+   member, as a lane; `mcp: false` and built-ins hidden; params validation and
+   literal env; workflow-type presets; the error text.
+5. Docs: `docs/reference/mcp-tools.md`. CHANGELOG under **Added**.
+
+### Stage 5: Managing presets
+
+1. The settings **Step presets** page and **Manage presets…** in the menu.
+2. The `PRESET` editor target in `StepEditor`, which saves back to the preset.
+   This is the largest UI change: every `selectionTarget.kind` branch in
+   `StepEditor` needs a decision for the new kind.
+3. The panel's **Step presets (N)** section, and the parity guard update.
+4. Tests mirroring the condition card's (rounds 5–7 of the conditions plan),
+   plus editing a preset in the editor and saving it back.
+5. Docs: a "Step presets" section in the workflows docs, covering the menu,
+   saving, settings and MCP.
+
+## Deferred
+
+- **A search field in the Add step menu.** Add one once a library is big
+  enough to need it. `ContextMenu` would get an optional filter row.
+- **A per-workflow allowlist of library presets for MCP.** Today an author can
+  hide a preset from agents globally (`mcp: false`) but can't hide library
+  presets from one workflow's orchestrator. Wait for a real need.
+- **A keyboard shortcut for the Add step menu.**
+- **Params for workflow presets** (for example, passing `vars` to the child).
