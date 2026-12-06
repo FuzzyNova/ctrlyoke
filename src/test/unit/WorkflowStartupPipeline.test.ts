@@ -36,6 +36,7 @@ import type { IDashboardSink } from "../../types/IDashboardSink";
 import type { UserFeedbackSink } from "../../core/UserFeedbackSink";
 import { ConfigurationUtils } from "../../utils/ConfigurationUtils";
 import { VarSubstitutor } from "../../utils/VarSubstitutor";
+import { RunStartView } from "../../utils/RunStartView";
 import { CTRLYOKE_SETTINGS_DEFAULTS } from "../../types/CtrlYokeSettings";
 import type { WorkspaceWorktreeResolution } from "../../utils/WorktreeResolution";
 import type { WorktreeInfo } from "../../core/orchestration/WorktreeManager";
@@ -424,6 +425,46 @@ suite("WorkflowStartupPipeline", () => {
       "feature/substituted"
     );
     assert.strictEqual(authored.worktree.branch, "{{branch}}");
+  });
+
+  test("a root preset reference resolves at run start with its fields substituted", async () => {
+    const { pipeline, port } = createPipeline();
+    const authored: PromptFile = {
+      vars: { lane: "docs" },
+      worktreePresets: {
+        lane: { mode: "named", branch: "agent/{{lane}}", setup: "npm ci" },
+      },
+      worktree: { use: "lane" },
+      steps: [{ prompt: "one" }],
+    };
+    const view = RunStartView.resolve(authored, false);
+    await pipeline.resolveWorktree(false, view.workflow, view.defaultWorktree);
+    assert.deepStrictEqual(port.worktree.resolution.config, {
+      mode: WORKTREE_MODES.NAMED,
+      branch: "agent/docs",
+      setup: "npm ci",
+    });
+    assert.strictEqual(port.worktree.resolution.origin, "authored");
+    assert.deepStrictEqual(authored.worktree, { use: "lane" });
+  });
+
+  test("a root reference its own catalog lacks fails the run before anything starts", async () => {
+    const { pipeline, port } = createPipeline();
+    (port.queue as PromptQueue).loadPrompts({
+      worktree: { use: "missing" },
+      steps: [{ prompt: "one" }],
+    });
+
+    await pipeline.execute();
+
+    assert.strictEqual(port.execution.started, false);
+    assert.strictEqual(port.execution.preparedWorktree, "");
+    assert.strictEqual(port.failed, true);
+    assert.deepStrictEqual(port.status.reports.at(-1), {
+      target: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+      message:
+        "Execution failed: worktree: Preset 'missing' isn't defined in this workflow.",
+    });
   });
 
   test("allows a compatible workflow through the hard-fail preflight", async () => {

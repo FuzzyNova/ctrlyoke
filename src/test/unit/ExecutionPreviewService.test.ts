@@ -1817,6 +1817,74 @@ suite("ExecutionPreviewService", () => {
     );
   });
 
+  test("previews a root worktree preset reference as its substituted preset", async () => {
+    const preview = await createService().build({
+      workflow: {
+        vars: { lane: "docs" },
+        worktreePresets: {
+          lane: { mode: "named", branch: "agent/{{lane}}" },
+        },
+        worktree: { use: "lane" },
+        steps: [{ prompt: "one" }],
+      },
+    });
+
+    assert.strictEqual(preview.substitutionBlockers, undefined);
+    assert.strictEqual(preview.worktree?.mode, "named");
+    assert.strictEqual(preview.worktree?.branch, "agent/docs");
+    assert.deepStrictEqual(preview.substitutions, [
+      {
+        path: "worktree.branch",
+        authored: "agent/{{lane}}",
+        value: "agent/docs",
+      },
+    ]);
+  });
+
+  test("reports a root worktree reference its own catalog lacks as a run blocker", async () => {
+    const preview = await createService().build({
+      workflow: {
+        worktree: { use: "missing" },
+        steps: [{ prompt: "one" }],
+      },
+    });
+
+    assert.deepStrictEqual(preview.steps, []);
+    assert.deepStrictEqual(preview.substitutionBlockers, [
+      { message: "worktree: Preset 'missing' isn't defined in this workflow." },
+    ]);
+  });
+
+  test("reports an inline child's worktree reference its parent lacks as that step's blocker", async () => {
+    const preview = await createService().build({
+      workflow: {
+        steps: [
+          { prompt: "one" },
+          {
+            type: "workflow",
+            workflow: {
+              worktree: { use: "lane" },
+              // The child's own catalog does not resolve its root reference.
+              worktreePresets: { lane: { mode: "managed" } },
+              steps: [{ prompt: "a" }, { prompt: "b" }],
+            },
+          },
+        ],
+      },
+    });
+
+    assert.deepStrictEqual(
+      preview.steps.map((step) => step.stepIndex),
+      [0]
+    );
+    assert.deepStrictEqual(preview.substitutionBlockers, [
+      {
+        stepIndex: 1,
+        message: "worktree: Preset 'lane' isn't defined in this workflow.",
+      },
+    ]);
+  });
+
   test("redacts credentials in substituted values and blocker messages", async () => {
     const token = "sk-abcdefghijklmnopqrstuvwxyz";
     const preview = await createService().build({

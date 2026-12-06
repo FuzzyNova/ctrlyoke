@@ -172,6 +172,10 @@ import {
   type PromptFileResolutionInput,
 } from "./PromptFileResolutionOptions";
 import { classifySubWorkflowWorktree } from "../utils/WorktreeConfigShape";
+import {
+  isWorktreePresetReference,
+  resolveWorktreeConfig,
+} from "../types/WorktreePresetResolver";
 import type { IDashboardSink } from "../types/IDashboardSink";
 import { PostMessageDashboardSink } from "../ui/PostMessageDashboardSink";
 import { sendAsMessageBatch } from "../ui/MessageBatchSender";
@@ -2769,8 +2773,15 @@ export class WorkflowOrchestrator
   /** A workflow file queued as a sub-workflow step: parsed (and checked) before it is referenced. */
   private fileSubWorkflowSource(filePath: string): SubWorkflowAppendSource {
     return {
-      validate: async () =>
-        (await this.parseSubWorkflowChildFile(filePath)).worktree,
+      // A file child's reference resolves against its own catalog.
+      validate: async () => {
+        const parsed = await this.parseSubWorkflowChildFile(filePath);
+        const resolution = resolveWorktreeConfig(
+          parsed.worktree,
+          parsed.worktreePresets
+        );
+        return resolution.resolved ? resolution.value : parsed.worktree;
+      },
       stepFor: (target) => this.subWorkflowReferenceStepFor(filePath, target),
       // The instance parses the file and reports a failure as feedback.
       appendToInstance: (target, position, step) =>
@@ -2925,7 +2936,14 @@ export class WorkflowOrchestrator
         QUEUE_POSITION.PARALLEL_WITH_CURRENT,
         ConfigurationUtils.getDynamicQueueConfig().maxParallelSteps,
         resident?.getExecutionRoot(),
-        [classifySubWorkflowWorktree(worktree)]
+        // A reference left unresolved here is an inline child's, which
+        // resolves against the run's own catalog when the join classifies
+        // it, or a file child's that names no preset and fails at launch.
+        [
+          isWorktreePresetReference(worktree)
+            ? undefined
+            : classifySubWorkflowWorktree(worktree),
+        ]
       );
     // As `appendAndContinueAtRun` does: the join wrote a new definition
     // revision, so the acting client is recorded as its author (a stale

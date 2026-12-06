@@ -349,6 +349,8 @@ suite("ConditionPresetResolver webview safety", () => {
     const queue = [
       entry,
       path.join(srcRoot, "types/BuiltInConditionPresets.ts"),
+      // The worktree preset resolver shares the same webview-safe contract.
+      path.join(srcRoot, "types/WorktreePresetResolver.ts"),
     ];
     while (queue.length > 0) {
       const file = queue.pop()!;

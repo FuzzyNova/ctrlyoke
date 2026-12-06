@@ -20,10 +20,13 @@ import {
   INLINE_INHERITED_EXECUTION_KEYS,
   classifyInlineChildWorktree,
   getInlineSubWorkflowPosition,
+  inheritedParentRootOf,
   layerInlineRoot,
   materializeInlineSubWorkflow,
+  resolveInlineChildWorktree,
   substituteInlineStepName,
 } from "../../utils/InlineSubWorkflowMaterializer";
+import { WorktreePresetUnresolvedError } from "../../types/WorktreePresetResolver";
 
 const STEP_2 = { label: "step 2" };
 
@@ -105,6 +108,82 @@ suite("InlineSubWorkflowMaterializer", () => {
     for (const key of ["enabled", "color", "prompt"]) {
       assert.ok(!(key in root), `${key} must not reach the child root`);
     }
+  });
+
+  test("a child's worktree reference resolves against the parent's catalog, never its own", () => {
+    const parent: PromptFile = {
+      worktreePresets: {
+        lane: { mode: "named", branch: "parent-lane", setup: "npm ci" },
+      },
+      steps: [],
+    };
+    const body = {
+      worktree: { use: "lane" },
+      worktreePresets: { lane: { mode: "named", branch: "child-lane" } },
+      steps: [{ prompt: "child" }],
+    } as SubWorkflowStep["workflow"];
+    const step = inlineStep(body);
+    const { definition } = materializeInlineSubWorkflow(
+      parent,
+      {},
+      step,
+      STEP_2
+    );
+    assert.deepStrictEqual(definition.worktree, {
+      mode: "named",
+      branch: "parent-lane",
+      setup: "npm ci",
+    });
+    // The child keeps its own catalog for its own agents' lanes.
+    assert.deepStrictEqual(definition.worktreePresets, {
+      lane: { mode: "named", branch: "child-lane" },
+    });
+    // The authored inline definition keeps its reference.
+    assert.deepStrictEqual((step.workflow as { worktree?: unknown }).worktree, {
+      use: "lane",
+    });
+    assert.deepStrictEqual(classifyInlineChildWorktree(definition).plan, {
+      placement: SUB_WORKFLOW_WORKTREE_PLACEMENTS.NAMED,
+      mergesIntoParent: false,
+      namedBranch: "parent-lane",
+    });
+  });
+
+  test("a child's reference the parent does not define fails, even when the child defines it", () => {
+    assert.throws(
+      () =>
+        materializeInlineSubWorkflow(
+          { steps: [] },
+          {},
+          inlineStep({
+            worktree: { use: "lane" },
+            worktreePresets: { lane: { mode: "managed" } },
+            steps: [{ prompt: "child" }],
+          } as SubWorkflowStep["workflow"]),
+          STEP_2
+        ),
+      (error: Error) =>
+        error instanceof WorktreePresetUnresolvedError &&
+        error.message ===
+          "worktree: Preset 'lane' isn't defined in this workflow."
+    );
+  });
+
+  test("the recorded parent root carries the catalog a rebuild resolves against", () => {
+    const working: PromptFile = {
+      worktreePresets: { lane: { mode: "managed", merge: true } },
+      steps: [],
+    };
+    const inherited = inheritedParentRootOf(working);
+    assert.deepStrictEqual(inherited.worktreePresets, working.worktreePresets);
+    assert.notStrictEqual(inherited.worktreePresets, working.worktreePresets);
+    assert.deepStrictEqual(
+      resolveInlineChildWorktree(inherited, {
+        worktree: { use: "lane" },
+        steps: [],
+      }).worktree,
+      { mode: "managed", merge: true }
+    );
   });
 
   test("never hands the child the parent's session or relative prior-context selectors", () => {

@@ -100,6 +100,7 @@ import {
 } from "./orchestration/ChildSnapshotRecorder";
 import { type PromptFileResolutionOptions } from "./PromptFileResolutionOptions";
 import { PromptQueue } from "./PromptQueue";
+import { resolveWorktreeConfig } from "../types/WorktreePresetResolver";
 import { resolveSubWorkflowReference } from "./SubWorkflowReferenceStep";
 
 import type { WorkflowExecutionContext } from "./WorkflowExecutor";
@@ -1051,6 +1052,19 @@ export class SubWorkflowStepRunner {
   ): PreparedSubWorkflowLaunch {
     const cycle = this.cycleFailure(context, snapshot.sourcePath);
     if (cycle) return { ok: false, failureMessage: cycle };
+    // A file child's worktree reference resolves against its own file's
+    // catalog (decision 4); one that names no preset fails the step here,
+    // before the child loads, like any other child preparation failure.
+    const ownWorktree = resolveWorktreeConfig(
+      snapshot.definition.worktree,
+      snapshot.definition.worktreePresets
+    );
+    if (!ownWorktree.resolved) {
+      return {
+        ok: false,
+        failureMessage: `Sub-workflow could not start: worktree: ${ownWorktree.message}`,
+      };
+    }
     const { executionRoot, executionCheckoutRoot } = context.executionWorkspace;
     // Inside a Test run's tree the child never gets a real checkout (I11).
     const definition = context.testIsolation
@@ -1080,7 +1094,10 @@ export class SubWorkflowStepRunner {
         },
       },
       resolvedPath: snapshot.sourcePath,
-      worktreePlan: classifySubWorkflowWorktree(definition.worktree),
+      worktreePlan: classifySubWorkflowWorktree(
+        definition.worktree,
+        definition.worktreePresets
+      ),
     };
   }
 

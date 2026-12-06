@@ -2,8 +2,10 @@ import type {
   ManagedWorktreeConfig,
   WorktreeConfig,
   WorktreeObjectConfig,
+  WorktreePresets,
 } from "../types/CtrlYokeTypes";
 import { WORKTREE_MODES } from "../types/DashboardConstants";
+import { resolveWorktreeConfig } from "../types/WorktreePresetResolver";
 import { toWorktreeObjectConfig } from "./WorktreeConfigShape";
 
 /**
@@ -37,17 +39,30 @@ export function isolatedManagedWorktree(
  * - `worktree: false` would select the workspace checkout, so the key is
  *   dropped and the child inherits the test tree's execution checkout;
  * - a managed worktree keeps its `base`/`setup` and never merges;
- * - a named worktree becomes a fresh managed one.
+ * - a named worktree becomes a fresh managed one;
+ * - a preset reference is isolated as the preset it names in the
+ *   definition's own catalog (an inline child's arrives already resolved
+ *   against its parent's); one that names no preset is left for the launch
+ *   or run start to refuse.
  *
  * Returns the same object when nothing changes, else a copy.
  */
 export function isolateDescendantWorktree<
-  T extends { worktree?: WorktreeConfig },
+  T extends { worktree?: WorktreeConfig; worktreePresets?: WorktreePresets },
 >(definition: T): T {
   if (!Object.prototype.hasOwnProperty.call(definition, "worktree")) {
     return definition;
   }
-  const config = toWorktreeObjectConfig(definition.worktree);
+  if (
+    !resolveWorktreeConfig(definition.worktree, definition.worktreePresets)
+      .resolved
+  ) {
+    return definition;
+  }
+  const config = toWorktreeObjectConfig(
+    definition.worktree,
+    definition.worktreePresets
+  );
   // Copy the descriptors, not the values: the parser attaches `warnings` and
   // `outerTemplate` as non-enumerable properties, which a spread drops.
   const next = Object.defineProperties(

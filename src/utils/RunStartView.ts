@@ -3,6 +3,7 @@ import type {
   WorkflowStep,
   WorktreeDefaultConfig,
 } from "../types/CtrlYokeTypes";
+import { withResolvedWorktreeReference } from "../types/WorktreePresetResolver";
 import { VarSubstitutor } from "./VarSubstitutor";
 import {
   VAR_SUBSTITUTION_PHASES,
@@ -86,12 +87,24 @@ export class RunStartView {
    * Resolve `workflow`'s run-start fields. Throws
    * `VarSubstitutionValidationError` when one fails its policy, before any
    * run-start side effect.
+   *
+   * A root `worktree: { use }` resolves against the definition's own
+   * `worktreePresets` first (decision 4 of WORKTREE_PRESETS_UX_PLAN.md: no
+   * settings or built-in fallback), so the copy's `base`, `branch`,
+   * `directory` and `setup` substitute exactly as a written worktree's do. An
+   * inline child arrives with its reference already resolved against its
+   * parent's catalog (`InlineSubWorkflowMaterializer`). A reference that does
+   * not resolve stays in the view, and `resolveWorktreeSelection` refuses it.
    */
   static resolve(
-    workflow: PromptFile,
+    authored: PromptFile,
     defaultWorktree?: WorktreeDefaultConfig,
-    vars: Readonly<Record<string, string>> = workflow.vars ?? {}
+    vars: Readonly<Record<string, string>> = authored.vars ?? {}
   ): RunStartView {
+    const workflow = withResolvedWorktreeReference(
+      authored,
+      authored.worktreePresets
+    );
     const frozenVars = Object.freeze({ ...vars });
     const { RUN_START } = VAR_SUBSTITUTION_PHASES;
     const worktree =

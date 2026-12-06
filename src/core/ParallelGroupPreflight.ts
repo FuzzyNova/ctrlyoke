@@ -17,6 +17,7 @@ import type {
   PromptStep,
   SubWorkflowStep,
   WorkflowStep,
+  WorktreePresets,
 } from "../types/CtrlYokeTypes";
 import {
   isPromptStep,
@@ -236,18 +237,20 @@ const NO_PARENT_CHECKOUT_USE: ParentCheckoutUse = {
  * How one step uses the parent's checkout. A prompt or script step runs in the
  * parent's root. A sub-workflow step is classified from its child's
  * `worktree` key (D4): `plan` when the child was prepared, otherwise, for an
- * inline child, its authored definition. A file child that was never parsed
- * uses nothing.
+ * inline child, its authored definition, whose preset reference resolves
+ * against `parentPresets` (the containing workflow's catalog). A file child
+ * that was never parsed uses nothing.
  */
 export function stepParentCheckoutUse(
   step: WorkflowStep,
   parentRunsInMainCheckout: boolean,
-  plan?: SubWorkflowWorktreePlan
+  plan?: SubWorkflowWorktreePlan,
+  parentPresets?: Readonly<WorktreePresets>
 ): ParentCheckoutUse {
   if (!isSubWorkflowStep(step)) {
     return { edits: true, mergesInto: false };
   }
-  const resolvedPlan = subWorkflowStepWorktreePlan(step, plan);
+  const resolvedPlan = subWorkflowStepWorktreePlan(step, plan, parentPresets);
   if (!resolvedPlan) return NO_PARENT_CHECKOUT_USE;
   return {
     edits:
@@ -261,18 +264,20 @@ export function stepParentCheckoutUse(
 
 /**
  * A sub-workflow step's worktree plan: `plan` when its child was prepared,
- * otherwise, for an inline child, its authored definition. A file child that
- * was never parsed has none.
+ * otherwise, for an inline child, its authored definition (a preset reference
+ * resolved against the containing workflow's `parentPresets`, decision 4). A
+ * file child that was never parsed has none.
  */
 function subWorkflowStepWorktreePlan(
   step: SubWorkflowStep,
-  plan: SubWorkflowWorktreePlan | undefined
+  plan: SubWorkflowWorktreePlan | undefined,
+  parentPresets: Readonly<WorktreePresets> | undefined
 ): SubWorkflowWorktreePlan | undefined {
   return (
     plan ??
     (typeof step.workflow === "string"
       ? undefined
-      : classifySubWorkflowWorktree(step.workflow.worktree))
+      : classifySubWorkflowWorktree(step.workflow.worktree, parentPresets))
   );
 }
 
@@ -281,14 +286,18 @@ function subWorkflowStepWorktreePlan(
  * holds none or fails alone before it runs.
  */
 function memberNamedBranch(
-  member: ParallelGroupPreflightMember
+  member: ParallelGroupPreflightMember,
+  parentPresets: Readonly<WorktreePresets> | undefined
 ): string | undefined {
   if (member.varSubstitutionError !== undefined) return undefined;
   if (!isSubWorkflowStep(member.step)) return undefined;
   const launch = member.subWorkflowLaunch;
   if (launch && !launch.ok) return undefined;
-  return subWorkflowStepWorktreePlan(member.step, launch?.worktreePlan)
-    ?.namedBranch;
+  return subWorkflowStepWorktreePlan(
+    member.step,
+    launch?.worktreePlan,
+    parentPresets
+  )?.namedBranch;
 }
 
 /**
@@ -301,10 +310,13 @@ function worktreeCollisionIssue(
   member: ParallelGroupPreflightMember,
   reservedMembers: readonly ParallelGroupPreflightMember[]
 ): ParallelGroupPreflightIssue | undefined {
-  const branch = memberNamedBranch(member);
+  const branch = memberNamedBranch(member, workflow.worktreePresets);
   if (branch === undefined) return undefined;
   const holders = reservedMembers
-    .filter((reserved) => memberNamedBranch(reserved) === branch)
+    .filter(
+      (reserved) =>
+        memberNamedBranch(reserved, workflow.worktreePresets) === branch
+    )
     .map((reserved) => reserved.stepIndex);
   if (holders.length === 0) return undefined;
   const indices = [...holders, member.stepIndex].sort((a, b) => a - b);
@@ -321,7 +333,8 @@ function worktreeCollisionIssue(
  */
 function parentCheckoutUse(
   member: ParallelGroupPreflightMember,
-  parentRunsInMainCheckout: boolean
+  parentRunsInMainCheckout: boolean,
+  parentPresets: Readonly<WorktreePresets> | undefined
 ): ParentCheckoutUse {
   if (member.varSubstitutionError !== undefined) return NO_PARENT_CHECKOUT_USE;
   const launch = member.subWorkflowLaunch;
@@ -329,7 +342,8 @@ function parentCheckoutUse(
   return stepParentCheckoutUse(
     member.step,
     parentRunsInMainCheckout,
-    launch?.worktreePlan
+    launch?.worktreePlan,
+    parentPresets
   );
 }
 
@@ -397,12 +411,20 @@ function mergeIntoSharedRootIssue(
   reservedMembers: readonly ParallelGroupPreflightMember[],
   parentRunsInMainCheckout: boolean
 ): ParallelGroupPreflightIssue | undefined {
-  const use = parentCheckoutUse(member, parentRunsInMainCheckout);
+  const use = parentCheckoutUse(
+    member,
+    parentRunsInMainCheckout,
+    workflow.worktreePresets
+  );
   if (!use.edits && !use.mergesInto) return undefined;
   const counterparts = reservedMembers
     .map((reserved) => ({
       stepIndex: reserved.stepIndex,
-      use: parentCheckoutUse(reserved, parentRunsInMainCheckout),
+      use: parentCheckoutUse(
+        reserved,
+        parentRunsInMainCheckout,
+        workflow.worktreePresets
+      ),
     }))
     .filter(
       (other) =>

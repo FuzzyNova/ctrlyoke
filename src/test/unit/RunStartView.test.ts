@@ -83,6 +83,47 @@ suite("RunStartView", () => {
     assert.strictEqual(view.resolveStep(step, 0).harness, CLAUDE);
   });
 
+  test("a root preset reference resolves against the workflow's own catalog, and its copy substitutes", () => {
+    const authored = {
+      vars: { lane: "docs" },
+      worktreePresets: {
+        lane: {
+          mode: "named",
+          branch: "agent/{{lane}}",
+          base: "origin/{{lane}}",
+          directory: "{{lane}}-tree",
+        },
+      },
+      worktree: { use: "lane" },
+      steps: [{ prompt: "go" }],
+    } as unknown as PromptFile;
+    const view = RunStartView.resolve(authored, false);
+    assert.deepStrictEqual(view.workflow.worktree, {
+      mode: "named",
+      branch: "agent/docs",
+      base: "origin/docs",
+      directory: "docs-tree",
+    });
+    // The definition keeps its reference and the catalog its placeholders.
+    assert.deepStrictEqual(authored.worktree, { use: "lane" });
+    assert.strictEqual(
+      (authored.worktreePresets?.lane as { branch: string }).branch,
+      "agent/{{lane}}"
+    );
+  });
+
+  test("a root reference the workflow's own catalog lacks stays a reference", () => {
+    const view = RunStartView.resolve(
+      {
+        worktree: { use: "lane" },
+        steps: [{ prompt: "go" }],
+      } as PromptFile,
+      { mode: "managed" } as WorktreeDefaultConfig
+    );
+    // No settings fallback: the default is not consulted for the name.
+    assert.deepStrictEqual(view.workflow.worktree, { use: "lane" });
+  });
+
   test("a failing run-start field throws before any side effect", () => {
     assert.throws(
       () => RunStartView.resolve(workflow({ vars: { h: "nope", max: "5" } })),

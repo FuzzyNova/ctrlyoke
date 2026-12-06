@@ -2311,6 +2311,85 @@ suite("PromptFileParser Tests", () => {
     assert.match(warnings[1].message, /unknown condition preset 'committed'/);
   });
 
+  test("keeps worktree preset references and warns by their scope: own catalog at the root, the parent's for an inline child", async () => {
+    const parsed = await parser.validateAndNormalize(
+      {
+        schemaVersion: 2,
+        worktreePresets: { lane: { mode: "managed", merge: true } },
+        worktree: { use: "lane" },
+        steps: [
+          {
+            // Resolves against the root's catalog: no warning.
+            type: "workflow",
+            workflow: {
+              worktree: { use: "lane" },
+              steps: [{ prompt: "a" }, { prompt: "b" }],
+            },
+          },
+          {
+            // Its own catalog does not count for its own root.
+            type: "workflow",
+            workflow: {
+              worktree: { use: "own" },
+              worktreePresets: { own: { mode: "managed" } },
+              steps: [
+                {
+                  // A grandchild resolves against this definition's catalog.
+                  type: "workflow",
+                  workflow: {
+                    worktree: { use: "own" },
+                    steps: [{ prompt: "c" }],
+                  },
+                },
+                { prompt: "d" },
+              ],
+            },
+          },
+        ],
+      },
+      "worktree-references.ctrlyoke.yaml"
+    );
+    assert.deepStrictEqual(parsed.worktree, { use: "lane" });
+    const warnings = parsed.warnings.filter(
+      ({ code }) =>
+        code === WORKFLOW_VALIDATION_WARNING_CODES.WORKTREE_PRESET_UNRESOLVED
+    );
+    assert.deepStrictEqual(
+      warnings.map(({ propertyPointer, message }) => [
+        propertyPointer,
+        message,
+      ]),
+      [
+        [
+          "/steps/1/workflow/worktree",
+          "Preset 'own' isn't defined in this workflow.",
+        ],
+      ]
+    );
+  });
+
+  test("warns about a root worktree reference its own catalog lacks", async () => {
+    const parsed = await parser.validateAndNormalize(
+      {
+        schemaVersion: 2,
+        worktree: { use: "missing" },
+        steps: [{ prompt: "go" }],
+      },
+      "dangling-worktree.ctrlyoke.yaml"
+    );
+    assert.deepStrictEqual(parsed.worktree, { use: "missing" });
+    assert.deepStrictEqual(
+      parsed.warnings
+        .filter(
+          ({ code }) =>
+            code ===
+            WORKFLOW_VALIDATION_WARNING_CODES.WORKTREE_PRESET_UNRESOLVED
+        )
+        .map(({ propertyPointer, message }) => [propertyPointer, message]),
+      [["/worktree", "Preset 'missing' isn't defined in this workflow."]]
+    );
+  });
+
   test("loads script step references and warns where they fail to resolve", async () => {
     const parsed = await parser.validateAndNormalize(
       {

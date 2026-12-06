@@ -26,6 +26,7 @@ import type {
 } from "./CtrlYokeTypes";
 import { resolveRetryBudgetMaxRetries } from "../utils/RetryBudget";
 import { getDeclaredPreset } from "../utils/McpNamedPresets";
+import { unresolvedPreset, type PresetResolution } from "./PresetResolution";
 
 /** Valid `conditions` keys (the workflow schema's `propertyNames` pattern). */
 export const CONDITION_PRESET_NAME_PATTERN = /^[A-Za-z][A-Za-z0-9_-]*$/;
@@ -98,14 +99,11 @@ export interface ResolvedConditionByUseSite {
   [CONDITION_USE_SITES.SCRIPT_STEP]: ResolvedScriptStepCheck;
 }
 
-export type ConditionPresetResolution<Resolved> =
-  | { resolved: true; value: Resolved }
-  | {
-      resolved: false;
-      reason: ConditionPresetUnresolvedReason;
-      /** Reason text without any caller prefix, e.g. "param 'X' must not be empty." */
-      message: string;
-    };
+/** Unresolved `message`s carry no caller prefix, e.g. "param 'X' must not be empty." */
+export type ConditionPresetResolution<Resolved> = PresetResolution<
+  Resolved,
+  ConditionPresetUnresolvedReason
+>;
 
 /** The use sites a preset's `usedAs` allows. */
 const USE_SITES_BY_USED_AS: Record<
@@ -196,7 +194,7 @@ function unresolved<Resolved>(
   reason: ConditionPresetUnresolvedReason,
   message: string
 ): ConditionPresetResolution<Resolved> {
-  return { resolved: false, reason, message };
+  return unresolvedPreset(reason, message);
 }
 
 function usedAsMismatchMessage(

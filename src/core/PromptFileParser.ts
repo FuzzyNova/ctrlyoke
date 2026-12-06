@@ -1,11 +1,16 @@
 import { effectiveTemplateConditions } from "../types/BuiltInConditionPresets";
 import {
+  isWorktreePresetReference,
+  resolveWorktreePreset,
+} from "../types/WorktreePresetResolver";
+import {
   resolveAuthoredCondition,
   resolveScriptStepReference,
 } from "../types/ExecutionPropertyResolver";
 import type {
   ConditionPresetReference,
   ScriptStepReference,
+  WorktreePresets,
 } from "../types/CtrlYokeTypes";
 import * as fs from "fs/promises";
 import * as path from "path";
@@ -1102,7 +1107,10 @@ export class PromptFileParser {
     }
     const conditionWarnings =
       validation.errors.length === 0
-        ? this.conditionReferenceWarnings(parsed)
+        ? [
+            ...this.conditionReferenceWarnings(parsed),
+            ...PromptFileParser.worktreeReferenceWarnings(parsed),
+          ]
         : [];
     for (const warning of conditionWarnings) {
       issues.push({
@@ -1193,6 +1201,50 @@ export class PromptFileParser {
             propertyPointer: `${pointer}/${field}`,
           });
         }
+      }
+    });
+    return warnings;
+  }
+
+  /**
+   * Warnings for `worktree: { use }` references that resolve nowhere, by the
+   * scope rule of decision 4 (WORKTREE_PRESETS_UX_PLAN.md): the root (and a
+   * root step file) uses its own `worktreePresets`; an inline definition's
+   * root uses the catalog of the definition that contains it. The reference is
+   * kept as written; it only fails where the worktree is prepared.
+   */
+  private static worktreeReferenceWarnings(
+    parsed: unknown
+  ): WorkflowValidationWarning[] {
+    const warnings: WorkflowValidationWarning[] = [];
+    const catalogs = new Map<string, unknown>();
+    const inlineSuffix = `/${PROMPT_PROPERTIES.WORKFLOW_REF}`;
+    visitInlineDefinitionBoundaries(parsed, "", ({ node, pointer, kind }) => {
+      if (kind !== INLINE_BOUNDARY_KINDS.DEFINITION) return;
+      catalogs.set(pointer, node[PROMPT_PROPERTIES.WORKTREE_PRESETS]);
+      const worktree = node[PROMPT_PROPERTIES.WORKTREE];
+      if (!isWorktreePresetReference(worktree)) return;
+      let scope = pointer;
+      if (pointer !== "") {
+        // `<container>/steps/N/workflow` (or `/parallel/M/workflow`,
+        // `/finalStep/workflow`, a root step file's `/workflow`): the
+        // container is the nearest enclosing definition.
+        const stepPointer = pointer.slice(0, -inlineSuffix.length);
+        const at = stepPointer.lastIndexOf(inlineSuffix);
+        scope = at < 0 ? "" : stepPointer.slice(0, at + inlineSuffix.length);
+      }
+      const result = resolveWorktreePreset(
+        isObject(catalogs.get(scope))
+          ? (catalogs.get(scope) as WorktreePresets)
+          : undefined,
+        worktree
+      );
+      if (!result.resolved) {
+        warnings.push({
+          code: WORKFLOW_VALIDATION_WARNING_CODES.WORKTREE_PRESET_UNRESOLVED,
+          message: result.message,
+          propertyPointer: `${pointer}/${PROMPT_PROPERTIES.WORKTREE}`,
+        });
       }
     });
     return warnings;

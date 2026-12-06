@@ -797,6 +797,37 @@ suite("ParallelGroupPreflight WORKTREE_COLLISION", () => {
     );
   });
 
+  test("an unprepared inline member's preset reference resolves against the group's workflow catalog", async () => {
+    const steps = [
+      namedInline("docs", { use: "docs" }),
+      namedInline("site", "ctrlyoke/docs"),
+    ];
+    const groupDefinition = { ...group, startIndex: 0, endIndex: 1 };
+    const result = await preflightParallelGroup({
+      workflow: {
+        worktreePresets: {
+          docs: { mode: WORKTREE_MODES.NAMED, branch: "ctrlyoke/docs" },
+        },
+        steps: steps.map((step, index) => ({
+          ...step,
+          _runtime: { stepId: `member-${index}` },
+        })),
+        parallelGroups: [groupDefinition],
+      },
+      group: groupDefinition,
+      defaults: defaults(),
+      hostCanProvidePty: true,
+      supportsConcurrentInteractiveSessions: true,
+      configuredWidth: 6,
+      fanOutEnabled: true,
+      parentRunsInMainCheckout: true,
+    });
+    assert.deepStrictEqual(
+      collisions(result).map((issue) => issue.memberIndices),
+      [[0, 1]]
+    );
+  });
+
   test("normalizes the branch as WorktreeManager does", async () => {
     const result = await preflight([
       namedInline("a", " refs/heads/ctrlyoke/docs "),

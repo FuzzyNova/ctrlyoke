@@ -8357,6 +8357,246 @@ suite("Sub-workflow host end to end", () => {
     }
   });
 
+  /** A script step that writes its cwd to `file`, relative to that cwd. */
+  function cwdProbe(file: string) {
+    return {
+      type: "script",
+      script: `node -e "require('fs').writeFileSync('${file}',process.cwd())"`,
+    };
+  }
+
+  /** The worktree a run's file records (disk-authoritative), if any. */
+  async function recordedWorktree(
+    workspace: string,
+    instance: WorkflowInstance
+  ): Promise<WorkingFileWorktreeRuntime | undefined> {
+    const address = instance.getRunAddress();
+    assert.ok(address, "the instance has a run");
+    return (await readRunFileAt(workspace, address))._runtime?.worktree;
+  }
+
+  test("worktree preset references resolve at run start and child launch: the root and an inline child from the parent's catalog", async function () {
+    // Real git under a loaded `npm test` (see WorktreeManager.test.ts).
+    this.timeout(120_000);
+    const restoreGitTimeouts = setGitTimeoutOverridesForTests({
+      shortTimeoutMs: 60_000,
+      mutationTimeoutMs: 120_000,
+    });
+    const workspace = makeTempDir("ctrlyoke-worktree-preset-ref-");
+    const { createInstance, instances } = makeInstanceFactory(workspace);
+    try {
+      initGitRepository(workspace);
+      // The probes' output must not dirty the parent's worktree, which a
+      // child worktree launch refuses.
+      await fs.writeFile(path.join(workspace, ".gitignore"), "*.txt\n");
+      const inlineBody = {
+        worktree: { use: "side" },
+        // The child's own catalog is for its own agents' lanes; it never
+        // resolves the child's root reference.
+        worktreePresets: {
+          side: { mode: "named", branch: "child-own-{{suffix}}" },
+        },
+        steps: [cwdProbe("child-cwd.txt"), cwdProbe("child-again.txt")],
+      };
+      await writeJson(path.join(workspace, "parent.ctrlyoke.json"), {
+        vars: { suffix: "x1" },
+        worktreePresets: {
+          lane: { mode: "named", branch: "lane-{{suffix}}" },
+          side: { mode: "named", branch: "side-{{suffix}}" },
+        },
+        worktree: { use: "lane" },
+        steps: [
+          cwdProbe("root-cwd.txt"),
+          { type: "workflow", workflow: inlineBody },
+        ],
+      });
+      commitAll(workspace, "add parent");
+      const parent = createInstance();
+      instances.push(parent);
+      assert.strictEqual(
+        await parent.loadPromptFile(
+          path.join(workspace, "parent.ctrlyoke.json")
+        ),
+        true
+      );
+      await parent.executeLoadedPromptFile();
+      assert.strictEqual(
+        parent.promptQueue.getState().status,
+        EXECUTION_STATES.COMPLETED,
+        JSON.stringify(parent.promptQueue.getState().results)
+      );
+
+      // The root ran in its preset's named worktree, branch substituted.
+      const rootRuntime = await recordedWorktree(workspace, parent);
+      assert.strictEqual(rootRuntime?.branchName, "lane-x1");
+      assert.ok(rootRuntime.executionCheckoutRoot);
+      assert.strictEqual(
+        await fs.realpath(
+          await fs.readFile(
+            path.join(rootRuntime.executionCheckoutRoot, "root-cwd.txt"),
+            "utf8"
+          )
+        ),
+        await fs.realpath(rootRuntime.executionCheckoutRoot)
+      );
+      await assert.rejects(fs.access(path.join(workspace, "root-cwd.txt")));
+
+      // The inline child took the parent's `side`, not its own.
+      const child = launchedChild(instances, parent, 1);
+      assert.strictEqual(
+        (await recordedWorktree(workspace, child))?.branchName,
+        "side-x1"
+      );
+      const branches = execFileSync(
+        "git",
+        ["-C", workspace, "branch", "--list", "--format=%(refname:short)"],
+        { encoding: "utf8" }
+      );
+      assert.ok(!branches.includes("child-own"), branches);
+
+      // The run file keeps both references as authored.
+      const runFile = await readRunFileOfQueuePath(
+        workspace,
+        parent.promptQueue.getState().workingFilePath!
+      );
+      assert.deepStrictEqual(runFile.worktree, { use: "lane" });
+      assert.deepStrictEqual(
+        (runFile.steps![1] as { workflow: { worktree?: unknown } }).workflow
+          .worktree,
+        { use: "side" }
+      );
+    } finally {
+      restoreGitTimeouts();
+      await disposeAll(instances, workspace);
+      removeTempDir(`${workspace}.worktrees`);
+    }
+  });
+
+  test("a file child's worktree reference resolves against its own file's catalog", async function () {
+    this.timeout(120_000);
+    const restoreGitTimeouts = setGitTimeoutOverridesForTests({
+      shortTimeoutMs: 60_000,
+      mutationTimeoutMs: 120_000,
+    });
+    const workspace = makeTempDir("ctrlyoke-worktree-preset-file-");
+    const { createInstance, instances } = makeInstanceFactory(workspace);
+    try {
+      initGitRepository(workspace);
+      await writeJson(path.join(workspace, "child.ctrlyoke.json"), {
+        worktreePresets: { mine: { mode: "named", branch: "file-lane" } },
+        worktree: { use: "mine" },
+        steps: [cwdProbe("file-child-cwd.txt")],
+      });
+      await writeJson(path.join(workspace, "parent.ctrlyoke.json"), {
+        worktreePresets: { mine: { mode: "named", branch: "parent-lane" } },
+        steps: [{ type: "workflow", workflow: "child.ctrlyoke.json" }],
+      });
+      commitAll(workspace, "add workflows");
+      const parent = createInstance();
+      instances.push(parent);
+      assert.strictEqual(
+        await parent.loadPromptFile(
+          path.join(workspace, "parent.ctrlyoke.json")
+        ),
+        true
+      );
+      await parent.executeLoadedPromptFile();
+      assert.strictEqual(
+        parent.promptQueue.getState().status,
+        EXECUTION_STATES.COMPLETED,
+        JSON.stringify(parent.promptQueue.getState().results)
+      );
+      assert.strictEqual(
+        (await recordedWorktree(workspace, launchedChild(instances, parent)))
+          ?.branchName,
+        "file-lane"
+      );
+      assert.strictEqual(await recordedWorktree(workspace, parent), undefined);
+    } finally {
+      restoreGitTimeouts();
+      await disposeAll(instances, workspace);
+      removeTempDir(`${workspace}.worktrees`);
+    }
+  });
+
+  test("a root worktree reference its own catalog lacks fails the run before any step", async () => {
+    expectNoJoinedChildren("the run fails before any step");
+    const workspace = makeTempDir("ctrlyoke-worktree-preset-dangling-");
+    const { createInstance, instances } = makeInstanceFactory(workspace);
+    try {
+      const parentPath = path.join(workspace, "parent.ctrlyoke.json");
+      await writeJson(parentPath, {
+        worktree: { use: "missing" },
+        steps: [cwdProbe("never.txt")],
+      });
+      const parent = createInstance();
+      instances.push(parent);
+      assert.strictEqual(await parent.loadPromptFile(parentPath), true);
+      await parent.executeLoadedPromptFile();
+      const state = parent.promptQueue.getState();
+      assert.strictEqual(state.status, EXECUTION_STATES.ERROR);
+      assert.strictEqual(state.results[0].status, STEP_STATUS.FAILED);
+      assert.match(
+        state.results[0].error ?? "",
+        /worktree: Preset 'missing' isn't defined in this workflow\./
+      );
+      // Never silently the plain checkout: the step did not run anywhere.
+      await assert.rejects(fs.access(path.join(workspace, "never.txt")));
+    } finally {
+      await disposeAll(instances, workspace);
+    }
+  });
+
+  test("a child worktree reference that resolves nowhere fails its step at launch: inline against the parent, file against itself", async () => {
+    expectNoJoinedChildren("both children fail before they launch");
+    const workspace = makeTempDir("ctrlyoke-worktree-preset-child-dangling-");
+    const { createInstance, instances } = makeInstanceFactory(workspace);
+    try {
+      await writeJson(path.join(workspace, "child.ctrlyoke.json"), {
+        worktree: { use: "missing" },
+        steps: [cwdProbe("file-never.txt")],
+      });
+      const failedLaunch = async (
+        name: string,
+        step: Record<string, unknown>
+      ): Promise<string | undefined> => {
+        const parentPath = path.join(workspace, `${name}.ctrlyoke.json`);
+        await writeJson(parentPath, { steps: [step] });
+        const parent = createInstance();
+        instances.push(parent);
+        assert.strictEqual(await parent.loadPromptFile(parentPath), true);
+        await parent.executeLoadedPromptFile();
+        const [result] = parent.promptQueue.getState().results;
+        assert.strictEqual(result.status, STEP_STATUS.FAILED);
+        return result.error;
+      };
+      assert.strictEqual(
+        await failedLaunch("inline-parent", {
+          type: "workflow",
+          workflow: {
+            worktree: { use: "lane" },
+            // Its own catalog does not resolve its root reference.
+            worktreePresets: { lane: { mode: "managed" } },
+            steps: [cwdProbe("inline-never.txt"), cwdProbe("again.txt")],
+          },
+        }),
+        "Sub-workflow could not start: worktree: Preset 'lane' isn't defined in this workflow."
+      );
+      assert.strictEqual(
+        await failedLaunch("file-parent", {
+          type: "workflow",
+          workflow: "child.ctrlyoke.json",
+        }),
+        "Sub-workflow could not start: worktree: Preset 'missing' isn't defined in this workflow."
+      );
+      assert.strictEqual(instances.length, 2, "no child was launched");
+      await assert.rejects(fs.access(path.join(workspace, "inline-never.txt")));
+      await assert.rejects(fs.access(path.join(workspace, "file-never.txt")));
+    } finally {
+      await disposeAll(instances, workspace);
+    }
+  });
+
   test("a file child uses top-level script lookup while @ references and nested workflows resolve beside sourcePath", async () => {
     const workspace = makeTempDir("ctrlyoke-file-paths-");
     const external = makeTempDir("ctrlyoke-file-trusted-");

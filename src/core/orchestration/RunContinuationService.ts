@@ -1059,7 +1059,8 @@ function mergeIntoSharedRootIssueInGroup(
       use: stepParentCheckoutUse(
         step,
         parentRunsInMainCheckout,
-        step._runtime?.stepId ? plans?.get(step._runtime.stepId) : undefined
+        step._runtime?.stepId ? plans?.get(step._runtime.stepId) : undefined,
+        source.worktreePresets
       ),
     });
   }

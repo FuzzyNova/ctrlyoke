@@ -11,6 +11,10 @@ import type {
   WorktreeResolution,
   WorkingFileWorktreeRuntime,
 } from "../types/CtrlYokeTypes";
+import {
+  isWorktreePresetReference,
+  WorktreePresetUnresolvedError,
+} from "../types/WorktreePresetResolver";
 import { evaluateWorkspaceEligibility } from "./WorktreeUtils";
 import {
   classifyWorktreeDirectoryValue,
@@ -48,6 +52,11 @@ export interface WorkspaceWorktreeResolution extends WorktreeResolution {
 }
 
 function normalizeDefault(value: WorktreeDefaultConfig): WorktreeResolution {
+  // Settings defaults resolve no preset yet (decision 13, a later stage of
+  // WORKTREE_PRESETS_UX_PLAN.md); a reference is refused, never dropped.
+  if (isWorktreePresetReference(value)) {
+    throw new WorktreePresetUnresolvedError(value, "defaults.worktree");
+  }
   const config = normalizeNamedDirectory(toWorktreeObjectConfig(value));
   if (config === false) {
     return { origin: WORKTREE_CONFIG_ORIGINS.DEFAULT };
@@ -64,13 +73,21 @@ function normalizeDefault(value: WorktreeDefaultConfig): WorktreeResolution {
   return { origin: WORKTREE_CONFIG_ORIGINS.DEFAULT, config: { ...config } };
 }
 
-/** Resolve only the workflow-authored and settings-default tiers. */
+/**
+ * Resolve only the workflow-authored and settings-default tiers. `authored`
+ * comes from a run-start view, which has already resolved a preset reference
+ * the definition's scope can resolve (`RunStartView.resolve`); a reference
+ * still here names no preset, and fails rather than run in the plain checkout.
+ */
 export function resolveWorktreeSelection(
   authored: WorktreeConfig | undefined,
   defaultValue: WorktreeDefaultConfig
 ): WorktreeResolution {
   if (authored === undefined) {
     return normalizeDefault(defaultValue);
+  }
+  if (isWorktreePresetReference(authored)) {
+    throw new WorktreePresetUnresolvedError(authored);
   }
   const config = normalizeNamedDirectory(toWorktreeObjectConfig(authored));
   return config === false

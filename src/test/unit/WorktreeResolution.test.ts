@@ -15,8 +15,28 @@ import {
   resolveWorktreeForStart,
   inheritsParentExecutionRoot,
 } from "../../utils/WorktreeResolution";
+import { WorktreePresetUnresolvedError } from "../../types/WorktreePresetResolver";
 
 suite("WorktreeResolution", () => {
+  test("refuses a preset reference rather than run in the plain checkout", async () => {
+    assert.throws(
+      () => resolveWorktreeSelection({ use: "lane" }, false),
+      (error: Error) =>
+        error instanceof WorktreePresetUnresolvedError &&
+        error.message ===
+          "worktree: Preset 'lane' isn't defined in this workflow."
+    );
+    await assert.rejects(
+      resolveWorktreeForStart({ use: "lane" }, false, [], undefined, false),
+      WorktreePresetUnresolvedError
+    );
+    // A settings default that names a preset is refused too, never dropped.
+    assert.throws(
+      () => resolveWorktreeSelection(undefined, { use: "lane" }),
+      (error: Error) => error.message.startsWith("defaults.worktree: ")
+    );
+  });
+
   test("continues a recorded named directory branch with current setup after defaults change", () => {
     const recorded = {
       mode: WORKTREE_MODES.NAMED,

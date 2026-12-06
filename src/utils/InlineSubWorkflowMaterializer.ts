@@ -19,6 +19,11 @@ import {
   PROMPT_PROPERTIES,
 } from "../types/DashboardConstants";
 import { resolveInheritedCondition } from "../types/ExecutionPropertyResolver";
+import {
+  isWorktreePresetReference,
+  resolveWorktreePreset,
+  WorktreePresetUnresolvedError,
+} from "../types/WorktreePresetResolver";
 import { ConfigurationUtils } from "./ConfigurationUtils";
 import {
   VarSubstitutionValidationError,
@@ -135,6 +140,12 @@ export function getInlineSubWorkflowPosition(
  * explicit value, `false` included), and `trustedExternalRoots`, which is
  * always the parent's effective set. `conditions` and `worktreePresets` are
  * the inline definition's own catalogs.
+ *
+ * A root `worktree: { use }` in the inline definition resolves against the
+ * PARENT's `worktreePresets` ({@link resolveInlineChildWorktree}), and the
+ * child gets the resolved copy. Throws `WorktreePresetUnresolvedError` when
+ * the parent does not define the name: a launch fails the step on it, and a
+ * preview reports it.
  */
 export function materializeInlineSubWorkflow(
   parent: PromptFile,
@@ -157,7 +168,10 @@ export function materializeInlineSubWorkflow(
   const { promptFile: flat, name: inlineDefinitionName } =
     normalizeInlineWorkflowDefinition(inline);
   const normalized = applyInlineIdentities(flat, readInlineIdentities(inline));
-  const definition = layerInlineRoot(parent, normalized, hostOverrides);
+  const definition = resolveInlineChildWorktree(
+    parent,
+    layerInlineRoot(parent, normalized, hostOverrides)
+  );
 
   const workflowName = parentName?.trim() || parent.name?.trim() || "Workflow";
   // `steps[].name` substitutes at dispatch, so the caller passes the step's
@@ -192,6 +206,29 @@ function isConditionSite(
 }
 
 /**
+ * Decision 4 of WORKTREE_PRESETS_UX_PLAN.md: an inline child's root
+ * `worktree` reference resolves against the catalog of the workflow that
+ * contains the inline definition (`parent`), never the child's own, because
+ * the parent creates the child's worktree before the child exists. The child
+ * gets the resolved copy; the parent's file keeps the reference. Throws
+ * `WorktreePresetUnresolvedError` when `parent` does not define the name.
+ */
+export function resolveInlineChildWorktree(
+  parent: Pick<PromptFile, "worktreePresets">,
+  definition: PromptFile
+): PromptFile {
+  if (!isWorktreePresetReference(definition.worktree)) return definition;
+  const result = resolveWorktreePreset(
+    parent.worktreePresets,
+    definition.worktree
+  );
+  if (!result.resolved) {
+    throw new WorktreePresetUnresolvedError(definition.worktree);
+  }
+  return { ...definition, worktree: result.value };
+}
+
+/**
  * The top-level root as an inline child inherits from it: its authored keys
  * only. A key the working file names in `_runtime.settingsDefaultedKeys` was
  * backfilled from settings, so the child gets it from settings too, never
@@ -207,11 +244,13 @@ export function authoredWorkingRoot(definition: PromptFile): PromptFile {
 }
 
 /**
- * The part of a parent root {@link layerInlineRoot} reads: its inheritable
- * execution keys, a run-form `priorContext`, `trustedExternalRoots`,
- * `maxSteps` and `vars`. Layering a child over it gives exactly what
- * layering over the whole parent gives, so a joined child's launch record
- * (`ChildDefinitionInputs.inherited`) holds only this.
+ * The part of a parent root a child launch reads: its inheritable execution
+ * keys, a run-form `priorContext`, `trustedExternalRoots`, `maxSteps` and
+ * `vars` ({@link layerInlineRoot}), and the `worktreePresets` a child's
+ * worktree reference resolves against ({@link resolveInlineChildWorktree}).
+ * Building a child over it gives exactly what building over the whole parent
+ * gives, so a joined child's launch record (`ChildDefinitionInputs.inherited`)
+ * holds only this.
  */
 export function inheritedParentRootOf(workingRoot: PromptFile): PromptFile {
   const inherited: Record<string, unknown> = {};
@@ -230,6 +269,8 @@ export function inheritedParentRootOf(workingRoot: PromptFile): PromptFile {
     inherited.trustedExternalRoots = parent.trustedExternalRoots;
   if (parent.maxSteps !== undefined) inherited.maxSteps = parent.maxSteps;
   if (parent.vars !== undefined) inherited.vars = parent.vars;
+  if (parent.worktreePresets !== undefined)
+    inherited.worktreePresets = parent.worktreePresets;
   return structuredClone(inherited) as PromptFile;
 }
 

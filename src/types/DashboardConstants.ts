@@ -5804,6 +5804,11 @@ export const WORKFLOW_VALIDATION_WARNING_CODES = {
   UNKNOWN_PROPERTY: "unknown-property",
   CONDITION_PRESET_UNRESOLVED: "condition-preset-unresolved",
   /**
+   * A `worktree: { use }` names no preset in the catalog its scope resolves
+   * against; the run (or that sub-workflow step) would fail before it starts.
+   */
+  WORKTREE_PRESET_UNRESOLVED: "worktree-preset-unresolved",
+  /**
    * A script comparison states a `compareSource`/`operator` but gives no
    * `expected` value, so the stated comparison never runs and the check falls
    * back to "the script exited 0".
