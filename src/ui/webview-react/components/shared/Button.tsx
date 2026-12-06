@@ -17,11 +17,14 @@ export const Button: React.FC<ButtonProps> = ({
   const baseClasses =
     "inline-flex items-center justify-center font-medium rounded-sm transition-colors focus:outline-hidden disabled:opacity-50 disabled:cursor-not-allowed";
 
+  // Both carry the theme's button border: Default Dark Modern draws secondary
+  // buttons with a transparent background and only that border, so without
+  // it a secondary button renders as plain text.
   const variantClasses = {
     primary:
       "bg-btn-bg text-btn-fg hover:bg-btn-hover border border-btn-border",
     secondary:
-      "bg-btn-secondary-bg text-btn-secondary-fg hover:bg-btn-secondary-hover",
+      "bg-btn-secondary-bg text-btn-secondary-fg hover:bg-btn-secondary-hover border border-btn-border",
     danger: "bg-indicator-error text-btn-fg hover:opacity-90",
   };
 

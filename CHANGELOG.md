@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Secondary buttons show the theme's button border, so they read as buttons in themes with a transparent secondary background, such as Default Dark Modern.
 - Template variables can opt in to preserving an explicitly cleared value with `allowEmpty: true`, so Spec-Driven Loop can create lanes with no setup command.
 - The steps panel and header ignore unrelated streamed output entries, keeping their renders stable during ordinary CLI/status appends.
 - Dry Run and inline step cards show harness details only for prompt steps; script and workflow steps no longer inherit a harness or permission display.
