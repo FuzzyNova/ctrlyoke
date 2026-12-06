@@ -257,7 +257,7 @@ export const Header: React.FC = () => {
 
   return (
     <>
-      <header className="header cy-no-select grid grid-cols-[auto_minmax(0,1fr)_auto] lg:grid-cols-[auto_minmax(0,1fr)_auto_minmax(0,500px)_auto_minmax(0,1fr)_auto] gap-x-1 items-center sm:px-3 py-1.5 border-b-2 border-panel-border bg-sidebar-bg shrink-0 overflow-visible">
+      <header className="header cy-no-select grid grid-cols-[auto_minmax(0,1fr)_auto] lg:grid-cols-[auto_minmax(0,1fr)_auto_minmax(0,500px)_auto_minmax(0,1fr)_auto] gap-x-1 items-center sm:px-3 py-1.5 border-b-2 border-panel-border bg-app-bar-bg shrink-0 overflow-visible">
         {/* Left Section: Workflow Controls + action controls — always top-left (col 1) at
             every tier so the workflow picker anchors the corner. */}
         <div className="header-left col-start-1 row-start-1 justify-self-start min-w-0 flex items-center gap-1 sm:gap-2 pl-1 sm:pl-0">
