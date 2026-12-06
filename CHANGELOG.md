@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- When a sibling VS Code window continues a run, viewers switch to its external watch entry for live updates and return to the local run view when it finishes.
 - Workspaces inside directories ignored by an enclosing Git repository are treated as non-Git workspaces for workflow discovery, hosted search and execution lease scoping.
 
 ### Added

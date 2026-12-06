@@ -239,6 +239,8 @@ function createHost(
         internal.retiredInstances.set(workflowId, instance);
       }
     },
+    rebindExternalRunViewers: async () => undefined,
+    refreshExternalRunViews: async () => undefined,
     workspaceRoot,
     saveState: async () => undefined,
     getOutputHistoryManager: () => new OutputHistoryManager(workspaceRoot),

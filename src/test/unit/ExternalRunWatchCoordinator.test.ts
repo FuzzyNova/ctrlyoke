@@ -158,6 +158,8 @@ class TestHost implements ExternalRunWatchHost {
   readonly fileWatcherFactory = new TestFileWatcherFactory();
   readonly instances: ExternalRunWatchInstance[] = [];
   readonly retired: string[] = [];
+  readonly rebound: Array<{ workflowKey: WorkflowKey; runRef: RunRef }> = [];
+  readonly refreshed: WorkflowKey[] = [];
   readonly outputHistoryManager: OutputHistoryManager;
   readonly runnerHostIdentity: RunnerHostIdentity;
   constructor(
@@ -190,6 +192,14 @@ class TestHost implements ExternalRunWatchHost {
       (instance) => instance.id === workflowId
     );
     if (index !== -1) this.instances.splice(index, 1);
+  }
+
+  async rebindExternalRunViewers(workflowKey: WorkflowKey, runRef: RunRef): Promise<void> {
+    this.rebound.push({ workflowKey, runRef });
+  }
+
+  async refreshExternalRunViews(workflowKey: WorkflowKey): Promise<void> {
+    this.refreshed.push(workflowKey);
   }
 
   saveState(): Promise<void> {
@@ -1270,7 +1280,7 @@ suite("ExternalRunWatchCoordinator ownership", () => {
     }
   });
 
-  test("preserves the active local execution and retires only a paused one", async () => {
+  test("preserves in-flight instances and retires paused and completed ones", async () => {
     const workspace = await fs.mkdtemp(
       path.join(os.tmpdir(), "ctrlyoke-coordinator-local-")
     );
@@ -1304,6 +1314,41 @@ suite("ExternalRunWatchCoordinator ownership", () => {
       );
       assert.deepStrictEqual(host.retired, ["paused"]);
       assert.ok(coordinator.getEntry(run.workflowKey));
+      assert.deepStrictEqual(host.rebound, [
+        { workflowKey: run.workflowKey, runRef: run.runRef },
+      ]);
+
+      await coordinator.handleExternalRunFinished(
+        run.workflowKey,
+        run.filePath,
+        "lock-deleted"
+      );
+      assert.deepStrictEqual(host.refreshed, [run.workflowKey]);
+
+      const completedRun = await createLiveRun(
+        workspace,
+        RUNNER_IDS.CLI,
+        "takeover-completed"
+      );
+      host.instances.push(
+        fakeInstance(
+          "completed",
+          completedRun.filePath,
+          EXECUTION_STATES.COMPLETED
+        )
+      );
+      assert.strictEqual(
+        await coordinator.startExternalRunWatchSessionIfExternal(
+          completedRun.filePath,
+          workspace
+        ),
+        true
+      );
+      assert.ok(host.retired.some((id) => id === "completed"));
+      assert.strictEqual(
+        host.rebound.at(-1)?.workflowKey,
+        completedRun.workflowKey
+      );
     } finally {
       ExternalRunWatchSession.prototype.start = originalStart;
       await fs.rm(workspace, { recursive: true, force: true });

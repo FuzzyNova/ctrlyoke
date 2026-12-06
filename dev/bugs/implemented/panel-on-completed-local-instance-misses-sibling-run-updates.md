@@ -2,7 +2,7 @@
 
 - **Found:** 2026-12-04 by Nathan (daily driver + dev host on the same repo), diagnosed by Claude Code
 - **Area:** `src/core/orchestration/ExternalRunWatchCoordinator.ts`, `src/ui/webview-react/messaging/inboundMessageRouter.ts`
-- **Severity:** medium
+- **Resolution:** fixed in this commit
 
 ## Symptom
 
