@@ -1758,11 +1758,13 @@ export class ExecutionPreviewService {
     const isInteractive =
       properties.executionMode === EXECUTION_MODES.INTERACTIVE;
     const environmentKeys = new Set<string>([
-      ...Object.keys(
+      ...Object.entries(
         isInteractive
           ? (provider.getInteractiveSpawnEnv?.() ?? {})
           : (provider.getHeadlessSpawnEnv?.() ?? {})
-      ),
+      )
+        .filter(([, value]) => value !== undefined)
+        .map(([key]) => key),
     ]);
     const promptOnStdin =
       !isInteractive &&

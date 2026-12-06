@@ -2,7 +2,7 @@
 
 - **Found:** 2026-11-30 by an antigravity-cli step of the inline-workflow implementation run, while running `npm test` inside an agy step
 - **Area:** `src/core/harness/shared/ProviderStatuslineRegistration.ts`, `src/utils/SpawnEnvironment.ts`, `src/core/harness/shared/CliTransportCoordinator.ts`
-- **Severity:** low
+- **Resolution:** fixed in this commit
 
 ## Symptom
 

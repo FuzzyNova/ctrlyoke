@@ -61,7 +61,11 @@ suite("ProviderStatuslineRegistration", () => {
       { kind: PERSISTENT_VALUE_INSTALL_RESULT_KINDS.NO_OP, captured: false }
     );
     assert.strictEqual(registration.enabled, false);
-    assert.deepStrictEqual(registration.buildSpawnEnv(), {});
+    assert.deepStrictEqual(registration.buildSpawnEnv(), {
+      CTRLYOKE_TEST_STATUSLINE_TOKEN: undefined,
+      CTRLYOKE_TEST_STATUSLINE_DIR: undefined,
+      CTRLYOKE_STATUSLINE_WORKSPACE_ROOT: undefined,
+    });
   });
 
   test("written install enables statusline and builds configured env and path", async () => {
@@ -107,7 +111,11 @@ suite("ProviderStatuslineRegistration", () => {
     );
     assert.strictEqual(registration.enabled, false);
     assert.strictEqual(registration.snapshotPath, undefined);
-    assert.deepStrictEqual(registration.buildSpawnEnv(), {});
+    assert.deepStrictEqual(registration.buildSpawnEnv(), {
+      CTRLYOKE_TEST_STATUSLINE_TOKEN: undefined,
+      CTRLYOKE_TEST_STATUSLINE_DIR: undefined,
+      CTRLYOKE_STATUSLINE_WORKSPACE_ROOT: undefined,
+    });
   });
 
   test("install failures are a no-op", async () => {
@@ -121,7 +129,11 @@ suite("ProviderStatuslineRegistration", () => {
       { kind: PERSISTENT_VALUE_INSTALL_RESULT_KINDS.NO_OP, captured: false }
     );
     assert.strictEqual(registration.enabled, false);
-    assert.deepStrictEqual(registration.buildSpawnEnv(), {});
+    assert.deepStrictEqual(registration.buildSpawnEnv(), {
+      CTRLYOKE_TEST_STATUSLINE_TOKEN: undefined,
+      CTRLYOKE_TEST_STATUSLINE_DIR: undefined,
+      CTRLYOKE_STATUSLINE_WORKSPACE_ROOT: undefined,
+    });
   });
 
   test("reset clears prompt state and install result while retaining cleanup paths", async () => {
@@ -136,7 +148,11 @@ suite("ProviderStatuslineRegistration", () => {
     assert.strictEqual(registration.workspaceRoot, undefined);
     assert.strictEqual(registration.snapshotPath, undefined);
     assert.strictEqual(registration.enabled, false);
-    assert.deepStrictEqual(registration.buildSpawnEnv(), {});
+    assert.deepStrictEqual(registration.buildSpawnEnv(), {
+      CTRLYOKE_TEST_STATUSLINE_TOKEN: undefined,
+      CTRLYOKE_TEST_STATUSLINE_DIR: undefined,
+      CTRLYOKE_STATUSLINE_WORKSPACE_ROOT: undefined,
+    });
     assert.deepStrictEqual(registration.snapshotPaths, snapshotPaths);
     assert.strictEqual(registration.consumeInstallResult(), undefined);
   });

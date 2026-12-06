@@ -89,6 +89,28 @@ suite("ClaudeHarnessAdapter", () => {
     assert.strictEqual(provider.shouldRetainWorkflowArtifactsForReuse(), true);
   });
 
+  test("overrides inherited statusline variables when tracking is disabled", () => {
+    const keys = [
+      "CTRLYOKE_CLAUDE_STATUSLINE_TOKEN",
+      "CTRLYOKE_CLAUDE_STATUSLINE_DIR",
+      "CTRLYOKE_STATUSLINE_WORKSPACE_ROOT",
+    ];
+    const original = Object.fromEntries(
+      keys.map((key) => [key, process.env[key]])
+    );
+    try {
+      for (const key of keys) process.env[key] = "outer-value";
+      const provider = new ClaudeHarnessAdapter();
+      const childEnv = { ...process.env, ...provider.getHeadlessSpawnEnv() };
+      for (const key of keys) assert.strictEqual(childEnv[key], undefined);
+    } finally {
+      for (const [key, value] of Object.entries(original)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+  });
+
   test("merges sandbox settings into the single Claude hook settings file", async () => {
     const provider = new ClaudeHarnessAdapter();
     const preparation = await provider.planNotificationHookArgs(

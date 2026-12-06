@@ -19,5 +19,12 @@ export function withWorkingDirectoryEnv(
   env: NodeJS.ProcessEnv | undefined,
   cwd: string
 ): NodeJS.ProcessEnv {
-  return { ...(env ?? process.env), PWD: cwd };
+  return {
+    ...Object.fromEntries(
+      Object.entries(env ?? process.env).filter(
+        ([, value]) => value !== undefined
+      )
+    ),
+    PWD: cwd,
+  };
 }

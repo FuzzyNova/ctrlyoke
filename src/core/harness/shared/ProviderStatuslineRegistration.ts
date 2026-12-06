@@ -125,19 +125,19 @@ export class ProviderStatuslineRegistration {
   }
 
   buildSpawnEnv(): NodeJS.ProcessEnv {
-    if (
-      !this.enabledForPrompt ||
-      !this.currentToken ||
-      !this.currentDirectory
-    ) {
-      return {};
-    }
+    const trackingEnabled =
+      this.enabledForPrompt && !!this.currentToken && !!this.currentDirectory;
     return {
-      [this.options.tokenEnvironmentVariable]: this.currentToken,
-      [this.options.directoryEnvironmentVariable]: this.currentDirectory,
-      ...(this.currentWorkspaceRoot
-        ? { CTRLYOKE_STATUSLINE_WORKSPACE_ROOT: this.currentWorkspaceRoot }
-        : {}),
+      [this.options.tokenEnvironmentVariable]: trackingEnabled
+        ? this.currentToken
+        : undefined,
+      [this.options.directoryEnvironmentVariable]: trackingEnabled
+        ? this.currentDirectory
+        : undefined,
+      CTRLYOKE_STATUSLINE_WORKSPACE_ROOT:
+        trackingEnabled && this.currentWorkspaceRoot
+          ? this.currentWorkspaceRoot
+          : undefined,
     };
   }
 
