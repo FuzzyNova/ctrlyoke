@@ -28,15 +28,12 @@ const PULL_TAB_WIDTH = {
   withMenu: 83,
 } as const;
 
-/**
- * Edge-anchored drawer pull: flat against the screen edge and the bottom of
- * the bar, with only its top inner corner rounded.
- */
+/** Edge-anchored drawer pull: flat against the screen edge, rounded inward. */
 const pullClass = (open: boolean, edge: "left" | "right"): string =>
   `control-button flex items-center justify-center ${btnSize.mobileToggleButton} ${
     edge === "left"
-      ? "rounded-tr-button border-t border-r"
-      : "rounded-tl-button border-t border-l"
+      ? "rounded-r-button border-y border-r"
+      : "rounded-l-button border-y border-l"
   } border-btn-border transition-colors ${
     open
       ? "cy-contrast-active bg-btn-bg text-btn-fg"
@@ -48,12 +45,9 @@ const pullClass = (open: boolean, edge: "left" | "right"): string =>
  * workflow's Run / Pause / Stop in the centre, and the Workflow Properties
  * pull on the right — each on the side its drawer slides in from.
  *
- * Every button sits flush on the bar's bottom border (no bottom border or
- * radius of its own). The bar keeps that border everywhere so the buttons
- * always have an edge to stand on: on iPhones the home-indicator strip below
- * the bar (App's `.safe-area-spacer`) shares its background and would
- * otherwise leave them floating. The top padding keeps a wider gap from the editor footer's
- * pickers above, so a tap aimed at one row doesn't land on the other.
+ * The buttons sit on the bar's bottom edge, and the top padding keeps a wider
+ * gap from the editor footer's pickers above, so a tap aimed at one row
+ * doesn't land on the other.
  *
  * It hides while the on-screen keyboard is probably up, so it never sits
  * between the content being typed into and the keyboard. Every button acts on
@@ -78,7 +72,7 @@ export const MobileFooterNav: React.FC<MobileFooterNavProps> = ({
   return (
     <footer
       ref={footerRef}
-      className={`mobile-footer-nav cy-no-select grid shrink-0 grid-cols-[1fr_auto_1fr] items-end border-y-2 border-panel-border bg-app-bar-bg pt-3 ${
+      className={`mobile-footer-nav cy-no-select grid shrink-0 grid-cols-[1fr_auto_1fr] items-end border-t-2 border-panel-border bg-app-bar-bg pt-3 ${
         keyboardOpen ? "hidden" : ""
       }`}
       aria-label="Workflow controls"

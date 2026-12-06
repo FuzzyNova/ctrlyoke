@@ -143,9 +143,7 @@ export const HEADER_BUTTON_SIZES = {
   footerNav: {
     iconButton:
       "h-(--cy-footer-nav-button-height) min-w-(--cy-touch-target-min-width) px-2 text-sm",
-    // Flush against the bottom of the bar: no bottom border or radius.
-    groupContainer:
-      "h-(--cy-footer-nav-button-height) rounded-b-none border-b-0",
+    groupContainer: "h-(--cy-footer-nav-button-height)",
     splitButtonMain: "h-full px-2 sm:px-3 text-sm",
     splitButtonDropdown:
       "h-full min-w-[calc(var(--cy-touch-target-min-width)-2px)] px-2 text-sm",
