@@ -37,8 +37,10 @@ export interface StepPresetsEditorProps {
   narrow?: boolean;
 }
 
-const INPUT_CLASS =
-  "w-full px-2 py-1 text-sm bg-input-bg text-input-fg border border-input-border rounded-sm focus:outline-hidden focus:border-focus-border disabled:opacity-50";
+/** Input styling without a width, for controls that share a row. */
+const INPUT_BASE_CLASS =
+  "px-2 py-1 text-sm bg-input-bg text-input-fg border border-input-border rounded-sm focus:outline-hidden focus:border-focus-border disabled:opacity-50";
+const INPUT_CLASS = `w-full ${INPUT_BASE_CLASS}`;
 const LABEL_CLASS = "text-xs font-medium text-foreground";
 const CHIP =
   "rounded-sm border border-border px-1 text-xxs text-description-fg";
@@ -105,9 +107,9 @@ const ParamRow: React.FC<{
       className="flex flex-col gap-1 rounded-sm border border-border p-2"
       data-testid={`${id}-param-${name}`}
     >
-      <div className="flex items-center gap-2">
+      <div className="flex min-w-0 items-center gap-2">
         <LocalTextInput
-          className={`${INPUT_CLASS} font-mono`}
+          className={`${INPUT_BASE_CLASS} min-w-0 flex-1 font-mono`}
           aria-label={`Param name ${name}`}
           value={name}
           readOnly={readOnly}
@@ -119,7 +121,7 @@ const ParamRow: React.FC<{
         />
         <select
           aria-label={`Type of param ${name}`}
-          className={`${INPUT_CLASS} w-28 shrink-0`}
+          className={`${INPUT_BASE_CLASS} w-24 shrink-0`}
           value={type}
           disabled={readOnly}
           onChange={(event) => {
@@ -140,11 +142,14 @@ const ParamRow: React.FC<{
             </option>
           ))}
         </select>
-        {required && <span className={CHIP}>Required</span>}
+        {required && (
+          <span className={`${CHIP} shrink-0 whitespace-nowrap`}>Required</span>
+        )}
         {!readOnly && (
           <Button
             size="sm"
             variant="secondary"
+            className="shrink-0"
             aria-label={`Remove param ${name}`}
             title="Remove param"
             onClick={onRemove}
