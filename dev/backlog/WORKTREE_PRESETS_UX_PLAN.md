@@ -350,13 +350,20 @@ Numbered so each matches the conditions plan where one exists.
 
 13. **The settings default `worktree` can name a preset** (parity with the
     conditions follow-up). `defaults.worktree` accepts `{ use }` naming a
-    built-in or library preset:
-    - fallbacks and previews read the resolved config;
-    - seeding writes the reference and copies the preset into the run's
-      `worktreePresets`, even into a file's own map. A workflow with a
-      different preset of that name gets the resolved config;
-    - an unresolvable default is seeded as written and warned about, never
-      dropped;
+    built-in or library preset. Unlike `endCondition`, `defaults.worktree`
+    is never seeded into the working file: it is a run-start fallback
+    (`RunStartView.resolve(authored, ConfigurationUtils.getDefaultWorktree())`
+    and the preview/startup callers). So (revised in round 5):
+    - the reference is resolved against the settings library plus built-ins
+      where the default is read, by one pure helper in `src/types` (the
+      worktree counterpart of `resolveDefaultCondition`). Run start,
+      previews, the dry run and the panel's Inherit preview all read the
+      resolved config;
+    - nothing is copied into the run's `worktreePresets`;
+    - an unresolvable default fails the run before any step with the
+      existing "defaults.worktree: Preset 'x' isn't defined…" message, and
+      the dry run shows it as a blocker. It is never replaced by the plain
+      checkout;
     - the settings page's worktree default uses the same preset select.
 
 14. **Reset all to default.** It replaces `worktreePresets` with the seeded
@@ -584,25 +591,44 @@ Decisions).
     (it had landed under Changed with a stray blank line); a redundant alias
     in the editor.
 
+- **Round 4** (reviewed 2026-12-06; `npm test` green): stages 2 and 3 are
+  complete.
+  - Panel wiring (`1526fd840`): `containingWorktreePresets` on
+    `InlineProjectionViewMessage` and in the settings store; one resolver,
+    `effectiveWorktreeSelection` in `settingsStore.ts`, for the panel and
+    the `WorkflowSwitcher` header; a root-only "Inherit (<name>)" entry while
+    the settings default is a reference; docs and CHANGELOG.
+  - `PresetCatalogEditor` extracted, `ConditionPresetsEditor` rewrapped with
+    its tests unchanged; name helpers in `utils/presetCatalog.ts`
+    (`28addc2e9`).
+  - `WorktreePresetsEditor`, `countWorktreePresetReferences` (in
+    `ConditionPresetUsage.ts`, sharing its traversal) and
+    `worktreePresetWarnings` (`src/types/WorktreePresetWarnings.ts`)
+    (`ab6edffad`).
+  - The "Worktree presets (N)" section (`settings-worktree-presets`),
+    `revealWorktreePresets`, Edit preset and the hint at the root, the
+    parity guard move, the additive `singleStep` flag on
+    `InlineProjectionViewFrame`, docs and CHANGELOG (`a94157c8e`).
+  - Review fix: in an inline projection the section counted the
+    projection's root reference against its own map and checked conflict
+    warning (a) against the unresolved reference. The root reference
+    resolves against the containing catalog, so it no longer counts there,
+    and warnings use the resolved effective worktree.
+
 ### Next
 
-- **Round 4 (queued):** the rest of stage 2 and stage 3.
-  - The inline projection message and settings store carry the containing
-    workflow's `worktreePresets` (level n-1 of the stack, the base for depth
-    1); the panel passes the root's own catalog or that one to
-    `WorktreeConfigEditor`, handles a reference as the effective worktree,
-    and computes the Inherit label.
-  - Extract `PresetCatalogEditor` and rewrap `ConditionPresetsEditor`.
-  - `WorktreePresetsEditor`, generalized use counts, the named note and the
-    conflict warnings (pure helpers and the component).
-  - The panel's "Worktree presets (N)" section, `revealWorktreePresets`,
-    Edit preset and the no-presets hint wired to it, the parity guard move,
-    docs and CHANGELOG.
-- **Round 5:** Stage 4: the settings library, defaults,
-  `defaults.worktree` `{ use }` (including the Inherit label when the
-  settings default is a reference), the effective-catalog lookup for inline
-  children; generalize `seedConditionPresets`/`resetConditions` and the
-  settings-default helpers here.
+- **Round 5 (queued):** Stage 4.
+  - Settings schema (in place at v3), `CtrlYokeSettings`, `SETTING_PATHS`,
+    `ConfigurationUtils`, sensitivity, dashboard sync and the webview's
+    `globalSettings` for `worktreePresets`/`defaults.worktreePresets`;
+    generic `seedPresets`/`resetPresets` replacing the condition-only
+    helpers; seeding in `populateSettingsDefaults`; coverage test edits.
+  - `defaults.worktree` `{ use }` resolved against library + built-ins
+    (revised decision 13); the effective-catalog lookup for inline
+    children; the panel's Inherit preview and Set as default on a
+    reference (decision 5's identical-content rule).
+  - The settings "Worktree presets" card and the worktree default's preset
+    select on `DefaultsHarnessPage`; docs and CHANGELOG.
 - **Round 6:** Stage 5, the library in the panel, then a whole-spec audit.
 
 ### Decisions
@@ -640,3 +666,15 @@ Decisions).
   applies at the root, when the settings default is a reference (stage 4).
 - Until stage 4, the catalog an inline projection's editor offers is the
   containing workflow's authored map, the same one launch uses today.
+- Edit preset and the no-presets hint are hidden in an inline projection
+  (round 4): the containing catalog belongs to the parent's view, and going
+  up a level is an async host round trip that a reveal would have to
+  survive. The docs say to return to the containing workflow.
+- The worktree preset reveal state sits beside the condition one in
+  `uiStore` rather than being generalized (round 4); fine as is.
+- Deleting the last preset in the panel writes `worktreePresets: {}`, which
+  blocks settings seeding for that workflow (decision 8: a file's own map,
+  even `{}`, wins whole). Same as conditions.
+- `defaults.worktree` is a run-start fallback, never seeded into the
+  working file, so decision 13 was revised: resolve the reference where the
+  default is read; nothing is copied into the run's catalog (round 5).
