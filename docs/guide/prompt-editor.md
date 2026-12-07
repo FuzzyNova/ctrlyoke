@@ -220,14 +220,14 @@ view, each with an eye icon to unhide it.
 
 **Properties** at the left of the footer opens the full set of step
 properties, and the footer's pickers give way to its tabs: **Harness**,
-**Context**, **Validation**, **MCP**, **Hooks** and **Permissions**. They match
+**Definitions**, **Validation**, **MCP**, **Hooks** and **Permissions**. They match
 the [workflow properties panel](/workflows/properties-panel), but apply to this
 step only:
 
 | Tab             | Step fields                                                                                                      |
 | --------------- | ---------------------------------------------------------------------------------------------------------------- |
-| **Harness**     | Harness, model, agent, skills, additional arguments and execution mode                                           |
-| **Context**     | Resume session and session ID, and prior context                                                                 |
+| **Harness**     | Harness, model, agent, skills, additional arguments, execution mode and Session controls                         |
+| **Definitions** | A pointer to the workflow's variables and presets; **Open workflow definitions** opens that page                 |
 | **Validation**  | Pre-condition, end condition and error behaviour, plus a **Dry Run Step** button (see [Dry Run](/guide/dry-run)) |
 | **MCP**         | The MCP servers attached to this step                                                                            |
 | **Hooks**       | Hook commands for this step                                                                                      |

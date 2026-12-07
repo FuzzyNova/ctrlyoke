@@ -119,11 +119,11 @@ Open it from the gear button (**Global Settings**) in the dashboard header.
   how many matches it holds.
 - **Open settings file.** Opens the `settings.json` for the selected scope in the editor.
 
-The drawer has 18 tabs:
+The drawer has 17 tabs:
 
 | Group        | Tabs                                                          |
 | ------------ | ------------------------------------------------------------- |
-| Core         | General, Workflow Defaults, Templates, Step Presets           |
+| Core         | General, Workflow Defaults, Templates                         |
 | Execution    | Execution, Worktrees                                          |
 | Output       | Terminal, Status Line, Commit Message                         |
 | Security     | Secrets                                                       |
@@ -140,7 +140,7 @@ In **Language Servers**, the Command field accepts quoted arguments. Wrap an arg
 contains spaces in single or double quotes, for example:
 `"C:\Program Files\nodejs\node.exe" server.js --stdio`.
 
-**Workflow Defaults** uses the same Harness, Context, Validation, MCP, Hooks and Permissions tabs
+**Workflow Defaults** uses the same Harness, Definitions, Validation, MCP, Hooks and Permissions pages
 as the [workflow properties panel](/workflows/properties-panel). Values there are the `defaults.*`
 settings, which every workflow inherits unless the workflow or step sets its own. Its Permissions
 tab also holds the [trusted external roots](/workflows/permissions#trusted-external-roots) that a
@@ -155,8 +155,8 @@ remain available when you clear a saved value. See
 library into the selected scope; see
 [Community templates](/workflows/templates#community-templates).
 
-**Step Presets** manages the saved steps behind the
-[Add step menu](/guide/dashboard#add-step-menu) (**Manage presets…** opens this tab). It lists the
+**Settings → Workflow → Definitions** holds the condition, worktree and step preset
+libraries used by workflows. **Manage presets…** in the [Add step menu](/guide/dashboard#add-step-menu) opens the Step Presets card there. It lists the
 built-in presets, which are read-only but can be duplicated, then the library of the selected
 User or Workspace scope, which you can add to, rename and delete from. The other scope's presets
 are listed read-only and labelled. A row shows the preset's type, description, whether it is hidden
@@ -199,4 +199,4 @@ path or a path relative to the `.code-workspace` file, and supports `${workspace
 external-root approval before it can grant file access under that location. An untrusted VS Code
 workspace cannot set this value.
 
-The **Workflow Defaults > Harness** page includes a **Worktree presets** card for the library and new-workflow defaults. See [Worktree preset library and defaults](/workflows/worktrees#preset-library-and-defaults).
+The **Workflow Defaults > Definitions** page includes a **Worktree presets** card for the library and new-workflow defaults. See [Worktree preset library and defaults](/workflows/worktrees#preset-library-and-defaults).

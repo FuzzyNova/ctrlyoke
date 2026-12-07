@@ -191,7 +191,7 @@ it. A favorite with no file, or whose file no longer exists, is copied in as an
 inline workflow instead, after the same confirmation as **Copy from existing…**.
 
 **Manage presets…**, at the bottom of the menu, opens
-[Settings → Step Presets](/guide/settings), where you add, rename, delete and
+[Settings → Workflow → Definitions](/guide/settings), where you add, rename, delete and
 describe presets in your library, and **Edit step** opens a preset's step in the
 editor (**Save** writes it back to the preset, **Cancel** discards the edit).
 See [Step presets](/workflows/end-conditions#step-presets) for the preset

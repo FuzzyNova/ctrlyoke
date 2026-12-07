@@ -36,8 +36,8 @@ set at the workflow root, not on a step.
   `"8080"` or `"true"`.
 
 In the dashboard, edit them under **Variables** on the
-[Context tab](/workflows/properties-panel#context) of the workflow properties
-drawer.
+[Definitions page](/workflows/properties-panel#definitions) of the workflow
+properties panel.
 **Bulk edit** takes several `name=value` lines at once.
 
 ## Where <code v-pre>{{name}}</code> is substituted {#where-substituted}
