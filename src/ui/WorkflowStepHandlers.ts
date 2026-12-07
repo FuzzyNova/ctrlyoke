@@ -19,6 +19,7 @@ import type {
   ResolveRunDefinitionChangeMessage,
   DeletePromptMessage,
   ExecuteDraftMessage,
+  ExecutePromptMessage,
   InsertWorkflowStepMessage,
   SetWorkflowStepPresetMessage,
   RunExecutionControlMessage,
@@ -35,10 +36,12 @@ import type {
   UpdateStepColorMessage,
   UpdateStepsMessage,
 } from "../types/WebviewMessageTypes";
+import type { PresetsPatch } from "../types/PresetsPatch";
 import { Log } from "../utils/Log";
 import { parseInlineCopyProvenanceChange } from "../utils/InlineCopyProvenanceGuards";
 import { logUserFeedback } from "../core/UserFeedbackSink";
 import { getErrorMessage } from "../utils/ErrorUtils";
+import { hasPresetsPatch, pickPresetsPatch } from "../utils/PresetsPatch";
 import { restoreClearedWorkflowProperties } from "../utils/WorkflowPropertyPatch";
 import { parseClientViewAddress } from "../utils/WorkflowViewAddress";
 import type { DashboardClientContext } from "./DashboardClientContext";
@@ -58,7 +61,7 @@ export class WorkflowStepHandlers {
 
   async handleExecutePrompt(
     ctx: DashboardClientContext,
-    message: any
+    message: ExecutePromptMessage
   ): Promise<void> {
     const orchestrator = this.getOrchestrator();
     if (!orchestrator) {
@@ -67,6 +70,7 @@ export class WorkflowStepHandlers {
     }
 
     const { text, properties, action, promptName } = message;
+    const presetsPatch = pickPresetsPatch(message);
     const mutation =
       this.mutationCoordinator.asWorkflowDefinitionMutation(message);
     const inlineCopy = parseInlineCopyProvenanceChange(message.inlineCopy);
@@ -79,7 +83,8 @@ export class WorkflowStepHandlers {
           action,
           promptName,
           ctx.clientId,
-          mutation
+          mutation,
+          presetsPatch
         );
       // The new step has no key until the append assigns its `stepId`, so the
       // copy source is recorded after the write, only if it added a step.
@@ -93,6 +98,7 @@ export class WorkflowStepHandlers {
       } else {
         await append();
       }
+      await this.pushPropertiesAfterPresetsPatch(ctx, presetsPatch);
       // Queueing a step is a definition mutation with no other back-channel, so
       // without this the following property edit would carry a stale revision.
       await this.mutationCoordinator.publishViewIdentity(ctx);
@@ -228,6 +234,7 @@ export class WorkflowStepHandlers {
     const { index, text, properties, clearProperties, promptName } = message;
     const mutation =
       this.mutationCoordinator.asWorkflowDefinitionMutation(message);
+    const presetsPatch = pickPresetsPatch(message);
 
     try {
       // A nonzero completed-step edit is one logical action: establish the
@@ -247,7 +254,8 @@ export class WorkflowStepHandlers {
           properties,
           promptName,
           clearProperties,
-          ctx.clientId
+          ctx.clientId,
+          presetsPatch
         );
       } else {
         // Step zero deliberately keeps full-rerun semantics: editing advances
@@ -262,9 +270,11 @@ export class WorkflowStepHandlers {
           properties,
           promptName,
           clearProperties,
-          ctx.clientId
+          ctx.clientId,
+          presetsPatch
         );
       }
+      await this.pushPropertiesAfterPresetsPatch(ctx, presetsPatch);
       // Only a save that committed gets here, so a refused one records nothing.
       await orchestrator.recordInlineCopySource(
         ctx.clientId,
@@ -382,24 +392,17 @@ export class WorkflowStepHandlers {
     await this.mutationCoordinator.prepareDefinitionMutation(ctx, message);
 
     try {
+      const presetsPatch = pickPresetsPatch(message);
       const warning = await orchestrator.insertWorkflowStepAfterIndex(
         this.mutationCoordinator.asWorkflowDefinitionMutation(message),
         message.afterIndex,
         message.step,
         ctx.clientId,
         message.source,
-        message.conditions
+        presetsPatch
       );
       this.emitShiftedReferenceWarning(ctx, "insert-step", warning);
-      // The step's conditions changed the workflow's properties, which the
-      // insert's own STEPS_EXTENDED does not carry. Pushed after it, so the
-      // properties-undo shadow updates without a second undo entry.
-      if (message.conditions && Object.keys(message.conditions).length > 0) {
-        await this.settingsSync.sendWorkflowPropertiesToSettings(
-          ctx.postMessage,
-          ctx.clientId
-        );
-      }
+      await this.pushPropertiesAfterPresetsPatch(ctx, presetsPatch);
       // Identity-only — see the comment in handleUpdatePrompt above; the
       // inserting client already holds the post-insert steps via its own
       // STEPS_EXTENDED broadcast.
@@ -425,11 +428,17 @@ export class WorkflowStepHandlers {
     await this.mutationCoordinator.prepareDefinitionMutation(ctx, message);
 
     try {
+      const presetsPatch = pickPresetsPatch(message);
       await orchestrator.updateFinalStepInQueue(
         this.mutationCoordinator.asWorkflowDefinitionMutation(message),
         message.finalStep ?? null,
         message.clearProperties,
-        ctx.clientId
+        ctx.clientId,
+        presetsPatch
+      );
+      await this.pushPropertiesAfterPresetsPatch(
+        ctx,
+        message.finalStep ? presetsPatch : undefined
       );
       await orchestrator.recordInlineCopySource(
         ctx.clientId,
@@ -442,6 +451,22 @@ export class WorkflowStepHandlers {
     } catch (error) {
       Log.error("[WorkflowStepHandlers] Failed to update finalStep:", error);
     }
+  }
+
+  /**
+   * A step write that brought presets changed the workflow's properties, which
+   * the step's own STEPS_EXTENDED does not carry. Pushed after the write, so
+   * the properties-undo shadow updates without a second undo entry.
+   */
+  private async pushPropertiesAfterPresetsPatch(
+    ctx: DashboardClientContext,
+    presetsPatch: PresetsPatch | undefined
+  ): Promise<void> {
+    if (!hasPresetsPatch(presetsPatch)) return;
+    await this.settingsSync.sendWorkflowPropertiesToSettings(
+      ctx.postMessage,
+      ctx.clientId
+    );
   }
 
   /**

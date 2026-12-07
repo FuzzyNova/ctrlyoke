@@ -30,11 +30,9 @@ import {
   type WorkflowKey,
   type WorkflowLineageCreationOptions,
 } from "../types/CtrlYokeTypes";
-import type {
-  ConditionPreset,
-  SubWorkflowRuntimeMetadata,
-} from "../types/CtrlYokeTypes";
-import { mergeConditionsPatch } from "../utils/ConditionsPatch";
+import type { SubWorkflowRuntimeMetadata } from "../types/CtrlYokeTypes";
+import { mergePresetsPatch } from "../utils/PresetsPatch";
+import type { PresetsPatch } from "../types/PresetsPatch";
 import type {
   ChildRunLaunchContext,
   ChildRunAddress,
@@ -2336,13 +2334,16 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
    *   - QUEUE_POSITION.NEXT: After current prompt (paused/running)
    *   - QUEUE_POSITION.BEFORE_CURRENT: Before current prompt (stopped/idle)
    *   - QUEUE_POSITION.END: At end of queue (default)
+   * @param presetsPatch Presets the steps refer to, written in the same checked
+   *   save as the steps (one undo); a conflicting name refuses the append.
    * @throws Error if queue is in invalid state for appending
    */
   public async appendSteps(
     steps: WorkflowStep[],
     source: string = "User append",
     position: QueuePosition = QUEUE_POSITION.END,
-    parallelGroups: import("../types/CtrlYokeTypes").ParallelGroupDefinition[] = []
+    parallelGroups: import("../types/CtrlYokeTypes").ParallelGroupDefinition[] = [],
+    presetsPatch?: PresetsPatch
   ): Promise<string | undefined> {
     if (!this.canAppend()) {
       throw new Error("Cannot append: Queue is in cancelled or error state");
@@ -2351,6 +2352,9 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
     // Serialize state mutations + file write through WorkingFileManager's operation queue
     let warning: string | undefined;
     await this.workingFileManager.runInQueue(async () => {
+      // Resolved before anything mutates: a conflicting name refuses the whole
+      // append with nothing written.
+      const mergedPresets = mergePresetsPatch(this.workflowFile, presetsPatch);
       const previousSteps = this.state.steps;
       const requestedIndex = resolveQueueInsertIndex(
         position,
@@ -2437,7 +2441,10 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
       // This is an intentional local definition mutation. The in-memory queue
       // already contains the append, so do not reconcile against the stale
       // pre-append disk snapshot and let disk-authoritative merge replace it.
-      await this.persistDefinitionMutation(baseDefinitionRevision);
+      await this.persistDefinitionMutation(
+        baseDefinitionRevision,
+        mergedPresets
+      );
       Log.info(
         `[PromptQueue] Working file updated. Appended ${steps.length} steps from: ${source} at position: ${position}`
       );
@@ -2621,7 +2628,7 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
     afterIndex: number,
     step: WorkflowStep,
     source: string = "Clipboard paste",
-    conditionsPatch?: Record<string, ConditionPreset>
+    presetsPatch?: PresetsPatch
   ): Promise<string | undefined> {
     if (!this.canAppend()) {
       throw new Error(
@@ -2641,10 +2648,7 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
     await this.workingFileManager.runInQueue(async () => {
       // Resolve the patch before anything mutates: a conflicting name refuses
       // the whole insert with nothing written.
-      const mergedConditions = mergeConditionsPatch(
-        this.workflowFile?.conditions,
-        conditionsPatch
-      );
+      const mergedPresets = mergePresetsPatch(this.workflowFile, presetsPatch);
       const previousSteps = this.state.steps;
       const topology = {
         steps: this.state.steps,
@@ -2726,11 +2730,11 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
       // The merge in `updateWorkingFileDirect` is disk-authoritative for order
       // and topology, so letting it run here would rebuild the queue from the
       // pre-insert disk snapshot and drop the step that was just inserted.
-      // The conditions ride the same checked write as the step, so one undo
+      // The presets ride the same checked write as the step, so one undo
       // removes both and a revision conflict drops both.
       await this.persistDefinitionMutation(
         baseDefinitionRevision,
-        mergedConditions ? { conditions: mergedConditions } : undefined
+        mergedPresets
       );
       Log.info(
         `[PromptQueue] Inserted step from ${source} after index ${afterIndex} (insertIndex=${insertIndex})`
@@ -3199,6 +3203,12 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
       false,
       definitionProperties
     );
+    // A file-backed write already applied these once it was durable; a queue
+    // with no working file (an inline projection's) has nothing to write, so
+    // this is what puts them on its in-memory definition. Idempotent.
+    for (const [key, value] of Object.entries(definitionProperties ?? {})) {
+      this.updateWorkflowProperty(key, value);
+    }
   }
 
   /**
@@ -3373,14 +3383,20 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
    * fields from the previous type are not carried over.
    * @param index - Step index (0-based)
    * @param step  - Replacement step
+   * @param presetsPatch - Presets the step refers to, written in the same
+   *   checked save as the step; a conflicting name refuses the replace.
    * @throws Error if index is out of range
    */
-  public async replaceStep(index: number, step: WorkflowStep): Promise<void> {
+  public async replaceStep(
+    index: number,
+    step: WorkflowStep,
+    presetsPatch?: PresetsPatch
+  ): Promise<void> {
     await this.rewindFailureTargetedBy([index]);
     // Mutation and write run as one serialized operation, so no other
     // queued write can persist (or disk-merge away) the half-applied state.
     await this.workingFileManager.runInQueue(() =>
-      this.replaceStepInOperation(index, step)
+      this.replaceStepInOperation(index, step, presetsPatch)
     );
   }
 
@@ -3406,11 +3422,14 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
 
   private async replaceStepInOperation(
     index: number,
-    step: WorkflowStep
+    step: WorkflowStep,
+    presetsPatch?: PresetsPatch
   ): Promise<void> {
     if (index < 0 || index >= this.state.steps.length) {
       throw new Error(`Invalid prompt index: ${index}`);
     }
+    // Resolved before anything mutates: a conflict refuses the replace.
+    const mergedPresets = mergePresetsPatch(this.workflowFile, presetsPatch);
     this.assertPendingRewindSuffixIndex(index, "replace");
     this.assertEditableDuringExecution(index, "replace");
     const existingStepId = this.state.steps[index]._runtime?.stepId;
@@ -3443,7 +3462,7 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
         }
       : this.workflowFile;
     const baseDefinitionRevision = this.bumpDefinitionRevision();
-    await this.persistDefinitionMutation(baseDefinitionRevision);
+    await this.persistDefinitionMutation(baseDefinitionRevision, mergedPresets);
     this.emitStateChange();
     Log.debug(`[PromptQueue] Replaced step at index ${index}`);
   }

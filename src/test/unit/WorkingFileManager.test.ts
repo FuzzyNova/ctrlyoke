@@ -3189,7 +3189,7 @@ suite("WorkingFileManager", () => {
         { prompt: "inserted" },
         1,
         undefined,
-        { tests: gate } as any
+        { conditions: { tests: gate } } as any
       );
 
       assert.strictEqual(result.definitionRevision, 2);
@@ -3208,7 +3208,7 @@ suite("WorkingFileManager", () => {
         { prompt: "again" },
         2,
         undefined,
-        { tests: { script: "npm test", usedAs: "any" } } as any
+        { conditions: { tests: { script: "npm test", usedAs: "any" } } } as any
       );
       assert.strictEqual(again.definitionRevision, 3);
       assert.deepStrictEqual((again.workingFile as any).conditions, {
@@ -3226,7 +3226,7 @@ suite("WorkingFileManager", () => {
         { prompt: "first" },
         1,
         undefined,
-        { tests: { usedAs: "any", script: "npm test" } } as any
+        { conditions: { tests: { usedAs: "any", script: "npm test" } } } as any
       );
       const before = await fs.readFile(runFilePath, "utf8");
 
@@ -3241,13 +3241,165 @@ suite("WorkingFileManager", () => {
             2,
             undefined,
             {
-              fresh: { usedAs: "any", script: "x" },
-              tests: { usedAs: "any", script: "npm run other" },
+              conditions: {
+                fresh: { usedAs: "any", script: "x" },
+                tests: { usedAs: "any", script: "npm run other" },
+              },
             } as any
           ),
         /different condition preset named 'tests'/
       );
       assert.strictEqual(await fs.readFile(runFilePath, "utf8"), before);
+    });
+
+    test("updateStepAtRun, updateFinalStepAtRun and appendStepsToRun write a presets patch in the same revision as the step", async () => {
+      const { workflowKey, runRef, runFilePath } = await makeIdleRun();
+      const gate = { usedAs: "any", script: "npm test" } as any;
+      const isolated = { mode: "isolated" };
+      const read = async () =>
+        JSON.parse(await fs.readFile(runFilePath, "utf8")) as any;
+
+      const updated = await WorkingFileManager.updateStepAtRun(
+        workspace,
+        workflowKey,
+        runRef,
+        0,
+        { replace: { prompt: "edited" } as any },
+        1,
+        undefined,
+        { conditions: { tests: gate } }
+      );
+      assert.strictEqual(updated.definitionRevision, 2);
+      let after = await read();
+      assert.strictEqual(after.steps[0].prompt, "edited");
+      assert.deepStrictEqual(after.conditions, { tests: gate });
+
+      const finalised = await WorkingFileManager.updateFinalStepAtRun(
+        workspace,
+        workflowKey,
+        runRef,
+        { prompt: "wrap up" } as any,
+        undefined,
+        2,
+        undefined,
+        { worktreePresets: { isolated } as any }
+      );
+      assert.strictEqual(finalised.definitionRevision, 3);
+      after = await read();
+      assert.strictEqual(after.finalStep.prompt, "wrap up");
+      assert.deepStrictEqual(after.worktreePresets, { isolated });
+      assert.deepStrictEqual(after.conditions, { tests: gate });
+
+      const appended = await WorkingFileManager.appendStepsToRun(
+        workspace,
+        workflowKey,
+        runRef,
+        [{ prompt: "tail" } as any],
+        3,
+        100,
+        undefined,
+        true,
+        undefined,
+        {
+          conditions: {
+            tests: gate,
+            lint: { usedAs: "any", script: "x" } as any,
+          },
+        }
+      );
+      assert.strictEqual(appended.definitionRevision, 4);
+      after = await read();
+      assert.strictEqual(after.steps.at(-1).prompt, "tail");
+      assert.deepStrictEqual(Object.keys(after.conditions), ["tests", "lint"]);
+    });
+
+    test("updateStepAtRun, updateFinalStepAtRun and appendStepsToRun refuse a conflicting preset and write nothing", async () => {
+      const { workflowKey, runRef, runFilePath } = await makeIdleRun();
+      await WorkingFileManager.updateStepAtRun(
+        workspace,
+        workflowKey,
+        runRef,
+        0,
+        { replace: { prompt: "seed" } as any },
+        1,
+        undefined,
+        {
+          conditions: { tests: { usedAs: "any", script: "npm test" } as any },
+          worktreePresets: { isolated: { mode: "isolated" } as any },
+        }
+      );
+      const before = await fs.readFile(runFilePath, "utf8");
+      const conflict = {
+        conditions: { fresh: { usedAs: "any", script: "x" } as any },
+        worktreePresets: { isolated: { mode: "merge-back" } as any },
+      };
+
+      await assert.rejects(
+        () =>
+          WorkingFileManager.updateStepAtRun(
+            workspace,
+            workflowKey,
+            runRef,
+            1,
+            { replace: { prompt: "nope" } as any },
+            2,
+            undefined,
+            conflict
+          ),
+        /different worktree preset named 'isolated'/
+      );
+      await assert.rejects(
+        () =>
+          WorkingFileManager.updateFinalStepAtRun(
+            workspace,
+            workflowKey,
+            runRef,
+            { prompt: "nope" } as any,
+            undefined,
+            2,
+            undefined,
+            conflict
+          ),
+        /different worktree preset named 'isolated'/
+      );
+      await assert.rejects(
+        () =>
+          WorkingFileManager.appendStepsToRun(
+            workspace,
+            workflowKey,
+            runRef,
+            [{ prompt: "nope" } as any],
+            2,
+            100,
+            undefined,
+            true,
+            undefined,
+            conflict
+          ),
+        /different worktree preset named 'isolated'/
+      );
+      assert.strictEqual(await fs.readFile(runFilePath, "utf8"), before);
+    });
+
+    test("insertStepAtRun writes worktree and step preset patches too", async () => {
+      const { workflowKey, runRef, runFilePath } = await makeIdleRun();
+      const result = await WorkingFileManager.insertStepAtRun(
+        workspace,
+        workflowKey,
+        runRef,
+        0,
+        { prompt: "inserted" },
+        1,
+        undefined,
+        {
+          worktreePresets: { isolated: { mode: "isolated" } as any },
+          stepPresets: { fix: { step: { prompt: "fix" } } as any },
+        }
+      );
+      assert.strictEqual(result.definitionRevision, 2);
+      const after = JSON.parse(await fs.readFile(runFilePath, "utf8"));
+      assert.deepStrictEqual(Object.keys(after.worktreePresets), ["isolated"]);
+      assert.deepStrictEqual(Object.keys(after.stepPresets), ["fix"]);
     });
 
     test("updateStepAtRun merges updates and preserves same-kind runtime", async () => {

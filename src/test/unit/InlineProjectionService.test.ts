@@ -31,6 +31,7 @@ import type {
   WorkflowViewAddress,
 } from "../../types/CtrlYokeTypes";
 import {
+  ACTION_TYPES,
   EXECUTION_STATES,
   INLINE_FILE_CHILD_NOT_RUN_MESSAGE,
   INLINE_FILE_TRUSTED_ROOTS_READ_ONLY_MESSAGE,
@@ -1401,7 +1402,7 @@ suite("InlineProjectionService", () => {
       { prompt: "with gate" } as WorkflowStep,
       CLIENT_A,
       INSERT_STEP_SOURCES.PRESET,
-      { tests: gate } as any
+      { conditions: { tests: gate } } as any
     );
     let after = await readJson(runPath);
     assert.strictEqual(after.definitionRevision, revision + 1);
@@ -1416,7 +1417,7 @@ suite("InlineProjectionService", () => {
       { prompt: "again" } as WorkflowStep,
       CLIENT_A,
       INSERT_STEP_SOURCES.PRESET,
-      { tests: { script: "npm test", usedAs: "any" } } as any
+      { conditions: { tests: { script: "npm test", usedAs: "any" } } } as any
     );
     after = await readJson(runPath);
     definition = authoredOf((after.steps![1] as any).workflow);
@@ -1432,7 +1433,7 @@ suite("InlineProjectionService", () => {
           { prompt: "conflict" } as WorkflowStep,
           CLIENT_A,
           INSERT_STEP_SOURCES.PRESET,
-          { tests: { usedAs: "any", script: "other" } } as any
+          { conditions: { tests: { usedAs: "any", script: "other" } } } as any
         ),
       /different condition preset named 'tests'/
     );
@@ -1441,6 +1442,141 @@ suite("InlineProjectionService", () => {
     definition = authoredOf((final.steps![1] as any).workflow);
     assert.strictEqual(definition.steps.length, stepCount);
     assert.deepStrictEqual((definition as any).conditions, { tests: gate });
+  });
+
+  test("an update, final-step save and queued step commit their presets patch into the inline definition's own maps, with the step", async () => {
+    const { runAddress, runPath } = await promoteToRun();
+    viewAs(orchestrator, [[CLIENT_A, runAddress]]);
+    const revision = (await readJson(runPath)).definitionRevision ?? 1;
+    const address = await orchestrator.openInlineProjection(
+      CLIENT_A,
+      runAddress,
+      wrapperId
+    );
+    const gate = { usedAs: "any", script: "npm test" } as any;
+    const isolated = { mode: "isolated" } as any;
+    const inlineOf = async () =>
+      authoredOf(((await readJson(runPath)).steps![1] as any).workflow) as any;
+
+    await orchestrator.updatePromptInQueue(
+      mutationFor(address, revision),
+      0,
+      "edited",
+      {},
+      undefined,
+      undefined,
+      CLIENT_A,
+      { conditions: { tests: gate }, worktreePresets: { isolated } }
+    );
+    let after = await readJson(runPath);
+    assert.strictEqual(after.definitionRevision, revision + 1);
+    let definition = await inlineOf();
+    assert.strictEqual(definition.steps[0].prompt, "edited");
+    assert.deepStrictEqual(definition.conditions, { tests: gate });
+    // The copy goes into the definition the step is written in, never the
+    // run's own maps: an inline child's root worktree reference resolves
+    // against its containing definition.
+    assert.deepStrictEqual(definition.worktreePresets, { isolated });
+    assert.strictEqual((after as any).conditions, undefined);
+    assert.strictEqual((after as any).worktreePresets, undefined);
+
+    await orchestrator.updateFinalStepInQueue(
+      mutationFor(address, revision + 1),
+      { prompt: "wrap up" } as WorkflowStep,
+      undefined,
+      CLIENT_A,
+      { conditions: { lint: { usedAs: "any", script: "npm run lint" } as any } }
+    );
+    after = await readJson(runPath);
+    assert.strictEqual(after.definitionRevision, revision + 2);
+    definition = await inlineOf();
+    assert.strictEqual(definition.finalStep.prompt, "wrap up");
+    assert.deepStrictEqual(Object.keys(definition.conditions), [
+      "tests",
+      "lint",
+    ]);
+
+    const stepCount = definition.steps.length;
+    await orchestrator.executeEphemeralPrompt(
+      "queued",
+      {},
+      ACTION_TYPES.QUEUE,
+      undefined,
+      CLIENT_A,
+      mutationFor(address, revision + 2),
+      { stepPresets: { fix: { step: { prompt: "fix" } } as any } }
+    );
+    after = await readJson(runPath);
+    assert.strictEqual(after.definitionRevision, revision + 3);
+    definition = await inlineOf();
+    assert.strictEqual(definition.steps.length, stepCount + 1);
+    assert.deepStrictEqual(Object.keys(definition.stepPresets), ["fix"]);
+  });
+
+  test("a conflicting presets patch refuses an inline update, final-step save and queued step and writes nothing", async () => {
+    const { runAddress, runPath } = await promoteToRun();
+    viewAs(orchestrator, [[CLIENT_A, runAddress]]);
+    const revision = (await readJson(runPath)).definitionRevision ?? 1;
+    const address = await orchestrator.openInlineProjection(
+      CLIENT_A,
+      runAddress,
+      wrapperId
+    );
+    await orchestrator.updatePromptInQueue(
+      mutationFor(address, revision),
+      0,
+      "seed",
+      {},
+      undefined,
+      undefined,
+      CLIENT_A,
+      { worktreePresets: { isolated: { mode: "isolated" } as any } }
+    );
+    const before = await fs.readFile(runPath, "utf8");
+    const conflict = {
+      worktreePresets: { isolated: { mode: "merge-back" } as any },
+    };
+    const mutation = mutationFor(address, revision + 1);
+
+    await assert.rejects(
+      () =>
+        orchestrator.updatePromptInQueue(
+          mutation,
+          0,
+          "nope",
+          {},
+          undefined,
+          undefined,
+          CLIENT_A,
+          conflict
+        ),
+      /different worktree preset named 'isolated'/
+    );
+    await assert.rejects(
+      () =>
+        orchestrator.updateFinalStepInQueue(
+          mutation,
+          { prompt: "nope" } as WorkflowStep,
+          undefined,
+          CLIENT_A,
+          conflict
+        ),
+      /different worktree preset named 'isolated'/
+    );
+    await assert.rejects(
+      () =>
+        orchestrator.executeEphemeralPrompt(
+          "nope",
+          {},
+          ACTION_TYPES.QUEUE,
+          undefined,
+          CLIENT_A,
+          mutation,
+          conflict
+        ),
+      /different worktree preset named 'isolated'/
+    );
+    assert.strictEqual(await fs.readFile(runPath, "utf8"), before);
   });
 
   test("an insert, a property and a rename each commit once", async () => {
