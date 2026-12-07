@@ -207,6 +207,7 @@ NOTE: `npm run test:harness` runs real harnesses, costs money, and is very slow 
 <codingPrinciples>
 - **SOLID principles**: Separation of concerns, always look for opportunities to single source code and follow the DRY principle.
 - **DRY (SINGLE SOURCE)**: Never duplicate code that can be single sourced in a helper function or base class.
+- **Search `src/utils/` before hand-rolling a loop, sleep, retry, poll, lock or atomic write.** A helper that almost fits is a reason to extend it with a variant, not to write a private copy (a hand-rolled OpenCode model-list retry was written without noticing `RetryUtils.ts`). Grep for the behavior, not just the name: `grep -rn "setTimeout\|attempt" src/utils`.
 - **TypeScript strict mode**: Comprehensive type safety
 - **No hardcoded strings for flow control**: If a string is used with `==`, `!=`, or `switch/case`, it should be a constant or enum value in DashboardConstants.ts or CtrlYokeTypes.ts. This ensures that the string is single-sourced and avoids typos.
 - **Security first**: Workspace-scoped operations, process isolation for scripts
