@@ -1,4 +1,11 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import {
   afterEach,
   beforeAll,
@@ -15,7 +22,9 @@ import { useUiStore } from "@store/uiStore";
 import { useWorkflowStore } from "@store/workflowStore";
 import { useSecretRegistryStore } from "@store/secretRegistryStore";
 import { DRAWER_PAGES } from "@/types/drawerPages";
-import { MESSAGE_TYPES } from "@root/types/DashboardConstants";
+import { MESSAGE_TYPES, SETTING_SCOPES } from "@root/types/DashboardConstants";
+import { CTRLYOKE_SETTINGS_DEFAULTS } from "@root/types/CtrlYokeSettings";
+import { GLOBAL_SETTINGS_TABS } from "@root/types/DashboardConstants";
 import type { WorktreePresets } from "@root/types/CtrlYokeTypes";
 import type { InlineProjectionViewFrame } from "@root/types/WebviewMessageTypes";
 
@@ -69,6 +78,11 @@ describe("WorkflowPropertiesPanel worktree presets section", () => {
     useEditorStore.getState().resetEditor();
     useSettingsStore.getState().resetSettings();
     useSettingsStore.getState().updateGlobalSetting("worktree", false);
+    useSettingsStore.getState().updateGlobalSetting("worktreePresets", {});
+    useSettingsStore
+      .getState()
+      .updateGlobalSetting("defaultWorktreePresets", []);
+    useSettingsStore.setState({ fullGlobalSettings: undefined });
     useUiStore.getState().resetUi();
     useUiStore.setState({
       settingsCollapsed: false,
@@ -213,5 +227,240 @@ describe("WorkflowPropertiesPanel worktree presets section", () => {
     expect(
       screen.queryByRole("button", { name: "No worktree presets" })
     ).toBeNull();
+  });
+
+  describe("library rows", () => {
+    const worktreePresets = () =>
+      useSettingsStore.getState().workflowProperties.worktreePresets;
+    const open = () => fireEvent.click(sectionToggle());
+
+    it("opens the library card in Settings from the section header", () => {
+      useUiStore.setState({ globalSettingsOpen: false });
+      render(<WorkflowPropertiesPanel />);
+      fireEvent.click(screen.getByRole("button", { name: /Open library/ }));
+      const state = useUiStore.getState();
+      expect(state.globalSettingsOpen).toBe(true);
+      expect(state.globalSettingsActiveTab).toBe(GLOBAL_SETTINGS_TABS.WORKFLOW);
+      expect(state.globalSettingsRevealRequest).toMatchObject({
+        id: "landmark:harness.worktreePresets",
+      });
+    });
+
+    it("lists built-in, library, then workflow-only rows, counting only the workflow's own", () => {
+      useSettingsStore
+        .getState()
+        .updateGlobalSetting("worktreePresets", PRESETS);
+      useSettingsStore.getState().setWorkflowProperties({
+        worktreePresets: { mine: { mode: "managed" } },
+      });
+      render(<WorkflowPropertiesPanel />);
+      open();
+      expect(sectionToggle()).toHaveTextContent("Worktree presets (1)");
+      const order = screen
+        .getAllByRole("button", { name: /^\S+ preset$/ })
+        .map((b) => b.getAttribute("aria-label"))
+        .filter(Boolean);
+      expect(order).toEqual([
+        "isolated preset",
+        "merge-back preset",
+        "lane preset",
+        "docs preset",
+        "mine preset",
+      ]);
+      expect(screen.getAllByText("Workflow only")).toHaveLength(1);
+      expect(
+        screen.getByLabelText("Include isolated in this workflow")
+      ).not.toBeChecked();
+      expect(
+        screen.getByLabelText("Include lane in this workflow")
+      ).not.toBeChecked();
+      expect(
+        screen.getByLabelText("Include mine in this workflow")
+      ).toBeChecked();
+    });
+
+    it("copies the entry in when checked and removes it when unchecked", () => {
+      useSettingsStore
+        .getState()
+        .updateGlobalSetting("worktreePresets", PRESETS);
+      render(<WorkflowPropertiesPanel />);
+      open();
+      fireEvent.click(screen.getByLabelText("Include lane in this workflow"));
+      fireEvent.click(
+        screen.getByLabelText("Include merge-back in this workflow")
+      );
+      expect(worktreePresets()).toEqual({
+        lane: PRESETS.lane,
+        "merge-back": { mode: "managed", merge: true },
+      });
+      fireEvent.click(screen.getByLabelText("Include lane in this workflow"));
+      expect(Object.keys(worktreePresets() ?? {})).toEqual(["merge-back"]);
+      expect(lastPostedPresets()).toEqual({
+        "merge-back": { mode: "managed", merge: true },
+      });
+    });
+
+    it("removes a referenced preset on uncheck and the reference warns", () => {
+      useSettingsStore.getState().setWorkflowProperties({
+        worktree: { use: "isolated" },
+        worktreePresets: { isolated: { mode: "managed" } },
+      });
+      render(<WorkflowPropertiesPanel />);
+      open();
+      fireEvent.click(
+        screen.getByLabelText("Include isolated in this workflow")
+      );
+      expect(worktreePresets()).toEqual({});
+      expect(
+        screen.getByText(/Preset 'isolated' isn't defined in this workflow/i)
+      ).toBeInTheDocument();
+    });
+
+    it("shows a differing copy with an undoable Reset", () => {
+      useSettingsStore.getState().setWorkflowProperties({
+        worktreePresets: { "merge-back": { mode: "managed" } },
+      });
+      render(<WorkflowPropertiesPanel />);
+      open();
+      fireEvent.click(
+        within(
+          screen.getByText("Differs from built-in").parentElement!
+        ).getByRole("button", { name: "Reset" })
+      );
+      expect(worktreePresets()).toEqual({
+        "merge-back": { mode: "managed", merge: true },
+      });
+      expect(lastPostedPresets()).toEqual({
+        "merge-back": { mode: "managed", merge: true },
+      });
+      expect(screen.queryByText("Differs from built-in")).toBeNull();
+    });
+
+    it.each([SETTING_SCOPES.USER, SETTING_SCOPES.WORKSPACE] as const)(
+      "saves only the %s library",
+      (scope) => {
+        const mine = { mode: "managed" as const, setup: "npm ci" };
+        useSettingsStore.setState({
+          fullGlobalSettings: {
+            settings: CTRLYOKE_SETTINGS_DEFAULTS,
+            sources: {},
+            isMultiRoot: false,
+            worktreePresetsByScope: {
+              user: { userExisting: mine },
+              workspace: { workspaceExisting: mine },
+            },
+          } as unknown as NonNullable<
+            ReturnType<typeof useSettingsStore.getState>["fullGlobalSettings"]
+          >,
+        });
+        useSettingsStore
+          .getState()
+          .setWorkflowProperties({ worktreePresets: { mine } });
+        render(<WorkflowPropertiesPanel />);
+        open();
+        fireEvent.click(
+          screen.getByRole("button", { name: "Save to library" })
+        );
+        act(() => {
+          const current = useSettingsStore.getState().fullGlobalSettings!;
+          useSettingsStore.setState({ fullGlobalSettings: { ...current } });
+        });
+        if (scope === SETTING_SCOPES.WORKSPACE) {
+          fireEvent.click(
+            screen.getByRole("button", { name: "Library scope for mine" })
+          );
+          fireEvent.click(
+            within(screen.getByRole("listbox")).getByRole("button", {
+              name: "Workspace",
+            })
+          );
+        }
+        fireEvent.click(screen.getByRole("button", { name: "Save" }));
+        expect(postMessage).toHaveBeenCalledWith({
+          type: MESSAGE_TYPES.UPDATE_GLOBAL_SETTING,
+          path: "worktreePresets",
+          scope,
+          value: {
+            [scope === SETTING_SCOPES.USER
+              ? "userExisting"
+              : "workspaceExisting"]: mine,
+            mine,
+          },
+        });
+      }
+    );
+
+    it("shows the named note on included and preview named rows", () => {
+      useSettingsStore
+        .getState()
+        .updateGlobalSetting("worktreePresets", PRESETS);
+      render(<WorkflowPropertiesPanel />);
+      open();
+      const note = /Lanes from this preset share one worktree/;
+      expect(
+        within(screen.getByTestId("worktree-presets-row-docs")).getByText(note)
+      ).toBeInTheDocument();
+      fireEvent.click(screen.getByLabelText("Include docs in this workflow"));
+      expect(
+        within(screen.getByTestId("worktree-presets-row-docs")).getByText(note)
+      ).toBeInTheDocument();
+    });
+
+    it("checks conflict warnings on the workflow's own map only", () => {
+      useSettingsStore.getState().updateGlobalSetting("worktreePresets", {
+        docs: { mode: "named", branch: "agent/docs" },
+      });
+      useSettingsStore.getState().setWorkflowProperties({
+        worktree: { mode: "named", branch: "agent/docs" },
+      });
+      render(<WorkflowPropertiesPanel />);
+      open();
+      expect(
+        screen.getByTestId("worktree-presets-row-docs")
+      ).not.toHaveTextContent("This branch is the workflow's own worktree");
+      fireEvent.click(screen.getByLabelText("Include docs in this workflow"));
+      expect(screen.getByTestId("worktree-presets-row-docs")).toHaveTextContent(
+        "This branch is the workflow's own worktree"
+      );
+    });
+  });
+
+  describe("Reset all to defaults", () => {
+    const worktreePresets = () =>
+      useSettingsStore.getState().workflowProperties.worktreePresets;
+    const resetAll = () =>
+      fireEvent.click(
+        screen.getByRole("button", { name: "Reset all to defaults" })
+      );
+
+    it("reseeds the defaults and keeps a referenced preset", () => {
+      useSettingsStore
+        .getState()
+        .updateGlobalSetting("worktreePresets", PRESETS);
+      useSettingsStore
+        .getState()
+        .updateGlobalSetting("defaultWorktreePresets", ["lane", "isolated"]);
+      useSettingsStore.getState().setWorkflowProperties({
+        worktree: { use: "keep" },
+        worktreePresets: {
+          keep: { mode: "managed", setup: "make" },
+          drop: { mode: "managed" },
+        },
+      });
+      render(<WorkflowPropertiesPanel />);
+      resetAll();
+      expect(Object.keys(worktreePresets() ?? {}).sort()).toEqual([
+        "isolated",
+        "keep",
+        "lane",
+      ]);
+      expect(worktreePresets()?.lane).toEqual(PRESETS.lane);
+    });
+
+    it("leaves the map undefined when nothing seeds and the workflow had none", () => {
+      render(<WorkflowPropertiesPanel />);
+      resetAll();
+      expect(worktreePresets()).toBeUndefined();
+    });
   });
 });

@@ -378,16 +378,47 @@ describe("WorkflowPropertiesPanel inside an inline workflow", () => {
     );
     expect(
       useSettingsStore.getState().workflowProperties.worktreePresets
-    ).toEqual({ lane: { mode: "managed" } });
+    ).toEqual({});
     expect(
       Object.values({
         ...(update?.properties as Record<string, unknown>),
         conditions: undefined,
+        worktreePresets: undefined,
       }).every((value) => value === undefined)
     ).toBe(true);
     expect(useSettingsStore.getState().workflowProperties.harness).toBe(
       undefined
     );
+  });
+
+  it("keeps worktree presets nested inline children reference and seeds nothing", () => {
+    openProjection([frame(1, "Step 2")]);
+    useSettingsStore
+      .getState()
+      .updateGlobalSetting("defaultWorktreePresets", ["isolated"]);
+    useWorkflowStore.getState().loadWorkflow({
+      fileName: "workflow.ctrlyoke.yaml",
+      workflowName: "Inline",
+      steps: [
+        {
+          type: "workflow",
+          workflow: { worktree: { use: "lane" }, steps: [{ prompt: "x" }] },
+        },
+      ],
+    } as never);
+    useSettingsStore.getState().setWorkflowProperties({
+      worktreePresets: {
+        lane: { mode: "managed", merge: true },
+        unused: { mode: "managed" },
+      },
+    });
+    render(<WorkflowPropertiesPanel />);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Reset all to defaults" })
+    );
+    expect(
+      useSettingsStore.getState().workflowProperties.worktreePresets
+    ).toEqual({ lane: { mode: "managed", merge: true } });
   });
 
   it("still writes the settings defaults on Reset all outside a projection", () => {

@@ -47,7 +47,15 @@ export const WorktreePresetsEditor: React.FC<WorktreePresetsEditorProps> = ({
   renderDetails,
   idPrefix = "worktree-presets",
 }) => {
-  const warnings = worktreePresetWarnings(presets, worktree);
+  // Conflicts are checked on the workflow's own presets; a read-only row is a
+  // preview of a library or built-in entry that the workflow doesn't hold.
+  const previews = readOnly === true ? Object.keys(presets) : readOnly || [];
+  const warnings = worktreePresetWarnings(
+    Object.fromEntries(
+      Object.entries(presets).filter(([name]) => !previews.includes(name))
+    ),
+    worktree
+  );
   return (
     <PresetCatalogEditor<WorktreePreset>
       value={presets}

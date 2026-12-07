@@ -64,6 +64,17 @@ can pick and orchestrator agents can queue lanes into. Add, edit, rename and
 delete them there. See
 [editing a workflow's presets](/workflows/worktrees#editing-presets).
 
+The section also lists the built-in and library presets from settings, each
+with an **Include in this workflow** checkbox: check one to copy it into the
+workflow, uncheck it to remove the copy (a reference to a removed preset shows
+a warning). A preset that exists only in the workflow is labeled **Workflow
+only** and offers **Save to library**, to the user or workspace library. A copy
+that no longer matches its built-in or library entry shows **Differs from
+built-in** (or **library**) with **Reset**, which you can undo. **Open
+library** jumps to the **Worktree presets** card in settings. **Reset all to
+defaults** replaces the presets with the ones your settings seed, keeping any
+preset a reference still uses.
+
 ## Context
 
 ![Context tab with Resume Session, Prior Context set to Previous 2 with Summary detail, and a workflow variable](/screenshots/context-tab-800x1600.png){.panel-shot}

@@ -383,6 +383,14 @@ workflows (`defaults.worktreePresets`). A workflow that writes its own
 `worktreePresets` map, even an empty one, gets no defaults, and existing
 workflows keep their own copies.
 
+In Workflow Properties, the **Worktree presets** section lists the built-in and
+library presets beside the workflow's own. Check one to copy it into the
+workflow, use **Save to library** on a workflow-only preset to add it to the
+user or workspace library, and use **Reset** on a copy marked **Differs from
+built-in** or **library** to restore the original. **Open library** jumps to
+the settings card, and **Reset all to defaults** reseeds the presets from your
+defaults while keeping any preset a reference still uses.
+
 A checked named preset gives every new workflow the same worktree, and lanes
 from two workflows cannot run in it at the same time.
 

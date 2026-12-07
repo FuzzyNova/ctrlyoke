@@ -1749,7 +1749,7 @@ describe("WorkflowPropertiesPanel worktree authoring", () => {
       worktree: global.worktree,
       trustedExternalRoots: undefined,
       conditions: {},
-      worktreePresets: overrides.worktreePresets,
+      worktreePresets: {},
     };
     useSettingsStore.getState().setWorkflowProperties({ ...overrides });
     render(<WorkflowPropertiesPanel />);
