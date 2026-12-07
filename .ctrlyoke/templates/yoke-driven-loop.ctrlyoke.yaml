@@ -27,6 +27,22 @@ agent: null
 skills:
   - commit
 
+# The final step queues independent work as lanes (`worktree: { use: lane }`):
+# each lane runs in a fresh managed worktree and branch, so it can run the full
+# test suite and commit freely, then merges back into this run's checkout when
+# it settles. A fresh worktree has no node_modules, hence the setup.
+#
+# To run this loop as one parallel member of a larger workflow, create it from
+# this template once per spec and add a root `worktree: { mode: managed, merge:
+# true }` to each copy. Each loop then works in its own worktree, its lanes
+# branch from and merge into that worktree, and the loop merges into the
+# parent's checkout when it ends.
+worktreePresets:
+  lane:
+    mode: managed
+    merge: true
+    setup: npm ci
+
 steps: []
 
 finalStep:
@@ -36,6 +52,13 @@ finalStep:
   agent: workflow-orchestrator
   mcpServers:
     - ctrlyoke
+    - id: playwright
+      description: control the web
+      autoApprove: true
+      command: npx
+      args:
+        - "@playwright/mcp@latest"
+        - --isolated
   resumeSession: false
   priorContext: finalStepPrevious
   priorContextDetail: summary
@@ -62,7 +85,10 @@ finalStep:
     (`git log` on the spec shows when). If the spec has no Progress section yet, this is
     the first pass: read the code the spec touches, then skip to section 2. Steps named
     like "merge from main" are merges I added; don't review them as round work, but do
-    account for what they brought in. Use workflow_status and read_output to see what
+    account for what they brought in. If the last round ran lanes, check each lane's
+    `mergeOutcome` with read_output first: merge any lane branch that ended `conflict`,
+    `blocked` or `abort-failed` into this checkout yourself and commit, so the review
+    sees the combined work. Use workflow_status and read_output to see what
     each step was asked to do and what it reported, including anything it found that
     contradicts the spec or that it deferred.
 
@@ -104,11 +130,26 @@ finalStep:
       contradicts the spec, or that it deferred
     - commit its own work before finishing
 
+    Run independent chunks in parallel as lanes when it pays off: a `{ parallel: [...] }`
+    group whose members each have `worktree: { use: "lane" }` and
+    `endCondition: { use: "committed" }`, with `failFast: false`. Each lane gets its own
+    worktree and branch, runs `npm ci` first, and merges back when it finishes, so use
+    lanes only for substantial chunks that touch disjoint files and don't need each
+    other's output; small or overlapping work stays sequential. Make every member of a
+    group a lane. Don't queue a separate integration step after the group: your next
+    pass runs right after it and does the integration as part of the review (section 1).
+    Count each lane against the round size, since you review all of them next pass.
+
     When the roadmap is empty, don't stop on the strength of the last round alone.
     Review the whole spec against the code, requirement by requirement, and queue a
     round for any gaps. Once everything is satisfied, mark the spec complete in its
     Progress section, `git mv` it to dev/implemented/ as part of your final commit, and
     queue nothing; that ends the workflow.
+
+    This run may be one member of a larger workflow, in a worktree of its own while
+    sibling loops implement other specs. Commit only to the branch you are on: never
+    switch branches or touch another worktree, and merge in only this run's own lane
+    branches. ctrlyoke merges this branch into the parent when the loop ends.
 
     If some work needs my decision, record the question under Decisions, queue the work
     that doesn't depend on it, and flag it in your summary. If nothing can proceed
