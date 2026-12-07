@@ -1594,7 +1594,11 @@ export const StepEditor: React.FC<StepEditorProps> = ({
             onChange={isBulkMode ? ignoreBulkEditorChange : handleTextChange}
             placeholder={
               bulkPlaceholder ??
-              (isEditMode ? EDITOR_PLACEHOLDER_TEXT.EMPTY_PROMPT : undefined)
+              (isFinalStep
+                ? EDITOR_PLACEHOLDER_TEXT.FINAL_PROMPT
+                : isEditMode
+                  ? EDITOR_PLACEHOLDER_TEXT.EMPTY_PROMPT
+                  : undefined)
             }
             affUri={affUri}
             dicUri={dicUri}

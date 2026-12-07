@@ -2463,4 +2463,15 @@ describe("empty selected step placeholders", () => {
       expect(useWorkflowStore.getState().steps[0]).toEqual(step);
     }
   );
+
+  it("keeps the final step's loop-back hint as its placeholder", async () => {
+    const step = { prompt: "" };
+    useWorkflowStore.getState().setFinalStep(step as never);
+    useEditorStore.getState().selectFinalStep(step as never);
+    const { container } = render(<StepEditor />);
+    await waitFor(() =>
+      expect(container.textContent).toContain("The Final Step runs after")
+    );
+    expect(container.textContent).not.toContain("Write a prompt…");
+  });
 });
