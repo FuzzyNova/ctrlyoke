@@ -1,6 +1,6 @@
 # Step presets and the Add step menu
 
-**Status:** in progress (planned 2026-12-06; see `## Progress`). Follows
+**Status:** in progress (planned 2026-12-06; stages 0–2 done; see `## Progress`). Follows
 `dev/implemented/CONDITION_PRESETS_UX_PLAN.md` and builds on the shared catalog
 pieces that `dev/implemented/WORKTREE_PRESETS_UX_PLAN.md` extracted
 (`components/shared/PresetCatalogEditor.tsx`, `PresetRowControls.tsx`). Two connected
@@ -720,22 +720,48 @@ Ships on its own and fixes the discoverability problem.
     `useEffectiveStepPresets()` with `selectOwnStepPresets` /
     `selectStepPresetScope`. `npm test` green in pass 5.
 
+- 2026-12-07, round 5 (reviewed in pass 6). Stage 2 is complete.
+  - 5e4418031: `ContextMenu` items take `description` (secondary text, in the
+    accessible name) and a `{ type: "heading", label }` entry that keyboard
+    navigation skips.
+  - 6149326b3: **Prompt / Script / Workflow presets ›** in the shared menu
+    model (all three entry points), condition presets that fit a script step
+    under "This workflow's condition presets", `useAddStepPreset`
+    (materialize in the webview, `INSERT_WORKFLOW_STEP` with the conditions
+    patch and `source: PRESET`, select without focus, materialize errors
+    through `notifyUser`), `StepPresetParamsModal` (reuses
+    `TemplateVariableField`), the insert-and-wait logic extracted to
+    `utils/insertStepAndWait.ts`. CHANGELOG and `docs/guide/dashboard.md`.
+  - f2d1a3463: **Favorite workflows** under **Workflow presets ›**.
+    `RecentWorkflowEntry.originalFile` (absolute, favorites only, dropped when
+    the file is gone). A file favorite asks the host for the reference through
+    `NORMALIZE_SUB_WORKFLOW_STEP_FILE` (`utils/favoriteWorkflowReference.ts`,
+    `targetKey` prefix) and inserts `{ type: workflow, workflow }`; a draft-only
+    favorite goes through the existing inline copy request and confirmation
+    (`inlineCopyStore.requestInsert`) and is inserted at the menu's position.
+    `INSERT_STEP_SOURCES.FAVORITE` ("Add favorite workflow").
+  - `npm test` green in pass 6.
+
 ### Next
 
-- **Round 5 (rest of stage 2, queued):**
-  1. `ContextMenu` secondary text and non-interactive headings (small).
-  2. The three preset submenus with condition `any` presets, a preset insert
-     hook sharing `useAddStep`'s echo-wait/select, the params form, CHANGELOG
-     and docs.
-  3. Favorite workflows under **Workflow presets ›**: `originalFile` (from the
-     lineage descriptor) added to `RecentWorkflowEntry`, then a file reference
-     or an inline copy (`LINEAGE`).
-- **Round 6 (stages 3 and 4):** Save as preset dialog; MCP `preset` item and
-  `metadata.stepPresets` (host reads the catalogs with `listStepPresets`
-  over `ConfigurationUtils`/`getScoped`, `forMcp`).
+- **Round 6 (stages 3 and 4, queued):**
+  1. Host: a workflow step-preset mutation (set/delete a named entry in the
+     target's `stepPresets`) for draft, run file and inline projection, as one
+     undoable definition mutation. Stage 5's panel section reuses it.
+  2. The **Save as preset** dialog and its three entry points (step context
+     menu, final step menu, editor header), writing to the workflow map
+     (round 6 item 1) or a library scope (`UPDATE_GLOBAL_SETTING` after a
+     fresh reload).
+  3. MCP: the `preset` queue item in `append_step` (alone, between items,
+     parallel member, lane) and `metadata.stepPresets` in `workflow_status`,
+     plus the dashboard's `append_step` tool view.
+  4. MCP docs, the `workflow-orchestrator` agent template, the
+     `ctrlyoke-syntax` skill and CHANGELOG.
 - **Round 7 (stage 5):** settings page, `PRESET` editor target, properties
-  panel section, parity guards (`NOT_AUTHORABLE`, `PENDING_UI_PARITY`),
-  docs.
+  panel section, **Manage presets…**, parity guards (`NOT_AUTHORABLE`,
+  `PENDING_UI_PARITY`), docs.
+- **Round 8:** whole-spec audit against the code, then move to
+  `dev/implemented/`.
 
 ### Decisions
 
@@ -817,4 +843,22 @@ Ships on its own and fixes the discoverability problem.
   preset without carried conditions still inserts.
 - **Favorites need a file path on the workflow list** (pass 5).
   `RecentWorkflowEntry` has no source path; the lineage descriptor's
-  `originalFile` is the one to expose.
+  `originalFile` is the one to expose. Done in round 5.
+- **The params form is a centered modal on mobile too** (pass 6). The shared
+  `Modal` has no bottom-sheet variant and `TemplateModal` doesn't use one, so
+  decision 6's "bottom sheet on mobile" is deferred until the dashboard has a
+  sheet primitive.
+- **Script presets › lists `fittingPresets(conditions, SCRIPT_STEP)`** (pass
+  6), the same filter as the editor's Source select, which is the `any`
+  presets decision 5 means.
+- **A preset insert does not close the mobile steps overlay** (pass 6): it
+  focuses nothing, and the author sees the step land in the list. Only
+  **New … step** closes it.
+- **A favorite inlined from the menu records no inline-copy provenance**
+  (pass 6): `INSERT_WORKFLOW_STEP` has no provenance field, so the editor's
+  "Refresh from <workflow>" isn't offered for that step. Acceptable; add the
+  field if authors ask for refresh on these.
+- **Saving to "This workflow" needs a host write** (pass 6). `stepPresets` is
+  a `WORKFLOW_READ_ONLY_PROPERTY_KEYS` entry (out of the properties editor's
+  undo/reset), so round 6 adds a dedicated set/delete mutation; it is
+  undoable as a definition change, like the conditions patch.
