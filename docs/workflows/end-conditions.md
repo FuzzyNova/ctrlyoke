@@ -96,7 +96,7 @@ as a failed comparison and does not trigger `onFail: retry`.
 in the `defaults` settings) and are inherited by every prompt step. Set either to
 `null` on a step to switch an inherited condition off.
 
-In Workflow Properties, the Pre-Condition and End Condition pickers offer None, fitting workflow presets, and Custom. Selecting a preset keeps a reference; Customize makes an independent condition. Settings defaults remain plain conditions.
+In Workflow Properties, the Pre-Condition and End Condition pickers offer None, the fitting presets, and Custom. The workflow's own presets come first, then your library's and the built-ins' that the workflow doesn't define, each marked **From your library** or **Built-in**. Selecting a preset keeps a reference; picking a library or built-in one also copies it into the workflow's `conditions` in the same change (keeping its `mcp` setting), so the file stays self-contained. A name the workflow already defines is its own, even when that preset doesn't fit the field. Customize makes an independent condition. Settings defaults remain plain conditions. When no preset fits the field, the dropdown reads **No condition preset can be used as a pre-condition** (or an end condition) and offers **Manage presets…**, which opens the Condition Presets card in Settings.
 
 Workflows can also define named [condition presets](#condition-presets) for
 MCP agents to attach to queued steps. Presets keep condition scripts under the
@@ -170,7 +170,7 @@ The default stops the workflow.
 ### Picking a preset in the step drawer {#picking-a-preset}
 
 On the Validation page of the step properties drawer, the Pre-Condition and End
-Condition selects list the workflow's presets next to Inherit, None and Custom.
+Condition selects list the workflow's presets, then your library's and the built-ins', next to Inherit, None and Custom. In the step drawer a library or built-in preset the workflow doesn't define yet shows the "isn't defined in this workflow" warning until you check it in Workflow Properties → Definitions, which copies it in.
 Only presets whose `usedAs` fits the field are listed, and Inherit names an
 inherited preset, for example "Inherit (committed)". Choosing a preset writes a
 `{ use: name }` reference to the step, not a copy, so editing the preset in the

@@ -231,14 +231,19 @@ Presets serve two readers:
 ### Picking a preset in the dashboard
 
 In **Workflow Properties > Worktree**, the mode selector lists the workflow's
-presets before **Managed** and **Named**. Choosing one writes
-`worktree: { use: "<name>" }` and shows a read-only summary of the preset: its
+presets before **Managed** and **Named**, followed by your library's and the
+built-ins' that the workflow doesn't define, marked **From your library** or
+**Built-in**. A name the workflow already defines is its own. Choosing a
+preset writes `worktree: { use: "<name>" }`, and picking a library or built-in
+one also copies it into the workflow's `worktreePresets` in the same change
+(keeping its `mcp` setting), so the file stays self-contained. The selector shows a read-only summary of the preset: its
 mode, branch, base, setup command, and whether it merges or is kept. The
 reference has no fields to edit; **Customize** copies the preset into the
 Managed or Named form, where you can change it for this workflow only.
 
-Inside an inline sub-workflow, the selector lists the presets of the workflow
-that contains it, because the parent creates the child's worktree. A name the
+Inside an inline sub-workflow, the selector lists only the presets of the
+workflow that contains it, because the parent creates the child's worktree;
+library and built-in presets are not offered there. A name the
 catalog doesn't define stays in the selector with a warning.
 
 ### Editing a workflow's presets in the dashboard {#editing-presets}
@@ -259,8 +264,9 @@ same catalog uses the same branch.
 
 **Edit preset** on a selected reference opens its row here. Changes apply to
 everything that uses the preset; deleting a preset leaves existing references
-with a warning. While the workflow has no presets, the Worktree dropdown shows
-a disabled **No presets** entry where they would be listed.
+with a warning. While the workflow has no presets and the library offers none,
+the Worktree dropdown shows a disabled **No presets** entry where they would be
+listed.
 
 An inline sub-workflow edits its own presets in this section while you are
 inside it, whether it is written as a queue (`steps`) or as a single step. Inside an inline sub-workflow the

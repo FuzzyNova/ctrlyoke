@@ -5,7 +5,6 @@ import {
   conditionSourceOf,
   conditionSourceToValue,
   customizeReference,
-  fittingPresets,
   referenceWarning,
 } from "@utils/conditionPresetUi";
 import type { ConditionPreset } from "@root/types/CtrlYokeTypes";
@@ -41,28 +40,6 @@ const conditions: Record<string, ConditionPreset> = {
 };
 
 describe("conditionPresetUi", () => {
-  it("lists only the presets whose usedAs fits the use site", () => {
-    const names = (site: Parameters<typeof fittingPresets>[1]) =>
-      fittingPresets(conditions, site).map(([name]) => name);
-    expect(names(CONDITION_USE_SITES.END_CONDITION)).toEqual([
-      "committed",
-      "typecheck",
-      "withParam",
-    ]);
-    expect(names(CONDITION_USE_SITES.PRE_CONDITION)).toEqual([
-      "cleanTree",
-      "typecheck",
-      "withParam",
-    ]);
-    expect(names(CONDITION_USE_SITES.SCRIPT_STEP)).toEqual([
-      "typecheck",
-      "withParam",
-    ]);
-    expect(
-      fittingPresets(undefined, CONDITION_USE_SITES.END_CONDITION)
-    ).toEqual([]);
-  });
-
   it("round-trips select values, keeping a preset named like a sentinel apart", () => {
     for (const source of [
       { kind: CONDITION_SOURCE_KINDS.INHERIT },

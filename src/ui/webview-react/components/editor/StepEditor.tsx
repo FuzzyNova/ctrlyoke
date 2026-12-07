@@ -1,3 +1,4 @@
+import { useConditionPresetPicker } from "@hooks/useConditionPresetPicker";
 import { useShallow } from "zustand/react/shallow";
 import React, {
   useCallback,
@@ -304,6 +305,7 @@ export const StepEditor: React.FC<StepEditorProps> = ({
   useSettingsStore(); // Keep store initialized for reactive updates
   const { globalSettings, workflowProperties } = useSettingsStore();
   const conditionCatalog = useEditorConditionCatalog();
+  const conditionPicker = useConditionPresetPicker();
   const runDispatchTargets = useRunDispatchTargets(activeWorkflowId);
   const viewingInlineProjection = useIsViewingInlineProjection();
   // A joined child's run-mode frame serves Run (append and continue the
@@ -1685,6 +1687,7 @@ export const StepEditor: React.FC<StepEditorProps> = ({
                 triggerAriaLabel="Script source"
                 site={CONDITION_USE_SITES.SCRIPT_STEP}
                 conditions={conditionCatalog}
+                {...conditionPicker}
                 value={
                   scriptUse === undefined
                     ? { kind: CONDITION_SOURCE_KINDS.CUSTOM }

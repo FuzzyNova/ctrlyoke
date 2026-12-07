@@ -18,7 +18,6 @@ import {
   CONDITION_PRESET_PARAM_PATTERN,
   CONDITION_PRESET_UNRESOLVED_REASONS,
   USE_SITE_LABELS,
-  presetAllowsUseSite,
   resolveConditionPreset,
 } from "@root/types/ConditionPresetResolver";
 import type {
@@ -110,16 +109,6 @@ export function conditionSourceOf(value: unknown): ConditionSource {
     return { kind: CONDITION_SOURCE_KINDS.PRESET, name: value.use };
   }
   return { kind: CONDITION_SOURCE_KINDS.CUSTOM };
-}
-
-/** The workflow's presets whose `usedAs` allows `site`, in map order. */
-export function fittingPresets(
-  conditions: ConditionPresets | undefined,
-  site: ConditionUseSite
-): Array<[name: string, preset: ConditionPreset]> {
-  return Object.entries(conditions ?? {}).filter(([, preset]) =>
-    presetAllowsUseSite(preset.usedAs, site)
-  );
 }
 
 function sentence(text: string): string {

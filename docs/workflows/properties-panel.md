@@ -155,6 +155,10 @@ instead. Agents can queue only the checked presets that are available to agents;
 the Add step menu offers every preset regardless. Create a preset with **Save as
 Preset…** on a step; the section has no form for starting one from scratch.
 
+**Reset all to defaults** replaces the workflow's step presets with the ones your
+settings seed (`defaults.stepPresets`) as a separate write from the other
+properties, so undo takes two steps.
+
 Each row shows the preset's type, description and the first line of its step.
 Expand a workflow row to edit its description, params and **Available to agents
 (MCP)** setting, to rename it or delete it, or press **Edit step** to open the
@@ -183,7 +187,8 @@ ctrlyoke; **Manage MCP Servers** opens the MCP manager in Settings to add, edit,
 or remove them. See [MCP servers](/workflows/mcp-servers).
 
 A line above the servers reads **Agents can use N step, N condition and N
-worktree preset(s)**. It counts the workflow's own presets that aren't marked
+worktree preset(s)**, for example **Agents can use 3 step, 2 condition and 1
+worktree preset.** It counts the workflow's own presets that aren't marked
 `mcp: false`, and **Manage presets** opens the Presets group on Definitions. When
 the ctrlyoke server isn't attached to the workflow, the line adds that no agent
 can reach them.

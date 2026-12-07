@@ -5,6 +5,7 @@ import type {
 } from "../components/shared/ContextMenu";
 import {
   CONDITION_USE_SITES,
+  PRESET_PICKER_SOURCES,
   STEP_TYPES,
   STEP_EDITOR_MODE_LABELS,
 } from "@root/types/DashboardConstants";
@@ -14,7 +15,14 @@ import {
   type WorkflowStep,
 } from "@root/types/CtrlYokeTypes";
 import type { StepPresetEntry } from "@root/types/StepPresetMaterializer";
-import { fittingPresets, type ConditionPresets } from "./conditionPresetUi";
+import { type ConditionPresets } from "./conditionPresetUi";
+import {
+  presetPickerDescription,
+  presetPickerEntries,
+  type PresetPickerEntry,
+} from "./presetPickerOptions";
+import { BUILT_IN_CONDITION_PRESETS } from "@root/types/BuiltInConditionPresets";
+import { presetAllowsUseSite } from "@root/types/ConditionPresetResolver";
 import { getStepKindIconClass } from "./status";
 
 /** The step kinds the Add step menu can start from a blank step. */
@@ -102,35 +110,22 @@ export const PRESET_SUBMENU_LABELS = {
   FAVORITES: "Favorite workflows",
 } as const;
 
-/** Prefix of a library condition preset's secondary text: it is copied in. */
-const LIBRARY_CONDITION_PREFIX = "From your library";
-
-interface ScriptConditionPreset {
-  name: string;
-  preset: ConditionPreset;
-  /** Set for a library or built-in preset the workflow doesn't declare yet. */
-  fromLibrary: boolean;
-}
-
 /**
  * Every condition preset a script step can use (`usedAs: any`): the
  * workflow's own first, then the library's (built-ins included) that the
- * workflow doesn't declare under that name. A workflow name shadows a library
- * one even when the workflow's preset doesn't fit, since inserting the library
- * copy would collide with it.
+ * workflow doesn't declare under that name (`presetPickerEntries`).
  */
 function scriptConditionPresets(
   conditions: ConditionPresets | undefined,
   library: ConditionPresets | undefined
-): ScriptConditionPreset[] {
-  const own = conditions ?? {};
-  const fromWorkflow = fittingPresets(own, CONDITION_USE_SITES.SCRIPT_STEP).map(
-    ([name, preset]) => ({ name, preset, fromLibrary: false })
+): PresetPickerEntry<ConditionPreset>[] {
+  return presetPickerEntries(
+    conditions,
+    library,
+    BUILT_IN_CONDITION_PRESETS,
+    (preset) =>
+      presetAllowsUseSite(preset.usedAs, CONDITION_USE_SITES.SCRIPT_STEP)
   );
-  const fromLibrary = fittingPresets(library, CONDITION_USE_SITES.SCRIPT_STEP)
-    .filter(([name]) => !Object.prototype.hasOwnProperty.call(own, name))
-    .map(([name, preset]) => ({ name, preset, fromLibrary: true }));
-  return [...fromWorkflow, ...fromLibrary];
 }
 
 /** Secondary text of a favorite with no file: it is copied in as an inline workflow. */
@@ -226,22 +221,18 @@ function buildPresetSubmenus(
         type: "heading",
         label: PRESET_SUBMENU_LABELS.CONDITIONS,
       });
-      for (const { name, preset, fromLibrary } of conditionScripts) {
+      for (const { name, preset, source } of conditionScripts) {
         items.push({
           label: name,
           icon: getStepKindIconClass(STEP_TYPES.SCRIPT),
-          description: fromLibrary
-            ? [LIBRARY_CONDITION_PREFIX, preset.script]
-                .filter(Boolean)
-                .join(" · ")
-            : preset.script,
+          description: presetPickerDescription(source, preset.script),
           disabled,
           disabledTitle,
           onClick: () =>
             presetMenu.onAddConditionScript(
               name,
               afterIndex,
-              fromLibrary ? preset : undefined
+              source === PRESET_PICKER_SOURCES.WORKFLOW ? undefined : preset
             ),
         });
       }

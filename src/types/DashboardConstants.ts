@@ -5778,6 +5778,16 @@ export const PRESET_ROW_SOURCES = {
 export type PresetRowSource =
   (typeof PRESET_ROW_SOURCES)[keyof typeof PRESET_ROW_SOURCES];
 
+/** Where an option of a "pick a preset" dropdown comes from. */
+export const PRESET_PICKER_SOURCES = {
+  WORKFLOW: "workflow",
+  LIBRARY: "library",
+  BUILT_IN: "builtIn",
+} as const;
+
+export type PresetPickerSource =
+  (typeof PRESET_PICKER_SOURCES)[keyof typeof PRESET_PICKER_SOURCES];
+
 /** Retry paths used by end-condition handling. */
 export const RETRY_KINDS = {
   PASS: "pass",

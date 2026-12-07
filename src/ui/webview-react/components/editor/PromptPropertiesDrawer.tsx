@@ -1,3 +1,4 @@
+import { useConditionPresetPicker } from "@hooks/useConditionPresetPicker";
 import { WorkflowVariableValue } from "@components/shared/WorkflowVariableValue";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import type { ErrorBehavior } from "@root/types/CtrlYokeTypes";
@@ -614,6 +615,7 @@ export const PromptPropertiesDrawer: React.FC<PromptPropertiesDrawerProps> = ({
     displayedProperties.preCondition
   );
   const conditionPresets = editorConditionCatalog;
+  const conditionPicker = useConditionPresetPicker();
   const endConditionValue = displayedProperties.endCondition;
   const preConditionValue = displayedProperties.preCondition;
   // A preset is written as a reference, never a copy (so a later change to the
@@ -1327,6 +1329,7 @@ export const PromptPropertiesDrawer: React.FC<PromptPropertiesDrawerProps> = ({
                 triggerAriaLabel="Pre-Condition"
                 site={CONDITION_USE_SITES.PRE_CONDITION}
                 conditions={conditionPresets}
+                {...conditionPicker}
                 value={preConditionSource}
                 onChange={changePreConditionSource}
                 inheritLabel={preConditionInheritLabel}
@@ -1389,6 +1392,7 @@ export const PromptPropertiesDrawer: React.FC<PromptPropertiesDrawerProps> = ({
                 triggerAriaLabel="End Condition"
                 site={CONDITION_USE_SITES.END_CONDITION}
                 conditions={conditionPresets}
+                {...conditionPicker}
                 value={endConditionSource}
                 onChange={changeEndConditionSource}
                 inheritLabel={endConditionInheritLabel}

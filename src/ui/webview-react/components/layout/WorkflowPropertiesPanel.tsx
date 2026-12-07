@@ -15,7 +15,13 @@ import { BUILT_IN_STEP_PRESETS } from "@root/types/BuiltInStepPresets";
 import type { StepPreset } from "@root/types/CtrlYokeTypes";
 import { SETTINGS_CATALOG } from "../settings/settingsCatalog";
 import { canSaveReferenceAsDefault } from "@root/types/SettingsDefaultConditions";
-import { canSaveWorktreeReferenceAsDefault } from "@root/types/SettingsDefaultWorktree";
+import { includesCtrlYokeServer } from "@root/types/ExecutionPropertyResolver";
+import { useConditionPresetPicker } from "@hooks/useConditionPresetPicker";
+import {
+  canSaveWorktreeReferenceAsDefault,
+  settingsWorktreeLibrary,
+} from "@root/types/SettingsDefaultWorktree";
+import { presetToCopyIn } from "@utils/presetPickerOptions";
 import {
   PresetIncludeCheckbox,
   PresetRowControls,
@@ -137,7 +143,6 @@ import { ManagePresetsLink } from "../shared/ManagePresetsLink";
 import {
   McpPresetSummary,
   countAgentPresets,
-  includesCtrlYokeServer,
 } from "../shared/McpPresetSummary";
 import {
   CONDITION_SOURCE_KINDS,
@@ -492,6 +497,14 @@ const WorkflowPropertiesPanelInner: React.FC<{
         : effectiveWorktree === WORKTREE_MODE_SELECTIONS.INHERIT
           ? WORKTREE_MODE_SELECTIONS.INHERIT
           : effectiveWorktree.mode;
+  // What the pickers offer besides the workflow's own presets. An inline
+  // projection's root worktree resolves against the containing workflow's
+  // map, which this panel can't write, so it offers no library presets.
+  const { library: conditionLibrary, onManagePresets: manageConditionPresets } =
+    useConditionPresetPicker();
+  const worktreeLibrary = isInlineProjection
+    ? undefined
+    : settingsWorktreeLibrary(globalSettings.worktreePresets);
   // A settings default that names a preset, resolved for comparing and seeding.
   const resolvedDefaultWorktree = resolvedGlobalWorktree(globalSettings);
   // A preset reference can become the settings default only when settings know
@@ -1087,7 +1100,26 @@ const WorkflowPropertiesPanelInner: React.FC<{
       }
       const value = next ?? false;
       if (change === WORKTREE_CONFIG_CHANGES.MODE) {
-        postWorkflowPropertiesUpdate({ worktree: value });
+        // A library or built-in pick is copied into the workflow's own map in
+        // the same write as the reference (decision 2), keeping its `mcp`.
+        const copy = isWorktreePresetReference(value)
+          ? presetToCopyIn(
+              value.use,
+              workflowProperties.worktreePresets,
+              worktreeLibrary
+            )
+          : undefined;
+        postWorkflowPropertiesUpdate({
+          worktree: value,
+          ...(isWorktreePresetReference(value) && copy
+            ? {
+                worktreePresets: {
+                  ...workflowProperties.worktreePresets,
+                  [value.use]: structuredClone(copy),
+                },
+              }
+            : {}),
+        });
         return;
       }
       const settingsStore = useSettingsStore.getState();
@@ -1100,7 +1132,13 @@ const WorkflowPropertiesPanelInner: React.FC<{
         value,
       });
     },
-    [postWorkflowPropertiesUpdate, syncWorkflowPropertiesForUndo, vscode]
+    [
+      postWorkflowPropertiesUpdate,
+      syncWorkflowPropertiesForUndo,
+      vscode,
+      workflowProperties.worktreePresets,
+      worktreeLibrary,
+    ]
   );
 
   const handleTrustedRootsModeChange = useCallback(
@@ -1405,8 +1443,26 @@ const WorkflowPropertiesPanelInner: React.FC<{
     (key: "endCondition" | "preCondition") => (source: ConditionSource) => {
       if (source.kind === CONDITION_SOURCE_KINDS.NONE)
         updateCondition(key, null);
-      if (source.kind === CONDITION_SOURCE_KINDS.PRESET)
-        updateCondition(key, { use: source.name });
+      if (source.kind === CONDITION_SOURCE_KINDS.PRESET) {
+        // A library or built-in pick is copied into the workflow's own map in
+        // the same write as the reference (decision 2), keeping its `mcp`.
+        const copy = presetToCopyIn(
+          source.name,
+          workflowProperties.conditions,
+          conditionLibrary
+        );
+        if (copy) {
+          postWorkflowPropertiesUpdate({
+            [key]: { use: source.name },
+            conditions: {
+              ...workflowProperties.conditions,
+              [source.name]: structuredClone(copy),
+            },
+          });
+        } else {
+          updateCondition(key, { use: source.name });
+        }
+      }
       if (source.kind === CONDITION_SOURCE_KINDS.CUSTOM) {
         const settings = useSettingsStore.getState().globalSettings;
         updateCondition(
@@ -1593,7 +1649,23 @@ const WorkflowPropertiesPanelInner: React.FC<{
     } satisfies Record<keyof EditableWorkflowProperties, unknown>;
     setSessionIdInput("");
     postWorkflowPropertiesUpdate(resetValues);
+    // Step presets are written by their own message (a whole-map write), not
+    // through the properties update. Nothing refers to a step preset yet, so
+    // the reset keeps none of the workflow's own.
+    replaceWorkflowStepPresets(
+      ownStepPresets,
+      resetPresets(
+        ownStepPresets,
+        seedPresets<StepPreset>(
+          BUILT_IN_STEP_PRESETS,
+          globalSettings.stepPresets,
+          globalSettings.defaultStepPresets
+        ).presets,
+        {}
+      )
+    );
   }, [
+    ownStepPresets,
     globalSettings,
     isInlineProjection,
     postWorkflowPropertiesUpdate,
@@ -2272,6 +2344,7 @@ const WorkflowPropertiesPanelInner: React.FC<{
                   label="Worktree"
                   value={worktreeEditorValue}
                   presets={worktreePresetCatalog}
+                  library={worktreeLibrary}
                   inheritLabel={worktreeInheritLabel}
                   options={
                     isInlineProjection
@@ -2786,6 +2859,8 @@ const WorkflowPropertiesPanelInner: React.FC<{
                   triggerAriaLabel="Pre-Condition"
                   site={CONDITION_USE_SITES.PRE_CONDITION}
                   conditions={workflowProperties.conditions}
+                  library={conditionLibrary}
+                  onManagePresets={manageConditionPresets}
                   value={preConditionSource}
                   onChange={changeConditionSource(
                     PROMPT_PROPERTIES.PRE_CONDITION
@@ -2869,6 +2944,8 @@ const WorkflowPropertiesPanelInner: React.FC<{
                   triggerAriaLabel="End Condition"
                   site={CONDITION_USE_SITES.END_CONDITION}
                   conditions={workflowProperties.conditions}
+                  library={conditionLibrary}
+                  onManagePresets={manageConditionPresets}
                   value={endConditionSource}
                   onChange={changeConditionSource(
                     PROMPT_PROPERTIES.END_CONDITION

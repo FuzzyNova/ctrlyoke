@@ -1,22 +1,8 @@
 import React from "react";
-import { MCP_SERVER_IDS } from "@root/types/DashboardConstants";
 import { agentVisiblePresets } from "@root/utils/McpNamedPresets";
 
 type McpFlagged = { mcp?: boolean };
 type PresetMap = Readonly<Record<string, McpFlagged>> | undefined;
-
-/** Whether an `mcpServers` list attaches the built-in ctrlyoke server. */
-export function includesCtrlYokeServer(
-  servers: readonly (string | object)[] | null | undefined
-): boolean {
-  return (servers ?? []).some(
-    (server) =>
-      server === MCP_SERVER_IDS.CTRLYOKE ||
-      (typeof server === "object" &&
-        server !== null &&
-        (server as { id?: unknown }).id === MCP_SERVER_IDS.CTRLYOKE)
-  );
-}
 
 /** How many presets of each kind agents can use: the workflow's own, minus `mcp: false`. */
 export function countAgentPresets(maps: {
