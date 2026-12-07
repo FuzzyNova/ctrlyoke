@@ -171,8 +171,8 @@ describe("WorkflowPropertiesPanel permissions", () => {
         screen.getByLabelText("Include committed in this workflow")
       ).not.toBeChecked();
       expect(
-        screen.getByLabelText("Include mine in this workflow")
-      ).toBeChecked();
+        screen.queryByLabelText("Include mine in this workflow")
+      ).not.toBeInTheDocument();
     });
 
     it("copies a built-in or library entry in when checked", () => {
@@ -322,19 +322,24 @@ describe("WorkflowPropertiesPanel permissions", () => {
       }
     );
 
-    it("offers Delete, not Duplicate, only on a workflow-only row", () => {
-      useSettingsStore.getState().updateWorkflowProperty("conditions", {
-        mine: { usedAs: "endCondition", script: "mine" },
-      });
+    it("offers Duplicate and Delete, and no checkbox, on a workflow-only row", () => {
+      const mine = { usedAs: "endCondition" as const, script: "mine" };
+      useSettingsStore
+        .getState()
+        .updateWorkflowProperty("conditions", { mine });
       render(<WorkflowPropertiesPanel />);
       openPresets();
       expect(
-        screen.queryByRole("button", { name: "Duplicate preset mine" })
+        screen.queryByLabelText("Include mine in this workflow")
       ).not.toBeInTheDocument();
+      fireEvent.click(
+        screen.getByRole("button", { name: "Duplicate preset mine" })
+      );
+      expect(conditions()).toEqual({ mine, mineCopy: mine });
       fireEvent.click(
         screen.getByRole("button", { name: "Delete preset mine" })
       );
-      expect(conditions()).toEqual({});
+      expect(conditions()).toEqual({ mineCopy: mine });
     });
   });
 

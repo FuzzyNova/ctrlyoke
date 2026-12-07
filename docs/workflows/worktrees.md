@@ -385,9 +385,10 @@ workflows keep their own copies.
 
 In Workflow Properties, the **Worktree presets** section lists the built-in and
 library presets beside the workflow's own. Check one to copy it into the
-workflow and uncheck it to remove it; its copy button makes a workflow-only
-duplicate under a new name. A workflow-only preset has a delete button instead,
-and **Save to library** adds it to the user or workspace library. Use **Reset**
+workflow and uncheck it to remove it. A workflow-only preset has no checkbox:
+remove it with its delete button, or use **Save to library** to add it to the
+user or workspace library. Every row has a copy button that makes a
+workflow-only duplicate under a new name. Use **Reset**
 on a copy marked **Differs from built-in** or **library** to restore the
 original. **Open library** jumps to
 the settings card, and **Reset all to defaults** reseeds the presets from your

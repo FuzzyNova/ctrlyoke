@@ -275,8 +275,8 @@ describe("WorkflowPropertiesPanel worktree presets section", () => {
         screen.getByLabelText("Include lane in this workflow")
       ).not.toBeChecked();
       expect(
-        screen.getByLabelText("Include mine in this workflow")
-      ).toBeChecked();
+        screen.queryByLabelText("Include mine in this workflow")
+      ).not.toBeInTheDocument();
     });
 
     it("copies the entry in when checked and removes it when unchecked", () => {
@@ -300,7 +300,7 @@ describe("WorkflowPropertiesPanel worktree presets section", () => {
       });
     });
 
-    it("offers Duplicate on built-in and library rows, included or not, and Delete only on workflow-only rows", () => {
+    it("offers Duplicate on every row and Delete only on workflow-only rows", () => {
       useSettingsStore
         .getState()
         .updateGlobalSetting("worktreePresets", PRESETS);
@@ -322,8 +322,8 @@ describe("WorkflowPropertiesPanel worktree presets section", () => {
         ).not.toBeInTheDocument();
       }
       expect(
-        screen.queryByRole("button", { name: "Duplicate preset mine" })
-      ).not.toBeInTheDocument();
+        screen.getByRole("button", { name: "Duplicate preset mine" })
+      ).toBeInTheDocument();
       fireEvent.click(
         screen.getByRole("button", { name: "Delete preset mine" })
       );

@@ -308,7 +308,10 @@ describe("WorkflowPropertiesPanel inside an inline workflow", () => {
         useSettingsStore.getState().workflowProperties.conditions ?? {}
       )
     ).toEqual(["own", "lib"]);
-    fireEvent.click(screen.getByLabelText("Include own in this workflow"));
+    expect(
+      screen.queryByLabelText("Include own in this workflow")
+    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Delete preset own" }));
     expect(
       Object.keys(
         useSettingsStore.getState().workflowProperties.conditions ?? {}

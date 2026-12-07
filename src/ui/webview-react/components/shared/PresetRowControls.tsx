@@ -19,13 +19,18 @@ interface PresetIncludeCheckboxProps<T> {
 }
 
 /**
- * The leading control of a row in the workflow properties panel's presets
- * section: whether the preset is included in this workflow.
+ * The leading control of a built-in or library row in the workflow properties
+ * panel's presets section: whether the preset is included in this workflow.
  */
 export function PresetIncludeCheckbox<T>({
   row,
   onToggleInclude,
 }: PresetIncludeCheckboxProps<T>) {
+  // A workflow-only preset has nothing to include it from: it is removed with
+  // Delete. The spacer keeps its name aligned with the checked rows.
+  if (row.source === PRESET_ROW_SOURCES.WORKFLOW_ONLY) {
+    return <span aria-hidden="true" className="w-4 h-4 shrink-0" />;
+  }
   return (
     <input
       type="checkbox"
