@@ -50,6 +50,20 @@ suite("child run view guards", () => {
     assert.strictEqual(isInlineProjectionAllowedRequest(message), true);
   });
 
+  test("Test run and its run list are allowed in both frame modes", () => {
+    for (const type of [
+      MESSAGE_TYPES.RUN_INLINE_TEST,
+      MESSAGE_TYPES.LOAD_INLINE_TEST_RUNS,
+    ]) {
+      assert.strictEqual(isInlineRunViewAllowedRequest({ type }), true, type);
+      assert.strictEqual(
+        isInlineProjectionAllowedRequest({ type }),
+        true,
+        type
+      );
+    }
+  });
+
   test("a run-mode frame allows record reads always and live controls only when bound to the live child", () => {
     const reads = [
       MESSAGE_TYPES.REQUEST_WORKSPACE_SNAPSHOT_CONTENT,

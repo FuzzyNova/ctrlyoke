@@ -4069,6 +4069,17 @@ const INLINE_RUN_VIEW_NAVIGATION_TYPES: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * The inline path's Test runs, which a run-mode frame offers like a
+ * definition frame: the header's Test run slot and its run list. A Test run
+ * reads what the root run committed and runs in its own lineage, so neither
+ * message touches the bound parent or the shown child.
+ */
+const INLINE_RUN_VIEW_TEST_RUN_TYPES: ReadonlySet<string> = new Set([
+  MESSAGE_TYPES.RUN_INLINE_TEST,
+  MESSAGE_TYPES.LOAD_INLINE_TEST_RUNS,
+]);
+
+/**
  * What a run-mode frame showing a joined child run (`joinedChild`) also
  * serves (design §8.3): the step-definition edits, each committed into the
  * root run through the child's definition transaction, and Continue. The
@@ -4151,7 +4162,7 @@ export interface InlineRunViewGateOptions {
  * a child run). Anything that edits, runs or continues would act on the parent
  * through the client's bound executor, which a run-mode frame does not own, so
  * only workspace-global, switching, addressed and read-only types pass, plus
- * the recorded-state reads and projection navigation, the changes dialog's
+ * the recorded-state reads, projection navigation and the path's Test runs, the changes dialog's
  * run-naming messages when they name the shown run or a descendant
  * (`namesShownRun`), and the live controls while the client is bound to the
  * live child (`boundToLiveChild`). A joined child (`joinedChild`) also serves
@@ -4171,6 +4182,7 @@ export function isInlineRunViewAllowedRequest(
     return options.namesShownRun === true;
   }
   if (INLINE_RUN_VIEW_NAVIGATION_TYPES.has(type)) return true;
+  if (INLINE_RUN_VIEW_TEST_RUN_TYPES.has(type)) return true;
   if (CHILD_RUN_VIEW_READ_ONLY_TYPES.has(type)) return true;
   if (CHILD_RUN_VIEW_RECORD_READ_TYPES.has(type)) return true;
   if (CHILD_RUN_VIEW_LIVE_CONTROL_TYPES.has(type)) {
