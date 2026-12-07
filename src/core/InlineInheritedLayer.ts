@@ -11,6 +11,7 @@ import type {
 } from "../types/WebviewMessageTypes";
 import {
   authoredWorkingRoot,
+  inlineParentRoot,
   INLINE_INHERITED_EXECUTION_KEYS,
   layerInlineRoot,
 } from "../utils/InlineSubWorkflowMaterializer";
@@ -26,7 +27,7 @@ const INHERITABLE_KEYS: readonly InlineInheritableKey[] = [
 ] as InlineInheritableKey[];
 
 // Defined beside the launch's `inheritedParentRootOf`, so both take one root.
-export { authoredWorkingRoot };
+export { authoredWorkingRoot, inlineParentRoot };
 
 function hasVars(root: PromptFile): boolean {
   return Object.keys(root.vars ?? {}).length > 0;

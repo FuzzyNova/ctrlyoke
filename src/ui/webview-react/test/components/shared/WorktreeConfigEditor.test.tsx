@@ -166,19 +166,13 @@ describe("WorktreeConfigEditor presets", () => {
     expect(onRevealPresets).toHaveBeenCalled();
   });
 
-  it("does not offer Set as default for a reference", () => {
-    const button = <button type="button">Set as default</button>;
-    const first = renderEditor({
-      presets: PRESETS,
-      value: { use: "lane" },
-      setAsDefaultButton: button,
-    });
-    expect(screen.queryByText("Set as default")).toBeNull();
-    first.unmount();
+  it("shows the caller's Set as default for a reference too", () => {
+    // The caller decides: the panel offers it only when settings know the
+    // preset by that name with identical content.
     renderEditor({
       presets: PRESETS,
-      value: { mode: "managed" },
-      setAsDefaultButton: button,
+      value: { use: "lane" },
+      setAsDefaultButton: <button type="button">Set as default</button>,
     });
     expect(screen.getByText("Set as default")).toBeTruthy();
   });

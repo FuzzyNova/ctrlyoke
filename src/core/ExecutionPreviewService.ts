@@ -82,7 +82,7 @@ import { SUB_WORKFLOW_SOURCE_KINDS } from "../types/SubWorkflowTypes";
 import {
   classifyInlineChildWorktree,
   getInlineSubWorkflowPosition,
-  authoredWorkingRoot,
+  inlineParentRoot,
   materializeInlineSubWorkflow,
   substituteInlineStepName,
 } from "../utils/InlineSubWorkflowMaterializer";
@@ -364,6 +364,21 @@ export class ExecutionPreviewService {
         request,
         scope,
         new WorktreePresetUnresolvedError(runStart.workflow.worktree)
+      );
+    }
+    // A settings `defaults.worktree` that names no built-in or library preset
+    // fails the run the same way, when the workflow takes the default.
+    if (
+      runStart.workflow.worktree === undefined &&
+      isWorktreePresetReference(runStart.defaultWorktree)
+    ) {
+      return this.buildBlockedPreview(
+        request,
+        scope,
+        new WorktreePresetUnresolvedError(
+          runStart.defaultWorktree,
+          "defaults.worktree"
+        )
       );
     }
     const workflow = runStart.workflow;
@@ -1147,7 +1162,7 @@ export class ExecutionPreviewService {
     let materialized: ReturnType<typeof materializeInlineSubWorkflow>;
     try {
       materialized = materializeInlineSubWorkflow(
-        authoredWorkingRoot(authoredWorkflow),
+        inlineParentRoot(authoredWorkflow),
         variables,
         authored,
         getInlineSubWorkflowPosition(

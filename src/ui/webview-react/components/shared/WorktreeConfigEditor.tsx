@@ -391,7 +391,7 @@ export const WorktreeConfigEditor: React.FC<WorktreeConfigEditorProps> = ({
         description={description}
         preferDescription={description !== undefined}
         htmlFor={ids.mode}
-        setAsDefaultButton={reference ? undefined : setAsDefaultButton}
+        setAsDefaultButton={setAsDefaultButton}
       >
         <CustomSelect
           id={ids.mode}

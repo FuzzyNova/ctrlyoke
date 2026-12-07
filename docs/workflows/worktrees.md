@@ -531,3 +531,5 @@ rather terminals always close when a workflow finishes.
 - [Error handling](/workflows/error-handling)
 
 You can define reusable worktree presets in the `worktreePresets` settings library and list their names in `defaults.worktreePresets` to copy them into new workflows. The built-in names `isolated` and `merge-back` are reserved. A named preset in the defaults is copied into every new workflow; its shared worktree can run only one lane at a time. An explicit workflow `worktreePresets` map, even an empty one, takes precedence.
+
+`defaults.worktree` can also name a built-in or library preset, as `{ use: "merge-back" }`. It is resolved against the built-ins and the `worktreePresets` library when a run starts, and nothing is copied into the workflow's own `worktreePresets`. A name that no preset defines fails the run before any step, and Dry Run reports it as a blocker; the run never falls back to the plain checkout. In Workflow Properties, **Set as Default** on a worktree preset is offered only when the settings library or the built-ins hold a preset of that name identical to the workflow's.

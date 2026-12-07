@@ -244,6 +244,22 @@ export function authoredWorkingRoot(definition: PromptFile): PromptFile {
 }
 
 /**
+ * The root a parent hands its inline children: {@link authoredWorkingRoot}
+ * plus its EFFECTIVE `worktreePresets`. A child's root `worktree: { use }`
+ * resolves against the catalog of the workflow that contains it (decision 4 of
+ * `WORKTREE_PRESETS_UX_PLAN.md`), and a catalog settings seeded into the
+ * working root is as much the parent's as an authored one: stripping it would
+ * leave a seeded preset dangling in every inline child.
+ */
+export function inlineParentRoot(workingRoot: PromptFile): PromptFile {
+  const parent = authoredWorkingRoot(workingRoot);
+  if (workingRoot.worktreePresets !== undefined) {
+    parent.worktreePresets = workingRoot.worktreePresets;
+  }
+  return parent;
+}
+
+/**
  * The part of a parent root a child launch reads: its inheritable execution
  * keys, a run-form `priorContext`, `trustedExternalRoots`, `maxSteps` and
  * `vars` ({@link layerInlineRoot}), and the `worktreePresets` a child's
@@ -258,7 +274,7 @@ export function inheritedParentRootOf(workingRoot: PromptFile): PromptFile {
   // backfilled into the working root comes from settings again, at the
   // child's own load. This is the one place a launch (and so its record)
   // takes the root, as projection, preview and Test run do.
-  const parent = authoredWorkingRoot(workingRoot);
+  const parent = inlineParentRoot(workingRoot);
   const parentRoot = parent as Record<string, unknown>;
   for (const key of INLINE_INHERITED_EXECUTION_KEYS) {
     if (parentRoot[key] !== undefined) inherited[key] = parentRoot[key];

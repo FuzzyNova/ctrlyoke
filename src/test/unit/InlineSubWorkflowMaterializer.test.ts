@@ -21,6 +21,7 @@ import {
   classifyInlineChildWorktree,
   getInlineSubWorkflowPosition,
   inheritedParentRootOf,
+  inlineParentRoot,
   layerInlineRoot,
   materializeInlineSubWorkflow,
   resolveInlineChildWorktree,
@@ -167,6 +168,39 @@ suite("InlineSubWorkflowMaterializer", () => {
         error.message ===
           "worktree: Preset 'lane' isn't defined in this workflow."
     );
+  });
+
+  test("a catalog settings seeded into the parent root still resolves an inline child's reference", () => {
+    const working = {
+      worktreePresets: { lane: { mode: "managed", merge: true } },
+      steps: [],
+      _runtime: { settingsDefaultedKeys: ["worktreePresets"] },
+    } as PromptFile;
+    const child = inlineStep({
+      worktree: { use: "lane" },
+      steps: [{ prompt: "child" }],
+    } as SubWorkflowStep["workflow"]);
+    // Launch, dry run and chain materialization hand the child this root.
+    assert.deepStrictEqual(
+      materializeInlineSubWorkflow(inlineParentRoot(working), {}, child, STEP_2)
+        .definition.worktree,
+      { mode: "managed", merge: true }
+    );
+    // The rebuild path reads the recorded inherited root.
+    assert.deepStrictEqual(
+      resolveInlineChildWorktree(inheritedParentRootOf(working), {
+        worktree: { use: "lane" },
+        steps: [],
+      }).worktree,
+      { mode: "managed", merge: true }
+    );
+    // Other backfilled keys are still dropped.
+    const defaulted = {
+      ...working,
+      model: "settings-model",
+      _runtime: { settingsDefaultedKeys: ["worktreePresets", "model"] },
+    } as PromptFile;
+    assert.strictEqual(inlineParentRoot(defaulted).model, undefined);
   });
 
   test("the recorded parent root carries the catalog a rebuild resolves against", () => {

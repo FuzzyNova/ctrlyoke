@@ -79,6 +79,7 @@ import {
   isWorktreePresetReference,
   resolveWorktreeConfig,
 } from "@root/types/WorktreePresetResolver";
+import { resolveDefaultWorktree } from "@root/types/SettingsDefaultWorktree";
 import type { CapabilitiesModel } from "@root/types/CapabilitiesTypes";
 
 /**
@@ -687,6 +688,20 @@ export function worktreeReferenceCatalog(
 }
 
 /**
+ * The settings `defaults.worktree` with a preset reference resolved against the
+ * settings library and built-ins (decision 13). A reference naming no preset
+ * stays a reference: nothing applies, and a run would refuse it.
+ */
+export function resolvedGlobalWorktree(
+  globalSettings: Pick<GlobalSettings, "worktree" | "worktreePresets">
+): WorktreeConfig | undefined {
+  return resolveDefaultWorktree(
+    globalSettings.worktree,
+    globalSettings.worktreePresets
+  ).value;
+}
+
+/**
  * The worktree the properties panel and header show, resolving a preset
  * reference once (see {@link SettingsActions.getEffectiveWorktreeSelection}).
  */
@@ -716,20 +731,26 @@ export function effectiveWorktreeSelection(
       presets,
     };
   }
-  // A settings default that names a preset has no library to resolve against
-  // yet: the editor shows Inherit and there is no effective worktree.
+  // A settings default that names a preset resolves against the settings
+  // library and built-ins; a dangling one leaves no effective worktree.
+  const globalWorktree = resolvedGlobalWorktree(state.globalSettings);
   if (
     value === undefined &&
     isWorktreePresetReference(state.globalSettings.worktree)
   ) {
-    return { value, effective: undefined, presets };
+    // The editor keeps showing Inherit (named for the preset); a dangling
+    // default has no effective worktree.
+    return {
+      value,
+      effective: isWorktreePresetReference(globalWorktree)
+        ? undefined
+        : effectiveWorktreeObjectConfig(undefined, globalWorktree),
+      presets,
+    };
   }
   // Otherwise the root shows the effective worktree, the settings default
   // when it sets none.
-  const effective = effectiveWorktreeObjectConfig(
-    value,
-    state.globalSettings.worktree
-  );
+  const effective = effectiveWorktreeObjectConfig(value, globalWorktree);
   return { value: value === undefined ? effective : value, effective, presets };
 }
 

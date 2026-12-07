@@ -2091,6 +2091,29 @@ suite("InlineProjectionService", () => {
       );
     });
 
+    test("depth 1 includes a catalog settings seeded into the top-level root", async () => {
+      const draft = await readJson(draftPath);
+      draft.worktreePresets = structuredClone(parentPresets);
+      draft._runtime = {
+        ...draft._runtime!,
+        settingsDefaultedKeys: ["worktreePresets"],
+      };
+      await writeTrustedRunFile(draftPath, draft);
+      await bindDraftInstance(orchestrator, draftPath);
+      const messages = viewAs(orchestrator, [[CLIENT_A, draftAddress]]);
+
+      await orchestrator.openInlineProjection(
+        CLIENT_A,
+        draftAddress,
+        wrapperId
+      );
+
+      assert.deepStrictEqual(
+        lastView(messages, CLIENT_A).containingWorktreePresets,
+        parentPresets
+      );
+    });
+
     test("a nested frame resolves against the middle definition's catalog", async () => {
       await seedCatalogs();
       await bindDraftInstance(orchestrator, draftPath);

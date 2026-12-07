@@ -57,6 +57,7 @@ import {
 import {
   authoredWorkingRoot,
   computeContainingWorktreePresets,
+  inlineParentRoot,
   computeInlineInheritedLayer,
 } from "../InlineInheritedLayer";
 import {
@@ -1992,8 +1993,9 @@ export class InlineProjectionService {
 
   /**
    * The `worktreePresets` the innermost frame's root `worktree` reference
-   * resolves against (decision 4 of the worktree presets plan). The authored
-   * map, not the settings-seeded one. Undefined with no frames or no map.
+   * resolves against (decision 4 of the worktree presets plan). At depth 1 that
+   * is the top-level root's effective map, including one settings seeded, as a
+   * launch uses; a file child uses its own. Undefined with no frames or no map.
    */
   async containingWorktreePresets(
     clientId: string
@@ -2004,7 +2006,7 @@ export class InlineProjectionService {
     let topLevelRoot: PromptFile = { steps: [] };
     if (base) {
       try {
-        topLevelRoot = authoredWorkingRoot(
+        topLevelRoot = inlineParentRoot(
           (await this.port.readBaseDefinition(base)).definition
         );
       } catch (error) {

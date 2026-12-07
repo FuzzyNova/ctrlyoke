@@ -27,6 +27,10 @@ import type {
   ConditionPresetReference,
 } from "./CtrlYokeTypes";
 import { CONDITION_USE_SITES } from "./DashboardConstants";
+import {
+  canSavePresetReferenceAsDefault,
+  settingsPresetLibrary,
+} from "./SettingsDefaultPresets";
 import { stableStringify } from "../utils/StableJson";
 
 /** The two condition fields a settings default exists for. */
@@ -61,10 +65,7 @@ export function isConditionPresetReference(
 export function settingsConditionLibrary(
   library: PresetMap | undefined
 ): Record<string, ConditionPreset> {
-  return { ...(library ?? {}), ...BUILT_IN_CONDITION_PRESETS } as Record<
-    string,
-    ConditionPreset
-  >;
+  return settingsPresetLibrary(BUILT_IN_CONDITION_PRESETS, library);
 }
 
 /**
@@ -77,16 +78,10 @@ export function canSaveReferenceAsDefault(
   workflowConditions: PresetMap | undefined,
   library: PresetMap | undefined
 ): boolean {
-  const presets = settingsConditionLibrary(library);
-  if (!Object.prototype.hasOwnProperty.call(presets, name)) return false;
-  if (
-    !workflowConditions ||
-    !Object.prototype.hasOwnProperty.call(workflowConditions, name)
-  ) {
-    return true;
-  }
-  return (
-    stableStringify(workflowConditions[name]) === stableStringify(presets[name])
+  return canSavePresetReferenceAsDefault(
+    name,
+    workflowConditions,
+    settingsConditionLibrary(library)
   );
 }
 

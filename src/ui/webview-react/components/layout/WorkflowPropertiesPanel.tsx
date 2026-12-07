@@ -9,6 +9,7 @@ import { WorktreePresetsEditor } from "../shared/WorktreePresetsEditor";
 import { Button } from "../shared/Button";
 import { SETTINGS_CATALOG } from "../settings/settingsCatalog";
 import { canSaveReferenceAsDefault } from "@root/types/SettingsDefaultConditions";
+import { canSaveWorktreeReferenceAsDefault } from "@root/types/SettingsDefaultWorktree";
 import {
   PresetIncludeCheckbox,
   PresetRowControls,
@@ -41,6 +42,7 @@ import {
 import { withPanelShortcutHint } from "@utils/platform";
 import {
   useSettingsStore,
+  resolvedGlobalWorktree,
   type WorkflowProperties,
   type GlobalSettings,
 } from "../../store/settingsStore";
@@ -468,6 +470,18 @@ const WorkflowPropertiesPanelInner: React.FC<{
           : effectiveWorktree.mode;
   // The settings default's preset, named on the root's Inherit entry. An
   // inline projection's Inherit is the parent's checkout, never a default.
+  // A settings default that names a preset, resolved for comparing and seeding.
+  const resolvedDefaultWorktree = resolvedGlobalWorktree(globalSettings);
+  // A preset reference can become the settings default only when settings know
+  // the same preset by that name (library or built-in), identical to the
+  // catalog entry the reference resolves against here.
+  const canSetWorktreeAsDefault =
+    !isWorktreePresetReference(workflowProperties.worktree) ||
+    canSaveWorktreeReferenceAsDefault(
+      workflowProperties.worktree.use,
+      worktreePresetCatalog,
+      globalSettings.worktreePresets
+    );
   const worktreeInheritLabel =
     !isInlineProjection && isWorktreePresetReference(globalSettings.worktree)
       ? `Inherit (${globalSettings.worktree.use})`
@@ -743,7 +757,8 @@ const WorkflowPropertiesPanelInner: React.FC<{
         return (
           JSON.stringify(
             normalize(workflowProperties.worktree, worktreePresetCatalog)
-          ) !== JSON.stringify(normalize(globalSettings.worktree))
+          ) !==
+          JSON.stringify(normalize(resolvedGlobalWorktree(globalSettings)))
         );
       }
       if (property === PROMPT_PROPERTIES.USAGE_GUARD) {
@@ -2065,7 +2080,7 @@ const WorkflowPropertiesPanelInner: React.FC<{
                         ? ROOT_INHERIT_DEFAULT_OPTIONS
                         : WORKFLOW_WORKTREE_OPTIONS
                   }
-                  seedDefaults={globalSettings.worktree}
+                  seedDefaults={resolvedDefaultWorktree}
                   onChange={handleWorktreeChange}
                   // The containing catalog of an inline projection belongs to
                   // its parent's view, which this panel can't reveal.
@@ -2091,7 +2106,10 @@ const WorkflowPropertiesPanelInner: React.FC<{
                   setAsDefaultButton={
                     <SetAsDefaultButton
                       property={PROMPT_PROPERTIES.WORKTREE}
-                      show={isDifferentFromGlobal(PROMPT_PROPERTIES.WORKTREE)}
+                      show={
+                        isDifferentFromGlobal(PROMPT_PROPERTIES.WORKTREE) &&
+                        canSetWorktreeAsDefault
+                      }
                       onSetDefault={() =>
                         handleSetAsDefault(
                           PROMPT_PROPERTIES.WORKTREE,

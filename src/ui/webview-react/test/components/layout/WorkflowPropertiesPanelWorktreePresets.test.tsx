@@ -76,6 +76,7 @@ describe("WorkflowPropertiesPanel worktree presets", () => {
     useEditorStore.getState().resetEditor();
     useSettingsStore.getState().resetSettings();
     useSettingsStore.getState().updateGlobalSetting("worktree", false);
+    useSettingsStore.getState().updateGlobalSetting("worktreePresets", {});
     useUiStore.getState().resetUi();
     useUiStore.setState({
       settingsCollapsed: false,
@@ -183,5 +184,107 @@ describe("WorkflowPropertiesPanel worktree presets", () => {
     );
 
     expect(lastPostedWorktree()).toBeUndefined();
+  });
+
+  describe("a settings default that names a preset", () => {
+    it("resolves a built-in default for the Inherit preview", () => {
+      useSettingsStore
+        .getState()
+        .updateGlobalSetting("worktree", { use: "merge-back" });
+      render(<WorkflowPropertiesPanel />);
+
+      expect(
+        useSettingsStore.getState().getEffectiveWorktreeSelection().effective
+      ).toEqual({ mode: "managed", merge: true });
+      expect(screen.getByText(/inherited from settings/)).toBeInTheDocument();
+    });
+
+    it("resolves a library default and leaves no effective worktree for a dangling one", () => {
+      useSettingsStore
+        .getState()
+        .updateGlobalSetting("worktreePresets", ROOT_PRESETS);
+      useSettingsStore
+        .getState()
+        .updateGlobalSetting("worktree", { use: "docs" });
+      expect(
+        useSettingsStore.getState().getEffectiveWorktreeSelection().effective
+      ).toMatchObject({ mode: "named", branch: "agent/docs" });
+
+      useSettingsStore
+        .getState()
+        .updateGlobalSetting("worktree", { use: "gone" });
+      expect(
+        useSettingsStore.getState().getEffectiveWorktreeSelection().effective
+      ).toBeUndefined();
+    });
+  });
+
+  describe("Set as default on a reference", () => {
+    // Other properties may offer Set as Default too, so click them all and
+    // look at which property was posted.
+    function postedWorktreeDefaults(): unknown[] {
+      for (const button of screen.queryAllByRole("button", {
+        name: "Set as Default",
+      })) {
+        fireEvent.click(button);
+      }
+      return postMessage.mock.calls
+        .map(([message]) => message as Record<string, unknown>)
+        .filter(
+          (message) =>
+            message.type === MESSAGE_TYPES.SET_AS_DEFAULT &&
+            message.property === "worktree"
+        )
+        .map((message) => message.value);
+    }
+
+    it("is offered when settings know the name with identical content", () => {
+      useSettingsStore
+        .getState()
+        .updateGlobalSetting("worktreePresets", ROOT_PRESETS);
+      useSettingsStore.getState().setWorkflowProperties({
+        worktree: { use: "lane" },
+        worktreePresets: ROOT_PRESETS,
+      });
+      render(<WorkflowPropertiesPanel />);
+
+      expect(postedWorktreeDefaults()).toEqual([{ use: "lane" }]);
+    });
+
+    it("is offered for a built-in the workflow has no copy of", () => {
+      useSettingsStore.getState().setWorkflowProperties({
+        worktree: { use: "isolated" },
+        worktreePresets: { isolated: { mode: "managed" } },
+      });
+      render(<WorkflowPropertiesPanel />);
+
+      expect(postedWorktreeDefaults()).toEqual([{ use: "isolated" }]);
+    });
+
+    it("is hidden when settings do not know the name", () => {
+      useSettingsStore.getState().setWorkflowProperties({
+        worktree: { use: "lane" },
+        worktreePresets: ROOT_PRESETS,
+      });
+      render(<WorkflowPropertiesPanel />);
+
+      expect(postedWorktreeDefaults()).toEqual([]);
+    });
+
+    it("is hidden when the workflow's copy differs from settings", () => {
+      useSettingsStore
+        .getState()
+        .updateGlobalSetting("worktreePresets", ROOT_PRESETS);
+      useSettingsStore.getState().setWorkflowProperties({
+        worktree: { use: "lane" },
+        worktreePresets: {
+          ...ROOT_PRESETS,
+          lane: { mode: "managed", merge: true, setup: "pnpm i" },
+        },
+      });
+      render(<WorkflowPropertiesPanel />);
+
+      expect(postedWorktreeDefaults()).toEqual([]);
+    });
   });
 });

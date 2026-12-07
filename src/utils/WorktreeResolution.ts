@@ -52,8 +52,9 @@ export interface WorkspaceWorktreeResolution extends WorktreeResolution {
 }
 
 function normalizeDefault(value: WorktreeDefaultConfig): WorktreeResolution {
-  // Settings defaults resolve no preset yet (decision 13, a later stage of
-  // WORKTREE_PRESETS_UX_PLAN.md); a reference is refused, never dropped.
+  // `ConfigurationUtils.getDefaultWorktree` resolves a settings default that
+  // names a built-in or library preset; one still here names none, and is
+  // refused, never dropped.
   if (isWorktreePresetReference(value)) {
     throw new WorktreePresetUnresolvedError(value, "defaults.worktree");
   }

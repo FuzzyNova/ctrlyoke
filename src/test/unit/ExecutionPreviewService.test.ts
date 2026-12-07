@@ -1855,6 +1855,68 @@ suite("ExecutionPreviewService", () => {
     ]);
   });
 
+  test("blocks a run whose settings worktree default names no preset, and resolves a known one", async () => {
+    const setting = ConfigurationUtils.getDefaultWorktreeSetting;
+    const library = ConfigurationUtils.getWorktreePresets;
+    try {
+      ConfigurationUtils.getWorktreePresets = () => ({
+        lane: { mode: "managed", merge: true },
+      });
+      ConfigurationUtils.getDefaultWorktreeSetting = () => ({ use: "gone" });
+      const blocked = await createService().build({
+        workflow: { steps: [{ prompt: "one" }] },
+      });
+      assert.deepStrictEqual(blocked.steps, []);
+      assert.deepStrictEqual(blocked.substitutionBlockers, [
+        {
+          message:
+            "defaults.worktree: Preset 'gone' isn't defined in this workflow.",
+        },
+      ]);
+
+      // A workflow that sets its own worktree never reads the default.
+      const authored = await createService().build({
+        workflow: { worktree: false, steps: [{ prompt: "one" }] },
+      });
+      assert.strictEqual(authored.steps.length, 1);
+
+      ConfigurationUtils.getDefaultWorktreeSetting = () => ({ use: "lane" });
+      const resolved = await createService().build({
+        workflow: { steps: [{ prompt: "one" }] },
+      });
+      assert.strictEqual(resolved.steps.length, 1);
+      assert.ok(!resolved.substitutionBlockers?.length);
+    } finally {
+      ConfigurationUtils.getDefaultWorktreeSetting = setting;
+      ConfigurationUtils.getWorktreePresets = library;
+    }
+  });
+
+  test("an inline child resolves its worktree reference against a catalog settings seeded", async () => {
+    const preview = await createService().build({
+      workflow: {
+        worktreePresets: { lane: { mode: "managed" } },
+        _runtime: { settingsDefaultedKeys: ["worktreePresets"] },
+        steps: [
+          { prompt: "one" },
+          {
+            type: "workflow",
+            workflow: {
+              worktree: { use: "lane" },
+              steps: [{ prompt: "a" }, { prompt: "b" }],
+            },
+          },
+        ],
+      } as never,
+    });
+
+    assert.ok(!preview.substitutionBlockers?.length);
+    assert.deepStrictEqual(
+      preview.steps.map((step) => step.stepIndex),
+      [0, 1]
+    );
+  });
+
   test("reports an inline child's worktree reference its parent lacks as that step's blocker", async () => {
     const preview = await createService().build({
       workflow: {
