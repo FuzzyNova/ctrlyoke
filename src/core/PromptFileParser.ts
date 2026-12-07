@@ -2546,11 +2546,6 @@ export class PromptFileParser {
     return { issues: errors, warnings };
   }
 
-  /**
-   * One warning per inline workflow, at any depth, that has no steps yet. A
-   * working file may hold one (a draft the author has only named so far); the
-   * parent cannot launch until a step is added.
-   */
   private static emptyStepWarning(
     stepIndex: number
   ): WorkflowValidationWarning {
@@ -2590,6 +2585,11 @@ export class PromptFileParser {
     });
   }
 
+  /**
+   * One warning per inline workflow, at any depth, that has no steps yet. A
+   * working file may hold one (a draft the author has only named so far); the
+   * parent cannot launch until a step is added.
+   */
   private static emptyInlineWorkflowWarnings(
     items: readonly WorkflowStep[],
     finalStep: WorkflowStep | null | undefined

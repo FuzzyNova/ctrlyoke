@@ -3490,7 +3490,6 @@ export const INLINE_PROJECTION_COMMIT_FAILURE_MESSAGES: Record<
 /** Codicon of the Test run button, the wrapper-row badge and the run list (`codicon-debug-alt`). */
 export const INLINE_TEST_RUN_ICON = "debug-alt";
 
-/** Wording of the inline-projection dashboard controls and banners. */
 /**
  * What put a step into the queue through `INSERT_WORKFLOW_STEP`. It labels the
  * edit in logs and in an inline projection's undo history, so a step made by
@@ -3508,6 +3507,7 @@ export const INSERT_STEP_SOURCE_LABELS: Record<InsertStepSource, string> = {
   [INSERT_STEP_SOURCES.NEW_STEP]: "Add step",
 };
 
+/** Wording of the inline-projection dashboard controls and banners. */
 export const INLINE_PROJECTION_UI_TEXT = {
   /** Shown when the host refused a message because a projection is open (`INLINE_PROJECTION_ACTION_REFUSED`). */
   ACTION_REFUSED:
