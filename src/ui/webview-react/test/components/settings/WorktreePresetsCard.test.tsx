@@ -1,0 +1,99 @@
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { WorktreePresetsCard } from "@components/settings/defaults/WorktreePresetsCard";
+import { CTRLYOKE_SETTINGS_DEFAULTS } from "@root/types/CtrlYokeSettings";
+import { SETTING_PATHS, SETTING_SCOPES } from "@root/types/DashboardConstants";
+import type {
+  FullGlobalSettings,
+  SettingWriteScope,
+} from "@root/types/WebviewMessageTypes";
+
+vi.mock("@hooks/useElementNarrow", () => ({
+  useElementNarrow: () => [() => undefined, false],
+}));
+afterEach(cleanup);
+const named = { mode: "named" as const, branch: "agent/docs" };
+function setup(scope: SettingWriteScope = SETTING_SCOPES.USER) {
+  const update = vi.fn();
+  const settings: FullGlobalSettings = {
+    settings: CTRLYOKE_SETTINGS_DEFAULTS,
+    sources: {},
+    isMultiRoot: false,
+    worktreePresetsByScope: {
+      user: scope === SETTING_SCOPES.USER ? { docs: named } : { other: named },
+      workspace:
+        scope === SETTING_SCOPES.WORKSPACE ? { docs: named } : { other: named },
+    },
+    defaultWorktreePresetsByScope: {
+      user: [],
+      workspace: [],
+      [scope]: ["gone"],
+    },
+  };
+  render(
+    <WorktreePresetsCard
+      settings={settings}
+      activeScope={scope}
+      onUpdate={update}
+      onReset={() => undefined}
+    />
+  );
+  return update;
+}
+describe("worktree preset settings", () => {
+  for (const scope of [
+    SETTING_SCOPES.USER,
+    SETTING_SCOPES.WORKSPACE,
+  ] as const) {
+    it(`edits only the ${scope} library and its defaults`, () => {
+      const update = setup(scope);
+      expect(
+        screen
+          .getAllByTestId(/^global-worktree-presets-row-/)
+          .map((row) => row.dataset.testid)
+      ).toEqual([
+        "global-worktree-presets-row-isolated",
+        "global-worktree-presets-row-merge-back",
+        "global-worktree-presets-row-other",
+        "global-worktree-presets-row-docs",
+      ]);
+      expect(screen.queryByLabelText("Delete preset isolated")).toBeNull();
+      expect(screen.getByLabelText("Duplicate preset isolated")).toBeTruthy();
+      expect(
+        screen.getAllByText(/Lanes from this preset share one worktree/).length
+      ).toBeTruthy();
+      expect(
+        screen.getAllByText(/Every new workflow gets this worktree/).length
+      ).toBeGreaterThan(0);
+      fireEvent.change(screen.getByLabelText("New preset name"), {
+        target: { value: "lane" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Add preset" }));
+      expect(update).toHaveBeenCalledWith(SETTING_PATHS.WORKTREE_PRESETS, {
+        docs: named,
+        lane: { mode: "managed" },
+      });
+      fireEvent.click(
+        screen.getByLabelText("Use docs as a default for new workflows")
+      );
+      expect(update).toHaveBeenCalledWith(
+        SETTING_PATHS.DEFAULTS_WORKTREE_PRESETS,
+        ["gone", "docs"]
+      );
+      fireEvent.click(screen.getByLabelText("Remove unknown preset gone"));
+      expect(update).toHaveBeenCalledWith(
+        SETTING_PATHS.DEFAULTS_WORKTREE_PRESETS,
+        []
+      );
+      fireEvent.click(screen.getByRole("button", { name: "docs preset" }));
+      const name = screen.getByLabelText("Name");
+      fireEvent.change(name, { target: { value: "renamed" } });
+      fireEvent.blur(name);
+      expect(update).toHaveBeenCalledWith(SETTING_PATHS.WORKTREE_PRESETS, {
+        renamed: named,
+      });
+      fireEvent.click(screen.getByLabelText("Delete preset docs"));
+      expect(update).toHaveBeenCalledWith(SETTING_PATHS.WORKTREE_PRESETS, {});
+    });
+  }
+});

@@ -1,4 +1,4 @@
-import React from "react";
+import React, { type ReactNode } from "react";
 import type {
   WorktreeConfig,
   WorktreePreset,
@@ -18,7 +18,11 @@ import { WorktreeConfigEditor } from "./WorktreeConfigEditor";
 export interface WorktreePresetsEditorProps {
   presets: WorktreePresets;
   onChange: (next: WorktreePresets) => void;
-  useCounts: Readonly<Record<string, number>>;
+  useCounts?: Readonly<Record<string, number>>;
+  readOnly?: boolean | readonly string[];
+  renderLeading?: (name: string, preset: WorktreePreset) => ReactNode;
+  renderDetails?: (name: string, preset: WorktreePreset) => ReactNode;
+  idPrefix?: string;
   worktree?: WorktreeConfig;
   narrow?: boolean;
   expandedName?: string;
@@ -38,6 +42,10 @@ export const WorktreePresetsEditor: React.FC<WorktreePresetsEditorProps> = ({
   worktree,
   narrow = true,
   expandedName,
+  readOnly,
+  renderLeading,
+  renderDetails,
+  idPrefix = "worktree-presets",
 }) => {
   const warnings = worktreePresetWarnings(presets, worktree);
   return (
@@ -47,7 +55,10 @@ export const WorktreePresetsEditor: React.FC<WorktreePresetsEditorProps> = ({
       useCounts={useCounts}
       narrow={narrow}
       expandedName={expandedName}
-      idPrefix="worktree-presets"
+      idPrefix={idPrefix}
+      readOnly={readOnly}
+      renderLeading={renderLeading}
+      renderDetails={renderDetails}
       reservedNames={getReservedWorktreePresetNames()}
       createPreset={() => ({ mode: WORKTREE_MODES.MANAGED })}
       renameLockedTitle={(uses) =>
@@ -70,6 +81,13 @@ export const WorktreePresetsEditor: React.FC<WorktreePresetsEditorProps> = ({
       )}
       renderPreview={(name, preset) => (
         <>
+          {preset.mode === WORKTREE_MODES.NAMED && (
+            <span className="text-xs text-description-fg">
+              Lanes from this preset share one worktree: they run one at a time,
+              each starts where the last one left off, and ctrlyoke never merges
+              the branch. Use Managed for parallel lanes.
+            </span>
+          )}
           {preset.setup && (
             <span
               className="block w-full truncate font-mono text-xs text-description-fg"
@@ -103,13 +121,6 @@ export const WorktreePresetsEditor: React.FC<WorktreePresetsEditorProps> = ({
                 update(next);
             }}
           />
-          {preset.mode === WORKTREE_MODES.NAMED && (
-            <p className="text-xs text-description-fg">
-              Lanes from this preset share one worktree: they run one at a time,
-              each starts where the last one left off, and ctrlyoke never merges
-              the branch. Use Managed for parallel lanes.
-            </p>
-          )}
         </>
       )}
     />

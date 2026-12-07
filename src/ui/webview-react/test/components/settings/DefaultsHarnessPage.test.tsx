@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { EditorView } from "@codemirror/view";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
@@ -74,20 +74,15 @@ describe("DefaultsHarnessPage execution defaults", () => {
     expect(
       screen.getByText(SCHEMA_DESCRIPTIONS["defaults.worktree"])
     ).toBeInTheDocument();
-    expect(
-      screen.getByLabelText("Branch, property defaults.worktree.branch")
-    ).toHaveValue("settings-branch");
-    expect(
-      screen.getByLabelText("Base, property defaults.worktree.base")
-    ).toHaveValue("main");
-    expect(
-      screen.getByLabelText("Setup, property defaults.worktree.setup")
-    ).toHaveValue("npm ci");
+    expect(screen.getByLabelText("Worktree branch")).toHaveTextContent(
+      "settings-branch"
+    );
+    expect(screen.getByLabelText("Worktree base")).toHaveTextContent("main");
+    expect(screen.getByLabelText("Worktree setup")).toHaveTextContent("npm ci");
   });
 
   it("commits worktree text fields on blur, not on every keystroke", async () => {
     const onUpdate = vi.fn();
-    const user = userEvent.setup();
     const settings = createSettings();
     settings.settings.defaults.worktree = {
       mode: WORKTREE_MODES.NAMED,
@@ -103,13 +98,16 @@ describe("DefaultsHarnessPage execution defaults", () => {
       />
     );
 
-    await user.type(
-      screen.getByLabelText("Branch, property defaults.worktree.branch"),
-      "feature"
+    const branch = screen.getByLabelText("Worktree branch");
+    const view = EditorView.findFromDOM(branch);
+    if (!view) throw new Error("Branch editor was not rendered");
+    act(() =>
+      view.dispatch({
+        changes: { from: 0, to: view.state.doc.length, insert: "feature" },
+      })
     );
     expect(onUpdate).not.toHaveBeenCalled();
-
-    await user.tab();
+    fireEvent.blur(branch);
     expect(onUpdate).toHaveBeenCalledOnce();
     expect(onUpdate).toHaveBeenCalledWith("defaults.worktree", {
       mode: WORKTREE_MODES.NAMED,
@@ -133,9 +131,7 @@ describe("DefaultsHarnessPage execution defaults", () => {
         onReset={() => {}}
       />
     );
-    const directory = screen.getByLabelText(
-      "Directory, property defaults.worktree.directory"
-    );
+    const directory = screen.getByLabelText("Worktree directory");
     expect(directory).toHaveAttribute("contenteditable", "true");
     expect(directory).toHaveTextContent("shared-dir");
     const view = EditorView.findFromDOM(directory);
@@ -167,22 +163,22 @@ describe("DefaultsHarnessPage execution defaults", () => {
 
     await user.click(
       screen.getByRole("button", {
-        name: /^Named, property defaults\.worktree/,
+        name: /^Worktree mode/,
       })
     );
     await user.click(
       screen.getByRole("button", {
-        name: /^Named, defaults\.worktree: \{ mode: named/,
+        name: /^Named/,
       })
     );
     await user.click(
       screen.getByRole("button", {
-        name: /^Named, property defaults\.worktree/,
+        name: /^Worktree mode/,
       })
     );
     await user.click(
-      screen.getByRole("button", {
-        name: /^None, defaults\.worktree: false/,
+      within(screen.getByRole("listbox")).getByRole("button", {
+        name: /^None/,
       })
     );
 
@@ -210,12 +206,8 @@ describe("DefaultsHarnessPage execution defaults", () => {
       />
     );
 
-    expect(
-      screen.getByLabelText("Base, property defaults.worktree.base")
-    ).toHaveValue("main");
-    expect(
-      screen.getByLabelText("Setup, property defaults.worktree.setup")
-    ).toHaveValue("npm ci");
+    expect(screen.getByLabelText("Worktree base")).toHaveTextContent("main");
+    expect(screen.getByLabelText("Worktree setup")).toHaveTextContent("npm ci");
     expect(screen.getByLabelText("Keep directory")).toBeChecked();
     expect(screen.getByLabelText("Merge")).toBeChecked();
     expect(screen.getByText(WORKTREE_KEEP_HELP_TEXT)).toBeInTheDocument();
@@ -265,5 +257,49 @@ describe("DefaultsHarnessPage execution defaults", () => {
     await user.click(resetButton);
 
     expect(onReset).toHaveBeenCalledWith("defaults.executionMode");
+  });
+});
+
+describe("worktree preset default", () => {
+  it("writes a selected preset reference and offers its summary and customization", async () => {
+    const onUpdate = vi.fn();
+    const settings = createSettings();
+    settings.settings = {
+      ...settings.settings,
+      worktreePresets: {
+        docs: { mode: WORKTREE_MODES.NAMED, branch: "agent/docs" },
+      },
+      defaults: { ...settings.settings.defaults, worktree: false },
+    };
+    const { rerender } = render(
+      <DefaultsHarnessPage
+        settings={settings}
+        activeScope={SETTING_SCOPES.USER}
+        onUpdate={onUpdate}
+        onReset={() => {}}
+      />
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: /^Worktree mode/ })
+    );
+    await userEvent.click(screen.getByRole("button", { name: /^docs/ }));
+    expect(onUpdate).toHaveBeenCalledWith("defaults.worktree", { use: "docs" });
+    settings.settings = {
+      ...settings.settings,
+      defaults: { ...settings.settings.defaults, worktree: { use: "docs" } },
+    };
+    rerender(
+      <DefaultsHarnessPage
+        settings={settings}
+        activeScope={SETTING_SCOPES.USER}
+        onUpdate={onUpdate}
+        onReset={() => {}}
+      />
+    );
+    await userEvent.click(screen.getByRole("button", { name: /Customize/ }));
+    expect(onUpdate).toHaveBeenLastCalledWith("defaults.worktree", {
+      mode: WORKTREE_MODES.NAMED,
+      branch: "agent/docs",
+    });
   });
 });

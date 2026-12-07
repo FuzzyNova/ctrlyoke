@@ -1,19 +1,14 @@
+import {
+  WORKTREE_KEEP_HELP_TEXT,
+  WORKTREE_MODES,
+} from "@root/types/DashboardConstants";
+import { toWorktreeObjectConfig } from "@root/utils/WorktreeConfigShape";
+import { isWorktreePresetReference } from "@root/types/WorktreePresetResolver";
 import type {
   FullGlobalSettings,
   SettingSource,
   SettingWriteScope,
 } from "@root/types/WebviewMessageTypes";
-import {
-  WORKTREE_MODE_SELECTIONS,
-  WORKTREE_MODES,
-} from "@root/types/DashboardConstants";
-import type { WorktreeConfig } from "@root/types/CtrlYokeTypes";
-import {
-  toWorktreeObjectConfig,
-  withWorktreeField,
-} from "@root/utils/WorktreeConfigShape";
-import { useLocalValue } from "@hooks/useLocalInput";
-import { schemaAriaLabel } from "@utils/schemaPropertyLabels";
 import { useSettingsStore } from "@store/settingsStore";
 import { agentWarning, skillsWarning } from "@utils/dropdownValidation";
 import { CustomSelect } from "../../shared/CustomSelect";
@@ -21,18 +16,17 @@ import { toAgentSelectOption } from "../../shared/agentSelectOptions";
 import { toSkillSelectOption } from "../../shared/skillSelectOptions";
 import { MultiCheckboxDropdown } from "../../shared/MultiCheckboxDropdown";
 import { SettingInputRow } from "../../shared/SettingInputRow";
-import { LocalTextInput } from "../../shared/LocalInputs";
-import { WorktreeDirectoryEditor } from "../../shared/WorktreeDirectoryEditor";
-import { FieldDiagnostic } from "../../shared/FieldDiagnostic";
 import { SecretGrantsEditor } from "../../shared/SecretGrantsEditor";
 import {
   EXECUTION_MODE_OPTIONS_META,
   WORKTREE_SELECTION_OPTIONS_META,
   toSelectOptions,
 } from "@root/types/SchemaUiMetadata";
-import { fieldValidationBorderClass } from "@utils/fieldValidation";
 import { HarnessesSection } from "../HarnessesSection";
-import { worktreeSettingDescription } from "../settingsCatalog";
+import { WorktreeConfigEditor } from "../../shared/WorktreeConfigEditor";
+import { settingsWorktreeLibrary } from "@root/types/SettingsDefaultWorktree";
+import { WorktreePresetsCard } from "./WorktreePresetsCard";
+import { SETTINGS_CATALOG } from "../settingsCatalog";
 
 interface Props {
   settings: FullGlobalSettings;
@@ -49,57 +43,14 @@ export function DefaultsHarnessPage({
 }: Props) {
   const sources = settings.sources as Record<string, SettingSource>;
   const wf = settings.settings.defaults;
-  const worktreeConfig = toWorktreeObjectConfig(wf.worktree);
-  const worktreeMode =
-    worktreeConfig === false
-      ? WORKTREE_MODE_SELECTIONS.NONE
-      : worktreeConfig.mode;
-  const updateWorktreeMode = (mode: string) => {
-    const next: WorktreeConfig =
-      mode === WORKTREE_MODE_SELECTIONS.NONE
-        ? false
-        : mode === WORKTREE_MODES.MANAGED
-          ? worktreeConfig !== false &&
-            worktreeConfig.mode === WORKTREE_MODES.MANAGED
-            ? worktreeConfig
-            : { mode: WORKTREE_MODES.MANAGED }
-          : worktreeConfig !== false &&
-              worktreeConfig.mode === WORKTREE_MODES.NAMED
-            ? worktreeConfig
-            : { mode: WORKTREE_MODES.NAMED, branch: "" };
-    onUpdate("defaults.worktree", next);
-  };
-  const updateWorktreeField = (
-    field: "directory" | "branch" | "base" | "setup" | "keep" | "merge",
-    value: string | boolean
-  ) => {
-    if (worktreeConfig === false) return;
-    const next = withWorktreeField(worktreeConfig, field, value);
-    onUpdate("defaults.worktree", next);
-  };
+  const worktree = isWorktreePresetReference(wf.worktree)
+    ? false
+    : toWorktreeObjectConfig(wf.worktree);
   const availableAgents = useSettingsStore((s) => s.availableAgents);
   const availableSkills = useSettingsStore((s) => s.availableSkills);
-  const directoryInput = useLocalValue(
-    worktreeConfig !== false && worktreeConfig.mode === WORKTREE_MODES.NAMED
-      ? (worktreeConfig.directory ?? "")
-      : "",
-    (value) => updateWorktreeField("directory", value)
-  );
   const rowProps = { sources, onReset, activeScope };
   const agentWarn = agentWarning(wf.agent, availableAgents);
   const skillsWarn = skillsWarning(wf.skills, availableSkills);
-  const worktreeBranchDiagnostics =
-    worktreeMode === WORKTREE_MODES.NAMED &&
-    worktreeConfig !== false &&
-    "branch" in worktreeConfig &&
-    !worktreeConfig.branch?.trim()
-      ? [
-          {
-            severity: "error" as const,
-            message: "Branch is required for named worktree mode.",
-          },
-        ]
-      : [];
 
   return (
     <div className="space-y-4">
@@ -139,180 +90,41 @@ export function DefaultsHarnessPage({
           id="defaults-worktree-mode"
           {...rowProps}
         >
-          <CustomSelect
-            id="defaults-worktree-mode"
-            value={worktreeMode}
-            onChange={updateWorktreeMode}
-            schemaPath="defaults.worktree"
+          <span data-settings-search-id="defaults.worktree.directory" />
+          <span data-settings-search-id="defaults.worktree.branch" />
+          <span data-settings-search-id="defaults.worktree.base" />
+          <span data-settings-search-id="defaults.worktree.setup" />
+          <span data-settings-search-id="defaults.worktree.keep" />
+          <span data-settings-search-id="defaults.worktree.merge" />
+          <WorktreeConfigEditor
+            idPrefix="defaults"
+            label="Worktree mode"
+            value={wf.worktree}
             options={toSelectOptions(
               WORKTREE_SELECTION_OPTIONS_META,
               "defaults.worktree"
             )}
+            seedDefaults={undefined}
+            presets={settingsWorktreeLibrary(settings.settings.worktreePresets)}
+            onChange={(next) => onUpdate("defaults.worktree", next)}
           />
+          {worktree !== false && worktree.mode === WORKTREE_MODES.MANAGED && (
+            <>
+              <p className="text-xs text-description-fg">
+                {WORKTREE_KEEP_HELP_TEXT}
+              </p>
+              <p className="text-xs text-description-fg">
+                {SETTINGS_CATALOG["defaults.worktree.merge"].description}
+              </p>
+            </>
+          )}
         </SettingInputRow>
-        {worktreeMode === WORKTREE_MODES.NAMED && (
-          <>
-            <SettingInputRow
-              settingKey="defaults.worktree.directory"
-              {...{
-                description: worktreeSettingDescription("named", "directory"),
-              }}
-              id="defaults-worktree-directory"
-              {...rowProps}
-            >
-              <WorktreeDirectoryEditor
-                id="defaults-worktree-directory"
-                aria-label={schemaAriaLabel(
-                  "Directory",
-                  "defaults.worktree.directory"
-                )}
-                value={directoryInput.value}
-                onChange={directoryInput.onChange}
-                onBlur={directoryInput.onBlur}
-                placeholder="Derived from branch"
-                className="w-full text-xs bg-input-bg text-input-fg border border-input-border rounded-sm focus:outline-hidden focus:border-focus-border font-mono"
-              />
-            </SettingInputRow>
-            <SettingInputRow
-              settingKey="defaults.worktree.branch"
-              id="defaults-worktree-branch"
-              {...rowProps}
-            >
-              <LocalTextInput
-                id="defaults-worktree-branch"
-                value={
-                  worktreeConfig !== false && "branch" in worktreeConfig
-                    ? (worktreeConfig.branch ?? "")
-                    : ""
-                }
-                onCommit={(value) => updateWorktreeField("branch", value)}
-                className={`w-full px-2 py-1 text-xs bg-input-bg text-input-fg border ${fieldValidationBorderClass(worktreeBranchDiagnostics)} rounded-sm focus:outline-hidden focus:border-focus-border font-mono h-7`}
-              />
-              <FieldDiagnostic
-                id="defaults-worktree-branch-diagnostic"
-                diagnostics={worktreeBranchDiagnostics}
-              />
-            </SettingInputRow>
-            <SettingInputRow
-              settingKey="defaults.worktree.base"
-              {...{ description: worktreeSettingDescription("named", "base") }}
-              id="defaults-worktree-base"
-              {...rowProps}
-            >
-              <LocalTextInput
-                id="defaults-worktree-base"
-                value={
-                  worktreeConfig !== false ? (worktreeConfig.base ?? "") : ""
-                }
-                onCommit={(value) => updateWorktreeField("base", value)}
-                placeholder="Current branch (HEAD)"
-                className="w-full px-2 py-1 text-xs bg-input-bg text-input-fg border border-input-border rounded-sm focus:outline-hidden focus:border-focus-border font-mono h-7"
-              />
-            </SettingInputRow>
-            <SettingInputRow
-              settingKey="defaults.worktree.setup"
-              {...{ description: worktreeSettingDescription("named", "setup") }}
-              id="defaults-worktree-setup"
-              {...rowProps}
-            >
-              <LocalTextInput
-                id="defaults-worktree-setup"
-                value={
-                  worktreeConfig !== false ? (worktreeConfig.setup ?? "") : ""
-                }
-                onCommit={(value) => updateWorktreeField("setup", value)}
-                placeholder="e.g. npm ci"
-                className="w-full px-2 py-1 text-xs bg-input-bg text-input-fg border border-input-border rounded-sm focus:outline-hidden focus:border-focus-border font-mono h-7"
-              />
-            </SettingInputRow>
-          </>
-        )}
-        {worktreeMode === WORKTREE_MODES.MANAGED && (
-          <>
-            <SettingInputRow
-              settingKey="defaults.worktree.base"
-              {...{
-                description: worktreeSettingDescription("managed", "base"),
-              }}
-              id="defaults-worktree-base"
-              {...rowProps}
-            >
-              <LocalTextInput
-                id="defaults-worktree-base"
-                value={
-                  worktreeConfig !== false ? (worktreeConfig.base ?? "") : ""
-                }
-                onCommit={(value) => updateWorktreeField("base", value)}
-                placeholder="Current branch (HEAD)"
-                className="w-full px-2 py-1 text-xs bg-input-bg text-input-fg border border-input-border rounded-sm focus:outline-hidden focus:border-focus-border font-mono h-7"
-              />
-            </SettingInputRow>
-            <SettingInputRow
-              settingKey="defaults.worktree.setup"
-              {...{
-                description: worktreeSettingDescription("managed", "setup"),
-              }}
-              id="defaults-worktree-setup"
-              {...rowProps}
-            >
-              <LocalTextInput
-                id="defaults-worktree-setup"
-                value={
-                  worktreeConfig !== false ? (worktreeConfig.setup ?? "") : ""
-                }
-                onCommit={(value) => updateWorktreeField("setup", value)}
-                placeholder="e.g. npm ci"
-                className="w-full px-2 py-1 text-xs bg-input-bg text-input-fg border border-input-border rounded-sm focus:outline-hidden focus:border-focus-border font-mono h-7"
-              />
-            </SettingInputRow>
-            <SettingInputRow
-              settingKey="defaults.worktree.keep"
-              id="defaults-worktree-keep"
-              {...rowProps}
-            >
-              <label className="flex items-center gap-2 min-h-7 text-xs text-foreground">
-                <input
-                  id="defaults-worktree-keep"
-                  type="checkbox"
-                  aria-label="Keep directory"
-                  checked={
-                    worktreeConfig !== false && "keep" in worktreeConfig
-                      ? (worktreeConfig.keep ?? false)
-                      : false
-                  }
-                  onChange={(event) =>
-                    updateWorktreeField("keep", event.target.checked)
-                  }
-                  className="accent-button-bg"
-                />
-                Keep managed worktrees for review and undo
-              </label>
-            </SettingInputRow>
-            <SettingInputRow
-              settingKey="defaults.worktree.merge"
-              id="defaults-worktree-merge"
-              {...rowProps}
-            >
-              <label className="flex items-center gap-2 min-h-7 text-xs text-foreground">
-                <input
-                  id="defaults-worktree-merge"
-                  type="checkbox"
-                  aria-label="Merge"
-                  checked={
-                    worktreeConfig !== false && "merge" in worktreeConfig
-                      ? (worktreeConfig.merge ?? false)
-                      : false
-                  }
-                  onChange={(event) =>
-                    updateWorktreeField("merge", event.target.checked)
-                  }
-                  className="accent-button-bg"
-                />
-                Merge into the working checkout after every run
-              </label>
-            </SettingInputRow>
-          </>
-        )}
+        <WorktreePresetsCard
+          settings={settings}
+          activeScope={activeScope}
+          onUpdate={onUpdate}
+          onReset={onReset}
+        />
       </div>
       <div className="border-t border-panel-border pt-4 space-y-3">
         <h3 className="text-xs font-semibold uppercase text-description-fg tracking-wide">

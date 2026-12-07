@@ -180,6 +180,9 @@ describe("settings catalog drift guards", () => {
 
       const referenced =
         sourceKeys.has(entry.id) ||
+        Object.values(sources).some((source) =>
+          source.includes(`data-settings-search-id="${entry.id}"`)
+        ) ||
         sourceTemplates.some((prefix) => entry.id.startsWith(prefix));
       expect(
         referenced,
