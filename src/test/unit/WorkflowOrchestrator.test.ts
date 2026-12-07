@@ -6166,6 +6166,7 @@ suite("WorkflowOrchestrator explicit append and continue", () => {
         {},
         ACTION_TYPES.RUN,
         undefined,
+        undefined,
       ]);
       assert.deepStrictEqual(calls, ["resync", "append"]);
     } finally {

@@ -187,7 +187,8 @@ import type {
   HeadlessApprovalRequestMessage,
   HeadlessControlTargetMessage,
 } from "../types/WebviewMessageTypes";
-import type { ConditionPreset } from "../types/CtrlYokeTypes";
+import type { PresetsPatch } from "../types/PresetsPatch";
+import { hasPresetsPatch, mergePresetsPatch } from "../utils/PresetsPatch";
 import { Log } from "../utils/Log";
 import {
   reportWorkflowStarted,
@@ -5084,7 +5085,7 @@ export class WorkflowInstance
     afterIndex: number,
     step: unknown,
     source: InsertStepSource = INSERT_STEP_SOURCES.PASTE,
-    conditionsPatch?: Record<string, ConditionPreset>
+    presetsPatch?: PresetsPatch
   ): Promise<string | undefined> {
     const sanitizedStep = sanitizeClipboardWorkflowStep(step);
 
@@ -5097,7 +5098,7 @@ export class WorkflowInstance
       afterIndex,
       sanitizedStep,
       INSERT_STEP_SOURCE_LABELS[source],
-      conditionsPatch
+      presetsPatch
     );
     this.syncCurrentPromptFileFromQueue();
 
@@ -5128,7 +5129,8 @@ export class WorkflowInstance
     text: string,
     properties: unknown,
     promptName?: string,
-    clearProperties?: string[]
+    clearProperties?: string[],
+    presetsPatch?: PresetsPatch
   ): Promise<void> {
     await this.promptQueue.replaceStep(
       index,
@@ -5138,7 +5140,8 @@ export class WorkflowInstance
         properties,
         promptName,
         clearProperties
-      )
+      ),
+      presetsPatch
     );
     if (this.dashboardSink) {
       const currentState = this.promptQueue.getState();
@@ -5236,21 +5239,36 @@ export class WorkflowInstance
     );
   }
 
+  /**
+   * @param presetsPatch Presets the final step refers to, written in the same
+   *   save as the step. A conflicting name refuses the save before anything
+   *   changes. Ignored when the final step is being removed.
+   */
   async updateFinalStepInQueue(
     finalStep: WorkflowStep | null,
-    clearProperties?: string[]
+    clearProperties?: string[],
+    presetsPatch?: PresetsPatch
   ): Promise<void> {
     await this.ensureEphemeralWorkingFile();
 
     if (finalStep) {
+      // Resolved before anything changes: a conflict refuses the save.
+      const mergedPresets = mergePresetsPatch(
+        this.promptQueue.getWorkflowFile(),
+        presetsPatch
+      );
       const normalized = buildMergedFinalStepEdit(
         this.promptQueue.getWorkflowFile().finalStep,
         finalStep,
         clearProperties
       );
       this.promptQueue.updateWorkflowProperty("finalStep", normalized);
+      for (const [key, value] of Object.entries(mergedPresets ?? {})) {
+        this.promptQueue.updateWorkflowProperty(key, value);
+      }
       await this.promptQueue.updateWorkingFileProperties({
         finalStep: normalized,
+        ...(mergedPresets ?? {}),
       });
       if (this.currentPromptFile) {
         this.currentPromptFile.promptFile.finalStep = normalized;
@@ -5480,7 +5498,8 @@ export class WorkflowInstance
     text: string,
     properties: unknown,
     action: ActionType,
-    promptName?: string
+    promptName?: string,
+    presetsPatch?: PresetsPatch
   ): Promise<void> {
     const {
       workflowName: generatedWorkflowName,
@@ -5495,6 +5514,11 @@ export class WorkflowInstance
       this.getAuthoritativeExecutionState() === EXECUTION_STATES.COMPLETED;
 
     if (action === ACTION_TYPES.RUN_PARALLEL) {
+      if (hasPresetsPatch(presetsPatch)) {
+        throw new Error(
+          "Run in Parallel cannot add presets to the workflow yet. Add the presets the step uses to the workflow, or queue the step instead."
+        );
+      }
       await this.executeEphemeralParallelPrompt(step);
       return;
     }
@@ -5511,6 +5535,7 @@ export class WorkflowInstance
         `[inst:${this.id.slice(0, 8)}] executeEphemeralPrompt: no existing workflow — initializing new with name="${workflowName}", shouldRun=${shouldRun}, action=${action}`
       );
       await this.initializeNewWorkflow([step], workflowName);
+      await this.applyPresetsPatchToNewWorkflow(presetsPatch);
 
       if (shouldRun) {
         await this.executeLoadedPromptFile(stepHarness);
@@ -5545,7 +5570,9 @@ export class WorkflowInstance
       const shiftWarning = await this.promptQueue.appendSteps(
         [step],
         "Dashboard editor",
-        position
+        position,
+        [],
+        presetsPatch
       );
       this.syncCurrentPromptFileFromQueue();
       this.notifyShiftedReferences(shiftWarning);
@@ -5583,6 +5610,26 @@ export class WorkflowInstance
         }
       }
     }
+  }
+
+  /**
+   * Add a first step's presets to the workflow just created for it. Creating
+   * the workflow is not an undoable edit, so this follows the creation as its
+   * own write rather than riding a step write. A name the new workflow's
+   * seeded defaults hold with different content refuses it.
+   */
+  private async applyPresetsPatchToNewWorkflow(
+    presetsPatch: PresetsPatch | undefined
+  ): Promise<void> {
+    const mergedPresets = mergePresetsPatch(
+      this.promptQueue.getWorkflowFile(),
+      presetsPatch
+    );
+    if (!mergedPresets) return;
+    for (const [key, value] of Object.entries(mergedPresets)) {
+      this.promptQueue.updateWorkflowProperty(key, value);
+    }
+    await this.promptQueue.updateWorkingFileProperties(mergedPresets);
   }
 
   /**

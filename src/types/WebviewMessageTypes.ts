@@ -104,7 +104,6 @@ import type { LanguageServerCatalogEntry } from "../server/lsp/LanguageServerCat
 import type { LanguageServerStatusChange } from "../server/lsp/ManagedLanguageServerBackend";
 export type { LanguageServerCatalogEntry } from "../server/lsp/LanguageServerCatalog";
 import type {
-  ConditionPreset,
   ConditionPresetReference,
   EndCondition,
   ErrorBehavior,
@@ -213,6 +212,8 @@ import type {
   AttemptCostEstimate,
   AttemptCostUnavailableReason,
 } from "./CtrlYokeTypes";
+import type { ActionType } from "./DashboardConstants";
+import type { PresetsPatch } from "./PresetsPatch";
 import type {
   LicenseMachineSummary,
   LicenseSeatUsage,
@@ -1095,7 +1096,7 @@ export interface PromptDeletedMessage {
 /**
  * Update finalStep message (extension -> webview OR webview -> extension)
  */
-export interface UpdateFinalStepMessage {
+export interface UpdateFinalStepMessage extends PresetsPatch {
   type: typeof MESSAGE_TYPES.UPDATE_FINAL_PROMPT;
   finalStep: WorkflowStep | null;
   workflowId?: string;
@@ -3668,12 +3669,22 @@ export interface HeadlessApprovalResponseMessage {
 }
 
 /**
+ * Messages that write a step may also carry `conditions`, `worktreePresets`
+ * and (on insert) `stepPresets` as top-level fields (`PresetsPatch`): library
+ * or built-in presets the saved step refers to that the target definition
+ * lacks. The host writes them into the target definition's own maps in the
+ * same mutation as the step (one undo): a missing name is added, an identical
+ * one skipped, a different one refuses the whole save and writes nothing. The
+ * target is the mutation's definition: the workflow for a top-level step, the
+ * inline definition for a step inside an inline projection, and the
+ * containing workflow for an inline child's root `worktree` reference.
+ *
  * Update an existing queue step. When a completed nonzero step is edited,
  * `rewindCompletedStep` asks the backend to begin the same durable pending
  * continuation as Set Start Position before applying the edit. The backend
  * coordinates both writes so the edit uses the rewind's advanced revisions.
  */
-export interface UpdatePromptMessage {
+export interface UpdatePromptMessage extends PresetsPatch {
   type: typeof MESSAGE_TYPES.UPDATE_PROMPT;
   index: number;
   text: string;
@@ -3681,6 +3692,21 @@ export interface UpdatePromptMessage {
   clearProperties?: string[];
   promptName?: string;
   rewindCompletedStep?: boolean;
+  /** The copy source of the inline workflow this save writes (I6). */
+  inlineCopy?: InlineCopyProvenanceChange;
+  mutation?: WorkflowDefinitionMutation;
+}
+
+/**
+ * Send or queue a composer step (webview -> extension). The properties panel's
+ * Send, Queue and Run actions all use it; `action` says which.
+ */
+export interface ExecutePromptMessage extends PresetsPatch {
+  type: typeof MESSAGE_TYPES.EXECUTE_PROMPT;
+  text: string;
+  properties?: unknown;
+  action: ActionType;
+  promptName?: string;
   /** The copy source of the inline workflow this save writes (I6). */
   inlineCopy?: InlineCopyProvenanceChange;
   mutation?: WorkflowDefinitionMutation;
@@ -3718,18 +3744,12 @@ export interface DeletePromptMessage {
  * Insert workflow step message (webview -> extension)
  * `afterIndex` is the existing queue index after which the pasted step should be inserted.
  */
-export interface InsertWorkflowStepMessage {
+export interface InsertWorkflowStepMessage extends PresetsPatch {
   type: typeof MESSAGE_TYPES.INSERT_WORKFLOW_STEP;
   afterIndex: number;
   step: WorkflowStep;
   /** What inserted the step; absent means a clipboard paste. */
   source?: InsertStepSource;
-  /**
-   * Condition presets the step refers to (a step preset's carried
-   * conditions). Applied in the same mutation as the step: a missing name is
-   * added, an identical one skipped, a different one refuses the insert.
-   */
-  conditions?: Record<string, ConditionPreset>;
   mutation?: WorkflowDefinitionMutation;
 }
 

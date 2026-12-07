@@ -57,12 +57,12 @@ import {
   NODE_ERROR_CODES,
 } from "../types/DashboardConstants";
 import { isRecord } from "../utils/JsonTypeGuards";
-import { mergeConditionsPatch } from "../utils/ConditionsPatch";
+import { mergePresetsPatch } from "../utils/PresetsPatch";
+import type { PresetsPatch } from "../types/PresetsPatch";
 import {
   applyStepPresetMutation,
   type StepPresetMutation,
 } from "../utils/StepPresetMutation";
-import type { ConditionPreset } from "../types/CtrlYokeTypes";
 import { pathsEqual } from "../utils/PathCasing";
 import type { ExecutionState } from "../types/DashboardConstants";
 import { Log } from "../utils/Log";
@@ -2470,7 +2470,9 @@ export class WorkingFileManager {
     globalMaxSteps: number,
     lineageRepository: WorkflowLineageRepository = new WorkflowLineageRepository(),
     allowInterruptedRun: boolean = false,
-    position: QueuePosition = QUEUE_POSITION.END
+    position: QueuePosition = QUEUE_POSITION.END,
+    /** Presets the tail's steps refer to, written in the same revision. */
+    presetsPatch?: PresetsPatch
   ): Promise<{
     workingFile: WorkingFile;
     definitionRevision: number;
@@ -2487,7 +2489,8 @@ export class WorkingFileManager {
       globalMaxSteps,
       lineageRepository,
       allowInterruptedRun,
-      position
+      position,
+      presetsPatch
     );
   }
 
@@ -2727,7 +2730,7 @@ export class WorkingFileManager {
     expectedDefinitionRevision: number,
     lineageRepository: WorkflowLineageRepository = new WorkflowLineageRepository(),
     /** Condition presets the step needs, written in the same revision. */
-    conditionsPatch?: Record<string, ConditionPreset>
+    presetsPatch?: PresetsPatch
   ): Promise<{
     workingFile: WorkingFile;
     definitionRevision: number;
@@ -2743,10 +2746,7 @@ export class WorkingFileManager {
       expectedDefinitionRevision,
       (source) => {
         // Resolved first: a conflicting name refuses the insert before any write.
-        const mergedConditions = mergeConditionsPatch(
-          source.conditions,
-          conditionsPatch
-        );
+        const mergedPresets = mergePresetsPatch(source, presetsPatch);
         const topology = normalizeParallelGroupTopology({
           steps: ensureStepIds(source.steps ?? []),
           parallelGroups: source.parallelGroups,
@@ -2807,7 +2807,7 @@ export class WorkingFileManager {
             ...source,
             steps: nextTopology.steps,
             parallelGroups: nextTopology.parallelGroups,
-            ...(mergedConditions ? { conditions: mergedConditions } : {}),
+            ...(mergedPresets ?? {}),
             _runtime: source._runtime
               ? { ...source._runtime, currentIndex: nextCurrentIndex }
               : source._runtime,
@@ -2834,7 +2834,9 @@ export class WorkingFileManager {
       | { updates: Partial<WorkflowStep> }
       | { replace: WorkflowStep; clearProperties?: string[] },
     expectedDefinitionRevision: number,
-    lineageRepository: WorkflowLineageRepository = new WorkflowLineageRepository()
+    lineageRepository: WorkflowLineageRepository = new WorkflowLineageRepository(),
+    /** Presets the step refers to, written in the same revision. */
+    presetsPatch?: PresetsPatch
   ): Promise<{
     workingFile: WorkingFile;
     definitionRevision: number;
@@ -2846,6 +2848,8 @@ export class WorkingFileManager {
       runRef,
       expectedDefinitionRevision,
       (source) => {
+        // Resolved first: a conflicting name refuses the update before any write.
+        const mergedPresets = mergePresetsPatch(source, presetsPatch);
         const topology = normalizeParallelGroupTopology({
           steps: source.steps ?? [],
           parallelGroups: source.parallelGroups,
@@ -2879,6 +2883,7 @@ export class WorkingFileManager {
             ...source,
             steps: nextTopology.steps,
             parallelGroups: nextTopology.parallelGroups,
+            ...(mergedPresets ?? {}),
           },
           result: undefined,
         };
@@ -3021,7 +3026,9 @@ export class WorkingFileManager {
     finalStep: WorkflowStep | null,
     clearProperties: string[] | undefined,
     expectedDefinitionRevision: number,
-    lineageRepository: WorkflowLineageRepository = new WorkflowLineageRepository()
+    lineageRepository: WorkflowLineageRepository = new WorkflowLineageRepository(),
+    /** Presets the final step refers to, written in the same revision. */
+    presetsPatch?: PresetsPatch
   ): Promise<{
     workingFile: WorkingFile;
     definitionRevision: number;
@@ -3032,7 +3039,21 @@ export class WorkingFileManager {
       workflowKey,
       runRef,
       expectedDefinitionRevision,
-      (source) => transformFinalStep(source, finalStep, clearProperties),
+      (source) => {
+        // Resolved first: a conflicting name refuses the update before any write.
+        const mergedPresets = mergePresetsPatch(source, presetsPatch);
+        const transformed = transformFinalStep(
+          source,
+          finalStep,
+          clearProperties
+        );
+        return mergedPresets
+          ? {
+              ...transformed,
+              workingFile: { ...transformed.workingFile, ...mergedPresets },
+            }
+          : transformed;
+      },
       { lineageRepository, allowDuringPendingRewind: true }
     );
   }

@@ -2581,6 +2581,165 @@ suite("PromptQueue State Machine Tests", () => {
     });
   });
 
+  suite("presets patch on a draft", () => {
+    const gate = { usedAs: "any", script: "npm test" } as any;
+    const isolated = { mode: "isolated" } as any;
+    let workspace: string;
+    let draftPath: string;
+
+    const readDraft = async (): Promise<any> =>
+      JSON.parse(await fs.readFile(draftPath, "utf8"));
+
+    setup(async () => {
+      workspace = await fs.mkdtemp(
+        path.join(os.tmpdir(), "ctrlyoke-prompt-queue-presets-patch-")
+      );
+      const steps: PromptStep[] = [{ prompt: "one" }, { prompt: "two" }];
+      draftPath = await queue.createWorkingFile(
+        "patch-draft",
+        steps,
+        workspace
+      );
+      queue.loadPrompts({ steps }, draftPath);
+    });
+
+    teardown(async () => {
+      await fs.rm(workspace, { recursive: true, force: true });
+    });
+
+    test("appendSteps writes the patch in the same revision as the step", async () => {
+      const revision = queue.getState().definitionRevision ?? 1;
+
+      await queue.appendSteps(
+        [{ prompt: "tail" }],
+        "test",
+        QUEUE_POSITION.END,
+        [],
+        { conditions: { tests: gate }, worktreePresets: { isolated } }
+      );
+
+      const written = await readDraft();
+      assert.strictEqual(written.steps.at(-1).prompt, "tail");
+      assert.deepStrictEqual(written.conditions, { tests: gate });
+      assert.deepStrictEqual(written.worktreePresets, { isolated });
+      assert.strictEqual(written.definitionRevision, revision + 1);
+      assert.deepStrictEqual(
+        (queue as any).workflowFile.conditions,
+        { tests: gate },
+        "the in-memory definition holds the preset too"
+      );
+    });
+
+    test("replaceStep writes the patch in the same revision as the step", async () => {
+      const revision = queue.getState().definitionRevision ?? 1;
+
+      await queue.replaceStep(
+        0,
+        { prompt: "edited" },
+        {
+          stepPresets: { fix: { step: { prompt: "fix" } } as any },
+        }
+      );
+
+      const written = await readDraft();
+      assert.strictEqual(written.steps[0].prompt, "edited");
+      assert.deepStrictEqual(Object.keys(written.stepPresets), ["fix"]);
+      assert.strictEqual(written.definitionRevision, revision + 1);
+    });
+
+    test("insertStepAfterIndex writes all three kinds with the step", async () => {
+      await queue.insertStepAfterIndex(0, { prompt: "inserted" }, "test", {
+        conditions: { tests: gate },
+        worktreePresets: { isolated },
+        stepPresets: { fix: { step: { prompt: "fix" } } as any },
+      });
+
+      const written = await readDraft();
+      assert.strictEqual(written.steps[1].prompt, "inserted");
+      assert.deepStrictEqual(Object.keys(written.conditions), ["tests"]);
+      assert.deepStrictEqual(Object.keys(written.worktreePresets), [
+        "isolated",
+      ]);
+      assert.deepStrictEqual(Object.keys(written.stepPresets), ["fix"]);
+    });
+
+    test("an identical preset is skipped and the step still lands", async () => {
+      await queue.appendSteps(
+        [{ prompt: "a" }],
+        "test",
+        QUEUE_POSITION.END,
+        [],
+        {
+          conditions: { tests: gate },
+        }
+      );
+      const revision = queue.getState().definitionRevision ?? 1;
+
+      await queue.appendSteps(
+        [{ prompt: "b" }],
+        "test",
+        QUEUE_POSITION.END,
+        [],
+        {
+          conditions: { tests: { script: "npm test", usedAs: "any" } as any },
+        }
+      );
+
+      const written = await readDraft();
+      assert.strictEqual(written.steps.at(-1).prompt, "b");
+      assert.deepStrictEqual(written.conditions, { tests: gate });
+      assert.strictEqual(written.definitionRevision, revision + 1);
+    });
+
+    test("a conflicting preset refuses appendSteps, replaceStep and insertStepAfterIndex and changes nothing", async () => {
+      await queue.appendSteps(
+        [{ prompt: "seed" }],
+        "test",
+        QUEUE_POSITION.END,
+        [],
+        {
+          worktreePresets: { isolated },
+        }
+      );
+      const before = await fs.readFile(draftPath, "utf8");
+      const stepsBefore = queue.getState().steps.length;
+      const revision = queue.getState().definitionRevision;
+      const conflict = {
+        conditions: { fresh: gate },
+        worktreePresets: { isolated: { mode: "merge-back" } as any },
+      };
+
+      await assert.rejects(
+        () =>
+          queue.appendSteps(
+            [{ prompt: "no" }],
+            "test",
+            QUEUE_POSITION.END,
+            [],
+            conflict
+          ),
+        /different worktree preset named 'isolated'/
+      );
+      await assert.rejects(
+        () => queue.replaceStep(0, { prompt: "no" }, conflict),
+        /different worktree preset named 'isolated'/
+      );
+      await assert.rejects(
+        () => queue.insertStepAfterIndex(0, { prompt: "no" }, "test", conflict),
+        /different worktree preset named 'isolated'/
+      );
+
+      assert.strictEqual(await fs.readFile(draftPath, "utf8"), before);
+      assert.strictEqual(queue.getState().steps.length, stepsBefore);
+      assert.strictEqual(
+        (queue.getState().steps[0] as PromptStep).prompt,
+        "one"
+      );
+      assert.strictEqual(queue.getState().definitionRevision, revision);
+      assert.strictEqual((queue as any).workflowFile.conditions, undefined);
+    });
+  });
+
   suite("insertStepAfterIndex", () => {
     test("keeps authored references on Queue next append including finalStep and warns", async () => {
       queue.loadPrompts({
@@ -3931,7 +4090,7 @@ suite("PromptQueue State Machine Tests", () => {
               0,
               { prompt: "inserted" },
               "Add step preset",
-              { tests: gate } as any
+              { conditions: { tests: gate } } as any
             );
             const persisted = await readFile(file);
             assert.deepStrictEqual(persisted.conditions, {
@@ -3953,7 +4112,7 @@ suite("PromptQueue State Machine Tests", () => {
               1,
               { prompt: "inserted" },
               "Add step preset",
-              { tests: gate } as any
+              { conditions: { tests: gate } } as any
             );
             assert.deepStrictEqual((await readFile(file)).conditions, {
               tests: gate,
@@ -3967,7 +4126,9 @@ suite("PromptQueue State Machine Tests", () => {
               0,
               { prompt: "inserted" },
               "Add step preset",
-              { tests: { script: "npm test", usedAs: "any" } } as any
+              {
+                conditions: { tests: { script: "npm test", usedAs: "any" } },
+              } as any
             );
             const persisted = await readFile(file);
             assert.deepStrictEqual(persisted.conditions, { tests: gate });
@@ -3985,7 +4146,7 @@ suite("PromptQueue State Machine Tests", () => {
                   0,
                   { prompt: "inserted" },
                   "Add step preset",
-                  { tests: gate, extra: gate } as any
+                  { conditions: { tests: gate, extra: gate } } as any
                 ),
               /different condition preset named 'tests'/
             );

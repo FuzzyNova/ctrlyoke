@@ -2933,6 +2933,143 @@ suite("WorkflowInstance eager working file creation", () => {
     assert.strictEqual((updatedFinalStep as any).name, undefined);
   });
 
+  test("updateFinalStepInQueue writes a presets patch in the same save as the final step", async () => {
+    const platform = new MockPlatform();
+    const instance = new WorkflowInstance(
+      platform,
+      undefined,
+      new MockIntegrationFactory(platform),
+      () => new MockHarnessIntegration(undefined, false),
+      () => {},
+      () => {},
+      process.cwd()
+    );
+    const gate = { usedAs: "any", script: "npm test" } as any;
+    const memory: Record<string, unknown> = {};
+    let written: Record<string, unknown> | undefined;
+
+    (instance as any).ensureEphemeralWorkingFile = async () => {};
+    (instance.promptQueue as any).getWorkflowFile = () => ({
+      conditions: { tests: gate },
+    });
+    (instance.promptQueue as any).updateWorkflowProperty = (
+      property: string,
+      value: unknown
+    ) => {
+      memory[property] = value;
+    };
+    (instance.promptQueue as any).updateWorkingFileProperties = async (
+      properties: Record<string, unknown>
+    ) => {
+      written = properties;
+    };
+
+    await instance.updateFinalStepInQueue({ prompt: "wrap up" }, undefined, {
+      conditions: { tests: gate, lint: { usedAs: "any", script: "x" } as any },
+      worktreePresets: { isolated: { mode: "isolated" } as any },
+    });
+
+    assert.deepStrictEqual(Object.keys(written!), [
+      "finalStep",
+      "conditions",
+      "worktreePresets",
+    ]);
+    assert.deepStrictEqual(Object.keys(written!.conditions as object), [
+      "tests",
+      "lint",
+    ]);
+    assert.deepStrictEqual(memory.worktreePresets, written!.worktreePresets);
+  });
+
+  test("updateFinalStepInQueue refuses a conflicting presets patch before changing anything", async () => {
+    const platform = new MockPlatform();
+    const instance = new WorkflowInstance(
+      platform,
+      undefined,
+      new MockIntegrationFactory(platform),
+      () => new MockHarnessIntegration(undefined, false),
+      () => {},
+      () => {},
+      process.cwd()
+    );
+    let touched = false;
+
+    (instance as any).ensureEphemeralWorkingFile = async () => {};
+    (instance.promptQueue as any).getWorkflowFile = () => ({
+      worktreePresets: { isolated: { mode: "isolated" } },
+    });
+    (instance.promptQueue as any).updateWorkflowProperty = () => {
+      touched = true;
+    };
+    (instance.promptQueue as any).updateWorkingFileProperties = async () => {
+      touched = true;
+    };
+
+    await assert.rejects(
+      () =>
+        instance.updateFinalStepInQueue({ prompt: "wrap up" }, undefined, {
+          worktreePresets: { isolated: { mode: "merge-back" } as any },
+        }),
+      /different worktree preset named 'isolated'/
+    );
+    assert.strictEqual(touched, false);
+  });
+
+  test("a final step being removed ignores a presets patch", async () => {
+    const platform = new MockPlatform();
+    const instance = new WorkflowInstance(
+      platform,
+      undefined,
+      new MockIntegrationFactory(platform),
+      () => new MockHarnessIntegration(undefined, false),
+      () => {},
+      () => {},
+      process.cwd()
+    );
+    const writes: Record<string, unknown>[] = [];
+
+    (instance as any).ensureEphemeralWorkingFile = async () => {};
+    (instance.promptQueue as any).getWorkflowFile = () => ({});
+    (instance.promptQueue as any).updateWorkflowProperty = () => {};
+    (instance.promptQueue as any).setFinalStepRuntime = async () => {};
+    (instance.promptQueue as any).updateWorkingFileProperties = async (
+      properties: Record<string, unknown>
+    ) => {
+      writes.push(properties);
+    };
+
+    await instance.updateFinalStepInQueue(null, undefined, {
+      conditions: { tests: { usedAs: "any", script: "x" } as any },
+    });
+
+    assert.deepStrictEqual(writes, [{ finalStep: undefined }]);
+  });
+
+  test("Run in Parallel refuses a presets patch rather than dropping it", async () => {
+    const platform = new MockPlatform();
+    const instance = new WorkflowInstance(
+      platform,
+      undefined,
+      new MockIntegrationFactory(platform),
+      () => new MockHarnessIntegration(undefined, false),
+      () => {},
+      () => {},
+      process.cwd()
+    );
+
+    await assert.rejects(
+      () =>
+        instance.executeEphemeralPrompt(
+          "go",
+          {},
+          ACTION_TYPES.RUN_PARALLEL,
+          undefined,
+          { conditions: { tests: { usedAs: "any", script: "x" } as any } }
+        ),
+      /Run in Parallel cannot add presets/
+    );
+  });
+
   test("deduplicates concurrent ensureEphemeralWorkingFile calls", async () => {
     const platform = new MockPlatform();
 

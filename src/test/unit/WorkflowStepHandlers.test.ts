@@ -520,9 +520,121 @@ suite("WorkflowStepHandlers — success-path client echo", () => {
     } as any);
 
     assert.strictEqual(calls[0][4], "preset");
-    assert.deepStrictEqual(calls[0][5], conditions);
+    assert.deepStrictEqual(calls[0][5], { conditions });
     assert.strictEqual(calls[1][5], undefined);
     assert.deepStrictEqual(events, ["insert", "properties", "insert"]);
+  });
+
+  test("handleInsertWorkflowStep forwards all three preset maps", async () => {
+    const calls: unknown[][] = [];
+    const orchestrator = makeOrchestrator({
+      insertWorkflowStepAfterIndex: async (...args: unknown[]) => {
+        calls.push(args);
+        return undefined;
+      },
+    });
+    const handlers = new WorkflowStepHandlers(
+      () => orchestrator,
+      {
+        sendWorkflowPropertiesToSettings: async () => {},
+      } as unknown as DashboardSettingsSync,
+      new RecordingMutationCoordinator()
+    );
+    const patch = {
+      conditions: { tests: { usedAs: "any", script: "npm test" } },
+      worktreePresets: { isolated: { mode: "isolated" } },
+      stepPresets: { fix: { step: { prompt: "fix" } } },
+    };
+
+    await handlers.handleInsertWorkflowStep(makeCtx(), {
+      afterIndex: 0,
+      step: { prompt: "x" },
+      ...patch,
+    } as any);
+
+    assert.deepStrictEqual(calls[0][5], patch);
+  });
+
+  test("handleUpdatePrompt, handleUpdateFinalStep and handleExecutePrompt forward the presets patch and republish properties", async () => {
+    const calls: Record<string, unknown[]> = {};
+    const events: string[] = [];
+    const orchestrator = makeOrchestrator({
+      updatePromptInQueue: async (...args: unknown[]) => {
+        calls.update = args;
+        events.push("update");
+      },
+      updateFinalStepInQueue: async (...args: unknown[]) => {
+        calls.final = args;
+        events.push("final");
+      },
+      executeEphemeralPrompt: async (...args: unknown[]) => {
+        calls.execute = args;
+        events.push("execute");
+      },
+    });
+    const handlers = new WorkflowStepHandlers(
+      () => orchestrator,
+      {
+        sendWorkflowPropertiesToSettings: async () => {
+          events.push("properties");
+        },
+      } as unknown as DashboardSettingsSync,
+      new RecordingMutationCoordinator()
+    );
+    const worktreePresets = { isolated: { mode: "isolated" } };
+
+    await handlers.handleUpdatePrompt(makeCtx(), {
+      index: 0,
+      text: "x",
+      properties: {},
+      worktreePresets,
+    } as any);
+    await handlers.handleUpdateFinalStep(makeCtx(), {
+      finalStep: { prompt: "f" },
+      worktreePresets,
+    });
+    await handlers.handleExecutePrompt(makeCtx(), {
+      text: "x",
+      properties: {},
+      action: "queue",
+      worktreePresets,
+    } as any);
+
+    assert.deepStrictEqual(calls.update[7], { worktreePresets });
+    assert.deepStrictEqual(calls.final[4], { worktreePresets });
+    assert.deepStrictEqual(calls.execute[6], { worktreePresets });
+    assert.deepStrictEqual(events, [
+      "update",
+      "properties",
+      "final",
+      "properties",
+      "execute",
+      "properties",
+    ]);
+  });
+
+  test("a save without a presets patch republishes no properties", async () => {
+    const events: string[] = [];
+    const orchestrator = makeOrchestrator({
+      updatePromptInQueue: async (...args: unknown[]) => {
+        events.push(`update:${String(args[7])}`);
+      },
+    });
+    const handlers = new WorkflowStepHandlers(
+      () => orchestrator,
+      {
+        sendWorkflowPropertiesToSettings: async () => {
+          events.push("properties");
+        },
+      } as unknown as DashboardSettingsSync,
+      new RecordingMutationCoordinator()
+    );
+    await handlers.handleUpdatePrompt(makeCtx(), {
+      index: 0,
+      text: "x",
+      properties: {},
+    } as any);
+    assert.deepStrictEqual(events, ["update:undefined"]);
   });
 
   test("handleSetWorkflowStepPreset writes, republishes properties only on a change, and lets failures reach the router", async () => {
