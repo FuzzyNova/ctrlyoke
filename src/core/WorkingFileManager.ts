@@ -57,6 +57,8 @@ import {
   NODE_ERROR_CODES,
 } from "../types/DashboardConstants";
 import { isRecord } from "../utils/JsonTypeGuards";
+import { mergeConditionsPatch } from "../utils/ConditionsPatch";
+import type { ConditionPreset } from "../types/CtrlYokeTypes";
 import { pathsEqual } from "../utils/PathCasing";
 import type { ExecutionState } from "../types/DashboardConstants";
 import { Log } from "../utils/Log";
@@ -2685,7 +2687,9 @@ export class WorkingFileManager {
     afterIndex: number,
     step: WorkflowStep,
     expectedDefinitionRevision: number,
-    lineageRepository: WorkflowLineageRepository = new WorkflowLineageRepository()
+    lineageRepository: WorkflowLineageRepository = new WorkflowLineageRepository(),
+    /** Condition presets the step needs, written in the same revision. */
+    conditionsPatch?: Record<string, ConditionPreset>
   ): Promise<{
     workingFile: WorkingFile;
     definitionRevision: number;
@@ -2700,6 +2704,11 @@ export class WorkingFileManager {
       runRef,
       expectedDefinitionRevision,
       (source) => {
+        // Resolved first: a conflicting name refuses the insert before any write.
+        const mergedConditions = mergeConditionsPatch(
+          source.conditions,
+          conditionsPatch
+        );
         const topology = normalizeParallelGroupTopology({
           steps: ensureStepIds(source.steps ?? []),
           parallelGroups: source.parallelGroups,
@@ -2760,6 +2769,7 @@ export class WorkingFileManager {
             ...source,
             steps: nextTopology.steps,
             parallelGroups: nextTopology.parallelGroups,
+            ...(mergedConditions ? { conditions: mergedConditions } : {}),
             _runtime: source._runtime
               ? { ...source._runtime, currentIndex: nextCurrentIndex }
               : source._runtime,

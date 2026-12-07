@@ -1035,6 +1035,12 @@ export class DashboardSettingsSync {
       defaultWorktreePresets: ConfigurationUtils.getDefaultWorktreePresets(),
       conditionPresets: ConfigurationUtils.getConditionPresets(),
       stepPresets: ConfigurationUtils.getStepPresets(),
+      // `getScoped` already withholds an untrusted workspace's sensitive
+      // values, so the workspace map here is the trusted part only.
+      stepPresetLibrary: {
+        user: configService.getScoped("stepPresets", "user") ?? {},
+        workspace: configService.getScoped("stepPresets", "workspace") ?? {},
+      },
       defaultConditions: ConfigurationUtils.getDefaultConditions(),
       defaultEndCondition: ConfigurationUtils.getDefaultEndCondition() ?? null,
       defaultPreCondition: ConfigurationUtils.getDefaultPreCondition() ?? null,

@@ -3177,6 +3177,79 @@ suite("WorkingFileManager", () => {
       );
     });
 
+    test("insertStepAtRun writes a conditions patch in the same revision as the step", async () => {
+      const { workflowKey, runRef, runFilePath } = await makeIdleRun();
+      const gate = { usedAs: "any", script: "npm test" };
+
+      const result = await WorkingFileManager.insertStepAtRun(
+        workspace,
+        workflowKey,
+        runRef,
+        0,
+        { prompt: "inserted" },
+        1,
+        undefined,
+        { tests: gate } as any
+      );
+
+      assert.strictEqual(result.definitionRevision, 2);
+      const after = JSON.parse(
+        await fs.readFile(runFilePath, "utf8")
+      ) as WorkingFile;
+      assert.strictEqual(after.steps!.length, 3);
+      assert.deepStrictEqual((after as any).conditions, { tests: gate });
+
+      // The same content again is skipped; the step still lands.
+      const again = await WorkingFileManager.insertStepAtRun(
+        workspace,
+        workflowKey,
+        runRef,
+        0,
+        { prompt: "again" },
+        2,
+        undefined,
+        { tests: { script: "npm test", usedAs: "any" } } as any
+      );
+      assert.strictEqual(again.definitionRevision, 3);
+      assert.deepStrictEqual((again.workingFile as any).conditions, {
+        tests: gate,
+      });
+    });
+
+    test("insertStepAtRun refuses a conflicting condition name and writes nothing", async () => {
+      const { workflowKey, runRef, runFilePath } = await makeIdleRun();
+      await WorkingFileManager.insertStepAtRun(
+        workspace,
+        workflowKey,
+        runRef,
+        0,
+        { prompt: "first" },
+        1,
+        undefined,
+        { tests: { usedAs: "any", script: "npm test" } } as any
+      );
+      const before = await fs.readFile(runFilePath, "utf8");
+
+      await assert.rejects(
+        () =>
+          WorkingFileManager.insertStepAtRun(
+            workspace,
+            workflowKey,
+            runRef,
+            0,
+            { prompt: "second" },
+            2,
+            undefined,
+            {
+              fresh: { usedAs: "any", script: "x" },
+              tests: { usedAs: "any", script: "npm run other" },
+            } as any
+          ),
+        /different condition preset named 'tests'/
+      );
+      assert.strictEqual(await fs.readFile(runFilePath, "utf8"), before);
+    });
+
     test("updateStepAtRun merges updates and preserves same-kind runtime", async () => {
       const { workflowKey, runRef, runFilePath } = await makeIdleRun();
 

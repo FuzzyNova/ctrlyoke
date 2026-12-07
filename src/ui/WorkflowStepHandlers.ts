@@ -350,9 +350,19 @@ export class WorkflowStepHandlers {
         message.afterIndex,
         message.step,
         ctx.clientId,
-        message.source
+        message.source,
+        message.conditions
       );
       this.emitShiftedReferenceWarning(ctx, "insert-step", warning);
+      // The step's conditions changed the workflow's properties, which the
+      // insert's own STEPS_EXTENDED does not carry. Pushed after it, so the
+      // properties-undo shadow updates without a second undo entry.
+      if (message.conditions && Object.keys(message.conditions).length > 0) {
+        await this.settingsSync.sendWorkflowPropertiesToSettings(
+          ctx.postMessage,
+          ctx.clientId
+        );
+      }
       // Identity-only — see the comment in handleUpdatePrompt above; the
       // inserting client already holds the post-insert steps via its own
       // STEPS_EXTENDED broadcast.

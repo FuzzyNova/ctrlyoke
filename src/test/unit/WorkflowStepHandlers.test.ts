@@ -8,6 +8,8 @@ import type { DashboardSettingsSync } from "../../ui/DashboardSettingsSync";
 import {
   FINAL_STEP_PHASES,
   INLINE_COPY_PROVENANCE_ACTIONS,
+  INSERT_STEP_SOURCE_LABELS,
+  INSERT_STEP_SOURCES,
   INLINE_COPY_REQUEST_SOURCE_KINDS,
   MESSAGE_TYPES,
   STEP_TYPES,
@@ -481,6 +483,56 @@ suite("WorkflowStepHandlers — success-path client echo", () => {
 
     assert.strictEqual(calls[0][4], "new-step");
     assert.strictEqual(calls[1][4], undefined, "a paste carries no source");
+  });
+
+  test("handleInsertWorkflowStep forwards the conditions patch and republishes properties after it", async () => {
+    const calls: unknown[][] = [];
+    const events: string[] = [];
+    const orchestrator = makeOrchestrator({
+      insertWorkflowStepAfterIndex: async (...args: unknown[]) => {
+        calls.push(args);
+        events.push("insert");
+        return undefined;
+      },
+    });
+    const settingsSync = {
+      sendWorkflowPropertiesToSettings: async () => {
+        events.push("properties");
+      },
+    } as unknown as DashboardSettingsSync;
+    const handlers = new WorkflowStepHandlers(
+      () => orchestrator,
+      settingsSync,
+      new RecordingMutationCoordinator()
+    );
+    const conditions = { tests: { usedAs: "any", script: "npm test" } };
+
+    await handlers.handleInsertWorkflowStep(makeCtx(), {
+      afterIndex: 0,
+      step: { prompt: "x" },
+      source: INSERT_STEP_SOURCES.PRESET,
+      conditions,
+    } as any);
+    await handlers.handleInsertWorkflowStep(makeCtx(), {
+      afterIndex: 0,
+      step: { prompt: "no patch" },
+      source: INSERT_STEP_SOURCES.PRESET,
+    } as any);
+
+    assert.strictEqual(calls[0][4], "preset");
+    assert.deepStrictEqual(calls[0][5], conditions);
+    assert.strictEqual(calls[1][5], undefined);
+    assert.deepStrictEqual(events, ["insert", "properties", "insert"]);
+  });
+
+  test("every insert source has an undo label, and presets read as Add step preset", () => {
+    for (const source of Object.values(INSERT_STEP_SOURCES)) {
+      assert.ok(INSERT_STEP_SOURCE_LABELS[source], source);
+    }
+    assert.strictEqual(
+      INSERT_STEP_SOURCE_LABELS[INSERT_STEP_SOURCES.PRESET],
+      "Add step preset"
+    );
   });
 
   test("handleUpdateFinalStep uses publishViewIdentity, not refreshDefinitionMutationView", async () => {

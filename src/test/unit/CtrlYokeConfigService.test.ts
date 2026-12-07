@@ -824,6 +824,27 @@ suite("CtrlYokeConfigService workspace sensitive settings", () => {
     assert.deepStrictEqual(service.getAll().stepPresets, user);
   });
 
+  test("serves scoped workspace step presets once approved", async () => {
+    service.setWorkspaceBackend(
+      workspaceBackend({
+        stepPresets: { local: { step: { prompt: "workspace" } } },
+      })
+    );
+    assert.strictEqual(
+      service.getScoped("stepPresets", "workspace"),
+      undefined
+    );
+    const states = service.getWorkspaceSensitiveSettingStates();
+    await trust.setDecisions(
+      service.getWorkspaceTrustIdentity()!,
+      states.map((state) => state.request),
+      "allow"
+    );
+    assert.deepStrictEqual(service.getScoped("stepPresets", "workspace"), {
+      local: { step: { prompt: "workspace" } },
+    });
+  });
+
   test("withholds an undecided workspace shell and reports it", () => {
     service.setWorkspaceBackend(
       workspaceBackend({

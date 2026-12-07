@@ -3884,6 +3884,125 @@ suite("PromptQueue State Machine Tests", () => {
         );
       });
 
+      suite("insertStepAfterIndex with a conditions patch", () => {
+        const gate = { usedAs: "any", script: "npm test" } as const;
+        const other = { usedAs: "any", script: "npm run lint" } as const;
+
+        async function withConditions(
+          existing: Record<string, unknown> | undefined,
+          run: (queue: PromptQueue, workingFilePath: string) => Promise<void>
+        ): Promise<void> {
+          const tempRoot = await fs.mkdtemp(
+            path.join(os.tmpdir(), "ctrlyoke-prompt-queue-conditions-")
+          );
+          const workingFilePath = path.join(tempRoot, "workflow.json");
+          try {
+            const steps: PromptStep[] = [{ prompt: "p0" }, { prompt: "p1" }];
+            const queue = new PromptQueue();
+            queue.loadPrompts(
+              {
+                ...createPromptFile(steps),
+                ...(existing ? { conditions: existing } : {}),
+              } as any,
+              workingFilePath
+            );
+            await fs.writeFile(
+              workingFilePath,
+              JSON.stringify({
+                steps,
+                parallelGroups: [],
+                ...(existing ? { conditions: existing } : {}),
+              }),
+              "utf8"
+            );
+            await run(queue, workingFilePath);
+          } finally {
+            await fs.rm(tempRoot, { recursive: true, force: true });
+          }
+        }
+
+        const readFile = async (file: string) =>
+          JSON.parse(await fs.readFile(file, "utf8"));
+
+        test("adds a missing name in the same write as the step", async () => {
+          await withConditions({ keep: other }, async (queue, file) => {
+            const before = queue.getState().definitionRevision ?? 1;
+            await queue.insertStepAfterIndex(
+              0,
+              { prompt: "inserted" },
+              "Add step preset",
+              { tests: gate } as any
+            );
+            const persisted = await readFile(file);
+            assert.deepStrictEqual(persisted.conditions, {
+              keep: other,
+              tests: gate,
+            });
+            assert.strictEqual(persisted.steps.length, 3);
+            assert.strictEqual(persisted.definitionRevision, before + 1);
+            assert.deepStrictEqual(
+              (queue.getWorkflowFile() as any).conditions,
+              { keep: other, tests: gate }
+            );
+          });
+        });
+
+        test("adds to a workflow that has no conditions yet", async () => {
+          await withConditions(undefined, async (queue, file) => {
+            await queue.insertStepAfterIndex(
+              1,
+              { prompt: "inserted" },
+              "Add step preset",
+              { tests: gate } as any
+            );
+            assert.deepStrictEqual((await readFile(file)).conditions, {
+              tests: gate,
+            });
+          });
+        });
+
+        test("skips a name that already holds identical content", async () => {
+          await withConditions({ tests: { ...gate } }, async (queue, file) => {
+            await queue.insertStepAfterIndex(
+              0,
+              { prompt: "inserted" },
+              "Add step preset",
+              { tests: { script: "npm test", usedAs: "any" } } as any
+            );
+            const persisted = await readFile(file);
+            assert.deepStrictEqual(persisted.conditions, { tests: gate });
+            assert.strictEqual(persisted.steps.length, 3);
+          });
+        });
+
+        test("a different preset of the same name refuses the insert and writes nothing", async () => {
+          await withConditions({ tests: other }, async (queue, file) => {
+            const beforeFile = await fs.readFile(file, "utf8");
+            const beforeRevision = queue.getState().definitionRevision;
+            await assert.rejects(
+              () =>
+                queue.insertStepAfterIndex(
+                  0,
+                  { prompt: "inserted" },
+                  "Add step preset",
+                  { tests: gate, extra: gate } as any
+                ),
+              /different condition preset named 'tests'/
+            );
+            assert.strictEqual(await fs.readFile(file, "utf8"), beforeFile);
+            assert.strictEqual(queue.getState().steps.length, 2);
+            assert.strictEqual(
+              queue.getState().definitionRevision,
+              beforeRevision
+            );
+            assert.deepStrictEqual(
+              (queue.getWorkflowFile() as any).conditions,
+              { tests: other }
+            );
+          });
+        });
+      });
+
       test("round-trips promoted topology and runtime through the working file", async () => {
         const tempRoot = await fs.mkdtemp(
           path.join(os.tmpdir(), "ctrlyoke-prompt-queue-promotion-")

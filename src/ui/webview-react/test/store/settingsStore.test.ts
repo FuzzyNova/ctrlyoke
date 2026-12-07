@@ -41,6 +41,25 @@ describe("step preset settings", () => {
   });
 });
 
+describe("step preset library", () => {
+  it("starts empty per scope and is replaced by the settings payload", () => {
+    expect(
+      useSettingsStore.getState().globalSettings.stepPresetLibrary
+    ).toEqual({
+      user: {},
+      workspace: {},
+    });
+    const preset = { step: { prompt: "test" } };
+    useSettingsStore.getState().updateGlobalSetting("stepPresetLibrary", {
+      user: { a: preset },
+      workspace: {},
+    });
+    expect(
+      useSettingsStore.getState().globalSettings.stepPresetLibrary
+    ).toEqual({ user: { a: preset }, workspace: {} });
+  });
+});
+
 describe("terminal settings defaults", () => {
   it("clones the defaults with distinct nested arrays", () => {
     const defaults = CTRLYOKE_SETTINGS_DEFAULTS.terminal;

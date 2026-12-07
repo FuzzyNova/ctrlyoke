@@ -19,6 +19,7 @@ import {
   PERMISSION_MODES,
   SANDBOX_MODES,
   PANEL_CLIENT_ID,
+  SETTING_SCOPES,
   type SettingWriteScope,
   type StatusLineHarnessId,
   WORKFLOW_VIEW_ADDRESS_KIND,
@@ -1204,6 +1205,43 @@ suite("DashboardSettingsSync", () => {
 
       const init = messages.find((m) => m.type === MESSAGE_TYPES.INIT);
       assert.strictEqual(init.data.workflowName, "panel-workflow");
+    });
+  });
+
+  suite("buildGlobalSettings step preset library", () => {
+    test("carries each scope's library, with the workspace map empty while untrusted", () => {
+      const original = configService.getScoped;
+      let workspaceTrusted = false;
+      configService.getScoped = ((key, scope) => {
+        if (key === "stepPresets") {
+          if (scope === SETTING_SCOPES.WORKSPACE) {
+            // `getScoped` is where an untrusted workspace's sensitive values
+            // are withheld, so the payload only ever sees this answer.
+            return workspaceTrusted
+              ? { w: { step: { prompt: "workspace" } } }
+              : undefined;
+          }
+          return { u: { step: { prompt: "user" } } };
+        }
+        return original.call(configService, key, scope);
+      }) as typeof configService.getScoped;
+      try {
+        const sync = new DashboardSettingsSync(
+          () => undefined,
+          () => undefined
+        );
+        assert.deepStrictEqual(sync.buildGlobalSettings().stepPresetLibrary, {
+          user: { u: { step: { prompt: "user" } } },
+          workspace: {},
+        });
+        workspaceTrusted = true;
+        assert.deepStrictEqual(sync.buildGlobalSettings().stepPresetLibrary, {
+          user: { u: { step: { prompt: "user" } } },
+          workspace: { w: { step: { prompt: "workspace" } } },
+        });
+      } finally {
+        configService.getScoped = original;
+      }
     });
   });
 

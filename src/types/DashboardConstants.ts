@@ -3499,6 +3499,7 @@ export const INLINE_TEST_RUN_ICON = "debug-alt";
 export const INSERT_STEP_SOURCES = {
   PASTE: "paste",
   NEW_STEP: "new-step",
+  PRESET: "preset",
 } as const;
 export type InsertStepSource =
   (typeof INSERT_STEP_SOURCES)[keyof typeof INSERT_STEP_SOURCES];
@@ -3506,6 +3507,7 @@ export type InsertStepSource =
 export const INSERT_STEP_SOURCE_LABELS: Record<InsertStepSource, string> = {
   [INSERT_STEP_SOURCES.PASTE]: "Clipboard paste",
   [INSERT_STEP_SOURCES.NEW_STEP]: "Add step",
+  [INSERT_STEP_SOURCES.PRESET]: "Add step preset",
 };
 
 /** Wording of the inline-projection dashboard controls and banners. */
@@ -6291,7 +6293,11 @@ export const WORKFLOW_PROPERTY_KEYS = [
 export type WorkflowPropertyKey = (typeof WORKFLOW_PROPERTY_KEYS)[number];
 
 /** Reserved for workflow properties carried without an editor. */
-export const WORKFLOW_READ_ONLY_PROPERTY_KEYS = [] as const;
+export const WORKFLOW_READ_ONLY_PROPERTY_KEYS = [
+  // The workflow's own step presets: shown by the Add step menu, edited from
+  // the Step presets panel section (stage 5), never part of undo or reset.
+  PROMPT_PROPERTIES.STEP_PRESETS,
+] as const;
 
 export type WorkflowReadOnlyPropertyKey =
   (typeof WORKFLOW_READ_ONLY_PROPERTY_KEYS)[number];

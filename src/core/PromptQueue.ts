@@ -30,7 +30,11 @@ import {
   type WorkflowKey,
   type WorkflowLineageCreationOptions,
 } from "../types/CtrlYokeTypes";
-import type { SubWorkflowRuntimeMetadata } from "../types/CtrlYokeTypes";
+import type {
+  ConditionPreset,
+  SubWorkflowRuntimeMetadata,
+} from "../types/CtrlYokeTypes";
+import { mergeConditionsPatch } from "../utils/ConditionsPatch";
 import type {
   ChildRunLaunchContext,
   ChildRunAddress,
@@ -2616,7 +2620,8 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
   public async insertStepAfterIndex(
     afterIndex: number,
     step: WorkflowStep,
-    source: string = "Clipboard paste"
+    source: string = "Clipboard paste",
+    conditionsPatch?: Record<string, ConditionPreset>
   ): Promise<string | undefined> {
     if (!this.canAppend()) {
       throw new Error(
@@ -2634,6 +2639,12 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
     }
     let warning: string | undefined;
     await this.workingFileManager.runInQueue(async () => {
+      // Resolve the patch before anything mutates: a conflicting name refuses
+      // the whole insert with nothing written.
+      const mergedConditions = mergeConditionsPatch(
+        this.workflowFile?.conditions,
+        conditionsPatch
+      );
       const previousSteps = this.state.steps;
       const topology = {
         steps: this.state.steps,
@@ -2715,7 +2726,12 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
       // The merge in `updateWorkingFileDirect` is disk-authoritative for order
       // and topology, so letting it run here would rebuild the queue from the
       // pre-insert disk snapshot and drop the step that was just inserted.
-      await this.persistDefinitionMutation(baseDefinitionRevision);
+      // The conditions ride the same checked write as the step, so one undo
+      // removes both and a revision conflict drops both.
+      await this.persistDefinitionMutation(
+        baseDefinitionRevision,
+        mergedConditions ? { conditions: mergedConditions } : undefined
+      );
       Log.info(
         `[PromptQueue] Inserted step from ${source} after index ${afterIndex} (insertIndex=${insertIndex})`
       );
@@ -3175,10 +3191,13 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
    * from disk instead of overwriting (and silently dropping) that change.
    */
   private async persistDefinitionMutation(
-    baseDefinitionRevision: number
+    baseDefinitionRevision: number,
+    definitionProperties?: Record<string, unknown>
   ): Promise<void> {
     await this.workingFileManager.persistDefinitionMutationDirect(
-      baseDefinitionRevision
+      baseDefinitionRevision,
+      false,
+      definitionProperties
     );
   }
 

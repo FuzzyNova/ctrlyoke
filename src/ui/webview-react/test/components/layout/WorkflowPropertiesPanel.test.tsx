@@ -23,7 +23,7 @@ import { WorkflowPropertiesPanel } from "@components/layout/WorkflowPropertiesPa
 import { useEditorStore } from "@store/editorStore";
 import {
   useSettingsStore,
-  type WorkflowProperties,
+  type EditableWorkflowProperties,
 } from "@store/settingsStore";
 import { useUiStore } from "@store/uiStore";
 import { BUILT_IN_CONDITION_PRESETS } from "@root/types/BuiltInConditionPresets";
@@ -1708,7 +1708,7 @@ describe("WorkflowPropertiesPanel worktree authoring", () => {
     // `Required<>` makes this a compile-time inventory: a property added to
     // WorkflowProperties without an entry here fails typecheck, so the reset
     // covers every panel control by construction.
-    const overrides: Required<WorkflowProperties> = {
+    const overrides: Required<EditableWorkflowProperties> = {
       maxSteps: 7,
       usageGuard: { pauseAtPercentUsed: 90 },
       harness: HARNESS_IDS.CODEX_CLI,
@@ -1739,7 +1739,7 @@ describe("WorkflowPropertiesPanel worktree authoring", () => {
       },
     };
     const global = useSettingsStore.getState().globalSettings;
-    const expected: Record<keyof WorkflowProperties, unknown> = {
+    const expected: Record<keyof EditableWorkflowProperties, unknown> = {
       maxSteps: undefined,
       usageGuard: undefined,
       harness: global.harness,
@@ -1775,7 +1775,7 @@ describe("WorkflowPropertiesPanel worktree authoring", () => {
     );
 
     const properties = useSettingsStore.getState().workflowProperties;
-    for (const key of Object.keys(overrides) as (keyof WorkflowProperties)[]) {
+    for (const key of Object.keys(overrides) as (keyof EditableWorkflowProperties)[]) {
       expect(properties[key], key).toEqual(expected[key]);
     }
 

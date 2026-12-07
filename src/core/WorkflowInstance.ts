@@ -187,6 +187,7 @@ import type {
   HeadlessApprovalRequestMessage,
   HeadlessControlTargetMessage,
 } from "../types/WebviewMessageTypes";
+import type { ConditionPreset } from "../types/CtrlYokeTypes";
 import { Log } from "../utils/Log";
 import {
   reportWorkflowStarted,
@@ -5082,7 +5083,8 @@ export class WorkflowInstance
   async insertWorkflowStepAfterIndex(
     afterIndex: number,
     step: unknown,
-    source: InsertStepSource = INSERT_STEP_SOURCES.PASTE
+    source: InsertStepSource = INSERT_STEP_SOURCES.PASTE,
+    conditionsPatch?: Record<string, ConditionPreset>
   ): Promise<string | undefined> {
     const sanitizedStep = sanitizeClipboardWorkflowStep(step);
 
@@ -5094,7 +5096,8 @@ export class WorkflowInstance
     const warning = await this.promptQueue.insertStepAfterIndex(
       afterIndex,
       sanitizedStep,
-      INSERT_STEP_SOURCE_LABELS[source]
+      INSERT_STEP_SOURCE_LABELS[source],
+      conditionsPatch
     );
     this.syncCurrentPromptFileFromQueue();
 

@@ -209,6 +209,8 @@ import type {
 } from "../types/WebviewMessageTypes";
 import type { PendingParallelGroupRange } from "./ParallelGroupTopology";
 import { Log } from "../utils/Log";
+import type { ConditionPreset } from "../types/CtrlYokeTypes";
+import { mergeConditionsPatch } from "../utils/ConditionsPatch";
 import { getErrorMessage, hasErrnoCode } from "../utils/ErrorUtils";
 import { ConfigurationUtils } from "../utils/ConfigurationUtils";
 import { harnessAvailability } from "../utils/HarnessAvailability";
@@ -7455,20 +7457,28 @@ export class WorkflowOrchestrator
     await this.invalidateRunViews(runAddress.workflowKey, runAddress.runRef);
   }
 
-  /** @returns A warning naming steps whose references the insert shifted. */
+  /**
+   * @param conditionsPatch Condition presets the step needs (a step preset's
+   *   carried conditions). They land in the same write as the step, so one undo
+   *   removes both; a name the target holds with different content refuses the
+   *   whole insert and writes nothing.
+   * @returns A warning naming steps whose references the insert shifted.
+   */
   async insertWorkflowStepAfterIndex(
     mutation: WorkflowDefinitionMutation | undefined,
     afterIndex: number,
     step: WorkflowStep,
     clientId: string = this.PANEL_CLIENT_ID,
-    source: InsertStepSource = INSERT_STEP_SOURCES.PASTE
+    source: InsertStepSource = INSERT_STEP_SOURCES.PASTE,
+    conditionsPatch?: Record<string, ConditionPreset>
   ): Promise<string | undefined> {
     return this.dispatchDefinitionMutation(mutation, clientId, {
       draft: async (instance) => {
         const warning = await instance.insertWorkflowStepAfterIndex(
           afterIndex,
           step,
-          source
+          source,
+          conditionsPatch
         );
         await this.recordDefinitionWrite(undefined, clientId);
         return warning;
@@ -7483,7 +7493,8 @@ export class WorkflowOrchestrator
             warning = await instance.insertWorkflowStepAfterIndex(
               afterIndex,
               step,
-              source
+              source,
+              conditionsPatch
             );
           },
           (workspaceRoot) =>
@@ -7494,7 +7505,8 @@ export class WorkflowOrchestrator
               afterIndex,
               sanitizeClipboardWorkflowStep(step),
               runMutation.expectedDefinitionRevision,
-              this.lineageRepository
+              this.lineageRepository,
+              conditionsPatch
             ).then((written) => {
               warning = written.warning;
               return written.definitionRevision;
@@ -7502,12 +7514,25 @@ export class WorkflowOrchestrator
         );
         return warning;
       },
-      inline: (queue) =>
-        queue.insertStepAfterIndex(
+      inline: async (queue) => {
+        // Resolved before the insert so a conflict leaves the projection as is.
+        const mergedConditions = mergeConditionsPatch(
+          queue.getWorkflowFile().conditions,
+          conditionsPatch
+        );
+        const warning = await queue.insertStepAfterIndex(
           afterIndex,
           sanitizeClipboardWorkflowStep(step),
           INSERT_STEP_SOURCE_LABELS[source]
-        ),
+        );
+        if (mergedConditions) {
+          queue.updateWorkflowProperty(
+            PROMPT_PROPERTIES.CONDITIONS,
+            mergedConditions
+          );
+        }
+        return warning;
+      },
     });
   }
 

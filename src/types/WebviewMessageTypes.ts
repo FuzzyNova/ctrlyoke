@@ -104,6 +104,7 @@ import type { LanguageServerCatalogEntry } from "../server/lsp/LanguageServerCat
 import type { LanguageServerStatusChange } from "../server/lsp/ManagedLanguageServerBackend";
 export type { LanguageServerCatalogEntry } from "../server/lsp/LanguageServerCatalog";
 import type {
+  ConditionPreset,
   ConditionPresetReference,
   EndCondition,
   ErrorBehavior,
@@ -2069,6 +2070,18 @@ export interface DashboardHostActionResultMessage {
 }
 
 /**
+ * The step preset library by scope, for the Add step menu's lookup order
+ * (workflow, workspace, user, built-in). Unlike `stepPresetsByScope` it rides
+ * the regular settings payloads, and the workspace map holds only what the
+ * user has trusted: an untrusted workspace's entries are withheld, as for
+ * every sensitive workspace setting.
+ */
+export interface StepPresetLibrary {
+  user: NonNullable<CtrlYokeGlobalSettings["stepPresets"]>;
+  workspace: NonNullable<CtrlYokeGlobalSettings["stepPresets"]>;
+}
+
+/**
  * Global settings updated message (extension -> webview)
  */
 export interface GlobalSettingsUpdatedMessage {
@@ -2108,6 +2121,7 @@ export interface GlobalSettingsUpdatedMessage {
     defaultWorktreePresets?: string[];
     conditionPresets?: CtrlYokeGlobalSettings["conditionPresets"];
     stepPresets?: CtrlYokeGlobalSettings["stepPresets"];
+    stepPresetLibrary?: StepPresetLibrary;
     defaultConditions?: string[];
     worktree?: CtrlYokeGlobalSettings["defaults"]["worktree"];
     worktrees?: CtrlYokeGlobalSettings["worktrees"];
@@ -3701,6 +3715,12 @@ export interface InsertWorkflowStepMessage {
   step: WorkflowStep;
   /** What inserted the step; absent means a clipboard paste. */
   source?: InsertStepSource;
+  /**
+   * Condition presets the step refers to (a step preset's carried
+   * conditions). Applied in the same mutation as the step: a missing name is
+   * added, an identical one skipped, a different one refuses the insert.
+   */
+  conditions?: Record<string, ConditionPreset>;
   mutation?: WorkflowDefinitionMutation;
 }
 

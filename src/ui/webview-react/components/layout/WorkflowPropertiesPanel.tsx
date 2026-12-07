@@ -46,6 +46,7 @@ import {
   useSettingsStore,
   resolvedGlobalWorktree,
   type WorkflowProperties,
+  type EditableWorkflowProperties,
   type GlobalSettings,
 } from "../../store/settingsStore";
 import { useWorkflowStore } from "../../store/workflowStore";
@@ -1557,7 +1558,7 @@ const WorkflowPropertiesPanelInner: React.FC<{
       trustedExternalRoots: undefined,
       conditions,
       worktreePresets,
-    } satisfies Record<keyof WorkflowProperties, unknown>;
+    } satisfies Record<keyof EditableWorkflowProperties, unknown>;
     setSessionIdInput("");
     postWorkflowPropertiesUpdate(resetValues);
   }, [
