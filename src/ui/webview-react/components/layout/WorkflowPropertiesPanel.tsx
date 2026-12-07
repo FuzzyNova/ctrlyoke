@@ -122,13 +122,15 @@ import { ConditionSourceSelect } from "../shared/ConditionSourceSelect";
 import { PresetReferenceSummary } from "../shared/PresetReferenceSummary";
 import {
   CONDITION_SOURCE_KINDS,
-  buildPresetRows,
   conditionSourceOf,
-  togglePresetRow,
-  workflowConditionsFromRows,
   isConditionReference,
   type ConditionSource,
 } from "@utils/conditionPresetUi";
+import {
+  buildPresetRows,
+  togglePresetRow,
+  workflowPresetsFromRows,
+} from "@utils/presetRows";
 import { HooksEditor } from "../shared/HooksEditor";
 import { PermissionListEditor } from "../shared/PermissionListEditor";
 import {
@@ -159,6 +161,7 @@ import {
   PRIOR_CONTEXT_DETAILS,
   type PriorContextDetail,
   RESUME_SESSION_SELECTIONS,
+  SETTING_PATHS,
   SETTING_SCOPES,
   TRUSTED_ROOTS_MODES,
   DEFAULT_MAX_STEPS,
@@ -598,6 +601,7 @@ const WorkflowPropertiesPanelInner: React.FC<{
     finalStep: finalStep ?? undefined,
   });
   const presetRows = buildPresetRows(
+    BUILT_IN_CONDITION_PRESETS,
     workflowProperties.conditions,
     globalSettings.conditionPresets
   );
@@ -2552,7 +2556,7 @@ const WorkflowPropertiesPanelInner: React.FC<{
                       )}
                       onChange={(edited) =>
                         postWorkflowPropertiesUpdate({
-                          conditions: workflowConditionsFromRows(
+                          conditions: workflowPresetsFromRows(
                             workflowProperties.conditions,
                             presetRows,
                             edited
@@ -2587,6 +2591,13 @@ const WorkflowPropertiesPanelInner: React.FC<{
                         return (
                           <PresetRowControls
                             row={row}
+                            library={{
+                              settingsPath: SETTING_PATHS.CONDITION_PRESETS,
+                              perScope: (settings) =>
+                                settings.conditionPresetsByScope,
+                              scopeAriaLabel: (presetName) =>
+                                `Library scope for ${presetName}`,
+                            }}
                             onReset={() => {
                               const source = row.sourcePreset;
                               if (!source) return;
