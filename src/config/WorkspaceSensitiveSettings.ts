@@ -292,6 +292,13 @@ const SENSITIVE_WORKSPACE_SETTINGS: readonly SensitiveSettingDescriptor[] = [
       summarizeValue(isPlainObject(value) ? value.script : value),
   },
   {
+    // Presets can queue prompts, scripts, and sub-workflows by name.
+    path: SETTING_PATHS.STEP_PRESETS,
+    shape: SENSITIVE_SETTING_SHAPES.MAP,
+    isSensitive: isPresent,
+    summarize: summarizeValue,
+  },
+  {
     path: SETTING_PATHS.DEFAULTS_CONDITIONS,
     shape: SENSITIVE_SETTING_SHAPES.VALUE,
     isSensitive: (value) => Array.isArray(value) && value.length > 0,

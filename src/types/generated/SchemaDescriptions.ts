@@ -994,7 +994,7 @@ export const SCHEMA_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "sessionId": "Session ID for resuming CLI conversations. Can be: a string (exact CLI session ID to resume), a number (prompt reference: 1 = use session from first prompt), or the special value \"finalStep\" (resume the session established by the most recent final step execution — works on any prompt, not just the final step itself; on first pass when no final step session exists yet, a new session starts). When omitted and resumeSession=true, automatically resumes previous prompt's session. Working file runtime metadata stores the actual session ID used during execution. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
   "settings:$schema": "Schema URL used by JSON-aware editors for validation and completion.",
   "settings:schemaVersion": "Settings format version. Absent means format 1. ctrlyoke stamps this field when it writes settings; an older host reads newer settings best-effort but refuses to write them.",
-  "settings:stepPresets": "Library of step presets copied into the workflow when used, never substituted in place.",
+  "settings:stepPresets": "Library of step presets copied into the workflow when used, never substituted in place. Built-in names are reserved. Workspace presets require approval before use.",
   "settings:stepPresets.*": "A step preset is copied in when used and never substituted in place.",
   "settings:stepPresets.*.conditions": "Condition presets carried into the workflow when the step is copied.",
   "settings:stepPresets.*.conditions.*": "Author-defined condition preset available to MCP steps.",

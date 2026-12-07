@@ -808,6 +808,22 @@ suite("CtrlYokeConfigService workspace sensitive settings", () => {
     removeTempDir(tempDir);
   });
 
+  test("filters scoped step presets until approved", () => {
+    const user = { personal: { step: { prompt: "user" } } };
+    service.setUserBackend(makeBackend({ stepPresets: user }));
+    service.setWorkspaceBackend(
+      workspaceBackend({
+        stepPresets: { local: { step: { prompt: "workspace" } } },
+      })
+    );
+    assert.deepStrictEqual(service.getScoped("stepPresets", "user"), user);
+    assert.strictEqual(
+      service.getScoped("stepPresets", "workspace"),
+      undefined
+    );
+    assert.deepStrictEqual(service.getAll().stepPresets, user);
+  });
+
   test("withholds an undecided workspace shell and reports it", () => {
     service.setWorkspaceBackend(
       workspaceBackend({

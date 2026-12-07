@@ -173,6 +173,7 @@ export const CONFIG_KEYS = {
   DEFAULTS_RESUME_SESSION: "defaults.resumeSession",
   DEFAULTS_PRIOR_CONTEXT: "defaults.priorContext",
   CONDITION_PRESETS: SETTING_PATHS.CONDITION_PRESETS,
+  STEP_PRESETS: SETTING_PATHS.STEP_PRESETS,
   WORKTREE_PRESETS: SETTING_PATHS.WORKTREE_PRESETS,
   DEFAULTS_WORKTREE_PRESETS: SETTING_PATHS.DEFAULTS_WORKTREE_PRESETS,
   DEFAULTS_CONDITIONS: SETTING_PATHS.DEFAULTS_CONDITIONS,
@@ -579,6 +580,11 @@ export const ConfigurationUtils = {
   /** Get the named condition preset library. */
   getConditionPresets() {
     return configService.get(CONFIG_KEYS.CONDITION_PRESETS);
+  },
+
+  /** Get the named step preset library. */
+  getStepPresets() {
+    return configService.get(CONFIG_KEYS.STEP_PRESETS) ?? {};
   },
 
   getWorktreePresets() {

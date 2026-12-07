@@ -281,7 +281,12 @@ function webviewSourceFiles(directory: string): string[] {
 
 function webviewSource(): string {
   return webviewSourceFiles(WEBVIEW_SOURCE_ROOT)
-    .filter((filePath) => path.basename(filePath) !== "settingsCatalog.ts")
+    .filter(
+      (filePath) =>
+        !["settingsCatalog.ts", "settingsStore.ts"].includes(
+          path.basename(filePath)
+        )
+    )
     .map((filePath) => readFileSync(filePath, "utf8"))
     .join("\n");
 }

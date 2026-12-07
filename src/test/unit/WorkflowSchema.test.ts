@@ -1,4 +1,7 @@
-import { BUILT_IN_STEP_PRESETS } from "../../types/BuiltInStepPresets";
+import {
+  BUILT_IN_STEP_PRESETS,
+  getReservedStepPresetNames,
+} from "../../types/BuiltInStepPresets";
 import { getReservedConditionPresetNames } from "../../types/BuiltInConditionPresets";
 import * as assert from "assert";
 import * as fs from "fs";
@@ -105,6 +108,13 @@ suite("Workflow template schema", () => {
       true,
       JSON.stringify(settings.errors)
     );
+    assert.deepStrictEqual(
+      settingsSchema.properties.stepPresets.propertyNames.not.enum,
+      getReservedStepPresetNames()
+    );
+    for (const name of getReservedStepPresetNames()) {
+      assert.strictEqual(settings({ stepPresets: { [name]: preset } }), false);
+    }
     assert.strictEqual(
       settings({ stepPresets: { merge: { description: "missing step" } } }),
       false

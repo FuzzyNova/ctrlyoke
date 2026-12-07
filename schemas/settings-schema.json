@@ -1315,9 +1315,10 @@
     },
     "stepPresets": {
       "type": "object",
-      "description": "Library of step presets copied into the workflow when used, never substituted in place.",
+      "description": "Library of step presets copied into the workflow when used, never substituted in place. Built-in names are reserved. Workspace presets require approval before use.",
       "propertyNames": {
-        "pattern": "^[A-Za-z][A-Za-z0-9_-]*$"
+        "pattern": "^[A-Za-z][A-Za-z0-9_-]*$",
+        "not": { "enum": ["fix-tests", "lint-and-commit", "merge-branch"] }
       },
       "additionalProperties": {
         "$ref": "../v2/workflow.json#/$defs/stepPreset"

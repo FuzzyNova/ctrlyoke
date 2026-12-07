@@ -53,6 +53,7 @@ import type {
 } from "@root/types/WebviewMessageTypes";
 import type {
   ConditionPreset,
+  StepPreset,
   ConditionPresetReference,
   EndCondition,
   ErrorBehavior,
@@ -183,6 +184,7 @@ export interface GlobalSettings {
   worktreePresets: WorktreePresets;
   defaultWorktreePresets: string[];
   conditionPresets: Record<string, ConditionPreset>;
+  stepPresets: Record<string, StepPreset>;
   defaultConditions: string[];
   defaultEndCondition: EndCondition | null;
   defaultPreCondition: PreCondition | null;
@@ -563,6 +565,7 @@ const initialGlobalSettings: GlobalSettings = {
   worktreePresets: {},
   defaultWorktreePresets: [],
   conditionPresets: {},
+  stepPresets: {},
   defaultConditions: [],
   defaultEndCondition: null,
   defaultEndConditionSetting: null,

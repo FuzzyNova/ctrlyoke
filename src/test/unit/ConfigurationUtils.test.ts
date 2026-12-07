@@ -62,6 +62,15 @@ suite("ConfigurationUtils — allowed external file roots", () => {
     configService.setWorkspaceBackend(makeBackend({}));
   });
 
+  test("reads step preset settings with an empty default", () => {
+    configService.setUserBackend(makeBackend({}));
+    configService.setWorkspaceBackend(makeBackend({}));
+    assert.deepStrictEqual(ConfigurationUtils.getStepPresets(), {});
+    const presets = { custom: { step: { prompt: "test" } } };
+    configService.setUserBackend(makeBackend({ stepPresets: presets }));
+    assert.deepStrictEqual(ConfigurationUtils.getStepPresets(), presets);
+  });
+
   test("getTrustedExternalRootsByScope splits user vs workspace roots", () => {
     configService.setUserBackend(
       makeBackend({

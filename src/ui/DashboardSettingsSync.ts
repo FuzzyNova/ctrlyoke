@@ -1034,6 +1034,7 @@ export class DashboardSettingsSync {
       worktreePresets: ConfigurationUtils.getWorktreePresets(),
       defaultWorktreePresets: ConfigurationUtils.getDefaultWorktreePresets(),
       conditionPresets: ConfigurationUtils.getConditionPresets(),
+      stepPresets: ConfigurationUtils.getStepPresets(),
       defaultConditions: ConfigurationUtils.getDefaultConditions(),
       defaultEndCondition: ConfigurationUtils.getDefaultEndCondition() ?? null,
       defaultPreCondition: ConfigurationUtils.getDefaultPreCondition() ?? null,
@@ -1198,6 +1199,11 @@ export class DashboardSettingsSync {
             workspace:
               configService.getScoped("defaults", "workspace")
                 ?.worktreePresets ?? [],
+          },
+          stepPresetsByScope: {
+            user: configService.getScoped("stepPresets", "user") ?? {},
+            workspace:
+              configService.getScoped("stepPresets", "workspace") ?? {},
           },
           conditionPresetsByScope: {
             user: configService.getScoped("conditionPresets", "user") ?? {},

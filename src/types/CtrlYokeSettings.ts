@@ -519,6 +519,7 @@ export type PartialCtrlYokeSettings = DeepPartial<CtrlYokeGlobalSettings>;
 export const CTRLYOKE_SETTINGS_DEFAULTS: CtrlYokeGlobalSettings = {
   schemaVersion: 1,
   conditionPresets: {},
+  stepPresets: {},
   worktreePresets: {},
   general: {
     defaultFormat: "yaml",
