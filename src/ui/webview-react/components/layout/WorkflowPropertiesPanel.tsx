@@ -473,8 +473,6 @@ const WorkflowPropertiesPanelInner: React.FC<{
         : effectiveWorktree === WORKTREE_MODE_SELECTIONS.INHERIT
           ? WORKTREE_MODE_SELECTIONS.INHERIT
           : effectiveWorktree.mode;
-  // The settings default's preset, named on the root's Inherit entry. An
-  // inline projection's Inherit is the parent's checkout, never a default.
   // A settings default that names a preset, resolved for comparing and seeding.
   const resolvedDefaultWorktree = resolvedGlobalWorktree(globalSettings);
   // A preset reference can become the settings default only when settings know
@@ -487,6 +485,8 @@ const WorkflowPropertiesPanelInner: React.FC<{
       worktreePresetCatalog,
       globalSettings.worktreePresets
     );
+  // The settings default's preset, named on the root's Inherit entry. An
+  // inline projection's Inherit is the parent's checkout, never a default.
   const worktreeInheritLabel =
     !isInlineProjection && isWorktreePresetReference(globalSettings.worktree)
       ? `Inherit (${globalSettings.worktree.use})`
@@ -2189,31 +2189,27 @@ const WorkflowPropertiesPanelInner: React.FC<{
                         )
                       </span>
                     </button>
-                    {!isSingleStepInline && (
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        className="shrink-0 gap-1"
-                        title={
-                          isNarrow
-                            ? "Open library"
-                            : "Open the worktree preset library in Settings"
-                        }
-                        aria-label="Open library"
-                        onClick={() =>
-                          useUiStore
-                            .getState()
-                            .revealGlobalSetting(
-                              SETTINGS_CATALOG[
-                                "landmark:harness.worktreePresets"
-                              ]
-                            )
-                        }
-                      >
-                        <Icon name="library" className="text-xxs" />
-                        {!isNarrow && "Open library"}
-                      </Button>
-                    )}
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      className="shrink-0 gap-1"
+                      title={
+                        isNarrow
+                          ? "Open library"
+                          : "Open the worktree preset library in Settings"
+                      }
+                      aria-label="Open library"
+                      onClick={() =>
+                        useUiStore
+                          .getState()
+                          .revealGlobalSetting(
+                            SETTINGS_CATALOG["landmark:harness.worktreePresets"]
+                          )
+                      }
+                    >
+                      <Icon name="library" className="text-xxs" />
+                      {!isNarrow && "Open library"}
+                    </Button>
                   </div>
                   <AnimatedSection visible={worktreePresetsExpanded}>
                     <div className="space-y-2">
