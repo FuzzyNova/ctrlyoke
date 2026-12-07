@@ -448,11 +448,6 @@ export type OutputScrollTarget =
       rowKey: string;
       viewportOffsetPx: number;
     }
-  | {
-      kind: typeof OUTPUT_SCROLL_TARGET_KINDS.LATEST_ACTIVITY;
-      rowKey: string;
-      viewportOffsetPx: number;
-    }
   | { kind: typeof OUTPUT_SCROLL_TARGET_KINDS.BOTTOM };
 
 export interface HiddenOutputTargetsEntry {

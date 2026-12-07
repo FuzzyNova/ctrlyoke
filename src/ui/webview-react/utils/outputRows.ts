@@ -659,7 +659,6 @@ export interface BuildOutputRowsResult {
   lastCliIndexPerStep: Map<string, number>;
   firstRowIndexByTarget: Map<string, number>;
   anchorRowIndexByTarget: Map<string, number>;
-  latestActivityRowKey?: string;
 }
 
 /** A step's trimmed authored name, or `fallback` when it has none. */
@@ -3622,13 +3621,5 @@ export function buildOutputRows(
     lastCliIndexPerStep,
     firstRowIndexByTarget,
     anchorRowIndexByTarget,
-    latestActivityRowKey: (() => {
-      const latestActivity = [...allMessages]
-        .reverse()
-        .find((message) => message.isActivity && message.activityKey);
-      if (!latestActivity?.activityKey) return undefined;
-      return rows.find((row) => row.activityKey === latestActivity.activityKey)
-        ?.key;
-    })(),
   };
 }
