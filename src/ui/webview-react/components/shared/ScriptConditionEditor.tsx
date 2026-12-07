@@ -1,3 +1,4 @@
+import { EDITOR_PLACEHOLDER_TEXT } from "@root/types/DashboardConstants";
 import type { ConditionPresetReference } from "@root/types/CtrlYokeTypes";
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { DrawerRow } from "./DrawerRow";
@@ -545,7 +546,11 @@ const CustomScriptConditionEditor: React.FC<
           onBlur={() => update({ script: scriptInput })}
           multiline
           fontSize={EDITOR_FONT_SIZE}
-          placeholder="npm test"
+          placeholder={
+            variant === "scriptStep"
+              ? EDITOR_PLACEHOLDER_TEXT.EMPTY_SCRIPT
+              : "npm test"
+          }
           disabled={disabled}
           className="w-full bg-input-bg text-input-fg border border-input-border rounded-sm focus:outline-hidden focus:border-focus-border disabled:opacity-50"
         />

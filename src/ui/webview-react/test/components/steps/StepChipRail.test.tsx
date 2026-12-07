@@ -373,3 +373,21 @@ describe("StepChipRail", () => {
     ).not.toBeInTheDocument();
   });
 });
+
+describe("empty step chips", () => {
+  beforeEach(resetStores);
+  it("identifies empty steps in their tooltips", () => {
+    useWorkflowStore.getState().loadWorkflow({
+      fileName: "test.prompt.md",
+      steps: [{ prompt: "" }, { type: "script", script: "" }],
+      executionState: EXECUTION_STATES.IDLE,
+    });
+    render(<StepChipRail onExpand={vi.fn()} />);
+    expect(
+      document.querySelector('[data-workflow-chip-index="0"]')
+    ).toHaveAttribute("title", expect.stringContaining("Empty prompt"));
+    expect(
+      document.querySelector('[data-workflow-chip-index="1"]')
+    ).toHaveAttribute("title", expect.stringContaining("Empty script"));
+  });
+});

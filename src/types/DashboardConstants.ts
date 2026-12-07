@@ -4745,7 +4745,14 @@ export const PROMPT_EDITOR_INSERT_MODES = {
 // ============================================================================
 // EDITOR PLACEHOLDER TEXT - Shared placeholder strings for CodeMirrorEditor
 // ============================================================================
+export const EMPTY_STEP_LABELS = {
+  PROMPT: "Empty prompt",
+  SCRIPT: "Empty script",
+} as const;
+
 export const EDITOR_PLACEHOLDER_TEXT = {
+  EMPTY_PROMPT: "Write a prompt…",
+  EMPTY_SCRIPT: "Enter a command…",
   /** Base hint shown in all prompt editors */
   DEFAULT:
     "Use @ for files/folders, # for selections/symbols, ~ for git changes, $ for prior context, / for skills and mcps",

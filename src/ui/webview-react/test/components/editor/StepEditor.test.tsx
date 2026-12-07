@@ -2443,3 +2443,24 @@ describe("StepEditor — composer in a joined child's run-mode frame", () => {
     expect(screen.getByRole("button", { name: "Queue" })).toBeEnabled();
   });
 });
+
+describe("empty selected step placeholders", () => {
+  it.each([
+    [{ prompt: "" }, "Write a prompt…"],
+    [{ type: "script", script: "" }, "Enter a command…"],
+  ])(
+    "shows a placeholder without writing it to the step",
+    async (step, placeholder) => {
+      useWorkflowStore.getState().setPrompts([step] as never);
+      useEditorStore.getState().selectPrompt(0, step as never);
+      const { container } = render(<StepEditor />);
+      await waitFor(() =>
+        expect(
+          container.textContent?.includes(placeholder) ||
+            container.querySelector(`[placeholder="${placeholder}"]`)
+        ).toBeTruthy()
+      );
+      expect(useWorkflowStore.getState().steps[0]).toEqual(step);
+    }
+  );
+});

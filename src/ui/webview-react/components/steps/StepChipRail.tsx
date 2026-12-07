@@ -1,3 +1,4 @@
+import { getEmptyStepLabel } from "@utils/stepLabels";
 import { useShallow } from "zustand/react/shallow";
 /**
  * StepChipRail — compact chip list for collapsed/narrow prompt navigation.
@@ -519,7 +520,7 @@ export const StepChipRail: React.FC<StepChipRailProps> = ({
       runtimeContextWindow: runtimeMeta,
     });
     return buildStepHoverTooltip({
-      primaryAction: `${getStepKindLabel(step.type)} ${index + 1} — click to edit, right-click for options`,
+      primaryAction: `${getEmptyStepLabel(step) ?? getStepKindLabel(step.type)} ${index + 1} — click to edit, right-click for options`,
       contextWindow: ctx,
       harness: getChipHarnessId(step, status),
       attemptTokens: resolveDisplayedAttemptTokens(latestOutput),
