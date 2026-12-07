@@ -644,29 +644,56 @@ Ships on its own and fixes the discoverability problem.
     `INLINE_PROJECTION_UI_TEXT` and `emptyInlineWorkflowWarnings`) and a stray
     CHANGELOG blank line.
 
+- 2026-12-07, round 2 (reviewed in pass 3). Stage 0 is complete; stage 1 is
+  half done.
+  - 0e43e3f74: empty steps, validation half. `isEmptyStep`, `emptyStepField`
+    and `isUnfinishedStep` (`src/types/CtrlYokeTypes.ts`, webview-safe). One
+    warning path (`PromptFileParser.emptyStepWarnings`, the only source of
+    `EMPTY_STEP`), covering the queue, parallel members, `finalStep` and
+    multi-step inline definitions. Disabled empty steps allowed everywhere.
+    Save may empty a step (`assertStepHasRequiredContent` `allowEmptyText`);
+    `assertEditKeepsStepText` keeps MCP `edit_step` and `ctrlyoke step edit`
+    strict, and `append_step` rejects an empty prompt.
+  - 007b55115: empty steps, runtime half. `unfinishedStepsRefusal` in
+    `WorkflowStartupPipeline.execute` (start, continue, re-run) and
+    `WorkflowInstance.resume` (stays paused). A run file loads its empty
+    steps (`allowEmptySteps`) so the refusal can be state-aware. Dry run
+    reports `unfinishedSteps` (dashboard banner, CLI section, additive
+    `--json`). Mid-run, `EmptyStepError` takes the `ScriptStepReferenceError`
+    route, before any harness or shell call.
+  - 55ceed6e7: empty-step display. _Empty prompt_ / _Empty script_
+    (`EMPTY_STEP_LABELS`, `getEmptyStepLabel`), warning border (dropped for a
+    disabled step), editor placeholders, chip tooltip, output step names.
+  - 89893835b: stage 1 part 1. `$defs/stepPreset`, root and inline
+    `stepPresets`, `_templateMeta.stepPresets`, settings `stepPresets`,
+    `StepPreset` type, `VarSubstitutionPolicy` entry, `BuiltInStepPresets.ts`
+    (`fix-tests`, `lint-and-commit`, `merge-branch`), template copy through the
+    shared `effectiveTemplatePresets`, round-trip through the sanitizer and
+    `copyWorkflowLevelProperties` (which now also keeps `_templateMeta`).
+    Parity: `stepPresets` is in `NOT_AUTHORABLE` and the settings
+    `PENDING_UI_PARITY`, both until stage 5.
+  - Review fix (pass 3): the empty-step display change had replaced the final
+    step editor's loop-back placeholder (`EDITOR_PLACEHOLDER_TEXT.FINAL_PROMPT`)
+    with "Write a prompt…". Restored, with a test.
+
 ### Next
 
-- **Round 2 (queued, finishes stage 0, starts stage 1):**
-  1. Empty steps, validation half: one shared, webview-safe `isEmptyStep`
-     predicate; disabled empty steps allowed everywhere; an empty `finalStep`
-     prompt; empty steps inside multi-step inline definitions; one warning
-     path instead of two; `RunContinuationService` lets Save empty a step;
-     `append_step`/`edit_step` keep rejecting empty prompts.
-  2. Empty steps, runtime half: run start and resume refused, naming the
-     steps; the dry-run report (dashboard and CLI); the mid-run internal error
-     under `errorBehavior`, never reaching a harness or shell.
-  3. Empty-step display (stage 0 item 3): row label, warning border, editor
-     placeholders, chip rail and tooltips.
-  4. Stage 1, part 1: the schema edits, `schema:update`,
-     `BuiltInStepPresets.ts` and `_templateMeta.stepPresets`.
-- **Round 3 (rest of stage 1):** `StepPresetMaterializer`; settings plumbing,
-  reserved names and sensitivity.
-- **Round 4 (stage 2):** preset submenus, params form, insertion with the
-  conditions patch in one undoable mutation.
+- **Round 3 (queued, rest of stage 1):**
+  1. Template placeholders inside `stepPresets` (see Decisions, pass 3):
+     preset params are left for insertion, not treated as template variables.
+  2. Settings plumbing: `CtrlYokeSettings`/`ConfigurationUtils`/`SETTING_PATHS`,
+     per-scope payloads in the webview settings store, the reserved-name
+     validation error, and `SENSITIVE_WORKSPACE_SETTINGS`.
+  3. `StepPresetMaterializer` (pure, webview-safe): lookup order, params
+     (prompt text versus script `env`), condition carry-in through
+     `decidePresetCarry`, stripping.
+- **Round 4 (stage 2):** dashboard payload of the effective presets, preset
+  submenus, params form, insertion with the conditions patch in one undoable
+  mutation.
 - **Round 5 (stages 3 and 4):** Save as preset dialog; MCP `preset` item and
   `metadata.stepPresets`.
 - **Round 6 (stage 5):** settings page, `PRESET` editor target, properties
-  panel section, parity guard, docs.
+  panel section, parity guards, docs.
 
 ### Decisions
 
@@ -689,6 +716,24 @@ Ships on its own and fixes the discoverability problem.
 - **The status row is `StepCounter` itself** (pass 2), rendered as its own row
   under the header and rendering nothing for an empty queue, not a new
   component wrapping it.
+- **A dry run with an unfinished step exits 1** (pass 3), as it does for an
+  error diagnostic: a real run would refuse to start. A dry run of an
+  authored file with an empty step still fails at parse, like any authored
+  load.
+- **The final step editor keeps its loop-back hint** as its placeholder (pass
+  3); "Write a prompt…" is for queue steps.
+- **Single-step inline shorthands skip empty-step validation** (pass 3), as
+  they already skip content validation. An empty one is caught at run time by
+  `EmptyStepError` inside the child. Revisit if that proves confusing.
+- **Template placeholders versus preset params** (pass 3). Both use `{name}`.
+  Inside a `stepPresets` entry (at the template root or in an inline
+  definition), a placeholder that names one of that preset's declared
+  `params` belongs to the preset: template instantiation neither lists it as
+  a template variable nor substitutes it. Any other `{word}` in a preset is an
+  ordinary template variable, so a template can still fill a preset's text
+  (for example a test command) when it is instantiated. Round 2 shipped
+  without this, so `merge-branch`-style presets authored in a template lost
+  their `{branch}`.
 - **Process note** (pass 2): round 1's Codex engine step quit at 9% context
   without changing anything. Large cross-cutting engine steps now go to Claude
   Code, and every prompt says to finish the work rather than stop early.
