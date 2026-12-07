@@ -27,7 +27,7 @@ export interface StepPresetsEditorProps {
    * button only when this is given and the row is editable.
    */
   onEditStep?: (name: string) => void;
-  /** Rows that offer Delete (and Duplicate on every row); see `PresetCatalogEditor`. */
+  /** Rows that offer Delete; see `PresetCatalogEditor`. */
   deletableNames?: readonly string[];
   /** Names a preset may not take; default the built-ins (the library reserves them). */
   reservedNames?: readonly string[];

@@ -22,11 +22,10 @@ export interface PresetCatalogEditorProps<T> {
   useCounts?: Readonly<Record<string, number>>;
   readOnly?: boolean | readonly string[];
   /**
-   * The rows that offer Delete. When given, every row offers Duplicate and
-   * only these also offer Delete; the properties panel passes its
-   * workflow-only rows, since a built-in or library row is removed with its
-   * include checkbox. Omitted, editable rows offer Delete and read-only rows
-   * Duplicate.
+   * The rows that offer Delete (every row offers Duplicate). The properties
+   * panel passes its workflow-only rows, since a built-in or library row is
+   * removed with its include checkbox. Omitted, every editable row offers
+   * Delete.
    */
   deletableNames?: readonly string[];
   renderLeading?: (name: string, preset: T) => ReactNode;
@@ -199,7 +198,6 @@ export function PresetCatalogEditor<T>({
     const canDelete = deletableNames
       ? deletableNames.includes(name)
       : !rowReadOnly && editable;
-    const canDuplicate = deletableNames !== undefined || rowReadOnly;
     return (
       <div
         key={name}
@@ -238,17 +236,15 @@ export function PresetCatalogEditor<T>({
               {name}
             </span>
           </button>
-          {canDuplicate && (
-            <Button
-              size="sm"
-              variant="secondary"
-              aria-label={`Duplicate preset ${name}`}
-              title="Duplicate preset"
-              onClick={() => duplicate(name)}
-            >
-              <Icon name="copy" />
-            </Button>
-          )}
+          <Button
+            size="sm"
+            variant="secondary"
+            aria-label={`Duplicate preset ${name}`}
+            title="Duplicate preset"
+            onClick={() => duplicate(name)}
+          >
+            <Icon name="copy" />
+          </Button>
           {canDelete && (
             <Button
               size="sm"

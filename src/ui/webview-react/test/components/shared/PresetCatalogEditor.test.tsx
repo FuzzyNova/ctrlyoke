@@ -42,3 +42,29 @@ it("edits a generic catalog and protects used and read-only rows", () => {
     lockedCopy: { number: 2 },
   });
 });
+
+it("offers Duplicate beside Delete on an editable row", () => {
+  const onChange = vi.fn();
+  render(
+    <PresetCatalogEditor
+      value={{ mine: { number: 1 } }}
+      onChange={onChange}
+      createPreset={() => ({ number: 0 })}
+      renameLockedTitle={(uses) => `${uses} references`}
+      idPrefix="generic"
+      emptyText="Empty"
+      emptyEditorText="Select a preset"
+      renderEditor={(_name, preset) => <span>{preset.number}</span>}
+    />
+  );
+  expect(
+    screen.getByRole("button", { name: "Delete preset mine" })
+  ).toBeTruthy();
+  fireEvent.click(
+    screen.getByRole("button", { name: "Duplicate preset mine" })
+  );
+  expect(onChange).toHaveBeenLastCalledWith({
+    mine: { number: 1 },
+    mineCopy: { number: 1 },
+  });
+});
