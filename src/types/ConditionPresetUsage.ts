@@ -8,6 +8,7 @@
  * descends into an inline workflow definition: those resolve against their own
  * `conditions`, never the enclosing file's.
  */
+import { isWorktreePresetReference } from "./WorktreePresetResolver";
 import { STEP_TYPES } from "./DashboardConstants";
 import type { PromptFile } from "./CtrlYokeTypes";
 
@@ -23,6 +24,7 @@ export interface PresetUsageStep {
   readonly preCondition?: unknown;
   /** A script step reference's preset name. */
   readonly use?: unknown;
+  readonly workflow?: unknown;
 }
 
 /** An authored `parallel:` container, or a flat step. */
@@ -82,13 +84,51 @@ export function countPresetReferences(
     const name = referenceName(field);
     if (name !== undefined) add(name);
   }
+  visitUsageSteps(workflow, (step) => countStep(step, add));
+  return { ...counts };
+}
+
+/** Visit only the immediate queue; inline definitions introduce a new scope. */
+function visitUsageSteps(
+  workflow: Pick<PresetUsageSource, "steps" | "finalStep">,
+  visit: (step: PresetUsageStep) => void
+): void {
   for (const item of workflow.steps ?? []) {
     if ("parallel" in item) {
-      for (const member of item.parallel) countStep(member, add);
+      for (const member of item.parallel) visit(member);
     } else {
-      countStep(item, add);
+      visit(item);
     }
   }
-  if (workflow.finalStep) countStep(workflow.finalStep, add);
+  if (workflow.finalStep) visit(workflow.finalStep);
+}
+
+/** Count the root and immediate inline child worktree references in this catalog. */
+export function countWorktreePresetReferences(
+  workflow:
+    | (Pick<PresetUsageSource, "steps" | "finalStep"> & {
+        readonly worktree?: unknown;
+      })
+    | undefined
+): Record<string, number> {
+  if (!workflow) return {};
+  const counts: Record<string, number> = Object.create(null) as Record<
+    string,
+    number
+  >;
+  const add = (value: unknown) => {
+    if (isWorktreePresetReference(value))
+      counts[value.use] = (counts[value.use] ?? 0) + 1;
+  };
+  add(workflow.worktree);
+  visitUsageSteps(workflow, (step) => {
+    if (
+      step.type === STEP_TYPES.WORKFLOW &&
+      typeof step.workflow === "object" &&
+      step.workflow !== null
+    ) {
+      add((step.workflow as { worktree?: unknown }).worktree);
+    }
+  });
   return { ...counts };
 }
