@@ -253,8 +253,9 @@ features:
      file, inlines a copy through `InlineCopyService` (`LINEAGE`). The editor's
      existing **Inline a copy** converts a file reference later.
    - Disabled states and reasons match Paste Step: externally managed,
-     read-only lineage, cancelling, history view. In an inline projection the
-     step goes into the inline definition, as paste does.
+     read-only lineage, cancelling (see Progress, Decisions, on the history
+     view). In an inline projection the step goes into the inline definition,
+     as paste does.
 
    **The same menu model is used in three places**, built once by
    `buildAddStepMenuItems({ afterIndex })`:
@@ -621,27 +622,50 @@ Ships on its own and fixes the discoverability problem.
 - 2026-12-06, pass 1: verified "Today's state" against the code and corrected
   it (empty inline workflows load only in working files; the worktree plan's
   shared catalog pieces have landed; dashboard inserts go through
-  `insertWorkflowStepAfterIndex`). No implementation yet.
+  `insertWorkflowStepAfterIndex`).
+- 2026-12-07, round 1 (reviewed in pass 2). The engine step and the
+  empty-step display step committed nothing (the first gave up, the second
+  stopped because the first's work was missing), so stage 0 items 1 and 3 are
+  only partly done:
+  - 3b8ada1be: the Add step menu (stage 0 item 2). `buildAddStepMenuItems` and
+    `buildAddStepSubmenu` (`utils/addStepMenu.ts`), the header **Add**
+    button, **Add step ›** in the blank-area menu, **Insert step after ›** in
+    the step menu, `useAddStep` (insert, wait for the echo, select by the new
+    step id, focus synchronously in the tap and again after selection),
+    availability shared with Paste Step (`utils/stepInsertAvailability.ts`),
+    and `INSERT_WORKFLOW_STEP.source` (`INSERT_STEP_SOURCES`) so the inline
+    undo label is no longer "Clipboard paste". It also did the **loader half**
+    of decision 7: an `EMPTY_STEP` warning for an empty top-level prompt or
+    script step in a working file (`PromptFileParser.emptyStepWarnings` and
+    `rejectEmptyStep`), still an error in authored files and launch parses.
+  - 81746d0ab: the status sub-row (decision 11, `StepCounter` refactored in
+    place) and the new empty state (decision 13).
+  - Review fixes (pass 2): two doc comments the round displaced (above
+    `INLINE_PROJECTION_UI_TEXT` and `emptyInlineWorkflowWarnings`) and a stray
+    CHANGELOG blank line.
 
 ### Next
 
-- **Round 1 (queued, stage 0):**
-  1. Empty steps in the engine (decision 7, stage 0 item 1).
-  2. Empty-step display: row label, warning border, editor placeholders
-     (stage 0 item 3).
-  3. `buildAddStepMenuItems` with the three New … step rows, wired into the
-     header button, the blank-area menu and **Insert step after ›**; insert,
-     select and focus (stage 0 item 2).
-  4. Status sub-row (decision 11) and the new empty state (decision 13)
-     (stage 0 items 4–5), plus the stage 0 docs and CHANGELOG pass.
-- **Round 2 (stage 1):** schema edits and `schema:update`; built-ins and
-  `_templateMeta.stepPresets`; `StepPresetMaterializer`; settings plumbing
-  and sensitivity.
-- **Round 3 (stage 2):** preset submenus, params form, insertion with the
+- **Round 2 (queued, finishes stage 0, starts stage 1):**
+  1. Empty steps, validation half: one shared, webview-safe `isEmptyStep`
+     predicate; disabled empty steps allowed everywhere; an empty `finalStep`
+     prompt; empty steps inside multi-step inline definitions; one warning
+     path instead of two; `RunContinuationService` lets Save empty a step;
+     `append_step`/`edit_step` keep rejecting empty prompts.
+  2. Empty steps, runtime half: run start and resume refused, naming the
+     steps; the dry-run report (dashboard and CLI); the mid-run internal error
+     under `errorBehavior`, never reaching a harness or shell.
+  3. Empty-step display (stage 0 item 3): row label, warning border, editor
+     placeholders, chip rail and tooltips.
+  4. Stage 1, part 1: the schema edits, `schema:update`,
+     `BuiltInStepPresets.ts` and `_templateMeta.stepPresets`.
+- **Round 3 (rest of stage 1):** `StepPresetMaterializer`; settings plumbing,
+  reserved names and sensitivity.
+- **Round 4 (stage 2):** preset submenus, params form, insertion with the
   conditions patch in one undoable mutation.
-- **Round 4 (stage 3 + stage 4):** Save as preset dialog; MCP `preset` item and
+- **Round 5 (stages 3 and 4):** Save as preset dialog; MCP `preset` item and
   `metadata.stepPresets`.
-- **Round 5 (stage 5):** settings page, `PRESET` editor target, properties
+- **Round 6 (stage 5):** settings page, `PRESET` editor target, properties
   panel section, parity guard, docs.
 
 ### Decisions
@@ -658,3 +682,13 @@ Ships on its own and fixes the discoverability problem.
 - **"Manage presets…"** stays hidden until stage 5 (the page doesn't exist
   before then); the spec's stage 0 text said "stage 4", which was a typo for
   the settings page stage.
+- **No separate "history view" disabled reason** (pass 2). Decision 5 listed
+  one, but Paste Step has none and the Add step menu shares Paste Step's
+  availability exactly. Revisit only if a history view turns out to accept an
+  insert.
+- **The status row is `StepCounter` itself** (pass 2), rendered as its own row
+  under the header and rendering nothing for an empty queue, not a new
+  component wrapping it.
+- **Process note** (pass 2): round 1's Codex engine step quit at 9% context
+  without changing anything. Large cross-cutting engine steps now go to Claude
+  Code, and every prompt says to finish the work rather than stop early.
