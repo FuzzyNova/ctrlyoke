@@ -1,27 +1,19 @@
 import { useCallback, useState } from "react";
-import { useEditorStore } from "@store/editorStore";
 import { useSettingsStore } from "@store/settingsStore";
-import { FINAL_STEP_PHASES } from "../types/messages";
 import {
   DEFAULT_ERROR_BEHAVIOR_RETRIES,
   INSERT_STEP_SOURCES,
   STEP_TYPES,
   USER_FEEDBACK_SEVERITY,
 } from "@root/types/DashboardConstants";
-import type { WorkflowStep as StoreWorkflowStep } from "@store/workflowStore";
 import {
   materializeStepPreset,
   type StepPresetEntry,
 } from "@root/types/StepPresetMaterializer";
 import { notifyUser } from "@utils/notifyUser";
 import { StepPresetParamsModal } from "../components/workflow/StepPresetParamsModal";
+import { selectInsertedStep } from "@utils/insertStepAndWait";
 import { useInsertStep } from "./useInsertStep";
-
-/** Selects the inserted step without focusing it. */
-const selectInserted = (index: number, steps: readonly StoreWorkflowStep[]) =>
-  useEditorStore
-    .getState()
-    .selectPrompt({ kind: FINAL_STEP_PHASES.QUEUE, index }, steps[index]);
 
 interface PendingPreset {
   entry: StepPresetEntry;
@@ -65,7 +57,7 @@ export function useAddStepPreset() {
           step,
           source: INSERT_STEP_SOURCES.PRESET,
           conditions: conditionsPatch,
-          onInserted: selectInserted,
+          onInserted: selectInsertedStep,
         });
       } catch (error) {
         notifyUser(
@@ -95,7 +87,7 @@ export function useAddStepPreset() {
         afterIndex,
         step: { type: STEP_TYPES.SCRIPT, use: name },
         source: INSERT_STEP_SOURCES.PRESET,
-        onInserted: selectInserted,
+        onInserted: selectInsertedStep,
       });
     },
     [insertStep]

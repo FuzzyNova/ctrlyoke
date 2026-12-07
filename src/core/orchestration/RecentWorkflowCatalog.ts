@@ -1,5 +1,6 @@
 import { requireLineageViewAddress } from "../../utils/WorkflowViewAddress";
 import * as path from "path";
+import * as fs from "fs/promises";
 import {
   ACTIVE_EXECUTION_STATES,
   EXECUTION_STATES,
@@ -71,6 +72,24 @@ interface ScanContext {
   workspaceRoot: string;
   historyManager: OutputHistoryManager;
   activeWorkingFilePaths: ReadonlySet<string>;
+}
+
+/**
+ * A favorite's source file as an absolute path, only while it still exists.
+ * One `stat` per favorite (never per lineage), so the Add step menu can offer
+ * a file reference and treat a favorite whose file is gone as draft-only.
+ */
+async function favoriteSourceFile(
+  workspaceRoot: string,
+  originalFile: string | undefined
+): Promise<{ originalFile?: string }> {
+  if (!originalFile) return {};
+  const absolute = path.resolve(workspaceRoot, originalFile);
+  try {
+    return (await fs.stat(absolute)).isFile() ? { originalFile: absolute } : {};
+  } catch {
+    return {};
+  }
 }
 
 function isActiveRecentState(state: string): boolean {
@@ -352,6 +371,9 @@ export class RecentWorkflowCatalog {
         startedAt: workingFile.startedAt || 0,
         lastModifiedAt: lastModified,
         isFavorite: descriptor.isFavorite,
+        ...(descriptor.isFavorite
+          ? await favoriteSourceFile(workspaceRoot, descriptor.originalFile)
+          : {}),
         schedule: descriptor.schedule,
         scheduleNextRunAt: descriptor.scheduleNextRunAt,
         scheduleLastMissedAt: descriptor.scheduleLastMissedAt,

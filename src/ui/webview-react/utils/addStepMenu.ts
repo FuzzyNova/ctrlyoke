@@ -47,6 +47,14 @@ export function buildEmptyStep(kind: NewStepKind): WorkflowStep {
   }
 }
 
+/** A favorite workflow the Add step menu offers as a sub-workflow step. */
+export interface FavoriteWorkflowOption {
+  workflowKey: string;
+  name: string;
+  /** Absolute source file; absent for a draft-only favorite (inlined on use). */
+  originalFile?: string;
+}
+
 /** What the preset submenus are built from, and what choosing a row does. */
 export interface AddStepPresetMenu {
   /** The effective presets, in lookup order. */
@@ -56,6 +64,12 @@ export interface AddStepPresetMenu {
   onAddPreset: (entry: StepPresetEntry, afterIndex: number) => void;
   /** Inserts `{ type: script, use: name }`. */
   onAddConditionScript: (name: string, afterIndex: number) => void;
+  /** Favorite lineages other than the insert target, in list order. */
+  favorites?: readonly FavoriteWorkflowOption[];
+  onAddFavorite?: (
+    favorite: FavoriteWorkflowOption,
+    afterIndex: number
+  ) => void;
 }
 
 export const PRESET_SUBMENU_LABELS = {
@@ -63,7 +77,11 @@ export const PRESET_SUBMENU_LABELS = {
   SCRIPT: "Script presets",
   WORKFLOW: "Workflow presets",
   CONDITIONS: "This workflow's condition presets",
+  FAVORITES: "Favorite workflows",
 } as const;
+
+/** Secondary text of a favorite with no file: it is copied in as an inline workflow. */
+const FAVORITE_INLINE_DESCRIPTION = "Copied in as an inline workflow";
 
 export interface AddStepMenuOptions {
   /** The queue index the new step goes after; -1 for an empty queue. */
@@ -172,13 +190,32 @@ function buildPresetSubmenus(
   }
 
   const workflows = byType(STEP_TYPES.WORKFLOW);
-  if (workflows.length > 0) {
+  const favorites = presetMenu.onAddFavorite
+    ? (presetMenu.favorites ?? [])
+    : [];
+  if (workflows.length > 0 || favorites.length > 0) {
+    const items: ContextMenuEntry[] = buildPresetRows(
+      workflows,
+      options,
+      presetMenu.onAddPreset
+    );
+    if (favorites.length > 0) {
+      items.push({ type: "heading", label: PRESET_SUBMENU_LABELS.FAVORITES });
+      for (const favorite of favorites) {
+        items.push({
+          label: favorite.name,
+          icon: "codicon-star-full",
+          description: favorite.originalFile
+            ? favorite.originalFile.split(/[\\/]/).pop()
+            : FAVORITE_INLINE_DESCRIPTION,
+          disabled,
+          disabledTitle,
+          onClick: () => presetMenu.onAddFavorite?.(favorite, afterIndex),
+        });
+      }
+    }
     result.push(
-      submenu(
-        PRESET_SUBMENU_LABELS.WORKFLOW,
-        STEP_TYPES.WORKFLOW,
-        buildPresetRows(workflows, options, presetMenu.onAddPreset)
-      )
+      submenu(PRESET_SUBMENU_LABELS.WORKFLOW, STEP_TYPES.WORKFLOW, items)
     );
   }
   return result;

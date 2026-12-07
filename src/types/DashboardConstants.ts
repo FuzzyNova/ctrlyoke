@@ -3500,6 +3500,7 @@ export const INSERT_STEP_SOURCES = {
   PASTE: "paste",
   NEW_STEP: "new-step",
   PRESET: "preset",
+  FAVORITE: "favorite",
 } as const;
 export type InsertStepSource =
   (typeof INSERT_STEP_SOURCES)[keyof typeof INSERT_STEP_SOURCES];
@@ -3508,6 +3509,7 @@ export const INSERT_STEP_SOURCE_LABELS: Record<InsertStepSource, string> = {
   [INSERT_STEP_SOURCES.PASTE]: "Clipboard paste",
   [INSERT_STEP_SOURCES.NEW_STEP]: "Add step",
   [INSERT_STEP_SOURCES.PRESET]: "Add step preset",
+  [INSERT_STEP_SOURCES.FAVORITE]: "Add favorite workflow",
 };
 
 /** Wording of the inline-projection dashboard controls and banners. */

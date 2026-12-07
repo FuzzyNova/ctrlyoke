@@ -1,71 +1,8 @@
-import { useCallback } from "react";
-import { sendMessage } from "@messaging/sendMessage";
-import {
-  useWorkflowStore,
-  type WorkflowStep as StoreWorkflowStep,
-} from "@store/workflowStore";
-import { MESSAGE_TYPES } from "../types/messages";
-import type { InsertStepSource } from "@root/types/DashboardConstants";
-import type { ConditionPreset, WorkflowStep } from "@root/types/CtrlYokeTypes";
-import { findInsertedStepIndex } from "@utils/insertedStepIndex";
+import { insertStepAndWait } from "@utils/insertStepAndWait";
 
-/** How long to wait for the host to echo the inserted step back. */
-const INSERT_ECHO_TIMEOUT_MS = 5000;
+export type { InsertStepRequest } from "@utils/insertStepAndWait";
 
-export interface InsertStepRequest {
-  afterIndex: number;
-  step: WorkflowStep;
-  source: InsertStepSource;
-  /** Condition presets the step refers to, applied in the same mutation. */
-  conditions?: Record<string, ConditionPreset>;
-  /** Runs once the host echoes the step back, with where it landed. */
-  onInserted: (index: number, steps: readonly StoreWorkflowStep[]) => void;
-}
-
-/**
- * Sends `INSERT_WORKFLOW_STEP` and calls `onInserted` when the queue echoes the
- * new step. The insert is a host round trip, so the step does not exist when
- * the caller returns. A refused insert never echoes: the host reports it
- * through the dashboard's error path and the wait simply times out.
- *
- * The one place the Add step menu's insert-and-wait logic lives, shared by the
- * blank-step rows (`useAddStep`) and the preset rows (`useAddStepPreset`).
- */
+/** The Add step menu's insert-and-wait (`insertStepAndWait`), as a hook. */
 export function useInsertStep() {
-  return useCallback(
-    ({
-      afterIndex,
-      step,
-      source,
-      conditions,
-      onInserted,
-    }: InsertStepRequest) => {
-      const before = useWorkflowStore.getState().steps;
-      let settled = false;
-      let unsubscribe = () => {};
-      const finish = () => {
-        settled = true;
-        clearTimeout(timer);
-        unsubscribe();
-      };
-      const timer = setTimeout(finish, INSERT_ECHO_TIMEOUT_MS);
-      unsubscribe = useWorkflowStore.subscribe((state) => {
-        if (settled) return;
-        const index = findInsertedStepIndex(before, state.steps, afterIndex);
-        if (index < 0) return;
-        finish();
-        onInserted(index, state.steps);
-      });
-
-      sendMessage(MESSAGE_TYPES.INSERT_WORKFLOW_STEP, {
-        afterIndex,
-        step,
-        source,
-        ...(conditions && Object.keys(conditions).length > 0
-          ? { conditions }
-          : {}),
-      });
-    },
-    []
-  );
+  return insertStepAndWait;
 }

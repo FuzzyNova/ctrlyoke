@@ -1371,6 +1371,12 @@ export interface RecentWorkflowEntry {
   lastModifiedAt?: number;
   startedAt?: number;
   isFavorite?: boolean;
+  /**
+   * Absolute path of the source file a favorite lineage was started from, set
+   * only for a favorite whose file still exists. Absent for a draft-only
+   * favorite (no source file, or the file is gone).
+   */
+  originalFile?: string;
   schedule?: WorkflowSchedule;
   scheduleNextRunAt?: number;
   scheduleLastMissedAt?: number;

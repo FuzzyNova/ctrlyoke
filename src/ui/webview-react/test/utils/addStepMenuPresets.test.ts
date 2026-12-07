@@ -181,3 +181,77 @@ describe("buildAddStepMenuItems presets", () => {
     expect(submenus(menu.submenu)).toHaveLength(1);
   });
 });
+
+describe("buildAddStepMenuItems favorite workflows", () => {
+  const withFile = {
+    workflowKey: "wf-a",
+    name: "Release",
+    originalFile: "/repo/flows/release.ctrlyoke.yaml",
+  };
+  const draftOnly = { workflowKey: "wf-b", name: "Scratch" };
+
+  const workflowSubmenu = (items: ContextMenuEntry[]) =>
+    submenus(items).find((s) => s.label === PRESET_SUBMENU_LABELS.WORKFLOW);
+
+  it("lists favorites after the workflow presets under a heading", () => {
+    const onAddFavorite = vi.fn();
+    const items = build(
+      presetMenu({
+        presets: [workflowPreset],
+        favorites: [withFile, draftOnly],
+        onAddFavorite,
+      })
+    );
+    const sub = workflowSubmenu(items)!;
+    expect(sub.submenu.map((e) => ("label" in e ? e.label : e.type))).toEqual([
+      "child",
+      PRESET_SUBMENU_LABELS.FAVORITES,
+      "Release",
+      "Scratch",
+    ]);
+    const [file, inline] = sub.submenu.slice(2) as ContextMenuItem[];
+    expect(file.description).toBe("release.ctrlyoke.yaml");
+    expect(inline.description).toMatch(/inline/i);
+    file.onClick?.();
+    expect(onAddFavorite).toHaveBeenCalledWith(withFile, 2);
+  });
+
+  it("shows the submenu for favorites alone, with no preset rows", () => {
+    const sub = workflowSubmenu(
+      build(presetMenu({ favorites: [draftOnly], onAddFavorite: vi.fn() }))
+    )!;
+    expect(sub.submenu.map((e) => ("label" in e ? e.label : e.type))).toEqual([
+      PRESET_SUBMENU_LABELS.FAVORITES,
+      "Scratch",
+    ]);
+  });
+
+  it("hides the heading and the submenu when there are no favorites or presets", () => {
+    const items = build(presetMenu({ favorites: [], onAddFavorite: vi.fn() }));
+    expect(workflowSubmenu(items)).toBeUndefined();
+    const withPreset = workflowSubmenu(
+      build(
+        presetMenu({
+          presets: [workflowPreset],
+          favorites: [],
+          onAddFavorite: vi.fn(),
+        })
+      )
+    )!;
+    expect(withPreset.submenu).toHaveLength(1);
+  });
+
+  it("disables favorite rows with the same reason as the other rows", () => {
+    const sub = workflowSubmenu(
+      build(presetMenu({ favorites: [withFile], onAddFavorite: vi.fn() }), {
+        disabled: true,
+        disabledTitle: "Read-only",
+      })
+    )!;
+    const row = sub.submenu.find(
+      (e): e is ContextMenuItem => "label" in e && e.label === "Release"
+    )!;
+    expect(row.disabled).toBe(true);
+    expect(row.disabledTitle).toBe("Read-only");
+  });
+});

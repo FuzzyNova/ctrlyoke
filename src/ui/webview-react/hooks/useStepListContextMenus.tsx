@@ -28,6 +28,7 @@ import {
 import { useIsViewingDeletedWorkflow } from "./useIsViewingDeletedWorkflow";
 import { useAddStep } from "./useAddStep";
 import { useAddStepPreset } from "./useAddStepPreset";
+import { useAddFavoriteWorkflow } from "./useAddFavoriteWorkflow";
 import { useEffectiveStepPresets } from "./useEffectiveStepPresets";
 import type { AddStepPresetMenu } from "@utils/addStepMenu";
 import { getStepInsertAvailability } from "@utils/stepInsertAvailability";
@@ -128,6 +129,7 @@ export function useStepListContextMenus({
 
   const addStep = useAddStep(onRequestClose);
   const { addPreset, addConditionScript, paramsModal } = useAddStepPreset();
+  const { favorites, addFavorite, favoriteModal } = useAddFavoriteWorkflow();
   const effectivePresets = useEffectiveStepPresets();
   const workflowConditions = useSettingsStore(
     (s) => s.workflowProperties.conditions
@@ -138,8 +140,17 @@ export function useStepListContextMenus({
       conditions: workflowConditions,
       onAddPreset: addPreset,
       onAddConditionScript: addConditionScript,
+      favorites,
+      onAddFavorite: addFavorite,
     }),
-    [effectivePresets, workflowConditions, addPreset, addConditionScript]
+    [
+      effectivePresets,
+      workflowConditions,
+      addPreset,
+      addConditionScript,
+      favorites,
+      addFavorite,
+    ]
   );
   const stepContextMenu = useStepContextMenu({
     isExternallyManaged: menusReadOnly,
@@ -232,7 +243,7 @@ export function useStepListContextMenus({
     addStepAvailability,
     pendingGroups,
     stepContextMenu,
-    // The params form rides with the blank-area menu's portal: every consumer
+    // The params form and the favorite copy confirmation ride with the blank-area menu's portal: every consumer
     // already renders it, and both menus share this one hook instance.
     pasteToEndContextMenu: {
       ...pasteToEndContextMenu,
@@ -240,6 +251,7 @@ export function useStepListContextMenus({
         <>
           {pasteToEndContextMenu.pasteToEndMenuPortal}
           {paramsModal}
+          {favoriteModal}
         </>
       ),
     },
