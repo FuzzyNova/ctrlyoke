@@ -262,9 +262,8 @@ everything that uses the preset; deleting a preset leaves existing references
 with a warning. While the workflow has no presets, the Worktree dropdown shows
 a disabled **No presets** entry where they would be listed.
 
-An inline sub-workflow written as a queue (`steps`) edits its own presets in
-this section while you are inside it. A single-step inline workflow can't
-declare presets, so the section is hidden. Inside an inline sub-workflow the
+An inline sub-workflow edits its own presets in this section while you are
+inside it, whether it is written as a queue (`steps`) or as a single step. Inside an inline sub-workflow the
 selector offers the presets of the containing workflow, so **Edit preset**
 isn't offered there: go back to the containing workflow to change them.
 

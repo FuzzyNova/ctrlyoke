@@ -348,12 +348,14 @@ export class WorkflowStepHandlers {
     await this.mutationCoordinator.prepareDefinitionMutation(ctx, message);
     const changed = await orchestrator.setWorkflowStepPreset(
       this.mutationCoordinator.asWorkflowDefinitionMutation(message),
-      {
-        name: message.name,
-        preset: message.preset ?? null,
-        expectExisting: message.expectExisting,
-        renameFrom: message.renameFrom,
-      },
+      message.presets
+        ? { presets: message.presets }
+        : {
+            name: message.name,
+            preset: message.preset ?? null,
+            expectExisting: message.expectExisting,
+            renameFrom: message.renameFrom,
+          },
       ctx.clientId
     );
     if (changed) {

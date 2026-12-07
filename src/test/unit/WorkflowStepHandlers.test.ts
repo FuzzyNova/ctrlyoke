@@ -582,6 +582,14 @@ suite("WorkflowStepHandlers — success-path client echo", () => {
     });
     assert.strictEqual((calls[1][1] as any).preset, null);
     assert.deepStrictEqual(events, ["set", "properties", "set", "set"]);
+
+    changed = true;
+    await handlers.handleSetWorkflowStepPreset(makeCtx(), {
+      type: MESSAGE_TYPES.SET_WORKFLOW_STEP_PRESET,
+      presets: { fix: preset },
+    });
+    assert.deepStrictEqual(calls[3][1], { presets: { fix: preset } });
+    assert.strictEqual(events.at(-1), "properties");
   });
 
   test("every insert source has an undo label, and presets read as Add step preset", () => {

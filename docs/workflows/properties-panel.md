@@ -143,23 +143,32 @@ move a step to instead, dragging them into the order they're tried in. See
 
 ### Step presets
 
-On Definitions, the collapsed **Step presets (N)** section lists the
-step presets the workflow carries in its own `stepPresets` map, such as ones you
-saved with **Save as Preset…** to **This workflow**. It doesn't list the built-in
-or library presets: those can be used from any workflow without being copied in,
-so there is nothing to include. Create a preset with **Save as Preset…** on a
-step; the section has no form for starting one from scratch.
+On Definitions, the collapsed **Step presets (N)** section is a catalog like
+Condition presets and Worktree presets. **N** is how many presets the workflow
+carries in its own `stepPresets` map. The rows list the built-in presets, your
+library's and the workflow's own, each with a checkbox that is checked when the
+workflow defines the preset. Check a built-in or library row to copy it into the
+workflow, keeping its **Available to agents (MCP)** setting as written (a library
+preset hidden from agents shows **Hidden from agents**); uncheck it to remove
+the copy. A row for a preset only the workflow has has no checkbox: delete it
+instead. Agents can queue only the checked presets that are available to agents;
+the Add step menu offers every preset regardless. Create a preset with **Save as
+Preset…** on a step; the section has no form for starting one from scratch.
 
 Each row shows the preset's type, description and the first line of its step.
-Expand a row to edit its description, params and **Available to agents (MCP)**
-setting, to rename it or delete it, or press **Edit step** to open the preset's
-step in the step editor (**Save** writes it back). **Save to library** copies the
-preset to your user or workspace library, one entry at a time; it isn't offered
-for a built-in name, which the libraries reserve. A workflow preset can reuse a
-built-in name, in which case it wins over the built-in in this workflow. In an
-inline workflow with several steps the section edits that definition's own
-presets; a single-step inline workflow has none. Like the rest of the panel, the
-section is read-only for an external workflow. See
+Expand a workflow row to edit its description, params and **Available to agents
+(MCP)** setting, to rename it or delete it, or press **Edit step** to open the
+preset's step in the step editor (**Save** writes it back). Built-in and library
+rows you haven't checked are read-only previews. **Save to library** copies a
+workflow-only preset to your user or workspace library, one entry at a time; it
+isn't offered for a built-in name, which the libraries reserve. A workflow preset
+can reuse a built-in name, in which case it wins over the built-in in this
+workflow. A row the workflow defines gets a warning when it is hidden from agents
+and nothing refers to it; **Remove unused** in the section header removes those
+rows in one step. Every change to the section is one write and one undo entry.
+In an inline workflow the section edits that definition's own presets,
+including a single-step one. Like the rest of the panel, the section is
+read-only for an external workflow. See
 [The Add step menu](/guide/dashboard#add-step-menu).
 
 ## MCP
@@ -172,6 +181,12 @@ The MCP tab picks which MCP servers are attached to the harness. The built-in
 off individually. **Installed Servers** lists the servers registered with
 ctrlyoke; **Manage MCP Servers** opens the MCP manager in Settings to add, edit,
 or remove them. See [MCP servers](/workflows/mcp-servers).
+
+A line above the servers reads **Agents can use N step, N condition and N
+worktree preset(s)**. It counts the workflow's own presets that aren't marked
+`mcp: false`, and **Manage presets** opens the Presets group on Definitions. When
+the ctrlyoke server isn't attached to the workflow, the line adds that no agent
+can reach them.
 
 Tool reference: [MCP tools](/reference/mcp-tools).
 

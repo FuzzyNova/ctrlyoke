@@ -3522,6 +3522,8 @@ export const INSERT_STEP_SOURCE_LABELS: Record<InsertStepSource, string> = {
 export const STEP_PRESET_MUTATION_LABELS = {
   SAVE: "Save step preset",
   DELETE: "Delete step preset",
+  /** The whole map replaced in one write (catalog include/uncheck, Remove unused). */
+  REPLACE: "Update step presets",
 } as const;
 export type StepPresetMutationLabel =
   (typeof STEP_PRESET_MUTATION_LABELS)[keyof typeof STEP_PRESET_MUTATION_LABELS];

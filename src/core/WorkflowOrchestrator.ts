@@ -213,6 +213,7 @@ import type { ConditionPreset } from "../types/CtrlYokeTypes";
 import { mergeConditionsPatch } from "../utils/ConditionsPatch";
 import {
   applyStepPresetMutation,
+  describeStepPresetMutation,
   type StepPresetMutation,
 } from "../utils/StepPresetMutation";
 import { getErrorMessage, hasErrnoCode } from "../utils/ErrorUtils";
@@ -7561,7 +7562,9 @@ export class WorkflowOrchestrator
         change
       );
       if (!outcome.changed) return false;
-      Log.info(`[WorkflowOrchestrator] ${outcome.label}: ${change.name}`);
+      Log.info(
+        `[WorkflowOrchestrator] ${outcome.label}: ${describeStepPresetMutation(change)}`
+      );
       await instance.updateWorkingFileProperties(
         { [PROMPT_PROPERTIES.STEP_PRESETS]: outcome.next },
         { allowDeletes: outcome.next === undefined }

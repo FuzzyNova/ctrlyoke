@@ -1282,6 +1282,71 @@ suite("InlineProjectionService", () => {
       assert.strictEqual((definition as any).stepPresets, undefined);
     });
 
+    test("one whole-map replacement is one revision on a run file and an inline projection", async () => {
+      const { runAddress, runPath } = await promoteToRun();
+      viewAs(orchestrator, [[CLIENT_A, runAddress]]);
+      const revision = (await readJson(runPath)).definitionRevision ?? 1;
+      await orchestrator.setWorkflowStepPreset(
+        mutationFor(runAddress, revision),
+        { name: "fix", preset: preset as any },
+        CLIENT_A
+      );
+      assert.strictEqual(
+        await orchestrator.setWorkflowStepPreset(
+          mutationFor(runAddress, revision + 1),
+          { presets: { other: other as any, fix: preset as any } },
+          CLIENT_A
+        ),
+        true
+      );
+      let after = await readJson(runPath);
+      assert.deepStrictEqual(Object.keys((after as any).stepPresets), [
+        "other",
+        "fix",
+      ]);
+      assert.strictEqual(after.definitionRevision, revision + 2);
+
+      // Identical map: nothing written, no revision bump.
+      assert.strictEqual(
+        await orchestrator.setWorkflowStepPreset(
+          mutationFor(runAddress, revision + 2),
+          { presets: { other: other as any, fix: preset as any } },
+          CLIENT_A
+        ),
+        false
+      );
+
+      const address = await orchestrator.openInlineProjection(
+        CLIENT_A,
+        runAddress,
+        wrapperId
+      );
+      await orchestrator.setWorkflowStepPreset(
+        mutationFor(address, revision + 2),
+        { presets: { fix: preset as any } },
+        CLIENT_A
+      );
+      after = await readJson(runPath);
+      const definition = authoredOf((after.steps![1] as any).workflow);
+      assert.deepStrictEqual((definition as any).stepPresets, { fix: preset });
+      assert.deepStrictEqual(Object.keys((after as any).stepPresets), [
+        "other",
+        "fix",
+      ]);
+
+      // An empty map removes the key.
+      await orchestrator.setWorkflowStepPreset(
+        mutationFor(address, revision + 3),
+        { presets: {} },
+        CLIENT_A
+      );
+      after = await readJson(runPath);
+      assert.strictEqual(
+        (authoredOf((after.steps![1] as any).workflow) as any).stepPresets,
+        undefined
+      );
+    });
+
     test("a draft writes through its bound instance and keeps the queue in step with disk", async () => {
       const queue = await bindDraftInstance(orchestrator, draftPath);
       const instance = (orchestrator as any).getInstanceForClient();
