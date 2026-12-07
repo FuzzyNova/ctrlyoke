@@ -26,6 +26,37 @@ suite("applyStepPresetMutation", () => {
     assert.deepStrictEqual(replaced.next, { lint, fix: lint });
   });
 
+  test("renames atomically and refuses conflicts or a missing source", () => {
+    const current = { fix, lint };
+    assert.deepStrictEqual(
+      applyStepPresetMutation(current, {
+        name: "repair",
+        preset: fix,
+        renameFrom: "fix",
+      }).next,
+      { lint, repair: fix }
+    );
+    assert.throws(
+      () =>
+        applyStepPresetMutation(current, {
+          name: "lint",
+          preset: fix,
+          renameFrom: "fix",
+        }),
+      /already exists/
+    );
+    assert.throws(
+      () =>
+        applyStepPresetMutation(current, {
+          name: "repair",
+          preset: fix,
+          renameFrom: "missing",
+        }),
+      /no longer exists/
+    );
+    assert.deepStrictEqual(current, { fix, lint });
+  });
+
   test("deleting the last entry removes the map", () => {
     const removed = applyStepPresetMutation(
       { fix },

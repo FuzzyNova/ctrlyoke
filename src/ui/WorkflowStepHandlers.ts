@@ -352,6 +352,7 @@ export class WorkflowStepHandlers {
         name: message.name,
         preset: message.preset ?? null,
         expectExisting: message.expectExisting,
+        renameFrom: message.renameFrom,
       },
       ctx.clientId
     );

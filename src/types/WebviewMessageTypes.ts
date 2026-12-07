@@ -3746,6 +3746,8 @@ export interface SetWorkflowStepPresetMessage {
    * it to be absent; omitted, the write does not care.
    */
   expectExisting?: boolean;
+  /** Existing name to rename in the same definition write. */
+  renameFrom?: string;
   mutation?: WorkflowDefinitionMutation;
 }
 

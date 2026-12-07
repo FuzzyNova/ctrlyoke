@@ -145,7 +145,7 @@ describe("WorkflowPropertiesPanel step presets section", () => {
     ]);
   });
 
-  it("renames as a save of the new name (absent) then a delete of the old", () => {
+  it("renames in one atomic write", () => {
     render(<WorkflowPropertiesPanel />);
     fireEvent.click(sectionToggle());
     fireEvent.click(screen.getByRole("button", { name: "fix-it preset" }));
@@ -159,11 +159,7 @@ describe("WorkflowPropertiesPanel step presets section", () => {
         name: "repair",
         preset: PRESETS["fix-it"],
         expectExisting: false,
-      }),
-      expect.objectContaining({
-        name: "fix-it",
-        preset: null,
-        expectExisting: true,
+        renameFrom: "fix-it",
       }),
     ]);
   });

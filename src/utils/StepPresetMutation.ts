@@ -32,6 +32,8 @@ export interface StepPresetMutation {
    * save that was shown no conflict). Omitted, the write does not care.
    */
   expectExisting?: boolean;
+  /** Rename an existing entry in the same write. */
+  renameFrom?: string;
 }
 
 export interface StepPresetMutationResult {
@@ -50,7 +52,7 @@ export function applyStepPresetMutation(
   current: Readonly<Record<string, StepPreset>> | undefined,
   mutation: StepPresetMutation
 ): StepPresetMutationResult {
-  const { name, preset, expectExisting } = mutation;
+  const { name, preset, expectExisting, renameFrom } = mutation;
   if (typeof name !== "string" || !CONDITION_PRESET_NAME_PATTERN.test(name)) {
     throw new Error(
       `Invalid step preset name '${String(name)}': use a letter first, then letters, digits, '_' or '-'.`
@@ -66,6 +68,17 @@ export function applyStepPresetMutation(
   }
 
   const existing = getDeclaredPreset(current, name);
+  if (renameFrom !== undefined) {
+    if (preset === null) throw new Error("A rename requires a preset.");
+    if (!getDeclaredPreset(current, renameFrom)) {
+      throw new Error(
+        `Step preset '${renameFrom}' no longer exists in this workflow.`
+      );
+    }
+    if (renameFrom !== name && existing) {
+      throw new Error(`Step preset '${name}' already exists in this workflow.`);
+    }
+  }
   if (expectExisting !== undefined && Boolean(existing) !== expectExisting) {
     throw new Error(
       expectExisting
@@ -90,6 +103,7 @@ export function applyStepPresetMutation(
     return unchanged;
   }
   const next: Record<string, StepPreset> = { ...(current ?? {}) };
+  if (renameFrom !== undefined && renameFrom !== name) delete next[renameFrom];
   if (preset === null) {
     delete next[name];
   } else {

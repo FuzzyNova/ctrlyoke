@@ -10,6 +10,8 @@ export interface WorkflowStepPresetWriteOptions {
    * write does not care. A mismatch is refused with an error toast.
    */
   expectExisting?: boolean;
+  /** Existing name to rename in the same write. */
+  renameFrom?: string;
   /**
    * The mutation context captured when the author chose the action; omit to
    * use the displayed view's at send time.
@@ -27,6 +29,9 @@ function send(
     preset,
     ...(options.expectExisting !== undefined
       ? { expectExisting: options.expectExisting }
+      : {}),
+    ...(options.renameFrom !== undefined
+      ? { renameFrom: options.renameFrom }
       : {}),
     ...(options.mutation ? { mutation: options.mutation } : {}),
   });
@@ -57,8 +62,8 @@ export function deleteWorkflowStepPreset(
 /**
  * Turn an edit of the workflow's own step preset map into one write per
  * changed entry. A new name is saved expecting it to be absent, a changed one
- * expecting it to exist, and a missing one is deleted, so a rename is the new
- * name saved and the old one deleted. Never writes the whole map.
+ * expecting it to exist, and a missing one is deleted. A rename is one atomic
+ * write. Never writes the whole map.
  */
 export function applyWorkflowStepPresetChanges(
   before: Readonly<Record<string, StepPreset>>,
@@ -67,11 +72,15 @@ export function applyWorkflowStepPresetChanges(
 ): void {
   const has = (map: object, name: string) =>
     Object.prototype.hasOwnProperty.call(map, name);
+  const removed = Object.keys(before).filter((name) => !has(after, name));
+  const added = Object.keys(after).filter((name) => !has(before, name));
+  const rename = removed.length === 1 && added.length === 1;
   for (const [name, preset] of Object.entries(after)) {
     if (!has(before, name)) {
       saveWorkflowStepPreset(name, preset, {
         ...options,
         expectExisting: false,
+        ...(rename ? { renameFrom: removed[0] } : {}),
       });
     } else if (JSON.stringify(before[name]) !== JSON.stringify(preset)) {
       saveWorkflowStepPreset(name, preset, {
@@ -81,7 +90,7 @@ export function applyWorkflowStepPresetChanges(
     }
   }
   for (const name of Object.keys(before)) {
-    if (!has(after, name)) {
+    if (!has(after, name) && !rename) {
       deleteWorkflowStepPreset(name, { ...options, expectExisting: true });
     }
   }

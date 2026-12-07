@@ -556,6 +556,7 @@ suite("WorkflowStepHandlers — success-path client echo", () => {
       name: "fix",
       preset,
       expectExisting: false,
+      renameFrom: "old",
     });
     changed = false;
     await handlers.handleSetWorkflowStepPreset(makeCtx(), {
@@ -577,6 +578,7 @@ suite("WorkflowStepHandlers — success-path client echo", () => {
       name: "fix",
       preset,
       expectExisting: false,
+      renameFrom: "old",
     });
     assert.strictEqual((calls[1][1] as any).preset, null);
     assert.deepStrictEqual(events, ["set", "properties", "set", "set"]);
