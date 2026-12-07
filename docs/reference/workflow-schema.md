@@ -1199,7 +1199,7 @@ Help text shown when choosing the preset.
 
 - **Type:** map of `{ type?, description?, default?, … }`
 
-Declared placeholders filled when the step is copied; a parameter without a default is required.
+Declared placeholders filled when the step is copied; a parameter without a default is required. A name is a letter followed by letters, digits or underscores, so it is also a valid environment variable name for a script preset.
 
 ### `params.*.type` {#step-presets-params-items-type}
 

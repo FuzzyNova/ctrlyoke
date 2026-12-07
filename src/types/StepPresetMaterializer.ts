@@ -34,6 +34,7 @@ import { stripRunOnlyStepContent } from "../utils/InlineWorkflowDefinitionWalker
 import {
   extractTemplatePlaceholders,
   replaceTemplatePlaceholders,
+  STEP_PRESET_PARAM_PATTERN,
 } from "../utils/TemplatePlaceholders";
 
 // ---------------------------------------------------------------------------
@@ -398,7 +399,11 @@ export function materializeStepPreset(
       for (const key of [PROMPT_PROPERTIES.PROMPT, PROMPT_PROPERTIES.NAME]) {
         const text = step[key];
         if (typeof text === "string") {
-          step[key] = replaceTemplatePlaceholders(text, values);
+          step[key] = replaceTemplatePlaceholders(
+            text,
+            values,
+            STEP_PRESET_PARAM_PATTERN
+          );
         }
       }
       break;
@@ -527,7 +532,10 @@ export function findPlaceholderCandidates(step: WorkflowStep): string[] {
   const names: string[] = [];
   for (const text of texts) {
     if (typeof text !== "string") continue;
-    for (const { name } of extractTemplatePlaceholders(text)) {
+    for (const { name } of extractTemplatePlaceholders(
+      text,
+      STEP_PRESET_PARAM_PATTERN
+    )) {
       if (!names.includes(name)) names.push(name);
     }
   }

@@ -3376,9 +3376,9 @@
         },
         "params": {
           "type": "object",
-          "description": "Declared placeholders filled when the step is copied; a parameter without a default is required.",
+          "description": "Declared placeholders filled when the step is copied; a parameter without a default is required. A name is a letter followed by letters, digits or underscores, so it is also a valid environment variable name for a script preset.",
           "propertyNames": {
-            "pattern": "^[A-Za-z][A-Za-z0-9_-]*$"
+            "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
           },
           "additionalProperties": {
             "type": "object",

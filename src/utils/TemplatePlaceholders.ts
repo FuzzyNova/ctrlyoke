@@ -16,6 +16,14 @@ import { quoteReferencePath } from "./ContextReferenceBuilder";
 export const TEMPLATE_VARIABLE_PATTERN =
   /(?<!\{)\{(?:(file|text):)?([a-z][a-zA-Z0-9]*)\}(?!\})/g;
 
+/**
+ * Matches one step preset placeholder. A preset substitutes only the names it
+ * declares, so its pattern accepts every legal param name
+ * (`$defs/stepPreset` `params`), not only the narrower template variable form.
+ */
+export const STEP_PRESET_PARAM_PATTERN =
+  /(?<!\{)\{(?:(file|text):)?([A-Za-z][A-Za-z0-9_]*)\}(?!\})/g;
+
 /** One distinct placeholder name found in text, with its explicit type prefix. */
 export interface TemplatePlaceholder {
   name: string;
@@ -26,15 +34,17 @@ export interface TemplatePlaceholder {
 /**
  * The distinct placeholder names in `content`, in order of first appearance.
  * Retry prompt placeholders (`{stdout}`, `{exitCode}`, ...) are not template
- * variables and are skipped.
+ * variables and are skipped. `pattern` defaults to the template form; step
+ * presets pass `STEP_PRESET_PARAM_PATTERN`.
  */
 export function extractTemplatePlaceholders(
-  content: string
+  content: string,
+  pattern: RegExp = TEMPLATE_VARIABLE_PATTERN
 ): TemplatePlaceholder[] {
   const reserved = new Set<string>(Object.values(RETRY_PROMPT_PLACEHOLDERS));
   const seen = new Set<string>();
   const found: TemplatePlaceholder[] = [];
-  for (const match of content.matchAll(TEMPLATE_VARIABLE_PATTERN)) {
+  for (const match of content.matchAll(pattern)) {
     const [, typePrefix, name] = match;
     if (reserved.has(name) || seen.has(name)) continue;
     seen.add(name);
@@ -52,14 +62,16 @@ export function extractTemplatePlaceholders(
  * Replace placeholders in `content` with the matching entry of `variables`.
  * Only names `variables` holds as own properties are replaced; any other
  * placeholder stays as written. A non-empty value that directly follows `@`
- * is quoted as a file reference.
+ * is quoted as a file reference. `pattern` defaults to the template form;
+ * step presets pass `STEP_PRESET_PARAM_PATTERN`.
  */
 export function replaceTemplatePlaceholders(
   content: string,
-  variables: Readonly<Record<string, string>>
+  variables: Readonly<Record<string, string>>,
+  pattern: RegExp = TEMPLATE_VARIABLE_PATTERN
 ): string {
   return content.replace(
-    TEMPLATE_VARIABLE_PATTERN,
+    pattern,
     (placeholder, _typePrefix, name: string, offset: number) => {
       if (!Object.prototype.hasOwnProperty.call(variables, name)) {
         return placeholder;

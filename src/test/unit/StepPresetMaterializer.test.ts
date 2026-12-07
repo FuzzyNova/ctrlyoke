@@ -105,6 +105,27 @@ suite("StepPresetMaterializer", () => {
       assert.deepStrictEqual(literalEnvKeys, []);
     });
 
+    test("substitutes any legal param name, not only the template form", () => {
+      const { step } = materializeStepPreset(
+        {
+          params: { target_branch: {}, Base: {} },
+          step: {
+            name: "Merge {target_branch}",
+            prompt: "Merge {target_branch} into {Base}; keep {Other_name}",
+          },
+        },
+        { params: { target_branch: "dev", Base: "main" } }
+      );
+      assert.deepStrictEqual(step, {
+        name: "Merge dev",
+        prompt: "Merge dev into main; keep {Other_name}",
+      });
+      assert.deepStrictEqual(
+        findPlaceholderCandidates({ prompt: "Use {target_branch} and {x}" }),
+        ["target_branch", "x"]
+      );
+    });
+
     test("defaults fill missing and blank values", () => {
       assert.strictEqual(
         (materializeStepPreset(merge).step as { name: string }).name,
