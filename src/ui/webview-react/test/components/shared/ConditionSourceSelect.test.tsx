@@ -115,11 +115,32 @@ describe("ConditionSourceSelect", () => {
     } satisfies ConditionSource);
   });
 
-  it("shows a muted hint instead of preset entries when none fit", () => {
+  it("lists a disabled No presets entry when the workflow has none", () => {
     renderSelect({ conditions: {} });
-    expect(screen.getByText("No presets for this field")).toBeInTheDocument();
+    expect(screen.queryByText("No presets")).toBeNull();
     open();
-    expect(optionLabels()).toHaveLength(3);
+    expect(optionLabels()).toEqual([
+      "Inherit (committed)",
+      expect.stringContaining("None"),
+      "No presets",
+      expect.stringContaining("Custom"),
+    ]);
+    const row = optionRows()[2]!;
+    expect(row.querySelector("button")).toBeDisabled();
+    expect(row).toHaveTextContent("This workflow has no condition presets");
+  });
+
+  it("names the field when presets exist but none fit", () => {
+    renderSelect({
+      conditions: { committed: conditions.committed! },
+      site: CONDITION_USE_SITES.PRE_CONDITION,
+    });
+    open();
+    expect(
+      screen.getByText(
+        "No preset in this workflow can be used as a pre-condition"
+      )
+    ).toBeInTheDocument();
   });
 
   it("shows a missing preset under its own name with the shared warning", () => {

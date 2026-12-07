@@ -2122,16 +2122,6 @@ const WorkflowPropertiesPanelInner: React.FC<{
                             mobile: isMobileMode,
                           })
                   }
-                  onRevealPresets={
-                    isInlineProjection
-                      ? undefined
-                      : () =>
-                          useUiStore
-                            .getState()
-                            .revealWorktreePresets(undefined, {
-                              mobile: isMobileMode,
-                            })
-                  }
                   narrow={isNarrow}
                   setAsDefaultButton={
                     <SetAsDefaultButton

@@ -114,15 +114,6 @@ describe("WorkflowPropertiesPanel permissions", () => {
     expect(
       screen.getByRole("button", { name: "verify preset" })
     ).toHaveAttribute("aria-expanded", "true");
-    fireEvent.click(
-      screen.getByRole("button", { name: /Condition presets \(1\)/i })
-    );
-    fireEvent.click(
-      screen.getByRole("button", { name: "No presets for this field" })
-    );
-    expect(
-      screen.getByRole("button", { name: /Condition presets \(1\)/i })
-    ).toHaveAttribute("aria-expanded", "true");
   });
 
   describe("presets library rows", () => {

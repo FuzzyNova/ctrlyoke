@@ -153,17 +153,26 @@ describe("WorktreeConfigEditor presets", () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
-  it("shows a hint for an empty catalog, as a link when it can reveal", async () => {
+  it("lists a disabled No presets entry for an empty catalog", async () => {
     const user = userEvent.setup();
-    const onRevealPresets = vi.fn();
-    const first = renderEditor({ presets: {} });
-    expect(screen.getByText("No worktree presets")).toBeTruthy();
-    first.unmount();
-    renderEditor({ presets: {}, onRevealPresets });
-    await user.click(
-      screen.getByRole("button", { name: "No worktree presets" })
-    );
-    expect(onRevealPresets).toHaveBeenCalled();
+    renderEditor({ presets: {} });
+    expect(screen.queryByText("No presets")).toBeNull();
+    await user.click(screen.getByRole("button", { name: /^Worktree/ }));
+    const labels = optionLabels();
+    const at = labels.indexOf("No presets");
+    expect(at).toBeGreaterThan(labels.findIndex((l) => l.startsWith("None")));
+    expect(at).toBeLessThan(labels.findIndex((l) => l.startsWith("Managed")));
+    expect(optionRows()[at]!.querySelector("button")).toBeDisabled();
+    expect(
+      screen.getByText("This workflow has no worktree presets")
+    ).toBeInTheDocument();
+  });
+
+  it("lists no No presets entry when no catalog is offered", async () => {
+    const user = userEvent.setup();
+    renderEditor();
+    await user.click(screen.getByRole("button", { name: /^Worktree/ }));
+    expect(optionLabels()).not.toContain("No presets");
   });
 
   it("shows the caller's Set as default for a reference too", () => {

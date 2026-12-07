@@ -840,12 +840,12 @@ describe("PromptPropertiesDrawer condition presets", () => {
     ).toBeInTheDocument();
   });
 
-  it("shows the no-presets hint when the workflow has none", () => {
+  it("adds no hint line below the selects when the workflow has no presets", () => {
     useSettingsStore.setState((state) => ({
       workflowProperties: { ...state.workflowProperties, conditions: {} },
     }));
     renderValidationDrawer();
-    expect(screen.getAllByText("No presets for this field")).toHaveLength(2);
+    expect(screen.queryByText("No presets")).toBeNull();
   });
 
   describe("multi-step selection", () => {

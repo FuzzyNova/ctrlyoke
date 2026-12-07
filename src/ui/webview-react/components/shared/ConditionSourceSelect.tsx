@@ -1,6 +1,4 @@
 import React from "react";
-import { useIsMobile } from "@hooks/useMediaQuery";
-import { useUiStore } from "@store/uiStore";
 import type { ConditionPreset } from "@root/types/CtrlYokeTypes";
 import {
   NONE_OPTION,
@@ -21,6 +19,8 @@ import {
   type ConditionPresets,
   type ConditionSource,
 } from "@utils/conditionPresetUi";
+import { USE_SITE_LABELS } from "@root/types/ConditionPresetResolver";
+import { noPresetsOption } from "@utils/presetSourceValue";
 import { CustomSelect, type SelectOption } from "./CustomSelect";
 
 export interface ConditionSourceSelectProps {
@@ -70,7 +70,6 @@ export const ConditionSourceSelect: React.FC<ConditionSourceSelectProps> = ({
   disabled,
   triggerTitle,
 }) => {
-  const isMobile = useIsMobile();
   const fitting = fittingPresets(conditions, site);
   const warning =
     value.kind === CONDITION_SOURCE_KINDS.PRESET
@@ -100,6 +99,15 @@ export const ConditionSourceSelect: React.FC<ConditionSourceSelectProps> = ({
     });
   }
   pushPresetOptions(options, fitting, schemaPath);
+  if (fitting.length === 0) {
+    options.push(
+      noPresetsOption(
+        Object.keys(conditions ?? {}).length === 0
+          ? "This workflow has no condition presets"
+          : `No preset in this workflow can be used as ${USE_SITE_LABELS[site]}`
+      )
+    );
+  }
   if (allowCustom || value.kind === CONDITION_SOURCE_KINDS.CUSTOM) {
     options.push({
       ...meta[PROPERTY_EDITOR_MODES.CUSTOM],
@@ -122,33 +130,18 @@ export const ConditionSourceSelect: React.FC<ConditionSourceSelectProps> = ({
   }
 
   return (
-    <>
-      <CustomSelect
-        id={id}
-        schemaPath={schemaPath}
-        triggerAriaLabel={triggerAriaLabel}
-        value={conditionSourceToValue(value)}
-        onChange={(next) => onChange(conditionSourceFromValue(next))}
-        options={options}
-        disabled={disabled}
-        triggerTitle={triggerTitle}
-        warning={warning}
-        warningId={warning ? `${id}-warning` : undefined}
-      />
-      {fitting.length === 0 && (
-        <button
-          type="button"
-          className="text-xxs text-link-fg underline"
-          onClick={() =>
-            useUiStore
-              .getState()
-              .revealConditionPresets(undefined, { mobile: isMobile })
-          }
-        >
-          No presets for this field
-        </button>
-      )}
-    </>
+    <CustomSelect
+      id={id}
+      schemaPath={schemaPath}
+      triggerAriaLabel={triggerAriaLabel}
+      value={conditionSourceToValue(value)}
+      onChange={(next) => onChange(conditionSourceFromValue(next))}
+      options={options}
+      disabled={disabled}
+      triggerTitle={triggerTitle}
+      warning={warning}
+      warningId={warning ? `${id}-warning` : undefined}
+    />
   );
 };
 

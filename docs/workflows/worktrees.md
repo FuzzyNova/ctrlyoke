@@ -253,9 +253,10 @@ warns when its branch is the workflow's own named `worktree` branch (the run
 holds that worktree, so every lane would fail) or when another preset in the
 same catalog uses the same branch.
 
-**Edit preset** on a selected reference opens its row here, as does the
-**No worktree presets** hint. Changes apply to everything that uses the preset;
-deleting a preset leaves existing references with a warning.
+**Edit preset** on a selected reference opens its row here. Changes apply to
+everything that uses the preset; deleting a preset leaves existing references
+with a warning. While the workflow has no presets, the Worktree dropdown shows
+a disabled **No presets** entry where they would be listed.
 
 An inline sub-workflow written as a queue (`steps`) edits its own presets in
 this section while you are inside it. A single-step inline workflow can't

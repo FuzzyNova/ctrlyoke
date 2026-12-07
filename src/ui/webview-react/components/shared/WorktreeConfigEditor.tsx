@@ -12,6 +12,7 @@ import {
 } from "@root/types/WorktreePresetResolver";
 import {
   presetNameFromOptionValue,
+  noPresetsOption,
   presetOptionValue,
 } from "@utils/presetSourceValue";
 import {
@@ -183,8 +184,6 @@ export interface WorktreeConfigEditorProps {
   presets?: Readonly<WorktreePresets>;
   /** Edit preset: reveal the preset `name`. Absent hides the button. */
   onEditPreset?: (name: string) => void;
-  /** Makes the empty-catalog hint a link to wherever presets are edited. */
-  onRevealPresets?: () => void;
   /** Label of the inherit entry, e.g. "Inherit (isolated)". */
   inheritLabel?: string;
 }
@@ -216,6 +215,9 @@ function withPresetOptions(
       pseudo: { writes: `worktree: { use: "${name}" }` },
     })
   );
+  if (presets !== undefined && entries.length === 0) {
+    entries.push(noPresetsOption("This workflow has no worktree presets"));
+  }
   // Keep a dangling reference visible under its own name.
   if (
     isWorktreePresetReference(value) &&
@@ -255,7 +257,6 @@ export const WorktreeConfigEditor: React.FC<WorktreeConfigEditorProps> = ({
   setAsDefaultButton,
   presets,
   onEditPreset,
-  onRevealPresets,
   inheritLabel,
 }) => {
   const reference = isWorktreePresetReference(value) ? value : undefined;
@@ -404,9 +405,6 @@ export const WorktreeConfigEditor: React.FC<WorktreeConfigEditorProps> = ({
           warning={referenceWarning}
           warningId={referenceWarning ? `${ids.mode}-warning` : undefined}
         />
-        {presets !== undefined && Object.keys(presets).length === 0 && (
-          <PresetsHint onReveal={onRevealPresets} />
-        )}
       </SchemaFormField>
 
       {reference && resolved?.resolved && (
@@ -563,17 +561,3 @@ export const WorktreeConfigEditor: React.FC<WorktreeConfigEditorProps> = ({
     </>
   );
 };
-
-function PresetsHint({ onReveal }: { onReveal?: () => void }) {
-  return onReveal ? (
-    <button
-      type="button"
-      className="text-xxs text-link-fg underline"
-      onClick={onReveal}
-    >
-      No worktree presets
-    </button>
-  ) : (
-    <span className="text-xxs text-description-fg">No worktree presets</span>
-  );
-}

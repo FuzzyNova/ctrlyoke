@@ -208,25 +208,20 @@ describe("WorkflowPropertiesPanel worktree presets section", () => {
     expect(useUiStore.getState().worktreePresetRevealRequest).toBeNull();
   });
 
-  it("the no-presets hint reveals the section", () => {
-    useSettingsStore.getState().setWorkflowProperties({ worktreePresets: {} });
-    render(<WorkflowPropertiesPanel />);
-
-    fireEvent.click(
-      screen.getByRole("button", { name: "No worktree presets" })
-    );
-
-    expect(sectionToggle()).toHaveAttribute("aria-expanded", "true");
-  });
-
-  it("offers no Edit preset or hint link inside an inline projection", () => {
+  it("offers no Edit preset inside an inline projection", () => {
     openProjection();
-    useSettingsStore.getState().setInheritedWorkflowProperties({}, {});
+    useSettingsStore
+      .getState()
+      .setWorkflowProperties({ worktree: { use: "docs" } });
+    useSettingsStore.getState().setInheritedWorkflowProperties({}, PRESETS);
     render(<WorkflowPropertiesPanel />);
 
+    // The summary shows (the reference resolves in the containing catalog),
+    // but that catalog belongs to the parent's view.
     expect(
-      screen.queryByRole("button", { name: "No worktree presets" })
-    ).toBeNull();
+      screen.getByRole("button", { name: /Customize/ })
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Edit preset/ })).toBeNull();
   });
 
   describe("library rows", () => {
