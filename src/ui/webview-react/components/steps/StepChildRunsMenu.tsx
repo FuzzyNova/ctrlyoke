@@ -11,6 +11,7 @@ import { formatFinalPassLabel } from "@root/utils/FinalStepLabels";
 import { getVsCodeApi } from "@hooks/useVsCodeApi";
 import { useClickOutside } from "@hooks/useClickOutside";
 import { useDropdownPortalPosition } from "@hooks/useDropdownPortalPosition";
+import { constrainPopupToViewport } from "@utils/dropdownUtils";
 import { useUiStore } from "@store/uiStore";
 import { openChildRunAddress } from "@utils/inlineAddressNavigation";
 import {
@@ -25,6 +26,14 @@ import { Icon } from "../shared/Icon";
 import { DeleteChildRunModal } from "./DeleteChildRunModal";
 
 const LABELS = SUB_WORKFLOW_DASHBOARD_LABELS;
+
+/**
+ * The popup is sized by its rows, not by the small trigger button: "Run 10 ·
+ * Pass 2 · Attempt 3" plus a state badge needs far more than the button's
+ * width. It stays inside these bounds and inside the viewport.
+ */
+const POPUP_MIN_WIDTH_PX = 256;
+const POPUP_MAX_WIDTH_PX = 480;
 
 /** "Pass 2 · Attempt 3", "Attempt 1", prefixed with "Run 4" for another run. */
 function entryLabel(entry: StepChildRunEntry): string {
@@ -59,7 +68,22 @@ export const StepChildRunsMenu: React.FC<{ menu: StepChildRunsMenuInput }> = ({
   const identity = JSON.stringify([menu.parent, menu.stepKey]);
   const buttonRef = React.useRef<HTMLButtonElement>(null);
   const popupRef = React.useRef<HTMLDivElement>(null);
-  const popupPos = useDropdownPortalPosition(buttonRef, open, "50vh");
+  const anchoredPos = useDropdownPortalPosition(buttonRef, open, "50vh");
+  const popupPos = React.useMemo(() => {
+    if (!anchoredPos) return null;
+    const horizontal = constrainPopupToViewport({
+      left: anchoredPos.left,
+      minWidth: POPUP_MIN_WIDTH_PX,
+      maxWidth: POPUP_MAX_WIDTH_PX,
+    });
+    return {
+      ...anchoredPos,
+      left: horizontal.left,
+      width: undefined,
+      minWidth: horizontal.minWidth,
+      maxWidth: horizontal.maxWidth,
+    };
+  }, [anchoredPos]);
   const list = useUiStore((state) => state.stepChildRuns);
   const entries =
     requestId !== null && list?.requestId === requestId
@@ -144,7 +168,9 @@ export const StepChildRunsMenu: React.FC<{ menu: StepChildRunsMenuInput }> = ({
           className="cy-dropdown-row flex min-w-0 flex-1 items-center gap-2 rounded-sm border-0 bg-transparent px-2 py-1 text-left text-sm text-foreground hover:bg-list-hover-bg"
           onClick={() => choose(entry)}
         >
-          <span className="truncate">{entryName}</span>
+          <span className="truncate" title={entryName}>
+            {entryName}
+          </span>
           {entry.current && (
             <span className="text-xxs text-description-fg">
               {LABELS.runsCurrent}
@@ -208,7 +234,7 @@ export const StepChildRunsMenu: React.FC<{ menu: StepChildRunsMenuInput }> = ({
         popupPos={popupPos}
         ref={popupRef}
         role="menu"
-        className="min-w-64 overflow-y-auto p-1"
+        className="w-max overflow-y-auto p-1"
       >
         {entries === null ? (
           <p className="px-2 py-1 text-sm text-description-fg">

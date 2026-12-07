@@ -129,6 +129,22 @@ describe("StepChildRunsMenu", () => {
     ).toBeInTheDocument();
   });
 
+  it("says a run has no attempts yet when only other runs have them", () => {
+    answer(open(), [ENTRIES[2]]);
+    expect(
+      screen.getByRole("region", { name: LABELS.runsThisRun })
+    ).toHaveTextContent(LABELS.runsEmptyThisRun);
+  });
+
+  it("sizes the popup to its rows, not to the narrow trigger, within the viewport", () => {
+    answer(open());
+    const popup = screen.getByRole("menu");
+    expect(popup).toHaveClass("w-max");
+    expect(popup.style.width).toBe("");
+    expect(popup.style.minWidth).toBe("256px");
+    expect(popup.style.maxWidth).toBe("480px");
+  });
+
   it("opens the merged view at the chosen entry's child address and closes", () => {
     answer(open());
     fireEvent.click(screen.getByText("Run 1 · Attempt 3"));

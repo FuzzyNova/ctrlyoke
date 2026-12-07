@@ -6684,7 +6684,7 @@ export const SUB_WORKFLOW_DASHBOARD_LABELS = {
   runsOtherRuns: "Other runs",
   runsLoading: "Loading runs…",
   runsEmpty: "This step has no child runs.",
-  runsEmptyThisRun: "No runs in this run.",
+  runsEmptyThisRun: "No attempts in this run yet.",
   runsCurrent: "current",
   runsAttemptPrefix: "Attempt",
   runsRunPrefix: "Run",
