@@ -1,5 +1,6 @@
 import { SUB_WORKFLOW_SOURCE_KINDS } from "../../types/SubWorkflowTypes";
 import { isDeepStrictEqual } from "util";
+import { isMultiStepInlineDefinition } from "../../types/CtrlYokeTypes";
 import type {
   AuthoredInlineWorkflowDefinition,
   InlinePath,
@@ -1923,6 +1924,10 @@ export class InlineProjectionService {
         summary: summarizeAuthoredInline(frame.session.authoredBase),
         mode: frameMode(frame),
         ...(frame.fileChild ? { fileChild: true as const } : {}),
+        ...(!frame.fileChild &&
+        !isMultiStepInlineDefinition(frame.session.authoredBase)
+          ? { singleStep: true as const }
+          : {}),
         ...(frame.parentContinued ? { parentContinued: true as const } : {}),
         ...frameLevelFields(frame),
         ...sourceFields.get(frame),

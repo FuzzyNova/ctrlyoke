@@ -56,6 +56,14 @@ commits, merges, or removes it, which suits workflows you keep appending to.
 
 Field details: [`worktree`](/reference/workflow-schema#worktree).
 
+### Worktree presets
+
+Under **Worktree**, the collapsed **Worktree presets** section lists the named
+worktrees this workflow declares, managed or named, which a **Worktree** field
+can pick and orchestrator agents can queue lanes into. Add, edit, rename and
+delete them there. See
+[editing a workflow's presets](/workflows/worktrees#editing-presets).
+
 ## Context
 
 ![Context tab with Resume Session, Prior Context set to Previous 2 with Summary detail, and a workflow variable](/screenshots/context-tab-800x1600.png){.panel-shot}

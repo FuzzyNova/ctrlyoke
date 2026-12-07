@@ -2,8 +2,12 @@ import {
   resetConditions,
   seedConditionPresets,
 } from "@root/types/BuiltInConditionPresets";
-import { countPresetReferences } from "@root/types/ConditionPresetUsage";
+import {
+  countPresetReferences,
+  countWorktreePresetReferences,
+} from "@root/types/ConditionPresetUsage";
 import { ConditionPresetsEditor } from "../shared/ConditionPresetsEditor";
+import { WorktreePresetsEditor } from "../shared/WorktreePresetsEditor";
 import { Button } from "../shared/Button";
 import { SETTINGS_CATALOG } from "../settings/settingsCatalog";
 import { canSaveReferenceAsDefault } from "@root/types/SettingsDefaultConditions";
@@ -545,6 +549,38 @@ const WorkflowPropertiesPanelInner: React.FC<{
     );
     useUiStore.getState().clearConditionPresetRevealRequest();
   }, [presetReveal, setActivePage]);
+  const [worktreePresetsExpanded, setWorktreePresetsExpanded] = useState(false);
+  const [expandedWorktreePresetName, setExpandedWorktreePresetName] =
+    useState<string>();
+  const [worktreePresetRevealNonce, setWorktreePresetRevealNonce] = useState(0);
+  const worktreePresetReveal = useUiStore((s) => s.worktreePresetRevealRequest);
+  useEffect(() => {
+    if (!worktreePresetReveal) return;
+    setActivePage(DRAWER_PAGES.HARNESS);
+    setWorktreePresetsExpanded(true);
+    setExpandedWorktreePresetName(worktreePresetReveal.name);
+    setWorktreePresetRevealNonce((nonce) => nonce + 1);
+    window.requestAnimationFrame(() =>
+      document
+        .getElementById(
+          worktreePresetReveal.name === undefined
+            ? "settings-worktree-presets"
+            : `worktree-presets-${worktreePresetReveal.name}-header`
+        )
+        ?.focus()
+    );
+    useUiStore.getState().clearWorktreePresetRevealRequest();
+  }, [worktreePresetReveal, setActivePage]);
+  // A single-step inline root can't declare `worktreePresets`; a file level
+  // and a queue can, each in its own map.
+  const isSingleStepInline = useUiStore(
+    (s) => topInlineFrame(s)?.singleStep === true
+  );
+  const worktreePresetUseCounts = countWorktreePresetReferences({
+    worktree: workflowProperties.worktree,
+    steps,
+    finalStep: finalStep ?? undefined,
+  });
   const presetRows = buildPresetRows(
     workflowProperties.conditions,
     globalSettings.conditionPresets
@@ -2028,6 +2064,26 @@ const WorkflowPropertiesPanelInner: React.FC<{
                   }
                   seedDefaults={globalSettings.worktree}
                   onChange={handleWorktreeChange}
+                  // The containing catalog of an inline projection belongs to
+                  // its parent's view, which this panel can't reveal.
+                  onEditPreset={
+                    isInlineProjection
+                      ? undefined
+                      : (name) =>
+                          useUiStore.getState().revealWorktreePresets(name, {
+                            mobile: isMobileMode,
+                          })
+                  }
+                  onRevealPresets={
+                    isInlineProjection
+                      ? undefined
+                      : () =>
+                          useUiStore
+                            .getState()
+                            .revealWorktreePresets(undefined, {
+                              mobile: isMobileMode,
+                            })
+                  }
                   narrow={isNarrow}
                   setAsDefaultButton={
                     <SetAsDefaultButton
@@ -2055,6 +2111,55 @@ const WorkflowPropertiesPanelInner: React.FC<{
                     </p>
                   )}
               </PropertyGroup>
+
+              {!isSingleStepInline && (
+                <PropertyGroup>
+                  <button
+                    id="settings-worktree-presets"
+                    type="button"
+                    aria-expanded={worktreePresetsExpanded}
+                    onClick={() =>
+                      setWorktreePresetsExpanded(!worktreePresetsExpanded)
+                    }
+                    className="flex min-w-0 items-center gap-1 text-left text-xs font-semibold uppercase text-description-fg transition-colors hover:text-foreground"
+                  >
+                    <Icon
+                      name="chevron-right"
+                      className={`shrink-0 text-xs transition-transform duration-150 ${
+                        worktreePresetsExpanded ? "rotate-90" : ""
+                      }`}
+                    />
+                    <span className="truncate">
+                      Worktree presets (
+                      {
+                        Object.keys(workflowProperties.worktreePresets ?? {})
+                          .length
+                      }
+                      )
+                    </span>
+                  </button>
+                  <AnimatedSection visible={worktreePresetsExpanded}>
+                    <div className="space-y-2">
+                      <p className="text-xs text-description-fg">
+                        Changes apply to everything that uses this preset.
+                      </p>
+                      <WorktreePresetsEditor
+                        key={worktreePresetRevealNonce}
+                        presets={workflowProperties.worktreePresets ?? {}}
+                        onChange={(next) =>
+                          postWorkflowPropertiesUpdate({
+                            worktreePresets: next,
+                          })
+                        }
+                        useCounts={worktreePresetUseCounts}
+                        worktree={workflowProperties.worktree}
+                        narrow={isNarrow}
+                        expandedName={expandedWorktreePresetName}
+                      />
+                    </div>
+                  </AnimatedSection>
+                </PropertyGroup>
+              )}
             </>
           )}
 

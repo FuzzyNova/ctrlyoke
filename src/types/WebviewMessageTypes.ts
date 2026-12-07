@@ -3021,6 +3021,13 @@ export interface InlineProjectionViewFrame {
   mode?: InlineFrameMode;
   /** The level runs a workflow file: its definition is this run's copy of that file. */
   fileChild?: true;
+  /**
+   * The level is an inline single-step shorthand (a lone prompt or script,
+   * not a queue). It can't declare `worktreePresets`, so the panel hides the
+   * presets section. Absent for a queue, a file level and a run-mode frame's
+   * file copy (additive within the current message version).
+   */
+  singleStep?: true;
   /** A file level's file, as the run read it (additive; present with a recorded copy). */
   sourcePath?: string;
   /** When the run read that file, epoch milliseconds (additive; present exactly when `sourcePath` is). */

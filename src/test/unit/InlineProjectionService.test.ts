@@ -2109,6 +2109,35 @@ suite("InlineProjectionService", () => {
       );
     });
 
+    test("marks a single-step inline frame, which can't declare a catalog, and not a queue", async () => {
+      await bindDraftInstance(orchestrator, draftPath);
+      const messages = viewAs(orchestrator, [[CLIENT_A, draftAddress]]);
+      await orchestrator.openInlineProjection(
+        CLIENT_A,
+        draftAddress,
+        wrapperId
+      );
+      assert.strictEqual(
+        lastView(messages, CLIENT_A).frames[0].singleStep,
+        undefined
+      );
+      await orchestrator.closeInlineProjection(CLIENT_A, 0);
+
+      const draft = await readJson(draftPath);
+      (draft.steps![1] as any).workflow = { prompt: "solo" };
+      await writeTrustedRunFile(draftPath, draft);
+      await orchestrator.openInlineProjection(
+        CLIENT_A,
+        draftAddress,
+        wrapperId
+      );
+
+      assert.strictEqual(
+        lastView(messages, CLIENT_A).frames[0].singleStep,
+        true
+      );
+    });
+
     test("is absent when the containing workflow declares no catalog", async () => {
       await bindDraftInstance(orchestrator, draftPath);
       const messages = viewAs(orchestrator, [[CLIENT_A, draftAddress]]);

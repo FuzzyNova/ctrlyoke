@@ -332,6 +332,16 @@ const HARNESS_CASES: UndoCase[] = [
     },
   },
   {
+    name: "worktree preset added in the presets section",
+    run: () => {
+      fireEvent.click(requireElement("settings-worktree-presets"));
+      fireEvent.change(screen.getByLabelText("New preset name"), {
+        target: { value: "lane" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Add preset" }));
+    },
+  },
+  {
     name: "worktree keep checkbox",
     setup: () => {
       useSettingsStore

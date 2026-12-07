@@ -108,10 +108,6 @@ const NOT_AUTHORABLE = new Map<string, string>([
   ["_runtime", "engine-written runtime block"],
   ["_templateMeta", "template-authoring surface, not a workflow property"],
   [
-    "worktreePresets",
-    "author-defined MCP lane preset catalog; preserved as workflow metadata and tested below, not edited as a dashboard execution property",
-  ],
-  [
     "use",
     "a script step reference's content (the preset name): it travels in the message's `text` like `script`, its editor block is checked by `CONTENT_CONTROLS`, and the reference form as a whole by the dedicated round-trip test below",
   ],
@@ -647,6 +643,8 @@ const UI_CONTROL_IDS: ReadonlyMap<string, readonly string[]> = new Map([
   // (`settings`). An inline workflow's own worktree is edited there too, in
   // its projection.
   ["worktree", ["${idPrefix}-worktree-mode"]],
+  // The Worktree presets section of the workflow properties panel.
+  ["worktreePresets", ["settings-worktree-presets"]],
 ]);
 
 const UI_CONTROL_OPTOUTS = new Map<string, string>();

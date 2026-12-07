@@ -237,6 +237,32 @@ Inside an inline sub-workflow, the selector lists the presets of the workflow
 that contains it, because the parent creates the child's worktree. A name the
 catalog doesn't define stays in the selector with a warning.
 
+### Editing a workflow's presets in the dashboard {#editing-presets}
+
+In **Workflow Properties > Harness**, expand **Worktree presets** directly
+under **Worktree**. The count in its header is the number of presets the
+workflow declares. Each row shows the preset's name, a **Managed** or **Named**
+chip, **Merges** for a merging preset, the branch for a named one, how many
+references use it, and its setup command. Expand a row to edit the preset as a
+Managed or Named worktree; **Add preset** creates one, and a preset's name can
+be changed or the preset deleted while nothing references it. Presets that
+agents may queue lanes into live only here, so an empty section says so.
+
+A named preset's row carries the note from [Named presets](#named-presets), and
+warns when its branch is the workflow's own named `worktree` branch (the run
+holds that worktree, so every lane would fail) or when another preset in the
+same catalog uses the same branch.
+
+**Edit preset** on a selected reference opens its row here, as does the
+**No worktree presets** hint. Changes apply to everything that uses the preset;
+deleting a preset leaves existing references with a warning.
+
+An inline sub-workflow written as a queue (`steps`) edits its own presets in
+this section while you are inside it. A single-step inline workflow can't
+declare presets, so the section is hidden. Inside an inline sub-workflow the
+selector offers the presets of the containing workflow, so **Edit preset**
+isn't offered there: go back to the containing workflow to change them.
+
 ### Where a reference can go
 
 `worktree: { use }` is accepted on:
