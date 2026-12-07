@@ -525,6 +525,63 @@ suite("WorkflowStepHandlers — success-path client echo", () => {
     assert.deepStrictEqual(events, ["insert", "properties", "insert"]);
   });
 
+  test("handleSetWorkflowStepPreset writes, republishes properties only on a change, and lets failures reach the router", async () => {
+    const calls: unknown[][] = [];
+    const events: string[] = [];
+    let changed = true;
+    const orchestrator = makeOrchestrator({
+      setWorkflowStepPreset: async (...args: unknown[]) => {
+        calls.push(args);
+        events.push("set");
+        if (args[1] && (args[1] as any).name === "boom")
+          throw new Error("nope");
+        return changed;
+      },
+    });
+    const settingsSync = {
+      sendWorkflowPropertiesToSettings: async () => {
+        events.push("properties");
+      },
+    } as unknown as DashboardSettingsSync;
+    const coordinator = new RecordingMutationCoordinator();
+    const handlers = new WorkflowStepHandlers(
+      () => orchestrator,
+      settingsSync,
+      coordinator
+    );
+    const preset = { step: { prompt: "x" } };
+
+    await handlers.handleSetWorkflowStepPreset(makeCtx(), {
+      type: MESSAGE_TYPES.SET_WORKFLOW_STEP_PRESET,
+      name: "fix",
+      preset,
+      expectExisting: false,
+    });
+    changed = false;
+    await handlers.handleSetWorkflowStepPreset(makeCtx(), {
+      type: MESSAGE_TYPES.SET_WORKFLOW_STEP_PRESET,
+      name: "fix",
+      preset: null,
+    });
+    await assert.rejects(
+      () =>
+        handlers.handleSetWorkflowStepPreset(makeCtx(), {
+          type: MESSAGE_TYPES.SET_WORKFLOW_STEP_PRESET,
+          name: "boom",
+          preset,
+        }),
+      /nope/
+    );
+
+    assert.deepStrictEqual(calls[0][1], {
+      name: "fix",
+      preset,
+      expectExisting: false,
+    });
+    assert.strictEqual((calls[1][1] as any).preset, null);
+    assert.deepStrictEqual(events, ["set", "properties", "set", "set"]);
+  });
+
   test("every insert source has an undo label, and presets read as Add step preset", () => {
     for (const source of Object.values(INSERT_STEP_SOURCES)) {
       assert.ok(INSERT_STEP_SOURCE_LABELS[source], source);

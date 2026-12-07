@@ -108,6 +108,7 @@ import type {
   ConditionPresetReference,
   EndCondition,
   ErrorBehavior,
+  StepPreset,
   EXECUTION_PROPERTY_KEYS,
   WorkflowSummary,
   WorkspaceWorktreeOwnership,
@@ -3727,6 +3728,24 @@ export interface InsertWorkflowStepMessage {
    * added, an identical one skipped, a different one refuses the insert.
    */
   conditions?: Record<string, ConditionPreset>;
+  mutation?: WorkflowDefinitionMutation;
+}
+
+/**
+ * Set or delete one entry of the workflow's own `stepPresets` map
+ * (webview -> extension). The host validates the name and the preset, writes
+ * the map as one definition mutation, and re-sends the workflow properties.
+ */
+export interface SetWorkflowStepPresetMessage {
+  type: typeof MESSAGE_TYPES.SET_WORKFLOW_STEP_PRESET;
+  name: string;
+  /** The preset to store; `null` deletes the named entry. */
+  preset: StepPreset | null;
+  /**
+   * `true` requires the name to exist (a confirmed replace), `false` requires
+   * it to be absent; omitted, the write does not care.
+   */
+  expectExisting?: boolean;
   mutation?: WorkflowDefinitionMutation;
 }
 

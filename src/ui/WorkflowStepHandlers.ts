@@ -20,6 +20,7 @@ import type {
   DeletePromptMessage,
   ExecuteDraftMessage,
   InsertWorkflowStepMessage,
+  SetWorkflowStepPresetMessage,
   RunExecutionControlMessage,
   StopChildRunMessage,
   ReorderPromptsMessage,
@@ -330,6 +331,39 @@ export class WorkflowStepHandlers {
     } catch (error) {
       Log.error("[WorkflowStepHandlers] Failed to update steps:", error);
     }
+  }
+
+  /**
+   * Failures are thrown, not logged: the router's catch-all reports them to the
+   * client and republishes its revisions.
+   */
+  async handleSetWorkflowStepPreset(
+    ctx: DashboardClientContext,
+    message: SetWorkflowStepPresetMessage
+  ): Promise<void> {
+    const orchestrator = this.getOrchestrator();
+    if (!orchestrator) {
+      throw new Error("WorkflowOrchestrator not initialized");
+    }
+    await this.mutationCoordinator.prepareDefinitionMutation(ctx, message);
+    const changed = await orchestrator.setWorkflowStepPreset(
+      this.mutationCoordinator.asWorkflowDefinitionMutation(message),
+      {
+        name: message.name,
+        preset: message.preset ?? null,
+        expectExisting: message.expectExisting,
+      },
+      ctx.clientId
+    );
+    if (changed) {
+      // A root-key write: the steps did not change, so the client learns the
+      // new map from the properties push, then the bumped revisions.
+      await this.settingsSync.sendWorkflowPropertiesToSettings(
+        ctx.postMessage,
+        ctx.clientId
+      );
+    }
+    await this.mutationCoordinator.publishViewIdentity(ctx);
   }
 
   async handleInsertWorkflowStep(

@@ -1935,6 +1935,10 @@ export class DashboardMessageRouter {
       await this.workflowStepHandlers.handleInsertWorkflowStep(ctx, message);
     });
 
+    table.set(MESSAGE_TYPES.SET_WORKFLOW_STEP_PRESET, async (message, ctx) => {
+      await this.workflowStepHandlers.handleSetWorkflowStepPreset(ctx, message);
+    });
+
     table.set(MESSAGE_TYPES.UPDATE_FINAL_PROMPT, async (message, ctx) => {
       await this.workflowStepHandlers.handleUpdateFinalStep(ctx, message);
     });

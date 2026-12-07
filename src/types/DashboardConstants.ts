@@ -727,6 +727,7 @@ export const MESSAGE_TYPES = {
   UPDATE_STEP_COLOR: "updateStepColor", // Update only a step's authored identity color
   UPDATE_STEPS: "updateSteps", // Apply one partial property patch to multiple editable steps
   INSERT_WORKFLOW_STEP: "insertWorkflowStep", // Insert a fully-shaped workflow step after a selected index
+  SET_WORKFLOW_STEP_PRESET: "setWorkflowStepPreset", // Set or delete one named entry in the workflow's own stepPresets map
   CANCEL_EDIT: "cancelEdit", // Exit edit mode
   SELECT_PROMPT_FOR_EDIT: "selectPromptForEdit", // Load prompt into editor
   DELETE_PROMPT: "deletePrompt", // Delete prompt from queue
@@ -3512,6 +3513,17 @@ export const INSERT_STEP_SOURCE_LABELS: Record<InsertStepSource, string> = {
   [INSERT_STEP_SOURCES.FAVORITE]: "Add favorite workflow",
 };
 
+/**
+ * What a workflow step-preset write did, for the definition-write log and the
+ * inline projection's undo label.
+ */
+export const STEP_PRESET_MUTATION_LABELS = {
+  SAVE: "Save step preset",
+  DELETE: "Delete step preset",
+} as const;
+export type StepPresetMutationLabel =
+  (typeof STEP_PRESET_MUTATION_LABELS)[keyof typeof STEP_PRESET_MUTATION_LABELS];
+
 /** Wording of the inline-projection dashboard controls and banners. */
 export const INLINE_PROJECTION_UI_TEXT = {
   /** Shown when the host refused a message because a projection is open (`INLINE_PROJECTION_ACTION_REFUSED`). */
@@ -3727,6 +3739,7 @@ export const INLINE_PROJECTION_MESSAGE_POLICY = {
   [MESSAGE_TYPES.UPDATE_STEP_COLOR]: IP.SERVED,
   [MESSAGE_TYPES.UPDATE_STEPS]: IP.SERVED,
   [MESSAGE_TYPES.INSERT_WORKFLOW_STEP]: IP.SERVED,
+  [MESSAGE_TYPES.SET_WORKFLOW_STEP_PRESET]: IP.SERVED, // an inline dispatch arm writes the projection's own map
   [MESSAGE_TYPES.UPDATE_FINAL_PROMPT]: IP.SERVED,
   [MESSAGE_TYPES.DELETE_PROMPT]: IP.SERVED,
   [MESSAGE_TYPES.REORDER_PROMPTS]: IP.SERVED,

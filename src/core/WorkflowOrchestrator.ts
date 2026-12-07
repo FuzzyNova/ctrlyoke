@@ -211,6 +211,10 @@ import type { PendingParallelGroupRange } from "./ParallelGroupTopology";
 import { Log } from "../utils/Log";
 import type { ConditionPreset } from "../types/CtrlYokeTypes";
 import { mergeConditionsPatch } from "../utils/ConditionsPatch";
+import {
+  applyStepPresetMutation,
+  type StepPresetMutation,
+} from "../utils/StepPresetMutation";
 import { getErrorMessage, hasErrnoCode } from "../utils/ErrorUtils";
 import { ConfigurationUtils } from "../utils/ConfigurationUtils";
 import { harnessAvailability } from "../utils/HarnessAvailability";
@@ -7532,6 +7536,83 @@ export class WorkflowOrchestrator
           );
         }
         return warning;
+      },
+    });
+  }
+
+  /**
+   * Set or delete one named entry of the viewed workflow's own `stepPresets`
+   * map (a lineage draft, a run file or an inline projection's definition) as
+   * one definition write. The map is read where it is written, so concurrent
+   * edits to other entries survive. A joined child's run-mode frame refuses it,
+   * as for any root-key change.
+   *
+   * @returns whether the map changed (an identical save or a delete of a
+   *   missing name writes nothing).
+   */
+  async setWorkflowStepPreset(
+    mutation: WorkflowDefinitionMutation | undefined,
+    change: StepPresetMutation,
+    clientId: string = this.PANEL_CLIENT_ID
+  ): Promise<boolean> {
+    const writeLive = async (instance: WorkflowInstance): Promise<boolean> => {
+      const outcome = applyStepPresetMutation(
+        instance.promptQueue.getWorkflowFile().stepPresets,
+        change
+      );
+      if (!outcome.changed) return false;
+      Log.info(`[WorkflowOrchestrator] ${outcome.label}: ${change.name}`);
+      await instance.updateWorkingFileProperties(
+        { [PROMPT_PROPERTIES.STEP_PRESETS]: outcome.next },
+        { allowDeletes: outcome.next === undefined }
+      );
+      return true;
+    };
+    return this.dispatchDefinitionMutation(mutation, clientId, {
+      draft: async (instance) => {
+        const changed = await writeLive(instance);
+        if (changed) await this.recordDefinitionWrite(undefined, clientId);
+        return changed;
+      },
+      run: async (runAddress, runMutation) => {
+        let changed = false;
+        await this.applyRunAddressedMutation(
+          runAddress,
+          clientId,
+          runMutation.expectedDefinitionRevision,
+          async (instance) => {
+            changed = await writeLive(instance);
+          },
+          async (workspaceRoot) => {
+            const written = await WorkingFileManager.updateStepPresetAtRun(
+              workspaceRoot,
+              runAddress.workflowKey,
+              runAddress.runRef,
+              change,
+              runMutation.expectedDefinitionRevision,
+              this.lineageRepository
+            );
+            changed = written.changed;
+            return written.changed ? written.definitionRevision : undefined;
+          },
+          // A root-key write: no steps or output change, so viewers get the
+          // lightweight properties push, never a full snapshot.
+          "properties"
+        );
+        return changed;
+      },
+      inline: async (queue) => {
+        const outcome = applyStepPresetMutation(
+          queue.getWorkflowFile().stepPresets,
+          change
+        );
+        if (outcome.changed) {
+          queue.updateWorkflowProperty(
+            PROMPT_PROPERTIES.STEP_PRESETS,
+            outcome.next
+          );
+        }
+        return outcome.changed;
       },
     });
   }

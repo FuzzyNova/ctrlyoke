@@ -58,6 +58,10 @@ import {
 } from "../types/DashboardConstants";
 import { isRecord } from "../utils/JsonTypeGuards";
 import { mergeConditionsPatch } from "../utils/ConditionsPatch";
+import {
+  applyStepPresetMutation,
+  type StepPresetMutation,
+} from "../utils/StepPresetMutation";
 import type { ConditionPreset } from "../types/CtrlYokeTypes";
 import { pathsEqual } from "../utils/PathCasing";
 import type { ExecutionState } from "../types/DashboardConstants";
@@ -2644,6 +2648,40 @@ export class WorkingFileManager {
         appliedKeys: result,
       })
     );
+  }
+
+  /**
+   * Set or delete one entry of a run's own `stepPresets` map. The next map is
+   * computed from the run file read under the definition lock, so two writers
+   * never lose each other's entries.
+   */
+  public static async updateStepPresetAtRun(
+    workspaceFolderPath: string,
+    workflowKey: WorkflowKey,
+    runRef: RunRef,
+    mutation: StepPresetMutation,
+    expectedDefinitionRevision: number,
+    lineageRepository: WorkflowLineageRepository = new WorkflowLineageRepository()
+  ): Promise<{ definitionRevision: number; changed: boolean }> {
+    return this.mutateRunDefinition(
+      workspaceFolderPath,
+      workflowKey,
+      runRef,
+      expectedDefinitionRevision,
+      (source) => {
+        const outcome = applyStepPresetMutation(source.stepPresets, mutation);
+        const workingFile: WorkingFile = { ...source };
+        if (outcome.changed) {
+          if (outcome.next) workingFile.stepPresets = outcome.next;
+          else delete workingFile.stepPresets;
+        }
+        return { workingFile, result: outcome.changed };
+      },
+      { lineageRepository, allowDuringPendingRewind: true }
+    ).then(({ definitionRevision, result }) => ({
+      definitionRevision,
+      changed: result,
+    }));
   }
 
   /** Addressed workflow name rename. */

@@ -1,0 +1,103 @@
+/**
+ * The pure half of a workflow step-preset write (`SET_WORKFLOW_STEP_PRESET`):
+ * validate the name and preset, then compute the workflow's next `stepPresets`
+ * map. Every target (lineage draft, run file, inline projection) calls this on
+ * the map it holds, so the rule is the same everywhere.
+ *
+ * Built-in names are NOT reserved here: a workflow's own map shadows the
+ * built-ins (decision 4 of `STEP_PRESETS_AND_ADD_STEP_MENU_PLAN.md`); only the
+ * settings library reserves them.
+ */
+import { CONDITION_PRESET_NAME_PATTERN } from "../types/ConditionPresetResolver";
+import type { StepPreset } from "../types/CtrlYokeTypes";
+import {
+  STEP_PRESET_MUTATION_LABELS,
+  type StepPresetMutationLabel,
+} from "../types/DashboardConstants";
+import { getDeclaredPreset } from "./McpNamedPresets";
+import { isRecord } from "./JsonTypeGuards";
+import { jsonDeepEqual } from "./JsonDeepEqual";
+import { validateWorkflowSchemaValue } from "./WorkflowSchemaValidation";
+
+/** JSON pointer of the preset definition in the bundled workflow schema. */
+const STEP_PRESET_SCHEMA_POINTER = "/$defs/stepPreset";
+
+export interface StepPresetMutation {
+  name: string;
+  /** The preset to store, or `null` to delete the named entry. */
+  preset: StepPreset | null;
+  /**
+   * Guard for a confirmation race: `true` requires the name to exist now
+   * (a replace the author confirmed), `false` requires it to be absent (a
+   * save that was shown no conflict). Omitted, the write does not care.
+   */
+  expectExisting?: boolean;
+}
+
+export interface StepPresetMutationResult {
+  /** The next map; `undefined` means the key is removed (the map is empty). */
+  next: Record<string, StepPreset> | undefined;
+  /** False when the write would leave the map as it is. */
+  changed: boolean;
+  label: StepPresetMutationLabel;
+}
+
+/**
+ * @throws Error the name or preset is invalid, or `expectExisting` no longer
+ *   matches the map.
+ */
+export function applyStepPresetMutation(
+  current: Readonly<Record<string, StepPreset>> | undefined,
+  mutation: StepPresetMutation
+): StepPresetMutationResult {
+  const { name, preset, expectExisting } = mutation;
+  if (typeof name !== "string" || !CONDITION_PRESET_NAME_PATTERN.test(name)) {
+    throw new Error(
+      `Invalid step preset name '${String(name)}': use a letter first, then letters, digits, '_' or '-'.`
+    );
+  }
+  if (preset !== null) {
+    if (
+      !isRecord(preset) ||
+      !validateWorkflowSchemaValue(STEP_PRESET_SCHEMA_POINTER, preset)
+    ) {
+      throw new Error(`Step preset '${name}' is not a valid step preset.`);
+    }
+  }
+
+  const existing = getDeclaredPreset(current, name);
+  if (expectExisting !== undefined && Boolean(existing) !== expectExisting) {
+    throw new Error(
+      expectExisting
+        ? `Step preset '${name}' no longer exists in this workflow.`
+        : `Step preset '${name}' already exists in this workflow.`
+    );
+  }
+
+  const label =
+    preset === null
+      ? STEP_PRESET_MUTATION_LABELS.DELETE
+      : STEP_PRESET_MUTATION_LABELS.SAVE;
+  const unchanged = {
+    next:
+      current && Object.keys(current).length > 0 ? { ...current } : undefined,
+    changed: false,
+    label,
+  };
+  if (
+    preset === null ? !existing : existing && jsonDeepEqual(existing, preset)
+  ) {
+    return unchanged;
+  }
+  const next: Record<string, StepPreset> = { ...(current ?? {}) };
+  if (preset === null) {
+    delete next[name];
+  } else {
+    next[name] = structuredClone(preset);
+  }
+  return {
+    next: Object.keys(next).length > 0 ? next : undefined,
+    changed: true,
+    label,
+  };
+}
