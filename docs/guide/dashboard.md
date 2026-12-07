@@ -192,6 +192,8 @@ inline workflow instead, after the same confirmation as **Copy from existing…*
 [Settings → Step Presets](/guide/settings), where you add, rename, delete and
 describe presets in your library, and **Edit step** opens a preset's step in the
 editor (**Save** writes it back to the preset, **Cancel** discards the edit).
+See [Step presets](/workflows/end-conditions#step-presets) for the preset
+format, lookup rules and MCP behavior.
 
 A preset is copied into the queue as an ordinary step, so editing the preset
 later doesn't change steps you already added. A preset that declares params
@@ -224,6 +226,8 @@ The preset keeps the step as written, minus its run state. Condition presets the
 step refers to are saved with it and added to the target workflow when the preset
 is used. A sub-workflow step that names its workflow by a relative path keeps the
 path, so a library preset resolves it against whichever workspace it is used in.
+See [Step presets](/workflows/end-conditions#step-presets) for the workflow map
+format and how preset edits affect steps already added.
 
 An empty step is an unfinished step. It loads and shows a warning, and the
 workflow can't be started while it is enabled and empty. Run, Re-run, Continue
