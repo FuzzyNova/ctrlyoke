@@ -243,8 +243,8 @@ catalog doesn't define stays in the selector with a warning.
 
 ### Editing a workflow's presets in the dashboard {#editing-presets}
 
-In **Workflow Properties > Harness**, expand **Worktree presets** directly
-under **Worktree**. The count in its header is the number of presets the
+In **Workflow Properties > Definitions**, expand **Worktree presets** (the
+**Manage presets** link under Harness → **Worktree** opens it). The count in its header is the number of presets the
 workflow declares. Each row shows the preset's name, a **Managed** or **Named**
 chip, **Merges** for a merging preset, the branch for a named one, how many
 references use it, and its setup command. Expand a row to edit the preset as a

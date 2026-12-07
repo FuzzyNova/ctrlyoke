@@ -192,14 +192,14 @@ same find bar.
 The footer under the editor holds quick pickers for the step's most-used
 properties:
 
-| Picker          | Sets                                                                                                                                                                                                                                      |
-| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Harness**     | The step's harness. Its badge shows the harness's usage percentage (see [Usage and stats](/guide/usage-and-stats)), and its tooltip says whether the CLI is installed. Changing it also clears the step's model and additional arguments. |
-| **Model**       | A model from the harness's list.                                                                                                                                                                                                          |
-| **Agent**       | An agent file to run the step as (see [Agents and skills](/workflows/agents-and-skills)).                                                                                                                                                 |
-| **Skills**      | Skills to attach.                                                                                                                                                                                                                         |
-| **Permissions** | The tool permission mode.                                                                                                                                                                                                                 |
-| **Context**     | Whether to resume a session, and which one: **Inherit**, **Resume** with an optional session ID or step number, **New Session**, or **Final Step Session**. See [Session management](/workflows/session-management).                      |
+| Picker             | Sets                                                                                                                                                                                                                                      |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Harness**        | The step's harness. Its badge shows the harness's usage percentage (see [Usage and stats](/guide/usage-and-stats)), and its tooltip says whether the CLI is installed. Changing it also clears the step's model and additional arguments. |
+| **Model**          | A model from the harness's list.                                                                                                                                                                                                          |
+| **Agent**          | An agent file to run the step as (see [Agents and skills](/workflows/agents-and-skills)).                                                                                                                                                 |
+| **Skills**         | Skills to attach.                                                                                                                                                                                                                         |
+| **Permissions**    | The tool permission mode.                                                                                                                                                                                                                 |
+| **Resume Session** | Whether to resume a session, and which one: **Inherit**, **Resume** with an optional session ID or step number, **New Session**, or **Final Step Session**. See [Session management](/workflows/session-management).                      |
 
 Each picker starts at **Inherit (…)**, naming the value the step gets from the
 workflow or your defaults. An icon is dimmed while the step inherits, and

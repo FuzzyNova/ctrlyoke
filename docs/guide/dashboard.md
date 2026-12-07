@@ -15,7 +15,7 @@ a wider layout. The same dashboard also runs in a browser (see
 | 2   | **Steps panel**         | Every step in the workflow, its status, and the final step at the bottom.                                                                  |
 | 3   | **Output**              | The output of each step as it runs, with a **Terminal** tab beside it for interactive sessions. See [The output pane](/guide/output).      |
 | 4   | **Prompt editor**       | Write a new step, or select a step to edit it. Its footer holds the per-step quick pickers and the **Queue** and **Run** buttons.          |
-| 5   | **Workflow Properties** | The workflow-level harness, context, validation, MCP, hooks and permissions. See [Workflow properties panel](/workflows/properties-panel). |
+| 5   | **Workflow Properties** | The workflow-level harness, definitions, validation, MCP, hooks and permissions. See [Workflow properties panel](/workflows/properties-panel). |
 
 On a wide window these sit side by side: steps on the left, output above the
 prompt editor in the centre, and Workflow Properties on the right. Drag the
