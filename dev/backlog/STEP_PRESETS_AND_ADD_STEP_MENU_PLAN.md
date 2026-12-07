@@ -703,22 +703,37 @@ Ships on its own and fixes the discoverability problem.
     is also env-safe) and the materializer matches them with
     `STEP_PRESET_PARAM_PATTERN`.
 
+- 2026-12-07, round 4 (reviewed in pass 5). Only the host half of stage 2
+  landed; both UI steps (Codex) quit without changing anything.
+  - 13c9fb288: `INSERT_WORKFLOW_STEP.conditions`, applied by one helper
+    (`src/utils/ConditionsPatch.ts`, `mergeConditionsPatch`,
+    `ConditionsPatchConflictError`) in the same write as the step for the
+    draft (`PromptQueue.insertStepAfterIndex` through
+    `persistDefinitionMutation`'s definition properties), run file
+    (`WorkingFileManager.insertStepAtRun`) and inline projection (one
+    `applyEdit`); the handler re-sends workflow properties after a patch.
+    `INSERT_STEP_SOURCES.PRESET` ("Add step preset"). The workflow's own
+    `stepPresets` reach the webview as a `WORKFLOW_READ_ONLY_PROPERTY_KEYS`
+    entry (out of undo, reset and the sanitizer; `EditableWorkflowProperties`
+    for the panel). `stepPresetLibrary: { user, workspace }` in the global
+    settings payload (workspace trust-filtered by `getScoped`).
+    `useEffectiveStepPresets()` with `selectOwnStepPresets` /
+    `selectStepPresetScope`. `npm test` green in pass 5.
+
 ### Next
 
-- **Round 4 (stage 2, queued):**
-  1. Host and data: the insert message carries a `conditions` patch applied
-     in the same undoable mutation (draft, run file, inline projection);
-     `INSERT_STEP_SOURCES.PRESET`; the workflow's own `stepPresets` reach the
-     webview; a trusted-only per-scope library always available to the
-     webview; a `useEffectiveStepPresets` selector.
-  2. The three preset submenus with condition `any` presets, the params form,
-     and insertion (select, no focus).
-  3. Favorite workflows under **Workflow presets ›** (file reference or
-     inline copy).
-- **Round 5 (stages 3 and 4):** Save as preset dialog; MCP `preset` item and
-  `metadata.stepPresets` (the MCP side reads catalogs on the host through the
-  round 4 catalog helper).
-- **Round 6 (stage 5):** settings page, `PRESET` editor target, properties
+- **Round 5 (rest of stage 2, queued):**
+  1. `ContextMenu` secondary text and non-interactive headings (small).
+  2. The three preset submenus with condition `any` presets, a preset insert
+     hook sharing `useAddStep`'s echo-wait/select, the params form, CHANGELOG
+     and docs.
+  3. Favorite workflows under **Workflow presets ›**: `originalFile` (from the
+     lineage descriptor) added to `RecentWorkflowEntry`, then a file reference
+     or an inline copy (`LINEAGE`).
+- **Round 6 (stages 3 and 4):** Save as preset dialog; MCP `preset` item and
+  `metadata.stepPresets` (host reads the catalogs with `listStepPresets`
+  over `ConfigurationUtils`/`getScoped`, `forMcp`).
+- **Round 7 (stage 5):** settings page, `PRESET` editor target, properties
   panel section, parity guards (`NOT_AUTHORABLE`, `PENDING_UI_PARITY`),
   docs.
 
@@ -785,3 +800,21 @@ Ships on its own and fixes the discoverability problem.
   holds different content fails the insert rather than overwrite it). MCP
   materializes on the host (round 5). Both read workspace-scope library
   entries only when the workspace is trusted (decision 12).
+- **Codex quits early on large steps** (pass 5). Round 4's two UI steps on
+  `gpt-6.1-terra` read the code and stopped at about 10% context with nothing
+  written, as round 1's engine step did. Large UI or cross-cutting steps go to
+  Claude Code; Codex gets small, tightly scoped steps, and the step after one
+  verifies its result and finishes it if it is missing.
+- **Untrusted workspace presets are hidden from the settings page too** (pass
+  5). `stepPresetsByScope.workspace` comes from `getScoped`, which withholds an
+  untrusted workspace's sensitive values, so stage 5's page cannot list or edit
+  them until the user approves. Decide in stage 5 whether the page should show
+  them read-only with a trust prompt, as the condition card does (check what it
+  does).
+- **Conditions patches can't be inserted into a joined child's frame** (pass
+  5): an inline run-mode frame rejects any root-key change as read-only, so a
+  preset that carries conditions fails there with that error. Acceptable; a
+  preset without carried conditions still inserts.
+- **Favorites need a file path on the workflow list** (pass 5).
+  `RecentWorkflowEntry` has no source path; the lineage descriptor's
+  `originalFile` is the one to expose.
