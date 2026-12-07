@@ -48,16 +48,16 @@ offers the same choices to agents, on any machine, without anyone's library.
 
 ## Today's state (verified 2026-12-07)
 
-|                           | Condition presets                                                                                                                 | Worktree presets                                                                        | Step presets                                               |
-| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| Workflow map              | `conditions`                                                                                                                      | `worktreePresets`                                                                       | `stepPresets`                                              |
-| Shipped                   | v0.10.0                                                                                                                           | unreleased                                                                              | unreleased                                                 |
-| How a step uses one       | `{ use }` reference, resolved against the workflow's own map only                                                                 | `{ use }` reference, resolved against the containing workflow's map                     | copied into the step when inserted; no reference           |
-| Dashboard pickers list    | workflow map only                                                                                                                 | workflow map only                                                                       | built-ins + library + workflow map                         |
-| Agents may use            | workflow map                                                                                                                      | workflow map ("without this property, agents cannot queue steps in their own worktree") | workflow map + library (not built-ins), minus `mcp: false` |
-| `mcp` flag                | no                                                                                                                                | no                                                                                      | yes (default `true`)                                       |
-| Properties panel          | Validation → Condition presets, include checkboxes over built-in + library + workflow rows (`buildPresetRows`, `togglePresetRow`) | Harness → Worktree presets, same                                                        | Validation → Step presets, the workflow map only           |
-| Seeded into new workflows | `defaultConditions`                                                                                                               | `defaultWorktreePresets`                                                                | none                                                       |
+|                                        | Condition presets                                                                                                                 | Worktree presets                                                                        | Step presets                                               |
+| -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| Workflow map                           | `conditions`                                                                                                                      | `worktreePresets`                                                                       | `stepPresets`                                              |
+| Shipped                                | v0.10.0                                                                                                                           | unreleased                                                                              | unreleased                                                 |
+| How a step uses one                    | `{ use }` reference, resolved against the workflow's own map only                                                                 | `{ use }` reference, resolved against the containing workflow's map                     | copied into the step when inserted; no reference           |
+| Dashboard pickers list                 | workflow map only                                                                                                                 | workflow map only                                                                       | built-ins + library + workflow map                         |
+| Agents may use                         | workflow map                                                                                                                      | workflow map ("without this property, agents cannot queue steps in their own worktree") | workflow map + library (not built-ins), minus `mcp: false` |
+| `mcp` flag                             | no                                                                                                                                | no                                                                                      | yes (default `true`)                                       |
+| Properties panel (Settings mirrors it) | Validation → Condition presets, include checkboxes over built-in + library + workflow rows (`buildPresetRows`, `togglePresetRow`) | Harness → Worktree presets, same                                                        | Validation → Step presets, the workflow map only           |
+| Seeded into new workflows              | `defaultConditions`                                                                                                               | `defaultWorktreePresets`                                                                | none                                                       |
 
 - **Pickers:**
   - `ConditionSourceSelect` (`components/shared/ConditionSourceSelect.tsx`)
@@ -71,6 +71,11 @@ offers the same choices to agents, on any machine, without anyone's library.
     presets in step presets cleanup pass 3. Choosing one carries the preset in
     through `INSERT_WORKFLOW_STEP.conditions`: the first piece of this plan,
     already done.
+- **Settings** mirrors the panel's pages (Settings → Workflow →
+  Harness/Validation/…): the condition presets card is on
+  `DefaultsValidationPage`, `WorktreePresetsCard` on `DefaultsHarnessPage`,
+  and the step presets library is a separate top-level **Step Presets** tab
+  (`StepPresetsSection`).
 - **MCP readers** of each map:
   - Conditions: `summarizeMcpConditionPresets`,
     `materializeMcpConditionPreset`, the ungated-steps warning and its lane
@@ -205,30 +210,39 @@ offers the same choices to agents, on any machine, without anyone's library.
    [Follow-up](#follow-up-step-preset-references)): then the menu inserts a
    linked step, which copies the preset in.
 
-7. **The workflow's Step presets section moves to the MCP page** and keeps
-   the name **Step presets**, matching **Condition presets** and **Worktree
-   presets**. Today agents are the section's only purpose, so it sits under
-   the ctrlyoke server configuration. Step-preset references (see
-   [Follow-up](#follow-up-step-preset-references)) would give it a second
-   purpose, which is why the name stays general. That follow-up can revisit
-   where the section lives. The section becomes the same include-checkbox
-   catalog as the other two kinds: built-in, library and workflow rows,
-   checked when the workflow defines the preset, with Edit step, Save to
-   library, rename and delete on workflow rows.
-   - All library presets are listed, not only those with `mcp` on. A library
-     preset with `mcp: false` shows "Hidden from agents". Checking it copies
-     it with `mcp: false`, and it then gets the decision 10 warning.
-   - The help text says agents can queue only the checked presets that are
-     available to agents, and that the Add step menu offers every preset
-     regardless.
-   - If **ctrlyoke** isn't in the workflow's `mcpServers`, the section shows a
-     note that no agent can reach these presets.
+7. **All three catalogs live on the Definitions page**, in the workflow
+   panel and in Settings → Workflow. `PROPERTIES_PAGES_REDESIGN_PLAN.md`
+   does the move: Context becomes **Definitions** (Variables, then a
+   **Presets** group with Condition, Worktree and Step presets), the
+   session controls move to Harness, the step preset library leaves its
+   top-level Settings tab, and the panel stays at six tabs. That plan lands
+   first and moves the sections as they are. This plan only changes what's
+   inside them.
+   - **The MCP page gets a summary, not a catalog:** "Agents can use 3 step,
+     2 condition and 1 worktree preset", linking to the Presets group. When
+     **ctrlyoke** isn't in the workflow's `mcpServers`, it adds that no agent
+     can reach them.
+   - **The Step presets section keeps its name**, matching **Condition
+     presets** and **Worktree presets**. Step-preset references (see
+     [Follow-up](#follow-up-step-preset-references)) give it a purpose beyond
+     agents, which is also why it doesn't go on the MCP page. It becomes the
+     same include-checkbox catalog as the other two: built-in, library and
+     workflow rows, checked when the workflow defines the preset, with Edit
+     step, Save to library, rename and delete on workflow rows.
+     - All library presets are listed, not only those with `mcp` on. A
+       library preset with `mcp: false` shows "Hidden from agents". Checking
+       it copies it with `mcp: false`, and it then gets the decision 10
+       warning.
+     - The help text says agents can queue only the checked presets that are
+       available to agents, and that the Add step menu offers every preset
+       regardless.
 
 8. **"No presets" becomes rare, not gone.** The only built-in condition
    preset, `committed`, is end-condition only. A pre-condition dropdown with an
    empty library still has nothing to offer. The row reads "No condition
    preset can be used as a pre-condition" and the dropdown gains **Manage
-   presets…** (opening Settings → the condition library). Worktree
+   presets…** (opening the condition presets card in Settings → Workflow →
+   Definitions, decision 7). Worktree
    built-ins (`isolated`, `merge-back`) fit everywhere.
 
 9. **Single-step inline definitions can define presets too** (see the next
@@ -253,12 +267,12 @@ offers the same choices to agents, on any machine, without anyone's library.
     and `defaultWorktreePresets`. It is a list of built-in or library names,
     copied into a new workflow's `stepPresets` by `PromptFileLoader`'s
     seeding (`seedPresets`) and by the properties panel's reset-all. An
-    unknown name is a logged warning, as for the other two. Settings →
-    **Step Presets** gets the same per-row default checkbox as the condition
-    and worktree library pages. This supersedes the step presets plan's "no
+    unknown name is a logged warning, as for the other two. The step presets
+    card on Settings → Workflow → Definitions (decision 7) gets the same per-row
+    default checkbox as the condition and worktree cards. This supersedes the step presets plan's "no
     `defaults.stepPresets`, nothing is seeded", and
     `WorkflowDefaultsSchemaCoverage.test.ts` drops that opt-out. The
-    checkbox on all three settings pages reads **Add to new workflows**,
+    checkbox on all three cards reads **Add to new workflows**,
     which stays true once step-preset references give the copies a second
     purpose.
 
@@ -344,26 +358,32 @@ Check `git tag` before stage 1. Both versions are unreleased as of
 
 ### Stage 2: agents use only the workflow's step presets
 
+Needs `PROPERTIES_PAGES_REDESIGN_PLAN.md` (the Definitions page) first.
+
 1. `forMcp` reads the workflow catalog only. Drop the library from
    `McpStepPresetResolver` and the `metadata.stepPresets` `source` values it
    no longer produces.
-2. Move the **Step presets** section to the MCP page, rebuilt on
-   `buildPresetRows` with include checkboxes over built-in + library +
-   workflow rows (decision 7). Its **Available to agents (MCP)** checkbox is
-   editable on workflow rows, and it has the decision 10 warning. Update
-   the settings catalog landmark and the parity guard.
-3. `defaultStepPresets` (decision 11): settings schema and types,
+2. Rebuild the **Step presets** section on Definitions (where
+   `PROPERTIES_PAGES_REDESIGN_PLAN.md` has put it) on `buildPresetRows`, with
+   include checkboxes over built-in + library + workflow rows,
+   **Available to agents (MCP)** editable on workflow rows, and the decision
+   10 warning. Add the MCP page summary line (decision 7).
+3. The settings step presets card on Settings → Workflow → Definitions: the
+   same rows and checkboxes for the library.
+4. `defaultStepPresets` (decision 11): settings schema and types,
    `ConfigurationUtils`, `SETTING_PATHS`, the payload, seeding in
-   `PromptFileLoader` and the panel's reset-all, and the settings page's
+   `PromptFileLoader` and the panel's reset-all, and the step presets card's
    **Add to new workflows** checkbox. Relabel the condition and worktree
-   pages' checkbox to match.
-4. Tests:
+   cards' checkbox to match.
+5. Tests:
    - a library-only preset is refused by `append_step` with the usable list;
    - checking a library row copies it;
-   - the MCP page section and its warning;
+   - the rebuilt Step presets section and its warning, and the MCP summary
+     line;
+   - the settings step presets card's rows and **Add to new workflows**;
    - a new workflow is seeded from `defaultStepPresets`, and an unknown name
      logs a warning.
-5. Docs: the step presets guide section, `mcp-tools.md` ("define it in the
+6. Docs: the step presets guide section, `mcp-tools.md` ("define it in the
    workflow"), the orchestrator agent template, the syntax skill, and the
    generated settings reference (`npm run schema:update`). Rewrite the step
    presets **Added** entry.
