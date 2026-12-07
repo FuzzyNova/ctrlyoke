@@ -678,24 +678,49 @@ Ships on its own and fixes the discoverability problem.
     step editor's loop-back placeholder (`EDITOR_PLACEHOLDER_TEXT.FINAL_PROMPT`)
     with "Write a prompt…". Restored, with a test.
 
+- 2026-12-07, round 3 (reviewed in pass 4). Stage 1 is complete.
+  - 158acdac9: template instantiation leaves a step preset's declared params
+    as written and does not list them as template variables
+    (`src/utils/TemplatePresetParams.ts`, `mapTemplateScalars`,
+    `TemplateManager.extractTemplateVariables`).
+  - a2ad5cb8d: `src/types/StepPresetMaterializer.ts` (webview-safe):
+    `listStepPresets`/`findStepPreset` (`STEP_PRESET_SOURCES`, `forMcp`),
+    `materializeStepPreset` (params, `literalEnvKeys`, condition carry-in
+    through `decidePresetCarry`, optional `defaultMaxRetries` for a baked end
+    condition), `captureStepPreset`, `findPlaceholderCandidates`. The
+    placeholder syntax moved to `src/utils/TemplatePlaceholders.ts`, which
+    `TemplateManager` delegates to; `src/utils/JsonDeepEqual.ts`.
+  - c855a6b19: settings plumbing. `SETTING_PATHS.STEP_PRESETS`,
+    `ConfigurationUtils.getStepPresets`, default `{}`, workspace sensitivity,
+    `stepPresets` in the global settings payload and `stepPresetsByScope` in
+    the full settings payload, store fields, reserved built-in names in the
+    settings schema (`propertyNames.not.enum`, tested against
+    `getReservedStepPresetNames()`).
+  - Review fix (pass 4): preset param names allowed `_`, `-` and a capital
+    first letter, but substitution used the template pattern
+    (`[a-z][a-zA-Z0-9]*`), so `{target_branch}` was silently never filled.
+    Param names are now `^[A-Za-z][A-Za-z0-9_]*$` (no hyphen, so every name
+    is also env-safe) and the materializer matches them with
+    `STEP_PRESET_PARAM_PATTERN`.
+
 ### Next
 
-- **Round 3 (queued, rest of stage 1):**
-  1. Template placeholders inside `stepPresets` (see Decisions, pass 3):
-     preset params are left for insertion, not treated as template variables.
-  2. Settings plumbing: `CtrlYokeSettings`/`ConfigurationUtils`/`SETTING_PATHS`,
-     per-scope payloads in the webview settings store, the reserved-name
-     validation error, and `SENSITIVE_WORKSPACE_SETTINGS`.
-  3. `StepPresetMaterializer` (pure, webview-safe): lookup order, params
-     (prompt text versus script `env`), condition carry-in through
-     `decidePresetCarry`, stripping.
-- **Round 4 (stage 2):** dashboard payload of the effective presets, preset
-  submenus, params form, insertion with the conditions patch in one undoable
-  mutation.
+- **Round 4 (stage 2, queued):**
+  1. Host and data: the insert message carries a `conditions` patch applied
+     in the same undoable mutation (draft, run file, inline projection);
+     `INSERT_STEP_SOURCES.PRESET`; the workflow's own `stepPresets` reach the
+     webview; a trusted-only per-scope library always available to the
+     webview; a `useEffectiveStepPresets` selector.
+  2. The three preset submenus with condition `any` presets, the params form,
+     and insertion (select, no focus).
+  3. Favorite workflows under **Workflow presets ›** (file reference or
+     inline copy).
 - **Round 5 (stages 3 and 4):** Save as preset dialog; MCP `preset` item and
-  `metadata.stepPresets`.
+  `metadata.stepPresets` (the MCP side reads catalogs on the host through the
+  round 4 catalog helper).
 - **Round 6 (stage 5):** settings page, `PRESET` editor target, properties
-  panel section, parity guards, docs.
+  panel section, parity guards (`NOT_AUTHORABLE`, `PENDING_UI_PARITY`),
+  docs.
 
 ### Decisions
 
@@ -739,3 +764,24 @@ Ships on its own and fixes the discoverability problem.
 - **Process note** (pass 2): round 1's Codex engine step quit at 9% context
   without changing anything. Large cross-cutting engine steps now go to Claude
   Code, and every prompt says to finish the work rather than stop early.
+- **Reserving built-in names narrows the settings schema** (pass 4). The
+  round 3 step flagged it against "only widens"; it is fine because
+  `stepPresets` itself is new in this unreleased v3.
+- **Preset param names** (pass 4): `^[A-Za-z][A-Za-z0-9_]*$`, one pattern
+  for prompt and script presets. Prompt substitution matches any declared
+  name (`STEP_PRESET_PARAM_PATTERN`), not only the narrower template
+  variable form; script presets still reject names that aren't env-safe.
+- **Steps have no parallel-group membership field** (pass 4). Groups are
+  queue topology (`parallelGroups`), so decision 8's "strip parallel group
+  membership" needs nothing in capture.
+- **Carry-in is top-level only** (pass 4). Condition references inside a
+  workflow-type preset's inline definition are not walked; that definition
+  carries its own `conditions`. Revisit if it bites.
+- **The dashboard materializes in the webview** (pass 4, for round 4). An
+  inserted preset step is no more privileged than a pasted step, so the
+  webview runs `materializeStepPreset` and sends the result through
+  `INSERT_WORKFLOW_STEP` with a `conditions` patch; the host applies both in
+  one mutation and adds only names the target still lacks (a name that now
+  holds different content fails the insert rather than overwrite it). MCP
+  materializes on the host (round 5). Both read workspace-scope library
+  entries only when the workspace is trusted (decision 12).
