@@ -110,7 +110,7 @@ Released — `0.2.0` shipped publicly on October 20, 2026 (VS Code Marketplace, 
 - **Workflow and settings schemas**: follow "Changing the schemas" in `CONTRIBUTING.md` — `npm run schema:bump` first, then a migration in `src/utils/FormatMigrations.ts` and a fixture. Renaming or removing a field, narrowing a type, or changing a meaning or default is a bump.
 - **Persisted state** (run files, timeline, locks, registries and every other file carrying a `schemaVersion`): bump that format's version and keep reading the older version (migrate on read). A file written by a newer ctrlyoke stays read-only (`src/utils/PersistedSchemaGuard.ts`).
 - **CLI `--json` envelopes, exit codes, flags, MCP tools, command IDs and setting keys**: change additively within the current `schemaVersion`; a breaking change needs a new version or a deprecated alias that keeps the old form working.
-- Record every behavior change users will notice under the release's **Changed** heading in `CHANGELOG.md`.
+- Record a behavior change users will notice under **Changed** (or a fix under **Fixed**) in `CHANGELOG.md` **only if the feature it touches has shipped in a tagged release**. First check: `git fetch --tags`, then `git show $(git tag --list "v*" --sort=-v:refname | head -1):CHANGELOG.md` and look for the feature. If it hasn't shipped, users have never seen the old behavior: rewrite that feature's existing **Added** entry under `## [Unreleased]` so it describes the current behavior as if it had always worked that way, and add no **Changed** or **Fixed** entry. See "Changelog entries" in `CONTRIBUTING.md`.
 
 Internal code is still free to change: refactor boldly behind those contracts and keep the architecture clean.
 

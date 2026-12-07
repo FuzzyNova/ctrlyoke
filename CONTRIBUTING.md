@@ -82,6 +82,14 @@ Record the removal in `CHANGELOG.md` too. When you deprecate something, add a re
 
 - **A version is released only once its `vX.Y.Z` tag exists**, because pushing the tag is what publishes. `git fetch --tags` and then `git tag --list "v*" --sort=-v:refname` gives the latest release first. `npm view ctrlyoke version` shows what npm serves, which lags the tag until the staged package is approved. Never decide whether a version is released from `package.json` or `CHANGELOG.md`.
 - **Changelog entries stay under `## [Unreleased]`** until the release commit. The post-release bump changes only `package.json` and `package-lock.json` and never adds a version heading.
+
+### Changelog entries
+
+The changelog tells users what differs from the release they have. A feature that no tag has shipped has no "before" for them, so its follow-up work is not a change:
+
+- **Before writing a Changed or Fixed entry, check that the feature shipped.** `git fetch --tags`, then `git show $(git tag --list "v*" --sort=-v:refname | head -1):CHANGELOG.md` and search it for the feature. If its **Added** entry is still under `## [Unreleased]`, it has not shipped.
+- **Unreleased feature:** edit its **Added** entry so it describes how the feature works now, as if it had been built that way from the start, and add no **Changed** or **Fixed** entry. Drop sentences the change made untrue rather than appending "now …" or "no longer …". A fix to unreleased behavior usually needs no changelog edit at all, unless the entry described the broken behavior.
+- **Released feature:** a user-visible behavior change goes under **Changed** and a bug fix under **Fixed**, phrased against what the last release did.
 - **When docs or messages name the last version with old behavior** ("runs recorded by ctrlyoke X or earlier"), X is the latest tag. Don't use `package.json`'s version, which isn't released yet.
 - The bump assumes the next release is a patch. If it turns out to be a minor or major release, the release commit sets that version instead.
 
