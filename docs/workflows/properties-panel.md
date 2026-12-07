@@ -85,29 +85,27 @@ preset a reference still uses.
 
 ## Definitions
 
-![Outdated Context page capture with Resume Session, Prior Context set to Previous 2 with Summary detail, and a workflow variable](/screenshots/context-tab-800x1600.png){.panel-shot}
+![Earlier Context page capture showing session controls and a workflow variable; session controls now appear under Harness](/screenshots/context-tab-800x1600.png){.panel-shot}
 
 **Variables** are workflow-level <code v-pre>{{name}}</code> values. Use **Bulk
-edit** to paste several `name=value` lines at once.
-
-The **Prior Context** setting injects earlier step outputs into each prompt.
-The detail dropdown below the selector sets `priorContextDetail`: **Full** sends each
-step's complete record, and **Summary** sends a bounded excerpt (the start of
-the prompt, the files changed, and the end of the reply). Choosing **Previous
-N** shows a count field, and choosing **Custom** shows a field for specific
-prompt numbers, such as `1,2,4-10`. Choosing **Completed run output** shows a
-workflow field and an optional run number field; see
-[Output from another workflow](/workflows/context-files#output-from-another-workflow).
-See also
-[Prior output references](/workflows/context-files#prior-output-references).
+edit** to paste several `name=value` lines at once. Session controls, including
+**Prior Context**, are in Harness → **Session**. Prior Context injects earlier
+step outputs into each prompt. Its detail dropdown sets `priorContextDetail`:
+**Full** sends each step's complete record, and **Summary** sends a bounded
+excerpt (the start of the prompt, the files changed, and the end of the reply).
+Choosing **Previous N** shows a count field, and choosing **Custom** shows a
+field for specific prompt numbers, such as `1,2,4-10`. Choosing **Completed run
+output** shows a workflow field and an optional run number field; see
+[Output from another workflow](/workflows/context-files#output-from-another-workflow)
+and [Prior output references](/workflows/context-files#prior-output-references).
 
 ### Presets
 
 Definitions groups the **Condition presets**, **Worktree presets**, and **Step
-presets** catalogs. Condition presets are described in [End conditions and
-pre-conditions](/workflows/end-conditions); worktree presets are described in
-[Worktree presets](/workflows/worktrees#worktree-presets). See [End conditions and pre-conditions](/workflows/end-conditions)
-and [Worktree presets](/workflows/worktrees#worktree-presets) for details.
+presets** catalogs under **Presets**. The condition catalog is documented in
+[End conditions and pre-conditions](/workflows/end-conditions), worktree
+presets in [Worktree presets](/workflows/worktrees#worktree-presets), and step
+presets in [The Add step menu](/guide/dashboard#add-step-menu).
 
 ## Context {#context}
 
