@@ -104,6 +104,14 @@ interface InlineTestRunState {
   /** Ask the host for the Test runs of one inline path. */
   requestRuns: (address: InlineAddress) => void;
   resolveRuns: (message: InlineTestRunsLoadedMessage) => void;
+  /**
+   * Remove deleted runs of the Test run lineage `workflowKey` from every
+   * loaded list at once: `runRef`, or all of them when it is omitted. The
+   * host's delete broadcasts nothing for a lineage the client does not view,
+   * so a list would otherwise keep them until asked again. A no-op for any
+   * other lineage.
+   */
+  dropRuns: (workflowKey: WorkflowKey, runRef?: RunRef) => void;
   /** Send `RUN_INLINE_TEST`; `frameLabels` are the breadcrumb labels to show once the run opens. */
   launch: (
     request: PendingTestRunConfirmation["request"],
@@ -181,6 +189,28 @@ export const useInlineTestRunStore = create<InlineTestRunState>((set, get) => ({
       },
     }));
   },
+
+  dropRuns: (workflowKey, runRef) =>
+    set((state) => {
+      let changed = false;
+      const runLists: Record<string, InlineTestRunList> = {};
+      for (const [key, list] of Object.entries(state.runLists)) {
+        if (
+          list.status !== INLINE_TEST_RUN_LIST_STATUSES.LOADED ||
+          list.workflowKey !== workflowKey
+        ) {
+          runLists[key] = list;
+          continue;
+        }
+        const runs =
+          runRef === undefined
+            ? []
+            : list.runs.filter((run) => run.summary.runRef !== runRef);
+        changed ||= runs.length !== list.runs.length;
+        runLists[key] = { ...list, runs };
+      }
+      return changed ? { runLists } : state;
+    }),
 
   launch: (request, frameLabels) => {
     const requestId = nextRequestId("inline-test-run");

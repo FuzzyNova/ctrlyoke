@@ -713,12 +713,15 @@ the inline workflow.
   reading `$parent:` output fails with "this workflow was not started by a parent
   workflow". Before such a test starts, a confirmation lists each step that reads
   the parent and what it reads, and you can still run it.
-- **Where Test runs appear.** Each shows as **Test run** in the **Test runs**
-  list at the right of the breadcrumb bar, newest first, and not in the parent's
-  history dropdown.
+- **Where Test runs appear.** Inside the inline workflow, the header's run
+  segment, next to the workflow name, reads **Test runs** with their count
+  (such as **Test runs · 4**). It opens the run list for this inline workflow's
+  Test runs, newest first, named **Test run #N**, with the token, cost and time
+  figures of any run list. They are not in the parent's run list.
   Opening one shows it as a level in the breadcrumb, such as
   `Release › Verify › Test run #2`; **Back** returns to the inline workflow it
-  tested. A Test run opens as soon as it starts, with the usual **Pause**,
+  tested. While a Test run is on screen the run segment reads **Test run #N** and
+  opens the same list. A Test run opens as soon as it starts, with the usual **Pause**,
   **Resume** and **Stop**. While a Test run of an inline workflow, or of one
   nested inside it, is
   live or paused, that step shows a **Test run** badge next to its run state. It

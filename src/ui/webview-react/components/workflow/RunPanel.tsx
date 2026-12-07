@@ -83,6 +83,10 @@ interface RunPanelProps {
   onDeleteAllRuns: () => void;
   /** Row to scroll into view once (the viewed run, when opened via the badge). */
   scrollToKey?: string | null;
+  /** A run row's name from its display ID; "Run N" when omitted ("Test run #N" for Test runs). */
+  formatRunLabel?: (runId: number) => string;
+  /** What an empty list says; "No runs yet." when omitted. */
+  emptyLabel?: string;
 }
 
 /**
@@ -116,6 +120,8 @@ export const RunPanel: React.FC<RunPanelProps> = ({
   onDeleteRun,
   onDeleteAllRuns,
   scrollToKey = null,
+  formatRunLabel,
+  emptyLabel = "No runs yet.",
 }) => {
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const [showDeleteAllModal, setShowDeleteAllModal] = useState(false);
@@ -254,7 +260,7 @@ export const RunPanel: React.FC<RunPanelProps> = ({
           <div className="px-3 py-3 text-sm text-error-fg">{loadError}</div>
         ) : rows.length === 0 ? (
           <div className="px-3 py-3 text-sm text-description-fg">
-            No runs yet.
+            {emptyLabel}
           </div>
         ) : (
           <VirtualizedDropdownList
@@ -287,6 +293,7 @@ export const RunPanel: React.FC<RunPanelProps> = ({
                   scheduleOnOtherHost={scheduleOnOtherHost}
                   draftDirectory={draftDirectory}
                   onOpenContextMenu={onOpenContextMenu}
+                  formatRunLabel={formatRunLabel}
                   onSelect={() => handleSelect(row)}
                   onDelete={
                     row.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN

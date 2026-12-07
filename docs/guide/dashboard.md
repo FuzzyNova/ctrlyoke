@@ -254,7 +254,10 @@ cost, and its run time. Durations everywhere in the dashboard read as a clock:
 Each time a workflow runs it creates a numbered **run**. The `#N ›` at the right
 of a row opens that workflow's runs, newest first, with **Newer run** and
 **Older run** buttons. When the workflow you're viewing has more than one run,
-the header also shows a **Run N** badge that opens the same list.
+the header also shows a **Run N** badge that opens the same list. Inside an
+inline workflow the badge names the run it belongs to: the parent's **Run N**
+for a child run, or **Test runs** for a definition, which is part of no run and
+opens its [Test runs](/workflows/sub-workflow-steps#test-run) instead.
 
 Right-click a workflow or run for:
 

@@ -31,6 +31,7 @@ import {
   WORKFLOW_ROW_TIERS,
   WORKFLOW_VIEW_ADDRESS_KIND,
   WORKFLOW_DELETE_SCOPES,
+  INLINE_PROJECTION_UI_TEXT,
   RUN_SUMMARY_CACHE_STATUSES,
 } from "@root/types/DashboardConstants";
 import { WorkflowList, type UnifiedWorkflowRow } from "./WorkflowList";
@@ -49,11 +50,18 @@ import {
   useIsPauseRequested,
   usePauseRequestStore,
 } from "@store/pauseRequestStore";
+import { navigateToWorkflowAddress } from "../../utils/runNavigation";
 import {
-  navigateToWorkflowAddress,
-  isDisplayedLineageDrillable,
-  viewedRunLabel,
-} from "../../utils/runNavigation";
+  useRunIdentitySegment,
+  type RunPanelTarget,
+} from "@hooks/useRunIdentitySegment";
+import {
+  INLINE_TEST_RUN_LIST_STATUSES,
+  useInlineTestRunStore,
+} from "@store/inlineTestRunStore";
+import { openTestRunAsFrame } from "@utils/inlineTestRunNavigation";
+import { workflowViewAddressKey } from "@utils/viewAddress";
+import { testRunCrumbLabel } from "@root/utils/TestRunLabels";
 import { postWorkflowDefinitionMutation } from "../../utils/workflowMutation";
 import { inlineRootLabel } from "@utils/inlineUndoStash";
 import { startNewBlankWorkflow } from "../../utils/newWorkflow";
@@ -111,6 +119,20 @@ import { upcomingScheduleRunAt } from "@utils/workflowScheduleDisplay";
 
 interface WorkflowSwitcherProps {
   className?: string;
+}
+
+/** Whether two run panels list the same runs: one lineage's, or one inline workflow's Test runs. */
+function isSameRunPanel(a: RunPanelTarget | null, b: RunPanelTarget): boolean {
+  if (!a) return false;
+  if (a.testRuns || b.testRuns) {
+    return (
+      !!a.testRuns &&
+      !!b.testRuns &&
+      workflowViewAddressKey(a.testRuns.address) ===
+        workflowViewAddressKey(b.testRuns.address)
+    );
+  }
+  return a.workflowKey === b.workflowKey;
 }
 
 const WORKFLOW_ROW_SELECTOR =
@@ -388,10 +410,9 @@ export const WorkflowSwitcher: React.FC<WorkflowSwitcherProps> = ({
   const [dropdownView, setDropdownView] = useState<
     (typeof WORKFLOW_DROPDOWN_VIEWS)[keyof typeof WORKFLOW_DROPDOWN_VIEWS]
   >(WORKFLOW_DROPDOWN_VIEWS.WORKFLOWS);
-  const [drilledWorkflow, setDrilledWorkflow] = useState<{
-    workflowKey: WorkflowKey;
-    workflowName: string;
-  } | null>(null);
+  const [drilledWorkflow, setDrilledWorkflow] = useState<RunPanelTarget | null>(
+    null
+  );
   // The run panel remains mounted while returning to the workflow list so its
   // slide-right exit is visible instead of the two views swapping abruptly.
   // Opening from a workflow-row indicator is a lateral drill-in (animated); the
@@ -493,6 +514,23 @@ export const WorkflowSwitcher: React.FC<WorkflowSwitcherProps> = ({
   // back and forth every animation frame right at its threshold; do not route
   // either measurement through a bare threshold comparison of your own.
   const [narrowRef, isNarrow] = useElementNarrow<HTMLButtonElement>(320);
+  // The header's third segment: the run on screen, or a definition's Test runs.
+  const runSegment = useRunIdentitySegment(displayName, isNarrow);
+  // A Test run panel lists its inline workflow's Test runs; their lineage is
+  // known once the host's list names it (never, for a path not yet tested).
+  const testRunPanelList = useInlineTestRunStore((s) =>
+    drilledWorkflow?.testRuns
+      ? s.runLists[workflowViewAddressKey(drilledWorkflow.testRuns.address)]
+      : undefined
+  );
+  const runPanelWorkflowKey: WorkflowKey | undefined = drilledWorkflow
+    ? drilledWorkflow.testRuns
+      ? (drilledWorkflow.testRuns.workflowKey ??
+        (testRunPanelList?.status === INLINE_TEST_RUN_LIST_STATUSES.LOADED
+          ? testRunPanelList.workflowKey
+          : undefined))
+      : drilledWorkflow.workflowKey
+    : undefined;
   const [veryNarrowRef, isVeryNarrow] =
     useElementNarrow<HTMLButtonElement>(220);
   const mergedMainButtonRef = useCallback(
@@ -1133,13 +1171,14 @@ export const WorkflowSwitcher: React.FC<WorkflowSwitcherProps> = ({
   // The run-identity badge always drills into the *displayed* lineage's own
   // panel, so its summaries are already in uiStore — no fetch needed.
   const handleOpenDisplayedRunPanel = useCallback(() => {
-    if (!displayedViewAddress) return;
+    if (!runSegment) return;
+    const target = runSegment.panel;
     const alreadyShowingThisPanel =
       isDropdownOpen &&
       !isDropdownClosing &&
       !scheduleTarget &&
       dropdownView === WORKFLOW_DROPDOWN_VIEWS.RUNS &&
-      drilledWorkflow?.workflowKey === displayedViewAddress.workflowKey;
+      isSameRunPanel(drilledWorkflow, target);
     if (alreadyShowingThisPanel) {
       closeDropdown();
       return;
@@ -1150,13 +1189,15 @@ export const WorkflowSwitcher: React.FC<WorkflowSwitcherProps> = ({
     enterRunDrawer(false);
     resetScheduleDrawer();
     setScheduleTarget(null);
-    setDrilledWorkflow({
-      workflowKey: displayedViewAddress.workflowKey,
-      workflowName: displayName,
-    });
+    setDrilledWorkflow(target);
+    // An inline workflow's Test runs are asked for afresh each time: a test
+    // may have started or finished since the label's count was read.
+    if (target.testRuns && !target.testRuns.workflowKey) {
+      useInlineTestRunStore.getState().requestRuns(target.testRuns.address);
+    }
     setDropdownView(WORKFLOW_DROPDOWN_VIEWS.RUNS);
   }, [
-    displayedViewAddress,
+    runSegment,
     isDropdownOpen,
     isDropdownClosing,
     dropdownView,
@@ -1164,7 +1205,6 @@ export const WorkflowSwitcher: React.FC<WorkflowSwitcherProps> = ({
     scheduleTarget,
     closeDropdown,
     updateDropdownTop,
-    displayName,
     enterRunDrawer,
     resetScheduleDrawer,
   ]);
@@ -1197,9 +1237,41 @@ export const WorkflowSwitcher: React.FC<WorkflowSwitcherProps> = ({
     scheduleTarget,
   ]);
 
+  /** Delete one run; a Test run also leaves the Test run lists at once. */
+  const deleteRun = useCallback(
+    (address: WorkflowViewAddress) => {
+      vscode.postMessage({
+        type: MESSAGE_TYPES.DELETE_RUN_HISTORY,
+        address,
+      });
+      if (address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
+        useInlineTestRunStore
+          .getState()
+          .dropRuns(address.workflowKey, address.runRef);
+      }
+    },
+    [vscode]
+  );
+
   const handleSelectRunPanelRow = useCallback(
     (address: WorkflowViewAddress) => {
-      navigateToWorkflowAddress(vscode, address, drilledWorkflow?.workflowName);
+      const testRuns = drilledWorkflow?.testRuns;
+      if (testRuns && address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
+        // A Test run opens as a frame, under the trail back to what it tests.
+        openTestRunAsFrame({
+          workflowKey: address.workflowKey,
+          runRef: address.runRef,
+          base: testRuns.address.base,
+          inlinePath: testRuns.address.inlinePath,
+          frameLabels: testRuns.frameLabels,
+        });
+      } else {
+        navigateToWorkflowAddress(
+          vscode,
+          address,
+          drilledWorkflow?.workflowName
+        );
+      }
       closeDropdown();
     },
     [closeDropdown, drilledWorkflow, vscode]
@@ -1208,30 +1280,34 @@ export const WorkflowSwitcher: React.FC<WorkflowSwitcherProps> = ({
   const handleDeleteRunPanelRow = useCallback(
     (runRef: RunRef, requestConfirmation = false) => {
       if (!drilledWorkflow) return;
-      const address: WorkflowViewAddress = {
-        workflowKey: drilledWorkflow.workflowKey,
+      const address = {
+        workflowKey: runPanelWorkflowKey ?? drilledWorkflow.workflowKey,
         kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
         runRef,
-      };
+      } as const;
       if (requestConfirmation && globalSettings.confirmDeleteOperations) {
         setPendingDelete({ address, scope: WORKFLOW_DELETE_SCOPES.RUN });
         return;
       }
-      vscode.postMessage({
-        type: MESSAGE_TYPES.DELETE_RUN_HISTORY,
-        address,
-      });
+      deleteRun(address);
     },
-    [drilledWorkflow, globalSettings.confirmDeleteOperations, vscode]
+    [
+      deleteRun,
+      drilledWorkflow,
+      globalSettings.confirmDeleteOperations,
+      runPanelWorkflowKey,
+    ]
   );
 
   const handleDeleteAllRunsInPanel = useCallback(() => {
     if (!drilledWorkflow) return;
+    const workflowKey = runPanelWorkflowKey ?? drilledWorkflow.workflowKey;
     vscode.postMessage({
       type: MESSAGE_TYPES.DELETE_ALL_RUNS_FOR_LINEAGE,
-      workflowKey: drilledWorkflow.workflowKey,
+      workflowKey,
     });
-  }, [drilledWorkflow, vscode]);
+    useInlineTestRunStore.getState().dropRuns(workflowKey);
+  }, [drilledWorkflow, runPanelWorkflowKey, vscode]);
 
   // Remove a single entry from recent workflow history — shows confirm modal or deletes directly
   const handleRemoveWorkflow = useCallback(
@@ -1262,10 +1338,7 @@ export const WorkflowSwitcher: React.FC<WorkflowSwitcherProps> = ({
     if (!pendingDelete) return;
     switch (pendingDelete.scope) {
       case WORKFLOW_DELETE_SCOPES.RUN:
-        vscode.postMessage({
-          type: MESSAGE_TYPES.DELETE_RUN_HISTORY,
-          address: pendingDelete.address,
-        });
+        deleteRun(pendingDelete.address);
         break;
       case WORKFLOW_DELETE_SCOPES.LINEAGE:
         vscode.postMessage({
@@ -1284,7 +1357,7 @@ export const WorkflowSwitcher: React.FC<WorkflowSwitcherProps> = ({
         assertNever(pendingDelete.scope);
     }
     setPendingDelete(null);
-  }, [pendingDelete, setRecentWorkflows, vscode]);
+  }, [deleteRun, pendingDelete, setRecentWorkflows, vscode]);
 
   const handleRemoveWorkflowCancel = useCallback(() => {
     setPendingDelete(null);
@@ -1650,23 +1723,54 @@ export const WorkflowSwitcher: React.FC<WorkflowSwitcherProps> = ({
     dropdownView === WORKFLOW_DROPDOWN_VIEWS.RUNS || !!scheduleTarget;
 
   // ── Run panel (drill-in view) derived data ──────────────────────────────
+  const drilledTestRuns = drilledWorkflow?.testRuns;
   const isDrilledLineageDisplayed =
-    drilledWorkflow?.workflowKey === displayedViewAddress?.workflowKey;
-  const drilledRecentEntry = drilledWorkflow
-    ? recentWorkflows.find(
-        (w) => w.address.workflowKey === drilledWorkflow.workflowKey
-      )
-    : undefined;
+    !!drilledWorkflow &&
+    runPanelWorkflowKey === displayedViewAddress?.workflowKey &&
+    // An inline address carries its parent's key, never a Test run lineage's.
+    !(
+      drilledTestRuns &&
+      displayedViewAddress?.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE
+    );
+  const drilledRecentEntry =
+    drilledWorkflow && !drilledTestRuns
+      ? recentWorkflows.find(
+          (w) => w.address.workflowKey === drilledWorkflow.workflowKey
+        )
+      : undefined;
   const cachedRunSummaries = useRunSummaryCacheStore((s) =>
     drilledWorkflow ? s.entries[drilledWorkflow.workflowKey] : undefined
   );
   const runPanelSummaries = isDrilledLineageDisplayed
     ? runSummaries
-    : (cachedRunSummaries?.runSummaries ?? []);
+    : drilledTestRuns
+      ? testRunPanelList?.status === INLINE_TEST_RUN_LIST_STATUSES.LOADED
+        ? testRunPanelList.runs.map((entry) => entry.summary)
+        : []
+      : (cachedRunSummaries?.runSummaries ?? []);
+  // A run's delete confirmation names it as its row does ("Run 3", "Test run
+  // #3"); its storage ID only when the panel no longer lists it.
+  const pendingDeleteRunRef =
+    pendingDelete?.address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN
+      ? pendingDelete.address.runRef
+      : undefined;
+  const pendingDeleteRunId =
+    pendingDeleteRunRef === undefined
+      ? undefined
+      : runPanelSummaries.find(
+          (summary) => summary.runRef === pendingDeleteRunRef
+        )?.runId;
+  const pendingDeleteRunLabel =
+    pendingDeleteRunId !== undefined
+      ? drilledTestRuns
+        ? testRunCrumbLabel(pendingDeleteRunId)
+        : `Run ${pendingDeleteRunId}`
+      : `run "${pendingDeleteRunRef ?? ""}"`;
   const runPanelHasDraft =
-    drilledRecentEntry?.runNav?.hasDraft ??
-    (isDrilledLineageDisplayed &&
-      displayedViewAddress?.kind === WORKFLOW_VIEW_ADDRESS_KIND.DRAFT);
+    !drilledTestRuns &&
+    (drilledRecentEntry?.runNav?.hasDraft ??
+      (isDrilledLineageDisplayed &&
+        displayedViewAddress?.kind === WORKFLOW_VIEW_ADDRESS_KIND.DRAFT));
   const runPanelRows: RunPanelRow[] = drilledWorkflow
     ? [
         ...(runPanelHasDraft ? [{ kind: "draft" as const }] : []),
@@ -1679,37 +1783,35 @@ export const WorkflowSwitcher: React.FC<WorkflowSwitcherProps> = ({
   const runPanelIsLoading = drilledWorkflow
     ? isDrilledLineageDisplayed
       ? false
-      : !cachedRunSummaries ||
-        cachedRunSummaries.status === RUN_SUMMARY_CACHE_STATUSES.LOADING
+      : drilledTestRuns
+        ? testRunPanelList?.status !== INLINE_TEST_RUN_LIST_STATUSES.LOADED
+        : !cachedRunSummaries ||
+          cachedRunSummaries.status === RUN_SUMMARY_CACHE_STATUSES.LOADING
     : false;
-  const runPanelLoadError = isDrilledLineageDisplayed
-    ? undefined
-    : cachedRunSummaries?.status === RUN_SUMMARY_CACHE_STATUSES.ERROR
-      ? (cachedRunSummaries.error ?? "Failed to load runs")
-      : undefined;
+  const runPanelLoadError =
+    isDrilledLineageDisplayed || drilledTestRuns
+      ? undefined
+      : cachedRunSummaries?.status === RUN_SUMMARY_CACHE_STATUSES.ERROR
+        ? (cachedRunSummaries.error ?? "Failed to load runs")
+        : undefined;
   const runPanelExecutionRunRef = isDrilledLineageDisplayed
     ? executionRunRef
-    : (cachedRunSummaries?.executionRunRef ?? null);
+    : drilledTestRuns
+      ? (runPanelSummaries.find((summary) =>
+          isWorkflowActive(summary.executionState)
+        )?.runRef ?? null)
+      : (cachedRunSummaries?.executionRunRef ?? null);
   // The viewed run scrolls into view only for the displayed lineage's own
   // panel (opened via the badge) — drilling into another lineage has no
   // "already viewed" row to seek to.
   const runPanelScrollToKey =
     drilledWorkflow && isDrilledLineageDisplayed && displayedViewAddress
       ? displayedViewAddress.kind === WORKFLOW_VIEW_ADDRESS_KIND.DRAFT
-        ? `draft:${drilledWorkflow.workflowKey}`
+        ? `draft:${runPanelWorkflowKey}`
         : displayedViewAddress.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN
-          ? `run:${drilledWorkflow.workflowKey}:${displayedViewAddress.runRef}`
+          ? `run:${runPanelWorkflowKey}:${displayedViewAddress.runRef}`
           : null
       : null;
-
-  // Badge visibility: the same drillable rule as the list's run indicator.
-  const isDisplayedLineageRunVisible =
-    !!displayedViewAddress &&
-    isDisplayedLineageDrillable(
-      displayedViewAddress,
-      recentWorkflows,
-      runSummaries
-    );
 
   const workflowFilterControls = (
     <div className="flex min-w-0 items-start gap-2">
@@ -1887,7 +1989,7 @@ export const WorkflowSwitcher: React.FC<WorkflowSwitcherProps> = ({
           {/* Run identity badge — third segment, only when the displayed
               lineage has more than one addressable target. A single-run
               lineage with no draft keeps exactly today's two-segment header. */}
-          {isDisplayedLineageRunVisible && displayedViewAddress && (
+          {runSegment && (
             <>
               <div
                 className={`bg-cmd-bg text-cmd-fg ${wfStatusSize.separatorPy} shrink-0`}
@@ -1895,18 +1997,13 @@ export const WorkflowSwitcher: React.FC<WorkflowSwitcherProps> = ({
                 <div className="w-px h-full bg-current opacity-40" />
               </div>
               <RunIdentityBadge
-                label={viewedRunLabel(
-                  displayedViewAddress,
-                  runSummaries,
-                  isNarrow
-                )}
-                accessibleLabel={`${viewedRunLabel(displayedViewAddress, runSummaries, false)} — browse runs of ${displayName}`}
+                label={runSegment.label}
+                accessibleLabel={runSegment.accessibleLabel}
                 isActive={
                   isDropdownOpen &&
                   !isDropdownClosing &&
                   dropdownView === WORKFLOW_DROPDOWN_VIEWS.RUNS &&
-                  drilledWorkflow?.workflowKey ===
-                    displayedViewAddress.workflowKey
+                  isSameRunPanel(drilledWorkflow, runSegment.panel)
                 }
                 sizeClassName={wfStatusSize.triggerButton}
                 onClick={(event) => {
@@ -2034,7 +2131,7 @@ export const WorkflowSwitcher: React.FC<WorkflowSwitcherProps> = ({
               onAnimationEnd={handleRunPanelAnimationEnd}
             >
               <RunPanel
-                workflowKey={drilledWorkflow.workflowKey}
+                workflowKey={runPanelWorkflowKey ?? drilledWorkflow.workflowKey}
                 workflowName={drilledWorkflow.workflowName}
                 rows={runPanelRows}
                 isLoading={runPanelIsLoading}
@@ -2053,7 +2150,15 @@ export const WorkflowSwitcher: React.FC<WorkflowSwitcherProps> = ({
                 onBack={handleBackToWorkflowList}
                 onClose={closeDropdown}
                 onSelectRow={handleSelectRunPanelRow}
-                onOpenContextMenu={openWorkflowContextMenu}
+                onOpenContextMenu={
+                  drilledTestRuns ? undefined : openWorkflowContextMenu
+                }
+                formatRunLabel={drilledTestRuns ? testRunCrumbLabel : undefined}
+                emptyLabel={
+                  drilledTestRuns
+                    ? INLINE_PROJECTION_UI_TEXT.TEST_RUNS_EMPTY
+                    : undefined
+                }
                 onDeleteRun={handleDeleteRunPanelRow}
                 onDeleteAllRuns={handleDeleteAllRunsInPanel}
                 scrollToKey={runPanelScrollToKey}
@@ -2101,7 +2206,7 @@ export const WorkflowSwitcher: React.FC<WorkflowSwitcherProps> = ({
         }
         message={
           pendingDelete?.scope === WORKFLOW_DELETE_SCOPES.RUN
-            ? `Delete run "${pendingDelete.address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN ? pendingDelete.address.runRef : ""}"?`
+            ? `Delete ${pendingDeleteRunLabel}?`
             : `Delete "${pendingDeleteName}" and all of its runs?`
         }
         detail={RECENTLY_DELETED_DETAIL}

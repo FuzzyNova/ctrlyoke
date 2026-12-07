@@ -2632,7 +2632,7 @@ describe("WorkflowSwitcher — run navigation panel", () => {
     await user.click(screen.getByRole("menuitem", { name: "Delete Run" }));
 
     const modal = screen.getByRole("dialog");
-    expect(within(modal).getByText(/^Delete run "/i)).toBeInTheDocument();
+    expect(within(modal).getByText("Delete Run 1?")).toBeInTheDocument();
     expect(within(modal).getByText(/moves to Recently deleted/i)).toBeVisible();
     expect(postMessageSpy).not.toHaveBeenCalledWith(
       expect.objectContaining({ type: MESSAGE_TYPES.DELETE_RUN_HISTORY })

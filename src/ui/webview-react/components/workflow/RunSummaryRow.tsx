@@ -66,8 +66,14 @@ interface RunSummaryRowProps {
     target: WorkflowContextMenuTarget,
     opener?: HTMLElement | null
   ) => void;
+  /** The run's name from its display ID; "Run N" when omitted. */
+  formatRunLabel?: (runId: number) => string;
   onSelect: () => void;
   onDelete?: () => void;
+}
+
+function defaultRunLabel(runId: number): string {
+  return `Run ${runId}`;
 }
 
 /**
@@ -100,6 +106,7 @@ export const RunSummaryRow: React.FC<RunSummaryRowProps> = ({
   scheduleOnOtherHost,
   draftDirectory,
   onOpenContextMenu,
+  formatRunLabel = defaultRunLabel,
   onSelect,
   onDelete,
 }) => {
@@ -116,7 +123,7 @@ export const RunSummaryRow: React.FC<RunSummaryRowProps> = ({
     ? `Mixed harnesses (primary: ${harnessLabel ?? "unknown"})`
     : harnessLabel;
 
-  const label = isDraft ? "Draft" : `Run ${summary!.runId}`;
+  const label = isDraft ? "Draft" : formatRunLabel(summary!.runId);
   // The live run's clock is still running, and its persisted summary only
   // knows a stale value; the Running row and the output banner tick it live.
   const activeExecutionMs = isLive ? undefined : summary?.activeExecutionMs;

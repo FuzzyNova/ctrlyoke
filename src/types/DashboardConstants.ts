@@ -3516,10 +3516,9 @@ export const INLINE_PROJECTION_UI_TEXT = {
   TEST_RUN_NONE_ACTIVE: "No Test run of this inline workflow is active",
   /** What Pause, Resume and Stop act on inside an inline workflow. */
   TEST_RUN_TARGET: "the Test run",
-  /** The Test run list in the breadcrumb bar. */
+  /** The header's run segment inside an inline workflow's definition, and the run panel it opens. */
   TEST_RUNS_BUTTON: "Test runs",
-  TEST_RUNS_MENU_LABEL: "Test runs of this inline workflow",
-  TEST_RUNS_LOADING: "Loading Test runs…",
+  TEST_RUNS_NARROW: "Tests",
   TEST_RUNS_EMPTY: "No Test runs yet.",
   /** Breadcrumb stand-in for the frames between the parent and a Test run that the client has no labels for. */
   TEST_RUN_CRUMB_ELLIPSIS: "…",
