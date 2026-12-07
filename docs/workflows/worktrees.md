@@ -380,7 +380,7 @@ review and merge yourself.
 
 ### Preset library and defaults {#preset-library-and-defaults}
 
-In **Settings > Workflow Defaults > Harness**, the **Worktree presets** card
+In **Settings > Workflow > Definitions**, the **Worktree presets** card
 edits the user or workspace library (`worktreePresets`). The built-in
 `isolated` and `merge-back` presets are read-only, and their names are
 reserved; duplicate one to change it. Check a preset to copy it into new
@@ -388,7 +388,7 @@ workflows (`defaults.worktreePresets`). A workflow that writes its own
 `worktreePresets` map, even an empty one, gets no defaults, and existing
 workflows keep their own copies.
 
-In Workflow Properties, the **Worktree presets** section lists the built-in and
+In Workflow Properties > **Definitions**, the **Worktree presets** section lists the built-in and
 library presets beside the workflow's own. Check one to copy it into the
 workflow and uncheck it to remove it. A workflow-only preset has no checkbox:
 remove it with its delete button, or use **Save to library** to add it to the

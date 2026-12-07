@@ -2,7 +2,7 @@
 
 The **Workflow Properties** panel in the ctrlyoke dashboard edits the root-level
 fields of the loaded workflow without opening its file. Each tab along the bottom
-of the panel covers one group of fields: **Harness**, **Context**, **Validation**,
+of the panel covers one group of fields: **Harness**, **Definitions**, **Validation**,
 **MCP**, **Hooks**, and **Permissions**.
 
 Everything here is the workflow-level value. A step can still override a field
@@ -31,6 +31,10 @@ The Harness tab chooses what runs each prompt and where it runs:
   such as `--effort high`.
 - **Execution Mode** — **Interactive** runs in a live terminal; **Headless** runs
   in the background with output in the dashboard.
+- **Session** — **Resume Session**, **Session ID**, and **Prior Context** control
+  whether and how the harness session continues. See
+  [Session management](/workflows/session-management) and
+  [Prior output references](/workflows/context-files#prior-output-references).
 - **Worktree** — run in your working checkout or in a Git worktree.
 
 ### Worktrees
@@ -58,9 +62,13 @@ Field details: [`worktree`](/reference/workflow-schema#worktree).
 
 ### Worktree presets
 
-Under **Worktree**, the collapsed **Worktree presets** section lists the named
-worktrees this workflow declares, managed or named, which a **Worktree** field
-can pick and orchestrator agents can queue lanes into. Add, edit, rename and
+The **Worktree presets** section is on the **Definitions** page, under
+**Presets**. The **Worktree** field remains on Harness; its **Manage presets**
+link opens this section.
+
+The collapsed **Worktree presets** section lists the named worktrees this
+workflow declares, managed or named, which a **Worktree** field can pick and
+orchestrator agents can queue lanes into. Add, edit, rename and
 delete them there. See
 [editing a workflow's presets](/workflows/worktrees#editing-presets).
 
@@ -75,25 +83,35 @@ library** jumps to the **Worktree presets** card in settings. **Reset all to
 defaults** replaces the presets with the ones your settings seed, keeping any
 preset a reference still uses.
 
-## Context
+## Definitions
 
-![Context tab with Resume Session, Prior Context set to Previous 2 with Summary detail, and a workflow variable](/screenshots/context-tab-800x1600.png){.panel-shot}
+![Earlier Context page capture showing session controls and a workflow variable; session controls now appear under Harness](/screenshots/context-tab-800x1600.png){.panel-shot}
 
-- **Resume Session** — continue an earlier harness session instead of starting
-  fresh. Leave the session field blank to auto-resume, or enter a session ID or a
-  prompt number. See [Session management](/workflows/session-management).
-- **Prior Context** — inject earlier step outputs into each prompt. The detail
-  dropdown below the selector sets `priorContextDetail`: **Full** sends each
-  step's complete record, and **Summary** sends a bounded excerpt (the start of
-  the prompt, the files changed, and the end of the reply). Choosing **Previous
-  N** shows a count field, and choosing **Custom** shows a field for specific
-  prompt numbers, such as `1,2,4-10`. Choosing **Completed run output** shows a
-  workflow field and an optional run number field; see
-  [Output from another workflow](/workflows/context-files#output-from-another-workflow).
-  See also
-  [Prior output references](/workflows/context-files#prior-output-references).
-- **Variables** — workflow-level <code v-pre>{{name}}</code> values. Use **Bulk
-  edit** to paste several `name=value` lines at once.
+**Variables** are workflow-level <code v-pre>{{name}}</code> values. Use **Bulk
+edit** to paste several `name=value` lines at once. Session controls, including
+**Prior Context**, are in Harness → **Session**. Prior Context injects earlier
+step outputs into each prompt. Its detail dropdown sets `priorContextDetail`:
+**Full** sends each step's complete record, and **Summary** sends a bounded
+excerpt (the start of the prompt, the files changed, and the end of the reply).
+Choosing **Previous N** shows a count field, and choosing **Custom** shows a
+field for specific prompt numbers, such as `1,2,4-10`. Choosing **Completed run
+output** shows a workflow field and an optional run number field; see
+[Output from another workflow](/workflows/context-files#output-from-another-workflow)
+and [Prior output references](/workflows/context-files#prior-output-references).
+
+### Presets
+
+Definitions groups the **Condition presets**, **Worktree presets**, and **Step
+presets** catalogs under **Presets**. The condition catalog is documented in
+[End conditions and pre-conditions](/workflows/end-conditions), worktree
+presets in [Worktree presets](/workflows/worktrees#worktree-presets), and step
+presets in [The Add step menu](/guide/dashboard#add-step-menu).
+
+## Context {#context}
+
+Session controls moved to the
+[Harness page's Session group](#harness). Variables are now at the top of
+[Definitions](#definitions).
 
 ## Validation
 
@@ -125,7 +143,7 @@ move a step to instead, dragging them into the order they're tried in. See
 
 ### Step presets
 
-Under **Condition presets**, the collapsed **Step presets (N)** section lists the
+On Definitions, the collapsed **Step presets (N)** section lists the
 step presets the workflow carries in its own `stepPresets` map, such as ones you
 saved with **Save as Preset…** to **This workflow**. It doesn't list the built-in
 or library presets: those can be used from any workflow without being copied in,

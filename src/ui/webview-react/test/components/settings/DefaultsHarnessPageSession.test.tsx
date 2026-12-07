@@ -30,9 +30,18 @@ describe("DefaultsHarnessPage session defaults", () => {
   it("renders the Session group with resume session and prior context", () => {
     renderPage("none");
     expect(screen.getByText("Session Defaults")).toBeInTheDocument();
+    const resume = screen.getByRole("button", {
+      name: "Reset Resume existing session",
+    });
+    const priorContext = screen.getByRole("button", {
+      name: /^None, defaults\.priorContext/,
+    });
+    expect(resume).toBeInTheDocument();
+    expect(priorContext).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Reset Resume existing session" })
-    ).toBeInTheDocument();
+      resume.compareDocumentPosition(priorContext) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
   });
 
   it("shows a Previous N default as itself rather than None", () => {
