@@ -8,7 +8,6 @@ import { getErrorMessage } from "../utils/ErrorUtils";
 import type { PlatformAdapter } from "../platform/PlatformAdapter";
 import { getCtrlYokeUserTemplateDir } from "../utils/HarnessDirectoryUtils";
 import {
-  RETRY_PROMPT_PLACEHOLDERS,
   DISCOVERY_SOURCES,
   TEMPLATE_VARIABLE_TYPES,
   TEMPLATE_VARIABLE_DEFAULT_SOURCES,
@@ -34,7 +33,11 @@ import { loadYamlDocument, WORKFLOW_YAML_SCHEMA } from "./WorkflowYamlSchema";
 import { effectiveTemplateWorktreePresets } from "../types/BuiltInWorktreePresets";
 import { effectiveTemplateStepPresets } from "../types/BuiltInStepPresets";
 import { effectiveTemplateConditions } from "../types/BuiltInConditionPresets";
-import { quoteReferencePath } from "../utils/ContextReferenceBuilder";
+import {
+  extractTemplatePlaceholders,
+  replaceTemplatePlaceholders,
+  TEMPLATE_VARIABLE_PATTERN,
+} from "../utils/TemplatePlaceholders";
 import { mapTemplateScalars } from "../utils/TemplatePresetParams";
 
 /** Scope for a custom (non-built-in) template: where it's stored and read from. */
@@ -42,8 +45,6 @@ export type TemplateScope =
   (typeof TEMPLATE_SCOPES)[keyof typeof TEMPLATE_SCOPES];
 
 const TEMPLATE_STARTER_ID = "template-starter";
-const TEMPLATE_VARIABLE_PATTERN =
-  /(?<!\{)\{(?:(file|text):)?([a-z][a-zA-Z0-9]*)\}(?!\})/g;
 const CUSTOM_TEMPLATE_EXTENSIONS = [
   ".ctrlyoke.yaml",
   ".ctrlyoke.yml",
@@ -594,27 +595,9 @@ export class TemplateManager {
    * Duplicate names are deduplicated; first occurrence wins.
    */
   extractVariables(content: string): TemplateVariable[] {
-    const reserved = new Set<string>(Object.values(RETRY_PROMPT_PLACEHOLDERS));
-    const seen = new Set<string>();
-    const variables: TemplateVariable[] = [];
-
-    let match;
-    while ((match = TEMPLATE_VARIABLE_PATTERN.exec(content)) !== null) {
-      const [, typePrefix, name] = match;
-      if (!reserved.has(name) && !seen.has(name)) {
-        seen.add(name);
-        const variable: TemplateVariable = { name };
-        if (
-          typePrefix === TEMPLATE_VARIABLE_TYPES.FILE ||
-          typePrefix === TEMPLATE_VARIABLE_TYPES.TEXT
-        ) {
-          variable.type = typePrefix;
-        }
-        variables.push(variable);
-      }
-    }
-
-    return variables;
+    return extractTemplatePlaceholders(content).map(({ name, type }) =>
+      type ? { name, type } : { name }
+    );
   }
 
   /**
@@ -622,16 +605,7 @@ export class TemplateManager {
    * Handles plain {varName}, {file:varName}, and {text:varName} placeholders.
    */
   replaceVariables(content: string, variables: Record<string, string>): string {
-    return content.replace(
-      TEMPLATE_VARIABLE_PATTERN,
-      (placeholder, _typePrefix, name: string, offset: number) => {
-        const value = variables[name];
-        if (value === undefined) return placeholder;
-        return content[offset - 1] === "@" && value !== ""
-          ? quoteReferencePath(value)
-          : value;
-      }
-    );
+    return replaceTemplatePlaceholders(content, variables);
   }
 
   /**
