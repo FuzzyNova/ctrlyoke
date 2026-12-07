@@ -14,6 +14,7 @@ import {
   isScriptStep,
   isSubWorkflowStep,
 } from "@root/types/CtrlYokeTypes";
+import { buildPropertyUpdateValues } from "@utils/promptPropertyValues";
 import { getScriptStepUpdateFromEditor } from "@utils/scriptStepProperties";
 import {
   getSubWorkflowEditorWorkflow,
@@ -23,27 +24,27 @@ import {
 type EditorSnapshotState = ReturnType<typeof useEditorStore.getState>;
 
 /**
- * Overlay a script or sub-workflow step's property update on its saved step,
- * the way the save merges it: set properties win, cleared ones are removed.
+ * Overlay a property update on a saved step the way the host applies it: set
+ * properties win, and keys in `clearProperties` or set to null are removed.
  */
-function overlayStepUpdate<
-  T extends ScriptStep | ScriptStepReference | SubWorkflowStep,
->(
+function applyStepUpdate<T extends WorkflowStep>(
   base: T,
   update: { properties: Record<string, unknown>; clearProperties: string[] },
   content: Partial<T>,
   promptName: string
 ): T {
-  const step: T = {
+  const step = {
     ...base,
     ...update.properties,
     ...content,
     ...(promptName.trim() ? { name: promptName.trim() } : {}),
-  };
-  for (const property of update.clearProperties) {
-    delete step[property as keyof T];
+  } as Record<string, unknown>;
+  for (const property of update.clearProperties) delete step[property];
+  if (!promptName.trim()) delete step.name;
+  for (const [key, value] of Object.entries(step)) {
+    if (value === null) delete step[key];
   }
-  return step;
+  return step as unknown as T;
 }
 
 /**
@@ -64,7 +65,7 @@ export function buildEditorStep(
           : editor.scriptUse !== undefined
             ? { type: STEP_TYPES.SCRIPT, use: editor.scriptUse }
             : { type: STEP_TYPES.SCRIPT, script: "" };
-      const step = overlayStepUpdate(
+      const step = applyStepUpdate(
         base,
         getScriptStepUpdateFromEditor(editor),
         editor.scriptUse !== undefined ? {} : { script: editor.scriptCommand },
@@ -80,7 +81,7 @@ export function buildEditorStep(
         existingStep && isSubWorkflowStep(existingStep)
           ? existingStep
           : { type: STEP_TYPES.WORKFLOW, workflow: "" };
-      const step = overlayStepUpdate(
+      const step = applyStepUpdate(
         base,
         getSubWorkflowStepUpdateFromEditor(editor),
         { workflow: getSubWorkflowEditorWorkflow(editor) },
@@ -96,53 +97,16 @@ export function buildEditorStep(
     existingStep && isPromptStep(existingStep)
       ? (existingStep as PromptStep)
       : { prompt: "" };
-  const step: PromptStep = {
-    ...base,
-    ...(editor.getPromptProperties() as Partial<PromptStep>),
-    prompt: editor.promptText,
-  };
-  if (editor.promptName.trim()) {
-    step.name = editor.promptName.trim();
-  } else {
-    delete step.name;
-  }
-  if (editor.stepEnabled === true) delete step.enabled;
-  if (
-    editor.properties.sessionId === undefined ||
-    !editor.properties.sessionId
-  ) {
-    delete step.sessionId;
-  } else {
-    step.sessionId = editor.properties.sessionId;
-  }
-
-  // `getPromptProperties` intentionally omits undefined values. Delete those
-  // inherited overrides from the base step so switching a field back to
-  // Default is represented correctly in the preview snapshot.
-  if (editor.properties.harness === undefined) delete step.harness;
-  if (editor.properties.model === undefined) delete step.model;
-  if (editor.properties.executionMode === undefined) delete step.executionMode;
-  if (editor.properties.agent === undefined) delete step.agent;
-  if (editor.properties.skills === undefined) delete step.skills;
-  if (editor.properties.resumeSession === undefined) delete step.resumeSession;
-  if (editor.properties.mcpServers === undefined) delete step.mcpServers;
-  if (editor.properties.hooks === undefined) delete step.hooks;
-  if (editor.properties.endCondition === undefined) delete step.endCondition;
-  if (editor.properties.errorBehavior === undefined) delete step.errorBehavior;
-  if (editor.properties.preCondition === undefined) delete step.preCondition;
-  if (editor.properties.priorContext === undefined) delete step.priorContext;
-  if (editor.properties.priorContextDetail === undefined)
-    delete step.priorContextDetail;
-  if (editor.properties.additionalArgs === undefined) {
-    delete step.additionalArgs;
-  }
-  if (editor.properties.toolPermissions === undefined) {
-    delete step.toolPermissions;
-  }
-  if (editor.properties.endCondition !== undefined) {
-    step.endCondition = editor.properties
-      .endCondition as PromptStep["endCondition"];
-  }
-
-  return step;
+  // The same values Update sends, so a save persists what Update would.
+  const update = buildPropertyUpdateValues(editor.properties, {
+    includeNullsForDefaults: true,
+    promptText: editor.promptText,
+    enabled: editor.stepEnabled,
+  });
+  return applyStepUpdate(
+    base,
+    update,
+    { prompt: editor.promptText },
+    editor.promptName
+  );
 }

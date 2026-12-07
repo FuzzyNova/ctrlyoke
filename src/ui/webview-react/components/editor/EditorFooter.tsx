@@ -44,6 +44,8 @@ interface EditorFooterProps {
   isFinalStepMode?: boolean;
   /** A step preset is open: the button reads Save and there is no Delete. */
   isPresetMode?: boolean;
+  /** Why a preset cannot be saved to its source (preset mode only). */
+  presetSaveBlockedReason?: string;
   isBulkMode?: boolean;
   canBulkUpdate?: boolean;
   bulkUpdateDisabledReason?: string;
@@ -103,6 +105,7 @@ export const EditorFooter: React.FC<EditorFooterProps> = ({
   isEditMode,
   isFinalStepMode = false,
   isPresetMode = false,
+  presetSaveBlockedReason,
   isBulkMode = false,
   canBulkUpdate = false,
   bulkUpdateDisabledReason,
@@ -320,6 +323,7 @@ export const EditorFooter: React.FC<EditorFooterProps> = ({
               onClick={onUpdate}
               disabled={
                 isExternallyManaged ||
+                (isPresetMode && presetSaveBlockedReason !== undefined) ||
                 (isBulkMode ? !canBulkUpdate : !hasContent || isPromptBeingSent)
               }
               aria-label={isPresetMode ? "Save" : "Update"}
@@ -327,7 +331,7 @@ export const EditorFooter: React.FC<EditorFooterProps> = ({
                 isExternallyManaged
                   ? (externalReadOnlyLabel ?? "Read-only — external run")
                   : isPresetMode
-                    ? "Save the step to the preset"
+                    ? (presetSaveBlockedReason ?? "Save the step to the preset")
                     : isBulkMode && !canBulkUpdate
                       ? (bulkUpdateDisabledReason ??
                         "Make an editable change before updating")

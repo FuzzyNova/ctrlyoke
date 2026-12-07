@@ -81,4 +81,81 @@ describe("buildEditorStep", () => {
       prompt: "hello",
     });
   });
+
+  describe("matches what Update persists for a prompt step", () => {
+    const saved = {
+      prompt: "Fix it",
+      color: "red",
+      sandbox: true,
+      sandboxMode: "workspace-write",
+      additionalArgs: "--foo",
+      secrets: ["TOKEN"],
+      endCondition: { script: "npm test" },
+    } as unknown as WorkflowStep;
+
+    it("writes changed secrets and removes cleared ones", () => {
+      selectQueueStep(saved);
+      useEditorStore.getState().setProperty("secrets", ["A", "B"]);
+      expect(buildEditorStep(useEditorStore.getState(), saved)).toMatchObject({
+        secrets: ["A", "B"],
+      });
+      useEditorStore.getState().setProperty("secrets", undefined);
+      expect(
+        buildEditorStep(useEditorStore.getState(), saved)
+      ).not.toHaveProperty("secrets");
+    });
+
+    it("removes color, sandbox, sandboxMode and additionalArgs reset to default", () => {
+      selectQueueStep(saved);
+      const editor = useEditorStore.getState();
+      editor.setProperty("color", undefined);
+      editor.setProperty("sandbox", undefined);
+      editor.setProperty("sandboxMode", undefined);
+      editor.setProperty("additionalArgs", "");
+      const built = buildEditorStep(useEditorStore.getState(), saved);
+      for (const key of ["color", "sandbox", "sandboxMode", "additionalArgs"]) {
+        expect(built).not.toHaveProperty(key);
+      }
+    });
+
+    it("drops a custom end condition with a blank script", () => {
+      selectQueueStep(saved);
+      useEditorStore
+        .getState()
+        .setProperty("endCondition", { script: "  " } as never);
+      expect(
+        buildEditorStep(useEditorStore.getState(), saved)
+      ).not.toHaveProperty("endCondition");
+    });
+
+    it("removes the name once it is blanked", () => {
+      const named = { ...saved, name: "Old" } as WorkflowStep;
+      selectQueueStep(named);
+      useEditorStore.getState().setPromptName("");
+      expect(
+        buildEditorStep(useEditorStore.getState(), named)
+      ).not.toHaveProperty("name");
+    });
+
+    it("keeps enabled: false", () => {
+      selectQueueStep(saved);
+      useEditorStore.getState().setStepEnabled(false);
+      expect(buildEditorStep(useEditorStore.getState(), saved)).toMatchObject({
+        enabled: false,
+      });
+    });
+  });
+
+  it("drops null script values the host would clear", () => {
+    const step = {
+      type: STEP_TYPES.SCRIPT,
+      script: "echo",
+      secrets: ["X"],
+    } as WorkflowStep;
+    selectQueueStep(step);
+    useEditorStore.getState().setProperty("secrets", null);
+    expect(buildEditorStep(useEditorStore.getState(), step)).not.toHaveProperty(
+      "secrets"
+    );
+  });
 });

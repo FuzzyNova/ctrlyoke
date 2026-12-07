@@ -370,6 +370,17 @@ describe("EditorFooter with a preset open", () => {
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
   });
 
+  it("disables Save with the reason when the preset's source is read-only", () => {
+    renderFooter({
+      isEditMode: true,
+      isPresetMode: true,
+      presetSaveBlockedReason: "Settings are read-only.",
+    });
+    const save = screen.getByRole("button", { name: "Save" });
+    expect(save).toBeDisabled();
+    expect(save).toHaveAttribute("title", "Settings are read-only.");
+  });
+
   it("keeps Update and Delete for an ordinary edit", () => {
     renderFooter({ isEditMode: true });
     expect(screen.getByRole("button", { name: "Update" })).toBeInTheDocument();

@@ -20,6 +20,8 @@ import { useSettingsStore } from "../../store/settingsStore";
 import { usePropertiesTabOverrides } from "../../hooks/usePropertiesTabOverrides";
 import { useCompatibilityDiagnostics } from "../../hooks/useCompatibilityDiagnostics";
 import { savePresetEditorEdit } from "@utils/presetEditor";
+import { useStepPresetWriteContext } from "@hooks/useStepPresetWriteContext";
+import { stepPresetTargetDisabledReason } from "@utils/saveStepPreset";
 import { useEditorConditionCatalog } from "../../hooks/useEditorConditionCatalog";
 import { useRunDispatchTargets } from "../../hooks/useRunDispatchTargets";
 import {
@@ -398,6 +400,14 @@ export const StepEditor: React.FC<StepEditorProps> = ({
 
   const isEditMode = selectionTarget.kind !== EDITOR_TARGET_KINDS.NEW_PROMPT;
   const isPresetTarget = selectionTarget.kind === EDITOR_TARGET_KINDS.PRESET;
+  const presetWriteContext = useStepPresetWriteContext();
+  const presetSaveBlockedReason =
+    selectionTarget.kind === EDITOR_TARGET_KINDS.PRESET
+      ? stepPresetTargetDisabledReason(
+          selectionTarget.source,
+          presetWriteContext
+        )
+      : undefined;
   const isFinalStep = selectionTarget.kind === FINAL_STEP_PHASES.FINAL_STEP;
   const activeStepId =
     selectionTarget.kind === FINAL_STEP_PHASES.QUEUE
@@ -1882,6 +1892,7 @@ export const StepEditor: React.FC<StepEditorProps> = ({
         bulkHarnessOptionsDisabled={bulkHarnessOptionsDisabled}
         isFinalStepMode={selectionTarget.kind === FINAL_STEP_PHASES.FINAL_STEP}
         isPresetMode={isPresetTarget}
+        presetSaveBlockedReason={presetSaveBlockedReason}
         isPromptCompleted={isPromptCompleted}
         isPromptBeingSent={isPromptBeingSent}
         isPromptActivelyRunning={isPromptActivelyRunning}

@@ -23,6 +23,8 @@ import { useUiStore } from "@store/uiStore";
 import type { WorkflowStep as WebviewWorkflowStep } from "@store/workflowStore";
 import { buildEditorStep } from "@utils/editorStepBuilder";
 import { notifyUser } from "@utils/notifyUser";
+import { readStepPresetWriteContext } from "@hooks/useStepPresetWriteContext";
+import { stepPresetTargetDisabledReason } from "@utils/saveStepPreset";
 import { writeStepPresetLibraryEntry } from "@utils/stepPresetLibraryWrite";
 import { saveWorkflowStepPreset } from "@utils/workflowStepPresetMutation";
 
@@ -76,6 +78,12 @@ export function savePresetEditorEdit(): boolean {
     return false;
   }
   if (!editor.hasContent()) return false;
+  // A library save that settings cannot take would be refused or lost.
+  if (
+    stepPresetTargetDisabledReason(target.source, readStepPresetWriteContext())
+  ) {
+    return false;
+  }
 
   const current = readPresetEditorSource(target);
   if (!current) {

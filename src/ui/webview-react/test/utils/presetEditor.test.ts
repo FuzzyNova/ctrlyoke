@@ -238,4 +238,79 @@ describe("savePresetEditorEdit", () => {
     expect(savePresetEditorEdit()).toBe(false);
     expect(postMessage).not.toHaveBeenCalled();
   });
+
+  it("persists what Update would: changed and cleared fields", () => {
+    const rich: StepPreset = {
+      step: {
+        prompt: "Do it",
+        color: "red",
+        sandbox: true,
+        sandboxMode: "workspace-write",
+        additionalArgs: "--foo",
+        secrets: ["OLD"],
+        endCondition: { script: "npm test" },
+      } as never,
+    };
+    seedLibrary({ rich });
+    openPresetInEditor("user", "rich", rich);
+    const editor = useEditorStore.getState();
+    editor.setProperty("secrets", ["NEW"]);
+    editor.setProperty("color", undefined);
+    editor.setProperty("sandbox", undefined);
+    editor.setProperty("sandboxMode", undefined);
+    editor.setProperty("additionalArgs", "");
+    editor.setProperty("endCondition", { script: "" } as never);
+    editor.setStepEnabled(false);
+
+    expect(savePresetEditorEdit()).toBe(true);
+
+    const step = postMessage.mock.calls[0][0].value.step;
+    expect(step).toEqual({ prompt: "Do it", secrets: ["NEW"], enabled: false });
+  });
+
+  it("removes secrets cleared in the editor", () => {
+    const withSecrets: StepPreset = {
+      step: { prompt: "Do it", secrets: ["OLD"] } as never,
+    };
+    seedLibrary({ s: withSecrets });
+    openPresetInEditor("user", "s", withSecrets);
+    useEditorStore.getState().setProperty("secrets", undefined);
+    savePresetEditorEdit();
+    expect(postMessage.mock.calls[0][0].value.step).toEqual({
+      prompt: "Do it",
+    });
+  });
+
+  describe("read-only settings", () => {
+    it("refuses a library save when settings are read-only", () => {
+      seedLibrary({ "fix-tests": fixTests });
+      openPresetInEditor("user", "fix-tests", fixTests);
+      useSettingsStore.setState({ globalSettingsReadOnly: true });
+      expect(savePresetEditorEdit()).toBe(false);
+      expect(postMessage).not.toHaveBeenCalled();
+      expect(useEditorStore.getState().selectionTarget.kind).toBe(
+        EDITOR_TARGET_KINDS.PRESET
+      );
+    });
+
+    it("refuses a workspace save while the workspace layer is shared with the user", () => {
+      seedLibrary({});
+      openPresetInEditor("workspace", "w", fixTests);
+      useSettingsStore.setState({
+        fullGlobalSettings: {
+          workspaceLayerSharedWithUser: true,
+        } as never,
+      });
+      expect(savePresetEditorEdit()).toBe(false);
+      expect(postMessage).not.toHaveBeenCalled();
+    });
+
+    it("still saves a workflow preset when only settings are read-only", () => {
+      seedLibrary({}, { gated });
+      openPresetInEditor("workflow", "gated", gated);
+      useSettingsStore.setState({ globalSettingsReadOnly: true });
+      expect(savePresetEditorEdit()).toBe(true);
+      expect(saveWorkflowStepPreset).toHaveBeenCalledTimes(1);
+    });
+  });
 });

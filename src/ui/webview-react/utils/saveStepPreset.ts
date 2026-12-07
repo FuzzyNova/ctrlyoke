@@ -187,3 +187,33 @@ export function buildStepPresetFromForm(
     mcp: form.mcp,
   });
 }
+
+/** What decides whether a preset can be written to a target. */
+export interface StepPresetWriteContext {
+  /** The displayed workflow is locked (an external run owns it). */
+  workflowReadOnly: boolean;
+  globalSettingsReadOnly: boolean;
+  /** The workspace layer is the user's own settings file. */
+  workspaceLayerSharedWithUser: boolean;
+}
+
+/**
+ * Why a preset cannot be written to `target`, or undefined when it can. One
+ * source for the Save as preset dialog and the preset editor's Save.
+ */
+export function stepPresetTargetDisabledReason(
+  target: StepPresetSaveTarget,
+  context: StepPresetWriteContext
+): string | undefined {
+  if (target === STEP_PRESET_SAVE_TARGETS.WORKFLOW) {
+    return context.workflowReadOnly ? "This workflow is read-only." : undefined;
+  }
+  if (context.globalSettingsReadOnly) return "Settings are read-only.";
+  if (
+    target === STEP_PRESET_SAVE_TARGETS.WORKSPACE &&
+    context.workspaceLayerSharedWithUser
+  ) {
+    return "No separate workspace settings: ctrlyoke is using your user settings here.";
+  }
+  return undefined;
+}

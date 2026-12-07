@@ -15,13 +15,14 @@ import {
   selectStepPresetScope,
   useSettingsStore,
 } from "@store/settingsStore";
-import { useUiStore } from "@store/uiStore";
+import { useStepPresetWriteContext } from "@hooks/useStepPresetWriteContext";
 import { saveWorkflowStepPreset } from "@utils/workflowStepPresetMutation";
 import {
   buildStepPresetFromForm,
   hasRelativeWorkflowPath,
   paramCandidates,
   shadowWarning,
+  stepPresetTargetDisabledReason,
   suggestStepPresetName,
   validateStepPresetName,
   type StepPresetParamForm,
@@ -52,15 +53,7 @@ const SaveStepPresetForm: React.FC<SaveStepPresetFormProps> = ({
     (s) => s.workflowProperties.conditions
   );
   const fullGlobalSettings = useSettingsStore((s) => s.fullGlobalSettings);
-  const globalSettingsReadOnly = useSettingsStore(
-    (s) => s.globalSettingsReadOnly
-  );
-  const workflowReadOnly = useUiStore((s) =>
-    s.loadedWorkflows.some(
-      (workflow) =>
-        workflow.id === s.activeWorkflowId && !!workflow.externalOwner
-    )
-  );
+  const writeContext = useStepPresetWriteContext();
 
   // Library saves wait for a settings payload that arrives after the dialog
   // opened, so the replace confirmation sees the scope's current entries.
@@ -73,19 +66,8 @@ const SaveStepPresetForm: React.FC<SaveStepPresetFormProps> = ({
   }, [vscode]);
   const reloaded = fullGlobalSettings !== settingsAtOpen.current;
 
-  const sharedLayer = fullGlobalSettings?.workspaceLayerSharedWithUser === true;
-  const targetDisabledReason = (
-    target: StepPresetSaveTarget
-  ): string | undefined => {
-    if (target === STEP_PRESET_SAVE_TARGETS.WORKFLOW) {
-      return workflowReadOnly ? "This workflow is read-only." : undefined;
-    }
-    if (globalSettingsReadOnly) return "Settings are read-only.";
-    if (target === STEP_PRESET_SAVE_TARGETS.WORKSPACE && sharedLayer) {
-      return "No separate workspace settings: ctrlyoke is using your user settings here.";
-    }
-    return undefined;
-  };
+  const targetDisabledReason = (target: StepPresetSaveTarget) =>
+    stepPresetTargetDisabledReason(target, writeContext);
 
   const [name, setName] = useState(() => suggestStepPresetName(step));
   const [description, setDescription] = useState("");
