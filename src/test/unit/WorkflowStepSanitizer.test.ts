@@ -595,6 +595,7 @@ suite("buildAuthoredWorkflow inline definitions", () => {
       worktree: { use: "lane" },
       vars: { a: "1" },
       maxSteps: 2,
+      conditions: { c: {} },
     });
     assert.strictEqual(
       copyAuthoredInlineDefinition("./child.ctrlyoke.yaml"),

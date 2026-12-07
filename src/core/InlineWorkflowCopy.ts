@@ -183,9 +183,8 @@ async function finishCopy(
   const trustRoots = selected.root[PROMPT_PROPERTIES.TRUSTED_EXTERNAL_ROOTS];
   // A root `worktree: { use }` named a preset in the source's own catalog, but
   // an inline child's root reference resolves against its parent's catalog,
-  // which Copy cannot see (it writes nothing) and a single-step inline root
-  // cannot declare. Bake the resolved config so the copy never dangles; a
-  // reference the source could not resolve stays as written.
+  // which Copy cannot see (it writes nothing). Bake the resolved config so
+  // the copy never dangles; leave an unresolved reference as written.
   const source = withResolvedWorktreeReference(
     selected.root as { worktree?: WorktreeConfig },
     selected.root[PROMPT_PROPERTIES.WORKTREE_PRESETS] as
