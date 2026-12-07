@@ -7,11 +7,12 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import {
   ContextMenu,
   type ContextMenuEntry,
+  type ContextMenuItem,
 } from "@components/shared/ContextMenu";
 
 function item(
   label: string,
-  overrides: Partial<Extract<ContextMenuEntry, { label: string }>> = {}
+  overrides: Partial<ContextMenuItem> = {}
 ): ContextMenuEntry {
   return {
     label,
@@ -51,6 +52,44 @@ describe("ContextMenu", () => {
       screen.getAllByRole("menuitem").map((el) => el.textContent?.trim())
     ).toEqual(["Copy", "Delete"]);
     expect(screen.getByRole("separator")).toBeInTheDocument();
+  });
+
+  it("renders secondary text in the accessible name and title", () => {
+    renderMenu([
+      item("Preset", {
+        description: "Checks the result",
+        title: "Choose preset",
+      }),
+    ]);
+    const row = screen.getByRole("menuitem", {
+      name: "Preset Checks the result",
+    });
+    expect(screen.getByText("Checks the result")).toHaveClass(
+      "truncate",
+      "text-description-fg"
+    );
+    expect(row).toHaveAttribute("title", "Choose preset — Checks the result");
+  });
+
+  it("renders headings as non-interactive and skips them during navigation", () => {
+    const { onClose } = renderMenu([
+      { type: "heading", label: "Group" },
+      item("One"),
+      { type: "heading", label: "Other group" },
+      item("Two", { disabled: true }),
+      item("Three"),
+    ]);
+    const heading = screen.getByText("Group");
+    expect(heading).toHaveAttribute("role", "presentation");
+    fireEvent.click(heading);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole("menuitem", { name: "One" })).toHaveFocus();
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+    expect(screen.getByRole("menuitem", { name: "Three" })).toHaveFocus();
+    fireEvent.keyDown(document.activeElement!, { key: "Home" });
+    expect(screen.getByRole("menuitem", { name: "One" })).toHaveFocus();
+    fireEvent.keyDown(document.activeElement!, { key: "End" });
+    expect(screen.getByRole("menuitem", { name: "Three" })).toHaveFocus();
   });
 
   it("is non-selectable so a long press does not select item labels on iOS", () => {
@@ -236,6 +275,33 @@ describe("ContextMenu", () => {
         screen.getByRole("menuitem", { name: "Back from Recent" })
       );
       expect(labels()).toEqual(["Copy", "Recent"]);
+    });
+
+    it("skips headings when navigating a drilled-in submenu", () => {
+      renderMenu([
+        {
+          label: "Recent",
+          icon: "codicon-history",
+          disabled: false,
+          submenu: [
+            { type: "heading", label: "Favorites" },
+            item("First"),
+            { type: "heading", label: "More" },
+            item("Second"),
+          ],
+        },
+      ]);
+      fireEvent.click(screen.getByRole("menuitem", { name: "Recent" }));
+      fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+      expect(screen.getByRole("menuitem", { name: "First" })).toHaveFocus();
+      fireEvent.keyDown(document.activeElement!, { key: "End" });
+      expect(screen.getByRole("menuitem", { name: "Second" })).toHaveFocus();
+      fireEvent.keyDown(document.activeElement!, { key: "ArrowUp" });
+      expect(screen.getByRole("menuitem", { name: "First" })).toHaveFocus();
+      fireEvent.keyDown(document.activeElement!, { key: "Home" });
+      expect(
+        screen.getByRole("menuitem", { name: "Back from Recent" })
+      ).toHaveFocus();
     });
 
     it("does not open a disabled submenu", () => {
