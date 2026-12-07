@@ -5,6 +5,11 @@ import {
   renamePreset,
   uniqueCopyName,
 } from "@utils/presetCatalog";
+import {
+  dropdownBorderClass,
+  dropdownWarningClass,
+  dropdownWarningIcon,
+} from "@utils/dropdownValidation";
 import { Button } from "./Button";
 import { FieldDiagnostic } from "./FieldDiagnostic";
 import { Icon } from "./Icon";
@@ -29,6 +34,11 @@ export interface PresetCatalogEditorProps<T> {
    */
   deletableNames?: readonly string[];
   renderLeading?: (name: string, preset: T) => ReactNode;
+  /**
+   * A warning for an editable row, shown with the shared warning border.
+   * Never asked of a read-only (preview) row.
+   */
+  rowWarning?: (name: string, preset: T) => string | undefined;
   renderDetails?: (name: string, preset: T) => ReactNode;
   renderSummary?: (name: string, preset: T, rowId: string) => ReactNode;
   renderPreview?: (name: string, preset: T, rowId: string) => ReactNode;
@@ -57,6 +67,7 @@ export function PresetCatalogEditor<T>({
   readOnly = false,
   deletableNames,
   renderLeading,
+  rowWarning,
   renderDetails,
   renderSummary,
   renderPreview,
@@ -198,11 +209,16 @@ export function PresetCatalogEditor<T>({
     const canDelete = deletableNames
       ? deletableNames.includes(name)
       : !rowReadOnly && editable;
+    const warning = rowReadOnly ? undefined : rowWarning?.(name, preset);
     return (
       <div
         key={name}
         className={`rounded-sm border bg-input-bg/30 ${
-          wide && isOpen ? "border-focus-border" : "border-border"
+          warning
+            ? dropdownBorderClass(warning)
+            : wide && isOpen
+              ? "border-focus-border"
+              : "border-border"
         }`}
         data-testid={`${idPrefix}-row-${name}`}
       >
@@ -272,6 +288,14 @@ export function PresetCatalogEditor<T>({
             {renderDetails?.(name, preset)}
           </div>
           {renderPreview?.(name, preset, rowId)}
+          {warning && (
+            <span
+              className={`text-xs ${dropdownWarningClass(warning)}`}
+              data-testid={`${rowId}-warning`}
+            >
+              <Icon name={dropdownWarningIcon()} /> {warning}
+            </span>
+          )}
         </div>
         {!wide && isOpen && (
           <div className="border-t border-border">{renderBody(name)}</div>

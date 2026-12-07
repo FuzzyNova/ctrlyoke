@@ -16,12 +16,8 @@ import type {
 import { useElementNarrow } from "@hooks/useElementNarrow";
 import { openPresetInEditor } from "@utils/presetEditor";
 import { applyPresetLibraryChanges } from "@utils/presetLibraryWrites";
-import {
-  SettingResetButton,
-  hasSettingSourceBadge,
-} from "../shared/SettingResetButton";
-import { SettingSourceBadge } from "../shared/SettingSourceBadge";
 import { scopedPresetLibraryAfterEdit } from "../shared/PresetDefaultCheckbox";
+import { ObjectSettingHeader } from "./defaults/ObjectSettingHeader";
 import { StepPresetsEditor } from "../shared/StepPresetsEditor";
 
 interface Props {
@@ -61,7 +57,6 @@ export function StepPresetsSection({ settings, activeScope, onUpdate }: Props) {
     ...withoutBuiltIns(library),
   };
   const path = SETTING_PATHS.STEP_PRESETS;
-  const source = sources[path];
   const handleChange = (next: Record<string, StepPreset>) =>
     applyPresetLibraryChanges(
       onUpdate,
@@ -76,14 +71,10 @@ export function StepPresetsSection({ settings, activeScope, onUpdate }: Props) {
       data-testid="step-presets-section"
     >
       <div className="flex items-center gap-1.5 text-xs font-semibold uppercase text-description-fg">
-        <span>Step presets</span>
-        {hasSettingSourceBadge(source) && (
-          <SettingSourceBadge source={source} />
-        )}
-        <SettingResetButton
-          label="Step presets"
+        <ObjectSettingHeader
           path={path}
-          source={source}
+          label="Step presets"
+          sources={sources}
           activeScope={activeScope}
           onReset={() => applyPresetLibraryChanges(onUpdate, path, library, {})}
         />

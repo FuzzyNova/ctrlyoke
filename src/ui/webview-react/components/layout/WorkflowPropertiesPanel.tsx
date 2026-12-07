@@ -128,6 +128,11 @@ import {
   useSecretGrantOptions,
 } from "../shared";
 import { ConditionSourceSelect } from "../shared/ConditionSourceSelect";
+import {
+  UnusedPresetsActions,
+  unusedHiddenPresetNames,
+  withoutPresets,
+} from "../shared/PresetMcpControls";
 import { PresetReferenceSummary } from "../shared/PresetReferenceSummary";
 import { ManagePresetsLink } from "../shared/ManagePresetsLink";
 import {
@@ -644,6 +649,18 @@ const WorkflowPropertiesPanelInner: React.FC<{
     endCondition: workflowProperties.endCondition,
     preCondition: workflowProperties.preCondition,
   });
+  // Rows the workflow defines that agents can't use and nothing refers to
+  // (decision 10 of UNIFIED_PRESET_LIBRARY_PLAN.md). Step presets have no
+  // references yet, so any with `mcp: false` qualifies.
+  const unusedConditionNames = unusedHiddenPresetNames(
+    workflowProperties.conditions ?? {},
+    presetUseCounts
+  );
+  const unusedWorktreeNames = unusedHiddenPresetNames(
+    workflowProperties.worktreePresets ?? {},
+    worktreePresetUseCounts
+  );
+  const unusedStepPresetNames = unusedHiddenPresetNames(ownStepPresets);
   const sandboxModeVisible = workflowSandboxModeVisible(
     resolveSandboxRequest(workflowProperties.sandbox, globalSettings.sandbox),
     workflowProperties.sandboxMode,
@@ -2369,6 +2386,17 @@ const WorkflowPropertiesPanelInner: React.FC<{
                       {Object.keys(workflowProperties.conditions ?? {}).length})
                     </span>
                   </button>
+                  <UnusedPresetsActions
+                    names={unusedConditionNames}
+                    onRemove={(names) =>
+                      postWorkflowPropertiesUpdate({
+                        conditions: withoutPresets(
+                          workflowProperties.conditions,
+                          names
+                        ),
+                      })
+                    }
+                  />
                   <Button
                     size="sm"
                     variant="secondary"
@@ -2413,6 +2441,7 @@ const WorkflowPropertiesPanelInner: React.FC<{
                         })
                       }
                       useCounts={presetUseCounts}
+                      warnUnusedHidden
                       deletableNames={workflowOnlyPresetNames(presetRows)}
                       readOnly={presetRows
                         .filter((row) => !row.included)
@@ -2495,6 +2524,17 @@ const WorkflowPropertiesPanelInner: React.FC<{
                         )
                       </span>
                     </button>
+                    <UnusedPresetsActions
+                      names={unusedWorktreeNames}
+                      onRemove={(names) =>
+                        postWorkflowPropertiesUpdate({
+                          worktreePresets: withoutPresets(
+                            workflowProperties.worktreePresets,
+                            names
+                          ),
+                        })
+                      }
+                    />
                     <Button
                       size="sm"
                       variant="secondary"
@@ -2542,6 +2582,7 @@ const WorkflowPropertiesPanelInner: React.FC<{
                           })
                         }
                         useCounts={worktreePresetUseCounts}
+                        warnUnusedHidden
                         deletableNames={workflowOnlyPresetNames(
                           worktreePresetRows
                         )}
@@ -2611,23 +2652,36 @@ const WorkflowPropertiesPanelInner: React.FC<{
 
               {!isSingleStepInline && (
                 <PropertyGroup>
-                  <button
-                    id="settings-step-presets"
-                    type="button"
-                    aria-expanded={stepPresetsExpanded}
-                    onClick={() => setStepPresetsExpanded(!stepPresetsExpanded)}
-                    className="flex min-w-0 items-center gap-1 text-left text-xs font-semibold uppercase text-description-fg transition-colors hover:text-foreground"
-                  >
-                    <Icon
-                      name="chevron-right"
-                      className={`shrink-0 text-xs transition-transform duration-150 ${
-                        stepPresetsExpanded ? "rotate-90" : ""
-                      }`}
+                  <div className="flex items-center justify-between gap-2">
+                    <button
+                      id="settings-step-presets"
+                      type="button"
+                      aria-expanded={stepPresetsExpanded}
+                      onClick={() =>
+                        setStepPresetsExpanded(!stepPresetsExpanded)
+                      }
+                      className="flex min-w-0 items-center gap-1 text-left text-xs font-semibold uppercase text-description-fg transition-colors hover:text-foreground"
+                    >
+                      <Icon
+                        name="chevron-right"
+                        className={`shrink-0 text-xs transition-transform duration-150 ${
+                          stepPresetsExpanded ? "rotate-90" : ""
+                        }`}
+                      />
+                      <span className="truncate">
+                        Step presets ({stepPresetRows.length})
+                      </span>
+                    </button>
+                    <UnusedPresetsActions
+                      names={unusedStepPresetNames}
+                      onRemove={(names) =>
+                        applyWorkflowStepPresetChanges(
+                          ownStepPresets,
+                          withoutPresets(ownStepPresets, names)
+                        )
+                      }
                     />
-                    <span className="truncate">
-                      Step presets ({stepPresetRows.length})
-                    </span>
-                  </button>
+                  </div>
                   <AnimatedSection visible={stepPresetsExpanded}>
                     <div className="space-y-2">
                       <p className="text-xs text-description-fg">
@@ -2649,6 +2703,7 @@ const WorkflowPropertiesPanelInner: React.FC<{
                           )
                         }
                         deletableNames={Object.keys(ownStepPresets)}
+                        warnUnusedHidden
                         reservedNames={[]}
                         canCreate={false}
                         renderDetails={(name) => {

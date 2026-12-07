@@ -17,11 +17,7 @@ import type {
 } from "@root/types/WebviewMessageTypes";
 import { useElementNarrow } from "@hooks/useElementNarrow";
 import { Button } from "../../shared/Button";
-import {
-  SettingResetButton,
-  hasSettingSourceBadge,
-} from "../../shared/SettingResetButton";
-import { SettingSourceBadge } from "../../shared/SettingSourceBadge";
+import { ObjectSettingHeader } from "./ObjectSettingHeader";
 import { WorktreePresetsEditor } from "../../shared/WorktreePresetsEditor";
 import {
   PresetDefaultCheckbox,
@@ -96,23 +92,17 @@ export function WorktreePresetsCard({
     }
   };
   const header = (path: string, label: string) => (
-    <div className="flex items-center gap-1.5">
-      <span>{label}</span>
-      {hasSettingSourceBadge(sources[path]) && (
-        <SettingSourceBadge source={sources[path]} />
-      )}
-      <SettingResetButton
-        label={label}
-        path={path}
-        source={sources[path]}
-        activeScope={activeScope}
-        onReset={
-          path === SETTING_PATHS.WORKTREE_PRESETS
-            ? () => applyPresetLibraryChanges(onUpdate, path, library, {})
-            : onReset
-        }
-      />
-    </div>
+    <ObjectSettingHeader
+      path={path}
+      label={label}
+      sources={sources}
+      activeScope={activeScope}
+      onReset={
+        path === SETTING_PATHS.WORKTREE_PRESETS
+          ? () => applyPresetLibraryChanges(onUpdate, path, library, {})
+          : onReset
+      }
+    />
   );
   return (
     <div

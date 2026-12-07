@@ -371,4 +371,25 @@ describe("DefaultsValidationPage default conditions", () => {
     renderPage({ endCondition: { use: "gone" } });
     expect(screen.getByText(/'gone'/)).toBeInTheDocument();
   });
+
+  it("toggles mcp on an active-scope row; built-in and other-scope rows are read-only", () => {
+    const onUpdate = renderPage({
+      library: { typecheck },
+      otherLibrary: { other: typecheck },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "typecheck preset" }));
+    fireEvent.click(
+      screen.getByLabelText("Available to agents (MCP) for typecheck")
+    );
+    expect(onUpdate).toHaveBeenCalledWith(
+      `${SETTING_PATHS.CONDITION_PRESETS}.typecheck`,
+      { ...typecheck, mcp: false }
+    );
+    for (const name of ["committed", "other"]) {
+      fireEvent.click(screen.getByRole("button", { name: `${name} preset` }));
+      expect(
+        screen.getByLabelText(`Available to agents (MCP) for ${name}`)
+      ).toBeDisabled();
+    }
+  });
 });

@@ -130,6 +130,34 @@ describe("WorkflowPropertiesPanel step presets section", () => {
     ]);
   });
 
+  it("warns on a hidden step preset and Remove unused deletes only those", () => {
+    useSettingsStore.getState().setWorkflowProperties({
+      stepPresets: {
+        ...PRESETS,
+        quiet: { mcp: false, step: { prompt: "Shh." } },
+      },
+    });
+    render(<WorkflowPropertiesPanel />);
+    fireEvent.click(sectionToggle());
+    expect(
+      screen.getByTestId("workflow-step-presets-quiet-warning")
+    ).toHaveTextContent("Nothing uses this preset");
+    expect(
+      screen.queryByTestId("workflow-step-presets-fix-it-warning")
+    ).toBeNull();
+    expect(
+      screen.getByTestId("unused-presets-warning-count")
+    ).toHaveTextContent("1 warning");
+    fireEvent.click(screen.getByRole("button", { name: "Remove unused" }));
+    expect(posted()).toEqual([
+      expect.objectContaining({
+        name: "quiet",
+        preset: null,
+        expectExisting: true,
+      }),
+    ]);
+  });
+
   it("toggles the MCP flag", () => {
     render(<WorkflowPropertiesPanel />);
     fireEvent.click(sectionToggle());

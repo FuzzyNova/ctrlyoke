@@ -13,12 +13,19 @@ import {
 } from "@utils/dropdownValidation";
 import { Icon } from "./Icon";
 import { PresetCatalogEditor } from "./PresetCatalogEditor";
+import {
+  HiddenFromAgentsChip,
+  PresetMcpCheckbox,
+  unusedHiddenPresetWarning,
+} from "./PresetMcpControls";
 import { WorktreeConfigEditor } from "./WorktreeConfigEditor";
 
 export interface WorktreePresetsEditorProps {
   presets: WorktreePresets;
   onChange: (next: WorktreePresets) => void;
   useCounts?: Readonly<Record<string, number>>;
+  /** Warn on an editable row agents can't use and nothing refers to; needs `useCounts`. */
+  warnUnusedHidden?: boolean;
   readOnly?: boolean | readonly string[];
   deletableNames?: readonly string[];
   renderLeading?: (name: string, preset: WorktreePreset) => ReactNode;
@@ -40,6 +47,7 @@ export const WorktreePresetsEditor: React.FC<WorktreePresetsEditorProps> = ({
   presets,
   onChange,
   useCounts,
+  warnUnusedHidden,
   worktree,
   narrow = true,
   expandedName,
@@ -63,6 +71,12 @@ export const WorktreePresetsEditor: React.FC<WorktreePresetsEditorProps> = ({
       value={presets}
       onChange={onChange}
       useCounts={useCounts}
+      rowWarning={
+        warnUnusedHidden
+          ? (name, preset) =>
+              unusedHiddenPresetWarning(preset, useCounts?.[name] ?? 0)
+          : undefined
+      }
       narrow={narrow}
       expandedName={expandedName}
       idPrefix={idPrefix}
@@ -88,6 +102,7 @@ export const WorktreePresetsEditor: React.FC<WorktreePresetsEditorProps> = ({
           {preset.mode === WORKTREE_MODES.NAMED && (
             <span className="text-xs font-mono">{preset.branch}</span>
           )}
+          <HiddenFromAgentsChip preset={preset} />
         </>
       )}
       renderPreview={(name, preset) => (
@@ -117,8 +132,14 @@ export const WorktreePresetsEditor: React.FC<WorktreePresetsEditorProps> = ({
           ))}
         </>
       )}
-      renderEditor={(_name, preset, readOnly, update, rowId) => (
+      renderEditor={(name, preset, readOnly, update, rowId) => (
         <>
+          <PresetMcpCheckbox
+            name={name}
+            preset={preset}
+            readOnly={readOnly}
+            onChange={update}
+          />
           <WorktreeConfigEditor
             idPrefix={rowId}
             label="Worktree mode"
