@@ -1,6 +1,6 @@
 # Worktree presets UX plan
 
-**Status:** not started. Gives the workflow's `worktreePresets` catalog full
+**Status:** stages 0–4 done; stage 5 in progress. Gives the workflow's `worktreePresets` catalog full
 parity with what `dev/implemented/CONDITION_PRESETS_UX_PLAN.md` built for
 `conditions`:
 
@@ -615,21 +615,45 @@ Decisions).
     resolves against the containing catalog, so it no longer counts there,
     and warnings use the resolved effective worktree.
 
+- **Round 5** (reviewed 2026-12-06; `npm test` green: 10909 extension, 5937
+  UI): stage 4 is complete.
+  - Settings library (`507039d6f`): `worktreePresets` and
+    `defaults.worktreePresets` in the settings schema (in place at v3,
+    built-in names rejected), `SETTING_PATHS`, `ConfigurationUtils`,
+    sensitivity, per-scope maps to the webview; generic `seedPresets` and
+    `resetPresets` in `src/types/PresetSeeding.ts` replace the
+    condition-only helpers; seeding in `populateSettingsDefaults`; coverage
+    opt-out removed.
+  - Revised decision 13 and stage 4 item 5 (`3ab5977e5`):
+    `ConfigurationUtils.getDefaultWorktree()` returns the resolved default
+    (`getDefaultWorktreeSetting()` keeps the raw value) through
+    `resolveDefaultWorktree` in `src/types/SettingsDefaultWorktree.ts`; the
+    shared `SettingsDefaultPresets.ts` backs both kinds' library merge and
+    can-save-as-default; the dry run blocks on an unresolvable default;
+    `inlineParentRoot` hands inline children the effective (seeded) catalog
+    at launch, rebuild, dry run, chain materialization and the projection;
+    the panel resolves a reference default and offers Set as default under
+    the identical-content rule.
+  - The "Worktree presets" settings card and the default's preset select
+    on `DefaultsHarnessPage` (`6f99c62fb`), with `PresetDefaultCheckbox` and
+    `scopedPresetLibraryAfterEdit` shared for the settings library.
+  - Review fix (`b59c66f16`): the docs paragraphs had landed after the
+    worktrees page's See also list, twice over; merged into one section.
+
 ### Next
 
-- **Round 5 (queued):** Stage 4.
-  - Settings schema (in place at v3), `CtrlYokeSettings`, `SETTING_PATHS`,
-    `ConfigurationUtils`, sensitivity, dashboard sync and the webview's
-    `globalSettings` for `worktreePresets`/`defaults.worktreePresets`;
-    generic `seedPresets`/`resetPresets` replacing the condition-only
-    helpers; seeding in `populateSettingsDefaults`; coverage test edits.
-  - `defaults.worktree` `{ use }` resolved against library + built-ins
-    (revised decision 13); the effective-catalog lookup for inline
-    children; the panel's Inherit preview and Set as default on a
-    reference (decision 5's identical-content rule).
-  - The settings "Worktree presets" card and the worktree default's preset
-    select on `DefaultsHarnessPage`; docs and CHANGELOG.
-- **Round 6:** Stage 5, the library in the panel, then a whole-spec audit.
+- **Round 6 (queued):** stage 5, plus one generator fix.
+  - Fix the `SchemaDescriptions.ts` key collision (see Decisions).
+  - Generalize the panel's library-row helpers and controls
+    (`buildPresetRows`, `togglePresetRow`, `workflowConditionsFromRows`,
+    `PresetIncludeCheckbox`, `PresetRowControls`) over preset kind, with
+    conditions unchanged.
+  - The worktree presets section shows built-in, library and workflow rows
+    with the include checkbox, "Workflow only", the Differs badge with
+    undoable Reset, Save to library, Open library; Reset all to default
+    reseeds `worktreePresets` (decision 14).
+- **Round 7:** the whole-spec audit, requirement by requirement, then
+  close the spec.
 
 ### Decisions
 
@@ -678,3 +702,16 @@ Decisions).
 - `defaults.worktree` is a run-start fallback, never seeded into the
   working file, so decision 13 was revised: resolve the reference where the
   default is read; nothing is copied into the run's catalog (round 5).
+- The settings key `worktreePresets` is the first top-level name both
+  schemas share. `scripts/generate-schema-ui-descriptions.mjs` keys one
+  map by path and visits settings first, so `SCHEMA_DESCRIPTIONS
+["worktreePresets"]` now holds the settings text and the workflow field's
+  description is lost (round 5 review). Round 6 fixes the generator so a
+  collision can't silently drop one side.
+- The settings default's worktree editor is now the shared
+  `WorktreeConfigEditor`; its per-field search ids are empty anchors beside
+  the editor rather than one per input (round 5). Acceptable: search
+  reveals the editor.
+- An inline projection's Reset all reseeds nothing (inline child runs
+  aren't seeded, decision 8) and keeps presets that nested inline children
+  reference, as conditions do (round 6).
