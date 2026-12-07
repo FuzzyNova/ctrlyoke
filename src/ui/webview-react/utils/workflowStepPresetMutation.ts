@@ -53,3 +53,36 @@ export function deleteWorkflowStepPreset(
 ): void {
   send(name, null, options);
 }
+
+/**
+ * Turn an edit of the workflow's own step preset map into one write per
+ * changed entry. A new name is saved expecting it to be absent, a changed one
+ * expecting it to exist, and a missing one is deleted, so a rename is the new
+ * name saved and the old one deleted. Never writes the whole map.
+ */
+export function applyWorkflowStepPresetChanges(
+  before: Readonly<Record<string, StepPreset>>,
+  after: Readonly<Record<string, StepPreset>>,
+  options: Pick<WorkflowStepPresetWriteOptions, "mutation"> = {}
+): void {
+  const has = (map: object, name: string) =>
+    Object.prototype.hasOwnProperty.call(map, name);
+  for (const [name, preset] of Object.entries(after)) {
+    if (!has(before, name)) {
+      saveWorkflowStepPreset(name, preset, {
+        ...options,
+        expectExisting: false,
+      });
+    } else if (JSON.stringify(before[name]) !== JSON.stringify(preset)) {
+      saveWorkflowStepPreset(name, preset, {
+        ...options,
+        expectExisting: true,
+      });
+    }
+  }
+  for (const name of Object.keys(before)) {
+    if (!has(after, name)) {
+      deleteWorkflowStepPreset(name, { ...options, expectExisting: true });
+    }
+  }
+}

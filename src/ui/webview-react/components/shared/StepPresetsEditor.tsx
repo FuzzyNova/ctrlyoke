@@ -27,6 +27,12 @@ export interface StepPresetsEditorProps {
    * button only when this is given and the row is editable.
    */
   onEditStep?: (name: string) => void;
+  /** Rows that offer Delete (and Duplicate on every row); see `PresetCatalogEditor`. */
+  deletableNames?: readonly string[];
+  /** Names a preset may not take; default the built-ins (the library reserves them). */
+  reservedNames?: readonly string[];
+  /** Offer the "Add preset" form (default true). */
+  canCreate?: boolean;
   idPrefix?: string;
   narrow?: boolean;
 }
@@ -330,6 +336,9 @@ export const StepPresetsEditor: React.FC<StepPresetsEditorProps> = ({
   readOnly,
   renderDetails,
   onEditStep,
+  deletableNames,
+  reservedNames = getReservedStepPresetNames(),
+  canCreate,
   idPrefix = "step-presets",
   narrow = true,
 }) => {
@@ -343,7 +352,9 @@ export const StepPresetsEditor: React.FC<StepPresetsEditorProps> = ({
       idPrefix={idPrefix}
       readOnly={readOnly}
       renderDetails={renderDetails}
-      reservedNames={getReservedStepPresetNames()}
+      reservedNames={reservedNames}
+      deletableNames={deletableNames}
+      canCreate={canCreate}
       createPreset={newPreset}
       renameLockedTitle={(uses) => `Used ${uses} times`}
       emptyText="No step presets yet. Add one here, or use Save as preset on a step."

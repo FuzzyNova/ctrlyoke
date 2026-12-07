@@ -123,6 +123,27 @@ nearly full. Set the percentage that pauses the run, and check the harnesses to
 move a step to instead, dragging them into the order they're tried in. See
 [Usage guard](/workflows/usage-guard).
 
+### Step presets
+
+Under **Condition presets**, the collapsed **Step presets (N)** section lists the
+step presets the workflow carries in its own `stepPresets` map, such as ones you
+saved with **Save as Preset…** to **This workflow**. It doesn't list the built-in
+or library presets: those can be used from any workflow without being copied in,
+so there is nothing to include. Create a preset with **Save as Preset…** on a
+step; the section has no form for starting one from scratch.
+
+Each row shows the preset's type, description and the first line of its step.
+Expand a row to edit its description, params and **Available to agents (MCP)**
+setting, to rename it or delete it, or press **Edit step** to open the preset's
+step in the step editor (**Save** writes it back). **Save to library** copies the
+preset to your user or workspace library, one entry at a time; it isn't offered
+for a built-in name, which the libraries reserve. A workflow preset can reuse a
+built-in name, in which case it wins over the built-in in this workflow. In an
+inline workflow with several steps the section edits that definition's own
+presets; a single-step inline workflow has none. Like the rest of the panel, the
+section is read-only for an external workflow. See
+[The Add step menu](/guide/dashboard#add-step-menu).
+
 ## MCP
 
 ![MCP tab: the built-in ctrlyoke server with 11 of 12 tools enabled (Remove step unticked), and the installed playwright server on and expanded](/screenshots/mcp-tab-800x1600.png){.panel-shot}

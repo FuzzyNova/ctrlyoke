@@ -105,8 +105,6 @@ function promptStepOwnBranch(): SchemaObject {
  * `properties`, and are already covered by `promptPropertyRoundTrip`.
  */
 const NOT_AUTHORABLE = new Map<string, string>([
-  // Stage 5 of STEP_PRESETS_AND_ADD_STEP_MENU_PLAN adds the workflow-root editor.
-  ["stepPresets", "workflow-root preset editor is planned for stage 5"],
   ["_runtime", "engine-written runtime block"],
   ["_templateMeta", "template-authoring surface, not a workflow property"],
   [
@@ -179,6 +177,9 @@ const SAMPLES: Record<string, unknown> = {
   },
   worktreePresets: {
     lane: { mode: "managed", merge: true, setup: "npm ci" },
+  },
+  stepPresets: {
+    fix: { description: "Fix it", step: { prompt: "Fix the build." } },
   },
   additionalArgs: "--effort high",
   maxSteps: 30,
@@ -647,6 +648,10 @@ const UI_CONTROL_IDS: ReadonlyMap<string, readonly string[]> = new Map([
   ["worktree", ["${idPrefix}-worktree-mode"]],
   // The Worktree presets section of the workflow properties panel.
   ["worktreePresets", ["settings-worktree-presets"]],
+  // The Step presets section of the workflow properties panel. It writes the
+  // workflow's own map through `SET_WORKFLOW_STEP_PRESET`, not the generic
+  // property update, which is why it has a dedicated round-trip test below.
+  ["stepPresets", ["settings-step-presets"]],
 ]);
 
 const UI_CONTROL_OPTOUTS = new Map<string, string>();
@@ -899,6 +904,33 @@ suite("Schema -> dashboard property round trip", () => {
     assert.deepStrictEqual(
       (await harness.readRunDefinition()).worktreePresets,
       worktreePresets
+    );
+  });
+
+  test("step presets validate and survive a dashboard save", async () => {
+    const stepPresets = sampleFor("stepPresets");
+    workspace = await fs.mkdtemp(
+      path.join(os.tmpdir(), "ctrlyoke-step-presets-")
+    );
+    const ajv = new Ajv({ allErrors: true, strict: false });
+    const validate = ajv.compile(schema);
+    assert.strictEqual(
+      validate({ steps: [promptStepSeed()], stepPresets }),
+      true,
+      JSON.stringify(validate.errors)
+    );
+
+    const run = await createPromotedRun(workspace, {
+      steps: [{ prompt: PROMPT_TEXT }],
+    });
+    const harness = createRoundTripHarness(workspace, run);
+    await harness.patchRunDefinition((head) => {
+      head.stepPresets = stepPresets;
+    });
+    await harness.routeWorkflowPropertyUpdate("model", "sonnet");
+    assert.deepStrictEqual(
+      (await harness.readRunDefinition()).stepPresets,
+      stepPresets
     );
   });
 
