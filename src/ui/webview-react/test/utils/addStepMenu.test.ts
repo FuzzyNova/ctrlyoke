@@ -8,6 +8,7 @@ import { findInsertedStepIndex } from "@utils/insertedStepIndex";
 import { getStepInsertAvailability } from "@utils/stepInsertAvailability";
 import { EXECUTION_STATES, STEP_TYPES } from "@/types/messages";
 import type { WorkflowStep } from "@store/workflowStore";
+import type { ContextMenuItem } from "@components/shared/ContextMenu";
 
 describe("buildEmptyStep", () => {
   it("builds an empty prompt, an empty script and an inline workflow with no steps", () => {
@@ -31,17 +32,18 @@ describe("buildAddStepMenuItems", () => {
       disabled: false,
       onAddStep,
     });
-    expect(items.map((item) => item.label)).toEqual([
+    const rows = items as ContextMenuItem[];
+    expect(rows.map((item) => item.label)).toEqual([
       "New prompt step",
       "New script step",
       "New sub-workflow step",
     ]);
-    expect(items.map((item) => item.icon)).toEqual([
+    expect(rows.map((item) => item.icon)).toEqual([
       "codicon-comment",
       "codicon-terminal-powershell",
       "codicon-list-tree",
     ]);
-    items[2].onClick();
+    rows[2].onClick();
     expect(onAddStep).toHaveBeenCalledWith(STEP_TYPES.WORKFLOW, 4);
   });
 

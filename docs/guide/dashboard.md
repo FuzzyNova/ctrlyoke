@@ -172,6 +172,24 @@ step goes into the inline workflow. The menu is disabled for the same reasons
 as **Paste Step**: an externally managed workflow, a read-only workflow or one
 that is cancelling.
 
+Below the three rows, after a divider, the menu lists **step presets**: saved
+steps you can add in two taps. **Prompt presets**, **Script presets** and
+**Workflow presets** each open a list and appear only when they have something
+to offer. A row shows the preset's name and description, and a prompt preset
+also shows its harness and model when it sets them. Three presets are built in
+(`fix-tests`, `lint-and-commit` and `merge-branch`); others come from the
+`stepPresets` map in your user or workspace settings, or in the workflow
+itself. **Script presets** also lists, under **This workflow's condition
+presets**, the workflow's condition presets that can be used as a script step;
+choosing one adds a script step that refers to it.
+
+A preset is copied into the queue as an ordinary step, so editing the preset
+later doesn't change steps you already added. A preset that declares params
+(such as `branch` in `merge-branch`) first opens an **Add "name"** form; a
+param with no default must be filled in before **Add step** is enabled. The new
+step is selected but not focused, and nothing runs, even while the workflow is
+running.
+
 An empty step is an unfinished step. It loads and shows a warning, and the
 workflow can't be started while it is enabled and empty. Run, Re-run, Continue
 and Resume are refused with a message that names the steps ("Step 2 and Step 4

@@ -1,12 +1,16 @@
 import type {
+  ContextMenuEntry,
   ContextMenuItem,
   ContextMenuSubmenu,
 } from "../components/shared/ContextMenu";
 import {
+  CONDITION_USE_SITES,
   STEP_TYPES,
   STEP_EDITOR_MODE_LABELS,
 } from "@root/types/DashboardConstants";
-import type { WorkflowStep } from "@root/types/CtrlYokeTypes";
+import { getStepType, type WorkflowStep } from "@root/types/CtrlYokeTypes";
+import type { StepPresetEntry } from "@root/types/StepPresetMaterializer";
+import { fittingPresets, type ConditionPresets } from "./conditionPresetUi";
 import { getStepKindIconClass } from "./status";
 
 /** The step kinds the Add step menu can start from a blank step. */
@@ -43,22 +47,153 @@ export function buildEmptyStep(kind: NewStepKind): WorkflowStep {
   }
 }
 
+/** What the preset submenus are built from, and what choosing a row does. */
+export interface AddStepPresetMenu {
+  /** The effective presets, in lookup order. */
+  presets: readonly StepPresetEntry[];
+  /** The target workflow's `conditions`, for the script-step references. */
+  conditions: ConditionPresets | undefined;
+  onAddPreset: (entry: StepPresetEntry, afterIndex: number) => void;
+  /** Inserts `{ type: script, use: name }`. */
+  onAddConditionScript: (name: string, afterIndex: number) => void;
+}
+
+export const PRESET_SUBMENU_LABELS = {
+  PROMPT: "Prompt presets",
+  SCRIPT: "Script presets",
+  WORKFLOW: "Workflow presets",
+  CONDITIONS: "This workflow's condition presets",
+} as const;
+
 export interface AddStepMenuOptions {
   /** The queue index the new step goes after; -1 for an empty queue. */
   afterIndex: number;
   disabled: boolean;
   disabledTitle?: string;
   onAddStep: (kind: NewStepKind, afterIndex: number) => void;
+  /** Absent means no preset submenus (nothing to offer or not wired). */
+  presetMenu?: AddStepPresetMenu;
 }
 
-/** The "New … step" rows, shared by every Add step entry point. */
-export function buildAddStepMenuItems({
-  afterIndex,
-  disabled,
-  disabledTitle,
-  onAddStep,
-}: AddStepMenuOptions): ContextMenuItem[] {
-  return NEW_STEP_KIND_ORDER.map((kind) => ({
+/** Secondary text of a preset row: its description, then harness and model. */
+function presetRowDescription(entry: StepPresetEntry): string | undefined {
+  const step = entry.preset.step as { harness?: unknown; model?: unknown };
+  const where = [step.harness, step.model]
+    .filter((value): value is string => typeof value === "string" && !!value)
+    .join(" · ");
+  return (
+    [entry.preset.description, where].filter(Boolean).join(" — ") || undefined
+  );
+}
+
+function buildPresetRows(
+  entries: readonly StepPresetEntry[],
+  { afterIndex, disabled, disabledTitle }: AddStepMenuOptions,
+  onAddPreset: AddStepPresetMenu["onAddPreset"]
+): ContextMenuItem[] {
+  return entries.map((entry) => ({
+    label: entry.name,
+    icon: getStepKindIconClass(getStepType(entry.preset.step)),
+    description: presetRowDescription(entry),
+    disabled,
+    disabledTitle,
+    onClick: () => onAddPreset(entry, afterIndex),
+  }));
+}
+
+/**
+ * The preset submenus: Prompt, Script and Workflow presets, each only when it
+ * has something to offer. Script presets also lists the workflow's own
+ * condition presets that fit a script step, under a heading.
+ */
+function buildPresetSubmenus(
+  options: AddStepMenuOptions,
+  presetMenu: AddStepPresetMenu
+): ContextMenuEntry[] {
+  const { afterIndex, disabled, disabledTitle } = options;
+  const byType = (type: NewStepKind) =>
+    presetMenu.presets.filter(
+      (entry) => getStepType(entry.preset.step) === type
+    );
+  const submenu = (
+    label: string,
+    type: NewStepKind,
+    submenuItems: ContextMenuEntry[]
+  ): ContextMenuSubmenu => ({
+    label,
+    icon: getStepKindIconClass(type),
+    disabled,
+    disabledTitle,
+    submenu: submenuItems,
+  });
+
+  const result: ContextMenuEntry[] = [];
+  const prompts = byType(STEP_TYPES.PROMPT);
+  if (prompts.length > 0) {
+    result.push(
+      submenu(
+        PRESET_SUBMENU_LABELS.PROMPT,
+        STEP_TYPES.PROMPT,
+        buildPresetRows(prompts, options, presetMenu.onAddPreset)
+      )
+    );
+  }
+
+  const scripts = byType(STEP_TYPES.SCRIPT);
+  const conditionScripts = fittingPresets(
+    presetMenu.conditions,
+    CONDITION_USE_SITES.SCRIPT_STEP
+  );
+  if (scripts.length > 0 || conditionScripts.length > 0) {
+    const items: ContextMenuEntry[] = buildPresetRows(
+      scripts,
+      options,
+      presetMenu.onAddPreset
+    );
+    if (conditionScripts.length > 0) {
+      items.push({
+        type: "heading",
+        label: PRESET_SUBMENU_LABELS.CONDITIONS,
+      });
+      for (const [name, preset] of conditionScripts) {
+        items.push({
+          label: name,
+          icon: getStepKindIconClass(STEP_TYPES.SCRIPT),
+          description: preset.script,
+          disabled,
+          disabledTitle,
+          onClick: () => presetMenu.onAddConditionScript(name, afterIndex),
+        });
+      }
+    }
+    result.push(
+      submenu(PRESET_SUBMENU_LABELS.SCRIPT, STEP_TYPES.SCRIPT, items)
+    );
+  }
+
+  const workflows = byType(STEP_TYPES.WORKFLOW);
+  if (workflows.length > 0) {
+    result.push(
+      submenu(
+        PRESET_SUBMENU_LABELS.WORKFLOW,
+        STEP_TYPES.WORKFLOW,
+        buildPresetRows(workflows, options, presetMenu.onAddPreset)
+      )
+    );
+  }
+  return result;
+}
+
+/**
+ * The "New … step" rows, then the preset submenus after a divider, shared by
+ * every Add step entry point. Pure: fed data and callbacks only.
+ */
+export function buildAddStepMenuItems(
+  options: AddStepMenuOptions
+): ContextMenuEntry[] {
+  const { afterIndex, disabled, disabledTitle, onAddStep, presetMenu } =
+    options;
+  const items: ContextMenuEntry[] = NEW_STEP_KIND_ORDER.map((kind) => ({
     label: NEW_STEP_LABELS[kind],
     icon: getStepKindIconClass(kind),
     disabled,
@@ -66,6 +201,13 @@ export function buildAddStepMenuItems({
     title: STEP_EDITOR_MODE_LABELS[kind].description,
     onClick: () => onAddStep(kind, afterIndex),
   }));
+  const presetEntries = presetMenu
+    ? buildPresetSubmenus(options, presetMenu)
+    : [];
+  if (presetEntries.length > 0) {
+    items.push({ type: "divider" }, ...presetEntries);
+  }
+  return items;
 }
 
 /** The same rows behind a drill-in row, for the context menus. */

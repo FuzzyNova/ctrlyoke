@@ -27,6 +27,9 @@ import {
 } from "./useIsViewingInlineProjection";
 import { useIsViewingDeletedWorkflow } from "./useIsViewingDeletedWorkflow";
 import { useAddStep } from "./useAddStep";
+import { useAddStepPreset } from "./useAddStepPreset";
+import { useEffectiveStepPresets } from "./useEffectiveStepPresets";
+import type { AddStepPresetMenu } from "@utils/addStepMenu";
 import { getStepInsertAvailability } from "@utils/stepInsertAvailability";
 import {
   usePasteToEndContextMenu,
@@ -124,6 +127,20 @@ export function useStepListContextMenus({
   );
 
   const addStep = useAddStep(onRequestClose);
+  const { addPreset, addConditionScript, paramsModal } = useAddStepPreset();
+  const effectivePresets = useEffectiveStepPresets();
+  const workflowConditions = useSettingsStore(
+    (s) => s.workflowProperties.conditions
+  );
+  const presetMenu = useMemo<AddStepPresetMenu>(
+    () => ({
+      presets: effectivePresets,
+      conditions: workflowConditions,
+      onAddPreset: addPreset,
+      onAddConditionScript: addConditionScript,
+    }),
+    [effectivePresets, workflowConditions, addPreset, addConditionScript]
+  );
   const stepContextMenu = useStepContextMenu({
     isExternallyManaged: menusReadOnly,
     externalReadOnlyLabel: menusReadOnlyLabel,
@@ -138,6 +155,7 @@ export function useStepListContextMenus({
     parallelGroups,
     pendingGroups,
     onAddStep: addStep,
+    presetMenu,
   });
 
   const pasteToEndContextMenu = usePasteToEndContextMenu({
@@ -147,6 +165,7 @@ export function useStepListContextMenus({
     executionState,
     totalSteps: steps.length,
     onAddStep: addStep,
+    presetMenu,
   });
   const addStepAvailability = getStepInsertAvailability({
     isExternallyManaged: menusReadOnly,
@@ -213,7 +232,17 @@ export function useStepListContextMenus({
     addStepAvailability,
     pendingGroups,
     stepContextMenu,
-    pasteToEndContextMenu,
+    // The params form rides with the blank-area menu's portal: every consumer
+    // already renders it, and both menus share this one hook instance.
+    pasteToEndContextMenu: {
+      ...pasteToEndContextMenu,
+      pasteToEndMenuPortal: (
+        <>
+          {pasteToEndContextMenu.pasteToEndMenuPortal}
+          {paramsModal}
+        </>
+      ),
+    },
     handleFinalStepSelect,
     handleToggleFinalStepEnabled,
     finalStepIsReadOnly,

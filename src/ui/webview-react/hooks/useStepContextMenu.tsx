@@ -70,6 +70,7 @@ import { getStepInsertAvailability } from "@utils/stepInsertAvailability";
 import {
   buildAddStepMenuItems,
   buildAddStepSubmenu,
+  type AddStepPresetMenu,
   type NewStepKind,
 } from "@utils/addStepMenu";
 import {
@@ -97,6 +98,8 @@ interface UseStepContextMenuOptions {
   pendingGroups?: ReorderPromptsMessage["pendingGroups"];
   /** Inserts an empty step of a kind after a queue index and opens it. */
   onAddStep: (kind: NewStepKind, afterIndex: number) => void;
+  /** The preset submenus of **Insert step after**; absent shows none. */
+  presetMenu?: AddStepPresetMenu;
 }
 
 interface OpenContextMenuParams {
@@ -154,6 +157,7 @@ export function useStepContextMenu({
   parallelGroups = [],
   pendingGroups = [],
   onAddStep,
+  presetMenu,
 }: UseStepContextMenuOptions) {
   const displayedViewAddress = useUiStore((s) => s.displayedViewAddress);
   const activeWorkflowId = useUiStore((s) => s.activeWorkflowId);
@@ -625,6 +629,7 @@ export function useStepContextMenu({
             afterIndex: deleteIndex,
             ...insertAvailability,
             onAddStep,
+            presetMenu,
           }),
           // Both reposition or discard the parent's run, which the host refuses
           // for a projection.
@@ -785,6 +790,7 @@ export function useStepContextMenu({
       handleDeleteSteps,
       handleSetStartPosition,
       onAddStep,
+      presetMenu,
       isExternallyManaged,
       externalReadOnlyLabel,
       hiddenOutputKeys,
@@ -930,6 +936,8 @@ interface UsePasteToEndContextMenuOptions {
   totalSteps: number;
   /** Inserts an empty step of a kind after a queue index and opens it. */
   onAddStep: (kind: NewStepKind, afterIndex: number) => void;
+  /** The preset submenus of **Add step** and the header menu. */
+  presetMenu?: AddStepPresetMenu;
 }
 
 /**
@@ -945,6 +953,7 @@ export function usePasteToEndContextMenu({
   executionState,
   totalSteps,
   onAddStep,
+  presetMenu,
 }: UsePasteToEndContextMenuOptions) {
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
 
@@ -966,6 +975,7 @@ export function usePasteToEndContextMenu({
             afterIndex,
             ...insertAvailability,
             onAddStep,
+            presetMenu,
           }),
           {
             label: "Paste Step",
@@ -998,6 +1008,7 @@ export function usePasteToEndContextMenu({
       executionState,
       totalSteps,
       onAddStep,
+      presetMenu,
     ]
   );
 
@@ -1021,6 +1032,7 @@ export function usePasteToEndContextMenu({
           afterIndex: totalSteps - 1,
           ...insertAvailability,
           onAddStep,
+          presetMenu,
         }),
       });
     },
@@ -1031,6 +1043,7 @@ export function usePasteToEndContextMenu({
       executionState,
       totalSteps,
       onAddStep,
+      presetMenu,
     ]
   );
 
