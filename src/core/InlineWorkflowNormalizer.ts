@@ -42,6 +42,9 @@ const SHORTHAND_ROOT_KEYS = [
   PROMPT_PROPERTIES.VARS,
   PROMPT_PROPERTIES.MAX_STEPS,
   PROMPT_PROPERTIES.USAGE_GUARD,
+  PROMPT_PROPERTIES.CONDITIONS,
+  PROMPT_PROPERTIES.WORKTREE_PRESETS,
+  PROMPT_PROPERTIES.STEP_PRESETS,
 ] as const;
 
 /** Trust belongs to the file the user approved, so an inline root never supplies it. */
@@ -133,9 +136,8 @@ function normalizeQueueDefinition(
 function normalizeShorthandDefinition(
   source: Record<string, any>
 ): NormalizedInlineWorkflow {
-  // A shorthand root has no `conditions` map for a preset to resolve against.
   const promptFile: FlatPromptFile = {
-    steps: [buildInlineStep(source, { allowPresetReference: false })],
+    steps: [buildInlineStep(source)],
   };
   for (const key of SHORTHAND_ROOT_KEYS) {
     const value = source[key];

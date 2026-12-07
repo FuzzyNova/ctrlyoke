@@ -3664,9 +3664,18 @@ $defs:
               usageGuard:
                 $ref: '#/$defs/workflowOnlyProperties/properties/usageGuard'
                 title: Usage Guard
+              conditions:
+                $ref: '#/$defs/workflowOnlyProperties/properties/conditions'
+                title: Conditions
+              worktreePresets:
+                $ref: '#/$defs/workflowOnlyProperties/properties/worktreePresets'
+                title: Worktree Presets
+              stepPresets:
+                $ref: '#/$defs/workflowOnlyProperties/properties/stepPresets'
+                title: Step Presets
         unevaluatedProperties: false
       - allOf:
-          - $ref: '#/$defs/authoredScriptStep'
+          - $ref: '#/$defs/scriptStep'
           - properties:
               worktree:
                 $ref: '#/$defs/workflowOnlyProperties/properties/worktree'
@@ -3680,6 +3689,15 @@ $defs:
               usageGuard:
                 $ref: '#/$defs/workflowOnlyProperties/properties/usageGuard'
                 title: Usage Guard
+              conditions:
+                $ref: '#/$defs/workflowOnlyProperties/properties/conditions'
+                title: Conditions
+              worktreePresets:
+                $ref: '#/$defs/workflowOnlyProperties/properties/worktreePresets'
+                title: Worktree Presets
+              stepPresets:
+                $ref: '#/$defs/workflowOnlyProperties/properties/stepPresets'
+                title: Step Presets
         unevaluatedProperties: false
       - allOf:
           - $ref: '#/$defs/authoredWorkflowStep'
@@ -3696,6 +3714,15 @@ $defs:
               usageGuard:
                 $ref: '#/$defs/workflowOnlyProperties/properties/usageGuard'
                 title: Usage Guard
+              conditions:
+                $ref: '#/$defs/workflowOnlyProperties/properties/conditions'
+                title: Conditions
+              worktreePresets:
+                $ref: '#/$defs/workflowOnlyProperties/properties/worktreePresets'
+                title: Worktree Presets
+              stepPresets:
+                $ref: '#/$defs/workflowOnlyProperties/properties/stepPresets'
+                title: Step Presets
         unevaluatedProperties: false
   concreteHarnessRules:
     properties:

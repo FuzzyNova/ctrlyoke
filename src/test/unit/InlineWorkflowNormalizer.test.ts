@@ -135,21 +135,15 @@ suite("InlineWorkflowNormalizer", () => {
   });
 
   suite("script step references", () => {
-    test("a shorthand script root cannot name a preset, as the schema requires", () => {
-      assert.throws(
-        () =>
-          normalizeInlineWorkflowDefinition(
-            authored({ type: "script", use: "typecheck" })
-          ),
-        /script/
+    test("a shorthand script root can name its own preset", () => {
+      const conditions = { typecheck: { usedAs: "any", script: "tsc" } };
+      const { promptFile } = normalizeInlineWorkflowDefinition(
+        authored({ type: "script", use: "typecheck", conditions })
       );
-      assert.throws(
-        () =>
-          normalizeInlineWorkflowDefinition(
-            authored({ type: "script", use: "typecheck", script: "" })
-          ),
-        /script/
-      );
+      assert.deepStrictEqual(promptFile.conditions, conditions);
+      assert.deepStrictEqual(promptFile.steps, [
+        { type: "script", use: "typecheck" },
+      ]);
     });
 
     test("a queue step may name a preset of the definition's conditions", () => {
