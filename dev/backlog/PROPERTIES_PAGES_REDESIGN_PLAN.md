@@ -101,8 +101,18 @@ summary line on MCP.
      custom-icon pipeline (`scripts/generate-custom-icons.mjs` →
      `static/custom-icons.css`, used as `custom-icon icon-definitions`; see
      `src/ui/icons/README.md`, whose "Current icons" list gains it).
-   - **The tab bar needs a hook:** `DrawerTab` has only `codicon`, so add an
-     optional custom icon class that `DrawerTabBar` renders instead.
+   - **The tab bar change is small.** `SegmentedTabBar` already draws a
+     non-codicon icon, the Harness tab's logo, but only by special-casing
+     it: a tab with no `codicon` is assumed to be the Harness tab and gets
+     `HarnessIcon` (raw SVG imports from `src/ui/icons/harnesses/`). Left
+     without a `codicon`, the Definitions tab would show the harness logo.
+     So the tab definition (`SegmentedTabBar`'s tab type, which `DrawerTab`
+     and the Dry Run tabs share) names its icon explicitly: `codicon`,
+     `customIcon` (a class from the custom-icon pipeline, drawn as
+     `custom-icon icon-<name>` at the tab size, 20px), or `harnessIcon:
+true`. The Harness tab moves to `harnessIcon: true`, which removes the
+     special case instead of adding a second one. Existing tabs that set
+     `codicon` are unchanged.
    - **It's built in a spike** (stage 0), before the page work.
 
 3. **The page id becomes `definitions`** (`DRAWER_PAGES.DEFINITIONS`), with
@@ -198,9 +208,11 @@ summary line on MCP.
 
 ### Stage 1: the workflow panel and the step drawer
 
-1. `DRAWER_PAGES.DEFINITIONS`, the tab (label, title, and the custom
-   icon from stage 0 through a new custom-icon field on `DrawerTab`), and
-   removing `CONTEXT`.
+1. `DRAWER_PAGES.DEFINITIONS`, the tab (label, title, and the stage 0
+   icon as `customIcon`), and removing `CONTEXT`. Give the tab type its
+   explicit icon field (decision 2), and move the Harness tab to
+   `harnessIcon: true`. Test that the Definitions tab draws its custom icon
+   and the Harness tab still draws the active harness's logo.
 2. Workflow panel: the Session group on Harness; Variables and the Presets
    group on Definitions; condition, worktree and step preset sections moved;
    the **Manage presets** links; the picker shortcut map and the reveal
