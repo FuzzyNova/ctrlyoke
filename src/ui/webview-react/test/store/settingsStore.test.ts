@@ -269,6 +269,7 @@ describe("setGlobalSettings", () => {
       defaultErrorBehavior: null,
       worktreePresets: {},
       defaultWorktreePresets: [],
+      defaultStepPresets: [],
       conditionPresets: {},
       stepPresets: {},
       defaultConditions: [],

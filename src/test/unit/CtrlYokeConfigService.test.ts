@@ -1721,6 +1721,23 @@ suite("FileConfigBackend", () => {
     }
   );
 
+  test("round-trips default step preset names", async () => {
+    const configPath = path.join(tmpDir, "settings.json");
+    const service = new CtrlYokeConfigService();
+    service.setUserBackend(new FileConfigBackend(configPath));
+    await service.set("defaults.stepPresets", ["fix-tests", "custom"], "user");
+    assert.deepStrictEqual(service.get("defaults").stepPresets, [
+      "fix-tests",
+      "custom",
+    ]);
+    const reloaded = new CtrlYokeConfigService();
+    reloaded.setUserBackend(new FileConfigBackend(configPath));
+    assert.deepStrictEqual(reloaded.get("defaults").stepPresets, [
+      "fix-tests",
+      "custom",
+    ]);
+  });
+
   test("round-trips step color mode and harness color settings", async () => {
     const configPath = path.join(tmpDir, "settings.json");
     const backend = new FileConfigBackend(configPath);

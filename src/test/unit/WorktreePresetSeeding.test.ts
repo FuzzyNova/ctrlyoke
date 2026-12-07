@@ -63,3 +63,43 @@ suite("Worktree preset defaults", () => {
     assert.strictEqual(filtered.defaults?.worktreePresets, undefined);
   });
 });
+
+suite("Step preset defaults", () => {
+  test("copies built-in and library presets, respects explicit maps, and warns", () => {
+    const library = ConfigurationUtils.getStepPresets;
+    const names = ConfigurationUtils.getDefaultStepPresets;
+    const warn = Log.warn;
+    const warnings: string[] = [];
+    try {
+      ConfigurationUtils.getStepPresets = () => ({
+        custom: { step: { prompt: "hello" } },
+      });
+      ConfigurationUtils.getDefaultStepPresets = () => [
+        "fix-tests",
+        "custom",
+        "missing",
+      ];
+      Log.warn = (message) => {
+        warnings.push(message);
+      };
+      const seeded = PromptFileLoader.populateSettingsDefaults({})
+        .stepPresets as Record<string, unknown>;
+      assert.ok(seeded["fix-tests"]);
+      assert.deepStrictEqual(seeded.custom, { step: { prompt: "hello" } });
+      assert.strictEqual(
+        PromptFileLoader.populateSettingsDefaults({ stepPresets: {} })
+          .stepPresets,
+        undefined
+      );
+      assert.strictEqual(
+        PromptFileLoader.populateSettingsDefaults({}, false).stepPresets,
+        undefined
+      );
+      assert.ok(warnings.some((message) => message.includes("missing")));
+    } finally {
+      ConfigurationUtils.getStepPresets = library;
+      ConfigurationUtils.getDefaultStepPresets = names;
+      Log.warn = warn;
+    }
+  });
+});

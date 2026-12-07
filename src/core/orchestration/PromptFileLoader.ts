@@ -1,4 +1,5 @@
 import { BUILT_IN_CONDITION_PRESETS } from "../../types/BuiltInConditionPresets";
+import { BUILT_IN_STEP_PRESETS } from "../../types/BuiltInStepPresets";
 import { BUILT_IN_WORKTREE_PRESETS } from "../../types/BuiltInWorktreePresets";
 import { seedPresets } from "../../types/PresetSeeding";
 import * as path from "path";
@@ -747,6 +748,7 @@ export class PromptFileLoader {
       "vars",
       "conditions",
       "worktreePresets",
+      "stepPresets",
       "finalStep",
     ] as const) {
       const value = promptFile[key];
@@ -855,6 +857,19 @@ export class PromptFileLoader {
         );
       if (Object.keys(seeded.presets).length)
         defaults.worktreePresets = seeded.presets;
+    }
+    if (seedConditions && explicitValues.stepPresets === undefined) {
+      const seeded = seedPresets(
+        BUILT_IN_STEP_PRESETS,
+        ConfigurationUtils.getStepPresets(),
+        ConfigurationUtils.getDefaultStepPresets()
+      );
+      if (seeded.unknownNames.length)
+        Log.warn(
+          `[PromptFileLoader] Unknown default step presets: ${seeded.unknownNames.join(", ")}`
+        );
+      if (Object.keys(seeded.presets).length)
+        defaults.stepPresets = seeded.presets;
     }
     if (explicitValues.priorContext === undefined) {
       defaults.priorContext = ConfigurationUtils.getPriorContext();

@@ -419,6 +419,14 @@ Names of built-in or library presets copied into new runs and drafts when the so
 
 Names of built-in or library worktree presets copied into new workflows when the source omits worktreePresets. A named preset in defaults lands in every new workflow. Unknown names are skipped with a warning; an explicit map, even empty, takes precedence. A non-empty workspace value requires approval.
 
+### `defaults.stepPresets` {#defaults-steppresets}
+
+- **Type:** `string[]`
+- **Default:** `[]`
+- **Workflow field:** [`stepPresets`](/reference/workflow-schema#workflow-file-steppresets) — a workflow or step value overrides this default
+
+Names of built-in or library step presets copied into new workflows when the source omits stepPresets. Unknown names are skipped with a warning; an explicit map, even empty, takes precedence. A non-empty workspace value requires approval.
+
 ### `defaults.endCondition` {#defaults-endcondition}
 
 - **Type:** `{ mcpLiteralEnvKeys?, script, env?, … }` or `null` or [conditionPresetDefault](#type-conditionpresetdefault)

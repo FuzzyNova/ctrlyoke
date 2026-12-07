@@ -700,7 +700,7 @@ suite("InlineSubWorkflowMaterializer", () => {
       assert.strictEqual(properties.unresolvedConditions, undefined);
     });
 
-    test("a single-step inline, which cannot declare presets, gets the parent's gate", () => {
+    test("a single-step inline without presets gets the parent's gate", () => {
       const definition = materialize(parentWith(), { prompt: "solo" });
       const properties = resolveChild(definition);
       assert.strictEqual(properties.endCondition?.script, "parent-gate");
@@ -727,6 +727,29 @@ suite("InlineSubWorkflowMaterializer", () => {
       assert.strictEqual(
         resolveChild(definition).endCondition?.script,
         "child-gate"
+      );
+    });
+
+    test("a single-step inline resolves its own reference and reports a missing one", () => {
+      const definition = materialize(parentWith(), {
+        prompt: "solo",
+        conditions: { gate: childGate },
+        endCondition: { use: "gate" },
+      });
+      assert.strictEqual(
+        resolveChild(definition).endCondition?.script,
+        "child-gate"
+      );
+      const missing = materialize(parentWith(), {
+        prompt: "solo",
+        conditions: { gate: childGate },
+        endCondition: { use: "missing" },
+      });
+      const properties = resolveChild(missing);
+      assert.strictEqual(properties.endCondition, undefined);
+      assert.match(
+        properties.unresolvedConditions?.endCondition?.message ?? "",
+        /missing/
       );
     });
 

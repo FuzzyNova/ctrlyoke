@@ -185,6 +185,7 @@ export interface GlobalSettings {
   defaultErrorBehavior: ErrorBehavior | null;
   worktreePresets: WorktreePresets;
   defaultWorktreePresets: string[];
+  defaultStepPresets: string[];
   conditionPresets: Record<string, ConditionPreset>;
   stepPresets: Record<string, StepPreset>;
   /**
@@ -582,6 +583,7 @@ const initialGlobalSettings: GlobalSettings = {
   defaultErrorBehavior: null,
   worktreePresets: {},
   defaultWorktreePresets: [],
+  defaultStepPresets: [],
   conditionPresets: {},
   stepPresets: {},
   stepPresetLibrary: { user: {}, workspace: {} },

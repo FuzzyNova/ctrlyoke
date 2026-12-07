@@ -1,6 +1,7 @@
 import { applyPresetLibraryChanges } from "@utils/presetLibraryWrites";
 import {
   PresetDefaultCheckbox,
+  PRESET_DEFAULT_LABEL,
   scopedPresetLibraryAfterEdit,
 } from "../../shared/PresetDefaultCheckbox";
 import type { ConditionPreset } from "@root/types/CtrlYokeTypes";
@@ -145,7 +146,7 @@ export function ConditionPresetsCard({
         className="flex items-center gap-1.5 text-xs text-description-fg mb-2"
         data-settings-search-id="landmark:definitions.defaultConditionPresets"
       >
-        <span>Default for new workflows</span>
+        <span>{PRESET_DEFAULT_LABEL}</span>
         {hasSettingSourceBadge(sources[SETTING_PATHS.DEFAULTS_CONDITIONS]) && (
           <SettingSourceBadge
             source={sources[SETTING_PATHS.DEFAULTS_CONDITIONS]}

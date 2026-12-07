@@ -2792,6 +2792,7 @@ export const SETTING_PATHS = {
   STEP_PRESETS: "stepPresets",
   WORKTREE_PRESETS: "worktreePresets",
   DEFAULTS_WORKTREE_PRESETS: "defaults.worktreePresets",
+  DEFAULTS_STEP_PRESETS: "defaults.stepPresets",
   DEFAULTS_CONDITIONS: "defaults.conditions",
   DEFAULTS_END_CONDITION: "defaults.endCondition",
   DEFAULTS_PRE_CONDITION: "defaults.preCondition",

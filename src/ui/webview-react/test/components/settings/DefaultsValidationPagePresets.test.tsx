@@ -143,7 +143,7 @@ describe("DefaultsValidationPage condition presets card", () => {
       );
       onUpdate.mockClear();
       fireEvent.click(
-        screen.getByLabelText("Use other as a default for new workflows")
+        screen.getByLabelText("Add other to new workflows")
       );
       expect(onUpdate).toHaveBeenCalledWith(SETTING_PATHS.DEFAULTS_CONDITIONS, [
         "typecheck",
@@ -241,7 +241,7 @@ describe("DefaultsValidationPage condition presets card", () => {
       defaultNames: ["typecheck"],
     });
     const committedBox = screen.getByLabelText(
-      "Use committed as a default for new workflows"
+      "Add committed to new workflows"
     ) as HTMLInputElement;
     expect(committedBox.checked).toBe(false);
     fireEvent.click(committedBox);
@@ -252,7 +252,7 @@ describe("DefaultsValidationPage condition presets card", () => {
 
     onUpdate.mockClear();
     fireEvent.click(
-      screen.getByLabelText("Use typecheck as a default for new workflows")
+      screen.getByLabelText("Add typecheck to new workflows")
     );
     expect(onUpdate).toHaveBeenCalledWith(
       SETTING_PATHS.DEFAULTS_CONDITIONS,

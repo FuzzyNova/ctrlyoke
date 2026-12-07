@@ -58,6 +58,7 @@ const globalSettings: GlobalSettings = {
   defaultErrorBehavior: null,
   worktreePresets: {},
   defaultWorktreePresets: [],
+  defaultStepPresets: [],
   conditionPresets: {},
   stepPresets: {},
   defaultConditions: [],

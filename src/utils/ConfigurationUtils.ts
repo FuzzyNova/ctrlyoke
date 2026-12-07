@@ -631,6 +631,10 @@ export const ConfigurationUtils = {
     );
   },
 
+  getDefaultStepPresets(): string[] {
+    return configService.get(CONFIG_KEYS.DEFAULTS).stepPresets;
+  },
+
   getDefaultWorktreePresets(): string[] {
     return configService.get(CONFIG_KEYS.DEFAULTS).worktreePresets;
   },

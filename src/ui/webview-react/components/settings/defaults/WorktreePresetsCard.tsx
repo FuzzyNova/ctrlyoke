@@ -21,6 +21,7 @@ import { ObjectSettingHeader } from "./ObjectSettingHeader";
 import { WorktreePresetsEditor } from "../../shared/WorktreePresetsEditor";
 import {
   PresetDefaultCheckbox,
+  PRESET_DEFAULT_LABEL,
   scopedPresetLibraryAfterEdit,
 } from "../../shared/PresetDefaultCheckbox";
 
@@ -120,10 +121,7 @@ export function WorktreePresetsCard({
         className="text-xs text-description-fg mb-2"
         data-settings-search-id="landmark:definitions.defaultWorktreePresets"
       >
-        {header(
-          SETTING_PATHS.DEFAULTS_WORKTREE_PRESETS,
-          "Default for new workflows"
-        )}
+        {header(SETTING_PATHS.DEFAULTS_WORKTREE_PRESETS, PRESET_DEFAULT_LABEL)}
       </div>
       {checked
         .filter((name) => !hasOwn(combined, name))

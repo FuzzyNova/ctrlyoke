@@ -222,6 +222,7 @@ export interface CtrlYokeGlobalSettings {
     /** Preset names copied into workflows that omit conditions. */
     conditions: string[];
     worktreePresets: string[];
+    stepPresets: string[];
     /**
      * Default end condition applied to all new workflows: a condition, a
      * built-in or library preset reference (settings v3), or null/undefined
@@ -585,6 +586,7 @@ export const CTRLYOKE_SETTINGS_DEFAULTS: CtrlYokeGlobalSettings = {
     },
     conditions: [],
     worktreePresets: [],
+    stepPresets: [],
     endCondition: null,
     preCondition: null,
     worktree: false,

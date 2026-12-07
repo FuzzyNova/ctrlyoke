@@ -83,7 +83,7 @@ describe("worktree preset settings", () => {
         { mode: "managed" }
       );
       fireEvent.click(
-        screen.getByLabelText("Use docs as a default for new workflows")
+        screen.getByLabelText("Add docs to new workflows")
       );
       expect(update).toHaveBeenCalledWith(
         SETTING_PATHS.DEFAULTS_WORKTREE_PRESETS,

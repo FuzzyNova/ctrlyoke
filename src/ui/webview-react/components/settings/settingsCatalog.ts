@@ -1068,6 +1068,13 @@ const STATIC_SETTINGS_CATALOG = {
     label: "Default worktree presets",
     keywords: ["worktree", "preset", "default"],
   },
+  "landmark:definitions.defaultStepPresets": {
+    id: "landmark:definitions.defaultStepPresets",
+    tab: GLOBAL_SETTINGS_TABS.WORKFLOW,
+    page: "definitions",
+    label: "Add step presets to new workflows",
+    keywords: ["step", "preset", "default"],
+  },
   "landmark:definitions.stepPresets": {
     id: "landmark:definitions.stepPresets",
     tab: GLOBAL_SETTINGS_TABS.WORKFLOW,

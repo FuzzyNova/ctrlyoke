@@ -111,6 +111,12 @@ describe("searchSettingsCatalog", () => {
     expect(
       pageOf("worktree presets", "landmark:definitions.worktreePresets")
     ).toBe(DRAWER_PAGES.DEFINITIONS);
+    expect(
+      pageOf(
+        "add step presets to new workflows",
+        "landmark:definitions.defaultStepPresets"
+      )
+    ).toBe(DRAWER_PAGES.DEFINITIONS);
     expect(pageOf("step presets", "landmark:definitions.stepPresets")).toBe(
       DRAWER_PAGES.DEFINITIONS
     );

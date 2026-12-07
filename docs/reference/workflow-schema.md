@@ -225,6 +225,7 @@ Accepted forms:
 ### `stepPresets` {#workflow-file-steppresets}
 
 - **Type:** map of [Step presets](#step-presets)
+- **Settings default:** [`defaults.stepPresets`](/reference/settings#defaults-steppresets)
 
 Named step presets copied into the queue when used, never substituted in place. Agents can use only presets defined here and not marked `mcp: false`.
 

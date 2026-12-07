@@ -224,6 +224,8 @@ for a multi-selection. The dialog asks for:
 - **Available to agents (MCP)**, on by default. Turn it off to keep the preset
   out of the agent-facing list.
 
+On Settings → Workflow → Definitions, check **Add to new workflows** on a step preset to copy it into new workflows.
+
 The preset keeps the step as written, minus its run state. Condition presets the
 step refers to are saved with it and added to the target workflow when the preset
 is used. A sub-workflow step that names its workflow by a relative path keeps the

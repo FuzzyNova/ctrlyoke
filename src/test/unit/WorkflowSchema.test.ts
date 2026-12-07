@@ -425,7 +425,7 @@ suite("Workflow template schema", () => {
     }
   });
 
-  test("inline shorthand arms accept preset maps while file roots reject them", () => {
+  test("inline shorthand arms accept preset maps; script and workflow file roots reject them", () => {
     const maps = { conditions: {}, worktreePresets: {}, stepPresets: {} };
     for (const step of [
       { prompt: "x" },
@@ -438,8 +438,12 @@ suite("Workflow template schema", () => {
         }),
         true
       );
-      if ("type" in step) {
-        assert.strictEqual(validate({ ...step, ...maps }), false);
+      for (const [name, value] of Object.entries(maps)) {
+        assert.strictEqual(
+          validate({ ...step, [name]: value }),
+          !("type" in step),
+          `${JSON.stringify(step)} ${name}`
+        );
       }
     }
   });

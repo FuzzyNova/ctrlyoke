@@ -2126,6 +2126,7 @@ export interface GlobalSettingsUpdatedMessage {
     spelling?: SpellingSettings;
     worktreePresets?: CtrlYokeGlobalSettings["worktreePresets"];
     defaultWorktreePresets?: string[];
+    defaultStepPresets?: string[];
     conditionPresets?: CtrlYokeGlobalSettings["conditionPresets"];
     stepPresets?: CtrlYokeGlobalSettings["stepPresets"];
     stepPresetLibrary?: StepPresetLibrary;
@@ -2167,6 +2168,7 @@ export interface FullGlobalSettings {
     CtrlYokeGlobalSettings["worktreePresets"]
   >;
   defaultWorktreePresetsByScope?: Record<SettingWriteScope, string[]>;
+  defaultStepPresetsByScope?: Record<SettingWriteScope, string[]>;
   stepPresetsByScope?: Record<
     SettingWriteScope,
     NonNullable<CtrlYokeGlobalSettings["stepPresets"]>

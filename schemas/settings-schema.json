@@ -283,6 +283,13 @@
           "uniqueItems": true,
           "default": []
         },
+        "stepPresets": {
+          "type": "array",
+          "description": "Names of built-in or library step presets copied into new workflows when the source omits stepPresets. Unknown names are skipped with a warning; an explicit map, even empty, takes precedence. A non-empty workspace value requires approval.",
+          "items": { "type": "string" },
+          "uniqueItems": true,
+          "default": []
+        },
         "endCondition": {
           "oneOf": [
             {

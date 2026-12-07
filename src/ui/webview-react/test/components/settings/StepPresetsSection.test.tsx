@@ -53,6 +53,7 @@ function setup(scope: SettingWriteScope = SETTING_SCOPES.USER, mine = {}) {
     settings: CTRLYOKE_SETTINGS_DEFAULTS,
     sources: { [P]: scope },
     isMultiRoot: false,
+    defaultStepPresetsByScope: { [scope]: ["own"], [otherScope]: ["theirs"] },
     stepPresetsByScope: {
       [scope]: { own, hidden, withParams, ...mine },
       [otherScope]: { theirs: other },
@@ -75,6 +76,20 @@ const rows = () =>
     .map((row) => row.dataset.testid);
 
 describe("StepPresetsSection", () => {
+  it("updates defaults in the active scope", () => {
+    const update = setup(SETTING_SCOPES.WORKSPACE);
+    fireEvent.click(screen.getByLabelText("Add own to new workflows"));
+    expect(update).toHaveBeenLastCalledWith(
+      SETTING_PATHS.DEFAULTS_STEP_PRESETS,
+      []
+    );
+    fireEvent.click(screen.getByLabelText("Add fix-tests to new workflows"));
+    expect(update).toHaveBeenLastCalledWith(
+      SETTING_PATHS.DEFAULTS_STEP_PRESETS,
+      ["own", "fix-tests"]
+    );
+  });
+
   it("lists built-ins first, then the other scope, then the active library", () => {
     setup();
     expect(rows()).toEqual([
@@ -135,7 +150,7 @@ describe("StepPresetsSection", () => {
     expect(update).toHaveBeenCalledWith(`${P}.own`, undefined);
   });
 
-  it("renames as one set plus one delete", () => {
+  it("renames the entry and its default selection", () => {
     const update = setup();
     fireEvent.click(screen.getByLabelText("own preset"));
     const input = screen.getByLabelText("Name", {
@@ -143,7 +158,10 @@ describe("StepPresetsSection", () => {
     });
     fireEvent.change(input, { target: { value: "renamed" } });
     fireEvent.blur(input);
-    expect(update).toHaveBeenCalledTimes(2);
+    expect(update).toHaveBeenCalledTimes(3);
+    expect(update).toHaveBeenCalledWith(SETTING_PATHS.DEFAULTS_STEP_PRESETS, [
+      "renamed",
+    ]);
     expect(update).toHaveBeenCalledWith(`${P}.renamed`, own);
     expect(update).toHaveBeenCalledWith(`${P}.own`, undefined);
   });
