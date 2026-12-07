@@ -29,6 +29,7 @@ import type { WorkflowSummary } from "@root/types/CtrlYokeTypes";
 import {
   inlineViewAddress,
   runViewAddress,
+  testWorkflowKey,
 } from "../../fixtures/viewAddresses";
 import {
   INLINE_FRAME_MODES,
@@ -1300,12 +1301,17 @@ describe("Header inline projection breadcrumb", () => {
     });
   });
 
-  it("hides Save while a run-mode frame shows a child run", () => {
+  it("keeps Save in a run-mode frame, saving a copy of the child run's workflow", () => {
+    const frameAddress = inlineViewAddress(
+      runViewAddress("workflow-a", "run-1"),
+      ["step-1"]
+    );
     useUiStore.setState({
+      displayedViewAddress: frameAddress,
       inlineFrames: [
         {
           depth: 1,
-          address: null,
+          address: frameAddress,
           committed: true,
           label: "Verify",
           summary: "Inline workflow",
@@ -1314,9 +1320,20 @@ describe("Header inline projection breadcrumb", () => {
       ],
     });
     render(<Header />);
-    expect(
-      screen.queryByRole("button", { name: "Save workflow" })
-    ).not.toBeInTheDocument();
+    const save = screen.getByRole("button", { name: "Save workflow" });
+    expect(save).toBeEnabled();
+    expect(save).toHaveAttribute(
+      "title",
+      INLINE_PROJECTION_UI_TEXT.SAVE_RUN_COPY_TOOLTIP
+    );
+    postMessage.mockClear();
+    fireEvent.click(save);
+    expect(postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: MESSAGE_TYPES.SAVE_WORKFLOW_REQUEST,
+        address: frameAddress,
+      })
+    );
   });
 
   describe("Stop inside a run-mode frame", () => {
@@ -1536,16 +1553,19 @@ describe("Header inline projection breadcrumb", () => {
         ).not.toBeInTheDocument();
       });
 
-      it("keeps Re-run, Resume, Schedule and Save out of the frame", () => {
+      it("keeps Re-run and Resume out of the frame, and Save in it", () => {
         useWorkflowStore.setState({ executionState: EXECUTION_STATES.STOPPED });
         openRunModeFrame(false);
         render(<Header />);
 
-        for (const name of ["Re-run", "Resume", "Save workflow"]) {
+        for (const name of ["Re-run", "Resume"]) {
           expect(
             screen.queryByRole("button", { name })
           ).not.toBeInTheDocument();
         }
+        expect(
+          screen.getByRole("button", { name: "Save workflow" })
+        ).toBeEnabled();
       });
     });
   });
@@ -1636,18 +1656,25 @@ describe("Header inside an inline workflow", () => {
     expect(within(bar).getByText("Step 3")).toBeInTheDocument();
   });
 
-  it("saves the workflow the inline workflow belongs to", () => {
-    const base = {
-      workflowKey: "workflow-a" as never,
-      kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT,
-    } as const;
-    openProjection();
+  it("saves a copy of the inline workflow shown, not the workflow it belongs to", () => {
+    const frameAddress = inlineViewAddress(
+      {
+        workflowKey: testWorkflowKey("workflow-a"),
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT,
+      },
+      ["step-3"]
+    );
     useUiStore.setState({
-      displayedViewAddress: {
-        kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
-        base,
-        inlinePath: [],
-      } as never,
+      displayedViewAddress: frameAddress,
+      inlineFrames: [
+        {
+          depth: 1,
+          address: frameAddress,
+          committed: true,
+          label: "Step 3",
+          summary: "Inline workflow",
+        },
+      ],
     });
     render(<Header />);
 
@@ -1655,15 +1682,37 @@ describe("Header inside an inline workflow", () => {
     expect(save).toBeEnabled();
     expect(save).toHaveAttribute(
       "title",
-      INLINE_PROJECTION_UI_TEXT.SAVE_ROOT_TOOLTIP
+      INLINE_PROJECTION_UI_TEXT.SAVE_COPY_TOOLTIP
     );
     postMessage.mockClear();
     fireEvent.click(save);
     expect(postMessage).toHaveBeenCalledWith(
       expect.objectContaining({
         type: MESSAGE_TYPES.SAVE_WORKFLOW_REQUEST,
-        address: base,
+        address: frameAddress,
       })
+    );
+  });
+
+  it("keeps Save in place, disabled, while the inline workflow is not part of its parent yet", () => {
+    useUiStore.setState({
+      inlineFrames: [
+        {
+          depth: 1,
+          address: null,
+          committed: false,
+          pending: true,
+          label: "New inline workflow",
+          summary: "Inline workflow",
+        },
+      ],
+    });
+    render(<Header />);
+    const save = screen.getByRole("button", { name: "Save workflow" });
+    expect(save).toBeDisabled();
+    expect(save).toHaveAttribute(
+      "title",
+      INLINE_PROJECTION_UI_TEXT.SAVE_DISABLED_UNCOMMITTED
     );
   });
 

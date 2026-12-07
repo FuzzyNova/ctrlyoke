@@ -207,6 +207,13 @@ export interface InlineExtractParent {
   readonly enclosing?: readonly AuthoredInlineWorkflowDefinition[];
   /** The top-level parent's authored source file, the base of its `./` references (null: dashboard-only). */
   readonly sourceDefinitionPath: string | null;
+  /**
+   * The file whose `vars` are the parent's authored ones when its working root
+   * records no `--var` names. Defaults to `sourceDefinitionPath`; null means
+   * none, so the working root's vars stand (a child run's root, whose source
+   * file is its own parent's).
+   */
+  readonly varsSourcePath?: string | null;
 }
 
 export interface InlineExtractEnvironment {
@@ -494,6 +501,104 @@ export async function buildExtractedWorkflowFile(
     );
   }
 
+  const standalone = await buildStandaloneInlineWorkflow(
+    definition,
+    parent,
+    environment
+  );
+  if (!standalone.ok) return standalone;
+  const { definition: rebased, unresolvable } =
+    await rebaseInlineDefinitionPaths(
+      standalone.definition,
+      parent.sourceDefinitionPath ?? undefined,
+      workspaceRoot,
+      {
+        namedRoots: environment.namedRoots,
+        trustedRoots: environment.trustedRoots,
+        targetBaseDir: path.dirname(absoluteTarget),
+      }
+    );
+  const document = standaloneWorkflowDocument(rebased, standalone.report.trust);
+
+  const parentDir = parent.sourceDefinitionPath
+    ? path.dirname(path.resolve(parent.sourceDefinitionPath))
+    : undefined;
+  const workflowReference = destinationPromptFileReference(
+    absoluteTarget,
+    workspaceRoot,
+    environment.namedRoots,
+    parentDir
+  );
+  // The parent resolves the reference before any other candidate; anything
+  // else would make the step run a different file than the one written.
+  const firstCandidate = new PromptFileResolver({
+    workspaceRoot,
+    namedRoots: environment.namedRoots,
+    trustedRoots: environment.trustedRoots ?? [workspaceRoot],
+  }).getCandidatePaths(
+    workflowReference,
+    parent.sourceDefinitionPath ?? undefined,
+    false
+  )[0];
+  if (!firstCandidate || !pathsEqual(firstCandidate, absoluteTarget)) {
+    return refuse(
+      INLINE_EXTRACT_REFUSAL_CODES.INVALID_TARGET,
+      `The parent cannot reference "${targetFilePath}" by a path that resolves to it.`
+    );
+  }
+
+  return {
+    ok: true,
+    document,
+    definition: rebased,
+    content: serializeWorkflowDocument(document, format),
+    report: {
+      filePath: workspaceRelativeTargetPath(absoluteTarget, workspaceRoot),
+      format,
+      workflowReference,
+      ...standalone.report,
+      unresolvableReferences: unresolvable,
+    },
+  };
+}
+
+/** What {@link buildStandaloneInlineWorkflow} reports about the definition it built. */
+export type StandaloneInlineWorkflowReport = Pick<
+  InlineExtractBuiltReport,
+  | "addedKeys"
+  | "addedVars"
+  | "droppedDefaultedKeys"
+  | "defaultedKeysInferred"
+  | "droppedVars"
+  | "excludedCliVars"
+  | "trust"
+>;
+
+export type StandaloneInlineWorkflowResult =
+  | {
+      readonly ok: true;
+      /**
+       * The inline definition with what it inherited written in. Its paths are
+       * still spelled from the parent's definition base.
+       */
+      readonly definition: AuthoredInlineWorkflowDefinition;
+      readonly report: StandaloneInlineWorkflowReport;
+    }
+  | (InlineExtractBuildResult & { ok: false });
+
+/**
+ * An inline definition made standalone: the definition, plus what the inline
+ * child inherited from its parent and a file child would not (see
+ * {@link buildExtractedWorkflowFile}, which adds the path rebase and the
+ * parent's reference to the new file). **Extract to file…** writes it as a
+ * new file the parent then points at; Save writes it as a copy. Pure apart
+ * from reads.
+ */
+export async function buildStandaloneInlineWorkflow(
+  definition: AuthoredInlineWorkflowDefinition,
+  parent: InlineExtractParent,
+  environment: Pick<InlineExtractEnvironment, "settingsDefaults" | "parser">
+): Promise<StandaloneInlineWorkflowResult> {
   // The parent's authored root: without `_runtime` and the keys settings
   // filled in. A file with no record of them gets Copy's fallback, and the
   // keys it drops are reported as guessed.
@@ -512,7 +617,9 @@ export async function buildExtractedWorkflowFile(
   } = await authoredParentVars(
     authoredRoot,
     recordedCliVarNames(parent.workingRoot),
-    parent.sourceDefinitionPath,
+    parent.varsSourcePath !== undefined
+      ? parent.varsSourcePath
+      : parent.sourceDefinitionPath,
     environment.parser ?? new PromptFileParser()
   );
   const { vars: _workingVars, ...rootWithoutVars } = authoredRoot;
@@ -601,20 +708,35 @@ export async function buildExtractedWorkflowFile(
     projection as PromptFile,
     isMultiStepInlineDefinition(definition) ? definition : { steps: [] }
   );
-  const { definition: rebased, unresolvable } =
-    await rebaseInlineDefinitionPaths(
-      authored,
-      parent.sourceDefinitionPath ?? undefined,
-      workspaceRoot,
-      {
-        namedRoots: environment.namedRoots,
-        trustedRoots: environment.trustedRoots,
-        targetBaseDir: path.dirname(absoluteTarget),
-      }
-    );
+  return {
+    ok: true,
+    definition: authored,
+    report: {
+      addedKeys,
+      addedVars,
+      droppedDefaultedKeys,
+      defaultedKeysInferred,
+      droppedVars,
+      excludedCliVars,
+      trust,
+    },
+  };
+}
 
-  const { steps, finalStep, ...rootKeys } = rebased as Record<string, unknown>;
-  const document: Record<string, unknown> = {
+/**
+ * A standalone inline definition as a workflow file's document: the schema
+ * version, its root keys, the parent's external-root scope, then its steps
+ * and final step. A single-step shorthand comes out in the `steps:` form.
+ */
+export function standaloneWorkflowDocument(
+  definition: AuthoredInlineWorkflowDefinition,
+  trust: InlineExtractTrust
+): Record<string, unknown> {
+  const { steps, finalStep, ...rootKeys } = definition as Record<
+    string,
+    unknown
+  >;
+  return {
     schemaVersion:
       CURRENT_SCHEMA_VERSIONS[PERSISTED_STORES.WORKFLOW_DEFINITION],
     ...rootKeys,
@@ -626,52 +748,5 @@ export async function buildExtractedWorkflowFile(
     }),
     ...(steps !== undefined && { steps }),
     ...(finalStep !== undefined && { finalStep }),
-  };
-
-  const parentDir = parent.sourceDefinitionPath
-    ? path.dirname(path.resolve(parent.sourceDefinitionPath))
-    : undefined;
-  const workflowReference = destinationPromptFileReference(
-    absoluteTarget,
-    workspaceRoot,
-    environment.namedRoots,
-    parentDir
-  );
-  // The parent resolves the reference before any other candidate; anything
-  // else would make the step run a different file than the one written.
-  const firstCandidate = new PromptFileResolver({
-    workspaceRoot,
-    namedRoots: environment.namedRoots,
-    trustedRoots: environment.trustedRoots ?? [workspaceRoot],
-  }).getCandidatePaths(
-    workflowReference,
-    parent.sourceDefinitionPath ?? undefined,
-    false
-  )[0];
-  if (!firstCandidate || !pathsEqual(firstCandidate, absoluteTarget)) {
-    return refuse(
-      INLINE_EXTRACT_REFUSAL_CODES.INVALID_TARGET,
-      `The parent cannot reference "${targetFilePath}" by a path that resolves to it.`
-    );
-  }
-
-  return {
-    ok: true,
-    document,
-    definition: rebased,
-    content: serializeWorkflowDocument(document, format),
-    report: {
-      filePath: workspaceRelativeTargetPath(absoluteTarget, workspaceRoot),
-      format,
-      workflowReference,
-      addedKeys,
-      addedVars,
-      droppedDefaultedKeys,
-      defaultedKeysInferred,
-      droppedVars,
-      excludedCliVars,
-      trust,
-      unresolvableReferences: unresolvable,
-    },
   };
 }

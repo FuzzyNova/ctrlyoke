@@ -14,6 +14,8 @@ import {
   PATH_SELECTION_KINDS,
   DASHBOARD_ACTION_RESULT_STATUSES,
   NODE_ERROR_CODES,
+  INLINE_FRAME_MODES,
+  PROMPT_PROPERTIES,
 } from "../types/DashboardConstants";
 import {
   isLineageViewAddress,
@@ -27,7 +29,6 @@ import { configService } from "../config/CtrlYokeConfigService";
 import { ExternalRootsTrustStore } from "../config/ExternalRootsTrustStore";
 import { AsyncWriteQueue } from "../config/AsyncWriteQueue";
 import { Log } from "../utils/Log";
-import { readJsonFile } from "../utils/FileSystemUtils";
 import { getErrorMessage, hasErrnoCode } from "../utils/ErrorUtils";
 import type {
   TemplateManager,
@@ -36,6 +37,7 @@ import type {
 } from "../core/TemplateManager";
 import type { WorkflowOrchestrator } from "../core/WorkflowOrchestrator";
 import { OutputHistoryManager } from "../core/orchestration/OutputHistoryManager";
+import type { InlineSaveCopy } from "../core/orchestration/InlineSaveCopy";
 import { WorkflowLineageRepository } from "../core/orchestration/WorkflowLineageRepository";
 import {
   RecentWorkflowCatalog,
@@ -94,6 +96,46 @@ const LAST_EXPORT_DIR_KEY = "ctrlyoke.lastWorkflowExportDir";
 const LAST_TEMPLATE_BROWSE_DIR_KEY = "ctrlyoke.lastTemplateBrowseDir";
 
 const NO_WORKFLOW_KEYS: ReadonlySet<WorkflowKey> = new Set();
+
+const VIEW_CHANGED_BEFORE_OPEN =
+  "The viewed workflow changed before Save could open.";
+const VIEW_CHANGED_BEFORE_SAVE =
+  "The viewed workflow changed before Save completed.";
+
+/** What Save writes: an authored workflow and where its references resolve from. */
+interface SaveSource {
+  workflow: Record<string, unknown>;
+  sourceDefinitionPath: string | undefined;
+}
+
+/** `<dir>/<slug of name>.ctrlyoke.yaml`, the Save dialog's default for a workflow with no file of its own. */
+function defaultSavePath(directory: string, name: string): string {
+  const slug =
+    name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "") || "workflow";
+  return path.join(directory, `${slug}.ctrlyoke.yaml`);
+}
+
+/** The Save dialog's subtitle for a copy of a sub-workflow: what it copies and what it inherited. */
+export function inlineSaveCopySubtitle(copy: InlineSaveCopy): string {
+  const what =
+    copy.mode === INLINE_FRAME_MODES.RUN
+      ? "A copy of this sub-workflow run's workflow"
+      : "A copy of this inline workflow";
+  const inherited = [
+    ...(copy.inheritedKeys.length > 0
+      ? [`keys ${copy.inheritedKeys.join(", ")}`]
+      : []),
+    ...(copy.inheritedVars.length > 0
+      ? [`variables ${copy.inheritedVars.join(", ")}`]
+      : []),
+  ];
+  return inherited.length > 0
+    ? `${what}, with what it inherits from its parent written in (${inherited.join("; ")})`
+    : what;
+}
 
 export class WorkflowLibraryHandlers {
   private readonly lineageRepository = new WorkflowLineageRepository();
@@ -177,17 +219,13 @@ export class WorkflowLibraryHandlers {
       typeof manager?.getViewAddress === "function"
         ? manager.getViewAddress(clientId)
         : null;
-    // Inside an inline projection the caller addresses the workflow the
-    // projection belongs to (Save); every inline edit is already committed to
-    // that lineage's working file. The projection itself has no file.
-    const viewedAddress =
-      registeredAddress?.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE
-        ? registeredAddress.base
-        : registeredAddress;
     if (
       expectedAddress &&
-      (!viewedAddress ||
-        !WorkflowLibraryHandlers.addressesEqual(viewedAddress, expectedAddress))
+      (!registeredAddress ||
+        !WorkflowLibraryHandlers.addressesEqual(
+          registeredAddress,
+          expectedAddress
+        ))
     ) {
       return undefined;
     }
@@ -279,7 +317,7 @@ export class WorkflowLibraryHandlers {
     workingFilePath: string,
     address: WorkflowViewAddress
   ): Promise<Record<string, unknown>> {
-    const workingFile = await readJsonFile(workingFilePath);
+    const workingFile = JSON.parse(await fs.readFile(workingFilePath, "utf-8"));
     const workspaceRoot = this.workspaceRoot;
     const descriptor = workspaceRoot
       ? await this.lineageRepository.tryReadDescriptor(
@@ -288,6 +326,52 @@ export class WorkflowLibraryHandlers {
         )
       : undefined;
     return buildAuthoredWorkflow(workingFile, descriptor?.workflowName);
+  }
+
+  /**
+   * What Save writes for `address`, read now, or undefined when the client no
+   * longer views it. Save always writes a copy of what the client is looking
+   * at: a draft or run's definition, or inside an inline view a standalone
+   * copy of the sub-workflow shown (`WorkflowOrchestrator.readInlineSaveCopy`,
+   * which throws when there is nothing to copy). Never the parent.
+   */
+  private async readSaveSource(
+    clientId: string,
+    address: WorkflowViewAddress,
+    manager: WorkflowOrchestrator
+  ): Promise<SaveSource | undefined> {
+    if (address.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE) {
+      const copy = await manager.readInlineSaveCopy(clientId, address);
+      return (
+        copy && {
+          workflow: copy.workflow,
+          sourceDefinitionPath: copy.sourceDefinitionPath ?? undefined,
+        }
+      );
+    }
+    const workingFilePath = this.getViewedWorkingFilePath(clientId, address);
+    if (!workingFilePath) return undefined;
+    return {
+      workflow: await this.readAuthoredWorkflowForSave(
+        workingFilePath,
+        address
+      ),
+      sourceDefinitionPath:
+        typeof manager.getViewSourceDefinitionPath === "function"
+          ? ((await manager.getViewSourceDefinitionPath(clientId)) ?? undefined)
+          : undefined,
+    };
+  }
+
+  /** Whether the client still views `address`, checked again right before a write. */
+  private stillViews(
+    clientId: string,
+    address: WorkflowViewAddress,
+    manager: WorkflowOrchestrator
+  ): boolean {
+    return address.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE
+      ? sameViewAddress(manager.getViewAddress(clientId), address)
+      : this.getViewedWorkingFilePath(clientId, address) !== undefined;
   }
 
   private async pathExists(filePath: string): Promise<boolean> {
@@ -300,19 +384,14 @@ export class WorkflowLibraryHandlers {
   }
 
   private async analyzeSaveBundle(
-    cleanWorkflow: Record<string, unknown>,
+    source: SaveSource,
     destinationPath: string | undefined,
-    templateMode: boolean,
-    clientId: string,
-    manager: WorkflowOrchestrator
+    templateMode: boolean
   ): Promise<WorkflowBundleAnalysis> {
     const workspaceRoot = this.workspaceRoot;
-    const sourceDefinitionPath =
-      typeof manager.getViewSourceDefinitionPath === "function"
-        ? ((await manager.getViewSourceDefinitionPath(clientId)) ?? undefined)
-        : undefined;
+    const { sourceDefinitionPath } = source;
 
-    return analyzeWorkflowBundle(cleanWorkflow, {
+    return analyzeWorkflowBundle(source.workflow, {
       workspaceRoot,
       trustedRoots: workspaceRoot ? [...this.getTrustedRoots()] : undefined,
       approvedExternalRoots: workspaceRoot
@@ -435,23 +514,25 @@ export class WorkflowLibraryHandlers {
       return;
     }
 
-    const workingFilePath = this.getViewedWorkingFilePath(clientId, address);
-
-    if (!workingFilePath) {
-      this.sendSaveFailure(
+    if (address.kind === WORKFLOW_VIEW_ADDRESS_KIND.INLINE) {
+      await this.sendInlineSaveDialogData(
+        requestId,
+        address,
+        manager,
         pm,
-        "The viewed workflow changed before Save could open.",
-        requestId
+        clientId
       );
       return;
     }
 
-    // Unsaved workflows default to the last directory the user exported a
-    // durable workflow to, then to the repo root on the very first export —
-    // ctrlyoke doesn't own a durable "workflows" folder; the user decides.
-    const repoRoot = this.workspaceRoot ?? "";
-    const defaultDir =
-      this.workspaceState.get<string>(LAST_EXPORT_DIR_KEY) || repoRoot;
+    const workingFilePath = this.getViewedWorkingFilePath(clientId, address);
+
+    if (!workingFilePath) {
+      this.sendSaveFailure(pm, VIEW_CHANGED_BEFORE_OPEN, requestId);
+      return;
+    }
+
+    const defaultDir = this.defaultSaveDirectory();
 
     try {
       const rawContent = await fs.readFile(workingFilePath, "utf-8");
@@ -474,12 +555,7 @@ export class WorkflowLibraryHandlers {
       if (descriptor?.originalFile) {
         defaultPath = descriptor.originalFile;
       } else {
-        const name =
-          workflowDisplayName
-            .toLowerCase()
-            .replace(/[^a-z0-9]+/g, "-")
-            .replace(/^-+|-+$/g, "") || "workflow";
-        defaultPath = path.join(defaultDir, `${name}.ctrlyoke.yaml`);
+        defaultPath = defaultSavePath(defaultDir, workflowDisplayName);
       }
 
       const defaultFormat: "yaml" | "json" = defaultPath
@@ -526,6 +602,50 @@ export class WorkflowLibraryHandlers {
     }
   }
 
+  /**
+   * Unsaved workflows (and every copy of a sub-workflow) default to the last
+   * directory the user exported a durable workflow to, then to the repo root
+   * on the very first export — ctrlyoke doesn't own a durable "workflows"
+   * folder; the user decides.
+   */
+  private defaultSaveDirectory(): string {
+    return (
+      this.workspaceState.get<string>(LAST_EXPORT_DIR_KEY) ||
+      (this.workspaceRoot ?? "")
+    );
+  }
+
+  /** SAVE_WORKFLOW_DIALOG_DATA for an inline view: Save writes a copy of the sub-workflow shown. */
+  private async sendInlineSaveDialogData(
+    requestId: string,
+    address: Extract<WorkflowViewAddress, { kind: "inline" }>,
+    manager: WorkflowOrchestrator,
+    pm: PostMessageFn,
+    clientId: string
+  ): Promise<void> {
+    try {
+      const copy = await manager.readInlineSaveCopy(clientId, address);
+      if (!copy) {
+        this.sendSaveFailure(pm, VIEW_CHANGED_BEFORE_OPEN, requestId);
+        return;
+      }
+      pm({
+        type: MESSAGE_TYPES.SAVE_WORKFLOW_DIALOG_DATA,
+        requestId,
+        address,
+        title: `Save ${copy.displayName}`,
+        subtitle: inlineSaveCopySubtitle(copy),
+        defaultPath: defaultSavePath(
+          this.defaultSaveDirectory(),
+          copy.displayName
+        ),
+        defaultFormat: "yaml",
+      });
+    } catch (error) {
+      this.sendSaveFailure(pm, getErrorMessage(error), requestId);
+    }
+  }
+
   /** Return an addressed, non-mutating overwrite/security preflight result. */
   async handleCheckSavePath(
     requestId: string,
@@ -536,25 +656,21 @@ export class WorkflowLibraryHandlers {
   ): Promise<void> {
     const pm = postMessage ?? this.postMessage;
     const manager = this.getManager();
-    const workingFilePath = this.getViewedWorkingFilePath(clientId, address);
-    if (!manager || !workingFilePath) {
-      this.sendSavePathChecked(pm, requestId, filePath, address, false, {
-        error: "The viewed workflow changed.",
-      });
-      return;
-    }
     try {
+      const source = manager
+        ? await this.readSaveSource(clientId, address, manager)
+        : undefined;
+      if (!source) {
+        this.sendSavePathChecked(pm, requestId, filePath, address, false, {
+          error: "The viewed workflow changed.",
+        });
+        return;
+      }
       const absolutePath = await this.resolveSafeExportPath(filePath);
-      const clean = await this.readAuthoredWorkflowForSave(
-        workingFilePath,
-        address
-      );
       const analysis = await this.analyzeSaveBundle(
-        clean,
+        source,
         absolutePath,
-        false,
-        clientId,
-        manager
+        false
       );
       this.sendSavePathChecked(
         pm,
@@ -593,29 +709,17 @@ export class WorkflowLibraryHandlers {
       return;
     }
 
-    const workingFilePath = this.getViewedWorkingFilePath(clientId, address);
-
-    if (!workingFilePath) {
-      this.sendSaveFailure(
-        pm,
-        "The viewed workflow changed before Save completed.",
-        requestId
-      );
-      return;
-    }
-
     try {
-      const clean = await this.readAuthoredWorkflowForSave(
-        workingFilePath,
-        address
-      );
+      const source = await this.readSaveSource(clientId, address, manager);
+      if (!source) {
+        this.sendSaveFailure(pm, VIEW_CHANGED_BEFORE_SAVE, requestId);
+        return;
+      }
       const absolutePath = await this.resolveSafeExportPath(filePath);
       const analysis = await this.analyzeSaveBundle(
-        clean,
+        source,
         absolutePath,
-        false,
-        clientId,
-        manager
+        false
       );
       const actualFingerprint = getBundlePlanFingerprint(analysis.plan);
       const requiresBundleApproval =
@@ -652,8 +756,8 @@ export class WorkflowLibraryHandlers {
       // Re-run the exact preflight immediately before the write. The dialog's
       // warning is advisory and may now be stale; this remains the authority.
       await this.resolveSafeExportPath(filePath);
-      if (!this.getViewedWorkingFilePath(clientId, address)) {
-        throw new Error("The viewed workflow changed before Save completed.");
+      if (!this.stillViews(clientId, address, manager)) {
+        throw new Error(VIEW_CHANGED_BEFORE_SAVE);
       }
       const writeResult = await writeWorkflowBundle({
         workflowPath: absolutePath,
@@ -711,26 +815,23 @@ export class WorkflowLibraryHandlers {
       return;
     }
 
-    const workingFilePath = this.getViewedWorkingFilePath(clientId, address);
-
-    if (!workingFilePath) {
-      this.sendSaveFailure(
-        pm,
-        "The viewed workflow changed before template export completed.",
-        requestId
-      );
-      return;
-    }
-
     try {
-      const workingFile = await readJsonFile(workingFilePath);
-      const clean = buildAuthoredWorkflow(workingFile);
+      const source = await this.readSaveSource(clientId, address, manager);
+      if (!source) {
+        this.sendSaveFailure(
+          pm,
+          "The viewed workflow changed before template export completed.",
+          requestId
+        );
+        return;
+      }
+      // A template is named by its catalog entry, never by a root `name`.
+      const { [PROMPT_PROPERTIES.NAME]: _name, ...workflow } = source.workflow;
+      void _name;
       const analysis = await this.analyzeSaveBundle(
-        clean,
+        { ...source, workflow },
         undefined,
-        true,
-        clientId,
-        manager
+        true
       );
       if (analysis.plan.blockers.length > 0) {
         throw new Error(this.getBundleBlockerMessage(analysis.plan.blockers));

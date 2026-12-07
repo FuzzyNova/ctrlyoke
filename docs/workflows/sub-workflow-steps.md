@@ -187,9 +187,9 @@ parent run (a parallel group reads every member's file before any member
 starts). The child launches from that copy, and so does every later attempt of
 the step, every `finalStep` pass and a rewind in the same run. Within a run the
 file is not read again, so an edit to the file while the run is going does not
-reach it. The copy lives only in the run: **Save**, **Extract to file…** and
-starting a new run leave it behind, so Re-run and **New Run (Don't Start)** read
-the file again. Relative paths inside the child (scripts, `@` references and
+reach it. The copy lives only in the run: saving the parent, **Extract to
+file…** and starting a new run leave it behind, so Re-run and **New Run (Don't
+Start)** read the file again. Relative paths inside the child (scripts, `@` references and
 nested `workflow:` paths) still resolve from the file's own folder. Follow-ups
 you add to the child change this run's copy and never write the file; see
 [Following up a child](#following-up-a-child).
@@ -671,8 +671,17 @@ workflow.
   nothing, and leaving it without a change discards it silently. Your first
   change adds the step to the parent workflow, and each later change is written
   to the parent as soon as you make it. The parent's history records these
-  changes. **Save** in the header saves the whole workflow the inline workflow
-  belongs to, including it, to a file.
+  changes, so nothing needs saving to keep them.
+- **Save writes a copy of the inline workflow.** As everywhere, **Save** in the
+  header writes a copy of what you are looking at to a file you choose and
+  never changes the files the workflow runs from. Here that is a standalone
+  workflow file of the inline workflow alone: the values it inherits from the
+  parent (execution settings, variables, trusted external roots) are written
+  into the copy, and the dialog lists them. The parent is not changed and keeps
+  its inline workflow; use **Extract to file…** instead to move the inline
+  workflow into a file the step then runs. To save the whole workflow, go back
+  to it with the breadcrumb bar and save there. Save is unavailable until your
+  first change adds the inline workflow to its parent.
 - **Undo** works within the level you are editing. Each change there is one undo
   step, and it is also one step in each level above, so undoing in a parent level
   reverts the nested change.
@@ -926,8 +935,9 @@ of the parent reads the file again and does not carry these follow-ups forward.
   child that stopped or failed, or that completed with a queued step still
   pending, and **Stop** stops a child you continued this way.
   Both are refused while the parent run is running in this window or another
-  process; **Queue** is not. Re-run, Resume of the parent, Schedule and Save stay
-  hidden, since they act on the parent.
+  process; **Queue** is not. Re-run, Resume of the parent and Schedule stay
+  hidden, since they act on the parent. **Save** writes a copy of the child's
+  workflow, follow-ups included, to a new file.
 - **The parent does not re-run.** A follow-up changes what the child contains for
   the parent's _next_ run of this step, not what the parent already used. When the
   parent has moved past the step, a note on the child's view says so. For a file

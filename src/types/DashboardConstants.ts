@@ -3558,9 +3558,14 @@ export const INLINE_PROJECTION_UI_TEXT = {
   PARENT_CHECKOUT: "Parent's checkout",
   TRUSTED_ROOTS_PARENT_NOTE:
     "Inherited from the parent workflow and read-only here.",
-  /** Save inside an inline workflow saves the workflow it belongs to. */
-  SAVE_ROOT_TOOLTIP:
-    "Save the whole workflow, including this inline workflow, to a file",
+  /** Save inside an inline workflow writes a standalone copy of it; the parent is not changed. */
+  SAVE_COPY_TOOLTIP:
+    "Save a copy of this inline workflow to a file. The parent workflow is not changed.",
+  /** Save on a sub-workflow run writes a copy of that run's workflow. */
+  SAVE_RUN_COPY_TOOLTIP:
+    "Save a copy of this sub-workflow run's workflow to a file. The parent workflow is not changed.",
+  SAVE_DISABLED_UNCOMMITTED:
+    "Make an edit first: this inline workflow is not part of the parent yet, so there is nothing to save.",
   /** Header actions that act on the open workflow's own queue or lineage. */
   HEADER_ACTION_UNAVAILABLE:
     "Not available inside an inline workflow. Go back to the workflow first.",
@@ -3619,8 +3624,9 @@ export const INLINE_PROJECTION_POLICY = {
    */
   SWITCHES: "switches",
   /**
-   * Acts on a lineage or run named in the payload (save, pause/stop, favorite,
-   * schedule, export, duplicate, delete) and never on the bound executor.
+   * Acts on a lineage or run named in the payload (pause/stop, favorite,
+   * schedule, export, duplicate, delete), or on the view it names (Save copies
+   * the INLINE view itself), and never on the bound executor.
    */
   ADDRESSED: "addressed",
   /** Runs, switches or mutates the bound parent (or its history). */
@@ -8416,6 +8422,10 @@ export type InlineFrameMode =
  */
 export const INLINE_FILE_CHILD_NOT_RUN_MESSAGE =
   "This step has not read its file yet; open the file to edit it";
+
+/** Refusal for saving a copy of an inline workflow whose wrapper its parent does not hold yet. */
+export const INLINE_SAVE_UNCOMMITTED_MESSAGE =
+  "This inline workflow has not been saved to its parent yet. Add a step to it, then save a copy.";
 
 /** Refusal for a commit that changes a file child's `trustedExternalRoots` (phase 5 §5). */
 export const INLINE_FILE_TRUSTED_ROOTS_READ_ONLY_MESSAGE =

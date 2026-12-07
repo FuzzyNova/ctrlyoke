@@ -15,6 +15,8 @@ import {
   EMPTY_TRASH_CONFIRMATION_PHRASE,
   EXECUTION_STATES,
   HISTORY_TRASH_ACTIONS,
+  INLINE_FRAME_MODES,
+  INLINE_SAVE_UNCOMMITTED_MESSAGE,
   MESSAGE_TYPES,
   SETTING_SCOPES,
   TEMPLATE_VARIABLE_DEFAULT_SOURCES,
@@ -22,6 +24,7 @@ import {
   WORKFLOW_VIEW_ADDRESS_KIND,
 } from "../../types/DashboardConstants";
 import type { WorkflowOrchestrator } from "../../core/WorkflowOrchestrator";
+import type { InlineSaveCopy } from "../../core/orchestration/InlineSaveCopy";
 import type {
   WorkflowViewAddress,
   WorkflowKey,
@@ -2167,7 +2170,7 @@ suite("WorkflowLibraryHandlers", () => {
   });
 
   suite("addressed save framing", () => {
-    test("inside an inline workflow, Save addresses the workflow it belongs to, never the projection", async () => {
+    test("inside an inline workflow, Save writes a copy of the sub-workflow shown, never the workflow it belongs to", async () => {
       await withWorkspace("ctrlyoke-save-inline-", async (workspaceRoot) => {
         const repository = new WorkflowLineageRepository();
         const lineage = await repository.createLineage(
@@ -2181,10 +2184,24 @@ suite("WorkflowLibraryHandlers", () => {
           kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT,
         } as WorkflowViewAddress;
         const projection = {
+          workflowKey: lineage.workflowKey,
           kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
           base,
-          inlinePath: [{ stepId: "s1" }],
-        } as unknown as WorkflowViewAddress;
+          inlinePath: ["s1"],
+        } as WorkflowViewAddress;
+        const copy: InlineSaveCopy = {
+          workflow: {
+            schemaVersion: 2,
+            name: "Verify",
+            harness: "codex-cli",
+            steps: [{ prompt: "Check the build" }],
+          },
+          displayName: "Verify",
+          sourceDefinitionPath: null,
+          mode: INLINE_FRAME_MODES.DEFINITION,
+          inheritedKeys: ["harness"],
+          inheritedVars: [],
+        };
         const messages: any[] = [];
         const serializer = createWorkflowLibraryHandlers(
           (message) => messages.push(message),
@@ -2193,24 +2210,84 @@ suite("WorkflowLibraryHandlers", () => {
             ({
               getViewAddress: () => projection,
               getQueueState: () => ({ workingFilePath: "unused" }),
+              readInlineSaveCopy: async (
+                _clientId: string,
+                address: WorkflowViewAddress
+              ) => (address === projection ? copy : undefined),
             }) as any,
           () => undefined,
           fakeWorkspaceState()
         );
 
+        // The parent is not what the client views, so Save never reads it.
         await serializer.handleSaveWorkflowRequest("save-root", base);
+        assert.strictEqual(
+          messages.pop().type,
+          MESSAGE_TYPES.WORKFLOW_SAVE_FAILED
+        );
+
+        await serializer.handleSaveWorkflowRequest("save-inline", projection);
         const dialog = messages.pop();
         assert.strictEqual(
           dialog.type,
           MESSAGE_TYPES.SAVE_WORKFLOW_DIALOG_DATA
         );
-        assert.deepStrictEqual(dialog.address, base);
+        assert.deepStrictEqual(dialog.address, projection);
+        assert.strictEqual(dialog.title, "Save Verify");
+        assert.strictEqual(
+          dialog.subtitle,
+          "A copy of this inline workflow, with what it inherits from its parent written in (keys harness)"
+        );
+        assert.strictEqual(
+          dialog.defaultPath,
+          path.join(workspaceRoot, "verify.ctrlyoke.yaml")
+        );
+
+        const outputPath = path.join(workspaceRoot, "verify.ctrlyoke.yaml");
+        await serializer.handleSaveWorkflow(
+          "write-inline",
+          projection,
+          outputPath,
+          "json"
+        );
+        assert.strictEqual(messages.pop().type, MESSAGE_TYPES.WORKFLOW_SAVED);
+        const saved = JSON.parse(await fs.readFile(outputPath, "utf8"));
+        assert.strictEqual(saved.name, "Verify");
+        assert.strictEqual(saved.harness, "codex-cli");
+        assert.deepStrictEqual(saved.steps, [{ prompt: "Check the build" }]);
+      });
+    });
+
+    test("inside an inline workflow, a Save the host cannot copy fails with its reason", async () => {
+      await withWorkspace("ctrlyoke-save-inline-refused-", async () => {
+        const projection = {
+          workflowKey: "inline-parent",
+          kind: WORKFLOW_VIEW_ADDRESS_KIND.INLINE,
+          base: {
+            workflowKey: "inline-parent",
+            kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT,
+          },
+          inlinePath: ["s1"],
+        } as unknown as WorkflowViewAddress;
+        const messages: any[] = [];
+        const serializer = createWorkflowLibraryHandlers(
+          (message) => messages.push(message),
+          {} as any,
+          () =>
+            ({
+              getViewAddress: () => projection,
+              readInlineSaveCopy: async () => {
+                throw new Error(INLINE_SAVE_UNCOMMITTED_MESSAGE);
+              },
+            }) as any,
+          () => undefined,
+          fakeWorkspaceState()
+        );
 
         await serializer.handleSaveWorkflowRequest("save-inline", projection);
-        assert.strictEqual(
-          messages.pop().type,
-          MESSAGE_TYPES.WORKFLOW_SAVE_FAILED
-        );
+        const failure = messages.pop();
+        assert.strictEqual(failure.type, MESSAGE_TYPES.WORKFLOW_SAVE_FAILED);
+        assert.strictEqual(failure.error, INLINE_SAVE_UNCOMMITTED_MESSAGE);
       });
     });
 

@@ -453,3 +453,38 @@ describe("SELECT_PROMPT_FOR_EDIT from the host", () => {
     expect(selected()).toEqual(before);
   });
 });
+
+describe("Save in a run-mode inline frame", () => {
+  function saveDialogData(address: WorkflowViewAddress): void {
+    act(() =>
+      dispatch(MESSAGE_TYPES.SAVE_WORKFLOW_DIALOG_DATA, {
+        requestId: "save-1",
+        address,
+        title: "Save Verify",
+        subtitle: "A copy of this sub-workflow run's workflow",
+        defaultPath: "/workspace/verify.ctrlyoke.yaml",
+        defaultFormat: "yaml",
+      })
+    );
+  }
+
+  it("opens the dialog for a copy of the sub-workflow shown", () => {
+    openRunMode();
+    childRunViewLoaded([{ prompt: "ran" }]);
+
+    saveDialogData(LEVEL_1);
+
+    const ui = useUiStore.getState();
+    expect(ui.saveWorkflowDialogOpen).toBe(true);
+    expect(ui.saveWorkflowDialogData?.address).toEqual(LEVEL_1);
+  });
+
+  it("ignores a dialog for the parent once a sub-workflow is shown", () => {
+    openRunMode();
+    childRunViewLoaded([{ prompt: "ran" }]);
+
+    saveDialogData(BASE);
+
+    expect(useUiStore.getState().saveWorkflowDialogOpen).toBe(false);
+  });
+});

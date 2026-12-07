@@ -6,10 +6,7 @@ import { MESSAGE_TYPES } from "../../types/messages";
 import { useVsCodeApi, isStandalone } from "@hooks/useVsCodeApi";
 import { useWorkspaceViewerStore } from "@store/workspaceViewerStore";
 import { useIsMobile, useMediaQuery } from "@hooks/useMediaQuery";
-import {
-  useIsViewingInlineProjection,
-  useIsViewingRunModeFrame,
-} from "@hooks/useIsViewingInlineProjection";
+import { useIsViewingInlineProjection } from "@hooks/useIsViewingInlineProjection";
 import { useWorkflowExecutionControls } from "@hooks/useWorkflowExecutionControls";
 import { sendMessage } from "@messaging/sendMessage";
 import { WebviewLog } from "@utils/logger";
@@ -33,9 +30,9 @@ import { UndoRedoControl } from "../shared/UndoRedoControl";
 import { NavHistoryControls } from "../shared/NavHistoryControls";
 import { DryRunModal } from "../shared/DryRunModal";
 import { HEADER_BUTTON_SIZES } from "../../constants";
-import { isLineageViewAddress } from "@root/utils/WorkflowViewAddress";
-import { saveTargetAddress } from "@utils/viewAddress";
+import { topInlineFrame } from "@utils/viewAddress";
 import {
+  INLINE_FRAME_MODES,
   INLINE_PROJECTION_UI_TEXT,
   PANEL_SHORTCUT_TARGETS,
 } from "@root/types/DashboardConstants";
@@ -109,10 +106,7 @@ export const Header: React.FC = () => {
   // An open inline workflow or Test run shows its trail in the breadcrumb bar
   // (`HeaderStatusBanner`), so the switcher stays available in every view.
   const isInlineProjectionOpen = useIsViewingInlineProjection();
-  // A run-mode frame shows a child run: Save acts on a definition file it does
-  // not own, so it is hidden there. Undo/Redo stays (disabled when the host
-  // keeps the frame read-only): a joined child's step edits are undoable.
-  const isRunModeFrame = useIsViewingRunModeFrame();
+  const topFrame = useUiStore(topInlineFrame);
   const execution = useWorkflowExecutionControls();
   const {
     controls: { isRunning, isPausing, isPaused, isCancelling, slot2 },
@@ -131,13 +125,18 @@ export const Header: React.FC = () => {
 
   const hasFile = fileName !== null;
 
-  // Inside an inline workflow, Save saves the workflow it belongs to (every
-  // inline edit is already committed there); an unaddressed root has nothing
-  // saved to read yet. A started wrapper only locks the projection's editing.
-  const saveAddress = saveTargetAddress(displayedViewAddress);
+  // Save always writes a copy of what is shown, never touching the files the
+  // workflow runs from: inside an inline workflow or a sub-workflow run, a
+  // standalone copy of that sub-workflow (the parent is not changed). A frame
+  // whose wrapper the parent does not hold yet has nothing to copy. The button
+  // stays in place in every view so the header never reflows.
+  const saveAddress = isInlineProjectionOpen
+    ? topFrame?.committed
+      ? topFrame.address
+      : null
+    : displayedViewAddress;
   const canSave = isInlineProjectionOpen
     ? saveAddress !== null &&
-      isLineageViewAddress(saveAddress) &&
       !isViewingDeletedWorkflow &&
       !isSystemGeneratedWorkflow
     : hasFile && !isLineageReadOnly;
@@ -146,7 +145,11 @@ export const Header: React.FC = () => {
     : isSystemGeneratedWorkflow
       ? "Managed automatically by commit message generation"
       : isInlineProjectionOpen
-        ? INLINE_PROJECTION_UI_TEXT.SAVE_ROOT_TOOLTIP
+        ? saveAddress === null
+          ? INLINE_PROJECTION_UI_TEXT.SAVE_DISABLED_UNCOMMITTED
+          : topFrame?.mode === INLINE_FRAME_MODES.RUN
+            ? INLINE_PROJECTION_UI_TEXT.SAVE_RUN_COPY_TOOLTIP
+            : INLINE_PROJECTION_UI_TEXT.SAVE_COPY_TOOLTIP
         : hasFile
           ? "Save workflow to file"
           : "Load a workflow to save";
@@ -233,26 +236,22 @@ export const Header: React.FC = () => {
       role="group"
       aria-label="Workflow action controls"
     >
-      {/* Save button — inside an inline workflow it saves the workflow the
-          projection belongs to; a run-mode frame has nothing to save. */}
-      {!isRunModeFrame && (
-        <>
-          <button
-            className={`control-button flex h-full self-stretch items-center justify-center ${btnSize.iconButton} rounded-none border-0 transition-colors ${
-              canSave
-                ? "bg-btn-secondary-bg text-btn-secondary-fg hover:bg-btn-secondary-hover"
-                : "bg-btn-secondary-bg text-btn-secondary-fg opacity-50 cursor-not-allowed"
-            }`}
-            onClick={handleSave}
-            disabled={!canSave}
-            title={saveTitle}
-            aria-label="Save workflow"
-          >
-            <Icon name="save" className={`${btnSize.icon}`} />
-          </button>
-          <div className="cy-button-group-divider" />
-        </>
-      )}
+      {/* Save button — writes a copy of what is shown, a sub-workflow included. */}
+      <button
+        className={`control-button flex h-full self-stretch items-center justify-center ${btnSize.iconButton} rounded-none border-0 transition-colors ${
+          canSave
+            ? "bg-btn-secondary-bg text-btn-secondary-fg hover:bg-btn-secondary-hover"
+            : "bg-btn-secondary-bg text-btn-secondary-fg opacity-50 cursor-not-allowed"
+        }`}
+        onClick={handleSave}
+        disabled={!canSave}
+        title={saveTitle}
+        aria-label="Save workflow"
+      >
+        <Icon name="save" className={`${btnSize.icon}`} />
+      </button>
+      <div className="cy-button-group-divider" />
+
       <UndoRedoControl
         isRunning={isRunning}
         isPaused={isPaused}

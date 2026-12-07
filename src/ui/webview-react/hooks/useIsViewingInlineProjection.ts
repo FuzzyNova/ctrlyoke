@@ -10,8 +10,8 @@ import { isEditableRunModeState, topInlineFrameMode } from "@utils/viewAddress";
 /**
  * True while this client has an inline-projection frame open (design §4). The
  * single source for "inside a projection": every control whose message the
- * host's `INLINE_PROJECTION_MESSAGE_POLICY` refuses (Run, Save, Schedule,
- * New, history actions…) hides on it. The host enforces the same rule; this
+ * host's `INLINE_PROJECTION_MESSAGE_POLICY` refuses (Run, Schedule, New,
+ * history actions…) hides on it. The host enforces the same rule; this
  * only keeps the dashboard from offering what would be refused.
  */
 export function useIsViewingInlineProjection(): boolean {

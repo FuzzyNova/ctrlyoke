@@ -323,6 +323,11 @@ import {
   type InlineExtractWrapper,
 } from "./orchestration/InlineExtractService";
 import {
+  readInlineSaveCopy,
+  type InlineSaveCopy,
+} from "./orchestration/InlineSaveCopy";
+import { snapshotReferenceBase } from "./orchestration/ResolvedWorkflowSourceCheck";
+import {
   InlineCopyProvenanceService,
   type InlineWrapperIdentity,
   type QueueSnapshot,
@@ -5344,6 +5349,44 @@ export class WorkflowOrchestrator
       // No feedback sink: a broken `originalFile` falls back without a toast.
       createParser: () => new PromptFileParser(this.platform),
     }).copy(clientId, request);
+  }
+
+  /**
+   * What Save writes for the client's inline view: a standalone copy of the
+   * sub-workflow it shows, never its parent (see {@link readInlineSaveCopy}).
+   * Undefined when the client no longer views `address`.
+   */
+  async readInlineSaveCopy(
+    clientId: string,
+    address: InlineViewAddress
+  ): Promise<InlineSaveCopy | undefined> {
+    const stateRoot = this.requireWorkspaceRoot();
+    return readInlineSaveCopy(
+      {
+        getViewAddress: (id) => this.getViewAddress(id),
+        frames: (id) => this.inlineProjectionService.frames(id),
+        readBase: async (base) =>
+          JSON.parse(
+            await fs.promises.readFile(
+              this.lineageDefinitionFilePath(base),
+              "utf8"
+            )
+          ) as WorkingFile,
+        baseSourceDefinitionPath: (base) =>
+          this.getLineageSourceDefinitionPath(base),
+        readChildRun: (runAddress) =>
+          ChildRunStore.readRunFileForDisplay(stateRoot, runAddress),
+        childSourceDefinitionPath: async (runAddress) =>
+          (await readRunLaunchContext(stateRoot, runAddress))
+            ?.sourceDefinitionPath ?? null,
+        fileSourceDefinitionPath: async (source) =>
+          (await snapshotReferenceBase(source.sourcePath, source.checkouts))
+            .sourceDefinitionPath ?? null,
+        environment: () => ({ parser: new PromptFileParser(this.platform) }),
+      },
+      clientId,
+      address
+    );
   }
 
   /**
