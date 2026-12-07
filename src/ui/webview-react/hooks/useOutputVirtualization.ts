@@ -504,8 +504,7 @@ export function useOutputVirtualization({
           rowTopPx: element.getBoundingClientRect().top,
           anchorTopPx:
             scrollElement.getBoundingClientRect().top +
-            (target.kind === OUTPUT_SCROLL_TARGET_KINDS.ROW ||
-            target.kind === OUTPUT_SCROLL_TARGET_KINDS.LATEST_ACTIVITY
+            (target.kind === OUTPUT_SCROLL_TARGET_KINDS.ROW
               ? target.viewportOffsetPx
               : 0),
           isPinnedToBottom: target.kind === OUTPUT_SCROLL_TARGET_KINDS.BOTTOM,
@@ -588,8 +587,7 @@ export function useOutputVirtualization({
         delta,
         scrollTop: outputRef.current?.scrollTop ?? 0,
         targetRowIndex:
-          target.kind === OUTPUT_SCROLL_TARGET_KINDS.ROW ||
-          target.kind === OUTPUT_SCROLL_TARGET_KINDS.LATEST_ACTIVITY
+          target.kind === OUTPUT_SCROLL_TARGET_KINDS.ROW
             ? (rowIndexByKey.get(target.rowKey) ?? null)
             : null,
         overscan: outputOverscanRef.current,
@@ -676,9 +674,7 @@ export function useOutputVirtualization({
         mountedCount: mountedRowElementsRef.current.size,
         targetKind: scrollTargetRef.current.kind,
         targetRowKey:
-          scrollTargetRef.current.kind === OUTPUT_SCROLL_TARGET_KINDS.ROW ||
-          scrollTargetRef.current.kind ===
-            OUTPUT_SCROLL_TARGET_KINDS.LATEST_ACTIVITY
+          scrollTargetRef.current.kind === OUTPUT_SCROLL_TARGET_KINDS.ROW
             ? scrollTargetRef.current.rowKey
             : undefined,
       });

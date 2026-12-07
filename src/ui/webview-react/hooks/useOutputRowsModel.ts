@@ -272,7 +272,6 @@ export function useOutputRowsModel({
     lastCliIndexPerStep,
     firstRowIndexByTarget,
     anchorRowIndexByTarget,
-    latestActivityRowKey,
   } = useMemo(
     () =>
       measurePhase(
@@ -784,7 +783,6 @@ export function useOutputRowsModel({
     lastCliIndexPerStep,
     firstRowIndexByTarget,
     anchorRowIndexByTarget,
-    latestActivityRowKey,
     anyDiffCollapsed,
     bashExpansionState,
     handleScriptVerdictExpansionChange,

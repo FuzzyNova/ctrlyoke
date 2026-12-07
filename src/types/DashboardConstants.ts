@@ -7174,7 +7174,6 @@ export type SelectAllScope =
 export const OUTPUT_SCROLL_TARGET_KINDS = {
   ROW: "row",
   BOTTOM: "bottom",
-  LATEST_ACTIVITY: "latestActivity",
 } as const;
 
 export type OutputScrollTargetKind =

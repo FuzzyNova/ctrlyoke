@@ -51,7 +51,6 @@ import {
   DIFF_VIEW_TYPES,
   IN_FLIGHT_EXECUTION_STATES,
   OUTPUT_SCROLL_APPLY_PHASES,
-  OUTPUT_SCROLL_TARGET_KINDS,
   OUTPUT_TABS,
   PANEL_SHORTCUT_TARGETS,
   type DiffViewType,
@@ -532,17 +531,6 @@ const OutputSectionInner: React.FC = () => {
     executionState === EXECUTION_STATES.CANCELLING;
   // A history view never grows, even while another run executes.
   const isOutputLive = isExecutionActive && !isViewingHistory;
-  const isLatestActivityFollowEnabled =
-    !isViewingHistory &&
-    isExecutionActive &&
-    parallelGroups.some(
-      (group) =>
-        group.startIndex !== group.endIndex &&
-        activeStepIndices.some(
-          (stepIndex) =>
-            stepIndex >= group.startIndex && stepIndex <= group.endIndex
-        )
-    );
   // Changes stay viewable while the run executes; only applying undo/redo is
   // refused, by the dialog (and again by the extension host).
   const showChangeActions = !isManagedWorktreeUndoUnavailable(
@@ -587,7 +575,6 @@ const OutputSectionInner: React.FC = () => {
     lastCliIndexPerStep,
     firstRowIndexByTarget,
     anchorRowIndexByTarget,
-    latestActivityRowKey,
     anyDiffCollapsed,
     bashExpansionState,
     handleDiffCollapsedChange,
@@ -918,14 +905,12 @@ const OutputSectionInner: React.FC = () => {
     commitMaxRetries: OUTPUT_SCROLL_TARGET_COMMIT_MAX_RETRIES,
     commitScrollTargetFromViewportRef,
     defaultTarget: DEFAULT_OUTPUT_SCROLL_TARGET,
-    isLatestActivityFollowEnabled,
     isProgrammaticScrollRef: isProgrammaticScroll,
     lastProgrammaticScrollTopRef,
     lastScrollEventAtRef,
     lastScrollTopRef,
     lastUserScrollInputAtRef,
     layoutApplyTrigger: `${measurementVersion}:${outputOverscan}:${rows.length}:${scrollSeekPlaceholderActive}`,
-    latestActivityRowKey,
     onScrollTopWritten: glideAfterScrollWrite,
     outputOverscanRef,
     outputRef,
@@ -1064,21 +1049,16 @@ const OutputSectionInner: React.FC = () => {
       // auto-scroll effect fires again on the next measurementVersion bump.
       // Attribution is strict here: only a *recent real input event* counts, so
       // the pane's own pinning writes can never release their own latch.
-      if (
-        scrollTargetRef.current.kind !==
-        OUTPUT_SCROLL_TARGET_KINDS.LATEST_ACTIVITY
-      ) {
-        autoscrollEnabled.current = nextAutoscrollArmed({
-          distanceFromBottomPx: getDistanceFromBottomPx(el),
-          viewportHeightPx: el.clientHeight,
-          isArmed: autoscrollEnabled.current,
-          movedUp:
-            lastScrollTopRef.current != null &&
-            el.scrollTop < lastScrollTopRef.current,
-          isUserDriven: hasRecentUserScrollInput,
-          isLive: isOutputLive,
-        });
-      }
+      autoscrollEnabled.current = nextAutoscrollArmed({
+        distanceFromBottomPx: getDistanceFromBottomPx(el),
+        viewportHeightPx: el.clientHeight,
+        isArmed: autoscrollEnabled.current,
+        movedUp:
+          lastScrollTopRef.current != null &&
+          el.scrollTop < lastScrollTopRef.current,
+        isUserDriven: hasRecentUserScrollInput,
+        isLive: isOutputLive,
+      });
       return;
     }
     // TanStack's rAF-deferred scroll corrections fire during the flush window.
@@ -1132,19 +1112,14 @@ const OutputSectionInner: React.FC = () => {
     // scrollbar-drag scrolling produce no wheel/touch stamp, so attribution
     // can't be narrowed further than that — the `movedUp` + release-distance
     // requirement is what keeps virtualizer corrections from unpinning the view.
-    if (
-      scrollTargetRef.current.kind !==
-      OUTPUT_SCROLL_TARGET_KINDS.LATEST_ACTIVITY
-    ) {
-      autoscrollEnabled.current = nextAutoscrollArmed({
-        distanceFromBottomPx: getDistanceFromBottomPx(el),
-        viewportHeightPx: el.clientHeight,
-        isArmed: autoscrollEnabled.current,
-        movedUp: previousScrollTop != null && el.scrollTop < previousScrollTop,
-        isUserDriven: true,
-        isLive: isOutputLive,
-      });
-    }
+    autoscrollEnabled.current = nextAutoscrollArmed({
+      distanceFromBottomPx: getDistanceFromBottomPx(el),
+      viewportHeightPx: el.clientHeight,
+      isArmed: autoscrollEnabled.current,
+      movedUp: previousScrollTop != null && el.scrollTop < previousScrollTop,
+      isUserDriven: true,
+      isLive: isOutputLive,
+    });
 
     // Immediately track the live scroll position so layout effects always apply
     // the current position, not a stale pre-scroll target. This covers momentum
@@ -1153,13 +1128,9 @@ const OutputSectionInner: React.FC = () => {
     // The latch — not raw `atBottom` — decides, so a pane that grew out from
     // under a pinned viewport keeps its bottom target instead of pinning itself
     // to whichever row happened to be on screen that frame.
-    if (
-      autoscrollEnabled.current &&
-      scrollTargetRef.current.kind !==
-        OUTPUT_SCROLL_TARGET_KINDS.LATEST_ACTIVITY
-    ) {
+    if (autoscrollEnabled.current) {
       scrollTargetRef.current = DEFAULT_OUTPUT_SCROLL_TARGET;
-    } else if (!autoscrollEnabled.current) {
+    } else {
       settleGlide();
       const anchor = captureViewportRowAnchor(el, "visible-top");
       if (anchor) {
@@ -1328,17 +1299,6 @@ const OutputSectionInner: React.FC = () => {
     lastAutoScrollRowCountRef.current = rows.length;
 
     if (
-      !isLatestActivityFollowEnabled &&
-      autoscrollEnabled.current &&
-      scrollTargetRef.current.kind ===
-        OUTPUT_SCROLL_TARGET_KINDS.LATEST_ACTIVITY
-    ) {
-      setCurrentScrollTarget(DEFAULT_OUTPUT_SCROLL_TARGET, "group-complete");
-      applyScrollTarget("group-complete");
-      return;
-    }
-
-    if (
       suppressOutputLayoutWorkRef.current ||
       !autoscrollEnabled.current ||
       !outputRef.current ||
@@ -1354,26 +1314,13 @@ const OutputSectionInner: React.FC = () => {
       return;
     }
 
-    if (
-      isLatestActivityFollowEnabled &&
-      latestActivityRowKey &&
-      scrollTargetRef.current.kind !==
-        OUTPUT_SCROLL_TARGET_KINDS.LATEST_ACTIVITY
-    ) {
-      setCurrentScrollTarget(
-        {
-          kind: OUTPUT_SCROLL_TARGET_KINDS.LATEST_ACTIVITY,
-          rowKey: latestActivityRowKey,
-          viewportOffsetPx: 0,
-        },
-        "auto-scroll-latest-activity"
-      );
-    } else if (!isLatestActivityFollowEnabled) {
-      setCurrentScrollTarget(
-        DEFAULT_OUTPUT_SCROLL_TARGET,
-        OUTPUT_SCROLL_APPLY_PHASES.AUTO_SCROLL
-      );
-    }
+    // Following live output always means following the bottom, parallel
+    // groups included: the newest output lands at the end of the list, and
+    // pinning anything else moves a pane the user parked at the bottom.
+    setCurrentScrollTarget(
+      DEFAULT_OUTPUT_SCROLL_TARGET,
+      OUTPUT_SCROLL_APPLY_PHASES.AUTO_SCROLL
+    );
     applyScrollTarget(OUTPUT_SCROLL_APPLY_PHASES.AUTO_SCROLL);
   }, [
     applyScrollTarget,
@@ -1381,8 +1328,6 @@ const OutputSectionInner: React.FC = () => {
     streamingChunks,
     finalStepStreamingChunks,
     isExecutionActive,
-    isLatestActivityFollowEnabled,
-    latestActivityRowKey,
     scrollTargetRef,
     setCurrentScrollTarget,
   ]);
