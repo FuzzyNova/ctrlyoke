@@ -69,7 +69,7 @@ describe("WorkflowPropertiesPanel step presets section", () => {
     useUiStore.getState().resetUi();
     useUiStore.setState({
       settingsCollapsed: false,
-      workflowPropertiesActivePage: DRAWER_PAGES.VALIDATION,
+      workflowPropertiesActivePage: DRAWER_PAGES.DEFINITIONS,
     });
     useSecretRegistryStore.getState().resetSecretRegistry();
     postMessage.mockClear();

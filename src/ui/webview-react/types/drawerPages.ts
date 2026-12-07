@@ -1,6 +1,8 @@
+import type { SegmentedTab } from "../components/shared/SegmentedTabBar";
+
 export const DRAWER_PAGES = {
   HARNESS: "harness",
-  CONTEXT: "context",
+  DEFINITIONS: "definitions",
   VALIDATION: "validation",
   MCP: "mcp",
   HOOKS: "hooks",
@@ -19,18 +21,12 @@ export function knownDrawerPageOrDefault(value: string): DrawerPage {
     : DRAWER_PAGES.HARNESS;
 }
 
-export interface DrawerTab {
-  id: DrawerPage;
-  label: string;
-  /** codicon name (e.g. "book", "coverage", "mcp"). Omit for the Harness tab which uses HarnessIcon. */
-  codicon?: string;
-  /** Tab is visible but shows "Coming Soon" placeholder content */
-  placeholder?: boolean;
-}
+/** A drawer tab names its icon explicitly: codicon, custom icon or harness logo. */
+export type DrawerTab = SegmentedTab<DrawerPage>;
 
 export const DRAWER_TABS: DrawerTab[] = [
-  { id: "harness", label: "Harness" },
-  { id: "context", label: "Context", codicon: "book" },
+  { id: "harness", label: "Harness", harnessIcon: true },
+  { id: "definitions", label: "Definitions", customIcon: "definitions" },
   { id: "validation", label: "Validation", codicon: "coverage" },
   { id: "mcp", label: "MCP", codicon: "mcp" },
   { id: "hooks", label: "Hooks", codicon: "symbol-event" },
@@ -49,7 +45,7 @@ export const DRAWER_TABS: DrawerTab[] = [
  */
 const DRAWER_PAGE_TITLES: Record<DrawerPage, string> = {
   harness: "Harness Setup",
-  context: "Context",
+  definitions: "Definitions",
   validation: "Validation",
   mcp: "MCP Servers",
   hooks: "Hooks",
@@ -60,7 +56,18 @@ export function drawerPageTitle(page: DrawerPage): string {
   return DRAWER_PAGE_TITLES[page];
 }
 
+/**
+ * Pages whose Settings → Workflow title is not "<Page> Defaults". Definitions
+ * holds the preset libraries as well as which presets new workflows start with.
+ */
+const DRAWER_PAGE_DEFAULTS_TITLE_OVERRIDES: Partial<
+  Record<DrawerPage, string>
+> = { definitions: "Definitions" };
+
 /** The same page's title in Settings → Workflow Defaults. */
 export function drawerPageDefaultsTitle(page: DrawerPage): string {
-  return `${DRAWER_PAGE_TITLES[page]} Defaults`;
+  return (
+    DRAWER_PAGE_DEFAULTS_TITLE_OVERRIDES[page] ??
+    `${DRAWER_PAGE_TITLES[page]} Defaults`
+  );
 }

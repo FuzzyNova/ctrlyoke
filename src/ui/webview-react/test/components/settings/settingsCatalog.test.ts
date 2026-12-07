@@ -133,7 +133,7 @@ describe("settings catalog drift guards", () => {
 
   it("uses the settings schema description for the worktree presets card", () => {
     expect(
-      SETTINGS_CATALOG["landmark:harness.worktreePresets"].description
+      SETTINGS_CATALOG["landmark:definitions.worktreePresets"].description
     ).toBe(SCHEMA_DESCRIPTIONS["settings:worktreePresets"]);
   });
   it("points every catalog path at a schema property, including family parents", () => {
@@ -202,7 +202,6 @@ describe("settings catalog drift guards", () => {
       AdvancedSection: { tab: "advanced" },
       CommitSection: { tab: "commit" },
       CoordinationSection: { tab: "advanced" },
-      DefaultsContextPage: { tab: "workflow", page: "context" },
       DefaultsHarnessPage: { tab: "workflow", page: "harness" },
       DefaultsHooksPage: { tab: "workflow", page: "hooks" },
       DefaultsMcpPage: { tab: "workflow", page: "mcp" },

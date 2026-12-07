@@ -200,4 +200,50 @@ describe("SegmentedTabBar", () => {
       screen.getByRole("tab", { name: "Summary" }).querySelector(".absolute")
     ).toBeNull();
   });
+
+  it("draws a tab's custom icon through the custom-icon pipeline", () => {
+    const iconTabs = [
+      { id: "summary", label: "Summary", customIcon: "definitions" },
+      { id: "details", label: "Details", codicon: "info" },
+    ] satisfies readonly SegmentedTab<TestTabId>[];
+    render(
+      <SegmentedTabBar
+        tabs={iconTabs}
+        activeTab="summary"
+        onTabChange={vi.fn()}
+        ariaLabel="Test properties"
+      />
+    );
+    expect(
+      screen
+        .getByRole("tab", { name: "Summary" })
+        .querySelector(".custom-icon.icon-definitions")
+    ).not.toBeNull();
+    expect(
+      screen.getByRole("tab", { name: "Details" }).querySelector(".custom-icon")
+    ).toBeNull();
+  });
+
+  it("draws the harness logo only for a harnessIcon tab", () => {
+    const iconTabs = [
+      { id: "summary", label: "Summary", harnessIcon: true },
+      { id: "details", label: "Details", codicon: "info" },
+    ] satisfies readonly SegmentedTab<TestTabId>[];
+    render(
+      <SegmentedTabBar
+        tabs={iconTabs}
+        activeTab="summary"
+        onTabChange={vi.fn()}
+        ariaLabel="Test properties"
+        harnessId="claude-cli"
+      />
+    );
+    expect(
+      screen.getByRole("tab", { name: "Summary" }).querySelector("svg, img")
+    ).not.toBeNull();
+    // A codicon tab is not mistaken for the harness tab.
+    expect(
+      screen.getByRole("tab", { name: "Details" }).querySelector("svg, img")
+    ).toBeNull();
+  });
 });

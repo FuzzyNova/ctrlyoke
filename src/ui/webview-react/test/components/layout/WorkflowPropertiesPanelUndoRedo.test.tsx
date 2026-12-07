@@ -332,16 +332,6 @@ const HARNESS_CASES: UndoCase[] = [
     },
   },
   {
-    name: "worktree preset added in the presets section",
-    run: () => {
-      fireEvent.click(requireElement("settings-worktree-presets"));
-      fireEvent.change(screen.getByLabelText("New preset name"), {
-        target: { value: "lane" },
-      });
-      fireEvent.click(screen.getByRole("button", { name: "Add preset" }));
-    },
-  },
-  {
     name: "worktree keep checkbox",
     setup: () => {
       useSettingsStore
@@ -365,10 +355,10 @@ const HARNESS_CASES: UndoCase[] = [
   },
 ];
 
-const CONTEXT_CASES: UndoCase[] = [
+const SESSION_CASES: UndoCase[] = [
   {
     name: "resume session dropdown",
-    tab: "Context",
+    tab: "Harness",
     run: () => {
       openSelect("settings-resume-session");
       chooseOption("Resume");
@@ -376,7 +366,7 @@ const CONTEXT_CASES: UndoCase[] = [
   },
   {
     name: "session id input",
-    tab: "Context",
+    tab: "Harness",
     setup: () => {
       useSettingsStore.getState().updateWorkflowProperty("resumeSession", true);
     },
@@ -386,22 +376,10 @@ const CONTEXT_CASES: UndoCase[] = [
   },
   {
     name: "prior context dropdown",
-    tab: "Context",
+    tab: "Harness",
     run: () => {
       fireEvent.click(screen.getByRole("button", { name: /priorContext\b/ }));
       chooseOption("All");
-    },
-  },
-  {
-    name: "variables editor",
-    tab: "Context",
-    setup: () => {
-      useSettingsStore
-        .getState()
-        .updateWorkflowProperty("vars", { region: "us-east-1" });
-    },
-    run: () => {
-      commitInput(screen.getByLabelText("Value for region"), "eu-west-1");
     },
   },
 ];
@@ -439,10 +417,22 @@ function seedEndConditionOnly(
   };
 }
 
-const VALIDATION_CASES: UndoCase[] = [
+const DEFINITIONS_CASES: UndoCase[] = [
+  {
+    name: "variables editor",
+    tab: "Definitions",
+    setup: () => {
+      useSettingsStore
+        .getState()
+        .updateWorkflowProperty("vars", { region: "us-east-1" });
+    },
+    run: () => {
+      commitInput(screen.getByLabelText("Value for region"), "eu-west-1");
+    },
+  },
   {
     name: "reset a differing condition preset",
-    tab: "Validation",
+    tab: "Definitions",
     setup: () => {
       useSettingsStore.getState().updateWorkflowProperty("conditions", {
         committed: { usedAs: "endCondition", script: "edited" },
@@ -461,7 +451,7 @@ const VALIDATION_CASES: UndoCase[] = [
   },
   {
     name: "condition preset creation",
-    tab: "Validation",
+    tab: "Definitions",
     run: () => {
       fireEvent.click(
         screen.getByRole("button", { name: /Condition presets \(0\)/i })
@@ -472,7 +462,7 @@ const VALIDATION_CASES: UndoCase[] = [
   },
   {
     name: "condition preset library toggle",
-    tab: "Validation",
+    tab: "Definitions",
     run: () => {
       fireEvent.click(
         screen.getByRole("button", { name: /Condition presets \(0\)/i })
@@ -482,6 +472,20 @@ const VALIDATION_CASES: UndoCase[] = [
       );
     },
   },
+  {
+    name: "worktree preset added in the presets section",
+    tab: "Definitions",
+    run: () => {
+      fireEvent.click(requireElement("settings-worktree-presets"));
+      fireEvent.change(screen.getByLabelText("New preset name"), {
+        target: { value: "lane" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Add preset" }));
+    },
+  },
+];
+
+const VALIDATION_CASES: UndoCase[] = [
   {
     name: "pre-condition enable checkbox",
     tab: "Validation",
@@ -833,7 +837,8 @@ const HEADER_CASES: UndoCase[] = [
 
 const ALL_CASES: Array<{ group: string; cases: UndoCase[] }> = [
   { group: "harness page", cases: HARNESS_CASES },
-  { group: "context page", cases: CONTEXT_CASES },
+  { group: "session group", cases: SESSION_CASES },
+  { group: "definitions page", cases: DEFINITIONS_CASES },
   { group: "validation page", cases: VALIDATION_CASES },
   { group: "mcp page", cases: MCP_CASES },
   { group: "permissions page", cases: PERMISSION_CASES },

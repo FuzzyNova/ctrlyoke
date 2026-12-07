@@ -10,7 +10,7 @@
  * controls — would pass them unnoticed.
  *
  * `vars` is deliberately included: its editor was recently relocated from the
- * Harness tab to the Context tab, which is exactly the kind of change that
+ * Harness tab to the Definitions tab, which is exactly the kind of change that
  * tends to introduce this class of bug.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
@@ -72,7 +72,7 @@ describe("WorkflowPropertiesPanel — workflow-property persist/reload round tri
   it("Variables (vars) survive a save -> reload cycle", () => {
     render(<WorkflowPropertiesPanel />);
 
-    fireEvent.click(screen.getByRole("tab", { name: "Context" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Definitions" }));
     fireEvent.click(screen.getByRole("button", { name: "+ Add variable" }));
     const regionName = screen.getByLabelText("variable name");
     fireEvent.change(regionName, { target: { value: "region" } });
@@ -100,7 +100,7 @@ describe("WorkflowPropertiesPanel — workflow-property persist/reload round tri
       })
     );
 
-    fireEvent.click(screen.getByRole("tab", { name: "Context" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Definitions" }));
     expect(screen.getByLabelText("Value for region")).toHaveValue("us-east-1");
     expect(screen.getByLabelText("Value for stage")).toHaveValue("prod");
   });

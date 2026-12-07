@@ -3,6 +3,8 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import type { ErrorBehavior } from "@root/types/CtrlYokeTypes";
 import { getStepDraftContent } from "@utils/stepDraftContent";
 import { useElementNarrow } from "../../hooks/useElementNarrow";
+import { useIsMobile } from "../../hooks/useMediaQuery";
+import { Button } from "../shared/Button";
 import { useCompatibilityDiagnostics } from "../../hooks/useCompatibilityDiagnostics";
 import {
   useEditorStore,
@@ -242,6 +244,7 @@ export const PromptPropertiesDrawer: React.FC<PromptPropertiesDrawerProps> = ({
   const promptText = useEditorStore((s) => s.promptText);
   const { hiddenDropdownOptions, hideDropdownOption, unhideDropdownOption } =
     useUiStore();
+  const isMobile = useIsMobile();
   // Driven by PROPERTY_DEFAULTS, which lists every PropertyValues key, so a
   // new drawer property is reset without touching this handler.
   const handleResetAllToInherit = useCallback(() => {
@@ -1168,12 +1171,11 @@ export const PromptPropertiesDrawer: React.FC<PromptPropertiesDrawerProps> = ({
                 <StepColorField idPrefix="prop-step" />
               )}
             </DrawerRow>
-          </div>
-        )}
 
-        {/* Page: Context */}
-        {activePage === DRAWER_PAGES.CONTEXT && (
-          <div className="space-y-2">
+            {/* Session group: resume, session id and prior context */}
+            <h3 className="pt-1 text-xs font-semibold uppercase tracking-wide text-description-fg">
+              Session
+            </h3>
             <DrawerRow narrow={isNarrow}>
               {/* Resume Session — paired control with Session ID below */}
               <PropertyGroup className="flex flex-col gap-1">
@@ -1284,6 +1286,26 @@ export const PromptPropertiesDrawer: React.FC<PromptPropertiesDrawerProps> = ({
                 />
               </PropertyGroup>
             </DrawerRow>
+          </div>
+        )}
+
+        {/* Page: Definitions — a step defines nothing; the workflow does */}
+        {activePage === DRAWER_PAGES.DEFINITIONS && (
+          <div className="space-y-2">
+            <p className="text-xs text-description-fg">
+              Variables and presets are defined on the workflow.
+            </p>
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() =>
+                useUiStore
+                  .getState()
+                  .openWorkflowDefinitions({ mobile: isMobile })
+              }
+            >
+              Open workflow definitions
+            </Button>
           </div>
         )}
 

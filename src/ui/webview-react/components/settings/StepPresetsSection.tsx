@@ -72,7 +72,7 @@ export function StepPresetsSection({ settings, activeScope, onUpdate }: Props) {
   return (
     <div
       className="space-y-3"
-      data-settings-search-id="landmark:stepPresets.tab"
+      data-settings-search-id="landmark:definitions.stepPresets"
       data-testid="step-presets-section"
     >
       <div className="flex items-center gap-1.5 text-xs font-semibold uppercase text-description-fg">

@@ -5403,7 +5403,6 @@ export const GLOBAL_SETTINGS_TABS = {
   GENERAL: "general",
   WORKFLOW: "workflow",
   TEMPLATES: "templates",
-  STEP_PRESETS: "steppresets",
   EXECUTION: "execution",
   WORKTREES: "worktrees",
   TERMINAL: "terminal",
