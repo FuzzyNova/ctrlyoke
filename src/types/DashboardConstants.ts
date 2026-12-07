@@ -3491,6 +3491,23 @@ export const INLINE_PROJECTION_COMMIT_FAILURE_MESSAGES: Record<
 export const INLINE_TEST_RUN_ICON = "debug-alt";
 
 /** Wording of the inline-projection dashboard controls and banners. */
+/**
+ * What put a step into the queue through `INSERT_WORKFLOW_STEP`. It labels the
+ * edit in logs and in an inline projection's undo history, so a step made by
+ * the Add step menu isn't described as a clipboard paste.
+ */
+export const INSERT_STEP_SOURCES = {
+  PASTE: "paste",
+  NEW_STEP: "new-step",
+} as const;
+export type InsertStepSource =
+  (typeof INSERT_STEP_SOURCES)[keyof typeof INSERT_STEP_SOURCES];
+
+export const INSERT_STEP_SOURCE_LABELS: Record<InsertStepSource, string> = {
+  [INSERT_STEP_SOURCES.PASTE]: "Clipboard paste",
+  [INSERT_STEP_SOURCES.NEW_STEP]: "Add step",
+};
+
 export const INLINE_PROJECTION_UI_TEXT = {
   /** Shown when the host refused a message because a projection is open (`INLINE_PROJECTION_ACTION_REFUSED`). */
   ACTION_REFUSED:
@@ -5847,6 +5864,11 @@ export const WORKFLOW_VALIDATION_WARNING_CODES = {
    * inline workflow is a valid draft; an authored file and a launch refuse it.
    */
   EMPTY_INLINE_WORKFLOW: "empty-inline-workflow",
+  /**
+   * An enabled prompt or script step has no text yet (the Add step menu's
+   * "New … step"). Loads with this in a working file; refused everywhere else.
+   */
+  EMPTY_STEP: "empty-step",
 } as const;
 
 // ============================================================================

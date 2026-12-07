@@ -349,7 +349,8 @@ export class WorkflowStepHandlers {
         this.mutationCoordinator.asWorkflowDefinitionMutation(message),
         message.afterIndex,
         message.step,
-        ctx.clientId
+        ctx.clientId,
+        message.source
       );
       this.emitShiftedReferenceWarning(ctx, "insert-step", warning);
       // Identity-only — see the comment in handleUpdatePrompt above; the

@@ -903,7 +903,12 @@ const WorkflowStepsPanelInner: React.FC<{
       setPositionModal,
       deleteModal,
     },
-    pasteToEndContextMenu: { openPasteToEndMenu, pasteToEndMenuPortal },
+    addStepAvailability,
+    pasteToEndContextMenu: {
+      openPasteToEndMenu,
+      openAddStepMenu,
+      pasteToEndMenuPortal,
+    },
     handleFinalStepSelect,
     handleToggleFinalStepEnabled,
     finalStepIsReadOnly,
@@ -912,7 +917,7 @@ const WorkflowStepsPanelInner: React.FC<{
       openFinalStepContextMenu,
       finalStepContextMenuPortal,
     },
-  } = useStepListContextMenus();
+  } = useStepListContextMenus({ onRequestClose });
 
   const getStepStatus = useStepStatus();
   const stepClickHandler = useStepClickHandler();
@@ -1826,6 +1831,31 @@ const WorkflowStepsPanelInner: React.FC<{
           Steps
         </span>
         <div className="flex-1" />
+        {/* Inside the collapse-on-click header: clicks and Enter/Space on the
+            button must not reach it, or opening the menu collapses the panel. */}
+        <button
+          type="button"
+          className="cy-mode-switch-trigger h-(--cy-section-header-button) mr-1 normal-case tracking-normal"
+          aria-label="Add step"
+          aria-haspopup="menu"
+          title={
+            addStepAvailability.disabled
+              ? (addStepAvailability.disabledTitle ??
+                "Steps can't be added right now")
+              : "Add a step to the end of the queue without running it"
+          }
+          disabled={addStepAvailability.disabled}
+          onClick={(e) => {
+            e.stopPropagation();
+            const rect = e.currentTarget.getBoundingClientRect();
+            openAddStepMenu(rect.left, rect.bottom + 2);
+          }}
+          onKeyDown={(e) => e.stopPropagation()}
+        >
+          <Icon name="add" className="text-sm" />
+          {!isHeaderNarrow && <span>Add</span>}
+          <Icon name="chevron-down" className="text-xxs" />
+        </button>
         <span>
           <StepCounter narrow={isHeaderNarrow} />
         </span>

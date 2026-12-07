@@ -89,6 +89,78 @@ suite("PromptFileParser.validateWorkflowText", () => {
     }
   });
 
+  test("an empty prompt or script step loads from a working file with a warning, and is refused by step validation outside one", async () => {
+    const directory = await fs.mkdtemp(
+      path.join(os.tmpdir(), "ctrlyoke-parser-empty-step-")
+    );
+    const draftPath = WorkflowPaths.draftFilePath(
+      directory,
+      "empty-step-2026-12-06T12-00-00Z" as WorkflowKey
+    );
+    const definition = JSON.stringify({
+      steps: [
+        { prompt: "" },
+        { type: "script", script: "  " },
+        { prompt: "written" },
+      ],
+    });
+    try {
+      await fs.mkdir(path.dirname(draftPath), { recursive: true });
+      await fs.writeFile(draftPath, definition);
+
+      const lenient = await parser.parsePromptFile(draftPath);
+      assert.ok(lenient, "a draft with unfinished steps loads");
+      const emptyWarnings = (lenient.warnings ?? []).filter(
+        (warning) =>
+          warning.code === WORKFLOW_VALIDATION_WARNING_CODES.EMPTY_STEP
+      );
+      assert.deepStrictEqual(
+        emptyWarnings.map((warning) => warning.propertyPointer),
+        ["/steps/0", "/steps/1"]
+      );
+      assert.match(emptyWarnings[0].message, /Step 1 is empty/);
+
+      // The loader's step validation tolerates them in a working file only.
+      assert.strictEqual(
+        parser.validateWorkflowSteps(lenient.steps ?? [], { workingFile: true })
+          .valid,
+        true
+      );
+      for (const options of [{}, { workingFile: false }]) {
+        const refused = parser.validateWorkflowSteps(
+          lenient.steps ?? [],
+          options
+        );
+        assert.strictEqual(refused.valid, false);
+        assert.ok(refused.errors.some((e) => /Empty prompt text/.test(e)));
+        assert.ok(refused.errors.some((e) => /Empty script command/.test(e)));
+      }
+    } finally {
+      await fs.rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  test("an empty script reference stays an error in a working file", async () => {
+    const directory = await fs.mkdtemp(
+      path.join(os.tmpdir(), "ctrlyoke-parser-empty-use-")
+    );
+    const draftPath = WorkflowPaths.draftFilePath(
+      directory,
+      "empty-use-2026-12-06T12-00-00Z" as WorkflowKey
+    );
+    try {
+      await fs.mkdir(path.dirname(draftPath), { recursive: true });
+      await fs.writeFile(
+        draftPath,
+        JSON.stringify({ steps: [{ type: "script", use: "" }] })
+      );
+      // Not an unfinished step but a broken reference.
+      assert.strictEqual(await parser.parsePromptFile(draftPath), null);
+    } finally {
+      await fs.rm(directory, { recursive: true, force: true });
+    }
+  });
+
   test("returns schema errors with instance paths", () => {
     const result = parser.validateWorkflowText(
       "steps:\n  - endCondition:\n      script: check.sh\n",

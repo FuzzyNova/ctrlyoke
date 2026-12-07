@@ -455,6 +455,34 @@ suite("WorkflowStepHandlers — success-path client echo", () => {
     ]);
   });
 
+  test("handleInsertWorkflowStep forwards what inserted the step", async () => {
+    const calls: unknown[][] = [];
+    const orchestrator = makeOrchestrator({
+      insertWorkflowStepAfterIndex: async (...args: unknown[]) => {
+        calls.push(args);
+        return undefined;
+      },
+    });
+    const handlers = new WorkflowStepHandlers(
+      () => orchestrator,
+      {} as DashboardSettingsSync,
+      new RecordingMutationCoordinator()
+    );
+
+    await handlers.handleInsertWorkflowStep(makeCtx(), {
+      afterIndex: 1,
+      step: { prompt: "" },
+      source: "new-step",
+    } as any);
+    await handlers.handleInsertWorkflowStep(makeCtx(), {
+      afterIndex: 1,
+      step: { prompt: "pasted" },
+    } as any);
+
+    assert.strictEqual(calls[0][4], "new-step");
+    assert.strictEqual(calls[1][4], undefined, "a paste carries no source");
+  });
+
   test("handleUpdateFinalStep uses publishViewIdentity, not refreshDefinitionMutationView", async () => {
     const coordinator = new RecordingMutationCoordinator();
     const orchestrator = makeOrchestrator({

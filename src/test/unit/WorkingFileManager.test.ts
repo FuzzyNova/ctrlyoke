@@ -34,6 +34,7 @@ import { resolveInlinePath } from "../../core/InlineProjection";
 import { WorkingFileManager } from "../../core/WorkingFileManager";
 import type { IWorkingFileQueueAccess } from "../../core/WorkingFileManager";
 import { PromptQueue } from "../../core/PromptQueue";
+import { sanitizeClipboardWorkflowStep } from "../../core/WorkflowStepSanitizer";
 import { WorkflowLineageRepository } from "../../core/orchestration/WorkflowLineageRepository";
 import type {
   PromptFile,
@@ -3106,6 +3107,37 @@ suite("WorkingFileManager", () => {
       assert.deepStrictEqual(rewound.workingFile.parallelGroups, [
         { id: "group-1", startIndex: 1, endIndex: 3, failFast: false },
       ]);
+    });
+
+    test("insertStepAtRun accepts the empty steps the Add step menu inserts", async () => {
+      const { workflowKey, runRef, runFilePath } = await makeIdleRun();
+
+      let revision = 1;
+      for (const step of [
+        { prompt: "" },
+        { type: "script", script: "" },
+        { type: "workflow", workflow: { steps: [] } },
+      ] as WorkflowStep[]) {
+        const result = await WorkingFileManager.insertStepAtRun(
+          workspace,
+          workflowKey,
+          runRef,
+          0,
+          sanitizeClipboardWorkflowStep(step),
+          revision
+        );
+        revision = result.definitionRevision;
+      }
+
+      const after = JSON.parse(
+        await fs.readFile(runFilePath, "utf8")
+      ) as WorkingFile;
+      assert.strictEqual(after.steps!.length, 5);
+      assert.deepStrictEqual(
+        after.steps!.slice(1, 4).map((step) => (step as any).type ?? "prompt"),
+        ["workflow", "script", "prompt"]
+      );
+      assert.strictEqual((after.steps![3] as PromptStep).prompt, "");
     });
 
     test("insertStepAtRun splices the step and shifts currentIndex, bumping the definition revision only", async () => {

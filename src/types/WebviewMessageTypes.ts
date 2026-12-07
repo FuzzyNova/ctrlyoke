@@ -195,6 +195,7 @@ import type {
   McpLocalSource,
   STEER_ORIGIN_KINDS,
   WorkflowActionFailureReason,
+  InsertStepSource,
 } from "./DashboardConstants";
 import type {
   HistoryClearPreview,
@@ -3693,6 +3694,8 @@ export interface InsertWorkflowStepMessage {
   type: typeof MESSAGE_TYPES.INSERT_WORKFLOW_STEP;
   afterIndex: number;
   step: WorkflowStep;
+  /** What inserted the step; absent means a clipboard paste. */
+  source?: InsertStepSource;
   mutation?: WorkflowDefinitionMutation;
 }
 

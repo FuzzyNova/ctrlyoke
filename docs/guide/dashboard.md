@@ -149,6 +149,29 @@ When the prompt editor holds a new step, its footer has two buttons:
 
 With no workflow loaded, both buttons create a new workflow.
 
+### The Add step menu {#add-step-menu}
+
+**Add** in the steps panel header adds a step without writing it in the editor
+first, and without running anything. Its menu has three rows:
+
+- **New prompt step**
+- **New script step**
+- **New sub-workflow step**, which holds an inline workflow with no steps yet
+
+Each row inserts an empty step at the end of the queue and opens it in the
+editor, ready to write, with **Save** as its action. On a phone the steps panel
+closes so the editor is in view. The same rows are in the context menus:
+right-click (or long-press) blank space in the steps panel for **Add step**, or
+a step for **Insert step after**, which adds the new step after it. Inside an
+[inline workflow](/workflows/sub-workflow-steps#editing-an-inline-workflow) the
+step goes into the inline workflow. The menu is disabled for the same reasons
+as **Paste Step**: an externally managed workflow, a read-only workflow or one
+that is cancelling.
+
+An empty step is an unfinished step. It loads and shows a warning, and the
+workflow can't be started while it is enabled and empty. It stays in the queue
+until you write it, disable it or delete it.
+
 ### The Run menu
 
 The arrow beside **Run** opens more ways to send the prompt:
@@ -210,6 +233,7 @@ Right-click a step (or long-press it on a touch screen) for:
 | **Hide output**, **Show only this step's output**                                  | Filters the output pane.                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | **Dry Run Step**                                                                   | Previews just this step.                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | **Paste Step**                                                                     | Inserts a copied step after this one.                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| **Insert step after**                                                              | Opens the [Add step menu](#add-step-menu)'s rows, adding the new step after this one.                                                                                                                                                                                                                                                                                                                                                                  |
 | **Set Start Position**                                                             | Rewinds to a completed step, or skips ahead to a pending one. See [Continuing from an earlier step](#continuing).                                                                                                                                                                                                                                                                                                                                      |
 | **Move to Editor**                                                                 | Loads a pending step into the prompt editor as a new prompt, with its name and properties, and removes it from the queue. Unsent prompt text it replaces is kept in [Recent Prompts](/guide/prompt-editor#recent-prompts). The action is disabled while a non-empty script draft would be replaced; save or clear that draft first.                                                                                                                    |
 | **Send as Steer**                                                                  | Sends the pending step's current text as a [steer message](#the-run-menu) to another live session, including unsaved edits, then removes it from the queue. If delivery fails, it restores the step in the editor. A replaced prompt draft, or the steered prompt when a non-empty script draft is kept in the editor, is available in [Recent Prompts](/guide/prompt-editor#recent-prompts). With several live sessions, it opens a list to pick one. |

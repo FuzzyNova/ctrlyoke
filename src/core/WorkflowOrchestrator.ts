@@ -161,6 +161,9 @@ import {
   WORKFLOW_VIEW_ADDRESS_KIND,
   SESSION_KINDS,
   TERMINAL_SESSION_STATUS,
+  INSERT_STEP_SOURCES,
+  INSERT_STEP_SOURCE_LABELS,
+  type InsertStepSource,
 } from "../types/DashboardConstants";
 import {
   buildSubWorkflowReferenceStep,
@@ -7457,13 +7460,15 @@ export class WorkflowOrchestrator
     mutation: WorkflowDefinitionMutation | undefined,
     afterIndex: number,
     step: WorkflowStep,
-    clientId: string = this.PANEL_CLIENT_ID
+    clientId: string = this.PANEL_CLIENT_ID,
+    source: InsertStepSource = INSERT_STEP_SOURCES.PASTE
   ): Promise<string | undefined> {
     return this.dispatchDefinitionMutation(mutation, clientId, {
       draft: async (instance) => {
         const warning = await instance.insertWorkflowStepAfterIndex(
           afterIndex,
-          step
+          step,
+          source
         );
         await this.recordDefinitionWrite(undefined, clientId);
         return warning;
@@ -7477,7 +7482,8 @@ export class WorkflowOrchestrator
           async (instance) => {
             warning = await instance.insertWorkflowStepAfterIndex(
               afterIndex,
-              step
+              step,
+              source
             );
           },
           (workspaceRoot) =>
@@ -7500,7 +7506,7 @@ export class WorkflowOrchestrator
         queue.insertStepAfterIndex(
           afterIndex,
           sanitizeClipboardWorkflowStep(step),
-          "Clipboard paste"
+          INSERT_STEP_SOURCE_LABELS[source]
         ),
     });
   }

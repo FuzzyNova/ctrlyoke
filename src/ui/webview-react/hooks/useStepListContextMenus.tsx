@@ -26,12 +26,21 @@ import {
   useIsViewingRunModeFrame,
 } from "./useIsViewingInlineProjection";
 import { useIsViewingDeletedWorkflow } from "./useIsViewingDeletedWorkflow";
+import { useAddStep } from "./useAddStep";
+import { getStepInsertAvailability } from "@utils/stepInsertAvailability";
 import {
   usePasteToEndContextMenu,
   useStepContextMenu,
 } from "./useStepContextMenu";
 
-export function useStepListContextMenus() {
+interface UseStepListContextMenusOptions {
+  /** Closes the full-screen steps overlay (mobile) before a step is added. */
+  onRequestClose?: () => void;
+}
+
+export function useStepListContextMenus({
+  onRequestClose,
+}: UseStepListContextMenusOptions = {}) {
   const {
     steps,
     parallelGroups,
@@ -114,6 +123,7 @@ export function useStepListContextMenus() {
     [currentStep, parallelGroups]
   );
 
+  const addStep = useAddStep(onRequestClose);
   const stepContextMenu = useStepContextMenu({
     isExternallyManaged: menusReadOnly,
     externalReadOnlyLabel: menusReadOnlyLabel,
@@ -127,6 +137,7 @@ export function useStepListContextMenus() {
     pendingRewind: pendingRewind ?? undefined,
     parallelGroups,
     pendingGroups,
+    onAddStep: addStep,
   });
 
   const pasteToEndContextMenu = usePasteToEndContextMenu({
@@ -135,6 +146,13 @@ export function useStepListContextMenus() {
     canPasteStep,
     executionState,
     totalSteps: steps.length,
+    onAddStep: addStep,
+  });
+  const addStepAvailability = getStepInsertAvailability({
+    isExternallyManaged: menusReadOnly,
+    externalReadOnlyLabel: menusReadOnlyLabel,
+    canPasteStep,
+    executionState,
   });
 
   const handleFinalStepSelect = useCallback(() => {
@@ -192,6 +210,7 @@ export function useStepListContextMenus() {
     isPaused,
     canChangeStartPosition,
     canPasteStep,
+    addStepAvailability,
     pendingGroups,
     stepContextMenu,
     pasteToEndContextMenu,

@@ -2091,3 +2091,90 @@ describe("WorkflowStepsPanel group drag settling", () => {
     ]);
   });
 });
+
+describe("WorkflowStepsPanel Add step menu", () => {
+  const postMessage = vi.fn();
+
+  beforeEach(() => {
+    resetStores();
+    postMessage.mockReset();
+    useWorkflowStore.getState().loadWorkflow({
+      fileName: "test.prompt.md",
+      steps: [{ prompt: "One" }, { prompt: "Two" }],
+    });
+    Object.defineProperty(window, "vscodeApi", {
+      configurable: true,
+      value: { postMessage, getState: vi.fn(() => null), setState: vi.fn() },
+    });
+  });
+
+  afterEach(() => cleanup());
+
+  it("opens from the header without collapsing the panel and adds at the end", () => {
+    render(<WorkflowStepsPanel />);
+    fireEvent.click(screen.getByRole("button", { name: "Add step" }));
+
+    expect(useUiStore.getState().stepsCollapsed).toBe(false);
+    fireEvent.click(screen.getByRole("menuitem", { name: "New prompt step" }));
+    expect(postMessage).toHaveBeenCalledWith({
+      type: MESSAGE_TYPES.INSERT_WORKFLOW_STEP,
+      afterIndex: 1,
+      step: { prompt: "" },
+      source: "new-step",
+    });
+    expect(useUiStore.getState().stepsCollapsed).toBe(false);
+  });
+
+  it("does not collapse the panel when Enter is pressed on the button", () => {
+    render(<WorkflowStepsPanel />);
+    fireEvent.keyDown(screen.getByRole("button", { name: "Add step" }), {
+      key: "Enter",
+    });
+    expect(useUiStore.getState().stepsCollapsed).toBe(false);
+  });
+
+  it("adds at index -1 to an empty queue", () => {
+    resetStores();
+    render(<WorkflowStepsPanel />);
+    fireEvent.click(screen.getByRole("button", { name: "Add step" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "New script step" }));
+    expect(postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        afterIndex: -1,
+        step: { type: "script", script: "" },
+      })
+    );
+  });
+
+  it("disables the header button while the workflow is cancelling", () => {
+    useWorkflowStore.setState({ executionState: EXECUTION_STATES.CANCELLING });
+    render(<WorkflowStepsPanel />);
+    expect(screen.getByRole("button", { name: "Add step" })).toBeDisabled();
+  });
+
+  it("closes the mobile overlay when a step is added", () => {
+    const onRequestClose = vi.fn();
+    render(<WorkflowStepsPanel onRequestClose={onRequestClose} />);
+    fireEvent.click(screen.getByRole("button", { name: "Add step" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "New prompt step" }));
+    expect(onRequestClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers Add step beside Paste Step in the blank-area menu, adding at the end", () => {
+    render(<WorkflowStepsPanel />);
+    fireEvent.contextMenu(screen.getByRole("listbox"));
+    expect(
+      screen.getByRole("menuitem", { name: "Paste Step" })
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Add step" }));
+    fireEvent.click(
+      screen.getByRole("menuitem", { name: "New sub-workflow step" })
+    );
+    expect(postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        afterIndex: 1,
+        step: { type: "workflow", workflow: { steps: [] } },
+      })
+    );
+  });
+});

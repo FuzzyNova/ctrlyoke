@@ -1133,12 +1133,17 @@ export class PromptFileParser {
               : undefined
           )
         : [];
+    const emptyStepWarnings =
+      workingFile && isObject(parsed) && Array.isArray(parsed.steps)
+        ? PromptFileParser.emptyStepWarnings(parsed.steps)
+        : [];
     return {
       parsed,
       issues: [...uniqueIssues.values()],
       warnings: [
         ...validation.warnings,
         ...emptyInlineWarnings,
+        ...emptyStepWarnings,
         ...conditionWarnings,
       ],
     };
@@ -2391,6 +2396,16 @@ export class PromptFileParser {
     const checkInline = options?.inlineDefinitions !== false;
     const rejectStep = (stepIndex: number, message: string) =>
       errors.push({ stepIndex, message });
+    // An empty prompt or script is an unfinished step. A working file (draft
+    // or run) loads it with a warning, as it does an empty inline workflow; an
+    // authored file and a launch parse still refuse it.
+    const rejectEmptyStep = (stepIndex: number, message: string) => {
+      if (!options?.workingFile) {
+        rejectStep(stepIndex, message);
+        return;
+      }
+      warnings.push(PromptFileParser.emptyStepWarning(stepIndex));
+    };
 
     if (
       !options?.allowEmptyInline &&
@@ -2476,7 +2491,7 @@ export class PromptFileParser {
       if (isScriptStep(item)) {
         const scriptText = isScriptStepReference(item) ? item.use : item.script;
         if (!scriptText || scriptText.trim().length === 0) {
-          rejectStep(index, `Step ${index + 1}: Empty script command`);
+          rejectEmptyStep(index, `Step ${index + 1}: Empty script command`);
         }
         return;
       }
@@ -2484,7 +2499,7 @@ export class PromptFileParser {
       if (!isPromptStep(item)) return;
 
       if (!item.prompt || item.prompt.trim().length === 0) {
-        rejectStep(index, `Prompt ${index + 1}: Empty prompt text`);
+        rejectEmptyStep(index, `Prompt ${index + 1}: Empty prompt text`);
       }
 
       if (item.endCondition && !("use" in item.endCondition)) {
@@ -2536,6 +2551,45 @@ export class PromptFileParser {
    * working file may hold one (a draft the author has only named so far); the
    * parent cannot launch until a step is added.
    */
+  private static emptyStepWarning(
+    stepIndex: number
+  ): WorkflowValidationWarning {
+    return {
+      code: WORKFLOW_VALIDATION_WARNING_CODES.EMPTY_STEP,
+      message: `Step ${stepIndex + 1} is empty, so this workflow can't run until it is written or disabled`,
+      propertyPointer: `/steps/${stepIndex}`,
+    };
+  }
+
+  /**
+   * One warning per queued prompt or script step with no text yet, for a
+   * working file's load. `items` is the authored list, so a `parallel:` item
+   * contributes its members at their flat indices. An empty script
+   * *reference* is a broken reference, not an unfinished step, and is left to
+   * the error path.
+   */
+  private static emptyStepWarnings(
+    items: readonly unknown[]
+  ): WorkflowValidationWarning[] {
+    const flat = items.flatMap((entry) =>
+      isObject(entry) && Array.isArray(entry.parallel)
+        ? entry.parallel
+        : [entry]
+    );
+    const blank = (value: unknown) =>
+      typeof value !== "string" || value.trim().length === 0;
+    return flat.flatMap((step, index) => {
+      if (!isObject(step)) return [];
+      const isScript = step.type === STEP_TYPES.SCRIPT;
+      const isPrompt =
+        step.type === undefined || step.type === STEP_TYPES.PROMPT;
+      const empty = isScript
+        ? !hasOwn(step, "use") && blank(step.script)
+        : isPrompt && blank(step.prompt);
+      return empty ? [PromptFileParser.emptyStepWarning(index)] : [];
+    });
+  }
+
   private static emptyInlineWorkflowWarnings(
     items: readonly WorkflowStep[],
     finalStep: WorkflowStep | null | undefined

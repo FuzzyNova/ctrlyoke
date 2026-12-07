@@ -113,7 +113,10 @@ export const SubWorkflowFormBar: React.FC<SubWorkflowStepFieldsProps> = ({
   const inline = useEditorStore((s) => s.subWorkflowInline);
   const setSubWorkflowForm = useEditorStore((s) => s.setSubWorkflowForm);
   return (
-    <div className="flex flex-wrap items-center gap-2 border-b border-panel-border bg-editor-bg px-3 py-1.5 cy-no-select">
+    <div
+      data-add-step-focus
+      className="flex flex-wrap items-center gap-2 border-b border-panel-border bg-editor-bg px-3 py-1.5 cy-no-select"
+    >
       <ModeSwitch
         ariaLabel={SUB_WORKFLOW_EDITOR_LABELS.form}
         options={FORM_OPTIONS}

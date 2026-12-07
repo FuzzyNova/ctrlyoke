@@ -174,6 +174,9 @@ import {
   type TerminalEndReason,
   type WorkflowTelemetryOutcome,
   type ApprovalDecision,
+  INSERT_STEP_SOURCES,
+  INSERT_STEP_SOURCE_LABELS,
+  type InsertStepSource,
 } from "../types/DashboardConstants";
 import type { IDashboardSink } from "../types/IDashboardSink";
 import { WorkflowTaggedSink } from "./WorkflowTaggedSink";
@@ -5062,7 +5065,8 @@ export class WorkflowInstance
   /** @returns A warning naming steps whose references the insert shifted. */
   async insertWorkflowStepAfterIndex(
     afterIndex: number,
-    step: unknown
+    step: unknown,
+    source: InsertStepSource = INSERT_STEP_SOURCES.PASTE
   ): Promise<string | undefined> {
     const sanitizedStep = sanitizeClipboardWorkflowStep(step);
 
@@ -5074,7 +5078,7 @@ export class WorkflowInstance
     const warning = await this.promptQueue.insertStepAfterIndex(
       afterIndex,
       sanitizedStep,
-      "Clipboard paste"
+      INSERT_STEP_SOURCE_LABELS[source]
     );
     this.syncCurrentPromptFileFromQueue();
 

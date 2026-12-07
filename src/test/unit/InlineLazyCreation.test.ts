@@ -26,6 +26,7 @@ import {
   INLINE_PROJECTION_COMMIT_FAILURE_REASONS,
   INLINE_TEST_RUN_REFUSAL_REASONS,
   INLINE_TEST_RUN_RESULT_STATUSES,
+  INSERT_STEP_SOURCES,
   MESSAGE_TYPES,
   RUN_DEFINITION_INTEGRITY,
   STEP_KEY_FORMAT,
@@ -591,6 +592,29 @@ suite("Inline projection lazy creation", () => {
         (orchestrator.getViewAddress(PANEL) as InlineAddress).base.workflowKey,
         workflowKey
       );
+    });
+
+    test("an empty step from the Add step menu is written into a lazily created inline wrapper", async () => {
+      viewAs(orchestrator, [[PANEL, null]]);
+      const instance = (orchestrator as any).getInstanceForClient(PANEL);
+      await orchestrator.openPendingInlineProjection(
+        PANEL,
+        null,
+        pendingAt(-1)
+      );
+
+      await orchestrator.insertWorkflowStepAfterIndex(
+        undefined,
+        -1,
+        { type: "script", script: "" } as WorkflowStep,
+        PANEL,
+        INSERT_STEP_SOURCES.NEW_STEP
+      );
+
+      const draft = await readJson(instance.getQueueState().workingFilePath!);
+      assert.deepStrictEqual(authoredBody(draft.steps![0] as SubWorkflowStep), {
+        steps: [{ type: "script", script: "" }],
+      });
     });
 
     test("an edit at the third level creates both nested wrappers in one write", async () => {
