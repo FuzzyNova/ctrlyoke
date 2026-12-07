@@ -1537,7 +1537,15 @@ export type SingleStepInlineDefinition = (
   Omit<PromptStep, "_runtime"> | Omit<ScriptStep, "_runtime">
 ) & {
   worktree?: WorktreeConfig;
-} & Pick<PromptFile, "vars" | "maxSteps" | "usageGuard">;
+} & Pick<
+    PromptFile,
+    | "vars"
+    | "maxSteps"
+    | "usageGuard"
+    | "conditions"
+    | "worktreePresets"
+    | "stepPresets"
+  >;
 
 /**
  * A workflow step authored as the inline definition itself
@@ -1546,7 +1554,15 @@ export type SingleStepInlineDefinition = (
  */
 export type WorkflowStepInlineDefinition = Omit<SubWorkflowStep, "_runtime"> & {
   worktree?: WorktreeConfig;
-} & Pick<PromptFile, "vars" | "maxSteps" | "usageGuard">;
+} & Pick<
+    PromptFile,
+    | "vars"
+    | "maxSteps"
+    | "usageGuard"
+    | "conditions"
+    | "worktreePresets"
+    | "stepPresets"
+  >;
 
 /** An authored workflow, retaining parallel containers rather than runtime topology. */
 export type MultiStepInlineDefinition = Omit<
@@ -1662,6 +1678,7 @@ function describeInvalidInlineDefinitionAt(
     type?: unknown;
     prompt?: unknown;
     script?: unknown;
+    use?: unknown;
   };
   if ("steps" in candidate || "finalStep" in candidate) {
     return (!("steps" in candidate) || Array.isArray(candidate.steps)) &&
@@ -1687,7 +1704,7 @@ function describeInvalidInlineDefinitionAt(
         );
   }
   if (candidate.type === STEP_TYPES.SCRIPT) {
-    return hasNonEmptyText(candidate.script)
+    return hasNonEmptyText(candidate.script) || hasNonEmptyText(candidate.use)
       ? undefined
       : "Inline workflow definition's script step needs a non-empty script";
   }

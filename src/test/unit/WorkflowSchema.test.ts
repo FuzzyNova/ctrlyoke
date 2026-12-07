@@ -243,21 +243,6 @@ suite("Workflow template schema", () => {
       "root script step file"
     );
     assert.strictEqual(
-      validate({
-        conditions: {
-          typecheck: { usedAs: "any", script: "true", onFail: "stopWorkflow" },
-        },
-        steps: [
-          {
-            type: "workflow",
-            workflow: { type: "script", use: "typecheck" },
-          },
-        ],
-      }),
-      false,
-      "single-step inline definition"
-    );
-    assert.strictEqual(
       validate({ type: "script", script: "true", use: "typecheck" }),
       false
     );
@@ -440,13 +425,31 @@ suite("Workflow template schema", () => {
     }
   });
 
+  test("inline shorthand arms accept preset maps while file roots reject them", () => {
+    const maps = { conditions: {}, worktreePresets: {}, stepPresets: {} };
+    for (const step of [
+      { prompt: "x" },
+      { type: "script", use: "check" },
+      { type: "workflow", workflow: "child.yaml" },
+    ]) {
+      assert.strictEqual(
+        validate({
+          steps: [{ type: "workflow", workflow: { ...step, ...maps } }],
+        }),
+        true
+      );
+      if ("type" in step) {
+        assert.strictEqual(validate({ ...step, ...maps }), false);
+      }
+    }
+  });
+
   test("rejects incompatible and unknown inline definition shapes", () => {
     for (const workflow of [
       { prompt: "x", steps: [{ prompt: "nested" }] },
       { prompt: "x", finalStep: { prompt: "nested" } },
       { prompt: "x", parallel: [] },
       { prompt: "x", trustedExternalRoots: [] },
-      { prompt: "x", conditions: {} },
       { prompt: "x", _runtime: { sessionId: "parent-session" } },
       { prompt: "x", additionalWorkflowKey: true },
     ]) {

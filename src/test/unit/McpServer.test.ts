@@ -2145,6 +2145,32 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     ]);
   });
 
+  test("append_step does not warn when all condition presets are hidden", async () => {
+    const server = await setup();
+    const run = await createRun(
+      "all-hidden-conditions",
+      "2026-01-01T00-00-00-000Z",
+      {
+        executionState: EXECUTION_STATES.RUNNING,
+      }
+    );
+    const workingFile = JSON.parse(
+      await fs.readFile(run.runFilePath, "utf8")
+    ) as WorkingFile;
+    workingFile.conditions = {
+      secret: { usedAs: "endCondition", script: "true", mcp: false },
+    };
+    await writeJoinedRunFileFixture(run.runFilePath, workingFile);
+    process.env.CTRLYOKE_WORKING_FILE = run.runFilePath;
+    const result = responseJson(
+      await server.invokeTool(MCP_APPEND_STEP_TOOL_NAME, {
+        position: "end",
+        steps: [{ prompt: "ungated" }],
+      })
+    );
+    assert.strictEqual(result.warning, undefined);
+  });
+
   test("append_step warns when sequential steps skip a declared preset", async () => {
     const server = await setup();
     const run = await createRun("ungated-presets", "2026-01-01T00-00-00-000Z", {
@@ -2490,6 +2516,29 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
         /unknown param 'extra'/
       );
       assert.strictEqual(await fs.readFile(run.runFilePath, "utf8"), before);
+    });
+
+    test("refuses a library-only step preset and lists workflow presets", async () => {
+      const original = ConfigurationUtils.getStepPresetLibrary;
+      ConfigurationUtils.getStepPresetLibrary = () => ({
+        user: { libraryOnly: { step: { prompt: "library" } } },
+        workspace: {},
+      });
+      try {
+        const server = await setup();
+        await createPresetRun("library-only", {
+          stepPresets: { available: { step: { prompt: "workflow" } } },
+        });
+        await assert.rejects(
+          server.invokeTool(MCP_APPEND_STEP_TOOL_NAME, {
+            position: "end",
+            steps: [{ preset: "libraryOnly" }],
+          }),
+          /unknown step preset 'libraryOnly'.*Available step presets: available \(no params\)/
+        );
+      } finally {
+        ConfigurationUtils.getStepPresetLibrary = original;
+      }
     });
 
     test("hides mcp: false presets and built-ins, and says why for a built-in", async () => {
@@ -4842,6 +4891,13 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       /unknown condition preset 'hidden'.*Available presets: committed/
     );
     await assert.rejects(
+      server.invokeTool(MCP_EDIT_STEP_TOOL_NAME, {
+        index: 0,
+        updates: { endCondition: { use: "hidden" } },
+      }),
+      /unknown condition preset 'hidden'.*Available presets: committed/
+    );
+    await assert.rejects(
       server.invokeTool(MCP_APPEND_STEP_TOOL_NAME, {
         position: "end",
         steps: [{ prompt: "unknown", endCondition: { use: "missing" } }],
@@ -5063,6 +5119,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     ) as WorkingFile;
     workingFile.worktreePresets = {
       lane: { mode: "managed", merge: true, setup: "npm ci\necho ready" },
+      hidden: { mode: "managed", mcp: false },
       scratch: { mode: "managed", keep: true },
     };
     await writeJoinedRunFileFixture(run.runFilePath, workingFile);
@@ -5196,6 +5253,31 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
         preset
       );
     }
+  });
+
+  test("hidden worktree presets cannot be used by lanes", async () => {
+    const server = await setup();
+    await createLaneRun("hidden-worktrees", {
+      secret: { mode: "managed", mcp: false },
+      lane: { mode: "managed" },
+    });
+    await assert.rejects(
+      server.invokeTool(MCP_APPEND_STEP_TOOL_NAME, {
+        position: "end",
+        steps: [{ prompt: "lane", worktree: { use: "secret" } }],
+      }),
+      /unknown worktree preset 'secret'.*Available presets: lane/
+    );
+    await createLaneRun("all-hidden-worktrees", {
+      secret: { mode: "managed", mcp: false },
+    });
+    await assert.rejects(
+      server.invokeTool(MCP_APPEND_STEP_TOOL_NAME, {
+        position: "end",
+        steps: [{ prompt: "lane", worktree: { use: "secret" } }],
+      }),
+      (error: Error) => error.message.includes(MCP_NO_WORKTREE_PRESETS_MESSAGE)
+    );
   });
 
   test("append_step rejects unknown, missing and prototype worktree presets without changing the run file", async () => {

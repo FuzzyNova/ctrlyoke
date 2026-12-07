@@ -125,7 +125,9 @@ suite("McpWorktreePresetResolver", () => {
       /Available script presets: none/
     );
     assert.ok(
-      !formatUngatedAppendedStepsWarning(file, [], [1])?.includes('"use": "committed"')
+      !formatUngatedAppendedStepsWarning(file, [], [1])?.includes(
+        '"use": "committed"'
+      )
     );
   });
 
@@ -262,6 +264,8 @@ suite("McpWorktreePresetResolver", () => {
       { prompt: "x", worktree: managed, maxSteps: 2 },
       { prompt: "x", worktree: managed, conditions: {} },
       { prompt: "x", worktree: managed, worktreePresets: {} },
+      { prompt: "x", worktree: managed, stepPresets: {} },
+      { prompt: "x", worktree: managed, usageGuard: {} },
       { prompt: "x", worktree: false },
       { prompt: "x" },
     ];

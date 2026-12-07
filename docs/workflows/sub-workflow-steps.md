@@ -133,8 +133,7 @@ steps:
 
 An inline definition can also be a single prompt, script or workflow step, as in
 the first example; that shorthand takes the workflow-only keys `worktree`, `vars`
-and `maxSteps`, and needs `steps` when it also declares `conditions` or
-`worktreePresets`. Two things stay with the enclosing file: `trustedExternalRoots`
+`maxSteps`, `usageGuard`, `conditions`, `worktreePresets` and `stepPresets`. Two things stay with the enclosing file: `trustedExternalRoots`
 (an inline definition always uses the parent's effective set) and file metadata
 (`$schema`, `schemaVersion`, `_templateMeta`) and run bookkeeping, which are
 rejected. The child is materialized at launch and its run file is self-contained.

@@ -63,6 +63,39 @@ suite("PromptFileParser Tests", () => {
     assert.deepStrictEqual(saved.steps, authored.steps);
   });
 
+  test("loads and saves preset maps on every inline shorthand", async () => {
+    const maps = {
+      conditions: {
+        check: { usedAs: "any", script: "true", onFail: "stopWorkflow" },
+      },
+      worktreePresets: { lane: { mode: "managed" } },
+      stepPresets: { task: { step: { prompt: "task" } } },
+    };
+    for (const step of [
+      { prompt: "go", endCondition: { use: "check" } },
+      { type: "script", use: "check" },
+      {
+        type: "workflow",
+        workflow: "child.ctrlyoke.yaml",
+        preCondition: { use: "check" },
+      },
+    ]) {
+      for (const [key, value] of Object.entries(maps)) {
+        const inline = { ...step, [key]: value };
+        const document = { steps: [{ type: "workflow", workflow: inline }] };
+        const parsed = await parser.validateAndNormalize(
+          document,
+          "workflow.ctrlyoke.json"
+        );
+        assert.deepStrictEqual(
+          buildAuthoredWorkflow(parsed).steps,
+          document.steps,
+          `${step.type ?? "prompt"}: ${key}`
+        );
+      }
+    }
+  });
+
   test("loads each released file root and a template root beside an inline lane", async () => {
     const lane = { type: "workflow", workflow: { prompt: "lane" } };
     const roots: Array<[string, Record<string, unknown>]> = [

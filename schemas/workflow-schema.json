@@ -3298,6 +3298,15 @@
                 },
                 "usageGuard": {
                   "$ref": "#/$defs/workflowOnlyProperties/properties/usageGuard"
+                },
+                "conditions": {
+                  "$ref": "#/$defs/workflowOnlyProperties/properties/conditions"
+                },
+                "worktreePresets": {
+                  "$ref": "#/$defs/workflowOnlyProperties/properties/worktreePresets"
+                },
+                "stepPresets": {
+                  "$ref": "#/$defs/workflowOnlyProperties/properties/stepPresets"
                 }
               }
             }
@@ -3307,7 +3316,7 @@
         {
           "allOf": [
             {
-              "$ref": "#/$defs/authoredScriptStep"
+              "$ref": "#/$defs/scriptStep"
             },
             {
               "properties": {
@@ -3322,6 +3331,15 @@
                 },
                 "usageGuard": {
                   "$ref": "#/$defs/workflowOnlyProperties/properties/usageGuard"
+                },
+                "conditions": {
+                  "$ref": "#/$defs/workflowOnlyProperties/properties/conditions"
+                },
+                "worktreePresets": {
+                  "$ref": "#/$defs/workflowOnlyProperties/properties/worktreePresets"
+                },
+                "stepPresets": {
+                  "$ref": "#/$defs/workflowOnlyProperties/properties/stepPresets"
                 }
               }
             }
@@ -3346,6 +3364,15 @@
                 },
                 "usageGuard": {
                   "$ref": "#/$defs/workflowOnlyProperties/properties/usageGuard"
+                },
+                "conditions": {
+                  "$ref": "#/$defs/workflowOnlyProperties/properties/conditions"
+                },
+                "worktreePresets": {
+                  "$ref": "#/$defs/workflowOnlyProperties/properties/worktreePresets"
+                },
+                "stepPresets": {
+                  "$ref": "#/$defs/workflowOnlyProperties/properties/stepPresets"
                 }
               }
             }
