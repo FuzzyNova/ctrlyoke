@@ -135,6 +135,7 @@ export class CodexAppServerHeadlessControlChannel implements IHeadlessControlCha
         throw new Error("Codex app-server did not return a thread ID");
       }
       this.threadId = thread.id;
+      this.options.context?.onSessionId?.(thread.id);
     } catch (error) {
       const message = getErrorMessage(error);
       if (

@@ -96,7 +96,104 @@ class TrackingSubagentSourceFollower extends SubagentSourceFollower {
   }
 }
 
+/**
+ * A parser whose prompt-text fallback (no session ID) never matches and only
+ * ends when its signal aborts, like a real fallback that cannot find the
+ * prompt; with a session ID it finds the log at once.
+ */
+function createStalledFallbackParser() {
+  const calls: Array<{ sessionId?: string; signal?: AbortSignal }> = [];
+  const parser = {
+    discoverSessionLog: (
+      _prompt: string,
+      _start: Date,
+      sessionId?: string,
+      signal?: AbortSignal
+    ) => {
+      calls.push({ sessionId, signal });
+      if (sessionId) {
+        return Promise.resolve("session.log");
+      }
+      return new Promise<string | null>((resolve) => {
+        signal?.addEventListener("abort", () => resolve(null), { once: true });
+      });
+    },
+    readNewLines: async () => [],
+    extractTimestamp: () => null,
+    extractSessionId: () => null,
+    extractStructuredEventsFromEvent: () => [],
+  } as unknown as ILogParser;
+  return { parser, calls };
+}
+
+async function waitUntil(predicate: () => boolean): Promise<void> {
+  const deadline = Date.now() + 2000;
+  while (!predicate()) {
+    if (Date.now() > deadline) {
+      throw new Error("Timed out waiting for condition");
+    }
+    await waitFor(1);
+  }
+}
+
 suite("HeadlessLogTail", () => {
+  test("a stdout session ID cuts short a discovery already running without one", async () => {
+    // Regression: the ID was parsed inside the tick queue, behind a prompt-text
+    // discovery that retried for ~85 s per queued tick, so a headless Codex
+    // run streamed nothing for minutes.
+    const provider = new CodexHarnessAdapter();
+    const fake = createStalledFallbackParser();
+    const tail = new HeadlessLogTail({
+      parser: fake.parser,
+      promptText: "prompt",
+      startTime: new Date(),
+      extractSessionIdFromStdout: (chunk) =>
+        provider.extractSessionIdFromStdout(chunk),
+      onStreamingEvents: () => {},
+      idlePollIntervalMs: 60_000,
+      drainDeadlineMs: 0,
+      drainPollIntervalMs: 1,
+    });
+
+    await tail.start();
+    tail.onStdoutChunk('{"id":0,"result":{}}\n');
+    await waitUntil(() => fake.calls.length === 1);
+    assert.strictEqual(fake.calls[0].sessionId, undefined);
+
+    tail.onStdoutChunk('{"id":2,"result":{"thread":{"id":"thread-early"}}}\n');
+    assert.strictEqual(fake.calls[0].signal?.aborted, true);
+    await waitUntil(() => tail.getResult().logPath !== undefined);
+
+    assert.strictEqual(fake.calls[1].sessionId, "thread-early");
+    assert.strictEqual(tail.getResult().logPath, "session.log");
+    await tail.finish();
+  });
+
+  test("a control-channel session ID cuts short a discovery already running without one", async () => {
+    const fake = createStalledFallbackParser();
+    const tail = new HeadlessLogTail({
+      parser: fake.parser,
+      promptText: "prompt",
+      startTime: new Date(),
+      onStreamingEvents: () => {},
+      idlePollIntervalMs: 60_000,
+      drainDeadlineMs: 0,
+      drainPollIntervalMs: 1,
+    });
+
+    await tail.start();
+    tail.onStdoutChunk("startup noise\n");
+    await waitUntil(() => fake.calls.length === 1);
+
+    tail.setResolvedSessionId("thread-from-channel");
+    assert.strictEqual(fake.calls[0].signal?.aborted, true);
+    // No further stdout: the resolution itself queues the next read.
+    await waitUntil(() => tail.getResult().logPath !== undefined);
+
+    assert.strictEqual(fake.calls[1].sessionId, "thread-from-channel");
+    await tail.finish();
+  });
+
   test("Qwen headless stdout result usage overrides log accumulation", async () => {
     const fixtureRoot = path.resolve(
       __dirname,

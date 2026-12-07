@@ -62,6 +62,14 @@ import {
   type SessionProbeResult,
 } from "../../../types/DashboardConstants";
 
+/**
+ * How many leading rollout events prompt-text discovery searches for the
+ * dispatched prompt. Codex writes its session metadata, developer
+ * instructions, skills, multi-agent role and AGENTS.md before the prompt
+ * (event 11 as of Codex 0.172), so a small window never reaches it.
+ */
+const CODEX_PROMPT_MATCH_EVENT_WINDOW = 60;
+
 // ============================================================================
 // Codex Log Event Payload Types
 // ============================================================================
@@ -1182,10 +1190,9 @@ export class CodexLogParser extends BaseLogParser {
           // Check each candidate
           for (const candidatePath of candidates) {
             try {
-              // Read first 10 events
               const events = await this.readFirstNJsonlEvents(
                 candidatePath,
-                10
+                CODEX_PROMPT_MATCH_EVENT_WINDOW
               );
 
               // Look for user message in turn_context or response_item events

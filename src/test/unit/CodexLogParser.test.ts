@@ -6,7 +6,9 @@ import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
 import { CodexLogParser } from "../../core/harness/codex/CodexLogParser";
 import {
   CODEX_COLLABORATION_NAMESPACES,
+  CODEX_CONTENT_BLOCK_TYPES,
   CODEX_EVENT_TYPES,
+  CODEX_MESSAGE_ROLES,
   CODEX_PAYLOAD_TYPES,
   CODEX_ROLLOUT_FILE_PREFIX,
   CODEX_ROLLOUT_FILE_SUFFIX,
@@ -33,6 +35,65 @@ function writeRollout(
 }
 
 suite("CodexLogParser", () => {
+  test("prompt-text discovery finds a prompt written after Codex's startup messages", async () => {
+    // Codex 0.172 writes session metadata, developer instructions, skills,
+    // multi-agent role and AGENTS.md before the prompt (event 11). A 10-event
+    // window never reached it, so discovery always retried out its budget.
+    const home = makeTempDir("codex-prompt-discovery-");
+    const previousCodexHome = process.env[HARNESS_HOME_ENV_VARS.CODEX_HOME];
+    process.env[HARNESS_HOME_ENV_VARS.CODEX_HOME] = home;
+    const timeout = new AbortController();
+    const timer = setTimeout(() => timeout.abort(), 10_000);
+    try {
+      const directory = path.join(home, "sessions", "2026", "12", "07");
+      fs.mkdirSync(directory, { recursive: true });
+      const startTime = new Date(Date.now() - 1000);
+      const prompt = "Implement the engine half of stage 1 of the plan";
+      const userMessage = (text: string) => ({
+        type: CODEX_EVENT_TYPES.RESPONSE_ITEM,
+        payload: {
+          type: "message",
+          role: CODEX_MESSAGE_ROLES.USER,
+          content: [{ type: CODEX_CONTENT_BLOCK_TYPES.INPUT_TEXT, text }],
+        },
+      });
+      const preamble = Array.from({ length: 10 }, (_, index) =>
+        index === 0
+          ? { type: CODEX_EVENT_TYPES.SESSION_META, payload: { id: "late" } }
+          : index === 7
+            ? userMessage("# AGENTS.md instructions for the workspace")
+            : {
+                type: CODEX_EVENT_TYPES.RESPONSE_ITEM,
+                payload: { type: "message", role: "developer", content: [] },
+              }
+      );
+      writeRollout(directory, "late", [
+        ...preamble,
+        userMessage(`<ctrlyokePrompt>${prompt}</ctrlyokePrompt>`),
+      ]);
+
+      const found = await new CodexLogParser().discoverSessionLog(
+        prompt,
+        startTime,
+        undefined,
+        timeout.signal
+      );
+
+      assert.ok(
+        found?.endsWith(`late${CODEX_ROLLOUT_FILE_SUFFIX}`),
+        String(found)
+      );
+    } finally {
+      clearTimeout(timer);
+      if (previousCodexHome === undefined) {
+        delete process.env[HARNESS_HOME_ENV_VARS.CODEX_HOME];
+      } else {
+        process.env[HARNESS_HOME_ENV_VARS.CODEX_HOME] = previousCodexHome;
+      }
+      removeTempDir(home);
+    }
+  });
+
   test("inline prompt echoes match the user's prompt section", () => {
     const parser = new CodexLogParser();
     const dispatchedPromptText =

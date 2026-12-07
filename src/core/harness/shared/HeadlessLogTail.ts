@@ -150,6 +150,13 @@ export class HeadlessLogTail {
    * so nothing else can bound it.
    */
   private discoveryAbort = new AbortController();
+  /**
+   * Cancels a discovery that started before the session ID was known. Its
+   * prompt-text fallback retries for over a minute and blocks every queued
+   * tick, so it is abandoned the moment the ID arrives and the next tick takes
+   * the session-ID fast path instead.
+   */
+  private sessionlessDiscoveryAbort?: AbortController;
   /** True once `abort()` ran, distinguishing a cancelled run from a normal exit. */
   private aborted = false;
 
@@ -247,7 +254,13 @@ export class HeadlessLogTail {
       Log.trace(`[HeadlessLogTail] stdout observer failed: ${String(error)}`);
     }
 
-    void this.enqueueTick(HEADLESS_SOURCE_MODES.STDOUT, chunk);
+    // Capture here, in arrival order, not in the tick queue: a queued tick can
+    // wait behind a prompt-text discovery that retries for over a minute, so
+    // an ID read from the queue arrives minutes late.
+    if (!this.sessionId) {
+      this.captureSessionId(chunk);
+    }
+    void this.enqueueTick(HEADLESS_SOURCE_MODES.STDOUT);
   }
 
   /** Stop polling, drain the log, and return the accumulated raw log events. */
@@ -315,7 +328,19 @@ export class HeadlessLogTail {
       );
       return;
     }
+    if (this.sessionId === sessionId) {
+      return;
+    }
     this.sessionId = sessionId;
+    this.onSessionIdResolved();
+    if (this.started && !this.finished) {
+      void this.enqueueTick("control-channel session ID");
+    }
+  }
+
+  /** Abandon a sessionless discovery so the next tick uses the known ID. */
+  private onSessionIdResolved(): void {
+    this.sessionlessDiscoveryAbort?.abort();
   }
 
   getResult(): HeadlessLogTailResult {
@@ -326,13 +351,8 @@ export class HeadlessLogTail {
     };
   }
 
-  private enqueueTick(source: string, stdoutChunk?: string): Promise<void> {
-    const work = this.pendingWork.then(async () => {
-      if (stdoutChunk && !this.sessionId) {
-        this.captureSessionId(stdoutChunk);
-      }
-      await this.readTick(source);
-    });
+  private enqueueTick(source: string): Promise<void> {
+    const work = this.pendingWork.then(() => this.readTick(source));
     this.pendingWork = work.catch((error) => {
       Log.trace(`[HeadlessLogTail] ${source} tick failed: ${String(error)}`);
     });
@@ -352,6 +372,7 @@ export class HeadlessLogTail {
         this.sessionId = sessionId;
         this.stdoutRemainder = "";
         Log.debug(`[HeadlessLogTail] Session ID from stdout: ${sessionId}`);
+        this.onSessionIdResolved();
         return;
       }
     } catch (error) {
@@ -405,16 +426,23 @@ export class HeadlessLogTail {
       }
     }
 
+    // Without an ID the parser falls back to prompt-text matching, which a
+    // session ID arriving mid-retry must be able to cut short.
+    const sessionlessAbort = this.sessionId ? undefined : new AbortController();
+    this.sessionlessDiscoveryAbort = sessionlessAbort;
     try {
       // The signal is what bounds discovery: every parser honours it inside its
       // retry loop, so a cancelled run stops polling instead of retrying its
       // way past the workflow it belonged to.
+      const signal = sessionlessAbort
+        ? AbortSignal.any([this.discoveryAbort.signal, sessionlessAbort.signal])
+        : this.discoveryAbort.signal;
       this.logPath =
         (await this.options.parser.discoverSessionLog(
           this.options.promptText,
           this.startTime,
           this.sessionId,
-          this.discoveryAbort.signal
+          signal
         )) ?? undefined;
       if (this.logPath) {
         Log.debug(`[HeadlessLogTail] Session log discovered: ${this.logPath}`);
@@ -423,6 +451,10 @@ export class HeadlessLogTail {
       Log.trace(
         `[HeadlessLogTail] Session-log discovery failed: ${String(error)}`
       );
+    } finally {
+      if (this.sessionlessDiscoveryAbort === sessionlessAbort) {
+        this.sessionlessDiscoveryAbort = undefined;
+      }
     }
   }
 

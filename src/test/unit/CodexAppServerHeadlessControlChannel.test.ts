@@ -52,9 +52,11 @@ async function waitForWriteCount(
 suite("CodexAppServerHeadlessControlChannel", () => {
   test("initializes, starts a paginated thread, and delivers text plus images", async () => {
     const writer = new RecordingControlWriter();
+    const reportedSessionIds: string[] = [];
     const channel = new CodexAppServerHeadlessControlChannel({
       context: {
         imageFilePaths: ["/workspace/image.png"],
+        onSessionId: (sessionId) => reportedSessionIds.push(sessionId),
       },
     });
 
@@ -91,6 +93,9 @@ suite("CodexAppServerHeadlessControlChannel", () => {
       thread: { id: "thread-new" },
     });
     await starting;
+    // The log tail learns the session as soon as the thread exists, without
+    // waiting for its own stdout parsing to reach the response.
+    assert.deepStrictEqual(reportedSessionIds, ["thread-new"]);
 
     const sending = channel.sendUserMessage("review this image");
     const turnStart = writer.read(3);
