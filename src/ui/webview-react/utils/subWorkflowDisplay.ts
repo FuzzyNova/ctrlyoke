@@ -12,6 +12,7 @@ import {
   FILE_WORKFLOW_TEXT,
 } from "@root/types/DashboardConstants";
 import {
+  childAttemptKey,
   runtimeChildKey,
   settlementChildKey,
 } from "@root/utils/ChildRunIdentity";
@@ -122,37 +123,54 @@ export function getInlinePromptStep(
     : undefined;
 }
 
-/** What each settled child ran with, keyed by `settlementChildKey`. */
-export type SubWorkflowRanWithIndex = ReadonlyMap<string, SubWorkflowRanWith>;
+/**
+ * What each child of the shown run ran with, keyed by child selector
+ * (`settlementChildKey` / `runtimeChildKey`).
+ */
+export interface SubWorkflowRanWithIndex {
+  /** From each child's settlement; a continued child's latest one wins. */
+  readonly settled: ReadonlyMap<string, SubWorkflowRanWith>;
+  /** From each child's dashboard row: what its run file records now. */
+  readonly live: ReadonlyMap<string, SubWorkflowRanWith>;
+}
 
 /**
- * Index the ran-with metadata of settled children by child run. A continued
- * child settles once per execution; the latest settlement wins.
+ * Index what each child run ran with: its settlements (a continued child
+ * settles once per execution; the latest wins) and its live dashboard rows.
  */
 export function indexSubWorkflowRanWith(
-  outputs: Iterable<SubWorkflowOutput>
-): Map<string, SubWorkflowRanWith> {
-  const index = new Map<string, SubWorkflowRanWith>();
+  outputs: Iterable<SubWorkflowOutput>,
+  childRunRows: Iterable<ChildRunRowData> = []
+): SubWorkflowRanWithIndex {
+  const settled = new Map<string, SubWorkflowRanWith>();
   for (const output of outputs) {
     // A step that failed before a child run existed has nothing to index.
     const key = settlementChildKey(output);
     if (key === undefined) continue;
-    if (output.ranWith) index.set(key, output.ranWith);
-    else index.delete(key);
+    if (output.ranWith) settled.set(key, output.ranWith);
+    else settled.delete(key);
   }
-  return index;
+  const live = new Map<string, SubWorkflowRanWith>();
+  for (const row of childRunRows) {
+    if (row.ranWith)
+      live.set(
+        childAttemptKey(row.child.segment, row.child.attempt),
+        row.ranWith
+      );
+  }
+  return { settled, live };
 }
 
 /**
- * What an inline prompt child (a lane) recorded it ran with, once its
- * current child run has settled; `undefined` while it runs, for a file
- * child or an inline script, and for a settlement written before the field
- * existed.
+ * What an inline prompt child (a lane) records it ran with; `undefined`
+ * before its child's prompt step starts, for a file child or an inline
+ * script, and for a settlement written before the field existed.
  *
- * Only a step in a terminal status counts as settled. A child continued in
- * place (D6) keeps its recorded `childRun`, so its earlier settlement stays in the
- * index while the continuation runs; that run may use other settings, so its
- * values are expected again until it settles once more. `status` is the
+ * The child's live row answers whenever there is one: it is read from the
+ * child's run file, so a running lane shows what it is running with. A
+ * settlement answers only once the step is in a terminal status: a child
+ * continued in place (D6) keeps its recorded `childRun`, so its earlier
+ * settlement stays in the index while the continuation runs. `status` is the
  * displayed status where the caller derives one (the steps list and the chip
  * rail), else the step's recorded status.
  */
@@ -161,16 +179,15 @@ export function getRecordedLaneRanWith(
   recorded: SubWorkflowRanWithIndex | undefined,
   status: StepStatus | undefined = step.status
 ): SubWorkflowRanWith | undefined {
-  if (
-    !recorded ||
-    !isTerminalStepStatus(status) ||
-    !isSubWorkflowStep(step) ||
-    !getInlinePromptStep(step)
-  ) {
+  if (!recorded || !isSubWorkflowStep(step) || !getInlinePromptStep(step)) {
     return undefined;
   }
   const childKey = runtimeChildKey(step._runtime);
-  return childKey ? recorded.get(childKey) : undefined;
+  if (!childKey) return undefined;
+  return (
+    recorded.live.get(childKey) ??
+    (isTerminalStepStatus(status) ? recorded.settled.get(childKey) : undefined)
+  );
 }
 
 /**
@@ -179,9 +196,8 @@ export function getRecordedLaneRanWith(
  * is painted the same on all three. A prompt step that has started reports the
  * harness its `_runtime` recorded; otherwise its own `harness` beats the
  * inherited one. An inline prompt child (a lane) reports the harness its
- * settled child recorded (`recorded`, read only once `status` is terminal;
- * see `getRecordedLaneRanWith`), else what its inner prompt step would
- * run with (D13). A script, a file-referenced child or an inline script has no
+ * child run records (`recorded`, see `getRecordedLaneRanWith`), else what its
+ * inner prompt step would run with (D13). A script, a file-referenced child or an inline script has no
  * harness of its own.
  */
 export function resolveEffectiveStepHarness(

@@ -439,6 +439,47 @@ suite("ChildRunRowReader", () => {
     );
   });
 
+  test("reports what a running child's started prompt step runs with", async () => {
+    const parent = await createRunParent(
+      root,
+      [{ type: "workflow", workflow: { steps: [] } } as WorkflowStep],
+      0
+    );
+    const segment = childSegmentOfInlineSegment(parent.wrapperId);
+    const fixture = {
+      stateRoot: root,
+      workflowKey: parent.workflowKey,
+      runRef: parent.runRef,
+      state: EXECUTION_STATES.RUNNING,
+    };
+    // Attempt 1 is mid-turn; attempt 2's prompt step has not started.
+    await writeChildRunFixture({
+      ...fixture,
+      child: [{ segment, attempt: 1 }],
+      runtimeById: {
+        s1: { startedAt: 110, harness: "codex-cli", model: "live-model" },
+      },
+    });
+    await writeChildRunFixture({
+      ...fixture,
+      child: [{ segment, attempt: 2 }],
+      runtimeById: { s1: {} },
+    });
+    const working = (await readWorkingFile(parent.runPath)) as WorkingFile;
+    const rows = await new ChildRunRowReader().read(
+      root,
+      parent.runAddress,
+      working
+    );
+    assert.deepStrictEqual(
+      rows.map((row) => [row.child.attempt, row.ranWith]),
+      [
+        [1, { harness: "codex-cli", model: "live-model" }],
+        [2, undefined],
+      ]
+    );
+  });
+
   test("orders rows by step, pass and attempt and drops the oldest attempts", async () => {
     const parent = await createRunParent(
       root,

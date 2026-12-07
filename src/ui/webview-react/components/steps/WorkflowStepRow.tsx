@@ -59,7 +59,6 @@ export type StepHarnessModel = Pick<
   | "harnessIsDefault"
   | "modelLabel"
   | "modelIsDefault"
-  | "harnessModelIsExpected"
 >;
 
 export type StepContextMenuRequest = {
@@ -252,7 +251,6 @@ export const WorkflowStepRow = React.memo<WorkflowStepRowProps>(
         harnessIsDefault={harnessModel.harnessIsDefault}
         modelLabel={harnessModel.modelLabel}
         modelIsDefault={harnessModel.modelIsDefault}
-        harnessModelIsExpected={harnessModel.harnessModelIsExpected}
         overrides={overrides}
         canSetStartPosition={canSetStartPosition}
         startPositionDirection={startPositionDirection}

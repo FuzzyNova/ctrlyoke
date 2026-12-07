@@ -832,12 +832,10 @@ step: [Viewing a child run](#viewing-a-child-run) shows how.
 An inline step is titled by its `name`, or else by its prompt or script, with
 the prompt or script below a name. An inline prompt shows the harness and model
 it inherits, as an ordinary step in its place would, and is coloured by that
-harness in the steps list, the chip rail and the output. While its child runs,
-the harness and model are marked **(expected)**, because they come from the
-current settings. Once the child settles, the row shows the harness and model
-the child actually ran with, unmarked, and is coloured by that harness. A
-child that never started a prompt step keeps the expected values. A child
-that is continued shows the expected values again until it settles once more.
+harness in the steps list, the chip rail and the output. Once its child's
+prompt step starts, the row shows the harness and model the child is running
+with, read from the child run, and is coloured by that harness. A child that
+never started a prompt step keeps the inherited values.
 A lane, an inline step with its own `worktree`, also has a worktree badge,
 which names the branch: a named worktree's from the definition, a managed
 one's once the child creates it. On a narrow row, such as a lane inside a

@@ -73,6 +73,11 @@ export interface ChildRunFixture {
   runRef: RunRef;
   child: ChildRunPath;
   state?: ExecutionState;
+  /**
+   * Recorded runtime by body step id (see {@link JoinedChildFixture}); read
+   * by {@link writeReadableChildRunFixture} only.
+   */
+  runtimeById?: Record<string, Record<string, unknown>>;
   /** One recorded CLI output event per command, at queue step 0. */
   commands?: readonly string[];
   launchContext?: ChildRunLaunchContext;

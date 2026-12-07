@@ -10,7 +10,9 @@ import type {
   WorkingFileWorktreeRuntime,
   WorkflowKey,
   WorkflowRunAddress,
+  WorkflowStep,
 } from "./CtrlYokeTypes";
+import { isPromptStep } from "./CtrlYokeTypes";
 import type {
   HarnessId,
   PromptTerminalStatus,
@@ -421,6 +423,32 @@ export function readSubWorkflowRanWith(
   return ranWith.harness !== undefined || ranWith.model !== undefined
     ? ranWith
     : undefined;
+}
+
+/**
+ * The harness and model of the last queue prompt step that started (its
+ * `_runtime` records a start time or a harness): an inline lane's one step,
+ * or a file child's latest. A final step is not consulted. The steps may come
+ * from disk, so the pair goes through `readSubWorkflowRanWith`. That latest
+ * step alone answers: when its harness is unknown (unrecorded, or not a
+ * harness id) only its model is reported, never an earlier step's harness,
+ * which the child did not end on. Read both at settlement and from a running
+ * child's run file (its dashboard row).
+ */
+export function recordedRanWith(
+  steps: readonly WorkflowStep[] | undefined
+): SubWorkflowRanWith | undefined {
+  for (let i = (steps?.length ?? 0) - 1; i >= 0; i--) {
+    const step = steps![i];
+    if (!isPromptStep(step)) continue;
+    const runtime = step._runtime;
+    if (runtime?.startedAt === undefined && !runtime?.harness) continue;
+    return readSubWorkflowRanWith({
+      harness: runtime.harness,
+      model: runtime.model,
+    });
+  }
+  return undefined;
 }
 
 /** Narrow instance surface needed by SubWorkflowLauncher. */

@@ -13,7 +13,7 @@ import type {
   SubWorkflowRanWith,
   SubWorkflowResult,
 } from "../../types/SubWorkflowTypes";
-import { readSubWorkflowRanWith } from "../../types/SubWorkflowTypes";
+import { recordedRanWith } from "../../types/SubWorkflowTypes";
 import {
   ACTIVE_EXECUTION_STATES,
   EXECUTION_STATES,
@@ -33,8 +33,6 @@ import { Log } from "../../utils/Log";
 import { WorkingFileManager } from "../WorkingFileManager";
 import {
   hasExecutableSteps,
-  isPromptStep,
-  type WorkflowStep,
   type WorkingFile,
   type WorkingFileWorktreeRuntime,
 } from "../../types/CtrlYokeTypes";
@@ -760,31 +758,6 @@ export class SubWorkflowLauncher implements SubWorkflowHost {
     const worktree = instance.promptQueue.getWorkflowFile()._runtime?.worktree;
     return worktree ? projectWorktree(worktree) : undefined;
   }
-}
-
-/**
- * The harness and model of the last queue prompt step that started (its
- * `_runtime` records a start time or a harness): an inline lane's one step,
- * or a file child's latest. A final step is not consulted. The steps may come
- * from disk, so the pair goes through `readSubWorkflowRanWith`. That latest
- * step alone answers: when its harness is unknown (unrecorded, or not a
- * harness id) only its model is reported, never an earlier step's harness,
- * which the child did not end on.
- */
-export function recordedRanWith(
-  steps: readonly WorkflowStep[] | undefined
-): SubWorkflowRanWith | undefined {
-  for (let i = (steps?.length ?? 0) - 1; i >= 0; i--) {
-    const step = steps![i];
-    if (!isPromptStep(step)) continue;
-    const runtime = step._runtime;
-    if (runtime?.startedAt === undefined && !runtime?.harness) continue;
-    return readSubWorkflowRanWith({
-      harness: runtime.harness,
-      model: runtime.model,
-    });
-  }
-  return undefined;
 }
 
 function withRanWith(

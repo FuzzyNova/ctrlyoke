@@ -109,15 +109,14 @@ import {
   livePreviewSortingStrategy,
   stepDragId,
 } from "@utils/dndKit";
-import { runtimeChildKey } from "@root/utils/ChildRunIdentity";
 import { Icon } from "../shared/Icon";
 import { ParallelStepsIcon } from "../shared/ParallelStepsIcon";
 import { remapIndicesThroughPermutation } from "@utils/stepMultiSelection";
 
 /**
  * The harness/model line for values a run recorded (a started prompt step's
- * `_runtime`, a settled lane's `ranWith`): shown as they are, never marked
- * default or expected.
+ * `_runtime`, a lane's child run's `ranWith`): shown as they are, never
+ * marked default.
  */
 function recordedHarnessModel(
   harnessId: HarnessId | undefined,
@@ -985,10 +984,9 @@ const WorkflowStepsPanelInner: React.FC<{
       );
       // An inline prompt child (a lane) runs with the same defaults an
       // ordinary step here would (D13), so it shows what its inner prompt
-      // step would. Once its child settles, the settlement records what it
-      // actually ran with, shown as a started prompt step's runtime values
-      // are. Until then, including while a child continued in place runs
-      // again, a child that exists marks the values as expected.
+      // step would. Once its child's prompt step starts, the child's run
+      // file records what it runs with, shown as a started prompt step's
+      // runtime values are.
       const inlinePrompt = isSubWorkflowStep(step)
         ? getInlinePromptStep(step)
         : undefined;
@@ -997,11 +995,7 @@ const WorkflowStepsPanelInner: React.FC<{
         if (ranWith) {
           return recordedHarnessModel(harnessId, ranWith);
         }
-        return {
-          ...getPendingHarnessModel(inlinePrompt),
-          harnessId,
-          harnessModelIsExpected: Boolean(runtimeChildKey(step._runtime)),
-        };
+        return { ...getPendingHarnessModel(inlinePrompt), harnessId };
       }
       if (!isPromptStep(step))
         return {

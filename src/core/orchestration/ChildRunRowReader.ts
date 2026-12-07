@@ -8,7 +8,11 @@ import {
   STEP_KEY_FORMAT,
   STEP_STATUS,
 } from "../../types/DashboardConstants";
-import type { ChildRunAddress, RunAddress } from "../../types/SubWorkflowTypes";
+import {
+  recordedRanWith,
+  type ChildRunAddress,
+  type RunAddress,
+} from "../../types/SubWorkflowTypes";
 import { ChildRunStore } from "./ChildRunStore";
 import type { ChildRunRowData } from "../../types/WebviewMessageTypes";
 import {
@@ -368,6 +372,7 @@ export class ChildRunRowReader {
           ? Math.max(0, steps.length - settlement.stepCount)
           : 0;
       const changeCount = await this.readChanges(files[2]);
+      const ranWith = recordedRanWith(steps) ?? settlement?.ranWith;
       const active =
         manifest.executionState !== EXECUTION_STATES.COMPLETED &&
         manifest.executionState !== EXECUTION_STATES.ERROR &&
@@ -398,6 +403,7 @@ export class ChildRunRowReader {
         summaryLine: settlement?.summaryLine,
         failureMessage: settlement?.outcome.failureMessage,
         worktree: settlement?.worktree,
+        ...(ranWith ? { ranWith } : {}),
         descendantCount: descendants.length,
         changeCount,
       };

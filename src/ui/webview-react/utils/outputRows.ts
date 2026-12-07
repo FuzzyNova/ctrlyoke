@@ -2763,12 +2763,13 @@ export function buildOutputRows(
       )
       .map((message) => getTargetKey(message.target))
   );
-  // A settled lane is coloured by the harness its child recorded, as in the
+  // A lane is coloured by the harness its child run records, as in the
   // steps list and the chip rail.
   const recordedRanWith = indexSubWorkflowRanWith(
     allMessages.flatMap((message) =>
       message.subWorkflowOutput ? [message.subWorkflowOutput] : []
-    )
+    ),
+    input.childRunRows
   );
   const getStepOutputColor = (
     target: OutputMessageTarget
