@@ -59,6 +59,8 @@ import {
   assertNever,
   getFinalStepPassCount,
   getStepType,
+  emptyStepField,
+  isUnfinishedStep,
   isPromptStep,
   getScriptStepDisplayText,
   isScriptStep,
@@ -775,17 +777,27 @@ function materializeAppendStep(
   onConditionsPatch?: (patch: Record<string, ConditionPreset>) => void
 ): WorkflowStep {
   if ("preset" in step) {
+    const refuseUnfinishedPreset = (presetStep: WorkflowStep): void => {
+      if (!isUnfinishedStep(presetStep)) return;
+      const field = emptyStepField(presetStep);
+      throw new Error(
+        `append_step: step preset '${step.preset}' has an empty ${field}, so nothing was added.`
+      );
+    };
     const { step: presetStep, conditionsPatch } = materializeMcpStepPreset(
       workingFile,
       step,
       step.worktree
-        ? (promptStep) =>
-            wrapPromptStepAsLane(
+        ? (promptStep) => {
+            refuseUnfinishedPreset(promptStep);
+            return wrapPromptStepAsLane(
               promptStep,
               materializeMcpWorktreePreset(workingFile, step.worktree!)
-            )
+            );
+          }
         : undefined
     );
+    refuseUnfinishedPreset(presetStep);
     if (
       isSubWorkflowStep(presetStep) &&
       typeof presetStep.workflow !== "string"

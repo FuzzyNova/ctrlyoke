@@ -1387,7 +1387,9 @@ function assertIncomingStepsHaveRequiredContent(
   steps: readonly WorkflowStep[]
 ): void {
   for (const step of steps) {
-    assertStepHasRequiredContent(step);
+    assertStepHasRequiredContent(step, {
+      allowEmptyText: step.enabled === false,
+    });
   }
 }
 

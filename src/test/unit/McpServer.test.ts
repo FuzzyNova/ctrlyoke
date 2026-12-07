@@ -2254,6 +2254,54 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       },
     };
 
+    test("refuses enabled empty presets atomically and allows disabled empty presets", async () => {
+      const server = await setup();
+      const run = await createPresetRun("empty-step-presets", {
+        stepPresets: {
+          emptyPrompt: { step: { prompt: "" } },
+          emptyScript: { step: { type: "script", script: "  " } },
+          disabledPrompt: { step: { prompt: "", enabled: false } },
+        },
+        worktreePresets: { lane: { mode: "managed" } },
+      });
+      const before = await fs.readFile(run.runFilePath, "utf8");
+
+      await assert.rejects(
+        server.invokeTool(MCP_APPEND_STEP_TOOL_NAME, {
+          position: "end",
+          steps: [
+            { prompt: "would otherwise append" },
+            { preset: "emptyPrompt" },
+          ],
+        }),
+        /append_step: step preset 'emptyPrompt' has an empty prompt, so nothing was added\./
+      );
+      await assert.rejects(
+        server.invokeTool(MCP_APPEND_STEP_TOOL_NAME, {
+          position: "end",
+          steps: [{ preset: "emptyPrompt", worktree: { use: "lane" } }],
+        }),
+        /append_step: step preset 'emptyPrompt' has an empty prompt, so nothing was added\./
+      );
+      await assert.rejects(
+        server.invokeTool(MCP_APPEND_STEP_TOOL_NAME, {
+          position: "end",
+          steps: [{ preset: "emptyScript" }],
+        }),
+        /append_step: step preset 'emptyScript' has an empty script, so nothing was added\./
+      );
+      assert.strictEqual(await fs.readFile(run.runFilePath, "utf8"), before);
+
+      await server.invokeTool(MCP_APPEND_STEP_TOOL_NAME, {
+        position: "end",
+        steps: [{ preset: "disabledPrompt" }],
+      });
+      assert.deepStrictEqual(stripStepIds((await readRun(run)).steps![1]), {
+        prompt: "",
+        enabled: false,
+      });
+    });
+
     test("queues presets alone, between prompt items, as a parallel member and as a lane", async () => {
       const server = await setup();
       const run = await createPresetRun("alone", {
