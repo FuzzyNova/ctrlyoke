@@ -126,7 +126,53 @@ describe("buildAddStepMenuItems presets", () => {
     const gate = scripts.submenu[2] as ContextMenuItem;
     expect(gate.label).toBe("anyGate");
     gate.onClick();
-    expect(onAddConditionScript).toHaveBeenCalledWith("anyGate", 2);
+    expect(onAddConditionScript).toHaveBeenCalledWith("anyGate", 2, undefined);
+  });
+
+  it("lists library `any` condition presets after the workflow's, carrying them in", () => {
+    const onAddConditionScript = vi.fn();
+    const libraryGate: ConditionPreset = { usedAs: "any", script: "make ok" };
+    const items = build(
+      presetMenu({
+        conditions: {
+          own: { usedAs: "any", script: "true" },
+          // Shadows the library's `shadowed`, even though it doesn't fit.
+          shadowed: { usedAs: "endCondition", script: "true" },
+        },
+        conditionLibrary: {
+          libraryGate,
+          shadowed: { usedAs: "any", script: "false" },
+          own: { usedAs: "any", script: "false" },
+          endOnly: { usedAs: "endCondition", script: "true" },
+        },
+        onAddConditionScript,
+      })
+    );
+    const [scripts] = submenus(items);
+    expect(scripts.label).toBe(PRESET_SUBMENU_LABELS.SCRIPT);
+    const rows = scripts.submenu.slice(1) as ContextMenuItem[];
+    expect(rows.map((r) => r.label)).toEqual(["own", "libraryGate"]);
+    expect(rows[0].description).toBe("true");
+    expect(rows[1].description).toBe("From your library · make ok");
+    rows[0].onClick();
+    expect(onAddConditionScript).toHaveBeenLastCalledWith("own", 2, undefined);
+    rows[1].onClick();
+    expect(onAddConditionScript).toHaveBeenLastCalledWith(
+      "libraryGate",
+      2,
+      libraryGate
+    );
+  });
+
+  it("offers Script presets for library condition presets alone", () => {
+    const items = build(
+      presetMenu({
+        conditionLibrary: { gate: { usedAs: "any", script: "true" } },
+      })
+    );
+    expect(submenus(items).map((s) => s.label)).toEqual([
+      PRESET_SUBMENU_LABELS.SCRIPT,
+    ]);
   });
 
   it("offers Script presets for condition presets alone, with no heading-less rows", () => {

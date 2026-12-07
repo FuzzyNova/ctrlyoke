@@ -179,12 +179,14 @@ to offer. A row shows the preset's name and description, and a prompt preset
 also shows its harness and model when it sets them. Three presets are built in
 (`fix-tests`, `lint-and-commit` and `merge-branch`); others come from the
 `stepPresets` map in your user or workspace settings, or in the workflow
-itself. **Script presets** also lists, under **This workflow's condition
-presets**, the workflow's condition presets that can be used as a script step;
-choosing one adds a script step that refers to it. **Workflow presets** also
-lists your **Favorite workflows** (every favorite except the workflow you are
-editing). A favorite that was started from a file adds a sub-workflow step that
-points at that file, written the same way the step editor's file chooser writes
+itself. **Script presets** also lists, under **Condition presets**, every
+condition preset with `usedAs: any`: the workflow's own first, then those in
+your settings library that the workflow doesn't define. Choosing one adds a
+script step that refers to it, and a library preset is copied into the
+workflow's `conditions` at the same time (one undo removes both). **Workflow
+presets** also lists your **Favorite workflows** (every favorite except the
+workflow you are editing). A favorite that was started from a file adds a
+sub-workflow step that points at that file, written the same way the step editor's file chooser writes
 it. A favorite with no file, or whose file no longer exists, is copied in as an
 inline workflow instead, after the same confirmation as **Copy from existing…**.
 

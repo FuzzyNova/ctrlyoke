@@ -8,7 +8,11 @@ import {
   STEP_TYPES,
   STEP_EDITOR_MODE_LABELS,
 } from "@root/types/DashboardConstants";
-import { getStepType, type WorkflowStep } from "@root/types/CtrlYokeTypes";
+import {
+  getStepType,
+  type ConditionPreset,
+  type WorkflowStep,
+} from "@root/types/CtrlYokeTypes";
 import type { StepPresetEntry } from "@root/types/StepPresetMaterializer";
 import { fittingPresets, type ConditionPresets } from "./conditionPresetUi";
 import { getStepKindIconClass } from "./status";
@@ -61,9 +65,23 @@ export interface AddStepPresetMenu {
   presets: readonly StepPresetEntry[];
   /** The target workflow's `conditions`, for the script-step references. */
   conditions: ConditionPresets | undefined;
+  /**
+   * The settings library's condition presets with the built-ins on top
+   * (`settingsConditionLibrary`). A name the workflow already declares is
+   * shadowed by the workflow's own preset and not offered.
+   */
+  conditionLibrary?: ConditionPresets;
   onAddPreset: (entry: StepPresetEntry, afterIndex: number) => void;
-  /** Inserts `{ type: script, use: name }`. */
-  onAddConditionScript: (name: string, afterIndex: number) => void;
+  /**
+   * Inserts `{ type: script, use: name }`. `carry` is the library preset to
+   * copy into the workflow's `conditions` in the same write; absent for a
+   * preset the workflow already declares.
+   */
+  onAddConditionScript: (
+    name: string,
+    afterIndex: number,
+    carry?: ConditionPreset
+  ) => void;
   /** Favorite lineages other than the insert target, in list order. */
   favorites?: readonly FavoriteWorkflowOption[];
   onAddFavorite?: (
@@ -80,9 +98,40 @@ export const PRESET_SUBMENU_LABELS = {
   PROMPT: "Prompt presets",
   SCRIPT: "Script presets",
   WORKFLOW: "Workflow presets",
-  CONDITIONS: "This workflow's condition presets",
+  CONDITIONS: "Condition presets",
   FAVORITES: "Favorite workflows",
 } as const;
+
+/** Prefix of a library condition preset's secondary text: it is copied in. */
+const LIBRARY_CONDITION_PREFIX = "From your library";
+
+interface ScriptConditionPreset {
+  name: string;
+  preset: ConditionPreset;
+  /** Set for a library or built-in preset the workflow doesn't declare yet. */
+  fromLibrary: boolean;
+}
+
+/**
+ * Every condition preset a script step can use (`usedAs: any`): the
+ * workflow's own first, then the library's (built-ins included) that the
+ * workflow doesn't declare under that name. A workflow name shadows a library
+ * one even when the workflow's preset doesn't fit, since inserting the library
+ * copy would collide with it.
+ */
+function scriptConditionPresets(
+  conditions: ConditionPresets | undefined,
+  library: ConditionPresets | undefined
+): ScriptConditionPreset[] {
+  const own = conditions ?? {};
+  const fromWorkflow = fittingPresets(own, CONDITION_USE_SITES.SCRIPT_STEP).map(
+    ([name, preset]) => ({ name, preset, fromLibrary: false })
+  );
+  const fromLibrary = fittingPresets(library, CONDITION_USE_SITES.SCRIPT_STEP)
+    .filter(([name]) => !Object.prototype.hasOwnProperty.call(own, name))
+    .map(([name, preset]) => ({ name, preset, fromLibrary: true }));
+  return [...fromWorkflow, ...fromLibrary];
+}
 
 /** Secondary text of a favorite with no file: it is copied in as an inline workflow. */
 const FAVORITE_INLINE_DESCRIPTION = "Copied in as an inline workflow";
@@ -125,8 +174,8 @@ function buildPresetRows(
 
 /**
  * The preset submenus: Prompt, Script and Workflow presets, each only when it
- * has something to offer. Script presets also lists the workflow's own
- * condition presets that fit a script step, under a heading.
+ * has something to offer. Script presets also lists the condition presets
+ * that fit a script step (the workflow's, then the library's), under a heading.
  */
 function buildPresetSubmenus(
   options: AddStepMenuOptions,
@@ -162,9 +211,9 @@ function buildPresetSubmenus(
   }
 
   const scripts = byType(STEP_TYPES.SCRIPT);
-  const conditionScripts = fittingPresets(
+  const conditionScripts = scriptConditionPresets(
     presetMenu.conditions,
-    CONDITION_USE_SITES.SCRIPT_STEP
+    presetMenu.conditionLibrary
   );
   if (scripts.length > 0 || conditionScripts.length > 0) {
     const items: ContextMenuEntry[] = buildPresetRows(
@@ -177,14 +226,23 @@ function buildPresetSubmenus(
         type: "heading",
         label: PRESET_SUBMENU_LABELS.CONDITIONS,
       });
-      for (const [name, preset] of conditionScripts) {
+      for (const { name, preset, fromLibrary } of conditionScripts) {
         items.push({
           label: name,
           icon: getStepKindIconClass(STEP_TYPES.SCRIPT),
-          description: preset.script,
+          description: fromLibrary
+            ? [LIBRARY_CONDITION_PREFIX, preset.script]
+                .filter(Boolean)
+                .join(" · ")
+            : preset.script,
           disabled,
           disabledTitle,
-          onClick: () => presetMenu.onAddConditionScript(name, afterIndex),
+          onClick: () =>
+            presetMenu.onAddConditionScript(
+              name,
+              afterIndex,
+              fromLibrary ? preset : undefined
+            ),
         });
       }
     }

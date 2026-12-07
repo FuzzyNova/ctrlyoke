@@ -207,6 +207,21 @@ describe("useAddStepPreset", () => {
     ]);
   });
 
+  it("copies a library condition preset in with its script reference", () => {
+    render(<Probe />);
+    const gate = { usedAs: "any" as const, script: "test -f done" };
+    act(() => hook.addConditionScript("gate", 1, gate));
+    expect(insertCalls()).toEqual([
+      {
+        type: MESSAGE_TYPES.INSERT_WORKFLOW_STEP,
+        afterIndex: 1,
+        step: { type: STEP_TYPES.SCRIPT, use: "gate" },
+        source: INSERT_STEP_SOURCES.PRESET,
+        conditions: { gate },
+      },
+    ]);
+  });
+
   it("shows a materialize error and inserts nothing", () => {
     render(<Probe />);
     // A workflow-type preset can't declare params, so submitting the form fails.

@@ -10,6 +10,7 @@ import {
   materializeStepPreset,
   type StepPresetEntry,
 } from "@root/types/StepPresetMaterializer";
+import type { ConditionPreset } from "@root/types/CtrlYokeTypes";
 import { notifyUser } from "@utils/notifyUser";
 import { StepPresetParamsModal } from "../components/workflow/StepPresetParamsModal";
 import { selectInsertedStep } from "@utils/insertStepAndWait";
@@ -80,13 +81,18 @@ export function useAddStepPreset() {
     [insertPreset]
   );
 
-  /** A script step that refers to one of the workflow's condition presets. */
+  /**
+   * A script step that refers to a condition preset. A library preset
+   * (`carry`) is copied into the workflow's `conditions` in the same write, so
+   * the reference never dangles and one undo removes both.
+   */
   const addConditionScript = useCallback(
-    (name: string, afterIndex: number) => {
+    (name: string, afterIndex: number, carry?: ConditionPreset) => {
       insertStep({
         afterIndex,
         step: { type: STEP_TYPES.SCRIPT, use: name },
         source: INSERT_STEP_SOURCES.PRESET,
+        ...(carry ? { conditions: { [name]: carry } } : {}),
         onInserted: selectInsertedStep,
       });
     },

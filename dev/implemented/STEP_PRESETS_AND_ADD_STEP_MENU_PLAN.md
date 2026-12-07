@@ -244,11 +244,13 @@ features:
    A submenu row shows the preset's name, with its `description` as secondary
    text. Prompt presets show their harness and model if they set them.
 
-   - **Script presets ›** lists script-type step presets first. Under a "This
-     workflow's condition presets" heading it then lists the workflow's
-     `usedAs: any` condition presets. Choosing one of those inserts
+   - **Script presets ›** lists script-type step presets first. Under a
+     "Condition presets" heading it then lists every `usedAs: any` condition
+     preset: the workflow's own, then the settings library's (built-ins
+     included) that the workflow doesn't declare. Choosing one inserts
      `{ type: script, use: <name> }`, a reference, exactly as the step editor's
-     Source select would.
+     Source select would; a library preset is copied into the workflow's
+     `conditions` in the same write (see Progress, cleanup pass 3).
    - **Workflow presets ›** lists workflow-type step presets, then "Favorite
      workflows". Choosing a favorite that has a file inserts a sub-workflow
      step referencing that file. Choosing a draft-only favorite, which has no
@@ -873,6 +875,15 @@ preset)` action modelled on `enterEditMode`.
     dry-run and CLI docs reworded.
   - Pass 10: diff reviewed; `npm test` green.
 
+- 2026-12-07, cleanup pass 3: **Script presets ›** was missing whenever the
+  only `any` condition presets lived in the settings library, because the menu
+  read the workflow's `conditions` alone. It now also lists library (and
+  built-in) `any` presets the workflow doesn't declare, under a "Condition
+  presets" heading, with "From your library" as secondary text. Choosing one
+  sends the preset as `INSERT_WORKFLOW_STEP.conditions`, so the step and its
+  preset land in one write and one undo (`AddStepPresetMenu.conditionLibrary`,
+  `useAddStepPreset.addConditionScript`'s `carry`).
+
 ### Next
 
 Nothing. The spec is complete.
@@ -963,7 +974,10 @@ Nothing. The spec is complete.
   sheet primitive.
 - **Script presets › lists `fittingPresets(conditions, SCRIPT_STEP)`** (pass
   6), the same filter as the editor's Source select, which is the `any`
-  presets decision 5 means.
+  presets decision 5 means. Cleanup pass 3 widened it to the settings library
+  too: a workflow name shadows a library name even when the workflow's preset
+  doesn't fit a script step, since carrying the library copy in would collide
+  with it.
 - **A preset insert does not close the mobile steps overlay** (pass 6): it
   focuses nothing, and the author sees the step land in the list. Only
   **New … step** closes it.

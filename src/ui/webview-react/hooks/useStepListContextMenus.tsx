@@ -11,6 +11,7 @@ import {
   STEP_STATUS,
 } from "@/types/messages";
 import { isPromptStep } from "@root/types/CtrlYokeTypes";
+import { settingsConditionLibrary } from "@root/types/SettingsDefaultConditions";
 import { buildWorkflowStepEnabledState } from "@utils/stepEnabledToggle";
 import { getExternalReadOnlyLabel } from "@utils/externalRunner";
 import { sendMessage } from "@messaging/sendMessage";
@@ -135,6 +136,10 @@ export function useStepListContextMenus({
   const workflowConditions = useSettingsStore(
     (s) => s.workflowProperties.conditions
   );
+  const conditionLibrary = useMemo(
+    () => settingsConditionLibrary(globalSettings.conditionPresets),
+    [globalSettings.conditionPresets]
+  );
   const manageStepPresets = useCallback(() => {
     // The mobile steps overlay would otherwise cover the drawer.
     onRequestClose?.();
@@ -146,6 +151,7 @@ export function useStepListContextMenus({
     () => ({
       presets: effectivePresets,
       conditions: workflowConditions,
+      conditionLibrary,
       onAddPreset: addPreset,
       onAddConditionScript: addConditionScript,
       favorites,
@@ -155,6 +161,7 @@ export function useStepListContextMenus({
     [
       effectivePresets,
       workflowConditions,
+      conditionLibrary,
       addPreset,
       addConditionScript,
       favorites,
