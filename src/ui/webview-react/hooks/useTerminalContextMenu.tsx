@@ -31,10 +31,9 @@ export function useTerminalContextMenu({
       const isSessionRunning =
         activeSession?.status === TERMINAL_SESSION_STATUS.RUNNING;
 
-      // Capture xterm's selection at menu-open time before any click clears it
+      // Capture the copy text at menu-open time before any click clears it
       const selectedText = sessionId
-        ? (terminalRegistry.get(workflowId, sessionId)?.term.getSelection() ??
-          "")
+        ? terminalRegistry.getCopyText(workflowId, sessionId)
         : "";
 
       const inputDisabled = !sessionId || !isSessionRunning;

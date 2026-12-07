@@ -23,6 +23,9 @@ import { cloneDefaultTerminalSettings } from "@root/types/CtrlYokeSettings";
 import type { TerminalSettings } from "@root/types/WebviewMessageTypes";
 import { WebviewLog } from "./utils/logger";
 import { ensureCanvasFontWhitespaceFix } from "./utils/canvasFontWhitespaceFix";
+import { decodeOsc52Data, OSC52_CLIPBOARD_IDENT } from "./utils/osc52";
+import { writeClipboardText } from "./utils/clipboard";
+import { getErrorMessage } from "@root/utils/ErrorUtils";
 
 export type { Terminal, ITheme };
 
@@ -51,6 +54,14 @@ export interface RegistryEntry {
    * alternate-buffer output is positioned for the controller's exact row count.
    */
   controllerRows?: number;
+  /**
+   * Text the program running in the terminal last copied via OSC 52 (see
+   * `utils/osc52.ts`). Context-menu Copy falls back to it while mouse tracking
+   * is on, because the program then owns the selection and xterm has none.
+   */
+  appClipboardText?: string;
+  /** `performance.now()` of the last pointer/key gesture inside this terminal. */
+  lastUserGestureAt?: number;
 }
 
 interface FitSessionResult {
@@ -115,6 +126,49 @@ let hostTerminalFontFamily = "";
 /** Watches `<html>`'s inline theme variables; created with the first terminal. */
 let hostStyleObserver: MutationObserver | null = null;
 let hostStyleRefreshFrame: number | null = null;
+
+/**
+ * How long after a pointer/key gesture in a terminal an OSC 52 copy from its
+ * program is honored. A copy-on-select or Ctrl+C copy answers within
+ * milliseconds; the window keeps replayed output (reconnect buffer, orphan
+ * flush) and another client's selection from rewriting this clipboard.
+ */
+const OSC52_GESTURE_WINDOW_MS = 5000;
+
+const USER_GESTURE_EVENTS = ["pointerdown", "pointerup", "keydown"] as const;
+
+function trackUserGestures(entry: RegistryEntry): void {
+  const record = () => {
+    entry.lastUserGestureAt = performance.now();
+  };
+  for (const type of USER_GESTURE_EVENTS) {
+    entry.domEl.addEventListener(type, record, { capture: true });
+  }
+}
+
+/**
+ * Copies an OSC 52 clipboard write from the terminal's program to this
+ * device's clipboard. Always consumes the sequence (returns true) so xterm
+ * never falls back to another handler; clipboard reads are never answered.
+ */
+function handleOsc52(entry: RegistryEntry, data: string): boolean {
+  const text = decodeOsc52Data(data);
+  if (text === null) return true;
+  // A viewer mirrors the controller's PTY; the copy belongs to the controller.
+  if (entry.controllerCols != null) return true;
+  const sinceGesture =
+    entry.lastUserGestureAt === undefined
+      ? Infinity
+      : performance.now() - entry.lastUserGestureAt;
+  if (sinceGesture > OSC52_GESTURE_WINDOW_MS) return true;
+  entry.appClipboardText = text;
+  writeClipboardText(text).catch((err: unknown) => {
+    WebviewLog.debug(
+      `[terminalRegistry] OSC 52 clipboard write failed (${text.length} chars): ${getErrorMessage(err)}`
+    );
+  });
+  return true;
+}
 
 function makeKey(workflowId: string, sessionId: string): string {
   return `${workflowId}:${sessionId}`;
@@ -226,6 +280,9 @@ function createTerminalOptions(theme: ITheme, settings: TerminalSettings) {
     cursorStyle: settings.cursorStyle,
     cursorBlink: settings.cursorBlink,
     macOptionIsMeta: settings.macOptionIsMeta,
+    // Option-drag selects in xterm even while the program has mouse tracking on
+    // (Shift-drag already does elsewhere), matching VS Code's own terminal.
+    macOptionClickForcesSelection: true,
     wordSeparator: settings.wordSeparators,
   };
 }
@@ -458,6 +515,11 @@ export const terminalRegistry = {
       frozen: false,
     };
 
+    trackUserGestures(entry);
+    term.parser.registerOscHandler(OSC52_CLIPBOARD_IDENT, (data) =>
+      handleOsc52(entry, data)
+    );
+
     registry.set(key, entry);
 
     // Flush output that arrived before this entry existed. Must happen here —
@@ -591,6 +653,20 @@ export const terminalRegistry = {
 
   get(workflowId: string, sessionId: string): RegistryEntry | undefined {
     return registry.get(makeKey(workflowId, sessionId));
+  },
+
+  /**
+   * Text for an explicit Copy: xterm's own selection, or — while the program
+   * has mouse tracking on and so owns the selection (Claude Code, vim) — the
+   * text it last copied via OSC 52. Empty when there is nothing to copy.
+   */
+  getCopyText(workflowId: string, sessionId: string): string {
+    const entry = registry.get(makeKey(workflowId, sessionId));
+    if (!entry) return "";
+    const selection = entry.term.getSelection();
+    if (selection) return selection;
+    if (entry.term.modes.mouseTrackingMode === "none") return "";
+    return entry.appClipboardText ?? "";
   },
 
   /**

@@ -74,6 +74,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Text copied inside a Claude Code terminal now reaches the clipboard of the device the dashboard is open on. Before, Claude Code's copy-on-select and its `Ctrl+C` copy only reached the clipboard of the machine running ctrlyoke, so nothing was copied in a browser on another computer. The terminal's right-click **Copy** also copies what Claude Code last copied; before, it copied nothing, because Claude Code draws its own selection. Option-drag on macOS (Shift-drag elsewhere) still makes an ordinary terminal selection.
 - On a narrow screen such as a phone, the editor footer's **Agent** picker no longer runs off the right edge. Agents with long descriptions widened the popup past the screen; it now stays on screen and truncates the descriptions.
 - Opening the diffs of a large run's steps from history no longer freezes the dashboard for about a second per step. ctrlyoke read the whole run timeline once for every step you opened; it now reads it once for the run and answers every step from that.
 - `ctrlyoke history steps` no longer reports every finished final-step pass as `running` (with no completion time) when the final step has a pre- or end-condition, and `history show --step running` no longer selects those finished passes.

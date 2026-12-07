@@ -58,6 +58,12 @@ Right-click (or long-press) in a terminal for **Copy**, **Paste**, **Clear**,
 **Interrupt** (sends `Ctrl+C`) and **Close Terminal**. The **−** and **+**
 buttons in the toolbar change the font size (8–24 px, `terminal.fontSize`).
 
+Some harnesses draw their own selection; Claude Code is one of them. When you
+select text in one, the harness copies it to the clipboard of the device
+you're using, even in a browser on another computer. Right-click **Copy** then
+copies what the harness copied last. To make an ordinary terminal selection
+there instead, hold Option (macOS) or Shift (other systems) while you drag.
+
 The tab title gets a pulsing dot while a terminal in the workflow is running.
 If you are looking at an earlier run of a workflow that is running now, the
 tab reads **Terminal · Live Run N**: the terminals always belong to the run

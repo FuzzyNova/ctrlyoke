@@ -15,12 +15,25 @@ vi.mock("@xterm/xterm", () => {
     | "scrollLines"
     | "refresh"
     | "onData"
+    | "getSelection"
   > {
     element: HTMLElement | undefined;
     options: Record<string, unknown>;
     cols = 80;
     rows = 24;
     writes: string[] = [];
+    selection = "";
+    modes = { mouseTrackingMode: "none" };
+    oscHandlers = new Map<number, (data: string) => boolean>();
+    parser = {
+      registerOscHandler: (
+        ident: number,
+        callback: (data: string) => boolean
+      ): IDisposable => {
+        this.oscHandlers.set(ident, callback);
+        return { dispose() {} };
+      },
+    };
 
     constructor(options: Record<string, unknown>) {
       terminalConstructCount += 1;
@@ -50,6 +63,10 @@ vi.mock("@xterm/xterm", () => {
       return { dispose() {} };
     }
 
+    getSelection() {
+      return this.selection;
+    }
+
     dispose() {}
   }
 
@@ -66,6 +83,87 @@ vi.mock("@xterm/addon-fit", () => {
   }
 
   return { FitAddon: MockFitAddon };
+});
+
+const writeClipboardTextMock = vi.fn((_text: string) => Promise.resolve());
+vi.mock("../utils/clipboard", () => ({
+  writeClipboardText: (text: string) => writeClipboardTextMock(text),
+}));
+
+interface MockTerminalInternals {
+  selection: string;
+  modes: { mouseTrackingMode: string };
+  oscHandlers: Map<number, (data: string) => boolean>;
+}
+
+function base64Utf8(text: string): string {
+  const bytes = new TextEncoder().encode(text);
+  return btoa(String.fromCharCode(...bytes));
+}
+
+describe("terminalRegistry OSC 52 clipboard", () => {
+  afterEach(() => {
+    vi.resetModules();
+    writeClipboardTextMock.mockClear();
+    terminalConstructCount = 0;
+    document.body.innerHTML = "";
+  });
+
+  async function createEntry() {
+    const { terminalRegistry } = await import("../terminalRegistry");
+    const entry = await terminalRegistry.create("wf-osc", "sess-osc");
+    const internals = entry.term as unknown as MockTerminalInternals;
+    const sendOsc52 = (data: string) => internals.oscHandlers.get(52)?.(data);
+    return { terminalRegistry, entry, internals, sendOsc52 };
+  }
+
+  it("copies a program's OSC 52 write that follows a gesture in the terminal", async () => {
+    const { terminalRegistry, entry, internals, sendOsc52 } =
+      await createEntry();
+    entry.domEl.dispatchEvent(new Event("pointerup"));
+
+    expect(sendOsc52(`c;${base64Utf8("héllo → world")}`)).toBe(true);
+
+    expect(writeClipboardTextMock).toHaveBeenCalledWith("héllo → world");
+    // While the program owns the mouse, explicit Copy falls back to its copy.
+    internals.modes.mouseTrackingMode = "any";
+    expect(terminalRegistry.getCopyText("wf-osc", "sess-osc")).toBe(
+      "héllo → world"
+    );
+  });
+
+  it("ignores OSC 52 with no recent gesture, such as replayed output", async () => {
+    const { sendOsc52 } = await createEntry();
+
+    expect(sendOsc52(`c;${base64Utf8("replayed")}`)).toBe(true);
+
+    expect(writeClipboardTextMock).not.toHaveBeenCalled();
+  });
+
+  it("ignores OSC 52 on a viewer and never answers clipboard queries", async () => {
+    const { entry, sendOsc52 } = await createEntry();
+    entry.domEl.dispatchEvent(new Event("keydown"));
+
+    sendOsc52("c;?");
+    entry.controllerCols = 120;
+    sendOsc52(`c;${base64Utf8("controller copy")}`);
+
+    expect(writeClipboardTextMock).not.toHaveBeenCalled();
+  });
+
+  it("prefers xterm's own selection, and ignores the app copy without mouse tracking", async () => {
+    const { terminalRegistry, entry, internals, sendOsc52 } =
+      await createEntry();
+    entry.domEl.dispatchEvent(new Event("pointerup"));
+    sendOsc52(`c;${base64Utf8("app copy")}`);
+
+    expect(terminalRegistry.getCopyText("wf-osc", "sess-osc")).toBe("");
+    internals.selection = "xterm selection";
+    internals.modes.mouseTrackingMode = "any";
+    expect(terminalRegistry.getCopyText("wf-osc", "sess-osc")).toBe(
+      "xterm selection"
+    );
+  });
 });
 
 describe("terminalRegistry.attach", () => {
