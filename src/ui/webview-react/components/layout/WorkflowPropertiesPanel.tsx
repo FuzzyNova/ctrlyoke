@@ -576,8 +576,12 @@ const WorkflowPropertiesPanelInner: React.FC<{
   const isSingleStepInline = useUiStore(
     (s) => topInlineFrame(s)?.singleStep === true
   );
+  // The section edits this level's own map. Its root `worktree` reference
+  // resolves against that map only at the top level; in an inline projection
+  // it resolves against the containing workflow's (decision 4), so it neither
+  // counts here nor names the branch a lane conflicts with by reference.
   const worktreePresetUseCounts = countWorktreePresetReferences({
-    worktree: workflowProperties.worktree,
+    worktree: isInlineProjection ? undefined : workflowProperties.worktree,
     steps,
     finalStep: finalStep ?? undefined,
   });
@@ -2152,7 +2156,11 @@ const WorkflowPropertiesPanelInner: React.FC<{
                           })
                         }
                         useCounts={worktreePresetUseCounts}
-                        worktree={workflowProperties.worktree}
+                        worktree={
+                          typeof effectiveWorktree === "object"
+                            ? effectiveWorktree
+                            : undefined
+                        }
                         narrow={isNarrow}
                         expandedName={expandedWorktreePresetName}
                       />

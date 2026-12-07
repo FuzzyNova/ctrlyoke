@@ -134,6 +134,50 @@ describe("WorkflowPropertiesPanel worktree presets section", () => {
     ).toBeNull();
   });
 
+  it("counts a root reference against its own map only at the top level", () => {
+    useSettingsStore.getState().setWorkflowProperties({
+      worktree: { use: "lane" },
+      worktreePresets: PRESETS,
+    });
+    const { unmount } = render(<WorkflowPropertiesPanel />);
+    fireEvent.click(sectionToggle());
+    expect(screen.getByTestId("worktree-presets-row-lane")).toHaveTextContent(
+      "1 use"
+    );
+    unmount();
+
+    // Inside an inline projection the root reference resolves against the
+    // containing workflow's catalog, so the projection's own `lane` is unused.
+    openProjection();
+    useSettingsStore
+      .getState()
+      .setInheritedWorkflowProperties({}, { lane: { mode: "managed" } });
+    render(<WorkflowPropertiesPanel />);
+    fireEvent.click(sectionToggle());
+    expect(screen.getByTestId("worktree-presets-row-lane")).toHaveTextContent(
+      "unused"
+    );
+  });
+
+  it("warns when a named preset's branch is the resolved workflow worktree's", () => {
+    openProjection();
+    useSettingsStore.getState().setInheritedWorkflowProperties(
+      {},
+      {
+        parentDocs: { mode: "named", branch: "agent/docs" },
+      }
+    );
+    useSettingsStore.getState().setWorkflowProperties({
+      worktree: { use: "parentDocs" },
+      worktreePresets: PRESETS,
+    });
+    render(<WorkflowPropertiesPanel />);
+    fireEvent.click(sectionToggle());
+    expect(screen.getByTestId("worktree-presets-row-docs")).toHaveTextContent(
+      "This branch is the workflow's own worktree"
+    );
+  });
+
   it("Edit preset reveals the section and expands that preset's row", () => {
     useSettingsStore.getState().setWorkflowProperties({
       worktree: { use: "docs" },
