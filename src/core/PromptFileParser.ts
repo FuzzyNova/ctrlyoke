@@ -34,6 +34,7 @@ import {
   isMultiStepInlineDefinition,
   describeInvalidInlineSubWorkflowDefinition,
   type AuthoredInlineWorkflowDefinition,
+  type MultiStepInlineDefinition,
   WorkflowStep,
   SubWorkflowStep,
   isScriptStep,
@@ -44,6 +45,8 @@ import {
   getStepType,
   assertNever,
   hasExecutableSteps,
+  emptyStepField,
+  isUnfinishedStep,
   type ScriptProperties,
   type WorkflowValidationResult,
   type WorkflowValidationWarning,
@@ -376,6 +379,11 @@ function scopeInlineIssue(
   };
 }
 
+const EMPTY_FINAL_STEP_MESSAGES = {
+  [STEP_TYPES.PROMPT]: "Final step: Empty prompt text",
+  [STEP_TYPES.SCRIPT]: "Final step: Empty script command",
+} as const;
+
 /** One finding of `collectStepValidation`; `stepIndex` is the 0-based flat step it belongs to. */
 interface StepValidationIssue {
   readonly message: string;
@@ -400,6 +408,12 @@ interface StepValidationOptions {
   workingFile?: boolean;
   /** Set only for a nested inline definition validated in a working file. */
   allowEmptyInline?: boolean;
+  /**
+   * An enabled step with no prompt or script text is not an error: the load
+   * reports it as an `EMPTY_STEP` warning instead (see `emptyStepWarnings`).
+   * Defaults to `workingFile`; a nested inline definition sets it itself.
+   */
+  allowEmptySteps?: boolean;
   /**
    * The steps are read from run storage, so an inline body may hold its stable
    * ids. Independent of `workingFile`, which a load-to-run turns off.
@@ -1134,8 +1148,11 @@ export class PromptFileParser {
           )
         : [];
     const emptyStepWarnings =
-      workingFile && isObject(parsed) && Array.isArray(parsed.steps)
-        ? PromptFileParser.emptyStepWarnings(parsed.steps)
+      workingFile && isObject(parsed)
+        ? PromptFileParser.emptyStepWarnings(
+            Array.isArray(parsed.steps) ? parsed.steps : [],
+            parsed.finalStep
+          )
         : [];
     return {
       parsed,
@@ -2327,6 +2344,7 @@ export class PromptFileParser {
         workflowProperties: promptFile,
         inlineDefinitions: false,
         allowEmptyInline: allowEmpty,
+        allowEmptySteps: allowEmpty,
       });
       for (const { message, stepIndex } of content.issues) {
         issues.push({
@@ -2394,17 +2412,21 @@ export class PromptFileParser {
     const errors: StepValidationIssue[] = [];
     const warnings: WorkflowValidationWarning[] = [];
     const checkInline = options?.inlineDefinitions !== false;
-    const rejectStep = (stepIndex: number, message: string) =>
+    const rejectStep = (stepIndex: number | undefined, message: string) =>
       errors.push({ stepIndex, message });
-    // An empty prompt or script is an unfinished step. A working file (draft
-    // or run) loads it with a warning, as it does an empty inline workflow; an
-    // authored file and a launch parse still refuse it.
-    const rejectEmptyStep = (stepIndex: number, message: string) => {
-      if (!options?.workingFile) {
-        rejectStep(stepIndex, message);
-        return;
-      }
-      warnings.push(PromptFileParser.emptyStepWarning(stepIndex));
+    // An enabled prompt or inline script with no text is an unfinished step. A
+    // working file loads it with a warning, as it does an empty inline
+    // workflow (`emptyStepWarnings` raises it once, from the parse path); an
+    // authored file and a launch parse still refuse it. A disabled step is
+    // never an error. An empty script `use` is a broken reference and always is.
+    const allowEmptySteps = options?.allowEmptySteps ?? options?.workingFile;
+    const rejectEmptyStep = (
+      step: WorkflowStep,
+      stepIndex: number | undefined,
+      message: string
+    ) => {
+      if (!isUnfinishedStep(step) || allowEmptySteps) return;
+      errors.push({ stepIndex, message });
     };
 
     if (
@@ -2489,18 +2511,23 @@ export class PromptFileParser {
 
       // Script steps only require a non-empty script field
       if (isScriptStep(item)) {
-        const scriptText = isScriptStepReference(item) ? item.use : item.script;
-        if (!scriptText || scriptText.trim().length === 0) {
-          rejectEmptyStep(index, `Step ${index + 1}: Empty script command`);
+        if (isScriptStepReference(item)) {
+          if (!item.use || item.use.trim().length === 0) {
+            rejectStep(index, `Step ${index + 1}: Empty script command`);
+          }
+        } else {
+          rejectEmptyStep(
+            item,
+            index,
+            `Step ${index + 1}: Empty script command`
+          );
         }
         return;
       }
 
       if (!isPromptStep(item)) return;
 
-      if (!item.prompt || item.prompt.trim().length === 0) {
-        rejectEmptyStep(index, `Prompt ${index + 1}: Empty prompt text`);
-      }
+      rejectEmptyStep(item, index, `Prompt ${index + 1}: Empty prompt text`);
 
       if (item.endCondition && !("use" in item.endCondition)) {
         if (!item.endCondition.script) {
@@ -2522,6 +2549,21 @@ export class PromptFileParser {
     });
 
     if (options?.finalStep) {
+      const finalStep = options.finalStep;
+      const emptyField = emptyStepField(finalStep);
+      if (emptyField) {
+        rejectEmptyStep(
+          finalStep,
+          undefined,
+          EMPTY_FINAL_STEP_MESSAGES[emptyField]
+        );
+      } else if (
+        "use" in finalStep &&
+        (typeof finalStep.use !== "string" || finalStep.use.trim().length === 0)
+      ) {
+        // An empty script reference is a broken reference, never unfinished.
+        rejectStep(undefined, "Final step: Empty script command");
+      }
       warnings.push(
         ...PromptFileParser.scriptComparisonWarnings(
           options.finalStep,
@@ -2546,43 +2588,77 @@ export class PromptFileParser {
     return { issues: errors, warnings };
   }
 
-  private static emptyStepWarning(
-    stepIndex: number
-  ): WorkflowValidationWarning {
-    return {
-      code: WORKFLOW_VALIDATION_WARNING_CODES.EMPTY_STEP,
-      message: `Step ${stepIndex + 1} is empty, so this workflow can't run until it is written or disabled`,
-      propertyPointer: `/steps/${stepIndex}`,
-    };
-  }
-
   /**
-   * One warning per queued prompt or script step with no text yet, for a
-   * working file's load. `items` is the authored list, so a `parallel:` item
-   * contributes its members at their flat indices. An empty script
-   * *reference* is a broken reference, not an unfinished step, and is left to
-   * the error path.
+   * One `EMPTY_STEP` warning per enabled prompt or inline script step with no
+   * text yet, for a working file's load: the queue, the `finalStep` and, at any
+   * depth, the steps of multi-step inline definitions. This is the single
+   * place the warning is raised; `collectStepValidation` only decides whether
+   * an empty step is an error. `items` is the authored list, so a `parallel:`
+   * item contributes its members at their flat 1-based numbers. A
+   * single-step inline shorthand is not content-validated and is skipped, and
+   * an empty script *reference* is a broken reference, left to the error path.
    */
   private static emptyStepWarnings(
-    items: readonly unknown[]
+    items: readonly unknown[],
+    finalStep?: unknown
   ): WorkflowValidationWarning[] {
-    const flat = items.flatMap((entry) =>
-      isObject(entry) && Array.isArray(entry.parallel)
-        ? entry.parallel
-        : [entry]
+    const warnings: WorkflowValidationWarning[] = [];
+    /** Each queue member with its number-order and JSON pointer, parallel members flattened. */
+    const queueMembers = (
+      entries: readonly unknown[] | undefined,
+      pointer: string
+    ): Array<{ member: unknown; memberPointer: string }> =>
+      (entries ?? []).flatMap((entry, entryIndex) =>
+        isObject(entry) && Array.isArray(entry.parallel)
+          ? entry.parallel.map((member, memberIndex) => ({
+              member,
+              memberPointer: `${pointer}/steps/${entryIndex}/parallel/${memberIndex}`,
+            }))
+          : [{ member: entry, memberPointer: `${pointer}/steps/${entryIndex}` }]
+      );
+    const visitStep = (step: unknown, label: string, pointer: string): void => {
+      if (!isObject(step)) return;
+      if (isUnfinishedStep(step)) {
+        warnings.push({
+          code: WORKFLOW_VALIDATION_WARNING_CODES.EMPTY_STEP,
+          message: `${label} is empty, so this workflow can't run until it is written or disabled`,
+          propertyPointer: pointer,
+        });
+        return;
+      }
+      const definition = step.workflow;
+      if (
+        step.type !== STEP_TYPES.WORKFLOW ||
+        typeof definition === "string" ||
+        !isObject(definition)
+      ) {
+        return;
+      }
+      const authored =
+        definition as unknown as AuthoredInlineWorkflowDefinition;
+      if (!isMultiStepInlineDefinition(authored)) return;
+      visitDefinition(authored, `${label} → inline`, `${pointer}/workflow`);
+    };
+    const visitDefinition = (
+      definition: MultiStepInlineDefinition,
+      labelPrefix: string,
+      pointer: string
+    ): void => {
+      queueMembers(definition.steps, pointer).forEach(
+        ({ member, memberPointer }, index) =>
+          visitStep(member, `${labelPrefix} Step ${index + 1}`, memberPointer)
+      );
+      visitStep(
+        definition.finalStep,
+        `${labelPrefix} Final step`,
+        `${pointer}/finalStep`
+      );
+    };
+    queueMembers(items, "").forEach(({ member, memberPointer }, index) =>
+      visitStep(member, `Step ${index + 1}`, memberPointer)
     );
-    const blank = (value: unknown) =>
-      typeof value !== "string" || value.trim().length === 0;
-    return flat.flatMap((step, index) => {
-      if (!isObject(step)) return [];
-      const isScript = step.type === STEP_TYPES.SCRIPT;
-      const isPrompt =
-        step.type === undefined || step.type === STEP_TYPES.PROMPT;
-      const empty = isScript
-        ? !hasOwn(step, "use") && blank(step.script)
-        : isPrompt && blank(step.prompt);
-      return empty ? [PromptFileParser.emptyStepWarning(index)] : [];
-    });
+    visitStep(finalStep, "Final step", "/finalStep");
+    return warnings;
   }
 
   /**

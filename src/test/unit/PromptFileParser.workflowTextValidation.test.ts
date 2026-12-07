@@ -503,3 +503,186 @@ suite("PromptFileParser.validateWorkflowText", () => {
     });
   });
 });
+
+suite("PromptFileParser empty steps", () => {
+  const parser = new PromptFileParser();
+  const WORKFLOW_KEY = "empty-steps-2026-12-07T12-00-00Z" as WorkflowKey;
+  let directory: string;
+
+  setup(async () => {
+    directory = await fs.mkdtemp(
+      path.join(os.tmpdir(), "ctrlyoke-parser-empty-steps-")
+    );
+  });
+
+  teardown(async () => {
+    await fs.rm(directory, { recursive: true, force: true });
+  });
+
+  async function writeAndParse(
+    kind: "working" | "authored",
+    definition: unknown,
+    options?: { refuseEmptyInlineWorkflows?: boolean }
+  ) {
+    const filePath =
+      kind === "working"
+        ? WorkflowPaths.draftFilePath(directory, WORKFLOW_KEY)
+        : path.join(directory, "authored.ctrlyoke.json");
+    await fs.mkdir(path.dirname(filePath), { recursive: true });
+    await fs.writeFile(filePath, JSON.stringify(definition));
+    return parser.parsePromptFile(filePath, options);
+  }
+
+  function emptyStepWarnings(
+    parsed: Awaited<ReturnType<typeof writeAndParse>>
+  ) {
+    return (parsed?.warnings ?? []).filter(
+      (warning) => warning.code === WORKFLOW_VALIDATION_WARNING_CODES.EMPTY_STEP
+    );
+  }
+
+  test("a working-file load reports exactly one warning per empty step, numbered flat across parallel groups", async () => {
+    const parsed = await writeAndParse("working", {
+      steps: [
+        { prompt: "written" },
+        {
+          parallel: [
+            { prompt: "" },
+            { prompt: "written" },
+            { type: "script", script: "" },
+          ],
+        },
+        { prompt: "   " },
+      ],
+    });
+    assert.ok(parsed, parser.lastParseError?.message ?? "parse failed");
+    const warnings = emptyStepWarnings(parsed);
+    assert.deepStrictEqual(
+      warnings.map((warning) => warning.message.split(" is empty")[0]),
+      ["Step 2", "Step 4", "Step 5"]
+    );
+    assert.deepStrictEqual(
+      warnings.map((warning) => warning.propertyPointer),
+      ["/steps/1/parallel/0", "/steps/1/parallel/2", "/steps/2"]
+    );
+  });
+
+  test("a launch parse and an authored file report no warning and refuse the step instead", async () => {
+    const definition = { steps: [{ prompt: "" }, { prompt: "ok" }] };
+    const launch = await writeAndParse("working", definition, {
+      refuseEmptyInlineWorkflows: true,
+    });
+    assert.ok(launch);
+    assert.deepStrictEqual(emptyStepWarnings(launch), []);
+    for (const options of [{}, { workingFile: false }]) {
+      const result = parser.validateWorkflowSteps(launch.steps ?? [], options);
+      assert.strictEqual(result.valid, false);
+      assert.ok(result.errors.some((error) => /Empty prompt text/.test(error)));
+    }
+    // An authored file's own step validation refuses it the same way.
+    const authored = await writeAndParse("authored", definition);
+    assert.deepStrictEqual(emptyStepWarnings(authored), []);
+    assert.strictEqual(
+      parser.validateWorkflowSteps(authored?.steps ?? []).valid,
+      false
+    );
+  });
+
+  test("a disabled empty step is fine in a working file and in an authored file", async () => {
+    const definition = {
+      steps: [
+        { prompt: "", enabled: false },
+        { type: "script", script: "", enabled: false },
+        { prompt: "ok" },
+      ],
+      finalStep: { prompt: "", enabled: false },
+    };
+    for (const kind of ["working", "authored"] as const) {
+      const parsed = await writeAndParse(kind, definition);
+      assert.ok(parsed, `${kind}: ${parser.lastParseError?.message}`);
+      assert.deepStrictEqual(emptyStepWarnings(parsed), [], kind);
+      const result = parser.validateWorkflowSteps(parsed.steps ?? [], {
+        finalStep: parsed.finalStep,
+      });
+      assert.strictEqual(result.valid, true, `${kind}: ${result.errors}`);
+    }
+  });
+
+  test("an empty finalStep prompt warns in a working file and is an error elsewhere", async () => {
+    const definition = { steps: [{ prompt: "ok" }], finalStep: { prompt: "" } };
+    const working = await writeAndParse("working", definition);
+    assert.ok(working);
+    const warnings = emptyStepWarnings(working);
+    assert.strictEqual(warnings.length, 1);
+    assert.match(warnings[0].message, /^Final step is empty/);
+    assert.strictEqual(warnings[0].propertyPointer, "/finalStep");
+    assert.strictEqual(
+      parser.validateWorkflowSteps(working.steps ?? [], {
+        finalStep: working.finalStep,
+        workingFile: true,
+      }).valid,
+      true
+    );
+    const refused = parser.validateWorkflowSteps(working.steps ?? [], {
+      finalStep: working.finalStep,
+    });
+    assert.strictEqual(refused.valid, false);
+    assert.ok(refused.errors.some((e) => /Final step: Empty prompt/.test(e)));
+  });
+
+  test("an empty step inside a multi-step inline definition follows the same rule", async () => {
+    const definition = {
+      steps: [
+        {
+          type: "workflow",
+          workflow: {
+            steps: [
+              { prompt: "ok" },
+              { parallel: [{ prompt: "" }, { prompt: "ok" }] },
+            ],
+            finalStep: { prompt: " " },
+          },
+        },
+      ],
+    };
+    const working = await writeAndParse("working", definition);
+    assert.ok(working, parser.lastParseError?.message ?? "parse failed");
+    const warnings = emptyStepWarnings(working);
+    assert.deepStrictEqual(
+      warnings.map((warning) => warning.message.split(" is empty")[0]),
+      ["Step 1 → inline Step 2", "Step 1 → inline Final step"]
+    );
+    assert.deepStrictEqual(
+      warnings.map((warning) => warning.propertyPointer),
+      ["/steps/0/workflow/steps/1/parallel/0", "/steps/0/workflow/finalStep"]
+    );
+    assert.strictEqual(
+      parser.validateWorkflowSteps(working.steps ?? [], { workingFile: true })
+        .valid,
+      true
+    );
+    // Launch and authored loads refuse it.
+    assert.strictEqual(
+      parser.validateWorkflowSteps(working.steps ?? []).valid,
+      false
+    );
+    assert.strictEqual(
+      await writeAndParse("working", definition, {
+        refuseEmptyInlineWorkflows: true,
+      }).then((parsed) => emptyStepWarnings(parsed).length),
+      0
+    );
+    assert.strictEqual(await writeAndParse("authored", definition), null);
+  });
+
+  test("a script reference with an empty use stays an error, even in a working file and when disabled", async () => {
+    for (const enabled of [true, false]) {
+      const result = parser.validateWorkflowSteps(
+        [{ type: "script", use: "  ", enabled } as never],
+        { workingFile: true }
+      );
+      assert.strictEqual(result.valid, false, `enabled: ${enabled}`);
+      assert.ok(result.errors.some((e) => /Empty script command/.test(e)));
+    }
+  });
+});

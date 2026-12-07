@@ -3459,6 +3459,48 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     }
   });
 
+  test("append_step and edit_step refuse an empty prompt and leave the run unchanged", async () => {
+    const server = await setup();
+    const { run, ownerToken } = await prepareActiveRun("empty-prompt-boundary");
+    try {
+      const before = await fs.readFile(run.runFilePath, "utf8");
+      for (const prompt of ["", "  \n"]) {
+        await assert.rejects(
+          server.invokeTool(MCP_APPEND_STEP_TOOL_NAME, {
+            position: "end",
+            steps: [{ prompt }],
+          }),
+          /append_step: a step must keep a non-empty prompt/
+        );
+        await assert.rejects(
+          server.invokeTool(MCP_APPEND_STEP_TOOL_NAME, {
+            position: "end",
+            steps: [{ parallel: [{ prompt: "ok" }, { prompt }] }],
+          }),
+          /append_step: a step must keep a non-empty prompt/
+        );
+        await assert.rejects(
+          server.invokeTool(MCP_EDIT_STEP_TOOL_NAME, {
+            index: 2,
+            updates: { prompt },
+          }),
+          /edit_step: a step must keep a non-empty prompt/
+        );
+      }
+      await assert.rejects(
+        server.invokeTool(MCP_EDIT_STEP_TOOL_NAME, {
+          index: 2,
+          updates: { name: "label" },
+          clearProperties: ["prompt"],
+        }),
+        /edit_step: a step must keep a non-empty prompt/
+      );
+      assert.strictEqual(await fs.readFile(run.runFilePath, "utf8"), before);
+    } finally {
+      await releaseActiveRun(run, ownerToken);
+    }
+  });
+
   test("keeps the author's $parent: selectors but refuses any an agent adds", async () => {
     const server = await setup();
     const { run, ownerToken } = await prepareActiveRun(

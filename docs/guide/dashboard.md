@@ -174,7 +174,11 @@ that is cancelling.
 
 An empty step is an unfinished step. It loads and shows a warning, and the
 workflow can't be started while it is enabled and empty. It stays in the queue
-until you write it, disable it or delete it.
+until you write it, disable it or delete it. A disabled empty step raises no
+warning. **Save** lets you clear a step's prompt or script and come back to it,
+but an agent's `append_step` or `edit_step` call and `ctrlyoke step edit` still
+refuse an empty prompt. In a workflow file you write by hand, an enabled empty
+step is an error; it loads with a warning only from a draft or run.
 
 ### The Run menu
 

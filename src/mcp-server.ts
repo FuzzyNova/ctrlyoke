@@ -213,6 +213,7 @@ import {
 } from "./core/orchestration/GlobalWorkflowStatusService";
 import { deriveStepStatusesFromRuntime } from "./utils/StepStatusDerivation";
 import {
+  assertEditKeepsStepText,
   getReorderableStepIndices,
   RunContinuationService,
   type RunStepChange,
@@ -2122,8 +2123,17 @@ export class CtrlYokeMCPServer {
       );
     }
     for (const step of promptSteps) {
-      if ("prompt" in step)
+      if ("prompt" in step) {
+        if (
+          typeof step.prompt !== "string" ||
+          step.prompt.trim().length === 0
+        ) {
+          throw new Error(
+            `${MCP_APPEND_STEP_TOOL_NAME}: a step must keep a non-empty prompt, so nothing was added.`
+          );
+        }
         assertNoAddedParentReads(MCP_APPEND_STEP_TOOL_NAME, step);
+      }
     }
     if (
       position !== QUEUE_POSITION.NEXT &&
@@ -2439,6 +2449,10 @@ export class CtrlYokeMCPServer {
         "Script steps cannot be edited through MCP; edit_step only accepts prompt steps."
       );
     }
+    assertEditKeepsStepText(
+      { updates: updates as Partial<WorkflowStep>, clearProperties },
+      MCP_EDIT_STEP_TOOL_NAME
+    );
     if (!Number.isInteger(index)) {
       throw new Error(
         `${MCP_EDIT_STEP_TOOL_NAME}: index must be a non-negative integer`

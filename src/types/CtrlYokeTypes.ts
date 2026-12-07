@@ -1860,6 +1860,48 @@ export function hasExecutableSteps(workflow: {
   return Boolean(workflow.steps?.length) || Boolean(workflow.finalStep);
 }
 
+function isBlankText(value: unknown): boolean {
+  return typeof value !== "string" || value.trim().length === 0;
+}
+
+/**
+ * True for a prompt step with no prompt text, or an inline script step (no
+ * `use`) with no script text. A script reference, a workflow step and
+ * anything else is never empty: an empty `use` is a broken reference, not an
+ * unfinished step. Ignores `enabled`; see {@link isUnfinishedStep}. Accepts
+ * raw authored data as well as typed steps, so the parser, the engine and the
+ * webview share one test.
+ */
+export function isEmptyStep(step: unknown): boolean {
+  return emptyStepField(step) !== undefined;
+}
+
+/** Which text field of an empty step is blank (`prompt` or `script`), or undefined when the step is not empty. */
+export function emptyStepField(
+  step: unknown
+): typeof STEP_TYPES.PROMPT | typeof STEP_TYPES.SCRIPT | undefined {
+  if (typeof step !== "object" || step === null || Array.isArray(step)) {
+    return undefined;
+  }
+  const record = step as Record<string, unknown>;
+  switch (record.type ?? STEP_TYPES.PROMPT) {
+    case STEP_TYPES.PROMPT:
+      return isBlankText(record.prompt) ? STEP_TYPES.PROMPT : undefined;
+    case STEP_TYPES.SCRIPT:
+      return !Object.prototype.hasOwnProperty.call(record, "use") &&
+        isBlankText(record.script)
+        ? STEP_TYPES.SCRIPT
+        : undefined;
+    default:
+      return undefined;
+  }
+}
+
+/** An empty step that is enabled, so the workflow cannot run until it is written or disabled. */
+export function isUnfinishedStep(step: unknown): boolean {
+  return isEmptyStep(step) && (step as { enabled?: unknown }).enabled !== false;
+}
+
 /**
  * Script execution output captured from a ScriptStep run.
  * Stored in PromptRuntimeMetadata to enable priorContext injection for script steps.

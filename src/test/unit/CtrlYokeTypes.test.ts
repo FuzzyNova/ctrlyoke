@@ -2,14 +2,17 @@ import * as assert from "assert";
 import * as fs from "fs";
 import * as path from "path";
 import { suite, test } from "mocha";
+import { STEP_TYPES } from "../../types/DashboardConstants";
 import {
   computeActiveExecutionMs,
   assertNever,
   frozenActiveExecutionMs,
   getStepType,
   hasWorkflowStepProgress,
+  isEmptyStep,
   isScriptStep,
   isPromptStep,
+  isUnfinishedStep,
   workflowDisplayStep,
   workflowStepProgressAccessibleLabel,
   workflowStepProgressLabel,
@@ -266,5 +269,45 @@ suite("CtrlYokeTypes workflowStepProgressAccessibleLabel", () => {
         workflowStepProgressAccessibleLabel(summary) === "final step";
       assert.strictEqual(visibleIsFinal, spokenIsFinal);
     }
+  });
+});
+
+suite("isEmptyStep and isUnfinishedStep", () => {
+  test("true for a prompt or inline script step with no text", () => {
+    for (const step of [
+      { prompt: "" },
+      { prompt: "  \n" },
+      {},
+      { type: STEP_TYPES.PROMPT, prompt: "" },
+      { type: STEP_TYPES.SCRIPT, script: "" },
+      { type: STEP_TYPES.SCRIPT, script: "   " },
+      { type: STEP_TYPES.SCRIPT },
+    ]) {
+      assert.strictEqual(isEmptyStep(step), true, JSON.stringify(step));
+    }
+  });
+
+  test("false for written text, a script reference, a workflow step and non-steps", () => {
+    for (const step of [
+      { prompt: "go" },
+      { type: STEP_TYPES.SCRIPT, script: "npm test" },
+      { type: STEP_TYPES.SCRIPT, use: "" },
+      { type: STEP_TYPES.SCRIPT, use: "lint" },
+      { type: STEP_TYPES.WORKFLOW, workflow: { steps: [] } },
+      { type: STEP_TYPES.WORKFLOW, workflow: "" },
+      null,
+      undefined,
+      "prompt",
+      [],
+    ]) {
+      assert.strictEqual(isEmptyStep(step), false, JSON.stringify(step));
+    }
+  });
+
+  test("a disabled empty step is not unfinished", () => {
+    assert.strictEqual(isUnfinishedStep({ prompt: "" }), true);
+    assert.strictEqual(isUnfinishedStep({ prompt: "", enabled: true }), true);
+    assert.strictEqual(isUnfinishedStep({ prompt: "", enabled: false }), false);
+    assert.strictEqual(isUnfinishedStep({ prompt: "go" }), false);
   });
 });

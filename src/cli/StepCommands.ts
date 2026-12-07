@@ -3,7 +3,10 @@ import type { RunAddress } from "../types/SubWorkflowTypes";
 import { formatChildRunSelector } from "../utils/ChildRunSelector";
 import { parseCliPromptFile } from "./CliPromptFile";
 import { resolveCliFileArgument } from "./CliFileArgument";
-import { RunContinuationService } from "../core/orchestration/RunContinuationService";
+import {
+  RunContinuationService,
+  assertEditKeepsStepText,
+} from "../core/orchestration/RunContinuationService";
 import { WorkflowLineageRepository } from "../core/orchestration/WorkflowLineageRepository";
 import { OutputHistoryManager } from "../core/orchestration/OutputHistoryManager";
 import type {
@@ -78,6 +81,7 @@ export async function editStepCommand(
 ): Promise<void> {
   const index = parseStepIndex(options.index);
   const change = await parseStepChange(file, options.prompt, context);
+  assertEditKeepsStepText(change, "step edit");
   const target = await resolveEditTarget(
     options.workflow,
     options.run,
