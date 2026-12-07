@@ -1,6 +1,8 @@
 import * as assert from "assert";
 import {
   retryWithBackoff,
+  retryOnError,
+  pollUntil,
   PermanentFailureError,
   stopRetrying,
 } from "../utils/RetryUtils";
@@ -410,6 +412,232 @@ suite("RetryUtils", () => {
 
       assert.strictEqual(result, undefined);
       assert.strictEqual(attempts, 2); // Should stop at second attempt
+    });
+  });
+
+  /** A fake clock whose `sleep` advances it, so waits cost no real time. */
+  function fakeClock() {
+    let time = 0;
+    const waits: number[] = [];
+    return {
+      waits,
+      now: () => time,
+      sleep: async (ms: number) => {
+        waits.push(ms);
+        time += ms;
+      },
+    };
+  }
+
+  suite("retryOnError", () => {
+    test("returns the first success without waiting", async () => {
+      const clock = fakeClock();
+      const result = await retryOnError(async () => "ok", clock);
+      assert.strictEqual(result, "ok");
+      assert.deepStrictEqual(clock.waits, []);
+    });
+
+    test("retries accepted errors with doubling, capped delays", async () => {
+      const clock = fakeClock();
+      let calls = 0;
+      const result = await retryOnError(
+        async () => {
+          if (++calls < 5) throw new Error("transient");
+          return "done";
+        },
+        { initialDelayMs: 5, backoffFactor: 2, maxDelayMs: 15, ...clock }
+      );
+      assert.strictEqual(result, "done");
+      assert.deepStrictEqual(clock.waits, [5, 10, 15, 15]);
+    });
+
+    test("throws a rejected error at once, without waiting", async () => {
+      const clock = fakeClock();
+      let calls = 0;
+      const real = new Error("EEXIST");
+      await assert.rejects(
+        retryOnError(
+          async () => {
+            calls++;
+            throw real;
+          },
+          { shouldRetry: () => false, initialDelayMs: 5, ...clock }
+        ),
+        (error) => error === real
+      );
+      assert.strictEqual(calls, 1);
+      assert.deepStrictEqual(clock.waits, []);
+    });
+
+    test("rethrows the last error unchanged when attempts run out", async () => {
+      const clock = fakeClock();
+      let calls = 0;
+      await assert.rejects(
+        retryOnError(
+          async () => {
+            throw new Error(`failure ${++calls}`);
+          },
+          { maxAttempts: 3, ...clock }
+        ),
+        /failure 3/
+      );
+      assert.strictEqual(calls, 3);
+    });
+
+    test("never waits past the budget and rethrows when it is spent", async () => {
+      const clock = fakeClock();
+      let calls = 0;
+      await assert.rejects(
+        retryOnError(
+          async () => {
+            calls++;
+            throw new Error("held");
+          },
+          { budgetMs: 100, initialDelayMs: 40, backoffFactor: 2, ...clock }
+        ),
+        /held/
+      );
+      // 40 + 60 (clamped from 80) uses the window exactly; no wait overshoots.
+      assert.deepStrictEqual(clock.waits, [40, 60]);
+      assert.strictEqual(calls, 3);
+    });
+
+    test("a zero budget tries exactly once", async () => {
+      let calls = 0;
+      await assert.rejects(
+        retryOnError(
+          async () => {
+            calls++;
+            throw new Error("once");
+          },
+          { budgetMs: 0, ...fakeClock() }
+        ),
+        /once/
+      );
+      assert.strictEqual(calls, 1);
+    });
+
+    test("reports each retry to onRetry before waiting", async () => {
+      const clock = fakeClock();
+      const seen: Array<{
+        attempt: number;
+        delayMs: number;
+        remainingMs: number;
+      }> = [];
+      let calls = 0;
+      await retryOnError(
+        async () => {
+          if (++calls < 3) throw new Error("again");
+        },
+        {
+          budgetMs: 1000,
+          initialDelayMs: 10,
+          backoffFactor: 2,
+          onRetry: ({ attempt, delayMs, remainingMs }) =>
+            seen.push({ attempt, delayMs, remainingMs }),
+          ...clock,
+        }
+      );
+      assert.deepStrictEqual(seen, [
+        { attempt: 1, delayMs: 10, remainingMs: 990 },
+        { attempt: 2, delayMs: 20, remainingMs: 970 },
+      ]);
+    });
+
+    test("an abort during the wait throws abortError, else the last error", async () => {
+      const controller = new AbortController();
+      const stop = new Error("stopped");
+      await assert.rejects(
+        retryOnError(
+          async () => {
+            throw new Error("busy");
+          },
+          {
+            signal: controller.signal,
+            abortError: () => stop,
+            sleep: async () => controller.abort(),
+          }
+        ),
+        (error) => error === stop
+      );
+      const again = new AbortController();
+      await assert.rejects(
+        retryOnError(
+          async () => {
+            throw new Error("busy");
+          },
+          { signal: again.signal, sleep: async () => again.abort() }
+        ),
+        /busy/
+      );
+    });
+  });
+
+  suite("pollUntil", () => {
+    test("returns the first truthy probe result", async () => {
+      const clock = fakeClock();
+      let calls = 0;
+      const result = await pollUntil(
+        async () => (++calls === 3 ? "ready" : false),
+        {
+          timeoutMs: 1000,
+          intervalMs: 10,
+          ...clock,
+        }
+      );
+      assert.strictEqual(result, "ready");
+      assert.deepStrictEqual(clock.waits, [10, 10]);
+    });
+
+    test("probes once even with a zero timeout", async () => {
+      let calls = 0;
+      const result = await pollUntil(
+        async () => {
+          calls++;
+          return undefined;
+        },
+        { timeoutMs: 0, intervalMs: 10, ...fakeClock() }
+      );
+      assert.strictEqual(result, undefined);
+      assert.strictEqual(calls, 1);
+    });
+
+    test("gives up at the deadline without sleeping past it", async () => {
+      const clock = fakeClock();
+      const result = await pollUntil(async () => false, {
+        timeoutMs: 25,
+        intervalMs: 10,
+        ...clock,
+      });
+      assert.strictEqual(result, undefined);
+      assert.deepStrictEqual(clock.waits, [10, 10, 5]);
+    });
+
+    test("propagates a probe failure instead of treating it as not yet", async () => {
+      await assert.rejects(
+        pollUntil(
+          async () => {
+            throw new Error("probe broke");
+          },
+          { timeoutMs: 1000, intervalMs: 10, ...fakeClock() }
+        ),
+        /probe broke/
+      );
+    });
+
+    test("stops with undefined once aborted", async () => {
+      const controller = new AbortController();
+      controller.abort();
+      let calls = 0;
+      const result = await pollUntil(
+        async () => {
+          calls++;
+          return true;
+        },
+        { timeoutMs: 1000, intervalMs: 10, signal: controller.signal }
+      );
+      assert.strictEqual(result, undefined);
+      assert.strictEqual(calls, 0);
     });
   });
 });

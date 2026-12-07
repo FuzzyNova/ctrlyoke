@@ -3,6 +3,7 @@ import {
   PAUSE_REASON_CODES,
 } from "../types/DashboardConstants";
 import type { WorkflowPauseReason } from "../types/CtrlYokeTypes";
+import { waitForRetryDelay } from "../utils/RetryUtils";
 
 const MAX_DELAY_MS = 2_147_483_647;
 
@@ -18,20 +19,9 @@ export async function waitForUsageGuardResumes(options: {
   const now = options.now ?? Date.now;
   const sleep =
     options.sleep ??
-    ((delay, signal) =>
-      new Promise<void>((resolve) => {
-        if (signal.aborted) {
-          resolve();
-          return;
-        }
-        const finish = (): void => {
-          clearTimeout(timer);
-          signal.removeEventListener("abort", finish);
-          resolve();
-        };
-        const timer = setTimeout(finish, delay);
-        signal.addEventListener("abort", finish, { once: true });
-      }));
+    (async (delay: number, signal: AbortSignal): Promise<void> => {
+      await waitForRetryDelay(delay, signal);
+    });
   while (!options.signal.aborted) {
     const state = options.getState();
     const reason = state.pauseReason;

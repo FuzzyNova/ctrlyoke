@@ -39,13 +39,10 @@ import {
 } from "./PersistedSchemaGuard";
 import { generateOwnerToken, isOwnerStale } from "./LockSafetyPrimitives";
 import { hasErrnoCode, getErrnoCode } from "./ErrorUtils";
+import { pollUntil } from "./RetryUtils";
 
 const ACQUIRE_TIMEOUT_MS = 5_000;
 const ACQUIRE_RETRY_DELAY_MS = 50;
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
 
 /** Reclaim only the stale owner inspected by the caller, under the lock mutex. */
 async function reclaimIfStale(
@@ -301,54 +298,59 @@ export class WorkflowLockManager {
     );
     await fs.promises.mkdir(path.dirname(lockPath), { recursive: true });
     const content = JSON.stringify(lock, null, 2);
-    const startTime = Date.now();
-
-    do {
-      const acquired = await withFileLock(lockPath, async () => {
-        try {
-          const handle = await fs.promises.open(lockPath, "wx");
+    const acquired = await pollUntil(
+      async () => {
+        const created = await withFileLock(lockPath, async () => {
           try {
-            await handle.writeFile(content, "utf8");
-          } finally {
-            await handle.close();
+            const handle = await fs.promises.open(lockPath, "wx");
+            try {
+              await handle.writeFile(content, "utf8");
+            } finally {
+              await handle.close();
+            }
+            Log.debug(
+              `[WorkflowLockManager] acquireLock: ${workflowKey} ${lock.runRef}`
+            );
+            return true;
+          } catch (error) {
+            if (!hasErrnoCode(error, NODE_ERROR_CODES.EEXIST)) {
+              throw error;
+            }
+            return false;
           }
-          Log.debug(
-            `[WorkflowLockManager] acquireLock: ${workflowKey} ${lock.runRef}`
-          );
-          return true;
-        } catch (error) {
-          if (!hasErrnoCode(error, NODE_ERROR_CODES.EEXIST)) {
-            throw error;
-          }
-          return false;
-        }
-      });
+        });
 
-      if (acquired) return;
-      const existing = await readWorkflowLock(workspaceRoot, workflowKey);
-      // Never remove a lock that changed after inspection; revalidate it under
-      // the shared mutex before reclaiming.
-      const reclaimed = await reclaimIfStale(
-        lockPath,
-        existing?.ownerToken,
-        async (stale) => {
-          await settleDeadRunTree(
-            workspaceRoot,
-            workflowKey,
-            stale,
-            lock.runRef
-          );
+        if (created) return true;
+        const existing = await readWorkflowLock(workspaceRoot, workflowKey);
+        // Never remove a lock that changed after inspection; revalidate it under
+        // the shared mutex before reclaiming.
+        const reclaimed = await reclaimIfStale(
+          lockPath,
+          existing?.ownerToken,
+          async (stale) => {
+            await settleDeadRunTree(
+              workspaceRoot,
+              workflowKey,
+              stale,
+              lock.runRef
+            );
+          }
+        );
+        if (!reclaimed && options.refuseLiveHolder) {
+          const current = await readWorkflowLock(workspaceRoot, workflowKey);
+          if (current) {
+            const refusal = await options.refuseLiveHolder(current);
+            if (refusal) throw refusal;
+          }
         }
-      );
-      if (!reclaimed && options.refuseLiveHolder) {
-        const current = await readWorkflowLock(workspaceRoot, workflowKey);
-        if (current) {
-          const refusal = await options.refuseLiveHolder(current);
-          if (refusal) throw refusal;
-        }
+        return false;
+      },
+      {
+        timeoutMs: ACQUIRE_TIMEOUT_MS,
+        intervalMs: ACQUIRE_RETRY_DELAY_MS,
       }
-      await sleep(ACQUIRE_RETRY_DELAY_MS);
-    } while (Date.now() - startTime < ACQUIRE_TIMEOUT_MS);
+    );
+    if (acquired) return;
 
     throw new Error(
       `Timed out waiting for runner lock: ${workflowKey} (held by a live owner)`

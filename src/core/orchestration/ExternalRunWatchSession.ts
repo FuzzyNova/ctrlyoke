@@ -25,6 +25,7 @@ import { invalidateRunSummaryFor } from "./RunSummaryCache";
 import { readWorkflowLockOwnershipInspection } from "../../utils/WorkflowLockInspector";
 import type { StepWithRuntimeStatus } from "../../utils/StepStatusDerivation";
 import { getErrnoCode } from "../../utils/ErrorUtils";
+import { retryOnError } from "../../utils/RetryUtils";
 
 export type ExternalRunWatchFinishReason =
   "terminal-working-file" | "lock-deleted" | "lock-stale" | "ownership-changed";
@@ -56,6 +57,9 @@ export type ExternalRunWatchFinishReason =
  * intermittently break click hit-testing near a responsive-layout breakpoint.
  */
 const WORKING_FILE_CHANGE_THROTTLE_MS = 150;
+/** One re-read, shortly after, covers a writer caught mid-write. */
+const WORKING_FILE_READ_ATTEMPTS = 2;
+const WORKING_FILE_READ_RETRY_DELAY_MS = 50;
 
 export class ExternalRunWatchSession implements Disposable {
   private disposables: Disposable[] = [];
@@ -193,7 +197,27 @@ export class ExternalRunWatchSession implements Disposable {
     }, WORKING_FILE_CHANGE_THROTTLE_MS);
   }
 
-  private async handleWorkingFileChange(retried = false): Promise<void> {
+  private async handleWorkingFileChange(): Promise<void> {
+    try {
+      // A parse error usually means the file was caught mid-write: retry once.
+      await retryOnError(() => this.applyWorkingFileChange(), {
+        maxAttempts: WORKING_FILE_READ_ATTEMPTS,
+        initialDelayMs: WORKING_FILE_READ_RETRY_DELAY_MS,
+        onRetry: () =>
+          Log.trace(
+            `[ExternalRunWatchSession] handleWorkingFileChange: parse error, retrying in ${WORKING_FILE_READ_RETRY_DELAY_MS}ms`
+          ),
+      });
+    } catch (err) {
+      Log.warn(
+        `[ExternalRunWatchSession] handleWorkingFileChange: failed to parse working file after retry:`,
+        err
+      );
+    }
+  }
+
+  /** Read the working file once and publish it; a missing file is not an error. */
+  private async applyWorkingFileChange(): Promise<void> {
     // Mechanism 3 of the run-summary cache: the CLI binary is a separate
     // process, so its writes cannot reach the write-through invalidation, and
     // it is the one out-of-process writer that writes in a tight loop — fast
@@ -249,19 +273,7 @@ export class ExternalRunWatchSession implements Disposable {
         // File was deleted — that's fine, the lock watcher will handle it
         return;
       }
-      if (!retried) {
-        // JSON parse error: file may be mid-write — retry once after 50ms
-        Log.trace(
-          `[ExternalRunWatchSession] handleWorkingFileChange: parse error, retrying in 50ms`
-        );
-        await new Promise((resolve) => setTimeout(resolve, 50));
-        await this.handleWorkingFileChange(true);
-      } else {
-        Log.warn(
-          `[ExternalRunWatchSession] handleWorkingFileChange: failed to parse working file after retry:`,
-          err
-        );
-      }
+      throw err;
     }
   }
 

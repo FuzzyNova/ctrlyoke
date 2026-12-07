@@ -5,6 +5,7 @@ import type { WorkflowKey } from "../types/CtrlYokeTypes";
 import type { ChildRunPath } from "../types/SubWorkflowTypes";
 import { NODE_ERROR_CODES } from "../types/DashboardConstants";
 import { hasErrnoCode } from "./ErrorUtils";
+import { pollUntil } from "./RetryUtils";
 
 export interface WorkflowStopRequest {
   ownerToken: string;
@@ -110,15 +111,17 @@ export async function waitForWorkflowStopRequestPickup(
   timeoutMs: number,
   pollMs = 100
 ): Promise<boolean> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    try {
-      await fs.stat(requestPath);
-    } catch (error) {
-      if (hasErrnoCode(error, NODE_ERROR_CODES.ENOENT)) return true;
-      throw error;
-    }
-    await new Promise((resolve) => setTimeout(resolve, pollMs));
-  }
-  return false;
+  const pickedUp = await pollUntil(
+    async () => {
+      try {
+        await fs.stat(requestPath);
+        return false;
+      } catch (error) {
+        if (hasErrnoCode(error, NODE_ERROR_CODES.ENOENT)) return true;
+        throw error;
+      }
+    },
+    { timeoutMs, intervalMs: pollMs }
+  );
+  return pickedUp === true;
 }

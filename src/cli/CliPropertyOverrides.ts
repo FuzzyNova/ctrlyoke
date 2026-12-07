@@ -17,6 +17,7 @@ import {
 } from "../types/CtrlYokeTypes";
 import type { PromptQueue } from "../core/PromptQueue";
 import { DefinitionRevisionConflictError } from "../core/orchestration/RevisionPrecondition";
+import { retryOnError } from "../utils/RetryUtils";
 import type { CliExecutionOptions } from "./CliRunCommandDefinitions";
 
 /** CLI property flag names that can be extended to workflow steps. */
@@ -461,35 +462,40 @@ export async function persistForcedStepOverrides(
   queue: PromptQueue,
   overrides: CliPropertyOverrides
 ): Promise<string[]> {
-  for (let attempt = 1; ; attempt++) {
-    // Read the root and queue steps together before applying anything. A
-    // conflict resyncs both, so each attempt starts from its loaded definition.
-    const workflow = queue.getWorkflowFile();
-    const before = new Map(Object.entries(structuredClone(workflow)));
-    const definition = { ...workflow, steps: queue.getState().steps };
-    const notices = applyCliPropertyOverrides(definition, overrides);
-    const after = new Map(Object.entries(definition));
-    const properties: Record<string, unknown> = {};
-    for (const key of new Set([...before.keys(), ...after.keys()])) {
-      if (
-        key === PROMPT_PROPERTIES.STEPS ||
-        key === PROMPT_PROPERTIES.PARALLEL_GROUPS ||
-        key === PROMPT_PROPERTIES.RUNTIME
-      )
-        continue;
-      if (!isDeepStrictEqual(before.get(key), after.get(key)))
-        properties[key] = after.get(key);
-    }
-    try {
-      await queue.commitInPlaceStepEdits(properties, true);
-      return notices;
-    } catch (error) {
-      if (!(error instanceof DefinitionRevisionConflictError)) throw error;
-      if (attempt >= FORCED_OVERRIDE_COMMIT_ATTEMPTS) {
-        throw new Error(
-          `Cannot apply --force: the workflow definition kept changing while it was saved (${error.message}); try again`
-        );
+  try {
+    return await retryOnError(
+      async () => {
+        // Read the root and queue steps together before applying anything. A
+        // conflict resyncs both, so each attempt starts from its loaded definition.
+        const workflow = queue.getWorkflowFile();
+        const before = new Map(Object.entries(structuredClone(workflow)));
+        const definition = { ...workflow, steps: queue.getState().steps };
+        const notices = applyCliPropertyOverrides(definition, overrides);
+        const after = new Map(Object.entries(definition));
+        const properties: Record<string, unknown> = {};
+        for (const key of new Set([...before.keys(), ...after.keys()])) {
+          if (
+            key === PROMPT_PROPERTIES.STEPS ||
+            key === PROMPT_PROPERTIES.PARALLEL_GROUPS ||
+            key === PROMPT_PROPERTIES.RUNTIME
+          )
+            continue;
+          if (!isDeepStrictEqual(before.get(key), after.get(key)))
+            properties[key] = after.get(key);
+        }
+        await queue.commitInPlaceStepEdits(properties, true);
+        return notices;
+      },
+      {
+        maxAttempts: FORCED_OVERRIDE_COMMIT_ATTEMPTS,
+        shouldRetry: (error) =>
+          error instanceof DefinitionRevisionConflictError,
       }
-    }
+    );
+  } catch (error) {
+    if (!(error instanceof DefinitionRevisionConflictError)) throw error;
+    throw new Error(
+      `Cannot apply --force: the workflow definition kept changing while it was saved (${error.message}); try again`
+    );
   }
 }

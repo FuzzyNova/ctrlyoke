@@ -60,7 +60,7 @@ import {
   FileLockUnavailableError,
   type FileLockOptions,
 } from "../../utils/FileLockUtils";
-import { waitForRetryDelay } from "../../utils/RetryUtils";
+import { retryOnError, waitForRetryDelay } from "../../utils/RetryUtils";
 import { readWorkflowLockInspection } from "../../utils/WorkflowLockInspector";
 import {
   WORKTREE_MANAGEMENT_ACTIONS,
@@ -1448,33 +1448,35 @@ export class WorktreeManager {
   ): Promise<ExecutionLeaseHandle> {
     let attempt: () => Promise<ExecutionLeaseHandle> = () =>
       this.leaseManager.acquire(request);
-    const deadline = this.now() + this.mergeLeaseWaitMs;
-    let delay = MERGE_LEASE_WAIT_INITIAL_DELAY_MS;
-    for (;;) {
-      try {
-        return await attempt();
-      } catch (error) {
-        if (
-          !(error instanceof ExecutionLeaseConflictError) ||
-          !isSiblingMergeLeaseConflict(
-            request.delegationChain,
-            error.conflictingLeases
-          )
-        ) {
-          throw error;
-        }
-        const remaining = deadline - this.now();
-        if (remaining <= 0) {
-          throw new Error(
-            `waited ${this.mergeLeaseWaitMs / 1000}s for a sibling lane's merge. ${error.message}`
-          );
-        }
-        if (signal?.aborted) throw new MergeLeaseWaitStoppedError();
-        await this.sleep(Math.min(delay, remaining), signal);
-        if (signal?.aborted) throw new MergeLeaseWaitStoppedError();
-        delay = Math.min(delay * 2, MERGE_LEASE_WAIT_MAX_DELAY_MS);
-        attempt = error.retry;
-      }
+    const isSiblingConflict = (
+      error: unknown
+    ): error is ExecutionLeaseConflictError =>
+      error instanceof ExecutionLeaseConflictError &&
+      isSiblingMergeLeaseConflict(
+        request.delegationChain,
+        error.conflictingLeases
+      );
+    try {
+      return await retryOnError(() => attempt(), {
+        shouldRetry: isSiblingConflict,
+        budgetMs: this.mergeLeaseWaitMs,
+        initialDelayMs: MERGE_LEASE_WAIT_INITIAL_DELAY_MS,
+        backoffFactor: 2,
+        maxDelayMs: MERGE_LEASE_WAIT_MAX_DELAY_MS,
+        signal,
+        abortError: () => new MergeLeaseWaitStoppedError(),
+        sleep: this.sleep,
+        now: this.now,
+        // The conflict carries the retry that re-acquires on the same request.
+        onRetry: ({ error }) => {
+          attempt = (error as ExecutionLeaseConflictError).retry;
+        },
+      });
+    } catch (error) {
+      if (!isSiblingConflict(error)) throw error;
+      throw new Error(
+        `waited ${this.mergeLeaseWaitMs / 1000}s for a sibling lane's merge. ${error.message}`
+      );
     }
   }
 

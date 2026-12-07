@@ -3,6 +3,7 @@ import * as path from "node:path";
 import { randomBytes } from "crypto";
 import { NODE_ERROR_CODES } from "../types/DashboardConstants";
 import { hasErrnoCode, getErrnoCode } from "./ErrorUtils";
+import { retryOnError } from "./RetryUtils";
 
 /** Read an editable file, treating only a missing file as an empty document. */
 export async function readFileForEdit(
@@ -108,10 +109,6 @@ export interface RenameRetryOptions {
   now?: () => number;
 }
 
-function defaultSleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
 /**
  * True for the Windows sharing failures that clear once another handle lets go:
  * a rename over a file someone has open, or an exclusive create of a path whose
@@ -126,11 +123,11 @@ export function isTransientSharingError(error: unknown): boolean {
  * `fs.rename`, retrying only the transient sharing codes above for up to
  * `budgetMs`. Every other failure — `ENOENT`, `ENOTEMPTY`, `EEXIST`, `EXDEV` —
  * is a real conflict the caller must see immediately, so it propagates on the
- * first attempt. That distinction is the whole point of this helper and is why
- * it is not `retryWithBackoff` from `RetryUtils`: that one retries every error
- * and reports exhaustion as `undefined`, which would both delay the callers who
- * act on those codes (`EEXIST` from the staging publish *is* the run-ref
- * collision check) and discard the error they need to act on.
+ * first attempt (`EEXIST` from the staging publish *is* the run-ref collision
+ * check). That is why this uses `retryOnError` — which retries only what
+ * `shouldRetry` accepts and rethrows the real error — rather than
+ * `retryWithBackoff`, which retries every error and reports exhaustion as
+ * `undefined`.
  *
  * On exhaustion the last transient error is rethrown unchanged, so the caller
  * still reports the real `EPERM`.
@@ -140,38 +137,23 @@ export async function renameWithTransientRetry(
   destination: string,
   options: RenameRetryOptions = {}
 ): Promise<void> {
-  const budgetMs = options.budgetMs ?? DEFAULT_RENAME_BUDGET_MS;
   const rename = options.rename ?? fs.rename;
-  const sleep = options.sleep ?? defaultSleep;
-  const now = options.now ?? Date.now;
-  const startedAt = now();
-  let delay = RENAME_INITIAL_DELAY_MS;
-
-  for (let attempt = 1; ; attempt++) {
-    try {
-      await rename(source, destination);
-      return;
-    } catch (error) {
-      if (!isTransientSharingError(error)) {
-        throw error;
-      }
-      const elapsedMs = now() - startedAt;
-      // Never overshoot the window: a wait that would end outside it is a wait
-      // the caller did not ask for.
-      const wait = Math.min(delay, budgetMs - elapsedMs);
-      if (wait <= 0) {
-        throw error;
-      }
+  await retryOnError(() => rename(source, destination), {
+    shouldRetry: isTransientSharingError,
+    budgetMs: options.budgetMs ?? DEFAULT_RENAME_BUDGET_MS,
+    initialDelayMs: RENAME_INITIAL_DELAY_MS,
+    backoffFactor: 2,
+    maxDelayMs: RENAME_MAX_DELAY_MS,
+    sleep: options.sleep,
+    now: options.now,
+    onRetry: ({ attempt, error, elapsedMs, remainingMs }) =>
       options.onTransientRetry?.({
         attempt,
         elapsedMs,
-        remainingMs: budgetMs - elapsedMs - wait,
+        remainingMs,
         error: error as NodeJS.ErrnoException,
-      });
-      await sleep(wait);
-      delay = Math.min(delay * 2, RENAME_MAX_DELAY_MS);
-    }
-  }
+      }),
+  });
 }
 
 /**

@@ -270,3 +270,149 @@ export async function retryWithBackoff<T>(
   // All attempts exhausted
   return undefined;
 }
+
+/** Details of a failed attempt that {@link retryOnError} is about to retry. */
+export interface RetryOnErrorInfo {
+  /** 1-indexed attempt that just failed. */
+  attempt: number;
+  /** The error being retried. */
+  error: unknown;
+  /** The wait before the next attempt, already clamped to the budget. */
+  delayMs: number;
+  /** Time since the first attempt started. */
+  elapsedMs: number;
+  /** Budget left once this wait completes; `Infinity` without a budget. */
+  remainingMs: number;
+}
+
+export interface RetryOnErrorOptions {
+  /**
+   * Whether `error` is worth another attempt. Anything else is thrown at once,
+   * so a real conflict is never delayed. Defaults to retrying every error.
+   */
+  shouldRetry?: (error: unknown, attempt: number) => boolean;
+  /** Maximum attempts, the first included. Defaults to unlimited (bound it with `budgetMs`). */
+  maxAttempts?: number;
+  /**
+   * Wall-clock window for retries, in ms. The first attempt always runs, so
+   * `0` means "try once". Retrying stops as soon as the next wait would leave
+   * the window; a wait is never allowed to overshoot it.
+   */
+  budgetMs?: number;
+  /** First wait between attempts. @default 0 */
+  initialDelayMs?: number;
+  /** Multiplier applied to the wait after each retry; `1` is a fixed delay. @default 1 */
+  backoffFactor?: number;
+  /** Cap on the wait once it has grown. Defaults to no cap. */
+  maxDelayMs?: number;
+  /** Ends a wait early. A stop throws `abortError()` if given, else the last error. */
+  signal?: AbortSignal;
+  abortError?: () => Error;
+  /** Called before each wait, for logging an operation that is taking a while. */
+  onRetry?: (info: RetryOnErrorInfo) => void;
+  /**
+   * Injectable for tests. `sleep` and `now` go together: faking one without
+   * the other either busy-loops for the real budget or never passes the first
+   * wait.
+   */
+  sleep?: (ms: number, signal?: AbortSignal) => Promise<unknown>;
+  now?: () => number;
+}
+
+/**
+ * Retry an operation that signals failure by throwing, retrying only the
+ * errors `shouldRetry` accepts and giving the caller the real error when it
+ * gives up.
+ *
+ * Unlike {@link retryWithBackoff}, which retries every error and reports
+ * exhaustion as `undefined`, this is for callers that act on the error itself:
+ * a `EEXIST` that is a genuine collision must surface on the first attempt,
+ * and a transient `EPERM` that outlasts the window must still be reported as
+ * that `EPERM`. Exhaustion rethrows the last error unchanged.
+ */
+export async function retryOnError<T>(
+  operation: (attempt: number) => Promise<T>,
+  options: RetryOnErrorOptions = {}
+): Promise<T> {
+  const {
+    shouldRetry = () => true,
+    maxAttempts = Number.POSITIVE_INFINITY,
+    budgetMs = Number.POSITIVE_INFINITY,
+    initialDelayMs = 0,
+    backoffFactor = 1,
+    maxDelayMs = Number.POSITIVE_INFINITY,
+    signal,
+    abortError,
+    onRetry,
+    sleep = waitForRetryDelay,
+    now = Date.now,
+  } = options;
+  const startedAt = now();
+  let delayMs = initialDelayMs;
+
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await operation(attempt);
+    } catch (error) {
+      if (!shouldRetry(error, attempt) || attempt >= maxAttempts) {
+        throw error;
+      }
+      const elapsedMs = now() - startedAt;
+      const waitMs = Math.min(delayMs, budgetMs - elapsedMs);
+      if (budgetMs - elapsedMs <= 0) {
+        throw error;
+      }
+      if (signal?.aborted) {
+        throw abortError?.() ?? error;
+      }
+      onRetry?.({
+        attempt,
+        error,
+        delayMs: waitMs,
+        elapsedMs,
+        remainingMs: budgetMs - elapsedMs - waitMs,
+      });
+      await sleep(waitMs, signal);
+      if (signal?.aborted) {
+        throw abortError?.() ?? error;
+      }
+      delayMs = Math.min(delayMs * backoffFactor, maxDelayMs);
+    }
+  }
+}
+
+export interface PollUntilOptions {
+  /** How long to keep probing, in ms. The probe always runs at least once. */
+  timeoutMs: number;
+  /** Wait between probes, in ms. */
+  intervalMs: number;
+  /** Ends the poll early, resolving `undefined`. */
+  signal?: AbortSignal;
+  /** Injectable for tests; see {@link RetryOnErrorOptions.sleep}. */
+  sleep?: (ms: number, signal?: AbortSignal) => Promise<unknown>;
+  now?: () => number;
+}
+
+/**
+ * Probe repeatedly until it returns something truthy or `timeoutMs` passes.
+ *
+ * For waiting on a condition that is not an error (a file to disappear, a lock
+ * to be released). The probe's own exceptions propagate: a probe that throws
+ * is a failure, not "not yet". Resolves `undefined` on timeout or abort.
+ */
+export async function pollUntil<T>(
+  probe: () => Promise<T | null | undefined | false>,
+  options: PollUntilOptions
+): Promise<T | undefined> {
+  const { timeoutMs, intervalMs, signal, sleep = waitForRetryDelay } = options;
+  const now = options.now ?? Date.now;
+  const deadline = now() + timeoutMs;
+  for (;;) {
+    if (signal?.aborted) return undefined;
+    const result = await probe();
+    if (result) return result;
+    const remainingMs = deadline - now();
+    if (remainingMs <= 0) return undefined;
+    await sleep(Math.min(intervalMs, remainingMs), signal);
+  }
+}
