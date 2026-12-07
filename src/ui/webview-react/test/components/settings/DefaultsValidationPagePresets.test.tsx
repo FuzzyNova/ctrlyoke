@@ -7,6 +7,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DefaultsValidationPage } from "@components/settings/defaults/DefaultsValidationPage";
+import { ConditionPresetsCard } from "@components/settings/defaults/ConditionPresetsCard";
 import { SETTING_SCOPES } from "@/types/messages";
 import { useUiStore } from "@store/uiStore";
 import {
@@ -98,13 +99,18 @@ function renderPage(
     },
     isMultiRoot: false,
   };
+  const pageProps = {
+    settings,
+    activeScope: options.scope ?? SETTING_SCOPES.WORKSPACE,
+    onUpdate,
+    onReset: () => undefined,
+  };
+  // The default cards live on Validation; the library card on Definitions.
   render(
-    <DefaultsValidationPage
-      settings={settings}
-      activeScope={options.scope ?? SETTING_SCOPES.WORKSPACE}
-      onUpdate={onUpdate}
-      onReset={() => undefined}
-    />
+    <>
+      <DefaultsValidationPage {...pageProps} />
+      <ConditionPresetsCard {...pageProps} />
+    </>
   );
   return onUpdate;
 }
@@ -352,7 +358,7 @@ describe("DefaultsValidationPage default conditions", () => {
     expect(screen.queryByTestId("stub-editor-global-default-end")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Edit preset/ }));
     expect(useUiStore.getState().globalSettingsRevealRequest?.id).toBe(
-      "landmark:validation.conditionPresets"
+      "landmark:definitions.conditionPresets"
     );
     choose("Default End Condition", "None");
     expect(onUpdate).toHaveBeenLastCalledWith(

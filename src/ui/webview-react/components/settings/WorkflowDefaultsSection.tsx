@@ -13,7 +13,7 @@ import {
 } from "../../types/drawerPages";
 import { PageTitle } from "../shared/PageTitle";
 import { DefaultsHarnessPage } from "./defaults/DefaultsHarnessPage";
-import { DefaultsContextPage } from "./defaults/DefaultsContextPage";
+import { DefaultsDefinitionsPage } from "./defaults/DefaultsDefinitionsPage";
 import { DefaultsValidationPage } from "./defaults/DefaultsValidationPage";
 import { DefaultsMcpPage } from "./defaults/DefaultsMcpPage";
 import { DefaultsHooksPage } from "./defaults/DefaultsHooksPage";
@@ -59,8 +59,8 @@ export function WorkflowDefaultsSection({
         {activePage === DRAWER_PAGES.HARNESS && (
           <DefaultsHarnessPage {...pageProps} />
         )}
-        {activePage === DRAWER_PAGES.CONTEXT && (
-          <DefaultsContextPage {...pageProps} />
+        {activePage === DRAWER_PAGES.DEFINITIONS && (
+          <DefaultsDefinitionsPage {...pageProps} />
         )}
         {activePage === DRAWER_PAGES.VALIDATION && (
           <DefaultsValidationPage {...pageProps} />

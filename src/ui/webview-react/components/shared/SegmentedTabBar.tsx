@@ -4,14 +4,23 @@ import type { HarnessId } from "../../types/messages";
 import type { TabIconOverride } from "./tabBadgeUtils";
 import { Icon } from "./Icon";
 
-export interface SegmentedTab<Id extends string> {
+/**
+ * Where a tab's icon comes from. Every tab names exactly one, so no kind is
+ * the implicit fallback for a tab that names none.
+ */
+export type SegmentedTabIcon =
+  | { codicon: string; customIcon?: never; harnessIcon?: never }
+  /** A class from the custom-icon pipeline, drawn as `custom-icon icon-<name>`. */
+  | { customIcon: string; codicon?: never; harnessIcon?: never }
+  /** The active harness's logo (a robot codicon until `harnessId` is known). */
+  | { harnessIcon: true; codicon?: never; customIcon?: never };
+
+export type SegmentedTab<Id extends string> = {
   id: Id;
   label: string;
-  /** Codicon name. Omit for the Harness tab, which uses HarnessIcon. */
-  codicon?: string;
   /** Tab is visible but shows "Coming Soon" placeholder content. */
   placeholder?: boolean;
-}
+} & SegmentedTabIcon;
 
 export interface SegmentedTabBarProps<Id extends string> {
   tabs: readonly SegmentedTab<Id>[];
@@ -19,7 +28,7 @@ export interface SegmentedTabBarProps<Id extends string> {
   onTabChange: (id: Id) => void;
   /** Accessible name for this tablist. */
   ariaLabel: string;
-  /** Active harness ID for tabs without a codicon. */
+  /** Active harness ID for tabs with `harnessIcon`. */
   harnessId?: HarnessId;
   /** Per-tab icon/color overrides driven by resolved property state. */
   tabOverrides?: Partial<Record<Id, TabIconOverride>>;
@@ -55,6 +64,7 @@ export function SegmentedTabBar<Id extends string>({
         const accessibleLabel =
           count === undefined ? tab.label : `${tab.label}, ${count} matches`;
         const codicon = override?.codicon ?? tab.codicon;
+        const customIcon = codicon ? undefined : tab.customIcon;
         const statusColor = override?.statusColor;
         const inactiveColor =
           statusColor ?? override?.color ?? "text-description-fg";
@@ -108,7 +118,12 @@ export function SegmentedTabBar<Id extends string>({
                   </span>
                 ) : null}
               </span>
-            ) : harnessId ? (
+            ) : customIcon ? (
+              <i
+                aria-hidden="true"
+                className={`custom-icon icon-large icon-${customIcon} ${iconOpacity}`}
+              />
+            ) : tab.harnessIcon && harnessId ? (
               <HarnessIcon
                 harnessId={harnessId}
                 size={20}

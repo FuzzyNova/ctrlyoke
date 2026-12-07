@@ -1530,6 +1530,11 @@ interface UiActions {
   ) => void;
   clearWorktreePresetRevealRequest: () => void;
   /**
+   * Open the workflow properties panel (the mobile overlay when `mobile`) on
+   * its Definitions page; the step drawer's Definitions page points here.
+   */
+  openWorkflowDefinitions: (options: { mobile: boolean }) => void;
+  /**
    * Record a picker shortcut press. A workflow-level target also opens the
    * workflow properties panel (the mobile overlay when `mobile`), so its
    * picker can mount and claim the request.
@@ -3210,6 +3215,14 @@ export const useUiStore = create<UiState & UiActions>()(
         })),
       clearWorktreePresetRevealRequest: () =>
         set({ worktreePresetRevealRequest: null }),
+
+      openWorkflowDefinitions: ({ mobile }) =>
+        set({
+          workflowPropertiesActivePage: DRAWER_PAGES.DEFINITIONS,
+          ...(mobile
+            ? { mobileWorkflowPropsOpen: true }
+            : { settingsCollapsed: false }),
+        }),
 
       requestPickerShortcut: (target, { mobile }) =>
         set((state) => ({

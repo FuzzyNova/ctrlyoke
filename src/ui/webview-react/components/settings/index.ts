@@ -20,7 +20,7 @@ export { RunHistorySection } from "./RunHistorySection";
 export { StatusLineSection } from "./StatusLineSection";
 // Defaults sub-pages
 export { DefaultsHarnessPage } from "./defaults/DefaultsHarnessPage";
-export { DefaultsContextPage } from "./defaults/DefaultsContextPage";
+export { DefaultsDefinitionsPage } from "./defaults/DefaultsDefinitionsPage";
 export { DefaultsValidationPage } from "./defaults/DefaultsValidationPage";
 export { DefaultsMcpPage } from "./defaults/DefaultsMcpPage";
 export { DefaultsHooksPage } from "./defaults/DefaultsHooksPage";

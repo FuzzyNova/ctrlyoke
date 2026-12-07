@@ -118,7 +118,7 @@ describe("WorkflowPropertiesPanel permissions", () => {
 
   describe("presets library rows", () => {
     function openPresets(): void {
-      fireEvent.click(screen.getByRole("tab", { name: "Validation" }));
+      fireEvent.click(screen.getByRole("tab", { name: "Definitions" }));
       fireEvent.click(
         screen.getByRole("button", { name: /Condition presets \(\d+\)/i })
       );
@@ -129,14 +129,17 @@ describe("WorkflowPropertiesPanel permissions", () => {
     it("opens the preset library in Settings from the section header", () => {
       useUiStore.setState({ globalSettingsOpen: false });
       render(<WorkflowPropertiesPanel />);
-      fireEvent.click(screen.getByRole("tab", { name: "Validation" }));
-      fireEvent.click(screen.getByRole("button", { name: /Open library/ }));
+      fireEvent.click(screen.getByRole("tab", { name: "Definitions" }));
+      // Condition presets come first under Presets, then Worktree presets.
+      fireEvent.click(
+        screen.getAllByRole("button", { name: /Open library/ })[0]
+      );
       const state = useUiStore.getState();
       expect(state.globalSettingsOpen).toBe(true);
       expect(state.globalSettingsActiveTab).toBe(GLOBAL_SETTINGS_TABS.WORKFLOW);
       expect(state.globalSettingsRevealRequest).toMatchObject({
-        id: "landmark:validation.conditionPresets",
-        page: "validation",
+        id: "landmark:definitions.conditionPresets",
+        page: "definitions",
       });
     });
 
@@ -199,6 +202,8 @@ describe("WorkflowPropertiesPanel permissions", () => {
         screen.getByLabelText("Include committed in this workflow")
       );
       expect(conditions()).toEqual({});
+      // The reference lives on Validation; the catalog is on Definitions.
+      fireEvent.click(screen.getByRole("tab", { name: "Validation" }));
       expect(
         screen.getByText(/Preset 'committed' isn't defined in this workflow/i)
       ).toBeInTheDocument();
@@ -956,7 +961,7 @@ describe("WorkflowPropertiesPanel variables", () => {
     });
 
     render(<WorkflowPropertiesPanel />);
-    fireEvent.click(screen.getByRole("tab", { name: "Context" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Definitions" }));
 
     expect(screen.getByLabelText("Name for region")).toHaveValue("region");
     expect(screen.getByLabelText("Value for region")).toHaveValue("us-east-1");
@@ -966,7 +971,7 @@ describe("WorkflowPropertiesPanel variables", () => {
 
   it("posts a new variable through workflow-property updates", () => {
     render(<WorkflowPropertiesPanel />);
-    fireEvent.click(screen.getByRole("tab", { name: "Context" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Definitions" }));
 
     fireEvent.click(screen.getByRole("button", { name: "+ Add variable" }));
     const name = screen.getByLabelText("variable name");
@@ -989,7 +994,7 @@ describe("WorkflowPropertiesPanel variables", () => {
     });
 
     render(<WorkflowPropertiesPanel />);
-    fireEvent.click(screen.getByRole("tab", { name: "Context" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Definitions" }));
     const value = screen.getByLabelText("Value for region");
     fireEvent.change(value, { target: { value: "eu-west-1" } });
     fireEvent.blur(value);
@@ -1004,7 +1009,7 @@ describe("WorkflowPropertiesPanel variables", () => {
     });
   });
 
-  it("opens the Context page and focuses a variable the editor asks to reveal", async () => {
+  it("opens the Definitions page and focuses a variable the editor asks to reveal", async () => {
     useSettingsStore.getState().setWorkflowProperties({
       vars: { region: "us-east-1", retries: "3" },
     });
@@ -1051,7 +1056,7 @@ describe("WorkflowPropertiesPanel variables", () => {
     });
 
     render(<WorkflowPropertiesPanel />);
-    fireEvent.click(screen.getByRole("tab", { name: "Context" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Definitions" }));
     fireEvent.click(screen.getByRole("button", { name: "Delete region" }));
 
     expect(useSettingsStore.getState().workflowProperties.vars).toBeUndefined();
@@ -1960,14 +1965,21 @@ describe("WorkflowPropertiesPanel picker shortcuts", () => {
     await waitFor(() => expect(listbox).toHaveFocus());
   });
 
-  it("switches to the Context page for the resume-session picker", async () => {
+  it("switches to the Harness page for the resume-session picker", async () => {
+    useUiStore.setState({
+      workflowPropertiesActivePage: DRAWER_PAGES.DEFINITIONS,
+    });
     render(<WorkflowPropertiesPanel />);
-    expect(screen.getByRole("tab", { name: "Harness" })).toHaveAttribute(
+    expect(screen.getByRole("tab", { name: "Definitions" })).toHaveAttribute(
       "aria-selected",
       "true"
     );
 
     press(PICKER_SHORTCUT_TARGETS.WORKFLOW_RESUME);
+    expect(screen.getByRole("tab", { name: "Harness" })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    );
 
     const listbox = await screen.findByRole("listbox");
     expect(listbox).toHaveAttribute("id", "settings-resume-session-listbox");

@@ -117,7 +117,7 @@ export function WorktreePresetsCard({
   return (
     <div
       className="border border-panel-border rounded-sm p-3 group"
-      data-settings-search-id="landmark:harness.worktreePresets"
+      data-settings-search-id="landmark:definitions.worktreePresets"
     >
       <div className="flex items-center gap-2 text-xs font-semibold uppercase text-description-fg mb-1">
         {header(SETTING_PATHS.WORKTREE_PRESETS, "Worktree presets")}
@@ -128,7 +128,7 @@ export function WorktreePresetsCard({
       </p>
       <div
         className="text-xs text-description-fg mb-2"
-        data-settings-search-id="landmark:harness.defaultWorktreePresets"
+        data-settings-search-id="landmark:definitions.defaultWorktreePresets"
       >
         {header(
           SETTING_PATHS.DEFAULTS_WORKTREE_PRESETS,

@@ -26,7 +26,6 @@ import {
 import {
   GeneralSection,
   TemplatesSection,
-  StepPresetsSection,
   WorkflowDefaultsSection,
   ExecutionSection,
   WorktreesSection,
@@ -542,14 +541,6 @@ export function GlobalSettingsDrawer() {
                   {fullSettings &&
                     effectiveActiveTab === GLOBAL_SETTINGS_TABS.TEMPLATES && (
                       <TemplatesSection
-                        settings={fullSettings}
-                        {...sectionProps}
-                      />
-                    )}
-                  {fullSettings &&
-                    effectiveActiveTab ===
-                      GLOBAL_SETTINGS_TABS.STEP_PRESETS && (
-                      <StepPresetsSection
                         settings={fullSettings}
                         {...sectionProps}
                       />

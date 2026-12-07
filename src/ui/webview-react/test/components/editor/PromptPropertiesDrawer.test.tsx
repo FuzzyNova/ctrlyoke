@@ -637,7 +637,7 @@ describe("PromptPropertiesDrawer resume session", () => {
       <PromptPropertiesDrawer
         isOpen
         onClose={() => undefined}
-        activePage={DRAWER_PAGES.CONTEXT}
+        activePage={DRAWER_PAGES.HARNESS}
       />
     );
   }
@@ -915,5 +915,62 @@ describe("PromptPropertiesDrawer condition presets", () => {
         "typecheck",
       ]);
     });
+  });
+});
+
+describe("PromptPropertiesDrawer Definitions page", () => {
+  beforeEach(() => {
+    resetStores();
+  });
+
+  afterEach(cleanup);
+
+  it("points at the workflow and opens the workflow panel on Definitions", () => {
+    useUiStore.setState({
+      settingsCollapsed: true,
+      workflowPropertiesActivePage: DRAWER_PAGES.HARNESS,
+    });
+    render(
+      <PromptPropertiesDrawer
+        isOpen
+        onClose={() => undefined}
+        activePage={DRAWER_PAGES.DEFINITIONS}
+      />
+    );
+    expect(
+      screen.getByText("Variables and presets are defined on the workflow.")
+    ).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Open workflow definitions" })
+    );
+    expect(useUiStore.getState().workflowPropertiesActivePage).toBe(
+      DRAWER_PAGES.DEFINITIONS
+    );
+    expect(useUiStore.getState().settingsCollapsed).toBe(false);
+  });
+
+  it("shows the Session group on the Harness page and no longer on Definitions", () => {
+    const { unmount } = render(
+      <PromptPropertiesDrawer
+        isOpen
+        onClose={() => undefined}
+        activePage={DRAWER_PAGES.HARNESS}
+      />
+    );
+    expect(screen.getByText("Session")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /^Resume Session/ })
+    ).toBeInTheDocument();
+    unmount();
+    render(
+      <PromptPropertiesDrawer
+        isOpen
+        onClose={() => undefined}
+        activePage={DRAWER_PAGES.DEFINITIONS}
+      />
+    );
+    expect(
+      screen.queryByRole("button", { name: /^Resume Session/ })
+    ).toBeNull();
   });
 });

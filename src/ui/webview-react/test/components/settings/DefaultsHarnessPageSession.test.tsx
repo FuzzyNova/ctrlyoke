@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { DefaultsContextPage } from "@components/settings/defaults/DefaultsContextPage";
+import { DefaultsHarnessPage } from "@components/settings/defaults/DefaultsHarnessPage";
 import { SETTING_SCOPES } from "@/types/messages";
 import { CTRLYOKE_SETTINGS_DEFAULTS } from "@root/types/CtrlYokeSettings";
 import type { PriorContext } from "@root/types/CtrlYokeTypes";
@@ -16,7 +16,7 @@ function renderPage(priorContext: PriorContext, onUpdate = vi.fn()) {
     isMultiRoot: false,
   };
   render(
-    <DefaultsContextPage
+    <DefaultsHarnessPage
       settings={settings}
       activeScope={SETTING_SCOPES.USER}
       onUpdate={onUpdate}
@@ -26,7 +26,15 @@ function renderPage(priorContext: PriorContext, onUpdate = vi.fn()) {
   return onUpdate;
 }
 
-describe("DefaultsContextPage prior context", () => {
+describe("DefaultsHarnessPage session defaults", () => {
+  it("renders the Session group with resume session and prior context", () => {
+    renderPage("none");
+    expect(screen.getByText("Session Defaults")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Reset Resume existing session" })
+    ).toBeInTheDocument();
+  });
+
   it("shows a Previous N default as itself rather than None", () => {
     renderPage({ previous: 3 });
     expect(
@@ -44,7 +52,11 @@ describe("DefaultsContextPage prior context", () => {
 
   it("does not offer a run address, which settings cannot store", () => {
     renderPage("none");
-    fireEvent.click(screen.getByRole("button", { name: /^None,/ }));
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: /^None, defaults\.priorContext/,
+      })
+    );
     expect(
       screen.queryByRole("button", { name: /Completed run output/ })
     ).not.toBeInTheDocument();
