@@ -188,6 +188,10 @@ points at that file, written the same way the step editor's file chooser writes
 it. A favorite with no file, or whose file no longer exists, is copied in as an
 inline workflow instead, after the same confirmation as **Copy from existing…**.
 
+**Manage presets…**, at the bottom of the menu, opens
+[Settings → Step Presets](/guide/settings), where you add, rename, delete and
+describe presets in your library.
+
 A preset is copied into the queue as an ordinary step, so editing the preset
 later doesn't change steps you already added. A preset that declares params
 (such as `branch` in `merge-branch`) first opens an **Add "name"** form; a

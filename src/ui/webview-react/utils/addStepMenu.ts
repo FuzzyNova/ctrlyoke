@@ -70,7 +70,11 @@ export interface AddStepPresetMenu {
     favorite: FavoriteWorkflowOption,
     afterIndex: number
   ) => void;
+  /** Opens the settings page that manages the preset library. */
+  onManagePresets?: () => void;
 }
+
+export const MANAGE_PRESETS_LABEL = "Manage presets…";
 
 export const PRESET_SUBMENU_LABELS = {
   PROMPT: "Prompt presets",
@@ -243,6 +247,18 @@ export function buildAddStepMenuItems(
     : [];
   if (presetEntries.length > 0) {
     items.push({ type: "divider" }, ...presetEntries);
+  }
+  // Opening settings changes no workflow, so it is never disabled.
+  if (presetMenu?.onManagePresets) {
+    items.push(
+      { type: "divider" },
+      {
+        label: MANAGE_PRESETS_LABEL,
+        icon: "codicon-library",
+        disabled: false,
+        onClick: presetMenu.onManagePresets,
+      }
+    );
   }
   return items;
 }

@@ -16,6 +16,9 @@ import { quoteReferencePath } from "./ContextReferenceBuilder";
 export const TEMPLATE_VARIABLE_PATTERN =
   /(?<!\{)\{(?:(file|text):)?([a-z][a-zA-Z0-9]*)\}(?!\})/g;
 
+/** A legal step preset param name (`$defs/stepPreset` `params` keys). */
+export const STEP_PRESET_PARAM_NAME_PATTERN = /^[A-Za-z][A-Za-z0-9_]*$/;
+
 /**
  * Matches one step preset placeholder. A preset substitutes only the names it
  * declares, so its pattern accepts every legal param name

@@ -119,11 +119,11 @@ Open it from the gear button (**Global Settings**) in the dashboard header.
   how many matches it holds.
 - **Open settings file.** Opens the `settings.json` for the selected scope in the editor.
 
-The drawer has 17 tabs:
+The drawer has 18 tabs:
 
 | Group        | Tabs                                                          |
 | ------------ | ------------------------------------------------------------- |
-| Core         | General, Workflow Defaults, Templates                         |
+| Core         | General, Workflow Defaults, Templates, Step Presets           |
 | Execution    | Execution, Worktrees                                          |
 | Output       | Terminal, Status Line, Commit Message                         |
 | Security     | Secrets                                                       |
@@ -154,6 +154,16 @@ remain available when you clear a saved value. See
 **Defaults** on a wide screen and below it on a narrow one, installs templates from the community
 library into the selected scope; see
 [Community templates](/workflows/templates#community-templates).
+
+**Step Presets** manages the saved steps behind the
+[Add step menu](/guide/dashboard#add-step-menu) (**Manage presets…** opens this tab). It lists the
+built-in presets, which are read-only but can be duplicated, then the library of the selected
+User or Workspace scope, which you can add to, rename and delete from. The other scope's presets
+are listed read-only and labelled. A row shows the preset's type, description, whether it is hidden
+from agents, and the first line of its step. Expand a row to edit its description, its params
+(type, description, default; a param with no default is required) and whether agents can queue it
+with `append_step`. Each change writes one `stepPresets` entry in that scope's `settings.json`.
+Workspace presets from a workspace you have not trusted are not shown.
 
 If a settings file was written by a newer version of ctrlyoke, the drawer shows **These settings
 use a newer format. Update ctrlyoke to edit them.** and stays read-only until you update.

@@ -255,3 +255,47 @@ describe("buildAddStepMenuItems favorite workflows", () => {
     expect(row.disabledTitle).toBe("Read-only");
   });
 });
+
+describe("buildAddStepMenuItems Manage presets", () => {
+  it("adds Manage presets… after a divider, even with no presets", () => {
+    const onManagePresets = vi.fn();
+    const items = build(presetMenu({ onManagePresets }), { disabled: true });
+    const last = items[items.length - 1] as ContextMenuItem;
+    expect(last.label).toBe("Manage presets…");
+    expect(items[items.length - 2]).toEqual({ type: "divider" });
+    // Opening settings stays available while step inserts are disabled.
+    expect(last.disabled).toBe(false);
+    last.onClick();
+    expect(onManagePresets).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a single divider between the preset submenus and Manage presets…", () => {
+    const items = build(
+      presetMenu({
+        presets: [promptPreset],
+        onManagePresets: vi.fn(),
+      })
+    );
+    expect(items.filter((i) => !("label" in i))).toHaveLength(2);
+    expect((items[items.length - 1] as ContextMenuItem).label).toBe(
+      "Manage presets…"
+    );
+  });
+
+  it("is omitted without a handler and appears in the context menu submenu", () => {
+    expect(
+      build(presetMenu()).some(
+        (i) => "label" in i && i.label === "Manage presets…"
+      )
+    ).toBe(false);
+    const menu = buildAddStepSubmenu("Add step", {
+      afterIndex: 0,
+      disabled: false,
+      onAddStep: vi.fn(),
+      presetMenu: presetMenu({ onManagePresets: vi.fn() }),
+    });
+    expect(
+      menu.submenu.some((i) => "label" in i && i.label === "Manage presets…")
+    ).toBe(true);
+  });
+});

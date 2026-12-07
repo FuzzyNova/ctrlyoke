@@ -1,0 +1,275 @@
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { StepPresetsSection } from "@components/settings/StepPresetsSection";
+import { CTRLYOKE_SETTINGS_DEFAULTS } from "@root/types/CtrlYokeSettings";
+import type { StepPreset } from "@root/types/CtrlYokeTypes";
+import { SETTING_PATHS, SETTING_SCOPES } from "@root/types/DashboardConstants";
+import type {
+  FullGlobalSettings,
+  SettingWriteScope,
+} from "@root/types/WebviewMessageTypes";
+
+vi.mock("@hooks/useElementNarrow", () => ({
+  useElementNarrow: () => [() => undefined, false],
+}));
+afterEach(cleanup);
+
+const P = SETTING_PATHS.STEP_PRESETS;
+const own: StepPreset = {
+  description: "Mine",
+  step: { prompt: "Check\nthe thing" },
+};
+const hidden: StepPreset = {
+  mcp: false,
+  step: { type: "script", script: "npm run lint" },
+};
+const other: StepPreset = {
+  step: { type: "workflow", workflow: "child.ctrlyoke.yaml" },
+};
+const withParams: StepPreset = {
+  params: { branch: { description: "Branch" } },
+  step: { prompt: "Merge {branch}" },
+};
+
+function setup(scope: SettingWriteScope = SETTING_SCOPES.USER, mine = {}) {
+  const update = vi.fn();
+  const otherScope =
+    scope === SETTING_SCOPES.USER
+      ? SETTING_SCOPES.WORKSPACE
+      : SETTING_SCOPES.USER;
+  const settings = {
+    settings: CTRLYOKE_SETTINGS_DEFAULTS,
+    sources: { [P]: scope },
+    isMultiRoot: false,
+    stepPresetsByScope: {
+      [scope]: { own, hidden, withParams, ...mine },
+      [otherScope]: { theirs: other },
+    },
+  } as unknown as FullGlobalSettings;
+  render(
+    <StepPresetsSection
+      settings={settings}
+      activeScope={scope}
+      onUpdate={update}
+      onReset={() => undefined}
+    />
+  );
+  return update;
+}
+
+const rows = () =>
+  screen
+    .getAllByTestId(/^global-step-presets-row-/)
+    .map((row) => row.dataset.testid);
+
+describe("StepPresetsSection", () => {
+  it("lists built-ins first, then the other scope, then the active library", () => {
+    setup();
+    expect(rows()).toEqual([
+      "global-step-presets-row-fix-tests",
+      "global-step-presets-row-lint-and-commit",
+      "global-step-presets-row-merge-branch",
+      "global-step-presets-row-theirs",
+      "global-step-presets-row-own",
+      "global-step-presets-row-hidden",
+      "global-step-presets-row-withParams",
+    ]);
+  });
+
+  it("makes built-ins read-only with Duplicate and no Delete", () => {
+    const update = setup();
+    expect(screen.queryByLabelText("Delete preset fix-tests")).toBeNull();
+    fireEvent.click(screen.getByLabelText("Duplicate preset fix-tests"));
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(update).toHaveBeenCalledWith(
+      `${P}.fix-testsCopy`,
+      expect.objectContaining({
+        step: expect.objectContaining({ name: "Fix tests" }),
+      })
+    );
+  });
+
+  it("shows type chip, description, hidden-from-agents and the first line", () => {
+    setup();
+    const row = within(screen.getByTestId("global-step-presets-row-own"));
+    expect(row.getByText("prompt")).toBeTruthy();
+    expect(row.getByText("Mine")).toBeTruthy();
+    expect(row.getByText("Check")).toBeTruthy();
+    const hiddenRow = within(
+      screen.getByTestId("global-step-presets-row-hidden")
+    );
+    expect(hiddenRow.getByText("script")).toBeTruthy();
+    expect(hiddenRow.getByText("Hidden from agents")).toBeTruthy();
+    expect(hiddenRow.getByText("npm run lint")).toBeTruthy();
+    const theirs = within(screen.getByTestId("global-step-presets-row-theirs"));
+    expect(theirs.getByText("workflow")).toBeTruthy();
+    expect(theirs.getByText("child.ctrlyoke.yaml")).toBeTruthy();
+  });
+
+  it("writes a single entry for a new preset, never the whole map", () => {
+    const update = setup();
+    fireEvent.change(screen.getByLabelText("New preset name"), {
+      target: { value: "fresh" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add preset" }));
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(update).toHaveBeenCalledWith(`${P}.fresh`, { step: { prompt: "" } });
+  });
+
+  it("deletes one entry", () => {
+    const update = setup();
+    fireEvent.click(screen.getByLabelText("Delete preset own"));
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(update).toHaveBeenCalledWith(`${P}.own`, undefined);
+  });
+
+  it("renames as one set plus one delete", () => {
+    const update = setup();
+    fireEvent.click(screen.getByLabelText("own preset"));
+    const input = screen.getByLabelText("Name", {
+      selector: "#global-step-presets-own-name",
+    });
+    fireEvent.change(input, { target: { value: "renamed" } });
+    fireEvent.blur(input);
+    expect(update).toHaveBeenCalledTimes(2);
+    expect(update).toHaveBeenCalledWith(`${P}.renamed`, own);
+    expect(update).toHaveBeenCalledWith(`${P}.own`, undefined);
+  });
+
+  it("refuses built-in, duplicate and invalid names", () => {
+    const update = setup();
+    const input = screen.getByLabelText("New preset name");
+    const add = screen.getByRole("button", { name: "Add preset" });
+    for (const value of ["fix-tests", "own", "1bad", "has space", "a.b"]) {
+      fireEvent.change(input, { target: { value } });
+      fireEvent.click(add);
+      expect(
+        document.getElementById("global-step-presets-new-name-error")
+      ).toBeTruthy();
+    }
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it("shows the other scope's entries read-only and labelled", () => {
+    const update = setup();
+    expect(screen.getByText("Workspace")).toBeTruthy();
+    expect(screen.queryByLabelText("Delete preset theirs")).toBeNull();
+    fireEvent.click(screen.getByLabelText("theirs preset"));
+    expect(
+      (
+        screen.getByLabelText("Description", {
+          selector: "#global-step-presets-theirs-description",
+        }) as HTMLInputElement
+      ).readOnly
+    ).toBe(true);
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it("edits description and the MCP toggle as a single entry write", () => {
+    const update = setup();
+    fireEvent.click(screen.getByLabelText("own preset"));
+    const description = screen.getByLabelText("Description", {
+      selector: "#global-step-presets-own-description",
+    });
+    fireEvent.change(description, { target: { value: "New" } });
+    fireEvent.blur(description);
+    expect(update).toHaveBeenLastCalledWith(`${P}.own`, {
+      ...own,
+      description: "New",
+    });
+    fireEvent.click(screen.getByLabelText("Available to agents (MCP) for own"));
+    expect(update).toHaveBeenLastCalledWith(`${P}.own`, { ...own, mcp: false });
+    expect(update).toHaveBeenCalledTimes(2);
+  });
+
+  it("re-enables a hidden preset by dropping mcp", () => {
+    const update = setup();
+    fireEvent.click(screen.getByLabelText("hidden preset"));
+    fireEvent.click(
+      screen.getByLabelText("Available to agents (MCP) for hidden")
+    );
+    expect(update).toHaveBeenCalledWith(`${P}.hidden`, {
+      step: hidden.step,
+    });
+  });
+
+  it("edits params: required chip, default, type, add and remove", () => {
+    const update = setup();
+    fireEvent.click(screen.getByLabelText("withParams preset"));
+    expect(screen.getByText("Required")).toBeTruthy();
+
+    const def = screen.getByLabelText("Default of param branch");
+    fireEvent.change(def, { target: { value: "main" } });
+    fireEvent.blur(def);
+    expect(update).toHaveBeenLastCalledWith(`${P}.withParams`, {
+      ...withParams,
+      params: { branch: { description: "Branch", default: "main" } },
+    });
+
+    fireEvent.change(screen.getByLabelText("Type of param branch"), {
+      target: { value: "select" },
+    });
+    expect(update).toHaveBeenLastCalledWith(
+      `${P}.withParams`,
+      expect.objectContaining({
+        params: { branch: { description: "Branch", type: "select" } },
+      })
+    );
+
+    fireEvent.change(screen.getByLabelText("New param name"), {
+      target: { value: "target_dir" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add param" }));
+    expect(update).toHaveBeenLastCalledWith(
+      `${P}.withParams`,
+      expect.objectContaining({
+        params: { branch: withParams.params!.branch, target_dir: {} },
+      })
+    );
+
+    fireEvent.click(screen.getByLabelText("Remove param branch"));
+    const last = update.mock.calls[update.mock.calls.length - 1];
+    expect(last[0]).toBe(`${P}.withParams`);
+    expect(last[1].params).toBeUndefined();
+  });
+
+  it("refuses invalid and duplicate param names", () => {
+    const update = setup();
+    fireEvent.click(screen.getByLabelText("withParams preset"));
+    const input = screen.getByLabelText("New param name");
+    for (const value of ["bad-name", "9x", "branch"]) {
+      fireEvent.change(input, { target: { value } });
+      fireEvent.click(screen.getByRole("button", { name: "Add param" }));
+      expect(screen.getByRole("alert")).toBeTruthy();
+    }
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it("offers no Edit step button yet", () => {
+    setup();
+    fireEvent.click(screen.getByLabelText("own preset"));
+    expect(screen.queryByRole("button", { name: "Edit step" })).toBeNull();
+  });
+
+  it("resets by deleting each visible library entry, not the map", () => {
+    const update = setup();
+    fireEvent.click(screen.getByLabelText("Reset Step presets"));
+    expect(update.mock.calls.map((c) => c[0]).sort()).toEqual(
+      [`${P}.hidden`, `${P}.own`, `${P}.withParams`].sort()
+    );
+    expect(update.mock.calls.every((c) => c[1] === undefined)).toBe(true);
+  });
+
+  it("edits only the workspace library in workspace scope", () => {
+    const update = setup(SETTING_SCOPES.WORKSPACE);
+    expect(screen.getByText("User")).toBeTruthy();
+    fireEvent.click(screen.getByLabelText("Delete preset own"));
+    expect(update).toHaveBeenCalledWith(`${P}.own`, undefined);
+  });
+});

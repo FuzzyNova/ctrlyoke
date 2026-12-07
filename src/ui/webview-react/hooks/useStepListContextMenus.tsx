@@ -15,6 +15,7 @@ import { buildWorkflowStepEnabledState } from "@utils/stepEnabledToggle";
 import { getExternalReadOnlyLabel } from "@utils/externalRunner";
 import { sendMessage } from "@messaging/sendMessage";
 import { INLINE_PROJECTION_UI_TEXT } from "@root/types/DashboardConstants";
+import { SETTINGS_CATALOG } from "../components/settings/settingsCatalog";
 import { isWorkflowRunning } from "../utils/status";
 import { useActiveWorkflowExternalOwner } from "./useActiveWorkflowExternalOwner";
 import { useFinalStepContextMenu } from "./useFinalStepContextMenu";
@@ -134,6 +135,13 @@ export function useStepListContextMenus({
   const workflowConditions = useSettingsStore(
     (s) => s.workflowProperties.conditions
   );
+  const manageStepPresets = useCallback(() => {
+    // The mobile steps overlay would otherwise cover the drawer.
+    onRequestClose?.();
+    useUiStore
+      .getState()
+      .revealGlobalSetting(SETTINGS_CATALOG["landmark:stepPresets.tab"]);
+  }, [onRequestClose]);
   const presetMenu = useMemo<AddStepPresetMenu>(
     () => ({
       presets: effectivePresets,
@@ -142,6 +150,7 @@ export function useStepListContextMenus({
       onAddConditionScript: addConditionScript,
       favorites,
       onAddFavorite: addFavorite,
+      onManagePresets: manageStepPresets,
     }),
     [
       effectivePresets,
@@ -150,6 +159,7 @@ export function useStepListContextMenus({
       addConditionScript,
       favorites,
       addFavorite,
+      manageStepPresets,
     ]
   );
   const stepContextMenu = useStepContextMenu({
