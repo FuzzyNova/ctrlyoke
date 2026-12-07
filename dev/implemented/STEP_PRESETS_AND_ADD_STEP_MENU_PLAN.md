@@ -1,6 +1,6 @@
 # Step presets and the Add step menu
 
-**Status:** in progress (planned 2026-12-06; stages 0–5 done, round 9 adds authored-file loading of unfinished steps; see `## Progress`). Follows
+**Status:** complete (planned 2026-12-06, finished 2026-12-07; see `## Progress`). Follows
 `dev/implemented/CONDITION_PRESETS_UX_PLAN.md` and builds on the shared catalog
 pieces that `dev/implemented/WORKTREE_PRESETS_UX_PLAN.md` extracted
 (`components/shared/PresetCatalogEditor.tsx`, `PresetRowControls.tsx`). Two connected
@@ -860,13 +860,22 @@ preset)` action modelled on `enterEditMode`.
     (48a4474b0), then reopened for round 9 after Nathan decided that
     authored files load unfinished steps.
 
+- 2026-12-07, round 9 (reviewed in pass 10). The spec is complete.
+  - e0ddc8ec0: authored files load unfinished steps (pass 9 decision). Every
+    parse allows them unless it is a launch parse
+    (`refuseEmptyInlineWorkflows`); the parser's `workingFile` flag became
+    `allowEmptyInline`, and stable ids still key off `runFile`. The findings
+    also reach `validateWorkflowText`'s issues as warnings, so VS Code
+    diagnostics show them. `ctrlyoke validate` fails with exit 2 and the
+    additive `errorCode: "unfinished-steps"` (`isUnfinishedStepWarning`). A
+    file child (`SubWorkflowStepRunner`) refuses by name through
+    `unfinishedStepsRefusal`. CHANGELOG's Added entry, the dashboard,
+    dry-run and CLI docs reworded.
+  - Pass 10: diff reviewed; `npm test` green.
+
 ### Next
 
-- **Round 9 (queued): authored files load unfinished steps** (pass 9
-  decision below). One step: loader, `ctrlyoke validate`, launch, editor
-  diagnostics, docs, CHANGELOG, tests.
-- **Round 10:** review it, then mark complete and move to
-  `dev/implemented/`.
+Nothing. The spec is complete.
 
 ### Decisions
 
@@ -1023,5 +1032,14 @@ preset)` action modelled on `enterEditMode`.
     and a dry run reports them and exits 1, as for a working file.
   - A script step reference with an empty `use` stays an error everywhere
     (a broken reference, not an unfinished step).
-  Empty steps and empty inline workflows keep following one rule. This only
-  widens what loads, so no schema bump or migration.
+    Empty steps and empty inline workflows keep following one rule. This only
+    widens what loads, so no schema bump or migration.
+- **Launch parse of a multi-step inline definition with an empty step**
+  (pass 10, from round 9): it fails with the raw "Empty prompt text" parse
+  error rather than the named `unfinishedStepsRefusal`. It still refuses;
+  loading and `ctrlyoke validate` give the named warning. Revisit if authors
+  find the message confusing.
+- **An authored launch with an empty inline workflow creates the draft
+  first** (pass 10): the lenient load makes the draft, then the launch parse
+  refuses. That matches an authored launch with an empty step, which also
+  loads and then refuses, so the author can fix it from the dashboard.
