@@ -2133,6 +2133,12 @@ export class WorkingFileManager {
    * pass the value they gave `TimelineRecorder.initializeRunAt`); its hash goes
    * into the same anchor, so every writer that creates a run's manifest anchors
    * the context it wrote (see `RunLaunchContextReader`).
+   *
+   * The staged file was written by `writeWorkingFileAtomicTo`, which fills
+   * missing inline body ids before writing, so the anchor records the same
+   * filled definition: anchoring `workingFile` as passed would leave an
+   * id-less body in the anchor and the run's first write refused as changed
+   * outside ctrlyoke.
    */
   public static async publishAnchoredRun(
     workspaceFolderPath: string,
@@ -2144,7 +2150,7 @@ export class WorkingFileManager {
   ): Promise<void> {
     await writeAnchoredRunDefinition(
       allocation.runFilePath,
-      workingFile,
+      withInlineIdentities(workingFile),
       () =>
         WorkingFileManager.finalizeAllocatedRun(
           workspaceFolderPath,

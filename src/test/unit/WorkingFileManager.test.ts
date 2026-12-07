@@ -49,6 +49,7 @@ import type {
 } from "../../types/CtrlYokeTypes";
 import {
   EXECUTION_STATES,
+  RUN_DEFINITION_INTEGRITY,
   STEP_STATUS,
   STEP_TYPES,
 } from "../../types/DashboardConstants";
@@ -1798,6 +1799,45 @@ suite("WorkingFileManager", () => {
         );
         assert.strictEqual(manifest.includes("inline-1"), false);
         assert.strictEqual(manifest.includes('"p2.1"'), false);
+      });
+
+      test("a seeded re-run anchors the body ids it writes, so its own first write is accepted", async () => {
+        tmpWorkspace = await makeTmpWorkspace();
+        const { workflowKey, runRef } = await makeSourceRun(
+          tmpWorkspace,
+          [wrapperBody()],
+          EXECUTION_STATES.COMPLETED
+        );
+
+        const seeded = await WorkingFileManager.seedNewRun(
+          tmpWorkspace,
+          workflowKey as WorkflowKey,
+          runRef as RunRef
+        );
+
+        // The run file holds positional body ids the seed stamped at write
+        // time; the anchor must record them too, or the run's first runtime
+        // write is refused as "changed outside ctrlyoke".
+        assert.deepStrictEqual(
+          await WorkingFileManager.inspectDefinitionIntegrity(
+            seeded.workingFilePath
+          ),
+          { status: RUN_DEFINITION_INTEGRITY.TRUSTED }
+        );
+        const access = makeMockAccess(seeded.workingFilePath);
+        const written = JSON.parse(
+          await fs.readFile(seeded.workingFilePath, "utf8")
+        ) as WorkingFile;
+        access.getSteps = () => written.steps ?? [];
+        await new WorkingFileManager(access).updateWorkingFile();
+        assert.strictEqual(
+          (
+            await WorkingFileManager.inspectDefinitionIntegrity(
+              seeded.workingFilePath
+            )
+          ).status,
+          RUN_DEFINITION_INTEGRITY.TRUSTED
+        );
       });
 
       test("an anchored write gives a body written without ids its positional ones", async () => {
