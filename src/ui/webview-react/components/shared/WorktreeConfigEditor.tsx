@@ -3,7 +3,17 @@ import {
   assertNever,
   type WorktreeConfig,
   type WorktreeObjectConfig,
+  type WorktreePresets,
 } from "@root/types/CtrlYokeTypes";
+import {
+  isWorktreePresetReference,
+  resolveWorktreePreset,
+  worktreePresetNotDefinedMessage,
+} from "@root/types/WorktreePresetResolver";
+import {
+  presetNameFromOptionValue,
+  presetOptionValue,
+} from "@utils/presetSourceValue";
 import {
   WORKTREE_KEEP_HELP_TEXT,
   WORKTREE_MODE_SELECTIONS,
@@ -25,6 +35,7 @@ import { FieldDiagnostic } from "./FieldDiagnostic";
 import { SchemaFormField } from "./SchemaFormField";
 import { ScriptCommandEditor } from "./ScriptCommandEditor";
 import { WorktreeDirectoryEditor } from "./WorktreeDirectoryEditor";
+import { WorktreePresetSummary } from "./WorktreePresetSummary";
 
 type WorktreeMode = (typeof WORKTREE_MODES)[keyof typeof WORKTREE_MODES];
 type WorktreeSelection =
@@ -128,9 +139,13 @@ function editableWorktreeConfig(
   };
 }
 
-/** The selector value for `value`; undefined is the inherit option. */
-function selectionFor(value: WorktreeConfig | undefined): WorktreeSelection {
+/**
+ * The selector value for `value`; undefined is the inherit option and a
+ * preset reference is its encoded preset entry.
+ */
+function selectionFor(value: WorktreeConfig | undefined): string {
   if (value === undefined) return WORKTREE_MODE_SELECTIONS.INHERIT;
+  if (isWorktreePresetReference(value)) return presetOptionValue(value.use);
   const config = toWorktreeObjectConfig(value);
   return config === false ? WORKTREE_MODE_SELECTIONS.NONE : config.mode;
 }
@@ -161,6 +176,65 @@ export interface WorktreeConfigEditorProps {
   narrow?: boolean;
   disabled?: boolean;
   setAsDefaultButton?: React.ReactNode;
+  /**
+   * The catalog a `{ use }` reference resolves against. Absent means no preset
+   * entries are offered and the editor behaves as it always has.
+   */
+  presets?: Readonly<WorktreePresets>;
+  /** Edit preset: reveal the preset `name`. Absent hides the button. */
+  onEditPreset?: (name: string) => void;
+  /** Makes the empty-catalog hint a link to wherever presets are edited. */
+  onRevealPresets?: () => void;
+  /** Label of the inherit entry, e.g. "Inherit (isolated)". */
+  inheritLabel?: string;
+}
+
+/** The select options with preset entries before Managed/Named. */
+function withPresetOptions(
+  options: SelectOption[],
+  presets: Readonly<WorktreePresets> | undefined,
+  value: WorktreeConfig | undefined,
+  inheritLabel: string | undefined
+): SelectOption[] {
+  const next = options.map((option) =>
+    option.value === WORKTREE_MODE_SELECTIONS.INHERIT &&
+    inheritLabel !== undefined
+      ? { ...option, label: inheritLabel }
+      : option
+  );
+  const entries: SelectOption[] = Object.entries(presets ?? {}).map(
+    ([name, preset]) => ({
+      value: presetOptionValue(name),
+      label: name,
+      description:
+        preset.mode === WORKTREE_MODES.NAMED
+          ? `Named: ${preset.branch}`
+          : preset.merge
+            ? "Managed, merges back"
+            : "Managed",
+      schemaPath: "worktree",
+      pseudo: { writes: `worktree: { use: "${name}" }` },
+    })
+  );
+  // Keep a dangling reference visible under its own name.
+  if (
+    isWorktreePresetReference(value) &&
+    !Object.prototype.hasOwnProperty.call(presets ?? {}, value.use)
+  ) {
+    entries.push({
+      value: presetOptionValue(value.use),
+      label: value.use,
+      schemaPath: "worktree",
+      pseudo: { writes: `worktree: { use: "${value.use}" }` },
+    });
+  }
+  const at = next.findIndex(
+    (option) =>
+      option.value === WORKTREE_MODE_SELECTIONS.MANAGED ||
+      option.value === WORKTREE_MODE_SELECTIONS.NAMED
+  );
+  next.splice(at === -1 ? next.length : at, 0, ...entries);
+  return next;
 }
 
 /**
@@ -179,9 +253,30 @@ export const WorktreeConfigEditor: React.FC<WorktreeConfigEditorProps> = ({
   narrow = false,
   disabled = false,
   setAsDefaultButton,
+  presets,
+  onEditPreset,
+  onRevealPresets,
+  inheritLabel,
 }) => {
-  const config = toWorktreeObjectConfig(value);
+  const reference = isWorktreePresetReference(value) ? value : undefined;
+  // A reference has no object form here: it must never reach the shape
+  // helpers, which would read it as `false`.
+  const plainValue = reference ? undefined : value;
+  const config = toWorktreeObjectConfig(plainValue);
   const mode = selectionFor(value);
+  const resolved = reference
+    ? resolveWorktreePreset(presets, reference)
+    : undefined;
+  const referenceWarning =
+    reference && presets !== undefined && !resolved?.resolved
+      ? worktreePresetNotDefinedMessage(reference.use).replace(/\.$/, "")
+      : undefined;
+  const selectOptions = withPresetOptions(
+    options,
+    presets,
+    value,
+    inheritLabel
+  );
   const branch =
     config !== false && config.mode === WORKTREE_MODES.NAMED
       ? (config.branch ?? "")
@@ -215,6 +310,11 @@ export const WorktreeConfigEditor: React.FC<WorktreeConfigEditorProps> = ({
 
   const handleModeChange = useCallback(
     (selected: string) => {
+      const presetName = presetNameFromOptionValue(selected);
+      if (presetName !== undefined) {
+        onChange({ use: presetName }, WORKTREE_CONFIG_CHANGES.MODE);
+        return;
+      }
       const selection = selected as WorktreeSelection;
       switch (selection) {
         case WORKTREE_MODE_SELECTIONS.INHERIT:
@@ -237,16 +337,28 @@ export const WorktreeConfigEditor: React.FC<WorktreeConfigEditorProps> = ({
     [onChange, seedDefaults]
   );
 
+  const customize = useCallback(() => {
+    if (reference === undefined) return;
+    const result = resolveWorktreePreset(presets, reference);
+    if (result.resolved) {
+      onChange({ ...result.value }, WORKTREE_CONFIG_CHANGES.MODE);
+    }
+  }, [onChange, presets, reference]);
+
   const commitField = useCallback(
     (field: WorktreeField, fieldValue: string | boolean) => {
       onChange(
         withoutBlankOptionalWorktreeFields(
-          withWorktreeField(editableWorktreeConfig(value), field, fieldValue)
+          withWorktreeField(
+            editableWorktreeConfig(plainValue),
+            field,
+            fieldValue
+          )
         ),
         WORKTREE_CONFIG_CHANGES.FIELD
       );
     },
-    [onChange, value]
+    [onChange, plainValue]
   );
 
   const branchDiagnostics =
@@ -287,10 +399,28 @@ export const WorktreeConfigEditor: React.FC<WorktreeConfigEditorProps> = ({
           triggerAriaLabel={label}
           value={mode}
           onChange={handleModeChange}
-          options={options}
+          options={selectOptions}
+          disabled={disabled}
+          warning={referenceWarning}
+          warningId={referenceWarning ? `${ids.mode}-warning` : undefined}
+        />
+        {presets !== undefined && Object.keys(presets).length === 0 && (
+          <PresetsHint onReveal={onRevealPresets} />
+        )}
+      </SchemaFormField>
+
+      {reference && resolved?.resolved && (
+        <WorktreePresetSummary
+          name={reference.use}
+          preset={resolved.value}
+          idPrefix={idPrefix}
+          onCustomize={customize}
+          onEditPreset={
+            onEditPreset ? () => onEditPreset(reference.use) : undefined
+          }
           disabled={disabled}
         />
-      </SchemaFormField>
+      )}
 
       <AnimatedSection visible={hasFields}>
         <div className="space-y-2">
@@ -433,3 +563,17 @@ export const WorktreeConfigEditor: React.FC<WorktreeConfigEditorProps> = ({
     </>
   );
 };
+
+function PresetsHint({ onReveal }: { onReveal?: () => void }) {
+  return onReveal ? (
+    <button
+      type="button"
+      className="text-xxs text-link-fg underline"
+      onClick={onReveal}
+    >
+      No worktree presets
+    </button>
+  ) : (
+    <span className="text-xxs text-description-fg">No worktree presets</span>
+  );
+}

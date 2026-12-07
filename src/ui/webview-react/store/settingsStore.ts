@@ -58,6 +58,7 @@ import type {
   ErrorBehavior,
   UserHookConfig,
   WorktreeConfig,
+  WorktreePresets,
 } from "@root/types/CtrlYokeTypes";
 import { inheritsWorkflowHarnessScopedValues } from "@root/types/ExecutionPropertyResolver";
 import {
@@ -74,6 +75,11 @@ import type {
   WorktreeObjectConfig,
 } from "@root/types/CtrlYokeTypes";
 import { effectiveWorktreeObjectConfig } from "@root/utils/WorktreeConfigShape";
+import {
+  isWorktreePresetReference,
+  resolveWorktreeConfig,
+} from "@root/types/WorktreePresetResolver";
+import { resolveDefaultWorktree } from "@root/types/SettingsDefaultWorktree";
 import type { CapabilitiesModel } from "@root/types/CapabilitiesTypes";
 
 /**
@@ -174,6 +180,8 @@ export interface GlobalSettings {
   priorContext: string;
   workspaceRoot: string;
   defaultErrorBehavior: ErrorBehavior | null;
+  worktreePresets: WorktreePresets;
+  defaultWorktreePresets: string[];
   conditionPresets: Record<string, ConditionPreset>;
   defaultConditions: string[];
   defaultEndCondition: EndCondition | null;
@@ -236,6 +244,7 @@ export interface WorkflowProperties {
   sandbox?: SandboxRequest;
   sandboxMode?: SandboxMode;
   worktree?: WorktreeConfig;
+  worktreePresets?: WorktreePresets;
   trustedExternalRoots?: string[] | null;
 }
 
@@ -268,6 +277,14 @@ interface SettingsState {
    * projection, where resolution is workflow → settings as before.
    */
   inheritedWorkflowProperties: InlineProjectionInheritedLayer | null;
+
+  /**
+   * Inside an inline projection only: the catalog its root `worktree: { use }`
+   * resolves against (the containing workflow's, or a file child's own).
+   * Undefined when that workflow declares none, and outside a projection.
+   * Cleared together with `inheritedWorkflowProperties`.
+   */
+  containingWorktreePresets: WorktreePresets | undefined;
 
   // Whether workflow is loaded (enables settings panel)
   workflowLoaded: boolean;
@@ -372,8 +389,10 @@ interface SettingsActions {
 
   // Workflow properties
   setWorkflowProperties: (properties: WorkflowProperties) => void;
+  /** `containingPresets` replaces the containing catalog; omit it to clear. */
   setInheritedWorkflowProperties: (
-    layer: InlineProjectionInheritedLayer | null
+    layer: InlineProjectionInheritedLayer | null,
+    containingPresets?: WorktreePresets
   ) => void;
   updateWorkflowProperty: <K extends keyof WorkflowProperties>(
     key: K,
@@ -460,6 +479,14 @@ interface SettingsActions {
   getEffectiveWorktree: () =>
     WorktreeObjectConfig | false | typeof WORKTREE_MODE_SELECTIONS.INHERIT;
   /**
+   * The worktree as the editor shows it: `value` is the authored `worktree`
+   * unchanged (a `{ use }` reference stays one; undefined selects Inherit) and
+   * `effective` is what it resolves to. A dangling reference has no effective
+   * worktree (`undefined`), never the plain checkout. The one place a
+   * reference is resolved for display.
+   */
+  getEffectiveWorktreeSelection: () => EffectiveWorktreeSelection;
+  /**
    * The workflow's trusted external roots. Inside an inline projection this is
    * always the parent's set (I2), whatever the projection's own root says;
    * undefined means the settings-level roots apply.
@@ -533,6 +560,8 @@ const initialGlobalSettings: GlobalSettings = {
   priorContext: "none",
   workspaceRoot: "",
   defaultErrorBehavior: null,
+  worktreePresets: {},
+  defaultWorktreePresets: [],
   conditionPresets: {},
   defaultConditions: [],
   defaultEndCondition: null,
@@ -588,6 +617,7 @@ const initialState: SettingsState = {
   globalSettings: initialGlobalSettings,
   workflowProperties: {},
   inheritedWorkflowProperties: null,
+  containingWorktreePresets: undefined,
   workflowLoaded: false,
   workflowExternalRootsApprovalRequired: false,
   fullGlobalSettings: null,
@@ -620,6 +650,109 @@ const initialState: SettingsState = {
   worktreeManagement: null,
   worktreeActionResults: {},
 };
+
+/** What {@link SettingsActions.getEffectiveWorktreeSelection} returns. */
+export interface EffectiveWorktreeSelection {
+  /**
+   * What the editor shows: the authored `worktree` (a reference stays one),
+   * the effective one when the workflow sets none, or undefined for Inherit.
+   */
+  value: WorktreeConfig | undefined;
+  effective:
+    | WorktreeObjectConfig
+    | false
+    | typeof WORKTREE_MODE_SELECTIONS.INHERIT
+    | undefined;
+  /** The catalog a reference in `value` resolves against. */
+  presets: Readonly<WorktreePresets>;
+}
+
+/**
+ * The catalog the workflow's own root `worktree: { use }` resolves against:
+ * its own `worktreePresets`, or inside an inline projection the containing
+ * workflow's (decision 4 of the worktree presets plan).
+ */
+export function worktreeReferenceCatalog(
+  state: Pick<
+    SettingsState,
+    | "workflowProperties"
+    | "inheritedWorkflowProperties"
+    | "containingWorktreePresets"
+  >
+): Readonly<WorktreePresets> {
+  return (
+    (state.inheritedWorkflowProperties
+      ? state.containingWorktreePresets
+      : state.workflowProperties.worktreePresets) ?? {}
+  );
+}
+
+/**
+ * The settings `defaults.worktree` with a preset reference resolved against the
+ * settings library and built-ins (decision 13). A reference naming no preset
+ * stays a reference: nothing applies, and a run would refuse it.
+ */
+export function resolvedGlobalWorktree(
+  globalSettings: Pick<GlobalSettings, "worktree" | "worktreePresets">
+): WorktreeConfig | undefined {
+  return resolveDefaultWorktree(
+    globalSettings.worktree,
+    globalSettings.worktreePresets
+  ).value;
+}
+
+/**
+ * The worktree the properties panel and header show, resolving a preset
+ * reference once (see {@link SettingsActions.getEffectiveWorktreeSelection}).
+ */
+export function effectiveWorktreeSelection(
+  state: Pick<
+    SettingsState,
+    | "workflowProperties"
+    | "inheritedWorkflowProperties"
+    | "containingWorktreePresets"
+    | "globalSettings"
+  >
+): EffectiveWorktreeSelection {
+  const presets = worktreeReferenceCatalog(state);
+  const value = state.workflowProperties.worktree;
+  // Never inherited and never the settings default inside a projection: an
+  // omitted worktree runs in the parent's execution checkout.
+  if (state.inheritedWorkflowProperties && value === undefined) {
+    return { value, effective: WORKTREE_MODE_SELECTIONS.INHERIT, presets };
+  }
+  if (isWorktreePresetReference(value)) {
+    const resolution = resolveWorktreeConfig(value, presets);
+    return {
+      value,
+      effective: resolution.resolved
+        ? effectiveWorktreeObjectConfig(resolution.value, undefined)
+        : undefined,
+      presets,
+    };
+  }
+  // A settings default that names a preset resolves against the settings
+  // library and built-ins; a dangling one leaves no effective worktree.
+  const globalWorktree = resolvedGlobalWorktree(state.globalSettings);
+  if (
+    value === undefined &&
+    isWorktreePresetReference(state.globalSettings.worktree)
+  ) {
+    // The editor keeps showing Inherit (named for the preset); a dangling
+    // default has no effective worktree.
+    return {
+      value,
+      effective: isWorktreePresetReference(globalWorktree)
+        ? undefined
+        : effectiveWorktreeObjectConfig(undefined, globalWorktree),
+      presets,
+    };
+  }
+  // Otherwise the root shows the effective worktree, the settings default
+  // when it sets none.
+  const effective = effectiveWorktreeObjectConfig(value, globalWorktree);
+  return { value: value === undefined ? effective : value, effective, presets };
+}
 
 /**
  * The workflow properties as the effective-value resolvers read them: the
@@ -754,8 +887,11 @@ export const useSettingsStore = create<SettingsState & SettingsActions>(
     setWorkflowProperties: (properties) =>
       set({ workflowProperties: properties }),
 
-    setInheritedWorkflowProperties: (layer) =>
-      set({ inheritedWorkflowProperties: layer }),
+    setInheritedWorkflowProperties: (layer, containingPresets) =>
+      set({
+        inheritedWorkflowProperties: layer,
+        containingWorktreePresets: layer ? containingPresets : undefined,
+      }),
 
     updateWorkflowProperty: (key, value) =>
       set((state) => ({
@@ -904,25 +1040,10 @@ export const useSettingsStore = create<SettingsState & SettingsActions>(
       return workflowProperties.executionMode ?? globalSettings.executionMode;
     },
 
-    getEffectiveWorktree: () => {
-      const {
-        workflowProperties,
-        globalSettings,
-        inheritedWorkflowProperties,
-      } = get();
-      // Never inherited and never the settings default inside a projection:
-      // an omitted worktree runs in the parent's execution checkout.
-      if (
-        inheritedWorkflowProperties &&
-        workflowProperties.worktree === undefined
-      ) {
-        return WORKTREE_MODE_SELECTIONS.INHERIT;
-      }
-      return effectiveWorktreeObjectConfig(
-        workflowProperties.worktree,
-        globalSettings.worktree
-      );
-    },
+    getEffectiveWorktreeSelection: () => effectiveWorktreeSelection(get()),
+
+    getEffectiveWorktree: () =>
+      get().getEffectiveWorktreeSelection().effective ?? false,
 
     getEffectiveAgent: () => {
       const { globalSettings } = get();
@@ -998,6 +1119,7 @@ export const useSettingsStore = create<SettingsState & SettingsActions>(
       set({
         workflowProperties: {},
         inheritedWorkflowProperties: null,
+        containingWorktreePresets: undefined,
         workflowLoaded: false,
         // Keep model options, agents, and harness status (they're global)
       }),

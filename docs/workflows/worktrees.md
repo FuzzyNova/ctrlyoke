@@ -17,17 +17,19 @@ steps:
     script: npm test
 ```
 
-`worktree` is a workflow-level field; steps cannot set their own. In the
+`worktree` is a workflow-level field; steps cannot set their own. It can also
+name a [worktree preset](#worktree-presets) with `{ use: name }`. In the
 dashboard it is the **Worktree** picker on the Harness tab of the
 [workflow properties panel](/workflows/properties-panel#worktrees).
 
 ## Choosing a mode
 
-| Value                                   | Dashboard | What happens                                                                             |
-| --------------------------------------- | --------- | ---------------------------------------------------------------------------------------- |
-| `false`                                 | None      | The workflow runs in your working checkout and shares it with your own edits.            |
-| `true` or `{ mode: managed, … }`        | Managed   | A throw-away worktree and branch for each run. The branch is kept for review afterwards. |
-| `"branch-name"` or `{ mode: named, … }` | Named     | A persistent worktree on a branch you own. ctrlyoke never commits, merges or removes it. |
+| Value                                   | Dashboard | What happens                                                                                     |
+| --------------------------------------- | --------- | ------------------------------------------------------------------------------------------------ |
+| `false`                                 | None      | The workflow runs in your working checkout and shares it with your own edits.                    |
+| `true` or `{ mode: managed, … }`        | Managed   | A throw-away worktree and branch for each run. The branch is kept for review afterwards.         |
+| `"branch-name"` or `{ mode: named, … }` | Named     | A persistent worktree on a branch you own. ctrlyoke never commits, merges or removes it.         |
+| `{ use: name }`                         | Preset    | The worktree the workflow's `worktreePresets` entry describes. See [presets](#worktree-presets). |
 
 When a workflow omits `worktree`, the
 [`defaults.worktree`](/reference/settings#defaults-worktree) setting applies. Its
@@ -190,6 +192,216 @@ even if the workflow's current defaults have changed. ctrlyoke leaves the
 directory on the selected branch when the run ends; it never switches back or
 pushes. Commit and push the branch yourself when it is ready for review.
 
+## Worktree presets {#worktree-presets}
+
+A workflow can declare named worktrees in `worktreePresets` and refer to them
+by name. A preset is the managed or the named object form, always with its
+`mode`; the `true` and bare-branch-string shorthands are not accepted. Names
+start with a letter and use letters, digits, `_` and `-`.
+
+```yaml
+worktreePresets:
+  lane:
+    mode: managed
+    merge: true
+    setup: npm ci
+  docs:
+    mode: named
+    branch: agent/docs
+worktree:
+  use: lane
+steps:
+  - prompt: Add input validation to @src/api/users.ts and cover it with tests.
+```
+
+Presets serve two readers:
+
+- **You**, with `worktree: { use: "<name>" }`, which means "use this preset's
+  worktree". The reference has no override fields; to change `base` or `setup`
+  for one use, write the worktree out instead.
+- **Orchestrator agents**, which queue a step into a preset's worktree with
+  `append_step` (see [Agent-queued lanes](/workflows/sub-workflow-steps#agent-queued-lanes)).
+  An agent can name a preset but never supply or change its fields, including
+  `setup`.
+
+### Picking a preset in the dashboard
+
+In **Workflow Properties > Worktree**, the mode selector lists the workflow's
+presets before **Managed** and **Named**. Choosing one writes
+`worktree: { use: "<name>" }` and shows a read-only summary of the preset: its
+mode, branch, base, setup command, and whether it merges or is kept. The
+reference has no fields to edit; **Customize** copies the preset into the
+Managed or Named form, where you can change it for this workflow only.
+
+Inside an inline sub-workflow, the selector lists the presets of the workflow
+that contains it, because the parent creates the child's worktree. A name the
+catalog doesn't define stays in the selector with a warning.
+
+### Editing a workflow's presets in the dashboard {#editing-presets}
+
+In **Workflow Properties > Harness**, expand **Worktree presets** directly
+under **Worktree**. The count in its header is the number of presets the
+workflow declares. Each row shows the preset's name, a **Managed** or **Named**
+chip, **Merges** for a merging preset, the branch for a named one, how many
+references use it, and its setup command. Expand a row to edit the preset as a
+Managed or Named worktree; **Add preset** creates one, and a preset's name can
+be changed or the preset deleted while nothing references it. Presets that
+agents may queue lanes into live only here, so an empty section says so.
+
+A named preset's row carries the note from [Named presets](#named-presets), and
+warns when its branch is the workflow's own named `worktree` branch (the run
+holds that worktree, so every lane would fail) or when another preset in the
+same catalog uses the same branch.
+
+**Edit preset** on a selected reference opens its row here, as does the
+**No worktree presets** hint. Changes apply to everything that uses the preset;
+deleting a preset leaves existing references with a warning.
+
+An inline sub-workflow written as a queue (`steps`) edits its own presets in
+this section while you are inside it. A single-step inline workflow can't
+declare presets, so the section is hidden. Inside an inline sub-workflow the
+selector offers the presets of the containing workflow, so **Edit preset**
+isn't offered there: go back to the containing workflow to change them.
+
+### Where a reference can go
+
+`worktree: { use }` is accepted on:
+
+- the workflow root, including a single-step prompt file, which can declare its
+  own `worktreePresets`;
+- the root of an inline [sub-workflow](/workflows/sub-workflow-steps#inline-definitions).
+
+It is not accepted on a root workflow or script step file: those files cannot
+declare `worktreePresets`, so a reference there could never resolve. Steps
+never take a `worktree` of their own.
+
+### Where a reference resolves {#preset-resolution}
+
+A reference stays a reference in the file. It is resolved where the worktree is
+prepared: when the run starts for the workflow root, and when the child
+launches for a sub-workflow step. The dry run resolves it the same way.
+
+Which catalog it resolves against depends on where it is written:
+
+| Written on                              | Resolves against                                           |
+| --------------------------------------- | ---------------------------------------------------------- |
+| A top-level workflow's root             | That workflow's own `worktreePresets`                      |
+| An inline definition's root             | The `worktreePresets` of the workflow that **contains** it |
+| The root of a file a workflow step runs | That file's own `worktreePresets`                          |
+
+There is no fallback to settings or built-in presets at run time, so a file
+means the same thing on every machine.
+
+An inline child's reference uses its container's catalog because the parent
+creates the child's worktree before the child exists: the entry describes "a
+worktree I hand to a child". The inline definition's own `worktreePresets`
+exist for the lanes its own agents queue. The child's run file holds the
+resolved copy, since the child cannot see its parent's catalog.
+
+```yaml
+worktreePresets:
+  review:
+    mode: managed
+steps:
+  - type: workflow
+    name: implement
+    workflow:
+      worktree:
+        use: review # resolved from this file's worktreePresets
+      steps:
+        - prompt: Implement the plan.
+```
+
+### When a reference names a missing preset {#dangling-references}
+
+- Loading the file warns that the preset isn't defined.
+- The dry run reports a blocker, because the run, or that sub-workflow step,
+  really would fail.
+- Starting the run fails before any step runs, in the same phase as a worktree
+  that can't be created. A sub-workflow step with the bad reference fails when
+  it launches, under its `onFail`.
+
+A missing preset never falls back to your working checkout.
+
+**Extract to file…** and **Inline a copy** keep references from dangling. When
+extracting an inline workflow whose `worktree` is `{ use: "<name>" }`, the
+preset is written into the new file's `worktreePresets` and the reference is
+kept; if that file already holds a different preset of the same name, the
+resolved config is written in its place. Inlining a copy of a file writes the
+resolved config into the inline definition's `worktree`.
+
+### Built-in presets {#built-in-worktree-presets}
+
+Two presets are built in:
+
+| Name         | Is                               | Meaning                                   |
+| ------------ | -------------------------------- | ----------------------------------------- |
+| `isolated`   | `{ mode: managed }`              | A fresh branch, left for you to review.   |
+| `merge-back` | `{ mode: managed, merge: true }` | A fresh branch, merged back when it ends. |
+
+Neither has a `setup` command, because a built-in can't know your project's
+install command. The names are reserved. A built-in reaches a workflow only by
+being copied in, so the workflow holds an editable copy. A template does that
+with `_templateMeta.worktreePresets`:
+
+```yaml
+_templateMeta:
+  worktreePresets: [isolated]
+steps:
+  - prompt: Try the refactor on a branch of its own.
+```
+
+A preset of the same name that the template writes itself wins over the
+built-in. An unknown name fails when the template is used to create a workflow.
+
+### Named presets {#named-presets}
+
+A named preset targets one persistent worktree, so lanes from it share it:
+
+- **One at a time.** Two members of one parallel group can't use one named
+  preset, and a lane fails when it starts while another run holds that
+  worktree, such as another workflow's lane or your own run on that branch.
+  The worktree's branch also can't be the workflow's own named `worktree`
+  branch, since the run holds it.
+- **Shared state.** Each lane starts in the worktree the last one left, with
+  its commits and any uncommitted changes. A dirty directory isn't switched to
+  another branch, so have each lane commit.
+- **No merge.** ctrlyoke never merges, commits to or removes a named worktree.
+  Its lanes have no merge result.
+
+Use a managed preset for parallel lanes. A named preset suits sequential lanes
+that keep feeding one long-lived branch, such as a docs branch or a spike you
+review and merge yourself.
+
+### Preset library and defaults {#preset-library-and-defaults}
+
+In **Settings > Workflow Defaults > Harness**, the **Worktree presets** card
+edits the user or workspace library (`worktreePresets`). The built-in
+`isolated` and `merge-back` presets are read-only, and their names are
+reserved; duplicate one to change it. Check a preset to copy it into new
+workflows (`defaults.worktreePresets`). A workflow that writes its own
+`worktreePresets` map, even an empty one, gets no defaults, and existing
+workflows keep their own copies.
+
+In Workflow Properties, the **Worktree presets** section lists the built-in and
+library presets beside the workflow's own. Check one to copy it into the
+workflow, use **Save to library** on a workflow-only preset to add it to the
+user or workspace library, and use **Reset** on a copy marked **Differs from
+built-in** or **library** to restore the original. **Open library** jumps to
+the settings card, and **Reset all to defaults** reseeds the presets from your
+defaults while keeping any preset a reference still uses.
+
+A checked named preset gives every new workflow the same worktree, and lanes
+from two workflows cannot run in it at the same time.
+
+The worktree default can also select a built-in or library preset
+(`defaults.worktree: { use: "merge-back" }`). It is resolved when a run
+starts and is not copied into the workflow's `worktreePresets`. A name that no
+preset defines fails the run before any step, and Dry Run reports it as a
+blocker; the run never falls back to your working checkout. In Workflow
+Properties, **Set as Default** on a worktree preset is offered only when the
+library or the built-ins hold an identical preset of that name.
+
 ## Setup commands
 
 `setup` runs in the worktree's root before the first step. Use it to install
@@ -342,6 +554,7 @@ rather terminals always close when a workflow finishes.
 
 - [`worktree`](/reference/workflow-schema#workflow-file-worktree) in the workflow
   schema reference
+- [Agent-queued lanes](/workflows/sub-workflow-steps#agent-queued-lanes)
 - [Workflow properties panel](/workflows/properties-panel#worktrees)
 - [Parallel steps](/workflows/parallel-steps)
 - [Error handling](/workflows/error-handling)

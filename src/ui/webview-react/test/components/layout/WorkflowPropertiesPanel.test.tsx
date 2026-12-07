@@ -1717,6 +1717,7 @@ describe("WorkflowPropertiesPanel worktree authoring", () => {
       sandboxMode: "read-only",
       worktree: { mode: WORKTREE_MODES.NAMED, branch: "custom" },
       trustedExternalRoots: ["/custom/root"],
+      worktreePresets: { lane: { mode: "managed" } },
       conditions: {
         committed: { usedAs: "endCondition", script: "git status --porcelain" },
       },
@@ -1748,6 +1749,7 @@ describe("WorkflowPropertiesPanel worktree authoring", () => {
       worktree: global.worktree,
       trustedExternalRoots: undefined,
       conditions: {},
+      worktreePresets: {},
     };
     useSettingsStore.getState().setWorkflowProperties({ ...overrides });
     render(<WorkflowPropertiesPanel />);

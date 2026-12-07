@@ -11,7 +11,7 @@ import {
 } from "../utils/InlineSubWorkflowMaterializer";
 import { extractWorkflowName } from "../utils/WorkflowName";
 import { buildChildDefinition } from "./ChildDefinitionBuilder";
-import { authoredWorkingRoot } from "./InlineInheritedLayer";
+import { inlineParentRoot } from "./InlineInheritedLayer";
 import {
   projectInlineDefinition,
   resolveInlineWrapper,
@@ -63,8 +63,8 @@ export class InlineChainSegmentMissingError extends Error {
 /**
  * Fold `materializeInlineSubWorkflow` down an inline path, as a real launch
  * would at each level: the top-level parent is `base`'s authored root
- * ({@link authoredWorkingRoot}: its working root minus the keys settings
- * backfilled), and every deeper level uses the level above's materialized
+ * ({@link inlineParentRoot}: its working root minus the keys settings
+ * backfilled, except the effective `worktreePresets`), and every deeper level uses the level above's materialized
  * definition as its `parent`. Pure; reads no disk. Wrappers are located in
  * the authored definitions (never in a session), so this sees exactly what the
  * parent holds. `parentName` names the top-level parent for a default label.
@@ -76,7 +76,7 @@ export function materializeInlineChain(
   options: MaterializeInlineChainOptions = {}
 ): MaterializedInlineChain {
   let level: PromptFile = base;
-  let parent: PromptFile = authoredWorkingRoot(base);
+  let parent: PromptFile = inlineParentRoot(base);
   let name = parentName;
   let materialized: { definition: PromptFile; displayName: string } | undefined;
   let referenceBase: InlineParentDefinition | undefined;

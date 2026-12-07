@@ -11,6 +11,11 @@ import { COMPATIBILITY_DIAGNOSTIC_CODES } from "../types/CompatibilityTypes";
 import { formatComparison } from "../utils/ScriptComparison";
 import { relativePathEscapes } from "../utils/PathSecurity";
 import { getExecutionRuntime } from "../types/CtrlYokeTypes";
+import {
+  isWorktreePresetReference,
+  withResolvedWorktreeReference,
+  WorktreePresetUnresolvedError,
+} from "../types/WorktreePresetResolver";
 import { foldPathForCompare } from "../utils/PathCasing";
 import {
   CONDITION_ACTIONS,
@@ -77,7 +82,7 @@ import { SUB_WORKFLOW_SOURCE_KINDS } from "../types/SubWorkflowTypes";
 import {
   classifyInlineChildWorktree,
   getInlineSubWorkflowPosition,
-  authoredWorkingRoot,
+  inlineParentRoot,
   materializeInlineSubWorkflow,
   substituteInlineStepName,
 } from "../utils/InlineSubWorkflowMaterializer";
@@ -350,6 +355,31 @@ export class ExecutionPreviewService {
     } catch (error) {
       if (!(error instanceof VarSubstitutionValidationError)) throw error;
       return this.buildBlockedPreview(request, scope, error);
+    }
+    // A root `worktree: { use }` the run-start view could not resolve names
+    // no preset in this workflow's own catalog: the run would fail before
+    // any step, exactly as a failed run-start field does.
+    if (isWorktreePresetReference(runStart.workflow.worktree)) {
+      return this.buildBlockedPreview(
+        request,
+        scope,
+        new WorktreePresetUnresolvedError(runStart.workflow.worktree)
+      );
+    }
+    // A settings `defaults.worktree` that names no built-in or library preset
+    // fails the run the same way, when the workflow takes the default.
+    if (
+      runStart.workflow.worktree === undefined &&
+      isWorktreePresetReference(runStart.defaultWorktree)
+    ) {
+      return this.buildBlockedPreview(
+        request,
+        scope,
+        new WorktreePresetUnresolvedError(
+          runStart.defaultWorktree,
+          "defaults.worktree"
+        )
+      );
     }
     const workflow = runStart.workflow;
     const semanticSourceDefinitionPath =
@@ -685,7 +715,7 @@ export class ExecutionPreviewService {
   private buildBlockedPreview(
     request: ExecutionPreviewRequest,
     scope: ExecutionPreviewScope,
-    error: VarSubstitutionValidationError
+    error: VarSubstitutionValidationError | WorktreePresetUnresolvedError
   ): WorkflowExecutionPreview {
     const workflow = request.workflow;
     return {
@@ -719,6 +749,12 @@ export class ExecutionPreviewService {
     worktree: WorktreeExecutionPreview | undefined
   ): SubstitutedFieldPreview[] {
     const authoredDefault = ConfigurationUtils.getDefaultWorktree();
+    // A preset reference compares as the preset it names (it has no
+    // substitutable fields of its own); a dangling one never gets here.
+    authored = withResolvedWorktreeReference(
+      authored,
+      authored.worktreePresets
+    );
     const selection = resolveWorktreeSelection(
       authored.worktree,
       authoredDefault
@@ -1123,21 +1159,30 @@ export class ExecutionPreviewService {
       ? FINAL_STEP_VIEW_INDEX
       : target.stepIndex;
     const outerName = substituteInlineStepName(authored, variables, viewIndex);
-    const { definition, displayName } = materializeInlineSubWorkflow(
-      authoredWorkingRoot(authoredWorkflow),
-      variables,
-      authored,
-      getInlineSubWorkflowPosition(
-        target.isFinalStep
-          ? { isFinalStep: true, passNumber: 1 }
-          : { isFinalStep: false, stepIndex: target.stepIndex }
-      ),
-      // The launch names an unnamed parent after its file, as this does.
-      this.resolveNamedWorkflow(request),
-      outerName,
-      // Requested variables are host overrides: they beat an inline default.
-      request.variables ?? {}
-    );
+    let materialized: ReturnType<typeof materializeInlineSubWorkflow>;
+    try {
+      materialized = materializeInlineSubWorkflow(
+        inlineParentRoot(authoredWorkflow),
+        variables,
+        authored,
+        getInlineSubWorkflowPosition(
+          target.isFinalStep
+            ? { isFinalStep: true, passNumber: 1 }
+            : { isFinalStep: false, stepIndex: target.stepIndex }
+        ),
+        // The launch names an unnamed parent after its file, as this does.
+        this.resolveNamedWorkflow(request),
+        outerName,
+        // Requested variables are host overrides: they beat an inline default.
+        request.variables ?? {}
+      );
+    } catch (error) {
+      // The child's worktree reference names no preset in this workflow, so
+      // the launch would fail the step before the child runs.
+      if (error instanceof WorktreePresetUnresolvedError) return error.message;
+      throw error;
+    }
+    const { definition, displayName } = materialized;
     const { ownsCheckout, plan: childWorktreePlan } =
       classifyInlineChildWorktree(definition);
     // The child's definition was authored in the parent's file, so it

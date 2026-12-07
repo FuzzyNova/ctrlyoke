@@ -8,6 +8,7 @@ import type {
 import {
   countInlineQueueSteps,
   getWorkflowStepDisplayText,
+  describeInlineWorkflowDefinition,
   summarizeInlineWorkflowDefinition,
 } from "../../utils/InlineWorkflowSummary";
 
@@ -27,6 +28,36 @@ suite("InlineWorkflowSummary", () => {
       ),
       5
     );
+  });
+
+  test("resolves child worktrees against the containing catalog", () => {
+    const presets = {
+      managed: { mode: "managed" as const },
+      named: { mode: "named" as const, branch: "middle-branch" },
+    };
+    assert.strictEqual(
+      describeInlineWorkflowDefinition(
+        definition({ steps: [], worktree: { use: "managed" } }),
+        presets
+      ).worktreePlacement,
+      "managed"
+    );
+    const middle = {
+      worktreePresets: presets,
+      steps: [definition({ steps: [], worktree: { use: "named" } })],
+    };
+    const nested = describeInlineWorkflowDefinition(
+      middle.steps[0],
+      middle.worktreePresets
+    );
+    assert.strictEqual(nested.worktreePlacement, "named");
+    assert.strictEqual(nested.worktreeBranch, "middle-branch");
+    const missing = describeInlineWorkflowDefinition(
+      definition({ steps: [], worktree: { use: "missing" } }),
+      presets
+    );
+    assert.strictEqual(missing.worktreePlacement, undefined);
+    assert.match(missing.worktreeWarning!, /missing/);
   });
 
   test("distinguishes queue-only, queue with final step, final-only and empty", () => {

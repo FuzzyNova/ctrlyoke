@@ -1097,6 +1097,7 @@ interface UiState {
   // Transient, not persisted: consumed by WorkflowPropertiesPanel.
   workflowVariableRevealRequest: WorkflowVariableRevealRequest | null;
   conditionPresetRevealRequest: { name?: string; nonce: number } | null;
+  worktreePresetRevealRequest: { name?: string; nonce: number } | null;
 
   // Transient, not persisted: claimed by the targeted picker.
   pickerShortcutRequest: PickerShortcutRequest | null;
@@ -1518,6 +1519,15 @@ interface UiActions {
   ) => void;
   clearConditionPresetRevealRequest: () => void;
   /**
+   * Open the workflow properties panel and reveal the Worktree presets
+   * section, expanding and focusing `name`'s row when given.
+   */
+  revealWorktreePresets: (
+    name: string | undefined,
+    options: { mobile: boolean }
+  ) => void;
+  clearWorktreePresetRevealRequest: () => void;
+  /**
    * Record a picker shortcut press. A workflow-level target also opens the
    * workflow properties panel (the mobile overlay when `mobile`), so its
    * picker can mount and claim the request.
@@ -1703,6 +1713,7 @@ const initialState: UiState = {
   mobileWorkflowPropsOpen: false,
   workflowVariableRevealRequest: null,
   conditionPresetRevealRequest: null,
+  worktreePresetRevealRequest: null,
   pickerShortcutRequest: null,
   globalSettingsOpen: false,
   globalSettingsActiveTab: "general",
@@ -3185,6 +3196,19 @@ export const useUiStore = create<UiState & UiActions>()(
       clearConditionPresetRevealRequest: () =>
         set({ conditionPresetRevealRequest: null }),
 
+      revealWorktreePresets: (name, { mobile }) =>
+        set((state) => ({
+          worktreePresetRevealRequest: {
+            name,
+            nonce: (state.worktreePresetRevealRequest?.nonce ?? 0) + 1,
+          },
+          ...(mobile
+            ? { mobileWorkflowPropsOpen: true }
+            : { settingsCollapsed: false }),
+        })),
+      clearWorktreePresetRevealRequest: () =>
+        set({ worktreePresetRevealRequest: null }),
+
       requestPickerShortcut: (target, { mobile }) =>
         set((state) => ({
           pickerShortcutRequest: {
@@ -3320,6 +3344,7 @@ export const useUiStore = create<UiState & UiActions>()(
           pendingFindRequest: null,
           workflowVariableRevealRequest: null,
           conditionPresetRevealRequest: null,
+          worktreePresetRevealRequest: null,
           globalSettingsRevealRequest: null,
           pickerShortcutRequest: null,
           recentWorkflows: [],

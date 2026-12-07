@@ -54,6 +54,23 @@ suite("isolateDescendantWorktree (I11)", () => {
     });
   });
 
+  test("a preset reference is isolated as the preset its own catalog names", () => {
+    const child = {
+      ...def({ use: "lane" }),
+      worktreePresets: {
+        lane: { mode: "named" as const, branch: "mine", setup: "s" },
+      },
+    };
+    assert.deepStrictEqual(isolateDescendantWorktree(child).worktree, {
+      mode: "managed",
+      setup: "s",
+      merge: false,
+    });
+    // One that names no preset is left for the launch to refuse.
+    const dangling = def({ use: "missing" });
+    assert.strictEqual(isolateDescendantWorktree(dangling), dangling);
+  });
+
   test("keeps the parser's non-enumerable properties", () => {
     const child = def(false);
     Object.defineProperty(child, "warnings", { value: [], enumerable: false });
@@ -96,6 +113,32 @@ suite("resolveTestRunPlacement (I11)", () => {
     assert.strictEqual(placement.kind, "isolated");
     assert.strictEqual(git("worktree", "list", "--porcelain"), worktrees);
     assert.strictEqual(git("branch", "--list"), branches);
+  });
+
+  test("a top-level preset reference places the test as its preset; one that names none is refused", async () => {
+    const root = {
+      ...def(),
+      worktreePresets: { lane: { mode: "managed" as const, setup: "s" } },
+    };
+    assert.deepStrictEqual(
+      await resolveTestRunPlacement({
+        definition: def(),
+        ancestors: [{ ...root, worktree: { use: "lane" } }],
+        checkoutRoot: workspace,
+      }),
+      {
+        kind: "isolated",
+        worktree: { mode: "managed", setup: "s", merge: false, keep: true },
+      }
+    );
+    await assert.rejects(
+      resolveTestRunPlacement({
+        definition: def({ use: "missing" }),
+        ancestors: [root],
+        checkoutRoot: workspace,
+      }),
+      /worktree: Preset 'missing' isn't defined in this workflow\./
+    );
   });
 
   test("the nearest enclosing worktree decides an inheriting child", async () => {

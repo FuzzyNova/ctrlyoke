@@ -88,7 +88,11 @@ const STRUCTURAL_WORKFLOW_DEFINITIONS = new Set([
   "singleStepRoot",
   "toolPermissions",
   "workflowStep",
+  "worktreeConfigForm",
   "managedWorktreeConfig",
+  "namedWorktreeConfig",
+  "worktreePreset",
+  "worktreePresetReference",
   "authoredMultiStep",
   "authoredPromptStep",
   "authoredScriptStep",
@@ -811,12 +815,26 @@ class SchemaRenderer {
     const alternatives = alternativesOf(schema);
     if (
       !alternatives ||
-      !alternatives.some((alt) => alt.description || this.deref(alt).pattern)
+      !alternatives.some(
+        (alt) =>
+          alt.description ||
+          alt.$ref === "#/$defs/worktreePresetReference" ||
+          (alt.$ref?.endsWith("#/$defs/worktreeConfigForm") &&
+            this.deref(alt).description) ||
+          this.deref(alt).pattern
+      )
     ) {
       return [];
     }
     const lines = ["Accepted forms:", ""];
-    for (const alt of alternatives) {
+    const flatten = (alt) => {
+      const resolved = this.sectionTarget(alt) ? alt : this.deref(alt);
+      const nested = alt.$ref?.endsWith("#/$defs/worktreeConfigForm")
+        ? alternativesOf(resolved)
+        : null;
+      return nested ? nested.flatMap(flatten) : [alt];
+    };
+    for (const alt of alternatives.flatMap(flatten)) {
       const resolved = this.sectionTarget(alt) ? alt : this.deref(alt);
       const pattern = resolved.pattern
         ? ` matching ${code(resolved.pattern)}`

@@ -634,6 +634,65 @@ suite("InlineWorkflowCopy", () => {
       assertValidInline(definition);
     });
 
+    test("bakes a root worktree preset reference from the file's own catalog", async () => {
+      const file = path.join(ws, "flows", "wt.ctrlyoke.yaml");
+      await fs.writeFile(
+        file,
+        [
+          "worktree: { use: lane }",
+          "worktreePresets:",
+          "  lane: { mode: managed, merge: true }",
+          "steps:",
+          "  - prompt: Go",
+          "  - prompt: Again",
+          "",
+        ].join("\n")
+      );
+      const { definition } = expectCopy(
+        await buildInlineCopyFromFile(file, path.join(ws, "flows"), environment)
+      );
+      const copied = definition as Record<string, unknown>;
+      assert.deepStrictEqual(copied.worktree, { mode: "managed", merge: true });
+      assertValidInline(definition);
+    });
+
+    test("bakes a single-step file's reference, which an inline shorthand cannot catalog", async () => {
+      const file = path.join(ws, "flows", "wt1.ctrlyoke.yaml");
+      await fs.writeFile(
+        file,
+        [
+          "worktree: { use: docs }",
+          "worktreePresets:",
+          "  docs: { mode: named, branch: agent/docs }",
+          "steps:",
+          "  - prompt: Go",
+          "",
+        ].join("\n")
+      );
+      const { definition } = expectCopy(
+        await buildInlineCopyFromFile(file, path.join(ws, "flows"), environment)
+      );
+      assert.deepStrictEqual((definition as Record<string, unknown>).worktree, {
+        mode: "named",
+        branch: "agent/docs",
+      });
+      assertValidInline(definition);
+    });
+
+    test("leaves a dangling worktree reference as written", async () => {
+      const file = path.join(ws, "flows", "wtd.ctrlyoke.yaml");
+      await fs.writeFile(
+        file,
+        ["worktree: { use: gone }", "steps:", "  - prompt: Go", ""].join("\n")
+      );
+      const { definition } = expectCopy(
+        await buildInlineCopyFromFile(file, path.join(ws, "flows"), environment)
+      );
+      assert.deepStrictEqual((definition as Record<string, unknown>).worktree, {
+        use: "gone",
+      });
+    });
+
     test("carries the file's conditions with the steps that reference them", async () => {
       const file = path.join(ws, "flows", "presets.ctrlyoke.yaml");
       await fs.writeFile(

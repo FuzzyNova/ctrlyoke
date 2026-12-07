@@ -151,7 +151,7 @@ interface WorkflowStepProps {
    * Workflow steps: shown when the inline definition runs in its own worktree
    * (a lane). `branchName` appears once the child has created its branch.
    */
-  worktreeBadge?: { branchName?: string };
+  worktreeBadge?: { branchName?: string; warning?: string };
   /** Workflow steps: a COMPLETED lane whose `merge: true` did not land cleanly (D4e). */
   mergeWarning?: SubWorkflowMergeWarning;
   /**
@@ -409,9 +409,10 @@ const WorkflowStepItemInner: React.FC<WorkflowStepProps> = ({
                 <span
                   className="inline-flex min-w-6 shrink-1000 items-center gap-0.5 overflow-hidden px-1 py-px rounded-sm text-xxs bg-badge-bg text-badge-fg"
                   title={
-                    worktreeBadge.branchName
+                    worktreeBadge.warning ??
+                    (worktreeBadge.branchName
                       ? `${SUB_WORKFLOW_DASHBOARD_LABELS.worktreeTitle}\n${SUB_WORKFLOW_DASHBOARD_LABELS.branch}: ${worktreeBadge.branchName}`
-                      : SUB_WORKFLOW_DASHBOARD_LABELS.worktreeTitle
+                      : SUB_WORKFLOW_DASHBOARD_LABELS.worktreeTitle)
                   }
                   data-testid="workflow-step-worktree-badge"
                 >
@@ -419,7 +420,8 @@ const WorkflowStepItemInner: React.FC<WorkflowStepProps> = ({
                     <Icon name="worktree-compact" />
                   </span>
                   <span className="min-w-0 truncate">
-                    {worktreeBadge.branchName ??
+                    {worktreeBadge.warning ??
+                      worktreeBadge.branchName ??
                       SUB_WORKFLOW_DASHBOARD_LABELS.worktree}
                   </span>
                 </span>

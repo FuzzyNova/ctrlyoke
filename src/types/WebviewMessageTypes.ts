@@ -94,6 +94,7 @@ import type {
   ScriptRuntimeOutput,
   SubWorkflowOutput,
   SubWorkflowRuntimeMetadata,
+  WorktreePresets,
 } from "./CtrlYokeTypes";
 import type { OutputExecutionTarget } from "./OutputHistoryTypes";
 import type { HarnessVersionAssessment } from "../utils/HarnessVersion";
@@ -1291,6 +1292,8 @@ export interface WorkflowPropertiesUpdateMessage {
    * a projection.
    */
   inheritedLayer?: InlineProjectionInheritedLayer;
+  /** See {@link InlineProjectionViewMessage.containingWorktreePresets}. */
+  containingWorktreePresets?: WorktreePresets;
 }
 
 /** One template as listed to the webview by every template-catalog message. */
@@ -2100,6 +2103,8 @@ export interface GlobalSettingsUpdatedMessage {
     harnessColors?: HarnessColorSettings;
     accessibility?: UiAccessibilitySettings;
     spelling?: SpellingSettings;
+    worktreePresets?: CtrlYokeGlobalSettings["worktreePresets"];
+    defaultWorktreePresets?: string[];
     conditionPresets?: CtrlYokeGlobalSettings["conditionPresets"];
     defaultConditions?: string[];
     worktree?: CtrlYokeGlobalSettings["defaults"]["worktree"];
@@ -2134,6 +2139,11 @@ export interface ExternalFileRootsByScope {
 export interface FullGlobalSettings {
   settings: CtrlYokeGlobalSettings;
   sources: Record<string, SettingSource>;
+  worktreePresetsByScope?: Record<
+    SettingWriteScope,
+    CtrlYokeGlobalSettings["worktreePresets"]
+  >;
+  defaultWorktreePresetsByScope?: Record<SettingWriteScope, string[]>;
   conditionPresetsByScope?: Record<
     SettingWriteScope,
     NonNullable<CtrlYokeGlobalSettings["conditionPresets"]>
@@ -3018,6 +3028,13 @@ export interface InlineProjectionViewFrame {
   mode?: InlineFrameMode;
   /** The level runs a workflow file: its definition is this run's copy of that file. */
   fileChild?: true;
+  /**
+   * The level is an inline single-step shorthand (a lone prompt or script,
+   * not a queue). It can't declare `worktreePresets`, so the panel hides the
+   * presets section. Absent for a queue, a file level and a run-mode frame's
+   * file copy (additive within the current message version).
+   */
+  singleStep?: true;
   /** A file level's file, as the run read it (additive; present with a recorded copy). */
   sourcePath?: string;
   /** When the run read that file, epoch milliseconds (additive; present exactly when `sourcePath` is). */
@@ -3107,6 +3124,13 @@ export interface InlineProjectionViewMessage {
    */
   leftForSwitch?: boolean;
   inheritedLayer?: InlineProjectionInheritedLayer;
+  /**
+   * The `worktreePresets` the innermost frame's root `worktree: { use }`
+   * resolves against: the containing workflow's (the top-level root at depth
+   * 1, the enclosing frame's below it), or the frame's own for a file child.
+   * Absent when that workflow declares none.
+   */
+  containingWorktreePresets?: WorktreePresets;
   /**
    * Set only on the view that follows a successful commit (an edit, or an
    * undo/redo): what every level above the innermost frame now holds, so the

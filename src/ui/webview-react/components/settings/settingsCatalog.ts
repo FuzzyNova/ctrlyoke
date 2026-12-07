@@ -1053,6 +1053,21 @@ const STATIC_SETTINGS_CATALOG = {
     page: "permissions",
     label: "Headless approval timeout (seconds)",
   },
+  "landmark:harness.worktreePresets": {
+    id: "landmark:harness.worktreePresets",
+    tab: GLOBAL_SETTINGS_TABS.WORKFLOW,
+    page: "harness",
+    label: "Worktree presets",
+    description: SCHEMA_DESCRIPTIONS["settings:worktreePresets"],
+    keywords: ["worktree", "preset", "library"],
+  },
+  "landmark:harness.defaultWorktreePresets": {
+    id: "landmark:harness.defaultWorktreePresets",
+    tab: GLOBAL_SETTINGS_TABS.WORKFLOW,
+    page: "harness",
+    label: "Default worktree presets",
+    keywords: ["worktree", "preset", "default"],
+  },
   "landmark:validation.conditionPresets": {
     id: "landmark:validation.conditionPresets",
     tab: GLOBAL_SETTINGS_TABS.WORKFLOW,

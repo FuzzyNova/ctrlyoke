@@ -2786,6 +2786,8 @@ export const SETTING_PATHS = {
   DEFAULTS_HOOKS: "defaults.hooks",
   DEFAULTS_MCP_SERVERS: "defaults.mcpServers",
   CONDITION_PRESETS: "conditionPresets",
+  WORKTREE_PRESETS: "worktreePresets",
+  DEFAULTS_WORKTREE_PRESETS: "defaults.worktreePresets",
   DEFAULTS_CONDITIONS: "defaults.conditions",
   DEFAULTS_END_CONDITION: "defaults.endCondition",
   DEFAULTS_PRE_CONDITION: "defaults.preCondition",
@@ -5700,14 +5702,14 @@ export type ConditionUseSite =
   (typeof CONDITION_USE_SITES)[keyof typeof CONDITION_USE_SITES];
 
 /** Where a row of the properties panel's presets section comes from. */
-export const CONDITION_PRESET_ROW_SOURCES = {
+export const PRESET_ROW_SOURCES = {
   BUILT_IN: "builtIn",
   LIBRARY: "library",
   WORKFLOW_ONLY: "workflowOnly",
 } as const;
 
-export type ConditionPresetRowSource =
-  (typeof CONDITION_PRESET_ROW_SOURCES)[keyof typeof CONDITION_PRESET_ROW_SOURCES];
+export type PresetRowSource =
+  (typeof PRESET_ROW_SOURCES)[keyof typeof PRESET_ROW_SOURCES];
 
 /** Retry paths used by end-condition handling. */
 export const RETRY_KINDS = {
@@ -5802,6 +5804,11 @@ export const WORKFLOW_VALIDATION_WARNING_CODES = {
   /** An unrecognized optional key will be ignored by this ctrlyoke version. */
   UNKNOWN_PROPERTY: "unknown-property",
   CONDITION_PRESET_UNRESOLVED: "condition-preset-unresolved",
+  /**
+   * A `worktree: { use }` names no preset in the catalog its scope resolves
+   * against; the run (or that sub-workflow step) would fail before it starts.
+   */
+  WORKTREE_PRESET_UNRESOLVED: "worktree-preset-unresolved",
   /**
    * A script comparison states a `compareSource`/`operator` but gives no
    * `expected` value, so the stated comparison never runs and the check falls
@@ -6226,6 +6233,7 @@ export const WORKFLOW_PROPERTY_KEYS = [
   PROMPT_PROPERTIES.SANDBOX,
   PROMPT_PROPERTIES.SANDBOX_MODE,
   PROMPT_PROPERTIES.WORKTREE,
+  PROMPT_PROPERTIES.WORKTREE_PRESETS,
   PROMPT_PROPERTIES.TRUSTED_EXTERNAL_ROOTS,
   PROMPT_PROPERTIES.MAX_STEPS,
   PROMPT_PROPERTIES.USAGE_GUARD,

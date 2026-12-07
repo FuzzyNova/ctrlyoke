@@ -7,7 +7,9 @@ import {
 import type {
   WorktreeConfig,
   WorktreeObjectConfig,
+  WorktreePresets,
 } from "../types/CtrlYokeTypes";
+import { resolveWorktreeConfig } from "../types/WorktreePresetResolver";
 import type { SubWorkflowWorktreePlan } from "../types/SubWorkflowTypes";
 import { normalizeNamedWorktreeBranch } from "./BranchName";
 
@@ -42,10 +44,21 @@ export function worktreeDirectoryNameError(name: string): string | undefined {
   return undefined;
 }
 
-/** Convert shorthand worktree selections to the object form used by the UI. */
+/**
+ * Convert shorthand worktree selections to the object form used by the UI.
+ * A preset reference resolves against `presets`, the catalog its scope rule
+ * names (`WorktreePresetResolver.ts`). A reference that does not resolve has
+ * no object form and reads as `false` here, so code that prepares a worktree
+ * must refuse it first (`resolveWorktreeSelection` does) rather than run in
+ * the plain checkout.
+ */
 export function toWorktreeObjectConfig(
-  value: WorktreeConfig | undefined
+  authored: WorktreeConfig | undefined,
+  presets?: Readonly<WorktreePresets>
 ): WorktreeObjectConfig | false {
+  const resolution = resolveWorktreeConfig(authored, presets);
+  if (!resolution.resolved) return false;
+  const value = resolution.value;
   if (value === undefined || value === false) return false;
   if (value === true) return { mode: WORKTREE_MODES.MANAGED };
   if (typeof value === "string") {
@@ -139,9 +152,14 @@ export function withoutBlankOptionalWorktreeFields<
   return next as T;
 }
 
-/** Classify a child definition's `worktree` key by the D4 table. */
+/**
+ * Classify a child definition's `worktree` key by the D4 table. `presets` is
+ * the catalog a reference resolves against: the containing workflow's for an
+ * inline child, the file's own for a file child.
+ */
 export function classifySubWorkflowWorktree(
-  worktree: WorktreeConfig | undefined
+  worktree: WorktreeConfig | undefined,
+  presets?: Readonly<WorktreePresets>
 ): SubWorkflowWorktreePlan {
   if (worktree === undefined) {
     return {
@@ -149,7 +167,7 @@ export function classifySubWorkflowWorktree(
       mergesIntoParent: false,
     };
   }
-  const config = toWorktreeObjectConfig(worktree);
+  const config = toWorktreeObjectConfig(worktree, presets);
   if (config === false) {
     return {
       placement: SUB_WORKFLOW_WORKTREE_PLACEMENTS.MAIN_CHECKOUT,
@@ -166,6 +184,19 @@ export function classifySubWorkflowWorktree(
         mergesIntoParent: false,
         ...namedBranchField(config.branch),
       };
+}
+
+/** Classify for display without disguising a dangling reference as a checkout. */
+export function classifySubWorkflowWorktreeForDisplay(
+  worktree: WorktreeConfig | undefined,
+  presets?: Readonly<WorktreePresets>
+):
+  | { plan: SubWorkflowWorktreePlan; warning?: never }
+  | { plan?: never; warning: string } {
+  const resolution = resolveWorktreeConfig(worktree, presets);
+  return resolution.resolved
+    ? { plan: classifySubWorkflowWorktree(resolution.value) }
+    : { warning: resolution.message };
 }
 
 function namedBranchField(branch: string): { namedBranch?: string } {

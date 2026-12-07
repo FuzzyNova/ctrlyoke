@@ -1,4 +1,7 @@
-import { preserveReferences } from "./structuralSharing";
+import {
+  presetNameFromOptionValue,
+  presetOptionValue,
+} from "./presetSourceValue";
 import type { ResolvedConditionByUseSite } from "@root/types/ConditionPresetResolver";
 /**
  * Dashboard helpers for choosing a condition source: inherit, none, a
@@ -12,7 +15,6 @@ import {
   CONDITION_PRESET_ALLOWED_ACTIONS,
   CONDITION_PRESET_ALLOWED_END_ONLY_FIELDS,
   CONDITION_PRESET_END_ONLY_FIELDS,
-  CONDITION_PRESET_NAME_PATTERN,
   CONDITION_PRESET_PARAM_PATTERN,
   CONDITION_PRESET_UNRESOLVED_REASONS,
   USE_SITE_LABELS,
@@ -25,18 +27,15 @@ import type {
 } from "@root/types/CtrlYokeTypes";
 import {
   CONDITION_ACTIONS,
-  CONDITION_PRESET_ROW_SOURCES,
   CONDITION_PRESET_USED_AS,
   CONDITION_USE_SITES,
   NONE_OPTION,
   PROPERTY_EDITOR_MODES,
   type ConditionAction,
-  type ConditionPresetRowSource,
   type ConditionPresetUsedAs,
   type ConditionUseSite,
 } from "@root/types/DashboardConstants";
 import { getDeclaredPreset } from "@root/utils/McpNamedPresets";
-import { BUILT_IN_CONDITION_PRESETS } from "@root/types/BuiltInConditionPresets";
 import { isConditionPresetReference } from "@root/types/SettingsDefaultConditions";
 
 export const CONDITION_SOURCE_KINDS = {
@@ -60,12 +59,6 @@ export type ConditionSource =
 /** Select value of the "(mixed)" entry of a bulk selection whose steps differ. */
 export const CONDITION_SOURCE_MIXED_VALUE = "__condition_source_mixed__";
 
-/**
- * Preset entries carry a prefix so a preset named `none` or `custom` can't
- * collide with the sentinel entries.
- */
-const PRESET_OPTION_PREFIX = "preset:";
-
 export type ConditionPresets = Readonly<Record<string, ConditionPreset>>;
 
 /** The select value for a source. */
@@ -80,17 +73,15 @@ export function conditionSourceToValue(source: ConditionSource): string {
     case CONDITION_SOURCE_KINDS.MIXED:
       return CONDITION_SOURCE_MIXED_VALUE;
     case CONDITION_SOURCE_KINDS.PRESET:
-      return `${PRESET_OPTION_PREFIX}${source.name}`;
+      return presetOptionValue(source.name);
   }
 }
 
 /** The source a select value stands for. */
 export function conditionSourceFromValue(value: string): ConditionSource {
-  if (value.startsWith(PRESET_OPTION_PREFIX)) {
-    return {
-      kind: CONDITION_SOURCE_KINDS.PRESET,
-      name: value.slice(PRESET_OPTION_PREFIX.length),
-    };
+  const presetName = presetNameFromOptionValue(value);
+  if (presetName !== undefined) {
+    return { kind: CONDITION_SOURCE_KINDS.PRESET, name: presetName };
   }
   switch (value) {
     case PROPERTY_EDITOR_MODES.INHERIT:
@@ -284,25 +275,6 @@ export function blankPreset(): ConditionPreset {
 }
 
 /**
- * Why `name` can't be a preset name, or `undefined` when it can. `existing` is
- * every name already in the map; `ignore` is the name being renamed.
- */
-export function presetNameError(
-  name: string,
-  existing: readonly string[],
-  ignore?: string
-): string | undefined {
-  if (name === "") return "Enter a preset name.";
-  if (!CONDITION_PRESET_NAME_PATTERN.test(name)) {
-    return "Use letters, digits, '-' and '_', starting with a letter.";
-  }
-  if (name !== ignore && existing.includes(name)) {
-    return `A preset named '${name}' already exists.`;
-  }
-  return undefined;
-}
-
-/**
  * Why `param` can't be added to `preset`, or `undefined` when it can. A param
  * is an environment-variable name and may not collide with the preset's `env`.
  */
@@ -317,140 +289,4 @@ export function presetParamError(
     return `'${param}' is already set in this preset's env.`;
   }
   return undefined;
-}
-
-/** A name for a copy of `name` that no entry of `existing` uses. */
-export function uniqueCopyName(
-  name: string,
-  existing: readonly string[]
-): string {
-  const base = `${name}Copy`;
-  if (!existing.includes(base)) return base;
-  let n = 2;
-  while (existing.includes(`${base}${n}`)) n += 1;
-  return `${base}${n}`;
-}
-
-/** `value` with `from` renamed to `to`, keeping map order. */
-export function renamePreset(
-  value: ConditionPresets,
-  from: string,
-  to: string
-): Record<string, ConditionPreset> {
-  return Object.fromEntries(
-    Object.entries(value).map(([name, preset]) => [
-      name === from ? to : name,
-      preset,
-    ])
-  );
-}
-
-/** One row of the properties panel's presets section. */
-export interface PresetRow {
-  name: string;
-  /** Where the name comes from; built-in wins over library on a clash. */
-  source: ConditionPresetRowSource;
-  /** Whether the workflow's `conditions` holds this name. */
-  included: boolean;
-  /** What the row shows: the workflow's own copy when included, else the source entry. */
-  preset: ConditionPreset;
-  /** The built-in or library entry to copy in; absent for a workflow-only row. */
-  sourcePreset?: ConditionPreset;
-  differs: boolean;
-}
-
-/**
- * The union of built-in, library and workflow presets, in that order (built-ins,
- * then library, then workflow-only). Library entries named like a built-in are
- * ignored, as the settings schema reserves those names.
- */
-export function buildPresetRows(
-  workflow: ConditionPresets | undefined,
-  library: ConditionPresets | undefined
-): PresetRow[] {
-  const own = workflow ?? {};
-  const rows: PresetRow[] = [];
-  const seen = new Set<string>();
-  const add = (
-    name: string,
-    source: ConditionPresetRowSource,
-    sourcePreset?: ConditionPreset
-  ) => {
-    if (seen.has(name)) return;
-    seen.add(name);
-    const included = Object.prototype.hasOwnProperty.call(own, name);
-    rows.push({
-      name,
-      source,
-      included,
-      preset: included ? own[name] : (sourcePreset as ConditionPreset),
-      differs:
-        included &&
-        sourcePreset !== undefined &&
-        preserveReferences(sourcePreset, own[name]) !== sourcePreset,
-      ...(sourcePreset === undefined ? {} : { sourcePreset }),
-    });
-  };
-  const builtIns = BUILT_IN_CONDITION_PRESETS as ConditionPresets;
-  for (const [name, preset] of Object.entries(builtIns)) {
-    add(name, CONDITION_PRESET_ROW_SOURCES.BUILT_IN, preset);
-  }
-  for (const [name, preset] of Object.entries(library ?? {})) {
-    add(name, CONDITION_PRESET_ROW_SOURCES.LIBRARY, preset);
-  }
-  for (const name of Object.keys(own)) {
-    add(name, CONDITION_PRESET_ROW_SOURCES.WORKFLOW_ONLY);
-  }
-  return rows;
-}
-
-/** The workflow's map with `name` copied in from its source row, or removed. */
-export function togglePresetRow(
-  workflow: ConditionPresets | undefined,
-  row: PresetRow,
-  include: boolean
-): Record<string, ConditionPreset> {
-  const next = { ...(workflow ?? {}) };
-  if (!include) {
-    delete next[row.name];
-  } else if (row.sourcePreset) {
-    next[row.name] = structuredClone(row.sourcePreset);
-  }
-  return next;
-}
-
-/**
- * The workflow's map after the editor reports `edited`, the map of every row.
- * Only included rows and new names are kept, so previews of built-in and
- * library entries never leak into the workflow. Existing names keep their
- * position, and a rename of one included row takes its old slot.
- */
-export function workflowConditionsFromRows(
-  workflow: ConditionPresets | undefined,
-  rows: readonly PresetRow[],
-  edited: ConditionPresets
-): Record<string, ConditionPreset> {
-  const own = workflow ?? {};
-  const previews = new Set(
-    rows.filter((row) => !row.included).map((row) => row.name)
-  );
-  const kept = Object.entries(edited).filter(([name]) => !previews.has(name));
-  const keptNames = new Set(kept.map(([name]) => name));
-  const removed = Object.keys(own).filter((name) => !keptNames.has(name));
-  const added = kept.filter(
-    ([name]) => !Object.prototype.hasOwnProperty.call(own, name)
-  );
-  const renameTo =
-    removed.length === 1 && added.length === 1
-      ? { from: removed[0], to: added[0][0] }
-      : undefined;
-  const result: Record<string, ConditionPreset> = {};
-  for (const name of Object.keys(own)) {
-    if (keptNames.has(name)) result[name] = edited[name];
-    else if (renameTo?.from === name) result[renameTo.to] = edited[renameTo.to];
-  }
-  for (const [name, preset] of kept) {
-    if (!(name in result)) result[name] = preset;
-  }
-  return result;
 }

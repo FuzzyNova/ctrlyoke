@@ -1370,6 +1370,7 @@ suite("WorkingFileManager", () => {
       await writeTempJson(workingFilePath, {
         ...makeMinimalWorkingFile(),
         conditions,
+        worktreePresets: { lane: { mode: "managed", setup: "npm ci" } },
       });
 
       const manager = new WorkingFileManager(makeMockAccess(workingFilePath));
@@ -1383,6 +1384,9 @@ suite("WorkingFileManager", () => {
       ) as WorkingFile & { conditions?: unknown };
       assert.strictEqual(persisted.harness, "codex-cli");
       assert.deepStrictEqual(persisted.conditions, conditions);
+      assert.deepStrictEqual(persisted.worktreePresets, {
+        lane: { mode: "managed", setup: "npm ci" },
+      });
     });
 
     test("rejects a stale expected definition revision without writing", async () => {

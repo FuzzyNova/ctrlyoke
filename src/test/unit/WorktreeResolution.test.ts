@@ -15,8 +15,28 @@ import {
   resolveWorktreeForStart,
   inheritsParentExecutionRoot,
 } from "../../utils/WorktreeResolution";
+import { WorktreePresetUnresolvedError } from "../../types/WorktreePresetResolver";
 
 suite("WorktreeResolution", () => {
+  test("refuses a preset reference rather than run in the plain checkout", async () => {
+    assert.throws(
+      () => resolveWorktreeSelection({ use: "lane" }, false),
+      (error: Error) =>
+        error instanceof WorktreePresetUnresolvedError &&
+        error.message ===
+          "worktree: Preset 'lane' isn't defined in this workflow."
+    );
+    await assert.rejects(
+      resolveWorktreeForStart({ use: "lane" }, false, [], undefined, false),
+      WorktreePresetUnresolvedError
+    );
+    // A settings default that names a preset is refused too, never dropped.
+    assert.throws(
+      () => resolveWorktreeSelection(undefined, { use: "lane" }),
+      (error: Error) => error.message.startsWith("defaults.worktree: ")
+    );
+  });
+
   test("continues a recorded named directory branch with current setup after defaults change", () => {
     const recorded = {
       mode: WORKTREE_MODES.NAMED,
@@ -303,13 +323,23 @@ suite("WorktreeResolution", () => {
         worktreeConfig: {
           oneOf: Array<{ $ref?: string; properties?: Record<string, unknown> }>;
         };
+        worktreeConfigForm: {
+          oneOf: Array<{ $ref?: string; properties?: Record<string, unknown> }>;
+        };
         managedWorktreeConfig: { properties?: Record<string, unknown> };
+        namedWorktreeConfig: { properties?: Record<string, unknown> };
       };
     };
-    const variants = workflowSchema.$defs.worktreeConfig.oneOf.map((variant) =>
-      variant.$ref === "#/$defs/managedWorktreeConfig"
-        ? workflowSchema.$defs.managedWorktreeConfig
-        : variant
+    const resolved: Record<string, { properties?: Record<string, unknown> }> = {
+      "#/$defs/managedWorktreeConfig":
+        workflowSchema.$defs.managedWorktreeConfig,
+      "#/$defs/namedWorktreeConfig": workflowSchema.$defs.namedWorktreeConfig,
+    };
+    const variants = workflowSchema.$defs.worktreeConfigForm.oneOf.map(
+      (variant) =>
+        variant.$ref && resolved[variant.$ref]
+          ? resolved[variant.$ref]
+          : variant
     );
 
     assert.strictEqual(

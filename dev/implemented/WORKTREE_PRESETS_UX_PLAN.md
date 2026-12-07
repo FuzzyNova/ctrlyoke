@@ -1,6 +1,7 @@
 # Worktree presets UX plan
 
-**Status:** not started. Gives the workflow's `worktreePresets` catalog full
+**Status:** complete (2026-12-06). All stages landed and passed a
+requirement-by-requirement audit in round 7. Gives the workflow's `worktreePresets` catalog full
 parity with what `dev/implemented/CONDITION_PRESETS_UX_PLAN.md` built for
 `conditions`:
 
@@ -163,10 +164,16 @@ Numbered so each matches the conditions plan where one exists.
 
 2. **`worktree` can name a preset.** Every authored `worktree` accepts
    `{ use: "<name>" }` as well as its existing forms:
-   - the workflow root;
+   - the workflow root (including a single-step prompt file, which can
+     declare its own `worktreePresets`);
    - an inline definition's root;
-   - root workflow and script step files;
    - the settings default (decision 13).
+
+   Root workflow and script step files are **not** on this list. They take a
+   `worktree` but can't declare `worktreePresets` (nor `conditions`), and
+   decision 4 gives a file no fallback catalog, so a reference there could
+   never resolve. Round 1 let the schema accept it; round 2 narrows those two
+   root forms back to the non-reference `worktree` forms (v2 is unreleased).
 
    The reference has no override fields. A worktree has no equivalent of
    `params` or retry prompts, and an override that edits `base` or `setup`
@@ -212,10 +219,23 @@ Numbered so each matches the conditions plan where one exists.
    A **file-referenced** child resolves against its own file's catalog: the
    file is self-contained and runs on its own the same way.
 
+   The parent's file and working file keep the reference. The inline
+   child's own run file holds the resolved copy, because a child run can't
+   see its parent's catalog. This matches how inherited condition references
+   reach a child.
+
+   The catalog a parent hands its inline children is its **effective** one.
+   Today that is the authored root (`InlineSubWorkflowMaterializer` and the
+   child-rebuild path). Once stage 4 seeds `worktreePresets` from settings,
+   the lookup must see the seeded map, or a seeded preset would dangle in
+   every inline child.
+
    Dangling references are handled like conditions decision 4:
    - the editor shows the warning border and "Preset 'x' isn't defined in
      this workflow", keeping the value;
-   - load and the dry run warn;
+   - load warns (`worktree-preset-unresolved`). The dry run shows it as a
+     blocker, for the whole run at the root or for one step at an inline
+     child, because that run or step really would fail;
    - at run time an unresolvable root reference fails the run before any
      step, in the same phase as a worktree that can't be created, and a
      child's fails that sub-workflow step at launch like any child
@@ -223,18 +243,21 @@ Numbered so each matches the conditions plan where one exists.
      the plain checkout.
 
    Copy and Extract never create a dangling reference:
-   - **Copy** (a file into an inline definition) carries a root reference
-     into the parent's catalog when the parent lacks the name. When the
-     parent has a different preset of that name, Copy bakes the resolved
-     config instead.
+   - **Copy** (a file into an inline definition) always bakes a root
+     reference into the resolved config, using the file's own catalog. Copy
+     builds the definition without seeing or editing the parent's catalog,
+     and a single-step inline root can't declare one, so baking is the only
+     form that can never dangle. A reference the file itself can't resolve
+     stays as written.
    - **Extract** (an inline definition out to a new file) writes the
      preset into the new file's catalog under its name, or bakes the resolved
      config on a name clash, as conditions Extract does.
 
 5. **Picking a preset writes a reference.** `WorktreeConfigEditor` gets a
    preset source like `ConditionSourceSelect`. Its mode select becomes:
-   - **Inherit** (inline projections), labelled with an inherited preset,
-     e.g. "Inherit (isolated)";
+   - **Inherit**, labelled with the settings default's preset when that
+     default is a reference, e.g. "Inherit (isolated)" (the root only: an
+     inline projection's Inherit is the parent's checkout);
    - **None**;
    - one entry per preset;
    - **Managed** / **Named**.
@@ -328,13 +351,20 @@ Numbered so each matches the conditions plan where one exists.
 
 13. **The settings default `worktree` can name a preset** (parity with the
     conditions follow-up). `defaults.worktree` accepts `{ use }` naming a
-    built-in or library preset:
-    - fallbacks and previews read the resolved config;
-    - seeding writes the reference and copies the preset into the run's
-      `worktreePresets`, even into a file's own map. A workflow with a
-      different preset of that name gets the resolved config;
-    - an unresolvable default is seeded as written and warned about, never
-      dropped;
+    built-in or library preset. Unlike `endCondition`, `defaults.worktree`
+    is never seeded into the working file: it is a run-start fallback
+    (`RunStartView.resolve(authored, ConfigurationUtils.getDefaultWorktree())`
+    and the preview/startup callers). So (revised in round 5):
+    - the reference is resolved against the settings library plus built-ins
+      where the default is read, by one pure helper in `src/types` (the
+      worktree counterpart of `resolveDefaultCondition`). Run start,
+      previews, the dry run and the panel's Inherit preview all read the
+      resolved config;
+    - nothing is copied into the run's `worktreePresets`;
+    - an unresolvable default fails the run before any step with the
+      existing "defaults.worktree: Preset 'x' isn't defined…" message, and
+      the dry run shows it as a blocker. It is never replaced by the plain
+      checkout;
     - the settings page's worktree default uses the same preset select.
 
 14. **Reset all to default.** It replaces `worktreePresets` with the seeded
@@ -410,8 +440,11 @@ Numbered so each matches the conditions plan where one exists.
    `WorkflowProperties`, the properties payload, the store and undo/redo.
    The inline projection reads and writes the definition's own map. The
    reset handler leaves it alone until stage 5.
-2. Parity guard: `NOT_AUTHORABLE` → `UI_CONTROL_IDS` (stage 4's control id).
-   Add preservation and acceptance tests through the generic surfaces.
+2. Preservation tests: store, payload, undo/redo, inline projection.
+   The parity guard move (`NOT_AUTHORABLE` → `UI_CONTROL_IDS`) waits for
+   stage 3. The guard requires the registered control id to exist in
+   `src/ui/webview-react`, and the first control for this field is stage 3's
+   `WorktreePresetsEditor` section.
 
 ### Stage 1: Schema (in place at v2), named presets, references
 
@@ -445,15 +478,17 @@ Numbered so each matches the conditions plan where one exists.
 
 `WorktreeConfigEditor`'s preset source, summary, Customize and Edit preset
 (decision 5), in the panel (root and inline projection). Dangling or
-missing-name warnings use the shared dropdown validation styling. Until
-stage 3, Edit preset opens the file at the preset.
+missing-name warnings use the shared dropdown validation styling. Edit
+preset and the no-presets hint reveal stage 3's section (see Progress >
+Decisions).
 
 ### Stage 3: Edit a workflow's presets in the panel
 
 1. Extract `PresetCatalogEditor` and rewrap `ConditionPresetsEditor`
    (decision 11). Its tests must pass unchanged.
 2. `WorktreePresetsEditor` in a collapsed "Worktree presets (N)" section
-   directly under the Worktree group:
+   directly under the Worktree group (control id `settings-worktree-presets`,
+   which the parity guard registers in this stage):
    - shown for the root and multi-step inline projections; hidden for a
      single-step inline root;
    - the decision 1 note and conflict warnings;
@@ -476,7 +511,13 @@ stage 3, Edit preset opens the file at the preset.
    - the wide list-beside-editor layout.
 3. Seeding in `populateSettingsDefaults` (decision 8).
 4. `defaults.worktree` names a preset (decision 13), in place at settings v3,
-   with the settings page's worktree default using the preset select.
+   with the settings page's worktree default using the preset select. The
+   settings schema already `$ref`s the workflow `worktreeConfig`, so it has
+   accepted `{ use }` since round 1. Until this item lands, a run whose
+   default is a reference fails with "defaults.worktree: Preset 'x' isn't
+   defined…".
+5. The inline-child catalog lookup uses the parent's effective (seeded)
+   `worktreePresets` (see decision 4).
 
 ### Stage 5: The library in the properties panel
 
@@ -496,8 +537,203 @@ stage 3, Edit preset opens the file at the preset.
 
 ### Done
 
-- Nothing yet.
+- **Round 1** (reviewed 2026-12-06; `npm test` green: 10860 extension, 5890
+  UI):
+  - Stage 0, `worktreePresets` carried through the dashboard store,
+    payload, undo/redo and inline projection (`c6b1f693f`).
+  - Stage 1.1, the schema edited in place at v2: `namedWorktreeConfig`,
+    `worktreePreset`, `worktreePresetReference`; types and the
+    `isWorktreePresetReference` guard (`46cf06919`).
+  - Stage 1.3, the pure resolver in `src/types/WorktreePresetResolver.ts`
+    (with a `PresetResolution` shape shared with conditions), wired into run
+    start (`RunStartView`), inline and file child launch and rebuild, the
+    dry run, load warnings, parallel preflight, group join and Test-run
+    placement (`4851b68fa`).
+  - Stage 1.2, named presets as MCP lanes: lane shape, edit guidance, the
+    three `append_step`/`parallelWithCurrent` refusals sharing
+    `worktreeCollisionIssueAmong`, the `mode`/`branch` summary fields, the
+    `workflow_status` description and the orchestrator template
+    (`d53d95423`). Review cleanup: imports and changelog placement
+    (`6a2a5366f`).
+- **Round 2** (reviewed 2026-12-06; `npm test` green: 10880 extension, 5890
+  UI): stage 1 is complete.
+  - Root workflow/script step files' `worktree` narrowed to
+    `$defs/worktreeConfigForm` (no `{ use }`) (`5e507579c`).
+  - Round 1 test gaps: a named lane end to end, two sequential lanes sharing
+    one named worktree, a lease conflict, the `parallelWithCurrent`
+    refusals, a nested inline child resolving against the middle
+    definition's catalog (`caddfa1d1`). The file-child dangling-reference
+    launch failure was already covered.
+  - Stage 1.4, Copy/Extract: Extract carries, keeps or bakes through the
+    shared `decidePresetCarry` (`src/types/PresetResolution.ts`, also used
+    by condition Extract); Copy always bakes (`d6bd19b50`; see decision 4).
+  - Stage 1.5, built-ins `isolated` and `merge-back`
+    (`src/types/BuiltInWorktreePresets.ts`) and
+    `_templateMeta.worktreePresets`, sharing `effectiveTemplatePresets`
+    (`src/types/TemplatePresets.ts`) with conditions (`e2eaf890c`).
+  - Stage 1.7, docs (`worktrees.md`, `sub-workflow-steps.md`,
+    `mcp-tools.md`) and CHANGELOG (`aeec750f9`).
+  - Review cleanup: Prettier on three files round 2 left unformatted.
+- **Round 3** (reviewed 2026-12-06): stage 2 partly landed.
+  - The preset source in `WorktreeConfigEditor` (decision 5): props
+    `presets`, `onEditPreset`, `onRevealPresets`, `inheritLabel`; the
+    read-only `WorktreePresetSummary`, Customize, the dangling warning, the
+    empty-catalog hint, no Set as default on a reference; the select-value
+    encoding shared with conditions in `utils/presetSourceValue.ts`
+    (`308332766`).
+  - Sub-workflow cards, step badges and `InlineWorkflowSummary` resolve a
+    referenced child worktree against the containing catalog through
+    `classifySubWorkflowWorktreeForDisplay`, and show a missing preset as a
+    warning instead of the main checkout (`dc959479f`).
+  - The panel wiring step made no changes: it found that the inline
+    projection doesn't carry the containing workflow's catalog and gave up.
+    Requeued in round 4 with that plumbing spelled out.
+  - Review cleanup: the CHANGELOG line folded into the Added reference entry
+    (it had landed under Changed with a stray blank line); a redundant alias
+    in the editor.
+
+- **Round 4** (reviewed 2026-12-06; `npm test` green): stages 2 and 3 are
+  complete.
+  - Panel wiring (`1526fd840`): `containingWorktreePresets` on
+    `InlineProjectionViewMessage` and in the settings store; one resolver,
+    `effectiveWorktreeSelection` in `settingsStore.ts`, for the panel and
+    the `WorkflowSwitcher` header; a root-only "Inherit (<name>)" entry while
+    the settings default is a reference; docs and CHANGELOG.
+  - `PresetCatalogEditor` extracted, `ConditionPresetsEditor` rewrapped with
+    its tests unchanged; name helpers in `utils/presetCatalog.ts`
+    (`28addc2e9`).
+  - `WorktreePresetsEditor`, `countWorktreePresetReferences` (in
+    `ConditionPresetUsage.ts`, sharing its traversal) and
+    `worktreePresetWarnings` (`src/types/WorktreePresetWarnings.ts`)
+    (`ab6edffad`).
+  - The "Worktree presets (N)" section (`settings-worktree-presets`),
+    `revealWorktreePresets`, Edit preset and the hint at the root, the
+    parity guard move, the additive `singleStep` flag on
+    `InlineProjectionViewFrame`, docs and CHANGELOG (`a94157c8e`).
+  - Review fix: in an inline projection the section counted the
+    projection's root reference against its own map and checked conflict
+    warning (a) against the unresolved reference. The root reference
+    resolves against the containing catalog, so it no longer counts there,
+    and warnings use the resolved effective worktree.
+
+- **Round 5** (reviewed 2026-12-06; `npm test` green: 10909 extension, 5937
+  UI): stage 4 is complete.
+  - Settings library (`507039d6f`): `worktreePresets` and
+    `defaults.worktreePresets` in the settings schema (in place at v3,
+    built-in names rejected), `SETTING_PATHS`, `ConfigurationUtils`,
+    sensitivity, per-scope maps to the webview; generic `seedPresets` and
+    `resetPresets` in `src/types/PresetSeeding.ts` replace the
+    condition-only helpers; seeding in `populateSettingsDefaults`; coverage
+    opt-out removed.
+  - Revised decision 13 and stage 4 item 5 (`3ab5977e5`):
+    `ConfigurationUtils.getDefaultWorktree()` returns the resolved default
+    (`getDefaultWorktreeSetting()` keeps the raw value) through
+    `resolveDefaultWorktree` in `src/types/SettingsDefaultWorktree.ts`; the
+    shared `SettingsDefaultPresets.ts` backs both kinds' library merge and
+    can-save-as-default; the dry run blocks on an unresolvable default;
+    `inlineParentRoot` hands inline children the effective (seeded) catalog
+    at launch, rebuild, dry run, chain materialization and the projection;
+    the panel resolves a reference default and offers Set as default under
+    the identical-content rule.
+  - The "Worktree presets" settings card and the default's preset select
+    on `DefaultsHarnessPage` (`6f99c62fb`), with `PresetDefaultCheckbox` and
+    `scopedPresetLibraryAfterEdit` shared for the settings library.
+  - Review fix (`b59c66f16`): the docs paragraphs had landed after the
+    worktrees page's See also list, twice over; merged into one section.
+
+- **Round 6** (reviewed 2026-12-06; `npm test` green: 10909 extension, 5953
+  UI): stage 5 is complete.
+  - Generator fix (`b495ae6c4`): `generate-schema-ui-descriptions.mjs`
+    collects each schema separately; a settings path that collides with a
+    workflow path is stored as `settings:<path>` (today `$schema`,
+    `schemaVersion` and `worktreePresets.*`), and any remaining conflict
+    throws. The settings card reads `settings:worktreePresets`.
+  - Library-row helpers generalized (`e8d0410c3`): `utils/presetRows.ts`
+    (`buildPresetRows`, `togglePresetRow`, `workflowPresetsFromRows`),
+    `PRESET_ROW_SOURCES`, and `PresetRowControls` taking a
+    `PresetLibraryDescriptor`; conditions behavior unchanged.
+  - The worktree presets section's library rows (`b494627d8`): include
+    checkbox, Workflow only, Differs with undoable Reset, Save to library
+    with scope, Open library; Reset all reseeds `worktreePresets` and keeps
+    referenced presets; conflict warnings ignore preview rows; docs and
+    CHANGELOG.
+  - Review cleanup (`ddb5c3cdf`): a redundant single-step check and a
+    misplaced comment in the panel.
+- **Round 7** (audit, 2026-12-06): every decision, the schema section and
+  stages 0–5 checked against the code and tests; no functional gaps. Spec
+  closed and moved to `dev/implemented/`.
 
 ### Next
 
-- Stage 0.
+Nothing. Optional follow-ups, not required by the spec:
+
+- The `append_step` tool description doesn't mention named presets
+  (`workflow_status`'s does, which is where agents read the catalog).
+- `PresetDefaultCheckbox` carries the decision 9 named warning only as a
+  `title`; the same text is visible beside it in the card's row details,
+  but isn't linked with `aria-describedby`.
+
+### Decisions
+
+- No release since v0.10.0 (checked `git tag` on 2026-12-06). Workflow v2
+  and settings v3 are still unreleased, so they are edited in place as the
+  spec says.
+- The parity guard move goes to stage 3, not stage 0. A registered control id
+  must exist in the webview source, and the first control for the field ships
+  in stage 3 (see Stage 0 item 2).
+- Root workflow/script step files can't declare a catalog, so `{ use }` is
+  removed from their `worktree` rather than given a fallback (decision 2).
+- An inline child's run file holds the resolved copy; the parent's files
+  keep the reference (decision 4).
+- The dry run reports a dangling reference as a blocker, not a warning
+  (decision 4), for the whole run and for an inline child's step.
+- Copy bakes instead of carrying into the parent's catalog (round 2): Copy
+  never sees or edits the parent's catalog. Decision 4 now says so.
+- Until stage 4 there is no settings library, so **Set as default** is not
+  offered while the worktree is a preset reference (decision 5's
+  identical-content rule needs the library).
+- A named lane, like any worktree child, fails at start when the parent's
+  checkout is dirty (the existing dirty-parent check), before the lease
+  check. This is general worktree behavior, not specific to named presets;
+  no change.
+- Known lows, left as is: preflight classifies a dangling inline reference
+  as the main checkout, so it can miss a merge-into-shared-root conflict.
+  The step still fails at launch.
+- Edit preset has no interim "open the file at the preset" form (stage 2
+  said so until stage 3). A workflow being edited may have no source file
+  (a draft or a run copy), and stage 3 is in the same round, so Edit preset
+  and the no-presets hint go straight to the panel section.
+- An inline projection's Inherit means the parent's checkout (a worktree is
+  never inherited), so it gets no preset label. The Inherit label only
+  applies at the root, when the settings default is a reference (stage 4).
+- Until stage 4, the catalog an inline projection's editor offers is the
+  containing workflow's authored map, the same one launch uses today.
+- Edit preset and the no-presets hint are hidden in an inline projection
+  (round 4): the containing catalog belongs to the parent's view, and going
+  up a level is an async host round trip that a reveal would have to
+  survive. The docs say to return to the containing workflow.
+- The worktree preset reveal state sits beside the condition one in
+  `uiStore` rather than being generalized (round 4); fine as is.
+- Deleting the last preset in the panel writes `worktreePresets: {}`, which
+  blocks settings seeding for that workflow (decision 8: a file's own map,
+  even `{}`, wins whole). Same as conditions.
+- `defaults.worktree` is a run-start fallback, never seeded into the
+  working file, so decision 13 was revised: resolve the reference where the
+  default is read; nothing is copied into the run's catalog (round 5).
+- The settings key `worktreePresets` is the first top-level name both
+  schemas share. `scripts/generate-schema-ui-descriptions.mjs` keys one
+  map by path and visits settings first, so `SCHEMA_DESCRIPTIONS
+["worktreePresets"]` now holds the settings text and the workflow field's
+  description is lost (round 5 review). Fixed in round 6: settings-side
+  collisions are keyed `settings:<path>`. That also flipped the bare
+  `schemaVersion` and `$schema` keys to the workflow text, which is what
+  workflow editors look up by bare path.
+- The "Worktree presets (N)" heading counts only the workflow's own presets,
+  not the library preview rows inside, matching the docs (round 7).
+- The settings default's worktree editor is now the shared
+  `WorktreeConfigEditor`; its per-field search ids are empty anchors beside
+  the editor rather than one per input (round 5). Acceptable: search
+  reveals the editor.
+- An inline projection's Reset all reseeds nothing (inline child runs
+  aren't seeded, decision 8) and keeps presets that nested inline children
+  reference, as conditions do (round 6).

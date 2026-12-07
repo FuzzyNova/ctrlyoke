@@ -1,0 +1,44 @@
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import { PresetCatalogEditor } from "@components/shared/PresetCatalogEditor";
+
+afterEach(cleanup);
+
+it("edits a generic catalog and protects used and read-only rows", () => {
+  const onChange = vi.fn();
+  render(
+    <PresetCatalogEditor
+      value={{ used: { number: 1 }, locked: { number: 2 } }}
+      onChange={onChange}
+      useCounts={{ used: 1 }}
+      readOnly={["locked"]}
+      createPreset={() => ({ number: 0 })}
+      renameLockedTitle={(uses) => `${uses} references`}
+      idPrefix="generic"
+      emptyText="Empty"
+      emptyEditorText="Select a preset"
+      renderEditor={(_name, preset) => <span>{preset.number}</span>}
+    />
+  );
+  fireEvent.change(screen.getByLabelText("New preset name"), {
+    target: { value: "added" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Add preset" }));
+  expect(onChange).toHaveBeenLastCalledWith({
+    used: { number: 1 },
+    locked: { number: 2 },
+    added: { number: 0 },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "used preset" }));
+  expect(screen.getByLabelText("Name")).toHaveProperty("readOnly", true);
+  fireEvent.click(screen.getByRole("button", { name: "Delete preset used" }));
+  expect(onChange).toHaveBeenLastCalledWith({ locked: { number: 2 } });
+  fireEvent.click(
+    screen.getByRole("button", { name: "Duplicate preset locked" })
+  );
+  expect(onChange).toHaveBeenLastCalledWith({
+    used: { number: 1 },
+    locked: { number: 2 },
+    lockedCopy: { number: 2 },
+  });
+});

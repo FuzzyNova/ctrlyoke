@@ -48,6 +48,8 @@ const globalSettings: GlobalSettings = {
   priorContext: "none",
   workspaceRoot: "",
   defaultErrorBehavior: null,
+  worktreePresets: {},
+  defaultWorktreePresets: [],
   conditionPresets: {},
   defaultConditions: [],
   defaultEndCondition: null,

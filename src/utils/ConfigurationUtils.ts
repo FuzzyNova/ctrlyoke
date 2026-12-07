@@ -73,6 +73,7 @@ import {
   type DefaultConditionSetting,
   type DefaultConditionSite,
 } from "../types/SettingsDefaultConditions";
+import { resolveDefaultWorktree } from "../types/SettingsDefaultWorktree";
 import type { ResolvedConditionByUseSite } from "../types/ConditionPresetResolver";
 import { isUnlimited } from "./LimitUtils";
 import { harnessAvailability } from "./HarnessAvailability";
@@ -172,6 +173,8 @@ export const CONFIG_KEYS = {
   DEFAULTS_RESUME_SESSION: "defaults.resumeSession",
   DEFAULTS_PRIOR_CONTEXT: "defaults.priorContext",
   CONDITION_PRESETS: SETTING_PATHS.CONDITION_PRESETS,
+  WORKTREE_PRESETS: SETTING_PATHS.WORKTREE_PRESETS,
+  DEFAULTS_WORKTREE_PRESETS: SETTING_PATHS.DEFAULTS_WORKTREE_PRESETS,
   DEFAULTS_CONDITIONS: SETTING_PATHS.DEFAULTS_CONDITIONS,
   DEFAULTS_END_CONDITION: "defaults.endCondition",
   DEFAULTS_PRE_CONDITION: "defaults.preCondition",
@@ -576,6 +579,32 @@ export const ConfigurationUtils = {
   /** Get the named condition preset library. */
   getConditionPresets() {
     return configService.get(CONFIG_KEYS.CONDITION_PRESETS);
+  },
+
+  getWorktreePresets() {
+    return configService.get(CONFIG_KEYS.WORKTREE_PRESETS);
+  },
+
+  async setWorktreePresets(
+    value: Record<string, import("../types/CtrlYokeTypes").WorktreePreset>,
+    scope: SettingWriteScope
+  ): Promise<void> {
+    await configService.set(CONFIG_KEYS.WORKTREE_PRESETS, value, scope);
+  },
+
+  async setDefaultWorktreePresets(
+    value: string[],
+    scope: SettingWriteScope
+  ): Promise<void> {
+    await configService.set(
+      CONFIG_KEYS.DEFAULTS_WORKTREE_PRESETS,
+      value,
+      scope
+    );
+  },
+
+  getDefaultWorktreePresets(): string[] {
+    return configService.get(CONFIG_KEYS.DEFAULTS).worktreePresets;
   },
 
   getDefaultConditions(): string[] {
@@ -1049,9 +1078,34 @@ export const ConfigurationUtils = {
     return configService.get(CONFIG_KEYS.DEFAULTS).executionMode;
   },
 
-  /** Get the workflow worktree default without applying workflow overrides. */
-  getDefaultWorktree(): CtrlYokeGlobalSettings["defaults"]["worktree"] {
+  /**
+   * The worktree default as stored: a worktree value or a built-in or library
+   * preset reference. Only the settings editor and dashboard sync need this
+   * form; everything that prepares a worktree reads `getDefaultWorktree`.
+   */
+  getDefaultWorktreeSetting(): CtrlYokeGlobalSettings["defaults"]["worktree"] {
     return configService.get(CONFIG_KEYS.DEFAULTS).worktree;
+  },
+
+  /**
+   * The workflow worktree default without workflow overrides, with a preset
+   * reference resolved against built-ins and the library (decision 13). A
+   * reference that can't be resolved stays a reference, so run start refuses
+   * it (`resolveWorktreeSelection`) instead of using the plain checkout.
+   */
+  getDefaultWorktree(): CtrlYokeGlobalSettings["defaults"]["worktree"] {
+    const result = resolveDefaultWorktree(
+      this.getDefaultWorktreeSetting(),
+      this.getWorktreePresets()
+    );
+    if (
+      result.unresolved !== undefined &&
+      !reportedDefaultConditionWarnings.has(result.unresolved)
+    ) {
+      reportedDefaultConditionWarnings.add(result.unresolved);
+      Log.warn(`[ConfigurationUtils] ${result.unresolved}`);
+    }
+    return result.value ?? false;
   },
 
   /** Get the user-only checkout placement root, or undefined when unset. */

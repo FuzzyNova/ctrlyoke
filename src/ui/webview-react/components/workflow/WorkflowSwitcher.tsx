@@ -9,8 +9,10 @@ import React, {
 import { useWorkflowStore } from "../../store/workflowStore";
 import { useUiStore, type RecentWorkflow } from "../../store/uiStore";
 import { useEditorStore } from "../../store/editorStore";
-import { useSettingsStore } from "../../store/settingsStore";
-import { effectiveWorktreeObjectConfig } from "@root/utils/WorktreeConfigShape";
+import {
+  effectiveWorktreeSelection,
+  useSettingsStore,
+} from "../../store/settingsStore";
 import { useTerminalStore } from "../../store/terminalStore";
 import { useVsCodeApi } from "../../hooks/useVsCodeApi";
 import { useWorkflowDisplayName } from "@hooks/useWorkflowDisplayName";
@@ -38,7 +40,10 @@ import { WorkflowList, type UnifiedWorkflowRow } from "./WorkflowList";
 import { RunPanel } from "./RunPanel";
 import { SchedulePanel } from "./SchedulePanel";
 import { WORKTREE_MODE_OPTIONS_META } from "@root/types/SchemaUiMetadata";
-import { WORKTREE_MODES } from "@root/types/DashboardConstants";
+import {
+  WORKTREE_MODE_SELECTIONS,
+  WORKTREE_MODES,
+} from "@root/types/DashboardConstants";
 import { RunIdentityBadge } from "./RunIdentityBadge";
 import type { RunPanelRow } from "./RunSummaryRow";
 import { useRunSummaryCacheStore } from "../../store/runSummaryCacheStore";
@@ -210,14 +215,30 @@ export const WorkflowSwitcher: React.FC<WorkflowSwitcherProps> = ({
   const closeFullscreenDrawers = useUiStore((s) => s.closeFullscreenDrawers);
   const globalSettings = useSettingsStore((s) => s.globalSettings);
   const workflowProperties = useSettingsStore((s) => s.workflowProperties);
-  const effectiveWorktree = useMemo(
-    () =>
-      effectiveWorktreeObjectConfig(
-        workflowProperties.worktree,
-        globalSettings.worktree
-      ),
-    [globalSettings.worktree, workflowProperties.worktree]
+  const inheritedProperties = useSettingsStore(
+    (s) => s.inheritedWorkflowProperties
   );
+  const containingPresets = useSettingsStore(
+    (s) => s.containingWorktreePresets
+  );
+  const effectiveWorktree = useMemo(() => {
+    const { effective } = effectiveWorktreeSelection({
+      workflowProperties,
+      globalSettings,
+      inheritedWorkflowProperties: inheritedProperties,
+      containingWorktreePresets: containingPresets,
+    });
+    // No indicator for the parent's checkout or a dangling reference.
+    return effective === WORKTREE_MODE_SELECTIONS.INHERIT ||
+      effective === undefined
+      ? false
+      : effective;
+  }, [
+    containingPresets,
+    globalSettings,
+    inheritedProperties,
+    workflowProperties,
+  ]);
   const worktreeIndicator = useMemo(() => {
     if (effectiveWorktree === false) {
       return undefined;

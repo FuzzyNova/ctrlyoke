@@ -263,7 +263,7 @@ export const WORKFLOW_SCHEMA_OUTLINE: Readonly<
           false,
           true
         ],
-        "description": "Run the workflow in the working checkout or in a Git worktree. When omitted, the `defaults.worktree` setting applies."
+        "description": "Run the workflow in the working checkout or in a Git worktree, or name a preset from `worktreePresets` with `{ use: \"<name>\" }`. When omitted, the `defaults.worktree` setting applies. A reference is resolved where the worktree is prepared (run start for the workflow root, child launch for a sub-workflow step), not when the file loads. A top-level workflow, or a root workflow or script step file, resolves it against its own `worktreePresets`, with no fallback to settings or built-ins. An inline child's root reference resolves against the `worktreePresets` of the workflow that contains the inline definition, because the parent creates the child's worktree before the child exists; a file-referenced child resolves against its own file's map. An undefined name fails the run, or the sub-workflow step at launch, before any step runs."
       },
       "vars": {
         "valueKind": "object",
@@ -283,7 +283,7 @@ export const WORKFLOW_SCHEMA_OUTLINE: Readonly<
       },
       "worktreePresets": {
         "valueKind": "object",
-        "description": "Named worktree presets that MCP agents may attach to an appended step by name (`worktree: { use: \"<name>\" }`), queuing it as a lane: a single-step sub-workflow that runs in its own managed worktree. Only the managed object form is accepted, so every use creates a fresh branch. Agents can choose a preset but can never supply or override its fields, including `setup`. The preset is copied into the lane when it is queued, so later edits do not change lanes already queued. Without this property, agents cannot queue steps in their own worktree. Not substituted: Preset definitions are author-only contracts; a preset's base and setup are substituted by the lane once copied into its worktree."
+        "description": "Named worktree presets, each the managed or the named object form (`worktree: { use: \"<name>\" }`). MCP agents may attach one to an appended step by name, queuing it as a lane: a single-step sub-workflow in that worktree. Authored `worktree` values can reference a preset the same way. Agents can choose a preset but can never supply or override its fields, including `setup`. A lane holds a copy taken when it is queued, so later edits do not change lanes already queued. Without this property, agents cannot queue steps in their own worktree. A managed preset gives every use a fresh branch. A named preset targets one persistent worktree that ctrlyoke never commits, merges or removes: lanes from it share that worktree, so they run one at a time (two members of one parallel group may not use it, and a lane fails at start while another run holds that worktree), each starts where the last one left off, with its commits and any uncommitted changes, and the branch is never merged. Use a managed preset for parallel lanes. Not substituted: Preset definitions are author-only contracts; a preset's base and setup are substituted by the lane once copied into its worktree."
       },
       "trustedExternalRoots": {
         "valueKind": "oneOf",
@@ -976,7 +976,7 @@ export const WORKFLOW_SCHEMA_OUTLINE: Readonly<
           false,
           true
         ],
-        "description": "Run the workflow in the working checkout or in a Git worktree. When omitted, the `defaults.worktree` setting applies."
+        "description": "Run the workflow in the working checkout or in a Git worktree, or name a preset from `worktreePresets` with `{ use: \"<name>\" }`. When omitted, the `defaults.worktree` setting applies. A reference is resolved where the worktree is prepared (run start for the workflow root, child launch for a sub-workflow step), not when the file loads. A top-level workflow, or a root workflow or script step file, resolves it against its own `worktreePresets`, with no fallback to settings or built-ins. An inline child's root reference resolves against the `worktreePresets` of the workflow that contains the inline definition, because the parent creates the child's worktree before the child exists; a file-referenced child resolves against its own file's map. An undefined name fails the run, or the sub-workflow step at launch, before any step runs."
       },
       "vars": {
         "valueKind": "object",
@@ -1007,7 +1007,7 @@ export const WORKFLOW_SCHEMA_OUTLINE: Readonly<
       },
       "worktreePresets": {
         "valueKind": "object",
-        "description": "Named worktree presets that MCP agents may attach to an appended step by name (`worktree: { use: \"<name>\" }`), queuing it as a lane: a single-step sub-workflow that runs in its own managed worktree. Only the managed object form is accepted, so every use creates a fresh branch. Agents can choose a preset but can never supply or override its fields, including `setup`. The preset is copied into the lane when it is queued, so later edits do not change lanes already queued. Without this property, agents cannot queue steps in their own worktree. Not substituted: Preset definitions are author-only contracts; a preset's base and setup are substituted by the lane once copied into its worktree."
+        "description": "Named worktree presets, each the managed or the named object form (`worktree: { use: \"<name>\" }`). MCP agents may attach one to an appended step by name, queuing it as a lane: a single-step sub-workflow in that worktree. Authored `worktree` values can reference a preset the same way. Agents can choose a preset but can never supply or override its fields, including `setup`. A lane holds a copy taken when it is queued, so later edits do not change lanes already queued. Without this property, agents cannot queue steps in their own worktree. A managed preset gives every use a fresh branch. A named preset targets one persistent worktree that ctrlyoke never commits, merges or removes: lanes from it share that worktree, so they run one at a time (two members of one parallel group may not use it, and a lane fails at start while another run holds that worktree), each starts where the last one left off, with its commits and any uncommitted changes, and the branch is never merged. Use a managed preset for parallel lanes. Not substituted: Preset definitions are author-only contracts; a preset's base and setup are substituted by the lane once copied into its worktree."
       },
       "type": {
         "valueKind": "string",
@@ -1489,6 +1489,10 @@ export const WORKFLOW_SCHEMA_OUTLINE: Readonly<
       "directory": {
         "valueKind": "string",
         "description": "Optional long-lived directory for this named worktree, so one directory can hold different branches over time. Use an absolute path, a ~-prefixed path, or a bare name with no slash or backslash; relative paths containing separators are rejected. A bare name reuses the registered linked worktree whose directory has that exact name (or the directory ctrlyoke derived for a branch of that name); otherwise ctrlyoke creates the directory as `<worktree root>/<name>`, with no hash suffix, or as `<worktrees.root>/<repository>-<hash>/<name>` when the shared `worktrees.root` setting is set. When `branch` differs from the branch the directory holds, ctrlyoke switches it only when it is clean and never switches it back. Omit to derive the directory from the branch."
+      },
+      "use": {
+        "valueKind": "string",
+        "description": "Name of a preset in the `worktreePresets` map that applies to this worktree. A root or a file-referenced child uses its own file's map; an inline child's root reference uses the map of the workflow that contains the inline definition. A name that is not defined fails the run (or the sub-workflow step) before any step runs; it never falls back to the plain checkout. Not substituted: This structural field or identity value stays as authored."
       }
     },
     "forbiddenKeys": []
@@ -1518,6 +1522,10 @@ export const WORKFLOW_SCHEMA_OUTLINE: Readonly<
       "conditions": {
         "valueKind": "array",
         "description": "Names of built-in condition presets copied into the workflow. An authored preset of the same name takes precedence. Unknown names fail instantiation."
+      },
+      "worktreePresets": {
+        "valueKind": "array",
+        "description": "Names of built-in worktree presets copied into the workflow. An authored preset of the same name takes precedence. Unknown names fail instantiation."
       },
       "variables": {
         "valueKind": "object",

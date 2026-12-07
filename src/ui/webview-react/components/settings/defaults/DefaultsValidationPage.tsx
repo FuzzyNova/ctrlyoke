@@ -1,3 +1,7 @@
+import {
+  PresetDefaultCheckbox,
+  scopedPresetLibraryAfterEdit,
+} from "../../shared/PresetDefaultCheckbox";
 import type { ConditionPreset } from "@root/types/CtrlYokeTypes";
 import {
   BUILT_IN_CONDITION_PRESETS,
@@ -130,10 +134,11 @@ function ConditionPresetsCard({
   }
 
   function handleChange(next: Record<string, ConditionPreset>) {
-    const nextLibrary = Object.fromEntries(
-      Object.entries(libraryFromCombined(next)).filter(
-        ([name]) => hasOwn(library, name) || !hasOwn(otherLibrary, name)
-      )
+    const nextLibrary = scopedPresetLibraryAfterEdit(
+      next,
+      library,
+      otherLibrary,
+      BUILT_IN_NAMES
     );
     const removed = Object.keys(library).filter(
       (name) => !hasOwn(nextLibrary, name)
@@ -232,18 +237,10 @@ function ConditionPresetsCard({
           ]}
           narrow={narrow}
           renderLeading={(name) => (
-            <input
-              type="checkbox"
-              aria-label={`Use ${name} as a default for new workflows`}
-              checked={checked.includes(name)}
-              onChange={(e) =>
-                writeDefaults(
-                  e.target.checked
-                    ? [...checked, name]
-                    : checked.filter((n) => n !== name)
-                )
-              }
-              className="w-4 h-4 shrink-0 accent-focus-border cursor-pointer"
+            <PresetDefaultCheckbox
+              name={name}
+              checked={checked}
+              onChange={writeDefaults}
             />
           )}
           renderDetails={(name) =>

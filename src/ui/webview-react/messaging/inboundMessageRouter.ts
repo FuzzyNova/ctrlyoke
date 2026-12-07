@@ -2441,7 +2441,10 @@ export function createMessageHandlers(
     // A projection's push carries the layer it inherits; outside one there is
     // none. A projection push without one keeps the layer the view published.
     if (data.inheritedLayer) {
-      settingsStore.setInheritedWorkflowProperties(data.inheritedLayer);
+      settingsStore.setInheritedWorkflowProperties(
+        data.inheritedLayer,
+        data.containingWorktreePresets
+      );
     } else if (useUiStore.getState().inlineFrames.length === 0) {
       settingsStore.setInheritedWorkflowProperties(null);
     }

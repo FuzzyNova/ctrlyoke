@@ -196,17 +196,23 @@ describe("WORKFLOW_PROPERTIES_UPDATE conditions", () => {
     };
 
     createMessageHandlers(false)[MESSAGE_TYPES.WORKFLOW_PROPERTIES_UPDATE]({
-      workflowProperties: { harness: "codex-cli", conditions },
+      workflowProperties: {
+        harness: "codex-cli",
+        conditions,
+        worktreePresets: { lane: { mode: "managed" } },
+      },
     } as never);
 
     const properties = useSettingsStore.getState().workflowProperties;
     expect(properties.conditions).toEqual(conditions);
+    expect(properties.worktreePresets).toEqual({ lane: { mode: "managed" } });
     expect(properties.harness).toBe("codex-cli");
   });
 
   it("drops the presets when a later payload has none", () => {
     useSettingsStore.getState().setWorkflowProperties({
       conditions: { gate: { usedAs: "endCondition", script: "exit 0" } },
+      worktreePresets: { lane: { mode: "managed" } },
     });
 
     createMessageHandlers(false)[MESSAGE_TYPES.WORKFLOW_PROPERTIES_UPDATE]({
@@ -215,6 +221,9 @@ describe("WORKFLOW_PROPERTIES_UPDATE conditions", () => {
 
     expect(
       useSettingsStore.getState().workflowProperties.conditions
+    ).toBeUndefined();
+    expect(
+      useSettingsStore.getState().workflowProperties.worktreePresets
     ).toBeUndefined();
   });
 });

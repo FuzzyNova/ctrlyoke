@@ -35,6 +35,31 @@ suite("ChildDefinitionBuilder", () => {
     assert.deepStrictEqual(definition.toolPermissions, { mode: "default" });
     assert.strictEqual(definition.name, "child");
   });
+  test("a rebuilt inline child resolves its worktree reference from the recorded parent catalog", () => {
+    const wrapper = {
+      type: "workflow",
+      workflow: {
+        worktree: { use: "lane" },
+        worktreePresets: { lane: { mode: "named", branch: "own" } },
+        steps: [{ prompt: "hello", _runtime: { stepId: "p7" } }],
+      },
+    } as SubWorkflowStep;
+    const definition = buildChildDefinition(wrapper, {
+      ...inputs,
+      inherited: {
+        ...inputs.inherited,
+        worktreePresets: { lane: { mode: "managed", keep: true } },
+      },
+    });
+    assert.deepStrictEqual(definition.worktree, {
+      mode: "managed",
+      keep: true,
+    });
+    assert.throws(
+      () => buildChildDefinition(wrapper, inputs),
+      /worktree: Preset 'lane' isn't defined in this workflow\./
+    );
+  });
   test("splits and joins execution state by stable id", () => {
     const wrapper = {
       type: "workflow",

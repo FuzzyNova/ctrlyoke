@@ -1,6 +1,7 @@
 import type {
   AuthoredInlineWorkflowDefinition,
   PromptFile,
+  WorktreePresets,
 } from "../types/CtrlYokeTypes";
 import { PROMPT_PROPERTIES } from "../types/DashboardConstants";
 import type {
@@ -10,6 +11,7 @@ import type {
 } from "../types/WebviewMessageTypes";
 import {
   authoredWorkingRoot,
+  inlineParentRoot,
   INLINE_INHERITED_EXECUTION_KEYS,
   layerInlineRoot,
 } from "../utils/InlineSubWorkflowMaterializer";
@@ -25,7 +27,7 @@ const INHERITABLE_KEYS: readonly InlineInheritableKey[] = [
 ] as InlineInheritableKey[];
 
 // Defined beside the launch's `inheritedParentRootOf`, so both take one root.
-export { authoredWorkingRoot };
+export { authoredWorkingRoot, inlineParentRoot };
 
 function hasVars(root: PromptFile): boolean {
   return Object.keys(root.vars ?? {}).length > 0;
@@ -100,4 +102,29 @@ export function computeInlineInheritedLayer(
     layer[key] = { value: structuredClone(value), fromDepth };
   }
   return layer;
+}
+
+/**
+ * The catalog an innermost frame's root `worktree: { use }` resolves against
+ * (decision 4 of `dev/implemented/WORKTREE_PRESETS_UX_PLAN.md`): the workflow that
+ * CONTAINS the inline definition, since the parent creates a child's worktree.
+ * That is the top-level root at depth 1 and the enclosing frame's definition
+ * below it. A file-child frame is self-contained and uses its own map.
+ * `levels` and `fileLevels` are as for {@link computeInlineInheritedLayer}.
+ */
+export function computeContainingWorktreePresets(
+  topLevelRoot: PromptFile,
+  levels: readonly AuthoredInlineWorkflowDefinition[],
+  fileLevels: ReadonlySet<number> = new Set()
+): WorktreePresets | undefined {
+  if (levels.length === 0) return undefined;
+  const innermost = levels.length - 1;
+  const owner: PromptFile = fileLevels.has(innermost)
+    ? projectInlineDefinition(levels[innermost])
+    : innermost === 0
+      ? topLevelRoot
+      : projectInlineDefinition(levels[innermost - 1]);
+  return owner.worktreePresets
+    ? structuredClone(owner.worktreePresets)
+    : undefined;
 }

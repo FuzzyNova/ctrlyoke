@@ -3,8 +3,8 @@ import {
   getStepType,
   isPromptStep,
   isMultiStepInlineDefinition,
-  type ManagedWorktreeConfig,
   type PromptStep,
+  type WorktreePreset,
   type SubWorkflowStep,
   type WorkflowStep,
   type WorkingFile,
@@ -20,6 +20,7 @@ import {
   type McpWorktreePresetSummary,
   type McpWorktreePresetUse,
 } from "./McpToolDefinitions";
+import { isWorktreePresetReference } from "../types/WorktreePresetResolver";
 import { formatDeclaredPresetList, getDeclaredPreset } from "./McpNamedPresets";
 import {
   promptFirstLinePreview,
@@ -34,7 +35,7 @@ export const MCP_NO_WORKTREE_PRESETS_MESSAGE =
  * What `edit_step` can edit, appended to its refusal of a workflow step that
  * is not a lane (see {@link agentLaneParts}).
  */
-export const MCP_EDIT_STEP_LANE_GUIDANCE = `${MCP_EDIT_STEP_TOOL_NAME} edits prompt steps and lanes: a workflow step wrapping a single-step inline prompt definition whose only workflow-level setting is a managed worktree, with no onFail. A file reference, an inline script, a multi-step inline workflow, an inline definition that also declares vars, worktreePresets, conditions or maxSteps, a child with onFail and a child without a managed worktree cannot be edited here.`;
+export const MCP_EDIT_STEP_LANE_GUIDANCE = `${MCP_EDIT_STEP_TOOL_NAME} edits prompt steps and lanes: a workflow step wrapping a single-step inline prompt definition whose only workflow-level setting is a managed or named worktree, with no onFail. A file reference, an inline script, a multi-step inline workflow, an inline definition that also declares vars, worktreePresets, conditions or maxSteps, a child with onFail and a child without a managed or named worktree cannot be edited here.`;
 
 function hasWorktreePresets(workingFile: WorkingFile): boolean {
   return Object.keys(workingFile.worktreePresets ?? {}).length > 0;
@@ -50,7 +51,11 @@ export function summarizeMcpWorktreePresets(
   return Object.entries(workingFile.worktreePresets ?? {}).map(
     ([name, preset]) => ({
       name,
-      merge: preset.merge === true,
+      mode: preset.mode,
+      ...(preset.mode === WORKTREE_MODES.NAMED
+        ? { branch: preset.branch }
+        : {}),
+      merge: preset.mode === WORKTREE_MODES.MANAGED && preset.merge === true,
       setup: promptFirstLinePreview(
         preset.setup ?? "",
         STEP_LISTING_PROMPT_PREVIEW_MAX_CHARS
@@ -67,7 +72,7 @@ export function summarizeMcpWorktreePresets(
 export function materializeMcpWorktreePreset(
   workingFile: WorkingFile,
   reference: McpWorktreePresetUse
-): ManagedWorktreeConfig {
+): WorktreePreset {
   if (!hasWorktreePresets(workingFile)) {
     throw new Error(`worktree: ${MCP_NO_WORKTREE_PRESETS_MESSAGE}.`);
   }
@@ -95,7 +100,7 @@ const LANE_WRAPPER_FIELDS = ["name", "enabled", "color", "_runtime"] as const;
  */
 export function wrapPromptStepAsLane(
   step: PromptStep,
-  worktree: ManagedWorktreeConfig
+  worktree: WorktreePreset
 ): SubWorkflowStep {
   const { name, enabled, color, _runtime, ...promptFields } = step;
   return {
@@ -113,7 +118,7 @@ export interface AgentLaneParts {
   /** The lane as a plain prompt step, display fields and runtime included. */
   readonly promptStep: PromptStep;
   /** The lane's by-value preset copy. */
-  readonly worktree: ManagedWorktreeConfig;
+  readonly worktree: WorktreePreset;
 }
 
 /**
@@ -129,16 +134,16 @@ const NON_LANE_INLINE_KEYS = [
 ] as const;
 
 /**
- * The prompt fields and managed worktree of an inline definition with a
+ * The prompt fields and worktree of an inline definition with a
  * lane's shape: a single-step prompt root whose only workflow-only key is a
- * managed `worktree`. Anything else (a file reference, a multi-step queue, a
- * script, a named or `false` worktree, none, or any other workflow-only key)
+ * managed or named `worktree`. Anything else (a file reference, a multi-step queue, a
+ * script, a `false` worktree, none, or any other workflow-only key)
  * is not a lane.
  */
 function inlineLaneParts(inline: SubWorkflowStep["workflow"]):
   | {
       promptFields: Omit<PromptStep, "_runtime">;
-      worktree: ManagedWorktreeConfig;
+      worktree: WorktreePreset;
     }
   | undefined {
   if (
@@ -153,11 +158,13 @@ function inlineLaneParts(inline: SubWorkflowStep["workflow"]):
   if (
     worktree === undefined ||
     typeof worktree !== "object" ||
-    worktree.mode !== WORKTREE_MODES.MANAGED
+    isWorktreePresetReference(worktree) ||
+    (worktree.mode !== WORKTREE_MODES.MANAGED &&
+      worktree.mode !== WORKTREE_MODES.NAMED)
   ) {
     return undefined;
   }
-  return { promptFields, worktree: worktree as ManagedWorktreeConfig };
+  return { promptFields, worktree: worktree as WorktreePreset };
 }
 
 /**
@@ -166,7 +173,7 @@ function inlineLaneParts(inline: SubWorkflowStep["workflow"]):
  * an inline lane definition (see {@link inlineLaneParts}) with no name of its
  * own. Any other workflow step (a file reference, an inline script or
  * multi-step definition, `onFail`, a definition that declares `vars`,
- * `worktreePresets`, `conditions` or `maxSteps`, a named or `false` worktree,
+ * `worktreePresets`, `conditions` or `maxSteps`, a `false` worktree,
  * or none) is not an agent lane, and MCP cannot edit it.
  */
 export function agentLaneParts(step: WorkflowStep): AgentLaneParts | undefined {

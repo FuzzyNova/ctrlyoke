@@ -1,19 +1,19 @@
 import { useState } from "react";
 import {
-  CONDITION_PRESET_ROW_SOURCES,
+  PRESET_ROW_SOURCES,
   MESSAGE_TYPES,
-  SETTING_PATHS,
   SETTING_SCOPES,
   SETTING_WRITE_SCOPE_LABELS,
   type SettingWriteScope,
 } from "@root/types/DashboardConstants";
 import { useVsCodeApi } from "@hooks/useVsCodeApi";
 import { useSettingsStore } from "@store/settingsStore";
-import type { PresetRow } from "@utils/conditionPresetUi";
+import type { PresetRow } from "@utils/presetRows";
+import type { FullGlobalSettings } from "@root/types/WebviewMessageTypes";
 import { CustomSelect } from "./CustomSelect";
 
-interface PresetIncludeCheckboxProps {
-  row: PresetRow;
+interface PresetIncludeCheckboxProps<T> {
+  row: PresetRow<T>;
   /** Include the preset in (or remove it from) the workflow's `conditions`. */
   onToggleInclude: (include: boolean) => void;
 }
@@ -22,10 +22,10 @@ interface PresetIncludeCheckboxProps {
  * The leading control of a row in the workflow properties panel's presets
  * section: whether the preset is included in this workflow.
  */
-export function PresetIncludeCheckbox({
+export function PresetIncludeCheckbox<T>({
   row,
   onToggleInclude,
-}: PresetIncludeCheckboxProps) {
+}: PresetIncludeCheckboxProps<T>) {
   return (
     <input
       type="checkbox"
@@ -37,8 +37,21 @@ export function PresetIncludeCheckbox({
   );
 }
 
-interface PresetRowControlsProps {
-  row: PresetRow;
+export interface PresetLibraryDescriptor<T> {
+  settingsPath: string;
+  perScope: (
+    settings: FullGlobalSettings
+  ) =>
+    | Partial<
+        Record<SettingWriteScope, Readonly<Record<string, T>> | undefined>
+      >
+    | undefined;
+  scopeAriaLabel: (name: string) => string;
+}
+
+interface PresetRowControlsProps<T> {
+  row: PresetRow<T>;
+  library: PresetLibraryDescriptor<T>;
   /** Replace the workflow's copy with the built-in or library entry. */
   onReset: () => void;
 }
@@ -52,7 +65,11 @@ interface PresetRowControlsProps {
  * payload and enables Save only once a new one arrives, so the write never
  * spreads a stale per-scope map.
  */
-export function PresetRowControls({ row, onReset }: PresetRowControlsProps) {
+export function PresetRowControls<T>({
+  row,
+  onReset,
+  library,
+}: PresetRowControlsProps<T>) {
   const vscode = useVsCodeApi();
   const fullGlobalSettings = useSettingsStore((s) => s.fullGlobalSettings);
   const globalSettingsReadOnly = useSettingsStore(
@@ -64,24 +81,25 @@ export function PresetRowControls({ row, onReset }: PresetRowControlsProps) {
   const [scope, setScope] = useState<SettingWriteScope>(SETTING_SCOPES.USER);
 
   const { name } = row;
+  const perScope = fullGlobalSettings && library.perScope(fullGlobalSettings);
   const canSave =
     !globalSettingsReadOnly &&
-    !!fullGlobalSettings?.conditionPresetsByScope &&
+    !!perScope &&
     fullGlobalSettings !== settingsBeforeLoad;
 
   const save = () => {
     if (
       !canSave ||
-      row.source !== CONDITION_PRESET_ROW_SOURCES.WORKFLOW_ONLY ||
+      row.source !== PRESET_ROW_SOURCES.WORKFLOW_ONLY ||
       !row.included
     ) {
       return;
     }
     vscode.postMessage({
       type: MESSAGE_TYPES.UPDATE_GLOBAL_SETTING,
-      path: SETTING_PATHS.CONDITION_PRESETS,
+      path: library.settingsPath,
       value: {
-        ...(fullGlobalSettings?.conditionPresetsByScope?.[scope] ?? {}),
+        ...(perScope?.[scope] ?? {}),
         [name]: row.preset,
       },
       scope,
@@ -101,15 +119,13 @@ export function PresetRowControls({ row, onReset }: PresetRowControlsProps) {
       {row.differs && row.sourcePreset && (
         <span className="rounded-sm bg-warning/15 px-1 text-xs text-warning">
           Differs from{" "}
-          {row.source === CONDITION_PRESET_ROW_SOURCES.BUILT_IN
-            ? "built-in"
-            : "library"}{" "}
+          {row.source === PRESET_ROW_SOURCES.BUILT_IN ? "built-in" : "library"}{" "}
           <button type="button" className="underline" onClick={onReset}>
             Reset
           </button>
         </span>
       )}
-      {row.source === CONDITION_PRESET_ROW_SOURCES.WORKFLOW_ONLY && (
+      {row.source === PRESET_ROW_SOURCES.WORKFLOW_ONLY && (
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-description-fg">
           <span>Workflow only</span>
           {saving ? (
@@ -126,7 +142,7 @@ export function PresetRowControls({ row, onReset }: PresetRowControlsProps) {
                   value,
                   label: SETTING_WRITE_SCOPE_LABELS[value],
                 }))}
-                triggerAriaLabel={`Library scope for ${name}`}
+                triggerAriaLabel={library.scopeAriaLabel(name)}
               />
               <button type="button" disabled={!canSave} onClick={save}>
                 Save

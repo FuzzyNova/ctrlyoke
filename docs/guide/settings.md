@@ -185,3 +185,5 @@ path or a path relative to the `.code-workspace` file, and supports `${workspace
 `.code-workspace` file's directory, ctrlyoke keeps using it for state but asks for a one-time
 external-root approval before it can grant file access under that location. An untrusted VS Code
 workspace cannot set this value.
+
+The **Workflow Defaults > Harness** page includes a **Worktree presets** card for the library and new-workflow defaults. See [Worktree preset library and defaults](/workflows/worktrees#preset-library-and-defaults).

@@ -2135,6 +2135,36 @@ suite("Template built-in conditions and variable order", () => {
     );
   });
 
+  test("copies worktree built-ins, honors authored presets, and rejects unknown names", async () => {
+    const tm = makeManager();
+    const template: any = {
+      schemaVersion: 2,
+      _templateMeta: { worktreePresets: ["isolated", "merge-back"] },
+      steps: [{ prompt: "hello" }],
+    };
+    tm.getTemplateContent = async () => JSON.stringify(template);
+    const first = await tm.createWorkflow("test", {});
+    assert.deepStrictEqual(first.worktreePresets, {
+      isolated: { mode: "managed" },
+      "merge-back": { mode: "managed", merge: true },
+    });
+    first.worktreePresets.isolated.mode = "changed";
+    assert.deepStrictEqual(
+      (await tm.createWorkflow("test", {})).worktreePresets.isolated,
+      { mode: "managed" }
+    );
+    template.worktreePresets = { isolated: { mode: "named", branch: "mine" } };
+    assert.deepStrictEqual(
+      (await tm.createWorkflow("test", {})).worktreePresets.isolated,
+      template.worktreePresets.isolated
+    );
+    template._templateMeta.worktreePresets = ["missing"];
+    await assert.rejects(
+      tm.createWorkflow("test", {}),
+      /Unknown built-in worktree preset: missing/
+    );
+  });
+
   test("puts declared variables first in declaration order", () => {
     const tm = makeManager();
     const extracted = tm.extractVariables("{third} {first} {fourth} {second}");

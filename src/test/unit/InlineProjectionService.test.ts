@@ -1150,7 +1150,10 @@ suite("InlineProjectionService", () => {
     );
     await orchestrator.updateWorkingFileProperties(
       mutationFor(address, revision + 1),
-      { model: "inline-model" },
+      {
+        model: "inline-model",
+        worktreePresets: { inner: { mode: "managed" } },
+      },
       {},
       CLIENT_A
     );
@@ -1165,6 +1168,10 @@ suite("InlineProjectionService", () => {
     const definition = authoredOf((after.steps![1] as any).workflow);
     assert.strictEqual(definition.name, "Renamed inline");
     assert.strictEqual(definition.model, "inline-model");
+    assert.deepStrictEqual(definition.worktreePresets, {
+      inner: { mode: "managed" },
+    });
+    assert.strictEqual(after.worktreePresets, undefined);
     assert.deepStrictEqual(
       definition.steps.map((step: any) => step.prompt ?? step.type),
       ["inner one", "inserted", "workflow"]
@@ -2042,6 +2049,154 @@ suite("InlineProjectionService", () => {
         // Always the top-level workflow's own set (I2).
         trustedExternalRoots: { value: ["/shared"], fromDepth: 0 },
       });
+    });
+  });
+
+  suite("containing worktree presets", () => {
+    const parentPresets = { parent: { mode: "managed" } } as const;
+    const middlePresets = {
+      middle: { mode: "named", branch: "agent/middle" },
+    } as const;
+
+    async function seedCatalogs(): Promise<void> {
+      const draft = await readJson(draftPath);
+      draft.worktreePresets = structuredClone(parentPresets);
+      const outer = draft.steps![1] as any;
+      outer.workflow = {
+        ...outer.workflow,
+        worktreePresets: structuredClone(middlePresets),
+      };
+      await writeTrustedRunFile(draftPath, draft);
+    }
+
+    test("depth 1 resolves against the top-level workflow's catalog", async () => {
+      await seedCatalogs();
+      await bindDraftInstance(orchestrator, draftPath);
+      const messages = viewAs(orchestrator, [[CLIENT_A, draftAddress]]);
+
+      await orchestrator.openInlineProjection(
+        CLIENT_A,
+        draftAddress,
+        wrapperId
+      );
+
+      assert.deepStrictEqual(
+        lastView(messages, CLIENT_A).containingWorktreePresets,
+        parentPresets
+      );
+      assert.deepStrictEqual(
+        (await orchestrator.getViewDefinition(CLIENT_A))
+          ?.containingWorktreePresets,
+        parentPresets
+      );
+    });
+
+    test("depth 1 includes a catalog settings seeded into the top-level root", async () => {
+      const draft = await readJson(draftPath);
+      draft.worktreePresets = structuredClone(parentPresets);
+      draft._runtime = {
+        ...draft._runtime!,
+        settingsDefaultedKeys: ["worktreePresets"],
+      };
+      await writeTrustedRunFile(draftPath, draft);
+      await bindDraftInstance(orchestrator, draftPath);
+      const messages = viewAs(orchestrator, [[CLIENT_A, draftAddress]]);
+
+      await orchestrator.openInlineProjection(
+        CLIENT_A,
+        draftAddress,
+        wrapperId
+      );
+
+      assert.deepStrictEqual(
+        lastView(messages, CLIENT_A).containingWorktreePresets,
+        parentPresets
+      );
+    });
+
+    test("a nested frame resolves against the middle definition's catalog", async () => {
+      await seedCatalogs();
+      await bindDraftInstance(orchestrator, draftPath);
+      const messages = viewAs(orchestrator, [[CLIENT_A, draftAddress]]);
+      const level1 = await orchestrator.openInlineProjection(
+        CLIENT_A,
+        draftAddress,
+        wrapperId
+      );
+
+      await orchestrator.openInlineProjection(CLIENT_A, level1, "p2");
+
+      assert.deepStrictEqual(
+        lastView(messages, CLIENT_A).containingWorktreePresets,
+        middlePresets
+      );
+    });
+
+    test("marks a single-step inline frame, which can't declare a catalog, and not a queue", async () => {
+      await bindDraftInstance(orchestrator, draftPath);
+      const messages = viewAs(orchestrator, [[CLIENT_A, draftAddress]]);
+      await orchestrator.openInlineProjection(
+        CLIENT_A,
+        draftAddress,
+        wrapperId
+      );
+      assert.strictEqual(
+        lastView(messages, CLIENT_A).frames[0].singleStep,
+        undefined
+      );
+      await orchestrator.closeInlineProjection(CLIENT_A, 0);
+
+      const draft = await readJson(draftPath);
+      (draft.steps![1] as any).workflow = { prompt: "solo" };
+      await writeTrustedRunFile(draftPath, draft);
+      await orchestrator.openInlineProjection(
+        CLIENT_A,
+        draftAddress,
+        wrapperId
+      );
+
+      assert.strictEqual(
+        lastView(messages, CLIENT_A).frames[0].singleStep,
+        true
+      );
+    });
+
+    test("is absent when the containing workflow declares no catalog", async () => {
+      await bindDraftInstance(orchestrator, draftPath);
+      const messages = viewAs(orchestrator, [[CLIENT_A, draftAddress]]);
+
+      await orchestrator.openInlineProjection(
+        CLIENT_A,
+        draftAddress,
+        wrapperId
+      );
+
+      assert.strictEqual(
+        lastView(messages, CLIENT_A).containingWorktreePresets,
+        undefined
+      );
+    });
+
+    test("a file-child frame resolves against its own catalog, not the parent's", async () => {
+      const filePresets = { file: { mode: "managed", merge: true } } as const;
+      const source = path.join(workspace, "child.ctrlyoke.yaml");
+      await fs.writeFile(source, "steps: []\n");
+      const { host, runPath, runAddress } = await runWithFileStep({
+        definition: {
+          steps: [{ prompt: "recorded" }],
+          worktreePresets: structuredClone(filePresets),
+        },
+      });
+      const run = await readJson(runPath);
+      run.worktreePresets = structuredClone(parentPresets);
+      await writeTrustedRunFile(runPath, run);
+
+      await host.openInlineProjection(CLIENT_A, runAddress, wrapperId);
+
+      assert.deepStrictEqual(
+        (await host.getViewDefinition(CLIENT_A))?.containingWorktreePresets,
+        filePresets
+      );
     });
   });
 });

@@ -17,6 +17,11 @@ import { localBranchExists, resolveCommit } from "../../utils/GitUtils";
 import { getErrorMessage } from "../../utils/ErrorUtils";
 import { isolatedManagedWorktree } from "../../utils/TestRunPlacement";
 import { toWorktreeObjectConfig } from "../../utils/WorktreeConfigShape";
+import {
+  isWorktreePresetReference,
+  resolveWorktreeConfig,
+  WorktreePresetUnresolvedError,
+} from "../../types/WorktreePresetResolver";
 
 /** Where a Test run's root executes (I11). */
 export type TestRunPlacement =
@@ -76,7 +81,7 @@ export async function resolveTestRunPlacement(
 ): Promise<TestRunPlacement> {
   const { definition, ancestors, checkoutRoot } = input;
   if (hasWorktreeKey(definition)) {
-    const own = toWorktreeObjectConfig(definition.worktree);
+    const own = toPreparedWorktree(definition);
     return own === false
       ? {
           kind: TEST_RUN_PLACEMENT_KINDS.WORKSPACE,
@@ -95,9 +100,10 @@ export async function resolveTestRunPlacement(
     }
   }
   const owner = ancestors[ownerIndex];
-  const inherited = toWorktreeObjectConfig(
-    owner && hasWorktreeKey(owner) ? owner.worktree : input.defaultWorktree
-  );
+  const inherited =
+    owner && hasWorktreeKey(owner)
+      ? toPreparedWorktree(owner)
+      : toWorktreeObjectConfig(input.defaultWorktree);
   if (inherited === false) {
     return {
       kind: TEST_RUN_PLACEMENT_KINDS.WORKSPACE,
@@ -117,6 +123,26 @@ export async function resolveTestRunPlacement(
     };
   }
   return isolate(inherited, checkoutRoot);
+}
+
+/**
+ * A definition's own `worktree` in object form, a preset reference resolved
+ * against its own catalog (an inline level's arrives already resolved against
+ * its parent's). A reference that names no preset is refused, never read as
+ * the workspace checkout.
+ */
+function toPreparedWorktree(definition: PromptFile) {
+  const resolution = resolveWorktreeConfig(
+    definition.worktree,
+    definition.worktreePresets
+  );
+  if (!resolution.resolved && isWorktreePresetReference(definition.worktree)) {
+    throw new WorktreePresetUnresolvedError(definition.worktree);
+  }
+  return toWorktreeObjectConfig(
+    definition.worktree,
+    definition.worktreePresets
+  );
 }
 
 async function isolate(

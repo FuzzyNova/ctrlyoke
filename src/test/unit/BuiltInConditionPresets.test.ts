@@ -1,3 +1,4 @@
+import { resetPresets } from "../../types/PresetSeeding";
 import * as assert from "assert";
 import * as fs from "fs";
 import * as path from "path";
@@ -7,7 +8,6 @@ import {
   BUILT_IN_CONDITION_PRESETS,
   COMMITTED_CONDITION_PRESET_NAME,
   getReservedConditionPresetNames,
-  resetConditions,
 } from "../../types/BuiltInConditionPresets";
 
 suite("Built-in condition presets", () => {
@@ -17,7 +17,7 @@ suite("Built-in condition presets", () => {
     const seeded = { shared: unused, fresh: unused };
     const current = { shared: edited, kept: edited, removed: unused };
     assert.deepStrictEqual(
-      resetConditions(current, seeded, {
+      resetPresets(current, seeded, {
         shared: 1,
         kept: 2,
         removed: 0,

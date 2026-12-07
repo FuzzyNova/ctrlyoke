@@ -172,6 +172,7 @@ describe("INLINE_PROJECTION_VIEW", () => {
   it("carries the inline workflow's own conditions, not the parent's", () => {
     useSettingsStore.getState().setWorkflowProperties({
       conditions: { parentGate: { usedAs: "endCondition", script: "exit 1" } },
+      worktreePresets: { parent: { mode: "managed" } },
     });
     publishView({
       frames: [frame(1, LEVEL_1, "Outer")],
@@ -181,6 +182,7 @@ describe("INLINE_PROJECTION_VIEW", () => {
         conditions: {
           inlineGate: { usedAs: "endCondition", script: "exit 0" },
         },
+        worktreePresets: { inner: { mode: "managed", setup: "npm ci" } },
         steps: [{ prompt: "inner one" }],
       },
       definitionRevision: 4,
@@ -189,6 +191,11 @@ describe("INLINE_PROJECTION_VIEW", () => {
 
     expect(useSettingsStore.getState().workflowProperties.conditions).toEqual({
       inlineGate: { usedAs: "endCondition", script: "exit 0" },
+    });
+    expect(
+      useSettingsStore.getState().workflowProperties.worktreePresets
+    ).toEqual({
+      inner: { mode: "managed", setup: "npm ci" },
     });
   });
 

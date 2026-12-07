@@ -1,3 +1,4 @@
+import { classifySubWorkflowWorktree } from "../../utils/WorktreeConfigShape";
 import { isQueuedChildWork } from "../../utils/StepStatusDerivation";
 import * as fs from "fs/promises";
 import { isDeepStrictEqual } from "util";
@@ -97,6 +98,7 @@ import {
 import { isActiveQueueWorkRunning } from "../ParallelGroupRuntime";
 import {
   mergeIntoSharedRootIssueAmong,
+  worktreeCollisionIssueAmong,
   runsInMainCheckout,
   stepParentCheckoutUse,
   type ParallelGroupPreflightIssue,
@@ -1059,7 +1061,8 @@ function mergeIntoSharedRootIssueInGroup(
       use: stepParentCheckoutUse(
         step,
         parentRunsInMainCheckout,
-        step._runtime?.stepId ? plans?.get(step._runtime.stepId) : undefined
+        step._runtime?.stepId ? plans?.get(step._runtime.stepId) : undefined,
+        source.worktreePresets
       ),
     });
   }
@@ -1766,6 +1769,39 @@ export function transformJoinActiveGroup(
       `${QUEUE_POSITION.PARALLEL_WITH_CURRENT} was rejected: ${mergeIssue.message}`
     );
   }
+  const collision = worktreeCollisionIssueAmong(
+    { ...source, steps: nextTopology.steps },
+    nextTopology.steps.flatMap((step, stepIndex) => {
+      if (
+        stepIndex < joinedGroup.startIndex ||
+        stepIndex > joinedGroup.endIndex ||
+        step.enabled === false ||
+        step._runtime?.completedAt !== undefined ||
+        !isSubWorkflowStep(step)
+      )
+        return [];
+      const plan = step._runtime?.stepId
+        ? plansByStepId.get(step._runtime.stepId)
+        : undefined;
+      return [
+        {
+          stepIndex,
+          branch:
+            plan?.namedBranch ??
+            (typeof step.workflow === "string"
+              ? undefined
+              : classifySubWorkflowWorktree(
+                  step.workflow.worktree,
+                  source.worktreePresets
+                ).namedBranch),
+        },
+      ];
+    })
+  );
+  if (collision)
+    throw new Error(
+      `${QUEUE_POSITION.PARALLEL_WITH_CURRENT} was rejected: ${collision.message}`
+    );
   const placement: ParallelGroupInsertPlacement = {
     requestedIndex: insertionIndex,
     insertedIndex: insertionIndex,

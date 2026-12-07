@@ -1,4 +1,6 @@
-import { seedConditionPresets } from "../../types/BuiltInConditionPresets";
+import { BUILT_IN_CONDITION_PRESETS } from "../../types/BuiltInConditionPresets";
+import { BUILT_IN_WORKTREE_PRESETS } from "../../types/BuiltInWorktreePresets";
+import { seedPresets } from "../../types/PresetSeeding";
 import * as path from "path";
 import { PromptFileParser } from "../PromptFileParser";
 import { PromptQueue } from "../PromptQueue";
@@ -798,7 +800,8 @@ export class PromptFileLoader {
     let conditions: Readonly<Record<string, ConditionPreset>> | undefined =
       explicitConditions;
     if (seedConditions && explicitConditions === undefined) {
-      const seeded = seedConditionPresets(
+      const seeded = seedPresets(
+        BUILT_IN_CONDITION_PRESETS,
         library,
         ConfigurationUtils.getDefaultConditions()
       );
@@ -806,7 +809,7 @@ export class PromptFileLoader {
         Log.warn(
           `[PromptFileLoader] Unknown default condition presets: ${seeded.unknownNames.join(", ")}`
         );
-      if (Object.keys(seeded.conditions).length) conditions = seeded.conditions;
+      if (Object.keys(seeded.presets).length) conditions = seeded.presets;
     }
     // A default that names a preset brings the preset with it, even into a
     // file's own `conditions` map, so the run's reference resolves there.
@@ -832,6 +835,19 @@ export class PromptFileLoader {
       ConfigurationUtils.getDefaultPreConditionSetting()
     );
     if (conditions !== explicitConditions) defaults.conditions = conditions;
+    if (seedConditions && explicitValues.worktreePresets === undefined) {
+      const seeded = seedPresets(
+        BUILT_IN_WORKTREE_PRESETS,
+        ConfigurationUtils.getWorktreePresets(),
+        ConfigurationUtils.getDefaultWorktreePresets()
+      );
+      if (seeded.unknownNames.length)
+        Log.warn(
+          `[PromptFileLoader] Unknown default worktree presets: ${seeded.unknownNames.join(", ")}`
+        );
+      if (Object.keys(seeded.presets).length)
+        defaults.worktreePresets = seeded.presets;
+    }
     if (explicitValues.priorContext === undefined) {
       defaults.priorContext = ConfigurationUtils.getPriorContext();
     }

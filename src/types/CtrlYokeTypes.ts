@@ -312,31 +312,44 @@ export type WorktreeConfig =
   | false
   | true
   | string
-  | {
-      mode: typeof WORKTREE_MODES.MANAGED;
-      merge?: boolean;
-      keep?: boolean;
-      base?: string;
-      setup?: string;
-    }
-  | {
-      mode: typeof WORKTREE_MODES.NAMED;
-      branch: string;
-      directory?: string;
-      base?: string;
-      setup?: string;
-    };
+  | ManagedWorktreeConfig
+  | NamedWorktreeConfig
+  | WorktreePresetReference;
+
+/** The managed object form of a worktree selection. */
+export interface ManagedWorktreeConfig {
+  mode: typeof WORKTREE_MODES.MANAGED;
+  merge?: boolean;
+  keep?: boolean;
+  base?: string;
+  setup?: string;
+}
+
+/** The named object form of a worktree selection: one persistent worktree. */
+export interface NamedWorktreeConfig {
+  mode: typeof WORKTREE_MODES.NAMED;
+  branch: string;
+  directory?: string;
+  base?: string;
+  setup?: string;
+}
+
+/**
+ * A reference to a preset in a `worktreePresets` map. It has no override
+ * fields; it is resolved where the worktree is prepared, not at load.
+ */
+export interface WorktreePresetReference {
+  use: string;
+}
 
 /** Settings defaults reuse the same shorthand/object forms as workflow worktree. */
 export type WorktreeDefaultConfig = WorktreeConfig;
-export type WorktreeObjectConfig = Extract<WorktreeConfig, { mode: string }>;
-/** The managed object form of a worktree selection; the only form a preset takes. */
-export type ManagedWorktreeConfig = Extract<
-  WorktreeObjectConfig,
-  { mode: typeof WORKTREE_MODES.MANAGED }
->;
+/** A worktree selection written out as an object (never a shorthand or reference). */
+export type WorktreeObjectConfig = ManagedWorktreeConfig | NamedWorktreeConfig;
+/** One worktree preset: the managed or the named object form, never a shorthand. */
+export type WorktreePreset = WorktreeObjectConfig;
 /** Author-defined worktree presets MCP agents may attach to appended steps. */
-export type WorktreePresets = Record<string, ManagedWorktreeConfig>;
+export type WorktreePresets = Record<string, WorktreePreset>;
 
 /** Worktree settings plus the tier that supplied the value for one run. */
 export interface WorktreeResolution {

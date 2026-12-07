@@ -12,7 +12,10 @@ import type {
 import { SUB_WORKFLOW_SOURCE_KINDS } from "../types/SubWorkflowTypes";
 import { wrapperBodyOf } from "./InlineProjection";
 import type { WorkflowDefinitionSnapshot } from "../types/WorkflowTimelineTypes";
-import { layerInlineRoot } from "../utils/InlineSubWorkflowMaterializer";
+import {
+  layerInlineRoot,
+  resolveInlineChildWorktree,
+} from "../utils/InlineSubWorkflowMaterializer";
 import {
   CURRENT_SCHEMA_VERSIONS,
   PERSISTED_STORES,
@@ -72,7 +75,10 @@ export function buildChildDefinition(
   } else {
     if (!inputs.inherited)
       throw new Error("Inline child has no inherited root");
-    root = layerInlineRoot(inputs.inherited, normalized, inputs.hostVars);
+    root = resolveInlineChildWorktree(
+      inputs.inherited,
+      layerInlineRoot(inputs.inherited, normalized, inputs.hostVars)
+    );
   }
   let definition = withPositionalStepIds({ ...root, name: inputs.displayName });
   if (options.testIsolation) definition = isolateDescendantWorktree(definition);

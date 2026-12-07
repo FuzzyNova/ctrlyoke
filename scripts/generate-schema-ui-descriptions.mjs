@@ -13,15 +13,28 @@ const CHECK_MODE = process.argv.includes("--check");
 const HEADER =
   "// AUTO-GENERATED from schemas/settings-schema.json and schemas/workflow-schema.json. Do not edit by hand.";
 
+export function mergeSchemaUiEntry(
+  target,
+  key,
+  value,
+  label,
+  equivalent = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+) {
+  if (Object.hasOwn(target, key) && !equivalent(target[key], value)) {
+    throw new Error(`Conflicting ${label} for schema UI key "${key}"`);
+  }
+  target[key] = value;
+}
+
 function collectSchemaUiData(settingsSchema, workflowSchema) {
   const siblingSchemas = {
     "settings-schema.json": settingsSchema,
     "workflow.json": workflowSchema,
     "workflow-schema.json": workflowSchema,
   };
-  const descriptions = {};
-  const enums = {};
-  const variants = {};
+  let currentDescriptions = {};
+  let currentEnums = {};
+  let currentVariants = {};
 
   /**
    * The literal that selects a composition branch: the branch's own `const`
@@ -44,15 +57,17 @@ function collectSchemaUiData(settingsSchema, workflowSchema) {
     const nextRefs = new Set(activeRefs);
     if (raw.$ref) nextRefs.add(raw.$ref);
     const schema = resolveSchemaRefs(raw, source, siblingSchemas);
-    if (schema.description && !(path in descriptions)) {
-      descriptions[path] = schema.description;
+    if (schema.description) {
+      currentDescriptions[path] ??= schema.description;
     }
 
     const values = [];
     if (Array.isArray(schema.enum)) values.push(...schema.enum);
     if (Object.hasOwn(schema, "const")) values.push(schema.const);
     if (values.length) {
-      enums[path] = [...new Set([...(enums[path] ?? []), ...values])];
+      currentEnums[path] = [
+        ...new Set([...(currentEnums[path] ?? []), ...values]),
+      ];
     }
 
     for (const [name, child] of Object.entries(schema.properties ?? {})) {
@@ -83,8 +98,8 @@ function collectSchemaUiData(settingsSchema, workflowSchema) {
         const branch = resolveSchemaRefs(alternative, source, siblingSchemas);
         const variant = variantKey(branch);
         if (path && variant !== undefined && branch.description) {
-          variants[path] ??= {};
-          variants[path][variant] ??= branch.description;
+          currentVariants[path] ??= {};
+          currentVariants[path][variant] ??= branch.description;
         }
       }
     }
@@ -95,10 +110,51 @@ function collectSchemaUiData(settingsSchema, workflowSchema) {
     }
   }
 
-  visit(settingsSchema, settingsSchema, "");
-  visit(workflowSchema, workflowSchema, "");
-  delete descriptions[""];
-  delete enums[""];
+  function collect(schema) {
+    currentDescriptions = {};
+    currentEnums = {};
+    currentVariants = {};
+    visit(schema, schema, "");
+    delete currentDescriptions[""];
+    delete currentEnums[""];
+    return {
+      descriptions: currentDescriptions,
+      enums: currentEnums,
+      variants: currentVariants,
+    };
+  }
+
+  // Workflow paths stay bare because workflow editors use schemaTitle(path).
+  const settings = collect(settingsSchema);
+  const workflow = collect(workflowSchema);
+  const descriptions = { ...workflow.descriptions };
+  const enums = { ...workflow.enums };
+  const variants = { ...workflow.variants };
+  const merge = (target, incoming, label) => {
+    for (const [key, value] of Object.entries(incoming)) {
+      mergeSchemaUiEntry(target, key, value, label);
+    }
+  };
+  for (const [key, value] of Object.entries(settings.descriptions)) {
+    const targetKey = Object.hasOwn(workflow.descriptions, key)
+      ? `settings:${key}`
+      : key;
+    merge(descriptions, { [targetKey]: value }, "descriptions");
+  }
+  for (const [key, value] of Object.entries(settings.enums)) {
+    const targetKey = Object.hasOwn(workflow.enums, key)
+      ? `settings:${key}`
+      : key;
+    merge(enums, { [targetKey]: value }, "enum sets");
+  }
+  for (const [key, value] of Object.entries(settings.variants)) {
+    const targetKey = Object.hasOwn(workflow.variants, key)
+      ? `settings:${key}`
+      : key;
+    merge(variants, { [targetKey]: value }, "variant descriptions");
+  }
+  // Detect conflicts internal to workflow data too (including duplicate traversal paths).
+  merge(descriptions, workflow.descriptions, "descriptions");
   return {
     descriptions: Object.fromEntries(Object.entries(descriptions).sort()),
     enums: Object.fromEntries(Object.entries(enums).sort()),

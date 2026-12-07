@@ -411,6 +411,14 @@ Fields:
 
 Names of built-in or library presets copied into new runs and drafts when the source omits conditions. Unknown names are skipped with a warning. An explicit conditions map, even empty, takes precedence. A non-empty workspace value requires approval.
 
+### `defaults.worktreePresets` {#defaults-worktreepresets}
+
+- **Type:** `string[]`
+- **Default:** `[]`
+- **Workflow field:** [`worktreePresets`](/reference/workflow-schema#workflow-file-worktreepresets) — a workflow or step value overrides this default
+
+Names of built-in or library worktree presets copied into new workflows when the source omits worktreePresets. A named preset in defaults lands in every new workflow. Unknown names are skipped with a warning; an explicit map, even empty, takes precedence. A non-empty workspace value requires approval.
+
 ### `defaults.endCondition` {#defaults-endcondition}
 
 - **Type:** `{ mcpLiteralEnvKeys?, script, env?, … }` or `null` or [conditionPresetDefault](#type-conditionpresetdefault)
@@ -463,7 +471,7 @@ Fields:
 
 ### `defaults.worktree` {#defaults-worktree}
 
-- **Type:** `false` or `true` or `string` or `{ mode: "managed", merge?, keep?, … }` or `{ mode: "named", branch, directory?, … }`
+- **Type:** `false` or `true` or `string` or `{ mode: "managed", merge?, keep?, … }` or `{ mode: "named", branch, directory?, … }` or `{ use }`
 - **Default:** `false`
 - **Workflow field:** [`worktree`](/reference/workflow-schema#workflow-file-worktree) — a workflow or step value overrides this default
 
@@ -476,6 +484,7 @@ Accepted forms:
 - `string` — Named-worktree branch shorthand. The value must be a valid local Git branch name.
 - `{ mode: "managed", merge?, keep?, … }` — Managed creates a throw-away worktree and branch per run and removes the directory when the workflow completes, leaving the branch for review; pick it for isolated runs you will not follow up on.
 - `{ mode: "named", branch, directory?, … }` — Named targets a persistent worktree you own, which ctrlyoke never commits, merges, or removes; pick it for conversational workflows you will append to.
+- `{ use }` — A reference to a preset declared in a `worktreePresets` map. It has no override fields: a worktree has no params or retry prompts, and overriding `base` or `setup` would be a copy of the preset; write the worktree out instead. Resolved where the worktree is prepared (run start for a root, child launch for a sub-workflow step), never when the file loads.
 
 **When `mode` is `"managed"`:**
 
@@ -494,6 +503,10 @@ Fields:
 - `directory` · `string` — Optional long-lived directory for this named worktree, so one directory can hold different branches over time. Use an absolute path, a ~-prefixed path, or a bare name with no slash or backslash; relative paths containing separators are rejected. A bare name reuses the registered linked worktree whose directory has that exact name (or the directory ctrlyoke derived for a branch of that name); otherwise ctrlyoke creates the directory as `<worktree root>/<name>`, with no hash suffix, or as `<worktrees.root>/<repository>-<hash>/<name>` when the shared `worktrees.root` setting is set. When `branch` differs from the branch the directory holds, ctrlyoke switches it only when it is clean and never switches it back. Omit to derive the directory from the branch.
 - `base` · `string` — Optional Git ref resolved to a commit when the worktree is created.
 - `setup` · `string` — Optional setup command run in the named worktree at the start of every run, such as `npm ci` to pick up dependency changes since the last run. Resuming or continuing a run whose setup already succeeded does not run it again. Omit it for no setup. Setup is outside the step-scoped errorBehavior policy: it runs before any step is in flight, so a failed setup blocks the worktree and the next Run re-runs it.
+
+Fields:
+
+- `use` · `string` · required — Name of a preset in the `worktreePresets` map that applies to this worktree. A root or a file-referenced child uses its own file's map; an inline child's root reference uses the map of the workflow that contains the inline definition. A name that is not defined fails the run (or the sub-workflow step) before any step runs; it never falls back to the plain checkout. Not substituted: This structural field or identity value stays as authored.
 
 ### `defaults.usageGuard` {#defaults-usageguard}
 
@@ -1927,6 +1940,69 @@ Action on failure: continue or stopWorkflow for any; retry is also allowed for e
 - **Type:** `string[]`
 
 Environment-variable names whose values MCP agents may supply when attaching this preset. Not substituted: Parameter names are an author-only contract with condition presets.
+
+### `worktreePresets` {#worktreepresets}
+
+- **Type:** map of (`{ mode: "managed", merge?, keep?, … }` or `{ mode: "named", branch, directory?, … }`)
+
+Library of worktree presets copied into new workflows. Built-in names isolated and merge-back are reserved. Workspace presets require approval before use.
+
+**When `mode` is `"managed"`:**
+
+#### `worktreePresets.*.merge` {#worktreepresets-items-managed-merge}
+
+- **Type:** `boolean`
+
+Merge the managed branch into the captured source checkout after the run. Not substituted: This structural field or identity value stays as authored.
+
+#### `worktreePresets.*.keep` {#worktreepresets-items-managed-keep}
+
+- **Type:** `boolean`
+
+Keeps the managed worktree directory after the run instead of removing it. Without it, appending a follow-up prompt recreates the directory from the branch; ignored files such as node\_modules are gone and the setup command runs again, so a long setup pays that cost on every append. Removing the directory also ends filesystem undo for that run. Not substituted: This structural field or identity value stays as authored.
+
+#### `worktreePresets.*.base` {#worktreepresets-items-managed-base}
+
+- **Type:** `string`
+- **Constraints:** at least 1 character(s)
+
+Optional Git ref resolved to a commit when the worktree is created.
+
+#### `worktreePresets.*.setup` {#worktreepresets-items-managed-setup}
+
+- **Type:** `string`
+
+Optional setup command run after a new managed worktree is created. Setup is outside the step-scoped errorBehavior policy: it runs before any step is in flight, so a non-succeeded setup blocks the worktree and the next Run re-runs it; a succeeded outcome is skipped.
+
+**When `mode` is `"named"`:**
+
+#### `worktreePresets.*.branch` {#worktreepresets-items-named-branch}
+
+- **Type:** `string`
+- **Required:** yes
+- **Constraints:** at least 1 character(s)
+
+Local Git branch name for the named worktree.
+
+#### `worktreePresets.*.directory` {#worktreepresets-items-named-directory}
+
+- **Type:** `string`
+- **Constraints:** at least 1 character(s) · pattern `^(?:~[/\\].*|/.*|[A-Za-z]:[/\\].*|\\\\.*|[^/\\]+)$`
+
+Optional long-lived directory for this named worktree, so one directory can hold different branches over time. Use an absolute path, a ~-prefixed path, or a bare name with no slash or backslash; relative paths containing separators are rejected. A bare name reuses the registered linked worktree whose directory has that exact name (or the directory ctrlyoke derived for a branch of that name); otherwise ctrlyoke creates the directory as `<worktree root>/<name>`, with no hash suffix, or as `<worktrees.root>/<repository>-<hash>/<name>` when the shared `worktrees.root` setting is set. When `branch` differs from the branch the directory holds, ctrlyoke switches it only when it is clean and never switches it back. Omit to derive the directory from the branch.
+
+#### `worktreePresets.*.base` {#worktreepresets-items-named-base}
+
+- **Type:** `string`
+- **Constraints:** at least 1 character(s)
+
+Optional Git ref resolved to a commit when the worktree is created.
+
+#### `worktreePresets.*.setup` {#worktreepresets-items-named-setup}
+
+- **Type:** `string`
+
+Optional setup command run in the named worktree at the start of every run, such as `npm ci` to pick up dependency changes since the last run. Resuming or continuing a run whose setup already succeeded does not run it again. Omit it for no setup. Setup is outside the step-scoped errorBehavior policy: it runs before any step is in flight, so a failed setup blocks the worktree and the next Run re-runs it.
 
 ### `modelPricing` {#modelpricing}
 

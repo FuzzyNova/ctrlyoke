@@ -89,11 +89,19 @@ suite("McpWorktreePresetResolver", () => {
         workflowWith({
           lane: { mode: "managed", merge: true, setup: "npm ci\necho done" },
           scratch: { mode: "managed", keep: true },
+          docs: { mode: "named", branch: "agent/docs" },
         })
       ),
       [
-        { name: "lane", merge: true, setup: "npm ci" },
-        { name: "scratch", merge: false, setup: "" },
+        { name: "lane", mode: "managed", merge: true, setup: "npm ci" },
+        { name: "scratch", mode: "managed", merge: false, setup: "" },
+        {
+          name: "docs",
+          mode: "named",
+          branch: "agent/docs",
+          merge: false,
+          setup: "",
+        },
       ]
     );
   });
@@ -191,6 +199,14 @@ suite("McpWorktreePresetResolver", () => {
       prompt: "implement",
     });
     assert.ok(laneOrPromptStep(lane));
+
+    const named = materializeMcpWorktreePreset(
+      workflowWith({ docs: { mode: "named", branch: "agent/docs" } }),
+      { use: "docs" }
+    );
+    const namedLane = wrapPromptStepAsLane({ prompt: "named" }, named);
+    assert.deepStrictEqual(agentLaneParts(namedLane)?.worktree, named);
+    assert.ok(laneOrPromptStep(namedLane));
 
     const notLanes: Array<Record<string, unknown>> = [
       { steps: [{ prompt: "one" }], worktree: managed },

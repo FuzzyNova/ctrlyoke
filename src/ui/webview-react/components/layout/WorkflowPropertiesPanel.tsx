@@ -1,12 +1,16 @@
+import { BUILT_IN_CONDITION_PRESETS } from "@root/types/BuiltInConditionPresets";
+import { BUILT_IN_WORKTREE_PRESETS } from "@root/types/BuiltInWorktreePresets";
+import { resetPresets, seedPresets } from "@root/types/PresetSeeding";
 import {
-  resetConditions,
-  seedConditionPresets,
-} from "@root/types/BuiltInConditionPresets";
-import { countPresetReferences } from "@root/types/ConditionPresetUsage";
+  countPresetReferences,
+  countWorktreePresetReferences,
+} from "@root/types/ConditionPresetUsage";
 import { ConditionPresetsEditor } from "../shared/ConditionPresetsEditor";
+import { WorktreePresetsEditor } from "../shared/WorktreePresetsEditor";
 import { Button } from "../shared/Button";
 import { SETTINGS_CATALOG } from "../settings/settingsCatalog";
 import { canSaveReferenceAsDefault } from "@root/types/SettingsDefaultConditions";
+import { canSaveWorktreeReferenceAsDefault } from "@root/types/SettingsDefaultWorktree";
 import {
   PresetIncludeCheckbox,
   PresetRowControls,
@@ -24,6 +28,8 @@ import type {
   UserHookConfig,
   WorkflowUsageGuard,
   WorktreeConfig,
+  WorktreePreset,
+  WorktreePresets,
 } from "@root/types/CtrlYokeTypes";
 import { EXECUTION_PROPERTY_KEYS } from "@root/types/CtrlYokeTypes";
 import { resolveWorkflowUsageGuard } from "@root/types/ExecutionPropertyResolver";
@@ -38,6 +44,7 @@ import {
 import { withPanelShortcutHint } from "@utils/platform";
 import {
   useSettingsStore,
+  resolvedGlobalWorktree,
   type WorkflowProperties,
   type GlobalSettings,
 } from "../../store/settingsStore";
@@ -105,6 +112,7 @@ import {
   WorktreeConfigEditor,
   WORKTREE_CONFIG_CHANGES,
   type WorktreeConfigChange,
+  type SelectOption,
   SchemaFormField,
   AutoResumeStatusRow,
   ExitButton,
@@ -116,13 +124,15 @@ import { ConditionSourceSelect } from "../shared/ConditionSourceSelect";
 import { PresetReferenceSummary } from "../shared/PresetReferenceSummary";
 import {
   CONDITION_SOURCE_KINDS,
-  buildPresetRows,
   conditionSourceOf,
-  togglePresetRow,
-  workflowConditionsFromRows,
   isConditionReference,
   type ConditionSource,
 } from "@utils/conditionPresetUi";
+import {
+  buildPresetRows,
+  togglePresetRow,
+  workflowPresetsFromRows,
+} from "@utils/presetRows";
 import { HooksEditor } from "../shared/HooksEditor";
 import { PermissionListEditor } from "../shared/PermissionListEditor";
 import {
@@ -153,6 +163,7 @@ import {
   PRIOR_CONTEXT_DETAILS,
   type PriorContextDetail,
   RESUME_SESSION_SELECTIONS,
+  SETTING_PATHS,
   SETTING_SCOPES,
   TRUSTED_ROOTS_MODES,
   DEFAULT_MAX_STEPS,
@@ -199,6 +210,7 @@ import { findKeyValueRowValueInput } from "../shared/KeyValueRowsEditor";
 import { schemaFieldTitle } from "@utils/schemaPropertyLabels";
 import { commitWorkflowVars } from "@utils/workflowVars";
 import { toWorktreeObjectConfig } from "@root/utils/WorktreeConfigShape";
+import { isWorktreePresetReference } from "@root/types/WorktreePresetResolver";
 /** Single breakpoint (px) where the settings drawer switches to narrow layout */
 const WORKFLOW_PANEL_BREAKPOINT = 400;
 const WORKFLOW_VARS_EDITOR_ID = "settings-vars";
@@ -240,6 +252,20 @@ const INLINE_WORKTREE_OPTIONS = toSelectOptions(
   INLINE_SUB_WORKFLOW_WORKTREE_SELECTION_OPTIONS_META,
   "worktree"
 );
+
+/**
+ * The root's selector offers Inherit only while the settings default names a
+ * preset, so the entry can say which (`Inherit (<preset>)`).
+ */
+const ROOT_INHERIT_DEFAULT_OPTIONS: SelectOption[] = [
+  {
+    ...INLINE_WORKTREE_OPTIONS.find(
+      (option) => option.value === WORKTREE_MODE_SELECTIONS.INHERIT
+    )!,
+    description: "Uses the worktree set as the default in settings",
+  },
+  ...WORKFLOW_WORKTREE_OPTIONS,
+];
 
 const BUTTON_STATE = {
   IDLE: "idle",
@@ -364,7 +390,7 @@ const WorkflowPropertiesPanelInner: React.FC<{
     getEffectiveHarness: getEffectiveHarness,
     getEffectiveModel,
     getEffectiveExecutionMode,
-    getEffectiveWorktree,
+    getEffectiveWorktreeSelection,
     getEffectiveAgent,
     getEffectiveSkills,
     getEffectiveSecrets,
@@ -432,14 +458,39 @@ const WorkflowPropertiesPanelInner: React.FC<{
   const effectiveHarness = getEffectiveHarness();
   const effectiveModel = getEffectiveModel();
   const effectiveExecutionMode = getEffectiveExecutionMode();
-  const effectiveWorktree = getEffectiveWorktree();
-  // INHERIT only inside an inline projection: the parent's checkout.
+  const {
+    value: worktreeEditorValue,
+    effective: effectiveWorktree,
+    presets: worktreePresetCatalog,
+  } = getEffectiveWorktreeSelection();
+  // INHERIT only inside an inline projection: the parent's checkout. A
+  // dangling reference has no effective worktree and so no mode.
   const effectiveWorktreeMode =
-    effectiveWorktree === false
-      ? WORKTREE_MODE_SELECTIONS.NONE
-      : effectiveWorktree === WORKTREE_MODE_SELECTIONS.INHERIT
-        ? WORKTREE_MODE_SELECTIONS.INHERIT
-        : effectiveWorktree.mode;
+    effectiveWorktree === undefined
+      ? undefined
+      : effectiveWorktree === false
+        ? WORKTREE_MODE_SELECTIONS.NONE
+        : effectiveWorktree === WORKTREE_MODE_SELECTIONS.INHERIT
+          ? WORKTREE_MODE_SELECTIONS.INHERIT
+          : effectiveWorktree.mode;
+  // A settings default that names a preset, resolved for comparing and seeding.
+  const resolvedDefaultWorktree = resolvedGlobalWorktree(globalSettings);
+  // A preset reference can become the settings default only when settings know
+  // the same preset by that name (library or built-in), identical to the
+  // catalog entry the reference resolves against here.
+  const canSetWorktreeAsDefault =
+    !isWorktreePresetReference(workflowProperties.worktree) ||
+    canSaveWorktreeReferenceAsDefault(
+      workflowProperties.worktree.use,
+      worktreePresetCatalog,
+      globalSettings.worktreePresets
+    );
+  // The settings default's preset, named on the root's Inherit entry. An
+  // inline projection's Inherit is the parent's checkout, never a default.
+  const worktreeInheritLabel =
+    !isInlineProjection && isWorktreePresetReference(globalSettings.worktree)
+      ? `Inherit (${globalSettings.worktree.use})`
+      : undefined;
   const effectiveAgent = getEffectiveAgent();
   const effectiveSkills = getEffectiveSkills();
   const effectiveSecrets = getEffectiveSecrets();
@@ -515,7 +566,51 @@ const WorkflowPropertiesPanelInner: React.FC<{
     );
     useUiStore.getState().clearConditionPresetRevealRequest();
   }, [presetReveal, setActivePage]);
+  const [worktreePresetsExpanded, setWorktreePresetsExpanded] = useState(false);
+  const [expandedWorktreePresetName, setExpandedWorktreePresetName] =
+    useState<string>();
+  const [worktreePresetRevealNonce, setWorktreePresetRevealNonce] = useState(0);
+  const worktreePresetReveal = useUiStore((s) => s.worktreePresetRevealRequest);
+  useEffect(() => {
+    if (!worktreePresetReveal) return;
+    setActivePage(DRAWER_PAGES.HARNESS);
+    setWorktreePresetsExpanded(true);
+    setExpandedWorktreePresetName(worktreePresetReveal.name);
+    setWorktreePresetRevealNonce((nonce) => nonce + 1);
+    window.requestAnimationFrame(() =>
+      document
+        .getElementById(
+          worktreePresetReveal.name === undefined
+            ? "settings-worktree-presets"
+            : `worktree-presets-${worktreePresetReveal.name}-header`
+        )
+        ?.focus()
+    );
+    useUiStore.getState().clearWorktreePresetRevealRequest();
+  }, [worktreePresetReveal, setActivePage]);
+  // A single-step inline root can't declare `worktreePresets`; a file level
+  // and a queue can, each in its own map.
+  const isSingleStepInline = useUiStore(
+    (s) => topInlineFrame(s)?.singleStep === true
+  );
+  // The section edits this level's own map. Its root `worktree` reference
+  // resolves against that map only at the top level; in an inline projection
+  // it resolves against the containing workflow's (decision 4), so it neither
+  // counts here nor names the branch a lane conflicts with by reference.
+  const worktreePresetUseCounts = countWorktreePresetReferences({
+    worktree: isInlineProjection ? undefined : workflowProperties.worktree,
+    steps,
+    finalStep: finalStep ?? undefined,
+  });
+  // Built-in and library rows are previews of what could be copied in; a
+  // single-step inline root can't declare a catalog, so it shows none.
+  const worktreePresetRows = buildPresetRows<WorktreePreset>(
+    isSingleStepInline ? {} : BUILT_IN_WORKTREE_PRESETS,
+    workflowProperties.worktreePresets,
+    isSingleStepInline ? undefined : globalSettings.worktreePresets
+  );
   const presetRows = buildPresetRows(
+    BUILT_IN_CONDITION_PRESETS,
     workflowProperties.conditions,
     globalSettings.conditionPresets
   );
@@ -653,8 +748,12 @@ const WorkflowPropertiesPanelInner: React.FC<{
         }
       }
       if (property === PROMPT_PROPERTIES.WORKTREE) {
-        const normalize = (value: WorktreeConfig | undefined) => {
-          const config = toWorktreeObjectConfig(value);
+        const normalize = (
+          value: WorktreeConfig | undefined,
+          presets?: Readonly<WorktreePresets>
+        ) => {
+          // A reference compares by the preset it resolves to.
+          const config = toWorktreeObjectConfig(value, presets);
           if (config === false) return false;
           return {
             mode: config.mode,
@@ -669,8 +768,10 @@ const WorkflowPropertiesPanelInner: React.FC<{
           };
         };
         return (
-          JSON.stringify(normalize(workflowProperties.worktree)) !==
-          JSON.stringify(normalize(globalSettings.worktree))
+          JSON.stringify(
+            normalize(workflowProperties.worktree, worktreePresetCatalog)
+          ) !==
+          JSON.stringify(normalize(resolvedGlobalWorktree(globalSettings)))
         );
       }
       if (property === PROMPT_PROPERTIES.USAGE_GUARD) {
@@ -822,7 +923,13 @@ const WorkflowPropertiesPanelInner: React.FC<{
       }
       return workflowValue !== globalValue;
     },
-    [workflowProperties, globalSettings, effectiveHarness, inheritedLayer]
+    [
+      workflowProperties,
+      globalSettings,
+      effectiveHarness,
+      inheritedLayer,
+      worktreePresetCatalog,
+    ]
   );
 
   const postWorkflowPropertiesUpdate = useCallback(
@@ -937,9 +1044,10 @@ const WorkflowPropertiesPanelInner: React.FC<{
 
   const handleWorktreeChange = useCallback(
     (next: WorktreeConfig | undefined, change: WorktreeConfigChange) => {
-      // Only an inline workflow's selector has an inherit option. Choosing it
-      // clears the key (the parent's checkout) rather than writing a value.
-      if (next === undefined && isInlineProjection) {
+      // Only an inline workflow's selector, or the root's while the settings
+      // default names a preset, has an inherit option. Choosing it clears the
+      // key rather than writing a value.
+      if (next === undefined) {
         postWorkflowPropertiesUpdate({ worktree: undefined });
         return;
       }
@@ -958,12 +1066,7 @@ const WorkflowPropertiesPanelInner: React.FC<{
         value,
       });
     },
-    [
-      isInlineProjection,
-      postWorkflowPropertiesUpdate,
-      syncWorkflowPropertiesForUndo,
-      vscode,
-    ]
+    [postWorkflowPropertiesUpdate, syncWorkflowPropertiesForUndo, vscode]
   );
 
   const handleTrustedRootsModeChange = useCallback(
@@ -1372,20 +1475,38 @@ const WorkflowPropertiesPanelInner: React.FC<{
   const handleResetAllToDefault = useCallback(() => {
     const seeded = isInlineProjection
       ? {}
-      : seedConditionPresets(
+      : seedPresets(
+          BUILT_IN_CONDITION_PRESETS,
           globalSettings.conditionPresets,
           globalSettings.defaultConditions
-        ).conditions;
-    const resetPresets = resetConditions(
+        ).presets;
+    const seededWorktreePresets = isInlineProjection
+      ? {}
+      : seedPresets<WorktreePreset>(
+          BUILT_IN_WORKTREE_PRESETS,
+          globalSettings.worktreePresets,
+          globalSettings.defaultWorktreePresets
+        ).presets;
+    const resetWorktreePresetMap = resetPresets(
+      workflowProperties.worktreePresets,
+      seededWorktreePresets,
+      worktreePresetUseCounts
+    );
+    const worktreePresets =
+      Object.keys(resetWorktreePresetMap).length === 0 &&
+      workflowProperties.worktreePresets === undefined
+        ? undefined
+        : resetWorktreePresetMap;
+    const resetConditions = resetPresets(
       workflowProperties.conditions,
       seeded,
       presetUseCounts
     );
     const conditions =
-      Object.keys(resetPresets).length === 0 &&
+      Object.keys(resetConditions).length === 0 &&
       workflowProperties.conditions === undefined
         ? undefined
-        : resetPresets;
+        : resetConditions;
     if (isInlineProjection) {
       // Clear inline overrides so they inherit, retaining referenced presets
       // in the inline workflow's own scope.
@@ -1395,6 +1516,7 @@ const WorkflowPropertiesPanelInner: React.FC<{
           WORKFLOW_PROPERTY_KEYS.map((key) => [key, undefined])
         ),
         conditions,
+        worktreePresets,
       } as Partial<WorkflowProperties>);
       return;
     }
@@ -1433,6 +1555,7 @@ const WorkflowPropertiesPanelInner: React.FC<{
       worktree: globalSettings.worktree,
       trustedExternalRoots: undefined,
       conditions,
+      worktreePresets,
     } satisfies Record<keyof WorkflowProperties, unknown>;
     setSessionIdInput("");
     postWorkflowPropertiesUpdate(resetValues);
@@ -1441,7 +1564,9 @@ const WorkflowPropertiesPanelInner: React.FC<{
     isInlineProjection,
     postWorkflowPropertiesUpdate,
     presetUseCounts,
+    worktreePresetUseCounts,
     workflowProperties.conditions,
+    workflowProperties.worktreePresets,
   ]);
 
   // Permissions page derived values
@@ -1974,23 +2099,46 @@ const WorkflowPropertiesPanelInner: React.FC<{
                 <WorktreeConfigEditor
                   idPrefix="settings"
                   label="Worktree"
-                  value={
-                    effectiveWorktree === WORKTREE_MODE_SELECTIONS.INHERIT
-                      ? undefined
-                      : effectiveWorktree
-                  }
+                  value={worktreeEditorValue}
+                  presets={worktreePresetCatalog}
+                  inheritLabel={worktreeInheritLabel}
                   options={
                     isInlineProjection
                       ? INLINE_WORKTREE_OPTIONS
-                      : WORKFLOW_WORKTREE_OPTIONS
+                      : worktreeInheritLabel
+                        ? ROOT_INHERIT_DEFAULT_OPTIONS
+                        : WORKFLOW_WORKTREE_OPTIONS
                   }
-                  seedDefaults={globalSettings.worktree}
+                  seedDefaults={resolvedDefaultWorktree}
                   onChange={handleWorktreeChange}
+                  // The containing catalog of an inline projection belongs to
+                  // its parent's view, which this panel can't reveal.
+                  onEditPreset={
+                    isInlineProjection
+                      ? undefined
+                      : (name) =>
+                          useUiStore.getState().revealWorktreePresets(name, {
+                            mobile: isMobileMode,
+                          })
+                  }
+                  onRevealPresets={
+                    isInlineProjection
+                      ? undefined
+                      : () =>
+                          useUiStore
+                            .getState()
+                            .revealWorktreePresets(undefined, {
+                              mobile: isMobileMode,
+                            })
+                  }
                   narrow={isNarrow}
                   setAsDefaultButton={
                     <SetAsDefaultButton
                       property={PROMPT_PROPERTIES.WORKTREE}
-                      show={isDifferentFromGlobal(PROMPT_PROPERTIES.WORKTREE)}
+                      show={
+                        isDifferentFromGlobal(PROMPT_PROPERTIES.WORKTREE) &&
+                        canSetWorktreeAsDefault
+                      }
                       onSetDefault={() =>
                         handleSetAsDefault(
                           PROMPT_PROPERTIES.WORKTREE,
@@ -2002,6 +2150,7 @@ const WorkflowPropertiesPanelInner: React.FC<{
                 />
 
                 {workflowProperties.worktree === undefined &&
+                  effectiveWorktreeMode !== undefined &&
                   effectiveWorktreeMode !== WORKTREE_MODE_SELECTIONS.NONE &&
                   effectiveWorktreeMode !==
                     WORKTREE_MODE_SELECTIONS.INHERIT && (
@@ -2012,6 +2161,142 @@ const WorkflowPropertiesPanelInner: React.FC<{
                     </p>
                   )}
               </PropertyGroup>
+
+              {!isSingleStepInline && (
+                <PropertyGroup>
+                  <div className="flex items-center justify-between gap-2">
+                    <button
+                      id="settings-worktree-presets"
+                      type="button"
+                      aria-expanded={worktreePresetsExpanded}
+                      onClick={() =>
+                        setWorktreePresetsExpanded(!worktreePresetsExpanded)
+                      }
+                      className="flex min-w-0 items-center gap-1 text-left text-xs font-semibold uppercase text-description-fg transition-colors hover:text-foreground"
+                    >
+                      <Icon
+                        name="chevron-right"
+                        className={`shrink-0 text-xs transition-transform duration-150 ${
+                          worktreePresetsExpanded ? "rotate-90" : ""
+                        }`}
+                      />
+                      <span className="truncate">
+                        Worktree presets (
+                        {
+                          Object.keys(workflowProperties.worktreePresets ?? {})
+                            .length
+                        }
+                        )
+                      </span>
+                    </button>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      className="shrink-0 gap-1"
+                      title={
+                        isNarrow
+                          ? "Open library"
+                          : "Open the worktree preset library in Settings"
+                      }
+                      aria-label="Open library"
+                      onClick={() =>
+                        useUiStore
+                          .getState()
+                          .revealGlobalSetting(
+                            SETTINGS_CATALOG["landmark:harness.worktreePresets"]
+                          )
+                      }
+                    >
+                      <Icon name="library" className="text-xxs" />
+                      {!isNarrow && "Open library"}
+                    </Button>
+                  </div>
+                  <AnimatedSection visible={worktreePresetsExpanded}>
+                    <div className="space-y-2">
+                      <p className="text-xs text-description-fg">
+                        Changes apply to everything that uses this preset.
+                      </p>
+                      <WorktreePresetsEditor
+                        key={worktreePresetRevealNonce}
+                        presets={Object.fromEntries(
+                          worktreePresetRows.map((row) => [
+                            row.name,
+                            row.preset,
+                          ])
+                        )}
+                        onChange={(edited) =>
+                          postWorkflowPropertiesUpdate({
+                            worktreePresets: workflowPresetsFromRows(
+                              workflowProperties.worktreePresets,
+                              worktreePresetRows,
+                              edited
+                            ),
+                          })
+                        }
+                        useCounts={worktreePresetUseCounts}
+                        readOnly={worktreePresetRows
+                          .filter((row) => !row.included)
+                          .map((row) => row.name)}
+                        renderLeading={(name) => {
+                          const row = worktreePresetRows.find(
+                            (r) => r.name === name
+                          );
+                          if (!row) return null;
+                          return (
+                            <PresetIncludeCheckbox
+                              row={row}
+                              onToggleInclude={(include) =>
+                                postWorkflowPropertiesUpdate({
+                                  worktreePresets: togglePresetRow(
+                                    workflowProperties.worktreePresets,
+                                    row,
+                                    include
+                                  ),
+                                })
+                              }
+                            />
+                          );
+                        }}
+                        renderDetails={(name) => {
+                          const row = worktreePresetRows.find(
+                            (r) => r.name === name
+                          );
+                          if (!row) return null;
+                          return (
+                            <PresetRowControls
+                              row={row}
+                              library={{
+                                settingsPath: SETTING_PATHS.WORKTREE_PRESETS,
+                                perScope: (settings) =>
+                                  settings.worktreePresetsByScope,
+                                scopeAriaLabel: (presetName) =>
+                                  `Library scope for ${presetName}`,
+                              }}
+                              onReset={() => {
+                                const source = row.sourcePreset;
+                                if (!source) return;
+                                postWorkflowPropertiesUpdate({
+                                  worktreePresets: {
+                                    ...workflowProperties.worktreePresets,
+                                    [name]: structuredClone(source),
+                                  },
+                                });
+                              }}
+                            />
+                          );
+                        }}
+                        worktree={
+                          typeof effectiveWorktree === "object"
+                            ? effectiveWorktree
+                            : undefined
+                        }
+                        narrow={isNarrow}
+                        expandedName={expandedWorktreePresetName}
+                      />
+                    </div>
+                  </AnimatedSection>
+                </PropertyGroup>
+              )}
             </>
           )}
 
@@ -2379,7 +2664,7 @@ const WorkflowPropertiesPanelInner: React.FC<{
                       )}
                       onChange={(edited) =>
                         postWorkflowPropertiesUpdate({
-                          conditions: workflowConditionsFromRows(
+                          conditions: workflowPresetsFromRows(
                             workflowProperties.conditions,
                             presetRows,
                             edited
@@ -2414,6 +2699,13 @@ const WorkflowPropertiesPanelInner: React.FC<{
                         return (
                           <PresetRowControls
                             row={row}
+                            library={{
+                              settingsPath: SETTING_PATHS.CONDITION_PRESETS,
+                              perScope: (settings) =>
+                                settings.conditionPresetsByScope,
+                              scopeAriaLabel: (presetName) =>
+                                `Library scope for ${presetName}`,
+                            }}
                             onReset={() => {
                               const source = row.sourcePreset;
                               if (!source) return;

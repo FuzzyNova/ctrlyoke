@@ -517,6 +517,9 @@ export class DashboardSettingsSync {
           ...(view?.inheritedLayer
             ? { inheritedLayer: view.inheritedLayer }
             : {}),
+          ...(view?.containingWorktreePresets
+            ? { containingWorktreePresets: view.containingWorktreePresets }
+            : {}),
         },
         postMessage
       );
@@ -1028,6 +1031,8 @@ export class DashboardSettingsSync {
       spelling: ConfigurationUtils.getSpellingSettings(),
       isMultiRoot: this.host.getNamedRoots().length > 1,
       priorContext: ConfigurationUtils.getPriorContext(),
+      worktreePresets: ConfigurationUtils.getWorktreePresets(),
+      defaultWorktreePresets: ConfigurationUtils.getDefaultWorktreePresets(),
       conditionPresets: ConfigurationUtils.getConditionPresets(),
       defaultConditions: ConfigurationUtils.getDefaultConditions(),
       defaultEndCondition: ConfigurationUtils.getDefaultEndCondition() ?? null,
@@ -1037,7 +1042,7 @@ export class DashboardSettingsSync {
       defaultPreConditionSetting:
         ConfigurationUtils.getDefaultPreConditionSetting() ?? null,
       defaultUsageGuard: ConfigurationUtils.getDefaultUsageGuard() ?? null,
-      worktree: ConfigurationUtils.getDefaultWorktree(),
+      worktree: ConfigurationUtils.getDefaultWorktreeSetting(),
       externalFileRootsByScope: this.buildExternalFileRootsByScope(),
       worktrees: {
         root: ConfigurationUtils.getWorktreeRoot() ?? "",
@@ -1181,6 +1186,19 @@ export class DashboardSettingsSync {
         settings: {
           settings: allSettings,
           sources,
+          worktreePresetsByScope: {
+            user: configService.getScoped("worktreePresets", "user") ?? {},
+            workspace:
+              configService.getScoped("worktreePresets", "workspace") ?? {},
+          },
+          defaultWorktreePresetsByScope: {
+            user:
+              configService.getScoped("defaults", "user")?.worktreePresets ??
+              [],
+            workspace:
+              configService.getScoped("defaults", "workspace")
+                ?.worktreePresets ?? [],
+          },
           conditionPresetsByScope: {
             user: configService.getScoped("conditionPresets", "user") ?? {},
             workspace:

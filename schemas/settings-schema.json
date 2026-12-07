@@ -28,6 +28,17 @@
         "$ref": "../v2/workflow.json#/$defs/conditionPreset"
       }
     },
+    "worktreePresets": {
+      "type": "object",
+      "description": "Library of worktree presets copied into new workflows. Built-in names isolated and merge-back are reserved. Workspace presets require approval before use.",
+      "propertyNames": {
+        "pattern": "^[A-Za-z][A-Za-z0-9_-]*$",
+        "not": { "enum": ["isolated", "merge-back"] }
+      },
+      "additionalProperties": {
+        "$ref": "../v2/workflow.json#/$defs/worktreePreset"
+      }
+    },
     "general": {
       "type": "object",
       "description": "General format, template, and behavior settings.",
@@ -251,6 +262,13 @@
         "conditions": {
           "type": "array",
           "description": "Names of built-in or library presets copied into new runs and drafts when the source omits conditions. Unknown names are skipped with a warning. An explicit conditions map, even empty, takes precedence. A non-empty workspace value requires approval.",
+          "items": { "type": "string" },
+          "uniqueItems": true,
+          "default": []
+        },
+        "worktreePresets": {
+          "type": "array",
+          "description": "Names of built-in or library worktree presets copied into new workflows when the source omits worktreePresets. A named preset in defaults lands in every new workflow. Unknown names are skipped with a warning; an explicit map, even empty, takes precedence. A non-empty workspace value requires approval.",
           "items": { "type": "string" },
           "uniqueItems": true,
           "default": []
