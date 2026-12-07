@@ -1770,7 +1770,9 @@ describe("WorkflowPropertiesPanel worktree authoring", () => {
     );
 
     const properties = useSettingsStore.getState().workflowProperties;
-    for (const key of Object.keys(overrides) as (keyof EditableWorkflowProperties)[]) {
+    for (const key of Object.keys(
+      overrides
+    ) as (keyof EditableWorkflowProperties)[]) {
       expect(properties[key], key).toEqual(expected[key]);
     }
 

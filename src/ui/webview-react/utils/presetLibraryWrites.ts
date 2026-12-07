@@ -1,3 +1,5 @@
+import { jsonDeepEqual } from "@root/utils/JsonDeepEqual";
+
 /** Write individual library entries so unseen or concurrently changed entries survive. */
 type WriteSetting = (path: string, value: unknown) => void;
 
@@ -35,7 +37,7 @@ export function applyPresetLibraryChanges<T>(
   for (const [name, value] of Object.entries(after)) {
     if (
       !Object.prototype.hasOwnProperty.call(before, name) ||
-      JSON.stringify(before[name]) !== JSON.stringify(value)
+      !jsonDeepEqual(before[name], value)
     ) {
       setPresetLibraryEntry(write, path, name, value);
     }

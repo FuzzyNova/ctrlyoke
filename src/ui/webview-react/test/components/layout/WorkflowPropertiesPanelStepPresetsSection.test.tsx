@@ -223,11 +223,9 @@ describe("WorkflowPropertiesPanel step presets section", () => {
     });
 
     it("offers no Save to library for a built-in name", () => {
-      useSettingsStore
-        .getState()
-        .setWorkflowProperties({
-          stepPresets: { "fix-tests": PRESETS["fix-it"] },
-        });
+      useSettingsStore.getState().setWorkflowProperties({
+        stepPresets: { "fix-tests": PRESETS["fix-it"] },
+      });
       render(<WorkflowPropertiesPanel />);
       fireEvent.click(sectionToggle());
       expect(
