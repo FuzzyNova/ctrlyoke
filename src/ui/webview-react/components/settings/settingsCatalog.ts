@@ -1058,6 +1058,7 @@ const STATIC_SETTINGS_CATALOG = {
     tab: GLOBAL_SETTINGS_TABS.WORKFLOW,
     page: "harness",
     label: "Worktree presets",
+    description: SCHEMA_DESCRIPTIONS["settings:worktreePresets"],
     keywords: ["worktree", "preset", "library"],
   },
   "landmark:harness.defaultWorktreePresets": {

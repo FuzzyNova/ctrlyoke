@@ -130,6 +130,12 @@ describe("settings catalog drift guards", () => {
       "templates"
     );
   });
+
+  it("uses the settings schema description for the worktree presets card", () => {
+    expect(
+      SETTINGS_CATALOG["landmark:harness.worktreePresets"].description
+    ).toBe(SCHEMA_DESCRIPTIONS["settings:worktreePresets"]);
+  });
   it("points every catalog path at a schema property, including family parents", () => {
     for (const entry of SETTINGS_CATALOG_ENTRIES) {
       if (!entry.path) continue;
