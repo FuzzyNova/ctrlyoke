@@ -66,6 +66,7 @@ Each queued prompt runs in a fresh session with none of your reasoning. Write it
 - State the gate: the typecheck/lint/test commands that must pass before the step is done.
 - Tell it how to wait for long commands, based on the mode the step will run in (`workflow_status` shows each step's `harness` and `executionMode`, and the workflow default an appended step inherits). Never tell a step to "run it in the background and check back later" unless that mode supports it. See `<longRunningCommands>`.
 - If a step must wait for a long command, set `executionMode: interactive` and choose a non-Codex harness.
+- Check `metadata.stepPresets` in `workflow_status` and prefer queueing a listed preset by name with `{ preset: "name", params: { KEY: "value" } }` when one fits.
 - `workflow_status` lists the workflow's condition presets under
   `metadata.conditionPresets`. Check it before you queue anything; an empty
   list means the workflow declares none. Queue a deterministic script with `{ type: "script", use: "name", params: { KEY: "value" } }` when a preset has `usedAs: any`; it can also be a parallel member. When it includes a `committed` preset, attach
