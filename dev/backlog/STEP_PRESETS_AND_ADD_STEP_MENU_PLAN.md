@@ -1,8 +1,9 @@
 # Step presets and the Add step menu
 
-**Status:** not started (planned 2026-12-06). Follows
+**Status:** in progress (planned 2026-12-06; see `## Progress`). Follows
 `dev/implemented/CONDITION_PRESETS_UX_PLAN.md` and builds on the shared catalog
-pieces that `dev/backlog/WORKTREE_PRESETS_UX_PLAN.md` extracts. Two connected
+pieces that `dev/implemented/WORKTREE_PRESETS_UX_PLAN.md` extracted
+(`components/shared/PresetCatalogEditor.tsx`, `PresetRowControls.tsx`). Two connected
 features:
 
 - **Step presets.** Saved steps of any type ("Fix tests", "Lint and commit",
@@ -58,10 +59,22 @@ features:
   `script` (neither has `minLength`). Only the loader rejects them
   (`PromptFileParser`, "Empty prompt text" and "Empty script command", around
   line 2417). `RunContinuationService` also refuses to save an edit that empties
-  a prompt ("A prompt step must keep a non-empty prompt"). An inline workflow
-  with no steps already loads, with a warning ("the inline workflow has no
-  steps yet, so this workflow cannot run until one is added", around line
-  2504). That is the model for decision 7.
+  a prompt ("A prompt step must keep a non-empty prompt",
+  `assertStepHasRequiredContent`). An inline workflow with no steps already
+  loads, with a warning (`WORKFLOW_VALIDATION_WARNING_CODES.EMPTY_INLINE_WORKFLOW`,
+  "the inline workflow has no steps yet, so this workflow cannot run until one
+  is added", `emptyInlineWorkflowWarnings`, around line 2560), **but only in a
+  working file** (a draft or run file under run storage:
+  `allowEmptyDefinitions`/`allowEmptyInlineWorkflows`). Authored loads,
+  `ctrlyoke validate` and launch refuse it; launch parses with
+  `refuseEmptyInlineWorkflows: true` (`WorkflowInstance`). That is the model
+  for decision 7.
+- **Dashboard edits only touch working files.** `INSERT_WORKFLOW_STEP` goes
+  through `WorkflowOrchestrator.insertWorkflowStepAfterIndex`, which dispatches
+  to the lineage draft, a run file (`WorkingFileManager.insertStepAtRun`) or an
+  inline projection queue. The inline branch hard-codes the undo label
+  "Clipboard paste", and both non-draft branches pass the step through
+  `sanitizeClipboardWorkflowStep`.
 - **Step types:** `StepTypePicker` lists prompt, script and workflow
   (`STEP_TYPES`) through a `DropdownPortal` + `CustomSelect` sharing
   `footerOpenPicker`. Switching type goes through `resetStepKindFields(kind)` in
@@ -89,8 +102,8 @@ features:
 - **Shared preset pieces:** the conditions work built `PresetRowControls`,
   `ConditionSourceSelect`, `PresetReferenceSummary`, the per-scope settings
   writes (`conditionPresetsByScope`) and "Save to library" with a User/Workspace
-  choice. The worktree plan (stage 3) extracts `PresetCatalogEditor` and
-  generalizes the row, usage and settings-default helpers.
+  choice. The worktree plan (now implemented) extracted `PresetCatalogEditor`
+  and generalized the row, usage and settings-default helpers.
 - **Schema versions:** `main` is at workflow v2 and settings v3, and neither has
   been released (v0.10.0 shipped workflow v1 and settings v2). Per "Changing the
   schemas" in `CONTRIBUTING.md`, changes here are made in place in v2/v3. They
@@ -293,11 +306,17 @@ features:
 
    **An empty step is an unfinished step: it loads, shows a warning, and never
    runs.** This follows the empty inline workflow:
-   - **Loader:** `PromptFileParser` turns "Empty prompt text" and "Empty
-     script command" from rejections into warnings ("Step 3 is empty, so this
-     workflow can't run until it is written or disabled"). A script step
-     reference with an empty `use` stays an error, because that is a broken
-     reference, not an unfinished step.
+   - **Loader:** in a working file (draft or run file), `PromptFileParser`
+     turns "Empty prompt text" and "Empty script command" from rejections into
+     warnings with a new `WORKFLOW_VALIDATION_WARNING_CODES` entry ("Step 3 is
+     empty, so this workflow can't run until it is written or disabled"),
+     exactly where and how an empty inline workflow is already allowed. An
+     authored file, `ctrlyoke validate` and a parse with
+     `refuseEmptyInlineWorkflows` keep rejecting an enabled empty step, as
+     they reject an empty inline workflow. The same applies to an empty
+     `finalStep` prompt. A script step reference with an empty `use` stays an
+     error everywhere, because that is a broken reference, not an unfinished
+     step.
    - **Panel and editor:** the row reads _Empty prompt_ / _Empty script_ in
      the description color, with the shared warning border from
      `utils/dropdownValidation.ts`. The editor shows placeholder text ("Write
@@ -492,9 +511,8 @@ There are no `defaults.stepPresets`. Nothing is seeded (decision 4).
 ## Stages
 
 **Dependency:** stages 3 and 5 use `PresetCatalogEditor` and the generalized
-row and settings helpers from the worktree plan's stage 3. If this plan gets
-there first, do that extraction here instead, as the worktree plan describes
-it.
+row and settings helpers. The worktree plan has landed them
+(`components/shared/`), so no extraction is needed here.
 
 ### Stage 0: Add step menu, counter row, empty state (no presets)
 
@@ -505,7 +523,7 @@ Ships on its own and fixes the discoverability problem.
    run-time internal error, and the relaxed `RunContinuationService` check.
    Do this first: the menu depends on it.
 2. `buildAddStepMenuItems` with the three **New … step** rows and
-   **Manage presets…** (hidden until stage 4). Wire it into the header button,
+   **Manage presets…** (hidden until stage 5). Wire it into the header button,
    the blank-area menu and **Insert step after ›** in the step menu. Each row
    inserts its empty step through `INSERT_WORKFLOW_STEP`, then selects and
    focuses it.
@@ -595,3 +613,48 @@ Ships on its own and fixes the discoverability problem.
   presets from one workflow's orchestrator. Wait for a real need.
 - **A keyboard shortcut for the Add step menu.**
 - **Params for workflow presets** (for example, passing `vars` to the child).
+
+## Progress
+
+### Done
+
+- 2026-12-06, pass 1: verified "Today's state" against the code and corrected
+  it (empty inline workflows load only in working files; the worktree plan's
+  shared catalog pieces have landed; dashboard inserts go through
+  `insertWorkflowStepAfterIndex`). No implementation yet.
+
+### Next
+
+- **Round 1 (queued, stage 0):**
+  1. Empty steps in the engine (decision 7, stage 0 item 1).
+  2. Empty-step display: row label, warning border, editor placeholders
+     (stage 0 item 3).
+  3. `buildAddStepMenuItems` with the three New … step rows, wired into the
+     header button, the blank-area menu and **Insert step after ›**; insert,
+     select and focus (stage 0 item 2).
+  4. Status sub-row (decision 11) and the new empty state (decision 13)
+     (stage 0 items 4–5), plus the stage 0 docs and CHANGELOG pass.
+- **Round 2 (stage 1):** schema edits and `schema:update`; built-ins and
+  `_templateMeta.stepPresets`; `StepPresetMaterializer`; settings plumbing
+  and sensitivity.
+- **Round 3 (stage 2):** preset submenus, params form, insertion with the
+  conditions patch in one undoable mutation.
+- **Round 4 (stage 3 + stage 4):** Save as preset dialog; MCP `preset` item and
+  `metadata.stepPresets`.
+- **Round 5 (stage 5):** settings page, `PRESET` editor target, properties
+  panel section, parity guard, docs.
+
+### Decisions
+
+- **Empty steps follow the empty-inline-workflow rule exactly** (pass 1): a
+  warning in a working file, still an error in an authored file, in
+  `ctrlyoke validate`, and when parsed for launch. The spec's "or writing one
+  in the file" therefore applies to draft/run files, which is where every
+  dashboard edit lands. This keeps one rule for both kinds of unfinished step
+  and gets the run-start refusal from the existing `refuseEmptyInlineWorkflows`
+  launch parse. Open question for Nathan: should a workflow file on disk with
+  an empty step also load with a warning? Saying yes later is a widening and
+  needs no migration.
+- **"Manage presets…"** stays hidden until stage 5 (the page doesn't exist
+  before then); the spec's stage 0 text said "stage 4", which was a typo for
+  the settings page stage.
