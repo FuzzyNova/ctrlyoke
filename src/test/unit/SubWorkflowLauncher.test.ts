@@ -9,10 +9,7 @@ import {
 } from "../helpers/childRunTree";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
-import {
-  recordedRanWith,
-  SubWorkflowLauncher,
-} from "../../core/orchestration/SubWorkflowLauncher";
+import { SubWorkflowLauncher } from "../../core/orchestration/SubWorkflowLauncher";
 import { TypedEmitter } from "../../utils/TypedEmitter";
 import type {
   ChildDefinitionSeed,
@@ -24,6 +21,7 @@ import type {
 } from "../../types/SubWorkflowTypes";
 import {
   readSubWorkflowRanWith,
+  recordedRanWith,
   SUB_WORKFLOW_SOURCE_KINDS,
 } from "../../types/SubWorkflowTypes";
 import type {

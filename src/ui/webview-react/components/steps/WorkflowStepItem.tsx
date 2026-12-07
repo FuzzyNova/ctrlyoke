@@ -106,12 +106,6 @@ interface WorkflowStepProps {
   modelLabel?: string;
   /** True when model is inherited (not set at prompt level) */
   modelIsDefault?: boolean;
-  /**
-   * True when the harness/model are what the step is expected to run with,
-   * not what it used: a lane whose child run exists, whose actual values are
-   * recorded only in that run.
-   */
-  harnessModelIsExpected?: boolean;
   /** Prompt-level property overrides to display as compact chips */
   overrides?: StepOverrideChip[];
   /** Whether this prompt can be used to set the start position */
@@ -207,7 +201,6 @@ const WorkflowStepItemInner: React.FC<WorkflowStepProps> = ({
   harnessIsDefault,
   modelLabel,
   modelIsDefault,
-  harnessModelIsExpected,
   overrides,
   canSetStartPosition,
   onSetStartPosition,
@@ -480,7 +473,6 @@ const WorkflowStepItemInner: React.FC<WorkflowStepProps> = ({
                 harnessIsDefault={harnessIsDefault}
                 modelLabel={modelLabel}
                 modelIsDefault={modelIsDefault}
-                harnessModelIsExpected={harnessModelIsExpected}
                 isSelected={isSelected}
               />
             </div>

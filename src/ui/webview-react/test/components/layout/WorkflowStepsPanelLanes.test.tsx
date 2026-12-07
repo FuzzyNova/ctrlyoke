@@ -11,6 +11,7 @@ import {
   HARNESS_CHART_COLORS,
   HARNESS_IDS,
   EXECUTION_PHASES,
+  EXECUTION_STATES,
   OUTPUT_ACTIVITY_KINDS,
   OUTPUT_HISTORY_KINDS,
   PROMPT_TERMINAL_STATUS,
@@ -25,6 +26,7 @@ import {
 import { FINAL_STEP_PHASES } from "@/types/messages";
 import type { OrderedSubWorkflowHistoryEntry } from "@root/types/OutputHistoryTypes";
 import type { SubWorkflowRanWith } from "@root/types/SubWorkflowTypes";
+import type { ChildRunRowData } from "@root/types/WebviewMessageTypes";
 import { mapOrderedHistoryEntriesToMessages } from "@utils/outputProjection";
 import { buildOutputRows } from "@utils/outputRows";
 import { useSubWorkflowRanWithIndex } from "@hooks/useSubWorkflowRanWithIndex";
@@ -153,10 +155,33 @@ function settlement(
   };
 }
 
+/** A lane's child-run row, as the host pushes it while the child runs. */
+function childRow(
+  index: number,
+  run: string,
+  ranWith?: SubWorkflowRanWith
+): ChildRunRowData {
+  return {
+    attemptsTruncated: false,
+    child: {
+      segment: `lane-${index}`,
+      attempt: Number(run.replace("run-", "")),
+    },
+    stepId: `lane-${index}`,
+    name: "Lane",
+    executionState: EXECUTION_STATES.RUNNING,
+    stepsRun: 0,
+    stepCount: 1,
+    descendantCount: 0,
+    ...(ranWith ? { ranWith } : {}),
+  };
+}
+
 function outputRowColor(
   steps: WorkflowStep[],
   index: number,
-  entries: OrderedSubWorkflowHistoryEntry[] = []
+  entries: OrderedSubWorkflowHistoryEntry[] = [],
+  childRunRows: ChildRunRowData[] = []
 ) {
   const allMessages = mapOrderedHistoryEntriesToMessages(entries, [
     {
@@ -171,6 +196,7 @@ function outputRowColor(
   ]);
   const result = buildOutputRows({
     allMessages,
+    childRunRows,
     steps,
     finalStep: null,
     effectiveHarness: useSettingsStore.getState().getEffectiveHarness(),
@@ -315,26 +341,53 @@ describe("WorkflowStepsPanel lane rows", () => {
     expect(script.queryByText("workflow-model")).toBeNull();
   });
 
-  it("marks a started lane's harness and model as expected", () => {
-    loadSteps([lane("Started", {}, childRuntime(0, "run-1")), lane("Pending")]);
+  it("shows what a running lane's child records it runs with, unmarked", () => {
+    loadSteps([
+      {
+        ...lane("Running", {}, childRuntime(0, "run-1")),
+        status: STEP_STATUS.RUNNING,
+      } as WorkflowStep,
+      lane("Pending"),
+    ]);
     setSettings(WORKFLOW_HARNESS, "workflow-model");
+    useUiStore.setState({
+      childRunRows: [
+        childRow(0, "run-1", { harness: LANE_HARNESS, model: "live-model" }),
+      ],
+    });
 
     render(<WorkflowStepsPanel />);
 
-    const started = within(row(0));
+    const running = within(row(0));
     expect(
-      started.getByText(`(${SUB_WORKFLOW_DASHBOARD_LABELS.expected})`)
+      running.getByText(getHarnessDisplayName(LANE_HARNESS))
     ).toBeVisible();
-    expect(
-      started.getByTitle(SUB_WORKFLOW_DASHBOARD_LABELS.expectedHarnessTitle)
-    ).toBeVisible();
-    expect(started.queryByText("(default)")).toBeNull();
+    expect(running.getByText("live-model")).toBeVisible();
+    expect(running.queryByText("workflow-model")).toBeNull();
+    expect(running.queryByText("(default)")).toBeNull();
+    expect(railColor(0)).toBe(asStyleColor(HARNESS_CHART_COLORS[LANE_HARNESS]));
 
     const pending = within(row(1));
-    expect(
-      pending.queryByText(`(${SUB_WORKFLOW_DASHBOARD_LABELS.expected})`)
-    ).toBeNull();
+    expect(pending.getByText("workflow-model")).toBeVisible();
     expect(pending.getAllByText("(default)").length).toBeGreaterThan(0);
+  });
+
+  it("shows a lane's own values until its child's prompt step starts", () => {
+    // The child exists, but its row records nothing it ran with yet.
+    loadSteps([
+      {
+        ...lane("Launching", {}, childRuntime(0, "run-1")),
+        status: STEP_STATUS.RUNNING,
+      } as WorkflowStep,
+    ]);
+    setSettings(WORKFLOW_HARNESS, "workflow-model");
+    useUiStore.setState({ childRunRows: [childRow(0, "run-1")] });
+
+    render(<WorkflowStepsPanel />);
+
+    const launching = within(row(0));
+    expect(launching.getByText("workflow-model")).toBeVisible();
+    expect(launching.getAllByText("(default)").length).toBeGreaterThan(0);
   });
 
   it("shows what a settled lane's child recorded it ran with, unmarked", () => {
@@ -357,18 +410,14 @@ describe("WorkflowStepsPanel lane rows", () => {
     ).toBeVisible();
     expect(settled.getByText("ran-model")).toBeVisible();
     expect(settled.queryByText("workflow-model")).toBeNull();
-    expect(
-      settled.queryByText(`(${SUB_WORKFLOW_DASHBOARD_LABELS.expected})`)
-    ).toBeNull();
     expect(settled.queryByText("(default)")).toBeNull();
 
-    // A child still running has no settlement: still marked expected.
-    expect(
-      within(row(1)).getByText(`(${SUB_WORKFLOW_DASHBOARD_LABELS.expected})`)
-    ).toBeVisible();
+    // A child still running has no settlement (and here no row): its own
+    // values.
+    expect(within(row(1)).getByText("workflow-model")).toBeVisible();
   });
 
-  it("keeps the expected marker for a settlement that recorded nothing", () => {
+  it("shows a lane's own values for a settlement that recorded nothing", () => {
     // A settlement written before ranWith existed, or by a child whose
     // prompt step never started.
     loadSteps([settledLane("Old", "run-1")]);
@@ -377,9 +426,7 @@ describe("WorkflowStepsPanel lane rows", () => {
 
     render(<WorkflowStepsPanel />);
 
-    expect(
-      within(row(0)).getByText(`(${SUB_WORKFLOW_DASHBOARD_LABELS.expected})`)
-    ).toBeVisible();
+    expect(within(row(0)).getByText("workflow-model")).toBeVisible();
   });
 
   it("ignores a settlement recorded for an earlier child run", () => {
@@ -395,12 +442,10 @@ describe("WorkflowStepsPanel lane rows", () => {
 
     const rerun = within(row(0));
     expect(rerun.queryByText("ran-model")).toBeNull();
-    expect(
-      rerun.getByText(`(${SUB_WORKFLOW_DASHBOARD_LABELS.expected})`)
-    ).toBeVisible();
+    expect(rerun.getByText("workflow-model")).toBeVisible();
   });
 
-  it("marks a lane continued in place as expected again while it runs", () => {
+  it("ignores an earlier settlement while a lane continued in place runs", () => {
     // D6: continuing the child keeps its recorded child, so the earlier
     // settlement is still in the output while the continuation runs.
     loadSteps([
@@ -421,12 +466,35 @@ describe("WorkflowStepsPanel lane rows", () => {
     const continued = within(row(0));
     expect(continued.queryByText("ran-model")).toBeNull();
     expect(continued.getByText("workflow-model")).toBeVisible();
-    expect(
-      continued.getByText(`(${SUB_WORKFLOW_DASHBOARD_LABELS.expected})`)
-    ).toBeVisible();
     expect(railColor(0)).toBe(
       asStyleColor(HARNESS_CHART_COLORS[WORKFLOW_HARNESS])
     );
+  });
+
+  it("colours a running lane by its child row's harness in the steps list, chip rail and output", () => {
+    const steps = [
+      {
+        ...lane("Running", {}, childRuntime(0, "run-1")),
+        status: STEP_STATUS.RUNNING,
+      } as WorkflowStep,
+    ];
+    loadSteps(steps);
+    setSettings(WORKFLOW_HARNESS);
+    const rows = [childRow(0, "run-1", { harness: LANE_HARNESS })];
+    useUiStore.setState({ childRunRows: rows });
+    const loaded = useWorkflowStore.getState().steps;
+
+    const panel = render(<WorkflowStepsPanel />);
+    const rail = railColor(0);
+    panel.unmount();
+    const chips = render(<StepChipRail onExpand={vi.fn()} />);
+    const chip = chipColor(0);
+    chips.unmount();
+    const output = asStyleColor(outputRowColor(loaded, 0, [], rows) ?? "");
+
+    expect(rail).toBe(asStyleColor(HARNESS_CHART_COLORS[LANE_HARNESS]));
+    expect(chip).toBe(rail);
+    expect(output).toBe(rail);
   });
 
   it("colours a settled lane by its recorded harness in the steps list, chip rail and output", () => {
@@ -596,9 +664,50 @@ describe("useSubWorkflowRanWithIndex", () => {
     );
     expect(renders).toBe(2);
     expect(seen[1]).not.toBe(seen[0]);
-    expect([...seen[1]]).toEqual([
+    expect([...seen[1].settled]).toEqual([
       ["lane-0#1", { harness: LANE_HARNESS }],
       ["lane-1#2", { harness: WORKFLOW_HARNESS, model: "m" }],
+    ]);
+  });
+
+  it("re-renders its subscriber only when a child row's ran-with data changes", () => {
+    let renders = 0;
+    const seen: SubWorkflowRanWithIndex[] = [];
+    function Probe() {
+      renders++;
+      seen.push(useSubWorkflowRanWithIndex());
+      return null;
+    }
+    useUiStore.setState({
+      childRunRows: [childRow(0, "run-1", { harness: LANE_HARNESS })],
+    });
+    render(<Probe />);
+    expect(renders).toBe(1);
+
+    // A row refresh that only moves its other fields (token totals, steps
+    // run) replaces the array but not the index.
+    act(() =>
+      useUiStore.setState({
+        childRunRows: [
+          {
+            ...childRow(0, "run-1", { harness: LANE_HARNESS }),
+            stepsRun: 1,
+          },
+        ],
+      })
+    );
+    expect(renders).toBe(1);
+
+    act(() =>
+      useUiStore.setState({
+        childRunRows: [
+          childRow(0, "run-1", { harness: LANE_HARNESS, model: "m" }),
+        ],
+      })
+    );
+    expect(renders).toBe(2);
+    expect([...seen[1].live]).toEqual([
+      ["lane-0#1", { harness: LANE_HARNESS, model: "m" }],
     ]);
   });
 });

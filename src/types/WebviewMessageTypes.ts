@@ -2428,6 +2428,12 @@ export interface ChildRunRowData {
   summaryLine?: string;
   failureMessage?: string;
   worktree?: SubWorkflowOutput["worktree"];
+  /**
+   * The harness and model the child's latest started prompt step records,
+   * read from its run file while it runs (a settled child's settlement
+   * otherwise). Lets the parent's lane row show them before it settles.
+   */
+  ranWith?: import("./SubWorkflowTypes").SubWorkflowRanWith;
   changeCount?: { total: number; undone: number };
   descendantCount: number;
 }

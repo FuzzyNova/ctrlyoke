@@ -12,7 +12,9 @@ import {
   fileSourceMarker,
   describeInlineWorktree,
 } from "@utils/subWorkflowDisplay";
+import type { ChildRunRowData } from "@root/types/WebviewMessageTypes";
 import {
+  EXECUTION_STATES,
   HARNESS_IDS,
   RESOLVED_WORKFLOW_SOURCE_STATES,
   PROMPT_TERMINAL_STATUS,
@@ -111,6 +113,23 @@ function settled(
   return {
     child: { segment: "lane-step", attempt: attemptOf(run) },
     outcome: { status: PROMPT_TERMINAL_STATUS.COMPLETED },
+    ...(ranWith ? { ranWith } : {}),
+  };
+}
+
+function liveRow(
+  run: string,
+  ranWith?: ChildRunRowData["ranWith"]
+): ChildRunRowData {
+  return {
+    attemptsTruncated: false,
+    child: { segment: "lane-step", attempt: attemptOf(run) },
+    stepId: "lane-step",
+    name: "Lane",
+    executionState: EXECUTION_STATES.RUNNING,
+    stepsRun: 1,
+    stepCount: 1,
+    descendantCount: 0,
     ...(ranWith ? { ranWith } : {}),
   };
 }
@@ -264,9 +283,23 @@ describe("subWorkflowDisplay", () => {
       // A later settlement that recorded nothing replaces the earlier one.
       settled("run-2"),
     ]);
-    expect([...index]).toEqual([
+    expect([...index.settled]).toEqual([
       ["lane-step#1", { harness: HARNESS_IDS.CODEX_CLI, model: "m" }],
     ]);
+  });
+
+  it("indexes what each child's row records now, skipping rows with nothing", () => {
+    const index = indexSubWorkflowRanWith(
+      [],
+      [
+        liveRow("run-1", { harness: HARNESS_IDS.CODEX_CLI, model: "m" }),
+        liveRow("run-2"),
+      ]
+    );
+    expect([...index.live]).toEqual([
+      ["lane-step#1", { harness: HARNESS_IDS.CODEX_CLI, model: "m" }],
+    ]);
+    expect(index.settled.size).toBe(0);
   });
 
   it("skips a settlement from a step that failed before a child run existed", () => {
@@ -280,7 +313,7 @@ describe("subWorkflowDisplay", () => {
       },
       settled("run-1", { harness: HARNESS_IDS.CLAUDE_CLI }),
     ]);
-    expect([...index]).toEqual([
+    expect([...index.settled]).toEqual([
       ["lane-step#1", { harness: HARNESS_IDS.CLAUDE_CLI }],
     ]);
   });
@@ -358,5 +391,44 @@ describe("subWorkflowDisplay", () => {
         STEP_STATUS.RUNNING
       )
     ).toBe(HARNESS_IDS.CODEX_CLI);
+  });
+
+  it("applies what a running child's row records, ahead of an earlier settlement", () => {
+    const running = {
+      ...lane,
+      status: STEP_STATUS.RUNNING,
+      _runtime: { stepId: "lane-step", childRun: { attempt: 1 } },
+    } as WorkflowStep;
+    const live = indexSubWorkflowRanWith(
+      [],
+      [liveRow("run-1", { harness: HARNESS_IDS.CLAUDE_CLI, model: "sonnet" })]
+    );
+    expect(getRecordedLaneRanWith(running, live)).toEqual({
+      harness: HARNESS_IDS.CLAUDE_CLI,
+      model: "sonnet",
+    });
+    expect(
+      resolveEffectiveStepHarness(running, HARNESS_IDS.COPILOT_CLI, live)
+    ).toBe(HARNESS_IDS.CLAUDE_CLI);
+
+    // A continuation in place: the row reads the child's run file now, so it
+    // wins over the settlement its earlier execution left.
+    const continued = indexSubWorkflowRanWith(
+      [settled("run-1", { harness: HARNESS_IDS.COPILOT_CLI })],
+      [liveRow("run-1", { harness: HARNESS_IDS.CLAUDE_CLI })]
+    );
+    expect(
+      getRecordedLaneRanWith(running, continued, STEP_STATUS.COMPLETED)
+    ).toEqual({ harness: HARNESS_IDS.CLAUDE_CLI });
+    // Another attempt's row says nothing about this one.
+    expect(
+      getRecordedLaneRanWith(
+        running,
+        indexSubWorkflowRanWith(
+          [],
+          [liveRow("run-2", { harness: HARNESS_IDS.CLAUDE_CLI })]
+        )
+      )
+    ).toBeUndefined();
   });
 });
