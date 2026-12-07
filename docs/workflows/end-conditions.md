@@ -208,6 +208,10 @@ with a key set by the preset's own `env`.
 See [MCP tools](/reference/mcp-tools#append-step) for the `append_step` and
 `edit_step` fields.
 
+Condition presets default to available for MCP agents. Set `mcp: false` to
+hide a preset from agents; authored references still resolve normally. Library
+copies retain this setting.
+
 ## Step presets {#step-presets}
 
 A step preset is a reusable whole step. When you add or queue one, ctrlyoke
@@ -237,11 +241,9 @@ editor; **Save** writes the edited step back to its preset, preserving its
 description, params and agent setting.
 
 Set `mcp: false` on a preset to hide it from agents using MCP. MCP queueing
-looks up the target workflow's map, then the workspace library (only when the
-workspace is trusted), then the user library. Built-ins are not directly
-available to agents; copy one into the workflow or a library first. An
-agent's `append_step` call can name a preset and supply its params, but the
-preset provides the whole step. Carried condition presets are added along with
+uses only the target workflow's `stepPresets`. Define or copy a preset into
+the workflow before an agent can queue it. An agent's `append_step` call can
+name a preset and supply its params, but the preset provides the whole step. Carried condition presets are added along with
 the queued step.
 
 ```yaml

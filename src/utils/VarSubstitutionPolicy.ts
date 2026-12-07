@@ -505,6 +505,14 @@ export const VAR_SUBSTITUTION_EXCLUDED_FIELDS = [
     reason: "Preset definitions and parameter names are author-only contracts.",
   },
   {
+    path: "conditions.*.mcp",
+    reason: "Agent visibility is an author-only contract.",
+  },
+  {
+    path: "worktreePresets.*.mcp",
+    reason: "Agent visibility is an author-only contract.",
+  },
+  {
     path: "stepPresets",
     reason:
       "Preset definitions are copied when used and never substituted in place.",

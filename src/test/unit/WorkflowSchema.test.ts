@@ -18,6 +18,7 @@ import {
   HARNESS_IDS,
   PERMISSION_MODES,
   STATUS_LINE_HARNESS_IDS,
+  WORKTREE_MODES,
   PROMPT_TERMINAL_STATUS,
 } from "../../types/DashboardConstants";
 import { VARIABLE_NAME_PATTERN_SOURCE } from "../../utils/KeyValueKeyKinds";
@@ -46,6 +47,23 @@ suite("Workflow template schema", () => {
     const saved = buildAuthoredWorkflow(loaded);
     assert.deepStrictEqual(saved._templateMeta, source._templateMeta);
     assert.deepStrictEqual(saved.stepPresets, source.stepPresets);
+  });
+
+  test("preserves preset visibility through load and save", async () => {
+    const source = {
+      conditions: {
+        gate: { usedAs: "endCondition", script: "true", mcp: false },
+      },
+      worktreePresets: { lane: { mode: "managed", mcp: false } },
+      steps: [{ prompt: "hello", endCondition: { use: "gate" } }],
+    };
+    const loaded = await new PromptFileParser().validateAndNormalize(
+      source,
+      "/tmp/preset.ctrlyoke.json"
+    );
+    const saved = buildAuthoredWorkflow(loaded);
+    assert.deepStrictEqual(saved.conditions, source.conditions);
+    assert.deepStrictEqual(saved.worktreePresets, source.worktreePresets);
   });
 
   test("validates step presets at workflow roots, inline roots and in settings", () => {
@@ -1063,6 +1081,30 @@ suite("Workflow template schema", () => {
       ),
       /vars: Variable names must not differ only by case/
     );
+  });
+
+  test("accepts visibility flags on every preset kind", () => {
+    for (const usedAs of ["endCondition", "preCondition", "any"]) {
+      for (const mode of [WORKTREE_MODES.MANAGED, WORKTREE_MODES.NAMED]) {
+        assert.strictEqual(
+          validate({
+            steps: [{ prompt: "x" }],
+            conditions: {
+              gate: { usedAs, script: "true", onFail: "continue", mcp: false },
+            },
+            worktreePresets: {
+              lane: {
+                mode,
+                ...(mode === WORKTREE_MODES.NAMED ? { branch: "lane" } : {}),
+                mcp: false,
+              },
+            },
+          }),
+          true,
+          JSON.stringify(validate.errors)
+        );
+      }
+    }
   });
 
   test("enforces condition preset use restrictions", () => {

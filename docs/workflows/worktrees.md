@@ -194,6 +194,10 @@ pushes. Commit and push the branch yourself when it is ready for review.
 
 ## Worktree presets {#worktree-presets}
 
+Worktree presets default to available for MCP agents. Set `mcp: false` to
+hide a preset from agents; authored references still resolve normally. Library
+copies retain this setting.
+
 A workflow can declare named worktrees in `worktreePresets` and refer to them
 by name. A preset is the managed or the named object form, always with its
 `mode`; the `true` and bare-branch-string shorthands are not accepted. Names

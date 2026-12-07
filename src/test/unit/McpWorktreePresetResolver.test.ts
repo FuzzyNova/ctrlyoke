@@ -14,7 +14,12 @@ import {
   summarizeMcpWorktreePresets,
   wrapPromptStepAsLane,
 } from "../../utils/McpWorktreePresetResolver";
-import { materializeMcpConditionPreset } from "../../utils/McpConditionPresetResolver";
+import {
+  formatUngatedAppendedStepsWarning,
+  summarizeMcpConditionPresets,
+  materializeMcpConditionPreset,
+  materializeMcpScriptPreset,
+} from "../../utils/McpConditionPresetResolver";
 import {
   formatDeclaredPresetList,
   getDeclaredPreset,
@@ -82,6 +87,48 @@ suite("McpNamedPresets", () => {
 });
 
 suite("McpWorktreePresetResolver", () => {
+  test("hides presets from agents without changing authored resolution", () => {
+    const file = workflowWith({
+      hidden: { mode: "managed", mcp: false },
+      visible: { mode: "managed" },
+    });
+    file.conditions = {
+      committed: {
+        usedAs: "any",
+        script: "true",
+        onFail: "continue",
+        mcp: false,
+      },
+      visible: { usedAs: "endCondition", script: "true" },
+    };
+    assert.deepStrictEqual(
+      summarizeMcpWorktreePresets(file).map((p) => p.name),
+      ["visible"]
+    );
+    assert.throws(
+      () => materializeMcpWorktreePreset(file, { use: "hidden" }),
+      /Available presets: visible/
+    );
+    assert.deepStrictEqual(
+      summarizeMcpConditionPresets(file, 0).map((p) => p.name),
+      ["visible"]
+    );
+    assert.throws(
+      () =>
+        materializeMcpConditionPreset(file, "endCondition", {
+          use: "committed",
+        }),
+      /Available presets: visible/
+    );
+    assert.throws(
+      () => materializeMcpScriptPreset(file, { use: "committed" }),
+      /Available script presets: none/
+    );
+    assert.ok(
+      !formatUngatedAppendedStepsWarning(file, [], [1])?.includes('"use": "committed"')
+    );
+  });
+
   test("summarizes presets with merge and a first-line setup preview", () => {
     assert.deepStrictEqual(summarizeMcpWorktreePresets(workflowWith()), []);
     assert.deepStrictEqual(

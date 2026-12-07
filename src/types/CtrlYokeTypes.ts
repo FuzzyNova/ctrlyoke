@@ -347,7 +347,7 @@ export type WorktreeDefaultConfig = WorktreeConfig;
 /** A worktree selection written out as an object (never a shorthand or reference). */
 export type WorktreeObjectConfig = ManagedWorktreeConfig | NamedWorktreeConfig;
 /** One worktree preset: the managed or the named object form, never a shorthand. */
-export type WorktreePreset = WorktreeObjectConfig;
+export type WorktreePreset = WorktreeObjectConfig & { mcp?: boolean };
 /** Author-defined worktree presets MCP agents may attach to appended steps. */
 export type WorktreePresets = Record<string, WorktreePreset>;
 
@@ -2194,6 +2194,7 @@ export interface PreCondition extends ScriptProperties {
 
 /** Author-defined condition preset, including its MCP-only parameter declarations. */
 export interface ConditionPreset extends ScriptProperties {
+  mcp?: boolean;
   usedAs: ConditionPresetUsedAs;
   maxRetries?: number;
   retryPrompt?: string;

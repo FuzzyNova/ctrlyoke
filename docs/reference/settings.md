@@ -1808,9 +1808,16 @@ Settings format version. Absent means format 1. ctrlyoke stamps this field when 
 
 ### `conditionPresets` {#conditionpresets}
 
-- **Type:** map of `{ usedAs, script, env?, … }`
+- **Type:** map of `{ mcp?, usedAs, script, … }`
 
 Library of named condition presets. Built-in names are reserved. Each workspace preset requires approval before use. Checked defaults are copied into a run or draft; existing workflows are not changed.
+
+### `conditionPresets.*.mcp` {#conditionpresets-items-mcp}
+
+- **Type:** `boolean`
+- **Default:** `true`
+
+Whether agents may use this preset.
 
 ### `conditionPresets.*.usedAs` {#conditionpresets-items-usedas}
 
@@ -1974,6 +1981,13 @@ Optional Git ref resolved to a commit when the worktree is created.
 
 Optional setup command run after a new managed worktree is created. Setup is outside the step-scoped errorBehavior policy: it runs before any step is in flight, so a non-succeeded setup blocks the worktree and the next Run re-runs it; a succeeded outcome is skipped.
 
+#### `worktreePresets.*.mcp` {#worktreepresets-items-managed-mcp}
+
+- **Type:** `boolean`
+- **Default:** `true`
+
+Whether agents may use this preset.
+
 **When `mode` is `"named"`:**
 
 #### `worktreePresets.*.branch` {#worktreepresets-items-named-branch}
@@ -2003,6 +2017,13 @@ Optional Git ref resolved to a commit when the worktree is created.
 - **Type:** `string`
 
 Optional setup command run in the named worktree at the start of every run, such as `npm ci` to pick up dependency changes since the last run. Resuming or continuing a run whose setup already succeeded does not run it again. Omit it for no setup. Setup is outside the step-scoped errorBehavior policy: it runs before any step is in flight, so a failed setup blocks the worktree and the next Run re-runs it.
+
+#### `worktreePresets.*.mcp` {#worktreepresets-items-named-mcp}
+
+- **Type:** `boolean`
+- **Default:** `true`
+
+Whether agents may use this preset.
 
 ### `modelPricing` {#modelpricing}
 
@@ -2077,9 +2098,16 @@ Whether agents may use this preset.
 
 ### `stepPresets.*.conditions` {#steppresets-items-conditions}
 
-- **Type:** map of `{ usedAs, script, env?, … }`
+- **Type:** map of `{ mcp?, usedAs, script, … }`
 
 Condition presets carried into the workflow when the step is copied.
+
+### `stepPresets.*.conditions.*.mcp` {#steppresets-items-conditions-items-mcp}
+
+- **Type:** `boolean`
+- **Default:** `true`
+
+Whether agents may use this preset.
 
 ### `stepPresets.*.conditions.*.usedAs` {#steppresets-items-conditions-items-usedas}
 

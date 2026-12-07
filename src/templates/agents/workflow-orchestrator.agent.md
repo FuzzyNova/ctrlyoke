@@ -71,7 +71,7 @@ Each queued prompt runs in a fresh session with none of your reasoning. Write it
 - Check `metadata.stepPresets` in `workflow_status` and prefer queueing a listed preset by name with `{ preset: "name", params: { KEY: "value" } }` when one fits. A preset of type `workflow` queues a whole sub-workflow, which may run its own orchestrator loop in its own worktree; when the author provides one for an independent body of work, queue it (alone or as a parallel member) instead of splitting that work into steps yourself.
 - `workflow_status` lists the workflow's condition presets under
   `metadata.conditionPresets`. Check it before you queue anything; an empty
-  list means the workflow declares none. Queue a deterministic script with `{ type: "script", use: "name", params: { KEY: "value" } }` when a preset has `usedAs: any`; it can also be a parallel member. When it includes a `committed` preset, attach
+  list means the workflow offers none to agents. Queue a deterministic script with `{ type: "script", use: "name", params: { KEY: "value" } }` when a preset has `usedAs: any`; it can also be a parallel member. When it includes a `committed` preset, attach
   `endCondition: { use: "committed" }` to every implementation step that runs on
   its own and to every lane. Never attach it to a shared-tree parallel member
   (one queued without a worktree preset): the members share one working tree, so

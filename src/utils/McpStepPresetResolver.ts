@@ -1,10 +1,7 @@
 /**
  * Step presets as `append_step` and `workflow_status` expose them to an agent.
  *
- * Lookup is `StepPresetMaterializer`'s, restricted to what an agent may queue
- * (`forMcp`: no built-ins, nothing with `mcp: false`): the target workflow's
- * own `stepPresets`, then the workspace library (trusted workspaces only, which
- * `ConfigurationUtils.getStepPresetLibrary` enforces), then the user library.
+ * Lookup uses only the workflow's presets that are available to agents.
  * The preset is copied into the queue as an ordinary step; an agent supplies
  * only its params, a display name and, for a prompt preset, a worktree preset.
  */
@@ -27,7 +24,6 @@ import {
   findStepPreset,
   listStepPresets,
   materializeStepPreset,
-  STEP_PRESET_SOURCES,
   type StepPresetCatalogs,
 } from "../types/StepPresetMaterializer";
 import { BUILT_IN_STEP_PRESETS } from "../types/BuiltInStepPresets";
@@ -39,21 +35,8 @@ import {
   type McpStepPresetSummary,
 } from "./McpToolDefinitions";
 
-/** The library an agent's lookup reads, one map per scope. */
-export interface McpStepPresetLibrary {
-  user?: Readonly<Record<string, StepPreset>>;
-  workspace?: Readonly<Record<string, StepPreset>>;
-}
-
-function catalogsFor(
-  workingFile: WorkingFile,
-  library: McpStepPresetLibrary
-): StepPresetCatalogs {
-  return {
-    workflow: workingFile.stepPresets,
-    workspace: library.workspace,
-    user: library.user,
-  };
+function catalogsFor(workingFile: WorkingFile): StepPresetCatalogs {
+  return { workflow: workingFile.stepPresets };
 }
 
 function formatParams(preset: StepPreset): string {
@@ -80,19 +63,15 @@ function formatUsablePresets(catalogs: StepPresetCatalogs): string {
  * shadowed names omitted. An empty list tells the caller there are none.
  */
 export function summarizeMcpStepPresets(
-  workingFile: WorkingFile,
-  library: McpStepPresetLibrary = ConfigurationUtils.getStepPresetLibrary()
+  workingFile: WorkingFile
 ): McpStepPresetSummary[] {
-  return listStepPresets(catalogsFor(workingFile, library), {
+  return listStepPresets(catalogsFor(workingFile), {
     forMcp: true,
-  }).map(({ name, source, preset }) => ({
+  }).map(({ name, preset }) => ({
     name,
     type: getStepType(preset.step),
     ...(preset.description ? { description: preset.description } : {}),
-    source:
-      source === STEP_PRESET_SOURCES.WORKFLOW
-        ? STEP_PRESET_SOURCES.WORKFLOW
-        : "library",
+    source: "workflow",
     params: Object.entries(preset.params ?? {}).map(([paramName, meta]) => ({
       name: paramName,
       ...(meta.description ? { description: meta.description } : {}),
@@ -155,17 +134,16 @@ export function materializeMcpStepPreset(
   workingFile: WorkingFile,
   item: McpAppendPresetStepInput,
   wrapAsLane?: (step: PromptStep) => WorkflowStep,
-  library: McpStepPresetLibrary = ConfigurationUtils.getStepPresetLibrary(),
   defaultMaxRetries: number = ConfigurationUtils.getDefaultMaxRetries()
 ): McpMaterializedStepPreset {
-  const catalogs = catalogsFor(workingFile, library);
+  const catalogs = catalogsFor(workingFile);
   const usable = () =>
     `Available step presets: ${formatUsablePresets(catalogs)}. ${MCP_WORKFLOW_STATUS_TOOL_NAME} lists them under metadata.stepPresets.`;
   const entry = findStepPreset(item.preset, catalogs, { forMcp: true });
   if (!entry) {
     const builtIn = getDeclaredPreset(BUILT_IN_STEP_PRESETS, item.preset);
     throw new Error(
-      `preset: unknown step preset '${item.preset}'. ${usable()}${builtIn ? " Built-in presets are available to agents only once copied into the library or the workflow's stepPresets." : ""}`
+      `preset: unknown step preset '${item.preset}'. ${usable()}${builtIn ? " Built-in presets are available to agents only once copied into the workflow's stepPresets." : ""}`
     );
   }
   const preset = entry.preset;

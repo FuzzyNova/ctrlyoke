@@ -2109,6 +2109,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     assert.deepStrictEqual(none.metadata.conditionPresets, []);
 
     workingFile.conditions = {
+      hidden: { usedAs: "endCondition", script: "true", mcp: false },
       committed: {
         usedAs: "endCondition",
         script: "git status --porcelain 2>&1\necho second line",
@@ -4827,11 +4828,19 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       await fs.readFile(run.runFilePath, "utf8")
     ) as WorkingFile;
     workingFile.conditions = {
+      hidden: { usedAs: "endCondition", script: "true", mcp: false },
       committed: { usedAs: "endCondition", script: "git status --porcelain" },
     };
     await writeJoinedRunFileFixture(run.runFilePath, workingFile);
     process.env.CTRLYOKE_WORKING_FILE = run.runFilePath;
 
+    await assert.rejects(
+      server.invokeTool(MCP_APPEND_STEP_TOOL_NAME, {
+        position: "end",
+        steps: [{ prompt: "hidden", endCondition: { use: "hidden" } }],
+      }),
+      /unknown condition preset 'hidden'.*Available presets: committed/
+    );
     await assert.rejects(
       server.invokeTool(MCP_APPEND_STEP_TOOL_NAME, {
         position: "end",

@@ -56,7 +56,7 @@ suite("StepPresetMaterializer", () => {
       assert.strictEqual(findStepPreset("constructor", {}), undefined);
     });
 
-    test("forMcp skips built-ins and mcp:false, without falling through", () => {
+    test("forMcp uses only visible workflow presets", () => {
       const mcp = {
         workflow: { hidden: promptPreset("w", { mcp: false }) },
         user: {
@@ -68,7 +68,7 @@ suite("StepPresetMaterializer", () => {
       };
       assert.deepStrictEqual(
         listStepPresets(mcp, { forMcp: true }).map((e) => e.name),
-        ["visible"]
+        []
       );
       assert.strictEqual(
         findStepPreset("hidden", mcp, { forMcp: true }),

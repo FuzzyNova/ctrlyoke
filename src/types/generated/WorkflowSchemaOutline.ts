@@ -283,7 +283,7 @@ export const WORKFLOW_SCHEMA_OUTLINE: Readonly<
       },
       "worktreePresets": {
         "valueKind": "object",
-        "description": "Named worktree presets, each the managed or the named object form (`worktree: { use: \"<name>\" }`). MCP agents may attach one to an appended step by name, queuing it as a lane: a single-step sub-workflow in that worktree. Authored `worktree` values can reference a preset the same way. Agents can choose a preset but can never supply or override its fields, including `setup`. A lane holds a copy taken when it is queued, so later edits do not change lanes already queued. Without this property, agents cannot queue steps in their own worktree. A managed preset gives every use a fresh branch. A named preset targets one persistent worktree that ctrlyoke never commits, merges or removes: lanes from it share that worktree, so they run one at a time (two members of one parallel group may not use it, and a lane fails at start while another run holds that worktree), each starts where the last one left off, with its commits and any uncommitted changes, and the branch is never merged. Use a managed preset for parallel lanes. Not substituted: Preset definitions are author-only contracts; a preset's base and setup are substituted by the lane once copied into its worktree."
+        "description": "Named worktree presets, each the managed or the named object form (`worktree: { use: \"<name>\" }`). MCP agents may attach one to an appended step by name, queuing it as a lane: a single-step sub-workflow in that worktree. Authored `worktree` values can reference a preset the same way. Agents can choose a preset but can never supply or override its fields, including `setup`. A lane holds a copy taken when it is queued, so later edits do not change lanes already queued. Agents can use only presets defined here and not marked `mcp: false`. A managed preset gives every use a fresh branch. A named preset targets one persistent worktree that ctrlyoke never commits, merges or removes: lanes from it share that worktree, so they run one at a time (two members of one parallel group may not use it, and a lane fails at start while another run holds that worktree), each starts where the last one left off, with its commits and any uncommitted changes, and the branch is never merged. Use a managed preset for parallel lanes. Not substituted: Preset definitions are author-only contracts; a preset's base and setup are substituted by the lane once copied into its worktree."
       },
       "trustedExternalRoots": {
         "valueKind": "oneOf",
@@ -295,7 +295,7 @@ export const WORKFLOW_SCHEMA_OUTLINE: Readonly<
       },
       "stepPresets": {
         "valueKind": "object",
-        "description": "Named step presets copied into the queue when used, never substituted in place."
+        "description": "Named step presets copied into the queue when used, never substituted in place. Agents can use only presets defined here and not marked `mcp: false`."
       },
       "script": {
         "valueKind": "string",
@@ -1011,11 +1011,11 @@ export const WORKFLOW_SCHEMA_OUTLINE: Readonly<
       },
       "worktreePresets": {
         "valueKind": "object",
-        "description": "Named worktree presets, each the managed or the named object form (`worktree: { use: \"<name>\" }`). MCP agents may attach one to an appended step by name, queuing it as a lane: a single-step sub-workflow in that worktree. Authored `worktree` values can reference a preset the same way. Agents can choose a preset but can never supply or override its fields, including `setup`. A lane holds a copy taken when it is queued, so later edits do not change lanes already queued. Without this property, agents cannot queue steps in their own worktree. A managed preset gives every use a fresh branch. A named preset targets one persistent worktree that ctrlyoke never commits, merges or removes: lanes from it share that worktree, so they run one at a time (two members of one parallel group may not use it, and a lane fails at start while another run holds that worktree), each starts where the last one left off, with its commits and any uncommitted changes, and the branch is never merged. Use a managed preset for parallel lanes. Not substituted: Preset definitions are author-only contracts; a preset's base and setup are substituted by the lane once copied into its worktree."
+        "description": "Named worktree presets, each the managed or the named object form (`worktree: { use: \"<name>\" }`). MCP agents may attach one to an appended step by name, queuing it as a lane: a single-step sub-workflow in that worktree. Authored `worktree` values can reference a preset the same way. Agents can choose a preset but can never supply or override its fields, including `setup`. A lane holds a copy taken when it is queued, so later edits do not change lanes already queued. Agents can use only presets defined here and not marked `mcp: false`. A managed preset gives every use a fresh branch. A named preset targets one persistent worktree that ctrlyoke never commits, merges or removes: lanes from it share that worktree, so they run one at a time (two members of one parallel group may not use it, and a lane fails at start while another run holds that worktree), each starts where the last one left off, with its commits and any uncommitted changes, and the branch is never merged. Use a managed preset for parallel lanes. Not substituted: Preset definitions are author-only contracts; a preset's base and setup are substituted by the lane once copied into its worktree."
       },
       "stepPresets": {
         "valueKind": "object",
-        "description": "Named step presets copied into the queue when used, never substituted in place."
+        "description": "Named step presets copied into the queue when used, never substituted in place. Agents can use only presets defined here and not marked `mcp: false`."
       },
       "type": {
         "valueKind": "string",

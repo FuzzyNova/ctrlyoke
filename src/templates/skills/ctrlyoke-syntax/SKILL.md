@@ -78,4 +78,4 @@ Writing about the syntax without triggering it:
 
 An orchestrator can queue a script step with `append_step` using `{ type: "script", use: "name", params: { KEY: "value" } }` for a workflow condition preset with `usedAs: any`. It can also be a parallel member.
 
-An orchestrator can also queue a saved step listed in `metadata.stepPresets` with `append_step` using `{ preset: "name", params: { KEY: "value" } }`.
+An orchestrator can also queue a workflow-defined saved step listed in `metadata.stepPresets` with `append_step` using `{ preset: "name", params: { KEY: "value" } }`.

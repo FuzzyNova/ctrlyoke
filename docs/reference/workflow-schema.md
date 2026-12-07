@@ -138,7 +138,7 @@ Before each prompt step starts, pause at its boundary if its harness has a fresh
 - **Type:** map of (`{ mode: "managed", merge?, keep?, … }` or `{ mode: "named", branch, directory?, … }`)
 - **Settings default:** [`defaults.worktreePresets`](/reference/settings#defaults-worktreepresets)
 
-Named worktree presets, each the managed or the named object form (`worktree: { use: "<name>" }`). MCP agents may attach one to an appended step by name, queuing it as a lane: a single-step sub-workflow in that worktree. Authored `worktree` values can reference a preset the same way. Agents can choose a preset but can never supply or override its fields, including `setup`. A lane holds a copy taken when it is queued, so later edits do not change lanes already queued. Without this property, agents cannot queue steps in their own worktree. A managed preset gives every use a fresh branch. A named preset targets one persistent worktree that ctrlyoke never commits, merges or removes: lanes from it share that worktree, so they run one at a time (two members of one parallel group may not use it, and a lane fails at start while another run holds that worktree), each starts where the last one left off, with its commits and any uncommitted changes, and the branch is never merged. Use a managed preset for parallel lanes. Not substituted: Preset definitions are author-only contracts; a preset's base and setup are substituted by the lane once copied into its worktree.
+Named worktree presets, each the managed or the named object form (`worktree: { use: "<name>" }`). MCP agents may attach one to an appended step by name, queuing it as a lane: a single-step sub-workflow in that worktree. Authored `worktree` values can reference a preset the same way. Agents can choose a preset but can never supply or override its fields, including `setup`. A lane holds a copy taken when it is queued, so later edits do not change lanes already queued. Agents can use only presets defined here and not marked `mcp: false`. A managed preset gives every use a fresh branch. A named preset targets one persistent worktree that ctrlyoke never commits, merges or removes: lanes from it share that worktree, so they run one at a time (two members of one parallel group may not use it, and a lane fails at start while another run holds that worktree), each starts where the last one left off, with its commits and any uncommitted changes, and the branch is never merged. Use a managed preset for parallel lanes. Not substituted: Preset definitions are author-only contracts; a preset's base and setup are substituted by the lane once copied into its worktree.
 
 **When `mode` is `"managed"`:**
 
@@ -166,6 +166,13 @@ Optional Git ref resolved to a commit when the worktree is created.
 - **Type:** `string`
 
 Optional setup command run after a new managed worktree is created. Setup is outside the step-scoped errorBehavior policy: it runs before any step is in flight, so a non-succeeded setup blocks the worktree and the next Run re-runs it; a succeeded outcome is skipped.
+
+#### `worktreePresets.*.mcp` {#workflow-file-worktreepresets-items-managed-mcp}
+
+- **Type:** `boolean`
+- **Default:** `true`
+
+Whether agents may use this preset.
 
 **When `mode` is `"named"`:**
 
@@ -197,6 +204,13 @@ Optional Git ref resolved to a commit when the worktree is created.
 
 Optional setup command run in the named worktree at the start of every run, such as `npm ci` to pick up dependency changes since the last run. Resuming or continuing a run whose setup already succeeded does not run it again. Omit it for no setup. Setup is outside the step-scoped errorBehavior policy: it runs before any step is in flight, so a failed setup blocks the worktree and the next Run re-runs it.
 
+#### `worktreePresets.*.mcp` {#workflow-file-worktreepresets-items-named-mcp}
+
+- **Type:** `boolean`
+- **Default:** `true`
+
+Whether agents may use this preset.
+
 ### `trustedExternalRoots` {#workflow-file-trustedexternalroots}
 
 - **Type:** `string[]` or `null`
@@ -212,7 +226,7 @@ Accepted forms:
 
 - **Type:** map of [Step presets](#step-presets)
 
-Named step presets copied into the queue when used, never substituted in place.
+Named step presets copied into the queue when used, never substituted in place. Agents can use only presets defined here and not marked `mcp: false`.
 
 ### `_templateMeta` {#workflow-file-templatemeta}
 
@@ -1055,6 +1069,13 @@ Accepted forms:
 Author-defined condition preset available to MCP steps.
 
 Also includes every field from [Shared script fields](#script-fields).
+
+### `mcp` {#condition-presets-mcp}
+
+- **Type:** `boolean`
+- **Default:** `true`
+
+Whether agents may use this preset.
 
 ### `usedAs` {#condition-presets-usedas}
 
