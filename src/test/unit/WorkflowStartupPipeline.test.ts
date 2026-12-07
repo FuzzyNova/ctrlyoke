@@ -906,4 +906,46 @@ suite("WorkflowStartupPipeline", () => {
     );
     assert.deepStrictEqual(finalizedPaths, [finalizedPath]);
   });
+
+  // A prompt appended to a run whose final step already finished is an append
+  // continuation, not Continue, but it must leave the final step in the same
+  // state: back in the QUEUE phase, with the next pass numbered after the
+  // finished one. Left in FINAL_STEP, a client loading the run mid-step drew
+  // no running row and the drained queue re-ran the finished pass.
+  test("an append continuation after a finished final step returns it to the queue phase", async () => {
+    const { pipeline, port } = createPipeline();
+    const queue = new PromptQueue(new WorkflowStateMachine());
+    queue.loadPrompts({
+      steps: [{ prompt: "one" }, { prompt: "appended" }],
+      finalStep: { prompt: "final" },
+    });
+    const state = (queue as any).state;
+    state.results[0].status = STEP_STATUS.COMPLETED;
+    state.currentIndex = 1;
+    state.workflowKey = "workflow-key" as WorkflowKey;
+    state.runRef = WorkflowPaths.formatRunRef(Date.now()) as RunRef;
+    await queue.setFinalStepRuntime({
+      phase: FINAL_STEP_PHASES.FINAL_STEP,
+      loopCount: 8,
+      status: STEP_STATUS.COMPLETED,
+    });
+    (port as any).queue = queue;
+    (port.history as any).loadHistory = async () => ({ orderedEntries: [] });
+    port.execution.executionState = EXECUTION_STATES.COMPLETED;
+
+    const classification = pipeline.classifyContinuation(false, {
+      steps: [{ prompt: "one" }, { prompt: "appended" }],
+    });
+    assert.strictEqual(classification.isAppendContinuation, true);
+    await pipeline.promoteRunAndInitializeHistory(
+      undefined,
+      false,
+      false,
+      classification
+    );
+
+    const runtime = queue.getFinalStepRuntime();
+    assert.strictEqual(runtime?.phase, FINAL_STEP_PHASES.QUEUE);
+    assert.strictEqual(runtime?.loopCount, 9);
+  });
 });

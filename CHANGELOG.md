@@ -74,6 +74,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Sending a prompt to a finished run whose final step has already run now continues it the way **Continue** does. The new steps show as running in every dashboard. Before, a dashboard that opened the run while one of them was running showed no running outline or icon on it, and that step could still be edited. After the new steps, the final step now runs as the next numbered pass. Before, it ran again under the number of the pass that had already finished.
 - Text copied inside a Claude Code terminal now reaches the clipboard of the device the dashboard is open on. Before, Claude Code's copy-on-select and its `Ctrl+C` copy only reached the clipboard of the machine running ctrlyoke, so nothing was copied in a browser on another computer. The terminal's right-click **Copy** also copies what Claude Code last copied; before, it copied nothing, because Claude Code draws its own selection. Option-drag on macOS (Shift-drag elsewhere) still makes an ordinary terminal selection.
 - On a narrow screen such as a phone, the editor footer's **Agent** picker no longer runs off the right edge. Agents with long descriptions widened the popup past the screen; it now stays on screen and truncates the descriptions.
 - Opening the diffs of a large run's steps from history no longer freezes the dashboard for about a second per step. ctrlyoke read the whole run timeline once for every step you opened; it now reads it once for the run and answers every step from that.

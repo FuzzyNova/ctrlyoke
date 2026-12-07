@@ -940,6 +940,14 @@ export class WorkflowStartupPipeline {
       await this.cacheHistoricalStepOutputs(
         classification.prevSettledStepCount
       );
+      // Steps appended to a run that already ran its final step continue it
+      // exactly as Continue does (`WorkflowInstance`): the final step goes
+      // back to the QUEUE phase and the next pass gets a new number. Without
+      // this the finished pass's FINAL_STEP phase outlived the restart, so
+      // every client loading the run mid-step drew no running row (see
+      // `isStepExecuting`), the executing step was left editable, and the
+      // drained queue re-ran the finished pass under its old number.
+      await this.prepareFinalStepContinuation(this.historyFilePath);
     } else if (continueFromCurrent && hasIdentity) {
       if (!runAddress) {
         throw new Error("Continuation requires an explicit promoted run");
