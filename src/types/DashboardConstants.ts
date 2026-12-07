@@ -6669,6 +6669,17 @@ export const SUB_WORKFLOW_DASHBOARD_LABELS = {
     "This permanently deletes this child run's directory, its output and its history. This cannot be undone. The step's definition is not changed.",
   runsDeleteConfirm: "Delete permanently",
   runsDeleteCancel: "Cancel",
+  /** The step row's drill-in chevron (and its context-menu twin): see `SUB_WORKFLOW_OPEN_TARGET_KINDS`. */
+  openRun: "Open child run",
+  openRunTitle: "Open this step's child run",
+  openDefinition: "Open workflow",
+  openDefinitionTitle: "Open this step's workflow",
+  /** The same targets as step context-menu entries (title case, like their neighbours). */
+  openRunMenu: "Open Child Run",
+  openDefinitionMenu: "Open Workflow",
+  /** Context-menu entry that deletes the child run the chevron opens. */
+  deleteChildRun: "Delete Child Run…",
+  deleteChildRunActiveTitle: "Cannot delete a child run while it is running",
   warning: "Completed with a warning",
   outcome: "Outcome",
   failure: "Failure",
@@ -6705,6 +6716,17 @@ export const SUB_WORKFLOW_DASHBOARD_LABELS = {
   earlierAttemptsOmitted:
     "Earlier attempts are omitted. Open Runs to see them.",
 } as const;
+
+/**
+ * Where a workflow step's one-click drill-in goes: the child run it launched
+ * in the run on screen, or (before it has started) its definition.
+ */
+export const SUB_WORKFLOW_OPEN_TARGET_KINDS = {
+  RUN: "run",
+  DEFINITION: "definition",
+} as const;
+export type SubWorkflowOpenTargetKind =
+  (typeof SUB_WORKFLOW_OPEN_TARGET_KINDS)[keyof typeof SUB_WORKFLOW_OPEN_TARGET_KINDS];
 
 export function formatStepChildRunsButton(count?: number): string {
   return count
@@ -7271,6 +7293,17 @@ export interface AltShortcutBinding {
   /** Shift selects the step-level target; plain Alt the workflow-level one. */
   shift: boolean;
 }
+
+/**
+ * Opens a focused workflow step row's drill-in target (its child run or its
+ * definition). Row-local: handled by the focused row's own `onKeyDown`, never
+ * registered on the window.
+ */
+export const SUB_WORKFLOW_OPEN_SHORTCUT: AltShortcutBinding = {
+  code: "Enter",
+  letter: "Enter",
+  shift: false,
+};
 
 export const PICKER_SHORTCUT_BINDINGS: Record<
   PickerShortcutTarget,

@@ -204,3 +204,69 @@ describe("WorkflowStepItem workflow variant", () => {
     );
   });
 });
+
+describe("WorkflowStepItem workflow-step drill-in", () => {
+  const RUN_TARGET = {
+    kind: "run" as const,
+    attempt: 2,
+    address: {
+      workflowKey: "wf",
+      runRef: "run-root",
+      child: [{ segment: "s1", attempt: 2 }],
+    } as never,
+  };
+
+  function renderWorkflowStep(onClick = vi.fn()) {
+    render(
+      <WorkflowStepItem
+        text="Inline workflow: 1 step"
+        index={1}
+        status={STEP_STATUS.COMPLETED}
+        stepType={STEP_TYPES.WORKFLOW}
+        openTarget={RUN_TARGET}
+        onClick={onClick}
+      />
+    );
+    return onClick;
+  }
+
+  beforeEach(() => postMessage.mockClear());
+
+  it("opens the target from the chevron without selecting the step", () => {
+    const onClick = renderWorkflowStep();
+    const chevron = screen.getByRole("button", { name: "Open child run" });
+    expect(chevron.getAttribute("title")).toContain("Attempt 2");
+
+    fireEvent.click(chevron);
+
+    expect(onClick).not.toHaveBeenCalled();
+    expect(postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "openInlineAddress" })
+    );
+  });
+
+  it("opens the target with Alt+Enter on the focused row, and still selects on Enter", () => {
+    const onClick = renderWorkflowStep();
+    const row = screen.getByRole("button", { name: "Step 2" });
+
+    fireEvent.keyDown(row, { key: "Enter", code: "Enter", altKey: true });
+    expect(postMessage).toHaveBeenCalledTimes(1);
+    expect(onClick).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(row, { key: "Enter", code: "Enter" });
+    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(postMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it("draws no chevron on a prompt step", () => {
+    render(
+      <WorkflowStepItem
+        text="Prompt"
+        index={0}
+        status={STEP_STATUS.PENDING}
+        openTarget={RUN_TARGET}
+      />
+    );
+    expect(screen.queryByTestId("sub-workflow-open-button")).toBeNull();
+  });
+});

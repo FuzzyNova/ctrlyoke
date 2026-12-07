@@ -1,5 +1,9 @@
 import { InlineTestRunBadge } from "./InlineTestRunBadge";
 import { StepChildRunsMenu } from "./StepChildRunsMenu";
+import { SubWorkflowOpenButton } from "./SubWorkflowOpenButton";
+import { openSubWorkflowTarget } from "@utils/subWorkflowOpenTarget";
+import { matchesAltShortcut } from "@utils/altShortcuts";
+import { getVsCodeApi } from "@hooks/useVsCodeApi";
 import { ExecutionStateBadge } from "../shared/ExecutionStateBadge";
 import {
   useDisplayedStepName,
@@ -28,6 +32,7 @@ import {
   KEYBOARD_KEYS,
   STEP_KEY_FORMAT,
   STEP_TYPES,
+  SUB_WORKFLOW_OPEN_SHORTCUT,
 } from "@root/types/DashboardConstants";
 import {
   assertNever,
@@ -207,6 +212,15 @@ export const FinalStepFooter: React.FC<FinalStepFooterProps> = ({
           }}
           onKeyDown={(e) => {
             if (
+              subWorkflowCard.openTarget &&
+              e.target === e.currentTarget &&
+              matchesAltShortcut(e, SUB_WORKFLOW_OPEN_SHORTCUT)
+            ) {
+              e.preventDefault();
+              openSubWorkflowTarget(getVsCodeApi(), subWorkflowCard.openTarget);
+              return;
+            }
+            if (
               (e.key === KEYBOARD_KEYS.ENTER || e.key === " ") &&
               !isSelectionReadOnly
             ) {
@@ -278,6 +292,9 @@ export const FinalStepFooter: React.FC<FinalStepFooterProps> = ({
                 <StepChildRunsMenu menu={subWorkflowCard.childRunsMenu} />
               )}
             </div>
+            {subWorkflowCard.openTarget && (
+              <SubWorkflowOpenButton target={subWorkflowCard.openTarget} />
+            )}
             <ContextWindowBar
               contextWindow={contextWindow}
               attemptTokens={resolveDisplayedAttemptTokens(latestOutput)}

@@ -34,6 +34,8 @@ import {
 } from "@/types/messages";
 import type { OrderedHistoryEntry } from "@root/types/OutputHistoryTypes";
 import { useFinalStepLatestPrompt } from "@hooks/useLatestStepOutput";
+import { useSubWorkflowStepMenuItems } from "@hooks/useSubWorkflowStepMenuItems";
+import { STEP_KEY_FORMAT } from "@root/types/DashboardConstants";
 
 const SHELL_WORKFLOW_ID = "_shell";
 const EMPTY_TARGET_KEYS: readonly string[] = [];
@@ -88,6 +90,8 @@ export function useFinalStepContextMenu({
   const hiddenOutputKeys =
     hiddenOutputTargets[outputFilterWorkflowKey]?.keys ?? EMPTY_TARGET_KEYS;
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
+  const { buildSubWorkflowMenuItems, childRunDeleteModal } =
+    useSubWorkflowStepMenuItems();
 
   const openFinalStepContextMenu = useCallback(
     (x: number, y: number) => {
@@ -158,6 +162,11 @@ export function useFinalStepContextMenu({
         x,
         y,
         items: [
+          ...buildSubWorkflowMenuItems(
+            finalStep,
+            status,
+            STEP_KEY_FORMAT.FINAL_STEP
+          ),
           ...copyItems,
           ...(copyItems.length > 0 ? [{ type: "divider" as const }] : []),
           ...(finalStep
@@ -221,12 +230,18 @@ export function useFinalStepContextMenu({
       steerTargets,
       isExternallyManaged,
       isViewingHistory,
+      buildSubWorkflowMenuItems,
     ]
   );
 
-  const finalStepContextMenuPortal = contextMenu ? (
-    <ContextMenu {...contextMenu} onClose={() => setContextMenu(null)} />
-  ) : null;
+  const finalStepContextMenuPortal = (
+    <>
+      {contextMenu && (
+        <ContextMenu {...contextMenu} onClose={() => setContextMenu(null)} />
+      )}
+      {childRunDeleteModal}
+    </>
+  );
 
   return { openFinalStepContextMenu, finalStepContextMenuPortal };
 }

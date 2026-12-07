@@ -87,7 +87,12 @@ describe("WorkflowStepsPanel in a run-mode inline frame", () => {
         {
           type: "workflow",
           workflow: { steps: [{ prompt: "grandchild" }] },
-          _runtime: { stepId: "p2", childRun: { attempt: 1 } },
+          _runtime: {
+            stepId: "p2",
+            startedAt: 1,
+            completedAt: 2,
+            childRun: { attempt: 1 },
+          },
         } as never,
       ],
     });
@@ -111,7 +116,43 @@ describe("WorkflowStepsPanel in a run-mode inline frame", () => {
     });
   });
 
-  it("lists the grandchild's runs and opens one through OPEN_INLINE_ADDRESS", () => {
+  it("opens the grandchild's run from the step's chevron through OPEN_INLINE_ADDRESS", () => {
+    openFrame(INLINE_FRAME_MODES.RUN);
+    render(<WorkflowStepsPanel />);
+
+    // One attempt and a deeper level (no other runs): nothing to choose, so
+    // there is no Runs list, only the one-click drill-in.
+    expect(
+      screen.queryByRole("button", {
+        name: new RegExp(`^${SUB_WORKFLOW_DASHBOARD_LABELS.runsButton}`),
+      })
+    ).toBeNull();
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: SUB_WORKFLOW_DASHBOARD_LABELS.openRun,
+      })
+    );
+    expect(postMessage).toHaveBeenCalledWith({
+      type: MESSAGE_TYPES.OPEN_INLINE_ADDRESS,
+      child: {
+        workflowKey: "wf",
+        runRef: "run-root",
+        child: [
+          { segment: "step-a", attempt: 1 },
+          { segment: "p2", attempt: 1 },
+        ],
+      },
+    });
+    // Opening the child never selects the step for the editor.
+    expect(useEditorStore.getState().selectionTarget.kind).not.toBe(
+      FINAL_STEP_PHASES.QUEUE
+    );
+  });
+
+  it("lists the grandchild's attempts once there is more than one, and opens one", () => {
+    useUiStore.setState({
+      childRunRows: [{ stepId: "p2" }, { stepId: "p2" }] as never,
+    });
     openFrame(INLINE_FRAME_MODES.RUN);
     render(<WorkflowStepsPanel />);
 
@@ -139,16 +180,16 @@ describe("WorkflowStepsPanel in a run-mode inline frame", () => {
           runId: 1,
           child: [
             { segment: "step-a", attempt: 1 },
-            { segment: "p2", attempt: 1 },
+            { segment: "p2", attempt: 2 },
           ],
-          attempt: 1,
+          attempt: 2,
           executionState: "completed",
           current: true,
           inThisRun: true,
         },
       ] as never)
     );
-    fireEvent.click(screen.getByText(/Attempt 1/));
+    fireEvent.click(screen.getByText(/Attempt 2/));
     expect(postMessage).toHaveBeenCalledWith({
       type: MESSAGE_TYPES.OPEN_INLINE_ADDRESS,
       child: {
@@ -156,7 +197,7 @@ describe("WorkflowStepsPanel in a run-mode inline frame", () => {
         runRef: "run-root",
         child: [
           { segment: "step-a", attempt: 1 },
-          { segment: "p2", attempt: 1 },
+          { segment: "p2", attempt: 2 },
         ],
       },
     });

@@ -1,6 +1,7 @@
 import { InlineTestRunBadge } from "./InlineTestRunBadge";
 import {
   KEYBOARD_KEYS,
+  SUB_WORKFLOW_OPEN_SHORTCUT,
   WORKTREE_POSITION_DIRECTIONS,
   type WorktreePositionDirection,
 } from "@root/types/DashboardConstants";
@@ -30,7 +31,14 @@ import { assertNever } from "@root/types/CtrlYokeTypes";
 import type { StepType } from "@root/types/DashboardConstants";
 import { ExecutionStateBadge } from "../shared/ExecutionStateBadge";
 import { StepChildRunsMenu } from "./StepChildRunsMenu";
+import { SubWorkflowOpenButton } from "./SubWorkflowOpenButton";
 import type { StepChildRunsMenuInput } from "@utils/stepChildRuns";
+import {
+  openSubWorkflowTarget,
+  type SubWorkflowOpenTarget,
+} from "@utils/subWorkflowOpenTarget";
+import { matchesAltShortcut } from "@utils/altShortcuts";
+import { getVsCodeApi } from "@hooks/useVsCodeApi";
 import { Icon } from "../shared/Icon";
 import { detectPlatform } from "@utils/platform";
 import { UI_PLATFORMS } from "@root/types/DashboardConstants";
@@ -119,8 +127,13 @@ interface WorkflowStepProps {
   /** When true, suppresses the bottom border*/
   hideBorderBottom?: boolean;
   stepType?: StepType;
-  /** Workflow steps: the "Runs of this step" menu's input; absent when the step has no runs to list. */
+  /**
+   * Workflow steps: the "Runs of this step" menu's input; absent unless the
+   * list holds a choice the drill-in does not already make.
+   */
   childRunsMenu?: StepChildRunsMenuInput;
+  /** Workflow steps: where the trailing chevron (and Alt+Enter) drills in. */
+  openTarget?: SubWorkflowOpenTarget;
   childExecutionState?: string;
   /** Workflow steps: a live or paused Test run at or below this wrapper; clicking opens it. */
   testRunBadge?: { crumbLabel: string; onOpen: () => void };
@@ -203,6 +216,7 @@ const WorkflowStepItemInner: React.FC<WorkflowStepProps> = ({
   runtimeMeta,
   stepType = STEP_TYPES.PROMPT,
   childRunsMenu,
+  openTarget,
   childExecutionState,
   testRunBadge,
   showFailureWarning = false,
@@ -520,6 +534,15 @@ const WorkflowStepItemInner: React.FC<WorkflowStepProps> = ({
       tabIndex={0}
       aria-label={`Step ${displayNumber ?? index + 1}`}
       onKeyDown={(e) => {
+        if (
+          openTarget &&
+          e.target === e.currentTarget &&
+          matchesAltShortcut(e, SUB_WORKFLOW_OPEN_SHORTCUT)
+        ) {
+          e.preventDefault();
+          openSubWorkflowTarget(getVsCodeApi(), openTarget);
+          return;
+        }
         if (e.key === KEYBOARD_KEYS.ENTER || e.key === " ") {
           e.preventDefault();
           onClick?.({ range: false, toggle: false });
@@ -559,7 +582,9 @@ const WorkflowStepItemInner: React.FC<WorkflowStepProps> = ({
         </span>
         {/* Content column: title + details */}
         <div className="flex-1 min-w-0 overflow-hidden">{renderKind()}</div>
-        {stepType === STEP_TYPES.WORKFLOW ? null : (
+        {stepType === STEP_TYPES.WORKFLOW ? (
+          openTarget && <SubWorkflowOpenButton target={openTarget} />
+        ) : (
           <ContextWindowBar
             contextWindow={ctx}
             attemptTokens={attemptTokens}

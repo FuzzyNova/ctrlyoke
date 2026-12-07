@@ -9,15 +9,13 @@ import {
   STEP_STATUS,
 } from "@root/types/DashboardConstants";
 import type { SubWorkflowOutput } from "@root/types/CtrlYokeTypes";
-import {
-  hasRecordedChildRun,
-  runtimeChildKey,
-} from "@root/utils/ChildRunIdentity";
+import { runtimeChildKey } from "@root/utils/ChildRunIdentity";
 import {
   isLevelOneParent,
   stepChildRunsParentOfView,
   type StepChildRunsMenuInput,
 } from "@utils/stepChildRuns";
+import { resolveSubWorkflowOpenTarget } from "@utils/subWorkflowOpenTarget";
 import { getWorkflowStepDisplayText } from "@root/utils/InlineWorkflowSummary";
 import { VAR_SUBSTITUTION_POLICY } from "@root/utils/VarSubstitutionPolicy";
 import { useSettingsStore } from "@store/settingsStore";
@@ -38,6 +36,7 @@ import type { WorkflowStepComponentProps } from "../components/steps/WorkflowSte
 export type SubWorkflowStepCardProps = Pick<
   WorkflowStepComponentProps,
   | "childRunsMenu"
+  | "openTarget"
   | "childExecutionState"
   | "showFailureWarning"
   | "workflowIsInline"
@@ -74,17 +73,17 @@ export function useSubWorkflowStepCard(
   const childRunsMenu = useMemo((): StepChildRunsMenuInput | undefined => {
     const parent = stepChildRunsParentOfView(displayedAddress, inlineFrames);
     if (!subStep || !parent || !stepKey) return undefined;
-    // A step offers its runs once it has launched one, or, at level 1, when
-    // the lineage has other runs that may have (a draft counts every run).
+    // The row's drill-in already opens the latest attempt, so the list is
+    // offered only when it holds a choice: more than one attempt in this run,
+    // or, at level 1, other runs of the lineage that may have launched this
+    // step (a draft counts every run).
     const otherRunsPossible =
       isLevelOneParent(parent) &&
       ("runRef" in parent ? runCount > 1 : runCount > 0);
-    if (!hasRecordedChildRun(subStep._runtime) && !otherRunsPossible) {
-      return undefined;
-    }
     const attempts = childRunRows.filter(
       (row) => row.stepId === stepKey
     ).length;
+    if (attempts < 2 && !otherRunsPossible) return undefined;
     return {
       parent,
       stepKey,
@@ -99,6 +98,17 @@ export function useSubWorkflowStepCard(
     runCount,
     childRunRows,
   ]);
+  const openTarget = useMemo(
+    () =>
+      resolveSubWorkflowOpenTarget({
+        step: subStep,
+        status,
+        segment: stepKey,
+        viewed: displayedAddress,
+        frames: inlineFrames,
+      }),
+    [subStep, status, stepKey, displayedAddress, inlineFrames]
+  );
   const isViewingHistory = useUiStore((state) => state.isViewingHistory);
   const childSettlement = useWorkflowStore((state) => {
     if (!childKey) return undefined;
@@ -112,6 +122,7 @@ export function useSubWorkflowStepCard(
   const isInline = typeof subStep.workflow !== "string";
   return {
     childRunsMenu,
+    openTarget,
     childExecutionState: settledChildExecutionState(childSettlement),
     showFailureWarning:
       status === STEP_STATUS.COMPLETED && !!subStep._runtime?.failureMessage,

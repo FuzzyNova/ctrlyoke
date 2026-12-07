@@ -40,7 +40,7 @@ import {
   SCRIPT_STEP_CONDITION_ACTION_OPTIONS_META,
   toSelectOptions,
 } from "@root/types/SchemaUiMetadata";
-import { hasStartedLive } from "@root/utils/StepStatusDerivation";
+import { startedSubWorkflowRuntime } from "@utils/subWorkflowOpenTarget";
 import { MESSAGE_TYPES } from "../../types/messages";
 import type {
   NormalizeSubWorkflowStepFileMessage,
@@ -419,18 +419,14 @@ export const SubWorkflowStepFields: React.FC<SubWorkflowStepFieldsProps> = ({
     </div>
   );
 
-  // A started wrapper's definition is frozen; its child run is the thing to open.
-  // The live status counts: a run's status pushes do not carry `startedAt`, so
-  // `_runtime` alone would lag until a run view reloads.
-  const startedChild =
-    editedStep && hasStartedLive(editedStep) && isSubWorkflowStep(editedStep)
-      ? (editedStep._runtime ?? {})
-      : undefined;
   // The finalStep's live status is kept beside the step, not on it.
   const liveStatus =
     selectionTarget.kind === FINAL_STEP_PHASES.FINAL_STEP
       ? finalStepStatus
       : editedStep?.status;
+  // A started wrapper's definition is frozen; its child run is the thing to
+  // open. Shared with the step row's drill-in (`resolveSubWorkflowOpenTarget`).
+  const startedChild = startedSubWorkflowRuntime(editedStep, liveStatus);
   const startedReason = startedChild
     ? INLINE_PROJECTION_READ_ONLY_MESSAGES[
         INLINE_PROJECTION_READ_ONLY_REASONS.STEP_STARTED

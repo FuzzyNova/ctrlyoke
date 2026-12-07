@@ -851,10 +851,12 @@ the row's count and the dialog update.
 
 ### Viewing a child run {#viewing-a-child-run}
 
-Open the child from its step in the parent's run: **Runs** on a workflow step
-(see [Runs of this step](#runs-of-this-step)), or **View run →** on an inline
-step's summary card. (Before the step has
-run, **Edit inline workflow →** opens its editable definition.) The child opens in place of its parent, under one breadcrumb bar
+Open the child from its step in the parent's run: the **›** button at the end of
+the step's row (or `Alt+Enter` on the focused row, `Option+Enter` on macOS) opens
+the child run the step started, and **View run →** on an inline step's summary
+card does the same. **Runs** lists the step's other attempts (see
+[Runs of this step](#runs-of-this-step)). (Before the step has run, **›** and
+**Edit inline workflow →** open its editable definition.) The child opens in place of its parent, under one breadcrumb bar
 that runs from the top-level workflow down to the child on screen, for example
 `Release — Run 7 › Verify › Smoke tests`. **Back** returns one level, and each
 crumb jumps to its level. A step that ran more than once in this run (for
@@ -899,12 +901,15 @@ of the parent reads the file again and does not carry these follow-ups forward.
 
 Stop, steer and approvals appear only while the child is running in this
 ctrlyoke window, and **Stop** stops that child only, not its parent. Selecting a
-step opens it, and **Runs** on a step lists the runs that step started.
+step opens it, its **›** button opens the run that step started, and **Runs**
+lists its other attempts.
 
 ### Runs of this step {#runs-of-this-step}
 
 **Runs** on a workflow step (and on a `finalStep` card) lists the step's child
-runs. **This run** lists every attempt of the step under the run on screen,
+runs. It appears when there is a choice to make: more than one attempt in this
+run, or, for a step of the top-level workflow, other runs that may have run it;
+the step's **›** button already opens its latest attempt. **This run** lists every attempt of the step under the run on screen,
 newest first, with every pass of a `finalStep`; the attempt the step opens by
 default (the one its record names) is marked _current_, and each entry shows its
 state. **Other runs** lists, newest run first, the attempts of the same step in
@@ -917,7 +922,8 @@ at that attempt.
 
 ### Deleting a child run {#deleting-a-child-run}
 
-**Delete** beside an entry removes that attempt's folder (its output, history and
+**Delete** beside an entry (or **Delete Child Run…** in the step's right-click
+menu, for the attempt its **›** button opens) removes that attempt's folder (its output, history and
 anything it ran below it) after a confirmation. The delete is permanent: it does
 not go to Recently deleted and Undo does not bring it back. Nothing else changes.
 The step's definition, the parent's record of the step and the step's other

@@ -19,11 +19,10 @@ import {
   stepChildRunEntryAddress,
   type StepChildRunsMenuInput,
 } from "@utils/stepChildRuns";
-import { Button } from "../shared/Button";
 import { DropdownPortal } from "../shared/DropdownPortal";
 import { ExecutionStateBadge } from "../shared/ExecutionStateBadge";
 import { Icon } from "../shared/Icon";
-import { Modal } from "../shared/Modal";
+import { DeleteChildRunModal } from "./DeleteChildRunModal";
 
 const LABELS = SUB_WORKFLOW_DASHBOARD_LABELS;
 
@@ -186,17 +185,23 @@ export const StepChildRunsMenu: React.FC<{ menu: StepChildRunsMenuInput }> = ({
 
   return (
     <>
+      {/* A closed select, not a link: it always opens the list. The row's
+          chevron is the one-click way into the latest attempt. */}
       <button
         ref={buttonRef}
         type="button"
-        className="mt-1 text-xxs text-link-fg hover:underline"
-        aria-haspopup="true"
+        className="cy-select-trigger mt-1 inline-flex h-5 w-auto gap-1 px-1.5 py-0 align-middle text-xxs"
+        aria-haspopup="menu"
         aria-expanded={open}
         title={LABELS.runsButtonTitle}
         aria-label={menu.stepName ? `${label}: ${menu.stepName}` : label}
         onClick={toggle}
       >
-        {label}
+        <span>{label}</span>
+        <Icon
+          name={open ? "chevron-up" : "chevron-down"}
+          className="text-xxs"
+        />
       </button>
       <DropdownPortal
         isOpen={open}
@@ -224,33 +229,11 @@ export const StepChildRunsMenu: React.FC<{ menu: StepChildRunsMenuInput }> = ({
           </>
         )}
       </DropdownPortal>
-      <Modal
-        isOpen={pendingDelete !== null}
-        onClose={() => setPendingDelete(null)}
-        title={LABELS.runsDeleteDialogTitle}
-        size="sm"
-        footer={
-          <>
-            <Button
-              variant="secondary"
-              size="md"
-              onClick={() => setPendingDelete(null)}
-            >
-              {LABELS.runsDeleteCancel}
-            </Button>
-            <Button variant="danger" size="md" onClick={confirmDelete}>
-              {LABELS.runsDeleteConfirm}
-            </Button>
-          </>
-        }
-      >
-        {pendingDelete && (
-          <p className="mb-2 font-medium text-foreground">
-            {entryLabel(pendingDelete)}
-          </p>
-        )}
-        <p className="text-foreground">{LABELS.runsDeleteBody}</p>
-      </Modal>
+      <DeleteChildRunModal
+        subject={pendingDelete ? entryLabel(pendingDelete) : null}
+        onConfirm={confirmDelete}
+        onCancel={() => setPendingDelete(null)}
+      />
     </>
   );
 };

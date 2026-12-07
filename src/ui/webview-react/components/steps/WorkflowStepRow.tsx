@@ -70,6 +70,7 @@ export type StepContextMenuRequest = {
   latestOutput?: WorkflowStepComponentProps["latestOutput"];
   runtimeMeta?: WorkflowStepComponentProps["runtimeMeta"];
   liveContextWindow?: WorkflowStepComponentProps["liveContextWindow"];
+  status?: StepStatus;
 };
 
 export type WorkflowStepRowProps = {
@@ -211,9 +212,11 @@ export const WorkflowStepRow = React.memo<WorkflowStepRowProps>(
           latestOutput,
           runtimeMeta: isPromptStep(step) ? step._runtime : undefined,
           liveContextWindow,
+          status,
         }),
       [
         index,
+        status,
         isCurrent,
         isExecutionTargetLocked,
         latestOutput,

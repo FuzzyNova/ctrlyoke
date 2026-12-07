@@ -295,10 +295,15 @@ Right-click a workflow or run for:
 ### Opening a sub-workflow {#opening-a-sub-workflow}
 
 A [sub-workflow](/workflows/sub-workflow-steps) has no row in the workflow menu.
-You reach it from the step that runs it. On an inline step, **Edit inline workflow →**
-opens its editable definition before the step has run, and **View run →** replaces
-it once the step has started. On a workflow step that has run, use **Runs**
-(see [Runs of this step](#runs-of-this-step)).
+You reach it from the step that runs it. Every workflow step row (and a workflow
+`finalStep` card) ends in a **›** button that opens it in one click: before the
+step has run it opens the step's definition, and once the step has started it
+opens the child run (its latest attempt). With the row focused, `Alt+Enter`
+(`Option+Enter` on macOS) does the same, and the row's right-click menu offers it
+as **Open Workflow** or **Open Child Run**. Clicking the row itself still selects
+the step for editing. In the step editor, **Edit inline workflow →** and
+**View run →** lead to the same places. To open another attempt or another run's
+attempt, use **Runs** (see [Runs of this step](#runs-of-this-step)).
 An opened child run shows its steps, output and history like a finished run, and
 you can follow it up from here (see [Following up a child run](#following-up-a-child-run)). In the parent's output, each child run a step started also has a
 summary row with its progress, duration, tokens, outcome and worktree result,
@@ -316,9 +321,11 @@ levels below it, because another attempt has different nested runs.
 
 ### Runs of this step {#runs-of-this-step}
 
-A workflow step that has started a child run shows a **Runs** button (**Runs (3)**
-once it knows how many attempts this run holds). It opens a list with two
-sections. **This run** holds every attempt of the step in the run on screen,
+A workflow step shows a **Runs ▾** dropdown when there is a choice to make: more
+than one attempt in this run (**Runs (3)**), or, for a step of the top-level
+workflow, other runs of the workflow that may have run it. A step with a single
+attempt and nothing else to list has only its **›** button. The dropdown opens a
+list with two sections. **This run** holds every attempt of the step in the run on screen,
 newest first, and every pass of a `finalStep`; the attempt the step shows by
 default is marked _current_. **Other runs** holds the attempts of the same step
 in the workflow's other runs, newest run first, and appears only for a step of
@@ -329,7 +336,9 @@ On a draft only **Other runs** is offered. Choosing an entry opens that attempt.
 confirmation. It cannot be undone and nothing goes to Recently deleted. The
 step's definition and its other attempts stay; the step then shows its
 remaining attempts, or its definition when none is left. Delete is off for an
-attempt that is running or paused, and refused while the workflow runs. See
+attempt that is running or paused, and refused while the workflow runs. The
+step's right-click menu also offers **Delete Child Run…** for the attempt its
+**›** button opens, so a single attempt can be deleted without the list. See
 [Deleting a child run](/workflows/sub-workflow-steps#deleting-a-child-run).
 
 ### Following up a child run {#following-up-a-child-run}
@@ -364,8 +373,8 @@ step, a note says that a follow-up changes the step's definition for the parent'
 next run, not what the parent already used. For a file child, that note instead
 says the follow-up changes only this run's copy.
 
-Selecting a step shows it, and **Runs** on a step lists the runs that step
-started. **Test run** still works while a child run is on
+Selecting a step shows it, its **›** button opens the run that step started, and
+**Runs** lists its other attempts. **Test run** still works while a child run is on
 screen: it tests the definition in its own Test run lineage and leaves the child
 run alone. A file child offers **Test run** once its parent has read the file;
 it tests this run's copy, including its follow-ups. **Edit in a new

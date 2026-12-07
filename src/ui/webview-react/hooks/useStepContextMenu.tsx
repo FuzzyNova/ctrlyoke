@@ -40,6 +40,7 @@ import {
   postSetStartPositionMutation,
 } from "../utils/workflowMutation";
 import { useSteerTargets } from "@hooks/useSteerTargets";
+import { useSubWorkflowStepMenuItems } from "@hooks/useSubWorkflowStepMenuItems";
 import { useIsViewingInlineProjection } from "@hooks/useIsViewingInlineProjection";
 import {
   findSteerTargetForStep,
@@ -49,6 +50,7 @@ import {
   STEP_STATUS,
   USER_FEEDBACK_SEVERITY,
   WORKTREE_POSITION_DIRECTIONS,
+  type StepStatus,
   type WorktreePositionDirection,
 } from "@root/types/DashboardConstants";
 import { useExecutionPreviewStore } from "@store/executionPreviewStore";
@@ -105,6 +107,8 @@ interface OpenContextMenuParams {
   runtimeMeta?: StepRuntimeMetaSnapshot;
   /** Live context-window telemetry while this step is currently running */
   liveContextWindow?: { used: number; size: number };
+  /** The status the row shows, which decides a workflow step's open target. */
+  status?: StepStatus;
 }
 
 const lifecycleMessageTarget = {
@@ -155,6 +159,8 @@ export function useStepContextMenu({
   const steps = useWorkflowStore((s) => s.steps);
   const finalStepPhase = useWorkflowStore((s) => s.finalStepPhase);
   const getLatestPrompt = useLatestStepPrompt();
+  const { buildSubWorkflowMenuItems, childRunDeleteModal } =
+    useSubWorkflowStepMenuItems();
   const outputFilterWorkflowKey = displayedViewAddress
     ? workflowViewAddressKey(displayedViewAddress)
     : SHELL_WORKFLOW_ID;
@@ -279,6 +285,7 @@ export function useStepContextMenu({
         latestPrompt,
         runtimeMeta,
         liveContextWindow,
+        status,
       }: OpenContextMenuParams
     ) => {
       const stepToggleLabel = step.enabled === false ? "Enable" : "Disable";
@@ -525,6 +532,11 @@ export function useStepContextMenu({
         x,
         y,
         items: [
+          ...buildSubWorkflowMenuItems(
+            step,
+            status ?? step.status,
+            step._runtime?.stepId
+          ),
           ...selectionMenuItems,
           { type: "divider" as const },
           ...buildStepCopyMenuItems({
@@ -773,6 +785,7 @@ export function useStepContextMenu({
       steerTargets,
       isInlineProjection,
       isViewingHistory,
+      buildSubWorkflowMenuItems,
     ]
   );
 
@@ -827,9 +840,14 @@ export function useStepContextMenu({
     totalSteps,
   ]);
 
-  const contextMenuPortal = contextMenu ? (
-    <ContextMenu {...contextMenu} onClose={() => setContextMenu(null)} />
-  ) : null;
+  const contextMenuPortal = (
+    <>
+      {contextMenu && (
+        <ContextMenu {...contextMenu} onClose={() => setContextMenu(null)} />
+      )}
+      {childRunDeleteModal}
+    </>
+  );
 
   const setPositionModal =
     setPositionIndex !== null

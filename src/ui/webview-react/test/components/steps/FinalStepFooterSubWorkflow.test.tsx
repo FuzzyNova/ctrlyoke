@@ -19,6 +19,12 @@ const postMessage = vi.fn();
 
 const RUNS_BUTTON = new RegExp(`^${SUB_WORKFLOW_DASHBOARD_LABELS.runsButton}`);
 const runsButton = () => screen.getByRole("button", { name: RUNS_BUTTON });
+const openRunButton = () =>
+  screen.getByRole("button", { name: SUB_WORKFLOW_DASHBOARD_LABELS.openRun });
+const openDefinitionButton = () =>
+  screen.getByRole("button", {
+    name: SUB_WORKFLOW_DASHBOARD_LABELS.openDefinition,
+  });
 
 const CHILD = { childRunsByPass: { 1: { attempt: 1 } } };
 
@@ -59,6 +65,8 @@ beforeEach(() => {
       kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
       runRef: "run-root",
     } as never,
+    runSummaries: [],
+    childRunRows: [],
   });
   (
     window.vscodeApi as unknown as { postMessage: typeof postMessage }
@@ -94,7 +102,30 @@ describe("FinalStepFooter with a workflow final step", () => {
     expect(screen.queryByText("sleep 15")).not.toBeInTheDocument();
   });
 
-  it("offers the step's runs while a child is running, and opens one", () => {
+  it("opens the running child from the card's chevron in one click", () => {
+    renderFooter(finalChild(CHILD));
+
+    fireEvent.click(openRunButton());
+
+    expect(postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: MESSAGE_TYPES.OPEN_INLINE_ADDRESS,
+        child: expect.objectContaining({
+          workflowKey: "wf",
+          runRef: "run-root",
+        }),
+      })
+    );
+  });
+
+  it("keeps the Runs list to a single attempt with no other runs to choose from", () => {
+    renderFooter(finalChild(CHILD));
+
+    expect(screen.queryByRole("button", { name: RUNS_BUTTON })).toBeNull();
+  });
+
+  it("offers the step's runs when the lineage has other runs, and opens one", () => {
+    useUiStore.setState({ runSummaries: [{}, {}] as never });
     renderFooter(finalChild(CHILD));
 
     fireEvent.click(runsButton());
@@ -134,20 +165,27 @@ describe("FinalStepFooter with a workflow final step", () => {
     );
   });
 
-  it("shows no link before the child run is known", () => {
+  it("opens the definition before the child run is known", () => {
     renderFooter(finalChild());
 
     expect(screen.queryByRole("button", { name: RUNS_BUTTON })).toBeNull();
+    fireEvent.click(openDefinitionButton());
+    expect(postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: MESSAGE_TYPES.OPEN_INLINE_PROJECTION,
+        segment: STEP_KEY_FORMAT.FINAL_STEP,
+      })
+    );
   });
 
-  it("shows the link once the host announces the child run to the store", () => {
+  it("switches the chevron to the child run once the host announces it", () => {
     useWorkflowStore.getState().setFinalStep(finalChild());
     function Live() {
       const finalStep = useWorkflowStore((s) => s.finalStep);
       return finalStep ? renderFooterElement(finalStep) : null;
     }
     render(<Live />);
-    expect(screen.queryByRole("button", { name: RUNS_BUTTON })).toBeNull();
+    expect(openDefinitionButton()).toBeInTheDocument();
 
     act(() =>
       createMessageHandlers(false)[MESSAGE_TYPES.FINAL_PROMPT_STATUS_CHANGED]({
@@ -158,7 +196,7 @@ describe("FinalStepFooter with a workflow final step", () => {
       } as never)
     );
 
-    expect(runsButton()).toBeInTheDocument();
+    expect(openRunButton()).toBeInTheDocument();
   });
 });
 
