@@ -1,3 +1,4 @@
+import { setPresetLibraryEntry } from "@utils/presetLibraryWrites";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   MESSAGE_TYPES,
@@ -161,15 +162,18 @@ const SaveStepPresetForm: React.FC<SaveStepPresetFormProps> = ({
     if (target === STEP_PRESET_SAVE_TARGETS.WORKFLOW) {
       saveWorkflowStepPreset(trimmedName, preset, { expectExisting: exists });
     } else {
-      vscode.postMessage({
-        type: MESSAGE_TYPES.UPDATE_GLOBAL_SETTING,
-        // One entry per write: the host sets `stepPresets.<name>` in the
-        // scope's file and keeps every other entry, including any an
-        // untrusted workspace withholds from this dashboard.
-        path: `${SETTING_PATHS.STEP_PRESETS}.${trimmedName}`,
-        value: preset,
-        scope: target,
-      });
+      setPresetLibraryEntry(
+        (path, value) =>
+          vscode.postMessage({
+            type: MESSAGE_TYPES.UPDATE_GLOBAL_SETTING,
+            path,
+            value,
+            scope: target,
+          }),
+        SETTING_PATHS.STEP_PRESETS,
+        trimmedName,
+        preset
+      );
     }
     onClose();
   };

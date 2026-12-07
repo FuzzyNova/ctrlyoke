@@ -1,3 +1,4 @@
+import { applyPresetLibraryChanges } from "@utils/presetLibraryWrites";
 import {
   BUILT_IN_WORKTREE_PRESETS,
   getReservedWorktreePresetNames,
@@ -76,7 +77,12 @@ export function WorktreePresetsCard({
     const added = Object.keys(nextLibrary).filter(
       (name) => !hasOwn(library, name)
     );
-    onUpdate(SETTING_PATHS.WORKTREE_PRESETS, nextLibrary);
+    applyPresetLibraryChanges(
+      onUpdate,
+      SETTING_PATHS.WORKTREE_PRESETS,
+      library,
+      nextLibrary
+    );
     if (
       removed.length === 1 &&
       added.length === 1 &&
@@ -100,7 +106,11 @@ export function WorktreePresetsCard({
         path={path}
         source={sources[path]}
         activeScope={activeScope}
-        onReset={onReset}
+        onReset={
+          path === SETTING_PATHS.WORKTREE_PRESETS
+            ? () => applyPresetLibraryChanges(onUpdate, path, library, {})
+            : onReset
+        }
       />
     </div>
   );

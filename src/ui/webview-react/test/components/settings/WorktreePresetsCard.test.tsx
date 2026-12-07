@@ -17,7 +17,7 @@ function setup(scope: SettingWriteScope = SETTING_SCOPES.USER) {
   const update = vi.fn();
   const settings: FullGlobalSettings = {
     settings: CTRLYOKE_SETTINGS_DEFAULTS,
-    sources: {},
+    sources: { [SETTING_PATHS.WORKTREE_PRESETS]: scope },
     isMultiRoot: false,
     worktreePresetsByScope: {
       user: scope === SETTING_SCOPES.USER ? { docs: named } : { other: named },
@@ -41,6 +41,15 @@ function setup(scope: SettingWriteScope = SETTING_SCOPES.USER) {
   return update;
 }
 describe("worktree preset settings", () => {
+  it("resets visible library entries individually", () => {
+    const update = setup();
+    fireEvent.click(screen.getByLabelText("Reset Worktree presets"));
+    expect(update).toHaveBeenCalledWith(
+      `${SETTING_PATHS.WORKTREE_PRESETS}.docs`,
+      undefined
+    );
+    expect(update).toHaveBeenCalledTimes(1);
+  });
   for (const scope of [
     SETTING_SCOPES.USER,
     SETTING_SCOPES.WORKSPACE,
@@ -69,10 +78,10 @@ describe("worktree preset settings", () => {
         target: { value: "lane" },
       });
       fireEvent.click(screen.getByRole("button", { name: "Add preset" }));
-      expect(update).toHaveBeenCalledWith(SETTING_PATHS.WORKTREE_PRESETS, {
-        docs: named,
-        lane: { mode: "managed" },
-      });
+      expect(update).toHaveBeenCalledWith(
+        `${SETTING_PATHS.WORKTREE_PRESETS}.lane`,
+        { mode: "managed" }
+      );
       fireEvent.click(
         screen.getByLabelText("Use docs as a default for new workflows")
       );
@@ -89,11 +98,19 @@ describe("worktree preset settings", () => {
       const name = screen.getByLabelText("Name");
       fireEvent.change(name, { target: { value: "renamed" } });
       fireEvent.blur(name);
-      expect(update).toHaveBeenCalledWith(SETTING_PATHS.WORKTREE_PRESETS, {
-        renamed: named,
-      });
+      expect(update).toHaveBeenCalledWith(
+        `${SETTING_PATHS.WORKTREE_PRESETS}.renamed`,
+        named
+      );
+      expect(update).toHaveBeenCalledWith(
+        `${SETTING_PATHS.WORKTREE_PRESETS}.docs`,
+        undefined
+      );
       fireEvent.click(screen.getByLabelText("Delete preset docs"));
-      expect(update).toHaveBeenCalledWith(SETTING_PATHS.WORKTREE_PRESETS, {});
+      expect(update).toHaveBeenCalledWith(
+        `${SETTING_PATHS.WORKTREE_PRESETS}.docs`,
+        undefined
+      );
     });
   }
 });

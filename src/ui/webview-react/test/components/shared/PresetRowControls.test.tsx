@@ -83,14 +83,9 @@ describe("worktree preset row controls", () => {
       fireEvent.click(screen.getByRole("button", { name: "Save" }));
       expect(postMessage).toHaveBeenCalledWith({
         type: MESSAGE_TYPES.UPDATE_GLOBAL_SETTING,
-        path: SETTING_PATHS.WORKTREE_PRESETS,
+        path: `${SETTING_PATHS.WORKTREE_PRESETS}.mine`,
         scope,
-        value: {
-          [scope === SETTING_SCOPES.USER
-            ? "userExisting"
-            : "workspaceExisting"]: mine,
-          mine,
-        },
+        value: mine,
       });
     }
   );

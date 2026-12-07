@@ -1,3 +1,4 @@
+import { applyPresetLibraryChanges } from "@utils/presetLibraryWrites";
 import {
   PresetDefaultCheckbox,
   scopedPresetLibraryAfterEdit,
@@ -146,7 +147,12 @@ function ConditionPresetsCard({
     const added = Object.keys(nextLibrary).filter(
       (name) => !hasOwn(library, name)
     );
-    onUpdate(SETTING_PATHS.CONDITION_PRESETS, nextLibrary);
+    applyPresetLibraryChanges(
+      onUpdate,
+      SETTING_PATHS.CONDITION_PRESETS,
+      library,
+      nextLibrary
+    );
     // A rename is one name leaving and one arriving: the default follows it.
     if (
       removed.length === 1 &&
@@ -173,7 +179,14 @@ function ConditionPresetsCard({
           label="Condition Presets"
           sources={sources}
           activeScope={activeScope}
-          onReset={onReset}
+          onReset={() =>
+            applyPresetLibraryChanges(
+              onUpdate,
+              SETTING_PATHS.CONDITION_PRESETS,
+              library,
+              {}
+            )
+          }
         />
       </div>
       <p className="text-xs text-description-fg mb-2">

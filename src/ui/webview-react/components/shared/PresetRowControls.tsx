@@ -1,3 +1,4 @@
+import { setPresetLibraryEntry } from "@utils/presetLibraryWrites";
 import { useState } from "react";
 import {
   PRESET_ROW_SOURCES,
@@ -67,8 +68,7 @@ interface PresetRowControlsProps<T> {
  * badge with Reset, and the "Workflow only" label with Save to library.
  *
  * Save to library owns its own state. It requests a fresh global settings
- * payload and enables Save only once a new one arrives, so the write never
- * spreads a stale per-scope map.
+ * payload and enables Save only once a new one arrives, so the scope selection reflects current settings.
  */
 export function PresetRowControls<T>({
   row,
@@ -100,15 +100,18 @@ export function PresetRowControls<T>({
     ) {
       return;
     }
-    vscode.postMessage({
-      type: MESSAGE_TYPES.UPDATE_GLOBAL_SETTING,
-      path: library.settingsPath,
-      value: {
-        ...(perScope?.[scope] ?? {}),
-        [name]: row.preset,
-      },
-      scope,
-    });
+    setPresetLibraryEntry(
+      (path, value) =>
+        vscode.postMessage({
+          type: MESSAGE_TYPES.UPDATE_GLOBAL_SETTING,
+          path,
+          value,
+          scope,
+        }),
+      library.settingsPath,
+      name,
+      row.preset
+    );
     setSaving(false);
   };
 
