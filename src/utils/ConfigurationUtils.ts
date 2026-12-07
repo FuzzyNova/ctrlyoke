@@ -25,7 +25,7 @@ import {
   FONT_SIZE_LIMITS,
   clampFontSize,
 } from "../types/CtrlYokeSettings";
-import type { PriorContext } from "../types/CtrlYokeTypes";
+import type { PriorContext, StepPreset } from "../types/CtrlYokeTypes";
 import type { ToolPermissionConfig } from "../types/ExecutionPropertyTypes";
 import type { StatusLineSegment } from "./StatuslineFormat";
 import {
@@ -585,6 +585,28 @@ export const ConfigurationUtils = {
   /** Get the named step preset library. */
   getStepPresets() {
     return configService.get(CONFIG_KEYS.STEP_PRESETS) ?? {};
+  },
+
+  /**
+   * The step preset library, one map per scope. `getScoped` withholds an
+   * untrusted workspace's sensitive values, so the workspace map is the
+   * trusted part only. Neither map is merged: lookup order is the caller's.
+   */
+  getStepPresetLibrary(): {
+    user: Record<string, StepPreset>;
+    workspace: Record<string, StepPreset>;
+  } {
+    // A scoped read is a partial slice; schema validation guarantees each
+    // entry has its required `step`.
+    const read = (scope: SettingWriteScope) =>
+      (configService.getScoped("stepPresets", scope) ?? {}) as Record<
+        string,
+        StepPreset
+      >;
+    return {
+      user: read(SETTING_SCOPES.USER),
+      workspace: read(SETTING_SCOPES.WORKSPACE),
+    };
   },
 
   getWorktreePresets() {

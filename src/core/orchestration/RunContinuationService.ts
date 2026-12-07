@@ -1,8 +1,10 @@
 import { classifySubWorkflowWorktree } from "../../utils/WorktreeConfigShape";
 import { isQueuedChildWork } from "../../utils/StepStatusDerivation";
+import { mergeConditionsPatch } from "../../utils/ConditionsPatch";
 import * as fs from "fs/promises";
 import { isDeepStrictEqual } from "util";
 import type {
+  ConditionPreset,
   ParallelGroupDefinition,
   RunRef,
   RunnerHostIdentity,
@@ -492,7 +494,9 @@ export class RunContinuationService {
     globalMaxSteps: number,
     lineageRepository: WorkflowLineageRepository = new WorkflowLineageRepository(),
     allowInterruptedRun: boolean = false,
-    position: QueuePosition | number = QUEUE_POSITION.END
+    position: QueuePosition | number = QUEUE_POSITION.END,
+    /** Condition presets the tail's steps need, added in the same write. */
+    conditionsPatch?: Record<string, ConditionPreset>
   ): Promise<{
     workingFile: WorkingFile;
     definitionRevision: number;
@@ -534,7 +538,8 @@ export class RunContinuationService {
             position,
             globalMaxSteps,
             allowInterruptedRun,
-            ids
+            ids,
+            conditionsPatch
           ),
         { action: RUN_CONTINUATION_ACTIONS.APPEND, lineageRepository }
       );
@@ -564,7 +569,9 @@ export class RunContinuationService {
           incomingTopology,
           position,
           globalMaxSteps,
-          allowInterruptedRun
+          allowInterruptedRun,
+          undefined,
+          conditionsPatch
         );
         const workingFile: WorkingFile = {
           ...transformed,
@@ -605,7 +612,9 @@ export class RunContinuationService {
      * `steps`, when the caller already parsed it (a file child). Lets the
      * merge-lane check see a file child, which it otherwise never parses.
      */
-    incomingWorktreePlans?: readonly (SubWorkflowWorktreePlan | undefined)[]
+    incomingWorktreePlans?: readonly (SubWorkflowWorktreePlan | undefined)[],
+    /** Condition presets the steps need, added in the same write. */
+    conditionsPatch?: Record<string, ConditionPreset>
   ): Promise<RunParallelJoinMutationResult> {
     if (position !== QUEUE_POSITION.PARALLEL_WITH_CURRENT) {
       throw new Error(
@@ -637,6 +646,7 @@ export class RunContinuationService {
               workspaceRoot,
               executionRoot,
               incomingWorktreePlans,
+              conditionsPatch,
             },
             ids
           ),
@@ -673,6 +683,7 @@ export class RunContinuationService {
             workspaceRoot,
             executionRoot,
             incomingWorktreePlans,
+            conditionsPatch,
           }
         );
         const workingFile: WorkingFile = {
@@ -1485,8 +1496,14 @@ export function transformAppend(
   position: QueuePosition | number,
   globalMaxSteps: number,
   allowInterruptedRun: boolean,
-  ids?: InlineIdAllocator
+  ids?: InlineIdAllocator,
+  conditionsPatch?: Record<string, ConditionPreset>
 ): { workingFile: WorkingFile; result: RunAppendTransformResult } {
+  // Resolved first: a conflicting name refuses the append before any write.
+  const mergedConditions = mergeConditionsPatch(
+    source.conditions,
+    conditionsPatch
+  );
   const sourceState = source._runtime?.executionState;
   if (
     !allowInterruptedRun &&
@@ -1605,6 +1622,7 @@ export function transformAppend(
   );
   const workingFile: WorkingFile = {
     ...source,
+    ...(mergedConditions ? { conditions: mergedConditions } : {}),
     steps: nextTopology.steps,
     parallelGroups: nextTopology.parallelGroups,
     _runtime: {
@@ -1655,9 +1673,15 @@ export function transformJoinActiveGroup(
     workspaceRoot: string;
     executionRoot?: string;
     incomingWorktreePlans?: readonly (SubWorkflowWorktreePlan | undefined)[];
+    /** Condition presets the steps need, added in the same write. */
+    conditionsPatch?: Record<string, ConditionPreset>;
   },
   ids?: InlineIdAllocator
 ): { workingFile: WorkingFile; result: RunParallelJoinTransformResult } {
+  const mergedConditions = mergeConditionsPatch(
+    source.conditions,
+    options.conditionsPatch
+  );
   const sourceState = source._runtime?.executionState;
   if (sourceState !== EXECUTION_STATES.RUNNING) {
     throw new Error(
@@ -1865,6 +1889,7 @@ export function transformJoinActiveGroup(
   };
   const workingFile: WorkingFile = {
     ...source,
+    ...(mergedConditions ? { conditions: mergedConditions } : {}),
     steps: nextTopology.steps,
     parallelGroups: nextTopology.parallelGroups,
     _runtime: {

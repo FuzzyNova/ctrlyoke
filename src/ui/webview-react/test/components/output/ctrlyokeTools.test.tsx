@@ -545,6 +545,51 @@ describe("ctrlyoke MCP tool views", () => {
     );
   });
 
+  it("shows an append_step preset item by name and params instead of an empty prompt", () => {
+    const params = parseAppendStepParams({
+      steps: [
+        { preset: "fix-tests" },
+        {
+          preset: "merge-branch",
+          params: { branch: "dev" },
+          name: "Merge dev",
+        },
+        { prompt: "plain" },
+      ],
+      position: "end",
+    })!;
+    expect(params).toBeDefined();
+    const result = parseAppendStepResultText(
+      JSON.stringify({
+        ...appendResult,
+        stepsAdded: 3,
+        insertIndex: 1,
+        insertedEndIndex: 3,
+        parallelGroupsAdded: [],
+      })
+    )!;
+    render(
+      <AppendStepBody
+        params={params}
+        result={result}
+        server={MCP_SERVER_IDS.CTRLYOKE}
+        tool="append_step"
+        expansion={{ ...DEFAULT_TOOL_CALL_EXPANSION_STATE }}
+        onExpansionChange={vi.fn()}
+      />
+    );
+    expect(screen.getByText("Preset fix-tests")).toBeInTheDocument();
+    expect(
+      screen.getByText("Preset merge-branch · branch=dev")
+    ).toBeInTheDocument();
+    expect(screen.getByText("Merge dev")).toBeInTheDocument();
+    expect(screen.getAllByText("Step preset")).toHaveLength(2);
+    expect(screen.getByText("plain")).toBeInTheDocument();
+    expect(appendStepSearchText(params, result)[1]).toContain(
+      "#3 · Merge dev · Step preset · Preset merge-branch · branch=dev"
+    );
+  });
+
   it("keeps read_notes find text aligned and estimates narrow and wide rows", () => {
     const raw = JSON.stringify(readNotesResult);
     const data = {
