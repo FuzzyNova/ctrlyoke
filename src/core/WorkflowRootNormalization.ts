@@ -159,9 +159,11 @@ export function copyWorkflowLevelProperties(
         : value
     );
   }
+  copy("_templateMeta", source._templateMeta);
   copy(PROMPT_PROPERTIES.VARS, source.vars);
   copy(PROMPT_PROPERTIES.CONDITIONS, source.conditions);
   copy(PROMPT_PROPERTIES.WORKTREE_PRESETS, source.worktreePresets);
+  copy(PROMPT_PROPERTIES.STEP_PRESETS, source.stepPresets);
 }
 
 /** True for an authored `parallel:` container (an own `parallel` key). */

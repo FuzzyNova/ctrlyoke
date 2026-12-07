@@ -47,6 +47,7 @@ import {
 import type {
   WorktreePreset,
   ConditionPreset,
+  StepPreset,
   ConditionPresetReference,
   ErrorBehavior,
   EndCondition,
@@ -174,6 +175,7 @@ export interface CtrlYokeGlobalSettings {
   /** Named condition presets available for seeding. */
   conditionPresets: Record<string, ConditionPreset>;
   worktreePresets: Record<string, WorktreePreset>;
+  stepPresets?: Record<string, StepPreset>;
   // General (format/template/behavior toggles)
   general: {
     defaultFormat: "yaml" | "json";

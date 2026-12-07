@@ -558,6 +558,8 @@ export interface PromptFile extends ExecutionProperties {
   conditions?: Record<string, ConditionPreset>;
   /** Author-defined worktree presets MCP agents may queue lanes with (D14). */
   worktreePresets?: WorktreePresets;
+  /** Named presets copied into the queue when used. */
+  stepPresets?: Record<string, StepPreset>;
   prompt?: string;
   steps?: WorkflowStep[];
   /** Normalized flat-step topology for authored parallel groups. */
@@ -1727,6 +1729,24 @@ export function isParentRunPriorContext(value: unknown): boolean {
     value === PRIOR_CONTEXT_KEYWORDS.FINAL_STEP_PREVIOUS ||
     (value !== null && typeof value === "object" && "previous" in value)
   );
+}
+
+/** A reusable queue step copied into a workflow when used. */
+export interface StepPreset {
+  description?: string;
+  params?: Record<
+    string,
+    {
+      type?: "text" | "file" | "directory" | "select";
+      description?: string;
+      default?: string;
+      options?: string[];
+      multiline?: boolean;
+    }
+  >;
+  mcp?: boolean;
+  conditions?: Record<string, ConditionPreset>;
+  step: WorkflowStep;
 }
 
 /** Union type for all workflow steps */

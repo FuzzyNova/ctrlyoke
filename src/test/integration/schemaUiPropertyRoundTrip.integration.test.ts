@@ -105,6 +105,8 @@ function promptStepOwnBranch(): SchemaObject {
  * `properties`, and are already covered by `promptPropertyRoundTrip`.
  */
 const NOT_AUTHORABLE = new Map<string, string>([
+  // Stage 5 of STEP_PRESETS_AND_ADD_STEP_MENU_PLAN adds the workflow-root editor.
+  ["stepPresets", "workflow-root preset editor is planned for stage 5"],
   ["_runtime", "engine-written runtime block"],
   ["_templateMeta", "template-authoring surface, not a workflow property"],
   [

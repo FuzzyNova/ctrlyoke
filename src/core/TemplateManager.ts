@@ -32,6 +32,7 @@ import { PromptFileParser } from "./PromptFileParser";
 import type { PromptFile } from "../types/CtrlYokeTypes";
 import { loadYamlDocument, WORKFLOW_YAML_SCHEMA } from "./WorkflowYamlSchema";
 import { effectiveTemplateWorktreePresets } from "../types/BuiltInWorktreePresets";
+import { effectiveTemplateStepPresets } from "../types/BuiltInStepPresets";
 import { effectiveTemplateConditions } from "../types/BuiltInConditionPresets";
 import { quoteReferencePath } from "../utils/ContextReferenceBuilder";
 
@@ -727,6 +728,8 @@ export class TemplateManager {
     if (conditions !== undefined) parsed.conditions = conditions;
     const worktreePresets = effectiveTemplateWorktreePresets(parsed, true);
     if (worktreePresets !== undefined) parsed.worktreePresets = worktreePresets;
+    const stepPresets = effectiveTemplateStepPresets(parsed, true);
+    if (stepPresets !== undefined) parsed.stepPresets = stepPresets;
     delete parsed["_templateMeta"];
 
     // Validate/normalize with the same schema and step-building logic a

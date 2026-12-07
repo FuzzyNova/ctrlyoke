@@ -6044,6 +6044,7 @@ export const PROMPT_PROPERTIES = {
   VARS: "vars",
   CONDITIONS: "conditions",
   WORKTREE_PRESETS: "worktreePresets",
+  STEP_PRESETS: "stepPresets",
   USAGE_GUARD: "usageGuard",
   WORKTREE: "worktree",
   TRUSTED_EXTERNAL_ROOTS: "trustedExternalRoots",

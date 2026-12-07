@@ -505,6 +505,11 @@ export const VAR_SUBSTITUTION_EXCLUDED_FIELDS = [
     reason: "Preset definitions and parameter names are author-only contracts.",
   },
   {
+    path: "stepPresets",
+    reason:
+      "Preset definitions are copied when used and never substituted in place.",
+  },
+  {
     path: "worktreePresets",
     reason:
       "Preset definitions are author-only contracts; a preset's base and setup are substituted by the lane once copied into its worktree.",

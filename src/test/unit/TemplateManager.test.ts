@@ -2135,6 +2135,35 @@ suite("Template built-in conditions and variable order", () => {
     );
   });
 
+  test("copies step built-ins, honors authored presets, and rejects unknown names", async () => {
+    const tm = makeManager();
+    const template: any = {
+      schemaVersion: 2,
+      _templateMeta: { stepPresets: ["fix-tests"] },
+      steps: [{ prompt: "hello" }],
+    };
+    tm.getTemplateContent = async () => JSON.stringify(template);
+    const first = await tm.createWorkflow("test", {});
+    assert.match(first.stepPresets["fix-tests"].step.prompt, /project's tests/);
+    first.stepPresets["fix-tests"].step.prompt = "changed";
+    assert.match(
+      (await tm.createWorkflow("test", {})).stepPresets["fix-tests"].step
+        .prompt,
+      /project's tests/
+    );
+    template.stepPresets = { "fix-tests": { step: { prompt: "authored" } } };
+    assert.strictEqual(
+      (await tm.createWorkflow("test", {})).stepPresets["fix-tests"].step
+        .prompt,
+      "authored"
+    );
+    template._templateMeta.stepPresets = ["missing"];
+    await assert.rejects(
+      tm.createWorkflow("test", {}),
+      /Unknown built-in step preset: missing/
+    );
+  });
+
   test("copies worktree built-ins, honors authored presets, and rejects unknown names", async () => {
     const tm = makeManager();
     const template: any = {

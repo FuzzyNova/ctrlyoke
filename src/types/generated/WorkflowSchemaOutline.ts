@@ -293,6 +293,10 @@ export const WORKFLOW_SCHEMA_OUTLINE: Readonly<
         ],
         "description": "Restricts, extends, or disables this workflow's external-root access relative to the user/workspace defaults. Omit this field entirely to inherit the live union of approved user + workspace permissions.trustedExternalRoots (today's behavior, unchanged). When set, the array REPLACES that inherited union rather than adding to it — it may contain brand-new roots this workflow alone needs (widening, without growing the user/workspace list for every other workflow) and/or a deliberately narrowed subset of already-trusted roots (restricting a risky workflow to less than the everyday default); either way every root in the array still needs its own one-time approval unless already approved at a broader scope. These roots bound where terminal commands can write only while `sandbox` resolves to true (they become the sandbox's extra writable roots, none under `sandboxMode: read-only`); with the sandbox off or None they limit the directories given to ctrlyoke and the harness's file tools, not what a shell command can reach. Not substituted: Approval is keyed to the authored value."
       },
+      "stepPresets": {
+        "valueKind": "object",
+        "description": "Named step presets copied into the queue when used, never substituted in place."
+      },
       "script": {
         "valueKind": "string",
         "description": "Shell command or path to script. Relative paths are checked in this order: execution directory, workspace root, `.ctrlyoke/`, then `~/.ctrlyoke/scripts/`."
@@ -1009,6 +1013,10 @@ export const WORKFLOW_SCHEMA_OUTLINE: Readonly<
         "valueKind": "object",
         "description": "Named worktree presets, each the managed or the named object form (`worktree: { use: \"<name>\" }`). MCP agents may attach one to an appended step by name, queuing it as a lane: a single-step sub-workflow in that worktree. Authored `worktree` values can reference a preset the same way. Agents can choose a preset but can never supply or override its fields, including `setup`. A lane holds a copy taken when it is queued, so later edits do not change lanes already queued. Without this property, agents cannot queue steps in their own worktree. A managed preset gives every use a fresh branch. A named preset targets one persistent worktree that ctrlyoke never commits, merges or removes: lanes from it share that worktree, so they run one at a time (two members of one parallel group may not use it, and a lane fails at start while another run holds that worktree), each starts where the last one left off, with its commits and any uncommitted changes, and the branch is never merged. Use a managed preset for parallel lanes. Not substituted: Preset definitions are author-only contracts; a preset's base and setup are substituted by the lane once copied into its worktree."
       },
+      "stepPresets": {
+        "valueKind": "object",
+        "description": "Named step presets copied into the queue when used, never substituted in place."
+      },
       "type": {
         "valueKind": "string",
         "enum": [
@@ -1530,6 +1538,10 @@ export const WORKFLOW_SCHEMA_OUTLINE: Readonly<
       "variables": {
         "valueKind": "object",
         "description": "Metadata for placeholders used by this template, keyed by variable name."
+      },
+      "stepPresets": {
+        "valueKind": "array",
+        "description": "Names of built-in step presets copied into the workflow. An authored preset of the same name takes precedence. Unknown names fail instantiation."
       }
     },
     "forbiddenKeys": []
