@@ -1,6 +1,6 @@
 # Step presets and the Add step menu
 
-**Status:** in progress (planned 2026-12-06; stages 0–4 done; see `## Progress`). Follows
+**Status:** in progress (planned 2026-12-06; stages 0–5 done, review fixes pending; see `## Progress`). Follows
 `dev/implemented/CONDITION_PRESETS_UX_PLAN.md` and builds on the shared catalog
 pieces that `dev/implemented/WORKTREE_PRESETS_UX_PLAN.md` extracted
 (`components/shared/PresetCatalogEditor.tsx`, `PresetRowControls.tsx`). Two connected
@@ -812,22 +812,62 @@ preset)` action modelled on `enterEditMode`.
     pending. `npm test` green in pass 7 (before the fix; the fix's own tests
     pass).
 
+- 2026-12-07, round 7 (reviewed in pass 8). Stage 5 is complete, with three
+  bugs left for round 8 (see Next).
+  - a16c89e65: per-entry library writes. `utils/presetLibraryWrites.ts`
+    (`setPresetLibraryEntry`, `deletePresetLibraryEntry`,
+    `applyPresetLibraryChanges`, which refuses dotted names). It is used by
+    `PresetRowControls`, `SaveStepPresetModal`, the condition presets card
+    (`DefaultsValidationPage`) and `WorktreePresetsCard`. Reset deletes each
+    visible entry, so an untrusted workspace's withheld entries survive.
+  - 9bd0aafcd: Settings → **Step Presets** tab (`StepPresetsSection`, shared
+    `components/shared/StepPresetsEditor.tsx`), and **Manage presets…** in
+    the Add step menu (`revealGlobalSetting`, which closes the mobile steps
+    overlay first). `STEP_PRESET_PARAM_NAME_PATTERN` added.
+  - e1f9c9278: the `PRESET` editor target (`editorStore`
+    `openPresetEditor`/`originalPreset`, `utils/editorStepBuilder.ts`
+    `buildEditorStep` extracted from the execution-preview snapshot,
+    `utils/presetEditor.ts` `savePresetEditorEdit`/`openPresetInEditor`,
+    `useEditorConditionCatalog`). **Edit step** appears on the settings
+    page's active-scope rows.
+  - 9d0cca78c: the properties panel's **Step presets (N)** section (on the
+    Validation tab, under Condition presets; root and multi-step inline
+    definitions), `applyWorkflowStepPresetChanges`, and the parity guard
+    (`stepPresets` moved to `UI_CONTROL_IDS`).
+  - 8a64000e1: the "Step presets" guide section
+    (`docs/workflows/end-conditions.md#step-presets`, beside condition
+    presets), with links from the dashboard guide and MCP reference.
+  - Review fixes (pass 8), 28099a770: `applyPresetLibraryChanges` compares
+    with `jsonDeepEqual` (key order no longer forces a write), and two test
+    files formatted. `npm test` green in pass 8.
+
 ### Next
 
-- **Round 7 (stage 5, queued):**
-  1. Per-entry library writes (see "Library writes are per entry" under
-     stage 5): one webview helper, used by `PresetRowControls`' Save to
-     library and the settings cards for `conditionPresets` and
-     `worktreePresets`, with set, delete and rename.
-  2. The settings **Step presets** page and **Manage presets…** in the Add
-     step menu (decision 10, first bullet), without **Edit step**.
-  3. The `PRESET` editor target (design under stage 5), with **Edit step** on
-     the settings page.
-  4. The properties panel's **Step presets (N)** section (with **Edit step**
-     and Save to library), and the parity guard (`NOT_AUTHORABLE` →
-     `UI_CONTROL_IDS`).
-  5. Docs: the "Step presets" section in the workflows guide, CHANGELOG.
-- **Round 8:** whole-spec audit against the code, then move to
+- **Round 8 (queued): the review's bugs.**
+  1. **Preset Save drops field edits.** `buildEditorStep` was the dry-run
+     preview builder, not the save builder: it never writes `secrets`, and it
+     keeps the old `color`, `sandbox`, `sandboxMode` and `additionalArgs` when
+     the author resets them. A custom end condition left blank is saved as
+     `{ script: "" }` instead of being removed. Both `savePresetEditorEdit`
+     and Save as preset's capture of unsaved edits go through it. Fix: build
+     a saved step from the same values as Update
+     (`buildPropertyUpdateValues`, applying `clearProperties`), and make Save
+     as preset use it too. The dry-run snapshot may share it if its output
+     stays the same in its tests. Also: Save for a library preset must
+     respect read-only settings and the shared layer, as
+     `SaveStepPresetModal` does.
+  2. **A workflow-map rename can lose the preset.** It is two messages (save
+     the new name, delete the old). If the save is refused (the name was
+     taken meanwhile from another client), the delete still runs. Fix: an
+     optional `renameFrom` on `SET_WORKFLOW_STEP_PRESET`, applied in the
+     same definition write by `applyStepPresetMutation`, used by
+     `applyWorkflowStepPresetChanges` for a rename.
+  3. **`append_step` queues an empty preset step** (the pass 8 audit's only
+     gap). Decision 7 says an agent never queues an unfinished step, but the
+     `{ preset }` item skips the empty-prompt check. Fix: refuse it in the
+     preset branch of `materializeAppendStep` (`isUnfinishedStep`), flat and
+     as a lane; a preset step with `enabled: false` stays allowed.
+- **Round 9:** final audit against the code, then mark complete and move to
   `dev/implemented/`.
 
 ### Decisions
@@ -957,3 +997,22 @@ preset)` action modelled on `enterEditMode`.
   with its warning. MCP `append_step` does not refuse one either, so an
   agent could queue an unfinished step through a preset. Low risk (an author
   would have to save it); revisit in the round 8 audit.
+- **MCP refuses an empty preset step; the dashboard doesn't** (pass 8).
+  Decision 7 keeps agents from queueing unfinished steps, so `append_step`
+  rejects a preset whose materialized step is empty and enabled (round 8).
+  Saving an empty step as a preset and inserting one from the Add step menu
+  stay allowed: the author sees the warning.
+- **Pass 8 whole-spec audit.** Every decision, the settings shape, the
+  schema changes and each stage's tests were checked against the code. Apart
+  from the three round 8 bugs, everything is implemented or departs only
+  where a decision above records it.
+- **Step presets section placement** (pass 8): the properties panel puts it
+  on the Validation tab under Condition presets, and the guide section lives
+  in `docs/workflows/end-conditions.md` beside condition presets. A workflow
+  map may shadow a built-in name (decision 4), so the panel reserves none;
+  the library still refuses built-in names.
+- **Optimistic saves** (pass 8): Save in the `PRESET` target leaves the
+  target right after posting, so a host refusal (revision conflict, schema)
+  loses the edits, as queue-step Update already does. Only a preset that
+  vanished before Save keeps them. Accepted; revisit with the dashboard's
+  general save-failure handling.
