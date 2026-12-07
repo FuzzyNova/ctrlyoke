@@ -495,29 +495,51 @@ orchestrated workflow: this plan, `PROPERTIES_PAGES_REDESIGN_PLAN.md` and
   - Review fixes (0d8bf12f3): stale page names in the worktrees, dashboard,
     prompt editor and sub-workflow docs; the checkbox in the CHANGELOG.
 
+- **Round 3 (reviewed 2026-12-07):** both lanes merged (the panel lane
+  ended `conflict` on CHANGELOG.md and `StepPresetsEditor.tsx`, resolved in
+  fb17c25e5); `npm test` green on the combined result.
+  - Step presets section and inline cleanup (97fec9305): the Step presets
+    section is an include-checkbox catalog on `buildPresetRows`; every panel
+    step preset change is one whole-map `SET_WORKFLOW_STEP_PRESET` write
+    (`presets` form) on the draft, live run, on-disk run and inline
+    projection paths; `McpPresetSummary` on the MCP page;
+    `isSingleStepInline` removed; the round 2 test gaps.
+  - `defaults.stepPresets` (35a6dd8ea): settings schema, types, config,
+    payload, seeding in `PromptFileLoader` (unknown names warn), **Add to
+    new workflows** on all three settings cards, the step presets card's
+    border, settings search; the round 2 engine test gaps.
+  - Review fix: the `setWorkflowStepPreset` doc comment describes the
+    whole-map form.
+  - Unified stages 1, 2 (except the panel's reset-all) and 3 are done.
+
 ### Next
 
-- **Round 3 (queued 2026-12-07), two lanes:**
-  - **Step presets section and inline cleanup** (panel only): Step presets
-    section rebuilt on `buildPresetRows` with include checkboxes, its
-    **Remove unused** as one write, the MCP page summary line, removing
-    `isSingleStepInline`, and the round 2 review's test gaps (library row
-    copied with `mcp: false` for all three kinds, condition use counts from
-    workflow-level and `finalStep` references, the panel step preset
-    checkbox).
-  - **`defaultStepPresets` end to end** (decision 11): settings schema,
-    types, config, payload, seeding in `PromptFileLoader`, **Add to new
-    workflows** on the step presets settings card, relabel the other two
-    cards; plus the round 2 engine test gaps (single-step inline `{ use }`
-    resolved at run time, schema prompt-arm rejection at the file root).
-- **Round 4:** the panel's reset-all seeding `defaultStepPresets` (needs both
-  round 3 lanes: the payload and the one-write step preset path), then
-  unified stage 4 begins.
-- **Round 4–5:** unified stage 4 (pickers list library presets with
-  copy-in; generalized presets patch on `INSERT_WORKFLOW_STEP`,
-  `UPDATE_PROMPT`, `EXECUTE_PROMPT`).
+- **Round 4 (queued 2026-12-07), two lanes:**
+  - **Pickers list library presets** (webview): stage 4 items 1 and 2 (a
+    shared picker-options helper for conditions and worktrees,
+    `ConditionSourceSelect`, the worktree picker and **Script presets ›**
+    on it; workflow-level picks copy at pick), decision 8's empty-row text
+    and **Manage presets…**, the panel's reset-all seeding
+    `defaults.stepPresets`, and round 3 review leftovers (the MCP summary
+    line in the properties panel docs, a test that renaming a workflow step
+    preset onto a library or built-in name is refused, moving
+    `includesCtrlYokeServer` out of `McpPresetSummary.tsx` if a shared
+    helper fits).
+  - **Generalized presets patch** (engine and messages): stage 4 item 3's
+    host half: `mergeConditionsPatch` generalized to any preset map;
+    `INSERT_WORKFLOW_STEP`, `UPDATE_PROMPT`, `EXECUTE_PROMPT` (queue and
+    send) and the final step's save accept `conditions` and
+    `worktreePresets` patches in the same write and undo entry as the step;
+    the pure `presetPatchForStep` helper (webview-safe, not yet wired).
+- **Round 5:** stage 4 step pickers wired: the editor catalog (and a
+  worktree counterpart) includes library presets, saves send
+  `presetPatchForStep`'s patch, the `PRESET` target copies into the
+  preset's `conditions`, a file child offers only its file's presets; the
+  unchecking confirm, **Unused** and "choose it again" wording; stage 4
+  docs and the CHANGELOG **Changed** entry for condition presets.
 - **Rounds 6+:** step preset references stages 1–5 (engine boundaries first,
-  then pending edits, dashboard, MCP/CLI, docs).
+  then pending edits, dashboard, MCP/CLI, docs). The references plan's
+  `stepPresets` insert patch reuses round 4's generalized patch.
 
 ### Decisions
 
@@ -536,10 +558,18 @@ orchestrated workflow: this plan, `PROPERTIES_PAGES_REDESIGN_PLAN.md` and
   newly allowed maps yet).
 - `StepPresetsSection` on the Definitions settings page has no card border,
   unlike the other two cards. Left as is until round 3 rebuilds it.
-- Step preset **Remove unused** currently sends one `SET_WORKFLOW_STEP_PRESET`
-  per name (several undo entries), because step presets aren't part of the
-  properties update. Round 3 makes it one write; step preset references
-  stage 2 (undo over `stepPresets`) builds on the same path.
+- The panel's step preset writes replace the whole `stepPresets` map with
+  the panel's copy (round 3), as its `conditions` and `worktreePresets`
+  writes already do through the properties update. A stale panel can
+  therefore drop an entry another client added meanwhile; accepted for
+  consistency with the other two maps. Single-entry writes (Save as
+  preset, the editor's `PRESET` target) still merge where written. Step
+  preset references stage 2 (undo over `stepPresets`) builds on this path.
+- The settings key is `defaults.stepPresets` (payload `defaultStepPresets`),
+  matching `defaults.conditions` and `defaults.worktreePresets`; decision
+  11's "`defaultStepPresets`" names the payload field.
+- The lane steps' own final summaries weren't captured in `read_output`
+  (only the lane setup's output), so round reviews rely on the diffs.
 - The settings library rows get the MCP checkbox but no decision 10 warning:
   a library has no steps to count, so "nothing uses it" can't be judged there.
 - Redesign stage 3 screenshot recapture, for the next media pass (not
