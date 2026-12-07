@@ -26,6 +26,7 @@ import {
   type ResolvedWorkflowSnapshot,
   SubWorkflowStep,
   getFinalStepPassCount,
+  unfinishedStepsRefusal,
   type WorkflowAttemptTarget,
 } from "../types/CtrlYokeTypes";
 import {
@@ -1014,7 +1015,11 @@ export class SubWorkflowStepRunner {
     const bytes = await fs.readFile(resolvedPath);
     this.subWorkflowParser ??= new PromptFileParser(this.deps.platform);
     const parser = this.subWorkflowParser;
-    const parsed = await parser.parsePromptFileContent(resolvedPath, bytes);
+    // Launching the child: an empty inline workflow is refused at parse, and an
+    // empty step is refused below by name, like any other launch.
+    const parsed = await parser.parsePromptFileContent(resolvedPath, bytes, {
+      refuseEmptyInlineWorkflows: true,
+    });
     const invalid = (detail: string) => ({
       ok: false as const,
       failureMessage: `Sub-workflow could not start: ${path.basename(resolvedPath)} is invalid: ${detail}`,
@@ -1031,8 +1036,11 @@ export class SubWorkflowStepRunner {
       parallelGroups: parsed.parallelGroups,
       workflowProperties: parsed,
       outerTemplate: parsed.outerTemplate,
+      allowEmptySteps: true,
     });
     if (!validation.valid) return invalid(validation.errors.join("; "));
+    const unfinished = unfinishedStepsRefusal(parsed.steps, parsed.finalStep);
+    if (unfinished) return invalid(unfinished);
     return {
       ok: true,
       snapshot: {

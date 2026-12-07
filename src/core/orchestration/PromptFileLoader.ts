@@ -308,8 +308,10 @@ export class PromptFileLoader {
         workflowProperties: promptFile,
         outerTemplate: promptFile.outerTemplate,
         runFile,
-        // A run's own file is refused at start (see above); an authored file is not.
-        allowEmptySteps: runFile ? true : undefined,
+        // Unfinished steps and inline workflows load with a warning in any
+        // file; the startup pipeline refuses to run them, naming the steps.
+        workingFile: true,
+        allowEmptySteps: true,
       }
     );
     if (!validation.valid) {

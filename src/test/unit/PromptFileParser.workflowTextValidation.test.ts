@@ -567,25 +567,62 @@ suite("PromptFileParser empty steps", () => {
     );
   });
 
-  test("a launch parse and an authored file report no warning and refuse the step instead", async () => {
+  test("a launch parse, a working file and an authored file all load an empty step with its warning", async () => {
     const definition = { steps: [{ prompt: "" }, { prompt: "ok" }] };
     const launch = await writeAndParse("working", definition, {
       refuseEmptyInlineWorkflows: true,
     });
     assert.ok(launch);
-    assert.deepStrictEqual(emptyStepWarnings(launch), []);
-    for (const options of [{}, { workingFile: false }]) {
-      const result = parser.validateWorkflowSteps(launch.steps ?? [], options);
+    assert.strictEqual(emptyStepWarnings(launch).length, 1);
+    const authored = await writeAndParse("authored", definition);
+    assert.ok(authored, parser.lastParseError?.message ?? "parse failed");
+    assert.deepStrictEqual(
+      emptyStepWarnings(authored).map((warning) => warning.propertyPointer),
+      ["/steps/0"]
+    );
+    // Step validation called directly (no caller opted in) still rejects it.
+    for (const parsed of [launch, authored]) {
+      const result = parser.validateWorkflowSteps(parsed.steps ?? []);
       assert.strictEqual(result.valid, false);
       assert.ok(result.errors.some((error) => /Empty prompt text/.test(error)));
     }
-    // An authored file's own step validation refuses it the same way.
-    const authored = await writeAndParse("authored", definition);
-    assert.deepStrictEqual(emptyStepWarnings(authored), []);
-    assert.strictEqual(
-      parser.validateWorkflowSteps(authored?.steps ?? []).valid,
-      false
+  });
+
+  test("an authored file loads an empty script step, an empty finalStep prompt and an empty inline workflow with warnings", async () => {
+    const parsed = await writeAndParse("authored", {
+      steps: [
+        { type: "script", script: "" },
+        { type: "workflow", workflow: { steps: [] } },
+        { prompt: "ok" },
+      ],
+      finalStep: { prompt: "" },
+    });
+    assert.ok(parsed, parser.lastParseError?.message ?? "parse failed");
+    assert.deepStrictEqual(
+      emptyStepWarnings(parsed).map((warning) => warning.propertyPointer),
+      ["/steps/0", "/finalStep"]
     );
+    assert.ok(
+      parsed.warnings?.some(
+        (warning) =>
+          warning.code ===
+          WORKFLOW_VALIDATION_WARNING_CODES.EMPTY_INLINE_WORKFLOW
+      )
+    );
+  });
+
+  test("a launch parse still refuses an empty inline workflow in an authored file", async () => {
+    const definition = {
+      steps: [{ type: "workflow", workflow: { steps: [] } }],
+    };
+    assert.ok(await writeAndParse("authored", definition));
+    assert.strictEqual(
+      await writeAndParse("authored", definition, {
+        refuseEmptyInlineWorkflows: true,
+      }),
+      null
+    );
+    assert.match(parser.lastParseError?.message ?? "", /No steps found/);
   });
 
   test("a disabled empty step is fine in a working file and in an authored file", async () => {
@@ -608,7 +645,7 @@ suite("PromptFileParser empty steps", () => {
     }
   });
 
-  test("an empty finalStep prompt warns in a working file and is an error elsewhere", async () => {
+  test("an empty finalStep prompt warns on load and is an error from direct step validation", async () => {
     const definition = { steps: [{ prompt: "ok" }], finalStep: { prompt: "" } };
     const working = await writeAndParse("working", definition);
     assert.ok(working);
@@ -661,18 +698,27 @@ suite("PromptFileParser empty steps", () => {
         .valid,
       true
     );
-    // Launch and authored loads refuse it.
+    // Step validation called directly still refuses it; every load keeps it.
     assert.strictEqual(
       parser.validateWorkflowSteps(working.steps ?? []).valid,
       false
     );
     assert.strictEqual(
+      await writeAndParse("working", definition).then(
+        (parsed) => emptyStepWarnings(parsed).length
+      ),
+      2
+    );
+    // A launch parse refuses an unfinished step inside an inline definition
+    // outright, as it does an empty inline workflow.
+    assert.strictEqual(
       await writeAndParse("working", definition, {
         refuseEmptyInlineWorkflows: true,
-      }).then((parsed) => emptyStepWarnings(parsed).length),
-      0
+      }),
+      null
     );
-    assert.strictEqual(await writeAndParse("authored", definition), null);
+    const authored = await writeAndParse("authored", definition);
+    assert.strictEqual(emptyStepWarnings(authored).length, 2);
   });
 
   test("a script reference with an empty use stays an error, even in a working file and when disabled", async () => {

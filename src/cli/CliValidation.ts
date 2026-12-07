@@ -3,6 +3,7 @@ import {
   CLI_VALIDATE_TARGET_KINDS,
   COMPATIBILITY_DIAGNOSTIC_SEVERITIES,
   HARNESS_IDS,
+  WORKFLOW_VALIDATION_WARNING_CODES,
   type CliValidateStrictPolicy,
   type HarnessId,
 } from "../types/DashboardConstants";
@@ -18,7 +19,10 @@ import type {
   HarnessCapabilityRegistrySnapshot,
 } from "../types/CompatibilityTypes";
 import { COMPATIBILITY_DIAGNOSTIC_CODES } from "../types/CompatibilityTypes";
-import type { PromptFile } from "../types/CtrlYokeTypes";
+import type {
+  PromptFile,
+  WorkflowValidationWarning,
+} from "../types/CtrlYokeTypes";
 import { SettingsPropertyResolver } from "../utils/SettingsPropertyResolver";
 
 export type CliValidationTarget =
@@ -64,6 +68,18 @@ const UNVERIFIED_DIAGNOSTIC_CODES = new Set<string>([
   COMPATIBILITY_DIAGNOSTIC_CODES.IMAGE_INPUT_UNVERIFIED,
   COMPATIBILITY_DIAGNOSTIC_CODES.HOOK_EVENT_UNVERIFIED,
 ]);
+
+const UNFINISHED_WARNING_CODES = new Set<string>([
+  WORKFLOW_VALIDATION_WARNING_CODES.EMPTY_STEP,
+  WORKFLOW_VALIDATION_WARNING_CODES.EMPTY_INLINE_WORKFLOW,
+]);
+
+/** Whether a finding says the workflow loads but cannot run yet. */
+export function isUnfinishedStepWarning(
+  warning: WorkflowValidationWarning
+): boolean {
+  return UNFINISHED_WARNING_CODES.has(warning.code);
+}
 
 export function parseCliValidateStrictPolicy(
   value: string

@@ -468,7 +468,7 @@ suite("ctrlyoke validate compatibility command", () => {
 
     const human = await runCli(["validate", workflow], root);
     assert.strictEqual(human.code, 2);
-    assert.match(human.stderr, /Empty prompt text/u);
+    assert.match(human.stderr, /Step 1 is empty/u);
 
     const json = await runCli(["validate", workflow, "--json"], root);
     assert.strictEqual(json.code, 2);
@@ -476,10 +476,71 @@ suite("ctrlyoke validate compatibility command", () => {
       success: boolean;
       parsed: boolean;
       error: string;
+      errorCode: string;
+      warnings: Array<{ code: string }>;
     };
     assert.strictEqual(result.success, false);
     assert.strictEqual(result.parsed, true);
-    assert.match(result.error, /Empty prompt text/u);
+    assert.match(result.error, /Step 1 is empty/u);
+    assert.strictEqual(result.errorCode, "unfinished-steps");
+    assert.deepStrictEqual(
+      result.warnings.map((warning) => warning.code),
+      ["empty-step"]
+    );
+  });
+
+  test("fails on each unfinished step and inline workflow, and not on a disabled empty step", async function () {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "ctrlyoke-validate-"));
+    temporaryRoots.push(root);
+    const unfinished = path.join(root, "unfinished.ctrlyoke.yaml");
+    await fs.writeFile(
+      unfinished,
+      [
+        "steps:",
+        '  - prompt: ""',
+        "  - type: script",
+        '    script: ""',
+        "  - type: workflow",
+        "    workflow:",
+        "      steps: []",
+        "  - prompt: ok",
+        "finalStep:",
+        '  prompt: ""',
+      ].join("\n"),
+      "utf8"
+    );
+    const json = await runCli(["validate", unfinished, "--json"], root);
+    assert.strictEqual(json.code, 2);
+    const result = JSON.parse(json.stdout) as {
+      success: boolean;
+      warnings: Array<{ code: string; propertyPointer: string }>;
+    };
+    assert.strictEqual(result.success, false);
+    assert.deepStrictEqual(
+      result.warnings
+        .filter((warning) =>
+          ["empty-step", "empty-inline-workflow"].includes(warning.code)
+        )
+        .map((warning) => warning.propertyPointer)
+        .sort(),
+      ["/finalStep", "/steps/0", "/steps/1", "/steps/2/workflow"].sort()
+    );
+    const human = await runCli(["validate", unfinished], root);
+    assert.strictEqual(human.code, 2);
+    assert.match(human.stderr, /Step 1 is empty/u);
+    assert.match(human.stderr, /Step 2 is empty/u);
+    assert.match(human.stderr, /Final step is empty/u);
+
+    const disabled = path.join(root, "disabled.ctrlyoke.yaml");
+    await fs.writeFile(
+      disabled,
+      ["steps:", '  - prompt: ""', "    enabled: false", "  - prompt: ok"].join(
+        "\n"
+      ),
+      "utf8"
+    );
+    const ok = await runCli(["validate", disabled], root);
+    assert.strictEqual(ok.code, 0);
   });
 
   test("keeps parser diagnostics out of JSON stdout across validation and secret gates", async () => {

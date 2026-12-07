@@ -241,8 +241,10 @@ workflow stops) and is never sent to a harness or a shell. It stays in the queue
 until you write it, disable it or delete it. A disabled empty step raises no
 warning. **Save** lets you clear a step's prompt or script and come back to it,
 but an agent's `append_step` or `edit_step` call and `ctrlyoke step edit` still
-refuse an empty prompt. In a workflow file you write by hand, an enabled empty
-step is an error; it loads with a warning only from a draft or run.
+refuse an empty prompt. A workflow file you write by hand loads an enabled
+empty step with the same warning, and so does a sub-workflow with no steps yet.
+[`ctrlyoke validate`](/cli/ctrlyoke) fails on each of them, because it checks
+that a workflow can run.
 
 ### The Run menu
 

@@ -2715,6 +2715,8 @@ export const CLI_VALIDATE_STRICT_POLICIES = {
 
 export const CLI_VALIDATE_ERROR_CODES = {
   WORKFLOW_NEWER_FORMAT: "workflow-newer-format",
+  /** An enabled empty step or an inline workflow with no steps: it loads but cannot run. */
+  UNFINISHED_STEPS: "unfinished-steps",
 } as const;
 
 export const USER_FEEDBACK_ACTIONS = {

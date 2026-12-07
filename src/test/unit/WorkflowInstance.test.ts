@@ -2131,6 +2131,63 @@ suite("WorkflowInstance runtime transitions", () => {
     }
   });
 
+  test("launching an authored file with an enabled empty step loads it, then refuses to run it by name", async () => {
+    const platform = new MockPlatform();
+    const tempDir = await fs.mkdtemp(
+      path.join(os.tmpdir(), "ctrlyoke-launch-empty-step-")
+    );
+    const feedback: UserFeedback[] = [];
+    let instance: WorkflowInstance | undefined;
+
+    try {
+      const authored = path.join(tempDir, "unfinished.ctrlyoke.json");
+      await fs.writeFile(
+        authored,
+        JSON.stringify({
+          steps: [
+            { prompt: "written" },
+            { prompt: "" },
+            { type: "script", script: "" },
+            { prompt: "", enabled: false },
+          ],
+        }),
+        "utf8"
+      );
+      instance = new WorkflowInstance(
+        platform,
+        undefined,
+        new MockIntegrationFactory(platform),
+        () => new MockHarnessIntegration(undefined, false),
+        () => {},
+        () => {},
+        tempDir
+      );
+      (instance as any).userFeedbackSink = {
+        notify: (message: UserFeedback) => feedback.push(message),
+      } satisfies UserFeedbackSink;
+      let started = false;
+      (instance as any).startWorkflowExecution = async () => {
+        started = true;
+      };
+
+      assert.strictEqual(await instance.loadPromptFile(authored), true);
+      await instance.executeLoadedPromptFile().catch(() => undefined);
+
+      assert.strictEqual(started, false);
+      assert.ok(
+        feedback.some((entry) =>
+          /Step 2 and Step 3 are empty, so this workflow can't run until they are written, disabled or deleted/.test(
+            entry.message
+          )
+        ),
+        JSON.stringify(feedback)
+      );
+    } finally {
+      await instance?.outputHistoryManager.flushPendingIndexRefresh();
+      await fs.rm(tempDir, { recursive: true, force: true });
+    }
+  });
+
   test("shutdown leaves a paused run paused on disk", async () => {
     // Closing VS Code used to stop() every paused run without a worktree, so a
     // deliberate pause came back as STOPPED after the restart.

@@ -144,7 +144,8 @@ unavailable on the Overview.
 `ctrlyoke run <file> --dry-run` prints the same preview, with secrets redacted,
 without starting a harness. With `--json` it prints the preview as JSON and
 exits `1` if the preview has an error diagnostic or an `unfinishedSteps` entry
-(an enabled empty step). See
+(an enabled empty step), whether the workflow is a draft, a run or a file you
+wrote by hand. See
 [`ctrlyoke run`](/cli/ctrlyoke).
 
 ## Related

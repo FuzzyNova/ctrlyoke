@@ -46,6 +46,7 @@ import {
   COMPATIBILITY_DIAGNOSTIC_SEVERITIES,
   CLI_VALIDATE_TARGET_KINDS,
   CLI_VALIDATE_ERROR_CODES,
+  WORKFLOW_VALIDATION_WARNING_CODES,
   getHarnessDisplayName,
   STEP_STATUS,
   RUN_DEFINITION_DECISIONS,
@@ -294,6 +295,7 @@ import {
   analyzeCliCompatibility,
   assertCliValidateHarnessId as assertHarnessId,
   hasCliValidationFailures,
+  isUnfinishedStepWarning,
   parseCliValidateStrictPolicy,
   selectCliValidationHarnesses,
   type CliValidationTarget,
@@ -2690,8 +2692,19 @@ async function validateCommand(
       outerTemplate: result.outerTemplate,
       globalMaxSteps: ConfigurationUtils.getGlobalMaxSteps(),
       warnOnParentReferences: true,
+      // An unfinished step or inline workflow loads with a warning; `validate`
+      // turns those findings into errors below, once, from the parse warnings.
+      workingFile: true,
+      allowEmptySteps: true,
     });
-    const warnings = [...result.warnings, ...stepValidation.warnings];
+    const warnings = [
+      ...result.warnings,
+      ...stepValidation.warnings.filter(
+        (warning) =>
+          warning.code !==
+          WORKFLOW_VALIDATION_WARNING_CODES.EMPTY_INLINE_WORKFLOW
+      ),
+    ];
 
     if (options.strict !== undefined && result.warnings.length > 0) {
       const message = `Unknown workflow fields are errors in strict mode: ${result.warnings.map((warning) => warning.propertyPointer).join(", ")}`;
@@ -2734,6 +2747,33 @@ async function validateCommand(
           );
           for (const error of stepValidation.errors)
             console.error(chalk.red(`  ${error}`));
+        },
+      });
+      return;
+    }
+
+    // CI uses `validate` to check that a workflow can run, and an unfinished
+    // step or an inline workflow with no steps cannot.
+    const unfinished = warnings.filter(isUnfinishedStepWarning);
+    if (unfinished.length > 0) {
+      const message = unfinished.map((warning) => warning.message).join("; ");
+      reportCliError(new Error(message), {
+        json: options.json,
+        envelope: (redacted) =>
+          buildCliValidationJsonResult({
+            success: false,
+            parsed: true,
+            workflowFile: resolvedFile,
+            warnings,
+            error: redacted,
+            errorCode: CLI_VALIDATE_ERROR_CODES.UNFINISHED_STEPS,
+          }),
+        writeErr: () => {
+          console.error(
+            chalk.red(`✗ ${path.basename(resolvedFile)} failed validation`)
+          );
+          for (const warning of unfinished)
+            console.error(chalk.red(`  ${warning.message}`));
         },
       });
       return;

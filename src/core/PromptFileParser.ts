@@ -341,18 +341,23 @@ export interface InlineWorkflowValidationOptions {
   /** Where the wrapper step sits in its parent, when known: bounds `$parent:step:N`. */
   readonly parentPosition?: InlineParentPosition;
   /**
-   * A working file is being loaded: a definition with no steps is a draft, not
-   * an error (see `WORKFLOW_VALIDATION_WARNING_CODES.EMPTY_INLINE_WORKFLOW`).
-   * Authored loads, `ctrlyoke validate` and launch never set this.
+   * A definition with no steps is unfinished, not an error (see
+   * `WORKFLOW_VALIDATION_WARNING_CODES.EMPTY_INLINE_WORKFLOW`). Any load sets
+   * it, authored files included; only a launch parse
+   * (`refuseEmptyInlineWorkflows`) leaves it off.
    */
   readonly allowEmptyDefinitions?: boolean;
   /** The step is in a draft or run file, where an inline body may hold its stable ids. */
   readonly runFile?: boolean;
 }
 
-/** Controls whether a working-file path may carry an empty inline draft. */
+/** Controls whether a file may carry an empty inline workflow. */
 export interface PromptFileParseOptions {
-  /** Used when parsing a draft or run for execution instead of viewing it. */
+  /**
+   * Used when parsing a file to launch it instead of viewing it: an inline
+   * workflow with no steps is refused. An empty prompt or script step still
+   * loads (with its warning); the startup pipeline refuses it by name.
+   */
   refuseEmptyInlineWorkflows?: boolean;
 }
 
@@ -401,9 +406,9 @@ interface StepValidationOptions {
   /** `ctrlyoke validate`: warn on `$parent:` reads in the file's own steps. */
   warnOnParentReferences?: boolean;
   /**
-   * The steps come from a working file (draft or run), so an inline workflow
-   * with no steps loads with a diagnostic instead of failing. The file's own
-   * emptiness check is unaffected.
+   * An inline workflow with no steps loads with a diagnostic instead of
+   * failing, and an empty step is allowed unless `allowEmptySteps` says
+   * otherwise. The file's own emptiness check is unaffected.
    */
   workingFile?: boolean;
   /** Set only for a nested inline definition validated in a working file. */
@@ -416,7 +421,7 @@ interface StepValidationOptions {
   allowEmptySteps?: boolean;
   /**
    * The steps are read from run storage, so an inline body may hold its stable
-   * ids. Independent of `workingFile`, which a load-to-run turns off.
+   * ids. Independent of `workingFile`, which says only whether unfinished work may load.
    */
   runFile?: boolean;
 }
@@ -699,9 +704,7 @@ export class PromptFileParser {
         await this.validateAndNormalizeWithWarnings(
           parsed,
           filePath,
-          !options.refuseEmptyInlineWorkflows &&
-            WorkflowPaths.parseWorkingFileAddressFromPath(filePath) !==
-              undefined
+          !options.refuseEmptyInlineWorkflows
         );
       return PromptFileParser.withWarnings(
         workflow,
@@ -888,19 +891,17 @@ export class PromptFileParser {
   private async validateAndNormalizeWithWarnings(
     parsed: any,
     contentPath: string,
-    allowEmptyInlineWorkflows = WorkflowPaths.parseWorkingFileAddressFromPath(
-      contentPath
-    ) !== undefined
+    allowEmptyInlineWorkflows = true
   ): Promise<{ workflow: PromptFile; warnings: WorkflowValidationWarning[] }> {
-    // A draft or run file under run storage is a working file: an inline
-    // workflow with no steps yet is a draft there, not a load failure.
-    const workingFile = allowEmptyInlineWorkflows;
+    // An inline workflow with no steps yet is unfinished, not a load failure,
+    // in any file (a launch parse turns that off). Whether the file sits in run
+    // storage (`runFile`) only decides whether bodies may hold stable ids.
     const validation = this.validateWorkflowBeforeNormalization(
       parsed,
       contentPath,
       path.extname(contentPath).toLowerCase() === ".json" ? "JSON" : "YAML",
       false,
-      workingFile,
+      allowEmptyInlineWorkflows,
       WorkflowPaths.parseWorkingFileAddressFromPath(contentPath) !== undefined
     );
     const errors = validation.issues.filter(
@@ -929,7 +930,7 @@ export class PromptFileParser {
     contentPath: string,
     format: string,
     markdownFrontmatter = false,
-    workingFile = false,
+    allowEmptyInline = true,
     runFile = false
   ): {
     parsed: unknown;
@@ -1101,7 +1102,7 @@ export class PromptFileParser {
           {
             stepPointer: candidate.stepPointer,
             outerTemplate: hasOwn(parsed, "_templateMeta"),
-            allowEmptyDefinitions: workingFile,
+            allowEmptyDefinitions: allowEmptyInline,
             runFile,
             parentPosition:
               candidate.flatIndex !== undefined
@@ -1139,7 +1140,7 @@ export class PromptFileParser {
       uniqueIssues.set(`${issue.instancePath}\0${issue.message}`, issue);
     }
     const emptyInlineWarnings =
-      workingFile && isObject(parsed) && Array.isArray(parsed.steps)
+      allowEmptyInline && isObject(parsed) && Array.isArray(parsed.steps)
         ? PromptFileParser.emptyInlineWorkflowWarnings(
             parsed.steps as WorkflowStep[],
             isObject(parsed.finalStep)
@@ -1147,13 +1148,20 @@ export class PromptFileParser {
               : undefined
           )
         : [];
-    const emptyStepWarnings =
-      workingFile && isObject(parsed)
-        ? PromptFileParser.emptyStepWarnings(
-            Array.isArray(parsed.steps) ? parsed.steps : [],
-            parsed.finalStep
-          )
-        : [];
+    const emptyStepWarnings = isObject(parsed)
+      ? PromptFileParser.emptyStepWarnings(
+          Array.isArray(parsed.steps) ? parsed.steps : [],
+          parsed.finalStep
+        )
+      : [];
+    // Editors read `issues`, so the unfinished-step findings go there too.
+    for (const warning of [...emptyInlineWarnings, ...emptyStepWarnings]) {
+      uniqueIssues.set(`${warning.propertyPointer}\0${warning.message}`, {
+        instancePath: warning.propertyPointer,
+        message: warning.message,
+        severity: COMPATIBILITY_DIAGNOSTIC_SEVERITIES.WARNING,
+      });
+    }
     return {
       parsed,
       issues: [...uniqueIssues.values()],
@@ -2414,10 +2422,11 @@ export class PromptFileParser {
     const checkInline = options?.inlineDefinitions !== false;
     const rejectStep = (stepIndex: number | undefined, message: string) =>
       errors.push({ stepIndex, message });
-    // An enabled prompt or inline script with no text is an unfinished step. A
-    // working file loads it with a warning, as it does an empty inline
-    // workflow (`emptyStepWarnings` raises it once, from the parse path); an
-    // authored file and a launch parse still refuse it. A disabled step is
+    // An enabled prompt or inline script with no text is an unfinished step.
+    // Every file loads it with a warning, as it does an empty inline workflow
+    // (`emptyStepWarnings` raises it once, from the parse path), and a launch
+    // refuses it by name. A caller that leaves `allowEmptySteps` unset (a
+    // direct `validateWorkflowSteps`) still rejects it. A disabled step is
     // never an error. An empty script `use` is a broken reference and always is.
     const allowEmptySteps = options?.allowEmptySteps ?? options?.workingFile;
     const rejectEmptyStep = (

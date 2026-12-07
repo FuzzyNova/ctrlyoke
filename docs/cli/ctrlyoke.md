@@ -442,6 +442,13 @@ installed version is outside the compatibility evidence.
 Exit codes: `0` valid, `1` compatibility analysis failed, `2` the file is
 missing, fails schema or semantic validation, or the options are invalid.
 
+An enabled prompt or script step with no text, an empty `finalStep` prompt and
+an inline sub-workflow with no steps are unfinished: the dashboard and editor
+load the file and show a warning, but the workflow can't run, so `validate`
+reports each one as an error and exits `2`. With `--json`, `success` is `false`,
+`errorCode` is `unfinished-steps`, and each finding is in `warnings`
+(`empty-step` or `empty-inline-workflow`). A disabled empty step is fine.
+
 ### Workflow warnings
 
 Validation reports workflow findings that hold whatever harness runs the file.
