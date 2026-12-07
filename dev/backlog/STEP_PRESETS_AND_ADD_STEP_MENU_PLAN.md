@@ -1,6 +1,6 @@
 # Step presets and the Add step menu
 
-**Status:** in progress (planned 2026-12-06; stages 0–2 done; see `## Progress`). Follows
+**Status:** in progress (planned 2026-12-06; stages 0–4 done; see `## Progress`). Follows
 `dev/implemented/CONDITION_PRESETS_UX_PLAN.md` and builds on the shared catalog
 pieces that `dev/implemented/WORKTREE_PRESETS_UX_PLAN.md` extracted
 (`components/shared/PresetCatalogEditor.tsx`, `PresetRowControls.tsx`). Two connected
@@ -607,6 +607,47 @@ Ships on its own and fixes the discoverability problem.
 5. Docs: a "Step presets" section in the workflows docs, covering the menu,
    saving, settings and MCP.
 
+**Library writes are per entry** (pass 7). Every dashboard write to a
+library map (`stepPresets`, and the existing `conditionPresets` and
+`worktreePresets` Save to library and settings cards) sends
+`UPDATE_GLOBAL_SETTING` with path `<setting>.<name>`: the preset to set it,
+no value to delete it. A rename is a set plus a delete. A whole-map write
+would delete the entries an untrusted workspace withholds from the dashboard
+(`getScoped`), and could overwrite a stale copy.
+
+**The `PRESET` editor target** (pass 7 design, from reading the editor):
+
+- `EDITOR_TARGET_KINDS.PRESET` (`DashboardConstants.ts`) and a
+  `{ kind: PRESET, source: workflow | workspace | user, name }` member of
+  `EditorSelectionTarget` (`editorStore.ts`), with a `preset:<source>:<name>`
+  key in `selectionTargetKey` and `editorTargetKey`, so unsaved edits are
+  cached per preset like any other target. `originalPreset` in the store,
+  cleared wherever `originalPromptData` is. An `openPresetEditor(source, name,
+preset)` action modelled on `enterEditMode`.
+- `isEditMode` is "not the draft", so the footer is already Cancel/Update with
+  no Send, Queue or Ctrl+Enter. The Update button reads **Save** and Delete is
+  hidden. The header mode text reads "Editing preset: <name>", a banner reads
+  "Editing preset 'fix-tests' (user library)", and **Save as preset** is
+  hidden.
+- Disabled for a preset: delete, dry run, prompt-file conversion, and the
+  inline sub-workflow controls that need a wrapper in a workflow (Open,
+  Extract, Copy). A file-path sub-workflow and Browse still work.
+- The editor's condition catalog is the workflow's `conditions` merged with
+  the preset's carried `conditions` (one selector, used wherever the editor
+  reads `workflowProperties.conditions`).
+- Save builds the step with the same builder as the execution-preview
+  snapshot (extract it from `getExecutionPreviewEditorSnapshot` in
+  `utils/executionPreview.ts`), re-reads the preset from its source so
+  description, params and `mcp` edited meanwhile survive, re-captures with
+  `captureStepPreset`, and writes it back (`saveWorkflowStepPreset` with
+  `expectExisting: true`, or the library entry write). Then it leaves the
+  target, as Cancel does.
+- Leaving: selecting a queue step caches the preset's edits; a workflow
+  switch leaves the target (as for queue steps). No confirm dialog.
+- Opening: one helper, `openPresetInEditor`, used by the settings page and
+  the properties panel. It closes the settings drawer (an overlay in both
+  layouts), and on mobile the workflow properties and steps overlays.
+
 ## Deferred
 
 - **A search field in the Add step menu.** Add one once a library is big
@@ -742,24 +783,50 @@ Ships on its own and fixes the discoverability problem.
     `INSERT_STEP_SOURCES.FAVORITE` ("Add favorite workflow").
   - `npm test` green in pass 6.
 
+- 2026-12-07, round 6 (reviewed in pass 7). Stages 3 and 4 are complete.
+  - ee7341f52: `SET_WORKFLOW_STEP_PRESET` (`applyStepPresetMutation` in
+    `src/utils/StepPresetMutation.ts`: name pattern, schema check against
+    `$defs/stepPreset`, `expectExisting` guard, built-in names allowed) for
+    the draft, a run file (`WorkingFileManager.updateStepPresetAtRun`, read
+    under the definition lock) and an inline projection; properties re-sent
+    on change. Webview senders `saveWorkflowStepPreset` /
+    `deleteWorkflowStepPreset`.
+  - b98be5263: **Save as Preset…** in the step and final step menus and a
+    header button in `EditorSection` (captures unsaved edits through
+    `getExecutionPreviewEditorSnapshot`); `SaveStepPresetModal` (name, shadow
+    warning, This workflow / User / Workspace, params, MCP toggle,
+    relative-path warning, replace confirmation). `stepPresets` left the
+    settings `PENDING_UI_PARITY` list because the dialog is a live control.
+  - a28a8c94d: the MCP `{ preset, params?, name?, worktree? }` item
+    (`src/utils/McpStepPresetResolver.ts`), carried conditions applied in the
+    same queue write (`appendStepsToRun` / `appendStepsToActiveParallelGroup`
+    take a conditions patch), `metadata.stepPresets`,
+    `ConfigurationUtils.getStepPresetLibrary()` (trust-filtered, shared with
+    the dashboard payload), the `append_step` tool view.
+  - 7d7b68359: `docs/reference/mcp-tools.md`, the orchestrator agent
+    template, the syntax skill, CHANGELOG.
+  - Review fix (pass 7), 2c9775426: the dialog's library save wrote the
+    scope's whole `stepPresets` map, which would delete an untrusted
+    workspace's withheld entries. It now writes `stepPresets.<name>` only,
+    with a config-service test that a pending entry survives and stays
+    pending. `npm test` green in pass 7 (before the fix; the fix's own tests
+    pass).
+
 ### Next
 
-- **Round 6 (stages 3 and 4, queued):**
-  1. Host: a workflow step-preset mutation (set/delete a named entry in the
-     target's `stepPresets`) for draft, run file and inline projection, as one
-     undoable definition mutation. Stage 5's panel section reuses it.
-  2. The **Save as preset** dialog and its three entry points (step context
-     menu, final step menu, editor header), writing to the workflow map
-     (round 6 item 1) or a library scope (`UPDATE_GLOBAL_SETTING` after a
-     fresh reload).
-  3. MCP: the `preset` queue item in `append_step` (alone, between items,
-     parallel member, lane) and `metadata.stepPresets` in `workflow_status`,
-     plus the dashboard's `append_step` tool view.
-  4. MCP docs, the `workflow-orchestrator` agent template, the
-     `ctrlyoke-syntax` skill and CHANGELOG.
-- **Round 7 (stage 5):** settings page, `PRESET` editor target, properties
-  panel section, **Manage presets…**, parity guards (`NOT_AUTHORABLE`,
-  `PENDING_UI_PARITY`), docs.
+- **Round 7 (stage 5, queued):**
+  1. Per-entry library writes (see "Library writes are per entry" under
+     stage 5): one webview helper, used by `PresetRowControls`' Save to
+     library and the settings cards for `conditionPresets` and
+     `worktreePresets`, with set, delete and rename.
+  2. The settings **Step presets** page and **Manage presets…** in the Add
+     step menu (decision 10, first bullet), without **Edit step**.
+  3. The `PRESET` editor target (design under stage 5), with **Edit step** on
+     the settings page.
+  4. The properties panel's **Step presets (N)** section (with **Edit step**
+     and Save to library), and the parity guard (`NOT_AUTHORABLE` →
+     `UI_CONTROL_IDS`).
+  5. Docs: the "Step presets" section in the workflows guide, CHANGELOG.
 - **Round 8:** whole-spec audit against the code, then move to
   `dev/implemented/`.
 
@@ -860,5 +927,33 @@ Ships on its own and fixes the discoverability problem.
   field if authors ask for refresh on these.
 - **Saving to "This workflow" needs a host write** (pass 6). `stepPresets` is
   a `WORKFLOW_READ_ONLY_PROPERTY_KEYS` entry (out of the properties editor's
-  undo/reset), so round 6 adds a dedicated set/delete mutation; it is
-  undoable as a definition change, like the conditions patch.
+  undo/reset), so round 6 adds a dedicated set/delete mutation.
+- **Saving or deleting a workflow's own preset is not undoable** (pass 7).
+  Each write is one atomic definition revision, but the dashboard's undo
+  covers steps and editable properties, and `stepPresets` is deliberately
+  outside the properties snapshot. A library save isn't undoable either, so
+  the two save targets behave alike. Revisit if authors ask for it.
+- **Untrusted workspace presets stay hidden on the settings page** (pass 7).
+  Workspace trust is reviewed through the native
+  `ctrlyoke.reviewWorkspaceSettingsTrust` command, not a dashboard card, and
+  the condition card shows nothing for withheld entries either. Per-entry
+  writes keep the withheld entries safe. A "some workspace presets are
+  waiting for review" hint would need a count in the payload; deferred.
+- **An MCP lane bakes its carried conditions** (pass 7). A lane's inline
+  definition has no `conditions`, so a prompt preset queued with `worktree`
+  has its `{ use }` references resolved into the step and adds nothing to
+  the workflow.
+- **MCP conditions patches into a joined child are untested** (pass 7). They
+  go through `ChildDefinitionTransaction`; if that frame refuses a root
+  `conditions` change, the append fails with that error, as the dashboard's
+  insert does (pass 5 decision). A preset with no carried conditions is
+  unaffected.
+- **Save as preset's "This workflow" is disabled only for an externally
+  managed workflow** (pass 7). Other read-only states (an inline projection
+  that can't write, a read-only lineage) are refused by the host, and the
+  error reaches the user through the router's failure report.
+- **A preset can hold an empty step** (pass 7). Nothing stops saving an empty
+  step as a preset; inserting it from the menu gives an ordinary empty step
+  with its warning. MCP `append_step` does not refuse one either, so an
+  agent could queue an unfinished step through a preset. Low risk (an author
+  would have to save it); revisit in the round 8 audit.
