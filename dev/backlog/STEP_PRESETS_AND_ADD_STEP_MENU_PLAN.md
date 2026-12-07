@@ -176,7 +176,9 @@ features:
    - **Script presets:** values never go into the script text. They become
      `env` entries, as condition preset `params` do, so a value can't inject
      shell syntax. From MCP they are also listed in `mcpLiteralEnvKeys`, so
-     they skip `{{var}}` substitution.
+     they skip `{{var}}` substitution. For a script step that is itself a
+     condition preset reference (`use`), the values go into the reference's
+     `params` instead, which that preset already turns into `env`.
    - **Workflow presets** have no params in this plan.
    - `{{var}}` workflow variables are untouched by insertion. They are
      substituted at run time like any authored step's.
