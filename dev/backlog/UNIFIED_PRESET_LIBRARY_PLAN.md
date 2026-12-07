@@ -477,30 +477,42 @@ orchestrated workflow: this plan, `PROPERTIES_PAGES_REDESIGN_PLAN.md` and
     the dashboard's Customize copy (`customizeReference`); the MCP step
     preset summary's `source` is always `workflow`; changelog wording.
 
+- **Round 2 (reviewed 2026-12-07):** all three lanes merged; `npm test`
+  green on the combined result.
+  - Redesign stage 3 docs and CHANGELOG, and the three redesign test gaps
+    (5c27d07e3, 43999ec36). Redesign plan is complete apart from the
+    screenshot recapture (see Decisions).
+  - Unified stage 1 UI half (cf293795b): shared `PresetMcpControls`
+    (**Available to agents (MCP)** checkbox, "Hidden from agents" chip) in
+    all three preset editors, the decision 10 warning with a header count
+    and **Remove unused**, `ObjectSettingHeader` in `WorktreePresetsCard`
+    and `StepPresetsSection`. Unified stage 1 is done.
+  - Unified stage 3 engine half (e4b1fa666, 0b72bf9f5): single-step inline
+    prompt, script and workflow-step arms accept `conditions`,
+    `worktreePresets`, `stepPresets`; parser, normalizer, sanitizer and
+    round trips; `NON_LANE_INLINE_KEYS` gains `stepPresets` and
+    `usageGuard`; the four round 1 MCP test gaps.
+  - Review fixes (0d8bf12f3): stale page names in the worktrees, dashboard,
+    prompt editor and sub-workflow docs; the checkbox in the CHANGELOG.
+
 ### Next
 
-- **Round 2 (queued 2026-12-07), three lanes:**
-  - Redesign stage 3 (docs and CHANGELOG for the page move), plus the
-    round 1 redesign test gaps (step drawer **Open workflow definitions**
-    click, Settings Harness Session group, Definitions card order).
-  - Unified stage 1 UI half: **Available to agents (MCP)** on the condition
-    and worktree preset editors, "Hidden from agents", the decision 10
-    warning and **Remove unused** for condition and worktree rows; fold
-    `WorktreePresetsCard`'s and `StepPresetsSection`'s inline headers into
-    `ObjectSettingHeader`.
-  - Unified stage 3 engine half: single-step inline arms accept
-    `conditions`, `worktreePresets`, `stepPresets` (schema, parser,
-    normalizer, sanitizer, round trips, lane detection), plus the round 1
-    MCP test gaps (`edit_step` refusing a hidden condition preset, a hidden
-    worktree preset refused through `append_step`, the ungated warning when
-    every preset is hidden, `metadata` excluding hidden presets through the
-    server).
-- **Round 3:** remove `isSingleStepInline` from `WorkflowPropertiesPanel`
-  (unified stage 3 item 2, deferred from round 2 because two lanes would
-  both edit the Definitions sections) together with unified stage 2
-  remainder (Step presets section rebuilt on `buildPresetRows`, MCP page
-  summary, settings step presets card, `defaultStepPresets` and **Add to new
-  workflows**).
+- **Round 3 (queued 2026-12-07), two lanes:**
+  - **Step presets section and inline cleanup** (panel only): Step presets
+    section rebuilt on `buildPresetRows` with include checkboxes, its
+    **Remove unused** as one write, the MCP page summary line, removing
+    `isSingleStepInline`, and the round 2 review's test gaps (library row
+    copied with `mcp: false` for all three kinds, condition use counts from
+    workflow-level and `finalStep` references, the panel step preset
+    checkbox).
+  - **`defaultStepPresets` end to end** (decision 11): settings schema,
+    types, config, payload, seeding in `PromptFileLoader`, **Add to new
+    workflows** on the step presets settings card, relabel the other two
+    cards; plus the round 2 engine test gaps (single-step inline `{ use }`
+    resolved at run time, schema prompt-arm rejection at the file root).
+- **Round 4:** the panel's reset-all seeding `defaultStepPresets` (needs both
+  round 3 lanes: the payload and the one-write step preset path), then
+  unified stage 4 begins.
 - **Round 4–5:** unified stage 4 (pickers list library presets with
   copy-in; generalized presets patch on `INSERT_WORKFLOW_STEP`,
   `UPDATE_PROMPT`, `EXECUTE_PROMPT`).
@@ -524,3 +536,14 @@ orchestrated workflow: this plan, `PROPERTIES_PAGES_REDESIGN_PLAN.md` and
   newly allowed maps yet).
 - `StepPresetsSection` on the Definitions settings page has no card border,
   unlike the other two cards. Left as is until round 3 rebuilds it.
+- Step preset **Remove unused** currently sends one `SET_WORKFLOW_STEP_PRESET`
+  per name (several undo entries), because step presets aren't part of the
+  properties update. Round 3 makes it one write; step preset references
+  stage 2 (undo over `stepPresets`) builds on the same path.
+- The settings library rows get the MCP checkbox but no decision 10 warning:
+  a library has no steps to count, so "nothing uses it" can't be judged there.
+- Redesign stage 3 screenshot recapture, for the next media pass (not
+  re-captured here): `images/screenshots/context-tab-800x1600.png`, embedded
+  in `docs/workflows/properties-panel.md` with an "outdated" caption, and
+  any capture showing the drawer tab rail.
+  `dev/backlog/SCREENSHOTS_AND_MEDIA_PLAN.md` still lists a "Context" tab.
