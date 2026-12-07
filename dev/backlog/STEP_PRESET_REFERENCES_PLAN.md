@@ -363,3 +363,8 @@ linked steps.
   Rejected for the same reason: the definition must still resolve when
   opened on its own or extracted to a file. The picker's copy-in covers the
   convenience.
+
+## Progress
+
+Tracked in `UNIFIED_PRESET_LIBRARY_PLAN.md` → Progress, which covers all three
+plans.

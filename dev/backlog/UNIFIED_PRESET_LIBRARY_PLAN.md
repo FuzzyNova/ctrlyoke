@@ -450,3 +450,51 @@ None at the moment.
 - A search field in the pickers once libraries get long.
 - Group headers in `CustomSelect` ("This workflow" / "Library" / "Built-in"),
   if secondary text proves too quiet.
+
+## Progress
+
+This section tracks all three plans implemented together by one
+orchestrated workflow: this plan, `PROPERTIES_PAGES_REDESIGN_PLAN.md` and
+`STEP_PRESET_REFERENCES_PLAN.md`. The other two point here.
+
+### Done
+
+- Properties pages redesign stage 0: `src/ui/icons/definitions.svg` and the
+  generated custom-icon CSS (cea9dcd96).
+
+### Next
+
+- **Round 1 (queued 2026-12-07), two lanes:**
+  - Redesign stages 1 and 2: the Definitions page and Harness Session group
+    in the workflow panel, the step drawer and Settings → Workflow; the
+    explicit tab icon kind; the Step Presets settings tab removed; settings
+    catalog pages and landmarks retargeted. (Stage 2 rides with stage 1
+    because `WorkflowDefaultsSection` and `settingsCatalog.ts` key on
+    `DRAWER_PAGES.CONTEXT`, so removing it can't compile alone.)
+  - Unified stage 1 engine half plus stage 2 item 1: `mcp` on
+    `$defs/conditionPreset` and `$defs/worktreePreset`, `agentVisiblePresets`
+    in every MCP reader, and `forMcp` step preset lookup narrowed to the
+    workflow's own map (decision 5), with MCP tests, `mcp-tools.md` and
+    CHANGELOG.
+- **Round 2:** redesign stage 3 (docs); unified stage 1 UI half (the
+  **Available to agents (MCP)** checkbox on condition and worktree preset
+  editors, the decision 10 warning and **Remove unused**); unified stage 3
+  (single-step inline arms declare presets, `isSingleStepInline` removed).
+- **Round 3:** unified stage 2 remainder (Step presets section rebuilt on
+  `buildPresetRows`, MCP page summary, settings step presets card,
+  `defaultStepPresets` and **Add to new workflows**).
+- **Round 4–5:** unified stage 4 (pickers list library presets with
+  copy-in; generalized presets patch on `INSERT_WORKFLOW_STEP`,
+  `UPDATE_PROMPT`, `EXECUTE_PROMPT`).
+- **Rounds 6+:** step preset references stages 1–5 (engine boundaries first,
+  then pending edits, dashboard, MCP/CLI, docs).
+
+### Decisions
+
+- Progress for all three plans lives here, in one section, so each pass has a
+  single place to read. When everything is done, all three move to
+  `dev/implemented/` together.
+- Unified stage 2 item 1 (agents use only the workflow's step presets) runs
+  in round 1 with the stage 1 engine work rather than waiting for the
+  Definitions page: it is engine-only and touches the same MCP files and
+  tests. The UI half of stage 2 still waits for the redesign.

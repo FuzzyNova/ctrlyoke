@@ -263,3 +263,8 @@ true`. The Harness tab moves to `harnessIcon: true`, which removes the
 
 - **Reordering the remaining tabs.** Definitions stays in Context's slot,
   second. Revisit if the new grouping suggests a better order.
+
+## Progress
+
+Tracked in `UNIFIED_PRESET_LIBRARY_PLAN.md` → Progress, which covers all three
+plans.
