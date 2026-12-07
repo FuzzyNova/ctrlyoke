@@ -59,6 +59,15 @@ export function buildPresetRows<T>(
   return rows;
 }
 
+/** The names of rows the workflow alone defines, the only ones offering Delete. */
+export function workflowOnlyPresetNames<T>(
+  rows: readonly PresetRow<T>[]
+): string[] {
+  return rows
+    .filter((row) => row.source === PRESET_ROW_SOURCES.WORKFLOW_ONLY)
+    .map((row) => row.name);
+}
+
 /** The workflow's map with `name` copied in from its source row, or removed. */
 export function togglePresetRow<T>(
   workflow: Readonly<Record<string, T>> | undefined,

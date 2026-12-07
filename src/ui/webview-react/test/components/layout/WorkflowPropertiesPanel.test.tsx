@@ -222,9 +222,6 @@ describe("WorkflowPropertiesPanel permissions", () => {
       expect(
         screen.getByTestId("condition-presets-committed-script")
       ).toHaveTextContent("edited");
-      expect(
-        screen.queryByRole("button", { name: "Duplicate preset committed" })
-      ).not.toBeInTheDocument();
     });
 
     it("shows differences and resets the workflow copy, ignoring key order", () => {
@@ -306,15 +303,38 @@ describe("WorkflowPropertiesPanel permissions", () => {
       }
     );
 
-    it("offers Duplicate, not Delete, on a preview row", () => {
+    it.each([false, true])(
+      "offers Duplicate, not Delete, on a built-in row (included: %s)",
+      (included) => {
+        if (included) {
+          useSettingsStore.getState().updateWorkflowProperty("conditions", {
+            committed: { usedAs: "endCondition", script: "edited" },
+          });
+        }
+        render(<WorkflowPropertiesPanel />);
+        openPresets();
+        expect(
+          screen.getByRole("button", { name: "Duplicate preset committed" })
+        ).toBeInTheDocument();
+        expect(
+          screen.queryByRole("button", { name: "Delete preset committed" })
+        ).not.toBeInTheDocument();
+      }
+    );
+
+    it("offers Delete, not Duplicate, only on a workflow-only row", () => {
+      useSettingsStore.getState().updateWorkflowProperty("conditions", {
+        mine: { usedAs: "endCondition", script: "mine" },
+      });
       render(<WorkflowPropertiesPanel />);
       openPresets();
       expect(
-        screen.getByRole("button", { name: "Duplicate preset committed" })
-      ).toBeInTheDocument();
-      expect(
-        screen.queryByRole("button", { name: "Delete preset committed" })
+        screen.queryByRole("button", { name: "Duplicate preset mine" })
       ).not.toBeInTheDocument();
+      fireEvent.click(
+        screen.getByRole("button", { name: "Delete preset mine" })
+      );
+      expect(conditions()).toEqual({});
     });
   });
 

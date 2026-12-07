@@ -35,6 +35,8 @@ export interface ConditionPresetsEditorProps {
    * row, or the names of some (built-ins).
    */
   readOnly?: boolean | readonly string[];
+  /** The rows that offer Delete; see `PresetCatalogEditorProps`. */
+  deletableNames?: readonly string[];
   /**
    * Slot before each row's name on its first line. Keep it to one small
    * control (an include checkbox): the first line also holds the name and the

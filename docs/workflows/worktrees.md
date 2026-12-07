@@ -245,8 +245,8 @@ workflow declares. Each row shows the preset's name, a **Managed** or **Named**
 chip, **Merges** for a merging preset, the branch for a named one, how many
 references use it, and its setup command. Expand a row to edit the preset as a
 Managed or Named worktree; **Add preset** creates one, and a preset's name can
-be changed or the preset deleted while nothing references it. Presets that
-agents may queue lanes into live only here, so an empty section says so.
+be changed while nothing references it. Presets that agents may queue lanes
+into live only here, so an empty section says so.
 
 A named preset's row carries the note from [Named presets](#named-presets), and
 warns when its branch is the workflow's own named `worktree` branch (the run
@@ -385,9 +385,11 @@ workflows keep their own copies.
 
 In Workflow Properties, the **Worktree presets** section lists the built-in and
 library presets beside the workflow's own. Check one to copy it into the
-workflow, use **Save to library** on a workflow-only preset to add it to the
-user or workspace library, and use **Reset** on a copy marked **Differs from
-built-in** or **library** to restore the original. **Open library** jumps to
+workflow and uncheck it to remove it; its copy button makes a workflow-only
+duplicate under a new name. A workflow-only preset has a delete button instead,
+and **Save to library** adds it to the user or workspace library. Use **Reset**
+on a copy marked **Differs from built-in** or **library** to restore the
+original. **Open library** jumps to
 the settings card, and **Reset all to defaults** reseeds the presets from your
 defaults while keeping any preset a reference still uses.
 

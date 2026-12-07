@@ -130,6 +130,7 @@ import {
 } from "@utils/conditionPresetUi";
 import {
   buildPresetRows,
+  workflowOnlyPresetNames,
   togglePresetRow,
   workflowPresetsFromRows,
 } from "@utils/presetRows";
@@ -2234,6 +2235,9 @@ const WorkflowPropertiesPanelInner: React.FC<{
                           })
                         }
                         useCounts={worktreePresetUseCounts}
+                        deletableNames={workflowOnlyPresetNames(
+                          worktreePresetRows
+                        )}
                         readOnly={worktreePresetRows
                           .filter((row) => !row.included)
                           .map((row) => row.name)}
@@ -2672,6 +2676,7 @@ const WorkflowPropertiesPanelInner: React.FC<{
                         })
                       }
                       useCounts={presetUseCounts}
+                      deletableNames={workflowOnlyPresetNames(presetRows)}
                       readOnly={presetRows
                         .filter((row) => !row.included)
                         .map((row) => row.name)}

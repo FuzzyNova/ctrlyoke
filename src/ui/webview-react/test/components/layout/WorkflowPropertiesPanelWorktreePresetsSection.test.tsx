@@ -300,6 +300,57 @@ describe("WorkflowPropertiesPanel worktree presets section", () => {
       });
     });
 
+    it("offers Duplicate on built-in and library rows, included or not, and Delete only on workflow-only rows", () => {
+      useSettingsStore
+        .getState()
+        .updateGlobalSetting("worktreePresets", PRESETS);
+      useSettingsStore.getState().setWorkflowProperties({
+        worktreePresets: {
+          isolated: { mode: "managed" },
+          lane: PRESETS.lane,
+          mine: { mode: "managed" },
+        },
+      });
+      render(<WorkflowPropertiesPanel />);
+      open();
+      for (const name of ["isolated", "merge-back", "lane", "docs"]) {
+        expect(
+          screen.getByRole("button", { name: `Duplicate preset ${name}` })
+        ).toBeInTheDocument();
+        expect(
+          screen.queryByRole("button", { name: `Delete preset ${name}` })
+        ).not.toBeInTheDocument();
+      }
+      expect(
+        screen.queryByRole("button", { name: "Duplicate preset mine" })
+      ).not.toBeInTheDocument();
+      fireEvent.click(
+        screen.getByRole("button", { name: "Delete preset mine" })
+      );
+      expect(worktreePresets()).toEqual({
+        isolated: { mode: "managed" },
+        lane: PRESETS.lane,
+      });
+    });
+
+    it("duplicates an included library row as a workflow-only copy", () => {
+      useSettingsStore
+        .getState()
+        .updateGlobalSetting("worktreePresets", PRESETS);
+      useSettingsStore.getState().setWorkflowProperties({
+        worktreePresets: { lane: { ...PRESETS.lane, setup: "pnpm i" } },
+      });
+      render(<WorkflowPropertiesPanel />);
+      open();
+      fireEvent.click(
+        screen.getByRole("button", { name: "Duplicate preset lane" })
+      );
+      expect(worktreePresets()).toEqual({
+        lane: { ...PRESETS.lane, setup: "pnpm i" },
+        laneCopy: { ...PRESETS.lane, setup: "pnpm i" },
+      });
+    });
+
     it("removes a referenced preset on uncheck and the reference warns", () => {
       useSettingsStore.getState().setWorkflowProperties({
         worktree: { use: "isolated" },

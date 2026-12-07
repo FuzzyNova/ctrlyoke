@@ -20,6 +20,7 @@ export interface WorktreePresetsEditorProps {
   onChange: (next: WorktreePresets) => void;
   useCounts?: Readonly<Record<string, number>>;
   readOnly?: boolean | readonly string[];
+  deletableNames?: readonly string[];
   renderLeading?: (name: string, preset: WorktreePreset) => ReactNode;
   renderDetails?: (name: string, preset: WorktreePreset) => ReactNode;
   idPrefix?: string;
@@ -43,6 +44,7 @@ export const WorktreePresetsEditor: React.FC<WorktreePresetsEditorProps> = ({
   narrow = true,
   expandedName,
   readOnly,
+  deletableNames,
   renderLeading,
   renderDetails,
   idPrefix = "worktree-presets",
@@ -65,6 +67,7 @@ export const WorktreePresetsEditor: React.FC<WorktreePresetsEditorProps> = ({
       expandedName={expandedName}
       idPrefix={idPrefix}
       readOnly={readOnly}
+      deletableNames={deletableNames}
       renderLeading={renderLeading}
       renderDetails={renderDetails}
       reservedNames={getReservedWorktreePresetNames()}
