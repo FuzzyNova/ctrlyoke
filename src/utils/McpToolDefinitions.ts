@@ -80,8 +80,8 @@ export interface McpStepPresetSummary {
   name: string;
   type: "prompt" | "script" | "workflow";
   description?: string;
-  /** Where the preset is declared: this workflow, or the settings library. */
-  source: "workflow" | "library";
+  /** Where the preset is declared. Agents see only the workflow's own presets. */
+  source: "workflow";
   params: Array<{ name: string; description?: string; required: boolean }>;
 }
 

@@ -315,7 +315,8 @@ export function resolveConditionPreset<Site extends ConditionUseSite>(
 
   const suppliedParams = reference.params ?? {};
   const env = { ...(preset.env ?? {}), ...suppliedParams };
-  const { params: _params, usedAs: _usedAs, ...condition } = preset;
+  // `mcp` only controls agent visibility; it isn't part of the condition.
+  const { params: _params, usedAs: _usedAs, mcp: _mcp, ...condition } = preset;
 
   if (site === CONDITION_USE_SITES.PRE_CONDITION) {
     return { resolved: true, value: { ...condition, env } as Resolved };

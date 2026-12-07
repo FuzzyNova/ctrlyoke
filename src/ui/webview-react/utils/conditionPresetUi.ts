@@ -174,7 +174,7 @@ export function customizeReference<T extends ConditionUseSite>(
     defaultMaxRetries
   );
   if (result.resolved) return { ...result.value };
-  const { usedAs: _usedAs, params: _params, ...condition } = preset;
+  const { usedAs: _usedAs, params: _params, mcp: _mcp, ...condition } = preset;
   return {
     ...condition,
     ...(reference.retryPrompt === undefined

@@ -182,6 +182,23 @@ describe("conditionPresetUi", () => {
     ).toMatchObject({ maxRetries: 1 });
   });
 
+  it("drops the preset's mcp flag when customizing", () => {
+    const hidden = {
+      ...conditions,
+      withParam: { ...conditions.withParam, mcp: false },
+    };
+    // Resolved and fallback (missing param) paths both strip it.
+    for (const params of [{ FILE: "a.txt" }, undefined]) {
+      expect(
+        customizeReference(
+          { use: "withParam", ...(params ? { params } : {}) },
+          hidden,
+          CONDITION_USE_SITES.END_CONDITION
+        )
+      ).not.toHaveProperty("mcp");
+    }
+  });
+
   it("still customizes when a param is not yet filled in", () => {
     const result = customizeReference(
       { use: "withParam" },

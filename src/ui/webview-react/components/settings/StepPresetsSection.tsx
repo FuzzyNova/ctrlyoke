@@ -40,9 +40,9 @@ const withoutBuiltIns = (map: Record<string, StepPreset>) =>
   );
 
 /**
- * Settings → Step presets: the built-ins (read-only, duplicable), the active
- * scope's library (editable) and the other scope's entries (read-only,
- * labelled). Every change is written one library entry at a time
+ * Settings → Workflow → Definitions, Step presets card: the built-ins
+ * (read-only, duplicable), the active scope's library (editable) and the
+ * other scope's entries (read-only, labelled). Every change is written one library entry at a time
  * (`stepPresets.<name>`), never as the whole map. **Edit step** opens an
  * editable preset's step in the step editor, which saves it back.
  */
