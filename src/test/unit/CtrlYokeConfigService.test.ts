@@ -1029,6 +1029,44 @@ suite("CtrlYokeConfigService workspace sensitive settings", () => {
     );
   });
 
+  test("a one-entry step preset write keeps a pending entry and approves only the new one", async () => {
+    const settingsFile = path.join(tempDir, ".ctrlyoke", "settings.json");
+    fs.mkdirSync(path.dirname(settingsFile), { recursive: true });
+    fs.writeFileSync(
+      settingsFile,
+      JSON.stringify({
+        stepPresets: { committed: { step: { prompt: "theirs" } } },
+      })
+    );
+    service.setWorkspaceBackend(new FileConfigBackend(settingsFile, tempDir));
+    assert.deepStrictEqual(
+      service.getScoped("stepPresets", "workspace") ?? {},
+      {},
+      "the pending entry is withheld from readers"
+    );
+
+    await service.set(
+      "stepPresets.mine",
+      { step: { prompt: "mine" } },
+      "workspace"
+    );
+
+    const onDisk = JSON.parse(fs.readFileSync(settingsFile, "utf8"));
+    assert.deepStrictEqual(Object.keys(onDisk.stepPresets).sort(), [
+      "committed",
+      "mine",
+    ]);
+    const decisions = Object.fromEntries(
+      service
+        .getWorkspaceSensitiveSettingStates()
+        .map((state) => [state.request.settingPath, state.decision])
+    );
+    assert.deepStrictEqual(decisions, {
+      "stepPresets.committed": undefined,
+      "stepPresets.mine": "allow",
+    });
+  });
+
   test("approves a new whole-value sensitive request when the user writes a sub-path", async () => {
     const settingsFile = path.join(tempDir, ".ctrlyoke", "settings.json");
     fs.mkdirSync(path.dirname(settingsFile), { recursive: true });

@@ -257,7 +257,7 @@ describe("SaveStepPresetModal", () => {
 
   describe("library saves", () => {
     it.each([SETTING_SCOPES.USER, SETTING_SCOPES.WORKSPACE])(
-      "wait for a fresh reload, then write only the %s scope",
+      "wait for a fresh reload, then write one entry of the %s scope",
       (scope) => {
         render(<SaveStepPresetModal />);
         openDialog({ prompt: "Lib step" });
@@ -285,14 +285,11 @@ describe("SaveStepPresetModal", () => {
         expect(postMessage).toHaveBeenCalledTimes(1);
         expect(postMessage).toHaveBeenCalledWith({
           type: MESSAGE_TYPES.UPDATE_GLOBAL_SETTING,
-          path: SETTING_PATHS.STEP_PRESETS,
+          path: `${SETTING_PATHS.STEP_PRESETS}.lib`,
           scope,
-          value: {
-            [scope === SETTING_SCOPES.USER ? "userNew" : "workspaceNew"]: mine,
-            lib: expect.objectContaining({
-              step: expect.objectContaining({ prompt: "Lib step" }),
-            }),
-          },
+          value: expect.objectContaining({
+            step: expect.objectContaining({ prompt: "Lib step" }),
+          }),
         });
         expect(useSaveStepPresetStore.getState().step).toBeNull();
       }

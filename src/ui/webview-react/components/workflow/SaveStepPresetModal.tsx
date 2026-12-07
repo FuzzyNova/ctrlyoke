@@ -62,8 +62,8 @@ const SaveStepPresetForm: React.FC<SaveStepPresetFormProps> = ({
     )
   );
 
-  // Library saves spread the scope's current map, so they wait for a settings
-  // payload that arrives after the dialog opened (as Save to library does).
+  // Library saves wait for a settings payload that arrives after the dialog
+  // opened, so the replace confirmation sees the scope's current entries.
   const settingsAtOpen = useRef<unknown>(NO_RELOAD_YET);
   if (settingsAtOpen.current === NO_RELOAD_YET) {
     settingsAtOpen.current = fullGlobalSettings;
@@ -163,8 +163,11 @@ const SaveStepPresetForm: React.FC<SaveStepPresetFormProps> = ({
     } else {
       vscode.postMessage({
         type: MESSAGE_TYPES.UPDATE_GLOBAL_SETTING,
-        path: SETTING_PATHS.STEP_PRESETS,
-        value: { ...(libraryScopeMap(target) ?? {}), [trimmedName]: preset },
+        // One entry per write: the host sets `stepPresets.<name>` in the
+        // scope's file and keeps every other entry, including any an
+        // untrusted workspace withholds from this dashboard.
+        path: `${SETTING_PATHS.STEP_PRESETS}.${trimmedName}`,
+        value: preset,
         scope: target,
       });
     }
