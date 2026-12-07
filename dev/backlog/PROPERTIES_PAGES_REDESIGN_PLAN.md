@@ -114,6 +114,12 @@ true`. The Harness tab moves to `harnessIcon: true`, which removes the
      special case instead of adding a second one. Existing tabs that set
      `codicon` are unchanged.
    - **It's built in a spike** (stage 0), before the page work.
+   - **As drawn (2026-12-07):** the box is not a scaled copy of
+     `symbol-variable`'s full-size box, whose 1px stroke would thin to about
+     0.4px. It's the 8×6 box that `symbol-variable` draws inside its square
+     brackets, at its 1px stroke. The braces are moved 1px out on each side
+     (points at x=1 and x=15), which gives the box the same clearance it has
+     inside the square brackets. Unmoved, the brace points crowd the box.
 
 3. **The page id becomes `definitions`** (`DRAWER_PAGES.DEFINITIONS`), with
    tab label "Definitions" and title "Definitions". A saved `context` page

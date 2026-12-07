@@ -197,6 +197,9 @@ const ATTRIBUTION = `## Attribution
 - Copyright: Microsoft Corporation
 - Source: <https://github.com/microsoft/vscode-codicons>
 - License text: <https://creativecommons.org/licenses/by/4.0/>
+- Modifications: the dashboard's Definitions icon is adapted from two codicons. It places the
+  variable box from \`symbol-variable\` between the braces of \`symbol-namespace\`, with the braces
+  moved 1px further apart.
 
 ### @resvg/resvg-wasm
 
