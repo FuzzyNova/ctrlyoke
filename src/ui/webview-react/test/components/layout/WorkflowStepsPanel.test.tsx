@@ -28,6 +28,7 @@ import {
   livePreviewSortingStrategy,
 } from "@utils/dndKit";
 import { verticalListSortingStrategy } from "@dnd-kit/sortable";
+import { StepCounter } from "@components/steps/StepCounter";
 import { ExecutingStepHighlight } from "@components/steps/ExecutingStepHighlight";
 import { useEditorStore, useIsStepMultiSelected } from "@store/editorStore";
 import { useSettingsStore } from "@store/settingsStore";
@@ -427,9 +428,15 @@ describe("WorkflowStepsPanel keyboard shortcuts", () => {
         "Completed: 1 | Failed: 1 | Skipped: 1 | No turn started: 0 | Cancelled: 0 | Running: 1 | Sent: 0 | Pending: 1"
       )
     ).toBeInTheDocument();
-    expect(
-      screen.queryByText(/completed .* failed .* skipped/i)
-    ).not.toBeInTheDocument();
+    const status = screen.getByLabelText("Step status");
+    expect(within(status).getByLabelText("1/5 done")).toBeInTheDocument();
+    expect(within(status).getByLabelText("Running 1")).toBeInTheDocument();
+    expect(within(status).getByLabelText("Failed 1")).toBeInTheDocument();
+    expect(within(status).getByLabelText("Skipped 1")).toBeInTheDocument();
+    act(() => useEditorStore.getState().selectAllSteps());
+    expect(screen.getByText("5 selected")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+    expect(screen.getByLabelText("Step status")).toBeInTheDocument();
   });
 
   it("renders the running-step accent as one animated four-sided overlay", () => {
@@ -619,7 +626,7 @@ describe("WorkflowStepsPanel keyboard shortcuts", () => {
     render(<WorkflowStepsPanel />);
 
     for (const number of ["1", "2"]) {
-      expect(screen.getByText(number)).toHaveClass(
+      expect(within(screen.getByRole("listbox")).getByText(number)).toHaveClass(
         "w-[26px]",
         "justify-center",
         "text-sm"
@@ -850,6 +857,11 @@ describe("WorkflowStepsPanel keyboard shortcuts", () => {
 
     expect(screen.getByText("No workflow steps yet")).toBeInTheDocument();
 
+    expect(screen.queryByLabelText("Step status")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Add a step" }));
+    expect(
+      screen.getByRole("menuitem", { name: "New prompt step" })
+    ).toBeInTheDocument();
     fireEvent.click(
       screen.getByRole("button", { name: "Create from Template" })
     );
@@ -857,6 +869,48 @@ describe("WorkflowStepsPanel keyboard shortcuts", () => {
     expect(postMessage).toHaveBeenCalledWith({
       type: MESSAGE_TYPES.NEW_WORKFLOW,
     });
+  });
+});
+
+describe("Step status row", () => {
+  afterEach(cleanup);
+
+  it("shows idle counts and compact icons and numbers", () => {
+    resetStores();
+    loadSelectedWorkflow();
+    const { rerender } = render(<StepCounter />);
+    expect(screen.getByText("1 step")).toBeInTheDocument();
+    rerender(<StepCounter narrow />);
+    expect(screen.getByLabelText("1 step")).toHaveTextContent("1");
+    expect(screen.queryByText("1 step")).not.toBeInTheDocument();
+  });
+
+  it("hides the template action inside an inline projection", () => {
+    resetStores();
+    useUiStore.setState({
+      inlineFrames: [
+        {
+          depth: 1,
+          address: null,
+          committed: true,
+          label: "Step",
+          summary: "Inline workflow",
+        },
+      ],
+    });
+    render(<WorkflowStepsPanel />);
+    expect(
+      screen.getByRole("button", { name: "Add a step" })
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Create from Template" })
+    ).not.toBeInTheDocument();
+  });
+
+  it("explains where the editor is on mobile", () => {
+    resetStores();
+    render(<WorkflowStepsPanel onRequestClose={() => {}} />);
+    expect(screen.getByText(/editor below the steps list/)).toBeInTheDocument();
   });
 });
 

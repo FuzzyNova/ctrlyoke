@@ -149,6 +149,10 @@ When the prompt editor holds a new step, its footer has two buttons:
 
 With no workflow loaded, both buttons create a new workflow.
 
+The row below the steps header shows progress and running, failed, or skipped counts when present. Selecting multiple steps replaces the counts with the selection count and **Clear**.
+
+When the list is empty, **Add a step** opens the same menu, while **Create from Template** starts from a template. You can also write a prompt in the editor and use **Queue (+)** or **Send**.
+
 ### The Add step menu {#add-step-menu}
 
 **Add** in the steps panel header adds a step without writing it in the editor

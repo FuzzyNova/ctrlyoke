@@ -1856,9 +1856,6 @@ const WorkflowStepsPanelInner: React.FC<{
           {!isHeaderNarrow && <span>Add</span>}
           <Icon name="chevron-down" className="text-xxs" />
         </button>
-        <span>
-          <StepCounter narrow={isHeaderNarrow} />
-        </span>
         {onRequestClose && (
           <ExitButton
             className="ml-1"
@@ -1871,6 +1868,8 @@ const WorkflowStepsPanelInner: React.FC<{
           />
         )}
       </div>
+
+      <StepCounter narrow={isHeaderNarrow} />
 
       {/* Step list */}
       <div
@@ -1965,15 +1964,31 @@ const WorkflowStepsPanelInner: React.FC<{
             <p className="text-xs font-medium text-foreground">
               No workflow steps yet
             </p>
+            <button
+              type="button"
+              className="rounded-sm bg-btn-bg px-3 py-1.5 text-xs font-medium text-btn-fg hover:bg-btn-hover"
+              disabled={addStepAvailability.disabled}
+              onClick={(e) => {
+                const rect = e.currentTarget.getBoundingClientRect();
+                openAddStepMenu(rect.left, rect.bottom + 2);
+              }}
+            >
+              Add a step
+            </button>
             {!isInlineProjection && (
               <button
                 type="button"
-                className="rounded-sm bg-btn-bg px-3 py-1.5 text-xs font-medium text-btn-fg hover:bg-btn-hover"
+                className="rounded-sm bg-btn-secondary-bg px-3 py-1.5 text-xs font-medium text-btn-secondary-fg hover:bg-btn-secondary-hover"
                 onClick={() => sendMessage(MESSAGE_TYPES.NEW_WORKFLOW)}
               >
                 Create from Template
               </button>
             )}
+            <p className="text-xxs text-description-fg">
+              Or write a prompt in the editor
+              {isMobileMode ? " below the steps list" : ""} and press Queue (+)
+              to add it, or Send to run it now.
+            </p>
             <p className="text-xxs text-description-fg">
               Or ask the built-in <code>ctrlyoke-tech-support</code> agent for
               help getting started.

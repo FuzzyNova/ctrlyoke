@@ -42,6 +42,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The steps panel shows progress and status counts below its header, and its empty state offers adding a step or writing a prompt.
+
 - Secondary buttons show the theme's button border, so they read as buttons in themes with a transparent secondary background, such as Default Dark Modern.
 - Dashboard dropdowns unroll from their button when they open and roll back when they close (instantly when the system asks for reduced motion).
 - The steps panel and header ignore unrelated streamed output entries, keeping their renders stable during ordinary CLI/status appends.

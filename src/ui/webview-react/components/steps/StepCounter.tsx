@@ -4,20 +4,14 @@ import { useWorkflowStore } from "@store/workflowStore";
 import { useStepStatus } from "@hooks/index";
 import { STEP_STATUS } from "@/types/messages";
 import { isWorkflowActive } from "@utils/status";
-import { useMultiSelectionCount } from "@store/editorStore";
+import { useEditorStore, useMultiSelectionCount } from "@store/editorStore";
+import { Icon } from "@components/shared/Icon";
 
 interface StepCounterProps {
   className?: string;
   narrow?: boolean;
 }
 
-/**
- * StepCounter - Shows prompt progress during workflow execution
- *
- * Display modes:
- * - During execution: "N of M" format with optional percentage
- * - When idle: "N prompts" format or empty if no prompts
- */
 export const StepCounter: React.FC<StepCounterProps> = ({
   className = "",
   narrow = false,
@@ -36,11 +30,22 @@ export const StepCounter: React.FC<StepCounterProps> = ({
   const getStepStatus = useStepStatus();
   const selectedCount = useMultiSelectionCount();
 
+  if (prompts.length === 0) return null;
+
   if (selectedCount > 1) {
     return (
-      <span className={`text-xs text-description-fg ${className}`}>
-        {selectedCount} selected
-      </span>
+      <div
+        className={`flex items-center gap-2 h-[22px] px-2 shrink-0 text-xs text-description-fg border-b border-panel-border ${className}`}
+      >
+        <span>{selectedCount} selected</span>
+        <button
+          type="button"
+          className="text-link-fg hover:underline"
+          onClick={() => useEditorStore.getState().clearMultiSelection()}
+        >
+          Clear
+        </button>
+      </div>
     );
   }
 
@@ -76,37 +81,53 @@ export const StepCounter: React.FC<StepCounterProps> = ({
   ];
   const tooltip = tooltipParts.join(" | ");
 
-  // Determine if workflow is active
   const isActive = isWorkflowActive(executionState);
+  const chips = [
+    {
+      icon: "check",
+      text: isActive
+        ? `${completedCount}/${totalSteps} done`
+        : `${totalSteps} ${totalSteps === 1 ? "step" : "steps"}`,
+      compact: isActive ? `${completedCount}/${totalSteps}` : `${totalSteps}`,
+    },
+    {
+      icon: "loading",
+      text: `Running ${statusCounts[STEP_STATUS.RUNNING]}`,
+      compact: `${statusCounts[STEP_STATUS.RUNNING]}`,
+      count: statusCounts[STEP_STATUS.RUNNING],
+    },
+    {
+      icon: "error",
+      text: `Failed ${statusCounts[STEP_STATUS.FAILED]}`,
+      compact: `${statusCounts[STEP_STATUS.FAILED]}`,
+      count: statusCounts[STEP_STATUS.FAILED],
+    },
+    {
+      icon: "debug-step-over",
+      text: `Skipped ${statusCounts[STEP_STATUS.SKIPPED]}`,
+      compact: `${statusCounts[STEP_STATUS.SKIPPED]}`,
+      count: statusCounts[STEP_STATUS.SKIPPED],
+    },
+  ];
 
-  // Don't show anything if no prompts
-  if (totalSteps === 0) {
-    return null;
-  }
-
-  // During execution: Show "Completed N of M" (or "N/M" when narrow)
-  if (isActive && totalSteps > 0) {
-    return (
-      <span
-        className={`text-xs text-description-fg ${className}`}
-        title={tooltip}
-      >
-        {narrow
-          ? `${completedCount}/${totalSteps}`
-          : `Completed ${completedCount} of ${totalSteps}`}
-      </span>
-    );
-  }
-
-  // Idle state: Show count (or just the number when narrow)
   return (
-    <span
-      className={`text-xs text-description-fg ${className}`}
+    <div
+      aria-label="Step status"
+      className={`flex items-center gap-2 h-[22px] px-2 shrink-0 text-xs text-description-fg border-b border-panel-border ${className}`}
       title={tooltip}
     >
-      {narrow
-        ? totalSteps
-        : `${totalSteps} ${totalSteps === 1 ? "step" : "steps"}`}
-    </span>
+      {chips
+        .filter((chip) => chip.count === undefined || chip.count > 0)
+        .map((chip) => (
+          <span
+            key={chip.icon}
+            className="flex items-center gap-1"
+            aria-label={chip.text}
+          >
+            <Icon name={chip.icon} className="text-xs" />
+            {narrow ? chip.compact : chip.text}
+          </span>
+        ))}
+    </div>
   );
 };
