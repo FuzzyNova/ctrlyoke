@@ -425,8 +425,9 @@ Needs `PROPERTIES_PAGES_REDESIGN_PLAN.md` (the Definitions page) first.
    - unchecking a referenced preset asks first;
    - workflow-level picks write both keys in one update.
 6. Docs: the dashboard guide, the condition and worktree preset sections.
-   CHANGELOG **Changed** for condition presets (shipped): dropdowns now list
-   library presets and copy them in when used.
+   CHANGELOG: the condition preset _dropdowns_ never shipped (v0.10.0 had
+   only the MCP side), so rewrite their **Added** entries under
+   `[Unreleased]` rather than adding a **Changed** entry.
 
 Stages 1–3 are independent. Stage 4 needs stage 3 for single-step inline
 frames, and ships last because it changes the most UI.
@@ -512,34 +513,65 @@ orchestrated workflow: this plan, `PROPERTIES_PAGES_REDESIGN_PLAN.md` and
     whole-map form.
   - Unified stages 1, 2 (except the panel's reset-all) and 3 are done.
 
+- **Round 4 (reviewed 2026-12-07):** both lanes merged (pickers
+  fast-forward, presets patch in 606f5a14d); `npm test` green on the
+  combined result.
+  - Pickers list library presets (40d807643): `presetPickerEntries`
+    (`utils/presetPickerOptions.ts`) is the one merge/shadow/fit rule for
+    `ConditionSourceSelect`, `WorktreeConfigEditor` and **Script presets ›**;
+    workflow-level `endCondition`/`preCondition`/root `worktree` picks copy
+    at pick in one properties update, keeping `mcp`; decision 8's empty-row
+    text and **Manage presets…**; reset-all seeds `defaults.stepPresets`;
+    `includesCtrlYokeServer` moved to `ExecutionPropertyResolver.ts`; the
+    step preset rename-onto-reserved-name test; docs and CHANGELOG.
+  - Generalized presets patch (b370ff9f0): `mergePresetsPatch`
+    (`src/utils/PresetsPatch.ts`, type in `src/types/PresetsPatch.ts`) over
+    `conditions`/`worktreePresets`/`stepPresets`, replacing
+    `ConditionsPatch.ts`; `INSERT_WORKFLOW_STEP`, `UPDATE_PROMPT`,
+    `EXECUTE_PROMPT` and `UPDATE_FINAL_STEP` carry it on the draft, live,
+    on-disk run and inline projection paths; pure `presetPatchForStep`
+    (`src/types/PresetPatchForStep.ts`), not yet wired.
+  - Review findings carried into round 5 (step 1): see Next.
+  - Stage 4 items 1 and 2 and the host half of item 3 are done.
+
 ### Next
 
-- **Round 4 (queued 2026-12-07), two lanes:**
-  - **Pickers list library presets** (webview): stage 4 items 1 and 2 (a
-    shared picker-options helper for conditions and worktrees,
-    `ConditionSourceSelect`, the worktree picker and **Script presets ›**
-    on it; workflow-level picks copy at pick), decision 8's empty-row text
-    and **Manage presets…**, the panel's reset-all seeding
-    `defaults.stepPresets`, and round 3 review leftovers (the MCP summary
-    line in the properties panel docs, a test that renaming a workflow step
-    preset onto a library or built-in name is refused, moving
-    `includesCtrlYokeServer` out of `McpPresetSummary.tsx` if a shared
-    helper fits).
-  - **Generalized presets patch** (engine and messages): stage 4 item 3's
-    host half: `mergeConditionsPatch` generalized to any preset map;
-    `INSERT_WORKFLOW_STEP`, `UPDATE_PROMPT`, `EXECUTE_PROMPT` (queue and
-    send) and the final step's save accept `conditions` and
-    `worktreePresets` patches in the same write and undo entry as the step;
-    the pure `presetPatchForStep` helper (webview-safe, not yet wired).
-- **Round 5:** stage 4 step pickers wired: the editor catalog (and a
-  worktree counterpart) includes library presets, saves send
-  `presetPatchForStep`'s patch, the `PRESET` target copies into the
-  preset's `conditions`, a file child offers only its file's presets; the
-  unchecking confirm, **Unused** and "choose it again" wording; stage 4
-  docs and the CHANGELOG **Changed** entry for condition presets.
-- **Rounds 6+:** step preset references stages 1–5 (engine boundaries first,
-  then pending edits, dashboard, MCP/CLI, docs). The references plan's
-  `stepPresets` insert patch reuses round 4's generalized patch.
+- **Round 5 (queued 2026-12-07):**
+  1. **Presets patch review fixes** (sequential, engine): a new workflow's
+     first step checks the patch before writing anything
+     (`initializeNewWorkflow` / `applyPresetsPatchToNewWorkflow` in
+     `WorkflowInstance.ts`); editing a completed step checks the patch
+     before `setStartPositionAtRun` rewinds; a joined child run view
+     accepts preset-map additions (`childRootKeys` in
+     `InlineProjectionService.ts` refuses them as a root-key change);
+     `UPDATE_STEPS` (multi-select edit) accepts a `PresetsPatch`; the
+     inline projection's root `worktree` picker can copy into the
+     containing workflow's `worktreePresets` (round 4 left it offering no
+     library presets); reset-all's step preset seeding in the same undo
+     entry as the rest; DRY (one queue method applying merged maps, one
+     preset name pattern, stale "condition presets" comments); the missing
+     tests the review listed.
+  2. Then three lanes:
+     - **Step pickers wired** (webview): editor catalogs (conditions and a
+       worktree counterpart) treat a picked library preset as resolved;
+       every step save (Update/Save, Send, Queue, final step, multi-select)
+       sends `presetPatchForStep`'s patch; Cancel copies nothing; the
+       `PRESET` target copies into the preset's own `conditions`; drawer
+       and StepEditor tests; rewrite the interim warning text in
+       `docs/workflows/end-conditions.md`.
+     - **Panel include/unused UX** (webview panel): the unchecking confirm,
+       **Unused** on rows, the "choose it again" warning wording; stage 4
+       docs.
+     - **References stage 1a** (engine): `STEP_PRESET_REFERENCES_PLAN.md`
+       stage 1 items 1–3 (schema arm, types, `StepPresetLinks.ts`, every
+       read and write boundary) and their round-trip tests.
+- **Round 6:** references stage 1b (freeze at first attempt, unresolved
+  references as unfinished steps, the raw-reader guard test) and stage 2
+  (preset edits re-expand pending linked steps, undo over `stepPresets`,
+  the delete/rename confirm).
+- **Round 7:** references stage 3 (dashboard) and stage 4 (MCP/CLI).
+- **Round 8:** references stage 5 (docs), then a whole-spec audit of all
+  three plans and the move to `dev/implemented/`.
 
 ### Decisions
 
@@ -572,6 +604,19 @@ orchestrated workflow: this plan, `PROPERTIES_PAGES_REDESIGN_PLAN.md` and
   (only the lane setup's output), so round reviews rely on the diffs.
 - The settings library rows get the MCP checkbox but no decision 10 warning:
   a library has no steps to count, so "nothing uses it" can't be judged there.
+- The condition preset dropdowns (Source, Pre-Condition, End Condition)
+  are unreleased; only the MCP side of condition presets shipped in
+  v0.10.0. So stage 4's CHANGELOG work rewrites `[Unreleased]` **Added**
+  entries, as round 4 did, instead of adding **Changed**.
+- Round 4's step contexts list library presets before saves copy them in
+  (round 5). Until round 5 lands, picking a library preset in a step saves
+  a reference the workflow doesn't define and shows the existing warning;
+  `docs/workflows/end-conditions.md` describes that interim state and round
+  5 rewrites it.
+- `presetPatchForStep` patches only references that resolve against the
+  definition being saved into; references inside a nested inline
+  definition resolve against its own map and are copied only when that
+  definition itself is saved (as a projection).
 - Redesign stage 3 screenshot recapture, for the next media pass (not
   re-captured here): `images/screenshots/context-tab-800x1600.png`, embedded
   in `docs/workflows/properties-panel.md` with an "outdated" caption, and
