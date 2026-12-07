@@ -7543,10 +7543,13 @@ export class WorkflowOrchestrator
 
   /**
    * Set or delete one named entry of the viewed workflow's own `stepPresets`
-   * map (a lineage draft, a run file or an inline projection's definition) as
-   * one definition write. The map is read where it is written, so concurrent
-   * edits to other entries survive. A joined child's run-mode frame refuses it,
-   * as for any root-key change.
+   * map, or replace the whole map (a lineage draft, a run file or an inline
+   * projection's definition), as one definition write. A single-entry change
+   * reads the map where it is written, so concurrent edits to other entries
+   * survive. A whole-map replacement (the properties panel's Step presets
+   * section) writes the panel's copy, like the panel's `conditions` and
+   * `worktreePresets` writes. A joined child's run-mode frame refuses it, as
+   * for any root-key change.
    *
    * @returns whether the map changed (an identical save or a delete of a
    *   missing name writes nothing).
