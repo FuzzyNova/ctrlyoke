@@ -1,7 +1,7 @@
 /**
  * Resolves an authored `worktree: { use: "<name>" }` reference into the
  * worktree preset it names (decision 2 of
- * `dev/backlog/WORKTREE_PRESETS_UX_PLAN.md`).
+ * `dev/implemented/WORKTREE_PRESETS_UX_PLAN.md`).
  *
  * References stay references in the workflow and working file; they are
  * resolved only where the worktree is prepared (run start, child launch, the

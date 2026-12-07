@@ -106,7 +106,7 @@ export function computeInlineInheritedLayer(
 
 /**
  * The catalog an innermost frame's root `worktree: { use }` resolves against
- * (decision 4 of `dev/backlog/WORKTREE_PRESETS_UX_PLAN.md`): the workflow that
+ * (decision 4 of `dev/implemented/WORKTREE_PRESETS_UX_PLAN.md`): the workflow that
  * CONTAINS the inline definition, since the parent creates a child's worktree.
  * That is the top-level root at depth 1 and the enclosing frame's definition
  * below it. A file-child frame is self-contained and uses its own map.

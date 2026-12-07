@@ -1,6 +1,7 @@
 # Worktree presets UX plan
 
-**Status:** stages 0–4 done; stage 5 in progress. Gives the workflow's `worktreePresets` catalog full
+**Status:** complete (2026-12-06). All stages landed and passed a
+requirement-by-requirement audit in round 7. Gives the workflow's `worktreePresets` catalog full
 parity with what `dev/implemented/CONDITION_PRESETS_UX_PLAN.md` built for
 `conditions`:
 
@@ -640,20 +641,37 @@ Decisions).
   - Review fix (`b59c66f16`): the docs paragraphs had landed after the
     worktrees page's See also list, twice over; merged into one section.
 
+- **Round 6** (reviewed 2026-12-06; `npm test` green: 10909 extension, 5953
+  UI): stage 5 is complete.
+  - Generator fix (`b495ae6c4`): `generate-schema-ui-descriptions.mjs`
+    collects each schema separately; a settings path that collides with a
+    workflow path is stored as `settings:<path>` (today `$schema`,
+    `schemaVersion` and `worktreePresets.*`), and any remaining conflict
+    throws. The settings card reads `settings:worktreePresets`.
+  - Library-row helpers generalized (`e8d0410c3`): `utils/presetRows.ts`
+    (`buildPresetRows`, `togglePresetRow`, `workflowPresetsFromRows`),
+    `PRESET_ROW_SOURCES`, and `PresetRowControls` taking a
+    `PresetLibraryDescriptor`; conditions behavior unchanged.
+  - The worktree presets section's library rows (`b494627d8`): include
+    checkbox, Workflow only, Differs with undoable Reset, Save to library
+    with scope, Open library; Reset all reseeds `worktreePresets` and keeps
+    referenced presets; conflict warnings ignore preview rows; docs and
+    CHANGELOG.
+  - Review cleanup (`ddb5c3cdf`): a redundant single-step check and a
+    misplaced comment in the panel.
+- **Round 7** (audit, 2026-12-06): every decision, the schema section and
+  stages 0–5 checked against the code and tests; no functional gaps. Spec
+  closed and moved to `dev/implemented/`.
+
 ### Next
 
-- **Round 6 (queued):** stage 5, plus one generator fix.
-  - Fix the `SchemaDescriptions.ts` key collision (see Decisions).
-  - Generalize the panel's library-row helpers and controls
-    (`buildPresetRows`, `togglePresetRow`, `workflowConditionsFromRows`,
-    `PresetIncludeCheckbox`, `PresetRowControls`) over preset kind, with
-    conditions unchanged.
-  - The worktree presets section shows built-in, library and workflow rows
-    with the include checkbox, "Workflow only", the Differs badge with
-    undoable Reset, Save to library, Open library; Reset all to default
-    reseeds `worktreePresets` (decision 14).
-- **Round 7:** the whole-spec audit, requirement by requirement, then
-  close the spec.
+Nothing. Optional follow-ups, not required by the spec:
+
+- The `append_step` tool description doesn't mention named presets
+  (`workflow_status`'s does, which is where agents read the catalog).
+- `PresetDefaultCheckbox` carries the decision 9 named warning only as a
+  `title`; the same text is visible beside it in the card's row details,
+  but isn't linked with `aria-describedby`.
 
 ### Decisions
 
@@ -706,8 +724,12 @@ Decisions).
   schemas share. `scripts/generate-schema-ui-descriptions.mjs` keys one
   map by path and visits settings first, so `SCHEMA_DESCRIPTIONS
 ["worktreePresets"]` now holds the settings text and the workflow field's
-  description is lost (round 5 review). Round 6 fixes the generator so a
-  collision can't silently drop one side.
+  description is lost (round 5 review). Fixed in round 6: settings-side
+  collisions are keyed `settings:<path>`. That also flipped the bare
+  `schemaVersion` and `$schema` keys to the workflow text, which is what
+  workflow editors look up by bare path.
+- The "Worktree presets (N)" heading counts only the workflow's own presets,
+  not the library preview rows inside, matching the docs (round 7).
 - The settings default's worktree editor is now the shared
   `WorktreeConfigEditor`; its per-field search ids are empty anchors beside
   the editor rather than one per input (round 5). Acceptable: search
