@@ -1,6 +1,6 @@
 # Step presets and the Add step menu
 
-**Status:** in progress (planned 2026-12-06; stages 0–5 done, review fixes pending; see `## Progress`). Follows
+**Status:** implemented (planned 2026-12-06, completed 2026-12-07; see `## Progress`). Follows
 `dev/implemented/CONDITION_PRESETS_UX_PLAN.md` and builds on the shared catalog
 pieces that `dev/implemented/WORKTREE_PRESETS_UX_PLAN.md` extracted
 (`components/shared/PresetCatalogEditor.tsx`, `PresetRowControls.tsx`). Two connected
@@ -841,34 +841,28 @@ preset)` action modelled on `enterEditMode`.
     with `jsonDeepEqual` (key order no longer forces a write), and two test
     files formatted. `npm test` green in pass 8.
 
+- 2026-12-07, round 8 (reviewed in pass 9). The pass 8 review's three bugs
+  are fixed.
+  - f239ea6a1: `buildEditorStep` builds a prompt step from
+    `buildPropertyUpdateValues` (as Update does), so preset Save and Save as
+    preset write `secrets`, drop reset `color`/`sandbox`/`sandboxMode`/
+    `additionalArgs`, and drop a blank custom end condition. Library Save
+    in the `PRESET` target respects read-only settings and the shared
+    workspace layer through `stepPresetTargetDisabledReason` and
+    `useStepPresetWriteContext`, shared with `SaveStepPresetModal`.
+  - 02be43b08: `SET_WORKFLOW_STEP_PRESET.renameFrom`, applied in one
+    definition write by `applyStepPresetMutation`; the panel sends a rename
+    as one message.
+  - 3580f4d92: `append_step` refuses a `{ preset }` item whose step is
+    unfinished (flat and as a lane); a disabled empty step is accepted.
+  - Pass 9: whole-spec status confirmed against the pass 8 audit plus round
+    8's fixes; `npm test` green. Spec complete and moved to
+    `dev/implemented/`.
+
 ### Next
 
-- **Round 8 (queued): the review's bugs.**
-  1. **Preset Save drops field edits.** `buildEditorStep` was the dry-run
-     preview builder, not the save builder: it never writes `secrets`, and it
-     keeps the old `color`, `sandbox`, `sandboxMode` and `additionalArgs` when
-     the author resets them. A custom end condition left blank is saved as
-     `{ script: "" }` instead of being removed. Both `savePresetEditorEdit`
-     and Save as preset's capture of unsaved edits go through it. Fix: build
-     a saved step from the same values as Update
-     (`buildPropertyUpdateValues`, applying `clearProperties`), and make Save
-     as preset use it too. The dry-run snapshot may share it if its output
-     stays the same in its tests. Also: Save for a library preset must
-     respect read-only settings and the shared layer, as
-     `SaveStepPresetModal` does.
-  2. **A workflow-map rename can lose the preset.** It is two messages (save
-     the new name, delete the old). If the save is refused (the name was
-     taken meanwhile from another client), the delete still runs. Fix: an
-     optional `renameFrom` on `SET_WORKFLOW_STEP_PRESET`, applied in the
-     same definition write by `applyStepPresetMutation`, used by
-     `applyWorkflowStepPresetChanges` for a rename.
-  3. **`append_step` queues an empty preset step** (the pass 8 audit's only
-     gap). Decision 7 says an agent never queues an unfinished step, but the
-     `{ preset }` item skips the empty-prompt check. Fix: refuse it in the
-     preset branch of `materializeAppendStep` (`isUnfinishedStep`), flat and
-     as a lane; a preset step with `enabled: false` stays allowed.
-- **Round 9:** final audit against the code, then mark complete and move to
-  `dev/implemented/`.
+Nothing. The plan is complete; follow-ups are under Deferred and in the
+open questions below.
 
 ### Decisions
 
@@ -994,9 +988,7 @@ preset)` action modelled on `enterEditMode`.
   error reaches the user through the router's failure report.
 - **A preset can hold an empty step** (pass 7). Nothing stops saving an empty
   step as a preset; inserting it from the menu gives an ordinary empty step
-  with its warning. MCP `append_step` does not refuse one either, so an
-  agent could queue an unfinished step through a preset. Low risk (an author
-  would have to save it); revisit in the round 8 audit.
+  with its warning. (MCP refuses one since round 8; see the next entry.)
 - **MCP refuses an empty preset step; the dashboard doesn't** (pass 8).
   Decision 7 keeps agents from queueing unfinished steps, so `append_step`
   rejects a preset whose materialized step is empty and enabled (round 8).
