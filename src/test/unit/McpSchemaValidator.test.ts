@@ -92,7 +92,7 @@ suite("MCP tool schema validation", () => {
             (error.message === `${expectedPath} is required` ||
               (expectedPath === "append_step.steps[0].prompt" &&
                 error.message ===
-                  "append_step.steps[0] must be object or object or object"))
+                  "append_step.steps[0] must be object or object or object or object"))
         );
       });
     }

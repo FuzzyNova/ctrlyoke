@@ -4,7 +4,11 @@ import { ChildRunDirectActionError } from "./ChildRunDirectAction";
 import type { RunAddress } from "../../types/SubWorkflowTypes";
 import { HarnessIntegration, HarnessStatus } from "../HarnessIntegration";
 import type { WorkflowExecutionContext } from "../WorkflowExecutor";
-import { isExecutionStep, isPromptStep } from "../../types/CtrlYokeTypes";
+import {
+  isExecutionStep,
+  isPromptStep,
+  unfinishedStepsRefusal,
+} from "../../types/CtrlYokeTypes";
 import type { PromptQueue } from "../PromptQueue";
 import type { OutputHistoryManager } from "./OutputHistoryManager";
 import type { StatusMessageReporter } from "./StatusMessageReporter";
@@ -342,6 +346,26 @@ export class WorkflowStartupPipeline {
     );
   }
 
+  /**
+   * An enabled, still-pending step with no text can never run, so a start,
+   * continue or re-run is refused up front, before a run is promoted or
+   * anything is written, and names the steps. Thrown (after telling the user)
+   * rather than failing the run: nothing started, so the state stays as it was.
+   */
+  private refuseUnfinishedSteps(): void {
+    const message = unfinishedStepsRefusal(
+      this.port.queue.getState().steps,
+      this.port.queue.getWorkflowFile()?.finalStep
+    );
+    if (!message) return;
+    notifyUserFeedback(
+      this.port.userFeedbackSink,
+      "error",
+      `ctrlyoke: ${message}`
+    );
+    throw new Error(message);
+  }
+
   async execute(
     modeOverride?: HarnessId,
     continueFromCurrent: boolean = false,
@@ -407,6 +431,8 @@ export class WorkflowStartupPipeline {
       // overwrite the attempt its parent recorded.
       throw new ChildRunDirectActionError(RUN_CONTINUATION_ACTIONS.RERUN);
     }
+
+    this.refuseUnfinishedSteps();
 
     try {
       Log.info(

@@ -2019,6 +2019,204 @@ Fields:
 - `cacheWritePerMTok` · `number`
 - `reasoningPerMTok` · `number`
 
+### `stepPresets` {#steppresets}
+
+- **Type:** map of `{ description?, params?, mcp?, … }`
+
+Library of step presets copied into the workflow when used, never substituted in place. Built-in names are reserved. Workspace presets require approval before use.
+
+### `stepPresets.*.description` {#steppresets-items-description}
+
+- **Type:** `string`
+
+Help text shown when choosing the preset.
+
+### `stepPresets.*.params` {#steppresets-items-params}
+
+- **Type:** map of `{ type?, description?, default?, … }`
+
+Declared placeholders filled when the step is copied; a parameter without a default is required. A name is a letter followed by letters, digits or underscores, so it is also a valid environment variable name for a script preset.
+
+### `stepPresets.*.params.*.type` {#steppresets-items-params-items-type}
+
+- **Type:** `"text" | "file" | "directory" | "select"`
+
+Control used to collect this parameter when the preset is copied.
+
+### `stepPresets.*.params.*.description` {#steppresets-items-params-items-description}
+
+- **Type:** `string`
+
+Help text shown below the variable control.
+
+### `stepPresets.*.params.*.default` {#steppresets-items-params-items-default}
+
+- **Type:** `string`
+
+Initial value used when the user leaves the variable unchanged.
+
+### `stepPresets.*.params.*.options` {#steppresets-items-params-items-options}
+
+- **Type:** `string[]`
+- **Constraints:** at least 1 item(s)
+
+Available values for a select variable.
+
+### `stepPresets.*.params.*.multiline` {#steppresets-items-params-items-multiline}
+
+- **Type:** `boolean`
+
+Render a text variable as a multiline input.
+
+### `stepPresets.*.mcp` {#steppresets-items-mcp}
+
+- **Type:** `boolean`
+- **Default:** `true`
+
+Whether agents may use this preset.
+
+### `stepPresets.*.conditions` {#steppresets-items-conditions}
+
+- **Type:** map of `{ usedAs, script, env?, … }`
+
+Condition presets carried into the workflow when the step is copied.
+
+### `stepPresets.*.conditions.*.usedAs` {#steppresets-items-conditions-items-usedas}
+
+- **Type:** `"endCondition" | "preCondition" | "any"`
+- **Required:** yes
+
+Where this preset may be used: endCondition, preCondition, or any (end condition, pre-condition, or script step).
+
+### `stepPresets.*.conditions.*.script` {#steppresets-items-conditions-items-script}
+
+- **Type:** `string`
+- **Required:** yes
+
+Shell command or path to script. Relative paths are checked in this order: execution directory, workspace root, `.ctrlyoke/`, then `~/.ctrlyoke/scripts/`.
+
+### `stepPresets.*.conditions.*.env` {#steppresets-items-conditions-items-env}
+
+- **Type:** map of `string`
+
+Environment map consumed by the script process. Secret references are allowed only as ${secret:NAME} values.
+
+### `stepPresets.*.conditions.*.compareSource` {#steppresets-items-conditions-items-comparesource}
+
+- **Type:** `"stdout" | "stderr" | "exitCode"` or `string`
+
+Which output the comparison reads. Default: 'exitCode'. 'stdout'/'stderr' compare the trimmed text; 'exitCode' compares the numeric exit code. There is no implicit clean-exit requirement layered onto a text comparison. A whole-value <code v-pre>{{name}}</code> placeholder is coerced and validated before dispatch.
+
+Accepted forms:
+
+- `"stdout" | "stderr" | "exitCode"` — Which output the comparison reads. Default: 'exitCode'. 'stdout'/'stderr' compare the trimmed text; 'exitCode' compares the numeric exit code. There is no implicit clean-exit requirement layered onto a text comparison.
+- `string` matching `^\{\{\w+\}\}$` — A whole-value workflow variable placeholder. See https://ctrlyoke.dev/docs/workflows/variables#where-substituted.
+
+### `stepPresets.*.conditions.*.returns` {#steppresets-items-conditions-items-returns}
+
+- **Type:** removed
+
+Removed — renamed to `expected`, and 'true'/'false' are no longer mapped onto exit codes. Omit it entirely to pass on exit code 0.
+
+### `stepPresets.*.conditions.*.timeoutSec` {#steppresets-items-conditions-items-timeoutsec}
+
+- **Type:** `number` or `string`
+
+Timeout in seconds. When omitted, the `execution.scriptTimeoutSec` setting applies. A whole-value <code v-pre>{{name}}</code> placeholder is coerced and validated before dispatch.
+
+Accepted forms:
+
+- `number` — Timeout in seconds. When omitted, the `execution.scriptTimeoutSec` setting applies.
+- `string` matching `^\{\{\w+\}\}$` — A whole-value workflow variable placeholder. See https://ctrlyoke.dev/docs/workflows/variables#where-substituted.
+
+### `stepPresets.*.conditions.*.shell` {#steppresets-items-conditions-items-shell}
+
+- **Type:** `string`
+
+Pin the shell that runs this script's inline text. Used only when `script` is inline text rather than a path to a script file with a known extension. Free-form executable name or path, e.g. "pwsh", "bash", "cmd". Overrides the `terminal.shellExecutable` setting for this one script; falls back to it, then platform auto-detect, when omitted. Variable substitution: step text accepts <code v-pre>{{name}}</code> and resolves at dispatch; unresolved placeholders fail before execution.
+
+### `stepPresets.*.conditions.*.operator` {#steppresets-items-conditions-items-operator}
+
+- **Type:** `"eq" | "ne" | "contains" | "notContains" | "gte" | "gt" | "lte" | "lt" | "matches" | "isEmpty" | "isNotEmpty"` or `string`
+
+How the compare source is compared against `expected`. Default: 'eq' (whole-value literal match on trimmed text; numeric when compareSource is exitCode). 'contains'/'notContains' are substring tests. 'gte'/'gt'/'lte'/'lt' are numeric and fail when either side is not a number. 'matches' treats `expected` as an unanchored regular expression — add ^ and $ to require a full match. Every `matches` comparison runs in a worker bounded by `execution.regexTimeoutSec`; a timeout is an evaluation error handled by `errorBehavior`. 'isEmpty'/'isNotEmpty' take no `expected`. Use word tokens such as `gte` and `ne`; `operator: >=` and `operator: !=` are YAML parse errors. A whole-value <code v-pre>{{name}}</code> placeholder is coerced and validated before dispatch.
+
+Accepted forms:
+
+- `"eq" | "ne" | "contains" | "notContains" | "gte" | "gt" | "lte" | "lt" | "matches" | "isEmpty" | "isNotEmpty"` — How the compare source is compared against `expected`. Default: 'eq' (whole-value literal match on trimmed text; numeric when compareSource is exitCode). 'contains'/'notContains' are substring tests. 'gte'/'gt'/'lte'/'lt' are numeric and fail when either side is not a number. 'matches' treats `expected` as an unanchored regular expression — add ^ and $ to require a full match. Every `matches` comparison runs in a worker bounded by `execution.regexTimeoutSec`; a timeout is an evaluation error handled by `errorBehavior`. 'isEmpty'/'isNotEmpty' take no `expected`. Use word tokens such as `gte` and `ne`; `operator: >=` and `operator: !=` are YAML parse errors.
+- `string` matching `^\{\{\w+\}\}$` — A whole-value workflow variable placeholder. See https://ctrlyoke.dev/docs/workflows/variables#where-substituted.
+
+### `stepPresets.*.conditions.*.expected` {#steppresets-items-conditions-items-expected}
+
+- **Type:** `string` or `number`
+
+Value the compare source is compared against. Omit it to pass when the script exits 0 — there is no boolean form, and 'true'/'false' are not accepted as exit-code values. Omitting it while `compareSource` or `operator` states a comparison is allowed but ignores that comparison and still falls back to exit code 0; the dashboard flags this as a warning rather than refusing the workflow. Variable substitution: step text accepts <code v-pre>{{name}}</code> and resolves at dispatch; unresolved placeholders fail before execution.
+
+### `stepPresets.*.conditions.*.ignoreCase` {#steppresets-items-conditions-items-ignorecase}
+
+- **Type:** `boolean` or `string`
+
+Compare text case-insensitively. Applies only to eq/ne/contains/notContains. Default: false. A whole-value <code v-pre>{{name}}</code> placeholder is coerced and validated before dispatch.
+
+Accepted forms:
+
+- `boolean` — Compare text case-insensitively. Applies only to eq/ne/contains/notContains. Default: false.
+- `string` matching `^\{\{\w+\}\}$` — A whole-value workflow variable placeholder. See https://ctrlyoke.dev/docs/workflows/variables#where-substituted.
+
+### `stepPresets.*.conditions.*.maxRetries` {#steppresets-items-conditions-items-maxretries}
+
+- **Type:** `-1` or `integer` or `string`
+
+Maximum number of retry attempts. `-1` means unlimited. 0 means no retries by default, or 1-100 for a specific limit. When onPass or onFail is 'retry' and this field is omitted, one retry is allowed. A whole-value <code v-pre>{{name}}</code> placeholder is coerced and validated before dispatch. Only allowed when usedAs is endCondition.
+
+Accepted forms:
+
+- `-1` or `integer` — Maximum number of retry attempts. `-1` means unlimited. 0 means no retries by default, or 1-100 for a specific limit. When onPass or onFail is 'retry' and this field is omitted, one retry is allowed.
+- `string` matching `^\{\{\w+\}\}$` — A whole-value workflow variable placeholder. See https://ctrlyoke.dev/docs/workflows/variables#where-substituted.
+
+### `stepPresets.*.conditions.*.retryPrompt` {#steppresets-items-conditions-items-retryprompt}
+
+- **Type:** `string`
+
+Template for retry prompt. Supports $preCondition:&lt;field> and $endCondition:&lt;field> for condition output fields (stdout, stderr, exitCode, actual, expected, compareSource). $preCondition:\* works in the step and retry prompts; $endCondition:\* is only available in the retry prompt. Only allowed when usedAs is endCondition.
+
+### `stepPresets.*.conditions.*.passRetryPrompt` {#steppresets-items-conditions-items-passretryprompt}
+
+- **Type:** `string`
+
+Template for the prompt sent after the end condition passes and onPass is 'retry'. Supports $preCondition:&lt;field> and $endCondition:&lt;field> for condition output fields (stdout, stderr, exitCode, actual, expected, compareSource); both prefixes are substituted on a pass retry. If omitted, the step's own prompt is re-sent. Only allowed when usedAs is endCondition.
+
+### `stepPresets.*.conditions.*.resumeSessionOnRetry` {#steppresets-items-conditions-items-resumesessiononretry}
+
+- **Type:** `boolean`
+
+Whether retries continue in the same session. Default: true (retries resume the existing session for context continuity). Set to false to start a fresh session for each retry. Only allowed when usedAs is endCondition.
+
+### `stepPresets.*.conditions.*.onPass` {#steppresets-items-conditions-items-onpass}
+
+- **Type:** `"continue" | "retry" | "skipPrompt" | "stopWorkflow"`
+
+Action on pass: continue or stopWorkflow for any; retry is also allowed for endCondition, and skipPrompt for preCondition. Default: continue.
+
+### `stepPresets.*.conditions.*.onFail` {#steppresets-items-conditions-items-onfail}
+
+- **Type:** `"continue" | "retry" | "skipPrompt" | "stopWorkflow"`
+
+Action on failure: continue or stopWorkflow for any; retry is also allowed for endCondition, and skipPrompt for preCondition. Required for any because defaults differ by use; otherwise the condition kind supplies its default.
+
+### `stepPresets.*.conditions.*.params` {#steppresets-items-conditions-items-params}
+
+- **Type:** `string[]`
+
+Environment-variable names whose values MCP agents may supply when attaching this preset. Not substituted: Parameter names are an author-only contract with condition presets.
+
+### `stepPresets.*.step` {#steppresets-items-step}
+
+- **Type:** `object` or `{ use?, params?, mcpLiteralEnvKeys?, … }` or `{ type: "workflow", workflow, onFail?, … }`
+- **Required:** yes
+
+Queue step copied into the workflow when this preset is used.
+
 ## Shared types {#shared-types}
 
 ### conditionPresetDefault {#type-conditionpresetdefault}

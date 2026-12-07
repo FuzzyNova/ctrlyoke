@@ -30,6 +30,11 @@ export const ALL_TABS = [
     // Same glyph as New → "From template" in WorkflowControls.
     icon: NotepadTextDashed,
   },
+  {
+    id: GLOBAL_SETTINGS_TABS.STEP_PRESETS,
+    label: "Step Presets",
+    icon: "codicon-library",
+  },
   // Execution
   {
     id: GLOBAL_SETTINGS_TABS.EXECUTION,

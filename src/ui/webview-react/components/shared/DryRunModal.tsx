@@ -45,6 +45,7 @@ import type {
   InlineChildPreview,
   TestRunPlacementPreview,
   SubstitutedFieldPreview,
+  UnfinishedStepPreview,
   VariableSubstitutionBlockerPreview,
   WorkflowExecutionPreview,
   WorkspaceMutationPreview,
@@ -385,6 +386,32 @@ function SubstitutionBlockers({
               : `Step ${blocker.stepIndex + 1} blocked: `}
             {blocker.message}
           </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Enabled steps with no text: a run refuses to start while any is pending. */
+function UnfinishedSteps({
+  steps,
+}: {
+  steps: readonly UnfinishedStepPreview[] | undefined;
+}): React.ReactElement | null {
+  if (!steps || steps.length === 0) return null;
+  return (
+    <div
+      className="flex shrink-0 flex-col gap-1 border-b border-warning-fg/40 bg-severity-warning-bg px-4 py-2 text-xs text-warning-fg"
+      role="alert"
+      aria-label="Unfinished steps"
+    >
+      {steps.map((step) => (
+        <div
+          key={`${step.stepIndex ?? "final"}:${step.message}`}
+          className="flex items-start gap-2"
+        >
+          <Icon name="warning" className="mt-px shrink-0" />
+          <span className="min-w-0 wrap-break-word">{step.message}</span>
         </div>
       ))}
     </div>
@@ -2104,6 +2131,7 @@ export const DryRunModal: React.FC<DryRunModalProps> = ({ scope }) => {
             </div>
           )}
           <SubstitutionBlockers blockers={preview.substitutionBlockers} />
+          <UnfinishedSteps steps={preview.unfinishedSteps} />
           {workflowNarrow && (
             <div className="shrink-0 border-b border-panel-border p-3">
               <CustomSelect

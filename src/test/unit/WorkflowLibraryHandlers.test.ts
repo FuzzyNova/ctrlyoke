@@ -1514,6 +1514,8 @@ suite("WorkflowLibraryHandlers", () => {
                 operator: "isEmpty",
               },
             },
+            stepPresets: { fix: { step: { prompt: "fix it" } } },
+            _templateMeta: { stepPresets: ["fix-tests"] },
             worktreePresets: {
               lane: { mode: "managed", merge: true, setup: "npm ci" },
             },
@@ -1553,6 +1555,8 @@ suite("WorkflowLibraryHandlers", () => {
           schemaVersion: number;
           conditions: Record<string, unknown>;
           worktreePresets: Record<string, unknown>;
+          stepPresets: Record<string, unknown>;
+          _templateMeta: Record<string, unknown>;
           steps: Array<Record<string, unknown>>;
           parallelGroups?: unknown;
         };
@@ -1564,6 +1568,12 @@ suite("WorkflowLibraryHandlers", () => {
             compareSource: "stdout",
             operator: "isEmpty",
           },
+        });
+        assert.deepStrictEqual(saved.stepPresets, {
+          fix: { step: { prompt: "fix it" } },
+        });
+        assert.deepStrictEqual(saved._templateMeta, {
+          stepPresets: ["fix-tests"],
         });
         assert.deepStrictEqual(saved.worktreePresets, {
           lane: { mode: "managed", merge: true, setup: "npm ci" },

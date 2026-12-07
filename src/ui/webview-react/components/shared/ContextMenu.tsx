@@ -15,8 +15,15 @@ export type ContextMenuItem = {
   icon: string;
   disabled: boolean;
   title?: string;
+  description?: string;
   disabledTitle?: string;
   onClick: () => void;
+};
+
+export type ContextMenuHeading = {
+  type: "heading";
+  label: string;
+  disabled?: never;
 };
 
 export type ContextMenuDivider = {
@@ -33,7 +40,10 @@ export type ContextMenuSubmenu = Omit<ContextMenuItem, "onClick"> & {
 };
 
 export type ContextMenuEntry =
-  ContextMenuItem | ContextMenuSubmenu | ContextMenuDivider;
+  | ContextMenuItem
+  | ContextMenuSubmenu
+  | ContextMenuDivider
+  | ContextMenuHeading;
 
 export type ContextMenuState = {
   x: number;
@@ -268,6 +278,14 @@ export function ContextMenu({
             role="separator"
             className="h-px my-0.5 mx-1 bg-panel-border"
           />
+        ) : "type" in item && item.type === "heading" ? (
+          <div
+            key={i}
+            role="presentation"
+            className="px-2.5 py-1 text-xxs uppercase text-description-fg"
+          >
+            {item.label}
+          </div>
         ) : (
           <button
             key={i}
@@ -275,11 +293,25 @@ export function ContextMenu({
             role="menuitem"
             tabIndex={-1}
             aria-haspopup={isSubmenuEntry(item) ? "menu" : undefined}
+            aria-label={
+              item.description ? `${item.label} ${item.description}` : undefined
+            }
             className={`${MENU_ITEM_CLASS} ${
               item.disabled ? MENU_ITEM_DISABLED_CLASS : MENU_ITEM_ENABLED_CLASS
             }`}
             disabled={item.disabled}
-            title={item.disabled ? item.disabledTitle : item.title}
+            title={
+              item.description
+                ? [
+                    item.disabled ? item.disabledTitle : item.title,
+                    item.description,
+                  ]
+                    .filter(Boolean)
+                    .join(" — ")
+                : item.disabled
+                  ? item.disabledTitle
+                  : item.title
+            }
             onKeyDown={
               isSubmenuEntry(item)
                 ? (e) => {
@@ -301,7 +333,16 @@ export function ContextMenu({
             }}
           >
             <Icon name={item.icon} className="text-xxs" />
-            <span className="min-w-0 flex-1 truncate">{item.label}</span>
+            {item.description ? (
+              <span className="min-w-0 flex-1">
+                <span className="block truncate">{item.label}</span>
+                <span className="block truncate text-description-fg">
+                  {item.description}
+                </span>
+              </span>
+            ) : (
+              <span className="min-w-0 flex-1 truncate">{item.label}</span>
+            )}
             {isSubmenuEntry(item) && (
               <Icon name="codicon-chevron-right" className="text-xxs" />
             )}

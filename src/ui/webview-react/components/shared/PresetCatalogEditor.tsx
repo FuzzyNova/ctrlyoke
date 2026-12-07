@@ -46,6 +46,8 @@ export interface PresetCatalogEditorProps<T> {
   expandedName?: string;
   idPrefix: string;
   narrow?: boolean;
+  /** Offer the "Add preset" form (default true). */
+  canCreate?: boolean;
   emptyText: string;
   emptyEditorText: string;
 }
@@ -66,6 +68,7 @@ export function PresetCatalogEditor<T>({
   expandedName,
   idPrefix,
   narrow = true,
+  canCreate = true,
   emptyText,
   emptyEditorText,
 }: PresetCatalogEditorProps<T>) {
@@ -281,7 +284,7 @@ export function PresetCatalogEditor<T>({
     );
   };
 
-  const addForm = editable && (
+  const addForm = editable && canCreate && (
     <form
       // The wide layout's list column is too narrow to share a line with the
       // button: the input shrank until it looked like a second button.

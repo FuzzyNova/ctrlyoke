@@ -411,6 +411,8 @@ export interface RecentWorkflow {
   lastModifiedAt?: number;
   startedAt?: number;
   isFavorite?: boolean;
+  /** A favorite's source file, when it still exists (see `RecentWorkflowEntry`). */
+  originalFile?: string;
   totalSteps?: number;
   harness?: HarnessId;
   /** The primary address is a run prepared but never executed. */

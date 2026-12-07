@@ -386,6 +386,65 @@ suite("WorkflowStartupPipeline", () => {
     assert.strictEqual(port.execution.started, false);
   });
 
+  suite("unfinished steps", () => {
+    function portWith(workflow: PromptFile): TestPort {
+      const port = new TestPort();
+      (port.queue as PromptQueue).loadPrompts(workflow);
+      port.execution.currentPrompt = {
+        filePath: "workflow.prompt.md",
+        promptFile: workflow,
+      };
+      return port;
+    }
+
+    test("a start is refused, naming each enabled empty step and the final step", async () => {
+      const port = portWith({
+        steps: [
+          { prompt: "one" },
+          { prompt: "" },
+          { type: "script", script: "  " },
+          { prompt: "", enabled: false },
+        ],
+        finalStep: { prompt: "" },
+      });
+
+      await assert.rejects(
+        () => new WorkflowStartupPipeline(port).execute(),
+        /Step 2, Step 3 and Final step are empty/
+      );
+      assert.strictEqual(port.execution.started, false);
+      assert.strictEqual(port.failed, false, "a refusal is not a failed run");
+      assert.ok(
+        port.feedback.some(
+          (entry) =>
+            entry.severity === "error" && /Step 2, Step 3/.test(entry.message)
+        )
+      );
+    });
+
+    test("a continue is refused the same way", async () => {
+      const port = portWith({ steps: [{ prompt: "one" }, { prompt: "" }] });
+
+      await assert.rejects(
+        () => new WorkflowStartupPipeline(port).execute(undefined, true),
+        /Step 2 is empty, so this workflow can't run until it is written, disabled or deleted/
+      );
+      assert.strictEqual(port.execution.started, false);
+    });
+
+    test("a disabled empty step does not stop a start", async () => {
+      const port = portWith({
+        steps: [{ prompt: "one" }, { prompt: "", enabled: false }],
+      });
+
+      await new WorkflowStartupPipeline(port).execute();
+
+      assert.ok(
+        !port.feedback.some((entry) => /is empty|are empty/.test(entry.message))
+      );
+    });
+  });
+
   test("runs the secrets preflight after approval", async () => {
     const { pipeline, port } = createPipeline();
 

@@ -68,6 +68,19 @@ export class ScriptStepReferenceError extends VarSubstitutionValidationError {
   }
 }
 
+/**
+ * An enabled step with no prompt or script text reached while the run is
+ * executing (for example one added from the Add step menu mid-run). It takes
+ * the same internal-error route as an unresolvable preset reference, under the
+ * step's `errorBehavior`, and is never sent to a harness or a shell.
+ */
+export class EmptyStepError extends VarSubstitutionValidationError {
+  constructor(message: string) {
+    super(message);
+    this.name = "EmptyStepError";
+  }
+}
+
 /** `stepIndex` that labels a step view as the workflow's `finalStep`. */
 const FINAL_STEP_INDEX = -1;
 const NUMERIC_STRING_PATTERN = /^-?(?:\d+\.?\d*|\.\d+)$/;

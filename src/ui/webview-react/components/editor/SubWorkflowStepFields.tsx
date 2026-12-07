@@ -23,6 +23,7 @@ import { useWorkflowFilePicker } from "@hooks/useSubWorkflowFilePicker";
 import {
   CONDITION_ACTIONS,
   FINAL_STEP_PHASES,
+  EDITOR_TARGET_KINDS,
   INLINE_COPY_REQUEST_SOURCE_KINDS,
   INLINE_COPY_TARGETS,
   INLINE_PROJECTION_READ_ONLY_MESSAGES,
@@ -113,7 +114,10 @@ export const SubWorkflowFormBar: React.FC<SubWorkflowStepFieldsProps> = ({
   const inline = useEditorStore((s) => s.subWorkflowInline);
   const setSubWorkflowForm = useEditorStore((s) => s.setSubWorkflowForm);
   return (
-    <div className="flex flex-wrap items-center gap-2 border-b border-panel-border bg-editor-bg px-3 py-1.5 cy-no-select">
+    <div
+      data-add-step-focus
+      className="flex flex-wrap items-center gap-2 border-b border-panel-border bg-editor-bg px-3 py-1.5 cy-no-select"
+    >
       <ModeSwitch
         ariaLabel={SUB_WORKFLOW_EDITOR_LABELS.form}
         options={FORM_OPTIONS}
@@ -463,24 +467,30 @@ export const SubWorkflowStepFields: React.FC<SubWorkflowStepFieldsProps> = ({
       ? editedStep.resolvedWorkflow
       : undefined;
   const sourceStates = useUiStore((state) => state.resolvedWorkflowSources);
+  const isPresetTarget = selectionTarget.kind === EDITOR_TARGET_KINDS.PRESET;
   const editDisabledReason =
     projectionReadOnly?.message ??
-    (disabled
-      ? INLINE_WORKFLOW_CARD_TEXT.EDIT_MANAGED
-      : segment === undefined
-        ? INLINE_WORKFLOW_CARD_TEXT.EDIT_SAVE_FIRST
-        : undefined);
+    (isPresetTarget
+      ? INLINE_WORKFLOW_CARD_TEXT.PRESET_UNAVAILABLE
+      : disabled
+        ? INLINE_WORKFLOW_CARD_TEXT.EDIT_MANAGED
+        : segment === undefined
+          ? INLINE_WORKFLOW_CARD_TEXT.EDIT_SAVE_FIRST
+          : undefined);
   const newDisabledReason = projectionReadOnly
     ? projectionReadOnly.message
-    : INLINE_WORKFLOW_CARD_TEXT.NEW_HINT;
+    : isPresetTarget
+      ? INLINE_WORKFLOW_CARD_TEXT.PRESET_UNAVAILABLE
+      : INLINE_WORKFLOW_CARD_TEXT.NEW_HINT;
 
   // The select's own trigger carries a title that would hide this wrapper's,
   // so the reason for a disabled list goes to both.
-  const copyFromExistingTitle =
-    copyBlockedReason ??
-    (copyOptions.length === 0
-      ? INLINE_WORKFLOW_CARD_TEXT.COPY_FROM_EXISTING_NONE
-      : INLINE_WORKFLOW_CARD_TEXT.COPY_FROM_EXISTING_TITLE);
+  const copyFromExistingTitle = isPresetTarget
+    ? INLINE_WORKFLOW_CARD_TEXT.PRESET_UNAVAILABLE
+    : (copyBlockedReason ??
+      (copyOptions.length === 0
+        ? INLINE_WORKFLOW_CARD_TEXT.COPY_FROM_EXISTING_NONE
+        : INLINE_WORKFLOW_CARD_TEXT.COPY_FROM_EXISTING_TITLE));
 
   const inlineField =
     subWorkflowInline === null ? null : subWorkflowInline.definition ===
@@ -491,7 +501,7 @@ export const SubWorkflowStepFields: React.FC<SubWorkflowStepFieldsProps> = ({
           variant="secondary"
           size="sm"
           onClick={() => openNewInlineWorkflow(vscode)}
-          disabled={disabled || projectionReadOnly !== null}
+          disabled={disabled || projectionReadOnly !== null || isPresetTarget}
           title={newDisabledReason}
         >
           {INLINE_WORKFLOW_CARD_TEXT.NEW}
@@ -518,6 +528,7 @@ export const SubWorkflowStepFields: React.FC<SubWorkflowStepFieldsProps> = ({
             }}
             disabled={
               disabled ||
+              isPresetTarget ||
               copyPending ||
               copyOptions.length === 0 ||
               copyBlockedReason !== undefined
@@ -555,6 +566,7 @@ export const SubWorkflowStepFields: React.FC<SubWorkflowStepFieldsProps> = ({
           size="sm"
           disabled={
             disabled ||
+            isPresetTarget ||
             !!startedChild ||
             extractPending ||
             copyPending ||
@@ -563,6 +575,9 @@ export const SubWorkflowStepFields: React.FC<SubWorkflowStepFieldsProps> = ({
             segment === undefined
           }
           title={
+            (isPresetTarget
+              ? INLINE_WORKFLOW_CARD_TEXT.PRESET_UNAVAILABLE
+              : undefined) ??
             startedReason ??
             (extractNeedsSave
               ? INLINE_WORKFLOW_CARD_TEXT.EXTRACT_SAVE_FIRST

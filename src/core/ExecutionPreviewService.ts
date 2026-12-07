@@ -67,9 +67,12 @@ import {
   assertNever,
   describeInvalidInlineSubWorkflowDefinition,
   getStepType,
+  describeEmptyStep,
+  emptyStepLabel,
   isInlineSubWorkflowDefinition,
   isMultiStepInlineDefinition,
   isPromptStep,
+  isUnfinishedStep,
   isScriptStep,
   isScriptStepReference,
   isSubWorkflowStep,
@@ -118,6 +121,7 @@ import {
   type SubWorkflowStepPreview,
   type SubstitutedFieldPreview,
   type VariableResolutionPreview,
+  type UnfinishedStepPreview,
   type VariableSubstitutionBlockerPreview,
   type WorkflowExecutionPreview,
   type WorkflowPreviewSummary,
@@ -415,6 +419,20 @@ export class ExecutionPreviewService {
       if (!blockers.has(stepIndex))
         blockers.set(stepIndex, { stepIndex, message: error.message });
     };
+    // The authored step decides: a prompt-file reference to an empty file is
+    // an error of its own, found when the file is resolved.
+    const isUnfinishedTarget = (target: PreviewStepTarget): boolean =>
+      isUnfinishedStep(this.authoredStep(authoredWorkflow, target));
+    // An empty step is reported, not previewed: a run refuses to start with
+    // one pending, and there is no text to expand.
+    const unfinishedSteps: UnfinishedStepPreview[] = allTargets
+      .filter((target) => isUnfinishedTarget(target))
+      .map((target) => ({
+        ...(target.isFinalStep ? {} : { stepIndex: target.stepIndex }),
+        message: describeEmptyStep(
+          emptyStepLabel(target.isFinalStep ? undefined : target.stepIndex)
+        ),
+      }));
     const managedMcpServers = await new McpRegistryFileManager(
       this.options.workspaceRoot
     ).readAll();
@@ -533,7 +551,9 @@ export class ExecutionPreviewService {
     // Dispatch fields are validated before compatibility analysis, which then
     // sees the substituted values a run would dispatch with.
     for (const target of allTargets) {
-      if (blockers.has(target.stepIndex)) continue;
+      if (blockers.has(target.stepIndex) || isUnfinishedTarget(target)) {
+        continue;
+      }
       try {
         const step = this.substituteDispatchStep(
           target,
@@ -549,7 +569,7 @@ export class ExecutionPreviewService {
       }
     }
     const targets = allTargets.filter(
-      (target) => !blockers.has(target.stepIndex)
+      (target) => !blockers.has(target.stepIndex) && !isUnfinishedTarget(target)
     );
     for (const target of targets) {
       if (!isPromptStep(target.step)) {
@@ -698,6 +718,7 @@ export class ExecutionPreviewService {
       parallelGroupPreflights,
       ...(worktreePreview ? { worktree: worktreePreview } : {}),
       ...(substitutions.length > 0 ? { substitutions } : {}),
+      ...(unfinishedSteps.length > 0 ? { unfinishedSteps } : {}),
       ...(blockers.size > 0
         ? {
             substitutionBlockers: [...blockers.values()].sort(

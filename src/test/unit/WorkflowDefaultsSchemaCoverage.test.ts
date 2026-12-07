@@ -11,6 +11,7 @@ const RESHAPED_DEFAULTS: Record<string, string> = {
 };
 
 const DEFAULT_OPT_OUTS: Record<string, string> = {
+  stepPresets: "presets are copied when used, never seeded",
   priorContextDetail:
     "Detail is authored at workflow or prompt level, not as a global setting.",
   sessionId:

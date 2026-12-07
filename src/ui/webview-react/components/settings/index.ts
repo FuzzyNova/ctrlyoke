@@ -1,5 +1,6 @@
 export { GeneralSection } from "./GeneralSection";
 export { TemplatesSection } from "./TemplatesSection";
+export { StepPresetsSection } from "./StepPresetsSection";
 export { WorkflowDefaultsSection } from "./WorkflowDefaultsSection";
 export { HarnessesSection } from "./HarnessesSection";
 export { SecretsSection } from "./SecretsSection";

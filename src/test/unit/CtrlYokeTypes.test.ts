@@ -2,14 +2,19 @@ import * as assert from "assert";
 import * as fs from "fs";
 import * as path from "path";
 import { suite, test } from "mocha";
+import { STEP_TYPES } from "../../types/DashboardConstants";
 import {
   computeActiveExecutionMs,
   assertNever,
   frozenActiveExecutionMs,
   getStepType,
   hasWorkflowStepProgress,
+  isEmptyStep,
   isScriptStep,
   isPromptStep,
+  isUnfinishedStep,
+  findUnfinishedPendingSteps,
+  unfinishedStepsRefusal,
   workflowDisplayStep,
   workflowStepProgressAccessibleLabel,
   workflowStepProgressLabel,
@@ -266,5 +271,87 @@ suite("CtrlYokeTypes workflowStepProgressAccessibleLabel", () => {
         workflowStepProgressAccessibleLabel(summary) === "final step";
       assert.strictEqual(visibleIsFinal, spokenIsFinal);
     }
+  });
+});
+
+suite("isEmptyStep and isUnfinishedStep", () => {
+  test("true for a prompt or inline script step with no text", () => {
+    for (const step of [
+      { prompt: "" },
+      { prompt: "  \n" },
+      {},
+      { type: STEP_TYPES.PROMPT, prompt: "" },
+      { type: STEP_TYPES.SCRIPT, script: "" },
+      { type: STEP_TYPES.SCRIPT, script: "   " },
+      { type: STEP_TYPES.SCRIPT },
+    ]) {
+      assert.strictEqual(isEmptyStep(step), true, JSON.stringify(step));
+    }
+  });
+
+  test("false for written text, a script reference, a workflow step and non-steps", () => {
+    for (const step of [
+      { prompt: "go" },
+      { type: STEP_TYPES.SCRIPT, script: "npm test" },
+      { type: STEP_TYPES.SCRIPT, use: "" },
+      { type: STEP_TYPES.SCRIPT, use: "lint" },
+      { type: STEP_TYPES.WORKFLOW, workflow: { steps: [] } },
+      { type: STEP_TYPES.WORKFLOW, workflow: "" },
+      null,
+      undefined,
+      "prompt",
+      [],
+    ]) {
+      assert.strictEqual(isEmptyStep(step), false, JSON.stringify(step));
+    }
+  });
+
+  test("a disabled empty step is not unfinished", () => {
+    assert.strictEqual(isUnfinishedStep({ prompt: "" }), true);
+    assert.strictEqual(isUnfinishedStep({ prompt: "", enabled: true }), true);
+    assert.strictEqual(isUnfinishedStep({ prompt: "", enabled: false }), false);
+    assert.strictEqual(isUnfinishedStep({ prompt: "go" }), false);
+  });
+});
+
+suite("findUnfinishedPendingSteps and unfinishedStepsRefusal", () => {
+  test("names enabled, pending empty steps by 1-based flat position", () => {
+    assert.deepStrictEqual(
+      findUnfinishedPendingSteps(
+        [{ prompt: "a" }, { prompt: "" }, { type: "script", script: "" }],
+        { prompt: " " }
+      ),
+      ["Step 2", "Step 3", "Final step"]
+    );
+  });
+
+  test("does not count disabled, finished or skipped empty steps", () => {
+    assert.deepStrictEqual(
+      findUnfinishedPendingSteps([
+        { prompt: "", enabled: false },
+        { prompt: "", _runtime: { completedAt: 1 } },
+        { prompt: "x" },
+      ]),
+      []
+    );
+  });
+
+  test("an empty script reference is not an unfinished step", () => {
+    assert.deepStrictEqual(
+      findUnfinishedPendingSteps([{ type: "script", use: "" }]),
+      []
+    );
+  });
+
+  test("words the refusal for one step and for several", () => {
+    assert.strictEqual(
+      unfinishedStepsRefusal([{ prompt: "" }]),
+      "Step 1 is empty, so this workflow can't run until it is written, disabled or deleted"
+    );
+    assert.strictEqual(
+      unfinishedStepsRefusal([{ prompt: "" }, { prompt: "" }]),
+      "Step 1 and Step 2 are empty, so this workflow can't run until they are written, disabled or deleted"
+    );
+    assert.strictEqual(unfinishedStepsRefusal([{ prompt: "ok" }]), undefined);
   });
 });

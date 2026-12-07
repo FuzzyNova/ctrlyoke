@@ -365,3 +365,39 @@ describe("WorkflowStepRow inline lane variant", () => {
     ).toHaveLength(2);
   });
 });
+
+describe("empty step display", () => {
+  it.each([
+    [{ prompt: "" }, "Empty prompt"],
+    [{ type: STEP_TYPES.SCRIPT, script: "" }, "Empty script"],
+  ])("labels and warns for an empty step", (value, label) => {
+    const { container } = renderWorkflowRow(value as never);
+    expect(screen.getByText(label)).toHaveClass(
+      "italic",
+      "text-description-fg"
+    );
+    expect(container.querySelector(".border-warning-fg")).not.toBeNull();
+  });
+
+  it("keeps the name and warns for a named empty step", () => {
+    const { container } = renderWorkflowRow({
+      prompt: "",
+      name: "Draft",
+    } as never);
+    expect(screen.getByText("Draft")).toBeInTheDocument();
+    expect(container.querySelector(".border-warning-fg")).not.toBeNull();
+  });
+
+  it("does not warn for a disabled empty step or a filled step", () => {
+    const { container, unmount } = renderWorkflowRow({
+      prompt: "",
+      enabled: false,
+    } as never);
+    expect(screen.getByText("Empty prompt")).toBeInTheDocument();
+    expect(container.querySelector(".border-warning-fg")).toBeNull();
+    unmount();
+    const filled = renderWorkflowRow({ prompt: "Hello" } as never);
+    expect(screen.getByText("Hello")).not.toHaveClass("italic");
+    expect(filled.container.querySelector(".border-warning-fg")).toBeNull();
+  });
+});

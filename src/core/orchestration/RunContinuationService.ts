@@ -1,8 +1,10 @@
 import { classifySubWorkflowWorktree } from "../../utils/WorktreeConfigShape";
 import { isQueuedChildWork } from "../../utils/StepStatusDerivation";
+import { mergeConditionsPatch } from "../../utils/ConditionsPatch";
 import * as fs from "fs/promises";
 import { isDeepStrictEqual } from "util";
 import type {
+  ConditionPreset,
   ParallelGroupDefinition,
   RunRef,
   RunnerHostIdentity,
@@ -16,6 +18,8 @@ import {
   isPromptStep,
   isScriptStep,
   isScriptStepReference,
+  emptyStepField,
+  isUnfinishedStep,
   isSubWorkflowStep,
   describeInvalidInlineSubWorkflowDefinition,
 } from "../../types/CtrlYokeTypes";
@@ -490,7 +494,9 @@ export class RunContinuationService {
     globalMaxSteps: number,
     lineageRepository: WorkflowLineageRepository = new WorkflowLineageRepository(),
     allowInterruptedRun: boolean = false,
-    position: QueuePosition | number = QUEUE_POSITION.END
+    position: QueuePosition | number = QUEUE_POSITION.END,
+    /** Condition presets the tail's steps need, added in the same write. */
+    conditionsPatch?: Record<string, ConditionPreset>
   ): Promise<{
     workingFile: WorkingFile;
     definitionRevision: number;
@@ -532,7 +538,8 @@ export class RunContinuationService {
             position,
             globalMaxSteps,
             allowInterruptedRun,
-            ids
+            ids,
+            conditionsPatch
           ),
         { action: RUN_CONTINUATION_ACTIONS.APPEND, lineageRepository }
       );
@@ -562,7 +569,9 @@ export class RunContinuationService {
           incomingTopology,
           position,
           globalMaxSteps,
-          allowInterruptedRun
+          allowInterruptedRun,
+          undefined,
+          conditionsPatch
         );
         const workingFile: WorkingFile = {
           ...transformed,
@@ -603,7 +612,9 @@ export class RunContinuationService {
      * `steps`, when the caller already parsed it (a file child). Lets the
      * merge-lane check see a file child, which it otherwise never parses.
      */
-    incomingWorktreePlans?: readonly (SubWorkflowWorktreePlan | undefined)[]
+    incomingWorktreePlans?: readonly (SubWorkflowWorktreePlan | undefined)[],
+    /** Condition presets the steps need, added in the same write. */
+    conditionsPatch?: Record<string, ConditionPreset>
   ): Promise<RunParallelJoinMutationResult> {
     if (position !== QUEUE_POSITION.PARALLEL_WITH_CURRENT) {
       throw new Error(
@@ -635,6 +646,7 @@ export class RunContinuationService {
               workspaceRoot,
               executionRoot,
               incomingWorktreePlans,
+              conditionsPatch,
             },
             ids
           ),
@@ -671,6 +683,7 @@ export class RunContinuationService {
             workspaceRoot,
             executionRoot,
             incomingWorktreePlans,
+            conditionsPatch,
           }
         );
         const workingFile: WorkingFile = {
@@ -1267,15 +1280,30 @@ function assertClearablePropertiesAreEditable(
   }
 }
 
-function assertStepHasRequiredContent(step: WorkflowStep): void {
+/**
+ * `allowEmptyText` is for an edit made by the author (dashboard Save): a
+ * prompt or inline script may be cleared and comes back as an `EMPTY_STEP`
+ * warning. Steps an agent or the CLI adds or rewrites keep the strict rule
+ * (see {@link assertEditKeepsStepText}); an empty script `use` is a broken
+ * reference and is never allowed.
+ */
+function assertStepHasRequiredContent(
+  step: WorkflowStep,
+  options: { allowEmptyText?: boolean } = {}
+): void {
   const stepType = getStepType(step);
   switch (stepType) {
     case STEP_TYPES.SCRIPT:
-      if (
-        !isScriptStep(step) ||
-        (isScriptStepReference(step)
-          ? step.use.trim().length === 0
-          : typeof step.script !== "string" || step.script.trim().length === 0)
+      if (!isScriptStep(step)) {
+        throw new Error("A script step must keep a non-empty script");
+      }
+      if (isScriptStepReference(step)) {
+        if (step.use.trim().length === 0) {
+          throw new Error("A script step must keep a non-empty script");
+        }
+      } else if (
+        !options.allowEmptyText &&
+        (typeof step.script !== "string" || step.script.trim().length === 0)
       ) {
         throw new Error("A script step must keep a non-empty script");
       }
@@ -1283,8 +1311,8 @@ function assertStepHasRequiredContent(step: WorkflowStep): void {
     case STEP_TYPES.PROMPT:
       if (
         !isPromptStep(step) ||
-        typeof step.prompt !== "string" ||
-        step.prompt.trim().length === 0
+        (typeof step.prompt !== "string" && !options.allowEmptyText) ||
+        (!options.allowEmptyText && step.prompt.trim().length === 0)
       ) {
         throw new Error("A prompt step must keep a non-empty prompt");
       }
@@ -1315,11 +1343,53 @@ function assertStepHasRequiredContent(step: WorkflowStep): void {
   }
 }
 
+/**
+ * The boundary rule for edits that do not come from the dashboard editor: the
+ * MCP `edit_step` tool and the CLI `step edit` command may not blank a step's
+ * prompt or inline script. An empty step is an unfinished step the author
+ * leaves for themselves (see `EMPTY_STEP`); an agent or script has no reason
+ * to create one. {@link transformEdit} itself allows it, because dashboard
+ * Save does.
+ */
+export function assertEditKeepsStepText(
+  change: RunStepChange,
+  caller: string
+): void {
+  const blank = (value: unknown) =>
+    typeof value !== "string" || value.trim().length === 0;
+  const fail = (field: string): never => {
+    throw new Error(
+      `${caller}: a step must keep a non-empty ${field}; write the text, or disable or remove the step instead.`
+    );
+  };
+  if ("replace" in change) {
+    const field = isUnfinishedStep(change.replace)
+      ? emptyStepField(change.replace)
+      : undefined;
+    if (field) fail(field);
+  } else {
+    const updates = change.updates as Record<string, unknown>;
+    for (const field of ["prompt", "script"]) {
+      if (
+        Object.prototype.hasOwnProperty.call(updates, field) &&
+        blank(updates[field])
+      ) {
+        fail(field);
+      }
+    }
+  }
+  for (const field of ["prompt", "script"]) {
+    if (change.clearProperties?.includes(field)) fail(field);
+  }
+}
+
 function assertIncomingStepsHaveRequiredContent(
   steps: readonly WorkflowStep[]
 ): void {
   for (const step of steps) {
-    assertStepHasRequiredContent(step);
+    assertStepHasRequiredContent(step, {
+      allowEmptyText: step.enabled === false,
+    });
   }
 }
 
@@ -1428,8 +1498,14 @@ export function transformAppend(
   position: QueuePosition | number,
   globalMaxSteps: number,
   allowInterruptedRun: boolean,
-  ids?: InlineIdAllocator
+  ids?: InlineIdAllocator,
+  conditionsPatch?: Record<string, ConditionPreset>
 ): { workingFile: WorkingFile; result: RunAppendTransformResult } {
+  // Resolved first: a conflicting name refuses the append before any write.
+  const mergedConditions = mergeConditionsPatch(
+    source.conditions,
+    conditionsPatch
+  );
   const sourceState = source._runtime?.executionState;
   if (
     !allowInterruptedRun &&
@@ -1548,6 +1624,7 @@ export function transformAppend(
   );
   const workingFile: WorkingFile = {
     ...source,
+    ...(mergedConditions ? { conditions: mergedConditions } : {}),
     steps: nextTopology.steps,
     parallelGroups: nextTopology.parallelGroups,
     _runtime: {
@@ -1598,9 +1675,15 @@ export function transformJoinActiveGroup(
     workspaceRoot: string;
     executionRoot?: string;
     incomingWorktreePlans?: readonly (SubWorkflowWorktreePlan | undefined)[];
+    /** Condition presets the steps need, added in the same write. */
+    conditionsPatch?: Record<string, ConditionPreset>;
   },
   ids?: InlineIdAllocator
 ): { workingFile: WorkingFile; result: RunParallelJoinTransformResult } {
+  const mergedConditions = mergeConditionsPatch(
+    source.conditions,
+    options.conditionsPatch
+  );
   const sourceState = source._runtime?.executionState;
   if (sourceState !== EXECUTION_STATES.RUNNING) {
     throw new Error(
@@ -1808,6 +1891,7 @@ export function transformJoinActiveGroup(
   };
   const workingFile: WorkingFile = {
     ...source,
+    ...(mergedConditions ? { conditions: mergedConditions } : {}),
     steps: nextTopology.steps,
     parallelGroups: nextTopology.parallelGroups,
     _runtime: {
@@ -1884,7 +1968,7 @@ export function transformEdit(
       )
     )
   );
-  assertStepHasRequiredContent(mergedStep);
+  assertStepHasRequiredContent(mergedStep, { allowEmptyText: true });
   const nextTopology = replaceParallelGroupStep(topology, index, mergedStep);
   assertNoParallelSiblingReferences(nextTopology, source);
   assertEditDoesNotMergeIntoSharedRoot(
@@ -2175,7 +2259,9 @@ export function transformFinalStep(
       finalStep,
       clearProperties
     );
-    assertStepHasRequiredContent(workingFile.finalStep);
+    assertStepHasRequiredContent(workingFile.finalStep, {
+      allowEmptyText: true,
+    });
   }
   return { workingFile, result: undefined };
 }

@@ -20,6 +20,46 @@ beforeEach(() => {
   useSettingsStore.getState().resetSettings();
 });
 
+describe("step preset settings", () => {
+  it("stores the effective library and scoped libraries", () => {
+    const store = useSettingsStore.getState();
+    expect(store.globalSettings.stepPresets).toEqual({});
+    const preset = { step: { prompt: "test" } };
+    store.updateGlobalSetting("stepPresets", { example: preset });
+    expect(useSettingsStore.getState().globalSettings.stepPresets).toEqual({
+      example: preset,
+    });
+    store.setFullGlobalSettings({
+      settings: CTRLYOKE_SETTINGS_DEFAULTS,
+      sources: {},
+      isMultiRoot: false,
+      stepPresetsByScope: { user: { example: preset }, workspace: {} },
+    });
+    expect(
+      useSettingsStore.getState().fullGlobalSettings?.stepPresetsByScope?.user
+    ).toEqual({ example: preset });
+  });
+});
+
+describe("step preset library", () => {
+  it("starts empty per scope and is replaced by the settings payload", () => {
+    expect(
+      useSettingsStore.getState().globalSettings.stepPresetLibrary
+    ).toEqual({
+      user: {},
+      workspace: {},
+    });
+    const preset = { step: { prompt: "test" } };
+    useSettingsStore.getState().updateGlobalSetting("stepPresetLibrary", {
+      user: { a: preset },
+      workspace: {},
+    });
+    expect(
+      useSettingsStore.getState().globalSettings.stepPresetLibrary
+    ).toEqual({ user: { a: preset }, workspace: {} });
+  });
+});
+
 describe("terminal settings defaults", () => {
   it("clones the defaults with distinct nested arrays", () => {
     const defaults = CTRLYOKE_SETTINGS_DEFAULTS.terminal;
@@ -230,6 +270,7 @@ describe("setGlobalSettings", () => {
       worktreePresets: {},
       defaultWorktreePresets: [],
       conditionPresets: {},
+      stepPresets: {},
       defaultConditions: [],
       defaultEndCondition: null,
       defaultPreCondition: null,

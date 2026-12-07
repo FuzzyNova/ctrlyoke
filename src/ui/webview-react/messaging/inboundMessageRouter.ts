@@ -9,6 +9,7 @@
  * - Applies inbound message state changes through centralized handlers
  * - Sets up message listener with proper cleanup
  */
+import { resolveFavoriteWorkflowReference } from "@utils/favoriteWorkflowReference";
 import { useEffect, useMemo } from "react";
 import {
   getVsCodeApi,
@@ -2102,6 +2103,9 @@ export function createMessageHandlers(
   // --------------------------------------------------------------------------
   handlers[MESSAGE_TYPES.SUB_WORKFLOW_STEP_FILE_SELECTED] = (message) => {
     if (typeof message.path !== "string") return;
+    // The Add step menu's favorite workflows ask for the same reference.
+    if (resolveFavoriteWorkflowReference(message.targetKey, message.path))
+      return;
     const editor = useEditorStore.getState();
     if (
       message.targetKey !==

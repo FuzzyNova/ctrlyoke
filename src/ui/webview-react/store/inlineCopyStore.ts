@@ -2,7 +2,10 @@ import { create } from "zustand";
 import {
   INLINE_COPY_PROVENANCE_ACTIONS,
   INLINE_COPY_TARGETS,
+  INSERT_STEP_SOURCES,
   MESSAGE_TYPES,
+  QUEUE_POSITION,
+  STEP_TYPES,
   UNRESOLVABLE_REFERENCE_REASONS,
   type InlineCopyTarget,
 } from "@root/types/DashboardConstants";
@@ -28,6 +31,10 @@ import {
   matchesInlineRequest,
   matchesInlineAddress,
 } from "./inlineRequestContext";
+import {
+  insertStepAndWait,
+  selectInsertedStep,
+} from "@utils/insertStepAndWait";
 import { useEditorStore } from "./editorStore";
 import { useUiStore } from "./uiStore";
 
@@ -39,6 +46,11 @@ interface PendingInlineCopy {
   targetKey: string;
   queue?: {
     position: QueuePosition;
+    /**
+     * Set when the copy is inserted after a queue index (the Add step menu's
+     * favorite workflows) instead of appended at `position`.
+     */
+    insert?: { afterIndex: number; stepName?: string };
     owner?: string;
     address: WorkflowViewAddress;
     mutation: WorkflowDefinitionMutation | undefined;
@@ -92,6 +104,18 @@ interface InlineCopyState {
     address: WorkflowViewAddress,
     position: QueuePosition,
     mutation: WorkflowDefinitionMutation | undefined,
+    owner?: string,
+    insert?: { afterIndex: number; stepName?: string }
+  ) => void;
+  /**
+   * Copy a lineage and, once confirmed, insert it as one inline sub-workflow
+   * step after `afterIndex` through `INSERT_WORKFLOW_STEP`. The same request,
+   * answer and confirmation as `requestQueue`; only the final write differs.
+   */
+  requestInsert: (
+    source: InlineCopyRequestSource,
+    address: WorkflowViewAddress,
+    insert: { afterIndex: number; stepName?: string },
     owner?: string
   ) => void;
   sourceInfo: InlineCopySourceLoadedMessage["source"];
@@ -153,7 +177,7 @@ export const useInlineCopyStore = create<InlineCopyState>((set, get) => ({
     return true;
   },
 
-  requestQueue: (source, address, position, mutation, owner) => {
+  requestQueue: (source, address, position, mutation, owner, insert) => {
     if (
       (get().pending && !get().pending?.queue) ||
       (get().outcome && !get().outcome?.queue)
@@ -167,7 +191,7 @@ export const useInlineCopyStore = create<InlineCopyState>((set, get) => ({
         targetKey: "",
         source,
         refresh: false,
-        queue: { position, mutation, owner, address },
+        queue: { position, mutation, owner, address, insert },
       },
       outcome: null,
     });
@@ -177,6 +201,16 @@ export const useInlineCopyStore = create<InlineCopyState>((set, get) => ({
       source,
     });
   },
+
+  requestInsert: (source, address, insert, owner) =>
+    get().requestQueue(
+      source,
+      address,
+      QUEUE_POSITION.END,
+      undefined,
+      owner,
+      insert
+    ),
 
   resolve: (message) => {
     const { pending } = get();
@@ -219,6 +253,21 @@ export const useInlineCopyStore = create<InlineCopyState>((set, get) => ({
           useUiStore.getState().displayedViewAddress
         )
       ) {
+        const { insert } = outcome.queue;
+        if (insert) {
+          insertStepAndWait({
+            afterIndex: insert.afterIndex,
+            step: {
+              type: STEP_TYPES.WORKFLOW,
+              ...(insert.stepName ? { name: insert.stepName } : {}),
+              workflow: outcome.definition,
+            },
+            source: INSERT_STEP_SOURCES.FAVORITE,
+            onInserted: selectInsertedStep,
+          });
+          set({ outcome: null });
+          return;
+        }
         sendMessage(MESSAGE_TYPES.APPEND_INLINE_SUB_WORKFLOW, {
           definition: outcome.definition,
           position: outcome.queue.position,

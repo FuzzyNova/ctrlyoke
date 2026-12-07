@@ -17,7 +17,10 @@ import {
 } from "../../types/DashboardConstants";
 import {
   assertEditableDuringExecution,
+  assertEditKeepsStepText,
   RunContinuationService,
+  transformFinalStep,
+  type RunStepChange,
 } from "../../core/orchestration/RunContinuationService";
 import {
   readInlineIdentities,
@@ -1693,6 +1696,85 @@ suite("RunContinuationService addressed step mutations", () => {
       prompt: "plain again",
       _runtime: { stepId: "kept" },
     });
+  });
+
+  test("saving an edit may empty a prompt or an inline script, but never a script reference", async () => {
+    workspace = await fs.mkdtemp(
+      path.join(os.tmpdir(), "ctrlyoke-step-edit-empty-")
+    );
+    await seedRun(EXECUTION_STATES.IDLE, 0, [
+      { prompt: "write me" },
+      { type: STEP_TYPES.SCRIPT, script: "npm test" },
+      { type: STEP_TYPES.SCRIPT, use: "lint" },
+    ]);
+    const repository = new WorkflowLineageRepository();
+    let revision = 1;
+    const edit = async (index: number, change: RunStepChange) => {
+      const edited = await RunContinuationService.editStepAtRun(
+        workspace,
+        { workflowKey, runRef },
+        index,
+        change,
+        revision,
+        repository
+      );
+      revision = edited.definitionRevision;
+      return edited.workingFile.steps![index];
+    };
+
+    await edit(0, { updates: { prompt: "  " } });
+    const persisted = JSON.parse(
+      await fs.readFile(
+        WorkflowPaths.runFilePath(workspace, workflowKey, runRef),
+        "utf8"
+      )
+    ) as { steps: Array<{ prompt?: string; script?: string }> };
+    assert.strictEqual(persisted.steps[0].prompt?.trim(), "");
+
+    await edit(1, { updates: { script: "" } });
+    await assert.rejects(
+      edit(2, { updates: { use: " " } as Partial<WorkflowStep> }),
+      /non-empty script/
+    );
+  });
+
+  test("assertEditKeepsStepText refuses a blanked prompt or script from an agent or the CLI", () => {
+    const refused = [
+      { updates: { prompt: "" } },
+      { updates: { prompt: "   " } },
+      { updates: { script: "" } },
+      { updates: { name: "x" }, clearProperties: ["prompt"] },
+      { replace: { prompt: "" } as WorkflowStep },
+      { replace: { type: STEP_TYPES.SCRIPT, script: " " } as WorkflowStep },
+    ] as RunStepChange[];
+    for (const change of refused) {
+      assert.throws(
+        () => assertEditKeepsStepText(change, "edit_step"),
+        /edit_step: a step must keep a non-empty (prompt|script)/,
+        JSON.stringify(change)
+      );
+    }
+    const allowed = [
+      { updates: { prompt: "text" } },
+      { updates: { name: "label" } },
+      { updates: { name: "label" }, clearProperties: ["model"] },
+      { replace: { prompt: "text" } as WorkflowStep },
+      { replace: { prompt: "", enabled: false } as WorkflowStep },
+    ] as RunStepChange[];
+    for (const change of allowed) {
+      assert.doesNotThrow(() => assertEditKeepsStepText(change, "edit_step"));
+    }
+  });
+
+  test("a final step may be saved empty", () => {
+    const { workingFile } = transformFinalStep(
+      { steps: [{ prompt: "ok" }] } as WorkingFile,
+      { prompt: "" } as WorkflowStep
+    );
+    assert.strictEqual(
+      (workingFile.finalStep as { prompt: string }).prompt,
+      ""
+    );
   });
 
   test("a kind-change edit keeps a rewound failure protected", async () => {

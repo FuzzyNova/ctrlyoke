@@ -59,6 +59,25 @@ const calls: Array<{ name: string; data: McpToolCallData; expected?: string }> =
       expected: "#1 · Build",
     },
     {
+      name: "append_step preset",
+      data: toolCall(
+        "append_step",
+        {
+          steps: [{ preset: "merge-branch", params: { branch: "dev" } }],
+        },
+        {
+          success: true,
+          stepsAdded: 1,
+          insertIndex: 0,
+          insertedEndIndex: 0,
+          destination: "queue",
+          placement: { insertedIndex: 0 },
+          parallelGroupsAdded: [],
+        }
+      ),
+      expected: "#1 · Step · Step preset · Preset merge-branch · branch=dev",
+    },
+    {
       name: "claim_paths",
       data: toolCall(
         "claim_paths",

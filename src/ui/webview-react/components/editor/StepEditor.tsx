@@ -19,6 +19,10 @@ import { useUiStore } from "../../store/uiStore";
 import { useSettingsStore } from "../../store/settingsStore";
 import { usePropertiesTabOverrides } from "../../hooks/usePropertiesTabOverrides";
 import { useCompatibilityDiagnostics } from "../../hooks/useCompatibilityDiagnostics";
+import { savePresetEditorEdit } from "@utils/presetEditor";
+import { useStepPresetWriteContext } from "@hooks/useStepPresetWriteContext";
+import { stepPresetTargetDisabledReason } from "@utils/saveStepPreset";
+import { useEditorConditionCatalog } from "../../hooks/useEditorConditionCatalog";
 import { useRunDispatchTargets } from "../../hooks/useRunDispatchTargets";
 import {
   useIsEditableRunModeFrame,
@@ -299,6 +303,7 @@ export const StepEditor: React.FC<StepEditorProps> = ({
   } = useUiStore();
   useSettingsStore(); // Keep store initialized for reactive updates
   const { globalSettings, workflowProperties } = useSettingsStore();
+  const conditionCatalog = useEditorConditionCatalog();
   const runDispatchTargets = useRunDispatchTargets(activeWorkflowId);
   const viewingInlineProjection = useIsViewingInlineProjection();
   // A joined child's run-mode frame serves Run (append and continue the
@@ -394,6 +399,15 @@ export const StepEditor: React.FC<StepEditorProps> = ({
     useState(false);
 
   const isEditMode = selectionTarget.kind !== EDITOR_TARGET_KINDS.NEW_PROMPT;
+  const isPresetTarget = selectionTarget.kind === EDITOR_TARGET_KINDS.PRESET;
+  const presetWriteContext = useStepPresetWriteContext();
+  const presetSaveBlockedReason =
+    selectionTarget.kind === EDITOR_TARGET_KINDS.PRESET
+      ? stepPresetTargetDisabledReason(
+          selectionTarget.source,
+          presetWriteContext
+        )
+      : undefined;
   const isFinalStep = selectionTarget.kind === FINAL_STEP_PHASES.FINAL_STEP;
   const activeStepId =
     selectionTarget.kind === FINAL_STEP_PHASES.QUEUE
@@ -796,6 +810,7 @@ export const StepEditor: React.FC<StepEditorProps> = ({
     if (
       !isPromptMode ||
       isFileRef ||
+      isPresetTarget ||
       isExternallyManaged ||
       isPromptExecutionLocked ||
       isPromptFileConversionBusy
@@ -827,6 +842,7 @@ export const StepEditor: React.FC<StepEditorProps> = ({
     });
   }, [
     isPromptMode,
+    isPresetTarget,
     isExternallyManaged,
     isFileRef,
     isPromptExecutionLocked,
@@ -911,15 +927,18 @@ export const StepEditor: React.FC<StepEditorProps> = ({
     }
     return {
       icon: "file-symlink-file",
-      tooltip:
-        promptText.trim().length > 0
+      tooltip: isPresetTarget
+        ? "A preset's prompt cannot be converted to a file"
+        : promptText.trim().length > 0
           ? "Convert to prompt file"
           : "Write this prompt in a file",
-      disabled: isPromptExecutionLocked || isPromptFileConversionBusy,
+      disabled:
+        isPresetTarget || isPromptExecutionLocked || isPromptFileConversionBusy,
       onClick: convertPromptToFile,
     };
   }, [
     isPromptMode,
+    isPresetTarget,
     convertPromptToFile,
     fileRefValidation,
     fileRefValidationPending,
@@ -1215,6 +1234,11 @@ export const StepEditor: React.FC<StepEditorProps> = ({
       useEditorStore.getState().clearMultiSelection();
       return;
     }
+    // A preset's step is written back to the preset, not to the queue.
+    if (selectionTarget.kind === EDITOR_TARGET_KINDS.PRESET) {
+      savePresetEditorEdit();
+      return;
+    }
     const submitQueueUpdate = (
       submittedStep: WorkflowStep,
       fullMessage: Record<string, unknown>
@@ -1389,7 +1413,12 @@ export const StepEditor: React.FC<StepEditorProps> = ({
 
   // Delete prompt - shows confirmation modal (or deletes immediately when confirmDeleteOperations is false)
   const handleDeleteClick = useCallback(() => {
-    if (selectionTarget.kind === EDITOR_TARGET_KINDS.NEW_PROMPT) return;
+    if (
+      selectionTarget.kind === EDITOR_TARGET_KINDS.NEW_PROMPT ||
+      selectionTarget.kind === EDITOR_TARGET_KINDS.PRESET
+    ) {
+      return;
+    }
     if (!globalSettings.confirmDeleteOperations) {
       // Skip modal — user opted out of delete confirmation
       if (selectionTarget.kind === FINAL_STEP_PHASES.QUEUE) {
@@ -1416,7 +1445,12 @@ export const StepEditor: React.FC<StepEditorProps> = ({
 
   // Confirm delete action
   const handleDeleteConfirm = useCallback(() => {
-    if (selectionTarget.kind === EDITOR_TARGET_KINDS.NEW_PROMPT) return;
+    if (
+      selectionTarget.kind === EDITOR_TARGET_KINDS.NEW_PROMPT ||
+      selectionTarget.kind === EDITOR_TARGET_KINDS.PRESET
+    ) {
+      return;
+    }
 
     if (selectionTarget.kind === FINAL_STEP_PHASES.QUEUE) {
       postWorkflowDefinitionMutation(vscode, {
@@ -1594,7 +1628,11 @@ export const StepEditor: React.FC<StepEditorProps> = ({
             onChange={isBulkMode ? ignoreBulkEditorChange : handleTextChange}
             placeholder={
               bulkPlaceholder ??
-              (isFinalStep ? EDITOR_PLACEHOLDER_TEXT.FINAL_PROMPT : undefined)
+              (isFinalStep
+                ? EDITOR_PLACEHOLDER_TEXT.FINAL_PROMPT
+                : isEditMode
+                  ? EDITOR_PLACEHOLDER_TEXT.EMPTY_PROMPT
+                  : undefined)
             }
             affUri={affUri}
             dicUri={dicUri}
@@ -1646,7 +1684,7 @@ export const StepEditor: React.FC<StepEditorProps> = ({
                 schemaPath="steps[]"
                 triggerAriaLabel="Script source"
                 site={CONDITION_USE_SITES.SCRIPT_STEP}
-                conditions={workflowProperties.conditions}
+                conditions={conditionCatalog}
                 value={
                   scriptUse === undefined
                     ? { kind: CONDITION_SOURCE_KINDS.CUSTOM }
@@ -1679,7 +1717,7 @@ export const StepEditor: React.FC<StepEditorProps> = ({
               {scriptUse !== undefined && (
                 <PresetReferenceSummary
                   reference={{ use: scriptUse, params: scriptParams }}
-                  conditions={workflowProperties.conditions}
+                  conditions={conditionCatalog}
                   site={CONDITION_USE_SITES.SCRIPT_STEP}
                   idPrefix="script-step"
                   disabled={isExternallyManaged}
@@ -1853,6 +1891,8 @@ export const StepEditor: React.FC<StepEditorProps> = ({
         bulkPropertyDisabledReason={bulkPropertyDisabledReason}
         bulkHarnessOptionsDisabled={bulkHarnessOptionsDisabled}
         isFinalStepMode={selectionTarget.kind === FINAL_STEP_PHASES.FINAL_STEP}
+        isPresetMode={isPresetTarget}
+        presetSaveBlockedReason={presetSaveBlockedReason}
         isPromptCompleted={isPromptCompleted}
         isPromptBeingSent={isPromptBeingSent}
         isPromptActivelyRunning={isPromptActivelyRunning}

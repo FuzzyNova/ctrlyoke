@@ -15,6 +15,7 @@ import { buildWorkflowStepEnabledState } from "@utils/stepEnabledToggle";
 import { getExternalReadOnlyLabel } from "@utils/externalRunner";
 import { sendMessage } from "@messaging/sendMessage";
 import { INLINE_PROJECTION_UI_TEXT } from "@root/types/DashboardConstants";
+import { SETTINGS_CATALOG } from "../components/settings/settingsCatalog";
 import { isWorkflowRunning } from "../utils/status";
 import { useActiveWorkflowExternalOwner } from "./useActiveWorkflowExternalOwner";
 import { useFinalStepContextMenu } from "./useFinalStepContextMenu";
@@ -26,12 +27,25 @@ import {
   useIsViewingRunModeFrame,
 } from "./useIsViewingInlineProjection";
 import { useIsViewingDeletedWorkflow } from "./useIsViewingDeletedWorkflow";
+import { useAddStep } from "./useAddStep";
+import { useAddStepPreset } from "./useAddStepPreset";
+import { useAddFavoriteWorkflow } from "./useAddFavoriteWorkflow";
+import { useEffectiveStepPresets } from "./useEffectiveStepPresets";
+import type { AddStepPresetMenu } from "@utils/addStepMenu";
+import { getStepInsertAvailability } from "@utils/stepInsertAvailability";
 import {
   usePasteToEndContextMenu,
   useStepContextMenu,
 } from "./useStepContextMenu";
 
-export function useStepListContextMenus() {
+interface UseStepListContextMenusOptions {
+  /** Closes the full-screen steps overlay (mobile) before a step is added. */
+  onRequestClose?: () => void;
+}
+
+export function useStepListContextMenus({
+  onRequestClose,
+}: UseStepListContextMenusOptions = {}) {
   const {
     steps,
     parallelGroups,
@@ -114,6 +128,40 @@ export function useStepListContextMenus() {
     [currentStep, parallelGroups]
   );
 
+  const addStep = useAddStep(onRequestClose);
+  const { addPreset, addConditionScript, paramsModal } = useAddStepPreset();
+  const { favorites, addFavorite, favoriteModal } = useAddFavoriteWorkflow();
+  const effectivePresets = useEffectiveStepPresets();
+  const workflowConditions = useSettingsStore(
+    (s) => s.workflowProperties.conditions
+  );
+  const manageStepPresets = useCallback(() => {
+    // The mobile steps overlay would otherwise cover the drawer.
+    onRequestClose?.();
+    useUiStore
+      .getState()
+      .revealGlobalSetting(SETTINGS_CATALOG["landmark:stepPresets.tab"]);
+  }, [onRequestClose]);
+  const presetMenu = useMemo<AddStepPresetMenu>(
+    () => ({
+      presets: effectivePresets,
+      conditions: workflowConditions,
+      onAddPreset: addPreset,
+      onAddConditionScript: addConditionScript,
+      favorites,
+      onAddFavorite: addFavorite,
+      onManagePresets: manageStepPresets,
+    }),
+    [
+      effectivePresets,
+      workflowConditions,
+      addPreset,
+      addConditionScript,
+      favorites,
+      addFavorite,
+      manageStepPresets,
+    ]
+  );
   const stepContextMenu = useStepContextMenu({
     isExternallyManaged: menusReadOnly,
     externalReadOnlyLabel: menusReadOnlyLabel,
@@ -127,6 +175,8 @@ export function useStepListContextMenus() {
     pendingRewind: pendingRewind ?? undefined,
     parallelGroups,
     pendingGroups,
+    onAddStep: addStep,
+    presetMenu,
   });
 
   const pasteToEndContextMenu = usePasteToEndContextMenu({
@@ -135,6 +185,14 @@ export function useStepListContextMenus() {
     canPasteStep,
     executionState,
     totalSteps: steps.length,
+    onAddStep: addStep,
+    presetMenu,
+  });
+  const addStepAvailability = getStepInsertAvailability({
+    isExternallyManaged: menusReadOnly,
+    externalReadOnlyLabel: menusReadOnlyLabel,
+    canPasteStep,
+    executionState,
   });
 
   const handleFinalStepSelect = useCallback(() => {
@@ -192,9 +250,21 @@ export function useStepListContextMenus() {
     isPaused,
     canChangeStartPosition,
     canPasteStep,
+    addStepAvailability,
     pendingGroups,
     stepContextMenu,
-    pasteToEndContextMenu,
+    // The params form and the favorite copy confirmation ride with the blank-area menu's portal: every consumer
+    // already renders it, and both menus share this one hook instance.
+    pasteToEndContextMenu: {
+      ...pasteToEndContextMenu,
+      pasteToEndMenuPortal: (
+        <>
+          {pasteToEndContextMenu.pasteToEndMenuPortal}
+          {paramsModal}
+          {favoriteModal}
+        </>
+      ),
+    },
     handleFinalStepSelect,
     handleToggleFinalStepEnabled,
     finalStepIsReadOnly,

@@ -175,6 +175,14 @@ $defs:
         additionalProperties:
           $ref: '#/$defs/templateVariableMetadata'
         title: Variables
+      stepPresets:
+        type: array
+        items:
+          type: string
+        description: >-
+          Names of built-in step presets copied into the workflow. An authored preset of the same
+          name takes precedence. Unknown names fail instantiation.
+        title: Step Presets
     additionalProperties: false
   templateVariableMetadata:
     type: object
@@ -534,6 +542,14 @@ $defs:
           the harness's file tools, not what a shell command can reach. Not substituted: Approval is
           keyed to the authored value.
         title: Trusted External Roots
+      stepPresets:
+        type: object
+        description: Named step presets copied into the queue when used, never substituted in place.
+        propertyNames:
+          pattern: ^[A-Za-z][A-Za-z0-9_-]*$
+        additionalProperties:
+          $ref: '#/$defs/stepPreset'
+        title: Step Presets
   singleStepRoot:
     oneOf:
       - type: object
@@ -3524,6 +3540,9 @@ $defs:
               worktreePresets:
                 $ref: '#/$defs/workflowOnlyProperties/properties/worktreePresets'
                 title: Worktree Presets
+              stepPresets:
+                $ref: '#/$defs/workflowOnlyProperties/properties/stepPresets'
+                title: Step Presets
         unevaluatedProperties: false
       - allOf:
           - $ref: '#/$defs/authoredPromptStep'
@@ -3631,3 +3650,72 @@ $defs:
             title: Runtime
         title: Final Step
     type: object
+  stepPreset:
+    type: object
+    description: A step preset is copied in when used and never substituted in place.
+    properties:
+      description:
+        type: string
+        description: Help text shown when choosing the preset.
+        title: Description
+      params:
+        type: object
+        description: >-
+          Declared placeholders filled when the step is copied; a parameter without a default is
+          required. A name is a letter followed by letters, digits or underscores, so it is also a
+          valid environment variable name for a script preset.
+        propertyNames:
+          pattern: ^[A-Za-z][A-Za-z0-9_]*$
+        additionalProperties:
+          type: object
+          properties:
+            type:
+              type: string
+              enum:
+                - text
+                - file
+                - directory
+                - select
+              description: Control used to collect this parameter when the preset is copied.
+              title: Type
+            description:
+              type: string
+              description: Help text shown below the variable control.
+              title: Description
+            default:
+              type: string
+              description: Initial value used when the user leaves the variable unchanged.
+              title: Default
+            options:
+              type: array
+              items:
+                type: string
+              minItems: 1
+              description: Available values for a select variable.
+              title: Options
+            multiline:
+              type: boolean
+              description: Render a text variable as a multiline input.
+              title: Multiline
+          additionalProperties: false
+        title: Params
+      mcp:
+        type: boolean
+        default: true
+        description: Whether agents may use this preset.
+        title: MCP
+      conditions:
+        type: object
+        description: Condition presets carried into the workflow when the step is copied.
+        propertyNames:
+          pattern: ^[A-Za-z][A-Za-z0-9_-]*$
+        additionalProperties:
+          $ref: '#/$defs/conditionPreset'
+        title: Conditions
+      step:
+        $ref: '#/$defs/workflowStep'
+        description: Queue step copied into the workflow when this preset is used.
+        title: Step
+    required:
+      - step
+    additionalProperties: false

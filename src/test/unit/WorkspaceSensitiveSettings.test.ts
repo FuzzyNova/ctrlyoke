@@ -26,6 +26,27 @@ function settings(value: unknown): PartialCtrlYokeSettings {
 }
 
 suite("WorkspaceSensitiveSettings", () => {
+  test("withholds unapproved workspace step presets", () => {
+    const workspace = settings({
+      stepPresets: { custom: { step: { prompt: "run" } } },
+    });
+    const requests = collectWorkspaceSensitiveSettingRequests(workspace, {});
+    assert.strictEqual(
+      requests[0]?.settingPath,
+      `${SETTING_PATHS.STEP_PRESETS}.custom`
+    );
+    assert.deepStrictEqual(
+      removeUntrustedWorkspaceSensitiveSettings(workspace, {}, () => false)
+        .stepPresets,
+      undefined
+    );
+    assert.deepStrictEqual(
+      removeUntrustedWorkspaceSensitiveSettings(workspace, {}, () => true)
+        .stepPresets,
+      workspace.stepPresets
+    );
+  });
+
   test("escapes untrusted display controls without changing fingerprints", () => {
     const shell = "/tmp/evil\u001b\r/bin\u202e/zsh";
     const hook = {

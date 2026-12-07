@@ -1,3 +1,4 @@
+import { getEmptyStepLabel } from "@utils/stepLabels";
 import type { WorkflowStep } from "@store/workflowStore";
 import {
   CLI_EVENT_TYPES,
@@ -667,7 +668,7 @@ export function getStepName(
   fallback: string
 ): string {
   const name = step?.name?.trim();
-  return name || fallback;
+  return name || (step && getEmptyStepLabel(step)) || fallback;
 }
 
 /**

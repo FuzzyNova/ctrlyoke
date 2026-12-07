@@ -8,6 +8,7 @@ import { useUiStore } from "@store/uiStore";
 import { useWorkflowStore } from "@store/workflowStore";
 import { useEditorStore } from "@store/editorStore";
 import { useSettingsStore } from "@store/settingsStore";
+import { useSaveStepPresetStore } from "@store/saveStepPresetStore";
 import {
   FINAL_STEP_PHASES,
   HARNESS_IDS,
@@ -23,6 +24,7 @@ import {
   EDITOR_TARGET_KINDS,
   PROMPT_HISTORY_KINDS,
 } from "@root/types/DashboardConstants";
+import type { NewStepKind } from "@utils/addStepMenu";
 import { NO_LIVE_HARNESS, STEER_PROMPT_ONLY } from "@utils/steerTargets";
 
 function TestHarness({
@@ -38,7 +40,11 @@ function TestHarness({
   executionState = EXECUTION_STATES.IDLE,
   isExternallyManaged = false,
   confirmDeleteOperations = false,
+  onAddStep = vi.fn(),
+  canPasteStep = true,
 }: {
+  canPasteStep?: boolean;
+  onAddStep?: (kind: NewStepKind, afterIndex: number) => void;
   step: WorkflowStep;
   pendingRewind?: { fromStepIndex: number };
   direction?: "rewind" | "forward";
@@ -61,7 +67,7 @@ function TestHarness({
     useStepContextMenu({
       isExternallyManaged,
       canChangeStartPosition: true,
-      canPasteStep: true,
+      canPasteStep,
       executionState,
       confirmResetOperations: false,
       confirmDeleteOperations,
@@ -69,6 +75,7 @@ function TestHarness({
       currentStep,
       pendingRewind,
       parallelGroups,
+      onAddStep,
     });
 
   return (
@@ -145,6 +152,8 @@ describe("useStepContextMenu", () => {
       "Show only this step's output",
       "Dry Run Step",
       "Paste Step",
+      "Insert step after",
+      "Save as Preset…",
       "Set Start Position",
       "Move to Editor",
       "Send as Steer",
@@ -219,6 +228,31 @@ describe("useStepContextMenu", () => {
 
     fireEvent.click(screen.getByRole("menuitem", { name: "Add to Selection" }));
     expect(useEditorStore.getState().multiSelection?.indices).toEqual([0, 1]);
+  });
+
+  it("opens the Save as preset dialog for the pressed step", () => {
+    useSaveStepPresetStore.getState().close();
+    render(<TestHarness step={{ prompt: "Fix the build", name: "Fix" }} />);
+    fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Save as Preset…" }));
+    expect(useSaveStepPresetStore.getState().step).toMatchObject({
+      prompt: "Fix the build",
+      name: "Fix",
+    });
+    useSaveStepPresetStore.getState().close();
+  });
+
+  it("hides Save as Preset for a multi-selection", () => {
+    useWorkflowStore.getState().loadWorkflow({
+      fileName: "test.prompt.md",
+      steps: [{ prompt: "One" }, { prompt: "Two" }],
+    });
+    useEditorStore.getState().selectAllSteps();
+    render(<TestHarness step={{ prompt: "One" }} deleteIndex={0} />);
+    fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
+    expect(
+      screen.queryByRole("menuitem", { name: "Save as Preset…" })
+    ).toBeNull();
   });
 
   it("offers remove and clear actions only for a multi-selection", () => {
@@ -1197,5 +1231,68 @@ describe("useStepContextMenu", () => {
     expect((window.vscodeApi?.postMessage as any).mock.calls.length).toBe(
       callsBefore
     );
+  });
+});
+
+describe("useStepContextMenu Insert step after", () => {
+  beforeEach(() => {
+    useWorkflowStore.getState().resetWorkflow();
+    useUiStore.getState().resetUi();
+    useEditorStore.getState().resetEditor();
+    useSettingsStore.getState().resetSettings();
+  });
+  afterEach(() => cleanup());
+
+  it("drills into the three New … step rows and inserts after the pressed step", () => {
+    const onAddStep = vi.fn();
+    render(
+      <TestHarness
+        step={{ prompt: "Original prompt" }}
+        deleteIndex={1}
+        onAddStep={onAddStep}
+      />
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
+    fireEvent.click(
+      screen.getByRole("menuitem", { name: "Insert step after" })
+    );
+
+    expect(
+      screen.getAllByRole("menuitem").map((item) => item.textContent?.trim())
+    ).toEqual([
+      "Insert step after",
+      "New prompt step",
+      "New script step",
+      "New sub-workflow step",
+    ]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "New script step" }));
+    expect(onAddStep).toHaveBeenCalledWith(STEP_TYPES.SCRIPT, 1);
+  });
+
+  it("is disabled for an externally managed workflow with Paste Step's reason", () => {
+    render(
+      <TestHarness step={{ prompt: "Original prompt" }} isExternallyManaged />
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
+    const insert = screen.getByRole("menuitem", { name: "Insert step after" });
+    expect(insert).toBeDisabled();
+    expect(insert).toHaveAttribute(
+      "title",
+      screen.getByRole("menuitem", { name: "Paste Step" }).getAttribute("title")
+    );
+  });
+
+  it("is disabled while the workflow is cancelling", () => {
+    render(
+      <TestHarness
+        step={{ prompt: "Original prompt" }}
+        executionState={EXECUTION_STATES.CANCELLING}
+        canPasteStep={false}
+      />
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
+    expect(
+      screen.getByRole("menuitem", { name: "Insert step after" })
+    ).toBeDisabled();
   });
 });

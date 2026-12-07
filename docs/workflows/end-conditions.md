@@ -208,6 +208,53 @@ with a key set by the preset's own `env`.
 See [MCP tools](/reference/mcp-tools#append-step) for the `append_step` and
 `edit_step` fields.
 
+## Step presets {#step-presets}
+
+A step preset is a reusable whole step. When you add or queue one, ctrlyoke
+copies the step into the workflow; the new step does not remain linked to the
+preset, so later preset edits do not change steps already added. A preset can
+be declared in the workflow's root `stepPresets` map, the workspace settings
+library, or the user settings library. Built-in presets are also available in
+the dashboard. When names overlap, the first match wins in this order:
+workflow map, workspace library, user library, then built-ins.
+
+The built-ins are `fix-tests`, `lint-and-commit` and `merge-branch`. The
+`merge-branch` preset asks for `branch` and defaults it to `main`.
+
+Save a step with **Save as preset** from its menu or the editor header. Choose
+whether it belongs to this workflow, your user library or the workspace
+library. `{name}` placeholders in the step can be declared as params; adding
+the preset asks for declared values, and a param without a default is
+required. Script preset params become environment variables. Condition presets
+referenced by a saved step travel with the preset and are added to the target
+workflow when it is used.
+
+The dashboard's **Add step** menu groups presets by prompt, script and
+sub-workflow steps. **Manage presets…** opens **Settings → Step Presets**, where
+you can edit library entries. In Workflow Properties, expand **Step presets**
+to edit this workflow's own entries. **Edit step** opens the saved step in the
+editor; **Save** writes the edited step back to its preset, preserving its
+description, params and agent setting.
+
+Set `mcp: false` on a preset to hide it from agents using MCP. MCP queueing
+looks up the target workflow's map, then the workspace library (only when the
+workspace is trusted), then the user library. Built-ins are not directly
+available to agents; copy one into the workflow or a library first. An
+agent's `append_step` call can name a preset and supply its params, but the
+preset provides the whole step. Carried condition presets are added along with
+the queued step.
+
+```yaml
+stepPresets:
+  review-branch:
+    description: Review a named branch
+    params:
+      branch:
+        description: Branch to review
+    step:
+      prompt: Review the changes on {branch} and report any risks.
+```
+
 ## Comparing output {#comparing-output}
 
 A condition with no `compareSource`/`operator`/`expected` **passes when the script

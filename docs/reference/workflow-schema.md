@@ -51,6 +51,7 @@ say what it does.
 | [Pre-condition](#pre-condition) | Script gate that runs before the prompt. |
 | [End condition](#end-condition) | Validation that runs after the prompt completes. |
 | [Condition presets](#condition-presets) | Author-defined named conditions available to workflow authors and MCP agents. |
+| [Step presets](#step-presets) | A step preset is copied in when used and never substituted in place. |
 | [Condition reference](#condition-reference) | A reference to a preset declared in this workflow's conditions map. |
 | [Shared script fields](#script-fields) | Shared script execution properties used by endCondition, preCondition, and scriptStep. |
 | [Error behavior](#error-behavior) | Policy for internal errors in any step phase, including pre-conditions, prompts/harnesses, end-conditions, and script steps. |
@@ -206,6 +207,12 @@ Accepted forms:
 
 - `string[]` — Absolute external directory roots this workflow is restricted to. REPLACES (does not add to) the workspace's approved permissions.trustedExternalRoots for this workflow's runs — a root already approved at user or workspace scope needs no separate approval, but this array is the complete set; roots trusted broadly but omitted here are not accessible to this workflow. Declaring a new root here only registers a request — it never grants access by itself. Before this workflow first runs (or is loaded in VS Code) with a newly declared root, a one-time batch approval is required: a VS Code prompt, or `ctrlyoke trust-workflow-external-roots <file>` for the standalone CLI. Execution fails closed until every declared root has a recorded decision for this workflow file's identity.
 - `null` — Explicitly disables all external-root access for this workflow, regardless of user/workspace-scope trusted roots. Only workspace files are accessible. Use this to run a specific workflow with no external directories at all.
+
+### `stepPresets` {#workflow-file-steppresets}
+
+- **Type:** map of [Step presets](#step-presets)
+
+Named step presets copied into the queue when used, never substituted in place.
 
 ### `_templateMeta` {#workflow-file-templatemeta}
 
@@ -1178,6 +1185,73 @@ Action on failure: continue or stopWorkflow for any; retry is also allowed for e
 
 Environment-variable names whose values MCP agents may supply when attaching this preset. Not substituted: Parameter names are an author-only contract with condition presets.
 
+## Step presets {#step-presets}
+
+A step preset is copied in when used and never substituted in place.
+
+### `description` {#step-presets-description}
+
+- **Type:** `string`
+
+Help text shown when choosing the preset.
+
+### `params` {#step-presets-params}
+
+- **Type:** map of `{ type?, description?, default?, … }`
+
+Declared placeholders filled when the step is copied; a parameter without a default is required. A name is a letter followed by letters, digits or underscores, so it is also a valid environment variable name for a script preset.
+
+### `params.*.type` {#step-presets-params-items-type}
+
+- **Type:** `"text" | "file" | "directory" | "select"`
+
+Control used to collect this parameter when the preset is copied.
+
+### `params.*.description` {#step-presets-params-items-description}
+
+- **Type:** `string`
+
+Help text shown below the variable control.
+
+### `params.*.default` {#step-presets-params-items-default}
+
+- **Type:** `string`
+
+Initial value used when the user leaves the variable unchanged.
+
+### `params.*.options` {#step-presets-params-items-options}
+
+- **Type:** `string[]`
+- **Constraints:** at least 1 item(s)
+
+Available values for a select variable.
+
+### `params.*.multiline` {#step-presets-params-items-multiline}
+
+- **Type:** `boolean`
+
+Render a text variable as a multiline input.
+
+### `mcp` {#step-presets-mcp}
+
+- **Type:** `boolean`
+- **Default:** `true`
+
+Whether agents may use this preset.
+
+### `conditions` {#step-presets-conditions}
+
+- **Type:** map of [Condition presets](#condition-presets)
+
+Condition presets carried into the workflow when the step is copied.
+
+### `step` {#step-presets-step}
+
+- **Type:** [Prompt step](#prompt-step) or [Script step](#script-step) or [Sub-workflow step](#sub-workflow-step)
+- **Required:** yes
+
+Queue step copied into the workflow when this preset is used.
+
 ## Condition reference {#condition-reference}
 
 A reference to a preset declared in this workflow's conditions map.
@@ -1648,6 +1722,12 @@ Names of built-in worktree presets copied into the workflow. An authored preset 
 - **Type:** map of [Template variable](#template-variable)
 
 Metadata for placeholders used by this template, keyed by variable name.
+
+### `stepPresets` {#template-metadata-steppresets}
+
+- **Type:** `string[]`
+
+Names of built-in step presets copied into the workflow. An authored preset of the same name takes precedence. Unknown names fail instantiation.
 
 ## Template variable {#template-variable}
 

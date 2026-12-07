@@ -11,7 +11,10 @@ import {
 } from "../../types/DashboardConstants";
 
 export interface AppendStepInput {
+  /** The prompt, or for a step preset item its label (see {@link appendStepPresetLabel}). */
   prompt: string;
+  /** Set when the item queued a step preset by name instead of writing a prompt. */
+  preset?: string;
   name?: string;
   harness?: string;
   model?: string;
@@ -51,11 +54,42 @@ const APPEND_STEP_DESTINATIONS = {
   ACTIVE_PARALLEL_GROUP: "activeParallelGroup",
 } as const;
 const APPEND_STEP_DEFAULT_HARNESS_LABEL = "Workflow default";
+/** A preset owns the step's settings, so there is no harness or model to show. */
+const APPEND_STEP_PRESET_SETTINGS_LABEL = "Step preset";
 
 type AppendStepDestination =
   (typeof APPEND_STEP_DESTINATIONS)[keyof typeof APPEND_STEP_DESTINATIONS];
 
+/** "Preset fix-tests · branch=main": how a preset item stands in for a prompt. */
+export function appendStepPresetLabel(
+  preset: string,
+  params: Record<string, string> | undefined
+): string {
+  const values = Object.entries(params ?? {}).map(
+    ([name, value]) => `${name}=${value}`
+  );
+  return [`Preset ${preset}`, ...values].join(" · ");
+}
+
+function parsePresetParams(value: unknown): Record<string, string> | undefined {
+  if (!isRecord(value)) return undefined;
+  const entries = Object.entries(value).filter(
+    (entry): entry is [string, string] => typeof entry[1] === "string"
+  );
+  return entries.length > 0 ? Object.fromEntries(entries) : undefined;
+}
+
 function parseStep(value: unknown): AppendStepInput | undefined {
+  if (isRecord(value) && typeof value.preset === "string") {
+    return {
+      prompt: appendStepPresetLabel(
+        value.preset,
+        parsePresetParams(value.params)
+      ),
+      preset: value.preset,
+      ...(typeof value.name === "string" ? { name: value.name } : {}),
+    };
+  }
   if (!isRecord(value) || typeof value.prompt !== "string") return undefined;
   return {
     prompt: value.prompt,
@@ -169,6 +203,7 @@ export function appendStepPromptPreview(step: AppendStepInput): string {
 }
 
 export function appendStepHarnessModelLabel(step: AppendStepInput): string {
+  if (step.preset) return APPEND_STEP_PRESET_SETTINGS_LABEL;
   return (
     [step.harness && getHarnessShortName(step.harness), step.model]
       .filter(Boolean)

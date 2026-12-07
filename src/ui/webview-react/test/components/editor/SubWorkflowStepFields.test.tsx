@@ -985,4 +985,75 @@ describe("SubWorkflowStepFields", () => {
       screen.getByRole("button", { name: SUB_WORKFLOW_EDITOR_LABELS.browse })
     ).toBeDisabled();
   });
+
+  describe("while a step preset is open", () => {
+    it("turns off New, Copy from existing, Extract and Edit, which need a wrapper step", () => {
+      useEditorStore.getState().openPresetEditor("user", "verify", {
+        step: {
+          type: STEP_TYPES.WORKFLOW,
+          workflow: { steps: [{ prompt: "inner" }] },
+        } as never,
+      });
+      render(<SubWorkflowStepFields disabled={false} />);
+
+      for (const name of [
+        new RegExp(`^${INLINE_WORKFLOW_CARD_TEXT.EDIT}`),
+        INLINE_WORKFLOW_CARD_TEXT.EXTRACT,
+      ]) {
+        const button = screen.getByRole("button", { name });
+        expect(button).toBeDisabled();
+      }
+      expect(
+        screen.getByRole("button", { name: INLINE_WORKFLOW_CARD_TEXT.EXTRACT })
+      ).toHaveAttribute("title", INLINE_WORKFLOW_CARD_TEXT.PRESET_UNAVAILABLE);
+    });
+
+    it("turns off New and Copy on an empty inline definition", () => {
+      useEditorStore.getState().openPresetEditor("user", "verify", {
+        step: { type: STEP_TYPES.WORKFLOW, workflow: "child.yaml" },
+      });
+      useEditorStore
+        .getState()
+        .setSubWorkflowForm(SUB_WORKFLOW_EDITOR_FORMS.INLINE);
+      render(<SubWorkflowStepFields disabled={false} />);
+
+      const created = screen.getByRole("button", {
+        name: INLINE_WORKFLOW_CARD_TEXT.NEW,
+      });
+      expect(created).toBeDisabled();
+      expect(created).toHaveAttribute(
+        "title",
+        INLINE_WORKFLOW_CARD_TEXT.PRESET_UNAVAILABLE
+      );
+      fireEvent.click(created);
+      expect(postMessage).not.toHaveBeenCalledWith(
+        expect.objectContaining({ type: MESSAGE_TYPES.OPEN_INLINE_PROJECTION })
+      );
+    });
+
+    it("keeps the file field and Browse working, addressed to the preset", () => {
+      useEditorStore.getState().openPresetEditor("user", "verify", {
+        step: { type: STEP_TYPES.WORKFLOW, workflow: "child.yaml" },
+      });
+      render(<SubWorkflowStepFields disabled={false} />);
+
+      const browse = screen.getByRole("button", {
+        name: SUB_WORKFLOW_EDITOR_LABELS.browse,
+      });
+      expect(browse).not.toBeDisabled();
+      fireEvent.click(browse);
+      expect(postMessage).toHaveBeenCalledWith({
+        type: MESSAGE_TYPES.SELECT_SUB_WORKFLOW_STEP_FILE,
+        targetKey: "preset:user:verify",
+      });
+
+      replyWithReference(
+        "workflows/picked.ctrlyoke.yaml",
+        "preset:user:verify"
+      );
+      expect(useEditorStore.getState().subWorkflowPath).toBe(
+        "workflows/picked.ctrlyoke.yaml"
+      );
+    });
+  });
 });

@@ -161,6 +161,61 @@ suite("RecentWorkflowCatalog", () => {
     });
   });
 
+  test("a favorite's source file is exposed as an absolute path only while it exists", async () => {
+    await withRunStorage(async (workspaceRoot, repository) => {
+      const sourcePath = path.join(workspaceRoot, "flows", "fav.ctrlyoke.yaml");
+      await fs.mkdir(path.dirname(sourcePath), { recursive: true });
+      await fs.writeFile(sourcePath, "steps:\n  - prompt: hi\n");
+
+      const build = async (
+        key: string,
+        originalFile: string | undefined,
+        isFavorite: boolean
+      ) => {
+        const { workflowKey } = await repository.createLineage(
+          workspaceRoot,
+          key,
+          key
+        );
+        await repository.updateDescriptor(
+          workspaceRoot,
+          workflowKey,
+          (descriptor) => ({ ...descriptor, originalFile, isFavorite })
+        );
+        writeDraft(workspaceRoot, workflowKey, EXECUTION_STATES.IDLE);
+        return new RecentWorkflowCatalog(
+          repository,
+          new TestCatalogHost()
+        ).buildEntry(workspaceRoot, workflowKey);
+      };
+
+      assert.strictEqual(
+        (await build("fav-abs", sourcePath, true))?.originalFile,
+        sourcePath
+      );
+      assert.strictEqual(
+        (await build("fav-rel", "flows/fav.ctrlyoke.yaml", true))?.originalFile,
+        sourcePath,
+        "a workspace-relative originalFile resolves against the workspace root"
+      );
+      assert.strictEqual(
+        (await build("fav-gone", path.join(workspaceRoot, "gone.yaml"), true))
+          ?.originalFile,
+        undefined,
+        "a favorite whose file is gone is draft-only"
+      );
+      assert.strictEqual(
+        (await build("fav-none", undefined, true))?.originalFile,
+        undefined
+      );
+      assert.strictEqual(
+        (await build("plain", sourcePath, false))?.originalFile,
+        undefined,
+        "only favorites pay for the stat and carry the path"
+      );
+    });
+  });
+
   test("a built row takes executing state and step count from the live summary", async () => {
     await withRunStorage(async (workspaceRoot, repository) => {
       const { workflowKey } = await repository.createLineage(

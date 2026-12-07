@@ -83,6 +83,7 @@ import {
   type RunnerHostIdentity,
   type ParallelGroupDefinition,
   type SubWorkflowRuntimeMetadata,
+  unfinishedStepsRefusal,
 } from "../types/CtrlYokeTypes";
 import type {
   ChildRunAddress,
@@ -174,6 +175,9 @@ import {
   type TerminalEndReason,
   type WorkflowTelemetryOutcome,
   type ApprovalDecision,
+  INSERT_STEP_SOURCES,
+  INSERT_STEP_SOURCE_LABELS,
+  type InsertStepSource,
 } from "../types/DashboardConstants";
 import type { IDashboardSink } from "../types/IDashboardSink";
 import { WorkflowTaggedSink } from "./WorkflowTaggedSink";
@@ -183,6 +187,7 @@ import type {
   HeadlessApprovalRequestMessage,
   HeadlessControlTargetMessage,
 } from "../types/WebviewMessageTypes";
+import type { ConditionPreset } from "../types/CtrlYokeTypes";
 import { Log } from "../utils/Log";
 import {
   reportWorkflowStarted,
@@ -4001,6 +4006,21 @@ export class WorkflowInstance
       return;
     }
 
+    // A step added (or emptied) while paused can never run; stay paused and
+    // say which steps need writing rather than resuming into a failure.
+    const unfinishedRefusal = unfinishedStepsRefusal(
+      this.promptQueue.getState().steps,
+      this.promptQueue.getWorkflowFile()?.finalStep
+    );
+    if (unfinishedRefusal) {
+      notifyUserFeedback(
+        this.userFeedbackSink,
+        USER_FEEDBACK_SEVERITY.ERROR,
+        `ctrlyoke: ${unfinishedRefusal}`
+      );
+      return;
+    }
+
     if (!this.workflowRuntime.resume()) {
       return;
     }
@@ -5062,7 +5082,9 @@ export class WorkflowInstance
   /** @returns A warning naming steps whose references the insert shifted. */
   async insertWorkflowStepAfterIndex(
     afterIndex: number,
-    step: unknown
+    step: unknown,
+    source: InsertStepSource = INSERT_STEP_SOURCES.PASTE,
+    conditionsPatch?: Record<string, ConditionPreset>
   ): Promise<string | undefined> {
     const sanitizedStep = sanitizeClipboardWorkflowStep(step);
 
@@ -5074,7 +5096,8 @@ export class WorkflowInstance
     const warning = await this.promptQueue.insertStepAfterIndex(
       afterIndex,
       sanitizedStep,
-      "Clipboard paste"
+      INSERT_STEP_SOURCE_LABELS[source],
+      conditionsPatch
     );
     this.syncCurrentPromptFileFromQueue();
 

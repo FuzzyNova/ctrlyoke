@@ -231,7 +231,13 @@ function restoreParkedDraft(stash: InlineEditorStash): void {
   }
 
   const { selectionTarget } = draft;
-  if (selectionTarget.kind === EDITOR_TARGET_KINDS.NEW_PROMPT) return;
+  // A preset has no wrapper step in this workflow to refresh.
+  if (
+    selectionTarget.kind === EDITOR_TARGET_KINDS.NEW_PROMPT ||
+    selectionTarget.kind === EDITOR_TARGET_KINDS.PRESET
+  ) {
+    return;
+  }
   const current =
     selectionTarget.kind === FINAL_STEP_PHASES.FINAL_STEP
       ? finalStep

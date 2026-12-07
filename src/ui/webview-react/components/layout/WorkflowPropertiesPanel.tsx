@@ -8,6 +8,12 @@ import {
 import { ConditionPresetsEditor } from "../shared/ConditionPresetsEditor";
 import { WorktreePresetsEditor } from "../shared/WorktreePresetsEditor";
 import { Button } from "../shared/Button";
+import { StepPresetsEditor } from "../shared/StepPresetsEditor";
+import type { PresetRow } from "@utils/presetRows";
+import { openPresetInEditor } from "@utils/presetEditor";
+import { applyWorkflowStepPresetChanges } from "@utils/workflowStepPresetMutation";
+import { getReservedStepPresetNames } from "@root/types/BuiltInStepPresets";
+import type { StepPreset } from "@root/types/CtrlYokeTypes";
 import { SETTINGS_CATALOG } from "../settings/settingsCatalog";
 import { canSaveReferenceAsDefault } from "@root/types/SettingsDefaultConditions";
 import { canSaveWorktreeReferenceAsDefault } from "@root/types/SettingsDefaultWorktree";
@@ -46,6 +52,7 @@ import {
   useSettingsStore,
   resolvedGlobalWorktree,
   type WorkflowProperties,
+  type EditableWorkflowProperties,
   type GlobalSettings,
 } from "../../store/settingsStore";
 import { useWorkflowStore } from "../../store/workflowStore";
@@ -164,8 +171,10 @@ import {
   PRIOR_CONTEXT_DETAILS,
   type PriorContextDetail,
   RESUME_SESSION_SELECTIONS,
+  PRESET_ROW_SOURCES,
   SETTING_PATHS,
   SETTING_SCOPES,
+  STEP_PRESET_SAVE_TARGETS,
   TRUSTED_ROOTS_MODES,
   DEFAULT_MAX_STEPS,
   PICKER_SHORTCUT_TARGETS,
@@ -567,6 +576,19 @@ const WorkflowPropertiesPanelInner: React.FC<{
     );
     useUiStore.getState().clearConditionPresetRevealRequest();
   }, [presetReveal, setActivePage]);
+  const [stepPresetsExpanded, setStepPresetsExpanded] = useState(false);
+  // The workflow's own map only: built-in and library presets are usable
+  // everywhere without being copied in, so there is nothing to include.
+  const ownStepPresets = workflowProperties.stepPresets ?? EMPTY_STEP_PRESETS;
+  const stepPresetRows = Object.entries(ownStepPresets).map(
+    ([name, preset]): PresetRow<StepPreset> => ({
+      name,
+      source: PRESET_ROW_SOURCES.WORKFLOW_ONLY,
+      included: true,
+      preset,
+      differs: false,
+    })
+  );
   const [worktreePresetsExpanded, setWorktreePresetsExpanded] = useState(false);
   const [expandedWorktreePresetName, setExpandedWorktreePresetName] =
     useState<string>();
@@ -1557,7 +1579,7 @@ const WorkflowPropertiesPanelInner: React.FC<{
       trustedExternalRoots: undefined,
       conditions,
       worktreePresets,
-    } satisfies Record<keyof WorkflowProperties, unknown>;
+    } satisfies Record<keyof EditableWorkflowProperties, unknown>;
     setSessionIdInput("");
     postWorkflowPropertiesUpdate(resetValues);
   }, [
@@ -2721,6 +2743,80 @@ const WorkflowPropertiesPanelInner: React.FC<{
                 </AnimatedSection>
               </PropertyGroup>
 
+              {!isSingleStepInline && (
+                <PropertyGroup>
+                  <button
+                    id="settings-step-presets"
+                    type="button"
+                    aria-expanded={stepPresetsExpanded}
+                    onClick={() => setStepPresetsExpanded(!stepPresetsExpanded)}
+                    className="flex min-w-0 items-center gap-1 text-left text-xs font-semibold uppercase text-description-fg transition-colors hover:text-foreground"
+                  >
+                    <Icon
+                      name="chevron-right"
+                      className={`shrink-0 text-xs transition-transform duration-150 ${
+                        stepPresetsExpanded ? "rotate-90" : ""
+                      }`}
+                    />
+                    <span className="truncate">
+                      Step presets ({stepPresetRows.length})
+                    </span>
+                  </button>
+                  <AnimatedSection visible={stepPresetsExpanded}>
+                    <div className="space-y-2">
+                      <p className="text-xs text-description-fg">
+                        Saved steps that belong with this workflow, which an
+                        agent can queue by name. A preset is copied in when it
+                        is used. Create one with Save as preset on a step.
+                      </p>
+                      <StepPresetsEditor
+                        idPrefix="workflow-step-presets"
+                        presets={ownStepPresets}
+                        onChange={(next) =>
+                          applyWorkflowStepPresetChanges(ownStepPresets, next)
+                        }
+                        onEditStep={(name) =>
+                          openPresetInEditor(
+                            STEP_PRESET_SAVE_TARGETS.WORKFLOW,
+                            name,
+                            ownStepPresets[name]
+                          )
+                        }
+                        deletableNames={Object.keys(ownStepPresets)}
+                        reservedNames={[]}
+                        canCreate={false}
+                        renderDetails={(name) => {
+                          const row = stepPresetRows.find(
+                            (r) => r.name === name
+                          );
+                          // The library reserves the built-in names.
+                          if (
+                            !row ||
+                            getReservedStepPresetNames().includes(name)
+                          ) {
+                            return null;
+                          }
+                          return (
+                            <PresetRowControls
+                              row={row}
+                              library={{
+                                settingsPath: SETTING_PATHS.STEP_PRESETS,
+                                perScope: (settings) =>
+                                  settings.stepPresetsByScope,
+                                scopeAriaLabel: (presetName) =>
+                                  `Library scope for ${presetName}`,
+                              }}
+                              onReset={() => undefined}
+                            />
+                          );
+                        }}
+                        narrow={isNarrow}
+                      />
+                    </div>
+                  </AnimatedSection>
+                </PropertyGroup>
+              )}
+
               {/* Error Behavior Section */}
               <PropertyGroup>
                 <div className="flex items-center justify-between">
@@ -3377,5 +3473,7 @@ const WorkflowPropertiesPanelInner: React.FC<{
 };
 
 WorkflowPropertiesPanelInner.displayName = "WorkflowPropertiesPanel";
+
+const EMPTY_STEP_PRESETS: Readonly<Record<string, StepPreset>> = {};
 
 export const WorkflowPropertiesPanel = React.memo(WorkflowPropertiesPanelInner);

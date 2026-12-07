@@ -11,6 +11,7 @@ import type { ScriptStep } from "../../types/CtrlYokeTypes";
 import { projectKey } from "../../utils/ProjectStatePaths";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { WORKING_FILE_NAME } from "../../utils/WorkflowPaths";
+import { writeTrustedRunFile } from "../helpers/trustedRunFile";
 
 const temporaryRoots: string[] = [];
 
@@ -1134,6 +1135,103 @@ suite("CLI run process harness reporting", () => {
       await fs.readFile(path.join(root, "continued.txt"), "utf8"),
       "cli"
     );
+  });
+});
+
+suite("CLI dry-run of a run with an unfinished step", () => {
+  teardown(async () => {
+    for (const root of temporaryRoots.splice(0)) {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  async function seedRunWithEmptyStep(): Promise<{
+    root: string;
+    runFile: string;
+    env: Record<string, string>;
+  }> {
+    const root = await fs.mkdtemp(
+      path.join(os.tmpdir(), "ctrlyoke-dry-run-empty-")
+    );
+    const stateHome = await fs.mkdtemp(
+      path.join(os.tmpdir(), "ctrlyoke-dry-run-empty-state-")
+    );
+    temporaryRoots.push(root, stateHome);
+    const env = { CTRLYOKE_HOME: stateHome };
+    // A real run creates the lineage and its project metadata; the empty step
+    // is then added to the finished run's file, as the Add step menu would.
+    const workflow = path.join(root, "workflow.json");
+    await fs.writeFile(
+      workflow,
+      JSON.stringify({ steps: [{ type: "script", script: "echo hi" }] })
+    );
+    const created = await runCli(
+      ["run", workflow, "--headless", "--json", "--cwd", root],
+      root,
+      env
+    );
+    assert.strictEqual(created.code, 0, created.stderr);
+    const run = JSON.parse(created.stdout) as {
+      workflowKey: string;
+      runRef: string;
+    };
+    const runFile = path.join(
+      WorkflowPaths.runsRootForProjectState(
+        path.join(stateHome, "projects", projectKey(root))
+      ),
+      run.workflowKey,
+      run.runRef,
+      WORKING_FILE_NAME
+    );
+    const definition = JSON.parse(await fs.readFile(runFile, "utf8")) as {
+      steps: unknown[];
+    };
+    definition.steps.push({ prompt: "" });
+    await writeTrustedRunFile(runFile, definition);
+    return { root, runFile, env };
+  }
+
+  test("--json reports the empty step and exits 1 without crashing", async function () {
+    this.timeout(60000);
+    const { root, runFile, env } = await seedRunWithEmptyStep();
+
+    const result = await runCli(
+      ["run", runFile, "--dry-run", "--json", "--cwd", root],
+      root,
+      env
+    );
+
+    assert.strictEqual(result.code, 1, result.stderr);
+    const preview = JSON.parse(result.stdout) as {
+      unfinishedSteps?: Array<{ stepIndex?: number; message: string }>;
+      steps: Array<{ stepIndex: number }>;
+    };
+    assert.deepStrictEqual(preview.unfinishedSteps, [
+      {
+        stepIndex: 1,
+        message:
+          "Step 2 is empty, so it can't run until it is written or disabled",
+      },
+    ]);
+    assert.deepStrictEqual(
+      preview.steps.map((step) => step.stepIndex),
+      [0]
+    );
+  });
+
+  test("the human output lists it under Unfinished steps", async function () {
+    this.timeout(60000);
+    const { root, runFile, env } = await seedRunWithEmptyStep();
+
+    const result = await runCli(
+      ["run", runFile, "--dry-run", "--cwd", root],
+      root,
+      { ...env, FORCE_COLOR: "0" }
+    );
+
+    assert.strictEqual(result.code, 1, result.stderr);
+    assert.match(result.stdout, /Unfinished steps/);
+    assert.match(result.stdout, /Step 2 is empty, so it can't run/);
   });
 });
 

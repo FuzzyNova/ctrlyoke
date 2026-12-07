@@ -92,7 +92,10 @@ function renderPage(
       workspace: [],
       [options.scope ?? "workspace"]: options.defaultNames ?? [],
     },
-    sources: {},
+    sources: {
+      [SETTING_PATHS.CONDITION_PRESETS]:
+        options.scope ?? SETTING_SCOPES.WORKSPACE,
+    },
     isMultiRoot: false,
   };
   render(
@@ -107,6 +110,15 @@ function renderPage(
 }
 
 describe("DefaultsValidationPage condition presets card", () => {
+  it("resets visible library entries individually", () => {
+    const onUpdate = renderPage({ library: { typecheck } });
+    fireEvent.click(screen.getByLabelText("Reset Condition Presets"));
+    expect(onUpdate).toHaveBeenCalledWith(
+      `${SETTING_PATHS.CONDITION_PRESETS}.typecheck`,
+      undefined
+    );
+    expect(onUpdate).toHaveBeenCalledTimes(1);
+  });
   for (const scope of ["user", "workspace"] as const) {
     it(`keeps ${scope} edits and defaults scoped`, () => {
       const onUpdate = renderPage({
@@ -120,10 +132,9 @@ describe("DefaultsValidationPage condition presets card", () => {
         target: { value: "lint" },
       });
       fireEvent.click(screen.getByRole("button", { name: "Add preset" }));
-      expect(Object.keys(onUpdate.mock.calls[0][1])).toEqual([
-        "typecheck",
-        "lint",
-      ]);
+      expect(onUpdate.mock.calls[0][0]).toBe(
+        `${SETTING_PATHS.CONDITION_PRESETS}.lint`
+      );
       onUpdate.mockClear();
       fireEvent.click(
         screen.getByLabelText("Use other as a default for new workflows")
@@ -135,8 +146,8 @@ describe("DefaultsValidationPage condition presets card", () => {
       onUpdate.mockClear();
       fireEvent.click(screen.getByLabelText("Delete preset typecheck"));
       expect(onUpdate).toHaveBeenCalledWith(
-        SETTING_PATHS.CONDITION_PRESETS,
-        {}
+        `${SETTING_PATHS.CONDITION_PRESETS}.typecheck`,
+        undefined
       );
     });
   }
@@ -170,13 +181,9 @@ describe("DefaultsValidationPage condition presets card", () => {
   it("duplicates a built-in into the library under a unique name", () => {
     const onUpdate = renderPage();
     fireEvent.click(screen.getByLabelText("Duplicate preset committed"));
-    const [path, written] = onUpdate.mock.calls[0] as [
-      string,
-      Record<string, ConditionPreset>,
-    ];
-    expect(path).toBe(SETTING_PATHS.CONDITION_PRESETS);
-    expect(Object.keys(written)).toEqual(["committedCopy"]);
-    expect(written.committedCopy.script).toContain("git status");
+    const [path, written] = onUpdate.mock.calls[0] as [string, ConditionPreset];
+    expect(path).toBe(`${SETTING_PATHS.CONDITION_PRESETS}.committedCopy`);
+    expect(written.script).toContain("git status");
   });
 
   it("adds a library preset without writing built-ins", () => {
@@ -189,8 +196,8 @@ describe("DefaultsValidationPage condition presets card", () => {
       string,
       Record<string, ConditionPreset>,
     ];
-    expect(path).toBe(SETTING_PATHS.CONDITION_PRESETS);
-    expect(Object.keys(written)).toEqual(["typecheck", "lint"]);
+    expect(path).toBe(`${SETTING_PATHS.CONDITION_PRESETS}.lint`);
+    expect(written).toBeDefined();
   });
 
   it("rejects a name that is a built-in", () => {
@@ -210,15 +217,16 @@ describe("DefaultsValidationPage condition presets card", () => {
       screen.getByTestId("stub-editor-global-condition-presets-typecheck")
     );
     const edit = onUpdate.mock.calls.find(
-      ([path]) => path === SETTING_PATHS.CONDITION_PRESETS
+      ([path]) => path === `${SETTING_PATHS.CONDITION_PRESETS}.typecheck`
     );
-    expect(
-      (edit?.[1] as Record<string, ConditionPreset>).typecheck.script
-    ).toBe("npm run tsc");
+    expect((edit?.[1] as ConditionPreset).script).toBe("npm run tsc");
 
     onUpdate.mockClear();
     fireEvent.click(screen.getByLabelText("Delete preset typecheck"));
-    expect(onUpdate).toHaveBeenCalledWith(SETTING_PATHS.CONDITION_PRESETS, {});
+    expect(onUpdate).toHaveBeenCalledWith(
+      `${SETTING_PATHS.CONDITION_PRESETS}.typecheck`,
+      undefined
+    );
   });
 
   it("toggles a preset in defaults.conditions", () => {

@@ -61,6 +61,12 @@ export interface WorkflowExecutionPreview {
    */
   substitutionBlockers?: VariableSubstitutionBlockerPreview[];
   /**
+   * Enabled steps with no prompt or script text. A run refuses to start while
+   * any is pending, and one reached mid-run fails as an internal error, so none
+   * has a step preview. Absent when every enabled step has text.
+   */
+  unfinishedSteps?: UnfinishedStepPreview[];
+  /**
    * Only on a preview of an open inline workflow: where a Test run of it would
    * execute (I11). Planned from the committed parent without creating a
    * worktree or branch. Absent when the Test run cannot be planned (the
@@ -97,6 +103,14 @@ export interface SubstitutedFieldPreview {
   authored: string;
   /** The value the run uses. */
   value: string;
+}
+
+/** An enabled step with no text. */
+export interface UnfinishedStepPreview {
+  /** The queue step; absent for the final step. */
+  stepIndex?: number;
+  /** "Step 3 is empty, so it can't run until it is written or disabled". */
+  message: string;
 }
 
 /** A variable substitution that fails validation, reported instead of thrown. */

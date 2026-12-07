@@ -1,8 +1,9 @@
 # Step presets and the Add step menu
 
-**Status:** not started (planned 2026-12-06). Follows
+**Status:** complete (planned 2026-12-06, finished 2026-12-07; see `## Progress`). Follows
 `dev/implemented/CONDITION_PRESETS_UX_PLAN.md` and builds on the shared catalog
-pieces that `dev/backlog/WORKTREE_PRESETS_UX_PLAN.md` extracts. Two connected
+pieces that `dev/implemented/WORKTREE_PRESETS_UX_PLAN.md` extracted
+(`components/shared/PresetCatalogEditor.tsx`, `PresetRowControls.tsx`). Two connected
 features:
 
 - **Step presets.** Saved steps of any type ("Fix tests", "Lint and commit",
@@ -58,10 +59,22 @@ features:
   `script` (neither has `minLength`). Only the loader rejects them
   (`PromptFileParser`, "Empty prompt text" and "Empty script command", around
   line 2417). `RunContinuationService` also refuses to save an edit that empties
-  a prompt ("A prompt step must keep a non-empty prompt"). An inline workflow
-  with no steps already loads, with a warning ("the inline workflow has no
-  steps yet, so this workflow cannot run until one is added", around line
-  2504). That is the model for decision 7.
+  a prompt ("A prompt step must keep a non-empty prompt",
+  `assertStepHasRequiredContent`). An inline workflow with no steps already
+  loads, with a warning (`WORKFLOW_VALIDATION_WARNING_CODES.EMPTY_INLINE_WORKFLOW`,
+  "the inline workflow has no steps yet, so this workflow cannot run until one
+  is added", `emptyInlineWorkflowWarnings`, around line 2560), **but only in a
+  working file** (a draft or run file under run storage:
+  `allowEmptyDefinitions`/`allowEmptyInlineWorkflows`). Authored loads,
+  `ctrlyoke validate` and launch refuse it; launch parses with
+  `refuseEmptyInlineWorkflows: true` (`WorkflowInstance`). That is the model
+  for decision 7.
+- **Dashboard edits only touch working files.** `INSERT_WORKFLOW_STEP` goes
+  through `WorkflowOrchestrator.insertWorkflowStepAfterIndex`, which dispatches
+  to the lineage draft, a run file (`WorkingFileManager.insertStepAtRun`) or an
+  inline projection queue. The inline branch hard-codes the undo label
+  "Clipboard paste", and both non-draft branches pass the step through
+  `sanitizeClipboardWorkflowStep`.
 - **Step types:** `StepTypePicker` lists prompt, script and workflow
   (`STEP_TYPES`) through a `DropdownPortal` + `CustomSelect` sharing
   `footerOpenPicker`. Switching type goes through `resetStepKindFields(kind)` in
@@ -89,8 +102,8 @@ features:
 - **Shared preset pieces:** the conditions work built `PresetRowControls`,
   `ConditionSourceSelect`, `PresetReferenceSummary`, the per-scope settings
   writes (`conditionPresetsByScope`) and "Save to library" with a User/Workspace
-  choice. The worktree plan (stage 3) extracts `PresetCatalogEditor` and
-  generalizes the row, usage and settings-default helpers.
+  choice. The worktree plan (now implemented) extracted `PresetCatalogEditor`
+  and generalized the row, usage and settings-default helpers.
 - **Schema versions:** `main` is at workflow v2 and settings v3, and neither has
   been released (v0.10.0 shipped workflow v1 and settings v2). Per "Changing the
   schemas" in `CONTRIBUTING.md`, changes here are made in place in v2/v3. They
@@ -163,7 +176,9 @@ features:
    - **Script presets:** values never go into the script text. They become
      `env` entries, as condition preset `params` do, so a value can't inject
      shell syntax. From MCP they are also listed in `mcpLiteralEnvKeys`, so
-     they skip `{{var}}` substitution.
+     they skip `{{var}}` substitution. For a script step that is itself a
+     condition preset reference (`use`), the values go into the reference's
+     `params` instead, which that preset already turns into `env`.
    - **Workflow presets** have no params in this plan.
    - `{{var}}` workflow variables are untouched by insertion. They are
      substituted at run time like any authored step's.
@@ -240,8 +255,9 @@ features:
      file, inlines a copy through `InlineCopyService` (`LINEAGE`). The editor's
      existing **Inline a copy** converts a file reference later.
    - Disabled states and reasons match Paste Step: externally managed,
-     read-only lineage, cancelling, history view. In an inline projection the
-     step goes into the inline definition, as paste does.
+     read-only lineage, cancelling (see Progress, Decisions, on the history
+     view). In an inline projection the step goes into the inline definition,
+     as paste does.
 
    **The same menu model is used in three places**, built once by
    `buildAddStepMenuItems({ afterIndex })`:
@@ -293,11 +309,17 @@ features:
 
    **An empty step is an unfinished step: it loads, shows a warning, and never
    runs.** This follows the empty inline workflow:
-   - **Loader:** `PromptFileParser` turns "Empty prompt text" and "Empty
-     script command" from rejections into warnings ("Step 3 is empty, so this
-     workflow can't run until it is written or disabled"). A script step
-     reference with an empty `use` stays an error, because that is a broken
-     reference, not an unfinished step.
+   - **Loader:** in a working file (draft or run file), `PromptFileParser`
+     turns "Empty prompt text" and "Empty script command" from rejections into
+     warnings with a new `WORKFLOW_VALIDATION_WARNING_CODES` entry ("Step 3 is
+     empty, so this workflow can't run until it is written or disabled"),
+     exactly where and how an empty inline workflow is already allowed. An
+     authored file, `ctrlyoke validate` and a parse with
+     `refuseEmptyInlineWorkflows` keep rejecting an enabled empty step, as
+     they reject an empty inline workflow. The same applies to an empty
+     `finalStep` prompt. A script step reference with an empty `use` stays an
+     error everywhere, because that is a broken reference, not an unfinished
+     step.
    - **Panel and editor:** the row reads _Empty prompt_ / _Empty script_ in
      the description color, with the shared warning border from
      `utils/dropdownValidation.ts`. The editor shows placeholder text ("Write
@@ -492,9 +514,8 @@ There are no `defaults.stepPresets`. Nothing is seeded (decision 4).
 ## Stages
 
 **Dependency:** stages 3 and 5 use `PresetCatalogEditor` and the generalized
-row and settings helpers from the worktree plan's stage 3. If this plan gets
-there first, do that extraction here instead, as the worktree plan describes
-it.
+row and settings helpers. The worktree plan has landed them
+(`components/shared/`), so no extraction is needed here.
 
 ### Stage 0: Add step menu, counter row, empty state (no presets)
 
@@ -505,7 +526,7 @@ Ships on its own and fixes the discoverability problem.
    run-time internal error, and the relaxed `RunContinuationService` check.
    Do this first: the menu depends on it.
 2. `buildAddStepMenuItems` with the three **New … step** rows and
-   **Manage presets…** (hidden until stage 4). Wire it into the header button,
+   **Manage presets…** (hidden until stage 5). Wire it into the header button,
    the blank-area menu and **Insert step after ›** in the step menu. Each row
    inserts its empty step through `INSERT_WORKFLOW_STEP`, then selects and
    focuses it.
@@ -586,6 +607,47 @@ Ships on its own and fixes the discoverability problem.
 5. Docs: a "Step presets" section in the workflows docs, covering the menu,
    saving, settings and MCP.
 
+**Library writes are per entry** (pass 7). Every dashboard write to a
+library map (`stepPresets`, and the existing `conditionPresets` and
+`worktreePresets` Save to library and settings cards) sends
+`UPDATE_GLOBAL_SETTING` with path `<setting>.<name>`: the preset to set it,
+no value to delete it. A rename is a set plus a delete. A whole-map write
+would delete the entries an untrusted workspace withholds from the dashboard
+(`getScoped`), and could overwrite a stale copy.
+
+**The `PRESET` editor target** (pass 7 design, from reading the editor):
+
+- `EDITOR_TARGET_KINDS.PRESET` (`DashboardConstants.ts`) and a
+  `{ kind: PRESET, source: workflow | workspace | user, name }` member of
+  `EditorSelectionTarget` (`editorStore.ts`), with a `preset:<source>:<name>`
+  key in `selectionTargetKey` and `editorTargetKey`, so unsaved edits are
+  cached per preset like any other target. `originalPreset` in the store,
+  cleared wherever `originalPromptData` is. An `openPresetEditor(source, name,
+preset)` action modelled on `enterEditMode`.
+- `isEditMode` is "not the draft", so the footer is already Cancel/Update with
+  no Send, Queue or Ctrl+Enter. The Update button reads **Save** and Delete is
+  hidden. The header mode text reads "Editing preset: <name>", a banner reads
+  "Editing preset 'fix-tests' (user library)", and **Save as preset** is
+  hidden.
+- Disabled for a preset: delete, dry run, prompt-file conversion, and the
+  inline sub-workflow controls that need a wrapper in a workflow (Open,
+  Extract, Copy). A file-path sub-workflow and Browse still work.
+- The editor's condition catalog is the workflow's `conditions` merged with
+  the preset's carried `conditions` (one selector, used wherever the editor
+  reads `workflowProperties.conditions`).
+- Save builds the step with the same builder as the execution-preview
+  snapshot (extract it from `getExecutionPreviewEditorSnapshot` in
+  `utils/executionPreview.ts`), re-reads the preset from its source so
+  description, params and `mcp` edited meanwhile survive, re-captures with
+  `captureStepPreset`, and writes it back (`saveWorkflowStepPreset` with
+  `expectExisting: true`, or the library entry write). Then it leaves the
+  target, as Cancel does.
+- Leaving: selecting a queue step caches the preset's edits; a workflow
+  switch leaves the target (as for queue steps). No confirm dialog.
+- Opening: one helper, `openPresetInEditor`, used by the settings page and
+  the properties panel. It closes the settings drawer (an overlay in both
+  layouts), and on mobile the workflow properties and steps overlays.
+
 ## Deferred
 
 - **A search field in the Add step menu.** Add one once a library is big
@@ -595,3 +657,389 @@ Ships on its own and fixes the discoverability problem.
   presets from one workflow's orchestrator. Wait for a real need.
 - **A keyboard shortcut for the Add step menu.**
 - **Params for workflow presets** (for example, passing `vars` to the child).
+
+## Progress
+
+### Done
+
+- 2026-12-06, pass 1: verified "Today's state" against the code and corrected
+  it (empty inline workflows load only in working files; the worktree plan's
+  shared catalog pieces have landed; dashboard inserts go through
+  `insertWorkflowStepAfterIndex`).
+- 2026-12-07, round 1 (reviewed in pass 2). The engine step and the
+  empty-step display step committed nothing (the first gave up, the second
+  stopped because the first's work was missing), so stage 0 items 1 and 3 are
+  only partly done:
+  - 3b8ada1be: the Add step menu (stage 0 item 2). `buildAddStepMenuItems` and
+    `buildAddStepSubmenu` (`utils/addStepMenu.ts`), the header **Add**
+    button, **Add step ›** in the blank-area menu, **Insert step after ›** in
+    the step menu, `useAddStep` (insert, wait for the echo, select by the new
+    step id, focus synchronously in the tap and again after selection),
+    availability shared with Paste Step (`utils/stepInsertAvailability.ts`),
+    and `INSERT_WORKFLOW_STEP.source` (`INSERT_STEP_SOURCES`) so the inline
+    undo label is no longer "Clipboard paste". It also did the **loader half**
+    of decision 7: an `EMPTY_STEP` warning for an empty top-level prompt or
+    script step in a working file (`PromptFileParser.emptyStepWarnings` and
+    `rejectEmptyStep`), still an error in authored files and launch parses.
+  - 81746d0ab: the status sub-row (decision 11, `StepCounter` refactored in
+    place) and the new empty state (decision 13).
+  - Review fixes (pass 2): two doc comments the round displaced (above
+    `INLINE_PROJECTION_UI_TEXT` and `emptyInlineWorkflowWarnings`) and a stray
+    CHANGELOG blank line.
+
+- 2026-12-07, round 2 (reviewed in pass 3). Stage 0 is complete; stage 1 is
+  half done.
+  - 0e43e3f74: empty steps, validation half. `isEmptyStep`, `emptyStepField`
+    and `isUnfinishedStep` (`src/types/CtrlYokeTypes.ts`, webview-safe). One
+    warning path (`PromptFileParser.emptyStepWarnings`, the only source of
+    `EMPTY_STEP`), covering the queue, parallel members, `finalStep` and
+    multi-step inline definitions. Disabled empty steps allowed everywhere.
+    Save may empty a step (`assertStepHasRequiredContent` `allowEmptyText`);
+    `assertEditKeepsStepText` keeps MCP `edit_step` and `ctrlyoke step edit`
+    strict, and `append_step` rejects an empty prompt.
+  - 007b55115: empty steps, runtime half. `unfinishedStepsRefusal` in
+    `WorkflowStartupPipeline.execute` (start, continue, re-run) and
+    `WorkflowInstance.resume` (stays paused). A run file loads its empty
+    steps (`allowEmptySteps`) so the refusal can be state-aware. Dry run
+    reports `unfinishedSteps` (dashboard banner, CLI section, additive
+    `--json`). Mid-run, `EmptyStepError` takes the `ScriptStepReferenceError`
+    route, before any harness or shell call.
+  - 55ceed6e7: empty-step display. _Empty prompt_ / _Empty script_
+    (`EMPTY_STEP_LABELS`, `getEmptyStepLabel`), warning border (dropped for a
+    disabled step), editor placeholders, chip tooltip, output step names.
+  - 89893835b: stage 1 part 1. `$defs/stepPreset`, root and inline
+    `stepPresets`, `_templateMeta.stepPresets`, settings `stepPresets`,
+    `StepPreset` type, `VarSubstitutionPolicy` entry, `BuiltInStepPresets.ts`
+    (`fix-tests`, `lint-and-commit`, `merge-branch`), template copy through the
+    shared `effectiveTemplatePresets`, round-trip through the sanitizer and
+    `copyWorkflowLevelProperties` (which now also keeps `_templateMeta`).
+    Parity: `stepPresets` is in `NOT_AUTHORABLE` and the settings
+    `PENDING_UI_PARITY`, both until stage 5.
+  - Review fix (pass 3): the empty-step display change had replaced the final
+    step editor's loop-back placeholder (`EDITOR_PLACEHOLDER_TEXT.FINAL_PROMPT`)
+    with "Write a prompt…". Restored, with a test.
+
+- 2026-12-07, round 3 (reviewed in pass 4). Stage 1 is complete.
+  - 158acdac9: template instantiation leaves a step preset's declared params
+    as written and does not list them as template variables
+    (`src/utils/TemplatePresetParams.ts`, `mapTemplateScalars`,
+    `TemplateManager.extractTemplateVariables`).
+  - a2ad5cb8d: `src/types/StepPresetMaterializer.ts` (webview-safe):
+    `listStepPresets`/`findStepPreset` (`STEP_PRESET_SOURCES`, `forMcp`),
+    `materializeStepPreset` (params, `literalEnvKeys`, condition carry-in
+    through `decidePresetCarry`, optional `defaultMaxRetries` for a baked end
+    condition), `captureStepPreset`, `findPlaceholderCandidates`. The
+    placeholder syntax moved to `src/utils/TemplatePlaceholders.ts`, which
+    `TemplateManager` delegates to; `src/utils/JsonDeepEqual.ts`.
+  - c855a6b19: settings plumbing. `SETTING_PATHS.STEP_PRESETS`,
+    `ConfigurationUtils.getStepPresets`, default `{}`, workspace sensitivity,
+    `stepPresets` in the global settings payload and `stepPresetsByScope` in
+    the full settings payload, store fields, reserved built-in names in the
+    settings schema (`propertyNames.not.enum`, tested against
+    `getReservedStepPresetNames()`).
+  - Review fix (pass 4): preset param names allowed `_`, `-` and a capital
+    first letter, but substitution used the template pattern
+    (`[a-z][a-zA-Z0-9]*`), so `{target_branch}` was silently never filled.
+    Param names are now `^[A-Za-z][A-Za-z0-9_]*$` (no hyphen, so every name
+    is also env-safe) and the materializer matches them with
+    `STEP_PRESET_PARAM_PATTERN`.
+
+- 2026-12-07, round 4 (reviewed in pass 5). Only the host half of stage 2
+  landed; both UI steps (Codex) quit without changing anything.
+  - 13c9fb288: `INSERT_WORKFLOW_STEP.conditions`, applied by one helper
+    (`src/utils/ConditionsPatch.ts`, `mergeConditionsPatch`,
+    `ConditionsPatchConflictError`) in the same write as the step for the
+    draft (`PromptQueue.insertStepAfterIndex` through
+    `persistDefinitionMutation`'s definition properties), run file
+    (`WorkingFileManager.insertStepAtRun`) and inline projection (one
+    `applyEdit`); the handler re-sends workflow properties after a patch.
+    `INSERT_STEP_SOURCES.PRESET` ("Add step preset"). The workflow's own
+    `stepPresets` reach the webview as a `WORKFLOW_READ_ONLY_PROPERTY_KEYS`
+    entry (out of undo, reset and the sanitizer; `EditableWorkflowProperties`
+    for the panel). `stepPresetLibrary: { user, workspace }` in the global
+    settings payload (workspace trust-filtered by `getScoped`).
+    `useEffectiveStepPresets()` with `selectOwnStepPresets` /
+    `selectStepPresetScope`. `npm test` green in pass 5.
+
+- 2026-12-07, round 5 (reviewed in pass 6). Stage 2 is complete.
+  - 5e4418031: `ContextMenu` items take `description` (secondary text, in the
+    accessible name) and a `{ type: "heading", label }` entry that keyboard
+    navigation skips.
+  - 6149326b3: **Prompt / Script / Workflow presets ›** in the shared menu
+    model (all three entry points), condition presets that fit a script step
+    under "This workflow's condition presets", `useAddStepPreset`
+    (materialize in the webview, `INSERT_WORKFLOW_STEP` with the conditions
+    patch and `source: PRESET`, select without focus, materialize errors
+    through `notifyUser`), `StepPresetParamsModal` (reuses
+    `TemplateVariableField`), the insert-and-wait logic extracted to
+    `utils/insertStepAndWait.ts`. CHANGELOG and `docs/guide/dashboard.md`.
+  - f2d1a3463: **Favorite workflows** under **Workflow presets ›**.
+    `RecentWorkflowEntry.originalFile` (absolute, favorites only, dropped when
+    the file is gone). A file favorite asks the host for the reference through
+    `NORMALIZE_SUB_WORKFLOW_STEP_FILE` (`utils/favoriteWorkflowReference.ts`,
+    `targetKey` prefix) and inserts `{ type: workflow, workflow }`; a draft-only
+    favorite goes through the existing inline copy request and confirmation
+    (`inlineCopyStore.requestInsert`) and is inserted at the menu's position.
+    `INSERT_STEP_SOURCES.FAVORITE` ("Add favorite workflow").
+  - `npm test` green in pass 6.
+
+- 2026-12-07, round 6 (reviewed in pass 7). Stages 3 and 4 are complete.
+  - ee7341f52: `SET_WORKFLOW_STEP_PRESET` (`applyStepPresetMutation` in
+    `src/utils/StepPresetMutation.ts`: name pattern, schema check against
+    `$defs/stepPreset`, `expectExisting` guard, built-in names allowed) for
+    the draft, a run file (`WorkingFileManager.updateStepPresetAtRun`, read
+    under the definition lock) and an inline projection; properties re-sent
+    on change. Webview senders `saveWorkflowStepPreset` /
+    `deleteWorkflowStepPreset`.
+  - b98be5263: **Save as Preset…** in the step and final step menus and a
+    header button in `EditorSection` (captures unsaved edits through
+    `getExecutionPreviewEditorSnapshot`); `SaveStepPresetModal` (name, shadow
+    warning, This workflow / User / Workspace, params, MCP toggle,
+    relative-path warning, replace confirmation). `stepPresets` left the
+    settings `PENDING_UI_PARITY` list because the dialog is a live control.
+  - a28a8c94d: the MCP `{ preset, params?, name?, worktree? }` item
+    (`src/utils/McpStepPresetResolver.ts`), carried conditions applied in the
+    same queue write (`appendStepsToRun` / `appendStepsToActiveParallelGroup`
+    take a conditions patch), `metadata.stepPresets`,
+    `ConfigurationUtils.getStepPresetLibrary()` (trust-filtered, shared with
+    the dashboard payload), the `append_step` tool view.
+  - 7d7b68359: `docs/reference/mcp-tools.md`, the orchestrator agent
+    template, the syntax skill, CHANGELOG.
+  - Review fix (pass 7), 2c9775426: the dialog's library save wrote the
+    scope's whole `stepPresets` map, which would delete an untrusted
+    workspace's withheld entries. It now writes `stepPresets.<name>` only,
+    with a config-service test that a pending entry survives and stays
+    pending. `npm test` green in pass 7 (before the fix; the fix's own tests
+    pass).
+
+- 2026-12-07, round 7 (reviewed in pass 8). Stage 5 is complete, with three
+  bugs left for round 8 (see Next).
+  - a16c89e65: per-entry library writes. `utils/presetLibraryWrites.ts`
+    (`setPresetLibraryEntry`, `deletePresetLibraryEntry`,
+    `applyPresetLibraryChanges`, which refuses dotted names). It is used by
+    `PresetRowControls`, `SaveStepPresetModal`, the condition presets card
+    (`DefaultsValidationPage`) and `WorktreePresetsCard`. Reset deletes each
+    visible entry, so an untrusted workspace's withheld entries survive.
+  - 9bd0aafcd: Settings → **Step Presets** tab (`StepPresetsSection`, shared
+    `components/shared/StepPresetsEditor.tsx`), and **Manage presets…** in
+    the Add step menu (`revealGlobalSetting`, which closes the mobile steps
+    overlay first). `STEP_PRESET_PARAM_NAME_PATTERN` added.
+  - e1f9c9278: the `PRESET` editor target (`editorStore`
+    `openPresetEditor`/`originalPreset`, `utils/editorStepBuilder.ts`
+    `buildEditorStep` extracted from the execution-preview snapshot,
+    `utils/presetEditor.ts` `savePresetEditorEdit`/`openPresetInEditor`,
+    `useEditorConditionCatalog`). **Edit step** appears on the settings
+    page's active-scope rows.
+  - 9d0cca78c: the properties panel's **Step presets (N)** section (on the
+    Validation tab, under Condition presets; root and multi-step inline
+    definitions), `applyWorkflowStepPresetChanges`, and the parity guard
+    (`stepPresets` moved to `UI_CONTROL_IDS`).
+  - 8a64000e1: the "Step presets" guide section
+    (`docs/workflows/end-conditions.md#step-presets`, beside condition
+    presets), with links from the dashboard guide and MCP reference.
+  - Review fixes (pass 8), 28099a770: `applyPresetLibraryChanges` compares
+    with `jsonDeepEqual` (key order no longer forces a write), and two test
+    files formatted. `npm test` green in pass 8.
+
+- 2026-12-07, round 8 (reviewed in pass 9). The pass 8 review's three bugs
+  are fixed.
+  - f239ea6a1: `buildEditorStep` builds a prompt step from
+    `buildPropertyUpdateValues` (as Update does), so preset Save and Save as
+    preset write `secrets`, drop reset `color`/`sandbox`/`sandboxMode`/
+    `additionalArgs`, and drop a blank custom end condition. Library Save
+    in the `PRESET` target respects read-only settings and the shared
+    workspace layer through `stepPresetTargetDisabledReason` and
+    `useStepPresetWriteContext`, shared with `SaveStepPresetModal`.
+  - 02be43b08: `SET_WORKFLOW_STEP_PRESET.renameFrom`, applied in one
+    definition write by `applyStepPresetMutation`; the panel sends a rename
+    as one message.
+  - 3580f4d92: `append_step` refuses a `{ preset }` item whose step is
+    unfinished (flat and as a lane); a disabled empty step is accepted.
+  - Pass 9: whole-spec status confirmed against the pass 8 audit plus round
+    8's fixes; `npm test` green. The spec was briefly marked complete
+    (48a4474b0), then reopened for round 9 after Nathan decided that
+    authored files load unfinished steps.
+
+- 2026-12-07, round 9 (reviewed in pass 10). The spec is complete.
+  - e0ddc8ec0: authored files load unfinished steps (pass 9 decision). Every
+    parse allows them unless it is a launch parse
+    (`refuseEmptyInlineWorkflows`); the parser's `workingFile` flag became
+    `allowEmptyInline`, and stable ids still key off `runFile`. The findings
+    also reach `validateWorkflowText`'s issues as warnings, so VS Code
+    diagnostics show them. `ctrlyoke validate` fails with exit 2 and the
+    additive `errorCode: "unfinished-steps"` (`isUnfinishedStepWarning`). A
+    file child (`SubWorkflowStepRunner`) refuses by name through
+    `unfinishedStepsRefusal`. CHANGELOG's Added entry, the dashboard,
+    dry-run and CLI docs reworded.
+  - Pass 10: diff reviewed; `npm test` green.
+
+### Next
+
+Nothing. The spec is complete.
+
+### Decisions
+
+- **Empty steps follow the empty-inline-workflow rule exactly** (pass 1): a
+  warning in a working file, still an error in an authored file, in
+  `ctrlyoke validate`, and when parsed for launch. The spec's "or writing one
+  in the file" therefore applies to draft/run files, which is where every
+  dashboard edit lands. This keeps one rule for both kinds of unfinished step
+  and gets the run-start refusal from the existing `refuseEmptyInlineWorkflows`
+  launch parse. Superseded by the pass 9 decision below ("Authored files load
+  unfinished steps").
+- **"Manage presets…"** stays hidden until stage 5 (the page doesn't exist
+  before then); the spec's stage 0 text said "stage 4", which was a typo for
+  the settings page stage.
+- **No separate "history view" disabled reason** (pass 2). Decision 5 listed
+  one, but Paste Step has none and the Add step menu shares Paste Step's
+  availability exactly. Revisit only if a history view turns out to accept an
+  insert.
+- **The status row is `StepCounter` itself** (pass 2), rendered as its own row
+  under the header and rendering nothing for an empty queue, not a new
+  component wrapping it.
+- **A dry run with an unfinished step exits 1** (pass 3), as it does for an
+  error diagnostic: a real run would refuse to start. A dry run of an
+  authored file with an empty step still fails at parse, like any authored
+  load.
+- **The final step editor keeps its loop-back hint** as its placeholder (pass
+  3); "Write a prompt…" is for queue steps.
+- **Single-step inline shorthands skip empty-step validation** (pass 3), as
+  they already skip content validation. An empty one is caught at run time by
+  `EmptyStepError` inside the child. Revisit if that proves confusing.
+- **Template placeholders versus preset params** (pass 3). Both use `{name}`.
+  Inside a `stepPresets` entry (at the template root or in an inline
+  definition), a placeholder that names one of that preset's declared
+  `params` belongs to the preset: template instantiation neither lists it as
+  a template variable nor substitutes it. Any other `{word}` in a preset is an
+  ordinary template variable, so a template can still fill a preset's text
+  (for example a test command) when it is instantiated. Round 2 shipped
+  without this, so `merge-branch`-style presets authored in a template lost
+  their `{branch}`.
+- **Process note** (pass 2): round 1's Codex engine step quit at 9% context
+  without changing anything. Large cross-cutting engine steps now go to Claude
+  Code, and every prompt says to finish the work rather than stop early.
+- **Reserving built-in names narrows the settings schema** (pass 4). The
+  round 3 step flagged it against "only widens"; it is fine because
+  `stepPresets` itself is new in this unreleased v3.
+- **Preset param names** (pass 4): `^[A-Za-z][A-Za-z0-9_]*$`, one pattern
+  for prompt and script presets. Prompt substitution matches any declared
+  name (`STEP_PRESET_PARAM_PATTERN`), not only the narrower template
+  variable form; script presets still reject names that aren't env-safe.
+- **Steps have no parallel-group membership field** (pass 4). Groups are
+  queue topology (`parallelGroups`), so decision 8's "strip parallel group
+  membership" needs nothing in capture.
+- **Carry-in is top-level only** (pass 4). Condition references inside a
+  workflow-type preset's inline definition are not walked; that definition
+  carries its own `conditions`. Revisit if it bites.
+- **The dashboard materializes in the webview** (pass 4, for round 4). An
+  inserted preset step is no more privileged than a pasted step, so the
+  webview runs `materializeStepPreset` and sends the result through
+  `INSERT_WORKFLOW_STEP` with a `conditions` patch; the host applies both in
+  one mutation and adds only names the target still lacks (a name that now
+  holds different content fails the insert rather than overwrite it). MCP
+  materializes on the host (round 5). Both read workspace-scope library
+  entries only when the workspace is trusted (decision 12).
+- **Codex quits early on large steps** (pass 5). Round 4's two UI steps on
+  `gpt-6.1-terra` read the code and stopped at about 10% context with nothing
+  written, as round 1's engine step did. Large UI or cross-cutting steps go to
+  Claude Code; Codex gets small, tightly scoped steps, and the step after one
+  verifies its result and finishes it if it is missing.
+- **Untrusted workspace presets are hidden from the settings page too** (pass
+  5). `stepPresetsByScope.workspace` comes from `getScoped`, which withholds an
+  untrusted workspace's sensitive values, so stage 5's page cannot list or edit
+  them until the user approves. Decide in stage 5 whether the page should show
+  them read-only with a trust prompt, as the condition card does (check what it
+  does).
+- **Conditions patches can't be inserted into a joined child's frame** (pass
+  5): an inline run-mode frame rejects any root-key change as read-only, so a
+  preset that carries conditions fails there with that error. Acceptable; a
+  preset without carried conditions still inserts.
+- **Favorites need a file path on the workflow list** (pass 5).
+  `RecentWorkflowEntry` has no source path; the lineage descriptor's
+  `originalFile` is the one to expose. Done in round 5.
+- **The params form is a centered modal on mobile too** (pass 6). The shared
+  `Modal` has no bottom-sheet variant and `TemplateModal` doesn't use one, so
+  decision 6's "bottom sheet on mobile" is deferred until the dashboard has a
+  sheet primitive.
+- **Script presets › lists `fittingPresets(conditions, SCRIPT_STEP)`** (pass
+  6), the same filter as the editor's Source select, which is the `any`
+  presets decision 5 means.
+- **A preset insert does not close the mobile steps overlay** (pass 6): it
+  focuses nothing, and the author sees the step land in the list. Only
+  **New … step** closes it.
+- **A favorite inlined from the menu records no inline-copy provenance**
+  (pass 6): `INSERT_WORKFLOW_STEP` has no provenance field, so the editor's
+  "Refresh from <workflow>" isn't offered for that step. Acceptable; add the
+  field if authors ask for refresh on these.
+- **Saving to "This workflow" needs a host write** (pass 6). `stepPresets` is
+  a `WORKFLOW_READ_ONLY_PROPERTY_KEYS` entry (out of the properties editor's
+  undo/reset), so round 6 adds a dedicated set/delete mutation.
+- **Saving or deleting a workflow's own preset is not undoable** (pass 7).
+  Each write is one atomic definition revision, but the dashboard's undo
+  covers steps and editable properties, and `stepPresets` is deliberately
+  outside the properties snapshot. A library save isn't undoable either, so
+  the two save targets behave alike. Revisit if authors ask for it.
+- **Untrusted workspace presets stay hidden on the settings page** (pass 7).
+  Workspace trust is reviewed through the native
+  `ctrlyoke.reviewWorkspaceSettingsTrust` command, not a dashboard card, and
+  the condition card shows nothing for withheld entries either. Per-entry
+  writes keep the withheld entries safe. A "some workspace presets are
+  waiting for review" hint would need a count in the payload; deferred.
+- **An MCP lane bakes its carried conditions** (pass 7). A lane's inline
+  definition has no `conditions`, so a prompt preset queued with `worktree`
+  has its `{ use }` references resolved into the step and adds nothing to
+  the workflow.
+- **MCP conditions patches into a joined child are untested** (pass 7). They
+  go through `ChildDefinitionTransaction`; if that frame refuses a root
+  `conditions` change, the append fails with that error, as the dashboard's
+  insert does (pass 5 decision). A preset with no carried conditions is
+  unaffected.
+- **Save as preset's "This workflow" is disabled only for an externally
+  managed workflow** (pass 7). Other read-only states (an inline projection
+  that can't write, a read-only lineage) are refused by the host, and the
+  error reaches the user through the router's failure report.
+- **A preset can hold an empty step** (pass 7). Nothing stops saving an empty
+  step as a preset; inserting it from the menu gives an ordinary empty step
+  with its warning. (MCP refuses one since round 8; see the next entry.)
+- **MCP refuses an empty preset step; the dashboard doesn't** (pass 8).
+  Decision 7 keeps agents from queueing unfinished steps, so `append_step`
+  rejects a preset whose materialized step is empty and enabled (round 8).
+  Saving an empty step as a preset and inserting one from the Add step menu
+  stay allowed: the author sees the warning.
+- **Pass 8 whole-spec audit.** Every decision, the settings shape, the
+  schema changes and each stage's tests were checked against the code. Apart
+  from the three round 8 bugs, everything is implemented or departs only
+  where a decision above records it.
+- **Step presets section placement** (pass 8): the properties panel puts it
+  on the Validation tab under Condition presets, and the guide section lives
+  in `docs/workflows/end-conditions.md` beside condition presets. A workflow
+  map may shadow a built-in name (decision 4), so the panel reserves none;
+  the library still refuses built-in names.
+- **Optimistic saves** (pass 8): Save in the `PRESET` target leaves the
+  target right after posting, so a host refusal (revision conflict, schema)
+  loses the edits, as queue-step Update already does. Only a preset that
+  vanished before Save keeps them. Accepted; revisit with the dashboard's
+  general save-failure handling.
+- **Authored files load unfinished steps** (pass 9, Nathan's decision;
+  supersedes the pass 1 rule). A workflow file on disk with an enabled empty
+  prompt or script step, an empty `finalStep` prompt, or an inline workflow
+  with no steps now loads everywhere (dashboard, VS Code diagnostics, CLI)
+  with its `EMPTY_STEP` / `EMPTY_INLINE_WORKFLOW` warning, exactly as a
+  draft or run file does. What still refuses it:
+  - **`ctrlyoke validate` fails** (non-zero exit, reported as an error) for
+    either warning, because CI uses it to check that a workflow can run.
+  - **Launch** refuses, naming the steps (start, continue, re-run, resume),
+    and a dry run reports them and exits 1, as for a working file.
+  - A script step reference with an empty `use` stays an error everywhere
+    (a broken reference, not an unfinished step).
+    Empty steps and empty inline workflows keep following one rule. This only
+    widens what loads, so no schema bump or migration.
+- **Launch parse of a multi-step inline definition with an empty step**
+  (pass 10, from round 9): it fails with the raw "Empty prompt text" parse
+  error rather than the named `unfinishedStepsRefusal`. It still refuses;
+  loading and `ctrlyoke validate` give the named warning. Revisit if authors
+  find the message confusing.
+- **An authored launch with an empty inline workflow creates the draft
+  first** (pass 10): the lenient load makes the draft, then the launch parse
+  refuses. That matches an authored launch with an empty step, which also
+  loads and then refuses, so the author can fix it from the dashboard.

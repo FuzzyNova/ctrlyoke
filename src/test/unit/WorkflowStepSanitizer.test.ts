@@ -161,6 +161,23 @@ suite("WorkflowStepSanitizer clipboard helpers", () => {
     ) as { sandbox?: boolean };
     assert.strictEqual(parsed.sandbox, true);
   });
+  test("accepts the empty steps the Add step menu inserts", () => {
+    assert.deepStrictEqual(sanitizeClipboardWorkflowStep({ prompt: "" }), {
+      prompt: "",
+    });
+    assert.deepStrictEqual(
+      sanitizeClipboardWorkflowStep({ type: STEP_TYPES.SCRIPT, script: "" }),
+      { type: STEP_TYPES.SCRIPT, script: "" }
+    );
+    const empty = sanitizeClipboardWorkflowStep({
+      type: STEP_TYPES.WORKFLOW,
+      workflow: { steps: [] },
+    });
+    assert.deepStrictEqual(empty, {
+      type: STEP_TYPES.WORKFLOW,
+      workflow: { steps: [] },
+    });
+  });
   test("preserves shell overrides on script steps and their conditions", () => {
     const scriptStep = sanitizeClipboardWorkflowStep({
       type: STEP_TYPES.SCRIPT,

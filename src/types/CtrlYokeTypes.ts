@@ -558,6 +558,8 @@ export interface PromptFile extends ExecutionProperties {
   conditions?: Record<string, ConditionPreset>;
   /** Author-defined worktree presets MCP agents may queue lanes with (D14). */
   worktreePresets?: WorktreePresets;
+  /** Named presets copied into the queue when used. */
+  stepPresets?: Record<string, StepPreset>;
   prompt?: string;
   steps?: WorkflowStep[];
   /** Normalized flat-step topology for authored parallel groups. */
@@ -1729,6 +1731,24 @@ export function isParentRunPriorContext(value: unknown): boolean {
   );
 }
 
+/** A reusable queue step copied into a workflow when used. */
+export interface StepPreset {
+  description?: string;
+  params?: Record<
+    string,
+    {
+      type?: "text" | "file" | "directory" | "select";
+      description?: string;
+      default?: string;
+      options?: string[];
+      multiline?: boolean;
+    }
+  >;
+  mcp?: boolean;
+  conditions?: Record<string, ConditionPreset>;
+  step: WorkflowStep;
+}
+
 /** Union type for all workflow steps */
 export type WorkflowStep =
   PromptStep | ScriptStep | ScriptStepReference | SubWorkflowStep;
@@ -1858,6 +1878,107 @@ export function hasExecutableSteps(workflow: {
   finalStep?: WorkflowStep | null;
 }): boolean {
   return Boolean(workflow.steps?.length) || Boolean(workflow.finalStep);
+}
+
+function isBlankText(value: unknown): boolean {
+  return typeof value !== "string" || value.trim().length === 0;
+}
+
+/**
+ * True for a prompt step with no prompt text, or an inline script step (no
+ * `use`) with no script text. A script reference, a workflow step and
+ * anything else is never empty: an empty `use` is a broken reference, not an
+ * unfinished step. Ignores `enabled`; see {@link isUnfinishedStep}. Accepts
+ * raw authored data as well as typed steps, so the parser, the engine and the
+ * webview share one test.
+ */
+export function isEmptyStep(step: unknown): boolean {
+  return emptyStepField(step) !== undefined;
+}
+
+/** Which text field of an empty step is blank (`prompt` or `script`), or undefined when the step is not empty. */
+export function emptyStepField(
+  step: unknown
+): typeof STEP_TYPES.PROMPT | typeof STEP_TYPES.SCRIPT | undefined {
+  if (typeof step !== "object" || step === null || Array.isArray(step)) {
+    return undefined;
+  }
+  const record = step as Record<string, unknown>;
+  switch (record.type ?? STEP_TYPES.PROMPT) {
+    case STEP_TYPES.PROMPT:
+      return isBlankText(record.prompt) ? STEP_TYPES.PROMPT : undefined;
+    case STEP_TYPES.SCRIPT:
+      return !Object.prototype.hasOwnProperty.call(record, "use") &&
+        isBlankText(record.script)
+        ? STEP_TYPES.SCRIPT
+        : undefined;
+    default:
+      return undefined;
+  }
+}
+
+/** An empty step that is enabled, so the workflow cannot run until it is written or disabled. */
+export function isUnfinishedStep(step: unknown): boolean {
+  return isEmptyStep(step) && (step as { enabled?: unknown }).enabled !== false;
+}
+
+/**
+ * The enabled, still-pending steps that have no text, as the labels a message
+ * names: `Step 3` (1-based, flat queue position, as the steps panel numbers
+ * them) and `Final step`. A step that has already finished or was skipped
+ * (`_runtime.completedAt`) is never counted, and neither is a disabled one.
+ * The final step counts whenever it is empty and enabled: it runs on every
+ * pass, so an earlier pass finishing says nothing about the text it has now.
+ * Starting or resuming a run refuses while this is non-empty.
+ */
+export function findUnfinishedPendingSteps(
+  steps: readonly unknown[],
+  finalStep?: unknown
+): string[] {
+  const isPending = (step: unknown): boolean => {
+    const runtime = (step as { _runtime?: { completedAt?: unknown } } | null)
+      ?._runtime;
+    return runtime?.completedAt === undefined;
+  };
+  const labels: string[] = [];
+  steps.forEach((step, index) => {
+    if (isUnfinishedStep(step) && isPending(step)) {
+      labels.push(emptyStepLabel(index));
+    }
+  });
+  if (finalStep && isUnfinishedStep(finalStep)) {
+    labels.push(emptyStepLabel(undefined));
+  }
+  return labels;
+}
+
+/** `Step 3` or `Final step`: how a message names a step by its flat 1-based position (`undefined` = the final step). */
+export function emptyStepLabel(queueIndex: number | undefined): string {
+  return queueIndex === undefined || queueIndex < 0
+    ? "Final step"
+    : `Step ${queueIndex + 1}`;
+}
+
+/** What a run, dry run or editor says about one unfinished step. */
+export function describeEmptyStep(label: string): string {
+  return `${label} is empty, so it can't run until it is written or disabled`;
+}
+
+/**
+ * The refusal for a run that would start or resume with unfinished steps
+ * (naming each), or undefined when every enabled pending step has text.
+ */
+export function unfinishedStepsRefusal(
+  steps: readonly unknown[],
+  finalStep?: unknown
+): string | undefined {
+  const labels = findUnfinishedPendingSteps(steps, finalStep);
+  if (labels.length === 0) return undefined;
+  const list =
+    labels.length > 1
+      ? `${labels.slice(0, -1).join(", ")} and ${labels[labels.length - 1]}`
+      : (labels[0] ?? "");
+  return `${list} ${labels.length > 1 ? "are" : "is"} empty, so this workflow can't run until ${labels.length > 1 ? "they are" : "it is"} written, disabled or deleted`;
 }
 
 /**

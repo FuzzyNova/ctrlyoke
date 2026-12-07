@@ -62,6 +62,7 @@ const globalSettings: GlobalSettings = {
   worktreePresets: {},
   defaultWorktreePresets: [],
   conditionPresets: {},
+  stepPresets: {},
   defaultConditions: [],
   defaultEndCondition: null,
   defaultPreCondition: null,

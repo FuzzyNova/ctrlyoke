@@ -424,14 +424,9 @@ describe("WorkflowPropertiesPanel worktree presets section", () => {
         fireEvent.click(screen.getByRole("button", { name: "Save" }));
         expect(postMessage).toHaveBeenCalledWith({
           type: MESSAGE_TYPES.UPDATE_GLOBAL_SETTING,
-          path: "worktreePresets",
+          path: "worktreePresets.mine",
           scope,
-          value: {
-            [scope === SETTING_SCOPES.USER
-              ? "userExisting"
-              : "workspaceExisting"]: mine,
-            mine,
-          },
+          value: mine,
         });
       }
     );

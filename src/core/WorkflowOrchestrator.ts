@@ -161,6 +161,9 @@ import {
   WORKFLOW_VIEW_ADDRESS_KIND,
   SESSION_KINDS,
   TERMINAL_SESSION_STATUS,
+  INSERT_STEP_SOURCES,
+  INSERT_STEP_SOURCE_LABELS,
+  type InsertStepSource,
 } from "../types/DashboardConstants";
 import {
   buildSubWorkflowReferenceStep,
@@ -206,6 +209,12 @@ import type {
 } from "../types/WebviewMessageTypes";
 import type { PendingParallelGroupRange } from "./ParallelGroupTopology";
 import { Log } from "../utils/Log";
+import type { ConditionPreset } from "../types/CtrlYokeTypes";
+import { mergeConditionsPatch } from "../utils/ConditionsPatch";
+import {
+  applyStepPresetMutation,
+  type StepPresetMutation,
+} from "../utils/StepPresetMutation";
 import { getErrorMessage, hasErrnoCode } from "../utils/ErrorUtils";
 import { ConfigurationUtils } from "../utils/ConfigurationUtils";
 import { harnessAvailability } from "../utils/HarnessAvailability";
@@ -7452,18 +7461,28 @@ export class WorkflowOrchestrator
     await this.invalidateRunViews(runAddress.workflowKey, runAddress.runRef);
   }
 
-  /** @returns A warning naming steps whose references the insert shifted. */
+  /**
+   * @param conditionsPatch Condition presets the step needs (a step preset's
+   *   carried conditions). They land in the same write as the step, so one undo
+   *   removes both; a name the target holds with different content refuses the
+   *   whole insert and writes nothing.
+   * @returns A warning naming steps whose references the insert shifted.
+   */
   async insertWorkflowStepAfterIndex(
     mutation: WorkflowDefinitionMutation | undefined,
     afterIndex: number,
     step: WorkflowStep,
-    clientId: string = this.PANEL_CLIENT_ID
+    clientId: string = this.PANEL_CLIENT_ID,
+    source: InsertStepSource = INSERT_STEP_SOURCES.PASTE,
+    conditionsPatch?: Record<string, ConditionPreset>
   ): Promise<string | undefined> {
     return this.dispatchDefinitionMutation(mutation, clientId, {
       draft: async (instance) => {
         const warning = await instance.insertWorkflowStepAfterIndex(
           afterIndex,
-          step
+          step,
+          source,
+          conditionsPatch
         );
         await this.recordDefinitionWrite(undefined, clientId);
         return warning;
@@ -7477,7 +7496,9 @@ export class WorkflowOrchestrator
           async (instance) => {
             warning = await instance.insertWorkflowStepAfterIndex(
               afterIndex,
-              step
+              step,
+              source,
+              conditionsPatch
             );
           },
           (workspaceRoot) =>
@@ -7488,7 +7509,8 @@ export class WorkflowOrchestrator
               afterIndex,
               sanitizeClipboardWorkflowStep(step),
               runMutation.expectedDefinitionRevision,
-              this.lineageRepository
+              this.lineageRepository,
+              conditionsPatch
             ).then((written) => {
               warning = written.warning;
               return written.definitionRevision;
@@ -7496,12 +7518,102 @@ export class WorkflowOrchestrator
         );
         return warning;
       },
-      inline: (queue) =>
-        queue.insertStepAfterIndex(
+      inline: async (queue) => {
+        // Resolved before the insert so a conflict leaves the projection as is.
+        const mergedConditions = mergeConditionsPatch(
+          queue.getWorkflowFile().conditions,
+          conditionsPatch
+        );
+        const warning = await queue.insertStepAfterIndex(
           afterIndex,
           sanitizeClipboardWorkflowStep(step),
-          "Clipboard paste"
-        ),
+          INSERT_STEP_SOURCE_LABELS[source]
+        );
+        if (mergedConditions) {
+          queue.updateWorkflowProperty(
+            PROMPT_PROPERTIES.CONDITIONS,
+            mergedConditions
+          );
+        }
+        return warning;
+      },
+    });
+  }
+
+  /**
+   * Set or delete one named entry of the viewed workflow's own `stepPresets`
+   * map (a lineage draft, a run file or an inline projection's definition) as
+   * one definition write. The map is read where it is written, so concurrent
+   * edits to other entries survive. A joined child's run-mode frame refuses it,
+   * as for any root-key change.
+   *
+   * @returns whether the map changed (an identical save or a delete of a
+   *   missing name writes nothing).
+   */
+  async setWorkflowStepPreset(
+    mutation: WorkflowDefinitionMutation | undefined,
+    change: StepPresetMutation,
+    clientId: string = this.PANEL_CLIENT_ID
+  ): Promise<boolean> {
+    const writeLive = async (instance: WorkflowInstance): Promise<boolean> => {
+      const outcome = applyStepPresetMutation(
+        instance.promptQueue.getWorkflowFile().stepPresets,
+        change
+      );
+      if (!outcome.changed) return false;
+      Log.info(`[WorkflowOrchestrator] ${outcome.label}: ${change.name}`);
+      await instance.updateWorkingFileProperties(
+        { [PROMPT_PROPERTIES.STEP_PRESETS]: outcome.next },
+        { allowDeletes: outcome.next === undefined }
+      );
+      return true;
+    };
+    return this.dispatchDefinitionMutation(mutation, clientId, {
+      draft: async (instance) => {
+        const changed = await writeLive(instance);
+        if (changed) await this.recordDefinitionWrite(undefined, clientId);
+        return changed;
+      },
+      run: async (runAddress, runMutation) => {
+        let changed = false;
+        await this.applyRunAddressedMutation(
+          runAddress,
+          clientId,
+          runMutation.expectedDefinitionRevision,
+          async (instance) => {
+            changed = await writeLive(instance);
+          },
+          async (workspaceRoot) => {
+            const written = await WorkingFileManager.updateStepPresetAtRun(
+              workspaceRoot,
+              runAddress.workflowKey,
+              runAddress.runRef,
+              change,
+              runMutation.expectedDefinitionRevision,
+              this.lineageRepository
+            );
+            changed = written.changed;
+            return written.changed ? written.definitionRevision : undefined;
+          },
+          // A root-key write: no steps or output change, so viewers get the
+          // lightweight properties push, never a full snapshot.
+          "properties"
+        );
+        return changed;
+      },
+      inline: async (queue) => {
+        const outcome = applyStepPresetMutation(
+          queue.getWorkflowFile().stepPresets,
+          change
+        );
+        if (outcome.changed) {
+          queue.updateWorkflowProperty(
+            PROMPT_PROPERTIES.STEP_PRESETS,
+            outcome.next
+          );
+        }
+        return outcome.changed;
+      },
     });
   }
 

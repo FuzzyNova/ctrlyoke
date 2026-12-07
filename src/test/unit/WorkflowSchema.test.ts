@@ -1,3 +1,7 @@
+import {
+  BUILT_IN_STEP_PRESETS,
+  getReservedStepPresetNames,
+} from "../../types/BuiltInStepPresets";
 import { getReservedConditionPresetNames } from "../../types/BuiltInConditionPresets";
 import * as assert from "assert";
 import * as fs from "fs";
@@ -6,6 +10,7 @@ import Ajv from "ajv/dist/2020";
 import addFormats from "ajv-formats";
 import * as yaml from "js-yaml";
 import { PromptFileParser } from "../../core/PromptFileParser";
+import { buildAuthoredWorkflow } from "../../core/WorkflowStepSanitizer";
 import { formatRunRef } from "../../utils/WorkflowPaths";
 import {
   CTRLYOKE_FILE_KINDS,
@@ -27,6 +32,94 @@ suite("Workflow template schema", () => {
   const workflowAjv = new Ajv({ allErrors: true, allowUnionTypes: true });
   addFormats(workflowAjv);
   const validate = workflowAjv.compile(schema);
+
+  test("preserves step presets and template metadata through load and save", async () => {
+    const source = {
+      _templateMeta: { stepPresets: ["fix-tests"] },
+      stepPresets: { fix: { step: { prompt: "fix it" } } },
+      steps: [{ prompt: "hello" }],
+    };
+    const loaded = await new PromptFileParser().validateAndNormalize(
+      source,
+      "/tmp/preset.ctrlyoke.json"
+    );
+    const saved = buildAuthoredWorkflow(loaded);
+    assert.deepStrictEqual(saved._templateMeta, source._templateMeta);
+    assert.deepStrictEqual(saved.stepPresets, source.stepPresets);
+  });
+
+  test("validates step presets at workflow roots, inline roots and in settings", () => {
+    const preset = {
+      params: { branch: { type: "text", default: "main" } },
+      step: { prompt: "Merge {branch}" },
+    };
+    const root = (stepPresets: unknown) => ({
+      steps: [{ prompt: "hello" }],
+      stepPresets,
+    });
+    assert.strictEqual(
+      validate(root({ merge: preset })),
+      true,
+      JSON.stringify(validate.errors)
+    );
+    assert.strictEqual(
+      validate({
+        steps: [
+          {
+            type: "workflow",
+            workflow: {
+              steps: [{ prompt: "hello" }],
+              stepPresets: { merge: preset },
+            },
+          },
+        ],
+      }),
+      true,
+      JSON.stringify(validate.errors)
+    );
+    for (const invalid of [
+      { "bad name": preset },
+      { merge: { ...preset, params: { branch: { type: "model" } } } },
+      { merge: { description: "missing step" } },
+    ]) {
+      assert.strictEqual(validate(root(invalid)), false);
+    }
+    const presetValidator = workflowAjv.compile({
+      $ref: `${schema.$id}#/$defs/stepPreset`,
+    });
+    for (const builtIn of Object.values(BUILT_IN_STEP_PRESETS))
+      assert.strictEqual(
+        presetValidator(builtIn),
+        true,
+        JSON.stringify(presetValidator.errors)
+      );
+    const settingsSchema = JSON.parse(
+      fs.readFileSync(
+        path.resolve(__dirname, "../../../schemas/settings-schema.json"),
+        "utf8"
+      )
+    );
+    const settingsAjv = new Ajv({ allErrors: true });
+    addFormats(settingsAjv);
+    settingsAjv.addSchema(schema, schema.$id);
+    const settings = settingsAjv.compile(settingsSchema);
+    assert.strictEqual(
+      settings({ stepPresets: { merge: preset } }),
+      true,
+      JSON.stringify(settings.errors)
+    );
+    assert.deepStrictEqual(
+      settingsSchema.properties.stepPresets.propertyNames.not.enum,
+      getReservedStepPresetNames()
+    );
+    for (const name of getReservedStepPresetNames()) {
+      assert.strictEqual(settings({ stepPresets: { [name]: preset } }), false);
+    }
+    assert.strictEqual(
+      settings({ stepPresets: { merge: { description: "missing step" } } }),
+      false
+    );
+  });
 
   test("retains released root behavior across authored arms", () => {
     for (const [document, expected] of [

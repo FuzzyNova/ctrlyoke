@@ -57,6 +57,7 @@ import { useExecutionPreviewStore } from "@store/executionPreviewStore";
 import { getExecutionPreviewEditorSnapshot } from "@utils/executionPreview";
 import { notifyUser } from "@utils/notifyUser";
 import { useUiStore } from "@store/uiStore";
+import { useSaveStepPresetStore } from "@store/saveStepPresetStore";
 import { workflowViewAddressKey } from "@utils/viewAddress";
 import { getTargetKey } from "@utils/outputProjection";
 import type { OrderedHistoryEntry } from "@root/types/OutputHistoryTypes";
@@ -66,6 +67,13 @@ import {
   getStepCapabilities,
   getStepCapabilityDisabledReason,
 } from "@utils/stepCapabilities";
+import { getStepInsertAvailability } from "@utils/stepInsertAvailability";
+import {
+  buildAddStepMenuItems,
+  buildAddStepSubmenu,
+  type AddStepPresetMenu,
+  type NewStepKind,
+} from "@utils/addStepMenu";
 import {
   remapIndicesThroughPermutation,
   shiftSelectedBlock,
@@ -89,6 +97,10 @@ interface UseStepContextMenuOptions {
   pendingRewind?: { fromStepIndex: number };
   parallelGroups?: readonly ParallelGroupDefinition[];
   pendingGroups?: ReorderPromptsMessage["pendingGroups"];
+  /** Inserts an empty step of a kind after a queue index and opens it. */
+  onAddStep: (kind: NewStepKind, afterIndex: number) => void;
+  /** The preset submenus of **Insert step after**; absent shows none. */
+  presetMenu?: AddStepPresetMenu;
 }
 
 interface OpenContextMenuParams {
@@ -145,6 +157,8 @@ export function useStepContextMenu({
   pendingRewind,
   parallelGroups = [],
   pendingGroups = [],
+  onAddStep,
+  presetMenu,
 }: UseStepContextMenuOptions) {
   const displayedViewAddress = useUiStore((s) => s.displayedViewAddress);
   const activeWorkflowId = useUiStore((s) => s.activeWorkflowId);
@@ -419,11 +433,12 @@ export function useStepContextMenu({
             ]
           : []),
       ];
-      const pasteDisabledTitle = isExternallyManaged
-        ? (externalReadOnlyLabel ?? "Read-only — external workflow")
-        : executionState === EXECUTION_STATES.CANCELLING
-          ? "Cannot paste steps while workflow is cancelling"
-          : undefined;
+      const insertAvailability = getStepInsertAvailability({
+        isExternallyManaged,
+        externalReadOnlyLabel,
+        canPasteStep,
+        executionState,
+      });
 
       // Move Up/Down only applies to the pending queue (direction "forward");
       // done/completed steps (direction "rewind") can't be reordered.
@@ -593,8 +608,8 @@ export function useStepContextMenu({
           {
             label: "Paste Step",
             icon: "codicon-clippy",
-            disabled: isExternallyManaged || !canPasteStep,
-            disabledTitle: pasteDisabledTitle,
+            disabled: insertAvailability.disabled,
+            disabledTitle: insertAvailability.disabledTitle,
             onClick: () => {
               void readWorkflowStepFromClipboard()
                 .then((clipboardStep) => {
@@ -611,6 +626,22 @@ export function useStepContextMenu({
                 });
             },
           },
+          buildAddStepSubmenu("Insert step after", {
+            afterIndex: deleteIndex,
+            ...insertAvailability,
+            onAddStep,
+            presetMenu,
+          }),
+          ...(hasMultiSelection
+            ? []
+            : [
+                {
+                  label: "Save as Preset…",
+                  icon: "codicon-save-as",
+                  disabled: false,
+                  onClick: () => useSaveStepPresetStore.getState().open(step),
+                },
+              ]),
           // Both reposition or discard the parent's run, which the host refuses
           // for a projection.
           ...(isInlineProjection
@@ -769,6 +800,8 @@ export function useStepContextMenu({
       finalStepPhase,
       handleDeleteSteps,
       handleSetStartPosition,
+      onAddStep,
+      presetMenu,
       isExternallyManaged,
       externalReadOnlyLabel,
       hiddenOutputKeys,
@@ -912,6 +945,10 @@ interface UsePasteToEndContextMenuOptions {
   executionState: ExecutionState;
   /** Used to compute afterIndex = totalSteps - 1 (end of queue). */
   totalSteps: number;
+  /** Inserts an empty step of a kind after a queue index and opens it. */
+  onAddStep: (kind: NewStepKind, afterIndex: number) => void;
+  /** The preset submenus of **Add step** and the header menu. */
+  presetMenu?: AddStepPresetMenu;
 }
 
 /**
@@ -926,28 +963,36 @@ export function usePasteToEndContextMenu({
   canPasteStep,
   executionState,
   totalSteps,
+  onAddStep,
+  presetMenu,
 }: UsePasteToEndContextMenuOptions) {
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
 
   const openPasteToEndMenu = useCallback(
     (x: number, y: number) => {
       const afterIndex = totalSteps - 1;
-
-      const pasteDisabledTitle = isExternallyManaged
-        ? (externalReadOnlyLabel ?? "Read-only — external workflow")
-        : executionState === EXECUTION_STATES.CANCELLING
-          ? "Cannot paste steps while workflow is cancelling"
-          : undefined;
+      const insertAvailability = getStepInsertAvailability({
+        isExternallyManaged,
+        externalReadOnlyLabel,
+        canPasteStep,
+        executionState,
+      });
 
       setContextMenu({
         x,
         y,
         items: [
+          buildAddStepSubmenu("Add step", {
+            afterIndex,
+            ...insertAvailability,
+            onAddStep,
+            presetMenu,
+          }),
           {
             label: "Paste Step",
             icon: "codicon-clippy",
-            disabled: isExternallyManaged || !canPasteStep,
-            disabledTitle: pasteDisabledTitle,
+            disabled: insertAvailability.disabled,
+            disabledTitle: insertAvailability.disabledTitle,
             onClick: () => {
               void readWorkflowStepFromClipboard()
                 .then((clipboardStep) => {
@@ -973,6 +1018,43 @@ export function usePasteToEndContextMenu({
       canPasteStep,
       executionState,
       totalSteps,
+      onAddStep,
+      presetMenu,
+    ]
+  );
+
+  /**
+   * The header's Add button: the "New … step" rows as a flat menu hanging
+   * under the button, adding at the end of the queue.
+   */
+  const openAddStepMenu = useCallback(
+    (x: number, y: number) => {
+      const insertAvailability = getStepInsertAvailability({
+        isExternallyManaged,
+        externalReadOnlyLabel,
+        canPasteStep,
+        executionState,
+      });
+      setContextMenu({
+        x,
+        y,
+        label: "Add step",
+        items: buildAddStepMenuItems({
+          afterIndex: totalSteps - 1,
+          ...insertAvailability,
+          onAddStep,
+          presetMenu,
+        }),
+      });
+    },
+    [
+      isExternallyManaged,
+      externalReadOnlyLabel,
+      canPasteStep,
+      executionState,
+      totalSteps,
+      onAddStep,
+      presetMenu,
     ]
   );
 
@@ -980,5 +1062,5 @@ export function usePasteToEndContextMenu({
     <ContextMenu {...contextMenu} onClose={() => setContextMenu(null)} />
   ) : null;
 
-  return { openPasteToEndMenu, pasteToEndMenuPortal };
+  return { openPasteToEndMenu, openAddStepMenu, pasteToEndMenuPortal };
 }

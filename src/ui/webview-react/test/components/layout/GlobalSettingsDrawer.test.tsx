@@ -327,6 +327,17 @@ describe("GlobalSettingsDrawer", () => {
     }
   });
 
+  it("opens the Step presets page when the catalog entry is revealed", () => {
+    render(<GlobalSettingsDrawer />);
+    act(() =>
+      useUiStore.getState().revealGlobalSetting({
+        id: "landmark:stepPresets.tab",
+        tab: GLOBAL_SETTINGS_TABS.STEP_PRESETS,
+      })
+    );
+    expect(screen.getByTestId("step-presets-section")).toBeTruthy();
+  });
+
   it("moves a search match to its Workflow Defaults tab and sub-page", () => {
     render(<GlobalSettingsDrawer />);
     fireEvent.click(screen.getByRole("button", { name: "Search settings" }));

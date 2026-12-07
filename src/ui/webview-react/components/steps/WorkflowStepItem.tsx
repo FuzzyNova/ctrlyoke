@@ -1,3 +1,4 @@
+import { dropdownBorderClass } from "@utils/dropdownValidation";
 import { InlineTestRunBadge } from "./InlineTestRunBadge";
 import {
   KEYBOARD_KEYS,
@@ -80,6 +81,7 @@ interface WorkflowStepProps {
   status: StepStatus;
   /** True when the step is present but disabled from execution. */
   isDisabled?: boolean;
+  isEmpty?: boolean;
   /** Optional human-readable display name */
   name?: string;
   /** Retry state if retrying */
@@ -192,6 +194,7 @@ const WorkflowStepItemInner: React.FC<WorkflowStepProps> = ({
   index,
   status,
   isDisabled = false,
+  isEmpty = false,
   name,
   retryState,
   details,
@@ -271,16 +274,20 @@ const WorkflowStepItemInner: React.FC<WorkflowStepProps> = ({
     "group",
     "cy-no-select",
     hideBorderBottom ? "" : "border-b border-panel-border",
+    isEmpty && !isDisabled ? `border ${dropdownBorderClass(true)}` : "",
     "transition-colors",
     dimmed ? "opacity-80" : "",
     isDisabled ? "opacity-85" : "",
   ];
 
-  const titleTextClass = isSelected
-    ? "text-list-active-fg"
-    : isDisabled
-      ? "text-description-fg"
-      : "text-foreground";
+  const titleTextClass =
+    isEmpty && !name
+      ? "italic text-description-fg"
+      : isSelected
+        ? "text-list-active-fg"
+        : isDisabled
+          ? "text-description-fg"
+          : "text-foreground";
   const detailsClass = isDisabled && !isSelected ? "opacity-80" : "";
   const renderKind = () => {
     switch (stepType) {
@@ -344,7 +351,7 @@ const WorkflowStepItemInner: React.FC<WorkflowStepProps> = ({
                 </span>
               )}
             </div>
-            {name && text && (
+            {name && text && !isEmpty && (
               <div
                 className={`mt-0.5 text-xxs opacity-60 font-mono truncate ${isSelected ? "text-list-active-fg" : "text-description-fg"}`}
                 title={text}

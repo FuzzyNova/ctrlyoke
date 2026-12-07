@@ -8,7 +8,6 @@ import { getErrorMessage } from "../utils/ErrorUtils";
 import type { PlatformAdapter } from "../platform/PlatformAdapter";
 import { getCtrlYokeUserTemplateDir } from "../utils/HarnessDirectoryUtils";
 import {
-  RETRY_PROMPT_PLACEHOLDERS,
   DISCOVERY_SOURCES,
   TEMPLATE_VARIABLE_TYPES,
   TEMPLATE_VARIABLE_DEFAULT_SOURCES,
@@ -32,16 +31,20 @@ import { PromptFileParser } from "./PromptFileParser";
 import type { PromptFile } from "../types/CtrlYokeTypes";
 import { loadYamlDocument, WORKFLOW_YAML_SCHEMA } from "./WorkflowYamlSchema";
 import { effectiveTemplateWorktreePresets } from "../types/BuiltInWorktreePresets";
+import { effectiveTemplateStepPresets } from "../types/BuiltInStepPresets";
 import { effectiveTemplateConditions } from "../types/BuiltInConditionPresets";
-import { quoteReferencePath } from "../utils/ContextReferenceBuilder";
+import {
+  extractTemplatePlaceholders,
+  replaceTemplatePlaceholders,
+  TEMPLATE_VARIABLE_PATTERN,
+} from "../utils/TemplatePlaceholders";
+import { mapTemplateScalars } from "../utils/TemplatePresetParams";
 
 /** Scope for a custom (non-built-in) template: where it's stored and read from. */
 export type TemplateScope =
   (typeof TEMPLATE_SCOPES)[keyof typeof TEMPLATE_SCOPES];
 
 const TEMPLATE_STARTER_ID = "template-starter";
-const TEMPLATE_VARIABLE_PATTERN =
-  /(?<!\{)\{(?:(file|text):)?([a-z][a-zA-Z0-9]*)\}(?!\})/g;
 const CUSTOM_TEMPLATE_EXTENSIONS = [
   ".ctrlyoke.yaml",
   ".ctrlyoke.yml",
@@ -504,7 +507,7 @@ export class TemplateManager {
       try {
         const content = await fs.promises.readFile(templatePath, "utf-8");
         const meta = this.parseTemplateMeta(content);
-        const extracted = this.extractVariables(content);
+        const extracted = this.extractTemplateVariables(content);
         const variables = this.mergeTemplateVariables(
           extracted,
           meta.variables,
@@ -592,27 +595,9 @@ export class TemplateManager {
    * Duplicate names are deduplicated; first occurrence wins.
    */
   extractVariables(content: string): TemplateVariable[] {
-    const reserved = new Set<string>(Object.values(RETRY_PROMPT_PLACEHOLDERS));
-    const seen = new Set<string>();
-    const variables: TemplateVariable[] = [];
-
-    let match;
-    while ((match = TEMPLATE_VARIABLE_PATTERN.exec(content)) !== null) {
-      const [, typePrefix, name] = match;
-      if (!reserved.has(name) && !seen.has(name)) {
-        seen.add(name);
-        const variable: TemplateVariable = { name };
-        if (
-          typePrefix === TEMPLATE_VARIABLE_TYPES.FILE ||
-          typePrefix === TEMPLATE_VARIABLE_TYPES.TEXT
-        ) {
-          variable.type = typePrefix;
-        }
-        variables.push(variable);
-      }
-    }
-
-    return variables;
+    return extractTemplatePlaceholders(content).map(({ name, type }) =>
+      type ? { name, type } : { name }
+    );
   }
 
   /**
@@ -620,40 +605,78 @@ export class TemplateManager {
    * Handles plain {varName}, {file:varName}, and {text:varName} placeholders.
    */
   replaceVariables(content: string, variables: Record<string, string>): string {
-    return content.replace(
+    return replaceTemplatePlaceholders(content, variables);
+  }
+
+  /**
+   * The variables a template asks for. Like `extractVariables`, but a
+   * placeholder that names a param of the step preset enclosing it belongs to
+   * that preset (copied in when the preset is used), so it is not a template
+   * variable unless it also appears somewhere it is one.
+   */
+  private extractTemplateVariables(content: string): TemplateVariable[] {
+    const extracted = this.extractVariables(content);
+    let document: unknown;
+    try {
+      document = loadYamlDocument(content, { schema: WORKFLOW_YAML_SCHEMA });
+    } catch {
+      return extracted;
+    }
+    const outside: string[] = [];
+    let anyProtected = false;
+    mapTemplateScalars(document, (text, presetParams) => {
+      if (presetParams.size > 0) anyProtected = true;
+      outside.push(this.protectPresetParams(text, presetParams));
+      return text;
+    });
+    if (!anyProtected) return extracted;
+    const kept = new Map(
+      this.extractVariables(outside.join("\n")).map((v) => [v.name, v])
+    );
+    return extracted.flatMap((variable) => {
+      const inScope = kept.get(variable.name);
+      if (inScope) return [inScope];
+      return this.isPresetParamName(document, variable.name) ? [] : [variable];
+    });
+  }
+
+  /** Remove a preset's own param placeholders so they are not extracted. */
+  private protectPresetParams(
+    text: string,
+    presetParams: ReadonlySet<string>
+  ): string {
+    if (presetParams.size === 0) return text;
+    return text.replace(
       TEMPLATE_VARIABLE_PATTERN,
-      (placeholder, _typePrefix, name: string, offset: number) => {
-        const value = variables[name];
-        if (value === undefined) return placeholder;
-        return content[offset - 1] === "@" && value !== ""
-          ? quoteReferencePath(value)
-          : value;
-      }
+      (placeholder, _typePrefix, name: string) =>
+        presetParams.has(name) ? "" : placeholder
     );
   }
 
-  /** Replace template placeholders only in scalar values, never in object keys. */
+  private isPresetParamName(document: unknown, name: string): boolean {
+    let found = false;
+    mapTemplateScalars(document, (text, presetParams) => {
+      if (presetParams.has(name)) found = true;
+      return text;
+    });
+    return found;
+  }
+
+  /**
+   * Replace template placeholders only in scalar values, never in object keys,
+   * and never a name the enclosing step preset declares as a param.
+   */
   private substituteVariablesInValues(
-    value: unknown,
+    document: unknown,
     variables: Record<string, string>
   ): unknown {
-    if (typeof value === "string") {
-      return this.replaceVariables(value, variables);
-    }
-    if (Array.isArray(value)) {
-      return value.map((entry) =>
-        this.substituteVariablesInValues(entry, variables)
-      );
-    }
-    if (value !== null && typeof value === "object") {
-      return Object.fromEntries(
-        Object.entries(value).map(([key, entry]) => [
-          key,
-          this.substituteVariablesInValues(entry, variables),
-        ])
-      );
-    }
-    return value;
+    return mapTemplateScalars(document, (text, presetParams) => {
+      if (presetParams.size === 0)
+        return this.replaceVariables(text, variables);
+      const scoped = { ...variables };
+      for (const name of presetParams) delete scoped[name];
+      return this.replaceVariables(text, scoped);
+    });
   }
 
   /**
@@ -681,7 +704,7 @@ export class TemplateManager {
     // Apply defaults to absent values, and to blank values unless the author
     // opted in to treating a blank as intentional.
     const declared = this.mergeTemplateVariables(
-      this.extractVariables(templateContent),
+      this.extractTemplateVariables(templateContent),
       this.parseTemplateMeta(templateContent).variables,
       templateId
     );
@@ -727,6 +750,8 @@ export class TemplateManager {
     if (conditions !== undefined) parsed.conditions = conditions;
     const worktreePresets = effectiveTemplateWorktreePresets(parsed, true);
     if (worktreePresets !== undefined) parsed.worktreePresets = worktreePresets;
+    const stepPresets = effectiveTemplateStepPresets(parsed, true);
+    if (stepPresets !== undefined) parsed.stepPresets = stepPresets;
     delete parsed["_templateMeta"];
 
     // Validate/normalize with the same schema and step-building logic a
@@ -1279,7 +1304,7 @@ export class TemplateManager {
           try {
             const content = await fs.promises.readFile(fullPath, "utf-8");
             const meta = this.parseTemplateMeta(content);
-            const extracted = this.extractVariables(content);
+            const extracted = this.extractTemplateVariables(content);
             const templateId = buildCustomTemplateId(source, name);
             const variables = this.mergeTemplateVariables(
               extracted,

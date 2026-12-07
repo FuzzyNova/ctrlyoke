@@ -2135,6 +2135,35 @@ suite("Template built-in conditions and variable order", () => {
     );
   });
 
+  test("copies step built-ins, honors authored presets, and rejects unknown names", async () => {
+    const tm = makeManager();
+    const template: any = {
+      schemaVersion: 2,
+      _templateMeta: { stepPresets: ["fix-tests"] },
+      steps: [{ prompt: "hello" }],
+    };
+    tm.getTemplateContent = async () => JSON.stringify(template);
+    const first = await tm.createWorkflow("test", {});
+    assert.match(first.stepPresets["fix-tests"].step.prompt, /project's tests/);
+    first.stepPresets["fix-tests"].step.prompt = "changed";
+    assert.match(
+      (await tm.createWorkflow("test", {})).stepPresets["fix-tests"].step
+        .prompt,
+      /project's tests/
+    );
+    template.stepPresets = { "fix-tests": { step: { prompt: "authored" } } };
+    assert.strictEqual(
+      (await tm.createWorkflow("test", {})).stepPresets["fix-tests"].step
+        .prompt,
+      "authored"
+    );
+    template._templateMeta.stepPresets = ["missing"];
+    await assert.rejects(
+      tm.createWorkflow("test", {}),
+      /Unknown built-in step preset: missing/
+    );
+  });
+
   test("copies worktree built-ins, honors authored presets, and rejects unknown names", async () => {
     const tm = makeManager();
     const template: any = {
@@ -2176,6 +2205,127 @@ suite("Template built-in conditions and variable order", () => {
     assert.deepStrictEqual(
       merged.map((v: { name: string }) => v.name),
       ["second", "first", "third", "fourth"]
+    );
+  });
+});
+
+suite("Template placeholders inside step presets", () => {
+  const mergeBranch = {
+    params: { branch: { description: "Branch to merge" } },
+    step: {
+      name: "Merge {branch}",
+      prompt: "Merge {branch} and fix conflicts",
+    },
+  };
+
+  function variableNames(tm: any, template: unknown): string[] {
+    return tm
+      .extractTemplateVariables(JSON.stringify(template))
+      .map((v: { name: string }) => v.name);
+  }
+
+  test("a declared preset param is neither a variable nor substituted", async () => {
+    const tm = makeManager();
+    const template = {
+      schemaVersion: 2,
+      steps: [{ prompt: "hello" }],
+      stepPresets: { "merge-branch": mergeBranch },
+    };
+    tm.getTemplateContent = async () => JSON.stringify(template);
+    assert.deepStrictEqual(variableNames(tm, template), []);
+    const workflow: any = await tm.createWorkflow("test", { branch: "dev" });
+    const step = workflow.stepPresets["merge-branch"].step;
+    assert.strictEqual(step.name, "Merge {branch}");
+    assert.strictEqual(step.prompt, "Merge {branch} and fix conflicts");
+  });
+
+  test("an undeclared placeholder in a preset is a template variable", async () => {
+    const tm = makeManager();
+    const template = {
+      schemaVersion: 2,
+      steps: [{ prompt: "hello" }],
+      stepPresets: {
+        "merge-branch": {
+          ...mergeBranch,
+          step: { prompt: "Merge {branch}, then run {testCommand}" },
+        },
+      },
+    };
+    tm.getTemplateContent = async () => JSON.stringify(template);
+    assert.deepStrictEqual(variableNames(tm, template), ["testCommand"]);
+    const workflow: any = await tm.createWorkflow("test", {
+      testCommand: "npm test",
+    });
+    assert.strictEqual(
+      workflow.stepPresets["merge-branch"].step.prompt,
+      "Merge {branch}, then run npm test"
+    );
+  });
+
+  test("the same name is a variable outside the preset and kept inside it", async () => {
+    const tm = makeManager();
+    const template = {
+      schemaVersion: 2,
+      steps: [{ prompt: "Check out {file:branch}" }],
+      stepPresets: { "merge-branch": mergeBranch },
+    };
+    tm.getTemplateContent = async () => JSON.stringify(template);
+    const variables = (tm as any).extractTemplateVariables(
+      JSON.stringify(template)
+    );
+    assert.deepStrictEqual(
+      variables.map((v: { name: string; type?: string }) => [v.name, v.type]),
+      [["branch", "file"]]
+    );
+    const workflow: any = await tm.createWorkflow("test", { branch: "dev" });
+    assert.strictEqual(workflow.steps[0].prompt, "Check out dev");
+    assert.strictEqual(
+      workflow.stepPresets["merge-branch"].step.prompt,
+      "Merge {branch} and fix conflicts"
+    );
+  });
+
+  test("applies inside a preset of a multi-step inline definition", async () => {
+    const tm = makeManager();
+    const template = {
+      schemaVersion: 2,
+      steps: [
+        {
+          type: "workflow",
+          workflow: {
+            steps: [{ prompt: "child {topic}" }, { prompt: "second" }],
+            stepPresets: { "merge-branch": mergeBranch },
+          },
+        },
+      ],
+    };
+    tm.getTemplateContent = async () => JSON.stringify(template);
+    assert.deepStrictEqual(variableNames(tm, template), ["topic"]);
+    const workflow: any = await tm.createWorkflow("test", {
+      topic: "auth",
+      branch: "dev",
+    });
+    const inline = workflow.steps[0].workflow;
+    assert.strictEqual(inline.steps[0].prompt, "child auth");
+    assert.strictEqual(
+      inline.stepPresets["merge-branch"].step.prompt,
+      "Merge {branch} and fix conflicts"
+    );
+  });
+
+  test("built-ins named in _templateMeta keep their params intact", async () => {
+    const tm = makeManager();
+    const template = {
+      schemaVersion: 2,
+      _templateMeta: { stepPresets: ["merge-branch"] },
+      steps: [{ prompt: "hello" }],
+    };
+    tm.getTemplateContent = async () => JSON.stringify(template);
+    assert.deepStrictEqual(variableNames(tm, template), []);
+    const workflow: any = await tm.createWorkflow("test", { branch: "dev" });
+    assert.strictEqual(
+      workflow.stepPresets["merge-branch"].step.name,
+      "Merge {branch}"
     );
   });
 });

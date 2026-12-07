@@ -20,6 +20,7 @@ import type {
   DeletePromptMessage,
   ExecuteDraftMessage,
   InsertWorkflowStepMessage,
+  SetWorkflowStepPresetMessage,
   RunExecutionControlMessage,
   StopChildRunMessage,
   ReorderPromptsMessage,
@@ -332,6 +333,40 @@ export class WorkflowStepHandlers {
     }
   }
 
+  /**
+   * Failures are thrown, not logged: the router's catch-all reports them to the
+   * client and republishes its revisions.
+   */
+  async handleSetWorkflowStepPreset(
+    ctx: DashboardClientContext,
+    message: SetWorkflowStepPresetMessage
+  ): Promise<void> {
+    const orchestrator = this.getOrchestrator();
+    if (!orchestrator) {
+      throw new Error("WorkflowOrchestrator not initialized");
+    }
+    await this.mutationCoordinator.prepareDefinitionMutation(ctx, message);
+    const changed = await orchestrator.setWorkflowStepPreset(
+      this.mutationCoordinator.asWorkflowDefinitionMutation(message),
+      {
+        name: message.name,
+        preset: message.preset ?? null,
+        expectExisting: message.expectExisting,
+        renameFrom: message.renameFrom,
+      },
+      ctx.clientId
+    );
+    if (changed) {
+      // A root-key write: the steps did not change, so the client learns the
+      // new map from the properties push, then the bumped revisions.
+      await this.settingsSync.sendWorkflowPropertiesToSettings(
+        ctx.postMessage,
+        ctx.clientId
+      );
+    }
+    await this.mutationCoordinator.publishViewIdentity(ctx);
+  }
+
   async handleInsertWorkflowStep(
     ctx: DashboardClientContext,
     message: InsertWorkflowStepMessage
@@ -349,9 +384,20 @@ export class WorkflowStepHandlers {
         this.mutationCoordinator.asWorkflowDefinitionMutation(message),
         message.afterIndex,
         message.step,
-        ctx.clientId
+        ctx.clientId,
+        message.source,
+        message.conditions
       );
       this.emitShiftedReferenceWarning(ctx, "insert-step", warning);
+      // The step's conditions changed the workflow's properties, which the
+      // insert's own STEPS_EXTENDED does not carry. Pushed after it, so the
+      // properties-undo shadow updates without a second undo entry.
+      if (message.conditions && Object.keys(message.conditions).length > 0) {
+        await this.settingsSync.sendWorkflowPropertiesToSettings(
+          ctx.postMessage,
+          ctx.clientId
+        );
+      }
       // Identity-only — see the comment in handleUpdatePrompt above; the
       // inserting client already holds the post-insert steps via its own
       // STEPS_EXTENDED broadcast.

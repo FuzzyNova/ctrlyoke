@@ -648,6 +648,14 @@ export class CliTerminalFormatter {
       writeLine("");
     }
 
+    if (preview.unfinishedSteps?.length) {
+      writeLine(chalk.bold("Unfinished steps"));
+      for (const unfinished of preview.unfinishedSteps) {
+        writeLine(chalk.yellow(`⚠ ${unfinished.message}`));
+      }
+      writeLine("");
+    }
+
     const limitViolations =
       preview.steps[0]?.resolvedProperties.limits.violations ?? [];
     if (limitViolations.length > 0) {

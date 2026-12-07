@@ -727,6 +727,7 @@ export const MESSAGE_TYPES = {
   UPDATE_STEP_COLOR: "updateStepColor", // Update only a step's authored identity color
   UPDATE_STEPS: "updateSteps", // Apply one partial property patch to multiple editable steps
   INSERT_WORKFLOW_STEP: "insertWorkflowStep", // Insert a fully-shaped workflow step after a selected index
+  SET_WORKFLOW_STEP_PRESET: "setWorkflowStepPreset", // Set or delete one named entry in the workflow's own stepPresets map
   CANCEL_EDIT: "cancelEdit", // Exit edit mode
   SELECT_PROMPT_FOR_EDIT: "selectPromptForEdit", // Load prompt into editor
   DELETE_PROMPT: "deletePrompt", // Delete prompt from queue
@@ -2714,6 +2715,8 @@ export const CLI_VALIDATE_STRICT_POLICIES = {
 
 export const CLI_VALIDATE_ERROR_CODES = {
   WORKFLOW_NEWER_FORMAT: "workflow-newer-format",
+  /** An enabled empty step or an inline workflow with no steps: it loads but cannot run. */
+  UNFINISHED_STEPS: "unfinished-steps",
 } as const;
 
 export const USER_FEEDBACK_ACTIONS = {
@@ -2786,6 +2789,7 @@ export const SETTING_PATHS = {
   DEFAULTS_HOOKS: "defaults.hooks",
   DEFAULTS_MCP_SERVERS: "defaults.mcpServers",
   CONDITION_PRESETS: "conditionPresets",
+  STEP_PRESETS: "stepPresets",
   WORKTREE_PRESETS: "worktreePresets",
   DEFAULTS_WORKTREE_PRESETS: "defaults.worktreePresets",
   DEFAULTS_CONDITIONS: "defaults.conditions",
@@ -3490,6 +3494,38 @@ export const INLINE_PROJECTION_COMMIT_FAILURE_MESSAGES: Record<
 /** Codicon of the Test run button, the wrapper-row badge and the run list (`codicon-debug-alt`). */
 export const INLINE_TEST_RUN_ICON = "debug-alt";
 
+/**
+ * What put a step into the queue through `INSERT_WORKFLOW_STEP`. It labels the
+ * edit in logs and in an inline projection's undo history, so a step made by
+ * the Add step menu isn't described as a clipboard paste.
+ */
+export const INSERT_STEP_SOURCES = {
+  PASTE: "paste",
+  NEW_STEP: "new-step",
+  PRESET: "preset",
+  FAVORITE: "favorite",
+} as const;
+export type InsertStepSource =
+  (typeof INSERT_STEP_SOURCES)[keyof typeof INSERT_STEP_SOURCES];
+
+export const INSERT_STEP_SOURCE_LABELS: Record<InsertStepSource, string> = {
+  [INSERT_STEP_SOURCES.PASTE]: "Clipboard paste",
+  [INSERT_STEP_SOURCES.NEW_STEP]: "Add step",
+  [INSERT_STEP_SOURCES.PRESET]: "Add step preset",
+  [INSERT_STEP_SOURCES.FAVORITE]: "Add favorite workflow",
+};
+
+/**
+ * What a workflow step-preset write did, for the definition-write log and the
+ * inline projection's undo label.
+ */
+export const STEP_PRESET_MUTATION_LABELS = {
+  SAVE: "Save step preset",
+  DELETE: "Delete step preset",
+} as const;
+export type StepPresetMutationLabel =
+  (typeof STEP_PRESET_MUTATION_LABELS)[keyof typeof STEP_PRESET_MUTATION_LABELS];
+
 /** Wording of the inline-projection dashboard controls and banners. */
 export const INLINE_PROJECTION_UI_TEXT = {
   /** Shown when the host refused a message because a projection is open (`INLINE_PROJECTION_ACTION_REFUSED`). */
@@ -3705,6 +3741,7 @@ export const INLINE_PROJECTION_MESSAGE_POLICY = {
   [MESSAGE_TYPES.UPDATE_STEP_COLOR]: IP.SERVED,
   [MESSAGE_TYPES.UPDATE_STEPS]: IP.SERVED,
   [MESSAGE_TYPES.INSERT_WORKFLOW_STEP]: IP.SERVED,
+  [MESSAGE_TYPES.SET_WORKFLOW_STEP_PRESET]: IP.SERVED, // an inline dispatch arm writes the projection's own map
   [MESSAGE_TYPES.UPDATE_FINAL_PROMPT]: IP.SERVED,
   [MESSAGE_TYPES.DELETE_PROMPT]: IP.SERVED,
   [MESSAGE_TYPES.REORDER_PROMPTS]: IP.SERVED,
@@ -4693,6 +4730,8 @@ export function resolveQueueInsertIndex(
 // ============================================================================
 export const EDITOR_TARGET_KINDS = {
   NEW_PROMPT: "newPrompt",
+  /** A step preset's step opened in the editor (Edit step on a preset). */
+  PRESET: "preset",
 } as const;
 
 // ============================================================================
@@ -4728,7 +4767,14 @@ export const PROMPT_EDITOR_INSERT_MODES = {
 // ============================================================================
 // EDITOR PLACEHOLDER TEXT - Shared placeholder strings for CodeMirrorEditor
 // ============================================================================
+export const EMPTY_STEP_LABELS = {
+  PROMPT: "Empty prompt",
+  SCRIPT: "Empty script",
+} as const;
+
 export const EDITOR_PLACEHOLDER_TEXT = {
+  EMPTY_PROMPT: "Write a prompt…",
+  EMPTY_SCRIPT: "Enter a command…",
   /** Base hint shown in all prompt editors */
   DEFAULT:
     "Use @ for files/folders, # for selections/symbols, ~ for git changes, $ for prior context, / for skills and mcps",
@@ -5357,6 +5403,7 @@ export const GLOBAL_SETTINGS_TABS = {
   GENERAL: "general",
   WORKFLOW: "workflow",
   TEMPLATES: "templates",
+  STEP_PRESETS: "steppresets",
   EXECUTION: "execution",
   WORKTREES: "worktrees",
   TERMINAL: "terminal",
@@ -5847,6 +5894,11 @@ export const WORKFLOW_VALIDATION_WARNING_CODES = {
    * inline workflow is a valid draft; an authored file and a launch refuse it.
    */
   EMPTY_INLINE_WORKFLOW: "empty-inline-workflow",
+  /**
+   * An enabled prompt or script step has no text yet (the Add step menu's
+   * "New … step"). Loads with this in a working file; refused everywhere else.
+   */
+  EMPTY_STEP: "empty-step",
 } as const;
 
 // ============================================================================
@@ -6015,6 +6067,7 @@ export const PROMPT_PROPERTIES = {
   VARS: "vars",
   CONDITIONS: "conditions",
   WORKTREE_PRESETS: "worktreePresets",
+  STEP_PRESETS: "stepPresets",
   USAGE_GUARD: "usageGuard",
   WORKTREE: "worktree",
   TRUSTED_EXTERNAL_ROOTS: "trustedExternalRoots",
@@ -6260,7 +6313,11 @@ export const WORKFLOW_PROPERTY_KEYS = [
 export type WorkflowPropertyKey = (typeof WORKFLOW_PROPERTY_KEYS)[number];
 
 /** Reserved for workflow properties carried without an editor. */
-export const WORKFLOW_READ_ONLY_PROPERTY_KEYS = [] as const;
+export const WORKFLOW_READ_ONLY_PROPERTY_KEYS = [
+  // The workflow's own step presets: shown by the Add step menu, edited from
+  // the Step presets panel section (stage 5), never part of undo or reset.
+  PROMPT_PROPERTIES.STEP_PRESETS,
+] as const;
 
 export type WorkflowReadOnlyPropertyKey =
   (typeof WORKFLOW_READ_ONLY_PROPERTY_KEYS)[number];
@@ -6913,6 +6970,9 @@ export const INLINE_WORKFLOW_CARD_TEXT = {
     "Open an empty inline workflow. Nothing is added to this workflow until you change it.",
   EDIT: "Edit inline workflow",
   EDIT_SAVE_FIRST: "Save this step before editing its inline workflow.",
+  /** Why the controls that need a wrapper step in a workflow are off for a preset. */
+  PRESET_UNAVAILABLE:
+    "Not available while editing a preset: add the preset to a workflow, then edit the step there.",
   EDIT_MANAGED: "This workflow is externally managed and cannot be edited.",
   EDIT_ARROW: "→",
   /** Opens the child run a started step launched (replaces Edit). */
@@ -7760,6 +7820,25 @@ export const SETTING_SCOPES = {
 export const SETTING_WRITE_SCOPE_LABELS: Record<SettingWriteScope, string> = {
   [SETTING_SCOPES.USER]: "User",
   [SETTING_SCOPES.WORKSPACE]: "Workspace",
+};
+
+/** Where the Save as preset dialog can store a step preset. */
+export const STEP_PRESET_SAVE_TARGETS = {
+  WORKFLOW: "workflow",
+  USER: SETTING_SCOPES.USER,
+  WORKSPACE: SETTING_SCOPES.WORKSPACE,
+} as const;
+
+export type StepPresetSaveTarget =
+  (typeof STEP_PRESET_SAVE_TARGETS)[keyof typeof STEP_PRESET_SAVE_TARGETS];
+
+export const STEP_PRESET_SAVE_TARGET_LABELS: Record<
+  StepPresetSaveTarget,
+  string
+> = {
+  [STEP_PRESET_SAVE_TARGETS.WORKFLOW]: "This workflow",
+  [STEP_PRESET_SAVE_TARGETS.USER]: "User library",
+  [STEP_PRESET_SAVE_TARGETS.WORKSPACE]: "Workspace library",
 };
 
 export type SettingScope = (typeof SETTING_SCOPES)[keyof typeof SETTING_SCOPES];

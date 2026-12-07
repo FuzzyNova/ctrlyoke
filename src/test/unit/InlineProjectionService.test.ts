@@ -42,7 +42,10 @@ import {
 } from "../../types/DashboardConstants";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { verifyRunDefinitionFile } from "../../utils/RunDefinitionAnchor";
-import { RUN_DEFINITION_INTEGRITY } from "../../types/DashboardConstants";
+import {
+  INSERT_STEP_SOURCES,
+  RUN_DEFINITION_INTEGRITY,
+} from "../../types/DashboardConstants";
 import { writeTrustedRunFile } from "../helpers/trustedRunFile";
 import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
 import {
@@ -1130,6 +1133,249 @@ suite("InlineProjectionService", () => {
       (await verifyRunDefinitionFile(runPath))?.verdict.status,
       RUN_DEFINITION_INTEGRITY.TRUSTED
     );
+  });
+
+  suite("setWorkflowStepPreset", () => {
+    const preset = { description: "Fix tests", step: { prompt: "Fix" } };
+    const other = { step: { prompt: "Other" } };
+
+    test("a run file saves, replaces and deletes one entry in one revision each", async () => {
+      const { runAddress, runPath } = await promoteToRun();
+      viewAs(orchestrator, [[CLIENT_A, runAddress]]);
+      const revision = (await readJson(runPath)).definitionRevision ?? 1;
+
+      assert.strictEqual(
+        await orchestrator.setWorkflowStepPreset(
+          mutationFor(runAddress, revision),
+          { name: "fix", preset: preset as any, expectExisting: false },
+          CLIENT_A
+        ),
+        true
+      );
+      let after = await readJson(runPath);
+      assert.deepStrictEqual((after as any).stepPresets, { fix: preset });
+      assert.strictEqual(after.definitionRevision, revision + 1);
+
+      await orchestrator.setWorkflowStepPreset(
+        mutationFor(runAddress, revision + 1),
+        { name: "other", preset: other as any },
+        CLIENT_A
+      );
+      // A built-in name is allowed in the workflow map: it shadows the built-in.
+      await orchestrator.setWorkflowStepPreset(
+        mutationFor(runAddress, revision + 2),
+        { name: "fix-tests", preset: other as any },
+        CLIENT_A
+      );
+      after = await readJson(runPath);
+      assert.deepStrictEqual(Object.keys((after as any).stepPresets), [
+        "fix",
+        "other",
+        "fix-tests",
+      ]);
+
+      // Identical content writes nothing.
+      assert.strictEqual(
+        await orchestrator.setWorkflowStepPreset(
+          mutationFor(runAddress, revision + 3),
+          { name: "fix", preset: structuredClone(preset) as any },
+          CLIENT_A
+        ),
+        false
+      );
+      assert.strictEqual(
+        (await readJson(runPath)).definitionRevision,
+        revision + 3
+      );
+
+      for (const name of ["fix", "other", "fix-tests"]) {
+        const current = (await readJson(runPath)).definitionRevision ?? 1;
+        await orchestrator.setWorkflowStepPreset(
+          mutationFor(runAddress, current),
+          { name, preset: null, expectExisting: true },
+          CLIENT_A
+        );
+      }
+      assert.strictEqual(
+        ((await readJson(runPath)) as any).stepPresets,
+        undefined
+      );
+    });
+
+    test("a run file refuses a bad name, a bad preset and a stale expectation, writing nothing", async () => {
+      const { runAddress, runPath } = await promoteToRun();
+      viewAs(orchestrator, [[CLIENT_A, runAddress]]);
+      const revision = (await readJson(runPath)).definitionRevision ?? 1;
+      await orchestrator.setWorkflowStepPreset(
+        mutationFor(runAddress, revision),
+        { name: "fix", preset: preset as any },
+        CLIENT_A
+      );
+      const before = await fs.readFile(runPath, "utf8");
+      const attempt = (change: any) =>
+        orchestrator.setWorkflowStepPreset(
+          mutationFor(runAddress, revision + 1),
+          change,
+          CLIENT_A
+        );
+
+      await assert.rejects(
+        () => attempt({ name: "1bad", preset }),
+        /Invalid step preset name/
+      );
+      await assert.rejects(
+        () => attempt({ name: "ok", preset: { step: { prompt: 5 } } }),
+        /not a valid step preset/
+      );
+      await assert.rejects(
+        () => attempt({ name: "ok", preset: { description: "no step" } }),
+        /not a valid step preset/
+      );
+      await assert.rejects(
+        () => attempt({ name: "fix", preset, expectExisting: false }),
+        /already exists/
+      );
+      await assert.rejects(
+        () => attempt({ name: "gone", preset: null, expectExisting: true }),
+        /no longer exists/
+      );
+      await assert.rejects(
+        () =>
+          orchestrator.setWorkflowStepPreset(
+            mutationFor(runAddress, revision),
+            { name: "late", preset: preset as any },
+            CLIENT_A
+          ),
+        /revision/i
+      );
+      assert.strictEqual(await fs.readFile(runPath, "utf8"), before);
+    });
+
+    test("an inline projection writes its own definition's map", async () => {
+      const { runAddress, runPath } = await promoteToRun();
+      viewAs(orchestrator, [[CLIENT_A, runAddress]]);
+      const revision = (await readJson(runPath)).definitionRevision ?? 1;
+      const address = await orchestrator.openInlineProjection(
+        CLIENT_A,
+        runAddress,
+        wrapperId
+      );
+
+      await orchestrator.setWorkflowStepPreset(
+        mutationFor(address, revision),
+        { name: "fix", preset: preset as any },
+        CLIENT_A
+      );
+      let after = await readJson(runPath);
+      let definition = authoredOf((after.steps![1] as any).workflow);
+      assert.deepStrictEqual((definition as any).stepPresets, { fix: preset });
+      assert.strictEqual((after as any).stepPresets, undefined);
+      assert.strictEqual(after.definitionRevision, revision + 1);
+
+      await orchestrator.setWorkflowStepPreset(
+        mutationFor(address, revision + 1),
+        { name: "fix", preset: null },
+        CLIENT_A
+      );
+      after = await readJson(runPath);
+      definition = authoredOf((after.steps![1] as any).workflow);
+      assert.strictEqual((definition as any).stepPresets, undefined);
+    });
+
+    test("a draft writes through its bound instance and keeps the queue in step with disk", async () => {
+      const queue = await bindDraftInstance(orchestrator, draftPath);
+      const instance = (orchestrator as any).getInstanceForClient();
+      instance.updateWorkingFileProperties = (
+        properties: Record<string, unknown>,
+        options: Record<string, unknown>
+      ) => queue.updateWorkingFileProperties(properties, options);
+      viewAs(orchestrator, [[CLIENT_A, draftAddress]]);
+
+      await orchestrator.setWorkflowStepPreset(
+        undefined,
+        { name: "fix", preset: preset as any },
+        CLIENT_A
+      );
+      assert.deepStrictEqual(((await readJson(draftPath)) as any).stepPresets, {
+        fix: preset,
+      });
+      assert.deepStrictEqual((queue.getWorkflowFile() as any).stepPresets, {
+        fix: preset,
+      });
+
+      await orchestrator.setWorkflowStepPreset(
+        undefined,
+        { name: "fix", preset: null },
+        CLIENT_A
+      );
+      assert.strictEqual(
+        ((await readJson(draftPath)) as any).stepPresets,
+        undefined
+      );
+      assert.strictEqual(
+        (queue.getWorkflowFile() as any).stepPresets,
+        undefined
+      );
+    });
+  });
+
+  test("an insert's conditions patch commits with the step, or not at all", async () => {
+    const { runAddress, runPath } = await promoteToRun();
+    viewAs(orchestrator, [[CLIENT_A, runAddress]]);
+    const revision = (await readJson(runPath)).definitionRevision ?? 1;
+    const address = await orchestrator.openInlineProjection(
+      CLIENT_A,
+      runAddress,
+      wrapperId
+    );
+    const gate = { usedAs: "any", script: "npm test" };
+
+    await orchestrator.insertWorkflowStepAfterIndex(
+      mutationFor(address, revision),
+      0,
+      { prompt: "with gate" } as WorkflowStep,
+      CLIENT_A,
+      INSERT_STEP_SOURCES.PRESET,
+      { tests: gate } as any
+    );
+    let after = await readJson(runPath);
+    assert.strictEqual(after.definitionRevision, revision + 1);
+    let definition = authoredOf((after.steps![1] as any).workflow);
+    assert.deepStrictEqual((definition as any).conditions, { tests: gate });
+    assert.strictEqual((after as any).conditions, undefined);
+
+    // Identical content is skipped, the step still lands.
+    await orchestrator.insertWorkflowStepAfterIndex(
+      mutationFor(address, revision + 1),
+      0,
+      { prompt: "again" } as WorkflowStep,
+      CLIENT_A,
+      INSERT_STEP_SOURCES.PRESET,
+      { tests: { script: "npm test", usedAs: "any" } } as any
+    );
+    after = await readJson(runPath);
+    definition = authoredOf((after.steps![1] as any).workflow);
+    assert.deepStrictEqual((definition as any).conditions, { tests: gate });
+    const stepCount = definition.steps.length;
+
+    // A different preset under the same name refuses the whole insert.
+    await assert.rejects(
+      () =>
+        orchestrator.insertWorkflowStepAfterIndex(
+          mutationFor(address, revision + 2),
+          0,
+          { prompt: "conflict" } as WorkflowStep,
+          CLIENT_A,
+          INSERT_STEP_SOURCES.PRESET,
+          { tests: { usedAs: "any", script: "other" } } as any
+        ),
+      /different condition preset named 'tests'/
+    );
+    const final = await readJson(runPath);
+    assert.strictEqual(final.definitionRevision, revision + 2);
+    definition = authoredOf((final.steps![1] as any).workflow);
+    assert.strictEqual(definition.steps.length, stepCount);
+    assert.deepStrictEqual((definition as any).conditions, { tests: gate });
   });
 
   test("an insert, a property and a rename each commit once", async () => {

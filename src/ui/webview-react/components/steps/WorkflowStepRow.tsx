@@ -1,3 +1,4 @@
+import { getEmptyStepLabel } from "@utils/stepLabels";
 import React, { useCallback } from "react";
 import { getProtectedTerminalFailure } from "@root/utils/StepStatusDerivation";
 import { useSortable } from "@dnd-kit/sortable";
@@ -10,6 +11,7 @@ import {
   assertNever,
   getStepType,
   isPromptStep,
+  isEmptyStep,
   isSubWorkflowStep,
   type PromptStep,
   type AuthoredScriptStep,
@@ -230,7 +232,8 @@ export const WorkflowStepRow = React.memo<WorkflowStepRowProps>(
 
     return (
       <WorkflowStepItem
-        text={getStepText(step)}
+        text={getEmptyStepLabel(step) ?? getStepText(step)}
+        isEmpty={isEmptyStep(step)}
         index={index}
         displayNumber={slotNumber}
         name={displayedName}

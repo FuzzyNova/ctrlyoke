@@ -30,6 +30,7 @@ import {
   SETTING_SCOPES,
   PROMPT_PROPERTIES,
   WORKFLOW_PAYLOAD_PROPERTY_KEYS,
+  type WorkflowReadOnlyPropertyKey,
   WORKTREE_MODE_SELECTIONS,
   type EditorFontSize,
   type SettingWriteScope,
@@ -48,11 +49,13 @@ import type {
   FullGlobalSettings,
   InlineProjectionInheritedLayer,
   PreCondition,
+  StepPresetLibrary,
   TerminalSettings,
   WorktreeManagementState,
 } from "@root/types/WebviewMessageTypes";
 import type {
   ConditionPreset,
+  StepPreset,
   ConditionPresetReference,
   EndCondition,
   ErrorBehavior,
@@ -183,6 +186,12 @@ export interface GlobalSettings {
   worktreePresets: WorktreePresets;
   defaultWorktreePresets: string[];
   conditionPresets: Record<string, ConditionPreset>;
+  stepPresets: Record<string, StepPreset>;
+  /**
+   * The step preset library by scope for the Add step menu. The workspace map
+   * is empty until the user trusts the workspace's sensitive settings.
+   */
+  stepPresetLibrary?: StepPresetLibrary;
   defaultConditions: string[];
   defaultEndCondition: EndCondition | null;
   defaultPreCondition: PreCondition | null;
@@ -245,8 +254,19 @@ export interface WorkflowProperties {
   sandboxMode?: SandboxMode;
   worktree?: WorktreeConfig;
   worktreePresets?: WorktreePresets;
+  /** The workflow's own step presets (read-only here; see `WORKFLOW_READ_ONLY_PROPERTY_KEYS`). */
+  stepPresets?: Record<string, StepPreset>;
   trustedExternalRoots?: string[] | null;
 }
+
+/**
+ * The workflow properties the Properties panel edits, reset and undoes: every
+ * one except the read-only carried keys (`WORKFLOW_READ_ONLY_PROPERTY_KEYS`).
+ */
+export type EditableWorkflowProperties = Omit<
+  WorkflowProperties,
+  WorkflowReadOnlyPropertyKey
+>;
 
 /**
  * Settings state - Harness/model configuration and global settings
@@ -563,6 +583,8 @@ const initialGlobalSettings: GlobalSettings = {
   worktreePresets: {},
   defaultWorktreePresets: [],
   conditionPresets: {},
+  stepPresets: {},
+  stepPresetLibrary: { user: {}, workspace: {} },
   defaultConditions: [],
   defaultEndCondition: null,
   defaultEndConditionSetting: null,
@@ -1179,6 +1201,27 @@ export function selectSpellingSettings(
     state.globalSettings.spelling ??
     CTRLYOKE_SETTINGS_DEFAULTS.spelling
   );
+}
+
+/**
+ * The displayed target's own step presets (the inline definition's inside an
+ * inline projection). Stored references, so safe as a store selector.
+ */
+export function selectOwnStepPresets(
+  state: Pick<SettingsState, "workflowProperties">
+): WorkflowProperties["stepPresets"] {
+  return state.workflowProperties.stepPresets;
+}
+
+/**
+ * One scope of the step preset library. The workspace scope is empty until the
+ * host trusts it. Returns a stored reference or undefined.
+ */
+export function selectStepPresetScope(
+  state: Pick<SettingsState, "globalSettings">,
+  scope: keyof StepPresetLibrary
+): StepPresetLibrary[keyof StepPresetLibrary] | undefined {
+  return state.globalSettings.stepPresetLibrary?.[scope];
 }
 
 export function selectToastLevel(): ToastLevelMode {

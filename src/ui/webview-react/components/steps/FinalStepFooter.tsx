@@ -1,3 +1,5 @@
+import { getEmptyStepLabel } from "@utils/stepLabels";
+import { dropdownBorderClass } from "@utils/dropdownValidation";
 import { InlineTestRunBadge } from "./InlineTestRunBadge";
 import { StepChildRunsMenu } from "./StepChildRunsMenu";
 import { SubWorkflowOpenButton } from "./SubWorkflowOpenButton";
@@ -59,6 +61,8 @@ import {
 } from "./InOutputView";
 
 function getStepDisplayText(step: WorkflowStep, name?: string): string {
+  const emptyLabel = getEmptyStepLabel(step);
+  if (emptyLabel) return step.name?.trim() || emptyLabel;
   const stepType = getStepType(step);
   switch (stepType) {
     case STEP_TYPES.PROMPT:
@@ -161,6 +165,7 @@ export const FinalStepFooter: React.FC<FinalStepFooterProps> = ({
     displayedName,
     true
   );
+  const emptyLabel = finalStep ? getEmptyStepLabel(finalStep) : undefined;
   const hasFinalStep = !!finalStep;
   const effectiveStatus: StepStatus = hasFinalStep
     ? (status ?? "pending")
@@ -185,7 +190,9 @@ export const FinalStepFooter: React.FC<FinalStepFooterProps> = ({
     : "Final Step — Not set";
 
   return (
-    <div className="group/final-step relative border-t border-panel-border bg-sidebar-bg shrink-0 cy-no-select">
+    <div
+      className={`group/final-step relative border-t border-panel-border bg-sidebar-bg shrink-0 cy-no-select ${emptyLabel && !isDisabled ? `border ${dropdownBorderClass(true)}` : ""}`}
+    >
       <div
         data-final-step-identity-bar
         className={`absolute left-0 top-0 bottom-0 w-[2px] ${stepColor ? "" : "bg-transparent"}`}
@@ -243,7 +250,9 @@ export const FinalStepFooter: React.FC<FinalStepFooterProps> = ({
           <div className="flex items-start gap-2">
             <div className="flex-1 min-w-0">
               {/* Prompt name / text — pl-5 matches StepDetailRows indent */}
-              <div className="text-xs leading-relaxed">
+              <div
+                className={`text-xs leading-relaxed ${emptyLabel && !finalStep.name?.trim() ? "italic text-description-fg" : ""}`}
+              >
                 {truncateNormalized(
                   getStepDisplayText(finalStep, displayedName),
                   72

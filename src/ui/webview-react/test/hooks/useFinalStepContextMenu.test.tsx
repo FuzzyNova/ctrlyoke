@@ -6,6 +6,7 @@ import { useWorkflowStore } from "@store/workflowStore";
 import { useUiStore } from "@store/uiStore";
 import { useEditorStore } from "@store/editorStore";
 import { useSettingsStore } from "@store/settingsStore";
+import { useSaveStepPresetStore } from "@store/saveStepPresetStore";
 import {
   FINAL_STEP_PHASES,
   HARNESS_IDS,
@@ -145,6 +146,7 @@ describe("useFinalStepContextMenu", () => {
       "Reply to Step",
       "Hide output",
       "Show only final step output",
+      "Save as Preset…",
       "Disable final step",
     ]);
     expect(screen.getAllByRole("separator")).toHaveLength(3);
@@ -161,6 +163,25 @@ describe("useFinalStepContextMenu", () => {
     ]) {
       expect(screen.queryByRole("button", { name: missing })).toBeNull();
     }
+  });
+
+  it("opens the Save as preset dialog for the final step", () => {
+    useSaveStepPresetStore.getState().close();
+    render(<TestHarness finalStep={{ prompt: "Final prompt" }} />);
+    fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Save as Preset…" }));
+    expect(useSaveStepPresetStore.getState().step).toMatchObject({
+      prompt: "Final prompt",
+    });
+    useSaveStepPresetStore.getState().close();
+  });
+
+  it("offers no Save as Preset without a final step", () => {
+    render(<TestHarness finalStep={null} />);
+    fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
+    expect(
+      screen.queryByRole("menuitem", { name: "Save as Preset…" })
+    ).toBeNull();
   });
 
   it("switches the output action to Show output when the final step is hidden", () => {

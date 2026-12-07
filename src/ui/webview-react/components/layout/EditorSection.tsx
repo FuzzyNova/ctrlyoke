@@ -33,6 +33,7 @@ import {
   SUB_WORKFLOW_EDITOR_LABELS,
   INLINE_PROJECTION_UI_TEXT,
   PANEL_SHORTCUT_TARGETS,
+  STEP_PRESET_SAVE_TARGETS,
 } from "@root/types/DashboardConstants";
 import { withPanelShortcutHint } from "@utils/platform";
 import { useIsReadOnlyRunModeFrame } from "@hooks/useIsViewingInlineProjection";
@@ -43,6 +44,9 @@ import { getExternalReadOnlyLabel } from "@utils/externalRunner";
 import { formatSessionIdPreview } from "@utils/stepOverrideChips";
 import { useActiveWorkflowExternalOwner } from "@hooks/useActiveWorkflowExternalOwner";
 import { Icon } from "../shared/Icon";
+import { useSaveStepPresetStore } from "@store/saveStepPresetStore";
+import { presetEditorBanner } from "@utils/presetEditor";
+import { getExecutionPreviewEditorSnapshot } from "@utils/executionPreview";
 import { WorkflowVariableValue } from "../shared/WorkflowVariableValue";
 import { isPromptStep } from "@root/types/CtrlYokeTypes";
 import {
@@ -111,10 +115,21 @@ const EditorSectionInner: React.FC = () => {
   // editor locks, with the reason as its tooltip.
   const isReadOnlyRunModeFrame = useIsReadOnlyRunModeFrame();
   const executedStepLock = useRunModeSelectionLock();
+  // A library preset belongs to settings, not to the displayed workflow, so
+  // a read-only workflow does not lock its editor (a workflow's own preset
+  // is written to that workflow and stays locked with it).
+  const presetTarget =
+    selectionTarget.kind === EDITOR_TARGET_KINDS.PRESET
+      ? selectionTarget
+      : null;
+  const isLibraryPreset =
+    presetTarget !== null &&
+    presetTarget.source !== STEP_PRESET_SAVE_TARGETS.WORKFLOW;
   const isExternallyManaged =
-    activeExternalOwner != null ||
-    isReadOnlyRunModeFrame ||
-    executedStepLock !== null;
+    !isLibraryPreset &&
+    (activeExternalOwner != null ||
+      isReadOnlyRunModeFrame ||
+      executedStepLock !== null);
   const externalReadOnlyLabel = isReadOnlyRunModeFrame
     ? INLINE_PROJECTION_UI_TEXT.RUN_MODE_READ_ONLY_LABEL
     : (executedStepLock ?? getExternalReadOnlyLabel(activeExternalOwner));
@@ -165,6 +180,12 @@ const EditorSectionInner: React.FC = () => {
   const enabledMixed = bulkEnabled === MIXED_VALUE;
   const bulkToggleDisabledReason = bulkGates.toggleDisabledReason;
   const totalPrompts = steps.length;
+  // Saves what the editor shows now, unsaved edits included.
+  const editorHasContent = useEditorStore((s) => s.hasContent());
+  const saveEditorStepAsPreset = useCallback(() => {
+    const snapshot = getExecutionPreviewEditorSnapshot();
+    if (snapshot) useSaveStepPresetStore.getState().open(snapshot.step);
+  }, []);
   const [promptFileAction, setPromptFileAction] =
     useState<PromptFileAction | null>(null);
   // A file-reference prompt sends the file's text, so count that (with its
@@ -259,6 +280,9 @@ const EditorSectionInner: React.FC = () => {
   const getModeText = () => {
     if (isBulkMode)
       return `${selectedIndices.length} ${promptsSelected ? "prompts" : "steps"} selected`;
+    if (selectionTarget.kind === EDITOR_TARGET_KINDS.PRESET) {
+      return `Editing preset: ${selectionTarget.name}`;
+    }
     if (isEditMode) {
       if (promptName) return `Editing: ${promptName}`;
       if (selectionTarget.kind === FINAL_STEP_PHASES.FINAL_STEP) {
@@ -450,6 +474,22 @@ const EditorSectionInner: React.FC = () => {
         </div>
 
         {/* Right: prompt-file action, step overrides, and Git ignore toggle */}
+        {!isBulkMode && !presetTarget && (
+          <button
+            type="button"
+            onClick={saveEditorStepAsPreset}
+            disabled={!editorHasContent}
+            title={
+              editorHasContent
+                ? "Save as preset"
+                : "Write the step before saving it as a preset"
+            }
+            aria-label="Save as preset"
+            className="icon-btn cy-section-header-btn"
+          >
+            <Icon name="save-as" className="codicon-lg" />
+          </button>
+        )}
         {!isExternallyManaged && isPromptMode && promptFileAction && (
           <button
             type="button"
@@ -482,6 +522,16 @@ const EditorSectionInner: React.FC = () => {
           />
         )}
       </div>
+
+      {presetTarget && (
+        <StatusBanner
+          tone={STATUS_BANNER_TONES.INFO}
+          icon="bookmark"
+          aria-label={presetEditorBanner(presetTarget)}
+        >
+          {presetEditorBanner(presetTarget)}
+        </StatusBanner>
+      )}
 
       {selectionTarget.kind === EDITOR_TARGET_KINDS.NEW_PROMPT &&
         isPromptMode &&

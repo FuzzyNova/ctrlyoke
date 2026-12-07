@@ -543,6 +543,22 @@ describe("PromptPropertiesDrawer Dry Run entry point", () => {
       stepIndex: 0,
     });
   });
+
+  it("is off for a step preset, which is not a step of the workflow", () => {
+    useEditorStore
+      .getState()
+      .openPresetEditor("user", "fix", { step: { prompt: "preset text" } });
+    renderValidationDrawer();
+
+    const button = screen.getByRole("button", { name: "Dry Run Step" });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute(
+      "title",
+      "Not available while editing a preset"
+    );
+    fireEvent.click(button);
+    expect(useExecutionPreviewStore.getState().scope).toBeNull();
+  });
 });
 
 describe("PromptPropertiesDrawer secrets", () => {

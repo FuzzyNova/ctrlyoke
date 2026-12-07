@@ -250,6 +250,27 @@ suite("CLI step command handlers", () => {
     assert.deepStrictEqual((await readRun()).steps?.[0], scriptStep);
   });
 
+  test("rejects --prompt that would empty a step, leaving the stored step unchanged", async () => {
+    await seedRun(EXECUTION_STATES.IDLE, 0, [{ prompt: "keep me" }]);
+
+    for (const prompt of ["", "   "]) {
+      await assert.rejects(
+        () =>
+          editStepCommand(
+            undefined,
+            editOptions({ index: "0", prompt }),
+            context(),
+            new RecordingIo()
+          ),
+        /step edit: a step must keep a non-empty prompt/u
+      );
+    }
+
+    assert.deepStrictEqual((await readRun()).steps?.[0], {
+      prompt: "keep me",
+    });
+  });
+
   test("--prompt preserves the name of a prompt step", async () => {
     await seedRun(EXECUTION_STATES.IDLE, 0, [
       { name: "review", prompt: "old prompt" },

@@ -130,6 +130,7 @@ import {
 import {
   BULK_EDITABLE_PROMPT_STEP_KEYS,
   CONDITION_USE_SITES,
+  EDITOR_TARGET_KINDS,
 } from "@root/types/DashboardConstants";
 import {
   CONDITION_SOURCE_KINDS,
@@ -140,6 +141,7 @@ import {
 import { ConditionSourceSelect } from "../shared/ConditionSourceSelect";
 import { PresetReferenceSummary } from "../shared/PresetReferenceSummary";
 import { useBulkSelectionGates } from "../../hooks/useBulkSelectionGates";
+import { useEditorConditionCatalog } from "../../hooks/useEditorConditionCatalog";
 import { useModelDropdownHiding } from "../../hooks/useModelDropdownHiding";
 import { modelSummaryLabel } from "../../utils/modelLabels";
 
@@ -258,6 +260,7 @@ export const PromptPropertiesDrawer: React.FC<PromptPropertiesDrawerProps> = ({
   // Each label shows what value the prompt will actually use when set to Default,
   // resolving through the three-tier chain: prompt → workflow → global settings.
 
+  const editorConditionCatalog = useEditorConditionCatalog();
   const resolvedHarness = (workflowProperties.harness ??
     globalSettings.harness) as HarnessId;
   const defaultHarnessLabel = `Inherit (${HARNESS_DISPLAY_NAMES[resolvedHarness] ?? resolvedHarness})`;
@@ -486,7 +489,10 @@ export const PromptPropertiesDrawer: React.FC<PromptPropertiesDrawerProps> = ({
     onRequestPage?.(DRAWER_PAGES.PERMISSIONS, focusId);
   };
 
+  // A preset is not a step of this workflow, so there is nothing to preview.
+  const isPresetTarget = selectionTarget.kind === EDITOR_TARGET_KINDS.PRESET;
   const openDryRunStep = () => {
+    if (isPresetTarget) return;
     if (selectedPromptIndex === null && !hasEditorContent) return;
     const stepIndex = selectedPromptIndex ?? steps.length;
     useExecutionPreviewStore
@@ -604,7 +610,7 @@ export const PromptPropertiesDrawer: React.FC<PromptPropertiesDrawerProps> = ({
   const preConditionSource = conditionSourceFor(
     displayedProperties.preCondition
   );
-  const conditionPresets = workflowProperties.conditions;
+  const conditionPresets = editorConditionCatalog;
   const endConditionValue = displayedProperties.endCondition;
   const preConditionValue = displayedProperties.preCondition;
   // A preset is written as a reference, never a copy (so a later change to the
@@ -761,8 +767,12 @@ export const PromptPropertiesDrawer: React.FC<PromptPropertiesDrawerProps> = ({
                 type="button"
                 className="flex h-6 w-6 items-center justify-center rounded-sm text-description-fg transition-colors hover:bg-toolbar-hover-bg hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
                 onClick={openDryRunStep}
-                disabled={!hasEditorContent}
-                title="Dry Run Step"
+                disabled={!hasEditorContent || isPresetTarget}
+                title={
+                  isPresetTarget
+                    ? "Not available while editing a preset"
+                    : "Dry Run Step"
+                }
                 aria-label="Dry Run Step"
               >
                 <Icon name="telescope" />

@@ -63,7 +63,7 @@ suite("PromptFileLoader Tests", () => {
     );
     await assert.rejects(
       loader.loadFromMemoryOrThrow(
-        { steps: [{ type: "script", script: "" } as WorkflowStep] },
+        { steps: [{ type: "script", use: "  " } as WorkflowStep] },
         "bad inline child",
         workspace
       ),

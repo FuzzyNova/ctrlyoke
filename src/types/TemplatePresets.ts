@@ -23,7 +23,7 @@ export function effectiveTemplatePresets(
         throw new Error(`Unknown built-in ${label} preset: ${String(name)}`);
       continue;
     }
-    builtIns[name] = { ...catalog[name] };
+    builtIns[name] = structuredClone(catalog[name]);
   }
   if (
     authored !== undefined &&

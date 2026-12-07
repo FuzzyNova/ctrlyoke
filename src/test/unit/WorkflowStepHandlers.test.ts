@@ -8,6 +8,8 @@ import type { DashboardSettingsSync } from "../../ui/DashboardSettingsSync";
 import {
   FINAL_STEP_PHASES,
   INLINE_COPY_PROVENANCE_ACTIONS,
+  INSERT_STEP_SOURCE_LABELS,
+  INSERT_STEP_SOURCES,
   INLINE_COPY_REQUEST_SOURCE_KINDS,
   MESSAGE_TYPES,
   STEP_TYPES,
@@ -453,6 +455,143 @@ suite("WorkflowStepHandlers — success-path client echo", () => {
       "prepareDefinitionMutation",
       "publishViewIdentity",
     ]);
+  });
+
+  test("handleInsertWorkflowStep forwards what inserted the step", async () => {
+    const calls: unknown[][] = [];
+    const orchestrator = makeOrchestrator({
+      insertWorkflowStepAfterIndex: async (...args: unknown[]) => {
+        calls.push(args);
+        return undefined;
+      },
+    });
+    const handlers = new WorkflowStepHandlers(
+      () => orchestrator,
+      {} as DashboardSettingsSync,
+      new RecordingMutationCoordinator()
+    );
+
+    await handlers.handleInsertWorkflowStep(makeCtx(), {
+      afterIndex: 1,
+      step: { prompt: "" },
+      source: "new-step",
+    } as any);
+    await handlers.handleInsertWorkflowStep(makeCtx(), {
+      afterIndex: 1,
+      step: { prompt: "pasted" },
+    } as any);
+
+    assert.strictEqual(calls[0][4], "new-step");
+    assert.strictEqual(calls[1][4], undefined, "a paste carries no source");
+  });
+
+  test("handleInsertWorkflowStep forwards the conditions patch and republishes properties after it", async () => {
+    const calls: unknown[][] = [];
+    const events: string[] = [];
+    const orchestrator = makeOrchestrator({
+      insertWorkflowStepAfterIndex: async (...args: unknown[]) => {
+        calls.push(args);
+        events.push("insert");
+        return undefined;
+      },
+    });
+    const settingsSync = {
+      sendWorkflowPropertiesToSettings: async () => {
+        events.push("properties");
+      },
+    } as unknown as DashboardSettingsSync;
+    const handlers = new WorkflowStepHandlers(
+      () => orchestrator,
+      settingsSync,
+      new RecordingMutationCoordinator()
+    );
+    const conditions = { tests: { usedAs: "any", script: "npm test" } };
+
+    await handlers.handleInsertWorkflowStep(makeCtx(), {
+      afterIndex: 0,
+      step: { prompt: "x" },
+      source: INSERT_STEP_SOURCES.PRESET,
+      conditions,
+    } as any);
+    await handlers.handleInsertWorkflowStep(makeCtx(), {
+      afterIndex: 0,
+      step: { prompt: "no patch" },
+      source: INSERT_STEP_SOURCES.PRESET,
+    } as any);
+
+    assert.strictEqual(calls[0][4], "preset");
+    assert.deepStrictEqual(calls[0][5], conditions);
+    assert.strictEqual(calls[1][5], undefined);
+    assert.deepStrictEqual(events, ["insert", "properties", "insert"]);
+  });
+
+  test("handleSetWorkflowStepPreset writes, republishes properties only on a change, and lets failures reach the router", async () => {
+    const calls: unknown[][] = [];
+    const events: string[] = [];
+    let changed = true;
+    const orchestrator = makeOrchestrator({
+      setWorkflowStepPreset: async (...args: unknown[]) => {
+        calls.push(args);
+        events.push("set");
+        if (args[1] && (args[1] as any).name === "boom")
+          throw new Error("nope");
+        return changed;
+      },
+    });
+    const settingsSync = {
+      sendWorkflowPropertiesToSettings: async () => {
+        events.push("properties");
+      },
+    } as unknown as DashboardSettingsSync;
+    const coordinator = new RecordingMutationCoordinator();
+    const handlers = new WorkflowStepHandlers(
+      () => orchestrator,
+      settingsSync,
+      coordinator
+    );
+    const preset = { step: { prompt: "x" } };
+
+    await handlers.handleSetWorkflowStepPreset(makeCtx(), {
+      type: MESSAGE_TYPES.SET_WORKFLOW_STEP_PRESET,
+      name: "fix",
+      preset,
+      expectExisting: false,
+      renameFrom: "old",
+    });
+    changed = false;
+    await handlers.handleSetWorkflowStepPreset(makeCtx(), {
+      type: MESSAGE_TYPES.SET_WORKFLOW_STEP_PRESET,
+      name: "fix",
+      preset: null,
+    });
+    await assert.rejects(
+      () =>
+        handlers.handleSetWorkflowStepPreset(makeCtx(), {
+          type: MESSAGE_TYPES.SET_WORKFLOW_STEP_PRESET,
+          name: "boom",
+          preset,
+        }),
+      /nope/
+    );
+
+    assert.deepStrictEqual(calls[0][1], {
+      name: "fix",
+      preset,
+      expectExisting: false,
+      renameFrom: "old",
+    });
+    assert.strictEqual((calls[1][1] as any).preset, null);
+    assert.deepStrictEqual(events, ["set", "properties", "set", "set"]);
+  });
+
+  test("every insert source has an undo label, and presets read as Add step preset", () => {
+    for (const source of Object.values(INSERT_STEP_SOURCES)) {
+      assert.ok(INSERT_STEP_SOURCE_LABELS[source], source);
+    }
+    assert.strictEqual(
+      INSERT_STEP_SOURCE_LABELS[INSERT_STEP_SOURCES.PRESET],
+      "Add step preset"
+    );
   });
 
   test("handleUpdateFinalStep uses publishViewIdentity, not refreshDefinitionMutationView", async () => {

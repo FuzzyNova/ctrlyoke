@@ -6,6 +6,7 @@ import { EditorSection } from "@components/layout/EditorSection";
 import { useEditorStore } from "@store/editorStore";
 import { useSettingsStore } from "@store/settingsStore";
 import { useUiStore } from "@store/uiStore";
+import { useSaveStepPresetStore } from "@store/saveStepPresetStore";
 import { useWorkflowStore } from "@store/workflowStore";
 import {
   INLINE_FRAME_MODES,
@@ -687,5 +688,103 @@ describe("EditorSection", () => {
     );
     expect(useEditorStore.getState().stepEnabled).toBe(true);
     expect(screen.getByRole("button", { name: "Disable step" })).toBeVisible();
+  });
+
+  describe("Save as preset button", () => {
+    it("is disabled for an empty draft", () => {
+      render(<EditorSection />);
+      const button = screen.getByRole("button", { name: "Save as preset" });
+      expect(button).toBeDisabled();
+      fireEvent.click(button);
+      expect(useSaveStepPresetStore.getState().step).toBeNull();
+    });
+
+    it("saves what the editor shows, unsaved edits included", () => {
+      useSaveStepPresetStore.getState().close();
+      useWorkflowStore.getState().loadWorkflow({
+        fileName: "test.prompt.md",
+        steps: [{ prompt: "Saved text", name: "Saved" }],
+      });
+      useEditorStore
+        .getState()
+        .selectPrompt(
+          { kind: "queue", index: 0 },
+          useWorkflowStore.getState().steps[0]
+        );
+      act(() => useEditorStore.getState().setPromptText("Edited, not saved"));
+      render(<EditorSection />);
+      const button = screen.getByRole("button", { name: "Save as preset" });
+      expect(button).not.toBeDisabled();
+      fireEvent.click(button);
+      expect(useSaveStepPresetStore.getState().step).toMatchObject({
+        prompt: "Edited, not saved",
+        name: "Saved",
+      });
+      useSaveStepPresetStore.getState().close();
+    });
+
+    it("saves a new draft as typed", () => {
+      useSaveStepPresetStore.getState().close();
+      act(() => useEditorStore.getState().setPromptText("Brand new"));
+      render(<EditorSection />);
+      fireEvent.click(screen.getByRole("button", { name: "Save as preset" }));
+      expect(useSaveStepPresetStore.getState().step).toMatchObject({
+        prompt: "Brand new",
+      });
+      useSaveStepPresetStore.getState().close();
+    });
+  });
+
+  describe("preset target", () => {
+    const preset = { step: { name: "Fix", prompt: "Fix the tests" } };
+
+    it("shows the banner and the preset's name as the mode, and hides Save as preset", () => {
+      useEditorStore.getState().openPresetEditor("user", "fix-tests", preset);
+      render(<EditorSection />);
+
+      expect(
+        screen.getByText("Editing preset 'fix-tests' (user library)")
+      ).toBeInTheDocument();
+      expect(screen.getByTestId("editor-mode")).toHaveTextContent(
+        "Editing preset: fix-tests"
+      );
+      expect(
+        screen.queryByRole("button", { name: "Save as preset" })
+      ).toBeNull();
+    });
+
+    it("shows no banner for an ordinary step or draft", () => {
+      render(<EditorSection />);
+      expect(screen.queryByText(/Editing preset/)).toBeNull();
+    });
+
+    it("does not lock a library preset's editor for a read-only workflow", () => {
+      useUiStore.setState({
+        loadedWorkflows: [
+          {
+            id: "w1",
+            externalOwner: { locality: "external", runner: RUNNER_IDS.CLI },
+          } as never,
+        ],
+        activeWorkflowId: "w1",
+      });
+      useEditorStore.getState().openPresetEditor("user", "fix-tests", preset);
+      const { rerender } = render(<EditorSection />);
+      expect(screen.getByTestId("prompt-editor")).not.toHaveAttribute(
+        "data-locked"
+      );
+
+      // The workflow's own preset is written to that workflow, so it locks.
+      act(() =>
+        useEditorStore
+          .getState()
+          .openPresetEditor("workflow", "fix-tests", preset)
+      );
+      rerender(<EditorSection />);
+      expect(screen.getByTestId("prompt-editor")).toHaveAttribute(
+        "data-locked",
+        "true"
+      );
+    });
   });
 });

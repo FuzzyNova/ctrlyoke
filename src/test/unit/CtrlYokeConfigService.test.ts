@@ -808,6 +808,43 @@ suite("CtrlYokeConfigService workspace sensitive settings", () => {
     removeTempDir(tempDir);
   });
 
+  test("filters scoped step presets until approved", () => {
+    const user = { personal: { step: { prompt: "user" } } };
+    service.setUserBackend(makeBackend({ stepPresets: user }));
+    service.setWorkspaceBackend(
+      workspaceBackend({
+        stepPresets: { local: { step: { prompt: "workspace" } } },
+      })
+    );
+    assert.deepStrictEqual(service.getScoped("stepPresets", "user"), user);
+    assert.strictEqual(
+      service.getScoped("stepPresets", "workspace"),
+      undefined
+    );
+    assert.deepStrictEqual(service.getAll().stepPresets, user);
+  });
+
+  test("serves scoped workspace step presets once approved", async () => {
+    service.setWorkspaceBackend(
+      workspaceBackend({
+        stepPresets: { local: { step: { prompt: "workspace" } } },
+      })
+    );
+    assert.strictEqual(
+      service.getScoped("stepPresets", "workspace"),
+      undefined
+    );
+    const states = service.getWorkspaceSensitiveSettingStates();
+    await trust.setDecisions(
+      service.getWorkspaceTrustIdentity()!,
+      states.map((state) => state.request),
+      "allow"
+    );
+    assert.deepStrictEqual(service.getScoped("stepPresets", "workspace"), {
+      local: { step: { prompt: "workspace" } },
+    });
+  });
+
   test("withholds an undecided workspace shell and reports it", () => {
     service.setWorkspaceBackend(
       workspaceBackend({
@@ -990,6 +1027,44 @@ suite("CtrlYokeConfigService workspace sensitive settings", () => {
       service.getAll().defaults.hooks.map((hook) => hook.command),
       ["./mine.sh"]
     );
+  });
+
+  test("a one-entry step preset write keeps a pending entry and approves only the new one", async () => {
+    const settingsFile = path.join(tempDir, ".ctrlyoke", "settings.json");
+    fs.mkdirSync(path.dirname(settingsFile), { recursive: true });
+    fs.writeFileSync(
+      settingsFile,
+      JSON.stringify({
+        stepPresets: { committed: { step: { prompt: "theirs" } } },
+      })
+    );
+    service.setWorkspaceBackend(new FileConfigBackend(settingsFile, tempDir));
+    assert.deepStrictEqual(
+      service.getScoped("stepPresets", "workspace") ?? {},
+      {},
+      "the pending entry is withheld from readers"
+    );
+
+    await service.set(
+      "stepPresets.mine",
+      { step: { prompt: "mine" } },
+      "workspace"
+    );
+
+    const onDisk = JSON.parse(fs.readFileSync(settingsFile, "utf8"));
+    assert.deepStrictEqual(Object.keys(onDisk.stepPresets).sort(), [
+      "committed",
+      "mine",
+    ]);
+    const decisions = Object.fromEntries(
+      service
+        .getWorkspaceSensitiveSettingStates()
+        .map((state) => [state.request.settingPath, state.decision])
+    );
+    assert.deepStrictEqual(decisions, {
+      "stepPresets.committed": undefined,
+      "stepPresets.mine": "allow",
+    });
   });
 
   test("approves a new whole-value sensitive request when the user writes a sub-path", async () => {

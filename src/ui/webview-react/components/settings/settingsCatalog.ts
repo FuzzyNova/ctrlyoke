@@ -62,6 +62,14 @@ const STATIC_SETTINGS_CATALOG = {
       "Browse and install workflow templates shared by other ctrlyoke users.",
     keywords: ["community", "discover", "install", "share", "gallery"],
   },
+  "landmark:stepPresets.tab": {
+    id: "landmark:stepPresets.tab",
+    tab: GLOBAL_SETTINGS_TABS.STEP_PRESETS,
+    label: "Step presets",
+    description:
+      "Saved steps you can add from the Add step menu or that agents can queue by name.",
+    keywords: ["step", "preset", "library", "add step", "agent", "mcp"],
+  },
   "general.defaultTemplate": {
     id: "general.defaultTemplate",
     path: "general.defaultTemplate",

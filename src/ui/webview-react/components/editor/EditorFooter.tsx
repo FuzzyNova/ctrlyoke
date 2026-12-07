@@ -42,6 +42,10 @@ export const EDITOR_FOOTER_SMALL_WIDTH = 400;
 interface EditorFooterProps {
   isEditMode: boolean;
   isFinalStepMode?: boolean;
+  /** A step preset is open: the button reads Save and there is no Delete. */
+  isPresetMode?: boolean;
+  /** Why a preset cannot be saved to its source (preset mode only). */
+  presetSaveBlockedReason?: string;
   isBulkMode?: boolean;
   canBulkUpdate?: boolean;
   bulkUpdateDisabledReason?: string;
@@ -100,6 +104,8 @@ interface EditorFooterProps {
 export const EditorFooter: React.FC<EditorFooterProps> = ({
   isEditMode,
   isFinalStepMode = false,
+  isPresetMode = false,
+  presetSaveBlockedReason,
   isBulkMode = false,
   canBulkUpdate = false,
   bulkUpdateDisabledReason,
@@ -317,52 +323,61 @@ export const EditorFooter: React.FC<EditorFooterProps> = ({
               onClick={onUpdate}
               disabled={
                 isExternallyManaged ||
+                (isPresetMode && presetSaveBlockedReason !== undefined) ||
                 (isBulkMode ? !canBulkUpdate : !hasContent || isPromptBeingSent)
               }
-              aria-label="Update"
+              aria-label={isPresetMode ? "Save" : "Update"}
               title={
                 isExternallyManaged
                   ? (externalReadOnlyLabel ?? "Read-only — external run")
-                  : isBulkMode && !canBulkUpdate
-                    ? (bulkUpdateDisabledReason ??
-                      "Make an editable change before updating")
-                    : isPromptBeingSent
-                      ? "Cannot update a prompt that is currently being sent"
-                      : isPromptCompleted
-                        ? "Update prompt and reset execution to this step"
-                        : "Update prompt in queue"
+                  : isPresetMode
+                    ? (presetSaveBlockedReason ?? "Save the step to the preset")
+                    : isBulkMode && !canBulkUpdate
+                      ? (bulkUpdateDisabledReason ??
+                        "Make an editable change before updating")
+                      : isPromptBeingSent
+                        ? "Cannot update a prompt that is currently being sent"
+                        : isPromptCompleted
+                          ? "Update prompt and reset execution to this step"
+                          : "Update prompt in queue"
               }
             >
               <Icon name="check" />
-              {!isMediumWidth && <span className="btn-text">Update</span>}
-            </button>
-
-            <button
-              className="btn-editor-delete border border-btn-border px-3 py-1 text-xs rounded-sm flex items-center gap-1 bg-terminal-ansiRed text-terminal-foreground hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-              onClick={onDelete}
-              disabled={
-                isExternallyManaged || isBulkMode || isPromptActivelyRunning
-              }
-              aria-label={isFinalStepMode ? "Disable" : "Delete"}
-              title={
-                isExternallyManaged
-                  ? (externalReadOnlyLabel ?? "Read-only — external run")
-                  : isBulkMode
-                    ? "Delete steps from the context menu"
-                    : isFinalStepMode
-                      ? "Disable final step"
-                      : isPromptActivelyRunning
-                        ? "Cannot delete a prompt that is currently running"
-                        : "Delete prompt from queue"
-              }
-            >
-              <Icon name="trash" />
               {!isMediumWidth && (
                 <span className="btn-text">
-                  {isFinalStepMode ? "Disable" : "Delete"}
+                  {isPresetMode ? "Save" : "Update"}
                 </span>
               )}
             </button>
+
+            {!isPresetMode && (
+              <button
+                className="btn-editor-delete border border-btn-border px-3 py-1 text-xs rounded-sm flex items-center gap-1 bg-terminal-ansiRed text-terminal-foreground hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                onClick={onDelete}
+                disabled={
+                  isExternallyManaged || isBulkMode || isPromptActivelyRunning
+                }
+                aria-label={isFinalStepMode ? "Disable" : "Delete"}
+                title={
+                  isExternallyManaged
+                    ? (externalReadOnlyLabel ?? "Read-only — external run")
+                    : isBulkMode
+                      ? "Delete steps from the context menu"
+                      : isFinalStepMode
+                        ? "Disable final step"
+                        : isPromptActivelyRunning
+                          ? "Cannot delete a prompt that is currently running"
+                          : "Delete prompt from queue"
+                }
+              >
+                <Icon name="trash" />
+                {!isMediumWidth && (
+                  <span className="btn-text">
+                    {isFinalStepMode ? "Disable" : "Delete"}
+                  </span>
+                )}
+              </button>
+            )}
           </>
         ) : (
           // New prompt mode buttons

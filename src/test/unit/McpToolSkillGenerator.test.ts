@@ -38,7 +38,7 @@ suite("McpToolSkillGenerator", () => {
     );
     assert.ok(
       reference.includes(
-        "- `steps` (required, array of object or object or object)"
+        "- `steps` (required, array of object or object or object or object)"
       )
     );
     assert.ok(reference.includes("- `source` (optional, string)"));

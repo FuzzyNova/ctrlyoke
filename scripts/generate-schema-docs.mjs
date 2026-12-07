@@ -200,6 +200,12 @@ const WORKFLOW_PAGES = [
         properties: [{ pointer: "#/$defs/conditionPreset/properties" }],
       },
       {
+        id: "step-presets",
+        title: "Step presets",
+        refs: ["#/$defs/stepPreset"],
+        properties: [{ pointer: "#/$defs/stepPreset/properties" }],
+      },
+      {
         id: "condition-reference",
         title: "Condition reference",
         refs: ["#/$defs/conditionReference"],

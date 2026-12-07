@@ -46,6 +46,7 @@ import * as fsSync from "fs";
 import { isRecord } from "./utils/ctrlyokeToolViews/shared";
 import * as path from "path";
 import type {
+  ConditionPreset,
   PromptStep,
   SubWorkflowOutput,
   WorkflowStep,
@@ -58,6 +59,8 @@ import {
   assertNever,
   getFinalStepPassCount,
   getStepType,
+  emptyStepField,
+  isUnfinishedStep,
   isPromptStep,
   getScriptStepDisplayText,
   isScriptStep,
@@ -213,6 +216,7 @@ import {
 } from "./core/orchestration/GlobalWorkflowStatusService";
 import { deriveStepStatusesFromRuntime } from "./utils/StepStatusDerivation";
 import {
+  assertEditKeepsStepText,
   getReorderableStepIndices,
   RunContinuationService,
   type RunStepChange,
@@ -317,6 +321,11 @@ import {
   type McpReleasePathsArguments,
 } from "./utils/McpToolDefinitions";
 import { validateMcpToolCall } from "./utils/McpSchemaValidator";
+import {
+  materializeMcpStepPreset,
+  summarizeMcpStepPresets,
+} from "./utils/McpStepPresetResolver";
+import { mergeConditionsPatch } from "./utils/ConditionsPatch";
 import {
   formatUngatedAppendedStepsWarning,
   materializeMcpConditionPreset,
@@ -764,8 +773,49 @@ function laneEditChange(
  */
 function materializeAppendStep(
   workingFile: WorkingFile,
-  step: McpAppendFlatStepInput
+  step: McpAppendFlatStepInput,
+  onConditionsPatch?: (patch: Record<string, ConditionPreset>) => void
 ): WorkflowStep {
+  if ("preset" in step) {
+    const refuseUnfinishedPreset = (presetStep: WorkflowStep): void => {
+      if (!isUnfinishedStep(presetStep)) return;
+      const field = emptyStepField(presetStep);
+      throw new Error(
+        `append_step: step preset '${step.preset}' has an empty ${field}, so nothing was added.`
+      );
+    };
+    const { step: presetStep, conditionsPatch } = materializeMcpStepPreset(
+      workingFile,
+      step,
+      step.worktree
+        ? (promptStep) => {
+            refuseUnfinishedPreset(promptStep);
+            return wrapPromptStepAsLane(
+              promptStep,
+              materializeMcpWorktreePreset(workingFile, step.worktree!)
+            );
+          }
+        : undefined
+    );
+    refuseUnfinishedPreset(presetStep);
+    if (
+      isSubWorkflowStep(presetStep) &&
+      typeof presetStep.workflow !== "string"
+    ) {
+      const boundaryErrors = inlineWorkflowErrors(
+        presetStep,
+        "worktree",
+        isTemplateWorkflow(workingFile)
+      );
+      if (boundaryErrors.length > 0) {
+        throw new Error(`preset: ${boundaryErrors.join("; ")}`);
+      }
+    }
+    if (Object.keys(conditionsPatch).length > 0) {
+      onConditionsPatch?.(conditionsPatch);
+    }
+    return presetStep;
+  }
   if ("type" in step) {
     const { type, name, ...reference } = step;
     return {
@@ -2045,6 +2095,7 @@ export class CtrlYokeMCPServer {
           ConfigurationUtils.getDefaultMaxRetries()
         ),
         worktreePresets: summarizeMcpWorktreePresets(queueData),
+        stepPresets: summarizeMcpStepPresets(queueData),
         workingFile,
         runDirectory: WorkflowPaths.runDirectoryForWorkingFile(workingFile),
         definitionRevision: queueData.definitionRevision ?? 1,
@@ -2122,8 +2173,17 @@ export class CtrlYokeMCPServer {
       );
     }
     for (const step of promptSteps) {
-      if ("prompt" in step)
+      if ("prompt" in step) {
+        if (
+          typeof step.prompt !== "string" ||
+          step.prompt.trim().length === 0
+        ) {
+          throw new Error(
+            `${MCP_APPEND_STEP_TOOL_NAME}: a step must keep a non-empty prompt, so nothing was added.`
+          );
+        }
         assertNoAddedParentReads(MCP_APPEND_STEP_TOOL_NAME, step);
+      }
     }
     if (
       position !== QUEUE_POSITION.NEXT &&
@@ -2175,16 +2235,23 @@ export class CtrlYokeMCPServer {
       MCP_APPEND_STEP_TOOL_NAME,
       selected.address
     );
+    // Condition presets the queued steps carry, added to the target's
+    // `conditions` in the same write as the steps.
+    let conditionsPatch: Record<string, ConditionPreset> | undefined;
+    const collectConditionsPatch = (patch: Record<string, ConditionPreset>) => {
+      conditionsPatch =
+        mergeConditionsPatch(conditionsPatch, patch) ?? conditionsPatch;
+    };
     const materializedItems: ResolvedParallelItem[] = resolvedItems.map(
       (item) =>
         "parallel" in item
           ? {
               ...item,
               parallel: item.parallel.map((step) =>
-                materializeAppendStep(attachedRun, step)
+                materializeAppendStep(attachedRun, step, collectConditionsPatch)
               ),
             }
-          : materializeAppendStep(attachedRun, item)
+          : materializeAppendStep(attachedRun, item, collectConditionsPatch)
     );
     const branchOf = (step: WorkflowStep): string | undefined => {
       const lane = agentLaneParts(step);
@@ -2247,7 +2314,9 @@ export class CtrlYokeMCPServer {
           lineageRepository,
           position,
           getMaxParallelSteps(),
-          await this.mutationExecutionRoot(selected, args.run)
+          await this.mutationExecutionRoot(selected, args.run),
+          undefined,
+          conditionsPatch
         );
       updatedWorkingFile = joined.workingFile;
       response = {
@@ -2282,7 +2351,8 @@ export class CtrlYokeMCPServer {
         globalMaxSteps,
         lineageRepository,
         target.allowInterruptedRun,
-        position
+        position,
+        conditionsPatch
       );
 
       updatedWorkingFile = appended.workingFile;
@@ -2329,6 +2399,8 @@ export class CtrlYokeMCPServer {
       const index = response!.insertIndex + offset;
       const addedStep = updatedWorkingFile!.steps?.[index];
       const promptStep = addedStep ? laneOrPromptStep(addedStep) : undefined;
+      // A script or workflow preset has no prompt settings to report.
+      if (!promptStep && "preset" in requested) return [];
       if (!promptStep) {
         throw new Error(
           `Failed to resolve effective settings for appended step at index ${index}`
@@ -2338,12 +2410,16 @@ export class CtrlYokeMCPServer {
         {
           index,
           ...resolveEffectiveStepSettings(promptStep, updatedWorkingFile!),
-          ...(requested.endCondition
-            ? { endConditionPreset: requested.endCondition.use }
-            : {}),
-          ...(requested.preCondition
-            ? { preConditionPreset: requested.preCondition.use }
-            : {}),
+          ...("preset" in requested
+            ? { stepPreset: requested.preset }
+            : {
+                ...(requested.endCondition
+                  ? { endConditionPreset: requested.endCondition.use }
+                  : {}),
+                ...(requested.preCondition
+                  ? { preConditionPreset: requested.preCondition.use }
+                  : {}),
+              }),
           ...(requested.worktree
             ? { worktreePreset: requested.worktree.use }
             : {}),
@@ -2358,6 +2434,7 @@ export class CtrlYokeMCPServer {
       const added = updatedWorkingFile!.steps?.[response!.insertIndex + offset];
       return (
         added !== undefined &&
+        laneOrPromptStep(added) !== undefined &&
         laneOrPromptStep(added)?.endCondition === undefined
       );
     };
@@ -2439,6 +2516,10 @@ export class CtrlYokeMCPServer {
         "Script steps cannot be edited through MCP; edit_step only accepts prompt steps."
       );
     }
+    assertEditKeepsStepText(
+      { updates: updates as Partial<WorkflowStep>, clearProperties },
+      MCP_EDIT_STEP_TOOL_NAME
+    );
     if (!Number.isInteger(index)) {
       throw new Error(
         `${MCP_EDIT_STEP_TOOL_NAME}: index must be a non-negative integer`

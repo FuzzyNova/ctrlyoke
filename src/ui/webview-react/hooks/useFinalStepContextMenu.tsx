@@ -23,6 +23,7 @@ import {
   getPresentOutputTargetKeys,
 } from "@utils/stepContextMenuItems";
 import { useUiStore } from "@store/uiStore";
+import { useSaveStepPresetStore } from "@store/saveStepPresetStore";
 import { useWorkflowStore } from "@store/workflowStore";
 import { workflowViewAddressKey } from "@utils/viewAddress";
 import { getTargetKey } from "@utils/outputProjection";
@@ -197,6 +198,17 @@ export function useFinalStepContextMenu({
             : []),
           ...filterItems,
           ...(filterItems.length > 0 ? [{ type: "divider" as const }] : []),
+          ...(finalStep
+            ? [
+                {
+                  label: "Save as Preset…",
+                  icon: "codicon-save-as",
+                  disabled: false,
+                  onClick: () =>
+                    useSaveStepPresetStore.getState().open(finalStep),
+                },
+              ]
+            : []),
           {
             label: isDisabled ? "Enable final step" : "Disable final step",
             icon: isDisabled ? "codicon-check" : "codicon-circle-slash",

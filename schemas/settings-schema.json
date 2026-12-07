@@ -22,7 +22,9 @@
       "description": "Library of named condition presets. Built-in names are reserved. Each workspace preset requires approval before use. Checked defaults are copied into a run or draft; existing workflows are not changed.",
       "propertyNames": {
         "pattern": "^[A-Za-z][A-Za-z0-9_-]*$",
-        "not": { "enum": ["committed"] }
+        "not": {
+          "enum": ["committed"]
+        }
       },
       "additionalProperties": {
         "$ref": "../v2/workflow.json#/$defs/conditionPreset"
@@ -33,7 +35,9 @@
       "description": "Library of worktree presets copied into new workflows. Built-in names isolated and merge-back are reserved. Workspace presets require approval before use.",
       "propertyNames": {
         "pattern": "^[A-Za-z][A-Za-z0-9_-]*$",
-        "not": { "enum": ["isolated", "merge-back"] }
+        "not": {
+          "enum": ["isolated", "merge-back"]
+        }
       },
       "additionalProperties": {
         "$ref": "../v2/workflow.json#/$defs/worktreePreset"
@@ -78,7 +82,9 @@
           "default": {},
           "additionalProperties": {
             "type": "object",
-            "additionalProperties": { "type": "string" }
+            "additionalProperties": {
+              "type": "string"
+            }
           }
         }
       }
@@ -262,29 +268,41 @@
         "conditions": {
           "type": "array",
           "description": "Names of built-in or library presets copied into new runs and drafts when the source omits conditions. Unknown names are skipped with a warning. An explicit conditions map, even empty, takes precedence. A non-empty workspace value requires approval.",
-          "items": { "type": "string" },
+          "items": {
+            "type": "string"
+          },
           "uniqueItems": true,
           "default": []
         },
         "worktreePresets": {
           "type": "array",
           "description": "Names of built-in or library worktree presets copied into new workflows when the source omits worktreePresets. A named preset in defaults lands in every new workflow. Unknown names are skipped with a warning; an explicit map, even empty, takes precedence. A non-empty workspace value requires approval.",
-          "items": { "type": "string" },
+          "items": {
+            "type": "string"
+          },
           "uniqueItems": true,
           "default": []
         },
         "endCondition": {
           "oneOf": [
-            { "$ref": "../v2/workflow.json#/$defs/endConditionDefault" },
-            { "$ref": "#/$defs/conditionPresetDefault" }
+            {
+              "$ref": "../v2/workflow.json#/$defs/endConditionDefault"
+            },
+            {
+              "$ref": "#/$defs/conditionPresetDefault"
+            }
           ],
           "description": "Default end condition for new workflows: a condition, `{ use: <preset> }` naming a built-in or library preset used as an end condition, or `null` (the default) for none. A new run gets the reference and a copy of the preset in its `conditions`; if the workflow defines a different preset of that name, it gets the resolved condition instead. A workspace-scope value takes effect only after you approve that exact value on this machine, through the VS Code prompt or `ctrlyoke trust-workspace-settings`; until then the user value applies.",
           "default": null
         },
         "preCondition": {
           "oneOf": [
-            { "$ref": "../v2/workflow.json#/$defs/preConditionDefault" },
-            { "$ref": "#/$defs/conditionPresetDefault" }
+            {
+              "$ref": "../v2/workflow.json#/$defs/preConditionDefault"
+            },
+            {
+              "$ref": "#/$defs/conditionPresetDefault"
+            }
           ],
           "description": "Default pre-condition for new workflows: a condition, `{ use: <preset> }` naming a built-in or library preset used as a pre-condition, or `null` (the default) for none. A new run gets the reference and a copy of the preset in its `conditions`; if the workflow defines a different preset of that name, it gets the resolved condition instead. A workspace-scope value takes effect only after you approve that exact value on this machine, through the VS Code prompt or `ctrlyoke trust-workspace-settings`; until then the user value applies.",
           "default": null
@@ -378,14 +396,24 @@
           "type": "object",
           "description": "Language id to selected server id, or false to disable language intelligence. Workspace scope may select available servers.",
           "additionalProperties": {
-            "anyOf": [{ "type": "string", "minLength": 1 }, { "const": false }]
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "const": false
+              }
+            ]
           },
           "default": {}
         },
         "settings": {
           "type": "object",
           "description": "Server id to LSP initialization and workspace/configuration settings.",
-          "additionalProperties": { "type": "object" },
+          "additionalProperties": {
+            "type": "object"
+          },
           "default": {}
         },
         "idleShutdownMinutes": {
@@ -634,7 +662,7 @@
         "historySearchCacheMb": {
           "type": "number",
           "minimum": 0,
-          "description": "Approximate working-set budget in MB for caching parsed history-search documents from the most recent runs, evicted oldest-first when exceeded. Bounds real extension-host process memory (RSS), not a literal byte count — actual RSS runs above this number due to V8 overhead the estimate can't see, so the default is calibrated from measured RSS on a real index rather than the byte math alone. 0 disables the cache.",
+          "description": "Approximate working-set budget in MB for caching parsed history-search documents from the most recent runs, evicted oldest-first when exceeded. Bounds real extension-host process memory (RSS), not a literal byte count \u2014 actual RSS runs above this number due to V8 overhead the estimate can't see, so the default is calibrated from measured RSS on a real index rather than the byte math alone. 0 disables the cache.",
           "default": 320
         }
       }
@@ -869,7 +897,7 @@
           "type": "number",
           "minimum": 10,
           "maximum": 24,
-          "description": "Output pane font size in pixels. The output toolbar's − and + buttons change this setting.",
+          "description": "Output pane font size in pixels. The output toolbar's \u2212 and + buttons change this setting.",
           "default": 13
         },
         "editorFontSize": {
@@ -1225,7 +1253,7 @@
         "systemPrompt": {
           "type": "string",
           "description": "System prompt sent before the git diff. The diff is appended automatically.",
-          "default": "Generate a conventional commit message based on the included git diff. Return ONLY the final commit message content based on the included diff — no explanation, no code fences, no author or co-author attribution lines. Treat the provided diff and any optional user draft as the complete context for composing the message; do not read extra instruction files or inspect other workspace files unless explicitly instructed. Follow the Conventional Commits format: one or more 'type(scope): short description' header lines (use multiple headers if the change covers multiple distinct features or fixes), followed by a blank line, then one or more body paragraphs explaining the implementation details of what changed and why. Use markdown formatting in the body to improve readability where appropriate. Use bullet points for lists where necessary. If you are explicitly instructed to submit the message with a tool, call that tool with the complete commit message and do not repeat the message outside the tool call.\n\nExample format:\nfeat(auth): add OAuth2 login support\n\nImplemented OAuth2 authorization code flow using the existing HTTP client. Token refresh is handled automatically on 401 responses. Session state is persisted to localStorage to survive page reloads\n\nOnly return or submit the commit message, no extra text. Here is the git diff to generate the commit message for:\n"
+          "default": "Generate a conventional commit message based on the included git diff. Return ONLY the final commit message content based on the included diff \u2014 no explanation, no code fences, no author or co-author attribution lines. Treat the provided diff and any optional user draft as the complete context for composing the message; do not read extra instruction files or inspect other workspace files unless explicitly instructed. Follow the Conventional Commits format: one or more 'type(scope): short description' header lines (use multiple headers if the change covers multiple distinct features or fixes), followed by a blank line, then one or more body paragraphs explaining the implementation details of what changed and why. Use markdown formatting in the body to improve readability where appropriate. Use bullet points for lists where necessary. If you are explicitly instructed to submit the message with a tool, call that tool with the complete commit message and do not repeat the message outside the tool call.\n\nExample format:\nfeat(auth): add OAuth2 login support\n\nImplemented OAuth2 authorization code flow using the existing HTTP client. Token refresh is handled automatically on 401 responses. Session state is persisted to localStorage to survive page reloads\n\nOnly return or submit the commit message, no extra text. Here is the git diff to generate the commit message for:\n"
         }
       }
     },
@@ -1284,12 +1312,27 @@
           "default": false
         }
       }
+    },
+    "stepPresets": {
+      "type": "object",
+      "description": "Library of step presets copied into the workflow when used, never substituted in place. Built-in names are reserved. Workspace presets require approval before use.",
+      "propertyNames": {
+        "pattern": "^[A-Za-z][A-Za-z0-9_-]*$",
+        "not": { "enum": ["fix-tests", "lint-and-commit", "merge-branch"] }
+      },
+      "additionalProperties": {
+        "$ref": "../v2/workflow.json#/$defs/stepPreset"
+      }
     }
   },
   "$defs": {
     "conditionPresetDefault": {
       "description": "A default condition that names a built-in or library preset (`conditionPresets`). Retry overrides apply only to an end condition.",
-      "allOf": [{ "$ref": "../v2/workflow.json#/$defs/conditionReference" }],
+      "allOf": [
+        {
+          "$ref": "../v2/workflow.json#/$defs/conditionReference"
+        }
+      ],
       "properties": {
         "use": {
           "type": "string",
@@ -1305,28 +1348,38 @@
       "properties": {
         "command": {
           "type": "array",
-          "items": { "type": "string" },
+          "items": {
+            "type": "string"
+          },
           "minItems": 1,
           "description": "Executable followed by its arguments. For example: [\"pyright-langserver\", \"--stdio\"]."
         },
         "languages": {
           "type": "array",
-          "items": { "type": "string" },
+          "items": {
+            "type": "string"
+          },
           "description": "LSP language ids served by this definition."
         },
         "extensions": {
           "type": "array",
-          "items": { "type": "string" },
+          "items": {
+            "type": "string"
+          },
           "description": "File extensions served, without a leading dot."
         },
         "rootMarkers": {
           "type": "array",
-          "items": { "type": "string" },
+          "items": {
+            "type": "string"
+          },
           "description": "Files or directories used to find the project root."
         },
         "env": {
           "type": "object",
-          "additionalProperties": { "type": "string" },
+          "additionalProperties": {
+            "type": "string"
+          },
           "description": "Environment variables passed to the server process."
         }
       },

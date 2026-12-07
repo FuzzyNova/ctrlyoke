@@ -354,6 +354,25 @@ CliTerminalFormatter.renderExecutionPreview(${JSON.stringify(previewFixture())})
     assert.ok(output.includes("Script timeout: 3600 seconds"));
   });
 
+  test("lists unfinished steps ahead of the step list", () => {
+    const preview = {
+      ...previewFixture(),
+      unfinishedSteps: [
+        {
+          stepIndex: 1,
+          message:
+            "Step 2 is empty, so it can't run until it is written or disabled",
+        },
+      ],
+    };
+    const output = runFormatterScript(`
+CliTerminalFormatter.renderExecutionPreview(${JSON.stringify(preview)});
+`);
+    assert.ok(output.includes("Unfinished steps"));
+    assert.ok(output.includes("⚠ Step 2 is empty, so it can't run"));
+    assert.ok(output.indexOf("Unfinished steps") < output.indexOf("Steps\n"));
+  });
+
   test("renders a file workflow step as 'Runs <file>' and an inline one as its child run", () => {
     const fixture = previewFixture();
     const [prompt] = fixture.steps;

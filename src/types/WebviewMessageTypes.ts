@@ -104,9 +104,11 @@ import type { LanguageServerCatalogEntry } from "../server/lsp/LanguageServerCat
 import type { LanguageServerStatusChange } from "../server/lsp/ManagedLanguageServerBackend";
 export type { LanguageServerCatalogEntry } from "../server/lsp/LanguageServerCatalog";
 import type {
+  ConditionPreset,
   ConditionPresetReference,
   EndCondition,
   ErrorBehavior,
+  StepPreset,
   EXECUTION_PROPERTY_KEYS,
   WorkflowSummary,
   WorkspaceWorktreeOwnership,
@@ -195,6 +197,7 @@ import type {
   McpLocalSource,
   STEER_ORIGIN_KINDS,
   WorkflowActionFailureReason,
+  InsertStepSource,
 } from "./DashboardConstants";
 import type {
   HistoryClearPreview,
@@ -1369,6 +1372,12 @@ export interface RecentWorkflowEntry {
   lastModifiedAt?: number;
   startedAt?: number;
   isFavorite?: boolean;
+  /**
+   * Absolute path of the source file a favorite lineage was started from, set
+   * only for a favorite whose file still exists. Absent for a draft-only
+   * favorite (no source file, or the file is gone).
+   */
+  originalFile?: string;
   schedule?: WorkflowSchedule;
   scheduleNextRunAt?: number;
   scheduleLastMissedAt?: number;
@@ -2068,6 +2077,18 @@ export interface DashboardHostActionResultMessage {
 }
 
 /**
+ * The step preset library by scope, for the Add step menu's lookup order
+ * (workflow, workspace, user, built-in). Unlike `stepPresetsByScope` it rides
+ * the regular settings payloads, and the workspace map holds only what the
+ * user has trusted: an untrusted workspace's entries are withheld, as for
+ * every sensitive workspace setting.
+ */
+export interface StepPresetLibrary {
+  user: NonNullable<CtrlYokeGlobalSettings["stepPresets"]>;
+  workspace: NonNullable<CtrlYokeGlobalSettings["stepPresets"]>;
+}
+
+/**
  * Global settings updated message (extension -> webview)
  */
 export interface GlobalSettingsUpdatedMessage {
@@ -2106,6 +2127,8 @@ export interface GlobalSettingsUpdatedMessage {
     worktreePresets?: CtrlYokeGlobalSettings["worktreePresets"];
     defaultWorktreePresets?: string[];
     conditionPresets?: CtrlYokeGlobalSettings["conditionPresets"];
+    stepPresets?: CtrlYokeGlobalSettings["stepPresets"];
+    stepPresetLibrary?: StepPresetLibrary;
     defaultConditions?: string[];
     worktree?: CtrlYokeGlobalSettings["defaults"]["worktree"];
     worktrees?: CtrlYokeGlobalSettings["worktrees"];
@@ -2144,6 +2167,10 @@ export interface FullGlobalSettings {
     CtrlYokeGlobalSettings["worktreePresets"]
   >;
   defaultWorktreePresetsByScope?: Record<SettingWriteScope, string[]>;
+  stepPresetsByScope?: Record<
+    SettingWriteScope,
+    NonNullable<CtrlYokeGlobalSettings["stepPresets"]>
+  >;
   conditionPresetsByScope?: Record<
     SettingWriteScope,
     NonNullable<CtrlYokeGlobalSettings["conditionPresets"]>
@@ -3693,6 +3720,34 @@ export interface InsertWorkflowStepMessage {
   type: typeof MESSAGE_TYPES.INSERT_WORKFLOW_STEP;
   afterIndex: number;
   step: WorkflowStep;
+  /** What inserted the step; absent means a clipboard paste. */
+  source?: InsertStepSource;
+  /**
+   * Condition presets the step refers to (a step preset's carried
+   * conditions). Applied in the same mutation as the step: a missing name is
+   * added, an identical one skipped, a different one refuses the insert.
+   */
+  conditions?: Record<string, ConditionPreset>;
+  mutation?: WorkflowDefinitionMutation;
+}
+
+/**
+ * Set or delete one entry of the workflow's own `stepPresets` map
+ * (webview -> extension). The host validates the name and the preset, writes
+ * the map as one definition mutation, and re-sends the workflow properties.
+ */
+export interface SetWorkflowStepPresetMessage {
+  type: typeof MESSAGE_TYPES.SET_WORKFLOW_STEP_PRESET;
+  name: string;
+  /** The preset to store; `null` deletes the named entry. */
+  preset: StepPreset | null;
+  /**
+   * `true` requires the name to exist (a confirmed replace), `false` requires
+   * it to be absent; omitted, the write does not care.
+   */
+  expectExisting?: boolean;
+  /** Existing name to rename in the same definition write. */
+  renameFrom?: string;
   mutation?: WorkflowDefinitionMutation;
 }
 

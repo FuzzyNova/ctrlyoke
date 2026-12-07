@@ -8,6 +8,7 @@ import {
   type ConditionPresetReference,
   type EndCondition,
   type ErrorBehavior,
+  type StepPreset,
   type SubWorkflowStep,
   type UserHookConfig,
   type WorkflowViewAddress,
@@ -39,6 +40,7 @@ import {
   type PriorContextDetail,
   type SandboxMode,
   type SandboxRequest,
+  type StepPresetSaveTarget,
 } from "@root/types/DashboardConstants";
 import type {
   InlineCopyProvenanceChange,
@@ -256,7 +258,14 @@ export function selectionTargetKey(target: EditorSelectionTarget): string {
   if (target.kind === FINAL_STEP_PHASES.QUEUE) return `queue:${target.index}`;
   if (target.kind === FINAL_STEP_PHASES.FINAL_STEP)
     return FINAL_STEP_PHASES.FINAL_STEP;
+  if (target.kind === EDITOR_TARGET_KINDS.PRESET)
+    return presetTargetKey(target);
   return "";
+}
+
+/** The key naming a step preset the editor has open; also its `pendingEdits` key. */
+function presetTargetKey(target: PresetEditorTarget): string {
+  return `${EDITOR_TARGET_KINDS.PRESET}:${target.source}:${target.name}`;
 }
 
 /** Prefixes an `editorTargetKey` that names a queue step by its stable id. */
@@ -287,6 +296,8 @@ export function editorTargetKey(
       return EDITOR_TARGET_KINDS.NEW_PROMPT;
     case FINAL_STEP_PHASES.FINAL_STEP:
       return FINAL_STEP_PHASES.FINAL_STEP;
+    case EDITOR_TARGET_KINDS.PRESET:
+      return presetTargetKey(target);
     case FINAL_STEP_PHASES.QUEUE: {
       const stepId = steps[target.index]?._runtime?.stepId;
       return stepId
@@ -298,8 +309,19 @@ export function editorTargetKey(
   }
 }
 
+/**
+ * A step preset open in the editor: its step is the editor's content and Save
+ * writes it back to `source` (the workflow's own map, or a library scope).
+ */
+export interface PresetEditorTarget {
+  kind: typeof EDITOR_TARGET_KINDS.PRESET;
+  source: StepPresetSaveTarget;
+  name: string;
+}
+
 export type EditorSelectionTarget =
   | { kind: typeof EDITOR_TARGET_KINDS.NEW_PROMPT }
+  | PresetEditorTarget
   | { kind: typeof FINAL_STEP_PHASES.QUEUE; index: number }
   | { kind: typeof FINAL_STEP_PHASES.FINAL_STEP };
 
@@ -316,6 +338,8 @@ interface EditorState {
   bulkCascadeCompanions: Array<"model" | "additionalArgs">;
   selectedPromptIndex: number | null; // null = new prompt mode, number = editing existing
   originalPromptData: WorkflowStep | null; // For Cancel/revert functionality
+  /** The preset as it was when opened, while a `PRESET` target is open. */
+  originalPreset: StepPreset | null;
   savedNewPromptState: SavedNewStepState | null; // Saved state when switching to edit mode
   /**
    * Local-memory cache of unsaved edits for each prompt, keyed by selectionTargetKey().
@@ -443,6 +467,7 @@ export type InlineEditorDraft = NewStepDraftFields &
     | "selectionTarget"
     | "selectedPromptIndex"
     | "originalPromptData"
+    | "originalPreset"
     | "savedNewPromptState"
     | "pendingEdits"
     | "isDirty"
@@ -456,6 +481,7 @@ export function captureInlineEditorDraft(): InlineEditorDraft {
     selectionTarget: state.selectionTarget,
     selectedPromptIndex: state.selectedPromptIndex,
     originalPromptData: state.originalPromptData,
+    originalPreset: state.originalPreset,
     savedNewPromptState: state.savedNewPromptState,
     pendingEdits: state.pendingEdits,
     isDirty: state.isDirty,
@@ -630,6 +656,16 @@ interface EditorActions {
    * hold, stays in the editor instead (the moved step's prompt goes to Recent
    * Prompts), and its kind is returned.
    */
+  /**
+   * Open a step preset's step in the editor (a `PRESET` target). Unsaved edits
+   * of the target being left are cached, as `enterEditMode` does, and unsaved
+   * edits cached for this preset are restored over its stored step.
+   */
+  openPresetEditor: (
+    source: StepPresetSaveTarget,
+    name: string,
+    preset: StepPreset
+  ) => void;
   moveStepToNewStepDraft: (
     index: number,
     step: WorkflowStep,
@@ -962,6 +998,7 @@ const initialState: EditorState = {
   bulkCascadeCompanions: [],
   selectedPromptIndex: null,
   originalPromptData: null,
+  originalPreset: null,
   savedNewPromptState: null,
   pendingEdits: {},
   replyContext: null,
@@ -1045,6 +1082,7 @@ export const useEditorStore = create<
         selectionTarget: { kind: EDITOR_TARGET_KINDS.NEW_PROMPT },
         selectedPromptIndex: null,
         originalPromptData: null,
+        originalPreset: null,
         ...restoreNewStepDraft(savedNewPromptState),
         savedNewPromptState: null,
         isDirty: isNewStepDraftDirty(savedNewPromptState),
@@ -1064,6 +1102,7 @@ export const useEditorStore = create<
           selectionTarget: { kind: EDITOR_TARGET_KINDS.NEW_PROMPT },
           selectedPromptIndex: null,
           originalPromptData: null,
+          originalPreset: null,
           ...resetStepKindFields(STEP_TYPES.PROMPT),
           stepEnabled: true,
           promptText: "",
@@ -1081,6 +1120,7 @@ export const useEditorStore = create<
           selectionTarget: { kind: EDITOR_TARGET_KINDS.NEW_PROMPT },
           selectedPromptIndex: null,
           originalPromptData: null,
+          originalPreset: null,
           stepEnabled: true,
           ...resetStepKindFields(STEP_TYPES.PROMPT),
           savedNewPromptState: null,
@@ -1164,6 +1204,7 @@ export const useEditorStore = create<
       selectionTarget: newTarget,
       selectedPromptIndex: isFinalStepTarget ? null : index,
       originalPromptData: stepData,
+      originalPreset: null,
       savedNewPromptState,
       // A pending edit is a full draft capture, so it replaces every loaded
       // field; otherwise the step's own values load over the kind defaults.
@@ -1179,6 +1220,44 @@ export const useEditorStore = create<
     if (!isPromptEditorStepType(get().stepType)) {
       useUiStore.getState().closePromptPropertiesDrawer();
     }
+  },
+
+  openPresetEditor: (source, name, preset) => {
+    const state = get();
+    const newPendingEdits = { ...state.pendingEdits };
+    if (state.selectionTarget.kind !== EDITOR_TARGET_KINDS.NEW_PROMPT) {
+      newPendingEdits[selectionTargetKey(state.selectionTarget)] =
+        captureNewStepDraft(state);
+    }
+    const savedNewPromptState: SavedNewStepState | null =
+      state.selectionTarget.kind === EDITOR_TARGET_KINDS.NEW_PROMPT
+        ? captureNewStepDraft(state)
+        : state.savedNewPromptState;
+    const target: EditorSelectionTarget = {
+      kind: EDITOR_TARGET_KINDS.PRESET,
+      source,
+      name,
+    };
+    const pendingEdit = newPendingEdits[selectionTargetKey(target)];
+    set({
+      multiSelection: null,
+      bulkPatch: {},
+      bulkCascadeCompanions: [],
+      selectionTarget: target,
+      selectedPromptIndex: null,
+      originalPromptData: null,
+      originalPreset: preset,
+      savedNewPromptState,
+      ...(pendingEdit
+        ? restoreNewStepDraft(pendingEdit)
+        : loadStepFields(preset.step)),
+      replyContext: null,
+      isDirty: pendingEdit ? true : false,
+      validationErrors: {},
+      pendingEdits: newPendingEdits,
+    });
+    closeDrawerUnlessPromptContent(get());
+    expandPromptEditorIfCollapsed();
   },
 
   moveStepToNewStepDraft: (index, step, restorePendingEdit = true) => {
@@ -1215,6 +1294,7 @@ export const useEditorStore = create<
       selectionTarget: { kind: EDITOR_TARGET_KINDS.NEW_PROMPT },
       selectedPromptIndex: null,
       originalPromptData: null,
+      originalPreset: null,
       savedNewPromptState: null,
       isDirty: true,
       pendingEdits,
@@ -1256,6 +1336,7 @@ export const useEditorStore = create<
         selectionTarget: { kind: EDITOR_TARGET_KINDS.NEW_PROMPT },
         selectedPromptIndex: null,
         originalPromptData: null,
+        originalPreset: null,
         ...restoreNewStepDraft(savedNewPromptState),
         savedNewPromptState: null,
         isDirty: isNewStepDraftDirty(savedNewPromptState),
@@ -1274,6 +1355,7 @@ export const useEditorStore = create<
           selectionTarget: { kind: EDITOR_TARGET_KINDS.NEW_PROMPT },
           selectedPromptIndex: null,
           originalPromptData: null,
+          originalPreset: null,
           ...resetStepKindFields(STEP_TYPES.PROMPT),
           stepEnabled: true,
           promptText: "",
@@ -1289,6 +1371,7 @@ export const useEditorStore = create<
           selectionTarget: { kind: EDITOR_TARGET_KINDS.NEW_PROMPT },
           selectedPromptIndex: null,
           originalPromptData: null,
+          originalPreset: null,
           savedNewPromptState: null,
           validationErrors: {},
           pendingEdits: newPendingEdits,
@@ -1315,6 +1398,7 @@ export const useEditorStore = create<
         selectionTarget: { kind: EDITOR_TARGET_KINDS.NEW_PROMPT },
         selectedPromptIndex: null,
         originalPromptData: null,
+        originalPreset: null,
         ...restoreNewStepDraft(savedNewPromptState),
         savedNewPromptState: null,
         isDirty: isNewStepDraftDirty(savedNewPromptState),
@@ -1332,6 +1416,7 @@ export const useEditorStore = create<
           selectionTarget: { kind: EDITOR_TARGET_KINDS.NEW_PROMPT },
           selectedPromptIndex: null,
           originalPromptData: null,
+          originalPreset: null,
           ...resetStepKindFields(STEP_TYPES.PROMPT),
           stepEnabled: true,
           promptText: "",
@@ -1349,6 +1434,7 @@ export const useEditorStore = create<
           selectionTarget: { kind: EDITOR_TARGET_KINDS.NEW_PROMPT },
           selectedPromptIndex: null,
           originalPromptData: null,
+          originalPreset: null,
           ...resetStepKindFields(STEP_TYPES.PROMPT),
           stepEnabled: true,
           savedNewPromptState: null,
@@ -2137,6 +2223,7 @@ export const useEditorStore = create<
       bulkCascadeCompanions: [],
       selectedPromptIndex: null,
       originalPromptData: null,
+      originalPreset: null,
       savedNewPromptState: null,
       pendingEdits: {},
       replyContext: null,

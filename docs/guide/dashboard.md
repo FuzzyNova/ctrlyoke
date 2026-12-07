@@ -149,6 +149,103 @@ When the prompt editor holds a new step, its footer has two buttons:
 
 With no workflow loaded, both buttons create a new workflow.
 
+The row below the steps header shows progress and running, failed, or skipped counts when present. Selecting multiple steps replaces the counts with the selection count and **Clear**.
+
+When the list is empty, **Add a step** opens the same menu, while **Create from Template** starts from a template. You can also write a prompt in the editor and use **Queue (+)** or **Send**.
+
+### The Add step menu {#add-step-menu}
+
+**Add** in the steps panel header adds a step without writing it in the editor
+first, and without running anything. Its menu has three rows:
+
+- **New prompt step**
+- **New script step**
+- **New sub-workflow step**, which holds an inline workflow with no steps yet
+
+Each row inserts an empty step at the end of the queue and opens it in the
+editor, ready to write, with **Save** as its action. On a phone the steps panel
+closes so the editor is in view. The same rows are in the context menus:
+right-click (or long-press) blank space in the steps panel for **Add step**, or
+a step for **Insert step after**, which adds the new step after it. Inside an
+[inline workflow](/workflows/sub-workflow-steps#editing-an-inline-workflow) the
+step goes into the inline workflow. The menu is disabled for the same reasons
+as **Paste Step**: an externally managed workflow, a read-only workflow or one
+that is cancelling.
+
+Below the three rows, after a divider, the menu lists **step presets**: saved
+steps you can add in two taps. **Prompt presets**, **Script presets** and
+**Workflow presets** each open a list and appear only when they have something
+to offer. A row shows the preset's name and description, and a prompt preset
+also shows its harness and model when it sets them. Three presets are built in
+(`fix-tests`, `lint-and-commit` and `merge-branch`); others come from the
+`stepPresets` map in your user or workspace settings, or in the workflow
+itself. **Script presets** also lists, under **This workflow's condition
+presets**, the workflow's condition presets that can be used as a script step;
+choosing one adds a script step that refers to it. **Workflow presets** also
+lists your **Favorite workflows** (every favorite except the workflow you are
+editing). A favorite that was started from a file adds a sub-workflow step that
+points at that file, written the same way the step editor's file chooser writes
+it. A favorite with no file, or whose file no longer exists, is copied in as an
+inline workflow instead, after the same confirmation as **Copy from existing…**.
+
+**Manage presets…**, at the bottom of the menu, opens
+[Settings → Step Presets](/guide/settings), where you add, rename, delete and
+describe presets in your library, and **Edit step** opens a preset's step in the
+editor (**Save** writes it back to the preset, **Cancel** discards the edit).
+See [Step presets](/workflows/end-conditions#step-presets) for the preset
+format, lookup rules and MCP behavior.
+
+A preset is copied into the queue as an ordinary step, so editing the preset
+later doesn't change steps you already added. A preset that declares params
+(such as `branch` in `merge-branch`) first opens an **Add "name"** form; a
+param with no default must be filled in before **Add step** is enabled. The new
+step is selected but not focused, and nothing runs, even while the workflow is
+running.
+
+To save a step as a preset, choose **Save as Preset…** in a step's menu (or the
+final step's menu), or press the **Save as preset** button in the editor header.
+The button saves what the editor shows now, including edits you haven't saved
+yet, and is disabled while the editor is empty. **Save as Preset…** isn't offered
+for a multi-selection. The dialog asks for:
+
+- **Name**: a letter first, then letters, digits, `_` or `-`. You get a warning,
+  not an error, when another source already has a preset of that name (the
+  lookup order is the workflow, the workspace library, the user library, then
+  the built-ins; the first match wins). The built-in names are reserved in the
+  libraries but can be reused in a workflow's own presets.
+- **Description**, shown beside the preset in the menu.
+- **Save to**: **This workflow**, **User library** or **Workspace library**.
+  Saving over an existing name in the same place asks you to confirm first.
+- **Params**: every `{word}` in the step's text is listed. Check one to ask for
+  its value each time the preset is added, with an optional description and a
+  default (a param with no default is required). Unchecked ones stay as written.
+- **Available to agents (MCP)**, on by default. Turn it off to keep the preset
+  out of the agent-facing list.
+
+The preset keeps the step as written, minus its run state. Condition presets the
+step refers to are saved with it and added to the target workflow when the preset
+is used. A sub-workflow step that names its workflow by a relative path keeps the
+path, so a library preset resolves it against whichever workspace it is used in.
+See [Step presets](/workflows/end-conditions#step-presets) for the workflow map
+format and how preset edits affect steps already added.
+
+An empty step is an unfinished step. It loads and shows a warning, and the
+workflow can't be started while it is enabled and empty. Run, Re-run, Continue
+and Resume are refused with a message that names the steps ("Step 2 and Step 4
+are empty…"; the final step counts too), and a [Dry Run](/guide/dry-run) lists
+them as unfinished instead of previewing them. A step that is disabled,
+skipped or already finished doesn't count. If an empty step is added while the
+workflow is running and the run reaches it, the step fails with "Step N is
+empty" under its [`errorBehavior`](/workflows/error-handling) (by default the
+workflow stops) and is never sent to a harness or a shell. It stays in the queue
+until you write it, disable it or delete it. A disabled empty step raises no
+warning. **Save** lets you clear a step's prompt or script and come back to it,
+but an agent's `append_step` or `edit_step` call and `ctrlyoke step edit` still
+refuse an empty prompt. A workflow file you write by hand loads an enabled
+empty step with the same warning, and so does a sub-workflow with no steps yet.
+[`ctrlyoke validate`](/cli/ctrlyoke) fails on each of them, because it checks
+that a workflow can run.
+
 ### The Run menu
 
 The arrow beside **Run** opens more ways to send the prompt:
@@ -210,6 +307,7 @@ Right-click a step (or long-press it on a touch screen) for:
 | **Hide output**, **Show only this step's output**                                  | Filters the output pane.                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | **Dry Run Step**                                                                   | Previews just this step.                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | **Paste Step**                                                                     | Inserts a copied step after this one.                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| **Insert step after**                                                              | Opens the [Add step menu](#add-step-menu)'s rows, adding the new step after this one.                                                                                                                                                                                                                                                                                                                                                                  |
 | **Set Start Position**                                                             | Rewinds to a completed step, or skips ahead to a pending one. See [Continuing from an earlier step](#continuing).                                                                                                                                                                                                                                                                                                                                      |
 | **Move to Editor**                                                                 | Loads a pending step into the prompt editor as a new prompt, with its name and properties, and removes it from the queue. Unsent prompt text it replaces is kept in [Recent Prompts](/guide/prompt-editor#recent-prompts). The action is disabled while a non-empty script draft would be replaced; save or clear that draft first.                                                                                                                    |
 | **Send as Steer**                                                                  | Sends the pending step's current text as a [steer message](#the-run-menu) to another live session, including unsaved edits, then removes it from the queue. If delivery fails, it restores the step in the editor. A replaced prompt draft, or the steered prompt when a non-empty script draft is kept in the editor, is available in [Recent Prompts](/guide/prompt-editor#recent-prompts). With several live sessions, it opens a list to pick one. |

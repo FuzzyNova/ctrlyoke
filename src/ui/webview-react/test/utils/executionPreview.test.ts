@@ -156,3 +156,34 @@ describe("getExecutionPreviewEditorSnapshot sub-workflow steps", () => {
     expect(getExecutionPreviewEditorSnapshot()).toBeUndefined();
   });
 });
+
+describe("getExecutionPreviewEditorSnapshot prompt steps (Save as preset capture)", () => {
+  it("captures unsaved clears the way Update persists them", () => {
+    const saved = {
+      prompt: "Fix",
+      color: "red",
+      sandbox: true,
+      additionalArgs: "--x",
+      secrets: ["A"],
+      endCondition: { script: "npm test" },
+    } as never;
+    useWorkflowStore
+      .getState()
+      .loadWorkflow({ fileName: "workflow.ctrlyoke.yaml", steps: [saved] });
+    useEditorStore
+      .getState()
+      .selectPrompt({ kind: FINAL_STEP_PHASES.QUEUE, index: 0 }, saved);
+    const editor = useEditorStore.getState();
+    editor.setProperty("secrets", ["B"]);
+    editor.setProperty("color", undefined);
+    editor.setProperty("sandbox", undefined);
+    editor.setProperty("additionalArgs", "");
+    editor.setProperty("endCondition", { script: " " } as never);
+
+    const step = getExecutionPreviewEditorSnapshot()?.step;
+    expect(step).toMatchObject({ prompt: "Fix", secrets: ["B"] });
+    for (const key of ["color", "sandbox", "additionalArgs", "endCondition"]) {
+      expect(step).not.toHaveProperty(key);
+    }
+  });
+});

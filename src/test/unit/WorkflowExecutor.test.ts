@@ -6426,6 +6426,90 @@ suite("WorkflowExecutor finalStep phase 2", () => {
     }
   });
 
+  suite("an empty step reached mid-run", () => {
+    test("fails as an internal error under the default stop, never reaching a harness", async () => {
+      const queue = new PromptQueue();
+      const integration = new MockHarnessIntegration(undefined, false);
+      queue.loadPrompts({
+        steps: [{ prompt: "first" }, { prompt: "" }, { prompt: "after" }],
+      });
+
+      await makeExecutor(queue).execute(integration, makeContext(integration));
+
+      assert.deepStrictEqual(integration.sentPrompts, ["first"]);
+      const result = queue.getState().results[1];
+      assert.strictEqual(result.status, STEP_STATUS.FAILED);
+      assert.match(
+        result.error ?? "",
+        /Empty step: Step 2 is empty, so it can't run until it is written or disabled/
+      );
+    });
+
+    test("errorBehavior continue fails the step and moves on", async () => {
+      const queue = new PromptQueue();
+      const integration = new MockHarnessIntegration(undefined, false);
+      queue.loadPrompts({
+        steps: [
+          { prompt: "   ", errorBehavior: { onError: "continue" } },
+          { prompt: "after" },
+        ],
+      });
+
+      await makeExecutor(queue).execute(integration, makeContext(integration));
+
+      assert.deepStrictEqual(integration.sentPrompts, ["after"]);
+      assert.strictEqual(
+        queue.getState().results[0].status,
+        STEP_STATUS.FAILED
+      );
+      assert.strictEqual(queue.getState().status, EXECUTION_STATES.COMPLETED);
+    });
+
+    test("an empty script step never reaches the shell", async () => {
+      const queue = new PromptQueue();
+      const integration = new MockHarnessIntegration(undefined, false);
+      const evaluator = new RecordingShellEvaluator(new MockPlatform(), []);
+      queue.loadPrompts({
+        steps: [
+          {
+            type: "script",
+            script: "",
+            errorBehavior: { onError: "continue" },
+          },
+          { prompt: "after" },
+        ],
+      });
+
+      await makeExecutor(queue, evaluator).execute(
+        integration,
+        makeContext(integration)
+      );
+
+      assert.deepStrictEqual(evaluator.scripts, []);
+      assert.strictEqual(
+        queue.getState().results[0].status,
+        STEP_STATUS.FAILED
+      );
+      assert.deepStrictEqual(integration.sentPrompts, ["after"]);
+    });
+
+    test("a disabled empty step is skipped like any disabled step", async () => {
+      const queue = new PromptQueue();
+      const integration = new MockHarnessIntegration(undefined, false);
+      queue.loadPrompts({
+        steps: [{ prompt: "", enabled: false }, { prompt: "after" }],
+      });
+
+      await makeExecutor(queue).execute(integration, makeContext(integration));
+
+      assert.deepStrictEqual(integration.sentPrompts, ["after"]);
+      assert.strictEqual(
+        queue.getState().results[0].status,
+        STEP_STATUS.SKIPPED
+      );
+    });
+  });
+
   test("routes unknown prompt failures through continue and retry policies", async () => {
     for (const onError of ["continue", "retry"] as const) {
       const queue = new PromptQueue();

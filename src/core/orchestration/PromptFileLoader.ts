@@ -308,6 +308,10 @@ export class PromptFileLoader {
         workflowProperties: promptFile,
         outerTemplate: promptFile.outerTemplate,
         runFile,
+        // Unfinished steps and inline workflows load with a warning in any
+        // file; the startup pipeline refuses to run them, naming the steps.
+        workingFile: true,
+        allowEmptySteps: true,
       }
     );
     if (!validation.valid) {
@@ -527,6 +531,10 @@ export class PromptFileLoader {
             // so far, so a view or restore load accepts it with a diagnostic.
             // Loading it to run it, and authored loads, still refuse it.
             workingFile: !loadOptions.refuseEmptyInlineWorkflows,
+            // An empty step is refused when the run starts or resumes, by
+            // name and only while enabled and pending, so loading to run
+            // does not reject one that is skipped or already settled.
+            allowEmptySteps: true,
             // Run storage is where an inline body keeps its stable ids; the
             // flag above is off when loading to run, so it cannot carry this.
             runFile: true,

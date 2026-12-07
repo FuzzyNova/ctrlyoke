@@ -19,6 +19,7 @@ import {
   PERMISSION_MODES,
   SANDBOX_MODES,
   PANEL_CLIENT_ID,
+  SETTING_SCOPES,
   type SettingWriteScope,
   type StatusLineHarnessId,
   WORKFLOW_VIEW_ADDRESS_KIND,
@@ -995,11 +996,14 @@ suite("DashboardSettingsSync", () => {
         script: "npm test",
         onFail: "stopWorkflow" as const,
       };
+      const stepPreset = { step: { prompt: "test" } };
+      const originalSteps = ConfigurationUtils.getStepPresets;
       const originalLibrary = ConfigurationUtils.getConditionPresets;
       const originalNames = ConfigurationUtils.getDefaultConditions;
       const originalSet = configService.set;
       const writes: unknown[] = [];
       try {
+        ConfigurationUtils.getStepPresets = () => ({ custom: stepPreset });
         ConfigurationUtils.getConditionPresets = () => ({ test: preset });
         ConfigurationUtils.getDefaultConditions = () => ["test"];
         configService.set = (async (key, value, scope) => {
@@ -1013,6 +1017,9 @@ suite("DashboardSettingsSync", () => {
         const update = messages.find(
           (message) => message.type === MESSAGE_TYPES.GLOBAL_SETTINGS_UPDATED
         );
+        assert.deepStrictEqual(update.globalSettings.stepPresets, {
+          custom: stepPreset,
+        });
         assert.deepStrictEqual(update.globalSettings.conditionPresets, {
           test: preset,
         });
@@ -1027,6 +1034,12 @@ suite("DashboardSettingsSync", () => {
           () => {}
         );
         await sync.handleUpdateGlobalSetting(
+          CONFIG_KEYS.STEP_PRESETS,
+          { custom: stepPreset },
+          "workspace",
+          () => {}
+        );
+        await sync.handleUpdateGlobalSetting(
           CONFIG_KEYS.DEFAULTS_CONDITIONS,
           ["test"],
           "workspace",
@@ -1034,9 +1047,15 @@ suite("DashboardSettingsSync", () => {
         );
         assert.deepStrictEqual(writes, [
           { key: "conditionPresets", value: { test: preset }, scope: "user" },
+          {
+            key: "stepPresets",
+            value: { custom: stepPreset },
+            scope: "workspace",
+          },
           { key: "defaults.conditions", value: ["test"], scope: "workspace" },
         ]);
       } finally {
+        ConfigurationUtils.getStepPresets = originalSteps;
         ConfigurationUtils.getConditionPresets = originalLibrary;
         ConfigurationUtils.getDefaultConditions = originalNames;
         configService.set = originalSet;
@@ -1189,10 +1208,49 @@ suite("DashboardSettingsSync", () => {
     });
   });
 
+  suite("buildGlobalSettings step preset library", () => {
+    test("carries each scope's library, with the workspace map empty while untrusted", () => {
+      const original = configService.getScoped;
+      let workspaceTrusted = false;
+      configService.getScoped = ((key, scope) => {
+        if (key === "stepPresets") {
+          if (scope === SETTING_SCOPES.WORKSPACE) {
+            // `getScoped` is where an untrusted workspace's sensitive values
+            // are withheld, so the payload only ever sees this answer.
+            return workspaceTrusted
+              ? { w: { step: { prompt: "workspace" } } }
+              : undefined;
+          }
+          return { u: { step: { prompt: "user" } } };
+        }
+        return original.call(configService, key, scope);
+      }) as typeof configService.getScoped;
+      try {
+        const sync = new DashboardSettingsSync(
+          () => undefined,
+          () => undefined
+        );
+        assert.deepStrictEqual(sync.buildGlobalSettings().stepPresetLibrary, {
+          user: { u: { step: { prompt: "user" } } },
+          workspace: {},
+        });
+        workspaceTrusted = true;
+        assert.deepStrictEqual(sync.buildGlobalSettings().stepPresetLibrary, {
+          user: { u: { step: { prompt: "user" } } },
+          workspace: { w: { step: { prompt: "workspace" } } },
+        });
+      } finally {
+        configService.getScoped = original;
+      }
+    });
+  });
+
   suite("handleGlobalSettingsLoadRequest", () => {
     test("includes condition libraries and defaults by scope", async () => {
       const original = configService.getScoped;
       configService.getScoped = ((key, scope) => {
+        if (key === "stepPresets")
+          return { [scope]: { step: { prompt: scope } } };
         if (key === "conditionPresets")
           return {
             [scope]: { usedAs: "any", script: scope, onFail: "stopWorkflow" },
@@ -1220,6 +1278,10 @@ suite("DashboardSettingsSync", () => {
           Object.keys(loaded.settings.conditionPresetsByScope.workspace),
           ["workspace"]
         );
+        assert.deepStrictEqual(loaded.settings.stepPresetsByScope, {
+          user: { user: { step: { prompt: "user" } } },
+          workspace: { workspace: { step: { prompt: "workspace" } } },
+        });
         assert.deepStrictEqual(loaded.settings.defaultConditionsByScope, {
           user: ["user"],
           workspace: ["workspace"],
