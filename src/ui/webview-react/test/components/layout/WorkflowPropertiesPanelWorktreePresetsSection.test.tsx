@@ -129,7 +129,7 @@ describe("WorkflowPropertiesPanel worktree presets section", () => {
     ).toHaveProperty("spike");
   });
 
-  it("shows each projection's own map for a queue and hides the section for a single-step inline root", () => {
+  it("shows each projection's own map for a queue and for a single-step inline root", () => {
     openProjection();
     useSettingsStore
       .getState()
@@ -143,9 +143,7 @@ describe("WorkflowPropertiesPanel worktree presets section", () => {
 
     openProjection(true);
     render(<WorkflowPropertiesPanel />);
-    expect(
-      screen.queryByRole("button", { name: /^Worktree presets \(/ })
-    ).toBeNull();
+    expect(sectionToggle()).toHaveTextContent("Worktree presets (2)");
   });
 
   it("counts a root reference against its own map only at the top level", () => {

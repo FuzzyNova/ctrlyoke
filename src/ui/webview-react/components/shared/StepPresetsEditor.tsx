@@ -27,6 +27,7 @@ export interface StepPresetsEditorProps {
   readOnly?: boolean | readonly string[];
   /** Extra row content, such as the scope label of another scope's entry. */
   renderDetails?: (name: string, preset: StepPreset) => ReactNode;
+  /** Leading control of a row, such as the panel's include checkbox. */
   renderLeading?: (name: string, preset: StepPreset) => ReactNode;
   /**
    * Opens a preset's step in the step editor. Rows offer an **Edit step**

@@ -60,38 +60,18 @@ export function deleteWorkflowStepPreset(
 }
 
 /**
- * Turn an edit of the workflow's own step preset map into one write per
- * changed entry. A new name is saved expecting it to be absent, a changed one
- * expecting it to exist, and a missing one is deleted. A rename is one atomic
- * write. Never writes the whole map.
+ * Replace the displayed workflow's whole own step presets map in one write
+ * (one undo entry). An empty map removes the key. Writes nothing when
+ * `after` equals `before`.
  */
-export function applyWorkflowStepPresetChanges(
+export function replaceWorkflowStepPresets(
   before: Readonly<Record<string, StepPreset>>,
   after: Readonly<Record<string, StepPreset>>,
   options: Pick<WorkflowStepPresetWriteOptions, "mutation"> = {}
 ): void {
-  const has = (map: object, name: string) =>
-    Object.prototype.hasOwnProperty.call(map, name);
-  const removed = Object.keys(before).filter((name) => !has(after, name));
-  const added = Object.keys(after).filter((name) => !has(before, name));
-  const rename = removed.length === 1 && added.length === 1;
-  for (const [name, preset] of Object.entries(after)) {
-    if (!has(before, name)) {
-      saveWorkflowStepPreset(name, preset, {
-        ...options,
-        expectExisting: false,
-        ...(rename ? { renameFrom: removed[0] } : {}),
-      });
-    } else if (JSON.stringify(before[name]) !== JSON.stringify(preset)) {
-      saveWorkflowStepPreset(name, preset, {
-        ...options,
-        expectExisting: true,
-      });
-    }
-  }
-  for (const name of Object.keys(before)) {
-    if (!has(after, name) && !rename) {
-      deleteWorkflowStepPreset(name, { ...options, expectExisting: true });
-    }
-  }
+  if (JSON.stringify(before) === JSON.stringify(after)) return;
+  sendMessage(MESSAGE_TYPES.SET_WORKFLOW_STEP_PRESET, {
+    presets: { ...after },
+    ...(options.mutation ? { mutation: options.mutation } : {}),
+  });
 }

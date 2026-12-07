@@ -3734,24 +3734,36 @@ export interface InsertWorkflowStepMessage {
 }
 
 /**
- * Set or delete one entry of the workflow's own `stepPresets` map
- * (webview -> extension). The host validates the name and the preset, writes
+ * Set or delete one entry of the workflow's own `stepPresets` map, or replace
+ * the whole map (webview -> extension). The host validates the name and the preset, writes
  * the map as one definition mutation, and re-sends the workflow properties.
  */
-export interface SetWorkflowStepPresetMessage {
+export type SetWorkflowStepPresetMessage = {
   type: typeof MESSAGE_TYPES.SET_WORKFLOW_STEP_PRESET;
-  name: string;
-  /** The preset to store; `null` deletes the named entry. */
-  preset: StepPreset | null;
-  /**
-   * `true` requires the name to exist (a confirmed replace), `false` requires
-   * it to be absent; omitted, the write does not care.
-   */
-  expectExisting?: boolean;
-  /** Existing name to rename in the same definition write. */
-  renameFrom?: string;
   mutation?: WorkflowDefinitionMutation;
-}
+} & (
+  | {
+      name: string;
+      /** The preset to store; `null` deletes the named entry. */
+      preset: StepPreset | null;
+      /**
+       * `true` requires the name to exist (a confirmed replace), `false`
+       * requires it to be absent; omitted, the write does not care.
+       */
+      expectExisting?: boolean;
+      /** Existing name to rename in the same definition write. */
+      renameFrom?: string;
+      presets?: undefined;
+    }
+  | {
+      /**
+       * The workflow's whole `stepPresets` map, replacing the current one in
+       * one write and one undo entry. An empty object removes the map.
+       */
+      presets: Record<string, StepPreset>;
+      name?: undefined;
+    }
+);
 
 /**
  * Reorder prompts message (webview -> extension)

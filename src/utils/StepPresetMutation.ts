@@ -22,7 +22,7 @@ import { validateWorkflowSchemaValue } from "./WorkflowSchemaValidation";
 /** JSON pointer of the preset definition in the bundled workflow schema. */
 const STEP_PRESET_SCHEMA_POINTER = "/$defs/stepPreset";
 
-export interface StepPresetMutation {
+export interface SingleStepPresetMutation {
   name: string;
   /** The preset to store, or `null` to delete the named entry. */
   preset: StepPreset | null;
@@ -34,6 +34,25 @@ export interface StepPresetMutation {
   expectExisting?: boolean;
   /** Rename an existing entry in the same write. */
   renameFrom?: string;
+}
+
+/**
+ * Replace the workflow's whole `stepPresets` map in one write, so a bulk edit
+ * (Remove unused, include or uncheck a catalog row) is one undo entry. An
+ * empty map removes the key.
+ */
+export interface StepPresetsReplacement {
+  presets: Record<string, StepPreset>;
+}
+
+export type StepPresetMutation =
+  SingleStepPresetMutation | StepPresetsReplacement;
+
+/** A short description of the write, for the log. */
+export function describeStepPresetMutation(change: StepPresetMutation): string {
+  return "presets" in change
+    ? `${Object.keys(change.presets).length} preset(s)`
+    : change.name;
 }
 
 export interface StepPresetMutationResult {
@@ -52,6 +71,8 @@ export function applyStepPresetMutation(
   current: Readonly<Record<string, StepPreset>> | undefined,
   mutation: StepPresetMutation
 ): StepPresetMutationResult {
+  if ("presets" in mutation)
+    return applyStepPresetsReplacement(current, mutation);
   const { name, preset, expectExisting, renameFrom } = mutation;
   if (typeof name !== "string" || !CONDITION_PRESET_NAME_PATTERN.test(name)) {
     throw new Error(
@@ -113,5 +134,39 @@ export function applyStepPresetMutation(
     next: Object.keys(next).length > 0 ? next : undefined,
     changed: true,
     label,
+  };
+}
+
+function applyStepPresetsReplacement(
+  current: Readonly<Record<string, StepPreset>> | undefined,
+  { presets }: StepPresetsReplacement
+): StepPresetMutationResult {
+  if (!isRecord(presets)) {
+    throw new Error("Step presets must be an object keyed by preset name.");
+  }
+  for (const [name, preset] of Object.entries(presets)) {
+    if (!CONDITION_PRESET_NAME_PATTERN.test(name)) {
+      throw new Error(
+        `Invalid step preset name '${name}': use a letter first, then letters, digits, '_' or '-'.`
+      );
+    }
+    if (
+      !isRecord(preset) ||
+      !validateWorkflowSchemaValue(STEP_PRESET_SCHEMA_POINTER, preset)
+    ) {
+      throw new Error(`Step preset '${name}' is not a valid step preset.`);
+    }
+  }
+  const next = structuredClone(presets);
+  const nextOrUndefined = Object.keys(next).length > 0 ? next : undefined;
+  const changed = !jsonDeepEqual(current ?? {}, next);
+  return {
+    next: changed
+      ? nextOrUndefined
+      : current && Object.keys(current).length > 0
+        ? { ...current }
+        : undefined,
+    changed,
+    label: STEP_PRESET_MUTATION_LABELS.REPLACE,
   };
 }

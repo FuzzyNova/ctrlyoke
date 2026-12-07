@@ -1,0 +1,227 @@
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { WorkflowPropertiesPanel } from "@components/layout/WorkflowPropertiesPanel";
+import { useEditorStore } from "@store/editorStore";
+import { useSettingsStore } from "@store/settingsStore";
+import { useUiStore } from "@store/uiStore";
+import { useWorkflowStore } from "@store/workflowStore";
+import { useSecretRegistryStore } from "@store/secretRegistryStore";
+import { DRAWER_PAGES } from "@/types/drawerPages";
+import {
+  CONDITION_PRESET_USED_AS,
+  MESSAGE_TYPES,
+} from "@root/types/DashboardConstants";
+import type {
+  ConditionPreset,
+  StepPreset,
+  WorktreePreset,
+} from "@root/types/CtrlYokeTypes";
+import type { InlineProjectionViewFrame } from "@root/types/WebviewMessageTypes";
+
+vi.mock("@components/shared/ScriptConditionEditor", () => ({
+  ScriptConditionEditor: () => <div data-testid="script-editor" />,
+}));
+
+const postMessage = vi.fn();
+
+const hiddenCondition: ConditionPreset = {
+  usedAs: CONDITION_PRESET_USED_AS.ANY,
+  script: "npm test",
+  mcp: false,
+};
+
+function updates(): Array<Record<string, unknown>> {
+  return postMessage.mock.calls
+    .map(([message]) => message as Record<string, unknown>)
+    .filter(
+      (message) => message.type === MESSAGE_TYPES.UPDATE_WORKFLOW_PROPERTIES
+    )
+    .map((message) => message.properties as Record<string, unknown>);
+}
+
+function setGlobal(patch: Record<string, unknown>): void {
+  useSettingsStore.setState({
+    globalSettings: { ...useSettingsStore.getState().globalSettings, ...patch },
+  });
+}
+
+const toggle = (name: RegExp) => screen.getByRole("button", { name });
+
+describe("WorkflowPropertiesPanel library copies, MCP summary and inline roots", () => {
+  beforeAll(() => {
+    if (!Range.prototype.getClientRects) {
+      Object.defineProperty(Range.prototype, "getClientRects", {
+        configurable: true,
+        value: () => [],
+      });
+    }
+  });
+
+  beforeEach(() => {
+    useWorkflowStore.getState().resetWorkflow();
+    useWorkflowStore.temporal.getState().clear();
+    useEditorStore.getState().resetEditor();
+    useSettingsStore.getState().resetSettings();
+    useSettingsStore.setState({ fullGlobalSettings: undefined });
+    useUiStore.getState().resetUi();
+    useUiStore.setState({
+      settingsCollapsed: false,
+      workflowPropertiesActivePage: DRAWER_PAGES.DEFINITIONS,
+    });
+    useSecretRegistryStore.getState().resetSecretRegistry();
+    postMessage.mockClear();
+    (
+      window.vscodeApi as unknown as { postMessage: typeof postMessage }
+    ).postMessage = postMessage;
+  });
+
+  afterEach(cleanup);
+
+  describe("checking a library row keeps mcp: false", () => {
+    it("for a condition preset", () => {
+      setGlobal({ conditionPresets: { quiet: hiddenCondition } });
+      render(<WorkflowPropertiesPanel />);
+      fireEvent.click(toggle(/^Condition presets \(/));
+      fireEvent.click(screen.getByLabelText("Include quiet in this workflow"));
+      expect(updates()).toEqual([{ conditions: { quiet: hiddenCondition } }]);
+    });
+
+    it("for a worktree preset", () => {
+      const quiet: WorktreePreset = { mode: "managed", mcp: false };
+      setGlobal({ worktreePresets: { quiet } });
+      render(<WorkflowPropertiesPanel />);
+      fireEvent.click(toggle(/^Worktree presets \(/));
+      fireEvent.click(screen.getByLabelText("Include quiet in this workflow"));
+      expect(updates()).toEqual([{ worktreePresets: { quiet } }]);
+    });
+
+    it("for a step preset", () => {
+      const quiet: StepPreset = { mcp: false, step: { prompt: "Shh." } };
+      setGlobal({ stepPresets: { quiet } });
+      render(<WorkflowPropertiesPanel />);
+      fireEvent.click(toggle(/^Step presets \(/));
+      fireEvent.click(screen.getByLabelText("Include quiet in this workflow"));
+      const sent = postMessage.mock.calls
+        .map(([message]) => message as Record<string, unknown>)
+        .filter(
+          (message) => message.type === MESSAGE_TYPES.SET_WORKFLOW_STEP_PRESET
+        );
+      expect(sent).toEqual([expect.objectContaining({ presets: { quiet } })]);
+    });
+  });
+
+  describe("condition use counts keep a hidden preset from being warned", () => {
+    const warned = () => screen.queryByTestId("condition-presets-gate-warning");
+
+    const renderWith = (properties: Record<string, unknown>) => {
+      useSettingsStore.getState().setWorkflowProperties({
+        conditions: { gate: hiddenCondition },
+        ...properties,
+      });
+      render(<WorkflowPropertiesPanel />);
+      fireEvent.click(toggle(/^Condition presets \(/));
+    };
+
+    it("warns when nothing refers to it", () => {
+      renderWith({});
+      expect(warned()).not.toBeNull();
+    });
+
+    it("counts a workflow-level endCondition", () => {
+      renderWith({ endCondition: { use: "gate" } });
+      expect(warned()).toBeNull();
+    });
+
+    it("counts a workflow-level preCondition", () => {
+      renderWith({ preCondition: { use: "gate" } });
+      expect(warned()).toBeNull();
+    });
+
+    it("counts a finalStep reference", () => {
+      useWorkflowStore.setState({
+        finalStep: { prompt: "Wrap up", endCondition: { use: "gate" } },
+      });
+      renderWith({});
+      expect(warned()).toBeNull();
+    });
+  });
+
+  describe("MCP page summary", () => {
+    const withPresets = (mcpServers: unknown[]) => {
+      useUiStore.setState({
+        workflowPropertiesActivePage: DRAWER_PAGES.MCP,
+      });
+      useSettingsStore.getState().setWorkflowProperties({
+        mcpServers: mcpServers as never,
+        stepPresets: {
+          a: { step: { prompt: "A" } },
+          b: { mcp: false, step: { prompt: "B" } },
+        },
+        conditions: {
+          c: hiddenCondition,
+          d: { ...hiddenCondition, mcp: true },
+        },
+        worktreePresets: { w: { mode: "managed" } },
+      });
+    };
+
+    it("counts the workflow's own presets minus mcp: false", () => {
+      withPresets(["ctrlyoke"]);
+      render(<WorkflowPropertiesPanel />);
+      const summary = screen.getByTestId("mcp-preset-summary");
+      expect(summary).toHaveTextContent(
+        "Agents can use 1 step, 1 condition and 1 worktree preset."
+      );
+      expect(summary).not.toHaveTextContent("No agent can reach");
+    });
+
+    it("says no agent can reach them without the ctrlyoke server", () => {
+      withPresets([]);
+      render(<WorkflowPropertiesPanel />);
+      expect(screen.getByTestId("mcp-preset-summary")).toHaveTextContent(
+        "No agent can reach them"
+      );
+    });
+
+    it("recognises the object form of the ctrlyoke entry", () => {
+      withPresets([{ id: "ctrlyoke", deniedTools: [] }]);
+      render(<WorkflowPropertiesPanel />);
+      expect(screen.getByTestId("mcp-preset-summary")).not.toHaveTextContent(
+        "No agent can reach"
+      );
+    });
+
+    it("links to the Definitions page", () => {
+      withPresets(["ctrlyoke"]);
+      render(<WorkflowPropertiesPanel />);
+      fireEvent.click(screen.getByRole("button", { name: "Manage presets" }));
+      expect(useUiStore.getState().workflowPropertiesActivePage).toBe(
+        DRAWER_PAGES.DEFINITIONS
+      );
+    });
+  });
+
+  it("a single-step inline root shows all three preset sections", () => {
+    const frame: InlineProjectionViewFrame = {
+      depth: 1,
+      address: null,
+      committed: true,
+      label: "Step 2",
+      summary: "Step 2",
+      singleStep: true,
+    };
+    useUiStore.setState({ inlineFrames: [frame] });
+    render(<WorkflowPropertiesPanel />);
+    expect(toggle(/^Condition presets \(/)).toBeTruthy();
+    expect(toggle(/^Worktree presets \(/)).toBeTruthy();
+    expect(toggle(/^Step presets \(/)).toBeTruthy();
+  });
+});
