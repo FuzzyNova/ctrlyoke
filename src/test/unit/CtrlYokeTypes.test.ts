@@ -13,6 +13,8 @@ import {
   isScriptStep,
   isPromptStep,
   isUnfinishedStep,
+  findUnfinishedPendingSteps,
+  unfinishedStepsRefusal,
   workflowDisplayStep,
   workflowStepProgressAccessibleLabel,
   workflowStepProgressLabel,
@@ -309,5 +311,47 @@ suite("isEmptyStep and isUnfinishedStep", () => {
     assert.strictEqual(isUnfinishedStep({ prompt: "", enabled: true }), true);
     assert.strictEqual(isUnfinishedStep({ prompt: "", enabled: false }), false);
     assert.strictEqual(isUnfinishedStep({ prompt: "go" }), false);
+  });
+});
+
+suite("findUnfinishedPendingSteps and unfinishedStepsRefusal", () => {
+  test("names enabled, pending empty steps by 1-based flat position", () => {
+    assert.deepStrictEqual(
+      findUnfinishedPendingSteps(
+        [{ prompt: "a" }, { prompt: "" }, { type: "script", script: "" }],
+        { prompt: " " }
+      ),
+      ["Step 2", "Step 3", "Final step"]
+    );
+  });
+
+  test("does not count disabled, finished or skipped empty steps", () => {
+    assert.deepStrictEqual(
+      findUnfinishedPendingSteps([
+        { prompt: "", enabled: false },
+        { prompt: "", _runtime: { completedAt: 1 } },
+        { prompt: "x" },
+      ]),
+      []
+    );
+  });
+
+  test("an empty script reference is not an unfinished step", () => {
+    assert.deepStrictEqual(
+      findUnfinishedPendingSteps([{ type: "script", use: "" }]),
+      []
+    );
+  });
+
+  test("words the refusal for one step and for several", () => {
+    assert.strictEqual(
+      unfinishedStepsRefusal([{ prompt: "" }]),
+      "Step 1 is empty, so this workflow can't run until it is written, disabled or deleted"
+    );
+    assert.strictEqual(
+      unfinishedStepsRefusal([{ prompt: "" }, { prompt: "" }]),
+      "Step 1 and Step 2 are empty, so this workflow can't run until they are written, disabled or deleted"
+    );
+    assert.strictEqual(unfinishedStepsRefusal([{ prompt: "ok" }]), undefined);
   });
 });

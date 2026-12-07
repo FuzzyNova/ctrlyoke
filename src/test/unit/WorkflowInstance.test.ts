@@ -2050,6 +2050,87 @@ suite("WorkflowInstance runtime transitions", () => {
     }
   });
 
+  test("resuming a paused run with an enabled empty pending step is refused and stays paused", async () => {
+    const platform = new MockPlatform();
+    const tempDir = await fs.mkdtemp(
+      path.join(os.tmpdir(), "ctrlyoke-resume-empty-step-")
+    );
+    const feedback: UserFeedback[] = [];
+    let instance: WorkflowInstance | undefined;
+
+    try {
+      instance = new WorkflowInstance(
+        platform,
+        undefined,
+        new MockIntegrationFactory(platform),
+        () => new MockHarnessIntegration(undefined, false),
+        () => {},
+        () => {},
+        tempDir
+      );
+      (instance as any).userFeedbackSink = {
+        notify: (message: UserFeedback) => feedback.push(message),
+      } satisfies UserFeedbackSink;
+      const workflowKey = await WorkflowPaths.allocateWorkflowKey(
+        tempDir,
+        "resume-empty"
+      );
+      const runRef = WorkflowPaths.formatRunRef(Date.now());
+      const runDir = WorkflowPaths.runDir(tempDir, workflowKey, runRef);
+      await instance.outputHistoryManager.initializeRunAt(
+        workflowKey,
+        runRef,
+        runDir,
+        1,
+        Date.now()
+      );
+      const runFilePath = path.join(runDir, "workflow.ctrlyoke.json");
+      await fs.writeFile(
+        runFilePath,
+        JSON.stringify({
+          workflowName: "resume-empty",
+          startedAt: Date.now(),
+          lastModifiedAt: Date.now(),
+          definitionRevision: 1,
+          steps: [
+            { prompt: "done", _runtime: { completedAt: 1 } },
+            { prompt: "" },
+            { prompt: "", enabled: false },
+          ],
+          _runtime: {
+            currentIndex: 1,
+            executionState: EXECUTION_STATES.PAUSED,
+          },
+        }),
+        "utf8"
+      );
+      let started = false;
+      (instance as any).startWorkflowExecution = async () => {
+        started = true;
+      };
+
+      await instance.loadWorkingFile(runFilePath);
+      await instance.resume();
+
+      assert.strictEqual(started, false);
+      assert.strictEqual(
+        instance.getQueueState().status,
+        EXECUTION_STATES.PAUSED
+      );
+      assert.ok(
+        feedback.some((entry) =>
+          /Step 2 is empty, so this workflow can't run until it is written, disabled or deleted/.test(
+            entry.message
+          )
+        ),
+        JSON.stringify(feedback)
+      );
+    } finally {
+      await instance?.outputHistoryManager.flushPendingIndexRefresh();
+      await fs.rm(tempDir, { recursive: true, force: true });
+    }
+  });
+
   test("shutdown leaves a paused run paused on disk", async () => {
     // Closing VS Code used to stop() every paused run without a worktree, so a
     // deliberate pause came back as STOPPED after the restart.

@@ -173,7 +173,14 @@ as **Paste Step**: an externally managed workflow, a read-only workflow or one
 that is cancelling.
 
 An empty step is an unfinished step. It loads and shows a warning, and the
-workflow can't be started while it is enabled and empty. It stays in the queue
+workflow can't be started while it is enabled and empty. Run, Re-run, Continue
+and Resume are refused with a message that names the steps ("Step 2 and Step 4
+are empty…"; the final step counts too), and a [Dry Run](/guide/dry-run) lists
+them as unfinished instead of previewing them. A step that is disabled,
+skipped or already finished doesn't count. If an empty step is added while the
+workflow is running and the run reaches it, the step fails with "Step N is
+empty" under its [`errorBehavior`](/workflows/error-handling) (by default the
+workflow stops) and is never sent to a harness or a shell. It stays in the queue
 until you write it, disable it or delete it. A disabled empty step raises no
 warning. **Save** lets you clear a step's prompt or script and come back to it,
 but an agent's `append_step` or `edit_step` call and `ctrlyoke step edit` still

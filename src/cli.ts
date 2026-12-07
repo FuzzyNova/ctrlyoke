@@ -2159,10 +2159,14 @@ async function dryRunCommand(
       CliTerminalFormatter.renderExecutionPreview(output);
     }
 
-    const hasErrors = output.diagnostics.some(
-      (diagnostic) =>
-        diagnostic.severity === COMPATIBILITY_DIAGNOSTIC_SEVERITIES.ERROR
-    );
+    // A run would refuse to start while an enabled step is empty, so the dry
+    // run fails the same way it does for an error diagnostic.
+    const hasErrors =
+      (output.unfinishedSteps?.length ?? 0) > 0 ||
+      output.diagnostics.some(
+        (diagnostic) =>
+          diagnostic.severity === COMPATIBILITY_DIAGNOSTIC_SEVERITIES.ERROR
+      );
     process.exit(hasErrors ? 1 : 0);
   } catch (error) {
     reportCliError(error, { json: options.json === true, command: "dry run" });

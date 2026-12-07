@@ -33,6 +33,9 @@ import {
   type ParallelGroupOutcome,
   type PreConditionAction,
   type PromptFile,
+  describeEmptyStep,
+  emptyStepLabel,
+  isUnfinishedStep,
   type ScriptProperties,
   type StepExecutionOutcome,
   type WorkflowAttemptTarget,
@@ -158,6 +161,7 @@ import { HARNESS_TOKEN_SEMANTICS } from "../utils/TokenSemantics";
 import { summarizeCompactionEvents } from "../utils/TokenUsage";
 import { VAR_SUBSTITUTION_PHASES } from "../utils/VarSubstitutionPolicy";
 import {
+  EmptyStepError,
   VarSubstitutionValidationError,
   ScriptStepReferenceError,
   VarSubstitutor,
@@ -635,6 +639,7 @@ function getErrorBehaviorDecision(
 /** Phase label for a dispatch-phase variable substitution failure. */
 const VAR_SUBSTITUTION_PHASE_LABEL = "Variable substitution";
 const SCRIPT_STEP_PRESET_PHASE_LABEL = "Script step preset";
+const EMPTY_STEP_PHASE_LABEL = "Empty step";
 
 /**
  * A dispatch substitution failure as an errored evaluation, so it takes the
@@ -2909,6 +2914,7 @@ export class WorkflowExecutor {
         if (preflightMember?.varSubstitutionError) {
           throw preflightMember.varSubstitutionError;
         }
+        this.assertStepHasText(authoredStep, viewIndex);
         prompt = VarSubstitutor.substituteStepView(
           authoredStep as PromptStep,
           variables,
@@ -3585,6 +3591,7 @@ export class WorkflowExecutor {
       // A `use` reference resolves against this workflow's own `conditions`
       // before anything reads a script from it; an unresolved one is an
       // internal error, never a skipped gate.
+      this.assertStepHasText(authoredStepOrReference, stepIndex);
       const resolvedStep = this.resolveScriptStepForDispatch(
         authoredStepOrReference,
         scriptWorkflow
@@ -5317,9 +5324,23 @@ export class WorkflowExecutor {
     return result.value;
   }
 
+  /**
+   * An enabled step with no prompt or script text is unfinished and must not
+   * run: it would send a blank prompt to a harness or an empty command to a
+   * shell. Raised ahead of any dispatch work, so it routes as an internal
+   * error under the step's `errorBehavior`.
+   * @param viewIndex The queue step index (-1 for the final step)
+   * @throws EmptyStepError when the step is enabled and empty
+   */
+  private assertStepHasText(step: WorkflowStep, viewIndex: number): void {
+    if (!isUnfinishedStep(step)) return;
+    throw new EmptyStepError(describeEmptyStep(emptyStepLabel(viewIndex)));
+  }
+
   private substitutionFailurePhaseLabel(
     error: VarSubstitutionValidationError
   ): string {
+    if (error instanceof EmptyStepError) return EMPTY_STEP_PHASE_LABEL;
     return error instanceof ScriptStepReferenceError
       ? SCRIPT_STEP_PRESET_PHASE_LABEL
       : VAR_SUBSTITUTION_PHASE_LABEL;

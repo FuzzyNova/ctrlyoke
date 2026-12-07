@@ -43,6 +43,9 @@ The Overview has these sections:
   directory. It says so if the run won't use a worktree, and why.
 - **Workflow diagnostics**: problems found in the workflow, such as a property
   a harness doesn't support.
+- **Unfinished steps**: an enabled step with no prompt or script text. It has
+  no preview, because a run can't start while it is pending. See
+  [The Add step menu](/guide/dashboard#add-step-menu).
 - **Workflow timeline**: for each step, in order, what it will do. Parallel
   groups are boxed, with their `failFast` setting and how many members will run
   at once.
@@ -140,7 +143,8 @@ unavailable on the Overview.
 
 `ctrlyoke run <file> --dry-run` prints the same preview, with secrets redacted,
 without starting a harness. With `--json` it prints the preview as JSON and
-exits `1` if the preview has an error diagnostic. See
+exits `1` if the preview has an error diagnostic or an `unfinishedSteps` entry
+(an enabled empty step). See
 [`ctrlyoke run`](/cli/ctrlyoke).
 
 ## Related

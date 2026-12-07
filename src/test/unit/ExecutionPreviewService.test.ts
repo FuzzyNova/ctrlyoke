@@ -322,6 +322,53 @@ suite("ExecutionPreviewService", () => {
     assert.strictEqual(inline.workflow.name, "Unnamed workflow");
   });
 
+  suite("unfinished steps", () => {
+    test("reports each enabled empty step instead of throwing or previewing it", async () => {
+      const preview = await createService().build({
+        workflow: {
+          steps: [
+            { prompt: "write the code" },
+            { prompt: "" },
+            { type: "script", script: "   " },
+            { prompt: "", enabled: false },
+          ],
+          finalStep: { prompt: "" },
+        },
+      });
+
+      assert.deepStrictEqual(preview.unfinishedSteps, [
+        {
+          stepIndex: 1,
+          message:
+            "Step 2 is empty, so it can't run until it is written or disabled",
+        },
+        {
+          stepIndex: 2,
+          message:
+            "Step 3 is empty, so it can't run until it is written or disabled",
+        },
+        {
+          message:
+            "Final step is empty, so it can't run until it is written or disabled",
+        },
+      ]);
+      assert.deepStrictEqual(
+        preview.steps.map((step) => step.stepIndex),
+        [0],
+        "only the finished step is previewed"
+      );
+      assert.strictEqual(preview.substitutionBlockers, undefined);
+    });
+
+    test("leaves the field off when every enabled step has text", async () => {
+      const preview = await createService().build({
+        workflow: { steps: [{ prompt: "go" }, { prompt: "", enabled: false }] },
+      });
+
+      assert.strictEqual(preview.unfinishedSteps, undefined);
+    });
+  });
+
   test("reports inherited session collisions and group metadata on every offending step", async () => {
     const preview = await createService().build({
       workflow: {

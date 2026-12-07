@@ -83,6 +83,7 @@ import {
   type RunnerHostIdentity,
   type ParallelGroupDefinition,
   type SubWorkflowRuntimeMetadata,
+  unfinishedStepsRefusal,
 } from "../types/CtrlYokeTypes";
 import type {
   ChildRunAddress,
@@ -4000,6 +4001,21 @@ export class WorkflowInstance
         this.userFeedbackSink,
         USER_FEEDBACK_SEVERITY.INFO,
         PAUSED_STOP_IGNORES_CONTINUE_MESSAGE
+      );
+      return;
+    }
+
+    // A step added (or emptied) while paused can never run; stay paused and
+    // say which steps need writing rather than resuming into a failure.
+    const unfinishedRefusal = unfinishedStepsRefusal(
+      this.promptQueue.getState().steps,
+      this.promptQueue.getWorkflowFile()?.finalStep
+    );
+    if (unfinishedRefusal) {
+      notifyUserFeedback(
+        this.userFeedbackSink,
+        USER_FEEDBACK_SEVERITY.ERROR,
+        `ctrlyoke: ${unfinishedRefusal}`
       );
       return;
     }

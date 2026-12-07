@@ -1903,6 +1903,65 @@ export function isUnfinishedStep(step: unknown): boolean {
 }
 
 /**
+ * The enabled, still-pending steps that have no text, as the labels a message
+ * names: `Step 3` (1-based, flat queue position, as the steps panel numbers
+ * them) and `Final step`. A step that has already finished or was skipped
+ * (`_runtime.completedAt`) is never counted, and neither is a disabled one.
+ * The final step counts whenever it is empty and enabled: it runs on every
+ * pass, so an earlier pass finishing says nothing about the text it has now.
+ * Starting or resuming a run refuses while this is non-empty.
+ */
+export function findUnfinishedPendingSteps(
+  steps: readonly unknown[],
+  finalStep?: unknown
+): string[] {
+  const isPending = (step: unknown): boolean => {
+    const runtime = (step as { _runtime?: { completedAt?: unknown } } | null)
+      ?._runtime;
+    return runtime?.completedAt === undefined;
+  };
+  const labels: string[] = [];
+  steps.forEach((step, index) => {
+    if (isUnfinishedStep(step) && isPending(step)) {
+      labels.push(emptyStepLabel(index));
+    }
+  });
+  if (finalStep && isUnfinishedStep(finalStep)) {
+    labels.push(emptyStepLabel(undefined));
+  }
+  return labels;
+}
+
+/** `Step 3` or `Final step`: how a message names a step by its flat 1-based position (`undefined` = the final step). */
+export function emptyStepLabel(queueIndex: number | undefined): string {
+  return queueIndex === undefined || queueIndex < 0
+    ? "Final step"
+    : `Step ${queueIndex + 1}`;
+}
+
+/** What a run, dry run or editor says about one unfinished step. */
+export function describeEmptyStep(label: string): string {
+  return `${label} is empty, so it can't run until it is written or disabled`;
+}
+
+/**
+ * The refusal for a run that would start or resume with unfinished steps
+ * (naming each), or undefined when every enabled pending step has text.
+ */
+export function unfinishedStepsRefusal(
+  steps: readonly unknown[],
+  finalStep?: unknown
+): string | undefined {
+  const labels = findUnfinishedPendingSteps(steps, finalStep);
+  if (labels.length === 0) return undefined;
+  const list =
+    labels.length > 1
+      ? `${labels.slice(0, -1).join(", ")} and ${labels[labels.length - 1]}`
+      : (labels[0] ?? "");
+  return `${list} ${labels.length > 1 ? "are" : "is"} empty, so this workflow can't run until ${labels.length > 1 ? "they are" : "it is"} written, disabled or deleted`;
+}
+
+/**
  * Script execution output captured from a ScriptStep run.
  * Stored in PromptRuntimeMetadata to enable priorContext injection for script steps.
  */
