@@ -373,6 +373,27 @@ Use a managed preset for parallel lanes. A named preset suits sequential lanes
 that keep feeding one long-lived branch, such as a docs branch or a spike you
 review and merge yourself.
 
+### Preset library and defaults {#preset-library-and-defaults}
+
+In **Settings > Workflow Defaults > Harness**, the **Worktree presets** card
+edits the user or workspace library (`worktreePresets`). The built-in
+`isolated` and `merge-back` presets are read-only, and their names are
+reserved; duplicate one to change it. Check a preset to copy it into new
+workflows (`defaults.worktreePresets`). A workflow that writes its own
+`worktreePresets` map, even an empty one, gets no defaults, and existing
+workflows keep their own copies.
+
+A checked named preset gives every new workflow the same worktree, and lanes
+from two workflows cannot run in it at the same time.
+
+The worktree default can also select a built-in or library preset
+(`defaults.worktree: { use: "merge-back" }`). It is resolved when a run
+starts and is not copied into the workflow's `worktreePresets`. A name that no
+preset defines fails the run before any step, and Dry Run reports it as a
+blocker; the run never falls back to your working checkout. In Workflow
+Properties, **Set as Default** on a worktree preset is offered only when the
+library or the built-ins hold an identical preset of that name.
+
 ## Setup commands
 
 `setup` runs in the worktree's root before the first step. Use it to install
@@ -529,19 +550,3 @@ rather terminals always close when a workflow finishes.
 - [Workflow properties panel](/workflows/properties-panel#worktrees)
 - [Parallel steps](/workflows/parallel-steps)
 - [Error handling](/workflows/error-handling)
-
-You can define reusable worktree presets in the `worktreePresets` settings library and list their names in `defaults.worktreePresets` to copy them into new workflows. The built-in names `isolated` and `merge-back` are reserved. A named preset in the defaults is copied into every new workflow; its shared worktree can run only one lane at a time. An explicit workflow `worktreePresets` map, even an empty one, takes precedence.
-
-`defaults.worktree` can also name a built-in or library preset, as `{ use: "merge-back" }`. It is resolved against the built-ins and the `worktreePresets` library when a run starts, and nothing is copied into the workflow's own `worktreePresets`. A name that no preset defines fails the run before any step, and Dry Run reports it as a blocker; the run never falls back to the plain checkout. In Workflow Properties, **Set as Default** on a worktree preset is offered only when the settings library or the built-ins hold a preset of that name identical to the workflow's.
-
-## Preset library and defaults
-
-In **Settings > Workflow Defaults > Harness**, the **Worktree presets** card
-edits the user or workspace library. The built-in `isolated` and `merge-back`
-presets are read-only; duplicate one to change it. Check presets to copy them
-into new workflows. Existing workflows keep their own copies.
-
-A checked named preset gives every new workflow the same worktree. Lanes from
-two workflows cannot run in it at the same time. The worktree default can also
-select a built-in or library preset (`defaults.worktree: { use: name }`); it
-is resolved at run start and is not copied into the workflow's preset map.
