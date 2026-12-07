@@ -461,28 +461,46 @@ orchestrated workflow: this plan, `PROPERTIES_PAGES_REDESIGN_PLAN.md` and
 
 - Properties pages redesign stage 0: `src/ui/icons/definitions.svg` and the
   generated custom-icon CSS (cea9dcd96).
+- **Round 1 (reviewed 2026-12-07):**
+  - Redesign stages 1 and 2 (ca889d7f2, merged in 6dbb25b82): the
+    Definitions page (Variables, then a Presets group), the Harness Session
+    group in the workflow panel and the step drawer, explicit tab icon
+    kinds, Manage presets links, `DefaultsDefinitionsPage`, the Step
+    Presets settings tab removed (the drawer falls back to General for an
+    unknown saved tab), settings search and landmarks retargeted.
+  - Unified stage 1 engine half and stage 2 item 1 (f136aaf8b): `mcp` on
+    `$defs/conditionPreset` and `$defs/worktreePreset`,
+    `agentVisiblePresets` in every MCP reader, `forMcp` step preset lookup
+    narrowed to the workflow's own map, docs and CHANGELOG.
+  - Review fixes (f7e8cc68f): a preset's `mcp` key no longer leaks into the
+    resolved `endCondition`/`preCondition` (`ConditionPresetResolver`) or
+    the dashboard's Customize copy (`customizeReference`); the MCP step
+    preset summary's `source` is always `workflow`; changelog wording.
 
 ### Next
 
-- **Round 1 (queued 2026-12-07), two lanes:**
-  - Redesign stages 1 and 2: the Definitions page and Harness Session group
-    in the workflow panel, the step drawer and Settings → Workflow; the
-    explicit tab icon kind; the Step Presets settings tab removed; settings
-    catalog pages and landmarks retargeted. (Stage 2 rides with stage 1
-    because `WorkflowDefaultsSection` and `settingsCatalog.ts` key on
-    `DRAWER_PAGES.CONTEXT`, so removing it can't compile alone.)
-  - Unified stage 1 engine half plus stage 2 item 1: `mcp` on
-    `$defs/conditionPreset` and `$defs/worktreePreset`, `agentVisiblePresets`
-    in every MCP reader, and `forMcp` step preset lookup narrowed to the
-    workflow's own map (decision 5), with MCP tests, `mcp-tools.md` and
-    CHANGELOG.
-- **Round 2:** redesign stage 3 (docs); unified stage 1 UI half (the
-  **Available to agents (MCP)** checkbox on condition and worktree preset
-  editors, the decision 10 warning and **Remove unused**); unified stage 3
-  (single-step inline arms declare presets, `isSingleStepInline` removed).
-- **Round 3:** unified stage 2 remainder (Step presets section rebuilt on
-  `buildPresetRows`, MCP page summary, settings step presets card,
-  `defaultStepPresets` and **Add to new workflows**).
+- **Round 2 (queued 2026-12-07), three lanes:**
+  - Redesign stage 3 (docs and CHANGELOG for the page move), plus the
+    round 1 redesign test gaps (step drawer **Open workflow definitions**
+    click, Settings Harness Session group, Definitions card order).
+  - Unified stage 1 UI half: **Available to agents (MCP)** on the condition
+    and worktree preset editors, "Hidden from agents", the decision 10
+    warning and **Remove unused** for condition and worktree rows; fold
+    `WorktreePresetsCard`'s and `StepPresetsSection`'s inline headers into
+    `ObjectSettingHeader`.
+  - Unified stage 3 engine half: single-step inline arms accept
+    `conditions`, `worktreePresets`, `stepPresets` (schema, parser,
+    normalizer, sanitizer, round trips, lane detection), plus the round 1
+    MCP test gaps (`edit_step` refusing a hidden condition preset, a hidden
+    worktree preset refused through `append_step`, the ungated warning when
+    every preset is hidden, `metadata` excluding hidden presets through the
+    server).
+- **Round 3:** remove `isSingleStepInline` from `WorkflowPropertiesPanel`
+  (unified stage 3 item 2, deferred from round 2 because two lanes would
+  both edit the Definitions sections) together with unified stage 2
+  remainder (Step presets section rebuilt on `buildPresetRows`, MCP page
+  summary, settings step presets card, `defaultStepPresets` and **Add to new
+  workflows**).
 - **Round 4–5:** unified stage 4 (pickers list library presets with
   copy-in; generalized presets patch on `INSERT_WORKFLOW_STEP`,
   `UPDATE_PROMPT`, `EXECUTE_PROMPT`).
@@ -498,3 +516,11 @@ orchestrated workflow: this plan, `PROPERTIES_PAGES_REDESIGN_PLAN.md` and
   in round 1 with the stage 1 engine work rather than waiting for the
   Definitions page: it is engine-only and touches the same MCP files and
   tests. The UI half of stage 2 still waits for the redesign.
+- Round 2 splits unified stage 3: the engine half runs as a lane, and the
+  `isSingleStepInline` removal waits for round 3 so only one lane edits
+  `WorkflowPropertiesPanel`'s preset sections at a time. Until then the
+  panel still hides the worktree and step preset sections for a
+  single-step inline root, which stays correct (it just can't offer the
+  newly allowed maps yet).
+- `StepPresetsSection` on the Definitions settings page has no card border,
+  unlike the other two cards. Left as is until round 3 rebuilds it.
