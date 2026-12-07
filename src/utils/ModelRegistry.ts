@@ -100,6 +100,10 @@ let copilotDiscoveryTimedOut = false;
 let copilotTimeoutRetryCount = 0;
 let copilotRetryTimer: NodeJS.Timeout | null = null;
 export const COPILOT_TIMEOUT_RETRY_DELAY_MS = 30_000;
+
+/** Extra `model.list` attempts when OpenCode 2's background service is still cold. */
+const OPENCODE_EMPTY_LIST_RETRIES = 3;
+const OPENCODE_EMPTY_LIST_RETRY_DELAY_MS = 1_500;
 const COPILOT_TIMEOUT_RETRY_LIMIT = 2;
 
 // Fallback model list - imported from ModelConstants (single source of truth)
@@ -340,35 +344,64 @@ async function queryOpenCodeModels(): Promise<void> {
     Log.debug(
       `[ModelRegistry] Querying OpenCode for available models via '${modelsCommand}'...`
     );
-    let stdout = "";
-    try {
-      ({ stdout } = await execDiscoveryCommand(
-        modelsCommand,
-        CLI_VERSION_CHECK_TIMEOUT_MS
-      ));
-    } catch (execError) {
-      // opencode sometimes exits non-zero (e.g. internal "JSON Parse error") but
-      // still writes the full model list to stdout before failing. Recover it.
-      if (!isRecoverableNonZeroExit(execError)) {
-        if (isCliTimeoutError(execError) || isMaxBufferError(execError)) {
-          Log.warn(
-            `[ModelRegistry] OpenCode model discovery output was ${isCliTimeoutError(execError) ? "timed out" : "truncated"}; discarding partial output`
-          );
+    const runModelsCommand = async (): Promise<string[]> => {
+      let stdout = "";
+      try {
+        ({ stdout } = await execDiscoveryCommand(
+          modelsCommand,
+          CLI_VERSION_CHECK_TIMEOUT_MS
+        ));
+      } catch (execError) {
+        // opencode sometimes exits non-zero (e.g. internal "JSON Parse error") but
+        // still writes the full model list to stdout before failing. Recover it.
+        if (!isRecoverableNonZeroExit(execError)) {
+          if (isCliTimeoutError(execError) || isMaxBufferError(execError)) {
+            Log.warn(
+              `[ModelRegistry] OpenCode model discovery output was ${isCliTimeoutError(execError) ? "timed out" : "truncated"}; discarding partial output`
+            );
+          }
+          throw execError;
         }
-        throw execError;
+        stdout =
+          (execError as NodeJS.ErrnoException & { stdout?: string }).stdout ??
+          "";
+        if (!stdout.trim()) {
+          throw execError;
+        }
+        Log.debug(
+          `[ModelRegistry] ${modelsCommand} exited non-zero but stdout has content — attempting parse`
+        );
       }
-      stdout =
-        (execError as NodeJS.ErrnoException & { stdout?: string }).stdout ?? "";
-      if (!stdout.trim()) {
-        throw execError;
-      }
-      Log.debug(
-        `[ModelRegistry] ${modelsCommand} exited non-zero but stdout has content — attempting parse`
-      );
-    }
-    const ids = isV2
-      ? parseOpenCodeModelListResponse(stdout)
-      : parseOpenCodeModelsOutput(stdout);
+      const ids = isV2
+        ? parseOpenCodeModelListResponse(stdout)
+        : parseOpenCodeModelsOutput(stdout);
+      return ids;
+    };
+    // OpenCode 2 answers `model.list` through a background service, and a cold
+    // one replies `{"data":[]}` for its first moments. That is not "no models",
+    // so an empty list is retried; a real failure is not (it keeps its error).
+    const ids =
+      (await retryWithBackoff(
+        async () => {
+          try {
+            const found = await runModelsCommand();
+            return found.length > 0 ? found : null;
+          } catch (error) {
+            return stopRetrying(error);
+          }
+        },
+        {
+          maxAttempts: isV2 ? 1 + OPENCODE_EMPTY_LIST_RETRIES : 1,
+          delays: OPENCODE_EMPTY_LIST_RETRY_DELAY_MS,
+          onRetry: (attempt, _max, delay) => {
+            if (attempt > 1) {
+              Log.debug(
+                `[ModelRegistry] ${modelsCommand} returned no models; retry ${attempt - 1} after ${delay}ms`
+              );
+            }
+          },
+        }
+      )) ?? [];
     if (ids.length > 0) {
       cachedOpenCodeModelIds = ids;
       Log.debug(
