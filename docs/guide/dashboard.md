@@ -195,6 +195,31 @@ param with no default must be filled in before **Add step** is enabled. The new
 step is selected but not focused, and nothing runs, even while the workflow is
 running.
 
+To save a step as a preset, choose **Save as Preset…** in a step's menu (or the
+final step's menu), or press the **Save as preset** button in the editor header.
+The button saves what the editor shows now, including edits you haven't saved
+yet, and is disabled while the editor is empty. **Save as Preset…** isn't offered
+for a multi-selection. The dialog asks for:
+
+- **Name**: a letter first, then letters, digits, `_` or `-`. You get a warning,
+  not an error, when another source already has a preset of that name (the
+  lookup order is the workflow, the workspace library, the user library, then
+  the built-ins; the first match wins). The built-in names are reserved in the
+  libraries but can be reused in a workflow's own presets.
+- **Description**, shown beside the preset in the menu.
+- **Save to**: **This workflow**, **User library** or **Workspace library**.
+  Saving over an existing name in the same place asks you to confirm first.
+- **Params**: every `{word}` in the step's text is listed. Check one to ask for
+  its value each time the preset is added, with an optional description and a
+  default (a param with no default is required). Unchecked ones stay as written.
+- **Available to agents (MCP)**, on by default. Turn it off to keep the preset
+  out of the agent-facing list.
+
+The preset keeps the step as written, minus its run state. Condition presets the
+step refers to are saved with it and added to the target workflow when the preset
+is used. A sub-workflow step that names its workflow by a relative path keeps the
+path, so a library preset resolves it against whichever workspace it is used in.
+
 An empty step is an unfinished step. It loads and shows a warning, and the
 workflow can't be started while it is enabled and empty. Run, Re-run, Continue
 and Resume are refused with a message that names the steps ("Step 2 and Step 4

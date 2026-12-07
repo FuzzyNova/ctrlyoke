@@ -252,8 +252,6 @@ function settingPathConstants(): Map<string, string> {
  * rather than silently masking future gaps in the same setting.
  */
 const PENDING_UI_PARITY: readonly string[] = [
-  // STEP_PRESETS_AND_ADD_STEP_MENU_PLAN stage 5 adds the settings editor.
-  "stepPresets",
   "languageServers.definitions",
   "languageServers.idleShutdownMinutes",
   "languageServers.maxRunning",

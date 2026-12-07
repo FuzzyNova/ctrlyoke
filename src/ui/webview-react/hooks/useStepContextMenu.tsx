@@ -57,6 +57,7 @@ import { useExecutionPreviewStore } from "@store/executionPreviewStore";
 import { getExecutionPreviewEditorSnapshot } from "@utils/executionPreview";
 import { notifyUser } from "@utils/notifyUser";
 import { useUiStore } from "@store/uiStore";
+import { useSaveStepPresetStore } from "@store/saveStepPresetStore";
 import { workflowViewAddressKey } from "@utils/viewAddress";
 import { getTargetKey } from "@utils/outputProjection";
 import type { OrderedHistoryEntry } from "@root/types/OutputHistoryTypes";
@@ -631,6 +632,16 @@ export function useStepContextMenu({
             onAddStep,
             presetMenu,
           }),
+          ...(hasMultiSelection
+            ? []
+            : [
+                {
+                  label: "Save as Preset…",
+                  icon: "codicon-save-as",
+                  disabled: false,
+                  onClick: () => useSaveStepPresetStore.getState().open(step),
+                },
+              ]),
           // Both reposition or discard the parent's run, which the host refuses
           // for a projection.
           ...(isInlineProjection

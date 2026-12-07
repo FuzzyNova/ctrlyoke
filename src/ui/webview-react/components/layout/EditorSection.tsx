@@ -43,6 +43,8 @@ import { getExternalReadOnlyLabel } from "@utils/externalRunner";
 import { formatSessionIdPreview } from "@utils/stepOverrideChips";
 import { useActiveWorkflowExternalOwner } from "@hooks/useActiveWorkflowExternalOwner";
 import { Icon } from "../shared/Icon";
+import { useSaveStepPresetStore } from "@store/saveStepPresetStore";
+import { getExecutionPreviewEditorSnapshot } from "@utils/executionPreview";
 import { WorkflowVariableValue } from "../shared/WorkflowVariableValue";
 import { isPromptStep } from "@root/types/CtrlYokeTypes";
 import {
@@ -165,6 +167,12 @@ const EditorSectionInner: React.FC = () => {
   const enabledMixed = bulkEnabled === MIXED_VALUE;
   const bulkToggleDisabledReason = bulkGates.toggleDisabledReason;
   const totalPrompts = steps.length;
+  // Saves what the editor shows now, unsaved edits included.
+  const editorHasContent = useEditorStore((s) => s.hasContent());
+  const saveEditorStepAsPreset = useCallback(() => {
+    const snapshot = getExecutionPreviewEditorSnapshot();
+    if (snapshot) useSaveStepPresetStore.getState().open(snapshot.step);
+  }, []);
   const [promptFileAction, setPromptFileAction] =
     useState<PromptFileAction | null>(null);
   // A file-reference prompt sends the file's text, so count that (with its
@@ -450,6 +458,22 @@ const EditorSectionInner: React.FC = () => {
         </div>
 
         {/* Right: prompt-file action, step overrides, and Git ignore toggle */}
+        {!isBulkMode && (
+          <button
+            type="button"
+            onClick={saveEditorStepAsPreset}
+            disabled={!editorHasContent}
+            title={
+              editorHasContent
+                ? "Save as preset"
+                : "Write the step before saving it as a preset"
+            }
+            aria-label="Save as preset"
+            className="icon-btn cy-section-header-btn"
+          >
+            <Icon name="save-as" className="codicon-lg" />
+          </button>
+        )}
         {!isExternallyManaged && isPromptMode && promptFileAction && (
           <button
             type="button"

@@ -7814,6 +7814,25 @@ export const SETTING_WRITE_SCOPE_LABELS: Record<SettingWriteScope, string> = {
   [SETTING_SCOPES.WORKSPACE]: "Workspace",
 };
 
+/** Where the Save as preset dialog can store a step preset. */
+export const STEP_PRESET_SAVE_TARGETS = {
+  WORKFLOW: "workflow",
+  USER: SETTING_SCOPES.USER,
+  WORKSPACE: SETTING_SCOPES.WORKSPACE,
+} as const;
+
+export type StepPresetSaveTarget =
+  (typeof STEP_PRESET_SAVE_TARGETS)[keyof typeof STEP_PRESET_SAVE_TARGETS];
+
+export const STEP_PRESET_SAVE_TARGET_LABELS: Record<
+  StepPresetSaveTarget,
+  string
+> = {
+  [STEP_PRESET_SAVE_TARGETS.WORKFLOW]: "This workflow",
+  [STEP_PRESET_SAVE_TARGETS.USER]: "User library",
+  [STEP_PRESET_SAVE_TARGETS.WORKSPACE]: "Workspace library",
+};
+
 export type SettingScope = (typeof SETTING_SCOPES)[keyof typeof SETTING_SCOPES];
 /** Scopes that accept writes — workspace or user (excludes the read-only "default" tier) */
 export type SettingWriteScope = Exclude<

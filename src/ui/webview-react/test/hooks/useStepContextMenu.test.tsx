@@ -8,6 +8,7 @@ import { useUiStore } from "@store/uiStore";
 import { useWorkflowStore } from "@store/workflowStore";
 import { useEditorStore } from "@store/editorStore";
 import { useSettingsStore } from "@store/settingsStore";
+import { useSaveStepPresetStore } from "@store/saveStepPresetStore";
 import {
   FINAL_STEP_PHASES,
   HARNESS_IDS,
@@ -152,6 +153,7 @@ describe("useStepContextMenu", () => {
       "Dry Run Step",
       "Paste Step",
       "Insert step after",
+      "Save as Preset…",
       "Set Start Position",
       "Move to Editor",
       "Send as Steer",
@@ -226,6 +228,31 @@ describe("useStepContextMenu", () => {
 
     fireEvent.click(screen.getByRole("menuitem", { name: "Add to Selection" }));
     expect(useEditorStore.getState().multiSelection?.indices).toEqual([0, 1]);
+  });
+
+  it("opens the Save as preset dialog for the pressed step", () => {
+    useSaveStepPresetStore.getState().close();
+    render(<TestHarness step={{ prompt: "Fix the build", name: "Fix" }} />);
+    fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Save as Preset…" }));
+    expect(useSaveStepPresetStore.getState().step).toMatchObject({
+      prompt: "Fix the build",
+      name: "Fix",
+    });
+    useSaveStepPresetStore.getState().close();
+  });
+
+  it("hides Save as Preset for a multi-selection", () => {
+    useWorkflowStore.getState().loadWorkflow({
+      fileName: "test.prompt.md",
+      steps: [{ prompt: "One" }, { prompt: "Two" }],
+    });
+    useEditorStore.getState().selectAllSteps();
+    render(<TestHarness step={{ prompt: "One" }} deleteIndex={0} />);
+    fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
+    expect(
+      screen.queryByRole("menuitem", { name: "Save as Preset…" })
+    ).toBeNull();
   });
 
   it("offers remove and clear actions only for a multi-selection", () => {
