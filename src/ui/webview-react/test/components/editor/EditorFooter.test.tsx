@@ -349,3 +349,30 @@ describe("EditorFooter inside an inline workflow", () => {
     expect(screen.getByRole("button", { name: "Run" })).toBeInTheDocument();
   });
 });
+
+describe("EditorFooter with a preset open", () => {
+  it("reads Save, titles it for the preset and has no Delete", async () => {
+    const user = userEvent.setup();
+    const onUpdate = vi.fn();
+    renderFooter({ isEditMode: true, isPresetMode: true, onUpdate });
+
+    const save = screen.getByRole("button", { name: "Save" });
+    expect(save).toHaveAttribute("title", "Save the step to the preset");
+    expect(screen.queryByRole("button", { name: "Update" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Queue" })).toBeNull();
+    await user.click(save);
+    expect(onUpdate).toHaveBeenCalledOnce();
+  });
+
+  it("disables Save without content", () => {
+    renderFooter({ isEditMode: true, isPresetMode: true, hasContent: false });
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+  });
+
+  it("keeps Update and Delete for an ordinary edit", () => {
+    renderFooter({ isEditMode: true });
+    expect(screen.getByRole("button", { name: "Update" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Delete" })).toBeInTheDocument();
+  });
+});

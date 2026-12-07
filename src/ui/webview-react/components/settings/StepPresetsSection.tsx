@@ -14,6 +14,7 @@ import type {
   SettingWriteScope,
 } from "@root/types/WebviewMessageTypes";
 import { useElementNarrow } from "@hooks/useElementNarrow";
+import { openPresetInEditor } from "@utils/presetEditor";
 import { applyPresetLibraryChanges } from "@utils/presetLibraryWrites";
 import {
   SettingResetButton,
@@ -42,8 +43,8 @@ const withoutBuiltIns = (map: Record<string, StepPreset>) =>
  * Settings → Step presets: the built-ins (read-only, duplicable), the active
  * scope's library (editable) and the other scope's entries (read-only,
  * labelled). Every change is written one library entry at a time
- * (`stepPresets.<name>`), never as the whole map. A preset's step is not
- * edited here.
+ * (`stepPresets.<name>`), never as the whole map. **Edit step** opens an
+ * editable preset's step in the step editor, which saves it back.
  */
 export function StepPresetsSection({ settings, activeScope, onUpdate }: Props) {
   const sources = settings.sources as Record<string, SettingSource>;
@@ -98,6 +99,10 @@ export function StepPresetsSection({ settings, activeScope, onUpdate }: Props) {
           idPrefix="global-step-presets"
           presets={combined}
           onChange={handleChange}
+          onEditStep={(name) => {
+            const preset = hasOwn(library, name) ? library[name] : undefined;
+            if (preset) openPresetInEditor(activeScope, name, preset);
+          }}
           narrow={narrow}
           readOnly={[
             ...builtInNames,

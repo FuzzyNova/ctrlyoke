@@ -23,9 +23,8 @@ export interface StepPresetsEditorProps {
   /** Extra row content, such as the scope label of another scope's entry. */
   renderDetails?: (name: string, preset: StepPreset) => ReactNode;
   /**
-   * The slot for opening a preset's step in the step editor. Rows offer an
-   * **Edit step** button only when this is given and the row is editable;
-   * the settings page does not pass it yet.
+   * Opens a preset's step in the step editor. Rows offer an **Edit step**
+   * button only when this is given and the row is editable.
    */
   onEditStep?: (name: string) => void;
   idPrefix?: string;

@@ -734,4 +734,57 @@ describe("EditorSection", () => {
       useSaveStepPresetStore.getState().close();
     });
   });
+
+  describe("preset target", () => {
+    const preset = { step: { name: "Fix", prompt: "Fix the tests" } };
+
+    it("shows the banner and the preset's name as the mode, and hides Save as preset", () => {
+      useEditorStore.getState().openPresetEditor("user", "fix-tests", preset);
+      render(<EditorSection />);
+
+      expect(
+        screen.getByText("Editing preset 'fix-tests' (user library)")
+      ).toBeInTheDocument();
+      expect(screen.getByTestId("editor-mode")).toHaveTextContent(
+        "Editing preset: fix-tests"
+      );
+      expect(
+        screen.queryByRole("button", { name: "Save as preset" })
+      ).toBeNull();
+    });
+
+    it("shows no banner for an ordinary step or draft", () => {
+      render(<EditorSection />);
+      expect(screen.queryByText(/Editing preset/)).toBeNull();
+    });
+
+    it("does not lock a library preset's editor for a read-only workflow", () => {
+      useUiStore.setState({
+        loadedWorkflows: [
+          {
+            id: "w1",
+            externalOwner: { locality: "external", runner: RUNNER_IDS.CLI },
+          } as never,
+        ],
+        activeWorkflowId: "w1",
+      });
+      useEditorStore.getState().openPresetEditor("user", "fix-tests", preset);
+      const { rerender } = render(<EditorSection />);
+      expect(screen.getByTestId("prompt-editor")).not.toHaveAttribute(
+        "data-locked"
+      );
+
+      // The workflow's own preset is written to that workflow, so it locks.
+      act(() =>
+        useEditorStore
+          .getState()
+          .openPresetEditor("workflow", "fix-tests", preset)
+      );
+      rerender(<EditorSection />);
+      expect(screen.getByTestId("prompt-editor")).toHaveAttribute(
+        "data-locked",
+        "true"
+      );
+    });
+  });
 });

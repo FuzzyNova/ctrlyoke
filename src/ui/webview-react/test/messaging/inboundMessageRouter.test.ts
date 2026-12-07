@@ -81,6 +81,7 @@ import {
   TERMINAL_END_REASONS,
   OUTPUT_HISTORY_KINDS,
   FINAL_STEP_PHASES,
+  EDITOR_TARGET_KINDS,
 } from "@/types/messages";
 import type { PromptStep } from "@/types/messages";
 import {
@@ -616,6 +617,37 @@ describe("FILE_SELECTED", () => {
     });
 
     expect(useEditorStore.getState().promptText).toBe("Workflow B Step 1");
+  });
+
+  it("leaves an open step preset for the new-prompt draft, as it does a queue step", () => {
+    renderHook(() => useInboundMessageRouter());
+
+    act(() => {
+      const editor = useEditorStore.getState();
+      editor.setPromptText("Unsaved new prompt draft");
+      editor.openPresetEditor("workflow", "fix-tests", {
+        step: { prompt: "Preset text" },
+      });
+      editor.setPromptText("Unsaved preset edit");
+    });
+    expect(useEditorStore.getState().selectionTarget.kind).toBe(
+      EDITOR_TARGET_KINDS.PRESET
+    );
+
+    act(() => {
+      dispatch(MESSAGE_TYPES.FILE_SELECTED, {
+        fileName: "workflow-b.ctrlyoke.yaml",
+        steps: [makePrompt("Workflow B Step 1")],
+      });
+    });
+
+    const editor = useEditorStore.getState();
+    expect(editor.selectionTarget.kind).toBe(EDITOR_TARGET_KINDS.NEW_PROMPT);
+    expect(editor.originalPreset).toBeNull();
+    expect(editor.promptText).toBe("Unsaved new prompt draft");
+    // The other workflow's preset edit is not kept for a workflow that may
+    // hold a preset of the same name.
+    expect(editor.pendingEdits).toEqual({});
   });
 });
 

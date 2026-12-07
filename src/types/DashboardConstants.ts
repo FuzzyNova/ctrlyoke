@@ -4728,6 +4728,8 @@ export function resolveQueueInsertIndex(
 // ============================================================================
 export const EDITOR_TARGET_KINDS = {
   NEW_PROMPT: "newPrompt",
+  /** A step preset's step opened in the editor (Edit step on a preset). */
+  PRESET: "preset",
 } as const;
 
 // ============================================================================
@@ -6966,6 +6968,9 @@ export const INLINE_WORKFLOW_CARD_TEXT = {
     "Open an empty inline workflow. Nothing is added to this workflow until you change it.",
   EDIT: "Edit inline workflow",
   EDIT_SAVE_FIRST: "Save this step before editing its inline workflow.",
+  /** Why the controls that need a wrapper step in a workflow are off for a preset. */
+  PRESET_UNAVAILABLE:
+    "Not available while editing a preset: add the preset to a workflow, then edit the step there.",
   EDIT_MANAGED: "This workflow is externally managed and cannot be edited.",
   EDIT_ARROW: "→",
   /** Opens the child run a started step launched (replaces Edit). */

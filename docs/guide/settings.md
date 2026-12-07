@@ -162,8 +162,11 @@ User or Workspace scope, which you can add to, rename and delete from. The other
 are listed read-only and labelled. A row shows the preset's type, description, whether it is hidden
 from agents, and the first line of its step. Expand a row to edit its description, its params
 (type, description, default; a param with no default is required) and whether agents can queue it
-with `append_step`. Each change writes one `stepPresets` entry in that scope's `settings.json`.
-Workspace presets from a workspace you have not trusted are not shown.
+with `append_step`. **Edit step** opens the preset's step in the step editor, under an "Editing
+preset" banner, with every harness, model, condition and script control a queue step has; **Save**
+writes the step back to the preset (keeping its description, params and agent setting) and
+**Cancel** discards the edit. Each change writes one `stepPresets` entry in that scope's
+`settings.json`. Workspace presets from a workspace you have not trusted are not shown.
 
 If a settings file was written by a newer version of ctrlyoke, the drawer shows **These settings
 use a newer format. Update ctrlyoke to edit them.** and stays read-only until you update.

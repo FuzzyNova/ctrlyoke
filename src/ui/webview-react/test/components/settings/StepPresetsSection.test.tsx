@@ -9,7 +9,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { StepPresetsSection } from "@components/settings/StepPresetsSection";
 import { CTRLYOKE_SETTINGS_DEFAULTS } from "@root/types/CtrlYokeSettings";
 import type { StepPreset } from "@root/types/CtrlYokeTypes";
-import { SETTING_PATHS, SETTING_SCOPES } from "@root/types/DashboardConstants";
+import {
+  EDITOR_TARGET_KINDS,
+  SETTING_PATHS,
+  SETTING_SCOPES,
+} from "@root/types/DashboardConstants";
+import { useEditorStore } from "@store/editorStore";
+import { useUiStore } from "@store/uiStore";
 import type {
   FullGlobalSettings,
   SettingWriteScope,
@@ -251,9 +257,28 @@ describe("StepPresetsSection", () => {
     expect(update).not.toHaveBeenCalled();
   });
 
-  it("offers no Edit step button yet", () => {
-    setup();
+  it("opens an editable preset's step in the step editor and closes the drawer", () => {
+    useEditorStore.getState().resetEditor();
+    useUiStore.setState({ globalSettingsOpen: true });
+    setup(SETTING_SCOPES.WORKSPACE);
     fireEvent.click(screen.getByLabelText("own preset"));
+    fireEvent.click(screen.getByRole("button", { name: "Edit step" }));
+
+    expect(useEditorStore.getState().selectionTarget).toEqual({
+      kind: EDITOR_TARGET_KINDS.PRESET,
+      source: SETTING_SCOPES.WORKSPACE,
+      name: "own",
+    });
+    expect(useEditorStore.getState().originalPreset).toBe(own);
+    expect(useEditorStore.getState().promptText).toBe("Check\nthe thing");
+    expect(useUiStore.getState().globalSettingsOpen).toBe(false);
+  });
+
+  it("offers no Edit step on built-ins or the other scope's entries", () => {
+    setup();
+    for (const name of ["fix-tests", "theirs"]) {
+      fireEvent.click(screen.getByLabelText(`${name} preset`));
+    }
     expect(screen.queryByRole("button", { name: "Edit step" })).toBeNull();
   });
 

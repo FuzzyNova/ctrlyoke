@@ -190,7 +190,8 @@ inline workflow instead, after the same confirmation as **Copy from existing…*
 
 **Manage presets…**, at the bottom of the menu, opens
 [Settings → Step Presets](/guide/settings), where you add, rename, delete and
-describe presets in your library.
+describe presets in your library, and **Edit step** opens a preset's step in the
+editor (**Save** writes it back to the preset, **Cancel** discards the edit).
 
 A preset is copied into the queue as an ordinary step, so editing the preset
 later doesn't change steps you already added. A preset that declares params
