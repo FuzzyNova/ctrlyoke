@@ -1,6 +1,6 @@
 # Step presets and the Add step menu
 
-**Status:** implemented (planned 2026-12-06, completed 2026-12-07; see `## Progress`). Follows
+**Status:** in progress (planned 2026-12-06; stages 0–5 done, round 9 adds authored-file loading of unfinished steps; see `## Progress`). Follows
 `dev/implemented/CONDITION_PRESETS_UX_PLAN.md` and builds on the shared catalog
 pieces that `dev/implemented/WORKTREE_PRESETS_UX_PLAN.md` extracted
 (`components/shared/PresetCatalogEditor.tsx`, `PresetRowControls.tsx`). Two connected
@@ -856,13 +856,17 @@ preset)` action modelled on `enterEditMode`.
   - 3580f4d92: `append_step` refuses a `{ preset }` item whose step is
     unfinished (flat and as a lane); a disabled empty step is accepted.
   - Pass 9: whole-spec status confirmed against the pass 8 audit plus round
-    8's fixes; `npm test` green. Spec complete and moved to
-    `dev/implemented/`.
+    8's fixes; `npm test` green. The spec was briefly marked complete
+    (48a4474b0), then reopened for round 9 after Nathan decided that
+    authored files load unfinished steps.
 
 ### Next
 
-Nothing. The plan is complete; follow-ups are under Deferred and in the
-open questions below.
+- **Round 9 (queued): authored files load unfinished steps** (pass 9
+  decision below). One step: loader, `ctrlyoke validate`, launch, editor
+  diagnostics, docs, CHANGELOG, tests.
+- **Round 10:** review it, then mark complete and move to
+  `dev/implemented/`.
 
 ### Decisions
 
@@ -872,9 +876,8 @@ open questions below.
   in the file" therefore applies to draft/run files, which is where every
   dashboard edit lands. This keeps one rule for both kinds of unfinished step
   and gets the run-start refusal from the existing `refuseEmptyInlineWorkflows`
-  launch parse. Open question for Nathan: should a workflow file on disk with
-  an empty step also load with a warning? Saying yes later is a widening and
-  needs no migration.
+  launch parse. Superseded by the pass 9 decision below ("Authored files load
+  unfinished steps").
 - **"Manage presets…"** stays hidden until stage 5 (the page doesn't exist
   before then); the spec's stage 0 text said "stage 4", which was a typo for
   the settings page stage.
@@ -1008,3 +1011,17 @@ open questions below.
   loses the edits, as queue-step Update already does. Only a preset that
   vanished before Save keeps them. Accepted; revisit with the dashboard's
   general save-failure handling.
+- **Authored files load unfinished steps** (pass 9, Nathan's decision;
+  supersedes the pass 1 rule). A workflow file on disk with an enabled empty
+  prompt or script step, an empty `finalStep` prompt, or an inline workflow
+  with no steps now loads everywhere (dashboard, VS Code diagnostics, CLI)
+  with its `EMPTY_STEP` / `EMPTY_INLINE_WORKFLOW` warning, exactly as a
+  draft or run file does. What still refuses it:
+  - **`ctrlyoke validate` fails** (non-zero exit, reported as an error) for
+    either warning, because CI uses it to check that a workflow can run.
+  - **Launch** refuses, naming the steps (start, continue, re-run, resume),
+    and a dry run reports them and exits 1, as for a working file.
+  - A script step reference with an empty `use` stays an error everywhere
+    (a broken reference, not an unfinished step).
+  Empty steps and empty inline workflows keep following one rule. This only
+  widens what loads, so no schema bump or migration.
