@@ -529,3 +529,5 @@ rather terminals always close when a workflow finishes.
 - [Workflow properties panel](/workflows/properties-panel#worktrees)
 - [Parallel steps](/workflows/parallel-steps)
 - [Error handling](/workflows/error-handling)
+
+You can define reusable worktree presets in the `worktreePresets` settings library and list their names in `defaults.worktreePresets` to copy them into new workflows. The built-in names `isolated` and `merge-back` are reserved. A named preset in the defaults is copied into every new workflow; its shared worktree can run only one lane at a time. An explicit workflow `worktreePresets` map, even an empty one, takes precedence.

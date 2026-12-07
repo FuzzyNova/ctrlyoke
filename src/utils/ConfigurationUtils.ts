@@ -172,6 +172,8 @@ export const CONFIG_KEYS = {
   DEFAULTS_RESUME_SESSION: "defaults.resumeSession",
   DEFAULTS_PRIOR_CONTEXT: "defaults.priorContext",
   CONDITION_PRESETS: SETTING_PATHS.CONDITION_PRESETS,
+  WORKTREE_PRESETS: SETTING_PATHS.WORKTREE_PRESETS,
+  DEFAULTS_WORKTREE_PRESETS: SETTING_PATHS.DEFAULTS_WORKTREE_PRESETS,
   DEFAULTS_CONDITIONS: SETTING_PATHS.DEFAULTS_CONDITIONS,
   DEFAULTS_END_CONDITION: "defaults.endCondition",
   DEFAULTS_PRE_CONDITION: "defaults.preCondition",
@@ -576,6 +578,32 @@ export const ConfigurationUtils = {
   /** Get the named condition preset library. */
   getConditionPresets() {
     return configService.get(CONFIG_KEYS.CONDITION_PRESETS);
+  },
+
+  getWorktreePresets() {
+    return configService.get(CONFIG_KEYS.WORKTREE_PRESETS);
+  },
+
+  async setWorktreePresets(
+    value: Record<string, import("../types/CtrlYokeTypes").WorktreePreset>,
+    scope: SettingWriteScope
+  ): Promise<void> {
+    await configService.set(CONFIG_KEYS.WORKTREE_PRESETS, value, scope);
+  },
+
+  async setDefaultWorktreePresets(
+    value: string[],
+    scope: SettingWriteScope
+  ): Promise<void> {
+    await configService.set(
+      CONFIG_KEYS.DEFAULTS_WORKTREE_PRESETS,
+      value,
+      scope
+    );
+  },
+
+  getDefaultWorktreePresets(): string[] {
+    return configService.get(CONFIG_KEYS.DEFAULTS).worktreePresets;
   },
 
   getDefaultConditions(): string[] {

@@ -3,8 +3,8 @@ import { suite, test } from "mocha";
 import {
   BUILT_IN_CONDITION_PRESETS,
   getReservedConditionPresetNames,
-  seedConditionPresets,
 } from "../../types/BuiltInConditionPresets";
+import { seedPresets } from "../../types/PresetSeeding";
 import {
   collectWorkspaceSensitiveSettingRequests,
   removeUntrustedWorkspaceSensitiveSettings,
@@ -26,19 +26,19 @@ suite("Condition preset defaults", () => {
     onFail: "stopWorkflow" as const,
   };
   test("copies built-ins and library, reporting unknown names", () => {
-    const result = seedConditionPresets({ custom }, [
+    const result = seedPresets(BUILT_IN_CONDITION_PRESETS, { custom }, [
       "committed",
       "custom",
       "missing",
     ]);
     assert.deepStrictEqual(result.unknownNames, ["missing"]);
-    assert.deepStrictEqual(result.conditions, {
+    assert.deepStrictEqual(result.presets, {
       committed: BUILT_IN_CONDITION_PRESETS.committed,
       custom,
     });
-    assert.notStrictEqual(result.conditions.custom, custom);
-    assert.deepStrictEqual(seedConditionPresets({}, []), {
-      conditions: {},
+    assert.notStrictEqual(result.presets.custom, custom);
+    assert.deepStrictEqual(seedPresets(BUILT_IN_CONDITION_PRESETS, {}, []), {
+      presets: {},
       unknownNames: [],
     });
     assert.ok(getReservedConditionPresetNames().includes("committed"));

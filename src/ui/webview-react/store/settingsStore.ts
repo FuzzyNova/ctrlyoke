@@ -179,6 +179,8 @@ export interface GlobalSettings {
   priorContext: string;
   workspaceRoot: string;
   defaultErrorBehavior: ErrorBehavior | null;
+  worktreePresets: WorktreePresets;
+  defaultWorktreePresets: string[];
   conditionPresets: Record<string, ConditionPreset>;
   defaultConditions: string[];
   defaultEndCondition: EndCondition | null;
@@ -557,6 +559,8 @@ const initialGlobalSettings: GlobalSettings = {
   priorContext: "none",
   workspaceRoot: "",
   defaultErrorBehavior: null,
+  worktreePresets: {},
+  defaultWorktreePresets: [],
   conditionPresets: {},
   defaultConditions: [],
   defaultEndCondition: null,

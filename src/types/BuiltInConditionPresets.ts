@@ -36,38 +36,3 @@ export function effectiveTemplateConditions(
     strict
   );
 }
-
-/** Copy checked presets into a new workflow, reporting stale names. */
-export function seedConditionPresets(
-  library: Readonly<Record<string, ConditionPreset>>,
-  names: readonly string[]
-): { conditions: Record<string, ConditionPreset>; unknownNames: string[] } {
-  const conditions: Record<string, ConditionPreset> = {};
-  const unknownNames: string[] = [];
-  for (const name of names) {
-    const preset = Object.prototype.hasOwnProperty.call(
-      BUILT_IN_CONDITION_PRESETS,
-      name
-    )
-      ? BUILT_IN_CONDITION_PRESETS[name]
-      : Object.prototype.hasOwnProperty.call(library, name)
-        ? library[name]
-        : undefined;
-    if (preset) conditions[name] = structuredClone(preset);
-    else unknownNames.push(name);
-  }
-  return { conditions, unknownNames };
-}
-
-/** Reset to seeded presets while preserving every referenced workflow copy. */
-export function resetConditions(
-  current: Readonly<Record<string, ConditionPreset>> | undefined,
-  seeded: Readonly<Record<string, ConditionPreset>>,
-  useCounts: Readonly<Record<string, number>>
-): Record<string, ConditionPreset> {
-  const result = { ...seeded };
-  for (const [name, preset] of Object.entries(current ?? {})) {
-    if ((useCounts[name] ?? 0) > 0) result[name] = preset;
-  }
-  return result;
-}

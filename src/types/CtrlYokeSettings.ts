@@ -45,6 +45,7 @@ import {
   ICON_FG_COLOR_DEFAULT,
 } from "./IconColorDefaults";
 import type {
+  WorktreePreset,
   ConditionPreset,
   ConditionPresetReference,
   ErrorBehavior,
@@ -172,6 +173,7 @@ export interface CtrlYokeGlobalSettings {
   schemaVersion?: number;
   /** Named condition presets available for seeding. */
   conditionPresets: Record<string, ConditionPreset>;
+  worktreePresets: Record<string, WorktreePreset>;
   // General (format/template/behavior toggles)
   general: {
     defaultFormat: "yaml" | "json";
@@ -217,6 +219,7 @@ export interface CtrlYokeGlobalSettings {
     } | null;
     /** Preset names copied into workflows that omit conditions. */
     conditions: string[];
+    worktreePresets: string[];
     /**
      * Default end condition applied to all new workflows: a condition, a
      * built-in or library preset reference (settings v3), or null/undefined
@@ -514,6 +517,7 @@ export type PartialCtrlYokeSettings = DeepPartial<CtrlYokeGlobalSettings>;
 export const CTRLYOKE_SETTINGS_DEFAULTS: CtrlYokeGlobalSettings = {
   schemaVersion: 1,
   conditionPresets: {},
+  worktreePresets: {},
   general: {
     defaultFormat: "yaml",
     defaultTemplate: "blank",
@@ -577,6 +581,7 @@ export const CTRLYOKE_SETTINGS_DEFAULTS: CtrlYokeGlobalSettings = {
       ],
     },
     conditions: [],
+    worktreePresets: [],
     endCondition: null,
     preCondition: null,
     worktree: false,

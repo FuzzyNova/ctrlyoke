@@ -2540,10 +2540,13 @@ suite("DashboardSettingsSync", () => {
         schema.properties?.defaults?.properties ?? {}
       );
       const normalizedSchemaCoverage = new Set(
-        // A list of preset names is configured in settings, not derived from
-        // the workflow conditions map by Set as Default.
+        // Preset name lists are configured in settings, not derived from
+        // workflow maps by Set as Default.
         defaultsProperties
-          .filter((property) => property !== "conditions")
+          .filter(
+            (property) =>
+              property !== "conditions" && property !== "worktreePresets"
+          )
           .map((property) => {
             if (property === "models") return "models.*";
             if (property === "additionalArgs") return "additionalArgs.*";

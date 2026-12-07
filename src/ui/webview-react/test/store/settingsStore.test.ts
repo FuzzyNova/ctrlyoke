@@ -41,6 +41,12 @@ describe("terminal settings defaults", () => {
   });
 
   it("initializes the settings store terminal value from the defaults", () => {
+    expect(useSettingsStore.getState().globalSettings.worktreePresets).toEqual(
+      {}
+    );
+    expect(
+      useSettingsStore.getState().globalSettings.defaultWorktreePresets
+    ).toEqual([]);
     expect(useSettingsStore.getState().globalSettings.terminal).toEqual(
       CTRLYOKE_SETTINGS_DEFAULTS.terminal
     );
@@ -221,6 +227,8 @@ describe("setGlobalSettings", () => {
       priorContext: "none",
       workspaceRoot: "",
       defaultErrorBehavior: null,
+      worktreePresets: {},
+      defaultWorktreePresets: [],
       conditionPresets: {},
       defaultConditions: [],
       defaultEndCondition: null,

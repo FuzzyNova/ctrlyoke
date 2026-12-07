@@ -2103,6 +2103,8 @@ export interface GlobalSettingsUpdatedMessage {
     harnessColors?: HarnessColorSettings;
     accessibility?: UiAccessibilitySettings;
     spelling?: SpellingSettings;
+    worktreePresets?: CtrlYokeGlobalSettings["worktreePresets"];
+    defaultWorktreePresets?: string[];
     conditionPresets?: CtrlYokeGlobalSettings["conditionPresets"];
     defaultConditions?: string[];
     worktree?: CtrlYokeGlobalSettings["defaults"]["worktree"];
@@ -2137,6 +2139,11 @@ export interface ExternalFileRootsByScope {
 export interface FullGlobalSettings {
   settings: CtrlYokeGlobalSettings;
   sources: Record<string, SettingSource>;
+  worktreePresetsByScope?: Record<
+    SettingWriteScope,
+    CtrlYokeGlobalSettings["worktreePresets"]
+  >;
+  defaultWorktreePresetsByScope?: Record<SettingWriteScope, string[]>;
   conditionPresetsByScope?: Record<
     SettingWriteScope,
     NonNullable<CtrlYokeGlobalSettings["conditionPresets"]>

@@ -1,7 +1,5 @@
-import {
-  resetConditions,
-  seedConditionPresets,
-} from "@root/types/BuiltInConditionPresets";
+import { BUILT_IN_CONDITION_PRESETS } from "@root/types/BuiltInConditionPresets";
+import { resetPresets, seedPresets } from "@root/types/PresetSeeding";
 import {
   countPresetReferences,
   countWorktreePresetReferences,
@@ -1449,20 +1447,21 @@ const WorkflowPropertiesPanelInner: React.FC<{
   const handleResetAllToDefault = useCallback(() => {
     const seeded = isInlineProjection
       ? {}
-      : seedConditionPresets(
+      : seedPresets(
+          BUILT_IN_CONDITION_PRESETS,
           globalSettings.conditionPresets,
           globalSettings.defaultConditions
-        ).conditions;
-    const resetPresets = resetConditions(
+        ).presets;
+    const resetConditions = resetPresets(
       workflowProperties.conditions,
       seeded,
       presetUseCounts
     );
     const conditions =
-      Object.keys(resetPresets).length === 0 &&
+      Object.keys(resetConditions).length === 0 &&
       workflowProperties.conditions === undefined
         ? undefined
-        : resetPresets;
+        : resetConditions;
     if (isInlineProjection) {
       // Clear inline overrides so they inherit, retaining referenced presets
       // in the inline workflow's own scope.

@@ -2786,6 +2786,8 @@ export const SETTING_PATHS = {
   DEFAULTS_HOOKS: "defaults.hooks",
   DEFAULTS_MCP_SERVERS: "defaults.mcpServers",
   CONDITION_PRESETS: "conditionPresets",
+  WORKTREE_PRESETS: "worktreePresets",
+  DEFAULTS_WORKTREE_PRESETS: "defaults.worktreePresets",
   DEFAULTS_CONDITIONS: "defaults.conditions",
   DEFAULTS_END_CONDITION: "defaults.endCondition",
   DEFAULTS_PRE_CONDITION: "defaults.preCondition",

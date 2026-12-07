@@ -273,6 +273,18 @@ const SENSITIVE_WORKSPACE_SETTINGS: readonly SensitiveSettingDescriptor[] = [
     summarize: summarizeProgramValue,
   },
   {
+    path: SETTING_PATHS.WORKTREE_PRESETS,
+    shape: SENSITIVE_SETTING_SHAPES.MAP,
+    isSensitive: isPresent,
+    summarize: (value) =>
+      summarizeValue(isPlainObject(value) ? value.setup : value),
+  },
+  {
+    path: SETTING_PATHS.DEFAULTS_WORKTREE_PRESETS,
+    shape: SENSITIVE_SETTING_SHAPES.VALUE,
+    isSensitive: (value) => Array.isArray(value) && value.length > 0,
+  },
+  {
     path: SETTING_PATHS.CONDITION_PRESETS,
     shape: SENSITIVE_SETTING_SHAPES.MAP,
     isSensitive: isPresent,

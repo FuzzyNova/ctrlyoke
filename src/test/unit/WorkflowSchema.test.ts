@@ -826,6 +826,20 @@ suite("Workflow template schema", () => {
       true,
       JSON.stringify(validateSettings.errors)
     );
+    for (const name of ["isolated", "merge-back"]) {
+      assert.strictEqual(
+        validateSettings({ worktreePresets: { [name]: { mode: "managed" } } }),
+        false
+      );
+    }
+    assert.strictEqual(
+      validateSettings({
+        worktreePresets: { lane: { mode: "named", branch: "agent/lane" } },
+        defaults: { worktreePresets: ["lane"] },
+      }),
+      true,
+      JSON.stringify(validateSettings.errors)
+    );
     assert.strictEqual(
       validateSettings({ conditionPresets: { committed: preset } }),
       false
