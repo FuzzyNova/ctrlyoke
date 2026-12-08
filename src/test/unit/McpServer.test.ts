@@ -2365,7 +2365,6 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       assert.deepStrictEqual(authored[4], { prompt: "member" });
       assert.deepStrictEqual(authored[5], {
         type: STEP_TYPES.WORKFLOW,
-        name: "Fix tests",
         workflow: { preset: "fix", worktree: { mode: "managed" } },
       });
       assert.strictEqual(persisted.parallelGroups?.length, 1);

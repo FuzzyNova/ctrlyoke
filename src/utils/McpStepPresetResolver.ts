@@ -230,9 +230,9 @@ export function linkMcpPresetStep(
     const root = wrapper.workflow as { worktree?: unknown };
     reference = {
       type: STEP_TYPES.WORKFLOW,
-      ...(wrapper.name === undefined ? {} : { name: wrapper.name }),
-      ...(wrapper.enabled === undefined ? {} : { enabled: wrapper.enabled }),
-      ...(wrapper.color === undefined ? {} : { color: wrapper.color }),
+      // Only the agent's own name goes on the wrapper: the preset's display
+      // fields stay with the linked root, so a later preset edit reaches them.
+      ...(item.name === undefined ? {} : { name: item.name }),
       workflow: {
         preset: item.preset,
         ...params,

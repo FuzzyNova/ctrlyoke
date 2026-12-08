@@ -909,6 +909,29 @@ suite("linked steps through the clipboard and arrival paths", () => {
     );
   });
 
+  test("pasting keeps a display field the target's preset doesn't share", () => {
+    // Same content (so the same fingerprint), but only the target's preset
+    // has no step name: the pasted step's name must survive the write.
+    const unnamed: StepPreset = {
+      params: changelog.params,
+      step: { prompt: "Add a CHANGELOG entry for the {area} change." },
+    };
+    const parsed = parseClipboardWorkflowStep(
+      serializeWorkflowStepForClipboard(linkedStep() as WorkflowStep)
+    );
+    const [arrived] = adoptLinkedSteps([parsed], {
+      stepPresets: { changelog: unnamed },
+    }) as Json[];
+    assert.ok(isLinkedStep(arrived));
+    assert.deepStrictEqual(written([arrived], { changelog: unnamed }), [
+      {
+        preset: "changelog",
+        params: { area: "parser" },
+        name: "Changelog (parser)",
+      },
+    ]);
+  });
+
   test("an insert never trusts the sender's marker", () => {
     // A marker whose fingerprint was forged still ends up checked against the
     // content, and that against the target's preset.

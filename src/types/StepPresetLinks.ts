@@ -960,9 +960,13 @@ function adoptNode(node: StepRecord, context: SlotContext): StepRecord {
   if (node.presetLink.unresolved !== undefined) {
     return candidateLink.unresolved === undefined ? candidate : node;
   }
+  // Keep the arriving step's content and display fields, but take the marker
+  // from the target's own expansion: the sender's `inherited` display values
+  // describe the sender's preset, and trusting them would drop a display
+  // field that differs here when the step is written back as a reference.
   return candidateLink.unresolved === undefined &&
     candidateLink.fingerprint === node.presetLink.fingerprint
-    ? node
+    ? { ...node, [PROMPT_PROPERTIES.PRESET_LINK]: candidateLink }
     : withoutMarker(node);
 }
 
