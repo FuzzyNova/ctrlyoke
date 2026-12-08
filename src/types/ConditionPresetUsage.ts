@@ -9,6 +9,7 @@
  * `conditions`, never the enclosing file's.
  */
 import { isWorktreePresetReference } from "./WorktreePresetResolver";
+import { isLinkedStep } from "./StepPresetLinks";
 import { STEP_TYPES } from "./DashboardConstants";
 import type { PromptFile } from "./CtrlYokeTypes";
 
@@ -128,6 +129,35 @@ export function countWorktreePresetReferences(
       step.workflow !== null
     ) {
       add((step.workflow as { worktree?: unknown }).worktree);
+    }
+  });
+  return { ...counts };
+}
+
+/** Count linked steps in this definition, including single-step inline roots. */
+export function countStepPresetReferences(
+  workflow: Pick<PresetUsageSource, "steps" | "finalStep"> | undefined
+): Record<string, number> {
+  if (!workflow) return {};
+  const counts: Record<string, number> = Object.create(null) as Record<
+    string,
+    number
+  >;
+  const count = (step: unknown) => {
+    if (isLinkedStep(step)) {
+      const name = step.presetLink.preset;
+      counts[name] = (counts[name] ?? 0) + 1;
+    }
+  };
+  visitUsageSteps(workflow, (step) => {
+    count(step);
+    if (
+      step.type === STEP_TYPES.WORKFLOW &&
+      typeof step.workflow === "object" &&
+      step.workflow !== null &&
+      !("steps" in step.workflow)
+    ) {
+      count(step.workflow);
     }
   });
   return { ...counts };

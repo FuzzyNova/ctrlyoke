@@ -3336,6 +3336,11 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
     clearProperties?: string[],
     presetsPatch?: PresetsPatch
   ): Promise<void> {
+    mergePresetsPatch(
+      this.workflowFile,
+      presetsPatch,
+      PRESETS_PATCH_ACTIONS.UPDATE_STEPS
+    );
     await this.rewindFailureTargetedBy(indices);
     await this.workingFileManager.runInQueue(async () => {
       // Resolved before anything mutates: a conflict refuses the update.
@@ -3419,6 +3424,11 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
     step: WorkflowStep,
     presetsPatch?: PresetsPatch
   ): Promise<void> {
+    mergePresetsPatch(
+      this.workflowFile,
+      presetsPatch,
+      PRESETS_PATCH_ACTIONS.SAVE_STEP
+    );
     await this.rewindFailureTargetedBy([index]);
     // Mutation and write run as one serialized operation, so no other
     // queued write can persist (or disk-merge away) the half-applied state.

@@ -173,6 +173,9 @@ describe("WorkflowPropertiesPanel preset MCP flag and unused warning", () => {
 
     it("warns only on an unused hidden row, and counts it", () => {
       expect(
+        screen.getByTestId("condition-presets-row-gate")
+      ).toHaveTextContent("Unused");
+      expect(
         screen.getByTestId("condition-presets-gate-warning")
       ).toHaveTextContent(UNUSED_HIDDEN_PRESET_MESSAGE);
       expect(screen.queryByTestId("condition-presets-kept-warning")).toBeNull();

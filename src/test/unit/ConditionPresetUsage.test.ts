@@ -1,5 +1,8 @@
 import * as assert from "assert";
-import { countPresetReferences } from "../../types/ConditionPresetUsage";
+import {
+  countPresetReferences,
+  countStepPresetReferences,
+} from "../../types/ConditionPresetUsage";
 import { STEP_TYPES } from "../../types/DashboardConstants";
 import type { PromptFile } from "../../types/CtrlYokeTypes";
 
@@ -87,5 +90,24 @@ suite("countPresetReferences", () => {
     const counts = countPresetReferences(workflow);
     assert.strictEqual(counts.constructor, 1);
     assert.deepStrictEqual(Object.keys(counts), ["constructor"]);
+  });
+});
+
+suite("countStepPresetReferences", () => {
+  test("counts disabled, parallel, final and single-step inline links in their containing scope", () => {
+    const linked = {
+      presetLink: { preset: "x", fingerprint: "f" },
+      enabled: false,
+    };
+    const workflow = {
+      steps: [
+        linked,
+        { parallel: [linked] },
+        { type: "workflow", workflow: linked },
+        { type: "workflow", workflow: { steps: [linked] } },
+      ],
+      finalStep: linked,
+    } as unknown as PromptFile;
+    assert.deepStrictEqual(countStepPresetReferences(workflow), { x: 4 });
   });
 });

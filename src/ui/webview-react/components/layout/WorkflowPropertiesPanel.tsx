@@ -3,6 +3,7 @@ import { BUILT_IN_WORKTREE_PRESETS } from "@root/types/BuiltInWorktreePresets";
 import { resetPresets, seedPresets } from "@root/types/PresetSeeding";
 import {
   countPresetReferences,
+  countStepPresetReferences,
   countWorktreePresetReferences,
 } from "@root/types/ConditionPresetUsage";
 import { ConditionPresetsEditor } from "../shared/ConditionPresetsEditor";
@@ -655,9 +656,11 @@ const WorkflowPropertiesPanelInner: React.FC<{
     endCondition: workflowProperties.endCondition,
     preCondition: workflowProperties.preCondition,
   });
-  // Rows the workflow defines that agents can't use and nothing refers to
-  // (decision 10 of UNIFIED_PRESET_LIBRARY_PLAN.md). Step presets have no
-  // references yet, so any with `mcp: false` qualifies.
+  const stepPresetUseCounts = countStepPresetReferences({
+    steps,
+    finalStep: finalStep ?? undefined,
+  });
+  // Rows the workflow defines that agents cannot use and nothing references.
   const unusedConditionNames = unusedHiddenPresetNames(
     workflowProperties.conditions ?? {},
     presetUseCounts
@@ -666,7 +669,10 @@ const WorkflowPropertiesPanelInner: React.FC<{
     workflowProperties.worktreePresets ?? {},
     worktreePresetUseCounts
   );
-  const unusedStepPresetNames = unusedHiddenPresetNames(ownStepPresets);
+  const unusedStepPresetNames = unusedHiddenPresetNames(
+    ownStepPresets,
+    stepPresetUseCounts
+  );
   const sandboxModeVisible = workflowSandboxModeVisible(
     resolveSandboxRequest(workflowProperties.sandbox, globalSettings.sandbox),
     workflowProperties.sandboxMode,
@@ -2795,6 +2801,7 @@ const WorkflowPropertiesPanelInner: React.FC<{
                         .filter((row) => !row.included)
                         .map((row) => row.name)}
                       warnUnusedHidden
+                      useCounts={stepPresetUseCounts}
                       reservedNames={[]}
                       canCreate={false}
                       renderLeading={(name) => {
@@ -2803,7 +2810,7 @@ const WorkflowPropertiesPanelInner: React.FC<{
                         return (
                           <PresetIncludeCheckbox
                             row={row}
-                            uses={0}
+                            uses={stepPresetUseCounts[name] ?? 0}
                             onToggleInclude={(include) =>
                               replaceWorkflowStepPresets(
                                 ownStepPresets,
@@ -2823,7 +2830,10 @@ const WorkflowPropertiesPanelInner: React.FC<{
                         return (
                           <PresetRowControls
                             row={row}
-                            unused={row.included}
+                            unused={
+                              row.included &&
+                              (stepPresetUseCounts[name] ?? 0) === 0
+                            }
                             library={{
                               settingsPath: SETTING_PATHS.STEP_PRESETS,
                               perScope: (settings) =>

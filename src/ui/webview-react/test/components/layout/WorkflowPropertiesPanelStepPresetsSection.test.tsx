@@ -210,6 +210,56 @@ describe("WorkflowPropertiesPanel step presets section", () => {
     expect(postedMaps()).toEqual([{ "run-ci": PRESETS["run-ci"] }]);
   });
 
+  it("confirms removing a referenced preset and retains its count after removal", () => {
+    const preset = { mcp: false, step: { prompt: "Fix." } };
+    setLibrary({ "fix-tests": preset });
+    useSettingsStore
+      .getState()
+      .setWorkflowProperties({ stepPresets: { "fix-tests": preset } });
+    useWorkflowStore.setState({
+      steps: [
+        {
+          type: "prompt",
+          prompt: "Fix.",
+          status: "pending",
+          presetLink: { preset: "fix-tests", fingerprint: "f" },
+        },
+      ] as never,
+    });
+    render(<WorkflowPropertiesPanel />);
+    fireEvent.click(sectionToggle());
+    expect(
+      screen.queryByTestId("workflow-step-presets-fix-tests-warning")
+    ).toBeNull();
+    fireEvent.click(
+      screen.getByLabelText("Include fix-tests in this workflow")
+    );
+    expect(screen.getByText(/1 reference uses 'fix-tests'/)).toBeTruthy();
+    expect(posted()).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    expect(postedMaps()).toEqual([{}]);
+    act(() =>
+      useSettingsStore.getState().setWorkflowProperties({ stepPresets: {} })
+    );
+    expect(
+      screen.getByTestId("workflow-step-presets-row-fix-tests")
+    ).toHaveTextContent("1 use");
+  });
+
+  it("removes an unreferenced included preset without confirming", () => {
+    const preset = { step: { prompt: "Fix." } };
+    useSettingsStore
+      .getState()
+      .setWorkflowProperties({ stepPresets: { "fix-tests": preset } });
+    render(<WorkflowPropertiesPanel />);
+    fireEvent.click(sectionToggle());
+    fireEvent.click(
+      screen.getByLabelText("Include fix-tests in this workflow")
+    );
+    expect(screen.queryByText(/Remove preset from workflow/)).toBeNull();
+    expect(postedMaps()).toEqual([{}]);
+  });
+
   it("saves a description edit as one whole-map write", () => {
     render(<WorkflowPropertiesPanel />);
     fireEvent.click(sectionToggle());

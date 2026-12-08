@@ -2140,6 +2140,31 @@ suite("PromptQueue State Machine Tests", () => {
       assert.strictEqual(state.results[0].status, STEP_STATUS.FAILED);
     });
 
+    test("conflicting preset patches leave a terminal failure intact", async () => {
+      queue.loadPrompts({
+        ...createPromptFile(samplePrompts),
+        conditions: { gate: { usedAs: "any", script: "true" } },
+      } as any);
+      await failCurrentPrompt(queue);
+      const conflict = {
+        conditions: { gate: { usedAs: "any", script: "false" } as any },
+      };
+      await assert.rejects(
+        () =>
+          queue.updateSteps([0], { prompt: "changed" }, undefined, conflict),
+        /different condition preset/
+      );
+      await assert.rejects(
+        () => queue.replaceStep(0, { prompt: "changed" }, conflict),
+        /different condition preset/
+      );
+      assert.strictEqual(
+        queue.getState().results[0].status,
+        STEP_STATUS.FAILED
+      );
+      assert.strictEqual(queue.getState().currentIndex, 1);
+    });
+
     test("a reorder that moves the terminal failure is rejected without rewinding it", async () => {
       queue.loadPrompts(createPromptFile(samplePrompts));
       await failCurrentPrompt(queue);

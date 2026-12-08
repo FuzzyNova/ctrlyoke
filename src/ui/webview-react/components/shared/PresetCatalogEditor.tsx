@@ -281,8 +281,7 @@ export function PresetCatalogEditor<T>({
           <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
             {renderSummary?.(name, preset, rowId)}
             {useCounts !== undefined &&
-              !rowReadOnly &&
-              (uses > 0 || !renderDetails) && (
+              (uses > 0 || (!rowReadOnly && !renderDetails)) && (
                 <span className="text-xxs text-description-fg">
                   {describeUseCount(uses)}
                 </span>

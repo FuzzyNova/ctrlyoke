@@ -683,6 +683,12 @@ export class ChildDefinitionTransaction {
                   )
                 );
                 const unchangedDefinition =
+                  isDeepStrictEqual(joined.conditions, next.conditions) &&
+                  isDeepStrictEqual(
+                    joined.worktreePresets,
+                    next.worktreePresets
+                  ) &&
+                  isDeepStrictEqual(joined.stepPresets, next.stepPresets) &&
                   isDeepStrictEqual(
                     (joined.steps ?? []).map(definitionOf),
                     (next.steps ?? []).map(definitionOf)

@@ -155,7 +155,9 @@ library's and the workflow's own, each with a checkbox that is checked when the
 workflow defines the preset. Check a built-in or library row to copy it into the
 workflow, keeping its **Available to agents (MCP)** setting as written (a library
 preset hidden from agents shows **Hidden from agents**); uncheck it to remove
-the copy. A row for a preset only the workflow has has no checkbox: delete it
+the copy. Unchecking a preset referenced by a linked step asks for confirmation;
+the row continues to show its reference count after removal. A row for a preset
+only the workflow has has no checkbox: delete it
 instead. Agents can queue only the checked presets that are available to agents;
 the Add step menu offers every preset regardless. Create a preset with **Save as
 Preset…** on a step; the section has no form for starting one from scratch.

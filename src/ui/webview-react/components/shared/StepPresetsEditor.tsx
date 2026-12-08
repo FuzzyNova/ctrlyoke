@@ -41,10 +41,10 @@ export interface StepPresetsEditorProps {
   /** Offer the "Add preset" form (default true). */
   canCreate?: boolean;
   /**
-   * Warn on an editable row agents can't use. Step presets have no references
-   * yet, so any such row qualifies.
+   * Warn on an editable row agents cannot use and nothing references.
    */
   warnUnusedHidden?: boolean;
+  useCounts?: Readonly<Record<string, number>>;
   idPrefix?: string;
   narrow?: boolean;
 }
@@ -358,6 +358,7 @@ export const StepPresetsEditor: React.FC<StepPresetsEditorProps> = ({
   reservedNames = getReservedStepPresetNames(),
   canCreate,
   warnUnusedHidden,
+  useCounts,
   idPrefix = "step-presets",
   narrow = true,
 }) => {
@@ -365,6 +366,7 @@ export const StepPresetsEditor: React.FC<StepPresetsEditorProps> = ({
     readOnly === true ? Object.keys(presets) : readOnly || [];
   return (
     <PresetCatalogEditor<StepPreset>
+      useCounts={useCounts}
       value={presets}
       onChange={onChange}
       narrow={narrow}
@@ -377,7 +379,8 @@ export const StepPresetsEditor: React.FC<StepPresetsEditorProps> = ({
       canCreate={canCreate}
       rowWarning={
         warnUnusedHidden
-          ? (_name, preset) => unusedHiddenPresetWarning(preset, 0)
+          ? (name, preset) =>
+              unusedHiddenPresetWarning(preset, useCounts?.[name] ?? 0)
           : undefined
       }
       createPreset={newPreset}

@@ -272,6 +272,31 @@ suite("joined inline child: allowed and refused actions", () => {
       });
     }
 
+    test("persists a preset-only addition to a joined child", async () => {
+      const { address, revision, runPath } = await joinedChild();
+      const result = await ChildDefinitionTransaction.mutate(
+        root,
+        address,
+        await revision(),
+        (joined) => ({
+          workingFile: {
+            ...joined,
+            conditions: { gate: { usedAs: "any", script: "true" } },
+          },
+          result: 0,
+        }),
+        { action: RUN_CONTINUATION_ACTIONS.APPEND }
+      );
+      assert.strictEqual(result.changed, true);
+      const parent = await readWorkingFile(runPath);
+      const child = projectInlineDefinition(
+        wrapperBodyOf(parent.steps![0])!.body
+      );
+      assert.deepStrictEqual(child.conditions, {
+        gate: { usedAs: "any", script: "true" },
+      });
+    });
+
     test("several changed settings are all named, sorted", async () => {
       const { address, revision } = await joinedChild();
       await assert.rejects(
