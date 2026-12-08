@@ -115,12 +115,15 @@ test("the packed tarball installs and runs", async (t) => {
   await t.test(
     "the file list holds the runtime assets and nothing else",
     () => {
-      const [packed] = JSON.parse(
+      // npm 11 and older print an array of packs; npm 12 prints an object
+      // keyed by package name.
+      const report = JSON.parse(
         runNpm(["pack", "--dry-run", "--json"], {
           cwd: packageDir,
           encoding: "utf8",
         })
       );
+      const [packed] = Array.isArray(report) ? report : Object.values(report);
       const files = packed.files.map((file) => file.path);
       for (const entry of NPM_PACKAGE_ENTRIES) {
         assert.ok(
