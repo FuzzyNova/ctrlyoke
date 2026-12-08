@@ -102,30 +102,55 @@ X".
 
 ### Done
 
-- Nothing implemented yet beyond "Done already" above. Pass 1 (2026-12-08)
-  read the code and planned round 1.
+- **Round 1 (reviewed 2026-12-08, full `npm test` green):** section 1 (scalars)
+  and the shared rows.
+  - Host: `CtrlYokeConfigService.getLayer(scope)` and
+    `FullGlobalSettings.settingsByScope` (6bb6d7099).
+  - Webview layer model: Node-free `src/utils/SettingsLayerMerge.ts` (the
+    host and the drawer share one merge), `settingsLayerView.ts`
+    (`buildScopeSettingsView`, `resolveSettingLayerState`,
+    `describeInheritance`), `SettingsLayerContext` in the drawer, per-scope
+    view for the scalar sections, Reset by the active layer's own value, the
+    "also set in X" hint on `SettingInputRow`/`SettingToggleRow` (b9bdf2633).
+  - Inherited visuals: text/number placeholders, dimmed toggles/selects with
+    a header label, font size steppers (`SettingRowInheritanceContext`,
+    `InheritedDim`) (6220d80d5).
+  - Audit of controls that bypassed the shared rows: color inputs, approval
+    timeout, template select, quota direction row, aggregate defaults headers,
+    dimmed composite editors (cd2ab8fd9).
 
 ### Next
 
-- **Round 1 (queued 2026-12-08):** scalar layers, sections 1 and the shared
-  rows.
-  1. Host: `settingsByScope` in `FullGlobalSettings`
-     (`DashboardSettingsSync.handleGlobalSettingsLoadRequest`, a
-     `CtrlYokeConfigService.getLayer(scope)` accessor).
-  2. Webview layer model: pure `settingsLayerView.ts` helpers, a
-     `SettingsLayerContext` provided by `GlobalSettingsDrawer`, the drawer
-     passing a per-scope view to the scalar sections, Reset enabled by the
-     active layer's own value, and the "also set in X" hint on
-     `SettingInputRow` / `SettingToggleRow`.
-  3. Inherited visuals per control type: text/number placeholders (clearing
-     deletes the key), dimmed toggles/selects with "inherited from …",
-     font size steppers.
-  4. Audit of settings rows and controls that bypass the shared rows.
-- **Round 2:** preset libraries edit and rename across scopes (section 2),
-  same-name-in-both-scopes behaviour; wording pass on the scope toggle
-  (section 3, order-of-work 4); user docs and CHANGELOG.
+- **Round 2 (queued 2026-12-08):**
+  1. Round 1 fix-ups (see "Found in review" below).
+  2. Preset libraries: edit and rename across scopes, same-name-in-both-scopes
+     behaviour (section 2).
+  3. Wording pass on the scope toggle (section 3, order-of-work 4).
+  4. User docs (`docs/guide/settings.md`) and CHANGELOG for sections 1–3.
 - **Round 3 (if needed):** whole-spec review against the code, Playwright
   check of the drawer, move the spec to `dev/implemented/`.
+
+### Found in review (round 1)
+
+- `SettingInputRow` exposes its inheritance context to _every_ text/number
+  input inside it, so composite editors pick up the row's state: in the mobile
+  control bar editor, clearing one shortcut's label or sequence runs the row
+  Reset (deleting every shortcut and the layout) and the sequence editor gets
+  stuck in edit mode; in `ModelPricingEditor`, clearing the model-ID draft or a
+  rate wipes all pricing overrides; while inheriting, each label input loses
+  its own placeholder to the whole inherited JSON.
+- The control bar row's dim and Reset follow only
+  `terminal.mobileCustomShortcuts`; a layer that sets only
+  `terminal.mobileBarLayout` shows as inheriting and can't be reset.
+- The control bar's `needsIdBackfill` effect copies legacy (id-less) inherited
+  shortcuts into the active layer on mount (pre-existing).
+- `PermissionListEditor`'s blur writes the list unconditionally, so focusing
+  and leaving an inheriting list copies it into the active layer
+  (pre-existing).
+- `commitClearedField` swallows the commit and does nothing when the row has
+  no `onReset`, leaving the field empty but the value stored.
+- Clearing a text field always deletes the key, so a workspace can no longer
+  override a non-empty user string with `""` (see Decisions).
 
 ### Decisions
 
@@ -138,16 +163,37 @@ X".
   makes each control show "own value, else inherited value", makes the
   existing `canResetSetting(source === activeScope)` rule mean "the active
   layer has a value", and gives the stepper's "inherited ± 1" for free.
-  Consumers outside the drawer keep the merged `settings`/`sources`.
+  Consumers outside the drawer keep the merged `settings`/`sources`. The
+  preset libraries (`conditionPresets`, `worktreePresets`, `stepPresets`) stay
+  merged inside the scope view (`MERGED_COLLECTION_KEYS`).
 - The workspace layer sent to the webview is the trust-filtered one
   (`getWorkspaceSettings()`), matching `getLeafSources()`, so an untrusted
   sensitive workspace value is never shown as if it applied.
 - When `workspaceLayerSharedWithUser`, only the user layer exists; the view
-  is the user view and no "also set in" hint is shown.
+  is the user view and no "also set in" hint is shown. User-only settings
+  (`WORKSPACE_FORBIDDEN_SETTING_ROOTS`) show the user state on both tabs.
 - Open question 1 (narrow controls): the stepper and small number fields show
   the dimmed value with a short "inherited" label and put the full
-  "inherits user: 14" / "default: 12" text in the tooltip.
+  "inherits user: 14" / "default: 12" text in the tooltip. In practice every
+  inheriting row shows the short label (`inherited from user` / `default`) in
+  its header, with the full text as tooltip; text fields also show it as the
+  placeholder. Aggregate controls (lists, objects) show the value dimmed with
+  no placeholder.
 - Open question 2 (no meaningful unset): every setting has a default in
-  `CTRLYOKE_SETTINGS_DEFAULTS`, so deleting a key from a layer always falls
-  back to a valid value; no exceptions planned until the audit (round 1,
-  step 4) finds one.
+  `CTRLYOKE_SETTINGS_DEFAULTS`. The audit found only enum selects whose empty
+  option writes `""` on purpose (`defaults.agent` "None", `commit.harness`
+  "Inherit active harness", `defaults.harness` "Auto-detect"); they stay
+  explicit values, and Reset is their "inherit".
+- **Clearing a text field (refines section 1).** Clearing deletes the key when
+  the value the layer would inherit is already empty (default `""`/unset), and
+  writes `""` otherwise, so a workspace can still override a non-empty user
+  string with an empty one; Reset is always "go back to inheriting". Number
+  fields always delete on clear. _Nathan: confirm, or say if clearing should
+  always delete (losing the empty override)._
+- `SettingsLayerMerge.ts` imports both schema JSON files to know which paths
+  accept `null`, which adds them to the webview bundle. Accepted for now;
+  revisit only if bundle size becomes a concern.
+- The scope toggle is a released feature (v0.10.0), so the scalar behaviour
+  change is a CHANGELOG **Changed** entry; preset library editing follows the
+  unreleased-feature rule (rewrite its **Added** entry) where the library has
+  not shipped.
