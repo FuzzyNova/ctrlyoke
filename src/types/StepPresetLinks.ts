@@ -35,6 +35,7 @@ import {
   PROMPT_PROPERTIES,
   STEP_TYPES,
 } from "./DashboardConstants";
+import type { PresetsPatch } from "./PresetsPatch";
 import { materializeStepPreset } from "./StepPresetMaterializer";
 import { getDeclaredPreset } from "../utils/McpNamedPresets";
 import { isRecord } from "../utils/JsonTypeGuards";
@@ -855,6 +856,22 @@ export function applyStepPresetMapChange<T>(
     new Set()
   ) as T;
   return changed ? { definition: next, changed, detached } : unchanged;
+}
+
+/**
+ * The maps steps written into `definition` resolve against once the same
+ * write's presets patch (already merged by `mergePresetsPatch`) is applied.
+ * Pass it to {@link adoptLinkedSteps} so a step arriving with a patch that
+ * adds its preset keeps its link.
+ */
+export function linkScopeAfterPatch(
+  definition: StepPresetLinkScope | undefined,
+  merged: PresetsPatch | undefined
+): StepPresetLinkScope {
+  return {
+    stepPresets: merged?.stepPresets ?? definition?.stepPresets,
+    conditions: merged?.conditions ?? definition?.conditions,
+  };
 }
 
 /**

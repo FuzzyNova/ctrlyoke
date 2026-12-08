@@ -1,4 +1,8 @@
-import { detachStaleLinks } from "../types/StepPresetLinks";
+import {
+  adoptLinkedSteps,
+  detachStaleLinks,
+  linkScopeAfterPatch,
+} from "../types/StepPresetLinks";
 import { writeChildLaunchAnchor } from "../utils/RunDefinitionAnchor";
 import {
   isChildRunAddress,
@@ -2830,9 +2834,15 @@ export class WorkingFileManager {
           topology,
           requestedIndex,
           [
-            ensureStepIds([...topology.steps, ...stripStepRuntime([step])]).at(
-              -1
-            )!,
+            ensureStepIds([
+              ...topology.steps,
+              ...stripStepRuntime(
+                adoptLinkedSteps(
+                  [step],
+                  linkScopeAfterPatch(source, mergedPresets)
+                )
+              ),
+            ]).at(-1)!,
           ]
         );
         const shiftedReferences = findShiftedStepReferences(
@@ -3846,7 +3856,16 @@ export class WorkingFileManager {
 
       // Now write back the steps array (merged or direct from memory)
       // CRITICAL: Preserve _runtime metadata during save (Phase 4: Per-Prompt Session Management)
-      detachStaleLinks({ ...workingFile, steps: this.queueAccess.getSteps() });
+      // Checked against the maps this same write leaves in place: a step
+      // arriving with the patch that adds its preset is not stale.
+      detachStaleLinks({
+        ...workingFile,
+        ...linkScopeAfterPatch(
+          workingFile,
+          options.definitionProperties as PresetsPatch | undefined
+        ),
+        steps: this.queueAccess.getSteps(),
+      });
       workingFile.steps = this.queueAccess
         .getSteps()
         .map(stripViewOnlyWorkflowStepFields);

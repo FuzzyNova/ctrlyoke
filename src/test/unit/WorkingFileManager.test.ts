@@ -35,12 +35,14 @@ import { WorkingFileManager } from "../../core/WorkingFileManager";
 import type { IWorkingFileQueueAccess } from "../../core/WorkingFileManager";
 import { PromptQueue } from "../../core/PromptQueue";
 import { sanitizeClipboardWorkflowStep } from "../../core/WorkflowStepSanitizer";
+import { expandStepPresetReferences } from "../../types/StepPresetLinks";
 import { WorkflowLineageRepository } from "../../core/orchestration/WorkflowLineageRepository";
 import type {
   PromptFile,
   PromptRuntimeMetadata,
   PromptStep,
   RunRef,
+  StepPreset,
   SubWorkflowStep,
   WorkingFile,
   WorkingFileWorktreeRuntime,
@@ -3138,6 +3140,51 @@ suite("WorkingFileManager", () => {
         ["workflow", "script", "prompt"]
       );
       assert.strictEqual((after.steps![3] as PromptStep).prompt, "");
+    });
+
+    test("insertStepAtRun keeps a linked step's link only where the run defines the same preset", async () => {
+      const preset = {
+        step: { prompt: "Review the diff." },
+      } as StepPreset;
+      const arriving = () =>
+        expandStepPresetReferences({
+          stepPresets: { review: preset },
+          steps: [{ preset: "review" }],
+        }).steps[0] as unknown as WorkflowStep;
+      const { workflowKey, runRef, runFilePath } = await makeIdleRun();
+
+      // The run lacks the preset: inserted expanded, unlinked.
+      const first = await WorkingFileManager.insertStepAtRun(
+        workspace,
+        workflowKey,
+        runRef,
+        0,
+        arriving(),
+        1
+      );
+      let file = JSON.parse(
+        await fs.readFile(runFilePath, "utf8")
+      ) as WorkingFile;
+      assert.strictEqual((file.steps![1] as any).preset, undefined);
+      assert.strictEqual(
+        (file.steps![1] as PromptStep).prompt,
+        "Review the diff."
+      );
+
+      // The same write adds the preset: the link is kept.
+      await WorkingFileManager.insertStepAtRun(
+        workspace,
+        workflowKey,
+        runRef,
+        0,
+        arriving(),
+        first.definitionRevision,
+        undefined,
+        { stepPresets: { review: preset } }
+      );
+      file = JSON.parse(await fs.readFile(runFilePath, "utf8")) as WorkingFile;
+      assert.strictEqual((file.steps![1] as any).preset, "review");
+      assert.ok(file.stepPresets?.review);
     });
 
     test("insertStepAtRun splices the step and shifts currentIndex, bumping the definition revision only", async () => {
