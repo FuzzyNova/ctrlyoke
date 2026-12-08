@@ -2,7 +2,7 @@
 
 - **Found:** 2026-12-07 by Claude (claude-cli), diagnosing a VS Code window crash with Nathan
 - **Area:** `src/core/WorkflowInstance.ts` (`resolveRunEndReservation`, `settleActiveExecutionWorktree`, `settleManagedWorktree`)
-- **Severity:** medium
+- **Resolution:** fixed in this commit
 
 ## Symptom
 

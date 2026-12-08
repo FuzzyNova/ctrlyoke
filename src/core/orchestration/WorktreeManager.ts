@@ -1224,7 +1224,8 @@ export class WorktreeManager {
               recordPath,
               record,
               info,
-              keep
+              keep,
+              options.merge === true
             );
           }
 
@@ -1770,8 +1771,24 @@ export class WorktreeManager {
     recordPath: string,
     record: ManagedWorktreeOwnershipRecord,
     info: WorktreeInfo,
-    keep: boolean
+    keep: boolean,
+    merge: boolean
   ): Promise<WorktreeCompletionResult> {
+    const watermark = getManagedWorktreeWatermark(record);
+    const mergeResult =
+      merge && watermark !== record.baseCommit
+        ? await this.mergeManagedWorktree(info)
+        : undefined;
+    if (mergeResult) {
+      await this.persistRuntime({
+        mergeOutcome: mergeResult.mergeOutcome,
+        ...(mergeResult.conflictFiles
+          ? { conflictFiles: mergeResult.conflictFiles }
+          : {}),
+        ...(mergeResult.message ? { message: mergeResult.message } : {}),
+        updatedAt: this.now(),
+      });
+    }
     if (keep) {
       await this.writeRecord(recordPath, {
         ...record,
@@ -1792,6 +1809,7 @@ export class WorktreeManager {
       });
       return {
         landingOutcome: WORKTREE_LANDING_OUTCOMES.NO_CHANGES,
+        ...(mergeResult ? { mergeOutcome: mergeResult.mergeOutcome } : {}),
         directoryOutcome: WORKTREE_DIRECTORY_OUTCOMES.KEPT,
         branchState: WORKTREE_BRANCH_STATES.PRESENT,
         branchName: info.branchName,
@@ -1810,7 +1828,8 @@ export class WorktreeManager {
       info,
       WORKTREE_LANDING_OUTCOMES.NO_CHANGES,
       false,
-      0
+      0,
+      mergeResult
     );
   }
 

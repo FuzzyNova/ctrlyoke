@@ -7219,6 +7219,10 @@ export class WorkflowInstance
     // (this runs in the startup pipeline's `finally`), nor fails a run
     // whose outcome is already recorded.
     try {
+      const cancelled =
+        !paused &&
+        this.workflowRuntime.stopped &&
+        !this.workflowExecutor.endedOnPause();
       const reservation = this.resolveRunEndReservation(paused);
       const integrationCleanup = await this.settleExecutionIntegrations(
         options,
@@ -7229,7 +7233,8 @@ export class WorkflowInstance
       await this.settleRunEndReservations(
         options,
         reservation,
-        integrationCleanup
+        integrationCleanup,
+        cancelled
       );
     } catch (error) {
       Log.error(
@@ -7320,7 +7325,8 @@ export class WorkflowInstance
     cleanup: StrictArtifactCleanup = {
       strictArtifactCleanupSucceeded: true,
       strictArtifactCleanupMessage: undefined,
-    }
+    },
+    cancelled = false
   ): Promise<void> {
     // Only a started run reaches settlement, and a run needs a state root.
     const workspaceRoot = this.executionWorkspace.stateRoot;
@@ -7334,7 +7340,8 @@ export class WorkflowInstance
       reservation.terminalWorktreeRun,
       reservation.managedTerminalRun,
       retainedCleanup.strictArtifactCleanupSucceeded,
-      retainedCleanup.strictArtifactCleanupMessage
+      retainedCleanup.strictArtifactCleanupMessage,
+      cancelled
     );
     await this.releaseExecutionReservations(
       reservation.preserveWorktreeReservation,
@@ -7642,7 +7649,8 @@ export class WorkflowInstance
     terminalWorktreeRun: boolean,
     managedTerminalRun: boolean,
     strictArtifactCleanupSucceeded: boolean,
-    strictArtifactCleanupMessage: string | undefined
+    strictArtifactCleanupMessage: string | undefined,
+    cancelled: boolean
   ): Promise<void> {
     if (terminalWorktreeRun && this.activeWorktree) {
       const worktree = this.activeWorktree;
@@ -7651,10 +7659,19 @@ export class WorkflowInstance
       this.worktreeManager.releaseRuntimeTrust(worktree);
       if (managedTerminalRun) {
         try {
-          await this.settleManagedWorktree(worktree, {
-            artifactsClean: strictArtifactCleanupSucceeded,
-            cleanupMessage: strictArtifactCleanupMessage,
-          });
+          await this.settleManagedWorktree(
+            worktree,
+            {
+              artifactsClean: strictArtifactCleanupSucceeded,
+              cleanupMessage: strictArtifactCleanupMessage,
+            },
+            cancelled
+              ? {
+                  ...managedWorktreeSettlement(this.worktreeResolution.config),
+                  merge: false,
+                }
+              : undefined
+          );
         } catch (error) {
           Log.error(
             `[inst:${this.id.slice(0, 8)}] Managed worktree settlement failed:`,

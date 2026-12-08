@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Stopping or cancelling a managed worktree run now commits its changes to its branch without merging them into the checkout. Continue resumes the run from that branch, and merging happens when the run completes.
+
 ### Added
 
 - **Hide a condition preset from agents.** A condition preset can set `mcp: false`. Agents using the ctrlyoke MCP server then don't see it in `workflow_status`, can't name it in `append_step` or `edit_step`, and aren't pointed to it by the ungated-steps warning. The workflow's own `{ use }` references to it still resolve when the workflow runs. In the dashboard, each condition preset has an **Available to agents (MCP)** checkbox, and a preset the workflow defines that agents can't use and no step refers to is flagged, with **Remove unused** in the section header. See [Condition presets](https://ctrlyoke.dev/docs/workflows/end-conditions#condition-presets).
