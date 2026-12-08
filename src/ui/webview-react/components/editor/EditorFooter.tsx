@@ -34,7 +34,9 @@ import type {
 export const EDITOR_FOOTER_HEIGHT = "var(--cy-editor-footer-height)";
 
 /**
- * Footer width (px) below which the Run split button drops its chevron.
+ * Footer width (px) below which the Run split button drops its chevron and the
+ * Agent and Skills quick pickers are hidden (both stay in the properties
+ * drawer), so Permissions and Resume Session keep their place on the right.
  * `MobileFooterNav` reads the same threshold to keep its edge buttons aligned
  * with that button's left edge.
  */
@@ -238,18 +240,25 @@ export const EditorFooter: React.FC<EditorFooterProps> = ({
                 disabled={harnessScopedPickerDisabled}
                 disabledReason={harnessScopedPickerDisabledReason}
               />
-              <AgentQuickPicker
-                isNarrow={isMediumWidth}
-                showLabel={!isMediumWidth}
-                disabled={harnessScopedPickerDisabled}
-                disabledReason={harnessScopedPickerDisabledReason}
-              />
-              <SkillsQuickPicker
-                isNarrow={isMediumWidth}
-                showLabel={!isMediumWidth}
-                disabled={harnessScopedPickerDisabled}
-                disabledReason={harnessScopedPickerDisabledReason}
-              />
+              {/* Least-used pickers go first on a small footer (both remain in
+                  the drawer's Harness tab). Unmounted rather than CSS-hidden:
+                  each picker owns dropdown state and listeners. */}
+              {!isSmallWidth && (
+                <>
+                  <AgentQuickPicker
+                    isNarrow={isMediumWidth}
+                    showLabel={!isMediumWidth}
+                    disabled={harnessScopedPickerDisabled}
+                    disabledReason={harnessScopedPickerDisabledReason}
+                  />
+                  <SkillsQuickPicker
+                    isNarrow={isMediumWidth}
+                    showLabel={!isMediumWidth}
+                    disabled={harnessScopedPickerDisabled}
+                    disabledReason={harnessScopedPickerDisabledReason}
+                  />
+                </>
+              )}
             </div>
             <div className="flex items-center gap-1">
               <PermissionsQuickPicker

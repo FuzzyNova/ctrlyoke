@@ -213,7 +213,9 @@ properties:
 Each picker starts at **Inherit (…)**, naming the value the step gets from the
 workflow or your defaults. An icon is dimmed while the step inherits, and
 highlighted once the step has its own value. Pick **Inherit** again to remove
-the override. On a narrow dashboard the pickers show only their icons.
+the override. On a narrow dashboard the pickers show only their icons, and on
+the narrowest the **Agent** and **Skills** pickers are hidden; set those from
+the [properties drawer](#properties) instead.
 
 The model and additional arguments belong to one harness. When a step runs on a
 different harness from the workflow, these pickers show **Default (…)** instead.

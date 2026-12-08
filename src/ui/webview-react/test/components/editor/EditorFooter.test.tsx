@@ -26,16 +26,16 @@ vi.mock("@components/editor/ModelQuickPicker", () => ({
   ModelQuickPicker: () => null,
 }));
 vi.mock("@components/editor/AgentQuickPicker", () => ({
-  AgentQuickPicker: () => null,
+  AgentQuickPicker: () => <span data-testid="agent-picker" />,
 }));
 vi.mock("@components/editor/SkillsQuickPicker", () => ({
-  SkillsQuickPicker: () => null,
+  SkillsQuickPicker: () => <span data-testid="skills-picker" />,
 }));
 vi.mock("@components/editor/PermissionsQuickPicker", () => ({
-  PermissionsQuickPicker: () => null,
+  PermissionsQuickPicker: () => <span data-testid="permissions-picker" />,
 }));
 vi.mock("@components/editor/ContextQuickPicker", () => ({
-  ContextQuickPicker: () => null,
+  ContextQuickPicker: () => <span data-testid="context-picker" />,
 }));
 vi.mock("@components/shared/DrawerTabBar", () => ({
   DrawerTabBar: () => null,
@@ -93,6 +93,37 @@ function renderFooter(
 ) {
   return render(<EditorFooter {...defaultProps} {...props} />);
 }
+
+describe("EditorFooter quick pickers", () => {
+  it.each([
+    ["wide", false, false],
+    ["medium", true, false],
+  ])("shows all six pickers at %s width", (_label, medium, small) => {
+    layout.medium = medium;
+    layout.small = small;
+    renderFooter();
+
+    for (const id of [
+      "agent-picker",
+      "skills-picker",
+      "permissions-picker",
+      "context-picker",
+    ]) {
+      expect(screen.getByTestId(id)).toBeInTheDocument();
+    }
+  });
+
+  it("drops Agent and Skills, not Permissions and Resume Session, at small width", () => {
+    layout.medium = true;
+    layout.small = true;
+    renderFooter();
+
+    expect(screen.queryByTestId("agent-picker")).toBeNull();
+    expect(screen.queryByTestId("skills-picker")).toBeNull();
+    expect(screen.getByTestId("permissions-picker")).toBeInTheDocument();
+    expect(screen.getByTestId("context-picker")).toBeInTheDocument();
+  });
+});
 
 describe("EditorFooter run menu", () => {
   it("keeps the menu items in order and shows disabled reasons", async () => {
