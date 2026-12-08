@@ -55,7 +55,9 @@ describe("GlobalSettingsDrawer", () => {
       "aria-pressed",
       "false"
     );
-    expect(screen.getByRole("group", { name: "Settings scope" })).toHaveAttribute(
+    expect(
+      screen.getByRole("group", { name: "Settings scope" })
+    ).toHaveAttribute(
       "title",
       "Choose which layer's values to see and edit. New items go to User."
     );

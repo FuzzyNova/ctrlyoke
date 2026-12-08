@@ -119,8 +119,9 @@ export function ConditionPresetsCard({
       <p className="text-xs text-description-fg mb-2">
         Named gates a workflow can attach to its steps. Check a preset to copy
         it into every new workflow; existing workflows are not changed. Built-in
-        presets can&apos;t be edited, but you can duplicate one. {newItemsGoToScope(activeScope)}
-        An existing preset is edited where it is stored.
+        presets can&apos;t be edited, but you can duplicate one.{" "}
+        {newItemsGoToScope(activeScope)} An existing preset is edited where it
+        is stored.
       </p>
       <div
         className="flex items-center gap-1.5 text-xs text-description-fg mb-2"

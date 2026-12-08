@@ -114,7 +114,6 @@ export function applyScopedPresetEdit<T>(edit: ScopedPresetEdit<T>): void {
   const added = Object.keys(next).filter(
     (name) => editable(name) && !has(combined, name)
   );
-  for (const name of [...removed, ...added]) entryPath(path, name);
 
   if (removed.length === 1 && added.length === 1) {
     const [from] = removed;

@@ -733,9 +733,9 @@ export function AgentSkillsManagerSection({
       <div className="space-y-2">
         <p className="text-xs text-description-fg">{getContextDescription()}</p>
         <p className="text-xs text-description-fg">
-          Save to ctrlyoke for fine-grained control via properties. {newItemsGoToScope(activeScope)}
-          Workspace directories are project-scoped; user directories apply
-          globally.
+          Save to ctrlyoke for fine-grained control via properties.{" "}
+          {newItemsGoToScope(activeScope)} Workspace directories are
+          project-scoped; user directories apply globally.
         </p>
       </div>
 

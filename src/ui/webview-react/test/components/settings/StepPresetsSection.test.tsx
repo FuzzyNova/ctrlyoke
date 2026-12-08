@@ -111,6 +111,13 @@ describe("StepPresetsSection", () => {
     ]);
   });
 
+  it("says where new presets go, as separate sentences", () => {
+    setup(SETTING_SCOPES.WORKSPACE);
+    expect(
+      screen.getByText(/New items go to Workspace\. An existing entry/)
+    ).toBeTruthy();
+  });
+
   it("makes built-ins read-only with Duplicate and no Delete", () => {
     const update = setup();
     expect(screen.queryByLabelText("Delete preset fix-tests")).toBeNull();
