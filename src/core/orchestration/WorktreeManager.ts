@@ -468,6 +468,14 @@ const MERGE_LEASE_WAIT_INITIAL_DELAY_MS = 250;
 /** Largest backoff delay of the D4d sibling merge-lease wait. */
 const MERGE_LEASE_WAIT_MAX_DELAY_MS = 2_000;
 
+/** Runtime-only directories a cancelled managed checkout can recreate. */
+const MANAGED_WORKTREE_RUNTIME_LEFTOVER_PATHS = [
+  ".ctrlyoke/temp",
+  ".ctrlyoke/dev",
+  ".ctrlyoke/logs",
+  ".vscode-test",
+] as const;
+
 async function defaultSleep(ms: number, signal?: AbortSignal): Promise<void> {
   await waitForRetryDelay(ms, signal);
 }
@@ -2133,6 +2141,7 @@ export class WorktreeManager {
           );
         }
         await this.assertManagedPathIsAvailable(
+          sourceCheckoutRoot,
           worktreePath,
           existingCheckout?.worktreePath
         );
@@ -3608,6 +3617,7 @@ export class WorktreeManager {
   }
 
   private async assertManagedPathIsAvailable(
+    repositoryRoot: string,
     worktreePath: string,
     expectedPath?: string
   ): Promise<void> {
@@ -3619,10 +3629,89 @@ export class WorktreeManager {
           `Managed worktree path is not an available directory: ${worktreePath}`
         );
       }
-      throw new Error(`Managed worktree path collision: ${worktreePath}`);
+      const registeredWorktree = (await listGitWorktrees(repositoryRoot)).some(
+        (entry) => pathsEqual(entry.worktreePath, worktreePath)
+      );
+      if (registeredWorktree) {
+        throw new Error(`Managed worktree path collision: ${worktreePath}`);
+      }
+
+      const entries = await fs.readdir(worktreePath, { withFileTypes: true });
+      if (
+        entries.length > 0 &&
+        (await this.containsOnlyManagedRuntimeLeftovers(worktreePath, entries))
+      ) {
+        for (const relativePath of MANAGED_WORKTREE_RUNTIME_LEFTOVER_PATHS) {
+          await fs.rm(path.join(worktreePath, relativePath), {
+            recursive: true,
+            force: true,
+          });
+        }
+        await fs.rmdir(path.join(worktreePath, ".ctrlyoke")).catch((error) => {
+          if (
+            !hasErrnoCode(error, NODE_ERROR_CODES.ENOENT) &&
+            !hasErrnoCode(error, NODE_ERROR_CODES.ENOTEMPTY)
+          ) {
+            throw error;
+          }
+        });
+        await fs.rmdir(worktreePath);
+        Log.info(
+          `[WorktreeManager] Removed runtime leftovers at managed worktree path ${worktreePath}`
+        );
+        return;
+      }
+      const names = entries.slice(0, 10).map((entry) => entry.name);
+      const listed = names.length ? names.join(", ") : "(empty directory)";
+      const more =
+        entries.length > names.length
+          ? `, and ${entries.length - names.length} more`
+          : "";
+      throw new Error(
+        `Managed worktree path collision: ${worktreePath}. Top-level entries: ${listed}${more}. Remove the directory and continue again.`
+      );
     } catch (error) {
       if (!hasErrnoCode(error, NODE_ERROR_CODES.ENOENT)) throw error;
     }
+  }
+
+  private async containsOnlyManagedRuntimeLeftovers(
+    root: string,
+    entries: import("fs").Dirent[],
+    parentRelativePath = ""
+  ): Promise<boolean> {
+    for (const entry of entries) {
+      const relativePath = parentRelativePath
+        ? `${parentRelativePath}/${entry.name}`
+        : entry.name;
+      const allowedPath = MANAGED_WORKTREE_RUNTIME_LEFTOVER_PATHS.some(
+        (allowed) => allowed === relativePath
+      );
+      const allowedParent = MANAGED_WORKTREE_RUNTIME_LEFTOVER_PATHS.some(
+        (allowed) => allowed.startsWith(`${relativePath}/`)
+      );
+      const withinAllowedPath = MANAGED_WORKTREE_RUNTIME_LEFTOVER_PATHS.some(
+        (allowed) => relativePath.startsWith(`${allowed}/`)
+      );
+      if (!allowedPath && !allowedParent && !withinAllowedPath) return false;
+      if (entry.isSymbolicLink()) return false;
+      if (allowedPath && !entry.isDirectory()) return false;
+      if (entry.isDirectory()) {
+        const childPath = path.join(root, relativePath);
+        if (
+          !(await this.containsOnlyManagedRuntimeLeftovers(
+            root,
+            await fs.readdir(childPath, { withFileTypes: true }),
+            relativePath
+          ))
+        ) {
+          return false;
+        }
+      } else if (!entry.isFile()) {
+        return false;
+      }
+    }
+    return true;
   }
 
   /**

@@ -2,7 +2,7 @@
 
 - **Found:** 2026-12-07 by Claude (claude-cli), resuming a crashed workflow with Nathan
 - **Area:** `src/core/orchestration/WorktreeManager.ts` (`assertManagedPathIsAvailable`), harness process-tree kill
-- **Severity:** medium
+- **Resolution:** fixed in this commit; the detached-descendant process-tree kill investigation is tracked in `dev/bugs/backlog/cancelled-harness-tree-kill-misses-detached-descendants.md`
 
 ## Symptom
 

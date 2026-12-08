@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Continuing a managed worktree run now removes an unregistered leftover directory when it contains only ctrlyoke runtime files from a cancelled run. A directory with other contents still reports what is inside and asks you to remove it.
+
 ### Changed
 
 - Stopping or cancelling a managed worktree run now commits its changes to its branch without merging them into the checkout. Continue resumes the run from that branch, and merging happens when the run completes.
