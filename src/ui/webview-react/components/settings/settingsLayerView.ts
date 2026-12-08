@@ -159,3 +159,29 @@ export function resolveSettingLayerState(
     alsoSetIn: alsoSet ? other : undefined,
   };
 }
+
+/** A value as the inherited label prints it. */
+function formatInheritedValue(value: unknown): string {
+  if (value === undefined || value === null) return "none";
+  if (typeof value === "string") return value === "" ? "(empty)" : value;
+  if (typeof value === "boolean") return value ? "on" : "off";
+  if (typeof value === "number") return String(value);
+  return JSON.stringify(value);
+}
+
+export interface InheritanceText {
+  /** Full text: `inherits user: 14` or `default: 12`. Placeholders, tooltips. */
+  text: string;
+  /** Short text for the row header: `inherited from user` or `default`. */
+  label: string;
+}
+
+/** The one source an inheriting layer's value comes from, never both. */
+export function describeInheritance(
+  state: Pick<SettingLayerState, "inheritedFrom" | "inheritedValue">
+): InheritanceText {
+  const value = formatInheritedValue(state.inheritedValue);
+  return state.inheritedFrom === SETTING_SCOPES.USER
+    ? { text: `inherits user: ${value}`, label: "inherited from user" }
+    : { text: `default: ${value}`, label: "default" };
+}

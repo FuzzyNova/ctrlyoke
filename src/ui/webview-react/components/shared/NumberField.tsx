@@ -5,6 +5,10 @@ import type {
 } from "@root/types/WebviewMessageTypes";
 import { clamp } from "@utils/number";
 import { SettingInputRow } from "./SettingInputRow";
+import {
+  commitClearedField,
+  useSettingRowInheritance,
+} from "./SettingRowInheritanceContext";
 
 export interface NumberFieldProps {
   id: string;
@@ -35,19 +39,6 @@ export function NumberField({
   onReset,
   activeScope,
 }: NumberFieldProps) {
-  const [localValue, setLocalValue] = useState(String(value));
-  const focused = useRef(false);
-
-  useEffect(() => {
-    if (!focused.current) {
-      setLocalValue(String(value));
-    }
-  }, [value]);
-
-  const displayNum = Number(localValue);
-  const isInvalid =
-    Number.isFinite(displayNum) && (displayNum < min || displayNum > max);
-
   return (
     <SettingInputRow
       label={label}
@@ -57,6 +48,55 @@ export function NumberField({
       onReset={onReset}
       activeScope={activeScope}
     >
+      <NumberFieldInput
+        id={id}
+        value={value}
+        min={min}
+        max={max}
+        step={step}
+        onChange={onChange}
+        note={note}
+      />
+    </SettingInputRow>
+  );
+}
+
+type InputProps = Pick<
+  NumberFieldProps,
+  "id" | "value" | "min" | "max" | "step" | "onChange" | "note"
+>;
+
+/** Rendered inside the row so it can read the row's inheritance state. */
+function NumberFieldInput({
+  id,
+  value,
+  min,
+  max,
+  step,
+  onChange,
+  note,
+}: InputProps) {
+  const inheritance = useSettingRowInheritance();
+  const inheriting = inheritance?.inheriting === true;
+  const shown = inheriting ? "" : String(value);
+  const [localValue, setLocalValue] = useState(shown);
+  const focused = useRef(false);
+
+  useEffect(() => {
+    if (!focused.current) {
+      setLocalValue(shown);
+    }
+  }, [shown]);
+
+  const displayNum = Number(localValue);
+  const clearing = inheritance !== null && localValue.trim() === "";
+  const isInvalid =
+    !clearing &&
+    Number.isFinite(displayNum) &&
+    (displayNum < min || displayNum > max);
+
+  return (
+    <>
       <input
         id={id}
         type="number"
@@ -64,12 +104,18 @@ export function NumberField({
         max={max}
         step={step}
         value={localValue}
+        placeholder={inheriting ? inheritance?.text : undefined}
+        title={inheriting ? inheritance?.text : undefined}
         onChange={(e) => setLocalValue(e.target.value)}
         onFocus={() => {
           focused.current = true;
         }}
         onBlur={(e) => {
           focused.current = false;
+          if (commitClearedField(inheritance, e.target.value)) {
+            setLocalValue("");
+            return;
+          }
           const next = Number(e.target.value);
           if (Number.isFinite(next)) {
             onChange(clamp(next, min, max));
@@ -85,6 +131,6 @@ export function NumberField({
         </p>
       )}
       {note && <p className="text-xs text-description-fg mt-1">{note}</p>}
-    </SettingInputRow>
+    </>
   );
 }
