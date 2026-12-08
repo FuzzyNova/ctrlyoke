@@ -7,6 +7,7 @@ import type { PresetLink } from "../../types/CtrlYokeTypes";
 import {
   COMPATIBILITY_DIAGNOSTIC_SEVERITIES,
   CTRLYOKE_FILE_KINDS,
+  WORKFLOW_VALIDATION_WARNING_CODES,
 } from "../../types/DashboardConstants";
 import {
   CURRENT_SCHEMA_VERSIONS,
@@ -157,6 +158,50 @@ suite("PromptFileParser step preset references", () => {
     );
     const { schemaVersion: _version, ...saved } = buildAuthoredWorkflow(parsed);
     assert.deepStrictEqual(saved, document);
+  });
+
+  test("an unresolved reference raises its own warning, not the empty-step one", async () => {
+    const parsed = await parseYaml({
+      stepPresets: authored().stepPresets,
+      steps: [
+        { prompt: "First." },
+        { preset: "nowhere" },
+        { preset: "changelog" },
+        { preset: "nowhere", enabled: false },
+        { prompt: "" },
+      ],
+    });
+    const byPointer = new Map<string, Json>(
+      parsed.warnings.map((warning: Json) => [warning.propertyPointer, warning])
+    );
+    assert.strictEqual(
+      byPointer.get("/steps/1")?.code,
+      WORKFLOW_VALIDATION_WARNING_CODES.UNRESOLVED_STEP_PRESET
+    );
+    assert.match(byPointer.get("/steps/1")?.message, /Step 2 can't be used/);
+    assert.match(
+      byPointer.get("/steps/1")?.message,
+      /'nowhere' is not defined/
+    );
+    assert.strictEqual(
+      byPointer.get("/steps/2")?.code,
+      WORKFLOW_VALIDATION_WARNING_CODES.UNRESOLVED_STEP_PRESET
+    );
+    assert.match(
+      byPointer.get("/steps/2")?.message,
+      /missing required param 'area'/
+    );
+    assert.strictEqual(byPointer.has("/steps/3"), false, "disabled is fine");
+    assert.strictEqual(
+      byPointer.get("/steps/4")?.code,
+      WORKFLOW_VALIDATION_WARNING_CODES.EMPTY_STEP
+    );
+    assert.strictEqual(
+      parsed.warnings.filter(
+        (warning: Json) => warning.propertyPointer === "/steps/1"
+      ).length,
+      1
+    );
   });
 
   test("a step preset's own step cannot be a reference", () => {

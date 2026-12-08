@@ -48,6 +48,7 @@ import {
   hasExecutableSteps,
   emptyStepField,
   isUnfinishedStep,
+  unresolvedPresetReason,
   type ScriptProperties,
   type WorkflowValidationResult,
   type WorkflowValidationWarning,
@@ -2606,7 +2607,8 @@ export class PromptFileParser {
 
   /**
    * One `EMPTY_STEP` warning per enabled prompt or inline script step with no
-   * text yet, for a working file's load: the queue, the `finalStep` and, at any
+   * text yet (`UNRESOLVED_STEP_PRESET` instead for a step preset reference that
+   * could not be expanded), for a working file's load: the queue, the `finalStep` and, at any
    * depth, the steps of multi-step inline definitions. This is the single
    * place the warning is raised; `collectStepValidation` only decides whether
    * an empty step is an error. `items` is the authored list, so a `parallel:`
@@ -2635,11 +2637,20 @@ export class PromptFileParser {
     const visitStep = (step: unknown, label: string, pointer: string): void => {
       if (!isObject(step)) return;
       if (isUnfinishedStep(step)) {
-        warnings.push({
-          code: WORKFLOW_VALIDATION_WARNING_CODES.EMPTY_STEP,
-          message: `${label} is empty, so this workflow can't run until it is written or disabled`,
-          propertyPointer: pointer,
-        });
+        const unresolved = unresolvedPresetReason(step);
+        warnings.push(
+          unresolved === undefined
+            ? {
+                code: WORKFLOW_VALIDATION_WARNING_CODES.EMPTY_STEP,
+                message: `${label} is empty, so this workflow can't run until it is written or disabled`,
+                propertyPointer: pointer,
+              }
+            : {
+                code: WORKFLOW_VALIDATION_WARNING_CODES.UNRESOLVED_STEP_PRESET,
+                message: `${label} can't be used, so this workflow can't run until it is fixed or disabled: ${unresolved}`,
+                propertyPointer: pointer,
+              }
+        );
         return;
       }
       const definition = step.workflow;

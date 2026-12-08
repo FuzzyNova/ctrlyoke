@@ -5334,7 +5334,9 @@ export class WorkflowExecutor {
    */
   private assertStepHasText(step: WorkflowStep, viewIndex: number): void {
     if (!isUnfinishedStep(step)) return;
-    throw new EmptyStepError(describeEmptyStep(emptyStepLabel(viewIndex)));
+    throw new EmptyStepError(
+      describeEmptyStep(emptyStepLabel(viewIndex), step)
+    );
   }
 
   private substitutionFailurePhaseLabel(

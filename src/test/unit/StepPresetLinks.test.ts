@@ -255,6 +255,42 @@ suite("StepPresetLinks", () => {
       );
     });
 
+    test("a started unresolved placeholder keeps its reference and _runtime", () => {
+      const authored = {
+        stepPresets: { changelog },
+        steps: [{ preset: "missing", name: "Kept" }, { preset: "changelog" }],
+        finalStep: { preset: "gone" },
+      };
+      const expanded = expandStepPresetReferences(authored) as Json;
+      steps(expanded)[0]._runtime = { stepId: "s1", startedAt: 5 };
+      steps(expanded)[1]._runtime = { stepId: "s2", startedAt: 6 };
+      expanded.finalStep._runtime = { stepId: "f", startedAt: 7 };
+      const collapsed = collapseLinkedSteps(expanded);
+      assert.deepStrictEqual(steps(collapsed), [
+        {
+          preset: "missing",
+          name: "Kept",
+          _runtime: { stepId: "s1", startedAt: 5 },
+        },
+        { preset: "changelog", _runtime: { stepId: "s2", startedAt: 6 } },
+      ]);
+      assert.deepStrictEqual(collapsed.finalStep, {
+        preset: "gone",
+        _runtime: { stepId: "f", startedAt: 7 },
+      });
+    });
+
+    test("an edited started placeholder is written in full", () => {
+      const expanded = expandStepPresetReferences({
+        steps: [{ preset: "missing" }],
+      }) as Json;
+      steps(expanded)[0]._runtime = { stepId: "s1", startedAt: 5 };
+      steps(expanded)[0].prompt = "Now written.";
+      const collapsed = collapseLinkedSteps(expanded);
+      assert.strictEqual(steps(collapsed)[0].prompt, "Now written.");
+      assert.strictEqual(steps(collapsed)[0].presetLink, undefined);
+    });
+
     test("round-trips untouched", () => {
       const authored = {
         stepPresets: { changelog },

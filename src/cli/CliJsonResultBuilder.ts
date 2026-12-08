@@ -107,7 +107,7 @@ export interface CliValidationJsonResult {
    * are per-harness compatibility results, while these hold for the workflow
    * whatever it runs on — and because `--strict` is defined over compatibility
    * codes only, these do not affect `success`, except the unfinished-step
-   * findings (`EMPTY_STEP`, `EMPTY_INLINE_WORKFLOW`): those also fail the
+   * findings (`EMPTY_STEP`, `UNRESOLVED_STEP_PRESET`, `EMPTY_INLINE_WORKFLOW`): those also fail the
    * result, with `errorCode: "unfinished-steps"`, because the workflow cannot run.
    */
   warnings: WorkflowValidationWarning[];

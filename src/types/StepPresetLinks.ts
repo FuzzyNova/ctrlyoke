@@ -554,8 +554,11 @@ function collapseNode(
   if (!isLinkedStep(step)) return step;
   const link = step.presetLink;
   // A started queue step keeps what it ran. The final step runs once per
-  // pass, so it stays linked.
-  if (!context.finalStep && hasStarted(step)) return withoutMarker(step);
+  // pass, so it stays linked. An unresolved placeholder ran nothing (it failed
+  // as an internal error), so it keeps its reference and its `_runtime`.
+  if (!context.finalStep && link.unresolved === undefined && hasStarted(step)) {
+    return withoutMarker(step);
+  }
   const detach = (reason: LinkDetachReason): StepRecord => {
     settings.onDetached?.({
       preset: link.preset,

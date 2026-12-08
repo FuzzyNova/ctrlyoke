@@ -430,7 +430,8 @@ export class ExecutionPreviewService {
       .map((target) => ({
         ...(target.isFinalStep ? {} : { stepIndex: target.stepIndex }),
         message: describeEmptyStep(
-          emptyStepLabel(target.isFinalStep ? undefined : target.stepIndex)
+          emptyStepLabel(target.isFinalStep ? undefined : target.stepIndex),
+          this.authoredStep(authoredWorkflow, target)
         ),
       }));
     const managedMcpServers = await new McpRegistryFileManager(

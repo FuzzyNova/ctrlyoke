@@ -5911,6 +5911,12 @@ export const WORKFLOW_VALIDATION_WARNING_CODES = {
    * "New … step"). Loads with this in a working file; refused everywhere else.
    */
   EMPTY_STEP: "empty-step",
+  /**
+   * A step is linked to a step preset that cannot be used (an unknown name or
+   * a missing required param). It loads as an unfinished placeholder, so it is
+   * raised instead of `EMPTY_STEP` for that step, and is refused the same way.
+   */
+  UNRESOLVED_STEP_PRESET: "unresolved-step-preset",
 } as const;
 
 // ============================================================================

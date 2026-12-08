@@ -2018,6 +2018,51 @@ export function isUnfinishedStep(step: unknown): boolean {
 }
 
 /**
+ * Why a step linked to a step preset could not be expanded (an unknown preset
+ * or an unusable param), or undefined for any other step.
+ */
+export function unresolvedPresetReason(step: unknown): string | undefined {
+  if (typeof step !== "object" || step === null) return undefined;
+  const link = (step as StepPresetLinkProperty).presetLink;
+  return isUnresolvedPresetLink(link) ? link?.unresolved : undefined;
+}
+
+/** One unfinished pending step: its label and, for an unresolved reference, why. */
+export interface UnfinishedStepEntry {
+  label: string;
+  /** Set when the step is a step preset reference that could not be expanded. */
+  unresolvedReason?: string;
+}
+
+function findUnfinishedPendingEntries(
+  steps: readonly unknown[],
+  finalStep?: unknown
+): UnfinishedStepEntry[] {
+  const isPending = (step: unknown): boolean => {
+    const runtime = (step as { _runtime?: { completedAt?: unknown } } | null)
+      ?._runtime;
+    return runtime?.completedAt === undefined;
+  };
+  const entry = (step: unknown, index: number | undefined) => {
+    const unresolvedReason = unresolvedPresetReason(step);
+    return {
+      label: emptyStepLabel(index),
+      ...(unresolvedReason !== undefined ? { unresolvedReason } : {}),
+    };
+  };
+  const entries: UnfinishedStepEntry[] = [];
+  steps.forEach((step, index) => {
+    if (isUnfinishedStep(step) && isPending(step)) {
+      entries.push(entry(step, index));
+    }
+  });
+  if (finalStep && isUnfinishedStep(finalStep)) {
+    entries.push(entry(finalStep, undefined));
+  }
+  return entries;
+}
+
+/**
  * The enabled, still-pending steps that have no text, as the labels a message
  * names: `Step 3` (1-based, flat queue position, as the steps panel numbers
  * them) and `Final step`. A step that has already finished or was skipped
@@ -2030,21 +2075,9 @@ export function findUnfinishedPendingSteps(
   steps: readonly unknown[],
   finalStep?: unknown
 ): string[] {
-  const isPending = (step: unknown): boolean => {
-    const runtime = (step as { _runtime?: { completedAt?: unknown } } | null)
-      ?._runtime;
-    return runtime?.completedAt === undefined;
-  };
-  const labels: string[] = [];
-  steps.forEach((step, index) => {
-    if (isUnfinishedStep(step) && isPending(step)) {
-      labels.push(emptyStepLabel(index));
-    }
-  });
-  if (finalStep && isUnfinishedStep(finalStep)) {
-    labels.push(emptyStepLabel(undefined));
-  }
-  return labels;
+  return findUnfinishedPendingEntries(steps, finalStep).map(
+    (entry) => entry.label
+  );
 }
 
 /** `Step 3` or `Final step`: how a message names a step by its flat 1-based position (`undefined` = the final step). */
@@ -2054,26 +2087,42 @@ export function emptyStepLabel(queueIndex: number | undefined): string {
     : `Step ${queueIndex + 1}`;
 }
 
-/** What a run, dry run or editor says about one unfinished step. */
-export function describeEmptyStep(label: string): string {
-  return `${label} is empty, so it can't run until it is written or disabled`;
+/**
+ * What a run, dry run or editor says about one unfinished step. A step linked
+ * to a step preset that cannot be used says why instead of calling itself empty.
+ */
+export function describeEmptyStep(label: string, step?: unknown): string {
+  const reason = unresolvedPresetReason(step);
+  return reason === undefined
+    ? `${label} is empty, so it can't run until it is written or disabled`
+    : `${label} can't run: ${reason}`;
 }
 
 /**
  * The refusal for a run that would start or resume with unfinished steps
- * (naming each), or undefined when every enabled pending step has text.
+ * (naming each, and why for an unresolved step preset reference), or undefined
+ * when every enabled pending step has text.
  */
 export function unfinishedStepsRefusal(
   steps: readonly unknown[],
   finalStep?: unknown
 ): string | undefined {
-  const labels = findUnfinishedPendingSteps(steps, finalStep);
-  if (labels.length === 0) return undefined;
-  const list =
-    labels.length > 1
-      ? `${labels.slice(0, -1).join(", ")} and ${labels[labels.length - 1]}`
-      : (labels[0] ?? "");
-  return `${list} ${labels.length > 1 ? "are" : "is"} empty, so this workflow can't run until ${labels.length > 1 ? "they are" : "it is"} written, disabled or deleted`;
+  const entries = findUnfinishedPendingEntries(steps, finalStep);
+  if (entries.length === 0) return undefined;
+  const many = entries.length > 1;
+  if (entries.some((entry) => entry.unresolvedReason !== undefined)) {
+    const parts = entries.map((entry) =>
+      entry.unresolvedReason === undefined
+        ? `${entry.label} is empty`
+        : `${entry.label} can't be used: ${entry.unresolvedReason}`
+    );
+    return `${parts.join("; ")}, so this workflow can't run until ${many ? "they are" : "it is"} fixed, disabled or deleted`;
+  }
+  const labels = entries.map((entry) => entry.label);
+  const list = many
+    ? `${labels.slice(0, -1).join(", ")} and ${labels[labels.length - 1]}`
+    : (labels[0] ?? "");
+  return `${list} ${many ? "are" : "is"} empty, so this workflow can't run until ${many ? "they are" : "it is"} written, disabled or deleted`;
 }
 
 /**
