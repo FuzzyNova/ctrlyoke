@@ -322,9 +322,11 @@ import {
 } from "./utils/McpToolDefinitions";
 import { validateMcpToolCall } from "./utils/McpSchemaValidator";
 import {
+  linkMcpPresetStep,
   materializeMcpStepPreset,
   summarizeMcpStepPresets,
 } from "./utils/McpStepPresetResolver";
+import { linkedPresetName } from "./types/StepPresetLinks";
 import { mergePatchIntoPatch } from "./utils/PresetsPatch";
 import type { PresetsPatch } from "./types/PresetsPatch";
 import {
@@ -812,6 +814,10 @@ function materializeAppendStep(
         throw new Error(`preset: ${boundaryErrors.join("; ")}`);
       }
     }
+    // The queued step stays linked to the workflow's preset, so the carried
+    // conditions come from its expansion and nothing is added to the workflow.
+    const linkedStep = linkMcpPresetStep(workingFile, step, presetStep);
+    if (linkedStep) return linkedStep;
     if (Object.keys(conditionsPatch).length > 0) {
       onConditionsPatch?.(conditionsPatch);
     }
@@ -2026,6 +2032,7 @@ export class CtrlYokeMCPServer {
         index,
         ...stepContentPreview(p, preview),
         ...(p.name?.trim() ? { name: p.name.trim() } : {}),
+        ...(linkedPresetName(p) ? { preset: linkedPresetName(p) } : {}),
         ...getWorkflowStatusTruncation(stepType, preview !== prompt),
         status: stepStatuses[index],
         ...((stepStatuses[index] === STEP_STATUS.COMPLETED ||

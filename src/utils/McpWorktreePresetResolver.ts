@@ -20,6 +20,7 @@ import {
   type McpWorktreePresetSummary,
   type McpWorktreePresetUse,
 } from "./McpToolDefinitions";
+import { isLinkedStep } from "../types/StepPresetLinks";
 import { isWorktreePresetReference } from "../types/WorktreePresetResolver";
 import {
   agentVisiblePresets,
@@ -183,7 +184,7 @@ function inlineLaneParts(inline: SubWorkflowStep["workflow"]):
  * Take apart a step that has exactly the shape `wrapPromptStepAsLane` builds:
  * a `type: workflow` wrapper holding only display fields and runtime, around
  * an inline lane definition (see {@link inlineLaneParts}) with no name of its
- * own. Any other workflow step (a file reference, an inline script or
+ * own. A linked root (`{ preset, params, worktree }`) is accepted too. Any other workflow step (a file reference, an inline script or
  * multi-step definition, `onFail`, a definition that declares `vars`,
  * `worktreePresets`, `conditions` or `maxSteps`, a `false` worktree,
  * or none) is not an agent lane, and MCP cannot edit it.
@@ -200,19 +201,21 @@ export function agentLaneParts(step: WorkflowStep): AgentLaneParts | undefined {
     return undefined;
   }
   const inline = inlineLaneParts(wrapper.workflow);
-  if (
-    !inline ||
-    Object.prototype.hasOwnProperty.call(inline.promptFields, "name")
-  ) {
-    return undefined;
-  }
-  const { name, enabled, color, _runtime } = wrapper;
+  if (!inline) return undefined;
+  // A linked root (a `{ preset, params, worktree }` reference, expanded) gets
+  // its `name` from the preset; the wrapper's own name wins for the lane. An
+  // authored name inside an ordinary root is not a lane.
+  const linkedRoot = isLinkedStep(inline.promptFields);
+  const { name: inheritedName, ...rootFields } = inline.promptFields;
+  if (!linkedRoot && inheritedName !== undefined) return undefined;
+  const { name: wrapperName, enabled, color, _runtime } = wrapper;
+  const name = wrapperName ?? (linkedRoot ? inheritedName : undefined);
   return {
     promptStep: {
       ...(name === undefined ? {} : { name }),
       ...(enabled === undefined ? {} : { enabled }),
       ...(color === undefined ? {} : { color }),
-      ...inline.promptFields,
+      ...rootFields,
       ...(_runtime === undefined ? {} : { _runtime }),
     } as PromptStep,
     worktree: inline.worktree,

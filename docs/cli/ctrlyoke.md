@@ -769,7 +769,7 @@ not counted as attempts of their own.
 
 JSON output is one object with `runRef`, `steps[]`, and `finalStep`. Each queue
 step carries its `selector`, `index`, `name`, `state`, `harness`, `model`,
-`elapsedSeconds`, `attempts`, and `prompt`; a queue step that will run next in a
+`elapsedSeconds`, `attempts`, and `prompt`; a step that is or was linked to a step preset also has `preset`; a queue step that will run next in a
 non-terminal run also has `next: true`. Absent values are `null`.
 `finalStep` uses `selector: "final"` and lists `passes[]`, one per final-step
 pass, each with its own `selector` (`final:1`, `final:2`, …), `pass`, `state`,
@@ -1082,7 +1082,9 @@ ctrlyoke step edit replacement.ctrlyoke.yaml --workflow release --run 7 --index 
 `--prompt` and the file argument are mutually exclusive. An edit is accepted
 for any not-yet-executed step, including the failed step of a settled errored
 run, and while another process executes the target run; the completed prefix
-and in-flight step remain protected.
+and in-flight step remain protected. Editing a step that is linked to a step
+preset unlinks it: the step is stored in full with your change and no longer
+follows later edits to the preset.
 
 ### `ctrlyoke step remove`
 

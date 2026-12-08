@@ -102,6 +102,38 @@ export function isLinkedStep(value: unknown): value is StepRecord & {
 }
 
 /**
+ * The name of the step preset a step stands for, for display and listings
+ * (`workflow_status`, CLI JSON): a pending linked step's marker, a started
+ * step's `_runtime.presetLink`, a raw reference, or the same on a lane's
+ * single-step inline root. Undefined for an ordinary step.
+ */
+export function linkedPresetName(step: unknown): string | undefined {
+  if (!isRecord(step)) return undefined;
+  if (isLinkedStep(step)) return step.presetLink.preset;
+  if (isStepPresetReference(step)) return step.preset;
+  const runtime = step[PROMPT_PROPERTIES.RUNTIME];
+  if (isRecord(runtime) && isRecord(runtime.presetLink)) {
+    const started = runtime.presetLink.preset;
+    if (typeof started === "string") return started;
+  }
+  const nested = step[PROMPT_PROPERTIES.WORKFLOW_REF];
+  if (
+    step[PROMPT_PROPERTIES.STEP_TYPE] === STEP_TYPES.WORKFLOW &&
+    isRecord(nested) &&
+    !isMultiStepInlineDefinition(
+      nested as unknown as InlineSubWorkflowDefinition
+    )
+  ) {
+    return isLinkedStep(nested)
+      ? nested.presetLink.preset
+      : isStepPresetReference(nested)
+        ? nested.preset
+        : undefined;
+  }
+  return undefined;
+}
+
+/**
  * Whether a step has started: its `_runtime` holds anything beyond the stable
  * step id, or a file wrapper recorded the file it launched. A started linked
  * step is written in full (a reference would let a later preset edit change

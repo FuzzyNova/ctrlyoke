@@ -1091,6 +1091,7 @@ suite("CLI history inspection command handlers", () => {
                 terminalStatus: "completed",
                 // Over an hour, so the text ELAPSED column renders hours.
                 elapsed: 3725,
+                presetLink: { preset: "plan-preset" },
               },
             },
             {
@@ -1233,6 +1234,12 @@ suite("CLI history inspection command handlers", () => {
       );
       assert.strictEqual(value.steps[0].attempts, 2);
       assert.strictEqual(value.steps[0].elapsedSeconds, 3725);
+      // A step that started linked to a step preset names it; others omit it.
+      assert.strictEqual(
+        (value.steps[0] as { preset?: string }).preset,
+        "plan-preset"
+      );
+      assert.ok(!("preset" in value.steps[1]));
       assert.strictEqual(
         value.steps[1].name,
         "Appended step with no definition snapshot"

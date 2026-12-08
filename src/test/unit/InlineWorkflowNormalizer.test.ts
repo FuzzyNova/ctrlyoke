@@ -5,6 +5,7 @@ import {
   type AuthoredInlineWorkflowDefinition,
   type PromptFile,
 } from "../../types/CtrlYokeTypes";
+import { expandStepPresetReferences } from "../../types/StepPresetLinks";
 import { normalizeInlineWorkflowDefinition } from "../../core/InlineWorkflowNormalizer";
 
 function authored(
@@ -391,6 +392,33 @@ suite("InlineWorkflowNormalizer", () => {
         describeInvalidInlineSubWorkflowDefinition(cyclic) ?? "",
         /contain itself/
       );
+    });
+  });
+
+  suite("linked lane roots", () => {
+    test("a lane's reference root launches the parent's current expansion", () => {
+      const parent = (prompt: string) => ({
+        stepPresets: { fix: { step: { name: "Fix", prompt } } },
+        steps: [
+          {
+            type: "workflow",
+            workflow: { preset: "fix", worktree: { mode: "managed" } },
+          },
+        ],
+      });
+      for (const prompt of ["Fix it.", "Fix it twice."]) {
+        // The parent's read boundary expands the lane root against its map.
+        const expanded = expandStepPresetReferences(parent(prompt));
+        const root = (expanded.steps[0] as { workflow: object })
+          .workflow as AuthoredInlineWorkflowDefinition;
+        const { promptFile } = normalizeInlineWorkflowDefinition(root);
+        assert.strictEqual(
+          (promptFile.steps[0] as { prompt?: string }).prompt,
+          prompt
+        );
+        assert.ok(!("presetLink" in promptFile.steps[0]));
+        assert.deepStrictEqual(promptFile.worktree, { mode: "managed" });
+      }
     });
   });
 });

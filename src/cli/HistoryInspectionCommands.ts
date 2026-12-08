@@ -1,4 +1,5 @@
 import type { RunAddress } from "../types/SubWorkflowTypes";
+import { linkedPresetName } from "../types/StepPresetLinks";
 import { ChildRunStore } from "../core/orchestration/ChildRunStore";
 import {
   ChildRunSegmentCollisionError,
@@ -1265,6 +1266,8 @@ interface HistoryStepRow {
   selector: string;
   index: number;
   name: string | null;
+  /** The step preset the step is, or was, linked to. */
+  preset?: string;
   state: string;
   harness: string | null;
   model: string | null;
@@ -1359,6 +1362,7 @@ export async function stepsHistoryCommand(
       selector: formatCliStepSelector(stepIndex),
       index: stepIndex,
       name: step.name?.trim() || null,
+      ...(linkedPresetName(step) ? { preset: linkedPresetName(step) } : {}),
       state: historyWorkingStepState(step._runtime),
       harness: step._runtime?.harness ?? null,
       model: step._runtime?.model ?? null,

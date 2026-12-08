@@ -1,4 +1,5 @@
 import * as path from "path";
+import { linkedPresetName } from "../types/StepPresetLinks";
 import {
   getExecutionRuntime,
   getScriptStepDisplayText,
@@ -186,6 +187,8 @@ export interface CliJsonScriptOutput {
 export interface CliJsonStepResult {
   index: number;
   name: string | null;
+  /** The step preset the step is, or was, linked to. Absent for other steps. */
+  preset?: string;
   parallelGroupId: string | null;
   type: StepType;
   enabled: boolean;
@@ -637,6 +640,7 @@ function buildStepResult(
   return {
     index,
     name: step.name ?? null,
+    ...(linkedPresetName(step) ? { preset: linkedPresetName(step) } : {}),
     parallelGroupId:
       input.promptFile?.parallelGroups?.find(
         (group) => index >= group.startIndex && index <= group.endIndex
