@@ -117,6 +117,63 @@ describe("WorkflowPropertiesPanel library copies, MCP summary and inline roots",
     );
   });
 
+  it("confirms unchecking a referenced library step preset with detach wording and linked step labels", () => {
+    const preset: StepPreset = { step: { prompt: "Review" } };
+    setGlobal({ stepPresets: { lib: preset } });
+    useSettingsStore
+      .getState()
+      .updateWorkflowProperty("stepPresets", { lib: preset });
+    useWorkflowStore.setState({
+      steps: [
+        {
+          name: "Review changes",
+          prompt: "Review",
+          presetLink: { preset: "lib", fingerprint: "test" },
+        },
+      ],
+      finalStep: {
+        prompt: "Review",
+        presetLink: { preset: "lib", fingerprint: "test" },
+      },
+    });
+    render(<WorkflowPropertiesPanel />);
+    postMessage.mockClear();
+    fireEvent.click(toggle(/^Step presets \(/));
+    fireEvent.click(screen.getByLabelText("Include lib in this workflow"));
+    expect(
+      screen.getByText(
+        /2 references use 'lib'\. Linked steps: Review changes, Final Step\. Removing it detaches those steps\./
+      )
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(postMessage).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByLabelText("Include lib in this workflow"));
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    expect(postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: MESSAGE_TYPES.SET_WORKFLOW_STEP_PRESET,
+        presets: {},
+      })
+    );
+  });
+
+  it("keeps unresolved-reference wording when unchecking a referenced condition preset", () => {
+    setGlobal({ conditionPresets: { quiet: hiddenCondition } });
+    useSettingsStore.getState().setWorkflowProperties({
+      conditions: { quiet: hiddenCondition },
+      endCondition: { use: "quiet" },
+    });
+    render(<WorkflowPropertiesPanel />);
+    fireEvent.click(toggle(/^Condition presets \(/));
+    fireEvent.click(screen.getByLabelText("Include quiet in this workflow"));
+    expect(
+      screen.getByText(
+        /1 reference uses 'quiet'\. Removing it leaves those references unresolved\./
+      )
+    ).toBeInTheDocument();
+  });
+
   describe("checking a library row keeps mcp: false", () => {
     it("for a condition preset", () => {
       setGlobal({ conditionPresets: { quiet: hiddenCondition } });

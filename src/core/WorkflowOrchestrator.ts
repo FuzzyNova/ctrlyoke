@@ -211,7 +211,11 @@ import type {
 } from "../types/WebviewMessageTypes";
 import type { PendingParallelGroupRange } from "./ParallelGroupTopology";
 import { Log } from "../utils/Log";
-import { hasPresetsPatch, mergePresetsPatch } from "../utils/PresetsPatch";
+import {
+  hasPresetsPatch,
+  mergePresetsPatch,
+  PresetsPatchConflictError,
+} from "../utils/PresetsPatch";
 import {
   PRESETS_PATCH_ACTIONS,
   type PresetsPatch,
@@ -4813,9 +4817,11 @@ export class WorkflowOrchestrator
             existing as SubWorkflowStep,
             deeper,
             commit.authored,
-            commit.identified
+            commit.identified,
+            deeper.length > 0 ? commit.containingPresets : undefined
           );
-      } catch {
+      } catch (error) {
+        if (error instanceof PresetsPatchConflictError) throw error;
         throw inlineWrapperLost(segment);
       }
       // A snapshot is never taken from the client; the recorded one is carried
@@ -4840,6 +4846,8 @@ export class WorkflowOrchestrator
       return replacement;
     };
 
+    const basePresetsPatch =
+      deeper.length === 0 ? commit.containingPresets : undefined;
     if (base.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
       let definitionRevision: number | undefined;
       try {
@@ -4852,7 +4860,7 @@ export class WorkflowOrchestrator
           clientId,
           expectedDefinitionRevision,
           async (instance) => {
-            await instance.replaceStepByKey(segment, build);
+            await instance.replaceStepByKey(segment, build, basePresetsPatch);
             definitionRevision = instance.getQueueState().definitionRevision;
           },
           async (workspaceRoot) => {
@@ -4863,7 +4871,8 @@ export class WorkflowOrchestrator
               segment,
               build,
               expectedDefinitionRevision,
-              this.lineageRepository
+              this.lineageRepository,
+              basePresetsPatch
             );
             definitionRevision = written.definitionRevision;
             return written.definitionRevision;
@@ -4899,7 +4908,7 @@ export class WorkflowOrchestrator
         expectedDescriptorRevision,
         clientId
       );
-      await instance.replaceStepByKey(segment, build);
+      await instance.replaceStepByKey(segment, build, basePresetsPatch);
     } catch (error) {
       instance.expectDefinitionRevision(undefined);
       throw error;
@@ -5016,6 +5025,9 @@ export class WorkflowOrchestrator
           base,
           inlinePath: [placement.replaceSegment],
           authored: wrapper.workflow as InlineWrapperCommit["authored"],
+          ...(commit.containingPresets
+            ? { containingPresets: commit.containingPresets }
+            : {}),
           expectedDefinitionRevision,
           expectedDescriptorRevision,
         },
@@ -5055,12 +5067,20 @@ export class WorkflowOrchestrator
     };
     const write = () =>
       "finalStep" in placement
-        ? this.updateFinalStepInQueue(mutation, wrapper, undefined, clientId)
+        ? this.updateFinalStepInQueue(
+            mutation,
+            wrapper,
+            undefined,
+            clientId,
+            commit.containingPresets
+          )
         : this.insertWorkflowStepAfterIndex(
             mutation,
             placement.afterIndex,
             wrapper,
-            clientId
+            clientId,
+            undefined,
+            commit.containingPresets
           ).then(() => undefined);
     try {
       if (!freshDraft) {
@@ -6748,6 +6768,8 @@ export class WorkflowOrchestrator
       ) => Promise<T>;
       /** The edit, applied to the projection's in-memory queue; the service commits it. */
       inline: (queue: PromptQueue) => Promise<T>;
+      /** Presets the edited inline root refers to in its containing workflow. */
+      inlineContainingPresets?: PresetsPatch;
     }
   ): Promise<T> {
     this.assertTargetsShownJoinedChildRun(clientId, mutation);
@@ -6758,7 +6780,8 @@ export class WorkflowOrchestrator
       return this.inlineProjectionService.applyEdit(
         clientId,
         mutation,
-        arms.inline
+        arms.inline,
+        arms.inlineContainingPresets
       );
     }
     if (mutation?.address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
@@ -7163,6 +7186,8 @@ export class WorkflowOrchestrator
       onlyIfUndefined?: boolean;
       ensureHarnessAndModel?: boolean;
       allowDeletes?: boolean;
+      /** Presets an inline projection's root `worktree` refers to in its containing workflow. */
+      presetsPatch?: PresetsPatch;
     } = {},
     clientId: string
   ): Promise<WorkingFilePropertiesResult | null> {
@@ -7248,6 +7273,7 @@ export class WorkflowOrchestrator
           stepsChanged,
         };
       },
+      inlineContainingPresets: options.presetsPatch,
     });
   }
 

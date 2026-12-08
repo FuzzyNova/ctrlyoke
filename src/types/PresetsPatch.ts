@@ -55,6 +55,7 @@ export const PRESETS_PATCH_ACTIONS = {
   SAVE_STEP: "save the step",
   SAVE_FINAL_STEP: "save the final step",
   UPDATE_STEPS: "update the steps",
+  UPDATE_PROPERTIES: "update workflow properties",
 } as const;
 
 export type PresetsPatchAction =

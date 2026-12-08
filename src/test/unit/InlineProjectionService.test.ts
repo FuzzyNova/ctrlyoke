@@ -137,8 +137,15 @@ async function bindDraftInstance(
       queue.expectDefinitionRevision(revision),
     replaceStepByKey: (
       key: string,
-      build: (existing: WorkflowStep | undefined) => WorkflowStep
-    ) => WorkflowInstance.prototype.replaceStepByKey.call(instance, key, build),
+      build: (existing: WorkflowStep | undefined) => WorkflowStep,
+      presetsPatch?: Parameters<WorkflowInstance["replaceStepByKey"]>[2]
+    ) =>
+      WorkflowInstance.prototype.replaceStepByKey.call(
+        instance,
+        key,
+        build,
+        presetsPatch
+      ),
   };
   (orchestrator as any).getInstanceForClient = () => instance;
   return queue;
@@ -2687,6 +2694,143 @@ suite("InlineProjectionService", () => {
       assert.deepStrictEqual(
         (await host.getViewDefinition(CLIENT_A))?.containingWorktreePresets,
         filePresets
+      );
+    });
+
+    test("picking a library worktree preset for a single-step projection root copies into the containing workflow in one write and skips identical entries", async () => {
+      const draft = await readJson(draftPath);
+      (draft.steps![1] as any).workflow = { prompt: "solo" };
+      await writeTrustedRunFile(draftPath, draft);
+      await bindDraftInstance(orchestrator, draftPath);
+      const messages = viewAs(orchestrator, [[CLIENT_A, draftAddress]]);
+      const revision = (await readJson(draftPath)).definitionRevision ?? 1;
+      const address = await orchestrator.openInlineProjection(
+        CLIENT_A,
+        draftAddress,
+        wrapperId
+      );
+      const quietLane = { mode: "managed", merge: true, mcp: false } as const;
+
+      await orchestrator.updateWorkingFileProperties(
+        mutationFor(address, revision),
+        { worktree: { use: "quietLane" } },
+        {
+          presetsPatch: {
+            worktreePresets: { quietLane: structuredClone(quietLane) },
+          },
+        },
+        CLIENT_A
+      );
+      const after = await readJson(draftPath);
+      assert.strictEqual(after.definitionRevision, revision + 1);
+      assert.deepStrictEqual(after.worktreePresets, { quietLane });
+      assert.deepStrictEqual((after.steps![1] as any).workflow, {
+        prompt: "solo",
+        worktree: { use: "quietLane" },
+      });
+      assert.deepStrictEqual(
+        lastView(messages, CLIENT_A).containingWorktreePresets,
+        { quietLane }
+      );
+
+      // Identical existing entry is not duplicated or rejected.
+      await orchestrator.updateWorkingFileProperties(
+        mutationFor(address, revision + 1),
+        { worktree: { use: "quietLane" } },
+        {
+          presetsPatch: {
+            worktreePresets: {
+              quietLane: { mcp: false, merge: true, mode: "managed" },
+            },
+          },
+        },
+        CLIENT_A
+      );
+      const afterSame = await readJson(draftPath);
+      assert.deepStrictEqual(afterSame.worktreePresets, { quietLane });
+      assert.deepStrictEqual(Object.keys(afterSame.worktreePresets ?? {}), [
+        "quietLane",
+      ]);
+
+      // A conflicting entry under the same name refuses the whole write.
+      await assert.rejects(
+        () =>
+          orchestrator.updateWorkingFileProperties(
+            mutationFor(address, afterSame.definitionRevision ?? revision + 1),
+            { worktree: { use: "quietLane" } },
+            {
+              presetsPatch: {
+                worktreePresets: {
+                  quietLane: { mode: "managed", merge: false },
+                },
+              },
+            },
+            CLIENT_A
+          ),
+        /different worktree preset named 'quietLane'/
+      );
+      const afterConflict = await readJson(draftPath);
+      assert.deepStrictEqual(afterConflict.worktreePresets, { quietLane });
+    });
+
+    test("picking a library worktree preset for a projection root on a run copies into the run's containing map", async () => {
+      const { runAddress, runPath } = await promoteToRun();
+      viewAs(orchestrator, [[CLIENT_A, runAddress]]);
+      const revision = (await readJson(runPath)).definitionRevision ?? 1;
+      const address = await orchestrator.openInlineProjection(
+        CLIENT_A,
+        runAddress,
+        wrapperId
+      );
+      const runLane = { mode: "managed", merge: true } as const;
+
+      await orchestrator.updateWorkingFileProperties(
+        mutationFor(address, revision),
+        { worktree: { use: "runLane" } },
+        { presetsPatch: { worktreePresets: { runLane } } },
+        CLIENT_A
+      );
+      const after = await readJson(runPath);
+      assert.strictEqual(after.definitionRevision, revision + 1);
+      assert.deepStrictEqual(after.worktreePresets, { runLane });
+      const inline = authoredOf((after.steps![1] as any).workflow) as any;
+      assert.deepStrictEqual(inline.worktree, { use: "runLane" });
+      assert.strictEqual(inline.worktreePresets, undefined);
+    });
+
+    test("a nested inline projection root worktree patch lands in its immediate containing definition", async () => {
+      await bindDraftInstance(orchestrator, draftPath);
+      const messages = viewAs(orchestrator, [[CLIENT_A, draftAddress]]);
+      const revision = (await readJson(draftPath)).definitionRevision ?? 1;
+      const level1 = await orchestrator.openInlineProjection(
+        CLIENT_A,
+        draftAddress,
+        wrapperId
+      );
+      const level2 = await orchestrator.openInlineProjection(
+        CLIENT_A,
+        level1,
+        "p2"
+      );
+      const lane = { mode: "managed", merge: false } as const;
+
+      await orchestrator.updateWorkingFileProperties(
+        mutationFor(level2, revision),
+        { worktree: { use: "nestedLane" } },
+        { presetsPatch: { worktreePresets: { nestedLane: lane } } },
+        CLIENT_A
+      );
+      const after = await readJson(draftPath);
+      assert.strictEqual(after.definitionRevision, revision + 1);
+      assert.strictEqual(after.worktreePresets, undefined);
+      const outer = authoredOf((after.steps![1] as any).workflow) as any;
+      assert.deepStrictEqual(outer.worktreePresets, { nestedLane: lane });
+      assert.deepStrictEqual(outer.steps[1].workflow.worktree, {
+        use: "nestedLane",
+      });
+      assert.deepStrictEqual(
+        lastView(messages, CLIENT_A).containingWorktreePresets,
+        { nestedLane: lane }
       );
     });
   });

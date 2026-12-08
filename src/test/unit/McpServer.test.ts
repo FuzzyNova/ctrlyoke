@@ -2806,6 +2806,35 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       assert.strictEqual(detached.workflow.prompt, "Changed.");
       assert.deepStrictEqual(detached.workflow.worktree, { mode: "managed" });
     });
+
+    test("edit_step with enabled: false on an unresolved linked lane root keeps the reference", async () => {
+      const server = await setup();
+      const run = await createPresetRun("unresolved-linked-lane", {});
+      const workingFile = await readRun(run);
+      workingFile.steps!.push({ prompt: "head", _runtime: { stepId: "s1" } }, {
+        type: STEP_TYPES.WORKFLOW,
+        workflow: {
+          preset: "missing",
+          worktree: { mode: "managed" },
+        },
+        _runtime: { stepId: "s2" },
+      } as unknown as WorkflowStep);
+      await writeJoinedRunFileFixture(run.runFilePath, workingFile);
+
+      await server.invokeTool("edit_step", {
+        index: 2,
+        updates: { enabled: false },
+      });
+
+      assert.deepStrictEqual(stripStepIds((await readRun(run)).steps![2]), {
+        type: STEP_TYPES.WORKFLOW,
+        enabled: false,
+        workflow: {
+          preset: "missing",
+          worktree: { mode: "managed" },
+        },
+      });
+    });
   });
 
   test("append_step does not warn about presets when none are declared", async () => {

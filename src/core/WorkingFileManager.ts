@@ -2980,7 +2980,9 @@ export class WorkingFileManager {
     stepKey: string,
     build: (existing: WorkflowStep | undefined) => WorkflowStep,
     expectedDefinitionRevision: number,
-    lineageRepository: WorkflowLineageRepository = new WorkflowLineageRepository()
+    lineageRepository: WorkflowLineageRepository = new WorkflowLineageRepository(),
+    /** Presets the replacement's inline root refers to in this containing workflow. */
+    presetsPatch?: PresetsPatch
   ): Promise<{
     workingFile: WorkingFile;
     definitionRevision: number;
@@ -2992,9 +2994,18 @@ export class WorkingFileManager {
       runRef,
       expectedDefinitionRevision,
       (source) => {
+        const mergedPresets = mergePresetsPatch(
+          source,
+          presetsPatch,
+          PRESETS_PATCH_ACTIONS.UPDATE_PROPERTIES
+        );
         if (stepKey === STEP_KEY_FORMAT.FINAL_STEP) {
           return {
-            workingFile: { ...source, finalStep: build(source.finalStep) },
+            workingFile: {
+              ...source,
+              ...(mergedPresets ?? {}),
+              finalStep: build(source.finalStep),
+            },
             result: undefined,
           };
         }
@@ -3010,7 +3021,11 @@ export class WorkingFileManager {
         const nextSteps = [...steps];
         nextSteps[index] = replacement;
         return {
-          workingFile: { ...source, steps: nextSteps },
+          workingFile: {
+            ...source,
+            ...(mergedPresets ?? {}),
+            steps: nextSteps,
+          },
           result: undefined,
         };
       },

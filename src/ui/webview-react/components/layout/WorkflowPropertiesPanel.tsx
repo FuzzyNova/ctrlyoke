@@ -50,6 +50,7 @@ import type {
 import { EXECUTION_PROPERTY_KEYS } from "@root/types/CtrlYokeTypes";
 import { resolveWorkflowUsageGuard } from "@root/types/ExecutionPropertyResolver";
 import type { InlineInheritableKey } from "@root/types/WebviewMessageTypes";
+import type { PresetsPatch } from "@root/types/PresetsPatch";
 import {
   CONDITION_USE_SITES,
   COMPATIBILITY_DIAGNOSTIC_SEVERITIES,
@@ -502,12 +503,13 @@ const WorkflowPropertiesPanelInner: React.FC<{
         : effectiveWorktree === WORKTREE_MODE_SELECTIONS.INHERIT
           ? WORKTREE_MODE_SELECTIONS.INHERIT
           : effectiveWorktree.mode;
-  // What the pickers offer besides the workflow's own presets. An inline
-  // projection's root worktree resolves against the containing workflow's
-  // map, which this panel can't write, so it offers no library presets.
+  // What the pickers offer besides the workflow's own presets. A file child's
+  // root worktree resolves against its own file's map (which this panel cannot
+  // write back to), so it offers no library presets; an inline projection's
+  // root worktree copies library picks into the containing workflow's map.
   const { library: conditionLibrary, onManagePresets: manageConditionPresets } =
     useConditionPresetPicker();
-  const worktreeLibrary = isInlineProjection
+  const worktreeLibrary = isFileFrame
     ? undefined
     : settingsWorktreeLibrary(globalSettings.worktreePresets);
   // A settings default that names a preset, resolved for comparing and seeding.
@@ -997,13 +999,29 @@ const WorkflowPropertiesPanelInner: React.FC<{
   );
 
   const postWorkflowPropertiesUpdate = useCallback(
-    (updates: Partial<WorkflowProperties>) => {
+    (
+      updates: Partial<WorkflowProperties>,
+      containingPresets?: PresetsPatch
+    ) => {
       const settingsStore = useSettingsStore.getState();
 
       for (const [property, value] of Object.entries(updates)) {
         settingsStore.updateWorkflowProperty(
           property as keyof WorkflowProperties,
           value as WorkflowProperties[keyof WorkflowProperties]
+        );
+      }
+
+      if (
+        containingPresets?.worktreePresets &&
+        settingsStore.inheritedWorkflowProperties
+      ) {
+        settingsStore.setInheritedWorkflowProperties(
+          settingsStore.inheritedWorkflowProperties,
+          {
+            ...settingsStore.containingWorktreePresets,
+            ...containingPresets.worktreePresets,
+          }
         );
       }
 
@@ -1023,6 +1041,7 @@ const WorkflowPropertiesPanelInner: React.FC<{
         // moving Trusted External Roots back to "Inherit" used to persist
         // nothing at all.
         clearedProperties: clearedWorkflowPropertyKeys(updates),
+        ...(containingPresets ?? {}),
       });
     },
     [vscode]
@@ -1117,26 +1136,33 @@ const WorkflowPropertiesPanelInner: React.FC<{
       }
       const value = next ?? false;
       if (change === WORKTREE_CONFIG_CHANGES.MODE) {
-        // A library or built-in pick is copied into the workflow's own map in
-        // the same write as the reference (decision 2), keeping its `mcp`.
+        // A library or built-in pick is copied into the map the reference
+        // resolves against in the same write (decision 2), keeping its `mcp`:
+        // the workflow's own map at the top level, or the containing workflow's
+        // map for an inline projection.
         const copy = isWorktreePresetReference(value)
-          ? presetToCopyIn(
-              value.use,
-              workflowProperties.worktreePresets,
-              worktreeLibrary
-            )
+          ? presetToCopyIn(value.use, worktreePresetCatalog, worktreeLibrary)
           : undefined;
-        postWorkflowPropertiesUpdate({
-          worktree: value,
-          ...(isWorktreePresetReference(value) && copy
-            ? {
-                worktreePresets: {
-                  ...workflowProperties.worktreePresets,
-                  [value.use]: structuredClone(copy),
-                },
-              }
-            : {}),
-        });
+        if (isInlineProjection) {
+          postWorkflowPropertiesUpdate(
+            { worktree: value },
+            isWorktreePresetReference(value) && copy
+              ? { worktreePresets: { [value.use]: structuredClone(copy) } }
+              : undefined
+          );
+        } else {
+          postWorkflowPropertiesUpdate({
+            worktree: value,
+            ...(isWorktreePresetReference(value) && copy
+              ? {
+                  worktreePresets: {
+                    ...workflowProperties.worktreePresets,
+                    [value.use]: structuredClone(copy),
+                  },
+                }
+              : {}),
+          });
+        }
         return;
       }
       const settingsStore = useSettingsStore.getState();
@@ -1150,11 +1176,13 @@ const WorkflowPropertiesPanelInner: React.FC<{
       });
     },
     [
+      isInlineProjection,
       postWorkflowPropertiesUpdate,
       syncWorkflowPropertiesForUndo,
       vscode,
       workflowProperties.worktreePresets,
       worktreeLibrary,
+      worktreePresetCatalog,
     ]
   );
 
