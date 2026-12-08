@@ -6946,9 +6946,27 @@ export class WorkflowOrchestrator
     return this.getBoundInstance(clientId)?.getCurrentPromptFile() ?? null;
   }
 
+  /**
+   * The panel instance's history manager. While the panel is bound to
+   * something that is not a resident instance (a run another process
+   * executes, which it watches), `getActiveInstance()` would build a fresh
+   * instance and re-bind the panel to it, moving the panel off what it shows
+   * in the middle of whatever asked for history (an inline drill-in's crumb
+   * label did exactly that). Reads then go through a detached manager.
+   */
   getOutputHistoryManager(): OutputHistoryManager {
+    const viewedId = this.workflowInstanceRegistry.getViewedWorkflowId(
+      this.PANEL_CLIENT_ID
+    );
+    if (viewedId && !this.workflowInstanceRegistry.findInstance(viewedId)) {
+      return (this.detachedOutputHistoryManager ??= new OutputHistoryManager(
+        this.requireWorkspaceRoot()
+      ));
+    }
     return this.getActiveInstance().outputHistoryManager;
   }
+
+  private detachedOutputHistoryManager?: OutputHistoryManager;
 
   getPriorContextProjectionOptions() {
     const workspaceRoot = this.requireWorkspaceRoot();

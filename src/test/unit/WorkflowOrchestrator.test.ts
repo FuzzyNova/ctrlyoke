@@ -1812,6 +1812,47 @@ suite("WorkflowOrchestrator active queue context key", () => {
   });
 });
 
+suite("WorkflowOrchestrator output history manager", () => {
+  test("reads history without re-binding a panel that watches an external run", () => {
+    const orchestrator = createTestOrchestrator({
+      workspaceFolderPathResolver: () => os.tmpdir(),
+    });
+    const internal = orchestrator as any;
+    // The panel shows a run another process executes: its binding names the
+    // watched lineage, which is not a resident instance.
+    const watchedKey = "cli-run-2026-12-07T20-12-13-636";
+    internal.viewerRegistry = new Map([[PANEL_CLIENT_ID, watchedKey]]);
+    internal.instances = new Map();
+    internal.retiredInstances = new Map();
+
+    const first = orchestrator.getOutputHistoryManager();
+    const second = orchestrator.getOutputHistoryManager();
+
+    assert.strictEqual(
+      internal.viewerRegistry.get(PANEL_CLIENT_ID),
+      watchedKey,
+      "the panel must stay on the run it watches"
+    );
+    assert.strictEqual(internal.instances.size, 0, "no instance is built");
+    assert.strictEqual(first, second, "the detached manager is reused");
+  });
+
+  test("returns the bound instance's manager when the panel has one", () => {
+    const orchestrator = createTestOrchestrator();
+    const internal = orchestrator as any;
+    const outputHistoryManager = new OutputHistoryManager(os.tmpdir());
+    const instance = { id: "panel-instance", outputHistoryManager };
+    internal.viewerRegistry = new Map([[PANEL_CLIENT_ID, instance.id]]);
+    internal.instances = new Map([[instance.id, instance]]);
+    internal.retiredInstances = new Map();
+
+    assert.strictEqual(
+      orchestrator.getOutputHistoryManager(),
+      outputHistoryManager
+    );
+  });
+});
+
 suite("WorkflowOrchestrator session command facade", () => {
   test("reports the no-workspace early exit without discovering sessions", async () => {
     const orchestrator = createTestOrchestrator();
