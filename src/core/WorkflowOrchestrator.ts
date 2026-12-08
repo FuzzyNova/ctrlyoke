@@ -5384,12 +5384,14 @@ export class WorkflowOrchestrator
         getViewAddress: (id) => this.getViewAddress(id),
         frames: (id) => this.inlineProjectionService.frames(id),
         readBase: async (base) =>
-          JSON.parse(
-            await fs.promises.readFile(
-              this.lineageDefinitionFilePath(base),
-              "utf8"
-            )
-          ) as WorkingFile,
+          expandStepPresetReferences(
+            JSON.parse(
+              await fs.promises.readFile(
+                this.lineageDefinitionFilePath(base),
+                "utf8"
+              )
+            ) as WorkingFile
+          ),
         baseSourceDefinitionPath: (base) =>
           this.getLineageSourceDefinitionPath(base),
         readChildRun: (runAddress) =>

@@ -1,3 +1,4 @@
+import { expandStepPresetReferences } from "../../types/StepPresetLinks";
 import { Log } from "../../utils/Log";
 import * as fs from "fs/promises";
 import * as crypto from "crypto";
@@ -475,7 +476,8 @@ export class ChildRunStore {
     if (!verified) throw new Error(`Root run file is missing: ${rootPath}`);
     const entry = {
       stamp,
-      workingFile: verified.workingFile,
+      // Linked steps come back expanded (the run file read boundary).
+      workingFile: expandStepPresetReferences(verified.workingFile),
       ...(isUntrustedRunDefinition(verified.verdict)
         ? { untrusted: "the root run's definition changed outside ctrlyoke" }
         : {}),
@@ -838,9 +840,16 @@ export class ChildRunStore {
     if (address.child)
       return (await this.readJoined(stateRoot, address as ChildRunAddress))
         .workingFile;
-    return JSON.parse(
-      await fs.readFile(WorkflowPaths.runStatePath(stateRoot, address), "utf8")
-    ) as WorkingFile;
+    // No schema gate, but linked steps still expand (the read boundary), so
+    // a pending one shows its prompt.
+    return expandStepPresetReferences(
+      JSON.parse(
+        await fs.readFile(
+          WorkflowPaths.runStatePath(stateRoot, address),
+          "utf8"
+        )
+      ) as WorkingFile
+    );
   }
 
   /**

@@ -138,6 +138,7 @@ import {
   normalizeParsedWorkingFile,
   readWorkingFileFromDisk,
 } from "./orchestration/RunFileReader";
+import { expandStepPresetReferences } from "../types/StepPresetLinks";
 import { collapseLinkedStepsForWrite } from "./orchestration/RunFileWriter";
 import { buildChildDefinitionSnapshot } from "./ChildDefinitionBuilder";
 import { readRunLaunchContext } from "./orchestration/RunLaunchContextReader";
@@ -3332,9 +3333,11 @@ export class WorkingFileManager {
               currentRevision
             );
             const snapshotBytes = await fs.readFile(snapshotPath);
-            const base = JSON.parse(
-              snapshotBytes.toString("utf8")
-            ) as WorkingFile;
+            // `current` is expanded (the read boundary), so the raw snapshot
+            // is too; otherwise any linked step reads as an edit.
+            const base = expandStepPresetReferences(
+              JSON.parse(snapshotBytes.toString("utf8")) as WorkingFile
+            );
             if (
               (base.definitionRevision ?? 1) !== pending.baseDefinitionRevision
             ) {

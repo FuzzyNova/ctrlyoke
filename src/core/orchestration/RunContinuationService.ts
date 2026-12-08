@@ -4,9 +4,11 @@ import { mergePresetsPatch } from "../../utils/PresetsPatch";
 import type { PresetsPatch } from "../../types/PresetsPatch";
 import {
   adoptLinkedSteps,
+  freezeLinkedStep,
   type StepPresetLinkScope,
 } from "../../types/StepPresetLinks";
 import * as fs from "fs/promises";
+import { normalizeParsedWorkingFile } from "./RunFileReader";
 import { isDeepStrictEqual } from "util";
 import type {
   ParallelGroupDefinition,
@@ -1007,12 +1009,13 @@ export class RunContinuationService {
     // child's `run.json` is not a run file.
     if (isChildRunAddress(address)) throw new ChildRunDirectActionError();
     try {
-      return JSON.parse(
-        await fs.readFile(
-          WorkflowPaths.runStatePath(workspaceRoot, address),
-          "utf8"
-        )
-      ) as WorkingFile;
+      const filePath = WorkflowPaths.runStatePath(workspaceRoot, address);
+      // The run file read boundary: linked steps come back expanded, so an
+      // edit to one detaches it on the next write (it is never lost).
+      return normalizeParsedWorkingFile(
+        JSON.parse(await fs.readFile(filePath, "utf8")) as WorkingFile,
+        filePath
+      );
     } catch (error) {
       throw new Error(
         `Failed to read run ${address.workflowKey}/${address.runRef}: ${getErrorMessage(error)}`
@@ -2346,10 +2349,13 @@ function claimStepIn(
       definitionRevision,
     };
   }
+  // A linked step freezes as its first attempt starts: from here the run
+  // file keeps its expansion in full (decision 8).
+  const frozen = freezeLinkedStep(step);
   const claimedStep: WorkflowStep = {
-    ...step,
+    ...frozen,
     _runtime: {
-      ...step._runtime,
+      ...frozen._runtime,
       startedAt,
       rewoundFailure: undefined,
     },

@@ -3052,6 +3052,25 @@
         "terminalFailure": {
           "type": "boolean",
           "description": "Whether a failed member remains terminal for its parallel group. False when a per-step continue policy resolved the failure."
+        },
+        "presetLink": {
+          "type": "object",
+          "description": "Set when a step that was linked to a step preset (written as `{ preset, params }`) started: the step is then stored in full, exactly as it ran, and this records the preset it came from for display. Later edits to the preset do not change it. Not substituted.",
+          "properties": {
+            "preset": {
+              "type": "string",
+              "description": "The step preset's name."
+            },
+            "params": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              },
+              "description": "The param values the step was expanded with."
+            }
+          },
+          "required": ["preset"],
+          "additionalProperties": false
         }
       }
     },

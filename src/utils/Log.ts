@@ -4,6 +4,7 @@ import { IS_DEV_MODE } from "./BuildConfig";
 import { ConfigurationUtils, PATH_CONSTANTS } from "./ConfigurationUtils";
 import { getErrorMessage } from "./ErrorUtils";
 import { secretRedactionService } from "./SecretRedactionService";
+import { setLinkedStepDetachSink } from "../types/LinkedStepWrites";
 
 /**
  * Log levels in order from most verbose (TRACE) to least verbose (ERROR), plus OFF.
@@ -385,3 +386,6 @@ export class Log {
     }
   }
 }
+
+// The pure, webview-safe write boundary for linked steps logs through here.
+setLinkedStepDetachSink((message) => Log.info(message));

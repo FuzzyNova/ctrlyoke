@@ -1,3 +1,4 @@
+import { expandStepPresetReferences } from "../../types/StepPresetLinks";
 import * as fs from "fs/promises";
 import { WorkingFileManager } from "../WorkingFileManager";
 import {
@@ -499,16 +500,19 @@ export class RunLifecycleService {
     workspaceRoot: string,
     address: WorkflowRunAddress
   ): Promise<WorkingFile> {
-    return JSON.parse(
-      await fs.readFile(
-        WorkflowPaths.runFilePath(
-          workspaceRoot,
-          address.workflowKey,
-          address.runRef
-        ),
-        "utf8"
-      )
-    ) as WorkingFile;
+    // The run file read boundary: linked steps come back expanded.
+    return expandStepPresetReferences(
+      JSON.parse(
+        await fs.readFile(
+          WorkflowPaths.runFilePath(
+            workspaceRoot,
+            address.workflowKey,
+            address.runRef
+          ),
+          "utf8"
+        )
+      ) as WorkingFile
+    );
   }
 
   async seedAndExecuteAtRun(

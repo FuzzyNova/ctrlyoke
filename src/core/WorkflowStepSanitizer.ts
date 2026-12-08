@@ -60,10 +60,11 @@ import {
 } from "../types/CtrlYokeTypes";
 import type { WorkflowDefinitionSnapshot } from "../types/WorkflowTimelineTypes";
 import {
-  collapseLinkedSteps,
   expandStepPresetReferences,
+  stripStepPresetLinkMarkers,
   unlinkStepPresetSteps,
 } from "../types/StepPresetLinks";
+import { collapseLinkedStepsLogged } from "../types/LinkedStepWrites";
 import { normalizeParallelGroupTopology } from "./ParallelGroupTopology";
 
 const BULK_EDITABLE_DISPLAY_STEP_KEYS = ["enabled", "color"] as const;
@@ -151,12 +152,19 @@ export function buildDefinitionSnapshot(
   });
   return {
     workflowName,
-    steps: stripStepRuntime(topology.steps),
+    // The marker is in-memory only; the snapshot is what will execute.
+    steps: stripStepRuntime(stripStepPresetLinkMarkers(topology.steps)),
     ...(topology.parallelGroups.length > 0
       ? { parallelGroups: topology.parallelGroups }
       : {}),
     ...(worktree !== undefined ? { worktree } : {}),
-    ...(finalStep ? { finalStep: stripStepRuntime([finalStep])[0] } : {}),
+    ...(finalStep
+      ? {
+          finalStep: stripStepRuntime(
+            stripStepPresetLinkMarkers([finalStep])
+          )[0],
+        }
+      : {}),
     ...(rewindBoundary !== undefined ? { rewindBoundary } : {}),
   };
 }
@@ -321,7 +329,7 @@ export function buildAuthoredWorkflow(
   source: Record<string, any>,
   workflowName?: string
 ): Record<string, unknown> {
-  const workingFile = collapseLinkedSteps(source);
+  const workingFile = collapseLinkedStepsLogged(source, "Save");
   const clean: Record<string, unknown> = {
     schemaVersion:
       CURRENT_SCHEMA_VERSIONS[PERSISTED_STORES.WORKFLOW_DEFINITION],
