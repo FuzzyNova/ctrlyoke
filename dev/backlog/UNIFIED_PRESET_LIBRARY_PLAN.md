@@ -566,42 +566,63 @@ orchestrated workflow: this plan, `PROPERTIES_PAGES_REDESIGN_PLAN.md` and
     step presets (it doesn't until references stage 2 puts `stepPresets`
     under undo).
 
+- **Round 6 (reviewed 2026-12-07):** three lanes. Unresolved references
+  (480253a53) and panel leftovers (cc6c23939) merged; the boundary lane
+  ended `conflict` on `StepPresetLinks.ts`, merged in 3390a693a (`isFrozen`
+  also leaves an unresolved placeholder linked). `npm test` green on the
+  combined result.
+  - References boundary fixes and freeze (35282285d): `readRun`,
+    `ChildRunStore`, `ChildDefinitionPreflight`, `RunViewPublisher` and the
+    watch coordinator's run-view read go through the read boundary; the
+    discard-rewind comparison expands its base; snapshots carry no marker;
+    info-level detach logging on Save/Extract; `RunFileReadBoundaryGuard`
+    test; freeze at first attempt on both claim paths with
+    `_runtime.presetLink`, `finalStep` stays linked, a started wrapper's
+    lane root is written in full. References stage 1 item 4 is done.
+  - Unresolved references (480253a53): `unresolved-step-preset` warning,
+    launch/resume refusal, dry run, `validate`, the mid-run `EmptyStepError`
+    path; a started unresolved placeholder keeps its reference. References
+    stage 1 item 5 is done.
+  - Panel and patch leftovers (cc6c23939): step preset rows count linked-step
+    references (`countStepPresetReferences`); unchecked rows keep their use
+    count; `PromptQueue.updateSteps`/`replaceStep` check the patch before the
+    failure rewind; `ChildDefinitionTransaction` sees preset-map additions.
+    Not done: the inline projection root `worktree` picker copy-in (carried
+    again, see Next).
+  - Review fixes (74b571a82): reset-all keeps step presets a linked step
+    refers to; the unresolved refusal no longer reads ".,"; `docs/cli`
+    lists `unresolved-step-preset`.
+
 ### Next
 
-- **Round 6 (queued 2026-12-07), three lanes:**
-  - **References boundary fixes and freeze** (engine): the raw run-file
-    readers the round 5 review found (`RunContinuationService.readRun`,
-    `ChildRunStore.readRunFileForDisplay` and `readRoot`,
-    `ChildDefinitionPreflight`, `ExternalRunWatchCoordinator`,
-    `RunViewPublisher`), the discard-rewind comparison in
-    `WorkingFileManager`, the `presetLink` marker leaking into
-    `buildDefinitionSnapshot`, detach logging on every write path, the
-    raw-reader guard test; then references stage 1 item 4 (freeze at
-    first attempt, `_runtime.presetLink`, `finalStep` stays linked, a
-    started wrapper's nested inline root written in full).
-  - **Unresolved references** (engine): references stage 1 item 5 (a
-    dedicated validation warning code, launch refusal through
-    `unfinishedStepsRefusal`, dry run, `ctrlyoke validate`, the
-    `EmptyStepError` path mid-run; a started unresolved placeholder keeps
-    its reference); the small `VarSubstitutionPolicy` nits.
-  - **Panel and patch leftovers** (webview + small engine): step preset
-    rows count linked-step references (so **Unused**, the unchecking
-    confirm, the decision 10 warning and **Remove unused** never drop a
-    referenced preset); an unchecked row keeps showing a nonzero use
-    count; the inline projection root `worktree` picker copies into the
-    containing workflow's `worktreePresets`; `PromptQueue.updateSteps` /
-    `replaceStep` check the patch before the failure rewind;
-    `ChildDefinitionTransaction`'s unchanged check sees preset-map
-    additions.
-- **Round 7:** references stage 2 (preset edits re-expand pending linked
-  steps on every path, undo over `stepPresets`, which also makes
-  reset-all's step presets undoable, the delete/rename confirm) and the
-  `INSERT_WORKFLOW_STEP`/`EXECUTE_PROMPT` boundary (clipboard sanitizer
-  accepts a reference; `adoptLinkedSteps` on insert; a multi-step inline
-  definition keeps its own links).
-- **Round 8:** references stage 3 (dashboard) and stage 4 (MCP/CLI).
-- **Round 9:** references stage 5 (docs), then a whole-spec audit of all
-  three plans and the move to `dev/implemented/`.
+- **Round 7 (queued 2026-12-07), three lanes:**
+  - **Preset edits reach pending linked steps** (engine): references stage 2
+    items 1 and 2 (re-expansion on every `SET_WORKFLOW_STEP_PRESET` path,
+    steps broadcast as well as properties; rename retargets, delete detaches;
+    undo over `stepPresets`, which also makes reset-all's step presets
+    undoable).
+  - **Boundary leftovers and insert/paste** (engine): round 6 review
+    findings (the watch coordinator's CLI-prompts raw read and a wider guard
+    pattern; the stale marker on `WorkingFileManager`'s shallow copies;
+    rewind keeps `_runtime.presetLink`; `isMultiStepDefinition`; the lane
+    Extract log wording; prove or refute the joined-child freeze
+    suspicion), then the `INSERT_WORKFLOW_STEP`/`EXECUTE_PROMPT`/clipboard
+    boundary (decision 12: a pasted reference keeps its link only where the
+    target defines that preset with the same content, else it is pasted
+    expanded and unlinked).
+  - **Panel leftovers** (webview + one engine label): references stage 2
+    item 3 (delete/rename confirm naming referencing steps), the inline
+    projection root `worktree` picker copy-in, a single-step reference
+    root counted against the containing map, and `EmptyStepError`'s
+    "Empty step:" label for an unresolved reference.
+- **Round 8:** references stage 3 (dashboard: Add step menu inserts linked
+  steps, the editor banner/Unlink/Relink/params, Edit preset everywhere)
+  and stage 4 (MCP `append_step` stores references and linked lanes,
+  `workflow_status` lists `preset`, `edit_step`/`step edit` detach, CLI
+  JSON).
+- **Round 9:** references stage 5 (docs, CHANGELOG **Added** rewrite for
+  linked steps), then a whole-spec audit of all three plans and the move to
+  `dev/implemented/`.
 
 ### Decisions
 
@@ -666,3 +687,7 @@ orchestrated workflow: this plan, `PROPERTIES_PAGES_REDESIGN_PLAN.md` and
 - The unchecking confirm counts references ("1 reference uses …"), not
   steps as decision 3's example says, because workflow-level conditions and
   root worktrees count too. Kept.
+- Renaming a workflow step preset retargets its pending linked steps to the
+  new name (they stay linked); deleting one detaches its pending linked
+  steps as full steps (the write boundary's "preset missing" rule), after
+  the stage 2 confirm. The references plan only said both ask first.
