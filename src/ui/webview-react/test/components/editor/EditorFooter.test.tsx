@@ -45,7 +45,6 @@ const defaultProps: React.ComponentProps<typeof EditorFooter> = {
   isEditMode: false,
   isPromptCompleted: false,
   isPromptBeingSent: false,
-  isPromptActivelyRunning: false,
   hasContent: true,
   hasPendingPrompts: false,
   runButtonText: "Run",
@@ -74,7 +73,6 @@ const defaultProps: React.ComponentProps<typeof EditorFooter> = {
   ] satisfies SteerDispatchTarget[],
   onQueue: vi.fn(),
   onUpdate: vi.fn(),
-  onDelete: vi.fn(),
   onCancel: vi.fn(),
   onToggleProperties: vi.fn(),
   propertiesOpen: false,
@@ -381,9 +379,15 @@ describe("EditorFooter with a preset open", () => {
     expect(save).toHaveAttribute("title", "Settings are read-only.");
   });
 
-  it("keeps Update and Delete for an ordinary edit", () => {
+  it("shows Cancel then Update, with no Delete, for an ordinary edit", () => {
     renderFooter({ isEditMode: true });
-    expect(screen.getByRole("button", { name: "Update" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Delete" })).toBeInTheDocument();
+    const cancel = screen.getByRole("button", { name: "Cancel" });
+    const update = screen.getByRole("button", { name: "Update" });
+    // Update takes Run's rightmost slot, so the rightmost button always commits.
+    expect(
+      cancel.compareDocumentPosition(update) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    expect(update.nextElementSibling).toBeNull();
+    expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
   });
 });

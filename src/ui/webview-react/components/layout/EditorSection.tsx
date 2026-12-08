@@ -44,11 +44,10 @@ import { getExternalReadOnlyLabel } from "@utils/externalRunner";
 import { formatSessionIdPreview } from "@utils/stepOverrideChips";
 import { useActiveWorkflowExternalOwner } from "@hooks/useActiveWorkflowExternalOwner";
 import { Icon } from "../shared/Icon";
-import { useSaveStepPresetStore } from "@store/saveStepPresetStore";
+import { EditorStepActions } from "../editor/EditorStepActions";
 import { presetEditorBanner } from "@utils/presetEditor";
 import { useEditedLinkedStep } from "@hooks/useEditedLinkedStep";
 import { LinkedStepBanner } from "../editor/LinkedStepBanner";
-import { getExecutionPreviewEditorSnapshot } from "@utils/executionPreview";
 import { WorkflowVariableValue } from "../shared/WorkflowVariableValue";
 import { isPromptStep } from "@root/types/CtrlYokeTypes";
 import {
@@ -183,12 +182,6 @@ const EditorSectionInner: React.FC = () => {
   const enabledMixed = bulkEnabled === MIXED_VALUE;
   const bulkToggleDisabledReason = bulkGates.toggleDisabledReason;
   const totalPrompts = steps.length;
-  // Saves what the editor shows now, unsaved edits included.
-  const editorHasContent = useEditorStore((s) => s.hasContent());
-  const saveEditorStepAsPreset = useCallback(() => {
-    const snapshot = getExecutionPreviewEditorSnapshot();
-    if (snapshot) useSaveStepPresetStore.getState().open(snapshot.step);
-  }, []);
   const [promptFileAction, setPromptFileAction] =
     useState<PromptFileAction | null>(null);
   // A file-reference prompt sends the file's text, so count that (with its
@@ -476,35 +469,14 @@ const EditorSectionInner: React.FC = () => {
           </span>
         </div>
 
-        {/* Right: prompt-file action, step overrides, and Git ignore toggle */}
-        {!isBulkMode && !presetTarget && (
-          <button
-            type="button"
-            onClick={saveEditorStepAsPreset}
-            disabled={!editorHasContent}
-            title={
-              editorHasContent
-                ? "Save as preset"
-                : "Write the step before saving it as a preset"
-            }
-            aria-label="Save as preset"
-            className="icon-btn cy-section-header-btn"
-          >
-            <Icon name="save-as" className="codicon-lg" />
-          </button>
-        )}
-        {!isExternallyManaged && isPromptMode && promptFileAction && (
-          <button
-            type="button"
-            onClick={promptFileAction.onClick}
-            disabled={promptFileAction.disabled}
-            title={promptFileAction.tooltip}
-            aria-label={promptFileAction.tooltip}
-            className="icon-btn cy-section-header-btn"
-          >
-            <Icon name={promptFileAction.icon} className="codicon-lg" />
-          </button>
-        )}
+        {/* Right: step actions (⋯ menu when compact), step overrides, and Git ignore toggle */}
+        <EditorStepActions
+          collapsed={isCompact}
+          isBulkMode={isBulkMode}
+          isExternallyManaged={isExternallyManaged}
+          externalReadOnlyLabel={externalReadOnlyLabel}
+          promptFileAction={isPromptMode ? promptFileAction : null}
+        />
         {/* A workflow step has no execution mode of its own: a file child
             runs with the mode its own file resolves, so the picker is hidden.
             An inline prompt is the step it wraps and keeps its own

@@ -42,8 +42,7 @@ export const EDITOR_FOOTER_SMALL_WIDTH = 400;
 
 interface EditorFooterProps {
   isEditMode: boolean;
-  isFinalStepMode?: boolean;
-  /** A step preset is open: the button reads Save and there is no Delete. */
+  /** A step preset is open: the button reads Save. */
   isPresetMode?: boolean;
   /** Why a preset cannot be saved to its source (preset mode only). */
   presetSaveBlockedReason?: string;
@@ -56,8 +55,6 @@ interface EditorFooterProps {
   isPromptCompleted: boolean;
   /** True when the selected prompt's status is SENT or RUNNING (prevents Update) */
   isPromptBeingSent: boolean;
-  /** True when the selected prompt's status is RUNNING specifically (prevents Delete) */
-  isPromptActivelyRunning: boolean;
   hasContent: boolean;
   hasPendingPrompts: boolean;
   runButtonText: string;
@@ -77,7 +74,6 @@ interface EditorFooterProps {
   steerTargets: SteerDispatchTarget[];
   onQueue: () => void;
   onUpdate: () => void;
-  onDelete: () => void;
   onCancel: () => void;
   onToggleProperties: () => void;
   propertiesOpen: boolean;
@@ -99,12 +95,11 @@ interface EditorFooterProps {
  * - Properties drawer toggle button
  * - Action buttons based on mode:
  *   - New mode: Run, Queue buttons
- *   - Edit mode: Update, Delete, Cancel buttons
+ *   - Edit mode: Cancel, Update buttons (Delete is in the editor header)
  * - Proper enable/disable states
  */
 export const EditorFooter: React.FC<EditorFooterProps> = ({
   isEditMode,
-  isFinalStepMode = false,
   isPresetMode = false,
   presetSaveBlockedReason,
   isBulkMode = false,
@@ -115,7 +110,6 @@ export const EditorFooter: React.FC<EditorFooterProps> = ({
   bulkHarnessOptionsDisabled = false,
   isPromptCompleted,
   isPromptBeingSent,
-  isPromptActivelyRunning,
   hasContent,
   hasPendingPrompts: _hasPendingPrompts, // Reserved for future use
   runButtonText,
@@ -132,7 +126,6 @@ export const EditorFooter: React.FC<EditorFooterProps> = ({
   steerTargets,
   onQueue,
   onUpdate,
-  onDelete,
   onCancel,
   onToggleProperties,
   propertiesOpen,
@@ -258,27 +251,25 @@ export const EditorFooter: React.FC<EditorFooterProps> = ({
                 disabledReason={harnessScopedPickerDisabledReason}
               />
             </div>
-            {!(isEditMode && isSmallWidth) && (
-              <div className="flex items-center gap-1">
-                <PermissionsQuickPicker
-                  isNarrow={isMediumWidth}
-                  showLabel={!isMediumWidth}
-                  disabled={harnessScopedPickerDisabled}
-                  disabledReason={harnessScopedPickerDisabledReason}
-                />
-                <ContextQuickPicker
-                  isNarrow={isMediumWidth}
-                  showLabel={!isMediumWidth}
-                  disabled={
-                    isExternallyManaged || linkedContentLocked || isBulkMode
-                  }
-                  disabledReason={
-                    bulkPropertyDisabledReason ??
-                    "Resume Session cannot be edited for multiple steps."
-                  }
-                />
-              </div>
-            )}
+            <div className="flex items-center gap-1">
+              <PermissionsQuickPicker
+                isNarrow={isMediumWidth}
+                showLabel={!isMediumWidth}
+                disabled={harnessScopedPickerDisabled}
+                disabledReason={harnessScopedPickerDisabledReason}
+              />
+              <ContextQuickPicker
+                isNarrow={isMediumWidth}
+                showLabel={!isMediumWidth}
+                disabled={
+                  isExternallyManaged || linkedContentLocked || isBulkMode
+                }
+                disabledReason={
+                  bulkPropertyDisabledReason ??
+                  "Resume Session cannot be edited for multiple steps."
+                }
+              />
+            </div>
           </div>
 
           {/* DrawerTabBar — independent full-width layer, enters from below */}
@@ -308,7 +299,9 @@ export const EditorFooter: React.FC<EditorFooterProps> = ({
       {/* Action buttons — always visible */}
       <div className="flex items-center gap-2 shrink-0 ml-1 pl-2 border-l border-panel-border">
         {isEditMode ? (
-          // Edit mode buttons
+          // Edit mode: Cancel, then Update rightmost — the same slot Run takes
+          // in new-prompt mode, so the rightmost button always commits. Delete
+          // lives in the editor header, away from it.
           <>
             <button
               className="btn-editor-cancel border border-btn-border px-3 py-1 text-xs rounded-sm flex items-center gap-1 bg-btn-secondary-bg text-btn-secondary-fg hover:bg-btn-secondary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
@@ -356,35 +349,6 @@ export const EditorFooter: React.FC<EditorFooterProps> = ({
                 </span>
               )}
             </button>
-
-            {!isPresetMode && (
-              <button
-                className="btn-editor-delete border border-btn-border px-3 py-1 text-xs rounded-sm flex items-center gap-1 bg-terminal-ansiRed text-terminal-foreground hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-                onClick={onDelete}
-                disabled={
-                  isExternallyManaged || isBulkMode || isPromptActivelyRunning
-                }
-                aria-label={isFinalStepMode ? "Disable" : "Delete"}
-                title={
-                  isExternallyManaged
-                    ? (externalReadOnlyLabel ?? "Read-only — external run")
-                    : isBulkMode
-                      ? "Delete steps from the context menu"
-                      : isFinalStepMode
-                        ? "Disable final step"
-                        : isPromptActivelyRunning
-                          ? "Cannot delete a prompt that is currently running"
-                          : "Delete prompt from queue"
-                }
-              >
-                <Icon name="trash" />
-                {!isMediumWidth && (
-                  <span className="btn-text">
-                    {isFinalStepMode ? "Disable" : "Delete"}
-                  </span>
-                )}
-              </button>
-            )}
           </>
         ) : (
           // New prompt mode buttons

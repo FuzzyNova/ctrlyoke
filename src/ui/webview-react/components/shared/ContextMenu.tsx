@@ -17,6 +17,8 @@ export type ContextMenuItem = {
   title?: string;
   description?: string;
   disabledTitle?: string;
+  /** Destructive (Delete): drawn in the error colour while enabled. */
+  danger?: boolean;
   onClick: () => void;
 };
 
@@ -78,6 +80,8 @@ const MENU_ITEM_CLASS =
   "cy-dropdown-row flex items-center gap-1.5 w-full px-2.5 py-1 text-xs text-left transition-colors focus-visible:bg-toolbar-hover-bg";
 const MENU_ITEM_ENABLED_CLASS =
   "text-foreground hover:bg-toolbar-hover-bg cursor-pointer";
+const MENU_ITEM_DANGER_CLASS =
+  "text-error-fg hover:bg-toolbar-hover-bg cursor-pointer";
 const MENU_ITEM_DISABLED_CLASS =
   "text-description-fg cursor-not-allowed opacity-50";
 
@@ -297,7 +301,11 @@ export function ContextMenu({
               item.description ? `${item.label} ${item.description}` : undefined
             }
             className={`${MENU_ITEM_CLASS} ${
-              item.disabled ? MENU_ITEM_DISABLED_CLASS : MENU_ITEM_ENABLED_CLASS
+              item.disabled
+                ? MENU_ITEM_DISABLED_CLASS
+                : "danger" in item && item.danger
+                  ? MENU_ITEM_DANGER_CLASS
+                  : MENU_ITEM_ENABLED_CLASS
             }`}
             disabled={item.disabled}
             title={

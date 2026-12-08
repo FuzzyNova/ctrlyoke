@@ -25,6 +25,15 @@ The row above the text shows what you are editing and a few controls:
 | **Convert to prompt file** | Moves the prompt text into a new `.prompt.md` file under `.ctrlyoke/prompts/`, opens it, and replaces the text with a reference to the file. When the prompt is already a file reference, the button reads **Open prompt file** instead.                                                                                                                                                                    |
 | Execution mode             | Overrides the step's [execution mode](/guide/terminal#interactive-and-headless): **Interactive** or **Headless**. Highlighted while the step has an override. Not shown for a sub-workflow step: a file's child uses its own, and an inline step sets it in its properties drawer or script fields.                                                                                                         |
 | **Respect .gitignore**     | When on (the default, `ui.respectGitignoreForCompletions`), file completions leave out git-ignored files. When off, ignored files are indexed in the background and may take a few seconds to appear in a large workspace.                                                                                                                                                                                  |
+| **Save as preset**         | Saves the step, including edits you haven't saved yet, as a [step preset](/guide/dashboard#add-step-menu). Works for every step type; disabled while the editor is empty.                                                                                                                                                                                                                                   |
+| **Delete step**            | Shown while you edit an existing step. Deletes it (for the final step, disables it), after asking unless you turned delete confirmations off. Off while the step is running.                                                                                                                                                                                                                                |
+
+On a narrow editor, **Save as preset**, **Convert to prompt file** and **Delete
+step** fold into one **⋯ Step actions** menu, with Delete last. When only one
+of them applies, it stays a plain button.
+
+The footer's **Cancel** and **Update** sit at its right edge while you edit a
+step, with **Update** where **Run** is for a new prompt.
 
 **Reply to Step** in a step's menu starts a new prompt that resumes that step's
 session. A banner above the editor reads **Replying to _harness_ session …**

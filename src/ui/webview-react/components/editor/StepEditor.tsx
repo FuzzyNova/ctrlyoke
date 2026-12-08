@@ -53,7 +53,6 @@ import { CodeMirrorEditor } from "./CodeMirrorEditor";
 import { PromptPropertiesDrawer } from "./PromptPropertiesDrawer";
 import { StepColorField } from "./StepColorField";
 import { EditorFooter } from "./EditorFooter";
-import { ConfirmDeleteOperationModal } from "../shared/ConfirmDeleteOperationModal";
 import { ScriptConditionEditor } from "../shared/ScriptConditionEditor";
 import { ConditionSourceSelect } from "../shared/ConditionSourceSelect";
 import { PresetReferenceSummary } from "../shared/PresetReferenceSummary";
@@ -399,8 +398,6 @@ export const StepEditor: React.FC<StepEditorProps> = ({
   const editorContainerRef = useRef<HTMLDivElement>(null);
   const initializedRef = useRef(false);
 
-  // Delete confirmation modal state
-  const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [fileRefValidation, setFileRefValidation] = useState<{
     target: string;
     exists: boolean;
@@ -509,8 +506,6 @@ export const StepEditor: React.FC<StepEditorProps> = ({
   const isPromptBeingSent =
     selectedPromptStatus === STEP_STATUS.SENT ||
     selectedPromptStatus === STEP_STATUS.RUNNING;
-  // Delete button: disabled only when prompt is actively running
-  const isPromptActivelyRunning = selectedPromptStatus === STEP_STATUS.RUNNING;
   const isPromptExecutionLocked =
     isPromptBeingSent || (isRunning && !isPromptCompleted);
   const pendingPromptEditorInsert = pendingPromptEditorInserts[0] ?? null;
@@ -1472,67 +1467,6 @@ export const StepEditor: React.FC<StepEditorProps> = ({
     cancelEdit();
   }, [cancelEdit, isBulkMode]);
 
-  // Delete prompt - shows confirmation modal (or deletes immediately when confirmDeleteOperations is false)
-  const handleDeleteClick = useCallback(() => {
-    if (
-      selectionTarget.kind === EDITOR_TARGET_KINDS.NEW_PROMPT ||
-      selectionTarget.kind === EDITOR_TARGET_KINDS.PRESET
-    ) {
-      return;
-    }
-    if (!globalSettings.confirmDeleteOperations) {
-      // Skip modal — user opted out of delete confirmation
-      if (selectionTarget.kind === FINAL_STEP_PHASES.QUEUE) {
-        postWorkflowDefinitionMutation(vscode, {
-          type: MESSAGE_TYPES.DELETE_PROMPT,
-          indices: [selectionTarget.index],
-        });
-      } else {
-        postWorkflowDefinitionMutation(vscode, {
-          type: MESSAGE_TYPES.UPDATE_FINAL_PROMPT,
-          finalStep: null,
-        });
-      }
-      cancelEdit();
-      return;
-    }
-    setShowDeleteModal(true);
-  }, [
-    selectionTarget,
-    globalSettings.confirmDeleteOperations,
-    vscode,
-    cancelEdit,
-  ]);
-
-  // Confirm delete action
-  const handleDeleteConfirm = useCallback(() => {
-    if (
-      selectionTarget.kind === EDITOR_TARGET_KINDS.NEW_PROMPT ||
-      selectionTarget.kind === EDITOR_TARGET_KINDS.PRESET
-    ) {
-      return;
-    }
-
-    if (selectionTarget.kind === FINAL_STEP_PHASES.QUEUE) {
-      postWorkflowDefinitionMutation(vscode, {
-        type: MESSAGE_TYPES.DELETE_PROMPT,
-        indices: [selectionTarget.index],
-      });
-    } else {
-      postWorkflowDefinitionMutation(vscode, {
-        type: MESSAGE_TYPES.UPDATE_FINAL_PROMPT,
-        finalStep: null,
-      });
-    }
-    setShowDeleteModal(false);
-    cancelEdit();
-  }, [selectionTarget, vscode, cancelEdit]);
-
-  // Cancel delete action
-  const handleDeleteCancel = useCallback(() => {
-    setShowDeleteModal(false);
-  }, []);
-
   // Keyboard shortcut handlers for CodeMirror — mirror the footer button disabled states
   const handleEditorRun = useCallback(() => {
     // The host refuses Run in an inline projection, where the footer hides it.
@@ -1957,12 +1891,10 @@ export const StepEditor: React.FC<StepEditorProps> = ({
         canBulkEditPromptProperties={canBulkEditPromptProperties}
         bulkPropertyDisabledReason={bulkPropertyDisabledReason}
         bulkHarnessOptionsDisabled={bulkHarnessOptionsDisabled}
-        isFinalStepMode={selectionTarget.kind === FINAL_STEP_PHASES.FINAL_STEP}
         isPresetMode={isPresetTarget}
         presetSaveBlockedReason={presetSaveBlockedReason}
         isPromptCompleted={isPromptCompleted}
         isPromptBeingSent={isPromptBeingSent}
-        isPromptActivelyRunning={isPromptActivelyRunning}
         hasContent={
           getStepDraftContent({
             stepType,
@@ -1988,7 +1920,6 @@ export const StepEditor: React.FC<StepEditorProps> = ({
         steerTargets={runDispatchTargets.steer}
         onQueue={() => executePrompt(ACTION_TYPES.QUEUE)}
         onUpdate={handleUpdate}
-        onDelete={handleDeleteClick}
         onCancel={handleCancel}
         onToggleProperties={togglePromptPropertiesDrawer}
         propertiesOpen={promptPropertiesDrawerOpen}
@@ -1998,20 +1929,6 @@ export const StepEditor: React.FC<StepEditorProps> = ({
         onDrawerTabChange={setDrawerActivePage}
         drawerHarnessId={drawerCurrentHarness}
         drawerTabOverrides={drawerTabOverrides}
-      />
-
-      {/* Delete Confirmation Modal */}
-      <ConfirmDeleteOperationModal
-        isOpen={showDeleteModal}
-        onCancel={handleDeleteCancel}
-        onConfirm={handleDeleteConfirm}
-        title="Delete Prompt"
-        message={
-          selectionTarget.kind === FINAL_STEP_PHASES.FINAL_STEP
-            ? "Disable final step?"
-            : `Are you sure you want to delete prompt ${selectionTarget.kind === FINAL_STEP_PHASES.QUEUE ? selectionTarget.index + 1 : 1}?`
-        }
-        detail="This action cannot be undone."
       />
     </div>
   );

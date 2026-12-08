@@ -1,13 +1,18 @@
 import React from "react";
 import { fireEvent, render, screen, act } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { EditorSection } from "@components/layout/EditorSection";
 import { useEditorStore } from "@store/editorStore";
 import { useSettingsStore } from "@store/settingsStore";
 import { useUiStore } from "@store/uiStore";
-import { useSaveStepPresetStore } from "@store/saveStepPresetStore";
 import { useWorkflowStore } from "@store/workflowStore";
+import { useSaveStepPresetStore } from "@store/saveStepPresetStore";
+import {
+  EDITOR_TARGET_KINDS,
+  MESSAGE_TYPES,
+  STEP_STATUS,
+} from "@/types/messages";
 import {
   INLINE_FRAME_MODES,
   INLINE_PROJECTION_READ_ONLY_MESSAGES,
@@ -26,6 +31,7 @@ const {
   promptFileAction,
   promptFileContent,
   isElementNarrow,
+  headerWidth,
 } = vi.hoisted(() => ({
   attachmentTokenCount: { value: 128 },
   countedText: { value: undefined as string | undefined },
@@ -39,6 +45,8 @@ const {
     },
   },
   isElementNarrow: { value: false },
+  /** Overrides the width fed to useElementTier (e.g. a compact header). */
+  headerWidth: { value: undefined as number | undefined },
 }));
 
 vi.mock("../../../components/editor/StepEditor", () => ({
@@ -114,7 +122,7 @@ vi.mock("../../../hooks/useElementNarrow", () => ({
   useElementTier: <Tier,>(resolveTier: (width: number) => Tier) =>
     [
       React.createRef<HTMLElement>(),
-      resolveTier(isElementNarrow.value ? 500 : 900),
+      resolveTier(headerWidth.value ?? (isElementNarrow.value ? 500 : 900)),
     ] as const,
 }));
 
@@ -138,6 +146,7 @@ describe("EditorSection", () => {
     promptFileAction.value = null;
     promptFileContent.value = null;
     isElementNarrow.value = false;
+    headerWidth.value = undefined;
     resetStores();
   });
 
@@ -690,6 +699,103 @@ describe("EditorSection", () => {
     expect(screen.getByRole("button", { name: "Disable step" })).toBeVisible();
   });
 
+  describe("Delete button", () => {
+    const postMessage = (
+      window as unknown as { vscodeApi: { postMessage: Mock } }
+    ).vscodeApi.postMessage;
+
+    function openStep(index: number) {
+      useWorkflowStore.getState().loadWorkflow({
+        fileName: "test.prompt.md",
+        steps: [{ prompt: "One" }, { prompt: "Two" }],
+      });
+      useEditorStore
+        .getState()
+        .selectPrompt(
+          { kind: "queue", index },
+          useWorkflowStore.getState().steps[index]
+        );
+    }
+
+    it("is not shown for a new prompt", () => {
+      render(<EditorSection />);
+      expect(screen.queryByRole("button", { name: "Delete step" })).toBeNull();
+    });
+
+    it("is not shown while a preset is open", () => {
+      useEditorStore
+        .getState()
+        .openPresetEditor("user", "fix-tests", { step: { prompt: "Fix" } });
+      render(<EditorSection />);
+      expect(screen.queryByRole("button", { name: "Delete step" })).toBeNull();
+    });
+
+    it("asks, then deletes the open step and returns to a new prompt", () => {
+      postMessage.mockClear();
+      useSettingsStore
+        .getState()
+        .updateGlobalSetting("confirmDeleteOperations", true);
+      openStep(1);
+      render(<EditorSection />);
+
+      fireEvent.click(screen.getByRole("button", { name: "Delete step" }));
+      expect(
+        screen.getByText("Are you sure you want to delete step 2?")
+      ).toBeInTheDocument();
+      expect(postMessage).not.toHaveBeenCalledWith(
+        expect.objectContaining({ type: MESSAGE_TYPES.DELETE_PROMPT })
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+      expect(postMessage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: MESSAGE_TYPES.DELETE_PROMPT,
+          indices: [1],
+        })
+      );
+      expect(useEditorStore.getState().selectionTarget.kind).toBe(
+        EDITOR_TARGET_KINDS.NEW_PROMPT
+      );
+    });
+
+    it("deletes at once when delete confirmation is off", () => {
+      postMessage.mockClear();
+      useSettingsStore
+        .getState()
+        .updateGlobalSetting("confirmDeleteOperations", false);
+      openStep(0);
+      render(<EditorSection />);
+
+      fireEvent.click(screen.getByRole("button", { name: "Delete step" }));
+      expect(postMessage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: MESSAGE_TYPES.DELETE_PROMPT,
+          indices: [0],
+        })
+      );
+    });
+
+    it("is disabled while the step is running", () => {
+      openStep(0);
+      act(() =>
+        useWorkflowStore.setState({
+          steps: useWorkflowStore
+            .getState()
+            .steps.map((step, i) =>
+              i === 0 ? { ...step, status: STEP_STATUS.RUNNING } : step
+            ),
+        })
+      );
+      render(<EditorSection />);
+      const button = screen.getByRole("button", { name: "Delete step" });
+      expect(button).toBeDisabled();
+      expect(button).toHaveAttribute(
+        "title",
+        "Cannot delete a step that is currently running"
+      );
+    });
+  });
+
   describe("Save as preset button", () => {
     it("is disabled for an empty draft", () => {
       render(<EditorSection />);
@@ -732,6 +838,69 @@ describe("EditorSection", () => {
         prompt: "Brand new",
       });
       useSaveStepPresetStore.getState().close();
+    });
+  });
+
+  describe("compact header", () => {
+    const COMPACT_WIDTH = 400;
+
+    function openQueueStep() {
+      useWorkflowStore.getState().loadWorkflow({
+        fileName: "test.prompt.md",
+        steps: [{ prompt: "One" }],
+      });
+      useEditorStore
+        .getState()
+        .selectPrompt(
+          { kind: "queue", index: 0 },
+          useWorkflowStore.getState().steps[0]
+        );
+    }
+
+    it("folds Save as preset, the prompt-file action and Delete into one Step actions menu", () => {
+      headerWidth.value = COMPACT_WIDTH;
+      useSettingsStore
+        .getState()
+        .updateGlobalSetting("confirmDeleteOperations", true);
+      promptFileAction.value = {
+        icon: "file-symlink-file",
+        tooltip: "Convert to prompt file",
+        disabled: false,
+        onClick: vi.fn(),
+      };
+      openQueueStep();
+      render(<EditorSection />);
+
+      expect(screen.queryByRole("button", { name: "Delete step" })).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "Save as preset" })
+      ).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Step actions" }));
+
+      const items = screen.getAllByRole("menuitem");
+      expect(items.map((item) => item.textContent)).toEqual([
+        "Save as preset",
+        "Convert to prompt file",
+        "Delete step",
+      ]);
+      // Delete sits below a divider, apart from the other actions.
+      expect(screen.getByRole("separator")).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("menuitem", { name: "Delete step" }));
+      expect(
+        screen.getByText("Are you sure you want to delete step 1?")
+      ).toBeInTheDocument();
+    });
+
+    it("keeps a lone action as a plain icon", () => {
+      headerWidth.value = COMPACT_WIDTH;
+      act(() => useEditorStore.getState().setPromptText("Draft"));
+      render(<EditorSection />);
+
+      expect(screen.queryByRole("button", { name: "Step actions" })).toBeNull();
+      expect(
+        screen.getByRole("button", { name: "Save as preset" })
+      ).toBeEnabled();
     });
   });
 
