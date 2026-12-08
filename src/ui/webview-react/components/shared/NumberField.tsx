@@ -6,6 +6,7 @@ import type {
 import { clamp } from "@utils/number";
 import { SettingInputRow } from "./SettingInputRow";
 import {
+  CLEARED_FIELD_KINDS,
   commitClearedField,
   useSettingRowInheritance,
 } from "./SettingRowInheritanceContext";
@@ -112,8 +113,18 @@ function NumberFieldInput({
         }}
         onBlur={(e) => {
           focused.current = false;
-          if (commitClearedField(inheritance, e.target.value)) {
+          if (
+            commitClearedField(
+              inheritance,
+              e.target.value,
+              CLEARED_FIELD_KINDS.NUMBER
+            )
+          ) {
             setLocalValue("");
+            return;
+          }
+          if (e.target.value.trim() === "") {
+            setLocalValue(shown);
             return;
           }
           const next = Number(e.target.value);

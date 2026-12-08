@@ -18,6 +18,7 @@ import { toSkillSelectOption } from "../../shared/skillSelectOptions";
 import { MultiCheckboxDropdown } from "../../shared/MultiCheckboxDropdown";
 import { SettingInputRow } from "../../shared/SettingInputRow";
 import { InheritedDim } from "../../shared/InheritedDim";
+import { SettingRowInheritanceBoundary } from "../../shared/SettingRowInheritanceBoundary";
 import { SettingToggleRow } from "../../shared/SettingToggleRow";
 import { PriorContextSelect } from "../../shared/PriorContextSelect";
 import { SecretGrantsEditor } from "../../shared/SecretGrantsEditor";
@@ -134,20 +135,22 @@ export function DefaultsHarnessPage({
           <span data-settings-search-id="defaults.worktree.keep" />
           <span data-settings-search-id="defaults.worktree.merge" />
           <InheritedDim>
-            <WorktreeConfigEditor
-              idPrefix="defaults"
-              label="Worktree mode"
-              value={wf.worktree}
-              options={toSelectOptions(
-                WORKTREE_SELECTION_OPTIONS_META,
-                "defaults.worktree"
-              )}
-              seedDefaults={undefined}
-              presets={settingsWorktreeLibrary(
-                settings.settings.worktreePresets
-              )}
-              onChange={(next) => onUpdate("defaults.worktree", next)}
-            />
+            <SettingRowInheritanceBoundary>
+              <WorktreeConfigEditor
+                idPrefix="defaults"
+                label="Worktree mode"
+                value={wf.worktree}
+                options={toSelectOptions(
+                  WORKTREE_SELECTION_OPTIONS_META,
+                  "defaults.worktree"
+                )}
+                seedDefaults={undefined}
+                presets={settingsWorktreeLibrary(
+                  settings.settings.worktreePresets
+                )}
+                onChange={(next) => onUpdate("defaults.worktree", next)}
+              />
+            </SettingRowInheritanceBoundary>
           </InheritedDim>
           {worktree !== false && worktree.mode === WORKTREE_MODES.MANAGED && (
             <>
@@ -206,14 +209,16 @@ export function DefaultsHarnessPage({
           {...rowProps}
         >
           <InheritedDim>
-            <SecretGrantsEditor
-              value={wf.secrets ?? []}
-              inheritedValue={[]}
-              onChange={(value) => onUpdate("defaults.secrets", value)}
-              idPrefix="defaults-secrets"
-              title="Secret environment-variable names granted to new workflows by default."
-              hideLabel
-            />
+            <SettingRowInheritanceBoundary>
+              <SecretGrantsEditor
+                value={wf.secrets ?? []}
+                inheritedValue={[]}
+                onChange={(value) => onUpdate("defaults.secrets", value)}
+                idPrefix="defaults-secrets"
+                title="Secret environment-variable names granted to new workflows by default."
+                hideLabel
+              />
+            </SettingRowInheritanceBoundary>
           </InheritedDim>
         </SettingInputRow>
       </div>

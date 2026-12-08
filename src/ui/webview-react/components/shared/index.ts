@@ -182,3 +182,4 @@ export {
   type WorktreeConfigChange,
   type WorktreeConfigEditorProps,
 } from "./WorktreeConfigEditor";
+export { SettingRowInheritanceBoundary } from "./SettingRowInheritanceBoundary";

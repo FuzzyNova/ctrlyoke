@@ -32,6 +32,7 @@ import { LocalNumberInput, LocalTextInput } from "../shared/LocalInputs";
 import { PortListEditor } from "../shared/PortListEditor";
 import { SettingInputRow } from "../shared/SettingInputRow";
 import { InheritedDim } from "../shared/InheritedDim";
+import { SettingRowInheritanceBoundary } from "../shared/SettingRowInheritanceBoundary";
 import { SettingColorInput } from "../shared/SettingColorInput";
 import { SettingToggleRow } from "../shared/SettingToggleRow";
 import appIconSvg from "../../../../../images/ctrlyoke-app-icon.svg?raw";
@@ -592,12 +593,14 @@ export function ServerSection({
             {...rowProps}
           >
             <InheritedDim>
-              <PortListEditor
-                inputId="server-fallback-ports"
-                ports={fallbackPorts}
-                onAdd={handleAddFallbackPort}
-                onRemove={handleRemoveFallbackPort}
-              />
+              <SettingRowInheritanceBoundary>
+                <PortListEditor
+                  inputId="server-fallback-ports"
+                  ports={fallbackPorts}
+                  onAdd={handleAddFallbackPort}
+                  onRemove={handleRemoveFallbackPort}
+                />
+              </SettingRowInheritanceBoundary>
             </InheritedDim>
           </SettingInputRow>
         )}
