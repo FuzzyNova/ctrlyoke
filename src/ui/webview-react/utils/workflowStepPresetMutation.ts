@@ -1,4 +1,6 @@
 import { sendMessage } from "@messaging/sendMessage";
+import { useSettingsStore } from "../store/settingsStore";
+import { useWorkflowStore } from "../store/workflowStore";
 import { MESSAGE_TYPES } from "../types/messages";
 import type { StepPreset } from "@root/types/CtrlYokeTypes";
 import type { WorkflowDefinitionMutation } from "@root/types/WebviewMessageTypes";
@@ -19,11 +21,38 @@ export interface WorkflowStepPresetWriteOptions {
   mutation?: WorkflowDefinitionMutation;
 }
 
+/**
+ * Put the map the host is about to hold in the displayed properties and in the
+ * undo snapshot, so the write is one undo entry: undoing it sends the old map
+ * back, and the host re-expands the linked steps that had not started. The
+ * host's properties push confirms (or corrects) the map afterwards.
+ */
+function recordStepPresetsForUndo(
+  next: Readonly<Record<string, StepPreset>>
+): void {
+  useSettingsStore
+    .getState()
+    .updateWorkflowProperty(
+      "stepPresets",
+      Object.keys(next).length > 0 ? { ...next } : undefined
+    );
+  useWorkflowStore
+    .getState()
+    .setUndoWorkflowProperties(useSettingsStore.getState().workflowProperties);
+}
+
 function send(
   name: string,
   preset: StepPreset | null,
   options: WorkflowStepPresetWriteOptions
 ): void {
+  const next: Record<string, StepPreset> = {
+    ...(useSettingsStore.getState().workflowProperties.stepPresets ?? {}),
+  };
+  if (options.renameFrom !== undefined) delete next[options.renameFrom];
+  if (preset === null) delete next[name];
+  else next[name] = preset;
+  recordStepPresetsForUndo(next);
   sendMessage(MESSAGE_TYPES.SET_WORKFLOW_STEP_PRESET, {
     name,
     preset,
@@ -40,8 +69,8 @@ function send(
 /**
  * Save `preset` under `name` in the displayed workflow's own step
  * presets map. The host validates it and answers through the workflow properties push, so
- * `useEffectiveStepPresets` updates once the write lands. Not optimistic: the
- * map is read-only in the store (it stays out of undo and reset).
+ * `useEffectiveStepPresets` updates once the write lands. The map is
+ * shown at once and the write is one undo entry.
  */
 export function saveWorkflowStepPreset(
   name: string,
@@ -70,6 +99,7 @@ export function replaceWorkflowStepPresets(
   options: Pick<WorkflowStepPresetWriteOptions, "mutation"> = {}
 ): void {
   if (JSON.stringify(before) === JSON.stringify(after)) return;
+  recordStepPresetsForUndo(after);
   sendMessage(MESSAGE_TYPES.SET_WORKFLOW_STEP_PRESET, {
     presets: { ...after },
     ...(options.mutation ? { mutation: options.mutation } : {}),

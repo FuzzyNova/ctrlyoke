@@ -26,6 +26,7 @@ import { isActiveQueueWorkRunning } from "./ParallelGroupRuntime";
 import {
   WorkingFileManager,
   type RunDefinitionRejection,
+  type WorkingFilePropertiesResult,
 } from "./WorkingFileManager";
 import { describeRunDefinitionChanges } from "../utils/RunDefinitionAnchor";
 import { formatStepTargetLabel } from "../utils/FinalStepLabels";
@@ -4919,8 +4920,10 @@ export class WorkflowInstance
       onlyIfUndefined?: boolean;
       ensureHarnessAndModel?: boolean;
       allowDeletes?: boolean;
+      /** Step presets this write renames (old name to new name). */
+      stepPresetRenames?: Readonly<Record<string, string>>;
     } = {}
-  ): Promise<{ workingFile: WorkingFile; appliedKeys: string[] } | null> {
+  ): Promise<WorkingFilePropertiesResult | null> {
     return this.promptQueue.updateWorkingFileProperties(properties, options);
   }
 

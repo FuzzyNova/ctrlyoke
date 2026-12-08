@@ -1,4 +1,5 @@
 import { freezeLinkedStep } from "../types/StepPresetLinks";
+import { reexpandLinkedStepsForPresetChange } from "../types/LinkedStepWrites";
 import { extractWorkflowName } from "../utils/WorkflowName";
 import { cliVarNamesOf, getWorkflowStepText } from "../types/CtrlYokeTypes";
 import { carryResolvedWorkflow } from "./ResolvedWorkflowSnapshot";
@@ -30,6 +31,7 @@ import {
   type RunRef,
   type WorkflowKey,
   type WorkflowLineageCreationOptions,
+  type StepPreset,
 } from "../types/CtrlYokeTypes";
 import type { SubWorkflowRuntimeMetadata } from "../types/CtrlYokeTypes";
 import { mergePresetsPatch } from "../utils/PresetsPatch";
@@ -110,6 +112,7 @@ import type {
   DiskStepMergeOptions,
   IWorkingFileQueueAccess,
   RunDefinitionRejection,
+  WorkingFilePropertiesResult,
 } from "./WorkingFileManager";
 import { WorkflowStateMachine } from "./WorkflowStateMachine";
 import { assertUndoRedoPreservesExecutedSteps } from "./UndoRedoStepGuard";
@@ -3165,8 +3168,10 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
       /** `vars` names the CLI's `--var` supplied, recorded in `_runtime.cliVarNames`. */
       cliVarNames?: readonly string[];
       resolveProperties?: (workingFile: WorkingFile) => Record<string, unknown>;
+      /** Step presets this write renames (old name to new name). */
+      stepPresetRenames?: Readonly<Record<string, string>>;
     } = {}
-  ): Promise<{ workingFile: WorkingFile; appliedKeys: string[] } | null> {
+  ): Promise<WorkingFilePropertiesResult | null> {
     return this.workingFileManager.updateWorkingFileProperties(
       properties,
       options
@@ -3217,6 +3222,57 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
     // inline projection's, there is nothing to write): put the properties on
     // the in-memory definition.
     this.applyDefinitionProperties(definitionProperties);
+  }
+
+  /**
+   * The queue's `stepPresets` map just changed from `previous` (the new map is
+   * already on the cached definition): re-expand, retarget or detach the
+   * pending linked steps and the final step, in memory. For a queue with no
+   * working file (an inline projection's); a queue with one gets the same
+   * rewrite inside `WorkingFileManager.updateWorkingFileProperties`.
+   *
+   * @returns whether any step changed
+   */
+  public async reexpandLinkedStepsForStepPresets(
+    previous: Readonly<Record<string, StepPreset>> | undefined,
+    renames?: Readonly<Record<string, string>>
+  ): Promise<boolean> {
+    let changed = false;
+    await this.workingFileManager.runInQueue(async () => {
+      const view = {
+        steps: [...this.state.steps],
+        finalStep: this.workflowFile?.finalStep,
+        stepPresets: this.workflowFile?.stepPresets,
+        conditions: this.workflowFile?.conditions,
+      };
+      changed = reexpandLinkedStepsForPresetChange(
+        view,
+        previous,
+        "inline step preset edit",
+        renames
+      );
+      if (!changed) return;
+      const steps = view.steps as WorkflowStep[];
+      this.state.steps = steps;
+      this.state.results = this.state.results.map((result, index) =>
+        result.status === STEP_STATUS.PENDING && steps[index]
+          ? { ...result, prompt: getWorkflowStepText(steps[index]) }
+          : result
+      );
+      this.workflowFile = this.workflowFile
+        ? {
+            ...this.workflowFile,
+            steps: [...steps],
+            ...(view.finalStep
+              ? { finalStep: view.finalStep as WorkflowStep }
+              : {}),
+          }
+        : this.workflowFile;
+      const baseDefinitionRevision = this.bumpDefinitionRevision();
+      await this.persistDefinitionMutation(baseDefinitionRevision);
+      this.emitStateChange();
+    });
+    return changed;
   }
 
   /**

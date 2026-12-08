@@ -1,0 +1,493 @@
+import * as assert from "assert";
+import { afterEach, beforeEach, suite, test } from "mocha";
+import { PromptQueue } from "../../core/PromptQueue";
+import { WorkingFileManager } from "../../core/WorkingFileManager";
+import type { WorkflowOrchestrator } from "../../core/WorkflowOrchestrator";
+import type { StepPreset } from "../../types/CtrlYokeTypes";
+import { STEP_CLAIM_OUTCOMES } from "../../types/DashboardConstants";
+import {
+  applyStepPresetMapChange,
+  expandStepPresetReferences,
+} from "../../types/StepPresetLinks";
+import { captureLog } from "../helpers/logCapture";
+import {
+  createDraftParent,
+  createInlineTestOrchestrator,
+  createRunParent,
+  inlineMutation,
+  readWorkingFile,
+  viewClientsAs,
+} from "../helpers/inlineProjectionHarness";
+import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
+import { writeTrustedRunFile } from "../helpers/trustedRunFile";
+
+type Json = Record<string, any>;
+
+const CLIENT = "browser:preset-edits";
+
+const PRESETS = (): Record<string, StepPreset> => ({
+  changelog: {
+    params: { area: { description: "What changed" } },
+    step: { prompt: "Add a CHANGELOG entry for {area}." },
+  },
+  review: { step: { prompt: "Review the diff." } },
+});
+
+/**
+ * A definition holding linked steps: two pending references, a step that
+ * already ran (frozen as a full step), and a linked final step.
+ */
+function linkedDefinition(): Json {
+  return {
+    stepPresets: PRESETS(),
+    steps: [
+      { prompt: "first" },
+      { preset: "changelog", params: { area: "parser" } },
+      { preset: "review" },
+      {
+        prompt: "Add a CHANGELOG entry for old.",
+        _runtime: {
+          startedAt: 1,
+          completedAt: 2,
+          presetLink: { preset: "changelog", params: { area: "old" } },
+        },
+      },
+    ],
+    finalStep: { preset: "review" },
+  };
+}
+
+/** Put `definition` into a stored file, keeping each step's stable id. */
+async function seedDefinition(
+  filePath: string,
+  definition: Json
+): Promise<void> {
+  const file = await readWorkingFile(filePath);
+  const ids = (file.steps ?? []).map((step) => step._runtime?.stepId);
+  const steps = (definition.steps as Json[]).map((step, index) => ({
+    ...step,
+    _runtime: { ...(step._runtime ?? {}), stepId: ids[index] ?? `s${index}` },
+  }));
+  await writeTrustedRunFile(filePath, {
+    ...file,
+    ...definition,
+    steps,
+  } as never);
+}
+
+const FOUR_STEPS = [
+  { prompt: "first" },
+  { prompt: "b" },
+  { prompt: "c" },
+  { prompt: "d" },
+] as never[];
+
+suite("Step preset edits reach pending linked steps", () => {
+  let workspace: string;
+  let orchestrator: WorkflowOrchestrator;
+  let capture: ReturnType<typeof captureLog> | undefined;
+
+  beforeEach(async () => {
+    workspace = await makeTempDir("ctrlyoke-preset-edits-");
+    orchestrator = createInlineTestOrchestrator(workspace, "preset-edits-test");
+  });
+
+  afterEach(async () => {
+    capture?.restore();
+    capture = undefined;
+    await removeTempDir(workspace);
+  });
+
+  async function seedRun(definition: Json = linkedDefinition()) {
+    const parent = await createRunParent(workspace, FOUR_STEPS, 1);
+    await seedDefinition(parent.runPath, definition);
+    viewClientsAs(orchestrator, [[CLIENT, parent.runAddress]]);
+    return parent;
+  }
+
+  const readExpanded = async (runPath: string): Promise<Json> =>
+    (await WorkingFileManager.readWorkingFileFromDisk(runPath)) as Json;
+
+  async function setPreset(
+    parent: Awaited<ReturnType<typeof seedRun>>,
+    change: Parameters<WorkflowOrchestrator["setWorkflowStepPreset"]>[1]
+  ) {
+    const revision = (await readWorkingFile(parent.runPath)).definitionRevision;
+    return orchestrator.setWorkflowStepPreset(
+      inlineMutation(parent.runAddress, revision ?? 1),
+      change,
+      CLIENT
+    );
+  }
+
+  suite("an on-disk run", () => {
+    test("a preset edit changes pending linked steps and the final step, and leaves a started step", async () => {
+      const parent = await seedRun();
+      const presets = PRESETS();
+      presets.changelog.step = { prompt: "NEW wording for {area}." };
+      assert.strictEqual(
+        await setPreset(parent, {
+          name: "changelog",
+          preset: presets.changelog,
+        }),
+        true
+      );
+
+      const disk = await readWorkingFile(parent.runPath);
+      // Written back as references, so the next edit reaches them too.
+      assert.strictEqual((disk.steps![1] as Json).preset, "changelog");
+      assert.strictEqual((disk.steps![1] as Json).prompt, undefined);
+
+      const read = await readExpanded(parent.runPath);
+      assert.strictEqual(read.steps[1].prompt, "NEW wording for parser.");
+      assert.strictEqual(read.steps[2].prompt, "Review the diff.");
+      assert.strictEqual(
+        read.steps[3].prompt,
+        "Add a CHANGELOG entry for old."
+      );
+
+      presets.review.step = { prompt: "NEW review." };
+      await setPreset(parent, { name: "review", preset: presets.review });
+      const again = await readExpanded(parent.runPath);
+      assert.strictEqual(again.steps[2].prompt, "NEW review.");
+      assert.strictEqual(again.finalStep.prompt, "NEW review.");
+      assert.strictEqual(again.steps[1].prompt, "NEW wording for parser.");
+    });
+
+    test("a rename retargets pending linked steps and keeps them linked", async () => {
+      const parent = await seedRun();
+      await setPreset(parent, {
+        name: "log",
+        preset: PRESETS().changelog,
+        renameFrom: "changelog",
+      });
+      const disk = await readWorkingFile(parent.runPath);
+      assert.strictEqual((disk.steps![1] as Json).preset, "log");
+      assert.deepStrictEqual((disk.steps![1] as Json).params, {
+        area: "parser",
+      });
+      assert.deepStrictEqual(Object.keys(disk.stepPresets!).sort(), [
+        "log",
+        "review",
+      ]);
+      const read = await readExpanded(parent.runPath);
+      assert.strictEqual(
+        read.steps[1].prompt,
+        "Add a CHANGELOG entry for parser."
+      );
+    });
+
+    test("a delete writes pending linked steps in full and logs each once", async () => {
+      capture = captureLog();
+      const parent = await seedRun();
+      await setPreset(parent, { name: "changelog", preset: null });
+      const disk = await readWorkingFile(parent.runPath);
+      assert.strictEqual((disk.steps![1] as Json).preset, undefined);
+      assert.strictEqual(
+        (disk.steps![1] as Json).prompt,
+        "Add a CHANGELOG entry for parser."
+      );
+      // Still linked to the preset that remains.
+      assert.strictEqual((disk.steps![2] as Json).preset, "review");
+      const detaches = capture.lines.filter((line) =>
+        /was unlinked and kept in full/.test(line.message)
+      );
+      assert.strictEqual(detaches.length, 1);
+      assert.match(detaches[0].message, /'changelog'/);
+    });
+
+    test("adding a missing preset resolves an unresolved placeholder", async () => {
+      const definition = linkedDefinition();
+      definition.steps[2] = { preset: "late" };
+      const parent = await seedRun(definition);
+      const before = await readExpanded(parent.runPath);
+      assert.ok(before.steps[2].presetLink.unresolved);
+
+      await setPreset(parent, {
+        name: "late",
+        preset: { step: { prompt: "Arrived late." } },
+      });
+
+      const disk = await readWorkingFile(parent.runPath);
+      assert.strictEqual((disk.steps![2] as Json).preset, "late");
+      const after = await readExpanded(parent.runPath);
+      assert.strictEqual(after.steps[2].prompt, "Arrived late.");
+      assert.strictEqual(after.steps[2].presetLink.unresolved, undefined);
+    });
+
+    test("a properties update carrying stepPresets (reset-all) reaches linked steps too", async () => {
+      const parent = await seedRun();
+      const presets = PRESETS();
+      presets.review.step = { prompt: "Reset review." };
+      const revision =
+        (await readWorkingFile(parent.runPath)).definitionRevision ?? 1;
+      await orchestrator.updateWorkingFileProperties(
+        inlineMutation(parent.runAddress, revision),
+        { stepPresets: presets },
+        {},
+        CLIENT
+      );
+      const read = await readExpanded(parent.runPath);
+      assert.strictEqual(read.steps[2].prompt, "Reset review.");
+      assert.strictEqual(read.finalStep.prompt, "Reset review.");
+    });
+
+    test("an unchanged map rewrites nothing", async () => {
+      const parent = await seedRun();
+      const before = (await readWorkingFile(parent.runPath)).definitionRevision;
+      assert.strictEqual(
+        await setPreset(parent, {
+          name: "review",
+          preset: PRESETS().review,
+        }),
+        false
+      );
+      assert.strictEqual(
+        (await readWorkingFile(parent.runPath)).definitionRevision,
+        before
+      );
+    });
+
+    test("undo's restored map re-expands the steps back", async () => {
+      const parent = await seedRun();
+      const edited = PRESETS();
+      edited.review.step = { prompt: "Edited review." };
+      await setPreset(parent, { name: "review", preset: edited.review });
+      assert.strictEqual(
+        (await readExpanded(parent.runPath)).steps[2].prompt,
+        "Edited review."
+      );
+      // What UNDO_REDO_SYNC writes: the snapshot's map as a property update.
+      const revision =
+        (await readWorkingFile(parent.runPath)).definitionRevision ?? 1;
+      await orchestrator.updateWorkingFileProperties(
+        inlineMutation(parent.runAddress, revision),
+        { stepPresets: PRESETS() },
+        {},
+        CLIENT
+      );
+      const read = await readExpanded(parent.runPath);
+      assert.strictEqual(read.steps[2].prompt, "Review the diff.");
+      assert.strictEqual(
+        read.stepPresets.review.step.prompt,
+        "Review the diff."
+      );
+    });
+  });
+
+  suite("a resident queue", () => {
+    async function draftQueue(): Promise<{
+      queue: PromptQueue;
+      draftPath: string;
+    }> {
+      const { workingFilePath } = await createDraftParent(
+        workspace,
+        FOUR_STEPS
+      );
+      await seedDefinition(workingFilePath, linkedDefinition());
+      const queue = new PromptQueue();
+      await queue.restoreFromWorkingFile(workingFilePath);
+      return { queue, draftPath: workingFilePath };
+    }
+
+    test("a map write re-expands its pending linked steps in memory and on disk", async () => {
+      const { queue, draftPath } = await draftQueue();
+      const presets = PRESETS();
+      presets.changelog.step = { prompt: "NEW wording for {area}." };
+      let notified = 0;
+      queue.onDidChangeState(() => notified++);
+
+      const written = await queue.updateWorkingFileProperties({
+        stepPresets: presets,
+      });
+      assert.strictEqual(written?.stepsChanged, true);
+
+      const steps = queue.getState().steps as Json[];
+      assert.strictEqual(steps[1].prompt, "NEW wording for parser.");
+      assert.strictEqual(steps[3].prompt, "Add a CHANGELOG entry for old.");
+      assert.strictEqual(steps[1].presetLink.preset, "changelog");
+      assert.ok(notified > 0, "viewers are told the steps changed");
+      assert.strictEqual(
+        ((await readWorkingFile(draftPath)).steps![1] as Json).preset,
+        "changelog"
+      );
+    });
+
+    test("the next attempt sends the edited text, and a started step is frozen", async () => {
+      const { queue } = await draftQueue();
+      const presets = PRESETS();
+      presets.changelog.step = { prompt: "NEW wording for {area}." };
+      await queue.updateWorkingFileProperties({ stepPresets: presets });
+
+      const stepId = queue.getState().steps[1]._runtime!.stepId!;
+      const claim = await queue.claimStepById(stepId, 5);
+      assert.strictEqual(claim.status, STEP_CLAIM_OUTCOMES.CLAIMED);
+      // The claimed step is what an attempt sends and records.
+      assert.strictEqual(
+        (claim.step as Json).prompt,
+        "NEW wording for parser."
+      );
+
+      // Frozen from here on: a later edit leaves it. (A queue with no run
+      // address claims in memory only, so the rewrite is the in-memory one.)
+      const previous = structuredClone(presets);
+      presets.changelog.step = { prompt: "EVEN NEWER for {area}." };
+      queue.updateWorkflowProperty("stepPresets", presets);
+      await queue.reexpandLinkedStepsForStepPresets(previous);
+      assert.strictEqual(
+        (queue.getState().steps[1] as Json).prompt,
+        "NEW wording for parser."
+      );
+    });
+
+    test("an in-memory queue (an inline projection's) follows the same rule", async () => {
+      const definition = linkedDefinition();
+      definition.steps.forEach((step: Json, index: number) => {
+        step._runtime = { ...(step._runtime ?? {}), stepId: `s${index}` };
+      });
+      const file = expandStepPresetReferences(definition);
+      const queue = new PromptQueue();
+      queue.loadPrompts(file as never);
+      const previous = file.stepPresets as Record<string, StepPreset>;
+      const next = PRESETS();
+      next.review.step = { prompt: "Inline review." };
+      queue.updateWorkflowProperty("stepPresets", next);
+
+      assert.strictEqual(
+        await queue.reexpandLinkedStepsForStepPresets(previous),
+        true
+      );
+      const steps = queue.getState().steps as Json[];
+      assert.strictEqual(steps[2].prompt, "Inline review.");
+      assert.strictEqual(steps[1].prompt, "Add a CHANGELOG entry for parser.");
+      assert.strictEqual(
+        (queue.getWorkflowFile().finalStep as Json).prompt,
+        "Inline review."
+      );
+      assert.strictEqual(
+        await queue.reexpandLinkedStepsForStepPresets(next),
+        false
+      );
+    });
+  });
+
+  suite("an inline projection", () => {
+    test("its own map change reaches its pending linked steps", async () => {
+      const wrapper = {
+        type: "workflow",
+        workflow: {
+          stepPresets: PRESETS(),
+          steps: [
+            { preset: "review" },
+            { prompt: "plain" },
+            { preset: "changelog", params: { area: "cli" } },
+          ],
+        },
+      };
+      const parent = await createRunParent(
+        workspace,
+        [{ prompt: "first" }, wrapper] as never[],
+        1
+      );
+      viewClientsAs(orchestrator, [[CLIENT, parent.runAddress]]);
+      const address = await orchestrator.openInlineProjection(
+        CLIENT,
+        parent.runAddress,
+        parent.wrapperId
+      );
+      const revision =
+        (await readWorkingFile(parent.runPath)).definitionRevision ?? 1;
+      const presets = PRESETS();
+      presets.review.step = { prompt: "Inline NEW review." };
+
+      assert.strictEqual(
+        await orchestrator.setWorkflowStepPreset(
+          inlineMutation(address, revision),
+          { name: "review", preset: presets.review },
+          CLIENT
+        ),
+        true
+      );
+      await (orchestrator as Json).whenInlineProjectionsIdle();
+
+      // The parent stores the inline definition with its linked steps as
+      // references and the new map; the projection shows the new text.
+      const stored = (await readWorkingFile(parent.runPath)).steps![1] as Json;
+      assert.strictEqual(stored.workflow.steps[0].preset, "review");
+      assert.strictEqual(
+        stored.workflow.stepPresets.review.step.prompt,
+        "Inline NEW review."
+      );
+      const queue = (orchestrator as Json).testRegistry
+        .getInlineProjectionRegistry()
+        .top(CLIENT).session.queue as PromptQueue;
+      assert.strictEqual(
+        (queue.getState().steps[0] as Json).prompt,
+        "Inline NEW review."
+      );
+    });
+  });
+});
+
+suite("applyStepPresetMapChange", () => {
+  const expanded = (): Json => {
+    const definition = linkedDefinition();
+    definition.steps.forEach((step: Json, index: number) => {
+      step._runtime = { ...(step._runtime ?? {}), stepId: `s${index}` };
+    });
+    return expandStepPresetReferences(definition);
+  };
+
+  test("an edit re-expands only pending steps of the changed preset", () => {
+    const file = expanded();
+    const previous = structuredClone(file.stepPresets);
+    file.stepPresets.changelog.step.prompt = "NEW {area}.";
+    const result = applyStepPresetMapChange(file, previous);
+    assert.strictEqual(result.changed, true);
+    const steps = (result.definition as Json).steps;
+    assert.strictEqual(steps[1].prompt, "NEW parser.");
+    assert.notStrictEqual(
+      steps[1].presetLink.fingerprint,
+      file.steps[1].presetLink.fingerprint
+    );
+    assert.strictEqual(
+      steps[2].presetLink.fingerprint,
+      file.steps[2].presetLink.fingerprint
+    );
+    assert.strictEqual(steps[3].prompt, "Add a CHANGELOG entry for old.");
+    // The input is not touched.
+    assert.strictEqual(
+      file.steps[1].prompt,
+      "Add a CHANGELOG entry for parser."
+    );
+  });
+
+  test("a step edited outside the preset is left for the write boundary to detach", () => {
+    const file = expanded();
+    const previous = structuredClone(file.stepPresets);
+    file.steps[1].prompt = "Hand edited.";
+    file.stepPresets.changelog.step.prompt = "NEW {area}.";
+    const result = applyStepPresetMapChange(file, previous);
+    assert.strictEqual(
+      (result.definition as Json).steps[1].prompt,
+      "Hand edited."
+    );
+  });
+
+  test("an identical map changes nothing and returns the input", () => {
+    const file = expanded();
+    const result = applyStepPresetMapChange(
+      file,
+      structuredClone(file.stepPresets)
+    );
+    assert.strictEqual(result.changed, false);
+    assert.strictEqual(result.definition, file);
+  });
+
+  test("a definition with no linked step is returned as it is", () => {
+    const plain = { steps: [{ prompt: "x" }] };
+    const result = applyStepPresetMapChange(plain, {});
+    assert.strictEqual(result.definition, plain);
+    assert.strictEqual(result.changed, false);
+  });
+});

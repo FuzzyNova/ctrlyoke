@@ -227,6 +227,38 @@ suite("CLI step command handlers", () => {
     assert.match(io.output[0], /Edited step 0/);
   });
 
+  test("editing a pending linked step detaches it from its preset", async () => {
+    await seedRun(
+      EXECUTION_STATES.IDLE,
+      0,
+      [
+        { prompt: "first" },
+        { preset: "review" } as unknown as WorkflowStep,
+        { preset: "review" } as unknown as WorkflowStep,
+      ],
+      { stepPresets: { review: { step: { prompt: "Review the diff." } } } }
+    );
+    const io = new RecordingIo();
+
+    await editStepCommand(
+      undefined,
+      editOptions({ index: "1", prompt: "Review only the parser." }),
+      context(),
+      io
+    );
+
+    const persisted = await readRun();
+    // The edited step is written in full; the untouched one stays linked.
+    assert.deepStrictEqual(
+      { ...(persisted.steps?.[1] as object), _runtime: undefined },
+      { prompt: "Review only the parser.", _runtime: undefined }
+    );
+    assert.strictEqual(
+      (persisted.steps?.[2] as { preset?: string }).preset,
+      "review"
+    );
+  });
+
   test("rejects --prompt on a script step without changing the stored step", async () => {
     const scriptStep: WorkflowStep = {
       type: STEP_TYPES.SCRIPT,
@@ -636,7 +668,9 @@ suite("CLI step command handlers", () => {
   async function seedRun(
     executionState: ExecutionState,
     currentIndex: number,
-    steps: WorkflowStep[]
+    steps: WorkflowStep[],
+    /** Root keys beside the steps, such as `stepPresets`. */
+    definition: Record<string, unknown> = {}
   ): Promise<void> {
     workspaceRoot = await fs.mkdtemp(
       path.join(os.tmpdir(), "ctrlyoke-cli-step-")
@@ -674,6 +708,7 @@ suite("CLI step command handlers", () => {
         workflowName: "CLI step commands",
         startedAt: 0,
         definitionRevision: 1,
+        ...definition,
         steps,
         _runtime: { currentIndex, executionState },
       })

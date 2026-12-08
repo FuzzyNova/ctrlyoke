@@ -929,7 +929,7 @@ describe("WorkflowPropertiesPanel undo/redo", () => {
  *    (`WorkingFileManager.ts`), which replaces a key's value wholesale and
  *    only deletes when the patch carries an explicit `undefined`;
  *  - `WorkflowStepHandlers.syncUndoRedo` projects an undo/redo message's
- *    properties through `WORKFLOW_PROPERTY_KEYS` before writing them;
+ *    properties through `WORKFLOW_PAYLOAD_PROPERTY_KEYS` before writing them;
  *  - every write is followed by `sendWorkflowPropertiesToSettings`, which
  *    re-reads the file and echoes all `WORKFLOW_PROPERTY_KEYS` back.
  */

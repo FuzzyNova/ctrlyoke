@@ -55,6 +55,20 @@ export function describeStepPresetMutation(change: StepPresetMutation): string {
     : change.name;
 }
 
+/**
+ * The rename a write performs, as the old-name to new-name map the linked step
+ * rewrite takes, or undefined when it renames nothing.
+ */
+export function stepPresetRenames(
+  change: StepPresetMutation
+): Record<string, string> | undefined {
+  return "renameFrom" in change &&
+    change.renameFrom !== undefined &&
+    change.renameFrom !== change.name
+    ? { [change.renameFrom]: change.name }
+    : undefined;
+}
+
 export interface StepPresetMutationResult {
   /** The next map; `undefined` means the key is removed (the map is empty). */
   next: Record<string, StepPreset> | undefined;

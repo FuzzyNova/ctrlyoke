@@ -258,6 +258,14 @@ stepPresets:
       prompt: Review the changes on {branch} and report any risks.
 ```
 
+A step written as a reference, `{ preset: review-branch, params: { branch: main } }`,
+stays linked to the workflow's own preset. Editing that preset updates every
+linked step that hasn't started yet, including the steps of a run in progress,
+and renaming the preset keeps the steps linked to it. A step that has started
+keeps the text it ran, and a linked step you edit directly becomes an ordinary
+step. Deleting the preset leaves its linked steps as ordinary steps with the
+text they had. Undo restores the preset and the linked steps together.
+
 ## Comparing output {#comparing-output}
 
 A condition with no `compareSource`/`operator`/`expected` **passes when the script
