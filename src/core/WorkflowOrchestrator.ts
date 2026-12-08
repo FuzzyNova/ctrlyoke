@@ -1,3 +1,4 @@
+import { expandStepPresetReferences } from "../types/StepPresetLinks";
 import * as fs from "fs";
 import * as path from "path";
 import { HarnessIntegration, HarnessStatus } from "./HarnessIntegration";
@@ -3536,9 +3537,11 @@ export class WorkflowOrchestrator
       : undefined;
     if (!workflow && sourcePath) {
       try {
-        workflow = JSON.parse(
-          await fs.promises.readFile(sourcePath, "utf8")
-        ) as WorkingFile;
+        workflow = expandStepPresetReferences(
+          JSON.parse(
+            await fs.promises.readFile(sourcePath, "utf8")
+          ) as WorkingFile
+        );
       } catch (error) {
         if (!canUseCurrentInstanceState) {
           throw error;
@@ -3810,9 +3813,9 @@ export class WorkflowOrchestrator
     const filePath = this.getViewFilePath(clientId);
     if (!filePath) return null;
     try {
-      const definition = JSON.parse(
-        await fs.promises.readFile(filePath, "utf8")
-      ) as WorkingFile;
+      const definition = expandStepPresetReferences(
+        JSON.parse(await fs.promises.readFile(filePath, "utf8")) as WorkingFile
+      );
       return {
         definition,
         address: this.getViewAddress(clientId),
@@ -4725,9 +4728,11 @@ export class WorkflowOrchestrator
   private async readLineageDefinition(
     base: WorkflowLineageViewAddress
   ): Promise<{ definition: PromptFile; definitionRevision: number }> {
-    const workingFile = JSON.parse(
-      await fs.promises.readFile(this.lineageDefinitionFilePath(base), "utf8")
-    ) as WorkingFile;
+    const workingFile = expandStepPresetReferences(
+      JSON.parse(
+        await fs.promises.readFile(this.lineageDefinitionFilePath(base), "utf8")
+      ) as WorkingFile
+    );
     return {
       definition: workingFile as unknown as PromptFile,
       definitionRevision: workingFile.definitionRevision ?? 1,
@@ -5516,7 +5521,7 @@ export class WorkflowOrchestrator
       this.lineageDefinitionFilePath(base)
     );
     if (!verified) return undefined;
-    const workingRoot = verified.workingFile;
+    const workingRoot = expandStepPresetReferences(verified.workingFile);
     container ??= workingRoot;
     const step =
       target.phase === FINAL_STEP_PHASES.QUEUE

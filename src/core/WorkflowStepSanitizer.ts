@@ -59,6 +59,11 @@ import {
   type ParallelGroupDefinition,
 } from "../types/CtrlYokeTypes";
 import type { WorkflowDefinitionSnapshot } from "../types/WorkflowTimelineTypes";
+import {
+  collapseLinkedSteps,
+  expandStepPresetReferences,
+  unlinkStepPresetSteps,
+} from "../types/StepPresetLinks";
 import { normalizeParallelGroupTopology } from "./ParallelGroupTopology";
 
 const BULK_EDITABLE_DISPLAY_STEP_KEYS = ["enabled", "color"] as const;
@@ -186,6 +191,7 @@ const AUTHORED_STEP_FIELDS = [
   PROMPT_PROPERTIES.PROMPT,
   PROMPT_PROPERTIES.SCRIPT,
   PROMPT_PROPERTIES.USE,
+  PROMPT_PROPERTIES.PRESET,
   PROMPT_PROPERTIES.PARAMS,
   PROMPT_PROPERTIES.MCP_LITERAL_ENV_KEYS,
   PROMPT_PROPERTIES.WORKFLOW_REF,
@@ -302,16 +308,20 @@ function copyAuthoredStepFields(
  * Strip a working file down to a durable, authored workflow: only
  * `AUTHORED_WORKFLOW_FIELDS`/`AUTHORED_STEP_FIELDS` survive, and parallel
  * groups fold back into `parallel:` blocks. Shared by Save As, save as
- * template and run bundle export.
+ * template, run bundle export, inline write-back and file snapshots. This is
+ * the authored write boundary for linked steps: an unchanged one is written as
+ * its `{ preset, … }` reference and an edited one in full
+ * (`collapseLinkedSteps`), before the allow-lists drop the marker.
  * @param workflowName The lineage descriptor's name, written as the root
  *   `name`. Working files never hold it, so callers that want it in the
  *   authored file pass it here; save as template omits it, because a
  *   template's workflows are named in the template dialog.
  */
 export function buildAuthoredWorkflow(
-  workingFile: Record<string, any>,
+  source: Record<string, any>,
   workflowName?: string
 ): Record<string, unknown> {
+  const workingFile = collapseLinkedSteps(source);
   const clean: Record<string, unknown> = {
     schemaVersion:
       CURRENT_SCHEMA_VERSIONS[PERSISTED_STORES.WORKFLOW_DEFINITION],
@@ -835,7 +845,13 @@ export function sanitizeClipboardWorkflowStep(step: unknown): WorkflowStep {
       workflow:
         typeof step.workflow === "string"
           ? step.workflow
-          : (structuredClone(step.workflow) as InlineSubWorkflowDefinition),
+          : unlinkStepPresetSteps(
+              expandStepPresetReferences(
+                structuredClone(step.workflow) as InlineSubWorkflowDefinition,
+                { inlineRoot: true }
+              ),
+              { inlineRoot: true }
+            ),
       ...commonFields,
       ...(isScriptStepAction(step.onFail) ? { onFail: step.onFail } : {}),
     } satisfies SubWorkflowStep;
@@ -1267,8 +1283,12 @@ export function buildWorkflowStepFromProperties(
       return {
         type: STEP_TYPES.WORKFLOW,
         // An inline definition has no text form, so keep the object itself.
+        // A reference arriving inside it is expanded here, against the
+        // definition's own map; a single-step reference root has no map to
+        // read until the write boundary stores it, so it stays an unresolved
+        // placeholder that is written back as the same reference.
         workflow: isInlineSubWorkflowDefinition(props.workflow)
-          ? props.workflow
+          ? expandStepPresetReferences(props.workflow, { inlineRoot: true })
           : text,
         ...(promptName?.trim() ? { name: promptName.trim() } : {}),
         ...(typeof props.enabled === "boolean"

@@ -2,6 +2,10 @@ import { classifySubWorkflowWorktree } from "../../utils/WorktreeConfigShape";
 import { isQueuedChildWork } from "../../utils/StepStatusDerivation";
 import { mergePresetsPatch } from "../../utils/PresetsPatch";
 import type { PresetsPatch } from "../../types/PresetsPatch";
+import {
+  adoptLinkedSteps,
+  type StepPresetLinkScope,
+} from "../../types/StepPresetLinks";
 import * as fs from "fs/promises";
 import { isDeepStrictEqual } from "util";
 import type {
@@ -1449,6 +1453,21 @@ function immutablePrefixLength(steps: WorkflowStep[]): number {
   return boundary;
 }
 
+/**
+ * The maps steps appended to `source` resolve against once the write's
+ * presets patch is merged in. Incoming linked steps keep their link only if
+ * these give them the same content (`adoptLinkedSteps`).
+ */
+function linkScopeAfterPatch(
+  source: WorkingFile,
+  merged: PresetsPatch | undefined
+): StepPresetLinkScope {
+  return {
+    stepPresets: merged?.stepPresets ?? source.stepPresets,
+    conditions: merged?.conditions ?? source.conditions,
+  };
+}
+
 /** What {@link transformAppend} reports besides the new file. */
 export interface RunAppendTransformResult {
   placement: ParallelGroupInsertPlacement;
@@ -1539,7 +1558,15 @@ export function transformAppend(
     parallelGroups: source.parallelGroups,
   });
   const identifiedTail = ensureStepIds(
-    [...sourceTopology.steps, ...stripStepRuntime(incomingTopology.steps)],
+    [
+      ...sourceTopology.steps,
+      ...stripStepRuntime(
+        adoptLinkedSteps(
+          incomingTopology.steps,
+          linkScopeAfterPatch(source, mergedPresets)
+        )
+      ),
+    ],
     undefined,
     ids
   ).slice(sourceTopology.steps.length);
@@ -1755,7 +1782,9 @@ export function transformJoinActiveGroup(
   const identifiedSteps = ensureStepIds(
     [
       ...sourceTopology.steps,
-      ...stripStepRuntime(steps).map(stripViewOnlyWorkflowStepFields),
+      ...stripStepRuntime(
+        adoptLinkedSteps(steps, linkScopeAfterPatch(source, mergedPresets))
+      ).map(stripViewOnlyWorkflowStepFields),
     ],
     undefined,
     ids

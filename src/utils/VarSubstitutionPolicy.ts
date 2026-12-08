@@ -518,6 +518,11 @@ export const VAR_SUBSTITUTION_EXCLUDED_FIELDS = [
       "Preset definitions are copied when used and never substituted in place.",
   },
   {
+    path: "steps[].params",
+    reason:
+      "On a step linked to a step preset, the values flow into the preset's prompt text or env when the workflow loads, where the usual rules apply. A script step reference's params are substituted as its env (scriptStep.env.*).",
+  },
+  {
     path: "worktreePresets",
     reason:
       "Preset definitions are author-only contracts; a preset's base and setup are substituted by the lane once copied into its worktree.",

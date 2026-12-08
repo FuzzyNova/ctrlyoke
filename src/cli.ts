@@ -9,6 +9,7 @@ ensureMinFsThreadpoolSize(64);
 import { ChildRunStore } from "./core/orchestration/ChildRunStore";
 import { assertLineageAvailable } from "./core/orchestration/RunTreeLockState";
 import { isChildRunAddress } from "./types/SubWorkflowTypes";
+import { expandStepPresetReferences } from "./types/StepPresetLinks";
 import { formatChildRunSelector } from "./utils/ChildRunSelector";
 import { waitForUsageGuardResumes } from "./cli/CliUsageGuardWait";
 import { recordContinueUsageGuardOverride } from "./cli/CliUsageGuardOverride";
@@ -2561,12 +2562,14 @@ async function readRunDefinition(
   runRef: RunRef
 ): Promise<WorkingFile> {
   try {
-    return JSON.parse(
-      await readFile(
-        WorkflowPaths.runFilePath(workspaceRoot, workflowKey, runRef),
-        "utf8"
-      )
-    ) as WorkingFile;
+    return expandStepPresetReferences(
+      JSON.parse(
+        await readFile(
+          WorkflowPaths.runFilePath(workspaceRoot, workflowKey, runRef),
+          "utf8"
+        )
+      ) as WorkingFile
+    );
   } catch (error) {
     throw new Error(
       `Failed to read run ${workflowKey}/${runRef}: ${getErrorMessage(error)}`

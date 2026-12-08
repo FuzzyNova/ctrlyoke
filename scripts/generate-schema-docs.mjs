@@ -100,6 +100,7 @@ const STRUCTURAL_WORKFLOW_DEFINITIONS = new Set([
   "concreteHarnessRules",
   "stepDisplayProperties",
   "stepOnFail",
+  "stepPresetReferenceFields",
 ]);
 
 const WORKFLOW_ROOT_PROPERTIES = "#/$defs/authoredMultiStep/allOf/1/properties";
@@ -119,7 +120,7 @@ const WORKFLOW_PAGES = [
         title: "Inline workflow definition",
         refs: ["#/$defs/inlineWorkflowDefinition"],
         summary:
-          "Use the fields described in [Workflow file](#workflow-file), [Execution properties](#execution-properties), [Prompt step](#prompt-step), [Script step](#script-step), and [Sub-workflow step](#sub-workflow-step).",
+          "Use the fields described in [Workflow file](#workflow-file), [Execution properties](#execution-properties), [Prompt step](#prompt-step), [Script step](#script-step), [Sub-workflow step](#sub-workflow-step), and [Linked step](#linked-step).",
       },
       {
         id: "workflow-file",
@@ -204,6 +205,14 @@ const WORKFLOW_PAGES = [
         title: "Step presets",
         refs: ["#/$defs/stepPreset"],
         properties: [{ pointer: "#/$defs/stepPreset/properties" }],
+      },
+      {
+        id: "linked-step",
+        title: "Linked step",
+        refs: ["#/$defs/stepPresetReference"],
+        properties: [
+          { pointer: "#/$defs/stepPresetReferenceFields/properties" },
+        ],
       },
       {
         id: "condition-reference",

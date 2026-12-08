@@ -2064,7 +2064,7 @@ Help text shown when choosing the preset.
 
 - **Type:** map of `{ type?, description?, default?, … }`
 
-Declared placeholders filled when the step is copied; a parameter without a default is required. A name is a letter followed by letters, digits or underscores, so it is also a valid environment variable name for a script preset.
+Declared placeholders filled when the step is copied or a linked step is expanded; a parameter without a default is required. A name is a letter followed by letters, digits or underscores, so it is also a valid environment variable name for a script preset.
 
 ### `stepPresets.*.params.*.type` {#steppresets-items-params-items-type}
 
@@ -2251,7 +2251,7 @@ Environment-variable names whose values MCP agents may supply when attaching thi
 - **Type:** `object` or `{ use?, params?, mcpLiteralEnvKeys?, … }` or `{ type: "workflow", workflow, onFail?, … }`
 - **Required:** yes
 
-Queue step copied into the workflow when this preset is used.
+The queue step the preset stands for. It cannot itself be a linked step: no preset refers to another.
 
 ## Shared types {#shared-types}
 

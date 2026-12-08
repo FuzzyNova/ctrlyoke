@@ -141,6 +141,12 @@ export interface MaterializeStepPresetOptions {
   name?: string;
   /** The user's retry default, applied when a baked end condition needs one. */
   defaultMaxRetries?: number;
+  /**
+   * Bake a carried condition preset the workflow lacks into the step instead
+   * of returning it in `conditionsPatch`. Expanding a linked step in place
+   * uses this: a read must never change the workflow's own maps.
+   */
+  bakeMissingConditions?: boolean;
 }
 
 export interface MaterializedStepPreset {
@@ -324,7 +330,10 @@ function carryConditions(
       carried,
       jsonDeepEqual
     );
-    if (decision === PRESET_CARRY_DECISIONS.CARRY) {
+    if (
+      decision === PRESET_CARRY_DECISIONS.CARRY &&
+      !preset_.bakeMissingConditions
+    ) {
       patch[reference.use] = structuredClone(carried);
       return undefined;
     }

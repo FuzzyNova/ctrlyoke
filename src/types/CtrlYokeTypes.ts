@@ -1428,7 +1428,74 @@ export interface StepDisplayProperties {
   color?: string;
 }
 
-export interface PromptStep extends ExecutionProperties, StepDisplayProperties {
+/**
+ * A queue step that stays linked to a step preset of the definition it is
+ * written in: `{ preset, params?, name?, enabled?, color? }`. It exists only
+ * in files and in the raw values the read boundary has not expanded yet;
+ * every reader after the boundary sees the expanded step with a
+ * {@link PresetLink} (`src/types/StepPresetLinks.ts`).
+ */
+export interface StepPresetReference extends StepDisplayProperties {
+  /** The step preset's name in the definition's `stepPresets` map. */
+  preset: string;
+  /** Values for the preset's declared params. */
+  params?: Record<string, string>;
+  /** A run file's stable step identity; a pending reference holds nothing else. */
+  _runtime?: Pick<StepLifecycleRuntime, "stepId">;
+}
+
+/**
+ * A single-step inline definition written as a reference: the reference plus
+ * the root keys every single-step inline arm takes. It resolves against the
+ * containing definition's map.
+ */
+export type StepPresetReferenceInlineDefinition = Omit<
+  StepPresetReference,
+  "_runtime"
+> & {
+  worktree?: WorktreeConfig;
+} & Pick<PromptFile, "vars" | "maxSteps" | "usageGuard">;
+
+/**
+ * The marker an expanded linked step carries in memory and to the webview.
+ * Never persisted on its own: the write boundary turns an unchanged linked
+ * step back into its {@link StepPresetReference}.
+ */
+export interface PresetLink {
+  preset: string;
+  params?: Record<string, string>;
+  /** `linkFingerprint` of the expansion's content fields. */
+  fingerprint: string;
+  /**
+   * The display fields the expansion took from the preset. The write
+   * boundary writes a display field on the reference only when the step's
+   * value differs from this, so an untouched step keeps following the preset.
+   */
+  inherited?: StepDisplayProperties;
+  /**
+   * Why the reference could not be expanded (an unknown preset or an unusable
+   * param). The step is then an unfinished placeholder.
+   */
+  unresolved?: string;
+}
+
+/** Whether a marker records a reference that could not be expanded. */
+export function isUnresolvedPresetLink(link: unknown): boolean {
+  return (
+    typeof link === "object" &&
+    link !== null &&
+    typeof (link as PresetLink).unresolved === "string"
+  );
+}
+
+/** The in-memory marker field every step kind may carry. */
+export interface StepPresetLinkProperty {
+  /** Set on a step expanded from a {@link StepPresetReference}. */
+  presetLink?: PresetLink;
+}
+
+export interface PromptStep
+  extends ExecutionProperties, StepDisplayProperties, StepPresetLinkProperty {
   /** Step type discriminant — defaults to "prompt" when absent */
   type?: typeof STEP_TYPES.PROMPT;
   prompt: string;
@@ -1440,7 +1507,8 @@ export interface PromptStep extends ExecutionProperties, StepDisplayProperties {
  * Script step — runs a shell command with no AI harness interaction.
  * Shares _runtime with PromptRuntimeMetadata for startedAt/completedAt tracking.
  */
-export interface ScriptStep extends ScriptProperties, StepDisplayProperties {
+export interface ScriptStep
+  extends ScriptProperties, StepDisplayProperties, StepPresetLinkProperty {
   type: typeof STEP_TYPES.SCRIPT;
   /** Execution mode for this script step; undefined inherits from settings. */
   executionMode?: ExecutionMode;
@@ -1467,6 +1535,7 @@ export interface ScriptStep extends ScriptProperties, StepDisplayProperties {
 export interface ScriptStepReference
   extends
     StepDisplayProperties,
+    StepPresetLinkProperty,
     Pick<ConditionPresetReference, "use" | "params"> {
   type: typeof STEP_TYPES.SCRIPT;
   executionMode?: ExecutionMode;
@@ -1505,7 +1574,8 @@ export function isScriptStepReference(
 }
 
 /** A step that executes another workflow as a child run. */
-export interface SubWorkflowStep extends StepDisplayProperties {
+export interface SubWorkflowStep
+  extends StepDisplayProperties, StepPresetLinkProperty {
   type: typeof STEP_TYPES.WORKFLOW;
   workflow: string | AuthoredInlineWorkflowDefinition;
   onFail?: ScriptStepAction;
@@ -1673,6 +1743,14 @@ function describeInvalidInlineDefinitionAt(
   }
   if ("_runtime" in value) {
     return "Inline workflow definition cannot contain _runtime";
+  }
+  // A single step linked to a preset, before or after the read boundary
+  // expands it. An unresolved one expands to an unfinished placeholder.
+  if (
+    typeof (value as { preset?: unknown }).preset === "string" ||
+    isUnresolvedPresetLink((value as StepPresetLinkProperty).presetLink)
+  ) {
+    return undefined;
   }
   const candidate = value as {
     type?: unknown;
