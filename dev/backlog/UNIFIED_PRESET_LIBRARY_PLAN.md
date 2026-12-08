@@ -593,34 +593,63 @@ orchestrated workflow: this plan, `PROPERTIES_PAGES_REDESIGN_PLAN.md` and
     refers to; the unresolved refusal no longer reads ".,"; `docs/cli`
     lists `unresolved-step-preset`.
 
+- **Round 7 (reviewed 2026-12-07):** three lanes. Preset edits merged in
+  01f04b3d3 (conflict on `StepPresetLinks.ts` imports); the other two
+  fast-forwarded. `npm test` green on the combined result. The two Codex
+  lanes delivered only part of what they were queued for; their remainder
+  is carried into round 8.
+  - Preset edits reach pending linked steps (1e24ea2b5): one helper
+    (`applyStepPresetMapChange` / `reexpandLinkedStepsForPresetChange`,
+    `src/types/LinkedStepWrites.ts`) re-expands unchanged pending linked
+    steps, `finalStep` included, whenever `stepPresets` changes, on the
+    draft, live, on-disk run (`updateStepPresetAtRun`,
+    `updatePropertiesAtRun`, so reset-all too) and inline projection paths;
+    single-entry rename retargets, delete detaches, adding a preset resolves
+    a placeholder; a run-addressed write that changed steps sends the
+    snapshot; undo covers `stepPresets` (`WORKFLOW_PAYLOAD_PROPERTY_KEYS`).
+    References stage 2 items 1 and 2 are done, apart from the test gaps in
+    round 8.
+  - Boundary leftovers, part (7b53facc3): `ExternalRunWatchCoordinator` and
+    `ExternalRunWatchSession` expand through the read boundary;
+    `resetStepRuntimeForRewind` keeps `_runtime.presetLink`;
+    `WorkingFileManager`'s persisted write drops stale markers on the
+    queue's own steps (untested); `hashText` moved to `src/utils/HashText.ts`;
+    `isMultiStepDefinition` removed.
+  - Panel leftovers, part (c2747f7e5): an unresolved reference fails as
+    "Unresolved step preset: …"; a single-step inline projection's linked
+    root isn't counted against the projection's own `stepPresets`.
+  - Review fixes (488f1700b): the phase label is a constant; a stale
+    "steps did not change" comment in `handleSetWorkflowStepPreset`.
+    Filed `dev/bugs/backlog/lane-step-runtime-schema-warnings-in-workflow-status.md`
+    (unrelated to this plan, seen in this run's `workflow_status`).
+
 ### Next
 
-- **Round 7 (queued 2026-12-07), three lanes:**
-  - **Preset edits reach pending linked steps** (engine): references stage 2
-    items 1 and 2 (re-expansion on every `SET_WORKFLOW_STEP_PRESET` path,
-    steps broadcast as well as properties; rename retargets, delete detaches;
-    undo over `stepPresets`, which also makes reset-all's step presets
-    undoable).
-  - **Boundary leftovers and insert/paste** (engine): round 6 review
-    findings (the watch coordinator's CLI-prompts raw read and a wider guard
-    pattern; the stale marker on `WorkingFileManager`'s shallow copies;
-    rewind keeps `_runtime.presetLink`; `isMultiStepDefinition`; the lane
-    Extract log wording; prove or refute the joined-child freeze
-    suspicion), then the `INSERT_WORKFLOW_STEP`/`EXECUTE_PROMPT`/clipboard
-    boundary (decision 12: a pasted reference keeps its link only where the
-    target defines that preset with the same content, else it is pasted
-    expanded and unlinked).
-  - **Panel leftovers** (webview + one engine label): references stage 2
-    item 3 (delete/rename confirm naming referencing steps), the inline
-    projection root `worktree` picker copy-in, a single-step reference
-    root counted against the containing map, and `EmptyStepError`'s
-    "Empty step:" label for an unresolved reference.
-- **Round 8:** references stage 3 (dashboard: Add step menu inserts linked
-  steps, the editor banner/Unlink/Relink/params, Edit preset everywhere)
-  and stage 4 (MCP `append_step` stores references and linked lanes,
-  `workflow_status` lists `preset`, `edit_step`/`step edit` detach, CLI
-  JSON).
-- **Round 9:** references stage 5 (docs, CHANGELOG **Added** rewrite for
+- **Round 8 (queued 2026-12-07), four lanes:**
+  - **Panel confirms and rename** (webview, small host): references stage 2
+    item 3 (delete/rename confirm naming the linked steps). The panel's
+    rename goes through the whole-map `presets` form, which has no
+    `renameFrom`, so renaming a preset in the panel detaches its linked
+    steps instead of retargeting them: carry the rename. The inline
+    projection root `worktree` picker copy-in (carried since round 5). Docs.
+  - **Boundary and preset-edit leftovers** (engine): widen
+    `RunFileReadBoundaryGuard` beyond `as WorkingFile` and route or
+    allowlist the three named readers; a persisted-write test for the stale
+    marker drop; the pending-rewind begin path in `WorkingFileManager`
+    keeps `presetLink`; the lane Extract log wording; prove or refute the
+    joined-child freeze suspicion; round 7 test gaps (rename, delete and
+    placeholder on a resident queue and an inline projection; a parent map
+    edit re-expands a single-step inline root; `UNDO_REDO_SYNC` end to end
+    restoring a linked step's text; the inline projection's revision bump).
+  - **Insert and paste keep links** (engine): references decision 12 and the
+    boundary table's last row for `INSERT_WORKFLOW_STEP`, `EXECUTE_PROMPT`
+    and the clipboard.
+  - **MCP and CLI references** (engine): references stage 4.
+- **Round 9:** references stage 3 (dashboard: Add step menu inserts linked
+  steps with the `stepPresets` patch, **Save as preset…** "Link this step",
+  the editor banner/read-only fields/params/Unlink/Relink, Edit preset
+  everywhere, the link chip), and whatever round 8 leaves.
+- **Round 10:** references stage 5 (docs, CHANGELOG **Added** rewrite for
   linked steps), then a whole-spec audit of all three plans and the move to
   `dev/implemented/`.
 
@@ -691,3 +720,10 @@ orchestrated workflow: this plan, `PROPERTIES_PAGES_REDESIGN_PLAN.md` and
   new name (they stay linked); deleting one detaches its pending linked
   steps as full steps (the write boundary's "preset missing" rule), after
   the stage 2 confirm. The references plan only said both ask first.
+- Lanes queued on Codex `gpt-6-luna` in round 7 delivered only part of their
+  scope and their summaries weren't captured, so round 8 puts the larger
+  engine lanes on Claude `sonnet` (interactive) and narrows each lane's
+  scope.
+- A rename in the properties panel must retarget linked steps, as the
+  single-entry `renameFrom` write does; a delete plus an add that happens to
+  carry the same content is still a delete.
