@@ -174,11 +174,25 @@ describe("WorkflowPropertiesPanel Definitions page and Session group", () => {
     ).toBe("true");
   });
 
-  it("keeps Open library on the section headers", () => {
+  it("keeps Open library on each preset section header", () => {
     render(<WorkflowPropertiesPanel />);
     fireEvent.click(screen.getByRole("tab", { name: "Definitions" }));
     expect(
       screen.getAllByRole("button", { name: "Open library" })
-    ).toHaveLength(2);
+    ).toHaveLength(3);
+  });
+
+  it("opens the step preset library card from its section header", () => {
+    useUiStore.setState({ globalSettingsOpen: false });
+    render(<WorkflowPropertiesPanel />);
+    fireEvent.click(screen.getByRole("tab", { name: "Definitions" }));
+    // Condition, Worktree, then Step presets.
+    fireEvent.click(screen.getAllByRole("button", { name: "Open library" })[2]);
+    const state = useUiStore.getState();
+    expect(state.globalSettingsOpen).toBe(true);
+    expect(state.globalSettingsRevealRequest).toMatchObject({
+      id: "landmark:definitions.stepPresets",
+      page: "definitions",
+    });
   });
 });

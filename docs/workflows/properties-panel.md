@@ -161,6 +161,8 @@ only the workflow has has no checkbox: delete it
 instead. Agents can queue only the checked presets that are available to agents;
 the Add step menu offers every preset regardless. Create a preset with **Save as
 Preset…** on a step; the section has no form for starting one from scratch.
+**Open library** in the section header opens the step preset library in
+Settings.
 
 **Reset all to defaults** replaces the workflow's step presets with the ones your
 settings seed (`defaults.stepPresets`), in the same change as the other

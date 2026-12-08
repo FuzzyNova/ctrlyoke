@@ -9,7 +9,6 @@ import {
 } from "@root/types/ConditionPresetUsage";
 import { ConditionPresetsEditor } from "../shared/ConditionPresetsEditor";
 import { WorktreePresetsEditor } from "../shared/WorktreePresetsEditor";
-import { Button } from "../shared/Button";
 import { StepPresetsEditor } from "../shared/StepPresetsEditor";
 import { openPresetInEditor } from "@utils/presetEditor";
 import {
@@ -147,6 +146,7 @@ import {
 } from "../shared/PresetMcpControls";
 import { PresetReferenceSummary } from "../shared/PresetReferenceSummary";
 import { ManagePresetsLink } from "../shared/ManagePresetsLink";
+import { OpenPresetLibraryButton } from "../shared/OpenPresetLibraryButton";
 import {
   McpPresetSummary,
   countAgentPresets,
@@ -2525,29 +2525,13 @@ const WorkflowPropertiesPanelInner: React.FC<{
                       })
                     }
                   />
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    className="shrink-0 gap-1"
-                    title={
-                      isNarrow
-                        ? "Open library"
-                        : "Open the condition preset library in Settings"
+                  <OpenPresetLibraryButton
+                    catalog="condition"
+                    landmark={
+                      SETTINGS_CATALOG["landmark:definitions.conditionPresets"]
                     }
-                    aria-label="Open library"
-                    onClick={() =>
-                      useUiStore
-                        .getState()
-                        .revealGlobalSetting(
-                          SETTINGS_CATALOG[
-                            "landmark:definitions.conditionPresets"
-                          ]
-                        )
-                    }
-                  >
-                    <Icon name="library" className="text-xxs" />
-                    {!isNarrow && "Open library"}
-                  </Button>
+                    narrow={isNarrow}
+                  />
                 </div>
                 <AnimatedSection visible={presetsExpanded}>
                   <div className="space-y-2">
@@ -2667,29 +2651,13 @@ const WorkflowPropertiesPanelInner: React.FC<{
                       })
                     }
                   />
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    className="shrink-0 gap-1"
-                    title={
-                      isNarrow
-                        ? "Open library"
-                        : "Open the worktree preset library in Settings"
+                  <OpenPresetLibraryButton
+                    catalog="worktree"
+                    landmark={
+                      SETTINGS_CATALOG["landmark:definitions.worktreePresets"]
                     }
-                    aria-label="Open library"
-                    onClick={() =>
-                      useUiStore
-                        .getState()
-                        .revealGlobalSetting(
-                          SETTINGS_CATALOG[
-                            "landmark:definitions.worktreePresets"
-                          ]
-                        )
-                    }
-                  >
-                    <Icon name="library" className="text-xxs" />
-                    {!isNarrow && "Open library"}
-                  </Button>
+                    narrow={isNarrow}
+                  />
                 </div>
                 <AnimatedSection visible={worktreePresetsExpanded}>
                   <div className="space-y-2">
@@ -2810,6 +2778,13 @@ const WorkflowPropertiesPanelInner: React.FC<{
                         withoutPresets(ownStepPresets, names)
                       )
                     }
+                  />
+                  <OpenPresetLibraryButton
+                    catalog="step"
+                    landmark={
+                      SETTINGS_CATALOG["landmark:definitions.stepPresets"]
+                    }
+                    narrow={isNarrow}
                   />
                 </div>
                 <AnimatedSection visible={stepPresetsExpanded}>
