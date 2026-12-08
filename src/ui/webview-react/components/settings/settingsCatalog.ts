@@ -868,6 +868,14 @@ const STATIC_SETTINGS_CATALOG = {
       "Keep a running record of usage with this project's run history so totals and stats survive restarts. Off keeps usage in memory for this session only.",
     revealedBy: "usageTracking.enabled",
   },
+  "usageTracking.percentDirection": {
+    id: "usageTracking.percentDirection",
+    path: "usageTracking.percentDirection",
+    tab: GLOBAL_SETTINGS_TABS.STATS,
+    label: "Quota percent direction",
+    description:
+      "Choose whether usage percentages show used or remaining capacity.",
+  },
   "landmark:stats:model-pricing": {
     id: "landmark:stats:model-pricing",
     tab: GLOBAL_SETTINGS_TABS.STATS,

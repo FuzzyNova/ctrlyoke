@@ -133,6 +133,23 @@ export function LocalTextarea({
   onCommit,
   ...props
 }: LocalTextareaProps) {
-  const local = useLocalInput(value, onCommit);
-  return <textarea {...props} {...local} />;
+  const inheritance = useSettingRowInheritance();
+  const inheriting = inheritance?.inheriting === true;
+  const local = useLocalInput(inheriting ? "" : value, (raw) => {
+    if (!commitClearedField(inheritance, raw)) onCommit(raw);
+  });
+  // A placeholder the caller supplies (a default prompt, say) already says what
+  // an unset field does, so it stays unless the value comes from the user layer.
+  const showInheritedText =
+    inheriting &&
+    inheritance &&
+    (inheritance.inheritedFrom === "user" || !props.placeholder);
+  const inheritedProps =
+    inheriting && inheritance
+      ? {
+          ...(showInheritedText ? { placeholder: inheritance.text } : {}),
+          title: inheritance.text,
+        }
+      : {};
+  return <textarea {...props} {...inheritedProps} {...local} />;
 }

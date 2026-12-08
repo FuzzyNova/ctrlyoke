@@ -39,6 +39,7 @@ import { useSortableDndSensors } from "@hooks/useSortableDndSensors";
 import { Button } from "../shared/Button";
 import { LocalTextInput } from "../shared/LocalInputs";
 import { SettingInputRow } from "../shared/SettingInputRow";
+import { InheritedDim } from "../shared/InheritedDim";
 import { Icon } from "../shared/Icon";
 
 const CUSTOM_SHORTCUTS_PATH = "terminal.mobileCustomShortcuts";
@@ -580,166 +581,172 @@ export function TerminalControlBarEditor({
     <SettingInputRow
       settingKey="terminal.mobileCustomShortcuts"
       sources={sources}
-      onReset={onReset}
+      // The row edits the shortcuts and their bar layout together.
+      onReset={(path) => {
+        onReset(path);
+        onReset(BAR_LAYOUT_PATH);
+      }}
       activeScope={activeScope}
     >
-      <section
-        className="space-y-3 rounded-sm border border-panel-border bg-panel-bg p-2"
-        aria-label="Mobile control bar layout"
-      >
-        <div>
-          <div className="flex items-center justify-between gap-2">
-            <h4 className={COLUMN_HEADING_CLASS}>Control bar items</h4>
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={resetBuiltInLayout}
-            >
-              Reset to default
-            </Button>
-          </div>
-          <p className="mt-1 text-xs text-description-fg">
-            Drag items to arrange the bar and the More menu. Move items between
-            lists to choose where they appear.
-          </p>
-        </div>
-
-        <DndContext
-          sensors={sensors}
-          collisionDetection={closestCenter}
-          onDragEnd={handleBarDragEnd}
+      <InheritedDim>
+        <section
+          className="space-y-3 rounded-sm border border-panel-border bg-panel-bg p-2"
+          aria-label="Mobile control bar layout"
         >
-          <SortableContext
-            items={barItems.map((item) => item.id)}
-            strategy={horizontalListSortingStrategy}
-          >
-            <div
-              className="flex min-h-[92px] gap-1 overflow-x-auto pb-1"
-              aria-label="Control bar items"
-            >
-              {barItems.map((item, index) => (
-                <SortableBarChip
-                  key={item.id}
-                  item={item}
-                  index={index}
-                  onDemote={() =>
-                    commitLayout(moveTo(draftLayout, item.id, "popup"))
-                  }
-                  onHide={() =>
-                    commitLayout(moveTo(draftLayout, item.id, "hidden"))
-                  }
-                />
-              ))}
+          <div>
+            <div className="flex items-center justify-between gap-2">
+              <h4 className={COLUMN_HEADING_CLASS}>Control bar items</h4>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={resetBuiltInLayout}
+              >
+                Reset to default
+              </Button>
             </div>
-          </SortableContext>
-        </DndContext>
+            <p className="mt-1 text-xs text-description-fg">
+              Drag items to arrange the bar and the More menu. Move items
+              between lists to choose where they appear.
+            </p>
+          </div>
 
-        <div className="border-t border-panel-border pt-2">
-          <h4 className={`mb-1 ${COLUMN_HEADING_CLASS}`}>Shortcut list</h4>
           <DndContext
             sensors={sensors}
             collisionDetection={closestCenter}
-            onDragEnd={handlePopupDragEnd}
+            onDragEnd={handleBarDragEnd}
           >
             <SortableContext
-              items={popupItems.map((item) => item.id)}
-              strategy={verticalListSortingStrategy}
+              items={barItems.map((item) => item.id)}
+              strategy={horizontalListSortingStrategy}
             >
-              <div className="space-y-1" aria-label="Shortcut list items">
-                {popupItems.map((item, index) => (
-                  <SortablePopupRow
+              <div
+                className="flex min-h-[92px] gap-1 overflow-x-auto pb-1"
+                aria-label="Control bar items"
+              >
+                {barItems.map((item, index) => (
+                  <SortableBarChip
                     key={item.id}
                     item={item}
                     index={index}
-                    shortcut={customShortcutsById.get(item.id)}
-                    onPromote={() =>
-                      commitLayout(moveTo(draftLayout, item.id, "bar"))
+                    onDemote={() =>
+                      commitLayout(moveTo(draftLayout, item.id, "popup"))
                     }
                     onHide={() =>
                       commitLayout(moveTo(draftLayout, item.id, "hidden"))
-                    }
-                    onDelete={() => deleteCustomShortcut(item.id)}
-                    onUpdateShortcut={(patch) =>
-                      updateCustomShortcut(item.id, patch)
                     }
                   />
                 ))}
               </div>
             </SortableContext>
           </DndContext>
-          {popupItems.length === 0 && (
-            <p className="text-xs text-description-fg">
-              No shortcuts in the list.
-            </p>
-          )}
-        </div>
 
-        <div className="border-t border-panel-border pt-2">
-          <h4 className={`mb-1 ${COLUMN_HEADING_CLASS}`}>Hidden items</h4>
-          <div className="space-y-1" aria-label="Hidden control bar items">
-            {hiddenItems.map((item) => (
-              <div
-                key={item.id}
-                className="flex items-center justify-between gap-2 rounded-sm border border-panel-border bg-list-hover-bg px-2 py-1 text-description-fg opacity-70"
-              >
-                <span className="truncate text-sm" title={item.label}>
-                  {item.glyph ? `${item.glyph} ${item.label}` : item.label}
-                </span>
-                <button
-                  type="button"
-                  className="icon-btn h-6 w-6 shrink-0 p-0"
-                  title={
-                    item.isCtrl
-                      ? "Restore Ctrl to the control bar"
-                      : "Restore to shortcut list"
-                  }
-                  aria-label={
-                    item.isCtrl
-                      ? "Restore Ctrl to the control bar"
-                      : `Restore ${item.label}`
-                  }
-                  onClick={() =>
-                    commitLayout(
-                      moveTo(
-                        draftLayout,
-                        item.id,
-                        item.isCtrl ? "bar" : "popup"
-                      )
-                    )
-                  }
-                >
-                  <Icon name="eye" />
-                </button>
-              </div>
-            ))}
-          </div>
-          {hiddenItems.length === 0 && (
-            <p className="text-xs text-description-fg">No hidden items.</p>
-          )}
-        </div>
-
-        <div className="border-t border-panel-border pt-2">
-          <div className="flex items-center justify-between gap-2">
-            <p className="text-xs text-description-fg">
-              Add a custom shortcut for an escape sequence.
-            </p>
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={addShortcut}
+          <div className="border-t border-panel-border pt-2">
+            <h4 className={`mb-1 ${COLUMN_HEADING_CLASS}`}>Shortcut list</h4>
+            <DndContext
+              sensors={sensors}
+              collisionDetection={closestCenter}
+              onDragEnd={handlePopupDragEnd}
             >
-              + Add shortcut
-            </Button>
+              <SortableContext
+                items={popupItems.map((item) => item.id)}
+                strategy={verticalListSortingStrategy}
+              >
+                <div className="space-y-1" aria-label="Shortcut list items">
+                  {popupItems.map((item, index) => (
+                    <SortablePopupRow
+                      key={item.id}
+                      item={item}
+                      index={index}
+                      shortcut={customShortcutsById.get(item.id)}
+                      onPromote={() =>
+                        commitLayout(moveTo(draftLayout, item.id, "bar"))
+                      }
+                      onHide={() =>
+                        commitLayout(moveTo(draftLayout, item.id, "hidden"))
+                      }
+                      onDelete={() => deleteCustomShortcut(item.id)}
+                      onUpdateShortcut={(patch) =>
+                        updateCustomShortcut(item.id, patch)
+                      }
+                    />
+                  ))}
+                </div>
+              </SortableContext>
+            </DndContext>
+            {popupItems.length === 0 && (
+              <p className="text-xs text-description-fg">
+                No shortcuts in the list.
+              </p>
+            )}
           </div>
-          <p className="mt-2 text-xs text-description-fg">
-            Click the keyboard icon then press a key combination to capture it.
-            Click the sequence display to edit the raw escape notation manually
-            (e.g. \\x1b[A, \\t, \\r).
-          </p>
-        </div>
-      </section>
+
+          <div className="border-t border-panel-border pt-2">
+            <h4 className={`mb-1 ${COLUMN_HEADING_CLASS}`}>Hidden items</h4>
+            <div className="space-y-1" aria-label="Hidden control bar items">
+              {hiddenItems.map((item) => (
+                <div
+                  key={item.id}
+                  className="flex items-center justify-between gap-2 rounded-sm border border-panel-border bg-list-hover-bg px-2 py-1 text-description-fg opacity-70"
+                >
+                  <span className="truncate text-sm" title={item.label}>
+                    {item.glyph ? `${item.glyph} ${item.label}` : item.label}
+                  </span>
+                  <button
+                    type="button"
+                    className="icon-btn h-6 w-6 shrink-0 p-0"
+                    title={
+                      item.isCtrl
+                        ? "Restore Ctrl to the control bar"
+                        : "Restore to shortcut list"
+                    }
+                    aria-label={
+                      item.isCtrl
+                        ? "Restore Ctrl to the control bar"
+                        : `Restore ${item.label}`
+                    }
+                    onClick={() =>
+                      commitLayout(
+                        moveTo(
+                          draftLayout,
+                          item.id,
+                          item.isCtrl ? "bar" : "popup"
+                        )
+                      )
+                    }
+                  >
+                    <Icon name="eye" />
+                  </button>
+                </div>
+              ))}
+            </div>
+            {hiddenItems.length === 0 && (
+              <p className="text-xs text-description-fg">No hidden items.</p>
+            )}
+          </div>
+
+          <div className="border-t border-panel-border pt-2">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs text-description-fg">
+                Add a custom shortcut for an escape sequence.
+              </p>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={addShortcut}
+              >
+                + Add shortcut
+              </Button>
+            </div>
+            <p className="mt-2 text-xs text-description-fg">
+              Click the keyboard icon then press a key combination to capture
+              it. Click the sequence display to edit the raw escape notation
+              manually (e.g. \\x1b[A, \\t, \\r).
+            </p>
+          </div>
+        </section>
+      </InheritedDim>
     </SettingInputRow>
   );
 }

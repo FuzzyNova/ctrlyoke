@@ -9,6 +9,7 @@ import type {
 import type { PartialCtrlYokeSettings } from "@root/types/CtrlYokeSettings";
 import {
   getSettingDefault,
+  getWorkspaceForbiddenSettingRoot,
   mergeSettingsLayers,
 } from "@root/utils/SettingsLayerMerge";
 
@@ -133,6 +134,17 @@ export function resolveSettingLayerState(
   path: string
 ): SettingLayerState {
   const byScope = full.settingsByScope;
+  // A user-only setting has no workspace layer: both tabs show the user value,
+  // so nothing inherits and there is no other layer to hint at.
+  if (
+    scope === SETTING_SCOPES.WORKSPACE &&
+    getWorkspaceForbiddenSettingRoot(path)
+  ) {
+    return {
+      ...resolveSettingLayerState(full, SETTING_SCOPES.USER, path),
+      alsoSetIn: undefined,
+    };
+  }
   const shared = full.workspaceLayerSharedWithUser === true;
   if (!byScope) {
     return {

@@ -16,7 +16,7 @@ import {
 } from "@components/settings/settingsCatalog";
 import { useSettingMatch } from "@components/settings/SettingsSearchContext";
 import { HighlightedText } from "./HighlightedText";
-import { SettingAlsoSetHint } from "./SettingAlsoSetHint";
+import { SettingLayerHints } from "./SettingLayerHints";
 import { useSettingLayerState } from "@components/settings/SettingsLayerContext";
 import { describeInheritance } from "@components/settings/settingsLayerView";
 import {
@@ -56,12 +56,12 @@ export function SettingInputRow({
   const { isMatch, isActive, tokens } = useSettingMatch(settingKey);
   const source = resolvedPath && sources ? sources[resolvedPath] : undefined;
   const layer = useSettingLayerState(resolvedPath);
-  const inheriting = layer !== null && !layer.hasOwnValue;
   const inheritance = useMemo<SettingRowInheritance | null>(() => {
     if (!layer || !resolvedPath) return null;
     return {
       ...describeInheritance(layer),
       inheriting: !layer.hasOwnValue,
+      inheritedFrom: layer.inheritedFrom,
       clear: onReset ? () => onReset(resolvedPath) : undefined,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on the fields read
@@ -96,20 +96,7 @@ export function SettingInputRow({
         {hasSettingSourceBadge(source) && (
           <SettingSourceBadge source={source} />
         )}
-        {inheriting && inheritance && (
-          <span
-            className="text-xxs italic text-description-fg"
-            title={inheritance.text}
-          >
-            {inheritance.label}
-          </span>
-        )}
-        {layer?.alsoSetIn && (
-          <SettingAlsoSetHint
-            scope={layer.alsoSetIn}
-            onSwitch={layer.setActiveScope}
-          />
-        )}
+        <SettingLayerHints layer={layer} />
         {onReset && resolvedPath && (
           <SettingResetButton
             label={resolvedLabel}

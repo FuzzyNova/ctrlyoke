@@ -7,6 +7,8 @@ import type {
 import { CustomSelect } from "../../shared/CustomSelect";
 import { PermissionListEditor } from "../../shared/PermissionListEditor";
 import { SettingInputRow } from "../../shared/SettingInputRow";
+import { InheritedDim } from "../../shared/InheritedDim";
+import { LocalNumberInput } from "../../shared/LocalInputs";
 import { PermissionCapabilitySummary } from "../../shared/PermissionCapabilitySummary";
 import { TrustedExternalRootsRows } from "./TrustedExternalRootsRows";
 import {
@@ -53,12 +55,6 @@ export function DefaultsPermissionsPage({
     toolPermissions.allowedTools
   );
   const [deniedTools, setDeniedTools] = useState(toolPermissions.deniedTools);
-  const [approvalTimeoutSec, setApprovalTimeoutSec] = useState(
-    String(
-      toolPermissions.headlessApprovalTimeoutSec ??
-        HEADLESS_APPROVAL_DEFAULT_TIMEOUT_SEC
-    )
-  );
   const rowProps = { sources, onReset, activeScope };
 
   useEffect(() => {
@@ -68,15 +64,6 @@ export function DefaultsPermissionsPage({
   useEffect(() => {
     setDeniedTools(toolPermissions.deniedTools);
   }, [toolPermissions.deniedTools]);
-
-  useEffect(() => {
-    setApprovalTimeoutSec(
-      String(
-        toolPermissions.headlessApprovalTimeoutSec ??
-          HEADLESS_APPROVAL_DEFAULT_TIMEOUT_SEC
-      )
-    );
-  }, [toolPermissions.headlessApprovalTimeoutSec]);
 
   return (
     <div className="space-y-4">
@@ -142,18 +129,20 @@ export function DefaultsPermissionsPage({
         id="defaults-allowed-tools"
         {...rowProps}
       >
-        <PermissionListEditor
-          id="defaults-allowed-tools"
-          aria-label="Allowed tools (one per line)"
-          value={allowedTools}
-          onChange={setAllowedTools}
-          onBlur={(finalValue) =>
-            onUpdate("defaults.toolPermissions.allowedTools", finalValue)
-          }
-          placeholder={"read\nglob\ngrep"}
-          fontSize="0.875rem"
-          className="w-full min-h-[72px] bg-input-bg border border-input-border rounded-sm text-sm text-foreground focus:outline-hidden focus:border-focus-border font-mono"
-        />
+        <InheritedDim>
+          <PermissionListEditor
+            id="defaults-allowed-tools"
+            aria-label="Allowed tools (one per line)"
+            value={allowedTools}
+            onChange={setAllowedTools}
+            onBlur={(finalValue) =>
+              onUpdate("defaults.toolPermissions.allowedTools", finalValue)
+            }
+            placeholder={"read\nglob\ngrep"}
+            fontSize="0.875rem"
+            className="w-full min-h-[72px] bg-input-bg border border-input-border rounded-sm text-sm text-foreground focus:outline-hidden focus:border-focus-border font-mono"
+          />
+        </InheritedDim>
         <PermissionCapabilitySummary
           id="defaults-allowed-tools-diagnostic"
           field="allowedTools"
@@ -164,18 +153,20 @@ export function DefaultsPermissionsPage({
         id="defaults-denied-tools"
         {...rowProps}
       >
-        <PermissionListEditor
-          id="defaults-denied-tools"
-          aria-label="Denied tools (one per line)"
-          value={deniedTools}
-          onChange={setDeniedTools}
-          onBlur={(finalValue) =>
-            onUpdate("defaults.toolPermissions.deniedTools", finalValue)
-          }
-          placeholder={"shell(rm:*)\nwrite"}
-          fontSize="0.875rem"
-          className="w-full min-h-[72px] bg-input-bg border border-input-border rounded-sm text-sm text-foreground focus:outline-hidden focus:border-focus-border font-mono"
-        />
+        <InheritedDim>
+          <PermissionListEditor
+            id="defaults-denied-tools"
+            aria-label="Denied tools (one per line)"
+            value={deniedTools}
+            onChange={setDeniedTools}
+            onBlur={(finalValue) =>
+              onUpdate("defaults.toolPermissions.deniedTools", finalValue)
+            }
+            placeholder={"shell(rm:*)\nwrite"}
+            fontSize="0.875rem"
+            className="w-full min-h-[72px] bg-input-bg border border-input-border rounded-sm text-sm text-foreground focus:outline-hidden focus:border-focus-border font-mono"
+          />
+        </InheritedDim>
         <PermissionCapabilitySummary
           id="defaults-denied-tools-diagnostic"
           field="deniedTools"
@@ -211,26 +202,28 @@ export function DefaultsPermissionsPage({
         id="defaults-headless-approval-timeout"
         {...rowProps}
       >
-        <input
+        <LocalNumberInput
           id="defaults-headless-approval-timeout"
-          type="number"
           min={1}
           max={600}
           step={1}
-          value={approvalTimeoutSec}
+          value={
+            toolPermissions.headlessApprovalTimeoutSec ??
+            HEADLESS_APPROVAL_DEFAULT_TIMEOUT_SEC
+          }
           aria-label="Headless approval timeout in seconds"
-          onChange={(event) => setApprovalTimeoutSec(event.target.value)}
-          onBlur={() => {
-            const parsed = Number(approvalTimeoutSec);
-            const value = Number.isFinite(parsed)
+          parse={(raw) => {
+            const parsed = Number(raw);
+            return Number.isFinite(parsed)
               ? Math.max(1, Math.min(600, Math.round(parsed)))
               : HEADLESS_APPROVAL_DEFAULT_TIMEOUT_SEC;
-            setApprovalTimeoutSec(String(value));
+          }}
+          onCommit={(value) =>
             onUpdate(
               SETTING_PATHS.DEFAULTS_TOOL_PERMISSIONS_HEADLESS_APPROVAL_TIMEOUT_SEC,
               value
-            );
-          }}
+            )
+          }
           className="w-full bg-input-bg border border-input-border rounded-sm px-2 py-1 text-sm text-input-fg focus:outline-hidden focus:border-focus-border"
         />
       </SettingInputRow>

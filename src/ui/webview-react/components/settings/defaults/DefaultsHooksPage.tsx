@@ -6,6 +6,7 @@ import type {
 import type { UserHookConfig } from "@root/types/CtrlYokeTypes";
 import { HooksEditor } from "../../shared/HooksEditor";
 import { SettingInputRow } from "../../shared/SettingInputRow";
+import { InheritedDim } from "../../shared/InheritedDim";
 
 interface Props {
   settings: FullGlobalSettings;
@@ -27,12 +28,14 @@ export function DefaultsHooksPage({
   return (
     <div className="space-y-4">
       <SettingInputRow settingKey="defaults.hooks" {...rowProps}>
-        <HooksEditor
-          schemaPath="defaults.hooks"
-          value={hooks.length > 0 ? hooks : null}
-          onChange={(value) => onUpdate("defaults.hooks", value ?? [])}
-          showDefault={false}
-        />
+        <InheritedDim>
+          <HooksEditor
+            schemaPath="defaults.hooks"
+            value={hooks.length > 0 ? hooks : null}
+            onChange={(value) => onUpdate("defaults.hooks", value ?? [])}
+            showDefault={false}
+          />
+        </InheritedDim>
       </SettingInputRow>
     </div>
   );

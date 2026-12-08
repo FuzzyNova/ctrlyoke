@@ -3,11 +3,11 @@ import type {
   SettingSource,
   SettingWriteScope,
 } from "@root/types/WebviewMessageTypes";
-import { useEffect, useState } from "react";
 import { SettingToggleRow } from "../shared/SettingToggleRow";
 import { SettingInputRow } from "../shared/SettingInputRow";
 import { LocalNumberInput } from "../shared/LocalInputs";
 import { LimitSelect } from "../shared/LimitSelect";
+import { SettingColorInput } from "../shared/SettingColorInput";
 import { CustomSelect } from "../shared/CustomSelect";
 import {
   DEFAULT_COLLAPSED_TOOL_OUTPUT_LINE_COUNT,
@@ -46,14 +46,6 @@ export function GeneralSection({
   const isMultiRoot = settings.isMultiRoot;
 
   const rowProps = { sources, onReset, activeScope };
-  const [localScriptColor, setLocalScriptColor] = useState(
-    harnessColors.script
-  );
-
-  useEffect(() => {
-    setLocalScriptColor(harnessColors.script);
-  }, [harnessColors.script]);
-
   return (
     <div className="space-y-1">
       <h3 className="text-xs font-semibold uppercase text-description-fg mb-3 tracking-wide">
@@ -150,15 +142,10 @@ export function GeneralSection({
             id="ui-step-colors-script"
             {...rowProps}
           >
-            <input
+            <SettingColorInput
               id="ui-step-colors-script"
-              type="color"
-              value={localScriptColor}
-              onChange={(e) => setLocalScriptColor(e.target.value)}
-              onBlur={(e) =>
-                onUpdate("ui.harnessColors.script", e.target.value)
-              }
-              className="w-full h-8 cursor-pointer rounded-sm border border-input-border p-0.5 bg-input-bg"
+              value={harnessColors.script}
+              onCommit={(color) => onUpdate("ui.harnessColors.script", color)}
               title="Script step color"
             />
           </SettingInputRow>

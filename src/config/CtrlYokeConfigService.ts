@@ -10,8 +10,10 @@ import {
   cloneSettingsValue,
   deepMerge,
   getSettingSchema,
+  getWorkspaceForbiddenSettingRoot,
   mergeSettingsLayers,
   schemaAllowsNull,
+  WORKSPACE_FORBIDDEN_SETTING_ROOTS,
 } from "../utils/SettingsLayerMerge";
 import {
   SETTING_SCOPES,
@@ -60,24 +62,6 @@ export interface ConfigBackend {
 export interface WorkspaceSensitiveSettingState {
   request: WorkspaceSensitiveSettingRequest;
   decision: WorkspaceSettingTrustDecision | undefined;
-}
-
-const WORKSPACE_FORBIDDEN_SETTING_ROOTS = [
-  SETTING_PATHS.WORKTREES,
-  SETTING_PATHS.STORAGE,
-  SETTING_PATHS.STATUS_LINE,
-  SETTING_PATHS.USAGE_TRACKING_ENABLED,
-  SETTING_PATHS.LANGUAGE_SERVERS_IDLE_SHUTDOWN_MINUTES,
-  SETTING_PATHS.LANGUAGE_SERVERS_MAX_RUNNING,
-  SETTING_PATHS.LANGUAGE_SERVERS_START_ON_LAUNCH,
-] as const;
-
-function getWorkspaceForbiddenSettingRoot(
-  settingPath: string
-): (typeof WORKSPACE_FORBIDDEN_SETTING_ROOTS)[number] | undefined {
-  return WORKSPACE_FORBIDDEN_SETTING_ROOTS.find(
-    (root) => settingPath === root || settingPath.startsWith(`${root}.`)
-  );
 }
 
 function hasSettingPath(settings: unknown, settingPath: string): boolean {

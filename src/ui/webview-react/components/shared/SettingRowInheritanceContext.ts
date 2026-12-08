@@ -1,5 +1,8 @@
 import { createContext, useContext } from "react";
-import type { InheritanceText } from "@components/settings/settingsLayerView";
+import type {
+  InheritanceText,
+  InheritedFrom,
+} from "@components/settings/settingsLayerView";
 
 /**
  * What a settings row tells the controls inside it about the active scope
@@ -9,6 +12,8 @@ import type { InheritanceText } from "@components/settings/settingsLayerView";
 export interface SettingRowInheritance extends InheritanceText {
   /** The active layer does not set this key; the control shows what it inherits. */
   inheriting: boolean;
+  /** Where the inherited value comes from: the user layer or the default. */
+  inheritedFrom: InheritedFrom;
   /** Deletes the key from the active layer (the row's Reset). */
   clear?: () => void;
 }

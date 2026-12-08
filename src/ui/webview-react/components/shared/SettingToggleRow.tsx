@@ -15,7 +15,7 @@ import {
 } from "@components/settings/settingsCatalog";
 import { useSettingMatch } from "@components/settings/SettingsSearchContext";
 import { HighlightedText } from "./HighlightedText";
-import { SettingAlsoSetHint } from "./SettingAlsoSetHint";
+import { SettingLayerHints } from "./SettingLayerHints";
 import { useSettingLayerState } from "@components/settings/SettingsLayerContext";
 import { describeInheritance } from "@components/settings/settingsLayerView";
 
@@ -84,20 +84,7 @@ export function SettingToggleRow({
           {hasSettingSourceBadge(source) && (
             <SettingSourceBadge source={source} />
           )}
-          {inherited && (
-            <span
-              className="text-xxs italic text-description-fg"
-              title={inherited.text}
-            >
-              {inherited.label}
-            </span>
-          )}
-          {layer?.alsoSetIn && (
-            <SettingAlsoSetHint
-              scope={layer.alsoSetIn}
-              onSwitch={layer.setActiveScope}
-            />
-          )}
+          <SettingLayerHints layer={layer} />
         </span>
         {resolvedDescription && (
           <span className="text-xs text-description-fg mt-0.5">

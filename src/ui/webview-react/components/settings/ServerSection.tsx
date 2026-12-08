@@ -31,6 +31,8 @@ import { CustomSelect } from "../shared/CustomSelect";
 import { LocalNumberInput, LocalTextInput } from "../shared/LocalInputs";
 import { PortListEditor } from "../shared/PortListEditor";
 import { SettingInputRow } from "../shared/SettingInputRow";
+import { InheritedDim } from "../shared/InheritedDim";
+import { SettingColorInput } from "../shared/SettingColorInput";
 import { SettingToggleRow } from "../shared/SettingToggleRow";
 import appIconSvg from "../../../../../images/ctrlyoke-app-icon.svg?raw";
 import { Icon } from "../shared/Icon";
@@ -589,12 +591,14 @@ export function ServerSection({
             id="server-fallback-ports"
             {...rowProps}
           >
-            <PortListEditor
-              inputId="server-fallback-ports"
-              ports={fallbackPorts}
-              onAdd={handleAddFallbackPort}
-              onRemove={handleRemoveFallbackPort}
-            />
+            <InheritedDim>
+              <PortListEditor
+                inputId="server-fallback-ports"
+                ports={fallbackPorts}
+                onAdd={handleAddFallbackPort}
+                onRemove={handleRemoveFallbackPort}
+              />
+            </InheritedDim>
           </SettingInputRow>
         )}
 
@@ -704,18 +708,15 @@ export function ServerSection({
                 id="icon-bg-color"
                 {...rowProps}
               >
-                <input
+                <SettingColorInput
                   id="icon-bg-color"
-                  type="color"
-                  value={localBg}
-                  onChange={(e) => setLocalBg(e.target.value)}
-                  onBlur={(e) => {
-                    if (customIconEnabled) {
-                      onUpdate("server.iconBgColor", e.target.value);
-                    }
+                  value={server.iconBgColor ?? ICON_BG_COLOR_DEFAULT}
+                  onPreview={setLocalBg}
+                  onCommit={(color) => {
+                    if (customIconEnabled)
+                      onUpdate("server.iconBgColor", color);
                   }}
                   disabled={!customIconEnabled}
-                  className="w-full h-8 cursor-pointer rounded-sm border border-input-border p-0.5 bg-input-bg disabled:cursor-not-allowed disabled:opacity-50"
                   title="Icon background color"
                 />
               </SettingInputRow>
@@ -726,18 +727,15 @@ export function ServerSection({
                 id="icon-fg-color"
                 {...rowProps}
               >
-                <input
+                <SettingColorInput
                   id="icon-fg-color"
-                  type="color"
-                  value={localFg}
-                  onChange={(e) => setLocalFg(e.target.value)}
-                  onBlur={(e) => {
-                    if (customIconEnabled) {
-                      onUpdate("server.iconFgColor", e.target.value);
-                    }
+                  value={server.iconFgColor ?? ICON_FG_COLOR_DEFAULT}
+                  onPreview={setLocalFg}
+                  onCommit={(color) => {
+                    if (customIconEnabled)
+                      onUpdate("server.iconFgColor", color);
                   }}
                   disabled={!customIconEnabled}
-                  className="w-full h-8 cursor-pointer rounded-sm border border-input-border p-0.5 bg-input-bg disabled:cursor-not-allowed disabled:opacity-50"
                   title="Icon foreground color"
                 />
               </SettingInputRow>

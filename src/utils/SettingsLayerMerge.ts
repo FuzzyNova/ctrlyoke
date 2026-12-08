@@ -94,6 +94,30 @@ export function cloneSettingsValue<T>(value: T): T {
   return value;
 }
 
+/**
+ * Settings that only the user layer may hold: machine-scoped or user-only, so
+ * a workspace file never carries them (the config service drops them on read
+ * and rejects writes). The settings drawer shows them as user values on both
+ * scope tabs.
+ */
+export const WORKSPACE_FORBIDDEN_SETTING_ROOTS = [
+  SETTING_PATHS.WORKTREES,
+  SETTING_PATHS.STORAGE,
+  SETTING_PATHS.STATUS_LINE,
+  SETTING_PATHS.USAGE_TRACKING_ENABLED,
+  SETTING_PATHS.LANGUAGE_SERVERS_IDLE_SHUTDOWN_MINUTES,
+  SETTING_PATHS.LANGUAGE_SERVERS_MAX_RUNNING,
+  SETTING_PATHS.LANGUAGE_SERVERS_START_ON_LAUNCH,
+] as const;
+
+export function getWorkspaceForbiddenSettingRoot(
+  settingPath: string
+): (typeof WORKSPACE_FORBIDDEN_SETTING_ROOTS)[number] | undefined {
+  return WORKSPACE_FORBIDDEN_SETTING_ROOTS.find(
+    (root) => settingPath === root || settingPath.startsWith(`${root}.`)
+  );
+}
+
 export function getSettingDefault(settingPath: string): unknown {
   return settingPath.split(".").reduce<unknown>((current, part) => {
     if (!isPlainObject(current)) return undefined;

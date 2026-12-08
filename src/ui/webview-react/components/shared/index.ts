@@ -123,6 +123,9 @@ export {
 } from "./SettingResetButton";
 export { SettingToggleRow } from "./SettingToggleRow";
 export { SettingInputRow } from "./SettingInputRow";
+export { InheritedDim } from "./InheritedDim";
+export { SettingColorInput } from "./SettingColorInput";
+export { SettingLayerHints } from "./SettingLayerHints";
 export {
   TrustedRootsListEditor,
   type TrustedRootsListEditorProps,
