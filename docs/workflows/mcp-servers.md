@@ -29,8 +29,8 @@ A workflow names a registry server by its ID, as in `github` above.
 ### The MCP Manager
 
 Open the dashboard's [settings](/guide/settings) and choose **MCP Manager**. The
-scope switch at the top of the settings drawer picks which registry you are
-editing.
+scope switch at the top of the settings drawer picks which registry receives
+new servers. Existing servers can be edited or deleted where they are installed.
 
 - **Managed servers** lists the registry's servers. Each row shows the
   server's command or URL and a badge for every place it is installed: the
