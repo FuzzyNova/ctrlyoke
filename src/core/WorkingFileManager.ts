@@ -2937,11 +2937,16 @@ export class WorkingFileManager {
         const nextTopology = replaceParallelGroupStep(
           topology,
           index,
-          mergeWorkflowStepUpdate(
-            steps[index],
-            incomingStep,
-            "replace" in change ? change.clearProperties : undefined
-          )
+          adoptLinkedSteps(
+            [
+              mergeWorkflowStepUpdate(
+                steps[index],
+                incomingStep,
+                "replace" in change ? change.clearProperties : undefined
+              ),
+            ],
+            linkScopeAfterPatch(source, mergedPresets)
+          )[0]
         );
         assertNoParallelSiblingReferences(nextTopology, source);
         return {

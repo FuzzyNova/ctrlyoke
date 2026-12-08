@@ -27,7 +27,7 @@ export interface WorkflowStepPresetWriteOptions {
  * back, and the host re-expands the linked steps that had not started. The
  * host's properties push confirms (or corrects) the map afterwards.
  */
-function recordStepPresetsForUndo(
+export function recordStepPresetsForUndo(
   next: Readonly<Record<string, StepPreset>>
 ): void {
   useSettingsStore

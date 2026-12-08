@@ -233,6 +233,11 @@ required. Script preset params become environment variables. Condition presets
 referenced by a saved step travel with the preset and are added to the target
 workflow when it is used.
 
+Choosing a preset in the **Add step** menu inserts a linked step, copying the
+preset into the workflow's `stepPresets` first when it came from a library or
+the built-ins. Click the preset chip on a linked step, or choose **Edit
+Preset…** in its menu, to edit the preset.
+
 The dashboard's **Add step** menu groups presets by prompt, script and
 sub-workflow steps. **Manage presets…** opens the Step Presets card on
 **Settings → Workflow → Definitions**, where you can edit library entries. In

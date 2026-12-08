@@ -3554,10 +3554,16 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
     this.assertEditableDuringExecution(index, "replace");
     const existingStepId = this.state.steps[index]._runtime?.stepId;
     const carried = carryResolvedWorkflow(this.state.steps[index], step);
+    // A step arriving linked keeps its link only when this definition (with
+    // the same write's patch) expands the preset to the same content.
+    const [adopted] = adoptLinkedSteps(
+      [carried],
+      linkScopeAfterPatch(this.workflowFile, mergedPresets)
+    );
     const replacement: WorkflowStep =
       existingStepId === undefined
-        ? carried
-        : { ...carried, _runtime: { stepId: existingStepId } };
+        ? adopted
+        : { ...adopted, _runtime: { stepId: existingStepId } };
     const nextTopology = replaceParallelGroupStep(
       {
         steps: this.state.steps,

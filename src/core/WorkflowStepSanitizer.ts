@@ -1377,8 +1377,28 @@ export function buildEphemeralWorkflowStep(
   return buildWorkflowStepFromProperties(text, properties, promptName);
 }
 
-/** Build an authored step from editor properties with exhaustive kind handling. */
+/**
+ * Build an authored step from editor properties with exhaustive kind handling.
+ * A `presetLink` marker in the properties rides along (the dashboard linking a
+ * step to a preset); the write that stores the step re-checks it against the
+ * target's map (`adoptLinkedSteps`), so a stale or foreign marker detaches.
+ */
 export function buildWorkflowStepFromProperties(
+  text: string,
+  properties: unknown,
+  promptName?: string
+): WorkflowStep {
+  const step = buildStepFromPropertiesByKind(text, properties, promptName);
+  const link =
+    properties && typeof properties === "object"
+      ? (properties as { presetLink?: unknown }).presetLink
+      : undefined;
+  return isLinkedStep({ presetLink: link })
+    ? ({ ...step, presetLink: link } as WorkflowStep)
+    : step;
+}
+
+function buildStepFromPropertiesByKind(
   text: string,
   properties: unknown,
   promptName?: string

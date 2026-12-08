@@ -9,12 +9,12 @@ a wider layout. The same dashboard also runs in a browser (see
 
 ## Layout
 
-| #   | Area                    | What it holds                                                                                                                              |
-| --- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| 1   | **Header**              | Workflow actions, the workflow name and state, the run controls, and buttons for history search and settings.                              |
-| 2   | **Steps panel**         | Every step in the workflow, its status, and the final step at the bottom.                                                                  |
-| 3   | **Output**              | The output of each step as it runs, with a **Terminal** tab beside it for interactive sessions. See [The output pane](/guide/output).      |
-| 4   | **Prompt editor**       | Write a new step, or select a step to edit it. Its footer holds the per-step quick pickers and the **Queue** and **Run** buttons.          |
+| #   | Area                    | What it holds                                                                                                                                  |
+| --- | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | **Header**              | Workflow actions, the workflow name and state, the run controls, and buttons for history search and settings.                                  |
+| 2   | **Steps panel**         | Every step in the workflow, its status, and the final step at the bottom.                                                                      |
+| 3   | **Output**              | The output of each step as it runs, with a **Terminal** tab beside it for interactive sessions. See [The output pane](/guide/output).          |
+| 4   | **Prompt editor**       | Write a new step, or select a step to edit it. Its footer holds the per-step quick pickers and the **Queue** and **Run** buttons.              |
 | 5   | **Workflow Properties** | The workflow-level harness, definitions, validation, MCP, hooks and permissions. See [Workflow properties panel](/workflows/properties-panel). |
 
 On a wide window these sit side by side: steps on the left, output above the
@@ -197,8 +197,16 @@ editor (**Save** writes it back to the preset, **Cancel** discards the edit).
 See [Step presets](/workflows/end-conditions#step-presets) for the preset
 format, lookup rules and MCP behavior.
 
-A preset is copied into the queue as an ordinary step, so editing the preset
-later doesn't change steps you already added. A preset that declares params
+Choosing a preset adds a **linked step**: it stays linked to the preset in the
+workflow's `stepPresets` map, so editing the preset changes every linked step
+that hasn't started yet (a step that has started keeps what it ran). If the
+workflow doesn't define the preset yet (a library or built-in one), it is
+copied into the workflow's `stepPresets` in the same change, so one undo removes
+both; inside an inline workflow it goes into that definition's own map. A script
+preset whose params become environment values is added as an ordinary copy,
+since a link can't carry those values. A linked step shows a chip with the
+preset's name on its row, and **Edit Preset…** in its menu (or clicking the
+chip) opens the preset in the editor. A preset that declares params
 (such as `branch` in `merge-branch`) first opens an **Add "name"** form; a
 param with no default must be filled in before **Add step** is enabled. The new
 step is selected but not focused, and nothing runs, even while the workflow is
@@ -223,6 +231,10 @@ for a multi-selection. The dialog asks for:
   default (a param with no default is required). Unchecked ones stay as written.
 - **Available to agents (MCP)**, on by default. Turn it off to keep the preset
   out of the agent-facing list.
+- **Link this step to the new preset**, on by default when you save a queue
+  step from its menu to **This workflow** with no params and no existing preset
+  of that name. The step becomes a linked step to the new preset, in the same
+  undoable change.
 
 On Settings → Workflow → Definitions, check **Add to new workflows** on a step preset to copy it into new workflows.
 

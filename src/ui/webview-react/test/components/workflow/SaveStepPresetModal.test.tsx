@@ -23,11 +23,13 @@ import type {
 } from "@root/types/CtrlYokeTypes";
 import type { WorkflowStep } from "@store/workflowStore";
 
-const { saveWorkflowStepPreset } = vi.hoisted(() => ({
+const { saveWorkflowStepPreset, recordStepPresetsForUndo } = vi.hoisted(() => ({
   saveWorkflowStepPreset: vi.fn(),
+  recordStepPresetsForUndo: vi.fn(),
 }));
 vi.mock("@utils/workflowStepPresetMutation", () => ({
   saveWorkflowStepPreset,
+  recordStepPresetsForUndo,
 }));
 
 type FullSettings = NonNullable<
@@ -51,8 +53,8 @@ function fullSettings(overrides: Partial<FullSettings> = {}): FullSettings {
 
 let postMessage: ReturnType<typeof vi.fn>;
 
-function openDialog(step: WorkflowStep) {
-  act(() => useSaveStepPresetStore.getState().open(step));
+function openDialog(step: WorkflowStep, queueIndex?: number) {
+  act(() => useSaveStepPresetStore.getState().open(step, queueIndex));
 }
 
 function typeName(value: string) {
@@ -405,6 +407,70 @@ describe("SaveStepPresetModal", () => {
       deliverReload();
       chooseTarget("User library");
       expect(screen.queryByText(/relative path/)).toBeNull();
+    });
+  });
+
+  describe("Link this step to the new preset", () => {
+    const queueStep = { name: "Lint", prompt: "Run lint" } as WorkflowStep;
+    const linkBox = () =>
+      screen.queryByRole("checkbox", {
+        name: "Link this step to the new preset",
+      });
+
+    it("is offered, on by default, for a queue step saved to This workflow", () => {
+      render(<SaveStepPresetModal />);
+      openDialog(queueStep, 2);
+      expect((linkBox() as HTMLInputElement).checked).toBe(true);
+    });
+
+    it("is not offered without a queue index, for a library save, or with params", () => {
+      render(<SaveStepPresetModal />);
+      openDialog(queueStep);
+      expect(linkBox()).toBeNull();
+      act(() => useSaveStepPresetStore.getState().close());
+      openDialog(queueStep, 2);
+      deliverReload();
+      chooseTarget("User library");
+      expect(linkBox()).toBeNull();
+      chooseTarget("This workflow");
+      expect(linkBox()).not.toBeNull();
+      cleanup();
+      render(<SaveStepPresetModal />);
+      openDialog({ prompt: "Fix {area}" } as WorkflowStep, 2);
+      fireEvent.click(screen.getByRole("checkbox", { name: "{area}" }));
+      expect(linkBox()).toBeNull();
+    });
+
+    it("saves the preset and links the step in one UPDATE_PROMPT", () => {
+      render(<SaveStepPresetModal />);
+      openDialog(queueStep, 2);
+      typeName("lint");
+      fireEvent.click(screen.getByRole("button", { name: "Save preset" }));
+      expect(saveWorkflowStepPreset).not.toHaveBeenCalled();
+      expect(recordStepPresetsForUndo).toHaveBeenCalledTimes(1);
+      const update = postMessage.mock.calls
+        .map((call) => call[0])
+        .find((message) => message.type === MESSAGE_TYPES.UPDATE_PROMPT);
+      expect(update).toMatchObject({
+        index: 2,
+        text: "Run lint",
+        properties: { presetLink: { preset: "lint" } },
+        stepPresets: { lint: { step: { name: "Lint", prompt: "Run lint" } } },
+      });
+    });
+
+    it("unchecked, saves a plain preset and leaves the step alone", () => {
+      render(<SaveStepPresetModal />);
+      openDialog(queueStep, 2);
+      typeName("lint");
+      fireEvent.click(linkBox() as HTMLInputElement);
+      fireEvent.click(screen.getByRole("button", { name: "Save preset" }));
+      expect(saveWorkflowStepPreset).toHaveBeenCalledTimes(1);
+      expect(
+        postMessage.mock.calls.some(
+          (call) => call[0].type === MESSAGE_TYPES.UPDATE_PROMPT
+        )
+      ).toBe(false);
     });
   });
 });

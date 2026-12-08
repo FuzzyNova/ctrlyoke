@@ -16,7 +16,15 @@ import {
   useSettingsStore,
 } from "@store/settingsStore";
 import { useStepPresetWriteContext } from "@hooks/useStepPresetWriteContext";
-import { saveWorkflowStepPreset } from "@utils/workflowStepPresetMutation";
+import {
+  recordStepPresetsForUndo,
+  saveWorkflowStepPreset,
+} from "@utils/workflowStepPresetMutation";
+import { sendMessage } from "@messaging/sendMessage";
+import {
+  buildLinkedPresetStep,
+  buildLinkStepUpdate,
+} from "@utils/linkedPresetStep";
 import {
   buildStepPresetFromForm,
   hasRelativeWorkflowPath,
@@ -36,11 +44,14 @@ const NO_RELOAD_YET = Symbol("no-reload-yet");
 
 interface SaveStepPresetFormProps {
   step: WorkflowStep;
+  /** The step's queue index, when the dialog can link it to the new preset. */
+  queueIndex: number | null;
   onClose: () => void;
 }
 
 const SaveStepPresetForm: React.FC<SaveStepPresetFormProps> = ({
   step,
+  queueIndex,
   onClose,
 }) => {
   const vscode = useVsCodeApi();
@@ -79,6 +90,7 @@ const SaveStepPresetForm: React.FC<SaveStepPresetFormProps> = ({
     {}
   );
   const [confirmingReplace, setConfirmingReplace] = useState(false);
+  const [linkStep, setLinkStep] = useState(true);
 
   const candidates = useMemo(() => paramCandidates(step), [step]);
   const relativePathWarning =
@@ -124,6 +136,13 @@ const SaveStepPresetForm: React.FC<SaveStepPresetFormProps> = ({
     target !== STEP_PRESET_SAVE_TARGETS.WORKFLOW &&
     (!reloaded || !libraryScopeMap(target));
   const canSave = !nameError && !targetBlocked && !libraryNotReady;
+  // A linked step has no params to fill in, and replacing an existing preset
+  // would change steps already linked to it, so those save as a plain preset.
+  const canLink =
+    queueIndex !== null &&
+    target === STEP_PRESET_SAVE_TARGETS.WORKFLOW &&
+    !exists &&
+    Object.keys(declared).length === 0;
 
   const setParam = (param: string, next: StepPresetParamForm | null) =>
     setDeclared((previous) => {
@@ -140,7 +159,26 @@ const SaveStepPresetForm: React.FC<SaveStepPresetFormProps> = ({
       params: declared,
       mcp,
     });
-    if (target === STEP_PRESET_SAVE_TARGETS.WORKFLOW) {
+    const linked =
+      canLink && linkStep
+        ? buildLinkedPresetStep({
+            name: trimmedName,
+            preset,
+            stepPresets: ownPresets,
+            conditions: workflowConditions,
+          })
+        : undefined;
+    if (linked && queueIndex !== null) {
+      // One write: the preset and the step's link to it, so one undo removes both.
+      recordStepPresetsForUndo({
+        ...(ownPresets ?? {}),
+        [trimmedName]: preset,
+      });
+      sendMessage(
+        MESSAGE_TYPES.UPDATE_PROMPT,
+        buildLinkStepUpdate(queueIndex, step, linked)
+      );
+    } else if (target === STEP_PRESET_SAVE_TARGETS.WORKFLOW) {
       saveWorkflowStepPreset(trimmedName, preset, { expectExisting: exists });
     } else {
       writeStepPresetLibraryEntry(target, trimmedName, preset);
@@ -348,6 +386,18 @@ const SaveStepPresetForm: React.FC<SaveStepPresetFormProps> = ({
             </fieldset>
           )}
 
+          {canLink && (
+            <label className="flex items-center gap-2 text-sm text-foreground">
+              <input
+                type="checkbox"
+                checked={linkStep}
+                onChange={(e) => setLinkStep(e.target.checked)}
+                className="h-3.5 w-3.5 shrink-0 accent-focus-border"
+              />
+              <span>Link this step to the new preset</span>
+            </label>
+          )}
+
           <label className="flex items-center gap-2 text-sm text-foreground">
             <input
               type="checkbox"
@@ -372,7 +422,10 @@ const SaveStepPresetForm: React.FC<SaveStepPresetFormProps> = ({
 /** Hosts the dialog; mount once. Opened through `useSaveStepPresetStore`. */
 export const SaveStepPresetModal: React.FC = () => {
   const step = useSaveStepPresetStore((s) => s.step);
+  const queueIndex = useSaveStepPresetStore((s) => s.queueIndex);
   const close = useSaveStepPresetStore((s) => s.close);
   if (!step) return null;
-  return <SaveStepPresetForm step={step} onClose={close} />;
+  return (
+    <SaveStepPresetForm step={step} queueIndex={queueIndex} onClose={close} />
+  );
 };

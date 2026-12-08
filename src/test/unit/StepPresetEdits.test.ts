@@ -1,4 +1,7 @@
 import * as assert from "assert";
+import * as fs from "fs/promises";
+import * as os from "os";
+import * as path from "path";
 import { afterEach, beforeEach, suite, test } from "mocha";
 import { PromptQueue } from "../../core/PromptQueue";
 import { WorkingFileManager } from "../../core/WorkingFileManager";
@@ -771,5 +774,207 @@ suite("applyStepPresetMapChange", () => {
     const result = applyStepPresetMapChange(plain, {});
     assert.strictEqual(result.definition, plain);
     assert.strictEqual(result.changed, false);
+  });
+});
+
+suite("Add step menu inserts linked steps", () => {
+  const AUDIT: StepPreset = {
+    params: { area: { description: "What changed" } },
+    step: { name: "Audit {area}", prompt: "Audit the {area} change." },
+  };
+
+  /** What the Add step menu sends: the expansion against the target's maps. */
+  const menuStep = (target: Json, params: Record<string, string>): Json =>
+    expandStepPresetReferences({
+      stepPresets: { ...(target.stepPresets ?? {}), audit: AUDIT },
+      steps: [{ preset: "audit", params }],
+    }).steps[0] as Json;
+
+  let workspace: string;
+  let orchestrator: WorkflowOrchestrator;
+
+  beforeEach(async () => {
+    workspace = await makeTempDir("ctrlyoke-menu-insert-");
+    orchestrator = createInlineTestOrchestrator(workspace, "menu-insert-test");
+  });
+
+  afterEach(async () => {
+    await removeTempDir(workspace);
+  });
+
+  class QuietCoordinator extends WorkflowMutationCoordinator {
+    constructor() {
+      super(() => undefined);
+    }
+    override async prepareDefinitionMutation(): Promise<void> {}
+    override async publishViewIdentity(): Promise<void> {}
+    override async refreshDefinitionMutationView(): Promise<void> {}
+  }
+
+  test("an insert with the stepPresets patch writes the reference and the preset together, and one undo removes both", async () => {
+    const parent = await createRunParent(workspace, FOUR_STEPS, 1);
+    viewClientsAs(orchestrator, [[CLIENT, parent.runAddress]]);
+    const before = (await WorkingFileManager.readWorkingFileFromDisk(
+      parent.runPath
+    )) as Json;
+    const snapshotSteps = structuredClone(before.steps);
+    const revision = (await readWorkingFile(parent.runPath)).definitionRevision;
+
+    await orchestrator.insertWorkflowStepAfterIndex(
+      inlineMutation(parent.runAddress, revision ?? 1),
+      1,
+      menuStep({}, { area: "parser" }) as never,
+      CLIENT,
+      undefined,
+      { stepPresets: { audit: AUDIT } }
+    );
+
+    const disk = await readWorkingFile(parent.runPath);
+    assert.deepStrictEqual(disk.stepPresets, { audit: AUDIT });
+    const inserted = disk.steps![2] as Json;
+    assert.strictEqual(inserted.preset, "audit");
+    assert.deepStrictEqual(inserted.params, { area: "parser" });
+    assert.strictEqual(inserted.prompt, undefined);
+    // The read boundary shows the expansion.
+    const read = (await WorkingFileManager.readWorkingFileFromDisk(
+      parent.runPath
+    )) as Json;
+    assert.strictEqual(read.steps[2].prompt, "Audit the parser change.");
+    assert.strictEqual(read.steps[2].name, "Audit parser");
+
+    // One undo: the old steps and the old properties in one message.
+    const settingsSync = {
+      handleUpdateWorkflowProperties: async (
+        mutation: Parameters<
+          WorkflowOrchestrator["updateWorkingFileProperties"]
+        >[0],
+        properties: Record<string, unknown>,
+        _post: unknown,
+        clientId: string
+      ) => {
+        await orchestrator.updateWorkingFileProperties(
+          mutation,
+          properties,
+          { allowDeletes: true },
+          clientId
+        );
+        return false;
+      },
+    } as unknown as DashboardSettingsSync;
+    const handlers = new WorkflowStepHandlers(
+      () => orchestrator,
+      settingsSync,
+      new QuietCoordinator()
+    );
+    const ctx = {
+      clientId: CLIENT,
+      postMessage: () => undefined,
+      emit: () => undefined,
+    } as unknown as DashboardClientContext;
+    const afterRevision =
+      (await readWorkingFile(parent.runPath)).definitionRevision ?? 1;
+    await handlers.handleUndoRedoSync(ctx, {
+      mutation: inlineMutation(parent.runAddress, afterRevision),
+      steps: snapshotSteps,
+      finalStep: undefined,
+      workflowProperties: { stepPresets: undefined },
+      clearedWorkflowProperties: ["stepPresets"],
+    });
+    const undone = await readWorkingFile(parent.runPath);
+    assert.strictEqual(undone.steps!.length, 4);
+    assert.strictEqual(undone.stepPresets, undefined);
+  });
+
+  test("an insert into an inline frame copies the preset into the frame's own map", async () => {
+    const wrapper = {
+      type: "workflow",
+      workflow: { steps: [{ prompt: "inner" }] },
+    };
+    const parent = await createRunParent(
+      workspace,
+      [{ prompt: "first" }, wrapper] as never[],
+      1
+    );
+    viewClientsAs(orchestrator, [[CLIENT, parent.runAddress]]);
+    const address = await orchestrator.openInlineProjection(
+      CLIENT,
+      parent.runAddress,
+      parent.wrapperId
+    );
+    const revision =
+      (await readWorkingFile(parent.runPath)).definitionRevision ?? 1;
+
+    await orchestrator.insertWorkflowStepAfterIndex(
+      inlineMutation(address, revision),
+      0,
+      menuStep({}, { area: "cli" }) as never,
+      CLIENT,
+      undefined,
+      { stepPresets: { audit: AUDIT } }
+    );
+    await (orchestrator as Json).whenInlineProjectionsIdle();
+
+    const stored = await readWorkingFile(parent.runPath);
+    const frame = (stored.steps![1] as Json).workflow;
+    assert.deepStrictEqual(frame.stepPresets, { audit: AUDIT });
+    assert.strictEqual(frame.steps[1].preset, "audit");
+    assert.deepStrictEqual(frame.steps[1].params, { area: "cli" });
+    assert.strictEqual(
+      stored.stepPresets,
+      undefined,
+      "the parent's own map is untouched"
+    );
+  });
+});
+
+suite("PromptQueue replaceStep with a linked step", () => {
+  const changelog: StepPreset = {
+    step: { prompt: "Add a CHANGELOG entry." },
+  };
+  let workspace: string;
+  let draftPath: string;
+  let queue: PromptQueue;
+
+  const linked = (): Json =>
+    expandStepPresetReferences({
+      stepPresets: { changelog },
+      steps: [{ preset: "changelog" }],
+    }).steps[0] as Json;
+  const readDraft = async (): Promise<Json> =>
+    JSON.parse(await fs.readFile(draftPath, "utf8"));
+
+  beforeEach(async () => {
+    workspace = await fs.mkdtemp(
+      path.join(os.tmpdir(), "ctrlyoke-replace-linked-")
+    );
+    queue = new PromptQueue();
+    const steps = [{ prompt: "Add a CHANGELOG entry." }, { prompt: "two" }];
+    draftPath = await queue.createWorkingFile(
+      "replace-linked",
+      steps,
+      workspace
+    );
+    queue.loadPrompts({ steps }, draftPath);
+  });
+
+  afterEach(async () => {
+    await fs.rm(workspace, { recursive: true, force: true });
+  });
+
+  test("links the step and defines the preset in one write (Save as preset…)", async () => {
+    await queue.replaceStep(0, linked() as never, {
+      stepPresets: { changelog },
+    });
+    const written = await readDraft();
+    assert.strictEqual(written.steps[0].preset, "changelog");
+    assert.strictEqual(written.steps[0].prompt, undefined);
+    assert.deepStrictEqual(written.stepPresets, { changelog });
+  });
+
+  test("a link to a preset the definition lacks is written in full", async () => {
+    await queue.replaceStep(0, linked() as never);
+    const written = await readDraft();
+    assert.strictEqual(written.steps[0].preset, undefined);
+    assert.strictEqual(written.steps[0].prompt, "Add a CHANGELOG entry.");
   });
 });

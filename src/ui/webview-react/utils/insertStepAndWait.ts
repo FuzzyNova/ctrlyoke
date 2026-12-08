@@ -7,6 +7,7 @@ import { useEditorStore } from "@store/editorStore";
 import { FINAL_STEP_PHASES, MESSAGE_TYPES } from "../types/messages";
 import type { InsertStepSource } from "@root/types/DashboardConstants";
 import type { ConditionPreset, WorkflowStep } from "@root/types/CtrlYokeTypes";
+import type { PresetsPatch } from "@root/types/PresetsPatch";
 import { findInsertedStepIndex } from "./insertedStepIndex";
 
 /** How long to wait for the host to echo the inserted step back. */
@@ -18,6 +19,8 @@ export interface InsertStepRequest {
   source: InsertStepSource;
   /** Condition presets the step refers to, applied in the same mutation. */
   conditions?: Record<string, ConditionPreset>;
+  /** Step presets the step links to, applied in the same mutation. */
+  stepPresets?: PresetsPatch["stepPresets"];
   /** Runs once the host echoes the step back, with where it landed. */
   onInserted: (index: number, steps: readonly StoreWorkflowStep[]) => void;
 }
@@ -37,6 +40,7 @@ export function insertStepAndWait({
   step,
   source,
   conditions,
+  stepPresets,
   onInserted,
 }: InsertStepRequest): void {
   const before = useWorkflowStore.getState().steps;
@@ -61,6 +65,9 @@ export function insertStepAndWait({
     step,
     source,
     ...(conditions && Object.keys(conditions).length > 0 ? { conditions } : {}),
+    ...(stepPresets && Object.keys(stepPresets).length > 0
+      ? { stepPresets }
+      : {}),
   });
 }
 

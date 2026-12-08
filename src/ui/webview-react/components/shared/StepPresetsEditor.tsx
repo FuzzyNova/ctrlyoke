@@ -445,7 +445,11 @@ export const StepPresetsEditor: React.FC<StepPresetsEditorProps> = ({
           />
           {onEditStep && !rowReadOnly && !readOnlyNames.includes(name) && (
             <div>
-              <Button size="sm" onClick={() => onEditStep(name)}>
+              <Button
+                size="sm"
+                title="Opens the preset in the step editor. Saving it updates every linked step that has not started."
+                onClick={() => onEditStep(name)}
+              >
                 Edit step
               </Button>
             </div>

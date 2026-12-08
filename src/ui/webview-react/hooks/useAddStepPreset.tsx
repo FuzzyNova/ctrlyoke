@@ -15,6 +15,7 @@ import { notifyUser } from "@utils/notifyUser";
 import { StepPresetParamsModal } from "../components/workflow/StepPresetParamsModal";
 import { selectInsertedStep } from "@utils/insertStepAndWait";
 import { useInsertStep } from "./useInsertStep";
+import { buildLinkedPresetStep } from "@utils/linkedPresetStep";
 
 interface PendingPreset {
   entry: StepPresetEntry;
@@ -24,10 +25,11 @@ interface PendingPreset {
 /**
  * Inserts step presets into the queue for the Add step menu.
  *
- * A preset is copied in when it is used (decision 1 of the step presets
- * plan): `materializeStepPreset` runs here in the webview, and the step goes
- * through `INSERT_WORKFLOW_STEP` with the carried-conditions patch, so one undo
- * removes both. Nothing runs. The new step is selected but not focused: the
+ * A preset is inserted as a linked step (`STEP_PRESET_REFERENCES_PLAN.md`
+ * decision 10): `materializeStepPreset` validates the params here in the
+ * webview, and the step goes through `INSERT_WORKFLOW_STEP` with a presets
+ * patch (the preset itself when the workflow lacks it, plus its carried
+ * conditions), so one undo removes both. Nothing runs. The new step is selected but not focused: the
  * author usually just wants it in the queue.
  *
  * A preset with params opens the **Add "<name>"** form first; `paramsModal`
@@ -45,19 +47,39 @@ export function useAddStepPreset() {
     ) => {
       const state = useSettingsStore.getState();
       try {
-        const { step, conditionsPatch } = materializeStepPreset(entry.preset, {
-          params,
-          name: entry.name,
-          workflowConditions: state.workflowProperties.conditions,
-          defaultMaxRetries:
-            state.globalSettings.defaultEndCondition?.maxRetries ??
-            DEFAULT_ERROR_BEHAVIOR_RETRIES,
-        });
+        const { step, conditionsPatch, literalEnvKeys } = materializeStepPreset(
+          entry.preset,
+          {
+            params,
+            name: entry.name,
+            workflowConditions: state.workflowProperties.conditions,
+            defaultMaxRetries:
+              state.globalSettings.defaultEndCondition?.maxRetries ??
+              DEFAULT_ERROR_BEHAVIOR_RETRIES,
+          }
+        );
+        // The step stays linked to the preset (decision 10 of the references
+        // plan); the preset is copied into the workflow's map in the same
+        // write when it came from the library or the built-ins. A script
+        // preset whose params became literal env values stays a copy, as the
+        // MCP `append_step` does, since a reference cannot carry them.
+        const linked =
+          literalEnvKeys.length > 0
+            ? undefined
+            : buildLinkedPresetStep({
+                name: entry.name,
+                preset: entry.preset,
+                params,
+                stepPresets: state.workflowProperties.stepPresets,
+                conditions: state.workflowProperties.conditions,
+                conditionsPatch,
+              });
         insertStep({
           afterIndex,
-          step,
+          step: linked?.step ?? step,
           source: INSERT_STEP_SOURCES.PRESET,
-          conditions: conditionsPatch,
+          conditions: linked ? linked.patch.conditions : conditionsPatch,
+          stepPresets: linked?.patch.stepPresets,
           onInserted: selectInsertedStep,
         });
       } catch (error) {
