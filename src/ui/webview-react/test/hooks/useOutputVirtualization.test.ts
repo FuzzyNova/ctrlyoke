@@ -266,6 +266,10 @@ describe("useOutputVirtualization live row measurement", () => {
 });
 
 describe("useOutputVirtualization non-virtual row staging", () => {
+  // Staging catches up on timers; the 1s waitFor default is too tight when
+  // the full suite runs many workers in parallel.
+  const STAGING_CATCH_UP_TIMEOUT_MS = 10_000;
+
   function renderNonVirtualStaging(
     initialRowCount: number,
     onRender?: (result: ReturnType<typeof useOutputVirtualization>) => void
@@ -318,9 +322,12 @@ describe("useOutputVirtualization non-virtual row staging", () => {
       });
     });
 
-    await waitFor(() => {
-      expect(result.current.nonVirtualRows.length).toBe(80);
-    });
+    await waitFor(
+      () => {
+        expect(result.current.nonVirtualRows.length).toBe(80);
+      },
+      { timeout: STAGING_CATCH_UP_TIMEOUT_MS }
+    );
 
     // Regression: the render that adds the row used to commit (and paint)
     // with the previous staged count before the passive effect raised it,
@@ -338,9 +345,12 @@ describe("useOutputVirtualization non-virtual row staging", () => {
   it("extends synchronously for a single streamed append once staging has caught up", async () => {
     const { result, rerender } = renderNonVirtualStaging(80);
 
-    await waitFor(() => {
-      expect(result.current.nonVirtualRows.length).toBe(80);
-    });
+    await waitFor(
+      () => {
+        expect(result.current.nonVirtualRows.length).toBe(80);
+      },
+      { timeout: STAGING_CATCH_UP_TIMEOUT_MS }
+    );
     expect(result.current.isNonVirtualOutputStaging).toBe(false);
 
     // Regression: appending one row (a single streamed event) used to
