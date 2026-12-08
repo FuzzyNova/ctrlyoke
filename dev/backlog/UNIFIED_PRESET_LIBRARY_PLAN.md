@@ -687,29 +687,50 @@ orchestrated workflow: this plan, `PROPERTIES_PAGES_REDESIGN_PLAN.md` and
     etc. stays linked. The merge resolution had broken it for everything but
     prompt-only steps.
 
+- **Round 10 (reviewed 2026-12-08):** both lanes; docs fast-forwarded,
+  linked-step gaps merged in fcc1b35e6. `npm test` green on the combined
+  result.
+  - Linked-step gaps (ec41557e4): the final step's link chip and **Edit
+    Preset…**; `linkedNodeOf` (`StepPresetLinks.ts`) finds a lane wrapper's
+    linked root for the chip, editor state, locks, Unlink and Send/Queue;
+    Relink clears content the preset dropped and keeps only real display
+    overrides; `LinkedStepUses` counts through `ConditionPresetUsage`;
+    keep-link tests with `harness`, `model` and an end condition. The
+    round 10 linked-step items are done.
+  - Docs (c94b4a95f): `end-conditions.md` "Linked steps", the orchestrator
+    template and syntax skill, the CHANGELOG step presets **Added** rewrite.
+    References stage 5 is done (`mcp-tools.md` was already current). The
+    lane's code half (projection undo, `child === frame`) was not done;
+    carried into round 11.
+  - Whole-spec audit (three read-only subagents, one per plan) found only
+    small gaps, listed under round 11.
+  - Review fixes (938c7aa97): `resolveWorktreePreset` no longer carries a
+    preset's `mcp` key into the resolved worktree (the condition resolver
+    already dropped it), with the decision 4 "hidden preset still resolves"
+    test for worktrees; the media capture shoots the Definitions tab as
+    `definitions-tab-800x1600.png` instead of the removed Context tab.
+
 ### Next
 
-- **Round 10 (queued 2026-12-08), two lanes:**
-  - **Linked-step gaps** (webview, Claude `sonnet`): the final step (stays
-    linked, references decision 8) gets the link chip and **Edit preset…**
-    in its menu; a linked lane root (`step.workflow.presetLink`, MCP
-    `append_step` with `worktree`) shows the chip (warning style when
-    unresolved) and opens in the editor with the banner and locks; **Relink**
-    clears fields the preset no longer sets and keeps the step's own display
-    overrides; `LinkedStepUses` reuses the `ConditionPresetUsage` helpers and
-    covers lane roots; keep-link tests with a preset that sets `harness`,
-    `model` and `endCondition`.
-  - **Projection undo, docs and CHANGELOG** (Codex `gpt-6.1-terra`): undoing
-    a library worktree pick in an inline projection also removes the copy
-    from the containing map (or the copy is in the same undo entry);
-    `InlineProjectionService`'s `child === frame` case guarded and tested;
-    references stage 5 docs (step presets guide "Linked steps",
-    `mcp-tools.md`, dashboard guide, orchestrator agent template, syntax
-    skill) and the CHANGELOG step presets **Added** rewrite (line 22 still
-    says a preset "is copied into the queue as an ordinary step").
-- **Round 11:** whatever round 10 leaves, then a whole-spec audit of all
-  three plans requirement by requirement, and the move to
-  `dev/implemented/`.
+- **Round 11 (queued 2026-12-08), two lanes:**
+  - **Projection undo and joined frame** (Claude `sonnet`, interactive):
+    undoing a library worktree pick in a single-step inline projection also
+    removes the copy from the containing map (`InlineProjectionService`
+    `containingPresets`, round 9's b25570157); `commitFrame`'s
+    `child === frame` case either applies `containingPresets` or rejects it
+    explicitly; a named draft-path test for a preset edit re-expanding
+    pending linked steps (references stage 2).
+  - **Templates and wording** (Codex `gpt-6.1-terra`): references decision
+    16 tests (a template step `{ preset, params: { x: "{var}" } }` is
+    substituted at instantiation; a reference resolves against a
+    `_templateMeta.stepPresets` built-in); `docs/workflows/templates.md`
+    documents `_templateMeta.stepPresets` and references in templates; the
+    settings-schema `stepPresets` description drops "copied into the
+    workflow when used, never substituted in place" (`npm run
+schema:update`).
+- **Round 12:** review round 11; if nothing is left, mark all three plans
+  complete and `git mv` them to `dev/implemented/`. The screenshot recapture
+  stays with `dev/backlog/SCREENSHOTS_AND_MEDIA_PLAN.md`.
 
 ### Decisions
 
@@ -801,3 +822,15 @@ orchestrated workflow: this plan, `PROPERTIES_PAGES_REDESIGN_PLAN.md` and
   since partial updates (Save as preset… linking) send only the marker.
 - Round 10 puts the docs lane on Codex despite its weekly window reading 79%
   (stale): it is mostly prose, and Claude carries the riskier webview lane.
+- Codex lanes delivered only part of their scope
+  (rounds 7 and 10). Round 11 gives host code to Claude and keeps Codex to a
+  small, test-and-docs lane with an explicit checklist.
+- "Remove unused" and the decision 10 warning count live only in the
+  properties panel's section headers, not the settings library cards (a
+  library has no steps to count). Matches the decision's wording.
+- The audit confirmed CLI has no `append` command, so the references
+  plan's "CLI `append`" boundary row has nothing to wire.
+- Screenshot recapture for the media pass: the capture script now shoots
+  `definitions-tab-800x1600.png`; `docs/workflows/properties-panel.md`
+  keeps the old `context-tab-800x1600.png` with its "Earlier Context page"
+  caption until the media pass swaps them.
