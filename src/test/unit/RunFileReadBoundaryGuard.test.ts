@@ -16,10 +16,21 @@ import { suite, test } from "mocha";
  * one that neither wraps itself in the boundary nor appears in
  * {@link ALLOWED_RAW_READERS}. Add an entry only for a reader that cannot
  * observe a step's content, and say why.
+ *
+ * What counts as a raw parse of a run/working file ({@link isRunFileParse}):
+ * a `JSON.parse(...)` whose result is cast to `WorkingFile` (directly, or
+ * through a `): WorkingFile` annotation), or whose argument reads one of the
+ * run-file paths (`runFilePath`, `runStatePath`, `draftFilePath`,
+ * `workingFilePath`), or whose result is assigned to a variable named for a
+ * run file. The cast alone missed readers that cast to a narrower type
+ * (`as { steps?: unknown[] }`, `as PromptFile`) or not at all.
  */
 
 /** How many characters before a parse may hold the boundary call wrapping it. */
 const WRAPPER_WINDOW = 220;
+
+/** Characters of the statement after a parse's closing paren that hold its cast. */
+const CAST_WINDOW = 80;
 
 const BOUNDARY_CALLS = [
   "expandStepPresetReferences(",
@@ -46,8 +57,13 @@ const ALLOWED_RAW_READERS: Record<string, { count: number; reason: string }> = {
       "the previous file for write diagnostics, the `_runtime` schema check before a raw restore, and the pending-rewind begin, which clears runtime in a copy it writes back (a pending reference stays a reference)",
   },
   "src/core/orchestration/ChildRunStore.ts": {
+    count: 2,
+    reason:
+      "`readRunRuntime` returns `_runtime` and nothing else, and the parseability check of a child's `run.json` keeps no value",
+  },
+  "src/core/orchestration/ExternalRunWatchCoordinator.ts": {
     count: 1,
-    reason: "`readRunRuntime` returns `_runtime` and nothing else",
+    reason: "reads `_runtime.executionState` and its lock fields only",
   },
   "src/core/orchestration/DraftRevisionPrecondition.ts": {
     count: 1,
@@ -62,8 +78,9 @@ const ALLOWED_RAW_READERS: Record<string, { count: number; reason: string }> = {
     reason: "reads `_runtime.executionState` only",
   },
   "src/core/orchestration/OutputHistoryManager.ts": {
-    count: 1,
-    reason: "rewrites `_runtime.tokenTotals`; the steps pass through as read",
+    count: 3,
+    reason:
+      "reads `_runtime.worktree`, the workflow-level `harness`/`model`, and rewrites `_runtime.tokenTotals` (the steps pass through as read)",
   },
   "src/core/orchestration/RunBundleExporter.ts": {
     count: 1,
@@ -84,10 +101,19 @@ const ALLOWED_RAW_READERS: Record<string, { count: number; reason: string }> = {
     reason:
       "revision stamp and workflow-level properties invalidation (steps are destructured away)",
   },
+  "src/ui/WorkflowLibraryHandlers.ts": {
+    count: 1,
+    reason:
+      "the Save dialog reads the descriptor and `_runtime.pendingRewind` of the working file; the definition it saves goes through `readAuthoredWorkflowForSave`, which expands first",
+  },
   "src/utils/RunDefinitionAnchor.ts": {
     count: 1,
     reason:
       "`verifyRunDefinitionFile` returns the raw file with its verdict; every step reader of it expands the result",
+  },
+  "src/utils/WorkflowLockManager.ts": {
+    count: 2,
+    reason: "reads `_runtime.executionState` of a run file only",
   },
   "src/utils/WorkingFileMetadata.ts": {
     count: 1,
@@ -115,13 +141,46 @@ function sourceFiles(dir: string, out: string[] = []): string[] {
   return out;
 }
 
+/** The index of the paren closing the `JSON.parse(` call opening at `start`. */
+function closingParen(text: string, start: number): number {
+  let depth = 0;
+  for (let i = start + "JSON.parse".length; i < text.length; i++) {
+    if (text[i] === "(") depth++;
+    else if (text[i] === ")" && --depth === 0) return i;
+  }
+  return text.length;
+}
+
+const RUN_FILE_PATH_READ =
+  /readFile(?:Sync)?\([^;]*?\b(?:runFilePath|runStatePath|draftFilePath|workingFilePath)\b/;
+
+/** Whether the `JSON.parse(` at `start` reads a run or working file. */
+function isRunFileParse(text: string, start: number): boolean {
+  const end = closingParen(text, start);
+  const call = text.slice(start, end + 1);
+  const tail = text.slice(end + 1, end + 1 + CAST_WINDOW);
+  const head = text.slice(Math.max(0, start - 160), start);
+  const line = head.slice(head.lastIndexOf("\n") + 1);
+  return (
+    /^\s*\)?\s*as\s+(?:Parsed)?WorkingFile\b/.test(tail) ||
+    /:\s*(?:Parsed)?WorkingFile\b/.test(line) ||
+    RUN_FILE_PATH_READ.test(call) ||
+    /\b(?:workingFile|runFile|runningFile)\s*(?::[^=]+)?=\s*(?:await\s*)?\(?\s*$/.test(
+      head.trimEnd()
+    ) ||
+    // `as PromptFile` on a read of a run's file (the cast names the shape).
+    (/^\s*as\s+PromptFile\b/.test(tail) &&
+      /runStatePath|runFilePath/.test(call))
+  );
+}
+
 suite("run file read boundary guard", () => {
   test("every raw parse of a working file goes through the linked-step read boundary or is allowlisted", () => {
-    const parse = /JSON\.parse\((?:[^;]|\n){0,400}?\)\s*as\s+WorkingFile\b/g;
     const unguarded = new Map<string, number>();
     for (const file of sourceFiles(path.join(REPO_ROOT, "src"))) {
       const text = fs.readFileSync(file, "utf8");
-      for (const match of text.matchAll(parse)) {
+      for (const match of text.matchAll(/JSON\.parse\(/g)) {
+        if (!isRunFileParse(text, match.index!)) continue;
         const before = text.slice(
           Math.max(0, match.index! - WRAPPER_WINDOW),
           match.index
@@ -152,5 +211,29 @@ suite("run file read boundary guard", () => {
       [],
       "A run file's steps must be read through expandStepPresetReferences / normalizeParsedWorkingFile (see this test's header)."
     );
+  });
+
+  test("the detector sees the readers the `as WorkingFile` cast missed", () => {
+    const sample = (code: string) =>
+      isRunFileParse(code, code.indexOf("JSON.parse("));
+    assert.ok(sample("const a = JSON.parse(raw) as WorkingFile;"));
+    assert.ok(sample("const a: WorkingFile = JSON.parse(raw);"));
+    assert.ok(
+      sample(
+        'const a = JSON.parse(await fs.readFile(workingFilePath, "utf8"));'
+      )
+    );
+    assert.ok(
+      sample(
+        'const run = JSON.parse(await fs.readFile(WorkflowPaths.runStatePath(r, a), "utf8")) as PromptFile;'
+      )
+    );
+    assert.ok(sample("workingFile = JSON.parse(raw);"));
+    assert.ok(
+      !sample(
+        'const cfg = JSON.parse(await fs.readFile(settingsPath, "utf8"));'
+      )
+    );
+    assert.ok(!sample("const event = JSON.parse(line);"));
   });
 });

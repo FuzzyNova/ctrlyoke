@@ -1,6 +1,7 @@
 import type {
   PromptFile,
   SubWorkflowStep,
+  WorkflowStep,
   WorkingFile,
   WorkingFileRuntime,
 } from "../types/CtrlYokeTypes";
@@ -119,6 +120,7 @@ export function splitChildRun(
     ...runtime
   } = file._runtime;
   const stepRuntime: ChildRunState["stepRuntime"] = {};
+  const frozenSteps: Record<string, WorkflowStep> = {};
   for (const step of file.steps ?? []) {
     const state = step._runtime;
     if (
@@ -126,12 +128,20 @@ export function splitChildRun(
       Object.keys(state).some((key) => key !== INLINE_ID_FORMAT.STEP_ID_KEY)
     )
       stepRuntime[state.stepId] = state;
+    // A step that froze from a preset reference keeps its expansion (the
+    // wrapper's definition still holds the reference).
+    if (state?.stepId && state.presetLink !== undefined) {
+      const { _runtime: _omitted, ...content } = step;
+      void _omitted;
+      frozenSteps[state.stepId] = content as WorkflowStep;
+    }
   }
   return {
     schemaVersion: CURRENT_SCHEMA_VERSIONS[PERSISTED_STORES.CHILD_RUN_STATE],
     startedAt: file.startedAt,
     runtime,
     stepRuntime,
+    ...(Object.keys(frozenSteps).length > 0 ? { frozenSteps } : {}),
     ...(file.finalStep?._runtime
       ? { finalStepRuntime: file.finalStep._runtime }
       : {}),
@@ -155,9 +165,11 @@ export function joinChildRun(
     definitionRevision,
     steps: definition.steps?.map((step) => {
       const id = step._runtime?.stepId;
-      return id && state.stepRuntime[id]
-        ? { ...step, _runtime: state.stepRuntime[id] }
-        : step;
+      if (!id || !state.stepRuntime[id]) return step;
+      // A step frozen from a preset reference keeps the content it started
+      // with; the rebuilt `step` holds the preset's current expansion.
+      const content = state.frozenSteps?.[id] ?? step;
+      return { ...content, _runtime: state.stepRuntime[id] };
     }),
     ...(definition.finalStep && state.finalStepRuntime
       ? {

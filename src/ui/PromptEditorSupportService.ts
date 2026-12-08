@@ -1,3 +1,4 @@
+import { expandStepPresetReferences } from "../types/StepPresetLinks";
 import * as path from "path";
 import * as fs from "fs";
 import { getErrorMessage } from "../utils/ErrorUtils";
@@ -1632,9 +1633,12 @@ export class PromptEditorSupportService {
                 runRef: parsed.runRef,
                 child: parsed.childPath as ChildRunAddress["child"],
               })
-            : (JSON.parse(fs.readFileSync(workingFilePath, "utf-8")) as {
-                steps?: unknown[];
-              });
+            : // The run file read boundary: a pending linked step is expanded.
+              expandStepPresetReferences(
+                JSON.parse(fs.readFileSync(workingFilePath, "utf-8")) as {
+                  steps?: unknown[];
+                }
+              );
         const steps = (workingFile.steps ?? []) as WorkflowStep[];
         if (!parsed?.runRef) {
           return isParentRef

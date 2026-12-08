@@ -6128,13 +6128,17 @@ export class WorkflowOrchestrator
     const plan = await planEditInNewRun(
       {
         isLineageExecuting: (key) => this.isLineageExecuting(key),
+        // The run file read boundary: the new run is planned from the
+        // expanded steps, as the projection reads them.
         readRunFile: async (runAddress) =>
-          JSON.parse(
-            await fs.promises.readFile(
-              WorkflowPaths.runStatePath(workspaceRoot, runAddress),
-              "utf8"
-            )
-          ) as PromptFile,
+          expandStepPresetReferences(
+            JSON.parse(
+              await fs.promises.readFile(
+                WorkflowPaths.runStatePath(workspaceRoot, runAddress),
+                "utf8"
+              )
+            ) as PromptFile
+          ),
         listRunSummaries: (key) =>
           new OutputHistoryManager(workspaceRoot).getRunSummaries(key),
       },

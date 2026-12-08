@@ -34,6 +34,7 @@ import { resolveInlinePath } from "../../core/InlineProjection";
 import { WorkingFileManager } from "../../core/WorkingFileManager";
 import type { IWorkingFileQueueAccess } from "../../core/WorkingFileManager";
 import { PromptQueue } from "../../core/PromptQueue";
+import { expandStepPresetReferences } from "../../types/StepPresetLinks";
 import { sanitizeClipboardWorkflowStep } from "../../core/WorkflowStepSanitizer";
 import { WorkflowLineageRepository } from "../../core/orchestration/WorkflowLineageRepository";
 import type {
@@ -4255,5 +4256,62 @@ suite("WorkingFileManager one-shot definition revision expectation", () => {
       model: "sonnet",
     });
     assert.strictEqual(result?.workingFile.model, "sonnet");
+  });
+});
+
+suite("WorkingFileManager persisted write and linked steps", () => {
+  let dir = "";
+  afterEach(async () => {
+    if (dir) await removeTempDir(dir);
+    dir = "";
+  });
+
+  test("a persisted write drops a stale preset marker on the queue's own steps", async () => {
+    dir = await fs.mkdtemp(path.join(os.tmpdir(), "ctrlyoke-wfm-links-"));
+    const workingFilePath = path.join(dir, "workflow.ctrlyoke.json");
+    const authored = {
+      stepPresets: {
+        review: { step: { prompt: "Review the diff." } },
+        tidy: { step: { prompt: "Tidy up." } },
+      },
+      steps: [{ preset: "review" }, { preset: "tidy" }],
+    };
+    const queueSteps = expandStepPresetReferences(structuredClone(authored))
+      .steps as unknown as WorkflowStep[];
+    // The first step was edited without going through its preset; the second
+    // still matches its fingerprint.
+    (queueSteps[0] as { prompt: string }).prompt = "Edited by hand.";
+    const file: WorkingFile = {
+      startedAt: 1,
+      definitionRevision: 1,
+      stepPresets: authored.stepPresets,
+      steps: [{ prompt: "placeholder" }],
+      _runtime: { currentIndex: 0, executionState: EXECUTION_STATES.IDLE },
+    } as WorkingFile;
+    await writeTempJson(workingFilePath, file);
+
+    const access = {
+      ...makeMockAccess(workingFilePath),
+      getSteps: () => queueSteps,
+    };
+    await new WorkingFileManager(access).updateWorkingFile();
+
+    const persisted = JSON.parse(
+      await fs.readFile(workingFilePath, "utf8")
+    ) as WorkingFile;
+    const steps = persisted.steps as unknown as Array<Record<string, unknown>>;
+    assert.strictEqual(steps[0].prompt, "Edited by hand.");
+    assert.strictEqual(steps[0].preset, undefined);
+    assert.strictEqual(steps[1].preset, "tidy");
+    assert.strictEqual(steps[1].prompt, undefined);
+    assert.ok(!JSON.stringify(persisted).includes("presetLink"));
+    // The queue's own copy of the edited step no longer claims the link.
+    assert.strictEqual(
+      (queueSteps[0] as { presetLink?: unknown }).presetLink,
+      undefined
+    );
+    assert.ok(
+      (queueSteps[1] as { presetLink?: unknown }).presetLink !== undefined
+    );
   });
 });

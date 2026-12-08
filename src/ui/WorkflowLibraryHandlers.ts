@@ -1,3 +1,4 @@
+import { expandStepPresetReferences } from "../types/StepPresetLinks";
 import * as path from "path";
 import * as fs from "fs/promises";
 import {
@@ -317,7 +318,11 @@ export class WorkflowLibraryHandlers {
     workingFilePath: string,
     address: WorkflowViewAddress
   ): Promise<Record<string, unknown>> {
-    const workingFile = JSON.parse(await fs.readFile(workingFilePath, "utf-8"));
+    // The run file read boundary: Save collapses linked steps back to
+    // references, which needs them expanded first.
+    const workingFile = expandStepPresetReferences(
+      JSON.parse(await fs.readFile(workingFilePath, "utf-8"))
+    );
     const workspaceRoot = this.workspaceRoot;
     const descriptor = workspaceRoot
       ? await this.lineageRepository.tryReadDescriptor(
