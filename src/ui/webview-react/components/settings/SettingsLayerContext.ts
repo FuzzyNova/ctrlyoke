@@ -22,14 +22,27 @@ export const SettingsLayerContext =
 
 /** The active layer's state for `path`, or `null` outside the drawer. */
 export function useSettingLayerState(
-  path: string | undefined
+  path: string | undefined,
+  extraPaths?: readonly string[]
 ):
   | (SettingLayerState & { setActiveScope: (s: SettingWriteScope) => void })
   | null {
   const ctx = useContext(SettingsLayerContext);
   if (!ctx || !path || !ctx.full.settingsByScope) return null;
+  const primary = resolveSettingLayerState(ctx.full, ctx.activeScope, path);
+  // A row that edits several settings is set when the layer sets any of them.
+  const states = [
+    primary,
+    ...(extraPaths ?? []).map((extra) =>
+      resolveSettingLayerState(ctx.full, ctx.activeScope, extra)
+    ),
+  ];
+  const own = states.find((state) => state.hasOwnValue);
   return {
-    ...resolveSettingLayerState(ctx.full, ctx.activeScope, path),
+    ...primary,
+    hasOwnValue: own !== undefined,
+    ownValue: own?.ownValue,
+    alsoSetIn: states.find((state) => state.alsoSetIn)?.alsoSetIn,
     setActiveScope: ctx.setActiveScope,
   };
 }

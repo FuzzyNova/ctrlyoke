@@ -14,6 +14,8 @@ export interface SettingRowInheritance extends InheritanceText {
   inheriting: boolean;
   /** Where the inherited value comes from: the user layer or the default. */
   inheritedFrom: InheritedFrom;
+  /** The value the layer would inherit is unset or empty (`""`). */
+  inheritedEmpty: boolean;
   /** Deletes the key from the active layer (the row's Reset). */
   clear?: () => void;
 }
@@ -25,16 +27,33 @@ export function useSettingRowInheritance(): SettingRowInheritance | null {
   return useContext(SettingRowInheritanceContext);
 }
 
+/** How an emptied field resolves: a text field may keep an explicit `""`. */
+export const CLEARED_FIELD_KINDS = {
+  TEXT: "text",
+  NUMBER: "number",
+} as const;
+export type ClearedFieldKind =
+  (typeof CLEARED_FIELD_KINDS)[keyof typeof CLEARED_FIELD_KINDS];
+
 /**
  * Resolves a text/number field's committed text. Inside the drawer, clearing
- * the field deletes the key (an inheriting field has nothing to delete) rather
- * than writing "" or 0. Returns `true` when it handled the commit.
+ * a field deletes the key (an inheriting field has nothing to delete).
+ * Exception: a text field whose inherited value is non-empty keeps the empty
+ * string as an explicit override (a workspace can blank a user's string), so
+ * the caller's normal commit writes `""`. Returns `true` when it handled the
+ * commit. A row without a Reset (`clear`) cannot delete, so it never handles.
  */
 export function commitClearedField(
   inheritance: SettingRowInheritance | null,
-  raw: string
+  raw: string,
+  kind: ClearedFieldKind = CLEARED_FIELD_KINDS.TEXT
 ): boolean {
   if (!inheritance || raw.trim() !== "") return false;
-  if (!inheritance.inheriting) inheritance.clear?.();
+  if (inheritance.inheriting) return true;
+  if (!inheritance.clear) return false;
+  if (kind === CLEARED_FIELD_KINDS.TEXT && !inheritance.inheritedEmpty) {
+    return false;
+  }
+  inheritance.clear();
   return true;
 }

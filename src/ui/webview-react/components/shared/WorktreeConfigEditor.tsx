@@ -372,16 +372,19 @@ export const WorktreeConfigEditor: React.FC<WorktreeConfigEditorProps> = ({
 
   const commitField = useCallback(
     (field: WorktreeField, fieldValue: string | boolean) => {
-      onChange(
-        withoutBlankOptionalWorktreeFields(
-          withWorktreeField(
-            editableWorktreeConfig(plainValue),
-            field,
-            fieldValue
-          )
-        ),
-        WORKTREE_CONFIG_CHANGES.FIELD
+      const editable = editableWorktreeConfig(plainValue);
+      const next = withoutBlankOptionalWorktreeFields(
+        withWorktreeField(editable, field, fieldValue)
       );
+      // Leaving a field untouched must not write: in the settings drawer that
+      // would copy an inherited worktree config into the active layer.
+      if (
+        JSON.stringify(next) ===
+        JSON.stringify(withoutBlankOptionalWorktreeFields(editable))
+      ) {
+        return;
+      }
+      onChange(next, WORKTREE_CONFIG_CHANGES.FIELD);
     },
     [onChange, plainValue]
   );

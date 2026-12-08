@@ -258,7 +258,7 @@ describe("LocalTextarea inheriting", () => {
     expect(area()).toHaveAttribute("placeholder", "Built-in prompt");
   });
 
-  it("clearing an own value deletes the key instead of writing an empty string", () => {
+  it("clearing an own value over a non-empty inherited default writes an explicit empty string", () => {
     const onCommit = vi.fn();
     const onReset = vi.fn();
     inDrawer(makeFull({ commit: { systemPrompt: "be terse" } }), USER, (v) =>
@@ -267,8 +267,8 @@ describe("LocalTextarea inheriting", () => {
     expect(area().value).toBe("be terse");
     fireEvent.change(area(), { target: { value: "" } });
     fireEvent.blur(area());
-    expect(onCommit).not.toHaveBeenCalled();
-    expect(onReset).toHaveBeenCalledWith("commit.systemPrompt");
+    expect(onCommit).toHaveBeenCalledWith("");
+    expect(onReset).not.toHaveBeenCalled();
   });
 });
 

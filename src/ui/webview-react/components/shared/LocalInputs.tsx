@@ -1,5 +1,6 @@
 import { useLocalInput } from "@hooks/useLocalInput";
 import {
+  CLEARED_FIELD_KINDS,
   commitClearedField,
   useSettingRowInheritance,
 } from "./SettingRowInheritanceContext";
@@ -67,11 +68,15 @@ export function LocalNumberInput({
   // An optional field's own `undefined` already means "no value"; the drawer
   // only takes over its empty commit while it is inheriting.
   const clearsKey = (raw: string) =>
-    raw.trim() === "" && inheritance !== null && (!allowEmpty || inheriting);
+    raw.trim() === "" &&
+    inheritance !== null &&
+    (!allowEmpty || inheriting) &&
+    (inheriting || inheritance.clear !== undefined);
   const local = useLocalInput(
     inheriting ? "" : allowEmpty ? String(value ?? "") : String(value),
     (raw) => {
-      if (clearsKey(raw)) commitClearedField(inheritance, raw);
+      if (clearsKey(raw))
+        commitClearedField(inheritance, raw, CLEARED_FIELD_KINDS.NUMBER);
       else onCommit(normalize(raw));
     },
     undefined,

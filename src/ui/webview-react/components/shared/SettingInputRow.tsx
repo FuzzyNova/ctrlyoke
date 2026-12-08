@@ -32,6 +32,11 @@ interface Props {
   settingKey?: SettingsCatalogKey;
   sources?: Record<string, SettingSource>;
   onReset?: (path: string) => void;
+  /**
+   * Other settings this row edits together with `settingKey`. The row counts
+   * as set (dim off, Reset enabled) when the active layer sets any of them.
+   */
+  extraPaths?: readonly string[];
   activeScope?: SettingWriteScope;
   children: ReactNode;
 }
@@ -44,6 +49,7 @@ export function SettingInputRow({
   settingKey,
   sources,
   onReset,
+  extraPaths,
   activeScope,
   children,
 }: Props) {
@@ -55,13 +61,17 @@ export function SettingInputRow({
   const resolvedPath = entry?.path ?? (settingKey ? undefined : path);
   const { isMatch, isActive, tokens } = useSettingMatch(settingKey);
   const source = resolvedPath && sources ? sources[resolvedPath] : undefined;
-  const layer = useSettingLayerState(resolvedPath);
+  const layer = useSettingLayerState(resolvedPath, extraPaths);
   const inheritance = useMemo<SettingRowInheritance | null>(() => {
     if (!layer || !resolvedPath) return null;
     return {
       ...describeInheritance(layer),
       inheriting: !layer.hasOwnValue,
       inheritedFrom: layer.inheritedFrom,
+      inheritedEmpty:
+        layer.inheritedValue === undefined ||
+        layer.inheritedValue === null ||
+        layer.inheritedValue === "",
       clear: onReset ? () => onReset(resolvedPath) : undefined,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on the fields read
@@ -101,7 +111,9 @@ export function SettingInputRow({
           <SettingResetButton
             label={resolvedLabel}
             path={resolvedPath}
-            source={source}
+            source={
+              layer?.hasOwnValue && extraPaths?.length ? activeScope : source
+            }
             activeScope={activeScope}
             onReset={onReset}
           />

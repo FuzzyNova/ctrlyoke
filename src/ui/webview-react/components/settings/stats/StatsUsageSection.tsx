@@ -23,6 +23,7 @@ import {
   ModelPricingEditor,
   NumberField,
   SettingInputRow,
+  SettingRowInheritanceBoundary,
   SettingToggleRow,
   ScopeToggle,
   SplitButton,
@@ -403,10 +404,12 @@ export function StatsUsageSection({
             onReset={onReset}
             activeScope={activeScope}
           >
-            <ModelPricingEditor
-              value={settings.modelPricingByScope?.[activeScope] ?? {}}
-              onChange={(value) => onUpdate?.("modelPricing", value)}
-            />
+            <SettingRowInheritanceBoundary>
+              <ModelPricingEditor
+                value={settings.modelPricingByScope?.[activeScope] ?? {}}
+                onChange={(value) => onUpdate?.("modelPricing", value)}
+              />
+            </SettingRowInheritanceBoundary>
           </SettingInputRow>
         </section>
       )}
