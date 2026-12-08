@@ -219,6 +219,9 @@
   --color-link-active-fg: var(--vscode-textLink-activeForeground);
   --color-disabled-fg: var(--vscode-disabledForeground);
   --color-charts-blue: var(--vscode-charts-blue, #4084d6);
+  --color-charts-green: var(--vscode-charts-green, #89d185);
+  --color-charts-orange: var(--vscode-charts-orange, #d18616);
+  --color-charts-purple: var(--vscode-charts-purple, #b180d7);
   --color-verified: var(--color-charts-blue);
 
   /* Badges */

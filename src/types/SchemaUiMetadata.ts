@@ -403,15 +403,18 @@ export const RESUME_SESSION_OPTIONS_META = {
     value: RESUME_SESSION_SELECTIONS.YES,
     label: "Resume",
     pseudo: { writes: "resumeSession: true" },
+    visual: { codicon: "history", color: "text-charts-green" },
   },
   [RESUME_SESSION_SELECTIONS.NO]: {
     value: RESUME_SESSION_SELECTIONS.NO,
     label: "New Session",
     pseudo: { writes: "resumeSession: false" },
+    visual: { codicon: "history", color: "text-charts-orange" },
   },
   [SESSION_ID_SENTINELS.FINAL_STEP]: {
     value: SESSION_ID_SENTINELS.FINAL_STEP,
     label: "Final Step Session",
+    visual: { codicon: "history", color: "text-charts-purple" },
     pseudo: {
       writes: "resumeSession: true, sessionId: <FINAL_STEP sentinel>",
     },

@@ -15,6 +15,7 @@ import {
   PROMPT_PROPERTIES,
   RESUME_SESSION_SELECTIONS,
 } from "@root/types/DashboardConstants";
+import { RESUME_SESSION_OPTIONS_META } from "@root/types/SchemaUiMetadata";
 import { Icon } from "../shared/Icon";
 
 interface ContextQuickPickerProps {
@@ -59,6 +60,15 @@ export const ContextQuickPicker: React.FC<ContextQuickPickerProps> = ({
       ? "final"
       : "resume"
     : "new";
+
+  // The tint shows the effective value even while dimmed (inherited); an
+  // override drops the dimming, as in `PermissionsQuickPicker`.
+  const effectiveSelection = effectiveResume
+    ? effectiveIsFinal
+      ? SESSION_ID_SENTINELS.FINAL_STEP
+      : RESUME_SESSION_SELECTIONS.YES
+    : RESUME_SESSION_SELECTIONS.NO;
+  const visual = RESUME_SESSION_OPTIONS_META[effectiveSelection].visual;
 
   // ── Resume Session dropdown state ─────────────────────────────────────────
   const resolvedResumeSession =
@@ -110,8 +120,10 @@ export const ContextQuickPicker: React.FC<ContextQuickPickerProps> = ({
       showLabel={showLabel}
       icon={
         <Icon
-          name="book"
-          className={`codicon-sm transition-opacity ${isOverride ? "text-focus-border" : "opacity-40"}`}
+          name={visual.codicon}
+          className={`codicon-sm transition-opacity ${visual.color} ${
+            isOverride ? "" : "opacity-40"
+          }`}
         />
       }
       valueLabel={valueLabel}
