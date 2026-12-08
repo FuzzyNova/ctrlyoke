@@ -6,6 +6,7 @@ import { afterEach, suite, teardown, test } from "mocha";
 import { PromptQueue } from "../../core/PromptQueue";
 import { buildDefinitionSnapshot } from "../../core/WorkflowStepSanitizer";
 import { WorkingFileManager } from "../../core/WorkingFileManager";
+import { standaloneWorkflowDocument } from "../../core/InlineWorkflowExtract";
 import { ChildRunStore } from "../../core/orchestration/ChildRunStore";
 import { RunContinuationService } from "../../core/orchestration/RunContinuationService";
 import { WorkflowLineageRepository } from "../../core/orchestration/WorkflowLineageRepository";
@@ -17,6 +18,7 @@ import type {
 } from "../../types/CtrlYokeTypes";
 import {
   EXECUTION_STATES,
+  INLINE_EXTRACT_TRUST_SCOPES,
   STEP_CLAIM_OUTCOMES,
 } from "../../types/DashboardConstants";
 import {
@@ -192,6 +194,26 @@ suite("Step preset links: stale markers and snapshots", () => {
 
     collapseLinkedStepsLogged(file, "Save");
     assert.strictEqual(detaches().length, 1);
+  });
+
+  test("extracting a lane names the single-step definition, not a missing workflow preset", () => {
+    capture = captureLog();
+    const file = expandStepPresetReferences(authored());
+    const lane = file.steps[2].workflow;
+    const document = standaloneWorkflowDocument(lane, {
+      scope: INLINE_EXTRACT_TRUST_SCOPES.INHERIT,
+    }) as Json;
+    // The extracted file has no map for the reference: written in full.
+    assert.strictEqual(document.prompt, "Review the diff.");
+    assert.strictEqual(document.preset, undefined);
+    const lines = capture.lines
+      .map((line) => line.message)
+      .filter((message) => /linked to step preset/.test(message));
+    assert.strictEqual(lines.length, 1);
+    assert.match(lines[0], /the single-step definition's step linked/);
+    assert.match(lines[0], /lives in the parent workflow/);
+    assert.match(lines[0], /\(Extract\)/);
+    assert.doesNotMatch(lines[0], /its workflow no longer defines/);
   });
 
   test("stripStepPresetLinkMarkers and buildDefinitionSnapshot carry no marker", () => {
@@ -381,6 +403,52 @@ suite("Step preset links: run file boundaries", () => {
       "Review the diff."
     );
     assert.strictEqual((shown.finalStep as Json).prompt, "Review the diff.");
+  });
+
+  test("a pending rewind keeps a frozen step's preset link and its full text", async () => {
+    await seedRun({
+      stepPresets: structuredClone(PRESETS),
+      steps: [
+        {
+          prompt: "prefix",
+          _runtime: { stepId: "a", startedAt: 1, completedAt: 2 },
+        },
+        // Frozen when it started: full content, the preset it came from.
+        {
+          prompt: "Add a CHANGELOG entry for parser.",
+          _runtime: {
+            stepId: "b",
+            startedAt: 3,
+            completedAt: 4,
+            presetLink: { preset: "changelog", params: { area: "parser" } },
+          },
+        },
+        { preset: "review", _runtime: { stepId: "c" } },
+      ],
+    });
+    const run = await readDisk();
+    run._runtime.executionState = EXECUTION_STATES.STOPPED;
+    run._runtime.currentIndex = 2;
+    await writeTrustedRunFile(runFilePath, run);
+    await WorkingFileManager.beginPendingRewind(
+      workspace,
+      workflowKey,
+      runRef,
+      1,
+      1,
+      1
+    );
+    const rewound = await readDisk();
+    assert.strictEqual(rewound.steps[1].preset, undefined);
+    assert.strictEqual(
+      rewound.steps[1].prompt,
+      "Add a CHANGELOG entry for parser."
+    );
+    assert.deepStrictEqual(rewound.steps[1]._runtime, {
+      stepId: "b",
+      presetLink: { preset: "changelog", params: { area: "parser" } },
+    });
+    assert.strictEqual(rewound.steps[2].preset, "review");
   });
 
   test("discarding a pending rewind is not an edit when the suffix holds linked steps", async () => {

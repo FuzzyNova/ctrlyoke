@@ -542,6 +542,11 @@ export interface DetachedLinkedStep {
   readonly reason: LinkDetachReason;
   /** The step's display name, for a log line. */
   readonly name?: string;
+  /**
+   * The detached step is a single-step inline definition's own root (a lane),
+   * which resolves against its parent's map rather than one of its own.
+   */
+  readonly root?: boolean;
 }
 
 export interface CollapseLinkedStepsOptions {
@@ -611,6 +616,7 @@ function collapseNode(
       preset: step.presetLink.preset,
       reason,
       ...(typeof step.name === "string" ? { name: step.name } : {}),
+      ...(context.root ? { root: true } : {}),
     });
     return withoutMarker(step);
   }
@@ -645,6 +651,7 @@ export function detachStaleLinks<T>(
         preset: node.presetLink.preset,
         reason,
         ...(typeof node.name === "string" ? { name: node.name } : {}),
+        ...(context.root ? { root: true } : {}),
       });
       return withoutMarkerInPlace(node);
     },

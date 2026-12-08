@@ -23,9 +23,18 @@ export function setLinkedStepDetachSink(
 }
 
 function describeDetach(detached: DetachedLinkedStep): string {
-  return detached.reason === LINK_DETACH_REASONS.PRESET_MISSING
-    ? "its workflow no longer defines the preset"
-    : "its content no longer matches the preset";
+  if (detached.reason !== LINK_DETACH_REASONS.PRESET_MISSING)
+    return "its content no longer matches the preset";
+  // A lane's root resolves against its parent's map, so a definition written
+  // on its own (Extract) has no map to keep the reference against.
+  return detached.root
+    ? "the single-step definition has no step presets of its own, and its preset lives in the parent workflow"
+    : "its workflow no longer defines the preset";
+}
+
+function describeDetached(detached: DetachedLinkedStep): string {
+  if (detached.name) return `step "${detached.name}"`;
+  return detached.root ? "the single-step definition's step" : "a step";
 }
 
 /**
@@ -49,7 +58,7 @@ export function collapseLinkedStepsLogged<T>(
     ...options,
     onDetached: (detached) =>
       detachSink?.(
-        `[LinkedSteps] Wrote ${detached.name ? `step "${detached.name}"` : "a step"} linked to step preset '${detached.preset}' in full, unlinked: ${describeDetach(detached)} (${where})`
+        `[LinkedSteps] Wrote ${describeDetached(detached)} linked to step preset '${detached.preset}' in full, unlinked: ${describeDetach(detached)} (${where})`
       ),
   });
   return collapseLinkedSteps(definition, options);
