@@ -407,6 +407,25 @@ describe("WorkflowPropertiesPanel step presets section", () => {
       useUiStore.setState({ inlineFrames: [frame] });
     };
 
+    it("does not count a linked single-step root against its own map", () => {
+      open(true);
+      useWorkflowStore.setState({
+        steps: [
+          {
+            type: "prompt",
+            prompt: "Fix.",
+            status: "pending",
+            presetLink: { preset: "fix-it", fingerprint: "f" },
+          },
+        ] as never,
+      });
+      render(<WorkflowPropertiesPanel />);
+      fireEvent.click(sectionToggle());
+      expect(
+        screen.getByTestId("workflow-step-presets-row-fix-it")
+      ).not.toHaveTextContent("1 use");
+    });
+
     it("shows the section for a multi-step inline definition", () => {
       open();
       render(<WorkflowPropertiesPanel />);

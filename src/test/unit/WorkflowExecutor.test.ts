@@ -6471,7 +6471,7 @@ suite("WorkflowExecutor finalStep phase 2", () => {
       assert.strictEqual(result.status, STEP_STATUS.FAILED);
       assert.match(
         result.error ?? "",
-        /Empty step: Step 1 can't run: Step preset 'deleted-mid-run' is not defined/
+        /Unresolved step preset: Step 1 can't run: Step preset 'deleted-mid-run' is not defined/
       );
     });
 

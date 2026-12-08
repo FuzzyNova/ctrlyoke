@@ -656,8 +656,11 @@ const WorkflowPropertiesPanelInner: React.FC<{
     endCondition: workflowProperties.endCondition,
     preCondition: workflowProperties.preCondition,
   });
+  const singleStepProjection = useUiStore(
+    (s) => s.inlineFrames[s.inlineFrames.length - 1]?.singleStep === true
+  );
   const stepPresetUseCounts = countStepPresetReferences({
-    steps,
+    steps: singleStepProjection ? [] : steps,
     finalStep: finalStep ?? undefined,
   });
   // Rows the workflow defines that agents cannot use and nothing references.
