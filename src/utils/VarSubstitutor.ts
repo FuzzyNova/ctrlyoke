@@ -14,23 +14,24 @@ import {
 } from "./VariablePlaceholders";
 import {
   VAR_SUBSTITUTION_KINDS,
-  VAR_SUBSTITUTION_PATH_EACH_ITEM,
-  VAR_SUBSTITUTION_PATH_EACH_KEY,
   VAR_SUBSTITUTION_PHASES,
   VAR_SUBSTITUTION_POLICY,
   VAR_SUBSTITUTION_UNRESOLVED,
   VAR_SUBSTITUTION_VIEWS,
   type VarSubstitutionPhase,
-  type VarSubstitutionPolicyEntry,
   type VarSubstitutionTextEntry,
   type VarSubstitutionValueEntry,
   type VarSubstitutionView,
 } from "./VarSubstitutionPolicy";
 import {
+  VAR_SUBSTITUTION_POLICY_ENTRIES,
+  walkVarSubstitutionEntry,
+  type VarSubstitutionFieldResolver,
+} from "./VarSubstitutionWalk";
+import {
   describeWorkflowSchemaValue,
   validateWorkflowSchemaValue,
 } from "./WorkflowSchemaValidation";
-import { isRecord } from "./JsonTypeGuards";
 import {
   BOOLEAN_STRING_VALUES,
   CONDITION_USE_SITES,
@@ -84,12 +85,6 @@ export class EmptyStepError extends VarSubstitutionValidationError {
 /** `stepIndex` that labels a step view as the workflow's `finalStep`. */
 const FINAL_STEP_INDEX = -1;
 const NUMERIC_STRING_PATTERN = /^-?(?:\d+\.?\d*|\.\d+)$/;
-
-const POLICY_ENTRIES: readonly VarSubstitutionPolicyEntry[] = Object.values(
-  VAR_SUBSTITUTION_POLICY
-);
-
-type FieldResolver = (value: unknown, fieldPath: string) => unknown;
 
 /**
  * Handles `{{varName}}` substitution for CLI variable injection.
@@ -399,74 +394,15 @@ export class VarSubstitutor {
     fieldPrefix = ""
   ): T {
     let result: unknown = target;
-    for (const entry of POLICY_ENTRIES) {
+    for (const entry of VAR_SUBSTITUTION_POLICY_ENTRIES) {
       if (entry.view !== view || entry.phase !== phase) continue;
-      const resolve: FieldResolver = (value, fieldPath) =>
+      const resolve: VarSubstitutionFieldResolver = (value, fieldPath) =>
         entry.kind === VAR_SUBSTITUTION_KINDS.VALUE
           ? this.resolveValueField(entry, value, vars, fieldPath)
           : this.resolveTextField(entry, value, vars, fieldPath);
-      result = this.walkPath(result, entry, 0, undefined, fieldPrefix, resolve);
+      result = walkVarSubstitutionEntry(result, entry, resolve, fieldPrefix);
     }
     return result as T;
-  }
-
-  private static walkPath(
-    node: unknown,
-    entry: VarSubstitutionPolicyEntry,
-    depth: number,
-    owner: Record<string, unknown> | undefined,
-    fieldPath: string,
-    resolve: FieldResolver
-  ): unknown {
-    if (depth === entry.path.length) return resolve(node, fieldPath);
-    const segment = entry.path[depth]!;
-    if (segment === VAR_SUBSTITUTION_PATH_EACH_ITEM) {
-      if (!Array.isArray(node)) return node;
-      let copy: unknown[] | undefined;
-      node.forEach((item: unknown, index) => {
-        const next = this.walkPath(
-          item,
-          entry,
-          depth + 1,
-          undefined,
-          `${fieldPath}[${index}]`,
-          resolve
-        );
-        if (next === item) return;
-        copy ??= [...node];
-        copy[index] = next;
-      });
-      return copy ?? node;
-    }
-    if (!isRecord(node)) return node;
-    let keys: string[];
-    if (segment === VAR_SUBSTITUTION_PATH_EACH_KEY) {
-      const literal = entry.literalKeysFrom
-        ? owner?.[entry.literalKeysFrom]
-        : undefined;
-      const literalKeys = new Set(Array.isArray(literal) ? literal : []);
-      keys = Object.keys(node).filter((key) => !literalKeys.has(key));
-    } else {
-      keys = Object.prototype.hasOwnProperty.call(node, segment)
-        ? [segment]
-        : [];
-    }
-    let copy: Record<string, unknown> | undefined;
-    for (const key of keys) {
-      const child = node[key];
-      const next = this.walkPath(
-        child,
-        entry,
-        depth + 1,
-        node,
-        fieldPath ? `${fieldPath}.${key}` : key,
-        resolve
-      );
-      if (next === child) continue;
-      copy ??= { ...node };
-      copy[key] = next;
-    }
-    return copy ?? node;
   }
 
   private static resolveTextField(

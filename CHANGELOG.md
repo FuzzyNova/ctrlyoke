@@ -44,7 +44,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Workflow Properties now groups Resume Session, Session ID and Prior Context under Harness → Session. The former Context page is Definitions, with variables and the condition, worktree and step preset catalogs.
+- Workflow Properties now groups Resume Session, Session ID and Prior Context under Harness → Session. The former Context page is Definitions, with variables and the condition, worktree and step preset catalogs. In the prompt properties drawer, Definitions lists the variables and presets the step uses, with their values, and can define a missing variable.
 - The steps panel shows progress and status counts below its header, and its empty state offers adding a step or writing a prompt.
 - Secondary buttons show the theme's button border, so they read as buttons in themes with a transparent secondary background, such as Default Dark Modern.
 - Dashboard dropdowns unroll from their button when they open and roll back when they close (instantly when the system asks for reduced motion).

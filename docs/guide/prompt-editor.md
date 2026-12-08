@@ -227,7 +227,7 @@ step only:
 | Tab             | Step fields                                                                                                      |
 | --------------- | ---------------------------------------------------------------------------------------------------------------- |
 | **Harness**     | Harness, model, agent, skills, additional arguments, execution mode and Session controls                         |
-| **Definitions** | A pointer to the workflow's variables and presets; **Open workflow definitions** opens that page                 |
+| **Definitions** | The workflow variables and presets this step uses (see [below](#definitions-used))                               |
 | **Validation**  | Pre-condition, end condition and error behaviour, plus a **Dry Run Step** button (see [Dry Run](/guide/dry-run)) |
 | **MCP**         | The MCP servers attached to this step                                                                            |
 | **Hooks**       | Hook commands for this step                                                                                      |
@@ -242,6 +242,24 @@ a model the harness no longer lists, is marked with a warning under the field.
 **Additional arguments** completes the flags of the selected harness's CLI as
 you type, read from its `--help` output, and suggests values for flags that
 take one. They are added before ctrlyoke's own permission flags.
+
+### Definitions used {#definitions-used}
+
+A step can't define variables or presets; the workflow does. The step's
+**Definitions** tab lists the ones it uses instead:
+
+- each `{{name}}` variable in the step's prompt, script or properties, with
+  its current value. **Edit** opens the variable on the workflow's
+  Definitions page; a variable the workflow doesn't define reads **not
+  defined**, and **Define** adds it there with an empty value;
+- the condition presets its pre-condition, end condition or script source
+  refers to;
+- the worktree preset an inline sub-workflow's worktree refers to;
+- for a [linked step](#linked-steps), its step preset.
+
+Each preset has **Edit**, which opens it on the workflow's Definitions page.
+**Open workflow definitions** opens that page. While several steps are
+selected, the tab lists nothing.
 
 ## Linked steps {#linked-steps}
 
@@ -262,8 +280,8 @@ reads **From preset 'name'** and keeps the text it ran. If you rewind it to run
 again, **Relink** makes it follow the preset once more, as long as the workflow
 still defines that preset.
 
-The drawer's **Definitions** tab lists the step preset and the condition
-presets a linked step uses, each with **Edit**.
+The drawer's [Definitions](#definitions-used) tab lists the step preset along
+with the variables and presets the step uses.
 
 ## Editing several steps at once
 

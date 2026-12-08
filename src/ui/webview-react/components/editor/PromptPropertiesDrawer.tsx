@@ -1,5 +1,6 @@
 import { useEditedLinkedStep } from "@hooks/useEditedLinkedStep";
-import { LinkedStepUses } from "./LinkedStepUses";
+import { StepDefinitionUses } from "./StepDefinitionUses";
+import { buildEditorStep } from "@utils/editorStepBuilder";
 import { useConditionPresetPicker } from "@hooks/useConditionPresetPicker";
 import { WorkflowVariableValue } from "@components/shared/WorkflowVariableValue";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
@@ -120,7 +121,7 @@ import { StepColorField } from "./StepColorField";
 import { EDITOR_FOOTER_HEIGHT } from "./EditorFooter";
 import {
   DRAWER_PAGES,
-  drawerPageTitle,
+  stepDrawerPageTitle,
   type DrawerPage,
 } from "../../types/drawerPages";
 import { useExecutionPreviewStore } from "@store/executionPreviewStore";
@@ -252,6 +253,22 @@ export const PromptPropertiesDrawer: React.FC<PromptPropertiesDrawerProps> = ({
     (s) => getStepDraftContent(s).trim().length > 0
   );
   const promptText = useEditorStore((s) => s.promptText);
+  // What the Definitions page reads: a linked step's saved step (its marker
+  // belongs to the saved step), otherwise the step as the editor shows it.
+  const editorState = useEditorStore();
+  const showsDefinitionUses =
+    activePage === DRAWER_PAGES.DEFINITIONS && !multiSelection;
+  const definitionUsesStep = useMemo(
+    () =>
+      showsDefinitionUses
+        ? (editedLinkedStep?.step ??
+          (buildEditorStep(editorState, undefined) as unknown as Record<
+            string,
+            unknown
+          >))
+        : undefined,
+    [showsDefinitionUses, editedLinkedStep, editorState]
+  );
   const { hiddenDropdownOptions, hideDropdownOption, unhideDropdownOption } =
     useUiStore();
   const isMobile = useIsMobile();
@@ -774,7 +791,7 @@ export const PromptPropertiesDrawer: React.FC<PromptPropertiesDrawerProps> = ({
         className={`drawer-body flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-4 py-2${activePage === DRAWER_PAGES.PERMISSIONS ? " flex flex-col" : ""}`}
       >
         <PageTitle
-          title={drawerPageTitle(activePage)}
+          title={stepDrawerPageTitle(activePage)}
           level={4}
           actions={
             activePage === DRAWER_PAGES.VALIDATION && (
@@ -1318,10 +1335,10 @@ export const PromptPropertiesDrawer: React.FC<PromptPropertiesDrawerProps> = ({
             >
               Open workflow definitions
             </Button>
-            {editedLinkedStep && (
-              <LinkedStepUses
-                step={editedLinkedStep.step}
-                presetName={editedLinkedStep.state.preset}
+            {definitionUsesStep && (
+              <StepDefinitionUses
+                step={definitionUsesStep}
+                linkedPresetName={editedLinkedStep?.state.preset}
                 isMobile={isMobile}
               />
             )}

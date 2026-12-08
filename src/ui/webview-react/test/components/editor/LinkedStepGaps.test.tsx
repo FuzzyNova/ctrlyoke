@@ -4,9 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FinalStepFooter } from "@components/steps/FinalStepFooter";
 import { LinkedStepBanner } from "@components/editor/LinkedStepBanner";
 import {
-  LinkedStepUses,
+  StepDefinitionUses,
   conditionPresetsUsedBy,
-} from "@components/editor/LinkedStepUses";
+  variablesUsedBy,
+  worktreePresetUsedBy,
+} from "@components/editor/StepDefinitionUses";
 import { useEditedLinkedStep } from "@hooks/useEditedLinkedStep";
 import { useFinalStepContextMenu } from "@hooks/useFinalStepContextMenu";
 import { useLinkedPreset } from "@hooks/useLinkedPreset";
@@ -303,7 +305,11 @@ describe("linked step gaps", () => {
       seedPresets({ rich });
       expect(conditionPresetsUsedBy(lane())).toEqual(["committed"]);
       render(
-        <LinkedStepUses step={lane()} presetName="rich" isMobile={false} />
+        <StepDefinitionUses
+          step={lane()}
+          linkedPresetName="rich"
+          isMobile={false}
+        />
       );
       expect(
         screen.getByText("Condition preset: committed")
@@ -324,6 +330,20 @@ describe("linked step gaps", () => {
         "check",
       ]);
       expect(conditionPresetsUsedBy({ prompt: "plain" })).toEqual([]);
+    });
+
+    it("reads an inline child's worktree reference and a step's variables", () => {
+      expect(
+        worktreePresetUsedBy({
+          type: "workflow",
+          workflow: { prompt: "x", worktree: { use: "isolated" } },
+        })
+      ).toBe("isolated");
+      expect(worktreePresetUsedBy({ prompt: "x" })).toBeUndefined();
+      expect(variablesUsedBy({ prompt: "Ship {{a}} and {{b}}" })).toEqual([
+        "a",
+        "b",
+      ]);
     });
   });
 

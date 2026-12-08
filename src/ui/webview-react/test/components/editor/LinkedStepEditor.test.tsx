@@ -2,7 +2,7 @@ import React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { LinkedStepBanner } from "@components/editor/LinkedStepBanner";
-import { LinkedStepUses } from "@components/editor/LinkedStepUses";
+import { StepDefinitionUses } from "@components/editor/StepDefinitionUses";
 import { useEditedLinkedStep } from "@hooks/useEditedLinkedStep";
 import { getVsCodeApi } from "@hooks/useVsCodeApi";
 import { useEditorStore } from "@store/editorStore";
@@ -239,18 +239,18 @@ describe("linked step in the editor", () => {
     });
   });
 
-  describe("LinkedStepUses (step drawer Definitions page)", () => {
+  describe("StepDefinitionUses (step drawer Definitions page)", () => {
     it("lists the step preset and the condition presets the step uses, each with Edit", () => {
       useSettingsStore
         .getState()
         .updateWorkflowProperty("stepPresets", { changelog });
       render(
-        <LinkedStepUses
+        <StepDefinitionUses
           step={{
             prompt: "x",
             endCondition: { use: "committed" },
           }}
-          presetName="changelog"
+          linkedPresetName="changelog"
           isMobile={false}
         />
       );

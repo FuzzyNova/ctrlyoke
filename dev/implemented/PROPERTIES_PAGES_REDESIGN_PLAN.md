@@ -154,6 +154,11 @@ true`. The Harness tab moves to `harnessIcon: true`, which removes the
    workflow panel on Definitions). Once step preset references land, it also
    lists what the step uses: its linked preset and the condition presets it
    refers to, each with Edit.
+   - **Follow-up (2026-12-08):** the page lists what _every_ step uses, not
+     only a linked one: its `{{name}}` variables with their values (**Define**
+     for a missing one), condition presets and an inline child's worktree
+     preset (`StepDefinitionUses`, titled "Definitions Used"). Hiding the tab
+     and moving Definitions last was considered and kept as the fallback.
 
 7. **Settings → Workflow mirrors it.**
    - **Harness defaults** gains `defaults.resumeSession` and

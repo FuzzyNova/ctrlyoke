@@ -949,6 +949,79 @@ describe("PromptPropertiesDrawer Definitions page", () => {
     expect(useUiStore.getState().settingsCollapsed).toBe(false);
   });
 
+  function renderDefinitionsDrawer() {
+    return render(
+      <PromptPropertiesDrawer
+        isOpen
+        onClose={() => undefined}
+        activePage={DRAWER_PAGES.DEFINITIONS}
+      />
+    );
+  }
+
+  it("is titled Definitions Used and says so when the step uses nothing", () => {
+    useEditorStore.setState({ promptText: "No variables here." });
+    renderDefinitionsDrawer();
+    expect(
+      screen.getByRole("heading", { name: "Definitions Used" })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("This step doesn't use any variables or presets.")
+    ).toBeInTheDocument();
+  });
+
+  it("lists the variables and presets the edited step uses, with their values", () => {
+    useSettingsStore
+      .getState()
+      .updateWorkflowProperty("vars", { target: "src/app.ts" });
+    useEditorStore.setState({
+      promptText:
+        "Fix {{target}} and {{missing}}.\n\n```\n{{fenced}}\n```\n{{target}}",
+    });
+    useEditorStore.getState().setProperty("endCondition", { use: "committed" });
+    renderDefinitionsDrawer();
+
+    const rows = screen
+      .getByLabelText("This step uses")
+      .querySelectorAll("li");
+    // Each variable once, in text order; a fenced placeholder is not substituted.
+    expect([...rows].map((row) => row.textContent)).toEqual([
+      "Variable: {{target}} = src/app.tsEdit",
+      "Variable: {{missing}} = not definedDefine",
+      "Condition preset: committedEdit",
+    ]);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Edit variable target" })
+    );
+    expect(useUiStore.getState().workflowVariableRevealRequest).toMatchObject({
+      name: "target",
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Define variable missing" })
+    );
+    expect(useSettingsStore.getState().workflowProperties.vars).toEqual({
+      target: "src/app.ts",
+      missing: "",
+    });
+    expect(useUiStore.getState().workflowVariableRevealRequest).toMatchObject({
+      name: "missing",
+    });
+  });
+
+  it("shows no step uses during a multi-selection", () => {
+    useEditorStore.setState({
+      promptText: "Use {{target}}.",
+      multiSelection: { indices: [0, 1], anchorIndex: 0 },
+    });
+    renderDefinitionsDrawer();
+    expect(screen.queryByText("This step uses")).toBeNull();
+    expect(
+      screen.queryByText("This step doesn't use any variables or presets.")
+    ).toBeNull();
+  });
+
   it("shows the Session group on the Harness page and no longer on Definitions", () => {
     const { unmount } = render(
       <PromptPropertiesDrawer

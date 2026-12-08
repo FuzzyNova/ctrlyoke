@@ -57,6 +57,19 @@ export function drawerPageTitle(page: DrawerPage): string {
 }
 
 /**
+ * Pages whose step drawer title differs from the workflow panel's. A step
+ * defines nothing, so its Definitions page lists the definitions it uses.
+ */
+const STEP_DRAWER_PAGE_TITLE_OVERRIDES: Partial<Record<DrawerPage, string>> = {
+  definitions: "Definitions Used",
+};
+
+/** The same page's title in the step editor's properties drawer. */
+export function stepDrawerPageTitle(page: DrawerPage): string {
+  return STEP_DRAWER_PAGE_TITLE_OVERRIDES[page] ?? drawerPageTitle(page);
+}
+
+/**
  * Pages whose Settings → Workflow title is not "<Page> Defaults". Definitions
  * holds the preset libraries as well as which presets new workflows start with.
  */
