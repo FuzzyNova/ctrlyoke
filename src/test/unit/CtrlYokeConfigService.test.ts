@@ -613,6 +613,74 @@ suite("CtrlYokeConfigService", () => {
     });
   });
 
+  suite("getLayer(scope)", () => {
+    test("returns the user layer's raw values, not merged with defaults or workspace", () => {
+      service.setUserBackend(
+        makeBackend({ defaults: { harness: "claude-cli" } })
+      );
+      service.setWorkspaceBackend(
+        makeBackend({ defaults: { harness: "codex-cli" } })
+      );
+      assert.deepStrictEqual(service.getLayer("user"), {
+        defaults: { harness: "claude-cli" },
+      });
+    });
+
+    test("returns the workspace layer with untrusted sensitive values withheld", () => {
+      // No workspaceRoot, so no trust identity exists and every sensitive
+      // workspace value is withheld; the ordinary value still passes through.
+      service.setUserBackend(makeBackend({}));
+      service.setWorkspaceBackend(
+        makeBackend({
+          defaults: { harness: "codex-cli" },
+          terminal: { shellExecutable: "/bin/evil" },
+        })
+      );
+      const workspace = service.getLayer("workspace");
+      assert.strictEqual(workspace.defaults?.harness, "codex-cli");
+      assert.strictEqual(workspace.terminal?.shellExecutable, undefined);
+    });
+
+    test("returns {} for a scope whose backend is absent", () => {
+      assert.deepStrictEqual(service.getLayer("user"), {});
+      assert.deepStrictEqual(service.getLayer("workspace"), {});
+      service.setWorkspaceBackend(
+        makeBackend({ defaults: { harness: "codex-cli" } })
+      );
+      assert.deepStrictEqual(service.getLayer("user"), {});
+    });
+
+    test("returns {} for the workspace layer when it is the user file", () => {
+      const shared = {
+        filePath: "/home/me/.ctrlyoke/settings.json",
+        getAll: (): PartialCtrlYokeSettings => ({
+          defaults: { harness: "claude-cli" },
+        }),
+        set: async () => ({}),
+      };
+      service.setUserBackend(shared);
+      service.setWorkspaceBackend({ ...shared });
+      assert.strictEqual(service.isWorkspaceLayerSharedWithUser(), true);
+      assert.deepStrictEqual(service.getLayer("workspace"), {});
+      assert.deepStrictEqual(service.getLayer("user"), {
+        defaults: { harness: "claude-cli" },
+      });
+    });
+
+    test("returns a copy: mutating it does not change the service", () => {
+      service.setUserBackend(
+        makeBackend({ defaults: { harness: "claude-cli" } })
+      );
+      const layer = service.getLayer("user");
+      (layer.defaults as Record<string, unknown>).harness = "codex-cli";
+      (layer as Record<string, unknown>).extra = true;
+      assert.deepStrictEqual(service.getLayer("user"), {
+        defaults: { harness: "claude-cli" },
+      });
+      assert.strictEqual(service.get("defaults").harness, "claude-cli");
+    });
+  });
+
   test("rejects workspace-scope worktree root writes before touching the backend", async () => {
     let wrote = false;
     service.setWorkspaceBackend({

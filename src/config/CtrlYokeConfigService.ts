@@ -512,6 +512,22 @@ export class CtrlYokeConfigService {
     return backend?.getAll()[key];
   }
 
+  /**
+   * One scope's own raw settings: no merge with the other layer or with the
+   * defaults, so a key absent here means that layer inherits it. The workspace
+   * layer is the trust-filtered view that `getLeafSources()` uses, so an
+   * unapproved sensitive value is never shown as if it applied. When the
+   * workspace file is the user file there is no workspace layer and this
+   * returns `{}` for it (see `isWorkspaceLayerSharedWithUser()`). The result is
+   * a deep copy; mutating it does not affect the service.
+   */
+  getLayer(scope: SettingWriteScope): PartialCtrlYokeSettings {
+    if (scope === SETTING_SCOPES.WORKSPACE) {
+      return cloneSettingsValue(this.getWorkspaceSettings());
+    }
+    return cloneSettingsValue(this.userBackend?.getAll() ?? {});
+  }
+
   /** Get a nested setting value using dot notation (e.g. "execution.reuseRunningTerminal") */
   getNested(path: string): unknown {
     const parts = path.split(".");

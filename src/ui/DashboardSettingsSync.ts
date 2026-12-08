@@ -1246,6 +1246,13 @@ export class DashboardSettingsSync {
           },
           externalFileRootsByScope: this.buildExternalFileRootsByScope(),
           spellingWordsByScope: ConfigurationUtils.getSpellingWordsByScope(),
+          // When the workspace file is the user file, getLayer("workspace")
+          // is {} (there is no separate workspace layer), so the user's values
+          // are reported once, under "user", and never as workspace values.
+          settingsByScope: {
+            user: configService.getLayer("user"),
+            workspace: configService.getLayer("workspace"),
+          },
           runHistoryPath: this.getResolvedRunHistoryPath(),
           isMultiRoot: this.host.getNamedRoots().length > 1,
           workspaceLayerSharedWithUser:
