@@ -7,7 +7,10 @@ import { PromptQueue } from "../../core/PromptQueue";
 import { WorkingFileManager } from "../../core/WorkingFileManager";
 import type { WorkflowOrchestrator } from "../../core/WorkflowOrchestrator";
 import type { StepPreset } from "../../types/CtrlYokeTypes";
-import { STEP_CLAIM_OUTCOMES } from "../../types/DashboardConstants";
+import {
+  STEP_CLAIM_OUTCOMES,
+  WORKFLOW_VIEW_ADDRESS_KIND,
+} from "../../types/DashboardConstants";
 import { WorkflowStepHandlers } from "../../ui/WorkflowStepHandlers";
 import { WorkflowMutationCoordinator } from "../../ui/WorkflowMutationCoordinator";
 import type { DashboardClientContext } from "../../ui/DashboardClientContext";
@@ -18,6 +21,7 @@ import {
 } from "../../types/StepPresetLinks";
 import { captureLog } from "../helpers/logCapture";
 import {
+  bindDraftInstance,
   createDraftParent,
   createInlineTestOrchestrator,
   createRunParent,
@@ -279,6 +283,60 @@ suite("Step preset edits reach pending linked steps", () => {
         read.stepPresets.review.step.prompt,
         "Review the diff."
       );
+    });
+  });
+
+  suite("a lineage's draft", () => {
+    test("a preset edit re-expands the pending linked steps and the write keeps them as references", async () => {
+      // A draft is `draft/workflow.ctrlyoke.json` before the lineage's first
+      // run: the orchestrator edits it through the client's bound instance.
+      const { workflowKey, workingFilePath } = await createDraftParent(
+        workspace,
+        FOUR_STEPS
+      );
+      await seedDefinition(workingFilePath, linkedDefinition());
+      assert.match(workingFilePath, /draft[\\/]workflow\.ctrlyoke\.json$/);
+      const queue = await bindDraftInstance(orchestrator, workingFilePath);
+      const draftAddress = {
+        workflowKey,
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT,
+      } as const;
+      viewClientsAs(orchestrator, [[CLIENT, draftAddress]]);
+
+      const presets = PRESETS();
+      presets.changelog.step = { prompt: "NEW wording for {area}." };
+      const revision =
+        (await readWorkingFile(workingFilePath)).definitionRevision ?? 1;
+      assert.strictEqual(
+        await orchestrator.setWorkflowStepPreset(
+          inlineMutation(draftAddress, revision),
+          { name: "changelog", preset: presets.changelog },
+          CLIENT
+        ),
+        true
+      );
+
+      // In memory, the pending linked step shows the new text and the started
+      // one keeps what it ran.
+      const steps = queue.getState().steps as Json[];
+      assert.strictEqual(steps[1].prompt, "NEW wording for parser.");
+      assert.strictEqual(steps[1].presetLink.preset, "changelog");
+      assert.strictEqual(steps[3].prompt, "Add a CHANGELOG entry for old.");
+
+      // On disk it is still the reference, so the next edit reaches it too.
+      const disk = await readWorkingFile(workingFilePath);
+      assert.strictEqual((disk.steps![1] as Json).preset, "changelog");
+      assert.deepStrictEqual((disk.steps![1] as Json).params, {
+        area: "parser",
+      });
+      assert.strictEqual((disk.steps![1] as Json).prompt, undefined);
+      assert.strictEqual((disk.finalStep as Json).preset, "review");
+      assert.strictEqual(
+        (disk.stepPresets as Json).changelog.step.prompt,
+        "NEW wording for {area}."
+      );
+      const read = await readExpanded(workingFilePath);
+      assert.strictEqual(read.steps[1].prompt, "NEW wording for parser.");
     });
   });
 

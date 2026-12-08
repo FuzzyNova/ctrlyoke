@@ -94,6 +94,7 @@ import type {
   ScriptRuntimeOutput,
   SubWorkflowOutput,
   SubWorkflowRuntimeMetadata,
+  WorktreePreset,
   WorktreePresets,
 } from "./CtrlYokeTypes";
 import type { OutputExecutionTarget } from "./OutputHistoryTypes";
@@ -3834,6 +3835,13 @@ export interface UndoRedoSyncMessage {
    */
   clearedWorkflowProperties?: string[];
   workflowName?: string;
+  /**
+   * Inside an inline projection: the containing workflow's worktree presets
+   * this undo or redo takes back (`null` entries) or restores, so it reverts
+   * the copy a pick made together with the pick. Same field as
+   * `UpdateWorkflowPropertiesMessage`'s patch; `mergePresetsPatch` applies it.
+   */
+  worktreePresets?: Record<string, WorktreePreset | null>;
   mutation?: WorkflowDefinitionMutation;
 }
 

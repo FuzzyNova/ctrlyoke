@@ -1026,11 +1026,16 @@ const WorkflowPropertiesPanelInner: React.FC<{
       }
 
       // Snapshot the full workflowProperties after all updates so this action
-      // is tracked as a single undo entry.
+      // is tracked as a single undo entry. A pick that copied a preset into
+      // the containing workflow records that catalog in the same entry, so one
+      // undo takes the copy back with the pick.
       useWorkflowStore
         .getState()
         .setUndoWorkflowProperties(
-          useSettingsStore.getState().workflowProperties
+          useSettingsStore.getState().workflowProperties,
+          containingPresets?.worktreePresets
+            ? useSettingsStore.getState().containingWorktreePresets
+            : undefined
         );
 
       postWorkflowDefinitionMutation(vscode, {

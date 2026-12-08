@@ -32,6 +32,7 @@ import {
   INLINE_PROJECTION_NOTICES,
   INLINE_PROJECTION_READ_ONLY_MESSAGES,
   INLINE_PROJECTION_READ_ONLY_REASONS,
+  INLINE_RUN_VIEW_CONTAINING_PRESETS_MESSAGE,
   INLINE_RUN_VIEW_PROPERTIES_READ_ONLY_MESSAGE,
   MESSAGE_TYPES,
   NODE_ERROR_CODES,
@@ -1277,6 +1278,14 @@ export class InlineProjectionService {
       let authored: AuthoredInlineWorkflowDefinition | undefined;
       let childPresets: PresetsPatch | undefined;
       if (session.joined) {
+        // A joined run-mode frame edits the child run itself, so presets for
+        // "the workflow containing the root" have no map to land in (and its
+        // root `worktree` is read-only below). Refuse them rather than let
+        // `commitFrame` drop them.
+        if (hasPresetsPatch(parentPresets)) {
+          restoreSessionQueue(session, staged);
+          throw new Error(INLINE_RUN_VIEW_CONTAINING_PRESETS_MESSAGE);
+        }
         const after = currentProjection(session.queue);
         // Q3: a run's workflow name and properties stay read-only. Preset
         // catalogs may only gain entries (a step save's presets patch).
@@ -1665,6 +1674,11 @@ export class InlineProjectionService {
       adoptCommitted(frame.session, authored!, definitionRevision, identified);
       adoptParentPresets(definitionRevision);
       return definitionRevision;
+    }
+    if (child === frame && hasPresetsPatch(containingPresets)) {
+      // `applyEdit` refuses these first; this keeps a new caller from having
+      // them silently dropped (a run-mode frame has no containing map).
+      throw new Error(INLINE_RUN_VIEW_CONTAINING_PRESETS_MESSAGE);
     }
     const definitionRevision = await this.port.commitChildDefinition({
       clientId,

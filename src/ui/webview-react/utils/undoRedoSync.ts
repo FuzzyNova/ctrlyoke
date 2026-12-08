@@ -1,6 +1,7 @@
 import { MESSAGE_TYPES } from "../types/messages";
 import { useSettingsStore } from "../store/settingsStore";
 import { useWorkflowStore } from "../store/workflowStore";
+import { worktreePresetsPatchBetween } from "@root/utils/PresetsPatch";
 import {
   clearedWorkflowPropertyKeys,
   postWorkflowDefinitionMutation,
@@ -31,7 +32,27 @@ export function postUndoRedoSync(target: MessageTarget): void {
   // from the same snapshot the extension is about to persist.
   useSettingsStore.getState().setWorkflowProperties(workflowProperties);
 
+  // An edit that copied a library worktree preset into the containing
+  // workflow recorded that catalog in its undo entry: restoring the entry
+  // sends the difference, so one undo (or redo) reverts both writes.
+  const settings = useSettingsStore.getState();
+  const restoredContaining = state.undoContainingWorktreePresets;
+  const containingPatch =
+    settings.inheritedWorkflowProperties && restoredContaining
+      ? worktreePresetsPatchBetween(
+          settings.containingWorktreePresets,
+          restoredContaining
+        )
+      : undefined;
+  if (containingPatch) {
+    settings.setInheritedWorkflowProperties(
+      settings.inheritedWorkflowProperties,
+      restoredContaining
+    );
+  }
+
   postWorkflowDefinitionMutation(target, {
+    ...(containingPatch ?? {}),
     type: MESSAGE_TYPES.UNDO_REDO_SYNC,
     steps: state.steps,
     parallelGroups: state.parallelGroups,

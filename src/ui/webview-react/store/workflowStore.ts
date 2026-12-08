@@ -132,6 +132,7 @@ import { WebviewLog } from "@utils/logger";
 import { preserveReferences } from "@utils/structuralSharing";
 import { CLI_EVENT_TYPES } from "../types/cliEvents";
 import type { WorkflowProperties } from "./settingsStore";
+import type { WorktreePresets } from "@root/types/CtrlYokeTypes";
 import { normalizeCliEvents } from "@root/utils/CliEventNormalizer";
 import { withFollowUpContextWindow } from "@root/utils/OutputContextWindow";
 import {
@@ -314,6 +315,10 @@ interface WorkflowState {
   /** Shadow copy of settingsStore.workflowProperties for undo tracking. Kept in sync
    *  with settingsStore but stored here so zundo can snapshot it alongside prompts. */
   undoWorkflowProperties: WorkflowProperties;
+  /** Shadow copy of `settingsStore.containingWorktreePresets` (an inline projection's
+   *  containing workflow's worktree presets), so one undo also takes back a library
+   *  preset an edit copied into that workflow. Undefined outside a projection. */
+  undoContainingWorktreePresets: WorktreePresets | undefined;
   /** Incremented for user actions whose only undoable change may be runtime state. */
   runtimeUndoGeneration: number;
   /** Live context window usage per step index, updated during prompt execution */
@@ -510,9 +515,16 @@ interface WorkflowActions {
   setUndoResult: (requestId: string, result: UndoResult) => void;
   clearUndoResult: (requestId: string) => void;
   /** Creates an undo snapshot: call when the user changes workflowProperties (WorkflowPropertiesPanel). */
-  setUndoWorkflowProperties: (props: WorkflowProperties) => void;
+  setUndoWorkflowProperties: (
+    props: WorkflowProperties,
+    containingPresets?: WorktreePresets
+  ) => void;
   /** Silently syncs the shadow copy without creating an undo snapshot (for incoming extension messages). */
   syncIncomingWorkflowProperties: (props: WorkflowProperties) => void;
+  /** Silently syncs the containing worktree presets shadow copy (for incoming extension messages). */
+  syncIncomingContainingWorktreePresets: (
+    presets: WorktreePresets | undefined
+  ) => void;
   updateLiveContextWindow: (
     stepIndex: number,
     used: number,
@@ -590,6 +602,7 @@ const initialState: WorkflowState = {
   undoResults: {},
   undoRecords: {},
   undoWorkflowProperties: {},
+  undoContainingWorktreePresets: undefined,
   runtimeUndoGeneration: 0,
   liveContextWindow: {},
   liveFinalStepContextWindow: {},
@@ -2132,11 +2145,19 @@ export const useWorkflowStore = create<
           })
         ),
 
-      setUndoWorkflowProperties: (props) =>
-        set({ undoWorkflowProperties: props }),
+      setUndoWorkflowProperties: (props, containingPresets) =>
+        set({
+          undoWorkflowProperties: props,
+          ...(containingPresets
+            ? { undoContainingWorktreePresets: containingPresets }
+            : {}),
+        }),
 
       syncIncomingWorkflowProperties: (props) =>
         withUndoPause(() => set({ undoWorkflowProperties: props })),
+
+      syncIncomingContainingWorktreePresets: (presets) =>
+        withUndoPause(() => set({ undoContainingWorktreePresets: presets })),
 
       updateLiveContextWindow: (stepIndex, used, size) =>
         withUndoPause(() =>
@@ -2305,6 +2326,7 @@ export const useWorkflowStore = create<
         workflowName: state.workflowName,
         finalStep: state.finalStep,
         undoWorkflowProperties: state.undoWorkflowProperties,
+        undoContainingWorktreePresets: state.undoContainingWorktreePresets,
         runtimeUndoGeneration: state.runtimeUndoGeneration,
       }),
       // Prevent snapshot creation when only runtime fields changed.
@@ -2334,7 +2356,9 @@ export function undoableStatesEqual(
     a.finalStep !== b.finalStep ||
     a.runtimeUndoGeneration !== b.runtimeUndoGeneration ||
     JSON.stringify(a.undoWorkflowProperties) !==
-      JSON.stringify(b.undoWorkflowProperties)
+      JSON.stringify(b.undoWorkflowProperties) ||
+    JSON.stringify(a.undoContainingWorktreePresets) !==
+      JSON.stringify(b.undoContainingWorktreePresets)
   ) {
     return false;
   }
@@ -2376,6 +2400,8 @@ export interface UndoableWorkflowState {
   workflowName: string | null;
   finalStep: WorkflowStep | null;
   undoWorkflowProperties: WorkflowProperties;
+  /** Optional: states built before a projection published its containing presets omit it. */
+  undoContainingWorktreePresets?: WorktreePresets;
   runtimeUndoGeneration: number;
 }
 

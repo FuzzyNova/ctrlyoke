@@ -103,6 +103,7 @@ export function currentPresent(): UndoableWorkflowState {
     workflowName: state.workflowName,
     finalStep: state.finalStep,
     undoWorkflowProperties: state.undoWorkflowProperties,
+    undoContainingWorktreePresets: state.undoContainingWorktreePresets,
     runtimeUndoGeneration: state.runtimeUndoGeneration,
   };
 }
