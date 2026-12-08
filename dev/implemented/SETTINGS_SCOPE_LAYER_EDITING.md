@@ -100,6 +100,9 @@ X".
 
 ## Progress
 
+**Status: complete (2026-12-08).** Every section is implemented and reviewed;
+moved to `dev/implemented/`.
+
 ### Done
 
 - **Round 1 (reviewed 2026-12-08, full `npm test` green):** section 1 (scalars)
@@ -119,38 +122,33 @@ X".
     timeout, template select, quota direction row, aggregate defaults headers,
     dimmed composite editors (cd2ab8fd9).
 
-### Next
-
-- **Round 2 (queued 2026-12-08):**
-  1. Round 1 fix-ups (see "Found in review" below).
-  2. Preset libraries: edit and rename across scopes, same-name-in-both-scopes
-     behaviour (section 2).
-  3. Wording pass on the scope toggle (section 3, order-of-work 4).
-  4. User docs (`docs/guide/settings.md`) and CHANGELOG for sections 1–3.
-- **Round 3 (if needed):** whole-spec review against the code, Playwright
-  check of the drawer, move the spec to `dev/implemented/`.
-
-### Found in review (round 1)
-
-- `SettingInputRow` exposes its inheritance context to _every_ text/number
-  input inside it, so composite editors pick up the row's state: in the mobile
-  control bar editor, clearing one shortcut's label or sequence runs the row
-  Reset (deleting every shortcut and the layout) and the sequence editor gets
-  stuck in edit mode; in `ModelPricingEditor`, clearing the model-ID draft or a
-  rate wipes all pricing overrides; while inheriting, each label input loses
-  its own placeholder to the whole inherited JSON.
-- The control bar row's dim and Reset follow only
-  `terminal.mobileCustomShortcuts`; a layer that sets only
-  `terminal.mobileBarLayout` shows as inheriting and can't be reset.
-- The control bar's `needsIdBackfill` effect copies legacy (id-less) inherited
-  shortcuts into the active layer on mount (pre-existing).
-- `PermissionListEditor`'s blur writes the list unconditionally, so focusing
-  and leaving an inheriting list copies it into the active layer
-  (pre-existing).
-- `commitClearedField` swallows the commit and does nothing when the row has
-  no `onReset`, leaving the field empty but the value stored.
-- Clearing a text field always deletes the key, so a workspace can no longer
-  override a non-empty user string with `""` (see Decisions).
+- **Round 2 (reviewed 2026-12-08, full `npm test` green):** sections 2 and 3,
+  the round 1 fix-ups, docs and CHANGELOG.
+  - Round 1 fix-ups (dd7ab5a60, merged in cca81ad49): `SettingRowInheritanceBoundary`
+    keeps composite editors (control bar, model pricing, port/permission/
+    secret/worktree editors) out of the row's per-field placeholder and clear
+    behaviour; the control bar row follows `terminal.mobileCustomShortcuts`
+    and `terminal.mobileBarLayout` (`SettingInputRow` `extraPaths`); the id
+    backfill no longer writes into an inheriting layer; permission list blur
+    writes only on change; `commitClearedField` lets a row without Reset
+    commit normally; clearing a text field writes `""` over a non-empty
+    inherited value and deletes otherwise.
+  - Preset libraries (10e2aef57): one helper, `applyScopedPresetEdit`
+    (`presetLibraryWrites.ts`), routes edits, renames and deletes to the
+    holding scope (active copy first when both hold the name), Add and
+    Duplicate to the active scope, and moves the holding scope's defaults
+    list on rename. Only built-ins are read-only.
+  - Wording (4c295a5a9): "New items go to X." from one helper
+    (`scopeWording.ts`) in MCP Manager, Agents & Skills and the preset cards;
+    the scope toggle's tooltip says it picks which layer you see and edit.
+  - Docs and CHANGELOG (77a00e459): `docs/guide/settings.md`,
+    `docs/workflows/end-conditions.md`, `docs/workflows/mcp-servers.md`; a
+    **Changed** entry for the scalar behaviour, rewritten **Added** entries
+    for the unreleased preset library cards.
+  - Review fixes (0e8f2d48d, 509d26471): missing spaces after the "New items
+    go to X." sentence, formatting; and, from a live check of the drawer in
+    the dev host, the "also set in user" hint no longer repeats "inherited
+    from user" on a Workspace row that inherits from User.
 
 ### Decisions
 
@@ -197,3 +195,13 @@ X".
   change is a CHANGELOG **Changed** entry; preset library editing follows the
   unreleased-feature rule (rewrite its **Added** entry) where the library has
   not shipped.
+- **"Also set in" hint (refines section 1).** Shown when the other layer sets
+  the key _and_ it adds information: the active layer sets it too, or (User
+  tab) the workspace overrides it. A Workspace row that inherits from User
+  already says "inherited from user" next to a `user` badge, so it shows no
+  hint; switch tabs with the toggle.
+- **Preset rename across scopes.** A rename moves the holding scope's
+  `defaults.*` list; the other scope's list follows only when no copy under
+  the old name survives anywhere. Renaming onto a name the holding scope
+  already uses is dropped (the editor refuses a name already in the merged
+  list first).
