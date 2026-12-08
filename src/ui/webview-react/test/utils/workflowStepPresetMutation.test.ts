@@ -6,6 +6,8 @@ vi.mock("@messaging/sendMessage", () => ({
   sendMessage: (...args: unknown[]) => sendMessage(...args),
 }));
 
+import { useSettingsStore } from "@store/settingsStore";
+import { useWorkflowStore } from "@store/workflowStore";
 import {
   deleteWorkflowStepPreset,
   replaceWorkflowStepPresets,
@@ -13,7 +15,11 @@ import {
 } from "@utils/workflowStepPresetMutation";
 
 describe("workflowStepPresetMutation", () => {
-  beforeEach(() => sendMessage.mockClear());
+  beforeEach(() => {
+    sendMessage.mockClear();
+    useSettingsStore.getState().setWorkflowProperties({});
+    useWorkflowStore.getState().syncIncomingWorkflowProperties({});
+  });
 
   const preset = { step: { prompt: "Fix" } };
 
@@ -63,5 +69,43 @@ describe("workflowStepPresetMutation", () => {
       MESSAGE_TYPES.SET_WORKFLOW_STEP_PRESET,
       { presets: {} }
     );
+  });
+
+  it("shows the written map at once and records it as an undo snapshot", () => {
+    const other = { step: { prompt: "Other" } };
+    useSettingsStore.getState().setWorkflowProperties({
+      stepPresets: { fix: preset },
+    });
+    useWorkflowStore
+      .getState()
+      .syncIncomingWorkflowProperties(
+        useSettingsStore.getState().workflowProperties
+      );
+
+    saveWorkflowStepPreset("other", other);
+    expect(useSettingsStore.getState().workflowProperties.stepPresets).toEqual({
+      fix: preset,
+      other,
+    });
+    expect(
+      useWorkflowStore.getState().undoWorkflowProperties.stepPresets
+    ).toEqual({ fix: preset, other });
+
+    // A rename drops the old name; a delete of the last entry clears the key.
+    saveWorkflowStepPreset("renamed", other, { renameFrom: "other" });
+    expect(
+      Object.keys(useSettingsStore.getState().workflowProperties.stepPresets!)
+    ).toEqual(["fix", "renamed"]);
+    deleteWorkflowStepPreset("fix");
+    deleteWorkflowStepPreset("renamed");
+    expect(
+      useWorkflowStore.getState().undoWorkflowProperties.stepPresets
+    ).toBeUndefined();
+
+    // Whole-map form, and nothing recorded when it is unchanged.
+    replaceWorkflowStepPresets({}, { fix: preset });
+    expect(
+      useWorkflowStore.getState().undoWorkflowProperties.stepPresets
+    ).toEqual({ fix: preset });
   });
 });

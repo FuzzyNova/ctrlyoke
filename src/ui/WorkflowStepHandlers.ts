@@ -4,12 +4,12 @@ import {
   MESSAGE_TYPES,
   RUN_DEFINITION_DECISIONS,
   USER_FEEDBACK_SEVERITY,
-  WORKFLOW_PROPERTY_KEYS,
+  WORKFLOW_PAYLOAD_PROPERTY_KEYS,
   INLINE_PROJECTION_NOT_AVAILABLE,
   FINAL_STEP_PHASES,
   INLINE_FRAME_MODES,
   WORKFLOW_VIEW_ADDRESS_KIND,
-  type WorkflowPropertyKey,
+  type WorkflowPayloadPropertyKey,
 } from "../types/DashboardConstants";
 import type {
   AppendAndContinueRunMessage,
@@ -678,16 +678,19 @@ export class WorkflowStepHandlers {
         string,
         unknown
       >;
-      // Project through WORKFLOW_PROPERTY_KEYS rather than a list maintained
+      // Project through WORKFLOW_PAYLOAD_PROPERTY_KEYS (the editable keys and
+      // the workflow's `stepPresets`, whose restore re-expands the linked steps
+      // that had not started) rather than a list maintained
       // here. This used to be a hand-written copy of fourteen keys, so every
       // property it had never heard of — `secrets`, `vars`, `errorBehavior`,
       // `worktree`, `trustedExternalRoots` — was undoable on screen and never
       // written back, and each property added since inherited the same silent
       // gap by default.
       const restored = Object.fromEntries(
-        WORKFLOW_PROPERTY_KEYS.map((key) => [key, snapshot[key]]).filter(
-          ([, value]) => value !== undefined
-        )
+        WORKFLOW_PAYLOAD_PROPERTY_KEYS.map((key) => [
+          key,
+          snapshot[key],
+        ]).filter(([, value]) => value !== undefined)
       );
       // An undo snapshot is the complete normalized property set, so the keys
       // the client reports as cleared are the ones the restored state did not
@@ -698,8 +701,8 @@ export class WorkflowStepHandlers {
       const workflowProperties = restoreClearedWorkflowProperties(
         restored,
         (message.clearedWorkflowProperties as string[] | undefined)?.filter(
-          (key): key is WorkflowPropertyKey =>
-            (WORKFLOW_PROPERTY_KEYS as readonly string[]).includes(key)
+          (key): key is WorkflowPayloadPropertyKey =>
+            (WORKFLOW_PAYLOAD_PROPERTY_KEYS as readonly string[]).includes(key)
         )
       );
       if (Object.keys(workflowProperties).length > 0) {

@@ -64,6 +64,7 @@ import {
 } from "../types/PresetsPatch";
 import {
   applyStepPresetMutation,
+  stepPresetRenames,
   type StepPresetMutation,
 } from "../utils/StepPresetMutation";
 import { pathsEqual } from "../utils/PathCasing";
@@ -139,6 +140,7 @@ import {
   readWorkingFileFromDisk,
 } from "./orchestration/RunFileReader";
 import { expandStepPresetReferences } from "../types/StepPresetLinks";
+import { reexpandLinkedStepsForPresetChange } from "../types/LinkedStepWrites";
 import { collapseLinkedStepsForWrite } from "./orchestration/RunFileWriter";
 import { buildChildDefinitionSnapshot } from "./ChildDefinitionBuilder";
 import { readRunLaunchContext } from "./orchestration/RunLaunchContextReader";
@@ -242,6 +244,14 @@ export function applyWorkflowPropertyWrites(
   }
   if (options.cliVarNames) recordCliVarNames(target, options.cliVarNames);
   return appliedKeys;
+}
+
+/** What a workflow-level property write reports. */
+export interface WorkingFilePropertiesResult {
+  workingFile: WorkingFile;
+  appliedKeys: string[];
+  /** Linked steps were rewritten because `stepPresets` changed. */
+  stepsChanged?: boolean;
 }
 
 /** Remove the display name from a child's joined run view. */
@@ -2642,6 +2652,8 @@ export class WorkingFileManager {
     definitionRevision: number;
     descriptorRevision: number;
     appliedKeys: string[];
+    /** Linked steps were rewritten because `stepPresets` changed. */
+    stepsChanged: boolean;
   }> {
     return this.mutateRunDefinition(
       workspaceFolderPath,
@@ -2655,7 +2667,14 @@ export class WorkingFileManager {
           properties,
           { allowDeletes: options.allowDeletes }
         );
-        return { workingFile, result: appliedKeys };
+        const stepsChanged =
+          appliedKeys.includes(PROMPT_PROPERTIES.STEP_PRESETS) &&
+          reexpandLinkedStepsForPresetChange(
+            workingFile,
+            source.stepPresets,
+            runRef
+          );
+        return { workingFile, result: { appliedKeys, stepsChanged } };
       },
       { lineageRepository, allowDuringPendingRewind: true }
     ).then(
@@ -2663,7 +2682,8 @@ export class WorkingFileManager {
         workingFile,
         definitionRevision,
         descriptorRevision,
-        appliedKeys: result,
+        appliedKeys: result.appliedKeys,
+        stepsChanged: result.stepsChanged,
       })
     );
   }
@@ -2680,7 +2700,12 @@ export class WorkingFileManager {
     mutation: StepPresetMutation,
     expectedDefinitionRevision: number,
     lineageRepository: WorkflowLineageRepository = new WorkflowLineageRepository()
-  ): Promise<{ definitionRevision: number; changed: boolean }> {
+  ): Promise<{
+    definitionRevision: number;
+    changed: boolean;
+    /** Linked steps were rewritten because the map changed. */
+    stepsChanged: boolean;
+  }> {
     return this.mutateRunDefinition(
       workspaceFolderPath,
       workflowKey,
@@ -2689,16 +2714,27 @@ export class WorkingFileManager {
       (source) => {
         const outcome = applyStepPresetMutation(source.stepPresets, mutation);
         const workingFile: WorkingFile = { ...source };
+        let stepsChanged = false;
         if (outcome.changed) {
           if (outcome.next) workingFile.stepPresets = outcome.next;
           else delete workingFile.stepPresets;
+          stepsChanged = reexpandLinkedStepsForPresetChange(
+            workingFile,
+            source.stepPresets,
+            runRef,
+            stepPresetRenames(mutation)
+          );
         }
-        return { workingFile, result: outcome.changed };
+        return {
+          workingFile,
+          result: { changed: outcome.changed, stepsChanged },
+        };
       },
       { lineageRepository, allowDuringPendingRewind: true }
     ).then(({ definitionRevision, result }) => ({
       definitionRevision,
-      changed: result,
+      changed: result.changed,
+      stepsChanged: result.stepsChanged,
     }));
   }
 
@@ -4096,15 +4132,19 @@ export class WorkingFileManager {
        * throw to refuse. Replaces `properties` when set.
        */
       resolveProperties?: (workingFile: WorkingFile) => Record<string, unknown>;
+      /**
+       * Step presets renamed by this write (old name to new name), so pending
+       * linked steps follow the rename instead of losing their link.
+       */
+      stepPresetRenames?: Readonly<Record<string, string>>;
     } = {}
-  ): Promise<{ workingFile: WorkingFile; appliedKeys: string[] } | null> {
+  ): Promise<WorkingFilePropertiesResult | null> {
     const workingFilePath = this.queueAccess.getWorkingFilePath();
     if (!workingFilePath) {
       return null;
     }
 
-    let result: { workingFile: WorkingFile; appliedKeys: string[] } | null =
-      null;
+    let result: WorkingFilePropertiesResult | null = null;
 
     const operation = this.operationQueue.then(async () => {
       const appliedKeys: string[] = [];
@@ -4123,6 +4163,7 @@ export class WorkingFileManager {
         // Discard Continuation still reverts these via its separate base
         // snapshot, taken before this write.
 
+        const previousStepPresets = workingFile.stepPresets;
         appliedKeys.push(
           ...applyWorkflowPropertyWrites(
             workingFile as unknown as Record<string, unknown>,
@@ -4135,6 +4176,16 @@ export class WorkingFileManager {
             }
           )
         );
+        // A preset edit reaches every linked step that has not started, in
+        // the same write.
+        const stepsChanged =
+          appliedKeys.includes(PROMPT_PROPERTIES.STEP_PRESETS) &&
+          reexpandLinkedStepsForPresetChange(
+            workingFile,
+            previousStepPresets,
+            workingFilePath,
+            options.stepPresetRenames
+          );
         let modified = appliedKeys.length > 0;
 
         if (options.ensureHarnessAndModel) {
@@ -4185,8 +4236,11 @@ export class WorkingFileManager {
             (workingFile as any)[key]
           );
         }
+        // The queue adopts the re-expanded steps (keeping its own runtime)
+        // and tells its viewers.
+        if (stepsChanged) this.resyncQueueFromWorkingFile(workingFile);
 
-        result = { workingFile, appliedKeys };
+        result = { workingFile, appliedKeys, stepsChanged };
       });
     });
     this.operationQueue = operation.then(

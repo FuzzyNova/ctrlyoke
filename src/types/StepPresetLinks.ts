@@ -38,6 +38,7 @@ import {
 import { materializeStepPreset } from "./StepPresetMaterializer";
 import { getDeclaredPreset } from "../utils/McpNamedPresets";
 import { isRecord } from "../utils/JsonTypeGuards";
+import { jsonDeepEqual } from "../utils/JsonDeepEqual";
 import { hashText } from "../utils/BashCommandHash";
 import { stableStringify } from "../utils/StableJson";
 import { stripRunOnlyStepContent } from "../utils/InlineWorkflowDefinitionWalker";
@@ -762,6 +763,99 @@ export function reexpandLinkedSteps<T>(definition: T, presetName: string): T {
     { sameScope: true },
     new Set()
   ) as T;
+}
+
+export interface StepPresetMapChangeResult<T> {
+  /** A copy with the affected linked steps rewritten; the input when none was. */
+  readonly definition: T;
+  /** Whether any linked step was re-expanded, retargeted, resolved or detached. */
+  readonly changed: boolean;
+  /** Pending linked steps that lost their link because their preset was deleted. */
+  readonly detached: readonly DetachedLinkedStep[];
+}
+
+/**
+ * The one rule for a definition's `stepPresets` map changing (decision 7 of
+ * the plan): `definition` already carries the new map, and `previous` is the
+ * map it replaced. Every unchanged linked step that has not started and is not
+ * frozen (the final step included) is brought in line with it:
+ *
+ * - its preset's content changed: it is re-expanded (new content, new
+ *   fingerprint), keeping its display overrides, params and `_runtime`;
+ * - its preset was renamed (`renames`, old name to new name): it is retargeted
+ *   to the new name and stays linked;
+ * - its preset was deleted: it loses its marker and stays as a full step;
+ * - it is an unresolved placeholder and its preset now exists: it is expanded.
+ *
+ * Steps that started, and steps edited outside the preset (they detach when
+ * written), are left as they are. Only slots resolving against the
+ * definition's own map are visited. Pure; the caller logs `detached`.
+ */
+export function applyStepPresetMapChange<T>(
+  definition: T,
+  previous: Readonly<Record<string, StepPreset>> | undefined,
+  renames: Readonly<Record<string, string>> = {}
+): StepPresetMapChangeResult<T> {
+  const unchanged = { definition, changed: false, detached: [] };
+  if (!isRecord(definition) || !someSlot(definition, false, isLinkedStep)) {
+    return unchanged;
+  }
+  const detached: DetachedLinkedStep[] = [];
+  let changed = false;
+  const next = walkDefinition(
+    structuredClone(definition),
+    {},
+    false,
+    (node, context) => {
+      if (!unchangedPendingLink(node, context)) return node;
+      const link = (node as StepRecord & { presetLink: PresetLink }).presetLink;
+      const target = renames[link.preset] ?? link.preset;
+      const nextPreset = getDeclaredPreset(context.scope.stepPresets, target);
+      if (link.unresolved !== undefined) {
+        if (!nextPreset) return node;
+        const resolved = expandReference(
+          toReference(node, context.root),
+          context
+        );
+        if (
+          (resolved[PROMPT_PROPERTIES.PRESET_LINK] as PresetLink).unresolved !==
+          undefined
+        ) {
+          return node;
+        }
+        changed = true;
+        return resolved;
+      }
+      if (!nextPreset) {
+        changed = true;
+        detached.push({
+          preset: link.preset,
+          reason: LINK_DETACH_REASONS.PRESET_MISSING,
+          ...(typeof node.name === "string" ? { name: node.name } : {}),
+        });
+        return withoutMarker(node);
+      }
+      const previousPreset = getDeclaredPreset(previous, link.preset);
+      if (
+        target === link.preset &&
+        previousPreset &&
+        jsonDeepEqual(previousPreset, nextPreset)
+      ) {
+        return node;
+      }
+      changed = true;
+      return expandReference(
+        {
+          ...toReference(node, context.root),
+          [PROMPT_PROPERTIES.PRESET]: target,
+        },
+        context
+      );
+    },
+    { sameScope: true },
+    new Set()
+  ) as T;
+  return changed ? { definition: next, changed, detached } : unchanged;
 }
 
 /**

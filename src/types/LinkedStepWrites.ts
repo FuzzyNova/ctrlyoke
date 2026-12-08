@@ -1,4 +1,6 @@
+import type { StepPreset } from "./CtrlYokeTypes";
 import {
+  applyStepPresetMapChange,
   collapseLinkedSteps,
   detachStaleLinks,
   LINK_DETACH_REASONS,
@@ -51,4 +53,44 @@ export function collapseLinkedStepsLogged<T>(
       ),
   });
   return collapseLinkedSteps(definition, options);
+}
+
+/** The fields of a definition a step preset edit can change. */
+export interface StepPresetRewriteTarget {
+  steps?: unknown[];
+  finalStep?: unknown;
+  stepPresets?: Record<string, StepPreset>;
+  conditions?: object;
+}
+
+/**
+ * The single entry point for "this definition's `stepPresets` map just
+ * changed" (decision 7 of `STEP_PRESET_REFERENCES_PLAN.md`): `definition`
+ * already holds the new map and `previous` is the one it replaced. Pending
+ * linked steps (and the final step) are re-expanded, retargeted or detached in
+ * place on `definition.steps` / `definition.finalStep`; each detach is logged
+ * once. `renames` maps an old preset name to its new one when the write was a
+ * rename. Every path that writes a map calls this: the draft, a live run, an
+ * on-disk run and an inline projection.
+ *
+ * @returns whether any step changed, so the caller knows to broadcast steps.
+ */
+export function reexpandLinkedStepsForPresetChange(
+  definition: StepPresetRewriteTarget,
+  previous: Readonly<Record<string, StepPreset>> | undefined,
+  where: string,
+  renames?: Readonly<Record<string, string>>
+): boolean {
+  const result = applyStepPresetMapChange(definition, previous, renames);
+  if (!result.changed) return false;
+  definition.steps = result.definition.steps;
+  if (result.definition.finalStep !== undefined) {
+    definition.finalStep = result.definition.finalStep;
+  }
+  for (const detached of result.detached) {
+    detachSink?.(
+      `[LinkedSteps] Step${detached.name ? ` "${detached.name}"` : ""} linked to step preset '${detached.preset}' was unlinked and kept in full: ${describeDetach(detached)} (${where})`
+    );
+  }
+  return true;
 }

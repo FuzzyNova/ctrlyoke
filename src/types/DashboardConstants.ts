@@ -6334,10 +6334,13 @@ export const WORKFLOW_PROPERTY_KEYS = [
 
 export type WorkflowPropertyKey = (typeof WORKFLOW_PROPERTY_KEYS)[number];
 
-/** Reserved for workflow properties carried without an editor. */
+/** Workflow properties carried without a field-by-field editor in the panel. */
 export const WORKFLOW_READ_ONLY_PROPERTY_KEYS = [
-  // The workflow's own step presets: shown by the Add step menu, edited from
-  // the Step presets panel section (stage 5), never part of undo or reset.
+  // The workflow's own step presets: shown by the Add step menu and edited from
+  // the Step presets panel section. Undo and redo restore them (they are in
+  // `WORKFLOW_PAYLOAD_PROPERTY_KEYS`, and the host re-expands the linked steps
+  // that had not started); the panel's generic property reset skips them,
+  // because reset-all writes them itself.
   PROMPT_PROPERTIES.STEP_PRESETS,
 ] as const;
 

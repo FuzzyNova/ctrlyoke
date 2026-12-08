@@ -17,6 +17,7 @@ import {
   WorkingFileManager,
   applyWorkflowPropertyWrites,
   transformDefinitionReplacement,
+  type WorkingFilePropertiesResult,
 } from "./WorkingFileManager";
 import type { ExecutionWorkspace } from "../types/WorkflowContextTypes";
 import { RunContinuationService } from "./orchestration/RunContinuationService";
@@ -218,6 +219,7 @@ import {
 import {
   applyStepPresetMutation,
   describeStepPresetMutation,
+  stepPresetRenames,
   type StepPresetMutation,
 } from "../utils/StepPresetMutation";
 import { getErrorMessage, hasErrnoCode } from "../utils/ErrorUtils";
@@ -579,6 +581,9 @@ export function insertedStepIndex(
   }
   return index;
 }
+
+/** How a run-addressed write tells the viewers of that run what changed. */
+type RunViewInvalidation = "snapshot" | "properties" | StepColorInvalidation;
 
 /** A direct continue ended during preparation because a stop was latched. */
 class DirectContinueStoppedError extends Error {
@@ -6577,7 +6582,8 @@ export class WorkflowOrchestrator
     expectedDefinitionRevision: number,
     liveEdit: (instance: WorkflowInstance) => Promise<void>,
     staticEdit: (workspaceRoot: string) => Promise<number | undefined>,
-    invalidation: "snapshot" | "properties" | StepColorInvalidation = "snapshot"
+    invalidationOrResolver:
+      RunViewInvalidation | (() => RunViewInvalidation) = "snapshot"
   ): Promise<void> {
     // Reconciled first: a resident that is not executing this run may be a
     // stale cache of a run another process advanced, and the live edit writes
@@ -6610,6 +6616,12 @@ export class WorkflowOrchestrator
       runAddress.workflowKey,
       runAddress.runRef
     );
+    // Resolved after the edit, for a write whose reach (steps or only root
+    // properties) is known only once it has run.
+    const invalidation =
+      typeof invalidationOrResolver === "function"
+        ? invalidationOrResolver()
+        : invalidationOrResolver;
     if (invalidation === "properties") {
       await this.invalidateRunViewProperties(
         runAddress.workflowKey,
@@ -7149,7 +7161,7 @@ export class WorkflowOrchestrator
       allowDeletes?: boolean;
     } = {},
     clientId: string
-  ): Promise<{ workingFile: WorkingFile; appliedKeys: string[] } | null> {
+  ): Promise<WorkingFilePropertiesResult | null> {
     return this.dispatchDefinitionMutation(mutation, clientId, {
       draft: async (instance) => {
         const result = await instance.updateWorkingFileProperties(
@@ -7166,8 +7178,7 @@ export class WorkflowOrchestrator
         return result;
       },
       run: async (runAddress, runMutation) => {
-        let result: { workingFile: WorkingFile; appliedKeys: string[] } | null =
-          null;
+        let result: WorkingFilePropertiesResult | null = null;
         await this.applyRunAddressedMutation(
           runAddress,
           clientId,
@@ -7191,14 +7202,16 @@ export class WorkflowOrchestrator
             result = {
               workingFile: written.workingFile,
               appliedKeys: written.appliedKeys,
+              stepsChanged: written.stepsChanged,
             };
             return written.appliedKeys.length > 0
               ? written.definitionRevision
               : undefined;
           },
           // Property-only writes leave steps and output untouched, so viewers get
-          // a lightweight properties push instead of a full snapshot replay.
-          "properties"
+          // a lightweight properties push instead of a full snapshot replay,
+          // unless a preset map change re-expanded linked steps.
+          () => (result?.stepsChanged ? "snapshot" : "properties")
         );
         return result;
       },
@@ -7216,12 +7229,19 @@ export class WorkflowOrchestrator
             allowDeletes: options.allowDeletes,
           }
         );
+        const previousStepPresets = queue.getWorkflowFile().stepPresets;
         for (const key of appliedKeys) {
           queue.updateWorkflowProperty(key, definition[key]);
         }
+        const stepsChanged = appliedKeys.includes(
+          PROMPT_PROPERTIES.STEP_PRESETS
+        )
+          ? await queue.reexpandLinkedStepsForStepPresets(previousStepPresets)
+          : false;
         return {
           workingFile: definition as unknown as WorkingFile,
           appliedKeys,
+          stepsChanged,
         };
       },
     });
@@ -7618,6 +7638,7 @@ export class WorkflowOrchestrator
     change: StepPresetMutation,
     clientId: string = this.PANEL_CLIENT_ID
   ): Promise<boolean> {
+    let stepsChanged = false;
     const writeLive = async (instance: WorkflowInstance): Promise<boolean> => {
       const outcome = applyStepPresetMutation(
         instance.promptQueue.getWorkflowFile().stepPresets,
@@ -7627,10 +7648,16 @@ export class WorkflowOrchestrator
       Log.info(
         `[WorkflowOrchestrator] ${outcome.label}: ${describeStepPresetMutation(change)}`
       );
-      await instance.updateWorkingFileProperties(
+      // The write also re-expands the pending linked steps that refer to a
+      // changed preset (decision 7), and the instance broadcasts them.
+      const written = await instance.updateWorkingFileProperties(
         { [PROMPT_PROPERTIES.STEP_PRESETS]: outcome.next },
-        { allowDeletes: outcome.next === undefined }
+        {
+          allowDeletes: outcome.next === undefined,
+          stepPresetRenames: stepPresetRenames(change),
+        }
       );
+      stepsChanged = written?.stepsChanged === true;
       return true;
     };
     return this.dispatchDefinitionMutation(mutation, clientId, {
@@ -7658,11 +7685,13 @@ export class WorkflowOrchestrator
               this.lineageRepository
             );
             changed = written.changed;
+            stepsChanged = written.stepsChanged;
             return written.changed ? written.definitionRevision : undefined;
           },
-          // A root-key write: no steps or output change, so viewers get the
-          // lightweight properties push, never a full snapshot.
-          "properties"
+          // A root-key write leaves steps and output alone, so viewers get
+          // the lightweight properties push; one that re-expanded linked steps
+          // changed what the steps panel shows, so it gets the snapshot.
+          () => (stepsChanged ? "snapshot" : "properties")
         );
         return changed;
       },
@@ -7672,9 +7701,14 @@ export class WorkflowOrchestrator
           change
         );
         if (outcome.changed) {
+          const previous = queue.getWorkflowFile().stepPresets;
           queue.updateWorkflowProperty(
             PROMPT_PROPERTIES.STEP_PRESETS,
             outcome.next
+          );
+          await queue.reexpandLinkedStepsForStepPresets(
+            previous,
+            stepPresetRenames(change)
           );
         }
         return outcome.changed;

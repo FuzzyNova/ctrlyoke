@@ -176,7 +176,8 @@ isn't offered for a built-in name, which the libraries reserve. A workflow prese
 can reuse a built-in name, in which case it wins over the built-in in this
 workflow. A row the workflow defines gets a warning when it is hidden from agents
 and nothing refers to it; **Remove unused** in the section header removes those
-rows in one step. Every change to the section is one write and one undo entry.
+rows in one step. Every change to the section is one write and one undo entry,
+and it also updates the linked steps that haven't started: undo puts both back.
 In an inline workflow the section edits that definition's own presets,
 including a single-step one. Like the rest of the panel, the section is
 read-only for an external workflow. See

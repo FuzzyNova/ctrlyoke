@@ -863,6 +863,45 @@ suite("WorkflowStepHandlers — success-path client echo", () => {
     ]);
   });
 
+  test("handleUndoRedoSync writes the snapshot's step presets, and clears them when the snapshot had none", async () => {
+    const written: Record<string, unknown>[] = [];
+    const handlers = new WorkflowStepHandlers(
+      () =>
+        makeOrchestrator({
+          syncStepsForUndoRedo: async () => ({
+            definitionRevision: 5,
+            descriptorRevision: 1,
+          }),
+        }),
+      {
+        handleUpdateWorkflowProperties: async (
+          _mutation: unknown,
+          properties: Record<string, unknown>
+        ) => {
+          written.push(properties);
+          return false;
+        },
+      } as unknown as DashboardSettingsSync,
+      new RecordingMutationCoordinator()
+    );
+    const stepPresets = { fix: { step: { prompt: "Fix" } } };
+
+    await handlers.handleUndoRedoSync(makeCtx(), {
+      steps: [{ prompt: "one" }],
+      workflowProperties: { stepPresets },
+    } as any);
+    await handlers.handleUndoRedoSync(makeCtx(), {
+      steps: [{ prompt: "one" }],
+      workflowProperties: {},
+      clearedWorkflowProperties: ["stepPresets"],
+    } as any);
+
+    assert.deepStrictEqual(written, [
+      { stepPresets },
+      { stepPresets: undefined },
+    ]);
+  });
+
   test("handleUndoRedoSync resyncs the dashboard when an executed-step undo is rejected", async () => {
     const coordinator = new RecordingMutationCoordinator();
     const orchestrator = makeOrchestrator({
