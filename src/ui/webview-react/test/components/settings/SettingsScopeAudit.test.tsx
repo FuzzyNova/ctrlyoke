@@ -421,7 +421,8 @@ describe("DefaultsValidationPage aggregate settings", () => {
     expect(
       screen.getByRole("button", { name: "Reset Default Error Behavior" })
     ).toBeDisabled();
-    expect(screen.getByText("also set in user")).toBeInTheDocument();
+    // "inherited from user" already names the layer; no second hint.
+    expect(screen.queryByText("also set in user")).not.toBeInTheDocument();
   });
 
   it("labels an object nobody sets as the default", () => {

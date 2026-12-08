@@ -113,8 +113,8 @@ Open it from the gear button (**Global Settings**) in the dashboard header.
   the switch chooses where new items go; existing items are edited where they live.
 - **Inherited values.** If the selected layer doesn't set a value, the control shows the
   inherited value dimmed or as a placeholder, with an **inherited from user** or **default**
-  label. Its tooltip names the source and value. An **also set in user** or **also set in
-  workspace** hint switches to the other layer. The first change writes a value to the selected
+  label. Its tooltip names the source and value. When the other layer sets the value too, an
+  **also set in user** or **also set in workspace** hint switches to it. The first change writes a value to the selected
   layer; the font size stepper starts from the inherited value.
 - **Reset.** Hover a setting set at the selected scope to show its Reset button. Reset removes
   that layer's value, even if the other layer also sets it, so it inherits again. Clearing a text

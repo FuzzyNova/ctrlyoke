@@ -124,7 +124,8 @@ describe("resolveSettingLayerState", () => {
       hasOwnValue: false,
       inheritedFrom: "user",
       inheritedValue: 4000,
-      alsoSetIn: USER,
+      // The inherited label already names the user layer.
+      alsoSetIn: undefined,
     });
   });
 
@@ -188,7 +189,8 @@ describe("resolveSettingLayerState", () => {
     });
     expect(resolveSettingLayerState(full, WORKSPACE, "server")).toMatchObject({
       hasOwnValue: false,
-      alsoSetIn: USER,
+      inheritedFrom: "user",
+      alsoSetIn: undefined,
     });
   });
 

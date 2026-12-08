@@ -23,7 +23,10 @@ export interface SettingLayerState {
   /** The one source the value comes from when the active layer sets nothing. */
   inheritedFrom: InheritedFrom;
   inheritedValue: unknown;
-  /** The other layer also sets this key. */
+  /**
+   * The other layer also sets this key. Left out when the active layer
+   * inherits from that layer: its inherited label already names it.
+   */
   alsoSetIn?: SettingWriteScope;
 }
 
@@ -160,7 +163,10 @@ export function resolveSettingLayerState(
   const inheritsFromUser =
     scope === SETTING_SCOPES.WORKSPACE && !shared && userValue.found;
   const other = otherScope(scope);
-  const alsoSet = !shared && lookup(byScope[other], path).found;
+  const alsoSet =
+    !shared &&
+    lookup(byScope[other], path).found &&
+    (own.found || !inheritsFromUser);
   return {
     hasOwnValue: own.found,
     ownValue: own.value,
