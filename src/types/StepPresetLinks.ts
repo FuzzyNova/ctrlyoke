@@ -38,7 +38,7 @@ import {
 import { materializeStepPreset } from "./StepPresetMaterializer";
 import { getDeclaredPreset } from "../utils/McpNamedPresets";
 import { isRecord } from "../utils/JsonTypeGuards";
-import { hashText } from "../utils/BashCommandHash";
+import { hashText } from "../utils/HashText";
 import { stableStringify } from "../utils/StableJson";
 import { stripRunOnlyStepContent } from "../utils/InlineWorkflowDefinitionWalker";
 
@@ -112,12 +112,6 @@ function hasStarted(step: StepRecord): boolean {
   return (
     isRecord(runtime) &&
     Object.keys(runtime).some((key) => key !== INLINE_ID_FORMAT.STEP_ID_KEY)
-  );
-}
-
-function isMultiStepDefinition(definition: StepRecord): boolean {
-  return isMultiStepInlineDefinition(
-    definition as unknown as InlineSubWorkflowDefinition
   );
 }
 
@@ -197,7 +191,12 @@ function walkDefinition(
   // An aliased YAML anchor can make a document cyclic.
   if (ancestors.has(definition)) return definition;
   let current = definition;
-  if (inlineRoot && !isMultiStepDefinition(current)) {
+  if (
+    inlineRoot &&
+    !isMultiStepInlineDefinition(
+      current as unknown as InlineSubWorkflowDefinition
+    )
+  ) {
     current = visit(current, {
       scope: containing,
       conditions: undefined,
@@ -869,7 +868,9 @@ export function freezeLinkedStep<T extends object>(step: T): T {
   const nested = (frozen ?? record)[PROMPT_PROPERTIES.WORKFLOW_REF];
   if (
     isRecord(nested) &&
-    !isMultiStepDefinition(nested) &&
+    !isMultiStepInlineDefinition(
+      nested as unknown as InlineSubWorkflowDefinition
+    ) &&
     isLinkedStep(nested) &&
     nested.presetLink.unresolved === undefined
   ) {

@@ -77,6 +77,7 @@ suite("StepIdentity", () => {
       prompt: "rewind me",
       _runtime: {
         stepId: "rewind-id",
+        presetLink: { preset: "example", params: { area: "core" } },
         startedAt: 10,
         completedAt: 20,
         sessionId: "stale-session",
@@ -86,7 +87,10 @@ suite("StepIdentity", () => {
 
     assert.deepStrictEqual(resetStepRuntimeForRewind(step), {
       prompt: "rewind me",
-      _runtime: { stepId: "rewind-id" },
+      _runtime: {
+        stepId: "rewind-id",
+        presetLink: { preset: "example", params: { area: "core" } },
+      },
     });
   });
 

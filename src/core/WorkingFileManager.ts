@@ -1,3 +1,4 @@
+import { detachStaleLinks } from "../types/StepPresetLinks";
 import { writeChildLaunchAnchor } from "../utils/RunDefinitionAnchor";
 import {
   isChildRunAddress,
@@ -3809,6 +3810,7 @@ export class WorkingFileManager {
 
       // Now write back the steps array (merged or direct from memory)
       // CRITICAL: Preserve _runtime metadata during save (Phase 4: Per-Prompt Session Management)
+      detachStaleLinks({ ...workingFile, steps: this.queueAccess.getSteps() });
       workingFile.steps = this.queueAccess
         .getSteps()
         .map(stripViewOnlyWorkflowStepFields);
