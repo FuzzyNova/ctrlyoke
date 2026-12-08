@@ -1,3 +1,4 @@
+import { expandStepPresetReferences } from "../../types/StepPresetLinks";
 import * as fs from "fs";
 import type { Disposable, FileWatcherFactory } from "../HostPorts";
 import {
@@ -226,16 +227,18 @@ export class ExternalRunWatchSession implements Disposable {
     invalidateRunSummaryFor(this.workingFilePath);
     try {
       const content = await fs.promises.readFile(this.workingFilePath, "utf8");
-      const workingFile = JSON.parse(content) as {
-        _runtime?: {
-          currentIndex?: number;
-          executionState?: string;
-          tokenTotals?: WorkflowTokenTotals;
-          finalStep?: FinalStepRuntimeState;
-        };
-        finalStep?: WorkingFile["finalStep"];
-        steps?: StepWithRuntimeStatus[];
-      };
+      const workingFile = expandStepPresetReferences(
+        JSON.parse(content) as {
+          _runtime?: {
+            currentIndex?: number;
+            executionState?: string;
+            tokenTotals?: WorkflowTokenTotals;
+            finalStep?: FinalStepRuntimeState;
+          };
+          finalStep?: WorkingFile["finalStep"];
+          steps?: StepWithRuntimeStatus[];
+        }
+      );
 
       const currentIndex = workingFile._runtime?.currentIndex ?? 0;
       const executionState =

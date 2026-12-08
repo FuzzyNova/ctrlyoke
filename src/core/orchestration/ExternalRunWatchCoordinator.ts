@@ -850,11 +850,13 @@ export class ExternalRunWatchCoordinator implements RunViewPublisherExternalRunW
           fs.promises
             .readFile(workingFilePath, "utf8")
             .then((content) => {
-              const wf = JSON.parse(content) as {
-                steps?: unknown[];
-                definitionRevision?: number;
-                parallelGroups?: import("../../types/CtrlYokeTypes").ParallelGroupDefinition[];
-              };
+              const wf = expandStepPresetReferences(
+                JSON.parse(content) as {
+                  steps?: unknown[];
+                  definitionRevision?: number;
+                  parallelGroups?: import("../../types/CtrlYokeTypes").ParallelGroupDefinition[];
+                }
+              );
               if (wf.steps) {
                 Log.info(
                   `[WorkflowOrchestrator] CLI extended queue for "${workflowId}": ${prevTotalSteps} ${updatedSummary.totalSteps} steps`
