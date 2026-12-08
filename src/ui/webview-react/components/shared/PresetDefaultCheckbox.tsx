@@ -33,24 +33,6 @@ export function PresetDefaultCheckbox({
   );
 }
 
-/** Keep edits in the active scope, excluding built-ins and other-scope previews. */
-export function scopedPresetLibraryAfterEdit<T>(
-  next: Record<string, T>,
-  library: Record<string, T>,
-  otherLibrary: Record<string, T>,
-  builtInNames: readonly string[]
-): Record<string, T> {
-  const has = (map: object, name: string) =>
-    Object.prototype.hasOwnProperty.call(map, name);
-  return Object.fromEntries(
-    Object.entries(next).filter(
-      ([name]) =>
-        !builtInNames.includes(name) &&
-        (has(library, name) || !has(otherLibrary, name))
-    )
-  );
-}
-
 /**
  * Built-ins, then the user library, then the workspace library, so a preset
  * keeps its position when the settings scope is switched. A name present in

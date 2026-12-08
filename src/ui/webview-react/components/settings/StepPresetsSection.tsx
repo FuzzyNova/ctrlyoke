@@ -17,14 +17,14 @@ import { useElementNarrow } from "@hooks/useElementNarrow";
 import { openPresetInEditor } from "@utils/presetEditor";
 import {
   applyPresetLibraryChanges,
-  deleteOtherScopeOnlyEntries,
+  applyScopedPresetEdit,
+  otherPresetScope,
   type ScopedWriteSetting,
 } from "@utils/presetLibraryWrites";
 import {
   combinePresetLibraries,
   PresetDefaultCheckbox,
   PRESET_DEFAULT_LABEL,
-  scopedPresetLibraryAfterEdit,
 } from "../shared/PresetDefaultCheckbox";
 import { Button } from "../shared/Button";
 import { SettingSourceBadge } from "../shared/SettingSourceBadge";
@@ -39,13 +39,17 @@ interface Props {
 }
 
 const builtInNames = getReservedStepPresetNames();
+const EMPTY_BY_SCOPE = {
+  [SETTING_SCOPES.USER]: {},
+  [SETTING_SCOPES.WORKSPACE]: {},
+};
 const hasOwn = (map: object, name: string) =>
   Object.prototype.hasOwnProperty.call(map, name);
 
 /**
  * Settings → Workflow → Definitions, Step presets card: the built-ins
- * (read-only, duplicable), the active scope's library (editable) and the
- * other scope's entries (read-only, labelled). Every change is written one library entry at a time
+ * (read-only, duplicable) and both scopes' libraries, every entry editable in
+ * the scope that holds it and labelled with it. Every change is written one library entry at a time
  * (`stepPresets.<name>`), never as the whole map. **Edit step** opens an
  * editable preset's step in the step editor, which saves it back.
  */
@@ -60,56 +64,28 @@ export function StepPresetsSection({
   const checked = settings.defaultStepPresetsByScope?.[activeScope] ?? [];
   const writeDefaults = (names: string[]) =>
     onUpdate(SETTING_PATHS.DEFAULTS_STEP_PRESETS, names);
-  const otherScope =
-    activeScope === SETTING_SCOPES.USER
-      ? SETTING_SCOPES.WORKSPACE
-      : SETTING_SCOPES.USER;
+  const otherScope = otherPresetScope(activeScope);
   const otherLibrary = settings.stepPresetsByScope?.[otherScope] ?? {};
   const [containerRef, narrow] = useElementNarrow(560);
   const combined = combinePresetLibraries<StepPreset>(
     BUILT_IN_STEP_PRESETS,
-    settings.stepPresetsByScope ?? {
-      [SETTING_SCOPES.USER]: {},
-      [SETTING_SCOPES.WORKSPACE]: {},
-    },
+    settings.stepPresetsByScope ?? EMPTY_BY_SCOPE,
     activeScope,
     builtInNames
   );
   const path = SETTING_PATHS.STEP_PRESETS;
-  const handleChange = (next: Record<string, StepPreset>) => {
-    const nextLibrary = scopedPresetLibraryAfterEdit(
-      next,
-      library,
-      otherLibrary,
-      builtInNames
-    );
-    const removed = Object.keys(library).filter(
-      (name) => !hasOwn(nextLibrary, name)
-    );
-    const added = Object.keys(nextLibrary).filter(
-      (name) => !hasOwn(library, name)
-    );
-    applyPresetLibraryChanges(onUpdate, path, library, nextLibrary);
-    deleteOtherScopeOnlyEntries(
-      onUpdate,
+  const handleChange = (next: Record<string, StepPreset>) =>
+    applyScopedPresetEdit({
+      write: onUpdate,
       path,
-      otherScope,
-      library,
-      otherLibrary,
-      next
-    );
-    if (
-      removed.length === 1 &&
-      added.length === 1 &&
-      checked.includes(removed[0])
-    ) {
-      writeDefaults([
-        ...new Set(
-          checked.map((name) => (name === removed[0] ? added[0] : name))
-        ),
-      ]);
-    }
-  };
+      defaultsPath: SETTING_PATHS.DEFAULTS_STEP_PRESETS,
+      activeScope,
+      byScope: settings.stepPresetsByScope ?? EMPTY_BY_SCOPE,
+      defaultsByScope: settings.defaultStepPresetsByScope ?? {},
+      builtInNames,
+      combined,
+      next,
+    });
   return (
     <div
       className="space-y-3 border border-panel-border rounded-sm p-3 group"
@@ -129,8 +105,9 @@ export function StepPresetsSection({
       <p className="text-xs text-description-fg">
         Saved steps you can add from the Add step menu, or that an orchestrator
         agent can queue by name. A preset is copied into a workflow when it is
-        used. Built-in presets can be duplicated. Entries are saved to{" "}
-        {SETTING_WRITE_SCOPE_LABELS[activeScope]} settings.
+        used. Built-in presets can be duplicated. New entries are saved to{" "}
+        {SETTING_WRITE_SCOPE_LABELS[activeScope]} settings; an existing entry is
+        edited in the scope that holds it.
       </p>
       <div
         data-settings-search-id="landmark:definitions.defaultStepPresets"
@@ -170,19 +147,18 @@ export function StepPresetsSection({
           presets={combined}
           onChange={handleChange}
           onEditStep={(name) => {
-            const preset = hasOwn(library, name) ? library[name] : undefined;
-            if (preset) openPresetInEditor(activeScope, name, preset);
+            // The step editor saves back to the scope that holds the entry.
+            const holder = hasOwn(library, name) ? activeScope : otherScope;
+            const preset = (hasOwn(library, name) ? library : otherLibrary)[
+              name
+            ];
+            if (preset) openPresetInEditor(holder, name, preset);
           }}
           narrow={narrow}
           deletableNames={Object.keys(combined).filter(
             (name) => !builtInNames.includes(name)
           )}
-          readOnly={[
-            ...builtInNames,
-            ...Object.keys(otherLibrary).filter(
-              (name) => !hasOwn(library, name)
-            ),
-          ]}
+          readOnly={builtInNames}
           renderLeading={(name) => (
             <PresetDefaultCheckbox
               name={name}

@@ -227,18 +227,102 @@ describe("StepPresetsSection", () => {
     expect(update).not.toHaveBeenCalled();
   });
 
-  it("shows the other scope's entries read-only and labelled", () => {
+  it("labels the other scope's entries and edits them in that scope", () => {
     const update = setup();
     expect(screen.getByText("workspace")).toBeTruthy();
     fireEvent.click(screen.getByLabelText("theirs preset"));
-    expect(
-      (
-        screen.getByLabelText("Description", {
-          selector: "#global-step-presets-theirs-description",
-        }) as HTMLInputElement
-      ).readOnly
-    ).toBe(true);
+    const description = screen.getByLabelText("Description", {
+      selector: "#global-step-presets-theirs-description",
+    });
+    expect((description as HTMLInputElement).readOnly).toBe(false);
+    fireEvent.change(description, { target: { value: "New" } });
+    fireEvent.blur(description);
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(update).toHaveBeenCalledWith(
+      `${P}.theirs`,
+      { ...other, description: "New" },
+      SETTING_SCOPES.WORKSPACE
+    );
+  });
+
+  it("renames an other-scope entry there and moves its default", () => {
+    const update = setup();
+    fireEvent.click(screen.getByLabelText("theirs preset"));
+    const name = screen.getByLabelText("Name", {
+      selector: "#global-step-presets-theirs-name",
+    });
+    fireEvent.change(name, { target: { value: "ours" } });
+    fireEvent.blur(name);
+    expect(update.mock.calls).toEqual([
+      [`${P}.ours`, other, SETTING_SCOPES.WORKSPACE],
+      [`${P}.theirs`, undefined, SETTING_SCOPES.WORKSPACE],
+      [SETTING_PATHS.DEFAULTS_STEP_PRESETS, ["ours"], SETTING_SCOPES.WORKSPACE],
+    ]);
+  });
+
+  it("refuses a rename to a name already in use", () => {
+    const update = setup();
+    fireEvent.click(screen.getByLabelText("theirs preset"));
+    const name = screen.getByLabelText("Name", {
+      selector: "#global-step-presets-theirs-name",
+    });
+    fireEvent.change(name, { target: { value: "own" } });
+    fireEvent.blur(name);
     expect(update).not.toHaveBeenCalled();
+  });
+
+  it("adds and duplicates into the active scope", () => {
+    const update = setup();
+    fireEvent.click(screen.getByLabelText("Duplicate preset theirs"));
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(update).toHaveBeenCalledWith(`${P}.theirsCopy`, other);
+  });
+
+  it("opens Edit step on an other-scope entry and saves to its scope", () => {
+    setup();
+    fireEvent.click(screen.getByLabelText("theirs preset"));
+    fireEvent.click(screen.getByRole("button", { name: "Edit step" }));
+    const target = useEditorStore.getState().selectionTarget;
+    expect(target).toMatchObject({
+      kind: EDITOR_TARGET_KINDS.PRESET,
+      source: SETTING_SCOPES.WORKSPACE,
+      name: "theirs",
+    });
+  });
+
+  it("edits and renames the active copy of a name both scopes hold", () => {
+    const user = { step: { prompt: "u" } };
+    const ws = { step: { prompt: "w" } };
+    const update = vi.fn();
+    render(
+      <StepPresetsSection
+        settings={
+          {
+            settings: CTRLYOKE_SETTINGS_DEFAULTS,
+            sources: {},
+            isMultiRoot: false,
+            stepPresetsByScope: { user: { dup: user }, workspace: { dup: ws } },
+            defaultStepPresetsByScope: { user: ["dup"], workspace: ["dup"] },
+          } as unknown as FullGlobalSettings
+        }
+        activeScope={SETTING_SCOPES.WORKSPACE}
+        onUpdate={update}
+        onReset={() => undefined}
+      />
+    );
+    expect(screen.getAllByLabelText("dup preset")).toHaveLength(1);
+    fireEvent.click(screen.getByLabelText("dup preset"));
+    const name = screen.getByLabelText("Name", {
+      selector: "#global-step-presets-dup-name",
+    });
+    fireEvent.change(name, { target: { value: "renamed" } });
+    fireEvent.blur(name);
+    // Only the workspace copy and its defaults move; the user copy stays.
+    expect(update.mock.calls).toEqual([
+      [`${P}.renamed`, ws],
+      [`${P}.dup`, undefined],
+      [SETTING_PATHS.DEFAULTS_STEP_PRESETS, ["renamed"]],
+    ]);
   });
 
   it("edits description and the MCP toggle as a single entry write", () => {
@@ -338,11 +422,9 @@ describe("StepPresetsSection", () => {
     expect(useUiStore.getState().globalSettingsOpen).toBe(false);
   });
 
-  it("offers no Edit step on built-ins or the other scope's entries", () => {
+  it("offers no Edit step on built-ins", () => {
     setup();
-    for (const name of ["fix-tests", "theirs"]) {
-      fireEvent.click(screen.getByLabelText(`${name} preset`));
-    }
+    fireEvent.click(screen.getByLabelText("fix-tests preset"));
     expect(screen.queryByRole("button", { name: "Edit step" })).toBeNull();
   });
 

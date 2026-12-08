@@ -1,13 +1,13 @@
 import {
   applyPresetLibraryChanges,
-  deleteOtherScopeOnlyEntries,
+  applyScopedPresetEdit,
+  otherPresetScope,
   type ScopedWriteSetting,
 } from "@utils/presetLibraryWrites";
 import {
   combinePresetLibraries,
   PresetDefaultCheckbox,
   PRESET_DEFAULT_LABEL,
-  scopedPresetLibraryAfterEdit,
 } from "../../shared/PresetDefaultCheckbox";
 import type { ConditionPreset } from "@root/types/CtrlYokeTypes";
 import {
@@ -42,6 +42,11 @@ const BUILT_IN_PRESETS = BUILT_IN_CONDITION_PRESETS as Readonly<
   Record<string, ConditionPreset>
 >;
 
+const EMPTY_BY_SCOPE = {
+  [SETTING_SCOPES.USER]: {},
+  [SETTING_SCOPES.WORKSPACE]: {},
+};
+
 function hasOwn(map: object, name: string): boolean {
   return Object.prototype.hasOwnProperty.call(map, name);
 }
@@ -54,21 +59,14 @@ export function ConditionPresetsCard({
 }: Props) {
   const sources = settings.sources as Record<string, SettingSource>;
   const library = settings.conditionPresetsByScope?.[activeScope] ?? {};
-  const otherScope =
-    activeScope === SETTING_SCOPES.USER
-      ? SETTING_SCOPES.WORKSPACE
-      : SETTING_SCOPES.USER;
-  const otherLibrary = settings.conditionPresetsByScope?.[otherScope] ?? {};
+  const otherScope = otherPresetScope(activeScope);
   const checked = settings.defaultConditionsByScope?.[activeScope] ?? [];
   const [containerRef, narrow] = useElementNarrow(PRESETS_WIDE_THRESHOLD_PX);
   // Built-ins are listed first and win over a hand-edited library entry of the
   // same name (decision 7); the schema reserves their names.
   const combined = combinePresetLibraries<ConditionPreset>(
     BUILT_IN_PRESETS,
-    settings.conditionPresetsByScope ?? {
-      [SETTING_SCOPES.USER]: {},
-      [SETTING_SCOPES.WORKSPACE]: {},
-    },
+    settings.conditionPresetsByScope ?? EMPTY_BY_SCOPE,
     activeScope,
     BUILT_IN_NAMES
   );
@@ -79,42 +77,17 @@ export function ConditionPresetsCard({
   }
 
   function handleChange(next: Record<string, ConditionPreset>) {
-    const nextLibrary = scopedPresetLibraryAfterEdit(
+    applyScopedPresetEdit({
+      write: onUpdate,
+      path: SETTING_PATHS.CONDITION_PRESETS,
+      defaultsPath: SETTING_PATHS.DEFAULTS_CONDITIONS,
+      activeScope,
+      byScope: settings.conditionPresetsByScope ?? EMPTY_BY_SCOPE,
+      defaultsByScope: settings.defaultConditionsByScope ?? {},
+      builtInNames: BUILT_IN_NAMES,
+      combined,
       next,
-      library,
-      otherLibrary,
-      BUILT_IN_NAMES
-    );
-    const removed = Object.keys(library).filter(
-      (name) => !hasOwn(nextLibrary, name)
-    );
-    const added = Object.keys(nextLibrary).filter(
-      (name) => !hasOwn(library, name)
-    );
-    applyPresetLibraryChanges(
-      onUpdate,
-      SETTING_PATHS.CONDITION_PRESETS,
-      library,
-      nextLibrary
-    );
-    deleteOtherScopeOnlyEntries(
-      onUpdate,
-      SETTING_PATHS.CONDITION_PRESETS,
-      otherScope,
-      library,
-      otherLibrary,
-      next
-    );
-    // A rename is one name leaving and one arriving: the default follows it.
-    if (
-      removed.length === 1 &&
-      added.length === 1 &&
-      checked.includes(removed[0])
-    ) {
-      writeDefaults([
-        ...new Set(checked.map((n) => (n === removed[0] ? added[0] : n))),
-      ]);
-    }
+    });
   }
 
   return (
@@ -145,7 +118,9 @@ export function ConditionPresetsCard({
       <p className="text-xs text-description-fg mb-2">
         Named gates a workflow can attach to its steps. Check a preset to copy
         it into every new workflow; existing workflows are not changed. Built-in
-        presets can&apos;t be edited, but you can duplicate one.
+        presets can&apos;t be edited, but you can duplicate one. New presets go
+        to the scope selected above; an existing preset is edited where it is
+        stored.
       </p>
       <div
         className="flex items-center gap-1.5 text-xs text-description-fg mb-2"
@@ -195,12 +170,7 @@ export function ConditionPresetsCard({
           idPrefix="global-condition-presets"
           value={combined}
           onChange={handleChange}
-          readOnly={[
-            ...BUILT_IN_NAMES,
-            ...Object.keys(otherLibrary).filter(
-              (name) => !hasOwn(library, name)
-            ),
-          ]}
+          readOnly={BUILT_IN_NAMES}
           narrow={narrow}
           deletableNames={Object.keys(combined).filter(
             (name) => !BUILT_IN_NAMES.includes(name)
