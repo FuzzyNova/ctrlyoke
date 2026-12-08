@@ -23,7 +23,7 @@ import type { PromptFileAction } from "./StepEditor";
 
 const HEADER_BUTTON_CLASS = "icon-btn cy-section-header-btn";
 
-/** One step action, drawn as a header icon or as a row of the ⋯ menu. */
+/** One step action, drawn as a header icon or as a row of the ⋮ menu. */
 interface StepAction {
   key: string;
   label: string;
@@ -36,7 +36,7 @@ interface StepAction {
 }
 
 interface EditorStepActionsProps {
-  /** Fold the actions into one ⋯ menu (the header's compact tier). */
+  /** Fold the actions into one ⋮ menu (the header's compact tier). */
   collapsed: boolean;
   isBulkMode: boolean;
   /** When true the step is read-only (CLI watch mode, an executed step). */
@@ -49,7 +49,7 @@ interface EditorStepActionsProps {
 /**
  * The editor header's actions on the step itself: Save as preset, Convert
  * to / Open prompt file, and Delete (Disable for the final step). Wide, they
- * are icons; at the compact tier they fold into one ⋯ Step actions menu, or
+ * are icons; at the compact tier they fold into one ⋮ Step actions menu, or
  * stay a plain icon when only one applies. Delete sits here rather than
  * beside Update so the footer's rightmost button always commits.
  */

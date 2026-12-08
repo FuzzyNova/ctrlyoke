@@ -29,7 +29,7 @@ The row above the text shows what you are editing and a few controls:
 | **Delete step**            | Shown while you edit an existing step. Deletes it (for the final step, disables it), after asking unless you turned delete confirmations off. Off while the step is running.                                                                                                                                                                                                                                |
 
 On a narrow editor, **Save as preset**, **Convert to prompt file** and **Delete
-step** fold into one **⋯ Step actions** menu, with Delete last. When only one
+step** fold into one **⋮ Step actions** menu, with Delete last. When only one
 of them applies, it stays a plain button.
 
 The footer's **Cancel** and **Update** sit at its right edge while you edit a

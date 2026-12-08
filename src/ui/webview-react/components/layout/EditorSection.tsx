@@ -469,7 +469,7 @@ const EditorSectionInner: React.FC = () => {
           </span>
         </div>
 
-        {/* Right: step actions (⋯ menu when compact), step overrides, and Git ignore toggle */}
+        {/* Right: step actions (⋮ menu when compact), step overrides, and Git ignore toggle */}
         <EditorStepActions
           collapsed={isCompact}
           isBulkMode={isBulkMode}
