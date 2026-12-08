@@ -283,7 +283,7 @@ export const WORKFLOW_SCHEMA_OUTLINE: Readonly<
       },
       "worktreePresets": {
         "valueKind": "object",
-        "description": "Named worktree presets, each the managed or the named object form (`worktree: { use: \"<name>\" }`). MCP agents may attach one to an appended step by name, queuing it as a lane: a single-step sub-workflow in that worktree. Authored `worktree` values can reference a preset the same way. Agents can choose a preset but can never supply or override its fields, including `setup`. A lane holds a copy taken when it is queued, so later edits do not change lanes already queued. Without this property, agents cannot queue steps in their own worktree. A managed preset gives every use a fresh branch. A named preset targets one persistent worktree that ctrlyoke never commits, merges or removes: lanes from it share that worktree, so they run one at a time (two members of one parallel group may not use it, and a lane fails at start while another run holds that worktree), each starts where the last one left off, with its commits and any uncommitted changes, and the branch is never merged. Use a managed preset for parallel lanes. Not substituted: Preset definitions are author-only contracts; a preset's base and setup are substituted by the lane once copied into its worktree."
+        "description": "Named worktree presets, each the managed or the named object form (`worktree: { use: \"<name>\" }`). MCP agents may attach one to an appended step by name, queuing it as a lane: a single-step sub-workflow in that worktree. Authored `worktree` values can reference a preset the same way. Agents can choose a preset but can never supply or override its fields, including `setup`. A lane holds a copy taken when it is queued, so later edits do not change lanes already queued. Agents can use only presets defined here and not marked `mcp: false`. A managed preset gives every use a fresh branch. A named preset targets one persistent worktree that ctrlyoke never commits, merges or removes: lanes from it share that worktree, so they run one at a time (two members of one parallel group may not use it, and a lane fails at start while another run holds that worktree), each starts where the last one left off, with its commits and any uncommitted changes, and the branch is never merged. Use a managed preset for parallel lanes. Not substituted: Preset definitions are author-only contracts; a preset's base and setup are substituted by the lane once copied into its worktree."
       },
       "trustedExternalRoots": {
         "valueKind": "oneOf",
@@ -295,7 +295,7 @@ export const WORKFLOW_SCHEMA_OUTLINE: Readonly<
       },
       "stepPresets": {
         "valueKind": "object",
-        "description": "Named step presets copied into the queue when used, never substituted in place."
+        "description": "Named step presets. Choosing one copies it into a step, or links the step to it: a linked step (`{ preset, params? }`) resolves against this map and picks up every edit to the preset until it starts. Agents can use only presets defined here and not marked `mcp: false`."
       },
       "script": {
         "valueKind": "string",
@@ -387,11 +387,11 @@ export const WORKFLOW_SCHEMA_OUTLINE: Readonly<
       },
       "steps": {
         "valueKind": "array",
-        "description": "The ordered step queue. Each item is a prompt step, a script step, or a parallel group."
+        "description": "The ordered step queue. Each item is a prompt, script or workflow step, a step linked to a step preset (`{ preset, params? }`), or a parallel group."
       },
       "finalStep": {
         "valueKind": "object",
-        "description": "A step that always runs after all queued prompts complete. Can be an AI prompt or a script step. If mcpServers includes \"ctrlyoke\" and the finalStep appends prompts, those prompts run before finalStep executes again. Working files store resolved harness/model/session metadata on finalStep._runtime; workflow phase/status remains in the root _runtime.finalStep block."
+        "description": "A step that always runs after all queued prompts complete. Can be an AI prompt, a script step, a workflow step or a step linked to a step preset; a linked final step stays linked, so each pass runs the preset as it is then. If mcpServers includes \"ctrlyoke\" and the finalStep appends prompts, those prompts run before finalStep executes again. Working files store resolved harness/model/session metadata on finalStep._runtime; workflow phase/status remains in the root _runtime.finalStep block."
       }
     },
     "forbiddenKeys": [
@@ -963,11 +963,11 @@ export const WORKFLOW_SCHEMA_OUTLINE: Readonly<
       },
       "steps": {
         "valueKind": "array",
-        "description": "The ordered step queue. Each item is a prompt step, a script step, or a parallel group."
+        "description": "The ordered step queue. Each item is a prompt, script or workflow step, a step linked to a step preset (`{ preset, params? }`), or a parallel group."
       },
       "finalStep": {
         "valueKind": "object",
-        "description": "A step that always runs after all queued prompts complete. Can be an AI prompt or a script step. If mcpServers includes \"ctrlyoke\" and the finalStep appends prompts, those prompts run before finalStep executes again. Working files store resolved harness/model/session metadata on finalStep._runtime; workflow phase/status remains in the root _runtime.finalStep block."
+        "description": "A step that always runs after all queued prompts complete. Can be an AI prompt, a script step, a workflow step or a step linked to a step preset; a linked final step stays linked, so each pass runs the preset as it is then. If mcpServers includes \"ctrlyoke\" and the finalStep appends prompts, those prompts run before finalStep executes again. Working files store resolved harness/model/session metadata on finalStep._runtime; workflow phase/status remains in the root _runtime.finalStep block."
       },
       "worktree": {
         "valueKind": "oneOf",
@@ -1011,11 +1011,11 @@ export const WORKFLOW_SCHEMA_OUTLINE: Readonly<
       },
       "worktreePresets": {
         "valueKind": "object",
-        "description": "Named worktree presets, each the managed or the named object form (`worktree: { use: \"<name>\" }`). MCP agents may attach one to an appended step by name, queuing it as a lane: a single-step sub-workflow in that worktree. Authored `worktree` values can reference a preset the same way. Agents can choose a preset but can never supply or override its fields, including `setup`. A lane holds a copy taken when it is queued, so later edits do not change lanes already queued. Without this property, agents cannot queue steps in their own worktree. A managed preset gives every use a fresh branch. A named preset targets one persistent worktree that ctrlyoke never commits, merges or removes: lanes from it share that worktree, so they run one at a time (two members of one parallel group may not use it, and a lane fails at start while another run holds that worktree), each starts where the last one left off, with its commits and any uncommitted changes, and the branch is never merged. Use a managed preset for parallel lanes. Not substituted: Preset definitions are author-only contracts; a preset's base and setup are substituted by the lane once copied into its worktree."
+        "description": "Named worktree presets, each the managed or the named object form (`worktree: { use: \"<name>\" }`). MCP agents may attach one to an appended step by name, queuing it as a lane: a single-step sub-workflow in that worktree. Authored `worktree` values can reference a preset the same way. Agents can choose a preset but can never supply or override its fields, including `setup`. A lane holds a copy taken when it is queued, so later edits do not change lanes already queued. Agents can use only presets defined here and not marked `mcp: false`. A managed preset gives every use a fresh branch. A named preset targets one persistent worktree that ctrlyoke never commits, merges or removes: lanes from it share that worktree, so they run one at a time (two members of one parallel group may not use it, and a lane fails at start while another run holds that worktree), each starts where the last one left off, with its commits and any uncommitted changes, and the branch is never merged. Use a managed preset for parallel lanes. Not substituted: Preset definitions are author-only contracts; a preset's base and setup are substituted by the lane once copied into its worktree."
       },
       "stepPresets": {
         "valueKind": "object",
-        "description": "Named step presets copied into the queue when used, never substituted in place."
+        "description": "Named step presets. Choosing one copies it into a step, or links the step to it: a linked step (`{ preset, params? }`) resolves against this map and picks up every edit to the preset until it starts. Agents can use only presets defined here and not marked `mcp: false`."
       },
       "type": {
         "valueKind": "string",
@@ -1041,6 +1041,18 @@ export const WORKFLOW_SCHEMA_OUTLINE: Readonly<
       "color": {
         "valueKind": "string",
         "description": "Optional authored identity colour for this step. Not substituted: This structural field or identity value stays as authored."
+      },
+      "use": {
+        "valueKind": "string",
+        "description": "Name of an `any` preset in this workflow's `conditions` map that supplies this step's script and check. Resolved against the workflow that contains the step (an inline workflow uses its own map); a missing name or a preset that is not `usedAs: any` is a warning when the workflow loads and an internal error, handled by `errorBehavior`, when the step runs. Not allowed with script, env, compareSource, returns, operator, expected, ignoreCase, timeoutSec, shell, onPass or onFail. Not substituted: This structural field or identity value stays as authored."
+      },
+      "params": {
+        "valueKind": "object",
+        "description": "Values for the preset's declared `params`, supplied to the script as environment variables. Only allowed with `use`. Values take {{var}} substitution like env values do."
+      },
+      "mcpLiteralEnvKeys": {
+        "valueKind": "array",
+        "description": "Internal provenance for MCP supplied literal env values."
       },
       "script": {
         "valueKind": "string",
@@ -1129,6 +1141,10 @@ export const WORKFLOW_SCHEMA_OUTLINE: Readonly<
           "object"
         ],
         "description": "A workflow file path (not variable-substituted), or an authored inline workflow definition. Inline workflows may contain their own steps, parallel groups, final step and nested workflows."
+      },
+      "preset": {
+        "valueKind": "string",
+        "description": "Name of a step preset in the `stepPresets` map of the definition this step is written in: the workflow's own map for a queue step, a parallel member or the `finalStep`, a multi-step inline workflow's own map for a step inside it, and the containing workflow's map for a single-step inline workflow. There is no fallback to the preset library or the built-ins. The step takes everything except `name`, `enabled` and `color` from the preset, and picks up a change to the preset until it starts. Not substituted: This structural field or identity value stays as authored."
       }
     },
     "forbiddenKeys": [
@@ -1147,7 +1163,7 @@ export const WORKFLOW_SCHEMA_OUTLINE: Readonly<
     "properties": {
       "parallel": {
         "valueKind": "array",
-        "description": "The prompt, script or workflow steps that run concurrently. Groups cannot be nested. Not substituted: This structural field or identity value stays as authored."
+        "description": "The prompt, script, workflow or linked steps that run concurrently. Groups cannot be nested. Not substituted: This structural field or identity value stays as authored."
       },
       "failFast": {
         "valueKind": "boolean",

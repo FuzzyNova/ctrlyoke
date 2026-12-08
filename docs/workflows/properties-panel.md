@@ -2,7 +2,7 @@
 
 The **Workflow Properties** panel in the ctrlyoke dashboard edits the root-level
 fields of the loaded workflow without opening its file. Each tab along the bottom
-of the panel covers one group of fields: **Harness**, **Context**, **Validation**,
+of the panel covers one group of fields: **Harness**, **Definitions**, **Validation**,
 **MCP**, **Hooks**, and **Permissions**.
 
 Everything here is the workflow-level value. A step can still override a field
@@ -31,6 +31,10 @@ The Harness tab chooses what runs each prompt and where it runs:
   such as `--effort high`.
 - **Execution Mode** — **Interactive** runs in a live terminal; **Headless** runs
   in the background with output in the dashboard.
+- **Session** — **Resume Session**, **Session ID**, and **Prior Context** control
+  whether and how the harness session continues. See
+  [Session management](/workflows/session-management) and
+  [Prior output references](/workflows/context-files#prior-output-references).
 - **Worktree** — run in your working checkout or in a Git worktree.
 
 ### Worktrees
@@ -58,9 +62,13 @@ Field details: [`worktree`](/reference/workflow-schema#worktree).
 
 ### Worktree presets
 
-Under **Worktree**, the collapsed **Worktree presets** section lists the named
-worktrees this workflow declares, managed or named, which a **Worktree** field
-can pick and orchestrator agents can queue lanes into. Add, edit, rename and
+The **Worktree presets** section is on the **Definitions** page, under
+**Presets**. The **Worktree** field remains on Harness; its **Manage presets**
+link opens this section.
+
+The collapsed **Worktree presets** section lists the named worktrees this
+workflow declares, managed or named, which a **Worktree** field can pick and
+orchestrator agents can queue lanes into. Add, edit, rename and
 delete them there. See
 [editing a workflow's presets](/workflows/worktrees#editing-presets).
 
@@ -75,25 +83,40 @@ library** jumps to the **Worktree presets** card in settings. **Reset all to
 defaults** replaces the presets with the ones your settings seed, keeping any
 preset a reference still uses.
 
-## Context
+## Definitions
 
-![Context tab with Resume Session, Prior Context set to Previous 2 with Summary detail, and a workflow variable](/screenshots/context-tab-800x1600.png){.panel-shot}
+![Earlier Context page capture showing session controls and a workflow variable; session controls now appear under Harness](/screenshots/context-tab-800x1600.png){.panel-shot}
 
-- **Resume Session** — continue an earlier harness session instead of starting
-  fresh. Leave the session field blank to auto-resume, or enter a session ID or a
-  prompt number. See [Session management](/workflows/session-management).
-- **Prior Context** — inject earlier step outputs into each prompt. The detail
-  dropdown below the selector sets `priorContextDetail`: **Full** sends each
-  step's complete record, and **Summary** sends a bounded excerpt (the start of
-  the prompt, the files changed, and the end of the reply). Choosing **Previous
-  N** shows a count field, and choosing **Custom** shows a field for specific
-  prompt numbers, such as `1,2,4-10`. Choosing **Completed run output** shows a
-  workflow field and an optional run number field; see
-  [Output from another workflow](/workflows/context-files#output-from-another-workflow).
-  See also
-  [Prior output references](/workflows/context-files#prior-output-references).
-- **Variables** — workflow-level <code v-pre>{{name}}</code> values. Use **Bulk
-  edit** to paste several `name=value` lines at once.
+**Variables** are workflow-level <code v-pre>{{name}}</code> values. Use **Bulk
+edit** to paste several `name=value` lines at once. Session controls, including
+**Prior Context**, are in Harness → **Session**. Prior Context injects earlier
+step outputs into each prompt. Its detail dropdown sets `priorContextDetail`:
+**Full** sends each step's complete record, and **Summary** sends a bounded
+excerpt (the start of the prompt, the files changed, and the end of the reply).
+Choosing **Previous N** shows a count field, and choosing **Custom** shows a
+field for specific prompt numbers, such as `1,2,4-10`. Choosing **Completed run
+output** shows a workflow field and an optional run number field; see
+[Output from another workflow](/workflows/context-files#output-from-another-workflow)
+and [Prior output references](/workflows/context-files#prior-output-references).
+
+### Presets
+
+Rows defined in the workflow show **Unused** when nothing refers to them.
+Unchecking a referenced preset asks for confirmation. If a reference is left
+undefined, choose the preset again in its picker to copy it back from the
+library or built-ins.
+
+Definitions groups the **Condition presets**, **Worktree presets**, and **Step
+presets** catalogs under **Presets**. The condition catalog is documented in
+[End conditions and pre-conditions](/workflows/end-conditions), worktree
+presets in [Worktree presets](/workflows/worktrees#worktree-presets), and step
+presets in [The Add step menu](/guide/dashboard#add-step-menu).
+
+## Context {#context}
+
+Session controls moved to the
+[Harness page's Session group](#harness). Variables are now at the top of
+[Definitions](#definitions).
 
 ## Validation
 
@@ -125,23 +148,39 @@ move a step to instead, dragging them into the order they're tried in. See
 
 ### Step presets
 
-Under **Condition presets**, the collapsed **Step presets (N)** section lists the
-step presets the workflow carries in its own `stepPresets` map, such as ones you
-saved with **Save as Preset…** to **This workflow**. It doesn't list the built-in
-or library presets: those can be used from any workflow without being copied in,
-so there is nothing to include. Create a preset with **Save as Preset…** on a
-step; the section has no form for starting one from scratch.
+On Definitions, the collapsed **Step presets (N)** section is a catalog like
+Condition presets and Worktree presets. **N** is how many presets the workflow
+carries in its own `stepPresets` map. The rows list the built-in presets, your
+library's and the workflow's own, each with a checkbox that is checked when the
+workflow defines the preset. Check a built-in or library row to copy it into the
+workflow, keeping its **Available to agents (MCP)** setting as written (a library
+preset hidden from agents shows **Hidden from agents**); uncheck it to remove
+the copy. Unchecking a preset referenced by a linked step asks for confirmation;
+the row continues to show its reference count after removal. A row for a preset
+only the workflow has has no checkbox: delete it
+instead. Agents can queue only the checked presets that are available to agents;
+the Add step menu offers every preset regardless. Create a preset with **Save as
+Preset…** on a step; the section has no form for starting one from scratch.
+
+**Reset all to defaults** replaces the workflow's step presets with the ones your
+settings seed (`defaults.stepPresets`), in the same change as the other
+properties.
 
 Each row shows the preset's type, description and the first line of its step.
-Expand a row to edit its description, params and **Available to agents (MCP)**
-setting, to rename it or delete it, or press **Edit step** to open the preset's
-step in the step editor (**Save** writes it back). **Save to library** copies the
-preset to your user or workspace library, one entry at a time; it isn't offered
-for a built-in name, which the libraries reserve. A workflow preset can reuse a
-built-in name, in which case it wins over the built-in in this workflow. In an
-inline workflow with several steps the section edits that definition's own
-presets; a single-step inline workflow has none. Like the rest of the panel, the
-section is read-only for an external workflow. See
+Expand a workflow row to edit its description, params and **Available to agents
+(MCP)** setting, to rename it or delete it, or press **Edit step** to open the
+preset's step in the step editor (**Save** writes it back). Built-in and library
+rows you haven't checked are read-only previews. **Save to library** copies a
+workflow-only preset to your user or workspace library, one entry at a time; it
+isn't offered for a built-in name, which the libraries reserve. A workflow preset
+can reuse a built-in name, in which case it wins over the built-in in this
+workflow. A row the workflow defines gets a warning when it is hidden from agents
+and nothing refers to it; **Remove unused** in the section header removes those
+rows in one step. Every change to the section is one write and one undo entry,
+and it also updates the linked steps that haven't started: undo puts both back.
+In an inline workflow the section edits that definition's own presets,
+including a single-step one. Like the rest of the panel, the section is
+read-only for an external workflow. See
 [The Add step menu](/guide/dashboard#add-step-menu).
 
 ## MCP
@@ -154,6 +193,13 @@ The MCP tab picks which MCP servers are attached to the harness. The built-in
 off individually. **Installed Servers** lists the servers registered with
 ctrlyoke; **Manage MCP Servers** opens the MCP manager in Settings to add, edit,
 or remove them. See [MCP servers](/workflows/mcp-servers).
+
+A line above the servers reads **Agents can use N step, N condition and N
+worktree preset(s)**, for example **Agents can use 3 step, 2 condition and 1
+worktree preset.** It counts the workflow's own presets that aren't marked
+`mcp: false`, and **Manage presets** opens the Presets group on Definitions. When
+the ctrlyoke server isn't attached to the workflow, the line adds that no agent
+can reach them.
 
 Tool reference: [MCP tools](/reference/mcp-tools).
 

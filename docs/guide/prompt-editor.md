@@ -192,14 +192,14 @@ same find bar.
 The footer under the editor holds quick pickers for the step's most-used
 properties:
 
-| Picker          | Sets                                                                                                                                                                                                                                      |
-| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Harness**     | The step's harness. Its badge shows the harness's usage percentage (see [Usage and stats](/guide/usage-and-stats)), and its tooltip says whether the CLI is installed. Changing it also clears the step's model and additional arguments. |
-| **Model**       | A model from the harness's list.                                                                                                                                                                                                          |
-| **Agent**       | An agent file to run the step as (see [Agents and skills](/workflows/agents-and-skills)).                                                                                                                                                 |
-| **Skills**      | Skills to attach.                                                                                                                                                                                                                         |
-| **Permissions** | The tool permission mode.                                                                                                                                                                                                                 |
-| **Context**     | Whether to resume a session, and which one: **Inherit**, **Resume** with an optional session ID or step number, **New Session**, or **Final Step Session**. See [Session management](/workflows/session-management).                      |
+| Picker             | Sets                                                                                                                                                                                                                                      |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Harness**        | The step's harness. Its badge shows the harness's usage percentage (see [Usage and stats](/guide/usage-and-stats)), and its tooltip says whether the CLI is installed. Changing it also clears the step's model and additional arguments. |
+| **Model**          | A model from the harness's list.                                                                                                                                                                                                          |
+| **Agent**          | An agent file to run the step as (see [Agents and skills](/workflows/agents-and-skills)).                                                                                                                                                 |
+| **Skills**         | Skills to attach.                                                                                                                                                                                                                         |
+| **Permissions**    | The tool permission mode.                                                                                                                                                                                                                 |
+| **Resume Session** | Whether to resume a session, and which one: **Inherit**, **Resume** with an optional session ID or step number, **New Session**, or **Final Step Session**. See [Session management](/workflows/session-management).                      |
 
 Each picker starts at **Inherit (…)**, naming the value the step gets from the
 workflow or your defaults. An icon is dimmed while the step inherits, and
@@ -220,14 +220,14 @@ view, each with an eye icon to unhide it.
 
 **Properties** at the left of the footer opens the full set of step
 properties, and the footer's pickers give way to its tabs: **Harness**,
-**Context**, **Validation**, **MCP**, **Hooks** and **Permissions**. They match
+**Definitions**, **Validation**, **MCP**, **Hooks** and **Permissions**. They match
 the [workflow properties panel](/workflows/properties-panel), but apply to this
 step only:
 
 | Tab             | Step fields                                                                                                      |
 | --------------- | ---------------------------------------------------------------------------------------------------------------- |
-| **Harness**     | Harness, model, agent, skills, additional arguments and execution mode                                           |
-| **Context**     | Resume session and session ID, and prior context                                                                 |
+| **Harness**     | Harness, model, agent, skills, additional arguments, execution mode and Session controls                         |
+| **Definitions** | A pointer to the workflow's variables and presets; **Open workflow definitions** opens that page                 |
 | **Validation**  | Pre-condition, end condition and error behaviour, plus a **Dry Run Step** button (see [Dry Run](/guide/dry-run)) |
 | **MCP**         | The MCP servers attached to this step                                                                            |
 | **Hooks**       | Hook commands for this step                                                                                      |
@@ -242,6 +242,28 @@ a model the harness no longer lists, is marked with a warning under the field.
 **Additional arguments** completes the flags of the selected harness's CLI as
 you type, read from its `--help` output, and suggests values for flags that
 take one. They are added before ctrlyoke's own permission flags.
+
+## Linked steps {#linked-steps}
+
+A step added from a [step preset](/workflows/end-conditions#step-presets) stays linked to it.
+Selecting one shows a banner, **Linked to preset 'name'**, with these actions:
+
+- **Edit preset** opens the preset in this editor. Saving it updates every
+  linked step that hasn't started.
+- **Params** changes the values the step gives the preset's params. The step
+  stays linked and its text is rebuilt from the preset.
+- **Unlink** turns the step into an ordinary step with the same content, as one
+  undoable edit.
+
+While a step is linked, its prompt, harness, model, conditions and every other
+preset field are read-only. Its name, colour and enabled toggle stay editable,
+and **Update**, **Run** and **Queue** keep the link. A step that has started
+reads **From preset 'name'** and keeps the text it ran. If you rewind it to run
+again, **Relink** makes it follow the preset once more, as long as the workflow
+still defines that preset.
+
+The drawer's **Definitions** tab lists the step preset and the condition
+presets a linked step uses, each with **Edit**.
 
 ## Editing several steps at once
 

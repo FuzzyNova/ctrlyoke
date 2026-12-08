@@ -57,6 +57,7 @@ import { useExecutionPreviewStore } from "@store/executionPreviewStore";
 import { getExecutionPreviewEditorSnapshot } from "@utils/executionPreview";
 import { notifyUser } from "@utils/notifyUser";
 import { useUiStore } from "@store/uiStore";
+import { getEditableLinkedPreset } from "./useLinkedPreset";
 import { useSaveStepPresetStore } from "@store/saveStepPresetStore";
 import { workflowViewAddressKey } from "@utils/viewAddress";
 import { getTargetKey } from "@utils/outputProjection";
@@ -632,6 +633,16 @@ export function useStepContextMenu({
             onAddStep,
             presetMenu,
           }),
+          ...(hasMultiSelection || !getEditableLinkedPreset(step)
+            ? []
+            : [
+                {
+                  label: "Edit Preset…",
+                  icon: "codicon-edit",
+                  disabled: false,
+                  onClick: () => getEditableLinkedPreset(step)?.open(),
+                },
+              ]),
           ...(hasMultiSelection
             ? []
             : [
@@ -639,7 +650,8 @@ export function useStepContextMenu({
                   label: "Save as Preset…",
                   icon: "codicon-save-as",
                   disabled: false,
-                  onClick: () => useSaveStepPresetStore.getState().open(step),
+                  onClick: () =>
+                    useSaveStepPresetStore.getState().open(step, deleteIndex),
                 },
               ]),
           // Both reposition or discard the parent's run, which the host refuses

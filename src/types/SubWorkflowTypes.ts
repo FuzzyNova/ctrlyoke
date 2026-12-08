@@ -4,13 +4,13 @@ import type {
   SubWorkflowRuntimeMetadata,
   SubWorkflowStep,
   WorkingFileRuntime,
+  WorkflowStep,
   ParsedPromptFile,
   QueueState,
   RunRef,
   WorkingFileWorktreeRuntime,
   WorkflowKey,
   WorkflowRunAddress,
-  WorkflowStep,
 } from "./CtrlYokeTypes";
 import { isPromptStep } from "./CtrlYokeTypes";
 import type {
@@ -259,6 +259,14 @@ export interface ChildRunState {
     PromptRuntimeMetadata | SubWorkflowRuntimeMetadata
   >;
   finalStepRuntime?: PromptRuntimeMetadata | SubWorkflowRuntimeMetadata;
+  /**
+   * The content of each step that froze from a step preset reference when its
+   * first attempt started, by step id (step preset references, decision 8).
+   * A joined child's definition is rebuilt from its wrapper on every read, and
+   * that still holds the reference, so without this a started step would show
+   * the preset's current text. Absent when nothing froze (additive).
+   */
+  frozenSteps?: Record<string, WorkflowStep>;
   timelineRevision: number;
   definitionHash: string;
 }

@@ -1091,6 +1091,7 @@ suite("CLI history inspection command handlers", () => {
                 terminalStatus: "completed",
                 // Over an hour, so the text ELAPSED column renders hours.
                 elapsed: 3725,
+                presetLink: { preset: "plan-preset" },
               },
             },
             {
@@ -1233,6 +1234,12 @@ suite("CLI history inspection command handlers", () => {
       );
       assert.strictEqual(value.steps[0].attempts, 2);
       assert.strictEqual(value.steps[0].elapsedSeconds, 3725);
+      // A step that started linked to a step preset names it; others omit it.
+      assert.strictEqual(
+        (value.steps[0] as { preset?: string }).preset,
+        "plan-preset"
+      );
+      assert.ok(!("preset" in value.steps[1]));
       assert.strictEqual(
         value.steps[1].name,
         "Appended step with no definition snapshot"
@@ -1304,7 +1311,12 @@ suite("CLI history inspection command handlers", () => {
       await fs.writeFile(
         workingFile,
         JSON.stringify({
-          steps: [{ prompt: "Queue" }],
+          stepPresets: {
+            "pending-preset": {
+              step: { prompt: "Run pending checks" },
+            },
+          },
+          steps: [{ prompt: "Queue" }, { preset: "pending-preset" }],
           finalStep: { name: "review", prompt: "Review" },
           _runtime: {
             executionState: EXECUTION_STATES.PAUSED,
@@ -1325,10 +1337,44 @@ suite("CLI history inspection command handlers", () => {
         )
       );
       const pendingValue = JSON.parse(pendingIo.output[0]) as {
+        steps: Array<{ state: string; prompt: string; preset?: string }>;
         finalStep: { state: string; nextPass: number | null };
       };
+      assert.strictEqual(pendingValue.steps[1].state, "pending");
+      assert.strictEqual(pendingValue.steps[1].prompt, "Run pending checks");
+      assert.strictEqual(pendingValue.steps[1].preset, "pending-preset");
+      assert.ok(!("preset" in pendingValue.steps[0]));
       assert.strictEqual(pendingValue.finalStep.state, "pending");
-      assert.strictEqual(pendingValue.finalStep.nextPass, 1);
+      assert.strictEqual(pendingValue.finalStep.nextPass, null);
+
+      await fs.writeFile(
+        workingFile,
+        JSON.stringify({
+          steps: [{ prompt: "Queue" }],
+          finalStep: { name: "review", prompt: "Review" },
+          _runtime: {
+            executionState: EXECUTION_STATES.PAUSED,
+            currentIndex: 1,
+          },
+        })
+      );
+      const pendingFinalIo = new TestIo();
+      await stepsHistoryCommand(
+        { workflow: key, json: true },
+        pendingFinalIo,
+        dependencies(
+          new TestLineageRepository([key], new Map(), new Map()),
+          manager,
+          new TestRunOutputResolver([], []),
+          undefined,
+          workspaceRoot
+        )
+      );
+      const pendingFinalValue = JSON.parse(pendingFinalIo.output[0]) as {
+        finalStep: { state: string; nextPass: number | null };
+      };
+      assert.strictEqual(pendingFinalValue.finalStep.state, "pending");
+      assert.strictEqual(pendingFinalValue.finalStep.nextPass, 1);
       const pendingTextIo = new TestIo();
       await stepsHistoryCommand(
         { workflow: key },

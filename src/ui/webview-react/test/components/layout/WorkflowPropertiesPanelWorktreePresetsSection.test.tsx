@@ -86,7 +86,7 @@ describe("WorkflowPropertiesPanel worktree presets section", () => {
     useUiStore.getState().resetUi();
     useUiStore.setState({
       settingsCollapsed: false,
-      workflowPropertiesActivePage: DRAWER_PAGES.HARNESS,
+      workflowPropertiesActivePage: DRAWER_PAGES.DEFINITIONS,
     });
     useSecretRegistryStore.getState().resetSecretRegistry();
     postMessage.mockClear();
@@ -129,7 +129,7 @@ describe("WorkflowPropertiesPanel worktree presets section", () => {
     ).toHaveProperty("spike");
   });
 
-  it("shows each projection's own map for a queue and hides the section for a single-step inline root", () => {
+  it("shows each projection's own map for a queue and for a single-step inline root", () => {
     openProjection();
     useSettingsStore
       .getState()
@@ -143,9 +143,7 @@ describe("WorkflowPropertiesPanel worktree presets section", () => {
 
     openProjection(true);
     render(<WorkflowPropertiesPanel />);
-    expect(
-      screen.queryByRole("button", { name: /^Worktree presets \(/ })
-    ).toBeNull();
+    expect(sectionToggle()).toHaveTextContent("Worktree presets (2)");
   });
 
   it("counts a root reference against its own map only at the top level", () => {
@@ -169,7 +167,7 @@ describe("WorkflowPropertiesPanel worktree presets section", () => {
     render(<WorkflowPropertiesPanel />);
     fireEvent.click(sectionToggle());
     expect(screen.getByTestId("worktree-presets-row-lane")).toHaveTextContent(
-      "unused"
+      "Unused"
     );
   });
 
@@ -197,6 +195,8 @@ describe("WorkflowPropertiesPanel worktree presets section", () => {
       worktree: { use: "docs" },
       worktreePresets: PRESETS,
     });
+    // The reference summary is on Harness; Edit preset reveals Definitions.
+    useUiStore.setState({ workflowPropertiesActivePage: DRAWER_PAGES.HARNESS });
     render(<WorkflowPropertiesPanel />);
 
     fireEvent.click(screen.getByRole("button", { name: /Edit preset/ }));
@@ -214,6 +214,7 @@ describe("WorkflowPropertiesPanel worktree presets section", () => {
       .getState()
       .setWorkflowProperties({ worktree: { use: "docs" } });
     useSettingsStore.getState().setInheritedWorkflowProperties({}, PRESETS);
+    useUiStore.setState({ workflowPropertiesActivePage: DRAWER_PAGES.HARNESS });
     render(<WorkflowPropertiesPanel />);
 
     // The summary shows (the reference resolves in the containing catalog),
@@ -232,12 +233,15 @@ describe("WorkflowPropertiesPanel worktree presets section", () => {
     it("opens the library card in Settings from the section header", () => {
       useUiStore.setState({ globalSettingsOpen: false });
       render(<WorkflowPropertiesPanel />);
-      fireEvent.click(screen.getByRole("button", { name: /Open library/ }));
+      // Condition presets come first under Presets, then Worktree presets.
+      fireEvent.click(
+        screen.getAllByRole("button", { name: /Open library/ })[1]
+      );
       const state = useUiStore.getState();
       expect(state.globalSettingsOpen).toBe(true);
       expect(state.globalSettingsActiveTab).toBe(GLOBAL_SETTINGS_TABS.WORKFLOW);
       expect(state.globalSettingsRevealRequest).toMatchObject({
-        id: "landmark:harness.worktreePresets",
+        id: "landmark:definitions.worktreePresets",
       });
     });
 
@@ -356,10 +360,48 @@ describe("WorkflowPropertiesPanel worktree presets section", () => {
       fireEvent.click(
         screen.getByLabelText("Include isolated in this workflow")
       );
+      expect(screen.getByRole("dialog")).toHaveTextContent(
+        "1 reference uses 'isolated'"
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(
+        screen.getByLabelText("Include isolated in this workflow")
+      ).toBeChecked();
+      fireEvent.click(
+        screen.getByLabelText("Include isolated in this workflow")
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Remove" }));
       expect(worktreePresets()).toEqual({});
+      // The reference lives on Harness; the catalog is on Definitions.
+      fireEvent.click(screen.getByRole("tab", { name: "Harness" }));
       expect(
         screen.getByText(/Preset 'isolated' isn't defined in this workflow/i)
       ).toBeInTheDocument();
+    });
+
+    it("marks only unused workflow rows and removes an unreferenced row without asking", () => {
+      useSettingsStore.getState().setWorkflowProperties({
+        worktree: { use: "isolated" },
+        worktreePresets: {
+          isolated: { mode: "managed" },
+          "merge-back": { mode: "managed" },
+        },
+      });
+      render(<WorkflowPropertiesPanel />);
+      open();
+      expect(
+        screen.getByTestId("worktree-presets-row-isolated")
+      ).not.toHaveTextContent("Unused");
+      expect(
+        screen.getByTestId("worktree-presets-row-merge-back")
+      ).toHaveTextContent("Unused");
+      fireEvent.click(
+        screen.getByLabelText("Include merge-back in this workflow")
+      );
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(
+        screen.getByTestId("worktree-presets-row-merge-back")
+      ).not.toHaveTextContent("Unused");
     });
 
     it("shows a differing copy with an undoable Reset", () => {

@@ -26,16 +26,15 @@ suite("applyStepPresetMutation", () => {
     assert.deepStrictEqual(replaced.next, { lint, fix: lint });
   });
 
-  test("renames atomically and refuses conflicts or a missing source", () => {
+  test("renames atomically in the same slot and refuses conflicts or a missing source", () => {
     const current = { fix, lint };
-    assert.deepStrictEqual(
-      applyStepPresetMutation(current, {
-        name: "repair",
-        preset: fix,
-        renameFrom: "fix",
-      }).next,
-      { lint, repair: fix }
-    );
+    const renamed = applyStepPresetMutation(current, {
+      name: "repair",
+      preset: fix,
+      renameFrom: "fix",
+    });
+    assert.deepStrictEqual(renamed.next, { repair: fix, lint });
+    assert.deepStrictEqual(Object.keys(renamed.next!), ["repair", "lint"]);
     assert.throws(
       () =>
         applyStepPresetMutation(current, {
@@ -133,5 +132,48 @@ suite("applyStepPresetMutation", () => {
       applyStepPresetMutation({}, { name: "toString", preset: null }).changed,
       false
     );
+  });
+
+  suite("whole-map replacement", () => {
+    test("replaces the map in one write and labels it", () => {
+      const current = { fix, lint };
+      const result = applyStepPresetMutation(current, {
+        presets: { lint, extra: fix },
+      });
+      assert.deepStrictEqual(result.next, { lint, extra: fix });
+      assert.strictEqual(result.changed, true);
+      assert.strictEqual(result.label, STEP_PRESET_MUTATION_LABELS.REPLACE);
+      assert.deepStrictEqual(current, { fix, lint });
+    });
+
+    test("an empty map removes the key and an identical map changes nothing", () => {
+      const emptied = applyStepPresetMutation({ fix }, { presets: {} });
+      assert.strictEqual(emptied.next, undefined);
+      assert.strictEqual(emptied.changed, true);
+      assert.strictEqual(
+        applyStepPresetMutation({ fix }, { presets: { fix: { ...fix } } })
+          .changed,
+        false
+      );
+      assert.strictEqual(
+        applyStepPresetMutation(undefined, { presets: {} }).changed,
+        false
+      );
+    });
+
+    test("refuses an invalid name or preset without writing", () => {
+      assert.throws(
+        () => applyStepPresetMutation({ fix }, { presets: { "1bad": fix } }),
+        /Invalid step preset name/
+      );
+      assert.throws(
+        () =>
+          applyStepPresetMutation(
+            { fix },
+            { presets: { ok: { step: 3 } as any } }
+          ),
+        /not a valid step preset/
+      );
+    });
   });
 });

@@ -1,10 +1,16 @@
 import { classifySubWorkflowWorktree } from "../../utils/WorktreeConfigShape";
 import { isQueuedChildWork } from "../../utils/StepStatusDerivation";
-import { mergeConditionsPatch } from "../../utils/ConditionsPatch";
+import { mergePresetsPatch } from "../../utils/PresetsPatch";
+import type { PresetsPatch } from "../../types/PresetsPatch";
+import {
+  adoptLinkedSteps,
+  linkScopeAfterPatch,
+  freezeLinkedStep,
+} from "../../types/StepPresetLinks";
 import * as fs from "fs/promises";
+import { normalizeParsedWorkingFile } from "./RunFileReader";
 import { isDeepStrictEqual } from "util";
 import type {
-  ConditionPreset,
   ParallelGroupDefinition,
   RunRef,
   RunnerHostIdentity,
@@ -495,8 +501,8 @@ export class RunContinuationService {
     lineageRepository: WorkflowLineageRepository = new WorkflowLineageRepository(),
     allowInterruptedRun: boolean = false,
     position: QueuePosition | number = QUEUE_POSITION.END,
-    /** Condition presets the tail's steps need, added in the same write. */
-    conditionsPatch?: Record<string, ConditionPreset>
+    /** Presets the tail's steps need, added in the same write. */
+    presetsPatch?: PresetsPatch
   ): Promise<{
     workingFile: WorkingFile;
     definitionRevision: number;
@@ -539,7 +545,7 @@ export class RunContinuationService {
             globalMaxSteps,
             allowInterruptedRun,
             ids,
-            conditionsPatch
+            presetsPatch
           ),
         { action: RUN_CONTINUATION_ACTIONS.APPEND, lineageRepository }
       );
@@ -571,7 +577,7 @@ export class RunContinuationService {
           globalMaxSteps,
           allowInterruptedRun,
           undefined,
-          conditionsPatch
+          presetsPatch
         );
         const workingFile: WorkingFile = {
           ...transformed,
@@ -613,8 +619,8 @@ export class RunContinuationService {
      * merge-lane check see a file child, which it otherwise never parses.
      */
     incomingWorktreePlans?: readonly (SubWorkflowWorktreePlan | undefined)[],
-    /** Condition presets the steps need, added in the same write. */
-    conditionsPatch?: Record<string, ConditionPreset>
+    /** Presets the steps need, added in the same write. */
+    presetsPatch?: PresetsPatch
   ): Promise<RunParallelJoinMutationResult> {
     if (position !== QUEUE_POSITION.PARALLEL_WITH_CURRENT) {
       throw new Error(
@@ -646,7 +652,7 @@ export class RunContinuationService {
               workspaceRoot,
               executionRoot,
               incomingWorktreePlans,
-              conditionsPatch,
+              presetsPatch,
             },
             ids
           ),
@@ -683,7 +689,7 @@ export class RunContinuationService {
             workspaceRoot,
             executionRoot,
             incomingWorktreePlans,
-            conditionsPatch,
+            presetsPatch,
           }
         );
         const workingFile: WorkingFile = {
@@ -1003,12 +1009,13 @@ export class RunContinuationService {
     // child's `run.json` is not a run file.
     if (isChildRunAddress(address)) throw new ChildRunDirectActionError();
     try {
-      return JSON.parse(
-        await fs.readFile(
-          WorkflowPaths.runStatePath(workspaceRoot, address),
-          "utf8"
-        )
-      ) as WorkingFile;
+      const filePath = WorkflowPaths.runStatePath(workspaceRoot, address);
+      // The run file read boundary: linked steps come back expanded, so an
+      // edit to one detaches it on the next write (it is never lost).
+      return normalizeParsedWorkingFile(
+        JSON.parse(await fs.readFile(filePath, "utf8")) as WorkingFile,
+        filePath
+      );
     } catch (error) {
       throw new Error(
         `Failed to read run ${address.workflowKey}/${address.runRef}: ${getErrorMessage(error)}`
@@ -1499,13 +1506,10 @@ export function transformAppend(
   globalMaxSteps: number,
   allowInterruptedRun: boolean,
   ids?: InlineIdAllocator,
-  conditionsPatch?: Record<string, ConditionPreset>
+  presetsPatch?: PresetsPatch
 ): { workingFile: WorkingFile; result: RunAppendTransformResult } {
   // Resolved first: a conflicting name refuses the append before any write.
-  const mergedConditions = mergeConditionsPatch(
-    source.conditions,
-    conditionsPatch
-  );
+  const mergedPresets = mergePresetsPatch(source, presetsPatch);
   const sourceState = source._runtime?.executionState;
   if (
     !allowInterruptedRun &&
@@ -1542,7 +1546,15 @@ export function transformAppend(
     parallelGroups: source.parallelGroups,
   });
   const identifiedTail = ensureStepIds(
-    [...sourceTopology.steps, ...stripStepRuntime(incomingTopology.steps)],
+    [
+      ...sourceTopology.steps,
+      ...stripStepRuntime(
+        adoptLinkedSteps(
+          incomingTopology.steps,
+          linkScopeAfterPatch(source, mergedPresets)
+        )
+      ),
+    ],
     undefined,
     ids
   ).slice(sourceTopology.steps.length);
@@ -1624,7 +1636,7 @@ export function transformAppend(
   );
   const workingFile: WorkingFile = {
     ...source,
-    ...(mergedConditions ? { conditions: mergedConditions } : {}),
+    ...(mergedPresets ?? {}),
     steps: nextTopology.steps,
     parallelGroups: nextTopology.parallelGroups,
     _runtime: {
@@ -1675,15 +1687,12 @@ export function transformJoinActiveGroup(
     workspaceRoot: string;
     executionRoot?: string;
     incomingWorktreePlans?: readonly (SubWorkflowWorktreePlan | undefined)[];
-    /** Condition presets the steps need, added in the same write. */
-    conditionsPatch?: Record<string, ConditionPreset>;
+    /** Presets the steps need, added in the same write. */
+    presetsPatch?: PresetsPatch;
   },
   ids?: InlineIdAllocator
 ): { workingFile: WorkingFile; result: RunParallelJoinTransformResult } {
-  const mergedConditions = mergeConditionsPatch(
-    source.conditions,
-    options.conditionsPatch
-  );
+  const mergedPresets = mergePresetsPatch(source, options.presetsPatch);
   const sourceState = source._runtime?.executionState;
   if (sourceState !== EXECUTION_STATES.RUNNING) {
     throw new Error(
@@ -1761,7 +1770,9 @@ export function transformJoinActiveGroup(
   const identifiedSteps = ensureStepIds(
     [
       ...sourceTopology.steps,
-      ...stripStepRuntime(steps).map(stripViewOnlyWorkflowStepFields),
+      ...stripStepRuntime(
+        adoptLinkedSteps(steps, linkScopeAfterPatch(source, mergedPresets))
+      ).map(stripViewOnlyWorkflowStepFields),
     ],
     undefined,
     ids
@@ -1891,7 +1902,7 @@ export function transformJoinActiveGroup(
   };
   const workingFile: WorkingFile = {
     ...source,
-    ...(mergedConditions ? { conditions: mergedConditions } : {}),
+    ...(mergedPresets ?? {}),
     steps: nextTopology.steps,
     parallelGroups: nextTopology.parallelGroups,
     _runtime: {
@@ -2323,10 +2334,13 @@ function claimStepIn(
       definitionRevision,
     };
   }
+  // A linked step freezes as its first attempt starts: from here the run
+  // file keeps its expansion in full (decision 8).
+  const frozen = freezeLinkedStep(step);
   const claimedStep: WorkflowStep = {
-    ...step,
+    ...frozen,
     _runtime: {
-      ...step._runtime,
+      ...frozen._runtime,
       startedAt,
       rewoundFailure: undefined,
     },

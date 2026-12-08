@@ -83,7 +83,7 @@ describe("worktree preset settings", () => {
         { mode: "managed" }
       );
       fireEvent.click(
-        screen.getByLabelText("Use docs as a default for new workflows")
+        screen.getByLabelText("Add docs to new workflows")
       );
       expect(update).toHaveBeenCalledWith(
         SETTING_PATHS.DEFAULTS_WORKTREE_PRESETS,
@@ -113,4 +113,44 @@ describe("worktree preset settings", () => {
       );
     });
   }
+  it("toggles mcp on an active-scope library row and keeps built-ins and other-scope rows read-only", () => {
+    const update = setup();
+    fireEvent.click(screen.getByRole("button", { name: "docs preset" }));
+    fireEvent.click(
+      screen.getByLabelText("Available to agents (MCP) for docs")
+    );
+    expect(update).toHaveBeenCalledWith(
+      `${SETTING_PATHS.WORKTREE_PRESETS}.docs`,
+      { ...named, mcp: false }
+    );
+    for (const name of ["isolated", "other"]) {
+      fireEvent.click(screen.getByRole("button", { name: `${name} preset` }));
+      expect(
+        screen.getByLabelText(`Available to agents (MCP) for ${name}`)
+      ).toBeDisabled();
+    }
+  });
+
+  it("marks a hidden library row without warning about use", () => {
+    const update = vi.fn();
+    render(
+      <WorktreePresetsCard
+        settings={{
+          settings: CTRLYOKE_SETTINGS_DEFAULTS,
+          sources: {},
+          isMultiRoot: false,
+          worktreePresetsByScope: {
+            user: { docs: { ...named, mcp: false } },
+            workspace: {},
+          },
+        }}
+        activeScope={SETTING_SCOPES.USER}
+        onUpdate={update}
+        onReset={() => undefined}
+      />
+    );
+    expect(screen.getByText("Hidden from agents")).toBeTruthy();
+    // The library has no steps to count, so it never shows the warning.
+    expect(screen.queryByText(/Nothing uses this preset/)).toBeNull();
+  });
 });

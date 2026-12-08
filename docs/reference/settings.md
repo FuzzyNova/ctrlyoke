@@ -419,6 +419,14 @@ Names of built-in or library presets copied into new runs and drafts when the so
 
 Names of built-in or library worktree presets copied into new workflows when the source omits worktreePresets. A named preset in defaults lands in every new workflow. Unknown names are skipped with a warning; an explicit map, even empty, takes precedence. A non-empty workspace value requires approval.
 
+### `defaults.stepPresets` {#defaults-steppresets}
+
+- **Type:** `string[]`
+- **Default:** `[]`
+- **Workflow field:** [`stepPresets`](/reference/workflow-schema#workflow-file-steppresets) — a workflow or step value overrides this default
+
+Names of built-in or library step presets copied into new workflows when the source omits stepPresets. Unknown names are skipped with a warning; an explicit map, even empty, takes precedence. A non-empty workspace value requires approval.
+
 ### `defaults.endCondition` {#defaults-endcondition}
 
 - **Type:** `{ mcpLiteralEnvKeys?, script, env?, … }` or `null` or [conditionPresetDefault](#type-conditionpresetdefault)
@@ -1808,9 +1816,16 @@ Settings format version. Absent means format 1. ctrlyoke stamps this field when 
 
 ### `conditionPresets` {#conditionpresets}
 
-- **Type:** map of `{ usedAs, script, env?, … }`
+- **Type:** map of `{ mcp?, usedAs, script, … }`
 
 Library of named condition presets. Built-in names are reserved. Each workspace preset requires approval before use. Checked defaults are copied into a run or draft; existing workflows are not changed.
+
+### `conditionPresets.*.mcp` {#conditionpresets-items-mcp}
+
+- **Type:** `boolean`
+- **Default:** `true`
+
+Whether agents may use this preset.
 
 ### `conditionPresets.*.usedAs` {#conditionpresets-items-usedas}
 
@@ -1974,6 +1989,13 @@ Optional Git ref resolved to a commit when the worktree is created.
 
 Optional setup command run after a new managed worktree is created. Setup is outside the step-scoped errorBehavior policy: it runs before any step is in flight, so a non-succeeded setup blocks the worktree and the next Run re-runs it; a succeeded outcome is skipped.
 
+#### `worktreePresets.*.mcp` {#worktreepresets-items-managed-mcp}
+
+- **Type:** `boolean`
+- **Default:** `true`
+
+Whether agents may use this preset.
+
 **When `mode` is `"named"`:**
 
 #### `worktreePresets.*.branch` {#worktreepresets-items-named-branch}
@@ -2004,6 +2026,13 @@ Optional Git ref resolved to a commit when the worktree is created.
 
 Optional setup command run in the named worktree at the start of every run, such as `npm ci` to pick up dependency changes since the last run. Resuming or continuing a run whose setup already succeeded does not run it again. Omit it for no setup. Setup is outside the step-scoped errorBehavior policy: it runs before any step is in flight, so a failed setup blocks the worktree and the next Run re-runs it.
 
+#### `worktreePresets.*.mcp` {#worktreepresets-items-named-mcp}
+
+- **Type:** `boolean`
+- **Default:** `true`
+
+Whether agents may use this preset.
+
 ### `modelPricing` {#modelpricing}
 
 - **Type:** map of map of `{ inputPerMTok, outputPerMTok, cachedInputPerMTok?, … }`
@@ -2023,7 +2052,7 @@ Fields:
 
 - **Type:** map of `{ description?, params?, mcp?, … }`
 
-Library of step presets copied into the workflow when used, never substituted in place. Built-in names are reserved. Workspace presets require approval before use.
+Library of step presets. Using one copies it into the workflow; a workflow step can then stay linked to the workflow's copy. Built-in names are reserved. Workspace presets require approval before use.
 
 ### `stepPresets.*.description` {#steppresets-items-description}
 
@@ -2035,7 +2064,7 @@ Help text shown when choosing the preset.
 
 - **Type:** map of `{ type?, description?, default?, … }`
 
-Declared placeholders filled when the step is copied; a parameter without a default is required. A name is a letter followed by letters, digits or underscores, so it is also a valid environment variable name for a script preset.
+Declared placeholders filled when the step is copied or a linked step is expanded; a parameter without a default is required. A name is a letter followed by letters, digits or underscores, so it is also a valid environment variable name for a script preset.
 
 ### `stepPresets.*.params.*.type` {#steppresets-items-params-items-type}
 
@@ -2077,9 +2106,16 @@ Whether agents may use this preset.
 
 ### `stepPresets.*.conditions` {#steppresets-items-conditions}
 
-- **Type:** map of `{ usedAs, script, env?, … }`
+- **Type:** map of `{ mcp?, usedAs, script, … }`
 
 Condition presets carried into the workflow when the step is copied.
+
+### `stepPresets.*.conditions.*.mcp` {#steppresets-items-conditions-items-mcp}
+
+- **Type:** `boolean`
+- **Default:** `true`
+
+Whether agents may use this preset.
 
 ### `stepPresets.*.conditions.*.usedAs` {#steppresets-items-conditions-items-usedas}
 
@@ -2215,7 +2251,7 @@ Environment-variable names whose values MCP agents may supply when attaching thi
 - **Type:** `object` or `{ use?, params?, mcpLiteralEnvKeys?, … }` or `{ type: "workflow", workflow, onFail?, … }`
 - **Required:** yes
 
-Queue step copied into the workflow when this preset is used.
+The queue step the preset stands for. It cannot itself be a linked step: no preset refers to another.
 
 ## Shared types {#shared-types}
 

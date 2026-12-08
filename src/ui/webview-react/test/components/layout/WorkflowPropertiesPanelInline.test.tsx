@@ -297,7 +297,7 @@ describe("WorkflowPropertiesPanel inside an inline workflow", () => {
       conditions: { own: { usedAs: "endCondition", script: "own" } },
     });
     render(<WorkflowPropertiesPanel />);
-    fireEvent.click(screen.getByRole("tab", { name: "Validation" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Definitions" }));
     fireEvent.click(
       screen.getByRole("button", { name: /Condition presets \(1\)/i })
     );
@@ -325,7 +325,7 @@ describe("WorkflowPropertiesPanel inside an inline workflow", () => {
       conditions: { committed: { usedAs: "endCondition", script: "edited" } },
     });
     render(<WorkflowPropertiesPanel />);
-    fireEvent.click(screen.getByRole("tab", { name: "Validation" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Definitions" }));
     fireEvent.click(screen.getByRole("button", { name: /Condition presets/ }));
     fireEvent.click(
       within(

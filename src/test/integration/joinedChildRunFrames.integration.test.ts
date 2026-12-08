@@ -14,6 +14,7 @@ import {
   EXECUTION_STATES,
   INLINE_FRAME_MODES,
   INLINE_PROJECTION_COMMIT_FAILURE_REASONS,
+  INLINE_RUN_VIEW_CONTAINING_PRESETS_MESSAGE,
   INLINE_RUN_VIEW_PROPERTIES_READ_ONLY_MESSAGE,
   EXECUTION_MODES,
   MESSAGE_TYPES,
@@ -422,6 +423,22 @@ suite("Joined child run-mode frames (dashboard host)", () => {
       (error: Error) =>
         error.message === INLINE_RUN_VIEW_PROPERTIES_READ_ONLY_MESSAGE
     );
+    // Presets for the workflow containing the root have nowhere to land in a
+    // run-mode frame: refused explicitly, never silently dropped.
+    await assert.rejects(
+      orchestrator.updateWorkingFileProperties(
+        mutation,
+        { worktree: { use: "lane" } },
+        {
+          presetsPatch: {
+            worktreePresets: { lane: { mode: "managed", merge: true } },
+          },
+        },
+        CLIENT
+      ),
+      (error: Error) =>
+        error.message === INLINE_RUN_VIEW_CONTAINING_PRESETS_MESSAGE
+    );
     assert.deepStrictEqual(await childFiles(workspace, child), before);
 
     // The refusals left the session as it was: a valid edit still lands.
@@ -432,6 +449,69 @@ suite("Joined child run-mode frames (dashboard host)", () => {
       CLIENT
     );
     assert.strictEqual((await wrapperItems(workspace, child)).length, 2);
+  });
+
+  test("a presets patch on a joined child's save adds to the child's own catalogs and refuses a changed entry", async () => {
+    const { workspace, createInstance } = setUpWorkspace(
+      "ctrlyoke-joined-frame-presets-"
+    );
+    const child = await runInlineChild(workspace, createInstance, [
+      script(touchScript("first.txt")),
+    ]);
+    const { orchestrator, frame } = await openChildFrame(
+      workspace,
+      child,
+      "joined-frame-presets"
+    );
+    const gate = { usedAs: "any", script: "npm test" } as const;
+    const revision = await rootRevision(workspace, child);
+
+    await orchestrator.executeEphemeralPrompt(
+      touchScript("follow-up.txt"),
+      { type: STEP_TYPES.SCRIPT },
+      ACTION_TYPES.QUEUE,
+      undefined,
+      CLIENT,
+      inlineMutation(frame, revision),
+      {
+        conditions: { tests: gate },
+        worktreePresets: { isolated: { mode: "managed" } },
+      }
+    );
+
+    assert.strictEqual(await rootRevision(workspace, child), revision + 1);
+    const joined = await joinedOf(workspace, child);
+    assert.deepStrictEqual(joined.conditions, { tests: gate });
+    assert.deepStrictEqual(joined.worktreePresets, {
+      isolated: { mode: "managed" },
+    });
+    assert.strictEqual((await wrapperItems(workspace, child)).length, 2);
+
+    // The child's settings stay read-only, and so does an existing entry.
+    const before = await childFiles(workspace, child);
+    await assert.rejects(
+      orchestrator.executeEphemeralPrompt(
+        touchScript("third.txt"),
+        { type: STEP_TYPES.SCRIPT },
+        ACTION_TYPES.QUEUE,
+        undefined,
+        CLIENT,
+        inlineMutation(frame, revision + 1),
+        { conditions: { tests: { usedAs: "any", script: "other" } } }
+      ),
+      /different condition preset named 'tests'/
+    );
+    await assert.rejects(
+      orchestrator.updateWorkingFileProperties(
+        inlineMutation(frame, revision + 1),
+        { conditions: { tests: { usedAs: "any", script: "other" } } },
+        {},
+        CLIENT
+      ),
+      (error: Error) =>
+        error.message === INLINE_RUN_VIEW_PROPERTIES_READ_ONLY_MESSAGE
+    );
+    assert.deepStrictEqual(await childFiles(workspace, child), before);
   });
 
   test("a running parallel group's members cannot be removed or edited, while a pending step stays editable", async () => {

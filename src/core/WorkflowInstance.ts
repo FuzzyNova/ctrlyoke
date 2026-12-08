@@ -1,4 +1,8 @@
 import {
+  adoptLinkedSteps,
+  linkScopeAfterPatch,
+} from "../types/StepPresetLinks";
+import {
   findRecordedWorktree,
   validateRecordedWorktree,
 } from "./orchestration/RecordedWorktreeValidator";
@@ -25,6 +29,7 @@ import { isActiveQueueWorkRunning } from "./ParallelGroupRuntime";
 import {
   WorkingFileManager,
   type RunDefinitionRejection,
+  type WorkingFilePropertiesResult,
 } from "./WorkingFileManager";
 import { describeRunDefinitionChanges } from "../utils/RunDefinitionAnchor";
 import { formatStepTargetLabel } from "../utils/FinalStepLabels";
@@ -187,7 +192,11 @@ import type {
   HeadlessApprovalRequestMessage,
   HeadlessControlTargetMessage,
 } from "../types/WebviewMessageTypes";
-import type { ConditionPreset } from "../types/CtrlYokeTypes";
+import {
+  PRESETS_PATCH_ACTIONS,
+  type PresetsPatch,
+} from "../types/PresetsPatch";
+import { hasPresetsPatch, mergePresetsPatch } from "../utils/PresetsPatch";
 import { Log } from "../utils/Log";
 import {
   reportWorkflowStarted,
@@ -4825,8 +4834,10 @@ export class WorkflowInstance
         })
       : tail;
     this.reopenRuntimeForContinuationIfNeeded(false);
+    // Steps from another file were linked against that file's presets; they
+    // keep a link only where this workflow's preset gives the same content.
     const shiftWarning = await this.promptQueue.appendSteps(
-      rebasedSteps,
+      adoptLinkedSteps(rebasedSteps, this.promptQueue.getWorkflowFile()),
       source,
       position,
       tailGroups
@@ -4912,8 +4923,10 @@ export class WorkflowInstance
       onlyIfUndefined?: boolean;
       ensureHarnessAndModel?: boolean;
       allowDeletes?: boolean;
+      /** Step presets this write renames (old name to new name). */
+      stepPresetRenames?: Readonly<Record<string, string>>;
     } = {}
-  ): Promise<{ workingFile: WorkingFile; appliedKeys: string[] } | null> {
+  ): Promise<WorkingFilePropertiesResult | null> {
     return this.promptQueue.updateWorkingFileProperties(properties, options);
   }
 
@@ -5084,7 +5097,7 @@ export class WorkflowInstance
     afterIndex: number,
     step: unknown,
     source: InsertStepSource = INSERT_STEP_SOURCES.PASTE,
-    conditionsPatch?: Record<string, ConditionPreset>
+    presetsPatch?: PresetsPatch
   ): Promise<string | undefined> {
     const sanitizedStep = sanitizeClipboardWorkflowStep(step);
 
@@ -5097,7 +5110,7 @@ export class WorkflowInstance
       afterIndex,
       sanitizedStep,
       INSERT_STEP_SOURCE_LABELS[source],
-      conditionsPatch
+      presetsPatch
     );
     this.syncCurrentPromptFileFromQueue();
 
@@ -5128,7 +5141,8 @@ export class WorkflowInstance
     text: string,
     properties: unknown,
     promptName?: string,
-    clearProperties?: string[]
+    clearProperties?: string[],
+    presetsPatch?: PresetsPatch
   ): Promise<void> {
     await this.promptQueue.replaceStep(
       index,
@@ -5138,7 +5152,8 @@ export class WorkflowInstance
         properties,
         promptName,
         clearProperties
-      )
+      ),
+      presetsPatch
     );
     if (this.dashboardSink) {
       const currentState = this.promptQueue.getState();
@@ -5162,7 +5177,8 @@ export class WorkflowInstance
    */
   async replaceStepByKey(
     stepKey: string,
-    build: (existing: WorkflowStep | undefined) => WorkflowStep
+    build: (existing: WorkflowStep | undefined) => WorkflowStep,
+    presetsPatch?: PresetsPatch
   ): Promise<void> {
     if (stepKey === STEP_KEY_FORMAT.FINAL_STEP) {
       // The final step is resolved and built inside the queue's operation
@@ -5175,12 +5191,18 @@ export class WorkflowInstance
         {
           resolveProperties: (workingFile) => ({
             finalStep: build(workingFile.finalStep),
+            ...(mergePresetsPatch(
+              workingFile,
+              presetsPatch,
+              PRESETS_PATCH_ACTIONS.UPDATE_PROPERTIES
+            ) ?? {}),
           }),
         }
       );
       if (!written) {
         throw new Error("This workflow has no working file to edit");
       }
+      this.syncCurrentPromptFileFromQueue?.();
       const replacement = written.workingFile.finalStep as WorkflowStep;
       if (this.currentPromptFile) {
         this.currentPromptFile.promptFile.finalStep = replacement;
@@ -5192,9 +5214,12 @@ export class WorkflowInstance
       );
       return;
     }
-    await this.promptQueue.replaceStepById(stepKey, (existing) =>
-      build(existing)
+    await this.promptQueue.replaceStepById(
+      stepKey,
+      (existing) => build(existing),
+      presetsPatch
     );
+    this.syncCurrentPromptFileFromQueue?.();
     const currentState = this.promptQueue.getState();
     this.dashboardSink?.updateStepsExtended(
       currentState.steps,
@@ -5222,9 +5247,15 @@ export class WorkflowInstance
   async updateStepsInQueue(
     indices: number[],
     properties: Record<string, unknown>,
-    clearProperties?: string[]
+    clearProperties?: string[],
+    presetsPatch?: PresetsPatch
   ): Promise<void> {
-    await this.promptQueue.updateSteps(indices, properties, clearProperties);
+    await this.promptQueue.updateSteps(
+      indices,
+      properties,
+      clearProperties,
+      presetsPatch
+    );
     const currentState = this.promptQueue.getState();
     this.dashboardSink?.updateStepsExtended(
       currentState.steps,
@@ -5236,21 +5267,35 @@ export class WorkflowInstance
     );
   }
 
+  /**
+   * @param presetsPatch Presets the final step refers to, written in the same
+   *   save as the step. A conflicting name refuses the save before anything
+   *   changes. Ignored when the final step is being removed.
+   */
   async updateFinalStepInQueue(
     finalStep: WorkflowStep | null,
-    clearProperties?: string[]
+    clearProperties?: string[],
+    presetsPatch?: PresetsPatch
   ): Promise<void> {
     await this.ensureEphemeralWorkingFile();
 
     if (finalStep) {
+      // Resolved before anything changes: a conflict refuses the save.
+      const mergedPresets = mergePresetsPatch(
+        this.promptQueue.getWorkflowFile(),
+        presetsPatch,
+        PRESETS_PATCH_ACTIONS.SAVE_FINAL_STEP
+      );
       const normalized = buildMergedFinalStepEdit(
         this.promptQueue.getWorkflowFile().finalStep,
         finalStep,
         clearProperties
       );
       this.promptQueue.updateWorkflowProperty("finalStep", normalized);
+      this.promptQueue.applyDefinitionProperties(mergedPresets);
       await this.promptQueue.updateWorkingFileProperties({
         finalStep: normalized,
+        ...(mergedPresets ?? {}),
       });
       if (this.currentPromptFile) {
         this.currentPromptFile.promptFile.finalStep = normalized;
@@ -5480,7 +5525,8 @@ export class WorkflowInstance
     text: string,
     properties: unknown,
     action: ActionType,
-    promptName?: string
+    promptName?: string,
+    presetsPatch?: PresetsPatch
   ): Promise<void> {
     const {
       workflowName: generatedWorkflowName,
@@ -5495,6 +5541,11 @@ export class WorkflowInstance
       this.getAuthoritativeExecutionState() === EXECUTION_STATES.COMPLETED;
 
     if (action === ACTION_TYPES.RUN_PARALLEL) {
+      if (hasPresetsPatch(presetsPatch)) {
+        throw new Error(
+          "Run in Parallel cannot add presets to the workflow yet. Add the presets the step uses to the workflow, or queue the step instead."
+        );
+      }
       await this.executeEphemeralParallelPrompt(step);
       return;
     }
@@ -5510,7 +5561,15 @@ export class WorkflowInstance
       Log.debug(
         `[inst:${this.id.slice(0, 8)}] executeEphemeralPrompt: no existing workflow — initializing new with name="${workflowName}", shouldRun=${shouldRun}, action=${action}`
       );
-      await this.initializeNewWorkflow([step], workflowName);
+      await this.initializeNewWorkflow(
+        [step],
+        workflowName,
+        undefined,
+        false,
+        undefined,
+        [],
+        presetsPatch
+      );
 
       if (shouldRun) {
         await this.executeLoadedPromptFile(stepHarness);
@@ -5545,7 +5604,9 @@ export class WorkflowInstance
       const shiftWarning = await this.promptQueue.appendSteps(
         [step],
         "Dashboard editor",
-        position
+        position,
+        [],
+        presetsPatch
       );
       this.syncCurrentPromptFileFromQueue();
       this.notifyShiftedReferences(shiftWarning);
@@ -8329,8 +8390,41 @@ export class WorkflowInstance
     originalFilePath?: string,
     reuseExistingWorkingFile: boolean = false,
     notificationMessage?: string,
-    parallelGroups: ParallelGroupDefinition[] = []
+    parallelGroups: ParallelGroupDefinition[] = [],
+    /**
+     * Presets the first step refers to. Merged against the reused working
+     * file's maps (when `reuseExistingWorkingFile` is true) or the
+     * settings-seeded maps before anything is written, so a conflicting name
+     * refuses the creation with nothing on disk.
+     */
+    presetsPatch?: PresetsPatch
   ): Promise<string | undefined> {
+    let workingFilePath: string | undefined;
+    let existingWorkingFile: PromptFile | undefined;
+    if (reuseExistingWorkingFile) {
+      const queueState = this.promptQueue.getState();
+      workingFilePath = queueState.workingFilePath;
+      if (workingFilePath) {
+        Log.debug(
+          `[WorkflowInstance] Reusing existing working file: ${workingFilePath}`
+        );
+        existingWorkingFile = await this.readWorkingFile(workingFilePath);
+      }
+    }
+
+    // Resolved before any state changes or writes: a conflict refuses it all.
+    const seededDefaults = existingWorkingFile
+      ? undefined
+      : PromptFileLoader.populateSettingsDefaults({});
+    const adoptionBase = existingWorkingFile ?? seededDefaults!;
+    const mergedPresets = mergePresetsPatch(adoptionBase, presetsPatch);
+    // The first step keeps a link only where the target workflow's presets
+    // (the reused draft's maps or seeded defaults, plus the patch) give it the
+    // same content.
+    steps = adoptLinkedSteps(
+      steps,
+      linkScopeAfterPatch(adoptionBase, mergedPresets)
+    );
     // Set instance-level name so getSummary() returns it immediately
     this.workflowName = displayName;
     this.setSourceDefinition(originalFilePath);
@@ -8342,16 +8436,6 @@ export class WorkflowInstance
         `instance.workflowName="${this.workflowName}" instance.filePath="${this.filePath}" ` +
         `queue.workflowName="${this.promptQueue.getState().workflowName || "(unset)"}"`
     );
-    let workingFilePath: string | undefined;
-    if (reuseExistingWorkingFile) {
-      const queueState = this.promptQueue.getState();
-      workingFilePath = queueState.workingFilePath;
-      if (workingFilePath) {
-        Log.debug(
-          `[WorkflowInstance] Reusing existing working file: ${workingFilePath}`
-        );
-      }
-    }
 
     const workspaceFolderPath = this.getStateRoot();
     if (!workingFilePath && workspaceFolderPath) {
@@ -8372,11 +8456,13 @@ export class WorkflowInstance
         // user's VS Code defaults on any machine. onlyIfUndefined ensures
         // any properties already written (e.g. from ensureEphemeralWorkingFile)
         // are not overwritten.
-        const defaults = PromptFileLoader.populateSettingsDefaults({});
+        const defaults = { ...seededDefaults!, ...(mergedPresets ?? {}) };
         if (Object.keys(defaults).length > 0) {
           await this.promptQueue.updateWorkingFileProperties(defaults, {
             onlyIfUndefined: true,
-            settingsDefaultedKeys: Object.keys(defaults),
+            settingsDefaultedKeys: Object.keys(seededDefaults!).filter(
+              (key) => !(mergedPresets && key in mergedPresets)
+            ),
           });
         }
       } catch (error) {
@@ -8390,16 +8476,18 @@ export class WorkflowInstance
 
     let promptFile: PromptFile;
     if (workingFilePath) {
-      promptFile = await this.readWorkingFile(workingFilePath);
+      promptFile =
+        existingWorkingFile ?? (await this.readWorkingFile(workingFilePath));
       if (!promptFile.steps || promptFile.steps.length === 0) {
         promptFile = {
           ...promptFile,
+          ...(mergedPresets ?? {}),
           steps: steps,
           parallelGroups,
         };
       }
     } else {
-      promptFile = { steps, parallelGroups };
+      promptFile = { steps, parallelGroups, ...(mergedPresets ?? {}) };
     }
     this.promptQueue.loadPrompts(promptFile, workingFilePath);
 

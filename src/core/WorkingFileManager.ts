@@ -1,3 +1,8 @@
+import {
+  adoptLinkedSteps,
+  detachStaleLinks,
+  linkScopeAfterPatch,
+} from "../types/StepPresetLinks";
 import { writeChildLaunchAnchor } from "../utils/RunDefinitionAnchor";
 import {
   isChildRunAddress,
@@ -57,12 +62,16 @@ import {
   NODE_ERROR_CODES,
 } from "../types/DashboardConstants";
 import { isRecord } from "../utils/JsonTypeGuards";
-import { mergeConditionsPatch } from "../utils/ConditionsPatch";
+import { mergePresetsPatch } from "../utils/PresetsPatch";
+import {
+  PRESETS_PATCH_ACTIONS,
+  type PresetsPatch,
+} from "../types/PresetsPatch";
 import {
   applyStepPresetMutation,
+  stepPresetRenames,
   type StepPresetMutation,
 } from "../utils/StepPresetMutation";
-import type { ConditionPreset } from "../types/CtrlYokeTypes";
 import { pathsEqual } from "../utils/PathCasing";
 import type { ExecutionState } from "../types/DashboardConstants";
 import { Log } from "../utils/Log";
@@ -135,6 +144,9 @@ import {
   normalizeParsedWorkingFile,
   readWorkingFileFromDisk,
 } from "./orchestration/RunFileReader";
+import { expandStepPresetReferences } from "../types/StepPresetLinks";
+import { reexpandLinkedStepsForPresetChange } from "../types/LinkedStepWrites";
+import { collapseLinkedStepsForWrite } from "./orchestration/RunFileWriter";
 import { buildChildDefinitionSnapshot } from "./ChildDefinitionBuilder";
 import { readRunLaunchContext } from "./orchestration/RunLaunchContextReader";
 import {
@@ -239,6 +251,14 @@ export function applyWorkflowPropertyWrites(
   return appliedKeys;
 }
 
+/** What a workflow-level property write reports. */
+export interface WorkingFilePropertiesResult {
+  workingFile: WorkingFile;
+  appliedKeys: string[];
+  /** Linked steps were rewritten because `stepPresets` changed. */
+  stepsChanged?: boolean;
+}
+
 /** Remove the display name from a child's joined run view. */
 export function withoutChildRunName(file: WorkingFile): WorkingFile {
   const { name: _displayName, ...rest } = file;
@@ -337,8 +357,16 @@ export function transformUndoRedo(
  */
 export function transformDefinitionReplacement(
   source: WorkingFile,
-  staged: Pick<WorkingFile, "steps" | "parallelGroups" | "finalStep">
+  staged: Pick<WorkingFile, "steps" | "parallelGroups" | "finalStep"> & {
+    /** Presets the edit added to the child's catalogs; a conflict refuses it. */
+    presets?: PresetsPatch;
+  }
 ): { workingFile: WorkingFile; result: undefined } {
+  const mergedPresets = mergePresetsPatch(
+    source,
+    staged.presets,
+    PRESETS_PATCH_ACTIONS.SAVE_STEP
+  );
   const runtimeById = new Map(
     (source.steps ?? []).flatMap((step) =>
       step._runtime?.stepId ? [[step._runtime.stepId, step._runtime]] : []
@@ -379,7 +407,7 @@ export function transformDefinitionReplacement(
     keepsGroupId(group.id) ? { ...group } : { ...group, id: ids.groupId() }
   );
   const { workingFile } = transformUndoRedo(source, steps, parallelGroups);
-  const next: WorkingFile = { ...workingFile };
+  const next: WorkingFile = { ...workingFile, ...(mergedPresets ?? {}) };
   if (staged.finalStep) {
     const { _runtime: _stagedRuntime, ...definition } =
       stripViewOnlyWorkflowStepFields(staged.finalStep);
@@ -757,7 +785,9 @@ async function writeWorkingFileAtomicTo(
   // No run-storage file is written with an inline body missing its ids
   // (`withInlineIdentities`), so a step or group keeps its name from here on.
   const stamped = prepareRunFileForWrite(
-    withInlineIdentities(workingFile),
+    withInlineIdentities(
+      collapseLinkedStepsForWrite(workingFile, workingFilePath)
+    ),
     workingFilePath
   );
   // A joined child has no `workflow.ctrlyoke.json` (design §5.3): its writes
@@ -2470,7 +2500,9 @@ export class WorkingFileManager {
     globalMaxSteps: number,
     lineageRepository: WorkflowLineageRepository = new WorkflowLineageRepository(),
     allowInterruptedRun: boolean = false,
-    position: QueuePosition = QUEUE_POSITION.END
+    position: QueuePosition = QUEUE_POSITION.END,
+    /** Presets the tail's steps refer to, written in the same revision. */
+    presetsPatch?: PresetsPatch
   ): Promise<{
     workingFile: WorkingFile;
     definitionRevision: number;
@@ -2487,7 +2519,8 @@ export class WorkingFileManager {
       globalMaxSteps,
       lineageRepository,
       allowInterruptedRun,
-      position
+      position,
+      presetsPatch
     );
   }
 
@@ -2624,6 +2657,8 @@ export class WorkingFileManager {
     definitionRevision: number;
     descriptorRevision: number;
     appliedKeys: string[];
+    /** Linked steps were rewritten because `stepPresets` changed. */
+    stepsChanged: boolean;
   }> {
     return this.mutateRunDefinition(
       workspaceFolderPath,
@@ -2637,7 +2672,14 @@ export class WorkingFileManager {
           properties,
           { allowDeletes: options.allowDeletes }
         );
-        return { workingFile, result: appliedKeys };
+        const stepsChanged =
+          appliedKeys.includes(PROMPT_PROPERTIES.STEP_PRESETS) &&
+          reexpandLinkedStepsForPresetChange(
+            workingFile,
+            source.stepPresets,
+            runRef
+          );
+        return { workingFile, result: { appliedKeys, stepsChanged } };
       },
       { lineageRepository, allowDuringPendingRewind: true }
     ).then(
@@ -2645,7 +2687,8 @@ export class WorkingFileManager {
         workingFile,
         definitionRevision,
         descriptorRevision,
-        appliedKeys: result,
+        appliedKeys: result.appliedKeys,
+        stepsChanged: result.stepsChanged,
       })
     );
   }
@@ -2662,7 +2705,12 @@ export class WorkingFileManager {
     mutation: StepPresetMutation,
     expectedDefinitionRevision: number,
     lineageRepository: WorkflowLineageRepository = new WorkflowLineageRepository()
-  ): Promise<{ definitionRevision: number; changed: boolean }> {
+  ): Promise<{
+    definitionRevision: number;
+    changed: boolean;
+    /** Linked steps were rewritten because the map changed. */
+    stepsChanged: boolean;
+  }> {
     return this.mutateRunDefinition(
       workspaceFolderPath,
       workflowKey,
@@ -2671,16 +2719,27 @@ export class WorkingFileManager {
       (source) => {
         const outcome = applyStepPresetMutation(source.stepPresets, mutation);
         const workingFile: WorkingFile = { ...source };
+        let stepsChanged = false;
         if (outcome.changed) {
           if (outcome.next) workingFile.stepPresets = outcome.next;
           else delete workingFile.stepPresets;
+          stepsChanged = reexpandLinkedStepsForPresetChange(
+            workingFile,
+            source.stepPresets,
+            runRef,
+            stepPresetRenames(mutation)
+          );
         }
-        return { workingFile, result: outcome.changed };
+        return {
+          workingFile,
+          result: { changed: outcome.changed, stepsChanged },
+        };
       },
       { lineageRepository, allowDuringPendingRewind: true }
     ).then(({ definitionRevision, result }) => ({
       definitionRevision,
-      changed: result,
+      changed: result.changed,
+      stepsChanged: result.stepsChanged,
     }));
   }
 
@@ -2726,8 +2785,8 @@ export class WorkingFileManager {
     step: WorkflowStep,
     expectedDefinitionRevision: number,
     lineageRepository: WorkflowLineageRepository = new WorkflowLineageRepository(),
-    /** Condition presets the step needs, written in the same revision. */
-    conditionsPatch?: Record<string, ConditionPreset>
+    /** Presets the step needs, written in the same revision. */
+    presetsPatch?: PresetsPatch
   ): Promise<{
     workingFile: WorkingFile;
     definitionRevision: number;
@@ -2743,10 +2802,7 @@ export class WorkingFileManager {
       expectedDefinitionRevision,
       (source) => {
         // Resolved first: a conflicting name refuses the insert before any write.
-        const mergedConditions = mergeConditionsPatch(
-          source.conditions,
-          conditionsPatch
-        );
+        const mergedPresets = mergePresetsPatch(source, presetsPatch);
         const topology = normalizeParallelGroupTopology({
           steps: ensureStepIds(source.steps ?? []),
           parallelGroups: source.parallelGroups,
@@ -2778,9 +2834,15 @@ export class WorkingFileManager {
           topology,
           requestedIndex,
           [
-            ensureStepIds([...topology.steps, ...stripStepRuntime([step])]).at(
-              -1
-            )!,
+            ensureStepIds([
+              ...topology.steps,
+              ...stripStepRuntime(
+                adoptLinkedSteps(
+                  [step],
+                  linkScopeAfterPatch(source, mergedPresets)
+                )
+              ),
+            ]).at(-1)!,
           ]
         );
         const shiftedReferences = findShiftedStepReferences(
@@ -2807,7 +2869,7 @@ export class WorkingFileManager {
             ...source,
             steps: nextTopology.steps,
             parallelGroups: nextTopology.parallelGroups,
-            ...(mergedConditions ? { conditions: mergedConditions } : {}),
+            ...(mergedPresets ?? {}),
             _runtime: source._runtime
               ? { ...source._runtime, currentIndex: nextCurrentIndex }
               : source._runtime,
@@ -2834,7 +2896,9 @@ export class WorkingFileManager {
       | { updates: Partial<WorkflowStep> }
       | { replace: WorkflowStep; clearProperties?: string[] },
     expectedDefinitionRevision: number,
-    lineageRepository: WorkflowLineageRepository = new WorkflowLineageRepository()
+    lineageRepository: WorkflowLineageRepository = new WorkflowLineageRepository(),
+    /** Presets the step refers to, written in the same revision. */
+    presetsPatch?: PresetsPatch
   ): Promise<{
     workingFile: WorkingFile;
     definitionRevision: number;
@@ -2846,6 +2910,12 @@ export class WorkingFileManager {
       runRef,
       expectedDefinitionRevision,
       (source) => {
+        // Resolved first: a conflicting name refuses the update before any write.
+        const mergedPresets = mergePresetsPatch(
+          source,
+          presetsPatch,
+          PRESETS_PATCH_ACTIONS.SAVE_STEP
+        );
         const topology = normalizeParallelGroupTopology({
           steps: source.steps ?? [],
           parallelGroups: source.parallelGroups,
@@ -2867,11 +2937,16 @@ export class WorkingFileManager {
         const nextTopology = replaceParallelGroupStep(
           topology,
           index,
-          mergeWorkflowStepUpdate(
-            steps[index],
-            incomingStep,
-            "replace" in change ? change.clearProperties : undefined
-          )
+          adoptLinkedSteps(
+            [
+              mergeWorkflowStepUpdate(
+                steps[index],
+                incomingStep,
+                "replace" in change ? change.clearProperties : undefined
+              ),
+            ],
+            linkScopeAfterPatch(source, mergedPresets)
+          )[0]
         );
         assertNoParallelSiblingReferences(nextTopology, source);
         return {
@@ -2879,6 +2954,7 @@ export class WorkingFileManager {
             ...source,
             steps: nextTopology.steps,
             parallelGroups: nextTopology.parallelGroups,
+            ...(mergedPresets ?? {}),
           },
           result: undefined,
         };
@@ -2904,7 +2980,9 @@ export class WorkingFileManager {
     stepKey: string,
     build: (existing: WorkflowStep | undefined) => WorkflowStep,
     expectedDefinitionRevision: number,
-    lineageRepository: WorkflowLineageRepository = new WorkflowLineageRepository()
+    lineageRepository: WorkflowLineageRepository = new WorkflowLineageRepository(),
+    /** Presets the replacement's inline root refers to in this containing workflow. */
+    presetsPatch?: PresetsPatch
   ): Promise<{
     workingFile: WorkingFile;
     definitionRevision: number;
@@ -2916,9 +2994,18 @@ export class WorkingFileManager {
       runRef,
       expectedDefinitionRevision,
       (source) => {
+        const mergedPresets = mergePresetsPatch(
+          source,
+          presetsPatch,
+          PRESETS_PATCH_ACTIONS.UPDATE_PROPERTIES
+        );
         if (stepKey === STEP_KEY_FORMAT.FINAL_STEP) {
           return {
-            workingFile: { ...source, finalStep: build(source.finalStep) },
+            workingFile: {
+              ...source,
+              ...(mergedPresets ?? {}),
+              finalStep: build(source.finalStep),
+            },
             result: undefined,
           };
         }
@@ -2934,7 +3021,11 @@ export class WorkingFileManager {
         const nextSteps = [...steps];
         nextSteps[index] = replacement;
         return {
-          workingFile: { ...source, steps: nextSteps },
+          workingFile: {
+            ...source,
+            ...(mergedPresets ?? {}),
+            steps: nextSteps,
+          },
           result: undefined,
         };
       },
@@ -2951,7 +3042,9 @@ export class WorkingFileManager {
     properties: Partial<WorkflowStep>,
     expectedDefinitionRevision: number,
     lineageRepository: WorkflowLineageRepository = new WorkflowLineageRepository(),
-    clearProperties?: string[]
+    clearProperties?: string[],
+    /** Presets the updated steps refer to, written in the same revision. */
+    presetsPatch?: PresetsPatch
   ): Promise<{
     workingFile: WorkingFile;
     definitionRevision: number;
@@ -2963,6 +3056,12 @@ export class WorkingFileManager {
       runRef,
       expectedDefinitionRevision,
       (source) => {
+        // Resolved first: a conflicting name refuses the update before any write.
+        const mergedPresets = mergePresetsPatch(
+          source,
+          presetsPatch,
+          PRESETS_PATCH_ACTIONS.UPDATE_STEPS
+        );
         const steps = [...(source.steps ?? [])];
         const unique = [...new Set(indices)];
         if (unique.length !== indices.length || unique.length === 0) {
@@ -3002,7 +3101,11 @@ export class WorkingFileManager {
           source
         );
         return {
-          workingFile: { ...source, steps: nextSteps },
+          workingFile: {
+            ...source,
+            steps: nextSteps,
+            ...(mergedPresets ?? {}),
+          },
           result: undefined,
         };
       },
@@ -3021,7 +3124,9 @@ export class WorkingFileManager {
     finalStep: WorkflowStep | null,
     clearProperties: string[] | undefined,
     expectedDefinitionRevision: number,
-    lineageRepository: WorkflowLineageRepository = new WorkflowLineageRepository()
+    lineageRepository: WorkflowLineageRepository = new WorkflowLineageRepository(),
+    /** Presets the final step refers to, written in the same revision. */
+    presetsPatch?: PresetsPatch
   ): Promise<{
     workingFile: WorkingFile;
     definitionRevision: number;
@@ -3032,7 +3137,25 @@ export class WorkingFileManager {
       workflowKey,
       runRef,
       expectedDefinitionRevision,
-      (source) => transformFinalStep(source, finalStep, clearProperties),
+      (source) => {
+        // Resolved first: a conflicting name refuses the update before any write.
+        const mergedPresets = mergePresetsPatch(
+          source,
+          presetsPatch,
+          PRESETS_PATCH_ACTIONS.SAVE_FINAL_STEP
+        );
+        const transformed = transformFinalStep(
+          source,
+          finalStep,
+          clearProperties
+        );
+        return mergedPresets
+          ? {
+              ...transformed,
+              workingFile: { ...transformed.workingFile, ...mergedPresets },
+            }
+          : transformed;
+      },
       { lineageRepository, allowDuringPendingRewind: true }
     );
   }
@@ -3277,9 +3400,11 @@ export class WorkingFileManager {
               currentRevision
             );
             const snapshotBytes = await fs.readFile(snapshotPath);
-            const base = JSON.parse(
-              snapshotBytes.toString("utf8")
-            ) as WorkingFile;
+            // `current` is expanded (the read boundary), so the raw snapshot
+            // is too; otherwise any linked step reads as an edit.
+            const base = expandStepPresetReferences(
+              JSON.parse(snapshotBytes.toString("utf8")) as WorkingFile
+            );
             if (
               (base.definitionRevision ?? 1) !== pending.baseDefinitionRevision
             ) {
@@ -3751,6 +3876,16 @@ export class WorkingFileManager {
 
       // Now write back the steps array (merged or direct from memory)
       // CRITICAL: Preserve _runtime metadata during save (Phase 4: Per-Prompt Session Management)
+      // Checked against the maps this same write leaves in place: a step
+      // arriving with the patch that adds its preset is not stale.
+      detachStaleLinks({
+        ...workingFile,
+        ...linkScopeAfterPatch(
+          workingFile,
+          options.definitionProperties as PresetsPatch | undefined
+        ),
+        steps: this.queueAccess.getSteps(),
+      });
       workingFile.steps = this.queueAccess
         .getSteps()
         .map(stripViewOnlyWorkflowStepFields);
@@ -3863,13 +3998,6 @@ export class WorkingFileManager {
           "_runtime",
         ],
       });
-      if (options.definitionProperties) {
-        for (const [key, value] of Object.entries(
-          options.definitionProperties
-        )) {
-          this.queueAccess.updateWorkflowProperty(key, value);
-        }
-      }
     };
 
     if (alreadyLocked) {
@@ -4045,15 +4173,19 @@ export class WorkingFileManager {
        * throw to refuse. Replaces `properties` when set.
        */
       resolveProperties?: (workingFile: WorkingFile) => Record<string, unknown>;
+      /**
+       * Step presets renamed by this write (old name to new name), so pending
+       * linked steps follow the rename instead of losing their link.
+       */
+      stepPresetRenames?: Readonly<Record<string, string>>;
     } = {}
-  ): Promise<{ workingFile: WorkingFile; appliedKeys: string[] } | null> {
+  ): Promise<WorkingFilePropertiesResult | null> {
     const workingFilePath = this.queueAccess.getWorkingFilePath();
     if (!workingFilePath) {
       return null;
     }
 
-    let result: { workingFile: WorkingFile; appliedKeys: string[] } | null =
-      null;
+    let result: WorkingFilePropertiesResult | null = null;
 
     const operation = this.operationQueue.then(async () => {
       const appliedKeys: string[] = [];
@@ -4072,6 +4204,7 @@ export class WorkingFileManager {
         // Discard Continuation still reverts these via its separate base
         // snapshot, taken before this write.
 
+        const previousStepPresets = workingFile.stepPresets;
         appliedKeys.push(
           ...applyWorkflowPropertyWrites(
             workingFile as unknown as Record<string, unknown>,
@@ -4084,6 +4217,16 @@ export class WorkingFileManager {
             }
           )
         );
+        // A preset edit reaches every linked step that has not started, in
+        // the same write.
+        const stepsChanged =
+          appliedKeys.includes(PROMPT_PROPERTIES.STEP_PRESETS) &&
+          reexpandLinkedStepsForPresetChange(
+            workingFile,
+            previousStepPresets,
+            workingFilePath,
+            options.stepPresetRenames
+          );
         let modified = appliedKeys.length > 0;
 
         if (options.ensureHarnessAndModel) {
@@ -4134,8 +4277,11 @@ export class WorkingFileManager {
             (workingFile as any)[key]
           );
         }
+        // The queue adopts the re-expanded steps (keeping its own runtime)
+        // and tells its viewers.
+        if (stepsChanged) this.resyncQueueFromWorkingFile(workingFile);
 
-        result = { workingFile, appliedKeys };
+        result = { workingFile, appliedKeys, stepsChanged };
       });
     });
     this.operationQueue = operation.then(

@@ -5,6 +5,7 @@ import {
   type AuthoredInlineWorkflowDefinition,
   type PromptFile,
 } from "../../types/CtrlYokeTypes";
+import { expandStepPresetReferences } from "../../types/StepPresetLinks";
 import { normalizeInlineWorkflowDefinition } from "../../core/InlineWorkflowNormalizer";
 
 function authored(
@@ -28,6 +29,35 @@ function deepFreeze<T>(value: T): T {
 
 suite("InlineWorkflowNormalizer", () => {
   suite("shorthand roots", () => {
+    test("each shorthand keeps its own preset maps at workflow scope", () => {
+      const maps = {
+        conditions: { check: { usedAs: "any", script: "true" } },
+        worktreePresets: { lane: { mode: "managed" } },
+        stepPresets: { task: { step: { prompt: "task" } } },
+      };
+      for (const step of [
+        { prompt: "go", endCondition: { use: "check" } },
+        { type: "script", use: "check" },
+        {
+          type: "workflow",
+          workflow: "child.yaml",
+          preCondition: { use: "check" },
+        },
+      ]) {
+        const { promptFile } = normalizeInlineWorkflowDefinition(
+          authored({ ...step, ...maps })
+        );
+        for (const [key, value] of Object.entries(maps)) {
+          assert.deepStrictEqual(
+            promptFile[key as keyof PromptFile],
+            value,
+            key
+          );
+          assert.ok(!(key in promptFile.steps[0]), key);
+        }
+      }
+    });
+
     test("a prompt root keeps its execution properties on the step", () => {
       const { promptFile, name } = normalizeInlineWorkflowDefinition(
         authored({
@@ -135,21 +165,15 @@ suite("InlineWorkflowNormalizer", () => {
   });
 
   suite("script step references", () => {
-    test("a shorthand script root cannot name a preset, as the schema requires", () => {
-      assert.throws(
-        () =>
-          normalizeInlineWorkflowDefinition(
-            authored({ type: "script", use: "typecheck" })
-          ),
-        /script/
+    test("a shorthand script root can name its own preset", () => {
+      const conditions = { typecheck: { usedAs: "any", script: "tsc" } };
+      const { promptFile } = normalizeInlineWorkflowDefinition(
+        authored({ type: "script", use: "typecheck", conditions })
       );
-      assert.throws(
-        () =>
-          normalizeInlineWorkflowDefinition(
-            authored({ type: "script", use: "typecheck", script: "" })
-          ),
-        /script/
-      );
+      assert.deepStrictEqual(promptFile.conditions, conditions);
+      assert.deepStrictEqual(promptFile.steps, [
+        { type: "script", use: "typecheck" },
+      ]);
     });
 
     test("a queue step may name a preset of the definition's conditions", () => {
@@ -368,6 +392,33 @@ suite("InlineWorkflowNormalizer", () => {
         describeInvalidInlineSubWorkflowDefinition(cyclic) ?? "",
         /contain itself/
       );
+    });
+  });
+
+  suite("linked lane roots", () => {
+    test("a lane's reference root launches the parent's current expansion", () => {
+      const parent = (prompt: string) => ({
+        stepPresets: { fix: { step: { name: "Fix", prompt } } },
+        steps: [
+          {
+            type: "workflow",
+            workflow: { preset: "fix", worktree: { mode: "managed" } },
+          },
+        ],
+      });
+      for (const prompt of ["Fix it.", "Fix it twice."]) {
+        // The parent's read boundary expands the lane root against its map.
+        const expanded = expandStepPresetReferences(parent(prompt));
+        const root = (expanded.steps[0] as { workflow: object })
+          .workflow as AuthoredInlineWorkflowDefinition;
+        const { promptFile } = normalizeInlineWorkflowDefinition(root);
+        assert.strictEqual(
+          (promptFile.steps[0] as { prompt?: string }).prompt,
+          prompt
+        );
+        assert.ok(!("presetLink" in promptFile.steps[0]));
+        assert.deepStrictEqual(promptFile.worktree, { mode: "managed" });
+      }
     });
   });
 });

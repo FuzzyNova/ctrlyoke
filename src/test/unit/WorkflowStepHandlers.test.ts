@@ -239,6 +239,7 @@ suite("WorkflowStepHandlers — bulk step updates", () => {
       { enabled: false },
       [],
       "panel",
+      undefined,
     ]);
     assert.deepStrictEqual(coordinator.calls, [
       "prepareDefinitionMutation",
@@ -520,9 +521,121 @@ suite("WorkflowStepHandlers — success-path client echo", () => {
     } as any);
 
     assert.strictEqual(calls[0][4], "preset");
-    assert.deepStrictEqual(calls[0][5], conditions);
+    assert.deepStrictEqual(calls[0][5], { conditions });
     assert.strictEqual(calls[1][5], undefined);
     assert.deepStrictEqual(events, ["insert", "properties", "insert"]);
+  });
+
+  test("handleInsertWorkflowStep forwards all three preset maps", async () => {
+    const calls: unknown[][] = [];
+    const orchestrator = makeOrchestrator({
+      insertWorkflowStepAfterIndex: async (...args: unknown[]) => {
+        calls.push(args);
+        return undefined;
+      },
+    });
+    const handlers = new WorkflowStepHandlers(
+      () => orchestrator,
+      {
+        sendWorkflowPropertiesToSettings: async () => {},
+      } as unknown as DashboardSettingsSync,
+      new RecordingMutationCoordinator()
+    );
+    const patch = {
+      conditions: { tests: { usedAs: "any", script: "npm test" } },
+      worktreePresets: { isolated: { mode: "isolated" } },
+      stepPresets: { fix: { step: { prompt: "fix" } } },
+    };
+
+    await handlers.handleInsertWorkflowStep(makeCtx(), {
+      afterIndex: 0,
+      step: { prompt: "x" },
+      ...patch,
+    } as any);
+
+    assert.deepStrictEqual(calls[0][5], patch);
+  });
+
+  test("handleUpdatePrompt, handleUpdateFinalStep and handleExecutePrompt forward the presets patch and republish properties", async () => {
+    const calls: Record<string, unknown[]> = {};
+    const events: string[] = [];
+    const orchestrator = makeOrchestrator({
+      updatePromptInQueue: async (...args: unknown[]) => {
+        calls.update = args;
+        events.push("update");
+      },
+      updateFinalStepInQueue: async (...args: unknown[]) => {
+        calls.final = args;
+        events.push("final");
+      },
+      executeEphemeralPrompt: async (...args: unknown[]) => {
+        calls.execute = args;
+        events.push("execute");
+      },
+    });
+    const handlers = new WorkflowStepHandlers(
+      () => orchestrator,
+      {
+        sendWorkflowPropertiesToSettings: async () => {
+          events.push("properties");
+        },
+      } as unknown as DashboardSettingsSync,
+      new RecordingMutationCoordinator()
+    );
+    const worktreePresets = { isolated: { mode: "isolated" } };
+
+    await handlers.handleUpdatePrompt(makeCtx(), {
+      index: 0,
+      text: "x",
+      properties: {},
+      worktreePresets,
+    } as any);
+    await handlers.handleUpdateFinalStep(makeCtx(), {
+      finalStep: { prompt: "f" },
+      worktreePresets,
+    });
+    await handlers.handleExecutePrompt(makeCtx(), {
+      text: "x",
+      properties: {},
+      action: "queue",
+      worktreePresets,
+    } as any);
+
+    assert.deepStrictEqual(calls.update[7], { worktreePresets });
+    assert.deepStrictEqual(calls.final[4], { worktreePresets });
+    assert.deepStrictEqual(calls.execute[6], { worktreePresets });
+    assert.deepStrictEqual(events, [
+      "update",
+      "properties",
+      "final",
+      "properties",
+      "execute",
+      "properties",
+    ]);
+  });
+
+  test("a save without a presets patch republishes no properties", async () => {
+    const events: string[] = [];
+    const orchestrator = makeOrchestrator({
+      updatePromptInQueue: async (...args: unknown[]) => {
+        events.push(`update:${String(args[7])}`);
+      },
+    });
+    const handlers = new WorkflowStepHandlers(
+      () => orchestrator,
+      {
+        sendWorkflowPropertiesToSettings: async () => {
+          events.push("properties");
+        },
+      } as unknown as DashboardSettingsSync,
+      new RecordingMutationCoordinator()
+    );
+    await handlers.handleUpdatePrompt(makeCtx(), {
+      index: 0,
+      text: "x",
+      properties: {},
+    } as any);
+    assert.deepStrictEqual(events, ["update:undefined"]);
   });
 
   test("handleSetWorkflowStepPreset writes, republishes properties only on a change, and lets failures reach the router", async () => {
@@ -582,6 +695,14 @@ suite("WorkflowStepHandlers — success-path client echo", () => {
     });
     assert.strictEqual((calls[1][1] as any).preset, null);
     assert.deepStrictEqual(events, ["set", "properties", "set", "set"]);
+
+    changed = true;
+    await handlers.handleSetWorkflowStepPreset(makeCtx(), {
+      type: MESSAGE_TYPES.SET_WORKFLOW_STEP_PRESET,
+      presets: { fix: preset },
+    });
+    assert.deepStrictEqual(calls[3][1], { presets: { fix: preset } });
+    assert.strictEqual(events.at(-1), "properties");
   });
 
   test("every insert source has an undo label, and presets read as Add step preset", () => {
@@ -663,6 +784,121 @@ suite("WorkflowStepHandlers — success-path client echo", () => {
     assert.deepStrictEqual(coordinator.calls, [
       "prepareDefinitionMutation",
       "publishViewIdentity",
+    ]);
+  });
+
+  test("handleUpdateSteps forwards the presets patch and republishes properties", async () => {
+    const calls: unknown[][] = [];
+    const events: string[] = [];
+    const orchestrator = makeOrchestrator({
+      updateStepsInQueue: async (...args: unknown[]) => {
+        calls.push(args);
+        events.push("update");
+      },
+    });
+    const handlers = new WorkflowStepHandlers(
+      () => orchestrator,
+      {
+        sendWorkflowPropertiesToSettings: async () => {
+          events.push("properties");
+        },
+      } as unknown as DashboardSettingsSync,
+      new RecordingMutationCoordinator()
+    );
+    const conditions = { tests: { usedAs: "any", script: "npm test" } };
+
+    await handlers.handleUpdateSteps(makeCtx(), {
+      indices: [0, 1],
+      properties: { endCondition: { use: "tests" } },
+      conditions,
+    } as any);
+    await handlers.handleUpdateSteps(makeCtx(), {
+      indices: [0],
+      properties: { enabled: false },
+    } as any);
+
+    assert.deepStrictEqual(calls[0][5], { conditions });
+    assert.strictEqual(calls[1][5], undefined);
+    assert.deepStrictEqual(events, ["update", "properties", "update"]);
+  });
+
+  test("handleUndoRedoSync restores the steps and the preset maps a step save added in one pass", async () => {
+    const events: string[] = [];
+    const written: Record<string, unknown>[] = [];
+    const orchestrator = makeOrchestrator({
+      syncStepsForUndoRedo: async () => {
+        events.push("steps");
+        return { definitionRevision: 5, descriptorRevision: 1 };
+      },
+    });
+    const handlers = new WorkflowStepHandlers(
+      () => orchestrator,
+      {
+        handleUpdateWorkflowProperties: async (
+          _mutation: unknown,
+          properties: Record<string, unknown>
+        ) => {
+          events.push("properties");
+          written.push(properties);
+          return false;
+        },
+      } as unknown as DashboardSettingsSync,
+      new RecordingMutationCoordinator()
+    );
+
+    // The undo snapshot predates the step and its copied presets.
+    await handlers.handleUndoRedoSync(makeCtx(), {
+      steps: [{ prompt: "one" }],
+      workflowProperties: { maxSteps: 3 },
+      clearedWorkflowProperties: ["conditions", "worktreePresets"],
+    } as any);
+
+    assert.deepStrictEqual(events, ["steps", "properties"]);
+    assert.deepStrictEqual(written, [
+      {
+        maxSteps: 3,
+        conditions: undefined,
+        worktreePresets: undefined,
+      },
+    ]);
+  });
+
+  test("handleUndoRedoSync writes the snapshot's step presets, and clears them when the snapshot had none", async () => {
+    const written: Record<string, unknown>[] = [];
+    const handlers = new WorkflowStepHandlers(
+      () =>
+        makeOrchestrator({
+          syncStepsForUndoRedo: async () => ({
+            definitionRevision: 5,
+            descriptorRevision: 1,
+          }),
+        }),
+      {
+        handleUpdateWorkflowProperties: async (
+          _mutation: unknown,
+          properties: Record<string, unknown>
+        ) => {
+          written.push(properties);
+          return false;
+        },
+      } as unknown as DashboardSettingsSync,
+      new RecordingMutationCoordinator()
+    );
+    const stepPresets = { fix: { step: { prompt: "Fix" } } };
+
+    await handlers.handleUndoRedoSync(makeCtx(), {
+      steps: [{ prompt: "one" }],
+      workflowProperties: { stepPresets },
+    } as any);
+    await handlers.handleUndoRedoSync(makeCtx(), {
+      steps: [{ prompt: "one" }],
+      workflowProperties: {},
+      clearedWorkflowProperties: ["stepPresets"],
+    } as any);
+
+    assert.deepStrictEqual(written, [
+      { stepPresets },
+      { stepPresets: undefined },
     ]);
   });
 

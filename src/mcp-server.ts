@@ -322,10 +322,13 @@ import {
 } from "./utils/McpToolDefinitions";
 import { validateMcpToolCall } from "./utils/McpSchemaValidator";
 import {
+  linkMcpPresetStep,
   materializeMcpStepPreset,
   summarizeMcpStepPresets,
 } from "./utils/McpStepPresetResolver";
-import { mergeConditionsPatch } from "./utils/ConditionsPatch";
+import { linkedPresetName } from "./types/StepPresetLinks";
+import { mergePatchIntoPatch } from "./utils/PresetsPatch";
+import type { PresetsPatch } from "./types/PresetsPatch";
 import {
   formatUngatedAppendedStepsWarning,
   materializeMcpConditionPreset,
@@ -811,6 +814,10 @@ function materializeAppendStep(
         throw new Error(`preset: ${boundaryErrors.join("; ")}`);
       }
     }
+    // The queued step stays linked to the workflow's preset, so the carried
+    // conditions come from its expansion and nothing is added to the workflow.
+    const linkedStep = linkMcpPresetStep(workingFile, step, presetStep);
+    if (linkedStep) return linkedStep;
     if (Object.keys(conditionsPatch).length > 0) {
       onConditionsPatch?.(conditionsPatch);
     }
@@ -2025,6 +2032,7 @@ export class CtrlYokeMCPServer {
         index,
         ...stepContentPreview(p, preview),
         ...(p.name?.trim() ? { name: p.name.trim() } : {}),
+        ...(linkedPresetName(p) ? { preset: linkedPresetName(p) } : {}),
         ...getWorkflowStatusTruncation(stepType, preview !== prompt),
         status: stepStatuses[index],
         ...((stepStatuses[index] === STEP_STATUS.COMPLETED ||
@@ -2237,10 +2245,11 @@ export class CtrlYokeMCPServer {
     );
     // Condition presets the queued steps carry, added to the target's
     // `conditions` in the same write as the steps.
-    let conditionsPatch: Record<string, ConditionPreset> | undefined;
+    let presetsPatch: PresetsPatch | undefined;
     const collectConditionsPatch = (patch: Record<string, ConditionPreset>) => {
-      conditionsPatch =
-        mergeConditionsPatch(conditionsPatch, patch) ?? conditionsPatch;
+      presetsPatch = mergePatchIntoPatch(presetsPatch, {
+        conditions: patch,
+      });
     };
     const materializedItems: ResolvedParallelItem[] = resolvedItems.map(
       (item) =>
@@ -2316,7 +2325,7 @@ export class CtrlYokeMCPServer {
           getMaxParallelSteps(),
           await this.mutationExecutionRoot(selected, args.run),
           undefined,
-          conditionsPatch
+          presetsPatch
         );
       updatedWorkingFile = joined.workingFile;
       response = {
@@ -2352,7 +2361,7 @@ export class CtrlYokeMCPServer {
         lineageRepository,
         target.allowInterruptedRun,
         position,
-        conditionsPatch
+        presetsPatch
       );
 
       updatedWorkingFile = appended.workingFile;

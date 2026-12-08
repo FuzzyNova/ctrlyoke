@@ -248,6 +248,29 @@ const NO_CTRLYOKE_TOOLS: CtrlYokeToolFamilies = {
   coordination: false,
 };
 
+/** An `mcpServers` entry: a server id, or a server config object. */
+type McpServerEntry = string | { readonly id?: unknown };
+
+/** The `mcpServers` entry that attaches the built-in ctrlyoke server, if any. */
+export function findCtrlYokeServerEntry<Entry extends McpServerEntry>(
+  servers: readonly Entry[] | null | undefined
+): Entry | undefined {
+  return (servers ?? []).find(
+    (server) =>
+      server === MCP_SERVER_IDS.CTRLYOKE ||
+      (typeof server === "object" &&
+        server !== null &&
+        server.id === MCP_SERVER_IDS.CTRLYOKE)
+  );
+}
+
+/** Whether an `mcpServers` list attaches the built-in ctrlyoke server. */
+export function includesCtrlYokeServer(
+  servers: readonly McpServerEntry[] | null | undefined
+): boolean {
+  return findCtrlYokeServerEntry(servers) !== undefined;
+}
+
 /**
  * The ctrlyoke entry's denied tool names, or `undefined` when the server is
  * not attached at all — the two cases callers must keep apart, since "denies
@@ -256,13 +279,7 @@ const NO_CTRLYOKE_TOOLS: CtrlYokeToolFamilies = {
 function resolveCtrlYokeDenials(
   properties: Pick<ResolvedProperties, "mcpServers">
 ): Set<string> | undefined {
-  const entry = (properties.mcpServers ?? []).find(
-    (server) =>
-      server === MCP_SERVER_IDS.CTRLYOKE ||
-      (typeof server === "object" &&
-        server !== null &&
-        server.id === MCP_SERVER_IDS.CTRLYOKE)
-  );
+  const entry = findCtrlYokeServerEntry(properties.mcpServers);
   if (entry === undefined) return undefined;
   return new Set(typeof entry === "object" ? (entry.deniedTools ?? []) : []);
 }

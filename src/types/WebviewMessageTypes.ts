@@ -94,6 +94,7 @@ import type {
   ScriptRuntimeOutput,
   SubWorkflowOutput,
   SubWorkflowRuntimeMetadata,
+  WorktreePreset,
   WorktreePresets,
 } from "./CtrlYokeTypes";
 import type { OutputExecutionTarget } from "./OutputHistoryTypes";
@@ -104,7 +105,6 @@ import type { LanguageServerCatalogEntry } from "../server/lsp/LanguageServerCat
 import type { LanguageServerStatusChange } from "../server/lsp/ManagedLanguageServerBackend";
 export type { LanguageServerCatalogEntry } from "../server/lsp/LanguageServerCatalog";
 import type {
-  ConditionPreset,
   ConditionPresetReference,
   EndCondition,
   ErrorBehavior,
@@ -213,6 +213,8 @@ import type {
   AttemptCostEstimate,
   AttemptCostUnavailableReason,
 } from "./CtrlYokeTypes";
+import type { ActionType } from "./DashboardConstants";
+import type { PresetsPatch } from "./PresetsPatch";
 import type {
   LicenseMachineSummary,
   LicenseSeatUsage,
@@ -1095,7 +1097,7 @@ export interface PromptDeletedMessage {
 /**
  * Update finalStep message (extension -> webview OR webview -> extension)
  */
-export interface UpdateFinalStepMessage {
+export interface UpdateFinalStepMessage extends PresetsPatch {
   type: typeof MESSAGE_TYPES.UPDATE_FINAL_PROMPT;
   finalStep: WorkflowStep | null;
   workflowId?: string;
@@ -2126,6 +2128,7 @@ export interface GlobalSettingsUpdatedMessage {
     spelling?: SpellingSettings;
     worktreePresets?: CtrlYokeGlobalSettings["worktreePresets"];
     defaultWorktreePresets?: string[];
+    defaultStepPresets?: string[];
     conditionPresets?: CtrlYokeGlobalSettings["conditionPresets"];
     stepPresets?: CtrlYokeGlobalSettings["stepPresets"];
     stepPresetLibrary?: StepPresetLibrary;
@@ -2167,6 +2170,7 @@ export interface FullGlobalSettings {
     CtrlYokeGlobalSettings["worktreePresets"]
   >;
   defaultWorktreePresetsByScope?: Record<SettingWriteScope, string[]>;
+  defaultStepPresetsByScope?: Record<SettingWriteScope, string[]>;
   stepPresetsByScope?: Record<
     SettingWriteScope,
     NonNullable<CtrlYokeGlobalSettings["stepPresets"]>
@@ -3672,12 +3676,22 @@ export interface HeadlessApprovalResponseMessage {
 }
 
 /**
+ * Messages that write a step may also carry `conditions`, `worktreePresets`
+ * and (on insert) `stepPresets` as top-level fields (`PresetsPatch`): library
+ * or built-in presets the saved step refers to that the target definition
+ * lacks. The host writes them into the target definition's own maps in the
+ * same mutation as the step (one undo): a missing name is added, an identical
+ * one skipped, a different one refuses the whole save and writes nothing. The
+ * target is the mutation's definition: the workflow for a top-level step, the
+ * inline definition for a step inside an inline projection, and the
+ * containing workflow for an inline child's root `worktree` reference.
+ *
  * Update an existing queue step. When a completed nonzero step is edited,
  * `rewindCompletedStep` asks the backend to begin the same durable pending
  * continuation as Set Start Position before applying the edit. The backend
  * coordinates both writes so the edit uses the rewind's advanced revisions.
  */
-export interface UpdatePromptMessage {
+export interface UpdatePromptMessage extends PresetsPatch {
   type: typeof MESSAGE_TYPES.UPDATE_PROMPT;
   index: number;
   text: string;
@@ -3685,6 +3699,21 @@ export interface UpdatePromptMessage {
   clearProperties?: string[];
   promptName?: string;
   rewindCompletedStep?: boolean;
+  /** The copy source of the inline workflow this save writes (I6). */
+  inlineCopy?: InlineCopyProvenanceChange;
+  mutation?: WorkflowDefinitionMutation;
+}
+
+/**
+ * Send or queue a composer step (webview -> extension). The properties panel's
+ * Send, Queue and Run actions all use it; `action` says which.
+ */
+export interface ExecutePromptMessage extends PresetsPatch {
+  type: typeof MESSAGE_TYPES.EXECUTE_PROMPT;
+  text: string;
+  properties?: unknown;
+  action: ActionType;
+  promptName?: string;
   /** The copy source of the inline workflow this save writes (I6). */
   inlineCopy?: InlineCopyProvenanceChange;
   mutation?: WorkflowDefinitionMutation;
@@ -3704,7 +3733,7 @@ export interface UpdateStepColorMessage {
 }
 
 /** Apply one property patch to several editable steps. */
-export interface UpdateStepsMessage {
+export interface UpdateStepsMessage extends PresetsPatch {
   type: typeof MESSAGE_TYPES.UPDATE_STEPS;
   indices: number[];
   properties: Record<string, unknown>;
@@ -3722,40 +3751,46 @@ export interface DeletePromptMessage {
  * Insert workflow step message (webview -> extension)
  * `afterIndex` is the existing queue index after which the pasted step should be inserted.
  */
-export interface InsertWorkflowStepMessage {
+export interface InsertWorkflowStepMessage extends PresetsPatch {
   type: typeof MESSAGE_TYPES.INSERT_WORKFLOW_STEP;
   afterIndex: number;
   step: WorkflowStep;
   /** What inserted the step; absent means a clipboard paste. */
   source?: InsertStepSource;
-  /**
-   * Condition presets the step refers to (a step preset's carried
-   * conditions). Applied in the same mutation as the step: a missing name is
-   * added, an identical one skipped, a different one refuses the insert.
-   */
-  conditions?: Record<string, ConditionPreset>;
   mutation?: WorkflowDefinitionMutation;
 }
 
 /**
- * Set or delete one entry of the workflow's own `stepPresets` map
- * (webview -> extension). The host validates the name and the preset, writes
+ * Set or delete one entry of the workflow's own `stepPresets` map, or replace
+ * the whole map (webview -> extension). The host validates the name and the preset, writes
  * the map as one definition mutation, and re-sends the workflow properties.
  */
-export interface SetWorkflowStepPresetMessage {
+export type SetWorkflowStepPresetMessage = {
   type: typeof MESSAGE_TYPES.SET_WORKFLOW_STEP_PRESET;
-  name: string;
-  /** The preset to store; `null` deletes the named entry. */
-  preset: StepPreset | null;
-  /**
-   * `true` requires the name to exist (a confirmed replace), `false` requires
-   * it to be absent; omitted, the write does not care.
-   */
-  expectExisting?: boolean;
-  /** Existing name to rename in the same definition write. */
-  renameFrom?: string;
   mutation?: WorkflowDefinitionMutation;
-}
+} & (
+  | {
+      name: string;
+      /** The preset to store; `null` deletes the named entry. */
+      preset: StepPreset | null;
+      /**
+       * `true` requires the name to exist (a confirmed replace), `false`
+       * requires it to be absent; omitted, the write does not care.
+       */
+      expectExisting?: boolean;
+      /** Existing name to rename in the same definition write. */
+      renameFrom?: string;
+      presets?: undefined;
+    }
+  | {
+      /**
+       * The workflow's whole `stepPresets` map, replacing the current one in
+       * one write and one undo entry. An empty object removes the map.
+       */
+      presets: Record<string, StepPreset>;
+      name?: undefined;
+    }
+);
 
 /**
  * Reorder prompts message (webview -> extension)
@@ -3806,6 +3841,13 @@ export interface UndoRedoSyncMessage {
    */
   clearedWorkflowProperties?: string[];
   workflowName?: string;
+  /**
+   * Inside an inline projection: the containing workflow's worktree presets
+   * this undo or redo takes back (`null` entries) or restores, so it reverts
+   * the copy a pick made together with the pick. Same field as
+   * `UpdateWorkflowPropertiesMessage`'s patch; `mergePresetsPatch` applies it.
+   */
+  worktreePresets?: Record<string, WorktreePreset | null>;
   mutation?: WorkflowDefinitionMutation;
 }
 

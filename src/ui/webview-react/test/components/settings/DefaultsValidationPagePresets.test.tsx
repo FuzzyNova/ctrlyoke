@@ -7,6 +7,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DefaultsValidationPage } from "@components/settings/defaults/DefaultsValidationPage";
+import { ConditionPresetsCard } from "@components/settings/defaults/ConditionPresetsCard";
 import { SETTING_SCOPES } from "@/types/messages";
 import { useUiStore } from "@store/uiStore";
 import {
@@ -98,13 +99,18 @@ function renderPage(
     },
     isMultiRoot: false,
   };
+  const pageProps = {
+    settings,
+    activeScope: options.scope ?? SETTING_SCOPES.WORKSPACE,
+    onUpdate,
+    onReset: () => undefined,
+  };
+  // The default cards live on Validation; the library card on Definitions.
   render(
-    <DefaultsValidationPage
-      settings={settings}
-      activeScope={options.scope ?? SETTING_SCOPES.WORKSPACE}
-      onUpdate={onUpdate}
-      onReset={() => undefined}
-    />
+    <>
+      <DefaultsValidationPage {...pageProps} />
+      <ConditionPresetsCard {...pageProps} />
+    </>
   );
   return onUpdate;
 }
@@ -137,7 +143,7 @@ describe("DefaultsValidationPage condition presets card", () => {
       );
       onUpdate.mockClear();
       fireEvent.click(
-        screen.getByLabelText("Use other as a default for new workflows")
+        screen.getByLabelText("Add other to new workflows")
       );
       expect(onUpdate).toHaveBeenCalledWith(SETTING_PATHS.DEFAULTS_CONDITIONS, [
         "typecheck",
@@ -235,7 +241,7 @@ describe("DefaultsValidationPage condition presets card", () => {
       defaultNames: ["typecheck"],
     });
     const committedBox = screen.getByLabelText(
-      "Use committed as a default for new workflows"
+      "Add committed to new workflows"
     ) as HTMLInputElement;
     expect(committedBox.checked).toBe(false);
     fireEvent.click(committedBox);
@@ -246,7 +252,7 @@ describe("DefaultsValidationPage condition presets card", () => {
 
     onUpdate.mockClear();
     fireEvent.click(
-      screen.getByLabelText("Use typecheck as a default for new workflows")
+      screen.getByLabelText("Add typecheck to new workflows")
     );
     expect(onUpdate).toHaveBeenCalledWith(
       SETTING_PATHS.DEFAULTS_CONDITIONS,
@@ -352,7 +358,7 @@ describe("DefaultsValidationPage default conditions", () => {
     expect(screen.queryByTestId("stub-editor-global-default-end")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Edit preset/ }));
     expect(useUiStore.getState().globalSettingsRevealRequest?.id).toBe(
-      "landmark:validation.conditionPresets"
+      "landmark:definitions.conditionPresets"
     );
     choose("Default End Condition", "None");
     expect(onUpdate).toHaveBeenLastCalledWith(
@@ -364,5 +370,26 @@ describe("DefaultsValidationPage default conditions", () => {
   it("keeps a reference to a missing preset and warns", () => {
     renderPage({ endCondition: { use: "gone" } });
     expect(screen.getByText(/'gone'/)).toBeInTheDocument();
+  });
+
+  it("toggles mcp on an active-scope row; built-in and other-scope rows are read-only", () => {
+    const onUpdate = renderPage({
+      library: { typecheck },
+      otherLibrary: { other: typecheck },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "typecheck preset" }));
+    fireEvent.click(
+      screen.getByLabelText("Available to agents (MCP) for typecheck")
+    );
+    expect(onUpdate).toHaveBeenCalledWith(
+      `${SETTING_PATHS.CONDITION_PRESETS}.typecheck`,
+      { ...typecheck, mcp: false }
+    );
+    for (const name of ["committed", "other"]) {
+      fireEvent.click(screen.getByRole("button", { name: `${name} preset` }));
+      expect(
+        screen.getByLabelText(`Available to agents (MCP) for ${name}`)
+      ).toBeDisabled();
+    }
   });
 });

@@ -22,7 +22,11 @@ import {
   CONDITION_PRESET_UNRESOLVED_REASONS,
   resolveConditionPreset,
 } from "../types/ConditionPresetResolver";
-import { formatDeclaredPresetList, getDeclaredPreset } from "./McpNamedPresets";
+import {
+  agentVisiblePresets,
+  formatDeclaredPresetList,
+  getDeclaredPreset,
+} from "./McpNamedPresets";
 
 type ConditionField =
   | typeof CONDITION_USE_SITES.END_CONDITION
@@ -37,24 +41,28 @@ export function summarizeMcpConditionPresets(
   workingFile: WorkingFile,
   defaultMaxRetries: number
 ): McpConditionPresetSummary[] {
-  return Object.entries(workingFile.conditions ?? {}).map(([name, preset]) => ({
-    name,
-    usedAs: preset.usedAs,
-    script: promptFirstLinePreview(
-      preset.script,
-      STEP_LISTING_PROMPT_PREVIEW_MAX_CHARS
-    ),
-    params: [...(preset.params ?? [])],
-    maxRetries: resolveRetryBudgetMaxRetries(preset, defaultMaxRetries),
-  }));
+  return Object.entries(agentVisiblePresets(workingFile.conditions)).map(
+    ([name, preset]) => ({
+      name,
+      usedAs: preset.usedAs,
+      script: promptFirstLinePreview(
+        preset.script,
+        STEP_LISTING_PROMPT_PREVIEW_MAX_CHARS
+      ),
+      params: [...(preset.params ?? [])],
+      maxRetries: resolveRetryBudgetMaxRetries(preset, defaultMaxRetries),
+    })
+  );
 }
 
 /** "committed, inspect (params: BUG_FILE)", or "none". */
 function formatPresetList(workingFile: WorkingFile): string {
-  return formatDeclaredPresetList(workingFile.conditions, (name, preset) =>
-    preset.params && preset.params.length > 0
-      ? `${name} (params: ${preset.params.join(", ")})`
-      : name
+  return formatDeclaredPresetList(
+    agentVisiblePresets(workingFile.conditions),
+    (name, preset) =>
+      preset.params && preset.params.length > 0
+        ? `${name} (params: ${preset.params.join(", ")})`
+        : name
   );
 }
 
@@ -82,7 +90,7 @@ export function formatUngatedAppendedStepsWarning(
   );
   if (
     indices.length === 0 ||
-    Object.keys(workingFile.conditions ?? {}).length === 0
+    Object.keys(agentVisiblePresets(workingFile.conditions)).length === 0
   ) {
     return undefined;
   }
@@ -90,7 +98,7 @@ export function formatUngatedAppendedStepsWarning(
   if (ungatedLaneIndices.length === 0) return warning;
   const lanes = [...ungatedLaneIndices].sort((a, b) => a - b);
   const recommended = getDeclaredPreset(
-    workingFile.conditions,
+    agentVisiblePresets(workingFile.conditions),
     LANE_COMMIT_PRESET_NAME
   )
     ? ` such as { "use": "${LANE_COMMIT_PRESET_NAME}" }`
@@ -113,7 +121,7 @@ export function materializeMcpConditionPreset(
   defaultMaxRetries = 0
 ): EndCondition | PreCondition {
   const result = resolveConditionPreset(
-    workingFile.conditions,
+    agentVisiblePresets(workingFile.conditions),
     reference,
     field,
     defaultMaxRetries
@@ -138,13 +146,13 @@ export function materializeMcpScriptPreset(
   reference: ConditionPresetReference
 ) {
   const result = resolveConditionPreset(
-    workingFile.conditions,
+    agentVisiblePresets(workingFile.conditions),
     reference,
     CONDITION_USE_SITES.SCRIPT_STEP
   );
   if (!result.resolved) {
     const usable = Object.fromEntries(
-      Object.entries(workingFile.conditions ?? {}).filter(
+      Object.entries(agentVisiblePresets(workingFile.conditions)).filter(
         ([, preset]) => preset.usedAs === CONDITION_PRESET_USED_AS.ANY
       )
     );

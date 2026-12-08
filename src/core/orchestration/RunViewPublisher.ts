@@ -1,3 +1,4 @@
+import { expandStepPresetReferences } from "../../types/StepPresetLinks";
 import { findRunViewBodyCandidates } from "../../utils/RunViewBodyFind";
 import { RUN_VIEW_INITIAL_BODY_BUDGET_BYTES } from "../../utils/RunViewPaging";
 import {
@@ -1028,12 +1029,16 @@ export class RunViewPublisher implements RunLifecycleViewPort {
           runRef: shownRun.runRef,
         })
       : this.resolveAddressFilePath(workspaceRoot, address);
-    const workingFile = stripLegacyWorkingFileLineageMetadata(
-      shownRun
-        ? await ChildRunStore.readRunFileForDisplay(workspaceRoot, shownRun)
-        : (JSON.parse(
-            await fs.promises.readFile(filePath, "utf-8")
-          ) as WorkingFile)
+    // Linked steps expand here (the read boundary); `readRunFileForDisplay`
+    // already did, and expansion is idempotent.
+    const workingFile = expandStepPresetReferences(
+      stripLegacyWorkingFileLineageMetadata(
+        shownRun
+          ? await ChildRunStore.readRunFileForDisplay(workspaceRoot, shownRun)
+          : (JSON.parse(
+              await fs.promises.readFile(filePath, "utf-8")
+            ) as WorkingFile)
+      )
     );
     Log.debug(`${logPrefix} definition read at ${Date.now() - startTime}ms`);
 
@@ -1729,9 +1734,10 @@ export class RunViewPublisher implements RunLifecycleViewPort {
         kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
         runRef,
       });
-      const workingFile = JSON.parse(
-        await fs.promises.readFile(filePath, "utf-8")
-      ) as WorkingFile;
+      // A linked step's colour may come from its preset: read it expanded.
+      const workingFile = expandStepPresetReferences(
+        JSON.parse(await fs.promises.readFile(filePath, "utf-8")) as WorkingFile
+      );
       const color = workingFile.steps?.[indices[0]]?.color ?? null;
       const definitionRevision = workingFile.definitionRevision;
       for (const [clientId] of targets) {

@@ -1,8 +1,13 @@
+import { useEditedLinkedStep } from "@hooks/useEditedLinkedStep";
+import { LinkedStepUses } from "./LinkedStepUses";
+import { useConditionPresetPicker } from "@hooks/useConditionPresetPicker";
 import { WorkflowVariableValue } from "@components/shared/WorkflowVariableValue";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import type { ErrorBehavior } from "@root/types/CtrlYokeTypes";
 import { getStepDraftContent } from "@utils/stepDraftContent";
 import { useElementNarrow } from "../../hooks/useElementNarrow";
+import { useIsMobile } from "../../hooks/useMediaQuery";
+import { Button } from "../shared/Button";
 import { useCompatibilityDiagnostics } from "../../hooks/useCompatibilityDiagnostics";
 import {
   useEditorStore,
@@ -141,7 +146,10 @@ import {
 import { ConditionSourceSelect } from "../shared/ConditionSourceSelect";
 import { PresetReferenceSummary } from "../shared/PresetReferenceSummary";
 import { useBulkSelectionGates } from "../../hooks/useBulkSelectionGates";
-import { useEditorConditionCatalog } from "../../hooks/useEditorConditionCatalog";
+import {
+  useEditorConditionCatalog,
+  useEditorResolvableConditions,
+} from "../../hooks/useEditorConditionCatalog";
 import { useModelDropdownHiding } from "../../hooks/useModelDropdownHiding";
 import { modelSummaryLabel } from "../../utils/modelLabels";
 
@@ -211,7 +219,11 @@ export const PromptPropertiesDrawer: React.FC<PromptPropertiesDrawerProps> = ({
   const selectionCapabilities = bulkGates.capabilities;
   const bulkEditable = new Set<string>(BULK_EDITABLE_PROMPT_STEP_KEYS);
   const bulkEditDisabledReason = bulkGates.promptPropertyDisabledReason;
+  const editedLinkedStep = useEditedLinkedStep();
+  // A linked step's preset content is read-only: every property is part of it.
+  const linkedContentLocked = editedLinkedStep?.contentLocked === true;
   const fieldDisabled = (key: keyof typeof properties) =>
+    linkedContentLocked ||
     Boolean(
       multiSelection &&
       (!bulkEditable.has(key) ||
@@ -242,6 +254,7 @@ export const PromptPropertiesDrawer: React.FC<PromptPropertiesDrawerProps> = ({
   const promptText = useEditorStore((s) => s.promptText);
   const { hiddenDropdownOptions, hideDropdownOption, unhideDropdownOption } =
     useUiStore();
+  const isMobile = useIsMobile();
   // Driven by PROPERTY_DEFAULTS, which lists every PropertyValues key, so a
   // new drawer property is reset without touching this handler.
   const handleResetAllToInherit = useCallback(() => {
@@ -261,6 +274,7 @@ export const PromptPropertiesDrawer: React.FC<PromptPropertiesDrawerProps> = ({
   // resolving through the three-tier chain: prompt → workflow → global settings.
 
   const editorConditionCatalog = useEditorConditionCatalog();
+  const resolvableConditions = useEditorResolvableConditions();
   const resolvedHarness = (workflowProperties.harness ??
     globalSettings.harness) as HarnessId;
   const defaultHarnessLabel = `Inherit (${HARNESS_DISPLAY_NAMES[resolvedHarness] ?? resolvedHarness})`;
@@ -611,6 +625,7 @@ export const PromptPropertiesDrawer: React.FC<PromptPropertiesDrawerProps> = ({
     displayedProperties.preCondition
   );
   const conditionPresets = editorConditionCatalog;
+  const conditionPicker = useConditionPresetPicker();
   const endConditionValue = displayedProperties.endCondition;
   const preConditionValue = displayedProperties.preCondition;
   // A preset is written as a reference, never a copy (so a later change to the
@@ -1168,12 +1183,11 @@ export const PromptPropertiesDrawer: React.FC<PromptPropertiesDrawerProps> = ({
                 <StepColorField idPrefix="prop-step" />
               )}
             </DrawerRow>
-          </div>
-        )}
 
-        {/* Page: Context */}
-        {activePage === DRAWER_PAGES.CONTEXT && (
-          <div className="space-y-2">
+            {/* Session group: resume, session id and prior context */}
+            <h3 className="pt-1 text-xs font-semibold uppercase tracking-wide text-description-fg">
+              Session
+            </h3>
             <DrawerRow narrow={isNarrow}>
               {/* Resume Session — paired control with Session ID below */}
               <PropertyGroup className="flex flex-col gap-1">
@@ -1287,6 +1301,33 @@ export const PromptPropertiesDrawer: React.FC<PromptPropertiesDrawerProps> = ({
           </div>
         )}
 
+        {/* Page: Definitions — a step defines nothing; the workflow does */}
+        {activePage === DRAWER_PAGES.DEFINITIONS && (
+          <div className="space-y-2">
+            <p className="text-xs text-description-fg">
+              Variables and presets are defined on the workflow.
+            </p>
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() =>
+                useUiStore
+                  .getState()
+                  .openWorkflowDefinitions({ mobile: isMobile })
+              }
+            >
+              Open workflow definitions
+            </Button>
+            {editedLinkedStep && (
+              <LinkedStepUses
+                step={editedLinkedStep.step}
+                presetName={editedLinkedStep.state.preset}
+                isMobile={isMobile}
+              />
+            )}
+          </div>
+        )}
+
         {/* Page: Validation */}
         {activePage === DRAWER_PAGES.VALIDATION && (
           <div className="space-y-4">
@@ -1305,6 +1346,8 @@ export const PromptPropertiesDrawer: React.FC<PromptPropertiesDrawerProps> = ({
                 triggerAriaLabel="Pre-Condition"
                 site={CONDITION_USE_SITES.PRE_CONDITION}
                 conditions={conditionPresets}
+                {...conditionPicker}
+                libraryResolves
                 value={preConditionSource}
                 onChange={changePreConditionSource}
                 inheritLabel={preConditionInheritLabel}
@@ -1339,7 +1382,7 @@ export const PromptPropertiesDrawer: React.FC<PromptPropertiesDrawerProps> = ({
                 isConditionReference(preConditionValue) && (
                   <PresetReferenceSummary
                     reference={preConditionValue}
-                    conditions={conditionPresets}
+                    conditions={resolvableConditions}
                     site={CONDITION_USE_SITES.PRE_CONDITION}
                     onChange={(next) =>
                       setProperty(PROMPT_PROPERTIES.PRE_CONDITION, next)
@@ -1367,6 +1410,8 @@ export const PromptPropertiesDrawer: React.FC<PromptPropertiesDrawerProps> = ({
                 triggerAriaLabel="End Condition"
                 site={CONDITION_USE_SITES.END_CONDITION}
                 conditions={conditionPresets}
+                {...conditionPicker}
+                libraryResolves
                 value={endConditionSource}
                 onChange={changeEndConditionSource}
                 inheritLabel={endConditionInheritLabel}
@@ -1401,7 +1446,7 @@ export const PromptPropertiesDrawer: React.FC<PromptPropertiesDrawerProps> = ({
                 isConditionReference(endConditionValue) && (
                   <PresetReferenceSummary
                     reference={endConditionValue}
-                    conditions={conditionPresets}
+                    conditions={resolvableConditions}
                     site={CONDITION_USE_SITES.END_CONDITION}
                     onChange={(next) =>
                       setProperty(PROMPT_PROPERTIES.END_CONDITION, next)

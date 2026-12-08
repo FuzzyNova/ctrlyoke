@@ -31,6 +31,7 @@ import type {
   WorkflowViewAddress,
 } from "../../types/CtrlYokeTypes";
 import {
+  ACTION_TYPES,
   EXECUTION_STATES,
   INLINE_FILE_CHILD_NOT_RUN_MESSAGE,
   INLINE_FILE_TRUSTED_ROOTS_READ_ONLY_MESSAGE,
@@ -42,6 +43,7 @@ import {
 } from "../../types/DashboardConstants";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { verifyRunDefinitionFile } from "../../utils/RunDefinitionAnchor";
+import { worktreePresetsPatchBetween } from "../../utils/PresetsPatch";
 import {
   INSERT_STEP_SOURCES,
   RUN_DEFINITION_INTEGRITY,
@@ -136,8 +138,15 @@ async function bindDraftInstance(
       queue.expectDefinitionRevision(revision),
     replaceStepByKey: (
       key: string,
-      build: (existing: WorkflowStep | undefined) => WorkflowStep
-    ) => WorkflowInstance.prototype.replaceStepByKey.call(instance, key, build),
+      build: (existing: WorkflowStep | undefined) => WorkflowStep,
+      presetsPatch?: Parameters<WorkflowInstance["replaceStepByKey"]>[2]
+    ) =>
+      WorkflowInstance.prototype.replaceStepByKey.call(
+        instance,
+        key,
+        build,
+        presetsPatch
+      ),
   };
   (orchestrator as any).getInstanceForClient = () => instance;
   return queue;
@@ -1282,6 +1291,71 @@ suite("InlineProjectionService", () => {
       assert.strictEqual((definition as any).stepPresets, undefined);
     });
 
+    test("one whole-map replacement is one revision on a run file and an inline projection", async () => {
+      const { runAddress, runPath } = await promoteToRun();
+      viewAs(orchestrator, [[CLIENT_A, runAddress]]);
+      const revision = (await readJson(runPath)).definitionRevision ?? 1;
+      await orchestrator.setWorkflowStepPreset(
+        mutationFor(runAddress, revision),
+        { name: "fix", preset: preset as any },
+        CLIENT_A
+      );
+      assert.strictEqual(
+        await orchestrator.setWorkflowStepPreset(
+          mutationFor(runAddress, revision + 1),
+          { presets: { other: other as any, fix: preset as any } },
+          CLIENT_A
+        ),
+        true
+      );
+      let after = await readJson(runPath);
+      assert.deepStrictEqual(Object.keys((after as any).stepPresets), [
+        "other",
+        "fix",
+      ]);
+      assert.strictEqual(after.definitionRevision, revision + 2);
+
+      // Identical map: nothing written, no revision bump.
+      assert.strictEqual(
+        await orchestrator.setWorkflowStepPreset(
+          mutationFor(runAddress, revision + 2),
+          { presets: { other: other as any, fix: preset as any } },
+          CLIENT_A
+        ),
+        false
+      );
+
+      const address = await orchestrator.openInlineProjection(
+        CLIENT_A,
+        runAddress,
+        wrapperId
+      );
+      await orchestrator.setWorkflowStepPreset(
+        mutationFor(address, revision + 2),
+        { presets: { fix: preset as any } },
+        CLIENT_A
+      );
+      after = await readJson(runPath);
+      const definition = authoredOf((after.steps![1] as any).workflow);
+      assert.deepStrictEqual((definition as any).stepPresets, { fix: preset });
+      assert.deepStrictEqual(Object.keys((after as any).stepPresets), [
+        "other",
+        "fix",
+      ]);
+
+      // An empty map removes the key.
+      await orchestrator.setWorkflowStepPreset(
+        mutationFor(address, revision + 3),
+        { presets: {} },
+        CLIENT_A
+      );
+      after = await readJson(runPath);
+      assert.strictEqual(
+        (authoredOf((after.steps![1] as any).workflow) as any).stepPresets,
+        undefined
+      );
+    });
+
     test("a draft writes through its bound instance and keeps the queue in step with disk", async () => {
       const queue = await bindDraftInstance(orchestrator, draftPath);
       const instance = (orchestrator as any).getInstanceForClient();
@@ -1336,7 +1410,7 @@ suite("InlineProjectionService", () => {
       { prompt: "with gate" } as WorkflowStep,
       CLIENT_A,
       INSERT_STEP_SOURCES.PRESET,
-      { tests: gate } as any
+      { conditions: { tests: gate } } as any
     );
     let after = await readJson(runPath);
     assert.strictEqual(after.definitionRevision, revision + 1);
@@ -1351,7 +1425,7 @@ suite("InlineProjectionService", () => {
       { prompt: "again" } as WorkflowStep,
       CLIENT_A,
       INSERT_STEP_SOURCES.PRESET,
-      { tests: { script: "npm test", usedAs: "any" } } as any
+      { conditions: { tests: { script: "npm test", usedAs: "any" } } } as any
     );
     after = await readJson(runPath);
     definition = authoredOf((after.steps![1] as any).workflow);
@@ -1367,7 +1441,7 @@ suite("InlineProjectionService", () => {
           { prompt: "conflict" } as WorkflowStep,
           CLIENT_A,
           INSERT_STEP_SOURCES.PRESET,
-          { tests: { usedAs: "any", script: "other" } } as any
+          { conditions: { tests: { usedAs: "any", script: "other" } } } as any
         ),
       /different condition preset named 'tests'/
     );
@@ -1376,6 +1450,185 @@ suite("InlineProjectionService", () => {
     definition = authoredOf((final.steps![1] as any).workflow);
     assert.strictEqual(definition.steps.length, stepCount);
     assert.deepStrictEqual((definition as any).conditions, { tests: gate });
+  });
+
+  test("an update, final-step save and queued step commit their presets patch into the inline definition's own maps, with the step", async () => {
+    const { runAddress, runPath } = await promoteToRun();
+    viewAs(orchestrator, [[CLIENT_A, runAddress]]);
+    const revision = (await readJson(runPath)).definitionRevision ?? 1;
+    const address = await orchestrator.openInlineProjection(
+      CLIENT_A,
+      runAddress,
+      wrapperId
+    );
+    const gate = { usedAs: "any", script: "npm test" } as any;
+    const isolated = { mode: "isolated" } as any;
+    const inlineOf = async () =>
+      authoredOf(((await readJson(runPath)).steps![1] as any).workflow) as any;
+
+    await orchestrator.updatePromptInQueue(
+      mutationFor(address, revision),
+      0,
+      "edited",
+      {},
+      undefined,
+      undefined,
+      CLIENT_A,
+      { conditions: { tests: gate }, worktreePresets: { isolated } }
+    );
+    let after = await readJson(runPath);
+    assert.strictEqual(after.definitionRevision, revision + 1);
+    let definition = await inlineOf();
+    assert.strictEqual(definition.steps[0].prompt, "edited");
+    assert.deepStrictEqual(definition.conditions, { tests: gate });
+    // The copy goes into the definition the step is written in, never the
+    // run's own maps: an inline child's root worktree reference resolves
+    // against its containing definition.
+    assert.deepStrictEqual(definition.worktreePresets, { isolated });
+    assert.strictEqual((after as any).conditions, undefined);
+    assert.strictEqual((after as any).worktreePresets, undefined);
+
+    await orchestrator.updateFinalStepInQueue(
+      mutationFor(address, revision + 1),
+      { prompt: "wrap up" } as WorkflowStep,
+      undefined,
+      CLIENT_A,
+      { conditions: { lint: { usedAs: "any", script: "npm run lint" } as any } }
+    );
+    after = await readJson(runPath);
+    assert.strictEqual(after.definitionRevision, revision + 2);
+    definition = await inlineOf();
+    assert.strictEqual(definition.finalStep.prompt, "wrap up");
+    assert.deepStrictEqual(Object.keys(definition.conditions), [
+      "tests",
+      "lint",
+    ]);
+
+    const stepCount = definition.steps.length;
+    await orchestrator.executeEphemeralPrompt(
+      "queued",
+      {},
+      ACTION_TYPES.QUEUE,
+      undefined,
+      CLIENT_A,
+      mutationFor(address, revision + 2),
+      { stepPresets: { fix: { step: { prompt: "fix" } } as any } }
+    );
+    after = await readJson(runPath);
+    assert.strictEqual(after.definitionRevision, revision + 3);
+    definition = await inlineOf();
+    assert.strictEqual(definition.steps.length, stepCount + 1);
+    assert.deepStrictEqual(Object.keys(definition.stepPresets), ["fix"]);
+  });
+
+  test("a conflicting presets patch refuses an inline update, final-step save and queued step and writes nothing", async () => {
+    const { runAddress, runPath } = await promoteToRun();
+    viewAs(orchestrator, [[CLIENT_A, runAddress]]);
+    const revision = (await readJson(runPath)).definitionRevision ?? 1;
+    const address = await orchestrator.openInlineProjection(
+      CLIENT_A,
+      runAddress,
+      wrapperId
+    );
+    await orchestrator.updatePromptInQueue(
+      mutationFor(address, revision),
+      0,
+      "seed",
+      {},
+      undefined,
+      undefined,
+      CLIENT_A,
+      { worktreePresets: { isolated: { mode: "isolated" } as any } }
+    );
+    const before = await fs.readFile(runPath, "utf8");
+    const conflict = {
+      worktreePresets: { isolated: { mode: "merge-back" } as any },
+    };
+    const mutation = mutationFor(address, revision + 1);
+
+    await assert.rejects(
+      () =>
+        orchestrator.updatePromptInQueue(
+          mutation,
+          0,
+          "nope",
+          {},
+          undefined,
+          undefined,
+          CLIENT_A,
+          conflict
+        ),
+      /different worktree preset named 'isolated'/
+    );
+    await assert.rejects(
+      () =>
+        orchestrator.updateFinalStepInQueue(
+          mutation,
+          { prompt: "nope" } as WorkflowStep,
+          undefined,
+          CLIENT_A,
+          conflict
+        ),
+      /different worktree preset named 'isolated'/
+    );
+    await assert.rejects(
+      () =>
+        orchestrator.executeEphemeralPrompt(
+          "nope",
+          {},
+          ACTION_TYPES.QUEUE,
+          undefined,
+          CLIENT_A,
+          mutation,
+          conflict
+        ),
+      /different worktree preset named 'isolated'/
+    );
+    assert.strictEqual(await fs.readFile(runPath, "utf8"), before);
+  });
+
+  test("a multi-select update commits its presets patch into the inline definition's own maps, and a conflict writes nothing", async () => {
+    const { runAddress, runPath } = await promoteToRun();
+    viewAs(orchestrator, [[CLIENT_A, runAddress]]);
+    const revision = (await readJson(runPath)).definitionRevision ?? 1;
+    const address = await orchestrator.openInlineProjection(
+      CLIENT_A,
+      runAddress,
+      wrapperId
+    );
+    const gate = { usedAs: "any", script: "npm test" } as any;
+    const inlineOf = async () =>
+      authoredOf(((await readJson(runPath)).steps![1] as any).workflow) as any;
+
+    await orchestrator.updateStepsInQueue(
+      mutationFor(address, revision),
+      [0],
+      { endCondition: { use: "tests" } },
+      undefined,
+      CLIENT_A,
+      { conditions: { tests: gate } }
+    );
+    const after = await readJson(runPath);
+    assert.strictEqual(after.definitionRevision, revision + 1);
+    const definition = await inlineOf();
+    assert.deepStrictEqual(definition.steps[0].endCondition, { use: "tests" });
+    assert.deepStrictEqual(definition.conditions, { tests: gate });
+    assert.strictEqual((after as any).conditions, undefined);
+
+    const before = await fs.readFile(runPath, "utf8");
+    await assert.rejects(
+      () =>
+        orchestrator.updateStepsInQueue(
+          mutationFor(address, revision + 1),
+          [0],
+          { preCondition: { use: "tests" } },
+          undefined,
+          CLIENT_A,
+          { conditions: { tests: { usedAs: "any", script: "other" } as any } }
+        ),
+      /Cannot update the steps: .*different condition preset named 'tests'/
+    );
+    assert.strictEqual(await fs.readFile(runPath, "utf8"), before);
   });
 
   test("an insert, a property and a rename each commit once", async () => {
@@ -2442,6 +2695,239 @@ suite("InlineProjectionService", () => {
       assert.deepStrictEqual(
         (await host.getViewDefinition(CLIENT_A))?.containingWorktreePresets,
         filePresets
+      );
+    });
+
+    test("picking a library worktree preset for a single-step projection root copies into the containing workflow in one write and skips identical entries", async () => {
+      const draft = await readJson(draftPath);
+      (draft.steps![1] as any).workflow = { prompt: "solo" };
+      await writeTrustedRunFile(draftPath, draft);
+      await bindDraftInstance(orchestrator, draftPath);
+      const messages = viewAs(orchestrator, [[CLIENT_A, draftAddress]]);
+      const revision = (await readJson(draftPath)).definitionRevision ?? 1;
+      const address = await orchestrator.openInlineProjection(
+        CLIENT_A,
+        draftAddress,
+        wrapperId
+      );
+      const quietLane = { mode: "managed", merge: true, mcp: false } as const;
+
+      await orchestrator.updateWorkingFileProperties(
+        mutationFor(address, revision),
+        { worktree: { use: "quietLane" } },
+        {
+          presetsPatch: {
+            worktreePresets: { quietLane: structuredClone(quietLane) },
+          },
+        },
+        CLIENT_A
+      );
+      const after = await readJson(draftPath);
+      assert.strictEqual(after.definitionRevision, revision + 1);
+      assert.deepStrictEqual(after.worktreePresets, { quietLane });
+      assert.deepStrictEqual((after.steps![1] as any).workflow, {
+        prompt: "solo",
+        worktree: { use: "quietLane" },
+      });
+      assert.deepStrictEqual(
+        lastView(messages, CLIENT_A).containingWorktreePresets,
+        { quietLane }
+      );
+
+      // Identical existing entry is not duplicated or rejected.
+      await orchestrator.updateWorkingFileProperties(
+        mutationFor(address, revision + 1),
+        { worktree: { use: "quietLane" } },
+        {
+          presetsPatch: {
+            worktreePresets: {
+              quietLane: { mcp: false, merge: true, mode: "managed" },
+            },
+          },
+        },
+        CLIENT_A
+      );
+      const afterSame = await readJson(draftPath);
+      assert.deepStrictEqual(afterSame.worktreePresets, { quietLane });
+      assert.deepStrictEqual(Object.keys(afterSame.worktreePresets ?? {}), [
+        "quietLane",
+      ]);
+
+      // A conflicting entry under the same name refuses the whole write.
+      await assert.rejects(
+        () =>
+          orchestrator.updateWorkingFileProperties(
+            mutationFor(address, afterSame.definitionRevision ?? revision + 1),
+            { worktree: { use: "quietLane" } },
+            {
+              presetsPatch: {
+                worktreePresets: {
+                  quietLane: { mode: "managed", merge: false },
+                },
+              },
+            },
+            CLIENT_A
+          ),
+        /different worktree preset named 'quietLane'/
+      );
+      const afterConflict = await readJson(draftPath);
+      assert.deepStrictEqual(afterConflict.worktreePresets, { quietLane });
+    });
+
+    test("picking a library worktree preset for a projection root on a run copies into the run's containing map", async () => {
+      const { runAddress, runPath } = await promoteToRun();
+      viewAs(orchestrator, [[CLIENT_A, runAddress]]);
+      const revision = (await readJson(runPath)).definitionRevision ?? 1;
+      const address = await orchestrator.openInlineProjection(
+        CLIENT_A,
+        runAddress,
+        wrapperId
+      );
+      const runLane = { mode: "managed", merge: true } as const;
+
+      await orchestrator.updateWorkingFileProperties(
+        mutationFor(address, revision),
+        { worktree: { use: "runLane" } },
+        { presetsPatch: { worktreePresets: { runLane } } },
+        CLIENT_A
+      );
+      const after = await readJson(runPath);
+      assert.strictEqual(after.definitionRevision, revision + 1);
+      assert.deepStrictEqual(after.worktreePresets, { runLane });
+      const inline = authoredOf((after.steps![1] as any).workflow) as any;
+      assert.deepStrictEqual(inline.worktree, { use: "runLane" });
+      assert.strictEqual(inline.worktreePresets, undefined);
+    });
+
+    test("a nested inline projection root worktree patch lands in its immediate containing definition", async () => {
+      await bindDraftInstance(orchestrator, draftPath);
+      const messages = viewAs(orchestrator, [[CLIENT_A, draftAddress]]);
+      const revision = (await readJson(draftPath)).definitionRevision ?? 1;
+      const level1 = await orchestrator.openInlineProjection(
+        CLIENT_A,
+        draftAddress,
+        wrapperId
+      );
+      const level2 = await orchestrator.openInlineProjection(
+        CLIENT_A,
+        level1,
+        "p2"
+      );
+      const lane = { mode: "managed", merge: false } as const;
+
+      await orchestrator.updateWorkingFileProperties(
+        mutationFor(level2, revision),
+        { worktree: { use: "nestedLane" } },
+        { presetsPatch: { worktreePresets: { nestedLane: lane } } },
+        CLIENT_A
+      );
+      const after = await readJson(draftPath);
+      assert.strictEqual(after.definitionRevision, revision + 1);
+      assert.strictEqual(after.worktreePresets, undefined);
+      const outer = authoredOf((after.steps![1] as any).workflow) as any;
+      assert.deepStrictEqual(outer.worktreePresets, { nestedLane: lane });
+      assert.deepStrictEqual(outer.steps[1].workflow.worktree, {
+        use: "nestedLane",
+      });
+      assert.deepStrictEqual(
+        lastView(messages, CLIENT_A).containingWorktreePresets,
+        { nestedLane: lane }
+      );
+    });
+
+    test("undoing a library worktree pick takes the copy out of the containing workflow, keeps one that was already there, and redo puts it back", async () => {
+      const draft = await readJson(draftPath);
+      (draft.steps![1] as any).workflow = { prompt: "solo" };
+      await writeTrustedRunFile(draftPath, draft);
+      await bindDraftInstance(orchestrator, draftPath);
+      viewAs(orchestrator, [[CLIENT_A, draftAddress]]);
+      const revision = (await readJson(draftPath)).definitionRevision ?? 1;
+      const address = await orchestrator.openInlineProjection(
+        CLIENT_A,
+        draftAddress,
+        wrapperId
+      );
+      const lane = { mode: "managed", merge: true } as const;
+      const before: Record<string, never> = {};
+      const after = { lane };
+
+      // Pick: root worktree plus the copy, one write.
+      await orchestrator.updateWorkingFileProperties(
+        mutationFor(address, revision),
+        { worktree: { use: "lane" } },
+        { presetsPatch: { worktreePresets: { lane } } },
+        CLIENT_A
+      );
+      let disk = await readJson(draftPath);
+      assert.deepStrictEqual(disk.worktreePresets, after);
+
+      // Undo: what the client sends, the diff between the two catalogs.
+      await orchestrator.updateWorkingFileProperties(
+        mutationFor(address, disk.definitionRevision ?? revision + 1),
+        { worktree: undefined },
+        {
+          allowDeletes: true,
+          presetsPatch: worktreePresetsPatchBetween(after, before),
+        },
+        CLIENT_A
+      );
+      disk = await readJson(draftPath);
+      assert.deepStrictEqual(disk.worktreePresets ?? {}, {});
+      assert.strictEqual(
+        (authoredOf((disk.steps![1] as any).workflow) as any).worktree,
+        undefined
+      );
+
+      // Redo reapplies both.
+      await orchestrator.updateWorkingFileProperties(
+        mutationFor(address, disk.definitionRevision ?? revision + 2),
+        { worktree: { use: "lane" } },
+        { presetsPatch: worktreePresetsPatchBetween(before, after) },
+        CLIENT_A
+      );
+      disk = await readJson(draftPath);
+      assert.deepStrictEqual(disk.worktreePresets, after);
+      assert.deepStrictEqual(
+        (authoredOf((disk.steps![1] as any).workflow) as any).worktree,
+        { use: "lane" }
+      );
+    });
+
+    test("undoing a pick of a preset the containing workflow already held leaves that preset in place", async () => {
+      const lane = { mode: "managed", merge: true } as const;
+      const draft = await readJson(draftPath);
+      (draft.steps![1] as any).workflow = { prompt: "solo" };
+      draft.worktreePresets = { lane };
+      await writeTrustedRunFile(draftPath, draft);
+      await bindDraftInstance(orchestrator, draftPath);
+      viewAs(orchestrator, [[CLIENT_A, draftAddress]]);
+      const revision = (await readJson(draftPath)).definitionRevision ?? 1;
+      const address = await orchestrator.openInlineProjection(
+        CLIENT_A,
+        draftAddress,
+        wrapperId
+      );
+
+      await orchestrator.updateWorkingFileProperties(
+        mutationFor(address, revision),
+        { worktree: { use: "lane" } },
+        { presetsPatch: { worktreePresets: { lane } } },
+        CLIENT_A
+      );
+      // The catalog is the same before and after the pick: nothing to revert.
+      const patch = worktreePresetsPatchBetween({ lane }, { lane });
+      assert.strictEqual(patch, undefined);
+      await orchestrator.updateWorkingFileProperties(
+        mutationFor(address, revision + 1),
+        { worktree: undefined },
+        { allowDeletes: true, presetsPatch: patch },
+        CLIENT_A
+      );
+      const disk = await readJson(draftPath);
+      assert.deepStrictEqual(disk.worktreePresets, { lane });
+      assert.strictEqual(
+        (authoredOf((disk.steps![1] as any).workflow) as any).worktree,
+        undefined
       );
     });
   });

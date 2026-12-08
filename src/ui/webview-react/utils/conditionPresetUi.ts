@@ -18,7 +18,6 @@ import {
   CONDITION_PRESET_PARAM_PATTERN,
   CONDITION_PRESET_UNRESOLVED_REASONS,
   USE_SITE_LABELS,
-  presetAllowsUseSite,
   resolveConditionPreset,
 } from "@root/types/ConditionPresetResolver";
 import type {
@@ -112,14 +111,9 @@ export function conditionSourceOf(value: unknown): ConditionSource {
   return { kind: CONDITION_SOURCE_KINDS.CUSTOM };
 }
 
-/** The workflow's presets whose `usedAs` allows `site`, in map order. */
-export function fittingPresets(
-  conditions: ConditionPresets | undefined,
-  site: ConditionUseSite
-): Array<[name: string, preset: ConditionPreset]> {
-  return Object.entries(conditions ?? {}).filter(([, preset]) =>
-    presetAllowsUseSite(preset.usedAs, site)
-  );
+/** Dashboard-only recovery hint for a missing preset. */
+export function missingPresetWarning(name: string, available: boolean): string {
+  return `Preset '${name}' isn't defined in this workflow${available ? ". Choose it again to copy it back in" : ""}`;
 }
 
 function sentence(text: string): string {
@@ -134,14 +128,15 @@ function sentence(text: string): string {
 export function referenceWarning(
   reference: ConditionPresetReference,
   conditions: ConditionPresets | undefined,
-  site: ConditionUseSite
+  site: ConditionUseSite,
+  available = false
 ): string | undefined {
   const result = resolveConditionPreset(conditions, reference, site);
   if (result.resolved) return undefined;
   switch (result.reason) {
     case CONDITION_PRESET_UNRESOLVED_REASONS.UNKNOWN_PRESET:
     case CONDITION_PRESET_UNRESOLVED_REASONS.UNRESOLVED_IN_PARENT:
-      return `Preset '${reference.use}' isn't defined in this workflow`;
+      return missingPresetWarning(reference.use, available);
     case CONDITION_PRESET_UNRESOLVED_REASONS.USED_AS_MISMATCH:
       return sentence(
         `preset '${reference.use}' can't be used as ${USE_SITE_LABELS[site]}`
@@ -174,7 +169,7 @@ export function customizeReference<T extends ConditionUseSite>(
     defaultMaxRetries
   );
   if (result.resolved) return { ...result.value };
-  const { usedAs: _usedAs, params: _params, ...condition } = preset;
+  const { usedAs: _usedAs, params: _params, mcp: _mcp, ...condition } = preset;
   return {
     ...condition,
     ...(reference.retryPrompt === undefined

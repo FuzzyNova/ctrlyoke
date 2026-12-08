@@ -185,6 +185,7 @@ export interface GlobalSettings {
   defaultErrorBehavior: ErrorBehavior | null;
   worktreePresets: WorktreePresets;
   defaultWorktreePresets: string[];
+  defaultStepPresets: string[];
   conditionPresets: Record<string, ConditionPreset>;
   stepPresets: Record<string, StepPreset>;
   /**
@@ -254,7 +255,7 @@ export interface WorkflowProperties {
   sandboxMode?: SandboxMode;
   worktree?: WorktreeConfig;
   worktreePresets?: WorktreePresets;
-  /** The workflow's own step presets (read-only here; see `WORKFLOW_READ_ONLY_PROPERTY_KEYS`). */
+  /** The workflow's own step presets (written through `SET_WORKFLOW_STEP_PRESET`, not the generic editors; see `WORKFLOW_READ_ONLY_PROPERTY_KEYS`). */
   stepPresets?: Record<string, StepPreset>;
   trustedExternalRoots?: string[] | null;
 }
@@ -582,6 +583,7 @@ const initialGlobalSettings: GlobalSettings = {
   defaultErrorBehavior: null,
   worktreePresets: {},
   defaultWorktreePresets: [],
+  defaultStepPresets: [],
   conditionPresets: {},
   stepPresets: {},
   stepPresetLibrary: { user: {}, workspace: {} },

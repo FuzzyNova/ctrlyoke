@@ -33,6 +33,16 @@ suite("WorktreePresetResolver", () => {
     });
   });
 
+  test("a preset hidden from agents resolves for an authored reference, without its mcp flag", () => {
+    const hidden: WorktreePresets = {
+      quiet: { mode: "managed", merge: false, mcp: false },
+    };
+    assert.deepStrictEqual(resolveWorktreePreset(hidden, { use: "quiet" }), {
+      resolved: true,
+      value: { mode: "managed", merge: false },
+    });
+  });
+
   test("an undefined name, a missing catalog or a prototype name is unresolved", () => {
     for (const [presets, use] of [
       [PRESETS, "missing"],

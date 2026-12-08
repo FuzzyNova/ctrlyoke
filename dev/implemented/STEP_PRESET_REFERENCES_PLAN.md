@@ -1,6 +1,6 @@
 # Step preset references
 
-**Status:** backlog (planned 2026-12-07), high priority. Split out of
+**Status:** implemented (2026-12-08; planned 2026-12-07), high priority. Split out of
 `UNIFIED_PRESET_LIBRARY_PLAN.md`. It reverses decision 1 of
 `dev/implemented/STEP_PRESETS_AND_ADD_STEP_MENU_PLAN.md` ("a step preset is a
 whole step, copied in when it's used").
@@ -68,9 +68,12 @@ Verified 2026-12-07, the boundaries are few:
 | Steps arriving from outside                                         | `INSERT_WORKFLOW_STEP`, `EXECUTE_PROMPT`, MCP `append_step`, CLI `append`                                                                                                                                        |
 
 `mcp-server.ts` also `JSON.parse`s a run file directly in two places
-(around lines 1181 and 1900). Both read only `_runtime`, never steps. Stage 1
-adds a test guard so a new raw reader of `steps` fails in review rather than
-in a run.
+(around lines 1181 and 1900). Both read only `_runtime`, never steps. The
+round 5 review found more raw readers that do read steps
+(`RunContinuationService.readRun`, `ChildRunStore.readRunFileForDisplay` and
+`readRoot`, `ChildDefinitionPreflight`, `ExternalRunWatchCoordinator`,
+`RunViewPublisher`); each is a read boundary too. Stage 1 adds a test guard
+so a new raw reader of `steps` fails in review rather than in a run.
 
 ## Decisions
 
@@ -363,3 +366,8 @@ linked steps.
   Rejected for the same reason: the definition must still resolve when
   opened on its own or extracted to a file. The picker's copy-in covers the
   convenience.
+
+## Progress
+
+Tracked in `UNIFIED_PRESET_LIBRARY_PLAN.md` → Progress, which covers all three
+plans.

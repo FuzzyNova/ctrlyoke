@@ -336,6 +336,33 @@ suite("findUnfinishedPendingSteps and unfinishedStepsRefusal", () => {
     );
   });
 
+  test("names an unresolved step preset reference with its reason", () => {
+    const placeholder = (unresolved: string, extra = {}) => ({
+      prompt: "",
+      presetLink: { preset: "x", fingerprint: "f", unresolved },
+      ...extra,
+    });
+    assert.strictEqual(
+      unfinishedStepsRefusal([
+        { prompt: "a" },
+        placeholder("Step preset 'x' is not defined in this workflow."),
+      ]),
+      "Step 2 can't be used: Step preset 'x' is not defined in this workflow, so this workflow can't run until it is fixed, disabled or deleted"
+    );
+    assert.match(
+      unfinishedStepsRefusal(
+        [{ prompt: "" }],
+        placeholder("step preset 'x': missing required param 'y'.")
+      ) ?? "",
+      /Step 1 is empty; Final step can't be used: step preset 'x': missing required param 'y', so this workflow can't run/
+    );
+    assert.strictEqual(
+      unfinishedStepsRefusal([placeholder("gone", { enabled: false })]),
+      undefined,
+      "a disabled one is fine"
+    );
+  });
+
   test("an empty script reference is not an unfinished step", () => {
     assert.deepStrictEqual(
       findUnfinishedPendingSteps([{ type: "script", use: "" }]),

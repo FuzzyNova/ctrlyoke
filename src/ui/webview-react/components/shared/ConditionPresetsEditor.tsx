@@ -17,6 +17,11 @@ import { ChipListEditor } from "./ChipListEditor";
 import { CustomSelect } from "./CustomSelect";
 import { PresetCatalogEditor } from "./PresetCatalogEditor";
 import {
+  HiddenFromAgentsChip,
+  PresetMcpCheckbox,
+  unusedHiddenPresetWarning,
+} from "./PresetMcpControls";
+import {
   ScriptConditionEditor,
   type ScriptConditionValue,
 } from "./ScriptConditionEditor";
@@ -49,6 +54,12 @@ export interface ConditionPresetsEditorProps {
    * "Workflow only" with Save to library.
    */
   renderDetails?: (name: string, preset: ConditionPreset) => ReactNode;
+  /**
+   * Warn on an editable row that agents can't use (`mcp: false`) and nothing
+   * refers to. Needs `useCounts`; the workflow panel sets it, the library
+   * (which has no steps to count) doesn't.
+   */
+  warnUnusedHidden?: boolean;
   /** Opens this row, e.g. for "Edit preset". */
   expandedName?: string;
   /** Prefix for element ids; keep unique per mounted editor. */
@@ -73,11 +84,18 @@ function isUsedAs(value: string): value is ConditionPresetUsedAs {
   return (Object.values(CONDITION_PRESET_USED_AS) as string[]).includes(value);
 }
 
-export const ConditionPresetsEditor: React.FC<ConditionPresetsEditorProps> = (
-  props
-) => (
+export const ConditionPresetsEditor: React.FC<ConditionPresetsEditorProps> = ({
+  warnUnusedHidden,
+  ...props
+}) => (
   <PresetCatalogEditor
     {...props}
+    rowWarning={
+      warnUnusedHidden
+        ? (name, preset) =>
+            unusedHiddenPresetWarning(preset, props.useCounts?.[name] ?? 0)
+        : undefined
+    }
     idPrefix={props.idPrefix ?? "condition-presets"}
     createPreset={blankPreset}
     renameLockedTitle={(uses) =>
@@ -86,13 +104,16 @@ export const ConditionPresetsEditor: React.FC<ConditionPresetsEditorProps> = (
     emptyText="No condition presets."
     emptyEditorText="Add a preset to edit it here."
     renderSummary={(_name, preset, rowId) => (
-      <span
-        className="rounded-sm border border-border px-1 text-xxs text-description-fg"
-        data-testid={`${rowId}-used-as-chip`}
-      >
-        {CONDITION_PRESET_USED_AS_CHIP_LABELS[preset.usedAs] ??
-          String(preset.usedAs)}
-      </span>
+      <>
+        <span
+          className="rounded-sm border border-border px-1 text-xxs text-description-fg"
+          data-testid={`${rowId}-used-as-chip`}
+        >
+          {CONDITION_PRESET_USED_AS_CHIP_LABELS[preset.usedAs] ??
+            String(preset.usedAs)}
+        </span>
+        <HiddenFromAgentsChip preset={preset} />
+      </>
     )}
     renderPreview={(_name, preset, rowId) => (
       <span
@@ -104,6 +125,12 @@ export const ConditionPresetsEditor: React.FC<ConditionPresetsEditorProps> = (
     )}
     renderEditor={(name, preset, readOnly, onChange, rowId) => (
       <>
+        <PresetMcpCheckbox
+          name={name}
+          preset={preset}
+          readOnly={readOnly}
+          onChange={onChange}
+        />
         <div className="flex flex-col gap-1">
           <label htmlFor={`${rowId}-used-as`} className={LABEL_CLASS}>
             Used as

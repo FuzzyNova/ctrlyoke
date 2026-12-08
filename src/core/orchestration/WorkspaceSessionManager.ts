@@ -1,3 +1,4 @@
+import { expandStepPresetReferences } from "../../types/StepPresetLinks";
 import * as fs from "fs/promises";
 import * as path from "path";
 import { getExecutionRuntime } from "../../types/CtrlYokeTypes";
@@ -276,8 +277,10 @@ export class WorkspaceSessionManager {
       : WorkflowPaths.draftFilePath(workspaceFolderPath, workflowKey);
     try {
       const content = await fs.readFile(filePath, "utf8");
-      const workingFile = stripLegacyWorkingFileLineageMetadata(
-        JSON.parse(content) as WorkingFile
+      const workingFile = expandStepPresetReferences(
+        stripLegacyWorkingFileLineageMetadata(
+          JSON.parse(content) as WorkingFile
+        )
       );
       const timestamp = await getLineageLastModifiedAt(
         workspaceFolderPath,

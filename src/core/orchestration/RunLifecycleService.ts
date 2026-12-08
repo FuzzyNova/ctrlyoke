@@ -1,3 +1,4 @@
+import { expandStepPresetReferences } from "../../types/StepPresetLinks";
 import * as fs from "fs/promises";
 import { WorkingFileManager } from "../WorkingFileManager";
 import {
@@ -66,6 +67,7 @@ import { SUB_WORKFLOW_RUNNING_MESSAGE } from "./ChildRunDirectAction";
 import { getPtyProcessManager } from "../harness/PtyProcessManager";
 import { isExecutionOwnerState } from "./WorkflowInstanceRegistry";
 import { ConfigurationUtils } from "../../utils/ConfigurationUtils";
+import type { PresetsPatch } from "../../types/PresetsPatch";
 
 /** Execution already reported its startup failure, so callers should not toast it again. */
 export class RunDidNotPrepareError extends Error {
@@ -498,16 +500,19 @@ export class RunLifecycleService {
     workspaceRoot: string,
     address: WorkflowRunAddress
   ): Promise<WorkingFile> {
-    return JSON.parse(
-      await fs.readFile(
-        WorkflowPaths.runFilePath(
-          workspaceRoot,
-          address.workflowKey,
-          address.runRef
-        ),
-        "utf8"
-      )
-    ) as WorkingFile;
+    // The run file read boundary: linked steps come back expanded.
+    return expandStepPresetReferences(
+      JSON.parse(
+        await fs.readFile(
+          WorkflowPaths.runFilePath(
+            workspaceRoot,
+            address.workflowKey,
+            address.runRef
+          ),
+          "utf8"
+        )
+      ) as WorkingFile
+    );
   }
 
   async seedAndExecuteAtRun(
@@ -772,7 +777,9 @@ export class RunLifecycleService {
     tail: WorkflowStep[],
     expectedDefinitionRevision: number,
     expectedDescriptorRevision: number,
-    clientId: string = this.host.panelClientId
+    clientId: string = this.host.panelClientId,
+    /** Presets the tail refers to, written in the same revision as the tail. */
+    presetsPatch?: PresetsPatch
   ): Promise<{ definitionRevision: number; descriptorRevision: number }> {
     await this.host.assertNoPendingWorkflowExternalRoots(clientId);
     const {
@@ -803,7 +810,9 @@ export class RunLifecycleService {
       expectedDefinitionRevision,
       ConfigurationUtils.getGlobalMaxSteps(),
       this.host.getLineageRepository(),
-      allowInterruptedRun
+      allowInterruptedRun,
+      undefined,
+      presetsPatch
     );
     const instance = resident ?? this.host.buildWorkflowInstance();
     getPtyProcessManager()?.setPendingController(instance.id, clientId);

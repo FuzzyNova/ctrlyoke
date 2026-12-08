@@ -50,6 +50,12 @@ function insertCalls() {
     .filter((m) => m.type === MESSAGE_TYPES.INSERT_WORKFLOW_STEP);
 }
 
+/** A sent step's content, without the link marker it travels with. */
+function contentOf(step: Record<string, unknown>) {
+  const { presetLink: _link, ...content } = step;
+  return content;
+}
+
 describe("useAddStepPreset", () => {
   beforeEach(() => {
     postMessage.mockReset();
@@ -69,22 +75,82 @@ describe("useAddStepPreset", () => {
   });
   afterEach(() => cleanup());
 
-  it("inserts a prompt preset at once, with the preset source and no conditions key", () => {
+  it("inserts a library preset as a linked step with the preset in a stepPresets patch", () => {
     render(<Probe />);
-    act(() =>
-      hook.addPreset(
-        entry("fix", { step: { name: "Fix", prompt: "fix it" } }),
-        1
-      )
-    );
+    const preset = { step: { name: "Fix", prompt: "fix it" } };
+    act(() => hook.addPreset(entry("fix", preset), 1));
     expect(insertCalls()).toEqual([
       {
         type: MESSAGE_TYPES.INSERT_WORKFLOW_STEP,
         afterIndex: 1,
-        step: { name: "Fix", prompt: "fix it" },
+        step: {
+          name: "Fix",
+          prompt: "fix it",
+          presetLink: {
+            preset: "fix",
+            fingerprint: expect.any(String),
+            inherited: { name: "Fix" },
+          },
+        },
         source: INSERT_STEP_SOURCES.PRESET,
+        stepPresets: { fix: preset },
       },
     ]);
+  });
+
+  it("sends no stepPresets patch for a preset the workflow already defines", () => {
+    const preset = { step: { name: "Fix", prompt: "fix it" } };
+    useSettingsStore.setState({
+      workflowProperties: { stepPresets: { fix: preset } },
+    });
+    render(<Probe />);
+    act(() =>
+      hook.addPreset(
+        { name: "fix", source: STEP_PRESET_SOURCES.WORKFLOW, preset },
+        1
+      )
+    );
+    const [message] = insertCalls();
+    expect(message).not.toHaveProperty("stepPresets");
+    expect(message.step.presetLink.preset).toBe("fix");
+  });
+
+  it("records the params on the link and substitutes them in the content", () => {
+    render(<Probe />);
+    act(() =>
+      hook.addPreset(
+        entry("m", {
+          params: { branch: { default: "main" } },
+          step: { prompt: "Merge {branch}" },
+        }),
+        0
+      )
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Add step" }));
+    const [message] = insertCalls();
+    expect(message.step.prompt).toBe("Merge main");
+    expect(message.step.presetLink.params).toEqual({ branch: "main" });
+  });
+
+  it("keeps a script preset with literal env params as a copy", () => {
+    render(<Probe />);
+    act(() =>
+      hook.addPreset(
+        entry("run", {
+          params: { target: { default: "dev" } },
+          step: { type: STEP_TYPES.SCRIPT, script: "make" },
+        }),
+        0
+      )
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Add step" }));
+    const [message] = insertCalls();
+    expect(message.step).toEqual({
+      type: STEP_TYPES.SCRIPT,
+      script: "make",
+      env: { target: "dev" },
+    });
+    expect(message).not.toHaveProperty("stepPresets");
   });
 
   it("inserts a script preset and a workflow preset as written", () => {
@@ -108,7 +174,7 @@ describe("useAddStepPreset", () => {
         0
       )
     );
-    expect(insertCalls().map((m) => m.step)).toEqual([
+    expect(insertCalls().map((m) => contentOf(m.step))).toEqual([
       { type: STEP_TYPES.SCRIPT, script: "npm run lint" },
       { type: STEP_TYPES.WORKFLOW, workflow: { steps: [{ prompt: "x" }] } },
     ]);
@@ -128,7 +194,7 @@ describe("useAddStepPreset", () => {
     );
     const [message] = insertCalls();
     expect(message.conditions).toEqual({ gate });
-    expect(message.step).toEqual({
+    expect(contentOf(message.step)).toEqual({
       prompt: "p",
       endCondition: { use: "gate" },
     });
@@ -271,8 +337,18 @@ describe("useAddStepPreset", () => {
         {
           type: MESSAGE_TYPES.INSERT_WORKFLOW_STEP,
           afterIndex: 1,
-          step: { name: "Merge release", prompt: "Merge release" },
+          step: {
+            name: "Merge release",
+            prompt: "Merge release",
+            presetLink: {
+              preset: "merge-branch",
+              params: { branch: "release" },
+              fingerprint: expect.any(String),
+              inherited: { name: "Merge release" },
+            },
+          },
           source: INSERT_STEP_SOURCES.PRESET,
+          stepPresets: { "merge-branch": mergeBranch.preset },
         },
       ]);
       expect(screen.queryByRole("dialog")).toBeNull();
@@ -293,7 +369,9 @@ describe("useAddStepPreset", () => {
         "main"
       );
       fireEvent.click(screen.getByRole("button", { name: "Add step" }));
-      expect(insertCalls()[0].step).toEqual({ prompt: "Merge main" });
+      expect(contentOf(insertCalls()[0].step)).toEqual({
+        prompt: "Merge main",
+      });
     });
 
     it("renders a select param with its options", () => {
@@ -311,7 +389,7 @@ describe("useAddStepPreset", () => {
       expect(select.value).toBe("a");
       fireEvent.change(select, { target: { value: "b" } });
       fireEvent.click(screen.getByRole("button", { name: "Add step" }));
-      expect(insertCalls()[0].step).toEqual({ prompt: "b" });
+      expect(contentOf(insertCalls()[0].step)).toEqual({ prompt: "b" });
     });
 
     it("Cancel closes the form without inserting", () => {

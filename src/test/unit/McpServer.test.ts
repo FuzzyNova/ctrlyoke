@@ -2109,6 +2109,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     assert.deepStrictEqual(none.metadata.conditionPresets, []);
 
     workingFile.conditions = {
+      hidden: { usedAs: "endCondition", script: "true", mcp: false },
       committed: {
         usedAs: "endCondition",
         script: "git status --porcelain 2>&1\necho second line",
@@ -2142,6 +2143,32 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
         maxRetries: resolveRetryBudgetMaxRetries({ onFail: "retry" }, 0),
       },
     ]);
+  });
+
+  test("append_step does not warn when all condition presets are hidden", async () => {
+    const server = await setup();
+    const run = await createRun(
+      "all-hidden-conditions",
+      "2026-01-01T00-00-00-000Z",
+      {
+        executionState: EXECUTION_STATES.RUNNING,
+      }
+    );
+    const workingFile = JSON.parse(
+      await fs.readFile(run.runFilePath, "utf8")
+    ) as WorkingFile;
+    workingFile.conditions = {
+      secret: { usedAs: "endCondition", script: "true", mcp: false },
+    };
+    await writeJoinedRunFileFixture(run.runFilePath, workingFile);
+    process.env.CTRLYOKE_WORKING_FILE = run.runFilePath;
+    const result = responseJson(
+      await server.invokeTool(MCP_APPEND_STEP_TOOL_NAME, {
+        position: "end",
+        steps: [{ prompt: "ungated" }],
+      })
+    );
+    assert.strictEqual(result.warning, undefined);
   });
 
   test("append_step warns when sequential steps skip a declared preset", async () => {
@@ -2297,8 +2324,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
         steps: [{ preset: "disabledPrompt" }],
       });
       assert.deepStrictEqual(stripStepIds((await readRun(run)).steps![1]), {
-        prompt: "",
-        enabled: false,
+        preset: "disabledPrompt",
       });
     });
 
@@ -2327,27 +2353,19 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
 
       const persisted = await readRun(run);
       const authored = persisted.steps!.slice(1).map(stripStepIds);
+      // A preset item is stored as the reference, not a copy.
       assert.deepStrictEqual(authored[0], { prompt: "before" });
-      assert.deepStrictEqual(authored[1], {
-        name: "Fix tests",
-        prompt: "Fix every failing test.",
-      });
+      assert.deepStrictEqual(authored[1], { preset: "fix" });
       assert.deepStrictEqual(authored[2], {
+        preset: "merge",
+        params: { branch: "dev" },
         name: "Merge dev!",
-        prompt: "Merge dev and resolve.",
       });
-      assert.deepStrictEqual(authored[3], {
-        name: "Fix tests",
-        prompt: "Fix every failing test.",
-      });
+      assert.deepStrictEqual(authored[3], { preset: "fix" });
       assert.deepStrictEqual(authored[4], { prompt: "member" });
       assert.deepStrictEqual(authored[5], {
         type: STEP_TYPES.WORKFLOW,
-        name: "Fix tests",
-        workflow: {
-          prompt: "Fix every failing test.",
-          worktree: { mode: "managed" },
-        },
+        workflow: { preset: "fix", worktree: { mode: "managed" } },
       });
       assert.strictEqual(persisted.parallelGroups?.length, 1);
       assert.deepStrictEqual(
@@ -2382,6 +2400,8 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
         })
       );
 
+      // Agent-supplied env values must skip `{{var}}` substitution, which a
+      // reference cannot record, so this one stays a copy.
       const added = stripStepIds((await readRun(run)).steps![1]);
       assert.deepStrictEqual(added, {
         type: "script",
@@ -2405,9 +2425,8 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       });
 
       assert.deepStrictEqual(stripStepIds((await readRun(run)).steps![1]), {
-        type: STEP_TYPES.WORKFLOW,
+        preset: "child",
         name: "Renamed",
-        workflow: { prompt: "go" },
       });
     });
 
@@ -2491,6 +2510,29 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       assert.strictEqual(await fs.readFile(run.runFilePath, "utf8"), before);
     });
 
+    test("refuses a library-only step preset and lists workflow presets", async () => {
+      const original = ConfigurationUtils.getStepPresetLibrary;
+      ConfigurationUtils.getStepPresetLibrary = () => ({
+        user: { libraryOnly: { step: { prompt: "library" } } },
+        workspace: {},
+      });
+      try {
+        const server = await setup();
+        await createPresetRun("library-only", {
+          stepPresets: { available: { step: { prompt: "workflow" } } },
+        });
+        await assert.rejects(
+          server.invokeTool(MCP_APPEND_STEP_TOOL_NAME, {
+            position: "end",
+            steps: [{ preset: "libraryOnly" }],
+          }),
+          /unknown step preset 'libraryOnly'.*Available step presets: available \(no params\)/
+        );
+      } finally {
+        ConfigurationUtils.getStepPresetLibrary = original;
+      }
+    });
+
     test("hides mcp: false presets and built-ins, and says why for a built-in", async () => {
       const server = await setup();
       const run = await createPresetRun("hidden", {
@@ -2570,7 +2612,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       assert.deepStrictEqual(status.metadata.stepPresets, []);
     });
 
-    test("adds carried condition presets in the same write as the step, leaving the reference", async () => {
+    test("bakes a carried condition into a linked step instead of adding it to the workflow", async () => {
       const server = await setup();
       const run = await createPresetRun("carry", {
         stepPresets: {
@@ -2587,16 +2629,17 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       });
 
       const persisted = await readRun(run);
-      assert.deepStrictEqual(persisted.conditions, fixConditions);
+      // A read never changes the workflow's maps, so the linked steps stay
+      // references and the expansion carries the resolved condition.
+      assert.strictEqual(persisted.conditions, undefined);
       for (const index of [1, 2]) {
-        assert.deepStrictEqual(
-          asPromptStep(persisted.steps![index]).endCondition,
-          { use: "gate" }
-        );
+        assert.deepStrictEqual(stripStepIds(persisted.steps![index]), {
+          preset: "gated",
+        });
       }
     });
 
-    test("leaves an identical carried condition alone and bakes a different one into the step", async () => {
+    test("keeps the reference to an identical workflow condition and bakes a different one", async () => {
       const server = await setup();
       const identical = await createPresetRun("carry-same", {
         conditions: fixConditions,
@@ -2615,7 +2658,6 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
         (await readRun(identical)).conditions,
         fixConditions
       );
-
       const different = await createPresetRun("carry-bake", {
         conditions: {
           gate: { ...fixConditions.gate, script: "echo different" },
@@ -2633,43 +2675,17 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       });
       const persisted = await readRun(different);
       assert.strictEqual(persisted.conditions!.gate.script, "echo different");
-      const baked = asPromptStep(persisted.steps![1]).endCondition as {
-        script?: string;
-        use?: string;
-      };
-      assert.strictEqual(baked.use, undefined);
-      assert.strictEqual(baked.script, "git status --porcelain");
-    });
-
-    test("refuses two presets that carry different conditions under one name, writing nothing", async () => {
-      const server = await setup();
-      const run = await createPresetRun("carry-conflict", {
-        stepPresets: {
-          one: {
-            conditions: fixConditions,
-            step: { prompt: "One.", endCondition: { use: "gate" } },
-          },
-          two: {
-            conditions: {
-              gate: { ...fixConditions.gate, script: "echo other" },
-            },
-            step: { prompt: "Two.", endCondition: { use: "gate" } },
-          },
-        },
+      assert.deepStrictEqual(stripStepIds(persisted.steps![1]), {
+        preset: "gated",
       });
-      const before = await fs.readFile(run.runFilePath, "utf8");
-
-      await assert.rejects(
-        server.invokeTool(MCP_APPEND_STEP_TOOL_NAME, {
-          position: "end",
-          steps: [{ preset: "one" }, { preset: "two" }],
-        }),
-        /different condition preset named 'gate'/
+      // The status listing sees the expansion, which baked the carried gate.
+      const status = responseJson(
+        await server.invokeTool("workflow_status", {})
       );
-      assert.strictEqual(await fs.readFile(run.runFilePath, "utf8"), before);
+      assert.strictEqual(status.steps[1].preset, "gated");
     });
 
-    test("bakes a carried condition into a lane's inline step instead of adding it to the workflow", async () => {
+    test("a linked lane resolves a carried condition against the parent's map", async () => {
       const server = await setup();
       const run = await createPresetRun("carry-lane", {
         worktreePresets: { lane: { mode: "managed" } },
@@ -2688,13 +2704,136 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
 
       const persisted = await readRun(run);
       assert.strictEqual(persisted.conditions, undefined);
-      const lane = persisted.steps![1] as {
-        workflow: { endCondition: object };
+      assert.deepStrictEqual(stripStepIds(persisted.steps![1]), {
+        type: STEP_TYPES.WORKFLOW,
+        workflow: { preset: "gated", worktree: { mode: "managed" } },
+      });
+    });
+
+    test("a pending appended step picks up a later preset edit and a started one keeps what it ran", async () => {
+      const server = await setup();
+      const run = await createPresetRun("later-edit", {
+        stepPresets: workflowPresets,
+      });
+      await server.invokeTool(MCP_APPEND_STEP_TOOL_NAME, {
+        position: "end",
+        steps: [
+          { preset: "merge", params: { branch: "dev" } },
+          { preset: "fix" },
+        ],
+      });
+      const onDisk = await readRun(run);
+      assert.deepStrictEqual(stripStepIds(onDisk.steps![1]), {
+        preset: "merge",
+        params: { branch: "dev" },
+      });
+      // The author edits the preset; the next read of the run sees it.
+      onDisk.stepPresets = {
+        ...onDisk.stepPresets!,
+        fix: { step: { name: "Fix tests", prompt: "Fix them all, twice." } },
       };
-      assert.strictEqual(
-        (lane.workflow.endCondition as { script?: string }).script,
-        "git status --porcelain"
+      await writeJoinedRunFileFixture(run.runFilePath, onDisk);
+
+      const status = responseJson(
+        await server.invokeTool("workflow_status", {})
       );
+      assert.deepStrictEqual(
+        status.steps.map((step: { preset?: string }) => step.preset),
+        [undefined, "merge", "fix"]
+      );
+      const read = responseJson(
+        await server.invokeTool("read_output", { index: 2 })
+      );
+      assert.match(JSON.stringify(read), /Fix them all, twice\./);
+    });
+
+    test("edit_step on a linked step detaches it and writes it in full", async () => {
+      const server = await setup();
+      const run = await createPresetRun("edit-detaches", {
+        stepPresets: workflowPresets,
+      });
+      await server.invokeTool(MCP_APPEND_STEP_TOOL_NAME, {
+        position: "end",
+        steps: [{ preset: "fix" }, { preset: "fix" }],
+      });
+      // Step 1 is the executing step; step 2 is pending.
+      await server.invokeTool("edit_step", {
+        index: 2,
+        updates: { prompt: "Fix only the parser tests." },
+      });
+
+      const persisted = await readRun(run);
+      assert.deepStrictEqual(stripStepIds(persisted.steps![1]), {
+        preset: "fix",
+      });
+      assert.deepStrictEqual(stripStepIds(persisted.steps![2]), {
+        name: "Fix tests",
+        prompt: "Fix only the parser tests.",
+      });
+    });
+
+    test("a linked lane is an agent lane: edit_step renames it and keeps the link", async () => {
+      const server = await setup();
+      const run = await createPresetRun("linked-lane-edit", {
+        stepPresets: workflowPresets,
+        worktreePresets: { lane: { mode: "managed" } },
+      });
+      await server.invokeTool(MCP_APPEND_STEP_TOOL_NAME, {
+        position: "end",
+        steps: [
+          { prompt: "head" },
+          { preset: "fix", worktree: { use: "lane" } },
+        ],
+      });
+      await server.invokeTool("edit_step", {
+        index: 2,
+        updates: { name: "Renamed lane" },
+      });
+      assert.deepStrictEqual(stripStepIds((await readRun(run)).steps![2]), {
+        type: STEP_TYPES.WORKFLOW,
+        name: "Renamed lane",
+        workflow: { preset: "fix", worktree: { mode: "managed" } },
+      });
+
+      await server.invokeTool("edit_step", {
+        index: 2,
+        updates: { prompt: "Changed." },
+      });
+      const detached = stripStepIds((await readRun(run)).steps![2]) as {
+        workflow: { preset?: string; prompt?: string; worktree?: unknown };
+      };
+      assert.strictEqual(detached.workflow.preset, undefined);
+      assert.strictEqual(detached.workflow.prompt, "Changed.");
+      assert.deepStrictEqual(detached.workflow.worktree, { mode: "managed" });
+    });
+
+    test("edit_step with enabled: false on an unresolved linked lane root keeps the reference", async () => {
+      const server = await setup();
+      const run = await createPresetRun("unresolved-linked-lane", {});
+      const workingFile = await readRun(run);
+      workingFile.steps!.push({ prompt: "head", _runtime: { stepId: "s1" } }, {
+        type: STEP_TYPES.WORKFLOW,
+        workflow: {
+          preset: "missing",
+          worktree: { mode: "managed" },
+        },
+        _runtime: { stepId: "s2" },
+      } as unknown as WorkflowStep);
+      await writeJoinedRunFileFixture(run.runFilePath, workingFile);
+
+      await server.invokeTool("edit_step", {
+        index: 2,
+        updates: { enabled: false },
+      });
+
+      assert.deepStrictEqual(stripStepIds((await readRun(run)).steps![2]), {
+        type: STEP_TYPES.WORKFLOW,
+        enabled: false,
+        workflow: {
+          preset: "missing",
+          worktree: { mode: "managed" },
+        },
+      });
     });
   });
 
@@ -4827,11 +4966,26 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       await fs.readFile(run.runFilePath, "utf8")
     ) as WorkingFile;
     workingFile.conditions = {
+      hidden: { usedAs: "endCondition", script: "true", mcp: false },
       committed: { usedAs: "endCondition", script: "git status --porcelain" },
     };
     await writeJoinedRunFileFixture(run.runFilePath, workingFile);
     process.env.CTRLYOKE_WORKING_FILE = run.runFilePath;
 
+    await assert.rejects(
+      server.invokeTool(MCP_APPEND_STEP_TOOL_NAME, {
+        position: "end",
+        steps: [{ prompt: "hidden", endCondition: { use: "hidden" } }],
+      }),
+      /unknown condition preset 'hidden'.*Available presets: committed/
+    );
+    await assert.rejects(
+      server.invokeTool(MCP_EDIT_STEP_TOOL_NAME, {
+        index: 0,
+        updates: { endCondition: { use: "hidden" } },
+      }),
+      /unknown condition preset 'hidden'.*Available presets: committed/
+    );
     await assert.rejects(
       server.invokeTool(MCP_APPEND_STEP_TOOL_NAME, {
         position: "end",
@@ -5054,6 +5208,7 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     ) as WorkingFile;
     workingFile.worktreePresets = {
       lane: { mode: "managed", merge: true, setup: "npm ci\necho ready" },
+      hidden: { mode: "managed", mcp: false },
       scratch: { mode: "managed", keep: true },
     };
     await writeJoinedRunFileFixture(run.runFilePath, workingFile);
@@ -5187,6 +5342,31 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
         preset
       );
     }
+  });
+
+  test("hidden worktree presets cannot be used by lanes", async () => {
+    const server = await setup();
+    await createLaneRun("hidden-worktrees", {
+      secret: { mode: "managed", mcp: false },
+      lane: { mode: "managed" },
+    });
+    await assert.rejects(
+      server.invokeTool(MCP_APPEND_STEP_TOOL_NAME, {
+        position: "end",
+        steps: [{ prompt: "lane", worktree: { use: "secret" } }],
+      }),
+      /unknown worktree preset 'secret'.*Available presets: lane/
+    );
+    await createLaneRun("all-hidden-worktrees", {
+      secret: { mode: "managed", mcp: false },
+    });
+    await assert.rejects(
+      server.invokeTool(MCP_APPEND_STEP_TOOL_NAME, {
+        position: "end",
+        steps: [{ prompt: "lane", worktree: { use: "secret" } }],
+      }),
+      (error: Error) => error.message.includes(MCP_NO_WORKTREE_PRESETS_MESSAGE)
+    );
   });
 
   test("append_step rejects unknown, missing and prototype worktree presets without changing the run file", async () => {

@@ -1,6 +1,6 @@
 # Properties pages redesign: Session on Harness, a Definitions page
 
-**Status:** backlog (planned 2026-12-07). Lands before stage 2 of
+**Status:** implemented (2026-12-08; planned 2026-12-07). Lands before stage 2 of
 `UNIFIED_PRESET_LIBRARY_PLAN.md`, so the preset catalogs move once.
 
 The workflow properties panel, the step editor's properties drawer and
@@ -263,3 +263,8 @@ true`. The Harness tab moves to `harnessIcon: true`, which removes the
 
 - **Reordering the remaining tabs.** Definitions stays in Context's slot,
   second. Revisit if the new grouping suggests a better order.
+
+## Progress
+
+Tracked in `UNIFIED_PRESET_LIBRARY_PLAN.md` → Progress, which covers all three
+plans.

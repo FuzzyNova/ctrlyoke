@@ -94,6 +94,20 @@ suite("ConditionPresetResolver", () => {
     });
   });
 
+  test("never carries the preset's mcp flag into the resolved condition", () => {
+    const withFlag: Record<string, ConditionPreset> = {
+      shown: { ...conditions.shared, mcp: true },
+      hidden: { ...conditions.shared, mcp: false },
+    };
+    for (const use of ["shown", "hidden"]) {
+      for (const site of [END_CONDITION, PRE_CONDITION, SCRIPT_STEP]) {
+        const result = resolveConditionPreset(withFlag, { use }, site);
+        assert.ok(result.resolved, `${use} at ${site}`);
+        assert.ok(!("mcp" in result.value), `${use} at ${site} kept mcp`);
+      }
+    }
+  });
+
   test("applies end-condition overrides and the retry default", () => {
     const overridden = resolveConditionPreset(
       conditions,

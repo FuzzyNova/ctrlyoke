@@ -1,6 +1,6 @@
 # One rule for every preset kind
 
-**Status:** backlog (planned 2026-12-07). Follows
+**Status:** implemented (2026-12-08; planned 2026-12-07). Follows
 `dev/implemented/STEP_PRESETS_AND_ADD_STEP_MENU_PLAN.md`,
 `dev/implemented/CONDITION_PRESETS_UX_PLAN.md` and
 `dev/implemented/WORKTREE_PRESETS_UX_PLAN.md`.
@@ -425,8 +425,9 @@ Needs `PROPERTIES_PAGES_REDESIGN_PLAN.md` (the Definitions page) first.
    - unchecking a referenced preset asks first;
    - workflow-level picks write both keys in one update.
 6. Docs: the dashboard guide, the condition and worktree preset sections.
-   CHANGELOG **Changed** for condition presets (shipped): dropdowns now list
-   library presets and copy them in when used.
+   CHANGELOG: the condition preset _dropdowns_ never shipped (v0.10.0 had
+   only the MCP side), so rewrite their **Added** entries under
+   `[Unreleased]` rather than adding a **Changed** entry.
 
 Stages 1–3 are independent. Stage 4 needs stage 3 for single-step inline
 frames, and ships last because it changes the most UI.
@@ -434,7 +435,7 @@ frames, and ships last because it changes the most UI.
 ## Follow-up: step preset references
 
 Planned separately, at high priority, in
-`dev/backlog/STEP_PRESET_REFERENCES_PLAN.md`: an authored
+`dev/implemented/STEP_PRESET_REFERENCES_PLAN.md`: an authored
 `{ preset, params }` step that stays linked to the workflow's `stepPresets`
 entry and picks up preset edits until it starts, mid-run included. That is
 why decision 7 keeps the name **Step presets**. When it lands, decision 6
@@ -450,3 +451,390 @@ None at the moment.
 - A search field in the pickers once libraries get long.
 - Group headers in `CustomSelect` ("This workflow" / "Library" / "Built-in"),
   if secondary text proves too quiet.
+
+## Progress
+
+This section tracks all three plans implemented together by one
+orchestrated workflow: this plan, `PROPERTIES_PAGES_REDESIGN_PLAN.md` and
+`STEP_PRESET_REFERENCES_PLAN.md`. The other two point here.
+
+### Done
+
+- Properties pages redesign stage 0: `src/ui/icons/definitions.svg` and the
+  generated custom-icon CSS (cea9dcd96).
+- **Round 1 (reviewed 2026-12-07):**
+  - Redesign stages 1 and 2 (ca889d7f2, merged in 6dbb25b82): the
+    Definitions page (Variables, then a Presets group), the Harness Session
+    group in the workflow panel and the step drawer, explicit tab icon
+    kinds, Manage presets links, `DefaultsDefinitionsPage`, the Step
+    Presets settings tab removed (the drawer falls back to General for an
+    unknown saved tab), settings search and landmarks retargeted.
+  - Unified stage 1 engine half and stage 2 item 1 (f136aaf8b): `mcp` on
+    `$defs/conditionPreset` and `$defs/worktreePreset`,
+    `agentVisiblePresets` in every MCP reader, `forMcp` step preset lookup
+    narrowed to the workflow's own map, docs and CHANGELOG.
+  - Review fixes (f7e8cc68f): a preset's `mcp` key no longer leaks into the
+    resolved `endCondition`/`preCondition` (`ConditionPresetResolver`) or
+    the dashboard's Customize copy (`customizeReference`); the MCP step
+    preset summary's `source` is always `workflow`; changelog wording.
+
+- **Round 2 (reviewed 2026-12-07):** all three lanes merged; `npm test`
+  green on the combined result.
+  - Redesign stage 3 docs and CHANGELOG, and the three redesign test gaps
+    (5c27d07e3, 43999ec36). Redesign plan is complete apart from the
+    screenshot recapture (see Decisions).
+  - Unified stage 1 UI half (cf293795b): shared `PresetMcpControls`
+    (**Available to agents (MCP)** checkbox, "Hidden from agents" chip) in
+    all three preset editors, the decision 10 warning with a header count
+    and **Remove unused**, `ObjectSettingHeader` in `WorktreePresetsCard`
+    and `StepPresetsSection`. Unified stage 1 is done.
+  - Unified stage 3 engine half (e4b1fa666, 0b72bf9f5): single-step inline
+    prompt, script and workflow-step arms accept `conditions`,
+    `worktreePresets`, `stepPresets`; parser, normalizer, sanitizer and
+    round trips; `NON_LANE_INLINE_KEYS` gains `stepPresets` and
+    `usageGuard`; the four round 1 MCP test gaps.
+  - Review fixes (0d8bf12f3): stale page names in the worktrees, dashboard,
+    prompt editor and sub-workflow docs; the checkbox in the CHANGELOG.
+
+- **Round 3 (reviewed 2026-12-07):** both lanes merged (the panel lane
+  ended `conflict` on CHANGELOG.md and `StepPresetsEditor.tsx`, resolved in
+  fb17c25e5); `npm test` green on the combined result.
+  - Step presets section and inline cleanup (97fec9305): the Step presets
+    section is an include-checkbox catalog on `buildPresetRows`; every panel
+    step preset change is one whole-map `SET_WORKFLOW_STEP_PRESET` write
+    (`presets` form) on the draft, live run, on-disk run and inline
+    projection paths; `McpPresetSummary` on the MCP page;
+    `isSingleStepInline` removed; the round 2 test gaps.
+  - `defaults.stepPresets` (35a6dd8ea): settings schema, types, config,
+    payload, seeding in `PromptFileLoader` (unknown names warn), **Add to
+    new workflows** on all three settings cards, the step presets card's
+    border, settings search; the round 2 engine test gaps.
+  - Review fix: the `setWorkflowStepPreset` doc comment describes the
+    whole-map form.
+  - Unified stages 1, 2 (except the panel's reset-all) and 3 are done.
+
+- **Round 4 (reviewed 2026-12-07):** both lanes merged (pickers
+  fast-forward, presets patch in 606f5a14d); `npm test` green on the
+  combined result.
+  - Pickers list library presets (40d807643): `presetPickerEntries`
+    (`utils/presetPickerOptions.ts`) is the one merge/shadow/fit rule for
+    `ConditionSourceSelect`, `WorktreeConfigEditor` and **Script presets ›**;
+    workflow-level `endCondition`/`preCondition`/root `worktree` picks copy
+    at pick in one properties update, keeping `mcp`; decision 8's empty-row
+    text and **Manage presets…**; reset-all seeds `defaults.stepPresets`;
+    `includesCtrlYokeServer` moved to `ExecutionPropertyResolver.ts`; the
+    step preset rename-onto-reserved-name test; docs and CHANGELOG.
+  - Generalized presets patch (b370ff9f0): `mergePresetsPatch`
+    (`src/utils/PresetsPatch.ts`, type in `src/types/PresetsPatch.ts`) over
+    `conditions`/`worktreePresets`/`stepPresets`, replacing
+    `ConditionsPatch.ts`; `INSERT_WORKFLOW_STEP`, `UPDATE_PROMPT`,
+    `EXECUTE_PROMPT` and `UPDATE_FINAL_STEP` carry it on the draft, live,
+    on-disk run and inline projection paths; pure `presetPatchForStep`
+    (`src/types/PresetPatchForStep.ts`), not yet wired.
+  - Review findings carried into round 5 (step 1): see Next.
+  - Stage 4 items 1 and 2 and the host half of item 3 are done.
+
+- **Round 5 (reviewed 2026-12-07):** all three lanes ran; the step pickers
+  lane ended `conflict` (CHANGELOG.md, `ConditionSourceSelect.tsx`), merged
+  in 8deec7927; `npm test` green on the combined result.
+  - Presets patch review fixes (ef1dd7729): a new workflow's first step
+    checks the patch before any write; a completed-step edit checks it
+    before rewinding; joined child views accept preset-map additions;
+    `UPDATE_STEPS` carries a `PresetsPatch` on every path; one
+    `PRESET_NAME_PATTERN`; `applyDefinitionProperties` is the one queue
+    method. Not done: the inline projection root `worktree` copy-in (see
+    Next).
+  - Panel include/unused UX (ef44e865c): the unchecking confirm for
+    condition and worktree presets, **Unused** on rows, the "choose it
+    again" warning; docs.
+  - Step pickers copy in at save (1abceae36): `stepSavePresets.ts` adds
+    `presetPatchForSteps`' patch to Update/Save, Send, Queue, the final
+    step's save and the multi-select edit; `useEditorResolvableConditions`
+    and `useEditorWorktreeCatalog` resolve a picked library preset before
+    save; the `PRESET` target copies into the preset's own `conditions`;
+    docs and CHANGELOG.
+  - References stage 1a (1b12a1f60): `$defs/stepPresetReference` and the
+    single-step inline reference arm; `src/types/StepPresetLinks.ts`
+    (expand, collapse, fingerprint, re-expand, adopt) built on
+    `materializeStepPreset`; wired into `PromptFileParser`,
+    `normalizeParsedWorkingFile`, the run and working file writers,
+    `buildAuthoredWorkflow`, Extract, the anchor hash and CLI/file append;
+    unresolved references load as placeholders and round-trip untouched.
+  - Review fixes (this pass): the missing-preset warning reads "… isn't
+    defined in this workflow. Choose it again to copy it back in"; the
+    properties panel doc no longer claims one undo restores reset-all's
+    step presets (it doesn't until references stage 2 puts `stepPresets`
+    under undo).
+
+- **Round 6 (reviewed 2026-12-07):** three lanes. Unresolved references
+  (480253a53) and panel leftovers (cc6c23939) merged; the boundary lane
+  ended `conflict` on `StepPresetLinks.ts`, merged in 3390a693a (`isFrozen`
+  also leaves an unresolved placeholder linked). `npm test` green on the
+  combined result.
+  - References boundary fixes and freeze (35282285d): `readRun`,
+    `ChildRunStore`, `ChildDefinitionPreflight`, `RunViewPublisher` and the
+    watch coordinator's run-view read go through the read boundary; the
+    discard-rewind comparison expands its base; snapshots carry no marker;
+    info-level detach logging on Save/Extract; `RunFileReadBoundaryGuard`
+    test; freeze at first attempt on both claim paths with
+    `_runtime.presetLink`, `finalStep` stays linked, a started wrapper's
+    lane root is written in full. References stage 1 item 4 is done.
+  - Unresolved references (480253a53): `unresolved-step-preset` warning,
+    launch/resume refusal, dry run, `validate`, the mid-run `EmptyStepError`
+    path; a started unresolved placeholder keeps its reference. References
+    stage 1 item 5 is done.
+  - Panel and patch leftovers (cc6c23939): step preset rows count linked-step
+    references (`countStepPresetReferences`); unchecked rows keep their use
+    count; `PromptQueue.updateSteps`/`replaceStep` check the patch before the
+    failure rewind; `ChildDefinitionTransaction` sees preset-map additions.
+    Not done: the inline projection root `worktree` picker copy-in (carried
+    again, see Next).
+  - Review fixes (74b571a82): reset-all keeps step presets a linked step
+    refers to; the unresolved refusal no longer reads ".,"; `docs/cli`
+    lists `unresolved-step-preset`.
+
+- **Round 7 (reviewed 2026-12-07):** three lanes. Preset edits merged in
+  01f04b3d3 (conflict on `StepPresetLinks.ts` imports); the other two
+  fast-forwarded. `npm test` green on the combined result. The two Codex
+  lanes delivered only part of what they were queued for; their remainder
+  is carried into round 8.
+  - Preset edits reach pending linked steps (1e24ea2b5): one helper
+    (`applyStepPresetMapChange` / `reexpandLinkedStepsForPresetChange`,
+    `src/types/LinkedStepWrites.ts`) re-expands unchanged pending linked
+    steps, `finalStep` included, whenever `stepPresets` changes, on the
+    draft, live, on-disk run (`updateStepPresetAtRun`,
+    `updatePropertiesAtRun`, so reset-all too) and inline projection paths;
+    single-entry rename retargets, delete detaches, adding a preset resolves
+    a placeholder; a run-addressed write that changed steps sends the
+    snapshot; undo covers `stepPresets` (`WORKFLOW_PAYLOAD_PROPERTY_KEYS`).
+    References stage 2 items 1 and 2 are done, apart from the test gaps in
+    round 8.
+  - Boundary leftovers, part (7b53facc3): `ExternalRunWatchCoordinator` and
+    `ExternalRunWatchSession` expand through the read boundary;
+    `resetStepRuntimeForRewind` keeps `_runtime.presetLink`;
+    `WorkingFileManager`'s persisted write drops stale markers on the
+    queue's own steps (untested); `hashText` moved to `src/utils/HashText.ts`;
+    `isMultiStepDefinition` removed.
+  - Panel leftovers, part (c2747f7e5): an unresolved reference fails as
+    "Unresolved step preset: …"; a single-step inline projection's linked
+    root isn't counted against the projection's own `stepPresets`.
+  - Review fixes (488f1700b): the phase label is a constant; a stale
+    "steps did not change" comment in `handleSetWorkflowStepPreset`.
+    Filed `dev/bugs/backlog/lane-step-runtime-schema-warnings-in-workflow-status.md`
+    (unrelated to this plan, seen in this run's `workflow_status`).
+
+- **Round 8 (reviewed 2026-12-07):** four lanes; the panel lane
+  fast-forwarded, the other three merged (b33520422, 342e9a776, 7566fcb51).
+  The merge left a duplicate import in `WorkingFileManager.test.ts` that
+  failed compile; fixed in the review. `npm test` green on the combined
+  result.
+  - Panel confirms and rename (051e716f8): the panel's rename sends the
+    single-entry `renameFrom` write, so linked steps are retargeted on every
+    path; rename, delete and uncheck ask first and name the linked steps
+    (`stepPresetReferenceNames`). References stage 2 item 3 is done. Not
+    done, for the third round: the inline projection root `worktree`
+    copy-in (see Next).
+  - Boundary and preset-edit leftovers (e98f63b32): the read-boundary guard
+    catches more raw readers (by path, variable name, `as PromptFile`) and
+    three readers were routed; the persisted-write marker drop and
+    pending-rewind `presetLink` are tested; joined children didn't freeze
+    linked steps (the definition is rebuilt from the wrapper), fixed with
+    `run.json` `frozenSteps` (optional, additive); the round 7 test gaps.
+    References stages 1 and 2 are done.
+  - Insert and paste keep links (b98935ce1): clipboard copy writes the
+    reference with its content; paste, insert, append and a new workflow's
+    first step keep a link only when the target (with the same write's
+    patch) expands the preset to the same fingerprint; the sender's
+    fingerprint is recomputed. References decision 12 is done, except
+    `EXECUTE_PROMPT` (see Next).
+  - MCP and CLI references (b22cbbe87): `append_step { preset }` stores a
+    reference, with `worktree` a linked lane; lane detection accepts a
+    linked root; `workflow_status`, `run --json` and `history steps --json`
+    list `preset`; `edit_step`/`step edit` detach and say so. References
+    stage 4 is done.
+  - Review fixes (e1df525fc): a pasted linked step takes its marker from the
+    target's expansion, not the sender's `inherited` display values (a name
+    the target's preset lacks was dropped on write); an MCP linked lane's
+    wrapper takes only the agent's `name`, not the preset's current one.
+
+- **Round 9 (reviewed 2026-12-08):** three lanes. Menu and list
+  fast-forwarded, leftovers merged (d107d3a51); the editor lane ended
+  `conflict` on `WorkflowStepSanitizer.ts`, merged in 7721c80cf (both lanes
+  carried an editor-claimed `presetLink` through
+  `buildWorkflowStepFromProperties`; kept the editor lane's
+  `withClaimedPresetLink`, which re-fingerprints the claim). `npm test`
+  green on the combined result.
+  - Menu and list (83390f9db): the Add step menu inserts `{ preset, params }`
+    with a `stepPresets` patch (one undo; a script preset whose params become
+    env stays a copy, as MCP does); **Save as preset…** "Link this step";
+    **Edit preset…** in the step menu; the link chip on step rows; Edit preset
+    tooltip on Step presets rows' **Edit step**. References decisions 10 and
+    11 are done, except the final step and lane roots (see Next).
+  - Editor (4286726cd): the banner with Params, **Edit preset**, **Unlink**;
+    read-only content fields; Send/Queue/Update keep an unchanged link
+    (`linkedExecuteUpdate`, host re-checks); **Relink** on a rewound frozen
+    step; the step drawer's Definitions page lists what a linked step uses;
+    `docs/guide/prompt-editor.md` "Linked steps". References decisions 6 and
+    8 and redesign decision 6 are done, apart from the gaps in Next.
+  - Leftovers (b25570157): inline projection root `worktree` copies a
+    library preset into the containing map; rename keeps the entry's slot;
+    linked-step labels use the steps panel's `formatStepDisplayLabel`;
+    Delete says linked steps are detached; `initializeNewWorkflow` adopts
+    against the reused file's maps; the round 8 test gaps.
+  - Review fix (48f919e2c): a marker-only `UPDATE_PROMPT` (Save as preset…
+    "Link this step" sends only the text and marker over the stored step) is
+    re-fingerprinted on the merged step, so a step with `harness`/`model`
+    etc. stays linked. The merge resolution had broken it for everything but
+    prompt-only steps.
+
+- **Round 10 (reviewed 2026-12-08):** both lanes; docs fast-forwarded,
+  linked-step gaps merged in fcc1b35e6. `npm test` green on the combined
+  result.
+  - Linked-step gaps (ec41557e4): the final step's link chip and **Edit
+    Preset…**; `linkedNodeOf` (`StepPresetLinks.ts`) finds a lane wrapper's
+    linked root for the chip, editor state, locks, Unlink and Send/Queue;
+    Relink clears content the preset dropped and keeps only real display
+    overrides; `LinkedStepUses` counts through `ConditionPresetUsage`;
+    keep-link tests with `harness`, `model` and an end condition. The
+    round 10 linked-step items are done.
+  - Docs (c94b4a95f): `end-conditions.md` "Linked steps", the orchestrator
+    template and syntax skill, the CHANGELOG step presets **Added** rewrite.
+    References stage 5 is done (`mcp-tools.md` was already current). The
+    lane's code half (projection undo, `child === frame`) was not done;
+    carried into round 11.
+  - Whole-spec audit (three read-only subagents, one per plan) found only
+    small gaps, listed under round 11.
+  - Review fixes (938c7aa97): `resolveWorktreePreset` no longer carries a
+    preset's `mcp` key into the resolved worktree (the condition resolver
+    already dropped it), with the decision 4 "hidden preset still resolves"
+    test for worktrees; the media capture shoots the Definitions tab as
+    `definitions-tab-800x1600.png` instead of the removed Context tab.
+
+- **Round 11 (reviewed 2026-12-08):** both lanes; templates fast-forwarded,
+  projection undo merged in a67dc5f08. `npm test` green on the combined
+  result (extension 11322, ui 6384).
+  - Projection undo and joined frame (c24ff4121): a projection's root
+    `worktree` pick records the containing `worktreePresets` in the same
+    undo entry (`undoContainingWorktreePresets`); undo and redo send the
+    difference (`worktreePresetsPatchBetween`, `null` entries remove in
+    `mergePresetsPatch`) with `UNDO_REDO_SYNC`; a joined run-mode frame
+    refuses a containing presets patch
+    (`INLINE_RUN_VIEW_CONTAINING_PRESETS_MESSAGE`) in `applyEdit` and
+    `commitFrame`; the draft-path preset-edit re-expansion test.
+  - Templates and wording (5afd8343b): references decision 16 tests in
+    `TemplateManager.test.ts`; `docs/workflows/templates.md` documents
+    `_templateMeta.stepPresets` and linked steps in templates; the settings
+    `stepPresets` description describes linking.
+  - Review fix: a stale helper name in a `PresetsPatch.ts` comment.
+
+**Complete (2026-12-08).** All three plans are implemented; the round 10
+whole-spec audit's gaps were closed in round 11. The screenshot recapture
+stays with `dev/backlog/SCREENSHOTS_AND_MEDIA_PLAN.md`. All three plans
+moved to `dev/implemented/`.
+
+### Next
+
+Nothing.
+
+### Decisions
+
+- Progress for all three plans lives here, in one section, so each pass has a
+  single place to read. When everything is done, all three move to
+  `dev/implemented/` together.
+- Unified stage 2 item 1 (agents use only the workflow's step presets) runs
+  in round 1 with the stage 1 engine work rather than waiting for the
+  Definitions page: it is engine-only and touches the same MCP files and
+  tests. The UI half of stage 2 still waits for the redesign.
+- Round 2 splits unified stage 3: the engine half runs as a lane, and the
+  `isSingleStepInline` removal waits for round 3 so only one lane edits
+  `WorkflowPropertiesPanel`'s preset sections at a time. Until then the
+  panel still hides the worktree and step preset sections for a
+  single-step inline root, which stays correct (it just can't offer the
+  newly allowed maps yet).
+- `StepPresetsSection` on the Definitions settings page has no card border,
+  unlike the other two cards. Left as is until round 3 rebuilds it.
+- The panel's step preset writes replace the whole `stepPresets` map with
+  the panel's copy (round 3), as its `conditions` and `worktreePresets`
+  writes already do through the properties update. A stale panel can
+  therefore drop an entry another client added meanwhile; accepted for
+  consistency with the other two maps. Single-entry writes (Save as
+  preset, the editor's `PRESET` target) still merge where written. Step
+  preset references stage 2 (undo over `stepPresets`) builds on this path.
+- The settings key is `defaults.stepPresets` (payload `defaultStepPresets`),
+  matching `defaults.conditions` and `defaults.worktreePresets`; decision
+  11's "`defaultStepPresets`" names the payload field.
+- The lane steps' own final summaries weren't captured in `read_output`
+  (only the lane setup's output), so round reviews rely on the diffs.
+- The settings library rows get the MCP checkbox but no decision 10 warning:
+  a library has no steps to count, so "nothing uses it" can't be judged there.
+- The condition preset dropdowns (Source, Pre-Condition, End Condition)
+  are unreleased; only the MCP side of condition presets shipped in
+  v0.10.0. So stage 4's CHANGELOG work rewrites `[Unreleased]` **Added**
+  entries, as round 4 did, instead of adding **Changed**.
+- Round 4's step contexts list library presets before saves copy them in
+  (round 5). Until round 5 lands, picking a library preset in a step saves
+  a reference the workflow doesn't define and shows the existing warning;
+  `docs/workflows/end-conditions.md` describes that interim state and round
+  5 rewrites it.
+- `presetPatchForStep` patches only references that resolve against the
+  definition being saved into; references inside a nested inline
+  definition resolve against its own map and are copied only when that
+  definition itself is saved (as a projection).
+- Redesign stage 3 screenshot recapture, for the next media pass (not
+  re-captured here): `images/screenshots/context-tab-800x1600.png`, embedded
+  in `docs/workflows/properties-panel.md` with an "outdated" caption, and
+  any capture showing the drawer tab rail.
+  `dev/backlog/SCREENSHOTS_AND_MEDIA_PLAN.md` still lists a "Context" tab.
+- The round 5 review found more raw run-file readers than
+  `STEP_PRESET_REFERENCES_PLAN.md`'s boundary table lists (it names only
+  the two `_runtime`-only reads in `mcp-server.ts`).
+  `ChildRunStore.readRunFileForDisplay` feeds MCP `workflow_status` and
+  `read_output`, CLI history and the run view, so it counts as a read
+  boundary; round 6 routes every such reader through
+  `normalizeParsedWorkingFile` and adds the guard test.
+- Until step preset references stage 2, reset-all writes `stepPresets` but
+  undo doesn't restore it (`stepPresets` isn't in
+  `WORKFLOW_PROPERTY_KEYS`). Accepted for one round, since stage 2 adds
+  undo over `stepPresets`; the docs don't claim otherwise.
+- The unchecking confirm counts references ("1 reference uses …"), not
+  steps as decision 3's example says, because workflow-level conditions and
+  root worktrees count too. Kept.
+- Renaming a workflow step preset retargets its pending linked steps to the
+  new name (they stay linked); deleting one detaches its pending linked
+  steps as full steps (the write boundary's "preset missing" rule), after
+  the stage 2 confirm. The references plan only said both ask first.
+- Lanes queued on Codex `gpt-6-luna` in round 7 delivered only part of their
+  scope and their summaries weren't captured, so round 8 puts the larger
+  engine lanes on Claude `sonnet` (interactive) and narrows each lane's
+  scope.
+- A rename in the properties panel must retarget linked steps, as the
+  single-entry `renameFrom` write does; a delete plus an add that happens to
+  carry the same content is still a delete.
+- An MCP linked lane stores only the agent's `name` on its wrapper; the
+  preset's display fields live on the linked root, so preset edits reach
+  them while the lane is pending.
+- `run.json` `frozenSteps` (joined children) is an optional field within
+  the child run state's `schemaVersion`; joined children haven't shipped,
+  so no bump.
+- Round 9 moves the leftovers lane to Antigravity because Codex's weekly
+  quota was at 79%; the two references lanes are the larger, riskier work
+  and run on Claude `sonnet`.
+- Round 9's two lanes both made `buildWorkflowStepFromProperties` carry an
+  editor-claimed `presetLink`. The merge kept the version that re-fingerprints
+  the claim from the built content (never trusting the sender's fingerprint),
+  and `mergeWorkflowStepUpdate` re-fingerprints again over the merged step,
+  since partial updates (Save as preset… linking) send only the marker.
+- Round 10 puts the docs lane on Codex despite its weekly window reading 79%
+  (stale): it is mostly prose, and Claude carries the riskier webview lane.
+- Codex lanes delivered only part of their scope
+  (rounds 7 and 10). Round 11 gives host code to Claude and keeps Codex to a
+  small, test-and-docs lane with an explicit checklist.
+- "Remove unused" and the decision 10 warning count live only in the
+  properties panel's section headers, not the settings library cards (a
+  library has no steps to count). Matches the decision's wording.
+- The audit confirmed CLI has no `append` command, so the references
+  plan's "CLI `append`" boundary row has nothing to wire.
+- Screenshot recapture for the media pass: the capture script now shoots
+  `definitions-tab-800x1600.png`; `docs/workflows/properties-panel.md`
+  keeps the old `context-tab-800x1600.png` with its "Earlier Context page"
+  caption until the media pass swaps them.

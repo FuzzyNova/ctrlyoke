@@ -74,9 +74,7 @@ export interface StepPresetEntry {
 
 export interface StepPresetLookupOptions {
   /**
-   * Only what an agent may queue: built-ins are ignored entirely, and a name
-   * whose winning entry sets `mcp: false` is hidden (it does not fall through
-   * to a lower catalog, because the first name found wins).
+   * Only workflow presets that do not set `mcp: false`.
    */
   forMcp?: boolean;
 }
@@ -103,7 +101,7 @@ export function listStepPresets(
   const seen = new Set<string>();
   const entries: StepPresetEntry[] = [];
   for (const [source, key] of LOOKUP_ORDER) {
-    if (options.forMcp && source === STEP_PRESET_SOURCES.BUILT_IN) continue;
+    if (options.forMcp && source !== STEP_PRESET_SOURCES.WORKFLOW) continue;
     for (const [name, preset] of Object.entries(catalogs[key] ?? {})) {
       if (seen.has(name)) continue;
       seen.add(name);
@@ -121,7 +119,7 @@ export function findStepPreset(
   options: StepPresetLookupOptions = {}
 ): StepPresetEntry | undefined {
   for (const [source, key] of LOOKUP_ORDER) {
-    if (options.forMcp && source === STEP_PRESET_SOURCES.BUILT_IN) continue;
+    if (options.forMcp && source !== STEP_PRESET_SOURCES.WORKFLOW) continue;
     const preset = getDeclaredPreset(catalogs[key], name);
     if (!preset) continue;
     if (options.forMcp && preset.mcp === false) return undefined;
@@ -143,6 +141,12 @@ export interface MaterializeStepPresetOptions {
   name?: string;
   /** The user's retry default, applied when a baked end condition needs one. */
   defaultMaxRetries?: number;
+  /**
+   * Bake a carried condition preset the workflow lacks into the step instead
+   * of returning it in `conditionsPatch`. Expanding a linked step in place
+   * uses this: a read must never change the workflow's own maps.
+   */
+  bakeMissingConditions?: boolean;
 }
 
 export interface MaterializedStepPreset {
@@ -326,7 +330,10 @@ function carryConditions(
       carried,
       jsonDeepEqual
     );
-    if (decision === PRESET_CARRY_DECISIONS.CARRY) {
+    if (
+      decision === PRESET_CARRY_DECISIONS.CARRY &&
+      !preset_.bakeMissingConditions
+    ) {
       patch[reference.use] = structuredClone(carried);
       return undefined;
     }

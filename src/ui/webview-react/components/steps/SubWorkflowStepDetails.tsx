@@ -10,6 +10,8 @@ import { truncateNormalized } from "@utils/string";
 import { ExecutionStateBadge } from "../shared/ExecutionStateBadge";
 import { Icon } from "../shared/Icon";
 import { InlineTestRunBadge } from "./InlineTestRunBadge";
+import { LinkedPresetChip } from "./LinkedPresetChip";
+import type { LinkedPresetInfo } from "@hooks/useLinkedPreset";
 import { OverrideChip, StepMetaRow } from "./StepDetailRows";
 import type { StepOverrideChip } from "./StepDetailRows";
 import { StepChildRunsMenu } from "./StepChildRunsMenu";
@@ -66,12 +68,14 @@ const warningChipClass =
   "px-1 rounded-sm bg-warning-bg text-warning-fg shrink-0";
 
 /**
- * The wrapping chip row: the child's state, the lane's worktree, warnings,
- * property overrides, then the Test run badge and the Runs menu.
+ * The wrapping chip row: the child's state, the lane's worktree, the step
+ * preset it is linked to, warnings, property overrides, then the Test run
+ * badge and the Runs menu.
  */
 export const SubWorkflowChipFooter: React.FC<{
   childExecutionState?: string;
   worktreeBadge?: { branchName?: string; warning?: string };
+  linkedPreset?: LinkedPresetInfo;
   showFailureWarning?: boolean;
   mergeWarning?: SubWorkflowMergeWarning;
   overrides?: StepOverrideChip[];
@@ -80,6 +84,7 @@ export const SubWorkflowChipFooter: React.FC<{
 }> = ({
   childExecutionState,
   worktreeBadge,
+  linkedPreset,
   showFailureWarning = false,
   mergeWarning,
   overrides,
@@ -89,6 +94,7 @@ export const SubWorkflowChipFooter: React.FC<{
   const hasContent =
     childExecutionState ||
     worktreeBadge ||
+    linkedPreset ||
     showFailureWarning ||
     mergeWarning ||
     (overrides && overrides.length > 0) ||
@@ -124,6 +130,7 @@ export const SubWorkflowChipFooter: React.FC<{
           </span>
         </span>
       )}
+      {linkedPreset && <LinkedPresetChip link={linkedPreset} />}
       {showFailureWarning && (
         <span
           className={warningChipClass}

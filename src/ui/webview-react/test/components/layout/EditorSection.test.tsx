@@ -735,6 +735,47 @@ describe("EditorSection", () => {
     });
   });
 
+  describe("linked step", () => {
+    it("shows the linked banner for a linked step and none for an ordinary one", () => {
+      useWorkflowStore.getState().loadWorkflow({
+        fileName: "test.prompt.md",
+        steps: [
+          {
+            prompt: "Add a CHANGELOG entry.",
+            presetLink: { preset: "changelog", fingerprint: "f" },
+          } as never,
+          { prompt: "Plain" },
+        ],
+      });
+      const { rerender } = render(<EditorSection />);
+      act(() =>
+        useEditorStore
+          .getState()
+          .selectPrompt(
+            { kind: "queue", index: 1 },
+            useWorkflowStore.getState().steps[1]
+          )
+      );
+      rerender(<EditorSection />);
+      expect(screen.queryByText(/Linked to preset/)).toBeNull();
+      act(() =>
+        useEditorStore
+          .getState()
+          .selectPrompt(
+            { kind: "queue", index: 0 },
+            useWorkflowStore.getState().steps[0]
+          )
+      );
+      rerender(<EditorSection />);
+      expect(
+        screen.getByText("Linked to preset 'changelog'")
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "Unlink" })
+      ).toBeInTheDocument();
+    });
+  });
+
   describe("preset target", () => {
     const preset = { step: { name: "Fix", prompt: "Fix the tests" } };
 

@@ -194,6 +194,14 @@ pushes. Commit and push the branch yourself when it is ready for review.
 
 ## Worktree presets {#worktree-presets}
 
+In Workflow Properties, workflow-defined rows with no references show **Unused**.
+Unchecking a referenced preset asks for confirmation. If you remove it, choose
+it again in the worktree picker to copy it back from the library or built-ins.
+
+Worktree presets default to available for MCP agents. Set `mcp: false` to
+hide a preset from agents; authored references still resolve normally. Library
+copies retain this setting.
+
 A workflow can declare named worktrees in `worktreePresets` and refer to them
 by name. A preset is the managed or the named object form, always with its
 `mode`; the `true` and bare-branch-string shorthands are not accepted. Names
@@ -227,20 +235,31 @@ Presets serve two readers:
 ### Picking a preset in the dashboard
 
 In **Workflow Properties > Worktree**, the mode selector lists the workflow's
-presets before **Managed** and **Named**. Choosing one writes
-`worktree: { use: "<name>" }` and shows a read-only summary of the preset: its
+presets before **Managed** and **Named**, followed by your library's and the
+built-ins' that the workflow doesn't define, marked **From your library** or
+**Built-in**. A name the workflow already defines is its own. Choosing a
+preset writes `worktree: { use: "<name>" }`, and picking a library or built-in
+one also copies it into the workflow's `worktreePresets` in the same change
+(keeping its `mcp` setting), so the file stays self-contained. The selector shows a read-only summary of the preset: its
 mode, branch, base, setup command, and whether it merges or is kept. The
 reference has no fields to edit; **Customize** copies the preset into the
 Managed or Named form, where you can change it for this workflow only.
 
 Inside an inline sub-workflow, the selector lists the presets of the workflow
-that contains it, because the parent creates the child's worktree. A name the
-catalog doesn't define stays in the selector with a warning.
+that contains it first (because the parent creates the child's worktree),
+followed by your library's and the built-ins' that the containing workflow
+doesn't define; picking a library or built-in preset copies it into the
+containing workflow's `worktreePresets` in the same change. A name the
+catalog doesn't define stays in the selector with a warning. Saving a
+sub-workflow step whose inline definition refers to a library or built-in
+worktree preset copies the preset into the containing workflow's
+`worktreePresets` with the step. A sub-workflow step that names a file shows
+only that file's own presets; saving never writes the other file.
 
 ### Editing a workflow's presets in the dashboard {#editing-presets}
 
-In **Workflow Properties > Harness**, expand **Worktree presets** directly
-under **Worktree**. The count in its header is the number of presets the
+In **Workflow Properties > Definitions**, expand **Worktree presets** (the
+**Manage presets** link under Harness → **Worktree** opens it). The count in its header is the number of presets the
 workflow declares. Each row shows the preset's name, a **Managed** or **Named**
 chip, **Merges** for a merging preset, the branch for a named one, how many
 references use it, and its setup command. Expand a row to edit the preset as a
@@ -255,12 +274,12 @@ same catalog uses the same branch.
 
 **Edit preset** on a selected reference opens its row here. Changes apply to
 everything that uses the preset; deleting a preset leaves existing references
-with a warning. While the workflow has no presets, the Worktree dropdown shows
-a disabled **No presets** entry where they would be listed.
+with a warning. While the workflow has no presets and the library offers none,
+the Worktree dropdown shows a disabled **No presets** entry where they would be
+listed.
 
-An inline sub-workflow written as a queue (`steps`) edits its own presets in
-this section while you are inside it. A single-step inline workflow can't
-declare presets, so the section is hidden. Inside an inline sub-workflow the
+An inline sub-workflow edits its own presets in this section while you are
+inside it, whether it is written as a queue (`steps`) or as a single step. Inside an inline sub-workflow the
 selector offers the presets of the containing workflow, so **Edit preset**
 isn't offered there: go back to the containing workflow to change them.
 
@@ -376,7 +395,7 @@ review and merge yourself.
 
 ### Preset library and defaults {#preset-library-and-defaults}
 
-In **Settings > Workflow Defaults > Harness**, the **Worktree presets** card
+In **Settings > Workflow > Definitions**, the **Worktree presets** card
 edits the user or workspace library (`worktreePresets`). The built-in
 `isolated` and `merge-back` presets are read-only, and their names are
 reserved; duplicate one to change it. Check a preset to copy it into new
@@ -384,7 +403,7 @@ workflows (`defaults.worktreePresets`). A workflow that writes its own
 `worktreePresets` map, even an empty one, gets no defaults, and existing
 workflows keep their own copies.
 
-In Workflow Properties, the **Worktree presets** section lists the built-in and
+In Workflow Properties > **Definitions**, the **Worktree presets** section lists the built-in and
 library presets beside the workflow's own. Check one to copy it into the
 workflow and uncheck it to remove it. A workflow-only preset has no checkbox:
 remove it with its delete button, or use **Save to library** to add it to the

@@ -61,6 +61,12 @@ interface StepPresetParamsModalProps {
   params: PresetParams;
   onSubmit: (values: Record<string, string>) => void;
   onClose: () => void;
+  /** Values the form starts with instead of the defaults (editing a linked step). */
+  initialValues?: Readonly<Record<string, string>>;
+  /** Replaces the **Add "<name>"** title. */
+  title?: string;
+  /** Replaces the **Add step** button label. */
+  submitLabel?: string;
 }
 
 /**
@@ -73,7 +79,11 @@ export const StepPresetParamsModal: React.FC<StepPresetParamsModalProps> = ({
   params,
   onSubmit,
   onClose,
+  initialValues,
+  title,
+  submitLabel = "Add step",
 }) => {
+  const heading = title ?? `Add "${presetName}"`;
   const vscode = useVsCodeApi();
   const canSelectWorkspacePath = useUiStore((state) =>
     state.hostCapabilities.includes(
@@ -94,7 +104,10 @@ export const StepPresetParamsModal: React.FC<StepPresetParamsModalProps> = ({
       ),
     [params]
   );
-  const [values, setValues] = useState(() => seedPresetParamValues(params));
+  const [values, setValues] = useState(() => ({
+    ...seedPresetParamValues(params),
+    ...initialValues,
+  }));
   const canSubmit = presetParamsSatisfied(params, values);
 
   const setValue = useCallback((name: string, value: string) => {
@@ -149,7 +162,7 @@ export const StepPresetParamsModal: React.FC<StepPresetParamsModalProps> = ({
     <Modal
       isOpen={!fileBrowserState}
       onClose={onClose}
-      title={`Add "${presetName}"`}
+      title={heading}
       size="md"
       wrapTitle
       footer={
@@ -158,7 +171,7 @@ export const StepPresetParamsModal: React.FC<StepPresetParamsModalProps> = ({
             Cancel
           </Button>
           <Button variant="primary" onClick={submit} disabled={!canSubmit}>
-            Add step
+            {submitLabel}
           </Button>
         </div>
       }
@@ -166,7 +179,7 @@ export const StepPresetParamsModal: React.FC<StepPresetParamsModalProps> = ({
       <form
         className="space-y-3"
         onSubmit={(e) => e.preventDefault()}
-        aria-label={`Add "${presetName}"`}
+        aria-label={heading}
       >
         {variables.map((variable) => (
           <TemplateVariableField

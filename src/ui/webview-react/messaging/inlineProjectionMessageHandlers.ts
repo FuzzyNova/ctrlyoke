@@ -390,6 +390,13 @@ function applyInlineProjectionView(
     message.inheritedLayer ?? {},
     message.containingWorktreePresets
   );
+  // An empty catalog, not undefined: inside a projection, "the containing
+  // workflow had none" is something an undo restores.
+  useWorkflowStore
+    .getState()
+    .syncIncomingContainingWorktreePresets(
+      message.containingWorktreePresets ?? {}
+    );
   if (beforeRepublish && !runMode) recordInlineRepublishEdit(beforeRepublish);
   // Going back: the level's own history replaces the fresh epoch's empty one.
   if (returnedLevel) restoreInlineStashEntry(returnedLevel, carriedNewStep);

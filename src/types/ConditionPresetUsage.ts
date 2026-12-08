@@ -9,8 +9,10 @@
  * `conditions`, never the enclosing file's.
  */
 import { isWorktreePresetReference } from "./WorktreePresetResolver";
+import { isLinkedStep } from "./StepPresetLinks";
 import { STEP_TYPES } from "./DashboardConstants";
 import type { PromptFile } from "./CtrlYokeTypes";
+import { formatStepDisplayLabel } from "../utils/FinalStepLabels";
 
 /**
  * The fields of a step that can name a preset. Structural on purpose: the
@@ -20,6 +22,7 @@ import type { PromptFile } from "./CtrlYokeTypes";
  */
 export interface PresetUsageStep {
   readonly type?: string;
+  readonly name?: unknown;
   readonly endCondition?: unknown;
   readonly preCondition?: unknown;
   /** A script step reference's preset name. */
@@ -131,4 +134,76 @@ export function countWorktreePresetReferences(
     }
   });
   return { ...counts };
+}
+
+/** Count linked steps in this definition, including single-step inline roots. */
+export function countStepPresetReferences(
+  workflow: Pick<PresetUsageSource, "steps" | "finalStep"> | undefined
+): Record<string, number> {
+  if (!workflow) return {};
+  const names = stepPresetReferenceNames(workflow);
+  return Object.fromEntries(
+    Object.entries(names).map(([key, values]) => [key, values.length])
+  );
+}
+
+function trimmedStepName(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+/**
+ * Display labels of linked steps in the same scope as
+ * `countStepPresetReferences`, matching what the steps panel shows: trimmed
+ * step name (for a single-step inline lane, the wrapper's name before the
+ * root's), else 1-based flat queue `Step N`, or `Final Step` for `finalStep`.
+ */
+export function stepPresetReferenceNames(
+  workflow: Pick<PresetUsageSource, "steps" | "finalStep"> | undefined
+): Record<string, string[]> {
+  if (!workflow) return {};
+  const names: Record<string, string[]> = Object.create(null) as Record<
+    string,
+    string[]
+  >;
+  const record = (
+    step: PresetUsageStep,
+    stepIndex: number | undefined
+  ): void => {
+    const wrapperName = trimmedStepName(step.name);
+    if (isLinkedStep(step)) {
+      const preset = step.presetLink.preset;
+      (names[preset] ??= []).push(
+        formatStepDisplayLabel(stepIndex, wrapperName)
+      );
+    }
+    if (
+      step.type === STEP_TYPES.WORKFLOW &&
+      typeof step.workflow === "object" &&
+      step.workflow !== null &&
+      !("steps" in step.workflow) &&
+      isLinkedStep(step.workflow)
+    ) {
+      const preset = step.workflow.presetLink.preset;
+      const laneName = wrapperName ?? trimmedStepName(step.workflow.name);
+      (names[preset] ??= []).push(formatStepDisplayLabel(stepIndex, laneName));
+    }
+  };
+  let stepIndex = 0;
+  for (const item of workflow.steps ?? []) {
+    if ("parallel" in item) {
+      for (const member of item.parallel) {
+        record(member, stepIndex);
+        stepIndex++;
+      }
+    } else {
+      record(item, stepIndex);
+      stepIndex++;
+    }
+  }
+  if (workflow.finalStep) {
+    record(workflow.finalStep, undefined);
+  }
+  return { ...names };
 }

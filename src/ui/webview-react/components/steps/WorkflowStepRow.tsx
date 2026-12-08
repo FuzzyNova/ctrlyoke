@@ -1,4 +1,5 @@
 import { getEmptyStepLabel } from "@utils/stepLabels";
+import { useLinkedPreset } from "@hooks/useLinkedPreset";
 import React, { useCallback } from "react";
 import { getProtectedTerminalFailure } from "@root/utils/StepStatusDerivation";
 import { useSortable } from "@dnd-kit/sortable";
@@ -164,6 +165,7 @@ export const WorkflowStepRow = React.memo<WorkflowStepRowProps>(
       step.name?.trim() || `Step ${slotNumber}`
     );
     const displayedName = useDisplayedStepName(step);
+    const linkedPreset = useLinkedPreset(step);
     const subWorkflowCard = useSubWorkflowStepCard(step, status, displayedName);
     const harnessModel = getStepHarnessModel(step, status);
     const overrides = getStepOverrides(step);
@@ -260,6 +262,7 @@ export const WorkflowStepRow = React.memo<WorkflowStepRowProps>(
         dimmed={dimmed}
         dragHandleProps={dragHandleProps}
         stepType={getStepType(step)}
+        linkedPreset={linkedPreset}
         {...subWorkflowCard}
         testRunBadge={
           testRunBadge

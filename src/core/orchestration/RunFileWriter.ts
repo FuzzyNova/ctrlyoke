@@ -1,6 +1,7 @@
 import type { WorkingFile } from "../../types/CtrlYokeTypes";
 import { writeFileAtomic } from "../../utils/AtomicFileUtils";
 import { getErrorMessage } from "../../utils/ErrorUtils";
+import { collapseLinkedStepsLogged } from "../../types/LinkedStepWrites";
 import {
   isNewerSchemaError,
   prepareRunFileForWrite,
@@ -12,6 +13,20 @@ import {
 import { runStateWriteOptions } from "../../utils/RunStateWrites";
 import { withInlineIdentities } from "../InlineIdentity";
 import { invalidateRunSummaryFor } from "./RunSummaryCache";
+
+/**
+ * The run and working file write boundary for linked steps
+ * (`collapseLinkedSteps`): an unchanged linked step is written as its
+ * `{ preset, … }` reference, and any other is written in full, with a log
+ * line, so a write never replaces an edit with the preset's text. No
+ * `presetLink` marker reaches disk.
+ */
+export function collapseLinkedStepsForWrite<T extends WorkingFile>(
+  workingFile: T,
+  filePath: string
+): T {
+  return collapseLinkedStepsLogged(workingFile, filePath);
+}
 
 /**
  * The anchored writer of a run file that a static transaction rebuilt from
@@ -33,7 +48,7 @@ export async function writeRunFileAtomic(
   // No run-storage file is written with an inline body missing its ids
   // (`withInlineIdentities`), so a step or group keeps its name from here on.
   const stamped = prepareRunFileForWrite(
-    withInlineIdentities(workingFile),
+    withInlineIdentities(collapseLinkedStepsForWrite(workingFile, filePath)),
     filePath
   );
   try {

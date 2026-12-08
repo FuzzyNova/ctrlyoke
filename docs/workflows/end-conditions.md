@@ -96,7 +96,7 @@ as a failed comparison and does not trigger `onFail: retry`.
 in the `defaults` settings) and are inherited by every prompt step. Set either to
 `null` on a step to switch an inherited condition off.
 
-In Workflow Properties, the Pre-Condition and End Condition pickers offer None, fitting workflow presets, and Custom. Selecting a preset keeps a reference; Customize makes an independent condition. Settings defaults remain plain conditions.
+In Workflow Properties, the Pre-Condition and End Condition pickers offer None, the fitting presets, and Custom. The workflow's own presets come first, then your library's and the built-ins' that the workflow doesn't define, each marked **From your library** or **Built-in**. Selecting a preset keeps a reference; picking a library or built-in one also copies it into the workflow's `conditions` in the same change (keeping its `mcp` setting), so the file stays self-contained. A name the workflow already defines is its own, even when that preset doesn't fit the field. Customize makes an independent condition. Settings defaults remain plain conditions. When no preset fits the field, the dropdown reads **No condition preset can be used as a pre-condition** (or an end condition) and offers **Manage presets…**, which opens the Condition Presets card in Settings.
 
 Workflows can also define named [condition presets](#condition-presets) for
 MCP agents to attach to queued steps. Presets keep condition scripts under the
@@ -108,11 +108,11 @@ Settings can hold a `conditionPresets` library and a `defaults.conditions` list 
 
 The built-in `committed` preset checks for a clean Git working tree and retries twice with a prompt to finish, test, and commit the work. Templates can copy it into a new workflow with `_templateMeta.conditions: [committed]`; the workflow holds an editable copy.
 
-In **Settings > Workflow Defaults > Validation**, the **Condition Presets** card lists the built-ins first, read-only, then your library. Add, edit, rename or delete presets in the drawer's active User or Workspace scope; presets from the other scope are labelled and read-only. Default checkboxes edit the active scope's own list. **Duplicate** copies a built-in into the library under a new name. The checkbox on each row means "default for new workflows": it adds or removes the name in `defaults.conditions`. A checked name that is neither built-in nor in the library is flagged as unknown and ignored, with a **Remove** button. In a wide drawer the list sits beside the selected preset's editor; in a narrow one each row expands in place. Workspace-scope presets are scripts copied into every new workflow, so they need workspace trust like the other workspace condition defaults.
+The condition preset library and defaults for new workflows live in the **Condition Presets** card on **Settings > Workflow > Definitions**. It lists the built-ins first, read-only, then your library. Add, edit, rename or delete presets in the drawer's active User or Workspace scope; presets from the other scope are labelled and read-only. Default checkboxes edit the active scope's own list. **Duplicate** copies a built-in into the library under a new name. The checkbox on each row means "default for new workflows": it adds or removes the name in `defaults.conditions`. A checked name that is neither built-in nor in the library is flagged as unknown and ignored, with a **Remove** button. In a wide drawer the list sits beside the selected preset's editor; in a narrow one each row expands in place. Workspace-scope presets are scripts copied into every new workflow, so they need workspace trust like the other workspace condition defaults.
 
 The **Default Pre-Condition** and **Default End Condition** cards on the same page offer **None**, the built-in and library presets that fit the field, and **Custom**. Choosing a preset stores a reference, such as `defaults.endCondition: { use: committed }`, and shows the preset read-only with its params and, for an end condition, retry overrides; **Edit preset** scrolls to the **Condition Presets** card. Each new run or draft gets the reference plus a copy of the preset in its `conditions`, even when the workflow has its own map. If the workflow already defines a different preset with that name, the run gets the resolved condition instead, so the default always means the preset you picked. A default naming a preset that no longer exists is shown with a warning and copied into new runs as written, where it fails like any missing preset. In Workflow Properties, **Set as Default** is offered for a built-in or library preset the workflow holds unchanged.
 
-In Workflow Properties, open Validation and expand **Condition presets** to add, edit, or remove presets. The section lists the built-in presets, then your library, then presets only this workflow defines (labelled **Workflow only**). The checkbox on each built-in or library row means "included in this workflow": checking it copies the preset into the workflow, and unchecking removes it, even while steps still reference it. An unchecked built-in or library row is a read-only preview. A **Workflow only** row has no checkbox and is removed with its delete button instead. Every row has a duplicate button that makes a workflow-only copy under a new name. A row for a name the workflow already has shows the workflow's own copy. A differing workflow copy is marked **Differs from built-in** or **Differs from library**; **Reset** replaces it with the source and can be undone. A **Workflow only** preset can be saved to the User or Workspace library with **Save to library** (User is selected initially). **Open library** in the section header opens the library in Settings. These actions are also available for inline workflows. The count in the section header covers only the workflow's own presets. **Edit preset** in a reference opens its row there. Changes apply to every step that uses the preset; removing it leaves existing references with a warning. **Reset all to defaults** restores the seeded defaults and keeps referenced workflow presets, including their edits; inline workflows keep only referenced presets.
+The **Condition presets** section on Workflow Properties → **Definitions** lets you add, edit, or remove presets. It lists the built-in presets, then your library, then presets only this workflow defines (labelled **Workflow only**). The checkbox on each built-in or library row means "included in this workflow": checking it copies the preset into the workflow, and unchecking removes it, even while steps still reference it. An unchecked built-in or library row is a read-only preview. A **Workflow only** row has no checkbox and is removed with its delete button instead. Every row has a duplicate button that makes a workflow-only copy under a new name. A row for a name the workflow already has shows the workflow's own copy. A differing workflow copy is marked **Differs from built-in** or **Differs from library**; **Reset** replaces it with the source and can be undone. A **Workflow only** preset can be saved to the User or Workspace library with **Save to library** (User is selected initially). **Open library** in the section header opens the library in Settings. These actions are also available for inline workflows. The count in the section header covers only the workflow's own presets. **Edit preset** in a reference opens its row there. Changes apply to every step that uses the preset; removing it leaves existing references with a warning. **Reset all to defaults** restores the seeded defaults and keeps referenced workflow presets, including their edits; inline workflows keep only referenced presets.
 
 You can also declare presets in the workflow's root `conditions` map. The scripts and their
 execution settings come from the workflow author; an MCP agent names a preset
@@ -170,7 +170,7 @@ The default stops the workflow.
 ### Picking a preset in the step drawer {#picking-a-preset}
 
 On the Validation page of the step properties drawer, the Pre-Condition and End
-Condition selects list the workflow's presets next to Inherit, None and Custom.
+Condition selects list the workflow's presets, then your library's and the built-ins', next to Inherit, None and Custom. Picking a library or built-in preset in a step copies it into the workflow's `conditions` when you save the step (**Update**, **Save**, **Send**, **Queue**, the final step's save or a multi-step edit), in the same change and the same undo entry. Until then the drawer shows the preset as usual, with no warning, and **Cancel** leaves nothing behind. A name the workflow already defines is its own and is never replaced. Inside an inline workflow the preset is copied into that definition's own `conditions`, and a step preset being edited keeps it in its own carried `conditions`, never in the workflow.
 Only presets whose `usedAs` fits the field are listed, and Inherit names an
 inherited preset, for example "Inherit (committed)". Choosing a preset writes a
 `{ use: name }` reference to the step, not a copy, so editing the preset in the
@@ -208,15 +208,17 @@ with a key set by the preset's own `env`.
 See [MCP tools](/reference/mcp-tools#append-step) for the `append_step` and
 `edit_step` fields.
 
+Condition presets default to available for MCP agents. Set `mcp: false` to
+hide a preset from agents; authored references still resolve normally. Library
+copies retain this setting.
+
 ## Step presets {#step-presets}
 
-A step preset is a reusable whole step. When you add or queue one, ctrlyoke
-copies the step into the workflow; the new step does not remain linked to the
-preset, so later preset edits do not change steps already added. A preset can
-be declared in the workflow's root `stepPresets` map, the workspace settings
-library, or the user settings library. Built-in presets are also available in
-the dashboard. When names overlap, the first match wins in this order:
-workflow map, workspace library, user library, then built-ins.
+A step preset is a reusable whole step, declared in the workflow's
+`stepPresets` map, the workspace settings library, or the user settings
+library. Built-in presets are also available in the dashboard. When names
+overlap, the workflow map wins, followed by the workspace library, user
+library, and built-ins.
 
 The built-ins are `fix-tests`, `lint-and-commit` and `merge-branch`. The
 `merge-branch` preset asks for `branch` and defaults it to `main`.
@@ -229,31 +231,66 @@ required. Script preset params become environment variables. Condition presets
 referenced by a saved step travel with the preset and are added to the target
 workflow when it is used.
 
+Choosing a preset in the **Add step** menu inserts a linked step, copying the
+preset into the workflow's `stepPresets` first when it came from a library or
+the built-ins. A script preset whose params become environment values is
+inserted as an ordinary copy. Click the preset chip on a linked step, or choose **Edit
+Preset…** in its menu, to edit the preset.
+
 The dashboard's **Add step** menu groups presets by prompt, script and
-sub-workflow steps. **Manage presets…** opens **Settings → Step Presets**, where
-you can edit library entries. In Workflow Properties, expand **Step presets**
-to edit this workflow's own entries. **Edit step** opens the saved step in the
+sub-workflow steps. **Manage presets…** opens the Step Presets card on
+**Settings → Workflow → Definitions**, where you can edit library entries. In
+Workflow Properties, open **Definitions** and expand **Step presets** to edit
+this workflow's own entries. **Edit step** opens the saved step in the
 editor; **Save** writes the edited step back to its preset, preserving its
-description, params and agent setting.
+description, params and agent setting. Renaming a preset keeps pending linked
+steps linked to the new name. Deleting or removing a preset that linked steps
+use asks for confirmation and names those steps.
 
 Set `mcp: false` on a preset to hide it from agents using MCP. MCP queueing
-looks up the target workflow's map, then the workspace library (only when the
-workspace is trusted), then the user library. Built-ins are not directly
-available to agents; copy one into the workflow or a library first. An
-agent's `append_step` call can name a preset and supply its params, but the
-preset provides the whole step. Carried condition presets are added along with
+uses only the target workflow's `stepPresets`. Define or copy a preset into
+the workflow before an agent can queue it. An agent's `append_step` call can
+name a preset and supply its params, but the preset provides the whole step. Carried condition presets are added along with
 the queued step.
+
+### Linked steps
 
 ```yaml
 stepPresets:
-  review-branch:
-    description: Review a named branch
+  changelog-commit:
+    description: Update the changelog and commit
     params:
-      branch:
-        description: Branch to review
+      area: { description: What changed }
     step:
-      prompt: Review the changes on {branch} and report any risks.
+      name: Changelog ({area})
+      prompt: Add a CHANGELOG entry for the {area} change, then commit...
+steps:
+  - prompt: Implement the parser change...
+  - preset: changelog-commit
+    params: { area: parser }
+  - prompt: Implement the CLI change...
+  - preset: changelog-commit
+    params: { area: CLI }
 ```
+
+A reference resolves against its definition's own map. A single-step inline
+root uses its containing definition's map; a multi-step inline definition and
+a file child use their own maps. There is no fallback to the library or
+built-ins. Choosing a library or built-in preset copies it into the appropriate
+map so the workflow remains self-contained.
+
+Preset edits update linked steps while they are pending, including during a
+run. A step freezes at its first attempt and retries use the frozen content.
+`finalStep` stays linked and uses the current preset on each pass. An unknown
+preset or missing required parameter produces a warning, prevents launch and
+fails `ctrlyoke validate` (disabled steps are allowed).
+
+The editor's banner offers **Params**, **Edit preset**, **Unlink** and, for a
+rewound frozen step, **Relink**; see [Linked steps in the prompt editor](/guide/prompt-editor#linked-steps).
+Copying and pasting keeps the link when the destination has a matching preset;
+otherwise it pastes the expanded step. Renaming retargets pending references.
+Deleting or removing a referenced preset asks for confirmation and detaches
+its linked steps. Preset edits and their updates to linked steps are undoable.
 
 ## Comparing output {#comparing-output}
 

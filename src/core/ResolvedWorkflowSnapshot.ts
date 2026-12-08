@@ -30,6 +30,7 @@ import { isMultiStepInlineDefinition } from "../types/CtrlYokeTypes";
 import { withInlineDefinitionIdentities } from "./InlineIdentity";
 import { buildAuthoredWorkflow } from "./WorkflowStepSanitizer";
 import { stableStringify } from "../utils/StableJson";
+import { expandStepPresetReferences } from "../types/StepPresetLinks";
 
 /**
  * A parsed workflow file as a snapshot's `definition`: the inline-body (queue)
@@ -47,11 +48,15 @@ export function snapshotDefinitionOf(
   const authored = buildAuthoredWorkflow({ ...parsed }, parsed.name);
   delete authored.schemaVersion;
   // The Save conversion returns queue items; even an empty file records a queue.
-  return withInlineDefinitionIdentities({
-    ...authored,
-    ...(parsed.parallelGroups?.length === 0 ? { parallelGroups: [] } : {}),
-    steps: Array.isArray(authored.steps) ? authored.steps : [],
-  });
+  // It also writes linked steps back as references, which the in-memory
+  // snapshot holds expanded against the file's own map, as a read would.
+  return expandStepPresetReferences(
+    withInlineDefinitionIdentities({
+      ...authored,
+      ...(parsed.parallelGroups?.length === 0 ? { parallelGroups: [] } : {}),
+      steps: Array.isArray(authored.steps) ? authored.steps : [],
+    })
+  );
 }
 
 /** In-process provenance only: JSON payloads cannot supply this capability. */

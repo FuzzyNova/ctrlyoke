@@ -30,6 +30,7 @@ import { PromptFileLoader } from "./orchestration/PromptFileLoader";
 import { authoredWorkingRoot } from "./InlineInheritedLayer";
 import { PromptFileParser } from "./PromptFileParser";
 import { withResolvedWorktreeReference } from "../types/WorktreePresetResolver";
+import { expandStepPresetReferences } from "../types/StepPresetLinks";
 import {
   buildAuthoredWorkflow,
   copyAuthoredInlineDefinition,
@@ -183,16 +184,19 @@ async function finishCopy(
   const trustRoots = selected.root[PROMPT_PROPERTIES.TRUSTED_EXTERNAL_ROOTS];
   // A root `worktree: { use }` named a preset in the source's own catalog, but
   // an inline child's root reference resolves against its parent's catalog,
-  // which Copy cannot see (it writes nothing) and a single-step inline root
-  // cannot declare. Bake the resolved config so the copy never dangles; a
-  // reference the source could not resolve stays as written.
+  // which Copy cannot see (it writes nothing). Bake the resolved config so
+  // the copy never dangles; leave an unresolved reference as written.
   const source = withResolvedWorktreeReference(
     selected.root as { worktree?: WorktreeConfig },
     selected.root[PROMPT_PROPERTIES.WORKTREE_PRESETS] as
       WorktreePresets | undefined
   ) as Record<string, unknown>;
-  const authored = copyAuthoredInlineDefinition(
-    buildAuthoredWorkflow(source, selected.name)
+  // The copy becomes an in-memory inline body, so its linked steps (written
+  // as references by the Save conversion) are expanded again against the
+  // copy's own map, which the conversion keeps.
+  const authored = expandStepPresetReferences(
+    copyAuthoredInlineDefinition(buildAuthoredWorkflow(source, selected.name)),
+    { inlineRoot: true }
   ) as AuthoredInlineWorkflowDefinition;
   const { definition, unresolvable } = await rebaseInlineDefinitionPaths(
     authored,
@@ -336,7 +340,7 @@ async function selectHead(
         `The definition of "${descriptor.workflowName}" was changed outside ctrlyoke. Review it before copying.`
       );
     }
-    const workingRoot = verified.workingFile;
+    const workingRoot = expandStepPresetReferences(verified.workingFile);
     const defaulted = withoutSettingsDefaults(
       { ...workingRoot },
       environment.settingsDefaults ?? PromptFileLoader.populateSettingsDefaults

@@ -1,3 +1,4 @@
+import { expandStepPresetReferences } from "../types/StepPresetLinks";
 import * as fs from "fs";
 import * as path from "path";
 import { HarnessIntegration, HarnessStatus } from "./HarnessIntegration";
@@ -16,6 +17,7 @@ import {
   WorkingFileManager,
   applyWorkflowPropertyWrites,
   transformDefinitionReplacement,
+  type WorkingFilePropertiesResult,
 } from "./WorkingFileManager";
 import type { ExecutionWorkspace } from "../types/WorkflowContextTypes";
 import { RunContinuationService } from "./orchestration/RunContinuationService";
@@ -209,10 +211,19 @@ import type {
 } from "../types/WebviewMessageTypes";
 import type { PendingParallelGroupRange } from "./ParallelGroupTopology";
 import { Log } from "../utils/Log";
-import type { ConditionPreset } from "../types/CtrlYokeTypes";
-import { mergeConditionsPatch } from "../utils/ConditionsPatch";
+import {
+  hasPresetsPatch,
+  mergePresetsPatch,
+  PresetsPatchConflictError,
+} from "../utils/PresetsPatch";
+import {
+  PRESETS_PATCH_ACTIONS,
+  type PresetsPatch,
+} from "../types/PresetsPatch";
 import {
   applyStepPresetMutation,
+  describeStepPresetMutation,
+  stepPresetRenames,
   type StepPresetMutation,
 } from "../utils/StepPresetMutation";
 import { getErrorMessage, hasErrnoCode } from "../utils/ErrorUtils";
@@ -574,6 +585,9 @@ export function insertedStepIndex(
   }
   return index;
 }
+
+/** How a run-addressed write tells the viewers of that run what changed. */
+type RunViewInvalidation = "snapshot" | "properties" | StepColorInvalidation;
 
 /** A direct continue ended during preparation because a stop was latched. */
 class DirectContinueStoppedError extends Error {
@@ -3532,9 +3546,11 @@ export class WorkflowOrchestrator
       : undefined;
     if (!workflow && sourcePath) {
       try {
-        workflow = JSON.parse(
-          await fs.promises.readFile(sourcePath, "utf8")
-        ) as WorkingFile;
+        workflow = expandStepPresetReferences(
+          JSON.parse(
+            await fs.promises.readFile(sourcePath, "utf8")
+          ) as WorkingFile
+        );
       } catch (error) {
         if (!canUseCurrentInstanceState) {
           throw error;
@@ -3806,9 +3822,9 @@ export class WorkflowOrchestrator
     const filePath = this.getViewFilePath(clientId);
     if (!filePath) return null;
     try {
-      const definition = JSON.parse(
-        await fs.promises.readFile(filePath, "utf8")
-      ) as WorkingFile;
+      const definition = expandStepPresetReferences(
+        JSON.parse(await fs.promises.readFile(filePath, "utf8")) as WorkingFile
+      );
       return {
         definition,
         address: this.getViewAddress(clientId),
@@ -4721,9 +4737,11 @@ export class WorkflowOrchestrator
   private async readLineageDefinition(
     base: WorkflowLineageViewAddress
   ): Promise<{ definition: PromptFile; definitionRevision: number }> {
-    const workingFile = JSON.parse(
-      await fs.promises.readFile(this.lineageDefinitionFilePath(base), "utf8")
-    ) as WorkingFile;
+    const workingFile = expandStepPresetReferences(
+      JSON.parse(
+        await fs.promises.readFile(this.lineageDefinitionFilePath(base), "utf8")
+      ) as WorkingFile
+    );
     return {
       definition: workingFile as unknown as PromptFile,
       definitionRevision: workingFile.definitionRevision ?? 1,
@@ -4799,9 +4817,11 @@ export class WorkflowOrchestrator
             existing as SubWorkflowStep,
             deeper,
             commit.authored,
-            commit.identified
+            commit.identified,
+            deeper.length > 0 ? commit.containingPresets : undefined
           );
-      } catch {
+      } catch (error) {
+        if (error instanceof PresetsPatchConflictError) throw error;
         throw inlineWrapperLost(segment);
       }
       // A snapshot is never taken from the client; the recorded one is carried
@@ -4826,6 +4846,8 @@ export class WorkflowOrchestrator
       return replacement;
     };
 
+    const basePresetsPatch =
+      deeper.length === 0 ? commit.containingPresets : undefined;
     if (base.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
       let definitionRevision: number | undefined;
       try {
@@ -4838,7 +4860,7 @@ export class WorkflowOrchestrator
           clientId,
           expectedDefinitionRevision,
           async (instance) => {
-            await instance.replaceStepByKey(segment, build);
+            await instance.replaceStepByKey(segment, build, basePresetsPatch);
             definitionRevision = instance.getQueueState().definitionRevision;
           },
           async (workspaceRoot) => {
@@ -4849,7 +4871,8 @@ export class WorkflowOrchestrator
               segment,
               build,
               expectedDefinitionRevision,
-              this.lineageRepository
+              this.lineageRepository,
+              basePresetsPatch
             );
             definitionRevision = written.definitionRevision;
             return written.definitionRevision;
@@ -4885,7 +4908,7 @@ export class WorkflowOrchestrator
         expectedDescriptorRevision,
         clientId
       );
-      await instance.replaceStepByKey(segment, build);
+      await instance.replaceStepByKey(segment, build, basePresetsPatch);
     } catch (error) {
       instance.expectDefinitionRevision(undefined);
       throw error;
@@ -5002,6 +5025,9 @@ export class WorkflowOrchestrator
           base,
           inlinePath: [placement.replaceSegment],
           authored: wrapper.workflow as InlineWrapperCommit["authored"],
+          ...(commit.containingPresets
+            ? { containingPresets: commit.containingPresets }
+            : {}),
           expectedDefinitionRevision,
           expectedDescriptorRevision,
         },
@@ -5041,12 +5067,20 @@ export class WorkflowOrchestrator
     };
     const write = () =>
       "finalStep" in placement
-        ? this.updateFinalStepInQueue(mutation, wrapper, undefined, clientId)
+        ? this.updateFinalStepInQueue(
+            mutation,
+            wrapper,
+            undefined,
+            clientId,
+            commit.containingPresets
+          )
         : this.insertWorkflowStepAfterIndex(
             mutation,
             placement.afterIndex,
             wrapper,
-            clientId
+            clientId,
+            undefined,
+            commit.containingPresets
           ).then(() => undefined);
     try {
       if (!freshDraft) {
@@ -5375,12 +5409,14 @@ export class WorkflowOrchestrator
         getViewAddress: (id) => this.getViewAddress(id),
         frames: (id) => this.inlineProjectionService.frames(id),
         readBase: async (base) =>
-          JSON.parse(
-            await fs.promises.readFile(
-              this.lineageDefinitionFilePath(base),
-              "utf8"
-            )
-          ) as WorkingFile,
+          expandStepPresetReferences(
+            JSON.parse(
+              await fs.promises.readFile(
+                this.lineageDefinitionFilePath(base),
+                "utf8"
+              )
+            ) as WorkingFile
+          ),
         baseSourceDefinitionPath: (base) =>
           this.getLineageSourceDefinitionPath(base),
         readChildRun: (runAddress) =>
@@ -5512,7 +5548,7 @@ export class WorkflowOrchestrator
       this.lineageDefinitionFilePath(base)
     );
     if (!verified) return undefined;
-    const workingRoot = verified.workingFile;
+    const workingRoot = expandStepPresetReferences(verified.workingFile);
     container ??= workingRoot;
     const step =
       target.phase === FINAL_STEP_PHASES.QUEUE
@@ -6112,13 +6148,17 @@ export class WorkflowOrchestrator
     const plan = await planEditInNewRun(
       {
         isLineageExecuting: (key) => this.isLineageExecuting(key),
+        // The run file read boundary: the new run is planned from the
+        // expanded steps, as the projection reads them.
         readRunFile: async (runAddress) =>
-          JSON.parse(
-            await fs.promises.readFile(
-              WorkflowPaths.runStatePath(workspaceRoot, runAddress),
-              "utf8"
-            )
-          ) as PromptFile,
+          expandStepPresetReferences(
+            JSON.parse(
+              await fs.promises.readFile(
+                WorkflowPaths.runStatePath(workspaceRoot, runAddress),
+                "utf8"
+              )
+            ) as PromptFile
+          ),
         listRunSummaries: (key) =>
           new OutputHistoryManager(workspaceRoot).getRunSummaries(key),
       },
@@ -6566,7 +6606,8 @@ export class WorkflowOrchestrator
     expectedDefinitionRevision: number,
     liveEdit: (instance: WorkflowInstance) => Promise<void>,
     staticEdit: (workspaceRoot: string) => Promise<number | undefined>,
-    invalidation: "snapshot" | "properties" | StepColorInvalidation = "snapshot"
+    invalidationOrResolver:
+      RunViewInvalidation | (() => RunViewInvalidation) = "snapshot"
   ): Promise<void> {
     // Reconciled first: a resident that is not executing this run may be a
     // stale cache of a run another process advanced, and the live edit writes
@@ -6599,6 +6640,12 @@ export class WorkflowOrchestrator
       runAddress.workflowKey,
       runAddress.runRef
     );
+    // Resolved after the edit, for a write whose reach (steps or only root
+    // properties) is known only once it has run.
+    const invalidation =
+      typeof invalidationOrResolver === "function"
+        ? invalidationOrResolver()
+        : invalidationOrResolver;
     if (invalidation === "properties") {
       await this.invalidateRunViewProperties(
         runAddress.workflowKey,
@@ -6721,6 +6768,8 @@ export class WorkflowOrchestrator
       ) => Promise<T>;
       /** The edit, applied to the projection's in-memory queue; the service commits it. */
       inline: (queue: PromptQueue) => Promise<T>;
+      /** Presets the edited inline root refers to in its containing workflow. */
+      inlineContainingPresets?: PresetsPatch;
     }
   ): Promise<T> {
     this.assertTargetsShownJoinedChildRun(clientId, mutation);
@@ -6731,7 +6780,8 @@ export class WorkflowOrchestrator
       return this.inlineProjectionService.applyEdit(
         clientId,
         mutation,
-        arms.inline
+        arms.inline,
+        arms.inlineContainingPresets
       );
     }
     if (mutation?.address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN) {
@@ -7154,9 +7204,11 @@ export class WorkflowOrchestrator
       onlyIfUndefined?: boolean;
       ensureHarnessAndModel?: boolean;
       allowDeletes?: boolean;
+      /** Presets an inline projection's root `worktree` refers to in its containing workflow. */
+      presetsPatch?: PresetsPatch;
     } = {},
     clientId: string
-  ): Promise<{ workingFile: WorkingFile; appliedKeys: string[] } | null> {
+  ): Promise<WorkingFilePropertiesResult | null> {
     return this.dispatchDefinitionMutation(mutation, clientId, {
       draft: async (instance) => {
         const result = await instance.updateWorkingFileProperties(
@@ -7173,8 +7225,7 @@ export class WorkflowOrchestrator
         return result;
       },
       run: async (runAddress, runMutation) => {
-        let result: { workingFile: WorkingFile; appliedKeys: string[] } | null =
-          null;
+        let result: WorkingFilePropertiesResult | null = null;
         await this.applyRunAddressedMutation(
           runAddress,
           clientId,
@@ -7198,14 +7249,16 @@ export class WorkflowOrchestrator
             result = {
               workingFile: written.workingFile,
               appliedKeys: written.appliedKeys,
+              stepsChanged: written.stepsChanged,
             };
             return written.appliedKeys.length > 0
               ? written.definitionRevision
               : undefined;
           },
           // Property-only writes leave steps and output untouched, so viewers get
-          // a lightweight properties push instead of a full snapshot replay.
-          "properties"
+          // a lightweight properties push instead of a full snapshot replay,
+          // unless a preset map change re-expanded linked steps.
+          () => (result?.stepsChanged ? "snapshot" : "properties")
         );
         return result;
       },
@@ -7223,14 +7276,22 @@ export class WorkflowOrchestrator
             allowDeletes: options.allowDeletes,
           }
         );
+        const previousStepPresets = queue.getWorkflowFile().stepPresets;
         for (const key of appliedKeys) {
           queue.updateWorkflowProperty(key, definition[key]);
         }
+        const stepsChanged = appliedKeys.includes(
+          PROMPT_PROPERTIES.STEP_PRESETS
+        )
+          ? await queue.reexpandLinkedStepsForStepPresets(previousStepPresets)
+          : false;
         return {
           workingFile: definition as unknown as WorkingFile,
           appliedKeys,
+          stepsChanged,
         };
       },
+      inlineContainingPresets: options.presetsPatch,
     });
   }
 
@@ -7241,7 +7302,13 @@ export class WorkflowOrchestrator
     properties: unknown,
     promptName?: string,
     clearProperties?: string[],
-    clientId: string = this.PANEL_CLIENT_ID
+    clientId: string = this.PANEL_CLIENT_ID,
+    /**
+     * Library or built-in presets the saved step refers to that the target
+     * definition lacks. Written in the same mutation as the step, so one undo
+     * removes both; a conflicting name refuses the save and writes nothing.
+     */
+    presetsPatch?: PresetsPatch
   ): Promise<void> {
     return this.dispatchDefinitionMutation(mutation, clientId, {
       draft: async (instance) => {
@@ -7250,7 +7317,8 @@ export class WorkflowOrchestrator
           text,
           properties,
           promptName,
-          clearProperties
+          clearProperties,
+          presetsPatch
         );
         await this.recordDefinitionWrite(undefined, clientId);
         return;
@@ -7266,7 +7334,8 @@ export class WorkflowOrchestrator
               text,
               properties,
               promptName,
-              clearProperties
+              clearProperties,
+              presetsPatch
             ),
           (workspaceRoot) =>
             WorkingFileManager.updateStepAtRun(
@@ -7281,7 +7350,8 @@ export class WorkflowOrchestrator
                 clearProperties
               ),
               runMutation.expectedDefinitionRevision,
-              this.lineageRepository
+              this.lineageRepository,
+              presetsPatch
             ).then((written) => written.definitionRevision)
         );
       },
@@ -7294,7 +7364,8 @@ export class WorkflowOrchestrator
             properties,
             promptName,
             clearProperties
-          )
+          ),
+          presetsPatch
         ),
     });
   }
@@ -7339,7 +7410,9 @@ export class WorkflowOrchestrator
     indices: number[],
     properties: Record<string, unknown>,
     clearProperties?: string[],
-    clientId: string = this.PANEL_CLIENT_ID
+    clientId: string = this.PANEL_CLIENT_ID,
+    /** See {@link updatePromptInQueue}. */
+    presetsPatch?: PresetsPatch
   ): Promise<void> {
     const updateProperties = buildPromptStepChange(
       undefined,
@@ -7352,7 +7425,8 @@ export class WorkflowOrchestrator
         await instance.updateStepsInQueue(
           indices,
           updateProperties,
-          clearProperties
+          clearProperties,
+          presetsPatch
         );
         await this.recordDefinitionWrite(undefined, clientId);
         return;
@@ -7366,7 +7440,8 @@ export class WorkflowOrchestrator
             instance.updateStepsInQueue(
               indices,
               updateProperties,
-              clearProperties
+              clearProperties,
+              presetsPatch
             ),
           (workspaceRoot) =>
             WorkingFileManager.updateStepsAtRun(
@@ -7377,13 +7452,52 @@ export class WorkflowOrchestrator
               updateProperties as Partial<WorkflowStep>,
               runMutation.expectedDefinitionRevision,
               this.lineageRepository,
-              clearProperties
+              clearProperties,
+              presetsPatch
             ).then((written) => written.definitionRevision)
         );
       },
       inline: (queue) =>
-        queue.updateSteps(indices, updateProperties, clearProperties),
+        queue.updateSteps(
+          indices,
+          updateProperties,
+          clearProperties,
+          presetsPatch
+        ),
     });
+  }
+
+  /**
+   * Throw the patch's conflict error when it can't be merged into the run's
+   * current definition (the resident queue's, else the run file's). Lets a
+   * caller refuse a save before it changes anything.
+   */
+  private async assertPresetsPatchAppliesToRun(
+    runAddress: Extract<
+      WorkflowDefinitionMutation["address"],
+      { kind: typeof WORKFLOW_VIEW_ADDRESS_KIND.RUN }
+    >,
+    presetsPatch: PresetsPatch | undefined
+  ): Promise<void> {
+    if (!hasPresetsPatch(presetsPatch)) return;
+    const live = this.findResidentInstanceForRun(
+      runAddress.workflowKey,
+      runAddress.runRef
+    );
+    const definition = live
+      ? live.promptQueue.getWorkflowFile()
+      : await WorkingFileManager.readWorkingFileFromDisk(
+          WorkflowPaths.runFilePath(
+            this.requireWorkspaceRoot(),
+            runAddress.workflowKey,
+            runAddress.runRef
+          )
+        );
+    mergePresetsPatch(
+      definition,
+      presetsPatch,
+      PRESETS_PATCH_ACTIONS.SAVE_STEP
+    );
   }
 
   /**
@@ -7400,7 +7514,9 @@ export class WorkflowOrchestrator
     properties: unknown,
     promptName?: string,
     clearProperties?: string[],
-    clientId: string = this.PANEL_CLIENT_ID
+    clientId: string = this.PANEL_CLIENT_ID,
+    /** See {@link updatePromptInQueue}. */
+    presetsPatch?: PresetsPatch
   ): Promise<void> {
     this.assertTargetsShownJoinedChildRun(clientId, mutation);
     assertNotInlineMutation(mutation, "updateCompletedPromptInQueue");
@@ -7413,6 +7529,8 @@ export class WorkflowOrchestrator
       );
     }
     const runAddress = mutation.address;
+    // Checked before the rewind is made durable: a refused save is a no-op.
+    await this.assertPresetsPatchAppliesToRun(runAddress, presetsPatch);
     const rewind = await this.setStartPositionAtRun(
       runAddress,
       index,
@@ -7441,7 +7559,8 @@ export class WorkflowOrchestrator
           text,
           properties,
           promptName,
-          clearProperties
+          clearProperties,
+          presetsPatch
         );
       } else {
         const written = await WorkingFileManager.updateStepAtRun(
@@ -7451,7 +7570,8 @@ export class WorkflowOrchestrator
           index,
           buildPromptStepChange(text, properties, promptName, clearProperties),
           rewind.definitionRevision,
-          this.lineageRepository
+          this.lineageRepository,
+          presetsPatch
         );
         newDefinitionRevision = written.definitionRevision;
       }
@@ -7480,10 +7600,10 @@ export class WorkflowOrchestrator
   }
 
   /**
-   * @param conditionsPatch Condition presets the step needs (a step preset's
-   *   carried conditions). They land in the same write as the step, so one undo
-   *   removes both; a name the target holds with different content refuses the
-   *   whole insert and writes nothing.
+   * @param presetsPatch Presets the step needs (a step preset's carried
+   *   conditions, or library presets it refers to). They land in the same write
+   *   as the step, so one undo removes both; a name the target holds with
+   *   different content refuses the whole insert and writes nothing.
    * @returns A warning naming steps whose references the insert shifted.
    */
   async insertWorkflowStepAfterIndex(
@@ -7492,7 +7612,7 @@ export class WorkflowOrchestrator
     step: WorkflowStep,
     clientId: string = this.PANEL_CLIENT_ID,
     source: InsertStepSource = INSERT_STEP_SOURCES.PASTE,
-    conditionsPatch?: Record<string, ConditionPreset>
+    presetsPatch?: PresetsPatch
   ): Promise<string | undefined> {
     return this.dispatchDefinitionMutation(mutation, clientId, {
       draft: async (instance) => {
@@ -7500,7 +7620,7 @@ export class WorkflowOrchestrator
           afterIndex,
           step,
           source,
-          conditionsPatch
+          presetsPatch
         );
         await this.recordDefinitionWrite(undefined, clientId);
         return warning;
@@ -7516,7 +7636,7 @@ export class WorkflowOrchestrator
               afterIndex,
               step,
               source,
-              conditionsPatch
+              presetsPatch
             );
           },
           (workspaceRoot) =>
@@ -7528,7 +7648,7 @@ export class WorkflowOrchestrator
               sanitizeClipboardWorkflowStep(step),
               runMutation.expectedDefinitionRevision,
               this.lineageRepository,
-              conditionsPatch
+              presetsPatch
             ).then((written) => {
               warning = written.warning;
               return written.definitionRevision;
@@ -7536,34 +7656,27 @@ export class WorkflowOrchestrator
         );
         return warning;
       },
-      inline: async (queue) => {
-        // Resolved before the insert so a conflict leaves the projection as is.
-        const mergedConditions = mergeConditionsPatch(
-          queue.getWorkflowFile().conditions,
-          conditionsPatch
-        );
-        const warning = await queue.insertStepAfterIndex(
+      inline: (queue) =>
+        // The patch is merged first and written with the step, so a conflict
+        // leaves the projection as is.
+        queue.insertStepAfterIndex(
           afterIndex,
           sanitizeClipboardWorkflowStep(step),
-          INSERT_STEP_SOURCE_LABELS[source]
-        );
-        if (mergedConditions) {
-          queue.updateWorkflowProperty(
-            PROMPT_PROPERTIES.CONDITIONS,
-            mergedConditions
-          );
-        }
-        return warning;
-      },
+          INSERT_STEP_SOURCE_LABELS[source],
+          presetsPatch
+        ),
     });
   }
 
   /**
    * Set or delete one named entry of the viewed workflow's own `stepPresets`
-   * map (a lineage draft, a run file or an inline projection's definition) as
-   * one definition write. The map is read where it is written, so concurrent
-   * edits to other entries survive. A joined child's run-mode frame refuses it,
-   * as for any root-key change.
+   * map, or replace the whole map (a lineage draft, a run file or an inline
+   * projection's definition), as one definition write. A single-entry change
+   * reads the map where it is written, so concurrent edits to other entries
+   * survive. A whole-map replacement (the properties panel's Step presets
+   * section) writes the panel's copy, like the panel's `conditions` and
+   * `worktreePresets` writes. A joined child's run-mode frame refuses it, as
+   * for any root-key change.
    *
    * @returns whether the map changed (an identical save or a delete of a
    *   missing name writes nothing).
@@ -7573,17 +7686,26 @@ export class WorkflowOrchestrator
     change: StepPresetMutation,
     clientId: string = this.PANEL_CLIENT_ID
   ): Promise<boolean> {
+    let stepsChanged = false;
     const writeLive = async (instance: WorkflowInstance): Promise<boolean> => {
       const outcome = applyStepPresetMutation(
         instance.promptQueue.getWorkflowFile().stepPresets,
         change
       );
       if (!outcome.changed) return false;
-      Log.info(`[WorkflowOrchestrator] ${outcome.label}: ${change.name}`);
-      await instance.updateWorkingFileProperties(
-        { [PROMPT_PROPERTIES.STEP_PRESETS]: outcome.next },
-        { allowDeletes: outcome.next === undefined }
+      Log.info(
+        `[WorkflowOrchestrator] ${outcome.label}: ${describeStepPresetMutation(change)}`
       );
+      // The write also re-expands the pending linked steps that refer to a
+      // changed preset (decision 7), and the instance broadcasts them.
+      const written = await instance.updateWorkingFileProperties(
+        { [PROMPT_PROPERTIES.STEP_PRESETS]: outcome.next },
+        {
+          allowDeletes: outcome.next === undefined,
+          stepPresetRenames: stepPresetRenames(change),
+        }
+      );
+      stepsChanged = written?.stepsChanged === true;
       return true;
     };
     return this.dispatchDefinitionMutation(mutation, clientId, {
@@ -7611,11 +7733,13 @@ export class WorkflowOrchestrator
               this.lineageRepository
             );
             changed = written.changed;
+            stepsChanged = written.stepsChanged;
             return written.changed ? written.definitionRevision : undefined;
           },
-          // A root-key write: no steps or output change, so viewers get the
-          // lightweight properties push, never a full snapshot.
-          "properties"
+          // A root-key write leaves steps and output alone, so viewers get
+          // the lightweight properties push; one that re-expanded linked steps
+          // changed what the steps panel shows, so it gets the snapshot.
+          () => (stepsChanged ? "snapshot" : "properties")
         );
         return changed;
       },
@@ -7625,9 +7749,14 @@ export class WorkflowOrchestrator
           change
         );
         if (outcome.changed) {
+          const previous = queue.getWorkflowFile().stepPresets;
           queue.updateWorkflowProperty(
             PROMPT_PROPERTIES.STEP_PRESETS,
             outcome.next
+          );
+          await queue.reexpandLinkedStepsForStepPresets(
+            previous,
+            stepPresetRenames(change)
           );
         }
         return outcome.changed;
@@ -7639,11 +7768,17 @@ export class WorkflowOrchestrator
     mutation: WorkflowDefinitionMutation | undefined,
     finalStep: WorkflowStep | null,
     clearProperties?: string[],
-    clientId: string = this.PANEL_CLIENT_ID
+    clientId: string = this.PANEL_CLIENT_ID,
+    /** See {@link updatePromptInQueue}. Ignored when removing the final step. */
+    presetsPatch?: PresetsPatch
   ): Promise<void> {
     return this.dispatchDefinitionMutation(mutation, clientId, {
       draft: async (instance) => {
-        await instance.updateFinalStepInQueue(finalStep, clearProperties);
+        await instance.updateFinalStepInQueue(
+          finalStep,
+          clearProperties,
+          presetsPatch
+        );
         await this.recordDefinitionWrite(undefined, clientId);
         return;
       },
@@ -7653,7 +7788,11 @@ export class WorkflowOrchestrator
           clientId,
           runMutation.expectedDefinitionRevision,
           (instance) =>
-            instance.updateFinalStepInQueue(finalStep, clearProperties),
+            instance.updateFinalStepInQueue(
+              finalStep,
+              clearProperties,
+              presetsPatch
+            ),
           (workspaceRoot) =>
             WorkingFileManager.updateFinalStepAtRun(
               workspaceRoot,
@@ -7662,11 +7801,20 @@ export class WorkflowOrchestrator
               finalStep,
               clearProperties,
               runMutation.expectedDefinitionRevision,
-              this.lineageRepository
+              this.lineageRepository,
+              finalStep ? presetsPatch : undefined
             ).then((written) => written.definitionRevision)
         );
       },
       inline: async (queue) => {
+        // Resolved before the write so a conflict leaves the projection as is.
+        const mergedPresets = finalStep
+          ? mergePresetsPatch(
+              queue.getWorkflowFile(),
+              presetsPatch,
+              PRESETS_PATCH_ACTIONS.SAVE_FINAL_STEP
+            )
+          : undefined;
         queue.updateWorkflowProperty(
           PROMPT_PROPERTIES.FINAL_STEP,
           finalStep
@@ -7677,6 +7825,7 @@ export class WorkflowOrchestrator
               )
             : undefined
         );
+        queue.applyDefinitionProperties(mergedPresets);
       },
     });
   }
@@ -8124,7 +8273,9 @@ export class WorkflowOrchestrator
     tail: WorkflowStep[],
     expectedDefinitionRevision: number,
     expectedDescriptorRevision: number,
-    clientId: string = this.PANEL_CLIENT_ID
+    clientId: string = this.PANEL_CLIENT_ID,
+    /** Presets the tail refers to, written in the same revision as the tail. */
+    presetsPatch?: PresetsPatch
   ): Promise<{ definitionRevision: number; descriptorRevision: number }> {
     const reconciled = this.reconcileRunRevisions(
       address,
@@ -8137,7 +8288,8 @@ export class WorkflowOrchestrator
       tail,
       reconciled.expectedDefinitionRevision,
       reconciled.expectedDescriptorRevision,
-      clientId
+      clientId,
+      presetsPatch
     );
     await this.recordSuccessfulRevisions(
       {
@@ -8440,14 +8592,23 @@ export class WorkflowOrchestrator
     action: ActionType,
     promptName?: string,
     clientId: string = this.PANEL_CLIENT_ID,
-    mutation?: WorkflowDefinitionMutation
+    mutation?: WorkflowDefinitionMutation,
+    /** See {@link updatePromptInQueue}. */
+    presetsPatch?: PresetsPatch
   ): Promise<void> {
     // A projection serves the queue actions only: a run action would execute
     // the client's bound instance, which is the parent's. A joined child's
     // run-mode frame also serves Run, which continues that child instead.
     this.assertTargetsShownJoinedChildRun(clientId, mutation);
     const append = (queue: PromptQueue) =>
-      this.appendComposerStep(queue, text, properties, promptName, action);
+      this.appendComposerStep(
+        queue,
+        text,
+        properties,
+        promptName,
+        action,
+        presetsPatch
+      );
     if (
       this.targetsInlineProjection(mutation, clientId) &&
       !isInlineProjectionQueueAction(action)
@@ -8468,7 +8629,8 @@ export class WorkflowOrchestrator
         action,
         promptName,
         clientId,
-        mutation
+        mutation,
+        presetsPatch
       );
     return this.dispatchDefinitionMutation(mutation, clientId, {
       draft: onBoundExecutor,
@@ -8485,12 +8647,15 @@ export class WorkflowOrchestrator
     text: string,
     properties: unknown,
     promptName: string | undefined,
-    action: ActionType
+    action: ActionType,
+    presetsPatch?: PresetsPatch
   ): Promise<void> {
     const warning = await queue.appendSteps(
       [buildEphemeralWorkflowStep(text, properties, promptName)],
       "Dashboard editor",
-      queuePositionForAction(action)
+      queuePositionForAction(action),
+      [],
+      presetsPatch
     );
     if (warning) {
       notifyUserFeedback(
@@ -8507,7 +8672,8 @@ export class WorkflowOrchestrator
     action: ActionType,
     promptName: string | undefined,
     clientId: string,
-    mutation: WorkflowDefinitionMutation | undefined
+    mutation: WorkflowDefinitionMutation | undefined,
+    presetsPatch: PresetsPatch | undefined
   ): Promise<void> {
     const instance = this.getInstanceForClient(clientId);
 
@@ -8539,7 +8705,8 @@ export class WorkflowOrchestrator
           properties,
           action,
           promptName,
-          clientId
+          clientId,
+          presetsPatch
         );
       }
       // The append below and the start decision both read the instance's
@@ -8574,7 +8741,8 @@ export class WorkflowOrchestrator
       text,
       properties,
       action,
-      promptName
+      promptName,
+      presetsPatch
     );
   }
 
@@ -8592,7 +8760,8 @@ export class WorkflowOrchestrator
     properties: unknown,
     action: ActionType,
     promptName: string | undefined,
-    clientId: string
+    clientId: string,
+    presetsPatch: PresetsPatch | undefined
   ): Promise<void> {
     const step = buildEphemeralWorkflowStep(text, properties, promptName);
     const isRunAction =
@@ -8605,7 +8774,8 @@ export class WorkflowOrchestrator
         [step],
         mutation.expectedDefinitionRevision,
         mutation.expectedDescriptorRevision,
-        clientId
+        clientId,
+        presetsPatch
       );
       return;
     }
@@ -8619,7 +8789,13 @@ export class WorkflowOrchestrator
       clientId,
       mutation.expectedDefinitionRevision,
       (live) =>
-        live.executeEphemeralPrompt(text, properties, action, promptName),
+        live.executeEphemeralPrompt(
+          text,
+          properties,
+          action,
+          promptName,
+          presetsPatch
+        ),
       (workspaceRoot) =>
         WorkingFileManager.appendStepsToRun(
           workspaceRoot,
@@ -8628,7 +8804,10 @@ export class WorkflowOrchestrator
           [step],
           mutation.expectedDefinitionRevision,
           ConfigurationUtils.getGlobalMaxSteps(),
-          this.lineageRepository
+          this.lineageRepository,
+          undefined,
+          undefined,
+          presetsPatch
         ).then((written) => written.definitionRevision)
     );
   }

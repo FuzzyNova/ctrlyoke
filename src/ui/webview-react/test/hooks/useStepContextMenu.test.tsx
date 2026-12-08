@@ -242,6 +242,42 @@ describe("useStepContextMenu", () => {
     useSaveStepPresetStore.getState().close();
   });
 
+  it("offers Edit Preset… only for a linked step and opens its preset", () => {
+    useSettingsStore.setState({
+      workflowProperties: {
+        stepPresets: { fix: { step: { prompt: "Fix the build" } } },
+      },
+    });
+    const { unmount } = render(<TestHarness step={{ prompt: "Plain" }} />);
+    fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
+    expect(screen.queryByRole("menuitem", { name: "Edit Preset…" })).toBeNull();
+    unmount();
+
+    render(
+      <TestHarness
+        step={{
+          prompt: "Fix the build",
+          presetLink: { preset: "fix", fingerprint: "x" },
+        }}
+      />
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Edit Preset…" }));
+    expect(useEditorStore.getState().selectionTarget).toMatchObject({
+      kind: "preset",
+      name: "fix",
+    });
+  });
+
+  it("passes the step's queue index to the Save as preset dialog", () => {
+    useSaveStepPresetStore.getState().close();
+    render(<TestHarness step={{ prompt: "Fix" }} deleteIndex={1} />);
+    fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Save as Preset…" }));
+    expect(useSaveStepPresetStore.getState().queueIndex).toBe(1);
+    useSaveStepPresetStore.getState().close();
+  });
+
   it("hides Save as Preset for a multi-selection", () => {
     useWorkflowStore.getState().loadWorkflow({
       fileName: "test.prompt.md",

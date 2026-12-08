@@ -360,6 +360,32 @@ suite("ExecutionPreviewService", () => {
       assert.strictEqual(preview.substitutionBlockers, undefined);
     });
 
+    test("reports an unresolved step preset reference with its reason", async () => {
+      const preview = await createService().build({
+        workflow: {
+          steps: [
+            { prompt: "go" },
+            {
+              prompt: "",
+              presetLink: {
+                preset: "nowhere",
+                fingerprint: "f",
+                unresolved:
+                  "Step preset 'nowhere' is not defined in this workflow.",
+              },
+            },
+          ],
+        },
+      });
+
+      assert.strictEqual(preview.unfinishedSteps?.length, 1);
+      assert.strictEqual(preview.unfinishedSteps?.[0].stepIndex, 1);
+      assert.match(
+        preview.unfinishedSteps?.[0].message ?? "",
+        /Step 2 can't run: Step preset 'nowhere' is not defined/
+      );
+    });
+
     test("leaves the field off when every enabled step has text", async () => {
       const preview = await createService().build({
         workflow: { steps: [{ prompt: "go" }, { prompt: "", enabled: false }] },

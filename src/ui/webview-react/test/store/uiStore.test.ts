@@ -86,6 +86,26 @@ describe("revealWorkflowVariable", () => {
   });
 });
 
+describe("openWorkflowDefinitions", () => {
+  it("opens the desktop panel on the Definitions page", () => {
+    useUiStore.setState({
+      settingsCollapsed: true,
+      workflowPropertiesActivePage: "harness",
+    });
+    store().openWorkflowDefinitions({ mobile: false });
+    expect(store().workflowPropertiesActivePage).toBe("definitions");
+    expect(store().settingsCollapsed).toBe(false);
+  });
+
+  it("opens the mobile overlay instead on mobile", () => {
+    useUiStore.setState({ settingsCollapsed: true });
+    store().openWorkflowDefinitions({ mobile: true });
+    expect(store().workflowPropertiesActivePage).toBe("definitions");
+    expect(store().mobileWorkflowPropsOpen).toBe(true);
+    expect(store().settingsCollapsed).toBe(true);
+  });
+});
+
 describe("requestPickerShortcut", () => {
   it("opens the mobile workflow overlay for a workflow target on mobile", () => {
     useUiStore.setState({ settingsCollapsed: true });

@@ -5,6 +5,7 @@ import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
 import { PromptQueue } from "../core/PromptQueue";
+import { expandStepPresetReferences } from "../types/StepPresetLinks";
 import {
   CONDITION_ACTIONS,
   EXECUTION_STATES,
@@ -2140,6 +2141,31 @@ suite("PromptQueue State Machine Tests", () => {
       assert.strictEqual(state.results[0].status, STEP_STATUS.FAILED);
     });
 
+    test("conflicting preset patches leave a terminal failure intact", async () => {
+      queue.loadPrompts({
+        ...createPromptFile(samplePrompts),
+        conditions: { gate: { usedAs: "any", script: "true" } },
+      } as any);
+      await failCurrentPrompt(queue);
+      const conflict = {
+        conditions: { gate: { usedAs: "any", script: "false" } as any },
+      };
+      await assert.rejects(
+        () =>
+          queue.updateSteps([0], { prompt: "changed" }, undefined, conflict),
+        /different condition preset/
+      );
+      await assert.rejects(
+        () => queue.replaceStep(0, { prompt: "changed" }, conflict),
+        /different condition preset/
+      );
+      assert.strictEqual(
+        queue.getState().results[0].status,
+        STEP_STATUS.FAILED
+      );
+      assert.strictEqual(queue.getState().currentIndex, 1);
+    });
+
     test("a reorder that moves the terminal failure is rejected without rewinding it", async () => {
       queue.loadPrompts(createPromptFile(samplePrompts));
       await failCurrentPrompt(queue);
@@ -2578,6 +2604,229 @@ suite("PromptQueue State Machine Tests", () => {
         EXECUTION_STATES.COMPLETED
       );
       assert.strictEqual(queue.getState().status, EXECUTION_STATES.COMPLETED);
+    });
+  });
+
+  suite("presets patch on a draft", () => {
+    const gate = { usedAs: "any", script: "npm test" } as any;
+    const isolated = { mode: "isolated" } as any;
+    let workspace: string;
+    let draftPath: string;
+
+    const readDraft = async (): Promise<any> =>
+      JSON.parse(await fs.readFile(draftPath, "utf8"));
+
+    setup(async () => {
+      workspace = await fs.mkdtemp(
+        path.join(os.tmpdir(), "ctrlyoke-prompt-queue-presets-patch-")
+      );
+      const steps: PromptStep[] = [{ prompt: "one" }, { prompt: "two" }];
+      draftPath = await queue.createWorkingFile(
+        "patch-draft",
+        steps,
+        workspace
+      );
+      queue.loadPrompts({ steps }, draftPath);
+    });
+
+    teardown(async () => {
+      await fs.rm(workspace, { recursive: true, force: true });
+    });
+
+    test("appendSteps writes the patch in the same revision as the step", async () => {
+      const revision = queue.getState().definitionRevision ?? 1;
+
+      await queue.appendSteps(
+        [{ prompt: "tail" }],
+        "test",
+        QUEUE_POSITION.END,
+        [],
+        { conditions: { tests: gate }, worktreePresets: { isolated } }
+      );
+
+      const written = await readDraft();
+      assert.strictEqual(written.steps.at(-1).prompt, "tail");
+      assert.deepStrictEqual(written.conditions, { tests: gate });
+      assert.deepStrictEqual(written.worktreePresets, { isolated });
+      assert.strictEqual(written.definitionRevision, revision + 1);
+      assert.deepStrictEqual(
+        (queue as any).workflowFile.conditions,
+        { tests: gate },
+        "the in-memory definition holds the preset too"
+      );
+    });
+
+    test("replaceStep writes the patch in the same revision as the step", async () => {
+      const revision = queue.getState().definitionRevision ?? 1;
+
+      await queue.replaceStep(
+        0,
+        { prompt: "edited" },
+        {
+          stepPresets: { fix: { step: { prompt: "fix" } } as any },
+        }
+      );
+
+      const written = await readDraft();
+      assert.strictEqual(written.steps[0].prompt, "edited");
+      assert.deepStrictEqual(Object.keys(written.stepPresets), ["fix"]);
+      assert.strictEqual(written.definitionRevision, revision + 1);
+    });
+
+    test("insertStepAfterIndex writes all three kinds with the step", async () => {
+      await queue.insertStepAfterIndex(0, { prompt: "inserted" }, "test", {
+        conditions: { tests: gate },
+        worktreePresets: { isolated },
+        stepPresets: { fix: { step: { prompt: "fix" } } as any },
+      });
+
+      const written = await readDraft();
+      assert.strictEqual(written.steps[1].prompt, "inserted");
+      assert.deepStrictEqual(Object.keys(written.conditions), ["tests"]);
+      assert.deepStrictEqual(Object.keys(written.worktreePresets), [
+        "isolated",
+      ]);
+      assert.deepStrictEqual(Object.keys(written.stepPresets), ["fix"]);
+    });
+
+    test("an identical preset is skipped and the step still lands", async () => {
+      await queue.appendSteps(
+        [{ prompt: "a" }],
+        "test",
+        QUEUE_POSITION.END,
+        [],
+        {
+          conditions: { tests: gate },
+        }
+      );
+      const revision = queue.getState().definitionRevision ?? 1;
+
+      await queue.appendSteps(
+        [{ prompt: "b" }],
+        "test",
+        QUEUE_POSITION.END,
+        [],
+        {
+          conditions: { tests: { script: "npm test", usedAs: "any" } as any },
+        }
+      );
+
+      const written = await readDraft();
+      assert.strictEqual(written.steps.at(-1).prompt, "b");
+      assert.deepStrictEqual(written.conditions, { tests: gate });
+      assert.strictEqual(written.definitionRevision, revision + 1);
+    });
+
+    test("updateSteps writes the patch in the same revision as the edited steps", async () => {
+      const revision = queue.getState().definitionRevision ?? 1;
+
+      await queue.updateSteps(
+        [0, 1],
+        { endCondition: { use: "tests" } },
+        undefined,
+        { conditions: { tests: gate }, worktreePresets: { isolated } }
+      );
+
+      const written = await readDraft();
+      assert.deepStrictEqual(
+        written.steps.map((step: any) => step.endCondition),
+        [{ use: "tests" }, { use: "tests" }]
+      );
+      assert.deepStrictEqual(written.conditions, { tests: gate });
+      assert.deepStrictEqual(written.worktreePresets, { isolated });
+      assert.strictEqual(written.definitionRevision, revision + 1);
+      assert.deepStrictEqual((queue as any).workflowFile.conditions, {
+        tests: gate,
+      });
+    });
+
+    test("a conflicting preset refuses updateSteps and changes nothing, naming the operation", async () => {
+      await queue.appendSteps(
+        [{ prompt: "seed" }],
+        "test",
+        QUEUE_POSITION.END,
+        [],
+        { conditions: { tests: gate } }
+      );
+      const before = await fs.readFile(draftPath, "utf8");
+
+      await assert.rejects(
+        () =>
+          queue.updateSteps(
+            [0],
+            { endCondition: { use: "tests" } },
+            undefined,
+            {
+              conditions: { tests: { usedAs: "any", script: "other" } as any },
+            }
+          ),
+        /Cannot update the steps: .*different condition preset named 'tests'/
+      );
+      await assert.rejects(
+        () =>
+          queue.replaceStep(
+            0,
+            { prompt: "no" },
+            {
+              conditions: { tests: { usedAs: "any", script: "other" } as any },
+            }
+          ),
+        /Cannot save the step: /
+      );
+
+      assert.strictEqual(await fs.readFile(draftPath, "utf8"), before);
+      assert.strictEqual(
+        (queue.getState().steps[0] as any).endCondition,
+        undefined
+      );
+    });
+
+    test("a conflicting preset refuses appendSteps, replaceStep and insertStepAfterIndex and changes nothing", async () => {
+      await queue.appendSteps(
+        [{ prompt: "seed" }],
+        "test",
+        QUEUE_POSITION.END,
+        [],
+        {
+          worktreePresets: { isolated },
+        }
+      );
+      const before = await fs.readFile(draftPath, "utf8");
+      const stepsBefore = queue.getState().steps.length;
+      const revision = queue.getState().definitionRevision;
+      const conflict = {
+        conditions: { fresh: gate },
+        worktreePresets: { isolated: { mode: "merge-back" } as any },
+      };
+
+      await assert.rejects(
+        () =>
+          queue.appendSteps(
+            [{ prompt: "no" }],
+            "test",
+            QUEUE_POSITION.END,
+            [],
+            conflict
+          ),
+        /different worktree preset named 'isolated'/
+      );
+      await assert.rejects(
+        () => queue.replaceStep(0, { prompt: "no" }, conflict),
+        /different worktree preset named 'isolated'/
+      );
+      await assert.rejects(
+        () => queue.insertStepAfterIndex(0, { prompt: "no" }, "test", conflict),
+        /different worktree preset named 'isolated'/
+      );
+
+      assert.strictEqual(await fs.readFile(draftPath, "utf8"), before);
+      assert.strictEqual(queue.getState().steps.length, stepsBefore);
+      assert.strictEqual(
+        (queue.getState().steps[0] as PromptStep).prompt,
+        "one"
+      );
+      assert.strictEqual(queue.getState().definitionRevision, revision);
+      assert.strictEqual((queue as any).workflowFile.conditions, undefined);
     });
   });
 
@@ -3931,7 +4180,7 @@ suite("PromptQueue State Machine Tests", () => {
               0,
               { prompt: "inserted" },
               "Add step preset",
-              { tests: gate } as any
+              { conditions: { tests: gate } } as any
             );
             const persisted = await readFile(file);
             assert.deepStrictEqual(persisted.conditions, {
@@ -3953,7 +4202,7 @@ suite("PromptQueue State Machine Tests", () => {
               1,
               { prompt: "inserted" },
               "Add step preset",
-              { tests: gate } as any
+              { conditions: { tests: gate } } as any
             );
             assert.deepStrictEqual((await readFile(file)).conditions, {
               tests: gate,
@@ -3967,7 +4216,9 @@ suite("PromptQueue State Machine Tests", () => {
               0,
               { prompt: "inserted" },
               "Add step preset",
-              { tests: { script: "npm test", usedAs: "any" } } as any
+              {
+                conditions: { tests: { script: "npm test", usedAs: "any" } },
+              } as any
             );
             const persisted = await readFile(file);
             assert.deepStrictEqual(persisted.conditions, { tests: gate });
@@ -3985,7 +4236,7 @@ suite("PromptQueue State Machine Tests", () => {
                   0,
                   { prompt: "inserted" },
                   "Add step preset",
-                  { tests: gate, extra: gate } as any
+                  { conditions: { tests: gate, extra: gate } } as any
                 ),
               /different condition preset named 'tests'/
             );
@@ -4523,5 +4774,108 @@ suite("PromptQueue State Machine Tests", () => {
         "edited by an older ctrlyoke"
       );
     });
+  });
+});
+
+suite("PromptQueue linked step arrival", () => {
+  type Json = Record<string, any>;
+  const changelog = {
+    params: { area: { description: "What changed" } },
+    step: { prompt: "Add a CHANGELOG entry for the {area} change." },
+  } as any;
+  const otherChangelog = {
+    params: { area: { description: "What changed" } },
+    step: { prompt: "Write release notes for the {area} change." },
+  } as any;
+  let workspace: string;
+  let draftPath: string;
+  let queue: PromptQueue;
+
+  const linked = (): any =>
+    expandStepPresetReferences({
+      stepPresets: { changelog },
+      steps: [{ preset: "changelog", params: { area: "parser" } }],
+    }).steps[0];
+
+  const readDraft = async (): Promise<Json> =>
+    JSON.parse(await fs.readFile(draftPath, "utf8"));
+
+  async function setUpQueue(stepPresets?: Json): Promise<void> {
+    queue = new PromptQueue();
+    const steps: PromptStep[] = [{ prompt: "one" }];
+    draftPath = await queue.createWorkingFile(
+      "linked-arrival",
+      steps,
+      workspace
+    );
+    queue.loadPrompts({ steps }, draftPath);
+    if (stepPresets) {
+      queue.applyDefinitionProperties({ stepPresets } as any);
+      await queue.updateWorkingFileProperties({ stepPresets });
+    }
+  }
+
+  setup(async () => {
+    workspace = await fs.mkdtemp(
+      path.join(os.tmpdir(), "ctrlyoke-linked-arrival-")
+    );
+  });
+
+  teardown(async () => {
+    await fs.rm(workspace, { recursive: true, force: true });
+  });
+
+  test("an inserted linked step keeps its link where the workflow defines the same preset", async () => {
+    await setUpQueue({ changelog });
+    await queue.insertStepAfterIndex(0, linked(), "test");
+    const written = await readDraft();
+    assert.deepStrictEqual(written.steps[1], {
+      preset: "changelog",
+      params: { area: "parser" },
+      _runtime: written.steps[1]._runtime,
+    });
+  });
+
+  test("an inserted linked step is expanded and unlinked where the workflow lacks the preset", async () => {
+    await setUpQueue();
+    await queue.insertStepAfterIndex(0, linked(), "test");
+    const written = await readDraft();
+    assert.strictEqual(written.steps[1].preset, undefined);
+    assert.strictEqual(
+      written.steps[1].prompt,
+      "Add a CHANGELOG entry for the parser change."
+    );
+    assert.strictEqual(written.stepPresets, undefined);
+  });
+
+  test("an inserted linked step is unlinked where the preset of that name differs", async () => {
+    await setUpQueue({ changelog: otherChangelog });
+    await queue.insertStepAfterIndex(0, linked(), "test");
+    const written = await readDraft();
+    assert.strictEqual(written.steps[1].preset, undefined);
+    assert.strictEqual(
+      written.steps[1].prompt,
+      "Add a CHANGELOG entry for the parser change."
+    );
+  });
+
+  test("an insert whose patch adds the preset keeps the link", async () => {
+    await setUpQueue();
+    await queue.insertStepAfterIndex(0, linked(), "test", {
+      stepPresets: { changelog },
+    });
+    const written = await readDraft();
+    assert.strictEqual(written.steps[1].preset, "changelog");
+    assert.deepStrictEqual(Object.keys(written.stepPresets), ["changelog"]);
+  });
+
+  test("an appended linked step follows the same rule", async () => {
+    await setUpQueue();
+    await queue.appendSteps([linked()], "test");
+    assert.strictEqual((await readDraft()).steps[1].preset, undefined);
+    await queue.appendSteps([linked()], "test", QUEUE_POSITION.END, [], {
+      stepPresets: { changelog },
+    });
+    assert.strictEqual((await readDraft()).steps[2].preset, "changelog");
   });
 });

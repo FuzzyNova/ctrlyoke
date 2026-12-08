@@ -543,6 +543,63 @@ suite("ctrlyoke validate compatibility command", () => {
     assert.strictEqual(ok.code, 0);
   });
 
+  test("fails on an unresolved step preset reference, and not on a disabled one", async function () {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "ctrlyoke-validate-"));
+    temporaryRoots.push(root);
+    const workflow = path.join(root, "unresolved.ctrlyoke.yaml");
+    await fs.writeFile(
+      workflow,
+      [
+        "stepPresets:",
+        "  changelog:",
+        "    params:",
+        "      area: { description: What changed }",
+        "    step:",
+        "      prompt: Update the {area} changelog.",
+        "steps:",
+        "  - prompt: ok",
+        "  - preset: nowhere",
+        "  - preset: changelog",
+      ].join("\n"),
+      "utf8"
+    );
+    const json = await runCli(["validate", workflow, "--json"], root);
+    assert.strictEqual(json.code, 2);
+    const result = JSON.parse(json.stdout) as {
+      success: boolean;
+      errorCode: string;
+      error: string;
+      warnings: Array<{ code: string; propertyPointer: string }>;
+    };
+    assert.strictEqual(result.success, false);
+    assert.strictEqual(result.errorCode, "unfinished-steps");
+    assert.match(result.error, /'nowhere' is not defined/u);
+    assert.match(result.error, /missing required param 'area'/u);
+    assert.deepStrictEqual(
+      result.warnings.map((warning) => [warning.code, warning.propertyPointer]),
+      [
+        ["unresolved-step-preset", "/steps/1"],
+        ["unresolved-step-preset", "/steps/2"],
+      ]
+    );
+    const human = await runCli(["validate", workflow], root);
+    assert.strictEqual(human.code, 2);
+    assert.match(human.stderr, /Step 2 can't be used/u);
+
+    const disabled = path.join(root, "disabled-ref.ctrlyoke.yaml");
+    await fs.writeFile(
+      disabled,
+      [
+        "steps:",
+        "  - prompt: ok",
+        "  - preset: nowhere",
+        "    enabled: false",
+      ].join("\n"),
+      "utf8"
+    );
+    assert.strictEqual((await runCli(["validate", disabled], root)).code, 0);
+  });
+
   test("keeps parser diagnostics out of JSON stdout across validation and secret gates", async () => {
     const root = await fs.mkdtemp(
       path.join(os.tmpdir(), "ctrlyoke-cli-parse-")

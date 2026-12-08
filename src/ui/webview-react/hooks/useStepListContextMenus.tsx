@@ -145,7 +145,9 @@ export function useStepListContextMenus({
     onRequestClose?.();
     useUiStore
       .getState()
-      .revealGlobalSetting(SETTINGS_CATALOG["landmark:stepPresets.tab"]);
+      .revealGlobalSetting(
+        SETTINGS_CATALOG["landmark:definitions.stepPresets"]
+      );
   }, [onRequestClose]);
   const presetMenu = useMemo<AddStepPresetMenu>(
     () => ({

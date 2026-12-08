@@ -2,6 +2,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { isDeepStrictEqual } from "util";
 import { isReferenceUnresolvedInParent } from "../types/ConditionPresetResolver";
+import { collapseLinkedStepsLogged } from "../types/LinkedStepWrites";
 import { getDeclaredPreset } from "../utils/McpNamedPresets";
 import {
   decidePresetCarry,
@@ -732,10 +733,17 @@ export function standaloneWorkflowDocument(
   definition: AuthoredInlineWorkflowDefinition,
   trust: InlineExtractTrust
 ): Record<string, unknown> {
-  const { steps, finalStep, ...rootKeys } = definition as Record<
-    string,
-    unknown
-  >;
+  // The authored write boundary for linked steps. A step inside resolves
+  // against the definition's own map, which the file keeps; a single-step
+  // root linked to the parent's map has no map to resolve against in a file
+  // of its own, so it is written in full.
+  const { steps, finalStep, ...rootKeys } = collapseLinkedStepsLogged(
+    definition,
+    "Extract",
+    {
+      inlineRoot: true,
+    }
+  ) as Record<string, unknown>;
   return {
     schemaVersion:
       CURRENT_SCHEMA_VERSIONS[PERSISTED_STORES.WORKFLOW_DEFINITION],

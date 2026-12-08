@@ -22,6 +22,10 @@ import {
   type WorkflowStep,
 } from "../types/CtrlYokeTypes";
 import { PROMPT_PROPERTIES, STEP_TYPES } from "../types/DashboardConstants";
+import {
+  adoptLinkedSteps,
+  expandStepPresetReferences,
+} from "../types/StepPresetLinks";
 import { isRecord } from "../utils/JsonTypeGuards";
 import type { ResolvedParallelItem } from "./ParallelGroupTopology";
 import {
@@ -42,6 +46,9 @@ const SHORTHAND_ROOT_KEYS = [
   PROMPT_PROPERTIES.VARS,
   PROMPT_PROPERTIES.MAX_STEPS,
   PROMPT_PROPERTIES.USAGE_GUARD,
+  PROMPT_PROPERTIES.CONDITIONS,
+  PROMPT_PROPERTIES.WORKTREE_PRESETS,
+  PROMPT_PROPERTIES.STEP_PRESETS,
 ] as const;
 
 /** Trust belongs to the file the user approved, so an inline root never supplies it. */
@@ -84,8 +91,11 @@ export function normalizeInlineWorkflowDefinition(
     throw new Error(invalid);
   }
   // The builders copy values by reference; the clone keeps the input out of
-  // the child's definition.
-  const source = structuredClone(definition) as Record<string, any>;
+  // the child's definition. A reference the read boundary has not expanded
+  // (none should reach here) resolves against the definition's own map.
+  const source = structuredClone(
+    expandStepPresetReferences(definition, { inlineRoot: true })
+  ) as Record<string, any>;
   if (isMultiStepInlineDefinition(definition)) {
     const emptyFileTopology =
       options.fileSnapshot && hasEmptyParallelGroups(source);
@@ -133,9 +143,8 @@ function normalizeQueueDefinition(
 function normalizeShorthandDefinition(
   source: Record<string, any>
 ): NormalizedInlineWorkflow {
-  // A shorthand root has no `conditions` map for a preset to resolve against.
   const promptFile: FlatPromptFile = {
-    steps: [buildInlineStep(source, { allowPresetReference: false })],
+    steps: [buildInlineStep(source)],
   };
   for (const key of SHORTHAND_ROOT_KEYS) {
     const value = source[key];
@@ -147,15 +156,15 @@ function normalizeShorthandDefinition(
           : value,
     });
   }
+  // A root linked to a preset resolved against the containing workflow's
+  // map, which the child does not have: the child runs it unlinked.
+  promptFile.steps = adoptLinkedSteps(promptFile.steps, promptFile);
   const name = typeof source.name === "string" ? source.name.trim() : "";
   return { promptFile, ...(name ? { name } : {}) };
 }
 
 /** Build one authored step (queue step, parallel member, final step or shorthand root). */
-function buildInlineStep(
-  source: unknown,
-  { allowPresetReference = true }: { allowPresetReference?: boolean } = {}
-): WorkflowStep {
+function buildInlineStep(source: unknown): WorkflowStep {
   if (!isRecord(source)) {
     throw new Error("An inline workflow step must be an object");
   }
@@ -165,15 +174,8 @@ function buildInlineStep(
   const stepType = getStepType(source);
   switch (stepType) {
     case STEP_TYPES.SCRIPT:
-      if (
-        typeof source.script !== "string" &&
-        !(allowPresetReference && typeof source.use === "string")
-      ) {
-        throw new Error(
-          allowPresetReference
-            ? "An inline script step needs a script or a preset"
-            : "An inline script step needs a script; a single-step inline workflow has no conditions to take a preset from"
-        );
+      if (typeof source.script !== "string" && typeof source.use !== "string") {
+        throw new Error("An inline script step needs a script or a preset");
       }
       return buildScriptStepFromSource(source);
     case STEP_TYPES.PROMPT:

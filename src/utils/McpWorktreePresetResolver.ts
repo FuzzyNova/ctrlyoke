@@ -20,8 +20,13 @@ import {
   type McpWorktreePresetSummary,
   type McpWorktreePresetUse,
 } from "./McpToolDefinitions";
+import { isLinkedStep } from "../types/StepPresetLinks";
 import { isWorktreePresetReference } from "../types/WorktreePresetResolver";
-import { formatDeclaredPresetList, getDeclaredPreset } from "./McpNamedPresets";
+import {
+  agentVisiblePresets,
+  formatDeclaredPresetList,
+  getDeclaredPreset,
+} from "./McpNamedPresets";
 import {
   promptFirstLinePreview,
   STEP_LISTING_PROMPT_PREVIEW_MAX_CHARS,
@@ -29,7 +34,7 @@ import {
 
 /** Refusal for a `worktree` reference on a workflow that declares no presets. */
 export const MCP_NO_WORKTREE_PRESETS_MESSAGE =
-  "This workflow defines no worktree presets, so steps can't be queued in their own worktree";
+  "This workflow defines no worktree presets available to agents, so steps can't be queued in their own worktree";
 
 /**
  * What `edit_step` can edit, appended to its refusal of a workflow step that
@@ -38,7 +43,9 @@ export const MCP_NO_WORKTREE_PRESETS_MESSAGE =
 export const MCP_EDIT_STEP_LANE_GUIDANCE = `${MCP_EDIT_STEP_TOOL_NAME} edits prompt steps and lanes: a workflow step wrapping a single-step inline prompt definition whose only workflow-level setting is a managed or named worktree, with no onFail. A file reference, an inline script, a multi-step inline workflow, an inline definition that also declares vars, worktreePresets, conditions or maxSteps, a child with onFail and a child without a managed or named worktree cannot be edited here.`;
 
 function hasWorktreePresets(workingFile: WorkingFile): boolean {
-  return Object.keys(workingFile.worktreePresets ?? {}).length > 0;
+  return (
+    Object.keys(agentVisiblePresets(workingFile.worktreePresets)).length > 0
+  );
 }
 
 /**
@@ -48,7 +55,7 @@ function hasWorktreePresets(workingFile: WorkingFile): boolean {
 export function summarizeMcpWorktreePresets(
   workingFile: WorkingFile
 ): McpWorktreePresetSummary[] {
-  return Object.entries(workingFile.worktreePresets ?? {}).map(
+  return Object.entries(agentVisiblePresets(workingFile.worktreePresets)).map(
     ([name, preset]) => ({
       name,
       mode: preset.mode,
@@ -76,13 +83,17 @@ export function materializeMcpWorktreePreset(
   if (!hasWorktreePresets(workingFile)) {
     throw new Error(`worktree: ${MCP_NO_WORKTREE_PRESETS_MESSAGE}.`);
   }
-  const preset = getDeclaredPreset(workingFile.worktreePresets, reference.use);
+  const preset = getDeclaredPreset(
+    agentVisiblePresets(workingFile.worktreePresets),
+    reference.use
+  );
   if (!preset) {
     throw new Error(
-      `worktree: unknown worktree preset '${reference.use}'. Available presets: ${formatDeclaredPresetList(workingFile.worktreePresets)}. ${MCP_WORKFLOW_STATUS_TOOL_NAME} lists each preset under metadata.worktreePresets.`
+      `worktree: unknown worktree preset '${reference.use}'. Available presets: ${formatDeclaredPresetList(agentVisiblePresets(workingFile.worktreePresets))}. ${MCP_WORKFLOW_STATUS_TOOL_NAME} lists each preset under metadata.worktreePresets.`
     );
   }
-  return structuredClone(preset);
+  const { mcp: _mcp, ...worktree } = structuredClone(preset);
+  return worktree;
 }
 
 /**
@@ -131,6 +142,8 @@ const NON_LANE_INLINE_KEYS = [
   PROMPT_PROPERTIES.MAX_STEPS,
   PROMPT_PROPERTIES.CONDITIONS,
   PROMPT_PROPERTIES.WORKTREE_PRESETS,
+  PROMPT_PROPERTIES.STEP_PRESETS,
+  PROMPT_PROPERTIES.USAGE_GUARD,
 ] as const;
 
 /**
@@ -171,7 +184,7 @@ function inlineLaneParts(inline: SubWorkflowStep["workflow"]):
  * Take apart a step that has exactly the shape `wrapPromptStepAsLane` builds:
  * a `type: workflow` wrapper holding only display fields and runtime, around
  * an inline lane definition (see {@link inlineLaneParts}) with no name of its
- * own. Any other workflow step (a file reference, an inline script or
+ * own. A linked root (`{ preset, params, worktree }`) is accepted too. Any other workflow step (a file reference, an inline script or
  * multi-step definition, `onFail`, a definition that declares `vars`,
  * `worktreePresets`, `conditions` or `maxSteps`, a `false` worktree,
  * or none) is not an agent lane, and MCP cannot edit it.
@@ -188,19 +201,21 @@ export function agentLaneParts(step: WorkflowStep): AgentLaneParts | undefined {
     return undefined;
   }
   const inline = inlineLaneParts(wrapper.workflow);
-  if (
-    !inline ||
-    Object.prototype.hasOwnProperty.call(inline.promptFields, "name")
-  ) {
-    return undefined;
-  }
-  const { name, enabled, color, _runtime } = wrapper;
+  if (!inline) return undefined;
+  // A linked root (a `{ preset, params, worktree }` reference, expanded) gets
+  // its `name` from the preset; the wrapper's own name wins for the lane. An
+  // authored name inside an ordinary root is not a lane.
+  const linkedRoot = isLinkedStep(inline.promptFields);
+  const { name: inheritedName, ...rootFields } = inline.promptFields;
+  if (!linkedRoot && inheritedName !== undefined) return undefined;
+  const { name: wrapperName, enabled, color, _runtime } = wrapper;
+  const name = wrapperName ?? (linkedRoot ? inheritedName : undefined);
   return {
     promptStep: {
       ...(name === undefined ? {} : { name }),
       ...(enabled === undefined ? {} : { enabled }),
       ...(color === undefined ? {} : { color }),
-      ...inline.promptFields,
+      ...rootFields,
       ...(_runtime === undefined ? {} : { _runtime }),
     } as PromptStep,
     worktree: inline.worktree,

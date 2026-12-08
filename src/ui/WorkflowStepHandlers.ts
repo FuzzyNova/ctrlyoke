@@ -4,12 +4,12 @@ import {
   MESSAGE_TYPES,
   RUN_DEFINITION_DECISIONS,
   USER_FEEDBACK_SEVERITY,
-  WORKFLOW_PROPERTY_KEYS,
+  WORKFLOW_PAYLOAD_PROPERTY_KEYS,
   INLINE_PROJECTION_NOT_AVAILABLE,
   FINAL_STEP_PHASES,
   INLINE_FRAME_MODES,
   WORKFLOW_VIEW_ADDRESS_KIND,
-  type WorkflowPropertyKey,
+  type WorkflowPayloadPropertyKey,
 } from "../types/DashboardConstants";
 import type {
   AppendAndContinueRunMessage,
@@ -19,6 +19,7 @@ import type {
   ResolveRunDefinitionChangeMessage,
   DeletePromptMessage,
   ExecuteDraftMessage,
+  ExecutePromptMessage,
   InsertWorkflowStepMessage,
   SetWorkflowStepPresetMessage,
   RunExecutionControlMessage,
@@ -35,10 +36,12 @@ import type {
   UpdateStepColorMessage,
   UpdateStepsMessage,
 } from "../types/WebviewMessageTypes";
+import type { PresetsPatch } from "../types/PresetsPatch";
 import { Log } from "../utils/Log";
 import { parseInlineCopyProvenanceChange } from "../utils/InlineCopyProvenanceGuards";
 import { logUserFeedback } from "../core/UserFeedbackSink";
 import { getErrorMessage } from "../utils/ErrorUtils";
+import { hasPresetsPatch, pickPresetsPatch } from "../utils/PresetsPatch";
 import { restoreClearedWorkflowProperties } from "../utils/WorkflowPropertyPatch";
 import { parseClientViewAddress } from "../utils/WorkflowViewAddress";
 import type { DashboardClientContext } from "./DashboardClientContext";
@@ -58,7 +61,7 @@ export class WorkflowStepHandlers {
 
   async handleExecutePrompt(
     ctx: DashboardClientContext,
-    message: any
+    message: ExecutePromptMessage
   ): Promise<void> {
     const orchestrator = this.getOrchestrator();
     if (!orchestrator) {
@@ -67,6 +70,7 @@ export class WorkflowStepHandlers {
     }
 
     const { text, properties, action, promptName } = message;
+    const presetsPatch = pickPresetsPatch(message);
     const mutation =
       this.mutationCoordinator.asWorkflowDefinitionMutation(message);
     const inlineCopy = parseInlineCopyProvenanceChange(message.inlineCopy);
@@ -79,7 +83,8 @@ export class WorkflowStepHandlers {
           action,
           promptName,
           ctx.clientId,
-          mutation
+          mutation,
+          presetsPatch
         );
       // The new step has no key until the append assigns its `stepId`, so the
       // copy source is recorded after the write, only if it added a step.
@@ -93,6 +98,7 @@ export class WorkflowStepHandlers {
       } else {
         await append();
       }
+      await this.pushPropertiesAfterPresetsPatch(ctx, presetsPatch);
       // Queueing a step is a definition mutation with no other back-channel, so
       // without this the following property edit would carry a stale revision.
       await this.mutationCoordinator.publishViewIdentity(ctx);
@@ -228,6 +234,7 @@ export class WorkflowStepHandlers {
     const { index, text, properties, clearProperties, promptName } = message;
     const mutation =
       this.mutationCoordinator.asWorkflowDefinitionMutation(message);
+    const presetsPatch = pickPresetsPatch(message);
 
     try {
       // A nonzero completed-step edit is one logical action: establish the
@@ -247,7 +254,8 @@ export class WorkflowStepHandlers {
           properties,
           promptName,
           clearProperties,
-          ctx.clientId
+          ctx.clientId,
+          presetsPatch
         );
       } else {
         // Step zero deliberately keeps full-rerun semantics: editing advances
@@ -262,9 +270,11 @@ export class WorkflowStepHandlers {
           properties,
           promptName,
           clearProperties,
-          ctx.clientId
+          ctx.clientId,
+          presetsPatch
         );
       }
+      await this.pushPropertiesAfterPresetsPatch(ctx, presetsPatch);
       // Only a save that committed gets here, so a refused one records nothing.
       await orchestrator.recordInlineCopySource(
         ctx.clientId,
@@ -319,14 +329,17 @@ export class WorkflowStepHandlers {
       return;
     }
     try {
+      const presetsPatch = pickPresetsPatch(message);
       await this.mutationCoordinator.prepareDefinitionMutation(ctx, message);
       await orchestrator.updateStepsInQueue(
         this.mutationCoordinator.asWorkflowDefinitionMutation(message),
         message.indices,
         message.properties,
         message.clearProperties,
-        ctx.clientId
+        ctx.clientId,
+        presetsPatch
       );
+      await this.pushPropertiesAfterPresetsPatch(ctx, presetsPatch);
       await this.mutationCoordinator.publishViewIdentity(ctx);
     } catch (error) {
       Log.error("[WorkflowStepHandlers] Failed to update steps:", error);
@@ -348,17 +361,20 @@ export class WorkflowStepHandlers {
     await this.mutationCoordinator.prepareDefinitionMutation(ctx, message);
     const changed = await orchestrator.setWorkflowStepPreset(
       this.mutationCoordinator.asWorkflowDefinitionMutation(message),
-      {
-        name: message.name,
-        preset: message.preset ?? null,
-        expectExisting: message.expectExisting,
-        renameFrom: message.renameFrom,
-      },
+      message.presets
+        ? { presets: message.presets }
+        : {
+            name: message.name,
+            preset: message.preset ?? null,
+            expectExisting: message.expectExisting,
+            renameFrom: message.renameFrom,
+          },
       ctx.clientId
     );
     if (changed) {
-      // A root-key write: the steps did not change, so the client learns the
-      // new map from the properties push, then the bumped revisions.
+      // The client learns the new map from the properties push, then the
+      // bumped revisions. Linked steps the change re-expanded reach viewers
+      // through the instance or run-view snapshot the write emits.
       await this.settingsSync.sendWorkflowPropertiesToSettings(
         ctx.postMessage,
         ctx.clientId
@@ -380,24 +396,17 @@ export class WorkflowStepHandlers {
     await this.mutationCoordinator.prepareDefinitionMutation(ctx, message);
 
     try {
+      const presetsPatch = pickPresetsPatch(message);
       const warning = await orchestrator.insertWorkflowStepAfterIndex(
         this.mutationCoordinator.asWorkflowDefinitionMutation(message),
         message.afterIndex,
         message.step,
         ctx.clientId,
         message.source,
-        message.conditions
+        presetsPatch
       );
       this.emitShiftedReferenceWarning(ctx, "insert-step", warning);
-      // The step's conditions changed the workflow's properties, which the
-      // insert's own STEPS_EXTENDED does not carry. Pushed after it, so the
-      // properties-undo shadow updates without a second undo entry.
-      if (message.conditions && Object.keys(message.conditions).length > 0) {
-        await this.settingsSync.sendWorkflowPropertiesToSettings(
-          ctx.postMessage,
-          ctx.clientId
-        );
-      }
+      await this.pushPropertiesAfterPresetsPatch(ctx, presetsPatch);
       // Identity-only — see the comment in handleUpdatePrompt above; the
       // inserting client already holds the post-insert steps via its own
       // STEPS_EXTENDED broadcast.
@@ -423,11 +432,17 @@ export class WorkflowStepHandlers {
     await this.mutationCoordinator.prepareDefinitionMutation(ctx, message);
 
     try {
+      const presetsPatch = pickPresetsPatch(message);
       await orchestrator.updateFinalStepInQueue(
         this.mutationCoordinator.asWorkflowDefinitionMutation(message),
         message.finalStep ?? null,
         message.clearProperties,
-        ctx.clientId
+        ctx.clientId,
+        presetsPatch
+      );
+      await this.pushPropertiesAfterPresetsPatch(
+        ctx,
+        message.finalStep ? presetsPatch : undefined
       );
       await orchestrator.recordInlineCopySource(
         ctx.clientId,
@@ -440,6 +455,22 @@ export class WorkflowStepHandlers {
     } catch (error) {
       Log.error("[WorkflowStepHandlers] Failed to update finalStep:", error);
     }
+  }
+
+  /**
+   * A step write that brought presets changed the workflow's properties, which
+   * the step's own STEPS_EXTENDED does not carry. Pushed after the write, so
+   * the properties-undo shadow updates without a second undo entry.
+   */
+  private async pushPropertiesAfterPresetsPatch(
+    ctx: DashboardClientContext,
+    presetsPatch: PresetsPatch | undefined
+  ): Promise<void> {
+    if (!hasPresetsPatch(presetsPatch)) return;
+    await this.settingsSync.sendWorkflowPropertiesToSettings(
+      ctx.postMessage,
+      ctx.clientId
+    );
   }
 
   /**
@@ -551,6 +582,7 @@ export class WorkflowStepHandlers {
       ctx,
       message
     );
+    const presetsPatch = pickPresetsPatch(message);
     const createdWorkingFile =
       await this.settingsSync.handleUpdateWorkflowProperties(
         this.mutationCoordinator.asWorkflowDefinitionMutation(message),
@@ -559,7 +591,8 @@ export class WorkflowStepHandlers {
           message.clearedProperties
         ),
         ctx.postMessage,
-        ctx.clientId
+        ctx.clientId,
+        presetsPatch
       );
     await this.mutationCoordinator.finishWorkflowPropertiesMutation(
       ctx,
@@ -648,16 +681,19 @@ export class WorkflowStepHandlers {
         string,
         unknown
       >;
-      // Project through WORKFLOW_PROPERTY_KEYS rather than a list maintained
+      // Project through WORKFLOW_PAYLOAD_PROPERTY_KEYS (the editable keys and
+      // the workflow's `stepPresets`, whose restore re-expands the linked steps
+      // that had not started) rather than a list maintained
       // here. This used to be a hand-written copy of fourteen keys, so every
       // property it had never heard of — `secrets`, `vars`, `errorBehavior`,
       // `worktree`, `trustedExternalRoots` — was undoable on screen and never
       // written back, and each property added since inherited the same silent
       // gap by default.
       const restored = Object.fromEntries(
-        WORKFLOW_PROPERTY_KEYS.map((key) => [key, snapshot[key]]).filter(
-          ([, value]) => value !== undefined
-        )
+        WORKFLOW_PAYLOAD_PROPERTY_KEYS.map((key) => [
+          key,
+          snapshot[key],
+        ]).filter(([, value]) => value !== undefined)
       );
       // An undo snapshot is the complete normalized property set, so the keys
       // the client reports as cleared are the ones the restored state did not
@@ -668,11 +704,22 @@ export class WorkflowStepHandlers {
       const workflowProperties = restoreClearedWorkflowProperties(
         restored,
         (message.clearedWorkflowProperties as string[] | undefined)?.filter(
-          (key): key is WorkflowPropertyKey =>
-            (WORKFLOW_PROPERTY_KEYS as readonly string[]).includes(key)
+          (key): key is WorkflowPayloadPropertyKey =>
+            (WORKFLOW_PAYLOAD_PROPERTY_KEYS as readonly string[]).includes(key)
         )
       );
-      if (Object.keys(workflowProperties).length > 0) {
+      // Inside an inline projection the undo entry may also hold the library
+      // worktree preset the edit copied into the containing workflow; the
+      // patch (removals as `null`) reverts that copy in the same write.
+      const containingPresets = orchestrator?.viewsInlineProjection(
+        ctx.clientId
+      )
+        ? pickPresetsPatch(message)
+        : undefined;
+      if (
+        Object.keys(workflowProperties).length > 0 ||
+        hasPresetsPatch(containingPresets)
+      ) {
         // `syncStepsForUndoRedo`'s static-path write(s) above already advanced
         // the run's revision — target that fresh revision here instead of the
         // now-stale one this message started with. `latest` is only set for
@@ -691,7 +738,8 @@ export class WorkflowStepHandlers {
           propertiesMutation,
           workflowProperties,
           ctx.postMessage,
-          ctx.clientId
+          ctx.clientId,
+          containingPresets
         );
       }
     }

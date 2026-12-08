@@ -16,6 +16,28 @@
 /** Caption for the final step itself, independent of any pass. */
 export const FINAL_STEP_LABEL = "Final Step";
 
+/** Queue-step label: the trimmed step name, or 1-based `Step N` when unnamed. */
+export function getQueueStepLabel(
+  stepIndex: number,
+  stepName?: string | null
+): string {
+  return stepName?.trim() || `Step ${stepIndex + 1}`;
+}
+
+/**
+ * Display label for a step slot in the steps panel: its trimmed name, else
+ * 1-based `Step N` for a queue step or `Final Step` (`FINAL_STEP_LABEL`) for
+ * `finalStep` (`stepIndex === undefined`).
+ */
+export function formatStepDisplayLabel(
+  stepIndex: number | undefined,
+  stepName?: string | null
+): string {
+  return stepIndex === undefined
+    ? stepName?.trim() || FINAL_STEP_LABEL
+    : getQueueStepLabel(stepIndex, stepName);
+}
+
 /** Title-case caption for one final-step pass, e.g. "Final Step Pass 2". */
 export function formatFinalPassLabel(passNumber: number): string {
   return `${FINAL_STEP_LABEL} Pass ${passNumber}`;

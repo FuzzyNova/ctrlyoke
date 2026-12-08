@@ -17,14 +17,11 @@ import type {
 } from "@root/types/WebviewMessageTypes";
 import { useElementNarrow } from "@hooks/useElementNarrow";
 import { Button } from "../../shared/Button";
-import {
-  SettingResetButton,
-  hasSettingSourceBadge,
-} from "../../shared/SettingResetButton";
-import { SettingSourceBadge } from "../../shared/SettingSourceBadge";
+import { ObjectSettingHeader } from "./ObjectSettingHeader";
 import { WorktreePresetsEditor } from "../../shared/WorktreePresetsEditor";
 import {
   PresetDefaultCheckbox,
+  PRESET_DEFAULT_LABEL,
   scopedPresetLibraryAfterEdit,
 } from "../../shared/PresetDefaultCheckbox";
 
@@ -96,28 +93,22 @@ export function WorktreePresetsCard({
     }
   };
   const header = (path: string, label: string) => (
-    <div className="flex items-center gap-1.5">
-      <span>{label}</span>
-      {hasSettingSourceBadge(sources[path]) && (
-        <SettingSourceBadge source={sources[path]} />
-      )}
-      <SettingResetButton
-        label={label}
-        path={path}
-        source={sources[path]}
-        activeScope={activeScope}
-        onReset={
-          path === SETTING_PATHS.WORKTREE_PRESETS
-            ? () => applyPresetLibraryChanges(onUpdate, path, library, {})
-            : onReset
-        }
-      />
-    </div>
+    <ObjectSettingHeader
+      path={path}
+      label={label}
+      sources={sources}
+      activeScope={activeScope}
+      onReset={
+        path === SETTING_PATHS.WORKTREE_PRESETS
+          ? () => applyPresetLibraryChanges(onUpdate, path, library, {})
+          : onReset
+      }
+    />
   );
   return (
     <div
       className="border border-panel-border rounded-sm p-3 group"
-      data-settings-search-id="landmark:harness.worktreePresets"
+      data-settings-search-id="landmark:definitions.worktreePresets"
     >
       <div className="flex items-center gap-2 text-xs font-semibold uppercase text-description-fg mb-1">
         {header(SETTING_PATHS.WORKTREE_PRESETS, "Worktree presets")}
@@ -128,12 +119,9 @@ export function WorktreePresetsCard({
       </p>
       <div
         className="text-xs text-description-fg mb-2"
-        data-settings-search-id="landmark:harness.defaultWorktreePresets"
+        data-settings-search-id="landmark:definitions.defaultWorktreePresets"
       >
-        {header(
-          SETTING_PATHS.DEFAULTS_WORKTREE_PRESETS,
-          "Default for new workflows"
-        )}
+        {header(SETTING_PATHS.DEFAULTS_WORKTREE_PRESETS, PRESET_DEFAULT_LABEL)}
       </div>
       {checked
         .filter((name) => !hasOwn(combined, name))

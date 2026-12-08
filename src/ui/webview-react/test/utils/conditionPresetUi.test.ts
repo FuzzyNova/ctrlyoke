@@ -5,7 +5,6 @@ import {
   conditionSourceOf,
   conditionSourceToValue,
   customizeReference,
-  fittingPresets,
   referenceWarning,
 } from "@utils/conditionPresetUi";
 import type { ConditionPreset } from "@root/types/CtrlYokeTypes";
@@ -41,28 +40,6 @@ const conditions: Record<string, ConditionPreset> = {
 };
 
 describe("conditionPresetUi", () => {
-  it("lists only the presets whose usedAs fits the use site", () => {
-    const names = (site: Parameters<typeof fittingPresets>[1]) =>
-      fittingPresets(conditions, site).map(([name]) => name);
-    expect(names(CONDITION_USE_SITES.END_CONDITION)).toEqual([
-      "committed",
-      "typecheck",
-      "withParam",
-    ]);
-    expect(names(CONDITION_USE_SITES.PRE_CONDITION)).toEqual([
-      "cleanTree",
-      "typecheck",
-      "withParam",
-    ]);
-    expect(names(CONDITION_USE_SITES.SCRIPT_STEP)).toEqual([
-      "typecheck",
-      "withParam",
-    ]);
-    expect(
-      fittingPresets(undefined, CONDITION_USE_SITES.END_CONDITION)
-    ).toEqual([]);
-  });
-
   it("round-trips select values, keeping a preset named like a sentinel apart", () => {
     for (const source of [
       { kind: CONDITION_SOURCE_KINDS.INHERIT },
@@ -180,6 +157,23 @@ describe("conditionPresetUi", () => {
         3
       )
     ).toMatchObject({ maxRetries: 1 });
+  });
+
+  it("drops the preset's mcp flag when customizing", () => {
+    const hidden = {
+      ...conditions,
+      withParam: { ...conditions.withParam, mcp: false },
+    };
+    // Resolved and fallback (missing param) paths both strip it.
+    for (const params of [{ FILE: "a.txt" }, undefined]) {
+      expect(
+        customizeReference(
+          { use: "withParam", ...(params ? { params } : {}) },
+          hidden,
+          CONDITION_USE_SITES.END_CONDITION
+        )
+      ).not.toHaveProperty("mcp");
+    }
   });
 
   it("still customizes when a param is not yet filled in", () => {

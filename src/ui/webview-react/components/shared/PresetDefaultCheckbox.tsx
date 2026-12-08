@@ -1,3 +1,5 @@
+export const PRESET_DEFAULT_LABEL = "Add to new workflows";
+
 /** A default selection shared by settings preset libraries. */
 export function PresetDefaultCheckbox({
   name,
@@ -13,7 +15,7 @@ export function PresetDefaultCheckbox({
   return (
     <input
       type="checkbox"
-      aria-label={`Use ${name} as a default for new workflows`}
+      aria-label={`Add ${name} to new workflows`}
       title={description}
       checked={checked.includes(name)}
       onChange={(event) =>

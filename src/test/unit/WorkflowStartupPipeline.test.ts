@@ -422,6 +422,33 @@ suite("WorkflowStartupPipeline", () => {
       );
     });
 
+    test("a start is refused for an unresolved step preset reference, naming why", async () => {
+      const unresolved = (extra = {}) => ({
+        prompt: "",
+        presetLink: {
+          preset: "nowhere",
+          fingerprint: "f",
+          unresolved: "Step preset 'nowhere' is not defined in this workflow.",
+        },
+        ...extra,
+      });
+      const port = portWith({
+        steps: [{ prompt: "one" }, unresolved()],
+      } as PromptFile);
+
+      await assert.rejects(
+        () => new WorkflowStartupPipeline(port).execute(),
+        /Step 2 can't be used: Step preset 'nowhere' is not defined/
+      );
+      assert.strictEqual(port.execution.started, false);
+
+      const disabled = portWith({
+        steps: [{ prompt: "one" }, unresolved({ enabled: false })],
+      } as PromptFile);
+      await new WorkflowStartupPipeline(disabled).execute();
+      assert.strictEqual(disabled.execution.started, true);
+    });
+
     test("a continue is refused the same way", async () => {
       const port = portWith({ steps: [{ prompt: "one" }, { prompt: "" }] });
 

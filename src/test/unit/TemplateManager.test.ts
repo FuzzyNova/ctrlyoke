@@ -5,6 +5,10 @@ import * as jsYaml from "js-yaml";
 import { suite, teardown, test } from "mocha";
 import { TemplateManager } from "../../core/TemplateManager";
 import {
+  collapseLinkedSteps,
+  expandStepPresetReferences,
+} from "../../types/StepPresetLinks";
+import {
   HARNESS_IDS,
   SETTING_SCOPES,
   TEMPLATE_SCOPES,
@@ -2164,6 +2168,21 @@ suite("Template built-in conditions and variable order", () => {
     );
   });
 
+  test("resolves a reference to a copied built-in step preset", async () => {
+    const tm = makeManager();
+    tm.getTemplateContent = async () =>
+      JSON.stringify({
+        schemaVersion: 2,
+        _templateMeta: { stepPresets: ["fix-tests"] },
+        steps: [{ preset: "fix-tests" }],
+      });
+    const workflow = await tm.createWorkflow("test", {});
+    const stored = collapseLinkedSteps(workflow);
+    assert.deepStrictEqual(stored.steps[0], { preset: "fix-tests" });
+    const expanded = expandStepPresetReferences(stored);
+    assert.match(expanded.steps[0].prompt, /project's tests/);
+  });
+
   test("copies worktree built-ins, honors authored presets, and rejects unknown names", async () => {
     const tm = makeManager();
     const template: any = {
@@ -2237,6 +2256,36 @@ suite("Template placeholders inside step presets", () => {
     const step = workflow.stepPresets["merge-branch"].step;
     assert.strictEqual(step.name, "Merge {branch}");
     assert.strictEqual(step.prompt, "Merge {branch} and fix conflicts");
+  });
+
+  test("substitutes reference params while preserving declared preset params", async () => {
+    const tm = makeManager();
+    const template = {
+      schemaVersion: 2,
+      steps: [{ preset: "review", params: { area: "{area}" } }],
+      stepPresets: {
+        review: {
+          params: { area: { description: "Area to review" } },
+          step: { prompt: "Review {area}" },
+        },
+      },
+    };
+    tm.getTemplateContent = async () => JSON.stringify(template);
+    assert.deepStrictEqual(variableNames(tm, template), ["area"]);
+    const workflow = await tm.createWorkflow("test", { area: "auth" });
+    const stored = collapseLinkedSteps(workflow);
+    assert.deepStrictEqual(stored.steps[0], {
+      preset: "review",
+      params: { area: "auth" },
+    });
+    assert.strictEqual(
+      workflow.stepPresets.review.step.prompt,
+      "Review {area}"
+    );
+    assert.strictEqual(
+      expandStepPresetReferences(stored).steps[0].prompt,
+      "Review auth"
+    );
   });
 
   test("an undeclared placeholder in a preset is a template variable", async () => {

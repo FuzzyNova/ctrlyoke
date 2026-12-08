@@ -46,6 +46,8 @@ import { useActiveWorkflowExternalOwner } from "@hooks/useActiveWorkflowExternal
 import { Icon } from "../shared/Icon";
 import { useSaveStepPresetStore } from "@store/saveStepPresetStore";
 import { presetEditorBanner } from "@utils/presetEditor";
+import { useEditedLinkedStep } from "@hooks/useEditedLinkedStep";
+import { LinkedStepBanner } from "../editor/LinkedStepBanner";
 import { getExecutionPreviewEditorSnapshot } from "@utils/executionPreview";
 import { WorkflowVariableValue } from "../shared/WorkflowVariableValue";
 import { isPromptStep } from "@root/types/CtrlYokeTypes";
@@ -125,6 +127,7 @@ const EditorSectionInner: React.FC = () => {
   const isLibraryPreset =
     presetTarget !== null &&
     presetTarget.source !== STEP_PRESET_SAVE_TARGETS.WORKFLOW;
+  const editedLinkedStep = useEditedLinkedStep();
   const isExternallyManaged =
     !isLibraryPreset &&
     (activeExternalOwner != null ||
@@ -531,6 +534,10 @@ const EditorSectionInner: React.FC = () => {
         >
           {presetEditorBanner(presetTarget)}
         </StatusBanner>
+      )}
+
+      {editedLinkedStep && !presetTarget && (
+        <LinkedStepBanner state={editedLinkedStep.state} />
       )}
 
       {selectionTarget.kind === EDITOR_TARGET_KINDS.NEW_PROMPT &&

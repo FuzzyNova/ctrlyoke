@@ -27,3 +27,12 @@ export function formatDeclaredPresetList<Preset>(
   if (entries.length === 0) return "none";
   return entries.map(([name, preset]) => describe(name, preset)).join(", ");
 }
+
+/** Presets the workflow makes available to agents, in declaration order. */
+export function agentVisiblePresets<Preset extends { mcp?: boolean }>(
+  presets: Readonly<Record<string, Preset>> | undefined
+): Record<string, Preset> {
+  return Object.fromEntries(
+    Object.entries(presets ?? {}).filter(([, preset]) => preset.mcp !== false)
+  );
+}

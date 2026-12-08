@@ -1255,7 +1255,8 @@ suite("DashboardSettingsSync", () => {
           return {
             [scope]: { usedAs: "any", script: scope, onFail: "stopWorkflow" },
           };
-        if (key === "defaults") return { conditions: [scope] };
+        if (key === "defaults")
+          return { conditions: [scope], stepPresets: [scope] };
         return original.call(configService, key, scope);
       }) as typeof configService.getScoped;
       try {
@@ -1281,6 +1282,10 @@ suite("DashboardSettingsSync", () => {
         assert.deepStrictEqual(loaded.settings.stepPresetsByScope, {
           user: { user: { step: { prompt: "user" } } },
           workspace: { workspace: { step: { prompt: "workspace" } } },
+        });
+        assert.deepStrictEqual(loaded.settings.defaultStepPresetsByScope, {
+          user: ["user"],
+          workspace: ["workspace"],
         });
         assert.deepStrictEqual(loaded.settings.defaultConditionsByScope, {
           user: ["user"],
@@ -2607,7 +2612,9 @@ suite("DashboardSettingsSync", () => {
         defaultsProperties
           .filter(
             (property) =>
-              property !== "conditions" && property !== "worktreePresets"
+              property !== "conditions" &&
+              property !== "worktreePresets" &&
+              property !== "stepPresets"
           )
           .map((property) => {
             if (property === "models") return "models.*";

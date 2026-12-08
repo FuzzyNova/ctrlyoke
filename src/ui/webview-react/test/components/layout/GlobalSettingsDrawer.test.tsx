@@ -13,6 +13,7 @@ import { useSettingsStore } from "@store/settingsStore";
 import { useUiStore } from "@store/uiStore";
 import { searchSettingsCatalog } from "@components/settings/settingsSearch";
 import { ALL_TABS } from "@components/settings/settingsTabs";
+import { SETTINGS_CATALOG } from "@components/settings/settingsCatalog";
 import {
   GLOBAL_SETTINGS_TABS,
   HARNESS_IDS,
@@ -128,6 +129,11 @@ describe("GlobalSettingsDrawer", () => {
     fireEvent.click(screen.getByRole("tab", { name: "Validation" }));
     expect(
       screen.getByRole("heading", { level: 2, name: "Validation Defaults" })
+    ).toBeInTheDocument();
+    // Definitions holds your preset libraries, so it is not "... Defaults".
+    fireEvent.click(screen.getByRole("tab", { name: "Definitions" }));
+    expect(
+      screen.getByRole("heading", { level: 2, name: "Definitions" })
     ).toBeInTheDocument();
   });
 
@@ -278,7 +284,7 @@ describe("GlobalSettingsDrawer", () => {
   });
 
   it("opens a reveal request's tab and sub-page and scrolls only the content pane to its target", async () => {
-    const TARGET_ID = "landmark:validation.conditionPresets";
+    const TARGET_ID = "landmark:definitions.conditionPresets";
     // scrollIntoView would also scroll the drawer's overflow-hidden shells,
     // sliding the drawer under its own header.
     const scrollIntoView = vi.fn();
@@ -300,12 +306,12 @@ describe("GlobalSettingsDrawer", () => {
       render(<GlobalSettingsDrawer />);
       act(() =>
         useUiStore.getState().revealGlobalSetting({
-          id: "landmark:validation.conditionPresets",
+          id: "landmark:definitions.conditionPresets",
           tab: GLOBAL_SETTINGS_TABS.WORKFLOW,
-          page: "validation",
+          page: "definitions",
         })
       );
-      expect(screen.getByRole("tab", { name: /Validation/ })).toHaveAttribute(
+      expect(screen.getByRole("tab", { name: /Definitions/ })).toHaveAttribute(
         "aria-selected",
         "true"
       );
@@ -327,15 +333,31 @@ describe("GlobalSettingsDrawer", () => {
     }
   });
 
-  it("opens the Step presets page when the catalog entry is revealed", () => {
+  it("opens the step presets card on Definitions when the catalog entry is revealed", () => {
     render(<GlobalSettingsDrawer />);
     act(() =>
-      useUiStore.getState().revealGlobalSetting({
-        id: "landmark:stepPresets.tab",
-        tab: GLOBAL_SETTINGS_TABS.STEP_PRESETS,
-      })
+      useUiStore
+        .getState()
+        .revealGlobalSetting(
+          SETTINGS_CATALOG["landmark:definitions.stepPresets"]
+        )
+    );
+    expect(screen.getByRole("tab", { name: /Definitions/ })).toHaveAttribute(
+      "aria-selected",
+      "true"
     );
     expect(screen.getByTestId("step-presets-section")).toBeTruthy();
+  });
+
+  it("falls back to General when the saved settings tab no longer exists", () => {
+    // The removed top-level Step Presets tab.
+    useUiStore.setState({ globalSettingsActiveTab: "steppresets" });
+    render(<GlobalSettingsDrawer />);
+    expect(
+      screen.getByRole("heading", { level: 2, name: "General" })
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId("step-presets-section")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Step Presets" })).toBeNull();
   });
 
   it("moves a search match to its Workflow Defaults tab and sub-page", () => {

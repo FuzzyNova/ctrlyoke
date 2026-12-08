@@ -2792,6 +2792,7 @@ export const SETTING_PATHS = {
   STEP_PRESETS: "stepPresets",
   WORKTREE_PRESETS: "worktreePresets",
   DEFAULTS_WORKTREE_PRESETS: "defaults.worktreePresets",
+  DEFAULTS_STEP_PRESETS: "defaults.stepPresets",
   DEFAULTS_CONDITIONS: "defaults.conditions",
   DEFAULTS_END_CONDITION: "defaults.endCondition",
   DEFAULTS_PRE_CONDITION: "defaults.preCondition",
@@ -3463,6 +3464,15 @@ export const INLINE_PROJECTION_READ_ONLY_MESSAGES: Record<
 export const INLINE_RUN_VIEW_PROPERTIES_READ_ONLY_MESSAGE =
   "A sub-workflow run's name and settings can't be changed here; use Edit in a new run to change them.";
 
+/**
+ * Refusal for presets destined for the workflow containing a joined child's
+ * run-mode frame: the frame edits the child run itself, whose root (the
+ * `worktree` those presets are for) is read-only, so nothing may be copied
+ * into the containing workflow on its behalf.
+ */
+export const INLINE_RUN_VIEW_CONTAINING_PRESETS_MESSAGE =
+  "A sub-workflow run's settings can't be changed here, so no preset can be copied into the workflow that contains it; use Edit in a new run to change them.";
+
 /** Why re-resolution closed some of a client's inline-projection frames (`INLINE_PROJECTION_VIEW.notice`). */
 export const INLINE_PROJECTION_NOTICES = {
   /** The base draft or run was deleted or moved to Recently deleted. */
@@ -3522,6 +3532,8 @@ export const INSERT_STEP_SOURCE_LABELS: Record<InsertStepSource, string> = {
 export const STEP_PRESET_MUTATION_LABELS = {
   SAVE: "Save step preset",
   DELETE: "Delete step preset",
+  /** The whole map replaced in one write (catalog include/uncheck, Remove unused). */
+  REPLACE: "Update step presets",
 } as const;
 export type StepPresetMutationLabel =
   (typeof STEP_PRESET_MUTATION_LABELS)[keyof typeof STEP_PRESET_MUTATION_LABELS];
@@ -5403,7 +5415,6 @@ export const GLOBAL_SETTINGS_TABS = {
   GENERAL: "general",
   WORKFLOW: "workflow",
   TEMPLATES: "templates",
-  STEP_PRESETS: "steppresets",
   EXECUTION: "execution",
   WORKTREES: "worktrees",
   TERMINAL: "terminal",
@@ -5776,6 +5787,16 @@ export const PRESET_ROW_SOURCES = {
 export type PresetRowSource =
   (typeof PRESET_ROW_SOURCES)[keyof typeof PRESET_ROW_SOURCES];
 
+/** Where an option of a "pick a preset" dropdown comes from. */
+export const PRESET_PICKER_SOURCES = {
+  WORKFLOW: "workflow",
+  LIBRARY: "library",
+  BUILT_IN: "builtIn",
+} as const;
+
+export type PresetPickerSource =
+  (typeof PRESET_PICKER_SOURCES)[keyof typeof PRESET_PICKER_SOURCES];
+
 /** Retry paths used by end-condition handling. */
 export const RETRY_KINDS = {
   PASS: "pass",
@@ -5899,6 +5920,12 @@ export const WORKFLOW_VALIDATION_WARNING_CODES = {
    * "New … step"). Loads with this in a working file; refused everywhere else.
    */
   EMPTY_STEP: "empty-step",
+  /**
+   * A step is linked to a step preset that cannot be used (an unknown name or
+   * a missing required param). It loads as an unfinished placeholder, so it is
+   * raised instead of `EMPTY_STEP` for that step, and is refused the same way.
+   */
+  UNRESOLVED_STEP_PRESET: "unresolved-step-preset",
 } as const;
 
 // ============================================================================
@@ -6081,6 +6108,10 @@ export const PROMPT_PROPERTIES = {
   /** A script step's preset reference (`{ type: script, use, params? }`). */
   USE: "use",
   PARAMS: "params",
+  /** A linked step's step preset name (`{ preset, params? }`). */
+  PRESET: "preset",
+  /** The in-memory marker of a step expanded from a step preset reference. */
+  PRESET_LINK: "presetLink",
   /** Internal MCP provenance: env/param keys supplied as literal values. */
   MCP_LITERAL_ENV_KEYS: "mcpLiteralEnvKeys",
   WORKFLOW_REF: "workflow",
@@ -6312,10 +6343,13 @@ export const WORKFLOW_PROPERTY_KEYS = [
 
 export type WorkflowPropertyKey = (typeof WORKFLOW_PROPERTY_KEYS)[number];
 
-/** Reserved for workflow properties carried without an editor. */
+/** Workflow properties carried without a field-by-field editor in the panel. */
 export const WORKFLOW_READ_ONLY_PROPERTY_KEYS = [
-  // The workflow's own step presets: shown by the Add step menu, edited from
-  // the Step presets panel section (stage 5), never part of undo or reset.
+  // The workflow's own step presets: shown by the Add step menu and edited from
+  // the Step presets panel section. Undo and redo restore them (they are in
+  // `WORKFLOW_PAYLOAD_PROPERTY_KEYS`, and the host re-expands the linked steps
+  // that had not started); the panel's generic property reset skips them,
+  // because reset-all writes them itself.
   PROMPT_PROPERTIES.STEP_PRESETS,
 ] as const;
 

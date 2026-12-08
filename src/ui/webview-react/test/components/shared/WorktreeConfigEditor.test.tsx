@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { LISTBOX_OPTION_VALUE_ATTRIBUTE } from "@hooks/useListboxKeyboardNavigation";
 import userEvent from "@testing-library/user-event";
 import {
@@ -166,6 +166,56 @@ describe("WorktreeConfigEditor presets", () => {
     expect(
       screen.getByText("This workflow has no worktree presets")
     ).toBeInTheDocument();
+  });
+
+  it("lists library and built-in presets the workflow lacks, with their source", async () => {
+    const user = userEvent.setup();
+    const { onChange } = renderEditor({
+      presets: { lane: PRESETS.lane! },
+      library: {
+        lane: { mode: "named", branch: "shadowed" },
+        fromLib: { mode: "named", branch: "lib/x" },
+        isolated: { mode: "managed" },
+      },
+    });
+    await user.click(screen.getByRole("button", { name: /^Worktree/ }));
+    const labels = optionLabels();
+    const at = (name: string) => labels.findIndex((l) => l.startsWith(name));
+    expect(at("lane")).toBeGreaterThan(-1);
+    expect(at("fromLib")).toBeGreaterThan(at("lane"));
+    expect(labels.filter((l) => l.startsWith("lane"))).toHaveLength(1);
+    expect(optionRows()[at("lane")]).not.toHaveTextContent("From your library");
+    expect(optionRows()[at("fromLib")]).toHaveTextContent(
+      "From your library · Named: lib/x"
+    );
+    expect(optionRows()[at("isolated")]).toHaveTextContent("Built-in");
+    fireEvent.click(optionRows()[at("fromLib")]!.querySelector("button")!);
+    expect(onChange).toHaveBeenCalledWith(
+      { use: "fromLib" },
+      WORKTREE_CONFIG_CHANGES.MODE
+    );
+  });
+
+  it("offers no library entries without a library, and shows a picked one once", async () => {
+    const user = userEvent.setup();
+    renderEditor({ presets: PRESETS });
+    await user.click(screen.getByRole("button", { name: /^Worktree/ }));
+    expect(optionLabels().some((l) => l.startsWith("fromLib"))).toBe(false);
+    cleanup();
+    renderEditor({
+      presets: {},
+      library: { fromLib: { mode: "managed" } },
+      value: { use: "fromLib" },
+    });
+    expect(
+      screen.getByText(
+        "Preset 'fromLib' isn't defined in this workflow. Choose it again to copy it back in"
+      )
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^Worktree/ }));
+    expect(optionLabels().filter((l) => l.startsWith("fromLib"))).toHaveLength(
+      1
+    );
   });
 
   it("lists no No presets entry when no catalog is offered", async () => {

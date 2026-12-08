@@ -242,11 +242,17 @@ export function findStepById(
 
 /** Clear execution metadata during rewind without changing step identity. */
 export function resetStepRuntimeForRewind(step: WorkflowStep): WorkflowStep {
-  const stepId = step._runtime?.stepId;
+  const { stepId, presetLink } = step._runtime ?? {};
   const { _runtime: _omitted, ...definition } = step;
-  return stepId === undefined
+  return stepId === undefined && presetLink === undefined
     ? definition
-    : { ...definition, _runtime: { stepId } };
+    : {
+        ...definition,
+        _runtime: {
+          ...(stepId !== undefined && { stepId }),
+          ...(presetLink !== undefined && { presetLink }),
+        },
+      };
 }
 
 /**

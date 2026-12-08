@@ -346,10 +346,76 @@
       "description": "One entry of `worktreePresets`: the managed or the named worktree object form. The shorthands (`true`, a bare branch string) are not accepted, so a catalog entry always states its `mode`.",
       "oneOf": [
         {
-          "$ref": "#/$defs/managedWorktreeConfig"
+          "type": "object",
+          "description": "Managed creates a throw-away worktree and branch per run and removes the directory when the workflow completes, leaving the branch for review; pick it for isolated runs you will not follow up on.",
+          "properties": {
+            "mode": {
+              "type": "string",
+              "const": "managed",
+              "description": "Always `managed`: a fresh worktree and branch for each run."
+            },
+            "merge": {
+              "type": "boolean",
+              "description": "Merge the managed branch into the captured source checkout after the run. Not substituted: This structural field or identity value stays as authored."
+            },
+            "keep": {
+              "type": "boolean",
+              "description": "Keeps the managed worktree directory after the run instead of removing it. Without it, appending a follow-up prompt recreates the directory from the branch; ignored files such as node_modules are gone and the setup command runs again, so a long setup pays that cost on every append. Removing the directory also ends filesystem undo for that run. Not substituted: This structural field or identity value stays as authored."
+            },
+            "base": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Optional Git ref resolved to a commit when the worktree is created."
+            },
+            "setup": {
+              "type": "string",
+              "description": "Optional setup command run after a new managed worktree is created. Setup is outside the step-scoped errorBehavior policy: it runs before any step is in flight, so a non-succeeded setup blocks the worktree and the next Run re-runs it; a succeeded outcome is skipped."
+            },
+            "mcp": {
+              "type": "boolean",
+              "default": true,
+              "description": "Whether agents may use this preset."
+            }
+          },
+          "required": ["mode"],
+          "additionalProperties": false
         },
         {
-          "$ref": "#/$defs/namedWorktreeConfig"
+          "type": "object",
+          "description": "Named targets a persistent worktree you own, which ctrlyoke never commits, merges, or removes; pick it for conversational workflows you will append to.",
+          "properties": {
+            "mode": {
+              "type": "string",
+              "const": "named"
+            },
+            "branch": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Local Git branch name for the named worktree."
+            },
+            "directory": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^(?:~[/\\\\].*|/.*|[A-Za-z]:[/\\\\].*|\\\\\\\\.*|[^/\\\\]+)$",
+              "description": "Optional long-lived directory for this named worktree, so one directory can hold different branches over time. Use an absolute path, a ~-prefixed path, or a bare name with no slash or backslash; relative paths containing separators are rejected. A bare name reuses the registered linked worktree whose directory has that exact name (or the directory ctrlyoke derived for a branch of that name); otherwise ctrlyoke creates the directory as `<worktree root>/<name>`, with no hash suffix, or as `<worktrees.root>/<repository>-<hash>/<name>` when the shared `worktrees.root` setting is set. When `branch` differs from the branch the directory holds, ctrlyoke switches it only when it is clean and never switches it back. Omit to derive the directory from the branch."
+            },
+            "base": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Optional Git ref resolved to a commit when the worktree is created."
+            },
+            "setup": {
+              "type": "string",
+              "description": "Optional setup command run in the named worktree at the start of every run, such as `npm ci` to pick up dependency changes since the last run. Resuming or continuing a run whose setup already succeeded does not run it again. Omit it for no setup. Setup is outside the step-scoped errorBehavior policy: it runs before any step is in flight, so a failed setup blocks the worktree and the next Run re-runs it."
+            },
+            "mcp": {
+              "type": "boolean",
+              "default": true,
+              "description": "Whether agents may use this preset."
+            }
+          },
+          "required": ["mode", "branch"],
+          "additionalProperties": false
         }
       ]
     },
@@ -423,7 +489,7 @@
         },
         "worktreePresets": {
           "type": "object",
-          "description": "Named worktree presets, each the managed or the named object form (`worktree: { use: \"<name>\" }`). MCP agents may attach one to an appended step by name, queuing it as a lane: a single-step sub-workflow in that worktree. Authored `worktree` values can reference a preset the same way. Agents can choose a preset but can never supply or override its fields, including `setup`. A lane holds a copy taken when it is queued, so later edits do not change lanes already queued. Without this property, agents cannot queue steps in their own worktree. A managed preset gives every use a fresh branch. A named preset targets one persistent worktree that ctrlyoke never commits, merges or removes: lanes from it share that worktree, so they run one at a time (two members of one parallel group may not use it, and a lane fails at start while another run holds that worktree), each starts where the last one left off, with its commits and any uncommitted changes, and the branch is never merged. Use a managed preset for parallel lanes. Not substituted: Preset definitions are author-only contracts; a preset's base and setup are substituted by the lane once copied into its worktree.",
+          "description": "Named worktree presets, each the managed or the named object form (`worktree: { use: \"<name>\" }`). MCP agents may attach one to an appended step by name, queuing it as a lane: a single-step sub-workflow in that worktree. Authored `worktree` values can reference a preset the same way. Agents can choose a preset but can never supply or override its fields, including `setup`. A lane holds a copy taken when it is queued, so later edits do not change lanes already queued. Agents can use only presets defined here and not marked `mcp: false`. A managed preset gives every use a fresh branch. A named preset targets one persistent worktree that ctrlyoke never commits, merges or removes: lanes from it share that worktree, so they run one at a time (two members of one parallel group may not use it, and a lane fails at start while another run holds that worktree), each starts where the last one left off, with its commits and any uncommitted changes, and the branch is never merged. Use a managed preset for parallel lanes. Not substituted: Preset definitions are author-only contracts; a preset's base and setup are substituted by the lane once copied into its worktree.",
           "propertyNames": {
             "pattern": "^[A-Za-z][A-Za-z0-9_-]*$"
           },
@@ -450,7 +516,7 @@
         },
         "stepPresets": {
           "type": "object",
-          "description": "Named step presets copied into the queue when used, never substituted in place.",
+          "description": "Named step presets. Choosing one copies it into a step, or links the step to it: a linked step (`{ preset, params? }`) resolves against this map and picks up every edit to the preset until it starts. Agents can use only presets defined here and not marked `mcp: false`.",
           "propertyNames": {
             "pattern": "^[A-Za-z][A-Za-z0-9_-]*$"
           },
@@ -927,12 +993,19 @@
       "description": "An authored group of prompt, script or workflow steps. Groups are flattened into steps plus parallelGroups when loaded. Prompt and script members share the workflow's workspace and its one managed or named worktree; ctrlyoke does not isolate them or merge their work, so give each member independent work. A workflow member is its own child run, so a child with its own `worktree` works in its own checkout. The `queue.maxParallelSteps` setting caps how many members run at once. Groups cannot be nested, and finalStep cannot be a group. A numeric priorContext or sessionId in a member cannot point at another member of the same group, and two members cannot resolve to the same harness session. Members may use the built-in ctrlyoke MCP server.",
       "properties": {
         "parallel": {
-          "description": "The prompt, script or workflow steps that run concurrently. Groups cannot be nested. Not substituted: This structural field or identity value stays as authored.",
+          "description": "The prompt, script, workflow or linked steps that run concurrently. Groups cannot be nested. Not substituted: This structural field or identity value stays as authored.",
           "type": "array",
           "items": {
             "allOf": [
               {
-                "$ref": "#/$defs/workflowStep"
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/workflowStep"
+                  },
+                  {
+                    "$ref": "#/$defs/stepPresetReference"
+                  }
+                ]
               },
               {
                 "not": {
@@ -1565,6 +1638,11 @@
         }
       ],
       "properties": {
+        "mcp": {
+          "type": "boolean",
+          "default": true,
+          "description": "Whether agents may use this preset."
+        },
         "usedAs": {
           "type": "string",
           "enum": ["endCondition", "preCondition", "any"],
@@ -2974,6 +3052,25 @@
         "terminalFailure": {
           "type": "boolean",
           "description": "Whether a failed member remains terminal for its parallel group. False when a per-step continue policy resolved the failure."
+        },
+        "presetLink": {
+          "type": "object",
+          "description": "Set when a step that was linked to a step preset (written as `{ preset, params }`) started: the step is then stored in full, exactly as it ran, and this records the preset it came from for display. Later edits to the preset do not change it. Not substituted.",
+          "properties": {
+            "preset": {
+              "type": "string",
+              "description": "The step preset's name."
+            },
+            "params": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              },
+              "description": "The param values the step was expanded with."
+            }
+          },
+          "required": ["preset"],
+          "additionalProperties": false
         }
       }
     },
@@ -2991,7 +3088,7 @@
               "description": "Optional workflow display name shown in the dashboard heading, recent workflows and history. If omitted, the file name without its extension is used. Renaming the workflow in the dashboard does not edit this file; the next Save writes the current name back here. In a single-step file (a root `prompt` or `script`), `name` labels that step instead. Not substituted: This structural field or identity value stays as authored."
             },
             "steps": {
-              "description": "The ordered step queue. Each item is a prompt step, a script step, or a parallel group.",
+              "description": "The ordered step queue. Each item is a prompt, script or workflow step, a step linked to a step preset (`{ preset, params? }`), or a parallel group.",
               "type": "array",
               "items": {
                 "oneOf": [
@@ -3000,13 +3097,23 @@
                   },
                   {
                     "$ref": "#/$defs/parallelGroupItem"
+                  },
+                  {
+                    "$ref": "#/$defs/stepPresetReference"
                   }
                 ]
               }
             },
             "finalStep": {
-              "$ref": "#/$defs/workflowStep",
-              "description": "A step that always runs after all queued prompts complete. Can be an AI prompt or a script step. If mcpServers includes \"ctrlyoke\" and the finalStep appends prompts, those prompts run before finalStep executes again. Working files store resolved harness/model/session metadata on finalStep._runtime; workflow phase/status remains in the root _runtime.finalStep block."
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/workflowStep"
+                },
+                {
+                  "$ref": "#/$defs/stepPresetReference"
+                }
+              ],
+              "description": "A step that always runs after all queued prompts complete. Can be an AI prompt, a script step, a workflow step or a step linked to a step preset; a linked final step stays linked, so each pass runs the preset as it is then. If mcpServers includes \"ctrlyoke\" and the finalStep appends prompts, those prompts run before finalStep executes again. Working files store resolved harness/model/session metadata on finalStep._runtime; workflow phase/status remains in the root _runtime.finalStep block."
             }
           },
           "anyOf": [
@@ -3227,6 +3334,15 @@
                 },
                 "usageGuard": {
                   "$ref": "#/$defs/workflowOnlyProperties/properties/usageGuard"
+                },
+                "conditions": {
+                  "$ref": "#/$defs/workflowOnlyProperties/properties/conditions"
+                },
+                "worktreePresets": {
+                  "$ref": "#/$defs/workflowOnlyProperties/properties/worktreePresets"
+                },
+                "stepPresets": {
+                  "$ref": "#/$defs/workflowOnlyProperties/properties/stepPresets"
                 }
               }
             }
@@ -3236,7 +3352,7 @@
         {
           "allOf": [
             {
-              "$ref": "#/$defs/authoredScriptStep"
+              "$ref": "#/$defs/scriptStep"
             },
             {
               "properties": {
@@ -3251,6 +3367,15 @@
                 },
                 "usageGuard": {
                   "$ref": "#/$defs/workflowOnlyProperties/properties/usageGuard"
+                },
+                "conditions": {
+                  "$ref": "#/$defs/workflowOnlyProperties/properties/conditions"
+                },
+                "worktreePresets": {
+                  "$ref": "#/$defs/workflowOnlyProperties/properties/worktreePresets"
+                },
+                "stepPresets": {
+                  "$ref": "#/$defs/workflowOnlyProperties/properties/stepPresets"
                 }
               }
             }
@@ -3275,10 +3400,45 @@
                 },
                 "usageGuard": {
                   "$ref": "#/$defs/workflowOnlyProperties/properties/usageGuard"
+                },
+                "conditions": {
+                  "$ref": "#/$defs/workflowOnlyProperties/properties/conditions"
+                },
+                "worktreePresets": {
+                  "$ref": "#/$defs/workflowOnlyProperties/properties/worktreePresets"
+                },
+                "stepPresets": {
+                  "$ref": "#/$defs/workflowOnlyProperties/properties/stepPresets"
                 }
               }
             }
           ],
+          "unevaluatedProperties": false
+        },
+        {
+          "description": "A single step linked to a step preset of the containing workflow, with the single-step root keys. The containing workflow prepares the child, so the reference resolves against its `stepPresets` map.",
+          "allOf": [
+            {
+              "$ref": "#/$defs/stepPresetReferenceFields"
+            },
+            {
+              "properties": {
+                "worktree": {
+                  "$ref": "#/$defs/workflowOnlyProperties/properties/worktree"
+                },
+                "vars": {
+                  "$ref": "#/$defs/workflowOnlyProperties/properties/vars"
+                },
+                "maxSteps": {
+                  "$ref": "#/$defs/workflowOnlyProperties/properties/maxSteps"
+                },
+                "usageGuard": {
+                  "$ref": "#/$defs/workflowOnlyProperties/properties/usageGuard"
+                }
+              }
+            }
+          ],
+          "required": ["preset"],
           "unevaluatedProperties": false
         }
       ]
@@ -3368,7 +3528,7 @@
     },
     "stepPreset": {
       "type": "object",
-      "description": "A step preset is copied in when used and never substituted in place.",
+      "description": "A reusable queue step. A step can be copied from it or stay linked to it with `{ preset, params? }`; a linked step resolves against the map of the definition it is written in and picks up changes to the preset until it starts.",
       "properties": {
         "description": {
           "type": "string",
@@ -3376,7 +3536,7 @@
         },
         "params": {
           "type": "object",
-          "description": "Declared placeholders filled when the step is copied; a parameter without a default is required. A name is a letter followed by letters, digits or underscores, so it is also a valid environment variable name for a script preset.",
+          "description": "Declared placeholders filled when the step is copied or a linked step is expanded; a parameter without a default is required. A name is a letter followed by letters, digits or underscores, so it is also a valid environment variable name for a script preset.",
           "propertyNames": {
             "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
           },
@@ -3429,11 +3589,63 @@
         },
         "step": {
           "$ref": "#/$defs/workflowStep",
-          "description": "Queue step copied into the workflow when this preset is used."
+          "description": "The queue step the preset stands for. It cannot itself be a linked step: no preset refers to another."
         }
       },
       "required": ["step"],
       "additionalProperties": false
+    },
+    "stepPresetReferenceFields": {
+      "type": "object",
+      "description": "The fields of a linked step: the step preset it is linked to, its param values and its own display fields.",
+      "properties": {
+        "preset": {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9_-]*$",
+          "description": "Name of a step preset in the `stepPresets` map of the definition this step is written in: the workflow's own map for a queue step, a parallel member or the `finalStep`, a multi-step inline workflow's own map for a step inside it, and the containing workflow's map for a single-step inline workflow. There is no fallback to the preset library or the built-ins. The step takes everything except `name`, `enabled` and `color` from the preset, and picks up a change to the preset until it starts. Not substituted: This structural field or identity value stays as authored."
+        },
+        "params": {
+          "type": "object",
+          "description": "Values for the preset's declared params, substituted into its prompt text and name (a prompt preset) or its env (a script preset). A declared param without a default is required. Not substituted: The values flow into the preset's prompt text or env, where the usual rules apply.",
+          "propertyNames": {
+            "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+          },
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "name": {
+          "$ref": "#/$defs/stepDisplayProperties/properties/name",
+          "description": "Display label for this step, overriding the preset's."
+        },
+        "enabled": {
+          "$ref": "#/$defs/stepDisplayProperties/properties/enabled",
+          "description": "When false, the step stays in the workflow but never executes. Overrides the preset's."
+        },
+        "color": {
+          "$ref": "#/$defs/stepDisplayProperties/properties/color",
+          "description": "Identity colour for this step, overriding the preset's."
+        }
+      }
+    },
+    "stepPresetReference": {
+      "type": "object",
+      "description": "A step linked to a step preset: `{ preset, params? }` plus optional display fields. ctrlyoke expands it into the preset's step when it loads the workflow, and an edit to the preset reaches every linked step that has not started yet, including the pending steps of a run in progress. Once a step starts it keeps what it ran. To change anything but the display fields for one step, unlink it. A reference that names no preset in its map, or lacks a required param, loads as an unfinished step.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/stepPresetReferenceFields"
+        },
+        {
+          "properties": {
+            "_runtime": {
+              "type": "object",
+              "description": "Run files only: runtime metadata ctrlyoke records for the step, such as its stable `stepId`. Written by ctrlyoke; never author it."
+            }
+          }
+        }
+      ],
+      "required": ["preset"],
+      "unevaluatedProperties": false
     }
   }
 }

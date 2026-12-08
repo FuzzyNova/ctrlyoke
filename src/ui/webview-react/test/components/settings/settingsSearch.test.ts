@@ -91,4 +91,44 @@ describe("searchSettingsCatalog", () => {
       expect(result.countsByPage.size).toBe(0);
     }
   });
+
+  it("finds each moved control on its new Workflow Defaults page", () => {
+    const pageOf = (query: string, id: string) =>
+      searchSettingsCatalog(query, { devEnabled: false }).matches.find(
+        (match) => match.id === id
+      )?.page;
+    // Session settings moved from Context to Harness.
+    expect(pageOf("resume session", "defaults.resumeSession")).toBe(
+      DRAWER_PAGES.HARNESS
+    );
+    expect(pageOf("prior context", "defaults.priorContext")).toBe(
+      DRAWER_PAGES.HARNESS
+    );
+    // Every preset catalog is on Definitions.
+    expect(
+      pageOf("condition presets", "landmark:definitions.conditionPresets")
+    ).toBe(DRAWER_PAGES.DEFINITIONS);
+    expect(
+      pageOf("worktree presets", "landmark:definitions.worktreePresets")
+    ).toBe(DRAWER_PAGES.DEFINITIONS);
+    expect(
+      pageOf(
+        "add step presets to new workflows",
+        "landmark:definitions.defaultStepPresets"
+      )
+    ).toBe(DRAWER_PAGES.DEFINITIONS);
+    expect(pageOf("step presets", "landmark:definitions.stepPresets")).toBe(
+      DRAWER_PAGES.DEFINITIONS
+    );
+  });
+
+  it("no longer lists the removed Step Presets settings tab or old landmarks", () => {
+    const ids = searchSettingsCatalog("presets", {
+      devEnabled: false,
+    }).matches.map((match) => match.id);
+    expect(ids).not.toContain("landmark:stepPresets.tab");
+    expect(ids).not.toContain("landmark:harness.worktreePresets");
+    expect(ids).not.toContain("landmark:validation.conditionPresets");
+    expect(ALL_TABS.map((tab) => tab.label)).not.toContain("Step Presets");
+  });
 });

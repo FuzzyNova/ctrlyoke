@@ -132,9 +132,9 @@ steps:
 ```
 
 An inline definition can also be a single prompt, script or workflow step, as in
-the first example; that shorthand takes the workflow-only keys `worktree`, `vars`
-and `maxSteps`, and needs `steps` when it also declares `conditions` or
-`worktreePresets`. Two things stay with the enclosing file: `trustedExternalRoots`
+the first example; that shorthand takes the workflow-only keys `worktree`, `vars`,
+`maxSteps`, `usageGuard`, `conditions`, `worktreePresets` and `stepPresets`.
+Two things stay with the enclosing file: `trustedExternalRoots`
 (an inline definition always uses the parent's effective set) and file metadata
 (`$schema`, `schemaVersion`, `_templateMeta`) and run bookkeeping, which are
 rejected. The child is materialized at launch and its run file is self-contained.
@@ -830,8 +830,9 @@ everything else below it, so a badge never shortens the title:
 - **Progress and usage** of the latest child attempt, once there is one:
   `2 / 5 steps · 3:40 · 88.2k tks · ≈$1.20`. The cost is hidden when
   `ui.showCostEstimates` is off.
-- **Chips**: the child's state once it settles, a lane's branch, warnings, and
-  the step's own overrides: `on fail: continue`, an inline workflow's
+- **Chips**: the child's state once it settles, a lane's branch, the
+  [step preset](/workflows/end-conditions#step-presets) a linked step comes
+  from, warnings, and the step's own overrides: `on fail: continue`, an inline workflow's
   `max steps` or `usage guard` when they differ from what the child would
   otherwise use, and the execution properties it sets that differ from what
   it inherits (`agent`, `ec:` and so on, as on a prompt step).

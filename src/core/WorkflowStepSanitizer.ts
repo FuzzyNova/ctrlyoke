@@ -44,6 +44,7 @@ import {
   type HarnessId,
   type McpServerConfig,
   type PreCondition,
+  type PresetLink,
   type PriorContext,
   type PromptStep,
   type ScriptStep,
@@ -59,6 +60,15 @@ import {
   type ParallelGroupDefinition,
 } from "../types/CtrlYokeTypes";
 import type { WorkflowDefinitionSnapshot } from "../types/WorkflowTimelineTypes";
+import {
+  expandStepPresetReferences,
+  isLinkedStep,
+  isStepPresetReference,
+  linkFingerprint,
+  stripStepPresetLinkMarkers,
+  unlinkStepPresetSteps,
+} from "../types/StepPresetLinks";
+import { collapseLinkedStepsLogged } from "../types/LinkedStepWrites";
 import { normalizeParallelGroupTopology } from "./ParallelGroupTopology";
 
 const BULK_EDITABLE_DISPLAY_STEP_KEYS = ["enabled", "color"] as const;
@@ -146,12 +156,19 @@ export function buildDefinitionSnapshot(
   });
   return {
     workflowName,
-    steps: stripStepRuntime(topology.steps),
+    // The marker is in-memory only; the snapshot is what will execute.
+    steps: stripStepRuntime(stripStepPresetLinkMarkers(topology.steps)),
     ...(topology.parallelGroups.length > 0
       ? { parallelGroups: topology.parallelGroups }
       : {}),
     ...(worktree !== undefined ? { worktree } : {}),
-    ...(finalStep ? { finalStep: stripStepRuntime([finalStep])[0] } : {}),
+    ...(finalStep
+      ? {
+          finalStep: stripStepRuntime(
+            stripStepPresetLinkMarkers([finalStep])
+          )[0],
+        }
+      : {}),
     ...(rewindBoundary !== undefined ? { rewindBoundary } : {}),
   };
 }
@@ -186,6 +203,7 @@ const AUTHORED_STEP_FIELDS = [
   PROMPT_PROPERTIES.PROMPT,
   PROMPT_PROPERTIES.SCRIPT,
   PROMPT_PROPERTIES.USE,
+  PROMPT_PROPERTIES.PRESET,
   PROMPT_PROPERTIES.PARAMS,
   PROMPT_PROPERTIES.MCP_LITERAL_ENV_KEYS,
   PROMPT_PROPERTIES.WORKFLOW_REF,
@@ -213,6 +231,9 @@ const INLINE_SINGLE_STEP_EXTRA_FIELDS = [
   PROMPT_PROPERTIES.VARS,
   PROMPT_PROPERTIES.MAX_STEPS,
   PROMPT_PROPERTIES.USAGE_GUARD,
+  PROMPT_PROPERTIES.CONDITIONS,
+  PROMPT_PROPERTIES.WORKTREE_PRESETS,
+  PROMPT_PROPERTIES.STEP_PRESETS,
 ] as const;
 
 /**
@@ -299,16 +320,20 @@ function copyAuthoredStepFields(
  * Strip a working file down to a durable, authored workflow: only
  * `AUTHORED_WORKFLOW_FIELDS`/`AUTHORED_STEP_FIELDS` survive, and parallel
  * groups fold back into `parallel:` blocks. Shared by Save As, save as
- * template and run bundle export.
+ * template, run bundle export, inline write-back and file snapshots. This is
+ * the authored write boundary for linked steps: an unchanged one is written as
+ * its `{ preset, … }` reference and an edited one in full
+ * (`collapseLinkedSteps`), before the allow-lists drop the marker.
  * @param workflowName The lineage descriptor's name, written as the root
  *   `name`. Working files never hold it, so callers that want it in the
  *   authored file pass it here; save as template omits it, because a
  *   template's workflows are named in the template dialog.
  */
 export function buildAuthoredWorkflow(
-  workingFile: Record<string, any>,
+  source: Record<string, any>,
   workflowName?: string
 ): Record<string, unknown> {
+  const workingFile = collapseLinkedStepsLogged(source, "Save");
   const clean: Record<string, unknown> = {
     schemaVersion:
       CURRENT_SCHEMA_VERSIONS[PERSISTED_STORES.WORKFLOW_DEFINITION],
@@ -806,11 +831,89 @@ function buildClipboardExecutionProperties(
   };
 }
 
+/**
+ * A step arriving from outside (a paste, an insert message) reduced to its
+ * authored fields. A step that arrives linked to a step preset keeps a marker
+ * recomputed from the sanitized content, never the sender's: the receiving
+ * definition checks it (`adoptLinkedSteps`) and detaches it unless its preset
+ * of that name expands to the same content. A reference-form clipboard step
+ * (`{ preset, params, expanded }`, see {@link serializeWorkflowStepForClipboard})
+ * is read the same way.
+ */
 export function sanitizeClipboardWorkflowStep(step: unknown): WorkflowStep {
   if (!isRecord(step)) {
     throw new Error("Clipboard step must be a JSON object");
   }
+  if (isStepPresetReference(step)) return sanitizeClipboardReference(step);
+  const sanitized = sanitizeClipboardStepContent(step);
+  return isLinkedStep(step) && step.presetLink.unresolved === undefined
+    ? relinkClipboardStep(sanitized, step.presetLink)
+    : sanitized;
+}
 
+/** A sanitized step carrying a marker for `link`, fingerprinted on its own content. */
+function relinkClipboardStep(
+  sanitized: WorkflowStep,
+  link: Pick<PresetLink, "preset" | "params" | "inherited">
+): WorkflowStep {
+  const params = cloneStringRecord(link.params);
+  const marker: PresetLink = {
+    preset: link.preset,
+    ...(params && Object.keys(params).length > 0 ? { params } : {}),
+    fingerprint: linkFingerprint(sanitized),
+    ...(isRecord(link.inherited)
+      ? { inherited: structuredClone(link.inherited) }
+      : {}),
+  };
+  return { ...sanitized, presetLink: marker } as WorkflowStep;
+}
+
+/** The reference-form clipboard step: the reference plus the content it expanded to. */
+function sanitizeClipboardReference(
+  reference: Record<string, unknown> & { preset: string }
+): WorkflowStep {
+  const expanded = reference.expanded;
+  if (!isRecord(expanded)) {
+    throw new Error(
+      `Clipboard step refers to step preset '${reference.preset}' without its content`
+    );
+  }
+  const {
+    presetLink: _marker,
+    preset: _preset,
+    expanded: _expanded,
+    ...content
+  } = { ...expanded, ...pickClipboardDisplay(reference) } as Record<
+    string,
+    unknown
+  >;
+  void _marker;
+  void _preset;
+  void _expanded;
+  return relinkClipboardStep(sanitizeClipboardStepContent(content), {
+    preset: reference.preset,
+    params: reference.params as Record<string, string> | undefined,
+    inherited: reference.inherited as PresetLink["inherited"],
+  });
+}
+
+function pickClipboardDisplay(
+  reference: Record<string, unknown>
+): Record<string, unknown> {
+  return Object.fromEntries(
+    [
+      PROMPT_PROPERTIES.NAME,
+      PROMPT_PROPERTIES.ENABLED,
+      PROMPT_PROPERTIES.COLOR,
+    ].flatMap((key) =>
+      reference[key] !== undefined ? [[key, reference[key]]] : []
+    )
+  );
+}
+
+function sanitizeClipboardStepContent(
+  step: Record<string, unknown>
+): WorkflowStep {
   const commonFields = {
     ...(typeof step.name === "string" && { name: step.name }),
     ...(step.enabled === false && { enabled: false }),
@@ -832,7 +935,13 @@ export function sanitizeClipboardWorkflowStep(step: unknown): WorkflowStep {
       workflow:
         typeof step.workflow === "string"
           ? step.workflow
-          : (structuredClone(step.workflow) as InlineSubWorkflowDefinition),
+          : unlinkStepPresetSteps(
+              expandStepPresetReferences(
+                structuredClone(step.workflow) as InlineSubWorkflowDefinition,
+                { inlineRoot: true }
+              ),
+              { inlineRoot: true }
+            ),
       ...commonFields,
       ...(isScriptStepAction(step.onFail) ? { onFail: step.onFail } : {}),
     } satisfies SubWorkflowStep;
@@ -908,8 +1017,47 @@ export function sanitizeClipboardWorkflowStep(step: unknown): WorkflowStep {
   return promptStep;
 }
 
-function buildClipboardWorkflowStep(step: WorkflowStep): WorkflowStep {
-  return sanitizeClipboardWorkflowStep(step);
+/**
+ * What a copied step is written as. A step still linked to a step preset
+ * (its content unchanged since the preset expanded) is written as its
+ * reference, `{ preset, params, … }`, with the content it expanded to under
+ * `expanded`: the reference is what a workflow defining that preset keeps,
+ * and the content is what a workflow lacking it pastes, unlinked. Anything
+ * else is written as a plain step.
+ */
+function buildClipboardWorkflowStep(
+  step: WorkflowStep
+): Record<string, unknown> {
+  const sanitized = sanitizeClipboardWorkflowStep(step) as WorkflowStep & {
+    presetLink?: PresetLink;
+  };
+  const { presetLink: link, ...content } = sanitized;
+  // Only a step still matching what its preset expanded to is a reference.
+  const unchanged =
+    isLinkedStep(step) &&
+    step.presetLink.unresolved === undefined &&
+    linkFingerprint(step) === step.presetLink.fingerprint;
+  if (!link || !unchanged) return content;
+  const inherited = (link.inherited ?? {}) as Record<string, unknown>;
+  const overrides = Object.fromEntries(
+    [
+      PROMPT_PROPERTIES.NAME,
+      PROMPT_PROPERTIES.ENABLED,
+      PROMPT_PROPERTIES.COLOR,
+    ].flatMap((key) => {
+      const value = (content as Record<string, unknown>)[key];
+      return value !== undefined && value !== inherited[key]
+        ? [[key, value]]
+        : [];
+    })
+  );
+  return {
+    preset: link.preset,
+    ...(link.params ? { params: link.params } : {}),
+    ...overrides,
+    ...(link.inherited ? { inherited: link.inherited } : {}),
+    expanded: content,
+  };
 }
 
 export function serializeWorkflowStepForClipboard(step: WorkflowStep): string {
@@ -1023,11 +1171,66 @@ export function mergeWorkflowStepUpdate(
 
   // The merge copies the old step's snapshot onto the result; it stays only
   // while the step still names the same file (design §2.6).
-  return carryResolvedWorkflow(existingStep, {
-    ...existingStep,
-    ...incomingStep,
-    ...buildClearUpdates(clearProperties),
-  } as WorkflowStep);
+  return carryResolvedWorkflow(
+    existingStep,
+    refingerprintClaimedLink(
+      dropStartedPresetLinkOnRelink(
+        {
+          ...existingStep,
+          ...incomingStep,
+          ...buildClearUpdates(clearProperties),
+        } as WorkflowStep,
+        incomingStep
+      ),
+      incomingStep
+    )
+  );
+}
+
+/**
+ * A partial edit that claims a link (**Save as preset…** "Link this step"
+ * sends only the marker over the stored step) was fingerprinted on the partial
+ * content. Fingerprint the merged step instead, so `adoptLinkedSteps` judges
+ * the content that will actually be stored.
+ */
+function refingerprintClaimedLink(
+  merged: WorkflowStep,
+  incomingStep: Partial<WorkflowStep>
+): WorkflowStep {
+  const claim = (incomingStep as { presetLink?: unknown }).presetLink;
+  if (!isRecord(claim) || typeof claim.preset !== "string") return merged;
+  if (typeof claim.unresolved === "string") return merged;
+  const { presetLink: _claimed, ...content } = merged as WorkflowStep & {
+    presetLink?: unknown;
+  };
+  void _claimed;
+  return relinkClipboardStep(content as WorkflowStep, {
+    preset: claim.preset,
+    params: claim.params as PresetLink["params"],
+    inherited: claim.inherited as PresetLink["inherited"],
+  });
+}
+
+/**
+ * An edit that links a step again (it carries a `presetLink` marker) replaces
+ * what a frozen step recorded of its earlier link: `_runtime.presetLink` would
+ * otherwise keep the step looking started, and so written in full.
+ */
+function dropStartedPresetLinkOnRelink(
+  merged: WorkflowStep,
+  incomingStep: Partial<WorkflowStep>
+): WorkflowStep {
+  const runtime = (merged as { _runtime?: Record<string, unknown> })._runtime;
+  if (
+    !isRecord((incomingStep as { presetLink?: unknown }).presetLink) ||
+    !runtime ||
+    runtime.presetLink === undefined
+  ) {
+    return merged;
+  }
+  const { presetLink: _frozen, ...rest } = runtime;
+  void _frozen;
+  return { ...merged, _runtime: rest } as WorkflowStep;
 }
 
 /**
@@ -1112,7 +1315,10 @@ export function buildFinalStepUpdate(finalStep: WorkflowStep): WorkflowStep {
   // Final-step runtime metadata belongs to the disk head, not to an editor
   // payload. Same-kind merges preserve it from the existing step; type changes
   // intentionally start with a runtime-free replacement.
-  return stripStepRuntime([stripViewOnlyWorkflowStepFields(normalized)])[0];
+  return withClaimedPresetLink(
+    stripStepRuntime([stripViewOnlyWorkflowStepFields(normalized)])[0],
+    finalStep
+  );
 }
 
 /**
@@ -1235,6 +1441,45 @@ export function buildWorkflowStepFromProperties(
   properties: unknown,
   promptName?: string
 ): WorkflowStep {
+  const step = buildUnlinkedWorkflowStepFromProperties(
+    text,
+    properties,
+    promptName
+  );
+  return withClaimedPresetLink(step, properties);
+}
+
+/**
+ * The editor says a step it sends is linked to a step preset
+ * (`properties.presetLink`, `{ preset, params?, inherited? }`). The claim is
+ * only a claim: the marker is recomputed from the built content, and the
+ * definition the step lands in decides whether it holds
+ * (`adoptLinkedSteps`), so an edited step arrives as an ordinary step.
+ */
+function withClaimedPresetLink(
+  step: WorkflowStep,
+  properties: unknown
+): WorkflowStep {
+  const claim = isRecord(properties) ? properties.presetLink : undefined;
+  if (
+    !isRecord(claim) ||
+    typeof claim.preset !== "string" ||
+    typeof claim.unresolved === "string"
+  ) {
+    return step;
+  }
+  return relinkClipboardStep(step, {
+    preset: claim.preset,
+    params: claim.params as PresetLink["params"],
+    inherited: claim.inherited as PresetLink["inherited"],
+  });
+}
+
+function buildUnlinkedWorkflowStepFromProperties(
+  text: string,
+  properties: unknown,
+  promptName?: string
+): WorkflowStep {
   const props =
     properties && typeof properties === "object"
       ? (properties as Record<string, unknown>)
@@ -1264,8 +1509,12 @@ export function buildWorkflowStepFromProperties(
       return {
         type: STEP_TYPES.WORKFLOW,
         // An inline definition has no text form, so keep the object itself.
+        // A reference arriving inside it is expanded here, against the
+        // definition's own map; a single-step reference root has no map to
+        // read until the write boundary stores it, so it stays an unresolved
+        // placeholder that is written back as the same reference.
         workflow: isInlineSubWorkflowDefinition(props.workflow)
-          ? props.workflow
+          ? expandStepPresetReferences(props.workflow, { inlineRoot: true })
           : text,
         ...(promptName?.trim() ? { name: promptName.trim() } : {}),
         ...(typeof props.enabled === "boolean"

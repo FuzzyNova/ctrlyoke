@@ -1,4 +1,6 @@
 import { dropdownBorderClass } from "@utils/dropdownValidation";
+import { LinkedPresetChip } from "./LinkedPresetChip";
+import type { LinkedPresetInfo } from "@hooks/useLinkedPreset";
 import {
   KEYBOARD_KEYS,
   SUB_WORKFLOW_OPEN_SHORTCUT,
@@ -139,6 +141,8 @@ interface WorkflowStepProps {
   childExecutionState?: string;
   /** Workflow steps: a live or paused Test run at or below this wrapper; clicking opens it. */
   testRunBadge?: { crumbLabel: string; onOpen: () => void };
+  /** The step preset a linked step stands for (the chip beside its name). */
+  linkedPreset?: LinkedPresetInfo;
   showFailureWarning?: boolean;
   /**
    * Workflow steps: the row's title. An inline definition is titled by the
@@ -222,6 +226,7 @@ const WorkflowStepItemInner: React.FC<WorkflowStepProps> = ({
   openTarget,
   childExecutionState,
   testRunBadge,
+  linkedPreset,
   showFailureWarning = false,
   workflowTitle,
   workflowSubtitle,
@@ -304,6 +309,7 @@ const WorkflowStepItemInner: React.FC<WorkflowStepProps> = ({
               >
                 {name ? name : text}
               </span>
+              {linkedPreset && <LinkedPresetChip link={linkedPreset} />}
               {isDisabled && (
                 <span className="px-1 py-px rounded-sm text-xxs bg-badge-bg text-badge-fg shrink-0">
                   Disabled
@@ -345,6 +351,7 @@ const WorkflowStepItemInner: React.FC<WorkflowStepProps> = ({
               <span className="px-1 py-px rounded-sm text-xxs bg-badge-bg text-badge-fg shrink-0">
                 Script
               </span>
+              {linkedPreset && <LinkedPresetChip link={linkedPreset} />}
               {isDisabled && (
                 <span className="px-1 py-px rounded-sm text-xxs bg-badge-bg text-badge-fg shrink-0">
                   Disabled
@@ -424,6 +431,7 @@ const WorkflowStepItemInner: React.FC<WorkflowStepProps> = ({
             <SubWorkflowChipFooter
               childExecutionState={childExecutionState}
               worktreeBadge={worktreeBadge}
+              linkedPreset={linkedPreset}
               showFailureWarning={showFailureWarning}
               mergeWarning={mergeWarning}
               overrides={overrides}

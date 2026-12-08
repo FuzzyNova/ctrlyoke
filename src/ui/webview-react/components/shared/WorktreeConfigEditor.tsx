@@ -1,3 +1,4 @@
+import { missingPresetWarning } from "@utils/conditionPresetUi";
 import React, { useCallback, useEffect, useState } from "react";
 import {
   assertNever,
@@ -8,8 +9,12 @@ import {
 import {
   isWorktreePresetReference,
   resolveWorktreePreset,
-  worktreePresetNotDefinedMessage,
 } from "@root/types/WorktreePresetResolver";
+import { BUILT_IN_WORKTREE_PRESETS } from "@root/types/BuiltInWorktreePresets";
+import {
+  presetPickerDescription,
+  presetPickerEntries,
+} from "@utils/presetPickerOptions";
 import {
   presetNameFromOptionValue,
   noPresetsOption,
@@ -182,6 +187,14 @@ export interface WorktreeConfigEditorProps {
    * entries are offered and the editor behaves as it always has.
    */
   presets?: Readonly<WorktreePresets>;
+  /**
+   * The settings library with the built-ins on top
+   * (`settingsWorktreeLibrary`). Its presets that `presets` doesn't define are
+   * listed after the workflow's own; choosing one reports a `{ use }`
+   * reference and copying it into the workflow is the caller's. Absent lists
+   * `presets` only.
+   */
+  library?: Readonly<WorktreePresets>;
   /** Edit preset: reveal the preset `name`. Absent hides the button. */
   onEditPreset?: (name: string) => void;
   /** Label of the inherit entry, e.g. "Inherit (isolated)". */
@@ -192,6 +205,7 @@ export interface WorktreeConfigEditorProps {
 function withPresetOptions(
   options: SelectOption[],
   presets: Readonly<WorktreePresets> | undefined,
+  library: Readonly<WorktreePresets> | undefined,
   value: WorktreeConfig | undefined,
   inheritLabel: string | undefined
 ): SelectOption[] {
@@ -201,27 +215,32 @@ function withPresetOptions(
       ? { ...option, label: inheritLabel }
       : option
   );
-  const entries: SelectOption[] = Object.entries(presets ?? {}).map(
-    ([name, preset]) => ({
-      value: presetOptionValue(name),
-      label: name,
-      description:
-        preset.mode === WORKTREE_MODES.NAMED
-          ? `Named: ${preset.branch}`
-          : preset.merge
-            ? "Managed, merges back"
-            : "Managed",
-      schemaPath: "worktree",
-      pseudo: { writes: `worktree: { use: "${name}" }` },
-    })
+  const picked = presetPickerEntries(
+    presets,
+    library,
+    BUILT_IN_WORKTREE_PRESETS
   );
+  const entries: SelectOption[] = picked.map(({ name, preset, source }) => ({
+    value: presetOptionValue(name),
+    label: name,
+    description: presetPickerDescription(
+      source,
+      preset.mode === WORKTREE_MODES.NAMED
+        ? `Named: ${preset.branch}`
+        : preset.merge
+          ? "Managed, merges back"
+          : "Managed"
+    ),
+    schemaPath: "worktree",
+    pseudo: { writes: `worktree: { use: "${name}" }` },
+  }));
   if (presets !== undefined && entries.length === 0) {
     entries.push(noPresetsOption("This workflow has no worktree presets"));
   }
   // Keep a dangling reference visible under its own name.
   if (
     isWorktreePresetReference(value) &&
-    !Object.prototype.hasOwnProperty.call(presets ?? {}, value.use)
+    !picked.some((entry) => entry.name === value.use)
   ) {
     entries.push({
       value: presetOptionValue(value.use),
@@ -256,6 +275,7 @@ export const WorktreeConfigEditor: React.FC<WorktreeConfigEditorProps> = ({
   disabled = false,
   setAsDefaultButton,
   presets,
+  library,
   onEditPreset,
   inheritLabel,
 }) => {
@@ -270,11 +290,15 @@ export const WorktreeConfigEditor: React.FC<WorktreeConfigEditorProps> = ({
     : undefined;
   const referenceWarning =
     reference && presets !== undefined && !resolved?.resolved
-      ? worktreePresetNotDefinedMessage(reference.use).replace(/\.$/, "")
+      ? missingPresetWarning(
+          reference.use,
+          Object.prototype.hasOwnProperty.call(library ?? {}, reference.use)
+        )
       : undefined;
   const selectOptions = withPresetOptions(
     options,
     presets,
+    library,
     value,
     inheritLabel
   );

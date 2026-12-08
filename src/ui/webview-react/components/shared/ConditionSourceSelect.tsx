@@ -1,5 +1,6 @@
 import React from "react";
-import type { ConditionPreset } from "@root/types/CtrlYokeTypes";
+import { BUILT_IN_CONDITION_PRESETS } from "@root/types/BuiltInConditionPresets";
+import { presetAllowsUseSite } from "@root/types/ConditionPresetResolver";
 import {
   NONE_OPTION,
   PROPERTY_EDITOR_MODES,
@@ -14,14 +15,24 @@ import {
   CONDITION_SOURCE_MIXED_VALUE,
   conditionSourceFromValue,
   conditionSourceToValue,
-  fittingPresets,
   referenceWarning,
   type ConditionPresets,
   type ConditionSource,
 } from "@utils/conditionPresetUi";
 import { USE_SITE_LABELS } from "@root/types/ConditionPresetResolver";
+import { MANAGE_PRESETS_LABEL } from "@utils/addStepMenu";
 import { noPresetsOption } from "@utils/presetSourceValue";
+import {
+  presetPickerDescription,
+  presetPickerEntries,
+  resolvablePresets,
+  type PresetPickerEntry,
+} from "@utils/presetPickerOptions";
+import type { ConditionPreset } from "@root/types/CtrlYokeTypes";
 import { CustomSelect, type SelectOption } from "./CustomSelect";
+
+/** Value of the action entry that opens the library; never reported as a source. */
+const MANAGE_PRESETS_VALUE = "manage-presets";
 
 export interface ConditionSourceSelectProps {
   id: string;
@@ -32,6 +43,24 @@ export interface ConditionSourceSelectProps {
   site: ConditionUseSite;
   /** The workflow's `conditions` map. */
   conditions: ConditionPresets | undefined;
+  /**
+   * The settings library with the built-ins on top
+   * (`settingsConditionLibrary`). Its presets the workflow doesn't define are
+   * listed after the workflow's own, with their source as secondary text.
+   * Absent lists the workflow's presets only.
+   */
+  library?: ConditionPresets;
+  /**
+   * A step context: a reference the workflow lacks resolves against `library`
+   * too, because saving the step copies that preset in. Absent (the workflow
+   * level, which copies at pick) warns for a reference the workflow lacks.
+   */
+  libraryResolves?: boolean;
+  /**
+   * Opens the condition preset library. Present adds a **Manage presets…**
+   * entry while no preset fits the field.
+   */
+  onManagePresets?: () => void;
   value: ConditionSource;
   onChange: (source: ConditionSource) => void;
   /** Present means the Inherit entry exists, with this label. */
@@ -47,9 +76,10 @@ export interface ConditionSourceSelectProps {
 }
 
 /**
- * Picks where a condition comes from: inherit, none, one of the workflow's
- * presets that fits the field, or a custom script. Choosing a preset reports a
- * `preset` source for the caller to write as a `{ use }` reference.
+ * Picks where a condition comes from: inherit, none, a preset that fits the
+ * field (the workflow's own, then the library's), or a custom script. Choosing
+ * a preset reports a `preset` source for the caller to write as a `{ use }`
+ * reference; copying a library preset into the workflow is the caller's.
  *
  * A reference whose preset is missing or doesn't fit stays selectable under
  * its own name and carries the shared dropdown warning instead of being
@@ -61,6 +91,9 @@ export const ConditionSourceSelect: React.FC<ConditionSourceSelectProps> = ({
   triggerAriaLabel,
   site,
   conditions,
+  library,
+  libraryResolves = false,
+  onManagePresets,
   value,
   onChange,
   inheritLabel,
@@ -70,10 +103,20 @@ export const ConditionSourceSelect: React.FC<ConditionSourceSelectProps> = ({
   disabled,
   triggerTitle,
 }) => {
-  const fitting = fittingPresets(conditions, site);
+  const fitting = presetPickerEntries(
+    conditions,
+    library,
+    BUILT_IN_CONDITION_PRESETS,
+    (preset) => presetAllowsUseSite(preset.usedAs, site)
+  );
   const warning =
     value.kind === CONDITION_SOURCE_KINDS.PRESET
-      ? referenceWarning({ use: value.name }, conditions, site)
+      ? referenceWarning(
+          { use: value.name },
+          libraryResolves ? resolvablePresets(conditions, library) : conditions,
+          site,
+          fitting.some((entry) => entry.name === value.name)
+        )
       : undefined;
 
   const meta = Object.fromEntries(
@@ -102,11 +145,15 @@ export const ConditionSourceSelect: React.FC<ConditionSourceSelectProps> = ({
   if (fitting.length === 0) {
     options.push(
       noPresetsOption(
-        Object.keys(conditions ?? {}).length === 0
-          ? "This workflow has no condition presets"
-          : `No preset in this workflow can be used as ${USE_SITE_LABELS[site]}`
+        `No condition preset can be used as ${USE_SITE_LABELS[site]}`
       )
     );
+    if (onManagePresets) {
+      options.push({
+        value: MANAGE_PRESETS_VALUE,
+        label: MANAGE_PRESETS_LABEL,
+      });
+    }
   }
   if (allowCustom || value.kind === CONDITION_SOURCE_KINDS.CUSTOM) {
     options.push({
@@ -119,7 +166,7 @@ export const ConditionSourceSelect: React.FC<ConditionSourceSelectProps> = ({
   // Keep a dangling or non-fitting reference visible under its own name.
   if (
     value.kind === CONDITION_SOURCE_KINDS.PRESET &&
-    !fitting.some(([name]) => name === value.name)
+    !fitting.some((entry) => entry.name === value.name)
   ) {
     options.push({
       value: conditionSourceToValue(value),
@@ -135,7 +182,10 @@ export const ConditionSourceSelect: React.FC<ConditionSourceSelectProps> = ({
       schemaPath={schemaPath}
       triggerAriaLabel={triggerAriaLabel}
       value={conditionSourceToValue(value)}
-      onChange={(next) => onChange(conditionSourceFromValue(next))}
+      onChange={(next) => {
+        if (next === MANAGE_PRESETS_VALUE) onManagePresets?.();
+        else onChange(conditionSourceFromValue(next));
+      }}
       options={options}
       disabled={disabled}
       triggerTitle={triggerTitle}
@@ -147,17 +197,17 @@ export const ConditionSourceSelect: React.FC<ConditionSourceSelectProps> = ({
 
 function pushPresetOptions(
   options: SelectOption[],
-  fitting: Array<[string, ConditionPreset]>,
+  fitting: PresetPickerEntry<ConditionPreset>[],
   schemaPath: string
 ): void {
-  for (const [name, preset] of fitting) {
+  for (const { name, preset, source } of fitting) {
     options.push({
       value: conditionSourceToValue({
         kind: CONDITION_SOURCE_KINDS.PRESET,
         name,
       }),
       label: name,
-      description: preset.script,
+      description: presetPickerDescription(source, preset.script),
       schemaPath,
       pseudo: { writes: `${schemaPath}: { use: "${name}" }` },
     });

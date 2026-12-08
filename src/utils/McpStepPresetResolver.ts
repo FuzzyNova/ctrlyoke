@@ -1,18 +1,19 @@
 /**
  * Step presets as `append_step` and `workflow_status` expose them to an agent.
  *
- * Lookup is `StepPresetMaterializer`'s, restricted to what an agent may queue
- * (`forMcp`: no built-ins, nothing with `mcp: false`): the target workflow's
- * own `stepPresets`, then the workspace library (trusted workspaces only, which
- * `ConfigurationUtils.getStepPresetLibrary` enforces), then the user library.
- * The preset is copied into the queue as an ordinary step; an agent supplies
- * only its params, a display name and, for a prompt preset, a worktree preset.
+ * Lookup uses only the workflow's presets that are available to agents.
+ * The queued step stays linked to the preset (`STEP_PRESET_REFERENCES_PLAN.md`
+ * decision 13), so the author's later preset fixes reach it until it starts;
+ * an agent supplies only its params, a display name and, for a prompt preset,
+ * a worktree preset. A script preset whose params become literal env values
+ * is the one copy, because a reference cannot carry `mcpLiteralEnvKeys`.
  */
 import {
   getStepType,
   type ConditionPreset,
   type PromptStep,
   type StepPreset,
+  type SubWorkflowStep,
   type WorkflowStep,
   type WorkingFile,
 } from "../types/CtrlYokeTypes";
@@ -27,9 +28,12 @@ import {
   findStepPreset,
   listStepPresets,
   materializeStepPreset,
-  STEP_PRESET_SOURCES,
   type StepPresetCatalogs,
 } from "../types/StepPresetMaterializer";
+import {
+  expandStepPresetReferences,
+  isLinkedStep,
+} from "../types/StepPresetLinks";
 import { BUILT_IN_STEP_PRESETS } from "../types/BuiltInStepPresets";
 import { ConfigurationUtils } from "./ConfigurationUtils";
 import { getDeclaredPreset } from "./McpNamedPresets";
@@ -39,21 +43,8 @@ import {
   type McpStepPresetSummary,
 } from "./McpToolDefinitions";
 
-/** The library an agent's lookup reads, one map per scope. */
-export interface McpStepPresetLibrary {
-  user?: Readonly<Record<string, StepPreset>>;
-  workspace?: Readonly<Record<string, StepPreset>>;
-}
-
-function catalogsFor(
-  workingFile: WorkingFile,
-  library: McpStepPresetLibrary
-): StepPresetCatalogs {
-  return {
-    workflow: workingFile.stepPresets,
-    workspace: library.workspace,
-    user: library.user,
-  };
+function catalogsFor(workingFile: WorkingFile): StepPresetCatalogs {
+  return { workflow: workingFile.stepPresets };
 }
 
 function formatParams(preset: StepPreset): string {
@@ -80,19 +71,15 @@ function formatUsablePresets(catalogs: StepPresetCatalogs): string {
  * shadowed names omitted. An empty list tells the caller there are none.
  */
 export function summarizeMcpStepPresets(
-  workingFile: WorkingFile,
-  library: McpStepPresetLibrary = ConfigurationUtils.getStepPresetLibrary()
+  workingFile: WorkingFile
 ): McpStepPresetSummary[] {
-  return listStepPresets(catalogsFor(workingFile, library), {
+  return listStepPresets(catalogsFor(workingFile), {
     forMcp: true,
-  }).map(({ name, source, preset }) => ({
+  }).map(({ name, preset }) => ({
     name,
     type: getStepType(preset.step),
     ...(preset.description ? { description: preset.description } : {}),
-    source:
-      source === STEP_PRESET_SOURCES.WORKFLOW
-        ? STEP_PRESET_SOURCES.WORKFLOW
-        : "library",
+    source: "workflow",
     params: Object.entries(preset.params ?? {}).map(([paramName, meta]) => ({
       name: paramName,
       ...(meta.description ? { description: meta.description } : {}),
@@ -155,17 +142,16 @@ export function materializeMcpStepPreset(
   workingFile: WorkingFile,
   item: McpAppendPresetStepInput,
   wrapAsLane?: (step: PromptStep) => WorkflowStep,
-  library: McpStepPresetLibrary = ConfigurationUtils.getStepPresetLibrary(),
   defaultMaxRetries: number = ConfigurationUtils.getDefaultMaxRetries()
 ): McpMaterializedStepPreset {
-  const catalogs = catalogsFor(workingFile, library);
+  const catalogs = catalogsFor(workingFile);
   const usable = () =>
     `Available step presets: ${formatUsablePresets(catalogs)}. ${MCP_WORKFLOW_STATUS_TOOL_NAME} lists them under metadata.stepPresets.`;
   const entry = findStepPreset(item.preset, catalogs, { forMcp: true });
   if (!entry) {
     const builtIn = getDeclaredPreset(BUILT_IN_STEP_PRESETS, item.preset);
     throw new Error(
-      `preset: unknown step preset '${item.preset}'. ${usable()}${builtIn ? " Built-in presets are available to agents only once copied into the library or the workflow's stepPresets." : ""}`
+      `preset: unknown step preset '${item.preset}'. ${usable()}${builtIn ? " Built-in presets are available to agents only once copied into the workflow's stepPresets." : ""}`
     );
   }
   const preset = entry.preset;
@@ -206,4 +192,80 @@ export function materializeMcpStepPreset(
     defaultMaxRetries
   );
   return { step: wrapAsLane(promptStep), conditionsPatch: {} };
+}
+
+/**
+ * The linked step an `append_step` `{ preset }` item queues, in the form the
+ * read boundary gives it (expanded, carrying its `presetLink`), so the append
+ * path validates it like any step and the write boundary stores
+ * `{ preset, params, name? }`. With `worktree` it is a lane whose inline root
+ * is the reference plus the worktree preset's copy; the lane resolves against
+ * the parent's map (decision 2).
+ *
+ * `materialized` is the copy {@link materializeMcpStepPreset} built for the
+ * same item. Returns undefined when the step must stay a copy: a script
+ * preset whose params became literal env values.
+ *
+ * @throws Error when the expansion cannot resolve, which the copy's
+ *   materialization would already have reported.
+ */
+export function linkMcpPresetStep(
+  workingFile: WorkingFile,
+  item: McpAppendPresetStepInput,
+  materialized: WorkflowStep
+): WorkflowStep | undefined {
+  if (
+    !item.worktree &&
+    (materialized as { mcpLiteralEnvKeys?: string[] }).mcpLiteralEnvKeys?.length
+  ) {
+    return undefined;
+  }
+  const params =
+    item.params && Object.keys(item.params).length > 0
+      ? { params: { ...item.params } }
+      : {};
+  let reference: Record<string, unknown>;
+  if (item.worktree) {
+    const wrapper = materialized as SubWorkflowStep;
+    const root = wrapper.workflow as { worktree?: unknown };
+    reference = {
+      type: STEP_TYPES.WORKFLOW,
+      // Only the agent's own name goes on the wrapper: the preset's display
+      // fields stay with the linked root, so a later preset edit reaches them.
+      ...(item.name === undefined ? {} : { name: item.name }),
+      workflow: {
+        preset: item.preset,
+        ...params,
+        worktree: structuredClone(root.worktree),
+      },
+    };
+  } else {
+    reference = {
+      preset: item.preset,
+      ...params,
+      ...(item.name === undefined ? {} : { name: item.name }),
+    };
+  }
+  const expanded = expandStepPresetReferences({
+    steps: [reference],
+    ...(workingFile.stepPresets
+      ? { stepPresets: workingFile.stepPresets }
+      : {}),
+    ...(workingFile.conditions ? { conditions: workingFile.conditions } : {}),
+  }).steps[0] as unknown as WorkflowStep;
+  const link = isLinkedStep(expanded)
+    ? expanded.presetLink
+    : isLinkedStep((expanded as SubWorkflowStep).workflow)
+      ? (
+          (expanded as SubWorkflowStep).workflow as {
+            presetLink: { unresolved?: string };
+          }
+        ).presetLink
+      : undefined;
+  if (!link || link.unresolved !== undefined) {
+    throw new Error(
+      `preset: step preset '${item.preset}' could not be linked${link?.unresolved ? `: ${link.unresolved}` : "."}`
+    );
+  }
+  return expanded;
 }

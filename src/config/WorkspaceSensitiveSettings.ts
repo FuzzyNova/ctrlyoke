@@ -285,6 +285,11 @@ const SENSITIVE_WORKSPACE_SETTINGS: readonly SensitiveSettingDescriptor[] = [
     isSensitive: (value) => Array.isArray(value) && value.length > 0,
   },
   {
+    path: SETTING_PATHS.DEFAULTS_STEP_PRESETS,
+    shape: SENSITIVE_SETTING_SHAPES.VALUE,
+    isSensitive: (value) => Array.isArray(value) && value.length > 0,
+  },
+  {
     path: SETTING_PATHS.CONDITION_PRESETS,
     shape: SENSITIVE_SETTING_SHAPES.MAP,
     isSensitive: isPresent,

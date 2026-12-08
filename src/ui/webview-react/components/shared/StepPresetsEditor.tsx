@@ -12,6 +12,11 @@ import { Button } from "./Button";
 import { Icon } from "./Icon";
 import { LocalTextInput } from "./LocalInputs";
 import { PresetCatalogEditor } from "./PresetCatalogEditor";
+import {
+  HiddenFromAgentsChip,
+  PresetMcpCheckbox,
+  unusedHiddenPresetWarning,
+} from "./PresetMcpControls";
 
 type Params = NonNullable<StepPreset["params"]>;
 type Param = Params[string];
@@ -19,9 +24,13 @@ type Param = Params[string];
 export interface StepPresetsEditorProps {
   presets: Record<string, StepPreset>;
   onChange: (next: Record<string, StepPreset>) => void;
+  onRenamePreset?: (from: string, to: string, preset: StepPreset) => void;
+  references?: Readonly<Record<string, readonly string[]>>;
   readOnly?: boolean | readonly string[];
   /** Extra row content, such as the scope label of another scope's entry. */
   renderDetails?: (name: string, preset: StepPreset) => ReactNode;
+  /** Leading control of a row, such as the panel's include checkbox. */
+  renderLeading?: (name: string, preset: StepPreset) => ReactNode;
   /**
    * Opens a preset's step in the step editor. Rows offer an **Edit step**
    * button only when this is given and the row is editable.
@@ -33,6 +42,11 @@ export interface StepPresetsEditorProps {
   reservedNames?: readonly string[];
   /** Offer the "Add preset" form (default true). */
   canCreate?: boolean;
+  /**
+   * Warn on an editable row agents cannot use and nothing references.
+   */
+  warnUnusedHidden?: boolean;
+  useCounts?: Readonly<Record<string, number>>;
   idPrefix?: string;
   narrow?: boolean;
 }
@@ -338,12 +352,17 @@ const ParamsEditor: React.FC<{
 export const StepPresetsEditor: React.FC<StepPresetsEditorProps> = ({
   presets,
   onChange,
+  onRenamePreset,
+  references,
   readOnly,
   renderDetails,
+  renderLeading,
   onEditStep,
   deletableNames,
   reservedNames = getReservedStepPresetNames(),
   canCreate,
+  warnUnusedHidden,
+  useCounts,
   idPrefix = "step-presets",
   narrow = true,
 }) => {
@@ -351,15 +370,25 @@ export const StepPresetsEditor: React.FC<StepPresetsEditorProps> = ({
     readOnly === true ? Object.keys(presets) : readOnly || [];
   return (
     <PresetCatalogEditor<StepPreset>
+      useCounts={useCounts}
       value={presets}
       onChange={onChange}
+      onRenamePreset={onRenamePreset}
+      references={references}
       narrow={narrow}
       idPrefix={idPrefix}
       readOnly={readOnly}
       renderDetails={renderDetails}
+      renderLeading={renderLeading}
       reservedNames={reservedNames}
       deletableNames={deletableNames}
       canCreate={canCreate}
+      rowWarning={
+        warnUnusedHidden
+          ? (name, preset) =>
+              unusedHiddenPresetWarning(preset, useCounts?.[name] ?? 0)
+          : undefined
+      }
       createPreset={newPreset}
       renameLockedTitle={(uses) => `Used ${uses} times`}
       emptyText="No step presets yet. Add one here, or use Save as preset on a step."
@@ -367,9 +396,7 @@ export const StepPresetsEditor: React.FC<StepPresetsEditorProps> = ({
       renderSummary={(_name, preset) => (
         <>
           <span className={CHIP}>{getStepType(preset.step)}</span>
-          {preset.mcp === false && (
-            <span className={CHIP}>Hidden from agents</span>
-          )}
+          <HiddenFromAgentsChip preset={preset} />
           {preset.description && (
             <span className="text-xs text-description-fg">
               {preset.description}
@@ -404,25 +431,12 @@ export const StepPresetsEditor: React.FC<StepPresetsEditorProps> = ({
               }
             />
           </div>
-          <label className="flex items-center gap-2 text-xs">
-            <input
-              type="checkbox"
-              aria-label={`Available to agents (MCP) for ${name}`}
-              checked={preset.mcp !== false}
-              disabled={rowReadOnly}
-              onChange={(event) =>
-                update(
-                  withOptional(
-                    { ...preset },
-                    "mcp",
-                    event.target.checked ? undefined : false
-                  )
-                )
-              }
-              className="w-4 h-4 accent-focus-border"
-            />
-            Available to agents (MCP)
-          </label>
+          <PresetMcpCheckbox
+            name={name}
+            preset={preset}
+            readOnly={rowReadOnly}
+            onChange={update}
+          />
           <ParamsEditor
             id={rowId}
             preset={preset}
@@ -431,7 +445,11 @@ export const StepPresetsEditor: React.FC<StepPresetsEditorProps> = ({
           />
           {onEditStep && !rowReadOnly && !readOnlyNames.includes(name) && (
             <div>
-              <Button size="sm" onClick={() => onEditStep(name)}>
+              <Button
+                size="sm"
+                title="Opens the preset in the step editor. Saving it updates every linked step that has not started."
+                onClick={() => onEditStep(name)}
+              >
                 Edit step
               </Button>
             </div>

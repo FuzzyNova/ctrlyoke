@@ -1,4 +1,5 @@
 import {
+  PRIOR_CONTEXT_KEYWORDS,
   WORKTREE_KEEP_HELP_TEXT,
   WORKTREE_MODES,
 } from "@root/types/DashboardConstants";
@@ -16,6 +17,8 @@ import { toAgentSelectOption } from "../../shared/agentSelectOptions";
 import { toSkillSelectOption } from "../../shared/skillSelectOptions";
 import { MultiCheckboxDropdown } from "../../shared/MultiCheckboxDropdown";
 import { SettingInputRow } from "../../shared/SettingInputRow";
+import { SettingToggleRow } from "../../shared/SettingToggleRow";
+import { PriorContextSelect } from "../../shared/PriorContextSelect";
 import { SecretGrantsEditor } from "../../shared/SecretGrantsEditor";
 import {
   EXECUTION_MODE_OPTIONS_META,
@@ -25,7 +28,6 @@ import {
 import { HarnessesSection } from "../HarnessesSection";
 import { WorktreeConfigEditor } from "../../shared/WorktreeConfigEditor";
 import { settingsWorktreeLibrary } from "@root/types/SettingsDefaultWorktree";
-import { WorktreePresetsCard } from "./WorktreePresetsCard";
 import { SETTINGS_CATALOG } from "../settingsCatalog";
 
 interface Props {
@@ -83,6 +85,38 @@ export function DefaultsHarnessPage({
       </div>
       <div className="border-t border-panel-border pt-4 space-y-3">
         <h3 className="text-xs font-semibold uppercase text-description-fg tracking-wide">
+          Session Defaults
+        </h3>
+        <SettingToggleRow
+          settingKey="defaults.resumeSession"
+          checked={wf.resumeSession}
+          onChange={(v) => onUpdate("defaults.resumeSession", v)}
+          {...rowProps}
+        />
+        <SettingInputRow
+          settingKey="defaults.priorContext"
+          id="defaults-prior-context"
+          {...rowProps}
+        >
+          {/* The shared select, so Custom ranges and Previous N defaults
+              display and edit as themselves instead of reading as "None". */}
+          <PriorContextSelect
+            id="defaults-prior-context"
+            value={wf.priorContext}
+            // A default always has a value: clearing a custom range means none.
+            onChange={(v) =>
+              onUpdate(
+                "defaults.priorContext",
+                v ?? PRIOR_CONTEXT_KEYWORDS.NONE
+              )
+            }
+            schemaPath="defaults.priorContext"
+            allowRunAddress={false}
+          />
+        </SettingInputRow>
+      </div>
+      <div className="border-t border-panel-border pt-4 space-y-3">
+        <h3 className="text-xs font-semibold uppercase text-description-fg tracking-wide">
           Worktree Defaults
         </h3>
         <SettingInputRow
@@ -119,12 +153,6 @@ export function DefaultsHarnessPage({
             </>
           )}
         </SettingInputRow>
-        <WorktreePresetsCard
-          settings={settings}
-          activeScope={activeScope}
-          onUpdate={onUpdate}
-          onReset={onReset}
-        />
       </div>
       <div className="border-t border-panel-border pt-4 space-y-3">
         <h3 className="text-xs font-semibold uppercase text-description-fg tracking-wide">

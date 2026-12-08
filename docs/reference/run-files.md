@@ -559,6 +559,25 @@ Set when a failed step was rewound to pending, so its earlier history stays owne
 
 Whether a failed member remains terminal for its parallel group. False when a per-step continue policy resolved the failure.
 
+### `presetLink` {#step-runtime-presetlink}
+
+- **Type:** `{ preset, params? }`
+
+Set when a step that was linked to a step preset (written as `{ preset, params }`) started: the step is then stored in full, exactly as it ran, and this records the preset it came from for display. Later edits to the preset do not change it. Not substituted.
+
+### `presetLink.preset` {#step-runtime-presetlink-preset}
+
+- **Type:** `string`
+- **Required:** yes
+
+The step preset's name.
+
+### `presetLink.params` {#step-runtime-presetlink-params}
+
+- **Type:** map of `string`
+
+The param values the step was expanded with.
+
 ### `retryCount` {#step-runtime-retrycount}
 
 - **Type:** `number`

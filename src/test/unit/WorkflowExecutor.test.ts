@@ -6445,6 +6445,36 @@ suite("WorkflowExecutor finalStep phase 2", () => {
       );
     });
 
+    test("an unresolved step preset reference fails naming the preset, under its errorBehavior", async () => {
+      const queue = new PromptQueue();
+      const integration = new MockHarnessIntegration(undefined, false);
+      queue.loadPrompts({
+        steps: [
+          {
+            prompt: "",
+            errorBehavior: { onError: "continue" },
+            presetLink: {
+              preset: "deleted-mid-run",
+              fingerprint: "f",
+              unresolved:
+                "Step preset 'deleted-mid-run' is not defined in this workflow.",
+            },
+          },
+          { prompt: "after" },
+        ],
+      });
+
+      await makeExecutor(queue).execute(integration, makeContext(integration));
+
+      assert.deepStrictEqual(integration.sentPrompts, ["after"]);
+      const result = queue.getState().results[0];
+      assert.strictEqual(result.status, STEP_STATUS.FAILED);
+      assert.match(
+        result.error ?? "",
+        /Unresolved step preset: Step 1 can't run: Step preset 'deleted-mid-run' is not defined/
+      );
+    });
+
     test("errorBehavior continue fails the step and moves on", async () => {
       const queue = new PromptQueue();
       const integration = new MockHarnessIntegration(undefined, false);

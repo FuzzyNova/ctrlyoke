@@ -11,6 +11,8 @@ import {
   USER_FEEDBACK_SEVERITY,
   type StepPresetSaveTarget,
 } from "@root/types/DashboardConstants";
+import { settingsConditionLibrary } from "@root/types/SettingsDefaultConditions";
+import { resolvablePresets } from "@utils/presetPickerOptions";
 import { captureStepPreset } from "@root/types/StepPresetMaterializer";
 import { getDeclaredPreset } from "@root/utils/McpNamedPresets";
 import { useEditorStore, type PresetEditorTarget } from "@store/editorStore";
@@ -98,9 +100,16 @@ export function savePresetEditorEdit(): boolean {
     editor,
     editor.originalPreset.step as unknown as WebviewWorkflowStep
   );
-  const conditions = mergePresetEditorConditions(
-    useSettingsStore.getState().workflowProperties.conditions,
-    editor.originalPreset.conditions
+  // A library or built-in preset the step now refers to is copied into the
+  // preset's own `conditions`, never into the workflow; the workflow's and
+  // the preset's own definitions of a name win over the library's.
+  const settingsState = useSettingsStore.getState();
+  const conditions = resolvablePresets(
+    mergePresetEditorConditions(
+      settingsState.workflowProperties.conditions,
+      editor.originalPreset.conditions
+    ),
+    settingsConditionLibrary(settingsState.globalSettings.conditionPresets)
   );
   const preset = captureStepPreset(step, conditions, {
     description: current.description,

@@ -346,7 +346,7 @@ function inlineSubWorkflowProperties(kind: "promptStep" | "scriptStep") {
   const stepRef =
     kind === "promptStep"
       ? "#/$defs/authoredPromptStep"
-      : "#/$defs/authoredScriptStep";
+      : "#/$defs/scriptStep";
   const branch = branches.find((candidate) =>
     (candidate.allOf as SchemaObject[]).some(
       (member) => member.$ref === stepRef

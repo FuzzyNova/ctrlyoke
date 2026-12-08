@@ -17,11 +17,12 @@ import { useElementNarrow } from "@hooks/useElementNarrow";
 import { openPresetInEditor } from "@utils/presetEditor";
 import { applyPresetLibraryChanges } from "@utils/presetLibraryWrites";
 import {
-  SettingResetButton,
-  hasSettingSourceBadge,
-} from "../shared/SettingResetButton";
-import { SettingSourceBadge } from "../shared/SettingSourceBadge";
-import { scopedPresetLibraryAfterEdit } from "../shared/PresetDefaultCheckbox";
+  PresetDefaultCheckbox,
+  PRESET_DEFAULT_LABEL,
+  scopedPresetLibraryAfterEdit,
+} from "../shared/PresetDefaultCheckbox";
+import { Button } from "../shared/Button";
+import { ObjectSettingHeader } from "./defaults/ObjectSettingHeader";
 import { StepPresetsEditor } from "../shared/StepPresetsEditor";
 
 interface Props {
@@ -40,15 +41,23 @@ const withoutBuiltIns = (map: Record<string, StepPreset>) =>
   );
 
 /**
- * Settings → Step presets: the built-ins (read-only, duplicable), the active
- * scope's library (editable) and the other scope's entries (read-only,
- * labelled). Every change is written one library entry at a time
+ * Settings → Workflow → Definitions, Step presets card: the built-ins
+ * (read-only, duplicable), the active scope's library (editable) and the
+ * other scope's entries (read-only, labelled). Every change is written one library entry at a time
  * (`stepPresets.<name>`), never as the whole map. **Edit step** opens an
  * editable preset's step in the step editor, which saves it back.
  */
-export function StepPresetsSection({ settings, activeScope, onUpdate }: Props) {
+export function StepPresetsSection({
+  settings,
+  activeScope,
+  onUpdate,
+  onReset,
+}: Props) {
   const sources = settings.sources as Record<string, SettingSource>;
   const library = settings.stepPresetsByScope?.[activeScope] ?? {};
+  const checked = settings.defaultStepPresetsByScope?.[activeScope] ?? [];
+  const writeDefaults = (names: string[]) =>
+    onUpdate(SETTING_PATHS.DEFAULTS_STEP_PRESETS, names);
   const otherScope =
     activeScope === SETTING_SCOPES.USER
       ? SETTING_SCOPES.WORKSPACE
@@ -61,29 +70,43 @@ export function StepPresetsSection({ settings, activeScope, onUpdate }: Props) {
     ...withoutBuiltIns(library),
   };
   const path = SETTING_PATHS.STEP_PRESETS;
-  const source = sources[path];
-  const handleChange = (next: Record<string, StepPreset>) =>
-    applyPresetLibraryChanges(
-      onUpdate,
-      path,
+  const handleChange = (next: Record<string, StepPreset>) => {
+    const nextLibrary = scopedPresetLibraryAfterEdit(
+      next,
       library,
-      scopedPresetLibraryAfterEdit(next, library, otherLibrary, builtInNames)
+      otherLibrary,
+      builtInNames
     );
+    const removed = Object.keys(library).filter(
+      (name) => !hasOwn(nextLibrary, name)
+    );
+    const added = Object.keys(nextLibrary).filter(
+      (name) => !hasOwn(library, name)
+    );
+    applyPresetLibraryChanges(onUpdate, path, library, nextLibrary);
+    if (
+      removed.length === 1 &&
+      added.length === 1 &&
+      checked.includes(removed[0])
+    ) {
+      writeDefaults([
+        ...new Set(
+          checked.map((name) => (name === removed[0] ? added[0] : name))
+        ),
+      ]);
+    }
+  };
   return (
     <div
-      className="space-y-3"
-      data-settings-search-id="landmark:stepPresets.tab"
+      className="space-y-3 border border-panel-border rounded-sm p-3 group"
+      data-settings-search-id="landmark:definitions.stepPresets"
       data-testid="step-presets-section"
     >
       <div className="flex items-center gap-1.5 text-xs font-semibold uppercase text-description-fg">
-        <span>Step presets</span>
-        {hasSettingSourceBadge(source) && (
-          <SettingSourceBadge source={source} />
-        )}
-        <SettingResetButton
-          label="Step presets"
+        <ObjectSettingHeader
           path={path}
-          source={source}
+          label="Step presets"
+          sources={sources}
           activeScope={activeScope}
           onReset={() => applyPresetLibraryChanges(onUpdate, path, library, {})}
         />
@@ -94,6 +117,38 @@ export function StepPresetsSection({ settings, activeScope, onUpdate }: Props) {
         used. Built-in presets can be duplicated. Entries are saved to{" "}
         {SETTING_WRITE_SCOPE_LABELS[activeScope]} settings.
       </p>
+      <div
+        data-settings-search-id="landmark:definitions.defaultStepPresets"
+        className="text-xs text-description-fg"
+      >
+        <ObjectSettingHeader
+          path={SETTING_PATHS.DEFAULTS_STEP_PRESETS}
+          label={PRESET_DEFAULT_LABEL}
+          sources={sources}
+          activeScope={activeScope}
+          onReset={onReset}
+        />
+      </div>
+      {checked
+        .filter((name) => !hasOwn(combined, name))
+        .map((name) => (
+          <div
+            key={name}
+            className="flex items-center gap-2 text-xs text-warning-fg"
+          >
+            <span className="flex-1">Unknown preset '{name}' is ignored</span>
+            <Button
+              size="sm"
+              variant="secondary"
+              aria-label={`Remove unknown preset ${name}`}
+              onClick={() =>
+                writeDefaults(checked.filter((item) => item !== name))
+              }
+            >
+              Remove
+            </Button>
+          </div>
+        ))}
       <div ref={containerRef}>
         <StepPresetsEditor
           idPrefix="global-step-presets"
@@ -110,6 +165,13 @@ export function StepPresetsSection({ settings, activeScope, onUpdate }: Props) {
               (name) => !hasOwn(library, name)
             ),
           ]}
+          renderLeading={(name) => (
+            <PresetDefaultCheckbox
+              name={name}
+              checked={checked}
+              onChange={writeDefaults}
+            />
+          )}
           renderDetails={(name) =>
             hasOwn(otherLibrary, name) &&
             !hasOwn(library, name) &&

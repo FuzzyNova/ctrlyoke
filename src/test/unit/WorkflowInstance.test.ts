@@ -4,9 +4,10 @@ import { SubWorkflowControlRelay } from "../../core/orchestration/SubWorkflowCon
 import * as fs from "fs/promises";
 import * as os from "os";
 import * as path from "path";
-import { suite, test } from "mocha";
+import { setup, suite, teardown, test } from "mocha";
 import type { IEvent, IPty } from "node-pty";
 import { WorkflowInstance } from "../../core/WorkflowInstance";
+import { ConfigurationUtils } from "../../utils/ConfigurationUtils";
 import type { WorkflowExecutionContext } from "../../core/WorkflowExecutor";
 import { PromptFileResolver } from "../../core/PromptFileResolver";
 import { WorkingFileManager } from "../../core/WorkingFileManager";
@@ -2933,6 +2934,235 @@ suite("WorkflowInstance eager working file creation", () => {
     assert.strictEqual((updatedFinalStep as any).name, undefined);
   });
 
+  test("updateFinalStepInQueue writes a presets patch in the same save as the final step", async () => {
+    const platform = new MockPlatform();
+    const instance = new WorkflowInstance(
+      platform,
+      undefined,
+      new MockIntegrationFactory(platform),
+      () => new MockHarnessIntegration(undefined, false),
+      () => {},
+      () => {},
+      process.cwd()
+    );
+    const gate = { usedAs: "any", script: "npm test" } as any;
+    const memory: Record<string, unknown> = {};
+    let written: Record<string, unknown> | undefined;
+
+    (instance as any).ensureEphemeralWorkingFile = async () => {};
+    (instance.promptQueue as any).getWorkflowFile = () => ({
+      conditions: { tests: gate },
+    });
+    (instance.promptQueue as any).updateWorkflowProperty = (
+      property: string,
+      value: unknown
+    ) => {
+      memory[property] = value;
+    };
+    (instance.promptQueue as any).updateWorkingFileProperties = async (
+      properties: Record<string, unknown>
+    ) => {
+      written = properties;
+    };
+
+    await instance.updateFinalStepInQueue({ prompt: "wrap up" }, undefined, {
+      conditions: { tests: gate, lint: { usedAs: "any", script: "x" } as any },
+      worktreePresets: { isolated: { mode: "isolated" } as any },
+    });
+
+    assert.deepStrictEqual(Object.keys(written!), [
+      "finalStep",
+      "conditions",
+      "worktreePresets",
+    ]);
+    assert.deepStrictEqual(Object.keys(written!.conditions as object), [
+      "tests",
+      "lint",
+    ]);
+    assert.deepStrictEqual(memory.worktreePresets, written!.worktreePresets);
+  });
+
+  test("updateFinalStepInQueue refuses a conflicting presets patch before changing anything", async () => {
+    const platform = new MockPlatform();
+    const instance = new WorkflowInstance(
+      platform,
+      undefined,
+      new MockIntegrationFactory(platform),
+      () => new MockHarnessIntegration(undefined, false),
+      () => {},
+      () => {},
+      process.cwd()
+    );
+    let touched = false;
+
+    (instance as any).ensureEphemeralWorkingFile = async () => {};
+    (instance.promptQueue as any).getWorkflowFile = () => ({
+      worktreePresets: { isolated: { mode: "isolated" } },
+    });
+    (instance.promptQueue as any).updateWorkflowProperty = () => {
+      touched = true;
+    };
+    (instance.promptQueue as any).updateWorkingFileProperties = async () => {
+      touched = true;
+    };
+
+    await assert.rejects(
+      () =>
+        instance.updateFinalStepInQueue({ prompt: "wrap up" }, undefined, {
+          worktreePresets: { isolated: { mode: "merge-back" } as any },
+        }),
+      /different worktree preset named 'isolated'/
+    );
+    assert.strictEqual(touched, false);
+  });
+
+  test("a final step being removed ignores a presets patch", async () => {
+    const platform = new MockPlatform();
+    const instance = new WorkflowInstance(
+      platform,
+      undefined,
+      new MockIntegrationFactory(platform),
+      () => new MockHarnessIntegration(undefined, false),
+      () => {},
+      () => {},
+      process.cwd()
+    );
+    const writes: Record<string, unknown>[] = [];
+
+    (instance as any).ensureEphemeralWorkingFile = async () => {};
+    (instance.promptQueue as any).getWorkflowFile = () => ({});
+    (instance.promptQueue as any).updateWorkflowProperty = () => {};
+    (instance.promptQueue as any).setFinalStepRuntime = async () => {};
+    (instance.promptQueue as any).updateWorkingFileProperties = async (
+      properties: Record<string, unknown>
+    ) => {
+      writes.push(properties);
+    };
+
+    await instance.updateFinalStepInQueue(null, undefined, {
+      conditions: { tests: { usedAs: "any", script: "x" } as any },
+    });
+
+    assert.deepStrictEqual(writes, [{ finalStep: undefined }]);
+  });
+
+  test("Run in Parallel refuses a presets patch rather than dropping it", async () => {
+    const platform = new MockPlatform();
+    const instance = new WorkflowInstance(
+      platform,
+      undefined,
+      new MockIntegrationFactory(platform),
+      () => new MockHarnessIntegration(undefined, false),
+      () => {},
+      () => {},
+      process.cwd()
+    );
+
+    await assert.rejects(
+      () =>
+        instance.executeEphemeralPrompt(
+          "go",
+          {},
+          ACTION_TYPES.RUN_PARALLEL,
+          undefined,
+          { conditions: { tests: { usedAs: "any", script: "x" } as any } }
+        ),
+      /Run in Parallel cannot add presets/
+    );
+  });
+
+  suite("a new workflow's first step with a presets patch", () => {
+    const seeded = { usedAs: "any", script: "npm test" } as any;
+    let library: typeof ConfigurationUtils.getConditionPresets;
+    let defaults: typeof ConfigurationUtils.getDefaultConditions;
+    let workspace: string;
+
+    const newInstance = () => {
+      const platform = new MockPlatform();
+      return new WorkflowInstance(
+        platform,
+        undefined,
+        new MockIntegrationFactory(platform),
+        () => new MockHarnessIntegration(undefined, false),
+        () => {},
+        () => {},
+        workspace
+      );
+    };
+
+    setup(async () => {
+      workspace = await fs.mkdtemp(
+        path.join(os.tmpdir(), "cy-first-step-presets-")
+      );
+      library = ConfigurationUtils.getConditionPresets;
+      defaults = ConfigurationUtils.getDefaultConditions;
+      ConfigurationUtils.getConditionPresets = () => ({ tests: seeded });
+      ConfigurationUtils.getDefaultConditions = () => ["tests"];
+    });
+
+    teardown(async () => {
+      ConfigurationUtils.getConditionPresets = library;
+      ConfigurationUtils.getDefaultConditions = defaults;
+      await fs.rm(workspace, { recursive: true, force: true });
+    });
+
+    test("writes the patch with the seeded defaults in the one creation write", async () => {
+      const instance = newInstance();
+      const lint = { usedAs: "any", script: "npm run lint" } as any;
+
+      await instance.executeEphemeralPrompt(
+        "go",
+        {},
+        ACTION_TYPES.QUEUE,
+        undefined,
+        {
+          conditions: { lint, tests: seeded },
+          worktreePresets: { isolated: { mode: "managed" } as any },
+        }
+      );
+
+      const written = JSON.parse(
+        await fs.readFile(
+          instance.promptQueue.getState().workingFilePath!,
+          "utf8"
+        )
+      );
+      assert.deepStrictEqual(Object.keys(written.conditions).sort(), [
+        "lint",
+        "tests",
+      ]);
+      assert.deepStrictEqual(Object.keys(written.worktreePresets), [
+        "isolated",
+      ]);
+      assert.strictEqual(written.steps.length, 1);
+      assert.deepStrictEqual(
+        instance.promptQueue.getWorkflowFile().worktreePresets,
+        written.worktreePresets
+      );
+    });
+
+    test("a patch conflicting with a seeded preset refuses before anything is written", async () => {
+      const instance = newInstance();
+
+      await assert.rejects(
+        () =>
+          instance.executeEphemeralPrompt(
+            "go",
+            {},
+            ACTION_TYPES.QUEUE,
+            undefined,
+            { conditions: { tests: { usedAs: "any", script: "other" } as any } }
+          ),
+        /different condition preset named 'tests'/
+      );
+
+      const state = instance.promptQueue.getState();
+      assert.strictEqual(state.workingFilePath, undefined);
+      assert.strictEqual(state.steps.length, 0);
+      assert.deepStrictEqual(await fs.readdir(workspace), []);
+    });
+  });
+
   test("deduplicates concurrent ensureEphemeralWorkingFile calls", async () => {
     const platform = new MockPlatform();
 
@@ -3205,6 +3435,71 @@ suite("WorkflowInstance append-and-continue", () => {
       });
       assert.ok(appendedRuntime?.stepId);
       assert.deepStrictEqual(persistedAppendedStep, appendedStep);
+    } finally {
+      await fs.rm(tempWorkspace, { recursive: true, force: true });
+    }
+  });
+
+  test("appendFromFile onto a zero-step draft adopts linked steps against the draft's own presets", async () => {
+    const tempWorkspace = await fs.mkdtemp(
+      path.join(os.tmpdir(), "cy-append-zero-step-draft-")
+    );
+
+    try {
+      const platform = new MockPlatform();
+      platform.getWorkspaceRoot = () => tempWorkspace;
+      const instance = new WorkflowInstance(
+        platform,
+        undefined,
+        new MockIntegrationFactory(platform),
+        () => new MockHarnessIntegration(undefined, false),
+        () => {},
+        () => {},
+        tempWorkspace
+      );
+
+      // Zero-step draft that already defines `fix`, not present in settings defaults.
+      const workingFilePath = await instance.promptQueue.createWorkingFile(
+        "empty-draft",
+        [],
+        tempWorkspace
+      );
+      await instance.promptQueue.updateWorkingFileProperties({
+        stepPresets: {
+          fix: { step: { prompt: "Fix tests." } },
+        },
+      });
+      const draftWorkingFile =
+        await instance.promptQueue.readWorkingFile(workingFilePath);
+      instance.promptQueue.loadPrompts(draftWorkingFile, workingFilePath);
+      (instance as any).setupPromptFileWatcher = () => {};
+
+      const appendPath = path.join(tempWorkspace, "linked-steps.ctrlyoke.yaml");
+      await fs.writeFile(
+        appendPath,
+        [
+          "stepPresets:",
+          "  fix:",
+          "    step:",
+          '      prompt: "Fix tests."',
+          "  other:",
+          "    step:",
+          '      prompt: "Run lint."',
+          "steps:",
+          "  - preset: fix",
+          "  - preset: other",
+        ].join("\n"),
+        "utf8"
+      );
+
+      await instance.appendFromFile(appendPath);
+
+      const loaded = instance.promptQueue.getState().steps;
+      assert.strictEqual(loaded.length, 2);
+      assert.strictEqual((loaded[0] as any).presetLink?.preset, "fix");
+      assert.strictEqual((loaded[0] as PromptStep).prompt, "Fix tests.");
+      assert.strictEqual((loaded[1] as any).presetLink, undefined);
+      assert.strictEqual((loaded[1] as PromptStep).prompt, "Run lint.");
     } finally {
       await fs.rm(tempWorkspace, { recursive: true, force: true });
     }

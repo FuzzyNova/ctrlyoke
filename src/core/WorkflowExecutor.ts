@@ -36,6 +36,7 @@ import {
   describeEmptyStep,
   emptyStepLabel,
   isUnfinishedStep,
+  unresolvedPresetReason,
   type ScriptProperties,
   type StepExecutionOutcome,
   type WorkflowAttemptTarget,
@@ -640,6 +641,9 @@ function getErrorBehaviorDecision(
 const VAR_SUBSTITUTION_PHASE_LABEL = "Variable substitution";
 const SCRIPT_STEP_PRESET_PHASE_LABEL = "Script step preset";
 const EMPTY_STEP_PHASE_LABEL = "Empty step";
+const UNRESOLVED_STEP_PRESET_PHASE_LABEL = "Unresolved step preset";
+
+class UnresolvedStepPresetError extends EmptyStepError {}
 
 /**
  * A dispatch substitution failure as an errored evaluation, so it takes the
@@ -5334,12 +5338,18 @@ export class WorkflowExecutor {
    */
   private assertStepHasText(step: WorkflowStep, viewIndex: number): void {
     if (!isUnfinishedStep(step)) return;
-    throw new EmptyStepError(describeEmptyStep(emptyStepLabel(viewIndex)));
+    const ErrorType =
+      unresolvedPresetReason(step) === undefined
+        ? EmptyStepError
+        : UnresolvedStepPresetError;
+    throw new ErrorType(describeEmptyStep(emptyStepLabel(viewIndex), step));
   }
 
   private substitutionFailurePhaseLabel(
     error: VarSubstitutionValidationError
   ): string {
+    if (error instanceof UnresolvedStepPresetError)
+      return UNRESOLVED_STEP_PRESET_PHASE_LABEL;
     if (error instanceof EmptyStepError) return EMPTY_STEP_PHASE_LABEL;
     return error instanceof ScriptStepReferenceError
       ? SCRIPT_STEP_PRESET_PHASE_LABEL

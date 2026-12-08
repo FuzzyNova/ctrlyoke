@@ -294,6 +294,33 @@ suite("CliJsonResultBuilder", () => {
     );
   });
 
+  test("lists the step preset a linked or started-linked step came from", () => {
+    const linked = {
+      prompt: "pending",
+      presetLink: { preset: "changelog-commit", fingerprint: "f" },
+    } as WorkflowStep;
+    const started = {
+      prompt: "ran",
+      _runtime: { presetLink: { preset: "fix" } },
+    } as unknown as WorkflowStep;
+    const plain: WorkflowStep = { prompt: "plain" };
+    const output = build({
+      steps: [linked, started, plain],
+      results: [
+        promptResult(linked, STEP_STATUS.PENDING),
+        promptResult(started, STEP_STATUS.PENDING),
+        promptResult(plain, STEP_STATUS.PENDING),
+      ],
+      promptFile: { steps: [linked, started, plain] },
+    });
+
+    assert.deepStrictEqual(
+      output.steps.map((step) => step.preset),
+      ["changelog-commit", "fix", undefined]
+    );
+    assert.ok(!("preset" in output.steps[2]));
+  });
+
   test("keeps skipped, pending, and disabled steps in queue order", () => {
     const skipped: WorkflowStep = { prompt: "skipped" };
     const pending: WorkflowStep = { prompt: "pending" };

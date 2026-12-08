@@ -1,4 +1,5 @@
 import * as path from "path";
+import { linkedPresetName } from "../types/StepPresetLinks";
 import {
   getExecutionRuntime,
   getScriptStepDisplayText,
@@ -107,7 +108,7 @@ export interface CliValidationJsonResult {
    * are per-harness compatibility results, while these hold for the workflow
    * whatever it runs on — and because `--strict` is defined over compatibility
    * codes only, these do not affect `success`, except the unfinished-step
-   * findings (`EMPTY_STEP`, `EMPTY_INLINE_WORKFLOW`): those also fail the
+   * findings (`EMPTY_STEP`, `UNRESOLVED_STEP_PRESET`, `EMPTY_INLINE_WORKFLOW`): those also fail the
    * result, with `errorCode: "unfinished-steps"`, because the workflow cannot run.
    */
   warnings: WorkflowValidationWarning[];
@@ -186,6 +187,8 @@ export interface CliJsonScriptOutput {
 export interface CliJsonStepResult {
   index: number;
   name: string | null;
+  /** The step preset the step is, or was, linked to. Absent for other steps. */
+  preset?: string;
   parallelGroupId: string | null;
   type: StepType;
   enabled: boolean;
@@ -637,6 +640,7 @@ function buildStepResult(
   return {
     index,
     name: step.name ?? null,
+    ...(linkedPresetName(step) ? { preset: linkedPresetName(step) } : {}),
     parallelGroupId:
       input.promptFile?.parallelGroups?.find(
         (group) => index >= group.startIndex && index <= group.endIndex

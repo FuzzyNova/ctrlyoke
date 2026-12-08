@@ -1,3 +1,4 @@
+import { expandStepPresetReferences } from "../../types/StepPresetLinks";
 import * as fs from "fs";
 import * as path from "path";
 import { getExecutionRuntime } from "../../types/CtrlYokeTypes";
@@ -849,11 +850,13 @@ export class ExternalRunWatchCoordinator implements RunViewPublisherExternalRunW
           fs.promises
             .readFile(workingFilePath, "utf8")
             .then((content) => {
-              const wf = JSON.parse(content) as {
-                steps?: unknown[];
-                definitionRevision?: number;
-                parallelGroups?: import("../../types/CtrlYokeTypes").ParallelGroupDefinition[];
-              };
+              const wf = expandStepPresetReferences(
+                JSON.parse(content) as {
+                  steps?: unknown[];
+                  definitionRevision?: number;
+                  parallelGroups?: import("../../types/CtrlYokeTypes").ParallelGroupDefinition[];
+                }
+              );
               if (wf.steps) {
                 Log.info(
                   `[WorkflowOrchestrator] CLI extended queue for "${workflowId}": ${prevTotalSteps} ${updatedSummary.totalSteps} steps`
@@ -961,8 +964,10 @@ export class ExternalRunWatchCoordinator implements RunViewPublisherExternalRunW
       | undefined;
     try {
       const content = await fs.promises.readFile(workingFilePath, "utf8");
-      const workingFile = stripLegacyWorkingFileLineageMetadata(
-        JSON.parse(content) as WorkingFile
+      const workingFile = expandStepPresetReferences(
+        stripLegacyWorkingFileLineageMetadata(
+          JSON.parse(content) as WorkingFile
+        )
       );
       steps = ((workingFile.steps as WorkflowStep[]) ?? []).map((p) => ({
         ...p,

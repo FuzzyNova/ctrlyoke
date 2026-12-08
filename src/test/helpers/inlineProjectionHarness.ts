@@ -205,6 +205,7 @@ export async function bindDraftInstance(
     "replaceStepByKey",
     "insertWorkflowStepAfterIndex",
     "updateFinalStepInQueue",
+    "updateWorkingFileProperties",
   ] as const) {
     instance[method] = (...args: unknown[]) =>
       (WorkflowInstance.prototype[method] as (...a: unknown[]) => unknown).call(

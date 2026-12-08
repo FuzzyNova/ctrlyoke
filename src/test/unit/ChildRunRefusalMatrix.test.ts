@@ -272,6 +272,31 @@ suite("joined inline child: allowed and refused actions", () => {
       });
     }
 
+    test("persists a preset-only addition to a joined child", async () => {
+      const { address, revision, runPath } = await joinedChild();
+      const result = await ChildDefinitionTransaction.mutate(
+        root,
+        address,
+        await revision(),
+        (joined) => ({
+          workingFile: {
+            ...joined,
+            conditions: { gate: { usedAs: "any", script: "true" } },
+          },
+          result: 0,
+        }),
+        { action: RUN_CONTINUATION_ACTIONS.APPEND }
+      );
+      assert.strictEqual(result.changed, true);
+      const parent = await readWorkingFile(runPath);
+      const child = projectInlineDefinition(
+        wrapperBodyOf(parent.steps![0])!.body
+      );
+      assert.deepStrictEqual(child.conditions, {
+        gate: { usedAs: "any", script: "true" },
+      });
+    });
+
     test("several changed settings are all named, sorted", async () => {
       const { address, revision } = await joinedChild();
       await assert.rejects(
@@ -331,6 +356,40 @@ suite("joined inline child: allowed and refused actions", () => {
       assert.deepStrictEqual(
         changedRootKeys(before, { ...before, harness: undefined, model: "m" }),
         ["harness", "model"]
+      );
+    });
+
+    test("changedRootKeys lets a preset catalog gain entries and refuses a changed or removed one", () => {
+      const gate = { usedAs: "any", script: "npm test" } as any;
+      const before: WorkingFile = {
+        startedAt: 1,
+        definitionRevision: 1,
+        steps: [{ prompt: "a" }],
+        conditions: { tests: gate },
+      };
+      assert.deepStrictEqual(
+        changedRootKeys(before, {
+          ...before,
+          conditions: { tests: gate, lint: gate },
+          worktreePresets: { isolated: { mode: "managed" } },
+          stepPresets: { fix: { step: { prompt: "fix" } } },
+        }),
+        []
+      );
+      assert.deepStrictEqual(
+        changedRootKeys(before, {
+          ...before,
+          conditions: { tests: { ...gate, script: "other" } },
+        }),
+        ["conditions"]
+      );
+      assert.deepStrictEqual(
+        changedRootKeys(before, { ...before, conditions: {} }),
+        ["conditions"]
+      );
+      assert.deepStrictEqual(
+        changedRootKeys(before, { ...before, conditions: undefined }),
+        ["conditions"]
       );
     });
   });

@@ -569,7 +569,7 @@ suite("Settings schema -> Global Settings dashboard control parity", () => {
         "components",
         "settings",
         "defaults",
-        "DefaultsContextPage.tsx"
+        "DefaultsHarnessPage.tsx"
       ),
       "utf8"
     ).replace(/\s+/g, " ");

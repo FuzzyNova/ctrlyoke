@@ -62,14 +62,6 @@ const STATIC_SETTINGS_CATALOG = {
       "Browse and install workflow templates shared by other ctrlyoke users.",
     keywords: ["community", "discover", "install", "share", "gallery"],
   },
-  "landmark:stepPresets.tab": {
-    id: "landmark:stepPresets.tab",
-    tab: GLOBAL_SETTINGS_TABS.STEP_PRESETS,
-    label: "Step presets",
-    description:
-      "Saved steps you can add from the Add step menu or that agents can queue by name.",
-    keywords: ["step", "preset", "library", "add step", "agent", "mcp"],
-  },
   "general.defaultTemplate": {
     id: "general.defaultTemplate",
     path: "general.defaultTemplate",
@@ -904,6 +896,23 @@ const STATIC_SETTINGS_CATALOG = {
     description:
       "Where steps run by default. Interactive spawns a live terminal you can steer; headless runs in the background. Workflows and steps can override this. Pre/end-condition scripts always run headless.",
   },
+  "defaults.resumeSession": {
+    id: "defaults.resumeSession",
+    path: "defaults.resumeSession",
+    tab: GLOBAL_SETTINGS_TABS.WORKFLOW,
+    page: "harness",
+    label: "Resume existing session",
+    description:
+      "Each step continues the previous step's conversation on the same harness. Turn off to start every step in a new session.",
+  },
+  "defaults.priorContext": {
+    id: "defaults.priorContext",
+    path: "defaults.priorContext",
+    tab: GLOBAL_SETTINGS_TABS.WORKFLOW,
+    page: "harness",
+    label: "Prior Context",
+    description: "How to handle prior context between prompts.",
+  },
   "defaults.worktree": {
     id: "defaults.worktree",
     path: "defaults.worktree",
@@ -992,23 +1001,6 @@ const STATIC_SETTINGS_CATALOG = {
     description:
       "Secret environment-variable names granted to new workflows by default.",
   },
-  "defaults.resumeSession": {
-    id: "defaults.resumeSession",
-    path: "defaults.resumeSession",
-    tab: GLOBAL_SETTINGS_TABS.WORKFLOW,
-    page: "context",
-    label: "Resume existing session",
-    description:
-      "Each step continues the previous step's conversation on the same harness. Turn off to start every step in a new session.",
-  },
-  "defaults.priorContext": {
-    id: "defaults.priorContext",
-    path: "defaults.priorContext",
-    tab: GLOBAL_SETTINGS_TABS.WORKFLOW,
-    page: "context",
-    label: "Prior Context",
-    description: "How to handle prior context between prompts.",
-  },
   "defaults.mcpServers": {
     id: "defaults.mcpServers",
     path: "defaults.mcpServers",
@@ -1061,34 +1053,50 @@ const STATIC_SETTINGS_CATALOG = {
     page: "permissions",
     label: "Headless approval timeout (seconds)",
   },
-  "landmark:harness.worktreePresets": {
-    id: "landmark:harness.worktreePresets",
+  "landmark:definitions.worktreePresets": {
+    id: "landmark:definitions.worktreePresets",
     tab: GLOBAL_SETTINGS_TABS.WORKFLOW,
-    page: "harness",
+    page: "definitions",
     label: "Worktree presets",
     description: SCHEMA_DESCRIPTIONS["settings:worktreePresets"],
     keywords: ["worktree", "preset", "library"],
   },
-  "landmark:harness.defaultWorktreePresets": {
-    id: "landmark:harness.defaultWorktreePresets",
+  "landmark:definitions.defaultWorktreePresets": {
+    id: "landmark:definitions.defaultWorktreePresets",
     tab: GLOBAL_SETTINGS_TABS.WORKFLOW,
-    page: "harness",
+    page: "definitions",
     label: "Default worktree presets",
     keywords: ["worktree", "preset", "default"],
   },
-  "landmark:validation.conditionPresets": {
-    id: "landmark:validation.conditionPresets",
+  "landmark:definitions.defaultStepPresets": {
+    id: "landmark:definitions.defaultStepPresets",
     tab: GLOBAL_SETTINGS_TABS.WORKFLOW,
-    page: "validation",
+    page: "definitions",
+    label: "Add step presets to new workflows",
+    keywords: ["step", "preset", "default"],
+  },
+  "landmark:definitions.stepPresets": {
+    id: "landmark:definitions.stepPresets",
+    tab: GLOBAL_SETTINGS_TABS.WORKFLOW,
+    page: "definitions",
+    label: "Step presets",
+    description:
+      "Saved steps you can add from the Add step menu or that agents can queue by name.",
+    keywords: ["step", "preset", "library", "add step", "agent", "mcp"],
+  },
+  "landmark:definitions.conditionPresets": {
+    id: "landmark:definitions.conditionPresets",
+    tab: GLOBAL_SETTINGS_TABS.WORKFLOW,
+    page: "definitions",
     label: "Condition presets",
     description:
       "Named gates a workflow can attach to its steps. Built-in presets can't be edited; duplicate one to change it.",
     keywords: ["condition", "preset", "gate", "end condition", "pre-condition"],
   },
-  "landmark:validation.defaultConditionPresets": {
-    id: "landmark:validation.defaultConditionPresets",
+  "landmark:definitions.defaultConditionPresets": {
+    id: "landmark:definitions.defaultConditionPresets",
     tab: GLOBAL_SETTINGS_TABS.WORKFLOW,
-    page: "validation",
+    page: "definitions",
     label: "Default condition presets",
     description:
       "Presets copied into every new workflow. Existing workflows are not changed.",
@@ -1309,6 +1317,8 @@ const workflowHarnessOrder = [
     `ui.harnessColors.byHarness.${harnessId}`,
   ]),
   "defaults.executionMode",
+  "defaults.resumeSession",
+  "defaults.priorContext",
   "defaults.worktree",
   "defaults.worktree.directory",
   "defaults.worktree.branch",

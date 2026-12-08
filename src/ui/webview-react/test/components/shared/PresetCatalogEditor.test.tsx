@@ -31,7 +31,12 @@ it("edits a generic catalog and protects used and read-only rows", () => {
   });
   fireEvent.click(screen.getByRole("button", { name: "used preset" }));
   expect(screen.getByLabelText("Name")).toHaveProperty("readOnly", true);
-  fireEvent.click(screen.getByRole("button", { name: "Delete preset used" }));
+  const deleteUsed = screen.getByRole("button", { name: "Delete preset used" });
+  expect(deleteUsed).toHaveAttribute(
+    "title",
+    "Delete preset (1 use will show a warning)"
+  );
+  fireEvent.click(deleteUsed);
   expect(onChange).toHaveBeenLastCalledWith({ locked: { number: 2 } });
   fireEvent.click(
     screen.getByRole("button", { name: "Duplicate preset locked" })
@@ -67,4 +72,67 @@ it("offers Duplicate beside Delete on an editable row", () => {
     mine: { number: 1 },
     mineCopy: { number: 1 },
   });
+});
+
+it("confirms referenced renames and deletes with step names", () => {
+  const onChange = vi.fn();
+  const onRenamePreset = vi.fn();
+  render(
+    <PresetCatalogEditor
+      value={{ mine: { number: 1 } }}
+      onChange={onChange}
+      onRenamePreset={onRenamePreset}
+      references={{ mine: ["Review", "Ship"] }}
+      useCounts={{ mine: 2 }}
+      createPreset={() => ({ number: 0 })}
+      renameLockedTitle={(uses) => `${uses} references`}
+      idPrefix="generic"
+      emptyText="Empty"
+      emptyEditorText="Select a preset"
+      renderEditor={(_name, preset) => <span>{preset.number}</span>}
+    />
+  );
+  fireEvent.click(screen.getByRole("button", { name: "mine preset" }));
+  const name = screen.getByLabelText("Name");
+  fireEvent.change(name, { target: { value: "renamed" } });
+  fireEvent.blur(name);
+  expect(
+    screen.getByText(/Linked steps using 'mine': Review, Ship/)
+  ).toBeTruthy();
+  expect(onRenamePreset).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+  expect(onRenamePreset).toHaveBeenCalledWith("mine", "renamed", { number: 1 });
+  const deleteMine = screen.getByRole("button", { name: "Delete preset mine" });
+  expect(deleteMine).toHaveAttribute(
+    "title",
+    "Delete preset (detaches 2 linked steps)"
+  );
+  fireEvent.click(deleteMine);
+  expect(
+    screen.getByText(
+      /Linked steps using 'mine': Review, Ship\. Deleting it detaches those steps and keeps them as full steps\./
+    )
+  ).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+  expect(onChange).toHaveBeenCalledWith({});
+});
+
+it("uses singular detach wording in the Delete button title for one linked step", () => {
+  render(
+    <PresetCatalogEditor
+      value={{ solo: { number: 1 } }}
+      onChange={vi.fn()}
+      references={{ solo: ["Step 1"] }}
+      useCounts={{ solo: 1 }}
+      createPreset={() => ({ number: 0 })}
+      renameLockedTitle={(uses) => `${uses} references`}
+      idPrefix="generic"
+      emptyText="Empty"
+      emptyEditorText="Select a preset"
+      renderEditor={(_name, preset) => <span>{preset.number}</span>}
+    />
+  );
+  expect(
+    screen.getByRole("button", { name: "Delete preset solo" })
+  ).toHaveAttribute("title", "Delete preset (detaches 1 linked step)");
 });

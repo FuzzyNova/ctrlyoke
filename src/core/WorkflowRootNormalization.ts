@@ -16,7 +16,9 @@ import {
   type PromptFile,
   type PromptStep,
   type AuthoredScriptStep,
+  type PresetLink,
   type StepDisplayProperties,
+  type StepPresetLinkProperty,
   type SubWorkflowStep,
   type WorkflowStep,
 } from "../types/CtrlYokeTypes";
@@ -56,6 +58,19 @@ export function copyStepDisplayProperties(
   if (source.color !== undefined) step.color = source.color as string;
 }
 
+/**
+ * Keep the marker of a step expanded from a step preset reference: the write
+ * boundary needs it to write the step back as the reference.
+ */
+export function copyPresetLink(
+  source: Record<string, unknown>,
+  step: StepPresetLinkProperty
+): void {
+  if (source.presetLink !== undefined) {
+    step.presetLink = source.presetLink as PresetLink;
+  }
+}
+
 /** Copy every schema-backed execution property while preserving null values. */
 export function copyExecutionProperties(
   source: Record<string, unknown>,
@@ -85,6 +100,7 @@ export function buildScriptStepFromSource(
       Object.assign(step, { [field]: source[field] });
     }
   }
+  copyPresetLink(source, step);
   return step;
 }
 
@@ -100,6 +116,7 @@ export function buildPromptStepFromSource(
   if (source.type !== undefined) promptStep.type = source.type;
   copyStepDisplayProperties(source, promptStep);
   copyExecutionProperties(source, promptStep);
+  copyPresetLink(source, promptStep);
   return promptStep;
 }
 
@@ -126,6 +143,7 @@ export function buildSubWorkflowStepFromSource(
   if (source._runtime !== undefined) {
     step._runtime = source._runtime as SubWorkflowStep["_runtime"];
   }
+  copyPresetLink(source, step);
   return step;
 }
 

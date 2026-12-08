@@ -115,7 +115,7 @@ describe("ConditionSourceSelect", () => {
     } satisfies ConditionSource);
   });
 
-  it("lists a disabled No presets entry when the workflow has none", () => {
+  it("lists a disabled No presets entry when no preset exists", () => {
     renderSelect({ conditions: {} });
     expect(screen.queryByText("No presets")).toBeNull();
     open();
@@ -127,20 +127,127 @@ describe("ConditionSourceSelect", () => {
     ]);
     const row = optionRows()[2]!;
     expect(row.querySelector("button")).toBeDisabled();
-    expect(row).toHaveTextContent("This workflow has no condition presets");
+    expect(row).toHaveTextContent(
+      "No condition preset can be used as an end condition"
+    );
   });
 
-  it("names the field when presets exist but none fit", () => {
+  it("names the field when no preset fits", () => {
     renderSelect({
       conditions: { committed: conditions.committed! },
       site: CONDITION_USE_SITES.PRE_CONDITION,
     });
     open();
     expect(
-      screen.getByText(
-        "No preset in this workflow can be used as a pre-condition"
-      )
+      screen.getByText("No condition preset can be used as a pre-condition")
     ).toBeInTheDocument();
+  });
+
+  describe("library presets", () => {
+    const library: Record<string, ConditionPreset> = {
+      committed: conditions.committed!,
+      fromLib: {
+        usedAs: CONDITION_PRESET_USED_AS.END_CONDITION,
+        script: "npm test",
+      },
+      libPre: {
+        usedAs: CONDITION_PRESET_USED_AS.PRE_CONDITION,
+        script: "true",
+      },
+    };
+
+    it("lists the workflow's presets, then library and built-in ones with their source", () => {
+      renderSelect({ library });
+      open();
+      const rows = optionRows();
+      const labels = optionLabels();
+      const committed = labels.findIndex((l) => l.startsWith("committed"));
+      const lib = labels.findIndex((l) => l.startsWith("fromLib"));
+      expect(committed).toBeGreaterThan(-1);
+      expect(lib).toBeGreaterThan(committed);
+      expect(labels.some((l) => l.startsWith("libPre"))).toBe(false);
+      // The workflow's own `committed` shadows the library's.
+      expect(labels.filter((l) => l.startsWith("committed"))).toHaveLength(1);
+      expect(rows[committed]).not.toHaveTextContent("From your library");
+      expect(rows[lib]).toHaveTextContent("From your library · npm test");
+    });
+
+    it("reports a library preset as a preset source", () => {
+      const { onChange } = renderSelect({ library });
+      open();
+      fireEvent.click(
+        optionRows()
+          .find(
+            (row) =>
+              row.getAttribute(LISTBOX_OPTION_VALUE_ATTRIBUTE) ===
+              "preset:fromLib"
+          )!
+          .querySelector("button")!
+      );
+      expect(onChange).toHaveBeenCalledWith({
+        kind: CONDITION_SOURCE_KINDS.PRESET,
+        name: "fromLib",
+      } satisfies ConditionSource);
+    });
+
+    it("labels a built-in preset as built-in", () => {
+      renderSelect({
+        conditions: {},
+        library: { committed: conditions.committed! },
+      });
+      open();
+      const row = optionRows().find(
+        (r) =>
+          r.getAttribute(LISTBOX_OPTION_VALUE_ATTRIBUTE) === "preset:committed"
+      )!;
+      expect(row).toHaveTextContent("Built-in");
+    });
+
+    it("selects a picked library preset without a duplicate or a crash", () => {
+      renderSelect({
+        conditions: {},
+        library,
+        value: { kind: CONDITION_SOURCE_KINDS.PRESET, name: "fromLib" },
+      });
+      // Not defined in the workflow yet: the shared warning, until it is copied.
+      expect(
+        screen.getByText(
+          "Preset 'fromLib' isn't defined in this workflow. Choose it again to copy it back in"
+        )
+      ).toBeInTheDocument();
+      open();
+      expect(
+        optionLabels().filter((l) => l.startsWith("fromLib"))
+      ).toHaveLength(1);
+    });
+  });
+
+  describe("Manage presets…", () => {
+    it("is offered, and acts without changing the source, while no preset fits", () => {
+      const onManagePresets = vi.fn();
+      const { onChange } = renderSelect({
+        conditions: {},
+        site: CONDITION_USE_SITES.PRE_CONDITION,
+        onManagePresets,
+      });
+      open();
+      const row = optionRows().find(
+        (r) => r.querySelector(".truncate")?.textContent === "Manage presets…"
+      )!;
+      fireEvent.click(row.querySelector("button")!);
+      expect(onManagePresets).toHaveBeenCalledTimes(1);
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it("is absent when a preset fits or no action is given", () => {
+      renderSelect({ onManagePresets: vi.fn() });
+      open();
+      expect(optionLabels()).not.toContain("Manage presets…");
+      cleanup();
+      renderSelect({ conditions: {} });
+      open();
+      expect(optionLabels()).not.toContain("Manage presets…");
+    });
   });
 
   it("shows a missing preset under its own name with the shared warning", () => {
