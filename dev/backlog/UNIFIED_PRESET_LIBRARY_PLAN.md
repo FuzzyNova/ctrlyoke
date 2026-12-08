@@ -623,38 +623,72 @@ orchestrated workflow: this plan, `PROPERTIES_PAGES_REDESIGN_PLAN.md` and
     Filed `dev/bugs/backlog/lane-step-runtime-schema-warnings-in-workflow-status.md`
     (unrelated to this plan, seen in this run's `workflow_status`).
 
+- **Round 8 (reviewed 2026-12-07):** four lanes; the panel lane
+  fast-forwarded, the other three merged (b33520422, 342e9a776, 7566fcb51).
+  The merge left a duplicate import in `WorkingFileManager.test.ts` that
+  failed compile; fixed in the review. `npm test` green on the combined
+  result.
+  - Panel confirms and rename (051e716f8): the panel's rename sends the
+    single-entry `renameFrom` write, so linked steps are retargeted on every
+    path; rename, delete and uncheck ask first and name the linked steps
+    (`stepPresetReferenceNames`). References stage 2 item 3 is done. Not
+    done, for the third round: the inline projection root `worktree`
+    copy-in (see Next).
+  - Boundary and preset-edit leftovers (e98f63b32): the read-boundary guard
+    catches more raw readers (by path, variable name, `as PromptFile`) and
+    three readers were routed; the persisted-write marker drop and
+    pending-rewind `presetLink` are tested; joined children didn't freeze
+    linked steps (the definition is rebuilt from the wrapper), fixed with
+    `run.json` `frozenSteps` (optional, additive); the round 7 test gaps.
+    References stages 1 and 2 are done.
+  - Insert and paste keep links (b98935ce1): clipboard copy writes the
+    reference with its content; paste, insert, append and a new workflow's
+    first step keep a link only when the target (with the same write's
+    patch) expands the preset to the same fingerprint; the sender's
+    fingerprint is recomputed. References decision 12 is done, except
+    `EXECUTE_PROMPT` (see Next).
+  - MCP and CLI references (b22cbbe87): `append_step { preset }` stores a
+    reference, with `worktree` a linked lane; lane detection accepts a
+    linked root; `workflow_status`, `run --json` and `history steps --json`
+    list `preset`; `edit_step`/`step edit` detach and say so. References
+    stage 4 is done.
+  - Review fixes (e1df525fc): a pasted linked step takes its marker from the
+    target's expansion, not the sender's `inherited` display values (a name
+    the target's preset lacks was dropped on write); an MCP linked lane's
+    wrapper takes only the agent's `name`, not the preset's current one.
+
 ### Next
 
-- **Round 8 (queued 2026-12-07 by the pass after the stopped run; no
-  commits landed in between, so there was nothing to review), four lanes.
-  The three engine lanes run on Claude `sonnet` (interactive); the panel
-  lane on Codex `gpt-6.1-terra` (Codex weekly quota was at 76%):**
-  - **Panel confirms and rename** (webview, small host): references stage 2
-    item 3 (delete/rename confirm naming the linked steps). The panel's
-    rename goes through the whole-map `presets` form, which has no
-    `renameFrom`, so renaming a preset in the panel detaches its linked
-    steps instead of retargeting them: carry the rename. The inline
-    projection root `worktree` picker copy-in (carried since round 5). Docs.
-  - **Boundary and preset-edit leftovers** (engine): widen
-    `RunFileReadBoundaryGuard` beyond `as WorkingFile` and route or
-    allowlist the three named readers; a persisted-write test for the stale
-    marker drop; the pending-rewind begin path in `WorkingFileManager`
-    keeps `presetLink`; the lane Extract log wording; prove or refute the
-    joined-child freeze suspicion; round 7 test gaps (rename, delete and
-    placeholder on a resident queue and an inline projection; a parent map
-    edit re-expands a single-step inline root; `UNDO_REDO_SYNC` end to end
-    restoring a linked step's text; the inline projection's revision bump).
-  - **Insert and paste keep links** (engine): references decision 12 and the
-    boundary table's last row for `INSERT_WORKFLOW_STEP`, `EXECUTE_PROMPT`
-    and the clipboard.
-  - **MCP and CLI references** (engine): references stage 4.
-- **Round 9:** references stage 3 (dashboard: Add step menu inserts linked
-  steps with the `stepPresets` patch, **Save as preset…** "Link this step",
-  the editor banner/read-only fields/params/Unlink/Relink, Edit preset
-  everywhere, the link chip), and whatever round 8 leaves.
-- **Round 10:** references stage 5 (docs, CHANGELOG **Added** rewrite for
-  linked steps), then a whole-spec audit of all three plans and the move to
-  `dev/implemented/`.
+- **Round 9 (queued 2026-12-07), three lanes, all on Claude `sonnet`
+  interactive except the leftovers lane (Antigravity `gemini-4-neon-high`;
+  Codex weekly quota was at 79%):**
+  - **Linked steps in the editor** (webview + host): references decisions
+    6 and 8 (banner, read-only preset fields, editable display fields and
+    params, **Edit preset**, **Unlink**, **Relink** on a frozen step whose
+    preset still exists), Save/Send/Queue of a linked step keeping the link
+    (`UPDATE_PROMPT`, and `EXECUTE_PROMPT`, which today drops the marker in
+    `buildWorkflowStepFromProperties`), and the step drawer's Definitions
+    page listing what the step uses (redesign decision 6).
+  - **Linked steps in the menu and list** (webview + host): references
+    decisions 10 and 11: the Add step menu inserts `{ preset, params }`
+    with the `stepPresets` patch (one undo), **Save as preset…** "Link this
+    step to the new preset" for **This workflow**, **Edit preset…** in the
+    step context menu, the link chip on the step row, **Edit preset** on
+    Step presets rows. Updates unified decision 6's interim behaviour.
+  - **Round 8 leftovers** (panel + engine): the inline projection root
+    `worktree` copy-in into the containing map; rename keeps the entry's
+    slot in `stepPresets`; the linked-step labels match the steps panel
+    (parallel members, `finalStep`, a named lane wrapper); the Delete
+    title/modal say linked steps are detached; `initializeNewWorkflow`'s
+    `adoptLinkedSteps` uses the reused working file's maps; test gaps (the
+    uncheck modal text, `stepPresetReferenceNames`, in-process joined-child
+    claim writing `frozenSteps`, "start from here" on a frozen child step,
+    `history steps --json` for a pending linked step, an unresolved linked
+    lane root under `edit_step`).
+- **Round 10:** references stage 5 (docs: the step presets guide's
+  "Linked steps", `mcp-tools.md`, dashboard guide, orchestrator template,
+  syntax skill; CHANGELOG **Added** rewrite), whatever round 9 leaves, then
+  a whole-spec audit of all three plans and the move to `dev/implemented/`.
 
 ### Decisions
 
@@ -730,3 +764,12 @@ orchestrated workflow: this plan, `PROPERTIES_PAGES_REDESIGN_PLAN.md` and
 - A rename in the properties panel must retarget linked steps, as the
   single-entry `renameFrom` write does; a delete plus an add that happens to
   carry the same content is still a delete.
+- An MCP linked lane stores only the agent's `name` on its wrapper; the
+  preset's display fields live on the linked root, so preset edits reach
+  them while the lane is pending.
+- `run.json` `frozenSteps` (joined children) is an optional field within
+  the child run state's `schemaVersion`; joined children haven't shipped,
+  so no bump.
+- Round 9 moves the leftovers lane to Antigravity because Codex's weekly
+  quota was at 79%; the two references lanes are the larger, riskier work
+  and run on Claude `sonnet`.
