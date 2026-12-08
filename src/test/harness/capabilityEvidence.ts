@@ -91,9 +91,4 @@ export const OTHER_SUITE_CLAIMS: Readonly<Record<CapabilityPath, string>> = {
  */
 export const KNOWN_BROKEN_CLAIMS: Partial<
   Record<HarnessId, Partial<Record<CapabilityPath, string>>>
-> = {
-  "antigravity-cli": {
-    "permissions.autoMode":
-      "dev/bugs/rejected/antigravity-auto-approved-command-cannot-write-workspace.md",
-  },
-};
+> = {};

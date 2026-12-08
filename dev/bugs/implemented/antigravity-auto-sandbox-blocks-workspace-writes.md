@@ -2,8 +2,8 @@
 
 - **Found:** 2026-11-19 by the 0.8.0 release `npm run test:harness` run
 - **Area:** `src/core/harness/antigravity/AntigravityToolPermissionMapper.ts`
-- **Severity:** medium
-- **Blocked:** upstream (antigravity-cli): agy's Auto-mode terminal sandbox refuses workspace writes on Windows, and no supported per-run setting lifts it. Re-check on each new agy release (last tested here: 1.5.14; installed 1.5.25 and `testedWith` 1.5.16 are unchecked). The Windows expected-failure mark for its live case landed via `dev/bugs/implemented/harness-live-case-cannot-be-marked-expected-failure.md`.
+- **Resolution:** fixed upstream. A manual probe on agy 1.5.26 (Windows 11, 2026-12-08) ran the repro from this doc once: the command ran and wrote `marker.txt` with no `EPERM`. The Windows expected-failure mark (`ANTIGRAVITY_AUTO_WRITE_KNOWN_BROKEN`) and the `KNOWN_BROKEN_CLAIMS` entry for `permissions.autoMode` were removed in the same commit. The full `test:harness` re-check, the `testedWith` bump and the `docs/troubleshooting/known-issues.md` entry are left to the 0.11.0 release.
+- **Previously blocked:** upstream (antigravity-cli): agy's Auto-mode terminal sandbox refused workspace writes on Windows (1.5.12 to 1.5.14 tested). The expected-failure mark had landed via `dev/bugs/implemented/harness-live-case-cannot-be-marked-expected-failure.md`.
 
 This is the open watch item for the same limitation closed as
 `dev/bugs/rejected/antigravity-auto-approved-command-cannot-write-workspace.md` (agy 1.5.9/1.5.11

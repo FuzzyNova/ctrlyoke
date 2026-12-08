@@ -466,14 +466,6 @@ interface ShellProbeCase {
   knownBroken?: { platform: NodeJS.Platform; reference: string };
 }
 
-const ANTIGRAVITY_AUTO_WRITE_KNOWN_BROKEN: NonNullable<
-  ShellProbeCase["knownBroken"]
-> = {
-  platform: "win32",
-  reference:
-    "dev/bugs/rejected/antigravity-auto-approved-command-cannot-write-workspace.md",
-};
-
 /**
  * The `auto` permission-mode findings of
  * dev/implemented/AUTO_PERMISSION_MODE_PLAN.md, plus the `custom` regression the
@@ -2110,16 +2102,7 @@ suite("Inline harness configuration regression tests", function () {
           command: plainCommand,
           shouldCreate: false,
         },
-        ...permissionModeShellCases(ANTIGRAVITY_NO_WRITE_FALLBACK).map(
-          (shellCase) =>
-            shellCase.name ===
-            "auto runs an unlisted benign command chained to an allowed one"
-              ? {
-                  ...shellCase,
-                  knownBroken: ANTIGRAVITY_AUTO_WRITE_KNOWN_BROKEN,
-                }
-              : shellCase
-        ),
+        ...permissionModeShellCases(ANTIGRAVITY_NO_WRITE_FALLBACK),
       ],
       () => tmpDir
     );
