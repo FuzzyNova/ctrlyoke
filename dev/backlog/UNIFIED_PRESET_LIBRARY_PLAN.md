@@ -625,7 +625,10 @@ orchestrated workflow: this plan, `PROPERTIES_PAGES_REDESIGN_PLAN.md` and
 
 ### Next
 
-- **Round 8 (planned 2026-12-07, not queued: the run was stopped before this pass could queue it), four lanes:**
+- **Round 8 (queued 2026-12-07 by the pass after the stopped run; no
+  commits landed in between, so there was nothing to review), four lanes.
+  The three engine lanes run on Claude `sonnet` (interactive); the panel
+  lane on Codex `gpt-6.1-terra` (Codex weekly quota was at 76%):**
   - **Panel confirms and rename** (webview, small host): references stage 2
     item 3 (delete/rename confirm naming the linked steps). The panel's
     rename goes through the whole-map `presets` form, which has no
