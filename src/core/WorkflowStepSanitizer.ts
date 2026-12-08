@@ -1173,15 +1173,42 @@ export function mergeWorkflowStepUpdate(
   // while the step still names the same file (design §2.6).
   return carryResolvedWorkflow(
     existingStep,
-    dropStartedPresetLinkOnRelink(
-      {
-        ...existingStep,
-        ...incomingStep,
-        ...buildClearUpdates(clearProperties),
-      } as WorkflowStep,
+    refingerprintClaimedLink(
+      dropStartedPresetLinkOnRelink(
+        {
+          ...existingStep,
+          ...incomingStep,
+          ...buildClearUpdates(clearProperties),
+        } as WorkflowStep,
+        incomingStep
+      ),
       incomingStep
     )
   );
+}
+
+/**
+ * A partial edit that claims a link (**Save as preset…** "Link this step"
+ * sends only the marker over the stored step) was fingerprinted on the partial
+ * content. Fingerprint the merged step instead, so `adoptLinkedSteps` judges
+ * the content that will actually be stored.
+ */
+function refingerprintClaimedLink(
+  merged: WorkflowStep,
+  incomingStep: Partial<WorkflowStep>
+): WorkflowStep {
+  const claim = (incomingStep as { presetLink?: unknown }).presetLink;
+  if (!isRecord(claim) || typeof claim.preset !== "string") return merged;
+  if (typeof claim.unresolved === "string") return merged;
+  const { presetLink: _claimed, ...content } = merged as WorkflowStep & {
+    presetLink?: unknown;
+  };
+  void _claimed;
+  return relinkClipboardStep(content as WorkflowStep, {
+    preset: claim.preset,
+    params: claim.params as PresetLink["params"],
+    inherited: claim.inherited as PresetLink["inherited"],
+  });
 }
 
 /**

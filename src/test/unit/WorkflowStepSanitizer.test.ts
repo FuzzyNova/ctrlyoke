@@ -1010,6 +1010,42 @@ suite("linked steps through the clipboard and arrival paths", () => {
     assert.ok(!isLinkedStep(arrived));
   });
 
+  test("a marker-only update (Save as preset… Link this step) is judged on the merged step", () => {
+    // The stored step holds fields beyond the prompt; the update sends only
+    // the text and the claimed marker over it.
+    const reviewer: StepPreset = {
+      step: {
+        prompt: "Review the diff.",
+        harness: "claude-cli",
+        model: "sonnet",
+      } as StepPreset["step"],
+    };
+    const stored = {
+      prompt: "Review the diff.",
+      harness: "claude-cli",
+      model: "sonnet",
+    } as WorkflowStep;
+    const expanded = expandStepPresetReferences({
+      stepPresets: { reviewer },
+      steps: [{ preset: "reviewer" }],
+    }).steps[0] as Json;
+    const incoming = buildWorkflowStepFromProperties("Review the diff.", {
+      presetLink: { preset: "reviewer" },
+    });
+    const merged = mergeWorkflowStepUpdate(stored, incoming) as Json;
+    assert.strictEqual(
+      merged.presetLink.fingerprint,
+      expanded.presetLink.fingerprint
+    );
+    const [adopted] = adoptLinkedSteps([merged as WorkflowStep], {
+      stepPresets: { reviewer },
+    }) as Json[];
+    assert.ok(isLinkedStep(adopted));
+    assert.deepStrictEqual(written([adopted], { reviewer }), [
+      { preset: "reviewer" },
+    ]);
+  });
+
   test("a display-only update keeps the existing marker", () => {
     const existing = linkedStep() as WorkflowStep;
     const incoming = buildWorkflowStepFromProperties(
