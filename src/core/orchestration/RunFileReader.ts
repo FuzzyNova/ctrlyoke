@@ -49,6 +49,19 @@ export function normalizeParsedWorkingFile(
     `${workingFilePath.split(/[\\/]/).pop()} (JSON)`
   );
   const workingFile = stripLegacyWorkingFileLineageMetadata(parsed);
+  // Older parallel retries could persist a captured prompt session on the
+  // queue's current step (a workflow lane wrapper). It is not meaningful on
+  // that runtime arm and makes the otherwise valid childRun arm fail schema
+  // validation. Drop the legacy stray field at the read boundary.
+  for (const step of workingFile.steps ?? []) {
+    const runtime = step._runtime as
+      | (NonNullable<typeof step._runtime> & Record<string, unknown>)
+      | undefined;
+    if (step.type === "workflow" && runtime?.sessionId !== undefined) {
+      const { sessionId: _sessionId, ...cleanRuntime } = runtime;
+      step._runtime = cleanRuntime;
+    }
+  }
   return expandStepPresetReferences(
     stripTimelineDuplicatedWorkingFileOutput(workingFile)
   );

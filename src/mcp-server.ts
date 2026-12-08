@@ -156,6 +156,7 @@ import {
 } from "./utils/ChildRunAddress";
 import { childRunAddressOf } from "./core/orchestration/SubWorkflowSettlements";
 import { ChildRunStore } from "./core/orchestration/ChildRunStore";
+import { normalizeParsedWorkingFile } from "./core/orchestration/RunFileReader";
 import { isLiveDescendant } from "./core/orchestration/ActiveDescendantScanner";
 import {
   isActiveLock,
@@ -3566,7 +3567,7 @@ export class CtrlYokeMCPServer {
           workingFile,
           `${path.basename(filePath)} (JSON)`
         );
-      return workingFile;
+      return normalizeParsedWorkingFile(workingFile, filePath);
     } catch (error) {
       if (isNewerSchemaError(error)) throw error;
       throw new Error(

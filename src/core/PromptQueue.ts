@@ -59,6 +59,7 @@ import {
   type PromptTerminalStatus,
   type ExecutionState,
   STEP_STATUS,
+  STEP_TYPES,
   stepStatusForCompletedRuntime,
 } from "../types/DashboardConstants";
 
@@ -2027,7 +2028,14 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
     sessionId: string
   ): Promise<void> {
     const step = this.getRuntimeStep(promptIndex);
-    if (!step || getExecutionRuntime(step)?.sessionId === sessionId) {
+    // A session belongs to the prompt/script that launched the harness. A
+    // stale queue index (notably during parallel retries) must not attach it
+    // to a sub-workflow wrapper, whose runtime records child-run linkage.
+    if (
+      !step ||
+      step.type === STEP_TYPES.WORKFLOW ||
+      getExecutionRuntime(step)?.sessionId === sessionId
+    ) {
       return;
     }
     await this.persistRuntimeMetadata(promptIndex, { sessionId });

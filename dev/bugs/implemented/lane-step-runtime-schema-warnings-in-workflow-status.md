@@ -2,7 +2,7 @@
 
 - **Found:** 2026-12-07 by the orchestrator reviewing round 7 of `dev/implemented/UNIFIED_PRESET_LIBRARY_PLAN.md`
 - **Area:** run file `_runtime` on `type: workflow` steps; `$defs/subWorkflowRuntimeMetadata` in `schemas/workflow-schema.json`; MCP `workflow_status` `schemaWarnings`
-- **Severity:** low
+- **Resolution:** fixed in this commit
 
 ## Symptom
 

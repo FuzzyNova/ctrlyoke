@@ -6323,7 +6323,10 @@ export class WorkflowExecutor {
           runIndex,
           sendAttemptIndex,
           {
-            promptIndex: currentIndex,
+            promptIndex:
+              target.kind === FINAL_STEP_PHASES.QUEUE
+                ? target.stepIndex
+                : state.steps.length,
             stepTarget: this.liveUsageKeyFor(target),
             // A final-step retry's `currentIndex` is `results.length` — positive,
             // like any queue index — so without this the terminal would fall back
