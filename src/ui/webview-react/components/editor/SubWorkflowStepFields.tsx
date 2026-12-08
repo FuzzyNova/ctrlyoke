@@ -2,6 +2,7 @@ import { copyWorkflowOptions } from "@hooks/copyWorkflowOptions";
 import { useIsViewingInlineProjection } from "../../hooks/useIsViewingInlineProjection";
 import React, { useCallback, useEffect, useRef } from "react";
 import { editorTargetKey, useEditorStore } from "@store/editorStore";
+import { useEditorWorktreeCatalog } from "../../hooks/useEditorWorktreeCatalog";
 import { useSettingsStore } from "@store/settingsStore";
 import { useWorkflowStore } from "@store/workflowStore";
 import { useUiStore } from "@store/uiStore";
@@ -176,9 +177,9 @@ export const SubWorkflowStepFields: React.FC<SubWorkflowStepFieldsProps> = ({
     (s) => s.setSubWorkflowPathValidationRequest
   );
   const setSubWorkflowOnFail = useEditorStore((s) => s.setSubWorkflowOnFail);
-  const worktreePresets = useSettingsStore(
-    (s) => s.workflowProperties.worktreePresets
-  );
+  // An inline child's root `worktree` resolves against the containing
+  // workflow, with the library under it until a save copies one in.
+  const worktreePresets = useEditorWorktreeCatalog();
   const stepColorMode = useSettingsStore((s) => s.globalSettings.stepColorMode);
   const validationTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const validationRequestSequence = useRef(0);

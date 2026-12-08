@@ -244,7 +244,11 @@ Managed or Named form, where you can change it for this workflow only.
 Inside an inline sub-workflow, the selector lists only the presets of the
 workflow that contains it, because the parent creates the child's worktree;
 library and built-in presets are not offered there. A name the
-catalog doesn't define stays in the selector with a warning.
+catalog doesn't define stays in the selector with a warning. Saving a
+sub-workflow step whose inline definition refers to a library or built-in
+worktree preset copies the preset into the containing workflow's
+`worktreePresets` with the step. A sub-workflow step that names a file shows
+only that file's own presets; saving never writes the other file.
 
 ### Editing a workflow's presets in the dashboard {#editing-presets}
 

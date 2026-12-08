@@ -21,9 +21,16 @@ import { useSettingsStore } from "../../store/settingsStore";
 import { usePropertiesTabOverrides } from "../../hooks/usePropertiesTabOverrides";
 import { useCompatibilityDiagnostics } from "../../hooks/useCompatibilityDiagnostics";
 import { savePresetEditorEdit } from "@utils/presetEditor";
+import {
+  editorStepPresetsPatchFields,
+  stepPresetsPatchFields,
+} from "@utils/stepSavePresets";
 import { useStepPresetWriteContext } from "@hooks/useStepPresetWriteContext";
 import { stepPresetTargetDisabledReason } from "@utils/saveStepPreset";
-import { useEditorConditionCatalog } from "../../hooks/useEditorConditionCatalog";
+import {
+  useEditorConditionCatalog,
+  useEditorResolvableConditions,
+} from "../../hooks/useEditorConditionCatalog";
 import { useRunDispatchTargets } from "../../hooks/useRunDispatchTargets";
 import {
   useIsEditableRunModeFrame,
@@ -305,6 +312,7 @@ export const StepEditor: React.FC<StepEditorProps> = ({
   useSettingsStore(); // Keep store initialized for reactive updates
   const { globalSettings, workflowProperties } = useSettingsStore();
   const conditionCatalog = useEditorConditionCatalog();
+  const resolvableConditions = useEditorResolvableConditions();
   const conditionPicker = useConditionPresetPicker();
   const runDispatchTargets = useRunDispatchTargets(activeWorkflowId);
   const viewingInlineProjection = useIsViewingInlineProjection();
@@ -767,6 +775,7 @@ export const StepEditor: React.FC<StepEditorProps> = ({
           clearProperties,
           promptName: promptName.trim(),
           ...(isPromptCompleted && { rewindCompletedStep: true }),
+          ...editorStepPresetsPatchFields(),
         });
       } else if (selectionTarget.kind === FINAL_STEP_PHASES.FINAL_STEP) {
         postWorkflowDefinitionMutation(vscode, {
@@ -780,6 +789,7 @@ export const StepEditor: React.FC<StepEditorProps> = ({
             clearProperties,
             promptName
           ),
+          ...editorStepPresetsPatchFields(),
         });
       }
     },
@@ -1081,6 +1091,7 @@ export const StepEditor: React.FC<StepEditorProps> = ({
           action: finalAction,
           promptName: promptName.trim(),
           ...(inlineCopy && { inlineCopy }),
+          ...editorStepPresetsPatchFields(),
         });
         clearEditorAfterDispatch();
         return;
@@ -1097,6 +1108,7 @@ export const StepEditor: React.FC<StepEditorProps> = ({
           properties: buildScriptUpdate().properties,
           action: finalAction,
           promptName: promptName.trim(),
+          ...editorStepPresetsPatchFields(),
         });
         clearEditorAfterDispatch();
         return;
@@ -1116,6 +1128,7 @@ export const StepEditor: React.FC<StepEditorProps> = ({
         properties: propertyValues,
         action: finalAction,
         promptName: promptName.trim(),
+        ...editorStepPresetsPatchFields(),
       });
 
       clearEditorAfterDispatch(text);
@@ -1231,6 +1244,7 @@ export const StepEditor: React.FC<StepEditorProps> = ({
           indices: multiSelection.indices,
           properties: update.properties,
           clearProperties: update.clearProperties,
+          ...stepPresetsPatchFields([update.properties]),
         });
       }
       useEditorStore.getState().clearMultiSelection();
@@ -1321,6 +1335,7 @@ export const StepEditor: React.FC<StepEditorProps> = ({
           promptName: promptName.trim(),
           ...(isPromptCompleted && { rewindCompletedStep: true }),
           ...(inlineCopy && { inlineCopy }),
+          ...stepPresetsPatchFields([submittedStep]),
         });
       } else if (selectionTarget.kind === FINAL_STEP_PHASES.FINAL_STEP) {
         postWorkflowDefinitionMutation(vscode, {
@@ -1333,6 +1348,7 @@ export const StepEditor: React.FC<StepEditorProps> = ({
           },
           clearProperties,
           ...(inlineCopy && { inlineCopy }),
+          ...stepPresetsPatchFields([submittedStep]),
         });
       } else {
         return;
@@ -1362,6 +1378,7 @@ export const StepEditor: React.FC<StepEditorProps> = ({
           clearProperties,
           promptName: promptName.trim(),
           ...(isPromptCompleted && { rewindCompletedStep: true }),
+          ...editorStepPresetsPatchFields(),
         }
       );
     } else if (selectionTarget.kind === FINAL_STEP_PHASES.FINAL_STEP) {
@@ -1376,6 +1393,7 @@ export const StepEditor: React.FC<StepEditorProps> = ({
           clearProperties,
           promptName
         ),
+        ...editorStepPresetsPatchFields(),
       });
     } else {
       return;
@@ -1688,6 +1706,7 @@ export const StepEditor: React.FC<StepEditorProps> = ({
                 site={CONDITION_USE_SITES.SCRIPT_STEP}
                 conditions={conditionCatalog}
                 {...conditionPicker}
+                libraryResolves
                 value={
                   scriptUse === undefined
                     ? { kind: CONDITION_SOURCE_KINDS.CUSTOM }
@@ -1720,7 +1739,7 @@ export const StepEditor: React.FC<StepEditorProps> = ({
               {scriptUse !== undefined && (
                 <PresetReferenceSummary
                   reference={{ use: scriptUse, params: scriptParams }}
-                  conditions={conditionCatalog}
+                  conditions={resolvableConditions}
                   site={CONDITION_USE_SITES.SCRIPT_STEP}
                   idPrefix="script-step"
                   disabled={isExternallyManaged}
