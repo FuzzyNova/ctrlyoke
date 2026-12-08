@@ -14,6 +14,7 @@ import { Button } from "./Button";
 import { FieldDiagnostic } from "./FieldDiagnostic";
 import { Icon } from "./Icon";
 import { LocalTextInput } from "./LocalInputs";
+import { ManagerConfirmModal } from "./ManagerUi";
 
 const INPUT_CLASS =
   "w-full px-2 py-1 text-sm bg-input-bg text-input-fg border border-input-border rounded-sm focus:outline-hidden focus:border-focus-border disabled:opacity-50";
@@ -25,6 +26,8 @@ export interface PresetCatalogEditorProps<T> {
   value: Record<string, T>;
   onChange: (next: Record<string, T>) => void;
   useCounts?: Readonly<Record<string, number>>;
+  onRenamePreset?: (from: string, to: string, preset: T) => void;
+  references?: Readonly<Record<string, readonly string[]>>;
   readOnly?: boolean | readonly string[];
   /**
    * The rows that offer Delete (every row offers Duplicate). The properties
@@ -64,6 +67,8 @@ export function PresetCatalogEditor<T>({
   value,
   onChange,
   useCounts,
+  onRenamePreset,
+  references,
   readOnly = false,
   deletableNames,
   renderLeading,
@@ -89,6 +94,11 @@ export function PresetCatalogEditor<T>({
   const [newName, setNewName] = useState("");
   const [newNameError, setNewNameError] = useState<string>();
   const names = Object.keys(value);
+  const [confirmation, setConfirmation] = useState<{
+    name: string;
+    isRename: boolean;
+    apply: () => void;
+  }>();
 
   useEffect(() => {
     if (expandedName === undefined) return;
@@ -121,28 +131,39 @@ export function PresetCatalogEditor<T>({
     const error = presetNameError(to, names, from, reservedNames);
     if (error) return error;
     if (to === from) return undefined;
-    onChange(renamePreset(value, from, to));
-    setSelected((prev) => (prev === from ? to : prev));
-    setExpanded((prev) => {
-      if (!prev.has(from)) return prev;
-      const next = new Set(prev);
-      next.delete(from);
-      next.add(to);
-      return next;
-    });
+    const apply = () => {
+      if (onRenamePreset) onRenamePreset(from, to, value[from]);
+      else onChange(renamePreset(value, from, to));
+      setSelected((prev) => (prev === from ? to : prev));
+      setExpanded((prev) => {
+        if (!prev.has(from)) return prev;
+        const next = new Set(prev);
+        next.delete(from);
+        next.add(to);
+        return next;
+      });
+    };
+    if (references?.[from]?.length) {
+      setConfirmation({ name: from, isRename: true, apply });
+    } else apply();
     return undefined;
   };
 
   const remove = (name: string) => {
     const next = { ...value };
     delete next[name];
-    onChange(next);
-    setExpanded((prev) => {
-      if (!prev.has(name)) return prev;
-      const rest = new Set(prev);
-      rest.delete(name);
-      return rest;
-    });
+    const apply = () => {
+      onChange(next);
+      setExpanded((prev) => {
+        if (!prev.has(name)) return prev;
+        const rest = new Set(prev);
+        rest.delete(name);
+        return rest;
+      });
+    };
+    if (references?.[name]?.length)
+      setConfirmation({ name, isRename: false, apply });
+    else apply();
   };
 
   const duplicate = (name: string) => {
@@ -185,7 +206,7 @@ export function PresetCatalogEditor<T>({
           id={`${rowId}-name`}
           name={name}
           readOnly={rowReadOnly}
-          uses={uses}
+          uses={references ? 0 : uses}
           renameLockedTitle={renameLockedTitle}
           onRename={(to) => rename(name, to)}
         />
@@ -365,12 +386,33 @@ export function PresetCatalogEditor<T>({
     </div>
   );
 
-  if (!wide) return list;
+  const modal = confirmation && (
+    <ManagerConfirmModal
+      title={`${confirmation.isRename ? "Rename" : "Delete"} preset?`}
+      confirmLabel={confirmation.isRename ? "Rename" : "Delete"}
+      onCancel={() => setConfirmation(undefined)}
+      onConfirm={() => {
+        confirmation.apply();
+        setConfirmation(undefined);
+      }}
+    >
+      Linked steps using '{confirmation.name}':{" "}
+      {references?.[confirmation.name]?.join(", ")}.
+    </ManagerConfirmModal>
+  );
+  if (!wide)
+    return (
+      <>
+        {list}
+        {modal}
+      </>
+    );
   return (
     <div
       className="flex items-start gap-3"
       data-testid={`${idPrefix}-wide-layout`}
     >
+      {modal}
       <div className="w-2/5 min-w-0 shrink-0">{list}</div>
       <div
         className="min-w-0 flex-1 rounded-sm border border-border"

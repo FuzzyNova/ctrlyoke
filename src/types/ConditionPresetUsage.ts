@@ -139,17 +139,32 @@ export function countStepPresetReferences(
   workflow: Pick<PresetUsageSource, "steps" | "finalStep"> | undefined
 ): Record<string, number> {
   if (!workflow) return {};
-  const counts: Record<string, number> = Object.create(null) as Record<
+  const names = stepPresetReferenceNames(workflow);
+  return Object.fromEntries(
+    Object.entries(names).map(([key, values]) => [key, values.length])
+  );
+}
+
+/** Names of linked steps in the same scope as countStepPresetReferences. */
+export function stepPresetReferenceNames(
+  workflow: Pick<PresetUsageSource, "steps" | "finalStep"> | undefined
+): Record<string, string[]> {
+  if (!workflow) return {};
+  const names: Record<string, string[]> = Object.create(null) as Record<
     string,
-    number
+    string[]
   >;
+  let index = 0;
   const count = (step: unknown) => {
     if (isLinkedStep(step)) {
       const name = step.presetLink.preset;
-      counts[name] = (counts[name] ?? 0) + 1;
+      (names[name] ??= []).push(
+        typeof step.name === "string" && step.name ? step.name : `Step ${index}`
+      );
     }
   };
   visitUsageSteps(workflow, (step) => {
+    index++;
     count(step);
     if (
       step.type === STEP_TYPES.WORKFLOW &&
@@ -160,5 +175,5 @@ export function countStepPresetReferences(
       count(step.workflow);
     }
   });
-  return { ...counts };
+  return { ...names };
 }

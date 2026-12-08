@@ -85,6 +85,38 @@ describe("WorkflowPropertiesPanel library copies, MCP summary and inline roots",
 
   afterEach(cleanup);
 
+  it("confirms a linked preset rename and sends renameFrom", () => {
+    const preset: StepPreset = { step: { prompt: "Review" } };
+    useSettingsStore
+      .getState()
+      .updateWorkflowProperty("stepPresets", { mine: preset });
+    useWorkflowStore.setState({
+      steps: [
+        {
+          name: "Review changes",
+          prompt: "Review",
+          presetLink: { preset: "mine", fingerprint: "test" },
+        },
+      ],
+    });
+    render(<WorkflowPropertiesPanel />);
+    fireEvent.click(toggle(/^Step presets \(/));
+    fireEvent.click(screen.getByRole("button", { name: "mine preset" }));
+    const input = screen.getByLabelText("Name");
+    fireEvent.change(input, { target: { value: "renamed" } });
+    fireEvent.blur(input);
+    expect(screen.getByText(/Review changes/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+    expect(postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: MESSAGE_TYPES.SET_WORKFLOW_STEP_PRESET,
+        name: "renamed",
+        preset,
+        renameFrom: "mine",
+      })
+    );
+  });
+
   describe("checking a library row keeps mcp: false", () => {
     it("for a condition preset", () => {
       setGlobal({ conditionPresets: { quiet: hiddenCondition } });

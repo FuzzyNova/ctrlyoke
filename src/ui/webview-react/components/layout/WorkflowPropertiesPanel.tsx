@@ -4,6 +4,7 @@ import { resetPresets, seedPresets } from "@root/types/PresetSeeding";
 import {
   countPresetReferences,
   countStepPresetReferences,
+  stepPresetReferenceNames,
   countWorktreePresetReferences,
 } from "@root/types/ConditionPresetUsage";
 import { ConditionPresetsEditor } from "../shared/ConditionPresetsEditor";
@@ -11,7 +12,10 @@ import { WorktreePresetsEditor } from "../shared/WorktreePresetsEditor";
 import { Button } from "../shared/Button";
 import { StepPresetsEditor } from "../shared/StepPresetsEditor";
 import { openPresetInEditor } from "@utils/presetEditor";
-import { replaceWorkflowStepPresets } from "@utils/workflowStepPresetMutation";
+import {
+  replaceWorkflowStepPresets,
+  saveWorkflowStepPreset,
+} from "@utils/workflowStepPresetMutation";
 import { BUILT_IN_STEP_PRESETS } from "@root/types/BuiltInStepPresets";
 import type { StepPreset } from "@root/types/CtrlYokeTypes";
 import { SETTINGS_CATALOG } from "../settings/settingsCatalog";
@@ -660,6 +664,10 @@ const WorkflowPropertiesPanelInner: React.FC<{
     (s) => s.inlineFrames[s.inlineFrames.length - 1]?.singleStep === true
   );
   const stepPresetUseCounts = countStepPresetReferences({
+    steps: singleStepProjection ? [] : steps,
+    finalStep: finalStep ?? undefined,
+  });
+  const stepPresetReferences = stepPresetReferenceNames({
     steps: singleStepProjection ? [] : steps,
     finalStep: finalStep ?? undefined,
   });
@@ -2793,6 +2801,10 @@ const WorkflowPropertiesPanelInner: React.FC<{
                           )
                         )
                       }
+                      references={stepPresetReferences}
+                      onRenamePreset={(from, to, preset) =>
+                        saveWorkflowStepPreset(to, preset, { renameFrom: from })
+                      }
                       onEditStep={(name) =>
                         openPresetInEditor(
                           STEP_PRESET_SAVE_TARGETS.WORKFLOW,
@@ -2815,6 +2827,7 @@ const WorkflowPropertiesPanelInner: React.FC<{
                           <PresetIncludeCheckbox
                             row={row}
                             uses={stepPresetUseCounts[name] ?? 0}
+                            referenceNames={stepPresetReferences[name]}
                             onToggleInclude={(include) =>
                               replaceWorkflowStepPresets(
                                 ownStepPresets,

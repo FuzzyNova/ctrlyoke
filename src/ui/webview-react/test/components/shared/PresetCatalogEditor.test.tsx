@@ -68,3 +68,39 @@ it("offers Duplicate beside Delete on an editable row", () => {
     mineCopy: { number: 1 },
   });
 });
+
+it("confirms referenced renames and deletes with step names", () => {
+  const onChange = vi.fn();
+  const onRenamePreset = vi.fn();
+  render(
+    <PresetCatalogEditor
+      value={{ mine: { number: 1 } }}
+      onChange={onChange}
+      onRenamePreset={onRenamePreset}
+      references={{ mine: ["Review", "Ship"] }}
+      useCounts={{ mine: 2 }}
+      createPreset={() => ({ number: 0 })}
+      renameLockedTitle={(uses) => `${uses} references`}
+      idPrefix="generic"
+      emptyText="Empty"
+      emptyEditorText="Select a preset"
+      renderEditor={(_name, preset) => <span>{preset.number}</span>}
+    />
+  );
+  fireEvent.click(screen.getByRole("button", { name: "mine preset" }));
+  const name = screen.getByLabelText("Name");
+  fireEvent.change(name, { target: { value: "renamed" } });
+  fireEvent.blur(name);
+  expect(
+    screen.getByText(/Linked steps using 'mine': Review, Ship/)
+  ).toBeTruthy();
+  expect(onRenamePreset).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+  expect(onRenamePreset).toHaveBeenCalledWith("mine", "renamed", { number: 1 });
+  fireEvent.click(screen.getByRole("button", { name: "Delete preset mine" }));
+  expect(
+    screen.getByText(/Linked steps using 'mine': Review, Ship/)
+  ).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+  expect(onChange).toHaveBeenCalledWith({});
+});

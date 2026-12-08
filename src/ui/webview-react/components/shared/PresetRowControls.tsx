@@ -19,6 +19,7 @@ interface PresetIncludeCheckboxProps<T> {
   /** Include the preset in (or remove it from) the workflow's `conditions`. */
   onToggleInclude: (include: boolean) => void;
   uses?: number;
+  referenceNames?: readonly string[];
 }
 
 /**
@@ -29,6 +30,7 @@ export function PresetIncludeCheckbox<T>({
   row,
   onToggleInclude,
   uses = 0,
+  referenceNames,
 }: PresetIncludeCheckboxProps<T>) {
   const [confirming, setConfirming] = useState(false);
   // A workflow-only preset has nothing to include it from: it is removed with
@@ -59,7 +61,15 @@ export function PresetIncludeCheckbox<T>({
           }}
         >
           {uses} {uses === 1 ? "reference uses" : "references use"} '{row.name}
-          '. Removing it leaves those references unresolved.
+          '.{" "}
+          {referenceNames ? (
+            <>
+              Linked steps: {referenceNames.join(", ")}. Removing it detaches
+              those steps.
+            </>
+          ) : (
+            "Removing it leaves those references unresolved."
+          )}
         </ManagerConfirmModal>
       )}
     </>

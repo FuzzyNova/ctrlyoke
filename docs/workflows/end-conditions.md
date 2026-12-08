@@ -239,7 +239,9 @@ sub-workflow steps. **Manage presets…** opens the Step Presets card on
 Workflow Properties, open **Definitions** and expand **Step presets** to edit
 this workflow's own entries. **Edit step** opens the saved step in the
 editor; **Save** writes the edited step back to its preset, preserving its
-description, params and agent setting.
+description, params and agent setting. Renaming a preset keeps pending linked
+steps linked to the new name. Deleting or removing a preset that linked steps
+use asks for confirmation and names those steps.
 
 Set `mcp: false` on a preset to hide it from agents using MCP. MCP queueing
 uses only the target workflow's `stepPresets`. Define or copy a preset into

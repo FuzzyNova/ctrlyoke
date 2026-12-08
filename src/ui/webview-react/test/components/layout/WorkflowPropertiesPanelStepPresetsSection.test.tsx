@@ -326,7 +326,7 @@ describe("WorkflowPropertiesPanel step presets section", () => {
     expect(postedMaps()[0]["fix-it"]).not.toHaveProperty("mcp");
   });
 
-  it("renames in one whole-map write that keeps the slot", () => {
+  it("renames in one retargeting write", () => {
     render(<WorkflowPropertiesPanel />);
     fireEvent.click(sectionToggle());
     fireEvent.click(screen.getByRole("button", { name: "fix-it preset" }));
@@ -336,8 +336,11 @@ describe("WorkflowPropertiesPanel step presets section", () => {
     fireEvent.change(input, { target: { value: "repair" } });
     fireEvent.blur(input);
     expect(posted()).toHaveLength(1);
-    expect(Object.keys(postedMaps()[0])).toEqual(["repair", "run-ci"]);
-    expect(postedMaps()[0].repair).toEqual(PRESETS["fix-it"]);
+    expect(posted()[0]).toMatchObject({
+      name: "repair",
+      preset: PRESETS["fix-it"],
+      renameFrom: "fix-it",
+    });
   });
 
   it("Edit step opens the preset in the editor with the workflow source", () => {

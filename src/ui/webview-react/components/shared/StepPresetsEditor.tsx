@@ -24,6 +24,8 @@ type Param = Params[string];
 export interface StepPresetsEditorProps {
   presets: Record<string, StepPreset>;
   onChange: (next: Record<string, StepPreset>) => void;
+  onRenamePreset?: (from: string, to: string, preset: StepPreset) => void;
+  references?: Readonly<Record<string, readonly string[]>>;
   readOnly?: boolean | readonly string[];
   /** Extra row content, such as the scope label of another scope's entry. */
   renderDetails?: (name: string, preset: StepPreset) => ReactNode;
@@ -350,6 +352,8 @@ const ParamsEditor: React.FC<{
 export const StepPresetsEditor: React.FC<StepPresetsEditorProps> = ({
   presets,
   onChange,
+  onRenamePreset,
+  references,
   readOnly,
   renderDetails,
   renderLeading,
@@ -369,6 +373,8 @@ export const StepPresetsEditor: React.FC<StepPresetsEditorProps> = ({
       useCounts={useCounts}
       value={presets}
       onChange={onChange}
+      onRenamePreset={onRenamePreset}
+      references={references}
       narrow={narrow}
       idPrefix={idPrefix}
       readOnly={readOnly}
