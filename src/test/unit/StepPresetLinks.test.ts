@@ -472,7 +472,7 @@ suite("StepPresetLinks", () => {
         linkFingerprint(a),
         linkFingerprint({ ...a, model: "other" })
       );
-      assert.match(linkFingerprint(a), /^[0-9a-f]{14}$/);
+      assert.match(linkFingerprint(a), /^[0-9a-f]{16}$/);
     });
 
     test("an inline root's own keys count only for a root", () => {

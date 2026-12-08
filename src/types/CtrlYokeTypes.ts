@@ -2224,6 +2224,18 @@ export interface StepLifecycleRuntime {
   rewoundFailure?: boolean;
   /** False when the failed step was resolved by its per-step continue policy. */
   terminalFailure?: boolean;
+  /**
+   * The step preset a linked step was expanded from, set when the step
+   * starts and freezes (`freezeLinkedStep`). The step itself is stored in
+   * full, as it ran.
+   */
+  presetLink?: StartedPresetLink;
+}
+
+/** What a started step records of the preset it was linked to. */
+export interface StartedPresetLink {
+  preset: string;
+  params?: Record<string, string>;
 }
 
 export interface PromptRuntimeMetadata

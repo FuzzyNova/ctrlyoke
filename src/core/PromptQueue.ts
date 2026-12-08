@@ -1,3 +1,4 @@
+import { freezeLinkedStep } from "../types/StepPresetLinks";
 import { extractWorkflowName } from "../utils/WorkflowName";
 import { cliVarNamesOf, getWorkflowStepText } from "../types/CtrlYokeTypes";
 import { carryResolvedWorkflow } from "./ResolvedWorkflowSnapshot";
@@ -1916,9 +1917,15 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
           return;
         }
 
+        // A linked step freezes as its first attempt starts (decision 8).
+        const frozen = freezeLinkedStep(step);
         const claimedStep: WorkflowStep = {
-          ...step,
-          _runtime: { ...step._runtime, startedAt, rewoundFailure: undefined },
+          ...frozen,
+          _runtime: {
+            ...frozen._runtime,
+            startedAt,
+            rewoundFailure: undefined,
+          },
         };
         state.steps[stepIndex] = claimedStep;
         if (this.workflowFile?.steps) {

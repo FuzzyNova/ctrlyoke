@@ -1,3 +1,4 @@
+import { expandStepPresetReferences } from "../../types/StepPresetLinks";
 import * as fs from "fs";
 import * as path from "path";
 import { getExecutionRuntime } from "../../types/CtrlYokeTypes";
@@ -961,8 +962,10 @@ export class ExternalRunWatchCoordinator implements RunViewPublisherExternalRunW
       | undefined;
     try {
       const content = await fs.promises.readFile(workingFilePath, "utf8");
-      const workingFile = stripLegacyWorkingFileLineageMetadata(
-        JSON.parse(content) as WorkingFile
+      const workingFile = expandStepPresetReferences(
+        stripLegacyWorkingFileLineageMetadata(
+          JSON.parse(content) as WorkingFile
+        )
       );
       steps = ((workingFile.steps as WorkflowStep[]) ?? []).map((p) => ({
         ...p,

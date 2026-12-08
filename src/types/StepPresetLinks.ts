@@ -21,11 +21,14 @@
  * Pure and webview-safe: no Node imports, no logging (callers log what
  * {@link collapseLinkedSteps} reports).
  */
-import type {
-  ConditionPreset,
-  PresetLink,
-  StepDisplayProperties,
-  StepPreset,
+import {
+  isMultiStepInlineDefinition,
+  type ConditionPreset,
+  type InlineSubWorkflowDefinition,
+  type PresetLink,
+  type StartedPresetLink,
+  type StepDisplayProperties,
+  type StepPreset,
 } from "./CtrlYokeTypes";
 import {
   INLINE_ID_FORMAT,
@@ -35,6 +38,7 @@ import {
 import { materializeStepPreset } from "./StepPresetMaterializer";
 import { getDeclaredPreset } from "../utils/McpNamedPresets";
 import { isRecord } from "../utils/JsonTypeGuards";
+import { hashText } from "../utils/BashCommandHash";
 import { stableStringify } from "../utils/StableJson";
 import { stripRunOnlyStepContent } from "../utils/InlineWorkflowDefinitionWalker";
 
@@ -112,9 +116,8 @@ function hasStarted(step: StepRecord): boolean {
 }
 
 function isMultiStepDefinition(definition: StepRecord): boolean {
-  return (
-    PROMPT_PROPERTIES.STEPS in definition ||
-    PROMPT_PROPERTIES.FINAL_STEP in definition
+  return isMultiStepInlineDefinition(
+    definition as unknown as InlineSubWorkflowDefinition
   );
 }
 
@@ -152,6 +155,12 @@ interface SlotContext {
   readonly root: boolean;
   /** The definition's `finalStep`, which runs once per pass and stays linked. */
   readonly finalStep: boolean;
+  /**
+   * A single-step inline root whose wrapper step has started: the child run
+   * is materialized, so the root is as frozen as a started step. It has no
+   * `_runtime` of its own to show it.
+   */
+  readonly started: boolean;
 }
 
 type SlotVisit = (node: StepRecord, context: SlotContext) => StepRecord;
@@ -182,7 +191,8 @@ function walkDefinition(
   inlineRoot: boolean,
   visit: SlotVisit,
   options: WalkOptions,
-  ancestors: Set<object>
+  ancestors: Set<object>,
+  rootStarted = false
 ): StepRecord {
   // An aliased YAML anchor can make a document cyclic.
   if (ancestors.has(definition)) return definition;
@@ -193,6 +203,7 @@ function walkDefinition(
       conditions: undefined,
       root: true,
       finalStep: false,
+      started: rootStarted,
     });
     if (options.sameScope) return current;
   } else if (inlineRoot && options.sameScope) {
@@ -222,7 +233,7 @@ function walkDefinition(
   }
   // A single-step root of type workflow holds a nested definition prepared
   // by this one, so the nested root resolves against this definition's map.
-  descendIntoNested(current, own, visit, options, ancestors);
+  descendIntoNested(current, own, visit, options, ancestors, rootStarted);
   ancestors.delete(current);
   return current;
 }
@@ -241,9 +252,18 @@ function walkStep(
     conditions: scope.conditions,
     root: false,
     finalStep,
+    started: false,
   });
   ancestors.add(next);
-  descendIntoNested(next, scope, visit, options, ancestors);
+  // The final step runs once per pass, so its lane is never frozen.
+  descendIntoNested(
+    next,
+    scope,
+    visit,
+    options,
+    ancestors,
+    !finalStep && hasStarted(next)
+  );
   ancestors.delete(next);
   return next;
 }
@@ -253,12 +273,21 @@ function descendIntoNested(
   scope: StepPresetLinkScope,
   visit: SlotVisit,
   options: WalkOptions,
-  ancestors: Set<object>
+  ancestors: Set<object>,
+  wrapperStarted = false
 ): void {
   if (step[PROMPT_PROPERTIES.STEP_TYPE] !== STEP_TYPES.WORKFLOW) return;
   const nested = step[PROMPT_PROPERTIES.WORKFLOW_REF];
   if (isRecord(nested)) {
-    const next = walkDefinition(nested, scope, true, visit, options, ancestors);
+    const next = walkDefinition(
+      nested,
+      scope,
+      true,
+      visit,
+      options,
+      ancestors,
+      wrapperStarted
+    );
     if (next !== nested) step[PROMPT_PROPERTIES.WORKFLOW_REF] = next;
     return;
   }
@@ -298,24 +327,6 @@ function someSlot(
 // ---------------------------------------------------------------------------
 // Fingerprint
 // ---------------------------------------------------------------------------
-
-/** 53-bit string hash (cyrb53): stable in Node and the browser, no crypto. */
-function hashText(text: string): string {
-  let h1 = 0xdeadbeef;
-  let h2 = 0x41c6ce57;
-  for (let index = 0; index < text.length; index++) {
-    const code = text.charCodeAt(index);
-    h1 = Math.imul(h1 ^ code, 2654435761);
-    h2 = Math.imul(h2 ^ code, 1597334677);
-  }
-  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507);
-  h1 ^= Math.imul(h2 ^ (h2 >>> 13), 3266489909);
-  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507);
-  h2 ^= Math.imul(h1 ^ (h1 >>> 13), 3266489909);
-  return (4294967296 * (2097151 & h2) + (h1 >>> 0))
-    .toString(16)
-    .padStart(14, "0");
-}
 
 export interface LinkFingerprintOptions {
   /**
@@ -546,40 +557,105 @@ interface CollapseSettings extends CollapseLinkedStepsOptions {
   readonly requirePreset: boolean;
 }
 
+/** Whether a linked step keeps what it ran: it started, and is not a final step. */
+function isFrozen(
+  step: StepRecord & { presetLink: PresetLink },
+  context: SlotContext
+): boolean {
+  // A started queue step keeps what it ran. The final step runs once per
+  // pass, so it stays linked. An unresolved placeholder ran nothing (it failed
+  // as an internal error), so it keeps its reference and its `_runtime`.
+  return (
+    !context.finalStep &&
+    step.presetLink.unresolved === undefined &&
+    (context.started || hasStarted(step))
+  );
+}
+
+/**
+ * Why a pending linked step can no longer be written as its reference, or
+ * undefined when it can.
+ */
+function detachReason(
+  step: StepRecord & { presetLink: PresetLink },
+  context: SlotContext,
+  requirePreset: boolean
+): LinkDetachReason | undefined {
+  const link = step.presetLink;
+  if (linkFingerprint(step, { root: context.root }) !== link.fingerprint) {
+    return LINK_DETACH_REASONS.EDITED;
+  }
+  // An unresolved reference is written back as it was authored; a resolved
+  // one whose preset left the map would become a broken reference.
+  if (
+    requirePreset &&
+    link.unresolved === undefined &&
+    !getDeclaredPreset(context.scope.stepPresets, link.preset)
+  ) {
+    return LINK_DETACH_REASONS.PRESET_MISSING;
+  }
+  return undefined;
+}
+
 function collapseNode(
   step: StepRecord,
   context: SlotContext,
   settings: CollapseSettings
 ): StepRecord {
   if (!isLinkedStep(step)) return step;
-  const link = step.presetLink;
-  // A started queue step keeps what it ran. The final step runs once per
-  // pass, so it stays linked. An unresolved placeholder ran nothing (it failed
-  // as an internal error), so it keeps its reference and its `_runtime`.
-  if (!context.finalStep && link.unresolved === undefined && hasStarted(step)) {
-    return withoutMarker(step);
-  }
-  const detach = (reason: LinkDetachReason): StepRecord => {
+  if (isFrozen(step, context)) return withoutMarker(step);
+  const reason = detachReason(step, context, settings.requirePreset);
+  if (reason !== undefined) {
     settings.onDetached?.({
-      preset: link.preset,
+      preset: step.presetLink.preset,
       reason,
       ...(typeof step.name === "string" ? { name: step.name } : {}),
     });
     return withoutMarker(step);
-  };
-  if (linkFingerprint(step, { root: context.root }) !== link.fingerprint) {
-    return detach(LINK_DETACH_REASONS.EDITED);
-  }
-  // An unresolved reference is written back as it was authored; a resolved
-  // one whose preset left the map would become a broken reference.
-  if (
-    settings.requirePreset &&
-    link.unresolved === undefined &&
-    !getDeclaredPreset(context.scope.stepPresets, link.preset)
-  ) {
-    return detach(LINK_DETACH_REASONS.PRESET_MISSING);
   }
   return toReference(step, context.root);
+}
+
+/**
+ * Drop, in place, the marker of every linked step of `definition` that the
+ * write boundary ({@link collapseLinkedSteps}) would write in full (edited,
+ * its preset gone, or started), reporting each one that is still pending
+ * through `onDetached`. A step detached by a write stays detached in memory,
+ * so the next write neither detaches it again nor logs it again. Mutates
+ * `definition`; returns it.
+ */
+export function detachStaleLinks<T>(
+  definition: T,
+  options: CollapseLinkedStepsOptions = {}
+): T {
+  if (!isRecord(definition)) return definition;
+  const inlineRoot = options.inlineRoot === true;
+  if (!someSlot(definition, inlineRoot, isLinkedStep)) return definition;
+  walkDefinition(
+    definition,
+    options.containing ?? {},
+    inlineRoot,
+    (node, context) => {
+      if (!isLinkedStep(node)) return node;
+      if (isFrozen(node, context)) return withoutMarkerInPlace(node);
+      const reason = detachReason(node, context, true);
+      if (reason === undefined) return node;
+      options.onDetached?.({
+        preset: node.presetLink.preset,
+        reason,
+        ...(typeof node.name === "string" ? { name: node.name } : {}),
+      });
+      return withoutMarkerInPlace(node);
+    },
+    { sameScope: false },
+    new Set()
+  );
+  return definition;
+}
+
+function withoutMarkerInPlace(step: StepRecord): StepRecord {
+  delete step[PROMPT_PROPERTIES.PRESET_LINK];
+  return step;
 }
 
 /**
@@ -659,7 +735,7 @@ export function unlinkStepPresetSteps<T>(
 function unchangedPendingLink(step: StepRecord, context: SlotContext): boolean {
   return (
     isLinkedStep(step) &&
-    (context.finalStep || !hasStarted(step)) &&
+    !isFrozen(step, context) &&
     linkFingerprint(step, { root: context.root }) ===
       step.presetLink.fingerprint
   );
@@ -739,4 +815,77 @@ function adoptNode(node: StepRecord, context: SlotContext): StepRecord {
     candidateLink.fingerprint === node.presetLink.fingerprint
     ? node
     : withoutMarker(node);
+}
+
+// ---------------------------------------------------------------------------
+// Snapshots and freezing
+// ---------------------------------------------------------------------------
+
+/**
+ * `steps` with every `presetLink` marker removed at every depth, resolved or
+ * not: the content a definition snapshot records is what will execute, and
+ * the in-memory marker is not part of it. Returns the input steps themselves
+ * when none carries one; otherwise copies.
+ */
+export function stripStepPresetLinkMarkers<T>(steps: readonly T[]): T[] {
+  const container: StepRecord = { [PROMPT_PROPERTIES.STEPS]: [...steps] };
+  if (!someSlot(container, false, isLinkedStep)) return [...steps];
+  const stripped = walkDefinition(
+    structuredClone(container),
+    {},
+    false,
+    (node) => (isLinkedStep(node) ? withoutMarker(node) : node),
+    { sameScope: false },
+    new Set()
+  );
+  return stripped[PROMPT_PROPERTIES.STEPS] as T[];
+}
+
+function startedLinkOf(link: PresetLink): StartedPresetLink {
+  return {
+    preset: link.preset,
+    ...(link.params ? { params: structuredClone(link.params) } : {}),
+  };
+}
+
+/**
+ * The step a linked queue step becomes when its first attempt starts
+ * (decision 8): a plain step holding the full expansion, with the preset it
+ * came from recorded as `_runtime.presetLink`. A started step is never
+ * re-expanded, so retries reuse this text and later preset edits do not touch
+ * it. A lane wrapper's single-step inline root freezes with it. An
+ * unresolved placeholder keeps its marker (it has no expansion to freeze),
+ * and so does anything that is not linked. Returns the input itself when
+ * there is nothing to freeze; otherwise a copy.
+ */
+export function freezeLinkedStep<T extends object>(step: T): T {
+  const record = step as unknown as StepRecord;
+  let frozen: StepRecord | undefined;
+  let link: PresetLink | undefined;
+  if (isLinkedStep(record) && record.presetLink.unresolved === undefined) {
+    link = record.presetLink;
+    frozen = withoutMarker(record);
+  }
+  const nested = (frozen ?? record)[PROMPT_PROPERTIES.WORKFLOW_REF];
+  if (
+    isRecord(nested) &&
+    !isMultiStepDefinition(nested) &&
+    isLinkedStep(nested) &&
+    nested.presetLink.unresolved === undefined
+  ) {
+    link ??= nested.presetLink;
+    frozen = {
+      ...(frozen ?? record),
+      [PROMPT_PROPERTIES.WORKFLOW_REF]: withoutMarker(nested),
+    };
+  }
+  if (!frozen || !link) return step;
+  const runtime = isRecord(frozen[PROMPT_PROPERTIES.RUNTIME])
+    ? (frozen[PROMPT_PROPERTIES.RUNTIME] as StepRecord)
+    : {};
+  frozen[PROMPT_PROPERTIES.RUNTIME] = {
+    ...runtime,
+    presetLink: startedLinkOf(link),
+  };
+  return frozen as unknown as T;
 }

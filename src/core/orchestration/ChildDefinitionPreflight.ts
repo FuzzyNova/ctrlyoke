@@ -15,6 +15,7 @@ import {
   isUntrustedRunDefinition,
   verifyRunDefinitionFile,
 } from "../../utils/RunDefinitionAnchor";
+import { expandStepPresetReferences } from "../../types/StepPresetLinks";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { ChildRunStore } from "./ChildRunStore";
 import { WorkflowLineageRepository } from "./WorkflowLineageRepository";
@@ -42,7 +43,7 @@ export async function readRootDefinitionForChildWrite(
   if (!verified) throw new Error(messages.missing);
   if (isUntrustedRunDefinition(verified.verdict))
     throw new Error(messages.untrusted);
-  const rootFile = verified.workingFile;
+  const rootFile = expandStepPresetReferences(verified.workingFile);
   assertWritableSchema(PERSISTED_STORES.RUN_FILE, rootFile._runtime, rootPath);
   return { descriptor, rootFile };
 }
