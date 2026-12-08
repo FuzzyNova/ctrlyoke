@@ -657,38 +657,59 @@ orchestrated workflow: this plan, `PROPERTIES_PAGES_REDESIGN_PLAN.md` and
     the target's preset lacks was dropped on write); an MCP linked lane's
     wrapper takes only the agent's `name`, not the preset's current one.
 
+- **Round 9 (reviewed 2026-12-08):** three lanes. Menu and list
+  fast-forwarded, leftovers merged (d107d3a51); the editor lane ended
+  `conflict` on `WorkflowStepSanitizer.ts`, merged in 7721c80cf (both lanes
+  carried an editor-claimed `presetLink` through
+  `buildWorkflowStepFromProperties`; kept the editor lane's
+  `withClaimedPresetLink`, which re-fingerprints the claim). `npm test`
+  green on the combined result.
+  - Menu and list (83390f9db): the Add step menu inserts `{ preset, params }`
+    with a `stepPresets` patch (one undo; a script preset whose params become
+    env stays a copy, as MCP does); **Save as preset…** "Link this step";
+    **Edit preset…** in the step menu; the link chip on step rows; Edit preset
+    tooltip on Step presets rows' **Edit step**. References decisions 10 and
+    11 are done, except the final step and lane roots (see Next).
+  - Editor (4286726cd): the banner with Params, **Edit preset**, **Unlink**;
+    read-only content fields; Send/Queue/Update keep an unchanged link
+    (`linkedExecuteUpdate`, host re-checks); **Relink** on a rewound frozen
+    step; the step drawer's Definitions page lists what a linked step uses;
+    `docs/guide/prompt-editor.md` "Linked steps". References decisions 6 and
+    8 and redesign decision 6 are done, apart from the gaps in Next.
+  - Leftovers (b25570157): inline projection root `worktree` copies a
+    library preset into the containing map; rename keeps the entry's slot;
+    linked-step labels use the steps panel's `formatStepDisplayLabel`;
+    Delete says linked steps are detached; `initializeNewWorkflow` adopts
+    against the reused file's maps; the round 8 test gaps.
+  - Review fix (48f919e2c): a marker-only `UPDATE_PROMPT` (Save as preset…
+    "Link this step" sends only the text and marker over the stored step) is
+    re-fingerprinted on the merged step, so a step with `harness`/`model`
+    etc. stays linked. The merge resolution had broken it for everything but
+    prompt-only steps.
+
 ### Next
 
-- **Round 9 (queued 2026-12-07), three lanes, all on Claude `sonnet`
-  interactive except the leftovers lane (Antigravity `gemini-4-neon-high`;
-  Codex weekly quota was at 79%):**
-  - **Linked steps in the editor** (webview + host): references decisions
-    6 and 8 (banner, read-only preset fields, editable display fields and
-    params, **Edit preset**, **Unlink**, **Relink** on a frozen step whose
-    preset still exists), Save/Send/Queue of a linked step keeping the link
-    (`UPDATE_PROMPT`, and `EXECUTE_PROMPT`, which today drops the marker in
-    `buildWorkflowStepFromProperties`), and the step drawer's Definitions
-    page listing what the step uses (redesign decision 6).
-  - **Linked steps in the menu and list** (webview + host): references
-    decisions 10 and 11: the Add step menu inserts `{ preset, params }`
-    with the `stepPresets` patch (one undo), **Save as preset…** "Link this
-    step to the new preset" for **This workflow**, **Edit preset…** in the
-    step context menu, the link chip on the step row, **Edit preset** on
-    Step presets rows. Updates unified decision 6's interim behaviour.
-  - **Round 8 leftovers** (panel + engine): the inline projection root
-    `worktree` copy-in into the containing map; rename keeps the entry's
-    slot in `stepPresets`; the linked-step labels match the steps panel
-    (parallel members, `finalStep`, a named lane wrapper); the Delete
-    title/modal say linked steps are detached; `initializeNewWorkflow`'s
-    `adoptLinkedSteps` uses the reused working file's maps; test gaps (the
-    uncheck modal text, `stepPresetReferenceNames`, in-process joined-child
-    claim writing `frozenSteps`, "start from here" on a frozen child step,
-    `history steps --json` for a pending linked step, an unresolved linked
-    lane root under `edit_step`).
-- **Round 10:** references stage 5 (docs: the step presets guide's
-  "Linked steps", `mcp-tools.md`, dashboard guide, orchestrator template,
-  syntax skill; CHANGELOG **Added** rewrite), whatever round 9 leaves, then
-  a whole-spec audit of all three plans and the move to `dev/implemented/`.
+- **Round 10 (queued 2026-12-08), two lanes:**
+  - **Linked-step gaps** (webview, Claude `sonnet`): the final step (stays
+    linked, references decision 8) gets the link chip and **Edit preset…**
+    in its menu; a linked lane root (`step.workflow.presetLink`, MCP
+    `append_step` with `worktree`) shows the chip (warning style when
+    unresolved) and opens in the editor with the banner and locks; **Relink**
+    clears fields the preset no longer sets and keeps the step's own display
+    overrides; `LinkedStepUses` reuses the `ConditionPresetUsage` helpers and
+    covers lane roots; keep-link tests with a preset that sets `harness`,
+    `model` and `endCondition`.
+  - **Projection undo, docs and CHANGELOG** (Codex `gpt-6.1-terra`): undoing
+    a library worktree pick in an inline projection also removes the copy
+    from the containing map (or the copy is in the same undo entry);
+    `InlineProjectionService`'s `child === frame` case guarded and tested;
+    references stage 5 docs (step presets guide "Linked steps",
+    `mcp-tools.md`, dashboard guide, orchestrator agent template, syntax
+    skill) and the CHANGELOG step presets **Added** rewrite (line 22 still
+    says a preset "is copied into the queue as an ordinary step").
+- **Round 11:** whatever round 10 leaves, then a whole-spec audit of all
+  three plans requirement by requirement, and the move to
+  `dev/implemented/`.
 
 ### Decisions
 
@@ -773,3 +794,10 @@ orchestrated workflow: this plan, `PROPERTIES_PAGES_REDESIGN_PLAN.md` and
 - Round 9 moves the leftovers lane to Antigravity because Codex's weekly
   quota was at 79%; the two references lanes are the larger, riskier work
   and run on Claude `sonnet`.
+- Round 9's two lanes both made `buildWorkflowStepFromProperties` carry an
+  editor-claimed `presetLink`. The merge kept the version that re-fingerprints
+  the claim from the built content (never trusting the sender's fingerprint),
+  and `mergeWorkflowStepUpdate` re-fingerprints again over the merged step,
+  since partial updates (Save as preset… linking) send only the marker.
+- Round 10 puts the docs lane on Codex despite its weekly window reading 79%
+  (stale): it is mostly prose, and Claude carries the riskier webview lane.
