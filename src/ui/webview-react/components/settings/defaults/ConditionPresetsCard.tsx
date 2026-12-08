@@ -27,6 +27,7 @@ import { useElementNarrow } from "@hooks/useElementNarrow";
 import { SettingSourceBadge } from "../../shared/SettingSourceBadge";
 import { hasSettingSourceBadge } from "../../shared/SettingResetButton";
 import { ObjectSettingHeader } from "./ObjectSettingHeader";
+import { newItemsGoToScope } from "../scopeWording";
 
 interface Props {
   settings: FullGlobalSettings;
@@ -118,9 +119,8 @@ export function ConditionPresetsCard({
       <p className="text-xs text-description-fg mb-2">
         Named gates a workflow can attach to its steps. Check a preset to copy
         it into every new workflow; existing workflows are not changed. Built-in
-        presets can&apos;t be edited, but you can duplicate one. New presets go
-        to the scope selected above; an existing preset is edited where it is
-        stored.
+        presets can&apos;t be edited, but you can duplicate one. {newItemsGoToScope(activeScope)}
+        An existing preset is edited where it is stored.
       </p>
       <div
         className="flex items-center gap-1.5 text-xs text-description-fg mb-2"

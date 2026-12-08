@@ -23,6 +23,7 @@ import { useElementNarrow } from "@hooks/useElementNarrow";
 import { Button } from "../../shared/Button";
 import { SettingSourceBadge } from "../../shared/SettingSourceBadge";
 import { ObjectSettingHeader } from "./ObjectSettingHeader";
+import { newItemsGoToScope } from "../scopeWording";
 import { WorktreePresetsEditor } from "../../shared/WorktreePresetsEditor";
 import {
   combinePresetLibraries,
@@ -99,8 +100,8 @@ export function WorktreePresetsCard({
       </div>
       <p className="text-xs text-description-fg mb-2">
         Check a preset to copy it into every new workflow. Built-in presets can
-        be duplicated. New presets go to the scope selected above; an existing
-        preset is edited where it is stored.
+        be duplicated. {newItemsGoToScope(activeScope)} An existing preset is
+        edited where it is stored.
       </p>
       <div
         className="text-xs text-description-fg mb-2"

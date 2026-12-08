@@ -55,6 +55,14 @@ describe("GlobalSettingsDrawer", () => {
       "aria-pressed",
       "false"
     );
+    expect(screen.getByRole("group", { name: "Settings scope" })).toHaveAttribute(
+      "title",
+      "Choose which layer's values to see and edit. New items go to User."
+    );
+    expect(screen.getByRole("button", { name: "Workspace" })).toHaveAttribute(
+      "title",
+      "Show and edit Workspace values; new items go to Workspace"
+    );
     expect(screen.getByText("Statusline Tracking")).toBeInTheDocument();
   });
 

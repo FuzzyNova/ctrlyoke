@@ -51,6 +51,7 @@ import { DRAWER_PAGES, type DrawerPage } from "@/types/drawerPages";
 import { isFindShortcut } from "@utils/findShortcut";
 import { SETTINGS_CATALOG_ENTRIES } from "../settings/settingsCatalog";
 import { buildScopeSettingsView } from "../settings/settingsLayerView";
+import { newItemsGoToScope } from "../settings/scopeWording";
 import {
   SettingsLayerContext,
   type SettingsLayerContextValue,
@@ -418,6 +419,7 @@ export function GlobalSettingsDrawer() {
             <ScopeToggle
               className="ml-2"
               ariaLabel="Settings scope"
+              ariaDescription={`Choose which layer's values to see and edit. ${newItemsGoToScope(activeScope)}`}
               value={activeScope}
               onChange={setActiveScope}
               iconOnly={isNarrow}

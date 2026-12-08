@@ -6,7 +6,6 @@ import type { StepPreset } from "@root/types/CtrlYokeTypes";
 import {
   SETTING_PATHS,
   SETTING_SCOPES,
-  SETTING_WRITE_SCOPE_LABELS,
 } from "@root/types/DashboardConstants";
 import type {
   FullGlobalSettings,
@@ -29,6 +28,7 @@ import {
 import { Button } from "../shared/Button";
 import { SettingSourceBadge } from "../shared/SettingSourceBadge";
 import { ObjectSettingHeader } from "./defaults/ObjectSettingHeader";
+import { newItemsGoToScope } from "./scopeWording";
 import { StepPresetsEditor } from "../shared/StepPresetsEditor";
 
 interface Props {
@@ -105,9 +105,8 @@ export function StepPresetsSection({
       <p className="text-xs text-description-fg">
         Saved steps you can add from the Add step menu, or that an orchestrator
         agent can queue by name. A preset is copied into a workflow when it is
-        used. Built-in presets can be duplicated. New entries are saved to{" "}
-        {SETTING_WRITE_SCOPE_LABELS[activeScope]} settings; an existing entry is
-        edited in the scope that holds it.
+        used. Built-in presets can be duplicated. {newItemsGoToScope(activeScope)}
+        An existing entry is edited in the scope that holds it.
       </p>
       <div
         data-settings-search-id="landmark:definitions.defaultStepPresets"
