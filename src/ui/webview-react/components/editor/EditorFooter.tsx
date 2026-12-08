@@ -1,3 +1,4 @@
+import { useEditedLinkedStep } from "@hooks/useEditedLinkedStep";
 import React, { useCallback } from "react";
 import { useElementNarrow } from "../../hooks/useElementNarrow";
 import { HarnessQuickPicker } from "./HarnessQuickPicker";
@@ -168,8 +169,11 @@ export const EditorFooter: React.FC<EditorFooterProps> = ({
   const isPromptMode = isPromptEditorStepType(stepType);
   // Model, agent, skills and permissions all draw their options from the
   // effective harness, so they share one gate.
+  // A linked step's preset content (harness, model, session…) is read-only.
+  const linkedContentLocked = useEditedLinkedStep()?.contentLocked === true;
   const harnessScopedPickerDisabled =
     isExternallyManaged ||
+    linkedContentLocked ||
     (isBulkMode &&
       (!canBulkEditPromptProperties || bulkHarnessOptionsDisabled));
   const harnessScopedPickerDisabledReason = bulkHarnessOptionsDisabled
@@ -230,6 +234,7 @@ export const EditorFooter: React.FC<EditorFooterProps> = ({
                 showLabel={!isMediumWidth}
                 disabled={
                   isExternallyManaged ||
+                  linkedContentLocked ||
                   (isBulkMode && !canBulkEditPromptProperties)
                 }
                 disabledReason={bulkPropertyDisabledReason}
@@ -264,7 +269,9 @@ export const EditorFooter: React.FC<EditorFooterProps> = ({
                 <ContextQuickPicker
                   isNarrow={isMediumWidth}
                   showLabel={!isMediumWidth}
-                  disabled={isExternallyManaged || isBulkMode}
+                  disabled={
+                    isExternallyManaged || linkedContentLocked || isBulkMode
+                  }
                   disabledReason={
                     bulkPropertyDisabledReason ??
                     "Resume Session cannot be edited for multiple steps."
