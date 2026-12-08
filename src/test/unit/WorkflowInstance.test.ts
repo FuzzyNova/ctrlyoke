@@ -4,9 +4,10 @@ import { SubWorkflowControlRelay } from "../../core/orchestration/SubWorkflowCon
 import * as fs from "fs/promises";
 import * as os from "os";
 import * as path from "path";
-import { suite, test } from "mocha";
+import { setup, suite, teardown, test } from "mocha";
 import type { IEvent, IPty } from "node-pty";
 import { WorkflowInstance } from "../../core/WorkflowInstance";
+import { ConfigurationUtils } from "../../utils/ConfigurationUtils";
 import type { WorkflowExecutionContext } from "../../core/WorkflowExecutor";
 import { PromptFileResolver } from "../../core/PromptFileResolver";
 import { WorkingFileManager } from "../../core/WorkingFileManager";
@@ -3068,6 +3069,98 @@ suite("WorkflowInstance eager working file creation", () => {
         ),
       /Run in Parallel cannot add presets/
     );
+  });
+
+  suite("a new workflow's first step with a presets patch", () => {
+    const seeded = { usedAs: "any", script: "npm test" } as any;
+    let library: typeof ConfigurationUtils.getConditionPresets;
+    let defaults: typeof ConfigurationUtils.getDefaultConditions;
+    let workspace: string;
+
+    const newInstance = () => {
+      const platform = new MockPlatform();
+      return new WorkflowInstance(
+        platform,
+        undefined,
+        new MockIntegrationFactory(platform),
+        () => new MockHarnessIntegration(undefined, false),
+        () => {},
+        () => {},
+        workspace
+      );
+    };
+
+    setup(async () => {
+      workspace = await fs.mkdtemp(
+        path.join(os.tmpdir(), "cy-first-step-presets-")
+      );
+      library = ConfigurationUtils.getConditionPresets;
+      defaults = ConfigurationUtils.getDefaultConditions;
+      ConfigurationUtils.getConditionPresets = () => ({ tests: seeded });
+      ConfigurationUtils.getDefaultConditions = () => ["tests"];
+    });
+
+    teardown(async () => {
+      ConfigurationUtils.getConditionPresets = library;
+      ConfigurationUtils.getDefaultConditions = defaults;
+      await fs.rm(workspace, { recursive: true, force: true });
+    });
+
+    test("writes the patch with the seeded defaults in the one creation write", async () => {
+      const instance = newInstance();
+      const lint = { usedAs: "any", script: "npm run lint" } as any;
+
+      await instance.executeEphemeralPrompt(
+        "go",
+        {},
+        ACTION_TYPES.QUEUE,
+        undefined,
+        {
+          conditions: { lint, tests: seeded },
+          worktreePresets: { isolated: { mode: "managed" } as any },
+        }
+      );
+
+      const written = JSON.parse(
+        await fs.readFile(
+          instance.promptQueue.getState().workingFilePath!,
+          "utf8"
+        )
+      );
+      assert.deepStrictEqual(Object.keys(written.conditions).sort(), [
+        "lint",
+        "tests",
+      ]);
+      assert.deepStrictEqual(Object.keys(written.worktreePresets), [
+        "isolated",
+      ]);
+      assert.strictEqual(written.steps.length, 1);
+      assert.deepStrictEqual(
+        instance.promptQueue.getWorkflowFile().worktreePresets,
+        written.worktreePresets
+      );
+    });
+
+    test("a patch conflicting with a seeded preset refuses before anything is written", async () => {
+      const instance = newInstance();
+
+      await assert.rejects(
+        () =>
+          instance.executeEphemeralPrompt(
+            "go",
+            {},
+            ACTION_TYPES.QUEUE,
+            undefined,
+            { conditions: { tests: { usedAs: "any", script: "other" } as any } }
+          ),
+        /different condition preset named 'tests'/
+      );
+
+      const state = instance.promptQueue.getState();
+      assert.strictEqual(state.workingFilePath, undefined);
+      assert.strictEqual(state.steps.length, 0);
+      assert.deepStrictEqual(await fs.readdir(workspace), []);
+    });
   });
 
   test("deduplicates concurrent ensureEphemeralWorkingFile calls", async () => {

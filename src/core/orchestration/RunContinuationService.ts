@@ -495,7 +495,7 @@ export class RunContinuationService {
     lineageRepository: WorkflowLineageRepository = new WorkflowLineageRepository(),
     allowInterruptedRun: boolean = false,
     position: QueuePosition | number = QUEUE_POSITION.END,
-    /** Condition presets the tail's steps need, added in the same write. */
+    /** Presets the tail's steps need, added in the same write. */
     presetsPatch?: PresetsPatch
   ): Promise<{
     workingFile: WorkingFile;
@@ -613,7 +613,7 @@ export class RunContinuationService {
      * merge-lane check see a file child, which it otherwise never parses.
      */
     incomingWorktreePlans?: readonly (SubWorkflowWorktreePlan | undefined)[],
-    /** Condition presets the steps need, added in the same write. */
+    /** Presets the steps need, added in the same write. */
     presetsPatch?: PresetsPatch
   ): Promise<RunParallelJoinMutationResult> {
     if (position !== QUEUE_POSITION.PARALLEL_WITH_CURRENT) {
@@ -1672,7 +1672,7 @@ export function transformJoinActiveGroup(
     workspaceRoot: string;
     executionRoot?: string;
     incomingWorktreePlans?: readonly (SubWorkflowWorktreePlan | undefined)[];
-    /** Condition presets the steps need, added in the same write. */
+    /** Presets the steps need, added in the same write. */
     presetsPatch?: PresetsPatch;
   },
   ids?: InlineIdAllocator

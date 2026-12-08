@@ -32,7 +32,10 @@ import {
 } from "../types/CtrlYokeTypes";
 import type { SubWorkflowRuntimeMetadata } from "../types/CtrlYokeTypes";
 import { mergePresetsPatch } from "../utils/PresetsPatch";
-import type { PresetsPatch } from "../types/PresetsPatch";
+import {
+  PRESETS_PATCH_ACTIONS,
+  type PresetsPatch,
+} from "../types/PresetsPatch";
 import type {
   ChildRunLaunchContext,
   ChildRunAddress,
@@ -3203,10 +3206,20 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
       false,
       definitionProperties
     );
-    // A file-backed write already applied these once it was durable; a queue
-    // with no working file (an inline projection's) has nothing to write, so
-    // this is what puts them on its in-memory definition. Idempotent.
-    for (const [key, value] of Object.entries(definitionProperties ?? {})) {
+    // The write is durable (or, for a queue with no working file such as an
+    // inline projection's, there is nothing to write): put the properties on
+    // the in-memory definition.
+    this.applyDefinitionProperties(definitionProperties);
+  }
+
+  /**
+   * Put root properties (a merged presets patch) on the cached definition.
+   * The one place that applies a merged presets patch to a queue's memory.
+   */
+  applyDefinitionProperties(
+    properties: Readonly<Record<string, unknown>> | undefined
+  ): void {
+    for (const [key, value] of Object.entries(properties ?? {})) {
       this.updateWorkflowProperty(key, value);
     }
   }
@@ -3312,14 +3325,25 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
     });
   }
 
-  /** Atomically apply one sparse property patch to multiple editable steps. */
+  /**
+   * Atomically apply one sparse property patch to multiple editable steps.
+   * `presetsPatch` is written in the same checked save; a conflicting name
+   * refuses the update.
+   */
   public async updateSteps(
     indices: number[],
     properties: Record<string, unknown>,
-    clearProperties?: string[]
+    clearProperties?: string[],
+    presetsPatch?: PresetsPatch
   ): Promise<void> {
     await this.rewindFailureTargetedBy(indices);
     await this.workingFileManager.runInQueue(async () => {
+      // Resolved before anything mutates: a conflict refuses the update.
+      const mergedPresets = mergePresetsPatch(
+        this.workflowFile,
+        presetsPatch,
+        PRESETS_PATCH_ACTIONS.UPDATE_STEPS
+      );
       const unique = [...new Set(indices)];
       if (unique.length !== indices.length || unique.length === 0) {
         throw new Error(
@@ -3372,7 +3396,10 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
         ? { ...this.workflowFile, steps: [...nextSteps] }
         : this.workflowFile;
       const baseDefinitionRevision = this.bumpDefinitionRevision();
-      await this.persistDefinitionMutation(baseDefinitionRevision);
+      await this.persistDefinitionMutation(
+        baseDefinitionRevision,
+        mergedPresets
+      );
       this.emitStateChange();
     });
   }
@@ -3429,7 +3456,11 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
       throw new Error(`Invalid prompt index: ${index}`);
     }
     // Resolved before anything mutates: a conflict refuses the replace.
-    const mergedPresets = mergePresetsPatch(this.workflowFile, presetsPatch);
+    const mergedPresets = mergePresetsPatch(
+      this.workflowFile,
+      presetsPatch,
+      PRESETS_PATCH_ACTIONS.SAVE_STEP
+    );
     this.assertPendingRewindSuffixIndex(index, "replace");
     this.assertEditableDuringExecution(index, "replace");
     const existingStepId = this.state.steps[index]._runtime?.stepId;

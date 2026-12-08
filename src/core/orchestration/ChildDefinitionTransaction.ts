@@ -5,6 +5,7 @@ import {
 } from "./ChildDefinitionPreflight";
 import * as fs from "fs/promises";
 import { isDeepStrictEqual } from "util";
+import { PRESETS_PATCH_KIND_LIST } from "../../types/PresetsPatch";
 import type {
   AuthoredInlineWorkflowDefinition,
   SubWorkflowStep,
@@ -713,6 +714,7 @@ export class ChildDefinitionTransaction {
                 const newBody = toRunInlineDefinition(
                   {
                     ...projectionRootOf(body),
+                    ...presetCatalogsOf(next),
                     steps: (next.steps ?? []).map(reduceToId),
                     ...(next.parallelGroups?.length
                       ? { parallelGroups: next.parallelGroups }
@@ -998,7 +1000,13 @@ function rootKeysOf<T extends PromptFileWithRuntime>(
   return root;
 }
 
-/** The root keys whose value differs between `before` and `after`, sorted. */
+/**
+ * The root keys whose value differs between `before` and `after`, sorted. A
+ * preset catalog (`conditions`, `worktreePresets`, `stepPresets`) that only
+ * gained entries is not a change: a catalog is definition the child's own
+ * steps resolve against, and a step save's presets patch adds to it. Changing
+ * or removing an entry still counts.
+ */
 export function changedRootKeys(
   before: PromptFile,
   after: PromptFile
@@ -1008,10 +1016,39 @@ export function changedRootKeys(
   const oldEntries = new Map(Object.entries(oldRoot));
   const newEntries = new Map(Object.entries(newRoot));
   return [...new Set([...oldEntries.keys(), ...newEntries.keys()])]
-    .filter(
-      (key) => !isDeepStrictEqual(oldEntries.get(key), newEntries.get(key))
-    )
+    .filter((key) => {
+      const was = oldEntries.get(key);
+      const now = newEntries.get(key);
+      return !(
+        isDeepStrictEqual(was, now) ||
+        (isPresetCatalogKey(key) && onlyGainedEntries(was, now))
+      );
+    })
     .sort();
+}
+
+function isPresetCatalogKey(key: string): boolean {
+  return (PRESETS_PATCH_KIND_LIST as readonly string[]).includes(key);
+}
+
+/** Whether `now` holds every entry `was` held, unchanged (and `was` may be absent). */
+function onlyGainedEntries(was: unknown, now: unknown): boolean {
+  if (typeof now !== "object" || now === null) return false;
+  if (was === undefined) return true;
+  if (typeof was !== "object" || was === null) return false;
+  const after = now as Record<string, unknown>;
+  return Object.entries(was).every(([name, preset]) =>
+    isDeepStrictEqual(preset, after[name])
+  );
+}
+
+/** The preset catalogs `next` holds, to carry into the committed body. */
+function presetCatalogsOf(next: PromptFile): Partial<PromptFile> {
+  const catalogs: Record<string, unknown> = {};
+  for (const kind of PRESETS_PATCH_KIND_LIST) {
+    if (next[kind] !== undefined) catalogs[kind] = next[kind];
+  }
+  return catalogs as Partial<PromptFile>;
 }
 
 /** The body's projection without its steps, groups and final step. */

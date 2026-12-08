@@ -13,40 +13,33 @@
  * Callers apply the result in the same write as the step, so one undo removes
  * both and a refusal writes nothing. Webview-safe.
  */
-import { CONDITION_PRESET_NAME_PATTERN } from "../types/ConditionPresetResolver";
 import {
+  PRESETS_PATCH_ACTIONS,
   PRESETS_PATCH_KIND_LABELS,
   PRESETS_PATCH_KIND_LIST,
   type PresetsPatch,
+  type PresetsPatchAction,
   type PresetsPatchKind,
   type PresetsPatchTarget,
 } from "../types/PresetsPatch";
 import {
   decidePresetCarry,
   PRESET_CARRY_DECISIONS,
+  PRESET_NAME_PATTERN,
 } from "../types/PresetResolution";
-import { WORKTREE_PRESET_NAME_PATTERN } from "../types/WorktreePresetResolver";
 import { getDeclaredPreset } from "./McpNamedPresets";
 import { jsonDeepEqual } from "./JsonDeepEqual";
 import { isRecord } from "./JsonTypeGuards";
-
-/** The shared preset name rule: a letter, then letters, digits, `_` or `-`. */
-const STEP_PRESET_NAME_PATTERN = /^[A-Za-z][A-Za-z0-9_-]*$/;
-
-const NAME_PATTERNS: Record<PresetsPatchKind, RegExp> = {
-  conditions: CONDITION_PRESET_NAME_PATTERN,
-  worktreePresets: WORKTREE_PRESET_NAME_PATTERN,
-  stepPresets: STEP_PRESET_NAME_PATTERN,
-};
 
 /** A patch name the target already holds with different content. */
 export class PresetsPatchConflictError extends Error {
   constructor(
     readonly kind: PresetsPatchKind,
-    readonly presetName: string
+    readonly presetName: string,
+    action: PresetsPatchAction = PRESETS_PATCH_ACTIONS.ADD_STEP
   ) {
     super(
-      `Cannot add the step: this workflow already has a different ${PRESETS_PATCH_KIND_LABELS[kind]} named '${presetName}'. Rename or remove it, then try again.`
+      `Cannot ${action}: this workflow already has a different ${PRESETS_PATCH_KIND_LABELS[kind]} named '${presetName}'. Rename or remove it, then try again.`
     );
     this.name = "PresetsPatchConflictError";
   }
@@ -58,12 +51,14 @@ export class PresetsPatchConflictError extends Error {
  * already identical). The result doubles as the root properties to write with
  * the step. Never mutates its inputs.
  *
+ * @param action What the patch is written with; the conflict error names it.
  * @throws PresetsPatchConflictError a name holds different content
  * @throws Error a map in the patch is not an object of presets
  */
 export function mergePresetsPatch(
   existing: PresetsPatchTarget | undefined,
-  patch: unknown
+  patch: unknown,
+  action: PresetsPatchAction = PRESETS_PATCH_ACTIONS.ADD_STEP
 ): PresetsPatch | undefined {
   if (patch === undefined || patch === null) return undefined;
   if (!isRecord(patch)) {
@@ -81,7 +76,7 @@ export function mergePresetsPatch(
       Readonly<Record<string, unknown>> | undefined;
     let merged: Record<string, unknown> | undefined;
     for (const [name, preset] of Object.entries(additions)) {
-      if (!NAME_PATTERNS[kind].test(name) || !isRecord(preset)) {
+      if (!PRESET_NAME_PATTERN.test(name) || !isRecord(preset)) {
         throw new Error(`Invalid ${label} '${name}' in the patch.`);
       }
       const decision = decidePresetCarry(
@@ -90,7 +85,7 @@ export function mergePresetsPatch(
         jsonDeepEqual
       );
       if (decision === PRESET_CARRY_DECISIONS.BAKE) {
-        throw new PresetsPatchConflictError(kind, name);
+        throw new PresetsPatchConflictError(kind, name, action);
       }
       if (decision === PRESET_CARRY_DECISIONS.CARRY) {
         merged ??= { ...(current ?? {}) };

@@ -1579,6 +1579,50 @@ suite("InlineProjectionService", () => {
     assert.strictEqual(await fs.readFile(runPath, "utf8"), before);
   });
 
+  test("a multi-select update commits its presets patch into the inline definition's own maps, and a conflict writes nothing", async () => {
+    const { runAddress, runPath } = await promoteToRun();
+    viewAs(orchestrator, [[CLIENT_A, runAddress]]);
+    const revision = (await readJson(runPath)).definitionRevision ?? 1;
+    const address = await orchestrator.openInlineProjection(
+      CLIENT_A,
+      runAddress,
+      wrapperId
+    );
+    const gate = { usedAs: "any", script: "npm test" } as any;
+    const inlineOf = async () =>
+      authoredOf(((await readJson(runPath)).steps![1] as any).workflow) as any;
+
+    await orchestrator.updateStepsInQueue(
+      mutationFor(address, revision),
+      [0],
+      { endCondition: { use: "tests" } },
+      undefined,
+      CLIENT_A,
+      { conditions: { tests: gate } }
+    );
+    const after = await readJson(runPath);
+    assert.strictEqual(after.definitionRevision, revision + 1);
+    const definition = await inlineOf();
+    assert.deepStrictEqual(definition.steps[0].endCondition, { use: "tests" });
+    assert.deepStrictEqual(definition.conditions, { tests: gate });
+    assert.strictEqual((after as any).conditions, undefined);
+
+    const before = await fs.readFile(runPath, "utf8");
+    await assert.rejects(
+      () =>
+        orchestrator.updateStepsInQueue(
+          mutationFor(address, revision + 1),
+          [0],
+          { preCondition: { use: "tests" } },
+          undefined,
+          CLIENT_A,
+          { conditions: { tests: { usedAs: "any", script: "other" } as any } }
+        ),
+      /Cannot update the steps: .*different condition preset named 'tests'/
+    );
+    assert.strictEqual(await fs.readFile(runPath, "utf8"), before);
+  });
+
   test("an insert, a property and a rename each commit once", async () => {
     const { runAddress, runPath } = await promoteToRun();
     viewAs(orchestrator, [[CLIENT_A, runAddress]]);

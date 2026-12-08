@@ -2691,6 +2691,70 @@ suite("PromptQueue State Machine Tests", () => {
       assert.strictEqual(written.definitionRevision, revision + 1);
     });
 
+    test("updateSteps writes the patch in the same revision as the edited steps", async () => {
+      const revision = queue.getState().definitionRevision ?? 1;
+
+      await queue.updateSteps(
+        [0, 1],
+        { endCondition: { use: "tests" } },
+        undefined,
+        { conditions: { tests: gate }, worktreePresets: { isolated } }
+      );
+
+      const written = await readDraft();
+      assert.deepStrictEqual(
+        written.steps.map((step: any) => step.endCondition),
+        [{ use: "tests" }, { use: "tests" }]
+      );
+      assert.deepStrictEqual(written.conditions, { tests: gate });
+      assert.deepStrictEqual(written.worktreePresets, { isolated });
+      assert.strictEqual(written.definitionRevision, revision + 1);
+      assert.deepStrictEqual((queue as any).workflowFile.conditions, {
+        tests: gate,
+      });
+    });
+
+    test("a conflicting preset refuses updateSteps and changes nothing, naming the operation", async () => {
+      await queue.appendSteps(
+        [{ prompt: "seed" }],
+        "test",
+        QUEUE_POSITION.END,
+        [],
+        { conditions: { tests: gate } }
+      );
+      const before = await fs.readFile(draftPath, "utf8");
+
+      await assert.rejects(
+        () =>
+          queue.updateSteps(
+            [0],
+            { endCondition: { use: "tests" } },
+            undefined,
+            {
+              conditions: { tests: { usedAs: "any", script: "other" } as any },
+            }
+          ),
+        /Cannot update the steps: .*different condition preset named 'tests'/
+      );
+      await assert.rejects(
+        () =>
+          queue.replaceStep(
+            0,
+            { prompt: "no" },
+            {
+              conditions: { tests: { usedAs: "any", script: "other" } as any },
+            }
+          ),
+        /Cannot save the step: /
+      );
+
+      assert.strictEqual(await fs.readFile(draftPath, "utf8"), before);
+      assert.strictEqual(
+        (queue.getState().steps[0] as any).endCondition,
+        undefined
+      );
+    });
+
     test("a conflicting preset refuses appendSteps, replaceStep and insertStepAfterIndex and changes nothing", async () => {
       await queue.appendSteps(
         [{ prompt: "seed" }],

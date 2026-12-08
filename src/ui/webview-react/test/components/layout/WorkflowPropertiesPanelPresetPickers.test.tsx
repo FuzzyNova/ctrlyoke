@@ -248,7 +248,7 @@ describe("WorkflowPropertiesPanel preset pickers", () => {
   describe("Reset all to defaults seeds step presets", () => {
     const libStep: StepPreset = { step: { prompt: "From the library." } };
 
-    it("writes the seeded map in one step presets message", () => {
+    it("writes the seeded map in the same properties update as the rest", () => {
       setGlobal({
         stepPresets: { libStep },
         defaultStepPresets: ["fix-tests", "libStep"],
@@ -260,19 +260,40 @@ describe("WorkflowPropertiesPanel preset pickers", () => {
       fireEvent.click(
         screen.getByRole("button", { name: "Reset all to defaults" })
       );
-      const writes = sent(MESSAGE_TYPES.SET_WORKFLOW_STEP_PRESET);
-      expect(writes).toHaveLength(1);
-      const presets = writes[0]?.presets as Record<string, StepPreset>;
+      // One write, so one undo entry; no separate step presets message.
+      expect(sent(MESSAGE_TYPES.SET_WORKFLOW_STEP_PRESET)).toEqual([]);
+      const updates = propertyUpdates();
+      expect(updates).toHaveLength(1);
+      const presets = updates[0]?.stepPresets as Record<string, StepPreset>;
       expect(Object.keys(presets)).toEqual(["fix-tests", "libStep"]);
       expect(presets.libStep).toEqual(libStep);
     });
 
-    it("writes nothing when the map is already as seeded", () => {
+    it("leaves step presets out of the update when the map is already as seeded", () => {
       render(<WorkflowPropertiesPanel />);
       fireEvent.click(
         screen.getByRole("button", { name: "Reset all to defaults" })
       );
       expect(sent(MESSAGE_TYPES.SET_WORKFLOW_STEP_PRESET)).toEqual([]);
+      const [update] = propertyUpdates();
+      expect(update).toBeDefined();
+      expect(update).not.toHaveProperty("stepPresets");
+    });
+
+    it("clears the step presets key when nothing is seeded", () => {
+      useSettingsStore.getState().setWorkflowProperties({
+        stepPresets: { old: { step: { prompt: "Old." } } },
+      });
+      setGlobal({ defaultStepPresets: [] });
+      render(<WorkflowPropertiesPanel />);
+      fireEvent.click(
+        screen.getByRole("button", { name: "Reset all to defaults" })
+      );
+      const [update] = propertyUpdates();
+      expect(update).toHaveProperty("stepPresets", undefined);
+      expect(sent(MESSAGE_TYPES.UPDATE_WORKFLOW_PROPERTIES)[0]).toMatchObject({
+        clearedProperties: expect.arrayContaining(["stepPresets"]),
+      });
     });
 
     it("leaves step presets alone in an inline projection", () => {

@@ -1,5 +1,9 @@
 import { SUB_WORKFLOW_SOURCE_KINDS } from "../../types/SubWorkflowTypes";
 import { isDeepStrictEqual } from "util";
+import {
+  PRESETS_PATCH_KIND_LIST,
+  type PresetsPatch,
+} from "../../types/PresetsPatch";
 import { isMultiStepInlineDefinition } from "../../types/CtrlYokeTypes";
 import type {
   AuthoredInlineWorkflowDefinition,
@@ -167,7 +171,10 @@ export interface InlineNewWrapperResult {
 export type ChildDefinitionBody = Pick<
   WorkingFile,
   "steps" | "parallelGroups" | "finalStep"
->;
+> & {
+  /** Presets the edit added to the child's own catalogs, merged on commit. */
+  presets?: PresetsPatch;
+};
 
 /**
  * What an edit in a joined child's run-mode frame (or a definition frame below
@@ -478,7 +485,11 @@ export function assertFileTrustedRootsUnchanged(
   }
 }
 
-/** A joined projection's workflow-level keys (name and properties): read-only in run mode (Q3). */
+/**
+ * A joined projection's workflow-level keys (name and properties): read-only
+ * in run mode (Q3). The preset catalogs are left out: they are definition, not
+ * settings, and {@link presetAdditions} governs what an edit may do to them.
+ */
 function childRootKeys(projection: PromptFile): Partial<WorkingFile> {
   const {
     steps,
@@ -489,7 +500,34 @@ function childRootKeys(projection: PromptFile): Partial<WorkingFile> {
     ...root
   } = projection as WorkingFile;
   void [steps, parallelGroups, finalStep, runtime, definitionRevision];
+  for (const kind of PRESETS_PATCH_KIND_LIST) delete root[kind];
   return root;
+}
+
+/**
+ * The presets an edit added to a joined projection's catalogs (a step save's
+ * presets patch): the entries `after` holds that `before` does not. Undefined
+ * when it added none. `null` when the edit changed or removed an existing
+ * entry, which a run view may not do.
+ */
+function presetAdditions(
+  before: PromptFile,
+  after: PromptFile
+): PresetsPatch | undefined | null {
+  let additions: Record<string, Record<string, unknown>> | undefined;
+  for (const kind of PRESETS_PATCH_KIND_LIST) {
+    const was = (before[kind] ?? {}) as Record<string, unknown>;
+    const now = (after[kind] ?? {}) as Record<string, unknown>;
+    for (const name of Object.keys(was)) {
+      if (!isDeepStrictEqual(was[name], now[name])) return null;
+    }
+    for (const name of Object.keys(now)) {
+      if (!Object.prototype.hasOwnProperty.call(was, name)) {
+        ((additions ??= {})[kind] ??= {})[name] = now[name];
+      }
+    }
+  }
+  return additions as PresetsPatch | undefined;
 }
 
 /**
@@ -1218,14 +1256,22 @@ export class InlineProjectionService {
         throw new Error(limitMessage);
       }
       let authored: AuthoredInlineWorkflowDefinition | undefined;
+      let childPresets: PresetsPatch | undefined;
       if (session.joined) {
         const after = currentProjection(session.queue);
-        // Q3: a run's workflow name and properties stay read-only.
-        if (!isDeepStrictEqual(childRootKeys(staged), childRootKeys(after))) {
+        // Q3: a run's workflow name and properties stay read-only. Preset
+        // catalogs may only gain entries (a step save's presets patch).
+        const additions = presetAdditions(staged, after);
+        if (
+          additions === null ||
+          !isDeepStrictEqual(childRootKeys(staged), childRootKeys(after))
+        ) {
           restoreSessionQueue(session, staged);
           throw new Error(INLINE_RUN_VIEW_PROPERTIES_READ_ONLY_MESSAGE);
         }
+        childPresets = additions;
         if (
+          !childPresets &&
           isDeepStrictEqual(
             childDefinitionKey(staged),
             childDefinitionKey(after)
@@ -1256,7 +1302,13 @@ export class InlineProjectionService {
       };
       try {
         if (frame.committed) {
-          await this.commitFrame(clientId, frame, authored, expected);
+          await this.commitFrame(
+            clientId,
+            frame,
+            authored,
+            expected,
+            childPresets
+          );
         } else {
           await this.commitUncommittedChain(clientId, authored!, expected);
         }
@@ -1506,7 +1558,9 @@ export class InlineProjectionService {
     expected: {
       expectedDefinitionRevision: number;
       expectedDescriptorRevision: number;
-    }
+    },
+    /** A joined child's added presets, written with its definition. */
+    childPresets?: PresetsPatch
   ): Promise<number> {
     const child = this.childCommitTarget(clientId, frame);
     const identified =
@@ -1536,7 +1590,10 @@ export class InlineProjectionService {
       address: child.runAddress,
       body:
         child === frame
-          ? childDefinitionOf(frame.session.queue)
+          ? {
+              ...childDefinitionOf(frame.session.queue),
+              ...(childPresets ? { presets: childPresets } : {}),
+            }
           : childDefinitionWithWrapper(child, frame, authored!, identified!),
       expectedRootRevision: frame.session.baseRevision,
     });

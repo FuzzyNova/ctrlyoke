@@ -333,5 +333,39 @@ suite("joined inline child: allowed and refused actions", () => {
         ["harness", "model"]
       );
     });
+
+    test("changedRootKeys lets a preset catalog gain entries and refuses a changed or removed one", () => {
+      const gate = { usedAs: "any", script: "npm test" } as any;
+      const before: WorkingFile = {
+        startedAt: 1,
+        definitionRevision: 1,
+        steps: [{ prompt: "a" }],
+        conditions: { tests: gate },
+      };
+      assert.deepStrictEqual(
+        changedRootKeys(before, {
+          ...before,
+          conditions: { tests: gate, lint: gate },
+          worktreePresets: { isolated: { mode: "managed" } },
+          stepPresets: { fix: { step: { prompt: "fix" } } },
+        }),
+        []
+      );
+      assert.deepStrictEqual(
+        changedRootKeys(before, {
+          ...before,
+          conditions: { tests: { ...gate, script: "other" } },
+        }),
+        ["conditions"]
+      );
+      assert.deepStrictEqual(
+        changedRootKeys(before, { ...before, conditions: {} }),
+        ["conditions"]
+      );
+      assert.deepStrictEqual(
+        changedRootKeys(before, { ...before, conditions: undefined }),
+        ["conditions"]
+      );
+    });
   });
 });

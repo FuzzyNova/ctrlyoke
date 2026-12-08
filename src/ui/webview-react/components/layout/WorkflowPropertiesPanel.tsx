@@ -1648,22 +1648,31 @@ const WorkflowPropertiesPanelInner: React.FC<{
       worktreePresets,
     } satisfies Record<keyof EditableWorkflowProperties, unknown>;
     setSessionIdInput("");
-    postWorkflowPropertiesUpdate(resetValues);
-    // Step presets are written by their own message (a whole-map write), not
-    // through the properties update. Nothing refers to a step preset yet, so
-    // the reset keeps none of the workflow's own.
-    replaceWorkflowStepPresets(
+    // Step presets ride the same properties update (one write, one undo
+    // entry). Nothing refers to a step preset yet, so the reset keeps none of
+    // the workflow's own. Left out entirely when the map is already as seeded.
+    const resetStepPresets = resetPresets(
       ownStepPresets,
-      resetPresets(
-        ownStepPresets,
-        seedPresets<StepPreset>(
-          BUILT_IN_STEP_PRESETS,
-          globalSettings.stepPresets,
-          globalSettings.defaultStepPresets
-        ).presets,
-        {}
-      )
+      seedPresets<StepPreset>(
+        BUILT_IN_STEP_PRESETS,
+        globalSettings.stepPresets,
+        globalSettings.defaultStepPresets
+      ).presets,
+      {}
     );
+    const stepPresetsChanged =
+      JSON.stringify(ownStepPresets) !== JSON.stringify(resetStepPresets);
+    postWorkflowPropertiesUpdate({
+      ...resetValues,
+      ...(stepPresetsChanged
+        ? {
+            stepPresets:
+              Object.keys(resetStepPresets).length === 0
+                ? undefined
+                : resetStepPresets,
+          }
+        : {}),
+    });
   }, [
     ownStepPresets,
     globalSettings,

@@ -1,5 +1,9 @@
 import * as assert from "assert";
-import type { PresetsPatch } from "../../types/PresetsPatch";
+import {
+  PRESETS_PATCH_ACTIONS,
+  type PresetsPatch,
+  type PresetsPatchAction,
+} from "../../types/PresetsPatch";
 import {
   hasPresetsPatch,
   mergePatchIntoPatch,
@@ -108,6 +112,34 @@ suite("PresetsPatch", () => {
             "Cannot add the step: this workflow already has a different condition preset named 'tests'. Rename or remove it, then try again.",
         }
       );
+    });
+
+    test("names the operation in the conflict, defaulting to adding the step", () => {
+      const clash = (action?: PresetsPatchAction) =>
+        mergePresetsPatch(
+          { conditions: { tests: gate("a") } },
+          { conditions: { tests: gate("b") } },
+          action
+        );
+      assert.throws(() => clash(), /Cannot add the step: /);
+      for (const action of Object.values(PRESETS_PATCH_ACTIONS)) {
+        assert.throws(
+          () => clash(action),
+          new RegExp(`Cannot ${action}: this workflow`)
+        );
+      }
+    });
+
+    test("shares one name rule across the three kinds", () => {
+      for (const kind of ["conditions", "worktreePresets", "stepPresets"]) {
+        assert.throws(
+          () => mergePresetsPatch({}, { [kind]: { "1bad": gate("x") } }),
+          /Invalid .* '1bad' in the patch/
+        );
+        assert.doesNotThrow(() =>
+          mergePresetsPatch({}, { [kind]: { "ok_name-2": gate("x") } })
+        );
+      }
     });
 
     test("words the conflict for each kind", () => {

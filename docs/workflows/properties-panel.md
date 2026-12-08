@@ -156,8 +156,8 @@ the Add step menu offers every preset regardless. Create a preset with **Save as
 Preset…** on a step; the section has no form for starting one from scratch.
 
 **Reset all to defaults** replaces the workflow's step presets with the ones your
-settings seed (`defaults.stepPresets`) as a separate write from the other
-properties, so undo takes two steps.
+settings seed (`defaults.stepPresets`), in the same change as the other
+properties, so one undo restores them all.
 
 Each row shows the preset's type, description and the first line of its step.
 Expand a workflow row to edit its description, params and **Available to agents

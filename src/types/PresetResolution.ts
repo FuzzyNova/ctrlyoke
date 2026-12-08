@@ -6,6 +6,13 @@
  *
  * Webview-safe: no imports.
  */
+/**
+ * Valid preset names, for every kind (the workflow schema's `propertyNames`
+ * pattern on `conditions`, `worktreePresets` and `stepPresets`): a letter, then
+ * letters, digits, `_` or `-`.
+ */
+export const PRESET_NAME_PATTERN = /^[A-Za-z][A-Za-z0-9_-]*$/;
+
 export type PresetResolution<Value, Reason extends string> =
   | { resolved: true; value: Value }
   | {

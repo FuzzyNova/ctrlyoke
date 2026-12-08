@@ -329,14 +329,17 @@ export class WorkflowStepHandlers {
       return;
     }
     try {
+      const presetsPatch = pickPresetsPatch(message);
       await this.mutationCoordinator.prepareDefinitionMutation(ctx, message);
       await orchestrator.updateStepsInQueue(
         this.mutationCoordinator.asWorkflowDefinitionMutation(message),
         message.indices,
         message.properties,
         message.clearProperties,
-        ctx.clientId
+        ctx.clientId,
+        presetsPatch
       );
+      await this.pushPropertiesAfterPresetsPatch(ctx, presetsPatch);
       await this.mutationCoordinator.publishViewIdentity(ctx);
     } catch (error) {
       Log.error("[WorkflowStepHandlers] Failed to update steps:", error);

@@ -239,6 +239,7 @@ suite("WorkflowStepHandlers — bulk step updates", () => {
       { enabled: false },
       [],
       "panel",
+      undefined,
     ]);
     assert.deepStrictEqual(coordinator.calls, [
       "prepareDefinitionMutation",
@@ -783,6 +784,82 @@ suite("WorkflowStepHandlers — success-path client echo", () => {
     assert.deepStrictEqual(coordinator.calls, [
       "prepareDefinitionMutation",
       "publishViewIdentity",
+    ]);
+  });
+
+  test("handleUpdateSteps forwards the presets patch and republishes properties", async () => {
+    const calls: unknown[][] = [];
+    const events: string[] = [];
+    const orchestrator = makeOrchestrator({
+      updateStepsInQueue: async (...args: unknown[]) => {
+        calls.push(args);
+        events.push("update");
+      },
+    });
+    const handlers = new WorkflowStepHandlers(
+      () => orchestrator,
+      {
+        sendWorkflowPropertiesToSettings: async () => {
+          events.push("properties");
+        },
+      } as unknown as DashboardSettingsSync,
+      new RecordingMutationCoordinator()
+    );
+    const conditions = { tests: { usedAs: "any", script: "npm test" } };
+
+    await handlers.handleUpdateSteps(makeCtx(), {
+      indices: [0, 1],
+      properties: { endCondition: { use: "tests" } },
+      conditions,
+    } as any);
+    await handlers.handleUpdateSteps(makeCtx(), {
+      indices: [0],
+      properties: { enabled: false },
+    } as any);
+
+    assert.deepStrictEqual(calls[0][5], { conditions });
+    assert.strictEqual(calls[1][5], undefined);
+    assert.deepStrictEqual(events, ["update", "properties", "update"]);
+  });
+
+  test("handleUndoRedoSync restores the steps and the preset maps a step save added in one pass", async () => {
+    const events: string[] = [];
+    const written: Record<string, unknown>[] = [];
+    const orchestrator = makeOrchestrator({
+      syncStepsForUndoRedo: async () => {
+        events.push("steps");
+        return { definitionRevision: 5, descriptorRevision: 1 };
+      },
+    });
+    const handlers = new WorkflowStepHandlers(
+      () => orchestrator,
+      {
+        handleUpdateWorkflowProperties: async (
+          _mutation: unknown,
+          properties: Record<string, unknown>
+        ) => {
+          events.push("properties");
+          written.push(properties);
+          return false;
+        },
+      } as unknown as DashboardSettingsSync,
+      new RecordingMutationCoordinator()
+    );
+
+    // The undo snapshot predates the step and its copied presets.
+    await handlers.handleUndoRedoSync(makeCtx(), {
+      steps: [{ prompt: "one" }],
+      workflowProperties: { maxSteps: 3 },
+      clearedWorkflowProperties: ["conditions", "worktreePresets"],
+    } as any);
+
+    assert.deepStrictEqual(events, ["steps", "properties"]);
+    assert.deepStrictEqual(written, [
+      {
+        maxSteps: 3,
+        conditions: undefined,
+        worktreePresets: undefined,
+      },
     ]);
   });
 

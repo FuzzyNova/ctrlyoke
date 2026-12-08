@@ -48,3 +48,14 @@ export type PresetsPatch = {
 
 /** The preset maps a definition holds, as a patch is merged against them. */
 export type PresetsPatchTarget = Readonly<PresetsPatch>;
+
+/** What a patch is written with, as an error message names it. */
+export const PRESETS_PATCH_ACTIONS = {
+  ADD_STEP: "add the step",
+  SAVE_STEP: "save the step",
+  SAVE_FINAL_STEP: "save the final step",
+  UPDATE_STEPS: "update the steps",
+} as const;
+
+export type PresetsPatchAction =
+  (typeof PRESETS_PATCH_ACTIONS)[keyof typeof PRESETS_PATCH_ACTIONS];

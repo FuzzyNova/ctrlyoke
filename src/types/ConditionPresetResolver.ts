@@ -26,10 +26,14 @@ import type {
 } from "./CtrlYokeTypes";
 import { resolveRetryBudgetMaxRetries } from "../utils/RetryBudget";
 import { getDeclaredPreset } from "../utils/McpNamedPresets";
-import { unresolvedPreset, type PresetResolution } from "./PresetResolution";
+import {
+  PRESET_NAME_PATTERN,
+  unresolvedPreset,
+  type PresetResolution,
+} from "./PresetResolution";
 
 /** Valid `conditions` keys (the workflow schema's `propertyNames` pattern). */
-export const CONDITION_PRESET_NAME_PATTERN = /^[A-Za-z][A-Za-z0-9_-]*$/;
+export const CONDITION_PRESET_NAME_PATTERN = PRESET_NAME_PATTERN;
 
 /** Valid names in a preset's `params` (an environment-variable name). */
 export const CONDITION_PRESET_PARAM_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;

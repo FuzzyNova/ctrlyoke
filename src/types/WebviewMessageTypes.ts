@@ -3726,7 +3726,7 @@ export interface UpdateStepColorMessage {
 }
 
 /** Apply one property patch to several editable steps. */
-export interface UpdateStepsMessage {
+export interface UpdateStepsMessage extends PresetsPatch {
   type: typeof MESSAGE_TYPES.UPDATE_STEPS;
   indices: number[];
   properties: Record<string, unknown>;

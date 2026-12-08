@@ -58,7 +58,10 @@ import {
 } from "../types/DashboardConstants";
 import { isRecord } from "../utils/JsonTypeGuards";
 import { mergePresetsPatch } from "../utils/PresetsPatch";
-import type { PresetsPatch } from "../types/PresetsPatch";
+import {
+  PRESETS_PATCH_ACTIONS,
+  type PresetsPatch,
+} from "../types/PresetsPatch";
 import {
   applyStepPresetMutation,
   type StepPresetMutation,
@@ -337,8 +340,16 @@ export function transformUndoRedo(
  */
 export function transformDefinitionReplacement(
   source: WorkingFile,
-  staged: Pick<WorkingFile, "steps" | "parallelGroups" | "finalStep">
+  staged: Pick<WorkingFile, "steps" | "parallelGroups" | "finalStep"> & {
+    /** Presets the edit added to the child's catalogs; a conflict refuses it. */
+    presets?: PresetsPatch;
+  }
 ): { workingFile: WorkingFile; result: undefined } {
+  const mergedPresets = mergePresetsPatch(
+    source,
+    staged.presets,
+    PRESETS_PATCH_ACTIONS.SAVE_STEP
+  );
   const runtimeById = new Map(
     (source.steps ?? []).flatMap((step) =>
       step._runtime?.stepId ? [[step._runtime.stepId, step._runtime]] : []
@@ -379,7 +390,7 @@ export function transformDefinitionReplacement(
     keepsGroupId(group.id) ? { ...group } : { ...group, id: ids.groupId() }
   );
   const { workingFile } = transformUndoRedo(source, steps, parallelGroups);
-  const next: WorkingFile = { ...workingFile };
+  const next: WorkingFile = { ...workingFile, ...(mergedPresets ?? {}) };
   if (staged.finalStep) {
     const { _runtime: _stagedRuntime, ...definition } =
       stripViewOnlyWorkflowStepFields(staged.finalStep);
@@ -2729,7 +2740,7 @@ export class WorkingFileManager {
     step: WorkflowStep,
     expectedDefinitionRevision: number,
     lineageRepository: WorkflowLineageRepository = new WorkflowLineageRepository(),
-    /** Condition presets the step needs, written in the same revision. */
+    /** Presets the step needs, written in the same revision. */
     presetsPatch?: PresetsPatch
   ): Promise<{
     workingFile: WorkingFile;
@@ -2849,7 +2860,11 @@ export class WorkingFileManager {
       expectedDefinitionRevision,
       (source) => {
         // Resolved first: a conflicting name refuses the update before any write.
-        const mergedPresets = mergePresetsPatch(source, presetsPatch);
+        const mergedPresets = mergePresetsPatch(
+          source,
+          presetsPatch,
+          PRESETS_PATCH_ACTIONS.SAVE_STEP
+        );
         const topology = normalizeParallelGroupTopology({
           steps: source.steps ?? [],
           parallelGroups: source.parallelGroups,
@@ -2956,7 +2971,9 @@ export class WorkingFileManager {
     properties: Partial<WorkflowStep>,
     expectedDefinitionRevision: number,
     lineageRepository: WorkflowLineageRepository = new WorkflowLineageRepository(),
-    clearProperties?: string[]
+    clearProperties?: string[],
+    /** Presets the updated steps refer to, written in the same revision. */
+    presetsPatch?: PresetsPatch
   ): Promise<{
     workingFile: WorkingFile;
     definitionRevision: number;
@@ -2968,6 +2985,12 @@ export class WorkingFileManager {
       runRef,
       expectedDefinitionRevision,
       (source) => {
+        // Resolved first: a conflicting name refuses the update before any write.
+        const mergedPresets = mergePresetsPatch(
+          source,
+          presetsPatch,
+          PRESETS_PATCH_ACTIONS.UPDATE_STEPS
+        );
         const steps = [...(source.steps ?? [])];
         const unique = [...new Set(indices)];
         if (unique.length !== indices.length || unique.length === 0) {
@@ -3007,7 +3030,11 @@ export class WorkingFileManager {
           source
         );
         return {
-          workingFile: { ...source, steps: nextSteps },
+          workingFile: {
+            ...source,
+            steps: nextSteps,
+            ...(mergedPresets ?? {}),
+          },
           result: undefined,
         };
       },
@@ -3041,7 +3068,11 @@ export class WorkingFileManager {
       expectedDefinitionRevision,
       (source) => {
         // Resolved first: a conflicting name refuses the update before any write.
-        const mergedPresets = mergePresetsPatch(source, presetsPatch);
+        const mergedPresets = mergePresetsPatch(
+          source,
+          presetsPatch,
+          PRESETS_PATCH_ACTIONS.SAVE_FINAL_STEP
+        );
         const transformed = transformFinalStep(
           source,
           finalStep,
@@ -3884,13 +3915,6 @@ export class WorkingFileManager {
           "_runtime",
         ],
       });
-      if (options.definitionProperties) {
-        for (const [key, value] of Object.entries(
-          options.definitionProperties
-        )) {
-          this.queueAccess.updateWorkflowProperty(key, value);
-        }
-      }
     };
 
     if (alreadyLocked) {

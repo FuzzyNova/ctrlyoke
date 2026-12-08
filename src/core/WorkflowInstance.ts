@@ -187,7 +187,10 @@ import type {
   HeadlessApprovalRequestMessage,
   HeadlessControlTargetMessage,
 } from "../types/WebviewMessageTypes";
-import type { PresetsPatch } from "../types/PresetsPatch";
+import {
+  PRESETS_PATCH_ACTIONS,
+  type PresetsPatch,
+} from "../types/PresetsPatch";
 import { hasPresetsPatch, mergePresetsPatch } from "../utils/PresetsPatch";
 import { Log } from "../utils/Log";
 import {
@@ -5225,9 +5228,15 @@ export class WorkflowInstance
   async updateStepsInQueue(
     indices: number[],
     properties: Record<string, unknown>,
-    clearProperties?: string[]
+    clearProperties?: string[],
+    presetsPatch?: PresetsPatch
   ): Promise<void> {
-    await this.promptQueue.updateSteps(indices, properties, clearProperties);
+    await this.promptQueue.updateSteps(
+      indices,
+      properties,
+      clearProperties,
+      presetsPatch
+    );
     const currentState = this.promptQueue.getState();
     this.dashboardSink?.updateStepsExtended(
       currentState.steps,
@@ -5255,7 +5264,8 @@ export class WorkflowInstance
       // Resolved before anything changes: a conflict refuses the save.
       const mergedPresets = mergePresetsPatch(
         this.promptQueue.getWorkflowFile(),
-        presetsPatch
+        presetsPatch,
+        PRESETS_PATCH_ACTIONS.SAVE_FINAL_STEP
       );
       const normalized = buildMergedFinalStepEdit(
         this.promptQueue.getWorkflowFile().finalStep,
@@ -5263,9 +5273,7 @@ export class WorkflowInstance
         clearProperties
       );
       this.promptQueue.updateWorkflowProperty("finalStep", normalized);
-      for (const [key, value] of Object.entries(mergedPresets ?? {})) {
-        this.promptQueue.updateWorkflowProperty(key, value);
-      }
+      this.promptQueue.applyDefinitionProperties(mergedPresets);
       await this.promptQueue.updateWorkingFileProperties({
         finalStep: normalized,
         ...(mergedPresets ?? {}),
@@ -5534,8 +5542,15 @@ export class WorkflowInstance
       Log.debug(
         `[inst:${this.id.slice(0, 8)}] executeEphemeralPrompt: no existing workflow — initializing new with name="${workflowName}", shouldRun=${shouldRun}, action=${action}`
       );
-      await this.initializeNewWorkflow([step], workflowName);
-      await this.applyPresetsPatchToNewWorkflow(presetsPatch);
+      await this.initializeNewWorkflow(
+        [step],
+        workflowName,
+        undefined,
+        false,
+        undefined,
+        [],
+        presetsPatch
+      );
 
       if (shouldRun) {
         await this.executeLoadedPromptFile(stepHarness);
@@ -5610,26 +5625,6 @@ export class WorkflowInstance
         }
       }
     }
-  }
-
-  /**
-   * Add a first step's presets to the workflow just created for it. Creating
-   * the workflow is not an undoable edit, so this follows the creation as its
-   * own write rather than riding a step write. A name the new workflow's
-   * seeded defaults hold with different content refuses it.
-   */
-  private async applyPresetsPatchToNewWorkflow(
-    presetsPatch: PresetsPatch | undefined
-  ): Promise<void> {
-    const mergedPresets = mergePresetsPatch(
-      this.promptQueue.getWorkflowFile(),
-      presetsPatch
-    );
-    if (!mergedPresets) return;
-    for (const [key, value] of Object.entries(mergedPresets)) {
-      this.promptQueue.updateWorkflowProperty(key, value);
-    }
-    await this.promptQueue.updateWorkingFileProperties(mergedPresets);
   }
 
   /**
@@ -8376,8 +8371,17 @@ export class WorkflowInstance
     originalFilePath?: string,
     reuseExistingWorkingFile: boolean = false,
     notificationMessage?: string,
-    parallelGroups: ParallelGroupDefinition[] = []
+    parallelGroups: ParallelGroupDefinition[] = [],
+    /**
+     * Presets the first step refers to. Merged against the settings-seeded
+     * maps before anything is written, so a conflicting name refuses the
+     * creation with nothing on disk, and written with the seeded defaults.
+     */
+    presetsPatch?: PresetsPatch
   ): Promise<string | undefined> {
+    // Resolved before any state changes or writes: a conflict refuses it all.
+    const seededDefaults = PromptFileLoader.populateSettingsDefaults({});
+    const mergedPresets = mergePresetsPatch(seededDefaults, presetsPatch);
     // Set instance-level name so getSummary() returns it immediately
     this.workflowName = displayName;
     this.setSourceDefinition(originalFilePath);
@@ -8419,11 +8423,13 @@ export class WorkflowInstance
         // user's VS Code defaults on any machine. onlyIfUndefined ensures
         // any properties already written (e.g. from ensureEphemeralWorkingFile)
         // are not overwritten.
-        const defaults = PromptFileLoader.populateSettingsDefaults({});
+        const defaults = { ...seededDefaults, ...(mergedPresets ?? {}) };
         if (Object.keys(defaults).length > 0) {
           await this.promptQueue.updateWorkingFileProperties(defaults, {
             onlyIfUndefined: true,
-            settingsDefaultedKeys: Object.keys(defaults),
+            settingsDefaultedKeys: Object.keys(seededDefaults).filter(
+              (key) => !(mergedPresets && key in mergedPresets)
+            ),
           });
         }
       } catch (error) {
@@ -8446,7 +8452,7 @@ export class WorkflowInstance
         };
       }
     } else {
-      promptFile = { steps, parallelGroups };
+      promptFile = { steps, parallelGroups, ...(mergedPresets ?? {}) };
     }
     this.promptQueue.loadPrompts(promptFile, workingFilePath);
 

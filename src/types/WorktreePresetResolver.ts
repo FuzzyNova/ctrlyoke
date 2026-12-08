@@ -23,10 +23,14 @@ import type {
   WorktreePresets,
 } from "./CtrlYokeTypes";
 import { getDeclaredPreset } from "../utils/McpNamedPresets";
-import { unresolvedPreset, type PresetResolution } from "./PresetResolution";
+import {
+  PRESET_NAME_PATTERN,
+  unresolvedPreset,
+  type PresetResolution,
+} from "./PresetResolution";
 
 /** Valid `worktreePresets` keys (the workflow schema's `propertyNames` pattern). */
-export const WORKTREE_PRESET_NAME_PATTERN = /^[A-Za-z][A-Za-z0-9_-]*$/;
+export const WORKTREE_PRESET_NAME_PATTERN = PRESET_NAME_PATTERN;
 
 export const WORKTREE_PRESET_UNRESOLVED_REASONS = {
   UNKNOWN_PRESET: "unknownPreset",

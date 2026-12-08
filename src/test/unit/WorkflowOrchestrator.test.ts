@@ -5491,6 +5491,117 @@ suite("WorkflowOrchestrator addressed start position", () => {
     }
   });
 
+  test("a refused presets patch on a completed-step edit leaves the run unrewound", async () => {
+    const workspace = await fs.mkdtemp(
+      path.join(os.tmpdir(), "ctrlyoke-completed-edit-patch-refused-")
+    );
+    try {
+      const completedSteps = [
+        {
+          prompt: "completed prefix",
+          _runtime: { startedAt: 1, completedAt: 2 },
+        },
+        {
+          prompt: "completed suffix",
+          _runtime: { startedAt: 3, completedAt: 4 },
+        },
+      ];
+      const draftManager = new WorkingFileManager({
+        getWorkingFilePath: () => undefined,
+        getSteps: () => completedSteps,
+        getCurrentIndex: () => completedSteps.length,
+        getStatus: () => EXECUTION_STATES.COMPLETED,
+        getDefinitionRevision: () => 1,
+        setDefinitionRevision: () => undefined,
+        getWorkflowName: () => "Completed edit",
+        mergeDiskSteps: () => [],
+        emitStateChange: () => undefined,
+        getFinalStepRuntime: () => undefined,
+        updateWorkflowProperty: () => undefined,
+      });
+      const { workflowKey } = await draftManager.createWorkingFile(
+        "completed-edit-refused",
+        completedSteps,
+        workspace,
+        "Completed edit"
+      );
+      const promoted = await draftManager.promoteToNewRun(
+        workspace,
+        workflowKey,
+        Date.now()
+      );
+      const repository = new WorkflowLineageRepository();
+      const withPreset = await WorkingFileManager.updatePropertiesAtRun(
+        workspace,
+        workflowKey,
+        promoted.runRef,
+        { worktreePresets: { isolated: { mode: "managed" } } },
+        1,
+        repository
+      );
+      const descriptorBefore = await repository.readDescriptor(
+        workspace,
+        workflowKey
+      );
+      const before = await fs.readFile(promoted.workingFilePath);
+
+      const orchestrator = createTestOrchestrator();
+      const internal = orchestrator as any;
+      internal.currentWorkspaceFolderPath = workspace;
+      internal.instances = new Map();
+      internal.retiredInstances = new Map();
+      internal.externalRunWatchCoordinator =
+        createEmptyExternalRunWatchCoordinator();
+      internal.viewAddressRegistry = new Map([
+        [
+          PANEL_CLIENT_ID,
+          {
+            workflowKey,
+            kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+            runRef: promoted.runRef,
+          },
+        ],
+      ]);
+      internal.viewMessageSinks = new Map();
+      internal.lineageRepository = repository;
+
+      await assert.rejects(
+        () =>
+          orchestrator.updateCompletedPromptInQueue(
+            {
+              address: {
+                workflowKey,
+                kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+                runRef: promoted.runRef,
+              },
+              expectedDefinitionRevision: withPreset.definitionRevision,
+              expectedDescriptorRevision: descriptorBefore.revision,
+            },
+            1,
+            "edited suffix",
+            {},
+            undefined,
+            undefined,
+            PANEL_CLIENT_ID,
+            { worktreePresets: { isolated: { mode: "merge-back" } as any } }
+          ),
+        /Cannot save the step: .*different worktree preset named 'isolated'/
+      );
+
+      assert.deepStrictEqual(
+        await fs.readFile(promoted.workingFilePath),
+        before,
+        "the refused save must not have made the rewind durable"
+      );
+      assert.strictEqual(
+        (await repository.readDescriptor(workspace, workflowKey)).revision,
+        descriptorBefore.revision
+      );
+    } finally {
+      await fs.rm(workspace, { recursive: true, force: true });
+    }
+  });
+
   test("a never-run draft's start position edits the draft in place instead of seeding a run", async () => {
     const workspace = await fs.mkdtemp(
       path.join(os.tmpdir(), "ctrlyoke-addressed-draft-start-position-")
@@ -5956,6 +6067,70 @@ suite("WorkflowOrchestrator explicit append and continue", () => {
       assert.strictEqual(
         await fs.readFile(latest.workingFilePath, "utf8"),
         latestBefore
+      );
+    } finally {
+      await fs.rm(workspace, { recursive: true, force: true });
+    }
+  });
+
+  test("append and continue writes a presets patch with the tail, and refuses a conflicting one before writing", async () => {
+    const workspace = await fs.mkdtemp(
+      path.join(os.tmpdir(), "ctrlyoke-append-continue-patch-")
+    );
+    try {
+      const run = await createRun(workspace);
+      const { orchestrator, internal } = createHarness(
+        workspace,
+        run.workflowKey,
+        run.runRef
+      );
+      internal.buildWorkflowInstance = () => ({
+        executeContinuationAtRun: async () => undefined,
+      });
+      const gate = { usedAs: "any", script: "npm test" } as any;
+      const descriptor = await new WorkflowLineageRepository().readDescriptor(
+        workspace,
+        run.workflowKey
+      );
+
+      const first = await orchestrator.appendAndContinueAtRun(
+        { workflowKey: run.workflowKey, runRef: run.runRef },
+        [{ prompt: "tail" }],
+        1,
+        descriptor.revision,
+        PANEL_CLIENT_ID,
+        {
+          conditions: { tests: gate },
+          worktreePresets: { isolated: { mode: "managed" } as any },
+        }
+      );
+
+      const written = JSON.parse(
+        await fs.readFile(run.workingFilePath, "utf8")
+      );
+      assert.strictEqual(written.steps.at(-1).prompt, "tail");
+      assert.deepStrictEqual(written.conditions, { tests: gate });
+      assert.deepStrictEqual(written.worktreePresets, {
+        isolated: { mode: "managed" },
+      });
+      assert.strictEqual(written.definitionRevision, 2);
+
+      const before = await fs.readFile(run.workingFilePath, "utf8");
+      await assert.rejects(
+        () =>
+          orchestrator.appendAndContinueAtRun(
+            { workflowKey: run.workflowKey, runRef: run.runRef },
+            [{ prompt: "refused" }],
+            first.definitionRevision,
+            first.descriptorRevision,
+            PANEL_CLIENT_ID,
+            { conditions: { tests: { usedAs: "any", script: "other" } as any } }
+          ),
+        /different condition preset named 'tests'/
+      );
+      assert.strictEqual(
+        await fs.readFile(run.workingFilePath, "utf8"),
+        before
       );
     } finally {
       await fs.rm(workspace, { recursive: true, force: true });

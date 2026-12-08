@@ -3381,6 +3381,62 @@ suite("WorkingFileManager", () => {
       assert.strictEqual(await fs.readFile(runFilePath, "utf8"), before);
     });
 
+    test("updateStepsAtRun writes a presets patch with the edited steps and refuses a conflicting one", async () => {
+      const { workflowKey, runRef, runFilePath } = await makeIdleRun(
+        EXECUTION_STATES.IDLE,
+        true
+      );
+      const gate = { usedAs: "any", script: "npm test" } as any;
+
+      const updated = await WorkingFileManager.updateStepsAtRun(
+        workspace,
+        workflowKey,
+        runRef,
+        [0],
+        { endCondition: { use: "tests" } } as any,
+        1,
+        undefined,
+        undefined,
+        { conditions: { tests: gate } }
+      );
+      assert.strictEqual(updated.definitionRevision, 2);
+      const after = JSON.parse(await fs.readFile(runFilePath, "utf8"));
+      assert.deepStrictEqual(after.steps[0].endCondition, { use: "tests" });
+      assert.deepStrictEqual(after.conditions, { tests: gate });
+
+      const before = await fs.readFile(runFilePath, "utf8");
+      await assert.rejects(
+        () =>
+          WorkingFileManager.updateStepsAtRun(
+            workspace,
+            workflowKey,
+            runRef,
+            [0],
+            { preCondition: { use: "tests" } } as any,
+            2,
+            undefined,
+            undefined,
+            { conditions: { tests: { ...gate, script: "other" } } }
+          ),
+        /Cannot update the steps: .*different condition preset named 'tests'/
+      );
+      await assert.rejects(
+        () =>
+          WorkingFileManager.updateFinalStepAtRun(
+            workspace,
+            workflowKey,
+            runRef,
+            { prompt: "wrap up" } as any,
+            undefined,
+            2,
+            undefined,
+            { conditions: { tests: { ...gate, script: "other" } } }
+          ),
+        /Cannot save the final step: /
+      );
+      assert.strictEqual(await fs.readFile(runFilePath, "utf8"), before);
+    });
+
     test("insertStepAtRun writes worktree and step preset patches too", async () => {
       const { workflowKey, runRef, runFilePath } = await makeIdleRun();
       const result = await WorkingFileManager.insertStepAtRun(

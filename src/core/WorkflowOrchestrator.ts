@@ -209,8 +209,11 @@ import type {
 } from "../types/WebviewMessageTypes";
 import type { PendingParallelGroupRange } from "./ParallelGroupTopology";
 import { Log } from "../utils/Log";
-import { mergePresetsPatch } from "../utils/PresetsPatch";
-import type { PresetsPatch } from "../types/PresetsPatch";
+import { hasPresetsPatch, mergePresetsPatch } from "../utils/PresetsPatch";
+import {
+  PRESETS_PATCH_ACTIONS,
+  type PresetsPatch,
+} from "../types/PresetsPatch";
 import {
   applyStepPresetMutation,
   describeStepPresetMutation,
@@ -581,20 +584,6 @@ class DirectContinueStoppedError extends Error {
   constructor() {
     super("The sub-workflow run was stopped before it started");
     this.name = "DirectContinueStoppedError";
-  }
-}
-
-/**
- * Write a merged presets patch onto an inline projection's queue, as root
- * properties of the definition the projection edits. The projection commits
- * the step and these properties together.
- */
-function applyMergedPresetsToQueue(
-  queue: PromptQueue,
-  mergedPresets: PresetsPatch | undefined
-): void {
-  for (const [key, value] of Object.entries(mergedPresets ?? {})) {
-    queue.updateWorkflowProperty(key, value);
   }
 }
 
@@ -7346,7 +7335,9 @@ export class WorkflowOrchestrator
     indices: number[],
     properties: Record<string, unknown>,
     clearProperties?: string[],
-    clientId: string = this.PANEL_CLIENT_ID
+    clientId: string = this.PANEL_CLIENT_ID,
+    /** See {@link updatePromptInQueue}. */
+    presetsPatch?: PresetsPatch
   ): Promise<void> {
     const updateProperties = buildPromptStepChange(
       undefined,
@@ -7359,7 +7350,8 @@ export class WorkflowOrchestrator
         await instance.updateStepsInQueue(
           indices,
           updateProperties,
-          clearProperties
+          clearProperties,
+          presetsPatch
         );
         await this.recordDefinitionWrite(undefined, clientId);
         return;
@@ -7373,7 +7365,8 @@ export class WorkflowOrchestrator
             instance.updateStepsInQueue(
               indices,
               updateProperties,
-              clearProperties
+              clearProperties,
+              presetsPatch
             ),
           (workspaceRoot) =>
             WorkingFileManager.updateStepsAtRun(
@@ -7384,13 +7377,52 @@ export class WorkflowOrchestrator
               updateProperties as Partial<WorkflowStep>,
               runMutation.expectedDefinitionRevision,
               this.lineageRepository,
-              clearProperties
+              clearProperties,
+              presetsPatch
             ).then((written) => written.definitionRevision)
         );
       },
       inline: (queue) =>
-        queue.updateSteps(indices, updateProperties, clearProperties),
+        queue.updateSteps(
+          indices,
+          updateProperties,
+          clearProperties,
+          presetsPatch
+        ),
     });
+  }
+
+  /**
+   * Throw the patch's conflict error when it can't be merged into the run's
+   * current definition (the resident queue's, else the run file's). Lets a
+   * caller refuse a save before it changes anything.
+   */
+  private async assertPresetsPatchAppliesToRun(
+    runAddress: Extract<
+      WorkflowDefinitionMutation["address"],
+      { kind: typeof WORKFLOW_VIEW_ADDRESS_KIND.RUN }
+    >,
+    presetsPatch: PresetsPatch | undefined
+  ): Promise<void> {
+    if (!hasPresetsPatch(presetsPatch)) return;
+    const live = this.findResidentInstanceForRun(
+      runAddress.workflowKey,
+      runAddress.runRef
+    );
+    const definition = live
+      ? live.promptQueue.getWorkflowFile()
+      : await WorkingFileManager.readWorkingFileFromDisk(
+          WorkflowPaths.runFilePath(
+            this.requireWorkspaceRoot(),
+            runAddress.workflowKey,
+            runAddress.runRef
+          )
+        );
+    mergePresetsPatch(
+      definition,
+      presetsPatch,
+      PRESETS_PATCH_ACTIONS.SAVE_STEP
+    );
   }
 
   /**
@@ -7422,6 +7454,8 @@ export class WorkflowOrchestrator
       );
     }
     const runAddress = mutation.address;
+    // Checked before the rewind is made durable: a refused save is a no-op.
+    await this.assertPresetsPatchAppliesToRun(runAddress, presetsPatch);
     const rewind = await this.setStartPositionAtRun(
       runAddress,
       index,
@@ -7491,10 +7525,10 @@ export class WorkflowOrchestrator
   }
 
   /**
-   * @param presetsPatch Condition presets the step needs (a step preset's
-   *   carried conditions). They land in the same write as the step, so one undo
-   *   removes both; a name the target holds with different content refuses the
-   *   whole insert and writes nothing.
+   * @param presetsPatch Presets the step needs (a step preset's carried
+   *   conditions, or library presets it refers to). They land in the same write
+   *   as the step, so one undo removes both; a name the target holds with
+   *   different content refuses the whole insert and writes nothing.
    * @returns A warning naming steps whose references the insert shifted.
    */
   async insertWorkflowStepAfterIndex(
@@ -7547,20 +7581,15 @@ export class WorkflowOrchestrator
         );
         return warning;
       },
-      inline: async (queue) => {
-        // Resolved before the insert so a conflict leaves the projection as is.
-        const mergedPresets = mergePresetsPatch(
-          queue.getWorkflowFile(),
-          presetsPatch
-        );
-        const warning = await queue.insertStepAfterIndex(
+      inline: (queue) =>
+        // The patch is merged first and written with the step, so a conflict
+        // leaves the projection as is.
+        queue.insertStepAfterIndex(
           afterIndex,
           sanitizeClipboardWorkflowStep(step),
-          INSERT_STEP_SOURCE_LABELS[source]
-        );
-        applyMergedPresetsToQueue(queue, mergedPresets);
-        return warning;
-      },
+          INSERT_STEP_SOURCE_LABELS[source],
+          presetsPatch
+        ),
     });
   }
 
@@ -7691,7 +7720,11 @@ export class WorkflowOrchestrator
       inline: async (queue) => {
         // Resolved before the write so a conflict leaves the projection as is.
         const mergedPresets = finalStep
-          ? mergePresetsPatch(queue.getWorkflowFile(), presetsPatch)
+          ? mergePresetsPatch(
+              queue.getWorkflowFile(),
+              presetsPatch,
+              PRESETS_PATCH_ACTIONS.SAVE_FINAL_STEP
+            )
           : undefined;
         queue.updateWorkflowProperty(
           PROMPT_PROPERTIES.FINAL_STEP,
@@ -7703,7 +7736,7 @@ export class WorkflowOrchestrator
               )
             : undefined
         );
-        applyMergedPresetsToQueue(queue, mergedPresets);
+        queue.applyDefinitionProperties(mergedPresets);
       },
     });
   }
