@@ -214,13 +214,11 @@ copies retain this setting.
 
 ## Step presets {#step-presets}
 
-A step preset is a reusable whole step. When you add or queue one, ctrlyoke
-copies the step into the workflow; the new step does not remain linked to the
-preset, so later preset edits do not change steps already added. A preset can
-be declared in the workflow's root `stepPresets` map, the workspace settings
-library, or the user settings library. Built-in presets are also available in
-the dashboard. When names overlap, the first match wins in this order:
-workflow map, workspace library, user library, then built-ins.
+A step preset is a reusable whole step, declared in the workflow's
+`stepPresets` map, the workspace settings library, or the user settings
+library. Built-in presets are also available in the dashboard. When names
+overlap, the workflow map wins, followed by the workspace library, user
+library, and built-ins.
 
 The built-ins are `fix-tests`, `lint-and-commit` and `merge-branch`. The
 `merge-branch` preset asks for `branch` and defaults it to `main`.
@@ -235,7 +233,8 @@ workflow when it is used.
 
 Choosing a preset in the **Add step** menu inserts a linked step, copying the
 preset into the workflow's `stepPresets` first when it came from a library or
-the built-ins. Click the preset chip on a linked step, or choose **Edit
+the built-ins. A script preset whose params become environment values is
+inserted as an ordinary copy. Click the preset chip on a linked step, or choose **Edit
 Preset…** in its menu, to edit the preset.
 
 The dashboard's **Add step** menu groups presets by prompt, script and
@@ -254,24 +253,44 @@ the workflow before an agent can queue it. An agent's `append_step` call can
 name a preset and supply its params, but the preset provides the whole step. Carried condition presets are added along with
 the queued step.
 
+### Linked steps
+
 ```yaml
 stepPresets:
-  review-branch:
-    description: Review a named branch
+  changelog-commit:
+    description: Update the changelog and commit
     params:
-      branch:
-        description: Branch to review
+      area: { description: What changed }
     step:
-      prompt: Review the changes on {branch} and report any risks.
+      name: Changelog ({area})
+      prompt: Add a CHANGELOG entry for the {area} change, then commit...
+steps:
+  - prompt: Implement the parser change...
+  - preset: changelog-commit
+    params: { area: parser }
+  - prompt: Implement the CLI change...
+  - preset: changelog-commit
+    params: { area: CLI }
 ```
 
-A step written as a reference, `{ preset: review-branch, params: { branch: main } }`,
-stays linked to the workflow's own preset. Editing that preset updates every
-linked step that hasn't started yet, including the steps of a run in progress,
-and renaming the preset keeps the steps linked to it. A step that has started
-keeps the text it ran, and a linked step you edit directly becomes an ordinary
-step. Deleting the preset leaves its linked steps as ordinary steps with the
-text they had. Undo restores the preset and the linked steps together.
+A reference resolves against its definition's own map. A single-step inline
+root uses its containing definition's map; a multi-step inline definition and
+a file child use their own maps. There is no fallback to the library or
+built-ins. Choosing a library or built-in preset copies it into the appropriate
+map so the workflow remains self-contained.
+
+Preset edits update linked steps while they are pending, including during a
+run. A step freezes at its first attempt and retries use the frozen content.
+`finalStep` stays linked and uses the current preset on each pass. An unknown
+preset or missing required parameter produces a warning, prevents launch and
+fails `ctrlyoke validate` (disabled steps are allowed).
+
+The editor's banner offers **Params**, **Edit preset**, **Unlink** and, for a
+rewound frozen step, **Relink**; see [Linked steps in the prompt editor](/guide/prompt-editor#linked-steps).
+Copying and pasting keeps the link when the destination has a matching preset;
+otherwise it pastes the expanded step. Renaming retargets pending references.
+Deleting or removing a referenced preset asks for confirmation and detaches
+its linked steps. Preset edits and their updates to linked steps are undoable.
 
 ## Comparing output {#comparing-output}
 
