@@ -14,6 +14,7 @@ import type { TerminalSession } from "@store/terminalStore";
 import { Icon } from "../../shared/Icon";
 import { FocusModeButton } from "./FocusModeButton";
 import { READ_LAST_RESPONSE_SHORTCUT } from "@hooks/useReadLastResponseKeyHandler";
+import { useTouchTap } from "@hooks/useTouchTap";
 
 export interface OutputSectionHeaderProps {
   activeOutputTab: OutputTab;
@@ -91,6 +92,7 @@ export const OutputSectionHeader: React.FC<OutputSectionHeaderProps> = ({
   outputFontSize,
   onOutputFontSizeChange,
 }) => {
+  const collapseTap = useTouchTap(onToggleCollapse);
   return (
     <div
       ref={refCallback}
@@ -100,7 +102,7 @@ export const OutputSectionHeader: React.FC<OutputSectionHeaderProps> = ({
         <button
           type="button"
           className="icon-btn cy-section-header-btn appearance-none"
-          onClick={onToggleCollapse}
+          {...collapseTap}
           aria-label="Collapse output"
           title={withPanelShortcutHint(
             "Collapse output",

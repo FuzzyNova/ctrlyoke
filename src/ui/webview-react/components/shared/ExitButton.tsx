@@ -1,11 +1,17 @@
 import React from "react";
 import { Icon } from "./Icon";
+import { useTouchTap } from "@hooks/useTouchTap";
 
 interface ExitButtonProps extends Omit<
   React.ButtonHTMLAttributes<HTMLButtonElement>,
-  "children" | "aria-label"
+  "children" | "aria-label" | "onClick"
 > {
   "aria-label": string;
+  /**
+   * Runs on a click, or on a touch tap as the finger lifts (see useTouchTap):
+   * the event is the click or the touchend.
+   */
+  onClick?: (event: React.SyntheticEvent<HTMLElement>) => void;
 }
 
 /**
@@ -23,14 +29,19 @@ export const ExitButton: React.FC<ExitButtonProps> = ({
   className = "",
   type = "button",
   "aria-label": ariaLabel,
+  onClick,
   ...props
-}) => (
-  <button
-    type={type}
-    className={`${EXIT_BUTTON_CLASS} ${className}`}
-    aria-label={ariaLabel}
-    {...props}
-  >
-    <Icon name="close" className={EXIT_BUTTON_ICON_CLASS} />
-  </button>
-);
+}) => {
+  const tap = useTouchTap((event) => onClick?.(event));
+  return (
+    <button
+      type={type}
+      className={`${EXIT_BUTTON_CLASS} ${className}`}
+      aria-label={ariaLabel}
+      {...props}
+      {...tap}
+    >
+      <Icon name="close" className={EXIT_BUTTON_ICON_CLASS} />
+    </button>
+  );
+};

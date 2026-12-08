@@ -38,6 +38,7 @@ import {
 import { withPanelShortcutHint } from "@utils/platform";
 import { useIsReadOnlyRunModeFrame } from "@hooks/useIsViewingInlineProjection";
 import { useRunModeSelectionLock } from "@hooks/useRunModeSelectionLock";
+import { useTouchTap } from "@hooks/useTouchTap";
 import { triggerPanelAnimation } from "@utils/panelAnimation";
 import { EDITOR_SECTION_ID } from "@utils/focusMode";
 import { getExternalReadOnlyLabel } from "@utils/externalRunner";
@@ -298,6 +299,7 @@ const EditorSectionInner: React.FC = () => {
     triggerPanelAnimation();
     toggleEditorCollapse();
   }
+  const collapseTap = useTouchTap(handleToggle);
 
   const replySessionId = replyContext && (
     <span title={replyContext.sessionId}>
@@ -332,7 +334,7 @@ const EditorSectionInner: React.FC = () => {
         <button
           type="button"
           className="icon-btn cy-section-header-btn appearance-none"
-          onClick={handleToggle}
+          {...collapseTap}
           aria-label="Collapse editor"
           title={withPanelShortcutHint(
             "Collapse editor",

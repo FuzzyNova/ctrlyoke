@@ -2179,6 +2179,23 @@ describe("WorkflowStepsPanel Add step menu", () => {
     expect(useUiStore.getState().stepsCollapsed).toBe(false);
   });
 
+  it("collapses on a touch tap on the header but not on a tap on Add", () => {
+    render(<WorkflowStepsPanel />);
+    const tap = (element: HTMLElement) => {
+      fireEvent.touchStart(element, { touches: [{ clientX: 5, clientY: 5 }] });
+      fireEvent.touchEnd(element, {
+        touches: [],
+        changedTouches: [{ clientX: 5, clientY: 5 }],
+      });
+    };
+
+    tap(screen.getByRole("button", { name: "Add step" }));
+    expect(useUiStore.getState().stepsCollapsed).toBe(false);
+
+    tap(screen.getByRole("button", { name: /^Collapse steps/ }));
+    expect(useUiStore.getState().stepsCollapsed).toBe(true);
+  });
+
   it("does not collapse the panel when Enter is pressed on the button", () => {
     render(<WorkflowStepsPanel />);
     fireEvent.keyDown(screen.getByRole("button", { name: "Add step" }), {

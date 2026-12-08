@@ -242,6 +242,23 @@ describe("EditorSection", () => {
     );
   });
 
+  it("collapses on a touch tap even when the browser drops the click", () => {
+    render(<EditorSection />);
+
+    const collapseButton = screen.getByRole("button", {
+      name: "Collapse editor",
+    });
+    fireEvent.touchStart(collapseButton, {
+      touches: [{ clientX: 5, clientY: 5 }],
+    });
+    fireEvent.touchEnd(collapseButton, {
+      touches: [],
+      changedTouches: [{ clientX: 5, clientY: 5 }],
+    });
+
+    expect(useUiStore.getState().editorCollapsed).toBe(true);
+  });
+
   it("activates the collapse control from Space", async () => {
     const user = userEvent.setup();
     render(<EditorSection />);

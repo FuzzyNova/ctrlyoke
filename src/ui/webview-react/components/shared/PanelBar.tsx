@@ -2,6 +2,7 @@ import React from "react";
 import { Icon } from "./Icon";
 import type { PanelShortcutTarget } from "@root/types/DashboardConstants";
 import { withPanelShortcutHint } from "@utils/platform";
+import { useTouchTap } from "@hooks/useTouchTap";
 
 interface PanelBarProps {
   /** Section title (shown in horizontal bars, hidden in vertical bars) */
@@ -28,6 +29,7 @@ export const PanelBar: React.FC<PanelBarProps> = ({
   onClick,
   shortcutTarget,
 }) => {
+  const tap = useTouchTap(onClick);
   const tooltip = shortcutTarget
     ? withPanelShortcutHint(`Expand ${title}`, shortcutTarget)
     : undefined;
@@ -37,7 +39,7 @@ export const PanelBar: React.FC<PanelBarProps> = ({
       <button
         type="button"
         className="flex h-full w-full appearance-none flex-col items-center justify-start gap-1 border-0 bg-transparent p-0 pt-1.5 text-description-fg transition-colors hover:text-foreground"
-        onClick={onClick}
+        {...tap}
         aria-label={`Expand ${title}`}
         title={tooltip}
       >
@@ -52,7 +54,7 @@ export const PanelBar: React.FC<PanelBarProps> = ({
     <button
       type="button"
       className="cy-panel-bar"
-      onClick={onClick}
+      {...tap}
       aria-label={`Expand ${title}`}
       title={tooltip}
     >
