@@ -2,14 +2,18 @@
  * Step presets as `append_step` and `workflow_status` expose them to an agent.
  *
  * Lookup uses only the workflow's presets that are available to agents.
- * The preset is copied into the queue as an ordinary step; an agent supplies
- * only its params, a display name and, for a prompt preset, a worktree preset.
+ * The queued step stays linked to the preset (`STEP_PRESET_REFERENCES_PLAN.md`
+ * decision 13), so the author's later preset fixes reach it until it starts;
+ * an agent supplies only its params, a display name and, for a prompt preset,
+ * a worktree preset. A script preset whose params become literal env values
+ * is the one copy, because a reference cannot carry `mcpLiteralEnvKeys`.
  */
 import {
   getStepType,
   type ConditionPreset,
   type PromptStep,
   type StepPreset,
+  type SubWorkflowStep,
   type WorkflowStep,
   type WorkingFile,
 } from "../types/CtrlYokeTypes";
@@ -26,6 +30,10 @@ import {
   materializeStepPreset,
   type StepPresetCatalogs,
 } from "../types/StepPresetMaterializer";
+import {
+  expandStepPresetReferences,
+  isLinkedStep,
+} from "../types/StepPresetLinks";
 import { BUILT_IN_STEP_PRESETS } from "../types/BuiltInStepPresets";
 import { ConfigurationUtils } from "./ConfigurationUtils";
 import { getDeclaredPreset } from "./McpNamedPresets";
@@ -184,4 +192,80 @@ export function materializeMcpStepPreset(
     defaultMaxRetries
   );
   return { step: wrapAsLane(promptStep), conditionsPatch: {} };
+}
+
+/**
+ * The linked step an `append_step` `{ preset }` item queues, in the form the
+ * read boundary gives it (expanded, carrying its `presetLink`), so the append
+ * path validates it like any step and the write boundary stores
+ * `{ preset, params, name? }`. With `worktree` it is a lane whose inline root
+ * is the reference plus the worktree preset's copy; the lane resolves against
+ * the parent's map (decision 2).
+ *
+ * `materialized` is the copy {@link materializeMcpStepPreset} built for the
+ * same item. Returns undefined when the step must stay a copy: a script
+ * preset whose params became literal env values.
+ *
+ * @throws Error when the expansion cannot resolve, which the copy's
+ *   materialization would already have reported.
+ */
+export function linkMcpPresetStep(
+  workingFile: WorkingFile,
+  item: McpAppendPresetStepInput,
+  materialized: WorkflowStep
+): WorkflowStep | undefined {
+  if (
+    !item.worktree &&
+    (materialized as { mcpLiteralEnvKeys?: string[] }).mcpLiteralEnvKeys?.length
+  ) {
+    return undefined;
+  }
+  const params =
+    item.params && Object.keys(item.params).length > 0
+      ? { params: { ...item.params } }
+      : {};
+  let reference: Record<string, unknown>;
+  if (item.worktree) {
+    const wrapper = materialized as SubWorkflowStep;
+    const root = wrapper.workflow as { worktree?: unknown };
+    reference = {
+      type: STEP_TYPES.WORKFLOW,
+      ...(wrapper.name === undefined ? {} : { name: wrapper.name }),
+      ...(wrapper.enabled === undefined ? {} : { enabled: wrapper.enabled }),
+      ...(wrapper.color === undefined ? {} : { color: wrapper.color }),
+      workflow: {
+        preset: item.preset,
+        ...params,
+        worktree: structuredClone(root.worktree),
+      },
+    };
+  } else {
+    reference = {
+      preset: item.preset,
+      ...params,
+      ...(item.name === undefined ? {} : { name: item.name }),
+    };
+  }
+  const expanded = expandStepPresetReferences({
+    steps: [reference],
+    ...(workingFile.stepPresets
+      ? { stepPresets: workingFile.stepPresets }
+      : {}),
+    ...(workingFile.conditions ? { conditions: workingFile.conditions } : {}),
+  }).steps[0] as unknown as WorkflowStep;
+  const link = isLinkedStep(expanded)
+    ? expanded.presetLink
+    : isLinkedStep((expanded as SubWorkflowStep).workflow)
+      ? (
+          (expanded as SubWorkflowStep).workflow as {
+            presetLink: { unresolved?: string };
+          }
+        ).presetLink
+      : undefined;
+  if (!link || link.unresolved !== undefined) {
+    throw new Error(
+      `preset: step preset '${item.preset}' could not be linked${link?.unresolved ? `: ${link.unresolved}` : "."}`
+    );
+  }
+  return expanded;
 }
