@@ -372,8 +372,9 @@ export class WorkflowStepHandlers {
       ctx.clientId
     );
     if (changed) {
-      // A root-key write: the steps did not change, so the client learns the
-      // new map from the properties push, then the bumped revisions.
+      // The client learns the new map from the properties push, then the
+      // bumped revisions. Linked steps the change re-expanded reach viewers
+      // through the instance or run-view snapshot the write emits.
       await this.settingsSync.sendWorkflowPropertiesToSettings(
         ctx.postMessage,
         ctx.clientId

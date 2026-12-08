@@ -641,6 +641,7 @@ function getErrorBehaviorDecision(
 const VAR_SUBSTITUTION_PHASE_LABEL = "Variable substitution";
 const SCRIPT_STEP_PRESET_PHASE_LABEL = "Script step preset";
 const EMPTY_STEP_PHASE_LABEL = "Empty step";
+const UNRESOLVED_STEP_PRESET_PHASE_LABEL = "Unresolved step preset";
 
 class UnresolvedStepPresetError extends EmptyStepError {}
 
@@ -5348,7 +5349,7 @@ export class WorkflowExecutor {
     error: VarSubstitutionValidationError
   ): string {
     if (error instanceof UnresolvedStepPresetError)
-      return "Unresolved step preset";
+      return UNRESOLVED_STEP_PRESET_PHASE_LABEL;
     if (error instanceof EmptyStepError) return EMPTY_STEP_PHASE_LABEL;
     return error instanceof ScriptStepReferenceError
       ? SCRIPT_STEP_PRESET_PHASE_LABEL
