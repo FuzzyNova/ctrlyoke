@@ -18,6 +18,7 @@ import {
 } from "@hooks/useElementNarrow";
 import { useOutputExport } from "@hooks/useOutputExport";
 import { usePanelShortcuts } from "@hooks/usePanelShortcuts";
+import { useTouchTap } from "@hooks/useTouchTap";
 import { announceLastResponse } from "@hooks/useOutputAnnouncer";
 import { useOutputMinimapModel } from "@hooks/useOutputMinimapModel";
 import {
@@ -1539,6 +1540,7 @@ const OutputSectionInner: React.FC = () => {
   usePanelShortcuts({
     [PANEL_SHORTCUT_TARGETS.OUTPUT]: handleToggleOutputCollapse,
   });
+  const expandTap = useTouchTap(handleToggleOutputCollapse);
 
   const focusModeOpen = useUiStore((s) => s.focusModeOpen);
   const toggleFocusMode = useUiStore((s) => s.toggleFocusMode);
@@ -1648,7 +1650,7 @@ const OutputSectionInner: React.FC = () => {
       type="button"
       ref={mergedHeaderRef}
       className="cy-panel-bar"
-      onClick={handleToggleOutputCollapse}
+      {...expandTap}
       aria-label="Expand output"
       title={withPanelShortcutHint(
         "Expand output",

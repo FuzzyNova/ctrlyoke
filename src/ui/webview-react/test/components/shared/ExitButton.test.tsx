@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ExitButton } from "@components/shared/ExitButton";
 
@@ -36,5 +36,19 @@ describe("ExitButton", () => {
     expect(onClick).toHaveBeenCalledOnce();
     expect(screen.getByRole("button")).toHaveClass("ml-1");
     expect(screen.getByRole("button")).toHaveAttribute("type", "button");
+  });
+
+  it("closes on a touch tap without waiting for the browser's click", () => {
+    const onClick = vi.fn();
+    render(<ExitButton aria-label="Close panel" onClick={onClick} />);
+    const button = screen.getByRole("button", { name: "Close panel" });
+
+    fireEvent.touchStart(button, { touches: [{ clientX: 5, clientY: 5 }] });
+    fireEvent.touchEnd(button, {
+      touches: [],
+      changedTouches: [{ clientX: 5, clientY: 5 }],
+    });
+
+    expect(onClick).toHaveBeenCalledOnce();
   });
 });

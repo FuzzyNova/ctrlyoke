@@ -76,6 +76,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- On a phone or tablet, tapping a control that collapses, expands or closes a panel (the Editor, Output, Steps and Workflow Properties panels, and the close button of every drawer and dialog) now always works. Before, a tap occasionally highlighted the button but did nothing.
 - On a phone or tablet, the terminal now refills its area after the on-screen keyboard closes. Before, it could stay sized for the keyboard, leaving a blank band between the terminal control bar and the step editor.
 - A headless Codex step's output now appears in the dashboard as soon as Codex starts working. Before, it often showed nothing for the first two to six minutes while ctrlyoke looked for Codex's session log, then showed everything at once.
 - Sending a prompt to a finished run whose final step has already run now continues it the way **Continue** does. The new steps show as running in every dashboard. Before, a dashboard that opened the run while one of them was running showed no running outline or icon on it, and that step could still be edited. After the new steps, the final step now runs as the next numbered pass. Before, it ran again under the number of the pass that had already finished.

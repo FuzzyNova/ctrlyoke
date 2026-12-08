@@ -48,6 +48,7 @@ import {
   WORKFLOW_PROPERTY_KEYS,
 } from "@root/types/DashboardConstants";
 import { withPanelShortcutHint } from "@utils/platform";
+import { useTouchTap } from "@hooks/useTouchTap";
 import {
   useSettingsStore,
   resolvedGlobalWorktree,
@@ -1693,6 +1694,7 @@ const WorkflowPropertiesPanelInner: React.FC<{
     triggerPanelAnimation();
     toggleSettingsCollapse();
   }
+  const collapseTap = useTouchTap(handleToggle);
 
   if (settingsCollapsed && !isMobileMode) {
     return (
@@ -1741,7 +1743,7 @@ const WorkflowPropertiesPanelInner: React.FC<{
             <button
               type="button"
               className="flex min-w-0 flex-1 items-center gap-1 border-none bg-transparent p-0 text-left text-description-fg transition-colors hover:text-foreground"
-              onClick={handleToggle}
+              {...collapseTap}
               aria-label="Collapse workflow properties"
               title={withPanelShortcutHint(
                 "Collapse workflow properties",

@@ -17,6 +17,7 @@ import {
   SELECT_ALL_SCOPES,
 } from "@root/types/DashboardConstants";
 import { withPanelShortcutHint } from "@utils/platform";
+import { useTouchTap } from "@hooks/useTouchTap";
 import type { ParallelGroupDefinition } from "@root/types/CtrlYokeTypes";
 import { useUiStore } from "@store/uiStore";
 import { useEditorStore } from "@store/editorStore";
@@ -1766,6 +1767,11 @@ const WorkflowStepsPanelInner: React.FC<{
     triggerPanelAnimation();
     togglePromptsCollapse();
   }
+  const headerTap = useTouchTap(handleToggle);
+  const requestSidebarTap = useTouchTap((event) => {
+    event.stopPropagation();
+    onRequestSidebar?.();
+  });
 
   if (stepsCollapsed && !isMobileMode) {
     return (
@@ -1782,7 +1788,7 @@ const WorkflowStepsPanelInner: React.FC<{
       <div
         ref={headerRef}
         className={`flex items-center h-[30px] px-2 border-b border-panel-border bg-sidebar-bg shrink-0 transition-colors${isMobileMode ? "" : " cursor-pointer select-none text-description-fg hover:text-foreground"}`}
-        onClick={isMobileMode ? undefined : handleToggle}
+        {...(isMobileMode ? {} : headerTap)}
         role={isMobileMode ? undefined : "button"}
         aria-label={isMobileMode ? undefined : "Collapse steps"}
         title={
@@ -1810,10 +1816,7 @@ const WorkflowStepsPanelInner: React.FC<{
         {onRequestSidebar && (
           <button
             className="flex items-center justify-center w-[20px] h-[20px] rounded-sm text-description-fg hover:text-foreground hover:bg-toolbar-hover-bg transition-colors"
-            onClick={(e) => {
-              e.stopPropagation();
-              onRequestSidebar();
-            }}
+            {...requestSidebarTap}
             title="Collapse to sidebar"
             aria-label="Collapse steps to sidebar"
           >
