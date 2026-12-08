@@ -63,7 +63,7 @@ export const propertiesTabs: Shot = {
           NAMED_WORKTREE,
           "Harness"
         ),
-        tabStill("context-tab-800x1600.png", PROPERTIES, "Context"),
+        tabStill("definitions-tab-800x1600.png", PROPERTIES, "Definitions"),
         tabStill(
           "validation-tab-none-800x1600.png",
           NO_VALIDATION,

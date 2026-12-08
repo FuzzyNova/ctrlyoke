@@ -79,7 +79,9 @@ export function resolveWorktreePreset(
     );
   }
   // Every preset field is a string or boolean, so a spread is a full copy.
-  return { resolved: true, value: { ...preset } };
+  // `mcp` only controls agent visibility; it isn't part of the worktree.
+  const { mcp: _mcp, ...worktree } = preset;
+  return { resolved: true, value: worktree };
 }
 
 /**
