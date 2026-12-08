@@ -276,6 +276,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Opening a run in the dashboard no longer stops or settles it while a live CLI runner holds its lock. The dashboard now attaches an external run watch during startup, before loading a fresh instance.
 - The statusline wrapper now reads settings with the same JSONC rules as the extension, including comments, trailing commas and a leading BOM. Invalid project settings stop cwd ancestor lookup, and settings from a newer schema still disable the statusline.
 
 - An interactive step that finished just as VS Code briefly stalled no longer loses its reply. ctrlyoke could stop reading the harness's session log before the last record arrived, so the step showed no token count or context-window gauge, and its reply appeared later as a follow-up.

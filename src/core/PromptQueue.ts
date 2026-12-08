@@ -92,6 +92,11 @@ import {
   snapParallelGroupIndex,
 } from "./ParallelGroupTopology";
 import { Log } from "../utils/Log";
+import {
+  isActiveLock,
+  lockCovers,
+  readWorkflowLockInspection,
+} from "../utils/WorkflowLockInspector";
 import { ConfigurationUtils } from "../utils/ConfigurationUtils";
 import {
   resolveRetryBudget,
@@ -579,8 +584,28 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
       // (it implies the user intentionally paused); STOPPED signals "aborted, position kept".
       let executionState = runtime?.executionState || EXECUTION_STATES.IDLE;
       let forcedToStopped = false;
+      const restoreRoot = workspaceRoot ?? this.workingFileWorkspaceRoot;
+      const runAddress = restoreRoot
+        ? WorkflowPaths.parseRunAddressFromWorkingFile(
+            restoreRoot,
+            workingFilePath
+          )
+        : undefined;
+      const lockInspection =
+        preventRunningAutoStart && runAddress
+          ? await readWorkflowLockInspection(
+              restoreRoot!,
+              runAddress.workflowKey
+            )
+          : undefined;
+      const heldByLiveRunner =
+        !!runAddress &&
+        !!lockInspection &&
+        isActiveLock(lockInspection) &&
+        lockCovers(lockInspection.lock, runAddress);
       if (
         preventRunningAutoStart &&
+        !heldByLiveRunner &&
         (executionState === EXECUTION_STATES.RUNNING ||
           executionState === EXECUTION_STATES.PAUSING ||
           executionState === EXECUTION_STATES.CANCELLING)
@@ -753,6 +778,7 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
       // RecentWorkflowCatalog reads see the correct state, not "running".
       if (
         !isNewerRunFile(workingFile) &&
+        !heldByLiveRunner &&
         (recoveredIdsAdded || forcedToStopped || activeParallelGroupChanged)
       ) {
         await this.updateWorkingFile(recoveredIdsAdded).catch((err) =>

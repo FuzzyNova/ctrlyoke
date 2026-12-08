@@ -223,6 +223,7 @@ class FakeLineageRepository implements RunViewPublisherLineageRepository {
 class FakeExternalRunWatch implements RunViewPublisherExternalRunWatchPort {
   readonly watchedRows: string[] = [];
   readonly unwatchedRows: string[] = [];
+  ensureExternalRunWatchSession?: (workingFilePath: string) => Promise<boolean>;
 
   async watchChildRows(clientId: string): Promise<void> {
     this.watchedRows.push(clientId);
@@ -571,6 +572,36 @@ suite("RunViewPublisher", () => {
       assert.ok(
         events.indexOf("headlessApprovals") > events.indexOf("buffer"),
         "pending headless approvals are replayed after the output buffer"
+      );
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("starts an external run watch before binding a fresh run instance", async () => {
+    const { root, publisher, registry, externalRunWatch } =
+      await createPublisher();
+    try {
+      const address: WorkflowViewAddress = {
+        workflowKey: "live-cli" as WorkflowKey,
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+        runRef: "run-2026-01-01T00-00-00-000Z" as RunRef,
+      };
+      let inspectedPath: string | undefined;
+      externalRunWatch.ensureExternalRunWatchSession = async (filePath) => {
+        inspectedPath = filePath;
+        return true;
+      };
+
+      await publisher.bindClientToAddressedLineage(address, () => {}, "client");
+
+      assert.strictEqual(
+        inspectedPath,
+        WorkflowPaths.runFilePath(root, address.workflowKey, address.runRef)
+      );
+      assert.strictEqual(
+        registry.getViewedWorkflowId("client"),
+        address.workflowKey
       );
     } finally {
       await fs.rm(root, { recursive: true, force: true });

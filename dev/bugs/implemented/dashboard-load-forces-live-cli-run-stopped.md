@@ -2,7 +2,7 @@
 
 - **Found:** 2026-12-07 by Claude (claude-cli), monitoring a CLI-driven run with Nathan
 - **Area:** `src/core/PromptQueue.ts` (`restoreFromWorkingFile`, `preventRunningAutoStart`), the dashboard load path into it, `WorkflowOrchestrator` external-execution resolution
-- **Severity:** high
+- **Resolution:** fixed in this commit
 
 ## Symptom
 

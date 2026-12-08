@@ -128,6 +128,7 @@ export interface RunViewPublisherInstance {
 }
 
 export interface RunViewPublisherExternalRunWatchPort {
+  ensureExternalRunWatchSession?(workingFilePath: string): Promise<boolean>;
   watchChildRows?(
     clientId: string,
     runDirectory: string,
@@ -680,6 +681,21 @@ export class RunViewPublisher implements RunLifecycleViewPort {
     if (binding.has(clientId)) return null;
 
     const boundId = this.host.registry.getViewedWorkflowId(clientId);
+    if (
+      address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN &&
+      !this.host.externalRunWatch.hasSession(address.workflowKey)
+    ) {
+      const workspaceRoot = this.requireWorkspaceRoot();
+      const filePath = this.resolveAddressFilePath(workspaceRoot, address);
+      if (
+        await this.host.externalRunWatch.ensureExternalRunWatchSession?.(
+          filePath
+        )
+      ) {
+        this.host.registry.setViewedWorkflowId(clientId, address.workflowKey);
+        return address.workflowKey;
+      }
+    }
     const resident = this.host.externalRunWatch.hasSession(address.workflowKey)
       ? address.workflowKey
       : this.host.registry.findInstanceForLineage(address.workflowKey)?.id;

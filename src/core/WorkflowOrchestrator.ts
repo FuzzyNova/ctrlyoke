@@ -869,6 +869,7 @@ export class WorkflowOrchestrator
       externalRunWatch: this.externalRunWatchCoordinator ?? {
         hasSession: () => false,
         getEntry: () => undefined,
+        ensureExternalRunWatchSession: async () => false,
       },
       loadFreshInstanceAndReplay: (filePath, clientId, send, options) =>
         this.loadFreshInstanceAndReplay(filePath, clientId, send, options),
