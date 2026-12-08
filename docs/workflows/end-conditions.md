@@ -170,7 +170,7 @@ The default stops the workflow.
 ### Picking a preset in the step drawer {#picking-a-preset}
 
 On the Validation page of the step properties drawer, the Pre-Condition and End
-Condition selects list the workflow's presets, then your library's and the built-ins', next to Inherit, None and Custom. In the step drawer a library or built-in preset the workflow doesn't define yet shows the "isn't defined in this workflow" warning until you check it in Workflow Properties → Definitions, which copies it in.
+Condition selects list the workflow's presets, then your library's and the built-ins', next to Inherit, None and Custom. Picking a library or built-in preset in a step copies it into the workflow's `conditions` when you save the step (**Update**, **Save**, **Send**, **Queue**, the final step's save or a multi-step edit), in the same change and the same undo entry. Until then the drawer shows the preset as usual, with no warning, and **Cancel** leaves nothing behind. A name the workflow already defines is its own and is never replaced. Inside an inline workflow the preset is copied into that definition's own `conditions`, and a step preset being edited keeps it in its own carried `conditions`, never in the workflow.
 Only presets whose `usedAs` fits the field are listed, and Inherit names an
 inherited preset, for example "Inherit (committed)". Choosing a preset writes a
 `{ use: name }` reference to the step, not a copy, so editing the preset in the

@@ -80,3 +80,21 @@ export function presetToCopyIn<T>(
   if (has(workflow, name) || !has(library, name)) return undefined;
   return library?.[name];
 }
+
+/**
+ * What a reference resolves against while the step that holds it is still
+ * being edited: the workflow's presets, then the library's and built-ins' it
+ * doesn't define (saving copies them in). The same merge and shadowing as the
+ * picker's list, so a workflow name wins even when it doesn't fit the field.
+ */
+export function resolvablePresets<T>(
+  workflow: Readonly<Record<string, T>> | undefined,
+  library: Readonly<Record<string, T>> | undefined
+): Record<string, T> {
+  return Object.fromEntries(
+    presetPickerEntries(workflow, library, {}).map(({ name, preset }) => [
+      name,
+      preset,
+    ])
+  );
+}

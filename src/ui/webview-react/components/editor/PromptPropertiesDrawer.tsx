@@ -144,7 +144,10 @@ import {
 import { ConditionSourceSelect } from "../shared/ConditionSourceSelect";
 import { PresetReferenceSummary } from "../shared/PresetReferenceSummary";
 import { useBulkSelectionGates } from "../../hooks/useBulkSelectionGates";
-import { useEditorConditionCatalog } from "../../hooks/useEditorConditionCatalog";
+import {
+  useEditorConditionCatalog,
+  useEditorResolvableConditions,
+} from "../../hooks/useEditorConditionCatalog";
 import { useModelDropdownHiding } from "../../hooks/useModelDropdownHiding";
 import { modelSummaryLabel } from "../../utils/modelLabels";
 
@@ -265,6 +268,7 @@ export const PromptPropertiesDrawer: React.FC<PromptPropertiesDrawerProps> = ({
   // resolving through the three-tier chain: prompt → workflow → global settings.
 
   const editorConditionCatalog = useEditorConditionCatalog();
+  const resolvableConditions = useEditorResolvableConditions();
   const resolvedHarness = (workflowProperties.harness ??
     globalSettings.harness) as HarnessId;
   const defaultHarnessLabel = `Inherit (${HARNESS_DISPLAY_NAMES[resolvedHarness] ?? resolvedHarness})`;
@@ -1330,6 +1334,7 @@ export const PromptPropertiesDrawer: React.FC<PromptPropertiesDrawerProps> = ({
                 site={CONDITION_USE_SITES.PRE_CONDITION}
                 conditions={conditionPresets}
                 {...conditionPicker}
+                libraryResolves
                 value={preConditionSource}
                 onChange={changePreConditionSource}
                 inheritLabel={preConditionInheritLabel}
@@ -1364,7 +1369,7 @@ export const PromptPropertiesDrawer: React.FC<PromptPropertiesDrawerProps> = ({
                 isConditionReference(preConditionValue) && (
                   <PresetReferenceSummary
                     reference={preConditionValue}
-                    conditions={conditionPresets}
+                    conditions={resolvableConditions}
                     site={CONDITION_USE_SITES.PRE_CONDITION}
                     onChange={(next) =>
                       setProperty(PROMPT_PROPERTIES.PRE_CONDITION, next)
@@ -1393,6 +1398,7 @@ export const PromptPropertiesDrawer: React.FC<PromptPropertiesDrawerProps> = ({
                 site={CONDITION_USE_SITES.END_CONDITION}
                 conditions={conditionPresets}
                 {...conditionPicker}
+                libraryResolves
                 value={endConditionSource}
                 onChange={changeEndConditionSource}
                 inheritLabel={endConditionInheritLabel}
@@ -1427,7 +1433,7 @@ export const PromptPropertiesDrawer: React.FC<PromptPropertiesDrawerProps> = ({
                 isConditionReference(endConditionValue) && (
                   <PresetReferenceSummary
                     reference={endConditionValue}
-                    conditions={conditionPresets}
+                    conditions={resolvableConditions}
                     site={CONDITION_USE_SITES.END_CONDITION}
                     onChange={(next) =>
                       setProperty(PROMPT_PROPERTIES.END_CONDITION, next)

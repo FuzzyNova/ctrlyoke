@@ -25,6 +25,7 @@ import { noPresetsOption } from "@utils/presetSourceValue";
 import {
   presetPickerDescription,
   presetPickerEntries,
+  resolvablePresets,
   type PresetPickerEntry,
 } from "@utils/presetPickerOptions";
 import type { ConditionPreset } from "@root/types/CtrlYokeTypes";
@@ -49,6 +50,12 @@ export interface ConditionSourceSelectProps {
    * Absent lists the workflow's presets only.
    */
   library?: ConditionPresets;
+  /**
+   * A step context: a reference the workflow lacks resolves against `library`
+   * too, because saving the step copies that preset in. Absent (the workflow
+   * level, which copies at pick) warns for a reference the workflow lacks.
+   */
+  libraryResolves?: boolean;
   /**
    * Opens the condition preset library. Present adds a **Manage presets…**
    * entry while no preset fits the field.
@@ -85,6 +92,7 @@ export const ConditionSourceSelect: React.FC<ConditionSourceSelectProps> = ({
   site,
   conditions,
   library,
+  libraryResolves = false,
   onManagePresets,
   value,
   onChange,
@@ -105,7 +113,7 @@ export const ConditionSourceSelect: React.FC<ConditionSourceSelectProps> = ({
     value.kind === CONDITION_SOURCE_KINDS.PRESET
       ? referenceWarning(
           { use: value.name },
-          conditions,
+          libraryResolves ? resolvablePresets(conditions, library) : conditions,
           site,
           fitting.some((entry) => entry.name === value.name)
         )
