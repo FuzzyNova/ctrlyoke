@@ -103,6 +103,31 @@ export function isLinkedStep(value: unknown): value is StepRecord & {
 }
 
 /**
+ * The node carrying a pending step's `presetLink` marker: the step itself, or
+ * for a lane wrapper (a workflow step) the single-step inline root it holds.
+ * Undefined when neither is linked. The one place that answers "which node of
+ * this step is linked", so a lane root is never missed.
+ */
+export function linkedNodeOf(
+  step: unknown
+): (StepRecord & { presetLink: PresetLink }) | undefined {
+  if (!isRecord(step)) return undefined;
+  if (isLinkedStep(step)) return step;
+  const nested = step[PROMPT_PROPERTIES.WORKFLOW_REF];
+  if (
+    step[PROMPT_PROPERTIES.STEP_TYPE] === STEP_TYPES.WORKFLOW &&
+    isRecord(nested) &&
+    !isMultiStepInlineDefinition(
+      nested as unknown as InlineSubWorkflowDefinition
+    ) &&
+    isLinkedStep(nested)
+  ) {
+    return nested;
+  }
+  return undefined;
+}
+
+/**
  * The name of the step preset a step stands for, for display and listings
  * (`workflow_status`, CLI JSON): a pending linked step's marker, a started
  * step's `_runtime.presetLink`, a raw reference, or the same on a lane's

@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { STEP_PRESET_SAVE_TARGETS } from "@root/types/DashboardConstants";
 import { getDeclaredPreset } from "@root/utils/McpNamedPresets";
-import { linkedPresetName } from "@root/types/StepPresetLinks";
+import { linkedNodeOf, linkedPresetName } from "@root/types/StepPresetLinks";
 import { isUnresolvedPresetLink } from "@root/types/CtrlYokeTypes";
 import { selectOwnStepPresets, useSettingsStore } from "@store/settingsStore";
 import { openPresetInEditor } from "@utils/presetEditor";
@@ -26,8 +26,8 @@ export interface LinkedPresetInfo {
 export function useLinkedPreset(step: unknown): LinkedPresetInfo | undefined {
   const ownPresets = useSettingsStore(selectOwnStepPresets);
   const name = linkedPresetName(step);
-  const link = (step as { presetLink?: unknown } | undefined)?.presetLink;
-  const unresolved = isUnresolvedPresetLink(link);
+  // A lane wrapper carries the marker on its inline root.
+  const unresolved = isUnresolvedPresetLink(linkedNodeOf(step)?.presetLink);
   const preset = name ? getDeclaredPreset(ownPresets, name) : undefined;
   const canEdit = preset !== undefined && !unresolved;
   return useMemo(() => {
@@ -56,7 +56,7 @@ export function getEditableLinkedPreset(
 ): { name: string; open: () => void } | undefined {
   const name = linkedPresetName(step);
   if (!name) return undefined;
-  if (isUnresolvedPresetLink((step as { presetLink?: unknown }).presetLink)) {
+  if (isUnresolvedPresetLink(linkedNodeOf(step)?.presetLink)) {
     return undefined;
   }
   const preset = getDeclaredPreset(

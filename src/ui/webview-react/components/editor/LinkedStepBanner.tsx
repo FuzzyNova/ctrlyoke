@@ -44,9 +44,7 @@ export const LinkedStepBanner: React.FC<LinkedStepBannerProps> = ({
 
   const relink = useCallback(
     (params: Readonly<Record<string, string>> | undefined) => {
-      const linked = relinkOpenStep(state, params, {
-        keepDisplay: state.kind === LINKED_STEP_EDIT_KINDS.LINKED,
-      });
+      const linked = relinkOpenStep(state, params);
       if (!linked) {
         notifyUser(
           `Step preset '${state.preset}' can't be linked with these params.`,

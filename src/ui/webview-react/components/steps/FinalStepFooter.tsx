@@ -1,5 +1,7 @@
 import { getEmptyStepLabel } from "@utils/stepLabels";
 import { dropdownBorderClass } from "@utils/dropdownValidation";
+import { useLinkedPreset } from "@hooks/useLinkedPreset";
+import { LinkedPresetChip } from "./LinkedPresetChip";
 import { InlineTestRunBadge } from "./InlineTestRunBadge";
 import { StepChildRunsMenu } from "./StepChildRunsMenu";
 import { SubWorkflowOpenButton } from "./SubWorkflowOpenButton";
@@ -165,6 +167,7 @@ export const FinalStepFooter: React.FC<FinalStepFooterProps> = ({
     displayedName,
     true
   );
+  const linkedPreset = useLinkedPreset(finalStep);
   const emptyLabel = finalStep ? getEmptyStepLabel(finalStep) : undefined;
   const hasFinalStep = !!finalStep;
   const effectiveStatus: StepStatus = hasFinalStep
@@ -393,6 +396,9 @@ export const FinalStepFooter: React.FC<FinalStepFooterProps> = ({
                   passesInView.last
                 )}
           </span>
+        )}
+        {hasFinalStep && linkedPreset && (
+          <LinkedPresetChip link={linkedPreset} />
         )}
         {testRunBadge && (
           <InlineTestRunBadge
