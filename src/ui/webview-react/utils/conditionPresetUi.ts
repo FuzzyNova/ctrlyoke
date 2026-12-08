@@ -113,7 +113,7 @@ export function conditionSourceOf(value: unknown): ConditionSource {
 
 /** Dashboard-only recovery hint for a missing preset. */
 export function missingPresetWarning(name: string, available: boolean): string {
-  return `Preset '${name}' isn't defined in this workflow${available ? ", choose it again to copy it back in" : ""}`;
+  return `Preset '${name}' isn't defined in this workflow${available ? ". Choose it again to copy it back in" : ""}`;
 }
 
 function sentence(text: string): string {

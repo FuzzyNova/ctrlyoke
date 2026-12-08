@@ -212,7 +212,7 @@ describe("ConditionSourceSelect", () => {
       // Not defined in the workflow yet: the shared warning, until it is copied.
       expect(
         screen.getByText(
-          "Preset 'fromLib' isn't defined in this workflow, choose it again to copy it back in"
+          "Preset 'fromLib' isn't defined in this workflow. Choose it again to copy it back in"
         )
       ).toBeInTheDocument();
       open();

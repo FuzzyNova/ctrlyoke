@@ -209,7 +209,7 @@ describe("WorktreeConfigEditor presets", () => {
     });
     expect(
       screen.getByText(
-        "Preset 'fromLib' isn't defined in this workflow, choose it again to copy it back in"
+        "Preset 'fromLib' isn't defined in this workflow. Choose it again to copy it back in"
       )
     ).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /^Worktree/ }));
