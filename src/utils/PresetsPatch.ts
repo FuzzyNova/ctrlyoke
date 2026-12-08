@@ -85,7 +85,7 @@ export function mergePresetsPatch(
     let merged: Record<string, unknown> | undefined;
     for (const [name, preset] of Object.entries(additions)) {
       // A `null` entry removes the name: how an undo takes back a copy the
-      // edit it undoes added (see `presetsPatchBetween`).
+      // edit it undoes added (see `worktreePresetsPatchBetween`).
       if (preset === null) {
         if (holdsName(current, name)) {
           merged ??= { ...current };

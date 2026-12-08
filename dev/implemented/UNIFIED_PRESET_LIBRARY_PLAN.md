@@ -1,6 +1,6 @@
 # One rule for every preset kind
 
-**Status:** backlog (planned 2026-12-07). Follows
+**Status:** implemented (2026-12-08; planned 2026-12-07). Follows
 `dev/implemented/STEP_PRESETS_AND_ADD_STEP_MENU_PLAN.md`,
 `dev/implemented/CONDITION_PRESETS_UX_PLAN.md` and
 `dev/implemented/WORKTREE_PRESETS_UX_PLAN.md`.
@@ -435,7 +435,7 @@ frames, and ships last because it changes the most UI.
 ## Follow-up: step preset references
 
 Planned separately, at high priority, in
-`dev/backlog/STEP_PRESET_REFERENCES_PLAN.md`: an authored
+`dev/implemented/STEP_PRESET_REFERENCES_PLAN.md`: an authored
 `{ preset, params }` step that stays linked to the workflow's `stepPresets`
 entry and picks up preset edits until it starts, mid-run included. That is
 why decision 7 keeps the name **Step presets**. When it lands, decision 6
@@ -710,27 +710,31 @@ orchestrated workflow: this plan, `PROPERTIES_PAGES_REDESIGN_PLAN.md` and
     test for worktrees; the media capture shoots the Definitions tab as
     `definitions-tab-800x1600.png` instead of the removed Context tab.
 
+- **Round 11 (reviewed 2026-12-08):** both lanes; templates fast-forwarded,
+  projection undo merged in a67dc5f08. `npm test` green on the combined
+  result (extension 11322, ui 6384).
+  - Projection undo and joined frame (c24ff4121): a projection's root
+    `worktree` pick records the containing `worktreePresets` in the same
+    undo entry (`undoContainingWorktreePresets`); undo and redo send the
+    difference (`worktreePresetsPatchBetween`, `null` entries remove in
+    `mergePresetsPatch`) with `UNDO_REDO_SYNC`; a joined run-mode frame
+    refuses a containing presets patch
+    (`INLINE_RUN_VIEW_CONTAINING_PRESETS_MESSAGE`) in `applyEdit` and
+    `commitFrame`; the draft-path preset-edit re-expansion test.
+  - Templates and wording (5afd8343b): references decision 16 tests in
+    `TemplateManager.test.ts`; `docs/workflows/templates.md` documents
+    `_templateMeta.stepPresets` and linked steps in templates; the settings
+    `stepPresets` description describes linking.
+  - Review fix: a stale helper name in a `PresetsPatch.ts` comment.
+
+**Complete (2026-12-08).** All three plans are implemented; the round 10
+whole-spec audit's gaps were closed in round 11. The screenshot recapture
+stays with `dev/backlog/SCREENSHOTS_AND_MEDIA_PLAN.md`. All three plans
+moved to `dev/implemented/`.
+
 ### Next
 
-- **Round 11 (queued 2026-12-08), two lanes:**
-  - **Projection undo and joined frame** (Claude `sonnet`, interactive):
-    undoing a library worktree pick in a single-step inline projection also
-    removes the copy from the containing map (`InlineProjectionService`
-    `containingPresets`, round 9's b25570157); `commitFrame`'s
-    `child === frame` case either applies `containingPresets` or rejects it
-    explicitly; a named draft-path test for a preset edit re-expanding
-    pending linked steps (references stage 2).
-  - **Templates and wording** (Codex `gpt-6.1-terra`): references decision
-    16 tests (a template step `{ preset, params: { x: "{var}" } }` is
-    substituted at instantiation; a reference resolves against a
-    `_templateMeta.stepPresets` built-in); `docs/workflows/templates.md`
-    documents `_templateMeta.stepPresets` and references in templates; the
-    settings-schema `stepPresets` description drops "copied into the
-    workflow when used, never substituted in place" (`npm run
-schema:update`).
-- **Round 12:** review round 11; if nothing is left, mark all three plans
-  complete and `git mv` them to `dev/implemented/`. The screenshot recapture
-  stays with `dev/backlog/SCREENSHOTS_AND_MEDIA_PLAN.md`.
+Nothing.
 
 ### Decisions
 

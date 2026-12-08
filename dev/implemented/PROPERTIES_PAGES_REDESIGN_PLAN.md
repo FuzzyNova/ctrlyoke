@@ -1,6 +1,6 @@
 # Properties pages redesign: Session on Harness, a Definitions page
 
-**Status:** backlog (planned 2026-12-07). Lands before stage 2 of
+**Status:** implemented (2026-12-08; planned 2026-12-07). Lands before stage 2 of
 `UNIFIED_PRESET_LIBRARY_PLAN.md`, so the preset catalogs move once.
 
 The workflow properties panel, the step editor's properties drawer and
