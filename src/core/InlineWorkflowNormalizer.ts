@@ -22,6 +22,10 @@ import {
   type WorkflowStep,
 } from "../types/CtrlYokeTypes";
 import { PROMPT_PROPERTIES, STEP_TYPES } from "../types/DashboardConstants";
+import {
+  adoptLinkedSteps,
+  expandStepPresetReferences,
+} from "../types/StepPresetLinks";
 import { isRecord } from "../utils/JsonTypeGuards";
 import type { ResolvedParallelItem } from "./ParallelGroupTopology";
 import {
@@ -87,8 +91,11 @@ export function normalizeInlineWorkflowDefinition(
     throw new Error(invalid);
   }
   // The builders copy values by reference; the clone keeps the input out of
-  // the child's definition.
-  const source = structuredClone(definition) as Record<string, any>;
+  // the child's definition. A reference the read boundary has not expanded
+  // (none should reach here) resolves against the definition's own map.
+  const source = structuredClone(
+    expandStepPresetReferences(definition, { inlineRoot: true })
+  ) as Record<string, any>;
   if (isMultiStepInlineDefinition(definition)) {
     const emptyFileTopology =
       options.fileSnapshot && hasEmptyParallelGroups(source);
@@ -149,6 +156,9 @@ function normalizeShorthandDefinition(
           : value,
     });
   }
+  // A root linked to a preset resolved against the containing workflow's
+  // map, which the child does not have: the child runs it unlinked.
+  promptFile.steps = adoptLinkedSteps(promptFile.steps, promptFile);
   const name = typeof source.name === "string" ? source.name.trim() : "";
   return { promptFile, ...(name ? { name } : {}) };
 }

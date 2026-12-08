@@ -1,5 +1,6 @@
 import * as fs from "fs/promises";
 import type { WorkingFile } from "../../types/CtrlYokeTypes";
+import { expandStepPresetReferences } from "../../types/StepPresetLinks";
 import { getErrorMessage } from "../../utils/ErrorUtils";
 import {
   assertWritableSchema,
@@ -33,7 +34,11 @@ export async function readWorkingFileFromDisk(
   }
 }
 
-/** The in-memory shape of a working file parsed from disk. */
+/**
+ * The in-memory shape of a working file parsed from disk. This is the run
+ * file read boundary for linked steps: every `{ preset, … }` reference comes
+ * back expanded (`expandStepPresetReferences`).
+ */
 export function normalizeParsedWorkingFile(
   parsed: WorkingFile,
   workingFilePath: string
@@ -44,5 +49,7 @@ export function normalizeParsedWorkingFile(
     `${workingFilePath.split(/[\\/]/).pop()} (JSON)`
   );
   const workingFile = stripLegacyWorkingFileLineageMetadata(parsed);
-  return stripTimelineDuplicatedWorkingFileOutput(workingFile);
+  return expandStepPresetReferences(
+    stripTimelineDuplicatedWorkingFileOutput(workingFile)
+  );
 }

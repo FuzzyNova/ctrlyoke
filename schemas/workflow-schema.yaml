@@ -643,8 +643,10 @@ $defs:
       stepPresets:
         type: object
         description: >-
-          Named step presets copied into the queue when used, never substituted in place. Agents can
-          use only presets defined here and not marked `mcp: false`.
+          Named step presets. Choosing one copies it into a step, or links the step to it: a linked
+          step (`{ preset, params? }`) resolves against this map and picks up every edit to the
+          preset until it starts. Agents can use only presets defined here and not marked `mcp:
+          false`.
         propertyNames:
           pattern: ^[A-Za-z][A-Za-z0-9_-]*$
         additionalProperties:
@@ -1175,12 +1177,14 @@ $defs:
     properties:
       parallel:
         description: >-
-          The prompt, script or workflow steps that run concurrently. Groups cannot be nested. Not
-          substituted: This structural field or identity value stays as authored.
+          The prompt, script, workflow or linked steps that run concurrently. Groups cannot be
+          nested. Not substituted: This structural field or identity value stays as authored.
         type: array
         items:
           allOf:
-            - $ref: '#/$defs/workflowStep'
+            - oneOf:
+                - $ref: '#/$defs/workflowStep'
+                - $ref: '#/$defs/stepPresetReference'
             - not:
                 type: object
                 required:
@@ -3457,22 +3461,27 @@ $defs:
             title: Name
           steps:
             description: >-
-              The ordered step queue. Each item is a prompt step, a script step, or a parallel
-              group.
+              The ordered step queue. Each item is a prompt, script or workflow step, a step linked
+              to a step preset (`{ preset, params? }`), or a parallel group.
             type: array
             items:
               oneOf:
                 - $ref: '#/$defs/workflowStep'
                 - $ref: '#/$defs/parallelGroupItem'
+                - $ref: '#/$defs/stepPresetReference'
             title: Steps
           finalStep:
-            $ref: '#/$defs/workflowStep'
+            oneOf:
+              - $ref: '#/$defs/workflowStep'
+              - $ref: '#/$defs/stepPresetReference'
             description: >-
-              A step that always runs after all queued prompts complete. Can be an AI prompt or a
-              script step. If mcpServers includes "ctrlyoke" and the finalStep appends prompts,
-              those prompts run before finalStep executes again. Working files store resolved
-              harness/model/session metadata on finalStep._runtime; workflow phase/status remains in
-              the root _runtime.finalStep block.
+              A step that always runs after all queued prompts complete. Can be an AI prompt, a
+              script step, a workflow step or a step linked to a step preset; a linked final step
+              stays linked, so each pass runs the preset as it is then. If mcpServers includes
+              "ctrlyoke" and the finalStep appends prompts, those prompts run before finalStep
+              executes again. Working files store resolved harness/model/session metadata on
+              finalStep._runtime; workflow phase/status remains in the root _runtime.finalStep
+              block.
             title: Final Step
         anyOf:
           - required:
@@ -3724,6 +3733,28 @@ $defs:
                 $ref: '#/$defs/workflowOnlyProperties/properties/stepPresets'
                 title: Step Presets
         unevaluatedProperties: false
+      - description: >-
+          A single step linked to a step preset of the containing workflow, with the single-step
+          root keys. The containing workflow prepares the child, so the reference resolves against
+          its `stepPresets` map.
+        allOf:
+          - $ref: '#/$defs/stepPresetReferenceFields'
+          - properties:
+              worktree:
+                $ref: '#/$defs/workflowOnlyProperties/properties/worktree'
+                title: Worktree
+              vars:
+                $ref: '#/$defs/workflowOnlyProperties/properties/vars'
+                title: Vars
+              maxSteps:
+                $ref: '#/$defs/workflowOnlyProperties/properties/maxSteps'
+                title: Max Steps
+              usageGuard:
+                $ref: '#/$defs/workflowOnlyProperties/properties/usageGuard'
+                title: Usage Guard
+        required:
+          - preset
+        unevaluatedProperties: false
   concreteHarnessRules:
     properties:
       harness:
@@ -3784,7 +3815,10 @@ $defs:
     type: object
   stepPreset:
     type: object
-    description: A step preset is copied in when used and never substituted in place.
+    description: >-
+      A reusable queue step. A step can be copied from it or stay linked to it with `{ preset,
+      params? }`; a linked step resolves against the map of the definition it is written in and
+      picks up changes to the preset until it starts.
     properties:
       description:
         type: string
@@ -3793,9 +3827,9 @@ $defs:
       params:
         type: object
         description: >-
-          Declared placeholders filled when the step is copied; a parameter without a default is
-          required. A name is a letter followed by letters, digits or underscores, so it is also a
-          valid environment variable name for a script preset.
+          Declared placeholders filled when the step is copied or a linked step is expanded; a
+          parameter without a default is required. A name is a letter followed by letters, digits or
+          underscores, so it is also a valid environment variable name for a script preset.
         propertyNames:
           pattern: ^[A-Za-z][A-Za-z0-9_]*$
         additionalProperties:
@@ -3846,8 +3880,73 @@ $defs:
         title: Conditions
       step:
         $ref: '#/$defs/workflowStep'
-        description: Queue step copied into the workflow when this preset is used.
+        description: >-
+          The queue step the preset stands for. It cannot itself be a linked step: no preset refers
+          to another.
         title: Step
     required:
       - step
     additionalProperties: false
+  stepPresetReferenceFields:
+    type: object
+    description: >-
+      The fields of a linked step: the step preset it is linked to, its param values and its own
+      display fields.
+    properties:
+      preset:
+        type: string
+        pattern: ^[A-Za-z][A-Za-z0-9_-]*$
+        description: >-
+          Name of a step preset in the `stepPresets` map of the definition this step is written in:
+          the workflow's own map for a queue step, a parallel member or the `finalStep`, a
+          multi-step inline workflow's own map for a step inside it, and the containing workflow's
+          map for a single-step inline workflow. There is no fallback to the preset library or the
+          built-ins. The step takes everything except `name`, `enabled` and `color` from the preset,
+          and picks up a change to the preset until it starts. Not substituted: This structural
+          field or identity value stays as authored.
+        title: Preset
+      params:
+        type: object
+        description: >-
+          Values for the preset's declared params, substituted into its prompt text and name (a
+          prompt preset) or its env (a script preset). A declared param without a default is
+          required. Not substituted: The values flow into the preset's prompt text or env, where the
+          usual rules apply.
+        propertyNames:
+          pattern: ^[A-Za-z][A-Za-z0-9_]*$
+        additionalProperties:
+          type: string
+        title: Params
+      name:
+        $ref: '#/$defs/stepDisplayProperties/properties/name'
+        description: Display label for this step, overriding the preset's.
+        title: Name
+      enabled:
+        $ref: '#/$defs/stepDisplayProperties/properties/enabled'
+        description: When false, the step stays in the workflow but never executes. Overrides the preset's.
+        title: Enabled
+      color:
+        $ref: '#/$defs/stepDisplayProperties/properties/color'
+        description: Identity colour for this step, overriding the preset's.
+        title: Color
+  stepPresetReference:
+    type: object
+    description: >-
+      A step linked to a step preset: `{ preset, params? }` plus optional display fields. ctrlyoke
+      expands it into the preset's step when it loads the workflow, and an edit to the preset
+      reaches every linked step that has not started yet, including the pending steps of a run in
+      progress. Once a step starts it keeps what it ran. To change anything but the display fields
+      for one step, unlink it. A reference that names no preset in its map, or lacks a required
+      param, loads as an unfinished step.
+    allOf:
+      - $ref: '#/$defs/stepPresetReferenceFields'
+      - properties:
+          _runtime:
+            type: object
+            description: >-
+              Run files only: runtime metadata ctrlyoke records for the step, such as its stable
+              `stepId`. Written by ctrlyoke; never author it.
+            title: Runtime
+    required:
+      - preset
+    unevaluatedProperties: false

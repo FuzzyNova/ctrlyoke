@@ -41,7 +41,7 @@ say what it does.
 
 | Section | Purpose |
 | --- | --- |
-| [Inline workflow definition](#inline-workflow-definition) | Use the fields described in [Workflow file](#workflow-file), [Execution properties](#execution-properties), [Prompt step](#prompt-step), [Script step](#script-step), and [Sub-workflow step](#sub-workflow-step). |
+| [Inline workflow definition](#inline-workflow-definition) | Use the fields described in [Workflow file](#workflow-file), [Execution properties](#execution-properties), [Prompt step](#prompt-step), [Script step](#script-step), [Sub-workflow step](#sub-workflow-step), and [Linked step](#linked-step). |
 | [Workflow file](#workflow-file) | Root fields of a multi-step workflow file. |
 | [Execution properties](#execution-properties) | Shared execution configuration properties used across workflow-level defaults, prompt-level overrides, and runtime metadata |
 | [Prompt step](#prompt-step) | A step that sends a prompt to a harness. |
@@ -51,7 +51,8 @@ say what it does.
 | [Pre-condition](#pre-condition) | Script gate that runs before the prompt. |
 | [End condition](#end-condition) | Validation that runs after the prompt completes. |
 | [Condition presets](#condition-presets) | Author-defined named conditions available to workflow authors and MCP agents. |
-| [Step presets](#step-presets) | A step preset is copied in when used and never substituted in place. |
+| [Step presets](#step-presets) | A reusable queue step. |
+| [Linked step](#linked-step) | A step linked to a step preset: `{ preset, params? }` plus optional display fields. |
 | [Condition reference](#condition-reference) | A reference to a preset declared in this workflow's conditions map. |
 | [Shared script fields](#script-fields) | Shared script execution properties used by endCondition, preCondition, and scriptStep. |
 | [Error behavior](#error-behavior) | Policy for internal errors in any step phase, including pre-conditions, prompts/harnesses, end-conditions, and script steps. |
@@ -85,15 +86,15 @@ Optional workflow display name shown in the dashboard heading, recent workflows 
 
 ### `steps` {#workflow-file-steps}
 
-- **Type:** array of ([Prompt step](#prompt-step) or [Script step](#script-step) or [Sub-workflow step](#sub-workflow-step) or [Parallel group](#parallel-group))
+- **Type:** array of ([Prompt step](#prompt-step) or [Script step](#script-step) or [Sub-workflow step](#sub-workflow-step) or [Parallel group](#parallel-group) or [Linked step](#linked-step))
 
-The ordered step queue. Each item is a prompt step, a script step, or a parallel group.
+The ordered step queue. Each item is a prompt, script or workflow step, a step linked to a step preset (`{ preset, params? }`), or a parallel group.
 
 ### `finalStep` {#workflow-file-finalstep}
 
-- **Type:** [Prompt step](#prompt-step) or [Script step](#script-step) or [Sub-workflow step](#sub-workflow-step)
+- **Type:** [Prompt step](#prompt-step) or [Script step](#script-step) or [Sub-workflow step](#sub-workflow-step) or [Linked step](#linked-step)
 
-A step that always runs after all queued prompts complete. Can be an AI prompt or a script step. If mcpServers includes "ctrlyoke" and the finalStep appends prompts, those prompts run before finalStep executes again. Working files store resolved harness/model/session metadata on finalStep.\_runtime; workflow phase/status remains in the root \_runtime.finalStep block.
+A step that always runs after all queued prompts complete. Can be an AI prompt, a script step, a workflow step or a step linked to a step preset; a linked final step stays linked, so each pass runs the preset as it is then. If mcpServers includes "ctrlyoke" and the finalStep appends prompts, those prompts run before finalStep executes again. Working files store resolved harness/model/session metadata on finalStep.\_runtime; workflow phase/status remains in the root \_runtime.finalStep block.
 
 ### `maxSteps` {#workflow-file-maxsteps}
 
@@ -227,7 +228,7 @@ Accepted forms:
 - **Type:** map of [Step presets](#step-presets)
 - **Settings default:** [`defaults.stepPresets`](/reference/settings#defaults-steppresets)
 
-Named step presets copied into the queue when used, never substituted in place. Agents can use only presets defined here and not marked `mcp: false`.
+Named step presets. Choosing one copies it into a step, or links the step to it: a linked step (`{ preset, params? }`) resolves against this map and picks up every edit to the preset until it starts. Agents can use only presets defined here and not marked `mcp: false`.
 
 ### `_templateMeta` {#workflow-file-templatemeta}
 
@@ -792,11 +793,11 @@ member can do through the `ctrlyoke` MCP server.
 
 ### `parallel` {#parallel-group-parallel}
 
-- **Type:** array of ([Prompt step](#prompt-step) or [Script step](#script-step) or [Sub-workflow step](#sub-workflow-step))
+- **Type:** array of ([Prompt step](#prompt-step) or [Script step](#script-step) or [Sub-workflow step](#sub-workflow-step) or [Linked step](#linked-step))
 - **Required:** yes
 - **Constraints:** at least 2 item(s)
 
-The prompt, script or workflow steps that run concurrently. Groups cannot be nested. Not substituted: This structural field or identity value stays as authored.
+The prompt, script, workflow or linked steps that run concurrently. Groups cannot be nested. Not substituted: This structural field or identity value stays as authored.
 
 ### `failFast` {#parallel-group-failfast}
 
@@ -1209,7 +1210,7 @@ Environment-variable names whose values MCP agents may supply when attaching thi
 
 ## Step presets {#step-presets}
 
-A step preset is copied in when used and never substituted in place.
+A reusable queue step. A step can be copied from it or stay linked to it with `{ preset, params? }`; a linked step resolves against the map of the definition it is written in and picks up changes to the preset until it starts.
 
 ### `description` {#step-presets-description}
 
@@ -1221,7 +1222,7 @@ Help text shown when choosing the preset.
 
 - **Type:** map of `{ type?, description?, default?, … }`
 
-Declared placeholders filled when the step is copied; a parameter without a default is required. A name is a letter followed by letters, digits or underscores, so it is also a valid environment variable name for a script preset.
+Declared placeholders filled when the step is copied or a linked step is expanded; a parameter without a default is required. A name is a letter followed by letters, digits or underscores, so it is also a valid environment variable name for a script preset.
 
 ### `params.*.type` {#step-presets-params-items-type}
 
@@ -1272,7 +1273,49 @@ Condition presets carried into the workflow when the step is copied.
 - **Type:** [Prompt step](#prompt-step) or [Script step](#script-step) or [Sub-workflow step](#sub-workflow-step)
 - **Required:** yes
 
-Queue step copied into the workflow when this preset is used.
+The queue step the preset stands for. It cannot itself be a linked step: no preset refers to another.
+
+## Linked step {#linked-step}
+
+A step linked to a step preset: `{ preset, params? }` plus optional display fields. ctrlyoke expands it into the preset's step when it loads the workflow, and an edit to the preset reaches every linked step that has not started yet, including the pending steps of a run in progress. Once a step starts it keeps what it ran. To change anything but the display fields for one step, unlink it. A reference that names no preset in its map, or lacks a required param, loads as an unfinished step.
+
+### `preset` {#linked-step-preset}
+
+- **Type:** `string`
+- **Constraints:** pattern `^[A-Za-z][A-Za-z0-9_-]*$`
+
+Name of a step preset in the `stepPresets` map of the definition this step is written in: the workflow's own map for a queue step, a parallel member or the `finalStep`, a multi-step inline workflow's own map for a step inside it, and the containing workflow's map for a single-step inline workflow. There is no fallback to the preset library or the built-ins. The step takes everything except `name`, `enabled` and `color` from the preset, and picks up a change to the preset until it starts. Not substituted: This structural field or identity value stays as authored.
+
+### `params` {#linked-step-params}
+
+- **Type:** map of `string`
+
+Values for the preset's declared params, substituted into its prompt text and name (a prompt preset) or its env (a script preset). A declared param without a default is required. Not substituted: The values flow into the preset's prompt text or env, where the usual rules apply.
+
+### `name` {#linked-step-name}
+
+- **Type:** `string`
+- **Constraints:** at most 100 characters
+
+Display label for this step, overriding the preset's.
+
+### `enabled` {#linked-step-enabled}
+
+- **Type:** `boolean` or `string`
+
+When false, the step stays in the workflow but never executes. Overrides the preset's.
+
+Accepted forms:
+
+- `boolean` — Whether this step executes. When omitted, the step is enabled. Set to false to keep the step in the workflow but skip execution.
+- `string` matching `^\{\{\w+\}\}$` — A whole-value workflow variable placeholder. See https://ctrlyoke.dev/docs/workflows/variables#where-substituted.
+
+### `color` {#linked-step-color}
+
+- **Type:** `string`
+- **Constraints:** pattern `^#[0-9a-fA-F]{6}$`
+
+Identity colour for this step, overriding the preset's.
 
 ## Condition reference {#condition-reference}
 

@@ -6093,6 +6093,10 @@ export const PROMPT_PROPERTIES = {
   /** A script step's preset reference (`{ type: script, use, params? }`). */
   USE: "use",
   PARAMS: "params",
+  /** A linked step's step preset name (`{ preset, params? }`). */
+  PRESET: "preset",
+  /** The in-memory marker of a step expanded from a step preset reference. */
+  PRESET_LINK: "presetLink",
   /** Internal MCP provenance: env/param keys supplied as literal values. */
   MCP_LITERAL_ENV_KEYS: "mcpLiteralEnvKeys",
   WORKFLOW_REF: "workflow",

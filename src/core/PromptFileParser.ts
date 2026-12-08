@@ -1,5 +1,6 @@
 import { effectiveTemplateWorktreePresets } from "../types/BuiltInWorktreePresets";
 import { effectiveTemplateConditions } from "../types/BuiltInConditionPresets";
+import { expandStepPresetReferences } from "../types/StepPresetLinks";
 import {
   isWorktreePresetReference,
   resolveWorktreePreset,
@@ -947,6 +948,12 @@ export class PromptFileParser {
     }
     if (markdownFrontmatter) return { parsed, issues: [], warnings: [] };
 
+    // The read boundary for linked steps: the schema checks the authored
+    // `{ preset, … }` references, and everything after it (and every reader
+    // of the result) sees them expanded.
+    const authored = parsed;
+    parsed = expandStepPresetReferences(parsed);
+
     const issues: WorkflowTextValidationIssue[] = [];
     try {
       this.validateAuthoredParallelStructure(parsed);
@@ -1001,7 +1008,7 @@ export class PromptFileParser {
       }
     }
 
-    const validation = this.validateSchema(parsed);
+    const validation = this.validateSchema(authored);
     const warningByPointer = new Map(
       validation.warnings.map((warning) => [warning.propertyPointer, warning])
     );

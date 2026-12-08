@@ -1,3 +1,4 @@
+import { adoptLinkedSteps } from "../types/StepPresetLinks";
 import {
   findRecordedWorktree,
   validateRecordedWorktree,
@@ -4829,8 +4830,10 @@ export class WorkflowInstance
         })
       : tail;
     this.reopenRuntimeForContinuationIfNeeded(false);
+    // Steps from another file were linked against that file's presets; they
+    // keep a link only where this workflow's preset gives the same content.
     const shiftWarning = await this.promptQueue.appendSteps(
-      rebasedSteps,
+      adoptLinkedSteps(rebasedSteps, this.promptQueue.getWorkflowFile()),
       source,
       position,
       tailGroups

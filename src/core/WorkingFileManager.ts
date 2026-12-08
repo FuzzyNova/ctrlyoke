@@ -138,6 +138,7 @@ import {
   normalizeParsedWorkingFile,
   readWorkingFileFromDisk,
 } from "./orchestration/RunFileReader";
+import { collapseLinkedStepsForWrite } from "./orchestration/RunFileWriter";
 import { buildChildDefinitionSnapshot } from "./ChildDefinitionBuilder";
 import { readRunLaunchContext } from "./orchestration/RunLaunchContextReader";
 import {
@@ -768,7 +769,9 @@ async function writeWorkingFileAtomicTo(
   // No run-storage file is written with an inline body missing its ids
   // (`withInlineIdentities`), so a step or group keeps its name from here on.
   const stamped = prepareRunFileForWrite(
-    withInlineIdentities(workingFile),
+    withInlineIdentities(
+      collapseLinkedStepsForWrite(workingFile, workingFilePath)
+    ),
     workingFilePath
   );
   // A joined child has no `workflow.ctrlyoke.json` (design §5.3): its writes

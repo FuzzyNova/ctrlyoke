@@ -31,6 +31,7 @@ import { runStateWriteOptions } from "./RunStateWrites";
 
 export { describeRunDefinitionChanges };
 import { stableStringify } from "./StableJson";
+import { collapseLinkedSteps } from "../types/StepPresetLinks";
 import * as WorkflowPaths from "./WorkflowPaths";
 import { definitionAnchorPath } from "./WorkflowPaths";
 import { hasErrnoCode } from "./ErrorUtils";
@@ -207,11 +208,14 @@ function definitionStep(step: unknown): unknown {
 /**
  * The definition of a working file as anchored: everything except `_runtime`
  * blocks (a step keeps only its `stepId`, which is not hashed) and the format
- * stamp. Returned as a detached JSON copy, so it hashes exactly like the bytes
- * a reader parses.
+ * stamp. Linked steps are taken as the write boundary writes them
+ * (`collapseLinkedSteps`), so an expanded in-memory definition anchors and
+ * hashes exactly like the file it is written as. Returned as a detached JSON
+ * copy, so it hashes exactly like the bytes a reader parses.
  */
-function extractRunDefinition(workingFile: unknown): RunDefinition {
+function extractRunDefinition(source: unknown): RunDefinition {
   const definition: RunDefinition = {};
+  const workingFile = collapseLinkedSteps(source);
   if (!isRecord(workingFile)) {
     return definition;
   }

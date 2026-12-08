@@ -24,6 +24,7 @@ import {
   verifyRunDefinitionFile,
   writeAnchoredRunDefinition,
 } from "../../utils/RunDefinitionAnchor";
+import { expandStepPresetReferences } from "../../types/StepPresetLinks";
 import { writeTrustedRunFile } from "../helpers/trustedRunFile";
 import type { WorkflowKey, RunRef } from "../../types/CtrlYokeTypes";
 import { definitionAnchorPath } from "../../utils/WorkflowPaths";
@@ -596,6 +597,25 @@ suite("RunDefinitionAnchor", () => {
       runDefinitionHashOf(restored),
       anchor.definitionHash,
       "the restored file verifies as trusted"
+    );
+  });
+
+  test("the definition hash is the same for linked steps expanded in memory and collapsed on disk", () => {
+    const collapsed = runFile(
+      [
+        { prompt: "first" },
+        { preset: "review", name: "Check" } as unknown as WorkflowStep,
+      ],
+      { stepPresets: { review: { step: { prompt: "Review the diff." } } } }
+    );
+    const expanded = expandStepPresetReferences(structuredClone(collapsed));
+    assert.strictEqual(
+      (expanded.steps?.[1] as { prompt?: string }).prompt,
+      "Review the diff."
+    );
+    assert.strictEqual(
+      runDefinitionHashOf(expanded),
+      runDefinitionHashOf(collapsed)
     );
   });
 

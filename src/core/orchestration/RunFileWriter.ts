@@ -1,6 +1,12 @@
 import type { WorkingFile } from "../../types/CtrlYokeTypes";
+import {
+  collapseLinkedSteps,
+  LINK_DETACH_REASONS,
+  type DetachedLinkedStep,
+} from "../../types/StepPresetLinks";
 import { writeFileAtomic } from "../../utils/AtomicFileUtils";
 import { getErrorMessage } from "../../utils/ErrorUtils";
+import { Log } from "../../utils/Log";
 import {
   isNewerSchemaError,
   prepareRunFileForWrite,
@@ -12,6 +18,31 @@ import {
 import { runStateWriteOptions } from "../../utils/RunStateWrites";
 import { withInlineIdentities } from "../InlineIdentity";
 import { invalidateRunSummaryFor } from "./RunSummaryCache";
+
+function describeDetach(detached: DetachedLinkedStep): string {
+  return detached.reason === LINK_DETACH_REASONS.PRESET_MISSING
+    ? "its workflow no longer defines the preset"
+    : "its content no longer matches the preset";
+}
+
+/**
+ * The run and working file write boundary for linked steps
+ * (`collapseLinkedSteps`): an unchanged linked step is written as its
+ * `{ preset, … }` reference, and any other is written in full, with a log
+ * line, so a write never replaces an edit with the preset's text. No
+ * `presetLink` marker reaches disk.
+ */
+export function collapseLinkedStepsForWrite<T extends WorkingFile>(
+  workingFile: T,
+  filePath: string
+): T {
+  return collapseLinkedSteps(workingFile, {
+    onDetached: (detached) =>
+      Log.debug(
+        `[RunFileWriter] Wrote ${detached.name ? `step "${detached.name}"` : "a step"} linked to step preset '${detached.preset}' in full, unlinked: ${describeDetach(detached)} (${filePath})`
+      ),
+  });
+}
 
 /**
  * The anchored writer of a run file that a static transaction rebuilt from
@@ -33,7 +64,7 @@ export async function writeRunFileAtomic(
   // No run-storage file is written with an inline body missing its ids
   // (`withInlineIdentities`), so a step or group keeps its name from here on.
   const stamped = prepareRunFileForWrite(
-    withInlineIdentities(workingFile),
+    withInlineIdentities(collapseLinkedStepsForWrite(workingFile, filePath)),
     filePath
   );
   try {
