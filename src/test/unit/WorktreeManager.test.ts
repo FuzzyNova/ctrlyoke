@@ -3820,6 +3820,42 @@ suite("WorktreeManager", function () {
     );
   });
 
+  test("treats a .ctrlyoke file at an unregistered managed path as user content", async () => {
+    const { parent, repository } = await makeRepository(
+      "managed-ctrlyoke-file-collision"
+    );
+    const instance = manager(parent);
+    const initial = await ensureManaged(instance, repository);
+    await initial.lease.release();
+    execFileSync(
+      "git",
+      [
+        "-C",
+        repository,
+        "worktree",
+        "remove",
+        "--force",
+        "--",
+        initial.worktreePath,
+      ],
+      { stdio: "ignore" }
+    );
+    await fs.mkdir(initial.worktreePath, { recursive: true });
+    await fs.writeFile(path.join(initial.worktreePath, ".ctrlyoke"), "keep\n");
+
+    await assert.rejects(
+      ensureManaged(instance, repository),
+      (error: Error) => {
+        assert.match(error.message, /Top-level entries: \.ctrlyoke/);
+        return true;
+      }
+    );
+    assert.strictEqual(
+      await fs.readFile(path.join(initial.worktreePath, ".ctrlyoke"), "utf8"),
+      "keep\n"
+    );
+  });
+
   test("does not treat a symlink at a managed path as a stale directory", async () => {
     const { parent, repository } = await makeRepository(
       "managed-symlink-collision"

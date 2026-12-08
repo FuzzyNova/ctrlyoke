@@ -1,5 +1,6 @@
 import * as fs from "fs/promises";
 import type { WorkingFile } from "../../types/CtrlYokeTypes";
+import { STEP_TYPES } from "../../types/DashboardConstants";
 import { expandStepPresetReferences } from "../../types/StepPresetLinks";
 import { getErrorMessage } from "../../utils/ErrorUtils";
 import {
@@ -55,9 +56,8 @@ export function normalizeParsedWorkingFile(
   // validation. Drop the legacy stray field at the read boundary.
   for (const step of workingFile.steps ?? []) {
     const runtime = step._runtime as
-      | (NonNullable<typeof step._runtime> & Record<string, unknown>)
-      | undefined;
-    if (step.type === "workflow" && runtime?.sessionId !== undefined) {
+      (NonNullable<typeof step._runtime> & Record<string, unknown>) | undefined;
+    if (step.type === STEP_TYPES.WORKFLOW && runtime?.sessionId !== undefined) {
       const { sessionId: _sessionId, ...cleanRuntime } = runtime;
       step._runtime = cleanRuntime;
     }

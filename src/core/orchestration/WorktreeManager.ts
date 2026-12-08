@@ -3695,7 +3695,9 @@ export class WorktreeManager {
       );
       if (!allowedPath && !allowedParent && !withinAllowedPath) return false;
       if (entry.isSymbolicLink()) return false;
-      if (allowedPath && !entry.isDirectory()) return false;
+      // An allowed directory (or its parent, such as `.ctrlyoke`) must really
+      // be a directory: a same-named file is user content, not a leftover.
+      if ((allowedPath || allowedParent) && !entry.isDirectory()) return false;
       if (entry.isDirectory()) {
         const childPath = path.join(root, relativePath);
         if (

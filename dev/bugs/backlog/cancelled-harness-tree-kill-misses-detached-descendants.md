@@ -22,4 +22,11 @@ The reproduction was not available during this investigation, and adding a robus
 
 ## Suggested Fix
 
-Investigate platform-specific descendant tracking that remains valid after reparenting or process-group changes, and add a deterministic test proving that cancellation reaches such a descendant. Ensure a cleanup strategy does not signal unrelated processes or rely only on the original PPID tree.
+Use the process group the PTY already gives us, instead of a general descendant inventory (refined 2026-12-08 during the bug-drain review):
+
+- On POSIX, node-pty starts the harness through `forkpty`, so the harness process is a session and process-group leader (`pgid === pty.pid`). A descendant that is reparented to init when its parent exits keeps that process group, so `process.kill(-pty.pid, signal)` reaches it where a PPID walk (`tree-kill`, `pgrep -P`) cannot. `CliProcessManager.signalProcessTree` already does this for its detached children; the PTY path never does.
+- In `PtyProcessManager.killSession` (and `dispose`, and the hard kill after the graceful Ctrl+C in `gracefulKillAiCliSession`), on non-Windows: after `session.pty.kill()`, send `SIGHUP`/`SIGTERM` to `-pid`, then `SIGKILL` to `-pid` after a short grace delay (reuse an existing constant or timer helper; check `src/utils/` first). Ignore `ESRCH`. Capture the pid before killing, since the session object is retired. In `dispose`, which runs at deactivation and cannot wait, send `SIGKILL` to the group directly.
+- On Windows, run `tree-kill` (`taskkill /T /F`) on `pty.pid` before `pty.kill()`, so the console's descendants are taken down while their parent links still exist.
+- Factor the group-signal helper into one place shared with `CliProcessManager.signalProcessTree` rather than duplicating it.
+- Known limit, to document in the code comment: a descendant that calls `setsid`/`setpgid` itself (a deliberate daemon) leaves the group and still escapes. That is accepted; do not scan the process table by cwd or name.
+- Test (POSIX only, skipped on Windows): spawn a real PTY through `PtyProcessManager` running a shell that starts a background `sleep` in a subshell which outlives its parent (`sh -c '(sleep 60 & echo $! > pidfile) ; exec sleep 60'` or similar, so the sleeper is reparented), kill the session, and assert the sleeper's pid is gone within a bounded wait.
