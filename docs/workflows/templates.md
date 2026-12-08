@@ -205,6 +205,10 @@ _templateMeta:
 
 List built-in condition preset names in `_templateMeta.conditions`, for example `conditions: [committed]`, to copy them into the created workflow. A preset in the template’s own `conditions` map takes precedence; an unknown built-in name fails instantiation. The copied preset can be edited in the workflow.
 
+List built-in step preset names in `_templateMeta.stepPresets`, for example `stepPresets: [fix-tests]`, to copy them into the created workflow. A preset in the template's own `stepPresets` map takes precedence; an unknown built-in name fails instantiation. The copied preset can be edited in the workflow.
+
+A template's steps may be [linked step preset references](/workflows/end-conditions#linked-steps). They resolve against the template's own `stepPresets`, including built-ins copied by `_templateMeta.stepPresets`. Template variables in a reference's `params` values are substituted at instantiation.
+
 A key under `_templateMeta.variables` only takes effect if a matching `{token}` exists in the body — the meta block enriches extracted variables, it does not create them.
 
 Fields declared in `_templateMeta.variables` appear first in declaration order; undeclared fields follow in the order their tokens first appear in the body. This custom template uses a required

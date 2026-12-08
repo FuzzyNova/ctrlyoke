@@ -2052,7 +2052,7 @@ Fields:
 
 - **Type:** map of `{ description?, params?, mcp?, … }`
 
-Library of step presets copied into the workflow when used, never substituted in place. Built-in names are reserved. Workspace presets require approval before use.
+Library of step presets. Using one copies it into the workflow; a workflow step can then stay linked to the workflow's copy. Built-in names are reserved. Workspace presets require approval before use.
 
 ### `stepPresets.*.description` {#steppresets-items-description}
 
