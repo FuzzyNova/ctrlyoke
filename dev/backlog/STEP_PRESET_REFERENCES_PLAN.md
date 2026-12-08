@@ -68,9 +68,12 @@ Verified 2026-12-07, the boundaries are few:
 | Steps arriving from outside                                         | `INSERT_WORKFLOW_STEP`, `EXECUTE_PROMPT`, MCP `append_step`, CLI `append`                                                                                                                                        |
 
 `mcp-server.ts` also `JSON.parse`s a run file directly in two places
-(around lines 1181 and 1900). Both read only `_runtime`, never steps. Stage 1
-adds a test guard so a new raw reader of `steps` fails in review rather than
-in a run.
+(around lines 1181 and 1900). Both read only `_runtime`, never steps. The
+round 5 review found more raw readers that do read steps
+(`RunContinuationService.readRun`, `ChildRunStore.readRunFileForDisplay` and
+`readRoot`, `ChildDefinitionPreflight`, `ExternalRunWatchCoordinator`,
+`RunViewPublisher`); each is a read boundary too. Stage 1 adds a test guard
+so a new raw reader of `steps` fails in review rather than in a run.
 
 ## Decisions
 

@@ -534,43 +534,73 @@ orchestrated workflow: this plan, `PROPERTIES_PAGES_REDESIGN_PLAN.md` and
   - Review findings carried into round 5 (step 1): see Next.
   - Stage 4 items 1 and 2 and the host half of item 3 are done.
 
+- **Round 5 (reviewed 2026-12-07):** all three lanes ran; the step pickers
+  lane ended `conflict` (CHANGELOG.md, `ConditionSourceSelect.tsx`), merged
+  in 8deec7927; `npm test` green on the combined result.
+  - Presets patch review fixes (ef1dd7729): a new workflow's first step
+    checks the patch before any write; a completed-step edit checks it
+    before rewinding; joined child views accept preset-map additions;
+    `UPDATE_STEPS` carries a `PresetsPatch` on every path; one
+    `PRESET_NAME_PATTERN`; `applyDefinitionProperties` is the one queue
+    method. Not done: the inline projection root `worktree` copy-in (see
+    Next).
+  - Panel include/unused UX (ef44e865c): the unchecking confirm for
+    condition and worktree presets, **Unused** on rows, the "choose it
+    again" warning; docs.
+  - Step pickers copy in at save (1abceae36): `stepSavePresets.ts` adds
+    `presetPatchForSteps`' patch to Update/Save, Send, Queue, the final
+    step's save and the multi-select edit; `useEditorResolvableConditions`
+    and `useEditorWorktreeCatalog` resolve a picked library preset before
+    save; the `PRESET` target copies into the preset's own `conditions`;
+    docs and CHANGELOG.
+  - References stage 1a (1b12a1f60): `$defs/stepPresetReference` and the
+    single-step inline reference arm; `src/types/StepPresetLinks.ts`
+    (expand, collapse, fingerprint, re-expand, adopt) built on
+    `materializeStepPreset`; wired into `PromptFileParser`,
+    `normalizeParsedWorkingFile`, the run and working file writers,
+    `buildAuthoredWorkflow`, Extract, the anchor hash and CLI/file append;
+    unresolved references load as placeholders and round-trip untouched.
+  - Review fixes (this pass): the missing-preset warning reads "… isn't
+    defined in this workflow. Choose it again to copy it back in"; the
+    properties panel doc no longer claims one undo restores reset-all's
+    step presets (it doesn't until references stage 2 puts `stepPresets`
+    under undo).
+
 ### Next
 
-- **Round 5 (queued 2026-12-07):**
-  1. **Presets patch review fixes** (sequential, engine): a new workflow's
-     first step checks the patch before writing anything
-     (`initializeNewWorkflow` / `applyPresetsPatchToNewWorkflow` in
-     `WorkflowInstance.ts`); editing a completed step checks the patch
-     before `setStartPositionAtRun` rewinds; a joined child run view
-     accepts preset-map additions (`childRootKeys` in
-     `InlineProjectionService.ts` refuses them as a root-key change);
-     `UPDATE_STEPS` (multi-select edit) accepts a `PresetsPatch`; the
-     inline projection's root `worktree` picker can copy into the
-     containing workflow's `worktreePresets` (round 4 left it offering no
-     library presets); reset-all's step preset seeding in the same undo
-     entry as the rest; DRY (one queue method applying merged maps, one
-     preset name pattern, stale "condition presets" comments); the missing
-     tests the review listed.
-  2. Then three lanes:
-     - **Step pickers wired** (webview): editor catalogs (conditions and a
-       worktree counterpart) treat a picked library preset as resolved;
-       every step save (Update/Save, Send, Queue, final step, multi-select)
-       sends `presetPatchForStep`'s patch; Cancel copies nothing; the
-       `PRESET` target copies into the preset's own `conditions`; drawer
-       and StepEditor tests; rewrite the interim warning text in
-       `docs/workflows/end-conditions.md`.
-     - **Panel include/unused UX** (webview panel): the unchecking confirm,
-       **Unused** on rows, the "choose it again" warning wording; stage 4
-       docs.
-     - **References stage 1a** (engine): `STEP_PRESET_REFERENCES_PLAN.md`
-       stage 1 items 1–3 (schema arm, types, `StepPresetLinks.ts`, every
-       read and write boundary) and their round-trip tests.
-- **Round 6:** references stage 1b (freeze at first attempt, unresolved
-  references as unfinished steps, the raw-reader guard test) and stage 2
-  (preset edits re-expand pending linked steps, undo over `stepPresets`,
-  the delete/rename confirm).
-- **Round 7:** references stage 3 (dashboard) and stage 4 (MCP/CLI).
-- **Round 8:** references stage 5 (docs), then a whole-spec audit of all
+- **Round 6 (queued 2026-12-07), three lanes:**
+  - **References boundary fixes and freeze** (engine): the raw run-file
+    readers the round 5 review found (`RunContinuationService.readRun`,
+    `ChildRunStore.readRunFileForDisplay` and `readRoot`,
+    `ChildDefinitionPreflight`, `ExternalRunWatchCoordinator`,
+    `RunViewPublisher`), the discard-rewind comparison in
+    `WorkingFileManager`, the `presetLink` marker leaking into
+    `buildDefinitionSnapshot`, detach logging on every write path, the
+    raw-reader guard test; then references stage 1 item 4 (freeze at
+    first attempt, `_runtime.presetLink`, `finalStep` stays linked, a
+    started wrapper's nested inline root written in full).
+  - **Unresolved references** (engine): references stage 1 item 5 (a
+    dedicated validation warning code, launch refusal through
+    `unfinishedStepsRefusal`, dry run, `ctrlyoke validate`, the
+    `EmptyStepError` path mid-run; a started unresolved placeholder keeps
+    its reference); the small `VarSubstitutionPolicy` nits.
+  - **Panel and patch leftovers** (webview + small engine): step preset
+    rows count linked-step references (so **Unused**, the unchecking
+    confirm, the decision 10 warning and **Remove unused** never drop a
+    referenced preset); an unchecked row keeps showing a nonzero use
+    count; the inline projection root `worktree` picker copies into the
+    containing workflow's `worktreePresets`; `PromptQueue.updateSteps` /
+    `replaceStep` check the patch before the failure rewind;
+    `ChildDefinitionTransaction`'s unchanged check sees preset-map
+    additions.
+- **Round 7:** references stage 2 (preset edits re-expand pending linked
+  steps on every path, undo over `stepPresets`, which also makes
+  reset-all's step presets undoable, the delete/rename confirm) and the
+  `INSERT_WORKFLOW_STEP`/`EXECUTE_PROMPT` boundary (clipboard sanitizer
+  accepts a reference; `adoptLinkedSteps` on insert; a multi-step inline
+  definition keeps its own links).
+- **Round 8:** references stage 3 (dashboard) and stage 4 (MCP/CLI).
+- **Round 9:** references stage 5 (docs), then a whole-spec audit of all
   three plans and the move to `dev/implemented/`.
 
 ### Decisions
@@ -622,3 +652,17 @@ orchestrated workflow: this plan, `PROPERTIES_PAGES_REDESIGN_PLAN.md` and
   in `docs/workflows/properties-panel.md` with an "outdated" caption, and
   any capture showing the drawer tab rail.
   `dev/backlog/SCREENSHOTS_AND_MEDIA_PLAN.md` still lists a "Context" tab.
+- The round 5 review found more raw run-file readers than
+  `STEP_PRESET_REFERENCES_PLAN.md`'s boundary table lists (it names only
+  the two `_runtime`-only reads in `mcp-server.ts`).
+  `ChildRunStore.readRunFileForDisplay` feeds MCP `workflow_status` and
+  `read_output`, CLI history and the run view, so it counts as a read
+  boundary; round 6 routes every such reader through
+  `normalizeParsedWorkingFile` and adds the guard test.
+- Until step preset references stage 2, reset-all writes `stepPresets` but
+  undo doesn't restore it (`stepPresets` isn't in
+  `WORKFLOW_PROPERTY_KEYS`). Accepted for one round, since stage 2 adds
+  undo over `stepPresets`; the docs don't claim otherwise.
+- The unchecking confirm counts references ("1 reference uses …"), not
+  steps as decision 3's example says, because workflow-level conditions and
+  root worktrees count too. Kept.
