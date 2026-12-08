@@ -22,8 +22,7 @@ Re-checked against the code; nothing new has landed since the 2026-10-10 audit.
   Vitest `isolate: false` with `src/ui/webview-react/test/fileIsolation.ts`, and the per-operation
   `GitLocationMemo`/`RepositoryContext` in `src/core/orchestration/WorktreeManager.ts`.
 - **Remaining:** split `WorkflowPropertiesPanelUndoRedo.test.tsx` (still one file); re-tune
-  `uiWorkers` (still `cpus - extensionShards - 2` in `planParallelism`); the cross-run registry of
-  section 2 (none exists); the flake list in section 3; the remaining `worktree list` /
+  `uiWorkers` (still `cpus - extensionShards - 2` in `planParallelism`); the flake list in section 3; the remaining `worktree list` /
   `rev-parse --verify` spawns in section 4. CI's split into parallel jobs (23c9a2d52) does not
   address local concurrent runs.
 
@@ -74,9 +73,14 @@ run.
 
 The suite uses about **66% less CPU** and about **25% less wall time**. The
 CPU saving is what matters when several `npm test` runs share the machine.
-Inside a full `npm test` on 2026-09-26, the ui suite took 2m52s, compared with
-the 3m34s–3m46s baseline. Its setup fell from 203s to 33s. This is one run, so
-treat the figures as indicative.
+
+> **2026-12-08:** `planParallelism` now uses `ceil(cpus / 3)` shards and gives
+> the UI suite at least 6 workers. A 10-core M4 went from 2 shards (7m32s) to
+> 4 shards plus 6 workers (5m09s). The 24-thread plan (6 shards, 16 workers)
+> is unchanged, so the `uiWorkers` re-tune below is still open there.
+> Inside a full `npm test` on 2026-09-26, the ui suite took 2m52s, compared with
+> the 3m34s–3m46s baseline. Its setup fell from 203s to 33s. This is one run, so
+> treat the figures as indicative.
 
 Findings worth keeping:
 
@@ -121,6 +125,14 @@ files: React DOM registers its document listeners only once per document, so
 the guard records only registrations whose caller is repo source.
 
 ## 2. Coordinate concurrent `npm test` runs across worktrees
+
+**Done (2026-12-08): queue mode.** `scripts/test-run-queue.mjs` keeps one
+entry per run in `<os.tmpdir()>/yoke-npm-test-queue/`, and the orchestrator
+waits there (before compiling) until fewer than
+`CTRLYOKE_TEST_MAX_CONCURRENT_RUNS` runs are going (default 1, `0` = off).
+Entries carry a heartbeat as well as the PID, so PID reuse cannot wedge the
+queue. Share mode was not built: a run admitted under a limit above 1 still
+plans for the whole machine. The original design notes follow.
 
 `planParallelism(availableParallelism())` is static and does not know about
 other runs. Do not sample CPU load for this: `os.loadavg()` is always

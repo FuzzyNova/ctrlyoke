@@ -395,16 +395,21 @@ describe("test suite wiring", () => {
         `${cpus} cores produced ${extensionShards} extension shards`
       );
       assert.ok(uiWorkers >= 2, `${cpus} cores produced ${uiWorkers} workers`);
-      // A small machine is allowed to oversubscribe -- both suites need at
-      // least a worker each -- but a real one must not hand out more than it
-      // has.
-      if (cpus >= 8) {
-        assert.ok(
-          extensionShards + uiWorkers <= cpus,
-          `${cpus} cores handed out ${extensionShards + uiWorkers}`
-        );
-      }
+      // Oversubscribing by a core or two is deliberate (the UI suite finishes
+      // early and leaves the shards the machine), but never by more.
+      assert.ok(
+        extensionShards + uiWorkers <= cpus + 2,
+        `${cpus} cores handed out ${extensionShards + uiWorkers}`
+      );
     }
+  });
+
+  it("keeps the measured plans for a 10-core Mac and a 24-thread PC", () => {
+    assert.deepEqual(planParallelism(10), { extensionShards: 4, uiWorkers: 6 });
+    assert.deepEqual(planParallelism(24), {
+      extensionShards: 6,
+      uiWorkers: 16,
+    });
   });
 
   it("formats durations at both ends of a run", () => {

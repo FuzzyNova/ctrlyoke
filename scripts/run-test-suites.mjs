@@ -51,6 +51,14 @@
  *             mode to use when a suite's own output is what you are reading)
  *   --bail    stop at the first failing suite; implies --serial, because a
  *             suite that is already running cannot be "not run"
+ *
+ * ## One run at a time per machine
+ *
+ * Before compiling, a run waits its turn in a machine-wide queue
+ * (`test-run-queue.mjs`), so concurrent `npm test` runs from different
+ * worktrees go back to back instead of fighting over the cores they each
+ * planned to use. `CTRLYOKE_TEST_MAX_CONCURRENT_RUNS` raises the limit (`0`
+ * turns the queue off).
  */
 import { spawn } from "node:child_process";
 import {
@@ -69,6 +77,11 @@ import {
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { cleanStaleTestTempDirs } from "./clean-stale-test-temp.mjs";
+import {
+  MAX_CONCURRENT_RUNS_ENV,
+  acquireTestRunSlot,
+  parseMaxConcurrentRuns,
+} from "./test-run-queue.mjs";
 
 const ROOT_DIR = join(dirname(fileURLToPath(import.meta.url)), "..");
 const IS_WINDOWS = process.platform === "win32";
@@ -263,12 +276,22 @@ export function nodeTestFailures(lines) {
  * each one pays a few seconds of VS Code startup and extension activation
  * before its first test -- past six shards that fixed cost outgrows the
  * shrinking slice of test files it buys.
+ *
+ * Mid-size machines deliberately oversubscribe a little. The UI suite is done
+ * within a few minutes, and after that the extension shards have the machine to
+ * themselves, so shards are sized for that stretch rather than for the overlap.
+ * Measured on a 10-core M4 (2026-12-08, one run each): the old
+ * `floor(cpus / 4)` gave 2 shards and a 7m32s run. 4 shards with the leftover
+ * 4 UI workers took 5m34s, and the UI suite became the slowest. 4 shards with
+ * 6 UI workers took 5m09s.
  */
 export function planParallelism(cpus) {
-  const extensionShards = Math.min(6, Math.max(1, Math.floor(cpus / 4)));
+  const extensionShards = Math.min(6, Math.max(1, Math.ceil(cpus / 3)));
   // Whatever is left, holding back a core for this orchestrator and one for the
-  // short packaging suite.
-  const uiWorkers = Math.max(2, cpus - extensionShards - 2);
+  // short packaging suite -- but never fewer than six workers (or one per core
+  // on a smaller machine), since fewer starves the UI suite into being the
+  // slowest.
+  const uiWorkers = Math.max(2, Math.min(6, cpus), cpus - extensionShards - 2);
   return { extensionShards, uiWorkers };
 }
 
@@ -589,6 +612,46 @@ function lowerOwnPriority() {
   }
 }
 
+/** One queue entry, as the waiting message names it. */
+export function describeQueuedRun(entry, now = Date.now()) {
+  return `${entry.worktree} (pid ${entry.pid}, ${formatDuration(now - entry.startedAt)})`;
+}
+
+/**
+ * Holds this run until the machine-wide queue gives it a slot. Compiling
+ * waits too: two runs in the same worktree share `out/`, and a compile
+ * there would race the other run's suites.
+ */
+async function waitForTestRunSlot() {
+  const raw = process.env[MAX_CONCURRENT_RUNS_ENV];
+  const { max, invalid } = parseMaxConcurrentRuns(raw);
+  if (invalid) {
+    process.stdout.write(
+      `Ignoring ${MAX_CONCURRENT_RUNS_ENV}=${JSON.stringify(raw)}: ` +
+        `expected a whole number (0 = no limit). Using ${max}.\n`
+    );
+  }
+  const { waitedMs } = await acquireTestRunSlot({
+    max,
+    worktree: ROOT_DIR,
+    onWait: ({ running, ahead, waitedMs: waited }) => {
+      const lines = [
+        `Waiting for another npm test run to finish ` +
+          `(${formatDuration(waited)} so far; limit ${max}, ` +
+          `set ${MAX_CONCURRENT_RUNS_ENV} to change it, 0 = no limit):`,
+        ...running.map((entry) => `  running: ${describeQueuedRun(entry)}`),
+        ...ahead.map((entry) => `  queued ahead: ${describeQueuedRun(entry)}`),
+      ];
+      process.stdout.write(`${lines.join("\n")}\n`);
+    },
+  });
+  if (waitedMs >= 1000) {
+    process.stdout.write(
+      `Got a test slot after waiting ${formatDuration(waitedMs)}.\n`
+    );
+  }
+}
+
 async function main() {
   lowerOwnPriority();
   const bail = process.argv.includes("--bail");
@@ -607,6 +670,8 @@ async function main() {
       `Cleaned up ${swept.removed}/${swept.found} stale test temp dir(s) from ${tmpdir()}.\n`
     );
   }
+
+  await waitForTestRunSlot();
 
   const runLog = createRunLog();
 
