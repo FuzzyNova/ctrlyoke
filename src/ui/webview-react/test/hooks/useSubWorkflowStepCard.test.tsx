@@ -4,7 +4,9 @@ import { useSubWorkflowStepCard } from "@hooks/useSubWorkflowStepCard";
 import { WorkflowStepItem } from "@components/steps/WorkflowStepItem";
 import { useUiStore } from "@store/uiStore";
 import { useWorkflowStore, type WorkflowStep } from "@store/workflowStore";
+import type { ChildRunRowData } from "@root/types/WebviewMessageTypes";
 import {
+  EXECUTION_STATES,
   RESOLVED_WORKFLOW_SOURCE_STATES,
   STEP_STATUS,
   STEP_TYPES,
@@ -80,4 +82,41 @@ describe("file snapshot wrapper row", () => {
       ).toBeInTheDocument();
     }
   );
+});
+
+describe("child run stats", () => {
+  beforeEach(() => {
+    useUiStore.getState().resetUi();
+    useWorkflowStore.getState().resetWorkflow();
+  });
+  afterEach(cleanup);
+
+  const attempt = (
+    attemptNumber: number,
+    stepsRun: number,
+    stepId = "p1"
+  ): ChildRunRowData => ({
+    attemptsTruncated: false,
+    child: { segment: stepId, attempt: attemptNumber },
+    stepId,
+    name: "child",
+    executionState: EXECUTION_STATES.RUNNING,
+    stepsRun,
+    stepCount: 2,
+    activeExecutionMs: 61_000,
+    descendantCount: 0,
+  });
+
+  it("shows the step's latest attempt, and nothing before it has one", () => {
+    const { unmount } = render(<Row />);
+    expect(screen.queryByText(/^\d+ \/ \d+ steps$/)).toBeNull();
+    unmount();
+
+    useUiStore.setState({
+      childRunRows: [attempt(1, 2), attempt(2, 1), attempt(1, 2, "other")],
+    });
+    render(<Row />);
+    expect(screen.getByText("1 / 2 steps")).toBeInTheDocument();
+    expect(screen.getByText("1:01")).toBeInTheDocument();
+  });
 });

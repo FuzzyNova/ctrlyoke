@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { WorkflowStepItem } from "@components/steps/WorkflowStepItem";
 import { STEP_STATUS, type CliOutput } from "@/types/messages";
@@ -134,18 +134,27 @@ describe("WorkflowStep token usage", () => {
 });
 
 describe("WorkflowStepItem workflow variant", () => {
-  it("shows workflow badge and referenced path without harness stats", () => {
+  it("shows the referenced path under the title without harness stats", () => {
     const { container } = render(
       <WorkflowStepItem
         text="workflows/verify.ctrlyoke.yaml"
         index={0}
         status={STEP_STATUS.COMPLETED}
         stepType={STEP_TYPES.WORKFLOW}
+        workflowTitle="Workflow"
+        workflowSubtitle={{
+          text: "workflows/verify.ctrlyoke.yaml",
+          monospace: true,
+        }}
       />
     );
 
-    expect(container).toHaveTextContent("Workflow");
-    expect(container).toHaveTextContent("workflows/verify.ctrlyoke.yaml");
+    expect(screen.getByTestId("workflow-step-title-row")).toHaveTextContent(
+      "Workflow"
+    );
+    expect(screen.getByTestId("workflow-step-subtitle")).toHaveTextContent(
+      "workflows/verify.ctrlyoke.yaml"
+    );
     expect(container).not.toHaveTextContent("tks");
     expect(container).not.toHaveTextContent("Claude");
   });
@@ -184,8 +193,7 @@ describe("WorkflowStepItem workflow variant", () => {
         index={0}
         status={STEP_STATUS.COMPLETED}
         stepType={STEP_TYPES.WORKFLOW}
-        workflowIsInline
-        inlineWorkflowTitle="Implement the palette."
+        workflowTitle="Implement the palette."
         harnessId="claude-cli"
         harnessLabel="Claude Code"
         modelLabel="sonnet"
@@ -197,11 +205,46 @@ describe("WorkflowStepItem workflow variant", () => {
     // The unnamed lane is titled by its prompt, with no duplicate subtitle.
     expect(screen.getAllByText("Implement the palette.")).toHaveLength(1);
     expect(screen.getByText("Claude Code")).toBeInTheDocument();
-    expect(screen.getByText("ctrlyoke/palette")).toBeInTheDocument();
-    expect(screen.getByText("Merge conflict")).toHaveAttribute(
+    // Badges sit in the chip footer, never in the title row.
+    const titleRow = screen.getByTestId("workflow-step-title-row");
+    const chips = screen.getByTestId("workflow-step-chips");
+    expect(within(chips).getByText("ctrlyoke/palette")).toBeInTheDocument();
+    expect(within(chips).getByText("Merge conflict")).toHaveAttribute(
       "title",
       "Conflicts: a.ts"
     );
+    expect(within(titleRow).queryByText("Merge conflict")).toBeNull();
+    expect(
+      within(titleRow).queryByTestId("workflow-step-worktree-badge")
+    ).toBeNull();
+  });
+
+  it("shows the latest child attempt's steps, duration, tokens and cost", () => {
+    render(
+      <WorkflowStepItem
+        text="Lane"
+        index={0}
+        status={STEP_STATUS.RUNNING}
+        stepType={STEP_TYPES.WORKFLOW}
+        workflowTitle="Lane"
+        childRunStats={{
+          steps: "2 / 5 steps",
+          duration: "3:40",
+          tokens: "88.2k",
+          cost: "≈$1.20",
+        }}
+        overrides={[{ label: "on fail: continue" }]}
+      />
+    );
+
+    expect(screen.getByText("2 / 5 steps").parentElement).toHaveTextContent(
+      "2 / 5 steps·3:40·88.2k tks·≈$1.20"
+    );
+    expect(
+      within(screen.getByTestId("workflow-step-chips")).getByText(
+        "on fail: continue"
+      )
+    ).toBeInTheDocument();
   });
 });
 

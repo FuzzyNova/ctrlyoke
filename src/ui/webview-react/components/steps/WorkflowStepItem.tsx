@@ -1,5 +1,4 @@
 import { dropdownBorderClass } from "@utils/dropdownValidation";
-import { InlineTestRunBadge } from "./InlineTestRunBadge";
 import {
   KEYBOARD_KEYS,
   SUB_WORKFLOW_OPEN_SHORTCUT,
@@ -30,8 +29,6 @@ import {
 } from "@root/types/DashboardConstants";
 import { assertNever } from "@root/types/CtrlYokeTypes";
 import type { StepType } from "@root/types/DashboardConstants";
-import { ExecutionStateBadge } from "../shared/ExecutionStateBadge";
-import { StepChildRunsMenu } from "./StepChildRunsMenu";
 import { SubWorkflowOpenButton } from "./SubWorkflowOpenButton";
 import type { StepChildRunsMenuInput } from "@utils/stepChildRuns";
 import {
@@ -44,7 +41,16 @@ import { Icon } from "../shared/Icon";
 import { detectPlatform } from "@utils/platform";
 import { UI_PLATFORMS } from "@root/types/DashboardConstants";
 import { truncateNormalized } from "@utils/string";
-import type { SubWorkflowMergeWarning } from "@utils/subWorkflowDisplay";
+import type {
+  ChildRunStats,
+  SubWorkflowMergeWarning,
+  SubWorkflowSubtitle,
+} from "@utils/subWorkflowDisplay";
+import {
+  SubWorkflowChipFooter,
+  SubWorkflowStatsRow,
+  SubWorkflowSubtitleLine,
+} from "./SubWorkflowStepDetails";
 import {
   DRAG_HANDLE_TOUCH_ACTION_STYLE,
   type WorkflowStepDragHandleProps,
@@ -134,15 +140,16 @@ interface WorkflowStepProps {
   /** Workflow steps: a live or paused Test run at or below this wrapper; clicking opens it. */
   testRunBadge?: { crumbLabel: string; onOpen: () => void };
   showFailureWarning?: boolean;
-  /** Workflow steps: true when `workflow` is an inline definition (D13), not a file path. */
-  workflowIsInline?: boolean;
-  fileWorkflowSummary?: string;
   /**
-   * Workflow steps: the title of an inline definition (its name, else its
-   * prompt or script; `getSubWorkflowDisplayName`). A file reference is
-   * titled by `name`, else the Workflow label, with its path below.
+   * Workflow steps: the row's title. An inline definition is titled by the
+   * step's name, else its own name, prompt or summary; a file reference by the
+   * name, else the Workflow label.
    */
-  inlineWorkflowTitle?: string;
+  workflowTitle?: string;
+  /** Workflow steps: the line under the title saying what the step runs. */
+  workflowSubtitle?: SubWorkflowSubtitle;
+  /** Workflow steps: the latest child attempt's progress and usage. */
+  childRunStats?: ChildRunStats;
   /**
    * Workflow steps: shown when the inline definition runs in its own worktree
    * (a lane). `branchName` appears once the child has created its branch.
@@ -216,9 +223,9 @@ const WorkflowStepItemInner: React.FC<WorkflowStepProps> = ({
   childExecutionState,
   testRunBadge,
   showFailureWarning = false,
-  workflowIsInline = false,
-  fileWorkflowSummary,
-  inlineWorkflowTitle,
+  workflowTitle,
+  workflowSubtitle,
+  childRunStats,
   worktreeBadge,
   mergeWarning,
   onContextMenu,
@@ -368,16 +375,12 @@ const WorkflowStepItemInner: React.FC<WorkflowStepProps> = ({
       case STEP_TYPES.WORKFLOW:
         return (
           <>
-            {/* The title row is a size container so its badges answer to the
-                row's own width, which a parallel group narrows well below
-                the panel's. Below 240px the "Workflow" badge collapses into
-                the kind icon, which already says it (and carries it as a
-                tooltip); the badge stays screen-reader text, so the row's
-                accessible name does not change with its width. That leaves a
-                lane's name most of the row beside the collapsed worktree
-                icon. */}
+            {/* The title row holds only the title: every badge sits in the
+                chip footer below, so one appearing never narrows the name.
+                The kind icon names the step kind (and carries it as a
+                tooltip); the sr-only label keeps it in the accessible name. */}
             <div
-              className="@container/step-title flex items-center gap-1 min-w-0"
+              className="flex items-center gap-1 min-w-0"
               data-testid="workflow-step-title-row"
             >
               <Icon
@@ -388,83 +391,21 @@ const WorkflowStepItemInner: React.FC<WorkflowStepProps> = ({
               <span
                 className={`text-xs leading-relaxed truncate ${titleTextClass}`}
               >
-                {(workflowIsInline ? inlineWorkflowTitle : name) ||
-                  SUB_WORKFLOW_DASHBOARD_LABELS.workflow}
+                {workflowTitle || SUB_WORKFLOW_DASHBOARD_LABELS.workflow}
               </span>
-              <span
-                className="sr-only shrink-0 @min-[240px]/step-title:not-sr-only"
-                data-testid="workflow-step-kind-badge"
-              >
-                <span className="px-1 py-px rounded-sm text-xxs bg-badge-bg text-badge-fg">
-                  {SUB_WORKFLOW_DASHBOARD_LABELS.workflow}
-                </span>
+              <span className="sr-only">
+                {SUB_WORKFLOW_DASHBOARD_LABELS.workflow}
               </span>
-              {/* The worktree badge gives way first: its very high shrink
-                  factor takes the row's whole shortfall before the name
-                  loses a pixel, so on a narrow panel it collapses to its icon
-                  (`min-w-6` is the icon's `w-4` box plus `px-1`; the branch
-                  stays in its tooltip). The name only truncates once the
-                  badge is down to its icon. */}
-              {worktreeBadge && (
-                <span
-                  className="inline-flex min-w-6 shrink-1000 items-center gap-0.5 overflow-hidden px-1 py-px rounded-sm text-xxs bg-badge-bg text-badge-fg"
-                  title={
-                    worktreeBadge.warning ??
-                    (worktreeBadge.branchName
-                      ? `${SUB_WORKFLOW_DASHBOARD_LABELS.worktreeTitle}\n${SUB_WORKFLOW_DASHBOARD_LABELS.branch}: ${worktreeBadge.branchName}`
-                      : SUB_WORKFLOW_DASHBOARD_LABELS.worktreeTitle)
-                  }
-                  data-testid="workflow-step-worktree-badge"
-                >
-                  <span className="flex w-4 shrink-0 items-center justify-center">
-                    <Icon name="worktree-compact" />
-                  </span>
-                  <span className="min-w-0 truncate">
-                    {worktreeBadge.warning ??
-                      worktreeBadge.branchName ??
-                      SUB_WORKFLOW_DASHBOARD_LABELS.worktree}
-                  </span>
-                </span>
-              )}
               {isDisabled && (
                 <span className="px-1 py-px rounded-sm text-xxs bg-badge-bg text-badge-fg shrink-0">
                   Disabled
                 </span>
               )}
-              {showFailureWarning && (
-                <span
-                  className="px-1 py-px rounded-sm text-xxs bg-warning-bg text-warning-fg shrink-0"
-                  title={SUB_WORKFLOW_DASHBOARD_LABELS.warning}
-                >
-                  {SUB_WORKFLOW_DASHBOARD_LABELS.warning}
-                </span>
-              )}
-              {mergeWarning && (
-                <span
-                  className="px-1 py-px rounded-sm text-xxs bg-warning-bg text-warning-fg shrink-0"
-                  title={mergeWarning.reason}
-                  aria-label={`${mergeWarning.label}: ${mergeWarning.reason}`}
-                >
-                  {mergeWarning.label}
-                </span>
-              )}
             </div>
-            {fileWorkflowSummary && (
-              <div
-                className="mt-0.5 text-xxs text-description-fg"
-                title={fileWorkflowSummary}
-              >
-                {fileWorkflowSummary}
-              </div>
-            )}
-            {!fileWorkflowSummary && (!workflowIsInline || name) && text && (
-              <div
-                className={`mt-0.5 text-xxs opacity-60 font-mono truncate ${isSelected ? "text-list-active-fg" : "text-description-fg"}`}
-                title={text}
-              >
-                {truncateNormalized(text, 60)}
-              </div>
-            )}
+            <SubWorkflowSubtitleLine
+              subtitle={workflowSubtitle}
+              isSelected={isSelected}
+            />
             <div className={detailsClass}>
               <StepDetailRows
                 status={status}
@@ -475,21 +416,20 @@ const WorkflowStepItemInner: React.FC<WorkflowStepProps> = ({
                 modelIsDefault={modelIsDefault}
                 isSelected={isSelected}
               />
+              <SubWorkflowStatsRow
+                stats={childRunStats}
+                isSelected={isSelected}
+              />
             </div>
-            {childExecutionState && (
-              <ExecutionStateBadge
-                state={childExecutionState}
-                className="mt-1 mr-2"
-              />
-            )}
-            {testRunBadge && (
-              <InlineTestRunBadge
-                crumbLabel={testRunBadge.crumbLabel}
-                onOpen={testRunBadge.onOpen}
-                className="mt-1 mr-2"
-              />
-            )}
-            {childRunsMenu && <StepChildRunsMenu menu={childRunsMenu} />}
+            <SubWorkflowChipFooter
+              childExecutionState={childExecutionState}
+              worktreeBadge={worktreeBadge}
+              showFailureWarning={showFailureWarning}
+              mergeWarning={mergeWarning}
+              overrides={overrides}
+              testRunBadge={testRunBadge}
+              childRunsMenu={childRunsMenu}
+            />
           </>
         );
       default:

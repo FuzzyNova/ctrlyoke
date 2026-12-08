@@ -11,6 +11,8 @@ import {
   fileWorkflowSummary,
   fileSourceMarker,
   describeInlineWorktree,
+  getChildRunStats,
+  getSubWorkflowSubtitle,
 } from "@utils/subWorkflowDisplay";
 import type { ChildRunRowData } from "@root/types/WebviewMessageTypes";
 import {
@@ -430,5 +432,55 @@ describe("subWorkflowDisplay", () => {
         )
       )
     ).toBeUndefined();
+  });
+});
+
+describe("workflow step row lines", () => {
+  it("says what the step runs under its title, never repeating it", () => {
+    // A shorthand: its own prompt, unless that already is the title.
+    expect(getSubWorkflowSubtitle(lane, "Lane")).toEqual({
+      text: "Implement it.",
+      monospace: true,
+    });
+    expect(getSubWorkflowSubtitle(lane, "Implement it.")).toBeUndefined();
+    // A file: its path until the host has resolved it.
+    expect(getSubWorkflowSubtitle(fileReference, "Workflow")).toEqual({
+      text: "workflows/verify.ctrlyoke.yaml",
+      monospace: true,
+    });
+    // A full definition: its step count, even under a name.
+    const multi: SubWorkflowStep = {
+      type: STEP_TYPES.WORKFLOW,
+      workflow: {
+        steps: [{ prompt: "a" }, { prompt: "b" }],
+        finalStep: { prompt: "c" },
+      },
+    };
+    expect(getSubWorkflowSubtitle(multi, "Named")).toEqual({
+      text: "2 steps + final step",
+      monospace: false,
+    });
+    expect(
+      getSubWorkflowSubtitle(multi, "Inline workflow: 2 steps + final step")
+    ).toBeUndefined();
+  });
+
+  it("formats the latest attempt's progress and usage, hiding cost on request", () => {
+    const row: ChildRunRowData = {
+      ...liveRow("run-1"),
+      stepsRun: 2,
+      stepCount: 5,
+      activeExecutionMs: 220_000,
+      tokenTotals: { total: 88_200, costUsd: 1.2 } as never,
+    };
+    const stats = getChildRunStats(row);
+    expect(stats.steps).toBe("2 / 5 steps");
+    expect(stats.duration).toBe("3:40");
+    expect(stats.tokens).toBe("88.2k");
+    expect(stats.cost).toBeDefined();
+    expect(
+      getChildRunStats(row, { showCostEstimates: false }).cost
+    ).toBeUndefined();
+    expect(getChildRunStats(liveRow("run-1")).tokens).toBeUndefined();
   });
 });

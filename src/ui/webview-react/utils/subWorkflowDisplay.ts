@@ -20,10 +20,16 @@ import { formatCostLabel, formatTokenCount } from "@root/utils/TokenFormatting";
 import type { ChildRunRowData } from "@root/types/WebviewMessageTypes";
 import { formatClockDuration } from "./time";
 import { pluralize } from "./string";
-import { describeInlineWorkflowDefinition } from "@root/utils/InlineWorkflowSummary";
+import {
+  describeInlineWorkflowDefinition,
+  formatInlineWorkflowStepCount,
+  summarizeInlineWorkflowDefinition,
+} from "@root/utils/InlineWorkflowSummary";
 import { getExecutionStateBadgeIcon, isExecutionBusy } from "./status";
 import type { OrderedHistoryEntry } from "@root/types/OutputHistoryTypes";
 import {
+  getWorkflowStepText,
+  isMultiStepInlineDefinition,
   isPromptStep,
   isSingleStepInlineDefinition,
   isSubWorkflowStep,
@@ -328,28 +334,92 @@ function collapseToOneLine(text: string): string {
  * has not produced yet (a running child has no worktree outcome, failure or
  * summary line) are simply absent.
  */
-export function buildChildRunRowDisplay(
+/**
+ * One child attempt's progress and usage, formatted: what its summary row and
+ * its launching step's row both print. Absent fields have no value yet.
+ */
+export interface ChildRunStats {
+  /** "2 / 5 steps". */
+  steps: string;
+  duration?: string;
+  /** Token total, e.g. "88.2k", without a unit (each surface adds its own). */
+  tokens?: string;
+  /** Cost label; absent when the user hides cost estimates. */
+  cost?: string;
+}
+
+export function getChildRunStats(
   data: ChildRunRowData,
   options: { showCostEstimates?: boolean } = {}
-): ChildRunRowDisplay {
-  const isActive = isExecutionBusy(data.executionState);
-  const failed = data.executionState === EXECUTION_STATES.ERROR;
+): ChildRunStats {
   const durationMs =
     data.activeExecutionMs ??
     (data.startedAt !== undefined && data.completedAt !== undefined
       ? data.completedAt - data.startedAt
       : undefined);
   const totals = data.tokenTotals;
-  const tokenLabel = totals ? formatTokenCount(totals.total) : "";
+  return {
+    steps: formatChildRunStepsLabel(data.stepsRun, data.stepCount),
+    duration:
+      durationMs === undefined ? undefined : formatClockDuration(durationMs),
+    tokens: (totals && formatTokenCount(totals.total)) || undefined,
+    cost:
+      options.showCostEstimates !== false && totals?.costUsd !== undefined
+        ? formatCostLabel(totals.costUsd, totals.costPartial) || undefined
+        : undefined,
+  };
+}
+
+/** What a workflow step row's second line says the step runs. */
+export interface SubWorkflowSubtitle {
+  text: string;
+  /** Prompt, script and path text is set in monospace; summaries are not. */
+  monospace: boolean;
+}
+
+/**
+ * A workflow step row's second line, under `title`: a file's summary (or its
+ * path until the file is resolved), a full inline definition's step count, or
+ * a single-step shorthand's own prompt or script. Absent when it would only
+ * repeat the title.
+ */
+export function getSubWorkflowSubtitle(
+  step: SubWorkflowStep,
+  title: string,
+  sourceState?: ResolvedWorkflowSourceState
+): SubWorkflowSubtitle | undefined {
+  if (typeof step.workflow === "string") {
+    const summary = fileWorkflowSummary(step, sourceState);
+    return summary
+      ? { text: summary, monospace: false }
+      : { text: step.workflow, monospace: true };
+  }
+  if (isMultiStepInlineDefinition(step.workflow)) {
+    // An unnamed definition is already titled by its summary.
+    return title === summarizeInlineWorkflowDefinition(step.workflow)
+      ? undefined
+      : {
+          text: formatInlineWorkflowStepCount(step.workflow),
+          monospace: false,
+        };
+  }
+  const text = getWorkflowStepText(step);
+  return text.trim() && text !== title ? { text, monospace: true } : undefined;
+}
+
+export function buildChildRunRowDisplay(
+  data: ChildRunRowData,
+  options: { showCostEstimates?: boolean } = {}
+): ChildRunRowDisplay {
+  const isActive = isExecutionBusy(data.executionState);
+  const failed = data.executionState === EXECUTION_STATES.ERROR;
+  const stats = getChildRunStats(data, options);
   const meta = [
-    formatChildRunStepsLabel(data.stepsRun, data.stepCount),
-    durationMs === undefined ? undefined : formatClockDuration(durationMs),
-    tokenLabel ? `${tokenLabel} tokens` : undefined,
+    stats.steps,
+    stats.duration,
+    stats.tokens ? `${stats.tokens} tokens` : undefined,
   ].filter((value): value is string => value !== undefined);
-  const cost =
-    options.showCostEstimates !== false && totals?.costUsd !== undefined
-      ? formatCostLabel(totals.costUsd, totals.costPartial) || undefined
-      : undefined;
+  const cost = stats.cost;
   let detail: ChildRunRowDisplay["detail"];
   if (isActive) {
     if (data.currentStep) {

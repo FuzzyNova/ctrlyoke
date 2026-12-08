@@ -1,12 +1,15 @@
 import { getEmptyStepLabel } from "@utils/stepLabels";
 import { dropdownBorderClass } from "@utils/dropdownValidation";
 import { InlineTestRunBadge } from "./InlineTestRunBadge";
-import { StepChildRunsMenu } from "./StepChildRunsMenu";
+import {
+  SubWorkflowChipFooter,
+  SubWorkflowStatsRow,
+  SubWorkflowSubtitleLine,
+} from "./SubWorkflowStepDetails";
 import { SubWorkflowOpenButton } from "./SubWorkflowOpenButton";
 import { openSubWorkflowTarget } from "@utils/subWorkflowOpenTarget";
 import { matchesAltShortcut } from "@utils/altShortcuts";
 import { getVsCodeApi } from "@hooks/useVsCodeApi";
-import { ExecutionStateBadge } from "../shared/ExecutionStateBadge";
 import {
   useDisplayedStepName,
   useSubWorkflowStepCard,
@@ -20,7 +23,6 @@ import { StepDetailRows } from "./StepDetailRows";
 import { ContextWindowBar } from "./ContextWindowBar";
 import { resolveEffectiveContextWindow } from "@utils/tokenUtils";
 import { resolveDisplayedAttemptTokens } from "@root/utils/TokenUsage";
-import { getWorkflowStepDisplayText } from "@root/utils/InlineWorkflowSummary";
 import type { StepOverrideChip } from "./StepDetailRows";
 import {
   FINAL_STEP_PHASES,
@@ -60,7 +62,10 @@ import {
   useFinalStepPassesInOutputView,
 } from "./InOutputView";
 
-function getStepDisplayText(step: WorkflowStep, name?: string): string {
+function getStepDisplayText(
+  step: WorkflowStep,
+  workflowTitle: string | undefined
+): string {
   const emptyLabel = getEmptyStepLabel(step);
   if (emptyLabel) return step.name?.trim() || emptyLabel;
   const stepType = getStepType(step);
@@ -70,12 +75,8 @@ function getStepDisplayText(step: WorkflowStep, name?: string): string {
     case STEP_TYPES.SCRIPT:
       return getScriptStepDisplayText(step as AuthoredScriptStep);
     case STEP_TYPES.WORKFLOW:
-      // A workflow step is titled by its own name, as its queue card is.
-      return name?.trim()
-        ? name
-        : isSubWorkflowStep(step)
-          ? getWorkflowStepDisplayText(step)
-          : "";
+      // Titled exactly as its queue card is (`useSubWorkflowStepCard`).
+      return workflowTitle ?? "";
     default:
       return assertNever(stepType);
   }
@@ -254,7 +255,7 @@ export const FinalStepFooter: React.FC<FinalStepFooterProps> = ({
                 className={`text-xs leading-relaxed ${emptyLabel && !finalStep.name?.trim() ? "italic text-description-fg" : ""}`}
               >
                 {truncateNormalized(
-                  getStepDisplayText(finalStep, displayedName),
+                  getStepDisplayText(finalStep, subWorkflowCard.workflowTitle),
                   72
                 )}
               </div>
@@ -286,19 +287,25 @@ export const FinalStepFooter: React.FC<FinalStepFooterProps> = ({
                 isSelected={isSelected}
                 overrides={isPromptStep(finalStep) ? overrides : undefined}
               />
-              {subWorkflowCard.fileWorkflowSummary && (
-                <div className="mt-0.5 text-xxs text-description-fg">
-                  {subWorkflowCard.fileWorkflowSummary}
-                </div>
-              )}
-              {subWorkflowCard.childExecutionState && (
-                <ExecutionStateBadge
-                  state={subWorkflowCard.childExecutionState}
-                  className="mt-1 mr-2"
-                />
-              )}
-              {subWorkflowCard.childRunsMenu && (
-                <StepChildRunsMenu menu={subWorkflowCard.childRunsMenu} />
+              {isSubWorkflowStep(finalStep) && (
+                <>
+                  <SubWorkflowSubtitleLine
+                    subtitle={subWorkflowCard.workflowSubtitle}
+                    isSelected={isSelected}
+                  />
+                  <SubWorkflowStatsRow
+                    stats={subWorkflowCard.childRunStats}
+                    isSelected={isSelected}
+                  />
+                  <SubWorkflowChipFooter
+                    childExecutionState={subWorkflowCard.childExecutionState}
+                    worktreeBadge={subWorkflowCard.worktreeBadge}
+                    showFailureWarning={subWorkflowCard.showFailureWarning}
+                    mergeWarning={subWorkflowCard.mergeWarning}
+                    overrides={overrides}
+                    childRunsMenu={subWorkflowCard.childRunsMenu}
+                  />
+                </>
               )}
             </div>
             {subWorkflowCard.openTarget && (

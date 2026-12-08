@@ -24,6 +24,8 @@ interface ExecutionStateBadgeProps {
   labelOverride?: string;
   /** Optional detail shown to assistive technology and on narrow layouts. */
   titleOverride?: string;
+  /** Sized like the step rows' chips (`text-xxs`) rather than as a pill. */
+  chipSized?: boolean;
   className?: string;
 }
 
@@ -42,6 +44,7 @@ export const ExecutionStateBadge: React.FC<ExecutionStateBadgeProps> = ({
   unstarted = false,
   labelOverride,
   titleOverride,
+  chipSized = false,
   className = "",
 }) => {
   const label =
@@ -49,7 +52,7 @@ export const ExecutionStateBadge: React.FC<ExecutionStateBadgeProps> = ({
     (unstarted && state === EXECUTION_STATES.IDLE ? UNSTARTED_LABEL : state);
   return (
     <span
-      className={`inline-flex items-center rounded-sm px-1.5 py-px text-xs font-semibold uppercase ${getExecutionStateBadgeClass(state)} ${className}`}
+      className={`inline-flex items-center rounded-sm py-px font-semibold uppercase ${chipSized ? "px-1 text-xxs" : "px-1.5 text-xs"} ${getExecutionStateBadgeClass(state)} ${className}`}
       title={titleOverride ?? (isNarrow ? label : undefined)}
       role="status"
     >

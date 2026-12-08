@@ -7,6 +7,7 @@ import {
   STEP_KEY_FORMAT,
   PROMPT_TERMINAL_STATUS,
   STEP_STATUS,
+  SUB_WORKFLOW_DASHBOARD_LABELS,
 } from "@root/types/DashboardConstants";
 import type { SubWorkflowOutput } from "@root/types/CtrlYokeTypes";
 import { runtimeChildKey } from "@root/utils/ChildRunIdentity";
@@ -27,7 +28,8 @@ import {
   getInlineWorktreeDefinedBranch,
   getSubWorkflowMergeWarning,
   hasInlineWorktree,
-  fileWorkflowSummary,
+  getChildRunStats,
+  getSubWorkflowSubtitle,
 } from "@utils/subWorkflowDisplay";
 import { useMemo } from "react";
 import type { ExecutionState, StepStatus } from "../types/messages";
@@ -40,11 +42,11 @@ export type SubWorkflowStepCardProps = Pick<
   | "openTarget"
   | "childExecutionState"
   | "showFailureWarning"
-  | "workflowIsInline"
-  | "inlineWorkflowTitle"
+  | "workflowTitle"
+  | "workflowSubtitle"
+  | "childRunStats"
   | "worktreeBadge"
   | "mergeWarning"
-  | "fileWorkflowSummary"
 >;
 
 /**
@@ -113,6 +115,15 @@ export function useSubWorkflowStepCard(
       }),
     [subStep, status, stepKey, displayedAddress, inlineFrames]
   );
+  // Rows arrive in attempt order, so the step's last row is its latest attempt.
+  const latestChildRun = useMemo(() => {
+    if (!stepKey) return undefined;
+    const attempts = childRunRows.filter((row) => row.stepId === stepKey);
+    return attempts[attempts.length - 1];
+  }, [childRunRows, stepKey]);
+  const showCostEstimates = useSettingsStore(
+    (state) => state.fullGlobalSettings?.settings.ui.showCostEstimates !== false
+  );
   const isViewingHistory = useUiStore((state) => state.isViewingHistory);
   const childSettlement = useWorkflowStore((state) => {
     if (!childKey) return undefined;
@@ -123,7 +134,15 @@ export function useSubWorkflowStepCard(
     return findLatestSubWorkflowSettlement(entries, childKey);
   });
   if (!subStep) return {};
-  const isInline = typeof subStep.workflow !== "string";
+  // An inline definition is titled by the step's name, else its own name,
+  // prompt or summary; a file reference by the name, else the Workflow label
+  // (its path is the subtitle).
+  const workflowTitle =
+    typeof subStep.workflow !== "string"
+      ? name?.trim()
+        ? name
+        : getWorkflowStepDisplayText(subStep)
+      : name?.trim() || SUB_WORKFLOW_DASHBOARD_LABELS.workflow;
   const worktreeWarning = describeInlineWorktree(subStep, presets)?.warning;
   return {
     childRunsMenu,
@@ -131,12 +150,14 @@ export function useSubWorkflowStepCard(
     childExecutionState: settledChildExecutionState(childSettlement),
     showFailureWarning:
       status === STEP_STATUS.COMPLETED && !!subStep._runtime?.failureMessage,
-    workflowIsInline: isInline,
-    fileWorkflowSummary: fileWorkflowSummary(subStep, sourceState),
-    inlineWorkflowTitle: isInline
-      ? name?.trim()
-        ? name
-        : getWorkflowStepDisplayText(subStep)
+    workflowTitle,
+    workflowSubtitle: getSubWorkflowSubtitle(
+      subStep,
+      workflowTitle,
+      sourceState
+    ),
+    childRunStats: latestChildRun
+      ? getChildRunStats(latestChildRun, { showCostEstimates })
       : undefined,
     worktreeBadge: worktreeWarning
       ? { warning: worktreeWarning }
@@ -144,6 +165,7 @@ export function useSubWorkflowStepCard(
         ? {
             branchName:
               childSettlement?.worktree?.branchName ??
+              latestChildRun?.worktree?.branchName ??
               getInlineWorktreeDefinedBranch(subStep, presets),
           }
         : undefined,

@@ -42,18 +42,27 @@ export function countInlineQueueSteps(
 export function summarizeInlineWorkflowDefinition(
   definition: AuthoredInlineWorkflowDefinition
 ): string {
+  return `Inline workflow: ${formatInlineWorkflowStepCount(definition)}`;
+}
+
+/**
+ * How many steps an inline definition runs, e.g. "3 steps + final step"; a
+ * final-step-only definition and an empty draft read differently.
+ */
+export function formatInlineWorkflowStepCount(
+  definition: AuthoredInlineWorkflowDefinition
+): string {
   const multi = isMultiStepInlineDefinition(definition);
   const queueCount = multi ? countInlineQueueSteps(definition) : 1;
   const hasFinalStep =
     multi &&
     typeof definition.finalStep === "object" &&
     definition.finalStep !== null;
-  const label = "Inline workflow";
   if (queueCount === 0) {
-    return `${label}: ${hasFinalStep ? "final step only" : "no steps"}`;
+    return hasFinalStep ? "final step only" : "no steps";
   }
   const steps = `${queueCount} ${queueCount === 1 ? "step" : "steps"}`;
-  return `${label}: ${steps}${hasFinalStep ? " + final step" : ""}`;
+  return `${steps}${hasFinalStep ? " + final step" : ""}`;
 }
 
 /**

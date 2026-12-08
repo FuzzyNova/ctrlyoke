@@ -42,6 +42,40 @@ interface StepDetailRowsProps {
   attemptTotalLabel?: string;
 }
 
+/** One property-override chip, as every step row renders it. */
+export const OverrideChip: React.FC<{
+  chip: StepOverrideChip;
+  className?: string;
+}> = ({ chip, className = "opacity-90" }) => (
+  <span
+    className={`inline-flex items-center px-1 rounded-sm bg-badge-bg text-badge-fg ${className}`}
+    title={chip.title ?? chip.label}
+  >
+    {chip.icon && <Icon name={chip.icon} className="mr-0.5" />}
+    {chip.label}
+  </span>
+);
+
+/**
+ * A step's muted `a · b · c` metadata line, wrapping at narrow widths. Null
+ * parts are skipped, so callers can list every candidate in reading order.
+ */
+export const StepMetaRow: React.FC<{
+  parts: React.ReactNode[];
+  isSelected?: boolean;
+}> = ({ parts, isSelected = false }) => (
+  <div
+    className={`mt-0.5 flex flex-wrap items-center gap-x-1 gap-y-0.5 text-xxs opacity-75 ${isSelected ? "text-list-active-fg" : "text-description-fg"}`}
+  >
+    {parts.filter(Boolean).map((part, i) => (
+      <React.Fragment key={i}>
+        {i > 0 && <span className="opacity-40">·</span>}
+        {part}
+      </React.Fragment>
+    ))}
+  </div>
+);
+
 /**
  * StepDetailRows - Shared secondary metadata rows for prompt display.
  *
@@ -136,10 +170,9 @@ export const StepDetailRows: React.FC<StepDetailRowsProps> = ({
       {/* Compact stats — for terminal prompts: [duration] [token total] [sessionId {copy}], wrapping like the overrides row at narrow widths */}
       {showCompactStats &&
         (sessionId || durationSeconds !== undefined || attemptTotalLabel) && (
-          <div
-            className={`mt-0.5 flex flex-wrap items-center gap-x-1 gap-y-0.5 text-xxs opacity-75 ${isSelected ? "text-list-active-fg" : "text-description-fg"}`}
-          >
-            {[
+          <StepMetaRow
+            isSelected={isSelected}
+            parts={[
               durationSeconds !== undefined ? (
                 <span key="dur" title="Step duration">
                   {formatClockDuration(durationSeconds * 1000)}
@@ -157,15 +190,8 @@ export const StepDetailRows: React.FC<StepDetailRowsProps> = ({
                   <CopyButton text={sessionId} label="Copy session ID" />
                 </span>
               ) : null,
-            ]
-              .filter(Boolean)
-              .map((part, i) => (
-                <React.Fragment key={i}>
-                  {i > 0 && <span className="opacity-40">·</span>}
-                  {part}
-                </React.Fragment>
-              ))}
-          </div>
+            ]}
+          />
         )}
 
       {/* End condition result */}
@@ -205,16 +231,7 @@ export const StepDetailRows: React.FC<StepDetailRowsProps> = ({
           className={`mt-0.5 flex flex-wrap items-center gap-x-1 gap-y-0.5 text-xxs opacity-75 ${isSelected ? "text-list-active-fg" : "text-description-fg"}`}
         >
           {overrides.map((override, i) => (
-            <span
-              key={i}
-              className="inline-flex items-center px-1 rounded-sm bg-badge-bg text-badge-fg opacity-90"
-              title={override.title ?? override.label}
-            >
-              {override.icon && (
-                <Icon name={override.icon} className="mr-0.5" />
-              )}
-              {override.label}
-            </span>
+            <OverrideChip key={i} chip={override} />
           ))}
         </div>
       )}

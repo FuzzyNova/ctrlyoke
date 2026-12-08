@@ -204,6 +204,67 @@ describe("buildStepOverrideChips", () => {
   });
 });
 
+describe("buildStepOverrideChips for workflow steps", () => {
+  const workflowStep = (
+    workflow: unknown,
+    extra: Record<string, unknown> = {}
+  ): WorkflowStep =>
+    ({ type: STEP_TYPES.WORKFLOW, workflow, ...extra }) as WorkflowStep;
+
+  it("shows onFail: continue, and nothing for the stopWorkflow default", () => {
+    expect(labels(workflowStep("child.yaml", { onFail: "continue" }))).toEqual([
+      "on fail: continue",
+    ]);
+    expect(
+      labels(workflowStep("child.yaml", { onFail: "stopWorkflow" }))
+    ).toEqual([]);
+  });
+
+  it("gives a file child no chips for what the file itself sets", () => {
+    expect(labels(workflowStep("child.yaml"))).toEqual([]);
+  });
+
+  it("shows a shorthand's own overrides against the parent's inherited values", () => {
+    const shorthand = workflowStep({
+      prompt: "review",
+      agent: "agents/reviewer.md",
+      endCondition: { script: "check.js" },
+    });
+    expect(labels(shorthand)).toEqual(["agent: reviewer.md", "ec: check.js"]);
+    // The same agent on the parent inherits to the child: no chip.
+    expect(labels(shorthand, { agent: "agents/reviewer.md" })).toEqual([
+      "ec: check.js",
+    ]);
+  });
+
+  it("shows a full definition's root overrides, not its steps'", () => {
+    expect(
+      labels(
+        workflowStep({
+          agent: "agents/lead.md",
+          steps: [{ prompt: "a", agent: "agents/other.md" }],
+        })
+      )
+    ).toEqual(["agent: lead.md"]);
+  });
+
+  it("shows maxSteps and usageGuard only when they differ from what the child would use", () => {
+    expect(labels(workflowStep({ prompt: "p", maxSteps: 100 }))).toEqual([]);
+    expect(
+      labels(workflowStep({ prompt: "p", maxSteps: 100 }), { maxSteps: 20 })
+    ).toEqual(["max steps: 100"]);
+    expect(labels(workflowStep({ prompt: "p", maxSteps: -1 }))).toEqual([
+      "max steps: unlimited",
+    ]);
+    expect(labels(workflowStep({ prompt: "p", usageGuard: null }))).toEqual([]);
+    expect(
+      labels(
+        workflowStep({ prompt: "p", usageGuard: { pauseAtPercentUsed: 80 } })
+      )
+    ).toEqual(["usage guard: 80%"]);
+  });
+});
+
 describe("isConcreteSessionId", () => {
   it("rejects step numbers, sentinels and blanks", () => {
     expect(isConcreteSessionId(SESSION_ID)).toBe(true);

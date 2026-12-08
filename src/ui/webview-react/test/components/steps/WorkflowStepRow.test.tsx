@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import {
   WorkflowStepRow,
   type StepHarnessModel,
@@ -336,21 +336,21 @@ describe("WorkflowStepRow inline lane variant", () => {
     }
   );
 
-  it("collapses the worktree badge before the lane's title gives up room", () => {
+  it("keeps the lane's title row to its title, with the badges below it", () => {
     renderWorkflowRow(laneStep(), STEP_STATUS.PENDING, laneHarness);
 
     // jsdom does no layout, so this pins the contract the layout relies on:
-    // the badge out-shrinks the title, stops at its icon box, and keeps the
-    // branch reachable in its tooltip.
-    const badge = screen.getByTestId("workflow-step-worktree-badge");
-    expect(badge).toHaveClass("shrink-1000", "min-w-6", "overflow-hidden");
-    expect(badge.firstElementChild).toHaveClass("w-4", "shrink-0");
+    // nothing shares the title's line, so no badge can take its width.
+    const titleRow = screen.getByTestId("workflow-step-title-row");
+    expect(
+      within(titleRow).queryByTestId("workflow-step-worktree-badge")
+    ).toBeNull();
+    const badge = within(screen.getByTestId("workflow-step-chips")).getByTestId(
+      "workflow-step-worktree-badge"
+    );
+    // The full branch truncates only once it alone outgrows the row.
+    expect(badge).toHaveClass("max-w-full", "min-w-0");
     expect(badge.lastElementChild).toHaveClass("min-w-0", "truncate");
-    const title = screen.getByText(lanePrompt, {
-      selector: "span.truncate",
-    });
-    expect(title).not.toHaveClass("shrink-0");
-    expect(title.className).not.toMatch(/shrink-\d/);
   });
 
   it("keeps a file reference without a worktree badge or harness line", () => {
@@ -360,6 +360,7 @@ describe("WorkflowStepRow inline lane variant", () => {
     expect(
       screen.getByText("workflows/verify.ctrlyoke.yaml")
     ).toBeInTheDocument();
+    // Untitled, it reads "Workflow", plus the kind's screen-reader label.
     expect(
       screen.getAllByText(SUB_WORKFLOW_DASHBOARD_LABELS.workflow)
     ).toHaveLength(2);

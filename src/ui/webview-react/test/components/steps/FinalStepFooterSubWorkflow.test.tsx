@@ -95,11 +95,13 @@ describe("FinalStepFooter with a workflow final step", () => {
       screen.getByText("Runs child.yaml · 1 step · File changed")
     ).toBeInTheDocument();
   });
-  it("titles the card with the step's own name, not the inner script", () => {
+  it("titles the card with the step's own name, with the inner script below", () => {
     renderFooter(finalChild());
 
     expect(screen.getByText("final child")).toBeInTheDocument();
-    expect(screen.queryByText("sleep 15")).not.toBeInTheDocument();
+    expect(screen.getByTestId("workflow-step-subtitle")).toHaveTextContent(
+      "sleep 15"
+    );
   });
 
   it("opens the running child from the card's chevron in one click", () => {

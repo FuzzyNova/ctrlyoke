@@ -518,28 +518,25 @@ describe("WorkflowStepsPanel lane rows", () => {
     expect(output).toBe(rail);
   });
 
-  it("collapses the Workflow badge into the kind icon on a narrow title row", () => {
+  it("gives a lane's title row to its title, naming the kind only for screen readers", () => {
     loadSteps([lane("Lane title")]);
     setSettings(WORKFLOW_HARNESS);
 
     render(<WorkflowStepsPanel />);
 
     const titleRow = within(row(0)).getByTestId("workflow-step-title-row");
-    // The row's own width decides, not the panel's: a parallel group
-    // narrows it well below the panel width.
-    expect(titleRow.className).toContain("@container/step-title");
-    const badge = within(titleRow).getByTestId("workflow-step-kind-badge");
-    // Visually hidden below 240px but still read, so the accessible name
-    // does not change with the width.
-    expect(badge.className.split(" ")).toEqual(
-      expect.arrayContaining(["sr-only", "@min-[240px]/step-title:not-sr-only"])
-    );
-    expect(badge).toHaveTextContent(SUB_WORKFLOW_DASHBOARD_LABELS.workflow);
-    // The worktree badge still gives way before the name.
-    expect(
-      within(titleRow).getByTestId("workflow-step-worktree-badge").className
-    ).toContain("shrink-1000");
     expect(within(titleRow).getByText("Lane title")).toBeInTheDocument();
+    // The kind icon says "Workflow"; the label stays in the accessible name.
+    expect(
+      within(titleRow).getByText(SUB_WORKFLOW_DASHBOARD_LABELS.workflow)
+    ).toHaveClass("sr-only");
+    // The worktree badge sits in the chip footer, not beside the title.
+    expect(
+      within(titleRow).queryByTestId("workflow-step-worktree-badge")
+    ).toBeNull();
+    expect(
+      within(row(0)).getByTestId("workflow-step-worktree-badge")
+    ).toBeInTheDocument();
   });
 
   it("colours a lane by the same harness in the steps list, chip rail and output", () => {

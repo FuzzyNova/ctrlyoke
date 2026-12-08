@@ -1,6 +1,7 @@
 import { resolveExecutionProperties } from "@root/types/ExecutionPropertyResolver";
 import type { ResolvedProperties } from "@root/types/ExecutionPropertyTypes";
 import {
+  CONDITION_ACTIONS,
   EXECUTION_MODES,
   MCP_SERVER_IDS,
   MCP_SKILL_NAMES,
@@ -9,9 +10,15 @@ import {
 } from "@root/types/DashboardConstants";
 import { PERMISSION_MODE_OPTIONS_META } from "@root/types/SchemaUiMetadata";
 import {
+  EXECUTION_PROPERTY_KEYS,
+  isMultiStepInlineDefinition,
   isScriptStep,
   isPromptStep,
+  isSubWorkflowStep,
+  type MultiStepInlineDefinition,
   type PromptStep as CorePromptStep,
+  type SubWorkflowStep,
+  type WorkflowUsageGuard,
 } from "@root/types/CtrlYokeTypes";
 import type { PromptStep } from "@root/types/WebviewMessageTypes";
 import type { GlobalSettings, WorkflowProperties } from "@store/settingsStore";
@@ -296,6 +303,9 @@ export function buildStepOverrideChips(
   if (isScriptStep(step)) {
     return step.executionMode ? [executionModeChip(step.executionMode)] : [];
   }
+  if (isSubWorkflowStep(step)) {
+    return buildWorkflowStepChips(step, workflowProperties, globalSettings);
+  }
   if (!isPromptStep(step)) {
     return [];
   }
@@ -354,4 +364,88 @@ export function buildStepOverrideChips(
     });
   }
   return chips;
+}
+
+function usageGuardChip(guard: WorkflowUsageGuard | null): StepOverrideChip {
+  if (guard === null) {
+    return { label: "usage guard: off", title: "usageGuard: off" };
+  }
+  const details = [
+    `pause at ${guard.pauseAtPercentUsed}% used`,
+    guard.resumeAtReset ? "resume at reset" : undefined,
+    guard.fallbackHarnesses?.length
+      ? `fall back to ${guard.fallbackHarnesses.join(", ")}`
+      : undefined,
+  ].filter(Boolean);
+  return {
+    label: `usage guard: ${guard.pauseAtPercentUsed}%`,
+    title: `usageGuard: ${details.join(", ")}`,
+  };
+}
+
+/**
+ * A full inline definition's root execution properties as a prompt step, so
+ * they get the same chips (against the same inherited baseline) as an
+ * ordinary step in its place: the child inherits the parent's root the way
+ * one of the parent's own steps does.
+ */
+function rootExecutionStep(
+  definition: MultiStepInlineDefinition
+): WorkflowStep {
+  const step: CorePromptStep = { prompt: "" };
+  const fields = step as Record<keyof CorePromptStep, unknown>;
+  for (const key of EXECUTION_PROPERTY_KEYS) {
+    if (definition[key] !== undefined) fields[key] = definition[key];
+  }
+  return step;
+}
+
+/**
+ * Chips for a workflow step: `onFail: continue`, an inline definition's own
+ * `maxSteps` or `usageGuard` when it differs from what the child would
+ * otherwise use, and the execution-property chips of what it runs (a
+ * shorthand's own step, or a full definition's root).
+ */
+function buildWorkflowStepChips(
+  step: SubWorkflowStep,
+  workflowProperties: WorkflowProperties,
+  globalSettings: GlobalSettings
+): StepOverrideChip[] {
+  const chips: StepOverrideChip[] = [];
+  if (step.onFail === CONDITION_ACTIONS.CONTINUE) {
+    chips.push({
+      label: "on fail: continue",
+      title: "onFail: continue (the parent continues when the child fails)",
+    });
+  }
+  const definition = step.workflow;
+  // A file child is its own workflow: nothing in it is an override.
+  if (typeof definition === "string") return chips;
+  // `maxSteps` is inherited from the parent; `usageGuard` is not, so the
+  // child would otherwise use the settings default.
+  const inheritedMaxSteps =
+    workflowProperties.maxSteps ?? globalSettings.maxSteps;
+  if (
+    definition.maxSteps !== undefined &&
+    comparableKey(definition.maxSteps) !== comparableKey(inheritedMaxSteps)
+  ) {
+    chips.push({
+      label: `max steps: ${definition.maxSteps === -1 ? "unlimited" : definition.maxSteps}`,
+      title: `maxSteps: ${definition.maxSteps}`,
+    });
+  }
+  if (
+    definition.usageGuard !== undefined &&
+    comparableKey(definition.usageGuard) !==
+      comparableKey(globalSettings.defaultUsageGuard)
+  ) {
+    chips.push(usageGuardChip(definition.usageGuard));
+  }
+  const runs = isMultiStepInlineDefinition(definition)
+    ? rootExecutionStep(definition)
+    : (definition as WorkflowStep);
+  return [
+    ...chips,
+    ...buildStepOverrideChips(runs, workflowProperties, globalSettings),
+  ];
 }

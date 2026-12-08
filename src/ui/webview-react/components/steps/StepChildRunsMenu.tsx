@@ -216,7 +216,7 @@ export const StepChildRunsMenu: React.FC<{ menu: StepChildRunsMenuInput }> = ({
       <button
         ref={buttonRef}
         type="button"
-        className="cy-select-trigger mt-1 inline-flex h-5 w-auto gap-1 px-1.5 py-0 align-middle text-xxs"
+        className="cy-select-trigger inline-flex h-5 w-auto gap-1 px-1.5 py-0 align-middle text-xxs"
         aria-haspopup="menu"
         aria-expanded={open}
         title={LABELS.runsButtonTitle}

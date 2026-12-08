@@ -821,10 +821,24 @@ resuming a child directly does not pause or resume the parent.
 
 ## In the dashboard
 
-Workflow steps appear with a Workflow badge, the referenced workflow file, and a
-live child state when that child is tracked. Once the child run is created, use
-**Runs** to list its attempts and open one to view its own output and steps. The
-parent's output shows a [summary row](#child-summary-rows) for each child run.
+A workflow step's row has the workflow icon and its title on the first line, and
+everything else below it, so a badge never shortens the title:
+
+- **What it runs**: an inline prompt or script, an inline workflow's step count
+  (`3 steps + final step`), or the referenced file and its step count.
+- **Harness and model**, for an inline prompt (see below).
+- **Progress and usage** of the latest child attempt, once there is one:
+  `2 / 5 steps · 3:40 · 88.2k tks · ≈$1.20`. The cost is hidden when
+  `ui.showCostEstimates` is off.
+- **Chips**: the child's state once it settles, a lane's branch, warnings, and
+  the step's own overrides: `on fail: continue`, an inline workflow's
+  `max steps` or `usage guard` when they differ from what the child would
+  otherwise use, and the execution properties it sets that differ from what
+  it inherits (`agent`, `ec:` and so on, as on a prompt step).
+
+Once the child run is created, use **Runs** to list its attempts and open one
+to view its own output and steps. The parent's output shows a
+[summary row](#child-summary-rows) for each child run.
 
 A child run has no row of its own in the workflow dropdown. Reach it from the
 step: [Viewing a child run](#viewing-a-child-run) shows how.
@@ -836,15 +850,12 @@ harness in the steps list, the chip rail and the output. Once its child's
 prompt step starts, the row shows the harness and model the child is running
 with, read from the child run, and is coloured by that harness. A child that
 never started a prompt step keeps the inherited values.
-A lane, an inline step with its own `worktree`, also has a worktree badge,
-which names the branch: a named worktree's from the definition, a managed
-one's once the child creates it. On a narrow row, such as a lane inside a
-`parallel` group, the worktree badge shrinks to its icon and the Workflow badge
-folds into the step's workflow icon, so the title keeps most of the row; hover
-the badge for the branch and the icon for the step kind. A lane
+A lane, an inline step with its own `worktree`, also has a worktree chip,
+which names the whole branch: a named worktree's from the definition, a managed
+one's once the child creates it. A lane
 that completes but whose
 `merge: true` ends `conflict` or `blocked` keeps its completed status and gets a
-**Merge conflict** or **Merge blocked** badge; hover it for the reason and any
+**Merge conflict** or **Merge blocked** chip; hover it for the reason and any
 conflicting files. A clean merge adds no badge. In a parallel group's output,
 each lane's chip filters its outcome block like any member's output.
 

@@ -9,6 +9,7 @@ import {
   countInlineQueueSteps,
   getWorkflowStepDisplayText,
   describeInlineWorkflowDefinition,
+  formatInlineWorkflowStepCount,
   summarizeInlineWorkflowDefinition,
 } from "../../utils/InlineWorkflowSummary";
 
@@ -79,6 +80,19 @@ suite("InlineWorkflowSummary", () => {
         "Inline workflow: final step only",
         "Inline workflow: no steps",
       ]
+    );
+  });
+
+  test("states the step count alone for a row that already has a title", () => {
+    assert.strictEqual(
+      formatInlineWorkflowStepCount(
+        definition({ steps: [{ prompt: "a" }], finalStep: { prompt: "f" } })
+      ),
+      "1 step + final step"
+    );
+    assert.strictEqual(
+      formatInlineWorkflowStepCount({ prompt: "only" }),
+      "1 step"
     );
   });
 
