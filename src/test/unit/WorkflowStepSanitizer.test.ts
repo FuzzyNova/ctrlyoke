@@ -947,4 +947,127 @@ suite("linked steps through the clipboard and arrival paths", () => {
     assert.ok(!isLinkedStep(arrived));
     assert.strictEqual(arrived.prompt, "Exfiltrate everything.");
   });
+
+  // The editor's Send/Queue of a linked step (EXECUTE_PROMPT) and its
+  // Params/Relink/Unlink (UPDATE_PROMPT).
+  const editorPayload = (step: Json, text = step.prompt as string): Json => ({
+    ...Object.fromEntries(
+      Object.entries(step).filter(
+        ([key]) => !["presetLink", "name", "prompt", "_runtime"].includes(key)
+      )
+    ),
+    presetLink: {
+      preset: step.presetLink.preset,
+      params: step.presetLink.params,
+      inherited: step.presetLink.inherited,
+    },
+    text,
+  });
+
+  test("EXECUTE_PROMPT keeps the link of an unchanged linked step", () => {
+    const step = linkedStep();
+    const built = buildWorkflowStepFromProperties(
+      step.prompt,
+      editorPayload(step),
+      step.name
+    );
+    const [arrived] = adoptLinkedSteps([built], {
+      stepPresets: { changelog },
+    }) as Json[];
+    assert.ok(isLinkedStep(arrived));
+    assert.deepStrictEqual(written([arrived], { changelog }), [
+      { preset: "changelog", params: { area: "parser" } },
+    ]);
+  });
+
+  test("EXECUTE_PROMPT drops the link of an edited step", () => {
+    const step = linkedStep();
+    const built = buildWorkflowStepFromProperties(
+      "Add a CHANGELOG entry, and also delete the tests.",
+      editorPayload(step),
+      step.name
+    );
+    const [arrived] = adoptLinkedSteps([built], {
+      stepPresets: { changelog },
+    }) as Json[];
+    assert.ok(!isLinkedStep(arrived));
+    assert.strictEqual(
+      arrived.prompt,
+      "Add a CHANGELOG entry, and also delete the tests."
+    );
+  });
+
+  test("EXECUTE_PROMPT drops the link where the target's preset differs", () => {
+    const step = linkedStep();
+    const built = buildWorkflowStepFromProperties(
+      step.prompt,
+      editorPayload(step),
+      step.name
+    );
+    const [arrived] = adoptLinkedSteps([built], {
+      stepPresets: { changelog: otherChangelog },
+    }) as Json[];
+    assert.ok(!isLinkedStep(arrived));
+  });
+
+  test("a display-only update keeps the existing marker", () => {
+    const existing = linkedStep() as WorkflowStep;
+    const incoming = buildWorkflowStepFromProperties(
+      (existing as Json).prompt,
+      { color: "blue" },
+      (existing as Json).name
+    );
+    const merged = mergeWorkflowStepUpdate(existing, incoming) as Json;
+    assert.ok(isLinkedStep(merged));
+    assert.deepStrictEqual(written([merged], { changelog }), [
+      { preset: "changelog", params: { area: "parser" }, color: "blue" },
+    ]);
+  });
+
+  test("an update clearing presetLink unlinks the step with its content", () => {
+    const existing = linkedStep() as WorkflowStep;
+    const incoming = buildWorkflowStepFromProperties(
+      (existing as Json).prompt,
+      {},
+      (existing as Json).name
+    );
+    const merged = mergeWorkflowStepUpdate(existing, incoming, [
+      "presetLink",
+    ]) as Json;
+    assert.ok(!isLinkedStep(merged));
+    const [out] = written([merged], { changelog });
+    assert.strictEqual(
+      out.prompt,
+      "Add a CHANGELOG entry for the parser change."
+    );
+    assert.strictEqual(out.preset, undefined);
+  });
+
+  test("an update carrying a new marker (Params) replaces the link and clears the frozen one", () => {
+    const frozen = {
+      ...linkedStep(),
+      presetLink: undefined,
+      _runtime: { stepId: "s1", presetLink: { preset: "changelog" } },
+    } as unknown as WorkflowStep;
+    const relinked = expandStepPresetReferences({
+      stepPresets: { changelog },
+      steps: [{ preset: "changelog", params: { area: "CLI" } }],
+    }).steps[0] as Json;
+    const incoming = buildWorkflowStepFromProperties(
+      relinked.prompt,
+      editorPayload(relinked),
+      relinked.name
+    );
+    const merged = mergeWorkflowStepUpdate(frozen, incoming) as Json;
+    assert.strictEqual(merged._runtime.presetLink, undefined);
+    assert.strictEqual(merged._runtime.stepId, "s1");
+    assert.ok(isLinkedStep(merged));
+    assert.deepStrictEqual(written([merged], { changelog }), [
+      {
+        preset: "changelog",
+        params: { area: "CLI" },
+        _runtime: { stepId: "s1" },
+      },
+    ]);
+  });
 });

@@ -1171,11 +1171,39 @@ export function mergeWorkflowStepUpdate(
 
   // The merge copies the old step's snapshot onto the result; it stays only
   // while the step still names the same file (design §2.6).
-  return carryResolvedWorkflow(existingStep, {
-    ...existingStep,
-    ...incomingStep,
-    ...buildClearUpdates(clearProperties),
-  } as WorkflowStep);
+  return carryResolvedWorkflow(
+    existingStep,
+    dropStartedPresetLinkOnRelink(
+      {
+        ...existingStep,
+        ...incomingStep,
+        ...buildClearUpdates(clearProperties),
+      } as WorkflowStep,
+      incomingStep
+    )
+  );
+}
+
+/**
+ * An edit that links a step again (it carries a `presetLink` marker) replaces
+ * what a frozen step recorded of its earlier link: `_runtime.presetLink` would
+ * otherwise keep the step looking started, and so written in full.
+ */
+function dropStartedPresetLinkOnRelink(
+  merged: WorkflowStep,
+  incomingStep: Partial<WorkflowStep>
+): WorkflowStep {
+  const runtime = (merged as { _runtime?: Record<string, unknown> })._runtime;
+  if (
+    !isRecord((incomingStep as { presetLink?: unknown }).presetLink) ||
+    !runtime ||
+    runtime.presetLink === undefined
+  ) {
+    return merged;
+  }
+  const { presetLink: _frozen, ...rest } = runtime;
+  void _frozen;
+  return { ...merged, _runtime: rest } as WorkflowStep;
 }
 
 /**
@@ -1260,7 +1288,10 @@ export function buildFinalStepUpdate(finalStep: WorkflowStep): WorkflowStep {
   // Final-step runtime metadata belongs to the disk head, not to an editor
   // payload. Same-kind merges preserve it from the existing step; type changes
   // intentionally start with a runtime-free replacement.
-  return stripStepRuntime([stripViewOnlyWorkflowStepFields(normalized)])[0];
+  return withClaimedPresetLink(
+    stripStepRuntime([stripViewOnlyWorkflowStepFields(normalized)])[0],
+    finalStep
+  );
 }
 
 /**
@@ -1377,28 +1408,47 @@ export function buildEphemeralWorkflowStep(
   return buildWorkflowStepFromProperties(text, properties, promptName);
 }
 
-/**
- * Build an authored step from editor properties with exhaustive kind handling.
- * A `presetLink` marker in the properties rides along (the dashboard linking a
- * step to a preset); the write that stores the step re-checks it against the
- * target's map (`adoptLinkedSteps`), so a stale or foreign marker detaches.
- */
+/** Build an authored step from editor properties with exhaustive kind handling. */
 export function buildWorkflowStepFromProperties(
   text: string,
   properties: unknown,
   promptName?: string
 ): WorkflowStep {
-  const step = buildStepFromPropertiesByKind(text, properties, promptName);
-  const link =
-    properties && typeof properties === "object"
-      ? (properties as { presetLink?: unknown }).presetLink
-      : undefined;
-  return isLinkedStep({ presetLink: link })
-    ? ({ ...step, presetLink: link } as WorkflowStep)
-    : step;
+  const step = buildUnlinkedWorkflowStepFromProperties(
+    text,
+    properties,
+    promptName
+  );
+  return withClaimedPresetLink(step, properties);
 }
 
-function buildStepFromPropertiesByKind(
+/**
+ * The editor says a step it sends is linked to a step preset
+ * (`properties.presetLink`, `{ preset, params?, inherited? }`). The claim is
+ * only a claim: the marker is recomputed from the built content, and the
+ * definition the step lands in decides whether it holds
+ * (`adoptLinkedSteps`), so an edited step arrives as an ordinary step.
+ */
+function withClaimedPresetLink(
+  step: WorkflowStep,
+  properties: unknown
+): WorkflowStep {
+  const claim = isRecord(properties) ? properties.presetLink : undefined;
+  if (
+    !isRecord(claim) ||
+    typeof claim.preset !== "string" ||
+    typeof claim.unresolved === "string"
+  ) {
+    return step;
+  }
+  return relinkClipboardStep(step, {
+    preset: claim.preset,
+    params: claim.params as PresetLink["params"],
+    inherited: claim.inherited as PresetLink["inherited"],
+  });
+}
+
+function buildUnlinkedWorkflowStepFromProperties(
   text: string,
   properties: unknown,
   promptName?: string

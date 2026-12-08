@@ -132,6 +132,11 @@ import {
   SubWorkflowStepFields,
 } from "./SubWorkflowStepFields";
 import { Icon } from "../shared/Icon";
+import { useEditedLinkedStep } from "@hooks/useEditedLinkedStep";
+import {
+  linkedExecuteUpdate,
+  saveLinkedStepDisplay,
+} from "@utils/linkedStepEditor";
 
 interface StepEditorProps {
   /** When true, the editor is in CLI watch mode — all editing is disabled. */
@@ -408,6 +413,7 @@ export const StepEditor: React.FC<StepEditorProps> = ({
   const [isPromptFileConversionBusy, setIsPromptFileConversionBusy] =
     useState(false);
 
+  const linkedContentLocked = useEditedLinkedStep()?.contentLocked === true;
   const isEditMode = selectionTarget.kind !== EDITOR_TARGET_KINDS.NEW_PROMPT;
   const isPresetTarget = selectionTarget.kind === EDITOR_TARGET_KINDS.PRESET;
   const presetWriteContext = useStepPresetWriteContext();
@@ -1076,6 +1082,23 @@ export const StepEditor: React.FC<StepEditorProps> = ({
     (action: string) => {
       const finalAction = resolveFinalAction(action);
 
+      // A linked step goes out as its own content plus the claim that it is
+      // linked; the host keeps the link only if the preset still agrees.
+      const linkedUpdate = linkedContentLocked ? linkedExecuteUpdate() : null;
+      if (linkedUpdate) {
+        lastSubmittedTextRef.current = linkedUpdate.text;
+        postWorkflowDefinitionMutation(vscode, {
+          type: MESSAGE_TYPES.EXECUTE_PROMPT,
+          text: linkedUpdate.text,
+          properties: linkedUpdate.properties,
+          action: finalAction,
+          promptName: promptName.trim(),
+          ...editorStepPresetsPatchFields(),
+        });
+        clearEditorAfterDispatch();
+        return;
+      }
+
       if (isSubWorkflowMode) {
         const update = buildSubWorkflowUpdate();
         if (!update.text) return;
@@ -1142,6 +1165,7 @@ export const StepEditor: React.FC<StepEditorProps> = ({
       promptText,
       promptName,
       getPropertyValues,
+      linkedContentLocked,
       resolveFinalAction,
       vscode,
     ]
@@ -1253,6 +1277,22 @@ export const StepEditor: React.FC<StepEditorProps> = ({
     // A preset's step is written back to the preset, not to the queue.
     if (selectionTarget.kind === EDITOR_TARGET_KINDS.PRESET) {
       savePresetEditorEdit();
+      return;
+    }
+    // A linked step's preset content is read-only: only its display fields
+    // are saved, and its own content goes back unchanged so the link holds.
+    if (linkedContentLocked) {
+      const { properties: displayValues, clearProperties: displayClears } =
+        getPropertyValues(true);
+      if (
+        saveLinkedStepDisplay({
+          name: promptName,
+          properties: displayValues as Record<string, unknown>,
+          clearProperties: displayClears,
+        })
+      ) {
+        cancelEdit();
+      }
       return;
     }
     const submitQueueUpdate = (
@@ -1403,6 +1443,7 @@ export const StepEditor: React.FC<StepEditorProps> = ({
     cancelEdit();
   }, [
     isBulkMode,
+    linkedContentLocked,
     multiSelection,
     bulkPatch,
     canBulkUpdate,
@@ -1615,7 +1656,9 @@ export const StepEditor: React.FC<StepEditorProps> = ({
       />
       {/* Workflow mode's File / Inline switch, above the wrapped step's editor */}
       {isSubWorkflowMode && !isBulkMode && (
-        <SubWorkflowFormBar disabled={isExternallyManaged} />
+        <SubWorkflowFormBar
+          disabled={isExternallyManaged || linkedContentLocked}
+        />
       )}
 
       {/* CodeMirror Editor + Properties Drawer container (prompt mode only) */}
@@ -1656,7 +1699,7 @@ export const StepEditor: React.FC<StepEditorProps> = ({
             }
             affUri={affUri}
             dicUri={dicUri}
-            readOnly={isExternallyManaged || isBulkMode}
+            readOnly={isExternallyManaged || isBulkMode || linkedContentLocked}
             onRun={handleEditorRun}
             onQueue={handleEditorQueue}
             stepCount={stepCount}
@@ -1714,7 +1757,7 @@ export const StepEditor: React.FC<StepEditorProps> = ({
                 }
                 allowNone={false}
                 customLabel="Custom script"
-                disabled={isExternallyManaged}
+                disabled={isExternallyManaged || linkedContentLocked}
                 onChange={(source) => {
                   if (source.kind === CONDITION_SOURCE_KINDS.PRESET) {
                     handleScriptChange({
@@ -1742,7 +1785,7 @@ export const StepEditor: React.FC<StepEditorProps> = ({
                   conditions={resolvableConditions}
                   site={CONDITION_USE_SITES.SCRIPT_STEP}
                   idPrefix="script-step"
-                  disabled={isExternallyManaged}
+                  disabled={isExternallyManaged || linkedContentLocked}
                   onChange={(reference) =>
                     useEditorStore.setState({
                       scriptParams: reference.params,
@@ -1791,7 +1834,7 @@ export const StepEditor: React.FC<StepEditorProps> = ({
               }}
               onChange={handleScriptChange}
               scriptLabel="Script command"
-              disabled={isExternallyManaged}
+              disabled={isExternallyManaged || linkedContentLocked}
               idPrefix="script-step"
             />
           )}
@@ -1851,7 +1894,9 @@ export const StepEditor: React.FC<StepEditorProps> = ({
       {isSubWorkflowMode && (
         <div className="flex flex-col flex-1 min-h-0 overflow-auto px-3 py-3 bg-editor-bg">
           {!isBulkMode && (
-            <SubWorkflowStepFields disabled={isExternallyManaged} />
+            <SubWorkflowStepFields
+              disabled={isExternallyManaged || linkedContentLocked}
+            />
           )}
         </div>
       )}

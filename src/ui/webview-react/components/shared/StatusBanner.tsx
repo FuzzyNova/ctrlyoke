@@ -57,6 +57,8 @@ export interface StatusBannerProps {
   /** Shorter message shown while the banner is narrow. */
   narrowChildren?: React.ReactNode;
   action?: StatusBannerAction;
+  /** More than one action, drawn in order after the message. */
+  actions?: readonly StatusBannerAction[];
   iconClassName?: string;
 }
 
@@ -75,14 +77,14 @@ export const StatusBanner: React.FC<StatusBannerProps> = ({
   children,
   narrowChildren,
   action,
+  actions,
   iconClassName,
 }) => {
   const [bannerRef, isNarrow] = useElementTier<boolean>(
     resolveStatusBannerNarrow,
     false
   );
-  const actionLabel =
-    isNarrow && action?.narrowLabel ? action.narrowLabel : action?.label;
+  const allActions = actions ?? (action ? [action] : []);
 
   return (
     <div
@@ -97,17 +99,18 @@ export const StatusBanner: React.FC<StatusBannerProps> = ({
       <span className="min-w-0 flex-1 wrap-anywhere">
         {isNarrow && narrowChildren !== undefined ? narrowChildren : children}
       </span>
-      {action && (
+      {allActions.map((item) => (
         <button
+          key={item.label}
           type="button"
           className={`shrink-0 whitespace-nowrap ${STATUS_BANNER_LINK_CLASS}`}
-          onClick={action.onClick}
-          aria-label={action["aria-label"] ?? action.label}
-          title={action.title}
+          onClick={item.onClick}
+          aria-label={item["aria-label"] ?? item.label}
+          title={item.title}
         >
-          {actionLabel}
+          {isNarrow && item.narrowLabel ? item.narrowLabel : item.label}
         </button>
-      )}
+      ))}
     </div>
   );
 };

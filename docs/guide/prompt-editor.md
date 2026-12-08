@@ -243,6 +243,28 @@ a model the harness no longer lists, is marked with a warning under the field.
 you type, read from its `--help` output, and suggests values for flags that
 take one. They are added before ctrlyoke's own permission flags.
 
+## Linked steps {#linked-steps}
+
+A step added from a [step preset](/workflows/end-conditions#step-presets) stays linked to it.
+Selecting one shows a banner, **Linked to preset 'name'**, with these actions:
+
+- **Edit preset** opens the preset in this editor. Saving it updates every
+  linked step that hasn't started.
+- **Params** changes the values the step gives the preset's params. The step
+  stays linked and its text is rebuilt from the preset.
+- **Unlink** turns the step into an ordinary step with the same content, as one
+  undoable edit.
+
+While a step is linked, its prompt, harness, model, conditions and every other
+preset field are read-only. Its name, colour and enabled toggle stay editable,
+and **Update**, **Run** and **Queue** keep the link. A step that has started
+reads **From preset 'name'** and keeps the text it ran. If you rewind it to run
+again, **Relink** makes it follow the preset once more, as long as the workflow
+still defines that preset.
+
+The drawer's **Definitions** tab lists the step preset and the condition
+presets a linked step uses, each with **Edit**.
+
 ## Editing several steps at once
 
 Select several steps in the steps panel (`Ctrl+Click` or `Shift+Click`) and the

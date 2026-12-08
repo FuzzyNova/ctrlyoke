@@ -1,3 +1,5 @@
+import { useEditedLinkedStep } from "@hooks/useEditedLinkedStep";
+import { LinkedStepUses } from "./LinkedStepUses";
 import { useConditionPresetPicker } from "@hooks/useConditionPresetPicker";
 import { WorkflowVariableValue } from "@components/shared/WorkflowVariableValue";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
@@ -217,7 +219,11 @@ export const PromptPropertiesDrawer: React.FC<PromptPropertiesDrawerProps> = ({
   const selectionCapabilities = bulkGates.capabilities;
   const bulkEditable = new Set<string>(BULK_EDITABLE_PROMPT_STEP_KEYS);
   const bulkEditDisabledReason = bulkGates.promptPropertyDisabledReason;
+  const editedLinkedStep = useEditedLinkedStep();
+  // A linked step's preset content is read-only: every property is part of it.
+  const linkedContentLocked = editedLinkedStep?.contentLocked === true;
   const fieldDisabled = (key: keyof typeof properties) =>
+    linkedContentLocked ||
     Boolean(
       multiSelection &&
       (!bulkEditable.has(key) ||
@@ -1312,6 +1318,13 @@ export const PromptPropertiesDrawer: React.FC<PromptPropertiesDrawerProps> = ({
             >
               Open workflow definitions
             </Button>
+            {editedLinkedStep && (
+              <LinkedStepUses
+                step={editedLinkedStep.step}
+                presetName={editedLinkedStep.state.preset}
+                isMobile={isMobile}
+              />
+            )}
           </div>
         )}
 
