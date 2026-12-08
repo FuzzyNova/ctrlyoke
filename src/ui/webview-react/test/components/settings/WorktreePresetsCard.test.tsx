@@ -82,9 +82,7 @@ describe("worktree preset settings", () => {
         `${SETTING_PATHS.WORKTREE_PRESETS}.lane`,
         { mode: "managed" }
       );
-      fireEvent.click(
-        screen.getByLabelText("Add docs to new workflows")
-      );
+      fireEvent.click(screen.getByLabelText("Add docs to new workflows"));
       expect(update).toHaveBeenCalledWith(
         SETTING_PATHS.DEFAULTS_WORKTREE_PRESETS,
         ["gone", "docs"]

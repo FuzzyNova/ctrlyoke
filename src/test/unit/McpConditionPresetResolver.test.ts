@@ -43,7 +43,9 @@ suite("McpConditionPresetResolver visibility", () => {
       /Available script presets: none/
     );
     assert.ok(
-      !formatUngatedAppendedStepsWarning(file, [], [1])?.includes('"use": "committed"')
+      !formatUngatedAppendedStepsWarning(file, [], [1])?.includes(
+        '"use": "committed"'
+      )
     );
     assert.ok(
       resolveConditionPreset(

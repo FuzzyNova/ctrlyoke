@@ -14,9 +14,20 @@ own worktree, beside ordinary lanes and steps:
   "steps": [
     {
       "parallel": [
-        { "preset": "spec-loop", "params": { "spec": "dev/backlog/A.md" }, "worktree": { "use": "loop" } },
-        { "preset": "spec-loop", "params": { "spec": "dev/backlog/B.md" }, "worktree": { "use": "loop" } },
-        { "prompt": "Rename the shared helper …", "worktree": { "use": "lane" } }
+        {
+          "preset": "spec-loop",
+          "params": { "spec": "dev/backlog/A.md" },
+          "worktree": { "use": "loop" }
+        },
+        {
+          "preset": "spec-loop",
+          "params": { "spec": "dev/backlog/B.md" },
+          "worktree": { "use": "loop" }
+        },
+        {
+          "prompt": "Rename the shared helper …",
+          "worktree": { "use": "lane" }
+        }
       ],
       "failFast": false
     }
@@ -78,7 +89,7 @@ the parent.
    - The field is valid only when `workflow` names a file. An inline
      definition already has its own `vars`. The name is not `vars` because
      the single-step inline form (`workflow: { type: workflow, workflow:
-     path, vars, worktree }`) already uses root `vars` for the wrapper's own
+path, vars, worktree }`) already uses root `vars` for the wrapper's own
      variables. Both keys appear together in decision 4's lane shape.
    - Values are substituted in the **parent's** context first (so
      `{{parentVar}}` works), then override the child file's `vars` defaults.
@@ -134,7 +145,7 @@ the parent.
    type: workflow
    name: "Loop: dev/backlog/A.md"
    workflow:
-     worktree: { mode: managed, merge: true, setup: npm ci }  # preset copy
+     worktree: { mode: managed, merge: true, setup: npm ci } # preset copy
      type: workflow
      workflow: loops/spec-loop.ctrlyoke.yaml
      childVars: { specFile: dev/backlog/A.md }

@@ -981,9 +981,7 @@ describe("PromptPropertiesDrawer Definitions page", () => {
     useEditorStore.getState().setProperty("endCondition", { use: "committed" });
     renderDefinitionsDrawer();
 
-    const rows = screen
-      .getByLabelText("This step uses")
-      .querySelectorAll("li");
+    const rows = screen.getByLabelText("This step uses").querySelectorAll("li");
     // Each variable once, in text order; a fenced placeholder is not substituted.
     expect([...rows].map((row) => row.textContent)).toEqual([
       "Variable: {{target}} = src/app.tsEdit",

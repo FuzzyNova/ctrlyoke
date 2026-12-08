@@ -142,9 +142,7 @@ describe("DefaultsValidationPage condition presets card", () => {
         `${SETTING_PATHS.CONDITION_PRESETS}.lint`
       );
       onUpdate.mockClear();
-      fireEvent.click(
-        screen.getByLabelText("Add other to new workflows")
-      );
+      fireEvent.click(screen.getByLabelText("Add other to new workflows"));
       expect(onUpdate).toHaveBeenCalledWith(SETTING_PATHS.DEFAULTS_CONDITIONS, [
         "typecheck",
         "other",
@@ -251,9 +249,7 @@ describe("DefaultsValidationPage condition presets card", () => {
     ]);
 
     onUpdate.mockClear();
-    fireEvent.click(
-      screen.getByLabelText("Add typecheck to new workflows")
-    );
+    fireEvent.click(screen.getByLabelText("Add typecheck to new workflows"));
     expect(onUpdate).toHaveBeenCalledWith(
       SETTING_PATHS.DEFAULTS_CONDITIONS,
       []
