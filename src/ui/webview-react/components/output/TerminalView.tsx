@@ -16,6 +16,7 @@ import { sendMessage } from "@messaging/sendMessage";
 import { useMobileTerminalBar } from "@hooks/useMobileTerminalBar";
 import { useLongPress } from "@hooks/useLongPress";
 import { useTerminalContextMenu } from "@hooks/useTerminalContextMenu";
+import { useVisibleTerminalHeight } from "@hooks/useVisibleTerminalHeight";
 import { useTerminalStore } from "@store/terminalStore";
 import { useUiStore } from "@store/uiStore";
 import { useWorkflowStore } from "@store/workflowStore";
@@ -56,89 +57,6 @@ export function getTerminalStepLabel(session: TerminalSession): string {
 
 interface TerminalViewProps {
   workflowId: string;
-}
-
-// Clamp the terminal to the visible viewport when a mobile keyboard overlaps
-// the layout viewport. The control bar then remains the terminal footer rather
-// than becoming a keyboard-height spacer inside the terminal.
-function useVisibleTerminalHeight(
-  containerRef: React.RefObject<HTMLDivElement | null>,
-  enabled: boolean
-): number | null {
-  const [visibleHeight, setVisibleHeight] = useState<number | null>(null);
-
-  useLayoutEffect(() => {
-    if (!enabled) {
-      setVisibleHeight(null);
-      return;
-    }
-
-    const visualViewport = window.visualViewport;
-    if (!visualViewport) {
-      setVisibleHeight(null);
-      return;
-    }
-
-    let animationFrame = 0;
-    const updateVisibleHeight = () => {
-      cancelAnimationFrame(animationFrame);
-      animationFrame = requestAnimationFrame(() => {
-        const container = containerRef.current;
-        const parent = container?.parentElement;
-        if (!container || !parent) {
-          setVisibleHeight(null);
-          return;
-        }
-
-        const parentRect = parent.getBoundingClientRect();
-        const viewportBottom = visualViewport.offsetTop + visualViewport.height;
-        const availableHeight = Math.floor(
-          Math.max(0, viewportBottom - parentRect.top)
-        );
-        const naturalHeight = Math.round(parentRect.height);
-
-        setVisibleHeight(
-          availableHeight > 0 && availableHeight < naturalHeight - 1
-            ? availableHeight
-            : null
-        );
-      });
-    };
-
-    updateVisibleHeight();
-    visualViewport.addEventListener("resize", updateVisibleHeight);
-    visualViewport.addEventListener("scroll", updateVisibleHeight);
-    window.addEventListener("resize", updateVisibleHeight);
-    window.addEventListener("focusin", updateVisibleHeight);
-    window.addEventListener("focusout", updateVisibleHeight);
-
-    // The available terminal region also changes without any viewport/window
-    // event — e.g. the editor panel auto-expanding when its keyboard opens, a
-    // separator drag, or the session rail collapsing. Those shrink the parent
-    // via react-resizable-panels, and without recomputing the container keeps a
-    // now-too-tall explicit height, overflowing downward so the control bar
-    // hides behind the editor section. Observe the parent to re-clamp on any
-    // layout-driven resize. Observe the parent only (not the container): our
-    // own height write never changes the parent, so there is no feedback loop.
-    const observedParent = containerRef.current?.parentElement ?? null;
-    const resizeObserver =
-      observedParent && typeof ResizeObserver !== "undefined"
-        ? new ResizeObserver(updateVisibleHeight)
-        : null;
-    resizeObserver?.observe(observedParent as Element);
-
-    return () => {
-      cancelAnimationFrame(animationFrame);
-      resizeObserver?.disconnect();
-      visualViewport.removeEventListener("resize", updateVisibleHeight);
-      visualViewport.removeEventListener("scroll", updateVisibleHeight);
-      window.removeEventListener("resize", updateVisibleHeight);
-      window.removeEventListener("focusin", updateVisibleHeight);
-      window.removeEventListener("focusout", updateVisibleHeight);
-    };
-  }, [containerRef, enabled]);
-
-  return visibleHeight;
 }
 
 /**

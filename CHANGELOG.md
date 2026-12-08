@@ -76,6 +76,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- On a phone or tablet, the terminal now refills its area after the on-screen keyboard closes. Before, it could stay sized for the keyboard, leaving a blank band between the terminal control bar and the step editor.
 - A headless Codex step's output now appears in the dashboard as soon as Codex starts working. Before, it often showed nothing for the first two to six minutes while ctrlyoke looked for Codex's session log, then showed everything at once.
 - Sending a prompt to a finished run whose final step has already run now continues it the way **Continue** does. The new steps show as running in every dashboard. Before, a dashboard that opened the run while one of them was running showed no running outline or icon on it, and that step could still be edited. After the new steps, the final step now runs as the next numbered pass. Before, it ran again under the number of the pass that had already finished.
 - Text copied inside a Claude Code terminal now reaches the clipboard of the device the dashboard is open on. Before, Claude Code's copy-on-select and its `Ctrl+C` copy only reached the clipboard of the machine running ctrlyoke, so nothing was copied in a browser on another computer. The terminal's right-click **Copy** also copies what Claude Code last copied; before, it copied nothing, because Claude Code draws its own selection. Option-drag on macOS (Shift-drag elsewhere) still makes an ordinary terminal selection.
