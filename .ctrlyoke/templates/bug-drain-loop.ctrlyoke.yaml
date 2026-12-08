@@ -74,8 +74,11 @@ finalStep:
 
     Review every bug fix that landed in that window (git log and the diffs). Confirm each
     one actually fixes its bug, didn't introduce a regression, has test coverage, and
-    moved its bug doc to dev/bugs/implemented/ with a Resolution line. Fix the problems you
-    find and commit them. If a follow-up is too big for this session, use append_step to
+    moved its bug doc to dev/bugs/implemented/ with a Resolution line. Run `npm test`: fix
+    steps run only the tests for what they touched, so this is the round's only full run,
+    and a regression one fix caused elsewhere shows up here first. Work out which commit
+    caused each failure (fix steps name failures they saw but left alone). Fix the
+    problems you find and commit them. If a follow-up is too big for this session, use append_step to
     queue it instead.
 
     ## 2. Queue the backlog
@@ -99,7 +102,12 @@ finalStep:
     queued step must:
     - be self-contained (it runs in a fresh session with none of your reasoning)
     - name the bug doc(s) it fixes
-    - add or update tests and pass `npm test`
+    - add or update tests, then run the tests covering what it changed
+      (`npm run test:extension -- <files>`, `npm run test:ui -- <files>`) plus
+      `npm run typecheck` and `npm run lint`, but not the full `npm test`, which your
+      next pass runs once for the whole round. If a test it did not touch fails, check
+      whether it also fails without its own change (an earlier step may have broken it);
+      if so, leave it alone and name it in the final summary
     - git mv each bug it fixes to dev/bugs/implemented/ and replace its Severity line
       with "Resolution: fixed in this commit"
     - commit its own work before finishing

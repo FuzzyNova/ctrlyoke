@@ -28,8 +28,8 @@ skills:
   - commit
 
 # The final step queues independent work as lanes (`worktree: { use: lane }`):
-# each lane runs in a fresh managed worktree and branch, so it can run the full
-# test suite and commit freely, then merges back into this run's checkout when
+# each lane runs in a fresh managed worktree and branch, so it can run its tests
+# and commit freely, then merges back into this run's checkout when
 # it settles. A fresh worktree has no node_modules, hence the setup.
 #
 # To run this loop as one parallel member of a larger workflow, create it from
@@ -96,8 +96,11 @@ finalStep:
     queued to do, matches the spec and the codebase's existing patterns, has test
     coverage (generally following @.github/instructions/test.instructions.md), kept the
     docs and CHANGELOG current where users would notice, and didn't break earlier
-    rounds. Run `npm test`. Fix small problems yourself and commit them. Anything larger
-    becomes the first steps of the next round.
+    rounds. Run `npm test`: queued steps run only the tests for what they touched, so
+    this is the round's only full run, and any break between files shows up here first.
+    Find which step's commit caused each failure (the step summaries name
+    failures they saw but left alone). Fix small problems yourself and commit them.
+    Anything larger becomes the first steps of the next round.
 
     ## 2. Update the spec
 
@@ -125,7 +128,12 @@ finalStep:
     - be self-contained (it runs in a fresh session with none of your reasoning), and
       say what earlier rounds built that it relies on
     - name the spec section(s) it implements, and the instruction files that apply
-    - add or update tests and pass `npm test`
+    - add or update tests, then run the tests covering what it changed
+      (`npm run test:extension -- <files>`, `npm run test:ui -- <files>`) plus
+      `npm run typecheck` and `npm run lint`, but not the full `npm test`, which your
+      next pass runs once for the whole round. If a test it did not touch fails, check
+      whether it also fails without its own change (an earlier step may have broken it);
+      if so, leave it alone and name it in the final summary
     - leave the spec alone, and say in its final summary anything it found that
       contradicts the spec, or that it deferred
     - commit its own work before finishing

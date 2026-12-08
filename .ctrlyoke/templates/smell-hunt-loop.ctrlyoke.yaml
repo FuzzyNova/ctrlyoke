@@ -85,12 +85,15 @@ finalStep:
     - Actually removed every copy it set out to replace, and didn't leave a
       near-duplicate behind.
     - Didn't change a public contract (see "Hard limits" below).
-    - Kept or added test coverage for the shared code, and `npm test` passes.
+    - Kept or added test coverage for the shared code.
     - Is simpler than what it replaced. An abstraction with more parameters and flags than
       the copies had lines is a worse smell than the duplication; revert or simplify it.
 
-    Fix the problems you find and commit them. If a follow-up is too big for this session,
-    use append_step to queue it.
+    Run `npm test`: refactor steps run only the tests for what they touched, so this is
+    the round's only full run, and a refactor that broke a caller elsewhere shows up here
+    first. Work out which commit caused each failure (steps name failures they saw but
+    left alone). Fix the problems you find and commit them. If a follow-up is too big for
+    this session, use append_step to queue it.
 
     ## 2. Hunt for new smells
 
@@ -159,8 +162,13 @@ finalStep:
       bug, in which case it's a bug fix: file it in dev/bugs/ per dev/bugs/README.md and
       have the step fix it too).
     - Adds characterization tests first where coverage is thin, then refactors, then
-      passes `npm test`, then commits its own work with a plain conventional `refactor:`
-      commit message.
+      commits its own work with a plain conventional `refactor:` commit message.
+    - Runs the tests covering every file it changed and every caller of the shared code
+      (`npm run test:extension -- <files>`, `npm run test:ui -- <files>`) plus
+      `npm run typecheck` and `npm run lint`, but not the full `npm test`, which your next
+      pass runs once for the round. If a test it did not touch fails, it checks whether
+      that test also fails without its change; if so, an earlier step broke it, so it
+      leaves it alone and names it in its final summary.
     Every queued step runs in a fresh session, so make it self-contained. Keep each step to
     one smell (group closely related copies into one step), and queue at most five steps
     per pass so the next review stays tractable.

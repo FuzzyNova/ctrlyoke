@@ -75,8 +75,11 @@ finalStep:
 
     Review every bug fix that landed in that window (git log and the diffs). Confirm each
     one actually fixes its bug, didn't introduce a regression, has test coverage, and
-    moved its bug doc to dev/bugs/implemented/. Fix the problems you find and commit
-    them. If a follow-up is too big for this session, use append_step to queue it.
+    moved its bug doc to dev/bugs/implemented/. Run `npm test`: fix steps run only the
+    tests for what they touched, so this is the round's only full run, and a regression
+    one fix caused elsewhere shows up here first. Work out which commit caused each failure
+    (fix steps name failures they saw but left alone). Fix the problems you find and
+    commit them. If a follow-up is too big for this session, use append_step to queue it.
 
     ## 2. Hunt for new bugs
 
@@ -111,9 +114,13 @@ finalStep:
     File each bug in dev/bugs/backlog/ following dev/bugs/README.md, then decide whether
     to queue a fix:
     - High-confidence bugs with a clear fix: use append_step to queue a step that fixes
-      the bug, adds or updates tests, passes `npm test`, git mv's the bug doc to
-      dev/bugs/implemented/ with "Resolution: fixed in this commit", and commits its own
-      work. Group closely related bugs into one step when that's simpler. Every queued
+      the bug, adds or updates tests, git mv's the bug doc to dev/bugs/implemented/ with
+      "Resolution: fixed in this commit", and commits its own work. It runs the tests
+      covering what it changed (`npm run test:extension -- <files>`,
+      `npm run test:ui -- <files>`) plus `npm run typecheck` and `npm run lint`, but not
+      the full `npm test`, which your next pass runs once for the round. If a test it did
+      not touch fails, it checks whether that test also fails without its change; if so,
+      an earlier step broke it, so it leaves it alone and names it in its final summary. Group closely related bugs into one step when that's simpler. Every queued
       step runs in a fresh session, so make it self-contained.
     - Security vulnerabilities with a straightforward fix: file and queue as above.
     - Security vulnerabilities whose fix requires a behavior change: file the bug, but

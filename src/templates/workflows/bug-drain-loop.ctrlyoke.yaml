@@ -14,7 +14,7 @@ _templateMeta:
     testCommand:
       type: text
       default: npm test
-      description: Your test suite. Every queued fix must pass it.
+      description: Your full test suite. Each review runs it once for the whole round; queued fixes run only the tests for what they change.
     orchestratorHarness:
       type: harness
       default: claude-cli
@@ -88,8 +88,11 @@ finalStep:
 
     Review every bug fix that landed in that window (git log and the diffs). Confirm each
     one actually fixes its bug, didn't introduce a regression, has test coverage, and moved
-    its bug report to {bugImplementedDir}. Fix the problems you find and commit them. If a
-    follow-up is too big for this session, use append_step to queue it instead.
+    its bug report to {bugImplementedDir}. Run `{testCommand}`: fix steps run only the
+    tests for what they changed, so this is the round's only full run, and a regression
+    one fix caused elsewhere shows up here first. Work out which commit caused each failure
+    (fix steps name failures they saw but left alone). Fix the problems you find and commit
+    them. If a follow-up is too big for this session, use append_step to queue it instead.
 
     ## 2. Queue the backlog
 
@@ -108,7 +111,11 @@ finalStep:
     step must:
     - be self-contained (it runs in a fresh session with none of your reasoning)
     - name the bug report(s) it fixes
-    - add or update tests and pass `{testCommand}`
+    - add or update tests, then run the tests that cover what it changed, but not the
+      full `{testCommand}`, which your next pass runs once for the whole round. If a test
+      it did not touch fails, check whether it also fails without its own change (an
+      earlier step may have broken it); if so, leave it alone and name it in the final
+      summary
     - move each bug report it fixes to {bugImplementedDir} (git mv) with a note that it
       was fixed in this commit
     - commit its own work before finishing

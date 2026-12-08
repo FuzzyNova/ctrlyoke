@@ -14,7 +14,7 @@ _templateMeta:
     testCommand:
       type: text
       default: npm test
-      description: Your test suite. Every queued fix must pass it.
+      description: Your full test suite. Each review runs it once for the whole round; queued fixes run only the tests for what they change.
     hunterHarness:
       type: harness
       default: claude-cli
@@ -99,8 +99,11 @@ finalStep:
 
     Review every bug fix that landed in that window (git log and the diffs). Confirm each
     one actually fixes its bug, didn't introduce a regression, has test coverage, and moved
-    its bug report to {bugImplementedDir}. Fix the problems you find and commit them. If a
-    follow-up is too big for this session, use append_step to queue it.
+    its bug report to {bugImplementedDir}. Run `{testCommand}`: fix steps run only the
+    tests for what they changed, so this is the round's only full run, and a regression
+    one fix caused elsewhere shows up here first. Work out which commit caused each failure
+    (fix steps name failures they saw but left alone). Fix the problems you find and commit
+    them. If a follow-up is too big for this session, use append_step to queue it.
 
     ## 2. Hunt for new bugs
 
@@ -130,9 +133,12 @@ finalStep:
 
     Then decide whether to queue a fix:
     - High-confidence bugs with a clear fix: use append_step to queue a step that fixes the
-      bug, adds or updates tests, passes `{testCommand}`, moves the bug report to
-      {bugImplementedDir} (git mv) with a note that it was fixed in this commit, and
-      commits its own work. Group closely related bugs into one step when that's simpler.
+      bug, adds or updates tests, runs the tests that cover what it changed (not the full
+      `{testCommand}`, which your next pass runs once for the round), moves the bug report
+      to {bugImplementedDir} (git mv) with a note that it was fixed in this commit, and
+      commits its own work. If a test it did not touch fails, it checks whether that test
+      also fails without its change; if so, an earlier step broke it, so it leaves it
+      alone and names it in its final summary. Group closely related bugs into one step when that's simpler.
       Every queued step runs in a fresh session with none of your reasoning, so make its
       prompt self-contained: name the bug report, the files involved, and what done looks
       like. Attach `endCondition: { use: "committed" }` to each fix step so ctrlyoke
