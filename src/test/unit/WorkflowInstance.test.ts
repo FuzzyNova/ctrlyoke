@@ -3440,6 +3440,71 @@ suite("WorkflowInstance append-and-continue", () => {
     }
   });
 
+  test("appendFromFile onto a zero-step draft adopts linked steps against the draft's own presets", async () => {
+    const tempWorkspace = await fs.mkdtemp(
+      path.join(os.tmpdir(), "cy-append-zero-step-draft-")
+    );
+
+    try {
+      const platform = new MockPlatform();
+      platform.getWorkspaceRoot = () => tempWorkspace;
+      const instance = new WorkflowInstance(
+        platform,
+        undefined,
+        new MockIntegrationFactory(platform),
+        () => new MockHarnessIntegration(undefined, false),
+        () => {},
+        () => {},
+        tempWorkspace
+      );
+
+      // Zero-step draft that already defines `fix`, not present in settings defaults.
+      const workingFilePath = await instance.promptQueue.createWorkingFile(
+        "empty-draft",
+        [],
+        tempWorkspace
+      );
+      await instance.promptQueue.updateWorkingFileProperties({
+        stepPresets: {
+          fix: { step: { prompt: "Fix tests." } },
+        },
+      });
+      const draftWorkingFile =
+        await instance.promptQueue.readWorkingFile(workingFilePath);
+      instance.promptQueue.loadPrompts(draftWorkingFile, workingFilePath);
+      (instance as any).setupPromptFileWatcher = () => {};
+
+      const appendPath = path.join(tempWorkspace, "linked-steps.ctrlyoke.yaml");
+      await fs.writeFile(
+        appendPath,
+        [
+          "stepPresets:",
+          "  fix:",
+          "    step:",
+          '      prompt: "Fix tests."',
+          "  other:",
+          "    step:",
+          '      prompt: "Run lint."',
+          "steps:",
+          "  - preset: fix",
+          "  - preset: other",
+        ].join("\n"),
+        "utf8"
+      );
+
+      await instance.appendFromFile(appendPath);
+
+      const loaded = instance.promptQueue.getState().steps;
+      assert.strictEqual(loaded.length, 2);
+      assert.strictEqual((loaded[0] as any).presetLink?.preset, "fix");
+      assert.strictEqual((loaded[0] as PromptStep).prompt, "Fix tests.");
+      assert.strictEqual((loaded[1] as any).presetLink, undefined);
+      assert.strictEqual((loaded[1] as PromptStep).prompt, "Run lint.");
+    } finally {
+      await fs.rm(tempWorkspace, { recursive: true, force: true });
+    }
+  });
+
   test("appendFromFile rebases prompt and inline references from a subfolder", async () => {
     const workspaceRoot = await fs.mkdtemp(
       path.join(os.tmpdir(), "cy-append-relative-paths-")

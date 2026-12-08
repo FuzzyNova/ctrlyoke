@@ -3525,14 +3525,19 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
    */
   public async replaceStepById(
     stepId: string,
-    build: (existing: WorkflowStep) => WorkflowStep
+    build: (existing: WorkflowStep) => WorkflowStep,
+    presetsPatch?: PresetsPatch
   ): Promise<void> {
     await this.workingFileManager.runInQueue(async () => {
       const index = findStepIndexById(this.state.steps, stepId);
       if (index === -1) {
         throw new Error(`Step ${stepId} is no longer in this workflow`);
       }
-      await this.replaceStepInOperation(index, build(this.state.steps[index]));
+      await this.replaceStepInOperation(
+        index,
+        build(this.state.steps[index]),
+        presetsPatch
+      );
     });
   }
 

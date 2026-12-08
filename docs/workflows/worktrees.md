@@ -245,9 +245,11 @@ mode, branch, base, setup command, and whether it merges or is kept. The
 reference has no fields to edit; **Customize** copies the preset into the
 Managed or Named form, where you can change it for this workflow only.
 
-Inside an inline sub-workflow, the selector lists only the presets of the
-workflow that contains it, because the parent creates the child's worktree;
-library and built-in presets are not offered there. A name the
+Inside an inline sub-workflow, the selector lists the presets of the workflow
+that contains it first (because the parent creates the child's worktree),
+followed by your library's and the built-ins' that the containing workflow
+doesn't define; picking a library or built-in preset copies it into the
+containing workflow's `worktreePresets` in the same change. A name the
 catalog doesn't define stays in the selector with a warning. Saving a
 sub-workflow step whose inline definition refers to a library or built-in
 worktree preset copies the preset into the containing workflow's

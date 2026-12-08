@@ -137,12 +137,21 @@ export function applyStepPresetMutation(
   ) {
     return unchanged;
   }
-  const next: Record<string, StepPreset> = { ...(current ?? {}) };
-  if (renameFrom !== undefined && renameFrom !== name) delete next[renameFrom];
-  if (preset === null) {
-    delete next[name];
+  let next: Record<string, StepPreset>;
+  if (renameFrom !== undefined && renameFrom !== name) {
+    // Keep the entry in the same slot so renaming doesn't move it to the end.
+    next = Object.fromEntries(
+      Object.entries(current ?? {}).map(([key, value]) =>
+        key === renameFrom ? [name, structuredClone(preset!)] : [key, value]
+      )
+    );
   } else {
-    next[name] = structuredClone(preset);
+    next = { ...(current ?? {}) };
+    if (preset === null) {
+      delete next[name];
+    } else {
+      next[name] = structuredClone(preset);
+    }
   }
   return {
     next: Object.keys(next).length > 0 ? next : undefined,

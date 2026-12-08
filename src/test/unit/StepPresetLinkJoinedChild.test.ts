@@ -4,10 +4,15 @@ import * as os from "os";
 import * as path from "path";
 import { suite, test, setup, teardown } from "mocha";
 import { ChildRunStore } from "../../core/orchestration/ChildRunStore";
+import { writeJoinedChildState } from "../../core/orchestration/ChildRunStateFile";
 import { RunContinuationService } from "../../core/orchestration/RunContinuationService";
+import { PromptQueue } from "../../core/PromptQueue";
+import { resetStepRuntimeForRewind } from "../../core/StepIdentity";
+import { WorkflowStateMachine } from "../../core/WorkflowStateMachine";
 import type { RunRef, WorkflowKey } from "../../types/CtrlYokeTypes";
 import {
   EXECUTION_STATES,
+  PROMPT_TERMINAL_STATUS,
   STEP_CLAIM_OUTCOMES,
 } from "../../types/DashboardConstants";
 import type {
@@ -140,6 +145,128 @@ suite("step preset links in a joined child", () => {
       await bodyPrompt(),
       "Add a CHANGELOG entry for parser.",
       "the started step is frozen; a later preset edit must not rewrite it"
+    );
+  });
+
+  test("an in-process claim of a linked step in a joined child writes frozenSteps to run.json", async () => {
+    const stateMachine = new WorkflowStateMachine();
+    const queue = new PromptQueue(stateMachine);
+    queue.setWorkingFileWorkspaceRoot(root);
+    await queue.restoreFromWorkingFile(
+      WorkflowPaths.runStatePath(root, address()),
+      false,
+      root
+    );
+    const claim = await queue.claimStepById("c2", 500, root);
+    assert.strictEqual(claim.status, STEP_CLAIM_OUTCOMES.CLAIMED);
+    assert.strictEqual(
+      (claim.step as Json).prompt,
+      "Add a CHANGELOG entry for parser."
+    );
+    assert.strictEqual((claim.step as Json).presetLink, undefined);
+    assert.strictEqual(
+      (claim.step as Json)._runtime?.presetLink?.preset,
+      "changelog"
+    );
+
+    // Flush in-process runtime updates back to run.json too: frozenSteps survives.
+    await queue.updateWorkingFile();
+
+    const state = await ChildRunStore.readState(root, address());
+    assert.strictEqual(state.stepRuntime.c2?.startedAt, 500);
+    assert.deepStrictEqual((state.stepRuntime.c2 as Json)?.presetLink, {
+      preset: "changelog",
+      params: { area: "parser" },
+    });
+    assert.strictEqual(
+      (state.frozenSteps?.c2 as Json)?.prompt,
+      "Add a CHANGELOG entry for parser."
+    );
+
+    await editRootPreset("NEW wording for {area}.");
+    assert.strictEqual(
+      await bodyPrompt(),
+      "Add a CHANGELOG entry for parser.",
+      "a later preset edit must not rewrite the frozen step"
+    );
+  });
+
+  test("rewinding / start-from-here on a frozen joined-child step leaves it frozen", async () => {
+    const stateMachine = new WorkflowStateMachine();
+    const queue = new PromptQueue(stateMachine);
+    queue.setWorkingFileWorkspaceRoot(root);
+    await queue.restoreFromWorkingFile(
+      WorkflowPaths.runStatePath(root, address()),
+      false,
+      root
+    );
+    const claim = await queue.claimStepById("c2", 500, root);
+    assert.strictEqual(claim.status, STEP_CLAIM_OUTCOMES.CLAIMED);
+
+    // Mark c2 failed in run.json, then rewind via PromptQueue's failure-retry rewind.
+    const joinedBeforeFail = await ChildRunStore.readJoined(root, address());
+    const failedFile = structuredClone(joinedBeforeFail.workingFile);
+    failedFile._runtime = {
+      ...failedFile._runtime!,
+      executionState: EXECUTION_STATES.ERROR,
+      currentIndex: 2,
+    };
+    failedFile.steps![1]._runtime = {
+      ...failedFile.steps![1]._runtime,
+      completedAt: 600,
+      terminalStatus: PROMPT_TERMINAL_STATUS.FAILED,
+    };
+    await writeJoinedChildState(
+      WorkflowPaths.childRunStatePath(root, address()),
+      failedFile
+    );
+
+    await queue.restoreFromWorkingFile(
+      WorkflowPaths.runStatePath(root, address()),
+      false,
+      root
+    );
+    const rewound = await queue.rewindTerminalFailureForContinuation();
+    assert.strictEqual(rewound, true);
+
+    let state = await ChildRunStore.readState(root, address());
+    assert.strictEqual(state.stepRuntime.c2?.startedAt, undefined);
+    assert.deepStrictEqual((state.stepRuntime.c2 as Json)?.presetLink, {
+      preset: "changelog",
+      params: { area: "parser" },
+    });
+    assert.strictEqual(
+      (state.frozenSteps?.c2 as Json)?.prompt,
+      "Add a CHANGELOG entry for parser."
+    );
+
+    // A full start-from-here runtime reset (resetStepRuntimeForRewind) also keeps it frozen.
+    const joinedAfterRetryRewind = await ChildRunStore.readJoined(
+      root,
+      address()
+    );
+    const resetFile = structuredClone(joinedAfterRetryRewind.workingFile);
+    resetFile.steps![1] = resetStepRuntimeForRewind(resetFile.steps![1]);
+    await writeJoinedChildState(
+      WorkflowPaths.childRunStatePath(root, address()),
+      resetFile
+    );
+
+    state = await ChildRunStore.readState(root, address());
+    assert.deepStrictEqual(state.stepRuntime.c2, {
+      stepId: "c2",
+      presetLink: { preset: "changelog", params: { area: "parser" } },
+    });
+    assert.strictEqual(
+      (state.frozenSteps?.c2 as Json)?.prompt,
+      "Add a CHANGELOG entry for parser."
+    );
+
+    await editRootPreset("NEW wording for {area}.");
+    assert.strictEqual(
+      await bodyPrompt(),
+      "Add a CHANGELOG entry for parser.",
+      "a rewound frozen joined-child step must stay frozen across preset edits"
     );
   });
 });

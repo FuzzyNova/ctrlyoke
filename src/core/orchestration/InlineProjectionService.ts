@@ -1,9 +1,11 @@
 import { SUB_WORKFLOW_SOURCE_KINDS } from "../../types/SubWorkflowTypes";
 import { isDeepStrictEqual } from "util";
 import {
+  PRESETS_PATCH_ACTIONS,
   PRESETS_PATCH_KIND_LIST,
   type PresetsPatch,
 } from "../../types/PresetsPatch";
+import { hasPresetsPatch, mergePresetsPatch } from "../../utils/PresetsPatch";
 import { isMultiStepInlineDefinition } from "../../types/CtrlYokeTypes";
 import type {
   AuthoredInlineWorkflowDefinition,
@@ -145,6 +147,8 @@ export interface InlineWrapperCommit {
    * from the session's queue; never from a client.
    */
   identified?: AuthoredInlineWorkflowDefinition;
+  /** Presets the edited inline root refers to in its containing workflow. */
+  containingPresets?: PresetsPatch;
   expectedDefinitionRevision: number;
   expectedDescriptorRevision: number;
 }
@@ -156,6 +160,8 @@ export interface InlineNewWrapperCommit {
   base: WorkflowLineageViewAddress | null;
   wrapper: SubWorkflowStep;
   placement: InlinePendingWrapper["placement"];
+  /** Presets the new inline root refers to in its containing workflow. */
+  containingPresets?: PresetsPatch;
   expectedDefinitionRevision: number;
   expectedDescriptorRevision: number;
 }
@@ -437,28 +443,33 @@ function childDefinitionWithWrapper(
   child: JoinedRunFrame,
   frame: InlineProjectionFrame,
   authored: AuthoredInlineWorkflowDefinition,
-  identified: AuthoredInlineWorkflowDefinition
+  identified: AuthoredInlineWorkflowDefinition,
+  containingPresets?: PresetsPatch
 ): ChildDefinitionBody {
   const body = childDefinitionOf(child.session.queue);
   const depth = child.inlinePath.length;
   const segment = frame.inlinePath[depth];
   const wrapper = resolveInlineWrapper(body as PromptFile, segment);
   if (!wrapper) throw inlineWrapperLost(segment);
-  assertFileTrustedRootsUnchanged(
-    wrapperAtPath(wrapper, frame.inlinePath.slice(depth + 1)),
-    authored
-  );
+  const deeper = frame.inlinePath.slice(depth + 1);
+  assertFileTrustedRootsUnchanged(wrapperAtPath(wrapper, deeper), authored);
   const replacement = replaceEditedInlineWrapper(
     wrapper,
-    frame.inlinePath.slice(depth + 1),
+    deeper,
     authored,
-    identified
+    identified,
+    deeper.length > 0 ? containingPresets : undefined
   );
+  const presets =
+    deeper.length === 0 && hasPresetsPatch(containingPresets)
+      ? { presets: containingPresets }
+      : {};
   if (segment === STEP_KEY_FORMAT.FINAL_STEP) {
-    return { ...body, finalStep: replacement };
+    return { ...body, ...presets, finalStep: replacement };
   }
   return {
     ...body,
+    ...presets,
     steps: (body.steps ?? []).map((step) =>
       step === wrapper ? replacement : step
     ),
@@ -1213,7 +1224,9 @@ export class InlineProjectionService {
   async applyEdit<T>(
     clientId: string,
     mutation: WorkflowDefinitionMutation | undefined,
-    edit: (queue: PromptQueue) => Promise<T>
+    edit: (queue: PromptQueue) => Promise<T>,
+    /** Presets the edited inline root refers to in its containing workflow. */
+    containingPresets?: PresetsPatch
   ): Promise<T> {
     const frame = this.requireTargetFrame(clientId, mutation?.address ?? null);
     return this.chainCommit(frame.base, clientId, async () => {
@@ -1255,6 +1268,12 @@ export class InlineProjectionService {
         restoreSessionQueue(session, staged);
         throw new Error(limitMessage);
       }
+      // A file child resolves its own root `worktree` against its own file's
+      // map, never the containing workflow's.
+      const parentPresets =
+        !frame.fileChild && hasPresetsPatch(containingPresets)
+          ? containingPresets
+          : undefined;
       let authored: AuthoredInlineWorkflowDefinition | undefined;
       let childPresets: PresetsPatch | undefined;
       if (session.joined) {
@@ -1286,7 +1305,10 @@ export class InlineProjectionService {
         );
         // Equal authored content can still move distinct recorded copies of
         // the same file: their stable identities make that a real edit.
+        // A containing-map presets patch (e.g. re-picking a dangling preset
+        // from the library to copy it back in) is also a real edit.
         if (
+          !parentPresets &&
           isDeepStrictEqual(authored, session.authoredBase) &&
           isDeepStrictEqual(
             levelTopology(currentProjection(session.queue)),
@@ -1307,10 +1329,16 @@ export class InlineProjectionService {
             frame,
             authored,
             expected,
-            childPresets
+            childPresets,
+            parentPresets
           );
         } else {
-          await this.commitUncommittedChain(clientId, authored!, expected);
+          await this.commitUncommittedChain(
+            clientId,
+            authored!,
+            expected,
+            parentPresets
+          );
         }
       } catch (error) {
         restoreSessionQueue(session, staged);
@@ -1400,7 +1428,8 @@ export class InlineProjectionService {
     expected: {
       expectedDefinitionRevision: number;
       expectedDescriptorRevision: number;
-    }
+    },
+    containingPresets?: PresetsPatch
   ): Promise<void> {
     const stack = [...this.registry.frames(clientId)];
     const first = stack.findIndex((frame) => !frame.committed);
@@ -1418,9 +1447,19 @@ export class InlineProjectionService {
         buildPendingWrapper(child.pending!, definitions[level + 1]),
         child.pending!.placement
       );
+      if (level === chain.length - 2 && containingPresets) {
+        const mergedPresets = mergePresetsPatch(
+          wrapped.definition as PromptFile,
+          containingPresets,
+          PRESETS_PATCH_ACTIONS.UPDATE_PROPERTIES
+        );
+        if (mergedPresets) Object.assign(wrapped.definition, mergedPresets);
+      }
       definitions[level] = wrapped.definition;
       nestedSegments[level] = wrapped.segment;
     }
+    const outerContainingPresets =
+      chain.length === 1 ? containingPresets : undefined;
     const outerPending = chain[0].pending!;
     const outerWrapper = buildPendingWrapper(outerPending, definitions[0]);
 
@@ -1433,7 +1472,8 @@ export class InlineProjectionService {
         committedParent,
         outerWrapper,
         outerPending.placement,
-        expected
+        expected,
+        outerContainingPresets
       ));
     } else {
       ({ base, segment, definitionRevision } = await this.port.commitNewWrapper(
@@ -1442,6 +1482,9 @@ export class InlineProjectionService {
           base: chain[0].base,
           wrapper: outerWrapper,
           placement: outerPending.placement,
+          ...(outerContainingPresets
+            ? { containingPresets: outerContainingPresets }
+            : {}),
           ...expected,
         }
       ));
@@ -1485,7 +1528,8 @@ export class InlineProjectionService {
     expected: {
       expectedDefinitionRevision: number;
       expectedDescriptorRevision: number;
-    }
+    },
+    containingPresets?: PresetsPatch
   ): Promise<{
     base: WorkflowLineageViewAddress;
     segment: InlinePathSegment;
@@ -1497,6 +1541,16 @@ export class InlineProjectionService {
       queue.getState().steps.map((step) => step._runtime?.stepId)
     );
     try {
+      const mergedPresets = mergePresetsPatch(
+        staged,
+        containingPresets,
+        PRESETS_PATCH_ACTIONS.UPDATE_PROPERTIES
+      );
+      if (mergedPresets) {
+        for (const [key, value] of Object.entries(mergedPresets)) {
+          queue.updateWorkflowProperty(key, value);
+        }
+      }
       if ("replaceSegment" in placement) {
         await queue.replaceStepById(placement.replaceSegment, () => wrapper);
       } else if ("finalStep" in placement) {
@@ -1524,7 +1578,8 @@ export class InlineProjectionService {
         clientId,
         parent,
         authored,
-        expected
+        expected,
+        parent.session.joined ? containingPresets : undefined
       );
       let segment: InlinePathSegment = STEP_KEY_FORMAT.FINAL_STEP;
       if ("replaceSegment" in placement) {
@@ -1560,7 +1615,9 @@ export class InlineProjectionService {
       expectedDescriptorRevision: number;
     },
     /** A joined child's added presets, written with its definition. */
-    childPresets?: PresetsPatch
+    childPresets?: PresetsPatch,
+    /** Presets the edited inline root refers to in its containing workflow. */
+    containingPresets?: PresetsPatch
   ): Promise<number> {
     const child = this.childCommitTarget(clientId, frame);
     const identified =
@@ -1569,6 +1626,28 @@ export class InlineProjectionService {
         currentProjection(frame.session.queue),
         frame.session.authoredBase
       );
+    const adoptParentPresets = (definitionRevision: number) => {
+      if (!containingPresets) return;
+      const stack = this.registry.frames(clientId);
+      const parentFrame = stack[stack.indexOf(frame) - 1];
+      if (!parentFrame || parentFrame.session.joined) return;
+      const parentProjection = currentProjection(parentFrame.session.queue);
+      const merged = mergePresetsPatch(
+        parentProjection,
+        containingPresets,
+        PRESETS_PATCH_ACTIONS.UPDATE_PROPERTIES
+      );
+      if (merged) {
+        for (const [key, value] of Object.entries(merged)) {
+          parentFrame.session.queue.updateWorkflowProperty(key, value);
+        }
+        parentFrame.session.authoredBase = toAuthoredInlineDefinition(
+          currentProjection(parentFrame.session.queue),
+          parentFrame.session.authoredBase
+        );
+      }
+      parentFrame.session.baseRevision = definitionRevision;
+    };
     if (!child) {
       const definitionRevision = await this.port.commitWrapper({
         clientId,
@@ -1576,6 +1655,7 @@ export class InlineProjectionService {
         inlinePath: frame.inlinePath,
         authored: authored!,
         identified,
+        ...(containingPresets ? { containingPresets } : {}),
         ...expected,
         // The session is what the edit was staged on, so the write must be
         // based on the revision it was projected from, not the one the
@@ -1583,6 +1663,7 @@ export class InlineProjectionService {
         expectedDefinitionRevision: frame.session.baseRevision,
       });
       adoptCommitted(frame.session, authored!, definitionRevision, identified);
+      adoptParentPresets(definitionRevision);
       return definitionRevision;
     }
     const definitionRevision = await this.port.commitChildDefinition({
@@ -1594,11 +1675,18 @@ export class InlineProjectionService {
               ...childDefinitionOf(frame.session.queue),
               ...(childPresets ? { presets: childPresets } : {}),
             }
-          : childDefinitionWithWrapper(child, frame, authored!, identified!),
+          : childDefinitionWithWrapper(
+              child,
+              frame,
+              authored!,
+              identified!,
+              containingPresets
+            ),
       expectedRootRevision: frame.session.baseRevision,
     });
     if (child !== frame) {
       adoptCommitted(frame.session, authored!, definitionRevision, identified);
+      adoptParentPresets(definitionRevision);
     }
     await this.reloadJoinedSession(child);
     return definitionRevision;

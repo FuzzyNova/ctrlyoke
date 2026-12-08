@@ -222,12 +222,13 @@ describe("WorkflowPropertiesPanel preset pickers", () => {
       ]);
     });
 
-    it("offers no library presets in an inline projection", () => {
+    it("lists library worktree presets for an inline projection root and sends a containing presets patch", () => {
       setGlobal({ worktreePresets: { quietLane: libraryWorktree } });
       const frame: InlineProjectionViewFrame = {
         depth: 1,
         address: null,
         committed: true,
+        singleStep: true,
         label: "Step 2",
         summary: "Step 2",
       };
@@ -239,6 +240,47 @@ describe("WorkflowPropertiesPanel preset pickers", () => {
       fireEvent.click(screen.getByRole("button", { name: worktreeSelect }));
       expect(
         screen.getByRole("button", { name: /^parent/ })
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: /^quietLane/ })
+      ).toHaveTextContent("From your library");
+      expect(
+        screen.getByRole("button", { name: /^merge-back/ })
+      ).toHaveTextContent("Built-in");
+      fireEvent.click(screen.getByRole("button", { name: /^quietLane/ }));
+      const messages = sent(MESSAGE_TYPES.UPDATE_WORKFLOW_PROPERTIES);
+      expect(messages).toHaveLength(1);
+      expect(messages[0]).toMatchObject({
+        properties: { worktree: { use: "quietLane" } },
+        worktreePresets: { quietLane: libraryWorktree },
+      });
+      // The copy belongs to the containing workflow, not the projection's own map.
+      expect(
+        (messages[0].properties as Record<string, unknown>).worktreePresets
+      ).toBeUndefined();
+    });
+
+    it("offers no library worktree presets for a file child frame", () => {
+      setGlobal({ worktreePresets: { quietLane: libraryWorktree } });
+      const frame: InlineProjectionViewFrame = {
+        depth: 1,
+        address: null,
+        committed: true,
+        fileChild: true,
+        label: "Step 2",
+        summary: "Step 2",
+      };
+      useUiStore.setState({ inlineFrames: [frame] });
+      useSettingsStore
+        .getState()
+        .setInheritedWorkflowProperties(
+          {},
+          { filePreset: { mode: "managed" } }
+        );
+      render(<WorkflowPropertiesPanel />);
+      fireEvent.click(screen.getByRole("button", { name: worktreeSelect }));
+      expect(
+        screen.getByRole("button", { name: /^filePreset/ })
       ).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: /^quietLane/ })).toBeNull();
       expect(screen.queryByRole("button", { name: /^merge-back/ })).toBeNull();

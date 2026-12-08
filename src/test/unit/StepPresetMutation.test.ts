@@ -26,16 +26,15 @@ suite("applyStepPresetMutation", () => {
     assert.deepStrictEqual(replaced.next, { lint, fix: lint });
   });
 
-  test("renames atomically and refuses conflicts or a missing source", () => {
+  test("renames atomically in the same slot and refuses conflicts or a missing source", () => {
     const current = { fix, lint };
-    assert.deepStrictEqual(
-      applyStepPresetMutation(current, {
-        name: "repair",
-        preset: fix,
-        renameFrom: "fix",
-      }).next,
-      { lint, repair: fix }
-    );
+    const renamed = applyStepPresetMutation(current, {
+      name: "repair",
+      preset: fix,
+      renameFrom: "fix",
+    });
+    assert.deepStrictEqual(renamed.next, { repair: fix, lint });
+    assert.deepStrictEqual(Object.keys(renamed.next!), ["repair", "lint"]);
     assert.throws(
       () =>
         applyStepPresetMutation(current, {

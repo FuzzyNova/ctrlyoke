@@ -28,12 +28,20 @@ import {
 } from "./InlineIdentity";
 import { withPositionalStepIds } from "./StepIdentity";
 import { hasEmptyParallelGroups } from "./InlineWorkflowNormalizer";
+import {
+  PRESETS_PATCH_ACTIONS,
+  type PresetsPatch,
+} from "../types/PresetsPatch";
+import { mergePresetsPatch } from "../utils/PresetsPatch";
 
 const SHORTHAND_ROOT_KEYS = [
-  "worktree",
-  "vars",
-  "maxSteps",
-  "usageGuard",
+  PROMPT_PROPERTIES.WORKTREE,
+  PROMPT_PROPERTIES.VARS,
+  PROMPT_PROPERTIES.MAX_STEPS,
+  PROMPT_PROPERTIES.USAGE_GUARD,
+  PROMPT_PROPERTIES.CONDITIONS,
+  PROMPT_PROPERTIES.WORKTREE_PRESETS,
+  PROMPT_PROPERTIES.STEP_PRESETS,
 ] as const;
 
 /** Flatten authored topology without applying execution defaults or changing authored values. */
@@ -118,7 +126,8 @@ export function replaceEditedInlineWrapper(
   previous: SubWorkflowStep,
   path: InlinePath,
   authored: AuthoredInlineWorkflowDefinition,
-  identified?: AuthoredInlineWorkflowDefinition
+  identified?: AuthoredInlineWorkflowDefinition,
+  containingPresets?: PresetsPatch
 ): SubWorkflowStep {
   // Capture the vouched-for ids before filling can reuse a removed step's id.
   const retainedIds =
@@ -133,7 +142,7 @@ export function replaceEditedInlineWrapper(
     previous,
     path,
     identified ?? authored,
-    { keepIdentities: true }
+    { keepIdentities: true, containingPresets }
   );
   return mintAndCarryEditedWrapper(previous, replacement, path, retainedIds);
 }
@@ -365,7 +374,11 @@ export function replaceInlineWrapper(
   topLevelWrapper: SubWorkflowStep,
   path: InlinePath,
   authored: AuthoredInlineWorkflowDefinition,
-  options: { readonly keepIdentities?: boolean } = {}
+  options: {
+    readonly keepIdentities?: boolean;
+    /** Presets to add to the immediate containing definition (`path.length === 1`). */
+    readonly containingPresets?: PresetsPatch;
+  } = {}
 ): SubWorkflowStep {
   if (path.length === 0)
     return withWrapperBody(
@@ -388,6 +401,14 @@ export function replaceInlineWrapper(
     authored,
     options
   );
+  if (path.length === 1 && options.containingPresets) {
+    const mergedPresets = mergePresetsPatch(
+      projection,
+      options.containingPresets,
+      PRESETS_PATCH_ACTIONS.UPDATE_PROPERTIES
+    );
+    if (mergedPresets) Object.assign(projection, mergedPresets);
+  }
   if (path[0] === STEP_KEY_FORMAT.FINAL_STEP)
     projection.finalStep = replacement;
   else

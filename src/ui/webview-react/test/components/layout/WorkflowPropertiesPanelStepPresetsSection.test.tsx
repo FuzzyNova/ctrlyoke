@@ -326,7 +326,7 @@ describe("WorkflowPropertiesPanel step presets section", () => {
     expect(postedMaps()[0]["fix-it"]).not.toHaveProperty("mcp");
   });
 
-  it("renames in one retargeting write", () => {
+  it("renames in one retargeting write that keeps the slot", () => {
     render(<WorkflowPropertiesPanel />);
     fireEvent.click(sectionToggle());
     fireEvent.click(screen.getByRole("button", { name: "fix-it preset" }));
@@ -341,6 +341,9 @@ describe("WorkflowPropertiesPanel step presets section", () => {
       preset: PRESETS["fix-it"],
       renameFrom: "fix-it",
     });
+    expect(
+      Object.keys(useSettingsStore.getState().workflowProperties.stepPresets!)
+    ).toEqual(["repair", "run-ci"]);
   });
 
   it("Edit step opens the preset in the editor with the workflow source", () => {

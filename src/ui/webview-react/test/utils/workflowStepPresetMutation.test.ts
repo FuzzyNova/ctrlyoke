@@ -91,13 +91,13 @@ describe("workflowStepPresetMutation", () => {
       useWorkflowStore.getState().undoWorkflowProperties.stepPresets
     ).toEqual({ fix: preset, other });
 
-    // A rename drops the old name; a delete of the last entry clears the key.
-    saveWorkflowStepPreset("renamed", other, { renameFrom: "other" });
+    // A rename keeps the entry's slot; a delete of the last entry clears the key.
+    saveWorkflowStepPreset("renamed", preset, { renameFrom: "fix" });
     expect(
       Object.keys(useSettingsStore.getState().workflowProperties.stepPresets!)
-    ).toEqual(["fix", "renamed"]);
-    deleteWorkflowStepPreset("fix");
+    ).toEqual(["renamed", "other"]);
     deleteWorkflowStepPreset("renamed");
+    deleteWorkflowStepPreset("other");
     expect(
       useWorkflowStore.getState().undoWorkflowProperties.stepPresets
     ).toBeUndefined();

@@ -2,8 +2,10 @@ import * as assert from "assert";
 import {
   countPresetReferences,
   countStepPresetReferences,
+  stepPresetReferenceNames,
 } from "../../types/ConditionPresetUsage";
 import { STEP_TYPES } from "../../types/DashboardConstants";
+import { FINAL_STEP_LABEL } from "../../utils/FinalStepLabels";
 import type { PromptFile } from "../../types/CtrlYokeTypes";
 
 suite("countPresetReferences", () => {
@@ -109,5 +111,87 @@ suite("countStepPresetReferences", () => {
       finalStep: linked,
     } as unknown as PromptFile;
     assert.deepStrictEqual(countStepPresetReferences(workflow), { x: 4 });
+  });
+});
+
+suite("stepPresetReferenceNames", () => {
+  const link = (preset = "x") => ({ presetLink: { preset, fingerprint: "f" } });
+
+  test("returns an empty map for no workflow", () => {
+    assert.deepStrictEqual(stepPresetReferenceNames(undefined), {});
+  });
+
+  test("matches steps-panel labels for queue steps, parallel members, lanes and finalStep", () => {
+    const workflow = {
+      steps: [
+        { name: "  Review diff  ", ...link("x") },
+        {
+          parallel: [
+            { name: "   ", ...link("x") },
+            {
+              type: STEP_TYPES.WORKFLOW,
+              name: "Parser lane",
+              workflow: { name: "Preset default", ...link("x") },
+            },
+          ],
+        },
+        {
+          type: STEP_TYPES.WORKFLOW,
+          workflow: { name: "Root fallback", ...link("x") },
+        },
+        {
+          type: STEP_TYPES.WORKFLOW,
+          workflow: { ...link("x") },
+        },
+        // Nested multi-step inline definition is a different scope.
+        {
+          type: STEP_TYPES.WORKFLOW,
+          workflow: { steps: [{ name: "Ignored", ...link("x") }] },
+        },
+      ],
+      finalStep: { ...link("x") },
+    } as unknown as PromptFile;
+
+    assert.deepStrictEqual(stepPresetReferenceNames(workflow), {
+      x: [
+        "Review diff",
+        "Step 2",
+        "Parser lane",
+        "Root fallback",
+        "Step 5",
+        FINAL_STEP_LABEL,
+      ],
+    });
+  });
+
+  test("uses a named finalStep's own name (or wrapper name for a lane finalStep)", () => {
+    assert.deepStrictEqual(
+      stepPresetReferenceNames({
+        steps: [],
+        finalStep: { name: "Wrap up", ...link("x") } as never,
+      }),
+      { x: ["Wrap up"] }
+    );
+    assert.deepStrictEqual(
+      stepPresetReferenceNames({
+        steps: [],
+        finalStep: {
+          type: STEP_TYPES.WORKFLOW,
+          name: "Final lane",
+          workflow: { name: "Root", ...link("x") },
+        } as never,
+      }),
+      { x: ["Final lane"] }
+    );
+    assert.deepStrictEqual(
+      stepPresetReferenceNames({
+        steps: [],
+        finalStep: {
+          type: STEP_TYPES.WORKFLOW,
+          workflow: { ...link("x") },
+        } as never,
+      }),
+      { x: [FINAL_STEP_LABEL] }
+    );
   });
 });

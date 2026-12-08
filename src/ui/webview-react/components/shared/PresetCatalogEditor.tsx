@@ -289,7 +289,9 @@ export function PresetCatalogEditor<T>({
               aria-label={`Delete preset ${name}`}
               title={
                 uses > 0
-                  ? `Delete preset (${describeUseCount(uses)} will show a warning)`
+                  ? references !== undefined
+                    ? `Delete preset (detaches ${uses} linked ${uses === 1 ? "step" : "steps"})`
+                    : `Delete preset (${describeUseCount(uses)} will show a warning)`
                   : "Delete preset"
               }
               onClick={() => remove(name)}
@@ -398,6 +400,8 @@ export function PresetCatalogEditor<T>({
     >
       Linked steps using '{confirmation.name}':{" "}
       {references?.[confirmation.name]?.join(", ")}.
+      {!confirmation.isRename &&
+        " Deleting it detaches those steps and keeps them as full steps."}
     </ManagerConfirmModal>
   );
   if (!wide)

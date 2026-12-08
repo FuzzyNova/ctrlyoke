@@ -582,6 +582,7 @@ export class WorkflowStepHandlers {
       ctx,
       message
     );
+    const presetsPatch = pickPresetsPatch(message);
     const createdWorkingFile =
       await this.settingsSync.handleUpdateWorkflowProperties(
         this.mutationCoordinator.asWorkflowDefinitionMutation(message),
@@ -590,7 +591,8 @@ export class WorkflowStepHandlers {
           message.clearedProperties
         ),
         ctx.postMessage,
-        ctx.clientId
+        ctx.clientId,
+        presetsPatch
       );
     await this.mutationCoordinator.finishWorkflowPropertiesMutation(
       ctx,

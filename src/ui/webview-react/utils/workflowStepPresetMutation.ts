@@ -46,12 +46,27 @@ function send(
   preset: StepPreset | null,
   options: WorkflowStepPresetWriteOptions
 ): void {
-  const next: Record<string, StepPreset> = {
-    ...(useSettingsStore.getState().workflowProperties.stepPresets ?? {}),
-  };
-  if (options.renameFrom !== undefined) delete next[options.renameFrom];
-  if (preset === null) delete next[name];
-  else next[name] = preset;
+  const current =
+    useSettingsStore.getState().workflowProperties.stepPresets ?? {};
+  let next: Record<string, StepPreset>;
+  if (
+    options.renameFrom !== undefined &&
+    options.renameFrom !== name &&
+    preset !== null &&
+    Object.prototype.hasOwnProperty.call(current, options.renameFrom)
+  ) {
+    // Keep the renamed entry in its original slot.
+    next = Object.fromEntries(
+      Object.entries(current).map(([key, value]) =>
+        key === options.renameFrom ? [name, preset] : [key, value]
+      )
+    );
+  } else {
+    next = { ...current };
+    if (options.renameFrom !== undefined) delete next[options.renameFrom];
+    if (preset === null) delete next[name];
+    else next[name] = preset;
+  }
   recordStepPresetsForUndo(next);
   sendMessage(MESSAGE_TYPES.SET_WORKFLOW_STEP_PRESET, {
     name,

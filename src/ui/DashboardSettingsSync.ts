@@ -40,6 +40,7 @@ import type {
   CapabilitiesModel,
 } from "../types/CapabilitiesTypes";
 import type { CoordinationScopeSnapshot } from "../types/CtrlYokeTypes";
+import type { PresetsPatch } from "../types/PresetsPatch";
 import {
   ConfigurationUtils,
   CONFIG_KEYS,
@@ -688,7 +689,9 @@ export class DashboardSettingsSync {
     mutation: WorkflowDefinitionMutation | undefined,
     properties: Record<string, unknown>,
     postMessage: PostMessageFn = this.postMessage,
-    clientId: string
+    clientId: string,
+    /** Presets an inline projection's root `worktree` refers to in its containing workflow. */
+    presetsPatch?: PresetsPatch
   ): Promise<boolean> {
     if (Object.keys(properties).length === 0) {
       return false;
@@ -739,6 +742,7 @@ export class DashboardSettingsSync {
         allowDeletes: Object.values(properties).some(
           (propertyValue) => propertyValue === undefined
         ),
+        presetsPatch,
       },
       clientId
     );
