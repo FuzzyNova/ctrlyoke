@@ -20,6 +20,7 @@ import {
   expandLinkedStep,
   type LinkedStepEditState,
 } from "@root/types/LinkedStepEditing";
+import { linkedNodeOf } from "@root/types/StepPresetLinks";
 import { getDeclaredPreset } from "@root/utils/McpNamedPresets";
 import { useEditorStore, type EditorSelectionTarget } from "@store/editorStore";
 import { useSettingsStore } from "@store/settingsStore";
@@ -144,40 +145,79 @@ export function editLinkedPreset(presetName: string): boolean {
 export function unlinkOpenStep(): void {
   const open = readEditedStep();
   if (!open) return;
-  sendLinkedStepUpdate(open.target, open.step, {
-    clearProperties: [PROMPT_PROPERTIES.PRESET_LINK],
-  });
+  const node = linkedNodeOf(open.step);
+  if (node && node !== open.step) {
+    // A lane keeps its marker on the inline root: send the root without it.
+    const { presetLink: _marker, ...root } = node;
+    void _marker;
+    sendLinkedStepUpdate(open.target, { ...open.step, workflow: root }, {});
+  } else {
+    sendLinkedStepUpdate(open.target, open.step, {
+      clearProperties: [PROMPT_PROPERTIES.PRESET_LINK],
+    });
+  }
   useEditorStore.getState().cancelEdit();
 }
 
+const DISPLAY_KEYS = [
+  PROMPT_PROPERTIES.NAME,
+  PROMPT_PROPERTIES.ENABLED,
+  PROMPT_PROPERTIES.COLOR,
+] as const;
+
+/** Step keys that are not preset content: display, identity, view and marker. */
+const NON_CONTENT_STEP_KEYS: readonly string[] = [
+  ...DISPLAY_KEYS,
+  PROMPT_PROPERTIES.ID,
+  PROMPT_PROPERTIES.RUNTIME,
+  PROMPT_PROPERTIES.RESOLVED_WORKFLOW,
+  PROMPT_PROPERTIES.PRESET_LINK,
+  "status",
+  "details",
+];
+
 /**
  * Link the open step to `presetName` again with `params`: the step is replaced
- * by the preset's expansion (which carries the marker), its own display fields
- * kept. Used by **Params** (same preset, new values) and **Relink**. Returns
- * false when the preset no longer resolves with those params.
+ * by the preset's expansion (which carries the marker). Used by **Params**
+ * (same preset, new values) and **Relink**. The step's own display overrides
+ * (`name`, `enabled`, `color` that differ from what its preset gave) are kept,
+ * and content fields the step has but the new expansion lacks are cleared, so
+ * the stored step matches the expansion and stays linked. Returns false when
+ * the preset no longer resolves with those params.
  */
 export function relinkOpenStep(
   state: Pick<LinkedStepEditState, "preset">,
-  params: Readonly<Record<string, string>> | undefined,
-  options: { keepDisplay: boolean }
+  params: Readonly<Record<string, string>> | undefined
 ): boolean {
   const open = readEditedStep();
   if (!open) return false;
   const settings = useSettingsStore.getState().workflowProperties;
-  const display = options.keepDisplay
-    ? {
-        ...(typeof open.step.name === "string" ? { name: open.step.name } : {}),
-        ...(typeof open.step.enabled === "boolean"
-          ? { enabled: open.step.enabled }
-          : {}),
-        ...(typeof open.step.color === "string"
-          ? { color: open.step.color }
-          : {}),
-      }
-    : {};
+  const scope = {
+    stepPresets: settings.stepPresets,
+    conditions: settings.conditions,
+  };
+  // What the preset gives on its own: an own display value is an override only
+  // when it differs from this (or from the live marker's record of it).
+  const bare = expandLinkedStep({ preset: state.preset, params }, scope);
+  if (!bare) return false;
+  const liveLink = linkedNodeOf(open.step)?.presetLink;
+  const baseline = (liveLink?.inherited ??
+    bare.presetLink.inherited ??
+    {}) as Record<string, unknown>;
+  const bareContent = bare as StepRecord;
+  const display = Object.fromEntries(
+    DISPLAY_KEYS.flatMap((key) => {
+      const value = open.step[key];
+      return value !== undefined &&
+        value !== baseline[key] &&
+        value !== bareContent[key]
+        ? [[key, value]]
+        : [];
+    })
+  );
   const expanded = expandLinkedStep(
     { preset: state.preset, params, ...display },
-    { stepPresets: settings.stepPresets, conditions: settings.conditions }
+    scope
   );
   if (!expanded) return false;
   const {
@@ -192,12 +232,16 @@ export function relinkOpenStep(
   void _id;
   void _status;
   void _details;
+  const stale = Object.keys(open.step).filter(
+    (key) => !NON_CONTENT_STEP_KEYS.includes(key) && !(key in content)
+  );
   const { text, properties } = linkedDisplayUpdate(content);
   sendLinkedStepUpdate(open.target, content, {
     content: {
       text,
       properties: { ...content, ...properties, presetLink },
     },
+    clearProperties: stale,
   });
   return true;
 }
@@ -251,8 +295,12 @@ export function linkedExecuteUpdate(): {
   properties: StepRecord;
 } | null {
   const open = readEditedStep();
-  const link = open?.step.presetLink;
-  if (!open || typeof link !== "object" || link === null) return null;
+  const node = open ? linkedNodeOf(open.step) : undefined;
+  if (!open || !node) return null;
+  // A lane's marker rides inside its inline root, which goes out as it is.
+  if (node !== open.step) return linkedDisplayUpdate(open.step);
+  const link = open.step.presetLink;
+  if (typeof link !== "object" || link === null) return null;
   const {
     presetLink,
     _runtime: _runtimeOmitted,

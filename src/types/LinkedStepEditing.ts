@@ -14,8 +14,16 @@ import type {
   StartedPresetLink,
   StepPreset,
 } from "./CtrlYokeTypes";
-import { INLINE_ID_FORMAT, PROMPT_PROPERTIES } from "./DashboardConstants";
-import { expandStepPresetReferences, isLinkedStep } from "./StepPresetLinks";
+import {
+  INLINE_ID_FORMAT,
+  PROMPT_PROPERTIES,
+  STEP_TYPES,
+} from "./DashboardConstants";
+import {
+  expandStepPresetReferences,
+  isLinkedStep,
+  linkedNodeOf,
+} from "./StepPresetLinks";
 import { isRecord } from "../utils/JsonTypeGuards";
 
 export const LINKED_STEP_EDIT_KINDS = {
@@ -64,8 +72,10 @@ export function getLinkedStepEditState(
   step: unknown
 ): LinkedStepEditState | undefined {
   if (!isRecord(step)) return undefined;
-  if (isLinkedStep(step)) {
-    const link: PresetLink = step.presetLink;
+  // A lane wrapper is linked through its single-step inline root.
+  const node = linkedNodeOf(step);
+  if (node) {
+    const link: PresetLink = node.presetLink;
     if (link.unresolved !== undefined) return undefined;
     return {
       kind: LINKED_STEP_EDIT_KINDS.LINKED,
@@ -77,9 +87,13 @@ export function getLinkedStepEditState(
   const started = startedLinkOf(step);
   if (!started) return undefined;
   const runtime = step[PROMPT_PROPERTIES.RUNTIME] as Record<string, unknown>;
-  const pending = Object.keys(runtime).every(
-    (key) => key === INLINE_ID_FORMAT.STEP_ID_KEY || key === "presetLink"
-  );
+  // A rewound lane has no expansion of its own to link again (Relink is for
+  // the step's own content).
+  const pending =
+    step[PROMPT_PROPERTIES.STEP_TYPE] !== STEP_TYPES.WORKFLOW &&
+    Object.keys(runtime).every(
+      (key) => key === INLINE_ID_FORMAT.STEP_ID_KEY || key === "presetLink"
+    );
   return {
     kind: LINKED_STEP_EDIT_KINDS.FROZEN,
     preset: started.preset,

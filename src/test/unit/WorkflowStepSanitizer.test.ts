@@ -1106,4 +1106,105 @@ suite("linked steps through the clipboard and arrival paths", () => {
       },
     ]);
   });
+
+  suite(
+    "a preset that sets harness, model and an end condition reference",
+    () => {
+      const rich: StepPreset = {
+        step: {
+          name: "Fix and commit",
+          prompt: "Fix the typecheck errors, then commit.",
+          harness: "claude-cli",
+          model: "sonnet",
+          endCondition: { use: "committed" },
+        } as StepPreset["step"],
+      };
+      const conditions = {
+        committed: { script: "git status --porcelain", usedAs: "end" },
+      } as unknown as Json;
+      const scope = { stepPresets: { rich }, conditions };
+      const richStep = (): Json =>
+        expandStepPresetReferences({
+          stepPresets: { rich },
+          conditions,
+          steps: [{ preset: "rich" }],
+        }).steps[0] as Json;
+
+      test("Send and Queue of the unchanged step keep the link", () => {
+        const step = richStep();
+        assert.ok(isLinkedStep(richStep()));
+        const built = buildWorkflowStepFromProperties(
+          step.prompt,
+          editorPayload(step),
+          step.name
+        );
+        const [arrived] = adoptLinkedSteps([built], scope) as Json[];
+        assert.ok(isLinkedStep(arrived));
+        assert.deepStrictEqual(
+          collapseLinkedSteps({ ...scope, steps: [arrived] }).steps,
+          [{ preset: "rich" }]
+        );
+      });
+
+      test("Update of the unchanged step keeps the link", () => {
+        const existing = richStep() as WorkflowStep;
+        const incoming = buildWorkflowStepFromProperties(
+          (existing as Json).prompt,
+          editorPayload(existing as Json),
+          (existing as Json).name
+        );
+        const merged = mergeWorkflowStepUpdate(existing, incoming) as Json;
+        assert.ok(isLinkedStep(merged));
+        assert.deepStrictEqual(
+          collapseLinkedSteps({ ...scope, steps: [merged] }).steps,
+          [{ preset: "rich" }]
+        );
+      });
+
+      test("Relink after the preset dropped a field clears it and stays linked", () => {
+        const frozen = {
+          ...richStep(),
+          presetLink: undefined,
+          _runtime: { stepId: "s1", presetLink: { preset: "rich" } },
+        } as Json;
+        delete frozen.presetLink;
+        const slimmer: StepPreset = {
+          step: {
+            name: "Fix and commit",
+            prompt: "Fix the typecheck errors, then commit.",
+            harness: "claude-cli",
+            endCondition: { use: "committed" },
+          } as StepPreset["step"],
+        };
+        const fresh = expandStepPresetReferences({
+          stepPresets: { rich: slimmer },
+          conditions,
+          steps: [{ preset: "rich" }],
+        }).steps[0] as Json;
+        const incoming = buildWorkflowStepFromProperties(
+          fresh.prompt,
+          editorPayload(fresh),
+          fresh.name
+        );
+        const clears = Object.keys(frozen).filter(
+          (key) => !["_runtime", "name"].includes(key) && !(key in fresh)
+        );
+        assert.deepStrictEqual(clears, ["model"]);
+        const merged = mergeWorkflowStepUpdate(
+          frozen as WorkflowStep,
+          incoming,
+          clears
+        ) as Json;
+        assert.ok(isLinkedStep(merged));
+        assert.deepStrictEqual(
+          collapseLinkedSteps({
+            stepPresets: { rich: slimmer },
+            conditions,
+            steps: [merged],
+          }).steps,
+          [{ preset: "rich", _runtime: { stepId: "s1" } }]
+        );
+      });
+    }
+  );
 });

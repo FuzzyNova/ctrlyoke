@@ -35,6 +35,7 @@ import {
 } from "@/types/messages";
 import type { OrderedHistoryEntry } from "@root/types/OutputHistoryTypes";
 import { useFinalStepLatestPrompt } from "@hooks/useLatestStepOutput";
+import { getEditableLinkedPreset } from "./useLinkedPreset";
 import { useSubWorkflowStepMenuItems } from "@hooks/useSubWorkflowStepMenuItems";
 import { STEP_KEY_FORMAT } from "@root/types/DashboardConstants";
 
@@ -198,6 +199,16 @@ export function useFinalStepContextMenu({
             : []),
           ...filterItems,
           ...(filterItems.length > 0 ? [{ type: "divider" as const }] : []),
+          ...(finalStep && getEditableLinkedPreset(finalStep)
+            ? [
+                {
+                  label: "Edit Preset…",
+                  icon: "codicon-edit",
+                  disabled: false,
+                  onClick: () => getEditableLinkedPreset(finalStep)?.open(),
+                },
+              ]
+            : []),
           ...(finalStep
             ? [
                 {

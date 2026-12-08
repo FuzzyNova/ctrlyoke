@@ -1,31 +1,30 @@
 import React, { useMemo } from "react";
-import { PROMPT_PROPERTIES } from "@root/types/DashboardConstants";
+import {
+  countPresetReferences,
+  type PresetUsageStep,
+} from "@root/types/ConditionPresetUsage";
+import { linkedNodeOf } from "@root/types/StepPresetLinks";
 import { useSettingsStore } from "@store/settingsStore";
 import { useUiStore } from "@store/uiStore";
 import { getDeclaredPreset } from "@root/utils/McpNamedPresets";
 import { editLinkedPreset } from "@utils/linkedStepEditor";
 import { Button } from "../shared";
 
-/** The condition presets a step's conditions and script refer to (`{ use }`). */
+/**
+ * The condition presets a step's conditions and script refer to (`{ use }`),
+ * through the shared usage counter. A lane wrapper's own fields are not the
+ * lane's: its linked inline root holds them.
+ */
 export function conditionPresetsUsedBy(
   step: Record<string, unknown>
 ): string[] {
-  const names = new Set<string>();
-  for (const key of [
-    PROMPT_PROPERTIES.PRE_CONDITION,
-    PROMPT_PROPERTIES.END_CONDITION,
-  ]) {
-    const condition = step[key];
-    if (
-      typeof condition === "object" &&
-      condition !== null &&
-      typeof (condition as { use?: unknown }).use === "string"
-    ) {
-      names.add((condition as { use: string }).use);
-    }
-  }
-  if (typeof step.use === "string") names.add(step.use);
-  return [...names];
+  const root = linkedNodeOf(step);
+  const target = root && root !== step ? root : step;
+  return Object.keys(
+    countPresetReferences({
+      steps: [target as unknown as PresetUsageStep],
+    })
+  );
 }
 
 interface LinkedStepUsesProps {
