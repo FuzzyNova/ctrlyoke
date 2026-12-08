@@ -36,7 +36,6 @@ import type { IWorkingFileQueueAccess } from "../../core/WorkingFileManager";
 import { PromptQueue } from "../../core/PromptQueue";
 import { expandStepPresetReferences } from "../../types/StepPresetLinks";
 import { sanitizeClipboardWorkflowStep } from "../../core/WorkflowStepSanitizer";
-import { expandStepPresetReferences } from "../../types/StepPresetLinks";
 import { WorkflowLineageRepository } from "../../core/orchestration/WorkflowLineageRepository";
 import type {
   PromptFile,
