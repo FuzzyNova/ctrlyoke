@@ -16,6 +16,8 @@ import {
 } from "@components/settings/settingsCatalog";
 import { useSettingMatch } from "@components/settings/SettingsSearchContext";
 import { HighlightedText } from "./HighlightedText";
+import { SettingAlsoSetHint } from "./SettingAlsoSetHint";
+import { useSettingLayerState } from "@components/settings/SettingsLayerContext";
 
 interface Props {
   label?: string;
@@ -48,6 +50,7 @@ export function SettingInputRow({
   const resolvedPath = entry?.path ?? (settingKey ? undefined : path);
   const { isMatch, isActive, tokens } = useSettingMatch(settingKey);
   const source = resolvedPath && sources ? sources[resolvedPath] : undefined;
+  const layer = useSettingLayerState(resolvedPath);
 
   return (
     <div
@@ -71,6 +74,12 @@ export function SettingInputRow({
         </label>
         {hasSettingSourceBadge(source) && (
           <SettingSourceBadge source={source} />
+        )}
+        {layer?.alsoSetIn && (
+          <SettingAlsoSetHint
+            scope={layer.alsoSetIn}
+            onSwitch={layer.setActiveScope}
+          />
         )}
         {onReset && resolvedPath && (
           <SettingResetButton

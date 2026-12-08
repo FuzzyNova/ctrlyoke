@@ -15,6 +15,8 @@ import {
 } from "@components/settings/settingsCatalog";
 import { useSettingMatch } from "@components/settings/SettingsSearchContext";
 import { HighlightedText } from "./HighlightedText";
+import { SettingAlsoSetHint } from "./SettingAlsoSetHint";
+import { useSettingLayerState } from "@components/settings/SettingsLayerContext";
 
 interface Props {
   label?: string;
@@ -50,6 +52,7 @@ export function SettingToggleRow({
   const resolvedPath = entry?.path ?? (settingKey ? undefined : path);
   const { isMatch, isActive, tokens } = useSettingMatch(settingKey);
   const source = resolvedPath && sources ? sources[resolvedPath] : undefined;
+  const layer = useSettingLayerState(resolvedPath);
 
   return (
     <label
@@ -77,6 +80,12 @@ export function SettingToggleRow({
           </span>
           {hasSettingSourceBadge(source) && (
             <SettingSourceBadge source={source} />
+          )}
+          {layer?.alsoSetIn && (
+            <SettingAlsoSetHint
+              scope={layer.alsoSetIn}
+              onSwitch={layer.setActiveScope}
+            />
           )}
         </span>
         {resolvedDescription && (

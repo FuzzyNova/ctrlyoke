@@ -20,6 +20,14 @@ export function hasSettingSourceBadge(
   return Boolean(source && source !== INHERIT_DEFAULT_OPTION);
 }
 
+/**
+ * Reset deletes the key from the active layer, so it is enabled whenever that
+ * layer has its own value. Inside the settings drawer `source` comes from the
+ * per-scope view (`buildScopeSettingsView`), which names the active scope for
+ * exactly the keys that layer sets; a merged `sources` map would instead name
+ * only the winning layer and disable Reset for a user value a workspace
+ * override hides.
+ */
 export function canResetSetting(
   source: SettingSource | undefined,
   activeScope: SettingWriteScope | undefined
