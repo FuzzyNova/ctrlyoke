@@ -44,6 +44,7 @@ import {
   type HarnessId,
   type McpServerConfig,
   type PreCondition,
+  type PresetLink,
   type PriorContext,
   type PromptStep,
   type ScriptStep,
@@ -61,6 +62,9 @@ import {
 import type { WorkflowDefinitionSnapshot } from "../types/WorkflowTimelineTypes";
 import {
   expandStepPresetReferences,
+  isLinkedStep,
+  isStepPresetReference,
+  linkFingerprint,
   stripStepPresetLinkMarkers,
   unlinkStepPresetSteps,
 } from "../types/StepPresetLinks";
@@ -827,11 +831,89 @@ function buildClipboardExecutionProperties(
   };
 }
 
+/**
+ * A step arriving from outside (a paste, an insert message) reduced to its
+ * authored fields. A step that arrives linked to a step preset keeps a marker
+ * recomputed from the sanitized content, never the sender's: the receiving
+ * definition checks it (`adoptLinkedSteps`) and detaches it unless its preset
+ * of that name expands to the same content. A reference-form clipboard step
+ * (`{ preset, params, expanded }`, see {@link serializeWorkflowStepForClipboard})
+ * is read the same way.
+ */
 export function sanitizeClipboardWorkflowStep(step: unknown): WorkflowStep {
   if (!isRecord(step)) {
     throw new Error("Clipboard step must be a JSON object");
   }
+  if (isStepPresetReference(step)) return sanitizeClipboardReference(step);
+  const sanitized = sanitizeClipboardStepContent(step);
+  return isLinkedStep(step) && step.presetLink.unresolved === undefined
+    ? relinkClipboardStep(sanitized, step.presetLink)
+    : sanitized;
+}
 
+/** A sanitized step carrying a marker for `link`, fingerprinted on its own content. */
+function relinkClipboardStep(
+  sanitized: WorkflowStep,
+  link: Pick<PresetLink, "preset" | "params" | "inherited">
+): WorkflowStep {
+  const params = cloneStringRecord(link.params);
+  const marker: PresetLink = {
+    preset: link.preset,
+    ...(params && Object.keys(params).length > 0 ? { params } : {}),
+    fingerprint: linkFingerprint(sanitized),
+    ...(isRecord(link.inherited)
+      ? { inherited: structuredClone(link.inherited) }
+      : {}),
+  };
+  return { ...sanitized, presetLink: marker } as WorkflowStep;
+}
+
+/** The reference-form clipboard step: the reference plus the content it expanded to. */
+function sanitizeClipboardReference(
+  reference: Record<string, unknown> & { preset: string }
+): WorkflowStep {
+  const expanded = reference.expanded;
+  if (!isRecord(expanded)) {
+    throw new Error(
+      `Clipboard step refers to step preset '${reference.preset}' without its content`
+    );
+  }
+  const {
+    presetLink: _marker,
+    preset: _preset,
+    expanded: _expanded,
+    ...content
+  } = { ...expanded, ...pickClipboardDisplay(reference) } as Record<
+    string,
+    unknown
+  >;
+  void _marker;
+  void _preset;
+  void _expanded;
+  return relinkClipboardStep(sanitizeClipboardStepContent(content), {
+    preset: reference.preset,
+    params: reference.params as Record<string, string> | undefined,
+    inherited: reference.inherited as PresetLink["inherited"],
+  });
+}
+
+function pickClipboardDisplay(
+  reference: Record<string, unknown>
+): Record<string, unknown> {
+  return Object.fromEntries(
+    [
+      PROMPT_PROPERTIES.NAME,
+      PROMPT_PROPERTIES.ENABLED,
+      PROMPT_PROPERTIES.COLOR,
+    ].flatMap((key) =>
+      reference[key] !== undefined ? [[key, reference[key]]] : []
+    )
+  );
+}
+
+function sanitizeClipboardStepContent(
+  step: Record<string, unknown>
+): WorkflowStep {
   const commonFields = {
     ...(typeof step.name === "string" && { name: step.name }),
     ...(step.enabled === false && { enabled: false }),
@@ -935,8 +1017,47 @@ export function sanitizeClipboardWorkflowStep(step: unknown): WorkflowStep {
   return promptStep;
 }
 
-function buildClipboardWorkflowStep(step: WorkflowStep): WorkflowStep {
-  return sanitizeClipboardWorkflowStep(step);
+/**
+ * What a copied step is written as. A step still linked to a step preset
+ * (its content unchanged since the preset expanded) is written as its
+ * reference, `{ preset, params, … }`, with the content it expanded to under
+ * `expanded`: the reference is what a workflow defining that preset keeps,
+ * and the content is what a workflow lacking it pastes, unlinked. Anything
+ * else is written as a plain step.
+ */
+function buildClipboardWorkflowStep(
+  step: WorkflowStep
+): Record<string, unknown> {
+  const sanitized = sanitizeClipboardWorkflowStep(step) as WorkflowStep & {
+    presetLink?: PresetLink;
+  };
+  const { presetLink: link, ...content } = sanitized;
+  // Only a step still matching what its preset expanded to is a reference.
+  const unchanged =
+    isLinkedStep(step) &&
+    step.presetLink.unresolved === undefined &&
+    linkFingerprint(step) === step.presetLink.fingerprint;
+  if (!link || !unchanged) return content;
+  const inherited = (link.inherited ?? {}) as Record<string, unknown>;
+  const overrides = Object.fromEntries(
+    [
+      PROMPT_PROPERTIES.NAME,
+      PROMPT_PROPERTIES.ENABLED,
+      PROMPT_PROPERTIES.COLOR,
+    ].flatMap((key) => {
+      const value = (content as Record<string, unknown>)[key];
+      return value !== undefined && value !== inherited[key]
+        ? [[key, value]]
+        : [];
+    })
+  );
+  return {
+    preset: link.preset,
+    ...(link.params ? { params: link.params } : {}),
+    ...overrides,
+    ...(link.inherited ? { inherited: link.inherited } : {}),
+    expanded: content,
+  };
 }
 
 export function serializeWorkflowStepForClipboard(step: WorkflowStep): string {

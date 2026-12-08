@@ -5,6 +5,7 @@ import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
 import { PromptQueue } from "../core/PromptQueue";
+import { expandStepPresetReferences } from "../types/StepPresetLinks";
 import {
   CONDITION_ACTIONS,
   EXECUTION_STATES,
@@ -4773,5 +4774,108 @@ suite("PromptQueue State Machine Tests", () => {
         "edited by an older ctrlyoke"
       );
     });
+  });
+});
+
+suite("PromptQueue linked step arrival", () => {
+  type Json = Record<string, any>;
+  const changelog = {
+    params: { area: { description: "What changed" } },
+    step: { prompt: "Add a CHANGELOG entry for the {area} change." },
+  } as any;
+  const otherChangelog = {
+    params: { area: { description: "What changed" } },
+    step: { prompt: "Write release notes for the {area} change." },
+  } as any;
+  let workspace: string;
+  let draftPath: string;
+  let queue: PromptQueue;
+
+  const linked = (): any =>
+    expandStepPresetReferences({
+      stepPresets: { changelog },
+      steps: [{ preset: "changelog", params: { area: "parser" } }],
+    }).steps[0];
+
+  const readDraft = async (): Promise<Json> =>
+    JSON.parse(await fs.readFile(draftPath, "utf8"));
+
+  async function setUpQueue(stepPresets?: Json): Promise<void> {
+    queue = new PromptQueue();
+    const steps: PromptStep[] = [{ prompt: "one" }];
+    draftPath = await queue.createWorkingFile(
+      "linked-arrival",
+      steps,
+      workspace
+    );
+    queue.loadPrompts({ steps }, draftPath);
+    if (stepPresets) {
+      queue.applyDefinitionProperties({ stepPresets } as any);
+      await queue.updateWorkingFileProperties({ stepPresets });
+    }
+  }
+
+  setup(async () => {
+    workspace = await fs.mkdtemp(
+      path.join(os.tmpdir(), "ctrlyoke-linked-arrival-")
+    );
+  });
+
+  teardown(async () => {
+    await fs.rm(workspace, { recursive: true, force: true });
+  });
+
+  test("an inserted linked step keeps its link where the workflow defines the same preset", async () => {
+    await setUpQueue({ changelog });
+    await queue.insertStepAfterIndex(0, linked(), "test");
+    const written = await readDraft();
+    assert.deepStrictEqual(written.steps[1], {
+      preset: "changelog",
+      params: { area: "parser" },
+      _runtime: written.steps[1]._runtime,
+    });
+  });
+
+  test("an inserted linked step is expanded and unlinked where the workflow lacks the preset", async () => {
+    await setUpQueue();
+    await queue.insertStepAfterIndex(0, linked(), "test");
+    const written = await readDraft();
+    assert.strictEqual(written.steps[1].preset, undefined);
+    assert.strictEqual(
+      written.steps[1].prompt,
+      "Add a CHANGELOG entry for the parser change."
+    );
+    assert.strictEqual(written.stepPresets, undefined);
+  });
+
+  test("an inserted linked step is unlinked where the preset of that name differs", async () => {
+    await setUpQueue({ changelog: otherChangelog });
+    await queue.insertStepAfterIndex(0, linked(), "test");
+    const written = await readDraft();
+    assert.strictEqual(written.steps[1].preset, undefined);
+    assert.strictEqual(
+      written.steps[1].prompt,
+      "Add a CHANGELOG entry for the parser change."
+    );
+  });
+
+  test("an insert whose patch adds the preset keeps the link", async () => {
+    await setUpQueue();
+    await queue.insertStepAfterIndex(0, linked(), "test", {
+      stepPresets: { changelog },
+    });
+    const written = await readDraft();
+    assert.strictEqual(written.steps[1].preset, "changelog");
+    assert.deepStrictEqual(Object.keys(written.stepPresets), ["changelog"]);
+  });
+
+  test("an appended linked step follows the same rule", async () => {
+    await setUpQueue();
+    await queue.appendSteps([linked()], "test");
+    assert.strictEqual((await readDraft()).steps[1].preset, undefined);
+    await queue.appendSteps([linked()], "test", QUEUE_POSITION.END, [], {
+      stepPresets: { changelog },
+    });
+    assert.strictEqual((await readDraft()).steps[2].preset, "changelog");
   });
 });

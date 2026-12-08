@@ -1,4 +1,7 @@
-import { adoptLinkedSteps } from "../types/StepPresetLinks";
+import {
+  adoptLinkedSteps,
+  linkScopeAfterPatch,
+} from "../types/StepPresetLinks";
 import {
   findRecordedWorktree,
   validateRecordedWorktree,
@@ -8388,6 +8391,12 @@ export class WorkflowInstance
     // Resolved before any state changes or writes: a conflict refuses it all.
     const seededDefaults = PromptFileLoader.populateSettingsDefaults({});
     const mergedPresets = mergePresetsPatch(seededDefaults, presetsPatch);
+    // The first step keeps a link only where the new workflow's presets
+    // (seeded defaults plus the patch) give it the same content.
+    steps = adoptLinkedSteps(
+      steps,
+      linkScopeAfterPatch(seededDefaults, mergedPresets)
+    );
     // Set instance-level name so getSummary() returns it immediately
     this.workflowName = displayName;
     this.setSourceDefinition(originalFilePath);

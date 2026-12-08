@@ -1,4 +1,8 @@
-import { freezeLinkedStep } from "../types/StepPresetLinks";
+import {
+  adoptLinkedSteps,
+  freezeLinkedStep,
+  linkScopeAfterPatch,
+} from "../types/StepPresetLinks";
 import { reexpandLinkedStepsForPresetChange } from "../types/LinkedStepWrites";
 import { extractWorkflowName } from "../utils/WorkflowName";
 import { cliVarNamesOf, getWorkflowStepText } from "../types/CtrlYokeTypes";
@@ -2375,9 +2379,16 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
         this.state.steps.length,
         this.state.parallelGroups
       );
+      // A linked step keeps its link only where this workflow (with the
+      // write's patch) gives its preset the same content.
       const identifiedSteps = ensureStepIds([
         ...this.state.steps,
-        ...stripStepRuntime(steps),
+        ...stripStepRuntime(
+          adoptLinkedSteps(
+            steps,
+            linkScopeAfterPatch(this.workflowFile, mergedPresets)
+          )
+        ),
       ]).slice(this.state.steps.length);
       const placement = resolveParallelGroupInsertIndex(
         {
@@ -2681,7 +2692,12 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
       this.assertEditableDuringExecution(insertIndex, "insert");
       const identifiedStep = ensureStepIds([
         ...this.state.steps,
-        ...stripStepRuntime([step]),
+        ...stripStepRuntime(
+          adoptLinkedSteps(
+            [step],
+            linkScopeAfterPatch(this.workflowFile, mergedPresets)
+          )
+        ),
       ]).at(-1)!;
       const nextTopology = insertParallelGroupSteps(topology, requestedIndex, [
         identifiedStep,

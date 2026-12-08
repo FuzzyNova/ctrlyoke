@@ -4,8 +4,8 @@ import { mergePresetsPatch } from "../../utils/PresetsPatch";
 import type { PresetsPatch } from "../../types/PresetsPatch";
 import {
   adoptLinkedSteps,
+  linkScopeAfterPatch,
   freezeLinkedStep,
-  type StepPresetLinkScope,
 } from "../../types/StepPresetLinks";
 import * as fs from "fs/promises";
 import { normalizeParsedWorkingFile } from "./RunFileReader";
@@ -1454,21 +1454,6 @@ function immutablePrefixLength(steps: WorkflowStep[]): number {
     }
   });
   return boundary;
-}
-
-/**
- * The maps steps appended to `source` resolve against once the write's
- * presets patch is merged in. Incoming linked steps keep their link only if
- * these give them the same content (`adoptLinkedSteps`).
- */
-function linkScopeAfterPatch(
-  source: WorkingFile,
-  merged: PresetsPatch | undefined
-): StepPresetLinkScope {
-  return {
-    stepPresets: merged?.stepPresets ?? source.stepPresets,
-    conditions: merged?.conditions ?? source.conditions,
-  };
 }
 
 /** What {@link transformAppend} reports besides the new file. */
