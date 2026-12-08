@@ -110,3 +110,17 @@ dashboard's `[WorkingFileManager]` revision lines on the next reproduction.
    `loadSession` reopens the view.
 3. If the cause can't be pinned down in one session, record what you found in this doc and
    leave the bug in the backlog rather than adding a retry workaround.
+
+## Investigation (2026-12-08, synthetic other-run resident variant)
+
+Added a pending variant in `InlineProjectionReresolution.test.ts`. It loads a
+copy of the run working-file JSON from a temporary path after assigning a
+synthetic `runRef`, then commits to the original run, switches back, checks the
+lineage binding, and attempts the second inline edit. This did not establish the
+requested setup: the temporary JSON path is not a real run directory/address,
+and the test failed while reopening the projection before it reached the
+second commit. The fixture therefore did not tell us whether check (a) or (b)
+throws, nor did it verify that the first commit took the static writer branch.
+No production fix was made. The variant remains pending with that limitation in
+its name; a proper second run must be created through the lineage/run lifecycle
+before this investigation can answer the question.

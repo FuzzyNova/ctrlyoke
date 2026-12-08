@@ -245,6 +245,48 @@ suite("Inline projection re-resolution", () => {
     assert.strictEqual(await revision(), currentRevision + 1);
   }
 
+  /** A different-run resident keeps the lineage addressable while run 1 is written statically. */
+  async function commitAfterReturningWithOtherRunResident(): Promise<void> {
+    const messages = viewClientsAs(orchestrator, [[CLIENT_A, runAddress]]);
+    const otherRunPath = path.join(workspace, "other-run.json");
+    const otherRun = await readWorkingFile(runPath);
+    (otherRun as any).runRef = "run-other";
+    await fs.writeFile(otherRunPath, JSON.stringify(otherRun, null, 2));
+    const resident = (orchestrator as any).workflowInstanceRegistry
+      .registerNewInstance(CLIENT_B);
+    await resident.loadWorkingFile(otherRunPath);
+    assert.notDeepStrictEqual(resident.getRunAddress(), runAddress);
+    assert.strictEqual(
+      (orchestrator as any).workflowInstanceRegistry.findInstanceForRunAddress(runAddress),
+      undefined
+    );
+
+    const initialRevision = await revision();
+    const first = (await orchestrator.openInlineProjection(
+      CLIENT_A, runAddress, wrapperId
+    )) as InlineAddress;
+    await queueInlinePrompt(orchestrator, first, initialRevision, "first edit");
+    await orchestrator.whenInlineProjectionsIdle();
+    assert.strictEqual(await revision(), initialRevision + 1);
+
+    orchestrator.leaveInlineProjectionForSwitch(CLIENT_A, (message) =>
+      messages.get(CLIENT_A)!.push(message)
+    );
+    await (orchestrator as any).runLifecycleService.switchClientToRunAddress(
+      runAddress, CLIENT_A
+    );
+    assert.strictEqual(
+      (orchestrator as any).workflowInstanceRegistry.getBoundInstance(CLIENT_A),
+      resident,
+      "returning should reveal whether lineage binding reuses the other-run resident"
+    );
+    const currentRevision = await revision();
+    const reopened = (await orchestrator.openInlineProjection(
+      CLIENT_A, runAddress, wrapperId
+    )) as InlineAddress;
+    await queueInlinePrompt(orchestrator, reopened, currentRevision, "second edit");
+  }
+
   test.skip("the first inline edit after returning from a switch commits (pending: harness does not recreate the reported resident/disk divergence)", async () => {
     await commitAfterReturning("switch");
   });
@@ -255,6 +297,10 @@ suite("Inline projection re-resolution", () => {
 
   test.skip("a static first inline write stays current after switching back (pending: fixture does not reproduce the reported conflict)", async () => {
     await commitAfterReturningFromStaticWrite();
+  });
+
+  test.skip("a static inline write with a synthetic other-run resident remains unverified (pending: fixture does not construct a real second run)", async () => {
+    await commitAfterReturningWithOtherRunResident();
   });
 
   test("the parent dispatching the wrapper turns every frame read-only with the exact child run at depth 1 and 2", async () => {
