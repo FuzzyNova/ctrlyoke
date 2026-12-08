@@ -201,6 +201,17 @@ describe("WorkflowPropertiesPanel permissions", () => {
       fireEvent.click(
         screen.getByLabelText("Include committed in this workflow")
       );
+      expect(screen.getByRole("dialog")).toHaveTextContent(
+        "1 reference uses 'committed'"
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(
+        screen.getByLabelText("Include committed in this workflow")
+      ).toBeChecked();
+      fireEvent.click(
+        screen.getByLabelText("Include committed in this workflow")
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Remove" }));
       expect(conditions()).toEqual({});
       // The reference lives on Validation; the catalog is on Definitions.
       fireEvent.click(screen.getByRole("tab", { name: "Validation" }));

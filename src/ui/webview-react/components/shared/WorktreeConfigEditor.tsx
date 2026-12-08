@@ -1,3 +1,4 @@
+import { missingPresetWarning } from "@utils/conditionPresetUi";
 import React, { useCallback, useEffect, useState } from "react";
 import {
   assertNever,
@@ -8,7 +9,6 @@ import {
 import {
   isWorktreePresetReference,
   resolveWorktreePreset,
-  worktreePresetNotDefinedMessage,
 } from "@root/types/WorktreePresetResolver";
 import { BUILT_IN_WORKTREE_PRESETS } from "@root/types/BuiltInWorktreePresets";
 import {
@@ -290,7 +290,10 @@ export const WorktreeConfigEditor: React.FC<WorktreeConfigEditorProps> = ({
     : undefined;
   const referenceWarning =
     reference && presets !== undefined && !resolved?.resolved
-      ? worktreePresetNotDefinedMessage(reference.use).replace(/\.$/, "")
+      ? missingPresetWarning(
+          reference.use,
+          Object.prototype.hasOwnProperty.call(library ?? {}, reference.use)
+        )
       : undefined;
   const selectOptions = withPresetOptions(
     options,

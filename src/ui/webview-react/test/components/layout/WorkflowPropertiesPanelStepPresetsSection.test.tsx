@@ -181,6 +181,12 @@ describe("WorkflowPropertiesPanel step presets section", () => {
     setLibrary({ "from-lib": { step: { prompt: "Lib." } } });
     render(<WorkflowPropertiesPanel />);
     fireEvent.click(sectionToggle());
+    expect(
+      screen.getByTestId("workflow-step-presets-row-fix-it")
+    ).toHaveTextContent("Unused");
+    expect(
+      screen.getByTestId("workflow-step-presets-row-from-lib")
+    ).not.toHaveTextContent("Unused");
     fireEvent.click(screen.getByRole("button", { name: "from-lib preset" }));
     expect(
       screen.queryByRole("button", { name: "Delete preset from-lib" })

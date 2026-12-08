@@ -103,7 +103,12 @@ export const ConditionSourceSelect: React.FC<ConditionSourceSelectProps> = ({
   );
   const warning =
     value.kind === CONDITION_SOURCE_KINDS.PRESET
-      ? referenceWarning({ use: value.name }, conditions, site)
+      ? referenceWarning(
+          { use: value.name },
+          conditions,
+          site,
+          fitting.some((entry) => entry.name === value.name)
+        )
       : undefined;
 
   const meta = Object.fromEntries(

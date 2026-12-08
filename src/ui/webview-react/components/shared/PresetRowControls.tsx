@@ -11,12 +11,14 @@ import { useVsCodeApi } from "@hooks/useVsCodeApi";
 import { useSettingsStore } from "@store/settingsStore";
 import type { PresetRow } from "@utils/presetRows";
 import type { FullGlobalSettings } from "@root/types/WebviewMessageTypes";
+import { ManagerConfirmModal } from "./ManagerUi";
 import { CustomSelect } from "./CustomSelect";
 
 interface PresetIncludeCheckboxProps<T> {
   row: PresetRow<T>;
   /** Include the preset in (or remove it from) the workflow's `conditions`. */
   onToggleInclude: (include: boolean) => void;
+  uses?: number;
 }
 
 /**
@@ -26,20 +28,41 @@ interface PresetIncludeCheckboxProps<T> {
 export function PresetIncludeCheckbox<T>({
   row,
   onToggleInclude,
+  uses = 0,
 }: PresetIncludeCheckboxProps<T>) {
+  const [confirming, setConfirming] = useState(false);
   // A workflow-only preset has nothing to include it from: it is removed with
   // Delete. The spacer keeps its name aligned with the checked rows.
   if (row.source === PRESET_ROW_SOURCES.WORKFLOW_ONLY) {
     return <span aria-hidden="true" className="w-4 h-4 shrink-0" />;
   }
   return (
-    <input
-      type="checkbox"
-      aria-label={`Include ${row.name} in this workflow`}
-      checked={row.included}
-      onChange={(e) => onToggleInclude(e.target.checked)}
-      className="w-4 h-4 shrink-0 accent-focus-border cursor-pointer"
-    />
+    <>
+      <input
+        type="checkbox"
+        aria-label={`Include ${row.name} in this workflow`}
+        checked={row.included}
+        onChange={(e) => {
+          if (!e.target.checked && uses > 0) setConfirming(true);
+          else onToggleInclude(e.target.checked);
+        }}
+        className="w-4 h-4 shrink-0 accent-focus-border cursor-pointer"
+      />
+      {confirming && (
+        <ManagerConfirmModal
+          title="Remove preset from workflow?"
+          confirmLabel="Remove"
+          onCancel={() => setConfirming(false)}
+          onConfirm={() => {
+            setConfirming(false);
+            onToggleInclude(false);
+          }}
+        >
+          {uses} {uses === 1 ? "reference uses" : "references use"} '{row.name}
+          '. Removing it leaves those references unresolved.
+        </ManagerConfirmModal>
+      )}
+    </>
   );
 }
 
@@ -60,6 +83,7 @@ interface PresetRowControlsProps<T> {
   library: PresetLibraryDescriptor<T>;
   /** Replace the workflow's copy with the built-in or library entry. */
   onReset: () => void;
+  unused?: boolean;
 }
 
 /**
@@ -74,6 +98,7 @@ export function PresetRowControls<T>({
   row,
   onReset,
   library,
+  unused,
 }: PresetRowControlsProps<T>) {
   const vscode = useVsCodeApi();
   const fullGlobalSettings = useSettingsStore((s) => s.fullGlobalSettings);
@@ -124,6 +149,7 @@ export function PresetRowControls<T>({
 
   return (
     <>
+      {unused && <span className="text-xxs text-description-fg">Unused</span>}
       {row.differs && row.sourcePreset && (
         <span className="rounded-sm bg-warning/15 px-1 text-xs text-warning">
           Differs from{" "}

@@ -111,6 +111,11 @@ export function conditionSourceOf(value: unknown): ConditionSource {
   return { kind: CONDITION_SOURCE_KINDS.CUSTOM };
 }
 
+/** Dashboard-only recovery hint for a missing preset. */
+export function missingPresetWarning(name: string, available: boolean): string {
+  return `Preset '${name}' isn't defined in this workflow${available ? ", choose it again to copy it back in" : ""}`;
+}
+
 function sentence(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
@@ -123,14 +128,15 @@ function sentence(text: string): string {
 export function referenceWarning(
   reference: ConditionPresetReference,
   conditions: ConditionPresets | undefined,
-  site: ConditionUseSite
+  site: ConditionUseSite,
+  available = false
 ): string | undefined {
   const result = resolveConditionPreset(conditions, reference, site);
   if (result.resolved) return undefined;
   switch (result.reason) {
     case CONDITION_PRESET_UNRESOLVED_REASONS.UNKNOWN_PRESET:
     case CONDITION_PRESET_UNRESOLVED_REASONS.UNRESOLVED_IN_PARENT:
-      return `Preset '${reference.use}' isn't defined in this workflow`;
+      return missingPresetWarning(reference.use, available);
     case CONDITION_PRESET_UNRESOLVED_REASONS.USED_AS_MISMATCH:
       return sentence(
         `preset '${reference.use}' can't be used as ${USE_SITE_LABELS[site]}`

@@ -101,6 +101,11 @@ and [Prior output references](/workflows/context-files#prior-output-references).
 
 ### Presets
 
+Rows defined in the workflow show **Unused** when nothing refers to them.
+Unchecking a referenced preset asks for confirmation. If a reference is left
+undefined, choose the preset again in its picker to copy it back from the
+library or built-ins.
+
 Definitions groups the **Condition presets**, **Worktree presets**, and **Step
 presets** catalogs under **Presets**. The condition catalog is documented in
 [End conditions and pre-conditions](/workflows/end-conditions), worktree

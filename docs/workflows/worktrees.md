@@ -194,6 +194,10 @@ pushes. Commit and push the branch yourself when it is ready for review.
 
 ## Worktree presets {#worktree-presets}
 
+In Workflow Properties, workflow-defined rows with no references show **Unused**.
+Unchecking a referenced preset asks for confirmation. If you remove it, choose
+it again in the worktree picker to copy it back from the library or built-ins.
+
 Worktree presets default to available for MCP agents. Set `mcp: false` to
 hide a preset from agents; authored references still resolve normally. Library
 copies retain this setting.

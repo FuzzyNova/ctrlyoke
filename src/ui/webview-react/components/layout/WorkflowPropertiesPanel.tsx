@@ -2527,6 +2527,7 @@ const WorkflowPropertiesPanelInner: React.FC<{
                         return (
                           <PresetIncludeCheckbox
                             row={row}
+                            uses={presetUseCounts?.[name] ?? 0}
                             onToggleInclude={(include) =>
                               postWorkflowPropertiesUpdate({
                                 conditions: togglePresetRow(
@@ -2545,6 +2546,10 @@ const WorkflowPropertiesPanelInner: React.FC<{
                         return (
                           <PresetRowControls
                             row={row}
+                            unused={
+                              row.included &&
+                              (presetUseCounts?.[name] ?? 0) === 0
+                            }
                             library={{
                               settingsPath: SETTING_PATHS.CONDITION_PRESETS,
                               perScope: (settings) =>
@@ -2668,6 +2673,7 @@ const WorkflowPropertiesPanelInner: React.FC<{
                         return (
                           <PresetIncludeCheckbox
                             row={row}
+                            uses={worktreePresetUseCounts?.[name] ?? 0}
                             onToggleInclude={(include) =>
                               postWorkflowPropertiesUpdate({
                                 worktreePresets: togglePresetRow(
@@ -2688,6 +2694,10 @@ const WorkflowPropertiesPanelInner: React.FC<{
                         return (
                           <PresetRowControls
                             row={row}
+                            unused={
+                              row.included &&
+                              (worktreePresetUseCounts?.[name] ?? 0) === 0
+                            }
                             library={{
                               settingsPath: SETTING_PATHS.WORKTREE_PRESETS,
                               perScope: (settings) =>
@@ -2793,6 +2803,7 @@ const WorkflowPropertiesPanelInner: React.FC<{
                         return (
                           <PresetIncludeCheckbox
                             row={row}
+                            uses={0}
                             onToggleInclude={(include) =>
                               replaceWorkflowStepPresets(
                                 ownStepPresets,
@@ -2812,6 +2823,7 @@ const WorkflowPropertiesPanelInner: React.FC<{
                         return (
                           <PresetRowControls
                             row={row}
+                            unused={row.included}
                             library={{
                               settingsPath: SETTING_PATHS.STEP_PRESETS,
                               perScope: (settings) =>

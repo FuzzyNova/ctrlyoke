@@ -208,7 +208,9 @@ describe("WorktreeConfigEditor presets", () => {
       value: { use: "fromLib" },
     });
     expect(
-      screen.getByText("Preset 'fromLib' isn't defined in this workflow")
+      screen.getByText(
+        "Preset 'fromLib' isn't defined in this workflow, choose it again to copy it back in"
+      )
     ).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /^Worktree/ }));
     expect(optionLabels().filter((l) => l.startsWith("fromLib"))).toHaveLength(

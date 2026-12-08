@@ -167,7 +167,7 @@ describe("WorkflowPropertiesPanel worktree presets section", () => {
     render(<WorkflowPropertiesPanel />);
     fireEvent.click(sectionToggle());
     expect(screen.getByTestId("worktree-presets-row-lane")).toHaveTextContent(
-      "unused"
+      "Unused"
     );
   });
 
@@ -360,12 +360,48 @@ describe("WorkflowPropertiesPanel worktree presets section", () => {
       fireEvent.click(
         screen.getByLabelText("Include isolated in this workflow")
       );
+      expect(screen.getByRole("dialog")).toHaveTextContent(
+        "1 reference uses 'isolated'"
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(
+        screen.getByLabelText("Include isolated in this workflow")
+      ).toBeChecked();
+      fireEvent.click(
+        screen.getByLabelText("Include isolated in this workflow")
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Remove" }));
       expect(worktreePresets()).toEqual({});
       // The reference lives on Harness; the catalog is on Definitions.
       fireEvent.click(screen.getByRole("tab", { name: "Harness" }));
       expect(
         screen.getByText(/Preset 'isolated' isn't defined in this workflow/i)
       ).toBeInTheDocument();
+    });
+
+    it("marks only unused workflow rows and removes an unreferenced row without asking", () => {
+      useSettingsStore.getState().setWorkflowProperties({
+        worktree: { use: "isolated" },
+        worktreePresets: {
+          isolated: { mode: "managed" },
+          "merge-back": { mode: "managed" },
+        },
+      });
+      render(<WorkflowPropertiesPanel />);
+      open();
+      expect(
+        screen.getByTestId("worktree-presets-row-isolated")
+      ).not.toHaveTextContent("Unused");
+      expect(
+        screen.getByTestId("worktree-presets-row-merge-back")
+      ).toHaveTextContent("Unused");
+      fireEvent.click(
+        screen.getByLabelText("Include merge-back in this workflow")
+      );
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(
+        screen.getByTestId("worktree-presets-row-merge-back")
+      ).not.toHaveTextContent("Unused");
     });
 
     it("shows a differing copy with an undoable Reset", () => {
