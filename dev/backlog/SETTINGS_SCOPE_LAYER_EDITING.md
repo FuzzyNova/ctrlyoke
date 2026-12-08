@@ -97,3 +97,57 @@ X".
   fields), or does the label move to the tooltip there?
 - Settings with no meaningful "unset" (for example a required enum) may need
   an explicit exception.
+
+## Progress
+
+### Done
+
+- Nothing implemented yet beyond "Done already" above. Pass 1 (2026-12-08)
+  read the code and planned round 1.
+
+### Next
+
+- **Round 1 (queued 2026-12-08):** scalar layers, sections 1 and the shared
+  rows.
+  1. Host: `settingsByScope` in `FullGlobalSettings`
+     (`DashboardSettingsSync.handleGlobalSettingsLoadRequest`, a
+     `CtrlYokeConfigService.getLayer(scope)` accessor).
+  2. Webview layer model: pure `settingsLayerView.ts` helpers, a
+     `SettingsLayerContext` provided by `GlobalSettingsDrawer`, the drawer
+     passing a per-scope view to the scalar sections, Reset enabled by the
+     active layer's own value, and the "also set in X" hint on
+     `SettingInputRow` / `SettingToggleRow`.
+  3. Inherited visuals per control type: text/number placeholders (clearing
+     deletes the key), dimmed toggles/selects with "inherited from …",
+     font size steppers.
+  4. Audit of settings rows and controls that bypass the shared rows.
+- **Round 2:** preset libraries edit and rename across scopes (section 2),
+  same-name-in-both-scopes behaviour; wording pass on the scope toggle
+  (section 3, order-of-work 4); user docs and CHANGELOG.
+- **Round 3 (if needed):** whole-spec review against the code, Playwright
+  check of the drawer, move the spec to `dev/implemented/`.
+
+### Decisions
+
+- **Per-scope view instead of migrating every section.** Sections all receive
+  `settings={fullSettings}` from `GlobalSettingsDrawer`. The drawer instead
+  passes scalar sections a view built per active scope: `settings` is
+  defaults ⊕ user on the User tab and defaults ⊕ user ⊕ workspace on the
+  Workspace tab, and `sources` lists, per path, `activeScope` when the active
+  layer sets it, else the layer it inherits from (`user` or default). That
+  makes each control show "own value, else inherited value", makes the
+  existing `canResetSetting(source === activeScope)` rule mean "the active
+  layer has a value", and gives the stepper's "inherited ± 1" for free.
+  Consumers outside the drawer keep the merged `settings`/`sources`.
+- The workspace layer sent to the webview is the trust-filtered one
+  (`getWorkspaceSettings()`), matching `getLeafSources()`, so an untrusted
+  sensitive workspace value is never shown as if it applied.
+- When `workspaceLayerSharedWithUser`, only the user layer exists; the view
+  is the user view and no "also set in" hint is shown.
+- Open question 1 (narrow controls): the stepper and small number fields show
+  the dimmed value with a short "inherited" label and put the full
+  "inherits user: 14" / "default: 12" text in the tooltip.
+- Open question 2 (no meaningful unset): every setting has a default in
+  `CTRLYOKE_SETTINGS_DEFAULTS`, so deleting a key from a layer always falls
+  back to a valid value; no exceptions planned until the audit (round 1,
+  step 4) finds one.
