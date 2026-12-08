@@ -403,13 +403,13 @@ export const RESUME_SESSION_OPTIONS_META = {
     value: RESUME_SESSION_SELECTIONS.YES,
     label: "Resume",
     pseudo: { writes: "resumeSession: true" },
-    visual: { codicon: "history", color: "text-charts-green" },
+    visual: { codicon: "history", color: "text-charts-blue" },
   },
   [RESUME_SESSION_SELECTIONS.NO]: {
     value: RESUME_SESSION_SELECTIONS.NO,
     label: "New Session",
     pseudo: { writes: "resumeSession: false" },
-    visual: { codicon: "history", color: "text-charts-orange" },
+    visual: { codicon: "history", color: "text-charts-green" },
   },
   [SESSION_ID_SENTINELS.FINAL_STEP]: {
     value: SESSION_ID_SENTINELS.FINAL_STEP,

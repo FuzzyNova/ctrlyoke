@@ -27,16 +27,16 @@ describe("ContextQuickPicker icon", () => {
     useUiStore.getState().resetUi();
   });
 
-  it("tints an inherited new session orange and dims it", () => {
+  it("tints an inherited new session green and dims it", () => {
     useSettingsStore.getState().updateWorkflowProperty("resumeSession", false);
     const icon = renderIcon();
-    expect(icon).toHaveClass("text-charts-orange", "opacity-40");
+    expect(icon).toHaveClass("text-charts-green", "opacity-40");
   });
 
-  it("tints an inherited resume green and dims it", () => {
+  it("tints an inherited resume blue and dims it", () => {
     useSettingsStore.getState().updateWorkflowProperty("resumeSession", true);
     const icon = renderIcon();
-    expect(icon).toHaveClass("text-charts-green", "opacity-40");
+    expect(icon).toHaveClass("text-charts-blue", "opacity-40");
   });
 
   it("tints an overridden final-step session purple without dimming", () => {
