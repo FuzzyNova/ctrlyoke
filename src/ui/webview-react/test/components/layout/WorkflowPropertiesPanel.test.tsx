@@ -1919,6 +1919,37 @@ describe("WorkflowPropertiesPanel root reset keeps referenced presets", () => {
     });
   });
 
+  it("keeps a step preset a linked step refers to and drops an unreferenced one", () => {
+    useWorkflowStore.getState().loadWorkflow({
+      fileName: "workflow.ctrlyoke.yaml",
+      workflowName: "Workflow",
+      steps: [
+        {
+          prompt: "Add a changelog entry",
+          presetLink: { preset: "changelog", fingerprint: "f" },
+        } as never,
+      ],
+    });
+    useSettingsStore.getState().setWorkflowProperties({
+      stepPresets: {
+        changelog: { step: { prompt: "Add a changelog entry" } },
+        unused: { step: { prompt: "unused" } },
+      },
+    });
+    render(<WorkflowPropertiesPanel />);
+    resetAll();
+    expect(
+      Object.keys(
+        useSettingsStore.getState().workflowProperties.stepPresets ?? {}
+      )
+    ).toContain("changelog");
+    expect(
+      Object.keys(
+        useSettingsStore.getState().workflowProperties.stepPresets ?? {}
+      )
+    ).not.toContain("unused");
+  });
+
   it("keeps an edited preset only the root end condition references", () => {
     useSettingsStore.getState().setWorkflowProperties({
       endCondition: { use: "verify" },

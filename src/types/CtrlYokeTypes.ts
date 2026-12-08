@@ -2114,7 +2114,7 @@ export function unfinishedStepsRefusal(
     const parts = entries.map((entry) =>
       entry.unresolvedReason === undefined
         ? `${entry.label} is empty`
-        : `${entry.label} can't be used: ${entry.unresolvedReason}`
+        : `${entry.label} can't be used: ${entry.unresolvedReason.replace(/\.$/, "")}`
     );
     return `${parts.join("; ")}, so this workflow can't run until ${many ? "they are" : "it is"} fixed, disabled or deleted`;
   }
