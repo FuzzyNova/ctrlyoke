@@ -1,3 +1,4 @@
+import type { ScopedWriteSetting } from "@utils/presetLibraryWrites";
 import type {
   FullGlobalSettings,
   SettingSource,
@@ -23,7 +24,7 @@ import { PERMISSION_MODES } from "@root/types/DashboardConstants";
 interface Props {
   settings: FullGlobalSettings;
   activeScope: SettingWriteScope;
-  onUpdate: (path: string, value: unknown) => void;
+  onUpdate: ScopedWriteSetting;
   onReset: (path: string) => void;
   countsByPage?: ReadonlyMap<DrawerPage, number>;
   searchActive?: boolean;

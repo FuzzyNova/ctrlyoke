@@ -1,3 +1,4 @@
+import type { ScopedWriteSetting } from "@utils/presetLibraryWrites";
 import type {
   FullGlobalSettings,
   SettingWriteScope,
@@ -9,7 +10,7 @@ import { WorktreePresetsCard } from "./WorktreePresetsCard";
 interface Props {
   settings: FullGlobalSettings;
   activeScope: SettingWriteScope;
-  onUpdate: (path: string, value: unknown) => void;
+  onUpdate: ScopedWriteSetting;
   onReset: (path: string) => void;
 }
 

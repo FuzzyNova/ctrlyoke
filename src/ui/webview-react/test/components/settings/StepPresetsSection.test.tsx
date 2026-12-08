@@ -90,16 +90,24 @@ describe("StepPresetsSection", () => {
     );
   });
 
-  it("lists built-ins first, then the other scope, then the active library", () => {
+  it("lists built-ins, then user, then workspace entries in either scope", () => {
     setup();
-    expect(rows()).toEqual([
+    const userOrder = [
       "global-step-presets-row-fix-tests",
       "global-step-presets-row-lint-and-commit",
       "global-step-presets-row-merge-branch",
-      "global-step-presets-row-theirs",
       "global-step-presets-row-own",
       "global-step-presets-row-hidden",
       "global-step-presets-row-withParams",
+      "global-step-presets-row-theirs",
+    ];
+    expect(rows()).toEqual(userOrder);
+    cleanup();
+    setup(SETTING_SCOPES.WORKSPACE);
+    expect(rows()).toEqual([
+      ...userOrder.slice(0, 3),
+      "global-step-presets-row-theirs",
+      ...userOrder.slice(3, 6),
     ]);
   });
 
@@ -180,10 +188,48 @@ describe("StepPresetsSection", () => {
     expect(update).not.toHaveBeenCalled();
   });
 
+  it("deletes an other-scope entry from the scope that holds it", () => {
+    const update = setup();
+    fireEvent.click(screen.getByLabelText("Delete preset theirs"));
+    expect(update).toHaveBeenCalledWith(
+      `${P}.theirs`,
+      undefined,
+      SETTING_SCOPES.WORKSPACE
+    );
+  });
+
+  it("deletes an entry held by both scopes from the active scope first", () => {
+    const update = setup(SETTING_SCOPES.USER, {});
+    cleanup();
+    const shared = { step: { prompt: "x" } };
+    const both = vi.fn();
+    render(
+      <StepPresetsSection
+        settings={
+          {
+            settings: CTRLYOKE_SETTINGS_DEFAULTS,
+            sources: {},
+            isMultiRoot: false,
+            stepPresetsByScope: {
+              user: { dup: shared },
+              workspace: { dup: shared },
+            },
+          } as unknown as FullGlobalSettings
+        }
+        activeScope={SETTING_SCOPES.USER}
+        onUpdate={both}
+        onReset={() => undefined}
+      />
+    );
+    fireEvent.click(screen.getByLabelText("Delete preset dup"));
+    expect(both).toHaveBeenCalledTimes(1);
+    expect(both).toHaveBeenCalledWith(`${P}.dup`, undefined);
+    expect(update).not.toHaveBeenCalled();
+  });
+
   it("shows the other scope's entries read-only and labelled", () => {
     const update = setup();
-    expect(screen.getByText("Workspace")).toBeTruthy();
-    expect(screen.queryByLabelText("Delete preset theirs")).toBeNull();
+    expect(screen.getByText("workspace")).toBeTruthy();
     fireEvent.click(screen.getByLabelText("theirs preset"));
     expect(
       (
@@ -311,7 +357,7 @@ describe("StepPresetsSection", () => {
 
   it("edits only the workspace library in workspace scope", () => {
     const update = setup(SETTING_SCOPES.WORKSPACE);
-    expect(screen.getByText("User")).toBeTruthy();
+    expect(screen.getByText("user")).toBeTruthy();
     fireEvent.click(screen.getByLabelText("Delete preset own"));
     expect(update).toHaveBeenCalledWith(`${P}.own`, undefined);
   });

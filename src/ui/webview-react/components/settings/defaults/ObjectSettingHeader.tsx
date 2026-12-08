@@ -12,19 +12,24 @@ export function ObjectSettingHeader({
   sources,
   activeScope,
   onReset,
+  showSourceBadge = true,
 }: {
   path: string;
   label: string;
   sources: Record<string, SettingSource>;
   activeScope: SettingWriteScope;
   onReset: (path: string) => void;
+  /** Off for libraries whose entries each carry their own scope badge. */
+  showSourceBadge?: boolean;
 }) {
   const source = sources[path];
 
   return (
     <div className="flex items-center gap-1.5">
       <span>{label}</span>
-      {hasSettingSourceBadge(source) && <SettingSourceBadge source={source} />}
+      {showSourceBadge && hasSettingSourceBadge(source) && (
+        <SettingSourceBadge source={source} />
+      )}
       <SettingResetButton
         label={label}
         path={path}

@@ -1,4 +1,8 @@
-import { applyPresetLibraryChanges } from "@utils/presetLibraryWrites";
+import {
+  applyPresetLibraryChanges,
+  deleteOtherScopeOnlyEntries,
+  type ScopedWriteSetting,
+} from "@utils/presetLibraryWrites";
 import {
   BUILT_IN_WORKTREE_PRESETS,
   getReservedWorktreePresetNames,
@@ -7,7 +11,6 @@ import type { WorktreePresets } from "@root/types/CtrlYokeTypes";
 import {
   SETTING_PATHS,
   SETTING_SCOPES,
-  SETTING_WRITE_SCOPE_LABELS,
   WORKTREE_MODES,
 } from "@root/types/DashboardConstants";
 import type {
@@ -17,9 +20,11 @@ import type {
 } from "@root/types/WebviewMessageTypes";
 import { useElementNarrow } from "@hooks/useElementNarrow";
 import { Button } from "../../shared/Button";
+import { SettingSourceBadge } from "../../shared/SettingSourceBadge";
 import { ObjectSettingHeader } from "./ObjectSettingHeader";
 import { WorktreePresetsEditor } from "../../shared/WorktreePresetsEditor";
 import {
+  combinePresetLibraries,
   PresetDefaultCheckbox,
   PRESET_DEFAULT_LABEL,
   scopedPresetLibraryAfterEdit,
@@ -28,7 +33,7 @@ import {
 interface Props {
   settings: FullGlobalSettings;
   activeScope: SettingWriteScope;
-  onUpdate: (path: string, value: unknown) => void;
+  onUpdate: ScopedWriteSetting;
   onReset: (path: string) => void;
 }
 const builtInNames = getReservedWorktreePresetNames();
@@ -50,15 +55,15 @@ export function WorktreePresetsCard({
   const otherLibrary = settings.worktreePresetsByScope?.[otherScope] ?? {};
   const checked = settings.defaultWorktreePresetsByScope?.[activeScope] ?? [];
   const [containerRef, narrow] = useElementNarrow(560);
-  const withoutBuiltIns = (map: WorktreePresets) =>
-    Object.fromEntries(
-      Object.entries(map).filter(([name]) => !builtInNames.includes(name))
-    );
-  const combined: WorktreePresets = {
-    ...BUILT_IN_WORKTREE_PRESETS,
-    ...withoutBuiltIns(otherLibrary),
-    ...withoutBuiltIns(library),
-  };
+  const combined: WorktreePresets = combinePresetLibraries(
+    BUILT_IN_WORKTREE_PRESETS,
+    settings.worktreePresetsByScope ?? {
+      [SETTING_SCOPES.USER]: {},
+      [SETTING_SCOPES.WORKSPACE]: {},
+    },
+    activeScope,
+    builtInNames
+  );
   const writeDefaults = (names: string[]) =>
     onUpdate(SETTING_PATHS.DEFAULTS_WORKTREE_PRESETS, names);
   const handleChange = (next: WorktreePresets) => {
@@ -80,6 +85,14 @@ export function WorktreePresetsCard({
       library,
       nextLibrary
     );
+    deleteOtherScopeOnlyEntries(
+      onUpdate,
+      SETTING_PATHS.WORKTREE_PRESETS,
+      otherScope,
+      library,
+      otherLibrary,
+      next
+    );
     if (
       removed.length === 1 &&
       added.length === 1 &&
@@ -96,6 +109,7 @@ export function WorktreePresetsCard({
     <ObjectSettingHeader
       path={path}
       label={label}
+      showSourceBadge={path !== SETTING_PATHS.WORKTREE_PRESETS}
       sources={sources}
       activeScope={activeScope}
       onReset={
@@ -147,6 +161,9 @@ export function WorktreePresetsCard({
           presets={combined}
           onChange={handleChange}
           narrow={narrow}
+          deletableNames={Object.keys(combined).filter(
+            (name) => !builtInNames.includes(name)
+          )}
           readOnly={[
             ...builtInNames,
             ...Object.keys(otherLibrary).filter(
@@ -173,13 +190,11 @@ export function WorktreePresetsCard({
                   workflows can't run in it at the same time.
                 </span>
               )}
-              {hasOwn(otherLibrary, name) &&
-                !hasOwn(library, name) &&
-                !builtInNames.includes(name) && (
-                  <span className="text-xs text-description-fg">
-                    {SETTING_WRITE_SCOPE_LABELS[otherScope]}
-                  </span>
-                )}
+              {!builtInNames.includes(name) && (
+                <SettingSourceBadge
+                  source={hasOwn(library, name) ? activeScope : otherScope}
+                />
+              )}
             </>
           )}
         />

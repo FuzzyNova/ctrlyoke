@@ -63,8 +63,15 @@ describe("worktree preset settings", () => {
       ).toEqual([
         "global-worktree-presets-row-isolated",
         "global-worktree-presets-row-merge-back",
-        "global-worktree-presets-row-other",
-        "global-worktree-presets-row-docs",
+        ...(scope === SETTING_SCOPES.USER
+          ? [
+              "global-worktree-presets-row-docs",
+              "global-worktree-presets-row-other",
+            ]
+          : [
+              "global-worktree-presets-row-other",
+              "global-worktree-presets-row-docs",
+            ]),
       ]);
       expect(screen.queryByLabelText("Delete preset isolated")).toBeNull();
       expect(screen.getByLabelText("Duplicate preset isolated")).toBeTruthy();

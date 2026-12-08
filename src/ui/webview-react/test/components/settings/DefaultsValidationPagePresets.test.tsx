@@ -133,7 +133,6 @@ describe("DefaultsValidationPage condition presets card", () => {
         otherLibrary: { other: typecheck },
         defaultNames: ["typecheck"],
       });
-      expect(screen.queryByLabelText("Delete preset other")).toBeNull();
       fireEvent.change(screen.getByLabelText("New preset name"), {
         target: { value: "lint" },
       });
@@ -152,6 +151,13 @@ describe("DefaultsValidationPage condition presets card", () => {
       expect(onUpdate).toHaveBeenCalledWith(
         `${SETTING_PATHS.CONDITION_PRESETS}.typecheck`,
         undefined
+      );
+      onUpdate.mockClear();
+      fireEvent.click(screen.getByLabelText("Delete preset other"));
+      expect(onUpdate).toHaveBeenCalledWith(
+        `${SETTING_PATHS.CONDITION_PRESETS}.other`,
+        undefined,
+        scope === "user" ? "workspace" : "user"
       );
     });
   }

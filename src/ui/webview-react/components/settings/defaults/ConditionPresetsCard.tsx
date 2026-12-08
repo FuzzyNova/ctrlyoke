@@ -1,5 +1,10 @@
-import { applyPresetLibraryChanges } from "@utils/presetLibraryWrites";
 import {
+  applyPresetLibraryChanges,
+  deleteOtherScopeOnlyEntries,
+  type ScopedWriteSetting,
+} from "@utils/presetLibraryWrites";
+import {
+  combinePresetLibraries,
   PresetDefaultCheckbox,
   PRESET_DEFAULT_LABEL,
   scopedPresetLibraryAfterEdit,
@@ -9,11 +14,7 @@ import {
   BUILT_IN_CONDITION_PRESETS,
   getReservedConditionPresetNames,
 } from "@root/types/BuiltInConditionPresets";
-import {
-  SETTING_PATHS,
-  SETTING_SCOPES,
-  SETTING_WRITE_SCOPE_LABELS,
-} from "@root/types/DashboardConstants";
+import { SETTING_PATHS, SETTING_SCOPES } from "@root/types/DashboardConstants";
 import type {
   FullGlobalSettings,
   SettingSource,
@@ -30,7 +31,7 @@ import { ObjectSettingHeader } from "./ObjectSettingHeader";
 interface Props {
   settings: FullGlobalSettings;
   activeScope: SettingWriteScope;
-  onUpdate: (path: string, value: unknown) => void;
+  onUpdate: ScopedWriteSetting;
   onReset: (path: string) => void;
 }
 
@@ -43,15 +44,6 @@ const BUILT_IN_PRESETS = BUILT_IN_CONDITION_PRESETS as Readonly<
 
 function hasOwn(map: object, name: string): boolean {
   return Object.prototype.hasOwnProperty.call(map, name);
-}
-
-/** Library entries after an edit of the combined (built-in + library) list. */
-function libraryFromCombined(
-  combined: Record<string, ConditionPreset>
-): Record<string, ConditionPreset> {
-  return Object.fromEntries(
-    Object.entries(combined).filter(([name]) => !BUILT_IN_NAMES.includes(name))
-  );
 }
 
 export function ConditionPresetsCard({
@@ -71,11 +63,15 @@ export function ConditionPresetsCard({
   const [containerRef, narrow] = useElementNarrow(PRESETS_WIDE_THRESHOLD_PX);
   // Built-ins are listed first and win over a hand-edited library entry of the
   // same name (decision 7); the schema reserves their names.
-  const combined: Record<string, ConditionPreset> = {
-    ...BUILT_IN_PRESETS,
-    ...libraryFromCombined(otherLibrary),
-    ...libraryFromCombined(library),
-  };
+  const combined = combinePresetLibraries<ConditionPreset>(
+    BUILT_IN_PRESETS,
+    settings.conditionPresetsByScope ?? {
+      [SETTING_SCOPES.USER]: {},
+      [SETTING_SCOPES.WORKSPACE]: {},
+    },
+    activeScope,
+    BUILT_IN_NAMES
+  );
   const unknownNames = checked.filter((name) => !hasOwn(combined, name));
 
   function writeDefaults(names: string[]) {
@@ -101,6 +97,14 @@ export function ConditionPresetsCard({
       library,
       nextLibrary
     );
+    deleteOtherScopeOnlyEntries(
+      onUpdate,
+      SETTING_PATHS.CONDITION_PRESETS,
+      otherScope,
+      library,
+      otherLibrary,
+      next
+    );
     // A rename is one name leaving and one arriving: the default follows it.
     if (
       removed.length === 1 &&
@@ -125,6 +129,7 @@ export function ConditionPresetsCard({
         <ObjectSettingHeader
           path={SETTING_PATHS.CONDITION_PRESETS}
           label="Condition Presets"
+          showSourceBadge={false}
           sources={sources}
           activeScope={activeScope}
           onReset={() =>
@@ -197,6 +202,9 @@ export function ConditionPresetsCard({
             ),
           ]}
           narrow={narrow}
+          deletableNames={Object.keys(combined).filter(
+            (name) => !BUILT_IN_NAMES.includes(name)
+          )}
           renderLeading={(name) => (
             <PresetDefaultCheckbox
               name={name}
@@ -205,12 +213,10 @@ export function ConditionPresetsCard({
             />
           )}
           renderDetails={(name) =>
-            hasOwn(otherLibrary, name) &&
-            !hasOwn(library, name) &&
             !BUILT_IN_NAMES.includes(name) && (
-              <span className="text-xs text-description-fg">
-                {SETTING_WRITE_SCOPE_LABELS[otherScope]}
-              </span>
+              <SettingSourceBadge
+                source={hasOwn(library, name) ? activeScope : otherScope}
+              />
             )
           }
         />

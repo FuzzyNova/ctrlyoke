@@ -15,30 +15,32 @@ import type {
 } from "@root/types/WebviewMessageTypes";
 import { useElementNarrow } from "@hooks/useElementNarrow";
 import { openPresetInEditor } from "@utils/presetEditor";
-import { applyPresetLibraryChanges } from "@utils/presetLibraryWrites";
 import {
+  applyPresetLibraryChanges,
+  deleteOtherScopeOnlyEntries,
+  type ScopedWriteSetting,
+} from "@utils/presetLibraryWrites";
+import {
+  combinePresetLibraries,
   PresetDefaultCheckbox,
   PRESET_DEFAULT_LABEL,
   scopedPresetLibraryAfterEdit,
 } from "../shared/PresetDefaultCheckbox";
 import { Button } from "../shared/Button";
+import { SettingSourceBadge } from "../shared/SettingSourceBadge";
 import { ObjectSettingHeader } from "./defaults/ObjectSettingHeader";
 import { StepPresetsEditor } from "../shared/StepPresetsEditor";
 
 interface Props {
   settings: FullGlobalSettings;
   activeScope: SettingWriteScope;
-  onUpdate: (path: string, value: unknown) => void;
+  onUpdate: ScopedWriteSetting;
   onReset: (path: string) => void;
 }
 
 const builtInNames = getReservedStepPresetNames();
 const hasOwn = (map: object, name: string) =>
   Object.prototype.hasOwnProperty.call(map, name);
-const withoutBuiltIns = (map: Record<string, StepPreset>) =>
-  Object.fromEntries(
-    Object.entries(map).filter(([name]) => !builtInNames.includes(name))
-  );
 
 /**
  * Settings → Workflow → Definitions, Step presets card: the built-ins
@@ -64,11 +66,15 @@ export function StepPresetsSection({
       : SETTING_SCOPES.USER;
   const otherLibrary = settings.stepPresetsByScope?.[otherScope] ?? {};
   const [containerRef, narrow] = useElementNarrow(560);
-  const combined: Record<string, StepPreset> = {
-    ...BUILT_IN_STEP_PRESETS,
-    ...withoutBuiltIns(otherLibrary),
-    ...withoutBuiltIns(library),
-  };
+  const combined = combinePresetLibraries<StepPreset>(
+    BUILT_IN_STEP_PRESETS,
+    settings.stepPresetsByScope ?? {
+      [SETTING_SCOPES.USER]: {},
+      [SETTING_SCOPES.WORKSPACE]: {},
+    },
+    activeScope,
+    builtInNames
+  );
   const path = SETTING_PATHS.STEP_PRESETS;
   const handleChange = (next: Record<string, StepPreset>) => {
     const nextLibrary = scopedPresetLibraryAfterEdit(
@@ -84,6 +90,14 @@ export function StepPresetsSection({
       (name) => !hasOwn(library, name)
     );
     applyPresetLibraryChanges(onUpdate, path, library, nextLibrary);
+    deleteOtherScopeOnlyEntries(
+      onUpdate,
+      path,
+      otherScope,
+      library,
+      otherLibrary,
+      next
+    );
     if (
       removed.length === 1 &&
       added.length === 1 &&
@@ -106,6 +120,7 @@ export function StepPresetsSection({
         <ObjectSettingHeader
           path={path}
           label="Step presets"
+          showSourceBadge={false}
           sources={sources}
           activeScope={activeScope}
           onReset={() => applyPresetLibraryChanges(onUpdate, path, library, {})}
@@ -159,6 +174,9 @@ export function StepPresetsSection({
             if (preset) openPresetInEditor(activeScope, name, preset);
           }}
           narrow={narrow}
+          deletableNames={Object.keys(combined).filter(
+            (name) => !builtInNames.includes(name)
+          )}
           readOnly={[
             ...builtInNames,
             ...Object.keys(otherLibrary).filter(
@@ -173,15 +191,13 @@ export function StepPresetsSection({
             />
           )}
           renderDetails={(name) =>
-            hasOwn(otherLibrary, name) &&
-            !hasOwn(library, name) &&
-            !builtInNames.includes(name) ? (
-              <span className="text-xs text-description-fg">
-                {SETTING_WRITE_SCOPE_LABELS[otherScope]}
-              </span>
-            ) : builtInNames.includes(name) ? (
+            builtInNames.includes(name) ? (
               <span className="text-xs text-description-fg">Built-in</span>
-            ) : null
+            ) : (
+              <SettingSourceBadge
+                source={hasOwn(library, name) ? activeScope : otherScope}
+              />
+            )
           }
         />
       </div>

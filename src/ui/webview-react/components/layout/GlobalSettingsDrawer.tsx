@@ -326,13 +326,17 @@ export function GlobalSettingsDrawer() {
     return null;
   }
 
-  function handleUpdate(path: string, value: unknown) {
+  function handleUpdate(
+    path: string,
+    value: unknown,
+    scope: SettingWriteScope = activeScope
+  ) {
     if (globalSettingsReadOnly) return;
     vscode.postMessage({
       type: MESSAGE_TYPES.UPDATE_GLOBAL_SETTING,
       path,
       value,
-      scope: activeScope,
+      scope,
     });
   }
 
