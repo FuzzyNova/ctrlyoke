@@ -43,6 +43,7 @@ import {
 } from "../../types/DashboardConstants";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { verifyRunDefinitionFile } from "../../utils/RunDefinitionAnchor";
+import { worktreePresetsPatchBetween } from "../../utils/PresetsPatch";
 import {
   INSERT_STEP_SOURCES,
   RUN_DEFINITION_INTEGRITY,
@@ -2831,6 +2832,102 @@ suite("InlineProjectionService", () => {
       assert.deepStrictEqual(
         lastView(messages, CLIENT_A).containingWorktreePresets,
         { nestedLane: lane }
+      );
+    });
+
+    test("undoing a library worktree pick takes the copy out of the containing workflow, keeps one that was already there, and redo puts it back", async () => {
+      const draft = await readJson(draftPath);
+      (draft.steps![1] as any).workflow = { prompt: "solo" };
+      await writeTrustedRunFile(draftPath, draft);
+      await bindDraftInstance(orchestrator, draftPath);
+      viewAs(orchestrator, [[CLIENT_A, draftAddress]]);
+      const revision = (await readJson(draftPath)).definitionRevision ?? 1;
+      const address = await orchestrator.openInlineProjection(
+        CLIENT_A,
+        draftAddress,
+        wrapperId
+      );
+      const lane = { mode: "managed", merge: true } as const;
+      const before: Record<string, never> = {};
+      const after = { lane };
+
+      // Pick: root worktree plus the copy, one write.
+      await orchestrator.updateWorkingFileProperties(
+        mutationFor(address, revision),
+        { worktree: { use: "lane" } },
+        { presetsPatch: { worktreePresets: { lane } } },
+        CLIENT_A
+      );
+      let disk = await readJson(draftPath);
+      assert.deepStrictEqual(disk.worktreePresets, after);
+
+      // Undo: what the client sends, the diff between the two catalogs.
+      await orchestrator.updateWorkingFileProperties(
+        mutationFor(address, disk.definitionRevision ?? revision + 1),
+        { worktree: undefined },
+        {
+          allowDeletes: true,
+          presetsPatch: worktreePresetsPatchBetween(after, before),
+        },
+        CLIENT_A
+      );
+      disk = await readJson(draftPath);
+      assert.deepStrictEqual(disk.worktreePresets ?? {}, {});
+      assert.strictEqual(
+        (authoredOf((disk.steps![1] as any).workflow) as any).worktree,
+        undefined
+      );
+
+      // Redo reapplies both.
+      await orchestrator.updateWorkingFileProperties(
+        mutationFor(address, disk.definitionRevision ?? revision + 2),
+        { worktree: { use: "lane" } },
+        { presetsPatch: worktreePresetsPatchBetween(before, after) },
+        CLIENT_A
+      );
+      disk = await readJson(draftPath);
+      assert.deepStrictEqual(disk.worktreePresets, after);
+      assert.deepStrictEqual(
+        (authoredOf((disk.steps![1] as any).workflow) as any).worktree,
+        { use: "lane" }
+      );
+    });
+
+    test("undoing a pick of a preset the containing workflow already held leaves that preset in place", async () => {
+      const lane = { mode: "managed", merge: true } as const;
+      const draft = await readJson(draftPath);
+      (draft.steps![1] as any).workflow = { prompt: "solo" };
+      draft.worktreePresets = { lane };
+      await writeTrustedRunFile(draftPath, draft);
+      await bindDraftInstance(orchestrator, draftPath);
+      viewAs(orchestrator, [[CLIENT_A, draftAddress]]);
+      const revision = (await readJson(draftPath)).definitionRevision ?? 1;
+      const address = await orchestrator.openInlineProjection(
+        CLIENT_A,
+        draftAddress,
+        wrapperId
+      );
+
+      await orchestrator.updateWorkingFileProperties(
+        mutationFor(address, revision),
+        { worktree: { use: "lane" } },
+        { presetsPatch: { worktreePresets: { lane } } },
+        CLIENT_A
+      );
+      // The catalog is the same before and after the pick: nothing to revert.
+      const patch = worktreePresetsPatchBetween({ lane }, { lane });
+      assert.strictEqual(patch, undefined);
+      await orchestrator.updateWorkingFileProperties(
+        mutationFor(address, revision + 1),
+        { worktree: undefined },
+        { allowDeletes: true, presetsPatch: patch },
+        CLIENT_A
+      );
+      const disk = await readJson(draftPath);
+      assert.deepStrictEqual(disk.worktreePresets, { lane });
+      assert.strictEqual(
+        (authoredOf((disk.steps![1] as any).workflow) as any).worktree,
+        undefined
       );
     });
   });

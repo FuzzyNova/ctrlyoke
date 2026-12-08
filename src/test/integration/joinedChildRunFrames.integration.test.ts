@@ -14,6 +14,7 @@ import {
   EXECUTION_STATES,
   INLINE_FRAME_MODES,
   INLINE_PROJECTION_COMMIT_FAILURE_REASONS,
+  INLINE_RUN_VIEW_CONTAINING_PRESETS_MESSAGE,
   INLINE_RUN_VIEW_PROPERTIES_READ_ONLY_MESSAGE,
   EXECUTION_MODES,
   MESSAGE_TYPES,
@@ -421,6 +422,22 @@ suite("Joined child run-mode frames (dashboard host)", () => {
       orchestrator.updateWorkflowName(mutation, "Renamed", CLIENT),
       (error: Error) =>
         error.message === INLINE_RUN_VIEW_PROPERTIES_READ_ONLY_MESSAGE
+    );
+    // Presets for the workflow containing the root have nowhere to land in a
+    // run-mode frame: refused explicitly, never silently dropped.
+    await assert.rejects(
+      orchestrator.updateWorkingFileProperties(
+        mutation,
+        { worktree: { use: "lane" } },
+        {
+          presetsPatch: {
+            worktreePresets: { lane: { mode: "managed", merge: true } },
+          },
+        },
+        CLIENT
+      ),
+      (error: Error) =>
+        error.message === INLINE_RUN_VIEW_CONTAINING_PRESETS_MESSAGE
     );
     assert.deepStrictEqual(await childFiles(workspace, child), before);
 

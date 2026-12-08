@@ -2448,8 +2448,12 @@ export function createMessageHandlers(
         data.inheritedLayer,
         data.containingWorktreePresets
       );
+      workflowStore.syncIncomingContainingWorktreePresets(
+        data.containingWorktreePresets ?? {}
+      );
     } else if (useUiStore.getState().inlineFrames.length === 0) {
       settingsStore.setInheritedWorkflowProperties(null);
+      workflowStore.syncIncomingContainingWorktreePresets(undefined);
     }
   };
 

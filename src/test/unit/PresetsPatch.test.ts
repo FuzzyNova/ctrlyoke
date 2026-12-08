@@ -10,6 +10,7 @@ import {
   mergePresetsPatch,
   pickPresetsPatch,
   PresetsPatchConflictError,
+  worktreePresetsPatchBetween,
 } from "../../utils/PresetsPatch";
 
 const gate = (script: string) => ({ usedAs: "any", script }) as any;
@@ -17,6 +18,50 @@ const worktree = (mode: string) => ({ mode }) as any;
 const stepPreset = (prompt: string) => ({ step: { prompt } }) as any;
 
 suite("PresetsPatch", () => {
+  suite("removals", () => {
+    test("a null entry removes a name the target holds and ignores one it lacks", () => {
+      const existing: PresetsPatch = {
+        worktreePresets: { a: worktree("isolated"), b: worktree("merge-back") },
+      };
+      assert.deepStrictEqual(
+        mergePresetsPatch(existing, {
+          worktreePresets: { a: null, gone: null },
+        }),
+        { worktreePresets: { b: worktree("merge-back") } }
+      );
+      assert.strictEqual(
+        mergePresetsPatch(existing, { worktreePresets: { gone: null } }),
+        undefined
+      );
+      assert.ok(hasPresetsPatch({ worktreePresets: { a: null } } as any));
+    });
+
+    test("removing the last entry leaves an empty map", () => {
+      assert.deepStrictEqual(
+        mergePresetsPatch(
+          { worktreePresets: { a: worktree("isolated") } },
+          { worktreePresets: { a: null } }
+        ),
+        { worktreePresets: {} }
+      );
+    });
+
+    test("worktreePresetsPatchBetween removes names only the current map holds and adds the ones only the restored map holds", () => {
+      const current = { copied: worktree("isolated"), kept: worktree("x") };
+      const restored = { kept: worktree("x"), back: worktree("merge-back") };
+      assert.deepStrictEqual(worktreePresetsPatchBetween(current, restored), {
+        worktreePresets: { copied: null, back: worktree("merge-back") },
+      });
+      assert.strictEqual(
+        worktreePresetsPatchBetween(restored, restored),
+        undefined
+      );
+      assert.deepStrictEqual(worktreePresetsPatchBetween(undefined, current), {
+        worktreePresets: current,
+      });
+    });
+  });
+
   suite("mergePresetsPatch", () => {
     test("adds nothing for an absent, null or empty patch", () => {
       assert.strictEqual(mergePresetsPatch({}, undefined), undefined);

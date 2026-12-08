@@ -708,7 +708,18 @@ export class WorkflowStepHandlers {
             (WORKFLOW_PAYLOAD_PROPERTY_KEYS as readonly string[]).includes(key)
         )
       );
-      if (Object.keys(workflowProperties).length > 0) {
+      // Inside an inline projection the undo entry may also hold the library
+      // worktree preset the edit copied into the containing workflow; the
+      // patch (removals as `null`) reverts that copy in the same write.
+      const containingPresets = orchestrator?.viewsInlineProjection(
+        ctx.clientId
+      )
+        ? pickPresetsPatch(message)
+        : undefined;
+      if (
+        Object.keys(workflowProperties).length > 0 ||
+        hasPresetsPatch(containingPresets)
+      ) {
         // `syncStepsForUndoRedo`'s static-path write(s) above already advanced
         // the run's revision — target that fresh revision here instead of the
         // now-stale one this message started with. `latest` is only set for
@@ -727,7 +738,8 @@ export class WorkflowStepHandlers {
           propertiesMutation,
           workflowProperties,
           ctx.postMessage,
-          ctx.clientId
+          ctx.clientId,
+          containingPresets
         );
       }
     }

@@ -3464,6 +3464,15 @@ export const INLINE_PROJECTION_READ_ONLY_MESSAGES: Record<
 export const INLINE_RUN_VIEW_PROPERTIES_READ_ONLY_MESSAGE =
   "A sub-workflow run's name and settings can't be changed here; use Edit in a new run to change them.";
 
+/**
+ * Refusal for presets destined for the workflow containing a joined child's
+ * run-mode frame: the frame edits the child run itself, whose root (the
+ * `worktree` those presets are for) is read-only, so nothing may be copied
+ * into the containing workflow on its behalf.
+ */
+export const INLINE_RUN_VIEW_CONTAINING_PRESETS_MESSAGE =
+  "A sub-workflow run's settings can't be changed here, so no preset can be copied into the workflow that contains it; use Edit in a new run to change them.";
+
 /** Why re-resolution closed some of a client's inline-projection frames (`INLINE_PROJECTION_VIEW.notice`). */
 export const INLINE_PROJECTION_NOTICES = {
   /** The base draft or run was deleted or moved to Recently deleted. */

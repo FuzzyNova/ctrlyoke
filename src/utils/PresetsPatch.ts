@@ -8,7 +8,8 @@
  *
  * - a name the target lacks is added;
  * - a name holding identical content is skipped;
- * - a name holding different content fails the whole write.
+ * - a name holding different content fails the whole write;
+ * - a `null` entry removes the name (undo of a copy-in).
  *
  * Callers apply the result in the same write as the step, so one undo removes
  * both and a refusal writes nothing. Webview-safe.
@@ -30,6 +31,13 @@ import {
 import { getDeclaredPreset } from "./McpNamedPresets";
 import { jsonDeepEqual } from "./JsonDeepEqual";
 import { isRecord } from "./JsonTypeGuards";
+
+function holdsName(
+  map: Readonly<Record<string, unknown>> | undefined,
+  name: string
+): boolean {
+  return map !== undefined && Object.prototype.hasOwnProperty.call(map, name);
+}
 
 /** A patch name the target already holds with different content. */
 export class PresetsPatchConflictError extends Error {
@@ -76,6 +84,15 @@ export function mergePresetsPatch(
       Readonly<Record<string, unknown>> | undefined;
     let merged: Record<string, unknown> | undefined;
     for (const [name, preset] of Object.entries(additions)) {
+      // A `null` entry removes the name: how an undo takes back a copy the
+      // edit it undoes added (see `presetsPatchBetween`).
+      if (preset === null) {
+        if (holdsName(current, name)) {
+          merged ??= { ...current };
+          delete merged[name];
+        }
+        continue;
+      }
       if (!PRESET_NAME_PATTERN.test(name) || !isRecord(preset)) {
         throw new Error(`Invalid ${label} '${name}' in the patch.`);
       }
@@ -136,4 +153,27 @@ export function mergePatchIntoPatch(
 ): PresetsPatch | undefined {
   const merged = mergePresetsPatch(accumulated, patch);
   return merged ? { ...accumulated, ...merged } : accumulated;
+}
+
+/**
+ * The worktree-preset patch that moves a catalog from `current` to `restored`:
+ * a `null` entry for each name only `current` holds, and the preset for each
+ * name only `restored` holds. Undo and redo send it so one undo reverts a copy
+ * an edit made into a containing workflow together with the edit; a name both
+ * hold is left alone. Undefined when the two have the same names.
+ */
+export function worktreePresetsPatchBetween(
+  current: Readonly<Record<string, unknown>> | undefined,
+  restored: Readonly<Record<string, unknown>> | undefined
+): PresetsPatch | undefined {
+  const changes: Record<string, unknown> = {};
+  for (const name of Object.keys(current ?? {})) {
+    if (!holdsName(restored, name)) changes[name] = null;
+  }
+  for (const [name, preset] of Object.entries(restored ?? {})) {
+    if (!holdsName(current, name)) changes[name] = preset;
+  }
+  if (Object.keys(changes).length === 0) return undefined;
+  // `null` entries are removals, which only `mergePresetsPatch` reads.
+  return { worktreePresets: changes } as PresetsPatch;
 }
