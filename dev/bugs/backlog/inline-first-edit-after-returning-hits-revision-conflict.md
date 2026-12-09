@@ -124,3 +124,24 @@ throws, nor did it verify that the first commit took the static writer branch.
 No production fix was made. The variant remains pending with that limitation in
 its name; a proper second run must be created through the lineage/run lifecycle
 before this investigation can answer the question.
+
+## Investigation (2026-12-08, real other-run resident)
+
+Replaced the synthetic JSON-path variant with a real second run allocated,
+initialized, and published under the same `workflowKey` through
+`WorkflowLineageRepository`. Registered its loaded instance as the resident on
+run B, then opened run A's inline view as another client. A spy on
+`WorkingFileManager.replaceStepByKeyAtRun` confirmed the first inline commit
+used the static writer branch because no resident owned run A. Starting at
+revision 1, that commit advanced run A on disk to revision 2 while the run B
+resident remained at revision 1. After `leaveInlineProjectionForSwitch` and
+`switchClientToRunAddress` back to run A, the client bound to the run B resident;
+reopening the inline view primed `session.baseRevision` to 2 while the bound
+instance remained at revision 1 and disk was at revision 2. The second inline
+edit nevertheless committed successfully, advancing disk to revision 3. Thus
+this fixture did not reproduce the reported conflict or establish either
+throwing check, and no refresh/retry workaround is justified.
+
+The same-lineage real-run fixture approach is exhausted. The next step needs a
+hosted-dashboard reproduction with `diagnostics.verboseLogging` enabled to
+capture the `[WorkingFileManager]` revision lines.

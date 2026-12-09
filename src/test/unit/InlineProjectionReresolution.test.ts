@@ -3,6 +3,10 @@ import * as assert from "assert";
 import * as fs from "fs/promises";
 import * as path from "path";
 import { WorkflowOrchestrator } from "../../core/WorkflowOrchestrator";
+import { WorkflowLineageRepository } from "../../core/orchestration/WorkflowLineageRepository";
+import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
+import * as WorkflowPaths from "../../utils/WorkflowPaths";
+import { WorkingFileManager } from "../../core/WorkingFileManager";
 import { InlineProjectionCommitError } from "../../core/orchestration/InlineProjectionService";
 import { HistoryTrashRepository } from "../../core/orchestration/HistoryTrashRepository";
 import type {
@@ -248,10 +252,25 @@ suite("Inline projection re-resolution", () => {
   /** A different-run resident keeps the lineage addressable while run 1 is written statically. */
   async function commitAfterReturningWithOtherRunResident(): Promise<void> {
     const messages = viewClientsAs(orchestrator, [[CLIENT_A, runAddress]]);
-    const otherRunPath = path.join(workspace, "other-run.json");
     const otherRun = await readWorkingFile(runPath);
-    (otherRun as any).runRef = "run-other";
-    await fs.writeFile(otherRunPath, JSON.stringify(otherRun, null, 2));
+    const repository = new WorkflowLineageRepository();
+    const allocation = await repository.allocateRun(workspace, workflowKey);
+    otherRun.startedAt = Date.now();
+    await writeTrustedRunFile(allocation.stagingRunFilePath, otherRun);
+    await new TimelineRecorder().initializeRunAt(
+      allocation.stagingRunDir,
+      workflowKey,
+      allocation.runId,
+      otherRun.startedAt,
+      "completed",
+      otherRun.definitionRevision ?? 1
+    );
+    await repository.finalizeAllocatedRun(workspace, workflowKey, allocation);
+    const otherRunPath = WorkflowPaths.runFilePath(
+      workspace,
+      workflowKey,
+      allocation.runRef
+    );
     const resident = (orchestrator as any).workflowInstanceRegistry
       .registerNewInstance(CLIENT_B);
     await resident.loadWorkingFile(otherRunPath);
@@ -262,11 +281,22 @@ suite("Inline projection re-resolution", () => {
     );
 
     const initialRevision = await revision();
+    const originalStaticWrite = WorkingFileManager.replaceStepByKeyAtRun;
+    let staticWriteCount = 0;
+    WorkingFileManager.replaceStepByKeyAtRun = async (...args: any[]) => {
+      staticWriteCount++;
+      return originalStaticWrite.apply(WorkingFileManager, args as any);
+    };
     const first = (await orchestrator.openInlineProjection(
       CLIENT_A, runAddress, wrapperId
     )) as InlineAddress;
-    await queueInlinePrompt(orchestrator, first, initialRevision, "first edit");
-    await orchestrator.whenInlineProjectionsIdle();
+    try {
+      await queueInlinePrompt(orchestrator, first, initialRevision, "first edit");
+      await orchestrator.whenInlineProjectionsIdle();
+    } finally {
+      WorkingFileManager.replaceStepByKeyAtRun = originalStaticWrite;
+    }
+    assert.strictEqual(staticWriteCount, 1, "first edit must use the static writer");
     assert.strictEqual(await revision(), initialRevision + 1);
 
     orchestrator.leaveInlineProjectionForSwitch(CLIENT_A, (message) =>
@@ -284,7 +314,15 @@ suite("Inline projection re-resolution", () => {
     const reopened = (await orchestrator.openInlineProjection(
       CLIENT_A, runAddress, wrapperId
     )) as InlineAddress;
+    const session = (orchestrator as any).workflowInstanceRegistry
+      .getInlineProjectionRegistry()
+      .frames(CLIENT_A)[0].session;
+    assert.strictEqual(session.baseRevision, currentRevision);
+    assert.strictEqual(resident.getQueueState().definitionRevision, initialRevision);
+    assert.strictEqual(currentRevision, initialRevision + 1);
     await queueInlinePrompt(orchestrator, reopened, currentRevision, "second edit");
+    await orchestrator.whenInlineProjectionsIdle();
+    assert.strictEqual(await revision(), currentRevision + 1);
   }
 
   test.skip("the first inline edit after returning from a switch commits (pending: harness does not recreate the reported resident/disk divergence)", async () => {
@@ -299,7 +337,7 @@ suite("Inline projection re-resolution", () => {
     await commitAfterReturningFromStaticWrite();
   });
 
-  test.skip("a static inline write with a synthetic other-run resident remains unverified (pending: fixture does not construct a real second run)", async () => {
+  test.skip("a static inline write with a real other-run resident commits after returning (pending: the real-run fixture did not reproduce the conflict)", async () => {
     await commitAfterReturningWithOtherRunResident();
   });
 
