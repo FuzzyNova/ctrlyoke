@@ -15,9 +15,10 @@ same shape:
   only to that workspace and overrides user values.
 
 Objects merge key by key across the two files. An array or a single value in
-the workspace file replaces the user value entirely. The one exception is
-[`permissions.trustedExternalRoots`](#external-file-roots): ctrlyoke
-combines the roots from both files. When you run the `ctrlyoke` CLI, the
+the workspace file replaces the user value entirely. There are two
+exceptions: ctrlyoke combines the words in [`spelling.words`](#spelling-words)
+and the roots in [`permissions.trustedExternalRoots`](#external-file-roots)
+from both files. When you run the `ctrlyoke` CLI, the
 flags you pass override both files for that run.
 
 Some settings are machine-specific and are read only from user scope:
