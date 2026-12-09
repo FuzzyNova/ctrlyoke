@@ -1,7 +1,12 @@
 import * as fs from "fs/promises";
 import * as os from "os";
 import * as path from "path";
-import { NETWORK_INTERFACE_FAMILIES } from "../types/DashboardConstants";
+import { isIP } from "net";
+import {
+  NETWORK_INTERFACE_FAMILIES,
+  SERVER_BIND_ADDRESSES,
+} from "../types/DashboardConstants";
+import { isLoopbackBindAddress } from "../utils/NetworkUtils";
 import {
   isIpv4Literal,
   normalizePublicHostname,
@@ -18,16 +23,20 @@ export interface GeneratedServerCertificate {
 /** Generates the local CA certificate used to trust hosted ctrlyoke servers. */
 export class ServerCertificateService {
   /**
-   * `includeLanIps` is true for an all-interfaces server. Only then is
-   * `publicHostname` (`server.publicHostname`) added: a localhost-only server
-   * is never reached by name from another network.
+   * All-interfaces binds include detected LAN addresses and the configured
+   * public hostname. A specific non-loopback IP is included on its own.
    */
   async generate(
     certDir: string,
-    includeLanIps: boolean,
+    bindAddress: string,
     publicHostname?: string | null
   ): Promise<GeneratedServerCertificate> {
     await fs.mkdir(certDir, { recursive: true });
+    const includeLanIps = bindAddress === SERVER_BIND_ADDRESSES.ALL_INTERFACES;
+    const boundIp =
+      isIP(bindAddress) && !isLoopbackBindAddress(bindAddress)
+        ? [bindAddress]
+        : [];
     const lanIps = includeLanIps
       ? Object.values(os.networkInterfaces())
           .flat()
@@ -43,6 +52,7 @@ export class ServerCertificateService {
       ? normalizePublicHostname(publicHostname)
       : null;
     const extraHosts = hostname && !lanIps.includes(hostname) ? [hostname] : [];
+    const ipSans = [...new Set([...lanIps, ...boundIp])];
     const { generate } = await import("selfsigned");
     const generatedAt = new Date();
     const expiresAt = new Date(generatedAt);
@@ -71,7 +81,7 @@ export class ServerCertificateService {
             altNames: [
               { type: 2, value: "localhost" },
               { type: 7, ip: "127.0.0.1" },
-              ...lanIps.map((ip) => ({ type: 7 as const, ip })),
+              ...ipSans.map((ip) => ({ type: 7 as const, ip })),
               ...extraHosts.map((host) =>
                 isIpv4Literal(host)
                   ? { type: 7 as const, ip: host }
@@ -93,7 +103,7 @@ export class ServerCertificateService {
       keyPath,
       generatedAt,
       expiresAt,
-      sans: ["localhost", "127.0.0.1", ...lanIps, ...extraHosts],
+      sans: ["localhost", "127.0.0.1", ...ipSans, ...extraHosts],
     };
   }
 }

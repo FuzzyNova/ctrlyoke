@@ -3,6 +3,7 @@ import { X509Certificate } from "crypto";
 import * as fs from "fs/promises";
 import * as os from "os";
 import * as path from "path";
+import * as tls from "tls";
 import { suite, test } from "mocha";
 import { ServerCertificateService } from "../../server/ServerCertificateService";
 
@@ -15,7 +16,7 @@ suite("ServerCertificateService", () => {
     try {
       const generated = await new ServerCertificateService().generate(
         certDir,
-        false
+        "127.0.0.1"
       );
       assert.strictEqual(generated.certPath, path.join(certDir, "cert.pem"));
       assert.strictEqual(generated.keyPath, path.join(certDir, "key.pem"));
@@ -37,7 +38,7 @@ suite("ServerCertificateService", () => {
     try {
       const generated = await new ServerCertificateService().generate(
         tempRoot,
-        true,
+        "0.0.0.0",
         "  My-PC.Example.ts.net "
       );
       const cert = new X509Certificate(await fs.readFile(generated.certPath));
@@ -55,7 +56,7 @@ suite("ServerCertificateService", () => {
     try {
       const generated = await new ServerCertificateService().generate(
         tempRoot,
-        true,
+        "0.0.0.0",
         "203.0.113.7"
       );
       const cert = new X509Certificate(await fs.readFile(generated.certPath));
@@ -74,16 +75,39 @@ suite("ServerCertificateService", () => {
       const service = new ServerCertificateService();
       const localOnly = await service.generate(
         path.join(tempRoot, "local"),
-        false,
+        "127.0.0.1",
         "my-pc.example.ts.net"
       );
       assert.deepStrictEqual(localOnly.sans, ["localhost", "127.0.0.1"]);
       const invalid = await service.generate(
         path.join(tempRoot, "invalid"),
-        true,
+        "0.0.0.0",
         "https://my-pc.example.ts.net:4747"
       );
       assert.ok(!invalid.sans.some((san) => san.includes("example")));
+    } finally {
+      await fs.rm(tempRoot, { recursive: true, force: true });
+    }
+  });
+
+  test("adds a specifically bound non-loopback IP as an IP SAN", async () => {
+    const tempRoot = await fs.mkdtemp(
+      path.join(os.tmpdir(), "cy-server-cert-")
+    );
+    try {
+      const generated = await new ServerCertificateService().generate(
+        tempRoot,
+        "192.168.1.20"
+      );
+      const cert = new X509Certificate(await fs.readFile(generated.certPath));
+      assert.match(cert.subjectAltName ?? "", /IP Address:192\.168\.1\.20/);
+      assert.ok(
+        !tls.checkServerIdentity(
+          "192.168.1.20",
+          cert.toLegacyObject() as tls.PeerCertificate
+        )
+      );
+      assert.ok(generated.sans.includes("192.168.1.20"));
     } finally {
       await fs.rm(tempRoot, { recursive: true, force: true });
     }

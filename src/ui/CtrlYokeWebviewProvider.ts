@@ -88,6 +88,7 @@ export class CtrlYokeWebviewProvider
   private hub?: DashboardBroadcastHub;
   private runningServerUrl?: string;
   private runningServerAvailableIps: string[] = [];
+  private runningServerAllInterfaces = false;
   private runningServerPortFallback?: ServerPortFallbackInfo;
   private runningServerBindAddressFallback?: BindAddressFallbackInfo;
   private panelReady = false;
@@ -934,6 +935,10 @@ export class CtrlYokeWebviewProvider
     return this.runningServerAvailableIps;
   }
 
+  public getRunningServerAllInterfaces(): boolean {
+    return this.runningServerAllInterfaces;
+  }
+
   public getRunningServerPortFallback(): ServerPortFallbackInfo | undefined {
     return this.runningServerPortFallback;
   }
@@ -995,11 +1000,13 @@ export class CtrlYokeWebviewProvider
   public setRunningServerUrl(
     url: string | undefined,
     availableIps?: string[],
+    allInterfaces = false,
     portFallback?: ServerPortFallbackInfo,
     bindAddressFallback?: BindAddressFallbackInfo
   ): void {
     this.runningServerUrl = url;
     this.runningServerAvailableIps = availableIps ?? [];
+    this.runningServerAllInterfaces = allInterfaces;
     this.runningServerPortFallback = portFallback;
     this.runningServerBindAddressFallback = bindAddressFallback;
   }

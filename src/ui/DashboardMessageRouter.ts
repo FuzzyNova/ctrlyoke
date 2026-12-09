@@ -1223,12 +1223,14 @@ export class DashboardMessageRouter {
         const serverUrl = this.callbacks.getServerUrl?.();
         if (serverUrl) {
           const availableIps = this.callbacks.getAvailableIps?.() ?? [];
+          const allInterfaces = this.callbacks.getAllInterfaces?.() ?? false;
           const portFallback = this.callbacks.getPortFallback?.();
           const bindAddressFallback = this.callbacks.getBindAddressFallback?.();
           ctx.emit({
             type: MESSAGE_TYPES.SERVER_STARTED,
             url: serverUrl,
             availableIps,
+            allInterfaces,
             ...(portFallback ? { portFallback } : {}),
             ...(bindAddressFallback ? { bindAddressFallback } : {}),
           });
@@ -4896,6 +4898,8 @@ export interface WebviewRouterCallbacks {
   getServerUrl?: () => string | undefined;
   /** Returns all available LAN IPs (populated when binding to 0.0.0.0). */
   getAvailableIps?: () => string[];
+  /** Whether the running server is bound to all interfaces. */
+  getAllInterfaces?: () => boolean;
   /** Returns port-fallback info if the running server couldn't bind its configured port. */
   getPortFallback?: () => ServerPortFallbackInfo | undefined;
   /** Returns bind-address fallback info if remote access was gated at listen time. */

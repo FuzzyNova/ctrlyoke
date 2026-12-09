@@ -3816,8 +3816,9 @@ export function createMessageHandlers(
       ? message.availableIps
       : [];
     settingsStore.setAvailableIps(ips);
+    settingsStore.setServerBoundToAllInterfaces(message.allInterfaces === true);
     // No explicit choice yet: ServerSection defaults to the public hostname
-    // when one is set, otherwise to the first detected address.
+    // only when the running server is bound to all interfaces.
     settingsStore.setSelectedDisplayIp(null);
     settingsStore.setPortFallback(message.portFallback ?? null);
     settingsStore.setBindAddressFallback(message.bindAddressFallback ?? null);
@@ -3833,6 +3834,7 @@ export function createMessageHandlers(
     settingsStore.setServerRunning(false);
     settingsStore.setServerUrl(null);
     settingsStore.setAvailableIps([]);
+    settingsStore.setServerBoundToAllInterfaces(false);
     settingsStore.setSelectedDisplayIp(null);
     settingsStore.setPortFallback(null);
     settingsStore.setBindAddressFallback(null);

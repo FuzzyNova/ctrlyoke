@@ -3545,6 +3545,10 @@ export class CtrlYokeHostedServer
     return this.availableIps;
   }
 
+  isBoundToAllInterfaces(): boolean {
+    return this.bindAddress === SERVER_BIND_ADDRESSES.ALL_INTERFACES;
+  }
+
   getServerUrl(): string | undefined {
     return this.publicUrl;
   }

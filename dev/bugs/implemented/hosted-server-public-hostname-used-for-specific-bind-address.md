@@ -2,7 +2,7 @@
 
 - **Found:** 2026-12-09 by bug-hunt final step (claude-cli)
 - **Area:** `src/server/CtrlYokeHostedServer.ts`, `src/cli/ServerCommand.ts`, `src/ui/webview-react/components/settings/ServerSection.tsx`
-- **Severity:** medium
+- **Resolution:** fixed in this commit
 
 ## Symptom
 

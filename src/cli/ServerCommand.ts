@@ -5,7 +5,6 @@ import QRCode from "qrcode";
 import {
   EXECUTION_MODES,
   type ServerThemeMode,
-  SERVER_BIND_ADDRESSES,
   SETTING_PATHS,
 } from "../types/DashboardConstants";
 import { configService } from "../config/CtrlYokeConfigService";
@@ -90,6 +89,16 @@ export function resolveServerSettings(
     theme: options.theme,
     verbose: options.verbose ?? configService.get("diagnostics").verboseLogging,
   };
+}
+
+export function resolvePublicHostnameUrl(
+  serverUrl: string,
+  publicHostname: string | null,
+  allInterfaces: boolean
+): string | null {
+  return publicHostname && allInterfaces
+    ? withUrlHostname(serverUrl, publicHostname)
+    : null;
 }
 
 export function formatServerBanner(
@@ -309,7 +318,7 @@ async function serverCommand(options: ServerOptions): Promise<void> {
         } else {
           const generated = await new ServerCertificateService().generate(
             path.join(ctrlyokeStateHome(), "certs"),
-            initial.bindAddress === SERVER_BIND_ADDRESSES.ALL_INTERFACES,
+            initial.bindAddress,
             initial.publicHostname
           );
           certPath = generated.certPath;
@@ -334,14 +343,16 @@ async function serverCommand(options: ServerOptions): Promise<void> {
   });
 
   const lanIps = runtime.server.getAvailableIps();
+  const allInterfaces = runtime.server.isBoundToAllInterfaces();
   // LAN addresses are reported only when the server really listens on all
   // interfaces, which is also the only case where the public hostname applies.
   // The server falls back to localhost without Pro or a trial, so this also
   // keeps the public hostname behind the remote-access license gate.
-  const publicUrl =
-    initial.publicHostname && lanIps.length > 0
-      ? withUrlHostname(runtime.url, initial.publicHostname)
-      : null;
+  const publicUrl = resolvePublicHostnameUrl(
+    runtime.url,
+    initial.publicHostname,
+    allInterfaces
+  );
   const qr = await QRCode.toString(publicUrl ?? runtime.url, {
     type: "terminal",
     small: true,

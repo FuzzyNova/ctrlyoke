@@ -39,6 +39,7 @@ describe("ServerSection", () => {
       serverRunning: true,
       serverUrl: "http://localhost:4747/?token=test",
       availableIps: [],
+      serverBoundToAllInterfaces: false,
       selectedDisplayIp: null,
       portFallback: null,
       bindAddressFallback: {
@@ -53,6 +54,7 @@ describe("ServerSection", () => {
       serverRunning: false,
       serverUrl: null,
       availableIps: [],
+      serverBoundToAllInterfaces: false,
       selectedDisplayIp: null,
       portFallback: null,
       bindAddressFallback: null,
@@ -140,6 +142,7 @@ describe("ServerSection", () => {
       licenseAccess: { isPro: true, hasRemoteAccess: true, trialEndsAt: null },
       bindAddressFallback: null,
       availableIps: ["192.168.55.25"],
+      serverBoundToAllInterfaces: true,
       lastCertGenerated: {
         generatedAt: "2026-10-06T00:00:00.000Z",
         expiresAt: "2099-10-06T00:00:00.000Z",
@@ -171,6 +174,7 @@ describe("ServerSection", () => {
       bindAddressFallback: null,
       serverUrl: "http://192.168.55.25:4747/?token=test",
       availableIps: ["192.168.55.25"],
+      serverBoundToAllInterfaces: true,
     });
     render(
       <ServerSection
@@ -189,6 +193,38 @@ describe("ServerSection", () => {
     expect(
       screen.getByRole("button", { name: "Choose server connection address" })
     ).toHaveTextContent("my-pc.example.ts.net (public hostname)");
+  });
+
+  it("does not offer the public hostname for a specific bind IP", () => {
+    const settings = createSettings("192.168.55.25");
+    settings.settings.server.publicHostname = "my-pc.example.ts.net";
+    useSettingsStore.setState({
+      licenseAccess: { isPro: true, hasRemoteAccess: true, trialEndsAt: null },
+      bindAddressFallback: null,
+      serverUrl: "http://192.168.55.25:4747/?token=test",
+      availableIps: ["192.168.55.25"],
+      serverBoundToAllInterfaces: false,
+    });
+    render(
+      <ServerSection
+        settings={settings}
+        activeScope={SETTING_SCOPES.USER}
+        onUpdate={vi.fn()}
+        onReset={vi.fn()}
+      />
+    );
+
+    expect(
+      screen.getByRole("link", {
+        name: "http://192.168.55.25:4747/?token=test",
+      })
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("link", { name: /my-pc\.example\.ts\.net/ })
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("my-pc.example.ts.net (public hostname)")
+    ).not.toBeInTheDocument();
   });
 
   it("ignores a stored public hostname and disables the field without remote access", () => {

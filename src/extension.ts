@@ -538,6 +538,7 @@ export async function activate(context: vscode.ExtensionContext) {
         webviewProvider.resolveImageWebviewUri(absolutePath),
       getServerUrl: () => webviewProvider.getRunningServerUrl(),
       getAvailableIps: () => webviewProvider.getRunningServerAvailableIps(),
+      getAllInterfaces: () => webviewProvider.getRunningServerAllInterfaces(),
       getPortFallback: () => webviewProvider.getRunningServerPortFallback(),
       getBindAddressFallback: () =>
         webviewProvider.getRunningServerBindAddressFallback(),
@@ -1873,12 +1874,14 @@ function registerCommands(
         return;
       }
       const availableIps = server.getAvailableIps();
+      const allInterfaces = server.isBoundToAllInterfaces();
       const portFallback = server.getPortFallbackInfo() ?? undefined;
       const bindAddressFallback =
         server.getBindAddressFallbackInfo() ?? undefined;
       webviewProvider.setRunningServerUrl(
         url,
         availableIps,
+        allInterfaces,
         portFallback,
         bindAddressFallback
       );
@@ -1886,6 +1889,7 @@ function registerCommands(
         type: MESSAGE_TYPES.SERVER_STARTED,
         url,
         availableIps,
+        allInterfaces,
         ...(portFallback ? { portFallback } : {}),
         ...(bindAddressFallback ? { bindAddressFallback } : {}),
       });

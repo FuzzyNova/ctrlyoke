@@ -2,7 +2,7 @@
 
 - **Found:** 2026-12-09 by bug-hunt final step (claude-cli)
 - **Area:** `src/server/ServerCertificateService.ts`, `src/cli/ServerCommand.ts`, `src/ui/DashboardSettingsSync.ts`
-- **Severity:** medium
+- **Resolution:** fixed in this commit
 
 ## Symptom
 
@@ -19,9 +19,15 @@ for cannot connect over HTTPS.
 Executed against the compiled service:
 
 ```js
-const { ServerCertificateService } = require("./out/server/ServerCertificateService");
-const c = await new ServerCertificateService().generate(dir, false, "myhost.example");
-// false is what both callers pass for a bind other than 0.0.0.0
+const {
+  ServerCertificateService,
+} = require("./out/server/ServerCertificateService");
+const c = await new ServerCertificateService().generate(
+  dir,
+  "192.168.1.20",
+  "myhost.example"
+);
+// The certificate now includes 192.168.1.20 as an IP SAN.
 ```
 
 The certificate's SANs are `DNS:localhost, IP Address:127.0.0.1`, and

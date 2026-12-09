@@ -80,6 +80,9 @@ export function ServerSection({
   const setActiveTab = useUiStore((s) => s.setGlobalSettingsTab);
   const serverUrl = useSettingsStore((state) => state.serverUrl);
   const availableIps = useSettingsStore((state) => state.availableIps);
+  const serverBoundToAllInterfaces = useSettingsStore(
+    (state) => state.serverBoundToAllInterfaces
+  );
   const selectedDisplayIp = useSettingsStore(
     (state) => state.selectedDisplayIp
   );
@@ -167,13 +170,13 @@ export function ServerSection({
     : null;
   const connectAddresses = useMemo(
     () =>
-      publicHostname && availableIps.length > 0
+      publicHostname && serverBoundToAllInterfaces
         ? [
             publicHostname,
             ...availableIps.filter((ip) => ip !== publicHostname),
           ]
         : availableIps,
-    [publicHostname, availableIps]
+    [publicHostname, availableIps, serverBoundToAllInterfaces]
   );
   const connectAddress =
     selectedDisplayIp && connectAddresses.includes(selectedDisplayIp)
