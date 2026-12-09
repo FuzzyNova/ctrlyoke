@@ -2,7 +2,7 @@
 
 - **Found:** 2026-12-09 by bug-hunt final step (claude-cli)
 - **Area:** `src/config/CtrlYokeConfigService.ts`, `src/config/WorkspaceSensitiveSettings.ts`
-- **Severity:** high
+- **Resolution:** fixed in this commit
 
 ## Symptom
 

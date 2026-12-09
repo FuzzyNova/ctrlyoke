@@ -648,6 +648,35 @@ export function removeUntrustedWorkspaceSensitiveSettings(
   return result as PartialCtrlYokeSettings;
 }
 
+/** Return entries removed by the workspace trust filter for one setting path. */
+export function getWithheldWorkspaceSensitiveEntries(
+  workspace: PartialCtrlYokeSettings,
+  user: PartialCtrlYokeSettings,
+  settingPath: string,
+  isAllowed: (request: WorkspaceSensitiveSettingRequest) => boolean
+): unknown[] {
+  const descriptor = SENSITIVE_WORKSPACE_SETTINGS.find(
+    (candidate) =>
+      candidate.path === settingPath &&
+      candidate.shape === SENSITIVE_SETTING_SHAPES.ENTRIES
+  );
+  if (!descriptor) return [];
+
+  const entries = getAtPath(workspace, descriptor.path);
+  if (!Array.isArray(entries)) return [];
+  const userEntries = getAtPath(user, descriptor.path);
+  const userArray = Array.isArray(userEntries) ? userEntries : [];
+  return entries.filter((entry) => {
+    if (!descriptor.isSensitive(entry)) return false;
+    const coveredByUser = userArray.some((userEntry) =>
+      valuesEqual(entry, userEntry)
+    );
+    if (coveredByUser) return false;
+    const request = createDescriptorRequest(descriptor, descriptor.path, entry);
+    return !isAllowed(request);
+  });
+}
+
 /**
  * Requests for workspace MCP registry entries that launch a command. A
  * workspace entry overrides a user entry with the same ID, so an unapproved
