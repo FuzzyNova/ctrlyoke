@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Hosted workspace viewer diffs now include files listed after a rename.
 - Editing a schedule in another process no longer lets its stale timer run the old occurrence.
 - Restoring a workflow from Recently deleted re-arms its schedule.
 - Hosted server URLs now use a specifically configured non-loopback bind address.

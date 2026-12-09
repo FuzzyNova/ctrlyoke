@@ -1099,7 +1099,6 @@ export async function getChangedFilesWithBinaryStatus(
       isBinary: additions === "-" && deletions === "-",
     });
     index = secondPath ? pathTokenIndex : pathTokenIndex - 1;
-    if (secondPath) index += 1;
   }
 
   return numstatRecords.map((record) => {

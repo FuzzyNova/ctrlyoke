@@ -2,7 +2,7 @@
 
 - **Found:** 2026-12-09 by bug-hunt final step (pass 5)
 - **Area:** `src/utils/GitUtils.ts` (`getChangedFilesWithBinaryStatus`)
-- **Severity:** medium
+- **Resolution:** fixed in this commit
 
 ## Symptom
 
