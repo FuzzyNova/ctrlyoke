@@ -5,13 +5,18 @@ import {
 } from "@root/types/DashboardConstants";
 import { withPanelShortcutHint } from "@utils/platform";
 import { FONT_SIZE_LIMITS } from "@root/types/CtrlYokeSettings";
-import React from "react";
+import React, { useRef, useState } from "react";
 import { ExpandCollapseAllDiffsButton, LiveDot } from "@components/shared";
 import { PromptChangesButton } from "@components/shared/PromptChangesButton";
 import { TerminalSessionIcon } from "@components/output/TerminalSessionIcon";
 import type { PromptChangeSummary } from "@utils/promptUndo";
 import type { TerminalSession } from "@store/terminalStore";
 import { Icon } from "../../shared/Icon";
+import {
+  ContextMenu,
+  type ContextMenuEntry,
+  type ContextMenuState,
+} from "../../shared/ContextMenu";
 import { FocusModeButton } from "./FocusModeButton";
 import { READ_LAST_RESPONSE_SHORTCUT } from "@hooks/useReadLastResponseKeyHandler";
 import { useTouchTap } from "@hooks/useTouchTap";
@@ -93,6 +98,40 @@ export const OutputSectionHeader: React.FC<OutputSectionHeaderProps> = ({
   onOutputFontSizeChange,
 }) => {
   const collapseTap = useTouchTap(onToggleCollapse);
+  const [overflowMenu, setOverflowMenu] = useState<ContextMenuState | null>(
+    null
+  );
+  const overflowTriggerRef = useRef<HTMLButtonElement>(null);
+
+  // Narrow: Find and Export fold into one ⋮ menu. Expand/collapse diffs and
+  // Focus mode stay visible. Future header actions (such as Filter) join
+  // this list rather than the row.
+  const overflowActions: ContextMenuEntry[] = [
+    {
+      label: "Find in output",
+      icon: "search",
+      disabled: false,
+      onClick: onToggleFind,
+    },
+    {
+      label: "Export output to markdown",
+      icon: "share",
+      disabled: !hasOutput,
+      onClick: onExport,
+    },
+  ];
+
+  const openOverflowMenu = () => {
+    const rect = overflowTriggerRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    // ContextMenu clamps to the viewport, so a right-edge trigger still fits.
+    setOverflowMenu({
+      x: rect.left,
+      y: rect.bottom + 2,
+      items: overflowActions,
+      label: "Output actions",
+    });
+  };
   return (
     <div
       ref={refCallback}
@@ -300,20 +339,22 @@ export const OutputSectionHeader: React.FC<OutputSectionHeaderProps> = ({
               <Icon name="unmute" className="codicon-lg" />
               <span className="sr-only">Read last response</span>
             </button>
-            <button
-              type="button"
-              className={`icon-btn cy-section-header-btn ${
-                isFindOpen
-                  ? "text-widget-highlight-fg hover:text-widget-highlight-fg-hover"
-                  : ""
-              }`}
-              title="Find in output"
-              aria-label="Find in output"
-              aria-pressed={isFindOpen}
-              onClick={onToggleFind}
-            >
-              <Icon name="search" className="codicon-lg" />
-            </button>
+            {!isHeaderNarrow && (
+              <button
+                type="button"
+                className={`icon-btn cy-section-header-btn ${
+                  isFindOpen
+                    ? "text-widget-highlight-fg hover:text-widget-highlight-fg-hover"
+                    : ""
+                }`}
+                title="Find in output"
+                aria-label="Find in output"
+                aria-pressed={isFindOpen}
+                onClick={onToggleFind}
+              >
+                <Icon name="search" className="codicon-lg" />
+              </button>
+            )}
             {hasOutput && (
               <ExpandCollapseAllDiffsButton
                 anyDiffCollapsed={anyDiffCollapsed}
@@ -322,16 +363,41 @@ export const OutputSectionHeader: React.FC<OutputSectionHeaderProps> = ({
                 className="icon-btn cy-section-header-btn"
               />
             )}
-            <button
-              className="icon-btn cy-section-header-btn"
-              id="export-btn"
-              title="Export output to markdown"
-              aria-label="Export output to markdown"
-              onClick={onExport}
-              disabled={!hasOutput}
-            >
-              <Icon name="share" className="codicon-lg" />
-            </button>
+            {!isHeaderNarrow && (
+              <button
+                className="icon-btn cy-section-header-btn"
+                id="export-btn"
+                title="Export output to markdown"
+                aria-label="Export output to markdown"
+                onClick={onExport}
+                disabled={!hasOutput}
+              >
+                <Icon name="share" className="codicon-lg" />
+              </button>
+            )}
+            {isHeaderNarrow && (
+              <button
+                ref={overflowTriggerRef}
+                type="button"
+                // The menu closes on any document pointerdown; keep this one
+                // from closing it first so the click toggles it shut.
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={() =>
+                  overflowMenu ? setOverflowMenu(null) : openOverflowMenu()
+                }
+                title="More output actions"
+                aria-label="More output actions"
+                aria-haspopup="menu"
+                aria-expanded={overflowMenu !== null}
+                className={`icon-btn cy-section-header-btn ${
+                  isFindOpen
+                    ? "text-widget-highlight-fg hover:text-widget-highlight-fg-hover"
+                    : ""
+                }`}
+              >
+                <Icon name="kebab-vertical" className="codicon-lg" />
+              </button>
+            )}
           </>
         )}
         <FocusModeButton
@@ -339,6 +405,9 @@ export const OutputSectionHeader: React.FC<OutputSectionHeaderProps> = ({
           onToggle={onToggleFocusMode}
         />
       </div>
+      {overflowMenu && (
+        <ContextMenu {...overflowMenu} onClose={() => setOverflowMenu(null)} />
+      )}
     </div>
   );
 };

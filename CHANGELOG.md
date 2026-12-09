@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- In a narrow output header, **Find in output** and **Export output to markdown** now fold into a **⋮** menu. Expand/collapse all diffs and focus mode stay in the toolbar.
 - A finished script's output in the output pane (a script step, a pre-condition or an end condition) now shows its last 30 lines, as it does while the script runs, instead of all of it. **show full output** below it expands it.
 - Stopping or cancelling a managed worktree run now commits its changes to its branch without merging them into the checkout. Continue resumes the run from that branch, and merging happens when the run completes.
 - The changes dialog (**Step changes**, **Workflow changes** and **File changes**) now slides down below the dashboard header, like Settings and Search History, instead of covering the whole window, so the header keeps showing which workflow the changes belong to. **Workflow changes** no longer repeats the workflow's name, except for a child run's changes. Opening it closes Settings, Search History or the workspace viewer. In focus mode it still covers the whole window, and focus mode stays on.

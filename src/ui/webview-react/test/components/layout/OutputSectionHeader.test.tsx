@@ -384,3 +384,68 @@ describe("OutputSectionHeader focus mode action", () => {
     expect(onToggleFocusMode).toHaveBeenCalledOnce();
   });
 });
+
+describe("OutputSectionHeader narrow overflow menu", () => {
+  it("folds Find and Export into a menu while diffs and focus mode stay visible", async () => {
+    const user = userEvent.setup();
+    const onToggleFind = vi.fn();
+    const onExport = vi.fn();
+    renderHeader({
+      activeOutputTab: "output",
+      hasOutput: true,
+      isHeaderNarrow: true,
+      onToggleFind,
+      onExport,
+    });
+
+    expect(
+      screen.queryByRole("button", { name: "Find in output" })
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Export output to markdown" })
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Collapse all diffs" })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Focus mode" })
+    ).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("button", { name: "More output actions" })
+    );
+    await user.click(screen.getByRole("menuitem", { name: /Find in output/ }));
+    expect(onToggleFind).toHaveBeenCalledOnce();
+
+    await user.click(
+      screen.getByRole("button", { name: "More output actions" })
+    );
+    await user.click(
+      screen.getByRole("menuitem", { name: /Export output to markdown/ })
+    );
+    expect(onExport).toHaveBeenCalledOnce();
+  });
+
+  it("disables Export in the menu when there is no output", async () => {
+    const user = userEvent.setup();
+    renderHeader({
+      activeOutputTab: "output",
+      hasOutput: false,
+      isHeaderNarrow: true,
+    });
+
+    await user.click(
+      screen.getByRole("button", { name: "More output actions" })
+    );
+    expect(
+      screen.getByRole("menuitem", { name: /Export output to markdown/ })
+    ).toBeDisabled();
+  });
+
+  it("shows no overflow menu on the terminal tab", () => {
+    renderHeader({ activeOutputTab: "terminal", isHeaderNarrow: true });
+    expect(
+      screen.queryByRole("button", { name: "More output actions" })
+    ).not.toBeInTheDocument();
+  });
+});
