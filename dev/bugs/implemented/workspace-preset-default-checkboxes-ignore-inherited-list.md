@@ -2,7 +2,7 @@
 
 - **Found:** 2026-12-09 by bug-hunt final step (claude-cli)
 - **Area:** `src/ui/webview-react/components/settings/defaults/WorktreePresetsCard.tsx`, `src/ui/webview-react/components/settings/defaults/ConditionPresetsCard.tsx`, `src/ui/webview-react/components/settings/StepPresetsSection.tsx`
-- **Severity:** medium
+- **Resolution:** fixed in this commit
 
 ## Symptom
 

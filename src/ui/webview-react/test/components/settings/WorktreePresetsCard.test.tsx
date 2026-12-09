@@ -7,6 +7,8 @@ import type {
   FullGlobalSettings,
   SettingWriteScope,
 } from "@root/types/WebviewMessageTypes";
+import { SettingsLayerContext } from "@components/settings/SettingsLayerContext";
+import { buildScopeSettingsView } from "@components/settings/settingsLayerView";
 
 vi.mock("@hooks/useElementNarrow", () => ({
   useElementNarrow: () => [() => undefined, false],
@@ -41,6 +43,47 @@ function setup(scope: SettingWriteScope = SETTING_SCOPES.USER) {
   return update;
 }
 describe("worktree preset settings", () => {
+  it("shows and preserves inherited workspace defaults on the first toggle", () => {
+    const update = vi.fn();
+    const full: FullGlobalSettings = {
+      settings: CTRLYOKE_SETTINGS_DEFAULTS,
+      sources: {},
+      isMultiRoot: false,
+      settingsByScope: {
+        user: {
+          defaults: { worktreePresets: ["docs"] },
+          worktreePresets: { docs: named, other: named },
+        },
+        workspace: {},
+      },
+      worktreePresetsByScope: {
+        user: { docs: named },
+        workspace: { other: named },
+      },
+      defaultWorktreePresetsByScope: { user: ["docs"], workspace: [] },
+    };
+    render(
+      <SettingsLayerContext.Provider
+        value={{ full, activeScope: "workspace", setActiveScope: vi.fn() }}
+      >
+        <WorktreePresetsCard
+          settings={buildScopeSettingsView(full, "workspace")}
+          activeScope="workspace"
+          onUpdate={update}
+          onReset={() => undefined}
+        />
+      </SettingsLayerContext.Provider>
+    );
+    expect(screen.getByLabelText("Add docs to new workflows")).toBeChecked();
+    expect(
+      screen.getByLabelText("Add docs to new workflows").parentElement
+    ).toHaveClass("opacity-60");
+    fireEvent.click(screen.getByLabelText("Add other to new workflows"));
+    expect(update).toHaveBeenCalledWith(
+      SETTING_PATHS.DEFAULTS_WORKTREE_PRESETS,
+      ["docs", "other"]
+    );
+  });
   it("resets visible library entries individually", () => {
     const update = setup();
     fireEvent.click(screen.getByLabelText("Reset Worktree presets"));

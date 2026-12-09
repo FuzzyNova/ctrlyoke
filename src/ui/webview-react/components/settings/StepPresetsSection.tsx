@@ -21,6 +21,7 @@ import {
   combinePresetLibraries,
   PresetDefaultCheckbox,
   PRESET_DEFAULT_LABEL,
+  usePresetDefaultSelection,
 } from "../shared/PresetDefaultCheckbox";
 import { Button } from "../shared/Button";
 import { SettingSourceBadge } from "../shared/SettingSourceBadge";
@@ -58,7 +59,11 @@ export function StepPresetsSection({
 }: Props) {
   const sources = settings.sources as Record<string, SettingSource>;
   const library = settings.stepPresetsByScope?.[activeScope] ?? {};
-  const checked = settings.defaultStepPresetsByScope?.[activeScope] ?? [];
+  const { checked } = usePresetDefaultSelection(
+    activeScope,
+    SETTING_PATHS.DEFAULTS_STEP_PRESETS,
+    settings.defaultStepPresetsByScope ?? {}
+  );
   const writeDefaults = (names: string[]) =>
     onUpdate(SETTING_PATHS.DEFAULTS_STEP_PRESETS, names);
   const otherScope = otherPresetScope(activeScope);
@@ -161,6 +166,7 @@ export function StepPresetsSection({
               name={name}
               checked={checked}
               onChange={writeDefaults}
+              path={SETTING_PATHS.DEFAULTS_STEP_PRESETS}
             />
           )}
           renderDetails={(name) =>

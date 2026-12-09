@@ -8,6 +8,7 @@ import {
   combinePresetLibraries,
   PresetDefaultCheckbox,
   PRESET_DEFAULT_LABEL,
+  usePresetDefaultSelection,
 } from "../../shared/PresetDefaultCheckbox";
 import type { ConditionPreset } from "@root/types/CtrlYokeTypes";
 import {
@@ -61,7 +62,11 @@ export function ConditionPresetsCard({
   const sources = settings.sources as Record<string, SettingSource>;
   const library = settings.conditionPresetsByScope?.[activeScope] ?? {};
   const otherScope = otherPresetScope(activeScope);
-  const checked = settings.defaultConditionsByScope?.[activeScope] ?? [];
+  const { checked } = usePresetDefaultSelection(
+    activeScope,
+    SETTING_PATHS.DEFAULTS_CONDITIONS,
+    settings.defaultConditionsByScope ?? {}
+  );
   const [containerRef, narrow] = useElementNarrow(PRESETS_WIDE_THRESHOLD_PX);
   // Built-ins are listed first and win over a hand-edited library entry of the
   // same name (decision 7); the schema reserves their names.
@@ -181,6 +186,7 @@ export function ConditionPresetsCard({
               name={name}
               checked={checked}
               onChange={writeDefaults}
+              path={SETTING_PATHS.DEFAULTS_CONDITIONS}
             />
           )}
           renderDetails={(name) =>
