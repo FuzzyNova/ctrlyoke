@@ -15341,12 +15341,16 @@ suite("Sub-workflow host end to end", () => {
       );
       const settled = await worktreeRuntimeOf(parent);
       assert.strictEqual(settled.landingOutcome, "landed");
-      assert.strictEqual(settled.mergeOutcome, "fast-forward");
+      assert.strictEqual(settled.mergeOutcome, undefined);
+      assert.ok(settled.branchName);
       assert.strictEqual(
-        await fs.readFile(path.join(workspace, "lane.txt"), "utf8"),
+        execFileSync("git", ["-C", workspace, "show", `${settled.branchName}:lane.txt`], {
+          encoding: "utf8",
+        }),
         "ran\n",
-        "the stopped run's work merged into the main checkout"
+        "the stopped run's work is committed on its branch"
       );
+      await assert.rejects(fs.access(path.join(workspace, "lane.txt")));
       await assert.rejects(fs.access(path.join(control, "second-ran")));
 
       // Nothing is left to block a Continue, which runs the step after the
@@ -15357,6 +15361,11 @@ suite("Sub-workflow host end to end", () => {
       assert.strictEqual(
         parent.promptQueue.getState().status,
         EXECUTION_STATES.COMPLETED
+      );
+      assert.strictEqual(
+        await fs.readFile(path.join(workspace, "lane.txt"), "utf8"),
+        "ran\n",
+        "the continued run merges its branch after completion"
       );
       await fs.access(path.join(control, "second-ran"));
       assert.deepStrictEqual(
@@ -15444,10 +15453,9 @@ suite("Sub-workflow host end to end", () => {
    * A managed merge run paused inside a gated group, with `press` run the
    * moment the group confirms PAUSED, while the executor is still unwinding
    * from it: whatever `press` does, the run ends STOPPED with its worktree
-   * landed and its lease and runner lock released. With
+   * committed to its branch and its lease and runner lock released. With
    * `siblingHoldsMutationLock`, a sibling's settlement holds the worktree
-   * mutation lock throughout, so the stop ends the settlement's wait for
-   * it instead: merge `blocked`, the branch and worktree kept.
+   * mutation lock throughout, so landing is blocked and the worktree is kept.
    */
   async function stopsManagedGroupMidUnwind(
     prefix: string,
@@ -15560,10 +15568,10 @@ suite("Sub-workflow host end to end", () => {
       );
       const settled = await worktreeRuntimeOf(parent);
       if (options.siblingHoldsMutationLock) {
-        // Without the abort the settlement waits out the lock's timeout and
-        // records that instead (a lane would wait the 120 s merge budget).
+        // The stop ends the wait for the mutation lock; it does not attempt a
+        // merge, and the worktree remains available for recovery.
         assert.strictEqual(settled.landingOutcome, "blocked");
-        assert.strictEqual(settled.mergeOutcome, "blocked");
+        assert.strictEqual(settled.mergeOutcome, undefined);
         assert.strictEqual(
           settled.message,
           STOPPED_WAITING_FOR_SETTLEMENT_MESSAGE
@@ -15573,8 +15581,16 @@ suite("Sub-workflow host end to end", () => {
         await assert.rejects(fs.access(path.join(workspace, "lane.txt")));
       } else {
         assert.strictEqual(settled.landingOutcome, "landed");
-        assert.strictEqual(settled.mergeOutcome, "fast-forward");
-        await fs.access(path.join(workspace, "lane.txt"));
+        assert.strictEqual(settled.mergeOutcome, undefined);
+        assert.ok(settled.branchName);
+        assert.strictEqual(
+          execFileSync("git", ["-C", workspace, "show", `${settled.branchName}:lane.txt`], {
+            encoding: "utf8",
+          }),
+          "",
+          "the stopped run's work is committed on its branch"
+        );
+        await assert.rejects(fs.access(path.join(workspace, "lane.txt")));
       }
       await assert.rejects(fs.access(path.join(control, "c-runs")));
       // The manifest ends as the run does, not on the CANCELLING a stop
@@ -15755,7 +15771,17 @@ suite("Sub-workflow host end to end", () => {
       );
       const settled = await worktreeRuntimeOf(parent);
       assert.strictEqual(settled.landingOutcome, "landed");
-      assert.strictEqual(settled.mergeOutcome, "fast-forward");
+      assert.strictEqual(settled.mergeOutcome, undefined);
+      assert.ok(settled.branchName);
+      assert.strictEqual(
+        execFileSync(
+          "git",
+          ["-C", workspace, "show", `${settled.branchName}:lane.txt`],
+          { encoding: "utf8" }
+        ),
+        "ran\n"
+      );
+      await assert.rejects(fs.access(path.join(workspace, "lane.txt")));
       await assert.rejects(fs.access(path.join(control, "second-ran")));
 
       await withoutStopFallback(() =>
@@ -15765,6 +15791,7 @@ suite("Sub-workflow host end to end", () => {
         parent.promptQueue.getState().status,
         EXECUTION_STATES.COMPLETED
       );
+      await fs.access(path.join(workspace, "lane.txt"));
       await fs.access(path.join(control, "second-ran"));
     } finally {
       await fs.writeFile(path.join(control, "a-go"), "").catch(() => {});

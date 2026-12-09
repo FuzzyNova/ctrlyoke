@@ -4596,7 +4596,9 @@ export class WorkflowInstance
         // none are passed; the ones it parked are settled strictly inside.
         await this.settleRunEndReservations(
           { workingFilePath: this.promptQueue.getState().workingFilePath },
-          this.resolveRunEndReservation(false)
+          this.resolveRunEndReservation(false),
+          undefined,
+          true
         );
       }
     } finally {
@@ -7219,10 +7221,7 @@ export class WorkflowInstance
     // (this runs in the startup pipeline's `finally`), nor fails a run
     // whose outcome is already recorded.
     try {
-      const cancelled =
-        !paused &&
-        this.workflowRuntime.stopped &&
-        !this.workflowExecutor.endedOnPause();
+      const cancelled = this.workflowRuntime.stopped;
       const reservation = this.resolveRunEndReservation(paused);
       const integrationCleanup = await this.settleExecutionIntegrations(
         options,
