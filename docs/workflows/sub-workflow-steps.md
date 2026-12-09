@@ -889,15 +889,27 @@ Under the header, the attempt's summary shows:
 - for a child with a worktree, its branch, the merge result and any conflicting
   files, as a warning when the merge did not land.
 
-Below the summary, under **Latest event**, the parent shows the newest entry in
-the child's own output, drawn exactly as it appears in the child: a tool call,
-a file edit with its diff, a script's output, an end-condition result, or the
-child's final response in full. It updates while the child runs. A diff in it
-follows the output pane's collapse setting. It is read-only: undo the child's
-changes from **View N changes**, or open the child.
+Below the summary, the parent shows the child's own output, drawn exactly as it
+appears in the child.
 
-When the child hits an error, or fails, the error is shown together with the
-entry just before it, so you can see what the child was doing when it failed.
+- **Live output**: while the child runs, its last few entries (tool calls, file
+  edits, script output) in a box of fixed height that shows the newest at the
+  bottom. The box never changes height, so a running child doesn't move the
+  rest of the output while you read it. Open the child to scroll through
+  everything.
+- **Latest output**: once the child stops, what it ended with. That is its
+  final response in full; a script step's command, output and exit code; or,
+  when its last step ran an end condition, the response the condition checked
+  followed by the condition's command, output and result. When the child hit
+  an error, or failed, the error is shown together with the entry just before
+  it, so you can see what the child was doing when it failed.
+
+A diff in it follows the output pane's collapse setting, and a script's output
+shows its last 30 lines with **show full output**. The parent keeps only the
+end of a very long script output; when it has cut some, a line above the
+output says so, and the child has all of it. The child's output is read-only
+in the parent: undo the child's changes from **View N changes**, or open the
+child.
 
 When the step fills the pane, its header and the state line stay pinned at the
 top like any step's header and first prompt line.

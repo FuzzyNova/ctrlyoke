@@ -6,8 +6,10 @@ import {
   projectChildRunLatestOutput,
 } from "../../core/orchestration/ChildRunLatestOutput";
 import { OutputHistoryTimelineAdapter } from "../../core/orchestration/OutputHistoryTimelineAdapter";
+import { cliEntryIdentityKey } from "../../utils/OutputAttemptIdentity";
 import {
   CLI_EVENT_TYPES,
+  EXECUTION_PHASES,
   EXECUTION_STATES,
   OUTPUT_ACTIVITY_KINDS,
   OUTPUT_HISTORY_KINDS,
@@ -155,6 +157,61 @@ suite("ChildRunLatestOutput", () => {
       0
     );
     assert.ok(chars <= 16 * 1024, `kept ${chars} characters`);
+  });
+
+  test("keeps the response an end condition checked after the condition's output fills the window", () => {
+    const endCondition = { phase: EXECUTION_PHASES.END_CONDITION };
+    let state = addChildRunLatestOutputEvents(
+      emptyChildRunLatestOutputState(),
+      [aggregate([text("Final answer")], false)]
+    );
+    state = addChildRunLatestOutputEvents(state, [
+      { ...aggregate([], true), ...endCondition } as WorkflowTimelineEvent,
+      ...Array.from(
+        { length: 40 },
+        () =>
+          ({
+            ...chunk("x".repeat(1024)),
+            ...endCondition,
+          }) as WorkflowTimelineEvent
+      ),
+    ]);
+    const latest = projectChildRunLatestOutput(state, MANIFEST, adapter);
+    const prompt = latest?.orderedEntries.find(
+      (entry) =>
+        entry.kind === OUTPUT_HISTORY_KINDS.CLI && entry.phase === undefined
+    );
+    assert.ok(prompt?.kind === OUTPUT_HISTORY_KINDS.CLI);
+    assert.deepStrictEqual(prompt.cliOutput.structured?.events, [
+      text("Final answer"),
+    ]);
+  });
+
+  test("names the attempts whose script output it cut to its tail", () => {
+    const script = (stdout: string, attemptIndex: number) =>
+      ({
+        ...base(attemptIndex),
+        eventType: TIMELINE_EVENT_TYPES.SCRIPT_EXECUTION_RECORDED,
+        payload: { command: "npm test", stdout, stderr: "", exitCode: 0 },
+      }) as WorkflowTimelineEvent;
+    const state = addChildRunLatestOutputEvents(
+      emptyChildRunLatestOutputState(),
+      [
+        aggregate([], false, 0),
+        script("short", 0),
+        aggregate([], false, 1),
+        script("y".repeat(20 * 1024), 1),
+      ]
+    );
+    const latest = projectChildRunLatestOutput(state, MANIFEST, adapter);
+    assert.deepStrictEqual(latest?.cutScriptOutput, [
+      cliEntryIdentityKey({ target: TARGET, runIndex: 0, attemptIndex: 1 }),
+    ]);
+    const kept = [...state.scripts.values()].at(-1);
+    assert.ok(
+      kept?.eventType === TIMELINE_EVENT_TYPES.SCRIPT_EXECUTION_RECORDED
+    );
+    assert.strictEqual(kept.payload.stdout?.length, 16 * 1024);
   });
 
   test("never changes a state it was given", () => {

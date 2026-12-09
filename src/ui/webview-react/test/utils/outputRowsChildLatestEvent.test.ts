@@ -12,26 +12,37 @@ vi.mock("@utils/logger", () => ({
 import {
   buildOutputRows,
   type OutputRenderRow,
+  type ScriptOutputRow,
   type StructuredEventRow,
+  type SubWorkflowLiveWindowRow,
 } from "@utils/outputRows";
-import { childLatestKeyPrefix } from "@utils/childRunLatestRows";
+import {
+  CHILD_LIVE_WINDOW_EVENTS,
+  childLatestKeyPrefix,
+} from "@utils/childRunLatestRows";
+import { cliEntryIdentityKey } from "@root/utils/OutputAttemptIdentity";
 import type { WorkflowStep } from "@store/workflowStore";
 import type {
   ChildRunLatestOutput,
   ChildRunRowData,
 } from "@root/types/WebviewMessageTypes";
 import type { CliEvent } from "@root/types/CliOutputTypes";
+import type { OrderedCliHistoryEntry } from "@root/types/OutputHistoryTypes";
 import {
   CLI_EVENT_TYPES,
+  EXECUTION_PHASES,
   EXECUTION_STATES,
   FINAL_STEP_PHASES,
   OPERATION_STATUS,
   OUTPUT_ACTIVITY_KINDS,
   OUTPUT_HISTORY_KINDS,
   OUTPUT_ROW_KINDS,
+  SCRIPT_OUTPUT_SOURCES,
   STATUS_MESSAGE_SEVERITY,
   STEP_STATUS,
+  SUB_WORKFLOW_DASHBOARD_LABELS,
 } from "@root/types/DashboardConstants";
+import { SCRIPT_OUTPUT_LINES_PER_ROW } from "@utils/outputTruncation";
 
 const STEPS = [
   { name: "lane", status: STEP_STATUS.RUNNING, _runtime: { stepId: "lane" } },
@@ -53,6 +64,54 @@ const editEvent = (path: string): CliEvent =>
       status: OPERATION_STATUS.COMPLETED,
     },
   }) as CliEvent;
+
+const CHILD_STEP = { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 } as const;
+
+/** A finished script attempt of the child's first step. */
+function scriptEntry(
+  stdout: string,
+  extra: Partial<OrderedCliHistoryEntry> & {
+    verdict?: boolean;
+  } = {}
+): OrderedCliHistoryEntry {
+  const { verdict, ...entry } = extra;
+  const endCondition = entry.phase === EXECUTION_PHASES.END_CONDITION;
+  return {
+    kind: OUTPUT_HISTORY_KINDS.CLI,
+    target: CHILD_STEP,
+    runIndex: 0,
+    attemptIndex: 0,
+    timestampMs: 200,
+    sequence: 2,
+    cliOutput: {
+      cliCommand: "npm test",
+      source: endCondition
+        ? SCRIPT_OUTPUT_SOURCES.END_CONDITION
+        : SCRIPT_OUTPUT_SOURCES.SCRIPT_STEP,
+      scriptOutput: { command: "npm test", stdout, stderr: "", exitCode: 0 },
+      exitCode: 0,
+      elapsed: 1,
+      isStreaming: false,
+      ...(verdict
+        ? {
+            scriptVerdict: {
+              compareSource: "exitCode",
+              operator: "eq",
+              actual: "0",
+              exitCode: 0,
+              outcome: "passed",
+              action: "continue",
+              durationMs: 1000,
+            },
+          }
+        : {}),
+    },
+    ...entry,
+  } as OrderedCliHistoryEntry;
+}
+
+const lines = (count: number) =>
+  Array.from({ length: count }, (_, index) => `line ${index + 1}`).join("\n");
 
 /** The child's tail as the host sends it: one attempt's aggregate. */
 function aggregateOutput(
@@ -87,7 +146,7 @@ function childRow(overrides: Partial<ChildRunRowData> = {}): ChildRunRowData {
     child: { segment: "lane", attempt: 1 },
     stepId: "lane",
     name: "Lane workflow",
-    executionState: EXECUTION_STATES.RUNNING,
+    executionState: EXECUTION_STATES.COMPLETED,
     stepsRun: 1,
     stepCount: 2,
     descendantCount: 0,
@@ -130,9 +189,9 @@ function latestRows(rows: OutputRenderRow[]): OutputRenderRow[] {
   return rows.slice(summary + 1);
 }
 
-describe("a child attempt's latest event in the parent's output", () => {
+describe("a running child's live window in the parent's output", () => {
   it("shows no label and keeps the summary as the block's end before the child has output", () => {
-    const rows = build(childRow());
+    const rows = build(childRow({ executionState: EXECUTION_STATES.RUNNING }));
     expect(latestRows(rows)).toEqual([]);
     expect(rows[rows.length - 1]).toMatchObject({
       rowKind: OUTPUT_ROW_KINDS.SUB_WORKFLOW_CHILD,
@@ -140,6 +199,51 @@ describe("a child attempt's latest event in the parent's output", () => {
     });
   });
 
+  it("shows its last events, read-only, in one window whose height does not follow them", () => {
+    const events = Array.from(
+      { length: CHILD_LIVE_WINDOW_EVENTS + 2 },
+      (_, i) => textEvent(`event ${i + 1}`)
+    );
+    const rows = latestRows(
+      build(
+        childRow({
+          executionState: EXECUTION_STATES.RUNNING,
+          latestOutput: aggregateOutput(events),
+        })
+      )
+    );
+    expect(rows.map((row) => row.rowKind)).toEqual([
+      OUTPUT_ROW_KINDS.SUB_WORKFLOW_LATEST_LABEL,
+      OUTPUT_ROW_KINDS.SUB_WORKFLOW_LIVE_WINDOW,
+    ]);
+    expect(rows[0]).toMatchObject({
+      label: SUB_WORKFLOW_DASHBOARD_LABELS.liveOutput,
+    });
+    const window = rows[1] as SubWorkflowLiveWindowRow;
+    expect(window.groupEnd).toBe(true);
+    expect(
+      window.rows.map((row) => (row as StructuredEventRow).event.data)
+    ).toEqual(events.slice(-CHILD_LIVE_WINDOW_EVENTS).map((e) => e.data));
+    for (const row of window.rows) {
+      expect(row.key.startsWith(PREFIX)).toBe(true);
+      expect(row.isChildLatestEvent).toBe(true);
+      expect(row.target).toEqual(PARENT_TARGET);
+    }
+
+    const short = latestRows(
+      build(
+        childRow({
+          executionState: EXECUTION_STATES.RUNNING,
+          latestOutput: aggregateOutput([textEvent("hi")]),
+        })
+      )
+    )[1] as SubWorkflowLiveWindowRow;
+    expect(short.heightPx).toBe(window.heightPx);
+    expect(short.estimateSize).toBe(window.estimateSize);
+  });
+});
+
+describe("what a stopped child ended with, in the parent's output", () => {
   it("renders the child's last row in full under a label, as part of the parent's step", () => {
     const summary = `First paragraph.\n\n${"Long final summary. ".repeat(40)}`;
     const rows = latestRows(
@@ -158,6 +262,9 @@ describe("a child attempt's latest event in the parent's output", () => {
       OUTPUT_ROW_KINDS.STRUCTURED_EVENT,
     ]);
     const [label, event] = rows as [OutputRenderRow, StructuredEventRow];
+    expect(label).toMatchObject({
+      label: SUB_WORKFLOW_DASHBOARD_LABELS.latestOutput,
+    });
     expect(label.target).toEqual(PARENT_TARGET);
     expect(event.event.data).toEqual({ text: summary });
     expect(event.target).toEqual(PARENT_TARGET);
@@ -213,6 +320,7 @@ describe("a child attempt's latest event in the parent's output", () => {
     const rows = latestRows(
       build(
         childRow({
+          executionState: EXECUTION_STATES.ERROR,
           latestOutput: {
             ...aggregateOutput([textEvent("Working on it")]),
             activityEntries: [
@@ -306,5 +414,95 @@ describe("a child attempt's latest event in the parent's output", () => {
       OUTPUT_ROW_KINDS.ERROR,
     ]);
     expect(rows[1]).toMatchObject({ errorMessage: "harness crashed" });
+  });
+
+  it("shows a script step's whole block, its exit line included", () => {
+    const rows = latestRows(
+      build(
+        childRow({
+          latestOutput: {
+            orderedEntries: [scriptEntry("all good")],
+            activityEntries: [],
+          },
+        })
+      )
+    );
+    expect(rows.map((row) => row.rowKind)).toEqual([
+      OUTPUT_ROW_KINDS.SUB_WORKFLOW_LATEST_LABEL,
+      OUTPUT_ROW_KINDS.SCRIPT_COMMAND,
+      OUTPUT_ROW_KINDS.SCRIPT_OUTPUT,
+      OUTPUT_ROW_KINDS.STATS,
+    ]);
+  });
+
+  it("shows an end condition's whole block after the response it checked", () => {
+    const rows = latestRows(
+      build(
+        childRow({
+          latestOutput: {
+            orderedEntries: [
+              aggregateOutput([
+                editEvent("src/a.ts"),
+                textEvent("Final answer"),
+              ]).orderedEntries[0],
+              scriptEntry("", {
+                phase: EXECUTION_PHASES.END_CONDITION,
+                verdict: true,
+              }),
+            ],
+            activityEntries: [],
+          },
+        })
+      )
+    );
+    expect(rows.map((row) => row.rowKind)).toEqual([
+      OUTPUT_ROW_KINDS.SUB_WORKFLOW_LATEST_LABEL,
+      OUTPUT_ROW_KINDS.STRUCTURED_EVENT,
+      OUTPUT_ROW_KINDS.SCRIPT_COMMAND,
+      OUTPUT_ROW_KINDS.SCRIPT_VERDICT,
+      OUTPUT_ROW_KINDS.STATS,
+    ]);
+    expect((rows[1] as StructuredEventRow).event.data).toEqual({
+      text: "Final answer",
+    });
+  });
+
+  it("collapses a script's output to its tail and says above the earliest kept line when the host cut it", () => {
+    const stdout = lines(SCRIPT_OUTPUT_LINES_PER_ROW + 5);
+    const latestOutput: ChildRunLatestOutput = {
+      orderedEntries: [scriptEntry(stdout)],
+      activityEntries: [],
+      cutScriptOutput: [
+        cliEntryIdentityKey({
+          target: CHILD_STEP,
+          runIndex: 0,
+          attemptIndex: 0,
+        }),
+      ],
+    };
+    const output = (rows: OutputRenderRow[]) =>
+      rows.filter(
+        (row): row is ScriptOutputRow =>
+          row.rowKind === OUTPUT_ROW_KINDS.SCRIPT_OUTPUT
+      );
+
+    const collapsed = output(latestRows(build(childRow({ latestOutput }))));
+    expect(collapsed).toHaveLength(1);
+    expect(collapsed[0].tailToggle).toMatchObject({ hiddenLineCount: 5 });
+    // Lines are hidden, so the earliest kept line is not on screen yet.
+    expect(collapsed[0].outputCut).toBeUndefined();
+
+    const expanded = output(
+      latestRows(
+        build(childRow({ latestOutput }), {
+          scriptOutputExpansionState: new Map([
+            [collapsed[0].tailToggle!.key, true],
+          ]),
+        })
+      )
+    );
+    expect(expanded.map((row) => row.text).join("\n")).toBe(stdout);
+    expect(expanded[0].outputCut).toBe(true);
+    expect(expanded.slice(1).some((row) => row.outputCut)).toBe(false);
   });
 });

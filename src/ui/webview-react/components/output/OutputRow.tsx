@@ -1,4 +1,12 @@
-import React, { memo, useCallback, useEffect, useMemo, useState } from "react";
+import React, {
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { getHarnessModelDisplayName } from "@root/utils/ModelConstants";
 import {
   formatTokenBreakdown,
@@ -148,6 +156,7 @@ import type {
   OutputRenderRow,
   ParallelGroupHeaderRow,
   StepHiddenRow,
+  SubWorkflowLiveWindowRow,
   ScriptOutputRow,
   StructuredEventRow,
 } from "@utils/outputRows";
@@ -470,6 +479,11 @@ const ScriptOutputSegment: React.FC<{
       .filter(Boolean)
       .join(" ")}
   >
+    {row.outputCut && (
+      <div className="font-sans text-(length:--cy-output-font-size-sm) text-description-fg">
+        {SUB_WORKFLOW_DASHBOARD_LABELS.outputCut}
+      </div>
+    )}
     {content}
     {row.tailToggle && (
       <div>
@@ -1811,6 +1825,63 @@ const PromptReferenceText: React.FC<{
 };
 
 /**
+ * A running child's live window (`SubWorkflowLiveWindowRow`): its last events
+ * as their own rows, inside a box of fixed height that shows their bottom and
+ * clips their top, with no scrollbar. Inert: it is a glimpse, and the child's
+ * own view is where to read or act on its output. The top fades only when
+ * something is clipped there.
+ */
+const ChildLiveWindow: React.FC<{
+  row: SubWorkflowLiveWindowRow;
+  isExecutionActive: boolean;
+}> = ({ row, isExecutionActive }) => {
+  const frameRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const [clipped, setClipped] = useState(false);
+  useLayoutEffect(() => {
+    const frame = frameRef.current;
+    const content = contentRef.current;
+    if (!frame || !content) return;
+    const update = () =>
+      setClipped(content.scrollHeight > frame.clientHeight + 1);
+    update();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(update);
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, []);
+  return (
+    <div
+      ref={frameRef}
+      inert
+      data-testid="child-live-window"
+      // The rows bring their own horizontal padding.
+      className={[
+        "-mx-(--spacing-md) flex flex-col justify-end overflow-hidden",
+        clipped
+          ? "mask-[linear-gradient(to_bottom,transparent,black_2rem)]"
+          : "",
+      ]
+        .filter(Boolean)
+        .join(" ")}
+      style={{ height: row.heightPx }}
+    >
+      {/* Fills the frame when shorter, so the rows sit at its top; taller, it
+          overflows the top, where justify-end pushes it. */}
+      <div ref={contentRef} className="min-h-full shrink-0">
+        {row.rows.map((inner) => (
+          <OutputRow
+            key={inner.key}
+            row={inner}
+            isExecutionActive={isExecutionActive}
+          />
+        ))}
+      </div>
+    </div>
+  );
+};
+
+/**
  * A small uppercase caption between rows ("Final step", "Latest event"). Its
  * height is `SECTION_LABEL_ROW_HEIGHT` in the row estimator.
  */
@@ -1901,10 +1972,11 @@ function OutputRowComponent({
       content = <ChildRunRowView row={row} />;
       break;
     case OUTPUT_ROW_KINDS.SUB_WORKFLOW_LATEST_LABEL:
+      content = <OutputSectionLabel>{row.label}</OutputSectionLabel>;
+      break;
+    case OUTPUT_ROW_KINDS.SUB_WORKFLOW_LIVE_WINDOW:
       content = (
-        <OutputSectionLabel>
-          {SUB_WORKFLOW_DASHBOARD_LABELS.latestEvent}
-        </OutputSectionLabel>
+        <ChildLiveWindow row={row} isExecutionActive={isExecutionActive} />
       );
       break;
     case OUTPUT_ROW_KINDS.STEP_HIDDEN:
@@ -2135,6 +2207,7 @@ function OutputRowComponent({
     row.rowKind === OUTPUT_ROW_KINDS.SUB_WORKFLOW_HEADER ||
     row.rowKind === OUTPUT_ROW_KINDS.SUB_WORKFLOW_CHILD ||
     row.rowKind === OUTPUT_ROW_KINDS.SUB_WORKFLOW_LATEST_LABEL ||
+    row.rowKind === OUTPUT_ROW_KINDS.SUB_WORKFLOW_LIVE_WINDOW ||
     row.rowKind === OUTPUT_ROW_KINDS.PROMPT ||
     row.rowKind === OUTPUT_ROW_KINDS.CLI_COMMAND ||
     row.rowKind === OUTPUT_ROW_KINDS.SCRIPT_COMMAND ||

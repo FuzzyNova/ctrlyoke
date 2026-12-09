@@ -34,6 +34,7 @@ import {
   STEP_STATUS,
   WORKFLOW_TOKEN_COVERAGE,
   STEP_TYPES,
+  SUB_WORKFLOW_DASHBOARD_LABELS,
   type HarnessId,
   type OutputRowKind,
   type StepType,
@@ -59,7 +60,8 @@ import { settlementChildKey } from "@root/utils/ChildRunIdentity";
 import { buildChildRunRowDisplay } from "./subWorkflowDisplay";
 import {
   childLatestKeyPrefix,
-  selectChildLatestRows,
+  selectChildLiveRows,
+  selectChildSettledRows,
   withoutKeyPrefix,
 } from "./childRunLatestRows";
 import { isExecutionBusy } from "./status";
@@ -314,13 +316,30 @@ export interface SubWorkflowChildRow extends OutputRowBase<
 }
 
 /**
- * "Latest event", between a child attempt's summary and the rows of its latest
- * output (`selectChildLatestRows`).
+ * Between a child attempt's summary and its output: "Live output" above a
+ * running child's window, "Latest output" above what a stopped child ended
+ * with (`selectChildSettledRows`).
  */
 export interface SubWorkflowLatestLabelRow extends OutputRowBase<
   typeof OUTPUT_ROW_KINDS.SUB_WORKFLOW_LATEST_LABEL
 > {
   target: OutputMessageTarget;
+  label: string;
+}
+
+/**
+ * A running child's last few events (`selectChildLiveRows`) in a window of
+ * fixed height, bottom-aligned and clipped at the top, with no scrollbar. Its
+ * height never changes while the child runs, so its live updates never move
+ * the rows around it.
+ */
+export interface SubWorkflowLiveWindowRow extends OutputRowBase<
+  typeof OUTPUT_ROW_KINDS.SUB_WORKFLOW_LIVE_WINDOW
+> {
+  target: OutputMessageTarget;
+  rows: OutputRenderRow[];
+  /** The window's exact height; the estimate returns it unchanged. */
+  heightPx: number;
 }
 
 export interface StepHiddenRow extends OutputRowBase<
@@ -474,6 +493,12 @@ export interface ScriptOutputRow extends OutputRowBase<
     hiddenLineCount: number;
     expanded: boolean;
   };
+  /**
+   * On the first slice of a child's script output the host cut to its tail
+   * (`ChildRunLatestOutput.cutScriptOutput`), when that slice starts with
+   * the earliest line kept: a line above it says the output was cut.
+   */
+  outputCut?: boolean;
 }
 
 export interface StatsRow extends OutputRowBase<typeof OUTPUT_ROW_KINDS.STATS> {
@@ -497,6 +522,7 @@ export type OutputRenderRow =
   | SubWorkflowHeaderRow
   | SubWorkflowChildRow
   | SubWorkflowLatestLabelRow
+  | SubWorkflowLiveWindowRow
   | StepHiddenRow
   | FinalStepLabelRow
   | StatusRow
@@ -570,6 +596,11 @@ export interface BuildOutputRowsInput {
   collapsedToolOutputLineCount?: number;
   /** `ui.wordWrap`; diff row heights are baked in at build time, so it lives here. */
   wordWrap?: boolean;
+  /**
+   * A child run's attempts (`outputMessageIdentityKey`) whose script output
+   * the host cut to its tail; only the build of a child's output sets it.
+   */
+  cutScriptOutputKeys?: ReadonlySet<string>;
 }
 
 export function getParallelGroupForStep(
@@ -1359,12 +1390,16 @@ function estimateScriptOutputHeight(
   const verticalChrome =
     (row.isFirstSegment ? OUTPUT_BLOCK_VERTICAL_CHROME / 2 : 0) +
     (row.isLastSegment ? OUTPUT_BLOCK_VERTICAL_CHROME / 2 : 0);
-  const toggleHeight = row.tailToggle ? Math.max(16, outputFontSize * 1.55) : 0;
+  const noticeLineHeight = Math.max(16, outputFontSize * 1.55);
+  const toggleHeight = row.tailToggle ? noticeLineHeight : 0;
+  const cutHeight = row.outputCut ? noticeLineHeight : 0;
 
   return (
     estimateTextBlockHeight(row.text, outputContentWidth, outputFontSize, {
       verticalChrome,
-    }) + toggleHeight
+    }) +
+    toggleHeight +
+    cutHeight
   );
 }
 
@@ -1993,6 +2028,17 @@ export function parallelGroupActionTooltip(
 // OUTPUT_STEP_LEAD_BLOCK_BASE: py-sm (12) + mb-sm (6); the lead gap is 0.
 const CHILD_RUN_ROW_VERTICAL_CHROME = 18;
 
+/** Lines of the sm font a running child's live window is tall. */
+const CHILD_LIVE_WINDOW_LINES = 10;
+
+/** A running child's live window height; fixed while it runs. */
+function childLiveWindowHeight(outputFontSize: number): number {
+  // sm font with the body line-height (1.4), like the child's summary row.
+  return Math.round(
+    CHILD_LIVE_WINDOW_LINES * Math.max(11, outputFontSize - 1) * 1.4
+  );
+}
+
 /** `OutputSectionLabel`: one xs line plus its top padding (`pt-2`). */
 const SECTION_LABEL_ROW_HEIGHT = 24;
 
@@ -2247,6 +2293,8 @@ function estimateOutputRowContentHeight(
       return estimateChildRunRowHeight(row, outputFontSize);
     case OUTPUT_ROW_KINDS.SUB_WORKFLOW_LATEST_LABEL:
       return SECTION_LABEL_ROW_HEIGHT;
+    case OUTPUT_ROW_KINDS.SUB_WORKFLOW_LIVE_WINDOW:
+      return row.heightPx;
     case OUTPUT_ROW_KINDS.STEP_HIDDEN:
       return STEP_HIDDEN_ROW_HEIGHT;
     case OUTPUT_ROW_KINDS.FINAL_STEP_LABEL:
@@ -2379,19 +2427,16 @@ interface ScriptOutputRowsRequest {
   baseKey: string;
   target: OutputMessageTarget;
   text: string;
-  /**
-   * True while the script is still producing output. The trailing window is
-   * what the user is actually watching, and withholding the rest keeps the cost
-   * of an append proportional to the window instead of to everything printed so
-   * far. Completed output is emitted whole — it has stopped changing, and the
-   * slices make it cheap to render.
-   */
-  capToTail: boolean;
   expansionState?: ReadonlyMap<string, boolean>;
+  /** The host cut this output to its tail (`ScriptOutputRow.outputCut`). */
+  outputCut?: boolean;
 }
 
 /**
- * Emits a script's output as bounded slices, optionally capped to its tail.
+ * Emits a script's output as bounded slices, capped to its tail until the
+ * user expands it. While the script runs the tail is what the user watches,
+ * and withholding the rest keeps an append's cost proportional to the window;
+ * once it has finished, a long output would otherwise fill the pane.
  *
  * Collapsed and expanded slices deliberately use disjoint key prefixes: a key
  * that survived the toggle would keep the measured height of whatever it used
@@ -2402,8 +2447,8 @@ function pushScriptOutputRows({
   baseKey,
   target,
   text,
-  capToTail,
   expansionState,
+  outputCut,
 }: ScriptOutputRowsRequest): void {
   // Treat row construction as the final UI boundary. Live dashboard messages
   // are sanitized before delivery, but sanitizing the accumulated text here
@@ -2411,10 +2456,9 @@ function pushScriptOutputRows({
   const sanitizedText = sanitizeTerminalOutput(text);
   const toggleKey = `${baseKey}:tail-toggle`;
   const expanded = expansionState?.get(toggleKey) ?? false;
-  const tailWindow =
-    capToTail && !expanded
-      ? takeTrailingLines(sanitizedText, SCRIPT_OUTPUT_LINES_PER_ROW)
-      : null;
+  const tailWindow = expanded
+    ? null
+    : takeTrailingLines(sanitizedText, SCRIPT_OUTPUT_LINES_PER_ROW);
   const segments = splitTextIntoLineSegments(
     tailWindow ? tailWindow.text : sanitizedText,
     SCRIPT_OUTPUT_LINES_PER_ROW
@@ -2425,7 +2469,7 @@ function pushScriptOutputRows({
 
   const hiddenLineCount = tailWindow?.hiddenLineCount ?? 0;
   // The toggle earns its line only when it has something to reveal or undo.
-  const showTailToggle = capToTail && (hiddenLineCount > 0 || expanded);
+  const showTailToggle = hiddenLineCount > 0 || expanded;
 
   for (const [index, segment] of segments.entries()) {
     const isLastSegment = index === segments.length - 1;
@@ -2436,6 +2480,10 @@ function pushScriptOutputRows({
       text: segment,
       isFirstSegment: index === 0,
       isLastSegment,
+      // Above the earliest line kept, so not while lines are hidden.
+      ...(outputCut && index === 0 && hiddenLineCount === 0
+        ? { outputCut: true }
+        : {}),
       tailToggle:
         showTailToggle && isLastSegment
           ? { key: toggleKey, hiddenLineCount, expanded }
@@ -2666,13 +2714,15 @@ function buildParallelGroupHeaderRow(
 }
 
 /**
- * A child attempt's latest event, built the way the child's own view builds its
- * output (from the tail the host sends) and adopted into the parent's step. It
- * shares the parent's layout and the diff collapse default, so a diff in it
- * follows the output pane's collapse setting; its expansion state lives in the
- * parent's maps under the attempt's key prefix.
+ * The rows under a child attempt's summary, built the way the child's own view
+ * builds its output (from the tail the host sends) and adopted into the
+ * parent's step: a fixed-height window of its last events while it runs,
+ * what it ended with once it stopped. They share the parent's layout and the
+ * diff collapse default, so a diff in them follows the output pane's collapse
+ * setting; their expansion state lives in the parent's maps under the
+ * attempt's key prefix.
  */
-function buildChildLatestRows(
+function buildChildOutputRows(
   input: BuildOutputRowsInput,
   child: ChildRunRowData,
   childKey: string,
@@ -2680,6 +2730,7 @@ function buildChildLatestRows(
 ): OutputRenderRow[] {
   const prefix = childLatestKeyPrefix(childKey);
   const latest = child.latestOutput;
+  const live = isExecutionBusy(child.executionState);
   const builtRows = latest
     ? buildOutputRows({
         allMessages: mapOrderedHistoryEntriesToMessages(
@@ -2690,7 +2741,7 @@ function buildChildLatestRows(
         finalStep: null,
         streamingChunks: {},
         finalStepStreamingChunks: {},
-        isExecutionActive: isExecutionBusy(child.executionState),
+        isExecutionActive: live,
         showChangeActions: false,
         isViewingHistory: true,
         historyOutputs: null,
@@ -2718,9 +2769,37 @@ function buildChildLatestRows(
         outputContentWidth: input.outputContentWidth,
         collapsedToolOutputLineCount: input.collapsedToolOutputLineCount,
         wordWrap: input.wordWrap,
+        cutScriptOutputKeys: new Set(latest.cutScriptOutput),
       }).rows
     : [];
-  return selectChildLatestRows(builtRows, child, prefix, target);
+  const labelRow = (label: string): SubWorkflowLatestLabelRow => ({
+    key: `${childKey}:latest`,
+    rowKind: OUTPUT_ROW_KINDS.SUB_WORKFLOW_LATEST_LABEL,
+    target,
+    label,
+    estimateSize: 0,
+  });
+  if (live) {
+    const windowRows = selectChildLiveRows(builtRows, prefix, target);
+    if (windowRows.length === 0) return [];
+    return [
+      labelRow(SUB_WORKFLOW_DASHBOARD_LABELS.liveOutput),
+      {
+        key: `${childKey}:live`,
+        rowKind: OUTPUT_ROW_KINDS.SUB_WORKFLOW_LIVE_WINDOW,
+        target,
+        rows: windowRows,
+        heightPx: childLiveWindowHeight(
+          input.outputFontSize ?? DEFAULT_OUTPUT_FONT_SIZE
+        ),
+        estimateSize: 0,
+      },
+    ];
+  }
+  const settledRows = selectChildSettledRows(builtRows, child, prefix, target);
+  return settledRows.length > 0
+    ? [labelRow(SUB_WORKFLOW_DASHBOARD_LABELS.latestOutput), ...settledRows]
+    : [];
 }
 
 export function buildOutputRows(
@@ -2782,16 +2861,7 @@ export function buildOutputRows(
         child,
         estimateSize: 0,
       });
-      const latestRows = buildChildLatestRows(input, child, childKey, target);
-      if (latestRows.length > 0) {
-        rows.push({
-          key: `${childKey}:latest`,
-          rowKind: OUTPUT_ROW_KINDS.SUB_WORKFLOW_LATEST_LABEL,
-          target,
-          estimateSize: 0,
-        });
-        rows.push(...latestRows);
-      }
+      rows.push(...buildChildOutputRows(input, child, childKey, target));
       rows[rows.length - 1].groupEnd = true;
     }
   };
@@ -3565,7 +3635,6 @@ export function buildOutputRows(
             baseKey: `${attemptKey}:streaming-response`,
             target,
             text: streamingChunk,
-            capToTail: true,
             expansionState: input.scriptOutputExpansionState,
           });
         } else {
@@ -3604,8 +3673,10 @@ export function buildOutputRows(
             text: output.scriptOutput
               ? getScriptOutputText(output.scriptOutput)
               : (responseText ?? ""),
-            capToTail: false,
             expansionState: input.scriptOutputExpansionState,
+            outputCut: input.cutScriptOutputKeys?.has(
+              outputMessageIdentityKey(message)
+            ),
           });
         } else {
           rows.push({

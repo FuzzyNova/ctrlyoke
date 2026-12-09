@@ -174,6 +174,10 @@ The number of lines shown before a result collapses is **Collapsed tool output
 lines** in **Settings → General** (`ui.collapsedToolOutputLineCount`, default
 3).
 
+A script's output (a script step, a pre-condition or an end condition) shows
+its last 30 lines, while it runs and after it finishes. **show full output**
+below it expands it to every line, and **show less** collapses it again.
+
 ## Tool calls {#tool-calls}
 
 A tool call shows the tool's name with its key parameters. For an MCP tool the

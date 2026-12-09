@@ -4053,6 +4053,18 @@ describe("outputRows", () => {
         (row) => row.rowKind === OUTPUT_ROW_KINDS.SCRIPT_OUTPUT
       );
 
+    /** Completed output with its tail toggle expanded, so all of it shows. */
+    const expandedScriptRows = (response: string) => {
+      const toggleKey = scriptRows(buildScriptRows({ response }))[0].tailToggle
+        ?.key;
+      return scriptRows(
+        buildScriptRows({
+          response,
+          scriptOutputExpansionState: new Map([[toggleKey ?? "", true]]),
+        })
+      );
+    };
+
     it("sanitizes streamed and completed script output before row rendering", () => {
       const raw = "\u001b[36mcyan\u001b[39m\r\nnext\u0007";
 
@@ -4069,9 +4081,24 @@ describe("outputRows", () => {
       }
     });
 
-    it("splits completed output into bounded slices that rejoin to the original", () => {
-      const response = scriptLines(SCRIPT_OUTPUT_LINES_PER_ROW * 3 + 4);
+    it("shows only the tail of completed output until it is expanded", () => {
+      const response = scriptLines(SCRIPT_OUTPUT_LINES_PER_ROW + 12);
       const rows = scriptRows(buildScriptRows({ response }));
+
+      expect(rows).toHaveLength(1);
+      expect(rows[0].text.split("\n")).toHaveLength(
+        SCRIPT_OUTPUT_LINES_PER_ROW
+      );
+      expect(rows[0].text.startsWith("line 1\n")).toBe(false);
+      expect(rows[0].tailToggle).toMatchObject({
+        hiddenLineCount: 12,
+        expanded: false,
+      });
+    });
+
+    it("splits expanded completed output into bounded slices that rejoin to the original", () => {
+      const response = scriptLines(SCRIPT_OUTPUT_LINES_PER_ROW * 3 + 4);
+      const rows = expandedScriptRows(response);
 
       expect(rows).toHaveLength(4);
       expect(rows.map((row) => row.text).join("\n")).toBe(response);
@@ -4080,16 +4107,15 @@ describe("outputRows", () => {
           SCRIPT_OUTPUT_LINES_PER_ROW
         );
       }
-      // Completed output has stopped changing, so nothing is withheld.
-      expect(rows.some((row) => row.tailToggle)).toBe(false);
+      expect(rows[rows.length - 1].tailToggle).toMatchObject({
+        expanded: true,
+      });
       expect(new Set(rows.map((row) => row.key)).size).toBe(rows.length);
     });
 
     it("marks only the outer slices so the block's chrome is charged once", () => {
-      const rows = scriptRows(
-        buildScriptRows({
-          response: scriptLines(SCRIPT_OUTPUT_LINES_PER_ROW * 3),
-        })
+      const rows = expandedScriptRows(
+        scriptLines(SCRIPT_OUTPUT_LINES_PER_ROW * 3)
       );
 
       expect(rows.map((row) => row.isFirstSegment)).toEqual([
@@ -4158,10 +4184,8 @@ describe("outputRows", () => {
     });
 
     it("splits the block's vertical chrome across the outer slices", () => {
-      const split = scriptRows(
-        buildScriptRows({
-          response: scriptLines(SCRIPT_OUTPUT_LINES_PER_ROW * 2),
-        })
+      const split = expandedScriptRows(
+        scriptLines(SCRIPT_OUTPUT_LINES_PER_ROW * 2)
       );
       const single = scriptRows(
         buildScriptRows({ response: scriptLines(SCRIPT_OUTPUT_LINES_PER_ROW) })

@@ -8,10 +8,14 @@ import type { ChildRunRowData } from "@root/types/WebviewMessageTypes";
 import type { OutputMessageTarget } from "./outputProjection";
 import type { ErrorRow, OutputRenderRow } from "./outputRows";
 
+/** How many of a running child's latest events its live window draws. */
+export const CHILD_LIVE_WINDOW_EVENTS = 4;
+
 /**
  * Rows that frame a step's output rather than being part of it. A child's
- * latest event is never one of these: its step header and usage footer
- * describe the child's own step, which the parent's summary already covers.
+ * event is never one of these: its step header and usage footer describe the
+ * child's own step, which the parent's summary already covers. A settled
+ * script block keeps its footer (`STATS`), which carries the exit code.
  */
 const FRAMING_ROW_KINDS: ReadonlySet<OutputRowKind> = new Set([
   OUTPUT_ROW_KINDS.STEP_ANCHOR,
@@ -25,7 +29,16 @@ const FRAMING_ROW_KINDS: ReadonlySet<OutputRowKind> = new Set([
   OUTPUT_ROW_KINDS.SUB_WORKFLOW_HEADER,
   OUTPUT_ROW_KINDS.SUB_WORKFLOW_CHILD,
   OUTPUT_ROW_KINDS.SUB_WORKFLOW_LATEST_LABEL,
+  OUTPUT_ROW_KINDS.SUB_WORKFLOW_LIVE_WINDOW,
 ]);
+
+function isFraming(row: OutputRenderRow): boolean {
+  return FRAMING_ROW_KINDS.has(row.rowKind);
+}
+
+function isScriptBlockRow(row: OutputRenderRow): boolean {
+  return row.rowKind === OUTPUT_ROW_KINDS.STATS || !isFraming(row);
+}
 
 /**
  * The namespace of a child attempt's latest-event rows in the parent's row
@@ -60,22 +73,51 @@ function isErrorRow(row: OutputRenderRow): boolean {
 }
 
 /**
- * The rows that make up the event ending at `end`: one row, or every slice of
- * a script's output, which the build cuts into bounded rows of one block.
+ * Event rows grouped into events: one row each, except a script's output,
+ * which the build cuts into bounded slices of one event.
  */
-function eventRowsEndingAt(
-  rows: readonly OutputRenderRow[],
-  end: number
-): OutputRenderRow[] {
-  let start = end;
-  for (;;) {
-    const row = rows[start];
-    if (row.rowKind !== OUTPUT_ROW_KINDS.SCRIPT_OUTPUT || row.isFirstSegment)
-      break;
-    if (rows[start - 1]?.rowKind !== OUTPUT_ROW_KINDS.SCRIPT_OUTPUT) break;
-    start--;
+function splitEvents(rows: readonly OutputRenderRow[]): OutputRenderRow[][] {
+  const events: OutputRenderRow[][] = [];
+  for (const row of rows) {
+    const previous = events[events.length - 1];
+    if (
+      row.rowKind === OUTPUT_ROW_KINDS.SCRIPT_OUTPUT &&
+      !row.isFirstSegment &&
+      previous?.[previous.length - 1]?.rowKind ===
+        OUTPUT_ROW_KINDS.SCRIPT_OUTPUT
+    )
+      previous.push(row);
+    else events.push([row]);
   }
-  return rows.slice(start, end + 1);
+  return events;
+}
+
+/**
+ * Built rows grouped into the blocks they frame: an attempt's rows, from the
+ * row flagged `groupStart` to the one flagged `groupEnd`. A row outside
+ * any attempt (a status line) is a block of its own.
+ */
+function splitBlocks(rows: readonly OutputRenderRow[]): OutputRenderRow[][] {
+  const blocks: OutputRenderRow[][] = [];
+  let open: OutputRenderRow[] | null = null;
+  for (const row of rows) {
+    if (row.groupStart) {
+      open = [];
+      blocks.push(open);
+    }
+    if (open) open.push(row);
+    else blocks.push([row]);
+    if (row.groupEnd) open = null;
+  }
+  return blocks.filter((block) => block.some((row) => !isFraming(row)));
+}
+
+function hasRowKind(block: readonly OutputRenderRow[], kind: OutputRowKind) {
+  return block.some((row) => row.rowKind === kind);
+}
+
+function lastEvent(rows: readonly OutputRenderRow[]): OutputRenderRow[] {
+  return splitEvents(rows.filter((row) => !isFraming(row))).pop() ?? [];
 }
 
 /** A built row moved into the parent: namespaced, and part of the parent's step. */
@@ -125,35 +167,53 @@ function adoptRow(
 }
 
 /**
- * The child's latest event, from the rows its own view would build for the
- * tail of its output: the last row that is not framing. When that is an error,
- * or the child failed, the error comes with the last event before it, so the
- * parent shows what the child was doing when it failed. A failed child whose
- * output ends without an error row gets one from its recorded failure.
+ * A running child's live window: its last few events, from the rows its own
+ * view would build for the tail of its output.
+ */
+export function selectChildLiveRows(
+  builtRows: readonly OutputRenderRow[],
+  prefix: string,
+  target: OutputMessageTarget
+): OutputRenderRow[] {
+  return splitEvents(builtRows.filter((row) => !isFraming(row)))
+    .slice(-CHILD_LIVE_WINDOW_EVENTS)
+    .flat()
+    .map((row) => adoptRow(row, prefix, target));
+}
+
+/**
+ * What a child that has stopped ended with, from the rows its own view would
+ * build for the tail of its output:
+ *
+ * - its last error, with the event before it, so the parent shows what the
+ *   child was doing when it failed;
+ * - a condition script's whole block (command, output, verdict) after the
+ *   last event of the attempt before it, normally the response it checked;
+ * - a script step's whole block, exit line included;
+ * - otherwise its last event, normally the final response.
+ *
+ * A failed child whose output ends without an error row gets one from its
+ * recorded failure.
  *
  * The rows are read-only: they are flagged `isChildLatestEvent`, which drops
  * file undo, and the child build has no workspace snapshot, undo record or
  * change actions.
  */
-export function selectChildLatestRows(
+export function selectChildSettledRows(
   builtRows: readonly OutputRenderRow[],
   child: ChildRunRowData,
   prefix: string,
   target: OutputMessageTarget
 ): OutputRenderRow[] {
-  const events = builtRows.filter((row) => !FRAMING_ROW_KINDS.has(row.rowKind));
-  const lastIndex = events.length - 1;
-  const last = events[lastIndex];
+  const events = splitEvents(builtRows.filter((row) => !isFraming(row)));
+  const lastRow = events[events.length - 1]?.[0];
   let selected: OutputRenderRow[];
-  if (last && isErrorRow(last)) {
-    let previous = lastIndex - 1;
-    while (previous >= 0 && isErrorRow(events[previous])) previous--;
-    selected = [
-      ...(previous >= 0 ? eventRowsEndingAt(events, previous) : []),
-      last,
-    ];
+  if (lastRow && isErrorRow(lastRow)) {
+    let previous = events.length - 2;
+    while (previous >= 0 && isErrorRow(events[previous][0])) previous--;
+    selected = [...(previous >= 0 ? events[previous] : []), lastRow];
   } else {
-    selected = last ? eventRowsEndingAt(events, lastIndex) : [];
+    selected = selectLastBlock(builtRows);
     if (
       child.executionState === EXECUTION_STATES.ERROR &&
       child.failureMessage
@@ -169,4 +229,23 @@ export function selectChildLatestRows(
     }
   }
   return selected.map((row) => adoptRow(row, prefix, target));
+}
+
+function selectLastBlock(builtRows: readonly OutputRenderRow[]) {
+  const blocks = splitBlocks(builtRows);
+  const last = blocks[blocks.length - 1];
+  if (!last) return [];
+  if (hasRowKind(last, OUTPUT_ROW_KINDS.SCRIPT_VERDICT)) {
+    const before = blocks
+      .slice(0, -1)
+      .reverse()
+      .find((block) => !hasRowKind(block, OUTPUT_ROW_KINDS.SCRIPT_VERDICT));
+    return [
+      ...(before ? lastEvent(before) : []),
+      ...last.filter(isScriptBlockRow),
+    ];
+  }
+  if (hasRowKind(last, OUTPUT_ROW_KINDS.SCRIPT_COMMAND))
+    return last.filter(isScriptBlockRow);
+  return lastEvent(last);
 }

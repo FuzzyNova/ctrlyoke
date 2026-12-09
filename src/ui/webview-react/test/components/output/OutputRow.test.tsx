@@ -338,6 +338,7 @@ describe("OutputRow snapshot diffs", () => {
             target: TARGET,
             estimateSize: 24,
             rowKind: OUTPUT_ROW_KINDS.SUB_WORKFLOW_LATEST_LABEL,
+            label: SUB_WORKFLOW_DASHBOARD_LABELS.latestOutput,
           }}
           isExecutionActive={false}
         />
@@ -350,12 +351,66 @@ describe("OutputRow snapshot diffs", () => {
     );
 
     expect(container).toHaveTextContent(
-      SUB_WORKFLOW_DASHBOARD_LABELS.latestEvent
+      SUB_WORKFLOW_DASHBOARD_LABELS.latestOutput
     );
     expect(container).toHaveTextContent("src/A.ts");
     expect(
       screen.queryByRole("button", { name: "Undo file operation" })
     ).toBeNull();
+  });
+
+  it("draws a running child's events inside an inert window of the row's fixed height", () => {
+    render(
+      <OutputRow
+        row={{
+          key: "child-live",
+          target: TARGET,
+          estimateSize: 0,
+          rowKind: OUTPUT_ROW_KINDS.SUB_WORKFLOW_LIVE_WINDOW,
+          heightPx: 168,
+          rows: [
+            {
+              key: "child-live:script",
+              target: TARGET,
+              estimateSize: 40,
+              rowKind: OUTPUT_ROW_KINDS.SCRIPT_OUTPUT,
+              text: "compiling",
+              isFirstSegment: true,
+              isLastSegment: true,
+              isChildLatestEvent: true,
+            },
+          ],
+        }}
+        isExecutionActive
+      />
+    );
+
+    const frame = screen.getByTestId("child-live-window");
+    expect(frame).toHaveStyle({ height: "168px" });
+    expect(frame).toHaveAttribute("inert");
+    expect(frame).toHaveTextContent("compiling");
+  });
+
+  it("says above a child's script output that the host cut it", () => {
+    render(
+      <OutputRow
+        row={{
+          key: "child-script",
+          target: TARGET,
+          estimateSize: 40,
+          rowKind: OUTPUT_ROW_KINDS.SCRIPT_OUTPUT,
+          text: "last lines",
+          isFirstSegment: true,
+          isLastSegment: true,
+          outputCut: true,
+        }}
+        isExecutionActive={false}
+      />
+    );
+
+    expect(
+      screen.getByText(SUB_WORKFLOW_DASHBOARD_LABELS.outputCut)
+    ).toBeInTheDocument();
   });
 
   it("shows redo only for files undone in the current step record", () => {

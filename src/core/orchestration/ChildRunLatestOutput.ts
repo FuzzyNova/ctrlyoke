@@ -1,3 +1,4 @@
+import { isPromptExecutionPhase } from "../../types/DashboardConstants";
 import {
   TIMELINE_EVENT_TYPES,
   type CliOutputChunkAppendedEvent,
@@ -9,6 +10,7 @@ import {
   type WorkflowTimelineEvent,
 } from "../../types/WorkflowTimelineTypes";
 import type { ChildRunLatestOutput } from "../../types/WebviewMessageTypes";
+import { cliEntryIdentityKey } from "../../utils/OutputAttemptIdentity";
 import { getCliEntryKey } from "./OutputHistoryTimelineAdapter";
 import type { OutputHistoryTimelineAdapter } from "./OutputHistoryTimelineAdapter";
 
@@ -41,9 +43,11 @@ type AttemptEvent = Exclude<WindowEvent, StatusMessageRecordedEvent>;
 /**
  * The tail of a child run's timeline, kept incrementally while the parent's
  * child rows refresh: its last few output events, plus the latest aggregate
- * and script record of every attempt those events belong to. Projected
- * through the history adapter, it is the child's output as its own view would
- * build it, cut down to what the parent's "Latest event" rows draw.
+ * and script record of every attempt those events belong to, plus the latest
+ * prompt attempt however far back it is, so a settled child whose last step
+ * ran an end condition still has the response the condition checked.
+ * Projected through the history adapter, it is the child's output as its own
+ * view would build it, cut down to what the parent draws under the child.
  *
  * Immutable: `add` returns a new state, so a cached state is never changed by
  * a read that a cache clear has since voided.
@@ -53,10 +57,25 @@ export interface ChildRunLatestOutputState {
   readonly window: readonly WindowEvent[];
   readonly aggregates: ReadonlyMap<string, CliOutputRecordedEvent>;
   readonly scripts: ReadonlyMap<string, ScriptExecutionRecordedEvent>;
+  /**
+   * The latest prompt-phase attempt's aggregate. Its attempt stays referenced,
+   * so `aggregates` keeps it after the window has moved past it.
+   */
+  readonly response?: CliOutputRecordedEvent;
+  /**
+   * Attempts whose script output was cut to its tail, mapped to the identity
+   * key (`cliEntryIdentityKey`) the webview finds their messages by.
+   */
+  readonly cut: ReadonlyMap<string, string>;
 }
 
 export function emptyChildRunLatestOutputState(): ChildRunLatestOutputState {
-  return { window: [], aggregates: new Map(), scripts: new Map() };
+  return {
+    window: [],
+    aggregates: new Map(),
+    scripts: new Map(),
+    cut: new Map(),
+  };
 }
 
 function attemptKeyOf(event: AttemptEvent | ScriptExecutionRecordedEvent) {
@@ -74,10 +93,26 @@ function windowKeyOf(event: WindowEvent): string | undefined {
     : attemptKeyOf(event);
 }
 
+function identityKeyOf(event: AttemptEvent | ScriptExecutionRecordedEvent) {
+  return cliEntryIdentityKey({
+    target: event.target,
+    runIndex: event.runIndex ?? 0,
+    attemptIndex: event.attemptIndex,
+    phase: event.phase,
+  });
+}
+
 function tail(text: string): string {
   return text.length > WINDOW_TEXT_CHARS
     ? text.slice(-WINDOW_TEXT_CHARS)
     : text;
+}
+
+function isCut(stdout: string | undefined, stderr: string | undefined) {
+  return (
+    (stdout?.length ?? 0) > WINDOW_TEXT_CHARS ||
+    (stderr?.length ?? 0) > WINDOW_TEXT_CHARS
+  );
 }
 
 /**
@@ -168,11 +203,18 @@ export function addChildRunLatestOutputEvents(
   let window = [...state.window];
   const aggregates = new Map(state.aggregates);
   const scripts = new Map(state.scripts);
+  const cut = new Map(state.cut);
+  let response = state.response;
   for (const event of events) {
     switch (event.eventType) {
       case TIMELINE_EVENT_TYPES.CLI_OUTPUT_RECORDED: {
         const trimmed = trimAggregate(event);
-        aggregates.set(attemptKeyOf(event), trimmed);
+        const key = attemptKeyOf(event);
+        aggregates.set(key, trimmed);
+        const script = event.payload.cliOutput.scriptOutput;
+        if (script && isCut(script.stdout, script.stderr))
+          cut.set(key, identityKeyOf(event));
+        if (isPromptExecutionPhase(event.phase)) response = trimmed;
         // An attempt with no streamed output (a prompt that failed before it
         // started, a silent script) is still the latest thing that happened.
         window.push(trimmed);
@@ -183,18 +225,24 @@ export function addChildRunLatestOutputEvents(
       case TIMELINE_EVENT_TYPES.STATUS_MESSAGE_RECORDED:
         window.push(event);
         break;
-      case TIMELINE_EVENT_TYPES.SCRIPT_EXECUTION_RECORDED:
-        scripts.set(attemptKeyOf(event), trimScript(event));
+      case TIMELINE_EVENT_TYPES.SCRIPT_EXECUTION_RECORDED: {
+        const key = attemptKeyOf(event);
+        scripts.set(key, trimScript(event));
+        if (isCut(event.payload.stdout, event.payload.stderr))
+          cut.set(key, identityKeyOf(event));
         break;
+      }
     }
   }
   window = trimWindow(window);
   const referenced = new Set(
     window.flatMap((event) => windowKeyOf(event) ?? [])
   );
+  if (response) referenced.add(attemptKeyOf(response));
   for (const map of [aggregates, scripts])
     for (const key of map.keys()) if (!referenced.has(key)) map.delete(key);
-  return { window, aggregates, scripts };
+  for (const key of cut.keys()) if (!referenced.has(key)) cut.delete(key);
+  return { window, aggregates, scripts, response, cut };
 }
 
 /**
@@ -220,5 +268,6 @@ export function projectChildRunLatestOutput(
   return {
     orderedEntries: history.orderedEntries,
     activityEntries: history.activityEntries ?? [],
+    ...(state.cut.size > 0 ? { cutScriptOutput: [...state.cut.values()] } : {}),
   };
 }

@@ -2424,11 +2424,17 @@ export interface OutputHistoryLoadedMessage {
 /**
  * The tail of a child run's output, projected like a run's whole history
  * (`OutputHistoryTimelineAdapter.project`) but from only its last few output
- * events. The parent builds its "Latest event" rows from it.
+ * events, plus the response before the child's last step. The parent builds
+ * the output under the child's summary from it.
  */
 export interface ChildRunLatestOutput {
   orderedEntries: WorkflowOutputHistory["orderedEntries"];
   activityEntries: NonNullable<WorkflowOutputHistory["activityEntries"]>;
+  /**
+   * Attempts (`cliEntryIdentityKey`) whose script output the host cut to its
+   * tail. The parent says so above that output.
+   */
+  cutScriptOutput?: string[];
 }
 
 /** Host projection of one child attempt; rows are ordered by step, pass, then attempt ascending. */

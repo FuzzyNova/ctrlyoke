@@ -85,7 +85,9 @@ function getScrollSeekRowLabel(row: OutputRenderRow): string {
     case OUTPUT_ROW_KINDS.SUB_WORKFLOW_CHILD:
       return SUB_WORKFLOW_DASHBOARD_LABELS.childRowSearchLabel;
     case OUTPUT_ROW_KINDS.SUB_WORKFLOW_LATEST_LABEL:
-      return SUB_WORKFLOW_DASHBOARD_LABELS.latestEvent;
+      return row.label;
+    case OUTPUT_ROW_KINDS.SUB_WORKFLOW_LIVE_WINDOW:
+      return SUB_WORKFLOW_DASHBOARD_LABELS.liveOutput;
     case OUTPUT_ROW_KINDS.FINAL_STEP_LABEL:
       return row.label;
     case OUTPUT_ROW_KINDS.HEADLESS_APPROVAL:

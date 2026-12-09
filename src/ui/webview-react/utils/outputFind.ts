@@ -171,6 +171,8 @@ function getBaseOutputRowSearchSegments(
     case OUTPUT_ROW_KINDS.PARALLEL_GROUP_HEADER:
     case OUTPUT_ROW_KINDS.SUB_WORKFLOW_CHILD:
     case OUTPUT_ROW_KINDS.SUB_WORKFLOW_LATEST_LABEL:
+    // Clipped and changing every refresh: a match in it could not be shown.
+    case OUTPUT_ROW_KINDS.SUB_WORKFLOW_LIVE_WINDOW:
     case OUTPUT_ROW_KINDS.ATTEMPT_GROUP_SUMMARY:
       return [];
     case OUTPUT_ROW_KINDS.SCRIPT_VERDICT: {
