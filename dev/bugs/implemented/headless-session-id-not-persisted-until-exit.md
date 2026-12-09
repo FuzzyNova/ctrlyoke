@@ -2,7 +2,7 @@
 
 - **Found:** 2026-12-08 by Claude, while investigating `final-step-runtime-writes-land-on-appended-step.md`
 - **Area:** `src/core/harness/shared/HeadlessLogTail.ts`, `src/core/harness/shared/CliExecutionRunner.ts`
-- **Severity:** medium
+- **Resolution:** fixed in this commit
 
 ## Symptom
 

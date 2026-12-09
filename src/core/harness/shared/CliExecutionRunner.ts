@@ -1372,6 +1372,9 @@ export class CliExecutionRunner {
           promptText: session.promptForSessionLog,
           startTime: session.executionStartTime,
           resolvedSessionId: session.resolvedSessionId,
+          onSessionIdResolved: (sessionId) => {
+            void this.persistResolvedSessionId(session, sessionId);
+          },
           workspaceRoot: this.deps.runtimeState.getWorkspaceRoot(),
           model,
           extractSessionIdFromStdout:

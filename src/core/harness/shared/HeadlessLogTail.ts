@@ -18,6 +18,7 @@ export interface HeadlessLogTailOptions {
   promptText: string;
   startTime: Date;
   resolvedSessionId?: string;
+  onSessionIdResolved?: (sessionId: string) => void;
   workspaceRoot?: string;
   model?: string;
   extractSessionIdFromStdout?: (chunk: string) => string | undefined;
@@ -332,15 +333,20 @@ export class HeadlessLogTail {
       return;
     }
     this.sessionId = sessionId;
-    this.onSessionIdResolved();
+    this.onSessionIdResolved(sessionId);
     if (this.started && !this.finished) {
       void this.enqueueTick("control-channel session ID");
     }
   }
 
   /** Abandon a sessionless discovery so the next tick uses the known ID. */
-  private onSessionIdResolved(): void {
+  private onSessionIdResolved(sessionId: string): void {
     this.sessionlessDiscoveryAbort?.abort();
+    try {
+      this.options.onSessionIdResolved?.(sessionId);
+    } catch (error) {
+      Log.warn("[HeadlessLogTail] Session-ID observer failed:", error);
+    }
   }
 
   getResult(): HeadlessLogTailResult {
@@ -372,7 +378,7 @@ export class HeadlessLogTail {
         this.sessionId = sessionId;
         this.stdoutRemainder = "";
         Log.debug(`[HeadlessLogTail] Session ID from stdout: ${sessionId}`);
-        this.onSessionIdResolved();
+        this.onSessionIdResolved(sessionId);
         return;
       }
     } catch (error) {
