@@ -46,6 +46,13 @@ finalStep:
   agent: workflow-orchestrator
   mcpServers:
     - ctrlyoke
+    - id: playwright
+      description: control the web
+      autoApprove: true
+      command: npx
+      args:
+        - "@playwright/mcp@latest"
+        - --isolated
   # Each pass is a fresh session; the previous pass's output is attached so
   # it can see what was queued last time.
   resumeSession: false

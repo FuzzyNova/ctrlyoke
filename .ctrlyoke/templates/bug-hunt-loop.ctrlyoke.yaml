@@ -46,6 +46,13 @@ finalStep:
   agent: workflow-orchestrator
   mcpServers:
     - ctrlyoke
+    - id: playwright
+      description: control the web
+      autoApprove: true
+      command: npx
+      args:
+        - "@playwright/mcp@latest"
+        - --isolated
   # Each pass is a fresh session; the previous pass's output is attached so
   # it can pick a different area to hunt in or follow up on the last round.
   resumeSession: false
@@ -93,10 +100,12 @@ finalStep:
     - Read recent git history. Recently landed changes have had the least testing, so
       they're the most likely to contain bugs.
     - Look for security vulnerabilities.
+    - use playwright to drive the real dashboard after starting a dev server
+    - use subagents to help examine the codebase
+    - you have permission to drive real harnesses or run short test workflows, or run parts of the test:harness suite.
 
     If you run a real harness (from the dashboard or the CLI), keep this run cheap: use
-    cheap or free models. The opencode-cli harness with the opencode/big-pickle model is
-    free and a good choice for testing.
+    cheap or free models (haiku, gpt-6-luna, gemini hydrogen).
 
     Before you file anything:
     - Check @dev/bugs/backlog/ and dev/bugs/rejected/ so you don't file a duplicate or
