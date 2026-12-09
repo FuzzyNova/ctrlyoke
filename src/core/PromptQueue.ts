@@ -70,7 +70,10 @@ import {
  */
 type InternalQueueState = Omit<QueueState, keyof WorkflowRuntimeState>;
 import type { WorkingFile } from "../types/CtrlYokeTypes";
-import type { WorkflowWorkingFilePersistence } from "../types/WorkflowContextTypes";
+import type {
+  RuntimeStepTarget,
+  WorkflowWorkingFilePersistence,
+} from "../types/WorkflowContextTypes";
 import {
   QUEUE_POSITION,
   resolveQueueInsertIndex,
@@ -2024,9 +2027,7 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
    * `promptIndex === steps.length` addresses the workflow finalStep.
    */
   async persistSessionId(
-    target:
-      | number
-      | import("../types/WorkflowContextTypes").RuntimeStepTarget,
+    target: number | RuntimeStepTarget,
     sessionId: string
   ): Promise<void> {
     const step =
@@ -2043,13 +2044,8 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
     ) {
       return;
     }
-    if (typeof target === "number") {
-      await this.persistRuntimeMetadata(target, { sessionId });
-    } else {
-      if (!step) return;
-      step._runtime = { ...step._runtime, sessionId };
-      await this.updateWorkingFile();
-    }
+    step._runtime = { ...step._runtime, sessionId };
+    await this.updateWorkingFile();
   }
 
   /** The `_runtime` of a queue step, or of the finalStep at `steps.length`. */
@@ -2069,9 +2065,9 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
   }
 
   private getRuntimeStepByTarget(
-    target: import("../types/WorkflowContextTypes").RuntimeStepTarget
+    target: RuntimeStepTarget
   ): WorkflowStep | undefined {
-    if (target.kind === "finalStep") {
+    if (target.kind === FINAL_STEP_PHASES.FINAL_STEP) {
       return this.workflowFile?.finalStep;
     }
     const stepIndex = findStepIndexById(this.state.steps, target.stepId);

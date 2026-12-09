@@ -100,6 +100,7 @@ import type { HarnessQuotaSnapshot } from "../types/UsageTypes";
 import {
   WorkflowContext,
   type ExecutionWorkspace,
+  type RuntimeStepTarget,
 } from "../types/WorkflowContextTypes";
 import {
   TIMELINE_ATTEMPT_START_REASONS,
@@ -4852,13 +4853,13 @@ export class WorkflowExecutor {
 
   private runtimeTargetFor(
     target: ExecutionTarget
-  ): import("../types/WorkflowContextTypes").RuntimeStepTarget | undefined {
+  ): RuntimeStepTarget | undefined {
     if (target.kind !== FINAL_STEP_PHASES.QUEUE) {
-      return { kind: "finalStep" };
+      return { kind: FINAL_STEP_PHASES.FINAL_STEP };
     }
     const stepId =
       this.promptQueue.getState().steps[target.stepIndex]?._runtime?.stepId;
-    return stepId ? { kind: "queue", stepId } : undefined;
+    return stepId ? { kind: FINAL_STEP_PHASES.QUEUE, stepId } : undefined;
   }
 
   /** Seam for tests to inject a fake clock and timers. */
