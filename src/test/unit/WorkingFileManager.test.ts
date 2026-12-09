@@ -873,6 +873,40 @@ suite("WorkingFileManager", () => {
     assert.strictEqual(persisted.finalStep?._runtime?.startedAt, undefined);
   });
 
+  test("keeps finalStep runtime writes on finalStep after appends", async () => {
+    const workingFilePath = tempFile("final-step-session-after-append");
+    const workingFile = makeMinimalWorkingFile();
+    workingFile.finalStep = { prompt: "final prompt" };
+    await writeTempJson(workingFilePath, workingFile);
+
+    const queue = new PromptQueue();
+    queue.loadPrompts(workingFile, workingFilePath);
+    await queue.appendSteps([{ prompt: "appended one" }, { prompt: "appended two" }]);
+
+    await queue.persistSessionId({ kind: "finalStep" }, "final-session-id");
+    await queue.persistRuntimeMetadata(queue.getState().steps.length, {
+      contextWindowUsed: 123,
+    });
+
+    const persisted = JSON.parse(
+      await fs.readFile(workingFilePath, "utf-8")
+    ) as WorkingFile;
+    assert.strictEqual(
+      executionRuntime(persisted.finalStep as PromptStep)?.sessionId,
+      "final-session-id"
+    );
+    assert.strictEqual(
+      (persisted.finalStep?._runtime as PromptRuntimeMetadata | undefined)
+        ?.contextWindowUsed,
+      123
+    );
+    assert.ok(
+      persisted.steps?.every(
+        (step) => !(step._runtime as PromptRuntimeMetadata | undefined)?.sessionId
+      )
+    );
+  });
+
   test("projects token totals through a later PromptQueue runtime write", async () => {
     const workingFilePath = tempFile("token-total-runtime");
     const workingFile = makeMinimalWorkingFile();

@@ -3251,6 +3251,7 @@ export class WorkflowExecutor {
         {
           promptIndex: sendPromptIndex,
           stepTarget: this.liveUsageKeyFor(target),
+          runtimeTarget: this.runtimeTargetFor(target),
           terminalStepIndex: signedStepIndex,
           allPrompts: state.steps,
           filePath: context.currentPromptFilePath,
@@ -4849,6 +4850,17 @@ export class WorkflowExecutor {
     return stepId ? queueLiveUsageKey(stepId) : undefined;
   }
 
+  private runtimeTargetFor(
+    target: ExecutionTarget
+  ): import("../types/WorkflowContextTypes").RuntimeStepTarget | undefined {
+    if (target.kind !== FINAL_STEP_PHASES.QUEUE) {
+      return { kind: "finalStep" };
+    }
+    const stepId =
+      this.promptQueue.getState().steps[target.stepIndex]?._runtime?.stepId;
+    return stepId ? { kind: "queue", stepId } : undefined;
+  }
+
   /** Seam for tests to inject a fake clock and timers. */
   protected createLiveUsageRecorder(filePath: string): LiveUsageRecorder {
     return new LiveUsageRecorder(filePath);
@@ -6328,6 +6340,7 @@ export class WorkflowExecutor {
                 ? target.stepIndex
                 : state.steps.length,
             stepTarget: this.liveUsageKeyFor(target),
+            runtimeTarget: this.runtimeTargetFor(target),
             // A final-step retry's `currentIndex` is `results.length` — positive,
             // like any queue index — so without this the terminal would fall back
             // to it and disagree with the single signed notation

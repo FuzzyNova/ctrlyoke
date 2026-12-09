@@ -105,8 +105,13 @@ export function getExecutionWorkspaceIdentity(
 export interface WorkflowWorkingFilePersistence {
   updateWorkingFile(skipMerge?: boolean): Promise<void>;
   /** Persist a newly discovered harness session before the prompt completes. */
-  persistSessionId?(promptIndex: number, sessionId: string): Promise<void>;
+  persistSessionId?(target: RuntimeStepTarget, sessionId: string): Promise<void>;
 }
+
+/** Stable address for runtime writes made after queue topology can change. */
+export type RuntimeStepTarget =
+  | { kind: "queue"; stepId: string }
+  | { kind: "finalStep" };
 
 /** Approval request metadata passed from the headless transport to the host. */
 export interface HeadlessApprovalRequestContext {
@@ -162,6 +167,8 @@ export interface WorkflowContext {
   promptIndex: number;
   /** Stable live-usage identity for the queue step or final pass. */
   stepTarget?: string;
+  /** Stable target for runtime persistence; unlike promptIndex, survives appends. */
+  runtimeTarget?: RuntimeStepTarget;
   /** Signed step identity for terminal metadata; falls back to promptIndex when absent. */
   terminalStepIndex?: number;
   allPrompts: WorkflowStep[];

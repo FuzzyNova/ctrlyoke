@@ -2024,10 +2024,15 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
    * `promptIndex === steps.length` addresses the workflow finalStep.
    */
   async persistSessionId(
-    promptIndex: number,
+    target:
+      | number
+      | import("../types/WorkflowContextTypes").RuntimeStepTarget,
     sessionId: string
   ): Promise<void> {
-    const step = this.getRuntimeStep(promptIndex);
+    const step =
+      typeof target === "number"
+        ? this.getRuntimeStep(target)
+        : this.getRuntimeStepByTarget(target);
     // A session belongs to the prompt/script that launched the harness. A
     // stale queue index (notably during parallel retries) must not attach it
     // to a sub-workflow wrapper, whose runtime records child-run linkage.
@@ -2038,7 +2043,13 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
     ) {
       return;
     }
-    await this.persistRuntimeMetadata(promptIndex, { sessionId });
+    if (typeof target === "number") {
+      await this.persistRuntimeMetadata(target, { sessionId });
+    } else {
+      if (!step) return;
+      step._runtime = { ...step._runtime, sessionId };
+      await this.updateWorkingFile();
+    }
   }
 
   /** The `_runtime` of a queue step, or of the finalStep at `steps.length`. */
@@ -2055,6 +2066,16 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
         ? this.workflowFile?.finalStep
         : undefined)
     );
+  }
+
+  private getRuntimeStepByTarget(
+    target: import("../types/WorkflowContextTypes").RuntimeStepTarget
+  ): WorkflowStep | undefined {
+    if (target.kind === "finalStep") {
+      return this.workflowFile?.finalStep;
+    }
+    const stepIndex = findStepIndexById(this.state.steps, target.stepId);
+    return stepIndex >= 0 ? this.state.steps[stepIndex] : undefined;
   }
 
   /**

@@ -1429,9 +1429,9 @@ export class CliExecutionRunner {
 
     const context = session.workflowContext;
     const persistence = context?.workingFilePersistence;
-    if (context && persistence?.persistSessionId) {
+    if (context?.runtimeTarget && persistence?.persistSessionId) {
       try {
-        await persistence.persistSessionId(context.promptIndex, sessionId);
+        await persistence.persistSessionId(context.runtimeTarget, sessionId);
         Log.debug(
           `[CliExecutionRunner] Persisted live session ID: ${sessionId}`
         );
@@ -1451,9 +1451,9 @@ export class CliExecutionRunner {
   ): Promise<void> {
     const context = session.workflowContext;
     const persistence = context?.workingFilePersistence;
-    if (context && persistence?.persistSessionId) {
+    if (context?.runtimeTarget && persistence?.persistSessionId) {
       try {
-        await persistence.persistSessionId(context.promptIndex, "");
+        await persistence.persistSessionId(context.runtimeTarget, "");
       } catch (error) {
         Log.warn(
           "[CliExecutionRunner] Failed to clear rejected live session ID:",
