@@ -10,7 +10,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Saving workspace hooks or MCP servers keeps committed entries that are still awaiting trust approval.
-
 - A forward `read_notes` cursor no longer marks earlier unread notes as read.
 - Hosted workspace viewer status keeps raw Git paths intact, so quoted filenames display and discard correctly.
 - Run import now validates every path Git will apply, including plain diff sections, and accepts non-ASCII filenames quoted with Git's octal escapes.

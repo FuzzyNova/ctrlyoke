@@ -1245,6 +1245,26 @@ suite("ExecutionRootCoordination", function () {
       }
     });
 
+    test("a first read from since 0 marks the notes it returned as read", async () => {
+      const root = await tempDirectory();
+      try {
+        const { registry, reader, writer } = await twoParticipants(root);
+        await registry.postNote(writer.participantId, "early");
+        assert.deepStrictEqual(
+          texts(await registry.readNotes(reader.participantId, { since: 0 })),
+          ["early"]
+        );
+        await registry.postNote(writer.participantId, "later");
+        assert.deepStrictEqual(
+          texts(await registry.readNotes(reader.participantId)),
+          ["later"],
+          "a since-0 read must not leave its notes unread"
+        );
+      } finally {
+        await removeDirectory(root);
+      }
+    });
+
     test("participantsIfChanged reports the list only when membership changes", async () => {
       const root = await tempDirectory();
       try {

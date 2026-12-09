@@ -765,8 +765,7 @@ export class CoordinationParticipantRegistry {
       const readThrough = result.nextCursor ?? boardHead;
       const contiguous =
         options.since === undefined ||
-        (participant.readCursor !== undefined &&
-          options.since <= participant.readCursor);
+        options.since <= (participant.readCursor ?? 0);
       const readCursor =
         filtered || !contiguous
           ? participant.readCursor
