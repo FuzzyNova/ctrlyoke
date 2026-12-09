@@ -1,5 +1,6 @@
 import React from "react";
 import { Icon } from "../shared/Icon";
+import { ContextMenu, type ContextMenuState } from "../shared/ContextMenu";
 
 /** A crumb's chevron menu: other attempts (or passes) of the same step. */
 export interface BreadcrumbCrumbMenu {
@@ -24,45 +25,53 @@ export interface BreadcrumbCrumb {
   menu?: BreadcrumbCrumbMenu;
 }
 
-/** The chevron beside a crumb and the list it opens. */
+/**
+ * The chevron beside a crumb and the menu it opens: a ContextMenu anchored
+ * under the chevron, so it gets the shared menu's keyboard navigation,
+ * Escape and outside-click closing, and touch row height. The current item
+ * carries a check.
+ */
 const CrumbMenu: React.FC<{ menu: BreadcrumbCrumbMenu }> = ({ menu }) => {
-  const [open, setOpen] = React.useState(false);
+  const [menuState, setMenuState] = React.useState<ContextMenuState | null>(
+    null
+  );
+  const triggerRef = React.useRef<HTMLButtonElement>(null);
+
+  const openMenu = () => {
+    const rect = triggerRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    setMenuState({
+      x: rect.left,
+      y: rect.bottom + 2,
+      label: menu.label,
+      items: menu.items.map((item) => ({
+        label: item.label,
+        icon: item.current ? "check" : "blank",
+        disabled: false,
+        onClick: item.onSelect,
+      })),
+    });
+  };
+
   return (
     <span className="relative flex shrink-0">
       <button
+        ref={triggerRef}
         type="button"
         className="flex items-center border-0 bg-transparent p-0 text-description-fg hover:text-foreground cursor-pointer"
-        onClick={() => setOpen(!open)}
-        aria-haspopup="true"
-        aria-expanded={open}
+        // The menu closes on any document pointerdown; keep this one from
+        // closing it first so the click below toggles it shut, not reopens it.
+        onPointerDown={(e) => e.stopPropagation()}
+        onClick={() => (menuState ? setMenuState(null) : openMenu())}
+        aria-haspopup="menu"
+        aria-expanded={menuState !== null}
         aria-label={menu.label}
         title={menu.label}
       >
         <Icon name="chevron-down" />
       </button>
-      {open && (
-        <ul
-          aria-label={menu.label}
-          className="absolute left-0 top-full z-50 mt-1 min-w-32 list-none rounded-sm border border-panel-border bg-editor-bg p-1 shadow-lg"
-        >
-          {menu.items.map((item) => (
-            <li key={item.key}>
-              <button
-                type="button"
-                aria-current={item.current ? "true" : undefined}
-                className="flex w-full items-center gap-2 rounded-sm border-0 bg-transparent px-2 py-1 text-left text-sm text-foreground hover:bg-list-hover-bg"
-                onClick={() => {
-                  setOpen(false);
-                  item.onSelect();
-                }}
-              >
-                <span className={item.current ? "font-semibold" : undefined}>
-                  {item.label}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
+      {menuState && (
+        <ContextMenu {...menuState} onClose={() => setMenuState(null)} />
       )}
     </span>
   );

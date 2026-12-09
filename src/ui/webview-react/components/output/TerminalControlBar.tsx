@@ -378,7 +378,7 @@ export const TerminalControlBar: React.FC<TerminalControlBarProps> = ({
                         key={item.id}
                         type="button"
                         role="menuitem"
-                        className="w-full px-2 py-1.5 text-left text-xs rounded-sm text-foreground hover:bg-list-hover-bg"
+                        className="cy-dropdown-row w-full px-2 py-1.5 text-left text-xs rounded-sm text-foreground hover:bg-list-hover-bg"
                         onClick={() => sendKey(item.sequence)}
                       >
                         {item.label}
@@ -389,7 +389,7 @@ export const TerminalControlBar: React.FC<TerminalControlBarProps> = ({
 
                 <button
                   type="button"
-                  className="w-full shrink-0 border-t border-dropdown-border px-2 py-1.5 text-left text-xs text-link-fg hover:bg-list-hover-bg"
+                  className="cy-dropdown-row w-full shrink-0 border-t border-dropdown-border px-2 py-1.5 text-left text-xs text-link-fg hover:bg-list-hover-bg"
                   onClick={openShortcutSettings}
                 >
                   Add shortcuts...

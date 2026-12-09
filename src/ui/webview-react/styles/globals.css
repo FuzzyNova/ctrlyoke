@@ -1307,6 +1307,11 @@ body.vscode-high-contrast-light {
    The narrow layout's bottom bar (MobileFooterNav) uses
    --cy-footer-nav-button-height: its buttons are wide, so on touchscreens
    they are 8px shorter than the header's.
+   Every dropdown follows the overflow menu: on a touchscreen each row is at
+   least --cy-touch-target tall, and the closed select (`.cy-select-trigger`)
+   is --cy-select-trigger-height. Text grows with its container: inside a
+   touch-text scope (see "Touch typography" below) text-xxs/xs/sm are one
+   step larger.
    ============================================================================ */
 :root {
   --cy-touch-target: 30px;
@@ -1318,6 +1323,7 @@ body.vscode-high-contrast-light {
   --cy-section-header-height: 30px;
   --cy-section-header-button: 24px;
   --cy-exit-button-size: var(--cy-section-header-button);
+  --cy-select-trigger-height: 1.75rem;
 }
 
 @media (pointer: coarse) {
@@ -1333,6 +1339,7 @@ body.vscode-high-contrast-light {
     --cy-section-header-button: 32px;
     --cy-section-header-icon: 22px;
     --cy-editor-footer-icon: 20px;
+    --cy-select-trigger-height: calc(var(--cy-touch-target) - 4px);
   }
 
   /* Touchscreen icon sizes. Every icon in a button of a section header or
@@ -1362,6 +1369,60 @@ body.vscode-high-contrast-light {
   .cy-footer-icon-btn img {
     width: var(--cy-editor-footer-icon) !important;
     height: var(--cy-editor-footer-icon) !important;
+  }
+
+  /* Touch typography. Tailwind's text-* utilities read --text-*, so
+     redefining them on a container makes every text-xxs/xs/sm inside it one
+     step larger. The scopes are the containers that grow on a touchscreen:
+     section headers and panel title bars, the editor footer, the workflow
+     switcher button, every dropdown popup and closed select, and any surface
+     marked `.cy-touch-text` (the Workflow and Prompt Properties panels).
+     Popups portal to document.body, so they are scopes of their own.
+     Arbitrary sizes such as text-[10px] are fixed and do not grow. */
+  :is(
+    .cy-touch-text,
+    .cy-section-header,
+    .cy-panel-header,
+    .editor-footer,
+    .workflow-split-button,
+    .cy-select-trigger,
+    .cy-dropdown-popup,
+    .cy-menu,
+    .context-menu,
+    .workflow-dropdown-menu
+  ) {
+    --text-xxs: 0.75rem;
+    --text-xs: 0.875rem;
+    --text-sm: 1rem;
+  }
+
+  /* Dropdown rows are touch targets, like the overflow menu's: at least
+     --cy-touch-target tall (40px; 48px in `.cy-overflow-menu`, which
+     re-points it). A popup is `.cy-dropdown-popup` (DropdownPortal),
+     `.context-menu` (ContextMenu), `.workflow-dropdown-menu`
+     (WorkflowSwitcher), or `.cy-menu` (a hand-rolled in-flow popup); a row is
+     `.cy-dropdown-row` or `.cy-dropdown-row-selected`, or, whatever its
+     state, an option of a keyboard-navigable listbox (`[data-listbox-value]`,
+     LISTBOX_OPTION_VALUE_ATTRIBUTE: CustomSelect, HarnessDropdown, whose
+     disabled rows carry neither class). align-content centers a block row's text in the extra
+     height. A row that wraps its own buttons (CustomSelect's option and eye
+     toggle) stretches them to its full height so the whole row is tappable. */
+  :is(.cy-dropdown-popup, .cy-menu, .context-menu, .workflow-dropdown-menu)
+    :is(.cy-dropdown-row, .cy-dropdown-row-selected, [data-listbox-value]) {
+    min-height: var(--cy-touch-target);
+    align-content: center;
+  }
+  :is(.cy-dropdown-popup, .cy-menu)
+    :is(.cy-dropdown-row, .cy-dropdown-row-selected, [data-listbox-value])
+    > button {
+    align-self: stretch;
+  }
+
+  /* CodeMirror's completion list (styled in utils/codemirrorTheme.ts) gets
+     the same row height. `!important` because the theme's padding is scoped
+     to a generated class. */
+  .cm-tooltip-autocomplete > ul > li {
+    padding-block: calc((var(--cy-touch-target) - 1lh) / 2) !important;
   }
 }
 
@@ -2105,7 +2166,7 @@ button .cy-lucide-icon {
   .cy-select-trigger {
     @apply w-full px-2 py-1 text-xs bg-dropdown-bg text-dropdown-fg border
            border-dropdown-border rounded-sm focus:outline-hidden focus:border-focus-border
-           text-left flex items-center justify-between h-7
+           text-left flex items-center justify-between h-(--cy-select-trigger-height)
            disabled:opacity-50 disabled:cursor-not-allowed;
   }
 

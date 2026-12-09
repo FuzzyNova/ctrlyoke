@@ -350,7 +350,7 @@ describe("KeyValueRowsEditor", () => {
         name: "Insert secret reference for API_TOKEN",
       })
     );
-    fireEvent.click(screen.getByRole("option", { name: "Use secret TOKEN" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /^TOKEN →/ }));
 
     expect(screen.getByLabelText("Value for API_TOKEN")).toHaveValue(
       "${secret:TOKEN}"

@@ -400,8 +400,8 @@ ${MENU_GESTURE_HINT}`
 
   const inFlowMenuClass =
     menuPlacement === MENU_PLACEMENTS.TOP
-      ? `absolute bottom-full left-0 mb-1 min-w-[200px] bg-dropdown-bg border border-dropdown-border rounded-sm shadow-lg z-floating overflow-hidden transition-all duration-150 origin-bottom ${isOpen ? "opacity-100 translate-y-0 visible" : "opacity-0 translate-y-1 invisible pointer-events-none"}`
-      : `absolute top-full left-0 mt-1 min-w-[200px] bg-dropdown-bg border border-dropdown-border rounded-sm shadow-lg z-floating overflow-hidden transition-all duration-150 origin-top ${isOpen ? "opacity-100 translate-y-0 visible" : "opacity-0 -translate-y-1 invisible pointer-events-none"}`;
+      ? `cy-menu absolute bottom-full left-0 mb-1 min-w-[200px] bg-dropdown-bg border border-dropdown-border rounded-sm shadow-lg z-floating overflow-hidden transition-all duration-150 origin-bottom ${isOpen ? "opacity-100 translate-y-0 visible" : "opacity-0 translate-y-1 invisible pointer-events-none"}`
+      : `cy-menu absolute top-full left-0 mt-1 min-w-[200px] bg-dropdown-bg border border-dropdown-border rounded-sm shadow-lg z-floating overflow-hidden transition-all duration-150 origin-top ${isOpen ? "opacity-100 translate-y-0 visible" : "opacity-0 -translate-y-1 invisible pointer-events-none"}`;
 
   return (
     /* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- keyboard handler manages split button group navigation across child controls */

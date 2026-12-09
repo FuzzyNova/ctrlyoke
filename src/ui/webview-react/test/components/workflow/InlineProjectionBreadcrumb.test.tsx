@@ -250,7 +250,7 @@ describe("InlineProjectionBreadcrumb", () => {
           name: "Choose another run of this step",
         })[0]
       );
-      fireEvent.click(screen.getByRole("button", { name: "Attempt 2" }));
+      fireEvent.click(screen.getByRole("menuitem", { name: "Attempt 2" }));
 
       expect(postMessage).toHaveBeenCalledWith({
         type: MESSAGE_TYPES.OPEN_INLINE_ADDRESS,
@@ -277,7 +277,7 @@ describe("InlineProjectionBreadcrumb", () => {
         screen.getByRole("button", { name: "Choose another run of this step" })
       );
       fireEvent.click(
-        screen.getByRole("button", { name: "Final Step Pass 1" })
+        screen.getByRole("menuitem", { name: "Final Step Pass 1" })
       );
       expect(postMessage).toHaveBeenCalledWith({
         type: MESSAGE_TYPES.OPEN_INLINE_ADDRESS,

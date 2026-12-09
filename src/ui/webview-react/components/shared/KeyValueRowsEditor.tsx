@@ -25,6 +25,7 @@ import { FieldDiagnostic } from "./FieldDiagnostic";
 import { Button } from "./Button";
 import { ActionButton } from "./ActionButton";
 import { Icon } from "./Icon";
+import { ContextMenu, type ContextMenuState } from "./ContextMenu";
 import { schemaAriaLabel, schemaTitle } from "@utils/schemaPropertyLabels";
 
 export interface KeyValueRowsEditorProps {
@@ -225,7 +226,13 @@ export function KeyValueRowsEditor({
   const bulkValueRef = useRef(bulkValue);
   const isBulkEditRef = useRef(isBulkEdit);
   const commitBulkEditRef = useRef<() => void>(() => {});
-  const [openPickerRowId, setOpenPickerRowId] = useState<string | null>(null);
+  // The secret picker of one row: a ContextMenu anchored under its key
+  // button, so it escapes the scrolling panel and closes on Escape or an
+  // outside tap.
+  const [secretMenu, setSecretMenu] = useState<{
+    rowId: string;
+    menu: ContextMenuState;
+  } | null>(null);
   const entriesByScope = useSecretRegistryStore(
     (state) => state.entriesByScope
   );
@@ -299,7 +306,7 @@ export function KeyValueRowsEditor({
     );
     bulkValueRef.current = nextBulkValue;
     setBulkValue(nextBulkValue);
-    setOpenPickerRowId(null);
+    setSecretMenu(null);
     setIsBulkEdit(true);
   }, []);
 
@@ -310,7 +317,7 @@ export function KeyValueRowsEditor({
     rowsRef.current = nextRows;
     setRows(nextRows);
     setIsBulkEdit(false);
-    setOpenPickerRowId(null);
+    setSecretMenu(null);
     commitRows(nextRows);
   }, [commitRows]);
 
@@ -349,7 +356,7 @@ export function KeyValueRowsEditor({
     ];
     rowsRef.current = nextRows;
     setRows(nextRows);
-    setOpenPickerRowId(null);
+    setSecretMenu(null);
     commitRows(nextRows);
   }, [commitRows]);
 
@@ -358,7 +365,7 @@ export function KeyValueRowsEditor({
       const nextRows = rowsRef.current.filter((row) => row.id !== rowId);
       rowsRef.current = nextRows;
       setRows(nextRows);
-      setOpenPickerRowId(null);
+      setSecretMenu(null);
       commitRows(nextRows);
     },
     [commitRows]
@@ -371,7 +378,7 @@ export function KeyValueRowsEditor({
       );
       rowsRef.current = nextRows;
       setRows(nextRows);
-      setOpenPickerRowId(null);
+      setSecretMenu(null);
       commitRows(nextRows);
     },
     [commitRows]
@@ -450,42 +457,49 @@ export function KeyValueRowsEditor({
                 aria-label={`Insert secret reference for ${row.key || "empty row"}`}
                 title="Insert secret reference"
                 disabled={disabled}
-                onClick={() =>
-                  setOpenPickerRowId((current) =>
-                    current === row.id ? null : row.id
-                  )
-                }
+                aria-haspopup="menu"
+                aria-expanded={secretMenu?.rowId === row.id}
+                // The menu closes on any document pointerdown; keep this one
+                // from closing it first so the click toggles it shut.
+                onPointerDown={(event) => event.stopPropagation()}
+                onClick={(event) => {
+                  if (secretMenu?.rowId === row.id) {
+                    setSecretMenu(null);
+                    return;
+                  }
+                  const rect = event.currentTarget.getBoundingClientRect();
+                  setSecretMenu({
+                    rowId: row.id,
+                    menu: {
+                      x: rect.left,
+                      y: rect.bottom + 2,
+                      label: `Secrets for ${row.key || "empty row"}`,
+                      items:
+                        secretNames.length > 0
+                          ? secretNames.map((name) => ({
+                              label: `${name} → \${secret:${name}}`,
+                              icon:
+                                row.value === `\${secret:${name}}`
+                                  ? "check"
+                                  : "blank",
+                              disabled: false,
+                              onClick: () => selectSecret(row.id, name),
+                            }))
+                          : [
+                              {
+                                label: "No secrets configured.",
+                                icon: "info",
+                                disabled: true,
+                                onClick: () => undefined,
+                              },
+                            ],
+                    },
+                  });
+                }}
                 className="inline-flex h-7 w-7 items-center justify-center rounded-sm border border-input-border bg-input-bg text-description-fg hover:text-foreground focus:border-focus-border focus:outline-hidden disabled:cursor-not-allowed disabled:opacity-60"
               >
                 <Icon name="key" />
               </button>
-              {openPickerRowId === row.id && (
-                <div
-                  role="listbox"
-                  aria-label={`Secrets for ${row.key || "empty row"}`}
-                  className="absolute right-0 z-10 mt-1 flex max-h-48 min-w-48 flex-col overflow-auto rounded-sm border border-panel-border bg-input-bg p-1 shadow-lg"
-                >
-                  {secretNames.length > 0 ? (
-                    secretNames.map((name) => (
-                      <button
-                        key={name}
-                        type="button"
-                        role="option"
-                        aria-label={`Use secret ${name}`}
-                        aria-selected={row.value === `\${secret:${name}}`}
-                        onClick={() => selectSecret(row.id, name)}
-                        className="rounded-sm px-2 py-1 text-left text-xs text-input-fg hover:bg-list-hover-bg focus:bg-list-hover-bg focus:outline-hidden"
-                      >
-                        {name} → $&#123;secret:{name}&#125;
-                      </button>
-                    ))
-                  ) : (
-                    <span className="px-2 py-1 text-xs text-description-fg">
-                      No secrets configured.
-                    </span>
-                  )}
-                </div>
-              )}
             </div>
           )}
         </div>
@@ -616,6 +630,9 @@ export function KeyValueRowsEditor({
           + Add {entryNoun}
         </Button>
       </div>
+      {secretMenu && (
+        <ContextMenu {...secretMenu.menu} onClose={() => setSecretMenu(null)} />
+      )}
     </div>
   );
 }

@@ -308,9 +308,7 @@ describe("McpServerForm round trips", () => {
         name: "Insert secret reference for API_TOKEN",
       })
     );
-    fireEvent.click(
-      screen.getByRole("option", { name: "Use secret API_TOKEN" })
-    );
+    fireEvent.click(screen.getByRole("menuitem", { name: /^API_TOKEN →/ }));
 
     expect(onChange).toHaveBeenCalledWith(
       expect.objectContaining({
