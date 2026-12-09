@@ -49,6 +49,7 @@ import { Icon } from "../shared/Icon";
 import { PageTitle } from "../shared/PageTitle";
 import { DRAWER_PAGES, type DrawerPage } from "@/types/drawerPages";
 import { isFindShortcut } from "@utils/findShortcut";
+import { isDrawerSlideTransitionEnd } from "@utils/drawerTransition";
 import { SETTINGS_CATALOG_ENTRIES } from "../settings/settingsCatalog";
 import { buildScopeSettingsView } from "../settings/settingsLayerView";
 import { newItemsGoToScope } from "../settings/scopeWording";
@@ -390,11 +391,7 @@ export function GlobalSettingsDrawer() {
         ${isSlidIn ? "translate-y-0" : "-translate-y-full pointer-events-none"}`}
       aria-hidden={!globalSettingsOpen}
       onTransitionEnd={(event) => {
-        if (
-          event.target === event.currentTarget &&
-          event.propertyName === "transform" &&
-          !globalSettingsOpen
-        ) {
+        if (isDrawerSlideTransitionEnd(event) && !globalSettingsOpen) {
           setShouldRender(false);
         }
       }}

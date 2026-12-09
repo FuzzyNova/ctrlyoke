@@ -9,6 +9,7 @@ import {
 import { useTransientAppView } from "@hooks/useExclusiveAppViews";
 import { useIsMobile } from "@hooks/useMediaQuery";
 import { useUiStore } from "@store/uiStore";
+import { isDrawerSlideTransitionEnd } from "@utils/drawerTransition";
 import { ExitButton } from "../shared/ExitButton";
 import { Icon } from "../shared/Icon";
 
@@ -154,11 +155,7 @@ export const AppViewDrawer: React.FC<AppViewDrawerProps> = ({
         transition-transform duration-200 ease-out
         ${isSlidIn ? "translate-y-0" : "-translate-y-full pointer-events-none"}`}
       onTransitionEnd={(event) => {
-        if (
-          event.target === event.currentTarget &&
-          event.propertyName === "transform" &&
-          !open
-        ) {
+        if (isDrawerSlideTransitionEnd(event) && !open) {
           finishExit();
         }
       }}
