@@ -332,8 +332,7 @@ export class HeadlessLogTail {
     if (this.sessionId === sessionId) {
       return;
     }
-    this.sessionId = sessionId;
-    this.onSessionIdResolved(sessionId);
+    this.adoptSessionId(sessionId);
     if (this.started && !this.finished) {
       void this.enqueueTick("control-channel session ID");
     }
@@ -347,6 +346,15 @@ export class HeadlessLogTail {
     } catch (error) {
       Log.warn("[HeadlessLogTail] Session-ID observer failed:", error);
     }
+  }
+
+  /** Set a newly discovered ID once and notify persistence/discovery observers. */
+  private adoptSessionId(sessionId: string): void {
+    if (!sessionId || this.sessionId === sessionId) {
+      return;
+    }
+    this.sessionId = sessionId;
+    this.onSessionIdResolved(sessionId);
   }
 
   getResult(): HeadlessLogTailResult {
@@ -375,10 +383,9 @@ export class HeadlessLogTail {
     try {
       const sessionId = extractor(combined);
       if (sessionId) {
-        this.sessionId = sessionId;
+        this.adoptSessionId(sessionId);
         this.stdoutRemainder = "";
         Log.debug(`[HeadlessLogTail] Session ID from stdout: ${sessionId}`);
-        this.onSessionIdResolved(sessionId);
         return;
       }
     } catch (error) {
@@ -414,15 +421,16 @@ export class HeadlessLogTail {
 
     if (!this.sessionId && this.options.extractSessionIdFromLogs) {
       try {
-        this.sessionId =
+        const sessionId =
           (await this.options.extractSessionIdFromLogs(
             this.options.promptText,
             this.startTime,
             this.options.workspaceRoot
           )) ?? undefined;
-        if (this.sessionId) {
+        if (sessionId) {
+          this.adoptSessionId(sessionId);
           Log.debug(
-            `[HeadlessLogTail] Session ID from logs: ${this.sessionId}`
+            `[HeadlessLogTail] Session ID from logs: ${sessionId}`
           );
         }
       } catch (error) {
@@ -469,8 +477,11 @@ export class HeadlessLogTail {
       this.events.push(entry);
       this.pump.processEvent(entry);
       if (!this.sessionId) {
-        this.sessionId =
+        const sessionId =
           this.options.parser.extractSessionId(this.events) ?? undefined;
+        if (sessionId) {
+          this.adoptSessionId(sessionId);
+        }
       }
     }
     if (entries.length > 0) {

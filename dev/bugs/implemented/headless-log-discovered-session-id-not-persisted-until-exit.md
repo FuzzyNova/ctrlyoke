@@ -2,7 +2,7 @@
 
 - **Found:** 2026-12-09 by Claude (bug-hunt final step), reviewing a53630f32
 - **Area:** `src/core/harness/shared/HeadlessLogTail.ts`
-- **Severity:** medium
+- **Resolution:** fixed in this commit
 
 ## Symptom
 
