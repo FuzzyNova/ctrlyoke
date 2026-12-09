@@ -12,9 +12,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CLI append now preserves parallel groups from appended workflow files, and `validate` applies the configured `queue.maxSteps` limit when reporting warnings.
 - Forced harness notices no longer repeat the word “step”.
 - Editing a step's named worktree now refuses a branch already held by the run or shared with another member of its pending or running parallel group.
-- Re-running or continuing a format-1 run now migrates its workflow definition
-  before writing it as format 2. Files missing condition-preset `usedAs` values
-  are repaired when read.
 - A headless step whose session ID is found before the CLI exits can now resume if the host stops mid-run.
 - A final step that appends work no longer saves its session ID on an appended step, so later steps cannot try to resume that session on the wrong harness.
 - Stopping an interactive harness step now also stops background processes it left running, such as a test run, unless they detached into their own session.
@@ -84,7 +81,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The dashboard header now uses the theme's editor background, so it stands apart from the Output section header below it.
 - Template dialogs show declared variables in `_templateMeta.variables` order, followed by undeclared variables in their first appearance order.
 - The bundled loop templates (Spec-Driven, Feature-Driven, Bug Hunt and Bug Drain) use the built-in `committed` condition preset for their clean-tree check, with its generic retry prompt. Before, each carried its own copy, and its retry prompt named the test command; the loops' prompts still name it.
-- Workflow schema v2 requires condition presets to declare `usedAs`; existing workflows migrate automatically.
+- Workflow schema v2 requires condition presets to declare `usedAs`; existing workflows, including the runs you re-run or continue, migrate automatically.
 - Settings schema v3: `defaults.endCondition` and `defaults.preCondition` can name a built-in or library condition preset (`{ use: name }`), and **Settings > Workflow Defaults > Validation** picks them from **None**, the fitting presets, or **Custom** instead of a checkbox. A new run gets the reference and a copy of the preset in its `conditions`, or the resolved condition when the workflow defines a different preset of that name. Workflow Properties offers **Set as Default** for a built-in or library preset the workflow holds unchanged. Existing settings migrate automatically; an older ctrlyoke reads v3 settings but won't save them.
 - MCP `append_step` and `edit_step` now reject a condition preset attached where its `usedAs` doesn't allow it, such as an `endCondition` preset used as a `preCondition`, and reject retry overrides on a `preCondition`.
 - An end condition's explicit `onFail` now always wins over its `retryPrompt`. `onFail: stopWorkflow` stops at the first failure instead of retrying first, so choosing Stop Workflow in the editor now actually stops. A `retryPrompt` still turns on retries (with a non-zero `maxRetries`) when `onFail` is left unset.

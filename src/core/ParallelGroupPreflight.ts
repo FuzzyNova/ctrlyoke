@@ -344,7 +344,10 @@ export function worktreeCollisionIssueAmong(
   return undefined;
 }
 
-/** Validate named worktree branches when a queue mutation admits steps. */
+/**
+ * Validate named worktree branches when a queue mutation admits steps. The
+ * message is unprefixed so each caller can name its own operation.
+ */
 export function namedWorktreeAdmissionIssue(
   workflow: WorkingFile,
   members: readonly { stepIndex: number; step: WorkflowStep }[]
@@ -353,10 +356,8 @@ export function namedWorktreeAdmissionIssue(
   const ownBranch =
     ownWorktree?.mode === "named"
       ? normalizeNamedWorktreeBranch(ownWorktree.branchName)
-      : classifySubWorkflowWorktree(
-          workflow.worktree,
-          workflow.worktreePresets
-        ).namedBranch;
+      : classifySubWorkflowWorktree(workflow.worktree, workflow.worktreePresets)
+          .namedBranch;
   const branches = members.map(({ stepIndex, step }) => ({
     stepIndex,
     branch:
@@ -368,7 +369,7 @@ export function namedWorktreeAdmissionIssue(
         : undefined,
   }));
   if (ownBranch && branches.some(({ branch }) => branch === ownBranch))
-    return `append_step: named worktree branch "${ownBranch}" is held by the attached run.`;
+    return `named worktree branch "${ownBranch}" is held by the attached run.`;
   const diagnosticWorkflow = {
     ...workflow,
     steps: [...(workflow.steps ?? [])],
@@ -376,7 +377,7 @@ export function namedWorktreeAdmissionIssue(
   for (const { stepIndex, step } of members)
     diagnosticWorkflow.steps[stepIndex] = step;
   const issue = worktreeCollisionIssueAmong(diagnosticWorkflow, branches);
-  return issue ? `append_step: ${issue.message}` : undefined;
+  return issue?.message;
 }
 
 /**

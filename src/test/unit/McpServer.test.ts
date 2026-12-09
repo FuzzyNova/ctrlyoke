@@ -5257,6 +5257,9 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
   });
 
   test("edit_step rejects named lanes sharing a parallel branch or the run branch", async () => {
+    // The refusal is an edit, so it must not be reported as an append_step error.
+    const editRejection = (expected: RegExp) => (error: Error) =>
+      expected.test(error.message) && !error.message.includes("append_step");
     const server = await setup();
     const run = await createLaneRun("named-lane-edit-collision", {
       docs: { mode: "named", branch: "agent/docs" },
@@ -5264,7 +5267,14 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     });
     await server.invokeTool(MCP_APPEND_STEP_TOOL_NAME, {
       position: "end",
-      steps: [{ parallel: [{ prompt: "one", worktree: { use: "docs" } }, { prompt: "two" }] }],
+      steps: [
+        {
+          parallel: [
+            { prompt: "one", worktree: { use: "docs" } },
+            { prompt: "two" },
+          ],
+        },
+      ],
     });
     const beforeGroupEdit = await fs.readFile(run.runFilePath, "utf8");
     await assert.rejects(
@@ -5272,9 +5282,12 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
         index: 2,
         updates: { worktree: { use: "alias" } },
       }),
-      /append_step: .*same named worktree "agent\/docs"/
+      editRejection(/same named worktree "agent\/docs"/)
     );
-    assert.strictEqual(await fs.readFile(run.runFilePath, "utf8"), beforeGroupEdit);
+    assert.strictEqual(
+      await fs.readFile(run.runFilePath, "utf8"),
+      beforeGroupEdit
+    );
 
     await server.invokeTool(MCP_APPEND_STEP_TOOL_NAME, {
       position: "end",
@@ -5292,7 +5305,9 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
         index: 3,
         updates: { worktree: { use: "docs" } },
       }),
-      /append_step: named worktree branch "agent\/docs" is held by the attached run/
+      editRejection(
+        /named worktree branch "agent\/docs" is held by the attached run/
+      )
     );
     assert.strictEqual(
       await fs.readFile(run.runFilePath, "utf8"),
@@ -8907,7 +8922,10 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
 
   test("completed lane runtime session IDs are removed before workflow_status validation", async () => {
     const server = await setup();
-    const run = await createRun("lane-runtime-schema", "2026-01-01T00-00-00-000Z");
+    const run = await createRun(
+      "lane-runtime-schema",
+      "2026-01-01T00-00-00-000Z"
+    );
     const workingFile = JSON.parse(
       await fs.readFile(run.runFilePath, "utf8")
     ) as WorkingFile;

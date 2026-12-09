@@ -2267,7 +2267,7 @@ export class CtrlYokeMCPServer {
         attachedRun,
         members.map((step, stepIndex) => ({ stepIndex, step }))
       );
-      if (issue) throw new Error(issue);
+      if (issue) throw new Error(`append_step: ${issue}`);
     }
     const flattened = flattenParallelItems(materializedItems);
     const requestedSteps = resolvedItems.flatMap((item) =>
