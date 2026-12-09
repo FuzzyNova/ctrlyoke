@@ -1,4 +1,5 @@
 import { execSync } from "child_process";
+import kill from "tree-kill";
 import type { IPty } from "node-pty";
 import { Log } from "../../utils/Log";
 import { isTerminalAutoResponse } from "../../utils/TerminalAutoResponse";
@@ -8,6 +9,8 @@ import {
   StreamingSecretRedactor,
 } from "../../utils/SecretRedactionService";
 import { canonicalizeDriveLetter } from "../../utils/PathCasing";
+import { signalProcessGroup } from "../../utils/ProcessGroup";
+import { KILL_ESCALATION_DELAY_MS } from "../../utils/CliProcessManager";
 import { withWorkingDirectoryEnv } from "../../utils/SpawnEnvironment";
 import { withCtrlyokeBinOnPath } from "../../utils/CtrlyokeCliPath";
 import { logMemoryUsage } from "../../utils/MemoryDiagnostics";
@@ -1061,12 +1064,13 @@ export class PtyProcessManager {
         `[PtyProcessManager] killSession ${sessionId.slice(0, 8)} (${session.kind}) wf=${session.workflowId.slice(0, 8)} reason=${reason}`
       );
       session.markEnding(reason);
+      const pid = session.pty.pid;
       // Drain any delayed suffix before killing so the terminal and replay
       // buffer receive every character even if node-pty omits a final onExit.
       try {
         this.streamingFlushes.get(sessionId)?.();
       } finally {
-        session.pty.kill();
+        this.killPtyProcess(session, pid);
       }
       this.retireSession(sessionId);
     }
@@ -1213,7 +1217,7 @@ export class PtyProcessManager {
     const cwd = session.cwd ?? process.cwd();
     const workflowId = session.workflowId;
     session.markEnding(TERMINAL_END_REASONS.SUPERSEDED);
-    session.pty.kill();
+    this.killPtyProcess(session, session.pty.pid);
     this.retireSession(sessionId);
 
     return this.spawnShell({
@@ -1307,7 +1311,13 @@ export class PtyProcessManager {
     for (const session of this.sessions.values()) {
       session.markEnding(TERMINAL_END_REASONS.CLOSED);
       this.streamingFlushes.get(session.id)?.();
+      const pid = session.pty.pid;
       try {
+        if (pid && process.platform !== "win32") {
+          signalProcessGroup(pid, "SIGKILL");
+        } else if (pid) {
+          kill(pid, "SIGKILL", () => {});
+        }
         session.pty.kill();
       } catch {
         // Ignore errors during cleanup
@@ -1320,6 +1330,27 @@ export class PtyProcessManager {
     this.workflowRunControllers.clear();
     this.disconnectedControllers.clear();
     Log.debug("[PtyProcessManager] disposed — all PTY sessions killed");
+  }
+
+  /**
+   * Kill the PTY and its original process group. A descendant that calls
+   * setsid/setpgid leaves that group and can still escape; that is accepted.
+   */
+  private killPtyProcess(session: PtySession, pid: number | undefined): void {
+    if (pid && process.platform === "win32") {
+      kill(pid, "SIGKILL", () => {});
+      session.pty.kill();
+      return;
+    }
+
+    session.pty.kill();
+    if (!pid) return;
+    signalProcessGroup(pid, "SIGTERM");
+    const escalation = setTimeout(
+      () => signalProcessGroup(pid, "SIGKILL"),
+      KILL_ESCALATION_DELAY_MS
+    );
+    escalation.unref();
   }
 }
 

@@ -8,9 +8,33 @@ import {
 } from "../../utils/CliProcessManager";
 import { PROCESS_SIGNALS } from "../../types/DashboardConstants";
 import { canonicalizeDriveLetter } from "../../utils/PathCasing";
+import { signalProcessGroup } from "../../utils/ProcessGroup";
 import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
 
 const REPLACEMENT_CHARACTER = "�";
+
+suite("signalProcessGroup", () => {
+  test("ignores an already-exited process group", () => {
+    let signalledPid: number | undefined;
+    assert.doesNotThrow(() =>
+      signalProcessGroup(12345, "SIGTERM", (pid) => {
+        signalledPid = pid;
+        throw Object.assign(new Error("gone"), { code: "ESRCH" });
+      })
+    );
+    assert.strictEqual(signalledPid, -12345);
+  });
+
+  test("never signals pid 0, 1, a negative or fractional pid, or our own group", () => {
+    // kill(-1) reaches every process the user owns: a fake PTY reporting
+    // pid 1 once took down the whole VS Code session through this path.
+    const signalled: number[] = [];
+    for (const pid of [0, 1, -5, 2.5, Number.NaN, process.pid]) {
+      signalProcessGroup(pid, "SIGTERM", (target) => signalled.push(target));
+    }
+    assert.deepStrictEqual(signalled, []);
+  });
+});
 
 /**
  * Runs a tiny Node program and returns everything the manager saw. The child
@@ -157,8 +181,10 @@ suite("CliProcessManager teardown", () => {
       undefined,
       undefined,
       (pid, signal) => {
-        assert.strictEqual(signal, PROCESS_SIGNALS.KILL);
         killedPids.push(pid);
+        // cancel() uses this injected group killer too; let it stop the real
+        // child after the exit-hook assertion has observed its group signal.
+        process.kill(pid, signal);
       }
     );
     const closed = await manager.spawn(process.execPath, [

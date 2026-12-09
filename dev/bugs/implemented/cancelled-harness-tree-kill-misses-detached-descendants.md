@@ -2,7 +2,7 @@
 
 - **Found:** 2026-12-08 by Codex, investigating `stale-managed-worktree-dir-blocks-continue`
 - **Area:** `src/core/harness/PtyProcessManager.ts`, `src/core/harness/CliIntegration.ts`, `src/utils/CliProcessManager.ts`
-- **Severity:** medium
+- **Resolution:** fixed in this commit
 
 ## Symptom
 
