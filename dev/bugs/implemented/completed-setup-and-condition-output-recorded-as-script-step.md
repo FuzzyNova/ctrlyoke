@@ -2,7 +2,7 @@
 
 - **Found:** 2026-12-09 by bug-hunt final step (pass 5)
 - **Area:** `src/core/orchestration/OutputHistoryManager.ts`, `src/core/orchestration/RunOutputResolver.ts`
-- **Severity:** high
+- **Resolution:** fixed in this commit
 
 ## Symptom
 

@@ -36,12 +36,14 @@ import {
   SNAPSHOT_STRATEGIES,
   UNDO_FILE_ACTIONS,
   WORKFLOW_RUNTIME_COMMANDS,
+  SCRIPT_OUTPUT_SOURCES,
 } from "../../types/DashboardConstants";
 import {
   TIMELINE_EVENT_TYPES,
   TIMELINE_SCHEMA_VERSION,
   TIMELINE_STORAGE_FILES,
   TIMELINE_STORAGE_KIND,
+  TIMELINE_ATTEMPT_KINDS,
   type WorkflowRunManifest,
 } from "../../types/WorkflowTimelineTypes";
 import type {
@@ -237,6 +239,61 @@ suite("OutputHistoryManager timeline-backed storage", () => {
         recorded.eventType === TIMELINE_EVENT_TYPES.CLI_OUTPUT_RECORDED
     );
     assert.ok(!("scriptOutput" in recorded.payload.cliOutput));
+  });
+
+  test("records completed setup and condition outputs with their attempt kinds", async () => {
+    const { filePath } = await initTestRun(
+      manager,
+      tempWorkspace,
+      "completed-script-attempt-kind"
+    );
+    const cases = [
+      {
+        source: SCRIPT_OUTPUT_SOURCES.WORKTREE_SETUP,
+        expected: TIMELINE_ATTEMPT_KINDS.SETUP,
+        phase: EXECUTION_PHASES.WORKTREE_SETUP,
+      },
+      {
+        source: SCRIPT_OUTPUT_SOURCES.PRE_CONDITION,
+        expected: TIMELINE_ATTEMPT_KINDS.CONDITION,
+        phase: EXECUTION_PHASES.PRE_CONDITION,
+      },
+      {
+        source: SCRIPT_OUTPUT_SOURCES.END_CONDITION,
+        expected: TIMELINE_ATTEMPT_KINDS.CONDITION,
+        phase: EXECUTION_PHASES.END_CONDITION,
+      },
+    ] as const;
+
+    for (const [index, item] of cases.entries()) {
+      const target = { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: index } as const;
+      await manager.saveExecutionOutput(
+        filePath,
+        target,
+        [
+          {
+            elapsed: 1,
+            isStreaming: false,
+            source: item.source,
+            structured: { events: [], metadata: {} },
+          },
+        ],
+        undefined,
+        item.phase
+      );
+    }
+
+    const outputs = (await recorder.readEvents(filePath)).filter(
+      (event) => event.eventType === TIMELINE_EVENT_TYPES.CLI_OUTPUT_RECORDED
+    );
+    assert.deepStrictEqual(
+      outputs.map((event) =>
+        event.eventType === TIMELINE_EVENT_TYPES.CLI_OUTPUT_RECORDED
+          ? event.responseKind
+          : undefined
+      ),
+      cases.map((item) => item.expected)
+    );
   });
 
   test("run summaries expose working-file step count while a manifest is still empty", async () => {
