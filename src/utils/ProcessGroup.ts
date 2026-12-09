@@ -1,3 +1,5 @@
+import { NODE_ERROR_CODES } from "../types/DashboardConstants";
+
 /**
  * Whether `pid` can safely name a process group to signal as `-pid`.
  * `kill(-1)` signals every process the user owns and `kill(-0)` our own group,
@@ -8,6 +10,14 @@ function isSignallableProcessGroup(pid: number): boolean {
   return Number.isInteger(pid) && pid > 1 && pid !== process.pid;
 }
 
+/** Whether `error` reports that the target process (or group) no longer exists. */
+export function isNoSuchProcessError(error: unknown): boolean {
+  return (
+    (error as NodeJS.ErrnoException | undefined)?.code ===
+    NODE_ERROR_CODES.ESRCH
+  );
+}
+
 /**
  * Signal a POSIX process group, treating an already-exited group as success.
  * A pid that fails `isSignallableProcessGroup` is ignored, never signalled.
@@ -15,7 +25,10 @@ function isSignallableProcessGroup(pid: number): boolean {
 export function signalProcessGroup(
   pid: number,
   signal: NodeJS.Signals,
-  signalProcess: (pid: number, signal: NodeJS.Signals) => void = (groupPid, groupSignal) => {
+  signalProcess: (pid: number, signal: NodeJS.Signals) => void = (
+    groupPid,
+    groupSignal
+  ) => {
     process.kill(groupPid, groupSignal);
   }
 ): void {
@@ -23,6 +36,6 @@ export function signalProcessGroup(
   try {
     signalProcess(-pid, signal);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+    if (!isNoSuchProcessError(error)) throw error;
   }
 }

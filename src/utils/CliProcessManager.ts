@@ -109,10 +109,8 @@ export function killLiveProcessGroupsOnExit(): void {
   for (const [pid, killProcessGroup] of liveProcessGroups) {
     try {
       signalProcessGroup(pid, PROCESS_SIGNALS.KILL, killProcessGroup);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ESRCH") {
-        // Exit hooks must continue cleaning up the remaining groups.
-      }
+    } catch {
+      // Exit hooks must continue cleaning up the remaining groups.
     }
   }
 }

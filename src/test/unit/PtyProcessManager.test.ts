@@ -19,6 +19,7 @@ import {
   TERMINAL_SESSION_STATUS,
 } from "../../types/DashboardConstants";
 import { pollUntil } from "../../utils/RetryUtils";
+import { isNoSuchProcessError } from "../../utils/ProcessGroup";
 import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
 
 suite("PtyProcessManager spawn dimensions", () => {
@@ -449,7 +450,7 @@ suite("PtyProcessManager exit signals", () => {
             process.kill(sleeperPid, 0);
             return undefined;
           } catch (error) {
-            if ((error as NodeJS.ErrnoException).code === "ESRCH") return true;
+            if (isNoSuchProcessError(error)) return true;
             throw error;
           }
         }, { timeoutMs: 5000, intervalMs: 25 });
