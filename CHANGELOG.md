@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Run import now validates every path Git will apply, including plain diff sections, and accepts non-ASCII filenames quoted with Git's octal escapes.
 - Hosted workspace viewer diffs now include files listed after a rename.
 - Editing a schedule in another process no longer lets its stale timer run the old occurrence.
 - Restoring a workflow from Recently deleted re-arms its schedule.

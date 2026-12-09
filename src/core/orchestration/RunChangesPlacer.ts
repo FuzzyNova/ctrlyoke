@@ -19,7 +19,8 @@ import {
   type RunChangesTarget,
 } from "../../types/RunBundleTypes";
 import { isPathWithinDirectory } from "../../utils/PathSecurity";
-import { execGit, resolveCommit } from "../../utils/GitUtils";
+import { execGit, execGitBuffer, resolveCommit } from "../../utils/GitUtils";
+import { decodeGitPath } from "../../utils/GitPath";
 import { WorktreeManager, type ActiveWorktreeInfo } from "./WorktreeManager";
 import { getErrorMessage, hasErrnoCode } from "../../utils/ErrorUtils";
 
@@ -137,7 +138,7 @@ export class RunChangesPlacer {
 
     try {
       const patch = await fs.readFile(options.patchPath, "utf8");
-      await validatePatchPaths(targetRoot, patch);
+      await validatePatchPaths(targetRoot, options.patchPath, patch);
       // An empty patch means the run changed no files: there is nothing to
       // apply or compare, and the clean base tree is already the target.
       const isEmptyPatch = !patch.trim();
@@ -244,29 +245,62 @@ export class RunChangesPlacer {
   }
 }
 
-async function validatePatchPaths(root: string, patch: string): Promise<void> {
+async function validatePatchPaths(
+  root: string,
+  patchPath: string,
+  patch: string
+): Promise<void> {
+  if (!patch.trim()) return;
   const realRoot = await fs.realpath(root);
   const paths = new Set<string>();
-  const hasGitDiffHeaders = patch
-    .split(/\r?\n/)
-    .some((line) => line.startsWith("diff --git "));
   let inFileHeader = false;
-  for (const line of patch.split(/\r?\n/)) {
+  let hunkRemaining: { old: number; updated: number } | undefined;
+  const lines = patch.split(/\r?\n/);
+  for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
+    const line = lines[lineIndex] ?? "";
     if (line.startsWith("diff --git ")) {
       inFileHeader = true;
+      hunkRemaining = undefined;
       for (const raw of parseDiffGitPaths(line.slice("diff --git ".length)))
         await validate(raw, false, true);
       continue;
     }
-    if (!hasGitDiffHeaders && !inFileHeader && line.startsWith("--- ")) {
+    if (hunkRemaining) {
+      if (line.startsWith(" ")) {
+        hunkRemaining.old--;
+        hunkRemaining.updated--;
+      } else if (line.startsWith("-")) {
+        hunkRemaining.old--;
+      } else if (line.startsWith("+")) {
+        hunkRemaining.updated--;
+      }
+      if (hunkRemaining.old <= 0 && hunkRemaining.updated <= 0)
+        hunkRemaining = undefined;
+      continue;
+    }
+    if (
+      !inFileHeader &&
+      ((line.startsWith("--- ") && (lines[lineIndex + 1] ?? "").startsWith("+++ ")) ||
+        line.startsWith("rename from ") ||
+        line.startsWith("copy from "))
+    ) {
       inFileHeader = true;
     }
+    if (/^(?:new file mode|new mode) 120000$/.test(line))
+      throw new Error("The changes patch cannot create symlinks.");
     if (!inFileHeader) continue;
     if (
       line.startsWith("@@") ||
       line === "GIT binary patch" ||
       line.startsWith("Binary files ")
     ) {
+      const hunk = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/.exec(line);
+      if (hunk) {
+        hunkRemaining = {
+          old: Number(hunk[1] ?? 1),
+          updated: Number(hunk[2] ?? 1),
+        };
+      }
       inFileHeader = false;
       continue;
     }
@@ -291,7 +325,7 @@ async function validatePatchPaths(root: string, patch: string): Promise<void> {
     stripSidePrefix: boolean
   ): Promise<void> {
     if (!raw || (allowDevNull && raw === "/dev/null")) return;
-    const decoded = decodePatchPath(raw);
+    const decoded = decodeGitPath(raw);
     if (path.posix.isAbsolute(decoded) || path.win32.isAbsolute(decoded))
       throw new Error(`Patch path must be relative: ${decoded}`);
     const relative = stripSidePrefix ? decoded.replace(/^[ab]\//, "") : decoded;
@@ -317,6 +351,31 @@ async function validatePatchPaths(root: string, patch: string): Promise<void> {
       }
     }
     paths.add(candidate);
+  }
+
+  const numstat = await execGitBuffer(
+    ["-C", root, "-c", "core.quotePath=false", "apply", "--numstat", "-z", "--", patchPath],
+    { encoding: "buffer" }
+  );
+  const fields = numstat.stdout.toString("utf8").split("\0");
+  for (let index = 0; index < fields.length;) {
+    const record = fields[index++];
+    if (!record) continue;
+    const firstTab = record.indexOf("\t");
+    const secondTab = record.indexOf("\t", firstTab + 1);
+    if (firstTab < 0 || secondTab < 0)
+      throw new Error("Git returned an invalid patch path list.");
+    const listedPath = record.slice(secondTab + 1);
+    if (listedPath) {
+      await validate(listedPath, false, false);
+    } else {
+      const oldPath = fields[index++];
+      const newPath = fields[index++];
+      if (!oldPath || !newPath)
+        throw new Error("Git returned an incomplete rename path list.");
+      await validate(oldPath, false, false);
+      await validate(newPath, false, false);
+    }
   }
 }
 
@@ -368,15 +427,6 @@ async function rollbackTree(root: string, baseCommit: string): Promise<void> {
   ]);
   if (status.stdout.trim())
     throw new Error("Git reported remaining tree or index changes.");
-}
-
-function decodePatchPath(value: string): string {
-  if (!value.startsWith('"')) return value;
-  try {
-    return JSON.parse(value) as string;
-  } catch {
-    throw new Error("The changes patch contains an invalid quoted path.");
-  }
 }
 
 function runtimeFor(info: ActiveWorktreeInfo): WorkingFileWorktreeRuntime {
