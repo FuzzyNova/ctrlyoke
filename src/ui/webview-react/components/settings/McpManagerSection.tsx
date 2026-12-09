@@ -47,6 +47,7 @@ import type {
   RegistryMcpEntry,
 } from "@root/types/WebviewMessageTypes";
 import { Icon } from "../shared/Icon";
+import { newItemsGoToScope } from "./scopeWording";
 import {
   ScopeBadge,
   formatPathForDisplay,
@@ -835,11 +836,10 @@ export function McpManagerSection({ activeScope }: McpManagerSectionProps) {
         data-settings-search-id="landmark:mcp-manager:servers"
       >
         <p className="text-xs text-description-fg">
-          Manage the ctrlyoke MCP registry in the active {activeScope} scope,
-          import servers from local configs or the public{" "}
-          {DATA_SOURCES.MCP_REGISTRY.label} ({DATA_SOURCES.MCP_REGISTRY.host}),
-          and push or remove individual exported copies in external harness
-          configs.
+          Manage MCP servers across scopes, import servers from local configs or
+          the public {DATA_SOURCES.MCP_REGISTRY.label} (
+          {DATA_SOURCES.MCP_REGISTRY.host}), and push or remove individual
+          exported copies in external harness configs.
         </p>
       </div>
 
@@ -952,7 +952,7 @@ export function McpManagerSection({ activeScope }: McpManagerSectionProps) {
                       onCancel={handleCancelEdit}
                       submitLabel={`Save to ${SETTING_WRITE_SCOPE_LABELS[activeScope]}`}
                       title={`Edit ${server.displayName}`}
-                      subtitle={`Saving to the ${activeScope} ctrlyoke registry`}
+                      subtitle={newItemsGoToScope(activeScope)}
                       autoFocus
                     />
                   </div>
@@ -1123,7 +1123,7 @@ export function McpManagerSection({ activeScope }: McpManagerSectionProps) {
                 }}
                 submitLabel={`Add to ${SETTING_WRITE_SCOPE_LABELS[activeScope]}`}
                 title="Add MCP server"
-                subtitle={`Save to the ${activeScope} ctrlyoke registry`}
+                subtitle={newItemsGoToScope(activeScope)}
                 autoFocus
               />
             ) : (
@@ -1189,11 +1189,10 @@ export function McpManagerSection({ activeScope }: McpManagerSectionProps) {
           <div className="space-y-2 rounded-sm border border-panel-border bg-editor-bg p-3">
             <div className="flex flex-wrap items-center gap-2">
               <div className="text-xs text-description-fg">
-                Import local MCP entries into the {activeScope} ctrlyoke
-                registry. After installing a server via VS Code or another tool,
-                click{" "}
+                Import local MCP entries into the ctrlyoke registry. After
+                installing a server via VS Code or another tool, click{" "}
                 <span className="font-medium text-foreground">Scan again</span>{" "}
-                to pick up the changes.
+                to pick up the changes. {newItemsGoToScope(activeScope)}
               </div>
               <button
                 type="button"

@@ -1333,6 +1333,33 @@ suite("DashboardSettingsSync", () => {
       }
     });
 
+    test("includes each layer's own raw settings as settingsByScope", async () => {
+      const originalGetLayer = configService.getLayer;
+      configService.getLayer = ((scope) =>
+        scope === "user"
+          ? { defaults: { harness: "claude-cli" } }
+          : {
+              defaults: { harness: "codex-cli" },
+            }) as typeof configService.getLayer;
+      try {
+        const messages: any[] = [];
+        const postMessage = (msg: any) => messages.push(msg);
+        const sync = new DashboardSettingsSync(postMessage, () => undefined);
+        await sync.handleGlobalSettingsLoadRequest(postMessage);
+
+        const settingsMsg = messages.find(
+          (m) => m.type === MESSAGE_TYPES.GLOBAL_SETTINGS_LOADED
+        );
+        assert.ok(settingsMsg, "GLOBAL_SETTINGS_LOADED should be sent");
+        assert.deepStrictEqual(settingsMsg.settings.settingsByScope, {
+          user: { defaults: { harness: "claude-cli" } },
+          workspace: { defaults: { harness: "codex-cli" } },
+        });
+      } finally {
+        configService.getLayer = originalGetLayer;
+      }
+    });
+
     test("should include notifications settings and leaf-level source metadata", async () => {
       const originalGetAll = configService.getAll.bind(configService);
       const originalGetLeafSources =

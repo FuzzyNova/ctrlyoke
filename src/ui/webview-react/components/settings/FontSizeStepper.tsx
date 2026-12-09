@@ -1,6 +1,7 @@
 import type { FontSizeLimits } from "@root/types/CtrlYokeSettings";
 import { clamp } from "@utils/number";
 import { Icon } from "../shared/Icon";
+import { useSettingRowInheritance } from "../shared/SettingRowInheritanceContext";
 
 interface Props {
   value: number;
@@ -12,6 +13,8 @@ interface Props {
 
 /** − / value / + control for a pixel font-size setting. */
 export function FontSizeStepper({ value, limits, onChange, subject }: Props) {
+  const inheritance = useSettingRowInheritance();
+  const inheriting = inheritance?.inheriting === true;
   const setSize = (next: number) =>
     onChange(clamp(next, limits.min, limits.max));
 
@@ -27,7 +30,10 @@ export function FontSizeStepper({ value, limits, onChange, subject }: Props) {
       >
         <Icon name="remove" className="codicon-sm" />
       </button>
-      <span className="text-xs text-description-fg tabular-nums w-[28px] text-center select-none">
+      <span
+        className={`text-xs text-description-fg tabular-nums w-[28px] text-center select-none${inheriting ? " opacity-50 italic" : ""}`}
+        title={inheriting ? inheritance?.text : undefined}
+      >
         {value}
       </span>
       <button

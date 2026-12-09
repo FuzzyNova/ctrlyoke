@@ -55,6 +55,16 @@ describe("GlobalSettingsDrawer", () => {
       "aria-pressed",
       "false"
     );
+    expect(
+      screen.getByRole("group", { name: "Settings scope" })
+    ).toHaveAttribute(
+      "title",
+      "Choose which layer's values to see and edit. New items go to User."
+    );
+    expect(screen.getByRole("button", { name: "Workspace" })).toHaveAttribute(
+      "title",
+      "Show and edit Workspace values; new items go to Workspace"
+    );
     expect(screen.getByText("Statusline Tracking")).toBeInTheDocument();
   });
 
@@ -432,5 +442,58 @@ describe("GlobalSettingsDrawer", () => {
     expect(
       screen.getByRole("button", { name: new RegExp(`^${expectedLabel},`) })
     ).toHaveClass("bg-list-active-bg");
+  });
+  describe("scope layers", () => {
+    const layered: FullGlobalSettings = {
+      settings: {
+        ...CTRLYOKE_SETTINGS_DEFAULTS,
+        server: { ...CTRLYOKE_SETTINGS_DEFAULTS.server, autoStart: false },
+      },
+      sources: { "server.autoStart": "workspace" },
+      isMultiRoot: false,
+      settingsByScope: {
+        user: { server: { autoStart: true } },
+        workspace: { server: { autoStart: false } },
+      },
+    };
+
+    beforeEach(() => {
+      useSettingsStore.setState({ fullGlobalSettings: layered });
+      useUiStore.setState({
+        globalSettingsActiveTab: GLOBAL_SETTINGS_TABS.SERVER,
+      });
+    });
+
+    const autoStart = () =>
+      screen.getByRole("checkbox", { name: /server\.autoStart/ });
+
+    it("shows the user's own value on the User tab even though the workspace overrides it", () => {
+      render(<GlobalSettingsDrawer />);
+
+      expect(autoStart()).toBeChecked();
+      expect(
+        screen.getByRole("button", { name: "Reset Auto Start" })
+      ).toBeEnabled();
+
+      fireEvent.click(screen.getByRole("button", { name: "Workspace" }));
+      expect(autoStart()).not.toBeChecked();
+    });
+
+    it("switches to the other layer from the also-set hint without toggling the checkbox", () => {
+      render(<GlobalSettingsDrawer />);
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "also set in workspace" })
+      );
+
+      expect(screen.getByRole("button", { name: "Workspace" })).toHaveAttribute(
+        "aria-pressed",
+        "true"
+      );
+      expect(autoStart()).not.toBeChecked();
+      expect(
+        screen.getByRole("button", { name: "also set in user" })
+      ).toBeInTheDocument();
+    });
   });
 });

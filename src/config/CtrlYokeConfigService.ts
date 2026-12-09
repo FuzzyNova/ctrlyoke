@@ -6,8 +6,15 @@ import type {
   PartialCtrlYokeSettings,
 } from "../types/CtrlYokeSettings";
 import { CTRLYOKE_SETTINGS_DEFAULTS } from "../types/CtrlYokeSettings";
-import settingsSchema from "../../schemas/settings-schema.json";
-import workflowSchema from "../../schemas/workflow-schema.json";
+import {
+  cloneSettingsValue,
+  deepMerge,
+  getSettingSchema,
+  getWorkspaceForbiddenSettingRoot,
+  mergeSettingsLayers,
+  schemaAllowsNull,
+  WORKSPACE_FORBIDDEN_SETTING_ROOTS,
+} from "../utils/SettingsLayerMerge";
 import {
   SETTING_SCOPES,
   SETTING_PATHS,
@@ -57,24 +64,6 @@ export interface WorkspaceSensitiveSettingState {
   decision: WorkspaceSettingTrustDecision | undefined;
 }
 
-const WORKSPACE_FORBIDDEN_SETTING_ROOTS = [
-  SETTING_PATHS.WORKTREES,
-  SETTING_PATHS.STORAGE,
-  SETTING_PATHS.STATUS_LINE,
-  SETTING_PATHS.USAGE_TRACKING_ENABLED,
-  SETTING_PATHS.LANGUAGE_SERVERS_IDLE_SHUTDOWN_MINUTES,
-  SETTING_PATHS.LANGUAGE_SERVERS_MAX_RUNNING,
-  SETTING_PATHS.LANGUAGE_SERVERS_START_ON_LAUNCH,
-] as const;
-
-function getWorkspaceForbiddenSettingRoot(
-  settingPath: string
-): (typeof WORKSPACE_FORBIDDEN_SETTING_ROOTS)[number] | undefined {
-  return WORKSPACE_FORBIDDEN_SETTING_ROOTS.find(
-    (root) => settingPath === root || settingPath.startsWith(`${root}.`)
-  );
-}
-
 function hasSettingPath(settings: unknown, settingPath: string): boolean {
   let current: unknown = settings;
   for (const part of settingPath.split(".")) {
@@ -88,93 +77,6 @@ function hasSettingPath(settings: unknown, settingPath: string): boolean {
     current = (current as Record<string, unknown>)[part];
   }
   return true;
-}
-
-type JsonSchema = {
-  [key: string]: unknown;
-  $ref?: string;
-  type?: string | string[];
-  properties?: Record<string, JsonSchema>;
-  oneOf?: JsonSchema[];
-  anyOf?: JsonSchema[];
-  allOf?: JsonSchema[];
-};
-
-const SCHEMA_DOCUMENTS: Record<string, JsonSchema> = {
-  "settings.json": settingsSchema as JsonSchema,
-  "workflow.json": workflowSchema as JsonSchema,
-};
-
-function resolveSchemaRef(schema: JsonSchema): JsonSchema {
-  if (!schema.$ref) return schema;
-  const [document = "settings.json", pointer = ""] = schema.$ref.split("#");
-  const root = SCHEMA_DOCUMENTS[document.split("/").pop() ?? document];
-  if (!root || !pointer) return schema;
-  return (
-    pointer
-      .split("/")
-      .filter(Boolean)
-      .map((part) => part.replace(/~1/g, "/").replace(/~0/g, "~"))
-      .reduce<JsonSchema | undefined>((current, part) => {
-        const referenced = current?.[part];
-        return referenced && typeof referenced === "object"
-          ? (referenced as JsonSchema)
-          : undefined;
-      }, root) ?? schema
-  );
-}
-
-function schemaAllowsNull(
-  schema: JsonSchema,
-  seen = new Set<JsonSchema>()
-): boolean {
-  if (seen.has(schema)) return false;
-  seen.add(schema);
-  if (
-    schema.type === "null" ||
-    (Array.isArray(schema.type) && schema.type.includes("null"))
-  ) {
-    return true;
-  }
-  if (schema.$ref) return schemaAllowsNull(resolveSchemaRef(schema), seen);
-  return [...(schema.oneOf ?? []), ...(schema.anyOf ?? [])].some((branch) =>
-    schemaAllowsNull(branch, seen)
-  );
-}
-
-/**
- * Derive nullable setting leaves from the same schemas used to validate files,
- * so merge exceptions cannot drift from settings-schema.json.
- */
-function getSettingSchema(settingPath: string): JsonSchema | undefined {
-  let current: JsonSchema | undefined = SCHEMA_DOCUMENTS["settings.json"];
-  for (const part of settingPath.split(".")) {
-    if (!current) return undefined;
-    current = resolveSchemaRef(current).properties?.[part];
-  }
-  return current;
-}
-
-function cloneSettingsValue<T>(value: T): T {
-  if (Array.isArray(value)) {
-    return value.map((item) => cloneSettingsValue(item)) as T;
-  }
-  if (isPlainObject(value)) {
-    return Object.fromEntries(
-      Object.entries(value).map(([key, item]) => [
-        key,
-        cloneSettingsValue(item),
-      ])
-    ) as T;
-  }
-  return value;
-}
-
-function getSettingDefault(settingPath: string): unknown {
-  return settingPath.split(".").reduce<unknown>((current, part) => {
-    if (!isPlainObject(current)) return undefined;
-    return current[part];
-  }, CTRLYOKE_SETTINGS_DEFAULTS);
 }
 
 /** Remove forbidden and malformed workspace sections without mutating data. */
@@ -217,90 +119,6 @@ function filterWorkspaceSettings(
   }
 
   return filtered;
-}
-
-/** Recursively merge compatible objects, keeping defaults for malformed sections. */
-function deepMerge<T extends Record<string, unknown>>(
-  target: T,
-  source: Partial<T>,
-  prefix = ""
-): T {
-  const result = { ...target };
-  for (const key of Object.keys(source) as (keyof T)[]) {
-    const sourceVal = source[key];
-    const targetVal = result[key];
-    const settingPath = prefix ? `${prefix}.${String(key)}` : String(key);
-    const settingDefault = getSettingDefault(settingPath);
-    // modelPricing has freeform harness and model keys, so the schema's
-    // object defaults cannot describe its nested merge boundaries. Merge its
-    // harness tables per model; a workspace model object still replaces the
-    // corresponding user model object as one rate entry.
-    const isModelPricingHarness =
-      settingPath.startsWith(`${SETTING_PATHS.MODEL_PRICING}.`) &&
-      settingPath.split(".").length === 2;
-    const isObjectSection =
-      isPlainObject(settingDefault) || isModelPricingHarness;
-    if (
-      isObjectSection &&
-      !isPlainObject(sourceVal) &&
-      !(
-        sourceVal === null &&
-        schemaAllowsNull(getSettingSchema(settingPath) ?? {})
-      )
-    ) {
-      continue;
-    }
-    if (
-      isObjectSection &&
-      isPlainObject(sourceVal) &&
-      isPlainObject(targetVal)
-    ) {
-      result[key] = deepMerge(
-        targetVal as Record<string, unknown>,
-        sourceVal as Record<string, unknown>,
-        settingPath
-      ) as T[keyof T];
-    } else if (
-      isPlainObject(sourceVal) &&
-      targetVal === null &&
-      schemaAllowsNull(getSettingSchema(settingPath) ?? {}) &&
-      isObjectSection
-    ) {
-      result[key] = deepMerge(
-        settingDefault as Record<string, unknown>,
-        sourceVal,
-        settingPath
-      ) as T[keyof T];
-    } else if (sourceVal !== undefined) {
-      result[key] = sourceVal as T[keyof T];
-    }
-  }
-  return result;
-}
-
-/**
- * `spelling.words` is the one array setting whose scopes add up instead of
- * replacing each other: a team commits project terms to the workspace file
- * while each user keeps a personal list. The user value (or the default when
- * the user never set one) is the base, so removing a default word from the
- * user list sticks.
- */
-function withUnionedSpellingWords(
-  merged: CtrlYokeGlobalSettings,
-  userLayerWords: readonly string[],
-  workspaceWords: readonly (string | undefined)[] | undefined
-): CtrlYokeGlobalSettings {
-  if (!Array.isArray(workspaceWords) || !Array.isArray(userLayerWords)) {
-    return merged;
-  }
-  const words = [
-    ...new Set(
-      [...userLayerWords, ...workspaceWords].filter(
-        (word): word is string => typeof word === "string"
-      )
-    ),
-  ];
-  return { ...merged, spelling: { ...merged.spelling, words } };
 }
 
 /** Copy of `obj` without the value at `pathParts`, pruning parents it empties. */
@@ -512,6 +330,22 @@ export class CtrlYokeConfigService {
     return backend?.getAll()[key];
   }
 
+  /**
+   * One scope's own raw settings: no merge with the other layer or with the
+   * defaults, so a key absent here means that layer inherits it. The workspace
+   * layer is the trust-filtered view that `getLeafSources()` uses, so an
+   * unapproved sensitive value is never shown as if it applied. When the
+   * workspace file is the user file there is no workspace layer and this
+   * returns `{}` for it (see `isWorkspaceLayerSharedWithUser()`). The result is
+   * a deep copy; mutating it does not affect the service.
+   */
+  getLayer(scope: SettingWriteScope): PartialCtrlYokeSettings {
+    if (scope === SETTING_SCOPES.WORKSPACE) {
+      return cloneSettingsValue(this.getWorkspaceSettings());
+    }
+    return cloneSettingsValue(this.userBackend?.getAll() ?? {});
+  }
+
   /** Get a nested setting value using dot notation (e.g. "execution.reuseRunningTerminal") */
   getNested(path: string): unknown {
     const parts = path.split(".");
@@ -553,31 +387,10 @@ export class CtrlYokeConfigService {
       return cloneSettingsValue(cached.settings);
     }
 
-    let result: CtrlYokeGlobalSettings = {
-      ...CTRLYOKE_SETTINGS_DEFAULTS,
-    } as CtrlYokeGlobalSettings;
-
-    if (userSettings) {
-      result = deepMerge(
-        result as unknown as Record<string, unknown>,
-        userSettings as unknown as Record<string, unknown>
-      ) as unknown as CtrlYokeGlobalSettings;
-    }
-
-    if (this.workspaceBackend) {
-      const userLayerSpellingWords = result.spelling.words;
-      const scopedWorkspaceSettings = this.getWorkspaceSettings();
-      result = deepMerge(
-        result as unknown as Record<string, unknown>,
-        scopedWorkspaceSettings as unknown as Record<string, unknown>
-      ) as unknown as CtrlYokeGlobalSettings;
-      result = withUnionedSpellingWords(
-        result,
-        userLayerSpellingWords,
-        scopedWorkspaceSettings.spelling?.words
-      );
-    }
-
+    let result = mergeSettingsLayers(
+      userSettings,
+      this.workspaceBackend ? this.getWorkspaceSettings() : undefined
+    );
     if (this.cliOverlay) {
       result = deepMerge(
         result as unknown as Record<string, unknown>,

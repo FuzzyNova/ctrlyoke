@@ -3,7 +3,7 @@ import {
   KEYBOARD_KEYS,
   DASHBOARD_HOST_CAPABILITIES,
 } from "@root/types/DashboardConstants";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useUiStore } from "@store/uiStore";
 import { useSettingsStore } from "@store/settingsStore";
 import { useVsCodeApi } from "@hooks/useVsCodeApi";
@@ -50,6 +50,12 @@ import { PageTitle } from "../shared/PageTitle";
 import { DRAWER_PAGES, type DrawerPage } from "@/types/drawerPages";
 import { isFindShortcut } from "@utils/findShortcut";
 import { SETTINGS_CATALOG_ENTRIES } from "../settings/settingsCatalog";
+import { buildScopeSettingsView } from "../settings/settingsLayerView";
+import { newItemsGoToScope } from "../settings/scopeWording";
+import {
+  SettingsLayerContext,
+  type SettingsLayerContextValue,
+} from "../settings/SettingsLayerContext";
 
 /** Gap left above a target scrolled to the top of the settings content. */
 const SETTINGS_SCROLL_MARGIN_PX = 8;
@@ -126,6 +132,18 @@ export function GlobalSettingsDrawer() {
   const activeScope = workspaceLayerSharedWithUser
     ? SETTING_SCOPES.USER
     : selectedScope;
+  // Scalar sections see the active layer's own values (else what it
+  // inherits), not the merged result; see buildScopeSettingsView.
+  const scopedSettings = useMemo(
+    () =>
+      fullSettings ? buildScopeSettingsView(fullSettings, activeScope) : null,
+    [fullSettings, activeScope]
+  );
+  const layerContext = useMemo<SettingsLayerContextValue | null>(
+    () =>
+      fullSettings ? { full: fullSettings, activeScope, setActiveScope } : null,
+    [fullSettings, activeScope]
+  );
   const [shouldRender, setShouldRender] = useState(globalSettingsOpen);
   // Drives the slide transform separately from `globalSettingsOpen` so a fresh
   // mount first paints off-screen (-translate-y-full, above its slot) and only then slides in.
@@ -401,6 +419,7 @@ export function GlobalSettingsDrawer() {
             <ScopeToggle
               className="ml-2"
               ariaLabel="Settings scope"
+              ariaDescription={`Choose which layer's values to see and edit. ${newItemsGoToScope(activeScope)}`}
               value={activeScope}
               onChange={setActiveScope}
               iconOnly={isNarrow}
@@ -495,14 +514,15 @@ export function GlobalSettingsDrawer() {
             iconOnly={isNarrow}
           />
 
-          <SettingsSearchContext.Provider
-            value={{
-              tokens: settingsSearch.result.tokens,
-              matchIds: settingsSearch.result.matchIds,
-              activeMatchId: settingsSearch.activeMatchId,
-            }}
-          >
-            {/* Right: section content.
+          <SettingsLayerContext.Provider value={layerContext}>
+            <SettingsSearchContext.Provider
+              value={{
+                tokens: settingsSearch.result.tokens,
+                matchIds: settingsSearch.result.matchIds,
+                activeMatchId: settingsSearch.activeMatchId,
+              }}
+            >
+              {/* Right: section content.
             The "workflow" tab renders WorkflowDefaultsSection which owns its
             own scrolling and uses h-full + DrawerTabBar pinned at the bottom.
             It must be a direct flex child so h-full resolves to a definite
@@ -510,151 +530,156 @@ export function GlobalSettingsDrawer() {
             Language Servers get the full available width so their wide
             layouts can use equal columns; all other tabs use the standard
             width cap. */}
-            {fullSettings &&
-            effectiveActiveTab === GLOBAL_SETTINGS_TABS.WORKFLOW ? (
-              <div className="flex-1 flex flex-col min-h-0 min-w-0">
-                {noSearchMatchesNotice}
-                <WorkflowDefaultsSection
-                  settings={fullSettings}
-                  activePage={activePage}
-                  onPageChange={setActivePage}
-                  countsByPage={settingsSearch.result.countsByPage}
-                  searchActive={hasSearchQuery}
-                  {...sectionProps}
-                />
-              </div>
-            ) : (
-              <div
-                data-settings-content-scroll
-                className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden"
-              >
-                {noSearchMatchesNotice}
-                <div
-                  className={`px-4 pt-2 pb-4 ${
-                    isFullWidthSettingsTab ? "max-w-none" : "max-w-2xl"
-                  }`}
-                >
-                  {activeTabLabel && <PageTitle title={activeTabLabel} />}
-                  {fullSettings &&
-                    effectiveActiveTab === GLOBAL_SETTINGS_TABS.GENERAL && (
-                      <GeneralSection
-                        settings={fullSettings}
-                        {...sectionProps}
-                      />
-                    )}
-                  {fullSettings &&
-                    effectiveActiveTab === GLOBAL_SETTINGS_TABS.TEMPLATES && (
-                      <TemplatesSection
-                        settings={fullSettings}
-                        {...sectionProps}
-                      />
-                    )}
-                  {fullSettings &&
-                    effectiveActiveTab === GLOBAL_SETTINGS_TABS.ADVANCED && (
-                      <AdvancedSection
-                        settings={fullSettings}
-                        {...sectionProps}
-                        onReload={handleReloadWindow}
-                      />
-                    )}
-                  {effectiveActiveTab === GLOBAL_SETTINGS_TABS.LICENSE && (
-                    <LicenseSection />
-                  )}
-                  {fullSettings &&
-                    effectiveActiveTab === GLOBAL_SETTINGS_TABS.STATS && (
-                      <StatsUsageSection
-                        showCostEstimates={
-                          fullSettings.settings.ui.showCostEstimates
-                        }
-                        isNarrow={isNarrow}
-                        settings={fullSettings}
-                        {...sectionProps}
-                      />
-                    )}
-                  {fullSettings &&
-                    effectiveActiveTab === GLOBAL_SETTINGS_TABS.STATUS_LINE && (
-                      <StatusLineSection settings={fullSettings} />
-                    )}
-                  {fullSettings &&
-                    effectiveActiveTab === GLOBAL_SETTINGS_TABS.SECRETS && (
-                      <SecretsSection
-                        settings={fullSettings}
-                        {...sectionProps}
-                      />
-                    )}
-                  {fullSettings &&
-                    effectiveActiveTab === GLOBAL_SETTINGS_TABS.EXECUTION && (
-                      <ExecutionSection
-                        settings={fullSettings}
-                        {...sectionProps}
-                      />
-                    )}
-                  {fullSettings &&
-                    effectiveActiveTab === GLOBAL_SETTINGS_TABS.WORKTREES && (
-                      <WorktreesSection
-                        settings={fullSettings}
-                        {...sectionProps}
-                      />
-                    )}
-                  {fullSettings &&
-                    effectiveActiveTab ===
-                      GLOBAL_SETTINGS_TABS.NOTIFICATIONS && (
-                      <NotificationsSection
-                        settings={fullSettings}
-                        {...sectionProps}
-                      />
-                    )}
-                  {fullSettings &&
-                    effectiveActiveTab === GLOBAL_SETTINGS_TABS.TERMINAL && (
-                      <TerminalSection
-                        settings={fullSettings}
-                        {...sectionProps}
-                      />
-                    )}
-                  {fullSettings &&
-                    effectiveActiveTab === GLOBAL_SETTINGS_TABS.SERVER && (
-                      <ServerSection
-                        settings={fullSettings}
-                        {...sectionProps}
-                      />
-                    )}
-                  {effectiveActiveTab ===
-                    GLOBAL_SETTINGS_TABS.AGENT_SKILLS_MANAGER && (
-                    <AgentSkillsManagerSection activeScope={activeScope} />
-                  )}
-                  {effectiveActiveTab === GLOBAL_SETTINGS_TABS.MCP_MANAGER && (
-                    <McpManagerSection activeScope={activeScope} />
-                  )}
-                  {effectiveActiveTab ===
-                    GLOBAL_SETTINGS_TABS.LANGUAGE_SERVERS && (
-                    <LanguageServersSection activeScope={activeScope} />
-                  )}
-                  {fullSettings &&
-                    effectiveActiveTab === GLOBAL_SETTINGS_TABS.COMMIT && (
-                      <CommitSection
-                        settings={fullSettings}
-                        {...sectionProps}
-                      />
-                    )}
-                  {dev?.enabled &&
-                    effectiveActiveTab === GLOBAL_SETTINGS_TABS.DEVELOPER && (
-                      <DeveloperSection />
-                    )}
-                  {!fullSettings &&
-                    effectiveActiveTab !== GLOBAL_SETTINGS_TABS.DEVELOPER &&
-                    effectiveActiveTab !==
-                      GLOBAL_SETTINGS_TABS.AGENT_SKILLS_MANAGER &&
-                    effectiveActiveTab !== GLOBAL_SETTINGS_TABS.MCP_MANAGER &&
-                    effectiveActiveTab !==
-                      GLOBAL_SETTINGS_TABS.LANGUAGE_SERVERS && (
-                      <div className="text-description-fg text-sm">
-                        Loading settings…
-                      </div>
-                    )}
+              {fullSettings &&
+              effectiveActiveTab === GLOBAL_SETTINGS_TABS.WORKFLOW ? (
+                <div className="flex-1 flex flex-col min-h-0 min-w-0">
+                  {noSearchMatchesNotice}
+                  <WorkflowDefaultsSection
+                    settings={scopedSettings ?? fullSettings}
+                    activePage={activePage}
+                    onPageChange={setActivePage}
+                    countsByPage={settingsSearch.result.countsByPage}
+                    searchActive={hasSearchQuery}
+                    {...sectionProps}
+                  />
                 </div>
-              </div>
-            )}
-          </SettingsSearchContext.Provider>
+              ) : (
+                <div
+                  data-settings-content-scroll
+                  className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden"
+                >
+                  {noSearchMatchesNotice}
+                  <div
+                    className={`px-4 pt-2 pb-4 ${
+                      isFullWidthSettingsTab ? "max-w-none" : "max-w-2xl"
+                    }`}
+                  >
+                    {activeTabLabel && <PageTitle title={activeTabLabel} />}
+                    {fullSettings &&
+                      effectiveActiveTab === GLOBAL_SETTINGS_TABS.GENERAL && (
+                        <GeneralSection
+                          settings={scopedSettings ?? fullSettings}
+                          {...sectionProps}
+                        />
+                      )}
+                    {fullSettings &&
+                      effectiveActiveTab === GLOBAL_SETTINGS_TABS.TEMPLATES && (
+                        <TemplatesSection
+                          settings={scopedSettings ?? fullSettings}
+                          {...sectionProps}
+                        />
+                      )}
+                    {fullSettings &&
+                      effectiveActiveTab === GLOBAL_SETTINGS_TABS.ADVANCED && (
+                        <AdvancedSection
+                          settings={scopedSettings ?? fullSettings}
+                          {...sectionProps}
+                          onReload={handleReloadWindow}
+                        />
+                      )}
+                    {effectiveActiveTab === GLOBAL_SETTINGS_TABS.LICENSE && (
+                      <LicenseSection />
+                    )}
+                    {fullSettings &&
+                      effectiveActiveTab === GLOBAL_SETTINGS_TABS.STATS && (
+                        <StatsUsageSection
+                          showCostEstimates={
+                            fullSettings.settings.ui.showCostEstimates
+                          }
+                          isNarrow={isNarrow}
+                          settings={scopedSettings ?? fullSettings}
+                          {...sectionProps}
+                        />
+                      )}
+                    {fullSettings &&
+                      effectiveActiveTab ===
+                        GLOBAL_SETTINGS_TABS.STATUS_LINE && (
+                        <StatusLineSection
+                          settings={scopedSettings ?? fullSettings}
+                        />
+                      )}
+                    {fullSettings &&
+                      effectiveActiveTab === GLOBAL_SETTINGS_TABS.SECRETS && (
+                        <SecretsSection
+                          settings={scopedSettings ?? fullSettings}
+                          {...sectionProps}
+                        />
+                      )}
+                    {fullSettings &&
+                      effectiveActiveTab === GLOBAL_SETTINGS_TABS.EXECUTION && (
+                        <ExecutionSection
+                          settings={scopedSettings ?? fullSettings}
+                          {...sectionProps}
+                        />
+                      )}
+                    {fullSettings &&
+                      effectiveActiveTab === GLOBAL_SETTINGS_TABS.WORKTREES && (
+                        <WorktreesSection
+                          settings={scopedSettings ?? fullSettings}
+                          {...sectionProps}
+                        />
+                      )}
+                    {fullSettings &&
+                      effectiveActiveTab ===
+                        GLOBAL_SETTINGS_TABS.NOTIFICATIONS && (
+                        <NotificationsSection
+                          settings={scopedSettings ?? fullSettings}
+                          {...sectionProps}
+                        />
+                      )}
+                    {fullSettings &&
+                      effectiveActiveTab === GLOBAL_SETTINGS_TABS.TERMINAL && (
+                        <TerminalSection
+                          settings={scopedSettings ?? fullSettings}
+                          {...sectionProps}
+                        />
+                      )}
+                    {fullSettings &&
+                      effectiveActiveTab === GLOBAL_SETTINGS_TABS.SERVER && (
+                        <ServerSection
+                          settings={scopedSettings ?? fullSettings}
+                          {...sectionProps}
+                        />
+                      )}
+                    {effectiveActiveTab ===
+                      GLOBAL_SETTINGS_TABS.AGENT_SKILLS_MANAGER && (
+                      <AgentSkillsManagerSection activeScope={activeScope} />
+                    )}
+                    {effectiveActiveTab ===
+                      GLOBAL_SETTINGS_TABS.MCP_MANAGER && (
+                      <McpManagerSection activeScope={activeScope} />
+                    )}
+                    {effectiveActiveTab ===
+                      GLOBAL_SETTINGS_TABS.LANGUAGE_SERVERS && (
+                      <LanguageServersSection activeScope={activeScope} />
+                    )}
+                    {fullSettings &&
+                      effectiveActiveTab === GLOBAL_SETTINGS_TABS.COMMIT && (
+                        <CommitSection
+                          settings={scopedSettings ?? fullSettings}
+                          {...sectionProps}
+                        />
+                      )}
+                    {dev?.enabled &&
+                      effectiveActiveTab === GLOBAL_SETTINGS_TABS.DEVELOPER && (
+                        <DeveloperSection />
+                      )}
+                    {!fullSettings &&
+                      effectiveActiveTab !== GLOBAL_SETTINGS_TABS.DEVELOPER &&
+                      effectiveActiveTab !==
+                        GLOBAL_SETTINGS_TABS.AGENT_SKILLS_MANAGER &&
+                      effectiveActiveTab !== GLOBAL_SETTINGS_TABS.MCP_MANAGER &&
+                      effectiveActiveTab !==
+                        GLOBAL_SETTINGS_TABS.LANGUAGE_SERVERS && (
+                        <div className="text-description-fg text-sm">
+                          Loading settings…
+                        </div>
+                      )}
+                  </div>
+                </div>
+              )}
+            </SettingsSearchContext.Provider>
+          </SettingsLayerContext.Provider>
         </div>
       </fieldset>
     </div>

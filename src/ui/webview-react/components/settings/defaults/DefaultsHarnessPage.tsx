@@ -17,6 +17,8 @@ import { toAgentSelectOption } from "../../shared/agentSelectOptions";
 import { toSkillSelectOption } from "../../shared/skillSelectOptions";
 import { MultiCheckboxDropdown } from "../../shared/MultiCheckboxDropdown";
 import { SettingInputRow } from "../../shared/SettingInputRow";
+import { InheritedDim } from "../../shared/InheritedDim";
+import { SettingRowInheritanceBoundary } from "../../shared/SettingRowInheritanceBoundary";
 import { SettingToggleRow } from "../../shared/SettingToggleRow";
 import { PriorContextSelect } from "../../shared/PriorContextSelect";
 import { SecretGrantsEditor } from "../../shared/SecretGrantsEditor";
@@ -100,19 +102,21 @@ export function DefaultsHarnessPage({
         >
           {/* The shared select, so Custom ranges and Previous N defaults
               display and edit as themselves instead of reading as "None". */}
-          <PriorContextSelect
-            id="defaults-prior-context"
-            value={wf.priorContext}
-            // A default always has a value: clearing a custom range means none.
-            onChange={(v) =>
-              onUpdate(
-                "defaults.priorContext",
-                v ?? PRIOR_CONTEXT_KEYWORDS.NONE
-              )
-            }
-            schemaPath="defaults.priorContext"
-            allowRunAddress={false}
-          />
+          <InheritedDim>
+            <PriorContextSelect
+              id="defaults-prior-context"
+              value={wf.priorContext}
+              // A default always has a value: clearing a custom range means none.
+              onChange={(v) =>
+                onUpdate(
+                  "defaults.priorContext",
+                  v ?? PRIOR_CONTEXT_KEYWORDS.NONE
+                )
+              }
+              schemaPath="defaults.priorContext"
+              allowRunAddress={false}
+            />
+          </InheritedDim>
         </SettingInputRow>
       </div>
       <div className="border-t border-panel-border pt-4 space-y-3">
@@ -130,18 +134,24 @@ export function DefaultsHarnessPage({
           <span data-settings-search-id="defaults.worktree.setup" />
           <span data-settings-search-id="defaults.worktree.keep" />
           <span data-settings-search-id="defaults.worktree.merge" />
-          <WorktreeConfigEditor
-            idPrefix="defaults"
-            label="Worktree mode"
-            value={wf.worktree}
-            options={toSelectOptions(
-              WORKTREE_SELECTION_OPTIONS_META,
-              "defaults.worktree"
-            )}
-            seedDefaults={undefined}
-            presets={settingsWorktreeLibrary(settings.settings.worktreePresets)}
-            onChange={(next) => onUpdate("defaults.worktree", next)}
-          />
+          <InheritedDim>
+            <SettingRowInheritanceBoundary>
+              <WorktreeConfigEditor
+                idPrefix="defaults"
+                label="Worktree mode"
+                value={wf.worktree}
+                options={toSelectOptions(
+                  WORKTREE_SELECTION_OPTIONS_META,
+                  "defaults.worktree"
+                )}
+                seedDefaults={undefined}
+                presets={settingsWorktreeLibrary(
+                  settings.settings.worktreePresets
+                )}
+                onChange={(next) => onUpdate("defaults.worktree", next)}
+              />
+            </SettingRowInheritanceBoundary>
+          </InheritedDim>
           {worktree !== false && worktree.mode === WORKTREE_MODES.MANAGED && (
             <>
               <p className="text-xs text-description-fg">
@@ -182,28 +192,34 @@ export function DefaultsHarnessPage({
           id="defaults-skills"
           {...rowProps}
         >
-          <MultiCheckboxDropdown
-            id="defaults-skills"
-            selectedValues={wf.skills}
-            onChange={(values) => onUpdate("defaults.skills", values)}
-            options={availableSkills.map(toSkillSelectOption)}
-            placeholder="No skills selected"
-            warning={skillsWarn ?? undefined}
-          />
+          <InheritedDim>
+            <MultiCheckboxDropdown
+              id="defaults-skills"
+              selectedValues={wf.skills}
+              onChange={(values) => onUpdate("defaults.skills", values)}
+              options={availableSkills.map(toSkillSelectOption)}
+              placeholder="No skills selected"
+              warning={skillsWarn ?? undefined}
+            />
+          </InheritedDim>
         </SettingInputRow>
         <SettingInputRow
           settingKey="defaults.secrets"
           id="defaults-secrets-control"
           {...rowProps}
         >
-          <SecretGrantsEditor
-            value={wf.secrets ?? []}
-            inheritedValue={[]}
-            onChange={(value) => onUpdate("defaults.secrets", value)}
-            idPrefix="defaults-secrets"
-            title="Secret environment-variable names granted to new workflows by default."
-            hideLabel
-          />
+          <InheritedDim>
+            <SettingRowInheritanceBoundary>
+              <SecretGrantsEditor
+                value={wf.secrets ?? []}
+                inheritedValue={[]}
+                onChange={(value) => onUpdate("defaults.secrets", value)}
+                idPrefix="defaults-secrets"
+                title="Secret environment-variable names granted to new workflows by default."
+                hideLabel
+              />
+            </SettingRowInheritanceBoundary>
+          </InheritedDim>
         </SettingInputRow>
       </div>
     </div>

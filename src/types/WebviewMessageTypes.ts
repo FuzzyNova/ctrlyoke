@@ -100,7 +100,10 @@ import type {
 import type { OutputExecutionTarget } from "./OutputHistoryTypes";
 import type { HarnessVersionAssessment } from "../utils/HarnessVersion";
 import type { GitWorkingTreeCounts } from "../utils/GitUtils";
-import type { LanguageServerDefinition } from "./CtrlYokeSettings";
+import type {
+  LanguageServerDefinition,
+  PartialCtrlYokeSettings,
+} from "./CtrlYokeSettings";
 import type { LanguageServerCatalogEntry } from "../server/lsp/LanguageServerCatalog";
 import type { LanguageServerStatusChange } from "../server/lsp/ManagedLanguageServerBackend";
 export type { LanguageServerCatalogEntry } from "../server/lsp/LanguageServerCatalog";
@@ -2191,6 +2194,15 @@ export interface FullGlobalSettings {
   externalFileRootsByScope?: ExternalFileRootsByScope;
   /** Each scope's own `spelling.words` list (the merged value is their union). */
   spellingWordsByScope?: Record<SettingWriteScope, string[]>;
+  /**
+   * Each scope's own raw settings, not merged with the other scope or the
+   * defaults. The settings drawer shows a scope's own value from this; a key
+   * absent from a layer means that layer inherits it. Workspace values are the
+   * trust-filtered ones, and the workspace layer is empty when it is the user
+   * file (`workspaceLayerSharedWithUser`). Additive: consumers that ignore it
+   * keep using `settings` and `sources`.
+   */
+  settingsByScope?: Record<SettingWriteScope, PartialCtrlYokeSettings>;
   licenseAccess?: LicenseAccessState;
   /** Canonical absolute `.runs` directory for the current workspace. */
   runHistoryPath?: string | null;

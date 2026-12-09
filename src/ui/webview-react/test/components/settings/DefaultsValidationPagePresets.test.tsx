@@ -374,7 +374,7 @@ describe("DefaultsValidationPage default conditions", () => {
     expect(screen.getByText(/'gone'/)).toBeInTheDocument();
   });
 
-  it("toggles mcp on an active-scope row; built-in and other-scope rows are read-only", () => {
+  it("toggles mcp on a row in the scope that holds it; built-in rows are read-only", () => {
     const onUpdate = renderPage({
       library: { typecheck },
       otherLibrary: { other: typecheck },
@@ -387,11 +387,44 @@ describe("DefaultsValidationPage default conditions", () => {
       `${SETTING_PATHS.CONDITION_PRESETS}.typecheck`,
       { ...typecheck, mcp: false }
     );
-    for (const name of ["committed", "other"]) {
-      fireEvent.click(screen.getByRole("button", { name: `${name} preset` }));
-      expect(
-        screen.getByLabelText(`Available to agents (MCP) for ${name}`)
-      ).toBeDisabled();
-    }
+    fireEvent.click(screen.getByRole("button", { name: "committed preset" }));
+    expect(
+      screen.getByLabelText("Available to agents (MCP) for committed")
+    ).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "other preset" }));
+    fireEvent.click(
+      screen.getByLabelText("Available to agents (MCP) for other")
+    );
+    expect(onUpdate).toHaveBeenLastCalledWith(
+      `${SETTING_PATHS.CONDITION_PRESETS}.other`,
+      { ...typecheck, mcp: false },
+      "user"
+    );
+  });
+
+  it("renames an other-scope row in its own scope and moves that scope's default", () => {
+    const onUpdate = renderPage({
+      library: { typecheck },
+      otherLibrary: { other: typecheck },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "other preset" }));
+    const name = screen.getByLabelText("Name", {
+      selector: "#global-condition-presets-other-name",
+    });
+    fireEvent.change(name, { target: { value: "renamed" } });
+    fireEvent.blur(name);
+    expect(onUpdate).toHaveBeenCalledWith(
+      `${SETTING_PATHS.CONDITION_PRESETS}.renamed`,
+      typecheck,
+      "user"
+    );
+    expect(onUpdate).toHaveBeenCalledWith(
+      `${SETTING_PATHS.CONDITION_PRESETS}.other`,
+      undefined,
+      "user"
+    );
+    fireEvent.change(name, { target: { value: "typecheck" } });
+    fireEvent.blur(name);
+    expect(onUpdate).toHaveBeenCalledTimes(2);
   });
 });

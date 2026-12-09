@@ -15,6 +15,7 @@ import { HarnessDropdown } from "@components/shared/HarnessDropdown";
 import { DROPDOWN_NAMESPACES } from "../../types/dropdownNamespaces";
 import { LocalTextInput, LocalTextarea } from "@components/shared/LocalInputs";
 import { SettingInputRow } from "../shared/SettingInputRow";
+import { InheritedDim } from "../shared/InheritedDim";
 import {
   INHERIT_DEFAULT_OPTION,
   OUTPUT_TABS,
@@ -124,29 +125,31 @@ export function CommitSection({
         id="commit-harness"
         {...rowProps}
       >
-        <HarnessDropdown
-          id="commit-harness"
-          schemaPath="commit.harness"
-          value={(commit.harness as string) || INHERIT_DEFAULT_OPTION}
-          onChange={(value) =>
-            onUpdate(
-              "commit.harness",
-              value === INHERIT_DEFAULT_OPTION ? "" : value
-            )
-          }
-          showDefault={true}
-          defaultLabel="Inherit active harness"
-          showStatus={false}
-          hiddenValues={hiddenHarnesses}
-          onHideOption={(value) =>
-            hideHarness(DROPDOWN_NAMESPACES.HARNESS, value)
-          }
-          onUnhideOption={(value) =>
-            unhideHarness(DROPDOWN_NAMESPACES.HARNESS, value)
-          }
-          triggerAriaLabel="Choose commit message harness"
-          triggerTitle="Choose the harness used for commit message generation"
-        />
+        <InheritedDim>
+          <HarnessDropdown
+            id="commit-harness"
+            schemaPath="commit.harness"
+            value={(commit.harness as string) || INHERIT_DEFAULT_OPTION}
+            onChange={(value) =>
+              onUpdate(
+                "commit.harness",
+                value === INHERIT_DEFAULT_OPTION ? "" : value
+              )
+            }
+            showDefault={true}
+            defaultLabel="Inherit active harness"
+            showStatus={false}
+            hiddenValues={hiddenHarnesses}
+            onHideOption={(value) =>
+              hideHarness(DROPDOWN_NAMESPACES.HARNESS, value)
+            }
+            onUnhideOption={(value) =>
+              unhideHarness(DROPDOWN_NAMESPACES.HARNESS, value)
+            }
+            triggerAriaLabel="Choose commit message harness"
+            triggerTitle="Choose the harness used for commit message generation"
+          />
+        </InheritedDim>
       </SettingInputRow>
 
       <SettingInputRow

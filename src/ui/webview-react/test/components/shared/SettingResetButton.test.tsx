@@ -44,6 +44,21 @@ describe("SettingResetButton", () => {
     expect(hasSettingSourceBadge(undefined)).toBe(false);
   });
 
+  it("is enabled whenever the active layer has its own value, via the scoped sources", () => {
+    // The drawer passes the per-scope view's sources, which name the active
+    // scope for every key that layer sets, even one the other layer overrides.
+    expect(canResetSetting(SETTING_SCOPES.USER, SETTING_SCOPES.USER)).toBe(
+      true
+    );
+    expect(
+      canResetSetting(SETTING_SCOPES.WORKSPACE, SETTING_SCOPES.WORKSPACE)
+    ).toBe(true);
+    // Inherited from the user layer: nothing to reset on the workspace tab.
+    expect(canResetSetting(SETTING_SCOPES.USER, SETTING_SCOPES.WORKSPACE)).toBe(
+      false
+    );
+  });
+
   it("uses the source in the disabled title", () => {
     render(
       <SettingResetButton

@@ -20,6 +20,7 @@ import { useVsCodeApi } from "@hooks/useVsCodeApi";
 import { classifyTemplateVariableDefaults } from "@root/utils/TemplateVariableDefaults";
 import { defaultModelForHarness } from "@utils/harnessChangeCascade";
 import { SettingInputRow } from "../shared/SettingInputRow";
+import { InheritedDim } from "../shared/InheritedDim";
 import { TemplateVariableField } from "../workflow/TemplateVariableField";
 import { Icon } from "../shared/Icon";
 import { COLUMN_HEADING_CLASS } from "../shared/headingStyles";
@@ -478,32 +479,34 @@ function TemplateDefaultsPanel({
         onReset={onReset}
         activeScope={activeScope}
       >
-        <select
-          id="general-default-template"
-          value={settings.settings.general.defaultTemplate}
-          onChange={(event) =>
-            onUpdate("general.defaultTemplate", event.target.value)
-          }
-          className="w-full bg-input-bg border border-input-border rounded-sm px-2 py-1.5 text-sm text-foreground focus:outline-hidden focus:border-focus-border"
-        >
-          {(
-            [
-              ["Built-in", optionsForDefault("builtIn")],
-              ["Custom (Workspace)", optionsForDefault("workspace")],
-              ["Custom (User)", optionsForDefault("user")],
-            ] as const
-          ).map(([label, entries]) =>
-            entries.length ? (
-              <optgroup key={label} label={label}>
-                {entries.map((template) => (
-                  <option key={template.id} value={template.id}>
-                    {template.name}
-                  </option>
-                ))}
-              </optgroup>
-            ) : null
-          )}
-        </select>
+        <InheritedDim>
+          <select
+            id="general-default-template"
+            value={settings.settings.general.defaultTemplate}
+            onChange={(event) =>
+              onUpdate("general.defaultTemplate", event.target.value)
+            }
+            className="w-full bg-input-bg border border-input-border rounded-sm px-2 py-1.5 text-sm text-foreground focus:outline-hidden focus:border-focus-border"
+          >
+            {(
+              [
+                ["Built-in", optionsForDefault("builtIn")],
+                ["Custom (Workspace)", optionsForDefault("workspace")],
+                ["Custom (User)", optionsForDefault("user")],
+              ] as const
+            ).map(([label, entries]) =>
+              entries.length ? (
+                <optgroup key={label} label={label}>
+                  {entries.map((template) => (
+                    <option key={template.id} value={template.id}>
+                      {template.name}
+                    </option>
+                  ))}
+                </optgroup>
+              ) : null
+            )}
+          </select>
+        </InheritedDim>
       </SettingInputRow>
 
       <section

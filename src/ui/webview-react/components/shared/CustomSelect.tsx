@@ -15,6 +15,7 @@ import {
   type ValidationSeverity,
 } from "@utils/dropdownValidation";
 import { Icon } from "./Icon";
+import { useSettingRowInheritance } from "./SettingRowInheritanceContext";
 import type { SelectOption as SharedSelectOption } from "@root/types/SelectOption";
 import {
   schemaAriaLabel,
@@ -131,6 +132,8 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
   const [showHidden, setShowHidden] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const popupRef = useRef<HTMLDivElement>(null);
+  const inheritance = useSettingRowInheritance();
+  const inheriting = inheritance?.inheriting === true;
 
   const nonHideable = nonHideableValues ?? DEFAULT_NON_HIDEABLE;
 
@@ -401,7 +404,7 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
         className={`cy-select-trigger cy-dropdown-row ${dropdownBorderClass(
           warning,
           warningSeverity
-        )}`}
+        )}${inheriting ? " opacity-60" : ""}`}
       >
         <span className="truncate">{selectedOption?.label ?? value}</span>
         <Icon

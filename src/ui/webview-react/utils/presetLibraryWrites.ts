@@ -1,4 +1,5 @@
 import type { SettingWriteScope } from "@root/types/WebviewMessageTypes";
+import { SETTING_SCOPES } from "@root/types/DashboardConstants";
 import { jsonDeepEqual } from "@root/utils/JsonDeepEqual";
 
 /** Write individual library entries so unseen or concurrently changed entries survive. */
@@ -56,25 +57,99 @@ export function applyPresetLibraryChanges<T>(
   }
 }
 
+const has = (map: object, name: string): boolean =>
+  Object.prototype.hasOwnProperty.call(map, name);
+
+/** The scope a library edit made in `scope` leaves untouched. */
+export function otherPresetScope(scope: SettingWriteScope): SettingWriteScope {
+  return scope === SETTING_SCOPES.USER
+    ? SETTING_SCOPES.WORKSPACE
+    : SETTING_SCOPES.USER;
+}
+
+export interface ScopedPresetEdit<T> {
+  write: ScopedWriteSetting;
+  /** Library path, e.g. `stepPresets`; entries are written as `<path>.<name>`. */
+  path: string;
+  /** The `defaults.*` list of preset names that follows a rename. */
+  defaultsPath: string;
+  activeScope: SettingWriteScope;
+  byScope: Readonly<Record<SettingWriteScope, Readonly<Record<string, T>>>>;
+  defaultsByScope: Readonly<
+    Partial<Record<SettingWriteScope, readonly string[]>>
+  >;
+  builtInNames: readonly string[];
+  /** The merged list the editor showed (built-ins, user, workspace). */
+  combined: Readonly<Record<string, T>>;
+  /** The merged list after the editor's change. */
+  next: Readonly<Record<string, T>>;
+}
+
 /**
- * Delete the entries the user removed that exist only in the other scope's
- * library. Entries in the active library are removed by the ordinary
- * `applyPresetLibraryChanges` diff, which is what makes an entry present in
- * both scopes go from the active one first.
+ * Route one editor change of the merged preset list to the scopes it belongs
+ * to, writing single entries only. An existing entry is edited, renamed and
+ * deleted in the scope that holds it (the active scope when both do); a new
+ * entry (Add, Duplicate) goes to the active scope. A rename whose target name
+ * the holding scope already uses is dropped; the editor refuses that first.
+ * Defaults lists that named the old name follow a rename.
  */
-export function deleteOtherScopeOnlyEntries(
-  write: ScopedWriteSetting,
-  path: string,
-  otherScope: SettingWriteScope,
-  library: Readonly<Record<string, unknown>>,
-  otherLibrary: Readonly<Record<string, unknown>>,
-  remaining: Readonly<Record<string, unknown>>
-): void {
-  const has = (map: object, name: string) =>
-    Object.prototype.hasOwnProperty.call(map, name);
-  for (const name of Object.keys(otherLibrary)) {
-    if (!has(library, name) && !has(remaining, name)) {
-      write(entryPath(path, name), undefined, otherScope);
+export function applyScopedPresetEdit<T>(edit: ScopedPresetEdit<T>): void {
+  const { write, path, activeScope, byScope, builtInNames, combined, next } =
+    edit;
+  const other = otherPresetScope(activeScope);
+  const writeTo = (scope: SettingWriteScope, name: string, value: unknown) =>
+    scope === activeScope
+      ? write(entryPath(path, name), value)
+      : write(entryPath(path, name), value, scope);
+  const holderOf = (name: string): SettingWriteScope | undefined =>
+    has(byScope[activeScope], name)
+      ? activeScope
+      : has(byScope[other], name)
+        ? other
+        : undefined;
+  const editable = (name: string) => !builtInNames.includes(name);
+  const removed = Object.keys(combined).filter(
+    (name) => editable(name) && !has(next, name)
+  );
+  const added = Object.keys(next).filter(
+    (name) => editable(name) && !has(combined, name)
+  );
+
+  if (removed.length === 1 && added.length === 1) {
+    const [from] = removed;
+    const [to] = added;
+    const holder = holderOf(from);
+    if (!holder || has(byScope[holder], to)) return;
+    writeTo(holder, to, next[to]);
+    writeTo(holder, from, undefined);
+    // The holder's list follows; so does the active list when it pointed at
+    // a copy that no longer exists under the old name anywhere.
+    const goneEverywhere = !has(byScope[otherPresetScope(holder)], from);
+    for (const scope of [activeScope, other]) {
+      const names = edit.defaultsByScope[scope] ?? [];
+      if (!names.includes(from) || !(scope === holder || goneEverywhere)) {
+        continue;
+      }
+      const renamed = [...new Set(names.map((n) => (n === from ? to : n)))];
+      if (scope === activeScope) write(edit.defaultsPath, renamed);
+      else write(edit.defaultsPath, renamed, scope);
+    }
+  } else {
+    for (const name of removed) {
+      const holder = holderOf(name);
+      if (holder) writeTo(holder, name, undefined);
+    }
+    for (const name of added) writeTo(activeScope, name, next[name]);
+  }
+  for (const [name, value] of Object.entries(next)) {
+    const holder = holderOf(name);
+    if (
+      editable(name) &&
+      holder &&
+      has(combined, name) &&
+      !jsonDeepEqual(combined[name], value)
+    ) {
+      writeTo(holder, name, value);
     }
   }
 }

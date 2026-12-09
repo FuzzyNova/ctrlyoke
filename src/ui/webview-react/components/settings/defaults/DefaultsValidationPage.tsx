@@ -29,6 +29,7 @@ import {
   type ScriptConditionValue,
   UsageGuardEditor,
   initialUsageGuard,
+  InheritedDim,
 } from "../../shared";
 import { ObjectSettingHeader } from "./ObjectSettingHeader";
 
@@ -106,10 +107,11 @@ function DefaultConditionCard<Site extends DefaultConditionSite>({
           sources={sources}
           activeScope={activeScope}
           onReset={onReset}
+          layerHints
         />
       </div>
       <p className="text-xs text-description-fg mb-2">{description}</p>
-      <div className="space-y-3">
+      <InheritedDim path={path} className="space-y-3">
         <ConditionSourceSelect
           id={selectId}
           schemaPath={path}
@@ -146,7 +148,7 @@ function DefaultConditionCard<Site extends DefaultConditionSite>({
             editPresetTitle="Edit this preset in Condition Presets on the Definitions page."
           />
         )}
-      </div>
+      </InheritedDim>
     </div>
   );
 }
@@ -205,18 +207,21 @@ export function DefaultsValidationPage({
             sources={sources}
             activeScope={activeScope}
             onReset={onReset}
+            layerHints
           />
         </div>
         <p className="text-xs text-description-fg mb-3">
           What to do if the harness process crashes, errors, or exits early:
           stop, retry, or continue.
         </p>
-        <ErrorBehaviorEditor
-          schemaPath="defaults.errorBehavior"
-          value={wf.errorBehavior}
-          onChange={(updated) => onUpdate("defaults.errorBehavior", updated)}
-          idPrefix="global-default-error"
-        />
+        <InheritedDim path="defaults.errorBehavior">
+          <ErrorBehaviorEditor
+            schemaPath="defaults.errorBehavior"
+            value={wf.errorBehavior}
+            onChange={(updated) => onUpdate("defaults.errorBehavior", updated)}
+            idPrefix="global-default-error"
+          />
+        </InheritedDim>
       </div>
 
       {/* Default Quota Guard */}
@@ -238,6 +243,7 @@ export function DefaultsValidationPage({
             sources={sources}
             activeScope={activeScope}
             onReset={onReset}
+            layerHints
           />
         </div>
         <p className="text-xs text-description-fg mb-2">
@@ -245,16 +251,18 @@ export function DefaultsValidationPage({
           when its window resets. Applies to every workflow that doesn&apos;t
           set its own quota guard.
         </p>
-        <AnimatedSection visible={wf.usageGuard != null}>
-          {wf.usageGuard && (
-            <UsageGuardEditor
-              value={wf.usageGuard}
-              onChange={(updated) => onUpdate("defaults.usageGuard", updated)}
-              schemaPath="defaults.usageGuard"
-              idPrefix="global-default-usage-guard"
-            />
-          )}
-        </AnimatedSection>
+        <InheritedDim path="defaults.usageGuard">
+          <AnimatedSection visible={wf.usageGuard != null}>
+            {wf.usageGuard && (
+              <UsageGuardEditor
+                value={wf.usageGuard}
+                onChange={(updated) => onUpdate("defaults.usageGuard", updated)}
+                schemaPath="defaults.usageGuard"
+                idPrefix="global-default-usage-guard"
+              />
+            )}
+          </AnimatedSection>
+        </InheritedDim>
       </div>
     </div>
   );

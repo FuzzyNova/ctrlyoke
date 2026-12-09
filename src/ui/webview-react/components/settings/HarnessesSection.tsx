@@ -9,9 +9,7 @@ import {
   HARNESS_INFO,
   INHERIT_DEFAULT_OPTION,
   pickFirstAvailableHarness,
-  type HarnessId,
 } from "@root/types/DashboardConstants";
-import { useEffect, useState } from "react";
 import { useSettingsStore } from "@store/settingsStore";
 import { useUiStore } from "@store/uiStore";
 import {
@@ -22,6 +20,8 @@ import {
 import { DROPDOWN_NAMESPACES } from "../../types/dropdownNamespaces";
 import { LocalTextInput } from "../shared/LocalInputs";
 import { SettingInputRow } from "../shared/SettingInputRow";
+import { InheritedDim } from "../shared/InheritedDim";
+import { SettingColorInput } from "../shared/SettingColorInput";
 import { getHarnessStepColorPickerValue } from "@utils/stepColor";
 
 interface Props {
@@ -52,30 +52,6 @@ export function HarnessesSection({
   const hideHarness = useUiStore((s) => s.hideDropdownOption);
   const unhideHarness = useUiStore((s) => s.unhideDropdownOption);
   const rowProps = { sources, onReset, activeScope };
-  const [localHarnessColors, setLocalHarnessColors] = useState<
-    Record<HarnessId, string>
-  >(
-    () =>
-      Object.fromEntries(
-        HARNESS_DISPLAY_ORDER.map((harnessId) => [
-          harnessId,
-          harnessColors.byHarness[harnessId] ??
-            getHarnessStepColorPickerValue(harnessId),
-        ])
-      ) as Record<HarnessId, string>
-  );
-
-  useEffect(() => {
-    setLocalHarnessColors(
-      Object.fromEntries(
-        HARNESS_DISPLAY_ORDER.map((harnessId) => [
-          harnessId,
-          harnessColors.byHarness[harnessId] ??
-            getHarnessStepColorPickerValue(harnessId),
-        ])
-      ) as Record<HarnessId, string>
-    );
-  }, [harnessColors]);
   const hiddenHarnesses =
     hiddenDropdownOptions[DROPDOWN_NAMESPACES.HARNESS] ?? EMPTY_HIDDEN_VALUES;
   return (
@@ -85,33 +61,35 @@ export function HarnessesSection({
         id="harness-active"
         {...rowProps}
       >
-        <HarnessDropdown
-          id="harness-active"
-          schemaPath="defaults.harness"
-          value={settings.settings.defaults.harness || INHERIT_DEFAULT_OPTION}
-          onChange={(value) =>
-            onUpdate(
-              "defaults.harness",
-              value === INHERIT_DEFAULT_OPTION ? AUTO_DETECT_HARNESS : value
-            )
-          }
-          showDefault={true}
-          defaultLabel={
-            detectedHarness
-              ? `Auto-detect (${HARNESS_INFO[detectedHarness].name})`
-              : "Auto-detect (first installed)"
-          }
-          showStatus={false}
-          hiddenValues={hiddenHarnesses}
-          onHideOption={(value) =>
-            hideHarness(DROPDOWN_NAMESPACES.HARNESS, value)
-          }
-          onUnhideOption={(value) =>
-            unhideHarness(DROPDOWN_NAMESPACES.HARNESS, value)
-          }
-          triggerAriaLabel="Choose active harness"
-          triggerTitle="Choose the default active harness"
-        />
+        <InheritedDim>
+          <HarnessDropdown
+            id="harness-active"
+            schemaPath="defaults.harness"
+            value={settings.settings.defaults.harness || INHERIT_DEFAULT_OPTION}
+            onChange={(value) =>
+              onUpdate(
+                "defaults.harness",
+                value === INHERIT_DEFAULT_OPTION ? AUTO_DETECT_HARNESS : value
+              )
+            }
+            showDefault={true}
+            defaultLabel={
+              detectedHarness
+                ? `Auto-detect (${HARNESS_INFO[detectedHarness].name})`
+                : "Auto-detect (first installed)"
+            }
+            showStatus={false}
+            hiddenValues={hiddenHarnesses}
+            onHideOption={(value) =>
+              hideHarness(DROPDOWN_NAMESPACES.HARNESS, value)
+            }
+            onUnhideOption={(value) =>
+              unhideHarness(DROPDOWN_NAMESPACES.HARNESS, value)
+            }
+            triggerAriaLabel="Choose active harness"
+            triggerTitle="Choose the default active harness"
+          />
+        </InheritedDim>
       </SettingInputRow>
       <div className="border-t border-panel-border pt-4">
         <h3 className="text-xs font-semibold uppercase text-description-fg tracking-wide">
@@ -169,48 +147,39 @@ export function HarnessesSection({
                 id={`extra-args-${harnessId}`}
                 {...rowProps}
               >
-                <LocalAdditionalArgsEditor
-                  id={`extra-args-${harnessId}`}
-                  harnessId={harnessId}
-                  value={
-                    (additionalArgs as Record<string, string | undefined>)[
-                      harnessId
-                    ] ?? ""
-                  }
-                  onCommit={(v) =>
-                    onUpdate(
-                      `defaults.additionalArgs.${harnessId}`,
-                      v || undefined
-                    )
-                  }
-                  className="w-full bg-input-bg border border-input-border rounded-sm px-2 py-1 text-sm text-foreground focus:outline-hidden focus:border-focus-border"
-                />
+                <InheritedDim>
+                  <LocalAdditionalArgsEditor
+                    id={`extra-args-${harnessId}`}
+                    harnessId={harnessId}
+                    value={
+                      (additionalArgs as Record<string, string | undefined>)[
+                        harnessId
+                      ] ?? ""
+                    }
+                    onCommit={(v) =>
+                      onUpdate(
+                        `defaults.additionalArgs.${harnessId}`,
+                        v || undefined
+                      )
+                    }
+                    className="w-full bg-input-bg border border-input-border rounded-sm px-2 py-1 text-sm text-foreground focus:outline-hidden focus:border-focus-border"
+                  />
+                </InheritedDim>
               </SettingInputRow>
               <SettingInputRow
                 settingKey={`ui.harnessColors.byHarness.${harnessId}`}
                 id={`step-color-${harnessId}`}
                 {...rowProps}
               >
-                <input
+                <SettingColorInput
                   id={`step-color-${harnessId}`}
-                  type="color"
                   value={
-                    localHarnessColors[harnessId] ??
+                    harnessColors.byHarness[harnessId] ??
                     getHarnessStepColorPickerValue(harnessId)
                   }
-                  onChange={(e) =>
-                    setLocalHarnessColors((previous) => ({
-                      ...previous,
-                      [harnessId]: e.target.value,
-                    }))
+                  onCommit={(color) =>
+                    onUpdate(`ui.harnessColors.byHarness.${harnessId}`, color)
                   }
-                  onBlur={(e) =>
-                    onUpdate(
-                      `ui.harnessColors.byHarness.${harnessId}`,
-                      e.target.value
-                    )
-                  }
-                  className="w-full h-8 cursor-pointer rounded-sm border border-input-border p-0.5 bg-input-bg"
                   title={`${info.name} color`}
                 />
               </SettingInputRow>

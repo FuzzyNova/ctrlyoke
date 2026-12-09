@@ -19,9 +19,11 @@ import type { FullGlobalSettings } from "@root/types/WebviewMessageTypes";
 import type { HarnessColorSettings } from "@root/types/CtrlYokeSettings";
 import {
   HarnessIcon,
+  InheritedDim,
   ModelPricingEditor,
   NumberField,
   SettingInputRow,
+  SettingRowInheritanceBoundary,
   SettingToggleRow,
   ScopeToggle,
   SplitButton,
@@ -76,11 +78,14 @@ export function StatsUsageSection({
   const snapshotsByHarness = useHarnessUsageStore(
     (state) => state.snapshotsByHarness
   );
-  const percentDirection = useSettingsStore(
+  const storedPercentDirection = useSettingsStore(
     (state) =>
       state.fullGlobalSettings?.settings.usageTracking.percentDirection ??
       "used"
   ) as UsagePercentDirection;
+  // The drawer's per-scope view: the active layer's own value, else its inheritance.
+  const percentDirection = (settings?.settings.usageTracking.percentDirection ??
+    storedPercentDirection) as UsagePercentDirection;
 
   const updatePercentDirection = (value: UsagePercentDirection) => {
     sendMessage(MESSAGE_TYPES.UPDATE_GLOBAL_SETTING, {
@@ -263,32 +268,35 @@ export function StatsUsageSection({
           </div>
         </section>
       )}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-panel-border bg-panel-bg px-2 py-1.5">
-        <div>
-          <p className="text-sm text-foreground">Quota percent direction</p>
-          <p className="text-xs text-description-fg">
-            Choose whether usage percentages show used or remaining capacity.
-          </p>
-        </div>
-        <ScopeToggle
-          value={percentDirection}
-          onChange={updatePercentDirection}
-          ariaLabel="Quota percent direction"
-          options={[
-            {
-              value: "used",
-              label: "Used",
-              icon: "codicon-arrow-up",
-              title: "Show the percentage already used",
-            },
-            {
-              value: "remaining",
-              label: "Remaining",
-              icon: "codicon-arrow-down",
-              title: "Show the percentage remaining",
-            },
-          ]}
-        />
+      <div className="rounded-sm border border-panel-border bg-panel-bg px-2 py-1.5">
+        <SettingInputRow
+          settingKey="usageTracking.percentDirection"
+          sources={sources}
+          onReset={onReset}
+          activeScope={activeScope}
+        >
+          <InheritedDim>
+            <ScopeToggle
+              value={percentDirection}
+              onChange={updatePercentDirection}
+              ariaLabel="Quota percent direction"
+              options={[
+                {
+                  value: "used",
+                  label: "Used",
+                  icon: "codicon-arrow-up",
+                  title: "Show the percentage already used",
+                },
+                {
+                  value: "remaining",
+                  label: "Remaining",
+                  icon: "codicon-arrow-down",
+                  title: "Show the percentage remaining",
+                },
+              ]}
+            />
+          </InheritedDim>
+        </SettingInputRow>
       </div>
       <div className="flex items-start justify-between gap-3">
         <div>
@@ -396,10 +404,12 @@ export function StatsUsageSection({
             onReset={onReset}
             activeScope={activeScope}
           >
-            <ModelPricingEditor
-              value={settings.modelPricingByScope?.[activeScope] ?? {}}
-              onChange={(value) => onUpdate?.("modelPricing", value)}
-            />
+            <SettingRowInheritanceBoundary>
+              <ModelPricingEditor
+                value={settings.modelPricingByScope?.[activeScope] ?? {}}
+                onChange={(value) => onUpdate?.("modelPricing", value)}
+              />
+            </SettingRowInheritanceBoundary>
           </SettingInputRow>
         </section>
       )}

@@ -108,13 +108,18 @@ Open it from the gear button (**Global Settings**) in the dashboard header.
 
 ![Settings on the General tab with the scope switch on Workspace: Step identity colors shows a workspace badge with its Reset button](/screenshots/settings-scopes-1075x720.png)
 
-- **Scope switch.** **User** and **Workspace** in the title bar choose which file your edits are
-  saved to. The drawer opens on **User**.
-- **Source badge.** A setting set in a file shows a small `user` or `workspace` badge next to its
-  name. No badge means it is using the default.
-- **Reset.** Hover a setting set at the scope you are editing to show its Reset button. Reset
-  removes the value from that file, so the setting falls back to the other file or the default.
-  A value set at the other scope can't be reset from here; switch scope first.
+- **Scope switch.** **User** and **Workspace** in the title bar choose which layer's scalar
+  values you see and edit. The drawer opens on **User**. In MCP Manager and Agents & Skills,
+  the switch chooses where new items go; existing items are edited where they live.
+- **Inherited values.** If the selected layer doesn't set a value, the control shows the
+  inherited value dimmed or as a placeholder, with an **inherited from user** or **default**
+  label. Its tooltip names the source and value. When the other layer sets the value too, an
+  **also set in user** or **also set in workspace** hint switches to it. The first change writes a value to the selected
+  layer; the font size stepper starts from the inherited value.
+- **Reset.** Hover a setting set at the selected scope to show its Reset button. Reset removes
+  that layer's value, even if the other layer also sets it, so it inherits again. Clearing a text
+  field removes its value unless that would reveal a non-empty inherited value, in which case it
+  saves an empty value. Clearing a number field removes its value.
 - **Search.** The search button, or **Ctrl+F**, finds settings across every tab. Each tab shows
   how many matches it holds.
 - **Open settings file.** Opens the `settings.json` for the selected scope in the editor.
@@ -157,9 +162,10 @@ library into the selected scope; see
 
 **Settings → Workflow → Definitions** holds the condition, worktree and step preset
 libraries used by workflows. **Manage presets…** in the [Add step menu](/guide/dashboard#add-step-menu) opens the Step Presets card there. It lists the
-built-in presets, which are read-only but can be duplicated, then the library of the selected
-User or Workspace scope, which you can add to, rename and delete from. The other scope's presets
-are listed read-only and labelled. A row shows the preset's type, description, whether it is hidden
+built-in presets, which are read-only but can be duplicated, then the labelled User and Workspace
+library presets. You can edit, rename and delete any library preset in the scope that holds it;
+Add and Duplicate create presets in the selected scope. If both scopes have the same name, the
+row edits or deletes the selected scope's copy first. A row shows the preset's type, description, whether it is hidden
 from agents, and the first line of its step. Expand a row to edit its description, its params
 (type, description, default; a param with no default is required) and whether agents can queue it
 with `append_step`. **Edit step** opens the preset's step in the step editor, under an "Editing

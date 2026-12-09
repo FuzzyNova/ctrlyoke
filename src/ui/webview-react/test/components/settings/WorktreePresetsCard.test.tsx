@@ -115,7 +115,7 @@ describe("worktree preset settings", () => {
       );
     });
   }
-  it("toggles mcp on an active-scope library row and keeps built-ins and other-scope rows read-only", () => {
+  it("toggles mcp on a library row and keeps built-ins read-only", () => {
     const update = setup();
     fireEvent.click(screen.getByRole("button", { name: "docs preset" }));
     fireEvent.click(
@@ -125,12 +125,20 @@ describe("worktree preset settings", () => {
       `${SETTING_PATHS.WORKTREE_PRESETS}.docs`,
       { ...named, mcp: false }
     );
-    for (const name of ["isolated", "other"]) {
-      fireEvent.click(screen.getByRole("button", { name: `${name} preset` }));
-      expect(
-        screen.getByLabelText(`Available to agents (MCP) for ${name}`)
-      ).toBeDisabled();
-    }
+    fireEvent.click(screen.getByRole("button", { name: "isolated preset" }));
+    expect(
+      screen.getByLabelText("Available to agents (MCP) for isolated")
+    ).toBeDisabled();
+    // An other-scope row is editable and writes to the scope that holds it.
+    fireEvent.click(screen.getByRole("button", { name: "other preset" }));
+    fireEvent.click(
+      screen.getByLabelText("Available to agents (MCP) for other")
+    );
+    expect(update).toHaveBeenLastCalledWith(
+      `${SETTING_PATHS.WORKTREE_PRESETS}.other`,
+      { ...named, mcp: false },
+      SETTING_SCOPES.WORKSPACE
+    );
   });
 
   it("marks a hidden library row without warning about use", () => {

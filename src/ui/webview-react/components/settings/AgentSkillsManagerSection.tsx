@@ -33,6 +33,7 @@ import {
 } from "@components/shared/BulkSelectionActionsBar";
 import { isStandalone } from "@hooks/useVsCodeApi";
 import { Icon } from "../shared/Icon";
+import { newItemsGoToScope } from "./scopeWording";
 import { SkillOriginBadge, SkillsRegistryPanel } from "./SkillsRegistryPanel";
 import { formatPathForDisplay } from "@components/shared/ManagerUi";
 
@@ -732,8 +733,9 @@ export function AgentSkillsManagerSection({
       <div className="space-y-2">
         <p className="text-xs text-description-fg">{getContextDescription()}</p>
         <p className="text-xs text-description-fg">
-          Save to ctrlyoke for fine-grained control via properties. Workspace
-          directories are project-scoped; user directories apply globally.
+          Save to ctrlyoke for fine-grained control via properties.{" "}
+          {newItemsGoToScope(activeScope)} Workspace directories are
+          project-scoped; user directories apply globally.
         </p>
       </div>
 

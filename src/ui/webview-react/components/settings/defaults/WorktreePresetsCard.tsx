@@ -1,6 +1,7 @@
 import {
   applyPresetLibraryChanges,
-  deleteOtherScopeOnlyEntries,
+  applyScopedPresetEdit,
+  otherPresetScope,
   type ScopedWriteSetting,
 } from "@utils/presetLibraryWrites";
 import {
@@ -18,12 +19,12 @@ import { useElementNarrow } from "@hooks/useElementNarrow";
 import { Button } from "../../shared/Button";
 import { SettingSourceBadge } from "../../shared/SettingSourceBadge";
 import { ObjectSettingHeader } from "./ObjectSettingHeader";
+import { newItemsGoToScope } from "../scopeWording";
 import { WorktreePresetsEditor } from "../../shared/WorktreePresetsEditor";
 import {
   combinePresetLibraries,
   PresetDefaultCheckbox,
   PRESET_DEFAULT_LABEL,
-  scopedPresetLibraryAfterEdit,
 } from "../../shared/PresetDefaultCheckbox";
 
 interface Props {
@@ -33,6 +34,10 @@ interface Props {
   onReset: (path: string) => void;
 }
 const builtInNames = getReservedWorktreePresetNames();
+const EMPTY_BY_SCOPE = {
+  [SETTING_SCOPES.USER]: {},
+  [SETTING_SCOPES.WORKSPACE]: {},
+};
 const hasOwn = (map: object, name: string) =>
   Object.prototype.hasOwnProperty.call(map, name);
 
@@ -44,63 +49,29 @@ export function WorktreePresetsCard({
 }: Props) {
   const sources = settings.sources as Record<string, SettingSource>;
   const library = settings.worktreePresetsByScope?.[activeScope] ?? {};
-  const otherScope =
-    activeScope === SETTING_SCOPES.USER
-      ? SETTING_SCOPES.WORKSPACE
-      : SETTING_SCOPES.USER;
-  const otherLibrary = settings.worktreePresetsByScope?.[otherScope] ?? {};
+  const otherScope = otherPresetScope(activeScope);
   const checked = settings.defaultWorktreePresetsByScope?.[activeScope] ?? [];
   const [containerRef, narrow] = useElementNarrow(560);
   const combined: WorktreePresets = combinePresetLibraries(
     BUILT_IN_WORKTREE_PRESETS,
-    settings.worktreePresetsByScope ?? {
-      [SETTING_SCOPES.USER]: {},
-      [SETTING_SCOPES.WORKSPACE]: {},
-    },
+    settings.worktreePresetsByScope ?? EMPTY_BY_SCOPE,
     activeScope,
     builtInNames
   );
   const writeDefaults = (names: string[]) =>
     onUpdate(SETTING_PATHS.DEFAULTS_WORKTREE_PRESETS, names);
-  const handleChange = (next: WorktreePresets) => {
-    const nextLibrary = scopedPresetLibraryAfterEdit(
+  const handleChange = (next: WorktreePresets) =>
+    applyScopedPresetEdit({
+      write: onUpdate,
+      path: SETTING_PATHS.WORKTREE_PRESETS,
+      defaultsPath: SETTING_PATHS.DEFAULTS_WORKTREE_PRESETS,
+      activeScope,
+      byScope: settings.worktreePresetsByScope ?? EMPTY_BY_SCOPE,
+      defaultsByScope: settings.defaultWorktreePresetsByScope ?? {},
+      builtInNames,
+      combined,
       next,
-      library,
-      otherLibrary,
-      builtInNames
-    );
-    const removed = Object.keys(library).filter(
-      (name) => !hasOwn(nextLibrary, name)
-    );
-    const added = Object.keys(nextLibrary).filter(
-      (name) => !hasOwn(library, name)
-    );
-    applyPresetLibraryChanges(
-      onUpdate,
-      SETTING_PATHS.WORKTREE_PRESETS,
-      library,
-      nextLibrary
-    );
-    deleteOtherScopeOnlyEntries(
-      onUpdate,
-      SETTING_PATHS.WORKTREE_PRESETS,
-      otherScope,
-      library,
-      otherLibrary,
-      next
-    );
-    if (
-      removed.length === 1 &&
-      added.length === 1 &&
-      checked.includes(removed[0])
-    ) {
-      writeDefaults([
-        ...new Set(
-          checked.map((name) => (name === removed[0] ? added[0] : name))
-        ),
-      ]);
-    }
-  };
+    });
   const header = (path: string, label: string) => (
     <ObjectSettingHeader
       path={path}
@@ -126,7 +97,8 @@ export function WorktreePresetsCard({
       <p className="text-xs text-description-fg mb-2">
         Checked presets are added to each new workflow you create, so its steps
         can use them. Existing workflows aren&apos;t changed. Built-in presets
-        can be duplicated.
+        can be duplicated. {newItemsGoToScope(activeScope)} An existing preset
+        is edited where it is stored.
       </p>
       <div
         className="text-xs text-description-fg mb-2"
@@ -161,12 +133,7 @@ export function WorktreePresetsCard({
           deletableNames={Object.keys(combined).filter(
             (name) => !builtInNames.includes(name)
           )}
-          readOnly={[
-            ...builtInNames,
-            ...Object.keys(otherLibrary).filter(
-              (name) => !hasOwn(library, name)
-            ),
-          ]}
+          readOnly={builtInNames}
           renderLeading={(name) => (
             <PresetDefaultCheckbox
               name={name}

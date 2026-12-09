@@ -19,13 +19,13 @@ export const SETTING_SCOPE_OPTIONS = [
     value: SETTING_SCOPES.USER,
     label: SETTING_WRITE_SCOPE_LABELS[SETTING_SCOPES.USER],
     icon: "codicon-person",
-    title: "Save to User settings",
+    title: "Show and edit User values; new items go to User",
   },
   {
     value: SETTING_SCOPES.WORKSPACE,
     label: SETTING_WRITE_SCOPE_LABELS[SETTING_SCOPES.WORKSPACE],
     icon: "codicon-project",
-    title: "Save to Workspace settings",
+    title: "Show and edit Workspace values; new items go to Workspace",
   },
 ] as const;
 
@@ -34,6 +34,7 @@ interface ScopeToggleProps<T extends string> {
   onChange: (value: T) => void;
   options: readonly [ScopeToggleOption<T>, ScopeToggleOption<T>];
   ariaLabel: string;
+  ariaDescription?: string;
   className?: string;
   /** Render icons only, dropping the visible label text (still exposed via title/aria-label). */
   iconOnly?: boolean;
@@ -49,6 +50,7 @@ export function ScopeToggle<T extends string>({
   onChange,
   options,
   ariaLabel,
+  ariaDescription,
   className,
   iconOnly = false,
 }: ScopeToggleProps<T>): React.ReactElement {
@@ -59,6 +61,7 @@ export function ScopeToggle<T extends string>({
       className={`cy-mode-switch${className ? ` ${className}` : ""}`}
       role="group"
       aria-label={ariaLabel}
+      title={ariaDescription}
     >
       <button
         type="button"

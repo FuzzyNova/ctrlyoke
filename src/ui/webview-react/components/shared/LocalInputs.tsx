@@ -1,4 +1,9 @@
 import { useLocalInput } from "@hooks/useLocalInput";
+import {
+  CLEARED_FIELD_KINDS,
+  commitClearedField,
+  useSettingRowInheritance,
+} from "./SettingRowInheritanceContext";
 import type React from "react";
 import {
   parseNumberOrVariable,
@@ -20,8 +25,20 @@ export function LocalTextInput({
   onValueChange,
   ...props
 }: LocalTextInputProps) {
-  const local = useLocalInput(value, onCommit, onValueChange);
-  return <input type="text" {...props} {...local} />;
+  const inheritance = useSettingRowInheritance();
+  const inheriting = inheritance?.inheriting === true;
+  const local = useLocalInput(
+    inheriting ? "" : value,
+    (raw) => {
+      if (!commitClearedField(inheritance, raw)) onCommit(raw);
+    },
+    onValueChange
+  );
+  const inheritedProps =
+    inheriting && inheritance
+      ? { placeholder: inheritance.text, title: inheritance.text }
+      : {};
+  return <input type="text" {...props} {...inheritedProps} {...local} />;
 }
 
 type LocalNumberInputProps = Omit<
@@ -41,18 +58,38 @@ export function LocalNumberInput({
   allowEmpty = false,
   ...props
 }: LocalNumberInputProps) {
+  const inheritance = useSettingRowInheritance();
+  const inheriting = inheritance?.inheriting === true;
   const normalize = (raw: string) => {
     if (parse) return parse(raw);
     if (allowEmpty && raw.trim() === "") return undefined;
     return Number(raw);
   };
+  // An optional field's own `undefined` already means "no value"; the drawer
+  // only takes over its empty commit while it is inheriting.
+  const clearsKey = (raw: string) =>
+    raw.trim() === "" &&
+    inheritance !== null &&
+    (!allowEmpty || inheriting) &&
+    (inheriting || inheritance.clear !== undefined);
   const local = useLocalInput(
-    allowEmpty ? String(value ?? "") : String(value),
-    (raw) => onCommit(normalize(raw)),
+    inheriting ? "" : allowEmpty ? String(value ?? "") : String(value),
+    (raw) => {
+      if (clearsKey(raw))
+        commitClearedField(inheritance, raw, CLEARED_FIELD_KINDS.NUMBER);
+      else onCommit(normalize(raw));
+    },
     undefined,
-    (raw) => String(normalize(raw) ?? (allowEmpty ? "" : undefined))
+    (raw) =>
+      clearsKey(raw)
+        ? ""
+        : String(normalize(raw) ?? (allowEmpty ? "" : undefined))
   );
-  return <input type="number" {...props} {...local} />;
+  const inheritedProps =
+    inheriting && inheritance
+      ? { placeholder: inheritance.text, title: inheritance.text }
+      : {};
+  return <input type="number" {...props} {...inheritedProps} {...local} />;
 }
 
 /** A number field that may also hold a typed whole-value `{{name}}`. */
@@ -101,6 +138,23 @@ export function LocalTextarea({
   onCommit,
   ...props
 }: LocalTextareaProps) {
-  const local = useLocalInput(value, onCommit);
-  return <textarea {...props} {...local} />;
+  const inheritance = useSettingRowInheritance();
+  const inheriting = inheritance?.inheriting === true;
+  const local = useLocalInput(inheriting ? "" : value, (raw) => {
+    if (!commitClearedField(inheritance, raw)) onCommit(raw);
+  });
+  // A placeholder the caller supplies (a default prompt, say) already says what
+  // an unset field does, so it stays unless the value comes from the user layer.
+  const showInheritedText =
+    inheriting &&
+    inheritance &&
+    (inheritance.inheritedFrom === "user" || !props.placeholder);
+  const inheritedProps =
+    inheriting && inheritance
+      ? {
+          ...(showInheritedText ? { placeholder: inheritance.text } : {}),
+          title: inheritance.text,
+        }
+      : {};
+  return <textarea {...props} {...inheritedProps} {...local} />;
 }
