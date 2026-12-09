@@ -59,6 +59,7 @@ import {
   type PromptTerminalStatus,
   type ExecutionState,
   STEP_STATUS,
+  STEP_TYPES,
   stepStatusForCompletedRuntime,
 } from "../types/DashboardConstants";
 
@@ -69,7 +70,10 @@ import {
  */
 type InternalQueueState = Omit<QueueState, keyof WorkflowRuntimeState>;
 import type { WorkingFile } from "../types/CtrlYokeTypes";
-import type { WorkflowWorkingFilePersistence } from "../types/WorkflowContextTypes";
+import type {
+  RuntimeStepTarget,
+  WorkflowWorkingFilePersistence,
+} from "../types/WorkflowContextTypes";
 import {
   QUEUE_POSITION,
   resolveQueueInsertIndex,
@@ -92,6 +96,11 @@ import {
   snapParallelGroupIndex,
 } from "./ParallelGroupTopology";
 import { Log } from "../utils/Log";
+import {
+  isActiveLock,
+  lockCovers,
+  readWorkflowLockInspection,
+} from "../utils/WorkflowLockInspector";
 import { ConfigurationUtils } from "../utils/ConfigurationUtils";
 import {
   resolveRetryBudget,
@@ -579,8 +588,28 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
       // (it implies the user intentionally paused); STOPPED signals "aborted, position kept".
       let executionState = runtime?.executionState || EXECUTION_STATES.IDLE;
       let forcedToStopped = false;
+      const restoreRoot = workspaceRoot ?? this.workingFileWorkspaceRoot;
+      const runAddress = restoreRoot
+        ? WorkflowPaths.parseRunAddressFromWorkingFile(
+            restoreRoot,
+            workingFilePath
+          )
+        : undefined;
+      const lockInspection =
+        preventRunningAutoStart && runAddress
+          ? await readWorkflowLockInspection(
+              restoreRoot!,
+              runAddress.workflowKey
+            )
+          : undefined;
+      const heldByLiveRunner =
+        !!runAddress &&
+        !!lockInspection &&
+        isActiveLock(lockInspection) &&
+        lockCovers(lockInspection.lock, runAddress);
       if (
         preventRunningAutoStart &&
+        !heldByLiveRunner &&
         (executionState === EXECUTION_STATES.RUNNING ||
           executionState === EXECUTION_STATES.PAUSING ||
           executionState === EXECUTION_STATES.CANCELLING)
@@ -753,6 +782,7 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
       // RecentWorkflowCatalog reads see the correct state, not "running".
       if (
         !isNewerRunFile(workingFile) &&
+        !heldByLiveRunner &&
         (recoveredIdsAdded || forcedToStopped || activeParallelGroupChanged)
       ) {
         await this.updateWorkingFile(recoveredIdsAdded).catch((err) =>
@@ -1997,14 +2027,25 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
    * `promptIndex === steps.length` addresses the workflow finalStep.
    */
   async persistSessionId(
-    promptIndex: number,
+    target: number | RuntimeStepTarget,
     sessionId: string
   ): Promise<void> {
-    const step = this.getRuntimeStep(promptIndex);
-    if (!step || getExecutionRuntime(step)?.sessionId === sessionId) {
+    const step =
+      typeof target === "number"
+        ? this.getRuntimeStep(target)
+        : this.getRuntimeStepByTarget(target);
+    // A session belongs to the prompt/script that launched the harness. A
+    // stale queue index (notably during parallel retries) must not attach it
+    // to a sub-workflow wrapper, whose runtime records child-run linkage.
+    if (
+      !step ||
+      step.type === STEP_TYPES.WORKFLOW ||
+      getExecutionRuntime(step)?.sessionId === sessionId
+    ) {
       return;
     }
-    await this.persistRuntimeMetadata(promptIndex, { sessionId });
+    step._runtime = { ...step._runtime, sessionId };
+    await this.updateWorkingFile();
   }
 
   /** The `_runtime` of a queue step, or of the finalStep at `steps.length`. */
@@ -2021,6 +2062,16 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
         ? this.workflowFile?.finalStep
         : undefined)
     );
+  }
+
+  private getRuntimeStepByTarget(
+    target: RuntimeStepTarget
+  ): WorkflowStep | undefined {
+    if (target.kind === FINAL_STEP_PHASES.FINAL_STEP) {
+      return this.workflowFile?.finalStep;
+    }
+    const stepIndex = findStepIndexById(this.state.steps, target.stepId);
+    return stepIndex >= 0 ? this.state.steps[stepIndex] : undefined;
   }
 
   /**

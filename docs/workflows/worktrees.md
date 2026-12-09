@@ -61,7 +61,7 @@ steps:
 `worktree: true` is shorthand for `{ mode: managed }`.
 
 Each run gets a new branch named `ctrlyoke/<workflow-name>/<run>` and a new
-worktree directory checked out from `base`. When the run ends:
+worktree directory checked out from `base`. When the run completes:
 
 1. ctrlyoke commits everything the run changed on that branch with the message
    `chore(ctrlyoke): auto-commit changes for "<workflow name>"`. The commit runs
@@ -73,6 +73,11 @@ worktree directory checked out from `base`. When the run ends:
    [Merging back](#merging-back)).
 4. Unless `keep: true` is set, the worktree directory is removed. The branch
    stays, so you can review, merge or delete it yourself.
+
+If you stop or cancel a run before it completes, including when VS Code closes,
+ctrlyoke still commits its changes to the run's branch but does not merge them.
+The branch stays available, and **Continue** picks the run back up from that
+branch; its work is merged only after the run completes.
 
 ### Merging back {#merging-back}
 

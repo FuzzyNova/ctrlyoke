@@ -563,6 +563,7 @@ suite("CliExecutionRunner", () => {
       resolvedSessionId: "dead-session",
       workflowContext: {
         promptIndex: 0,
+        runtimeTarget: { kind: "queue", stepId: "step-retry" },
         allPrompts: [{ prompt: "retry" }],
         workingFilePersistence: {
           updateWorkingFile: async () => {},
@@ -950,16 +951,17 @@ suite("CliExecutionRunner", () => {
         sessionId: "session-live-123",
       },
     });
-    const persisted: Array<{ promptIndex: number; sessionId: string }> = [];
+    const persisted: Array<{ target: unknown; sessionId: string }> = [];
     const session = new CliExecutionSession({
       prompt: { prompt: "just say hi" },
       workflowContext: {
         promptIndex: 0,
+        runtimeTarget: { kind: "queue", stepId: "step-1" },
         allPrompts: [{ prompt: "just say hi" }],
         workingFilePersistence: {
           updateWorkingFile: async () => {},
-          persistSessionId: async (promptIndex, sessionId) => {
-            persisted.push({ promptIndex, sessionId });
+          persistSessionId: async (target, sessionId) => {
+            persisted.push({ target, sessionId });
           },
         },
       },
@@ -970,7 +972,10 @@ suite("CliExecutionRunner", () => {
     assert.strictEqual(success, true);
     assert.strictEqual(session.effectiveSessionId, "session-live-123");
     assert.deepStrictEqual(persisted, [
-      { promptIndex: 0, sessionId: "session-live-123" },
+      {
+        target: { kind: "queue", stepId: "step-1" },
+        sessionId: "session-live-123",
+      },
     ]);
   });
 

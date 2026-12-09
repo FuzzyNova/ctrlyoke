@@ -100,6 +100,7 @@ import type { HarnessQuotaSnapshot } from "../types/UsageTypes";
 import {
   WorkflowContext,
   type ExecutionWorkspace,
+  type RuntimeStepTarget,
 } from "../types/WorkflowContextTypes";
 import {
   TIMELINE_ATTEMPT_START_REASONS,
@@ -3251,6 +3252,7 @@ export class WorkflowExecutor {
         {
           promptIndex: sendPromptIndex,
           stepTarget: this.liveUsageKeyFor(target),
+          runtimeTarget: this.runtimeTargetFor(target),
           terminalStepIndex: signedStepIndex,
           allPrompts: state.steps,
           filePath: context.currentPromptFilePath,
@@ -4849,6 +4851,17 @@ export class WorkflowExecutor {
     return stepId ? queueLiveUsageKey(stepId) : undefined;
   }
 
+  private runtimeTargetFor(
+    target: ExecutionTarget
+  ): RuntimeStepTarget | undefined {
+    if (target.kind !== FINAL_STEP_PHASES.QUEUE) {
+      return { kind: FINAL_STEP_PHASES.FINAL_STEP };
+    }
+    const stepId =
+      this.promptQueue.getState().steps[target.stepIndex]?._runtime?.stepId;
+    return stepId ? { kind: FINAL_STEP_PHASES.QUEUE, stepId } : undefined;
+  }
+
   /** Seam for tests to inject a fake clock and timers. */
   protected createLiveUsageRecorder(filePath: string): LiveUsageRecorder {
     return new LiveUsageRecorder(filePath);
@@ -6323,8 +6336,12 @@ export class WorkflowExecutor {
           runIndex,
           sendAttemptIndex,
           {
-            promptIndex: currentIndex,
+            promptIndex:
+              target.kind === FINAL_STEP_PHASES.QUEUE
+                ? target.stepIndex
+                : state.steps.length,
             stepTarget: this.liveUsageKeyFor(target),
+            runtimeTarget: this.runtimeTargetFor(target),
             // A final-step retry's `currentIndex` is `results.length` — positive,
             // like any queue index — so without this the terminal would fall back
             // to it and disagree with the single signed notation

@@ -657,6 +657,79 @@ suite("WorkingFileManager", () => {
     );
   });
 
+  test("does not rewrite an active run held by a live runner lock", async () => {
+    const workspaceRoot = await fs.mkdtemp(
+      path.join(os.tmpdir(), "cy-live-run-restore-")
+    );
+    try {
+      const workflowKey = "live-run-restore" as WorkflowKey;
+      const runRef = "run-2026-01-01T00-00-00-000Z" as RunRef;
+      const runFilePath = WorkflowPaths.runFilePath(
+        workspaceRoot,
+        workflowKey,
+        runRef
+      );
+      const workingFile = makeMinimalWorkingFile();
+      workingFile._runtime = {
+        ...workingFile._runtime,
+        currentIndex: 0,
+        executionState: EXECUTION_STATES.RUNNING,
+      };
+      await writeTrustedRunFile(runFilePath, workingFile);
+      const lockPath = WorkflowPaths.runnerLockPath(workspaceRoot, workflowKey);
+      await fs.mkdir(path.dirname(lockPath), { recursive: true });
+      await fs.writeFile(
+        lockPath,
+        JSON.stringify({
+          schemaVersion: 2,
+          workflowKey,
+          runRef,
+          runner: "cli",
+          pid: process.pid,
+          hostInstanceId: "restore-test-host",
+          executionInstanceId: "restore-test-execution",
+          ownerToken: "restore-test-owner",
+          startedAt: Date.now(),
+          lastHeartbeat: Date.now(),
+        })
+      );
+      const initialBytes = await fs.readFile(runFilePath, "utf8");
+      const queue = new PromptQueue();
+      queue.setWorkingFileWorkspaceRoot(workspaceRoot);
+
+      await queue.restoreFromWorkingFile(runFilePath, true);
+
+      assert.strictEqual(await fs.readFile(runFilePath, "utf8"), initialBytes);
+      assert.strictEqual(queue.getState().status, EXECUTION_STATES.RUNNING);
+    } finally {
+      await fs.rm(workspaceRoot, { recursive: true, force: true });
+    }
+  });
+
+  test("forces a run with no live lock to STOPPED and settles its claim", async () => {
+    const workingFilePath = tempFile("orphaned-running-restore");
+    const workingFile = makeMinimalWorkingFile();
+    workingFile._runtime = {
+      ...workingFile._runtime,
+      currentIndex: 0,
+      executionState: EXECUTION_STATES.RUNNING,
+    };
+    workingFile.steps![0]._runtime = { startedAt: 1, stepId: "step-1" };
+    await writeTempJson(workingFilePath, workingFile);
+
+    const queue = new PromptQueue();
+    await queue.restoreFromWorkingFile(workingFilePath, true);
+
+    const persisted = JSON.parse(
+      await fs.readFile(workingFilePath, "utf8")
+    ) as WorkingFile;
+    assert.strictEqual(
+      persisted._runtime?.executionState,
+      EXECUTION_STATES.STOPPED
+    );
+    assert.strictEqual(queue.getState().status, EXECUTION_STATES.STOPPED);
+  });
+
   test("preserves non-queue runtime fields and clears absent queue fields", async () => {
     const workingFilePath = tempFile("runtime-field-preservation");
     const workingFile = makeMinimalWorkingFile();
@@ -798,6 +871,40 @@ suite("WorkingFileManager", () => {
       "final-session-id"
     );
     assert.strictEqual(persisted.finalStep?._runtime?.startedAt, undefined);
+  });
+
+  test("keeps finalStep runtime writes on finalStep after appends", async () => {
+    const workingFilePath = tempFile("final-step-session-after-append");
+    const workingFile = makeMinimalWorkingFile();
+    workingFile.finalStep = { prompt: "final prompt" };
+    await writeTempJson(workingFilePath, workingFile);
+
+    const queue = new PromptQueue();
+    queue.loadPrompts(workingFile, workingFilePath);
+    await queue.appendSteps([{ prompt: "appended one" }, { prompt: "appended two" }]);
+
+    await queue.persistSessionId({ kind: "finalStep" }, "final-session-id");
+    await queue.persistRuntimeMetadata(queue.getState().steps.length, {
+      contextWindowUsed: 123,
+    });
+
+    const persisted = JSON.parse(
+      await fs.readFile(workingFilePath, "utf-8")
+    ) as WorkingFile;
+    assert.strictEqual(
+      executionRuntime(persisted.finalStep as PromptStep)?.sessionId,
+      "final-session-id"
+    );
+    assert.strictEqual(
+      (persisted.finalStep?._runtime as PromptRuntimeMetadata | undefined)
+        ?.contextWindowUsed,
+      123
+    );
+    assert.ok(
+      persisted.steps?.every(
+        (step) => !(step._runtime as PromptRuntimeMetadata | undefined)?.sessionId
+      )
+    );
   });
 
   test("projects token totals through a later PromptQueue runtime write", async () => {

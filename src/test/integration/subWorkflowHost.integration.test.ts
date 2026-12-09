@@ -13233,7 +13233,7 @@ suite("Sub-workflow host end to end", () => {
     }
   });
 
-  test("a merge lane of a managed parent stopped from its own row merges into the parent's worktree branch, not main, when the parent continues", async function () {
+  test("a cancelled merge lane commits to its branch and merges only after the parent continues it", async function () {
     // Real git under a loaded `npm test` (see WorktreeManager.test.ts).
     this.timeout(180_000);
     const restoreGitTimeouts = setGitTimeoutOverridesForTests({
@@ -13297,6 +13297,37 @@ suite("Sub-workflow host end to end", () => {
         parent.promptQueue.getState().status,
         EXECUTION_STATES.STOPPED
       );
+      await assert.rejects(fs.access(laneBefore.worktreePath));
+      assert.ok(
+        execFileSync(
+          "git",
+          ["-C", workspace, "branch", "--list", laneBefore.branchName],
+          {
+            encoding: "utf8",
+          }
+        ).trim(),
+        "the cancelled lane's branch is kept"
+      );
+      assert.strictEqual(
+        execFileSync(
+          "git",
+          [
+            "-C",
+            workspace,
+            "log",
+            "--format=%s",
+            laneBefore.branchName,
+            "--",
+            "lane.txt",
+          ],
+          { encoding: "utf8" }
+        ).trim(),
+        buildManagedAutoCommitMessage("Lane"),
+        "the cancelled lane's changes are committed on its branch"
+      );
+      await assert.rejects(
+        fs.access(path.join(parentWorktree.worktreePath, "lane.txt"))
+      );
       const laneAddress = lane.getRunAddress();
       assert.ok(laneAddress?.child, "the lane runs under its parent");
       const {
@@ -13351,9 +13382,12 @@ suite("Sub-workflow host end to end", () => {
         await fs.realpath(parentWorktree.worktreePath)
       );
       assert.strictEqual(
-        laneAfter.mergeOutcome,
-        "fast-forward",
-        String(laneAfter.message)
+        await fs.readFile(
+          path.join(parentWorktree.worktreePath, "lane.txt"),
+          "utf8"
+        ),
+        "lane",
+        "the continued run's committed work merges after it completes"
       );
       assert.strictEqual(
         execFileSync(

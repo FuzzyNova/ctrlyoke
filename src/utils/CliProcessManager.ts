@@ -5,6 +5,7 @@ import { canonicalizeDriveLetter } from "./PathCasing";
 import { withWorkingDirectoryEnv } from "./SpawnEnvironment";
 import { attachStreamTextDecoder } from "./StreamTextDecoder";
 import { inheritedTerminalOwnership } from "./InheritedTerminalOwnership";
+import { signalProcessGroup } from "./ProcessGroup";
 import { PROCESS_SIGNALS } from "../types/DashboardConstants";
 
 /**
@@ -92,7 +93,7 @@ export interface InteractiveExitResult {
 /**
  * Configuration constants for process management
  */
-const KILL_ESCALATION_DELAY_MS = 3000;
+export const KILL_ESCALATION_DELAY_MS = 3000;
 type KillProcessTree = (
   pid: number,
   signal?: string | number,
@@ -107,11 +108,9 @@ const liveProcessGroups = new Map<number, KillProcessGroup>();
 export function killLiveProcessGroupsOnExit(): void {
   for (const [pid, killProcessGroup] of liveProcessGroups) {
     try {
-      killProcessGroup(-pid, PROCESS_SIGNALS.KILL);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ESRCH") {
-        // Exit hooks must continue cleaning up the remaining groups.
-      }
+      signalProcessGroup(pid, PROCESS_SIGNALS.KILL, killProcessGroup);
+    } catch {
+      // Exit hooks must continue cleaning up the remaining groups.
     }
   }
 }
@@ -544,7 +543,7 @@ export class CliProcessManager {
     // which a ppid walk (tree-kill) cannot.
     if (this.processGroupLeaders.has(child)) {
       try {
-        process.kill(-pid, signal);
+        signalProcessGroup(pid, signal, this.killProcessGroup);
         callback();
       } catch (error) {
         callback(error as Error);

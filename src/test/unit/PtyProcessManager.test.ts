@@ -1,5 +1,7 @@
 import * as assert from "assert";
 import * as os from "os";
+import * as fs from "fs";
+import * as path from "path";
 import { suite, test } from "mocha";
 import type { IEvent, IPty } from "node-pty";
 import {
@@ -16,6 +18,9 @@ import {
   TERMINAL_END_REASONS,
   TERMINAL_SESSION_STATUS,
 } from "../../types/DashboardConstants";
+import { pollUntil } from "../../utils/RetryUtils";
+import { isNoSuchProcessError } from "../../utils/ProcessGroup";
+import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
 
 suite("PtyProcessManager spawn dimensions", () => {
   test("builds started messages from AI CLI and shell sessions", () => {
@@ -408,6 +413,52 @@ suite("PtyProcessManager exit signals", () => {
         if (session)
           manager.killSession(session.id, TERMINAL_END_REASONS.CLOSED);
         manager.dispose();
+      }
+    }
+  );
+
+  (process.platform === "win32" ? test.skip : test)(
+    "kills a reparented descendant in the PTY process group",
+    async () => {
+      const manager = new PtyProcessManager();
+      const tempDir = makeTempDir("cy-pty-descendant-");
+      const pidFile = path.join(tempDir, "sleeper.pid");
+      let session: PtySession | undefined;
+      try {
+        session = manager.spawnPty({
+          workflowId: "wf-descendant",
+          stepName: "background sleeper",
+          stepIndex: 0,
+          kind: SESSION_KINDS.AI_CLI,
+          command: "/bin/sh",
+          args: ["-c", `(sleep 60 & echo $! > '${pidFile}') ; exec sleep 60`],
+          cwd: tempDir,
+          onData: () => {},
+          onExit: () => {},
+        });
+        const pidReady = await pollUntil(
+          async () => fs.existsSync(pidFile) ? fs.readFileSync(pidFile, "utf8").trim() : undefined,
+          { timeoutMs: 5000, intervalMs: 25 }
+        );
+        assert.ok(pidReady, "background sleeper did not write its pid");
+        const sleeperPid = Number(pidReady);
+        assert.ok(Number.isInteger(sleeperPid) && sleeperPid > 0);
+
+        manager.killSession(session.id, TERMINAL_END_REASONS.CLOSED);
+        const gone = await pollUntil(async () => {
+          try {
+            process.kill(sleeperPid, 0);
+            return undefined;
+          } catch (error) {
+            if (isNoSuchProcessError(error)) return true;
+            throw error;
+          }
+        }, { timeoutMs: 5000, intervalMs: 25 });
+        assert.strictEqual(gone, true, `sleeper ${sleeperPid} remained alive`);
+      } finally {
+        if (session) manager.killSession(session.id, TERMINAL_END_REASONS.CLOSED);
+        manager.dispose();
+        await removeTempDir(tempDir);
       }
     }
   );

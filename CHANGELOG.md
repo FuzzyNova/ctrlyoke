@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A headless step whose session ID is found before the CLI exits can now resume if the host stops mid-run.
+- A final step that appends work no longer saves its session ID on an appended step, so later steps cannot try to resume that session on the wrong harness.
+- Stopping an interactive harness step now also stops background processes it left running, such as a test run, unless they detached into their own session.
+- Continuing a managed worktree run now removes an unregistered leftover directory when it contains only ctrlyoke runtime files from a cancelled run. A directory with other contents still reports what is inside and asks you to remove it.
+
+### Changed
+
+- Stopping or cancelling a managed worktree run now commits its changes to its branch without merging them into the checkout. Continue resumes the run from that branch, and merging happens when the run completes.
+
 ### Added
 
 - **Hide a condition preset from agents.** A condition preset can set `mcp: false`. Agents using the ctrlyoke MCP server then don't see it in `workflow_status`, can't name it in `append_step` or `edit_step`, and aren't pointed to it by the ungated-steps warning. The workflow's own `{ use }` references to it still resolve when the workflow runs. In the dashboard, each condition preset has an **Available to agents (MCP)** checkbox, and a preset the workflow defines that agents can't use and no step refers to is flagged, with **Remove unused** in the section header. See [Condition presets](https://ctrlyoke.dev/docs/workflows/end-conditions#condition-presets).
@@ -278,6 +289,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Opening a run in the dashboard no longer stops or settles it while a live CLI runner holds its lock. The dashboard now attaches an external run watch during startup, before loading a fresh instance.
 - The statusline wrapper now reads settings with the same JSONC rules as the extension, including comments, trailing commas and a leading BOM. Invalid project settings stop cwd ancestor lookup, and settings from a newer schema still disable the statusline.
 
 - An interactive step that finished just as VS Code briefly stalled no longer loses its reply. ctrlyoke could stop reading the harness's session log before the last record arrived, so the step showed no token count or context-window gauge, and its reply appeared later as a follow-up.

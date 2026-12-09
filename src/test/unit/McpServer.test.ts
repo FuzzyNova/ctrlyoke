@@ -92,6 +92,8 @@ import {
 } from "../../types/DashboardConstants";
 import { verifyRunDefinitionFile } from "../../utils/RunDefinitionAnchor";
 import { WorkflowLockManager } from "../../utils/WorkflowLockManager";
+import { PromptFileParser } from "../../core/PromptFileParser";
+import { normalizeParsedWorkingFile } from "../../core/orchestration/RunFileReader";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { ProjectStateRegistry } from "../../utils/ProjectStateRegistry";
 import { writeJoinedRunFileFixture } from "../helpers/childRunTree";
@@ -8857,6 +8859,51 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
 
     assert.strictEqual(status.schemaWarnings.length, 1);
     assert.strictEqual(status.schemaWarnings[0].propertyPointer, "/harnes");
+  });
+
+  test("completed lane runtime session IDs are removed before workflow_status validation", async () => {
+    const server = await setup();
+    const run = await createRun("lane-runtime-schema", "2026-01-01T00-00-00-000Z");
+    const workingFile = JSON.parse(
+      await fs.readFile(run.runFilePath, "utf8")
+    ) as WorkingFile;
+    workingFile.steps = [
+      {
+        type: "workflow",
+        workflow: { steps: [{ prompt: "lane work" }] },
+        _runtime: {
+          completedAt: 2,
+          childRun: { attempt: 1, resolvedWorkflowPath: "/tmp/lane.json" },
+          sessionId: "stray-session",
+        },
+      },
+    ] as unknown as WorkflowStep[];
+    await writeJoinedRunFileFixture(run.runFilePath, workingFile);
+
+    const parser = new PromptFileParser();
+    const legacyWarnings = parser.getSchemaWarnings(workingFile);
+    assert.ok(
+      legacyWarnings.some((warning) =>
+        warning.propertyPointer.endsWith("/_runtime/sessionId")
+      ),
+      "the persisted legacy lane should reproduce the schema warning"
+    );
+    assert.ok(
+      legacyWarnings.some((warning) =>
+        warning.propertyPointer.endsWith("/_runtime/childRun")
+      ),
+      "the invalid runtime arm should also misreport childRun"
+    );
+
+    const normalized = normalizeParsedWorkingFile(workingFile, run.runFilePath);
+    assert.strictEqual(
+      (normalized.steps?.[0]?._runtime as Record<string, unknown> | undefined)
+        ?.sessionId,
+      undefined
+    );
+    process.env.CTRLYOKE_WORKING_FILE = run.runFilePath;
+    const status = responseJson(await server.invokeTool("workflow_status", {}));
+    assert.deepStrictEqual(status.schemaWarnings, []);
   });
 
   test("names the valid range when read_output is given a step that does not exist", async () => {

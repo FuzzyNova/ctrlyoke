@@ -3715,6 +3715,186 @@ suite("WorktreeManager", function () {
       await recovered.lease.release();
     }
   });
+
+  test("removes only runtime leftovers before recreating an unregistered managed worktree", async () => {
+    const { parent, repository } = await makeRepository(
+      "managed-runtime-leftovers"
+    );
+    const instance = manager(parent);
+    const initial = await ensureManaged(instance, repository);
+    await initial.lease.release();
+    execFileSync(
+      "git",
+      [
+        "-C",
+        repository,
+        "worktree",
+        "remove",
+        "--force",
+        "--",
+        initial.worktreePath,
+      ],
+      { stdio: "ignore" }
+    );
+    await fs.mkdir(path.join(initial.worktreePath, ".ctrlyoke", "temp"), {
+      recursive: true,
+    });
+    await fs.mkdir(path.join(initial.worktreePath, ".ctrlyoke", "dev"), {
+      recursive: true,
+    });
+    await fs.mkdir(path.join(initial.worktreePath, ".ctrlyoke", "logs"), {
+      recursive: true,
+    });
+    await fs.mkdir(path.join(initial.worktreePath, ".vscode-test"), {
+      recursive: true,
+    });
+    await fs.writeFile(
+      path.join(initial.worktreePath, ".ctrlyoke", "temp", "mcp-config.json"),
+      "{}"
+    );
+    await fs.writeFile(
+      path.join(
+        initial.worktreePath,
+        ".vscode-test",
+        "ctrlyoke-test-timings.json"
+      ),
+      "{}"
+    );
+
+    const recreated = await ensureManaged(instance, repository);
+    assert.strictEqual(recreated.worktreePath, initial.worktreePath);
+    assert.ok(await fs.stat(recreated.worktreePath));
+    await recreated.lease.release();
+  });
+
+  test("reports user entries in an unregistered managed path and leaves it intact", async () => {
+    const { parent, repository } = await makeRepository(
+      "managed-user-directory-collision"
+    );
+    const instance = manager(parent);
+    const initial = await ensureManaged(instance, repository);
+    await initial.lease.release();
+    execFileSync(
+      "git",
+      [
+        "-C",
+        repository,
+        "worktree",
+        "remove",
+        "--force",
+        "--",
+        initial.worktreePath,
+      ],
+      { stdio: "ignore" }
+    );
+    await fs.mkdir(path.join(initial.worktreePath, ".ctrlyoke", "temp"), {
+      recursive: true,
+    });
+    await fs.writeFile(
+      path.join(initial.worktreePath, ".ctrlyoke", "temp", "leftover.json"),
+      "{}"
+    );
+    await fs.writeFile(
+      path.join(initial.worktreePath, "user-data.txt"),
+      "keep\n"
+    );
+
+    await assert.rejects(
+      ensureManaged(instance, repository),
+      (error: Error) => {
+        assert.match(error.message, /^Managed worktree path collision:/);
+        assert.match(
+          error.message,
+          /Top-level entries: \.ctrlyoke, user-data\.txt/
+        );
+        assert.match(error.message, /Remove the directory and continue again/);
+        return true;
+      }
+    );
+    assert.strictEqual(
+      await fs.readFile(
+        path.join(initial.worktreePath, "user-data.txt"),
+        "utf8"
+      ),
+      "keep\n"
+    );
+  });
+
+  test("treats a .ctrlyoke file at an unregistered managed path as user content", async () => {
+    const { parent, repository } = await makeRepository(
+      "managed-ctrlyoke-file-collision"
+    );
+    const instance = manager(parent);
+    const initial = await ensureManaged(instance, repository);
+    await initial.lease.release();
+    execFileSync(
+      "git",
+      [
+        "-C",
+        repository,
+        "worktree",
+        "remove",
+        "--force",
+        "--",
+        initial.worktreePath,
+      ],
+      { stdio: "ignore" }
+    );
+    await fs.mkdir(initial.worktreePath, { recursive: true });
+    await fs.writeFile(path.join(initial.worktreePath, ".ctrlyoke"), "keep\n");
+
+    await assert.rejects(
+      ensureManaged(instance, repository),
+      (error: Error) => {
+        assert.match(error.message, /Top-level entries: \.ctrlyoke/);
+        return true;
+      }
+    );
+    assert.strictEqual(
+      await fs.readFile(path.join(initial.worktreePath, ".ctrlyoke"), "utf8"),
+      "keep\n"
+    );
+  });
+
+  test("does not treat a symlink at a managed path as a stale directory", async () => {
+    const { parent, repository } = await makeRepository(
+      "managed-symlink-collision"
+    );
+    const instance = manager(parent);
+    const initial = await ensureManaged(instance, repository);
+    await initial.lease.release();
+    execFileSync(
+      "git",
+      [
+        "-C",
+        repository,
+        "worktree",
+        "remove",
+        "--force",
+        "--",
+        initial.worktreePath,
+      ],
+      { stdio: "ignore" }
+    );
+    const target = path.join(parent, "symlink-target");
+    await fs.mkdir(target);
+    await fs.symlink(
+      target,
+      initial.worktreePath,
+      process.platform === "win32" ? "junction" : "dir"
+    );
+
+    await assert.rejects(
+      ensureManaged(instance, repository),
+      /Managed worktree path is not an available directory/
+    );
+    assert.strictEqual(
+      (await fs.lstat(initial.worktreePath)).isSymbolicLink(),
+      true
+    );
+    assert.ok(await fs.stat(target));
+  });
+
   test("auto-commits managed changes, records the landing, and removes the worktree", async () => {
     const { parent, repository } = await makeRepository("managed-complete");
     const instance = manager(parent);

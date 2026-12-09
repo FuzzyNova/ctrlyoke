@@ -833,6 +833,30 @@ suite("HeadlessLogTail", () => {
     );
   });
 
+  test("reports a stdout session ID as soon as it resolves", async () => {
+    const fake = createParser({ discoveries: ["session.log"] });
+    let resolvedSessionId: string | undefined;
+    const tail = new HeadlessLogTail({
+      parser: fake.parser,
+      promptText: "prompt",
+      startTime: new Date(),
+      extractSessionIdFromStdout: () => "thread-from-stdout",
+      onSessionIdResolved: (sessionId) => {
+        resolvedSessionId = sessionId;
+      },
+      onStreamingEvents: () => {},
+      idlePollIntervalMs: 1000,
+      drainDeadlineMs: 2,
+      drainPollIntervalMs: 1,
+    });
+
+    await tail.start();
+    tail.onStdoutChunk("thread.started\n");
+
+    assert.strictEqual(resolvedSessionId, "thread-from-stdout");
+    await tail.finish();
+  });
+
   test("observes every stdout chunk after the session ID is known", async () => {
     const fake = createParser({ discoveries: ["session.log"] });
     const observed: string[] = [];
