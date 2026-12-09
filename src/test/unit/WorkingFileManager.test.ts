@@ -75,6 +75,7 @@ import type {
   SubWorkflowParentLink,
 } from "../../types/SubWorkflowTypes";
 import { RunContinuationService } from "../../core/orchestration/RunContinuationService";
+import { anchorRunDefinitionOnDisk } from "../../utils/RunDefinitionAnchor";
 
 // ─── Minimal mock for IWorkingFileQueueAccess ────────────────────────────────
 
@@ -2083,6 +2084,36 @@ suite("WorkingFileManager", () => {
         Object.keys((content.steps![0] as PromptStep)._runtime ?? {}).length,
         1
       );
+    });
+
+    test("re-run migrates a format-1 condition preset before writing format 2", async () => {
+      tmpWorkspace = await makeTmpWorkspace();
+      const { workflowKey, runRef } = await makeSourceRun(
+        tmpWorkspace,
+        [{ prompt: "step one" }],
+        EXECUTION_STATES.COMPLETED
+      );
+      const sourcePath = WorkflowPaths.runFilePath(
+        tmpWorkspace,
+        workflowKey as any,
+        runRef as any
+      );
+      const source = JSON.parse(await fs.readFile(sourcePath, "utf8"));
+      source.schemaVersion = 1;
+      source.conditions = { committed: { script: "git status", maxRetries: 2 } };
+      await fs.writeFile(sourcePath, JSON.stringify(source));
+      await anchorRunDefinitionOnDisk(sourcePath);
+
+      const seeded = await WorkingFileManager.seedNewRun(
+        tmpWorkspace,
+        workflowKey as any,
+        runRef as any
+      );
+      const written = JSON.parse(
+        await fs.readFile(seeded.workingFilePath, "utf8")
+      );
+      assert.strictEqual(written.schemaVersion, 2);
+      assert.strictEqual(written.conditions.committed.usedAs, "endCondition");
     });
 
     test("carries identities from an earlier run while clearing child and execution state", async () => {

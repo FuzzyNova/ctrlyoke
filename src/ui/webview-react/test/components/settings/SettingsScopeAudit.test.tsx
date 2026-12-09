@@ -82,6 +82,26 @@ describe("user-only settings", () => {
 });
 
 describe("SettingColorInput", () => {
+  it("does not commit an uppercase value on focus and blur", () => {
+    const onCommit = vi.fn();
+    render(
+      <SettingColorInput id="icon-bg" value="#3994BC" onCommit={onCommit} />
+    );
+    const picker = document.getElementById("icon-bg") as HTMLInputElement;
+    fireEvent.focus(picker);
+    fireEvent.blur(picker);
+    expect(onCommit).not.toHaveBeenCalled();
+  });
+
+  it("does not commit a three-digit hex value on focus and blur", () => {
+    const onCommit = vi.fn();
+    render(<SettingColorInput id="icon-bg" value="#abc" onCommit={onCommit} />);
+    const picker = document.getElementById("icon-bg") as HTMLInputElement;
+    fireEvent.focus(picker);
+    fireEvent.blur(picker);
+    expect(onCommit).not.toHaveBeenCalled();
+  });
+
   function colorRow(
     view: FullGlobalSettings,
     scope: SettingWriteScope,
@@ -149,6 +169,7 @@ describe("SettingColorInput", () => {
 
     fireEvent.change(input(), { target: { value: "#abcdef" } });
     fireEvent.blur(input());
+    expect(onCommit).toHaveBeenCalledTimes(1);
     expect(onCommit).toHaveBeenCalledWith("#abcdef");
   });
 });

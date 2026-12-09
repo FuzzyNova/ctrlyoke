@@ -5256,6 +5256,65 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
     );
   });
 
+  test("edit_step rejects named lanes sharing a parallel branch or the run branch", async () => {
+    // The refusal is an edit, so it must not be reported as an append_step error.
+    const editRejection = (expected: RegExp) => (error: Error) =>
+      expected.test(error.message) && !error.message.includes("append_step");
+    const server = await setup();
+    const run = await createLaneRun("named-lane-edit-collision", {
+      docs: { mode: "named", branch: "agent/docs" },
+      alias: { mode: "named", branch: "refs/heads/agent/docs" },
+    });
+    await server.invokeTool(MCP_APPEND_STEP_TOOL_NAME, {
+      position: "end",
+      steps: [
+        {
+          parallel: [
+            { prompt: "one", worktree: { use: "docs" } },
+            { prompt: "two" },
+          ],
+        },
+      ],
+    });
+    const beforeGroupEdit = await fs.readFile(run.runFilePath, "utf8");
+    await assert.rejects(
+      server.invokeTool(MCP_EDIT_STEP_TOOL_NAME, {
+        index: 2,
+        updates: { worktree: { use: "alias" } },
+      }),
+      editRejection(/same named worktree "agent\/docs"/)
+    );
+    assert.strictEqual(
+      await fs.readFile(run.runFilePath, "utf8"),
+      beforeGroupEdit
+    );
+
+    await server.invokeTool(MCP_APPEND_STEP_TOOL_NAME, {
+      position: "end",
+      steps: [{ prompt: "own branch target" }],
+    });
+    const workingFile = JSON.parse(
+      await fs.readFile(run.runFilePath, "utf8")
+    ) as WorkingFile;
+    // The standalone target is the third appended step (index 3).
+    workingFile.worktree = { mode: "named", branch: "agent/docs" };
+    await writeJoinedRunFileFixture(run.runFilePath, workingFile);
+    const beforeOwnBranchEdit = await fs.readFile(run.runFilePath, "utf8");
+    await assert.rejects(
+      server.invokeTool(MCP_EDIT_STEP_TOOL_NAME, {
+        index: 3,
+        updates: { worktree: { use: "docs" } },
+      }),
+      editRejection(
+        /named worktree branch "agent\/docs" is held by the attached run/
+      )
+    );
+    assert.strictEqual(
+      await fs.readFile(run.runFilePath, "utf8"),
+      beforeOwnBranchEdit
+    );
+  });
+
   test("append_step wraps flat items and parallel members into lanes with a copied preset", async () => {
     const server = await setup();
     const run = await createLaneRun("worktree-lanes");
@@ -8863,7 +8922,10 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
 
   test("completed lane runtime session IDs are removed before workflow_status validation", async () => {
     const server = await setup();
-    const run = await createRun("lane-runtime-schema", "2026-01-01T00-00-00-000Z");
+    const run = await createRun(
+      "lane-runtime-schema",
+      "2026-01-01T00-00-00-000Z"
+    );
     const workingFile = JSON.parse(
       await fs.readFile(run.runFilePath, "utf8")
     ) as WorkingFile;

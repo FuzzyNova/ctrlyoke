@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { InheritedDim } from "./InheritedDim";
 
 interface Props {
@@ -10,6 +10,14 @@ interface Props {
   title?: string;
   disabled?: boolean;
   className?: string;
+}
+
+function normalizeColor(value: string): string {
+  const shortHex = /^#([\da-f])([\da-f])([\da-f])$/i.exec(value);
+  if (shortHex) {
+    return `#${shortHex[1]}${shortHex[1]}${shortHex[2]}${shortHex[2]}${shortHex[3]}${shortHex[3]}`.toLowerCase();
+  }
+  return value.toLowerCase();
 }
 
 /**
@@ -28,8 +36,10 @@ export function SettingColorInput({
   className,
 }: Props) {
   const [local, setLocal] = useState(value);
+  const dirty = useRef(false);
   useEffect(() => {
     setLocal(value);
+    dirty.current = false;
   }, [value]);
   return (
     <InheritedDim>
@@ -38,11 +48,18 @@ export function SettingColorInput({
         type="color"
         value={local}
         onChange={(e) => {
+          dirty.current = true;
           setLocal(e.target.value);
           onPreview?.(e.target.value);
         }}
         onBlur={(e) => {
-          if (e.target.value !== value) onCommit(e.target.value);
+          if (
+            dirty.current &&
+            normalizeColor(e.target.value) !== normalizeColor(value)
+          ) {
+            onCommit(e.target.value);
+          }
+          dirty.current = false;
         }}
         disabled={disabled}
         title={title}

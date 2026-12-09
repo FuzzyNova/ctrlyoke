@@ -16,9 +16,7 @@
  *   CTRLYOKE_PARTICIPANT_LABEL - self-chosen label for external participants
  */
 
-import { worktreeCollisionIssueAmong } from "./core/ParallelGroupPreflight";
-import { classifySubWorkflowWorktree } from "./utils/WorktreeConfigShape";
-import { normalizeNamedWorktreeBranch } from "./utils/BranchName";
+import { namedWorktreeAdmissionIssue } from "./core/ParallelGroupPreflight";
 import { isChildRunAddress } from "./types/SubWorkflowTypes";
 import { ensureMinFsThreadpoolSize } from "./utils/ThreadPoolBootstrap";
 import { toError } from "./utils/ErrorUtils";
@@ -2263,35 +2261,13 @@ export class CtrlYokeMCPServer {
             }
           : materializeAppendStep(attachedRun, item, collectConditionsPatch)
     );
-    const branchOf = (step: WorkflowStep): string | undefined => {
-      const lane = agentLaneParts(step);
-      return lane
-        ? classifySubWorkflowWorktree(lane.worktree).namedBranch
-        : undefined;
-    };
-    const ownWorktree = attachedRun._runtime?.worktree;
-    const ownBranch =
-      ownWorktree?.mode === "named"
-        ? normalizeNamedWorktreeBranch(ownWorktree.branchName)
-        : classifySubWorkflowWorktree(
-            attachedRun.worktree,
-            attachedRun.worktreePresets
-          ).namedBranch;
     for (const item of materializedItems) {
       const members = "parallel" in item ? item.parallel : [item];
-      if (ownBranch && members.some((step) => branchOf(step) === ownBranch)) {
-        throw new Error(
-          `append_step: named worktree branch "${ownBranch}" is held by the attached run.`
-        );
-      }
-      const issue = worktreeCollisionIssueAmong(
-        { ...attachedRun, steps: members },
-        members.map((step, stepIndex) => ({
-          stepIndex,
-          branch: branchOf(step),
-        }))
+      const issue = namedWorktreeAdmissionIssue(
+        attachedRun,
+        members.map((step, stepIndex) => ({ stepIndex, step }))
       );
-      if (issue) throw new Error(`append_step: ${issue.message}`);
+      if (issue) throw new Error(`append_step: ${issue}`);
     }
     const flattened = flattenParallelItems(materializedItems);
     const requestedSteps = resolvedItems.flatMap((item) =>

@@ -351,10 +351,14 @@ export const NETWORK_INTERFACE_FAMILIES = {
   IPV4: "IPv4",
 } as const;
 
-/** Hosted-server `server.bindAddress` values: localhost only, or every interface (LAN). */
+/** Hosted-server bind-address values and address literals used for resolution. */
 export const SERVER_BIND_ADDRESSES = {
   LOCALHOST: "127.0.0.1",
   ALL_INTERFACES: "0.0.0.0",
+  ALL_IPV6_INTERFACES: "::",
+  IPV6_LOOPBACK: "::1",
+  LOCALHOST_NAME: "localhost",
+  IPV4_LOOPBACK_PREFIX: "127.",
 } as const;
 
 export type ServerBindAddress =
@@ -7857,6 +7861,9 @@ export const SETTING_SCOPES = {
   WORKSPACE: "workspace",
   DEFAULT: "default",
 } as const;
+
+/** Setting source for a value supplied by `ctrlyoke server` command-line flags. */
+export const SETTING_SOURCE_CLI = "cli" as const;
 
 export const SETTING_WRITE_SCOPE_LABELS: Record<SettingWriteScope, string> = {
   [SETTING_SCOPES.USER]: "User",

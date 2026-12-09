@@ -50,6 +50,7 @@ import type { StepOutputSource } from "../../utils/StepOutputText";
 import { getStepOutputText } from "../../utils/StepOutputText";
 import {
   TIMELINE_ATTEMPT_KINDS,
+  getTimelineAttemptKindForScriptOutputSource,
   TIMELINE_ATTEMPT_TERMINAL_STATES,
   TIMELINE_EVENT_TYPES,
   type TimelineAttemptKind,
@@ -615,12 +616,11 @@ export class RunOutputResolver {
             attempt: {
               ...attempt,
               output: event.payload.cliOutput,
-              kind:
-                event.responseKind ??
-                (event.payload.cliOutput.source ===
-                SCRIPT_OUTPUT_SOURCES.SCRIPT_STEP
-                  ? TIMELINE_ATTEMPT_KINDS.SCRIPT
-                  : TIMELINE_ATTEMPT_KINDS.AI),
+              kind: event.payload.cliOutput.source
+                ? getTimelineAttemptKindForScriptOutputSource(
+                    event.payload.cliOutput.source
+                  )
+                : (event.responseKind ?? TIMELINE_ATTEMPT_KINDS.AI),
             },
           };
           break;

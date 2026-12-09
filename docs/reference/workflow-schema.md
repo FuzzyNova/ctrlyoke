@@ -1222,7 +1222,7 @@ Help text shown when choosing the preset.
 
 - **Type:** map of `{ type?, description?, default?, … }`
 
-Declared placeholders filled when the step is copied or a linked step is expanded; a parameter without a default is required. A name is a letter followed by letters, digits or underscores, so it is also a valid environment variable name for a script preset.
+Declared placeholders filled when the step is copied or a linked step is expanded; a parameter without a default is required. Prompt presets substitute params in prompt text and names. Script presets substitute params in existing inline env values or script reference params; inline params with no matching env placeholder become env entries. A name is a letter followed by letters, digits or underscores, so it is also a valid environment variable name for an inline script preset.
 
 ### `params.*.type` {#step-presets-params-items-type}
 

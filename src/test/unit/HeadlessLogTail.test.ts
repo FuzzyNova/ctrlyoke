@@ -857,6 +857,66 @@ suite("HeadlessLogTail", () => {
     await tail.finish();
   });
 
+  test("reports a session ID found by log discovery before finish", async () => {
+    const fake = createParser({ discoveries: ["session.log"] });
+    const resolved: string[] = [];
+    let finished = false;
+    const tail = new HeadlessLogTail({
+      parser: fake.parser,
+      promptText: "prompt",
+      startTime: new Date(),
+      extractSessionIdFromLogs: async () => "thread-from-log-discovery",
+      onSessionIdResolved: (sessionId) => {
+        assert.strictEqual(finished, false);
+        resolved.push(sessionId);
+      },
+      onStreamingEvents: () => {},
+      idlePollIntervalMs: 60_000,
+      drainDeadlineMs: 0,
+      drainPollIntervalMs: 1,
+    });
+
+    await tail.start();
+    tail.onStdoutChunk("start\n");
+    await waitUntil(() => resolved.length > 0);
+    finished = true;
+    await tail.finish();
+
+    assert.deepStrictEqual(resolved, ["thread-from-log-discovery"]);
+  });
+
+  test("reports a session ID extracted from log entries before finish", async () => {
+    const event: BaseCliEvent = { type: CLI_EVENT_TYPES.TEXT, text: "hello" };
+    const fake = createParser({
+      discoveries: ["session.log"],
+      reads: [[event]],
+      extractedSessionId: "thread-from-log-entry",
+    });
+    const resolved: string[] = [];
+    let finished = false;
+    const tail = new HeadlessLogTail({
+      parser: fake.parser,
+      promptText: "prompt",
+      startTime: new Date(),
+      onSessionIdResolved: (sessionId) => {
+        assert.strictEqual(finished, false);
+        resolved.push(sessionId);
+      },
+      onStreamingEvents: () => {},
+      idlePollIntervalMs: 60_000,
+      drainDeadlineMs: 0,
+      drainPollIntervalMs: 1,
+    });
+
+    await tail.start();
+    tail.onStdoutChunk("start\n");
+    await waitUntil(() => resolved.length > 0);
+    finished = true;
+    await tail.finish();
+
+    assert.deepStrictEqual(resolved, ["thread-from-log-entry"]);
+  });
+
   test("observes every stdout chunk after the session ID is known", async () => {
     const fake = createParser({ discoveries: ["session.log"] });
     const observed: string[] = [];

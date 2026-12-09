@@ -75,6 +75,7 @@ import {
   TIMELINE_EVENT_TYPES,
   TIMELINE_ATTEMPT_KINDS,
   TIMELINE_ATTEMPT_START_REASONS,
+  getTimelineAttemptKindForScriptOutputSource,
   TIMELINE_STORAGE_FILES,
   type TimelineAttemptKind,
   type TimelineAttemptStartReason,
@@ -2247,7 +2248,7 @@ export class OutputHistoryManager {
         phase,
         definitionRevision,
         responseKind: cliOutput.source
-          ? TIMELINE_ATTEMPT_KINDS.SCRIPT
+          ? getTimelineAttemptKindForScriptOutputSource(cliOutput.source)
           : TIMELINE_ATTEMPT_KINDS.AI,
         payload: { cliOutput },
       })

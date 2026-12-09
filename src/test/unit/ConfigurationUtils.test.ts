@@ -22,6 +22,7 @@ import {
 import { harnessAvailability } from "../../utils/HarnessAvailability";
 import { ExternalRootsTrustStore } from "../../config/ExternalRootsTrustStore";
 import { QwenToolPermissionMapper } from "../../core/harness/qwen/QwenToolPermissionMapper";
+import { resolveRetryBudget } from "../../utils/RetryBudget";
 
 function makeBackend(data: PartialCtrlYokeSettings): ConfigBackend {
   return {
@@ -326,6 +327,111 @@ suite("ConfigurationUtils — allowed external file roots", () => {
       fakeStore
     );
     assert.deepStrictEqual(pending, [workflowOnly]);
+  });
+});
+
+suite("ConfigurationUtils — default retry prompts", () => {
+  teardown(() => {
+    configService.setUserBackend(makeBackend({}));
+    configService.setWorkspaceBackend(makeBackend({}));
+  });
+
+  test("reads prompts from inline and referenced end-condition defaults", () => {
+    const preset = {
+      usedAs: "endCondition" as const,
+      script: "npm test",
+      maxRetries: 3,
+      retryPrompt: "Fix the failing tests",
+      passRetryPrompt: "Run it again",
+    };
+    configService.setWorkspaceBackend(makeBackend({}));
+    configService.setUserBackend(
+      makeBackend({
+        conditionPresets: { tests: preset },
+        defaults: {
+          endCondition: {
+            script: preset.script,
+            maxRetries: preset.maxRetries,
+            retryPrompt: preset.retryPrompt,
+            passRetryPrompt: preset.passRetryPrompt,
+          },
+        },
+      })
+    );
+
+    assert.strictEqual(
+      ConfigurationUtils.getDefaultRetryPrompt(),
+      preset.retryPrompt
+    );
+    assert.strictEqual(
+      ConfigurationUtils.getDefaultPassRetryPrompt(),
+      preset.passRetryPrompt
+    );
+
+    configService.setUserBackend(
+      makeBackend({
+        conditionPresets: { tests: preset },
+        defaults: { endCondition: { use: "tests" } },
+      })
+    );
+    assert.strictEqual(
+      ConfigurationUtils.getDefaultRetryPrompt(),
+      preset.retryPrompt
+    );
+    assert.strictEqual(
+      ConfigurationUtils.getDefaultPassRetryPrompt(),
+      preset.passRetryPrompt
+    );
+
+    configService.setUserBackend(
+      makeBackend({
+        conditionPresets: { tests: preset },
+        defaults: {
+          endCondition: {
+            use: "tests",
+            retryPrompt: "Override failure prompt",
+            passRetryPrompt: "Override pass prompt",
+          },
+        },
+      })
+    );
+    assert.strictEqual(
+      ConfigurationUtils.getDefaultRetryPrompt(),
+      "Override failure prompt"
+    );
+    assert.strictEqual(
+      ConfigurationUtils.getDefaultPassRetryPrompt(),
+      "Override pass prompt"
+    );
+  });
+
+  test("lets a step without its own retry prompt use the preset default", () => {
+    const preset = {
+      usedAs: "endCondition" as const,
+      script: "npm test",
+      maxRetries: 3,
+      retryPrompt: "Fix the failing tests",
+      passRetryPrompt: "Run it again",
+    };
+    configService.setWorkspaceBackend(makeBackend({}));
+    configService.setUserBackend(
+      makeBackend({
+        conditionPresets: { tests: preset },
+        defaults: { endCondition: { use: "tests" } },
+      })
+    );
+
+    const budget = resolveRetryBudget(
+      { maxRetries: 2 },
+      {
+        maxRetries: ConfigurationUtils.getDefaultMaxRetries(),
+        retryPrompt: ConfigurationUtils.getDefaultRetryPrompt(),
+        passRetryPrompt: ConfigurationUtils.getDefaultPassRetryPrompt(),
+      }
+    );
+    assert.strictEqual(budget.canRetry, true);
+    assert.strictEqual(budget.permittedRetries, 2);
+    assert.strictEqual(budget.retryPrompt, preset.retryPrompt);
   });
 });
 

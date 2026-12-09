@@ -4,6 +4,7 @@ import * as os from "os";
 import * as path from "path";
 import { suite, test, setup, teardown } from "mocha";
 import { RunOutputResolver } from "../../core/orchestration/RunOutputResolver";
+import { collectLatestAttemptUsage } from "../../core/orchestration/AttemptUsageProjection";
 import { buildPriorContextXmlFromItems } from "../../core/HarnessIntegration";
 import { PriorContextPreviewBuilder } from "../../utils/PriorContextPreviewBuilder";
 import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
@@ -14,6 +15,7 @@ import type { OutputExecutionTarget } from "../../types/OutputHistoryTypes";
 import {
   EXECUTION_STATES,
   EXECUTION_PHASES,
+  SCRIPT_OUTPUT_SOURCES,
   FINAL_STEP_PHASES,
   PRIOR_CONTEXT_TRANSCRIPT_ENTRY_KINDS,
   CLI_EVENT_TYPES,
@@ -22,6 +24,7 @@ import {
 } from "../../types/DashboardConstants";
 import {
   TIMELINE_EVENT_TYPES,
+  TIMELINE_ATTEMPT_KINDS,
   TIMELINE_SCHEMA_VERSION,
   TIMELINE_STORAGE_FILES,
   type WorkflowDefinitionSnapshot,
@@ -2239,6 +2242,146 @@ suite("RunOutputResolver", () => {
       { workspaceRoot }
     );
     assert.deepStrictEqual(items.map(getPriorText), ["partial step response"]);
+  });
+
+  test("source restores old setup and condition records so AI output and usage win", async () => {
+    const queueTarget = {
+      kind: FINAL_STEP_PHASES.QUEUE,
+      stepIndex: 0,
+    } as const;
+    const finalTarget = {
+      kind: FINAL_STEP_PHASES.FINAL_STEP,
+      loopIndex: 0,
+    } as const;
+    const attemptEvents = [
+      {
+        timestampMs: 1,
+        target: queueTarget,
+        phase: EXECUTION_PHASES.WORKTREE_SETUP,
+        kind: TIMELINE_ATTEMPT_KINDS.SETUP,
+        source: SCRIPT_OUTPUT_SOURCES.WORKTREE_SETUP,
+        scriptText: "npm ci output",
+      },
+      {
+        timestampMs: 3,
+        target: finalTarget,
+        phase: EXECUTION_PHASES.PRE_CONDITION,
+        kind: TIMELINE_ATTEMPT_KINDS.CONDITION,
+        source: SCRIPT_OUTPUT_SOURCES.PRE_CONDITION,
+        scriptText: "pre-condition output",
+      },
+    ] as const;
+    const events: WorkflowTimelineEventDraft[] = [];
+    for (const item of attemptEvents) {
+      events.push(
+        {
+          eventType: TIMELINE_EVENT_TYPES.ATTEMPT_STARTED,
+          timestampMs: item.timestampMs,
+          target: item.target,
+          runIndex: 0,
+          attemptIndex: 0,
+          phase: item.phase,
+          definitionRevision: 1,
+          payload: {
+            kind: item.kind,
+            startReason: "initial",
+            prompt: item.scriptText,
+          },
+        },
+        {
+          eventType: TIMELINE_EVENT_TYPES.CLI_OUTPUT_RECORDED,
+          timestampMs: item.timestampMs + 1,
+          target: item.target,
+          runIndex: 0,
+          attemptIndex: 0,
+          phase: item.phase,
+          definitionRevision: 1,
+          // Old completed records used `script` even for setup/conditions.
+          responseKind: TIMELINE_ATTEMPT_KINDS.SCRIPT,
+          payload: {
+            cliOutput: {
+              elapsed: 1,
+              isStreaming: false,
+              source: item.source,
+              structured: {
+                events: [{ type: "text", data: { text: item.scriptText } }],
+                metadata: {},
+              },
+            },
+          },
+        },
+        {
+          eventType: TIMELINE_EVENT_TYPES.ATTEMPT_STARTED,
+          timestampMs: item.timestampMs + 2,
+          target: item.target,
+          runIndex: 0,
+          attemptIndex: 0,
+          definitionRevision: 1,
+          payload: {
+            kind: TIMELINE_ATTEMPT_KINDS.AI,
+            startReason: "initial",
+            prompt: `AI prompt ${item.scriptText}`,
+          },
+        },
+        {
+          eventType: TIMELINE_EVENT_TYPES.CLI_OUTPUT_RECORDED,
+          timestampMs: item.timestampMs + 3,
+          target: item.target,
+          runIndex: 0,
+          attemptIndex: 0,
+          definitionRevision: 1,
+          responseKind: TIMELINE_ATTEMPT_KINDS.AI,
+          payload: {
+            cliOutput: {
+              elapsed: 1,
+              isStreaming: false,
+              tokens: { prompt: 11, completion: 7, total: 18 },
+              structured: {
+                events: [
+                  { type: "text", data: { text: `AI response ${item.scriptText}` } },
+                ],
+                metadata: {},
+              },
+            },
+          },
+        }
+      );
+    }
+    await recorder.appendEvents(manifestPath, events);
+
+    const resolver = new RunOutputResolver(recorder);
+    const latest = await resolver.resolveLatestAttempts(manifestPath, [
+      queueTarget,
+      finalTarget,
+    ]);
+    for (const [key, expected] of [
+      ["queue:0", "AI response npm ci output"],
+      ["final:0", "AI response pre-condition output"],
+    ] as const) {
+      const attempt = latest.get(key);
+      assert.strictEqual(attempt?.kind, TIMELINE_ATTEMPT_KINDS.AI);
+      assert.strictEqual(
+        getStepOutputText({ output: attempt?.output }, StepOutputTextMode.TRANSCRIPT),
+        expected
+      );
+    }
+
+    const usage = await collectLatestAttemptUsage(
+      resolver.streamAttempts(manifestPath)
+    );
+    assert.strictEqual(usage.get("queue:0")?.tokens.total, 18);
+    assert.strictEqual(usage.get("final:0")?.tokens.total, 18);
+
+    const priorItems = await resolver.resolvePriorContextItems(
+      manifestPath,
+      [[1]],
+      [{ prompt: "the step prompt" }],
+      1,
+      { workspaceRoot }
+    );
+    assert.deepStrictEqual(priorItems.map(getPriorText), [
+      "AI response npm ci output",
+    ]);
   });
 
   test("folds streamed deltas and their later aggregate exactly once", async () => {

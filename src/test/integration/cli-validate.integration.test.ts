@@ -35,6 +35,9 @@ suite("ctrlyoke validate compatibility command", () => {
     const human = await runCli(["validate", workflow], root);
     assert.strictEqual(human.code, 0, human.stderr);
     assert.match(human.stdout, /workflow\.ctrlyoke\.yaml is valid/u);
+    await assert.rejects(fs.stat(path.join(root, ".ctrlyoke")), {
+      code: "ENOENT",
+    });
 
     const json = await runCli(["validate", workflow, "--json"], root);
     assert.strictEqual(json.code, 0, json.stderr);
@@ -74,6 +77,34 @@ suite("ctrlyoke validate compatibility command", () => {
     const result = await runCli(["validate", workflow], root);
     assert.strictEqual(result.code, 0, result.stderr);
     assert.match(result.stdout, /4 step\(s\)/u);
+  });
+
+  test("uses workspace queue.maxSteps when reporting validation warnings", async function () {
+    const root = await fs.mkdtemp(
+      path.join(os.tmpdir(), "ctrlyoke-validate-max-steps-")
+    );
+    temporaryRoots.push(root);
+    await fs.mkdir(path.join(root, ".ctrlyoke"));
+    await fs.writeFile(
+      path.join(root, ".ctrlyoke", "settings.json"),
+      JSON.stringify({ queue: { maxSteps: 1 } }),
+      "utf8"
+    );
+    const workflow = path.join(root, "limited.ctrlyoke.yaml");
+    await fs.writeFile(
+      workflow,
+      "steps:\n  - prompt: first\n  - prompt: second\n",
+      "utf8"
+    );
+
+    const result = await runCli(["validate", workflow, "--json"], root);
+    assert.strictEqual(result.code, 0, result.stderr);
+    const parsed = JSON.parse(result.stdout) as {
+      warnings: Array<{ code: string }>;
+    };
+    assert.ok(
+      parsed.warnings.some((warning) => warning.code === "step-limit-exceeded")
+    );
   });
 
   test("workflow file arguments stay relative to process cwd when --cwd differs", async function () {

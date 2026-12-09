@@ -1,5 +1,6 @@
 import {
   SETTING_SCOPES,
+  SETTING_SOURCE_CLI,
   type SettingWriteScope,
 } from "@root/types/DashboardConstants";
 import type {
@@ -52,6 +53,23 @@ function lookup(
     current = (current as Record<string, unknown>)[part];
   }
   return { found: true, value: current };
+}
+
+function setPath(
+  target: Record<string, unknown>,
+  path: string,
+  value: unknown
+): void {
+  const parts = path.split(".");
+  let current = target;
+  for (const part of parts.slice(0, -1)) {
+    const child = current[part];
+    if (child === null || typeof child !== "object" || Array.isArray(child)) {
+      current[part] = {};
+    }
+    current = current[part] as Record<string, unknown>;
+  }
+  current[parts[parts.length - 1]] = value;
 }
 
 /**
@@ -126,6 +144,12 @@ export function buildScopeSettingsView(
   const settings = mergeSettingsLayers(layers.user, layers.workspace);
   for (const key of MERGED_COLLECTION_KEYS) {
     (settings as unknown as Record<string, unknown>)[key] = full.settings[key];
+  }
+  for (const path of full.cliOverlayPaths ?? []) {
+    const value = lookup(full.settings, path);
+    if (!value.found) continue;
+    setPath(settings as unknown as Record<string, unknown>, path, value.value);
+    sources[path] = SETTING_SOURCE_CLI;
   }
   return { ...full, settings, sources };
 }

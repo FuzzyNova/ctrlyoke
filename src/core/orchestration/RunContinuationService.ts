@@ -109,6 +109,7 @@ import { isActiveQueueWorkRunning } from "../ParallelGroupRuntime";
 import {
   mergeIntoSharedRootIssueAmong,
   worktreeCollisionIssueAmong,
+  namedWorktreeAdmissionIssue,
   runsInMainCheckout,
   stepParentCheckoutUse,
   type ParallelGroupPreflightIssue,
@@ -1981,6 +1982,26 @@ export function transformEdit(
   );
   assertStepHasRequiredContent(mergedStep, { allowEmptyText: true });
   const nextTopology = replaceParallelGroupStep(topology, index, mergedStep);
+  const containingGroup = nextTopology.parallelGroups.find(
+    (group) => index >= group.startIndex && index <= group.endIndex
+  );
+  if (containingGroup) {
+    const issue = namedWorktreeAdmissionIssue(
+      source,
+      nextTopology.steps
+        .slice(containingGroup.startIndex, containingGroup.endIndex + 1)
+        .map((step, offset) => ({
+          stepIndex: containingGroup.startIndex + offset,
+          step,
+        }))
+    );
+    if (issue) throw new Error(issue);
+  } else {
+    const issue = namedWorktreeAdmissionIssue(source, [
+      { stepIndex: index, step: mergedStep },
+    ]);
+    if (issue) throw new Error(issue);
+  }
   assertNoParallelSiblingReferences(nextTopology, source);
   assertEditDoesNotMergeIntoSharedRoot(
     source,

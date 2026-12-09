@@ -192,6 +192,20 @@ export class WorkflowScheduler {
       const schedule = descriptor.schedule;
       if (!schedule?.enabled || schedule.hostId !== this.options.getHostId())
         return;
+      const calendar = ownerScheduleCalendar(
+        schedule,
+        this.options.getTimeZone()
+      );
+      if (
+        nextScheduleOccurrence(schedule, scheduledAt - 1, calendar) !==
+        scheduledAt
+      ) {
+        // Another process may still have a timer from before this schedule
+        // changed. Refresh from the current descriptor without recording the
+        // obsolete occurrence as a miss.
+        await this.refresh(workflowKey);
+        return;
+      }
       const now = this.options.now();
       if (now < scheduledAt) {
         this.arm(workflowKey, scheduledAt);
@@ -203,7 +217,7 @@ export class WorkflowScheduler {
         : nextScheduleOccurrence(
             schedule,
             scheduledAt,
-            ownerScheduleCalendar(schedule, this.options.getTimeZone())
+            calendar
           );
       if (late) {
         await this.writeMetadata(workflowKey, (current) => {

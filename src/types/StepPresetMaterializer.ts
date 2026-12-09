@@ -278,10 +278,10 @@ function assertNoCollisions(
   preset: StepPreset,
   options: MaterializeStepPresetOptions,
   existing: Readonly<Record<string, string>> | undefined,
-  values: Readonly<Record<string, string>>,
+  names: readonly string[],
   field: string
 ): void {
-  for (const name of Object.keys(values)) {
+  for (const name of names) {
     if (existing && Object.prototype.hasOwnProperty.call(existing, name)) {
       throw presetError(
         options,
@@ -382,10 +382,11 @@ function carryConditions(
  * - Prompt step: declared `{param}` placeholders are replaced in `prompt` and
  *   `name`, with `TemplateManager`'s semantics (`{file:x}`/`{text:x}`, a value
  *   after `@` is quoted). Undeclared `{word}` and `{{var}}` stay as written.
- * - Inline script step: values never touch `script`; each becomes an `env`
- *   entry and is listed in `literalEnvKeys`.
- * - Script step that references a condition preset: values go into the
- *   reference's `params`.
+ * - Script step: declared placeholders in existing `env` or reference `params`
+ *   values are substituted. Inline params without an env placeholder become
+ *   env entries and are listed in `literalEnvKeys`.
+ * - Script step that references a condition preset never gains param-named
+ *   entries; values stay within its declared reference params.
  * - Workflow step: params are not supported, so a preset declaring any throws.
  *
  * Throws an `Error` listing every param and whether it is required when the
@@ -422,9 +423,42 @@ export function materializeStepPreset(
         );
         const field = reference ? "params" : "env";
         const existing = step[field] as Record<string, string> | undefined;
-        assertNoCollisions(preset, options, existing, values, field);
-        step[field] = { ...(existing ?? {}), ...values };
-        literalEnvKeys = Object.keys(values);
+        const substituted: Record<string, string> = {};
+        const referencedNames = new Set<string>();
+        for (const [key, value] of Object.entries(existing ?? {})) {
+          const placeholders = extractTemplatePlaceholders(
+            value,
+            STEP_PRESET_PARAM_PATTERN
+          );
+          for (const { name } of placeholders) {
+            if (Object.prototype.hasOwnProperty.call(values, name)) {
+              referencedNames.add(name);
+            }
+          }
+          substituted[key] = replaceTemplatePlaceholders(
+            value,
+            values,
+            STEP_PRESET_PARAM_PATTERN
+          );
+        }
+        const addedNames = reference
+          ? []
+          : Object.keys(values).filter((name) => !referencedNames.has(name));
+        assertNoCollisions(preset, options, existing, addedNames, field);
+        if (existing || addedNames.length > 0) {
+          step[field] = {
+            ...substituted,
+            ...Object.fromEntries(
+              addedNames.map((name) => [name, values[name]])
+            ),
+          };
+        }
+        literalEnvKeys = reference
+          ? []
+          : [...Object.keys(substituted).filter((key) => {
+              const original = existing?.[key];
+              return original !== undefined && original !== substituted[key];
+            }), ...addedNames];
       }
       break;
     case STEP_TYPES.WORKFLOW:

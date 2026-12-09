@@ -23,6 +23,11 @@ Use `--open` to open that URL in your default desktop browser:
 ctrlyoke server --open
 ```
 
+Server flags such as `--port`, `--bind`, `--https`, and `--verbose` override
+their settings-file values while this server process runs. The Settings drawer
+shows those values on both scope tabs with a **command line** source badge;
+`--theme` is shown the same way until the theme is changed in Settings.
+
 Keep the tokenized URL private. Requests without the token are rejected. The
 server token persists so a saved bookmark or scanned QR code remains usable
 after restart. Each workspace has its own token, stored in the system credential

@@ -106,7 +106,7 @@ suite("CLI --force step overrides vs a concurrent definition writer", () => {
       assert.ok(saved.steps![0] && "prompt" in saved.steps![0]);
       assert.strictEqual(saved.steps![0].model, undefined);
       assert.deepStrictEqual(notices, [
-        'step step 1 model "opus" dropped: it was set for claude-cli',
+        'step 1 model "opus" dropped: it was set for claude-cli',
       ]);
       if (conflict)
         assert.strictEqual(saved.steps![0].prompt, "changed elsewhere");

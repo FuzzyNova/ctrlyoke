@@ -2698,7 +2698,8 @@ suite("WorkflowLibraryHandlers", () => {
         clientId: string,
         preferLatestRunForDraft: boolean
       ) => Promise<void>,
-      forgetRunActivity?: (workflowKey: WorkflowKey) => void
+      forgetRunActivity?: (workflowKey: WorkflowKey) => void,
+      refreshSchedule?: (workflowKey: WorkflowKey) => Promise<void>
     ): WorkflowLibraryHandlers {
       return createWorkflowLibraryHandlers(
         (message) => messages.push(message),
@@ -2709,6 +2710,7 @@ suite("WorkflowLibraryHandlers", () => {
             getWorkflowSummaries: () => [],
             refreshRunViewsForLineages,
             forgetRunActivity,
+            refreshSchedule,
           }) as unknown as WorkflowOrchestrator,
         () => undefined,
         fakeWorkspaceState()
@@ -2930,6 +2932,7 @@ suite("WorkflowLibraryHandlers", () => {
           );
           const messages: any[] = [];
           let refreshedKeys: readonly WorkflowKey[] = [];
+          const scheduleRefreshes: WorkflowKey[] = [];
           try {
             const serializer = createSerializer(
               messages,
@@ -2942,6 +2945,10 @@ suite("WorkflowLibraryHandlers", () => {
                   workflowKey: lineage.workflowKey,
                   runs: [{ runRef: "run-restored" }],
                 });
+              },
+              undefined,
+              async (workflowKey) => {
+                scheduleRefreshes.push(workflowKey);
               }
             );
             await serializer.handleRemoveWorkflowHistory({
@@ -2960,6 +2967,7 @@ suite("WorkflowLibraryHandlers", () => {
             );
 
             assert.deepStrictEqual(refreshedKeys, [lineage.workflowKey]);
+            assert.deepStrictEqual(scheduleRefreshes, [lineage.workflowKey]);
             const loaded = messages.find(
               (message) => message.type === MESSAGE_TYPES.RUN_VIEW_LOADED
             );

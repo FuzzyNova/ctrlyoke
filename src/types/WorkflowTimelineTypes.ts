@@ -5,8 +5,10 @@ import {
   HISTORY_SEARCH_COUNT_STATES,
   HISTORY_SEARCH_INDEX_STATES,
   NO_TURN_STARTED_STATUS,
+  SCRIPT_OUTPUT_SOURCES,
   type ExecutionPhase,
   type ExecutionState,
+  type ScriptOutputSource,
 } from "./DashboardConstants";
 import type {
   WorkflowRuntimeCommand,
@@ -94,6 +96,21 @@ export const TIMELINE_ATTEMPT_KINDS = {
 
 export type TimelineAttemptKind =
   (typeof TIMELINE_ATTEMPT_KINDS)[keyof typeof TIMELINE_ATTEMPT_KINDS];
+
+/** Resolve the timeline attempt kind represented by a script output source. */
+export function getTimelineAttemptKindForScriptOutputSource(
+  source: ScriptOutputSource
+): TimelineAttemptKind {
+  switch (source) {
+    case SCRIPT_OUTPUT_SOURCES.SCRIPT_STEP:
+      return TIMELINE_ATTEMPT_KINDS.SCRIPT;
+    case SCRIPT_OUTPUT_SOURCES.WORKTREE_SETUP:
+      return TIMELINE_ATTEMPT_KINDS.SETUP;
+    case SCRIPT_OUTPUT_SOURCES.PRE_CONDITION:
+    case SCRIPT_OUTPUT_SOURCES.END_CONDITION:
+      return TIMELINE_ATTEMPT_KINDS.CONDITION;
+  }
+}
 
 export const TIMELINE_ATTEMPT_TERMINAL_STATES = {
   COMPLETED: "completed",

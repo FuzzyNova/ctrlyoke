@@ -252,13 +252,13 @@ suite("StepPresetMaterializer", () => {
   });
 
   suite("script presets", () => {
-    test("params become env entries, never touch the script", () => {
+    test("substitutes referenced env values and adds only unreferenced params", () => {
       const preset: StepPreset = {
         params: { target: {}, mode: { default: "fast" } },
         step: {
           type: "script",
           script: "echo {target} $TARGET; rm -rf {mode}",
-          env: { KEEP: "1" },
+          env: { KEEP: "1", TARGET: "{target}" },
         } as ScriptStep,
       };
       const { step, literalEnvKeys } = materializeStepPreset(preset, {
@@ -268,13 +268,25 @@ suite("StepPresetMaterializer", () => {
       assert.strictEqual(script.script, "echo {target} $TARGET; rm -rf {mode}");
       assert.deepStrictEqual(script.env, {
         KEEP: "1",
-        target: "a; echo pwned",
+        TARGET: "a; echo pwned",
         mode: "fast",
       });
-      assert.deepStrictEqual(literalEnvKeys, ["target", "mode"]);
+      assert.deepStrictEqual(literalEnvKeys, ["TARGET", "mode"]);
     });
 
-    test("a param colliding with the step's env is rejected", () => {
+    test("a same-key env placeholder is substituted without collision", () => {
+      const preset: StepPreset = {
+        params: { KEEP: {} },
+        step: { type: "script", script: "x", env: { KEEP: "{KEEP}" } } as ScriptStep,
+      };
+      const { step, literalEnvKeys } = materializeStepPreset(preset, {
+        params: { KEEP: "2" },
+      });
+      assert.deepStrictEqual((step as ScriptStep).env, { KEEP: "2" });
+      assert.deepStrictEqual(literalEnvKeys, ["KEEP"]);
+    });
+
+    test("an unreferenced param colliding with the step's env is rejected", () => {
       const preset: StepPreset = {
         params: { KEEP: {} },
         step: { type: "script", script: "x", env: { KEEP: "1" } } as ScriptStep,
@@ -313,7 +325,7 @@ suite("StepPresetMaterializer", () => {
         step: {
           type: "script",
           use: "check",
-          params: { OTHER: "1" },
+          params: { OTHER: "{PATHSPEC}" },
         } as WorkflowStep,
       };
       const { step, conditionsPatch, literalEnvKeys } = materializeStepPreset(
@@ -323,10 +335,10 @@ suite("StepPresetMaterializer", () => {
       assert.deepStrictEqual(step, {
         type: "script",
         use: "check",
-        params: { OTHER: "1", PATHSPEC: "src" },
+        params: { OTHER: "src" },
       });
       assert.deepStrictEqual(Object.keys(conditionsPatch), ["check"]);
-      assert.deepStrictEqual(literalEnvKeys, ["PATHSPEC"]);
+      assert.deepStrictEqual(literalEnvKeys, []);
     });
 
     test("a reference script step bakes when the workflow holds a different preset", () => {
@@ -335,7 +347,12 @@ suite("StepPresetMaterializer", () => {
         conditions: {
           check: gate("git diff -- $PATHSPEC", { params: ["PATHSPEC"] }),
         },
-        step: { type: "script", use: "check", name: "Diff" } as WorkflowStep,
+        step: {
+          type: "script",
+          use: "check",
+          params: { PATHSPEC: "{PATHSPEC}" },
+          name: "Diff",
+        } as WorkflowStep,
       };
       const { step, conditionsPatch } = materializeStepPreset(preset, {
         params: { PATHSPEC: "src" },

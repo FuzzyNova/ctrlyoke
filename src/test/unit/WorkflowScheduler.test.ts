@@ -241,6 +241,88 @@ suite("WorkflowScheduler", () => {
     assert.strictEqual(testCase.descriptor().scheduleLastMissedAt, undefined);
   });
 
+  test("ignores stale timers after another scheduler moves a schedule", async () => {
+    for (const recurring of [false, true]) {
+      let descriptor = makeDescriptor({
+        schedule: {
+          enabled: true,
+          hostId: "test-host",
+          timeZone: HOST_ZONE,
+          trigger: recurring
+            ? { cron: "0 9 * * *" }
+            : { at: "2030-01-01T09:00" },
+        },
+      });
+      const repository = {
+        listLineageKeys: async () => [key],
+        readDescriptor: async () => descriptor,
+        updateDescriptorMetadata: async (
+          _root: string,
+          _key: WorkflowKey,
+          mutate: (
+            value: WorkflowLineageDescriptor
+          ) => WorkflowLineageDescriptor
+        ) => (descriptor = mutate(descriptor)),
+      };
+      const makeScheduler = () => {
+        const timers = new FakeTimers();
+        let now = occurrence - 1000;
+        let fires = 0;
+        const scheduler = new WorkflowScheduler({
+          lineageRepository: repository as never,
+          workspaceRoot: "/workspace",
+          now: () => now,
+          timers,
+          getHostId: () => "test-host",
+          getTimeZone: () => HOST_ZONE,
+          isLineageRunning: () => false,
+          fire: async () => {
+            fires += 1;
+          },
+        });
+        return {
+          scheduler,
+          timers,
+          fires: () => fires,
+          setNow: (value: number) => {
+            now = value;
+          },
+        };
+      };
+      const first = makeScheduler();
+      const second = makeScheduler();
+      await first.scheduler.start();
+      await second.scheduler.start();
+      const movedAt = occurrence + 6 * 60 * 60 * 1000;
+      const movedSchedule = {
+        enabled: true,
+        hostId: "test-host",
+        timeZone: HOST_ZONE,
+        trigger: recurring
+          ? { cron: "0 15 * * *" }
+          : { at: "2030-01-01T15:00" },
+      };
+      descriptor = {
+        ...descriptor,
+        schedule: movedSchedule,
+        scheduleNextRunAt: movedAt,
+      };
+      await first.scheduler.refresh(key);
+      first.setNow(occurrence);
+      second.setNow(occurrence);
+      await second.timers.fireNext();
+      assert.strictEqual(first.fires(), 0);
+      assert.strictEqual(second.fires(), 0);
+      assert.strictEqual(descriptor.scheduleLastMissedAt, undefined);
+      assert.ok([...second.timers.entries.values()].length > 0);
+      second.setNow(movedAt);
+      await second.timers.fireNext();
+      assert.strictEqual(second.fires(), 1);
+      first.scheduler.dispose();
+      second.scheduler.dispose();
+    }
+  });
+
   test("keeps a refreshed schedule when a scheduled fire is pending", async () => {
     let resolveFire!: () => void;
     const firePending = new Promise<void>((resolve) => (resolveFire = resolve));

@@ -593,6 +593,39 @@ suite("GitUtils.gitRefExists", function () {
     );
   });
 
+  test("keeps files after consecutive rename records in numstat output", async () => {
+    for (const filePath of ["a.txt", "b.txt", "c.txt", "d.txt"]) {
+      await writeWorkspaceFile(filePath, `${filePath} base\n`);
+    }
+    runGit(["add", "a.txt", "b.txt", "c.txt", "d.txt"]);
+    runGit(["commit", "-m", "Add rename test files"]);
+
+    runGit(["mv", "a.txt", "aa.txt"]);
+    await writeWorkspaceFile("b.txt", "b.txt changed\n");
+    runGit(["mv", "c.txt", "cc.txt"]);
+    await writeWorkspaceFile("d.txt", "d.txt changed\n");
+    runGit(["add", "b.txt", "d.txt"]);
+
+    const changed = await getChangedFilesWithBinaryStatus(workspaceRoot, [
+      "diff",
+      "--cached",
+    ]);
+
+    assert.deepStrictEqual(
+      changed.map(({ path: filePath, status, oldPath }) => ({
+        path: filePath,
+        status,
+        oldPath,
+      })),
+      [
+        { path: "aa.txt", status: "R100", oldPath: "a.txt" },
+        { path: "b.txt", status: "M", oldPath: undefined },
+        { path: "cc.txt", status: "R100", oldPath: "c.txt" },
+        { path: "d.txt", status: "M", oldPath: undefined },
+      ]
+    );
+  });
+
   test("returns path history newest first and preserves rename pairs", async () => {
     runGit(["mv", "tracked.txt", "renamed.txt"]);
     runGit(["commit", "-am", "Rename tracked file"]);

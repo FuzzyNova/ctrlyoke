@@ -1360,6 +1360,45 @@ suite("DashboardSettingsSync", () => {
       }
     });
 
+    test("includes active CLI overlay leaf paths in the settings payload", async () => {
+      configService.setCliOverlay(
+        {
+          diagnostics: { verboseLogging: true },
+          server: {
+            port: 9000,
+            bindAddress: "0.0.0.0",
+            tls: { enabled: true },
+            fallbackPorts: [9001, 9002],
+            theme: "dark",
+          },
+        },
+        ["server.theme"]
+      );
+      try {
+        const messages: any[] = [];
+        const sync = new DashboardSettingsSync(
+          (message) => messages.push(message),
+          () => undefined
+        );
+        await sync.handleGlobalSettingsLoadRequest((message) =>
+          messages.push(message)
+        );
+        const loaded = messages.find(
+          (message) => message.type === MESSAGE_TYPES.GLOBAL_SETTINGS_LOADED
+        );
+        assert.deepStrictEqual(loaded.settings.cliOverlayPaths.sort(), [
+          "diagnostics.verboseLogging",
+          "server.bindAddress",
+          "server.fallbackPorts",
+          "server.port",
+          "server.theme",
+          "server.tls.enabled",
+        ]);
+      } finally {
+        configService.setCliOverlay({});
+      }
+    });
+
     test("should include notifications settings and leaf-level source metadata", async () => {
       const originalGetAll = configService.getAll.bind(configService);
       const originalGetLeafSources =

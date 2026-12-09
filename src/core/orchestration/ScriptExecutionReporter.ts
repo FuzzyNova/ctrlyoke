@@ -7,7 +7,6 @@ import type {
 } from "../../types/CtrlYokeTypes";
 import {
   FINAL_STEP_PHASES,
-  SCRIPT_OUTPUT_SOURCES,
   SCRIPT_VERDICT_OUTCOMES,
   type CompareSource,
   type ScriptOperator,
@@ -20,8 +19,8 @@ import type { OutputExecutionTarget } from "../../types/OutputHistoryTypes";
 import type { TimelineAttemptStartReason } from "../../types/WorkflowTimelineTypes";
 import type { ExecutionWorkspace } from "../../types/WorkflowContextTypes";
 import {
-  TIMELINE_ATTEMPT_KINDS,
   TIMELINE_ATTEMPT_START_REASONS,
+  getTimelineAttemptKindForScriptOutputSource,
 } from "../../types/WorkflowTimelineTypes";
 import type {
   EvaluationResult,
@@ -30,7 +29,6 @@ import type {
 import type {
   DefinitionRevisionContext,
   OutputHistoryManager,
-  TimelineAttemptStartContext,
 } from "./OutputHistoryManager";
 import {
   sanitizeTerminalOutput,
@@ -247,7 +245,7 @@ export class ScriptExecutionReporter {
         initOutput,
         context.getDefinitionRevisionContext?.(),
         {
-          kind: this.getAttemptKind(source),
+          kind: getTimelineAttemptKindForScriptOutputSource(source),
           startReason,
           prompt: properties.script,
           phase,
@@ -444,20 +442,6 @@ export class ScriptExecutionReporter {
       timedOut: result.timeout,
       error: result.error ?? result.comparisonReason,
     };
-  }
-
-  private getAttemptKind(
-    source: ScriptOutputSource
-  ): TimelineAttemptStartContext["kind"] {
-    switch (source) {
-      case SCRIPT_OUTPUT_SOURCES.SCRIPT_STEP:
-        return TIMELINE_ATTEMPT_KINDS.SCRIPT;
-      case SCRIPT_OUTPUT_SOURCES.WORKTREE_SETUP:
-        return TIMELINE_ATTEMPT_KINDS.SETUP;
-      case SCRIPT_OUTPUT_SOURCES.PRE_CONDITION:
-      case SCRIPT_OUTPUT_SOURCES.END_CONDITION:
-        return TIMELINE_ATTEMPT_KINDS.CONDITION;
-    }
   }
 
   private dispatchDashboardOutput(

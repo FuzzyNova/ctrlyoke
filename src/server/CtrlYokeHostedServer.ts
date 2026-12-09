@@ -3466,11 +3466,9 @@ export class CtrlYokeHostedServer
             const addr = this.httpServer.address() as import("net").AddressInfo;
             this.port = addr.port;
             const scheme = this.isTls ? "https" : "http";
-            this.availableIps =
-              this.bindAddress === SERVER_BIND_ADDRESSES.ALL_INTERFACES
-                ? this.getLanIps()
-                : [];
-            const host = this.availableIps[0] ?? "localhost";
+            const publicHosts = this.resolvePublicHosts();
+            this.availableIps = publicHosts.availableIps;
+            const host = publicHosts.host;
             this.publicUrl = `${scheme}://${host}:${this.port}/?token=${this.token}`;
             this.writeDevServerUrlFile(this.publicUrl);
             resolve(this.publicUrl);
@@ -3578,12 +3576,30 @@ export class CtrlYokeHostedServer
 
   private buildPublicUrl(port: number): string {
     const scheme = this.isTls ? "https" : "http";
-    const availableIps =
-      this.bindAddress === SERVER_BIND_ADDRESSES.ALL_INTERFACES
-        ? this.getLanIps()
-        : [];
-    const host = availableIps[0] ?? "localhost";
+    const { host } = this.resolvePublicHosts();
     return `${scheme}://${host}:${port}/?token=${this.token}`;
+  }
+
+  private resolvePublicHosts(): { host: string; availableIps: string[] } {
+    if (this.bindAddress === SERVER_BIND_ADDRESSES.ALL_INTERFACES) {
+      const availableIps = this.getLanIps();
+      const host = availableIps[0] ?? SERVER_BIND_ADDRESSES.LOCALHOST_NAME;
+      return { host, availableIps };
+    }
+
+    if (
+      this.bindAddress === SERVER_BIND_ADDRESSES.ALL_IPV6_INTERFACES ||
+      this.bindAddress === SERVER_BIND_ADDRESSES.IPV6_LOOPBACK ||
+      this.bindAddress === SERVER_BIND_ADDRESSES.LOCALHOST_NAME ||
+      this.bindAddress.startsWith(SERVER_BIND_ADDRESSES.IPV4_LOOPBACK_PREFIX)
+    ) {
+      return { host: SERVER_BIND_ADDRESSES.LOCALHOST_NAME, availableIps: [] };
+    }
+
+    const host = this.bindAddress.includes(":")
+      ? `[${this.bindAddress}]`
+      : this.bindAddress;
+    return { host, availableIps: [this.bindAddress] };
   }
 
   private probeExistingServer(port: number): Promise<boolean> {
@@ -3642,7 +3658,8 @@ export class CtrlYokeHostedServer
   private getProbeHost(): string {
     if (this.bindAddress === SERVER_BIND_ADDRESSES.ALL_INTERFACES)
       return SERVER_BIND_ADDRESSES.LOCALHOST;
-    if (this.bindAddress === "::") return "::1";
+    if (this.bindAddress === SERVER_BIND_ADDRESSES.ALL_IPV6_INTERFACES)
+      return SERVER_BIND_ADDRESSES.IPV6_LOOPBACK;
     return this.bindAddress;
   }
 

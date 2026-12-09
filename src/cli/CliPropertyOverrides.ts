@@ -251,8 +251,7 @@ function applyForcedFlagToStep(
           const droppedModel = step.model;
           delete step.model;
           notices.push(
-            "step " +
-              getStepLabel(step, workflow) +
+            getStepLabel(step, workflow) +
               ' model "' +
               droppedModel +
               '" dropped: it was set for ' +
