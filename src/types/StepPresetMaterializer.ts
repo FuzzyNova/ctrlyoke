@@ -27,9 +27,12 @@ import {
   CONDITION_PRESET_PARAM_PATTERN,
   resolveConditionPreset,
 } from "./ConditionPresetResolver";
-import { decidePresetCarry, PRESET_CARRY_DECISIONS } from "./PresetResolution";
+import {
+  conditionPresetsEquivalent,
+  decidePresetCarry,
+  PRESET_CARRY_DECISIONS,
+} from "./PresetResolution";
 import { getDeclaredPreset } from "../utils/McpNamedPresets";
-import { jsonDeepEqual } from "../utils/JsonDeepEqual";
 import { stripRunOnlyStepContent } from "../utils/InlineWorkflowDefinitionWalker";
 import {
   extractTemplatePlaceholders,
@@ -328,7 +331,7 @@ function carryConditions(
     const decision = decidePresetCarry(
       getDeclaredPreset(preset_.workflowConditions, reference.use),
       carried,
-      jsonDeepEqual
+      conditionPresetsEquivalent
     );
     if (
       decision === PRESET_CARRY_DECISIONS.CARRY &&

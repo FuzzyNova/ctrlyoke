@@ -2,7 +2,7 @@
 
 - **Found:** 2026-12-09 by bug-hunt final step (claude-cli)
 - **Area:** `src/types/StepPresetMaterializer.ts`, `src/types/PresetResolution.ts`, `src/types/SettingsDefaultConditions.ts`, `src/utils/PresetsPatch.ts`
-- **Severity:** medium
+- **Resolution:** fixed in this commit
 
 ## Symptom
 

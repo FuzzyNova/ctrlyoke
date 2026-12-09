@@ -669,6 +669,7 @@ const WorkflowPropertiesPanelInner: React.FC<{
     finalStep: finalStep ?? undefined,
     endCondition: workflowProperties.endCondition,
     preCondition: workflowProperties.preCondition,
+    stepPresets: workflowProperties.stepPresets,
   });
   const singleStepProjection = useUiStore(
     (s) => s.inlineFrames[s.inlineFrames.length - 1]?.singleStep === true

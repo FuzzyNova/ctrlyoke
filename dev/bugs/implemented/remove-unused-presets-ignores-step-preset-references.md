@@ -2,7 +2,7 @@
 
 - **Found:** 2026-12-09 by bug-hunt final step (claude-cli)
 - **Area:** `src/types/ConditionPresetUsage.ts`, `src/ui/webview-react/components/layout/WorkflowPropertiesPanel.tsx`
-- **Severity:** medium
+- **Resolution:** fixed in this commit
 
 ## Symptom
 

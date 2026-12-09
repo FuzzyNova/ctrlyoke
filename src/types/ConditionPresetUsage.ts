@@ -41,6 +41,15 @@ export type PresetUsageSource = Pick<
 > & {
   steps?: readonly UsageStepItem[];
   finalStep?: PresetUsageStep;
+  stepPresets?: Readonly<
+    Record<
+      string,
+      {
+        readonly step?: UsageStepItem;
+        readonly conditions?: Readonly<Record<string, unknown>>;
+      }
+    >
+  >;
 };
 
 function referenceName(value: unknown): string | undefined {
@@ -88,6 +97,23 @@ export function countPresetReferences(
     if (name !== undefined) add(name);
   }
   visitUsageSteps(workflow, (step) => countStep(step, add));
+  for (const preset of Object.values(workflow.stepPresets ?? {})) {
+    const countIfNotCarried = (step: PresetUsageStep) =>
+      countStep(step, (name) => {
+        if (
+          !Object.prototype.hasOwnProperty.call(preset.conditions ?? {}, name)
+        ) {
+          add(name);
+        }
+      });
+    const step = preset.step;
+    if (!step) continue;
+    if ("parallel" in step) {
+      for (const member of step.parallel) countIfNotCarried(member);
+    } else {
+      countIfNotCarried(step);
+    }
+  }
   return { ...counts };
 }
 

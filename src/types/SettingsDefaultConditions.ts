@@ -31,7 +31,7 @@ import {
   canSavePresetReferenceAsDefault,
   settingsPresetLibrary,
 } from "./SettingsDefaultPresets";
-import { stableStringify } from "../utils/StableJson";
+import { conditionPresetsEquivalent } from "./PresetResolution";
 
 /** The two condition fields a settings default exists for. */
 export type DefaultConditionSite =
@@ -162,7 +162,7 @@ export function seedDefaultCondition<Site extends DefaultConditionSite>(
       conditions: { ...(conditions ?? {}), [name]: structuredClone(preset) },
     };
   }
-  if (stableStringify(own) === stableStringify(preset)) {
+  if (conditionPresetsEquivalent(own, preset)) {
     return { condition: value, conditions };
   }
   return {
