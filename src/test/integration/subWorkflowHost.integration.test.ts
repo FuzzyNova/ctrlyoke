@@ -65,7 +65,6 @@ import { captureLog } from "../helpers/logCapture";
 import { MERGE_INTO_SHARED_ROOT_GUIDANCE } from "../../core/ParallelGroupPreflight";
 import {
   EXECUTION_STATES,
-  CLI_EVENT_TYPES,
   QUEUE_POSITION,
   STEP_TYPES,
   WORKTREE_LIFECYCLE_STATES,
@@ -10500,49 +10499,7 @@ suite("Sub-workflow host end to end", () => {
     );
   }
 
-  test("records the final child response tail as a bounded one-line summary", async () => {
-    const workspace = makeTempDir("ctrlyoke-child-summary-");
-    const harness = new MockHarnessIntegration(undefined, false);
-    harness.lastParsedOutput = {
-      events: [
-        { type: CLI_EVENT_TYPES.TEXT, data: { text: "y".repeat(200_000) } },
-        {
-          type: CLI_EVENT_TYPES.BASH_COMMAND,
-          data: { command: "true", exitCode: 0 },
-        },
-        {
-          type: CLI_EVENT_TYPES.TEXT,
-          data: { text: `First line\n  final\t  ${"x".repeat(240)}  \n\n` },
-        },
-      ],
-      metadata: {},
-    };
-    const { createInstance, instances } = makeInstanceFactory(
-      workspace,
-      perInstance(harness, () => new MockHarnessIntegration(undefined, false))
-    );
-    try {
-      const parentPath = path.join(workspace, "parent.ctrlyoke.json");
-      await writeJson(parentPath, {
-        ...HEADLESS,
-        steps: [{ type: "workflow", workflow: { prompt: "child prompt" } }],
-      });
-      const parent = createInstance();
-      instances.push(parent);
-      assert.strictEqual(await parent.loadPromptFile(parentPath), true);
-      await parent.executeLoadedPromptFile();
-      const [settled] = await settledOutputsByStep(parent);
-      assert.strictEqual(
-        settled.output.summaryLine,
-        `final ${"x".repeat(194)}`
-      );
-      assert.strictEqual(settled.output.summaryLine.length, 200);
-    } finally {
-      await disposeAll(instances, workspace);
-    }
-  });
-
-  test("records a collapsed, bounded failure summary when the child cannot start", async () => {
+  test("records the failure message when the child cannot start", async () => {
     expectNoJoinedChildren("the inline child fails before publication");
     const workspace = makeTempDir("ctrlyoke-child-failure-summary-");
     const { createInstance, instances } = makeInstanceFactory(
@@ -10564,12 +10521,7 @@ suite("Sub-workflow host end to end", () => {
       await parent.executeLoadedPromptFile();
       const [settled] = await settledOutputsByStep(parent);
       const failure = settled.output.outcome.failureMessage;
-      assert.ok(failure);
-      assert.strictEqual(
-        settled.output.summaryLine,
-        failure.trim().replace(/\s+/g, " ").slice(0, 200)
-      );
-      assert.strictEqual(settled.output.summaryLine.length, 200);
+      assert.ok(failure?.includes("broken"), String(failure));
     } finally {
       await disposeAll(instances, workspace);
     }

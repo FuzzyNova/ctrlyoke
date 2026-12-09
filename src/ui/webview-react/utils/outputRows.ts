@@ -57,6 +57,11 @@ import {
 } from "@root/utils/ChildRunSelector";
 import { settlementChildKey } from "@root/utils/ChildRunIdentity";
 import { buildChildRunRowDisplay } from "./subWorkflowDisplay";
+import {
+  childLatestKeyPrefix,
+  selectChildLatestRows,
+  withoutKeyPrefix,
+} from "./childRunLatestRows";
 import { isExecutionBusy } from "./status";
 import { WebviewLog } from "@utils/logger";
 import {
@@ -71,7 +76,11 @@ import {
 } from "@root/utils/StepOutputText";
 import { StepOutputTextMode } from "@root/types/DashboardConstants";
 import type { OutputMessage, OutputMessageTarget } from "./outputProjection";
-import { getTargetKey, outputMessageIdentityKey } from "./outputProjection";
+import {
+  getTargetKey,
+  mapOrderedHistoryEntriesToMessages,
+  outputMessageIdentityKey,
+} from "./outputProjection";
 import { computePromptChangeSummary } from "./promptUndo";
 import type { PromptChangeSummary } from "./promptUndo";
 import {
@@ -200,6 +209,12 @@ export interface OutputRowBase<TRowKind extends OutputRowKind = OutputRowKind> {
   stepColor?: string;
   sequence?: number;
   undoReadOnlyReason?: string;
+  /**
+   * A row of a child run's latest output, shown under the child's summary in
+   * the parent (`selectChildLatestRows`). Read-only: it offers no file undo,
+   * which would act on the parent's step.
+   */
+  isChildLatestEvent?: boolean;
 }
 
 export interface AttemptGroupSummaryRow extends OutputRowBase<
@@ -296,6 +311,16 @@ export interface SubWorkflowChildRow extends OutputRowBase<
   target: OutputMessageTarget;
   /** The host's projection of the attempt, path relative to the run on screen. */
   child: ChildRunRowData;
+}
+
+/**
+ * "Latest event", between a child attempt's summary and the rows of its latest
+ * output (`selectChildLatestRows`).
+ */
+export interface SubWorkflowLatestLabelRow extends OutputRowBase<
+  typeof OUTPUT_ROW_KINDS.SUB_WORKFLOW_LATEST_LABEL
+> {
+  target: OutputMessageTarget;
 }
 
 export interface StepHiddenRow extends OutputRowBase<
@@ -471,6 +496,7 @@ export type OutputRenderRow =
   | ParallelGroupHeaderRow
   | SubWorkflowHeaderRow
   | SubWorkflowChildRow
+  | SubWorkflowLatestLabelRow
   | StepHiddenRow
   | FinalStepLabelRow
   | StatusRow
@@ -1967,19 +1993,20 @@ export function parallelGroupActionTooltip(
 // OUTPUT_STEP_LEAD_BLOCK_BASE: py-sm (12) + mb-sm (6); the lead gap is 0.
 const CHILD_RUN_ROW_VERTICAL_CHROME = 18;
 
+/** `OutputSectionLabel`: one xs line plus its top padding (`pt-2`). */
+const SECTION_LABEL_ROW_HEIGHT = 24;
+
 /**
- * The status line, plus one line each for the detail (current step, failure or
- * summary) and the worktree summary when the row has them, each truncated to
- * one line. The status line wraps on a narrow pane and the virtualizer's
- * measurement corrects that.
+ * The status line, plus one line for the worktree summary when the row has
+ * one, truncated to one line. The status line wraps on a narrow pane and the
+ * virtualizer's measurement corrects that.
  */
 function estimateChildRunRowHeight(
   row: SubWorkflowChildRow,
   outputFontSize: number
 ): number {
   const display = buildChildRunRowDisplay(row.child);
-  const lines =
-    1 + (display.detail ? 1 : 0) + (display.worktree.length > 0 ? 1 : 0);
+  const lines = 1 + (display.worktree.length > 0 ? 1 : 0);
   // sm font with the body line-height (1.4), like the prompt block.
   const lineHeight = Math.max(11, outputFontSize - 1) * 1.4;
   return CHILD_RUN_ROW_VERTICAL_CHROME + lines * lineHeight;
@@ -2218,10 +2245,12 @@ function estimateOutputRowContentHeight(
       return estimateCliHeaderHeight(outputFontSize);
     case OUTPUT_ROW_KINDS.SUB_WORKFLOW_CHILD:
       return estimateChildRunRowHeight(row, outputFontSize);
+    case OUTPUT_ROW_KINDS.SUB_WORKFLOW_LATEST_LABEL:
+      return SECTION_LABEL_ROW_HEIGHT;
     case OUTPUT_ROW_KINDS.STEP_HIDDEN:
       return STEP_HIDDEN_ROW_HEIGHT;
     case OUTPUT_ROW_KINDS.FINAL_STEP_LABEL:
-      return 24;
+      return SECTION_LABEL_ROW_HEIGHT;
     case OUTPUT_ROW_KINDS.STATUS:
       return estimateTextBlockHeight(
         row.status.message,
@@ -2636,6 +2665,64 @@ function buildParallelGroupHeaderRow(
   return row;
 }
 
+/**
+ * A child attempt's latest event, built the way the child's own view builds its
+ * output (from the tail the host sends) and adopted into the parent's step. It
+ * shares the parent's layout and the diff collapse default, so a diff in it
+ * follows the output pane's collapse setting; its expansion state lives in the
+ * parent's maps under the attempt's key prefix.
+ */
+function buildChildLatestRows(
+  input: BuildOutputRowsInput,
+  child: ChildRunRowData,
+  childKey: string,
+  target: OutputMessageTarget
+): OutputRenderRow[] {
+  const prefix = childLatestKeyPrefix(childKey);
+  const latest = child.latestOutput;
+  const builtRows = latest
+    ? buildOutputRows({
+        allMessages: mapOrderedHistoryEntriesToMessages(
+          latest.orderedEntries,
+          latest.activityEntries
+        ),
+        steps: [],
+        finalStep: null,
+        streamingChunks: {},
+        finalStepStreamingChunks: {},
+        isExecutionActive: isExecutionBusy(child.executionState),
+        showChangeActions: false,
+        isViewingHistory: true,
+        historyOutputs: null,
+        workspaceSnapshots: {},
+        finalStepWorkspaceSnapshots: {},
+        undoRecords: {},
+        diffCollapseState: withoutKeyPrefix(input.diffCollapseState, prefix),
+        diffExpansionState: withoutKeyPrefix(input.diffExpansionState, prefix),
+        toolCallExpansionState: withoutKeyPrefix(
+          input.toolCallExpansionState,
+          prefix
+        ),
+        bashExpansionState: withoutKeyPrefix(input.bashExpansionState, prefix),
+        scriptVerdictExpansionState: withoutKeyPrefix(
+          input.scriptVerdictExpansionState,
+          prefix
+        ),
+        scriptOutputExpansionState: withoutKeyPrefix(
+          input.scriptOutputExpansionState,
+          prefix
+        ),
+        defaultDiffCollapsed: input.defaultDiffCollapsed,
+        diffViewType: input.diffViewType,
+        outputFontSize: input.outputFontSize,
+        outputContentWidth: input.outputContentWidth,
+        collapsedToolOutputLineCount: input.collapsedToolOutputLineCount,
+        wordWrap: input.wordWrap,
+      }).rows
+    : [];
+  return selectChildLatestRows(builtRows, child, prefix, target);
+}
+
 export function buildOutputRows(
   input: BuildOutputRowsInput
 ): BuildOutputRowsResult {
@@ -2693,9 +2780,19 @@ export function buildOutputRows(
         rowKind: OUTPUT_ROW_KINDS.SUB_WORKFLOW_CHILD,
         target,
         child,
-        groupEnd: true,
         estimateSize: 0,
       });
+      const latestRows = buildChildLatestRows(input, child, childKey, target);
+      if (latestRows.length > 0) {
+        rows.push({
+          key: `${childKey}:latest`,
+          rowKind: OUTPUT_ROW_KINDS.SUB_WORKFLOW_LATEST_LABEL,
+          target,
+          estimateSize: 0,
+        });
+        rows.push(...latestRows);
+      }
+      rows[rows.length - 1].groupEnd = true;
     }
   };
   const spawnEvents = new Map<string, CliEvent>();

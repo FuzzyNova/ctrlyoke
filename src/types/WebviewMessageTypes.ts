@@ -2421,6 +2421,16 @@ export interface OutputHistoryLoadedMessage {
   workflowId?: string;
 }
 
+/**
+ * The tail of a child run's output, projected like a run's whole history
+ * (`OutputHistoryTimelineAdapter.project`) but from only its last few output
+ * events. The parent builds its "Latest event" rows from it.
+ */
+export interface ChildRunLatestOutput {
+  orderedEntries: WorkflowOutputHistory["orderedEntries"];
+  activityEntries: NonNullable<WorkflowOutputHistory["activityEntries"]>;
+}
+
 /** Host projection of one child attempt; rows are ordered by step, pass, then attempt ascending. */
 export interface ChildRunRowData {
   /** Earlier attempts were omitted by the host limit. */
@@ -2433,16 +2443,13 @@ export interface ChildRunRowData {
   stepsRun: number;
   stepCount: number;
   followUps?: number;
-  currentStep?: {
-    label: string;
-    status: import("./DashboardConstants").StepStatus;
-  };
   startedAt?: number;
   completedAt?: number;
   activeExecutionMs?: number;
   tokenTotals?: import("./CtrlYokeTypes").WorkflowTokenTotals;
-  summaryLine?: string;
   failureMessage?: string;
+  /** The child's latest output; absent before it has produced any. */
+  latestOutput?: ChildRunLatestOutput;
   worktree?: SubWorkflowOutput["worktree"];
   /**
    * The harness and model the child's latest started prompt step records,

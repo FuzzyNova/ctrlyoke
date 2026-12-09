@@ -84,6 +84,8 @@ function getScrollSeekRowLabel(row: OutputRenderRow): string {
       return "Parallel group";
     case OUTPUT_ROW_KINDS.SUB_WORKFLOW_CHILD:
       return SUB_WORKFLOW_DASHBOARD_LABELS.childRowSearchLabel;
+    case OUTPUT_ROW_KINDS.SUB_WORKFLOW_LATEST_LABEL:
+      return SUB_WORKFLOW_DASHBOARD_LABELS.latestEvent;
     case OUTPUT_ROW_KINDS.FINAL_STEP_LABEL:
       return row.label;
     case OUTPUT_ROW_KINDS.HEADLESS_APPROVAL:

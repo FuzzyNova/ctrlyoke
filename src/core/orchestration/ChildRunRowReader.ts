@@ -6,7 +6,6 @@ import type { WorkingFile, SubWorkflowOutput } from "../../types/CtrlYokeTypes";
 import {
   EXECUTION_STATES,
   STEP_KEY_FORMAT,
-  STEP_STATUS,
 } from "../../types/DashboardConstants";
 import {
   recordedRanWith,
@@ -19,13 +18,13 @@ import {
   TIMELINE_EVENT_TYPES,
   TIMELINE_STORAGE_FILES,
   type WorkflowRunManifest,
+  type WorkflowTimelineEvent,
 } from "../../types/WorkflowTimelineTypes";
 import {
   parseChildRunSegment,
   stepMatchesChildSegment,
 } from "../../utils/ChildRunSelector";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
-import { formatStepTargetLabel } from "../../utils/FinalStepLabels";
 import { getErrorMessage, hasErrnoCode } from "../../utils/ErrorUtils";
 import { Log } from "../../utils/Log";
 import {
@@ -34,6 +33,14 @@ import {
   type TimelineLineTail,
 } from "../../utils/TimelineLineScanner";
 import { sumWorkflowTokenTotals } from "./WorkflowTokenTotalsReducer";
+import {
+  CHILD_LATEST_OUTPUT_EVENT_TYPES,
+  addChildRunLatestOutputEvents,
+  emptyChildRunLatestOutputState,
+  projectChildRunLatestOutput,
+  type ChildRunLatestOutputState,
+} from "./ChildRunLatestOutput";
+import { OutputHistoryTimelineAdapter } from "./OutputHistoryTimelineAdapter";
 
 const MAX_ATTEMPTS_PER_SEGMENT = 50;
 
@@ -53,8 +60,16 @@ const CHANGE_BYTES = [
   TIMELINE_EVENT_TYPES.UNDO_APPLIED,
   TIMELINE_EVENT_TYPES.REDO_APPLIED,
 ].map((type) => Buffer.from(type));
+const LATEST_OUTPUT_BYTES = CHILD_LATEST_OUTPUT_EVENT_TYPES.map((type) =>
+  Buffer.from(type)
+);
+const LATEST_OUTPUT_TYPES = new Set<string>(CHILD_LATEST_OUTPUT_EVENT_TYPES);
 
-/** Reads child rows without replaying child output. File stamps include descendants. */
+/**
+ * Reads child rows without replaying child output: only the tail of each
+ * child's output is kept, incrementally, for its latest event. File stamps
+ * include descendants.
+ */
 export class ChildRunRowReader {
   private readonly cache = new Map<
     string,
@@ -70,6 +85,13 @@ export class ChildRunRowReader {
     string,
     { cursor: TimelineCursor; values: Map<string, SubWorkflowOutput> }
   >();
+
+  private readonly latestOutputCache = new Map<
+    string,
+    { cursor: TimelineCursor; state: ChildRunLatestOutputState }
+  >();
+
+  private readonly historyAdapter = new OutputHistoryTimelineAdapter();
 
   /**
    * The state stamp each unreadable child directory was last warned about.
@@ -88,6 +110,7 @@ export class ChildRunRowReader {
     this.cache.clear();
     this.settlementCache.clear();
     this.changeCache.clear();
+    this.latestOutputCache.clear();
   }
 
   /** Evict a run and its descendants without discarding unrelated runs. */
@@ -102,7 +125,12 @@ export class ChildRunRowReader {
           !path.isAbsolute(relative))
       );
     };
-    for (const cache of [this.cache, this.settlementCache, this.changeCache])
+    for (const cache of [
+      this.cache,
+      this.settlementCache,
+      this.changeCache,
+      this.latestOutputCache,
+    ])
       for (const key of cache.keys()) if (contains(key)) cache.delete(key);
   }
 
@@ -372,6 +400,7 @@ export class ChildRunRowReader {
           ? Math.max(0, steps.length - settlement.stepCount)
           : 0;
       const changeCount = await this.readChanges(files[2]);
+      const latestOutput = await this.readLatestOutput(files[2], manifest);
       const ranWith = recordedRanWith(steps) ?? settlement?.ranWith;
       const active =
         manifest.executionState !== EXECUTION_STATES.COMPLETED &&
@@ -388,20 +417,12 @@ export class ChildRunRowReader {
         stepsRun: Math.min(index + (active && current ? 1 : 0), steps.length),
         stepCount: steps.length,
         ...(followUps > 0 ? { followUps } : {}),
-        ...(active && current
-          ? {
-              currentStep: {
-                label: current.name || formatStepTargetLabel(false, index),
-                status: current._runtime?.terminalStatus ?? STEP_STATUS.RUNNING,
-              },
-            }
-          : {}),
         startedAt: manifest.startedAt,
         completedAt: manifest.completedAt,
         activeExecutionMs: manifest.activeExecutionMs,
         tokenTotals: sumWorkflowTokenTotals(totals),
-        summaryLine: settlement?.summaryLine,
         failureMessage: settlement?.outcome.failureMessage,
+        ...(latestOutput ? { latestOutput } : {}),
         worktree: settlement?.worktree,
         ...(ranWith ? { ranWith } : {}),
         descendantCount: descendants.length,
@@ -419,6 +440,62 @@ export class ChildRunRowReader {
       }
       return undefined;
     }
+  }
+
+  private async readLatestOutput(
+    file: string,
+    manifest: WorkflowRunManifest
+  ): Promise<ChildRunRowData["latestOutput"]> {
+    return this.serialize(file, async () => {
+      const generation = this.generation;
+      const cached = this.latestOutputCache.get(file);
+      try {
+        return await this.withTimeline(
+          file,
+          cached?.cursor,
+          async (cursor, reset, handle, size) => {
+            const events: WorkflowTimelineEvent[] = [];
+            cursor.tail = await scanTimelineLines(
+              handle,
+              cursor.offset,
+              size,
+              cursor.tail,
+              LATEST_OUTPUT_BYTES,
+              (line) => {
+                try {
+                  const event = JSON.parse(line) as WorkflowTimelineEvent;
+                  if (LATEST_OUTPUT_TYPES.has(event.eventType))
+                    events.push(event);
+                } catch {
+                  /* tolerate malformed timeline lines */
+                }
+              }
+            );
+            cursor.offset = size;
+            const state = addChildRunLatestOutputEvents(
+              reset || !cached
+                ? emptyChildRunLatestOutputState()
+                : cached.state,
+              events
+            );
+            if (generation === this.generation)
+              this.latestOutputCache.set(file, { cursor, state });
+            return projectChildRunLatestOutput(
+              state,
+              manifest,
+              this.historyAdapter
+            );
+          }
+        );
+      } catch (error) {
+        if (!hasErrnoCode(error, "ENOENT"))
+          Log.warn(
+            `[ChildRunRowReader] Could not read latest output: ${getErrorMessage(error)}`
+          );
+        this.latestOutputCache.delete(file);
+        return undefined;
+      }
+    });
   }
 
   private async readChanges(

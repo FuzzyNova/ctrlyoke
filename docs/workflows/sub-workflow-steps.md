@@ -886,10 +886,18 @@ Under the header, the attempt's summary shows:
   last settled that attempt; it resets when the parent settles the attempt
   again. `N nested` means the child started workflows of its own; open the
   child to see them;
-- one line: the step it is running now (`Now: …`) while it runs, then the
-  failure message if it failed, otherwise the last line of its final response;
 - for a child with a worktree, its branch, the merge result and any conflicting
   files, as a warning when the merge did not land.
+
+Below the summary, under **Latest event**, the parent shows the newest entry in
+the child's own output, drawn exactly as it appears in the child: a tool call,
+a file edit with its diff, a script's output, an end-condition result, or the
+child's final response in full. It updates while the child runs. A diff in it
+follows the output pane's collapse setting. It is read-only: undo the child's
+changes from **View N changes**, or open the child.
+
+When the child hits an error, or fails, the error is shown together with the
+entry just before it, so you can see what the child was doing when it failed.
 
 When the step fills the pane, its header and the state line stay pinned at the
 top like any step's header and first prompt line.

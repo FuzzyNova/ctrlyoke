@@ -31,6 +31,7 @@ import {
   OUTPUT_ROW_KINDS,
   SCRIPT_VERDICT_OUTCOMES,
   STEP_TYPES,
+  SUB_WORKFLOW_DASHBOARD_LABELS,
   SUBAGENT_SPAWN_STATES,
   USER_STEER_ATTRIBUTIONS,
 } from "@root/types/DashboardConstants";
@@ -309,6 +310,54 @@ describe("OutputRow token stats", () => {
 });
 
 describe("OutputRow snapshot diffs", () => {
+  it("offers no file undo on a child run's latest event", () => {
+    const onFileUndo = vi.fn();
+    const row: StructuredEventRow = {
+      key: "child-latest",
+      target: TARGET,
+      estimateSize: 80,
+      rowKind: OUTPUT_ROW_KINDS.STRUCTURED_EVENT,
+      event: {
+        type: CLI_EVENT_TYPES.FILE_WRITE,
+        data: {
+          path: "src/A.ts",
+          content: "updated",
+          status: OPERATION_STATUS.COMPLETED,
+        },
+      },
+      eventIndex: 0,
+      rawTextOutput: false,
+      hideDiff: false,
+      isChildLatestEvent: true,
+    };
+    const { container } = render(
+      <>
+        <OutputRow
+          row={{
+            key: "child-latest-label",
+            target: TARGET,
+            estimateSize: 24,
+            rowKind: OUTPUT_ROW_KINDS.SUB_WORKFLOW_LATEST_LABEL,
+          }}
+          isExecutionActive={false}
+        />
+        <OutputRow
+          row={row}
+          isExecutionActive={false}
+          onFileUndo={onFileUndo}
+        />
+      </>
+    );
+
+    expect(container).toHaveTextContent(
+      SUB_WORKFLOW_DASHBOARD_LABELS.latestEvent
+    );
+    expect(container).toHaveTextContent("src/A.ts");
+    expect(
+      screen.queryByRole("button", { name: "Undo file operation" })
+    ).toBeNull();
+  });
+
   it("shows redo only for files undone in the current step record", () => {
     const onFileUndo = vi.fn();
     const makeRow = (

@@ -337,7 +337,7 @@ suite("ChildRunRowReader", () => {
     );
     await fs.appendFile(
       path.join(path.dirname(parent.runPath), TIMELINE_STORAGE_FILES.EVENTS),
-      `${JSON.stringify({ eventType: "subWorkflowSettled", payload: { child: { segment, attempt: 2 }, summaryLine: "failure details", outcome: { status: "failed", failureMessage: "failure details" } } })}\n`
+      `${JSON.stringify({ eventType: "subWorkflowSettled", payload: { child: { segment, attempt: 2 }, outcome: { status: "failed", failureMessage: "failure details" } } })}\n`
     );
     const working = (await readWorkingFile(parent.runPath)) as WorkingFile;
     const reader = new ChildRunRowReader();
@@ -353,14 +353,13 @@ suite("ChildRunRowReader", () => {
     );
     assert.strictEqual(rows[0].attemptsTruncated, false);
     assert.strictEqual(
-      rows.find((row) => row.child.attempt === 2)?.summaryLine,
+      rows.find((row) => row.child.attempt === 2)?.failureMessage,
       "failure details"
     );
     const firstRow = rows.find(
       (row) => row.child.segment === segment && row.child.attempt === 1
     );
     assert.strictEqual(firstRow?.stepsRun, 1);
-    assert.strictEqual(firstRow?.currentStep?.status, "running");
     assert.strictEqual(firstRow?.tokenTotals?.total, 30);
     assert.ok(Math.abs((firstRow?.tokenTotals?.costUsd ?? 0) - 0.3) < 0.00001);
     assert.strictEqual(
@@ -424,10 +423,11 @@ suite("ChildRunRowReader", () => {
     updatedManifest.executionState = EXECUTION_STATES.PAUSED;
     await fs.writeFile(manifest, JSON.stringify(updatedManifest));
     const paused = await reader.read(root, parent.runAddress, working);
-    assert.ok(
+    assert.strictEqual(
       paused.find(
         (row) => row.child.segment === segment && row.child.attempt === 1
-      )?.currentStep
+      )?.executionState,
+      EXECUTION_STATES.PAUSED
     );
     assert.notStrictEqual(
       paused.find(
@@ -477,6 +477,80 @@ suite("ChildRunRowReader", () => {
         [1, { harness: "codex-cli", model: "live-model" }],
         [2, undefined],
       ]
+    );
+  });
+
+  test("reads the tail of a child's output incrementally for its latest event", async () => {
+    const parent = await createRunParent(
+      root,
+      [{ type: "workflow", workflow: { steps: [] } } as WorkflowStep],
+      0
+    );
+    const segment = childSegmentOfInlineSegment(parent.wrapperId);
+    const child = await writeChildRunFixture({
+      stateRoot: root,
+      workflowKey: parent.workflowKey,
+      runRef: parent.runRef,
+      child: [{ segment, attempt: 1 }],
+      state: EXECUTION_STATES.RUNNING,
+    });
+    const events = path.join(child.dir, TIMELINE_STORAGE_FILES.EVENTS);
+    let sequence = 0;
+    const line = (eventType: string, payload: unknown) =>
+      `${JSON.stringify({
+        eventType,
+        timestampMs: 1000 + ++sequence,
+        sequence,
+        target: { kind: "queue", stepIndex: 0 },
+        runIndex: 0,
+        attemptIndex: 0,
+        payload,
+      })}\n`;
+    const textSlice = (text: string) =>
+      line(TIMELINE_EVENT_TYPES.CLI_OUTPUT_EVENTS_APPENDED, {
+        events: [{ type: "text", data: { text } }],
+      });
+    const working = await readWorkingFile(parent.runPath);
+    const reader = new ChildRunRowReader();
+    const read = async () =>
+      (await reader.read(root, parent.runAddress, working))[0];
+    const lastText = (row: Awaited<ReturnType<typeof read>>) =>
+      row.latestOutput?.activityEntries.at(-1)?.events?.[0]?.data;
+
+    await fs.writeFile(events, "");
+    assert.strictEqual((await read()).latestOutput, undefined);
+
+    await fs.writeFile(
+      events,
+      line(TIMELINE_EVENT_TYPES.CLI_OUTPUT_RECORDED, {
+        cliOutput: { elapsed: 0, isStreaming: true },
+      }) +
+        textSlice("first") +
+        `malformed ${TIMELINE_EVENT_TYPES.CLI_OUTPUT_EVENTS_APPENDED}\n`
+    );
+    assert.deepStrictEqual(lastText(await read()), { text: "first" });
+
+    // Only the appended bytes are new; a half-written line waits for its end.
+    const next = textSlice("second");
+    await fs.appendFile(events, next.slice(0, 20));
+    assert.deepStrictEqual(lastText(await read()), { text: "first" });
+    await fs.appendFile(events, next.slice(20));
+    assert.deepStrictEqual(lastText(await read()), { text: "second" });
+
+    // A rewritten timeline is read from the start again.
+    await fs.writeFile(
+      events,
+      line(TIMELINE_EVENT_TYPES.CLI_OUTPUT_RECORDED, {
+        cliOutput: { elapsed: 0, isStreaming: true },
+      }) + textSlice("rewritten")
+    );
+    const rewritten = await read();
+    assert.deepStrictEqual(lastText(rewritten), { text: "rewritten" });
+    assert.strictEqual(
+      rewritten.latestOutput?.activityEntries.filter(
+        (entry) => entry.events?.length
+      ).length,
+      1
     );
   });
 
@@ -550,13 +624,12 @@ suite("ChildRunRowReader", () => {
       TIMELINE_STORAGE_FILES.EVENTS
     );
     const childEvents = path.join(child.dir, TIMELINE_STORAGE_FILES.EVENTS);
-    const settlement = (summaryLine: string) =>
+    const settlement = (failureMessage: string) =>
       JSON.stringify({
         eventType: TIMELINE_EVENT_TYPES.SUB_WORKFLOW_SETTLED,
         payload: {
           child: { segment, attempt: 1 },
-          summaryLine,
-          outcome: { status: "completed" },
+          outcome: { status: "failed", failureMessage },
         },
       });
     const snapshot = (filePath: string) =>
@@ -579,9 +652,8 @@ suite("ChildRunRowReader", () => {
 
     await fs.writeFile(parentEvents, `${settlement("first")}\n`);
     await fs.writeFile(childEvents, `${snapshot("one.ts")}\n`);
-    assert.strictEqual((await read()).summaryLine, "first");
+    assert.strictEqual((await read()).failureMessage, "first");
     assert.deepStrictEqual((await read()).changeCount, { total: 1, undone: 0 });
-    assert.ok((await read()).currentStep, "paused child has a current step");
 
     // Alter the already-consumed prefix in place, then append. The cached
     // projection must survive: an append must not rescan the old bytes.
@@ -622,7 +694,7 @@ suite("ChildRunRowReader", () => {
         nextSnapshot.subarray(0, snapshotSplit),
       ])
     );
-    assert.strictEqual((await read()).summaryLine, "first");
+    assert.strictEqual((await read()).failureMessage, "first");
     assert.deepStrictEqual((await read()).changeCount, { total: 1, undone: 0 });
     for (const [file, original, replacement] of [
       [parentEvents, "second", "edited"],
@@ -652,7 +724,7 @@ suite("ChildRunRowReader", () => {
       childEvents,
       Buffer.concat([nextSnapshot.subarray(snapshotSplit), Buffer.from("\r")])
     );
-    assert.strictEqual((await read()).summaryLine, "second \u2028 café");
+    assert.strictEqual((await read()).failureMessage, "second \u2028 café");
     assert.deepStrictEqual((await read()).changeCount, { total: 2, undone: 0 });
     await fs.appendFile(parentEvents, "\n");
     await fs.appendFile(
@@ -668,7 +740,7 @@ suite("ChildRunRowReader", () => {
 
     await fs.writeFile(parentEvents, `${settlement("reset")}\n`);
     await fs.writeFile(childEvents, `${snapshot("reset.ts")}\n`);
-    assert.strictEqual((await read()).summaryLine, "reset");
+    assert.strictEqual((await read()).failureMessage, "reset");
     assert.deepStrictEqual((await read()).changeCount, { total: 1, undone: 0 });
 
     const longSettlement = JSON.stringify({
@@ -689,7 +761,7 @@ suite("ChildRunRowReader", () => {
     );
     const concurrent = await Promise.all([read(), read(), read()]);
     for (const row of concurrent) {
-      assert.strictEqual(row.summaryLine, "long line");
+      assert.strictEqual(row.failureMessage, "long line");
       assert.deepStrictEqual(row.changeCount, { total: 2, undone: 0 });
     }
 
@@ -701,7 +773,7 @@ suite("ChildRunRowReader", () => {
       `${settlement("replacement")}\n${" ".repeat(parentSize + 1)}\n`
     );
     await fs.rename(replacement, parentEvents);
-    assert.strictEqual((await read()).summaryLine, "replacement");
+    assert.strictEqual((await read()).failureMessage, "replacement");
     const childReplacement = `${childEvents}.replacement`;
     const childSize = (await fs.stat(childEvents)).size;
     await fs.writeFile(
@@ -749,8 +821,7 @@ suite("ChildRunRowReader", () => {
           eventType: TIMELINE_EVENT_TYPES.SUB_WORKFLOW_SETTLED,
           payload: {
             child: { segment: "nested", attempt: 1 },
-            summaryLine: "old",
-            outcome: { status: "completed" },
+            outcome: { status: "failed", failureMessage: "old" },
           },
         })}\n`
       );
@@ -777,11 +848,11 @@ suite("ChildRunRowReader", () => {
     const firstWorking = await readWorkingFile(first.runFilePath);
     const secondWorking = await readWorkingFile(second.runFilePath);
     assert.strictEqual(
-      (await reader.read(root, firstAddress, firstWorking))[0].summaryLine,
+      (await reader.read(root, firstAddress, firstWorking))[0].failureMessage,
       "old"
     );
     assert.strictEqual(
-      (await reader.read(root, secondAddress, secondWorking))[0].summaryLine,
+      (await reader.read(root, secondAddress, secondWorking))[0].failureMessage,
       "old"
     );
     for (const file of [
@@ -816,15 +887,15 @@ suite("ChildRunRowReader", () => {
     const secondRow = (
       await reader.read(root, secondAddress, secondWorking)
     )[0];
-    assert.strictEqual(firstRow.summaryLine, "old");
+    assert.strictEqual(firstRow.failureMessage, "old");
     assert.deepStrictEqual(firstRow.changeCount, { total: 1, undone: 1 });
-    assert.strictEqual(secondRow.summaryLine, "old");
+    assert.strictEqual(secondRow.failureMessage, "old");
     assert.deepStrictEqual(secondRow.changeCount, { total: 1, undone: 1 });
     const parentRows = await reader.read(root, parent.runAddress, working);
     reader.clearRun(first.dir);
     const firstAfter = (await reader.read(root, firstAddress, firstWorking))[0];
     assert.notStrictEqual(firstAfter, firstRow);
-    assert.strictEqual(firstAfter.summaryLine, "new");
+    assert.strictEqual(firstAfter.failureMessage, "new");
     assert.deepStrictEqual(firstAfter.changeCount, { total: 1, undone: 0 });
     assert.strictEqual(
       (await reader.read(root, secondAddress, secondWorking))[0],

@@ -14,7 +14,6 @@ import {
   FINAL_STEP_PHASES,
   MESSAGE_TYPES,
   OUTPUT_ROW_KINDS,
-  STEP_STATUS,
   SUB_WORKFLOW_DASHBOARD_LABELS,
   WORKFLOW_VIEW_ADDRESS_KIND,
   WORKTREE_MERGE_OUTCOMES,
@@ -91,7 +90,7 @@ describe("ChildRunRowView", () => {
     rerender(<ChildRunRowView row={buildRow()} />);
     expect(screen.queryByText(/follow-up/)).not.toBeInTheDocument();
   });
-  it("shows a completed child's state, progress, duration, tokens and summary line", () => {
+  it("shows a completed child's state, progress, duration and tokens", () => {
     const { container } = render(
       <ChildRunRowView
         row={buildRow({
@@ -100,7 +99,6 @@ describe("ChildRunRowView", () => {
             total: 12_300,
             costUsd: 0.42,
           } as ChildRunRowData["tokenTotals"],
-          summaryLine: "All checks   passed",
         })}
       />
     );
@@ -115,44 +113,37 @@ describe("ChildRunRowView", () => {
     expect(screen.getByText("1:15")).toBeInTheDocument();
     expect(screen.getByText(/12\.3k tokens/)).toBeInTheDocument();
     expect(screen.getByText("≈$0.42")).toBeInTheDocument();
-    // Whitespace collapses to one line.
-    expect(screen.getByText("All checks passed")).toBeInTheDocument();
   });
 
-  it("shows the current step in place of a summary while the child runs, with no worktree or failure yet", () => {
+  it("shows a running child's progress, with no worktree yet", () => {
     render(
       <ChildRunRowView
         row={buildRow({
           executionState: EXECUTION_STATES.RUNNING,
           stepsRun: 1,
           stepCount: 3,
-          currentStep: { label: "Run tests", status: STEP_STATUS.RUNNING },
-          summaryLine: "stale earlier line",
         })}
       />
     );
 
     expect(screen.getByText("Running")).toHaveClass("text-charts-blue");
     expect(screen.getByText("1 / 3 steps")).toBeInTheDocument();
-    expect(screen.getByText(/Run tests · running/).textContent).toBe(
-      `${SUB_WORKFLOW_DASHBOARD_LABELS.currentStepPrefix} Run tests · running`
-    );
-    expect(screen.queryByText("stale earlier line")).not.toBeInTheDocument();
     expect(screen.queryByText(/Branch:/)).not.toBeInTheDocument();
   });
 
-  it("shows a failed child's failure message and error icon", () => {
+  it("shows a failed child's error icon, leaving its failure to the latest-event rows", () => {
     const { container } = render(
       <ChildRunRowView
         row={buildRow({
           executionState: EXECUTION_STATES.ERROR,
           failureMessage: "Step 2 exited with code 1",
-          summaryLine: "ignored when failed",
         })}
       />
     );
 
-    expect(screen.getByText("Step 2 exited with code 1")).toBeInTheDocument();
+    expect(
+      screen.queryByText("Step 2 exited with code 1")
+    ).not.toBeInTheDocument();
     expect(screen.getByText("Failed")).toBeInTheDocument();
     expect(container.querySelector(".codicon-error")).toHaveClass(
       "text-indicator-error"

@@ -18,6 +18,7 @@ import {
   HISTORY_MATCH_FIELDS,
   OUTPUT_ROW_KINDS,
   STEP_TYPES,
+  SUB_WORKFLOW_DASHBOARD_LABELS,
   TOOL_CALL_EXPANSION_SECTIONS,
   TOOL_RESULT_STATUSES,
   USER_STEER_ATTRIBUTIONS,
@@ -1809,6 +1810,18 @@ const PromptReferenceText: React.FC<{
   );
 };
 
+/**
+ * A small uppercase caption between rows ("Final step", "Latest event"). Its
+ * height is `SECTION_LABEL_ROW_HEIGHT` in the row estimator.
+ */
+function OutputSectionLabel({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="px-3 pt-2 text-(length:--cy-output-font-size-xs) uppercase tracking-wide text-description-fg">
+      {children}
+    </div>
+  );
+}
+
 function OutputRowComponent({
   row,
   findDecorations,
@@ -1887,17 +1900,20 @@ function OutputRowComponent({
     case OUTPUT_ROW_KINDS.SUB_WORKFLOW_CHILD:
       content = <ChildRunRowView row={row} />;
       break;
+    case OUTPUT_ROW_KINDS.SUB_WORKFLOW_LATEST_LABEL:
+      content = (
+        <OutputSectionLabel>
+          {SUB_WORKFLOW_DASHBOARD_LABELS.latestEvent}
+        </OutputSectionLabel>
+      );
+      break;
     case OUTPUT_ROW_KINDS.STEP_HIDDEN:
       content = (
         <StepHiddenRowView row={row} hasHiddenActivity={hasHiddenActivity} />
       );
       break;
     case OUTPUT_ROW_KINDS.FINAL_STEP_LABEL:
-      content = (
-        <div className="px-3 pt-2 text-(length:--cy-output-font-size-xs) uppercase tracking-wide text-description-fg">
-          {row.label}
-        </div>
-      );
+      content = <OutputSectionLabel>{row.label}</OutputSectionLabel>;
       break;
     case OUTPUT_ROW_KINDS.STATUS:
       content = (
@@ -2044,7 +2060,9 @@ function OutputRowComponent({
           findCaseSensitive={findCaseSensitive}
           activeFindMatch={activeFindMatch}
           onFileUndo={
-            onFileUndo ? (request) => onFileUndo(row, request) : undefined
+            onFileUndo && !row.isChildLatestEvent
+              ? (request) => onFileUndo(row, request)
+              : undefined
           }
           onDiffCollapsedChange={onDiffCollapsedChange}
           onDiffGapExpand={onDiffGapExpand}
@@ -2116,6 +2134,7 @@ function OutputRowComponent({
     row.rowKind === OUTPUT_ROW_KINDS.CLI_HEADER ||
     row.rowKind === OUTPUT_ROW_KINDS.SUB_WORKFLOW_HEADER ||
     row.rowKind === OUTPUT_ROW_KINDS.SUB_WORKFLOW_CHILD ||
+    row.rowKind === OUTPUT_ROW_KINDS.SUB_WORKFLOW_LATEST_LABEL ||
     row.rowKind === OUTPUT_ROW_KINDS.PROMPT ||
     row.rowKind === OUTPUT_ROW_KINDS.CLI_COMMAND ||
     row.rowKind === OUTPUT_ROW_KINDS.SCRIPT_COMMAND ||

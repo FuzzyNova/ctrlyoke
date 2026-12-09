@@ -310,9 +310,6 @@ export function getSubWorkflowWorktreeParts(
   ].filter((value): value is string => value !== undefined);
 }
 
-/** What the single detail line under a child row's header says. */
-export type ChildRunRowDetailKind = "current" | "failure" | "summary";
-
 export interface ChildRunRowDisplay {
   /** Codicon class for the child's state. */
   statusIcon: string;
@@ -324,25 +321,13 @@ export interface ChildRunRowDisplay {
   meta: string[];
   /** Cost label, shown only when the user keeps cost estimates on. */
   cost?: string;
-  /** The line under the status line: current step, failure or summary. */
-  detail?: { kind: ChildRunRowDetailKind; text: string };
   worktree: string[];
   mergeWarning?: SubWorkflowMergeWarning;
-  /** Whether the child is still executing (its summary line is not final). */
+  /** Whether the child is still executing (its status line is not final). */
   isActive: boolean;
   failed: boolean;
 }
 
-function collapseToOneLine(text: string): string {
-  return text.replace(/\s+/g, " ").trim();
-}
-
-/**
- * Everything a child summary row prints, as plain strings. The row view and the
- * height estimator both read it so they size the same content. Fields the host
- * has not produced yet (a running child has no worktree outcome, failure or
- * summary line) are simply absent.
- */
 /**
  * One child attempt's progress and usage, formatted: what its summary row and
  * its launching step's row both print. Absent fields have no value yet.
@@ -416,6 +401,13 @@ export function getSubWorkflowSubtitle(
   return text.trim() && text !== title ? { text, monospace: true } : undefined;
 }
 
+/**
+ * Everything a child summary row prints, as plain strings. The row view and the
+ * height estimator both read it so they size the same content. Fields the host
+ * has not produced yet (a running child has no worktree outcome) are simply
+ * absent. The child's latest output is not part of it: that renders as rows
+ * of its own under the summary.
+ */
 export function buildChildRunRowDisplay(
   data: ChildRunRowData,
   options: { showCostEstimates?: boolean } = {}
@@ -429,28 +421,12 @@ export function buildChildRunRowDisplay(
     stats.tokens ? `${stats.tokens} tokens` : undefined,
   ].filter((value): value is string => value !== undefined);
   const cost = stats.cost;
-  let detail: ChildRunRowDisplay["detail"];
-  if (isActive) {
-    if (data.currentStep) {
-      detail = {
-        kind: "current",
-        text: collapseToOneLine(
-          `${data.currentStep.label} · ${data.currentStep.status}`
-        ),
-      };
-    }
-  } else if (data.failureMessage) {
-    detail = { kind: "failure", text: collapseToOneLine(data.failureMessage) };
-  } else if (data.summaryLine) {
-    detail = { kind: "summary", text: collapseToOneLine(data.summaryLine) };
-  }
   return {
     statusIcon: getExecutionStateBadgeIcon(data.executionState),
     statusColorClass: getExecutionStateTextClass(data.executionState),
     statusLabel: getExecutionStateLabel(data.executionState),
     meta,
     cost,
-    detail,
     worktree: getSubWorkflowWorktreeParts(data.worktree),
     mergeWarning: getSubWorkflowMergeWarning(data.worktree),
     isActive,

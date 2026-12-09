@@ -33,12 +33,6 @@ import { PromptChangesButton } from "../shared/PromptChangesButton";
 import { StepHeaderLayout } from "./StepHeaderLayout";
 import { OUTPUT_STEP_LEAD_BLOCK_BASE } from "./outputStyles";
 
-const DETAIL_TONE_CLASS = {
-  current: "text-foreground",
-  failure: "text-error-fg",
-  summary: "text-description-fg",
-} as const;
-
 /**
  * The attempt's directory address: the run on screen plus the row's own
  * relative path. Opening it and its changes dialog name it the same way, and
@@ -168,10 +162,10 @@ export interface ChildRunRowViewProps {
 /**
  * One child attempt of a workflow step under its header, in the block a
  * prompt or command takes under a step header: a status line (state, steps,
- * duration, tokens, cost), one line on how it is going or went, and where its
- * worktree ended up. It is the step's output, replacing the settlement status
- * line, and it is live while the child runs. Its first line is what the
- * pinned step header keeps.
+ * duration, tokens, cost) and where its worktree ended up. It replaces the
+ * settlement status line and is live while the child runs; the child's latest
+ * output follows it as rows of their own (`SubWorkflowLatestLabelRow` and the
+ * rows under it). Its first line is what the pinned step header keeps.
  *
  * Everything is resolved by `buildChildRunRowDisplay`, which the height
  * estimator reads too.
@@ -214,19 +208,6 @@ export const ChildRunRowView: React.FC<ChildRunRowViewProps> = ({ row }) => {
           </React.Fragment>
         ))}
       </div>
-      {display.detail && (
-        <div
-          className={`truncate ${DETAIL_TONE_CLASS[display.detail.kind]}`}
-          title={display.detail.text}
-        >
-          {display.detail.kind === "current" && (
-            <span className="text-description-fg">
-              {SUB_WORKFLOW_DASHBOARD_LABELS.currentStepPrefix}{" "}
-            </span>
-          )}
-          {display.detail.text}
-        </div>
-      )}
       {display.worktree.length > 0 && (
         <div
           className={`truncate ${display.mergeWarning ? "text-warning-fg" : "text-description-fg"}`}

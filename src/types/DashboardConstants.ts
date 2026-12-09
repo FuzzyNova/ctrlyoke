@@ -6825,8 +6825,8 @@ export const SUB_WORKFLOW_DASHBOARD_LABELS = {
     "The child's step is disabled, so the child starts, skips it and runs nothing.",
   /** A workflow step's header and summary in the parent's output pane. */
   openChildTitle: "Open this child run",
-  /** Opens a running child's detail line: "Now: Step 2 · running". */
-  currentStepPrefix: "Now:",
+  /** Heads the child's latest output under its summary in the parent's output pane. */
+  latestEvent: "Latest event",
   childRowSearchLabel: "Sub-workflow run",
   earlierAttemptsOmitted:
     "Earlier attempts are omitted. Open Runs to see them.",
@@ -7281,6 +7281,8 @@ export const OUTPUT_ROW_KINDS = {
   SUB_WORKFLOW_HEADER: "sub-workflow-header",
   /** One child attempt of a workflow step, summarized under its header. */
   SUB_WORKFLOW_CHILD: "sub-workflow-child",
+  /** Heads a child attempt's latest output rows under its summary. */
+  SUB_WORKFLOW_LATEST_LABEL: "sub-workflow-latest-label",
   STEP_ANCHOR: "step-anchor",
   STEP_HIDDEN: "step-hidden",
   FINAL_STEP_LABEL: "final-step-label",

@@ -1,11 +1,4 @@
 import { isDeepStrictEqual } from "util";
-import { splitLines } from "../utils/TextLines";
-import { getFinalAssistantText } from "../utils/StepOutputText";
-import {
-  TIMELINE_EVENT_TYPES,
-  TIMELINE_STORAGE_FILES,
-} from "../types/WorkflowTimelineTypes";
-import { runAddressDir } from "../utils/WorkflowPaths";
 import { describeRunAddress } from "../utils/ChildRunIdentity";
 import { createHash } from "crypto";
 import { promises as fs } from "fs";
@@ -61,7 +54,7 @@ import {
   parentAddressOf,
 } from "../utils/WorkflowPaths";
 import { ChildRunStore } from "./orchestration/ChildRunStore";
-import { getErrorMessage, hasErrnoCode } from "../utils/ErrorUtils";
+import { getErrorMessage } from "../utils/ErrorUtils";
 import {
   classifyInlineChildWorktree,
   getInlineSubWorkflowPosition,
@@ -86,7 +79,6 @@ import { computeParentLaunchScope } from "./SubWorkflowLaunchContext";
 import { announceSubWorkflowChildLaunch } from "./SubWorkflowChildLaunchNotice";
 import { toOutputExecutionTarget as toWorkflowOutputExecutionTarget } from "./orchestration/StatusMessageReporter";
 import { SubWorkflowControlRelay } from "./orchestration/SubWorkflowControlRelay";
-import { scanTimelineLines } from "../utils/TimelineLineScanner";
 import {
   type ParallelGroupPreflightMember,
   type ParallelGroupPreflightResult,
@@ -547,14 +539,6 @@ export class SubWorkflowStepRunner {
                 ? { failureMessage: result.failureMessage }
                 : {}),
             },
-            ...(!result.failureMessage && launched.address
-              ? {
-                  summaryLine: await readChildSummaryLine(
-                    context.executionWorkspace.stateRoot,
-                    launched.address
-                  ),
-                }
-              : {}),
             ...(result.worktree ? { worktree: result.worktree } : {}),
             ...(result.ranWith ? { ranWith: result.ranWith } : {}),
           },
@@ -720,13 +704,6 @@ export class SubWorkflowStepRunner {
           `[SubWorkflowStepRunner] No step count for the settled child: ${getErrorMessage(error)}`
         );
       }
-    }
-    const failureMessage = settledOutput.outcome.failureMessage;
-    if (failureMessage && !settledOutput.summaryLine) {
-      settledOutput = {
-        ...settledOutput,
-        summaryLine: failureMessage.trim().replace(/\s+/g, " ").slice(0, 200),
-      };
     }
     if (!context.historyFilePath || !context.outputHistoryManager) return;
     try {
@@ -1503,58 +1480,4 @@ function childEntryField(
   entry: ChildRunPathEntry | undefined
 ): Pick<SubWorkflowOutput, "child"> {
   return entry ? { child: entry } : {};
-}
-
-/** Read the last response once, at settlement, rather than during every view load. */
-async function readChildSummaryLine(
-  stateRoot: string,
-  address: RunAddress
-): Promise<string | undefined> {
-  try {
-    let response: string | undefined;
-    const handle = await fs.open(
-      path.join(
-        runAddressDir(stateRoot, address),
-        TIMELINE_STORAGE_FILES.EVENTS
-      ),
-      "r"
-    );
-    try {
-      const { size } = await handle.stat();
-      await scanTimelineLines(
-        handle,
-        0,
-        size,
-        undefined,
-        [Buffer.from(TIMELINE_EVENT_TYPES.CLI_OUTPUT_RECORDED)],
-        (line) => {
-          try {
-            const event = JSON.parse(line);
-            if (event.eventType !== TIMELINE_EVENT_TYPES.CLI_OUTPUT_RECORDED)
-              return;
-            const events = event.payload?.cliOutput?.structured?.events;
-            if (Array.isArray(events)) {
-              const tail = splitLines(getFinalAssistantText(events))
-                .map((part) => part.trim())
-                .filter(Boolean)
-                .at(-1);
-              if (tail) response = tail.replace(/\s+/g, " ").slice(0, 200);
-            }
-          } catch {
-            /* tolerate malformed or incomplete events */
-          }
-        },
-        true
-      );
-    } finally {
-      await handle.close();
-    }
-    return response;
-  } catch (error) {
-    if (!hasErrnoCode(error, "ENOENT"))
-      Log.warn(
-        `[SubWorkflowStepRunner] Could not read child summary: ${getErrorMessage(error)}`
-      );
-    return undefined;
-  }
 }
