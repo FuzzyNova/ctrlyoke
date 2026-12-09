@@ -37,6 +37,7 @@ import {
 } from "./cli/CliWorkflowInstanceFactory";
 import { mergeCliVarsIntoWorkflow } from "./cli/CliVarOverrides";
 import { rebaseWorkflowStepPaths } from "./core/WorkflowStepPathRebaser";
+import type { ParallelGroupTopology } from "./core/ParallelGroupTopology";
 import {
   EXECUTION_STATES,
   EXECUTION_MODES,
@@ -73,7 +74,6 @@ import {
   type PromptFile,
   type RunRef,
   type WorkflowKey,
-  type WorkflowStep,
   type WorkingFile,
   type WorkflowValidationWarning,
 } from "./types/CtrlYokeTypes";
@@ -2442,7 +2442,7 @@ async function executeAddressedCliOperation(
       target.allowInterruptedRun
     );
     const unapprovedGrants = findUnapprovedStepSecretGrants(
-      tail,
+      tail.steps,
       appended.workingFile,
       workspaceRoot
     );
@@ -2515,10 +2515,10 @@ async function parseAppendTail(
   platform: NodePlatformAdapter,
   userFeedbackSink: ConsoleUserFeedbackSink,
   destinationDefinitionPath?: string
-): Promise<WorkflowStep[]> {
-  let steps: WorkflowStep[];
+): Promise<ParallelGroupTopology> {
+  let topology: ParallelGroupTopology;
   if (options.prompt) {
-    steps = [{ prompt: options.prompt }];
+    topology = { steps: [{ prompt: options.prompt }], parallelGroups: [] };
   } else {
     if (!operation.file) {
       throw new Error("Append source was not provided");
@@ -2533,20 +2533,24 @@ async function parseAppendTail(
     }
     const sourcePath = resolveCliFileArgument(operation.file);
     const workspaceRoot = platform.getWorkspaceRoot();
-    steps = workspaceRoot
+    const steps = workspaceRoot
       ? await rebaseWorkflowStepPaths(parsed.steps, sourcePath, workspaceRoot, {
           namedRoots: platform.getNamedWorkspaceRoots(),
           trustedRoots: platform.getWorkspaceRoots(),
           destinationDefinitionPath,
         })
       : parsed.steps;
+    topology = { steps, parallelGroups: parsed.parallelGroups ?? [] };
   }
 
-  return applyCliAppendOverrides(
-    steps,
-    options.harness as HarnessId | undefined,
-    options.model
-  );
+  return {
+    ...topology,
+    steps: applyCliAppendOverrides(
+      topology.steps,
+      options.harness as HarnessId | undefined,
+      options.model
+    ),
+  };
 }
 
 async function assertLineageAvailableForCli(
@@ -2582,6 +2586,10 @@ async function validateCommand(
   options: ValidateCommandOptions = {}
 ): Promise<void> {
   Log.initializeCli(process.cwd(), false);
+  const workingDir = process.cwd();
+  configService.setUserBackend(createUserConfigBackend());
+  configService.setWorkspaceBackend(createWorkspaceConfigBackend(workingDir));
+  configService.setCliOverlay({});
   const resolvedFile = resolveCliFileArgument(file);
   const compatibilityRequested =
     options.harness !== undefined || options.allInstalledHarnesses === true;
@@ -2804,12 +2812,6 @@ async function validateCommand(
       process.exit(0);
       return;
     }
-
-    const workingDir = process.cwd();
-    Log.initializeCli(workingDir, false);
-    configService.setUserBackend(createUserConfigBackend());
-    configService.setWorkspaceBackend(createWorkspaceConfigBackend(workingDir));
-    configService.setCliOverlay({});
 
     const capabilityRegistry = new HarnessCapabilityRegistry();
     try {

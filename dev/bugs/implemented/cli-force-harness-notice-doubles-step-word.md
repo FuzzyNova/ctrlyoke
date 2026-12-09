@@ -2,7 +2,7 @@
 
 - **Found:** 2026-12-09 by Claude (bug-hunt final step, CLI review subagent)
 - **Area:** `src/cli/CliPropertyOverrides.ts`
-- **Severity:** low
+- **Resolution:** fixed in this commit
 
 ## Symptom
 
