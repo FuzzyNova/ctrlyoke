@@ -25,7 +25,6 @@ import {
 import type { OutputExecutionTarget } from "@root/types/OutputHistoryTypes";
 import type { RunRef, WorkflowKey } from "@root/types/CtrlYokeTypes";
 import type { UndoFileCandidate, UndoFileInstruction } from "@/types/messages";
-import { useWorkflowDisplayName } from "@hooks/useWorkflowDisplayName";
 import {
   IN_FLIGHT_RUN_PARTIAL_CHANGES_MESSAGE,
   IN_FLIGHT_RUN_REOPEN_TO_UNDO_MESSAGE,
@@ -254,6 +253,21 @@ describe("UndoChangesDialog", () => {
 
     const cases = [
       {
+        // The dashboard header above names the workflow on screen.
+        expectedTitle: "Workflow changes",
+        expectedSubtitle: "1 file",
+        props: {
+          workflowEntries: [
+            {
+              target: queueTarget,
+              label: "Step 1",
+              undoCandidates: [candidate],
+            },
+          ],
+        },
+      },
+      {
+        // A child attempt's workflow, which the header does not name.
         expectedTitle: "Workflow changes",
         expectedSubtitle: "Workflow title · 1 file",
         props: {
@@ -307,58 +321,6 @@ describe("UndoChangesDialog", () => {
       expect(screen.getByText(testCase.expectedSubtitle)).toBeInTheDocument();
       view.unmount();
     }
-  });
-
-  it("uses the workflow header display name while a lineage switch is pending", () => {
-    useWorkflowStore.setState({
-      fileName: "/workspace/previous-workflow.yaml",
-      workflowName: "Previous workflow",
-    });
-    useUiStore.setState({
-      pendingRunViewSwitch: {
-        requestId: "switch-request",
-        workflowName: "Target workflow",
-        address: {
-          workflowKey: "target-workflow" as WorkflowKey,
-          kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT,
-        },
-      },
-    });
-
-    const instruction: UndoFileInstruction = {
-      path: "src/switch.ts",
-      action: "delete",
-    };
-    const DialogWithHeaderName = () => (
-      <UndoChangesDialog
-        mode={UNDO_REDO_DIRECTIONS.UNDO}
-        intent={UNDO_DIALOG_INTENTS.VIEW}
-        target={queueTarget}
-        workflowKey={workflowKey}
-        runRef={runRef}
-        requestId="switch-display-name"
-        onClose={vi.fn()}
-        workflowEntries={[
-          {
-            target: queueTarget,
-            label: "Step 1",
-            undoCandidates: [
-              {
-                path: instruction.path,
-                changeType: "created" as const,
-                tier: "tier1" as const,
-                instruction,
-              },
-            ],
-          },
-        ]}
-        workflowName={useWorkflowDisplayName()}
-      />
-    );
-
-    render(<DialogWithHeaderName />);
-    expect(screen.getByText("Target workflow · 1 file")).toBeInTheDocument();
-    expect(screen.queryByText("Previous workflow")).not.toBeInTheDocument();
   });
 
   it("keeps blocked-only changes visible and keeps the header count equal to dialog rows", () => {
@@ -454,7 +416,6 @@ describe("UndoChangesDialog", () => {
           requestId={workflowDialogState.requestId}
           onClose={vi.fn()}
           workflowEntries={workflowDialogState.entries}
-          workflowName={workflowDialogState.workflowName}
         />
       </>
     );

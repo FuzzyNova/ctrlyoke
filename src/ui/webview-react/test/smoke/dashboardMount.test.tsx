@@ -321,7 +321,6 @@ describe("dashboard mount smoke", () => {
       intent: "act",
       address: RUN_ADDRESS,
       entries,
-      workflowName: "Smoke workflow",
       requestId: "large-undo-dialog-smoke",
     };
 

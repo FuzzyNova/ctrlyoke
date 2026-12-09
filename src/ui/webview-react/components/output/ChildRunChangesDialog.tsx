@@ -126,6 +126,7 @@ export const ChildRunChangesDialog: React.FC<ChildRunChangesDialogProps> = ({
   if (!dialog || !entries || entries.length === 0) return null;
   return (
     <UndoChangesDialog
+      key={dialog.requestId}
       mode={UNDO_REDO_DIRECTIONS.UNDO}
       intent={UNDO_DIALOG_INTENTS.VIEW}
       target={entries[0].target}

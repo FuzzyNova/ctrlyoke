@@ -1,6 +1,9 @@
 import { act, renderHook } from "@testing-library/react";
-import { beforeEach, describe, expect, it } from "vitest";
-import { useExclusiveAppViews } from "@hooks/useExclusiveAppViews";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  useExclusiveAppViews,
+  useTransientAppView,
+} from "@hooks/useExclusiveAppViews";
 import { useUiStore } from "@store/uiStore";
 import { useWorkspaceViewerStore } from "@store/workspaceViewerStore";
 
@@ -76,5 +79,41 @@ describe("useExclusiveAppViews", () => {
 
     act(() => useWorkspaceViewerStore.getState().toggle());
     expect(useWorkspaceViewerStore.getState().isOpen).toBe(false);
+  });
+});
+
+describe("useTransientAppView", () => {
+  beforeEach(() => {
+    useUiStore.getState().resetUi();
+    useWorkspaceViewerStore.getState().reset();
+  });
+
+  it("closes the other app views but keeps focus mode when it mounts", () => {
+    act(() => {
+      useUiStore.getState().toggleHistorySearch();
+      useUiStore.getState().setFocusModeOpen(true);
+      useWorkspaceViewerStore.getState().open();
+    });
+
+    renderHook(() => useTransientAppView(vi.fn()));
+
+    expect(useUiStore.getState().isHistorySearchOpen).toBe(false);
+    expect(useUiStore.getState().focusModeOpen).toBe(true);
+    expect(useWorkspaceViewerStore.getState().isOpen).toBe(false);
+  });
+
+  it.each([
+    ["Search", () => useUiStore.getState().toggleHistorySearch()],
+    ["Settings", () => useUiStore.getState().toggleGlobalSettings()],
+    ["the workspace viewer", () => useWorkspaceViewerStore.getState().open()],
+  ])("asks to close when %s opens", (_name, openView) => {
+    const onClose = vi.fn();
+    renderHook(() => useTransientAppView(onClose));
+
+    act(() => useUiStore.setState({ outputCollapsed: true }));
+    expect(onClose).not.toHaveBeenCalled();
+
+    act(openView);
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

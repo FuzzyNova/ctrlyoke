@@ -530,8 +530,9 @@
   --z-index-floating: 50;
   --z-index-panel: 100;
   /* Full-viewport takeover for focus mode (output + step editor). Above
-     ordinary panels, but below modal dialogs so Export/Undo dialogs rendered
-     from inside the focused sections still appear on top. */
+     ordinary panels, but below modal dialogs so the Export dialog rendered
+     from inside the focused sections still appears on top. The changes
+     dialog (AppViewDrawer) also moves to the modal layer in focus mode. */
   --z-index-focus-mode: 150;
   --z-index-modal-backdrop: 200;
   --z-index-modal: 210;

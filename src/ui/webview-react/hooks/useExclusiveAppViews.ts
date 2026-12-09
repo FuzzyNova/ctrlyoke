@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useUiStore } from "@store/uiStore";
 import { useWorkspaceViewerStore } from "@store/workspaceViewerStore";
 
@@ -37,6 +37,44 @@ export function useExclusiveAppViews(): void {
       if (state.focusModeOpen) state.setFocusModeOpen(false);
       const viewer = useWorkspaceViewerStore.getState();
       if (viewer.isOpen) viewer.close();
+    });
+    return () => {
+      unsubscribeViewer();
+      unsubscribeUi();
+    };
+  }, []);
+}
+
+/**
+ * The same rule for a view a component owns while it is mounted (an
+ * `AppViewDrawer`, such as a changes dialog): mounting it closes the other
+ * app views, and any of them opening afterwards asks it to close through
+ * `onClose`. Unlike those views it keeps focus mode on: it is opened from
+ * inside the focused output, and covers the focus-mode overlay instead.
+ */
+export function useTransientAppView(onClose: () => void): void {
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  useEffect(() => {
+    const ui = useUiStore.getState();
+    if (ui.isHistorySearchOpen) ui.closeHistorySearch();
+    if (ui.globalSettingsOpen) ui.closeGlobalSettings();
+    const viewer = useWorkspaceViewerStore.getState();
+    if (viewer.isOpen) viewer.close();
+
+    const unsubscribeViewer = useWorkspaceViewerStore.subscribe(
+      (state, previous) => {
+        if (state.isOpen && !previous.isOpen) onCloseRef.current();
+      }
+    );
+    const unsubscribeUi = useUiStore.subscribe((state, previous) => {
+      if (
+        (state.isHistorySearchOpen && !previous.isHistorySearchOpen) ||
+        (state.globalSettingsOpen && !previous.globalSettingsOpen)
+      ) {
+        onCloseRef.current();
+      }
     });
     return () => {
       unsubscribeViewer();

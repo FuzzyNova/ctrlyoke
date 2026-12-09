@@ -50,7 +50,6 @@ import {
   UNDO_DIALOG_INTENTS,
   UNDO_REDO_DIRECTIONS,
 } from "@root/types/DashboardConstants";
-import { useWorkflowDisplayName } from "@hooks/useWorkflowDisplayName";
 import {
   hydrateSnapshot,
   reportWorkspaceSnapshotContentFailure,
@@ -203,7 +202,6 @@ export function useOutputUndoActions({
       rootImported || isPreImportOutput(sequence, effectiveImportedBoundary),
     [effectiveImportedBoundary, rootImported]
   );
-  const workflowDisplayName = useWorkflowDisplayName();
   const workflowSteps = useWorkflowStore((state) => state.steps);
   const requestSnapshotContent = useWorkspaceSnapshotContent();
   const [minimapDialogState, setMinimapDialogState] =
@@ -574,7 +572,6 @@ export function useOutputUndoActions({
         intent: UNDO_DIALOG_INTENTS.VIEW,
         address: runAddress,
         entries,
-        workflowName: workflowDisplayName,
         requestId: generateId(),
       });
     };
@@ -648,7 +645,6 @@ export function useOutputUndoActions({
     runAddress,
     computeWorkflowChangeData,
     workflowChangeData.entries,
-    workflowDisplayName,
     stepOutputsMap,
     workspaceSnapshots,
   ]);

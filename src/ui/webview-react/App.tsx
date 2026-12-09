@@ -80,6 +80,7 @@ import {
   WorkflowSwitchOverlay,
 } from "./components/layout";
 import { WorkspaceViewerModal } from "./components/workspace-viewer/WorkspaceViewerModal";
+import { AppViewHost } from "./components/layout/AppViewDrawer";
 import { WorkspaceRenameConfirmationModal } from "./components/workspace-viewer/WorkspaceRenameConfirmationModal";
 import { ContentPreviewModal } from "./components/shared/ContentPreviewModal";
 import { UxSnapshotButton } from "./components/dev/UxSnapshotButton";
@@ -104,11 +105,12 @@ const MOBILE_ROOT_POSITION_CLASS = isIosDevice()
   : "h-dvh relative";
 
 /**
- * The app views: Global Settings, History Search and the workspace viewer
- * (browser dashboard only). Each opens below the header, over the content —
- * and over the narrow layout's bottom bar, since workflow controls have no
- * business being tapped from inside them. `useExclusiveAppViews` keeps at
- * most one open.
+ * The app views: Global Settings, History Search, the workspace viewer
+ * (browser dashboard only) and any `AppViewDrawer` a component opens into
+ * `AppViewHost` (the changes dialogs). Each opens below the header, over the
+ * content — and over the narrow layout's bottom bar, since workflow controls
+ * have no business being tapped from inside them. `useExclusiveAppViews` and
+ * `useTransientAppView` keep at most one open.
  */
 function AppViews() {
   return (
@@ -116,6 +118,7 @@ function AppViews() {
       <GlobalSettingsDrawer />
       <HistorySearchDrawer />
       <WorkspaceViewerModal />
+      <AppViewHost />
     </>
   );
 }

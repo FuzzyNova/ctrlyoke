@@ -27,7 +27,6 @@ export interface WorkflowDialogState {
   intent: UndoDialogIntent;
   address: RunAddress;
   entries: WorkflowStepEntry[];
-  workflowName: string;
   requestId: string;
 }
 
@@ -50,6 +49,7 @@ export const OutputUndoDialogs: React.FC<OutputUndoDialogsProps> = ({
   <>
     {minimapDialogState && (
       <UndoChangesDialog
+        key={minimapDialogState.requestId}
         mode={minimapDialogState.mode}
         intent={minimapDialogState.intent}
         target={minimapDialogState.target}
@@ -68,6 +68,7 @@ export const OutputUndoDialogs: React.FC<OutputUndoDialogsProps> = ({
 
     {workflowDialogState && workflowDialogState.entries.length > 0 && (
       <UndoChangesDialog
+        key={workflowDialogState.requestId}
         mode={workflowDialogState.mode}
         intent={workflowDialogState.intent}
         target={workflowDialogState.entries[0].target}
@@ -76,7 +77,6 @@ export const OutputUndoDialogs: React.FC<OutputUndoDialogsProps> = ({
         child={workflowDialogState.address.child}
         requestId={workflowDialogState.requestId}
         workflowEntries={workflowDialogState.entries}
-        workflowName={workflowDialogState.workflowName}
         undoBlockedReason={undoBlockedReason}
         onClose={onCloseWorkflowDialog}
       />

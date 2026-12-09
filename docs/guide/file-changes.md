@@ -52,9 +52,12 @@ ctrlyoke can't tell which member changed which file. A parallel group has one
 
 ![The Workflow changes dialog for a six-step run: notesStore.ts and notes.ts selected, each listing the steps that changed it, a side-by-side diff of notes.ts expanded, and Close and Undo 2 files buttons](/screenshots/file-changes-workflow-2560x1600.png)
 
-The dialog's title says what it covers (**Step changes**, **Workflow changes**
-or **File changes**), and the line under it names the step or workflow, the
-number of files, and how many of them are undone.
+The dialog slides down below the dashboard header, which keeps showing the
+workflow the changes belong to. In focus mode it covers the whole window
+instead, and closing it returns you to focus mode. Its title says what it covers (**Step
+changes**, **Workflow changes** or **File changes**), and the text beside it
+names the step (or a child run's workflow), the number of files, and how many
+of them are undone.
 
 Each file is a row with:
 

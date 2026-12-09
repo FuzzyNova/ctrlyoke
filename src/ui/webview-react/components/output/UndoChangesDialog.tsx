@@ -5,7 +5,7 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { Modal } from "../shared/Modal";
+import { AppViewDrawer } from "../layout/AppViewDrawer";
 import { Button } from "../shared/Button";
 import { ExpandCollapseAllDiffsButton } from "../shared/ExpandCollapseAllDiffsButton";
 import { Icon } from "../shared/Icon";
@@ -62,6 +62,10 @@ export interface UndoChangesDialogProps {
   requestId: string;
   onClose: () => void;
   workflowEntries?: WorkflowStepEntry[];
+  /**
+   * Named in the subtitle of a workflow-level dialog. Only for changes the
+   * dashboard header does not already name, such as a child attempt's.
+   */
   workflowName?: string;
   stepLabel?: string;
   stepName?: string;
@@ -232,6 +236,9 @@ export const UndoChangesDialog: React.FC<UndoChangesDialogProps> = ({
   const [activeDirection, setActiveDirection] =
     useState<UndoRedoDirection>(mode);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  // Closing slides the drawer away first; `onClose` runs once it is gone.
+  const [open, setOpen] = useState(true);
+  const requestClose = useCallback(() => setOpen(false), []);
   const bodyRef = useRef<HTMLDivElement>(null);
   const diffFileListRef = useRef<DiffFileListHandle>(null);
   const [resultState, setResultState] = useState<
@@ -258,10 +265,10 @@ export const UndoChangesDialog: React.FC<UndoChangesDialogProps> = ({
     setIsSubmitting(false);
     const timer = setTimeout(() => {
       clearUndoResult(requestId);
-      onClose();
+      requestClose();
     }, 1800);
     return () => clearTimeout(timer);
-  }, [clearUndoResult, onClose, requestId, undoResult]);
+  }, [clearUndoResult, requestClose, requestId, undoResult]);
 
   const selectableRows = useMemo(
     () =>
@@ -393,11 +400,13 @@ export const UndoChangesDialog: React.FC<UndoChangesDialogProps> = ({
   const changeCountSubtitle = `${selectableRows.length} file${
     selectableRows.length !== 1 ? "s" : ""
   }${undoneCount > 0 ? ` · ${undoneCount} undone` : ""}`;
-  // WorkflowDialogState requires this label; the optional prop only supports
-  // the prompt/file dialog shapes that do not need a workflow subtitle.
+  // The header above the drawer already names the workflow on screen, so only
+  // a workflow it does not name (a child attempt's) is repeated here.
   const dialogSubtitle =
     scopeMode === UNDO_DIALOG_SCOPE_MODES.WORKFLOW
-      ? `${workflowName!} · ${changeCountSubtitle}`
+      ? workflowName
+        ? `${workflowName} · ${changeCountSubtitle}`
+        : changeCountSubtitle
       : input?.scope.mode === UNDO_DIALOG_SCOPE_MODES.SINGLE_FILE
         ? input.scope.path
         : [stepLabel, stepName].filter(Boolean).length > 0
@@ -489,7 +498,7 @@ export const UndoChangesDialog: React.FC<UndoChangesDialogProps> = ({
       <Button
         variant={intent === UNDO_DIALOG_INTENTS.VIEW ? "primary" : "secondary"}
         size="md"
-        onClick={onClose}
+        onClick={requestClose}
         disabled={isSubmitting}
       >
         {intent === UNDO_DIALOG_INTENTS.VIEW ? "Close" : "Cancel"}
@@ -522,15 +531,17 @@ export const UndoChangesDialog: React.FC<UndoChangesDialogProps> = ({
         : "No file changes found for this prompt.";
 
   return (
-    <Modal
-      isOpen
+    <AppViewDrawer
+      open={open}
+      onRequestClose={requestClose}
+      onExited={onClose}
       title={dialogTitle}
-      onClose={onClose}
-      size="full"
+      icon="diff"
+      closeLabel={`Close ${dialogTitle.toLowerCase()}`}
       footer={footer}
       bodyRef={bodyRef}
       bodyClassName="px-3 py-2"
-      headerSubtitle={dialogSubtitle}
+      subtitle={dialogSubtitle}
       headerActions={
         hasDiffs && resultState === RESULT_STATE.IDLE ? (
           <ExpandCollapseAllDiffsButton
@@ -565,7 +576,7 @@ export const UndoChangesDialog: React.FC<UndoChangesDialogProps> = ({
         selectionSummary={selectionSummary}
         scrollContainerRef={bodyRef}
       />
-    </Modal>
+    </AppViewDrawer>
   );
 };
 
