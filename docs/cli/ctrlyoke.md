@@ -763,7 +763,7 @@ ctrlyoke history steps --workflow release --run 7 --json
 
 Every `#` value in the text output is a valid `history show --step` selector:
 queue steps use their zero-based index and the final step row is `final`.
-Unnamed steps show `—`. `ATTEMPTS` counts the step's own AI or script attempts;
+Unnamed steps show `—`. `ATTEMPTS` counts the step's own AI, script or workflow attempts;
 pre/end-condition scripts and worktree setup run alongside an attempt and are
 not counted as attempts of their own.
 

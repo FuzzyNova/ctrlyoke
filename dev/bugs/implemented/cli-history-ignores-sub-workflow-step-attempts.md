@@ -2,7 +2,7 @@
 
 - **Found:** 2026-12-09 by the bug-hunt workflow final step (claude-cli subagent)
 - **Area:** `src/cli/HistoryInspectionCommands.ts` (`collectHistoryAttemptIndex`), `src/core/orchestration/RunOutputResolver.ts` (attempt projection), `src/cli/CliJsonResultBuilder.ts` (`buildStepResult`), `src/types/CtrlYokeTypes.ts` (`getExecutionRuntime`)
-- **Severity:** medium
+  - **Resolution:** fixed in this commit
 
 ## Symptom
 

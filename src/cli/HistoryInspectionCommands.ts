@@ -451,7 +451,8 @@ interface HistoryAttemptIndex {
  */
 async function collectHistoryAttemptIndex(
   resolver: HistoryInspectionRunOutputResolver,
-  manifestPath: string
+  manifestPath: string,
+  workingDefinition?: RunWorkingDefinition | null
 ): Promise<HistoryAttemptIndex> {
   const targets = new Map<string, HistoryTargetAttempts>();
   const attemptNumbers = new Map<string, number>();
@@ -501,6 +502,38 @@ async function collectHistoryAttemptIndex(
       }
       continue;
     }
+    if (event.eventType === TIMELINE_EVENT_TYPES.SUB_WORKFLOW_SETTLED) {
+      const identity: HistoryAttemptIdentity = {
+        target: event.target,
+        runIndex: event.runIndex,
+        attemptIndex: event.attemptIndex,
+      };
+      const existing = targets.get(targetKey);
+      const attemptNumber = (existing?.attempts ?? 0) + 1;
+      attemptNumbers.set(identityKey, attemptNumber);
+      if (!existing) {
+        targets.set(targetKey, {
+          target: event.target,
+          attempts: 1,
+          maxAttemptNumber: attemptNumber,
+          latest: identity,
+          firstStartedAt: event.timestampMs,
+          elapsedMs: 0,
+          latestTerminalState: event.terminalState,
+          latestTerminatedAt: event.timestampMs,
+        });
+      } else {
+        existing.attempts++;
+        existing.maxAttemptNumber = attemptNumber;
+        if (isLaterHistoryAttempt(identity, existing.latest)) {
+          existing.latest = identity;
+          existing.latestTerminalState = event.terminalState;
+          existing.latestTerminatedAt = event.timestampMs;
+        }
+      }
+      latest = identity;
+      continue;
+    }
     openPhases.delete(phaseKey);
     // A phase script's completion record closes only its phase; it is not a
     // step attempt and carries no terminal state.
@@ -522,11 +555,50 @@ async function collectHistoryAttemptIndex(
       entry.latestTerminatedAt = event.timestampMs;
     }
   }
+  const running = new Set(openPhases.values());
+  for (const [stepIndex, step] of (workingDefinition?.steps ?? []).entries()) {
+    if (
+      step.type !== STEP_TYPES.WORKFLOW ||
+      historyWorkingStepState(step._runtime) !== EXECUTION_STATES.RUNNING ||
+      step._runtime?.startedAt === undefined
+    ) {
+      continue;
+    }
+    const target = queueTarget(stepIndex);
+    const targetKey = historyAttemptTargetKey(target);
+    const existing = targets.get(targetKey);
+    const identity: HistoryAttemptIdentity = {
+      target,
+      runIndex: 0,
+      attemptIndex: existing?.attempts ?? 0,
+    };
+    const identityKey = historyAttemptKey(identity);
+    if (!existing) {
+      targets.set(targetKey, {
+        target,
+        attempts: 1,
+        maxAttemptNumber: 1,
+        latest: identity,
+        firstStartedAt: step._runtime.startedAt,
+        elapsedMs: 0,
+      });
+      attemptNumbers.set(identityKey, 1);
+    } else {
+      existing.attempts++;
+      existing.maxAttemptNumber = existing.attempts;
+      existing.latest = identity;
+      existing.latestTerminalState = undefined;
+      existing.latestTerminatedAt = undefined;
+      attemptNumbers.set(identityKey, existing.attempts);
+    }
+    latest = identity;
+    running.add(identityKey);
+  }
   return {
     targets,
     attemptNumbers,
     ...(latest ? { latest } : {}),
-    running: new Set(openPhases.values()),
+    running,
     finalPassCount,
   };
 }
@@ -717,7 +789,11 @@ export async function showHistoryCommand(
     targetFilter?.kind === HISTORY_SHOW_STEP_SELECTORS.LATEST ||
     targetFilter?.kind === FINAL_STEP_PHASES.FINAL_STEP;
   const index = needsAttemptIndex
-    ? await collectHistoryAttemptIndex(resolver, manifestPath)
+    ? await collectHistoryAttemptIndex(
+        resolver,
+        manifestPath,
+        workingDefinition
+      )
     : undefined;
 
   if (targetFilter?.kind === FINAL_STEP_PHASES.FINAL_STEP && index) {
@@ -1343,7 +1419,8 @@ export async function stepsHistoryCommand(
     dependencies.createRunOutputResolver?.() ?? new RunOutputResolver();
   const index = await collectHistoryAttemptIndex(
     resolver,
-    WorkflowPaths.runAddressManifestPath(workspace.workspaceRoot, address)
+    WorkflowPaths.runAddressManifestPath(workspace.workspaceRoot, address),
+    definition
   );
   // The last attempt's recorded usage; a second streamed read, because the
   // lifecycle pre-pass above never parses output payloads.
@@ -2306,6 +2383,7 @@ interface RunWorkingDefinition {
     finalStep?: { status?: string };
   };
   steps: Array<{
+    type?: string;
     name?: string;
     prompt?: string;
     script?: string;

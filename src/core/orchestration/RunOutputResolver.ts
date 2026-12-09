@@ -18,6 +18,7 @@ import {
   CLI_EVENT_TYPES,
   DIFF_CHANGE_TYPES,
   FINAL_STEP_PHASES,
+  EXECUTION_STATES,
   STEP_TYPES,
   PRIOR_CONTEXT_DETAILS,
   INITIAL_TIMELINE_REVISION,
@@ -50,6 +51,7 @@ import type { StepOutputSource } from "../../utils/StepOutputText";
 import { getStepOutputText } from "../../utils/StepOutputText";
 import {
   TIMELINE_ATTEMPT_KINDS,
+  TIMELINE_ATTEMPT_START_REASONS,
   getTimelineAttemptKindForScriptOutputSource,
   TIMELINE_ATTEMPT_TERMINAL_STATES,
   TIMELINE_EVENT_TYPES,
@@ -64,6 +66,7 @@ import {
   type AttemptStartedEvent,
   type AttemptTerminatedEvent,
   type ScriptExecutionRecordedEvent,
+  type SubWorkflowSettledEvent,
 } from "../../types/WorkflowTimelineTypes";
 import { normalizeCliEvents } from "../../utils/CliEventNormalizer";
 import {
@@ -170,6 +173,10 @@ export type RunAttemptLifecycleEvent =
       /** Only yielded for phase scripts; see `phaseScriptRecordTerminates`. */
       eventType: typeof TIMELINE_EVENT_TYPES.SCRIPT_EXECUTION_RECORDED;
       phase: ExecutionPhase;
+    })
+  | (RunAttemptLifecycleRecord & {
+      eventType: typeof TIMELINE_EVENT_TYPES.SUB_WORKFLOW_SETTLED;
+      terminalState: TimelineAttemptTerminalState;
     });
 
 /**
@@ -522,7 +529,11 @@ export class RunOutputResolver {
       if (event.eventType === TIMELINE_EVENT_TYPES.ATTEMPT_STARTED) {
         yield {
           eventType: event.eventType,
-          ...lifecycleRecord(event),
+          target: event.target,
+          runIndex: event.runIndex,
+          attemptIndex: event.attemptIndex,
+          ...(event.phase !== undefined ? { phase: event.phase } : {}),
+          timestampMs: event.timestampMs,
           attemptKind: event.payload.kind,
         };
       } else if (event.eventType === TIMELINE_EVENT_TYPES.ATTEMPT_TERMINATED) {
@@ -539,6 +550,17 @@ export class RunOutputResolver {
           eventType: event.eventType,
           ...lifecycleRecord(event),
           phase: event.phase,
+        };
+      } else if (
+        event.eventType === TIMELINE_EVENT_TYPES.SUB_WORKFLOW_SETTLED
+      ) {
+        yield {
+          eventType: event.eventType,
+          ...lifecycleRecord(event),
+          terminalState:
+            event.payload.outcome.status === EXECUTION_STATES.COMPLETED
+              ? TIMELINE_ATTEMPT_TERMINAL_STATES.COMPLETED
+              : TIMELINE_ATTEMPT_TERMINAL_STATES.FAILED,
         };
       }
     }
@@ -1009,6 +1031,18 @@ export class RunOutputResolver {
           // The definition snapshot has `_runtime` stripped, so a step's
           // identity comes from the event itself, never from that snapshot.
           subWorkflowRuns.push(event.settlement);
+          const targetAccumulator = queueAccumulators.get(
+            outputTargetKey(event.attempt.target)
+          );
+          if (targetAccumulator) {
+            targetAccumulator.recordWorkflowAttempt(
+              event.attempt,
+              event.settlement.output.outcome.status ===
+                EXECUTION_STATES.COMPLETED
+                ? TIMELINE_ATTEMPT_TERMINAL_STATES.COMPLETED
+                : TIMELINE_ATTEMPT_TERMINAL_STATES.FAILED
+            );
+          }
         }
         if (
           event.kind === RUN_OUTPUT_RESOLVER_EVENT_KINDS.RUN_TERMINATED ||
@@ -1951,6 +1985,18 @@ class ProjectionAccumulator {
     }
   }
 
+  recordWorkflowAttempt(
+    attempt: ResolvedRunAttempt,
+    terminalState: TimelineAttemptTerminalState
+  ): void {
+    this.recordAttemptStart(
+      attempt,
+      TIMELINE_ATTEMPT_KINDS.AI,
+      TIMELINE_ATTEMPT_START_REASONS.INITIAL
+    );
+    this.recordAttemptTermination(attempt, terminalState);
+  }
+
   recordScriptOutput(
     attempt: ResolvedRunAttempt,
     scriptOutput: ScriptRuntimeOutput
@@ -2138,7 +2184,10 @@ function toPortableRelativePath(root: string, candidate: string): string {
 
 function lifecycleRecord(
   event:
-    AttemptStartedEvent | AttemptTerminatedEvent | ScriptExecutionRecordedEvent
+    | AttemptStartedEvent
+    | AttemptTerminatedEvent
+    | ScriptExecutionRecordedEvent
+    | SubWorkflowSettledEvent
 ): RunAttemptLifecycleRecord {
   return {
     target: event.target,

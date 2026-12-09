@@ -2,6 +2,7 @@ import * as path from "path";
 import { linkedPresetName } from "../types/StepPresetLinks";
 import {
   getExecutionRuntime,
+  getStepLifecycleRuntime,
   getScriptStepDisplayText,
 } from "../types/CtrlYokeTypes";
 import { relativePathEscapes } from "../utils/PathSecurity";
@@ -625,6 +626,7 @@ function buildStepResult(
   const enabled = step.enabled !== false;
   const status = result?.status ?? STEP_STATUS.PENDING;
   const runtime = getExecutionRuntime(step);
+  const lifecycleRuntime = getStepLifecycleRuntime(step);
   const hasRun =
     projection?.attempts !== undefined
       ? projection.attempts > 0
@@ -633,8 +635,8 @@ function buildStepResult(
         status === STEP_STATUS.FAILED ||
         status === STEP_STATUS.NO_TURN_STARTED;
   const metadata = getEffectiveMetadata(runtime, input, hasRun, isScript);
-  const startedAt = toIso(runtime?.startedAt);
-  const completedAt = toIso(runtime?.completedAt);
+  const startedAt = toIso(lifecycleRuntime?.startedAt);
+  const completedAt = toIso(lifecycleRuntime?.completedAt);
   const scriptOutput = projection?.scriptOutput;
 
   return {
@@ -659,7 +661,10 @@ function buildStepResult(
       : getFallbackLastAttempt(result, runtime, status),
     startedAt,
     completedAt,
-    durationMs: getDuration(runtime?.startedAt, runtime?.completedAt),
+    durationMs: getDuration(
+      lifecycleRuntime?.startedAt,
+      lifecycleRuntime?.completedAt
+    ),
     sessionId: isScript ? null : (runtime?.sessionId ?? null),
     preCondition: isScript ? null : toCondition(result?.preCondition),
     filesChanged: shapeFileChanges(
