@@ -649,6 +649,7 @@ describe("what a stopped child ended with, in the parent's output", () => {
           row.rowKind === OUTPUT_ROW_KINDS.SCRIPT_OUTPUT
       );
       expect(rows.find((row) => row.outputCut)?.text).toContain(markerText);
+      expect(new Set(rows.map((row) => row.key)).size).toBe(rows.length);
       if (cut.stderr && !cut.stdout) {
         expect(rows.find((row) => row.outputCut)?.text).toContain(
           "stderr tail"

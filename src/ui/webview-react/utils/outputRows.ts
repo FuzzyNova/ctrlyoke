@@ -2480,8 +2480,10 @@ function pushScriptOutputRows({
   );
   const cutLineInWindow =
     outputCutLine !== undefined ? outputCutLine - hiddenLineCount : -1;
-  if (cutLineInWindow > 0 && cutLineInWindow < visibleText.split("\n").length) {
-    const lines = visibleText.split("\n");
+  const lines =
+    cutLineInWindow > 0 ? stripTrailingNewline(visibleText).split("\n") : [];
+  if (cutLineInWindow > 0 && cutLineInWindow < lines.length) {
+    // Start a new slice at the cut so the marker sits above its first line.
     const splitSegments: string[] = [];
     for (let start = 0; start < lines.length;) {
       const end = Math.min(
@@ -2508,7 +2510,10 @@ function pushScriptOutputRows({
         .slice(0, index)
         .reduce((count, item) => count + item.split("\n").length, 0);
     rows.push({
-      key: tailWindow ? `${baseKey}:tail` : `${baseKey}:segment${index}`,
+      // A cut can split the collapsed tail into two slices; keep keys unique.
+      key: tailWindow
+        ? `${baseKey}:tail${index === 0 ? "" : index}`
+        : `${baseKey}:segment${index}`,
       rowKind: OUTPUT_ROW_KINDS.SCRIPT_OUTPUT,
       target,
       text: segment,

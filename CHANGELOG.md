@@ -9,7 +9,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- CLI run JSON and history commands now count sub-workflow step attempts and report their timing.
 - Hosted workspace viewer status keeps raw Git paths intact, so quoted filenames display and discard correctly.
 - Run import now validates every path Git will apply, including plain diff sections, and accepts non-ASCII filenames quoted with Git's octal escapes.
 - The run import preview now lists the steps that **Import and Continue** will actually run. A bundle whose manifest names a different next step, including one that claims only the final step is left, is imported view-only.
