@@ -17,6 +17,7 @@ import type {
   PromptStep,
   SubWorkflowStep,
   WorkflowStep,
+  WorkingFile,
   WorktreePresets,
 } from "../types/CtrlYokeTypes";
 import {
@@ -52,6 +53,7 @@ import {
 } from "./PromptTextResolver";
 import { getErrorMessage } from "../utils/ErrorUtils";
 import { classifySubWorkflowWorktree } from "../utils/WorktreeConfigShape";
+import { normalizeNamedWorktreeBranch } from "../utils/BranchName";
 import { pathsEqual } from "../utils/PathCasing";
 import * as path from "path";
 
@@ -340,6 +342,41 @@ export function worktreeCollisionIssueAmong(
       };
   }
   return undefined;
+}
+
+/** Validate named worktree branches when a queue mutation admits steps. */
+export function namedWorktreeAdmissionIssue(
+  workflow: WorkingFile,
+  members: readonly { stepIndex: number; step: WorkflowStep }[]
+): string | undefined {
+  const ownWorktree = workflow._runtime?.worktree;
+  const ownBranch =
+    ownWorktree?.mode === "named"
+      ? normalizeNamedWorktreeBranch(ownWorktree.branchName)
+      : classifySubWorkflowWorktree(
+          workflow.worktree,
+          workflow.worktreePresets
+        ).namedBranch;
+  const branches = members.map(({ stepIndex, step }) => ({
+    stepIndex,
+    branch:
+      isSubWorkflowStep(step) && typeof step.workflow !== "string"
+        ? classifySubWorkflowWorktree(
+            step.workflow.worktree,
+            workflow.worktreePresets
+          ).namedBranch
+        : undefined,
+  }));
+  if (ownBranch && branches.some(({ branch }) => branch === ownBranch))
+    return `append_step: named worktree branch "${ownBranch}" is held by the attached run.`;
+  const diagnosticWorkflow = {
+    ...workflow,
+    steps: [...(workflow.steps ?? [])],
+  };
+  for (const { stepIndex, step } of members)
+    diagnosticWorkflow.steps[stepIndex] = step;
+  const issue = worktreeCollisionIssueAmong(diagnosticWorkflow, branches);
+  return issue ? `append_step: ${issue.message}` : undefined;
 }
 
 /**

@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Editing a step's named worktree now refuses a branch already held by the run or shared with another member of its pending or running parallel group.
 - Re-running or continuing a format-1 run now migrates its workflow definition
   before writing it as format 2. Files missing condition-preset `usedAs` values
   are repaired when read.

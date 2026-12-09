@@ -2,7 +2,7 @@
 
 - **Found:** 2026-12-09 by Claude (bug-hunt final step, MCP review subagent)
 - **Area:** `src/mcp-server.ts`, `src/core/orchestration/RunContinuationService.ts`
-- **Severity:** medium
+- **Resolution:** fixed in this commit
 
 ## Symptom
 
