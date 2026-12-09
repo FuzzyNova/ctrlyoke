@@ -1,6 +1,7 @@
 import {
   EXECUTION_STATES,
   OUTPUT_ROW_KINDS,
+  SCRIPT_OUTPUT_SOURCES,
   STATUS_MESSAGE_SEVERITY,
   type OutputRowKind,
 } from "@root/types/DashboardConstants";
@@ -114,6 +115,17 @@ function splitBlocks(rows: readonly OutputRenderRow[]): OutputRenderRow[][] {
 
 function hasRowKind(block: readonly OutputRenderRow[], kind: OutputRowKind) {
   return block.some((row) => row.rowKind === kind);
+}
+
+function isConditionBlock(block: readonly OutputRenderRow[]): boolean {
+  const header = block.find(
+    (row) => row.rowKind === OUTPUT_ROW_KINDS.CLI_HEADER
+  );
+  if (!header || header.rowKind !== OUTPUT_ROW_KINDS.CLI_HEADER) return false;
+  return (
+    header.output.source === SCRIPT_OUTPUT_SOURCES.END_CONDITION ||
+    header.output.source === SCRIPT_OUTPUT_SOURCES.PRE_CONDITION
+  );
 }
 
 function lastEvent(rows: readonly OutputRenderRow[]): OutputRenderRow[] {
@@ -235,7 +247,7 @@ function selectLastBlock(builtRows: readonly OutputRenderRow[]) {
   const blocks = splitBlocks(builtRows);
   const last = blocks[blocks.length - 1];
   if (!last) return [];
-  if (hasRowKind(last, OUTPUT_ROW_KINDS.SCRIPT_VERDICT)) {
+  if (isConditionBlock(last)) {
     const before = blocks
       .slice(0, -1)
       .reverse()

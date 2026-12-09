@@ -421,7 +421,7 @@ describe("what a stopped child ended with, in the parent's output", () => {
       build(
         childRow({
           latestOutput: {
-            orderedEntries: [scriptEntry("all good")],
+            orderedEntries: [scriptEntry("all good", { verdict: true })],
             activityEntries: [],
           },
         })
@@ -431,6 +431,36 @@ describe("what a stopped child ended with, in the parent's output", () => {
       OUTPUT_ROW_KINDS.SUB_WORKFLOW_LATEST_LABEL,
       OUTPUT_ROW_KINDS.SCRIPT_COMMAND,
       OUTPUT_ROW_KINDS.SCRIPT_OUTPUT,
+      OUTPUT_ROW_KINDS.SCRIPT_VERDICT,
+      OUTPUT_ROW_KINDS.STATS,
+    ]);
+  });
+
+  it("does not show the previous response before a final script step", () => {
+    const promptEntry = aggregateOutput([textEvent("Step 1 answer")])
+      .orderedEntries[0];
+    const rows = latestRows(
+      build(
+        childRow({
+          stepCount: 2,
+          latestOutput: {
+            orderedEntries: [
+              promptEntry,
+              scriptEntry("all good", {
+                target: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 1 },
+                verdict: true,
+              }),
+            ],
+            activityEntries: [],
+          },
+        })
+      )
+    );
+    expect(rows.map((row) => row.rowKind)).toEqual([
+      OUTPUT_ROW_KINDS.SUB_WORKFLOW_LATEST_LABEL,
+      OUTPUT_ROW_KINDS.SCRIPT_COMMAND,
+      OUTPUT_ROW_KINDS.SCRIPT_OUTPUT,
+      OUTPUT_ROW_KINDS.SCRIPT_VERDICT,
       OUTPUT_ROW_KINDS.STATS,
     ]);
   });

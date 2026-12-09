@@ -2,7 +2,7 @@
 
 - **Found:** 2026-12-09 by bug-hunt final step (pass 3)
 - **Area:** `src/ui/webview-react/utils/childRunLatestRows.ts`
-- **Severity:** low
+- **Resolution:** fixed in this commit
 
 ## Symptom
 
