@@ -2,7 +2,7 @@
 
 - **Found:** 2026-12-09 by bug-hunt final step (claude-cli)
 - **Area:** `src/core/orchestration/ExecutionRootCoordination.ts`
-- **Severity:** medium
+- **Resolution:** fixed in this commit
 
 ## Symptom
 

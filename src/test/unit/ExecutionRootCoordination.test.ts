@@ -1215,6 +1215,36 @@ suite("ExecutionRootCoordination", function () {
       }
     });
 
+    test("a forward since read does not mark skipped notes as read", async () => {
+      const root = await tempDirectory();
+      try {
+        const { registry, reader, writer } = await twoParticipants(root);
+        await registry.readNotes(reader.participantId);
+        await registry.postNote(writer.participantId, "unread-a");
+        const question = await registry.postNote(
+          reader.participantId,
+          "question"
+        );
+        await registry.postNote(writer.participantId, "reply-b");
+
+        assert.deepStrictEqual(
+          texts(
+            await registry.readNotes(reader.participantId, {
+              since: question.seq,
+            })
+          ),
+          ["reply-b"]
+        );
+        assert.deepStrictEqual(
+          texts(await registry.readNotes(reader.participantId)),
+          ["unread-a", "reply-b"],
+          "the forward read must not mark skipped notes as read"
+        );
+      } finally {
+        await removeDirectory(root);
+      }
+    });
+
     test("participantsIfChanged reports the list only when membership changes", async () => {
       const root = await tempDirectory();
       try {

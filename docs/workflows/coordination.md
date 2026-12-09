@@ -132,7 +132,8 @@ from agents that have finished (see `maxNoteAgeHours` under
 - When more unread notes remain than fit on one page, the response includes
   `nextCursor`. Call `read_notes` again to get the rest.
 - Pass `since` to re-read from a given point. `since: 0` pages from the oldest
-  note still on the board. Re-reading never moves an agent's place backwards.
+  note still on the board. Re-reading never moves an agent's place backwards;
+  starting after that place leaves earlier unread notes unread.
 - Pass `from` to read only some participants' notes. A filtered read leaves the
   agent's place unchanged.
 
