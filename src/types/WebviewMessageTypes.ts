@@ -2150,7 +2150,7 @@ export interface GlobalSettingsUpdatedMessage {
 // GLOBAL SETTINGS DRAWER TYPES
 // ============================================================================
 
-export type SettingSource = SettingScope;
+export type SettingSource = SettingScope | "cli";
 
 export type ExternalRootDecision =
   (typeof TRUST_DECISIONS)[keyof typeof TRUST_DECISIONS];
@@ -2168,6 +2168,8 @@ export interface ExternalFileRootsByScope {
 export interface FullGlobalSettings {
   settings: CtrlYokeGlobalSettings;
   sources: Record<string, SettingSource>;
+  /** Active leaf paths supplied by the CLI overlay. */
+  cliOverlayPaths?: string[];
   worktreePresetsByScope?: Record<
     SettingWriteScope,
     CtrlYokeGlobalSettings["worktreePresets"]

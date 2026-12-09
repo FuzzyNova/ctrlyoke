@@ -197,6 +197,22 @@ export class CtrlYokeConfigService {
     this.invalidateMergedSettings();
   }
 
+  /** Leaf paths currently supplied by the CLI overlay, including seed values. */
+  getCliOverlayLeafPaths(): string[] {
+    const paths: string[] = [];
+    const walk = (value: unknown, prefix: string): void => {
+      if (value === null || typeof value !== "object" || Array.isArray(value)) {
+        if (prefix) paths.push(prefix);
+        return;
+      }
+      for (const [key, child] of Object.entries(value)) {
+        walk(child, prefix ? `${prefix}.${key}` : key);
+      }
+    };
+    if (this.cliOverlay) walk(this.cliOverlay, "");
+    return paths;
+  }
+
   /** Replace the trust-decision source (tests only; defaults to the user store). */
   setWorkspaceSettingsTrust(trust: WorkspaceSettingsTrustDecisions): void {
     this.workspaceSettingsTrust = trust;

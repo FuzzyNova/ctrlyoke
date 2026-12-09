@@ -1253,6 +1253,7 @@ export class DashboardSettingsSync {
             user: configService.getLayer("user"),
             workspace: configService.getLayer("workspace"),
           },
+          cliOverlayPaths: configService.getCliOverlayLeafPaths(),
           runHistoryPath: this.getResolvedRunHistoryPath(),
           isMultiRoot: this.host.getNamedRoots().length > 1,
           workspaceLayerSharedWithUser:

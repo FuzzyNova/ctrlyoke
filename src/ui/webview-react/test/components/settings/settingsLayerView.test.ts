@@ -46,6 +46,44 @@ describe("buildScopeSettingsView", () => {
     expect(view.sources["server.autoStart"]).toBe(USER);
   });
 
+  it("applies active CLI overlay leaves over both scope views", () => {
+    const overlaid = makeFull(
+      { server: { port: 4000, bindAddress: "127.0.0.1" } },
+      { server: { port: 5000 } },
+      {
+        settings: {
+          ...CTRLYOKE_SETTINGS_DEFAULTS,
+          server: {
+            ...CTRLYOKE_SETTINGS_DEFAULTS.server,
+            port: 9000,
+            bindAddress: "0.0.0.0",
+            tls: { ...CTRLYOKE_SETTINGS_DEFAULTS.server.tls, enabled: true },
+          },
+          diagnostics: {
+            ...CTRLYOKE_SETTINGS_DEFAULTS.diagnostics,
+            verboseLogging: true,
+          },
+        },
+        cliOverlayPaths: [
+          "server.port",
+          "server.bindAddress",
+          "server.tls.enabled",
+          "diagnostics.verboseLogging",
+        ],
+      }
+    );
+
+    for (const scope of [USER, WORKSPACE]) {
+      const view = buildScopeSettingsView(overlaid, scope);
+      expect(view.settings.server.port).toBe(9000);
+      expect(view.settings.server.bindAddress).toBe("0.0.0.0");
+      expect(view.settings.server.tls.enabled).toBe(true);
+      expect(view.settings.diagnostics.verboseLogging).toBe(true);
+      expect(view.sources["server.port"]).toBe("cli");
+      expect(view.sources["diagnostics.verboseLogging"]).toBe("cli");
+    }
+  });
+
   it("has no source for a key neither layer sets and keeps the default", () => {
     const view = buildScopeSettingsView(full, WORKSPACE);
     expect(view.sources["terminal.shellExecutable"]).toBeUndefined();
