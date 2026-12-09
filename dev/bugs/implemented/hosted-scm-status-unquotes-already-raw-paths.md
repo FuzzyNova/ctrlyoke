@@ -2,7 +2,7 @@
 
 - **Found:** 2026-12-09 by the bug-hunt workflow final step (claude-cli)
 - **Area:** `src/server/HostedWorkspaceViewerService.ts` (`getRepoStatus` / the status parser around lines 1834–1880), `src/utils/GitPath.ts`
-- **Severity:** medium
+- **Resolution:** fixed in this commit
 
 ## Symptom
 

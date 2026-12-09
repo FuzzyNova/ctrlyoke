@@ -2910,6 +2910,33 @@ suite("HostedWorkspaceViewerService", function () {
       });
     });
 
+    test("keeps quote-named raw status paths and discards the exact file", async function () {
+      if (process.platform === "win32") this.skip();
+
+      const root = createWorkspace();
+      runGit(root, "init");
+      configureGitIdentity(root);
+      commitFile(root, "x", "original\n", "initial");
+      fs.writeFileSync(path.join(root, "x"), "edited\n");
+      fs.writeFileSync(path.join(root, '"x"'), "untracked\n");
+
+      const svc = new HostedWorkspaceViewerService(root);
+      const result = await svc.getStatus();
+
+      assert.ok(
+        result.files.some(
+          (file) => file.path === '"x"' && file.kind === "untracked"
+        )
+      );
+      await svc.discardFile('"x"');
+
+      assert.strictEqual(fs.existsSync(path.join(root, '"x"')), false);
+      assert.strictEqual(
+        fs.readFileSync(path.join(root, "x"), "utf8"),
+        "edited\n"
+      );
+    });
+
     test("preserves unusual and renamed paths for reading and staging", async () => {
       const root = createWorkspace();
       runGit(root, "init");

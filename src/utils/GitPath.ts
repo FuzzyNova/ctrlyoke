@@ -4,9 +4,10 @@ export function decodeGitPath(p: string): string {
 
   const bytes: number[] = [];
   for (let index = 1; index < p.length - 1; index++) {
-    const character = p[index] ?? "";
+    const character = String.fromCodePoint(p.codePointAt(index) ?? 0);
     if (character !== "\\") {
       bytes.push(...Buffer.from(character, "utf8"));
+      if (character.length === 2) index++;
       continue;
     }
 

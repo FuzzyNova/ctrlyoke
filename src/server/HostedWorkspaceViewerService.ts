@@ -132,7 +132,6 @@ import {
 } from "../types/DashboardConstants";
 import { pathsEqual } from "../utils/PathCasing";
 import { streamFileLines } from "../utils/TextLines";
-import { decodeGitPath } from "../utils/GitPath";
 import {
   COMPLETION_ALL_FILES_SKIP_DIRECTORIES,
   homeWorkspacePathFilter,
@@ -1837,7 +1836,7 @@ export class HostedWorkspaceViewerService {
       const filePath = entry.path;
       const renamedFrom = entry.originalPath;
 
-      const normalized = normalizeScmPath(decodeGitPath(filePath));
+      const normalized = normalizeScmPath(filePath);
       if (!normalized) {
         continue;
       }
@@ -1871,7 +1870,7 @@ export class HostedWorkspaceViewerService {
       });
 
       if (renamedFrom) {
-        const oldPath = normalizeScmPath(decodeGitPath(renamedFrom));
+        const oldPath = normalizeScmPath(renamedFrom);
         if (oldPath) {
           const oldAbsPath = path.resolve(repoRoot, oldPath);
           if (isPathWithinAnyDirectory(oldAbsPath, trustedRoots)) {
