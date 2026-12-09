@@ -50,7 +50,7 @@ export const WorkflowDropdownHeader: React.FC<WorkflowDropdownHeaderProps> = ({
                 placeholder="Search workflows"
                 value={searchValue}
                 onChange={(event) => onSearchChange(event.target.value)}
-                className="w-full h-6 pl-7 pr-2 text-xs font-normal normal-case tracking-normal bg-input-bg text-input-fg border border-input-border rounded-sm outline-hidden focus:border-focus-border"
+                className="w-full h-(--cy-exit-button-size) pl-7 pr-2 text-xs font-normal normal-case tracking-normal bg-input-bg text-input-fg border border-input-border rounded-sm outline-hidden focus:border-focus-border"
               />
             </div>
             {showFilters && onToggleFilters && (
@@ -64,7 +64,7 @@ export const WorkflowDropdownHeader: React.FC<WorkflowDropdownHeaderProps> = ({
                   filtersOpen ? "Close workflow filters" : "Filter workflows"
                 }
                 aria-expanded={filtersOpen}
-                className={`control-button flex h-6 w-6 appearance-none items-center justify-center rounded-sm border p-0 leading-none transition-colors ${
+                className={`control-button flex h-(--cy-exit-button-size) w-(--cy-exit-button-size) appearance-none items-center justify-center rounded-sm border p-0 leading-none transition-colors ${
                   filtersOpen || filtersActive
                     ? "border-focus-border bg-btn-bg text-btn-fg"
                     : "border-btn-border bg-btn-secondary-bg text-btn-secondary-fg hover:bg-btn-secondary-hover"

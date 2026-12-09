@@ -2,6 +2,14 @@ import React from "react";
 import { ExitButton } from "@components/shared";
 import { Icon } from "../shared/Icon";
 
+/**
+ * Icon button in the drawer header (back, and actions such as the run panel's
+ * newer/older arrows). The same size as the header's ExitButton, so the row
+ * grows together on a touchscreen.
+ */
+export const DROPDOWN_DRAWER_HEADER_BUTTON_CLASS =
+  "flex h-(--cy-exit-button-size) w-(--cy-exit-button-size) shrink-0 items-center justify-center rounded-sm text-description-fg hover:bg-list-hover-bg hover:text-foreground disabled:cursor-default disabled:opacity-30 disabled:hover:bg-transparent";
+
 interface DropdownDrawerHeaderProps {
   /** Main title, truncated to one line. */
   title: string;
@@ -33,7 +41,7 @@ export const DropdownDrawerHeader: React.FC<DropdownDrawerHeaderProps> = ({
       onClick={onBack}
       title={backLabel}
       aria-label={backLabel}
-      className="flex h-6 w-6 shrink-0 items-center justify-center rounded-sm text-description-fg hover:bg-list-hover-bg hover:text-foreground"
+      className={DROPDOWN_DRAWER_HEADER_BUTTON_CLASS}
     >
       <Icon name="chevron-left" className="text-sm" />
     </button>

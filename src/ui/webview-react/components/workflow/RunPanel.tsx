@@ -1,5 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { DropdownDrawerHeader } from "./DropdownDrawerHeader";
+import {
+  DropdownDrawerHeader,
+  DROPDOWN_DRAWER_HEADER_BUTTON_CLASS,
+} from "./DropdownDrawerHeader";
 import { ConfirmDeleteOperationModal } from "../shared/ConfirmDeleteOperationModal";
 import { VirtualizedDropdownList } from "../shared";
 import { RunSummaryRow, type RunPanelRow } from "./RunSummaryRow";
@@ -226,7 +229,7 @@ export const RunPanel: React.FC<RunPanelProps> = ({
           disabled={!canGoNewer}
           title="Newer run"
           aria-label="Newer run"
-          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-sm text-description-fg hover:bg-list-hover-bg hover:text-foreground disabled:cursor-default disabled:opacity-30 disabled:hover:bg-transparent"
+          className={DROPDOWN_DRAWER_HEADER_BUTTON_CLASS}
         >
           <Icon name="arrow-up" className="text-sm" />
         </button>
@@ -238,7 +241,7 @@ export const RunPanel: React.FC<RunPanelProps> = ({
           disabled={!canGoOlder}
           title="Older run"
           aria-label="Older run"
-          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-sm text-description-fg hover:bg-list-hover-bg hover:text-foreground disabled:cursor-default disabled:opacity-30 disabled:hover:bg-transparent"
+          className={DROPDOWN_DRAWER_HEADER_BUTTON_CLASS}
         >
           <Icon name="arrow-down" className="text-sm" />
         </button>

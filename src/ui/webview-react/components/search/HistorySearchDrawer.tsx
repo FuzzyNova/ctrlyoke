@@ -714,7 +714,7 @@ export function HistorySearchDrawer() {
         ${isOpen ? "translate-y-0" : "-translate-y-full pointer-events-none"}`}
       aria-hidden={!isOpen}
     >
-      <div className="flex items-center justify-between px-2 h-[30px] border-b border-panel-border shrink-0">
+      <div className="cy-panel-header justify-between px-2">
         <div className="flex items-center gap-1 text-description-fg">
           <Icon name="search" className="text-sm" />
           <span

@@ -17,6 +17,7 @@ export {
   type KeyValueRowsEditorProps,
 } from "./KeyValueRowsEditor";
 export { ExitButton } from "./ExitButton";
+export { HeaderResetAllButton } from "./HeaderResetAllButton";
 export { CopyButton } from "./CopyButton";
 export {
   LabelActionLink,

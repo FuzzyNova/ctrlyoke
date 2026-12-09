@@ -134,6 +134,7 @@ import {
   SchemaFormField,
   AutoResumeStatusRow,
   ExitButton,
+  HeaderResetAllButton,
   LabelActionLink,
   filterExplicitSecretGrants,
   useSecretGrantOptions,
@@ -1881,7 +1882,7 @@ const WorkflowPropertiesPanelInner: React.FC<{
     >
       {/* Section Header — clickable to collapse in desktop mode; non-interactive in mobile */}
       <div
-        className={`flex items-center justify-between h-[30px] px-2 border-b border-panel-border${isMobileMode ? "" : " cursor-pointer select-none"}`}
+        className={`cy-panel-header justify-between px-2${isMobileMode ? "" : " cursor-pointer select-none"}`}
       >
         <div className="flex min-w-0 flex-1 items-center gap-1 text-description-fg hover:text-foreground transition-colors">
           {isMobileMode ? (
@@ -1902,18 +1903,13 @@ const WorkflowPropertiesPanelInner: React.FC<{
               {sectionHeaderContent}
             </button>
           )}
-          <button
-            type="button"
-            className="ml-1 flex h-6 w-6 shrink-0 items-center justify-center rounded-sm opacity-60 transition-all hover:bg-toolbar-hover-bg hover:opacity-100"
+          <HeaderResetAllButton
+            label="Reset all to defaults"
             onClick={(e) => {
               e.stopPropagation();
               handleResetAllToDefault();
             }}
-            title="Reset all to defaults"
-            aria-label="Reset all to defaults"
-          >
-            <Icon name="debug-restart" className="text-xs" />
-          </button>
+          />
         </div>
         {onRequestClose && (
           <ExitButton

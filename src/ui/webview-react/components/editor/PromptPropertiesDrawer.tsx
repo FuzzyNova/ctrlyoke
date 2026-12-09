@@ -84,6 +84,7 @@ import {
   AnimatedSection,
   AutoResumeStatusRow,
   ExitButton,
+  HeaderResetAllButton,
   AdditionalArgsEditor,
 } from "../shared";
 import {
@@ -769,15 +770,10 @@ export const PromptPropertiesDrawer: React.FC<PromptPropertiesDrawerProps> = ({
           <Icon name="settings" className="text-xs leading-none" />
           <span>Prompt Properties</span>
         </h3>
-        <button
-          type="button"
-          className="ml-1 flex h-6 w-6 shrink-0 items-center justify-center rounded-sm opacity-60 transition-all hover:bg-toolbar-hover-bg hover:opacity-100"
+        <HeaderResetAllButton
+          label="Reset all to inherit"
           onClick={handleResetAllToInherit}
-          title="Reset all to inherit"
-          aria-label="Reset all to inherit"
-        >
-          <Icon name="debug-restart" className="text-xs" />
-        </button>
+        />
         <ExitButton
           className="ml-2"
           onClick={onClose}

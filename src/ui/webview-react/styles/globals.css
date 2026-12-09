@@ -1296,6 +1296,11 @@ body.vscode-high-contrast-light {
    (`.cy-section-header-btn`) stay below the primary touch target. A
    collapsed Output or Editor panel is exactly its header row, so the panel
    layout reads --cy-section-header-height (hooks/usePanelCollapsedSize.ts).
+   Every other panel or drawer title bar (`.cy-panel-header`: Steps,
+   Workflow Properties, Settings, Search History) shares that height so the
+   side-by-side panels' headers stay aligned. ExitButton and the find
+   widgets' buttons size from --cy-exit-button-size, the same as a section
+   header button.
    The header overflow menu (HeaderOverflowMenu) is taller still: its popup
    (`.cy-overflow-menu`) re-points --cy-touch-target at
    --cy-overflow-menu-touch-target, so its rows and buttons are 8px taller.
@@ -1312,6 +1317,7 @@ body.vscode-high-contrast-light {
   --cy-editor-footer-height: 2.5rem;
   --cy-section-header-height: 30px;
   --cy-section-header-button: 24px;
+  --cy-exit-button-size: var(--cy-section-header-button);
 }
 
 @media (pointer: coarse) {
@@ -1730,6 +1736,15 @@ button .cy-lucide-icon {
            pl-2 pr-1 border-b border-panel-border bg-sidebar-bg;
   }
 
+  /* Title bar of every other panel or drawer (Steps, Workflow Properties,
+     Settings, Search History). Same height as `.cy-section-header` so the
+     side-by-side panels line up; padding and background stay with each. Pair
+     its buttons with `.cy-section-header-btn`. */
+  .cy-panel-header {
+    @apply flex shrink-0 items-center h-(--cy-section-header-height)
+           border-b border-panel-border;
+  }
+
   /* The bar a collapsed Output or Editor panel shows in place of its section
      header (OutputSection's collapsed header, PanelBar). It is the header's
      height because the collapsed panel is exactly that tall
@@ -1767,10 +1782,10 @@ button .cy-lucide-icon {
     @apply shrink-0 whitespace-nowrap text-right text-xs tabular-nums text-description-fg;
   }
 
-  /* Compact square icon button (`icon-btn` + this class), the same 24px as
+  /* Compact square icon button (`icon-btn` + this class), the same size as
      the widget's ExitButton, packed tightly the way VS Code's are. */
   .cy-find-widget-button {
-    @apply h-6 w-6 shrink-0 p-0;
+    @apply h-(--cy-exit-button-size) w-(--cy-exit-button-size) shrink-0 p-0;
   }
 
   /* An option toggle (`icon-btn` + this class) shows its pressed state the way

@@ -72,7 +72,7 @@ export function SettingsSearchBar({
       </span>
       <button
         type="button"
-        className="icon-btn shrink-0 px-1.5 py-1 text-description-fg hover:text-foreground"
+        className="icon-btn cy-find-widget-button"
         onClick={() => onNavigate(-1)}
         title="Previous match"
         aria-label="Previous match"
@@ -81,7 +81,7 @@ export function SettingsSearchBar({
       </button>
       <button
         type="button"
-        className="icon-btn shrink-0 px-1.5 py-1 text-description-fg hover:text-foreground"
+        className="icon-btn cy-find-widget-button"
         onClick={() => onNavigate(1)}
         title="Next match"
         aria-label="Next match"

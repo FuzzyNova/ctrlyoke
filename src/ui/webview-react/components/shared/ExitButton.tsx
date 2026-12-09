@@ -19,11 +19,13 @@ interface ExitButtonProps extends Omit<
  * (CodeMirror's search panel) that must match it.
  */
 export const EXIT_BUTTON_CLASS =
-  "control-button flex h-6 w-6 appearance-none items-center justify-center rounded-sm border border-btn-border bg-btn-secondary-bg p-0 leading-none text-btn-secondary-fg transition-colors hover:bg-btn-secondary-hover";
+  "control-button flex h-(--cy-exit-button-size) w-(--cy-exit-button-size) appearance-none items-center justify-center rounded-sm border border-btn-border bg-btn-secondary-bg p-0 leading-none text-btn-secondary-fg transition-colors hover:bg-btn-secondary-hover";
 export const EXIT_BUTTON_ICON_CLASS = "block leading-none";
 
 /**
- * Standard icon-only control for dismissing a panel, drawer, or popup.
+ * Standard icon-only control for dismissing a panel, drawer, or popup. Sized
+ * by --cy-exit-button-size, so it grows on a touchscreen with the section
+ * header buttons it sits beside.
  */
 export const ExitButton: React.FC<ExitButtonProps> = ({
   className = "",

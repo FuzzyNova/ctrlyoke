@@ -400,7 +400,7 @@ export function GlobalSettingsDrawer() {
       }}
     >
       {/* Title bar — always visible, never scrolls */}
-      <div className="flex items-center justify-between px-2 h-[30px] border-b border-panel-border shrink-0">
+      <div className="cy-panel-header justify-between px-2">
         <div className="flex items-center gap-1 text-description-fg">
           <Icon name="settings-gear" className="text-sm" />
           <span className="text-sm font-semibold uppercase tracking-wide ml-0.5">
@@ -438,11 +438,12 @@ export function GlobalSettingsDrawer() {
               activeTooltip="Close search"
               inactiveTooltip="Search settings (Ctrl+F)"
               ariaLabel="Search settings"
+              className="icon-btn cy-section-header-btn"
             />
           </span>
           <button
             type="button"
-            className="icon-btn py-1 px-1"
+            className="icon-btn cy-section-header-btn"
             title="Open settings file"
             aria-label="Open settings file"
             onClick={() => openSettingsFile(activeScope, vscode)}

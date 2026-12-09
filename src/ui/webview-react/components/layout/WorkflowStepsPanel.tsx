@@ -1787,7 +1787,7 @@ const WorkflowStepsPanelInner: React.FC<{
       {/* Header — clickable to collapse in desktop mode; non-interactive in mobile */}
       <div
         ref={headerRef}
-        className={`flex items-center h-[30px] px-2 border-b border-panel-border bg-sidebar-bg shrink-0 transition-colors${isMobileMode ? "" : " cursor-pointer select-none text-description-fg hover:text-foreground"}`}
+        className={`cy-panel-header px-2 bg-sidebar-bg transition-colors${isMobileMode ? "" : " cursor-pointer select-none text-description-fg hover:text-foreground"}`}
         {...(isMobileMode ? {} : headerTap)}
         role={isMobileMode ? undefined : "button"}
         aria-label={isMobileMode ? undefined : "Collapse steps"}
@@ -1815,7 +1815,8 @@ const WorkflowStepsPanelInner: React.FC<{
         )}
         {onRequestSidebar && (
           <button
-            className="flex items-center justify-center w-[20px] h-[20px] rounded-sm text-description-fg hover:text-foreground hover:bg-toolbar-hover-bg transition-colors"
+            type="button"
+            className="icon-btn cy-section-header-btn"
             {...requestSidebarTap}
             title="Collapse to sidebar"
             aria-label="Collapse steps to sidebar"

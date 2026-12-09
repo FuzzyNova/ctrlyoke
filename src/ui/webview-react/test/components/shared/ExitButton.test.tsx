@@ -4,13 +4,13 @@ import userEvent from "@testing-library/user-event";
 import { ExitButton } from "@components/shared/ExitButton";
 
 describe("ExitButton", () => {
-  it("uses the shared 24px control styling and centers its icon", () => {
+  it("sizes from the touch-aware exit button size and centers its icon", () => {
     render(<ExitButton aria-label="Close panel" />);
 
     const button = screen.getByRole("button", { name: "Close panel" });
     expect(button).toHaveClass(
-      "h-6",
-      "w-6",
+      "h-(--cy-exit-button-size)",
+      "w-(--cy-exit-button-size)",
       "control-button",
       "appearance-none",
       "p-0",
