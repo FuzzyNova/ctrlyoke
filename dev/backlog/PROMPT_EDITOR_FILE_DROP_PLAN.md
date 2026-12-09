@@ -1,7 +1,8 @@
 # Prompt Editor File Drop Plan
 
-**Status:** Not started (2026-12-09). Blocked on the spike in
-[Step 0](#step-0-spike-what-a-drop-actually-delivers).
+**Status:** Not started. Spike done on macOS (2026-12-09); see
+[Spike results](#spike-results-2026-12-09). Remote-SSH/WSL and Windows are
+still untested.
 
 ## Goal
 
@@ -39,38 +40,80 @@ inserted at the drop point:
 
 ## Drop sources
 
-| Source                                                           | Expected `dataTransfer`                                                                                                                                                                                       | Can the path be resolved?                      |
-| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
-| VS Code Explorer or editor tab → dashboard panel (`WebviewView`) | Probably `text/uri-list` and/or `application/vnd.code.uri-list` with `file://` (or `vscode-remote://`) URIs. VS Code may only pass the drop to a webview while **Shift** is held. **Unverified, see Step 0.** | Yes, on the host                               |
-| Finder / Windows Explorer → dashboard panel                      | `Files` only. Electron no longer exposes `File.path` to the renderer, and Chromium adds no `text/uri-list` for OS file drags.                                                                                 | No: name, size and bytes only                  |
-| Anything → hosted browser dashboard                              | `Files` only                                                                                                                                                                                                  | No                                             |
-| A drag source inside the dashboard                               | Nothing today. Step reordering uses dnd-kit pointer events, not native drag and drop, so nothing reaches `dataTransfer`.                                                                                      | Yes, once the source sets a ctrlyoke MIME type |
+| Source                                    | What arrives                                                          | Shift needed?       | Path known?                       |
+| ----------------------------------------- | --------------------------------------------------------------------- | ------------------- | --------------------------------- |
+| VS Code Explorer → dashboard panel        | URIs and absolute paths, no file contents                             | Yes                 | Yes, on the host                  |
+| VS Code editor tab → dashboard panel      | Nothing usable: VS Code cancels the drag as it enters the webview     | —                   | Not supported                     |
+| Text selected in a VS Code editor → panel | Never leaves the source editor                                        | —                   | Not supported                     |
+| Finder → dashboard panel                  | `Files` only: name, MIME type, size, bytes                            | Yes, to be reliable | No                                |
+| Finder → hosted browser dashboard         | `Files` only                                                          | No                  | No                                |
+| A drag source inside the dashboard        | Nothing today (dnd-kit uses pointer events, not native drag and drop) | No                  | Yes, once it sets a ctrlyoke MIME |
 
-## Step 0: spike what a drop actually delivers
+## Spike results (2026-12-09)
 
-This needs a person dragging with a real mouse. Playwright can dispatch a
-synthetic `DragEvent` with a hand-built `DataTransfer`, which is good for
-testing our handler, but it cannot reproduce what VS Code's workbench or the
-OS put in a real drop. The open questions are about exactly that.
+Gathered on macOS with a temporary capture-phase `dragenter` / `dragover` /
+`drop` logger on the webview's `window` (not committed). Playwright cannot do
+this: it can dispatch a synthetic `DragEvent`, which is fine for our own tests,
+but not reproduce what VS Code's workbench or the OS put in a real drop.
 
-Add a temporary `dragenter` / `dragover` / `drop` listener on the editor that
-logs, through `WebviewLog`, `dataTransfer.types`, each type's `getData()`
-value and each `files[i]`'s `name`, `type` and `size`. Then record the
-results for:
+### VS Code Explorer
 
-1. A file dragged from the VS Code Explorer onto the panel, with and without
-   Shift.
-2. A folder from the Explorer, and several files at once.
-3. An editor tab dragged onto the panel.
-4. A file from Finder (and from Windows Explorer when available), with and
-   without Shift.
-5. The same OS drag onto the hosted dashboard in a browser.
-6. A Remote-SSH or WSL window, to see the URI scheme.
+- **Without Shift the webview receives no drag events at all.** The workbench
+  keeps the drag for its own editor-group drop overlay. Because of this the
+  webview cannot show a "hold Shift" hint at the moment it is needed.
+- **With Shift the drop reaches the editor** with these types:
 
-Write the results into this document before Step 1. If the panel never
-receives Explorer drops, even with Shift, the in-workspace path only works
-through dashboard-internal drag sources (Step 4) and OS drops matched back to
-the repo (Step 3).
+  | Type                            | Content                                                             |
+  | ------------------------------- | ------------------------------------------------------------------- |
+  | `application/vnd.code.uri-list` | **Every** selected URI, `\r\n`-separated. Read this one.            |
+  | `text/uri-list`                 | **Only the first** URI, even with 8 files selected. Fallback only.  |
+  | `text/plain`                    | Absolute paths, `\n`-separated.                                     |
+  | `codefiles`                     | JSON array of absolute paths.                                       |
+  | `resourceurls`, `codeeditors`   | JSON (URIs; editor inputs). Present for files, absent for a folder. |
+
+- `dataTransfer.files` is empty: no contents are attached.
+- A **folder** arrives like a file, as a `file://` URI with no trailing slash,
+  so the host must `stat` each path to pick a file or directory reference.
+
+### VS Code editor tab
+
+With Shift the drag enters the webview carrying `resourceurls`, `codeeditors`
+and `application/vnd.code.uri-list`, then leaves within 2 ms and never drops
+(seen twice). Tab drags are not supported; don't design for them.
+
+### Text dragged from a VS Code editor
+
+Even with Shift, a text selection drag stays in its source editor and drops
+there. Nothing reaches the webview.
+
+### Finder
+
+- `File.path` is absent (current Electron), **even for files inside the
+  repo**. Only `name`, `type`, `size` and the bytes are available, so an
+  in-repo file dropped from Finder can only be recognized by the match in
+  Step 3.
+- Several files drop together (2 and 5 files tested).
+- A **folder** arrives as a `File` with the folder's name, an empty `type` and
+  a small size (`scripts`, 128 bytes). Detect it with
+  `item.webkitGetAsEntry()?.isDirectory` and refuse it; don't upload it.
+- **Without Shift it is unreliable.** Dragging across the editor area first
+  produced no events. Entering the panel directly usually produced a
+  `dragenter` followed by a `dragleave` within ~5 ms (VS Code's overlay taking
+  over); one such drop did land. **With Shift every drop landed.**
+- Real files exceed the 15 MiB limit easily: one multi-file drop held an
+  11 MB `.numbers` file and a 22 MB PDF.
+- Today, a Shift-drop of a `.md` file from Finder onto the production panel
+  inserts the file's **contents**, CodeMirror's default described above.
+
+### Hosted browser dashboard
+
+Finder drops work without Shift and carry `Files` only, as expected (PNG,
+3 MB `.mov`, `.js`, `.zip` tested).
+
+### Not yet tested
+
+Remote-SSH / WSL (URI scheme of Explorer drops) and Windows (Explorer drops
+and whether Shift behaves the same).
 
 ## Step 1: webview drop handler
 
@@ -86,8 +129,11 @@ the repo (Step 3).
   1. `application/vnd.ctrlyoke.file-ref` (from our own drag sources): it
      carries workspace-relative paths, so insert the references at once.
   2. `application/vnd.code.uri-list`, then `text/uri-list`: send the URIs to the
-     host (Step 2) behind a placeholder.
+     host (Step 2) behind a placeholder. `text/uri-list` holds only the first
+     URI of a multi-selection, so it is only a fallback.
   3. `dataTransfer.files`: upload each file (Step 2) behind a placeholder.
+     Skip folders (`webkitGetAsEntry()?.isDirectory`) and say so, and refuse
+     files over the size limit before reading them.
   4. Anything else (plain text): fall through to CodeMirror's default.
 - Several items insert space-separated references, followed by a trailing
   space as the image paste does.
@@ -103,7 +149,8 @@ Add two request/reply pairs next to `SAVE_PASTED_IMAGE`, routed through
 
 - **`RESOLVE_DROPPED_URIS` → `DROPPED_URIS_RESOLVED`.** For each URI:
   - Inside a workspace root: reply with the relative path, or a directory
-    reference for a directory. Parse with `vscode.Uri.parse` and resolve with
+    reference for a directory. The URI has no trailing slash for a folder,
+    so `stat` it to decide. Parse with `vscode.Uri.parse` and resolve with
     the workspace roots, so `vscode-remote://` and other non-`file` schemes
     work. A webview that accepts only `file://` breaks under Remote-SSH.
   - Outside the workspace: the host reads the file itself and saves it as an
@@ -128,7 +175,11 @@ attachment.
 
 - Reuse `MAX_PASTED_IMAGE_BYTES` (15 MiB, matched by the hosted server's body
   limit) for uploaded drops, checked in the webview before reading the bytes.
-  Host-side copies of out-of-workspace files can use the same limit.
+  The spike hit 11 MB and 22 MB files in one ordinary drop, so expect users to
+  meet this limit; the message should name the file and the limit. Raising it
+  means sending the bytes in chunks rather than one base64 `postMessage`.
+- Host-side copies of out-of-workspace Explorer files never cross
+  `postMessage`, so they can allow a larger limit.
 - Folders from outside the workspace are refused with a message rather than
   copied.
 - Decide on a type policy: either allow any file within the size limit, or
@@ -155,10 +206,18 @@ drop on any other text field still produces something useful):
 
 ## Discoverability
 
-If Step 0 shows that Explorer drops need Shift, show a small hint while a drag
-is over the panel ("Hold Shift to drop into the prompt") — if the webview gets
-any `dragenter` before Shift is held. Mention the behavior in the prompt
-editor's docs page either way.
+In the VS Code panel, drops need Shift: Explorer drags never reach the webview
+without it, and Finder drags only sometimes do. Because a drag without Shift
+produces no events, a hint cannot appear during the drag. Instead:
+
+- Mention "Shift+drag files here to reference them" in static text the user
+  already sees, such as the empty prompt editor's placeholder or its help
+  tooltip, in the VS Code panel only (the hosted dashboard does not need
+  Shift).
+- When a Finder drag does reach the webview without Shift and then leaves
+  within a few milliseconds, nothing useful can be done; don't try to detect
+  it.
+- Document the Shift requirement on the prompt editor's docs page.
 
 ## Tests
 
@@ -173,4 +232,4 @@ editor's docs page either way.
 ## Docs and changelog
 
 Describe dropping files in the prompt editor's docs page, including the Shift
-requirement if there is one. Add an **Added** entry under `## [Unreleased]`.
+requirement in VS Code. Add an **Added** entry under `## [Unreleased]`.
