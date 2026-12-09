@@ -3,6 +3,7 @@ import type { WorkingFile } from "../../types/CtrlYokeTypes";
 import { STEP_TYPES } from "../../types/DashboardConstants";
 import { expandStepPresetReferences } from "../../types/StepPresetLinks";
 import { getErrorMessage } from "../../utils/ErrorUtils";
+import { migrateWorkflowAndRunToCurrent } from "../../utils/FormatMigrations";
 import {
   assertWritableSchema,
   isNewerSchemaError,
@@ -49,7 +50,8 @@ export function normalizeParsedWorkingFile(
     parsed,
     `${workingFilePath.split(/[\\/]/).pop()} (JSON)`
   );
-  const workingFile = stripLegacyWorkingFileLineageMetadata(parsed);
+  const migrated = migrateWorkflowAndRunToCurrent(parsed) as WorkingFile;
+  const workingFile = stripLegacyWorkingFileLineageMetadata(migrated);
   // Older parallel retries could persist a captured prompt session on the
   // queue's current step (a workflow lane wrapper). It is not meaningful on
   // that runtime arm and makes the otherwise valid childRun arm fail schema

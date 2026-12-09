@@ -7,6 +7,7 @@ import {
   resolveConditionPreset,
 } from "../../types/ConditionPresetResolver";
 import type { ConditionPreset } from "../../types/CtrlYokeTypes";
+import { migrateWorkflowAndRunToCurrent } from "../../utils/FormatMigrations";
 import {
   CONDITION_PRESET_USED_AS,
   CONDITION_USE_SITES,
@@ -92,6 +93,21 @@ suite("ConditionPresetResolver", () => {
       retryPrompt: "preset retry",
       env: { A: "1" },
     });
+  });
+
+  test("repairs a stamped format-2 preset before resolving its end condition", () => {
+    const repaired = migrateWorkflowAndRunToCurrent({
+      schemaVersion: 2,
+      conditions: { committed: { script: "git status", maxRetries: 2 } },
+      steps: [],
+    }) as { conditions: Record<string, ConditionPreset> };
+    const result = resolveConditionPreset(
+      repaired.conditions,
+      { use: "committed" },
+      END_CONDITION
+    );
+    assert.ok(result.resolved);
+    assert.strictEqual(repaired.conditions.committed.usedAs, "endCondition");
   });
 
   test("never carries the preset's mcp flag into the resolved condition", () => {

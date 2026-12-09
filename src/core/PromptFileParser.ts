@@ -142,7 +142,7 @@ import {
   PERSISTED_STORES,
   type NewerSchemaError,
 } from "../utils/PersistedSchemaGuard";
-import { migrateToCurrent } from "../utils/FormatMigrations";
+import { migrateWorkflowAndRunToCurrent } from "../utils/FormatMigrations";
 import { loadYamlDocument, WORKFLOW_YAML_SCHEMA } from "./WorkflowYamlSchema";
 import { getErrorMessage } from "../utils/ErrorUtils";
 
@@ -940,13 +940,9 @@ export class PromptFileParser {
     warnings: WorkflowValidationWarning[];
   } {
     this.assertSupportedWorkflowSchema(source, contentPath, format);
-    let parsed = migrateToCurrent(
-      PERSISTED_STORES.WORKFLOW_DEFINITION,
-      source
-    ).doc;
-    if (!markdownFrontmatter && isObject(parsed) && parsed._runtime) {
-      parsed = migrateToCurrent(PERSISTED_STORES.RUN_FILE, parsed).doc;
-    }
+    let parsed = markdownFrontmatter
+      ? source
+      : migrateWorkflowAndRunToCurrent(source);
     if (markdownFrontmatter) return { parsed, issues: [], warnings: [] };
 
     // The read boundary for linked steps: the schema checks the authored

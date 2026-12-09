@@ -95,7 +95,7 @@ function migrateSettingsV1ToV2(doc: unknown): unknown {
 }
 
 /** Add the intended use to each preset in a workflow and its inline children. */
-function migrateWorkflowV1ToV2(doc: unknown): unknown {
+function inferMissingConditionPresetUses(doc: unknown): unknown {
   function visit(value: unknown, definition: boolean): unknown {
     if (Array.isArray(value)) return value.map((item) => visit(item, false));
     if (!isJsonObject(value)) return value;
@@ -141,9 +141,33 @@ function migrateWorkflowV1ToV2(doc: unknown): unknown {
     return next;
   }
   const result = visit(doc, true);
+  return result;
+}
+
+function migrateWorkflowV1ToV2(doc: unknown): unknown {
+  const result = inferMissingConditionPresetUses(doc);
   if (isJsonObject(result) && typeof result.schemaVersion === "number")
     result.schemaVersion = 2;
   return result;
+}
+
+/** Migrate authored workflow and optional run state, repairing missing preset uses. */
+export function migrateWorkflowAndRunToCurrent(
+  source: unknown
+): unknown {
+  let migrated = migrateToCurrent(
+    PERSISTED_STORES.WORKFLOW_DEFINITION,
+    source
+  ).doc;
+  if (isJsonObject(migrated)) {
+    // Format-2 files can also have been stamped by the old run-file reader
+    // without receiving the workflow migration. Repair only absent values.
+    migrated = inferMissingConditionPresetUses(migrated);
+  }
+  if (isJsonObject(migrated) && migrated._runtime) {
+    migrated = migrateToCurrent(PERSISTED_STORES.RUN_FILE, migrated).doc;
+  }
+  return migrated;
 }
 
 /** Ordered migrations, one entry for every version transition. */

@@ -10,6 +10,7 @@ import {
   RUN_DEFINITION_INTEGRITY,
 } from "../../types/DashboardConstants";
 import { WorkingFileManager } from "../../core/WorkingFileManager";
+import { normalizeParsedWorkingFile } from "../../core/orchestration/RunFileReader";
 import {
   anchorRunDefinitionOnDisk,
   assertTrustedRewindBase,
@@ -110,6 +111,25 @@ suite("RunDefinitionAnchor", () => {
     assert.notStrictEqual(
       launchContextHashOf(first),
       launchContextHashOf({ ...first, sourceDefinitionPath: "other.yaml" })
+    );
+  });
+
+  test("reading a v1 run migrates presets in memory without changing its anchor", async () => {
+    const raw = {
+      schemaVersion: 1,
+      startedAt: 1,
+      definitionRevision: 1,
+      conditions: { committed: { script: "git status", maxRetries: 2 } },
+      steps: [{ prompt: "step" }],
+      _runtime: { schemaVersion: 4, currentIndex: 0, executionState: "idle" },
+    } as unknown as WorkingFile;
+    await writeAsCtrlyoke(raw);
+    const parsed = JSON.parse(await fs.readFile(workingFilePath, "utf8"));
+    const normalized = normalizeParsedWorkingFile(parsed, workingFilePath);
+    assert.strictEqual(normalized.conditions?.committed?.usedAs, "endCondition");
+    assert.notStrictEqual(
+      (await verifyRunDefinitionFile(workingFilePath))?.verdict.status,
+      "changed"
     );
   });
 

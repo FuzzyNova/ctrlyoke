@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Re-running or continuing a format-1 run now migrates its workflow definition
+  before writing it as format 2. Files missing condition-preset `usedAs` values
+  are repaired when read.
 - A headless step whose session ID is found before the CLI exits can now resume if the host stops mid-run.
 - A final step that appends work no longer saves its session ID on an appended step, so later steps cannot try to resume that session on the wrong harness.
 - Stopping an interactive harness step now also stops background processes it left running, such as a test run, unless they detached into their own session.

@@ -2,7 +2,7 @@
 
 - **Found:** 2026-12-09 by Claude (bug-hunt final step), from this bug-hunt run's own file
 - **Area:** `src/core/orchestration/RunFileReader.ts`, `src/utils/PersistedSchemaGuard.ts`, `src/core/WorkingFileManager.ts`
-- **Severity:** high
+- **Resolution:** fixed in this commit
 
 ## Symptom
 
