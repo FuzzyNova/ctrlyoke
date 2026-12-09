@@ -719,19 +719,14 @@ export const ConfigurationUtils = {
    * Get default retry prompt template (reads from endCondition)
    */
   getDefaultRetryPrompt(): string {
-    return (
-      configService.get(CONFIG_KEYS.DEFAULTS).endCondition?.retryPrompt ?? ""
-    );
+    return this.getDefaultEndCondition()?.retryPrompt ?? "";
   },
 
   /**
    * Get default pass-retry prompt template (reads from endCondition)
    */
   getDefaultPassRetryPrompt(): string {
-    return (
-      configService.get(CONFIG_KEYS.DEFAULTS).endCondition?.passRetryPrompt ??
-      ""
-    );
+    return this.getDefaultEndCondition()?.passRetryPrompt ?? "";
   },
 
   /**
