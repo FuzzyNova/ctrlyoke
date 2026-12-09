@@ -227,14 +227,17 @@ Save a step with **Save as preset** from its menu or the editor header. Choose
 whether it belongs to this workflow, your user library or the workspace
 library. `{name}` placeholders in the step can be declared as params; adding
 the preset asks for declared values, and a param without a default is
-required. Script preset params become environment variables. Condition presets
+required. In script presets, declared params replace matching placeholders in
+existing env values (inline scripts) or reference params (script references).
+For inline scripts, params without a matching env placeholder become
+environment variables. Condition presets
 referenced by a saved step travel with the preset and are added to the target
 workflow when it is used.
 
 Choosing a preset in the **Add step** menu inserts a linked step, copying the
 preset into the workflow's `stepPresets` first when it came from a library or
-the built-ins. A script preset whose params become environment values is
-inserted as an ordinary copy. Click the preset chip on a linked step, or choose **Edit
+the built-ins. An inline script preset whose params become environment values
+is inserted as an ordinary copy. Click the preset chip on a linked step, or choose **Edit
 Preset…** in its menu, to edit the preset.
 
 The dashboard's **Add step** menu groups presets by prompt, script and

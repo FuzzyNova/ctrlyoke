@@ -2,7 +2,7 @@
 
 - **Found:** 2026-12-09 by bug-hunt final step (pass 4)
 - **Area:** `src/ui/webview-react/utils/linkedPresetStep.ts`
-- **Severity:** low
+- **Resolution:** fixed in this commit
 
 ## Symptom
 

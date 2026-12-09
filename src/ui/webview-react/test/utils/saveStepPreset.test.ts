@@ -62,6 +62,13 @@ describe("saveStepPreset", () => {
         env: { TARGET: "{target}" },
       } as unknown as WorkflowStep)
     ).toEqual(["target"]);
+    expect(
+      paramCandidates({
+        type: "script",
+        use: "lint",
+        params: { PATHSPEC: "{path}" },
+      } as unknown as WorkflowStep)
+    ).toEqual(["path"]);
   });
 
   it("recognizes relative sub-workflow paths", () => {

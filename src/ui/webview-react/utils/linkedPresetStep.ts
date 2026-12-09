@@ -13,6 +13,7 @@ import type {
 } from "@root/types/CtrlYokeTypes";
 import { buildWorkflowStepEnabledUpdate } from "./stepEnabledToggle";
 import type { PresetsPatch } from "@root/types/PresetsPatch";
+import { getDeclaredPreset } from "@root/utils/McpNamedPresets";
 import {
   expandStepPresetReferences,
   isLinkedStep,
@@ -43,7 +44,7 @@ export interface LinkedPresetStep {
 export function buildLinkedPresetStep(
   input: LinkedPresetStepInput
 ): LinkedPresetStep | undefined {
-  const defined = input.stepPresets?.[input.name] !== undefined;
+  const defined = getDeclaredPreset(input.stepPresets, input.name) !== undefined;
   const stepPresets = defined
     ? { ...input.stepPresets }
     : { ...(input.stepPresets ?? {}), [input.name]: input.preset };
