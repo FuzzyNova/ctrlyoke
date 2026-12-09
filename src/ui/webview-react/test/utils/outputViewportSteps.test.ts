@@ -256,6 +256,14 @@ describe("resolveOutputViewportSteps", () => {
     });
   });
 
+  it("steps aside while the step's next attempt header is on screen below it", () => {
+    // Retry header at 400 is fully in view (viewport 101-501): its real header
+    // is visible, so a sticky copy of the first attempt would show it twice.
+    expect(resolveAt(101, 400).sticky).toBeNull();
+    // Only a sliver of it at the bottom edge does not count.
+    expect(resolveAt(101, 300).sticky).not.toBeNull();
+  });
+
   it("slides the header in from the top as the next step leaves the bottom", () => {
     // The group after step 2 starts at 1100. Its first row has just left the
     // bottom edge, so step 2's header is mounted but still fully above the
