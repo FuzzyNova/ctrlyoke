@@ -1,5 +1,8 @@
 import type { SettingSource } from "@root/types/WebviewMessageTypes";
-import { SETTING_SCOPES } from "@root/types/DashboardConstants";
+import {
+  SETTING_SCOPES,
+  SETTING_SOURCE_CLI,
+} from "@root/types/DashboardConstants";
 
 interface Props {
   source: SettingSource;
@@ -8,7 +11,7 @@ interface Props {
 export function SettingSourceBadge({ source }: Props) {
   if (source === SETTING_SCOPES.DEFAULT) return null;
 
-  const isCli = source === "cli";
+  const isCli = source === SETTING_SOURCE_CLI;
   const isWorkspace = source === SETTING_SCOPES.WORKSPACE;
   const label = isCli ? "command line" : isWorkspace ? "workspace" : "user";
   return (

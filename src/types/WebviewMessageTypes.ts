@@ -54,6 +54,7 @@ import {
   type SettingScope,
   type SettingWriteScope,
   type SkillAuditStatus,
+  type SETTING_SOURCE_CLI,
   type SkillUpdateStatus,
   type TemplateVariableDefaultSource,
   type LspExportTargetId,
@@ -2150,7 +2151,7 @@ export interface GlobalSettingsUpdatedMessage {
 // GLOBAL SETTINGS DRAWER TYPES
 // ============================================================================
 
-export type SettingSource = SettingScope | "cli";
+export type SettingSource = SettingScope | typeof SETTING_SOURCE_CLI;
 
 export type ExternalRootDecision =
   (typeof TRUST_DECISIONS)[keyof typeof TRUST_DECISIONS];

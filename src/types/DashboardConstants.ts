@@ -7862,6 +7862,9 @@ export const SETTING_SCOPES = {
   DEFAULT: "default",
 } as const;
 
+/** Setting source for a value supplied by `ctrlyoke server` command-line flags. */
+export const SETTING_SOURCE_CLI = "cli" as const;
+
 export const SETTING_WRITE_SCOPE_LABELS: Record<SettingWriteScope, string> = {
   [SETTING_SCOPES.USER]: "User",
   [SETTING_SCOPES.WORKSPACE]: "Workspace",

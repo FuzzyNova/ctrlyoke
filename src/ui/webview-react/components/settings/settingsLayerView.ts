@@ -1,5 +1,6 @@
 import {
   SETTING_SCOPES,
+  SETTING_SOURCE_CLI,
   type SettingWriteScope,
 } from "@root/types/DashboardConstants";
 import type {
@@ -148,7 +149,7 @@ export function buildScopeSettingsView(
     const value = lookup(full.settings, path);
     if (!value.found) continue;
     setPath(settings as unknown as Record<string, unknown>, path, value.value);
-    sources[path] = "cli";
+    sources[path] = SETTING_SOURCE_CLI;
   }
   return { ...full, settings, sources };
 }
