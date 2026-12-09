@@ -2,7 +2,7 @@
 
 - **Found:** 2026-12-09 by bug-hunt final step (pass 2)
 - **Area:** `src/server/CtrlYokeHostedServer.ts`
-- **Severity:** medium
+- **Resolution:** fixed in this commit
 
 ## Symptom
 

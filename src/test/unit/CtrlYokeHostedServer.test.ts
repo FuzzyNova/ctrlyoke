@@ -30,6 +30,7 @@ import {
   THEME_KIND_CSS_VAR,
   VSCODE_THEME_BODY_CLASSES,
   EXECUTION_STATES,
+  SERVER_BIND_ADDRESSES,
 } from "../../types/DashboardConstants";
 import type { WorkflowSummary } from "../../types/CtrlYokeTypes";
 import { configService } from "../../config/CtrlYokeConfigService";
@@ -168,6 +169,75 @@ suite("CtrlYokeHostedServer authentication", () => {
       () => createHostedServer({ token: "" }),
       /Hosted server access token must not be empty/
     );
+  });
+});
+
+suite("CtrlYokeHostedServer public URL host", () => {
+  test("uses a specific non-loopback bind address and lists it", () => {
+    const server = createHostedServer({ bindAddress: "192.0.2.20" });
+    const internals = server as unknown as {
+      buildPublicUrl(port: number): string;
+      resolvePublicHosts(): { host: string; availableIps: string[] };
+    };
+
+    assert.strictEqual(
+      internals.buildPublicUrl(4312),
+      "http://192.0.2.20:4312/?token=test-token"
+    );
+    assert.deepStrictEqual(internals.resolvePublicHosts().availableIps, [
+      "192.0.2.20",
+    ]);
+    server.dispose();
+  });
+
+  test("uses localhost for loopback addresses", () => {
+    for (const bindAddress of [
+      "127.0.0.2",
+      SERVER_BIND_ADDRESSES.IPV6_LOOPBACK,
+      SERVER_BIND_ADDRESSES.LOCALHOST_NAME,
+      SERVER_BIND_ADDRESSES.ALL_IPV6_INTERFACES,
+    ]) {
+      const server = createHostedServer({ bindAddress });
+      const internals = server as unknown as {
+        buildPublicUrl(port: number): string;
+      };
+
+      assert.strictEqual(
+        internals.buildPublicUrl(4312),
+        "http://localhost:4312/?token=test-token"
+      );
+      server.dispose();
+    }
+  });
+
+  test("uses a discovered LAN address for all interfaces", () => {
+    const server = createHostedServer({
+      bindAddress: SERVER_BIND_ADDRESSES.ALL_INTERFACES,
+    });
+    const internals = server as unknown as {
+      buildPublicUrl(port: number): string;
+      getLanIps(): string[];
+    };
+    internals.getLanIps = () => ["192.0.2.21"];
+
+    assert.strictEqual(
+      internals.buildPublicUrl(4312),
+      "http://192.0.2.21:4312/?token=test-token"
+    );
+    server.dispose();
+  });
+
+  test("brackets a specifically bound IPv6 address", () => {
+    const server = createHostedServer({ bindAddress: "2001:db8::20" });
+    const internals = server as unknown as {
+      buildPublicUrl(port: number): string;
+    };
+
+    assert.strictEqual(
+      internals.buildPublicUrl(4312),
+      "http://[2001:db8::20]:4312/?token=test-token"
+    );
+    server.dispose();
   });
 });
 

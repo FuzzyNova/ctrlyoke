@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Hosted server URLs now use a specifically configured non-loopback bind address.
 - CLI append now preserves parallel groups from appended workflow files, and `validate` applies the configured `queue.maxSteps` limit when reporting warnings.
 - Forced harness notices no longer repeat the word “step”.
 - Editing a step's named worktree now refuses a branch already held by the run or shared with another member of its pending or running parallel group.

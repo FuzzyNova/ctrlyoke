@@ -351,10 +351,14 @@ export const NETWORK_INTERFACE_FAMILIES = {
   IPV4: "IPv4",
 } as const;
 
-/** Hosted-server `server.bindAddress` values: localhost only, or every interface (LAN). */
+/** Hosted-server bind-address values and address literals used for resolution. */
 export const SERVER_BIND_ADDRESSES = {
   LOCALHOST: "127.0.0.1",
   ALL_INTERFACES: "0.0.0.0",
+  ALL_IPV6_INTERFACES: "::",
+  IPV6_LOOPBACK: "::1",
+  LOCALHOST_NAME: "localhost",
+  IPV4_LOOPBACK_PREFIX: "127.",
 } as const;
 
 export type ServerBindAddress =
