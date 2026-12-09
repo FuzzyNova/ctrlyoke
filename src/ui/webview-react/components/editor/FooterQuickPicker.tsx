@@ -7,6 +7,12 @@ import { useUiStore } from "@store/uiStore";
 import type { PickerShortcutTarget } from "@root/types/DashboardConstants";
 import { withPickerShortcutHint } from "@utils/platform";
 
+/**
+ * Marks a footer button whose icon grows on a touchscreen (globals.css):
+ * the quick pickers, the Properties toggle, and the action buttons.
+ */
+export const FOOTER_ICON_BUTTON_CLASS = "cy-footer-icon-btn";
+
 interface FooterQuickPickerProps {
   /** Icon-only mode (narrow, < 380px) */
   isNarrow: boolean;
@@ -109,7 +115,7 @@ export const FooterQuickPicker: React.FC<FooterQuickPickerProps> = ({
         disabled={disabled}
         title={disabled ? (disabledReason ?? title) : buttonTitle}
         aria-label={title}
-        className={`px-2 py-1 text-xs rounded-sm flex items-center gap-1 transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
+        className={`${FOOTER_ICON_BUTTON_CLASS} px-2 py-1 text-xs rounded-sm flex items-center gap-1 transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
           isOverride || isOpen
             ? "bg-btn-secondary-bg text-btn-secondary-fg cy-dropdown-row-selected"
             : "hover:bg-list-hover-bg text-foreground cy-dropdown-row"

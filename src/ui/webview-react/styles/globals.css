@@ -1331,6 +1331,37 @@ body.vscode-high-contrast-light {
     );
     --cy-section-header-height: 38px;
     --cy-section-header-button: 32px;
+    --cy-section-header-icon: 22px;
+    --cy-editor-footer-icon: 20px;
+  }
+
+  /* Touchscreen icon sizes. Every icon in a button of a section header or
+     panel title bar (`.cy-panel-header`; a desktop Steps header is itself
+     the button, so all of its icons) takes --cy-section-header-icon,
+     whatever size class it has on desktop. Every icon in an editor footer button marked
+     `.cy-footer-icon-btn` (FOOTER_ICON_BUTTON_CLASS: the quick pickers, the
+     Properties toggle, and Cancel, Update, Queue and Run) takes
+     --cy-editor-footer-icon. Dropdown carets keep their size, and so does
+     ExitButton's icon, which matches the find bars and dialogs it also
+     closes. `!important` because the codicon size classes use it, and
+     HarnessIcon sets its size inline. */
+  :is(.cy-section-header, .cy-panel-header)
+    button
+    .codicon:not(.codicon-chevron-down, .codicon-chevron-up, .cy-exit-button *),
+  .cy-panel-header[role="button"]
+    .codicon:not(
+      .codicon-chevron-down,
+      .codicon-chevron-up,
+      .cy-exit-button *
+    ) {
+    font-size: var(--cy-section-header-icon) !important;
+  }
+  .cy-footer-icon-btn .codicon:not(.codicon-chevron-down, .codicon-chevron-up) {
+    font-size: var(--cy-editor-footer-icon) !important;
+  }
+  .cy-footer-icon-btn img {
+    width: var(--cy-editor-footer-icon) !important;
+    height: var(--cy-editor-footer-icon) !important;
   }
 }
 

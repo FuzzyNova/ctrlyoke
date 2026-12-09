@@ -1,6 +1,7 @@
 import { useEditedLinkedStep } from "@hooks/useEditedLinkedStep";
 import React, { useCallback } from "react";
 import { useElementNarrow } from "../../hooks/useElementNarrow";
+import { FOOTER_ICON_BUTTON_CLASS } from "./FooterQuickPicker";
 import { HarnessQuickPicker } from "./HarnessQuickPicker";
 import { ModelQuickPicker } from "./ModelQuickPicker";
 import { AgentQuickPicker } from "./AgentQuickPicker";
@@ -41,6 +42,13 @@ export const EDITOR_FOOTER_HEIGHT = "var(--cy-editor-footer-height)";
  * with that button's left edge.
  */
 export const EDITOR_FOOTER_SMALL_WIDTH = 400;
+
+/** The footer's action buttons (Cancel, Update, Queue, Run). */
+const ACTION_BUTTON_CLASS = `${FOOTER_ICON_BUTTON_CLASS} border border-btn-border px-3 py-1 text-xs rounded-sm flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed transition-colors`;
+/** Cancel and Queue. */
+const SECONDARY_ACTION_BUTTON_CLASS = `${ACTION_BUTTON_CLASS} bg-btn-secondary-bg text-btn-secondary-fg hover:bg-btn-secondary-hover`;
+/** Update/Save and Run. */
+const PRIMARY_ACTION_BUTTON_CLASS = `${ACTION_BUTTON_CLASS} bg-btn-bg text-btn-fg hover:bg-btn-hover`;
 
 interface EditorFooterProps {
   isEditMode: boolean;
@@ -187,7 +195,7 @@ export const EditorFooter: React.FC<EditorFooterProps> = ({
       {/* Properties toggle button — prompt mode only */}
       {isPromptMode && (
         <button
-          className={`btn-properties shrink-0 px-2 py-1 text-xs rounded-sm flex items-center gap-1 transition-colors ${
+          className={`btn-properties ${FOOTER_ICON_BUTTON_CLASS} shrink-0 px-2 py-1 text-xs rounded-sm flex items-center gap-1 transition-colors ${
             propertiesOpen
               ? "bg-btn-secondary-bg text-btn-secondary-fg"
               : "hover:bg-list-hover-bg text-foreground"
@@ -313,7 +321,7 @@ export const EditorFooter: React.FC<EditorFooterProps> = ({
           // lives in the editor header, away from it.
           <>
             <button
-              className="btn-editor-cancel border border-btn-border px-3 py-1 text-xs rounded-sm flex items-center gap-1 bg-btn-secondary-bg text-btn-secondary-fg hover:bg-btn-secondary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+              className={`btn-editor-cancel ${SECONDARY_ACTION_BUTTON_CLASS}`}
               onClick={onCancel}
               disabled={isExternallyManaged}
               aria-label="Cancel"
@@ -328,7 +336,7 @@ export const EditorFooter: React.FC<EditorFooterProps> = ({
             </button>
 
             <button
-              className="btn-editor-update border border-btn-border px-3 py-1 text-xs rounded-sm flex items-center gap-1 bg-btn-bg text-btn-fg hover:bg-btn-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+              className={`btn-editor-update ${PRIMARY_ACTION_BUTTON_CLASS}`}
               onClick={onUpdate}
               disabled={
                 isExternallyManaged ||
@@ -363,7 +371,7 @@ export const EditorFooter: React.FC<EditorFooterProps> = ({
           // New prompt mode buttons
           <>
             <button
-              className="btn-editor-queue border border-btn-border px-3 py-1 text-xs rounded-sm flex items-center gap-1 bg-btn-secondary-bg text-btn-secondary-fg hover:bg-btn-secondary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+              className={`btn-editor-queue ${SECONDARY_ACTION_BUTTON_CLASS}`}
               onClick={onQueue}
               disabled={isExternallyManaged || isBulkMode || !hasContent}
               aria-label="Queue"
@@ -381,7 +389,7 @@ export const EditorFooter: React.FC<EditorFooterProps> = ({
               // No Run menu: steering, parallel and new-workflow runs all act
               // on the bound parent, so a child's frame offers the one action.
               <button
-                className="btn-editor-run border border-btn-border px-3 py-1 text-xs rounded-sm flex items-center gap-1 bg-btn-bg text-btn-fg hover:bg-btn-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                className={`btn-editor-run ${PRIMARY_ACTION_BUTTON_CLASS}`}
                 onClick={onRun}
                 disabled={
                   isExternallyManaged ||
@@ -421,7 +429,7 @@ export const EditorFooter: React.FC<EditorFooterProps> = ({
                     : runButtonTooltip
                 }
                 disabled={isExternallyManaged || isBulkMode || !hasContent}
-                mainClassName="btn-editor-run"
+                mainClassName={`btn-editor-run ${FOOTER_ICON_BUTTON_CLASS}`}
                 dropdownClassName="btn-editor-run-menu"
                 size="compact"
                 menuPlacement="top"

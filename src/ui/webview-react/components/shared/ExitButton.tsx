@@ -19,7 +19,7 @@ interface ExitButtonProps extends Omit<
  * (CodeMirror's search panel) that must match it.
  */
 export const EXIT_BUTTON_CLASS =
-  "control-button flex h-(--cy-exit-button-size) w-(--cy-exit-button-size) appearance-none items-center justify-center rounded-sm border border-btn-border bg-btn-secondary-bg p-0 leading-none text-btn-secondary-fg transition-colors hover:bg-btn-secondary-hover";
+  "cy-exit-button control-button flex h-(--cy-exit-button-size) w-(--cy-exit-button-size) appearance-none items-center justify-center rounded-sm border border-btn-border bg-btn-secondary-bg p-0 leading-none text-btn-secondary-fg transition-colors hover:bg-btn-secondary-hover";
 export const EXIT_BUTTON_ICON_CLASS = "block leading-none";
 
 /**
