@@ -522,6 +522,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Run import previews now derive pending steps from the runtime state used by continuation. A bundle whose manifest points to a different step is imported view-only.
 - Undo and redo requests for outputs before an imported run's boundary are now
   refused by the extension, even when a client bypasses the dashboard gate.
 - Run export now preserves patch paths and binary or non-UTF-8 content, and only

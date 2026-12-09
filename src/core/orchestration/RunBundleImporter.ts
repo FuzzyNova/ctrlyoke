@@ -10,6 +10,7 @@ import type {
 import type { WorkflowTimelineEventDraft } from "../../types/WorkflowTimelineTypes";
 import {
   defaultRunChangesTarget,
+  RUN_BUNDLE_CONTINUATION_KINDS,
   RUN_BUNDLE_FILES,
   RUN_CHANGES_TARGETS,
   RUN_IMPORT_SOURCE_KINDS,
@@ -61,6 +62,7 @@ import type {
 } from "../../types/CtrlYokeTypes";
 import { hasErrnoCode } from "../../utils/ErrorUtils";
 import { flattenParallelItems } from "../ParallelGroupTopology";
+import { getContinuationQueueStart } from "../../utils/StepStatusDerivation";
 
 export interface RunBundleImportOptions extends ReadRunBundleOptions {
   workspaceRoot: string;
@@ -136,6 +138,30 @@ export class RunBundleImporter {
       options.workspaceRoot,
       options
     );
+    const continuation = header.manifest.continuation;
+    const runtime = header.runtime as
+      | (Record<string, unknown> & {
+          steps?: import("../../types/CtrlYokeTypes").WorkflowStep[];
+          parallelGroups?: import("../../types/CtrlYokeTypes").ParallelGroupDefinition[];
+          _runtime?: { currentIndex?: number };
+        })
+      | undefined;
+    const derivedQueueStart = getContinuationQueueStart({
+      executionState: continuation?.executionState,
+      currentIndex:
+        runtime?._runtime?.currentIndex ??
+        runtime?.steps?.length ??
+        header.runManifest.stepCount,
+      steps: (runtime?.steps ??
+        header.definition.steps ??
+        []) as import("../../types/CtrlYokeTypes").WorkflowStep[],
+      parallelGroups: runtime?.parallelGroups,
+    });
+    const continuationMismatch =
+      continuation?.nextStep.kind === RUN_BUNDLE_CONTINUATION_KINDS.QUEUE &&
+      continuation.nextStep.stepIndex !== derivedQueueStart;
+    const continuationMismatchWarning =
+      "The bundle's continuation step does not match its runtime state; it was imported view-only.";
     const provenance: NonNullable<WorkflowLineageDescriptor["importedFrom"]> = {
       kind: RUN_IMPORT_SOURCE_KINDS.RUN_BUNDLE,
       provenance: header.manifest.provenance,
@@ -227,6 +253,16 @@ export class RunBundleImporter {
           ? {
               beforeEvents: async ({ workflowKey, runRef }) => {
                 const continuation = header.manifest.continuation!;
+                if (continuationMismatch) {
+                  return {
+                    runtimeState: normalizeImportedRuntime(
+                      header.runtime,
+                      header.manifest,
+                      header.runManifest,
+                      { reason: continuationMismatchWarning }
+                    ),
+                  };
+                }
                 const target =
                   options.changes ??
                   defaultRunChangesTarget(continuation.worktreeMode);
@@ -308,7 +344,15 @@ export class RunBundleImporter {
         status: RUN_IMPORT_STATUSES.IMPORTED,
         workflowKey: materialized.workflowKey,
         runRef: materialized.runRef,
-        ...(header.warnings.length > 0 ? { warnings: header.warnings } : {}),
+        ...([...header.warnings, ...(continuationMismatch ? [continuationMismatchWarning] : [])]
+          .length > 0
+          ? {
+              warnings: [
+                ...header.warnings,
+                ...(continuationMismatch ? [continuationMismatchWarning] : []),
+              ],
+            }
+          : {}),
         ...(placement
           ? {
               placement: (({ rollback: _rollback, ...publicPlacement }) =>

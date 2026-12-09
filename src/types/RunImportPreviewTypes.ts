@@ -62,7 +62,7 @@ export interface RunImportPreviewSession {
 }
 
 export interface RunImportPreviewBlocker {
-  code: "base-commit-missing" | "missing-asset";
+  code: "base-commit-missing" | "missing-asset" | "continuation-mismatch";
   message: string;
   stepIndex?: number;
   path?: string;

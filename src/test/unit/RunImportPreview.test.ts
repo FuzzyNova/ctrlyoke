@@ -79,6 +79,25 @@ suite("RunImportPreview", () => {
       0
     );
   });
+
+  test("previews runtime work and warns when the manifest points elsewhere", async () => {
+    const manifestPath = path.join(bundle, "run.json");
+    const manifest = JSON.parse(await fs.readFile(manifestPath, "utf8")) as {
+      continuation: { nextStep: { kind: string; stepIndex?: number } };
+    };
+    manifest.continuation.nextStep = { kind: "queue", stepIndex: 1 };
+    await fs.writeFile(manifestPath, JSON.stringify(manifest));
+
+    const preview = await new RunImportPreviewService().preview(
+      bundle,
+      workspace,
+      { git: async () => "" }
+    );
+    assert.strictEqual(preview.continuable, false);
+    assert.strictEqual(preview.blockers[0]?.code, "continuation-mismatch");
+    assert.strictEqual(preview.pendingSteps[0]?.stepIndex, 0);
+    assert.match(preview.warnings?.join(" ") ?? "", /imported view-only/);
+  });
 });
 
 async function writeBundle(bundleDir: string): Promise<void> {

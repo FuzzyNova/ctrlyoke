@@ -853,6 +853,44 @@ suite("RunBundleImporter", () => {
     );
   });
 
+  test("imports a mismatched continuation as view-only", async () => {
+    await makeContinuableBundle();
+    const bundleManifestPath = path.join(bundle, "run.json");
+    const bundleManifest = JSON.parse(
+      await fs.readFile(bundleManifestPath, "utf8")
+    ) as {
+      continuation: { nextStep: { kind: string; stepIndex?: number } };
+    };
+    bundleManifest.continuation.nextStep = { kind: "queue", stepIndex: 3 };
+    await fs.writeFile(bundleManifestPath, JSON.stringify(bundleManifest));
+
+    const result = await importer.importRun({
+      workspaceRoot: workspace,
+      bundleDir: bundle,
+      changes: "skip",
+    });
+    assert.strictEqual(result.status, "imported");
+    if (result.status !== "imported") return;
+    assert.match(result.warnings?.join(" ") ?? "", /imported view-only/);
+    const imported = JSON.parse(
+      await fs.readFile(
+        WorkflowPaths.runFilePath(workspace, result.workflowKey, result.runRef),
+        "utf8"
+      )
+    ) as { _runtime: { importedFrom?: { viewOnly?: { reason?: string } } } };
+    assert.match(
+      imported._runtime.importedFrom?.viewOnly?.reason ?? "",
+      /does not match/
+    );
+    await assert.rejects(
+      RunContinuationService.validateContinuationTarget(workspace, {
+        workflowKey: result.workflowKey,
+        runRef: result.runRef,
+      }),
+      /This run was imported view-only/
+    );
+  });
+
   test("rewrites exported attachment references in continuation prompts", async () => {
     await fs.writeFile(path.join(workspace, "note.md"), "workspace note\n");
     await makeContinuableBundle(undefined, true);

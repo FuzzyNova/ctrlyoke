@@ -45,6 +45,7 @@ import {
 } from "../../utils/SecretResolver";
 import { parseAtReferences } from "../../utils/FileReferenceParser";
 import { execGit } from "../../utils/GitUtils";
+import { getContinuationQueueStart } from "../../utils/StepStatusDerivation";
 import { readRunBundleHeader, type RunBundleHeader } from "./RunBundleReader";
 import type { IHarnessAdapter } from "../harness/shared/interfaces/IHarnessAdapter";
 
@@ -53,6 +54,7 @@ interface PreviewRuntime extends PromptFile {
     currentIndex?: number;
     finalStep?: { sessionId?: string };
   };
+  parallelGroups?: import("../../types/CtrlYokeTypes").ParallelGroupDefinition[];
 }
 
 export interface RunImportPreviewDependencies {
@@ -95,9 +97,21 @@ export class RunImportPreviewService {
       header.definition.steps ??
       []) as WorkflowStep[];
     const pendingIndexes = new Set<number>();
+    const queueStart = getContinuationQueueStart({
+      executionState: continuation?.executionState,
+      currentIndex:
+        runtime._runtime?.currentIndex ??
+        runtime.steps?.length ??
+        header.runManifest.stepCount,
+      steps,
+      parallelGroups: runtime.parallelGroups,
+    });
+    const continuationMismatch =
+      continuation?.nextStep.kind === RUN_BUNDLE_CONTINUATION_KINDS.QUEUE &&
+      continuation.nextStep.stepIndex !== queueStart;
     if (continuation?.nextStep.kind === RUN_BUNDLE_CONTINUATION_KINDS.QUEUE) {
       for (
-        let index = continuation.nextStep.stepIndex;
+        let index = queueStart;
         index < steps.length;
         index++
       ) {
@@ -135,7 +149,15 @@ export class RunImportPreviewService {
     );
     if (alreadyImported) provenance.alreadyImported = alreadyImported;
 
-    const blockers: RunImportPreview["blockers"] = [];
+    const blockers: RunImportPreview["blockers"] = continuationMismatch
+      ? [
+          {
+            code: "continuation-mismatch",
+            message:
+              "The bundle's continuation step does not match its runtime state; it can only be imported view-only.",
+          },
+        ]
+      : [];
     let continuationPreview: RunImportPreview["continuation"];
     if (continuation) {
       const baseCommit = continuation.workspace.baseCommit;
@@ -380,12 +402,17 @@ export class RunImportPreviewService {
     sessions.sort((left, right) => left.stepIndex - right.stepIndex);
     return {
       provenance,
-      continuable: !!continuation,
+      continuable: !!continuation && !continuationMismatch,
       ...(continuationPreview ? { continuation: continuationPreview } : {}),
       pendingSteps: previewSteps,
       sessions,
       blockers,
       warnings: [
+        ...(continuationMismatch
+          ? [
+              "The bundle's continuation step does not match its runtime state; it will be imported view-only.",
+            ]
+          : []),
         ...((header.manifest.redaction.byFile?.[RUN_BUNDLE_FILES.CHANGES] ??
           0) > 0
           ? [
