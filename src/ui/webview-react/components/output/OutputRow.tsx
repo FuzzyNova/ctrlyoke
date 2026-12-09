@@ -1454,7 +1454,6 @@ const CliHeaderRowView: React.FC<{
       : STEP_HEADING_STATES.FINISHED;
   const shared = {
     target: row.target,
-    timestampMs: output.timestampMs,
     narrowLayout: row.narrowLayout,
     executionBadge,
     isLive: output.isStreaming && isExecutionActive,

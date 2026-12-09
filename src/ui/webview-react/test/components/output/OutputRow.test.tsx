@@ -1199,9 +1199,43 @@ describe("OutputRow auto-expand on hidden active match", () => {
     ).toBeInTheDocument();
 
     const line = screen.getByTestId("cli-header-harness-model");
-    expect(line.getAttribute("title")).toBe(line.textContent);
-    expect(line.textContent).toContain(" · ");
+    // Led by the separator that sets it apart from the step label.
+    expect(line.textContent).toBe(" · Claude Code · claude-opus-5-5");
+    expect(line.getAttribute("title")).toBe("Claude Code · claude-opus-5-5");
     expect(line.lastElementChild).toHaveClass("truncate");
+  });
+
+  it("separates label, name and harness with dots and shows no start time", () => {
+    const row: OutputRenderRow = {
+      key: "header-separators",
+      target: TARGET,
+      estimateSize: 44,
+      rowKind: OUTPUT_ROW_KINDS.CLI_HEADER,
+      output: {
+        structured: {
+          events: [],
+          metadata: { harness: "claude-cli", model: "claude-opus-5-5" },
+        },
+        elapsed: 0,
+        isStreaming: false,
+        timestampMs: new Date(2026, 11, 8, 16, 13, 42).getTime(),
+      },
+      stepIndex: 3,
+      isFinalStep: false,
+      stepLabel: "Step 4",
+      stepName: "Audit rows",
+      attemptIndex: 0,
+      runIndex: 0,
+    };
+
+    render(<OutputRow row={row} isExecutionActive={false} />);
+
+    const heading = screen.getByRole("heading", { level: 3 });
+    expect(heading.textContent).toBe(
+      "Step 4 · Audit rows · Claude Code · claude-opus-5-5"
+    );
+    // The start time moved to the Details submenu.
+    expect(heading.textContent).not.toMatch(/\d:\d\d/);
   });
 
   it("marks a streaming step with a bare dot after its label", () => {
@@ -1229,8 +1263,12 @@ describe("OutputRow auto-expand on hidden active match", () => {
     expect(dot).toHaveClass("h-1.5", "w-1.5", "bg-indicator-success");
     expect(dot).toHaveAttribute("aria-hidden", "true");
     expect(dot).toHaveAttribute("title", "Streaming");
-    // Sits right after the label, ahead of the truncating name.
-    expect(dot.nextElementSibling).toHaveTextContent("Refactor the dashboard");
+    // Sits right after the label, ahead of the separator and the truncating
+    // name.
+    expect(dot.previousElementSibling).toHaveTextContent("Step 1");
+    expect(dot.nextElementSibling?.nextElementSibling).toHaveTextContent(
+      "Refactor the dashboard"
+    );
     // The heading still speaks the running state.
     expect(
       screen.getByRole("heading", { level: 3 }).getAttribute("aria-label")

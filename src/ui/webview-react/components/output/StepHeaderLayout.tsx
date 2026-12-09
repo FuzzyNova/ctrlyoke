@@ -5,7 +5,6 @@ import {
   getTargetKey,
   type OutputMessageTarget,
 } from "@utils/outputProjection";
-import { formatTime } from "@utils/outputUtils";
 import {
   OUTPUT_STEP_HEADING_LEVEL,
   describeStepHeading,
@@ -37,39 +36,43 @@ const SHELL_WORKFLOW_ID = "_shell";
 // `estimateCliHeaderHeight` (and `STEP_HEADER_VERTICAL_CHROME` there) relies
 // on the fixed height.
 const STEP_HEADER_ROW_CLASS =
-  "font-semibold mb-(--spacing-sm) text-(--fg-secondary) px-(--spacing-sm) py-(--spacing-xs) rounded-sm bg-output-step-header-bg text-(length:--cy-output-font-size-sm) grid min-w-0 grid-cols-[minmax(0,max-content)_auto] items-center justify-between gap-x-(--spacing-sm) whitespace-nowrap";
+  "font-semibold mb-(--spacing-sm) text-foreground px-(--spacing-sm) py-(--spacing-xs) rounded-sm bg-output-step-header-bg text-(length:--cy-output-font-size-sm) grid min-w-0 grid-cols-[minmax(0,max-content)_auto] items-center justify-between gap-x-(--spacing-sm) whitespace-nowrap";
 const STEP_HEADER_TITLE_CLASS =
   "flex min-w-0 items-center gap-x-1 overflow-hidden";
 /** The step label (`⌨ Step 2`): never shrinks, so the step stays identifiable. */
+// Label and name are both full foreground: the separators already set them
+// apart, and descriptionForeground on the tinted band read as low contrast.
 const STEP_HEADER_LABEL_CLASS = "inline-flex shrink-0 items-center gap-1";
 /** The step name: the first thing to give way, with an ellipsis. */
-const STEP_HEADER_NAME_CLASS = "ml-1 min-w-0 truncate text-foreground";
+const STEP_HEADER_NAME_CLASS = "min-w-0 truncate";
 const STEP_HEADER_FIXED_ITEM_CLASS = "shrink-0";
 
 /** Every part of the header in one string, for the title's tooltip. */
 function formatStepHeaderTooltip(parts: {
-  timestampMs?: number;
   label: string;
   name?: string;
   executionBadge?: string;
   harnessModel?: string;
 }): string {
-  return [
-    parts.timestampMs ? formatTime(parts.timestampMs) : undefined,
-    parts.label,
-    parts.name,
-    parts.executionBadge,
-    parts.harnessModel,
-  ]
+  return [parts.label, parts.name, parts.executionBadge, parts.harnessModel]
     .filter(Boolean)
     .join(" · ");
 }
 
+/** The ` · ` between header parts; decorative, so hidden from readers. */
+const StepHeaderSeparator: React.FC = () => (
+  <span
+    aria-hidden="true"
+    className={`whitespace-pre font-normal text-description-fg ${STEP_HEADER_FIXED_ITEM_CLASS}`}
+  >
+    {" · "}
+  </span>
+);
+
 export interface StepHeaderLayoutProps {
   /** The step whose output the eye button hides. */
   target: OutputMessageTarget;
-  timestampMs?: number;
-  /** The output section's narrow tier: no timestamp or harness/model label. */
+  /** The output section's narrow tier: no harness/model label. */
   narrowLayout?: boolean;
   /** Codicon naming the step kind (prompt, script, condition, workflow). */
   icon: string;
@@ -97,7 +100,6 @@ export interface StepHeaderLayoutProps {
 /** One step header line: identity on the left, actions on the right. */
 export const StepHeaderLayout: React.FC<StepHeaderLayoutProps> = ({
   target,
-  timestampMs,
   narrowLayout,
   icon,
   label,
@@ -114,8 +116,6 @@ export const StepHeaderLayout: React.FC<StepHeaderLayoutProps> = ({
   changesButton,
   trailingAction,
 }) => {
-  // A narrow pane leaves the start time to the row's tooltip.
-  const timestamp = timestampMs && !narrowLayout ? formatTime(timestampMs) : "";
   const displayedViewAddress = useUiStore(
     (state) => state.displayedViewAddress
   );
@@ -135,7 +135,7 @@ export const StepHeaderLayout: React.FC<StepHeaderLayoutProps> = ({
     .join(" · ");
   const trimmedName = name?.trim() || undefined;
   // The title is the step's heading for screen-reader navigation; its visible
-  // text (timestamp, icons) reads poorly, so it gets a plain name.
+  // text (icons, separators) reads poorly, so it gets a plain name.
   const headingProps: React.HTMLAttributes<HTMLSpanElement> = isStickyCopy
     ? {}
     : {
@@ -155,7 +155,6 @@ export const StepHeaderLayout: React.FC<StepHeaderLayoutProps> = ({
       <span
         className={STEP_HEADER_TITLE_CLASS}
         title={formatStepHeaderTooltip({
-          timestampMs,
           label,
           name: trimmedName,
           executionBadge,
@@ -163,16 +162,7 @@ export const StepHeaderLayout: React.FC<StepHeaderLayoutProps> = ({
         })}
         {...headingProps}
       >
-        {timestamp && (
-          <span
-            className={`output-timestamp font-normal text-description-fg ${STEP_HEADER_FIXED_ITEM_CLASS}`}
-          >
-            {timestamp}
-          </span>
-        )}
-        <span
-          className={`${STEP_HEADER_LABEL_CLASS} ${timestamp ? "ml-1" : ""}`}
-        >
+        <span className={STEP_HEADER_LABEL_CLASS}>
           <Icon name={icon} className="text-xs" />
           <span>{labelContent ?? label}</span>
         </span>
@@ -189,31 +179,36 @@ export const StepHeaderLayout: React.FC<StepHeaderLayoutProps> = ({
           />
         )}
         {trimmedName && (
-          <span className={STEP_HEADER_NAME_CLASS}>
-            {nameContent ?? trimmedName}
-          </span>
+          <>
+            <StepHeaderSeparator />
+            <span className={STEP_HEADER_NAME_CLASS}>
+              {nameContent ?? trimmedName}
+            </span>
+          </>
         )}
         {executionBadge && (
-          <span
-            className={`ml-1 text-description-fg ${STEP_HEADER_FIXED_ITEM_CLASS}`}
-          >
-            {executionBadge}
-          </span>
+          <>
+            <StepHeaderSeparator />
+            <span
+              className={`font-normal text-description-fg ${STEP_HEADER_FIXED_ITEM_CLASS}`}
+            >
+              {executionBadge}
+            </span>
+          </>
         )}
         {/* Shrinks alongside the step name, the model truncating; a narrow
             pane has no room for it at all and leaves it to the tooltip. */}
         {harnessModelLabel && !narrowLayout && (
           <span
-            className="flex min-w-0 items-center overflow-hidden text-description-fg font-normal text-(length:--cy-output-font-size-xs)"
+            className="flex min-w-0 items-center overflow-hidden text-description-fg font-normal"
             title={harnessModelLabel}
             data-testid="cli-header-harness-model"
           >
+            <StepHeaderSeparator />
             {harnessShortName && (
               <span className="shrink-0">{harnessShortName}</span>
             )}
-            {harnessShortName && modelLabel && (
-              <span className="shrink-0 whitespace-pre"> · </span>
-            )}
+            {harnessShortName && modelLabel && <StepHeaderSeparator />}
             {modelLabel && (
               <span className="min-w-0 truncate">{modelLabel}</span>
             )}

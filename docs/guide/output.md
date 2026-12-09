@@ -9,8 +9,9 @@ dashboard, with a **Terminal** tab beside it for interactive sessions.
 
 ## What a step's output contains
 
-Each step's output starts with a header row: the time, the step number and
-name, and its harness and model. Below it, in the order they happened:
+Each step's output starts with a header row: the step number and name, and
+its harness and model. The step's start time is under **Details** in the
+right-click menu. Below it, in the order they happened:
 
 | Block                     | What it shows                                                                                                                                                                                                     |
 | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

@@ -44,7 +44,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Step headers and parallel-group headers in the output pane are now a borderless shaded band, which also shows in high-contrast themes. Step headers no longer wrap the time and step label in square brackets.
+- Step headers and parallel-group headers in the output pane are now a borderless shaded band, which also shows in high-contrast themes. Step headers separate the step label, name, harness and model with `·` and no longer show the start time, which is under **Details** in the right-click menu.
 
 - The **Bug Hunt Loop** and **Bug Drain Loop** templates no longer have every fix step run the full `testCommand`. Each fix step runs the tests that cover what it changed and reports any unrelated failure it finds, and each review pass runs `testCommand` once for the whole round, so a round of five fixes runs the suite once instead of five times. Workflows already created from these templates are unchanged.
 - The step editor's **Delete** button moved from the footer to a trash icon in the editor header, shown while you edit an existing step. The footer now has just **Cancel** and **Update**, with **Update** at the right edge where **Run** is for a new prompt, so the rightmost button always saves your work instead of deleting the step. On a narrow dashboard the footer also keeps the Permissions and Resume Session pickers while you edit a step, and the header folds **Save as preset**, **Convert to prompt file** and **Delete step** into one **⋮ Step actions** menu.

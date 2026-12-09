@@ -1,11 +1,16 @@
 import {
   FINAL_STEP_PHASES,
   OUTPUT_ROW_KINDS,
+  formatChildRunAttemptLabel,
 } from "@root/types/DashboardConstants";
 import { formatStepTargetLabel } from "@root/utils/FinalStepLabels";
 import { getHarnessModelDisplayName } from "@root/utils/ModelConstants";
 import { getHarnessDisplayName } from "../types/messages";
-import type { CliHeaderRow, OutputRenderRow } from "./outputRows";
+import type {
+  CliHeaderRow,
+  OutputRenderRow,
+  SubWorkflowHeaderRow,
+} from "./outputRows";
 import {
   formatExecutionBadge,
   formatScriptConditionLabel,
@@ -29,6 +34,9 @@ function formatElapsed(durationMs: number): string {
 export function describeRowDetails(row: OutputRenderRow): string[] | undefined {
   if (row.rowKind === OUTPUT_ROW_KINDS.CLI_HEADER) {
     return describeCliHeader(row);
+  }
+  if (row.rowKind === OUTPUT_ROW_KINDS.SUB_WORKFLOW_HEADER) {
+    return describeSubWorkflowHeader(row);
   }
   let timestamp: number | undefined;
   let completedTimestamp: number | undefined;
@@ -71,6 +79,39 @@ function describeCliHeader(row: CliHeaderRow): string[] {
   if (executionBadge) lines.push(executionBadge);
 
   const { harness, model } = output.structured?.metadata ?? {};
+  lines.push(...describeHarnessModel(harness, model));
+
+  const changes = row.promptUndo?.summary;
+  if (changes && changes.total > 0) lines.push(changes.title);
+  return lines;
+}
+
+/**
+ * A workflow step's header, the same way: its start time (the header shows
+ * none), step, attempt, and the harness and model its child last ran with.
+ */
+function describeSubWorkflowHeader(row: SubWorkflowHeaderRow): string[] {
+  const { child } = row;
+  const lines: string[] = [];
+  if (child.startedAt) {
+    lines.push(`Started: ${formatTimestamp(child.startedAt)}`);
+  }
+  const title = row.stepName?.trim();
+  lines.push(title ? `${row.stepLabel} · ${title}` : row.stepLabel);
+  if (row.showAttempt) {
+    lines.push(formatChildRunAttemptLabel(child.child.attempt));
+  }
+  lines.push(
+    ...describeHarnessModel(child.ranWith?.harness, child.ranWith?.model)
+  );
+  return lines;
+}
+
+function describeHarnessModel(
+  harness: string | undefined,
+  model: string | undefined
+): string[] {
+  const lines: string[] = [];
   if (harness) lines.push(`Harness: ${getHarnessDisplayName(harness)}`);
   if (model) {
     const modelLabel = harness
@@ -80,8 +121,5 @@ function describeCliHeader(row: CliHeaderRow): string[] {
       `Model: ${modelLabel === model ? model : `${modelLabel} (${model})`}`
     );
   }
-
-  const changes = row.promptUndo?.summary;
-  if (changes && changes.total > 0) lines.push(changes.title);
   return lines;
 }

@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  EXECUTION_STATES,
   FINAL_STEP_PHASES,
   HARNESS_IDS,
   OUTPUT_ROW_KINDS,
@@ -14,6 +15,7 @@ import type {
   OutputRenderRow,
   PlainResponseRow,
   StructuredEventRow,
+  SubWorkflowHeaderRow,
 } from "@utils/outputRows";
 
 function eventRow(
@@ -154,6 +156,36 @@ describe("describeRowDetails", () => {
         "Final Step Pass 7 · Pre-condition",
       ]);
     });
+  });
+
+  it("describes a workflow step header, whose start time is not shown", () => {
+    const row: SubWorkflowHeaderRow = {
+      key: "queue:1:child:lane#2:header",
+      rowKind: OUTPUT_ROW_KINDS.SUB_WORKFLOW_HEADER,
+      target: { kind: FINAL_STEP_PHASES.QUEUE, index: 1 },
+      estimateSize: 30,
+      stepLabel: "Step 2",
+      stepName: "Lane workflow",
+      showAttempt: true,
+      child: {
+        attemptsTruncated: false,
+        child: { segment: "lane", attempt: 2 },
+        stepId: "lane",
+        name: "Lane workflow",
+        executionState: EXECUTION_STATES.COMPLETED,
+        stepsRun: 1,
+        stepCount: 1,
+        descendantCount: 0,
+        startedAt: 9_000,
+        ranWith: { harness: HARNESS_IDS.CLAUDE_CLI },
+      },
+    };
+    expect(describeRowDetails(row)).toEqual([
+      `Started: ${formatTimestamp(9_000)}`,
+      "Step 2 · Lane workflow",
+      "Attempt 2",
+      `Harness: ${getHarnessDisplayName(HARNESS_IDS.CLAUDE_CLI)}`,
+    ]);
   });
 
   it("returns undefined without a start time or for other row kinds", () => {

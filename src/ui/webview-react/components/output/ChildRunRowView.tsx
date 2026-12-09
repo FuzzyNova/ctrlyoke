@@ -113,7 +113,6 @@ export const SubWorkflowHeaderRowView: React.FC<
   return (
     <StepHeaderLayout
       target={row.target}
-      timestampMs={child.startedAt}
       narrowLayout={row.narrowLayout}
       icon={STEP_KIND_ICONS[STEP_TYPES.WORKFLOW]}
       label={row.stepLabel}
