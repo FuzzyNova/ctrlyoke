@@ -6823,9 +6823,10 @@ export const SUB_WORKFLOW_DASHBOARD_LABELS = {
     "Runs as a child run with this workflow's settings and variables. Its earlier-step references address the child run.",
   previewDisabledChildNote:
     "The child's step is disabled, so the child starts, skips it and runs nothing.",
-  /** Child summary row in the parent's output pane. */
-  openChild: "Open →",
+  /** A workflow step's header and summary in the parent's output pane. */
   openChildTitle: "Open this child run",
+  /** Opens a running child's detail line: "Now: Step 2 · running". */
+  currentStepPrefix: "Now:",
   childRowSearchLabel: "Sub-workflow run",
   earlierAttemptsOmitted:
     "Earlier attempts are omitted. Open Runs to see them.",
@@ -7276,7 +7277,9 @@ export const PARALLEL_GROUP_HEADER_LABELS = {
 export const OUTPUT_ROW_KINDS = {
   ATTEMPT_GROUP_SUMMARY: "attempt-group-summary",
   PARALLEL_GROUP_HEADER: "parallel-group-header",
-  /** One child attempt of a workflow step, summarized in the parent's output. */
+  /** A workflow step's header for one child attempt, like a CLI step's header. */
+  SUB_WORKFLOW_HEADER: "sub-workflow-header",
+  /** One child attempt of a workflow step, summarized under its header. */
   SUB_WORKFLOW_CHILD: "sub-workflow-child",
   STEP_ANCHOR: "step-anchor",
   STEP_HIDDEN: "step-hidden",

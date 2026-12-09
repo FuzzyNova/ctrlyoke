@@ -631,3 +631,44 @@ export function getExecutionStateBadgeIcon(state: string): string {
     EXECUTION_STATE_BADGE_ICONS[EXECUTION_STATES.IDLE]
   );
 }
+
+/**
+ * Text colour for an execution state's icon, matching the step-status colours
+ * (`STATUS_COLORS`) so a child run's state reads like a step's.
+ */
+const EXECUTION_STATE_TEXT_CLASSES: Record<ExecutionState, string> = {
+  [EXECUTION_STATES.IDLE]: STATUS_COLORS[STEP_STATUS.PENDING],
+  [EXECUTION_STATES.RUNNING]: STATUS_COLORS[STEP_STATUS.RUNNING],
+  [EXECUTION_STATES.PAUSING]: STATUS_COLORS[STEP_STATUS.CANCELLED],
+  [EXECUTION_STATES.PAUSED]: STATUS_COLORS[STEP_STATUS.CANCELLED],
+  [EXECUTION_STATES.STOPPED]: STATUS_COLORS[STEP_STATUS.CANCELLED],
+  [EXECUTION_STATES.CANCELLING]: STATUS_COLORS[STEP_STATUS.CANCELLED],
+  [EXECUTION_STATES.COMPLETED]: STATUS_COLORS[STEP_STATUS.COMPLETED],
+  [EXECUTION_STATES.ERROR]: STATUS_COLORS[STEP_STATUS.FAILED],
+};
+
+export function getExecutionStateTextClass(state: ExecutionState): string {
+  return (
+    EXECUTION_STATE_TEXT_CLASSES[state] ||
+    EXECUTION_STATE_TEXT_CLASSES[EXECUTION_STATES.IDLE]
+  );
+}
+
+const EXECUTION_STATE_LABELS: Record<ExecutionState, string> = {
+  [EXECUTION_STATES.IDLE]: "Not started",
+  [EXECUTION_STATES.RUNNING]: "Running",
+  [EXECUTION_STATES.PAUSING]: "Pausing",
+  [EXECUTION_STATES.PAUSED]: "Paused",
+  [EXECUTION_STATES.STOPPED]: "Stopped",
+  [EXECUTION_STATES.CANCELLING]: "Cancelling",
+  [EXECUTION_STATES.COMPLETED]: "Completed",
+  [EXECUTION_STATES.ERROR]: "Failed",
+};
+
+/** A child run's state as a word for its output summary ("Running", "Failed"). */
+export function getExecutionStateLabel(state: ExecutionState): string {
+  return (
+    EXECUTION_STATE_LABELS[state] ??
+    EXECUTION_STATE_LABELS[EXECUTION_STATES.IDLE]
+  );
+}

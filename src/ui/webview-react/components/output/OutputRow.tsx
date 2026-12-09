@@ -17,6 +17,7 @@ import {
   BASH_OUTPUT_EXPANSION_SECTIONS,
   HISTORY_MATCH_FIELDS,
   OUTPUT_ROW_KINDS,
+  STEP_TYPES,
   TOOL_CALL_EXPANSION_SECTIONS,
   TOOL_RESULT_STATUSES,
   USER_STEER_ATTRIBUTIONS,
@@ -27,6 +28,7 @@ import {
   AskUserQuestionOutput,
   BashOutput,
   ChildRunRowView,
+  SubWorkflowHeaderRowView,
   HeadlessApprovalCard,
   FileDeleteOutput,
   FileEditOutput,
@@ -41,7 +43,7 @@ import {
   StatusMessage,
   WebSearchOutput,
 } from ".";
-import { StepHeaderPinButton } from "./StepHeaderPinButton";
+import { StepHeaderLayout } from "./StepHeaderLayout";
 import {
   DEFAULT_BASH_OUTPUT_EXPANSION_STATE,
   type BashOutputExpansionSection,
@@ -115,10 +117,8 @@ import {
 } from "@utils/viewAddress";
 import { formatClockDuration } from "@utils/time";
 import {
-  OUTPUT_STEP_HEADING_LEVEL,
   STEP_HEADING_STATES,
   describeResponseArticle,
-  describeStepHeading,
   type StepHeadingState,
 } from "@utils/outputAccessibility";
 import {
@@ -140,7 +140,7 @@ import {
   reportWorkspaceSnapshotContentFailure,
   useWorkspaceSnapshotContent,
 } from "@hooks/useWorkspaceSnapshotContent";
-import { getStepKindIconClass } from "@utils/status";
+import { getStepKindIconClass, STEP_KIND_ICONS } from "@utils/status";
 import { getPriorContextStepCount } from "@utils/parallelGroups";
 import type {
   CliHeaderRow,
@@ -174,7 +174,6 @@ import {
   formatScriptOutputTailToggleLabel,
 } from "@utils/outputTruncation";
 import { Icon } from "../shared/Icon";
-import { LiveDot } from "../shared/LiveDot";
 import { PromptChangesButton } from "../shared/PromptChangesButton";
 import { ErrorBoundary } from "../shared/ErrorBoundary";
 import {
@@ -1417,46 +1416,7 @@ StructuredEventContent.displayName = "StructuredEventContent";
 
 // The header is always exactly one line, in the stream and in its sticky copy,
 // so the pinned block never grows past one header line plus one prompt line.
-// Nothing wraps. Within the title only the step name and the harness/model
-// label can shrink, each truncating with an ellipsis (the title's tooltip has
-// the full text); the change button in the actions steps down from `View N` to
-// `N` to its icon instead (`PromptChangesButton`).
-// The row is a two-track grid, not flex, to settle which of the two gives way
-// first. Flex shrinks the title and the actions in proportion to their
-// widths, so a long step name starved the short change label down to its icon
-// while the name still had ~180px. A `minmax(0, max-content)` title track
-// and an `auto` actions track keep the change label whole until the step
-// name is nearly gone.
-// `estimateCliHeaderHeight` relies on the fixed height.
-const CLI_HEADER_ROW_CLASS =
-  "font-semibold mb-(--spacing-sm) text-(--fg-secondary) pb-(--spacing-xs) border-b border-(--border-color) text-(length:--cy-output-font-size-sm) grid min-w-0 grid-cols-[minmax(0,max-content)_auto] items-center justify-between gap-x-(--spacing-sm) whitespace-nowrap";
-const CLI_HEADER_TITLE_CLASS =
-  "flex min-w-0 items-center gap-x-1 overflow-hidden";
-/** The step label (`[⌨ Step 2]`): never shrinks, so the step stays identifiable. */
-const CLI_HEADER_LABEL_CLASS = "inline-flex shrink-0 items-center gap-1";
-/** The step name: the first thing to give way, with an ellipsis. */
-const CLI_HEADER_NAME_CLASS = "ml-1 min-w-0 truncate text-foreground";
-const CLI_HEADER_FIXED_ITEM_CLASS = "shrink-0";
-
-/** Every part of the header in one string, for the title's tooltip. */
-function formatCliHeaderTooltip(parts: {
-  timestampMs?: number;
-  stepLabel: string;
-  stepName?: string;
-  executionBadge?: string;
-  harnessModel?: string;
-}): string {
-  return [
-    parts.timestampMs ? `[${formatTime(parts.timestampMs)}]` : undefined,
-    `[${parts.stepLabel}]`,
-    parts.stepName,
-    parts.executionBadge,
-    parts.harnessModel,
-  ]
-    .filter(Boolean)
-    .join(" ");
-}
-
+// The layout itself is `StepHeaderLayout`, shared with workflow steps.
 const CliHeaderRowView: React.FC<{
   row: CliHeaderRow;
   isExecutionActive: boolean;
@@ -1474,50 +1434,7 @@ const CliHeaderRowView: React.FC<{
 }) => {
   const { output } = row;
   const promptUndoSummary = row.promptUndo?.summary;
-  // A narrow pane leaves the start time to the row's tooltip.
-  const timestamp =
-    output.timestampMs && !row.narrowLayout
-      ? formatTime(output.timestampMs)
-      : "";
   const executionBadge = formatExecutionBadge(row.runIndex, row.attemptIndex);
-  const stepDisplayName = row.stepName?.trim() ?? "";
-  const displayedViewAddress = useUiStore(
-    (state) => state.displayedViewAddress
-  );
-  const toggleHiddenOutputTarget = useUiStore(
-    (state) => state.toggleHiddenOutputTarget
-  );
-  const workflowKey = displayedViewAddress
-    ? workflowViewAddressKey(displayedViewAddress)
-    : SHELL_WORKFLOW_ID;
-  const targetKey = getTargetKey(row.target);
-  const handleHide = useCallback(() => {
-    toggleHiddenOutputTarget(workflowKey, targetKey);
-  }, [targetKey, toggleHiddenOutputTarget, workflowKey]);
-  const hideButton = (
-    <button
-      type="button"
-      onClick={handleHide}
-      style={{ touchAction: "manipulation" }}
-      title="Hide output for this step"
-      aria-label="Hide output for this step"
-      className="inline-flex min-w-0 max-w-full items-center gap-1 text-description-fg hover:text-foreground transition-colors"
-    >
-      <Icon name="eye-closed" className="shrink-0" />
-    </button>
-  );
-  // The pin always ends the line. When the title and the actions can't share
-  // it at full width, the change button steps down to a shorter label; hide +
-  // pin never shrink.
-  const renderActions = (changesButton?: React.ReactNode) => (
-    <div className="flex min-w-0 items-center justify-end gap-x-2 font-normal">
-      {changesButton}
-      <span className="inline-flex shrink-0 items-center gap-x-2">
-        {hideButton}
-        <StepHeaderPinButton />
-      </span>
-    </div>
-  );
   const structuredMetadata = output.structured?.metadata;
   const harnessId = structuredMetadata?.harness;
   const harnessShortName = harnessId
@@ -1528,21 +1445,6 @@ const CliHeaderRowView: React.FC<{
     harnessId && modelId
       ? getHarnessModelDisplayName(harnessId, modelId)
       : modelId;
-  // A bare pulsing dot right after the step label: the run banner already says
-  // the run is live, so this only marks which step is still producing output
-  // and must not take title room from the step name. The heading's aria-label
-  // carries the running state, so the dot is hidden from screen readers.
-  const streamingIndicator =
-    output.isStreaming && isExecutionActive ? (
-      <LiveDot
-        aria-hidden="true"
-        title="Streaming"
-        data-testid="cli-header-streaming-indicator"
-        className={CLI_HEADER_FIXED_ITEM_CLASS}
-      />
-    ) : null;
-  // The title is the step's heading for screen-reader navigation; its visible
-  // text (brackets, timestamp, icons) reads poorly, so it gets a plain name.
   const headingState: StepHeadingState = output.isStreaming
     ? isExecutionActive
       ? STEP_HEADING_STATES.RUNNING
@@ -1550,151 +1452,58 @@ const CliHeaderRowView: React.FC<{
     : output.errorMessage || (output.exitCode ?? 0) !== 0
       ? STEP_HEADING_STATES.FAILED
       : STEP_HEADING_STATES.FINISHED;
-  const headingProps = (
-    label: string,
-    name: string | undefined
-  ): React.HTMLAttributes<HTMLSpanElement> =>
-    isStickyCopy
-      ? {}
-      : {
-          role: "heading",
-          "aria-level": OUTPUT_STEP_HEADING_LEVEL,
-          "aria-label": describeStepHeading({
-            label,
-            name,
-            executionBadge,
-            harness: harnessId ? getHarnessDisplayName(harnessId) : undefined,
-            state: headingState,
-          }),
-        };
+  const shared = {
+    target: row.target,
+    timestampMs: output.timestampMs,
+    narrowLayout: row.narrowLayout,
+    executionBadge,
+    isLive: output.isStreaming && isExecutionActive,
+    headingState,
+    isStickyCopy,
+  };
 
   if (isScriptOutput(output)) {
     const isConditionOutput =
       output.source !== SCRIPT_OUTPUT_SOURCES.SCRIPT_STEP;
-    const isWorktreeSetup =
-      output.source === SCRIPT_OUTPUT_SOURCES.WORKTREE_SETUP;
-    const headerLabel = isConditionOutput
+    const conditionLabel = isConditionOutput
       ? formatScriptConditionLabel(output.source, row.attemptIndex)
-      : (stepLabelContent ?? row.stepLabel);
-    const headerIcon =
+      : undefined;
+    const icon =
       output.source === SCRIPT_OUTPUT_SOURCES.PRE_CONDITION
         ? "codicon-shield"
-        : isWorktreeSetup
+        : output.source === SCRIPT_OUTPUT_SOURCES.WORKTREE_SETUP
           ? "codicon-tools"
-          : "codicon-checklist";
-    const scriptHeadingLabel = isConditionOutput
-      ? (formatScriptConditionLabel(output.source, row.attemptIndex) ??
-        row.stepLabel)
-      : row.stepLabel;
-    const scriptTitle =
-      row.stepName?.trim() || getFirstWords(output.cliCommand, 3);
+          : isConditionOutput
+            ? "codicon-checklist"
+            : STEP_KIND_ICONS[STEP_TYPES.SCRIPT];
     return (
-      <div className={CLI_HEADER_ROW_CLASS}>
-        <span
-          className={CLI_HEADER_TITLE_CLASS}
-          title={formatCliHeaderTooltip({
-            timestampMs: output.timestampMs,
-            stepLabel: scriptHeadingLabel,
-            stepName: scriptTitle,
-            executionBadge,
-          })}
-          {...headingProps(scriptHeadingLabel, scriptTitle)}
-        >
-          {timestamp && (
-            <span className={`output-timestamp ${CLI_HEADER_FIXED_ITEM_CLASS}`}>
-              [{timestamp}]
-            </span>
-          )}
-          <span className={CLI_HEADER_LABEL_CLASS}>
-            <span>[</span>
-            <Icon
-              name={
-                isConditionOutput ? headerIcon : "codicon-terminal-powershell"
-              }
-              className="text-xs"
-            />
-            <span>{headerLabel}]</span>
-          </span>
-          {streamingIndicator}
-          {scriptTitle && (
-            <span className={CLI_HEADER_NAME_CLASS}>
-              {stepNameContent ?? scriptTitle}
-            </span>
-          )}
-          {executionBadge && (
-            <span
-              className={`ml-1 text-description-fg ${CLI_HEADER_FIXED_ITEM_CLASS}`}
-            >
-              {executionBadge}
-            </span>
-          )}
-        </span>
-        {renderActions()}
-      </div>
+      <StepHeaderLayout
+        {...shared}
+        icon={icon}
+        label={conditionLabel ?? row.stepLabel}
+        labelContent={conditionLabel ?? stepLabelContent}
+        name={row.stepName?.trim() || getFirstWords(output.cliCommand, 3)}
+        nameContent={stepNameContent}
+      />
     );
   }
 
-  const harnessModelLabel = [harnessShortName, modelLabel]
-    .filter(Boolean)
-    .join(" · ");
   return (
-    <div className={CLI_HEADER_ROW_CLASS}>
-      <span
-        className={CLI_HEADER_TITLE_CLASS}
-        title={formatCliHeaderTooltip({
-          timestampMs: output.timestampMs,
-          stepLabel: row.stepLabel,
-          stepName: stepDisplayName,
-          executionBadge,
-          harnessModel: harnessModelLabel,
-        })}
-        {...headingProps(row.stepLabel, stepDisplayName)}
-      >
-        {timestamp && (
-          <span className={`output-timestamp ${CLI_HEADER_FIXED_ITEM_CLASS}`}>
-            [{timestamp}]
-          </span>
-        )}
-        <span className={CLI_HEADER_LABEL_CLASS}>
-          <span>[</span>
-          <Icon name="comment" className="text-xs" />
-          <span>{stepLabelContent ?? row.stepLabel}]</span>
-        </span>
-        {streamingIndicator}
-        {stepDisplayName && (
-          <span className={CLI_HEADER_NAME_CLASS}>
-            {stepNameContent ?? stepDisplayName}
-          </span>
-        )}
-        {executionBadge && (
-          <span
-            className={`ml-1 text-description-fg ${CLI_HEADER_FIXED_ITEM_CLASS}`}
-          >
-            {executionBadge}
-          </span>
-        )}
-        {/* Shrinks alongside the step name, the model truncating; a narrow
-            pane has no room for it at all and leaves it to the tooltip. */}
-        {harnessModelLabel && !row.narrowLayout && (
-          <span
-            className="flex min-w-0 items-center overflow-hidden text-description-fg font-normal text-(length:--cy-output-font-size-xs)"
-            title={harnessModelLabel}
-            data-testid="cli-header-harness-model"
-          >
-            {harnessShortName && (
-              <span className="shrink-0">{harnessShortName}</span>
-            )}
-            {harnessShortName && modelLabel && (
-              <span className="shrink-0 whitespace-pre"> · </span>
-            )}
-            {modelLabel && (
-              <span className="min-w-0 truncate">{modelLabel}</span>
-            )}
-          </span>
-        )}
-      </span>
-      {renderActions(
-        promptUndoSummary && promptUndoSummary.total > 0 && (
+    <StepHeaderLayout
+      {...shared}
+      icon={STEP_KIND_ICONS[STEP_TYPES.PROMPT]}
+      label={row.stepLabel}
+      labelContent={stepLabelContent}
+      name={row.stepName}
+      nameContent={stepNameContent}
+      harnessShortName={harnessShortName}
+      harnessDisplayName={
+        harnessId ? getHarnessDisplayName(harnessId) : undefined
+      }
+      modelLabel={modelLabel}
+      changesButton={
+        promptUndoSummary &&
+        promptUndoSummary.total > 0 && (
           <PromptChangesButton
             summary={promptUndoSummary}
             compact={row.narrowLayout}
@@ -1705,8 +1514,8 @@ const CliHeaderRowView: React.FC<{
             className="gap-1 text-link-fg hover:text-link-active-fg transition-colors"
           />
         )
-      )}
-    </div>
+      }
+    />
   );
 };
 
@@ -2060,6 +1869,22 @@ function OutputRowComponent({
     case OUTPUT_ROW_KINDS.PARALLEL_GROUP_HEADER:
       content = <ParallelGroupHeaderRowView row={row} onView={onPromptView} />;
       break;
+    case OUTPUT_ROW_KINDS.SUB_WORKFLOW_HEADER:
+      content = (
+        <SubWorkflowHeaderRowView
+          row={row}
+          stepLabelContent={highlightText(
+            row.stepLabel,
+            getFieldMatches("header", 0)
+          )}
+          stepNameContent={highlightText(
+            row.stepName,
+            getFieldMatches("header", 1)
+          )}
+          isStickyCopy={isStickyCopy}
+        />
+      );
+      break;
     case OUTPUT_ROW_KINDS.SUB_WORKFLOW_CHILD:
       content = <ChildRunRowView row={row} />;
       break;
@@ -2290,6 +2115,8 @@ function OutputRowComponent({
 
   const isCliGroupRow =
     row.rowKind === OUTPUT_ROW_KINDS.CLI_HEADER ||
+    row.rowKind === OUTPUT_ROW_KINDS.SUB_WORKFLOW_HEADER ||
+    row.rowKind === OUTPUT_ROW_KINDS.SUB_WORKFLOW_CHILD ||
     row.rowKind === OUTPUT_ROW_KINDS.PROMPT ||
     row.rowKind === OUTPUT_ROW_KINDS.CLI_COMMAND ||
     row.rowKind === OUTPUT_ROW_KINDS.SCRIPT_COMMAND ||

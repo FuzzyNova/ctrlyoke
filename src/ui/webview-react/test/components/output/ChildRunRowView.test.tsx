@@ -1,7 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { ChildRunRowView } from "@components/output/ChildRunRowView";
-import type { SubWorkflowChildRow } from "@utils/outputRows";
+import {
+  ChildRunRowView,
+  SubWorkflowHeaderRowView,
+} from "@components/output/ChildRunRowView";
+import type {
+  SubWorkflowChildRow,
+  SubWorkflowHeaderRow,
+} from "@utils/outputRows";
 import type { ChildRunRowData } from "@root/types/WebviewMessageTypes";
 import {
   EXECUTION_STATES,
@@ -18,28 +24,43 @@ import { useUiStore } from "@store/uiStore";
 
 const postMessage = vi.fn();
 
-function buildRow(
-  child: Partial<ChildRunRowData> = {},
-  overrides: Partial<SubWorkflowChildRow> = {}
-): SubWorkflowChildRow {
+function buildChild(child: Partial<ChildRunRowData> = {}): ChildRunRowData {
+  return {
+    attemptsTruncated: false,
+    child: { segment: "lane", attempt: 1 },
+    stepId: "lane",
+    name: "Lane workflow",
+    executionState: EXECUTION_STATES.COMPLETED,
+    stepsRun: 3,
+    stepCount: 3,
+    descendantCount: 0,
+    ...child,
+  };
+}
+
+function buildRow(child: Partial<ChildRunRowData> = {}): SubWorkflowChildRow {
   return {
     key: "queue:1:child:lane#1",
     rowKind: OUTPUT_ROW_KINDS.SUB_WORKFLOW_CHILD,
     target: { kind: FINAL_STEP_PHASES.QUEUE, index: 1 },
-    stepLabel: "Step 2",
-    showAttempt: false,
     estimateSize: 60,
-    child: {
-      attemptsTruncated: false,
-      child: { segment: "lane", attempt: 1 },
-      stepId: "lane",
-      name: "Lane workflow",
-      executionState: EXECUTION_STATES.COMPLETED,
-      stepsRun: 3,
-      stepCount: 3,
-      descendantCount: 0,
-      ...child,
-    },
+    child: buildChild(child),
+  };
+}
+
+function buildHeader(
+  child: Partial<ChildRunRowData> = {},
+  overrides: Partial<SubWorkflowHeaderRow> = {}
+): SubWorkflowHeaderRow {
+  return {
+    key: "queue:1:child:lane#1:header",
+    rowKind: OUTPUT_ROW_KINDS.SUB_WORKFLOW_HEADER,
+    target: { kind: FINAL_STEP_PHASES.QUEUE, index: 1 },
+    stepLabel: "Step 2",
+    stepName: "Lane workflow",
+    showAttempt: false,
+    estimateSize: 30,
+    child: buildChild(child),
     ...overrides,
   };
 }
@@ -70,8 +91,8 @@ describe("ChildRunRowView", () => {
     rerender(<ChildRunRowView row={buildRow()} />);
     expect(screen.queryByText(/follow-up/)).not.toBeInTheDocument();
   });
-  it("shows a completed child's name, progress, duration, tokens and summary line", () => {
-    render(
+  it("shows a completed child's state, progress, duration, tokens and summary line", () => {
+    const { container } = render(
       <ChildRunRowView
         row={buildRow({
           activeExecutionMs: 75_000,
@@ -84,8 +105,12 @@ describe("ChildRunRowView", () => {
       />
     );
 
-    expect(screen.getByText("Lane workflow")).toBeInTheDocument();
-    expect(screen.getByText("Step 2")).toBeInTheDocument();
+    expect(screen.getByText("Completed")).toHaveClass("text-indicator-success");
+    expect(container.querySelector(".codicon-pass")).toHaveClass(
+      "text-indicator-success"
+    );
+    // The step's label is the header's, so the progress never sits next to it.
+    expect(screen.queryByText("Step 2")).not.toBeInTheDocument();
     expect(screen.getByText("3 / 3 steps")).toBeInTheDocument();
     expect(screen.getByText("1:15")).toBeInTheDocument();
     expect(screen.getByText(/12\.3k tokens/)).toBeInTheDocument();
@@ -107,8 +132,11 @@ describe("ChildRunRowView", () => {
       />
     );
 
+    expect(screen.getByText("Running")).toHaveClass("text-charts-blue");
     expect(screen.getByText("1 / 3 steps")).toBeInTheDocument();
-    expect(screen.getByText("Run tests · running")).toBeInTheDocument();
+    expect(screen.getByText(/Run tests · running/).textContent).toBe(
+      `${SUB_WORKFLOW_DASHBOARD_LABELS.currentStepPrefix} Run tests · running`
+    );
     expect(screen.queryByText("stale earlier line")).not.toBeInTheDocument();
     expect(screen.queryByText(/Branch:/)).not.toBeInTheDocument();
   });
@@ -125,7 +153,10 @@ describe("ChildRunRowView", () => {
     );
 
     expect(screen.getByText("Step 2 exited with code 1")).toBeInTheDocument();
-    expect(container.querySelector(".codicon-error")).not.toBeNull();
+    expect(screen.getByText("Failed")).toBeInTheDocument();
+    expect(container.querySelector(".codicon-error")).toHaveClass(
+      "text-indicator-error"
+    );
   });
 
   it("shows the worktree branch, merge outcome and conflict files", () => {
@@ -150,27 +181,48 @@ describe("ChildRunRowView", () => {
     expect(line.textContent).toContain("Conflicts: a.ts, b.ts");
   });
 
-  it("names the attempt only when the step ran more than once, and counts nested runs", () => {
+  it("counts nested runs on the status line", () => {
     const { rerender } = render(<ChildRunRowView row={buildRow()} />);
-    expect(screen.queryByText(/Attempt/)).not.toBeInTheDocument();
     expect(screen.queryByText(/nested/)).not.toBeInTheDocument();
-
-    rerender(
-      <ChildRunRowView
-        row={buildRow({ descendantCount: 2 }, { showAttempt: true })}
-      />
-    );
-    expect(screen.getByText("Step 2 · Attempt 1")).toBeInTheDocument();
+    rerender(<ChildRunRowView row={buildRow({ descendantCount: 2 })} />);
     expect(screen.getByText("2 nested")).toBeInTheDocument();
   });
+});
 
-  it("opens the attempt by its directory address, and offers no changes button without changes", () => {
-    render(<ChildRunRowView row={buildRow()} />);
+describe("SubWorkflowHeaderRowView", () => {
+  it("is a step header: workflow icon, label and name, no brackets", () => {
+    const { container } = render(
+      <SubWorkflowHeaderRowView row={buildHeader()} />
+    );
+    expect(container.querySelector(".codicon-list-tree")).not.toBeNull();
+    expect(screen.getByText("Step 2")).toBeInTheDocument();
+    expect(screen.getByText("Lane workflow")).toBeInTheDocument();
+    expect(container.textContent).not.toMatch(/[[\]]/);
+    expect(
+      screen.getByRole("heading", {
+        name: "Step 2, Lane workflow, finished",
+      })
+    ).toBeInTheDocument();
+  });
+
+  it("names the attempt only when the step ran more than once", () => {
+    const { rerender } = render(
+      <SubWorkflowHeaderRowView row={buildHeader()} />
+    );
+    expect(screen.queryByText(/Attempt/)).not.toBeInTheDocument();
+    rerender(
+      <SubWorkflowHeaderRowView row={buildHeader({}, { showAttempt: true })} />
+    );
+    expect(screen.getByText("Attempt 1")).toBeInTheDocument();
+  });
+
+  it("opens the attempt by its directory address from the chevron, and offers no changes button without changes", () => {
+    render(<SubWorkflowHeaderRowView row={buildHeader()} />);
 
     expect(screen.queryByText(/changes/i)).not.toBeInTheDocument();
     fireEvent.click(
       screen.getByRole("button", {
-        name: SUB_WORKFLOW_DASHBOARD_LABELS.openChild,
+        name: SUB_WORKFLOW_DASHBOARD_LABELS.openRun,
       })
     );
 
@@ -186,17 +238,17 @@ describe("ChildRunRowView", () => {
 
   it("offers no changes button when the child recorded none", () => {
     render(
-      <ChildRunRowView
-        row={buildRow({ changeCount: { total: 0, undone: 0 } })}
+      <SubWorkflowHeaderRowView
+        row={buildHeader({ changeCount: { total: 0, undone: 0 } })}
       />
     );
     expect(screen.queryByText(/changes/i)).not.toBeInTheDocument();
   });
 
-  it("requests the child's history and opens the changes dialog from the row button", () => {
+  it("requests the child's history and opens the changes dialog from the header button", () => {
     render(
-      <ChildRunRowView
-        row={buildRow({ changeCount: { total: 3, undone: 1 } })}
+      <SubWorkflowHeaderRowView
+        row={buildHeader({ changeCount: { total: 3, undone: 1 } })}
       />
     );
 

@@ -35,8 +35,8 @@ shortened with `…`, and hovering the title shows all of it. In a narrow pane
 the harness and model appear only in that tooltip.
 
 When one step fills the pane and you scroll past its header, the header and
-the first line of its prompt (or a script's directory and command) stay at
-the top, under the banner. When you scroll back to the real header, the
+the first line of its prompt (or a script's directory and command, or a
+workflow step's state) stay at the top, under the banner. When you scroll back to the real header, the
 stuck copy is replaced by it. Scrolling up from the next step, the header slides
 down into place as that step leaves the bottom of the pane. For a parallel group, the group's header stays
 instead, with the members whose output is on screen underlined. Click the pin on

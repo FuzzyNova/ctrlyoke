@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { OUTPUT_ROW_KINDS } from "@root/types/DashboardConstants";
+import {
+  EXECUTION_STATES,
+  OUTPUT_ROW_KINDS,
+} from "@root/types/DashboardConstants";
 import { FINAL_STEP_PHASES } from "@/types/messages";
 import { getTargetKey } from "@utils/outputProjection";
 import type {
@@ -10,7 +13,10 @@ import type {
   PromptRow,
   ScriptCommandRow,
   StepAnchorRow,
+  SubWorkflowChildRow,
+  SubWorkflowHeaderRow,
 } from "@utils/outputRows";
+import type { ChildRunRowData } from "@root/types/WebviewMessageTypes";
 import {
   buildOutputStepSections,
   MIN_IN_VIEW_STEP_PX,
@@ -163,6 +169,56 @@ describe("buildOutputStepSections", () => {
       1: 2,
       4: 5,
       8: 9,
+    });
+  });
+});
+
+describe("buildOutputStepSections for a workflow step", () => {
+  const child: ChildRunRowData = {
+    attemptsTruncated: false,
+    child: { segment: "lane", attempt: 1 },
+    stepId: "lane",
+    name: "Lane",
+    executionState: EXECUTION_STATES.RUNNING,
+    stepsRun: 1,
+    stepCount: 2,
+    descendantCount: 0,
+  };
+  const workflowHeader = (
+    key: string,
+    attempt: number
+  ): SubWorkflowHeaderRow => ({
+    key,
+    rowKind: OUTPUT_ROW_KINDS.SUB_WORKFLOW_HEADER,
+    target: target(0),
+    estimateSize: 30,
+    child: { ...child, child: { segment: "lane", attempt } },
+    stepLabel: "Step 1",
+    stepName: "Lane",
+    showAttempt: true,
+  });
+  const summary = (key: string, attempt: number): SubWorkflowChildRow => ({
+    key,
+    rowKind: OUTPUT_ROW_KINDS.SUB_WORKFLOW_CHILD,
+    target: target(0),
+    estimateSize: 40,
+    child: { ...child, child: { segment: "lane", attempt } },
+  });
+
+  it("makes each attempt's header a sticky header previewing its summary", () => {
+    const model = buildOutputStepSections([
+      anchor("a", 0),
+      workflowHeader("h1", 1),
+      summary("s1", 1),
+      workflowHeader("h2", 2),
+      summary("s2", 2),
+    ]);
+    expect(model.sections).toEqual([
+      { startRow: 0, endRow: 5, headerRows: [1, 3] },
+    ]);
+    expect(Object.fromEntries(model.previewRowByHeaderRow)).toEqual({
+      1: 2,
+      3: 4,
     });
   });
 });

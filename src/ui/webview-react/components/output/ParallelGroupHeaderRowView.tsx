@@ -84,7 +84,7 @@ export const ParallelGroupHeaderRowView: React.FC<
   );
 
   return (
-    <div className="mx-2 mb-1 rounded-sm border border-panel-border bg-sidebar-bg px-2 py-1.5 text-xs">
+    <div className="mx-2 mb-1 rounded-sm bg-output-step-header-bg px-2 py-1.5 text-xs">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span className="font-semibold text-foreground">
           {formatParallelStepsLabel(row)}

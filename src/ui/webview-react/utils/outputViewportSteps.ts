@@ -15,8 +15,8 @@ export interface OutputStepSection {
   endRow: number;
   /**
    * Rows that may stick at the top of the pane while this section fills it, in
-   * row order. Every CLI header of a step (pre-condition, prompt, retries, end
-   * condition) for an ordinary step; only the group header for a parallel
+   * row order. Every header of a step (pre-condition, prompt, retries, end
+   * condition, each workflow step attempt) for an ordinary step; only the group header for a parallel
    * group, whose members' own headers stay in the stream.
    */
   headerRows: number[];
@@ -65,10 +65,18 @@ export interface ResolveOutputViewportInput {
   stickyHeightPx: number;
 }
 
+/** A step's own headers: a CLI attempt's, or a workflow step attempt's. */
+const STEP_HEADER_ROW_KINDS: ReadonlySet<OutputRenderRow["rowKind"]> = new Set([
+  OUTPUT_ROW_KINDS.CLI_HEADER,
+  OUTPUT_ROW_KINDS.SUB_WORKFLOW_HEADER,
+]);
+
 const PREVIEW_ROW_KINDS: ReadonlySet<OutputRenderRow["rowKind"]> = new Set([
   OUTPUT_ROW_KINDS.PROMPT,
   OUTPUT_ROW_KINDS.CLI_COMMAND,
   OUTPUT_ROW_KINDS.SCRIPT_COMMAND,
+  // A workflow step's summary, whose first line is its status.
+  OUTPUT_ROW_KINDS.SUB_WORKFLOW_CHILD,
 ]);
 
 /** Rows a header's prompt/command may sit behind before it is not "its" row. */
@@ -93,7 +101,7 @@ function findPreviewRow(
   for (let index = headerRow + 1; index < limit; index++) {
     const row = rows[index];
     if (
-      row.rowKind === OUTPUT_ROW_KINDS.CLI_HEADER ||
+      STEP_HEADER_ROW_KINDS.has(row.rowKind) ||
       getTargetKey(row.target) !== targetKey
     ) {
       return undefined;
@@ -148,7 +156,7 @@ export function buildOutputStepSections(
       if (row.rowKind === OUTPUT_ROW_KINDS.PARALLEL_GROUP_HEADER) {
         current.headerRows.push(index);
       }
-    } else if (row.rowKind === OUTPUT_ROW_KINDS.CLI_HEADER) {
+    } else if (STEP_HEADER_ROW_KINDS.has(row.rowKind)) {
       current.headerRows.push(index);
       const previewRow = findPreviewRow(rows, index);
       if (previewRow !== undefined) {

@@ -54,6 +54,7 @@ function getScrollSeekRowLabel(row: OutputRenderRow): string {
       }
       return row.event.type;
     case OUTPUT_ROW_KINDS.CLI_HEADER:
+    case OUTPUT_ROW_KINDS.SUB_WORKFLOW_HEADER:
       return row.stepLabel;
     case OUTPUT_ROW_KINDS.CLI_COMMAND:
       return "Command";

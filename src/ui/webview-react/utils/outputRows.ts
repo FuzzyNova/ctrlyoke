@@ -264,9 +264,31 @@ export interface ParallelGroupHeaderRow extends OutputRowBase<
 }
 
 /**
- * One child attempt of a workflow step, summarized where the step's output
- * belongs. It replaces the step's settlement status row, and exists while the
- * child runs too, which a settlement never could.
+ * A workflow step's header for one child attempt: the same one-line header a
+ * prompt or script step gets, with the drill-in chevron and the attempt's
+ * change viewer among its actions. Its summary follows in a
+ * `SubWorkflowChildRow`.
+ */
+export interface SubWorkflowHeaderRow extends OutputRowBase<
+  typeof OUTPUT_ROW_KINDS.SUB_WORKFLOW_HEADER
+> {
+  target: OutputMessageTarget;
+  /** The host's projection of the attempt, path relative to the run on screen. */
+  child: ChildRunRowData;
+  /** The launching step's label (`Step 3`, `Final Step Pass 2`). */
+  stepLabel: string;
+  /** The step's name, else the child's. */
+  stepName: string;
+  /** More than one attempt of this step has a row, so each names its attempt. */
+  showAttempt: boolean;
+  /** See `CliHeaderRow.narrowLayout`. */
+  narrowLayout?: boolean;
+}
+
+/**
+ * One child attempt of a workflow step, summarized under its header where the
+ * step's output belongs. It replaces the step's settlement status row, and
+ * exists while the child runs too, which a settlement never could.
  */
 export interface SubWorkflowChildRow extends OutputRowBase<
   typeof OUTPUT_ROW_KINDS.SUB_WORKFLOW_CHILD
@@ -274,10 +296,6 @@ export interface SubWorkflowChildRow extends OutputRowBase<
   target: OutputMessageTarget;
   /** The host's projection of the attempt, path relative to the run on screen. */
   child: ChildRunRowData;
-  /** The launching step's label (`Step 3`, `Final pass 2`). */
-  stepLabel: string;
-  /** More than one attempt of this step has a row, so each names its attempt. */
-  showAttempt: boolean;
 }
 
 export interface StepHiddenRow extends OutputRowBase<
@@ -451,6 +469,7 @@ export type OutputRenderRow =
   | StepAnchorRow
   | HeadlessApprovalRow
   | ParallelGroupHeaderRow
+  | SubWorkflowHeaderRow
   | SubWorkflowChildRow
   | StepHiddenRow
   | FinalStepLabelRow
@@ -800,7 +819,7 @@ const SUBAGENT_LABEL_HEIGHT = 18;
 const THINKING_CONTENT_VERTICAL_CHROME = 14;
 const THINKING_OUTER_VERTICAL_CHROME = 6;
 const STATUS_ROW_VERTICAL_CHROME = 20;
-const HEADER_VERTICAL_CHROME = 11; // pb-spacing-xs(4) + border-b(1) + mb-spacing-sm(6)
+const HEADER_VERTICAL_CHROME = 14; // py-spacing-xs(8) + mb-spacing-sm(6)
 const STATS_VERTICAL_CHROME = 10;
 const BASH_RESULT_MAX_CHARS = DEFAULT_COLLAPSED_OUTPUT_MAX_CHARS;
 
@@ -1875,8 +1894,8 @@ function estimateToolCallStructuredEventHeight(
 //   <div class="mx-2 mb-1 rounded-sm border px-2 py-1.5 text-xs">
 //     <div class="flex flex-wrap gap-x-2 gap-y-1">  ← title / counts / undo
 //     <div class="mt-1 flex flex-wrap gap-1">       ← All + member chips
-const PARALLEL_GROUP_HEADER_VERTICAL_CHROME = 18; // py-1.5 (12) + border (2) + mb-1 (4)
-const PARALLEL_GROUP_HEADER_HORIZONTAL_CHROME = 34; // mx-2 (16) + px-2 (16) + border (2)
+const PARALLEL_GROUP_HEADER_VERTICAL_CHROME = 16; // py-1.5 (12) + mb-1 (4)
+const PARALLEL_GROUP_HEADER_HORIZONTAL_CHROME = 32; // mx-2 (16) + px-2 (16)
 const PARALLEL_GROUP_HEADER_LINE_HEIGHT = 16; // text-xs line-height
 const PARALLEL_GROUP_HEADER_CHIP_HEIGHT = 22; // line (16) + py-0.5 (4) + border (2)
 const PARALLEL_GROUP_HEADER_CHIP_ROW_GAP = 4; // mt-1, and gap-y-1 between wrapped rows
@@ -1945,24 +1964,25 @@ export function parallelGroupActionTooltip(
   return `${label} across ${stepCount} parallel steps`;
 }
 
-const CHILD_RUN_ROW_VERTICAL_CHROME = 18; // py-1.5 (12) + border (2) + mb-1 (4)
-const CHILD_RUN_ROW_LINE_HEIGHT = 16; // text-xs line-height
-const CHILD_RUN_ROW_LINE_GAP = 4; // mt-1
+// OUTPUT_STEP_LEAD_BLOCK_BASE: py-sm (12) + mb-sm (6); the lead gap is 0.
+const CHILD_RUN_ROW_VERTICAL_CHROME = 18;
 
 /**
- * Header line, plus one line each for the detail (current step, failure or
- * summary) and the worktree summary when the row has them. The header wraps on
- * a narrow pane and the virtualizer's measurement corrects that.
+ * The status line, plus one line each for the detail (current step, failure or
+ * summary) and the worktree summary when the row has them, each truncated to
+ * one line. The status line wraps on a narrow pane and the virtualizer's
+ * measurement corrects that.
  */
-function estimateChildRunRowHeight(row: SubWorkflowChildRow): number {
+function estimateChildRunRowHeight(
+  row: SubWorkflowChildRow,
+  outputFontSize: number
+): number {
   const display = buildChildRunRowDisplay(row.child);
   const lines =
     1 + (display.detail ? 1 : 0) + (display.worktree.length > 0 ? 1 : 0);
-  return (
-    CHILD_RUN_ROW_VERTICAL_CHROME +
-    lines * CHILD_RUN_ROW_LINE_HEIGHT +
-    (lines - 1) * CHILD_RUN_ROW_LINE_GAP
-  );
+  // sm font with the body line-height (1.4), like the prompt block.
+  const lineHeight = Math.max(11, outputFontSize - 1) * 1.4;
+  return CHILD_RUN_ROW_VERTICAL_CHROME + lines * lineHeight;
 }
 
 interface ChildRunRowGroup {
@@ -2194,8 +2214,10 @@ function estimateOutputRowContentHeight(
       return HEADLESS_APPROVAL_ROW_HEIGHT;
     case OUTPUT_ROW_KINDS.PARALLEL_GROUP_HEADER:
       return estimateParallelGroupHeaderHeight(row, outputContentWidth);
+    case OUTPUT_ROW_KINDS.SUB_WORKFLOW_HEADER:
+      return estimateCliHeaderHeight(outputFontSize);
     case OUTPUT_ROW_KINDS.SUB_WORKFLOW_CHILD:
-      return estimateChildRunRowHeight(row);
+      return estimateChildRunRowHeight(row, outputFontSize);
     case OUTPUT_ROW_KINDS.STEP_HIDDEN:
       return STEP_HIDDEN_ROW_HEIGHT;
     case OUTPUT_ROW_KINDS.FINAL_STEP_LABEL:
@@ -2635,23 +2657,43 @@ export function buildOutputRows(
       group.rows.map((row) => formatChildRunSelector([row.child]))
     )
   );
+  // OutputSection starts with an unmeasured width of 0. Treat that as unknown,
+  // just like undefined, so the discoverable label is present on first paint.
+  const showParamsLabel =
+    input.outputContentWidth == null ||
+    input.outputContentWidth === 0 ||
+    input.outputContentWidth >= OUTPUT_SECTION_HEADER_NARROW_THRESHOLD;
   const appendChildRunRows = (
     target: OutputMessageTarget,
     targetKey: string
   ) => {
     const group = childRowGroups.get(targetKey);
     if (!group) return;
-    const { stepLabel } = getStepTargetIdentity(input, target);
+    const { stepLabel, stepName } = getStepTargetIdentity(input, target);
     for (const child of group.rows) {
+      const childKey = `${targetKey}:child:${formatChildRunSelector([child.child])}`;
+      // Each attempt opens its own header, as a prompt step's retries do, and
+      // the two rows frame one block like a CLI attempt's rows.
       rows.push({
-        key: `${targetKey}:child:${formatChildRunSelector([child.child])}`,
-        rowKind: OUTPUT_ROW_KINDS.SUB_WORKFLOW_CHILD,
+        key: `${childKey}:header`,
+        rowKind: OUTPUT_ROW_KINDS.SUB_WORKFLOW_HEADER,
         target,
         child,
         stepLabel,
+        stepName: stepName ?? child.name,
         // A lone row of a later attempt (earlier ones omitted or gone) still
         // names its attempt, or it reads as the step's first run.
         showAttempt: group.rows.length > 1 || child.child.attempt !== 1,
+        narrowLayout: !showParamsLabel,
+        groupStart: true,
+        estimateSize: 0,
+      });
+      rows.push({
+        key: childKey,
+        rowKind: OUTPUT_ROW_KINDS.SUB_WORKFLOW_CHILD,
+        target,
+        child,
+        groupEnd: true,
         estimateSize: 0,
       });
     }
@@ -2732,12 +2774,6 @@ export function buildOutputRows(
   const approvalRowsAddedForTargets = new Set<string>();
   const collapsedToolOutputLineCount =
     input.collapsedToolOutputLineCount ?? DEFAULT_COLLAPSED_OUTPUT_MAX_LINES;
-  // OutputSection starts with an unmeasured width of 0. Treat that as unknown,
-  // just like undefined, so the discoverable label is present on first paint.
-  const showParamsLabel =
-    input.outputContentWidth == null ||
-    input.outputContentWidth === 0 ||
-    input.outputContentWidth >= OUTPUT_SECTION_HEADER_NARROW_THRESHOLD;
   const attemptGroups = new Map<string, AttemptGroupAggregate>();
   const attemptGroupByMessageIndex = new Map<number, string>();
   // Keyed by full identity, not target — see the matching suppression in

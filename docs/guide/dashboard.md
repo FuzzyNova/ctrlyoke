@@ -420,8 +420,8 @@ the step for editing. In the step editor, **Edit inline workflow →** and
 attempt, use **Runs** (see [Runs of this step](#runs-of-this-step)).
 An opened child run shows its steps, output and history like a finished run, and
 you can follow it up from here (see [Following up a child run](#following-up-a-child-run)). In the parent's output, each child run a step started also has a
-summary row with its progress, duration, tokens, outcome and worktree result,
-and an **Open →** button; see
+step header with a **›** button, followed by its state, progress, duration,
+tokens, outcome and worktree result; see
 [Child summary rows](/workflows/sub-workflow-steps#child-summary-rows).
 
 A breadcrumb bar under the header shows where you are, for example

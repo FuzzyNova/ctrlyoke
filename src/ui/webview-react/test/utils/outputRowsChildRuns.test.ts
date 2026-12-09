@@ -14,6 +14,7 @@ import {
   buildOutputRows,
   type OutputRenderRow,
   type SubWorkflowChildRow,
+  type SubWorkflowHeaderRow,
 } from "@utils/outputRows";
 import { mapOrderedHistoryEntriesToMessages } from "@utils/outputProjection";
 import type { WorkflowStep } from "@store/workflowStore";
@@ -104,20 +105,48 @@ const childRows = (rows: OutputRenderRow[]) =>
     (row): row is SubWorkflowChildRow =>
       row.rowKind === OUTPUT_ROW_KINDS.SUB_WORKFLOW_CHILD
   );
+const headerRows = (rows: OutputRenderRow[]) =>
+  rows.filter(
+    (row): row is SubWorkflowHeaderRow =>
+      row.rowKind === OUTPUT_ROW_KINDS.SUB_WORKFLOW_HEADER
+  );
 const QUEUE_1 = { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 1 } as const;
 
 describe("child summary rows in buildOutputRows", () => {
-  it("places the row after the step's anchor and drops the settlement status row", () => {
+  it("places the header and row after the step's anchor and drops the settlement status row", () => {
     const rows = build([settlement(1, QUEUE_1)], [childRow()]);
 
     expect(kinds(rows)).toEqual([
       OUTPUT_ROW_KINDS.STEP_ANCHOR,
+      OUTPUT_ROW_KINDS.SUB_WORKFLOW_HEADER,
       OUTPUT_ROW_KINDS.SUB_WORKFLOW_CHILD,
     ]);
     expect(rows[1]?.target).toEqual({
       kind: FINAL_STEP_PHASES.QUEUE,
       index: 1,
     });
+  });
+
+  it("frames each attempt as one block: a step header naming the step, then its summary", () => {
+    const rows = build([settlement(1, QUEUE_1)], [childRow()]);
+    const [header] = headerRows(rows);
+    expect(header).toMatchObject({
+      stepLabel: "Step 2",
+      stepName: "lane",
+      showAttempt: false,
+      groupStart: true,
+    });
+    expect(childRows(rows)[0]?.groupEnd).toBe(true);
+  });
+
+  it("names the header after the child when the step has no name", () => {
+    const rows = build([settlement(1, QUEUE_1)], [childRow()], {
+      steps: [
+        STEPS[0],
+        { ...STEPS[1], name: undefined },
+      ] as unknown as WorkflowStep[],
+    });
+    expect(headerRows(rows)[0]?.stepName).toBe("Lane workflow");
   });
 
   it("opens the step's section for a child that is still running", () => {
@@ -128,6 +157,7 @@ describe("child summary rows in buildOutputRows", () => {
 
     expect(kinds(rows)).toEqual([
       OUTPUT_ROW_KINDS.STEP_ANCHOR,
+      OUTPUT_ROW_KINDS.SUB_WORKFLOW_HEADER,
       OUTPUT_ROW_KINDS.SUB_WORKFLOW_CHILD,
     ]);
   });
@@ -143,13 +173,15 @@ describe("child summary rows in buildOutputRows", () => {
 
     expect(kinds(rows)).toEqual([
       OUTPUT_ROW_KINDS.STEP_ANCHOR,
+      OUTPUT_ROW_KINDS.SUB_WORKFLOW_HEADER,
       OUTPUT_ROW_KINDS.SUB_WORKFLOW_CHILD,
+      OUTPUT_ROW_KINDS.SUB_WORKFLOW_HEADER,
       OUTPUT_ROW_KINDS.SUB_WORKFLOW_CHILD,
     ]);
     expect(childRows(rows).map((row) => row.child.child.attempt)).toEqual([
       1, 2,
     ]);
-    expect(childRows(rows).every((row) => row.showAttempt)).toBe(true);
+    expect(headerRows(rows).every((row) => row.showAttempt)).toBe(true);
     expect(new Set(rows.map((row) => row.key)).size).toBe(rows.length);
   });
 
@@ -180,6 +212,7 @@ describe("child summary rows in buildOutputRows", () => {
     expect(kinds(rows)).toEqual([
       OUTPUT_ROW_KINDS.STEP_ANCHOR,
       OUTPUT_ROW_KINDS.FINAL_STEP_LABEL,
+      OUTPUT_ROW_KINDS.SUB_WORKFLOW_HEADER,
       OUTPUT_ROW_KINDS.SUB_WORKFLOW_CHILD,
     ]);
     expect(rows[2]?.target).toEqual({
@@ -198,6 +231,7 @@ describe("child summary rows in buildOutputRows", () => {
     expect(kinds(rows)).toEqual([
       OUTPUT_ROW_KINDS.PARALLEL_GROUP_HEADER,
       OUTPUT_ROW_KINDS.STEP_ANCHOR,
+      OUTPUT_ROW_KINDS.SUB_WORKFLOW_HEADER,
       OUTPUT_ROW_KINDS.SUB_WORKFLOW_CHILD,
     ]);
   });
@@ -272,7 +306,7 @@ describe("child rows: keys, attempt label and unmatched rows", () => {
       [childRow({ child: { segment: "lane", attempt: 3 } })]
     );
     expect(childRows(rows)).toHaveLength(1);
-    expect(childRows(rows)[0]?.showAttempt).toBe(true);
+    expect(headerRows(rows)[0]?.showAttempt).toBe(true);
   });
 
   it("logs a running row whose step is not in the run", () => {

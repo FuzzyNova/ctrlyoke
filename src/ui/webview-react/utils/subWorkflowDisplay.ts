@@ -25,7 +25,12 @@ import {
   formatInlineWorkflowStepCount,
   summarizeInlineWorkflowDefinition,
 } from "@root/utils/InlineWorkflowSummary";
-import { getExecutionStateBadgeIcon, isExecutionBusy } from "./status";
+import {
+  getExecutionStateBadgeIcon,
+  getExecutionStateLabel,
+  getExecutionStateTextClass,
+  isExecutionBusy,
+} from "./status";
 import type { OrderedHistoryEntry } from "@root/types/OutputHistoryTypes";
 import {
   getWorkflowStepText,
@@ -311,11 +316,15 @@ export type ChildRunRowDetailKind = "current" | "failure" | "summary";
 export interface ChildRunRowDisplay {
   /** Codicon class for the child's state. */
   statusIcon: string;
+  /** Text colour for the state icon, matching the step-status colours. */
+  statusColorClass: string;
+  /** The state as a word, opening the status line ("Running"). */
+  statusLabel: string;
   /** Steps run over step count, duration and tokens, in reading order. */
   meta: string[];
   /** Cost label, shown only when the user keeps cost estimates on. */
   cost?: string;
-  /** The one line under the header: current step, failure or summary. */
+  /** The line under the status line: current step, failure or summary. */
   detail?: { kind: ChildRunRowDetailKind; text: string };
   worktree: string[];
   mergeWarning?: SubWorkflowMergeWarning;
@@ -437,6 +446,8 @@ export function buildChildRunRowDisplay(
   }
   return {
     statusIcon: getExecutionStateBadgeIcon(data.executionState),
+    statusColorClass: getExecutionStateTextClass(data.executionState),
+    statusLabel: getExecutionStateLabel(data.executionState),
     meta,
     cost,
     detail,

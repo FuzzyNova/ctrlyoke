@@ -839,7 +839,7 @@ everything else below it, so a badge never shortens the title:
 
 Once the child run is created, use **Runs** to list its attempts and open one
 to view its own output and steps. The parent's output shows a
-[summary row](#child-summary-rows) for each child run.
+[header and summary](#child-summary-rows) for each child run.
 
 A child run has no row of its own in the workflow dropdown. Reach it from the
 step: [Viewing a child run](#viewing-a-child-run) shows how.
@@ -862,39 +862,48 @@ each lane's chip filters its outcome block like any member's output.
 
 ### Child summary rows {#child-summary-rows}
 
-Where a workflow step's output belongs, the parent's output pane shows one
-summary row for each child run the step started: one for each attempt when the
-step ran more than once, and under its pass heading for a `finalStep`. A row
-appears as soon as the child starts and updates while it runs. It shows:
+Where a workflow step's output belongs, the parent's output pane shows each
+child run the step started: one for each attempt when the step ran more than
+once, and under its pass heading for a `finalStep`. It appears as soon as the
+child starts and updates while it runs.
 
-- the child's name, a state icon, the step it belongs to (`Step 2`, or `Attempt 2`
-  as well when the step ran again) and how many of its steps have run
-  (`3 / 5 steps`). For a child, `+N follow-ups` counts queue steps added
-  since the parent last settled that attempt; it resets when the parent settles
-  the attempt again;
-- how long it ran, its token total and, when cost estimates are on, its cost.
-  These cover that attempt, including any workflows it started in turn;
-- one line: the step it is running now while it runs, then the failure message if
-  it failed, otherwise the last line of its final response;
-- for a child with a worktree, its branch, the merge result and any conflicting
-  files, as a warning when the merge did not land;
-- `N nested` when the child started workflows of its own. Open the child to see
-  them;
+Each attempt opens with a step header like a prompt or script step's: its start
+time, the workflow step icon, the step's label and name, `Attempt 2` when the
+step ran again, and the harness and model of the child's latest prompt step.
+Like any step header it has the hide and pin buttons, plus:
+
 - **View N changes**, when the child changed files: see
   [Viewing and undoing a child's changes](#child-changes);
-- **Open →**, which opens that attempt in place of its parent, as
+- **›**, which opens that attempt in place of its parent, as
   [Viewing a child run](#viewing-a-child-run) describes.
+
+Under the header, the attempt's summary shows:
+
+- its state, with a coloured icon, then how many of its steps have run
+  (`3 / 5 steps`), how long it ran, its token total and, when cost estimates
+  are on, its cost. These cover that attempt, including any workflows it
+  started in turn. `+N follow-ups` counts queue steps added since the parent
+  last settled that attempt; it resets when the parent settles the attempt
+  again. `N nested` means the child started workflows of its own; open the
+  child to see them;
+- one line: the step it is running now (`Now: …`) while it runs, then the
+  failure message if it failed, otherwise the last line of its final response;
+- for a child with a worktree, its branch, the merge result and any conflicting
+  files, as a warning when the merge did not land.
+
+When the step fills the pane, its header and the state line stay pinned at the
+top like any step's header and first prompt line.
 
 A step that failed before any child run existed has nothing to open, so its
 failure message stays in the output as a status line instead of a row.
 
 ### Viewing and undoing a child's changes {#child-changes}
 
-**View N changes** on a summary row opens the same workflow-level changes dialog
+**View N changes** on a workflow step's header opens the same workflow-level changes dialog
 a top-level run has, listing the files that attempt changed, step by step. Its
 steps are numbered by position (`Step 1`, `Step 2`, `Pass 1`). Undo and redo from
 it restore the child's files only. A workflow the child started in turn is not
-listed on this row; its count is shown as `N nested`, and you open the child to
+listed here; its count is shown as `N nested`, and you open the child to
 reach it and its own changes. The steps of a child you have opened offer the same
 change buttons.
 

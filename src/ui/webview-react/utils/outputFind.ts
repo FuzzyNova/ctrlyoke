@@ -186,6 +186,7 @@ function getBaseOutputRowSearchSegments(
       ]);
     }
     case OUTPUT_ROW_KINDS.CLI_HEADER:
+    case OUTPUT_ROW_KINDS.SUB_WORKFLOW_HEADER:
       return createSegments([
         { field: "header", text: row.stepLabel },
         { field: "header", text: row.stepName },

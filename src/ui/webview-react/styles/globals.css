@@ -309,6 +309,17 @@
     color-mix(in srgb, var(--vscode-foreground) 20%, transparent)
   );
 
+  /* ── Output step header band (StepHeaderLayout, parallel group header) ──
+     Borderless shaded band behind every step header. Derived from the theme
+     foreground like the property-group tint, not from a theme surface such as
+     sideBar-background: high-contrast themes paint every surface the same
+     black or white, which would make the band vanish. */
+  --color-output-step-header-bg: color-mix(
+    in srgb,
+    var(--vscode-foreground) 8%,
+    transparent
+  );
+
   /* ── Output block border colors (constant, theme independent) ── */
   --color-output-prompt-border: rgb(100, 100, 255);
   --color-output-command-border: rgb(255, 200, 100);

@@ -33,12 +33,12 @@ vi.mock("@components/diff/TextDiffView", () => ({
 }));
 
 import { ChildRunChangesDialog } from "@components/output/ChildRunChangesDialog";
-import { ChildRunRowView } from "@components/output/ChildRunRowView";
+import { SubWorkflowHeaderRowView } from "@components/output/ChildRunRowView";
 import { useInboundMessageRouter } from "@messaging/inboundMessageRouter";
 import { useUiStore } from "@store/uiStore";
 import { useWorkflowStore } from "@store/workflowStore";
 import { childRunChangesKey } from "@utils/childRunChangesKey";
-import type { SubWorkflowChildRow } from "@utils/outputRows";
+import type { SubWorkflowHeaderRow } from "@utils/outputRows";
 import type { ChildRunRowData } from "@root/types/WebviewMessageTypes";
 import type { WorkflowOutputHistory } from "@root/types/OutputHistoryTypes";
 import type { ChildRunAddress } from "@root/types/SubWorkflowTypes";
@@ -122,12 +122,13 @@ function historyWithFiles(paths: string[]): WorkflowOutputHistory {
 
 function row(
   changeCount?: ChildRunRowData["changeCount"]
-): SubWorkflowChildRow {
+): SubWorkflowHeaderRow {
   return {
-    key: "queue:0:child:lane#1",
-    rowKind: OUTPUT_ROW_KINDS.SUB_WORKFLOW_CHILD,
+    key: "queue:0:child:lane#1:header",
+    rowKind: OUTPUT_ROW_KINDS.SUB_WORKFLOW_HEADER,
     target: { kind: FINAL_STEP_PHASES.QUEUE, index: 0 },
     stepLabel: "Step 1",
+    stepName: "Lane workflow",
     showAttempt: false,
     estimateSize: 60,
     child: {
@@ -198,7 +199,7 @@ afterEach(() => {
 function openFromRow(changeCount = { total: 1, undone: 0 }) {
   render(
     <>
-      <ChildRunRowView row={row(changeCount)} />
+      <SubWorkflowHeaderRowView row={row(changeCount)} />
       <ChildRunChangesDialog />
     </>
   );
@@ -270,7 +271,7 @@ describe("View N changes for a child attempt", () => {
 
   it("updates the row's change count from the refreshed rows", () => {
     useUiStore.setState({ childRunRows: [row({ total: 2, undone: 0 }).child] });
-    render(<ChildRunRowView row={row({ total: 2, undone: 0 })} />);
+    render(<SubWorkflowHeaderRowView row={row({ total: 2, undone: 0 })} />);
     expect(
       screen.getByRole("button", { name: "View 2 changes" })
     ).toBeInTheDocument();
