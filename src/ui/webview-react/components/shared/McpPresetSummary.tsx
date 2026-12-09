@@ -19,14 +19,14 @@ export function countAgentPresets(maps: {
   };
 }
 
-/** "3 step, 2 condition and 1 worktree preset(s)", pluralised on the last noun. */
-export function agentPresetSummaryText(counts: {
+/** "3 step, 2 condition, and 1 worktree preset(s)", pluralized on the last noun. */
+export function agentPresetCountsText(counts: {
   step: number;
   condition: number;
   worktree: number;
 }): string {
   const noun = counts.worktree === 1 ? "preset" : "presets";
-  return `Agents can use ${counts.step} step, ${counts.condition} condition and ${counts.worktree} worktree ${noun}.`;
+  return `${counts.step} step, ${counts.condition} condition, and ${counts.worktree} worktree ${noun}`;
 }
 
 interface McpPresetSummaryProps {
@@ -38,17 +38,21 @@ interface McpPresetSummaryProps {
 
 /**
  * The MCP page's summary of the workflow's catalogs (decision 7 of
- * `UNIFIED_PRESET_LIBRARY_PLAN.md`): a count, not an editor.
+ * `UNIFIED_PRESET_LIBRARY_PLAN.md`): a count, not an editor. It sits under the
+ * Built-in column because agents reach presets through the ctrlyoke server.
  */
 export const McpPresetSummary: React.FC<McpPresetSummaryProps> = ({
   counts,
   ctrlyokeAttached,
   onOpenPresets,
 }) => (
-  <p className="text-xs text-description-fg" data-testid="mcp-preset-summary">
-    {agentPresetSummaryText(counts)}{" "}
-    {!ctrlyokeAttached &&
-      "No agent can reach them: the ctrlyoke server isn't attached to this workflow. "}
+  <p
+    className="px-1 text-xs text-description-fg"
+    data-testid="mcp-preset-summary"
+  >
+    {ctrlyokeAttached
+      ? `Agents can use this workflow's ${agentPresetCountsText(counts)}.`
+      : `Turn on ctrlyoke to let agents use this workflow's ${agentPresetCountsText(counts)}.`}{" "}
     <button
       type="button"
       className="text-link-fg underline-offset-2 hover:underline cursor-pointer"

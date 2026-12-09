@@ -8,11 +8,7 @@ import {
   getReservedWorktreePresetNames,
 } from "@root/types/BuiltInWorktreePresets";
 import type { WorktreePresets } from "@root/types/CtrlYokeTypes";
-import {
-  SETTING_PATHS,
-  SETTING_SCOPES,
-  WORKTREE_MODES,
-} from "@root/types/DashboardConstants";
+import { SETTING_PATHS, SETTING_SCOPES } from "@root/types/DashboardConstants";
 import type {
   FullGlobalSettings,
   SettingSource,
@@ -128,8 +124,9 @@ export function WorktreePresetsCard({
         {header(SETTING_PATHS.WORKTREE_PRESETS, "Worktree presets")}
       </div>
       <p className="text-xs text-description-fg mb-2">
-        Check a preset to copy it into every new workflow. Built-in presets can
-        be duplicated.
+        Checked presets are added to each new workflow you create, so its steps
+        can use them. Existing workflows aren&apos;t changed. Built-in presets
+        can be duplicated.
       </p>
       <div
         className="text-xs text-description-fg mb-2"
@@ -170,33 +167,20 @@ export function WorktreePresetsCard({
               (name) => !hasOwn(library, name)
             ),
           ]}
-          renderLeading={(name, preset) => (
+          renderLeading={(name) => (
             <PresetDefaultCheckbox
               name={name}
               checked={checked}
               onChange={writeDefaults}
-              description={
-                preset.mode === WORKTREE_MODES.NAMED
-                  ? "Every new workflow gets this worktree. Lanes from two workflows can't run in it at the same time."
-                  : undefined
-              }
             />
           )}
-          renderDetails={(name, preset) => (
-            <>
-              {preset.mode === WORKTREE_MODES.NAMED && (
-                <span className="text-xs text-description-fg">
-                  Every new workflow gets this worktree. Lanes from two
-                  workflows can't run in it at the same time.
-                </span>
-              )}
-              {!builtInNames.includes(name) && (
-                <SettingSourceBadge
-                  source={hasOwn(library, name) ? activeScope : otherScope}
-                />
-              )}
-            </>
-          )}
+          renderDetails={(name) =>
+            !builtInNames.includes(name) && (
+              <SettingSourceBadge
+                source={hasOwn(library, name) ? activeScope : otherScope}
+              />
+            )
+          }
         />
       </div>
     </div>

@@ -330,6 +330,7 @@ function McpServersPanel({
   isLoadingManagedServers,
   managedServers,
   onManageServers,
+  builtInFootnote,
 }: {
   value: McpServersValue;
   rows: ListedServer[];
@@ -345,6 +346,7 @@ function McpServersPanel({
   isLoadingManagedServers: boolean;
   managedServers: ManagedMcpServer[] | undefined;
   onManageServers?: () => void;
+  builtInFootnote?: React.ReactNode;
 }) {
   const arr = Array.isArray(value) ? value : [];
   const hasLegacyRows = rows.some((row) => row.isLegacy);
@@ -446,6 +448,7 @@ function McpServersPanel({
             </div>
           )}
         </div>
+        {builtInFootnote}
       </div>
 
       <div
@@ -635,6 +638,8 @@ export const McpServersEditor: React.FC<{
   fillHeight?: boolean;
   /** Persistent compatibility findings for authored server filters. */
   diagnostics?: readonly CompatibilityDiagnostic[];
+  /** A note shown under the Built-in column, below the ctrlyoke server. */
+  builtInFootnote?: React.ReactNode;
 }> = ({
   controlId,
   value,
@@ -644,6 +649,7 @@ export const McpServersEditor: React.FC<{
   inheritedValue,
   fillHeight = false,
   diagnostics = [],
+  builtInFootnote,
 }) => {
   const managedServers = useMcpManagerStore((state) => state.managedServers);
   const isLoadingManagedServers = useMcpManagerStore(
@@ -814,6 +820,7 @@ export const McpServersEditor: React.FC<{
             isLoadingManagedServers={isLoadingManagedServers}
             managedServers={managedServers}
             onManageServers={handleManageServers}
+            builtInFootnote={builtInFootnote}
           />
         </div>
       ) : (
@@ -832,6 +839,7 @@ export const McpServersEditor: React.FC<{
           isLoadingManagedServers={isLoadingManagedServers}
           managedServers={managedServers}
           onManageServers={handleManageServers}
+          builtInFootnote={builtInFootnote}
         />
       )}
     </div>

@@ -196,12 +196,11 @@ off individually. **Installed Servers** lists the servers registered with
 ctrlyoke; **Manage MCP Servers** opens the MCP manager in Settings to add, edit,
 or remove them. See [MCP servers](/workflows/mcp-servers).
 
-A line above the servers reads **Agents can use N step, N condition and N
-worktree preset(s)**, for example **Agents can use 3 step, 2 condition and 1
-worktree preset.** It counts the workflow's own presets that aren't marked
-`mcp: false`, and **Manage presets** opens the Presets group on Definitions. When
-the ctrlyoke server isn't attached to the workflow, the line adds that no agent
-can reach them.
+A note under **Built-in** reads, for example, **Agents can use this workflow's
+3 step, 2 condition, and 1 worktree preset.** It counts the workflow's own
+presets that aren't marked `mcp: false`, and **Manage presets** opens the Presets
+group on Definitions. When the ctrlyoke server is turned off, the note asks you
+to turn it on so agents can use them.
 
 Tool reference: [MCP tools](/reference/mcp-tools).
 

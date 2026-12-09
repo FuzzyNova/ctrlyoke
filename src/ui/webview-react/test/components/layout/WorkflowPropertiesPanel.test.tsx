@@ -109,7 +109,7 @@ describe("WorkflowPropertiesPanel permissions", () => {
       screen.getByRole("button", { name: /Condition presets \(1\)/i })
     ).toHaveAttribute("aria-expanded", "true");
     expect(
-      screen.getByText("Changes apply to every step that uses this preset.")
+      screen.getByText(/Editing a preset changes it everywhere/)
     ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "verify preset" })

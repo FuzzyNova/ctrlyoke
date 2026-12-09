@@ -76,11 +76,8 @@ describe("worktree preset settings", () => {
       expect(screen.queryByLabelText("Delete preset isolated")).toBeNull();
       expect(screen.getByLabelText("Duplicate preset isolated")).toBeTruthy();
       expect(
-        screen.getAllByText(/Lanes from this preset share one worktree/).length
+        screen.getAllByText(/shares one worktree, even across workflows/).length
       ).toBeTruthy();
-      expect(
-        screen.getAllByText(/Every new workflow gets this worktree/).length
-      ).toBeGreaterThan(0);
       fireEvent.change(screen.getByLabelText("New preset name"), {
         target: { value: "lane" },
       });

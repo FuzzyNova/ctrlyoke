@@ -267,16 +267,16 @@ describe("WorkflowPropertiesPanel library copies, MCP summary and inline roots",
       render(<WorkflowPropertiesPanel />);
       const summary = screen.getByTestId("mcp-preset-summary");
       expect(summary).toHaveTextContent(
-        "Agents can use 1 step, 1 condition and 1 worktree preset."
+        "Agents can use this workflow's 1 step, 1 condition, and 1 worktree preset."
       );
-      expect(summary).not.toHaveTextContent("No agent can reach");
+      expect(summary).not.toHaveTextContent("Turn on ctrlyoke");
     });
 
-    it("says no agent can reach them without the ctrlyoke server", () => {
+    it("asks to turn on ctrlyoke when the server is not attached", () => {
       withPresets([]);
       render(<WorkflowPropertiesPanel />);
       expect(screen.getByTestId("mcp-preset-summary")).toHaveTextContent(
-        "No agent can reach them"
+        "Turn on ctrlyoke to let agents use"
       );
     });
 
@@ -284,7 +284,7 @@ describe("WorkflowPropertiesPanel library copies, MCP summary and inline roots",
       withPresets([{ id: "ctrlyoke", deniedTools: [] }]);
       render(<WorkflowPropertiesPanel />);
       expect(screen.getByTestId("mcp-preset-summary")).not.toHaveTextContent(
-        "No agent can reach"
+        "Turn on ctrlyoke"
       );
     });
 

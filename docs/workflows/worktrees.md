@@ -414,8 +414,9 @@ original. **Open library** jumps to
 the settings card, and **Reset all to defaults** reseeds the presets from your
 defaults while keeping any preset a reference still uses.
 
-A checked named preset gives every new workflow the same worktree, and lanes
-from two workflows cannot run in it at the same time.
+Checking a named preset adds it to each new workflow you create. Every workflow
+that uses it then shares one worktree, and only one of them can run there at a
+time.
 
 The worktree default can also select a built-in or library preset
 (`defaults.worktree: { use: "merge-back" }`). It is resolved when a run

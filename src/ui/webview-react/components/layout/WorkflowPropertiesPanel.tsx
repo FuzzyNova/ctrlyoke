@@ -245,6 +245,12 @@ import { isWorktreePresetReference } from "@root/types/WorktreePresetResolver";
 /** Single breakpoint (px) where the settings drawer switches to narrow layout */
 const WORKFLOW_PANEL_BREAKPOINT = 400;
 const WORKFLOW_VARS_EDITOR_ID = "settings-vars";
+/** Opens every preset section on the Definitions page, so the three read alike. */
+const PRESET_SECTION_INTRO =
+  "Check a built-in or library preset to copy it into this workflow. Agents can use checked presets unless they're hidden from agents.";
+/** Condition and worktree presets are referenced, so an edit reaches every use. */
+const PRESET_EDITS_NOTE =
+  "Editing a preset changes it everywhere this workflow uses it.";
 
 // The sandbox pair has its own controls on the Permissions page; keep this
 // panel's generic property guard scoped to the other execution properties.
@@ -2536,7 +2542,7 @@ const WorkflowPropertiesPanelInner: React.FC<{
                 <AnimatedSection visible={presetsExpanded}>
                   <div className="space-y-2">
                     <p className="text-xs text-description-fg">
-                      Changes apply to every step that uses this preset.
+                      {PRESET_SECTION_INTRO} {PRESET_EDITS_NOTE}
                     </p>
                     <ConditionPresetsEditor
                       key={presetRevealNonce}
@@ -2662,7 +2668,7 @@ const WorkflowPropertiesPanelInner: React.FC<{
                 <AnimatedSection visible={worktreePresetsExpanded}>
                   <div className="space-y-2">
                     <p className="text-xs text-description-fg">
-                      Changes apply to everything that uses this preset.
+                      {PRESET_SECTION_INTRO} {PRESET_EDITS_NOTE}
                     </p>
                     <WorktreePresetsEditor
                       key={worktreePresetRevealNonce}
@@ -2790,11 +2796,9 @@ const WorkflowPropertiesPanelInner: React.FC<{
                 <AnimatedSection visible={stepPresetsExpanded}>
                   <div className="space-y-2">
                     <p className="text-xs text-description-fg">
-                      Check a built-in or library preset to copy it into this
-                      workflow. Agents can queue only the checked presets that
-                      are available to agents; the Add step menu offers every
-                      preset regardless. Create one with Save as preset on a
-                      step.
+                      {PRESET_SECTION_INTRO} The Add step menu offers every
+                      preset, checked or not. To make your own, use Save as
+                      preset on a step.
                     </p>
                     <StepPresetsEditor
                       idPrefix="workflow-step-presets"
@@ -3185,15 +3189,6 @@ const WorkflowPropertiesPanelInner: React.FC<{
 
           {activePage === DRAWER_PAGES.MCP && (
             <div className="flex-1 flex flex-col min-h-0">
-              <McpPresetSummary
-                counts={countAgentPresets({
-                  steps: workflowProperties.stepPresets,
-                  conditions: workflowProperties.conditions,
-                  worktrees: workflowProperties.worktreePresets,
-                })}
-                ctrlyokeAttached={includesCtrlYokeServer(effectiveMcpServers)}
-                onOpenPresets={() => setActivePage(DRAWER_PAGES.DEFINITIONS)}
-              />
               <McpServersEditor
                 controlId="settings-mcp-servers"
                 value={effectiveMcpServers as McpServersValue}
@@ -3201,6 +3196,21 @@ const WorkflowPropertiesPanelInner: React.FC<{
                 showDefault={false}
                 fillHeight={true}
                 diagnostics={mcpDiagnostics}
+                builtInFootnote={
+                  <McpPresetSummary
+                    counts={countAgentPresets({
+                      steps: workflowProperties.stepPresets,
+                      conditions: workflowProperties.conditions,
+                      worktrees: workflowProperties.worktreePresets,
+                    })}
+                    ctrlyokeAttached={includesCtrlYokeServer(
+                      effectiveMcpServers
+                    )}
+                    onOpenPresets={() =>
+                      setActivePage(DRAWER_PAGES.DEFINITIONS)
+                    }
+                  />
+                }
               />
             </div>
           )}

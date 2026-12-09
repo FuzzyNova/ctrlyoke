@@ -8,18 +8,15 @@ export function PresetDefaultCheckbox({
   name,
   checked,
   onChange,
-  description,
 }: {
   name: string;
   checked: readonly string[];
   onChange: (names: string[]) => void;
-  description?: string;
 }) {
   return (
     <input
       type="checkbox"
       aria-label={`Add ${name} to new workflows`}
-      title={description}
       checked={checked.includes(name)}
       onChange={(event) =>
         onChange(

@@ -109,9 +109,10 @@ export const WorktreePresetsEditor: React.FC<WorktreePresetsEditorProps> = ({
         <>
           {preset.mode === WORKTREE_MODES.NAMED && (
             <span className="text-xs text-description-fg">
-              Lanes from this preset share one worktree: they run one at a time,
-              each starts where the last one left off, and ctrlyoke never merges
-              the branch. Use Managed for parallel lanes.
+              Everything that uses this preset shares one worktree, even across
+              workflows. Only one can run there at a time, each picks up where
+              the last left off, and ctrlyoke never merges the branch. To run
+              work in parallel, use a Managed preset.
             </span>
           )}
           {preset.setup && (

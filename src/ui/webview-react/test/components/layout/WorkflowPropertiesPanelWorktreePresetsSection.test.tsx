@@ -479,7 +479,7 @@ describe("WorkflowPropertiesPanel worktree presets section", () => {
         .updateGlobalSetting("worktreePresets", PRESETS);
       render(<WorkflowPropertiesPanel />);
       open();
-      const note = /Lanes from this preset share one worktree/;
+      const note = /shares one worktree, even across workflows/;
       expect(
         within(screen.getByTestId("worktree-presets-row-docs")).getByText(note)
       ).toBeInTheDocument();

@@ -35,7 +35,7 @@ it("shows summaries, warnings and the named editor", () => {
   expect(named.getByText(/also used by preset two/)).toBeTruthy();
   fireEvent.click(named.getByRole("button", { name: "one preset" }));
   expect(
-    screen.getAllByText(/Lanes from this preset share one worktree/)[0]
+    screen.getAllByText(/shares one worktree, even across workflows/)[0]
   ).toBeTruthy();
   expect(screen.getByLabelText("Name")).toHaveProperty("readOnly", true);
   fireEvent.click(screen.getByRole("button", { name: /^Worktree mode/ }));
