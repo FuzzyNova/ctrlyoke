@@ -2,7 +2,7 @@
 
 - **Found:** 2026-12-09 by the bug-hunt workflow final step (claude-cli subagent)
 - **Area:** `src/ui/webview-react/utils/childRunLatestRows.ts` (`selectLastBlock`, `isConditionBlock`)
-- **Severity:** medium
+- **Resolution:** fixed in this commit
 
 ## Symptom
 

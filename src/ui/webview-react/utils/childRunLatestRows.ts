@@ -248,10 +248,29 @@ function selectLastBlock(builtRows: readonly OutputRenderRow[]) {
   const last = blocks[blocks.length - 1];
   if (!last) return [];
   if (isConditionBlock(last)) {
-    const before = blocks
-      .slice(0, -1)
-      .reverse()
-      .find((block) => !hasRowKind(block, OUTPUT_ROW_KINDS.SCRIPT_VERDICT));
+    const condition = last.find(
+      (row) => row.rowKind === OUTPUT_ROW_KINDS.CLI_HEADER
+    );
+    const before =
+      condition?.rowKind === OUTPUT_ROW_KINDS.CLI_HEADER &&
+      condition.output.source === SCRIPT_OUTPUT_SOURCES.END_CONDITION
+        ? blocks
+            .slice(0, -1)
+            .reverse()
+            .find((block) => {
+              const header = block.find(
+                (row) => row.rowKind === OUTPUT_ROW_KINDS.CLI_HEADER
+              );
+              return (
+                header?.rowKind === OUTPUT_ROW_KINDS.CLI_HEADER &&
+                header.output.source === undefined &&
+                header.target.kind === condition.target.kind &&
+                header.target.index === condition.target.index &&
+                header.runIndex === condition.runIndex &&
+                header.attemptIndex === condition.attemptIndex
+              );
+            })
+        : undefined;
     return [
       ...(before ? lastEvent(before) : []),
       ...last.filter(isScriptBlockRow),

@@ -2435,9 +2435,9 @@ export interface ChildRunLatestOutput {
   activityEntries: NonNullable<WorkflowOutputHistory["activityEntries"]>;
   /**
    * Attempts (`cliEntryIdentityKey`) whose script output the host cut to its
-   * tail. The parent says so above that output.
+   * tail, with the affected streams. The parent says so above the kept tail.
    */
-  cutScriptOutput?: string[];
+  cutScriptOutput?: Array<{ key: string; stdout: boolean; stderr: boolean }>;
 }
 
 /** Host projection of one child attempt; rows are ordered by step, pass, then attempt ascending. */

@@ -2,7 +2,7 @@
 
 - **Found:** 2026-12-09 by the bug-hunt workflow final step (claude-cli subagent)
 - **Area:** `src/core/orchestration/ChildRunLatestOutput.ts` (`trimScript`, `isCut`), `src/ui/webview-react/utils/outputRows.ts` (cut marker, around line 2484)
-- **Severity:** low
+- **Resolution:** fixed in this commit
 
 ## Symptom
 

@@ -63,10 +63,13 @@ export interface ChildRunLatestOutputState {
    */
   readonly response?: CliOutputRecordedEvent;
   /**
-   * Attempts whose script output was cut to its tail, mapped to the identity
-   * key (`cliEntryIdentityKey`) the webview finds their messages by.
+   * Attempts whose script output was cut to its tail, keyed by attempt and
+   * recording which streams were cut.
    */
-  readonly cut: ReadonlyMap<string, string>;
+  readonly cut: ReadonlyMap<
+    string,
+    { key: string; stdout: boolean; stderr: boolean }
+  >;
 }
 
 export function emptyChildRunLatestOutputState(): ChildRunLatestOutputState {
@@ -103,16 +106,17 @@ function identityKeyOf(event: AttemptEvent | ScriptExecutionRecordedEvent) {
 }
 
 function tail(text: string): string {
-  return text.length > WINDOW_TEXT_CHARS
-    ? text.slice(-WINDOW_TEXT_CHARS)
-    : text;
+  if (text.length <= WINDOW_TEXT_CHARS) return text;
+  const start = text.length - WINDOW_TEXT_CHARS;
+  const newline = text.indexOf("\n", start);
+  return text.slice(newline >= 0 ? newline + 1 : start);
 }
 
-function isCut(stdout: string | undefined, stderr: string | undefined) {
-  return (
-    (stdout?.length ?? 0) > WINDOW_TEXT_CHARS ||
-    (stderr?.length ?? 0) > WINDOW_TEXT_CHARS
-  );
+function cutStreams(stdout: string | undefined, stderr: string | undefined) {
+  return {
+    stdout: (stdout?.length ?? 0) > WINDOW_TEXT_CHARS,
+    stderr: (stderr?.length ?? 0) > WINDOW_TEXT_CHARS,
+  };
 }
 
 /**
@@ -212,8 +216,11 @@ export function addChildRunLatestOutputEvents(
         const key = attemptKeyOf(event);
         aggregates.set(key, trimmed);
         const script = event.payload.cliOutput.scriptOutput;
-        if (script && isCut(script.stdout, script.stderr))
-          cut.set(key, identityKeyOf(event));
+        if (script) {
+          const streams = cutStreams(script.stdout, script.stderr);
+          if (streams.stdout || streams.stderr)
+            cut.set(key, { key: identityKeyOf(event), ...streams });
+        }
         if (isPromptExecutionPhase(event.phase)) response = trimmed;
         // An attempt with no streamed output (a prompt that failed before it
         // started, a silent script) is still the latest thing that happened.
@@ -228,8 +235,14 @@ export function addChildRunLatestOutputEvents(
       case TIMELINE_EVENT_TYPES.SCRIPT_EXECUTION_RECORDED: {
         const key = attemptKeyOf(event);
         scripts.set(key, trimScript(event));
-        if (isCut(event.payload.stdout, event.payload.stderr))
-          cut.set(key, identityKeyOf(event));
+        {
+          const streams = cutStreams(
+            event.payload.stdout,
+            event.payload.stderr
+          );
+          if (streams.stdout || streams.stderr)
+            cut.set(key, { key: identityKeyOf(event), ...streams });
+        }
         break;
       }
     }
