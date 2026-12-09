@@ -10,7 +10,6 @@ import type {
 import type { WorkflowTimelineEventDraft } from "../../types/WorkflowTimelineTypes";
 import {
   defaultRunChangesTarget,
-  RUN_BUNDLE_CONTINUATION_KINDS,
   RUN_BUNDLE_FILES,
   RUN_CHANGES_TARGETS,
   RUN_IMPORT_SOURCE_KINDS,
@@ -33,7 +32,9 @@ import {
   buildSymbolReference,
 } from "../../utils/ContextReferenceBuilder";
 import {
+  getRunBundleContinuationStart,
   readRunBundleHeader,
+  RUN_BUNDLE_CONTINUATION_MISMATCH_REASON,
   streamRunBundleEvents,
   type ReadRunBundleOptions,
 } from "./RunBundleReader";
@@ -62,7 +63,6 @@ import type {
 } from "../../types/CtrlYokeTypes";
 import { hasErrnoCode } from "../../utils/ErrorUtils";
 import { flattenParallelItems } from "../ParallelGroupTopology";
-import { getContinuationQueueStart } from "../../utils/StepStatusDerivation";
 
 export interface RunBundleImportOptions extends ReadRunBundleOptions {
   workspaceRoot: string;
@@ -138,30 +138,15 @@ export class RunBundleImporter {
       options.workspaceRoot,
       options
     );
-    const continuation = header.manifest.continuation;
-    const runtime = header.runtime as
-      | (Record<string, unknown> & {
-          steps?: import("../../types/CtrlYokeTypes").WorkflowStep[];
-          parallelGroups?: import("../../types/CtrlYokeTypes").ParallelGroupDefinition[];
-          _runtime?: { currentIndex?: number };
-        })
-      | undefined;
-    const derivedQueueStart = getContinuationQueueStart({
-      executionState: continuation?.executionState,
-      currentIndex:
-        runtime?._runtime?.currentIndex ??
-        runtime?.steps?.length ??
-        header.runManifest.stepCount,
-      steps: (runtime?.steps ??
-        header.definition.steps ??
-        []) as import("../../types/CtrlYokeTypes").WorkflowStep[],
-      parallelGroups: runtime?.parallelGroups,
-    });
     const continuationMismatch =
-      continuation?.nextStep.kind === RUN_BUNDLE_CONTINUATION_KINDS.QUEUE &&
-      continuation.nextStep.stepIndex !== derivedQueueStart;
-    const continuationMismatchWarning =
-      "The bundle's continuation step does not match its runtime state; it was imported view-only.";
+      !!header.manifest.continuation &&
+      getRunBundleContinuationStart(header).mismatch;
+    const warnings = [
+      ...header.warnings,
+      ...(continuationMismatch
+        ? [RUN_BUNDLE_CONTINUATION_MISMATCH_REASON]
+        : []),
+    ];
     const provenance: NonNullable<WorkflowLineageDescriptor["importedFrom"]> = {
       kind: RUN_IMPORT_SOURCE_KINDS.RUN_BUNDLE,
       provenance: header.manifest.provenance,
@@ -259,7 +244,7 @@ export class RunBundleImporter {
                       header.runtime,
                       header.manifest,
                       header.runManifest,
-                      { reason: continuationMismatchWarning }
+                      { reason: RUN_BUNDLE_CONTINUATION_MISMATCH_REASON }
                     ),
                   };
                 }
@@ -344,15 +329,7 @@ export class RunBundleImporter {
         status: RUN_IMPORT_STATUSES.IMPORTED,
         workflowKey: materialized.workflowKey,
         runRef: materialized.runRef,
-        ...([...header.warnings, ...(continuationMismatch ? [continuationMismatchWarning] : [])]
-          .length > 0
-          ? {
-              warnings: [
-                ...header.warnings,
-                ...(continuationMismatch ? [continuationMismatchWarning] : []),
-              ],
-            }
-          : {}),
+        ...(warnings.length > 0 ? { warnings } : {}),
         ...(placement
           ? {
               placement: (({ rollback: _rollback, ...publicPlacement }) =>

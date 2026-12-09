@@ -280,7 +280,8 @@ async function validatePatchPaths(
     }
     if (
       !inFileHeader &&
-      ((line.startsWith("--- ") && (lines[lineIndex + 1] ?? "").startsWith("+++ ")) ||
+      ((line.startsWith("--- ") &&
+        (lines[lineIndex + 1] ?? "").startsWith("+++ ")) ||
         line.startsWith("rename from ") ||
         line.startsWith("copy from "))
     ) {
@@ -354,7 +355,17 @@ async function validatePatchPaths(
   }
 
   const numstat = await execGitBuffer(
-    ["-C", root, "-c", "core.quotePath=false", "apply", "--numstat", "-z", "--", patchPath],
+    [
+      "-C",
+      root,
+      "-c",
+      "core.quotePath=false",
+      "apply",
+      "--numstat",
+      "-z",
+      "--",
+      patchPath,
+    ],
     { encoding: "buffer" }
   );
   const fields = numstat.stdout.toString("utf8").split("\0");

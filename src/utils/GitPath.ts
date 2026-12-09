@@ -12,8 +12,15 @@ export function decodeGitPath(p: string): string {
 
     const escaped = p[++index] ?? "";
     const simpleEscapes: Record<string, number> = {
-      a: 0x07, b: 0x08, t: 0x09, n: 0x0a, v: 0x0b, f: 0x0c, r: 0x0d,
-      "\\": 0x5c, '"': 0x22,
+      a: 0x07,
+      b: 0x08,
+      t: 0x09,
+      n: 0x0a,
+      v: 0x0b,
+      f: 0x0c,
+      r: 0x0d,
+      "\\": 0x5c,
+      '"': 0x22,
     };
     if (Object.prototype.hasOwnProperty.call(simpleEscapes, escaped)) {
       bytes.push(simpleEscapes[escaped] ?? 0);
@@ -21,7 +28,11 @@ export function decodeGitPath(p: string): string {
     }
     if (/[0-7]/.test(escaped)) {
       let octal = escaped;
-      for (let count = 1; count < 3 && /[0-7]/.test(p[index + 1] ?? ""); count++)
+      for (
+        let count = 1;
+        count < 3 && /[0-7]/.test(p[index + 1] ?? "");
+        count++
+      )
         octal += p[++index] ?? "";
       bytes.push(Number.parseInt(octal, 8));
       continue;

@@ -138,7 +138,9 @@ suite("RunChangesPlacer", function () {
     await fs.writeFile(path.join(workspace, ".gitignore"), "link\n");
     await execGit(["add", ".gitignore"], { cwd: workspace });
     await execGit(["commit", "-m", "ignore link"], { cwd: workspace });
-    baseCommit = (await execGit(["rev-parse", "HEAD"], { cwd: workspace })).stdout.trim();
+    baseCommit = (
+      await execGit(["rev-parse", "HEAD"], { cwd: workspace })
+    ).stdout.trim();
     const outside = path.join(temp, "outside");
     await fs.mkdir(outside);
     await fs.symlink(outside, path.join(workspace, "link"), "junction");
@@ -160,7 +162,10 @@ suite("RunChangesPlacer", function () {
     );
     const result = await placer().place(options("checkout", "none"));
     assert.strictEqual(result.applied, true);
-    assert.strictEqual(await fs.readFile(path.join(workspace, "café.txt"), "utf8"), "cafe\n");
+    assert.strictEqual(
+      await fs.readFile(path.join(workspace, "café.txt"), "utf8"),
+      "cafe\n"
+    );
   });
 
   test("decodes Git octal escapes as UTF-8 bytes", () => {

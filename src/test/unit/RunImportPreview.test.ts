@@ -95,8 +95,29 @@ suite("RunImportPreview", () => {
     );
     assert.strictEqual(preview.continuable, false);
     assert.strictEqual(preview.blockers[0]?.code, "continuation-mismatch");
+    assert.match(preview.blockers[0]?.message ?? "", /imported view-only/);
     assert.strictEqual(preview.pendingSteps[0]?.stepIndex, 0);
-    assert.match(preview.warnings?.join(" ") ?? "", /imported view-only/);
+  });
+
+  test("lists queued work when the manifest claims only the final step is left", async () => {
+    const manifestPath = path.join(bundle, "run.json");
+    const manifest = JSON.parse(await fs.readFile(manifestPath, "utf8")) as {
+      continuation: { nextStep: { kind: string; pass?: number } };
+    };
+    manifest.continuation.nextStep = { kind: "finalStep", pass: 1 };
+    await fs.writeFile(manifestPath, JSON.stringify(manifest));
+
+    const preview = await new RunImportPreviewService().preview(
+      bundle,
+      workspace,
+      { git: async () => "" }
+    );
+    assert.strictEqual(preview.continuable, false);
+    assert.strictEqual(preview.blockers[0]?.code, "continuation-mismatch");
+    assert.deepStrictEqual(
+      preview.pendingSteps.map((step) => step.stepIndex),
+      [0, 1, 2, 3]
+    );
   });
 });
 

@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Run import now validates every path Git will apply, including plain diff sections, and accepts non-ASCII filenames quoted with Git's octal escapes.
+- The run import preview now lists the steps that **Import and Continue** will actually run. A bundle whose manifest names a different next step, including one that claims only the final step is left, is imported view-only.
 - Hosted workspace viewer diffs now include files listed after a rename.
 - Editing a schedule in another process no longer lets its stale timer run the old occurrence.
 - Restoring a workflow from Recently deleted re-arms its schedule.
@@ -522,7 +523,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Run import previews now derive pending steps from the runtime state used by continuation. A bundle whose manifest points to a different step is imported view-only.
 - Undo and redo requests for outputs before an imported run's boundary are now
   refused by the extension, even when a client bypasses the dashboard gate.
 - Run export now preserves patch paths and binary or non-UTF-8 content, and only
