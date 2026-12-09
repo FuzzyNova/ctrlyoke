@@ -1816,6 +1816,15 @@ export class WorkflowLibraryHandlers {
           this.getManager()?.reattachRestoredWorkingFiles?.(
             restored.restoredWorkflowKeys
           );
+          for (const key of restored.restoredWorkflowKeys) {
+            try {
+              await this.getManager()?.refreshSchedule(key);
+            } catch (error) {
+              Log.warn(
+                `[WorkflowLibraryHandlers] Failed to refresh schedule for ${key} after restore: ${getErrorMessage(error)}`
+              );
+            }
+          }
           reply(
             true,
             describeRestoreResult(restored),

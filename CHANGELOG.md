@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Editing a schedule in another process no longer lets its stale timer run the old occurrence.
+- Restoring a workflow from Recently deleted re-arms its schedule.
 - Hosted server URLs now use a specifically configured non-loopback bind address.
 - CLI append now preserves parallel groups from appended workflow files, and `validate` applies the configured `queue.maxSteps` limit when reporting warnings.
 - Forced harness notices no longer repeat the word “step”.
