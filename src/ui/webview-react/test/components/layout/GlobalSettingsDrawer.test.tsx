@@ -3,6 +3,7 @@ import {
   fireEvent,
   render,
   screen,
+  within,
   waitFor,
 } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -18,6 +19,7 @@ import {
   GLOBAL_SETTINGS_TABS,
   HARNESS_IDS,
   MESSAGE_TYPES,
+  SETTING_PATHS,
 } from "@root/types/DashboardConstants";
 
 const fullSettings: FullGlobalSettings = {
@@ -146,6 +148,64 @@ describe("GlobalSettingsDrawer", () => {
       screen.getByRole("heading", { level: 2, name: "Definitions" })
     ).toBeInTheDocument();
   });
+
+  it.each(["pending", "denied"] as const)(
+    "labels a withheld workspace value as %s and confirms before replacing it",
+    (state) => {
+      const postMessage = vi.mocked(window.vscodeApi!.postMessage);
+      postMessage.mockClear();
+      useSettingsStore.setState({
+        fullGlobalSettings: {
+          ...fullSettings,
+          settingsByScope: { user: {}, workspace: {} },
+        },
+        withheldWorkspaceSettings: [
+          { settingPath: SETTING_PATHS.DEFAULTS_PRE_CONDITION, state },
+        ],
+      });
+      useUiStore.setState({ globalSettingsActiveTab: "workflow" });
+      render(<GlobalSettingsDrawer />);
+      fireEvent.click(screen.getByRole("button", { name: "Workspace" }));
+      fireEvent.click(screen.getByRole("tab", { name: "Validation" }));
+      expect(
+        screen.getByText(
+          `Workspace value ${state === "pending" ? "pending approval" : "denied"}`
+        )
+      ).toBeInTheDocument();
+      const chooseCustom = () => {
+        fireEvent.click(
+          screen.getByRole("button", {
+            name: /^Default Pre-Condition, property/,
+          })
+        );
+        fireEvent.click(
+          within(screen.getByRole("listbox")).getByRole("button", {
+            name: /^Custom/,
+          })
+        );
+      };
+      chooseCustom();
+      expect(screen.getByRole("dialog")).toHaveTextContent(
+        "This replaces the value committed in .ctrlyoke/settings.json. Replace it?"
+      );
+      expect(postMessage).not.toHaveBeenCalledWith(
+        expect.objectContaining({ type: MESSAGE_TYPES.UPDATE_GLOBAL_SETTING })
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(postMessage).not.toHaveBeenCalledWith(
+        expect.objectContaining({ type: MESSAGE_TYPES.UPDATE_GLOBAL_SETTING })
+      );
+      chooseCustom();
+      fireEvent.click(screen.getByRole("button", { name: "Replace" }));
+      expect(postMessage).toHaveBeenCalledWith({
+        type: MESSAGE_TYPES.UPDATE_GLOBAL_SETTING,
+        path: SETTING_PATHS.DEFAULTS_PRE_CONDITION,
+        value: { script: "", onFail: "skipPrompt" },
+        scope: "workspace",
+        replaceWithheld: true,
+      });
+    }
+  );
 
   it("disables settings controls when the settings file uses a newer format", () => {
     useSettingsStore.setState({ globalSettingsReadOnly: true });

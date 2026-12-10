@@ -11,7 +11,10 @@ type LayerState = ReturnType<typeof useSettingLayerState>;
  */
 export function SettingLayerHints({ layer }: { layer: LayerState }) {
   if (!layer) return null;
-  const inherited = layer.hasOwnValue ? null : describeInheritance(layer);
+  const inherited =
+    layer.hasOwnValue || layer.withheldState
+      ? null
+      : describeInheritance(layer);
   return (
     <>
       {inherited && (
@@ -20,6 +23,12 @@ export function SettingLayerHints({ layer }: { layer: LayerState }) {
           title={inherited.text}
         >
           {inherited.label}
+        </span>
+      )}
+      {layer.withheldState && (
+        <span className="text-xxs italic text-description-fg" role="status">
+          Workspace value{" "}
+          {layer.withheldState === "pending" ? "pending approval" : "denied"}
         </span>
       )}
       {layer.alsoSetIn && (

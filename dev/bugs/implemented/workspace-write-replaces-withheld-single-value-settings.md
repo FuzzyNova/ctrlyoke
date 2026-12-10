@@ -2,7 +2,7 @@
 
 - **Found:** 2026-12-09 by bug-hunt final step (pass 16)
 - **Area:** `src/config/CtrlYokeConfigService.ts` (`set`), `src/config/WorkspaceSensitiveSettings.ts` (`getWithheldWorkspaceSensitiveEntries`), `src/ui/DashboardSettingsSync.ts`
-- **Severity:** medium
+- **Resolution:** fixed in this commit
 
 ## Symptom
 
@@ -88,16 +88,6 @@ Ready to fix:
    it). The old value's decision record no longer matters.
 5. Keep the webview message contract additive: the new payload field is
    optional, and the new write option defaults to off.
-
-Tests: `src/test/unit/CtrlYokeConfigService.test.ts` next to "preserves denied
-and undecided hook entries…". Cover both repros: the refusal without the flag,
-the replace with it, and the new value approved afterwards.
-`src/ui/webview-react/test/utils/presetLibraryWrites.test.ts` covers withheld
-names treated as taken. Add a dashboard test for the drawer's pending/denied
-label and the confirm.
-
-Tests: `src/test/unit/CtrlYokeConfigService.test.ts` next to "preserves denied
-and undecided hook entries…", and `src/ui/webview-react/test/utils/presetLibraryWrites.test.ts`.
 
 ## Progress
 

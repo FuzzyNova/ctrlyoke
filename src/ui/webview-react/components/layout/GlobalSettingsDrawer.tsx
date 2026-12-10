@@ -52,6 +52,8 @@ import { isFindShortcut } from "@utils/findShortcut";
 import { isDrawerSlideTransitionEnd } from "@utils/drawerTransition";
 import { SETTINGS_CATALOG_ENTRIES } from "../settings/settingsCatalog";
 import { buildScopeSettingsView } from "../settings/settingsLayerView";
+import { Modal } from "../shared/Modal";
+import { Button } from "../shared/Button";
 import { newItemsGoToScope } from "../settings/scopeWording";
 import {
   SettingsLayerContext,
@@ -105,6 +107,9 @@ export function GlobalSettingsDrawer() {
   const setActiveTab = useUiStore((s) => s.setGlobalSettingsTab);
   const closeGlobalSettings = useUiStore((s) => s.closeGlobalSettings);
   const fullSettings = useSettingsStore((s) => s.fullGlobalSettings);
+  const withheldWorkspaceSettings = useSettingsStore(
+    (s) => s.withheldWorkspaceSettings
+  );
   const globalSettingsReadOnly = useSettingsStore(
     (s) => s.globalSettingsReadOnly
   );
@@ -126,6 +131,13 @@ export function GlobalSettingsDrawer() {
   const [selectedScope, setActiveScope] = useState<SettingWriteScope>(
     SETTING_SCOPES.USER
   );
+  const [pendingReplacement, setPendingReplacement] = useState<{
+    path: string;
+    value: unknown;
+    scope: SettingWriteScope;
+    state: "pending" | "denied";
+    presetName?: string;
+  } | null>(null);
   // In the home directory the workspace file is the user file, so there is
   // only one layer to edit.
   const workspaceLayerSharedWithUser =
@@ -142,8 +154,15 @@ export function GlobalSettingsDrawer() {
   );
   const layerContext = useMemo<SettingsLayerContextValue | null>(
     () =>
-      fullSettings ? { full: fullSettings, activeScope, setActiveScope } : null,
-    [fullSettings, activeScope]
+      fullSettings
+        ? {
+            full: fullSettings,
+            activeScope,
+            setActiveScope,
+            withheldWorkspaceSettings,
+          }
+        : null,
+    [fullSettings, activeScope, withheldWorkspaceSettings]
   );
   const [shouldRender, setShouldRender] = useState(globalSettingsOpen);
   // Drives the slide transform separately from `globalSettingsOpen` so a fresh
@@ -345,18 +364,64 @@ export function GlobalSettingsDrawer() {
     return null;
   }
 
+  function withheldForPath(path: string) {
+    const direct = withheldWorkspaceSettings.find(
+      (item) => item.settingPath === path
+    );
+    if (direct) return direct;
+    for (const item of withheldWorkspaceSettings) {
+      if (!item.entryNames) continue;
+      const prefix = `${item.settingPath}.`;
+      if (
+        path.startsWith(prefix) &&
+        item.entryNames.includes(path.slice(prefix.length))
+      )
+        return item;
+    }
+    return undefined;
+  }
+
+  function postSettingUpdate(
+    path: string,
+    value: unknown,
+    scope: SettingWriteScope,
+    replaceWithheld = false
+  ) {
+    vscode.postMessage({
+      type: MESSAGE_TYPES.UPDATE_GLOBAL_SETTING,
+      path,
+      value,
+      scope,
+      ...(replaceWithheld ? { replaceWithheld: true } : {}),
+    });
+  }
+
   function handleUpdate(
     path: string,
     value: unknown,
     scope: SettingWriteScope = activeScope
   ) {
     if (globalSettingsReadOnly) return;
-    vscode.postMessage({
-      type: MESSAGE_TYPES.UPDATE_GLOBAL_SETTING,
-      path,
-      value,
-      scope,
-    });
+    const withheld =
+      scope === SETTING_SCOPES.WORKSPACE ? withheldForPath(path) : undefined;
+    if (
+      withheld &&
+      !path.startsWith("defaults.hooks") &&
+      !path.startsWith("defaults.mcpServers")
+    ) {
+      const presetName = withheld.entryNames?.find(
+        (name) => path === `${withheld.settingPath}.${name}`
+      );
+      setPendingReplacement({
+        path,
+        value,
+        scope,
+        state: withheld.state,
+        presetName,
+      });
+      return;
+    }
+    postSettingUpdate(path, value, scope);
   }
 
   function handleReset(path: string) {
@@ -680,6 +745,45 @@ export function GlobalSettingsDrawer() {
           </SettingsLayerContext.Provider>
         </div>
       </fieldset>
+      <Modal
+        isOpen={pendingReplacement !== null}
+        onClose={() => setPendingReplacement(null)}
+        title="Replace committed workspace value?"
+        size="sm"
+        footer={
+          <>
+            <Button
+              variant="secondary"
+              size="md"
+              onClick={() => setPendingReplacement(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              size="md"
+              onClick={() => {
+                if (pendingReplacement)
+                  postSettingUpdate(
+                    pendingReplacement.path,
+                    pendingReplacement.value,
+                    pendingReplacement.scope,
+                    true
+                  );
+                setPendingReplacement(null);
+              }}
+            >
+              Replace
+            </Button>
+          </>
+        }
+      >
+        <p className="text-foreground">
+          {pendingReplacement?.presetName
+            ? `A committed preset with that name is ${pendingReplacement.state === "pending" ? "pending approval" : "denied"}. Replace it?`
+            : "This replaces the value committed in .ctrlyoke/settings.json. Replace it?"}
+        </p>
+      </Modal>
     </div>
   );
 }

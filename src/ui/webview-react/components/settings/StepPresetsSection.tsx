@@ -10,6 +10,7 @@ import type {
   SettingWriteScope,
 } from "@root/types/WebviewMessageTypes";
 import { useElementNarrow } from "@hooks/useElementNarrow";
+import { useSettingsStore } from "@store/settingsStore";
 import { openPresetInEditor } from "@utils/presetEditor";
 import {
   applyPresetLibraryChanges,
@@ -41,6 +42,7 @@ const EMPTY_BY_SCOPE = {
   [SETTING_SCOPES.USER]: {},
   [SETTING_SCOPES.WORKSPACE]: {},
 };
+const EMPTY_WITHHELD_NAMES: readonly string[] = [];
 const hasOwn = (map: object, name: string) =>
   Object.prototype.hasOwnProperty.call(map, name);
 
@@ -76,6 +78,11 @@ export function StepPresetsSection({
     builtInNames
   );
   const path = SETTING_PATHS.STEP_PRESETS;
+  const withheldWorkspaceNames = useSettingsStore(
+    (state) =>
+      state.withheldWorkspaceSettings.find((item) => item.settingPath === path)
+        ?.entryNames ?? EMPTY_WITHHELD_NAMES
+  );
   const handleChange = (next: Record<string, StepPreset>) =>
     applyScopedPresetEdit({
       write: onUpdate,
@@ -87,6 +94,7 @@ export function StepPresetsSection({
       builtInNames,
       combined,
       next,
+      withheldWorkspaceNames,
     });
   return (
     <div

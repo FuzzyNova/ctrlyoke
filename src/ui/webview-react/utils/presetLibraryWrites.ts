@@ -83,6 +83,8 @@ export interface ScopedPresetEdit<T> {
   combined: Readonly<Record<string, T>>;
   /** The merged list after the editor's change. */
   next: Readonly<Record<string, T>>;
+  /** Hidden workspace entries are reserved and must be explicitly confirmed. */
+  withheldWorkspaceNames?: readonly string[];
 }
 
 /**
@@ -94,8 +96,16 @@ export interface ScopedPresetEdit<T> {
  * Defaults lists that named the old name follow a rename.
  */
 export function applyScopedPresetEdit<T>(edit: ScopedPresetEdit<T>): void {
-  const { write, path, activeScope, byScope, builtInNames, combined, next } =
-    edit;
+  const {
+    write,
+    path,
+    activeScope,
+    byScope,
+    builtInNames,
+    combined,
+    next,
+    withheldWorkspaceNames = [],
+  } = edit;
   const other = otherPresetScope(activeScope);
   const writeTo = (scope: SettingWriteScope, name: string, value: unknown) =>
     scope === activeScope
@@ -114,6 +124,18 @@ export function applyScopedPresetEdit<T>(edit: ScopedPresetEdit<T>): void {
   const added = Object.keys(next).filter(
     (name) => editable(name) && !has(combined, name)
   );
+
+  if (activeScope === SETTING_SCOPES.WORKSPACE) {
+    const withheldName = added.find((name) =>
+      withheldWorkspaceNames.includes(name)
+    );
+    if (withheldName) {
+      // The drawer intercepts this attempted write and asks before sending the
+      // explicit replace flag. Do not emit the other edits in this change.
+      write(entryPath(path, withheldName), next[withheldName]);
+      return;
+    }
+  }
 
   if (removed.length === 1 && added.length === 1) {
     const [from] = removed;

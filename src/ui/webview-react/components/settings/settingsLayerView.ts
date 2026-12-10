@@ -6,6 +6,7 @@ import {
 import type {
   FullGlobalSettings,
   SettingSource,
+  WithheldWorkspaceSetting,
 } from "@root/types/WebviewMessageTypes";
 import type { PartialCtrlYokeSettings } from "@root/types/CtrlYokeSettings";
 import {
@@ -33,6 +34,7 @@ export interface SettingLayerState {
    * inherits from that layer: its inherited label already names it.
    */
   alsoSetIn?: SettingWriteScope;
+  withheldState?: "pending" | "denied";
 }
 
 function otherScope(scope: SettingWriteScope): SettingWriteScope {
@@ -164,7 +166,8 @@ export function buildScopeSettingsView(
 export function resolveSettingLayerState(
   full: FullGlobalSettings,
   scope: SettingWriteScope,
-  path: string
+  path: string,
+  withheldWorkspaceSettings: readonly WithheldWorkspaceSetting[] = []
 ): SettingLayerState {
   const byScope = full.settingsByScope;
   // A user-only setting has no workspace layer: both tabs show the user value,
@@ -205,6 +208,11 @@ export function resolveSettingLayerState(
     };
   }
   const own = lookup(byScope[scope], path);
+  const withheldState =
+    scope === SETTING_SCOPES.WORKSPACE
+      ? withheldWorkspaceSettings.find((item) => item.settingPath === path)
+          ?.state
+      : undefined;
   const userValue = lookup(byScope.user, path);
   const inheritsFromUser =
     scope === SETTING_SCOPES.WORKSPACE && !shared && userValue.found;
@@ -232,6 +240,7 @@ export function resolveSettingLayerState(
       ? userValue.value
       : getSettingDefault(path),
     alsoSetIn: alsoSet ? other : undefined,
+    withheldState,
   };
 }
 

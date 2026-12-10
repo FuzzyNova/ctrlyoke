@@ -47,6 +47,7 @@ import type {
   DiscoveredFileLocationInfo,
   ExternalFileRootsByScope,
   FullGlobalSettings,
+  WithheldWorkspaceSetting,
   InlineProjectionInheritedLayer,
   PreCondition,
   StepPresetLibrary,
@@ -314,6 +315,7 @@ interface SettingsState {
   // Full global settings (from configService, loaded on demand)
   fullGlobalSettings: FullGlobalSettings | null;
   globalSettingsReadOnly: boolean;
+  withheldWorkspaceSettings: WithheldWorkspaceSetting[];
 
   // Server running state (toggled by ENABLE_SERVER / DISABLE_SERVER)
   serverRunning: boolean;
@@ -430,6 +432,7 @@ interface SettingsActions {
 
   // Full global settings
   setFullGlobalSettings: (settings: FullGlobalSettings) => void;
+  setWithheldWorkspaceSettings: (settings: WithheldWorkspaceSetting[]) => void;
   setGlobalSettingsReadOnly: (readOnly: boolean) => void;
 
   // Server running state
@@ -650,6 +653,7 @@ const initialState: SettingsState = {
   workflowExternalRootsApprovalRequired: false,
   fullGlobalSettings: null,
   globalSettingsReadOnly: false,
+  withheldWorkspaceSettings: [],
   serverRunning: false,
   licenseAccess: { isPro: false, hasRemoteAccess: false, trialEndsAt: null },
   licenseMachines: [],
@@ -939,6 +943,8 @@ export const useSettingsStore = create<SettingsState & SettingsActions>(
       set({ workflowExternalRootsApprovalRequired: required }),
 
     setFullGlobalSettings: (settings) => set({ fullGlobalSettings: settings }),
+    setWithheldWorkspaceSettings: (settings) =>
+      set({ withheldWorkspaceSettings: settings }),
     setGlobalSettingsReadOnly: (globalSettingsReadOnly) =>
       set({ globalSettingsReadOnly }),
 

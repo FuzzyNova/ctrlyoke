@@ -123,6 +123,9 @@ Open it from the gear button (**Global Settings**) in the dashboard header.
   label. Its tooltip names the source and value. When the other layer sets the value too, an
   **also set in user** or **also set in workspace** hint switches to it. The first change writes a value to the selected
   layer; the font size stepper starts from the inherited value.
+- A committed workspace value hidden because it is pending approval or denied is labeled
+  **Workspace value pending approval** or **Workspace value denied**. Editing it asks before
+  replacing the value in `.ctrlyoke/settings.json`; canceling leaves the committed value intact.
 - **Reset.** Hover a setting set at the selected scope to show its Reset button. Reset removes
   that layer's value, even if the other layer also sets it, so it inherits again. Clearing a text
   field removes its value unless that would reveal a non-empty inherited value, in which case it

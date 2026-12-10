@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The Workspace settings drawer now identifies committed single-value settings and presets that are pending approval or denied. Editing one asks before replacing the committed value, and cancelling leaves the workspace file unchanged.
+
 ### Added
 
 - For security, a server setting committed to a workspace's `.ctrlyoke/settings.json` that enables auto-start, listens beyond loopback, names TLS certificate/key files, or sets `server.publicHostname` now needs approval once before it takes effect. Disabling HTTPS also needs approval when the user's own settings enable it. `ctrlyoke run` ignores pending server settings, while `ctrlyoke server` asks in a terminal or warns and uses safe values when non-interactive. Server settings changed in the dashboard do not need approval. Trust prompts now describe both program-running and hosted-server settings.

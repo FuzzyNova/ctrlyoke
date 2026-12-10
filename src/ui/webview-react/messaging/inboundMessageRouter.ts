@@ -579,6 +579,11 @@ export function createMessageHandlers(
   // --------------------------------------------------------------------------
   handlers[MESSAGE_TYPES.GLOBAL_SETTINGS_UPDATED] = (message) => {
     const settingsStore = useSettingsStore.getState();
+    if (message.withheldWorkspaceSettings) {
+      settingsStore.setWithheldWorkspaceSettings(
+        message.withheldWorkspaceSettings
+      );
+    }
     if (message.globalSettings) {
       settingsStore.setGlobalSettings(message.globalSettings);
       if (message.globalSettings.terminal) {
@@ -605,6 +610,9 @@ export function createMessageHandlers(
   // --------------------------------------------------------------------------
   handlers[MESSAGE_TYPES.GLOBAL_SETTINGS_LOADED] = (message) => {
     const settingsStore = useSettingsStore.getState();
+    settingsStore.setWithheldWorkspaceSettings(
+      message.withheldWorkspaceSettings ?? []
+    );
     settingsStore.setGlobalSettingsReadOnly(message.readOnly ?? false);
     if (message.settings) {
       settingsStore.setFullGlobalSettings(message.settings);

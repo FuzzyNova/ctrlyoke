@@ -55,7 +55,9 @@ export function SettingToggleRow({
   const source = resolvedPath && sources ? sources[resolvedPath] : undefined;
   const layer = useSettingLayerState(resolvedPath);
   const inherited =
-    layer && !layer.hasOwnValue ? describeInheritance(layer) : null;
+    layer && !layer.hasOwnValue && !layer.withheldState
+      ? describeInheritance(layer)
+      : null;
 
   return (
     <label

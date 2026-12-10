@@ -1,6 +1,9 @@
 import { createContext, useContext } from "react";
 import type { SettingWriteScope } from "@root/types/DashboardConstants";
-import type { FullGlobalSettings } from "@root/types/WebviewMessageTypes";
+import type {
+  FullGlobalSettings,
+  WithheldWorkspaceSetting,
+} from "@root/types/WebviewMessageTypes";
 import {
   resolveSettingLayerState,
   type SettingLayerState,
@@ -9,6 +12,7 @@ import {
 export interface SettingsLayerContextValue {
   /** The merged settings plus each layer's own values (`settingsByScope`). */
   full: FullGlobalSettings;
+  withheldWorkspaceSettings?: readonly WithheldWorkspaceSetting[];
   activeScope: SettingWriteScope;
   setActiveScope: (scope: SettingWriteScope) => void;
 }
@@ -29,12 +33,18 @@ export function useSettingLayerState(
   | null {
   const ctx = useContext(SettingsLayerContext);
   if (!ctx || !path || !ctx.full.settingsByScope) return null;
-  const primary = resolveSettingLayerState(ctx.full, ctx.activeScope, path);
+  const withheld = ctx.withheldWorkspaceSettings ?? [];
+  const primary = resolveSettingLayerState(
+    ctx.full,
+    ctx.activeScope,
+    path,
+    withheld
+  );
   // A row that edits several settings is set when the layer sets any of them.
   const states = [
     primary,
     ...(extraPaths ?? []).map((extra) =>
-      resolveSettingLayerState(ctx.full, ctx.activeScope, extra)
+      resolveSettingLayerState(ctx.full, ctx.activeScope, extra, withheld)
     ),
   ];
   const own = states.find((state) => state.hasOwnValue);

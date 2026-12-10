@@ -86,6 +86,19 @@ describe("applyScopedPresetEdit", () => {
     applyScopedPresetEdit(edit as never);
     expect(edit.write.mock.calls).toEqual([["p.n", 4]]);
   });
+  it("routes a withheld workspace name to the replacement confirmation only", () => {
+    const edit = base({
+      activeScope: "workspace",
+      byScope: { user: {}, workspace: {} },
+      combined: { builtin: 0 },
+      next: { builtin: 0, deploy: { script: "./mine.sh" } },
+      withheldWorkspaceNames: ["deploy"],
+    });
+    applyScopedPresetEdit(edit as never);
+    expect(edit.write.mock.calls).toEqual([
+      ["p.deploy", { script: "./mine.sh" }],
+    ]);
+  });
   it("renames in the holding scope and moves that scope's default", () => {
     const edit = base({ next: { builtin: 0, a: 1, x: 2 } });
     applyScopedPresetEdit(edit as never);

@@ -25,6 +25,7 @@ import { SettingResetButton } from "../../shared";
 import { ConditionPresetsEditor } from "../../shared/ConditionPresetsEditor";
 import { Button } from "../../shared/Button";
 import { useElementNarrow } from "@hooks/useElementNarrow";
+import { useSettingsStore } from "@store/settingsStore";
 import { SettingSourceBadge } from "../../shared/SettingSourceBadge";
 import { hasSettingSourceBadge } from "../../shared/SettingResetButton";
 import { ObjectSettingHeader } from "./ObjectSettingHeader";
@@ -48,6 +49,7 @@ const EMPTY_BY_SCOPE = {
   [SETTING_SCOPES.USER]: {},
   [SETTING_SCOPES.WORKSPACE]: {},
 };
+const EMPTY_WITHHELD_NAMES: readonly string[] = [];
 
 function hasOwn(map: object, name: string): boolean {
   return Object.prototype.hasOwnProperty.call(map, name);
@@ -76,6 +78,12 @@ export function ConditionPresetsCard({
     activeScope,
     BUILT_IN_NAMES
   );
+  const withheldWorkspaceNames = useSettingsStore(
+    (state) =>
+      state.withheldWorkspaceSettings.find(
+        (item) => item.settingPath === SETTING_PATHS.CONDITION_PRESETS
+      )?.entryNames ?? EMPTY_WITHHELD_NAMES
+  );
   const unknownNames = checked.filter((name) => !hasOwn(combined, name));
 
   function writeDefaults(names: string[]) {
@@ -93,6 +101,7 @@ export function ConditionPresetsCard({
       builtInNames: BUILT_IN_NAMES,
       combined,
       next,
+      withheldWorkspaceNames,
     });
   }
 

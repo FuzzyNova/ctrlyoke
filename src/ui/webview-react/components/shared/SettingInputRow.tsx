@@ -66,7 +66,7 @@ export function SettingInputRow({
     if (!layer || !resolvedPath) return null;
     return {
       ...describeInheritance(layer),
-      inheriting: !layer.hasOwnValue,
+      inheriting: !layer.hasOwnValue && !layer.withheldState,
       inheritedFrom: layer.inheritedFrom,
       inheritedEmpty:
         layer.inheritedValue === undefined ||

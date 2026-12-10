@@ -16,6 +16,7 @@ import type {
   SettingWriteScope,
 } from "@root/types/WebviewMessageTypes";
 import { useElementNarrow } from "@hooks/useElementNarrow";
+import { useSettingsStore } from "@store/settingsStore";
 import { Button } from "../../shared/Button";
 import { SettingSourceBadge } from "../../shared/SettingSourceBadge";
 import { ObjectSettingHeader } from "./ObjectSettingHeader";
@@ -39,6 +40,7 @@ const EMPTY_BY_SCOPE = {
   [SETTING_SCOPES.USER]: {},
   [SETTING_SCOPES.WORKSPACE]: {},
 };
+const EMPTY_WITHHELD_NAMES: readonly string[] = [];
 const hasOwn = (map: object, name: string) =>
   Object.prototype.hasOwnProperty.call(map, name);
 
@@ -63,6 +65,12 @@ export function WorktreePresetsCard({
     activeScope,
     builtInNames
   );
+  const withheldWorkspaceNames = useSettingsStore(
+    (state) =>
+      state.withheldWorkspaceSettings.find(
+        (item) => item.settingPath === SETTING_PATHS.WORKTREE_PRESETS
+      )?.entryNames ?? EMPTY_WITHHELD_NAMES
+  );
   const writeDefaults = (names: string[]) =>
     onUpdate(SETTING_PATHS.DEFAULTS_WORKTREE_PRESETS, names);
   const handleChange = (next: WorktreePresets) =>
@@ -76,6 +84,7 @@ export function WorktreePresetsCard({
       builtInNames,
       combined,
       next,
+      withheldWorkspaceNames,
     });
   const header = (path: string, label: string) => (
     <ObjectSettingHeader
