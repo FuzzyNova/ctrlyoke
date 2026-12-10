@@ -2,7 +2,7 @@
 
 - **Found:** 2026-12-09 by bug-hunt final step (pass 13)
 - **Area:** `src/ui/webview-react/components/shared/ToastViewport.tsx`
-- **Severity:** low
+- **Resolution:** fixed in this commit
 
 ## Symptom
 

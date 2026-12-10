@@ -19,6 +19,24 @@ afterEach(() => {
 });
 
 describe("ToastViewport", () => {
+  it("renders literal tint classes for every severity", () => {
+    const severities = [
+      [USER_FEEDBACK_SEVERITY.SUCCESS, "Saved", "--color-toast-success-tint"],
+      [USER_FEEDBACK_SEVERITY.WARNING, "Warning", "--color-severity-warning-bg"],
+      [USER_FEEDBACK_SEVERITY.ERROR, "Error", "--color-severity-error-bg"],
+      [USER_FEEDBACK_SEVERITY.INFO, "Info", "--color-severity-info-bg"],
+    ] as const;
+    for (const [severity, message, tint] of severities) {
+      useUiStore.getState().resetUi();
+      useUiStore.getState().showToast(message, severity);
+      const { unmount } = render(<ToastViewport />);
+      expect(screen.getByText(message).closest("article")).toHaveClass(
+        `bg-editor-bg [background-image:linear-gradient(var(${tint}),var(${tint}))]`
+      );
+      unmount();
+    }
+  });
+
   it("renders severity-specific live-region roles and accessible content", () => {
     useUiStore.getState().showToast("Saved", USER_FEEDBACK_SEVERITY.SUCCESS, {
       detail: "Saved to workspace/template.yaml",

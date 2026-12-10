@@ -243,7 +243,9 @@ describe("resolveOutputViewportSteps", () => {
 
   it("pushes the stuck header out as the step's next header reaches it", () => {
     // Retry header at 400; the sticky (60px) at 360 overlaps it by 20px.
-    expect(resolveAt(360).sticky).toEqual({
+    // Keep the viewport short enough that the retry header is not meaningfully
+    // in view, so this exercises push-out rather than duplicate suppression.
+    expect(resolveAt(360, 40).sticky).toEqual({
       headerRow: 1,
       previewRow: 2,
       offsetPx: -20,
@@ -262,6 +264,20 @@ describe("resolveOutputViewportSteps", () => {
     expect(resolveAt(101, 400).sticky).toBeNull();
     // Only a sliver of it at the bottom edge does not count.
     expect(resolveAt(101, 300).sticky).not.toBeNull();
+  });
+
+  it("keeps the earlier attempt's sticky header hidden through the next header", () => {
+    let hiddenForRetryHeader = false;
+    for (let viewportTop = 101; viewportTop <= 400; viewportTop++) {
+      const sticky = resolveAt(viewportTop).sticky;
+      if (sticky === null) {
+        hiddenForRetryHeader = true;
+      }
+      if (hiddenForRetryHeader) {
+        expect(sticky, `viewportTop=${viewportTop}`).toBeNull();
+      }
+    }
+    expect(hiddenForRetryHeader).toBe(true);
   });
 
   it("slides the header in from the top as the next step leaves the bottom", () => {
