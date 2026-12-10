@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type {
   MinimapDialogState,
   WorkflowDialogState,
@@ -208,6 +208,10 @@ export function useOutputUndoActions({
     useState<MinimapDialogState | null>(null);
   const [workflowDialogState, setWorkflowDialogState] =
     useState<WorkflowDialogState | null>(null);
+  useEffect(() => {
+    setMinimapDialogState(null);
+    setWorkflowDialogState(null);
+  }, [runAddress]);
 
   const computeWorkflowChangeData = useCallback(
     (fill?: BodyFill) => {

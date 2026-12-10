@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Modal } from "@components/shared/Modal";
 import { AppViewDrawer, AppViewHost } from "@components/layout/AppViewDrawer";
 import { useUiStore } from "@store/uiStore";
 
@@ -65,6 +66,7 @@ describe("AppViewDrawer", () => {
     expect(screen.getByTestId("app-views")).not.toContainElement(drawer);
     expect(drawer.parentElement).toBe(document.body);
     expect(drawer).toHaveClass("fixed", "z-modal");
+    expect(drawer.querySelector('.safe-area-spacer[aria-hidden="true"]')).not.toBeNull();
     expect(useUiStore.getState().focusModeOpen).toBe(true);
   });
 
@@ -80,6 +82,24 @@ describe("AppViewDrawer", () => {
 
     act(() => vi.advanceTimersByTime(250));
     expect(onExited).toHaveBeenCalledTimes(1);
+  });
+
+  it("lets a modal handle Escape before the drawer", () => {
+    const onExited = vi.fn();
+    const onModalClose = vi.fn();
+    render(
+      <>
+        <Harness onExited={onExited} />
+        <Modal isOpen onClose={onModalClose} title="Export run">
+          Dialog
+        </Modal>
+      </>
+    );
+
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    expect(onModalClose).toHaveBeenCalledTimes(1);
+    expect(onExited).not.toHaveBeenCalled();
   });
 
   it("closes on Escape and when another app view opens", () => {
