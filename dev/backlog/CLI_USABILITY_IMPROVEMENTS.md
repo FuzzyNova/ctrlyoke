@@ -301,31 +301,47 @@ to resume.
     `RunWarningsCache` (stamp-validated LRU, folded incrementally by
     `TimelineRecorder`). Accepted with follow-ups (round 6 lane B).
 
+- **Round 6 (reviewed 2026-12-10, pass 7):**
+  - Lane A (quota pause hardening) **delivered only its CLI item**
+    (~65fb434ae): `selectQueueRunEndFailure` takes the failing queue step's
+    own harness (`_runtime.harness ?? step.harness`), so the CLI's `Ended:`
+    line, `--json` `endReason` and stored-quota lookup agree with
+    `history runs`; the duplicate `resolveCliRunHarnessAndModel` is gone. The
+    step stopped there and reported the other six findings open. They are
+    re-queued as round 7 lane A.
+  - Lane B (~b2c0aa75b, merged in ~c26249186): the warnings cache converges
+    back to incremental (scan records the sequence it read, batches buffered
+    during a cold scan are replayed, cold notifications coalesced per run and
+    fired only on a refusal or a higher final pass); a warm entry survives a
+    file ahead of its stamp; the external watch scans only with a viewer;
+    the `summary-retry` waiter settles; a failed view load keeps newer
+    pushes; `BoundedLruCache` (`src/utils/`) shared by `RunSummaryCache`,
+    `RunWarningsCache` and `ChildRunStore`; `eventsPathFromManifestPath` in
+    `WorkflowPaths`; per-target awaiting-input state; the unused
+    `getFinalStepContinuationPlan` `loopIndex` removed. Review fix
+    ~c8ee8129d: the `dispose()` half of the new waiter test raced the
+    immediate push's own publish (the round's only `npm test` failure), and
+    `releaseClientPin` cleared the retry timer without settling its waiter.
+    Accepted with follow-ups (round 7 lane B).
+
 ### Next
 
-- **Round 6 (queued 2026-12-10), two lanes:**
-  - **A, quota pause hardening:** pause a parallel group only when every
-    terminally failed lane has a quota pause (a real error or guardrail stop
-    in another lane must still end `error` with its stop reason); fall back
-    to `fail()` when the rewind returns false, and rewind only after the
-    pause is certain; drain `targetQuotaPauses` on every group outcome; keep
-    the anchor snapshot/claims for a group that pauses; resume a final pass
-    before steps it appended (as `continue` would); cap a parsed reset time
-    (a date-less wall-clock time already past must not roll a day or a year
-    ahead and pause that long); the CLI's `Ended:` line and `--json`
-    `endReason` use the failing step's harness, as `history runs` does.
-  - **B, warnings cache hardening + small items:** a cold or evicted cache
-    entry for an executing run must converge back to incremental (scan
-    records the sequence it actually read; coalesce cold notifications per
-    run; notify only when warnings can change); keep a warm incremental
-    entry whose file is merely ahead of the captured stamp; the external
-    watch path scans only when a client shows the run; resolve the
-    cancelled `summary-retry` waiter; a failed view load does not roll back
-    a newer push. Plus the deferred small items: per-target
-    `AwaitingInputRecorder` state in `WorkflowInstance`, and the
-    `getFinalStepContinuationPlan` `loopIndex` (remove or derive as
-    `prepareFinalStepContinuation` does).
-- **Round 7:** requirement-by-requirement sweep of the whole spec against the
+- **Round 7 (queued 2026-12-10), two lanes:**
+  - **A, quota pause hardening (re-queued from round 6):** pause a parallel
+    group only when every terminally failed lane has a quota pause; fall
+    back to `fail()` when the rewind returns false, and check the run can
+    pause before rewinding; drain `targetQuotaPauses` on every group
+    outcome; keep the anchor snapshot/claims for a group that pauses; resume
+    a final pass before steps it appended; bound a parsed reset time; a
+    failing final pass reports its own harness (CLI and `history runs`).
+  - **B, awaiting-input and warnings-cache follow-ups:** clear a target's
+    awaiting-input entry (and write its stop event) when its attempt
+    settles, not only when the run leaves RUNNING; a warm incremental entry
+    must not answer for a shrunken file (truncation in `TimelineRecorder`
+    rollback, or another process's tail repair); a scan must not count
+    events past the manifest's committed sequence; a refusal absorbed by a
+    scan still reaches the other clients showing the run.
+- **Round 8:** requirement-by-requirement sweep of the whole spec against the
   code; then close the spec.
 
 ### Decisions
@@ -458,5 +474,12 @@ to resume.
   Codex's week reads 89% (stale) until 2026-12-11 15:47 UTC, so the quota
   lane runs on Codex `gpt-6.1-terra` and the dashboard lane on Antigravity
   (`gemini-4-neon-high`).
+
+- **Harness spread, round 7:** Codex `gpt-6.1-terra` stopped round 6 lane A
+  after one of seven items with no error, and Codex's week is at 89% (live)
+  until 2026-12-11 15:47 UTC; Claude Code's 5-hour window is at 92%. The
+  quota lane, the round's hardest, runs on Antigravity's
+  `claude-opus-5-5-high` (third-party window at 0%), and the smaller
+  follow-up lane on Codex `gpt-6.1-terra`.
 
 No open questions for Nathan yet.
