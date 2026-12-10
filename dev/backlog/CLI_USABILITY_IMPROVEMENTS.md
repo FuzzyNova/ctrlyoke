@@ -213,20 +213,47 @@ to resume.
     `global_status` gets it too) and `history steps`. The field is
     `lastOutputAgoSeconds` (plus `lastOutputAt`), not `lastOutputAgo`.
 
+- **Round 2 (reviewed 2026-12-10, pass 3):**
+  - Item 2, the rest (~b5768b8f4, merged in ~113286807): `endReason` and the
+    flat fields in MCP `workflow_status` metadata once a run is not
+    executing; `RunSummary.endReason` shown by `RunSummaryBanner` with a
+    copyable next command; optional `_runtime.cancelCause`
+    (`RUN_CANCEL_CAUSES`) deriving `hostShutdown`; `END_CONDITION_FAILURE_TEXT`
+    shared by `EndConditionHandler`, `WorkflowExecutor` and the derivation;
+    `runEndReasonFields` single-sourced in `RunEndReasonDerivation`.
+    Review fix ~d2f113906: the CLI's Ctrl+C also calls
+    `WorkflowInstance.shutdown()`, so it was stamping `hostShutdown` and the
+    extra run-file write broke two `cli-subworkflow` continue tests; the cause
+    is now an explicit `shutdown(cause?)` argument.
+  - Item 3 (~085e10082, merged by hand in ~0345f88c4 after conflicts with the
+    item 2 lane): `src/utils/McpMutationRefusal.ts` prefix, the
+    `mcpMutationRefused` timeline event, `RunWarningDerivation`
+    (`RUN_WARNING_KINDS.FINAL_STEP_QUEUEING_REFUSED`), `warnings` in the
+    `run`/`continue`/`append`/`rerun` `--json` record, the yellow
+    "Completed with warnings" line, and the `FinalStepFooter` warning. Review
+    fix ~b144d2d1e: the prefix only counts when a short error label precedes
+    it, so a tool result quoting an old refusal (reading `events.jsonl`) no
+    longer warns.
+  - Item 1 (~15d3d780e): `ctrlyoke wait` (`src/cli/RunWaitCommand.ts`) on the
+    reusable `src/core/orchestration/RunStateWatcher.ts`, exit codes 7–10 in
+    `CliExitCode.ts`. Gaps carried into round 3 (see Next).
+
 ### Next
 
-- **Round 2 (queued 2026-12-10, three lanes):**
-  - Item 2, the rest: `endReason` (and the flat fields) in MCP
-    `workflow_status`, the dashboard's ended-run display, and a derivable
-    `hostShutdown` (see Decisions). Also single-source the end-condition
-    failure message prefix the derivation matches on.
-  - Item 3: the refusal timeline event, `warnings` in the CLI `--json` record
-    and a yellow text line, and the dashboard final-step card warning.
-  - Item 1: `ctrlyoke wait`.
-- **Round 3:** item 6 (`history show --follow`, sharing item 1's watcher);
-  item 4 (`continue`/`append --dry-run`).
+- **Round 3 (queued 2026-12-10):**
+  - First, sequential: harden `wait` and finish the round-2 loose ends (see
+    the Decisions below on waiting for input, attention baseline, restart race
+    and read errors): an `awaitingInputChanged` timeline event so `--until
+attention` sees a step waiting for input; `warnings` in `wait --json`
+    and `history runs --json`; dedupe identical warnings; tolerate transient
+    read errors after the first good snapshot.
+  - Then two lanes: item 6 (`history show --follow` on `RunStateWatcher`);
+    item 4 (`continue`/`append --dry-run`).
 - **Round 4:** item 8 (`--wait-for-quota`, built on item 2's classifier and
-  the usage-guard pause path), then a requirement-by-requirement sweep.
+  the usage-guard pause path); a live dashboard push of `endReason` and
+  `warnings` when a run ends while shown (both currently refresh only on
+  `RUN_VIEW_LOADED`), moving the warnings scan off the dashboard's
+  `routeQueue` path or caching it; then a requirement-by-requirement sweep.
 
 ### Decisions
 
@@ -281,5 +308,35 @@ to resume.
   2026-12-11 15:47 UTC), so rounds 1 and 2 run on Claude Code (55% of its
   week used at round 2). Round 3 should move work back to Codex once it
   resets.
+
+- **`hostShutdown` is passed, not inferred.** `WorkflowInstance.shutdown(cause?)`
+  and `WorkflowOrchestrator.shutdown(cause?)` take the cause; only extension
+  deactivation and the hosted server's dispose pass `HOST_SHUTDOWN`. The CLI's
+  signal handler passes nothing, so a Ctrl+C keeps deriving `interrupted`. The
+  marker is on-disk only and the next runtime write drops it.
+- **A refusal is recognized only at the start of a tool result**, after at most
+  a short plain-text label (`REFUSAL_WRAPPER` in `McpMutationRefusal.ts`).
+- **Waiting for input becomes a timeline event.** `isAwaitingInput` lives only
+  in the executing host's memory, so `wait` can't see it. Round 3 adds an
+  additive `awaitingInputChanged` event (target, `awaiting: boolean`) written
+  by the executing host when that flag flips; no timeline version bump, as for
+  `mcpMutationRefused`.
+- **`--until attention` reports new events only.** The first snapshot is a
+  baseline, as for `step-change`: a lane that had already failed when `wait`
+  started does not return `9` (otherwise a supervisor loop spins until the
+  run settles). A run already paused or settled still returns at once, and
+  `status` shows current failures.
+- **Restart race.** `continue … &` followed by `wait` can read the old
+  settled state before the new process takes the lock. `wait` gets
+  `--expect-start [seconds]` (default 30 when given without a value): a settled
+  or idle run without a live lock is treated as not yet started for that long,
+  returning as soon as it runs, or as settled when the time is up. Without the
+  flag, behavior is unchanged.
+- **`wait` survives transient read errors** after its first good snapshot: it
+  keeps the last snapshot and retries on the next poll, and only exits `2`
+  after 30 s of consecutive failures.
+- **Harness spread, round 3:** Codex's weekly window still read 88% (stale)
+  with a reset at 2026-12-11 15:47 UTC, so round 3 stays on Claude Code
+  (`sonnet`; 56% of its week used). Move round 4 to Codex.
 
 No open questions for Nathan yet.
