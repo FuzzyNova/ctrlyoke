@@ -1093,6 +1093,34 @@ describe("WorkflowSwitcher — loaded state", () => {
       ).toHaveLength(1);
     });
 
+    it("folds a running sub-workflow into its parent's row instead of giving it one", async () => {
+      act(() => {
+        useUiStore.getState().addLoadedWorkflow(pausedSummary("running"));
+        useUiStore.getState().addLoadedWorkflow({
+          id: "workflow-child",
+          workflowName: "Child Workflow",
+          filePath: "/workspace/paused.ctrlyoke.json",
+          executionState: EXECUTION_STATES.RUNNING,
+          currentStep: 0,
+          totalSteps: 1,
+          rootRun: { workflowKey, runRef: "run-2" as never },
+        });
+      });
+
+      await openDropdown();
+      const runningRegion = screen.getByRole("region", {
+        name: "Running workflows",
+      });
+      expect(
+        within(runningRegion).getByRole("listitem", { name: /Paused Workflow/ })
+      ).toBeInTheDocument();
+      expect(
+        within(runningRegion).queryByRole("listitem", {
+          name: /Child Workflow/,
+        })
+      ).not.toBeInTheDocument();
+    });
+
     it("keeps a workflow pinned after it pauses, once it has executed here", async () => {
       act(() => {
         useUiStore.getState().addLoadedWorkflow(pausedSummary("running"));

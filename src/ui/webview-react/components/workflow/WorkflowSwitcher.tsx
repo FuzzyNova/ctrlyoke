@@ -24,6 +24,7 @@ import {
   EXECUTION_STATES,
   TERMINAL_SESSION_STATUS,
   type ExecutionState,
+  type WorkflowSummary,
 } from "../../types/messages";
 import {
   KEYBOARD_KEYS,
@@ -66,6 +67,7 @@ import {
 } from "@store/inlineTestRunStore";
 import { openTestRunAsFrame } from "@utils/inlineTestRunNavigation";
 import { workflowViewAddressKey } from "@utils/viewAddress";
+import { withoutFoldedChildRuns } from "@utils/runningWorkflowRows";
 import { testRunCrumbLabel } from "@root/utils/TestRunLabels";
 import { postWorkflowDefinitionMutation } from "../../utils/workflowMutation";
 import { inlineRootLabel } from "@utils/inlineUndoStash";
@@ -291,7 +293,7 @@ export const WorkflowSwitcher: React.FC<WorkflowSwitcherProps> = ({
       : false);
 
   const syntheticActiveWorkflow = useMemo(
-    () =>
+    (): WorkflowSummary | null =>
       activeWorkflowId &&
       isWorkflowActive(executionState) &&
       !loadedWorkflows.some((w) => w.id === activeWorkflowId)
@@ -351,12 +353,16 @@ export const WorkflowSwitcher: React.FC<WorkflowSwitcherProps> = ({
   // where its PAUSED badge already comes straight off disk, and where a
   // Resume/Stop pair can't claim a run it doesn't identify: a lineage may hold
   // many paused runs while only ever executing one.
+  // A sub-workflow child folds into its root run's row
+  // (`withoutFoldedChildRuns`): children have no dropdown rows of their own.
   const runningSectionWorkflows = useMemo(
     () =>
-      effectiveLoadedWorkflows.filter(
-        (workflow) =>
-          isWorkflowRunning(workflow.executionState) ||
-          observedRunningWorkflowIds.has(workflow.id)
+      withoutFoldedChildRuns(
+        effectiveLoadedWorkflows.filter(
+          (workflow) =>
+            isWorkflowRunning(workflow.executionState) ||
+            observedRunningWorkflowIds.has(workflow.id)
+        )
       ),
     [effectiveLoadedWorkflows, observedRunningWorkflowIds]
   );
@@ -1731,6 +1737,11 @@ export const WorkflowSwitcher: React.FC<WorkflowSwitcherProps> = ({
         (recentWorkflow) =>
           recentWorkflow.address.workflowKey === workflow.workflowKey
       ),
+      parentWorkflowName: sortedRecentWorkflows.find(
+        (recentWorkflow) =>
+          recentWorkflow.address.workflowKey ===
+          (workflow.testRunOf ?? workflow.rootRun)?.workflowKey
+      )?.workflowName,
     })),
     ...filteredRecentWorkflows.map((workflow): UnifiedWorkflowRow => ({
       kind: WORKFLOW_ROW_KINDS.RECENT,
@@ -2056,10 +2067,15 @@ export const WorkflowSwitcher: React.FC<WorkflowSwitcherProps> = ({
             className={`workflow-button-dropdown cy-dropdown-row ${wfStatusSize.triggerButton} bg-cmd-bg text-cmd-fg flex items-center justify-center gap-1 transition-colors hover:bg-cmd-active-bg hover:text-cmd-active-fg ${isDropdownOpen ? "bg-cmd-active-bg text-cmd-active-fg cy-dropdown-row-selected" : ""}`}
           >
             {/* Pulsing dot: another loaded workflow is running */}
-            {effectiveLoadedWorkflows.some(
-              (w) =>
-                isWorkflowRunning(w.executionState) && w.id !== activeWorkflowId
-            ) && <LiveDot title="Another workflow is running" />}
+            {/* A running child of the active run is part of it, not another
+              workflow, so it folds away like its row does. */}
+            {withoutFoldedChildRuns(
+              effectiveLoadedWorkflows.filter((w) =>
+                isWorkflowRunning(w.executionState)
+              )
+            ).some((w) => w.id !== activeWorkflowId) && (
+              <LiveDot title="Another workflow is running" />
+            )}
             {recentWorkflows.length > 0 && (
               <span className="workflow-count-badge hidden sm:inline-flex items-center justify-center text-xxs font-semibold bg-badge-bg text-badge-fg rounded-full h-4 min-w-[16px] px-1 leading-none">
                 {formatWorkflowCountBadge(recentWorkflows.length)}

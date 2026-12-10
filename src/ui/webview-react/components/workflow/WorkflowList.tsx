@@ -76,6 +76,11 @@ export type UnifiedWorkflowRow =
        * address a drill-in targets — `WorkflowSummary` itself has neither.
        */
       lineage?: RecentWorkflow;
+      /**
+       * The workflow a Test run tests, or a directly continued child's root
+       * run belongs to, when it is in the recent list; named on the row.
+       */
+      parentWorkflowName?: string;
     }
   | {
       kind: typeof WORKFLOW_ROW_KINDS.RECENT;
@@ -625,6 +630,7 @@ export const WorkflowList = React.forwardRef<
                       tier={tier}
                       runNav={row.lineage?.runNav}
                       lineage={row.lineage}
+                      parentWorkflowName={row.parentWorkflowName}
                       onDrillIntoRuns={
                         row.lineage && onDrillIntoRuns
                           ? () => onDrillIntoRuns(row.lineage!)

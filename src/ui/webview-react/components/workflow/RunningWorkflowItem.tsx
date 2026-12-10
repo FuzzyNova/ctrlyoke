@@ -39,6 +39,53 @@ import {
   getExternalOwnerBadgeLabel,
   getExternalReadOnlyLabel,
 } from "@utils/externalRunner";
+import {
+  INLINE_TEST_RUN_ICON,
+  RUNNING_ROW_KIND_LABELS,
+} from "@root/types/DashboardConstants";
+
+/** A small labelled chip on the row's meta line. */
+const RowMetaChip: React.FC<{
+  title?: string;
+  icon?: string;
+  children: React.ReactNode;
+}> = ({ title, icon, children }) => (
+  <span
+    className="inline-flex items-center gap-1 whitespace-nowrap rounded-sm border border-btn-border bg-btn-bg px-1.5 py-0.5 text-xxs font-semibold text-btn-fg"
+    title={title}
+  >
+    {icon && <Icon name={icon} />}
+    {children}
+  </span>
+);
+
+/**
+ * What kind of row this is when it is not a top-level run of its own
+ * workflow, for its chip and accessible name.
+ */
+function runningRowKind(
+  workflow: WorkflowSummary,
+  parentWorkflowName: string | undefined
+): { label: string; title: string; icon?: string } | undefined {
+  if (workflow.testRunOf) {
+    return {
+      label: RUNNING_ROW_KIND_LABELS.testRun,
+      title: parentWorkflowName
+        ? RUNNING_ROW_KIND_LABELS.testRunOf(parentWorkflowName)
+        : RUNNING_ROW_KIND_LABELS.testRunOfUnknown,
+      icon: INLINE_TEST_RUN_ICON,
+    };
+  }
+  if (workflow.rootRun) {
+    return {
+      label: RUNNING_ROW_KIND_LABELS.subWorkflow,
+      title: parentWorkflowName
+        ? RUNNING_ROW_KIND_LABELS.subWorkflowOf(parentWorkflowName)
+        : RUNNING_ROW_KIND_LABELS.subWorkflowOfUnknown,
+    };
+  }
+  return undefined;
+}
 
 interface RunningWorkflowItemProps {
   workflow: WorkflowSummary;
@@ -53,6 +100,8 @@ interface RunningWorkflowItemProps {
    */
   runNav?: WorkflowRunNavigationSummary;
   lineage?: RecentWorkflow;
+  /** The workflow a Test run tests, or a lone sub-workflow's root belongs to. */
+  parentWorkflowName?: string;
   onDrillIntoRuns?: () => void;
   onOpenContextMenu?: (
     x: number,
@@ -79,6 +128,9 @@ interface RunningWorkflowItemProps {
  * - Optional terminal icon aligned with recent workflow rows
  * - Status badge ("RUNNING" / "PAUSED") aligned with recent workflow rows
  * - Elapsed timer: live ticking for RUNNING, frozen for PAUSED
+ * - A "Test" chip on a Test run, which gets a row like a top-level run. A
+ *   sub-workflow child normally has no row (it folds into its root run's; see
+ *   `withoutFoldedChildRuns`); one continued on its own gets a chip instead.
  *
  * No dismiss button — workflows auto-retire when they finish.
  */
@@ -90,6 +142,7 @@ export const RunningWorkflowItem: React.FC<RunningWorkflowItemProps> = ({
   tier = "stacked",
   runNav,
   lineage,
+  parentWorkflowName,
   onDrillIntoRuns,
   onOpenContextMenu,
   onEditSchedule,
@@ -100,6 +153,11 @@ export const RunningWorkflowItem: React.FC<RunningWorkflowItemProps> = ({
   onStop,
 }) => {
   const runAddress = workflowRunAddress(workflow);
+  const kind = runningRowKind(workflow, parentWorkflowName);
+  const isTestRun = workflow.testRunOf != null;
+  // A lone sub-workflow has no run address of its own, so the row's controls
+  // cannot reach it: no menu, schedule, or pause/stop.
+  const isLoneChild = workflow.rootRun != null;
   // A clicked Pause shows as PAUSING until the extension's state update lands.
   const pauseRequested = useIsPauseRequested(runAddress);
   const executionState = applyPauseRequest(
@@ -112,24 +170,19 @@ export const RunningWorkflowItem: React.FC<RunningWorkflowItemProps> = ({
   const showStepProgress = hasWorkflowStepProgress(workflow);
   const accessibleName = composeRowAccessibleName([
     workflow.workflowName,
+    kind?.title,
     executionState,
     showStepProgress && workflowStepProgressAccessibleLabel(workflow),
     workflowTokenTotalsAccessibleLabel(workflow.tokenTotals),
     hasActiveTerminal && "terminal session is still running",
   ]);
 
-  const openContextMenu = (
-    x: number,
-    y: number,
-    opener: HTMLElement | null = null
-  ) => {
-    const address = lineage?.address ?? runAddress;
-    if (!address) return;
-    onOpenContextMenu?.(
-      x,
-      y,
-      {
-        address,
+  // A Test run is hidden from the recent list, so it has no `lineage` and the
+  // menu addresses its run directly.
+  const menuAddress = lineage?.address ?? runAddress;
+  const menuTarget: WorkflowContextMenuTarget | null = menuAddress
+    ? {
+        address: menuAddress,
         workflowName: lineage?.workflowName ?? workflow.workflowName,
         scope: "lineage",
         isFavorite: lineage?.isFavorite,
@@ -139,9 +192,16 @@ export const RunningWorkflowItem: React.FC<RunningWorkflowItemProps> = ({
         scheduleOnOtherHost: lineage?.scheduleOnOtherHost,
         runDirectory: lineage?.runDirectory,
         isExecuting: true,
-      },
-      opener
-    );
+        isTestRun,
+      }
+    : null;
+
+  const openContextMenu = (
+    x: number,
+    y: number,
+    opener: HTMLElement | null = null
+  ) => {
+    if (menuTarget) onOpenContextMenu?.(x, y, menuTarget, opener);
   };
   const longPressHandlers = useLongPress(
     onOpenContextMenu ? openContextMenu : undefined
@@ -219,12 +279,20 @@ export const RunningWorkflowItem: React.FC<RunningWorkflowItemProps> = ({
         }
         duration={<RunDuration {...liveRunDuration(workflow)} />}
         metaBadge={
-          workflow.externalOwner != null ? (
-            <span
-              className="whitespace-nowrap rounded-sm border border-btn-border bg-btn-bg px-1.5 py-0.5 text-xxs font-semibold text-btn-fg"
-              title={getExternalReadOnlyLabel(workflow.externalOwner)}
-            >
-              {getExternalOwnerBadgeLabel(workflow.externalOwner)}
+          kind || workflow.externalOwner != null ? (
+            <span className="inline-flex items-center gap-1">
+              {kind && (
+                <RowMetaChip title={kind.title} icon={kind.icon}>
+                  {kind.label}
+                </RowMetaChip>
+              )}
+              {workflow.externalOwner != null && (
+                <RowMetaChip
+                  title={getExternalReadOnlyLabel(workflow.externalOwner)}
+                >
+                  {getExternalOwnerBadgeLabel(workflow.externalOwner)}
+                </RowMetaChip>
+              )}
             </span>
           ) : undefined
         }
@@ -244,31 +312,19 @@ export const RunningWorkflowItem: React.FC<RunningWorkflowItemProps> = ({
           instead (see WorkflowRowLayout's `metaBadge`) and has no local
           controls to offer here. */}
         <RowActionRail>
-          <ScheduleRowActionButton
-            schedule={lineage?.schedule}
-            scheduleNextRunAt={lineage?.scheduleNextRunAt}
-            onOpen={(opener) => {
-              const address = lineage?.address ?? runAddress;
-              if (address)
-                onEditSchedule?.(
-                  {
-                    address,
-                    workflowName:
-                      lineage?.workflowName ?? workflow.workflowName,
-                    scope: "lineage",
-                    isFavorite: lineage?.isFavorite,
-                    schedule: lineage?.schedule,
-                    scheduleNextRunAt: lineage?.scheduleNextRunAt,
-                    scheduleLastMissedAt: lineage?.scheduleLastMissedAt,
-                    scheduleOnOtherHost: lineage?.scheduleOnOtherHost,
-                    runDirectory: lineage?.runDirectory,
-                    isExecuting: true,
-                  },
-                  opener
-                );
-            }}
-          />
+          {/* A Test run is started from its inline workflow, never on a
+            schedule. */}
+          {!isTestRun && !isLoneChild && (
+            <ScheduleRowActionButton
+              schedule={lineage?.schedule}
+              scheduleNextRunAt={lineage?.scheduleNextRunAt}
+              onOpen={(opener) => {
+                if (menuTarget) onEditSchedule?.(menuTarget, opener);
+              }}
+            />
+          )}
           {workflow.externalOwner == null &&
+            !isLoneChild &&
             (isRunning || isPausing || isPaused) && (
               <>
                 {isRunning ? (

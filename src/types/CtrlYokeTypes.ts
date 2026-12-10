@@ -2580,6 +2580,17 @@ export interface WorkflowSummary {
    * terminal, paused, failed). Children have no rows, so it folds in here.
    */
   descendantAttention?: DescendantAttention;
+  /**
+   * Set on a sub-workflow child run: the top-level run whose tree it belongs
+   * to. A child gets no dropdown row while that run has one; it is reached
+   * through its parent's step.
+   */
+  rootRun?: WorkflowRunAddress;
+  /**
+   * Set on a Test run: the lineage and inline path it tests (its descriptor's
+   * `testRunOf`). A Test run gets its own running row, marked as a test.
+   */
+  testRunOf?: NonNullable<WorkflowLineageDescriptor["testRunOf"]>;
 }
 
 /**

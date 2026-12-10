@@ -8594,3 +8594,18 @@ export const DESCENDANT_ATTENTION_LABELS = {
   paused: "A sub-workflow is paused",
   failed: "A sub-workflow failed",
 } as const;
+
+/**
+ * The badge on a running dropdown row that is not a top-level run of its own
+ * workflow: a Test run, or a sub-workflow continued on its own (its parent run
+ * is not running, so it has no row to fold into).
+ */
+export const RUNNING_ROW_KIND_LABELS = {
+  testRun: "Test",
+  testRunOf: (workflowName: string) => `Test run of ${workflowName}`,
+  testRunOfUnknown: "Test run of an inline workflow",
+  subWorkflow: "Sub-workflow",
+  subWorkflowOf: (workflowName: string) =>
+    `Sub-workflow of ${workflowName}, running on its own`,
+  subWorkflowOfUnknown: "Sub-workflow, running on its own",
+} as const;

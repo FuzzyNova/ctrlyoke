@@ -479,4 +479,89 @@ describe("RunningWorkflowItem", () => {
 
     expect(screen.getByText("CLI")).toBeInTheDocument();
   });
+
+  it("marks a Test run, names what it tests, and opens a menu for its run on right-click", () => {
+    const onOpenContextMenu = vi.fn();
+    render(
+      <RunningWorkflowItem
+        workflow={{
+          id: "test-run",
+          workflowKey: "test-lineage" as never,
+          runRef: "run-1" as never,
+          workflowName: "Review step",
+          filePath: "parent.ctrlyoke.yaml",
+          executionState: EXECUTION_STATES.RUNNING,
+          currentStep: 0,
+          totalSteps: 2,
+          testRunOf: { workflowKey: "parent" as never, inlinePath: "p2" },
+        }}
+        parentWorkflowName="Parent workflow"
+        isCurrent={false}
+        hasActiveTerminal={false}
+        onOpenContextMenu={onOpenContextMenu}
+        {...callbacks}
+      />
+    );
+
+    const row = screen.getByRole("listitem", {
+      name: /^Review step — Test run of Parent workflow — running/,
+    });
+    expect(
+      within(row).getByTitle("Test run of Parent workflow")
+    ).toHaveTextContent("Test");
+    // Started from its inline workflow, never on a schedule.
+    expect(
+      screen.queryByRole("button", { name: "Schedule workflow…" })
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Stop" })).toBeInTheDocument();
+
+    fireEvent.contextMenu(row, { clientX: 5, clientY: 6 });
+    expect(onOpenContextMenu).toHaveBeenCalledWith(
+      5,
+      6,
+      expect.objectContaining({
+        address: {
+          workflowKey: "test-lineage",
+          kind: "run",
+          runRef: "run-1",
+        },
+        workflowName: "Review step",
+        isExecuting: true,
+        isTestRun: true,
+      }),
+      expect.any(HTMLButtonElement)
+    );
+  });
+
+  it("marks a sub-workflow running on its own and offers no controls it cannot address", () => {
+    const onOpenContextMenu = vi.fn();
+    render(
+      <RunningWorkflowItem
+        workflow={{
+          id: "child",
+          workflowName: "Child",
+          filePath: "parent.ctrlyoke.yaml",
+          executionState: EXECUTION_STATES.RUNNING,
+          currentStep: 0,
+          totalSteps: 1,
+          rootRun: { workflowKey: "parent" as never, runRef: "run-3" as never },
+        }}
+        parentWorkflowName="Parent workflow"
+        isCurrent={false}
+        hasActiveTerminal={false}
+        onOpenContextMenu={onOpenContextMenu}
+        {...callbacks}
+      />
+    );
+
+    const row = screen.getByRole("listitem", {
+      name: /^Child — Sub-workflow of Parent workflow, running on its own/,
+    });
+    expect(within(row).getByText("Sub-workflow")).toBeInTheDocument();
+    for (const name of ["Pause", "Stop", "Schedule workflow…"]) {
+      expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
+    }
+    fireEvent.contextMenu(row, { clientX: 1, clientY: 2 });
+    expect(onOpenContextMenu).not.toHaveBeenCalled();
+  });
 });

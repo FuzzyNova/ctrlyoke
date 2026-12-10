@@ -114,6 +114,24 @@ describe("useWorkflowContextMenu", () => {
     ).toHaveAttribute("title", expect.stringContaining("server's filesystem"));
   });
 
+  it("leaves Schedule and Favorites out of a Test run's menu", () => {
+    render(
+      <TestHarness
+        menuTarget={{ ...target, isExecuting: true, isTestRun: true }}
+      />
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
+
+    const labels = screen
+      .getAllByRole("menuitem")
+      .map((button) => button.textContent?.trim());
+    expect(labels).not.toContain("Schedule…");
+    expect(labels).not.toContain("Add to Favorites");
+    expect(labels).toEqual(
+      expect.arrayContaining(["Copy Workflow Key", "Delete Workflow"])
+    );
+  });
+
   it("prepares a new run from the addressed run without starting it", () => {
     const postMessage = vi.fn();
     Object.defineProperty(window, "vscodeApi", {

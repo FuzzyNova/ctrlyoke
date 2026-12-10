@@ -76,6 +76,7 @@ import {
   WorkflowRuntimeState,
   WorkflowRuntimeTransition,
   WorkflowSummary,
+  type WorkflowLineageDescriptor,
   type WorktreeRunProjection,
   type WorktreeConfig,
   type WorktreeCompletionResult,
@@ -570,6 +571,11 @@ export class WorkflowInstance
   private restoredLaunchContext?: ChildRunLaunchContext;
   /** `testIsolation` of the launch context a continued run recorded (I11), even with no parent link. */
   private restoredTestIsolation = false;
+  /**
+   * The workflow this run is a Test run of (I4): from the launch, or from its
+   * lineage's descriptor when the run is reopened. Shown on its summary.
+   */
+  private testRunOf?: NonNullable<WorkflowLineageDescriptor["testRunOf"]>;
   /**
    * The RunRef a child launch reserved its lineage's runner lock under (I5).
    * Set between the load that reserved it and the promotion that consumes
@@ -2041,7 +2047,22 @@ export class WorkflowInstance
       ...(this.descendantAttention
         ? { descendantAttention: this.descendantAttention }
         : {}),
+      ...this.rootRunSummary(state),
+      ...(this.testRunOf ? { testRunOf: this.testRunOf } : {}),
     };
+  }
+
+  /**
+   * The top-level run a child belongs to: its own address once published,
+   * else the parent that launched it (a staged child has no address yet).
+   */
+  private rootRunSummary(
+    state: Pick<QueueState, "childRun">
+  ): Pick<WorkflowSummary, "rootRun"> {
+    const root = state.childRun ?? this.loadedParentRun;
+    return root
+      ? { rootRun: { workflowKey: root.workflowKey, runRef: root.runRef } }
+      : {};
   }
 
   /** Set by the registry as this run's children change; shown on this run's summary. */
@@ -2101,6 +2122,12 @@ export class WorkflowInstance
     this.loadedLaunchContext = options?.launchContext;
     this.restoredLaunchContext = undefined;
     this.restoredTestIsolation = false;
+    this.testRunOf = options?.testRun
+      ? {
+          workflowKey: options.testRun.rootWorkflowKey,
+          inlinePath: options.testRun.inlinePathKey,
+        }
+      : undefined;
     this.inheritedParentExecution = options?.parentExecution;
     this.directChildContinuation = false;
     this.loadedDelegationChain = options?.delegationChain ?? [];
@@ -7988,6 +8015,8 @@ export class WorkflowInstance
       // parent is the run its path names. It has no descriptor of its own.
       const launch = await readRunLaunch(workspaceRoot, childAddress);
       this.restoredLaunchContext = launch.launchContext;
+      // Inside a Test run's tree, but a child, not the Test run itself.
+      this.testRunOf = undefined;
       this.restoredTestIsolation = await isRestoredTestIsolation(
         launch,
         this.lineageRepository,
@@ -8008,6 +8037,7 @@ export class WorkflowInstance
       workspaceRoot,
       address.workflowKey
     );
+    this.testRunOf = descriptor?.testRunOf;
     if (address.runRef) {
       const launch = await readRunLaunch(
         workspaceRoot,

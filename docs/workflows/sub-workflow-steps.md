@@ -769,7 +769,10 @@ the inline workflow.
   `Release › Verify › Test run #2`; **Back** returns to the inline workflow it
   tested. While a Test run is on screen the run segment reads **Test run #N** and
   opens the same list. A Test run opens as soon as it starts, with the usual **Pause**,
-  **Resume** and **Stop**. While a Test run of an inline workflow, or of one
+  **Resume** and **Stop**. While it runs it also has a row under running
+  workflows in the workflow dropdown, marked **Test**, with the same controls
+  and a right-click menu. It has no Schedule or Favorites, since a Test run
+  is started from its inline workflow. While a Test run of an inline workflow, or of one
   nested inside it, is
   live or paused, that step shows a **Test run** badge next to its run state. It
   is visible to every dashboard viewing the parent, and clicking it opens the run.
@@ -841,8 +844,12 @@ Once the child run is created, use **Runs** to list its attempts and open one
 to view its own output and steps. The parent's output shows a
 [header and summary](#child-summary-rows) for each child run.
 
-A child run has no row of its own in the workflow dropdown. Reach it from the
-step: [Viewing a child run](#viewing-a-child-run) shows how.
+A child run has no row of its own in the workflow dropdown, even while it runs:
+the parent's row under running workflows stands for it, with a warning badge
+when a child needs input, is paused or has failed. Reach it from the step:
+[Viewing a child run](#viewing-a-child-run) shows how. The one exception is a
+child you continue on its own while its parent is not running. It keeps a row
+marked **Sub-workflow** until it stops, so you can see it is running.
 
 An inline step is titled by its `name`, or else by its prompt or script, with
 the prompt or script below a name. An inline prompt shows the harness and model

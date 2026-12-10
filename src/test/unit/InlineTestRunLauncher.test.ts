@@ -334,6 +334,10 @@ suite("InlineTestRunLauncher (I4)", () => {
       workflowKey: parent.workflowKey,
       inlinePath: parent.stepIds[0],
     });
+    // Its summary says so too, so the dashboard can mark its running row.
+    const summary = instances[0].getSummary();
+    assert.deepStrictEqual(summary.testRunOf, descriptor.testRunOf);
+    assert.strictEqual(summary.rootRun, undefined);
     const manifest = await new TimelineRecorder().readManifest(
       WorkflowPaths.manifestPath(workspace, handle.workflowKey, handle.runRef)
     );
@@ -736,6 +740,19 @@ suite("InlineTestRunLauncher (I4)", () => {
       );
       assert.strictEqual(manifest.launchContext?.testIsolation, true);
       grandchildren.push(await ChildRunStore.readRunFile(workspace, child));
+    }
+    // Each child's summary names the test run it belongs to, so its row folds
+    // into the test run's; only the test root is marked a Test run.
+    const [testRootInstance, ...childInstances] = instances;
+    assert.ok(testRootInstance.getSummary().testRunOf);
+    assert.strictEqual(childInstances.length, 4);
+    for (const childInstance of childInstances) {
+      const summary = childInstance.getSummary();
+      assert.deepStrictEqual(summary.rootRun, {
+        workflowKey: handle.workflowKey,
+        runRef: handle.runRef,
+      });
+      assert.strictEqual(summary.testRunOf, undefined);
     }
     // A named worktree became a fresh managed one; a merge never happens.
     const named = grandchildren[1]._runtime?.worktree;

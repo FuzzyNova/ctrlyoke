@@ -61,6 +61,11 @@ export interface WorkflowContextMenuTarget {
    * the honest label).
    */
   isUnstarted?: boolean;
+  /**
+   * A Test run's own lineage, which is hidden from the recent list and is
+   * started from its inline workflow: no Schedule and no Favorites.
+   */
+  isTestRun?: boolean;
 }
 
 interface UseWorkflowContextMenuOptions {
@@ -372,32 +377,36 @@ export function useWorkflowContextMenu({
             },
           },
           { type: "divider" },
-          {
-            label: target.schedule
-              ? WORKFLOW_SCHEDULE_LABELS.editSchedule
-              : WORKFLOW_SCHEDULE_LABELS.schedule,
-            icon: "codicon-clock",
-            disabled: false,
-            title: upcomingScheduleRunLabel(
-              target,
-              Date.now(),
-              useUiStore.getState().hostTimeZone
-            ),
-            // Opens the schedule panel inside the workflow dropdown, so the
-            // dropdown must stay open (it opens it when the menu came from
-            // the header).
-            onClick: () => onEditSchedule(target, opener),
-          },
-          {
-            label: target.isFavorite
-              ? "Remove from Favorites"
-              : "Add to Favorites",
-            icon: target.isFavorite
-              ? "codicon-star-full"
-              : "codicon-star-empty",
-            disabled: false,
-            onClick: () => onToggleFavorite(target.address),
-          },
+          ...(target.isTestRun
+            ? []
+            : [
+                {
+                  label: target.schedule
+                    ? WORKFLOW_SCHEDULE_LABELS.editSchedule
+                    : WORKFLOW_SCHEDULE_LABELS.schedule,
+                  icon: "codicon-clock",
+                  disabled: false,
+                  title: upcomingScheduleRunLabel(
+                    target,
+                    Date.now(),
+                    useUiStore.getState().hostTimeZone
+                  ),
+                  // Opens the schedule panel inside the workflow dropdown, so
+                  // the dropdown must stay open (it opens it when the menu
+                  // came from the header).
+                  onClick: () => onEditSchedule(target, opener),
+                },
+                {
+                  label: target.isFavorite
+                    ? "Remove from Favorites"
+                    : "Add to Favorites",
+                  icon: target.isFavorite
+                    ? "codicon-star-full"
+                    : "codicon-star-empty",
+                  disabled: false,
+                  onClick: () => onToggleFavorite(target.address),
+                },
+              ]),
           {
             label: deleteLabel,
             icon: "codicon-trash",
