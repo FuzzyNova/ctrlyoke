@@ -13,6 +13,8 @@
  * why the scheme carries no version.
  */
 
+import { GIT_CONDITION_CHECKERS } from "./GitConditionCheckers";
+
 /** The script prefix that selects a built-in checker. */
 export const CTRLYOKE_SCRIPT_SCHEME = "ctrlyoke:";
 
@@ -52,7 +54,9 @@ export type ConditionCheckerRegistry = Readonly<
  * Every checker ctrlyoke ships. Add an entry here to add a checker; names are
  * permanent once released.
  */
-export const BUILT_IN_CONDITION_CHECKERS: ConditionCheckerRegistry = {};
+export const BUILT_IN_CONDITION_CHECKERS: ConditionCheckerRegistry = {
+  ...GIT_CONDITION_CHECKERS,
+};
 
 /**
  * The checker name in a `ctrlyoke:<name>` script, or `undefined` when the

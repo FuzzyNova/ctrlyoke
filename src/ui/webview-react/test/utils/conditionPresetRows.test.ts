@@ -30,6 +30,28 @@ describe("preset rows", () => {
     expect(rows[1].preset.script).toBe("l");
   });
 
+  it("lists every built-in and lets a library entry replace a new one", () => {
+    const rows = buildPresetRows(
+      BUILT_IN_CONDITION_PRESETS,
+      {},
+      { "made-commits": preset("lib") }
+    );
+    expect(rows.map((r) => r.name)).toEqual(
+      expect.arrayContaining([
+        "committed",
+        "made-commits",
+        "clean-tree",
+        "no-git-operation",
+        "no-conflict-markers",
+      ])
+    );
+    const madeCommits = rows.find((r) => r.name === "made-commits")!;
+    expect(madeCommits.source).toBe(PRESET_ROW_SOURCES.LIBRARY);
+    expect(madeCommits.preset.script).toBe("lib");
+    const cleanTree = rows.find((r) => r.name === "clean-tree")!;
+    expect(cleanTree.source).toBe(PRESET_ROW_SOURCES.BUILT_IN);
+  });
+
   it("toggles by copying in and removing", () => {
     const rows = buildPresetRows(
       BUILT_IN_CONDITION_PRESETS,

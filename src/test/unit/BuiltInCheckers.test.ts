@@ -126,8 +126,13 @@ suite("Built-in checkers (ctrlyoke: scripts)", () => {
       assert.match(describeCheckerProblem("ctrlyoke:a b") ?? "", /not a valid/);
     });
 
-    test("ships no checker yet", () => {
-      assert.deepStrictEqual(Object.keys(BUILT_IN_CONDITION_CHECKERS), []);
+    test("ships the git checkers", () => {
+      assert.deepStrictEqual(Object.keys(BUILT_IN_CONDITION_CHECKERS), [
+        "made-commits",
+        "clean-tree",
+        "no-git-operation",
+        "no-conflict-markers",
+      ]);
       assert.strictEqual(CTRLYOKE_SCRIPT_SCHEME, "ctrlyoke:");
     });
   });

@@ -159,7 +159,11 @@ describe("WorkflowPropertiesPanel permissions", () => {
         .getAllByRole("button", { name: /^\S+ preset$/ })
         .map((b) => b.getAttribute("aria-label"))
         .filter(Boolean);
-      expect(order).toEqual(["committed preset", "zlib preset", "mine preset"]);
+      expect(order).toEqual([
+        ...Object.keys(BUILT_IN_CONDITION_PRESETS).map((n) => `${n} preset`),
+        "zlib preset",
+        "mine preset",
+      ]);
       expect(screen.getAllByText("Workflow only")).toHaveLength(1);
       expect(
         screen.getByLabelText("Include committed in this workflow")

@@ -2,6 +2,7 @@ import * as assert from "assert";
 import { suite, test } from "mocha";
 import {
   BUILT_IN_CONDITION_PRESETS,
+  effectiveTemplateConditions,
   getBuiltInConditionPresetNames,
 } from "../../types/BuiltInConditionPresets";
 import { seedPresets } from "../../types/PresetSeeding";
@@ -17,6 +18,7 @@ import {
   canSaveReferenceAsDefault,
   resolveDefaultCondition,
   seedDefaultCondition,
+  settingsConditionLibrary,
 } from "../../types/SettingsDefaultConditions";
 
 suite("Condition preset defaults", () => {
@@ -42,6 +44,87 @@ suite("Condition preset defaults", () => {
       unknownNames: [],
     });
     assert.ok(getBuiltInConditionPresetNames().includes("committed"));
+  });
+  test("copies every new built-in by name", () => {
+    const names = [
+      "made-commits",
+      "clean-tree",
+      "no-git-operation",
+      "no-conflict-markers",
+    ];
+    const result = seedPresets(BUILT_IN_CONDITION_PRESETS, {}, names);
+    assert.deepStrictEqual(result.unknownNames, []);
+    assert.deepStrictEqual(Object.keys(result.presets), names);
+    for (const name of names) {
+      assert.deepStrictEqual(
+        result.presets[name],
+        BUILT_IN_CONDITION_PRESETS[name]
+      );
+      assert.notStrictEqual(
+        result.presets[name],
+        BUILT_IN_CONDITION_PRESETS[name]
+      );
+    }
+  });
+  test("a template's _templateMeta.conditions copies the new built-ins", () => {
+    const merged = effectiveTemplateConditions({
+      _templateMeta: { conditions: ["made-commits", "clean-tree"] },
+    }) as Record<string, unknown>;
+    assert.deepStrictEqual(merged, {
+      "made-commits": BUILT_IN_CONDITION_PRESETS["made-commits"],
+      "clean-tree": BUILT_IN_CONDITION_PRESETS["clean-tree"],
+    });
+  });
+  test("defaults.conditions copies the new built-ins into a workflow", () => {
+    const names = ConfigurationUtils.getDefaultConditions;
+    const library = ConfigurationUtils.getConditionPresets;
+    try {
+      ConfigurationUtils.getConditionPresets = () => ({});
+      ConfigurationUtils.getDefaultConditions = () => [
+        "no-git-operation",
+        "no-conflict-markers",
+      ];
+      assert.deepStrictEqual(
+        PromptFileLoader.populateSettingsDefaults({}).conditions,
+        {
+          "no-git-operation": BUILT_IN_CONDITION_PRESETS["no-git-operation"],
+          "no-conflict-markers":
+            BUILT_IN_CONDITION_PRESETS["no-conflict-markers"],
+        }
+      );
+    } finally {
+      ConfigurationUtils.getConditionPresets = library;
+      ConfigurationUtils.getDefaultConditions = names;
+    }
+  });
+  test("a library preset named like a new built-in replaces it", () => {
+    const mine = {
+      usedAs: "endCondition" as const,
+      script: "echo mine",
+    };
+    assert.deepStrictEqual(
+      settingsConditionLibrary({ "made-commits": mine })["made-commits"],
+      mine
+    );
+    assert.deepStrictEqual(
+      settingsConditionLibrary({ "made-commits": mine })["clean-tree"],
+      BUILT_IN_CONDITION_PRESETS["clean-tree"]
+    );
+    const names = ConfigurationUtils.getDefaultConditions;
+    const library = ConfigurationUtils.getConditionPresets;
+    try {
+      ConfigurationUtils.getConditionPresets = () => ({
+        "made-commits": mine,
+      });
+      ConfigurationUtils.getDefaultConditions = () => ["made-commits"];
+      assert.deepStrictEqual(
+        PromptFileLoader.populateSettingsDefaults({}).conditions,
+        { "made-commits": mine }
+      );
+    } finally {
+      ConfigurationUtils.getConditionPresets = library;
+      ConfigurationUtils.getDefaultConditions = names;
+    }
   });
   test("seeds only when conditions are omitted", () => {
     const library = ConfigurationUtils.getConditionPresets;
