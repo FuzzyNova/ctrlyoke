@@ -15,6 +15,11 @@ import {
  * a CLI: the mock records the prompt text and immediately echoes a canned
  * response. Tests assert on `integration.sentPrompts` (which prompts reached
  * the harness, or that none did) plus on-disk side effects.
+ *
+ * `loadPromptFile` does not throw on a parse failure (it toasts and leaves the
+ * instance idle), so a run that sends nothing may never have loaded. A
+ * final-step-only workflow must author `steps: []`: with no `steps` key the
+ * file is read as a single-step shorthand and fails validation.
  */
 export interface ExecutionHarness {
   instance: WorkflowInstance;
