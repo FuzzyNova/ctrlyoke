@@ -39,7 +39,7 @@ _templateMeta:
       default: npm ci
       allowEmpty: true
       description: Installs dependencies in each parallel lane's fresh worktree; leave blank for no setup.
-  conditions: [committed]
+  conditions: [committed, made-commits, clean-tree]
 
 # Every queued step is its own island: a fresh, headless session that gets all
 # the context it needs from its own prompt and the repo. Chaining them into one
@@ -84,11 +84,7 @@ steps:
     # back. Stop before planning unless this is a git repository with a clean
     # tree: otherwise the first step's commit gate would fail on changes that
     # aren't the agent's, and its retry would push the agent to commit them.
-    preCondition:
-      script: git status --porcelain 2>&1
-      compareSource: stdout
-      operator: isEmpty
-      onFail: stopWorkflow
+    preCondition: { use: clean-tree }
     # The orchestrator steps never run alongside other steps, so they can
     # require a clean tree when they end. A dirty tree resumes the step's
     # session to finish and commit; after two retries the workflow stops. The
@@ -103,11 +99,11 @@ steps:
 harness: "{implementerHarness}"
 model: "{implementerModel}"
 
-# The orchestrator attaches the `committed` preset (`endCondition: { use:
-# "committed" }`) to each queued step that runs on its own and to each lane.
-# This is not a workflow-level endCondition only because parallel members
-# queued without a worktree preset share one working tree, so such a member
-# would fail it on a sibling's unfinished edits.
+# The orchestrator attaches the `made-commits` preset (`endCondition: { use:
+# "made-commits" }`) to each queued step that must change code and to each lane, and `committed` to a step that
+# may legitimately change nothing (review, planning, bug hunting). Neither is a
+# workflow-level endCondition: parallel steps share one working tree, so a
+# member would fail it on a sibling's unfinished edits.
 
 # Parallel work the orchestrator queues as lanes (`worktree: { use: "lane" }`)
 # runs in its own fresh managed worktree and branch, so each lane can run the

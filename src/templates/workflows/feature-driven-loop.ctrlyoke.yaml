@@ -34,7 +34,7 @@ _templateMeta:
       harness: implementerHarness
       default: sonnet
       description: Each queued step gets a self-contained chunk of the plan, so a faster, cheaper model is often enough.
-  conditions: [committed]
+  conditions: [committed, made-commits, clean-tree]
 
 # Every queued step is its own island: a fresh, headless session that gets all
 # the context it needs from its own prompt and the repo. Chaining them into one
@@ -85,11 +85,7 @@ steps:
     # Stop before any work unless this is a git repository with a clean tree:
     # otherwise the commit gates would fail on changes that aren't the agent's,
     # and their retry would push the agent to commit them.
-    preCondition:
-      script: git status --porcelain 2>&1
-      compareSource: stdout
-      operator: isEmpty
-      onFail: stopWorkflow
+    preCondition: { use: clean-tree }
     endCondition:
       script: node -e "process.exit(require('fs').existsSync(process.argv[1])?0:1)" "{planDoc}"
       maxRetries: 2
@@ -135,8 +131,9 @@ steps:
 harness: "{implementerHarness}"
 model: "{implementerModel}"
 
-# The orchestrator attaches the `committed` preset (`endCondition: { use:
-# "committed" }`) to each queued step that runs on its own. This is not a
+# The orchestrator attaches the `made-commits` preset (`endCondition: { use:
+# "made-commits" }`) to each queued step that must change code, and `committed` to a step that
+# may legitimately change nothing (review, planning, bug hunting). Neither is a
 # workflow-level endCondition: parallel steps share one working tree, so a
 # member would fail it on a sibling's unfinished edits.
 

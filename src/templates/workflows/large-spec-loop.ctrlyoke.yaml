@@ -32,7 +32,7 @@ _templateMeta:
       harness: implementerHarness
       default: sonnet
       description: Each queued step gets a self-contained chunk of the spec, so a faster, cheaper model is often enough.
-  conditions: [committed]
+  conditions: [committed, made-commits, clean-tree]
 
 # Spec-Driven Loop plans once and reviews everything in one resumed session,
 # so a large spec leaves a single review facing dozens of steps. This loop
@@ -77,14 +77,10 @@ finalStep:
   resumeSession: false
   priorContext: finalStepPrevious
   priorContextDetail: summary
-  # Each pass starts only in a git repository with a clean tree: otherwise the
-  # commit gate below would fail on changes that aren't the agent's, and its
-  # retry would push the agent to commit them.
-  preCondition:
-    script: git status --porcelain 2>&1
-    compareSource: stdout
-    operator: isEmpty
-    onFail: stopWorkflow
+  # Each pass starts only in a git repository with a clean tree, so a commit
+  # gate never pushes the agent to commit changes that aren't its own. The
+  # built-in `clean-tree` preset stops the workflow if either isn't true.
+  preCondition: { use: clean-tree }
   prompt: |
     Your goal is to implement this specification one reviewable round at a time:
     @{file:specFile}
@@ -171,7 +167,8 @@ finalStep:
   # passing it. The `committed` preset is built in (see _templateMeta.conditions).
   endCondition: { use: committed }
 
-# The orchestrator attaches the `committed` preset (`endCondition: { use:
-# "committed" }`) to each queued step that runs on its own. This is not a
+# The orchestrator attaches the `made-commits` preset (`endCondition: { use:
+# "made-commits" }`) to each queued step that must change code, and `committed` to a step that
+# may legitimately change nothing (review, planning, bug hunting). Neither is a
 # workflow-level endCondition: parallel steps share one working tree, so a
 # member would fail it on a sibling's unfinished edits.

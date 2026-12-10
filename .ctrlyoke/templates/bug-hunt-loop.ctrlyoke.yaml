@@ -19,7 +19,7 @@ _templateMeta:
       type: text
       default: gpt-6-luna
       description: Implementer model, as named by the implementer harness.
-  conditions: [committed]
+  conditions: [committed, made-commits, clean-tree]
 
 # Queued fix steps inherit these workflow defaults, so the implementer
 # harness/model live here and the orchestrator overrides them on finalStep.
@@ -57,13 +57,10 @@ finalStep:
   # it can pick a different area to hunt in or follow up on the last round.
   resumeSession: false
   priorContext: finalStepPrevious
-  # Each pass starts only with a clean tree, so the commit gate never pushes the
-  # agent to commit changes that aren't its own.
-  preCondition:
-    script: git status --porcelain 2>&1
-    compareSource: stdout
-    operator: isEmpty
-    onFail: stopWorkflow
+  # Each pass starts only in a git repository with a clean tree, so a commit
+  # gate never pushes the agent to commit changes that aren't its own. The
+  # built-in `clean-tree` preset stops the workflow if either isn't true.
+  preCondition: { use: clean-tree }
   prompt: |
     Your goal is to review the bugs fixed since the previous final-step pass, then find
     and file at least two new bugs in ctrlyoke and queue their fixes.
@@ -161,7 +158,8 @@ finalStep:
   # The `committed` preset is built in (see _templateMeta.conditions).
   endCondition: { use: committed }
 
-# The orchestrator attaches the `committed` preset (`endCondition: { use:
-# "committed" }`) to each fix step that runs on its own. Not a workflow-level
-# endCondition: parallel steps share one working tree, so a member would fail it
-# on a sibling's edits.
+# The hunter's prompt tells it to attach the `made-commits` preset (`endCondition: { use:
+# "made-commits" }`) to every fix step that runs on its own, and `committed` to a step that
+# may legitimately change nothing (review, planning, bug hunting). Neither is a
+# workflow-level endCondition: parallel steps share one working tree, so a
+# member would fail it on a sibling's unfinished edits.

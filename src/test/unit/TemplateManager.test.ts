@@ -1793,11 +1793,12 @@ suite("TemplateManager variable metadata", () => {
     // workflow-level: parallel steps share one working tree, so an inherited
     // gate would fail a member on its sibling's unfinished edits. The steps
     // that never run alongside others (plan, review, final step) reference the
-    // built-in `committed` preset, and the orchestrator attaches the same
-    // preset to queued steps. Each loop copies the built-in into its own
-    // `conditions`, so the reference resolves to the built-in condition.
-    // Every loop's first step requires a clean tree, so the gate never pushes
-    // an agent to commit someone else's changes.
+    // built-in `committed` preset: they may legitimately change nothing. The
+    // orchestrator attaches `made-commits` to queued steps that must change
+    // code. Each loop copies those built-ins into its own `conditions`, so
+    // the references resolve to the built-in conditions. Every loop's first
+    // step uses the built-in `clean-tree` pre-condition, so the gate never
+    // pushes an agent to commit someone else's changes.
     const LOOP_TEMPLATE_DIRECTORIES = {
       builtIn: path.resolve(__dirname, "../../../src/templates/workflows"),
       workspace: path.resolve(__dirname, "../../../.ctrlyoke/templates"),
@@ -1823,7 +1824,7 @@ suite("TemplateManager variable metadata", () => {
       "use" in condition &&
       condition.use === "committed";
     for (const { source, id, gated } of LOOP_TEMPLATES) {
-      test(`loads ${source} ${id} with the built-in committed preset`, async () => {
+      test(`loads ${source} ${id} with the built-in committed, made-commits and clean-tree presets`, async () => {
         const tm = makeManager();
         tm.getWorkspaceFolder = () => ({ uri: { fsPath: makeTempDir() } });
         const directory = LOOP_TEMPLATE_DIRECTORIES[source];
@@ -1833,6 +1834,18 @@ suite("TemplateManager variable metadata", () => {
             "utf-8"
           );
 
+        const authored = jsYaml.load(
+          await fs.promises.readFile(
+            path.join(directory, `${id}.ctrlyoke.yaml`),
+            "utf-8"
+          )
+        ) as { _templateMeta: { conditions: string[] } };
+        assert.deepStrictEqual(authored._templateMeta.conditions, [
+          "committed",
+          "made-commits",
+          "clean-tree",
+        ]);
+
         const workflow = await tm.createWorkflow(id, {
           specFile: "docs/spec.md",
           featureDescription: "x",
@@ -1840,20 +1853,24 @@ suite("TemplateManager variable metadata", () => {
         // Shipped templates must load clean: a schema warning here means the
         // template teaches something the schema no longer accepts.
         assert.deepStrictEqual((workflow as ParsedPromptFile).warnings, []);
-        assert.deepStrictEqual(
-          workflow.conditions?.committed,
-          BUILT_IN_CONDITION_PRESETS.committed
-        );
+        // Every loop declares the three presets its steps and orchestrator use.
+        for (const name of [
+          "committed",
+          "made-commits",
+          "clean-tree",
+        ] as const) {
+          assert.deepStrictEqual(
+            workflow.conditions?.[name],
+            BUILT_IN_CONDITION_PRESETS[name],
+            name
+          );
+        }
         assert.strictEqual(workflow.endCondition, undefined);
 
-        const cleanTree = {
-          script: "git status --porcelain 2>&1",
-          compareSource: "stdout",
-          operator: "isEmpty",
-          onFail: "stopWorkflow",
-        };
+        // The start-of-run check is the built-in preset, not a hand-written
+        // copy of `git status --porcelain`.
         const firstStep = workflow.steps?.[0] ?? workflow.finalStep!;
-        assert.deepStrictEqual(firstStep.preCondition, cleanTree);
+        assert.deepStrictEqual(firstStep.preCondition, { use: "clean-tree" });
 
         const allSteps = [...(workflow.steps ?? []), workflow.finalStep!];
         assert.deepStrictEqual(

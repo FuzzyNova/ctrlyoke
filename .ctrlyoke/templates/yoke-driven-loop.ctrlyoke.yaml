@@ -9,7 +9,7 @@ _templateMeta:
         - "**/*.md"
         - "**/*.txt"
       autoFillFilename: true
-  conditions: [committed]
+  conditions: [committed, made-commits, clean-tree]
 
 # Each pass is a fresh session that reviews only the round queued before it;
 # the spec's Progress section, not a session, carries the plan between passes.
@@ -62,13 +62,10 @@ finalStep:
   resumeSession: false
   priorContext: finalStepPrevious
   priorContextDetail: summary
-  # Each pass starts only with a clean tree, so the commit gate never pushes the
-  # agent to commit changes that aren't its own.
-  preCondition:
-    script: git status --porcelain 2>&1
-    compareSource: stdout
-    operator: isEmpty
-    onFail: stopWorkflow
+  # Each pass starts only in a git repository with a clean tree, so a commit
+  # gate never pushes the agent to commit changes that aren't its own. The
+  # built-in `clean-tree` preset stops the workflow if either isn't true.
+  preCondition: { use: clean-tree }
   prompt: |
     Your goal is to implement this specification one reviewable round at a time:
     @{file:specFile}
@@ -140,7 +137,7 @@ finalStep:
 
     Run independent chunks in parallel as lanes when it pays off: a `{ parallel: [...] }`
     group whose members each have `worktree: { use: "lane" }` and
-    `endCondition: { use: "committed" }`, with `failFast: false`. Each lane gets its own
+    `endCondition: { use: "made-commits" }`, with `failFast: false`. Each lane gets its own
     worktree and branch, runs `npm ci` first, and merges back when it finishes, so use
     lanes only for substantial chunks that touch disjoint files and don't need each
     other's output; small or overlapping work stays sequential. Make every member of a
@@ -188,7 +185,8 @@ finalStep:
   # The `committed` preset is built in (see _templateMeta.conditions).
   endCondition: { use: committed }
 
-# The orchestrator attaches the `committed` preset (`endCondition: { use:
-# "committed" }`) to each queued step that runs on its own. Not a
+# The orchestrator attaches the `made-commits` preset (`endCondition: { use:
+# "made-commits" }`) to each queued step that must change code and to each lane, and `committed` to a step that
+# may legitimately change nothing (review, planning, bug hunting). Neither is a
 # workflow-level endCondition: parallel steps share one working tree, so a
-# member would fail it on a sibling's edits.
+# member would fail it on a sibling's unfinished edits.

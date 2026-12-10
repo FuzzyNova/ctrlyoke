@@ -33,7 +33,7 @@ _templateMeta:
       harness: fixerHarness
       default: gpt-6-luna
       description: A cheaper model is usually enough for a well-described fix.
-  conditions: [committed]
+  conditions: [committed, made-commits, clean-tree]
 
 # Bug reports live in your repo, not an issue tracker: the queued fix steps and
 # the next hunting pass read them from {bugBacklogDir}. A README or template in
@@ -74,14 +74,10 @@ finalStep:
   resumeSession: false
   priorContext: finalStepPrevious
   priorContextDetail: summary
-  # Each pass starts only in a git repository with a clean tree: otherwise the
-  # commit gate below would fail on changes that aren't the agent's, and its
-  # retry would push the agent to commit them.
-  preCondition:
-    script: git status --porcelain 2>&1
-    compareSource: stdout
-    operator: isEmpty
-    onFail: stopWorkflow
+  # Each pass starts only in a git repository with a clean tree, so a commit
+  # gate never pushes the agent to commit changes that aren't its own. The
+  # built-in `clean-tree` preset stops the workflow if either isn't true.
+  preCondition: { use: clean-tree }
   prompt: |
     Your goal is to review the bugs fixed since the previous pass, then find and file at
     least two new bugs in this project and queue their fixes.
@@ -141,8 +137,8 @@ finalStep:
       alone and names it in its final summary. Group closely related bugs into one step when that's simpler.
       Every queued step runs in a fresh session with none of your reasoning, so make its
       prompt self-contained: name the bug report, the files involved, and what done looks
-      like. Attach `endCondition: { use: "committed" }` to each fix step so ctrlyoke
-      checks that it committed, except inside a parallel group: parallel steps share
+      like. Attach `endCondition: { use: "made-commits" }` to each fix step so ctrlyoke
+      checks that it made a commit and left the tree clean, except inside a parallel group: parallel steps share
       the working tree, so one would fail that check on its sibling's unfinished work.
     - Security vulnerabilities with a straightforward fix: file and queue as above.
     - Security vulnerabilities whose fix requires a behavior change: file the bug, but
@@ -172,7 +168,8 @@ finalStep:
   # passing it. The `committed` preset is built in (see _templateMeta.conditions).
   endCondition: { use: committed }
 
-# The hunter's prompt tells it to attach the `committed` preset (`endCondition:
-# { use: "committed" }`) to every fix step that runs on its own. This is not a
+# The hunter's prompt tells it to attach the `made-commits` preset (`endCondition: { use:
+# "made-commits" }`) to every fix step that runs on its own, and `committed` to a step that
+# may legitimately change nothing (review, planning, bug hunting). Neither is a
 # workflow-level endCondition: parallel steps share one working tree, so a
 # member would fail it on a sibling's unfinished edits.
