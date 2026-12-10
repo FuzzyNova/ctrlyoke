@@ -5,57 +5,62 @@ import {
   OutputSectionHeader,
   type OutputSectionHeaderProps,
 } from "@components/layout/output-section/OutputSectionHeader";
+import { ContextMenu } from "@components/shared/ContextMenu";
 
 function renderHeader(overrides: Partial<OutputSectionHeaderProps> = {}) {
   const noop = vi.fn();
-  return render(
-    <OutputSectionHeader
-      activeOutputTab="terminal"
-      activeTerminalSession={null}
-      anyDiffCollapsed={false}
-      hasOutput={false}
-      hiddenOutputCount={0}
-      isFindOpen={false}
-      isExecutionActive={true}
-      isFocusMode={false}
-      isHeaderNarrow={false}
-      isHeaderVeryNarrow={false}
-      isTerminalCompact={false}
-      refCallback={noop}
-      showTerminalTab={true}
-      terminalCanCloseActiveSession={false}
-      terminalExecutionRunLabel={null}
-      terminalFontSize={14}
-      terminalSessionActive={true}
-      useCompactLabels={false}
-      workflowChangeSummary={{
-        total: 0,
-        undoable: 0,
-        undone: 0,
-        blocked: 0,
-        label: "View 0 changes",
-        compactLabel: "View 0",
-        title: "0 files changed",
-      }}
-      onCollapseAllDiffs={noop}
-      onExpandAllDiffs={noop}
-      onExport={noop}
-      onReadLastResponse={noop}
-      onToggleFind={noop}
-      onClearHiddenOutputTargets={noop}
-      onNewTerminal={noop}
-      onOutputFontSizeChange={noop}
-      onSelectOutputTab={noop}
-      onSelectTerminalTab={noop}
-      onTerminalFontSizeChange={noop}
-      onTerminalSessionClose={noop}
-      onToggleCollapse={noop}
-      onToggleFocusMode={noop}
-      onWorkflowView={noop}
-      outputFontSize={14}
-      {...overrides}
-    />
-  );
+  const props: OutputSectionHeaderProps = {
+    activeOutputTab: "terminal",
+    activeTerminalSession: null,
+    anyDiffCollapsed: false,
+    hasOutput: false,
+    hiddenOutputCount: 0,
+    isFindOpen: false,
+    isExecutionActive: true,
+    isFocusMode: false,
+    isHeaderNarrow: false,
+    isHeaderVeryNarrow: false,
+    isTerminalCompact: false,
+    refCallback: noop,
+    showTerminalTab: true,
+    terminalCanCloseActiveSession: false,
+    terminalExecutionRunLabel: null,
+    terminalFontSize: 14,
+    terminalSessionActive: true,
+    useCompactLabels: false,
+    workflowChangeSummary: {
+      total: 0,
+      undoable: 0,
+      undone: 0,
+      blocked: 0,
+      label: "View 0 changes",
+      compactLabel: "View 0",
+      title: "0 files changed",
+    },
+    onCollapseAllDiffs: noop,
+    onExpandAllDiffs: noop,
+    onExport: noop,
+    onReadLastResponse: noop,
+    onToggleFind: noop,
+    onClearHiddenOutputTargets: noop,
+    onNewTerminal: noop,
+    onOutputFontSizeChange: noop,
+    onSelectOutputTab: noop,
+    onSelectTerminalTab: noop,
+    onTerminalFontSizeChange: noop,
+    onTerminalSessionClose: noop,
+    onToggleCollapse: noop,
+    onToggleFocusMode: noop,
+    onWorkflowView: noop,
+    outputFontSize: 14,
+    ...overrides,
+  };
+  const view = render(<OutputSectionHeader {...props} />);
+  return {
+    ...view,
+    rerenderHeader: (nextOverrides: Partial<OutputSectionHeaderProps>) =>
+      view.rerender(<OutputSectionHeader {...props} {...nextOverrides} />),
+  };
 }
 
 describe("OutputSectionHeader terminal execution identity", () => {
@@ -440,6 +445,46 @@ describe("OutputSectionHeader narrow overflow menu", () => {
     expect(
       screen.getByRole("menuitem", { name: /Export output to markdown/ })
     ).toBeDisabled();
+  });
+
+  it("enables Export when output arrives while the menu is open", async () => {
+    const user = userEvent.setup();
+    const view = renderHeader({
+      activeOutputTab: "output",
+      hasOutput: false,
+      isHeaderNarrow: true,
+    });
+    await user.click(
+      screen.getByRole("button", { name: "More output actions" })
+    );
+    view.rerenderHeader({ hasOutput: true });
+    expect(
+      screen.getByRole("menuitem", { name: /Export output to markdown/ })
+    ).toBeEnabled();
+  });
+
+  it("closes another ContextMenu when the overflow trigger is pressed", async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    render(
+      <ContextMenu x={0} y={0} label="Other" items={[]} onClose={onClose} />
+    );
+    renderHeader({ activeOutputTab: "output", isHeaderNarrow: true });
+    await user.click(
+      screen.getByRole("button", { name: "More output actions" })
+    );
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it("closes the overflow menu when its trigger is tapped again", async () => {
+    const user = userEvent.setup();
+    renderHeader({ activeOutputTab: "output", isHeaderNarrow: true });
+    const trigger = screen.getByRole("button", { name: "More output actions" });
+    await user.click(trigger);
+    await user.click(trigger);
+    expect(
+      screen.queryByRole("menu", { name: "Output actions" })
+    ).not.toBeInTheDocument();
   });
 
   it("shows no overflow menu on the terminal tab", () => {
