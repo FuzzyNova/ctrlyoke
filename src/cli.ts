@@ -11,7 +11,10 @@ import { assertLineageAvailable } from "./core/orchestration/RunTreeLockState";
 import { isChildRunAddress, type RunAddress } from "./types/SubWorkflowTypes";
 import { expandStepPresetReferences } from "./types/StepPresetLinks";
 import { formatChildRunSelector } from "./utils/ChildRunSelector";
-import { waitForUsageGuardResumes } from "./cli/CliUsageGuardWait";
+import {
+  quotaWaitFromEndReason,
+  waitForUsageGuardResumes,
+} from "./cli/CliUsageGuardWait";
 import { recordContinueUsageGuardOverride } from "./cli/CliUsageGuardOverride";
 import { Command } from "commander";
 import chalk from "chalk";
@@ -1595,6 +1598,43 @@ async function runCommand(
           );
         }
       },
+      // `--wait-for-quota` applies to this invocation only: it never touches usage-guard settings.
+      quota: options.waitForQuota
+        ? {
+            find: async () => {
+              const state = instance.promptQueue.getState();
+              const quotaHarness = harness;
+              const storedQuota = await readStoredHarnessQuota(
+                quotaHarness
+              ).catch(() => undefined);
+              return quotaWaitFromEndReason(
+                deriveCliRunEndReason(
+                  {
+                    workflowKey: instance.getRunAddress()?.workflowKey,
+                    runRef: instance.getRunAddress()?.runRef,
+                    finalStepRuntime:
+                      instance.promptQueue.getFinalStepRuntime(),
+                    harness: quotaHarness,
+                    storedQuota,
+                  },
+                  state
+                )
+              );
+            },
+            announce: (pending) => {
+              if (!options.quiet && !options.json) {
+                console.log(
+                  chalk.yellow(
+                    `The harness usage limit was reached${pending.message ? `: ${pending.message}` : "."}`
+                  )
+                );
+                console.log(
+                  `Will resume at ${new Date(pending.resumeAt).toISOString()} (Ctrl+C stops waiting; resume later with ctrlyoke continue).`
+                );
+              }
+            },
+          }
+        : undefined,
     });
     releaseLiveOutputState();
     await disposeCliRunTreeLockHosts();

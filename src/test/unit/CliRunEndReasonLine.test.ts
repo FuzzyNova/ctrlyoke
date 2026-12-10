@@ -31,6 +31,22 @@ suite("CliTerminalFormatter.renderRunEndReason", () => {
     ]);
   });
 
+  test("says the reset time is unknown for a quota stop without one", () => {
+    const lines: string[] = [];
+    CliTerminalFormatter.renderRunEndReason(
+      {
+        kind: RUN_END_REASON_KINDS.HARNESS_QUOTA_EXHAUSTED,
+        step: "3",
+        resumable: true,
+        nextCommand: "ctrlyoke continue --workflow wf --run run-1",
+      },
+      (line) => lines.push(line)
+    );
+    assert.deepStrictEqual(lines, [
+      "Ended: the harness usage limit was reached at step 3 (reset time unknown). Next: ctrlyoke continue --workflow wf --run run-1",
+    ]);
+  });
+
   test("prints nothing for a completed run", () => {
     const lines: string[] = [];
     CliTerminalFormatter.renderRunEndReason(

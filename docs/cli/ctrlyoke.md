@@ -281,6 +281,7 @@ Pass either a file or `--prompt`, not both. `--run` and `--child` are accepted o
 | `--resume-session`           | Resume the existing session by default; workflow level, add `--force resume-session` to apply to every step                                                                                                                                                                                                |
 | `--no-resume-session`        | Start a new session by default, ignoring any existing session; workflow level, add `--force resume-session` to apply to every step                                                                                                                                                                         |
 | `--dry-run`                  | Print the redacted execution preview and its diagnostics without starting a harness                                                                                                                                                                                                                        |
+| `--wait-for-quota`           | If a step fails on a harness usage limit with a known reset time, wait for the reset and resume the same step, for this invocation only. See [Waiting for a quota reset](#waiting-for-a-quota-reset). Also on `rerun`, `append`, and `continue`                                                            |
 | `--headless`                 | Force headless mode at workflow level; add `--force headless` to apply to every step                                                                                                                                                                                                                       |
 | `--interactive`              | Force interactive mode at workflow level; add `--force interactive` to apply to every step                                                                                                                                                                                                                 |
 | `--sandbox` / `--no-sandbox` | Turn ctrlyoke's terminal sandbox on or off at workflow level; add `--force sandbox` to apply to every step. `--sandbox` fails on a harness that can't sandbox; `--no-sandbox` passes each harness's off switch. See [Sandboxing](/workflows/permissions#sandboxing)                                        |
@@ -507,6 +508,27 @@ Session options are available on `run` only. For `run`, property overrides set
 workflow values by default, and `--force <flag>` applies selected flags to
 every step. For `append` and `continue`, shared execution overrides affect
 pending work at workflow scope without `--force`.
+
+### Waiting for a quota reset
+
+Add `--wait-for-quota` to `run`, `rerun`, `append`, or `continue` to ride out a
+harness usage limit without turning on the usage guard. When a step, a parallel
+lane, or a final-step pass fails with a usage-limit error and the reset time is
+known, `ctrlyoke` prints when it will resume, waits in process, and then
+continues the run exactly as `ctrlyoke continue` would: the failed step runs
+again as a new attempt, and the run does not skip it. The reset time is the
+harness's stored quota window when it reports the window exhausted, and
+otherwise the time named in the error text ("try again at 7:17 PM"). The run
+resumes a minute after the reset, the same margin the usage guard uses. If the
+resumed step hits the limit again, it waits again for the new reset time.
+
+The flag applies to this invocation only and never writes usage-guard settings.
+Without it, a usage-limit failure ends the run `error` as before, and the
+`endReason`, `resumeAt`, and `nextCommand` fields (see `--json`) say when and
+how to resume. A usage-limit failure with no reset time ends the run the same
+way, and its closing line says the reset time is unknown. Ctrl+C while waiting
+stops the wait and exits; the run stays resumable with `ctrlyoke continue`.
+Usage-limit recognition covers Codex and Claude Code.
 
 ### Preview what `continue` will do
 

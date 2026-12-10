@@ -854,7 +854,11 @@ export class CliTerminalFormatter {
   ): void {
     if (endReason.kind === RUN_END_REASON_KINDS.COMPLETED) return;
     const where = endReason.step ? ` at step ${endReason.step}` : "";
-    const when = endReason.resumeAt ? ` (resets ${endReason.resumeAt})` : "";
+    const when = endReason.resumeAt
+      ? ` (resets ${endReason.resumeAt})`
+      : endReason.kind === RUN_END_REASON_KINDS.HARNESS_QUOTA_EXHAUSTED
+        ? " (reset time unknown)"
+        : "";
     writeLine(
       `${chalk.yellow(`Ended: ${RUN_END_REASON_LABELS[endReason.kind]}${where}${when}.`)} ${chalk.bold("Next:")} ${endReason.nextCommand}`
     );
