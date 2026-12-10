@@ -6,7 +6,7 @@ import {
   CTRLYOKE_ENV_VARS,
   EXECUTION_MODES,
 } from "../../types/DashboardConstants";
-import { execGit } from "../../utils/GitUtils";
+import { execGit, setGitTimeoutOverridesForTests } from "../../utils/GitUtils";
 import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
 import {
   createExecutionHarness,
@@ -44,6 +44,20 @@ if (!fs.existsSync(flag)) {
 fs.appendFileSync(path.join(__dirname, '${LOG_FILE}'), 'end-retry=' + (process.env.${ENV_NAME} || '${UNSET}') + '\\n');
 `;
 
+/**
+ * Worktree `setup` command: commits in its working directory (the new
+ * worktree) and writes the HEAD it produced, so the test knows what the
+ * step's baseline must be.
+ */
+const SETUP_HEAD_FILE = "setup-head.txt";
+const WORKTREE_SETUP_SCRIPT = `const fs = require('fs');
+const path = require('path');
+const { execFileSync } = require('child_process');
+const git = (args) => execFileSync('git', args, { cwd: process.cwd(), encoding: 'utf8' }).trim();
+git(['-c', 'user.name=t', '-c', 'user.email=t@example.test', 'commit', '--allow-empty', '-q', '-m', 'setup commit']);
+fs.writeFileSync(path.join(__dirname, '${SETUP_HEAD_FILE}'), git(['rev-parse', 'HEAD']));
+`;
+
 suite("CTRLYOKE_STEP_START_HEAD", function () {
   this.timeout(60_000);
 
@@ -63,6 +77,8 @@ suite("CTRLYOKE_STEP_START_HEAD", function () {
     await harness?.dispose();
     harness = undefined;
     removeTempDir(workspace);
+    // Managed worktrees are created beside the workspace, not inside it.
+    removeTempDir(`${workspace}.worktrees`);
   });
 
   async function initRepository(withCommit: boolean): Promise<string | null> {
@@ -272,6 +288,62 @@ suite("CTRLYOKE_STEP_START_HEAD", function () {
       `pre=${second}`,
       `end=${second}`,
     ]);
+  });
+
+  test("a managed worktree step records the worktree's HEAD after setup, not the main checkout's", async () => {
+    const mainHead = await initRepository(true);
+    await fs.writeFile(
+      path.join(workspace, "worktree-setup.js"),
+      WORKTREE_SETUP_SCRIPT
+    );
+    const setupScript = path
+      .join(workspace, "worktree-setup.js")
+      .replace(/\\/g, "/");
+    // The step runs in the worktree, which does not hold the untracked helper;
+    // the absolute path keeps heads.log in the main workspace.
+    const recordScript = path.join(workspace, "record.js").replace(/\\/g, "/");
+    const restoreTimeouts = setGitTimeoutOverridesForTests({
+      shortTimeoutMs: 120_000,
+      mutationTimeoutMs: 120_000,
+    });
+    try {
+      const created = await runWorkflow({
+        worktree: { mode: "managed", setup: `node "${setupScript}"` },
+        steps: [
+          {
+            prompt: "step 1",
+            preCondition: {
+              script: `node "${recordScript}" pre`,
+              onPass: "continue",
+            },
+            endCondition: { script: `node "${recordScript}" end` },
+          },
+        ],
+      });
+
+      const state = created.instance.promptQueue.getState();
+      assert.strictEqual(
+        state.status,
+        "completed",
+        JSON.stringify(state.results)
+      );
+      const worktreeHead = (
+        await fs.readFile(path.join(workspace, SETUP_HEAD_FILE), "utf8")
+      ).trim();
+      assert.notStrictEqual(
+        worktreeHead,
+        mainHead,
+        "setup must move the worktree's HEAD away from the main checkout's"
+      );
+      assert.strictEqual(await head(), mainHead, "main checkout is untouched");
+      assert.deepStrictEqual(await readLog(), [
+        `pre=${worktreeHead}`,
+        `end=${worktreeHead}`,
+      ]);
+      assert.strictEqual(await readRecordedHead(created), worktreeHead);
+    } finally {
+      restoreTimeouts();
+    }
   });
 
   test("is unset outside a git repository", async () => {
