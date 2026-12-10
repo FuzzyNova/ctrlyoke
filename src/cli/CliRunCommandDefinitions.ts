@@ -58,7 +58,7 @@ export interface CliExecutionOptions {
   prompt?: string;
   sessionId?: string;
   resumeSession?: boolean;
-  /** `--wait-for-quota`: wait out a harness usage limit instead of ending `error`. */
+  /** `--wait-for-quota`: pause the run on a harness usage limit instead of ending `error`. */
   waitForQuota?: boolean;
   json?: boolean;
   quiet?: boolean;
@@ -356,7 +356,7 @@ function addExecutionOptions(command: Command, allowForce = false): Command {
 
     .option(
       "--wait-for-quota",
-      "If a step fails on a harness usage limit with a known reset time, wait for the reset and resume the same step (this invocation only; Ctrl+C stops waiting)"
+      "If a step fails on a harness usage limit with a known reset time, pause the run until the reset, then run that step again (this invocation only; Ctrl+C leaves the run paused)"
     )
     .option("--json", "Output results as JSON")
     .option("-q, --quiet", "Suppress all output except errors")

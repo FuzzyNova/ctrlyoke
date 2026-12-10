@@ -692,6 +692,8 @@ export class WorkflowInstance
    * Memory only; never persisted.
    */
   private readonly usageGuardOverrides = new Map<string, number | undefined>();
+  /** `--wait-for-quota` for this instance's executions. Memory only; never a setting. */
+  private waitForQuotaOnExhaustion = false;
   private readonly runnerLockCoordinator: RunnerLockCoordinator;
   /** Shared lease for the execution root used by this run. */
   private executionLease: ExecutionLeaseHandle | undefined;
@@ -3237,6 +3239,7 @@ export class WorkflowInstance
       readHarnessQuota: this.createHarnessQuotaReader(),
       isUsageGuardOverridden: (harnessId, now) =>
         this.isUsageGuardOverridden(harnessId, now),
+      waitForQuota: this.waitForQuotaOnExhaustion,
       registerActiveTarget: (target, attemptIndex, subWorkflow) =>
         this.registerActiveTarget(target, attemptIndex, subWorkflow),
       registerTargetPtySession: (target, sessionId) =>
@@ -3976,6 +3979,16 @@ export class WorkflowInstance
       return;
     }
     this.usageGuardOverrides.set(reason.harnessId, reason.resetAt);
+  }
+
+  /**
+   * Opt this instance's executions into waiting out a harness usage limit:
+   * a step that fails on one with a known reset time pauses the run until the
+   * reset instead of ending `error`. The CLI's `--wait-for-quota`; per
+   * instance, so a child workflow's own instance does not inherit it.
+   */
+  setWaitForQuota(enabled: boolean): void {
+    this.waitForQuotaOnExhaustion = enabled;
   }
 
   /** Whether the user overrode the usage guard for `harnessId` and it still applies. */

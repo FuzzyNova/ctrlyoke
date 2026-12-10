@@ -11,10 +11,7 @@ import { assertLineageAvailable } from "./core/orchestration/RunTreeLockState";
 import { isChildRunAddress, type RunAddress } from "./types/SubWorkflowTypes";
 import { expandStepPresetReferences } from "./types/StepPresetLinks";
 import { formatChildRunSelector } from "./utils/ChildRunSelector";
-import {
-  quotaWaitFromEndReason,
-  waitForUsageGuardResumes,
-} from "./cli/CliUsageGuardWait";
+import { waitForUsageGuardResumes } from "./cli/CliUsageGuardWait";
 import { recordContinueUsageGuardOverride } from "./cli/CliUsageGuardOverride";
 import { Command } from "commander";
 import chalk from "chalk";
@@ -1394,6 +1391,8 @@ async function runCommand(
   const instance = createCliWorkflowInstance(instanceDependencies, {
     subWorkflowHost: subWorkflowLauncher,
   });
+  // `--wait-for-quota` is this invocation's only; it never touches usage-guard settings.
+  instance.setWaitForQuota(options.waitForQuota === true);
 
   // Stream output to the terminal as events arrive. Subscriptions go on the
   // instance (not detectorIntegration) because WorkflowInstance creates a fresh
@@ -1589,50 +1588,16 @@ async function runCommand(
       resume: () => instance.resume(undefined, undefined, { automatic: true }),
       signal: waitAbort.signal,
       announce: (reason) => {
-        if (!options.quiet && !options.json) {
-          CliTerminalFormatter.renderPauseReason(reason);
-          console.log(
-            `Will resume at ${new Date(reason.resumeAt!).toISOString()} (Ctrl+C leaves the run paused).`
-          );
-        }
+        // stdout is the JSON document under `--json`, and `--quiet` asks for
+        // silence there, so a wait is announced on stderr in those modes.
+        const toStdout = !options.quiet && !options.json;
+        const write = (line: string): void =>
+          toStdout ? console.log(line) : console.error(line);
+        CliTerminalFormatter.renderPauseReason(reason, write);
+        write(
+          `Will resume at ${new Date(reason.resumeAt!).toISOString()} (Ctrl+C leaves the run paused).`
+        );
       },
-      // `--wait-for-quota` applies to this invocation only: it never touches usage-guard settings.
-      quota: options.waitForQuota
-        ? {
-            find: async () => {
-              const state = instance.promptQueue.getState();
-              const quotaHarness = harness;
-              const storedQuota = await readStoredHarnessQuota(
-                quotaHarness
-              ).catch(() => undefined);
-              return quotaWaitFromEndReason(
-                deriveCliRunEndReason(
-                  {
-                    workflowKey: instance.getRunAddress()?.workflowKey,
-                    runRef: instance.getRunAddress()?.runRef,
-                    finalStepRuntime:
-                      instance.promptQueue.getFinalStepRuntime(),
-                    harness: quotaHarness,
-                    storedQuota,
-                  },
-                  state
-                )
-              );
-            },
-            announce: (pending) => {
-              if (!options.quiet && !options.json) {
-                console.log(
-                  chalk.yellow(
-                    `The harness usage limit was reached${pending.message ? `: ${pending.message}` : "."}`
-                  )
-                );
-                console.log(
-                  `Will resume at ${new Date(pending.resumeAt).toISOString()} (Ctrl+C stops waiting; resume later with ctrlyoke continue).`
-                );
-              }
-            },
-          }
-        : undefined,
     });
     releaseLiveOutputState();
     await disposeCliRunTreeLockHosts();
@@ -1661,9 +1626,19 @@ async function runCommand(
       : [];
     // Only a failed run reads the quota store, and a read failure must never
     // change how the run reports.
+    // The run's own harness (flag, then workflow, then settings), not the
+    // settings default: a Codex limit under a Claude default must be recognized.
+    const runHarness = resolveCliRunHarnessAndModel(
+      getCliReportingWorkflow(
+        instance.promptQueue.getWorkflowFile(),
+        operation,
+        options
+      ),
+      harness
+    ).harness;
     const storedQuota = completed
       ? undefined
-      : await readStoredHarnessQuota(harness).catch(() => undefined);
+      : await readStoredHarnessQuota(runHarness).catch(() => undefined);
 
     if (options.json) {
       const promptFile = instance.promptQueue.getWorkflowFile();
@@ -1730,7 +1705,7 @@ async function runCommand(
               workflowKey: instance.getRunAddress()?.workflowKey,
               runRef: instance.getRunAddress()?.runRef,
               finalStepRuntime: instance.promptQueue.getFinalStepRuntime(),
-              harness,
+              harness: runHarness,
               storedQuota,
             },
             state

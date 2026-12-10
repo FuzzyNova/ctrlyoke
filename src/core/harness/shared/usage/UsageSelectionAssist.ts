@@ -114,6 +114,35 @@ export function buildUsageGuardPauseReason(
   };
 }
 
+/** The label a quota-error pause gives the window, in place of a measured one. */
+export const QUOTA_WAIT_WINDOW_LABEL = "usage limit";
+
+/**
+ * The pause reason for a step that failed on `harnessId`'s own usage-limit
+ * error under `--wait-for-quota`. It reuses the usage-guard code: the persisted
+ * `pauseReason.code` is a closed enum, so a new value would break older
+ * readers of a run file. The window is full by definition (100% of a 100%
+ * threshold), and the run resumes `USAGE_GUARD_RESUME_MARGIN_MS` after
+ * `resetAt`, as a usage-guard pause does.
+ */
+export function buildQuotaWaitPauseReason(
+  harnessId: HarnessId,
+  resetAt: number,
+  errorText: string
+): WorkflowPauseReason {
+  const detail = errorText.trim().split(/\r?\n/)[0];
+  return {
+    code: PAUSE_REASON_CODES.USAGE_GUARD,
+    harnessId,
+    windowLabel: QUOTA_WAIT_WINDOW_LABEL,
+    percentUsed: 100,
+    threshold: 100,
+    resetAt,
+    resumeAt: resetAt + USAGE_GUARD_RESUME_MARGIN_MS,
+    message: `Paused: ${HARNESS_INFO[harnessId].name} reached its usage limit${detail ? ` ("${detail}")` : ""}. The limit resets at ${formatAbsoluteTime(resetAt)}, and the failed step runs again then.`,
+  };
+}
+
 function formatAbsoluteTime(timestampMs: number): string {
   return new Date(timestampMs).toLocaleString(undefined, {
     dateStyle: "medium",

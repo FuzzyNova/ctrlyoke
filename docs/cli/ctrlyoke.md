@@ -281,7 +281,7 @@ Pass either a file or `--prompt`, not both. `--run` and `--child` are accepted o
 | `--resume-session`           | Resume the existing session by default; workflow level, add `--force resume-session` to apply to every step                                                                                                                                                                                                |
 | `--no-resume-session`        | Start a new session by default, ignoring any existing session; workflow level, add `--force resume-session` to apply to every step                                                                                                                                                                         |
 | `--dry-run`                  | Print the redacted execution preview and its diagnostics without starting a harness                                                                                                                                                                                                                        |
-| `--wait-for-quota`           | If a step fails on a harness usage limit with a known reset time, wait for the reset and resume the same step, for this invocation only. See [Waiting for a quota reset](#waiting-for-a-quota-reset). Also on `rerun`, `append`, and `continue`                                                            |
+| `--wait-for-quota`           | If a step fails on a harness usage limit with a known reset time, pause the run until the reset and then run that step again, for this invocation only. See [Waiting for a quota reset](#waiting-for-a-quota-reset). Also on `rerun`, `append`, and `continue`                                             |
 | `--headless`                 | Force headless mode at workflow level; add `--force headless` to apply to every step                                                                                                                                                                                                                       |
 | `--interactive`              | Force interactive mode at workflow level; add `--force interactive` to apply to every step                                                                                                                                                                                                                 |
 | `--sandbox` / `--no-sandbox` | Turn ctrlyoke's terminal sandbox on or off at workflow level; add `--force sandbox` to apply to every step. `--sandbox` fails on a harness that can't sandbox; `--no-sandbox` passes each harness's off switch. See [Sandboxing](/workflows/permissions#sandboxing)                                        |
@@ -513,22 +513,35 @@ pending work at workflow scope without `--force`.
 
 Add `--wait-for-quota` to `run`, `rerun`, `append`, or `continue` to ride out a
 harness usage limit without turning on the usage guard. When a step, a parallel
-lane, or a final-step pass fails with a usage-limit error and the reset time is
-known, `ctrlyoke` prints when it will resume, waits in process, and then
-continues the run exactly as `ctrlyoke continue` would: the failed step runs
-again as a new attempt, and the run does not skip it. The reset time is the
-harness's stored quota window when it reports the window exhausted, and
-otherwise the time named in the error text ("try again at 7:17 PM"). The run
-resumes a minute after the reset, the same margin the usage guard uses. If the
-resumed step hits the limit again, it waits again for the new reset time.
+lane, or a final-step pass fails with its harness's own usage-limit error and
+the reset time is known, the run **pauses** instead of ending `error`. The
+failed attempt is recorded, and the step goes back to pending. The run holds
+its runner lock while it waits, so `ctrlyoke status`, `ctrlyoke wait`, the MCP
+server, and the dashboard show a paused run with a `resumeAt` time, and a second
+`ctrlyoke continue` is refused as for any live run. At the reset time (plus the
+one-minute margin the usage guard uses), the same process resumes the run and
+the step runs again as a new attempt. If it hits the limit again, the run
+pauses again for the new reset time.
 
-The flag applies to this invocation only and never writes usage-guard settings.
-Without it, a usage-limit failure ends the run `error` as before, and the
-`endReason`, `resumeAt`, and `nextCommand` fields (see `--json`) say when and
-how to resume. A usage-limit failure with no reset time ends the run the same
-way, and its closing line says the reset time is unknown. Ctrl+C while waiting
-stops the wait and exits; the run stays resumable with `ctrlyoke continue`.
-Usage-limit recognition covers Codex and Claude Code.
+The reset time is the harness's stored quota window when it reports the window
+exhausted, and otherwise the time named in the error text ("try again at
+7:17 PM"). The error is recognized by the step's own harness (Codex and Claude
+Code today), so a Codex step under a Claude default is handled correctly.
+
+- The pause happens before the step's `errorBehavior` applies: a usage limit
+  does not use up retries, and `onError: continue` does not skip the step.
+- The flag applies to this invocation only and never writes usage-guard
+  settings. Without it, a usage-limit failure ends the run `error` as before,
+  and the `endReason`, `resumeAt`, and `nextCommand` fields (see `--json`) say
+  when and how to resume. With the flag but no known reset time, the run also
+  ends `error`, and its closing line says the reset time is unknown.
+- The "will resume at" line goes to stdout, or to stderr under `--json` and
+  `--quiet`, so a script sees why the process is waiting.
+- Ctrl+C while waiting stops the wait and exits. The run stays paused, and you
+  can resume it later with `ctrlyoke continue`.
+- It covers the run's own steps, lanes, and final-step passes. A usage limit
+  inside a [sub-workflow](/workflows/sub-workflow-steps) step is not covered: the
+  child run ends `error` and the parent step fails as it would without the flag.
 
 ### Preview what `continue` will do
 

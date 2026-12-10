@@ -1074,7 +1074,25 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
    * so the executor re-enters the group and dispatches only the reset ones.
    */
   public async rewindTerminalFailureForContinuation(): Promise<boolean> {
-    const retry = getTerminalFailureRetry(this.getTerminalFailureState());
+    return this.rewindTerminalFailure(this.stateMachine.status);
+  }
+
+  /**
+   * The same rewind for a run about to pause on a usage-limit failure
+   * (`--wait-for-quota`): the failed step is still committed as the terminal
+   * failure but the run is not `ERROR`, so the plan is read as if it were.
+   * Resuming the pause then re-runs exactly what `continue` would.
+   */
+  public async rewindTerminalFailureForQuotaPause(): Promise<boolean> {
+    return this.rewindTerminalFailure(EXECUTION_STATES.ERROR);
+  }
+
+  private async rewindTerminalFailure(
+    executionState: ExecutionState
+  ): Promise<boolean> {
+    const retry = getTerminalFailureRetry(
+      this.getTerminalFailureState(executionState)
+    );
     if (
       !retry ||
       !retry.resetIndices.every(
@@ -1183,9 +1201,11 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
     }
   }
 
-  private getTerminalFailureState(): TerminalFailureState {
+  private getTerminalFailureState(
+    executionState: ExecutionState = this.stateMachine.status
+  ): TerminalFailureState {
     return {
-      executionState: this.stateMachine.status,
+      executionState,
       currentIndex: this.state.currentIndex,
       steps: this.state.steps,
       resultStatus: this.state.results[this.state.currentIndex - 1]?.status,

@@ -10501,4 +10501,267 @@ suite("WorkflowExecutor usage guard", () => {
     assert.deepStrictEqual(integration.sentPrompts, ["first"]);
     assert.strictEqual(queue.getState().status, EXECUTION_STATES.COMPLETED);
   });
+  suite("--wait-for-quota", () => {
+    const TEXT_RESET_AT = NOW + 60 * 60 * 1000;
+    const LIMIT_TEXT = `You've hit your usage limit. Try again at ${new Date(TEXT_RESET_AT).toISOString()}.`;
+    const LIMIT_TEXT_NO_RESET = "You've hit your usage limit.";
+
+    /** A harness that fails its first `failures` sends with `text`, then succeeds. */
+    function limitedIntegration(
+      failures: number,
+      text: string = LIMIT_TEXT
+    ): MockHarnessIntegration {
+      const integration = new MockHarnessIntegration(undefined, false);
+      let sends = 0;
+      integration.onSend = async () => {
+        sends += 1;
+        const failing = sends <= failures;
+        integration.harnessErrorFailure = failing;
+        (integration as any).lastFailureReason = failing ? text : undefined;
+        return failing ? { success: false } : { responseText: "ok" };
+      };
+      return integration;
+    }
+
+    function waitContext(
+      integration: MockHarnessIntegration,
+      quotas: Map<HarnessId, HarnessQuotaSnapshot | undefined> = new Map(),
+      base?: WorkflowExecutionContext
+    ): WorkflowExecutionContext {
+      const context = guardedContext(integration, quotas, [], base);
+      context.waitForQuota = true;
+      return context;
+    }
+
+    test("pauses with the parsed reset time and resumes the same step", async () => {
+      const queue = new PromptQueue();
+      queue.loadPrompts({
+        harness: HARNESS_IDS.CODEX_CLI,
+        steps: [{ prompt: "first" }],
+      });
+      const integration = limitedIntegration(1);
+      const context = waitContext(integration);
+
+      await new ClockedWorkflowExecutor(queue).execute(integration, context);
+
+      const state = queue.getState();
+      assert.strictEqual(state.status, EXECUTION_STATES.PAUSED);
+      assert.deepStrictEqual(integration.sentPrompts, ["first"]);
+      assert.strictEqual(state.currentIndex, 0);
+      assert.strictEqual(state.results[0]?.status, STEP_STATUS.PENDING);
+      const reason = pauseReason(queue);
+      assert.ok(reason);
+      assert.strictEqual(reason.code, PAUSE_REASON_CODES.USAGE_GUARD);
+      assert.strictEqual(reason.harnessId, HARNESS_IDS.CODEX_CLI);
+      assert.strictEqual(reason.resetAt, TEXT_RESET_AT);
+      assert.strictEqual(reason.resumeAt, TEXT_RESET_AT + 60_000);
+
+      await resumeQueueExecution(queue);
+      assert.strictEqual(pauseReason(queue), undefined);
+      await new ClockedWorkflowExecutor(queue).execute(integration, context);
+
+      assert.deepStrictEqual(integration.sentPrompts, ["first", "first"]);
+      assert.strictEqual(queue.getState().status, EXECUTION_STATES.COMPLETED);
+    });
+
+    test("without the option the same failure ends the run in error", async () => {
+      const queue = new PromptQueue();
+      queue.loadPrompts({
+        harness: HARNESS_IDS.CODEX_CLI,
+        steps: [{ prompt: "first" }],
+      });
+      const integration = limitedIntegration(1);
+
+      await new ClockedWorkflowExecutor(queue).execute(
+        integration,
+        guardedContext(integration, new Map())
+      );
+
+      assert.strictEqual(queue.getState().status, EXECUTION_STATES.ERROR);
+      assert.strictEqual(pauseReason(queue), undefined);
+      assert.strictEqual(
+        queue.getState().results[0]?.status,
+        STEP_STATUS.FAILED
+      );
+    });
+
+    test("an exhausted stored window's reset wins over the time in the error text", async () => {
+      const queue = new PromptQueue();
+      queue.loadPrompts({
+        harness: HARNESS_IDS.CODEX_CLI,
+        steps: [{ prompt: "first" }],
+      });
+      const integration = limitedIntegration(1);
+
+      await new ClockedWorkflowExecutor(queue).execute(
+        integration,
+        waitContext(
+          integration,
+          new Map([[HARNESS_IDS.CODEX_CLI, quota(HARNESS_IDS.CODEX_CLI, 100)]])
+        )
+      );
+
+      assert.strictEqual(queue.getState().status, EXECUTION_STATES.PAUSED);
+      assert.strictEqual(pauseReason(queue)?.resumeAt, RESET_AT + 60_000);
+    });
+
+    test("an unknown reset time ends the run in error as before", async () => {
+      const queue = new PromptQueue();
+      queue.loadPrompts({
+        harness: HARNESS_IDS.CODEX_CLI,
+        steps: [{ prompt: "first" }],
+      });
+      const integration = limitedIntegration(1, LIMIT_TEXT_NO_RESET);
+
+      await new ClockedWorkflowExecutor(queue).execute(
+        integration,
+        waitContext(integration)
+      );
+
+      assert.strictEqual(queue.getState().status, EXECUTION_STATES.ERROR);
+      assert.strictEqual(pauseReason(queue), undefined);
+    });
+
+    test("recognizes the error by the step's own harness, not by trying every harness", async () => {
+      const queue = new PromptQueue();
+      queue.loadPrompts({
+        harness: HARNESS_IDS.COPILOT_CLI,
+        steps: [{ prompt: "first" }],
+      });
+      const integration = limitedIntegration(1);
+
+      await new ClockedWorkflowExecutor(queue).execute(
+        integration,
+        waitContext(integration)
+      );
+
+      assert.strictEqual(queue.getState().status, EXECUTION_STATES.ERROR);
+
+      const stepQueue = new PromptQueue();
+      stepQueue.loadPrompts({
+        harness: HARNESS_IDS.COPILOT_CLI,
+        steps: [{ prompt: "on codex", harness: HARNESS_IDS.CODEX_CLI }],
+      });
+      const stepIntegration = limitedIntegration(1);
+      await new ClockedWorkflowExecutor(stepQueue).execute(
+        stepIntegration,
+        waitContext(stepIntegration)
+      );
+      assert.strictEqual(stepQueue.getState().status, EXECUTION_STATES.PAUSED);
+      assert.strictEqual(
+        pauseReason(stepQueue)?.harnessId,
+        HARNESS_IDS.CODEX_CLI
+      );
+    });
+
+    test("a usage limit spends none of the step's error retries", async () => {
+      const queue = new PromptQueue();
+      queue.loadPrompts({
+        harness: HARNESS_IDS.CODEX_CLI,
+        steps: [
+          {
+            prompt: "first",
+            errorBehavior: { onError: CONDITION_ACTIONS.RETRY, maxRetries: 3 },
+          },
+        ],
+      });
+      const integration = limitedIntegration(1);
+
+      await new ClockedWorkflowExecutor(queue).execute(
+        integration,
+        waitContext(integration)
+      );
+
+      assert.deepStrictEqual(integration.sentPrompts, ["first"]);
+      assert.strictEqual(queue.getState().status, EXECUTION_STATES.PAUSED);
+    });
+
+    test("onError continue does not skip a step that hit the limit", async () => {
+      const queue = new PromptQueue();
+      queue.loadPrompts({
+        harness: HARNESS_IDS.CODEX_CLI,
+        steps: [
+          {
+            prompt: "first",
+            errorBehavior: { onError: CONDITION_ACTIONS.CONTINUE },
+          },
+          { prompt: "second" },
+        ],
+      });
+      const integration = limitedIntegration(1);
+
+      await new ClockedWorkflowExecutor(queue).execute(
+        integration,
+        waitContext(integration)
+      );
+
+      assert.deepStrictEqual(integration.sentPrompts, ["first"]);
+      assert.strictEqual(queue.getState().status, EXECUTION_STATES.PAUSED);
+      assert.strictEqual(queue.getState().currentIndex, 0);
+    });
+
+    test("a lane that hits the limit pauses the group; resuming re-runs only that lane", async () => {
+      const queue = new PromptQueue();
+      const limited = limitedIntegration(1);
+      const steady = limitedIntegration(0);
+      const integrations = new Map([
+        [0, limited],
+        [1, steady],
+      ]);
+      queue.loadPrompts({
+        harness: HARNESS_IDS.CODEX_CLI,
+        steps: [{ prompt: "lane-one" }, { prompt: "lane-two" }],
+        parallelGroups: [
+          { id: "quota-lanes", startIndex: 0, endIndex: 1, failFast: false },
+        ],
+      });
+      const context = waitContext(
+        limited,
+        new Map(),
+        makeParallelContext(integrations)
+      );
+
+      await new ClockedWorkflowExecutor(queue).execute(limited, context);
+
+      assert.strictEqual(queue.getState().status, EXECUTION_STATES.PAUSED);
+      assert.strictEqual(pauseReason(queue)?.resumeAt, TEXT_RESET_AT + 60_000);
+      assert.strictEqual(
+        queue.getState().results[0]?.status,
+        STEP_STATUS.PENDING
+      );
+      assert.strictEqual(
+        queue.getState().results[1]?.status,
+        STEP_STATUS.COMPLETED
+      );
+
+      await resumeQueueExecution(queue);
+      await new ClockedWorkflowExecutor(queue).execute(limited, context);
+
+      assert.deepStrictEqual(limited.sentPrompts, ["lane-one", "lane-one"]);
+      assert.deepStrictEqual(steady.sentPrompts, ["lane-two"]);
+      assert.strictEqual(queue.getState().status, EXECUTION_STATES.COMPLETED);
+    });
+
+    test("a final-step pass that hits the limit pauses and runs again at the same pass", async () => {
+      const queue = new PromptQueue();
+      queue.loadPrompts({
+        harness: HARNESS_IDS.CODEX_CLI,
+        finalStep: { prompt: "final" },
+      });
+      const integration = limitedIntegration(1);
+      const context = waitContext(integration);
+
+      await new ClockedWorkflowExecutor(queue).execute(integration, context);
+
+      assert.strictEqual(queue.getState().status, EXECUTION_STATES.PAUSED);
+      assert.strictEqual(pauseReason(queue)?.resumeAt, TEXT_RESET_AT + 60_000);
+      assert.strictEqual(queue.getFinalStepRuntime()?.loopCount, 0);
+
+      await resumeQueueExecution(queue);
+      await new ClockedWorkflowExecutor(queue).execute(integration, context);
+
+      assert.deepStrictEqual(integration.sentPrompts, ["final", "final"]);
+      assert.strictEqual(queue.getState().status, EXECUTION_STATES.COMPLETED);
+    });
+  });
 });

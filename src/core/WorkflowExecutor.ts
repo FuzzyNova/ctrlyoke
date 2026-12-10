@@ -195,7 +195,12 @@ import {
   type UsageGuardLookups,
   type UsageGuardStepInput,
 } from "./harness/shared/usage/UsageGuardDecision";
-import { buildUsageGuardPauseReason } from "./harness/shared/usage/UsageSelectionAssist";
+import {
+  buildQuotaWaitPauseReason,
+  buildUsageGuardPauseReason,
+} from "./harness/shared/usage/UsageSelectionAssist";
+import { classifyHarnessQuotaError } from "../utils/HarnessQuotaErrorClassifier";
+import { exhaustedQuotaResetAt } from "../utils/RunEndReasonDerivation";
 import { HarnessIntegration } from "./HarnessIntegration";
 import type { DashboardHostActions } from "./HostPorts";
 import {
@@ -358,6 +363,13 @@ export interface WorkflowExecutionContext extends PromptFileResolutionInput {
    * the usage guard then skips until that window resets. Absent: no overrides.
    */
   isUsageGuardOverridden?: (harnessId: HarnessId, now: number) => boolean;
+  /**
+   * `--wait-for-quota`, for this execution only: a prompt step, parallel lane
+   * or final-step pass that fails on its harness's own usage-limit error, with
+   * a known reset time, pauses the run until the reset instead of ending it
+   * `error`. Never a setting. Absent: a usage-limit failure ends the run.
+   */
+  waitForQuota?: boolean;
   /** Enables isolated target-keyed integrations for a parallel coordinator. */
   targetKeyedExecution?: boolean;
   registerActiveTarget?: (
@@ -707,6 +719,8 @@ export class WorkflowExecutor {
   private fallbackRunStartView: RunStartView | undefined;
   private readonly targetExecutionErrors = new Map<string, unknown>();
   private readonly targetRunStopReasons = new Map<string, WorkflowStopReason>();
+  /** Usage-limit pauses recorded by a failed target, taken where the run would end `error`. */
+  private readonly targetQuotaPauses = new Map<string, WorkflowPauseReason>();
   /**
    * Parallel members whose child was stopped directly (D9), by run key. A
    * mark lives only until its member's outcome is handed to the group, the
@@ -911,6 +925,69 @@ export class WorkflowExecutor {
     const reason = this.targetRunStopReasons.get(key);
     this.targetRunStopReasons.delete(key);
     return reason;
+  }
+
+  /**
+   * Where a failed target would end the run `error`: if any of `targets`
+   * failed on a usage limit it can wait out (`handleHarnessFailure` recorded
+   * the pause), return the step to pending, as `continue` rewinds an `error`
+   * run, and pause with the reset time instead. Every target's entry is
+   * drained. Returns whether the run is now paused.
+   */
+  private async pauseForQuotaFailure(
+    targets: readonly ExecutionTarget[],
+    context: WorkflowExecutionContext
+  ): Promise<boolean> {
+    const reasons = targets.flatMap((target) => {
+      const key = getExecutionTargetRunKey(target);
+      const reason = this.targetQuotaPauses.get(key);
+      this.targetQuotaPauses.delete(key);
+      return reason ? [reason] : [];
+    });
+    if (reasons.length === 0) return false;
+    const finalTarget = targets.find(
+      (target) => target.kind === FINAL_STEP_PHASES.FINAL_STEP
+    );
+    if (finalTarget) {
+      // The state a usage-guard pause before the final step leaves.
+      await this.setFinalStepRuntime(context, {
+        phase: FINAL_STEP_PHASES.QUEUE,
+        loopCount: finalTarget.loopIndex,
+      });
+    } else {
+      await this.promptQueue.rewindTerminalFailureForQuotaPause();
+    }
+    const reason = reasons[0];
+    Log.info(
+      `[WorkflowExecutor] Pausing until ${new Date(reason.resumeAt ?? 0).toISOString()}: ${reason.message}`
+    );
+    return this.pauseWithReasonAndStop(
+      reason,
+      "[WorkflowExecutor] Workflow paused on a usage limit"
+    );
+  }
+
+  /**
+   * The pause a failed step's own error asks for under `--wait-for-quota`:
+   * the error must be one the step's harness's classifier recognizes and the
+   * reset time must be known (the stored quota window when it reports the
+   * window exhausted, else the time in the error text) and still ahead.
+   */
+  private async resolveQuotaWaitPause(
+    context: WorkflowExecutionContext,
+    harnessId: HarnessId | undefined,
+    failureReason: string
+  ): Promise<WorkflowPauseReason | undefined> {
+    if (!context.waitForQuota || !harnessId) return undefined;
+    const now = this.usageGuardNow();
+    const classified = classifyHarnessQuotaError(harnessId, failureReason, now);
+    if (!classified.exhausted) return undefined;
+    const stored = await Promise.resolve(
+      context.readHarnessQuota?.(harnessId)
+    ).catch(() => undefined);
+    const resetAt = exhaustedQuotaResetAt(stored, now) ?? classified.resetAt;
+    if (resetAt === undefined || resetAt <= now) return undefined;
+    return buildQuotaWaitPauseReason(harnessId, resetAt, failureReason);
   }
 
   /**
@@ -1185,7 +1262,15 @@ export class WorkflowExecutor {
 
         if (!shouldContinue) {
           if (finalOutcome.status === PROMPT_TERMINAL_STATUS.FAILED) {
-            runtime.fail(this.takeTargetRunStopReason(finalOutcome.target));
+            const stopReason = this.takeTargetRunStopReason(
+              finalOutcome.target
+            );
+            if (
+              await this.pauseForQuotaFailure([finalOutcome.target], context)
+            ) {
+              break;
+            }
+            runtime.fail(stopReason);
             await this.promptQueue.commitRuntimeTransition();
           } else if (
             finalOutcome.status === PROMPT_TERMINAL_STATUS.CANCELLED &&
@@ -1924,7 +2009,17 @@ export class WorkflowExecutor {
         const stopReason = groupOutcome.outcomes
           .map((outcome) => this.takeTargetRunStopReason(outcome.target))
           .find((reason) => reason !== undefined);
-        if (groupOutcome.terminalFailure && !groupOutcome.stopped) {
+        // Drain every member's usage-limit pause before deciding the group's end.
+        const pausedOnQuota =
+          groupOutcome.terminalFailure &&
+          !groupOutcome.stopped &&
+          (await this.pauseForQuotaFailure(
+            groupOutcome.outcomes.map((outcome) => outcome.target),
+            context
+          ));
+        if (pausedOnQuota) {
+          return { ...groupOutcome, paused: true, terminalFailure: false };
+        } else if (groupOutcome.terminalFailure && !groupOutcome.stopped) {
           this.getRuntime().fail(stopReason);
           await this.promptQueue.commitRuntimeTransition();
         }
@@ -2500,6 +2595,12 @@ export class WorkflowExecutor {
       // Always drain so an `onError: continue` failure leaves no stale reason.
       const stopReason = this.takeTargetRunStopReason(outcome.target);
       if (outcome.terminalFailure !== false) {
+        if (await this.pauseForQuotaFailure([outcome.target], context)) {
+          this.targetExecutionErrors.delete(
+            getExecutionTargetRunKey(outcome.target)
+          );
+          return false;
+        }
         this.getRuntime().fail(stopReason);
         await this.promptQueue.commitRuntimeTransition();
         const targetKey = getExecutionTargetRunKey(outcome.target);
@@ -7135,7 +7236,28 @@ export class WorkflowExecutor {
                 ? "Harness invocation failed"
                 : HARNESS_REPORTED_ERROR;
 
-    if (canRetryErrorBehavior(errorBehavior, errorRetryCount)) {
+    // A usage limit a `--wait-for-quota` run can wait out takes the stop path
+    // below, ahead of `errorBehavior`: retrying while the limit holds would
+    // spend the step's retry budget on guaranteed failures, and `onError:
+    // continue` would skip the step. `pauseForQuotaFailure` then turns the
+    // stop into a pause.
+    const quotaPause =
+      failureKind === FAILURE_KINDS.HARNESS_ERROR ||
+      failureKind === FAILURE_KINDS.PROCESS_EXIT
+        ? await this.resolveQuotaWaitPause(
+            context,
+            resolvedProperties?.harness,
+            failureReason
+          )
+        : undefined;
+    const quotaKey = getExecutionTargetRunKey(target);
+    if (quotaPause) {
+      this.targetQuotaPauses.set(quotaKey, quotaPause);
+    } else {
+      this.targetQuotaPauses.delete(quotaKey);
+    }
+
+    if (!quotaPause && canRetryErrorBehavior(errorBehavior, errorRetryCount)) {
       const nextAttemptIndex = attemptIndex + 1;
       const retryCount = errorRetryCount + 1;
       const maxRetries =
@@ -7212,7 +7334,7 @@ export class WorkflowExecutor {
       }
     };
 
-    if (errorBehavior.onError === CONDITION_ACTIONS.CONTINUE) {
+    if (!quotaPause && errorBehavior.onError === CONDITION_ACTIONS.CONTINUE) {
       await this.trackStatusMessage(
         context,
         target,
@@ -7251,8 +7373,12 @@ export class WorkflowExecutor {
     await this.trackStatusMessage(
       context,
       target,
-      `${failureLabel}. Stopping workflow. ${failureReason}`,
-      STATUS_MESSAGE_SEVERITY.ERROR,
+      quotaPause
+        ? `${failureLabel}. ${quotaPause.message}`
+        : `${failureLabel}. Stopping workflow. ${failureReason}`,
+      quotaPause
+        ? STATUS_MESSAGE_SEVERITY.WARNING
+        : STATUS_MESSAGE_SEVERITY.ERROR,
       statusTimestampMs
     );
 
