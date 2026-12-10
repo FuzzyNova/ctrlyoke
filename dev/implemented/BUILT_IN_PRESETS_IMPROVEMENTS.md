@@ -1,11 +1,10 @@
 # Built-in Presets Improvements
 
-**Status:** Ready to implement. Covers built-in **condition presets** (most of this doc) and
-built-in **step presets** ([Step presets](#step-presets)). The condition preset open
-questions were decided on 2026-12-10 (see [Decisions](#decisions)). Tier 1 is triaged;
-Tiers 2 and 3 are still a brainstorm.
+**Status:** Implemented (2026-12-10). Covers built-in **condition presets** (most of this
+doc) and built-in **step presets** ([Step presets](#step-presets)). Tier 1 shipped; Tiers 2
+and 3 remain a brainstorm for a future spec.
 
-Last reviewed against code: 2026-12-10 (pass 3)
+Last reviewed against code: 2026-12-10 (pass 4)
 
 **Related:** `dev/implemented/CONDITION_PRESETS_UX_PLAN.md` (the presets UI this extends),
 `dev/implemented/END_CONDITIONS.md`, `dev/implemented/PRE_CONDITION_PLAN.md`,
@@ -300,19 +299,27 @@ Decided with Nathan on 2026-12-10.
     (`WorkflowPropertiesPanelPresetLibraryCopy.test.tsx`) whose `/Review changes/` query
     also matched the new `review-changes` description.
 
-### Next
+- **Round 3 (reviewed 2026-12-10, pass 4):** the last gaps from the pass 3 audit.
+  - Library replacement, ~7cde26095: a library `made-commits` appears once in
+    `ConditionSourceSelect` as the library's row, and once in the Condition Presets
+    settings card, in the built-in's slot, as an editable and deletable row.
+  - Worktree baseline, ~5daa8268f: a managed-worktree step whose `setup` commits records
+    the worktree's post-setup `HEAD`, and both conditions receive it.
+  - Final-step-only investigation, ~c988fae99: a test-harness quirk, not a bug. A
+    workflow with no `steps` key is read as the single-step shorthand and fails
+    validation; the CLI and dashboard report that loudly, but the test helper's
+    `loadPromptFile` only toasts. The helper's doc comment now says to author
+    `steps: []`.
+  - Review fix (pass 4): the CHANGELOG entry for the loop templates said all four
+    loops run `clean-tree` at every pass; only Bug Hunt and Bug Drain do.
 
-- **Round 3 (queued 2026-12-10):** the last gaps from a whole-spec audit (pass 3).
-  1. Testing, library replacement: a library preset named `made-commits` shows in the
-     condition pickers (`ConditionSourceSelect`) and the Condition Presets settings card
-     in the built-in's place, as an editable row.
-  2. Testing, "recorded after worktree setup": a managed-worktree step records the
-     worktree's `HEAD` as its starting commit.
-  3. Investigate a finding from round 2: a workflow with only a `finalStep` ran zero
-     passes under the mock harness. File a bug in `dev/bugs/backlog/` if it is real.
-- **Round 4:** re-check the audit's gaps against the code; then mark the spec complete
-  and move it to `dev/implemented/`. Tier 2 waits for real workflows to ask for it
-  (Rollout step 4), so it is not part of completing this spec.
+### Complete (2026-12-10, pass 4)
+
+Every Foundation, Tier 1 preset, Rollout step 1, 2, 3 and 5, Decision and Testing
+bullet is implemented and covered (pass 3 audited them requirement by requirement;
+round 3 closed the gaps it found). Rollout step 4 (Tier 2) waits for real workflows to
+ask for it and is not part of this spec; file a new spec when one does. The open
+question below moved to `dev/bugs/backlog/condition-picker-manage-presets-entry-never-shown.md`.
 
 ### Decisions
 
@@ -365,3 +372,4 @@ Made by the orchestrator where the spec was silent (2026-12-10):
   both the pre-condition (`clean-tree`, `no-git-operation`) and the end condition, so at
   the workflow properties panel and step drawer the entry never appears any more. Should
   it always be offered? Left as is until you decide; nothing else depends on it.
+  Tracked as `dev/bugs/backlog/condition-picker-manage-presets-entry-never-shown.md`.
