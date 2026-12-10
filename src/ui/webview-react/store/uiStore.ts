@@ -30,8 +30,10 @@ import type {
   OutputExecutionTarget,
   WorkflowOutputHistory,
 } from "@root/types/OutputHistoryTypes";
-import type { ChildRunAddress } from "@root/types/SubWorkflowTypes";
+import type { ChildRunAddress, RunAddress } from "@root/types/SubWorkflowTypes";
+import { isSameRunAddress } from "@root/utils/ChildRunIdentity";
 import { childPathKey } from "@root/utils/ChildRunSelector";
+import { shownRunAddressOfView } from "@utils/inlineAddressNavigation";
 import type {
   HistorySearchCountState,
   HistorySearchIndexState,
@@ -166,6 +168,27 @@ export interface ToastOptions {
   detail?: string;
   action?: ToastItem["action"];
   dedupeKey?: string;
+}
+
+/** Patch or prepend one `RunSummary` while preserving client-side `importedFrom`. */
+function mergeRunSummaryEntry(
+  summaries: RunSummary[],
+  summary: RunSummary
+): RunSummary[] {
+  const existingIndex = summaries.findIndex(
+    (entry) => entry.runRef === summary.runRef
+  );
+  if (existingIndex >= 0) {
+    const existing = summaries[existingIndex];
+    const merged: RunSummary =
+      summary.importedFrom === undefined && existing.importedFrom !== undefined
+        ? { ...summary, importedFrom: existing.importedFrom }
+        : summary;
+    return summaries.map((entry, idx) =>
+      idx === existingIndex ? merged : entry
+    );
+  }
+  return [summary, ...summaries];
 }
 
 /**
@@ -1433,6 +1456,7 @@ interface UiActions {
     worktree: WorktreeRunProjection
   ) => void;
   applyShownRunSummaryUpdate: (update: {
+    run?: RunAddress;
     isChildRun: boolean;
     summary?: RunSummary;
     runWarnings?: RunWarning[];
@@ -2882,33 +2906,62 @@ export const useUiStore = create<UiState & UiActions>()(
           ),
         })),
 
-      applyShownRunSummaryUpdate: ({ isChildRun, summary, runWarnings }) =>
+      applyShownRunSummaryUpdate: ({ run, isChildRun, summary, runWarnings }) =>
         set((state) => {
+          const targetRun =
+            run ??
+            shownRunAddressOfView(state.appliedViewAddress, state.inlineFrames);
           const patch: Partial<UiState> = {};
           if (summary) {
             if (isChildRun) {
               patch.shownRunSummary = summary;
-            } else {
-              const existingIndex = state.runSummaries.findIndex(
-                (entry) => entry.runRef === summary.runRef
+            } else if (
+              !state.displayedViewAddress ||
+              state.displayedViewAddress.workflowKey === summary.workflowKey
+            ) {
+              patch.runSummaries = mergeRunSummaryEntry(
+                state.runSummaries,
+                summary
               );
-              if (existingIndex >= 0) {
-                const existing = state.runSummaries[existingIndex];
-                const merged: RunSummary =
-                  summary.importedFrom === undefined &&
-                  existing.importedFrom !== undefined
-                    ? { ...summary, importedFrom: existing.importedFrom }
-                    : summary;
-                patch.runSummaries = state.runSummaries.map((entry, idx) =>
-                  idx === existingIndex ? merged : entry
-                );
-              } else {
-                patch.runSummaries = [summary, ...state.runSummaries];
-              }
             }
           }
           if (runWarnings !== undefined) {
             patch.runWarnings = runWarnings;
+          }
+          const rollback = state.runViewLoadRollback;
+          if (rollback) {
+            const rollbackShown = shownRunAddressOfView(
+              rollback.displayedViewAddress,
+              state.inlineFrames
+            );
+            const rollbackMatchesRun =
+              Boolean(targetRun && rollbackShown) &&
+              isSameRunAddress(rollbackShown!, targetRun!);
+            let nextRollback = rollback;
+            if (summary) {
+              if (isChildRun) {
+                if (rollbackMatchesRun) {
+                  nextRollback = { ...nextRollback, shownRunSummary: summary };
+                }
+              } else if (
+                rollback.displayedViewAddress?.workflowKey ===
+                summary.workflowKey
+              ) {
+                nextRollback = {
+                  ...nextRollback,
+                  runSummaries: mergeRunSummaryEntry(
+                    nextRollback.runSummaries,
+                    summary
+                  ),
+                };
+              }
+            }
+            if (runWarnings !== undefined && rollbackMatchesRun) {
+              nextRollback = { ...nextRollback, runWarnings };
+            }
+            if (nextRollback !== rollback) {
+              patch.runViewLoadRollback = nextRollback;
+            }
           }
           return Object.keys(patch).length > 0 ? patch : state;
         }),

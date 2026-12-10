@@ -1105,19 +1105,11 @@ export class OutputHistoryManager {
       if (stamp === null) {
         return { facts: createEmptyRunWarningFacts() };
       }
-      // Read the manifest before streaming events.jsonl: TimelineRecorder
-      // appends events before committing manifest.json, so every sequence
-      // below nextSequence is already on disk, and stamping beforehand
-      // guarantees a concurrent write only causes a conservative miss next time.
-      const manifest = await this.timelineRecorder
-        .readManifest(historyFilePath)
-        .catch(() => undefined);
-      const facts =
-        await this.runMetadataScanner.findRunWarningFacts(historyFilePath);
-      return {
-        facts,
-        nextSequence: manifest?.nextSequence,
-      };
+      // Recording the next sequence from the events actually streamed keeps an
+      // executing run on the incremental path even if appends land during the
+      // scan, and stamping beforehand guarantees an external write only causes
+      // a conservative miss on the next read.
+      return this.runMetadataScanner.findRunWarningFacts(historyFilePath);
     });
   }
 

@@ -1775,6 +1775,7 @@ export function createMessageHandlers(
     )
       return;
     ui.applyShownRunSummaryUpdate({
+      run: message.run,
       isChildRun: Boolean(message.run.child?.length),
       summary: message.summary,
       runWarnings: message.runWarnings,

@@ -6,6 +6,8 @@ import {
 } from "../../types/DashboardConstants";
 import {
   deriveStepStatusesFromRuntime,
+  FINAL_STEP_CONTINUATION_OUTCOMES,
+  getFinalStepContinuationPlan,
   getResumableTerminalFailedGroup,
   isGroupMemberRetried,
   isQueuedChildWork,
@@ -306,5 +308,26 @@ suite("failed parallel group recovery", () => {
       isGroupMemberRetried(settled(STEP_STATUS.SKIPPED) as never),
       false
     );
+  });
+});
+
+suite("getFinalStepContinuationPlan", () => {
+  test("reports whether and why the final step runs without a synthetic loopIndex", () => {
+    const plan = getFinalStepContinuationPlan({
+      hasEnabledFinalStep: true,
+      runtime: {
+        phase: FINAL_STEP_PHASES.FINAL_STEP,
+        loopCount: 1,
+        status: STEP_STATUS.COMPLETED,
+        startedAt: 1,
+        completedAt: 2,
+      },
+      queueWillRun: true,
+    });
+    assert.deepStrictEqual(plan, {
+      willRun: true,
+      outcome: FINAL_STEP_CONTINUATION_OUTCOMES.PENDING,
+    });
+    assert.strictEqual("loopIndex" in plan, false);
   });
 });

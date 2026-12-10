@@ -178,6 +178,7 @@ class TestHost implements ExternalRunWatchHost {
     run: WorkflowRunAddress;
     warnings: RunWarning[];
   }> = [];
+  hasViewer = false;
   readonly outputHistoryManager: OutputHistoryManager;
   readonly runnerHostIdentity: RunnerHostIdentity;
   constructor(
@@ -236,6 +237,10 @@ class TestHost implements ExternalRunWatchHost {
     warnings: RunWarning[]
   ): void {
     this.warningsChanged.push({ run, warnings });
+  }
+
+  hasExternalRunViewer(): boolean {
+    return this.hasViewer;
   }
 
   saveState(): Promise<void> {
@@ -1243,6 +1248,7 @@ suite("ExternalRunWatchCoordinator dashboard state", () => {
         "external-live-warnings"
       );
       const { coordinator, host } = createCoordinator(workspace);
+      host.hasViewer = true;
       assert.strictEqual(
         await coordinator.startExternalRunWatchSessionIfExternal(
           run.filePath,
@@ -1323,6 +1329,73 @@ suite("ExternalRunWatchCoordinator dashboard state", () => {
           options: { immediate: true },
         },
       ]);
+    } finally {
+      ExternalRunWatchSession.prototype.start = originalStart;
+      clearRunSummaryCache();
+      clearRunWarningsCache();
+      await fs.rm(workspace, { recursive: true, force: true });
+    }
+  });
+
+  test("skips findRunWarnings on external output when no dashboard client views the run", async () => {
+    const workspace = await fs.mkdtemp(
+      path.join(os.tmpdir(), "ctrlyoke-coordinator-no-viewer-warnings-")
+    );
+    const originalStart = ExternalRunWatchSession.prototype.start;
+    ExternalRunWatchSession.prototype.start = async () => undefined;
+    clearRunSummaryCache();
+    clearRunWarningsCache();
+    try {
+      const run = await createLiveRun(
+        workspace,
+        RUNNER_IDS.CLI,
+        "external-no-viewer"
+      );
+      const { coordinator, host } = createCoordinator(workspace);
+      host.hasViewer = false;
+      assert.strictEqual(
+        await coordinator.startExternalRunWatchSessionIfExternal(
+          run.filePath,
+          workspace
+        ),
+        true
+      );
+      const historyManager = host.getOutputHistoryManager();
+      const historyPath = coordinator
+        .getEntry(run.workflowKey)!
+        .session.getActiveHistoryFilePath();
+      let findWarningsCalls = 0;
+      historyManager.loadHistory = async () => historyWithCliOutput("step 1");
+      historyManager.findRunWarnings = async () => {
+        findWarningsCalls += 1;
+        return [
+          {
+            kind: RUN_WARNING_KINDS.FINAL_STEP_QUEUEING_REFUSED,
+            step: "final:1",
+            message: "Refused.",
+          },
+        ];
+      };
+
+      await coordinator.replayExternalWatchHistoryFile(
+        run.workflowKey,
+        historyPath
+      );
+      assert.strictEqual(
+        findWarningsCalls,
+        0,
+        "must not scan warnings for an external run no client displays"
+      );
+      assert.deepStrictEqual(host.warningsChanged, []);
+
+      // Once a viewer displays the run, output changes scan and push warnings.
+      host.hasViewer = true;
+      await coordinator.replayExternalWatchHistoryFile(
+        run.workflowKey,
+        historyPath
+      );
+      assert.strictEqual(findWarningsCalls, 1);
+      assert.strictEqual(host.warningsChanged.length, 1);
     } finally {
       ExternalRunWatchSession.prototype.start = originalStart;
       clearRunSummaryCache();

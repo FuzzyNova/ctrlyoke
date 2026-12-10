@@ -26,6 +26,10 @@ import { PromptQueue, type ParallelGroupMemberInsertion } from "./PromptQueue";
 import { withPositionalStepIds } from "./StepIdentity";
 import { reserveTestLineage } from "./orchestration/HiddenLineageReservation";
 import { AwaitingInputRecorder } from "./orchestration/AwaitingInputRecorder";
+import {
+  outputTargetKey,
+  type OutputTargetKey,
+} from "../utils/OutputTargetKeys";
 import { isActiveQueueWorkRunning } from "./ParallelGroupRuntime";
 import {
   WorkingFileManager,
@@ -727,24 +731,26 @@ export class WorkflowInstance
   private readonly headlessApprovalPolicyService: HeadlessApprovalPolicyService;
   private readonly attentionChangedEmitter = new TypedEmitter<void>();
   public readonly onAttentionChanged = this.attentionChangedEmitter.event;
-  private hookAwaitingInput = false;
-  /**
-   * The attempt the latest wait for input belongs to. In a parallel group the
-   * queue's current step is the group's start, not the lane that is waiting.
-   */
-  private awaitingInputTarget: WorkflowAttemptTarget | undefined;
-  private lastAwaitingInputTimestamp = -Infinity;
+  private static readonly UNADDRESSED_AWAITING_KEY = "";
+  private readonly hookAwaitingTargets = new Map<
+    string,
+    WorkflowAttemptTarget | undefined
+  >();
+  private readonly lastHookAwaitingTimestampByTarget = new Map<
+    string,
+    number
+  >();
 
   get isAwaitingInput(): boolean {
     return (
-      this.hookAwaitingInput ||
+      this.hookAwaitingTargets.size > 0 ||
       this.headlessApprovalPolicyService.getPendingRequests().length > 0
     );
   }
   /**
-   * Fold a hook artifact into the awaiting-input state: an awaiting-input
-   * event sets it, a busy event (the AI is working again) clears it, and
-   * another workflow's artifact is ignored.
+   * Fold a hook artifact into the awaiting-input state for its attempt target:
+   * an awaiting-input event sets it, a busy event (the AI is working again)
+   * clears that target only, and another workflow's artifact is ignored.
    */
   protected handleHookArtifact(artifact: HookArtifact): void {
     if (artifact.workflowId !== this.id) return;
@@ -754,17 +760,34 @@ export class WorkflowInstance
       artifact.hookEvent === HOOK_EVENT_NAMES.USER_PROMPT_SUBMIT ||
       artifact.hookEvent === HOOK_EVENT_NAMES.PRE_TOOL_USE ||
       artifact.hookEvent === HOOK_EVENT_NAMES.POST_TOOL_USE;
+    if (!waiting && !busy) return;
+    const target =
+      this.attemptTargetForPromptIndex(artifact.promptIndex) ??
+      this.getCurrentCancellationTarget();
+    const key = target
+      ? outputTargetKey(target)
+      : WorkflowInstance.UNADDRESSED_AWAITING_KEY;
     if (waiting) {
-      this.lastAwaitingInputTimestamp = Math.max(
-        this.lastAwaitingInputTimestamp,
-        artifact.timestamp
+      const previousTimestamp =
+        this.lastHookAwaitingTimestampByTarget.get(key) ?? -Infinity;
+      this.lastHookAwaitingTimestampByTarget.set(
+        key,
+        Math.max(previousTimestamp, artifact.timestamp)
       );
-      this.awaitingInputTarget = this.attemptTargetForPromptIndex(
-        artifact.promptIndex
-      );
-      this.setHookAwaitingInput(true);
-    } else if (busy && artifact.timestamp >= this.lastAwaitingInputTimestamp) {
-      this.setHookAwaitingInput(false);
+      const alreadyWaiting = this.hookAwaitingTargets.has(key);
+      this.hookAwaitingTargets.set(key, target);
+      if (!alreadyWaiting) {
+        this.fireAttentionChanged();
+      } else {
+        this.syncAwaitingInputRecorder();
+      }
+    } else if (
+      artifact.timestamp >=
+      (this.lastHookAwaitingTimestampByTarget.get(key) ?? -Infinity)
+    ) {
+      if (this.hookAwaitingTargets.delete(key)) {
+        this.fireAttentionChanged();
+      }
     }
   }
 
@@ -773,9 +796,6 @@ export class WorkflowInstance
     request: HeadlessApprovalRequestContext,
     signal: AbortSignal
   ): Promise<HeadlessApprovalResolution> {
-    this.awaitingInputTarget = this.attemptTargetForPromptIndex(
-      request.stepIndex
-    );
     return this.headlessApprovalPolicyService.requestApproval(
       request.policy,
       request,
@@ -783,15 +803,32 @@ export class WorkflowInstance
     );
   }
 
-  private setHookAwaitingInput(value: boolean): void {
-    if (this.hookAwaitingInput === value) return;
-    this.hookAwaitingInput = value;
+  private clearHookAwaitingInput(): void {
+    this.lastHookAwaitingTimestampByTarget.clear();
+    if (this.hookAwaitingTargets.size === 0) return;
+    this.hookAwaitingTargets.clear();
     this.fireAttentionChanged();
   }
 
+  private getAwaitingInputTargets(): OutputExecutionTarget[] {
+    const targets = new Map<OutputTargetKey, OutputExecutionTarget>();
+    for (const target of this.hookAwaitingTargets.values()) {
+      if (target) {
+        targets.set(outputTargetKey(target), target);
+      }
+    }
+    for (const pending of this.headlessApprovalPolicyService.getPendingRequests()) {
+      const target =
+        this.attemptTargetForPromptIndex(pending.stepIndex) ??
+        this.getCurrentCancellationTarget();
+      if (target) {
+        targets.set(outputTargetKey(target), target);
+      }
+    }
+    return [...targets.values()];
+  }
+
   private readonly awaitingInputRecorder = new AwaitingInputRecorder({
-    resolveTarget: () =>
-      this.awaitingInputTarget ?? this.getCurrentCancellationTarget(),
     resolveHistoryFilePath: () => this.resolveHistoryFilePath(),
     append: (historyFilePath, target, awaiting) =>
       this.outputHistoryManager.appendAwaitingInputChange(
@@ -801,9 +838,13 @@ export class WorkflowInstance
       ),
   });
 
+  private syncAwaitingInputRecorder(): void {
+    this.awaitingInputRecorder.sync(this.getAwaitingInputTargets());
+  }
+
   private fireAttentionChanged(): void {
     this.attentionChangedEmitter.fire();
-    this.awaitingInputRecorder.sync(this.isAwaitingInput);
+    this.syncAwaitingInputRecorder();
   }
   private readonly sessionActivityRecorder: SessionActivityRecorder;
   private readonly statusMessageReporter: StatusMessageReporter;
@@ -8421,14 +8462,23 @@ export class WorkflowInstance
     }
   }
 
-  /** A queue index, or the queue's length for the final step's current pass. */
+  /** A queue index, or the final step's current pass while it runs or when `promptIndex` is past the queue. */
   private attemptTargetForPromptIndex(
     promptIndex: number
   ): WorkflowAttemptTarget | undefined {
-    if (promptIndex < this.promptQueue.getState().steps.length) {
+    const finalStepRuntime = this.promptQueue.getFinalStepRuntime();
+    if (finalStepRuntime?.phase === FINAL_STEP_PHASES.FINAL_STEP) {
+      return {
+        kind: FINAL_STEP_PHASES.FINAL_STEP,
+        loopIndex: finalStepRuntime.loopCount,
+      };
+    }
+    if (
+      promptIndex >= 0 &&
+      promptIndex < this.promptQueue.getState().steps.length
+    ) {
       return { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: promptIndex };
     }
-    const finalStepRuntime = this.promptQueue.getFinalStepRuntime();
     return finalStepRuntime
       ? {
           kind: FINAL_STEP_PHASES.FINAL_STEP,
@@ -8461,7 +8511,7 @@ export class WorkflowInstance
     const executionState = this.getAuthoritativeExecutionState();
     // An awaiting-input hook only means something while the turn is running.
     if (state.status !== EXECUTION_STATES.RUNNING) {
-      this.setHookAwaitingInput(false);
+      this.clearHookAwaitingInput();
     }
     Log.debug(
       `[inst:${this.id.slice(0, 8)}] Queue state ${executionState} (step ${state.currentIndex}/${state.steps.length})`

@@ -157,7 +157,6 @@ suite("getFinalStepContinuationPlan", () => {
     });
     assert.deepStrictEqual(result, {
       willRun: true,
-      loopIndex: 1,
       outcome: FINAL_STEP_CONTINUATION_OUTCOMES.PENDING,
     });
   });
@@ -186,7 +185,6 @@ suite("getFinalStepContinuationPlan", () => {
       }),
       {
         willRun: true,
-        loopIndex: 2,
         outcome: FINAL_STEP_CONTINUATION_OUTCOMES.PENDING,
       }
     );
@@ -216,13 +214,12 @@ suite("getFinalStepContinuationPlan", () => {
       }),
       {
         willRun: true,
-        loopIndex: 1,
         outcome: FINAL_STEP_CONTINUATION_OUTCOMES.PENDING,
       }
     );
   });
 
-  test("failed, cancelled, and interrupted passes retry at the same loopIndex", () => {
+  test("failed, cancelled, and interrupted passes report their retry outcome", () => {
     assert.deepStrictEqual(
       getFinalStepContinuationPlan({
         hasEnabledFinalStep: true,
@@ -237,7 +234,6 @@ suite("getFinalStepContinuationPlan", () => {
       }),
       {
         willRun: true,
-        loopIndex: 2,
         outcome: FINAL_STEP_CONTINUATION_OUTCOMES.FAILED,
       }
     );
@@ -255,7 +251,6 @@ suite("getFinalStepContinuationPlan", () => {
       }),
       {
         willRun: true,
-        loopIndex: 2,
         outcome: FINAL_STEP_CONTINUATION_OUTCOMES.CANCELLED,
       }
     );
@@ -272,7 +267,6 @@ suite("getFinalStepContinuationPlan", () => {
       }),
       {
         willRun: true,
-        loopIndex: 2,
         outcome: FINAL_STEP_CONTINUATION_OUTCOMES.INTERRUPTED,
       }
     );

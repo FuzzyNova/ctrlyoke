@@ -1,19 +1,18 @@
-import * as path from "path";
 import type { RunWarning } from "../../types/CtrlYokeTypes";
-import {
-  TIMELINE_STORAGE_FILES,
-  type WorkflowTimelineEvent,
-} from "../../types/WorkflowTimelineTypes";
+import { FINAL_STEP_PHASES } from "../../types/DashboardConstants";
+import type { WorkflowTimelineEvent } from "../../types/WorkflowTimelineTypes";
+import { BoundedLruCache } from "../../utils/BoundedLruCache";
 import { Log } from "../../utils/Log";
 import { resolvedPathKey } from "../../utils/PathCasing";
 import {
+  canTimelineEventChangeRunWarnings,
   createEmptyRunWarningFacts,
   deriveRunWarnings,
   foldTimelineEventIntoRunWarningFacts,
-  isRunWarningRelevantTimelineEvent,
   sameRunWarnings,
   type MutableRunWarningFacts,
 } from "../../utils/RunWarningDerivation";
+import { eventsPathFromManifestPath } from "../../utils/WorkflowPaths";
 import { sameFileStamp, stampFile, type FileStamp } from "./RunSummaryCache";
 
 /**
@@ -33,20 +32,40 @@ import { sameFileStamp, stampFile, type FileStamp } from "./RunSummaryCache";
  *    changes `size` even within a single Windows ~15.6 ms mtime tick.
  * 2. **Runs executing in this host:** `TimelineRecorder` seeds empty facts at
  *    `initializeRunAt` and folds every committed event batch in place at
- *    `appendEventLinesAndCommitManifest` whenever `entry.nextSequence` matches
- *    the batch's starting sequence — deriving warnings incrementally in O(batch)
- *    with zero full-file scans for the life of the run.
+ *    `appendEventLinesAndCommitManifest` whenever `entry.nextSequence` lands in
+ *    (or past) the batch's sequence range — deriving warnings incrementally in
+ *    O(batch) with zero full-file scans for the life of the run. Cold runs
+ *    (resumed, reloaded, evicted) converge back onto this incremental path
+ *    after a single coalesced scan: commits landing during the scan are
+ *    buffered and replayed onto the scanned facts without double-counting.
  * 3. **Live warning notifications:** when an incremental fold changes the
- *    derived warnings (or a warning-relevant event lands on a cold cache),
- *    registered listeners (`RunViewPublisher`) are notified so dashboard clients
- *    viewing that run see the warning immediately without reloading.
+ *    derived warnings (or a refusal / higher final-step pass lands on a cold
+ *    cache), registered listeners (`RunViewPublisher`) are notified so
+ *    dashboard clients viewing that run see the warning immediately without
+ *    reloading.
  */
 
 interface CachedWarningsEntry {
   stamp: FileStamp | null;
   nextSequence?: number;
+  /** True once seeded or maintained by in-process `TimelineRecorder` commits. */
+  incremental: boolean;
   facts: MutableRunWarningFacts;
   warnings: readonly RunWarning[];
+}
+
+interface CommittedTimelineBatch {
+  previousNextSequence: number;
+  newNextSequence: number;
+  events: readonly WorkflowTimelineEvent[];
+  stamp: FileStamp | null;
+}
+
+interface InFlightScan {
+  stamp: FileStamp | null;
+  promise?: Promise<RunWarning[]>;
+  committedBatches: CommittedTimelineBatch[];
+  invalidated: boolean;
 }
 
 export interface RunWarningsScanResult {
@@ -68,31 +87,41 @@ type RunWarningsChangedListener = (event: RunWarningsChangedEvent) => void;
 
 const MAX_ENTRIES = 500;
 
-const entries = new Map<string, CachedWarningsEntry>();
-const inFlight = new Map<string, Promise<RunWarning[]>>();
+const entries = new BoundedLruCache<string, CachedWarningsEntry>(MAX_ENTRIES);
+/** Highest final-step pass index observed per run, for cold-cache notification gating. */
+const observedFinalPasses = new BoundedLruCache<string, number>(MAX_ENTRIES);
+/** At most one scan in flight per run (`resolvedPathKey(manifestPath)`). */
+const inFlight = new Map<string, InFlightScan>();
 const listeners = new Set<RunWarningsChangedListener>();
 
 function cacheKey(manifestPath: string): string {
   return resolvedPathKey(manifestPath);
 }
 
-function eventsPathForManifest(manifestPath: string): string {
-  return path.join(path.dirname(manifestPath), TIMELINE_STORAGE_FILES.EVENTS);
+function cloneFacts(facts: MutableRunWarningFacts): MutableRunWarningFacts {
+  return {
+    refusals: [...facts.refusals],
+    ...(facts.lastFinalPassIndex !== undefined
+      ? { lastFinalPassIndex: facts.lastFinalPassIndex }
+      : {}),
+  };
 }
 
-function inFlightKeyFor(key: string, stamp: FileStamp | null): string {
-  return stamp ? `${key}|${stamp.size}:${stamp.mtimeMs}` : `${key}|null`;
+function newerFileStamp(
+  a: FileStamp | null,
+  b: FileStamp | null
+): FileStamp | null {
+  if (a === null) return b;
+  if (b === null) return a;
+  if (b.size > a.size) return b;
+  if (a.size > b.size) return a;
+  return b.mtimeMs >= a.mtimeMs ? b : a;
 }
 
-function setEntry(key: string, entry: CachedWarningsEntry): void {
-  entries.delete(key);
-  entries.set(key, entry);
-  while (entries.size > MAX_ENTRIES) {
-    const oldest = entries.keys().next().value;
-    if (oldest === undefined) {
-      break;
-    }
-    entries.delete(oldest);
+function recordObservedFinalPass(key: string, loopIndex: number): void {
+  const existing = observedFinalPasses.peek(key);
+  if (existing === undefined || loopIndex > existing) {
+    observedFinalPasses.set(key, loopIndex);
   }
 }
 
@@ -114,26 +143,84 @@ function emitWarningsChanged(event: RunWarningsChangedEvent): void {
 export async function stampEventsFile(
   manifestPath: string
 ): Promise<FileStamp | null> {
-  return stampFile(eventsPathForManifest(manifestPath));
+  return stampFile(eventsPathFromManifestPath(manifestPath));
 }
 
-/** Cached warnings for `manifestPath` if `events.jsonl` still matches `stamp`. */
+/**
+ * Cached warnings for `manifestPath` if `events.jsonl` still matches `stamp`,
+ * or if an incrementally maintained entry is already at or ahead of `stamp`.
+ */
 export function lookupRunWarnings(
   manifestPath: string,
   stamp: FileStamp | null
 ): RunWarning[] | undefined {
   const key = cacheKey(manifestPath);
-  const entry = entries.get(key);
+  const entry = entries.peek(key);
   if (!entry) {
     return undefined;
   }
-  if (!sameFileStamp(entry.stamp, stamp)) {
-    entries.delete(key);
+  if (sameFileStamp(entry.stamp, stamp)) {
+    entries.get(key);
+    return [...entry.warnings];
+  }
+  if (entry.incremental) {
+    if (
+      entry.stamp !== null &&
+      (stamp === null || entry.stamp.size >= stamp.size)
+    ) {
+      entries.get(key);
+      return [...entry.warnings];
+    }
+    // Disk is ahead of this incremental entry (e.g. an in-process append is
+    // between `appendFile` and `recordCommittedTimelineEvents`, or an external
+    // writer grew the file): return a miss without deleting the warm entry.
     return undefined;
   }
   entries.delete(key);
-  entries.set(key, entry);
-  return [...entry.warnings];
+  return undefined;
+}
+
+function storeRunWarningsInternal(
+  manifestPath: string,
+  stamp: FileStamp | null,
+  facts: MutableRunWarningFacts,
+  nextSequence: number | undefined,
+  incremental: boolean
+): RunWarning[] {
+  const key = cacheKey(manifestPath);
+  const warnings = deriveRunWarnings(facts);
+  if (facts.lastFinalPassIndex !== undefined) {
+    recordObservedFinalPass(key, facts.lastFinalPassIndex);
+  }
+  const existing = entries.peek(key);
+  const existingIsNewer =
+    existing !== undefined &&
+    ((existing.nextSequence !== undefined &&
+      nextSequence !== undefined &&
+      (existing.nextSequence > nextSequence ||
+        (existing.incremental &&
+          !incremental &&
+          existing.nextSequence === nextSequence &&
+          existing.stamp !== null &&
+          (stamp === null || existing.stamp.size >= stamp.size)))) ||
+      (existing.stamp !== null &&
+        stamp !== null &&
+        existing.stamp.size > stamp.size));
+  if (!existingIsNewer) {
+    entries.set(key, {
+      stamp,
+      nextSequence,
+      incremental:
+        incremental ||
+        (existing?.incremental === true &&
+          existing.nextSequence !== undefined &&
+          nextSequence !== undefined &&
+          nextSequence >= existing.nextSequence),
+      facts: cloneFacts(facts),
+      warnings,
+    });
+  }
+  return [...warnings];
 }
 
 /**
@@ -147,63 +234,108 @@ export function storeRunWarnings(
   facts: MutableRunWarningFacts,
   nextSequence?: number
 ): RunWarning[] {
-  const key = cacheKey(manifestPath);
-  const warnings = deriveRunWarnings(facts);
-  const existing = entries.get(key);
-  const existingIsNewer =
-    existing !== undefined &&
-    ((existing.nextSequence !== undefined &&
-      nextSequence !== undefined &&
-      existing.nextSequence > nextSequence) ||
-      (existing.stamp !== null &&
-        stamp !== null &&
-        existing.stamp.size > stamp.size));
-  if (!existingIsNewer) {
-    setEntry(key, {
-      stamp,
-      nextSequence,
-      facts: {
-        refusals: [...facts.refusals],
-        ...(facts.lastFinalPassIndex !== undefined
-          ? { lastFinalPassIndex: facts.lastFinalPassIndex }
-          : {}),
-      },
-      warnings,
-    });
-  }
-  return [...warnings];
+  return storeRunWarningsInternal(
+    manifestPath,
+    stamp,
+    facts,
+    nextSequence,
+    false
+  );
 }
 
 /**
  * Returns cached warnings for `(manifestPath, stamp)`, coalescing concurrent
- * misses for the same stamp into a single scan.
+ * misses per run so at most one scan is in flight for a given `manifestPath`.
  */
 export async function getOrScanRunWarnings(
   manifestPath: string,
   stamp: FileStamp | null,
   scan: () => Promise<RunWarningsScanResult>
 ): Promise<RunWarning[]> {
-  const cached = lookupRunWarnings(manifestPath, stamp);
-  if (cached !== undefined) {
-    return cached;
-  }
-
   const key = cacheKey(manifestPath);
-  const flightKey = inFlightKeyFor(key, stamp);
-  let pending = inFlight.get(flightKey);
-  if (!pending) {
-    pending = scan()
-      .then((result) =>
-        storeRunWarnings(manifestPath, stamp, result.facts, result.nextSequence)
-      )
-      .finally(() => {
-        if (inFlight.get(flightKey) === pending) {
-          inFlight.delete(flightKey);
-        }
-      });
-    inFlight.set(flightKey, pending);
+  for (;;) {
+    const cached = lookupRunWarnings(manifestPath, stamp);
+    if (cached !== undefined) {
+      return cached;
+    }
+
+    const existingFlight = inFlight.get(key);
+    if (existingFlight?.promise) {
+      const result = await existingFlight.promise;
+      if (sameFileStamp(existingFlight.stamp, stamp)) {
+        return [...result];
+      }
+      const afterFlight = lookupRunWarnings(manifestPath, stamp);
+      if (afterFlight !== undefined) {
+        return afterFlight;
+      }
+      continue;
+    }
+
+    const flight: InFlightScan = {
+      stamp,
+      committedBatches: [],
+      invalidated: false,
+    };
+    inFlight.set(key, flight);
+    let promise: Promise<RunWarning[]>;
+    try {
+      promise = scan()
+        .then((result) => {
+          const facts = cloneFacts(result.facts);
+          let nextSequence = result.nextSequence;
+          let effectiveStamp = stamp;
+          let becameIncremental = false;
+
+          if (!flight.invalidated && nextSequence !== undefined) {
+            for (const batch of flight.committedBatches) {
+              if (batch.newNextSequence < nextSequence) {
+                effectiveStamp = newerFileStamp(effectiveStamp, batch.stamp);
+                becameIncremental = true;
+                continue;
+              }
+              if (batch.previousNextSequence <= nextSequence) {
+                for (const event of batch.events) {
+                  if (event.sequence < nextSequence) {
+                    continue;
+                  }
+                  foldTimelineEventIntoRunWarningFacts(facts, event);
+                }
+                nextSequence = batch.newNextSequence;
+                effectiveStamp = newerFileStamp(effectiveStamp, batch.stamp);
+                becameIncremental = true;
+                continue;
+              }
+              // Gap between scanned sequence and committed batch; stop replaying.
+              break;
+            }
+          }
+
+          if (flight.invalidated) {
+            return deriveRunWarnings(facts);
+          }
+          return storeRunWarningsInternal(
+            manifestPath,
+            effectiveStamp,
+            facts,
+            nextSequence,
+            becameIncremental
+          );
+        })
+        .finally(() => {
+          if (inFlight.get(key) === flight) {
+            inFlight.delete(key);
+          }
+        });
+    } catch (error) {
+      if (inFlight.get(key) === flight) {
+        inFlight.delete(key);
+      }
+      throw error;
+    }
+    flight.promise = promise;
+    return [...(await promise)];
   }
-  return [...(await pending)];
 }
 
 /**
@@ -215,9 +347,12 @@ export function seedInitializedRunWarnings(
   stamp: FileStamp | null,
   nextSequence: number
 ): void {
-  setEntry(cacheKey(manifestPath), {
+  const key = cacheKey(manifestPath);
+  observedFinalPasses.delete(key);
+  entries.set(key, {
     stamp,
     nextSequence,
+    incremental: true,
     facts: createEmptyRunWarningFacts(),
     warnings: [],
   });
@@ -225,8 +360,9 @@ export function seedInitializedRunWarnings(
 
 /**
  * Folds an already-committed in-process timeline batch into the cached facts
- * when the sequence is contiguous, avoiding a full-file rescan on later reads
- * and emitting a live change notification if the warnings changed.
+ * when the sequence is contiguous (or overlaps an in-flight scan's highest
+ * read event), avoiding a full-file rescan on later reads and emitting a live
+ * change notification only when warnings can actually change.
  */
 export function recordCommittedTimelineEvents(
   manifestPath: string,
@@ -236,41 +372,90 @@ export function recordCommittedTimelineEvents(
   newStamp: FileStamp | null
 ): void {
   const key = cacheKey(manifestPath);
-  const entry = entries.get(key);
-  if (entry && entry.nextSequence === previousNextSequence) {
-    let factsChanged = false;
-    for (const event of events) {
-      if (foldTimelineEventIntoRunWarningFacts(entry.facts, event)) {
-        factsChanged = true;
-      }
+  const entry = entries.peek(key);
+  if (entry && entry.nextSequence !== undefined) {
+    if (entry.nextSequence > newNextSequence) {
+      entry.stamp = newerFileStamp(entry.stamp, newStamp);
+      entry.incremental = true;
+      entries.set(key, entry);
+      return;
     }
-    entry.stamp = newStamp;
-    entry.nextSequence = newNextSequence;
-    setEntry(key, entry);
-    if (factsChanged) {
-      const nextWarnings = deriveRunWarnings(entry.facts);
-      if (!sameRunWarnings(entry.warnings, nextWarnings)) {
-        entry.warnings = nextWarnings;
-        emitWarningsChanged({
-          manifestPath,
-          warnings: [...nextWarnings],
-        });
+    if (entry.nextSequence >= previousNextSequence) {
+      let factsChanged = false;
+      for (const event of events) {
+        if (event.sequence < entry.nextSequence) {
+          continue;
+        }
+        if (foldTimelineEventIntoRunWarningFacts(entry.facts, event)) {
+          factsChanged = true;
+        }
       }
+      entry.stamp = newerFileStamp(entry.stamp, newStamp);
+      entry.nextSequence = newNextSequence;
+      entry.incremental = true;
+      entries.set(key, entry);
+      if (entry.facts.lastFinalPassIndex !== undefined) {
+        recordObservedFinalPass(key, entry.facts.lastFinalPassIndex);
+      }
+      if (factsChanged) {
+        const nextWarnings = deriveRunWarnings(entry.facts);
+        if (!sameRunWarnings(entry.warnings, nextWarnings)) {
+          entry.warnings = nextWarnings;
+          emitWarningsChanged({
+            manifestPath,
+            warnings: [...nextWarnings],
+          });
+        }
+      }
+      return;
     }
-    return;
-  }
-
-  if (entry) {
+    entries.delete(key);
+  } else if (entry) {
     entries.delete(key);
   }
-  if (events.some(isRunWarningRelevantTimelineEvent)) {
+
+  const activeFlight = inFlight.get(key);
+  if (activeFlight && !activeFlight.invalidated) {
+    activeFlight.committedBatches.push({
+      previousNextSequence,
+      newNextSequence,
+      events,
+      stamp: newStamp,
+    });
+  }
+
+  let observedFinalPass = observedFinalPasses.peek(key);
+  let canChange = false;
+  for (const event of events) {
+    if (canTimelineEventChangeRunWarnings(event, observedFinalPass)) {
+      canChange = true;
+    }
+    if (
+      "target" in event &&
+      event.target.kind === FINAL_STEP_PHASES.FINAL_STEP &&
+      (observedFinalPass === undefined ||
+        event.target.loopIndex > observedFinalPass)
+    ) {
+      observedFinalPass = event.target.loopIndex;
+    }
+  }
+  if (observedFinalPass !== undefined) {
+    observedFinalPasses.set(key, observedFinalPass);
+  }
+  if (canChange) {
     emitWarningsChanged({ manifestPath });
   }
 }
 
 /** Drops the cached entry for `manifestPath` (e.g. after crash-tail truncation). */
 export function invalidateRunWarningsFor(manifestPath: string): void {
-  entries.delete(cacheKey(manifestPath));
+  const key = cacheKey(manifestPath);
+  entries.delete(key);
+  observedFinalPasses.delete(key);
+  const activeFlight = inFlight.get(key);
+  if (activeFlight) {
+    activeFlight.invalidated = true;
+  }
 }
 
 /** Subscribe to live warning changes committed by this host. */
@@ -286,6 +471,10 @@ export function onRunWarningsChanged(
 /** Drops every entry. For host disposal and tests. */
 export function clearRunWarningsCache(): void {
   entries.clear();
+  observedFinalPasses.clear();
+  for (const flight of inFlight.values()) {
+    flight.invalidated = true;
+  }
   inFlight.clear();
 }
 
