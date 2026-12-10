@@ -835,16 +835,27 @@ export function findWithheldWorkspaceReplacement(
     user
   )) {
     const { settingPath } = request;
-    if (settingPath !== path && !settingPath.startsWith(`${path}.`)) continue;
+    // A write inside the withheld value (the dashboard edits
+    // `defaults.toolPermissions.mode`, not the whole object) changes it too.
+    const writesInside = path.startsWith(`${settingPath}.`);
+    if (
+      settingPath !== path &&
+      !settingPath.startsWith(`${path}.`) &&
+      !writesInside
+    ) {
+      continue;
+    }
     const decision = getDecision(request);
     if (decision === TRUST_DECISIONS.ALLOW) continue;
-    const replacement =
-      settingPath === path
-        ? value
-        : getSensitiveValueAt(value, settingPath.slice(path.length + 1));
-    if (
-      !valuesEqual(getSensitiveValueAt(workspace, settingPath), replacement)
-    ) {
+    const [current, replacement] = writesInside
+      ? [getAtPath(workspace, path), value]
+      : [
+          getSensitiveValueAt(workspace, settingPath),
+          settingPath === path
+            ? value
+            : getSensitiveValueAt(value, settingPath.slice(path.length + 1)),
+        ];
+    if (!valuesEqual(current, replacement)) {
       return { settingPath, state: withheldStateOf(decision) };
     }
   }

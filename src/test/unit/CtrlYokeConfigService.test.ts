@@ -1359,16 +1359,100 @@ suite("CtrlYokeConfigService workspace sensitive settings", () => {
           replaceWithheld: true,
         });
         assert.deepStrictEqual(
-          scoped.getWorkspaceSensitiveSettingStates().map((item) =>
-            item.decision
-          ),
+          scoped
+            .getWorkspaceSensitiveSettingStates()
+            .map((item) => item.decision),
           [TRUST_DECISIONS.ALLOW]
         );
         const contents = JSON.parse(fs.readFileSync(settingsFile, "utf8"));
-        const actual = scenario.path === "defaults.conditions"
-          ? contents.defaults.conditions
-          : contents.conditionPresets.deploy;
+        const actual =
+          scenario.path === "defaults.conditions"
+            ? contents.defaults.conditions
+            : contents.conditionPresets.deploy;
         assert.deepStrictEqual(actual, scenario.replacement);
+      }
+    }
+  });
+
+  test("refuses a field write inside a pending or denied value unless confirmed", async () => {
+    const cases = [
+      {
+        label: "inside-toolPermissions",
+        setting: {
+          defaults: {
+            toolPermissions: { mode: "dangerouslyAllowAll" },
+          },
+        },
+        path: "defaults.toolPermissions.mode",
+        unchanged: "dangerouslyAllowAll",
+        replacement: "custom",
+      },
+      {
+        label: "inside-preset",
+        setting: {
+          conditionPresets: {
+            deploy: { usedAs: "any", script: "./team-deploy.sh" },
+          },
+        },
+        path: "conditionPresets.deploy.script",
+        unchanged: "./team-deploy.sh",
+        replacement: "./mine.sh",
+      },
+    ];
+    for (const scenario of cases) {
+      for (const decision of [undefined, TRUST_DECISIONS.DENY] as const) {
+        const settingsFile = path.join(
+          tempDir,
+          `${scenario.label}-${decision ?? "pending"}`,
+          ".ctrlyoke",
+          "settings.json"
+        );
+        fs.mkdirSync(path.dirname(settingsFile), { recursive: true });
+        fs.writeFileSync(settingsFile, JSON.stringify(scenario.setting));
+        const scoped = new CtrlYokeConfigService();
+        const scopedTrust = new FakeWorkspaceSettingsTrust();
+        scoped.setWorkspaceSettingsTrust(scopedTrust);
+        scoped.setUserBackend(makeBackend({}));
+        scoped.setWorkspaceBackend(
+          new FileConfigBackend(
+            settingsFile,
+            path.dirname(path.dirname(path.dirname(settingsFile)))
+          )
+        );
+        const [state] = scoped.getWorkspaceSensitiveSettingStates();
+        if (decision) {
+          await scopedTrust.setDecisions(
+            scoped.getWorkspaceTrustIdentity()!,
+            [state!.request],
+            decision
+          );
+        }
+        const before = fs.readFileSync(settingsFile, "utf8");
+        await assert.rejects(
+          scoped.set(scenario.path, scenario.replacement, "workspace"),
+          (error: unknown) =>
+            error instanceof WithheldWorkspaceSettingReplacementError &&
+            error.state === (decision ? "denied" : "pending"),
+          `${scenario.label} ${decision ?? "pending"}`
+        );
+        assert.strictEqual(fs.readFileSync(settingsFile, "utf8"), before);
+
+        // Writing the field's current value changes nothing, so it goes through.
+        await scoped.set(scenario.path, scenario.unchanged, "workspace");
+
+        await scoped.set(scenario.path, scenario.replacement, "workspace", {
+          replaceWithheld: true,
+        });
+        const contents = JSON.parse(fs.readFileSync(settingsFile, "utf8"));
+        assert.deepStrictEqual(
+          scenario.path
+            .split(".")
+            .reduce<unknown>(
+              (current, part) => (current as Record<string, unknown>)[part],
+              contents
+            ),
+          scenario.replacement
+        );
       }
     }
   });
@@ -1520,10 +1604,13 @@ suite("CtrlYokeConfigService workspace sensitive settings", () => {
     assert.strictEqual(before?.request.settingPath, "defaults.toolPermissions");
     assert.strictEqual(before?.decision, undefined);
 
+    // Even a confirmed replace inside the value leaves the rest of it, still
+    // committed content, pending.
     await service.set(
       "defaults.toolPermissions.mode",
       PERMISSION_MODES.CUSTOM,
-      "workspace"
+      "workspace",
+      { replaceWithheld: true }
     );
 
     const [state] = service.getWorkspaceSensitiveSettingStates();

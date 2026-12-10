@@ -6,8 +6,10 @@ import type { FullGlobalSettings } from "@root/types/WebviewMessageTypes";
 import { getSettingDefault } from "@root/utils/SettingsLayerMerge";
 import {
   buildScopeSettingsView,
+  findWithheldWorkspaceSetting,
   resolveSettingLayerState,
 } from "@components/settings/settingsLayerView";
+import type { WithheldWorkspaceSetting } from "@root/types/WebviewMessageTypes";
 
 function makeFull(
   user: PartialCtrlYokeSettings,
@@ -25,6 +27,55 @@ function makeFull(
 
 const USER = SETTING_SCOPES.USER;
 const WORKSPACE = SETTING_SCOPES.WORKSPACE;
+
+describe("findWithheldWorkspaceSetting", () => {
+  const toolPermissions: WithheldWorkspaceSetting = {
+    settingPath: "defaults.toolPermissions",
+    state: "pending",
+  };
+  const presets: WithheldWorkspaceSetting = {
+    settingPath: "conditionPresets",
+    state: "denied",
+    entryNames: ["deploy"],
+  };
+  const withheld = [toolPermissions, presets];
+
+  it("matches a withheld value, a field inside it, a parent of it, and a withheld preset entry or field", () => {
+    for (const [path, expected] of [
+      ["defaults.toolPermissions", toolPermissions],
+      ["defaults.toolPermissions.mode", toolPermissions],
+      ["defaults", toolPermissions],
+      ["conditionPresets", presets],
+      ["conditionPresets.deploy", presets],
+      ["conditionPresets.deploy.script", presets],
+    ] as const) {
+      expect(findWithheldWorkspaceSetting(withheld, path)).toBe(expected);
+    }
+  });
+
+  it("ignores siblings, other presets, and names that only share a prefix", () => {
+    for (const path of [
+      "defaults.toolPermissionsExtra",
+      "defaults.sandbox",
+      "conditionPresets.other",
+      "conditionPresets.deployLater",
+      "stepPresets",
+    ]) {
+      expect(findWithheldWorkspaceSetting(withheld, path)).toBeUndefined();
+    }
+  });
+
+  it("labels a field inside a withheld value as withheld", () => {
+    expect(
+      resolveSettingLayerState(
+        makeFull({}, {}),
+        WORKSPACE,
+        "defaults.toolPermissions.mode",
+        withheld
+      ).withheldState
+    ).toBe("pending");
+  });
+});
 
 describe("buildScopeSettingsView", () => {
   const full = makeFull(

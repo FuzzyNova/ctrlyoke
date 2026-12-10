@@ -163,6 +163,28 @@ export function buildScopeSettingsView(
   return { ...full, settings, sources };
 }
 
+/**
+ * The withheld workspace value that a write at `path` could change: the value
+ * at `path` itself, one it sits inside (a field of a whole-value setting such
+ * as `defaults.toolPermissions.mode`), one inside the written value, or a
+ * withheld preset entry or one of its fields. Mirrors the host's refusal in
+ * `findWithheldWorkspaceReplacement`.
+ */
+export function findWithheldWorkspaceSetting(
+  withheld: readonly WithheldWorkspaceSetting[],
+  path: string
+): WithheldWorkspaceSetting | undefined {
+  const overlaps = (target: string) =>
+    path === target ||
+    path.startsWith(`${target}.`) ||
+    target.startsWith(`${path}.`);
+  return withheld.find((item) =>
+    item.entryNames
+      ? item.entryNames.some((name) => overlaps(`${item.settingPath}.${name}`))
+      : overlaps(item.settingPath)
+  );
+}
+
 /** What `scope` holds for `path`, what it inherits, and who else sets it. */
 export function resolveSettingLayerState(
   full: FullGlobalSettings,
@@ -211,8 +233,7 @@ export function resolveSettingLayerState(
   const own = lookup(byScope[scope], path);
   const withheldState =
     scope === SETTING_SCOPES.WORKSPACE
-      ? withheldWorkspaceSettings.find((item) => item.settingPath === path)
-          ?.state
+      ? findWithheldWorkspaceSetting(withheldWorkspaceSettings, path)?.state
       : undefined;
   const userValue = lookup(byScope.user, path);
   const inheritsFromUser =

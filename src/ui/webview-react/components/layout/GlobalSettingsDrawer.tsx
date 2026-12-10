@@ -54,7 +54,10 @@ import { DRAWER_PAGES, type DrawerPage } from "@/types/drawerPages";
 import { isFindShortcut } from "@utils/findShortcut";
 import { isDrawerSlideTransitionEnd } from "@utils/drawerTransition";
 import { SETTINGS_CATALOG_ENTRIES } from "../settings/settingsCatalog";
-import { buildScopeSettingsView } from "../settings/settingsLayerView";
+import {
+  buildScopeSettingsView,
+  findWithheldWorkspaceSetting,
+} from "../settings/settingsLayerView";
 import { Modal } from "../shared/Modal";
 import { Button } from "../shared/Button";
 import { newItemsGoToScope } from "../settings/scopeWording";
@@ -367,23 +370,6 @@ export function GlobalSettingsDrawer() {
     return null;
   }
 
-  function withheldForPath(path: string) {
-    const direct = withheldWorkspaceSettings.find(
-      (item) => item.settingPath === path
-    );
-    if (direct) return direct;
-    for (const item of withheldWorkspaceSettings) {
-      if (!item.entryNames) continue;
-      const prefix = `${item.settingPath}.`;
-      if (
-        path.startsWith(prefix) &&
-        item.entryNames.includes(path.slice(prefix.length))
-      )
-        return item;
-    }
-    return undefined;
-  }
-
   function postSettingUpdate(
     path: string,
     value: unknown,
@@ -406,15 +392,18 @@ export function GlobalSettingsDrawer() {
   ) {
     if (globalSettingsReadOnly) return;
     const withheld =
-      scope === SETTING_SCOPES.WORKSPACE ? withheldForPath(path) : undefined;
+      scope === SETTING_SCOPES.WORKSPACE
+        ? findWithheldWorkspaceSetting(withheldWorkspaceSettings, path)
+        : undefined;
     if (
       withheld &&
       !path.startsWith(SETTING_PATHS.DEFAULTS_HOOKS) &&
       !path.startsWith(SETTING_PATHS.DEFAULTS_MCP_SERVERS)
     ) {
-      const presetName = withheld.entryNames?.find(
-        (name) => path === `${withheld.settingPath}.${name}`
-      );
+      const presetName = withheld.entryNames?.find((name) => {
+        const entry = `${withheld.settingPath}.${name}`;
+        return path === entry || path.startsWith(`${entry}.`);
+      });
       setPendingReplacement({
         path,
         value,
