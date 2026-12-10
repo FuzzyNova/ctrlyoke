@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Saving workspace hooks or MCP servers keeps committed entries that are still awaiting trust approval.
 - A forward `read_notes` cursor no longer marks earlier unread notes as read.
+- `read_notes` advances its saved cursor after forward reads and pages when the gap contains no unread note visible to that participant.
 - Hosted workspace viewer status keeps raw Git paths intact, so quoted filenames display and discard correctly.
 - Run import now validates every path Git will apply, including plain diff sections, and accepts non-ASCII filenames quoted with Git's octal escapes.
 - The run import preview now lists the steps that **Import and Continue** will actually run. A bundle whose manifest names a different next step, including one that claims only the final step is left, is imported view-only.

@@ -736,10 +736,10 @@ export class CoordinationParticipantRegistry {
    * returns the newest page (older matches are only counted) and later reads
    * return what arrived since. An explicit `since` pages from there instead;
    * it never moves the cursor backwards. An explicit `since` advances the
-   * cursor only when it is at or before the participant's current cursor, so a
-   * forward read does not mark skipped notes as read. A `from` filter leaves
-   * the cursor alone, since notes it skipped have not been read. A reader's
-   * own notes are left out unless `from` asks for them.
+   * cursor when it does not skip any notes visible to the participant, so a
+   * forward read leaves genuinely skipped notes unread. A `from` filter leaves
+   * the cursor alone. A reader's own notes are left out unless `from` asks for
+   * them.
    */
   async readNotes(
     participantId: string,
@@ -763,9 +763,23 @@ export class CoordinationParticipantRegistry {
         0
       );
       const readThrough = result.nextCursor ?? boardHead;
-      const contiguous =
-        options.since === undefined ||
-        options.since <= (participant.readCursor ?? 0);
+      const previousCursor = participant.readCursor ?? 0;
+      // A forward cursor only skips unread work if a visible note falls in the
+      // gap. Other participants' notes and non-note entries do not count.
+      const firstVisibleAfterCursor =
+        options.since !== undefined && options.since > previousCursor
+          ? this.store.select(transaction.entries, {
+              kind: COORDINATION_ENTRY_KINDS.NOTE,
+              recipient: participantId,
+              excludeFrom: participantId,
+              since: previousCursor,
+              limit: 1,
+            }).entries[0]?.seq
+          : undefined;
+      const skippedVisibleNote =
+        firstVisibleAfterCursor !== undefined &&
+        firstVisibleAfterCursor <= (options.since ?? previousCursor);
+      const contiguous = !skippedVisibleNote;
       const readCursor =
         filtered || !contiguous
           ? participant.readCursor
