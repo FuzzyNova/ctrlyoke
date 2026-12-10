@@ -1,6 +1,6 @@
 # CLI usability: driving and supervising a run from the terminal
 
-**Status:** backlog (written 2026-12-08). Not started.
+**Status:** in progress (written 2026-12-08; implementation started 2026-12-10). See Progress.
 
 ## Background
 
@@ -11,13 +11,13 @@ in a background shell after a VS Code crash had cancelled the run. Over the
 day the run stopped four times:
 
 1. A VS Code window crash cancelled every lane
-   (`dev/bugs/backlog/host-shutdown-merges-cancelled-lane-worktree.md`).
+   (`dev/bugs/implemented/host-shutdown-merges-cancelled-lane-worktree.md`).
 2. A leftover directory blocked a lane from recreating its worktree
-   (`dev/bugs/backlog/stale-managed-worktree-dir-blocks-continue.md`).
+   (`dev/bugs/implemented/stale-managed-worktree-dir-blocks-continue.md`).
 3. The Codex usage window ran out mid-lane (no usage guard was set).
 4. A dashboard on another host wrote `stopped` into the run while the CLI was
    executing it, so the final step's `append_step` was refused
-   (`dev/bugs/backlog/dashboard-load-forces-live-cli-run-stopped.md`).
+   (`dev/bugs/implemented/dashboard-load-forces-live-cli-run-stopped.md`).
 
 Each time, `continue` or `append` resumed the run without losing work. That
 part works. Everything around it took detective work. These improvements
@@ -183,10 +183,63 @@ to resume.
 
 ## Related
 
-- `dev/bugs/backlog/dashboard-load-forces-live-cli-run-stopped.md`: the
+- `dev/bugs/implemented/dashboard-load-forces-live-cli-run-stopped.md`: the
   root cause of the item 3 symptom. Item 3 is still worth doing, because a
   refusal can have other causes.
 - `ctrlyoke usage [--harness <id>] [--json]` already reports quota windows
   and token totals from the CLI. Items 2, 4 and 8 should read quota state
   through the same store instead of parsing harness text a second time where
   they can.
+
+## Progress
+
+### Done
+
+Nothing yet. Pass 1 (2026-12-10) mapped the code and queued round 1.
+
+### Next
+
+- **Round 1 (queued 2026-12-10, three lanes):**
+  - Item 2, CLI half: the shared `RunEndReason` type, a harness quota-error
+    classifier, and `endReason`/`resumable`/`resumeAt`/`nextCommand` in the
+    final `--json` record of `run`/`continue`/`append`/`rerun`, in
+    `history runs --json`, and as one text line.
+  - Item 7: `ctrlyoke history delete`.
+  - Item 5: lane progress in `status`, and the sub-workflow rollup in
+    `history steps`.
+- **Round 2:** item 2's MCP `workflow_status` and dashboard halves; item 3
+  (refusal timeline event and `warnings`); item 1 (`ctrlyoke wait`, reusing
+  the end-reason record for `--json`).
+- **Round 3:** item 6 (`history show --follow`, sharing item 1's watcher);
+  item 4 (`continue`/`append --dry-run`).
+- **Round 4:** item 8 (`--wait-for-quota`, built on item 2's classifier and
+  the usage-guard pause path), then a requirement-by-requirement sweep.
+
+### Decisions
+
+- **`endReason` is derived, not persisted.** It is computed from what the run
+  already stores (terminal `executionState`, the failing step's
+  `failureKind`/`failureMessage`/`failureSource` via `selectTerminalFailure`,
+  `stopReason`, `pauseReason`), plus a classifier over the harness's error
+  text. That gives `history runs` the same answer for old runs with no
+  persisted-format bump. If a reason genuinely can't be derived (for example
+  telling `hostShutdown` apart from `interrupted`), the step may add an
+  optional field to the run's runtime instead and say so.
+- **Quota recognition is single-sourced.** Nothing in `src` recognized a
+  quota-exhausted error before this work. One classifier in `src/utils/`
+  (per-harness patterns, starting with Codex "usage limit … try again at" and
+  Claude's usage-limit text) serves items 2, 4 and 8. `resumeAt` prefers the
+  stored quota window (`readStoredHarnessQuota`) when it reports the window
+  exhausted, and falls back to the time parsed from the error text.
+- **New exit codes start at 7**, and only `wait` (item 1) gets new ones.
+  `run`/`continue`/`append`/`rerun` keep theirs.
+- **`history delete` uses the existing trash core**
+  (`OutputHistoryManager.deleteRunByRef`, `HistoryTrashRepository`,
+  `trashLineage`) with `HISTORY_TRASH_REQUESTERS.CLI`, plus a runner-lock
+  check for a single run, because the dashboard's executing-run guard is
+  in-process only.
+- **Harness spread:** Codex's weekly window was at 88% on 2026-12-10 (resets
+  2026-12-11 15:47 UTC), so round 1 runs on Claude Code. Later rounds should
+  move work back to Codex once it resets.
+
+No open questions for Nathan yet.
