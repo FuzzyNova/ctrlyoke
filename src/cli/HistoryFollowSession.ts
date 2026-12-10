@@ -31,6 +31,14 @@ export const FOLLOW_SETTLE_DRAIN_MS = 250;
  */
 const HANDOFF_LOOKBACK_LINES = 8;
 
+/** What one read of the followed timeline found. */
+const PUMP_RESULTS = {
+  READ: "read",
+  IDLE: "idle",
+  FAILED: "failed",
+} as const;
+type PumpResult = (typeof PUMP_RESULTS)[keyof typeof PUMP_RESULTS];
+
 export interface HistoryFollowDependencies {
   /** Watches the run; the default is `watchRun` with real file watchers. */
   watch?: (
@@ -146,7 +154,7 @@ export class HistoryFollowSession {
       // is a read that stopped working, not a path that was never right.
       tolerance.succeeded();
       /** `read`/`idle`: whether lines arrived. `failed`: tolerated, try again. */
-      const pump = async (): Promise<"read" | "idle" | "failed"> => {
+      const pump = async (): Promise<PumpResult> => {
         let read = false;
         let renderFailure: { error: unknown } | undefined;
         try {
@@ -167,17 +175,17 @@ export class HistoryFollowSession {
         } catch (error) {
           if (renderFailure) throw renderFailure.error;
           if (tolerance.failed()) throw error;
-          return "failed";
+          return PUMP_RESULTS.FAILED;
         }
         tolerance.succeeded();
-        return read ? "read" : "idle";
+        return read ? PUMP_RESULTS.READ : PUMP_RESULTS.IDLE;
       };
       /** Read until two reads in a row find nothing new; false if one failed. */
       const drain = async (): Promise<boolean> => {
         for (;;) {
           const result = await pump();
-          if (result === "failed") return false;
-          if (result === "idle") return true;
+          if (result === PUMP_RESULTS.FAILED) return false;
+          if (result === PUMP_RESULTS.IDLE) return true;
         }
       };
       watcher = (dependencies.watch ?? defaultWatch)(source, {
@@ -187,7 +195,7 @@ export class HistoryFollowSession {
               if (finished) return;
               // A failed read is retried on the next snapshot; deciding on a
               // run whose events could not be read could lose its last ones.
-              if ((await pump()) === "failed") return;
+              if ((await pump()) === PUMP_RESULTS.FAILED) return;
               const decision = evaluator.observe(snapshot);
               if (!decision) return;
               // The host writes its last events around the final run-file
