@@ -602,6 +602,121 @@ suite("CLI history inspection command parser", () => {
 });
 
 suite("CLI history inspection command handlers", () => {
+  test("uses the matching final pass runtime and sums settled retry durations", async () => {
+    const workspaceRoot = await fs.mkdtemp(
+      path.join(os.tmpdir(), "ctrlyoke-history-workflow-attempt-times-")
+    );
+    const key = "release" as WorkflowKey;
+    const runRef = "run-2026-09-29T10-00-00-000Z" as RunRef;
+    const workingFile = WorkflowPaths.runFilePath(workspaceRoot, key, runRef);
+    try {
+      await fs.mkdir(path.dirname(workingFile), { recursive: true });
+      await fs.writeFile(
+        workingFile,
+        JSON.stringify({
+          steps: [
+            {
+              type: "workflow",
+              name: "Retry child",
+              prompt: "",
+              _runtime: {
+                startedAt: 3_500,
+                retryCount: 1,
+                terminalStatus: "completed",
+              },
+            },
+          ],
+          finalStep: {
+            type: "workflow",
+            name: "Final child",
+            prompt: "",
+            _runtime: { startedAt: 3_500, terminalStatus: "completed" },
+          },
+          _runtime: { finalStep: { loopCount: 2 } },
+        })
+      );
+      const queueTarget = {
+        kind: FINAL_STEP_PHASES.QUEUE,
+        stepIndex: 0,
+      } as const;
+      const firstFinal = {
+        kind: FINAL_STEP_PHASES.FINAL_STEP,
+        loopIndex: 0,
+      } as const;
+      const secondFinal = {
+        kind: FINAL_STEP_PHASES.FINAL_STEP,
+        loopIndex: 1,
+      } as const;
+      const lifecycle: RunAttemptLifecycleEvent[] = [
+        ...[
+          [queueTarget, 0, 2_000],
+          [queueTarget, 1, 4_000],
+          [firstFinal, 0, 2_500],
+          [secondFinal, 0, 4_000],
+        ].map(([target, attemptIndex, timestampMs]) => ({
+          eventType: TIMELINE_EVENT_TYPES.SUB_WORKFLOW_SETTLED,
+          target: target as typeof queueTarget | typeof firstFinal,
+          runIndex: 0,
+          attemptIndex: attemptIndex as number,
+          timestampMs: timestampMs as number,
+          terminalState: TIMELINE_ATTEMPT_TERMINAL_STATES.COMPLETED,
+        })),
+      ];
+      const manager = new TestHistoryManager(
+        new Map(),
+        new Map([
+          [
+            key,
+            [
+              {
+                workflowKey: key,
+                runRef,
+                runDirectory: path.dirname(workingFile),
+                runId: 1,
+                startedAt: 1_000,
+                executionState: EXECUTION_STATES.COMPLETED,
+                definitionRevision: 1,
+                stepCount: 1,
+                workingFileStepCount: 1,
+                hasFinalStep: true,
+                hasMixedHarnesses: false,
+                hasMixedModels: false,
+              },
+            ],
+          ],
+        ])
+      );
+      const io = new TestIo();
+      await stepsHistoryCommand(
+        { workflow: key, run: "1", json: true },
+        io,
+        dependencies(
+          new TestLineageRepository([key], new Map(), new Map()),
+          manager,
+          new TestRunOutputResolver([], lifecycle),
+          undefined,
+          workspaceRoot
+        )
+      );
+      const value = JSON.parse(io.output[0]);
+      assert.strictEqual(value.steps[0].attempts, 2);
+      assert.deepStrictEqual(
+        value.finalStep.passes.map(
+          (pass: { startedAt: number; elapsedSeconds: number }) => [
+            pass.startedAt,
+            pass.elapsedSeconds,
+          ]
+        ),
+        [
+          [2_500, 0],
+          [3_500, 0.5],
+        ]
+      );
+    } finally {
+      await fs.rm(workspaceRoot, { recursive: true, force: true });
+    }
+  });
+
   test("lists a child even when its short segment is ambiguous", async () => {
     const root = await fs.mkdtemp(
       path.join(os.tmpdir(), "ctrlyoke-history-collision-")

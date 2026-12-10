@@ -513,11 +513,33 @@ async function collectHistoryAttemptIndex(
         finalPassCount = Math.max(finalPassCount, event.target.loopIndex + 1);
       }
       const attemptNumber = (existing?.attempts ?? 0) + 1;
+      // A settled workflow attempt has no ATTEMPT_STARTED record. The step
+      // runtime is mutable and only describes its current execution, so it
+      // can be attributed to a final pass only when loopCount names that pass.
+      // For a queue retry, its runtime start can describe this event only if
+      // the event settled at or after that start. Earlier attempts settled
+      // before a later retry was started and use their own settled timestamp.
+      const finalRuntime = workingDefinition?.finalStep?._runtime;
+      const stepRuntime =
+        event.target.kind === FINAL_STEP_PHASES.QUEUE
+          ? workingDefinition?.steps[event.target.stepIndex]?._runtime
+          : undefined;
+      const queueRuntimeStart =
+        stepRuntime?.startedAt !== undefined &&
+        event.timestampMs >= stepRuntime.startedAt
+          ? stepRuntime.startedAt
+          : undefined;
       const runtimeStartedAt =
-        event.target.kind === FINAL_STEP_PHASES.FINAL_STEP
-          ? workingDefinition?.finalStep?._runtime?.startedAt
-          : workingDefinition?.steps[event.target.stepIndex]?._runtime
-              ?.startedAt;
+        event.target.kind === FINAL_STEP_PHASES.FINAL_STEP &&
+        workingDefinition?._runtime?.finalStep?.loopCount ===
+          event.target.loopIndex + 1 &&
+        finalRuntime?.startedAt !== undefined &&
+        event.timestampMs >= finalRuntime.startedAt
+          ? finalRuntime?.startedAt
+          : event.target.kind === FINAL_STEP_PHASES.QUEUE
+            ? queueRuntimeStart
+            : undefined;
+      const attemptStartedAt = runtimeStartedAt ?? event.timestampMs;
       attemptNumbers.set(identityKey, attemptNumber);
       if (!existing) {
         targets.set(targetKey, {
@@ -525,17 +547,18 @@ async function collectHistoryAttemptIndex(
           attempts: 1,
           maxAttemptNumber: attemptNumber,
           latest: identity,
-          firstStartedAt: runtimeStartedAt ?? event.timestampMs,
-          elapsedMs:
-            runtimeStartedAt === undefined
-              ? 0
-              : Math.max(0, event.timestampMs - runtimeStartedAt),
+          firstStartedAt: attemptStartedAt,
+          elapsedMs: Math.max(0, event.timestampMs - attemptStartedAt),
           latestTerminalState: event.terminalState,
           latestTerminatedAt: event.timestampMs,
         });
       } else {
         existing.attempts++;
         existing.maxAttemptNumber = attemptNumber;
+        existing.elapsedMs += Math.max(
+          0,
+          event.timestampMs - attemptStartedAt
+        );
         if (isLaterHistoryAttempt(identity, existing.latest)) {
           existing.latest = identity;
           existing.latestTerminalState = event.terminalState;

@@ -2,7 +2,7 @@
 
 - **Found:** 2026-12-09 by bug-hunt final step (pass 16), reviewing a2362834a
 - **Area:** `src/cli/HistoryInspectionCommands.ts` (`collectHistoryAttemptIndex`)
-- **Severity:** low
+- **Resolution:** fixed in this commit
 
 ## Symptom
 
