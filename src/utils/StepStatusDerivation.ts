@@ -178,8 +178,7 @@ export function isFinalStepPassSettled(
 /**
  * Next persisted `finalStep` runtime after `prepareFinalStepContinuation`
  * advances a settled pass to `nextLoopIndex`, or `undefined` when nothing
- * changes. Shared by `PromptQueue.prepareFinalStepContinuation` and
- * `getFinalStepContinuationPlan`.
+ * changes. Used by `PromptQueue.prepareFinalStepContinuation`.
  */
 export function advanceFinalStepRuntimeForContinuation<
   T extends FinalStepRuntimeLike,
@@ -207,14 +206,13 @@ export type FinalStepContinuationOutcome =
 
 export interface FinalStepContinuationPlan {
   willRun: boolean;
-  loopIndex?: number;
   outcome?: FinalStepContinuationOutcome;
 }
 
 /**
- * Whether the workflow's `finalStep` will run on the next continuation, at
- * which 0-based `loopIndex`, and why. Applies the same phase/settlement rules
- * as `WorkflowStartupPipeline.prepareFinalStepContinuation`,
+ * Whether the workflow's `finalStep` will run on the next continuation and
+ * why. Applies the same phase/settlement rules as
+ * `WorkflowStartupPipeline.prepareFinalStepContinuation`,
  * `PromptQueue.prepareFinalStepContinuation`, and `WorkflowExecutor`'s loop.
  */
 export function getFinalStepContinuationPlan(input: {
@@ -230,20 +228,14 @@ export function getFinalStepContinuationPlan(input: {
     if (!queueWillRun) {
       return { willRun: false };
     }
-    const advanced = advanceFinalStepRuntimeForContinuation(
-      runtime,
-      runtime.loopCount + 1
-    );
     return {
       willRun: true,
-      loopIndex: advanced?.loopCount ?? runtime.loopCount + 1,
       outcome: FINAL_STEP_CONTINUATION_OUTCOMES.PENDING,
     };
   }
   if (!runtime || runtime.phase === FINAL_STEP_PHASES.QUEUE) {
     return {
       willRun: true,
-      loopIndex: runtime?.loopCount ?? 0,
       outcome: FINAL_STEP_CONTINUATION_OUTCOMES.PENDING,
     };
   }
@@ -257,7 +249,6 @@ export function getFinalStepContinuationPlan(input: {
           : FINAL_STEP_CONTINUATION_OUTCOMES.PENDING;
   return {
     willRun: true,
-    loopIndex: runtime.loopCount,
     outcome,
   };
 }

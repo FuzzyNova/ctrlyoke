@@ -2792,4 +2792,191 @@ suite("RunViewPublisher child row lifecycle", () => {
       publisher.dispose();
     }
   });
+
+  test("coalesces cold warning notifications per run into one scan and ignores non-refusal pass-1 chunks", async () => {
+    const { publisher, parent, root } = await setUpRun(true);
+    const sent: any[] = [];
+    let notifyUpdate!: () => void;
+    const firstUpdateSent = new Promise<void>((resolve) => {
+      notifyUpdate = resolve;
+    });
+    const originalScan = RunMetadataScanner.prototype.findRunWarningFacts;
+    let scanCount = 0;
+    let enteredScan!: () => void;
+    const scanStarted = new Promise<void>((resolve) => {
+      enteredScan = resolve;
+    });
+    let releaseScan!: () => void;
+    const scanGate = new Promise<void>((resolve) => {
+      releaseScan = resolve;
+    });
+
+    try {
+      await publisher.loadRunViewForClient(
+        parent.runAddress,
+        (message) => {
+          sent.push(message);
+          if (
+            (message as { type?: string }).type ===
+            MESSAGE_TYPES.SHOWN_RUN_SUMMARY_UPDATED
+          ) {
+            notifyUpdate();
+          }
+        },
+        "client"
+      );
+      sent.length = 0;
+      clearRunWarningsCache();
+
+      RunMetadataScanner.prototype.findRunWarningFacts = async function (
+        this: RunMetadataScanner,
+        manifestPath: string
+      ) {
+        scanCount += 1;
+        const result = await originalScan.call(this, manifestPath);
+        if (scanCount === 1) {
+          enteredScan();
+          await scanGate;
+        }
+        return result;
+      };
+
+      const historyManager = new OutputHistoryManager(root);
+      const manifestPath = historyManager.getHistoryFilePath({
+        workflowKey: parent.runAddress.workflowKey,
+        runRef: parent.runAddress.runRef,
+      });
+
+      // Non-refusal final-step pass 1 output on a cold cache must not start any scan.
+      await historyManager.appendStatusMessage(
+        manifestPath,
+        { kind: FINAL_STEP_PHASES.FINAL_STEP, loopIndex: 0 },
+        { message: "pass 1 output", severity: "info", timestamp: 200 }
+      );
+      assert.strictEqual(scanCount, 0);
+
+      // Refusal on a cold cache starts one scan; a second refusal arriving mid-scan
+      // coalesces rather than starting a concurrent second scan.
+      await historyManager.appendMcpMutationRefusal(
+        manifestPath,
+        { kind: FINAL_STEP_PHASES.FINAL_STEP, loopIndex: 0 },
+        {
+          tool: "append_step",
+          reason: "the attached run is no longer executing.",
+        }
+      );
+      await scanStarted;
+      await historyManager.appendMcpMutationRefusal(
+        manifestPath,
+        { kind: FINAL_STEP_PHASES.FINAL_STEP, loopIndex: 0 },
+        {
+          tool: "reorder_steps",
+          reason: "the attached run is no longer executing.",
+        }
+      );
+      assert.strictEqual(
+        scanCount,
+        1,
+        "overlapping cold notifications must not start concurrent scans"
+      );
+
+      releaseScan();
+      await firstUpdateSent;
+      // Wait for the coalesced drain loop to finish its re-check via the warm cache.
+      while ((publisher as any).coldWarningScansInFlight.size > 0) {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+      }
+
+      const updates = sent.filter(
+        (m) => m.type === MESSAGE_TYPES.SHOWN_RUN_SUMMARY_UPDATED
+      );
+      assert.strictEqual(scanCount, 1);
+      assert.strictEqual(updates.length, 1);
+      assert.strictEqual(updates[0].runWarnings?.length, 2);
+
+      // Subsequent pass 2 clears the warnings incrementally with zero additional scans.
+      await historyManager.appendStatusMessage(
+        manifestPath,
+        { kind: FINAL_STEP_PHASES.FINAL_STEP, loopIndex: 1 },
+        { message: "pass 2", severity: "info", timestamp: 500 }
+      );
+      assert.strictEqual(scanCount, 1);
+      const afterPass2 = sent.filter(
+        (m) => m.type === MESSAGE_TYPES.SHOWN_RUN_SUMMARY_UPDATED
+      );
+      assert.deepStrictEqual(afterPass2[afterPass2.length - 1].runWarnings, []);
+    } finally {
+      RunMetadataScanner.prototype.findRunWarningFacts = originalScan;
+      clearRunWarningsCache();
+      publisher.dispose();
+    }
+  });
+
+  test("resolves an in-flight summary-retry waiter when immediate push cancels it or publisher disposes", async () => {
+    const { publisher, parent } = await setUpRun(true);
+    const sent: any[] = [];
+    try {
+      await publisher.loadRunViewForClient(
+        parent.runAddress,
+        (message) => sent.push(message),
+        "client"
+      );
+      sent.length = 0;
+
+      const run = {
+        workflowKey: parent.runAddress.workflowKey,
+        runRef: parent.runAddress.runRef,
+      };
+      const retryKey = "client:summary-retry";
+      const timers: Map<string, ReturnType<typeof setTimeout>> = (
+        publisher as any
+      ).childRowTimers;
+
+      const waitForRetryTimer = async (): Promise<void> => {
+        while (!timers.has(retryKey)) {
+          await new Promise<void>((resolve) => setImmediate(resolve));
+        }
+      };
+
+      // The run is still RUNNING on disk, so publishShownRunSummary enters the
+      // summary-retry wait.
+      let firstSettled = false;
+      const firstPublish: Promise<void> = (publisher as any)
+        .publishShownRunSummary("client", run)
+        .then(() => {
+          firstSettled = true;
+        });
+      await waitForRetryTimer();
+
+      // An immediate push cancels the retry timer and must settle the first promise.
+      publisher.scheduleShownRunSummary(run, { immediate: true });
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      assert.strictEqual(
+        firstSettled,
+        true,
+        "cancelling summary-retry via immediate push must resolve the earlier waiter"
+      );
+      await firstPublish;
+
+      // Start another retry waiter, then dispose() and verify it settles at once.
+      let secondSettled = false;
+      const secondPublish: Promise<void> = (publisher as any)
+        .publishShownRunSummary("client", run)
+        .then(() => {
+          secondSettled = true;
+        });
+      await waitForRetryTimer();
+
+      publisher.dispose();
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      assert.strictEqual(
+        secondSettled,
+        true,
+        "dispose() must resolve pending summary-retry waiters"
+      );
+      await secondPublish;
+    } finally {
+      publisher.dispose();
+    }
+  });
 });

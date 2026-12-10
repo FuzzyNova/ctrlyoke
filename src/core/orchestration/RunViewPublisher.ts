@@ -43,7 +43,8 @@ import type {
   WorkflowViewIdentityMessage,
 } from "../../types/WebviewMessageTypes";
 import { Log } from "../../utils/Log";
-import { pathsEqual } from "../../utils/PathCasing";
+import { pathsEqual, resolvedPathKey } from "../../utils/PathCasing";
+import { sameRunWarnings } from "../../utils/RunWarningDerivation";
 import { noteMemoryActivity } from "../../utils/MemoryDiagnostics";
 import { getErrorMessage, hasErrnoCode } from "../../utils/ErrorUtils";
 import { secretRedactionService } from "../../utils/SecretRedactionService";
@@ -295,6 +296,33 @@ export class RunViewPublisher implements RunLifecycleViewPort {
     string,
     ReturnType<typeof setTimeout>
   >();
+  private readonly summaryRetryWaiters = new Map<string, () => void>();
+  private readonly coldWarningScansInFlight = new Map<
+    string,
+    { rerun: boolean; run: RunAddress; manifestPath: string }
+  >();
+
+  private cancelChildRowTimer(key: string): void {
+    const pending = this.childRowTimers.get(key);
+    if (pending) clearTimeout(pending);
+    this.childRowTimers.delete(key);
+    const cancelWaiter = this.summaryRetryWaiters.get(key);
+    if (cancelWaiter) {
+      this.summaryRetryWaiters.delete(key);
+      cancelWaiter();
+    }
+  }
+
+  /** Whether any connected dashboard client currently displays `run`. */
+  hasViewerForRun(run: RunAddress): boolean {
+    for (const [clientId] of this.host.registry.getViewMessageSinks()) {
+      const shown = this.shownRunOfClient(clientId);
+      if (shown && WorkflowPaths.isSameRunAddress(shown, run)) {
+        return true;
+      }
+    }
+    return false;
+  }
 
   /** A child attempt was deleted: drop its cached row and the rows of anything beneath it. */
   forgetChildRun(child: ChildRunAddress): void {
@@ -342,11 +370,8 @@ export class RunViewPublisher implements RunLifecycleViewPort {
       if (!shown || !WorkflowPaths.isSameRunAddress(shown, run)) continue;
       const timerKey = `${clientId}:summary`;
       if (options?.immediate) {
-        for (const key of [timerKey, `${clientId}:summary-retry`]) {
-          const pending = this.childRowTimers.get(key);
-          if (pending) clearTimeout(pending);
-          this.childRowTimers.delete(key);
-        }
+        this.cancelChildRowTimer(timerKey);
+        this.cancelChildRowTimer(`${clientId}:summary-retry`);
         void this.publishShownRunSummary(clientId, run);
         continue;
       }
@@ -386,27 +411,59 @@ export class RunViewPublisher implements RunLifecycleViewPort {
     );
     if (!pathsEqual(event.manifestPath, expectedManifest)) return;
 
-    let hasViewer = false;
-    for (const [clientId] of this.host.registry.getViewMessageSinks()) {
-      const shown = this.shownRunOfClient(clientId);
-      if (shown && WorkflowPaths.isSameRunAddress(shown, run)) {
-        hasViewer = true;
-        break;
-      }
-    }
-    if (!hasViewer) return;
+    if (!this.hasViewerForRun(run)) return;
 
     if (event.warnings !== undefined) {
       this.publishShownRunWarnings(run, event.warnings);
       return;
     }
-    const history = new OutputHistoryManager(this.host.workspaceRoot);
-    void history
-      .findRunWarnings(event.manifestPath)
-      .then((warnings) => {
-        if (!this.disposed) this.publishShownRunWarnings(run, warnings);
-      })
-      .catch(() => undefined);
+    const key = resolvedPathKey(event.manifestPath);
+    const existing = this.coldWarningScansInFlight.get(key);
+    if (existing) {
+      existing.rerun = true;
+      return;
+    }
+    const state = { rerun: false, run, manifestPath: event.manifestPath };
+    this.coldWarningScansInFlight.set(key, state);
+    void this.drainColdWarningScan(key, state);
+  }
+
+  private async drainColdWarningScan(
+    key: string,
+    state: { rerun: boolean; run: RunAddress; manifestPath: string }
+  ): Promise<void> {
+    let lastPublished: RunWarning[] | undefined;
+    try {
+      for (;;) {
+        state.rerun = false;
+        const root = this.host.workspaceRoot;
+        if (this.disposed || !root || !this.hasViewerForRun(state.run)) {
+          return;
+        }
+        const history = new OutputHistoryManager(root);
+        const warnings = await history
+          .findRunWarnings(state.manifestPath)
+          .catch(() => undefined);
+        if (this.disposed) {
+          return;
+        }
+        if (
+          warnings !== undefined &&
+          (lastPublished === undefined ||
+            !sameRunWarnings(lastPublished, warnings))
+        ) {
+          lastPublished = warnings;
+          this.publishShownRunWarnings(state.run, warnings);
+        }
+        if (!state.rerun) {
+          return;
+        }
+      }
+    } finally {
+      if (this.coldWarningScansInFlight.get(key) === state) {
+        this.coldWarningScansInFlight.delete(key);
+      }
+    }
   }
 
   private async publishShownRunSummary(
@@ -430,14 +487,17 @@ export class RunViewPublisher implements RunLifecycleViewPort {
       stillShown()
     ) {
       const timerKey = `${clientId}:summary-retry`;
-      await new Promise<void>((resolve) => {
+      this.cancelChildRowTimer(timerKey);
+      const shouldRetry = await new Promise<boolean>((resolve) => {
         const timer = setTimeout(() => {
           this.childRowTimers.delete(timerKey);
-          resolve();
+          this.summaryRetryWaiters.delete(timerKey);
+          resolve(true);
         }, CHILD_ROWS_THROTTLE_MS);
         this.childRowTimers.set(timerKey, timer);
+        this.summaryRetryWaiters.set(timerKey, () => resolve(false));
       });
-      if (!stillShown()) return;
+      if (!shouldRetry || !stillShown()) return;
       summary = await history.getRunSummaryAtAddress(run);
     }
     if (!summary || !stillShown()) return;
@@ -562,8 +622,14 @@ export class RunViewPublisher implements RunLifecycleViewPort {
   dispose(): void {
     this.disposed = true;
     this.unsubscribeWarningsChanged();
-    for (const timer of this.childRowTimers.values()) clearTimeout(timer);
-    this.childRowTimers.clear();
+    for (const key of [...this.childRowTimers.keys()]) {
+      this.cancelChildRowTimer(key);
+    }
+    for (const cancelWaiter of this.summaryRetryWaiters.values()) {
+      cancelWaiter();
+    }
+    this.summaryRetryWaiters.clear();
+    this.coldWarningScansInFlight.clear();
     this.rowRuns.clear();
     this.deferredRowEvictions.clear();
     this.loadTokens.clear();

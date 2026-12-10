@@ -1288,6 +1288,8 @@ export class WorkflowOrchestrator
       notifyExternalRunWarningsChanged: (run, warnings) => {
         this.runViewPublisherInstance?.publishShownRunWarnings(run, warnings);
       },
+      hasExternalRunViewer: (run) =>
+        this.runViewPublisherInstance?.hasViewerForRun(run) ?? false,
       workspaceRoot: this.currentWorkspaceFolderPath,
       saveState: () => this.saveState(),
       getOutputHistoryManager: () => this.getOutputHistoryManager(),

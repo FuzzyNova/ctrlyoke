@@ -1,4 +1,5 @@
 import { expandStepPresetReferences } from "../../types/StepPresetLinks";
+import { BoundedLruCache } from "../../utils/BoundedLruCache";
 import { Log } from "../../utils/Log";
 import * as fs from "fs/promises";
 import * as crypto from "crypto";
@@ -153,28 +154,22 @@ const ORPHANED = {
 } as const;
 
 const CACHE_LIMIT = 128;
-const manifestCache = new Map<
+const manifestCache = new BoundedLruCache<
   string,
   { stamp: string; level: ChildLaunchChain["levels"][number] }
->();
-const rootCache = new Map<
+>(CACHE_LIMIT);
+const rootCache = new BoundedLruCache<
   string,
   { stamp: string; workingFile: WorkingFile; untrusted?: string }
->();
-const chainCache = new Map<string, ChildChainLevel[] | undefined>();
+>(CACHE_LIMIT);
+const chainCache = new BoundedLruCache<string, ChildChainLevel[] | undefined>(
+  CACHE_LIMIT
+);
 /** The newest id-bearing snapshot of a child's timeline, by that file's stamp. */
-const snapshotCache = new Map<
+const snapshotCache = new BoundedLruCache<
   string,
   { stamp: string; latest?: WorkflowDefinitionSnapshot }
->();
-
-function remember<K, V>(cache: Map<K, V>, key: K, value: V): void {
-  if (cache.size >= CACHE_LIMIT) {
-    const oldest = cache.keys().next();
-    if (!oldest.done) cache.delete(oldest.value);
-  }
-  cache.set(key, value);
-}
+>(CACHE_LIMIT);
 
 /** What {@link statStamp} reports for a file that is not there. */
 const MISSING_STAMP = "missing";
@@ -454,7 +449,7 @@ export class ChildRunStore {
           `Cannot read child run: its manifest is unreadable (${manifestPath}): ${getErrorMessage(error)}`
         );
       }
-      remember(manifestCache, manifestPath, { stamp, level });
+      manifestCache.set(manifestPath, { stamp, level });
       levels.push(level);
     }
     return { levels };
@@ -482,7 +477,7 @@ export class ChildRunStore {
         ? { untrusted: "the root run's definition changed outside ctrlyoke" }
         : {}),
     };
-    remember(rootCache, rootPath, entry);
+    rootCache.set(rootPath, entry);
     return entry;
   }
 
@@ -681,8 +676,7 @@ export class ChildRunStore {
       )?.stamp ?? ""
     }`;
     if (!chainCache.has(key))
-      remember(
-        chainCache,
+      chainCache.set(
         key,
         rebuildChildChain(root.workingFile, address, launches)
       );
@@ -800,7 +794,7 @@ export class ChildRunStore {
           )
             latest = event.payload.definition;
         }
-        remember(snapshotCache, manifestPath, { stamp, latest });
+        snapshotCache.set(manifestPath, { stamp, latest });
       }
     }
     const snapshot = latest ?? manifest.initialDefinition;

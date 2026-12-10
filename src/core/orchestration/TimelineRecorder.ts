@@ -31,6 +31,7 @@ import { migrateToCurrent } from "../../utils/FormatMigrations";
 import { truncateCliEventTextFields } from "../../utils/CliEventText";
 import { writeFileAtomic } from "../../utils/AtomicFileUtils";
 import { runStateWriteOptions } from "../../utils/RunStateWrites";
+import { eventsPathFromManifestPath } from "../../utils/WorkflowPaths";
 import { Log } from "../../utils/Log";
 import { hasErrnoCode, getErrnoCode } from "../../utils/ErrorUtils";
 import type { ChildRunLaunchContext } from "../../types/SubWorkflowTypes";
@@ -49,7 +50,7 @@ export class TimelineRecorder {
   }
 
   static getEventsPathFromManifestPath(manifestPath: string): string {
-    return path.join(path.dirname(manifestPath), this.EVENTS_FILE_NAME);
+    return eventsPathFromManifestPath(manifestPath);
   }
 
   /**

@@ -8,16 +8,9 @@ import { FINAL_STEP_PHASES } from "../../types/DashboardConstants";
 import type { OutputExecutionTarget } from "../../types/OutputHistoryTypes";
 
 class FakeSink implements AwaitingInputSink {
-  target: OutputExecutionTarget | undefined = {
-    kind: FINAL_STEP_PHASES.QUEUE,
-    stepIndex: 1,
-  };
   historyFilePath = "/run/events";
   writes: Array<{ target: OutputExecutionTarget; awaiting: boolean }> = [];
 
-  resolveTarget(): OutputExecutionTarget | undefined {
-    return this.target;
-  }
   resolveHistoryFilePath(): string {
     return this.historyFilePath;
   }
@@ -30,69 +23,78 @@ class FakeSink implements AwaitingInputSink {
   }
 }
 
+const Q1: OutputExecutionTarget = {
+  kind: FINAL_STEP_PHASES.QUEUE,
+  stepIndex: 1,
+};
+const Q2: OutputExecutionTarget = {
+  kind: FINAL_STEP_PHASES.QUEUE,
+  stepIndex: 2,
+};
+const FINAL0: OutputExecutionTarget = {
+  kind: FINAL_STEP_PHASES.FINAL_STEP,
+  loopIndex: 0,
+};
+
 suite("AwaitingInputRecorder", () => {
-  test("writes each flip once and nothing for an unchanged value", () => {
+  test("writes each target flip once and nothing for unchanged targets", () => {
     const sink = new FakeSink();
     const recorder = new AwaitingInputRecorder(sink);
-    recorder.sync(false); // never waited: nothing to record
-    recorder.sync(true);
-    recorder.sync(true); // a second source firing, same value
-    recorder.sync(false);
-    recorder.sync(false);
-    recorder.sync(true);
-    assert.deepStrictEqual(
-      sink.writes.map((write) => write.awaiting),
-      [true, false, true]
-    );
-    assert.deepStrictEqual(sink.writes[0].target, {
-      kind: FINAL_STEP_PHASES.QUEUE,
-      stepIndex: 1,
-    });
+    recorder.sync([]); // never waited: nothing to record
+    recorder.sync([Q1]);
+    recorder.sync([Q1]); // a second source firing for the same target
+    recorder.sync([]);
+    recorder.sync([]);
+    recorder.sync([Q1]);
+    assert.deepStrictEqual(sink.writes, [
+      { target: Q1, awaiting: true },
+      { target: Q1, awaiting: false },
+      { target: Q1, awaiting: true },
+    ]);
+  });
+
+  test("tracks concurrent targets independently so each lane starts and stops against itself", () => {
+    const sink = new FakeSink();
+    const recorder = new AwaitingInputRecorder(sink);
+
+    // Lane 1 waits on a hook, then lane 2 requests approval concurrently.
+    recorder.sync([Q1]);
+    recorder.sync([Q1, Q2]);
+    // Lane 2 resolves while lane 1 is still waiting.
+    recorder.sync([Q1]);
+    // Lane 1 finishes waiting.
+    recorder.sync([]);
+
+    assert.deepStrictEqual(sink.writes, [
+      { target: Q1, awaiting: true },
+      { target: Q2, awaiting: true },
+      { target: Q2, awaiting: false },
+      { target: Q1, awaiting: false },
+    ]);
   });
 
   test("a wait with nowhere to write is retried on the next signal", () => {
     const sink = new FakeSink();
     sink.historyFilePath = "";
     const recorder = new AwaitingInputRecorder(sink);
-    recorder.sync(true);
+    recorder.sync([Q1]);
     assert.deepStrictEqual(sink.writes, []);
     sink.historyFilePath = "/run/events";
-    recorder.sync(true);
-    assert.strictEqual(sink.writes.length, 1);
+    recorder.sync([Q1]);
+    assert.deepStrictEqual(sink.writes, [{ target: Q1, awaiting: true }]);
   });
 
-  test("stopping to wait is recorded for the step that was waiting", () => {
+  test("a stop with nowhere to write forgets the old wait", () => {
     const sink = new FakeSink();
     const recorder = new AwaitingInputRecorder(sink);
-    recorder.sync(true); // lane at step 1 asks for input
-    // By the time it stops, the host's current target is another step.
-    sink.target = { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 2 };
-    recorder.sync(false);
-    assert.deepStrictEqual(
-      sink.writes.map((write) => [write.target, write.awaiting]),
-      [
-        [{ kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 1 }, true],
-        [{ kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 1 }, false],
-      ]
-    );
-  });
-
-  test("a stop with nowhere to write it forgets the old wait", () => {
-    const sink = new FakeSink();
-    const recorder = new AwaitingInputRecorder(sink);
-    recorder.sync(true);
+    recorder.sync([Q1]);
     sink.historyFilePath = ""; // the run's timeline is gone
-    recorder.sync(false);
+    recorder.sync([]);
     sink.historyFilePath = "/run/events";
-    sink.target = { kind: FINAL_STEP_PHASES.FINAL_STEP, loopIndex: 0 };
-    recorder.sync(true);
-    assert.deepStrictEqual(
-      sink.writes.map((write) => write.awaiting),
-      [true, true]
-    );
-    assert.deepStrictEqual(sink.writes[1].target, {
-      kind: FINAL_STEP_PHASES.FINAL_STEP,
-      loopIndex: 0,
-    });
+    recorder.sync([FINAL0]);
+    assert.deepStrictEqual(sink.writes, [
+      { target: Q1, awaiting: true },
+      { target: FINAL0, awaiting: true },
+    ]);
   });
 });

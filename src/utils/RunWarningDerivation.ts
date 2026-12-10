@@ -66,13 +66,24 @@ export function foldTimelineEventIntoRunWarningFacts(
   return changed;
 }
 
-/** Whether an event can affect derived warnings (for cold-cache change detection). */
-export function isRunWarningRelevantTimelineEvent(
-  event: WorkflowTimelineEvent
+/**
+ * Whether `event` can change derived warnings when full run facts are not
+ * cached: any `mcpMutationRefused` event (which can add a warning), or a
+ * final-step event whose pass index is strictly higher than both `0` (pass 1
+ * cannot supersede an earlier pass) and `lastObservedFinalPass` (which can
+ * supersede an earlier pass's refusal).
+ */
+export function canTimelineEventChangeRunWarnings(
+  event: WorkflowTimelineEvent,
+  lastObservedFinalPass?: number
 ): boolean {
+  if (event.eventType === TIMELINE_EVENT_TYPES.MCP_MUTATION_REFUSED) {
+    return true;
+  }
   return (
-    event.eventType === TIMELINE_EVENT_TYPES.MCP_MUTATION_REFUSED ||
-    ("target" in event && event.target.kind === FINAL_STEP_PHASES.FINAL_STEP)
+    "target" in event &&
+    event.target.kind === FINAL_STEP_PHASES.FINAL_STEP &&
+    event.target.loopIndex > (lastObservedFinalPass ?? 0)
   );
 }
 

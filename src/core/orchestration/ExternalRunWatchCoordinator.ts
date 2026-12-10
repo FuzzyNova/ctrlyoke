@@ -205,6 +205,7 @@ export interface ExternalRunWatchHost {
     run: WorkflowRunAddress,
     warnings: RunWarning[]
   ): void;
+  hasExternalRunViewer?(run: WorkflowRunAddress): boolean;
   workspaceRoot: string | undefined;
   saveState(): Promise<void>;
   getOutputHistoryManager(): OutputHistoryManager;
@@ -1074,24 +1075,27 @@ export class ExternalRunWatchCoordinator implements RunViewPublisherExternalRunW
           entry.summary.workflowKey &&
           entry.summary.runRef
         ) {
-          const warnings = await historyManager
-            .findRunWarnings(historyFilePath)
-            .catch(() => undefined);
+          const run: WorkflowRunAddress = {
+            workflowKey: entry.summary.workflowKey,
+            runRef: entry.summary.runRef,
+          };
           if (
-            warnings !== undefined &&
-            this.externalRunSessions.get(workflowId) === entry &&
-            (entry.lastWarnings === undefined
-              ? warnings.length > 0
-              : !sameRunWarnings(entry.lastWarnings, warnings))
+            this.host.notifyExternalRunWarningsChanged &&
+            (this.host.hasExternalRunViewer?.(run) ?? false)
           ) {
-            entry.lastWarnings = warnings;
-            this.host.notifyExternalRunWarningsChanged?.(
-              {
-                workflowKey: entry.summary.workflowKey,
-                runRef: entry.summary.runRef,
-              },
-              warnings
-            );
+            const warnings = await historyManager
+              .findRunWarnings(historyFilePath)
+              .catch(() => undefined);
+            if (
+              warnings !== undefined &&
+              this.externalRunSessions.get(workflowId) === entry &&
+              (entry.lastWarnings === undefined
+                ? warnings.length > 0
+                : !sameRunWarnings(entry.lastWarnings, warnings))
+            ) {
+              entry.lastWarnings = warnings;
+              this.host.notifyExternalRunWarningsChanged(run, warnings);
+            }
           }
         }
       } catch (err) {

@@ -1,5 +1,6 @@
 import * as fs from "fs/promises";
 import * as path from "path";
+import { BoundedLruCache } from "../../utils/BoundedLruCache";
 import { resolvedPathKey } from "../../utils/PathCasing";
 import type { RunSummaryRecord } from "./OutputHistoryManager";
 
@@ -77,7 +78,7 @@ interface CacheEntry {
  */
 const MAX_ENTRIES = 500;
 
-const entries = new Map<string, CacheEntry>();
+const entries = new BoundedLruCache<string, CacheEntry>(MAX_ENTRIES);
 
 /**
  * Windows paths compare case-insensitively, and these keys arrive from both
@@ -134,7 +135,7 @@ export function lookupRunSummary(
   stamp: RunFilesStamp
 ): RunSummaryRecord | undefined {
   const key = cacheKey(runDirectoryPath);
-  const entry = entries.get(key);
+  const entry = entries.peek(key);
   if (!entry) {
     return undefined;
   }
@@ -145,9 +146,7 @@ export function lookupRunSummary(
     entries.delete(key);
     return undefined;
   }
-  entries.delete(key);
-  entries.set(key, entry);
-  return entry.record;
+  return entries.get(key)?.record;
 }
 
 /** Stores a freshly read record against the stamp it was read at. */
@@ -156,16 +155,7 @@ export function storeRunSummary(
   stamp: RunFilesStamp,
   record: RunSummaryRecord
 ): void {
-  const key = cacheKey(runDirectoryPath);
-  entries.delete(key);
-  entries.set(key, { stamp, record });
-  while (entries.size > MAX_ENTRIES) {
-    const oldest = entries.keys().next().value;
-    if (oldest === undefined) {
-      break;
-    }
-    entries.delete(oldest);
-  }
+  entries.set(cacheKey(runDirectoryPath), { stamp, record });
 }
 
 /**

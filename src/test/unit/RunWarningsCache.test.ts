@@ -248,4 +248,214 @@ suite("RunWarningsCache", () => {
     invalidateRunWarningsFor(manifestPath);
     assert.strictEqual(lookupRunWarnings(manifestPath, newerStamp), undefined);
   });
+
+  test("cold cache notifies only on refusal or higher final-step pass, not repeated pass output", async () => {
+    const notifications: RunWarningsChangedEvent[] = [];
+    const unsubscribe = onRunWarningsChanged((event) => {
+      notifications.push(event);
+    });
+    try {
+      // Non-refusal events on final pass 0 cannot add or supersede warnings.
+      const pass0a = makeFinalStatusEvent(1, 0);
+      const pass0b = makeFinalStatusEvent(2, 0);
+      await fs.appendFile(
+        eventsPath,
+        `${JSON.stringify(pass0a)}\n${JSON.stringify(pass0b)}\n`
+      );
+      recordCommittedTimelineEvents(
+        manifestPath,
+        1,
+        3,
+        [pass0a, pass0b],
+        await stampEventsFile(manifestPath)
+      );
+      assert.strictEqual(notifications.length, 0);
+
+      // A refusal event on pass 0 notifies.
+      const refusal = makeRefusalEvent(3, 0);
+      await fs.appendFile(eventsPath, `${JSON.stringify(refusal)}\n`);
+      recordCommittedTimelineEvents(
+        manifestPath,
+        3,
+        4,
+        [refusal],
+        await stampEventsFile(manifestPath)
+      );
+      assert.strictEqual(notifications.length, 1);
+      assert.strictEqual(notifications[0].warnings, undefined);
+
+      // More non-refusal events on pass 0 do not notify.
+      const pass0c = makeFinalStatusEvent(4, 0);
+      await fs.appendFile(eventsPath, `${JSON.stringify(pass0c)}\n`);
+      recordCommittedTimelineEvents(
+        manifestPath,
+        4,
+        5,
+        [pass0c],
+        await stampEventsFile(manifestPath)
+      );
+      assert.strictEqual(notifications.length, 1);
+
+      // First event on pass 1 (higher final pass) notifies once; subsequent pass 1 events do not.
+      const pass1a = makeFinalStatusEvent(5, 1);
+      await fs.appendFile(eventsPath, `${JSON.stringify(pass1a)}\n`);
+      recordCommittedTimelineEvents(
+        manifestPath,
+        5,
+        6,
+        [pass1a],
+        await stampEventsFile(manifestPath)
+      );
+      assert.strictEqual(notifications.length, 2);
+
+      const pass1b = makeFinalStatusEvent(6, 1);
+      await fs.appendFile(eventsPath, `${JSON.stringify(pass1b)}\n`);
+      recordCommittedTimelineEvents(
+        manifestPath,
+        6,
+        7,
+        [pass1b],
+        await stampEventsFile(manifestPath)
+      );
+      assert.strictEqual(notifications.length, 2);
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  test("skips already-counted events when entry.nextSequence lands inside a committed batch", async () => {
+    const e1 = makeRefusalEvent(1, 0);
+    const e2 = makeFinalStatusEvent(2, 1);
+    await fs.appendFile(
+      eventsPath,
+      `${JSON.stringify(e1)}\n${JSON.stringify(e2)}\n`
+    );
+    const stampBefore = await stampEventsFile(manifestPath);
+
+    // Simulate a scan that already read sequence 1 (so nextSequence === 2) before
+    // batch [1, 2] finishes calling recordCommittedTimelineEvents.
+    const scannedFacts = createEmptyRunWarningFacts();
+    scannedFacts.refusals.push({
+      tool: "append_step",
+      reason: "the attached run is no longer executing.",
+      target: { kind: FINAL_STEP_PHASES.FINAL_STEP, loopIndex: 0 },
+    });
+    scannedFacts.lastFinalPassIndex = 0;
+    storeRunWarnings(manifestPath, stampBefore, scannedFacts, 2);
+
+    const notifications: RunWarningsChangedEvent[] = [];
+    const unsubscribe = onRunWarningsChanged((event) => {
+      notifications.push(event);
+    });
+    try {
+      recordCommittedTimelineEvents(manifestPath, 1, 3, [e1, e2], stampBefore);
+      // Must not invalidate: folds only e2 (pass 2), clearing the pass 1 warning.
+      assert.strictEqual(runWarningsCacheSize(), 1);
+      assert.strictEqual(notifications.length, 1);
+      assert.deepStrictEqual(notifications[0].warnings, []);
+      assert.deepStrictEqual(lookupRunWarnings(manifestPath, stampBefore), []);
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  test("coalesces concurrent scans per run across stamps and replays in-flight commits to converge", async () => {
+    const initialStamp = await stampEventsFile(manifestPath);
+    let scans = 0;
+    let releaseScan!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      releaseScan = resolve;
+    });
+
+    const scanPromise = getOrScanRunWarnings(
+      manifestPath,
+      initialStamp,
+      async () => {
+        scans += 1;
+        await gate;
+        return { facts: createEmptyRunWarningFacts(), nextSequence: 1 };
+      }
+    );
+
+    // While the scan is in flight, a refusal commits and another caller requests
+    // warnings at the newer stamp.
+    const refusal = makeRefusalEvent(1, 0);
+    await fs.appendFile(eventsPath, `${JSON.stringify(refusal)}\n`);
+    const stampAfterRefusal = await stampEventsFile(manifestPath);
+    recordCommittedTimelineEvents(
+      manifestPath,
+      1,
+      2,
+      [refusal],
+      stampAfterRefusal
+    );
+
+    const secondPromise = getOrScanRunWarnings(
+      manifestPath,
+      stampAfterRefusal,
+      async () => {
+        scans += 1;
+        return { facts: createEmptyRunWarningFacts(), nextSequence: 2 };
+      }
+    );
+
+    releaseScan();
+    const [firstWarnings, secondWarnings] = await Promise.all([
+      scanPromise,
+      secondPromise,
+    ]);
+
+    assert.strictEqual(scans, 1, "at most one scan runs for the run");
+    assert.strictEqual(firstWarnings.length, 1);
+    assert.strictEqual(secondWarnings.length, 1);
+    assert.strictEqual(secondWarnings[0].step, "final:1");
+
+    // Subsequent in-process commits continue on the incremental path with 0 scans.
+    const pass2 = makeFinalStatusEvent(2, 1);
+    await fs.appendFile(eventsPath, `${JSON.stringify(pass2)}\n`);
+    const stampAfterPass2 = await stampEventsFile(manifestPath);
+    recordCommittedTimelineEvents(manifestPath, 2, 3, [pass2], stampAfterPass2);
+    assert.deepStrictEqual(
+      lookupRunWarnings(manifestPath, stampAfterPass2),
+      []
+    );
+  });
+
+  test("preserves a warm incremental entry when lookup uses an older or ahead stamp", async () => {
+    const initialStamp = await stampEventsFile(manifestPath);
+    seedInitializedRunWarnings(manifestPath, initialStamp, 1);
+
+    const refusal = makeRefusalEvent(1, 0);
+    await fs.appendFile(eventsPath, `${JSON.stringify(refusal)}\n`);
+    const stampAfterRefusal = await stampEventsFile(manifestPath);
+    recordCommittedTimelineEvents(
+      manifestPath,
+      1,
+      2,
+      [refusal],
+      stampAfterRefusal
+    );
+
+    // Lookup with an older stamp (captured before the append committed) must hit
+    // and keep the warm entry instead of deleting it.
+    const hitWithOlderStamp = lookupRunWarnings(manifestPath, initialStamp);
+    assert.strictEqual(hitWithOlderStamp?.length, 1);
+    assert.strictEqual(runWarningsCacheSize(), 1);
+
+    // Lookup with a larger stamp (e.g. racing between appendFile and
+    // recordCommittedTimelineEvents) must miss without deleting the warm entry.
+    const pass2 = makeFinalStatusEvent(2, 1);
+    await fs.appendFile(eventsPath, `${JSON.stringify(pass2)}\n`);
+    const aheadStamp = await stampEventsFile(manifestPath);
+    assert.strictEqual(lookupRunWarnings(manifestPath, aheadStamp), undefined);
+    assert.strictEqual(
+      runWarningsCacheSize(),
+      1,
+      "warm incremental entry must survive a racing ahead-stamp lookup"
+    );
+
+    // The in-flight commit still folds incrementally into the preserved entry.
+    recordCommittedTimelineEvents(manifestPath, 2, 3, [pass2], aheadStamp);
+    assert.deepStrictEqual(lookupRunWarnings(manifestPath, aheadStamp), []);
+  });
 });

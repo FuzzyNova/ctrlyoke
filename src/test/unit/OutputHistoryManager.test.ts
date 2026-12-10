@@ -1685,6 +1685,93 @@ suite("OutputHistoryManager timeline-backed storage", () => {
     }
   });
 
+  test("converges an unseeded executing run back onto the incremental path in one scan even when appends land mid-scan", async () => {
+    const historyInit = await initTestRun(
+      manager,
+      tempWorkspace,
+      "wf-cold-converge"
+    );
+    const historyFilePath = historyInit.filePath;
+    await manager.appendStatusMessage(
+      historyFilePath,
+      { kind: FINAL_STEP_PHASES.FINAL_STEP, loopIndex: 0 },
+      { message: "pass 1 start", severity: "info", timestamp: 200 }
+    );
+    // Drop the seeded entry to simulate a resumed run, host reload, or LRU eviction.
+    clearRunWarningsCache();
+
+    const originalScan = RunMetadataScanner.prototype.findRunWarningFacts;
+    let scanCount = 0;
+    let enteredScan!: () => void;
+    const scanStarted = new Promise<void>((resolve) => {
+      enteredScan = resolve;
+    });
+    let releaseScan!: () => void;
+    const scanGate = new Promise<void>((resolve) => {
+      releaseScan = resolve;
+    });
+
+    RunMetadataScanner.prototype.findRunWarningFacts = async function (
+      this: RunMetadataScanner,
+      manifestPath: string
+    ) {
+      scanCount += 1;
+      const result = await originalScan.call(this, manifestPath);
+      if (scanCount === 1) {
+        enteredScan();
+        await scanGate;
+      }
+      return result;
+    };
+
+    try {
+      const reader = new OutputHistoryManager(tempWorkspace);
+      const firstRead = reader.findRunWarnings(historyFilePath);
+      await scanStarted;
+
+      // Appends land while the cold scan is in flight (after the scan already
+      // reached EOF on pass 1 start).
+      await manager.appendMcpMutationRefusal(
+        historyFilePath,
+        { kind: FINAL_STEP_PHASES.FINAL_STEP, loopIndex: 0 },
+        {
+          tool: "append_step",
+          reason: "the attached run is no longer executing.",
+        }
+      );
+      await manager.appendStatusMessage(
+        historyFilePath,
+        { kind: FINAL_STEP_PHASES.FINAL_STEP, loopIndex: 0 },
+        { message: "pass 1 chunk", severity: "info", timestamp: 300 }
+      );
+
+      releaseScan();
+      const afterConverge = await firstRead;
+      assert.strictEqual(scanCount, 1);
+      assert.strictEqual(afterConverge.length, 1);
+      assert.strictEqual(afterConverge[0].step, "final:1");
+
+      // Subsequent reads and appends stay on the incremental path with zero new scans.
+      assert.strictEqual(
+        (await reader.findRunWarnings(historyFilePath)).length,
+        1
+      );
+      await manager.appendStatusMessage(
+        historyFilePath,
+        { kind: FINAL_STEP_PHASES.FINAL_STEP, loopIndex: 1 },
+        { message: "pass 2", severity: "info", timestamp: 400 }
+      );
+      assert.deepStrictEqual(await reader.findRunWarnings(historyFilePath), []);
+      assert.strictEqual(
+        scanCount,
+        1,
+        "an unseeded executing run must converge to incremental updates with exactly one scan"
+      );
+    } finally {
+      RunMetadataScanner.prototype.findRunWarningFacts = originalScan;
+    }
+  });
+
   test("records awaiting-input changes in the timeline without adding output", async () => {
     const historyInit = await initTestRun(
       manager,

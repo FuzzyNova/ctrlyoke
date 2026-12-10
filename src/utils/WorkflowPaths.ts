@@ -375,6 +375,11 @@ export function eventsPath(
   );
 }
 
+/** Resolves a run's `events.jsonl` sibling from its `manifest.json` path. */
+export function eventsPathFromManifestPath(manifestPath: string): string {
+  return path.join(path.dirname(manifestPath), TIMELINE_STORAGE_FILES.EVENTS);
+}
+
 /** The run's `live-usage.json`, written while an attempt runs. */
 export function liveUsagePath(
   workspaceRoot: string,
