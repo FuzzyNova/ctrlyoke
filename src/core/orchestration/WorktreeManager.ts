@@ -17,6 +17,7 @@ import {
   getWorkingTreeCounts,
   getWorkingTreeFileCount,
   deleteLocalBranch,
+  deleteLocalBranchIfTipMatches,
   GitLocationMemo,
   getGitTrackedAndUntrackedFiles,
   getGitUntrackedFiles,
@@ -1912,12 +1913,27 @@ export class WorktreeManager {
           "Managed no-change branch changed before deletion; it was kept.";
       } else {
         try {
-          await deleteLocalBranch(repositoryRoot, info.branchName);
+          await deleteLocalBranchIfTipMatches(
+            repositoryRoot,
+            info.branchName,
+            record.baseCommit
+          );
           branchState = WORKTREE_BRANCH_STATES.DELETED;
         } catch (error) {
-          message = `Managed no-change branch deletion failed: ${getErrorMessage(
-            error
-          )}`;
+          const currentTip = await this.tryResolveLocalBranch(
+            repositoryRoot,
+            info.branchName
+          );
+          if (currentTip && currentTip !== record.baseCommit) {
+            message =
+              "Managed no-change branch changed before deletion; it was kept.";
+          } else if (!currentTip) {
+            branchState = WORKTREE_BRANCH_STATES.MISSING;
+          } else {
+            message = `Managed no-change branch deletion failed: ${getErrorMessage(
+              error
+            )}`;
+          }
         }
       }
     }
@@ -3859,7 +3875,11 @@ export class WorktreeManager {
           getManagedWorktreeWatermark(record) === record.baseCommit;
         if (branchIsUntouched) {
           try {
-            await deleteLocalBranch(repositoryRoot, record.branchName);
+            await deleteLocalBranchIfTipMatches(
+              repositoryRoot,
+              record.branchName,
+              branchTip
+            );
             branchState = WORKTREE_BRANCH_STATES.DELETED;
           } catch {
             branchState = WORKTREE_BRANCH_STATES.PRESENT;

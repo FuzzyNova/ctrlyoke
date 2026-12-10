@@ -2,7 +2,7 @@
 
 - **Found:** 2026-12-09 by bug-hunt final step (pass 14)
 - **Area:** `src/core/orchestration/WorktreeManager.ts` (`removeAfterLanding`, `reconcileBlockedManagedWorktrees`), `src/utils/GitUtils.ts` (`deleteLocalBranch`)
-- **Severity:** medium
+- **Resolution:** fixed in this commit
 
 ## Symptom
 

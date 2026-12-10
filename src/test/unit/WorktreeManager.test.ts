@@ -4411,6 +4411,92 @@ suite("WorktreeManager", function () {
     assert.ok(await fs.stat(keptInfo.worktreePath));
   });
 
+  test("deletes an untouched no-change branch when its base is not merged into source HEAD", async () => {
+    const { parent, repository } = await makeRepository(
+      "managed-no-change-unmerged-base"
+    );
+    const main = execFileSync(
+      "git",
+      ["-C", repository, "branch", "--show-current"],
+      { encoding: "utf8" }
+    ).trim();
+    execFileSync("git", ["-C", repository, "checkout", "-b", "feature"], {
+      stdio: "ignore",
+    });
+    execFileSync("git", ["-C", repository, "checkout", main], {
+      stdio: "ignore",
+    });
+    await fs.writeFile(path.join(repository, "main-only.txt"), "main\n");
+    execFileSync("git", ["-C", repository, "add", "main-only.txt"]);
+    execFileSync("git", ["-C", repository, "commit", "-m", "advance main"], {
+      stdio: "ignore",
+    });
+    execFileSync("git", ["-C", repository, "checkout", "feature"], {
+      stdio: "ignore",
+    });
+
+    const instance = manager(parent);
+    const info = await ensureManaged(instance, repository, { base: main });
+    const result = await instance.completeManagedRun(info);
+
+    assert.strictEqual(result.landingOutcome, "no-changes");
+    assert.strictEqual(result.branchState, "deleted");
+    assert.throws(() =>
+      execFileSync("git", ["-C", repository, "show-ref", "--verify", `refs/heads/${info.branchName}`], {
+        stdio: "ignore",
+      })
+    );
+  });
+
+  test("deletes a failed-setup branch when its base is not merged into source HEAD", async () => {
+    const { parent, repository } = await makeRepository(
+      "managed-failed-setup-unmerged-base"
+    );
+    const main = execFileSync(
+      "git",
+      ["-C", repository, "branch", "--show-current"],
+      { encoding: "utf8" }
+    ).trim();
+    execFileSync("git", ["-C", repository, "checkout", "-b", "feature"], {
+      stdio: "ignore",
+    });
+    execFileSync("git", ["-C", repository, "checkout", main], {
+      stdio: "ignore",
+    });
+    await fs.writeFile(path.join(repository, "main-only.txt"), "main\n");
+    execFileSync("git", ["-C", repository, "add", "main-only.txt"]);
+    execFileSync("git", ["-C", repository, "commit", "-m", "advance main"], {
+      stdio: "ignore",
+    });
+    execFileSync("git", ["-C", repository, "checkout", "feature"], {
+      stdio: "ignore",
+    });
+
+    const instance = manager(parent);
+    await assert.rejects(
+      ensureManaged(instance, repository, {
+        base: main,
+        setup: `node -e "process.exit(7)"`,
+      }),
+      (error: unknown) => error instanceof WorktreeSetupError
+    );
+    const failedSetupBranch = (await listWorktrees(repository)).find(
+      (entry) => entry.branchName?.startsWith("ctrlyoke/")
+    )?.branchName;
+    assert.ok(failedSetupBranch);
+    const nextRun = await ensureManaged(instance, repository, {
+      base: main,
+      workflowName: "Separate cleanup trigger",
+    });
+    await nextRun.lease.release();
+
+    assert.throws(() =>
+      execFileSync("git", ["-C", repository, "show-ref", "--verify", `refs/heads/${failedSetupBranch}`], {
+        stdio: "ignore",
+      })
+    );
+  });
+
   test("blocks a detached or switched managed checkout before staging", async () => {
     const { parent, repository } = await makeRepository("managed-identity");
     const instance = manager(parent);

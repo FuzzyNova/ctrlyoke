@@ -2587,3 +2587,20 @@ export async function deleteLocalBranch(
     branchName,
   ]);
 }
+
+/** Delete a local branch only if it still points at the expected commit. */
+export async function deleteLocalBranchIfTipMatches(
+  repoRoot: string,
+  branchName: string,
+  expectedTip: string
+): Promise<void> {
+  await validateBranchName(branchName);
+  await execGit([
+    "-C",
+    repoRoot,
+    "update-ref",
+    "-d",
+    `refs/heads/${branchName}`,
+    expectedTip,
+  ]);
+}
