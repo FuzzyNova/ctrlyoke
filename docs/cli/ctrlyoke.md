@@ -6,6 +6,7 @@ the authoritative option list of any command.
 ```text
 ctrlyoke run [file] [--run <ref|runId>] [--child <selector>] [options]
 ctrlyoke status [--workflow <key-or-name>] [--run <ref>] [--cwd <path>] [--json]
+ctrlyoke wait --workflow <key-or-name> [--run <ref|runId>] [--until settled|step-change|attention] [--timeout <seconds>] [--cwd <path>] [--json]
 ctrlyoke rerun --workflow <key-or-name> [--from <ref|runId>] [options]
 ctrlyoke append [file] --workflow <key-or-name> --run <ref|runId> [--child <selector>] [--prompt <text>] [options]
 ctrlyoke continue --workflow <key-or-name> --run <ref|runId> [--child <selector>] [options]
@@ -153,6 +154,68 @@ not zeroed, when unknown. MCP `global_status` does not include them.
 
 Use `--run` with `--workflow` to inspect a specific run.
 
+## `ctrlyoke wait`
+
+Block until a run that another process owns settles, changes step, or needs
+attention. Use it when something else (the dashboard, a terminal, a CI job)
+executes a run and you want to know when to act, without polling `status`.
+
+```bash
+ctrlyoke wait --workflow release
+ctrlyoke wait --workflow release --run run-2026-10-03T12-00-00-000Z --until attention --timeout 600
+ctrlyoke wait --workflow release --until step-change --json
+```
+
+`wait` only reads: it watches the run file, `runner.json`, and the timeline,
+and never takes the runner lock or changes the run. Without `--run` it watches
+the latest run.
+
+`--until` chooses what ends the wait:
+
+- `settled` (the default): the run completed, ended with an error or a stop,
+  or paused. A run that has already settled returns at once. A run that still
+  says it is running but whose runner has gone (a dead process or a heartbeat
+  older than 30 seconds, or no lock for a few seconds) counts as settled and
+  interrupted.
+- `step-change`: a step, a member of a parallel group, a sub-workflow step, or
+  a final-step pass started or ended. The state when `wait` starts is the
+  baseline, so only later changes count. If the run settles first, `wait`
+  returns as `settled`.
+- `attention`: a step or final-step pass failed while the run is still going,
+  a pause was requested, or the usage guard paused the run. A run that settles
+  returns as `settled`. A sub-workflow lane is seen through its step in the
+  parent run.
+
+`--timeout <seconds>` gives up after that long. There is no limit by default.
+
+The exit code says what `wait` returned on:
+
+| Code | Meaning                                                              |
+| ---- | -------------------------------------------------------------------- |
+| `0`  | The run settled as completed                                         |
+| `7`  | The run settled any other way (error, stopped, paused, interrupted)  |
+| `8`  | `--until step-change` saw a change                                   |
+| `9`  | `--until attention` saw something needing attention, run still going |
+| `10` | `--timeout` elapsed                                                  |
+| `2`  | Usage error, including a workflow or run that does not exist         |
+
+Text output is one line, for example `Run run-2026-10-03T12-00-00-000Z
+completed.`. When the run settled without completing, a second line gives the
+reason and the command that resumes it, as `run` and `continue` print.
+
+With `--json`, `wait` prints one document with `schemaVersion: 1`,
+`success`, `workflowKey`, `runRef`, `until`, `returnedOn` (`settled`,
+`step-change`, `attention`, or `timeout`), `status` (the run's execution state
+at the last read), `runnerAlive`, `currentStep` (zero-based), and
+`waitedSeconds`. A `step-change` or `attention` return adds `event` (`kind`
+and `step`; `events` lists every change seen in the same read), where `step` is
+spelled as `history show --step` takes it (`3` or `final:2`). A settled run adds
+the same `endReason`, `resumable`, `resumeAt`, and `nextCommand` fields that
+`history runs --json` rows carry.
+
+A step that is waiting for input in an interactive terminal is not recorded in
+the run, so `--until attention` cannot see it.
+
 ## Exit codes
 
 | Code | Meaning                                                                                                                                                                                         |
@@ -164,6 +227,10 @@ Use `--run` with `--workflow` to inspect a specific run.
 | `4`  | A step failed with a timeout that is not a configured execution guardrail                                                                                                                       |
 | `5`  | Interrupted with Ctrl+C, `SIGTERM` or a closed output pipe; the run is stopped and its runner lock released                                                                                     |
 | `6`  | The run stopped after reaching a configured execution guardrail                                                                                                                                 |
+| `7`  | `ctrlyoke wait` only: the run settled in any state other than completed (error, stopped, paused, or interrupted)                                                                                |
+| `8`  | `ctrlyoke wait` only: `--until step-change` saw a step, lane, or final-step pass start or end                                                                                                   |
+| `9`  | `ctrlyoke wait` only: `--until attention` saw something that needs a look while the run is still going                                                                                          |
+| `10` | `ctrlyoke wait` only: `--timeout` elapsed first                                                                                                                                                 |
 
 ## `ctrlyoke run`
 

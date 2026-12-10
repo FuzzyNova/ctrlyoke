@@ -186,6 +186,8 @@ import { usageCommand } from "./cli/UsageCommands";
 import { registerStatusCommand } from "./cli/StatusCommandDefinitions";
 import { registerServerCommand } from "./cli/ServerCommand";
 import { statusCommand } from "./cli/CliStatusCommand";
+import { registerWaitCommand } from "./cli/WaitCommandDefinitions";
+import { waitCommand } from "./cli/RunWaitCommand";
 import {
   CLI_CLOSED_PIPE_EXIT_CODE,
   exitQuietlyOnClosedPipe,
@@ -581,6 +583,18 @@ registerStatusCommand(program, {
       }),
       options.json === true,
       "status"
+    ),
+});
+
+registerWaitCommand(program, {
+  wait: (options) =>
+    handleHistoryCommand(
+      waitCommand(options, {
+        writeOut: (message) => console.log(message),
+        writeErr: (message) => console.error(message),
+      }),
+      options.json === true,
+      "wait"
     ),
 });
 

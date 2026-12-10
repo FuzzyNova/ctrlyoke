@@ -1617,6 +1617,41 @@ export const HISTORY_SHOW_STEP_SELECTORS = {
   LATEST: "latest",
 } as const;
 
+/** What `ctrlyoke wait --until` waits for. */
+export const WAIT_UNTIL_MODES = {
+  SETTLED: "settled",
+  STEP_CHANGE: "step-change",
+  ATTENTION: "attention",
+} as const;
+
+export type WaitUntilMode =
+  (typeof WAIT_UNTIL_MODES)[keyof typeof WAIT_UNTIL_MODES];
+
+/** What `ctrlyoke wait` returned on (`returnedOn` in its `--json` document). */
+export const WAIT_RETURN_REASONS = {
+  SETTLED: "settled",
+  STEP_CHANGE: "step-change",
+  ATTENTION: "attention",
+  TIMEOUT: "timeout",
+} as const;
+
+export type WaitReturnReason =
+  (typeof WAIT_RETURN_REASONS)[keyof typeof WAIT_RETURN_REASONS];
+
+/** The change or condition behind a `ctrlyoke wait` step-change or attention return. */
+export const WAIT_EVENT_KINDS = {
+  STEP_STARTED: "step-started",
+  STEP_ENDED: "step-ended",
+  FINAL_PASS_STARTED: "final-pass-started",
+  FINAL_PASS_ENDED: "final-pass-ended",
+  STEP_FAILED: "step-failed",
+  PAUSED: "paused",
+  USAGE_GUARD_PAUSE: "usage-guard-pause",
+} as const;
+
+export type WaitEventKind =
+  (typeof WAIT_EVENT_KINDS)[keyof typeof WAIT_EVENT_KINDS];
+
 export const HISTORY_SHOW_ATTEMPT_SELECTORS = {
   ALL: "all",
   LATEST: "latest",

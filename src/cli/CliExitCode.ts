@@ -19,6 +19,22 @@ export const CLI_INTERRUPTED_EXIT_CODE = 5;
 /** Guardrail stops have a dedicated non-zero code for automation callers. */
 export const CLI_GUARDRAIL_STOP_EXIT_CODE = 6;
 
+/**
+ * Exit codes used only by `ctrlyoke wait`. `0` (the run completed) and `2`
+ * (usage) keep their usual meanings; no other command returns these.
+ */
+/** `wait`: the run settled in any state other than completed. */
+export const CLI_WAIT_SETTLED_EXIT_CODE = 7;
+
+/** `wait --until step-change`: a step, lane or final-step pass started or ended. */
+export const CLI_WAIT_STEP_CHANGE_EXIT_CODE = 8;
+
+/** `wait --until attention`: something needs a look while the run is still going. */
+export const CLI_WAIT_ATTENTION_EXIT_CODE = 9;
+
+/** `wait`: `--timeout` elapsed before the run did what was asked. */
+export const CLI_WAIT_TIMEOUT_EXIT_CODE = 10;
+
 /** Report an unexpected CLI error and exit with the documented usage code. */
 export class CliUsageError extends Error {
   constructor(
