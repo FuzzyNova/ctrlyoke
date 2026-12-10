@@ -428,6 +428,7 @@ suite("CLI history inspection command parser", () => {
         calls.show = options;
       },
       search: async () => {},
+      delete: async () => {},
       trash: NOOP_TRASH_HANDLERS,
     });
 
@@ -519,6 +520,7 @@ suite("CLI history inspection command parser", () => {
       },
       steps: async () => {},
       search: async () => {},
+      delete: async () => {},
       trash: NOOP_TRASH_HANDLERS,
     });
 
@@ -564,6 +566,7 @@ suite("CLI history inspection command parser", () => {
         searchQuery = query;
         searchOptions = options;
       },
+      delete: async () => {},
       trash: NOOP_TRASH_HANDLERS,
     });
 

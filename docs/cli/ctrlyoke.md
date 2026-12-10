@@ -24,6 +24,7 @@ ctrlyoke history runs --workflow <key-or-name> [--cwd <path>] [--json]
 ctrlyoke history steps --workflow <key-or-name> [--run <ref|runId>] [--child <selector>] [--json] [--full-prompts]
 ctrlyoke history show --workflow <key-or-name> [--run <ref|runId>] [--child <selector>] [--step <selector>] [--attempt <n|latest|all>] [--json] [--summary|--events]
 ctrlyoke history search <query> [filters] [--json]
+ctrlyoke history delete --workflow <key-or-name> [--run <ref|runId>] [--cwd <path>] [--json]
 ctrlyoke history trash list|restore <id>|purge <id>|empty [--yes]
 ctrlyoke export --workflow <key-or-name> [--run <ref|runId>] --out <dir> [--with-snapshots] [--with-stream-deltas] [--no-changes] [--force] [--cwd <path>] [--json]
 ctrlyoke import <bundleDir> [--name <name>] [--again] [--continue] [--changes <worktree|checkout|skip>] [--cwd <path>] [--json]
@@ -934,6 +935,44 @@ required literal may parse every candidate document.
 `--json` emits one versioned JSON result blob bounded by `--limit` (up to 100
 results). This is deliberately different from `history show --json`, which
 emits NDJSON because a run can contain an unbounded stream of attempts.
+
+## `ctrlyoke history delete`
+
+Move one run, or a whole workflow, to Recently deleted without opening the
+dashboard:
+
+```bash
+ctrlyoke history delete --workflow release --run 7
+ctrlyoke history delete --workflow release
+```
+
+With `--run`, only that run moves. Without it, the whole workflow and every run
+in it moves, so `--run` is never defaulted to the latest run here. Nothing is
+erased: the command prints an entry id and the matching
+`ctrlyoke history trash restore <id>` command, so it does not ask first.
+
+It refuses a run that is executing, including one running in another process
+or in the dashboard, and a run with a running or paused sub-workflow run. Stop
+it first, then delete. A run that another workflow uses as prior context, or
+that has a pending rewind, is refused too. Usage errors and refusals exit with
+code `2`.
+
+`--json` prints one document:
+
+```json
+{
+  "schemaVersion": 1,
+  "deleted": {
+    "kind": "run",
+    "workflowKey": "release-2026-09-30T00-02-13-403",
+    "runRef": "run-2026-09-30T00-02-13-403Z",
+    "trashEntryId": "2026-09-30T00-02-13-403Z-1a2b3c4d",
+    "restoreCommand": "ctrlyoke history trash restore 2026-09-30T00-02-13-403Z-1a2b3c4d"
+  }
+}
+```
+
+`kind` is `run` or `lineage`; `runRef` is present only for a run.
 
 ## `ctrlyoke history trash`
 

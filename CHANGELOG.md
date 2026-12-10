@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `ctrlyoke history delete --workflow <key> [--run <ref>]` moves a run, or a whole workflow, to Recently deleted from the command line, and prints the `history trash restore` command that undoes it. It refuses a run that is executing (in any process) or that has a running or paused sub-workflow run.
 - For security, a server setting committed to a workspace's `.ctrlyoke/settings.json` that enables auto-start, listens beyond loopback, names TLS certificate/key files, or sets `server.publicHostname` now needs approval once before it takes effect. Disabling HTTPS also needs approval when the user's own settings enable it. `ctrlyoke run` ignores pending server settings, while `ctrlyoke server` asks in a terminal or warns and uses safe values when non-interactive. Server settings changed in the dashboard do not need approval. Trust prompts now describe both program-running and hosted-server settings.
 
 ### Fixed

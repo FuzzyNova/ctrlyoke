@@ -200,6 +200,7 @@ import {
 } from "./cli/HistoryCommands";
 import {
   emptyTrashCommand,
+  deleteHistoryCommand,
   listTrashCommand,
   purgeTrashCommand,
   restoreTrashCommand,
@@ -469,6 +470,12 @@ registerHistoryCommands(program, {
       stepsHistoryCommand(options, createHistoryInspectionCommandIo()),
       options.json === true,
       "history steps"
+    ),
+  delete: (options) =>
+    handleHistoryCommand(
+      deleteHistoryCommand(options, createHistoryInspectionCommandIo()),
+      options.json === true,
+      "history delete"
     ),
   search: (query, options) =>
     handleHistoryCommand(
