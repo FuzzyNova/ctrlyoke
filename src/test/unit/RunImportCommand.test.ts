@@ -198,6 +198,10 @@ suite("RunImportCommand", () => {
             runRef: "run-imported" as never,
             viewOnlyReason:
               "The bundle's continuation step does not match its runtime state; it was imported view-only.",
+            // The real importer also lists the same reason as a warning.
+            warnings: [
+              "The bundle's continuation step does not match its runtime state; it was imported view-only.",
+            ],
           }),
         },
         continueRun: async () => {
@@ -219,6 +223,13 @@ suite("RunImportCommand", () => {
         warning.includes("--continue was ignored:") &&
         warning.includes("does not match its runtime state")
       )
+    );
+    assert.strictEqual(
+      result.warnings.filter((warning) =>
+        warning.includes("does not match its runtime state")
+      ).length,
+      1,
+      "the view-only reason is reported once"
     );
     assert.strictEqual(exitCode, undefined);
   });

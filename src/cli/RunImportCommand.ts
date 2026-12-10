@@ -126,11 +126,18 @@ export async function importRunCommand(
       );
     }
     if (imported.status === RUN_IMPORT_STATUSES.IMPORTED) {
-      if (options.continue && imported.viewOnlyReason)
-        warnings.push(`--continue was ignored: ${imported.viewOnlyReason}`);
-      if (imported.placement?.warning)
-        warnings.push(imported.placement.warning);
-      warnings.push(...(imported.warnings ?? []));
+      // The "ignored" warning already states the view-only reason, so the
+      // importer's own copy of that same reason is dropped below.
+      const ignoredReason = options.continue
+        ? imported.viewOnlyReason
+        : undefined;
+      if (ignoredReason)
+        warnings.push(`--continue was ignored: ${ignoredReason}`);
+      for (const warning of [
+        ...(imported.placement?.warning ? [imported.placement.warning] : []),
+        ...(imported.warnings ?? []),
+      ])
+        if (warning !== ignoredReason) warnings.push(warning);
     }
     for (const warning of warnings)
       if (!options.json) io.writeOut(`Warning: ${warning}`);
