@@ -2281,13 +2281,61 @@ suite("WorkflowInstance runtime transitions", () => {
       (instance as any).getRunAddress = () => ({ workflowKey, runRef });
       await startQueueExecution(instance);
 
-      await instance.shutdown();
+      await instance.shutdown(RUN_CANCEL_CAUSES.HOST_SHUTDOWN);
 
       const persisted = JSON.parse(await fs.readFile(runFilePath, "utf8"));
       assert.strictEqual(
         persisted._runtime.cancelCause,
         RUN_CANCEL_CAUSES.HOST_SHUTDOWN
       );
+    } finally {
+      await instance?.outputHistoryManager.flushPendingIndexRefresh();
+      await fs.rm(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  test("shutdown without a cause (the CLI's Ctrl+C) records no cancel cause", async () => {
+    const platform = new MockPlatform();
+    const tempDir = await fs.mkdtemp(
+      path.join(os.tmpdir(), "ctrlyoke-shutdown-nocause-cli-")
+    );
+    let instance: WorkflowInstance | undefined;
+
+    try {
+      instance = new WorkflowInstance(
+        platform,
+        undefined,
+        new MockIntegrationFactory(platform),
+        () => new MockHarnessIntegration(undefined, false),
+        () => {},
+        () => {},
+        tempDir
+      );
+      const steps: PromptStep[] = [{ prompt: "one" }, { prompt: "two" }];
+      const workingFilePath = await instance.promptQueue.createWorkingFile(
+        "shutdown-nocause-cli",
+        steps,
+        tempDir
+      );
+      instance.promptQueue.loadPrompts({ steps }, workingFilePath);
+      const workflowKey = "shutdown-nocause-2026-01-01T00-00-00" as WorkflowKey;
+      const runRef = "run-2026-01-01T00-00-00-000Z" as RunRef;
+      const runFilePath = WorkflowPaths.runFilePath(
+        tempDir,
+        workflowKey,
+        runRef
+      );
+      await writeTrustedRunFile(runFilePath, {
+        steps,
+        _runtime: { currentIndex: 0, executionState: EXECUTION_STATES.RUNNING },
+      });
+      (instance as any).getRunAddress = () => ({ workflowKey, runRef });
+      await startQueueExecution(instance);
+
+      await instance.shutdown();
+
+      const persisted = JSON.parse(await fs.readFile(runFilePath, "utf8"));
+      assert.strictEqual(persisted._runtime.cancelCause, undefined);
     } finally {
       await instance?.outputHistoryManager.flushPendingIndexRefresh();
       await fs.rm(tempDir, { recursive: true, force: true });

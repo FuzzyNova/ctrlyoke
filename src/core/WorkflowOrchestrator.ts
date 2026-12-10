@@ -166,6 +166,7 @@ import {
   INSERT_STEP_SOURCES,
   INSERT_STEP_SOURCE_LABELS,
   type InsertStepSource,
+  type RunCancelCause,
 } from "../types/DashboardConstants";
 import {
   buildSubWorkflowReferenceStep,
@@ -9009,14 +9010,17 @@ export class WorkflowOrchestrator
   // Dispose
   // ─────────────────────────────────────────────────────────────────────────
 
-  /** Gracefully stop active instances and flush durable state before disposal. */
-  async shutdown(): Promise<void> {
+  /**
+   * Gracefully stop active instances and flush durable state before disposal.
+   * `cause` is recorded on each run this cancels (see `WorkflowInstance.shutdown`).
+   */
+  async shutdown(cause?: RunCancelCause): Promise<void> {
     const instances = new Set([
       ...this.instances.values(),
       ...this.retiredInstances.values(),
     ]);
     const results = await Promise.allSettled(
-      [...instances].map((instance) => instance.shutdown())
+      [...instances].map((instance) => instance.shutdown(cause))
     );
     for (const result of results) {
       if (result.status === "rejected") {

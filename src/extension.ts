@@ -65,6 +65,7 @@ import {
   VSCODE_YAML_EXTENSION_ID,
   VSCODE_COMMANDS,
   VSCODE_GIT_COMMANDS,
+  RUN_CANCEL_CAUSES,
   type UserFeedbackSeverity,
 } from "./types/DashboardConstants";
 import type { RunnerHostIdentity } from "./types/CtrlYokeTypes";
@@ -2081,7 +2082,7 @@ export async function deactivate(): Promise<void> {
     // benefit — each signals a different layer of the same exit.
     await Promise.all([
       getPtyProcessManager()?.gracefulShutdownAllAiCliSessions(),
-      workflowOrchestrator?.shutdown(),
+      workflowOrchestrator?.shutdown(RUN_CANCEL_CAUSES.HOST_SHUTDOWN),
     ]);
 
     hostedServer?.dispose();

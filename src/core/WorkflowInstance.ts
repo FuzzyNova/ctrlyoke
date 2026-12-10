@@ -183,7 +183,7 @@ import {
   type ApprovalDecision,
   INSERT_STEP_SOURCES,
   INSERT_STEP_SOURCE_LABELS,
-  RUN_CANCEL_CAUSES,
+  type RunCancelCause,
   type InsertStepSource,
 } from "../types/DashboardConstants";
 import type { IDashboardSink } from "../types/IDashboardSink";
@@ -1842,8 +1842,12 @@ export class WorkflowInstance
    * startup normalization, which removes it without touching the paused state.
    *
    * Ordinary view disposal remains synchronous.
+   *
+   * `cause` is recorded on a run this cancels (`_runtime.cancelCause`) so its
+   * history can say why it stopped. Only a host going away passes one; the
+   * CLI's own Ctrl+C does not, so that run keeps deriving `interrupted`.
    */
-  async shutdown(): Promise<void> {
+  async shutdown(cause?: RunCancelCause): Promise<void> {
     const status = this.workflowRuntime.status;
     const preservePausingWorktree =
       Boolean(this.executionWorkspace.worktree) &&
@@ -1889,12 +1893,12 @@ export class WorkflowInstance
     // Last, so the cancel's own runtime writes cannot drop it. It is how a run
     // history can tell a host shutdown from a user stop (`hostShutdown`).
     const stateRoot = this.getStateRoot();
-    if (cancelledRun && stateRoot && !cancelledRun.child) {
+    if (cause && cancelledRun && stateRoot && !cancelledRun.child) {
       await WorkingFileManager.markCancelCauseAtRun(
         stateRoot,
         cancelledRun.workflowKey,
         cancelledRun.runRef,
-        RUN_CANCEL_CAUSES.HOST_SHUTDOWN
+        cause
       ).catch((error) =>
         Log.warn(
           `[inst:${this.id.slice(0, 8)}] Failed to record the shutdown cause:`,
