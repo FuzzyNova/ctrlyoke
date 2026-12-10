@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `run --json` and `continue --json` no longer count worktree setup attempts as step attempts.
 - Untouched managed worktree branches are deleted after no-change runs and failed setup even when their base isn't merged into the source checkout's current branch.
 - Stopping a managed worktree run while Continue is still setting it up no longer merges work from the earlier, unfinished run.
+- Follow-up output that arrives after a step finishes now appears at the end of that step's output right away. Before, if the dashboard had reloaded the run while it was executing, the follow-up was added to an earlier part of the step's output. A command that finished during the follow-up also kept showing as running until you switched away from the workflow and back.
 
 - Saving workspace hooks or MCP servers keeps committed entries that are still awaiting trust approval.
 - A forward `read_notes` cursor no longer marks earlier unread notes as read.

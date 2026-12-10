@@ -7,6 +7,7 @@ import { getOutputContextWindow } from "../../../../utils/OutputContextWindow";
  */
 import { describe, it, expect, beforeEach } from "vitest";
 import { useWorkflowStore } from "@store/workflowStore";
+import { mapOrderedHistoryEntriesToMessages } from "@/utils/outputProjection";
 import {
   CLI_EVENT_TYPES,
   EXECUTION_STATES,
@@ -859,6 +860,124 @@ describe("appendStreamingEvents", () => {
       expect(entry.cliOutput.structured?.events).toHaveLength(0);
     }
   );
+
+  it("files follow-up activity after a hydrated timeline instead of onto an older slice", () => {
+    // A mid-run reload hydrates the timeline: the attempt's activity slices
+    // carry timeline sequences (136..140 here) while liveSequence only counts
+    // ordered entries. A follow-up batch arrives without a sequence.
+    store().loadWorkflow({ fileName: "wf.yaml", steps: [makePrompt()] });
+    const target = { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 } as const;
+    const t0 = 1_000;
+    const history: WorkflowOutputHistory = {
+      workflowId: "wf-follow-up",
+      runId: 1,
+      startedAt: t0,
+      executionState: EXECUTION_STATES.RUNNING,
+      promptOutputs: {},
+      orderedEntries: [
+        {
+          kind: OUTPUT_HISTORY_KINDS.CLI,
+          target,
+          runIndex: 0,
+          attemptIndex: 0,
+          cliOutput: makeOutput({
+            isStreaming: true,
+            timestampMs: t0,
+            structured: {
+              events: [{ type: "text", data: { text: "early" } }],
+              metadata: {},
+            },
+          }),
+          timestampMs: t0,
+          sequence: 136,
+        },
+      ],
+      activityEntries: [136, 137, 138, 139, 140].map((sequence) => ({
+        timestampMs: t0 + sequence,
+        sequence,
+        target,
+        runIndex: 0,
+        attemptIndex: 0,
+        phase: EXECUTION_PHASES.PROMPT,
+        kind: OUTPUT_ACTIVITY_KINDS.STRUCTURED,
+        events: [
+          {
+            type: CLI_EVENT_TYPES.TEXT,
+            timestamp: t0 + sequence,
+            data: { text: `early ${sequence}` },
+          },
+        ],
+      })),
+    };
+    store().hydrateLiveRunHistory(history);
+    expect(store().liveSequence).toBeLessThanOrEqual(140);
+
+    const bash = {
+      type: CLI_EVENT_TYPES.BASH_COMMAND,
+      timestamp: t0 + 420,
+      data: { command: "git status", status: "initiated", toolCallId: "T1" },
+    };
+    store().appendStreamingEvents(
+      0,
+      [bash],
+      0,
+      0,
+      EXECUTION_PHASES.PROMPT,
+      t0 + 420,
+      420
+    );
+    store().appendLiveEntry({
+      kind: OUTPUT_HISTORY_KINDS.CLI,
+      target,
+      runIndex: 0,
+      attemptIndex: 0,
+      cliOutput: makeOutput({ timestampMs: t0 }),
+      timestampMs: t0,
+      sequence: store().liveSequence,
+    });
+
+    // SessionActivityRecorder forwards these with no phase and no sequence.
+    store().appendStreamingEvents(0, [
+      {
+        type: CLI_EVENT_TYPES.TOOL_RESULT,
+        timestamp: t0 + 430,
+        data: { toolCallId: "T1", result: { success: true, output: "ok" } },
+      },
+    ]);
+    store().appendStreamingEvents(0, [
+      {
+        type: CLI_EVENT_TYPES.TEXT,
+        timestamp: t0 + 431,
+        data: { text: "final words" },
+      },
+    ]);
+
+    const activities = store().liveActivityEntries;
+    // The hydrated slices are untouched.
+    for (const sequence of [136, 137, 138, 139, 140]) {
+      const slice = activities.find((entry) => entry.sequence === sequence);
+      expect(slice?.events).toEqual([
+        expect.objectContaining({ data: { text: `early ${sequence}` } }),
+      ]);
+    }
+    const followUps = activities.filter((entry) => entry.sequence > 420);
+    expect(followUps.flatMap((entry) => entry.events ?? [])).toEqual([
+      expect.objectContaining({ type: CLI_EVENT_TYPES.FOLLOW_UP_RESUMED }),
+      expect.objectContaining({ type: CLI_EVENT_TYPES.TOOL_RESULT }),
+      expect.objectContaining({ data: { text: "final words" } }),
+    ]);
+
+    const bashRow = mapOrderedHistoryEntriesToMessages(
+      store().liveOrderedEntries,
+      activities
+    ).find((message) => message.sequence === 420);
+    expect(bashRow?.activityEvents).toEqual([
+      expect.objectContaining({
+        type: CLI_EVENT_TYPES.BASH_COMMAND,
+        data: expect.objectContaining({ status: OPERATION_STATUS.COMPLETED }),
+      }),
+    ]);
+  });
 
   it("refreshes elapsed time when follow-up activity is merged into a completed entry", () => {
     store().loadWorkflow({ fileName: "wf.yaml", steps: [makePrompt()] });

@@ -674,6 +674,32 @@ function activityEntryKey(entry: OutputActivityEntry): string {
   return `${cliEntryIdentityKey(entry)}:${entry.kind}`;
 }
 
+/**
+ * Sequence for an activity pushed without a timeline sequence: the
+ * post-completion follow-up activity `SessionActivityRecorder` forwards before
+ * it is persisted.
+ *
+ * `liveSequence` only counts ordered entries, so after a timeline hydrate
+ * (`hydrateLiveRunHistory`) it trails the timeline sequences the activity
+ * entries carry. `mergeActivityEntry` matches on sequence, so reusing it glued
+ * the follow-up onto an older slice of the same attempt, far up the output:
+ * its text never showed at the end, and a tool result filed ahead of its
+ * command left that command painted as still running.
+ */
+function unusedActivitySequence(
+  state: Pick<WorkflowState, "liveActivityEntries" | "historyOutputs">,
+  liveSequence: number
+): number {
+  let next = liveSequence;
+  for (const entry of state.liveActivityEntries) {
+    next = Math.max(next, entry.sequence + 1);
+  }
+  for (const entry of state.historyOutputs?.activityEntries ?? []) {
+    next = Math.max(next, entry.sequence + 1);
+  }
+  return next;
+}
+
 function mergeActivityEntry(
   entries: readonly OutputActivityEntry[],
   incoming: OutputActivityEntry
@@ -995,7 +1021,7 @@ function appendStreamingEventsToOutputState(
 
   const activityEntry: OutputActivityEntry = {
     timestampMs: timestampMs ?? Date.now(),
-    sequence: sequence ?? liveSequence,
+    sequence: sequence ?? unusedActivitySequence(state, liveSequence),
     target,
     runIndex,
     attemptIndex,
@@ -1047,7 +1073,7 @@ function appendStreamingChunkToActivityState(
 > {
   const activityEntry: OutputActivityEntry = {
     timestampMs: timestampMs ?? Date.now(),
-    sequence: sequence ?? state.liveSequence,
+    sequence: sequence ?? unusedActivitySequence(state, state.liveSequence),
     target,
     runIndex,
     attemptIndex,
@@ -1061,10 +1087,7 @@ function appendStreamingChunkToActivityState(
   );
   return {
     liveActivityEntries,
-    liveSequence: Math.max(
-      state.liveSequence + 1,
-      (sequence ?? state.liveSequence) + 1
-    ),
+    liveSequence: Math.max(state.liveSequence + 1, activityEntry.sequence + 1),
     historyOutputs: state.historyOutputs
       ? {
           ...state.historyOutputs,
