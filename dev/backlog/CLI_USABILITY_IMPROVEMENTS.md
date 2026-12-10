@@ -256,27 +256,55 @@ to resume.
     `StepKindBranchGuard` (the round's only `npm test` failure), and its
     `CONTINUE_STEP_KINDS` duplicated `STEP_TYPES`.
 
+- **Round 4 (reviewed 2026-12-10, pass 5):**
+  - Item 1/6 hardening (~c262c81f2, merged in ~38d4563c6): `--follow --child`
+    watches the child's own state and `events.jsonl` (liveness from the root's
+    lock, since a child has none of its own); `JsonlTail.readNewLines` hands
+    lines over per chunk; `ResolverDefinitionState` carries the definition
+    across follow batches; a timeline rollback re-reads from byte 0 and dedupes
+    by sequence; `ReadErrorTolerance` shared by `watchRun` and the follow;
+    awaiting-input events name the attempt actually waiting; `history runs
+--json` scans warnings through `mapWithConcurrency` (8). Review fix
+    ~1ce34bc81: the follow's pump results repeated `"failed"`/`"idle"`
+    literals (the round's only `npm test` failure, in `find-hardcoded-strings`).
+  - Item 4 hardening (~541cc2f29, merged by hand in ~8ff3f37d8 after a
+    CHANGELOG conflict): `ENOENT` tolerance restored in `classifyManagedPath`;
+    `assertManagedCheckoutUsable` shared by the real check and the preview;
+    appended index via `resolveQueueInsertIndex`; appended `parallelGroups`;
+    final-step harness in the quota check; `getFinalStepContinuationPlan` and
+    friends in `StepStatusDerivation.ts`, shared by `PromptQueue`,
+    `WorkflowStartupPipeline` and the preview (reviewed as
+    behavior-preserving).
+  - Item 8, first cut (~6afb475ea): `--wait-for-quota` on
+    `run`/`rerun`/`continue`/`append`, CLI-only. **Not accepted as done**:
+    the run ends `error` and releases its runner lock before the CLI waits,
+    so `wait` exits `7`, `status`/MCP/dashboard offer Resume, and a second
+    `continue` during the wait races this process's later `instance.resume()`.
+    The quota lookup also uses the settings' default harness instead of the
+    run's (`cli.ts` `quotaHarness = harness`; the `Ended:` line and
+    `--json` `endReason` share that bug), so a Codex limit under a Claude
+    default is never recognized. Reworked in round 5.
+
 ### Next
 
-- **Round 4 (queued 2026-12-10), three lanes:**
-  - Harden `--follow` and the watcher (review findings): `--follow --child`
-    settles on the root run instead of the child; `JsonlTail` buffers the
-    whole timeline on its first read (OOM risk on a large `events.jsonl`);
-    followed attempts lose the run's current definition (`streamFromEvents`
-    resets it per batch); a timeline rollback makes the follow fail; follow
-    reads don't get the 30 s read-error tolerance; awaiting-input events name
-    the group's index for a lane; `history runs --json` scans every completed
-    run's timeline at once (bound the concurrency).
-  - Harden `--dry-run` (review findings): restore `ENOENT` tolerance in
-    `classifyManagedPath` that the refactor narrowed on the real `continue`
-    path; preview "reused" where `continue` would refuse (branch checked out
-    elsewhere); appended-step index with disabled steps; appended
-    `parallelGroups`; quota check on the final step's harness.
-  - Item 8 (`--wait-for-quota`).
-- **Round 5:** a live dashboard push of `endReason` and `warnings` when a run
-  ends while shown (both refresh only on `RUN_VIEW_LOADED`), with the
-  warnings scan cached or moved off the dashboard's `routeQueue` path; then a
-  requirement-by-requirement sweep of the whole spec.
+- **Round 5 (queued 2026-12-10), two lanes:**
+  - Rework item 8 into a real pause: the executor pauses the run (runner lock
+    held, `pauseReason` with `resumeAt`) instead of ending `error`, the CLI's
+    existing usage-guard resume loop resumes the same step, and the quota
+    lookup uses the run's harness (fixing the `Ended:`/`endReason` path too).
+    Announce the wait on stderr under `--json`/`--quiet`. Cover a quota stop
+    inside a child workflow or say in the docs that it is not covered.
+  - Live dashboard push of `endReason` and `warnings` when a run ends while
+    shown (both refresh only on `RUN_VIEW_LOADED` today), with the warnings
+    scan cached per run so the `routeQueue` path doesn't re-scan
+    `events.jsonl` on every view load.
+- **Round 6:** requirement-by-requirement sweep of the whole spec against the
+  code, plus the deferred small items: `AwaitingInputRecorder` holds one flag
+  per instance, so a second lane waiting while the first still waits is not
+  recorded (needs a per-target flag in `WorkflowInstance`); the unused
+  `loopIndex` in `getFinalStepContinuationPlan` disagrees with the real
+  continuation (`loopCount + 1` vs highest history `loopIndex + 1`), so
+  remove it or derive it the same way.
 
 ### Decisions
 
@@ -375,5 +403,22 @@ to resume.
   2026-12-11 15:47 UTC and Claude Code's 5-hour window is at 63%, so two lanes
   run on Claude Code `sonnet` and the dry-run lane on Antigravity
   (`gemini-4-neon-high`).
+
+- **`--follow` and a timeline rollback.** The follow renders events as they
+  are appended; if `TimelineRecorder` later rolls back uncommitted events and
+  reuses their sequence numbers, the follow keeps what it already printed and
+  skips the reused sequences. Accepted: rollbacks are rare (a failed manifest
+  write) and `history show` afterwards shows the committed record.
+- **Item 8 must be a real pause.** The spec's "pauses until the reset time"
+  is kept: during the wait the run is `paused` with a `resumeAt` and holds its
+  runner lock (as a CLI usage-guard pause does through
+  `resolveRunEndReservation`), so `wait`, `status`, MCP and the dashboard
+  show a paused run instead of an error a supervisor might resume. Whether it
+  reuses `PAUSE_REASON_CODES.USAGE_GUARD` or adds a code is the round-5 step's
+  call; a new code must be additive.
+- **Harness spread, round 5:** Codex's week still reads 89% (stale) until
+  2026-12-11 15:47 UTC and Claude Code's 5-hour window is at 77%, so the
+  quota rework runs on Claude Code `sonnet` and the dashboard lane on
+  Antigravity (`gemini-4-neon-high`).
 
 No open questions for Nathan yet.
