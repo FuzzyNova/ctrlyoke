@@ -126,6 +126,8 @@ export async function importRunCommand(
       );
     }
     if (imported.status === RUN_IMPORT_STATUSES.IMPORTED) {
+      if (options.continue && imported.viewOnlyReason)
+        warnings.push(`--continue was ignored: ${imported.viewOnlyReason}`);
       if (imported.placement?.warning)
         warnings.push(imported.placement.warning);
       warnings.push(...(imported.warnings ?? []));
@@ -136,6 +138,7 @@ export async function importRunCommand(
       options.continue &&
       header.manifest.continuation &&
       imported.status === RUN_IMPORT_STATUSES.IMPORTED &&
+      !imported.viewOnlyReason &&
       imported.placement?.canContinue !== false &&
       (imported.placement?.target === RUN_CHANGES_TARGETS.SKIP ||
         imported.placement?.applied !== false) &&

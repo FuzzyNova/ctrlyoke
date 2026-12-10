@@ -2,7 +2,7 @@
 
 - **Found:** 2026-12-09 by bug-hunt final step (pass 13)
 - **Area:** `src/cli/RunImportCommand.ts`, `src/core/orchestration/RunBundleImporter.ts`
-- **Severity:** medium
+- **Resolution:** fixed in this commit
 
 ## Symptom
 

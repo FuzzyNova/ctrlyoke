@@ -77,6 +77,8 @@ export type RunBundleImportResult =
       status: typeof RUN_IMPORT_STATUSES.IMPORTED;
       workflowKey: WorkflowKey;
       runRef: RunRef;
+      /** Why this imported run is view-only and cannot be continued. */
+      viewOnlyReason?: string;
       placement?: RunChangesPlacement;
       /** Children the import left out (unreadable), with the reason. */
       warnings?: string[];
@@ -188,6 +190,9 @@ export class RunBundleImporter {
     let runFile: WorkingFile | undefined;
     let executionRoot = options.workspaceRoot;
     let placement: RunChangesPlacement | undefined;
+    let viewOnlyReason = continuationMismatch
+      ? RUN_BUNDLE_CONTINUATION_MISMATCH_REASON
+      : undefined;
     let placementRollback: (() => Promise<void>) | undefined;
     async function* drafts() {
       for await (const event of streamRunBundleEvents(header, options)) {
@@ -292,6 +297,7 @@ export class RunBundleImporter {
                   const reason =
                     placement.warning ??
                     "workspace changes could not be placed";
+                  viewOnlyReason = reason;
                   return {
                     runtimeState: normalizeImportedRuntime(
                       header.runtime,
@@ -329,6 +335,7 @@ export class RunBundleImporter {
         status: RUN_IMPORT_STATUSES.IMPORTED,
         workflowKey: materialized.workflowKey,
         runRef: materialized.runRef,
+        ...(viewOnlyReason ? { viewOnlyReason } : {}),
         ...(warnings.length > 0 ? { warnings } : {}),
         ...(placement
           ? {

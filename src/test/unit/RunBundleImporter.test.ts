@@ -875,6 +875,7 @@ suite("RunBundleImporter", () => {
       });
       assert.strictEqual(result.status, "imported");
       if (result.status !== "imported") return;
+      assert.match(result.viewOnlyReason ?? "", /does not match/);
       assert.match(result.warnings?.join(" ") ?? "", /imported view-only/);
       const imported = JSON.parse(
         await fs.readFile(
@@ -1037,6 +1038,7 @@ suite("RunBundleImporter", () => {
     assert.strictEqual(result.status, "imported");
     if (result.status !== "imported") return;
     assert.strictEqual(result.placement?.applied, false);
+    assert.match(result.viewOnlyReason ?? "", /Base commit .* unavailable/);
     assert.match(result.placement?.warning ?? "", /push\/fetch commit/);
     const runFile = JSON.parse(
       await fs.readFile(
