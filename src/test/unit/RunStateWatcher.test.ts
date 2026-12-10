@@ -6,12 +6,14 @@ import {
   AwaitingInputTail,
   JsonlTail,
   RUN_LOCK_STATES,
+  ReadErrorTolerance,
   diffRunSnapshots,
   readRunLockState,
   readRunSnapshot,
   snapshotFromRunFile,
   watchRun,
   type RunSnapshot,
+  type RunSnapshotSource,
   type RunWatchFile,
 } from "../../core/orchestration/RunStateWatcher";
 import {
@@ -433,6 +435,51 @@ suite("RunStateWatcher", () => {
     });
   });
 
+  suite("a child run", () => {
+    const child = [{ segment: "step-1", attempt: 1 }] as unknown as NonNullable<
+      RunSnapshotSource["child"]
+    >;
+
+    test("is read from its own state, with liveness from the root's lock", async () => {
+      // The root says it is stopped; only the child's own file says it runs.
+      await writeRun(file([{}], { executionState: EXECUTION_STATES.STOPPED }));
+      const childState = file([{ startedAt: 1 }]);
+      const result = await readRunSnapshot(
+        { ...source(), child },
+        {
+          readChildFile: async () => childState,
+          readLockState: async (lockSource) => {
+            assert.strictEqual(lockSource.runRef, RUN_REF, "the root's lock");
+            return RUN_LOCK_STATES.ACTIVE;
+          },
+        }
+      );
+      assert.strictEqual(result.executionState, EXECUTION_STATES.RUNNING);
+      assert.strictEqual(result.lock, RUN_LOCK_STATES.ACTIVE);
+    });
+  });
+
+  suite("ReadErrorTolerance", () => {
+    test("reports a failure at once until a read has succeeded", () => {
+      const tolerance = new ReadErrorTolerance(1000, () => 0);
+      assert.strictEqual(tolerance.failed(), true);
+    });
+
+    test("tolerates failures for the window after a good read, then reports", () => {
+      let now = 0;
+      const tolerance = new ReadErrorTolerance(1000, () => now);
+      tolerance.succeeded();
+      assert.strictEqual(tolerance.failed(), false);
+      now = 999;
+      assert.strictEqual(tolerance.failed(), false);
+      now = 1000;
+      assert.strictEqual(tolerance.failed(), true);
+      tolerance.succeeded();
+      now = 5000;
+      assert.strictEqual(tolerance.failed(), false, "the window restarts");
+    });
+  });
+
   suite("JsonlTail", () => {
     const file = () => WorkflowPaths.eventsPath(root, WORKFLOW_KEY, RUN_REF);
 
@@ -441,21 +488,37 @@ suite("RunStateWatcher", () => {
       await fs.writeFile(file(), content);
     }
 
+    /** Everything one read delivers, and whether it restarted. */
+    async function collect(
+      tail: JsonlTail
+    ): Promise<{ lines: string[]; restarted: boolean }> {
+      const lines: string[] = [];
+      const { restarted } = await tail.readNewLines((chunk) => {
+        lines.push(...chunk);
+      });
+      return { lines, restarted };
+    }
+
     test("returns only complete lines and holds a torn one", async () => {
       await reset('{"a":1}\n{"b":');
       const tail = new JsonlTail(file());
-      assert.deepStrictEqual((await tail.readNewLines()).lines, ['{"a":1}']);
+      assert.deepStrictEqual((await collect(tail)).lines, ['{"a":1}']);
       await fs.appendFile(file(), "2}\n");
-      assert.deepStrictEqual((await tail.readNewLines()).lines, ['{"b":2}']);
-      assert.deepStrictEqual((await tail.readNewLines()).lines, []);
+      assert.deepStrictEqual((await collect(tail)).lines, ['{"b":2}']);
+      assert.deepStrictEqual((await collect(tail)).lines, []);
     });
 
-    test("skipToEnd keeps only the last line and continues after it", async () => {
+    test("skipToEnd keeps only the last lines and continues after them", async () => {
       await reset('{"n":1}\n{"n":2}\n{"n":3}\n{"n"');
       const tail = new JsonlTail(file());
-      assert.strictEqual(await tail.skipToEnd(), '{"n":3}');
+      assert.deepStrictEqual(await tail.skipToEnd(), ['{"n":3}']);
       await fs.appendFile(file(), ":4}\n");
-      assert.deepStrictEqual((await tail.readNewLines()).lines, ['{"n":4}']);
+      assert.deepStrictEqual((await collect(tail)).lines, ['{"n":4}']);
+      await reset('{"n":1}\n{"n":2}\n{"n":3}\n');
+      assert.deepStrictEqual(await new JsonlTail(file()).skipToEnd(2), [
+        '{"n":2}',
+        '{"n":3}',
+      ]);
     });
 
     test("a multi-byte character split across reads is kept whole", async () => {
@@ -465,30 +528,84 @@ suite("RunStateWatcher", () => {
       await reset("");
       await fs.writeFile(file(), bytes.subarray(0, cut));
       const tail = new JsonlTail(file());
-      assert.deepStrictEqual((await tail.readNewLines()).lines, []);
+      assert.deepStrictEqual((await collect(tail)).lines, []);
       await fs.appendFile(file(), bytes.subarray(cut));
-      assert.deepStrictEqual((await tail.readNewLines()).lines, [
-        line.trimEnd(),
-      ]);
+      assert.deepStrictEqual((await collect(tail)).lines, [line.trimEnd()]);
     });
 
     test("reports a replaced file as restarted and reads it from the top", async () => {
       await reset('{"old":1}\n{"old":2}\n');
       const tail = new JsonlTail(file());
-      await tail.readNewLines();
+      await collect(tail);
       await reset('{"new":1}\n');
-      assert.deepStrictEqual(await tail.readNewLines(), {
-        lines: ['{"new":1}'],
-        restarted: true,
-      });
+      let restartedBeforeLines = false;
+      const lines: string[] = [];
+      const result = await tail.readNewLines(
+        (chunk) => {
+          lines.push(...chunk);
+        },
+        () => {
+          restartedBeforeLines = lines.length === 0;
+        }
+      );
+      assert.deepStrictEqual(lines, ['{"new":1}']);
+      assert.strictEqual(result.restarted, true);
+      assert.ok(restartedBeforeLines, "onRestart runs before the new lines");
     });
 
     test("a file that does not exist yet is not a restart", async () => {
       await fs.rm(file(), { force: true });
-      assert.deepStrictEqual(await new JsonlTail(file()).readNewLines(), {
+      assert.deepStrictEqual(await collect(new JsonlTail(file())), {
         lines: [],
         restarted: false,
       });
+    });
+
+    test("delivers lines a chunk at a time, never the whole file at once", async () => {
+      const total = 2000;
+      const content = Array.from(
+        { length: total },
+        (_, index) => JSON.stringify({ n: index }) + "\n"
+      ).join("");
+      const data = Buffer.from(content);
+      const CHUNK = 256;
+      let largestRead = 0;
+      const tail = new JsonlTail(file(), 0, async (_path, offset) => {
+        const slice = data.subarray(offset, offset + CHUNK);
+        largestRead = Math.max(largestRead, slice.length);
+        return { data: slice, size: data.length };
+      });
+      let batches = 0;
+      let largestBatch = 0;
+      let seen = 0;
+      await tail.readNewLines((lines) => {
+        batches++;
+        largestBatch = Math.max(largestBatch, lines.length);
+        seen += lines.length;
+      });
+      assert.strictEqual(seen, total);
+      assert.ok(batches > total / 40, `delivered in ${batches} batches`);
+      assert.ok(
+        largestBatch < 40,
+        `a batch held ${largestBatch} of ${total} lines`
+      );
+    });
+
+    test("a handler that returns false stops the read", async () => {
+      await reset('{"a":1}\n{"b":2}\n');
+      const tail = new JsonlTail(file(), 0, async (_path, offset) => {
+        const data = Buffer.from('{"a":1}\n{"b":2}\n').subarray(
+          offset,
+          offset + 8
+        );
+        return { data, size: 16 };
+      });
+      const lines: string[] = [];
+      await tail.readNewLines((chunk) => {
+        lines.push(...chunk);
+        return false;
+      });
+      assert.deepStrictEqual(lines, ['{"a":1}']);
     });
   });
 
@@ -593,6 +710,23 @@ suite("RunStateWatcher", () => {
       assert.strictEqual((await tail.refresh())?.selector, "4");
       await reset("");
       assert.strictEqual(await tail.refresh(), undefined);
+    });
+
+    test("reading a large events file does not buffer it as one array", async () => {
+      const filler = JSON.stringify({ eventType: "cliOutputRecorded" }) + "\n";
+      await reset(
+        awaitingLine(true, { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 1 }, 5) +
+          filler.repeat(5000)
+      );
+      const sizes: number[] = [];
+      const raw = await fs.readFile(eventsFile());
+      const tail = new AwaitingInputTail(eventsFile(), async (_p, offset) => {
+        const data = raw.subarray(offset, offset + 4096);
+        sizes.push(data.length);
+        return { data, size: raw.length };
+      });
+      assert.deepStrictEqual(await tail.refresh(), { selector: "1", since: 5 });
+      assert.ok(Math.max(...sizes) <= 4096);
     });
 
     test("a snapshot only reports a wait while a live runner holds the run", () => {

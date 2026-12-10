@@ -61,17 +61,38 @@ suite("AwaitingInputRecorder", () => {
     assert.strictEqual(sink.writes.length, 1);
   });
 
-  test("stopping with no step to attribute it to forgets the old wait", () => {
+  test("stopping to wait is recorded for the step that was waiting", () => {
+    const sink = new FakeSink();
+    const recorder = new AwaitingInputRecorder(sink);
+    recorder.sync(true); // lane at step 1 asks for input
+    // By the time it stops, the host's current target is another step.
+    sink.target = { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 2 };
+    recorder.sync(false);
+    assert.deepStrictEqual(
+      sink.writes.map((write) => [write.target, write.awaiting]),
+      [
+        [{ kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 1 }, true],
+        [{ kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 1 }, false],
+      ]
+    );
+  });
+
+  test("a stop with nowhere to write it forgets the old wait", () => {
     const sink = new FakeSink();
     const recorder = new AwaitingInputRecorder(sink);
     recorder.sync(true);
-    sink.target = undefined; // the run ended while waiting
+    sink.historyFilePath = ""; // the run's timeline is gone
     recorder.sync(false);
+    sink.historyFilePath = "/run/events";
     sink.target = { kind: FINAL_STEP_PHASES.FINAL_STEP, loopIndex: 0 };
     recorder.sync(true);
     assert.deepStrictEqual(
       sink.writes.map((write) => write.awaiting),
       [true, true]
     );
+    assert.deepStrictEqual(sink.writes[1].target, {
+      kind: FINAL_STEP_PHASES.FINAL_STEP,
+      loopIndex: 0,
+    });
   });
 });

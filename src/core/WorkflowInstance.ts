@@ -726,6 +726,11 @@ export class WorkflowInstance
   private readonly attentionChangedEmitter = new TypedEmitter<void>();
   public readonly onAttentionChanged = this.attentionChangedEmitter.event;
   private hookAwaitingInput = false;
+  /**
+   * The attempt the latest wait for input belongs to. In a parallel group the
+   * queue's current step is the group's start, not the lane that is waiting.
+   */
+  private awaitingInputTarget: WorkflowAttemptTarget | undefined;
   private lastAwaitingInputTimestamp = -Infinity;
 
   get isAwaitingInput(): boolean {
@@ -752,6 +757,9 @@ export class WorkflowInstance
         this.lastAwaitingInputTimestamp,
         artifact.timestamp
       );
+      this.awaitingInputTarget = this.attemptTargetForPromptIndex(
+        artifact.promptIndex
+      );
       this.setHookAwaitingInput(true);
     } else if (busy && artifact.timestamp >= this.lastAwaitingInputTimestamp) {
       this.setHookAwaitingInput(false);
@@ -763,6 +771,9 @@ export class WorkflowInstance
     request: HeadlessApprovalRequestContext,
     signal: AbortSignal
   ): Promise<HeadlessApprovalResolution> {
+    this.awaitingInputTarget = this.attemptTargetForPromptIndex(
+      request.stepIndex
+    );
     return this.headlessApprovalPolicyService.requestApproval(
       request.policy,
       request,
@@ -777,7 +788,8 @@ export class WorkflowInstance
   }
 
   private readonly awaitingInputRecorder = new AwaitingInputRecorder({
-    resolveTarget: () => this.getCurrentCancellationTarget(),
+    resolveTarget: () =>
+      this.awaitingInputTarget ?? this.getCurrentCancellationTarget(),
     resolveHistoryFilePath: () => this.resolveHistoryFilePath(),
     append: (historyFilePath, target, awaiting) =>
       this.outputHistoryManager.appendAwaitingInputChange(
@@ -8394,6 +8406,22 @@ export class WorkflowInstance
       default:
         break;
     }
+  }
+
+  /** A queue index, or the queue's length for the final step's current pass. */
+  private attemptTargetForPromptIndex(
+    promptIndex: number
+  ): WorkflowAttemptTarget | undefined {
+    if (promptIndex < this.promptQueue.getState().steps.length) {
+      return { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: promptIndex };
+    }
+    const finalStepRuntime = this.promptQueue.getFinalStepRuntime();
+    return finalStepRuntime
+      ? {
+          kind: FINAL_STEP_PHASES.FINAL_STEP,
+          loopIndex: finalStepRuntime.loopCount,
+        }
+      : undefined;
   }
 
   private getCurrentCancellationTarget(): WorkflowAttemptTarget | undefined {
