@@ -742,7 +742,10 @@ suite("RunBundleExporter secrets", () => {
     });
     assert.strictEqual(exported.continuable, false);
     const bundle = await readRunBundle(exported.bundleDir, workspace);
-    assert.strictEqual(bundle.runManifest.executionState, EXECUTION_STATES.STOPPED);
+    assert.strictEqual(
+      bundle.runManifest.executionState,
+      EXECUTION_STATES.STOPPED
+    );
     const imported = await new RunBundleImporter().importRun({
       bundleDir: exported.bundleDir,
       workspaceRoot: workspace,

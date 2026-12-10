@@ -126,7 +126,10 @@ suite("RunDefinitionAnchor", () => {
     await writeAsCtrlyoke(raw);
     const parsed = JSON.parse(await fs.readFile(workingFilePath, "utf8"));
     const normalized = normalizeParsedWorkingFile(parsed, workingFilePath);
-    assert.strictEqual(normalized.conditions?.committed?.usedAs, "endCondition");
+    assert.strictEqual(
+      normalized.conditions?.committed?.usedAs,
+      "endCondition"
+    );
     assert.notStrictEqual(
       (await verifyRunDefinitionFile(workingFilePath))?.verdict.status,
       "changed"

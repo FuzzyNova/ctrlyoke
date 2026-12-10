@@ -87,25 +87,29 @@ describe("buildScopeSettingsView", () => {
 
   it("does not mutate built-in defaults while applying nested CLI overlays", () => {
     const defaultsBefore = structuredClone(CTRLYOKE_SETTINGS_DEFAULTS);
-    const overlaid = makeFull({}, {}, {
-      settings: {
-        ...CTRLYOKE_SETTINGS_DEFAULTS,
-        server: {
-          ...CTRLYOKE_SETTINGS_DEFAULTS.server,
-          port: 9000,
-          tls: { ...CTRLYOKE_SETTINGS_DEFAULTS.server.tls, enabled: true },
+    const overlaid = makeFull(
+      {},
+      {},
+      {
+        settings: {
+          ...CTRLYOKE_SETTINGS_DEFAULTS,
+          server: {
+            ...CTRLYOKE_SETTINGS_DEFAULTS.server,
+            port: 9000,
+            tls: { ...CTRLYOKE_SETTINGS_DEFAULTS.server.tls, enabled: true },
+          },
+          diagnostics: {
+            ...CTRLYOKE_SETTINGS_DEFAULTS.diagnostics,
+            verboseLogging: true,
+          },
         },
-        diagnostics: {
-          ...CTRLYOKE_SETTINGS_DEFAULTS.diagnostics,
-          verboseLogging: true,
-        },
-      },
-      cliOverlayPaths: [
-        "server.port",
-        "server.tls.enabled",
-        "diagnostics.verboseLogging",
-      ],
-    });
+        cliOverlayPaths: [
+          "server.port",
+          "server.tls.enabled",
+          "diagnostics.verboseLogging",
+        ],
+      }
+    );
 
     buildScopeSettingsView(overlaid, USER);
 
@@ -250,13 +254,17 @@ describe("resolveSettingLayerState", () => {
   });
 
   it("reports an overlay-only key as a command-line value", () => {
-    const full = makeFull({}, {}, {
-      settings: {
-        ...CTRLYOKE_SETTINGS_DEFAULTS,
-        server: { ...CTRLYOKE_SETTINGS_DEFAULTS.server, port: 9000 },
-      },
-      cliOverlayPaths: ["server.port"],
-    });
+    const full = makeFull(
+      {},
+      {},
+      {
+        settings: {
+          ...CTRLYOKE_SETTINGS_DEFAULTS,
+          server: { ...CTRLYOKE_SETTINGS_DEFAULTS.server, port: 9000 },
+        },
+        cliOverlayPaths: ["server.port"],
+      }
+    );
     expect(resolveSettingLayerState(full, USER, "server.port")).toMatchObject({
       hasOwnValue: true,
       hasLayerValue: false,
@@ -267,13 +275,17 @@ describe("resolveSettingLayerState", () => {
   });
 
   it("keeps an active file value resettable under a CLI overlay", () => {
-    const full = makeFull({ server: { port: 4000 } }, {}, {
-      settings: {
-        ...CTRLYOKE_SETTINGS_DEFAULTS,
-        server: { ...CTRLYOKE_SETTINGS_DEFAULTS.server, port: 9000 },
-      },
-      cliOverlayPaths: ["server.port"],
-    });
+    const full = makeFull(
+      { server: { port: 4000 } },
+      {},
+      {
+        settings: {
+          ...CTRLYOKE_SETTINGS_DEFAULTS,
+          server: { ...CTRLYOKE_SETTINGS_DEFAULTS.server, port: 9000 },
+        },
+        cliOverlayPaths: ["server.port"],
+      }
+    );
     expect(resolveSettingLayerState(full, USER, "server.port")).toMatchObject({
       hasOwnValue: true,
       hasLayerValue: true,

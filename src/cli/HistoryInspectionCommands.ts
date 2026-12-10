@@ -555,10 +555,7 @@ async function collectHistoryAttemptIndex(
       } else {
         existing.attempts++;
         existing.maxAttemptNumber = attemptNumber;
-        existing.elapsedMs += Math.max(
-          0,
-          event.timestampMs - attemptStartedAt
-        );
+        existing.elapsedMs += Math.max(0, event.timestampMs - attemptStartedAt);
         if (isLaterHistoryAttempt(identity, existing.latest)) {
           existing.latest = identity;
           existing.latestTerminalState = event.terminalState;

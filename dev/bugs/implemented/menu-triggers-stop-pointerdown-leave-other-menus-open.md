@@ -29,5 +29,6 @@ Don't stop propagation on the triggers. Pick one of:
 `EditorStepActions.tsx:196` uses the same stop-propagation pattern. Check it and fix it the same way if it has the same problem.
 
 Tests:
+
 - `src/ui/webview-react/test/components/workflow/BreadcrumbTrail.test.tsx`: opening a second crumb's menu closes the first.
 - Clicking an open crumb's own trigger still closes it and does not reopen it.

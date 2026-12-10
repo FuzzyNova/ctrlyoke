@@ -935,12 +935,20 @@ describe("EditorSection", () => {
       render(<EditorSection />);
 
       fireEvent.click(screen.getByRole("button", { name: "Step actions" }));
-      expect(screen.getByRole("menuitem", { name: "Delete step" })).toBeEnabled();
+      expect(
+        screen.getByRole("menuitem", { name: "Delete step" })
+      ).toBeEnabled();
 
-      act(() => useWorkflowStore.getState().setStepStatus(0, STEP_STATUS.RUNNING));
+      act(() =>
+        useWorkflowStore.getState().setStepStatus(0, STEP_STATUS.RUNNING)
+      );
 
-      expect(screen.getByRole("menuitem", { name: "Delete step" })).toBeDisabled();
-      expect(screen.getByRole("menuitem", { name: "Delete step" })).toHaveAttribute(
+      expect(
+        screen.getByRole("menuitem", { name: "Delete step" })
+      ).toBeDisabled();
+      expect(
+        screen.getByRole("menuitem", { name: "Delete step" })
+      ).toHaveAttribute(
         "title",
         "Cannot delete a step that is currently running"
       );

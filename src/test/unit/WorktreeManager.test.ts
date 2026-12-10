@@ -4440,9 +4440,19 @@ suite("WorktreeManager", function () {
     assert.strictEqual(result.landingOutcome, "no-changes");
     assert.strictEqual(result.branchState, "deleted");
     assert.throws(() =>
-      execFileSync("git", ["-C", repository, "show-ref", "--verify", `refs/heads/${info.branchName}`], {
-        stdio: "ignore",
-      })
+      execFileSync(
+        "git",
+        [
+          "-C",
+          repository,
+          "show-ref",
+          "--verify",
+          `refs/heads/${info.branchName}`,
+        ],
+        {
+          stdio: "ignore",
+        }
+      )
     );
   });
 
@@ -4478,8 +4488,8 @@ suite("WorktreeManager", function () {
       }),
       (error: unknown) => error instanceof WorktreeSetupError
     );
-    const failedSetupBranch = (await listWorktrees(repository)).find(
-      (entry) => entry.branchName?.startsWith("ctrlyoke/")
+    const failedSetupBranch = (await listWorktrees(repository)).find((entry) =>
+      entry.branchName?.startsWith("ctrlyoke/")
     )?.branchName;
     assert.ok(failedSetupBranch);
     const nextRun = await ensureManaged(instance, repository, {
@@ -4489,9 +4499,19 @@ suite("WorktreeManager", function () {
     await nextRun.lease.release();
 
     assert.throws(() =>
-      execFileSync("git", ["-C", repository, "show-ref", "--verify", `refs/heads/${failedSetupBranch}`], {
-        stdio: "ignore",
-      })
+      execFileSync(
+        "git",
+        [
+          "-C",
+          repository,
+          "show-ref",
+          "--verify",
+          `refs/heads/${failedSetupBranch}`,
+        ],
+        {
+          stdio: "ignore",
+        }
+      )
     );
   });
 

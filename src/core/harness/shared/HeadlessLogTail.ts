@@ -429,9 +429,7 @@ export class HeadlessLogTail {
           )) ?? undefined;
         if (sessionId) {
           this.adoptSessionId(sessionId);
-          Log.debug(
-            `[HeadlessLogTail] Session ID from logs: ${sessionId}`
-          );
+          Log.debug(`[HeadlessLogTail] Session ID from logs: ${sessionId}`);
         }
       } catch (error) {
         Log.trace(

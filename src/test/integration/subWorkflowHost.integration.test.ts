@@ -15344,9 +15344,13 @@ suite("Sub-workflow host end to end", () => {
       assert.strictEqual(settled.mergeOutcome, undefined);
       assert.ok(settled.branchName);
       assert.strictEqual(
-        execFileSync("git", ["-C", workspace, "show", `${settled.branchName}:lane.txt`], {
-          encoding: "utf8",
-        }),
+        execFileSync(
+          "git",
+          ["-C", workspace, "show", `${settled.branchName}:lane.txt`],
+          {
+            encoding: "utf8",
+          }
+        ),
         "ran\n",
         "the stopped run's work is committed on its branch"
       );
@@ -15649,9 +15653,13 @@ suite("Sub-workflow host end to end", () => {
         assert.strictEqual(settled.mergeOutcome, undefined);
         assert.ok(settled.branchName);
         assert.strictEqual(
-          execFileSync("git", ["-C", workspace, "show", `${settled.branchName}:lane.txt`], {
-            encoding: "utf8",
-          }),
+          execFileSync(
+            "git",
+            ["-C", workspace, "show", `${settled.branchName}:lane.txt`],
+            {
+              encoding: "utf8",
+            }
+          ),
           "",
           "the stopped run's work is committed on its branch"
         );

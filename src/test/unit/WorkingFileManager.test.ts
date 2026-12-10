@@ -882,7 +882,10 @@ suite("WorkingFileManager", () => {
 
     const queue = new PromptQueue();
     queue.loadPrompts(workingFile, workingFilePath);
-    await queue.appendSteps([{ prompt: "appended one" }, { prompt: "appended two" }]);
+    await queue.appendSteps([
+      { prompt: "appended one" },
+      { prompt: "appended two" },
+    ]);
 
     await queue.persistSessionId({ kind: "finalStep" }, "final-session-id");
     await queue.persistRuntimeMetadata(queue.getState().steps.length, {
@@ -903,7 +906,8 @@ suite("WorkingFileManager", () => {
     );
     assert.ok(
       persisted.steps?.every(
-        (step) => !(step._runtime as PromptRuntimeMetadata | undefined)?.sessionId
+        (step) =>
+          !(step._runtime as PromptRuntimeMetadata | undefined)?.sessionId
       )
     );
   });
@@ -2100,7 +2104,9 @@ suite("WorkingFileManager", () => {
       );
       const source = JSON.parse(await fs.readFile(sourcePath, "utf8"));
       source.schemaVersion = 1;
-      source.conditions = { committed: { script: "git status", maxRetries: 2 } };
+      source.conditions = {
+        committed: { script: "git status", maxRetries: 2 },
+      };
       await fs.writeFile(sourcePath, JSON.stringify(source));
       await anchorRunDefinitionOnDisk(sourcePath);
 

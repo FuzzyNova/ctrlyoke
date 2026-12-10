@@ -500,13 +500,21 @@ describe("OutputSectionHeader narrow overflow menu", () => {
       activeOutputTab: "output",
       isHeaderNarrow: true,
     });
-    await user.click(screen.getByRole("button", { name: "More output actions" }));
-    expect(screen.getByRole("menu", { name: "Output actions" })).toBeInTheDocument();
+    await user.click(
+      screen.getByRole("button", { name: "More output actions" })
+    );
+    expect(
+      screen.getByRole("menu", { name: "Output actions" })
+    ).toBeInTheDocument();
 
     view.rerenderHeader({ activeOutputTab: "terminal" });
 
-    expect(screen.queryByRole("menu", { name: "Output actions" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "More output actions" })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("menu", { name: "Output actions" })
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "More output actions" })
+    ).not.toBeInTheDocument();
   });
 });
 

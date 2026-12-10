@@ -16,7 +16,7 @@ That ID is a **Claude** session (`~/.claude/projects/-Users-nathan-dev-ctrlyoke-
 
 1. A workflow with 5 steps and a `finalStep` that calls the `append_step` MCP tool while it runs (the bug-drain template does this).
 2. The final step appends 2 steps (now `steps.length === 7`) and then exits.
-3. When it exits, its session ID and runtime metadata are persisted at `promptIndex` 5 (`steps.length` *when the final step was dispatched*), which is now appended step 6.
+3. When it exits, its session ID and runtime metadata are persisted at `promptIndex` 5 (`steps.length` _when the final step was dispatched_), which is now appended step 6.
 4. Step 6 runs with a session ID that belongs to the final step. Any `resumeSession: true` step after it resumes the wrong session, or a session from another harness.
 
 Session log `ctrlyoke-1796763678275.log`, 23:43:46: `mergeStepsFromDisk: Found 2 new steps from disk (MCP append)`. Then 23:43:57.058: `Session ID from output: 1c6ecc31…` → `Persisted live session ID` → written into steps[5].

@@ -1250,7 +1250,10 @@ suite("ExecutionRootCoordination", function () {
       try {
         const { registry, reader, writer } = await twoParticipants(root);
         await registry.readNotes(reader.participantId);
-        const question = await registry.postNote(reader.participantId, "question");
+        const question = await registry.postNote(
+          reader.participantId,
+          "question"
+        );
         await registry.postNote(writer.participantId, "reply");
 
         assert.deepStrictEqual(
@@ -1278,7 +1281,10 @@ suite("ExecutionRootCoordination", function () {
           readNotesPageSize: 1,
         });
         await registry.readNotes(reader.participantId);
-        const question = await registry.postNote(reader.participantId, "question");
+        const question = await registry.postNote(
+          reader.participantId,
+          "question"
+        );
         await registry.postNote(writer.participantId, "reply one");
         await registry.postNote(writer.participantId, "reply two");
 

@@ -111,9 +111,7 @@ export function SettingInputRow({
           <SettingResetButton
             label={resolvedLabel}
             path={resolvedPath}
-            source={
-              layer?.hasLayerValue ? activeScope : source
-            }
+            source={layer?.hasLayerValue ? activeScope : source}
             activeScope={activeScope}
             onReset={onReset}
           />

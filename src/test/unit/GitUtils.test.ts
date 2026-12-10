@@ -62,7 +62,13 @@ suite("GitUtils.deleteLocalBranchIfTipMatches", function () {
     );
     try {
       execFileSync("git", ["init", "--quiet", root]);
-      execFileSync("git", ["-C", root, "config", "user.email", "test@example.com"]);
+      execFileSync("git", [
+        "-C",
+        root,
+        "config",
+        "user.email",
+        "test@example.com",
+      ]);
       execFileSync("git", ["-C", root, "config", "user.name", "ctrlyoke test"]);
       await fs.writeFile(path.join(root, "file.txt"), "one\n");
       execFileSync("git", ["-C", root, "add", "file.txt"]);
@@ -75,27 +81,49 @@ suite("GitUtils.deleteLocalBranchIfTipMatches", function () {
       execFileSync("git", ["-C", root, "branch", "untouched"]);
       await deleteLocalBranchIfTipMatches(root, "untouched", expectedTip);
       assert.throws(() =>
-        execFileSync("git", ["-C", root, "show-ref", "--verify", "refs/heads/untouched"], {
-          stdio: "ignore",
-        })
+        execFileSync(
+          "git",
+          ["-C", root, "show-ref", "--verify", "refs/heads/untouched"],
+          {
+            stdio: "ignore",
+          }
+        )
       );
 
       execFileSync("git", ["-C", root, "branch", "changed"]);
       await fs.writeFile(path.join(root, "file.txt"), "two\n");
-      execFileSync("git", ["-C", root, "commit", "--all", "--quiet", "-m", "two"]);
+      execFileSync("git", [
+        "-C",
+        root,
+        "commit",
+        "--all",
+        "--quiet",
+        "-m",
+        "two",
+      ]);
       const changedTip = execFileSync(
         "git",
         ["-C", root, "rev-parse", "HEAD"],
         { encoding: "utf8" }
       ).trim();
-      execFileSync("git", ["-C", root, "update-ref", "refs/heads/changed", changedTip]);
+      execFileSync("git", [
+        "-C",
+        root,
+        "update-ref",
+        "refs/heads/changed",
+        changedTip,
+      ]);
       await assert.rejects(
         deleteLocalBranchIfTipMatches(root, "changed", expectedTip)
       );
       assert.doesNotThrow(() =>
-        execFileSync("git", ["-C", root, "show-ref", "--verify", "refs/heads/changed"], {
-          stdio: "ignore",
-        })
+        execFileSync(
+          "git",
+          ["-C", root, "show-ref", "--verify", "refs/heads/changed"],
+          {
+            stdio: "ignore",
+          }
+        )
       );
     } finally {
       await fs.rm(root, { recursive: true, force: true });

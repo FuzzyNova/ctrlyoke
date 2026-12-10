@@ -1,4 +1,7 @@
-import { SERVER_SENSITIVE_SETTING_PATHS, TRUST_DECISIONS } from "../types/DashboardConstants";
+import {
+  SERVER_SENSITIVE_SETTING_PATHS,
+  TRUST_DECISIONS,
+} from "../types/DashboardConstants";
 import type { WorkspaceSensitiveSettingState } from "../config/CtrlYokeConfigService";
 import type { WorkspaceSensitiveSettingRequest } from "../config/WorkspaceSensitiveSettings";
 import {
@@ -77,7 +80,8 @@ export async function ensureWorkspaceSettingsDecided(
     (state) =>
       state.decision === undefined &&
       !SERVER_SENSITIVE_SETTING_PATHS.includes(
-        state.request.settingPath as (typeof SERVER_SENSITIVE_SETTING_PATHS)[number]
+        state.request
+          .settingPath as (typeof SERVER_SENSITIVE_SETTING_PATHS)[number]
       )
   );
   return ensureCliTrustDecided(
@@ -105,11 +109,13 @@ export async function ensureServerWorkspaceSettingsDecided(
     (state) =>
       state.decision === undefined &&
       SERVER_SENSITIVE_SETTING_PATHS.includes(
-        state.request.settingPath as (typeof SERVER_SENSITIVE_SETTING_PATHS)[number]
+        state.request
+          .settingPath as (typeof SERVER_SENSITIVE_SETTING_PATHS)[number]
       )
   );
   if (pending.length === 0) return;
-  const heading = "This workspace requests hosted server settings that need approval:";
+  const heading =
+    "This workspace requests hosted server settings that need approval:";
   io.writeErr(heading);
   pending.forEach((state) => io.writeErr(`  - ${formatRequest(state)}`));
   if (!io.isInteractive) {

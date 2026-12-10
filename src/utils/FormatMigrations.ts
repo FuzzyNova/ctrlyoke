@@ -152,9 +152,7 @@ function migrateWorkflowV1ToV2(doc: unknown): unknown {
 }
 
 /** Migrate authored workflow and optional run state, repairing missing preset uses. */
-export function migrateWorkflowAndRunToCurrent(
-  source: unknown
-): unknown {
+export function migrateWorkflowAndRunToCurrent(source: unknown): unknown {
   let migrated = migrateToCurrent(
     PERSISTED_STORES.WORKFLOW_DEFINITION,
     source

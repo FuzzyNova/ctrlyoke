@@ -9,7 +9,7 @@
 a2362834a made `history` count passes of a `finalStep` that is a workflow step,
 and tried to fix the `0s` elapsed time those passes showed. It takes the start
 time from the working file's `_runtime.startedAt`, but that block describes only
-the step's *current* execution:
+the step's _current_ execution:
 
 - A workflow `finalStep` has one `finalStep._runtime`, which each pass
   overwrites. In `history steps` / `history show` for a run with two final
@@ -38,7 +38,7 @@ the step's *current* execution:
 
 `collectHistoryAttemptIndex`, `SUB_WORKFLOW_SETTLED` branch (around line 515):
 `runtimeStartedAt` is read from `workingDefinition.finalStep._runtime.startedAt`
-or `steps[i]._runtime.startedAt` for *every* settled event of that target,
+or `steps[i]._runtime.startedAt` for _every_ settled event of that target,
 regardless of whether the event is the attempt that runtime block describes.
 Workflow-step attempts write no `ATTEMPT_STARTED` record, so the settled event is
 the only per-attempt timeline record.

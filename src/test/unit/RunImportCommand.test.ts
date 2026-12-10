@@ -219,9 +219,10 @@ suite("RunImportCommand", () => {
     assert.strictEqual(continued, false);
     assert.strictEqual(result.continued, false);
     assert.ok(
-      result.warnings.some((warning) =>
-        warning.includes("--continue was ignored:") &&
-        warning.includes("does not match its runtime state")
+      result.warnings.some(
+        (warning) =>
+          warning.includes("--continue was ignored:") &&
+          warning.includes("does not match its runtime state")
       )
     );
     assert.strictEqual(

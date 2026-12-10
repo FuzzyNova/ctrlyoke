@@ -50,6 +50,5 @@ delete the local helper. Add cases to
 `src/test/unit/WorkspaceSensitiveSettings.test.ts`: `127.x.nip.io`-style
 hostnames are sensitive; `LOCALHOST`, `[::1]` and `127.0.0.2` are not.
 
-The `127.` prefix checks in `src/server/CtrlYokeHostedServer.ts` (around line
-3595) follow the same pattern, but they only affect the displayed URL. Switch
+The `127.` prefix checks in `src/server/CtrlYokeHostedServer.ts` (around line 3595) follow the same pattern, but they only affect the displayed URL. Switch
 them to the shared helper if that is straightforward.

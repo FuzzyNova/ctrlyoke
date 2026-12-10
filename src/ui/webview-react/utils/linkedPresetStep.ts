@@ -44,7 +44,8 @@ export interface LinkedPresetStep {
 export function buildLinkedPresetStep(
   input: LinkedPresetStepInput
 ): LinkedPresetStep | undefined {
-  const defined = getDeclaredPreset(input.stepPresets, input.name) !== undefined;
+  const defined =
+    getDeclaredPreset(input.stepPresets, input.name) !== undefined;
   const stepPresets = defined
     ? { ...input.stepPresets }
     : { ...(input.stepPresets ?? {}), [input.name]: input.preset };

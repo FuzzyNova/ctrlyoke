@@ -25,7 +25,7 @@ The VS Code panel has no overlay and is not affected.
 
 1. Call `buildScopeSettingsView(full, "user")` with empty user and workspace
    layers and `cliOverlayPaths: ["server.port", "server.tls.enabled",
-   "diagnostics.verboseLogging"]`. Set those values in `full.settings`, for
+"diagnostics.verboseLogging"]`. Set those values in `full.settings`, for
    example port 9000 and TLS and verbose logging on.
 2. Afterwards `CTRLYOKE_SETTINGS_DEFAULTS.server.port === 9000`,
    `server.tls.enabled === true` and `diagnostics.verboseLogging === true`,

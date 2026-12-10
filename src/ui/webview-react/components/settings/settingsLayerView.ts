@@ -17,9 +17,7 @@ import {
 
 /** Where a layer that does not set a key gets its value from. */
 export type InheritedFrom =
-  | typeof SETTING_SCOPES.USER
-  | "default"
-  | "command-line";
+  typeof SETTING_SCOPES.USER | "default" | "command-line";
 
 export interface SettingLayerState {
   /** The active layer's own file sets this key. */

@@ -969,9 +969,21 @@ suite("CtrlYokeConfigService workspace sensitive settings", () => {
 
     // A dashboard write to each leaf is a user choice and becomes trusted.
     await service.set(SETTING_PATHS.SERVER_AUTO_START, true, "workspace");
-    await service.set(SETTING_PATHS.SERVER_BIND_ADDRESS, "0.0.0.0", "workspace");
-    await service.set(SETTING_PATHS.SERVER_TLS_CERT_PATH, ".ctrlyoke/cert.pem", "workspace");
-    await service.set(SETTING_PATHS.SERVER_TLS_KEY_PATH, ".ctrlyoke/key.pem", "workspace");
+    await service.set(
+      SETTING_PATHS.SERVER_BIND_ADDRESS,
+      "0.0.0.0",
+      "workspace"
+    );
+    await service.set(
+      SETTING_PATHS.SERVER_TLS_CERT_PATH,
+      ".ctrlyoke/cert.pem",
+      "workspace"
+    );
+    await service.set(
+      SETTING_PATHS.SERVER_TLS_KEY_PATH,
+      ".ctrlyoke/key.pem",
+      "workspace"
+    );
     assert.ok(
       service
         .getWorkspaceSensitiveSettingStates()
@@ -979,8 +991,14 @@ suite("CtrlYokeConfigService workspace sensitive settings", () => {
     );
     assert.strictEqual(service.getAll().server.autoStart, true);
     assert.strictEqual(service.getAll().server.bindAddress, "0.0.0.0");
-    assert.strictEqual(service.getAll().server.tls.certPath, ".ctrlyoke/cert.pem");
-    assert.strictEqual(service.getAll().server.tls.keyPath, ".ctrlyoke/key.pem");
+    assert.strictEqual(
+      service.getAll().server.tls.certPath,
+      ".ctrlyoke/cert.pem"
+    );
+    assert.strictEqual(
+      service.getAll().server.tls.keyPath,
+      ".ctrlyoke/key.pem"
+    );
   });
 
   test("a server value identical to the user's value needs no approval", () => {

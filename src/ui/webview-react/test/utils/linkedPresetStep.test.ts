@@ -12,8 +12,9 @@ describe("buildLinkedPresetStep", () => {
     });
 
     expect(linked?.step).toMatchObject({ presetLink: expect.any(Object) });
-    expect((linked?.step as { presetLink?: { preset?: string } }).presetLink)
-      .toMatchObject({ preset: "constructor" });
+    expect(
+      (linked?.step as { presetLink?: { preset?: string } }).presetLink
+    ).toMatchObject({ preset: "constructor" });
     expect(linked?.patch.stepPresets).toEqual({ constructor: preset });
   });
 });

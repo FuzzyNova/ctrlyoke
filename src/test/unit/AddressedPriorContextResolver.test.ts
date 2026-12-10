@@ -158,7 +158,15 @@ suite("AddressedPriorContextResolver", () => {
       ) => {
         cutoffs.push(cutoff);
         return cutoff?.finalStepPassesVisible === 1
-          ? [{ index: 0, stepKind: "prompt", prompt: "final", text: "pass 0 output", detail: "full" }]
+          ? [
+              {
+                index: 0,
+                stepKind: "prompt",
+                prompt: "final",
+                text: "pass 0 output",
+                detail: "full",
+              },
+            ]
           : [];
       },
     } as unknown as RunOutputResolver;
@@ -172,7 +180,10 @@ suite("AddressedPriorContextResolver", () => {
     const passOne = await resolve(["finalStepPrevious"], prompts, 0, 1);
     const passZero = await resolve(["finalStepPrevious"], prompts, 0, 0);
 
-    assert.deepStrictEqual(passOne.map((item) => item.text), ["pass 0 output"]);
+    assert.deepStrictEqual(
+      passOne.map((item) => item.text),
+      ["pass 0 output"]
+    );
     assert.deepStrictEqual(passZero, []);
     assert.deepStrictEqual(cutoffs, [
       { finalStepPassesVisible: 1 },

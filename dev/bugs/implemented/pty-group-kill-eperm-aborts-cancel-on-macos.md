@@ -12,8 +12,7 @@ session rejects with `EPERM`:
 - `killSession` throws before `retireSession`, so the session stays registered.
 - `CliTransportCoordinator.cancel()` rejects before it clears
   `currentPtySession` and before `processManager.cancel()`.
-- `WorkflowInstance.stop()` calls `killSession` unguarded (around line
-  4469) for interactive script-step PTYs. That happens after `requestStop()`,
+- `WorkflowInstance.stop()` calls `killSession` unguarded (around line 4469) for interactive script-step PTYs. That happens after `requestStop()`,
   so the run is left in CANCELLING and never reaches `integration.cancel()`,
   `confirmStopped` or the 10 s fallback timer. Other unguarded callers are at
   about lines 1414 and 1501.

@@ -458,10 +458,13 @@ export function materializeStepPreset(
         }
         literalEnvKeys = reference
           ? []
-          : [...Object.keys(substituted).filter((key) => {
-              const original = existing?.[key];
-              return original !== undefined && original !== substituted[key];
-            }), ...addedNames];
+          : [
+              ...Object.keys(substituted).filter((key) => {
+                const original = existing?.[key];
+                return original !== undefined && original !== substituted[key];
+              }),
+              ...addedNames,
+            ];
       }
       break;
     case STEP_TYPES.WORKFLOW:

@@ -271,12 +271,15 @@ suite("Inline projection re-resolution", () => {
       workflowKey,
       allocation.runRef
     );
-    const resident = (orchestrator as any).workflowInstanceRegistry
-      .registerNewInstance(CLIENT_B);
+    const resident = (
+      orchestrator as any
+    ).workflowInstanceRegistry.registerNewInstance(CLIENT_B);
     await resident.loadWorkingFile(otherRunPath);
     assert.notDeepStrictEqual(resident.getRunAddress(), runAddress);
     assert.strictEqual(
-      (orchestrator as any).workflowInstanceRegistry.findInstanceForRunAddress(runAddress),
+      (orchestrator as any).workflowInstanceRegistry.findInstanceForRunAddress(
+        runAddress
+      ),
       undefined
     );
 
@@ -288,22 +291,34 @@ suite("Inline projection re-resolution", () => {
       return originalStaticWrite.apply(WorkingFileManager, args as any);
     };
     const first = (await orchestrator.openInlineProjection(
-      CLIENT_A, runAddress, wrapperId
+      CLIENT_A,
+      runAddress,
+      wrapperId
     )) as InlineAddress;
     try {
-      await queueInlinePrompt(orchestrator, first, initialRevision, "first edit");
+      await queueInlinePrompt(
+        orchestrator,
+        first,
+        initialRevision,
+        "first edit"
+      );
       await orchestrator.whenInlineProjectionsIdle();
     } finally {
       WorkingFileManager.replaceStepByKeyAtRun = originalStaticWrite;
     }
-    assert.strictEqual(staticWriteCount, 1, "first edit must use the static writer");
+    assert.strictEqual(
+      staticWriteCount,
+      1,
+      "first edit must use the static writer"
+    );
     assert.strictEqual(await revision(), initialRevision + 1);
 
     orchestrator.leaveInlineProjectionForSwitch(CLIENT_A, (message) =>
       messages.get(CLIENT_A)!.push(message)
     );
     await (orchestrator as any).runLifecycleService.switchClientToRunAddress(
-      runAddress, CLIENT_A
+      runAddress,
+      CLIENT_A
     );
     assert.strictEqual(
       (orchestrator as any).workflowInstanceRegistry.getBoundInstance(CLIENT_A),
@@ -312,15 +327,25 @@ suite("Inline projection re-resolution", () => {
     );
     const currentRevision = await revision();
     const reopened = (await orchestrator.openInlineProjection(
-      CLIENT_A, runAddress, wrapperId
+      CLIENT_A,
+      runAddress,
+      wrapperId
     )) as InlineAddress;
     const session = (orchestrator as any).workflowInstanceRegistry
       .getInlineProjectionRegistry()
       .frames(CLIENT_A)[0].session;
     assert.strictEqual(session.baseRevision, currentRevision);
-    assert.strictEqual(resident.getQueueState().definitionRevision, initialRevision);
+    assert.strictEqual(
+      resident.getQueueState().definitionRevision,
+      initialRevision
+    );
     assert.strictEqual(currentRevision, initialRevision + 1);
-    await queueInlinePrompt(orchestrator, reopened, currentRevision, "second edit");
+    await queueInlinePrompt(
+      orchestrator,
+      reopened,
+      currentRevision,
+      "second edit"
+    );
     await orchestrator.whenInlineProjectionsIdle();
     assert.strictEqual(await revision(), currentRevision + 1);
   }

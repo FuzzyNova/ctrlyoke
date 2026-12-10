@@ -2,7 +2,7 @@
 
 - **Found:** 2026-12-09 by bug-hunt final step (pass 17), full `npm test` run
 - **Area:** `src/test/helpers/fileWatcherContract.ts` (`withWatcher`), `src/test/suite/VsCodeFileWatcher.test.ts`
-**Resolution:** fixed in this commit
+  **Resolution:** fixed in this commit
 
 ## Symptom
 
@@ -11,7 +11,7 @@ During a full `npm test` (three suites concurrently, four extension shards), thr
 
 - reports create, change, and delete with absolute paths
 - filters events by the base-relative glob
-- reports dotfiles and files under dot directories for **/*
+- reports dotfiles and files under dot directories for *_/_
 
 each with `Timed out waiting for watcher create event for <tmp>/...`. Run on its
 own (`npm run test:extension -- src/test/suite/VsCodeFileWatcher.test.ts`) all 9

@@ -22,7 +22,11 @@ describe("ToastViewport", () => {
   it("renders literal tint classes for every severity", () => {
     const severities = [
       [USER_FEEDBACK_SEVERITY.SUCCESS, "Saved", "--color-toast-success-tint"],
-      [USER_FEEDBACK_SEVERITY.WARNING, "Warning", "--color-severity-warning-bg"],
+      [
+        USER_FEEDBACK_SEVERITY.WARNING,
+        "Warning",
+        "--color-severity-warning-bg",
+      ],
       [USER_FEEDBACK_SEVERITY.ERROR, "Error", "--color-severity-error-bg"],
       [USER_FEEDBACK_SEVERITY.INFO, "Info", "--color-severity-info-bg"],
     ] as const;

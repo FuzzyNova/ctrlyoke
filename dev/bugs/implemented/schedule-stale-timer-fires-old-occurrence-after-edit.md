@@ -27,13 +27,13 @@ time:
 3. Advance both clocks to 09:00.
 4. Scheduler B fires the workflow and deletes the schedule (reproduced with a
    scratch script driving `out/` modules: `fired: [ 'server@9:00:00 AM' ]
-   schedule after: undefined`).
+schedule after: undefined`).
 
 ## Root Cause
 
 `WorkflowScheduler.onWake` (~line 180) re-reads the descriptor but checks only
 `schedule.enabled` and `schedule.hostId`. It never checks that `scheduledAt` is
-still an occurrence of the schedule's *current* trigger, so a timer armed from
+still an occurrence of the schedule's _current_ trigger, so a timer armed from
 an older trigger fires anyway.
 
 ## Suggested Fix

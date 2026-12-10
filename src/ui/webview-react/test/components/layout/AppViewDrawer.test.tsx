@@ -72,7 +72,9 @@ describe("AppViewDrawer", () => {
     expect(screen.getByTestId("app-views")).not.toContainElement(drawer);
     expect(drawer.parentElement).toBe(document.body);
     expect(drawer).toHaveClass("fixed", "z-modal");
-    expect(drawer.querySelector('.safe-area-spacer[aria-hidden="true"]')).not.toBeNull();
+    expect(
+      drawer.querySelector('.safe-area-spacer[aria-hidden="true"]')
+    ).not.toBeNull();
     expect(useUiStore.getState().focusModeOpen).toBe(true);
   });
 

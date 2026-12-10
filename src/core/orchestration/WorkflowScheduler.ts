@@ -214,11 +214,7 @@ export class WorkflowScheduler {
       const late = now - scheduledAt > 60_000;
       const nextAt = late
         ? this.nextOccurrenceFromNow(workflowKey, schedule, now)
-        : nextScheduleOccurrence(
-            schedule,
-            scheduledAt,
-            calendar
-          );
+        : nextScheduleOccurrence(schedule, scheduledAt, calendar);
       if (late) {
         await this.writeMetadata(workflowKey, (current) => {
           const updated = { ...current, scheduleLastMissedAt: scheduledAt };

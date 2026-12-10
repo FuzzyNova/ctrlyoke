@@ -32,5 +32,6 @@ Both components build the menu once, in the click handler, and keep the built `i
 Store only what the open menu needs in state: the anchor position, plus the row id for the secret picker. Build `items` during render from the current props and store: `menu.items` for the crumb, `secretNames` and the current row for the picker. Close the secret menu if its row no longer exists.
 
 Tests:
+
 - `src/ui/webview-react/test/components/workflow/BreadcrumbTrail.test.tsx`: an attempt that arrives while the menu is open shows up.
 - `src/ui/webview-react/test/components/shared/KeyValueRowsEditor.test.tsx`: secrets that load after the picker opened show up.

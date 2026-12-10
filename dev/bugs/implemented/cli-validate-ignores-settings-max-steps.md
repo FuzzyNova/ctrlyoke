@@ -20,7 +20,7 @@ workflow.
 3. `ctrlyoke validate wf.ctrlyoke.yaml --json` prints `"success":true,"warnings":[]`
    and exits 0.
 4. `ctrlyoke run wf.ctrlyoke.yaml -q` prints `Error: Step limit reached: this run
-   has 2/1 steps (setting queue.maxSteps: 1).` and exits 6.
+has 2/1 steps (setting queue.maxSteps: 1).` and exits 6.
    `run --dry-run` also reports `Step count 2 exceeds limit 1`.
 
 ## Root Cause

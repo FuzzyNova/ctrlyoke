@@ -104,7 +104,11 @@ suite("WorkspaceSettingsTrustCommands", () => {
         state("server bind", undefined, SETTING_PATHS.SERVER_BIND_ADDRESS),
         state("shell"),
       ]);
-      const result = await ensureWorkspaceSettingsDecided(WORKSPACE, io, dependencies);
+      const result = await ensureWorkspaceSettingsDecided(
+        WORKSPACE,
+        io,
+        dependencies
+      );
       assert.strictEqual(result, 2);
       assert.ok(io.err.some((line) => line.includes("shell")));
       assert.ok(!io.err.some((line) => line.includes("server bind")));
@@ -116,7 +120,9 @@ suite("WorkspaceSettingsTrustCommands", () => {
         state("bind address", undefined, SETTING_PATHS.SERVER_BIND_ADDRESS),
       ]);
       await ensureServerWorkspaceSettingsDecided(WORKSPACE, io, dependencies);
-      assert.ok(io.err.some((line) => line.includes("trust-workspace-settings")));
+      assert.ok(
+        io.err.some((line) => line.includes("trust-workspace-settings"))
+      );
       assert.ok(io.err.some((line) => line.includes("safe values")));
       assert.deepStrictEqual(dependencies.approved, []);
       assert.deepStrictEqual(dependencies.denied, []);

@@ -97,13 +97,16 @@ export async function withWatcher(
     const createSubscription = watcher.onDidCreate(probeListener);
     const changeSubscription = watcher.onDidChange(probeListener);
     try {
-      const ready = await pollUntil(async () => {
-        await fs.writeFile(probePath, `${Date.now()}`);
-        return probeObserved;
-      }, {
-        timeoutMs: WATCHER_READY_TIMEOUT_MS,
-        intervalMs: WATCHER_PROBE_INTERVAL_MS,
-      });
+      const ready = await pollUntil(
+        async () => {
+          await fs.writeFile(probePath, `${Date.now()}`);
+          return probeObserved;
+        },
+        {
+          timeoutMs: WATCHER_READY_TIMEOUT_MS,
+          intervalMs: WATCHER_PROBE_INTERVAL_MS,
+        }
+      );
       assert.ok(ready, `Watcher did not report readiness probe for ${glob}`);
     } finally {
       createSubscription.dispose();
@@ -118,7 +121,9 @@ export async function withWatcher(
     await fs.unlink(probePath);
     await probeDeleted;
     // Let any queued change notification for the probe drain before the body.
-    await new Promise((resolve) => setTimeout(resolve, WATCHER_PROBE_INTERVAL_MS));
+    await new Promise((resolve) =>
+      setTimeout(resolve, WATCHER_PROBE_INTERVAL_MS)
+    );
     await run(root, watcher);
   } finally {
     watcher.dispose();
@@ -248,15 +253,21 @@ export function registerFileWatcherContractTests(
             if (pathsEqual(filePath, targetPath)) targetObserved = true;
           });
           try {
-            const ready = await pollUntil(async () => {
-              await fs.rm(targetPath, { force: true });
-              await fs.writeFile(targetPath, "target");
-              return targetObserved;
-            }, {
-              timeoutMs: WATCHER_READY_TIMEOUT_MS,
-              intervalMs: 500,
-            });
-            assert.ok(ready, `Watcher did not report target create for ${targetPath}`);
+            const ready = await pollUntil(
+              async () => {
+                await fs.rm(targetPath, { force: true });
+                await fs.writeFile(targetPath, "target");
+                return targetObserved;
+              },
+              {
+                timeoutMs: WATCHER_READY_TIMEOUT_MS,
+                intervalMs: 500,
+              }
+            );
+            assert.ok(
+              ready,
+              `Watcher did not report target create for ${targetPath}`
+            );
           } finally {
             targetSubscription.dispose();
           }

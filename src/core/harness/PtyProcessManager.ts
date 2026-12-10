@@ -1364,19 +1364,16 @@ export class PtyProcessManager {
         error
       );
     }
-    const escalation = setTimeout(
-      () => {
-        try {
-          this.signalGroup(pid, "SIGKILL");
-        } catch (error) {
-          Log.warn(
-            `[PtyProcessManager] Failed to signal process group ${pid} with SIGKILL:`,
-            error
-          );
-        }
-      },
-      KILL_ESCALATION_DELAY_MS
-    );
+    const escalation = setTimeout(() => {
+      try {
+        this.signalGroup(pid, "SIGKILL");
+      } catch (error) {
+        Log.warn(
+          `[PtyProcessManager] Failed to signal process group ${pid} with SIGKILL:`,
+          error
+        );
+      }
+    }, KILL_ESCALATION_DELAY_MS);
     escalation.unref();
   }
 }

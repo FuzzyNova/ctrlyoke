@@ -460,7 +460,10 @@ suite("PtyProcessManager exit signals", () => {
           onExit: () => {},
         });
         const pidReady = await pollUntil(
-          async () => fs.existsSync(pidFile) ? fs.readFileSync(pidFile, "utf8").trim() : undefined,
+          async () =>
+            fs.existsSync(pidFile)
+              ? fs.readFileSync(pidFile, "utf8").trim()
+              : undefined,
           { timeoutMs: 5000, intervalMs: 25 }
         );
         assert.ok(pidReady, "background sleeper did not write its pid");
@@ -468,18 +471,22 @@ suite("PtyProcessManager exit signals", () => {
         assert.ok(Number.isInteger(sleeperPid) && sleeperPid > 0);
 
         manager.killSession(session.id, TERMINAL_END_REASONS.CLOSED);
-        const gone = await pollUntil(async () => {
-          try {
-            process.kill(sleeperPid, 0);
-            return undefined;
-          } catch (error) {
-            if (isNoSuchProcessError(error)) return true;
-            throw error;
-          }
-        }, { timeoutMs: 5000, intervalMs: 25 });
+        const gone = await pollUntil(
+          async () => {
+            try {
+              process.kill(sleeperPid, 0);
+              return undefined;
+            } catch (error) {
+              if (isNoSuchProcessError(error)) return true;
+              throw error;
+            }
+          },
+          { timeoutMs: 5000, intervalMs: 25 }
+        );
         assert.strictEqual(gone, true, `sleeper ${sleeperPid} remained alive`);
       } finally {
-        if (session) manager.killSession(session.id, TERMINAL_END_REASONS.CLOSED);
+        if (session)
+          manager.killSession(session.id, TERMINAL_END_REASONS.CLOSED);
         manager.dispose();
         await removeTempDir(tempDir);
       }

@@ -21,8 +21,8 @@ the docs: "its work is merged only after the run completes."
 2. Call `continueParent`, poll until RUNNING, then stop it again
    immediately.
 3. Result: `{status: 'stopped', secondRan: false, mergeOutcome:
-   'fast-forward', merged: true}`. The log shows `stop() during startup
-   setup`, followed by `Settling managed worktree … (merge=true)`.
+'fast-forward', merged: true}`. The log shows `stop() during startup
+setup`, followed by `Settling managed worktree … (merge=true)`.
 
 Confirmed with a scratch integration test (bug-hunt pass 12).
 

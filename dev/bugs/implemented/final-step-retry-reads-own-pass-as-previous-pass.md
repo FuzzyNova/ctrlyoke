@@ -17,7 +17,7 @@ attempt of the current pass as "the previous final-step pass":
 
 The schema says `finalStepPrevious` "injects the immediately preceding
 final-step pass output", and the docs say `$allFinalStep` pulls in every
-*earlier* pass.
+_earlier_ pass.
 
 ## Steps to Reproduce
 
