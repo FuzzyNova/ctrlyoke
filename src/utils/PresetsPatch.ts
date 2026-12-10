@@ -19,6 +19,7 @@ import {
   PRESETS_PATCH_ACTIONS,
   PRESETS_PATCH_KIND_LABELS,
   PRESETS_PATCH_KIND_LIST,
+  PRESETS_PATCH_KINDS,
   type PresetsPatch,
   type PresetsPatchAction,
   type PresetsPatchKind,
@@ -101,7 +102,9 @@ export function mergePresetsPatch(
       const decision = decidePresetCarry(
         getDeclaredPreset(current, name),
         preset,
-        kind === "conditions" ? conditionPresetsEquivalent : jsonDeepEqual
+        kind === PRESETS_PATCH_KINDS.CONDITIONS
+          ? conditionPresetsEquivalent
+          : jsonDeepEqual
       );
       if (decision === PRESET_CARRY_DECISIONS.BAKE) {
         throw new PresetsPatchConflictError(kind, name, action);
