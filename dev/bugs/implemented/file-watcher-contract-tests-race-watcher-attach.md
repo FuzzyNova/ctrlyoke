@@ -2,7 +2,7 @@
 
 - **Found:** 2026-12-09 by bug-hunt final step (pass 17), full `npm test` run
 - **Area:** `src/test/helpers/fileWatcherContract.ts` (`withWatcher`), `src/test/suite/VsCodeFileWatcher.test.ts`
-- **Severity:** low
+**Resolution:** fixed in this commit
 
 ## Symptom
 
