@@ -23,6 +23,7 @@ import {
   getGitUntrackedFiles,
   hasGitOperationInProgress,
   hasUncommittedChanges,
+  hasUncommittedChangesReadOnly,
   listWorktrees as listGitWorktrees,
   mergeFastForward,
   mergeNoFastForward,
@@ -136,6 +137,46 @@ export type WorktreeMode =
   typeof WORKTREE_MODES.MANAGED | typeof WORKTREE_MODES.NAMED;
 export const MANAGED_WORKTREE_DIRECTORY_MISSING_MESSAGE =
   "Managed worktree directory is missing.";
+
+/** `classifyManagedPath` outcomes. */
+export const MANAGED_PATH_VERDICTS = {
+  /** Nothing exists there. */
+  FREE: "free",
+  /** A directory holding only runtime leftovers that creation clears. */
+  RUNTIME_LEFTOVERS: "runtime-leftovers",
+  /** Git already registers a worktree there. */
+  REGISTERED: "registered",
+  /** A directory with other contents. */
+  OCCUPIED: "occupied",
+  /** A file or symlink. */
+  NOT_A_DIRECTORY: "not-a-directory",
+} as const;
+export interface ManagedPathVerdict {
+  kind: (typeof MANAGED_PATH_VERDICTS)[keyof typeof MANAGED_PATH_VERDICTS];
+  /** The refusal text, for every verdict that refuses. */
+  message?: string;
+}
+
+/** What continuing does with a run's managed worktree. */
+export const MANAGED_WORKTREE_DISPOSITIONS = {
+  REUSED: "reused",
+  RECREATED: "recreated",
+  CREATED: "created",
+} as const;
+export type ManagedWorktreeDisposition =
+  (typeof MANAGED_WORKTREE_DISPOSITIONS)[keyof typeof MANAGED_WORKTREE_DISPOSITIONS];
+
+export interface ManagedWorktreePreview {
+  disposition: ManagedWorktreeDisposition;
+  worktreePath?: string;
+  branchName?: string;
+  /** Reused only: whether the checkout has uncommitted changes. */
+  hasUncommittedChanges?: boolean;
+  /** Recreated only: whether the branch still exists (otherwise it is cut from the recorded base). */
+  branchPresent?: boolean;
+  /** Why recreating the checkout would fail at once. */
+  problem?: string;
+}
 
 export const WORKTREE_ORIGINS = {
   CREATED: "created",
@@ -3632,63 +3673,152 @@ export class WorktreeManager {
     await writeFileAtomic(recordPath, `${JSON.stringify(record, null, 2)}\n`);
   }
 
+  /**
+   * Read-only verdict on a path a managed worktree is about to be created at.
+   * `assertManagedPathIsAvailable` acts on it and `continue --dry-run` reports
+   * it, so the preview cannot disagree with the real check.
+   */
+  public async classifyManagedPath(
+    repositoryRoot: string,
+    worktreePath: string
+  ): Promise<ManagedPathVerdict> {
+    let stats: import("fs").Stats;
+    try {
+      stats = await fs.lstat(worktreePath);
+    } catch (error) {
+      if (hasErrnoCode(error, NODE_ERROR_CODES.ENOENT)) {
+        return { kind: MANAGED_PATH_VERDICTS.FREE };
+      }
+      throw error;
+    }
+    if (stats.isSymbolicLink() || !stats.isDirectory()) {
+      return {
+        kind: MANAGED_PATH_VERDICTS.NOT_A_DIRECTORY,
+        message: `Managed worktree path is not an available directory: ${worktreePath}`,
+      };
+    }
+    const registeredWorktree = (await listGitWorktrees(repositoryRoot)).some(
+      (entry) => pathsEqual(entry.worktreePath, worktreePath)
+    );
+    if (registeredWorktree) {
+      return {
+        kind: MANAGED_PATH_VERDICTS.REGISTERED,
+        message: `Managed worktree path collision: ${worktreePath}`,
+      };
+    }
+    const entries = await fs.readdir(worktreePath, { withFileTypes: true });
+    if (
+      entries.length > 0 &&
+      (await this.containsOnlyManagedRuntimeLeftovers(worktreePath, entries))
+    ) {
+      return { kind: MANAGED_PATH_VERDICTS.RUNTIME_LEFTOVERS };
+    }
+    const names = entries.slice(0, 10).map((entry) => entry.name);
+    const listed = names.length ? names.join(", ") : "(empty directory)";
+    const more =
+      entries.length > names.length
+        ? `, and ${entries.length - names.length} more`
+        : "";
+    return {
+      kind: MANAGED_PATH_VERDICTS.OCCUPIED,
+      message: `Managed worktree path collision: ${worktreePath}. Top-level entries: ${listed}${more}. Remove the directory and continue again.`,
+    };
+  }
+
   private async assertManagedPathIsAvailable(
     repositoryRoot: string,
     worktreePath: string,
     expectedPath?: string
   ): Promise<void> {
     if (expectedPath && pathsEqual(worktreePath, expectedPath)) return;
-    try {
-      const stats = await fs.lstat(worktreePath);
-      if (stats.isSymbolicLink() || !stats.isDirectory()) {
-        throw new Error(
-          `Managed worktree path is not an available directory: ${worktreePath}`
-        );
-      }
-      const registeredWorktree = (await listGitWorktrees(repositoryRoot)).some(
-        (entry) => pathsEqual(entry.worktreePath, worktreePath)
-      );
-      if (registeredWorktree) {
-        throw new Error(`Managed worktree path collision: ${worktreePath}`);
-      }
-
-      const entries = await fs.readdir(worktreePath, { withFileTypes: true });
-      if (
-        entries.length > 0 &&
-        (await this.containsOnlyManagedRuntimeLeftovers(worktreePath, entries))
-      ) {
-        for (const relativePath of MANAGED_WORKTREE_RUNTIME_LEFTOVER_PATHS) {
-          await fs.rm(path.join(worktreePath, relativePath), {
-            recursive: true,
-            force: true,
-          });
-        }
-        await fs.rmdir(path.join(worktreePath, ".ctrlyoke")).catch((error) => {
-          if (
-            !hasErrnoCode(error, NODE_ERROR_CODES.ENOENT) &&
-            !hasErrnoCode(error, NODE_ERROR_CODES.ENOTEMPTY)
-          ) {
-            throw error;
-          }
-        });
-        await fs.rmdir(worktreePath);
-        Log.info(
-          `[WorktreeManager] Removed runtime leftovers at managed worktree path ${worktreePath}`
-        );
-        return;
-      }
-      const names = entries.slice(0, 10).map((entry) => entry.name);
-      const listed = names.length ? names.join(", ") : "(empty directory)";
-      const more =
-        entries.length > names.length
-          ? `, and ${entries.length - names.length} more`
-          : "";
-      throw new Error(
-        `Managed worktree path collision: ${worktreePath}. Top-level entries: ${listed}${more}. Remove the directory and continue again.`
-      );
-    } catch (error) {
-      if (!hasErrnoCode(error, NODE_ERROR_CODES.ENOENT)) throw error;
+    const verdict = await this.classifyManagedPath(
+      repositoryRoot,
+      worktreePath
+    );
+    if (verdict.kind === MANAGED_PATH_VERDICTS.FREE) return;
+    if (verdict.kind !== MANAGED_PATH_VERDICTS.RUNTIME_LEFTOVERS) {
+      throw new Error(verdict.message);
     }
+    for (const relativePath of MANAGED_WORKTREE_RUNTIME_LEFTOVER_PATHS) {
+      await fs.rm(path.join(worktreePath, relativePath), {
+        recursive: true,
+        force: true,
+      });
+    }
+    await fs.rmdir(path.join(worktreePath, ".ctrlyoke")).catch((error) => {
+      if (
+        !hasErrnoCode(error, NODE_ERROR_CODES.ENOENT) &&
+        !hasErrnoCode(error, NODE_ERROR_CODES.ENOTEMPTY)
+      ) {
+        throw error;
+      }
+    });
+    await fs.rmdir(worktreePath);
+    Log.info(
+      `[WorktreeManager] Removed runtime leftovers at managed worktree path ${worktreePath}`
+    );
+  }
+
+  /**
+   * What continuing would do with the managed worktree of one run (or child),
+   * decided from the ownership record and Git's worktree list. Changes
+   * nothing: no lease, no record write, no `git worktree` mutation, and
+   * `status` runs with `--no-optional-locks` so it does not refresh the index.
+   */
+  public async previewManagedWorktreeForContinuation(options: {
+    sourceCheckoutRoot: string;
+    workflowKey: WorkflowKey;
+    runRef: RunRef;
+    childPath?: ChildRunPath;
+  }): Promise<ManagedWorktreePreview> {
+    const { repositoryRoot, commonDirectory } =
+      await this.resolveRepositoryContext(options.sourceCheckoutRoot);
+    const record = (await this.readRecords(commonDirectory)).find(
+      (candidate) =>
+        candidate.workflowKey === options.workflowKey &&
+        candidate.runRef === options.runRef &&
+        sameManagedChildPath(candidate.childPath, options.childPath)
+    );
+    if (!record) {
+      return { disposition: MANAGED_WORKTREE_DISPOSITIONS.CREATED };
+    }
+    const base = {
+      worktreePath: record.worktreePath,
+      branchName: record.branchName,
+    };
+    const entries = await listGitWorktrees(repositoryRoot);
+    const checkout = entries.find(
+      (entry) => entry.branchName === record.branchName
+    );
+    if (checkout && (await this.pathExists(checkout.worktreePath))) {
+      return {
+        ...base,
+        disposition: MANAGED_WORKTREE_DISPOSITIONS.REUSED,
+        hasUncommittedChanges: await hasUncommittedChangesReadOnly(
+          checkout.worktreePath
+        ),
+      };
+    }
+    const branchPresent =
+      (await this.tryResolveLocalBranch(repositoryRoot, record.branchName)) !==
+      undefined;
+    const verdict = checkout
+      ? undefined
+      : await this.classifyManagedPath(repositoryRoot, record.worktreePath);
+    return {
+      ...base,
+      disposition: MANAGED_WORKTREE_DISPOSITIONS.RECREATED,
+      branchPresent,
+      ...(checkout
+        ? {
+            problem: `Managed branch "${record.branchName}" has a stale Git worktree entry at "${checkout.worktreePath}"; explicit repair is required.`,
+          }
+        : verdict &&
+            verdict.kind !== MANAGED_PATH_VERDICTS.FREE &&
+            verdict.kind !== MANAGED_PATH_VERDICTS.RUNTIME_LEFTOVERS
+          ? { problem: verdict.message }
+          : {}),
+    };
   }
 
   private async containsOnlyManagedRuntimeLeftovers(

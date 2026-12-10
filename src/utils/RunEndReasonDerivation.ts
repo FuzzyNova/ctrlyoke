@@ -274,12 +274,12 @@ function classifyQuota(
 }
 
 /**
- * The stored quota window's reset time when it reports the window exhausted
- * and the reset is still ahead; otherwise the time parsed from the error text.
+ * The latest reset time among a stored quota's windows that are exhausted and
+ * still ahead of `now`, or `undefined` when none is. A window already past its
+ * reset is stale and does not count.
  */
-function preferStoredReset(
+export function exhaustedQuotaResetAt(
   stored: HarnessQuotaSnapshot | undefined,
-  parsed: number | undefined,
   now: number
 ): number | undefined {
   const exhausted = (stored?.windows ?? []).filter(
@@ -289,10 +289,21 @@ function preferStoredReset(
       ((window.percentUsed ?? 0) >= 100 ||
         (window.remaining !== undefined && window.remaining <= 0))
   );
-  if (exhausted.length > 0) {
-    return Math.max(...exhausted.map((window) => window.resetAt!));
-  }
-  return parsed;
+  return exhausted.length > 0
+    ? Math.max(...exhausted.map((window) => window.resetAt!))
+    : undefined;
+}
+
+/**
+ * The stored quota window's reset time when it reports the window exhausted
+ * and the reset is still ahead; otherwise the time parsed from the error text.
+ */
+function preferStoredReset(
+  stored: HarnessQuotaSnapshot | undefined,
+  parsed: number | undefined,
+  now: number
+): number | undefined {
+  return exhaustedQuotaResetAt(stored, now) ?? parsed;
 }
 
 /** The failing step of a finished CLI run, from its queue state. */

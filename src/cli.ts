@@ -8,7 +8,7 @@ ensureMinFsThreadpoolSize(64);
 
 import { ChildRunStore } from "./core/orchestration/ChildRunStore";
 import { assertLineageAvailable } from "./core/orchestration/RunTreeLockState";
-import { isChildRunAddress } from "./types/SubWorkflowTypes";
+import { isChildRunAddress, type RunAddress } from "./types/SubWorkflowTypes";
 import { expandStepPresetReferences } from "./types/StepPresetLinks";
 import { formatChildRunSelector } from "./utils/ChildRunSelector";
 import { waitForUsageGuardResumes } from "./cli/CliUsageGuardWait";
@@ -159,6 +159,8 @@ import {
   resolveCliRunRefAtLineage,
   resolveCliWorkflowKey,
 } from "./cli/CliRunSelector";
+import { runContinueDryRun } from "./cli/ContinueDryRunCommand";
+import { CONTINUE_PREVIEW_COMMANDS } from "./core/orchestration/ContinuationPreview";
 import { resolveCliFileArgument } from "./cli/CliFileArgument";
 import {
   applyCliAppendOverrides,
@@ -1224,6 +1226,50 @@ async function runCommand(
       userFeedbackSink
     );
     return;
+  }
+
+  if (
+    (operation.kind === CLI_RUN_OPERATION_KINDS.CONTINUE ||
+      operation.kind === CLI_RUN_OPERATION_KINDS.APPEND) &&
+    (options as ContinueOptions | AppendOptions).dryRun
+  ) {
+    const lineageRepository = new WorkflowLineageRepository();
+    const exitCode = await runContinueDryRun({
+      command:
+        operation.kind === CLI_RUN_OPERATION_KINDS.APPEND
+          ? CONTINUE_PREVIEW_COMMANDS.APPEND
+          : CONTINUE_PREVIEW_COMMANDS.CONTINUE,
+      workspaceRoot: workingDir,
+      workflow: operation.workflow,
+      run: operation.run,
+      child: options.child,
+      json: options.json === true,
+      defaultHarness: harness,
+      observer: cliRunnerHostIdentity,
+      loadAppendedSteps:
+        operation.kind === CLI_RUN_OPERATION_KINDS.APPEND
+          ? async (address) =>
+              (
+                await loadAppendTail(
+                  operation,
+                  options as AppendOptions,
+                  workingDir,
+                  platform,
+                  userFeedbackSink,
+                  address,
+                  lineageRepository
+                )
+              ).steps
+          : undefined,
+    }).catch((error: unknown) => {
+      reportRunUsageError(error);
+      return CLI_USAGE_EXIT_CODE;
+    });
+    if (returnExitCode) {
+      process.exitCode = exitCode;
+      return exitCode;
+    }
+    process.exit(exitCode);
   }
 
   if (options.verbose && !options.json) {
@@ -2466,25 +2512,14 @@ async function executeAddressedCliOperation(
   };
 
   if (operation.kind === CLI_RUN_OPERATION_KINDS.APPEND) {
-    const descriptor = await lineageRepository.readDescriptor(
-      workspaceRoot,
-      workflowKey
-    );
-    // A child run appends relative to its own recorded base, not the
-    // lineage's latest source file.
-    const runLaunchContext = await readRunLaunchContext(
-      workspaceRoot,
-      address,
-      { imported: Boolean(descriptor.importedFrom) }
-    );
-    const tail = await parseAppendTail(
+    const tail = await loadAppendTail(
       operation,
       options as AppendOptions,
+      workspaceRoot,
       platform,
       userFeedbackSink,
-      runLaunchContext
-        ? runLaunchContext.sourceDefinitionPath
-        : descriptor.originalFile
+      address,
+      lineageRepository
     );
     const appended = await RunContinuationService.appendStepsToRun(
       workspaceRoot,
@@ -2561,6 +2596,36 @@ async function applyAddressedCliPropertyOverrides(
   if (!options.quiet && !options.json) {
     for (const notice of notices) console.log(chalk.yellow(notice));
   }
+}
+
+/** The steps `append` adds to `address`, parsed and rebased the way the real append does. */
+async function loadAppendTail(
+  operation: Extract<CliRunOperation, { kind: "append" }>,
+  options: AppendOptions,
+  workspaceRoot: string,
+  platform: NodePlatformAdapter,
+  userFeedbackSink: ConsoleUserFeedbackSink,
+  address: RunAddress,
+  lineageRepository: WorkflowLineageRepository
+): Promise<ParallelGroupTopology> {
+  const descriptor = await lineageRepository.readDescriptor(
+    workspaceRoot,
+    address.workflowKey
+  );
+  // A child run appends relative to its own recorded base, not the
+  // lineage's latest source file.
+  const runLaunchContext = await readRunLaunchContext(workspaceRoot, address, {
+    imported: Boolean(descriptor.importedFrom),
+  });
+  return parseAppendTail(
+    operation,
+    options,
+    platform,
+    userFeedbackSink,
+    runLaunchContext
+      ? runLaunchContext.sourceDefinitionPath
+      : descriptor.originalFile
+  );
 }
 
 async function parseAppendTail(

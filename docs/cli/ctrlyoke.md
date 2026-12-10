@@ -8,8 +8,8 @@ ctrlyoke run [file] [--run <ref|runId>] [--child <selector>] [options]
 ctrlyoke status [--workflow <key-or-name>] [--run <ref>] [--cwd <path>] [--json]
 ctrlyoke wait --workflow <key-or-name> [--run <ref|runId>] [--until settled|step-change|attention] [--timeout <seconds>] [--expect-start [seconds]] [--cwd <path>] [--json]
 ctrlyoke rerun --workflow <key-or-name> [--from <ref|runId>] [options]
-ctrlyoke append [file] --workflow <key-or-name> --run <ref|runId> [--child <selector>] [--prompt <text>] [options]
-ctrlyoke continue --workflow <key-or-name> --run <ref|runId> [--child <selector>] [options]
+ctrlyoke append [file] --workflow <key-or-name> --run <ref|runId> [--child <selector>] [--prompt <text>] [--dry-run] [--json] [options]
+ctrlyoke continue --workflow <key-or-name> --run <ref|runId> [--child <selector>] [--dry-run] [--json] [options]
 ctrlyoke validate <file> [--harness <id> | --all-installed-harnesses] [--strict [policy]] [--json]
 ctrlyoke commit [--model <model>] [--hint <text>] [--print-only] [--all] [--yes] [--cwd <path>]
 ctrlyoke about [--json]
@@ -472,6 +472,13 @@ the child, running the appended steps. The JSON result includes a pasteable
 `child` selector.
 File-child follow-ups stay in this run only; Re-run of the parent reads the file again.
 
+### Preview an append
+
+Add `--dry-run` to see what the append would run and what would stop it,
+without changing anything. It reads the file or prompt, shows the new steps
+after the steps the run would resume, and reports the same preflight problems
+as `ctrlyoke continue --dry-run` (see below). The run file is not written.
+
 ## `ctrlyoke continue`
 
 Continuing a usage-guard pause pushes through the affected harness window until it resets. With automatic resume enabled, a CLI run waits in process until reset; Ctrl+C leaves it paused.
@@ -500,6 +507,44 @@ Session options are available on `run` only. For `run`, property overrides set
 workflow values by default, and `--force <flag>` applies selected flags to
 every step. For `append` and `continue`, shared execution overrides affect
 pending work at workflow scope without `--force`.
+
+### Preview what `continue` will do
+
+`--dry-run` shows what `continue` would run, and why, without changing
+anything: it takes no runner lock, writes no run file, creates no worktree, and
+runs no Git command that writes.
+
+```bash
+ctrlyoke continue --workflow release --run 7 --dry-run
+ctrlyoke continue --workflow release --run 7 --dry-run --json
+```
+
+The preview lists:
+
+- **Steps to run**, with the reason for each: `pending` (not started),
+  `cancelled` (stopped mid-step; a cancelled workflow step reattaches to its
+  child run), `failed` (rewound to be retried), or `interrupted` (started by a
+  process that has since exited). It uses the same rules `continue` applies, so
+  a parallel group shows only the lanes that run again, and a stopped child run
+  is listed with its own steps.
+- **Managed worktrees**, for each run or child that uses one: `reused` (the
+  checkout is still there, with whether it has uncommitted changes),
+  `recreated` (the directory is gone and is rebuilt from its branch), or
+  `created` (a new one).
+- **Preflight problems** that would make the real command fail at once: a
+  directory at the managed worktree path that Git does not know, a runner lock
+  held by a live process, a workflow draft or pending edit, a run that cannot be
+  continued (for example, one that has completed), and a stored usage window
+  that is already exhausted for a harness a step will use (with the time it
+  resets).
+
+The exit code is `0` when nothing blocks the command and `2`, the code a refused
+`continue` reports, when something does. `--json` prints one object with
+`schemaVersion: 1`, `dryRun`, `command`, `workflowKey`, `runRef`, `run` (its
+`steps`, `settledStepCount`, `finalStep`, `worktree`, and each reattached
+child), `appended` (`append` only), `problems`, and `ok`. A problem has a
+`kind`, a `message`, `blocking`, and, for an exhausted usage window, `harness`
+and `resumeAt`.
 
 ### Continue after a stop and edit pending work
 

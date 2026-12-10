@@ -90,6 +90,65 @@ export function getTerminalFailureRetry(
     : { headIndex: index, resetIndices: [index], inParallelGroup: false };
 }
 
+/**
+ * What continuing a STOPPED run rewinds: the cancelled steps that return to
+ * pending and the queue index the run re-enters at.
+ */
+export interface CancelledContinuationRewind {
+  headIndex: number;
+  resetIndices: number[];
+}
+
+/**
+ * The rewind that continuation applies to a stopped run's cancelled steps, or
+ * `undefined` when nothing is rewound. `isRewound(index)` says whether the
+ * step at `index` returns to pending: a cancelled workflow step with a
+ * recorded child run, or any cancelled step when a child itself is continued.
+ *
+ * A parallel group is re-entered when the run stopped at its join (the step
+ * before the head is its last member) or inside it; the group open at the head
+ * is checked first, because it may start right after a joined group. Outside a
+ * group only the step before the head can be rewound. The live queue and the
+ * `continue --dry-run` preview both apply this one plan.
+ */
+export function getCancelledContinuationRewind(
+  state: {
+    currentIndex: number;
+    steps: readonly unknown[];
+    parallelGroups: readonly ParallelGroupBounds[];
+  },
+  isRewound: (index: number) => boolean
+): CancelledContinuationRewind | undefined {
+  const head = state.currentIndex;
+  const index = head - 1;
+  const joinedGroup = state.parallelGroups.find(
+    (candidate) => candidate.endIndex === index
+  );
+  const openGroup = state.parallelGroups.find(
+    (candidate) => head >= candidate.startIndex && head <= candidate.endIndex
+  );
+  for (const group of [openGroup, joinedGroup]) {
+    if (!group) continue;
+    const members: number[] = [];
+    for (let member = group.startIndex; member <= group.endIndex; member++) {
+      if (isRewound(member)) members.push(member);
+    }
+    if (members.length > 0) {
+      return { headIndex: group.startIndex, resetIndices: members };
+    }
+  }
+  if (
+    state.steps[index] === undefined ||
+    state.parallelGroups.some(
+      (group) => index >= group.startIndex && index <= group.endIndex
+    ) ||
+    !isRewound(index)
+  ) {
+    return undefined;
+  }
+  return { headIndex: index, resetIndices: [index] };
+}
+
 /** Steps whose attempt history must stay attached to their position. */
 export interface ProtectedTerminalFailure {
   indices: readonly number[];

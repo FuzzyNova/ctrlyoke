@@ -73,11 +73,13 @@ export interface AppendOptions extends CliExecutionOptions {
   workflow: string;
   run: string;
   prompt?: string;
+  dryRun?: boolean;
 }
 
 export interface ContinueOptions extends CliExecutionOptions {
   workflow: string;
   run: string;
+  dryRun?: boolean;
 }
 
 export interface RunCommandOptions extends CliExecutionOptions {
@@ -233,6 +235,10 @@ export function registerRunScopedCommands(
         "-p, --prompt <text>",
         "Inline prompt string (alternative to file)"
       )
+      .option(
+        "--dry-run",
+        "Show what the run would execute and what would stop it, without changing anything"
+      )
   ).action(async (file: string | undefined, options: AppendOptions) =>
     handlers.append(file, options)
   );
@@ -252,6 +258,10 @@ export function registerRunScopedCommands(
       .requiredOption(
         "--run <ref|runId>",
         "Target run reference or numeric run ID"
+      )
+      .option(
+        "--dry-run",
+        "Show what the run would execute and what would stop it, without changing anything"
       )
   ).action(async (options: ContinueOptions) => handlers.continue(options));
 }

@@ -152,6 +152,7 @@ import {
   hasInFlightStep as isStepInFlight,
   hasStarted,
   getProtectedTerminalFailure,
+  getCancelledContinuationRewind,
   getTerminalFailureRetry,
   reorderMovesProtectedFailure,
   type ProtectedTerminalFailure,
@@ -1118,45 +1119,16 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
     if (this.stateMachine.status !== EXECUTION_STATES.STOPPED) {
       return false;
     }
-    const head = this.state.currentIndex;
-    const index = head - 1;
-    const isRewound = (candidate: number): boolean =>
+    const rewind = getCancelledContinuationRewind(this.state, (candidate) =>
       options.anyStepKind
         ? this.state.results[candidate]?.status === STEP_STATUS.CANCELLED
-        : this.isCancelledChildRunStep(candidate);
-    const joinedGroup = this.state.parallelGroups.find(
-      (candidate) => candidate.endIndex === index
+        : this.isCancelledChildRunStep(candidate)
     );
-    const openGroup = this.state.parallelGroups.find(
-      (candidate) => head >= candidate.startIndex && head <= candidate.endIndex
-    );
-    // The group open at the head first: when it starts right after a joined
-    // group, the run had already advanced past that join into it.
-    for (const group of [openGroup, joinedGroup]) {
-      if (!group) continue;
-      const members: number[] = [];
-      for (let member = group.startIndex; member <= group.endIndex; member++) {
-        if (isRewound(member)) members.push(member);
-      }
-      if (members.length === 0) continue;
-      this.state.currentIndex = group.startIndex;
-      for (const member of members) this.resetStepForRetry(member, false);
-      this.emitStateChange();
-      await this.updateWorkingFile();
-      return true;
+    if (!rewind) return false;
+    this.state.currentIndex = rewind.headIndex;
+    for (const member of rewind.resetIndices) {
+      this.resetStepForRetry(member, false);
     }
-    const step = this.state.steps[index];
-    if (
-      !step ||
-      this.state.parallelGroups.some(
-        (group) => index >= group.startIndex && index <= group.endIndex
-      ) ||
-      !isRewound(index)
-    ) {
-      return false;
-    }
-    this.state.currentIndex = index;
-    this.resetStepForRetry(index, false);
     this.emitStateChange();
     await this.updateWorkingFile();
     return true;
