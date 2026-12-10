@@ -5,7 +5,7 @@ built-in **step presets** ([Step presets](#step-presets)). The condition preset 
 questions were decided on 2026-12-10 (see [Decisions](#decisions)). Tier 1 is triaged;
 Tiers 2 and 3 are still a brainstorm.
 
-Last reviewed against code: 2026-12-10 (pass 2)
+Last reviewed against code: 2026-12-10 (pass 3)
 
 **Related:** `dev/implemented/CONDITION_PRESETS_UX_PLAN.md` (the presets UI this extends),
 `dev/implemented/END_CONDITIONS.md`, `dev/implemented/PRE_CONDITION_PLAN.md`,
@@ -143,35 +143,26 @@ retry prompt shows the reason.
 
 ### Current built-ins (2026-12-10)
 
-`BUILT_IN_STEP_PRESETS` (`src/types/BuiltInStepPresets.ts`) holds three presets. Each tells
+`BUILT_IN_STEP_PRESETS` (`src/types/BuiltInStepPresets.ts`) holds five presets. Each tells
 the agent to commit, so each carries the built-in `committed` condition preset in its own
 `conditions` map and sets `endCondition: { use: committed }`. Inserting one copies
 `committed` into the workflow unless the workflow already defines that name, in which case
 the workflow's own `committed` is used.
 
-| Name           | Params                    | Prompt (summary)                                                                     |
-| -------------- | ------------------------- | ------------------------------------------------------------------------------------ |
-| `fix-tests`    | none                      | Run the project's tests, fix every failure, commit.                                  |
-| `fix-lint`     | none                      | Run the formatter, then the linter; fix every lint error, commit.                    |
-| `merge-branch` | `branch` (default `main`) | Merge `{branch}`, resolve every conflict, run the tests, fix breakage, commit merge. |
+| Name             | Params                    | Prompt (summary)                                                                     |
+| ---------------- | ------------------------- | ------------------------------------------------------------------------------------ |
+| `fix-tests`      | none                      | Run the project's tests, fix every failure, commit.                                  |
+| `fix-lint`       | none                      | Run the formatter, then the linter; fix every lint error, commit.                    |
+| `merge-branch`   | `branch` (default `main`) | Merge `{branch}`, resolve every conflict, run the tests, fix breakage, commit merge. |
+| `fix-build`      | none                      | Run the build or type check, fix every error, commit.                                |
+| `review-changes` | `base` (default `main`)   | Review the changes since `{base}` for bugs, fix them, keep tests passing, commit.    |
 
-They use `committed`, not the planned `made-commits`: each can legitimately change nothing
-(the tests already pass, lint is already clean, the merge is a no-op).
+They use `committed`, not `made-commits`: each can legitimately change nothing
+(the tests already pass, lint is already clean, the merge is a no-op, the review finds nothing).
 
-### Candidates
-
-| Name (working)   | Params                  | Prompt                                                                                    | Gate        |
-| ---------------- | ----------------------- | ----------------------------------------------------------------------------------------- | ----------- |
-| `fix-build`      | none                    | "Run the project's build or type check, fix every error, and commit your changes."        | `committed` |
-| `review-changes` | `base` (default `main`) | "Review the changes since {base} for bugs and fix what you find." Commit what it changes. | `committed` |
-
-- `fix-build` completes the "make the project green" set beside `fix-tests` and `fix-lint`.
-- `review-changes` is the step loops use most. Decide before adding it whether a built-in
-  review fixes what it finds (as above) or only reports; reports would need no gate.
-- **Timing.** None: built-in names aren't reserved (Foundation 3), so both can ship in any
-  release without a schema bump. Choose the names carefully anyway, because renaming or
-  removing a built-in after a release is breaking: `_templateMeta.stepPresets` fails on an
-  unknown name and `defaults.stepPresets` skips it with a warning.
+Renaming or removing a built-in step preset after a release is breaking:
+`_templateMeta.stepPresets` fails on an unknown name and `defaults.stepPresets` skips it
+with a warning.
 
 ### Not built-ins
 
@@ -191,7 +182,8 @@ They use `committed`, not the planned `made-commits`: each can legitimately chan
 3. Have the orchestrator use them. In `src/templates/agents/workflow-orchestrator.agent.md`,
    attach `made-commits` to implementation and fix steps and to lanes, and keep
    `committed` for steps that may legitimately change nothing (review, planning, bug
-   hunting, and loop final steps). Put `clean-tree` on every loop `finalStep`. Add both to `_templateMeta.conditions` in the loop templates under
+   hunting, and loop final steps). Use `clean-tree` for every loop's start-of-run check
+   (and start-of-pass check, in the loops whose `finalStep` already had one). Add both to `_templateMeta.conditions` in the loop templates under
    `src/templates/workflows/`, and to this repo's own copies in `.ctrlyoke/templates/`.
    Revisit `LANE_COMMIT_PRESET_NAME` and `formatUngatedAppendedStepsWarning` in
    `McpConditionPresetResolver.ts`.
@@ -250,7 +242,9 @@ Decided with Nathan on 2026-12-10.
 ## Testing
 
 - Evaluator: the starting commit is recorded once, after worktree setup; it survives an
-  end-condition retry, and Stop then Continue, because it is read back from `_runtime`; it
+  end-condition retry, and Continue of a step that failed the run, because it is read back
+  from `_runtime` (a step the user stopped is marked cancelled and Continue moves past it,
+  so it never reads its baseline again); it
   is unset outside a repository and in an empty one; pre-conditions and end conditions both
   receive it.
 - Scheme: a `ctrlyoke:` script runs in-process with no shell; an unknown name warns at load
@@ -289,25 +283,36 @@ Decided with Nathan on 2026-12-10.
     that failed once under the full run and did not reproduce in 5 isolated runs under
     load.
 
+- **Round 2 (reviewed 2026-12-10, pass 3):** Rollout step 3, the step presets, and the
+  round 1 test gaps.
+  - Orchestrator, ~21c75e7ae: `LANE_RECOMMENDED_PRESET_NAMES` in
+    `McpConditionPresetResolver.ts` recommends `made-commits`, then `committed`; the
+    orchestrator agent picks the end condition by what the step must do.
+  - Loop templates, ~3755e78af: every loop declares `[committed, made-commits, clean-tree]`,
+    its start check is `{ use: clean-tree }`, and its prompts and comments point
+    code-changing steps and lanes at `made-commits`; `docs/workflows/templates.md`.
+  - Tests, ~e85382eb9: `stepStartHead.integration.test.ts` covers Continue of a failed
+    step after HEAD moved, and each `finalStep` pass recording its own.
+  - Step presets `fix-build` and `review-changes`, ~d789d0189.
+  - Review fixes, ~160aa4f18: the new step presets folded into the unreleased step preset
+    **Added** entry instead of a separate one; the unreleased Large Spec Loop removed from
+    the loops' **Changed** entry and its own **Added** entry corrected; a dashboard test
+    (`WorkflowPropertiesPanelPresetLibraryCopy.test.tsx`) whose `/Review changes/` query
+    also matched the new `review-changes` description.
+
 ### Next
 
-- **Round 2 (queued 2026-12-10):** Rollout step 3 plus the round 1 test gaps.
-  1. Orchestrator: `McpConditionPresetResolver.ts` recommends `made-commits` for lanes
-     (falling back to `committed`), and `workflow-orchestrator.agent.md` attaches
-     `made-commits` to implementation/fix steps and lanes, `committed` to steps that may
-     change nothing.
-  2. Loop templates (`src/templates/workflows/` and `.ctrlyoke/templates/`): declare
-     `made-commits` and `clean-tree` in `_templateMeta.conditions`, replace the
-     hand-written clean-tree pre-conditions with `{ use: clean-tree }`, point their
-     prompts at `made-commits` for fix/implementation steps; `docs/workflows/templates.md`;
-     CHANGELOG **Changed** (the loops' use of `committed` shipped in v0.10.0).
-  3. Tests the spec's Testing section asks for that round 1 skipped: `stepStartHead`
-     survives Stop then Continue (read back from `_runtime`), and each `finalStep` pass
-     records its own.
-  4. Step presets `fix-build` and `review-changes`.
-- **Round 3:** audit the whole spec against the code; then mark it complete. Tier 2 waits
-  for real workflows to ask for it (Rollout step 4), so it is not part of completing this
-  spec.
+- **Round 3 (queued 2026-12-10):** the last gaps from a whole-spec audit (pass 3).
+  1. Testing, library replacement: a library preset named `made-commits` shows in the
+     condition pickers (`ConditionSourceSelect`) and the Condition Presets settings card
+     in the built-in's place, as an editable row.
+  2. Testing, "recorded after worktree setup": a managed-worktree step records the
+     worktree's `HEAD` as its starting commit.
+  3. Investigate a finding from round 2: a workflow with only a `finalStep` ran zero
+     passes under the mock harness. File a bug in `dev/bugs/backlog/` if it is real.
+- **Round 4:** re-check the audit's gaps against the code; then mark the spec complete
+  and move it to `dev/implemented/`. Tier 2 waits for real workflows to ask for it
+  (Rollout step 4), so it is not part of completing this spec.
 
 ### Decisions
 
@@ -344,6 +349,17 @@ Made by the orchestrator where the spec was silent (2026-12-10):
   (`CTRLYOKE_VAR_*`, secrets, working file, start commit), not the host's `process.env`.
 - **`no-conflict-markers` compares the working tree** with the start commit, so it also
   sees uncommitted edits to tracked files, but not untracked files.
+- **`clean-tree` on `finalStep` (pass 3).** Rollout step 3 said "every loop
+  `finalStep`". Spec-Driven and Feature-Driven Loop check only at the start of the run:
+  their `finalStep` reviews what the queued steps left and commits it under `committed`,
+  so a start-of-pass `clean-tree` would stop the loop on exactly the leftovers the
+  review is there to fix. Large Spec Loop and the bug loops, which already checked at
+  every pass, keep that check as `clean-tree`. Rollout step 3 now says so.
+- **"Survives Stop then Continue" (pass 3).** A user Stop marks the running step
+  cancelled and Continue moves past it, so the baseline only matters when Continue
+  re-runs a step that failed the run. The Testing section now says so; the round 2 test
+  covers that case. Crash then Continue is not separately tested: it reads the same
+  `_runtime` field.
 - **Open question for Nathan: the "Manage presets…" entry in condition pickers.**
   `ConditionSourceSelect` shows it only when no preset fits the field. Built-ins now fit
   both the pre-condition (`clean-tree`, `no-git-operation`) and the end condition, so at
