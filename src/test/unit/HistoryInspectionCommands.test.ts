@@ -2544,6 +2544,55 @@ suite("CLI history inspection command handlers", () => {
     }
   });
 
+  test("indexes settled final workflow passes for latest and range validation", async () => {
+    const key = "release" as WorkflowKey;
+    const finalTarget = {
+      kind: FINAL_STEP_PHASES.FINAL_STEP,
+      loopIndex: 0,
+    } as const;
+    const settled = settledAttempt(finalTarget);
+    const resolver = new TestRunOutputResolver(
+      [settled],
+      [
+        {
+          eventType: TIMELINE_EVENT_TYPES.SUB_WORKFLOW_SETTLED,
+          target: finalTarget,
+          runIndex: 0,
+          attemptIndex: 0,
+          timestampMs: 2_000,
+          terminalState: TIMELINE_ATTEMPT_TERMINAL_STATES.COMPLETED,
+        },
+      ]
+    );
+    const rendered: number[] = [];
+    const original = CliTerminalFormatter.renderFinalStepLabel;
+    CliTerminalFormatter.renderFinalStepLabel = ((pass) =>
+      rendered.push(pass)) as typeof original;
+    const deps = dependencies(
+      new TestLineageRepository([key], new Map(), new Map()),
+      historyManagerForShow(key),
+      resolver
+    );
+    try {
+      await showHistoryCommand(
+        { workflow: key, run: "3", step: "final:latest" },
+        new TestIo(),
+        deps
+      );
+      assert.deepStrictEqual(rendered, [0]);
+      await assert.rejects(
+        showHistoryCommand(
+          { workflow: key, run: "3", step: "final:2" },
+          new TestIo(),
+          deps
+        ),
+        /valid final pass numbers are 1 to 1/
+      );
+    } finally {
+      CliTerminalFormatter.renderFinalStepLabel = original;
+    }
+  });
+
   test("reports pending and skipped steps without rendering run terminations", async () => {
     const workspaceRoot = await fs.mkdtemp(
       path.join(os.tmpdir(), "ctrlyoke-history-show-pending-step-")

@@ -2,7 +2,7 @@
 
 - **Found:** 2026-12-09 by bug-hunt final step (pass 15)
 - **Area:** `src/core/orchestration/RunOutputResolver.ts` (`resolveAttemptProjection`)
-- **Severity:** low
+- **Resolution:** fixed in this commit
 
 ## Symptom
 

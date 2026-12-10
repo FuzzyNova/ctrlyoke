@@ -509,7 +509,15 @@ async function collectHistoryAttemptIndex(
         attemptIndex: event.attemptIndex,
       };
       const existing = targets.get(targetKey);
+      if (event.target.kind === FINAL_STEP_PHASES.FINAL_STEP) {
+        finalPassCount = Math.max(finalPassCount, event.target.loopIndex + 1);
+      }
       const attemptNumber = (existing?.attempts ?? 0) + 1;
+      const runtimeStartedAt =
+        event.target.kind === FINAL_STEP_PHASES.FINAL_STEP
+          ? workingDefinition?.finalStep?._runtime?.startedAt
+          : workingDefinition?.steps[event.target.stepIndex]?._runtime
+              ?.startedAt;
       attemptNumbers.set(identityKey, attemptNumber);
       if (!existing) {
         targets.set(targetKey, {
@@ -517,8 +525,11 @@ async function collectHistoryAttemptIndex(
           attempts: 1,
           maxAttemptNumber: attemptNumber,
           latest: identity,
-          firstStartedAt: event.timestampMs,
-          elapsedMs: 0,
+          firstStartedAt: runtimeStartedAt ?? event.timestampMs,
+          elapsedMs:
+            runtimeStartedAt === undefined
+              ? 0
+              : Math.max(0, event.timestampMs - runtimeStartedAt),
           latestTerminalState: event.terminalState,
           latestTerminatedAt: event.timestampMs,
         });
@@ -593,6 +604,38 @@ async function collectHistoryAttemptIndex(
     }
     latest = identity;
     running.add(identityKey);
+  }
+  const finalStep = workingDefinition?.finalStep;
+  if (
+    finalStep?.type === STEP_TYPES.WORKFLOW &&
+    historyWorkingStepState(finalStep._runtime) === EXECUTION_STATES.RUNNING &&
+    finalStep._runtime?.startedAt !== undefined
+  ) {
+    const target: OutputExecutionTarget = {
+      kind: FINAL_STEP_PHASES.FINAL_STEP,
+      loopIndex: workingDefinition?._runtime?.finalStep?.loopCount ?? 0,
+    };
+    const targetKey = historyAttemptTargetKey(target);
+    const existing = targets.get(targetKey);
+    const identity: HistoryAttemptIdentity = {
+      target,
+      runIndex: 0,
+      attemptIndex: existing?.attempts ?? 0,
+    };
+    if (!existing) {
+      targets.set(targetKey, {
+        target,
+        attempts: 1,
+        maxAttemptNumber: 1,
+        latest: identity,
+        firstStartedAt: finalStep._runtime.startedAt,
+        elapsedMs: 0,
+      });
+      attemptNumbers.set(historyAttemptKey(identity), 1);
+    }
+    latest = identity;
+    running.add(historyAttemptKey(identity));
+    finalPassCount = Math.max(finalPassCount, target.loopIndex + 1);
   }
   return {
     targets,
@@ -2380,7 +2423,7 @@ interface RunWorkingDefinition {
   _runtime?: {
     currentIndex?: number;
     executionState?: string;
-    finalStep?: { status?: string };
+    finalStep?: { status?: string; loopCount?: number };
   };
   steps: Array<{
     type?: string;

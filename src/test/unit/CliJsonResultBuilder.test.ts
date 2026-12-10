@@ -1469,7 +1469,12 @@ suite("CliJsonResultBuilder subWorkflowRuns from timeline events", () => {
     delete finalStep._runtime?.stepId;
     await startRun([], finalStep);
     await settle(pass(0), 0, c("final-1", 1), "completed");
-    await settle(pass(1), 0, c("final-2", 1), "failed");
+    await settle(pass(1), 0, c("final-2", 1), "cancelled");
+    const projection = await new RunOutputResolver(
+      recorder
+    ).resolveAttemptProjection(manifestPath, [], [pass(0), pass(1)], {
+      workspaceRoot,
+    });
     finalStep._runtime = {
       ...finalStep._runtime,
       childRunsByPass: { 1: { attempt: 1 }, 2: { attempt: 1 } },
@@ -1486,8 +1491,25 @@ suite("CliJsonResultBuilder subWorkflowRuns from timeline events", () => {
       }),
       [
         { pass: 1, child: "final-1", attempt: 1, status: "completed" },
-        { pass: 2, child: "final-2", attempt: 1, status: "failed" },
+        { pass: 2, child: "final-2", attempt: 1, status: "cancelled" },
       ]
+    );
+    const result = buildCliJsonResult({
+      state: makeState([], [], EXECUTION_STATES.COMPLETED, 1_000, 5_000),
+      promptFile: { steps: [], finalStep },
+      workspaceRoot,
+      outputProjection: projection,
+      finalStepRuntime: {
+        phase: FINAL_STEP_PHASES.QUEUE,
+        loopCount: 2,
+        status: STEP_STATUS.FAILED,
+      },
+    });
+    assert.strictEqual(result.finalStep?.attempts, 2);
+    assert.strictEqual(result.finalStep?.lastPass?.lastAttempt?.number, 1);
+    assert.strictEqual(
+      result.finalStep?.lastPass?.lastAttempt?.terminalState,
+      "cancelled"
     );
   });
 

@@ -2,7 +2,7 @@
 
 - **Found:** 2026-12-09 by bug-hunt final step (pass 15)
 - **Area:** `src/cli/HistoryInspectionCommands.ts` (`collectHistoryAttemptIndex`), `src/core/orchestration/RunOutputResolver.ts` (`resolveAttemptProjection`)
-- **Severity:** medium
+- **Resolution:** fixed in this commit
 
 ## Symptom
 

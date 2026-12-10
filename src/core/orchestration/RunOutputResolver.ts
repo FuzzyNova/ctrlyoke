@@ -209,6 +209,20 @@ export function isStepAttemptKind(kind: TimelineAttemptKind): boolean {
   );
 }
 
+/** Map a settled child workflow outcome to the attempt lifecycle state. */
+export function subWorkflowOutcomeTerminalState(
+  status: SubWorkflowOutput["outcome"]["status"]
+): TimelineAttemptTerminalState {
+  switch (status) {
+    case EXECUTION_STATES.COMPLETED:
+      return TIMELINE_ATTEMPT_TERMINAL_STATES.COMPLETED;
+    case "cancelled":
+      return TIMELINE_ATTEMPT_TERMINAL_STATES.CANCELLED;
+    default:
+      return TIMELINE_ATTEMPT_TERMINAL_STATES.FAILED;
+  }
+}
+
 export type RunFileChangeOperation =
   | typeof DIFF_CHANGE_TYPES.CREATED
   | typeof DIFF_CHANGE_TYPES.MODIFIED
@@ -557,10 +571,9 @@ export class RunOutputResolver {
         yield {
           eventType: event.eventType,
           ...lifecycleRecord(event),
-          terminalState:
-            event.payload.outcome.status === EXECUTION_STATES.COMPLETED
-              ? TIMELINE_ATTEMPT_TERMINAL_STATES.COMPLETED
-              : TIMELINE_ATTEMPT_TERMINAL_STATES.FAILED,
+          terminalState: subWorkflowOutcomeTerminalState(
+            event.payload.outcome.status
+          ),
         };
       }
     }
@@ -1037,11 +1050,30 @@ export class RunOutputResolver {
           if (targetAccumulator) {
             targetAccumulator.recordWorkflowAttempt(
               event.attempt,
-              event.settlement.output.outcome.status ===
-                EXECUTION_STATES.COMPLETED
-                ? TIMELINE_ATTEMPT_TERMINAL_STATES.COMPLETED
-                : TIMELINE_ATTEMPT_TERMINAL_STATES.FAILED
+              subWorkflowOutcomeTerminalState(
+                event.settlement.output.outcome.status
+              )
             );
+          }
+          if (finalTargetKeys.has(outputTargetKey(event.attempt.target))) {
+            const terminalState = subWorkflowOutcomeTerminalState(
+              event.settlement.output.outcome.status
+            );
+            finalAccumulator.recordWorkflowAttempt(
+              event.attempt,
+              terminalState
+            );
+            const loopIndex = getFinalLoopIndex(event.attempt.target);
+            if (loopIndex > latestFinalLoopIndex) {
+              latestFinalLoopIndex = loopIndex;
+              latestFinalLoop = new ProjectionAccumulator(event.attempt.target);
+            }
+            if (loopIndex === latestFinalLoopIndex) {
+              latestFinalLoop?.recordWorkflowAttempt(
+                event.attempt,
+                terminalState
+              );
+            }
           }
         }
         if (
@@ -1059,7 +1091,7 @@ export class RunOutputResolver {
         }
 
         if (event.kind === RUN_OUTPUT_RESOLVER_EVENT_KINDS.ATTEMPT_STARTED) {
-          if (event.attemptKind === TIMELINE_ATTEMPT_KINDS.CONDITION) {
+          if (!isStepAttemptKind(event.attemptKind)) {
             continue;
           }
           queueAccumulator?.recordAttemptStart(
