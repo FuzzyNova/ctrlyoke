@@ -17,7 +17,6 @@ import {
   ContextMenu,
   isDividerEntry,
   type ContextMenuEntry,
-  type ContextMenuState,
 } from "../shared/ContextMenu";
 import { Icon } from "../shared/Icon";
 import type { PromptFileAction } from "./StepEditor";
@@ -88,7 +87,11 @@ export const EditorStepActions: React.FC<EditorStepActionsProps> = ({
   );
   const vscode = useVsCodeApi();
   const [showDeleteModal, setShowDeleteModal] = useState(false);
-  const [menu, setMenu] = useState<ContextMenuState | null>(null);
+  const [menuAnchor, setMenuAnchor] = useState<{
+    x: number;
+    y: number;
+  } | null>(null);
+  const menuWasOpenOnPointerDown = useRef(false);
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
 
   const isQueueStep = selectionTarget.kind === FINAL_STEP_PHASES.QUEUE;
@@ -184,34 +187,37 @@ export const EditorStepActions: React.FC<EditorStepActionsProps> = ({
   const openMenu = () => {
     const rect = menuTriggerRef.current?.getBoundingClientRect();
     if (!rect) return;
-    const items: ContextMenuEntry[] = [...leadingMenuEntries];
-    if (items.length > 0 && actions.length > 0) items.push({ type: "divider" });
-    actions.forEach((action) => {
-      // Delete stays below a divider, apart from the other actions.
-      if (
-        action.danger &&
-        items.length > 0 &&
-        !isDividerEntry(items[items.length - 1])
-      )
-        items.push({ type: "divider" });
-      items.push({
-        label: action.label,
-        icon: action.icon,
-        disabled: action.disabled,
-        title: action.title,
-        disabledTitle: action.title,
-        danger: action.danger,
-        onClick: action.onClick,
-      });
-    });
     // ContextMenu clamps to the viewport, so a right-edge trigger still fits.
-    setMenu({ x: rect.left, y: rect.bottom + 2, items, label: menuLabel });
+    setMenuAnchor({ x: rect.left, y: rect.bottom + 2 });
   };
 
   const showMenu =
     leadingMenuEntries.length > 0 || (collapsed && actions.length > 1);
   const menuLabel =
     leadingMenuEntries.length > 0 ? EDITOR_ACTIONS_LABEL : STEP_ACTIONS_LABEL;
+  const menuItems: ContextMenuEntry[] = [...leadingMenuEntries];
+  if (menuItems.length > 0 && actions.length > 0) {
+    menuItems.push({ type: "divider" });
+  }
+  actions.forEach((action) => {
+    // Delete stays below a divider, apart from the other actions.
+    if (
+      action.danger &&
+      menuItems.length > 0 &&
+      !isDividerEntry(menuItems[menuItems.length - 1])
+    ) {
+      menuItems.push({ type: "divider" });
+    }
+    menuItems.push({
+      label: action.label,
+      icon: action.icon,
+      disabled: action.disabled,
+      title: action.title,
+      disabledTitle: action.title,
+      danger: action.danger,
+      onClick: action.onClick,
+    });
+  });
 
   return (
     <>
@@ -219,14 +225,19 @@ export const EditorStepActions: React.FC<EditorStepActionsProps> = ({
         <button
           ref={menuTriggerRef}
           type="button"
-          // The menu closes on any document pointerdown; keep this one from
-          // closing it first so the click below toggles it shut, not reopens it.
-          onPointerDown={(e) => e.stopPropagation()}
-          onClick={() => (menu ? setMenu(null) : openMenu())}
+          onPointerDown={() => {
+            menuWasOpenOnPointerDown.current = menuAnchor !== null;
+          }}
+          onClick={() => {
+            if (menuWasOpenOnPointerDown.current || menuAnchor)
+              setMenuAnchor(null);
+            else openMenu();
+            menuWasOpenOnPointerDown.current = false;
+          }}
           title={menuLabel}
           aria-label={menuLabel}
           aria-haspopup="menu"
-          aria-expanded={menu !== null}
+          aria-expanded={menuAnchor !== null}
           className={HEADER_BUTTON_CLASS}
         >
           <Icon name="ellipsis" className="codicon-lg" />
@@ -234,7 +245,14 @@ export const EditorStepActions: React.FC<EditorStepActionsProps> = ({
       ) : (
         actions.map(renderIcon)
       )}
-      {menu && <ContextMenu {...menu} onClose={() => setMenu(null)} />}
+      {menuAnchor && (
+        <ContextMenu
+          {...menuAnchor}
+          label={menuLabel}
+          items={menuItems}
+          onClose={() => setMenuAnchor(null)}
+        />
+      )}
       {!isBulkMode && (isQueueStep || isFinalStep) && (
         <ConfirmDeleteOperationModal
           isOpen={showDeleteModal}

@@ -14250,7 +14250,7 @@ suite("Sub-workflow host end to end", () => {
       );
       const laneWorktree = await worktreeRuntimeOf(lane);
       assert.strictEqual(laneWorktree.landingOutcome, "blocked");
-      assert.strictEqual(laneWorktree.mergeOutcome, "blocked");
+      assert.strictEqual(laneWorktree.mergeOutcome, undefined);
       assert.strictEqual(
         laneWorktree.message,
         STOPPED_WAITING_FOR_SETTLEMENT_MESSAGE
@@ -15374,6 +15374,71 @@ suite("Sub-workflow host end to end", () => {
           runnerLock: false,
           leases: 0,
         }
+      );
+    } finally {
+      await fs.writeFile(path.join(control, "a-go"), "").catch(() => {});
+      restoreGitTimeouts();
+      await disposeAll(instances, workspace);
+      removeTempDir(control);
+      removeTempDir(`${workspace}.worktrees`);
+    }
+  });
+
+  test("stopping a managed merge run during Continue setup does not merge the unfinished run", async function () {
+    expectNoJoinedChildren("it launches no sub-workflow");
+    this.timeout(180_000);
+    const restoreGitTimeouts = setGitTimeoutOverridesForTests({
+      shortTimeoutMs: 60_000,
+      mutationTimeoutMs: 120_000,
+    });
+    const workspace = makeTempDir("ctrlyoke-continue-setup-stop-");
+    const control = makeTempDir("ctrlyoke-continue-setup-stop-control-");
+    const { createInstance, instances } = makeInstanceFactory(workspace);
+    try {
+      const parent = await pausedWorktreeRun(
+        workspace,
+        control,
+        { mode: "managed", merge: true },
+        createInstance,
+        instances
+      );
+      await withoutStopFallback(() =>
+        settlesWithin("the first stop", parent.stop(), 60_000)
+      );
+      const continuation = continueParent(parent);
+      const deadline = Date.now() + 10_000;
+      while (
+        parent.promptQueue.getState().status !== EXECUTION_STATES.RUNNING &&
+        Date.now() < deadline
+      ) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      assert.strictEqual(
+        parent.promptQueue.getState().status,
+        EXECUTION_STATES.RUNNING,
+        "Continue entered RUNNING before the second Stop"
+      );
+      await withoutStopFallback(() =>
+        settlesWithin("the setup stop", parent.stop(), 60_000)
+      );
+      await settlesWithin("the continued execution", continuation, 60_000);
+      assert.strictEqual(
+        parent.promptQueue.getState().status,
+        EXECUTION_STATES.STOPPED
+      );
+      assert.strictEqual(
+        await fs.readFile(path.join(control, "second-ran"), "utf8").then(
+          () => true,
+          () => false
+        ),
+        false,
+        "the unfinished step did not run"
+      );
+      await assert.rejects(fs.access(path.join(workspace, "lane.txt")));
+      assert.strictEqual(
+        (await worktreeRuntimeOf(parent)).mergeOutcome,
+        undefined,
+        "the partial branch was not merged"
       );
     } finally {
       await fs.writeFile(path.join(control, "a-go"), "").catch(() => {});

@@ -509,7 +509,37 @@ async function collectHistoryAttemptIndex(
         attemptIndex: event.attemptIndex,
       };
       const existing = targets.get(targetKey);
+      if (event.target.kind === FINAL_STEP_PHASES.FINAL_STEP) {
+        finalPassCount = Math.max(finalPassCount, event.target.loopIndex + 1);
+      }
       const attemptNumber = (existing?.attempts ?? 0) + 1;
+      // A settled workflow attempt has no ATTEMPT_STARTED record. The step
+      // runtime is mutable and only describes its current execution, so it
+      // can be attributed to a final pass only when loopCount names that pass.
+      // For a queue retry, its runtime start can describe this event only if
+      // the event settled at or after that start. Earlier attempts settled
+      // before a later retry was started and use their own settled timestamp.
+      const finalRuntime = workingDefinition?.finalStep?._runtime;
+      const stepRuntime =
+        event.target.kind === FINAL_STEP_PHASES.QUEUE
+          ? workingDefinition?.steps[event.target.stepIndex]?._runtime
+          : undefined;
+      const queueRuntimeStart =
+        stepRuntime?.startedAt !== undefined &&
+        event.timestampMs >= stepRuntime.startedAt
+          ? stepRuntime.startedAt
+          : undefined;
+      const runtimeStartedAt =
+        event.target.kind === FINAL_STEP_PHASES.FINAL_STEP &&
+        workingDefinition?._runtime?.finalStep?.loopCount ===
+          event.target.loopIndex + 1 &&
+        finalRuntime?.startedAt !== undefined &&
+        event.timestampMs >= finalRuntime.startedAt
+          ? finalRuntime?.startedAt
+          : event.target.kind === FINAL_STEP_PHASES.QUEUE
+            ? queueRuntimeStart
+            : undefined;
+      const attemptStartedAt = runtimeStartedAt ?? event.timestampMs;
       attemptNumbers.set(identityKey, attemptNumber);
       if (!existing) {
         targets.set(targetKey, {
@@ -517,14 +547,18 @@ async function collectHistoryAttemptIndex(
           attempts: 1,
           maxAttemptNumber: attemptNumber,
           latest: identity,
-          firstStartedAt: event.timestampMs,
-          elapsedMs: 0,
+          firstStartedAt: attemptStartedAt,
+          elapsedMs: Math.max(0, event.timestampMs - attemptStartedAt),
           latestTerminalState: event.terminalState,
           latestTerminatedAt: event.timestampMs,
         });
       } else {
         existing.attempts++;
         existing.maxAttemptNumber = attemptNumber;
+        existing.elapsedMs += Math.max(
+          0,
+          event.timestampMs - attemptStartedAt
+        );
         if (isLaterHistoryAttempt(identity, existing.latest)) {
           existing.latest = identity;
           existing.latestTerminalState = event.terminalState;
@@ -593,6 +627,38 @@ async function collectHistoryAttemptIndex(
     }
     latest = identity;
     running.add(identityKey);
+  }
+  const finalStep = workingDefinition?.finalStep;
+  if (
+    finalStep?.type === STEP_TYPES.WORKFLOW &&
+    historyWorkingStepState(finalStep._runtime) === EXECUTION_STATES.RUNNING &&
+    finalStep._runtime?.startedAt !== undefined
+  ) {
+    const target: OutputExecutionTarget = {
+      kind: FINAL_STEP_PHASES.FINAL_STEP,
+      loopIndex: workingDefinition?._runtime?.finalStep?.loopCount ?? 0,
+    };
+    const targetKey = historyAttemptTargetKey(target);
+    const existing = targets.get(targetKey);
+    const identity: HistoryAttemptIdentity = {
+      target,
+      runIndex: 0,
+      attemptIndex: existing?.attempts ?? 0,
+    };
+    if (!existing) {
+      targets.set(targetKey, {
+        target,
+        attempts: 1,
+        maxAttemptNumber: 1,
+        latest: identity,
+        firstStartedAt: finalStep._runtime.startedAt,
+        elapsedMs: 0,
+      });
+      attemptNumbers.set(historyAttemptKey(identity), 1);
+    }
+    latest = identity;
+    running.add(historyAttemptKey(identity));
+    finalPassCount = Math.max(finalPassCount, target.loopIndex + 1);
   }
   return {
     targets,
@@ -2380,7 +2446,7 @@ interface RunWorkingDefinition {
   _runtime?: {
     currentIndex?: number;
     executionState?: string;
-    finalStep?: { status?: string };
+    finalStep?: { status?: string; loopCount?: number };
   };
   steps: Array<{
     type?: string;

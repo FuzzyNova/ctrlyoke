@@ -1245,6 +1245,63 @@ suite("ExecutionRootCoordination", function () {
       }
     });
 
+    test("a forward since read marks returned notes as read when the gap is invisible", async () => {
+      const root = await tempDirectory();
+      try {
+        const { registry, reader, writer } = await twoParticipants(root);
+        await registry.readNotes(reader.participantId);
+        const question = await registry.postNote(reader.participantId, "question");
+        await registry.postNote(writer.participantId, "reply");
+
+        assert.deepStrictEqual(
+          texts(
+            await registry.readNotes(reader.participantId, {
+              since: question.seq,
+            })
+          ),
+          ["reply"]
+        );
+        assert.deepStrictEqual(
+          texts(await registry.readNotes(reader.participantId)),
+          [],
+          "a forward read with no visible skipped notes must advance the cursor"
+        );
+      } finally {
+        await removeDirectory(root);
+      }
+    });
+
+    test("paging forward with nextCursor marks each page as read", async () => {
+      const root = await tempDirectory();
+      try {
+        const { registry, reader, writer } = await twoParticipants(root, {
+          readNotesPageSize: 1,
+        });
+        await registry.readNotes(reader.participantId);
+        const question = await registry.postNote(reader.participantId, "question");
+        await registry.postNote(writer.participantId, "reply one");
+        await registry.postNote(writer.participantId, "reply two");
+
+        const first = await registry.readNotes(reader.participantId, {
+          since: question.seq,
+        });
+        assert.deepStrictEqual(texts(first), ["reply one"]);
+        assert.ok(first.nextCursor !== undefined);
+
+        const second = await registry.readNotes(reader.participantId, {
+          since: first.nextCursor,
+        });
+        assert.deepStrictEqual(texts(second), ["reply two"]);
+        assert.deepStrictEqual(
+          texts(await registry.readNotes(reader.participantId)),
+          [],
+          "reading the final page must leave no page unread"
+        );
+      } finally {
+        await removeDirectory(root);
+      }
+    });
+
     test("a first read from since 0 marks the notes it returned as read", async () => {
       const root = await tempDirectory();
       try {

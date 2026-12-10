@@ -18,9 +18,10 @@ import {
 import { stableStringify } from "../utils/StableJson";
 import { escapeUntrustedDisplayText } from "../utils/EscapeUntrustedDisplayText";
 import { classifyWorktreeDirectoryValue } from "../utils/WorktreeConfigShape";
+import { isLoopbackBindAddress } from "../utils/NetworkUtils";
 
 /**
- * One workspace-scoped value that can choose a program for ctrlyoke to run.
+ * One workspace-scoped sensitive value that needs a user decision.
  * A workspace only *requests* these values; they take effect only after a
  * user-local allow decision in `WorkspaceSettingsTrustStore`. The
  * fingerprint covers the whole value, so a later commit that changes it is a
@@ -57,7 +58,7 @@ type SensitiveSettingShape =
 interface SensitiveSettingDescriptor {
   path: string;
   shape: SensitiveSettingShape;
-  /** Whether a leaf value / array entry can actually launch anything. */
+  /** Whether a leaf value / array entry needs a trust decision. */
   isSensitive: (value: unknown) => boolean;
   /**
    * `value` shape only: whether the user's own setting already grants what
@@ -73,6 +74,10 @@ interface SensitiveSettingDescriptor {
 
 function isNonEmptyString(value: unknown): boolean {
   return typeof value === "string" && value.trim().length > 0;
+}
+
+function identicalToUser(workspaceValue: unknown, userValue: unknown): boolean {
+  return valuesEqual(workspaceValue, userValue);
 }
 
 function isPresent(value: unknown): boolean {
@@ -250,6 +255,39 @@ function summarizeWorktreeSetup(value: unknown): string {
  *   that omits `worktree` creates its worktree.
  */
 const SENSITIVE_WORKSPACE_SETTINGS: readonly SensitiveSettingDescriptor[] = [
+  {
+    path: SETTING_PATHS.SERVER_AUTO_START,
+    shape: SENSITIVE_SETTING_SHAPES.VALUE,
+    isSensitive: (value) => value === true,
+    isCoveredByUser: (workspace, user) => workspace === true && user === true,
+    summaryLabel: "Start hosted server automatically",
+    summarize: () => "enabled",
+  },
+  {
+    path: SETTING_PATHS.SERVER_BIND_ADDRESS,
+    shape: SENSITIVE_SETTING_SHAPES.VALUE,
+    isSensitive: (value) =>
+      typeof value === "string" && !isLoopbackBindAddress(value),
+    isCoveredByUser: identicalToUser,
+    summaryLabel: "Hosted server bind address",
+    summarize: summarizeValue,
+  },
+  {
+    path: SETTING_PATHS.SERVER_TLS_CERT_PATH,
+    shape: SENSITIVE_SETTING_SHAPES.VALUE,
+    isSensitive: isNonEmptyString,
+    isCoveredByUser: identicalToUser,
+    summaryLabel: "Hosted server TLS certificate path",
+    summarize: summarizeValue,
+  },
+  {
+    path: SETTING_PATHS.SERVER_TLS_KEY_PATH,
+    shape: SENSITIVE_SETTING_SHAPES.VALUE,
+    isSensitive: isNonEmptyString,
+    isCoveredByUser: identicalToUser,
+    summaryLabel: "Hosted server TLS private key path",
+    summarize: summarizeValue,
+  },
   {
     path: SETTING_PATHS.TERMINAL_SHELL_EXECUTABLE,
     shape: SENSITIVE_SETTING_SHAPES.VALUE,

@@ -2338,7 +2338,10 @@ suite("RunOutputResolver", () => {
               tokens: { prompt: 11, completion: 7, total: 18 },
               structured: {
                 events: [
-                  { type: "text", data: { text: `AI response ${item.scriptText}` } },
+                  {
+                    type: "text",
+                    data: { text: `AI response ${item.scriptText}` },
+                  },
                 ],
                 metadata: {},
               },
@@ -2361,7 +2364,10 @@ suite("RunOutputResolver", () => {
       const attempt = latest.get(key);
       assert.strictEqual(attempt?.kind, TIMELINE_ATTEMPT_KINDS.AI);
       assert.strictEqual(
-        getStepOutputText({ output: attempt?.output }, StepOutputTextMode.TRANSCRIPT),
+        getStepOutputText(
+          { output: attempt?.output },
+          StepOutputTextMode.TRANSCRIPT
+        ),
         expected
       );
     }
@@ -3677,6 +3683,56 @@ suite("RunOutputResolver", () => {
     );
     assert.strictEqual(projection.targets.get("queue:0")?.attempts, 0);
     assert.deepStrictEqual(projection.targets.get("queue:0")?.filesChanged, []);
+  });
+
+  test("does not count worktree setup attempts as queue step attempts", async () => {
+    const target = { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 } as const;
+    await recorder.appendEvents(manifestPath, [
+      {
+        eventType: TIMELINE_EVENT_TYPES.ATTEMPT_STARTED,
+        timestampMs: 1,
+        target,
+        runIndex: 0,
+        attemptIndex: 0,
+        definitionRevision: 1,
+        payload: { kind: "setup", startReason: "initial", prompt: "npm ci" },
+      },
+      {
+        eventType: TIMELINE_EVENT_TYPES.ATTEMPT_TERMINATED,
+        timestampMs: 2,
+        target,
+        runIndex: 0,
+        attemptIndex: 0,
+        definitionRevision: 1,
+        payload: { terminalState: "completed" },
+      },
+      {
+        eventType: TIMELINE_EVENT_TYPES.ATTEMPT_STARTED,
+        timestampMs: 3,
+        target,
+        runIndex: 0,
+        attemptIndex: 1,
+        definitionRevision: 1,
+        payload: { kind: "ai", startReason: "initial", prompt: "step" },
+      },
+      {
+        eventType: TIMELINE_EVENT_TYPES.ATTEMPT_TERMINATED,
+        timestampMs: 4,
+        target,
+        runIndex: 0,
+        attemptIndex: 1,
+        definitionRevision: 1,
+        payload: { terminalState: "completed" },
+      },
+    ]);
+    const projection = await new RunOutputResolver(
+      recorder
+    ).resolveAttemptProjection(manifestPath, [target], [], { workspaceRoot });
+    assert.strictEqual(projection.targets.get("queue:0")?.attempts, 1);
+    assert.strictEqual(
+      projection.targets.get("queue:0")?.latestAttempt?.number,
+      1
+    );
   });
   test("projects each settlement with the stepId its event recorded", async () => {
     const settle = (

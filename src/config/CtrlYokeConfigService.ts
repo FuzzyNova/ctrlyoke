@@ -18,6 +18,7 @@ import {
 import {
   SETTING_SCOPES,
   SETTING_PATHS,
+  SERVER_SENSITIVE_SETTING_PATHS,
   TRUST_DECISIONS,
   type SettingScope,
   type SettingWriteScope,
@@ -532,6 +533,14 @@ export class CtrlYokeConfigService {
     );
     const added = this.getWorkspaceSensitiveSettingRequests().filter(
       (request) => {
+        const isServerSetting = SERVER_SENSITIVE_SETTING_PATHS.includes(
+          request.settingPath as (typeof SERVER_SENSITIVE_SETTING_PATHS)[number]
+        );
+        const explicitlyWrittenServerValue =
+          isServerSetting &&
+          (request.settingPath === writtenPath ||
+            request.settingPath.startsWith(`${writtenPath}.`));
+        if (explicitlyWrittenServerValue) return true;
         const writeIsInsideWholeValue = writtenPath.startsWith(
           `${request.settingPath}.`
         );

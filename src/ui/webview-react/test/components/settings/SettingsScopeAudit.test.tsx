@@ -65,6 +65,7 @@ describe("user-only settings", () => {
     const full = makeFull({ worktrees: { root: "/wt" } });
     const state = resolveSettingLayerState(full, WORKSPACE, "worktrees.root");
     expect(state.hasOwnValue).toBe(true);
+    expect(state.hasLayerValue).toBe(false);
     expect(state.ownValue).toBe("/wt");
     expect(state.alsoSetIn).toBeUndefined();
   });

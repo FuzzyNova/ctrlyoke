@@ -2887,8 +2887,11 @@ export class WorkflowInstance
           this.executionLease = undefined;
         },
         manager: this.worktreeManager,
-        settleManagedWorktree: (worktree, cleanup) =>
-          this.settleManagedWorktree(worktree, cleanup),
+        settleManagedWorktree: (worktree, cleanup, settlement) =>
+          this.settleManagedWorktree(worktree, cleanup, {
+            ...managedWorktreeSettlement(this.worktreeResolution.config),
+            ...settlement,
+          }),
         ensureRunnerLock: (workingFilePath) =>
           this.ensureRunnerLock(workingFilePath),
         releaseRunnerLock: () => this.releaseRunnerLock(),

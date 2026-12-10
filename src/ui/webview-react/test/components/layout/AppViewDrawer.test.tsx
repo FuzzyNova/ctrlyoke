@@ -1,8 +1,15 @@
 import { useState } from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Modal } from "@components/shared/Modal";
 import { AppViewDrawer, AppViewHost } from "@components/layout/AppViewDrawer";
+import { useFocusModeEscape } from "@hooks/useFocusModeEscape";
 import { useUiStore } from "@store/uiStore";
+
+function FocusModeEscape() {
+  useFocusModeEscape();
+  return null;
+}
 
 function Harness({ onExited }: { onExited: () => void }) {
   const [open, setOpen] = useState(true);
@@ -65,7 +72,27 @@ describe("AppViewDrawer", () => {
     expect(screen.getByTestId("app-views")).not.toContainElement(drawer);
     expect(drawer.parentElement).toBe(document.body);
     expect(drawer).toHaveClass("fixed", "z-modal");
+    expect(drawer.querySelector('.safe-area-spacer[aria-hidden="true"]')).not.toBeNull();
     expect(useUiStore.getState().focusModeOpen).toBe(true);
+  });
+
+  it("closes the drawer before exiting desktop focus mode on Escape", () => {
+    useUiStore.getState().setFocusModeOpen(true);
+    render(
+      <>
+        <FocusModeEscape />
+        <AppViewHost />
+        <Harness onExited={vi.fn()} />
+      </>
+    );
+
+    const drawer = screen.getByRole("dialog", { name: "Step changes" });
+    fireEvent.keyDown(drawer, { key: "Escape" });
+    expect(useUiStore.getState().focusModeOpen).toBe(true);
+    expect(drawer).toHaveAttribute("aria-hidden", "true");
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(useUiStore.getState().focusModeOpen).toBe(false);
   });
 
   it("slides away before reporting it has closed", () => {
@@ -80,6 +107,24 @@ describe("AppViewDrawer", () => {
 
     act(() => vi.advanceTimersByTime(250));
     expect(onExited).toHaveBeenCalledTimes(1);
+  });
+
+  it("lets a modal handle Escape before the drawer", () => {
+    const onExited = vi.fn();
+    const onModalClose = vi.fn();
+    render(
+      <>
+        <Harness onExited={onExited} />
+        <Modal isOpen onClose={onModalClose} title="Export run">
+          Dialog
+        </Modal>
+      </>
+    );
+
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    expect(onModalClose).toHaveBeenCalledTimes(1);
+    expect(onExited).not.toHaveBeenCalled();
   });
 
   it("closes on Escape and when another app view opens", () => {

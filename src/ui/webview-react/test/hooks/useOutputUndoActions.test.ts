@@ -8,6 +8,7 @@ import {
   INLINE_FRAME_MODES,
   MESSAGE_TYPES,
   USER_FEEDBACK_SEVERITY,
+  UNDO_DIALOG_INTENTS,
   WORKFLOW_VIEW_ADDRESS_KIND,
 } from "@root/types/DashboardConstants";
 import type { UndoRecord } from "@root/types/OutputHistoryTypes";
@@ -81,6 +82,38 @@ describe("useOutputUndoActions", () => {
       workflowKey: RUN_ADDRESS.workflowKey,
       runRef: RUN_ADDRESS.runRef,
     });
+  });
+
+  it("closes change dialogs when the displayed run address changes", async () => {
+    const { result, rerender } = renderUndoActions();
+
+    await act(async () => {
+      result.current.handleWorkflowView();
+      await result.current.openMinimapDialog({
+        target: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+        intent: UNDO_DIALOG_INTENTS.VIEW,
+        redoInstructions: [],
+      });
+    });
+    expect(result.current.workflowDialogState).not.toBeNull();
+    expect(result.current.minimapDialogState).not.toBeNull();
+
+    rerender();
+    expect(result.current.workflowDialogState).not.toBeNull();
+    expect(result.current.minimapDialogState).not.toBeNull();
+
+    act(() => {
+      useUiStore.setState({
+        displayedViewAddress: {
+          ...RUN_ADDRESS,
+          workflowKey: "workflow-2" as WorkflowKey,
+          runRef: "run-2026-01-02T00-00-00-000Z" as RunRef,
+        },
+      });
+    });
+
+    expect(result.current.workflowDialogState).toBeNull();
+    expect(result.current.minimapDialogState).toBeNull();
   });
 
   it("names the shown child attempt on the workflow dialog in a run-mode frame", async () => {

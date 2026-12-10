@@ -3,6 +3,7 @@ import { CTRLYOKE_SETTINGS_DEFAULTS } from "@root/types/CtrlYokeSettings";
 import type { PartialCtrlYokeSettings } from "@root/types/CtrlYokeSettings";
 import { SETTING_SCOPES } from "@root/types/DashboardConstants";
 import type { FullGlobalSettings } from "@root/types/WebviewMessageTypes";
+import { getSettingDefault } from "@root/utils/SettingsLayerMerge";
 import {
   buildScopeSettingsView,
   resolveSettingLayerState,
@@ -84,6 +85,34 @@ describe("buildScopeSettingsView", () => {
     }
   });
 
+  it("does not mutate built-in defaults while applying nested CLI overlays", () => {
+    const defaultsBefore = structuredClone(CTRLYOKE_SETTINGS_DEFAULTS);
+    const overlaid = makeFull({}, {}, {
+      settings: {
+        ...CTRLYOKE_SETTINGS_DEFAULTS,
+        server: {
+          ...CTRLYOKE_SETTINGS_DEFAULTS.server,
+          port: 9000,
+          tls: { ...CTRLYOKE_SETTINGS_DEFAULTS.server.tls, enabled: true },
+        },
+        diagnostics: {
+          ...CTRLYOKE_SETTINGS_DEFAULTS.diagnostics,
+          verboseLogging: true,
+        },
+      },
+      cliOverlayPaths: [
+        "server.port",
+        "server.tls.enabled",
+        "diagnostics.verboseLogging",
+      ],
+    });
+
+    buildScopeSettingsView(overlaid, USER);
+
+    expect(CTRLYOKE_SETTINGS_DEFAULTS).toEqual(defaultsBefore);
+    expect(getSettingDefault("server.port")).toBe(defaultsBefore.server.port);
+  });
+
   it("has no source for a key neither layer sets and keeps the default", () => {
     const view = buildScopeSettingsView(full, WORKSPACE);
     expect(view.sources["terminal.shellExecutable"]).toBeUndefined();
@@ -160,6 +189,7 @@ describe("resolveSettingLayerState", () => {
       resolveSettingLayerState(full, WORKSPACE, "server.port")
     ).toMatchObject({
       hasOwnValue: false,
+      hasLayerValue: false,
       inheritedFrom: "user",
       inheritedValue: 4000,
       // The inherited label already names the user layer.
@@ -217,6 +247,39 @@ describe("resolveSettingLayerState", () => {
         alsoSetIn: undefined,
       });
     }
+  });
+
+  it("reports an overlay-only key as a command-line value", () => {
+    const full = makeFull({}, {}, {
+      settings: {
+        ...CTRLYOKE_SETTINGS_DEFAULTS,
+        server: { ...CTRLYOKE_SETTINGS_DEFAULTS.server, port: 9000 },
+      },
+      cliOverlayPaths: ["server.port"],
+    });
+    expect(resolveSettingLayerState(full, USER, "server.port")).toMatchObject({
+      hasOwnValue: true,
+      hasLayerValue: false,
+      ownValue: 9000,
+      inheritedFrom: "command-line",
+      inheritedValue: 9000,
+    });
+  });
+
+  it("keeps an active file value resettable under a CLI overlay", () => {
+    const full = makeFull({ server: { port: 4000 } }, {}, {
+      settings: {
+        ...CTRLYOKE_SETTINGS_DEFAULTS,
+        server: { ...CTRLYOKE_SETTINGS_DEFAULTS.server, port: 9000 },
+      },
+      cliOverlayPaths: ["server.port"],
+    });
+    expect(resolveSettingLayerState(full, USER, "server.port")).toMatchObject({
+      hasOwnValue: true,
+      hasLayerValue: true,
+      ownValue: 9000,
+      inheritedFrom: "command-line",
+    });
   });
 
   it("handles nested object paths", () => {

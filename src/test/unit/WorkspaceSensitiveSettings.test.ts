@@ -191,6 +191,83 @@ suite("WorkspaceSensitiveSettings", () => {
   });
 
   suite("collectWorkspaceSensitiveSettingRequests", () => {
+    test("gates server startup, external binds and workspace TLS paths", () => {
+      const workspace = settings({
+        server: {
+          autoStart: true,
+          bindAddress: "0.0.0.0",
+          tls: { certPath: ".ctrlyoke/cert.pem", keyPath: ".ctrlyoke/key.pem" },
+        },
+      });
+      const requests = collectWorkspaceSensitiveSettingRequests(workspace, {});
+      assert.deepStrictEqual(
+        requests.map((request) => request.settingPath),
+        [
+          SETTING_PATHS.SERVER_AUTO_START,
+          SETTING_PATHS.SERVER_BIND_ADDRESS,
+          SETTING_PATHS.SERVER_TLS_CERT_PATH,
+          SETTING_PATHS.SERVER_TLS_KEY_PATH,
+        ]
+      );
+      assert.ok(requests[0]!.summary.includes("enabled"));
+      assert.ok(requests[1]!.summary.includes("0.0.0.0"));
+      assert.ok(requests[2]!.summary.includes(".ctrlyoke/cert.pem"));
+      assert.ok(requests[3]!.summary.includes(".ctrlyoke/key.pem"));
+      assert.deepStrictEqual(
+        removeUntrustedWorkspaceSensitiveSettings(workspace, {}, () => false)
+          .server,
+        { tls: {} }
+      );
+    });
+
+    test("does not request loopback or user-covered server values", () => {
+      const workspace = settings({
+        server: {
+          autoStart: true,
+          bindAddress: "0.0.0.0",
+          tls: { certPath: "/same/cert.pem", keyPath: "/same/key.pem" },
+        },
+      });
+      const user = settings({
+        server: {
+          autoStart: true,
+          bindAddress: "0.0.0.0",
+          tls: { certPath: "/same/cert.pem", keyPath: "/same/key.pem" },
+        },
+      });
+      assert.deepStrictEqual(
+        collectWorkspaceSensitiveSettingRequests(workspace, user),
+        []
+      );
+      assert.deepStrictEqual(
+        collectWorkspaceSensitiveSettingRequests(
+          settings({ server: { bindAddress: "::1" } }),
+          {}
+        ),
+        []
+      );
+    });
+
+    test("recognizes loopback literals without trusting 127-prefixed hostnames", () => {
+      for (const bindAddress of ["LOCALHOST", "[::1]", "127.0.0.2"]) {
+        assert.deepStrictEqual(
+          collectWorkspaceSensitiveSettingRequests(
+            settings({ server: { bindAddress } }),
+            {}
+          ),
+          [],
+          `${bindAddress} should be loopback`
+        );
+      }
+      assert.deepStrictEqual(
+        collectWorkspaceSensitiveSettingRequests(
+          settings({ server: { bindAddress: "127.app.0.0.0.0.nip.io" } }),
+          {}
+        ).map((request) => request.settingPath),
+        [SETTING_PATHS.SERVER_BIND_ADDRESS]
+      );
+    });
+
     test("requests every setting that can choose a program to run", () => {
       const requests = collectWorkspaceSensitiveSettingRequests(
         settings({
@@ -229,7 +306,6 @@ suite("WorkspaceSensitiveSettings", () => {
             mcpServers: ["ctrlyoke", { id: "remote", url: "https://x" }],
             endCondition: null,
           },
-          server: { autoStart: true, bindAddress: "0.0.0.0" },
         }),
         {}
       );

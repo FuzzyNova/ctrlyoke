@@ -68,9 +68,15 @@ export function createPriorContextResolver({
 }: PriorContextResolverOptions): (
   contexts: readonly PriorContextRequest[],
   allPrompts: readonly WorkflowStep[],
-  groupStartBoundary: number
+  groupStartBoundary: number,
+  finalStepPassesVisible?: number
 ) => Promise<PriorContextItem[]> {
-  return async (contexts, allPrompts, groupStartBoundary) => {
+  return async (
+    contexts,
+    allPrompts,
+    groupStartBoundary,
+    finalStepPassesVisible
+  ) => {
     if (!workspaceRoot || !historyFilePath) {
       return [];
     }
@@ -93,7 +99,11 @@ export function createPriorContextResolver({
             sameRunContexts,
             allPrompts,
             groupStartBoundary,
-            { workspaceRoot, ...projectionOptions }
+            { workspaceRoot, ...projectionOptions },
+            undefined,
+            finalStepPassesVisible === undefined
+              ? undefined
+              : { finalStepPassesVisible }
           )
         )
       )

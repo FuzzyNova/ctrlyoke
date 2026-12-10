@@ -1,4 +1,4 @@
-import { TRUST_DECISIONS } from "../types/DashboardConstants";
+import { SERVER_SENSITIVE_SETTING_PATHS, TRUST_DECISIONS } from "../types/DashboardConstants";
 import type { WorkspaceSensitiveSettingState } from "../config/CtrlYokeConfigService";
 import type { WorkspaceSensitiveSettingRequest } from "../config/WorkspaceSensitiveSettings";
 import {
@@ -74,11 +74,16 @@ export async function ensureWorkspaceSettingsDecided(
   dependencies: WorkspaceSettingsTrustAccess = workspaceSettingsTrustAccess
 ): Promise<number | undefined> {
   const pending = (await dependencies.loadStates(workspaceRoot)).filter(
-    (state) => state.decision === undefined
+    (state) =>
+      state.decision === undefined &&
+      !SERVER_SENSITIVE_SETTING_PATHS.includes(
+        state.request.settingPath as (typeof SERVER_SENSITIVE_SETTING_PATHS)[number]
+      )
   );
   return ensureCliTrustDecided(
     {
-      heading: "This workspace's settings choose programs for ctrlyoke to run:",
+      heading:
+        "This workspace has settings that can run programs or expose the hosted server:",
       items: pending.map(formatRequest),
       reviewCommand: `ctrlyoke ${TRUST_WORKSPACE_SETTINGS_COMMAND}`,
       ask: async (askIo) => {
@@ -90,11 +95,38 @@ export async function ensureWorkspaceSettingsDecided(
   );
 }
 
+/** Server-only trust gate; non-interactive callers warn and use withheld values. */
+export async function ensureServerWorkspaceSettingsDecided(
+  workspaceRoot: string,
+  io: CliTrustIo,
+  dependencies: WorkspaceSettingsTrustAccess = workspaceSettingsTrustAccess
+): Promise<void> {
+  const pending = (await dependencies.loadStates(workspaceRoot)).filter(
+    (state) =>
+      state.decision === undefined &&
+      SERVER_SENSITIVE_SETTING_PATHS.includes(
+        state.request.settingPath as (typeof SERVER_SENSITIVE_SETTING_PATHS)[number]
+      )
+  );
+  if (pending.length === 0) return;
+  const heading = "This workspace requests hosted server settings that need approval:";
+  io.writeErr(heading);
+  pending.forEach((state) => io.writeErr(`  - ${formatRequest(state)}`));
+  if (!io.isInteractive) {
+    io.writeErr(
+      `Run \`ctrlyoke ${TRUST_WORKSPACE_SETTINGS_COMMAND}\` to approve them. Starting with safe values.`
+    );
+    return;
+  }
+  io.writeErr(TRUST_EXPLANATION);
+  await askAndRecord(workspaceRoot, pending, io, dependencies);
+}
+
 /**
- * `ctrlyoke trust-workspace-settings`: review this workspace's values that
- * choose a program to run, from `.ctrlyoke/settings.json` and the workspace
- * MCP registry. `--all` includes values already decided so an answer can
- * be changed; `--yes` allows everything listed.
+ * `ctrlyoke trust-workspace-settings`: review this workspace's sensitive
+ * values from `.ctrlyoke/settings.json` and the workspace MCP registry.
+ * `--all` includes values already decided so an answer can be changed;
+ * `--yes` allows everything listed.
  */
 export async function trustWorkspaceSettingsCommand(
   workspaceRoot: string,
@@ -108,7 +140,7 @@ export async function trustWorkspaceSettingsCommand(
   if (states.length === 0) {
     io.writeOut(
       options.all
-        ? "This workspace's settings don't choose any programs to run."
+        ? "This workspace has no sensitive settings to review."
         : `Nothing to review. Use --all to change an earlier answer.`
     );
     return 0;

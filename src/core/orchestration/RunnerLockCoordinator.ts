@@ -16,6 +16,7 @@ import {
 import { HEARTBEAT_INTERVAL_MS } from "../../utils/LockSafetyPrimitives";
 import type { ExecutionLeaseHandle } from "./ExecutionRootLeaseManager";
 import { subWorkflowHoldsLineageError } from "./RunTreeLockState";
+import { finalizeRecoveredRunFiles } from "./OutputHistoryManager";
 import { Log } from "../../utils/Log";
 import {
   CURRENT_SCHEMA_VERSIONS,
@@ -218,7 +219,7 @@ export class RunnerLockCoordinator {
     runRef: RunRef
   ): Promise<void> {
     const ownerToken = WorkflowLockManager.generateOwnerToken();
-    await WorkflowLockManager.acquireLock(
+    const recoveredRunFiles = await WorkflowLockManager.acquireLock(
       workspaceRoot,
       workflowKey,
       {
@@ -243,6 +244,7 @@ export class RunnerLockCoordinator {
     this.currentLockOwnerToken = ownerToken;
     this.lockedLineage = { workspaceRoot, workflowKey, runRef };
     this.startStopRequestPolling();
+    await finalizeRecoveredRunFiles(workspaceRoot, recoveredRunFiles);
   }
 
   startStopRequestPolling(): void {

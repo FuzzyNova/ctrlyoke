@@ -283,15 +283,20 @@ export class WorkflowLockManager {
    * read-then-unlink of a stale owner's record against a concurrent writer.
    *
    * Reclaiming a dead owner's lock settles its interrupted tree
-   * first (`settleDeadRunTree`). `options.refuseLiveHolder` lets a
-   * caller fail at once on a live holder it knows will not hand over soon.
+   * first (`settleDeadRunTree`) and returns the run files it stopped. Their
+   * history manifests are still in flight: the caller must finalize them
+   * (`recoverInterruptedRunFiles`), as startup recovery does after
+   * `normalizeStaleLocks`, or deletion and retention keep treating the dead
+   * run as active. `options.refuseLiveHolder` lets a caller fail at once on a
+   * live holder it knows will not hand over soon.
    */
   static async acquireLock(
     workspaceRoot: string,
     workflowKey: WorkflowKey,
     lock: WorkflowRunnerLock,
     options: AcquireLockOptions = {}
-  ): Promise<void> {
+  ): Promise<string[]> {
+    const recoveredRunFiles: string[] = [];
     const lockPath = WorkflowLockManager.getLockPath(
       workspaceRoot,
       workflowKey
@@ -328,11 +333,13 @@ export class WorkflowLockManager {
           lockPath,
           existing?.ownerToken,
           async (stale) => {
-            await settleDeadRunTree(
-              workspaceRoot,
-              workflowKey,
-              stale,
-              lock.runRef
+            recoveredRunFiles.push(
+              ...(await settleDeadRunTree(
+                workspaceRoot,
+                workflowKey,
+                stale,
+                lock.runRef
+              ))
             );
           }
         );
@@ -350,7 +357,7 @@ export class WorkflowLockManager {
         intervalMs: ACQUIRE_RETRY_DELAY_MS,
       }
     );
-    if (acquired) return;
+    if (acquired) return recoveredRunFiles;
 
     throw new Error(
       `Timed out waiting for runner lock: ${workflowKey} (held by a live owner)`

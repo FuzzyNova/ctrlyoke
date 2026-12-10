@@ -726,6 +726,30 @@ suite("RunBundleExporter secrets", () => {
     );
   });
 
+  test("a non-continuable interrupted run exports and imports with stopped history", async () => {
+    const run = await createRun({
+      state: EXECUTION_STATES.RUNNING,
+      currentIndex: 0,
+      steps: [{ prompt: "interrupted", _runtime: { startedAt: 1 } }],
+    });
+    await fs.rm(path.join(workspace, ".git"), { recursive: true, force: true });
+    const exported = await exportRunBundle({
+      stateRoot: workspace,
+      workspaceRoot: workspace,
+      ...run,
+      bundleDir: path.join(root, "interrupted-view-only.ctrlyokerun"),
+      exportedByVersion: "test",
+    });
+    assert.strictEqual(exported.continuable, false);
+    const bundle = await readRunBundle(exported.bundleDir, workspace);
+    assert.strictEqual(bundle.runManifest.executionState, EXECUTION_STATES.STOPPED);
+    const imported = await new RunBundleImporter().importRun({
+      bundleDir: exported.bundleDir,
+      workspaceRoot: workspace,
+    });
+    assert.strictEqual(imported.status, "imported");
+  });
+
   test("collapses sealed deltas, merges an unsealed reopened attempt, and can retain all deltas", async () => {
     const run = await createRun({
       state: EXECUTION_STATES.COMPLETED,

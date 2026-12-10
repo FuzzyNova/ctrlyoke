@@ -311,12 +311,11 @@ export function resolveOutputViewportSteps({
   const offsetPx = Math.min(pushOffsetPx, revealOffsetPx);
   // The step's next attempt header is already on screen below this one, so the
   // real header is visible and a sticky copy of the earlier attempt would show
-  // the same step header twice. (While the next header is within the sticky
-  // height the copy is still sliding out under it, via `pushOffsetPx`.)
+  // the same step header twice. Keep it hidden through the push-out interval
+  // until the next attempt becomes the active sticky header.
   if (
     nextHeaderRow !== undefined &&
-    rowStarts[nextHeaderRow] < viewportBottom - MIN_IN_VIEW_STEP_PX &&
-    pushOffsetPx === 0
+    rowStarts[nextHeaderRow] < viewportBottom - MIN_IN_VIEW_STEP_PX
   ) {
     return { inViewTargetKeys, sticky: null };
   }

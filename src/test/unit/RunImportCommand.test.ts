@@ -156,6 +156,84 @@ suite("RunImportCommand", () => {
     });
   });
 
+  test("skips continuation for a view-only mismatch and reports the reason", async () => {
+    let continued = false;
+    let exitCode: number | undefined;
+    await importRunCommand(
+      { bundleDir, continue: true, changes: "skip", json: true },
+      io(),
+      dependencies({
+        bootstrapCliWorkspace: async () => ({
+          ...workspace,
+          createLineageRepository: () =>
+            ({
+              listLineageKeys: async () => [],
+              tryReadDescriptor: async () => undefined,
+              readDescriptor: async () => ({
+                workflowName: "Imported fixture",
+                latestRunRef: "run-imported" as never,
+              }),
+            }) as never,
+        }),
+        readBundleHeader: async (dir, root, opts) => {
+          const header = await readRunBundleHeader(dir, root, opts);
+          return {
+            ...header,
+            manifest: {
+              ...header.manifest,
+              continuation: {
+                executionState: "stopped",
+                nextStep: { kind: "queue", stepIndex: 3 },
+                pendingStepCount: 1,
+                worktreeMode: "none",
+                workspace: { baseCommit: "a".repeat(40), branch: "main" },
+              },
+            },
+          };
+        },
+        importer: {
+          importRun: async () => ({
+            status: "imported",
+            workflowKey: "imported" as never,
+            runRef: "run-imported" as never,
+            viewOnlyReason:
+              "The bundle's continuation step does not match its runtime state; it was imported view-only.",
+            // The real importer also lists the same reason as a warning.
+            warnings: [
+              "The bundle's continuation step does not match its runtime state; it was imported view-only.",
+            ],
+          }),
+        },
+        continueRun: async () => {
+          continued = true;
+        },
+        setExitCode: (code) => {
+          exitCode = code;
+        },
+      })
+    );
+    const result = JSON.parse(output[0]) as {
+      continued: boolean;
+      warnings: string[];
+    };
+    assert.strictEqual(continued, false);
+    assert.strictEqual(result.continued, false);
+    assert.ok(
+      result.warnings.some((warning) =>
+        warning.includes("--continue was ignored:") &&
+        warning.includes("does not match its runtime state")
+      )
+    );
+    assert.strictEqual(
+      result.warnings.filter((warning) =>
+        warning.includes("does not match its runtime state")
+      ).length,
+      1,
+      "the view-only reason is reported once"
+    );
+    assert.strictEqual(exitCode, undefined);
+  });
+
   test("reports continuation errors to stderr after the JSON result", async () => {
     await importRunCommand(
       { bundleDir, continue: true, changes: "skip", json: true },

@@ -54,7 +54,6 @@ import {
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { WorkflowLockManager } from "../../utils/WorkflowLockManager";
 import { OutputHistoryManager } from "./OutputHistoryManager";
-import { ChildRunStore } from "./ChildRunStore";
 import {
   ExternalRunWatchSession,
   type ExternalRunWatchFinishReason,
@@ -427,37 +426,9 @@ export class ExternalRunWatchCoordinator implements RunViewPublisherExternalRunW
     }
 
     try {
-      const historyManager = new OutputHistoryManager(workspaceFolderPath);
-      for (const recoveredPath of recoveredPaths) {
-        // Recovered paths include child runs in a dead owner's tree.
-        const recoveredAddress = WorkflowPaths.parseRunAddressFromWorkingFile(
-          workspaceFolderPath,
-          recoveredPath
-        );
-        if (!recoveredAddress) {
-          continue;
-        }
-        let stepCount = 0;
-        try {
-          // A recovered joined child names its `run.json`, which has no steps:
-          // the store joins its definition from the root run file.
-          const recoveredWorkingFile = recoveredAddress.child
-            ? await ChildRunStore.readRunFileForDisplay(
-                workspaceFolderPath,
-                recoveredAddress
-              )
-            : (JSON.parse(
-                await fs.promises.readFile(recoveredPath, "utf8")
-              ) as { steps?: unknown[] });
-          stepCount = recoveredWorkingFile.steps?.length ?? 0;
-        } catch {
-          // The history manifest can still be finalized without a step count.
-        }
-        await historyManager.recoverInterruptedRunAt(
-          recoveredAddress,
-          stepCount
-        );
-      }
+      await new OutputHistoryManager(
+        workspaceFolderPath
+      ).recoverInterruptedRunFiles(recoveredPaths);
     } catch (err) {
       Log.warn(
         "[WorkflowOrchestrator] setupExternalRunWatching: interrupted-run recovery failed:",

@@ -2747,6 +2747,9 @@ export const SETTING_PATHS = {
   SPELLING_ENABLED: "spelling.enabled",
   SPELLING_WORDS: "spelling.words",
   SERVER_AUTO_START: "server.autoStart",
+  SERVER_BIND_ADDRESS: "server.bindAddress",
+  SERVER_TLS_CERT_PATH: "server.tls.certPath",
+  SERVER_TLS_KEY_PATH: "server.tls.keyPath",
   SERVER_THEME: "server.theme",
   SERVER_PUBLIC_HOSTNAME: "server.publicHostname",
   COMMIT_SYSTEM_PROMPT: "commit.systemPrompt",
@@ -2809,6 +2812,14 @@ export const SETTING_PATHS = {
   DEFAULTS_SANDBOX_MODE: "defaults.sandboxMode",
   DEFAULTS_WORKTREE: "defaults.worktree",
 } as const;
+
+/** Server settings whose workspace-file values require explicit trust. */
+export const SERVER_SENSITIVE_SETTING_PATHS = [
+  SETTING_PATHS.SERVER_AUTO_START,
+  SETTING_PATHS.SERVER_BIND_ADDRESS,
+  SETTING_PATHS.SERVER_TLS_CERT_PATH,
+  SETTING_PATHS.SERVER_TLS_KEY_PATH,
+] as const;
 
 /** Status values emitted by the managed language-server backend. */
 export const LANGUAGE_SERVER_STATUSES = {

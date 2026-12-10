@@ -10,8 +10,11 @@ import type {
 } from "../../core/HostPorts";
 import { writeFileAtomic } from "../../utils/AtomicFileUtils";
 import { pathsEqual } from "../../utils/PathCasing";
+import { pollUntil } from "../../utils/RetryUtils";
 
 const EVENT_TIMEOUT_MS = 5_000;
+const WATCHER_READY_TIMEOUT_MS = 10_000;
+const WATCHER_PROBE_INTERVAL_MS = 100;
 
 export function waitForPathEvent(
   register: (listener: (filePath: string) => void) => Disposable,
@@ -69,8 +72,53 @@ export async function withWatcher(
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "ctrlyoke-file-watch-"));
   const watcher = factory.create(root, glob);
   try {
-    // Give native and VS Code watcher backends time to attach before mutations.
-    await new Promise((resolve) => setTimeout(resolve, 150));
+    const globSegments = glob.split("/");
+    const basenamePattern = globSegments[globSegments.length - 1];
+    const basenameHasGlobMeta = [...basenamePattern].some((character) =>
+      "*?[]{}".includes(character)
+    );
+    const probeName = basenameHasGlobMeta
+      ? ".ctrlyoke-watcher-ready.json"
+      : basenamePattern;
+    const probeDirectories = globSegments
+      .slice(0, -1)
+      .filter((segment) => segment !== "**")
+      .map((segment) =>
+        [...segment].some((character) => "*?[]{}".includes(character))
+          ? "probe-dir"
+          : segment
+      );
+    const probePath = path.join(root, ...probeDirectories, probeName);
+    await fs.mkdir(path.dirname(probePath), { recursive: true });
+    let probeObserved = false;
+    const probeListener = (filePath: string): void => {
+      if (pathsEqual(filePath, probePath)) probeObserved = true;
+    };
+    const createSubscription = watcher.onDidCreate(probeListener);
+    const changeSubscription = watcher.onDidChange(probeListener);
+    try {
+      const ready = await pollUntil(async () => {
+        await fs.writeFile(probePath, `${Date.now()}`);
+        return probeObserved;
+      }, {
+        timeoutMs: WATCHER_READY_TIMEOUT_MS,
+        intervalMs: WATCHER_PROBE_INTERVAL_MS,
+      });
+      assert.ok(ready, `Watcher did not report readiness probe for ${glob}`);
+    } finally {
+      createSubscription.dispose();
+      changeSubscription.dispose();
+    }
+
+    const probeDeleted = waitForPathEvent(
+      (listener) => watcher.onDidDelete(listener),
+      "delete",
+      probePath
+    );
+    await fs.unlink(probePath);
+    await probeDeleted;
+    // Let any queued change notification for the probe drain before the body.
+    await new Promise((resolve) => setTimeout(resolve, WATCHER_PROBE_INTERVAL_MS));
     await run(root, watcher);
   } finally {
     watcher.dispose();
@@ -191,15 +239,27 @@ export function registerFileWatcherContractTests(
           if (pathsEqual(filePath, siblingPath)) siblingEvents += 1;
         });
         try {
-          await new Promise((resolve) => setTimeout(resolve, 150));
-          const targetCreated = waitForPathEvent(
-            (listener) => watcher.onDidCreate(listener),
-            "create",
-            targetPath
-          );
           await fs.writeFile(siblingPath, "sibling");
-          await fs.writeFile(targetPath, "target");
-          await targetCreated;
+          // Let createForFile's exact-path watcher finish its initial setup;
+          // retries below cover slower attachment under host load.
+          await new Promise((resolve) => setTimeout(resolve, 150));
+          let targetObserved = false;
+          const targetSubscription = watcher.onDidCreate((filePath) => {
+            if (pathsEqual(filePath, targetPath)) targetObserved = true;
+          });
+          try {
+            const ready = await pollUntil(async () => {
+              await fs.rm(targetPath, { force: true });
+              await fs.writeFile(targetPath, "target");
+              return targetObserved;
+            }, {
+              timeoutMs: WATCHER_READY_TIMEOUT_MS,
+              intervalMs: 500,
+            });
+            assert.ok(ready, `Watcher did not report target create for ${targetPath}`);
+          } finally {
+            targetSubscription.dispose();
+          }
           await new Promise((resolve) => setTimeout(resolve, 200));
           assert.strictEqual(siblingEvents, 0);
         } finally {

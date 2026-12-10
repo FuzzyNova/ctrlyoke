@@ -27,9 +27,9 @@ export type WorkspaceSettingsTrustPromptResult =
   (typeof WORKSPACE_SETTINGS_TRUST_PROMPT_RESULTS)[keyof typeof WORKSPACE_SETTINGS_TRUST_PROMPT_RESULTS];
 
 /**
- * Ask the user which of this workspace's program-launching settings to
+ * Ask the user which of this workspace's sensitive settings to
  * honor (see `WorkspaceSensitiveSettings.ts`). Items start unchecked: a
- * value from a repository should run only after the user deliberately
+ * value from a repository takes effect only after the user deliberately
  * checks it. Confirming records allow for checked items and deny for the
  * rest; "Ask me later" records nothing.
  *
@@ -60,9 +60,9 @@ export async function promptForWorkspaceSettingsTrust(
   );
   const result = await port.requestBatchApproval({
     id: crypto.randomUUID(),
-    title: `This workspace's settings choose ${states.length} program(s) for ctrlyoke to run`,
+    title: `This workspace requests ${states.length} sensitive setting(s)`,
     description:
-      "These values come from this workspace's .ctrlyoke/settings.json or MCP registry and pick a shell, hook, MCP server, harness flag or script. " +
+      "These values come from this workspace's .ctrlyoke/settings.json or MCP registry. They may run programs or expose the hosted server. " +
       "Check only the ones you trust; unchecked values stay blocked and your own settings apply instead. " +
       "Ask me later decides nothing.",
     items: states.map((state) => ({

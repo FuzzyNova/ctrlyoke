@@ -139,14 +139,15 @@ export const AppViewDrawer: React.FC<AppViewDrawerProps> = ({
       event.preventDefault();
       onRequestClose();
     };
-    document.addEventListener("keydown", handleEscape, true);
-    return () => document.removeEventListener("keydown", handleEscape, true);
+    document.addEventListener("keydown", handleEscape);
+    return () => document.removeEventListener("keydown", handleEscape);
   }, [onRequestClose, open]);
 
   const drawer = (
     <div
       ref={drawerRef}
       role="dialog"
+      data-app-view-drawer={open ? "open" : undefined}
       aria-labelledby={titleId}
       aria-hidden={!open}
       tabIndex={-1}
@@ -195,6 +196,7 @@ export const AppViewDrawer: React.FC<AppViewDrawerProps> = ({
           {footer}
         </div>
       )}
+      {overFocusMode && <div className="safe-area-spacer" aria-hidden="true" />}
     </div>
   );
 

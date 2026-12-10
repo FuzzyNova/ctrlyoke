@@ -509,6 +509,9 @@ export async function exportRunBundle(
     );
     const { workflowId: _workflowId, runId, ...portableManifest } = runManifest;
     portableManifest.eventCount = eventCount;
+    if (workingFile._runtime?.executionState) {
+      portableManifest.executionState = workingFile._runtime.executionState;
+    }
     await writeJson(
       path.join(stagingDir, RUN_BUNDLE_FILES.MANIFEST),
       transform.apply<RunBundleRunManifest>(

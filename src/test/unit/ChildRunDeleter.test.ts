@@ -136,6 +136,26 @@ suite("ChildRunDeleter", () => {
     assert.ok(fs.existsSync(WorkflowPaths.runAddressDir(root, address(first))));
   });
 
+  test("uses a settled run.json ahead of a stale running manifest", async () => {
+    const { parent, first, address } = await tree();
+    const child = await writeChildRunFixture({
+      stateRoot: root,
+      workflowKey: parent.workflowKey,
+      runRef: parent.runRef,
+      child: first,
+      state: EXECUTION_STATES.STOPPED,
+      stateOnly: true,
+    });
+    await fs.promises.writeFile(
+      child.manifestPath!,
+      JSON.stringify({ executionState: EXECUTION_STATES.RUNNING })
+    );
+    assert.strictEqual(
+      await deleteChildRunAttempt({ stateRoot: root, ...idle }, address(first)),
+      true
+    );
+  });
+
   test("refuses a path that is not a contained run directory", async () => {
     const { parent } = await tree();
     const escaping = {

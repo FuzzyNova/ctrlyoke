@@ -1,6 +1,9 @@
 import * as fs from "fs/promises";
 import * as path from "path";
-import { ACTIVE_EXECUTION_STATES } from "../../types/DashboardConstants";
+import {
+  ACTIVE_EXECUTION_STATES,
+  type ExecutionState,
+} from "../../types/DashboardConstants";
 import type { ChildRunAddress, RunAddress } from "../../types/SubWorkflowTypes";
 import {
   TIMELINE_STORAGE_FILES,
@@ -9,7 +12,10 @@ import {
 import { removeChildRunDefinitionAnchors } from "../../utils/RunDefinitionAnchor";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { withFileLock } from "../../utils/FileLockUtils";
-import { parentAddressOf } from "../../utils/WorkflowPaths";
+import {
+  CHILD_RUN_STATE_FILE_NAME,
+  parentAddressOf,
+} from "../../utils/WorkflowPaths";
 import { describeRunAddress } from "../../utils/ChildRunIdentity";
 
 /** Why a child attempt could not be deleted; the dashboard shows the message. */
@@ -27,6 +33,26 @@ export interface ChildRunDeleteDeps {
 }
 
 async function isActive(dir: string): Promise<boolean> {
+  let runState: unknown;
+  let hasRunState = false;
+  try {
+    const run = JSON.parse(
+      await fs.readFile(path.join(dir, CHILD_RUN_STATE_FILE_NAME), "utf8")
+    ) as { runtime?: { executionState?: string } };
+    runState = run.runtime?.executionState;
+    hasRunState = true;
+  } catch {
+    // A missing or unreadable run record can still be protected by history.
+  }
+  if (
+    typeof runState === "string" &&
+    ACTIVE_EXECUTION_STATES.has(runState as ExecutionState)
+  ) {
+    return true;
+  }
+  // A readable run.json is the execution source of truth. A stale manifest
+  // must not keep a stopped attempt from being deleted.
+  if (hasRunState) return false;
   try {
     const manifest = JSON.parse(
       await fs.readFile(path.join(dir, TIMELINE_STORAGE_FILES.MANIFEST), "utf8")

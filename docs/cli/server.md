@@ -5,6 +5,15 @@ without requiring VS Code. The server process must stay running while you use
 the dashboard. It starts on the loopback address by default, so only the same
 computer can connect until you explicitly choose a network bind address.
 
+Workspace settings may configure the server independently per project. When a
+settings file requests automatic startup, a non-loopback bind address, or TLS
+certificate/key paths, ctrlyoke asks for approval in a terminal before
+applying those file values. Without an interactive terminal it warns and
+starts with safe values; run `ctrlyoke trust-workspace-settings` to review
+them. Settings saved in the dashboard's **Settings → Server** are trusted
+automatically, including certificate paths from **Generate self-signed
+certificate**. Pending server settings do not affect `ctrlyoke run`.
+
 Install the [standalone CLI](/cli/) or use `npx ctrlyoke`, then start it from
 the directory containing your workspace:
 

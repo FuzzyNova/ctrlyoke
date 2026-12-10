@@ -18,6 +18,7 @@ import * as path from "path";
 import { errorWithCode } from "../helpers/errnoError";
 import { writeChildRunFixture } from "../helpers/childRunTree";
 import { splitChildRun } from "../../core/ChildDefinitionBuilder";
+import { deleteChildRunAttempt } from "../../core/orchestration/ChildRunDeleter";
 import type { WorkingFile } from "../../types/CtrlYokeTypes";
 import {
   CURRENT_SCHEMA_VERSIONS,
@@ -1058,7 +1059,7 @@ suite("WorkflowLockManager executing children", () => {
     pid = process.pid,
     acquiringRunRef: RunRef = runRef
   ) {
-    await WorkflowLockManager.acquireLock(workspaceRoot, workflowKey, {
+    return WorkflowLockManager.acquireLock(workspaceRoot, workflowKey, {
       schemaVersion: 2,
       workflowKey,
       runRef: acquiringRunRef,
@@ -1584,8 +1585,19 @@ suite("WorkflowLockManager executing children", () => {
       nestedStatePath,
       JSON.stringify(splitChildRun(nestedFile, "hash"))
     );
-    await acquire("successor", process.pid, acquiringRunRef);
+    const recovered = (
+      await acquire("successor", process.pid, acquiringRunRef)
+    ).map((filePath) => path.resolve(filePath));
     assert.strictEqual(await executionStateOf(tree.rootRun), expectedRootState);
+    // Every stopped run file is reported so the caller can finalize its
+    // history manifest (finalizeRecoveredRunFiles); the paused child is not.
+    assert.ok(recovered.includes(path.resolve(tree.runningChild)));
+    assert.ok(recovered.includes(path.resolve(nestedStatePath)));
+    assert.ok(!recovered.includes(path.resolve(tree.pausedChild)));
+    assert.strictEqual(
+      recovered.includes(path.resolve(tree.rootRun)),
+      expectedRootState === EXECUTION_STATES.STOPPED
+    );
     assert.strictEqual(
       await executionStateOf(tree.runningChild),
       EXECUTION_STATES.STOPPED
@@ -1603,6 +1615,15 @@ suite("WorkflowLockManager executing children", () => {
       nestedState.stepRuntime["nested-step"].terminalStatus,
       PROMPT_TERMINAL_STATUS.CANCELLED
     );
+    if (expectedRootState === EXECUTION_STATES.STOPPED) {
+      assert.strictEqual(
+        await deleteChildRunAttempt(
+          { stateRoot: workspaceRoot, isTreeExecuting: async () => false },
+          { workflowKey, runRef, child: [pathA[0]] }
+        ),
+        true
+      );
+    }
   }
 
   test("acquiring over a dead root holder's lock for another run settles its tree", async () => {

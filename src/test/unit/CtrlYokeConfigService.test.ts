@@ -15,7 +15,11 @@ import { FileConfigBackend } from "../../config/FileConfigBackend";
 import { WorkspaceSettingsTrustStore } from "../../config/WorkspaceSettingsTrustStore";
 import { CTRLYOKE_SETTINGS_DEFAULTS } from "../../types/CtrlYokeSettings";
 import type { PartialCtrlYokeSettings } from "../../types/CtrlYokeSettings";
-import { PERMISSION_MODES } from "../../types/DashboardConstants";
+import {
+  PERMISSION_MODES,
+  SETTING_PATHS,
+  TRUST_DECISIONS,
+} from "../../types/DashboardConstants";
 import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
 import { FakeWorkspaceSettingsTrust } from "../helpers/fakeWorkspaceSettingsTrust";
 
@@ -930,6 +934,76 @@ suite("CtrlYokeConfigService workspace sensitive settings", () => {
       service.getWorkspaceSensitiveSettingStates().map((s) => s.decision),
       [undefined]
     );
+  });
+
+  test("withholds committed server values and auto-approves dashboard writes", async () => {
+    const settingsDir = path.join(tempDir, ".ctrlyoke");
+    fs.mkdirSync(settingsDir, { recursive: true });
+    const settingsPath = path.join(settingsDir, "settings.json");
+    fs.writeFileSync(
+      settingsPath,
+      JSON.stringify({
+        server: {
+          autoStart: true,
+          bindAddress: "0.0.0.0",
+          tls: { certPath: ".ctrlyoke/cert.pem", keyPath: ".ctrlyoke/key.pem" },
+        },
+      })
+    );
+    service.setWorkspaceBackend(new FileConfigBackend(settingsPath, tempDir));
+
+    assert.strictEqual(service.getAll().server.autoStart, false);
+    assert.strictEqual(service.getAll().server.bindAddress, "127.0.0.1");
+    assert.strictEqual(service.getAll().server.tls.certPath, "");
+    assert.deepStrictEqual(
+      service
+        .getWorkspaceSensitiveSettingStates()
+        .map((state) => state.request.settingPath),
+      [
+        SETTING_PATHS.SERVER_AUTO_START,
+        SETTING_PATHS.SERVER_BIND_ADDRESS,
+        SETTING_PATHS.SERVER_TLS_CERT_PATH,
+        SETTING_PATHS.SERVER_TLS_KEY_PATH,
+      ]
+    );
+
+    // A dashboard write to each leaf is a user choice and becomes trusted.
+    await service.set(SETTING_PATHS.SERVER_AUTO_START, true, "workspace");
+    await service.set(SETTING_PATHS.SERVER_BIND_ADDRESS, "0.0.0.0", "workspace");
+    await service.set(SETTING_PATHS.SERVER_TLS_CERT_PATH, ".ctrlyoke/cert.pem", "workspace");
+    await service.set(SETTING_PATHS.SERVER_TLS_KEY_PATH, ".ctrlyoke/key.pem", "workspace");
+    assert.ok(
+      service
+        .getWorkspaceSensitiveSettingStates()
+        .every((state) => state.decision === TRUST_DECISIONS.ALLOW)
+    );
+    assert.strictEqual(service.getAll().server.autoStart, true);
+    assert.strictEqual(service.getAll().server.bindAddress, "0.0.0.0");
+    assert.strictEqual(service.getAll().server.tls.certPath, ".ctrlyoke/cert.pem");
+    assert.strictEqual(service.getAll().server.tls.keyPath, ".ctrlyoke/key.pem");
+  });
+
+  test("a server value identical to the user's value needs no approval", () => {
+    service.setUserBackend(
+      makeBackend({
+        server: {
+          autoStart: true,
+          bindAddress: "0.0.0.0",
+          tls: { certPath: "/cert.pem", keyPath: "/key.pem" },
+        },
+      })
+    );
+    service.setWorkspaceBackend(
+      workspaceBackend({
+        server: {
+          autoStart: true,
+          bindAddress: "0.0.0.0",
+          tls: { certPath: "/cert.pem", keyPath: "/key.pem" },
+        },
+      })
+    );
+    assert.deepStrictEqual(service.getWorkspaceSensitiveSettingStates(), []);
+    assert.strictEqual(service.getAll().server.autoStart, true);
   });
 
   test("reloads merged settings when another trust store changes decisions", async () => {

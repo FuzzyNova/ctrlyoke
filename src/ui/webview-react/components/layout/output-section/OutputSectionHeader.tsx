@@ -5,7 +5,7 @@ import {
 } from "@root/types/DashboardConstants";
 import { withPanelShortcutHint } from "@utils/platform";
 import { FONT_SIZE_LIMITS } from "@root/types/CtrlYokeSettings";
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { ExpandCollapseAllDiffsButton, LiveDot } from "@components/shared";
 import { expandCollapseAllDiffsAction } from "@components/shared/ExpandCollapseAllDiffsButton";
 import {
@@ -16,11 +16,7 @@ import { TerminalSessionIcon } from "@components/output/TerminalSessionIcon";
 import type { PromptChangeSummary } from "@utils/promptUndo";
 import type { TerminalSession } from "@store/terminalStore";
 import { Icon } from "../../shared/Icon";
-import {
-  ContextMenu,
-  type ContextMenuEntry,
-  type ContextMenuState,
-} from "../../shared/ContextMenu";
+import { ContextMenu, type ContextMenuEntry } from "../../shared/ContextMenu";
 import { FocusModeButton } from "./FocusModeButton";
 import { READ_LAST_RESPONSE_SHORTCUT } from "@hooks/useReadLastResponseKeyHandler";
 import { useTouchTap } from "@hooks/useTouchTap";
@@ -105,17 +101,28 @@ export const OutputSectionHeader: React.FC<OutputSectionHeaderProps> = ({
   onOutputFontSizeChange,
 }) => {
   const collapseTap = useTouchTap(onToggleCollapse);
-  const [overflowMenu, setOverflowMenu] = useState<ContextMenuState | null>(
-    null
-  );
+  const [overflowAnchor, setOverflowAnchor] = useState<{
+    x: number;
+    y: number;
+  } | null>(null);
   const overflowTriggerRef = useRef<HTMLButtonElement>(null);
+  const wasOpenOnPointerDown = useRef(false);
+  // Narrow: the menu holds output-only actions, so it shows on the Output tab
+  // only. Minimal: it also carries View changes and Expand/collapse diffs,
+  // which are hidden from the row, so it shows on every tab.
+  const showOverflowMenu = isHeaderNarrow || isHeaderMinimal;
+  const showOverflowTrigger =
+    isHeaderMinimal ||
+    (isHeaderNarrow && activeOutputTab === OUTPUT_TABS.OUTPUT);
+  useEffect(() => {
+    if (!showOverflowTrigger) setOverflowAnchor(null);
+  }, [showOverflowTrigger]);
 
   // Narrow: Find and Export fold into one … menu. Minimal: View changes and
   // Expand/collapse diffs join them, above a divider, in their row order.
   // Focus mode always stays visible. Following VS Code's panel title bars, the
   // menu is last except for Focus mode (our maximize), which stays rightmost.
   // Future header actions (such as Filter) join this list rather than the row.
-  const showOverflowMenu = isHeaderNarrow || isHeaderMinimal;
   const showChangesButton = workflowChangeSummary.total > 0;
   const minimalActions: ContextMenuEntry[] = [];
   if (isHeaderMinimal) {
@@ -157,12 +164,7 @@ export const OutputSectionHeader: React.FC<OutputSectionHeaderProps> = ({
     const rect = overflowTriggerRef.current?.getBoundingClientRect();
     if (!rect) return;
     // ContextMenu clamps to the viewport, so a right-edge trigger still fits.
-    setOverflowMenu({
-      x: rect.left,
-      y: rect.bottom + 2,
-      items: overflowActions,
-      label: "Output actions",
-    });
+    setOverflowAnchor({ x: rect.left, y: rect.bottom + 2 });
   };
   return (
     <div
@@ -409,20 +411,28 @@ export const OutputSectionHeader: React.FC<OutputSectionHeaderProps> = ({
                 <Icon name="share" className="codicon-lg" />
               </button>
             )}
-            {showOverflowMenu && (
+            {showOverflowTrigger && (
               <button
                 ref={overflowTriggerRef}
                 type="button"
-                // The menu closes on any document pointerdown; keep this one
-                // from closing it first so the click toggles it shut.
-                onPointerDown={(e) => e.stopPropagation()}
-                onClick={() =>
-                  overflowMenu ? setOverflowMenu(null) : openOverflowMenu()
-                }
+                // The menu closes on any document pointerdown, which also
+                // closes other open menus. Remember whether it was open so
+                // the click that follows toggles it shut, not open again.
+                onPointerDown={() => {
+                  wasOpenOnPointerDown.current = overflowAnchor !== null;
+                }}
+                onClick={() => {
+                  if (wasOpenOnPointerDown.current || overflowAnchor) {
+                    setOverflowAnchor(null);
+                  } else {
+                    openOverflowMenu();
+                  }
+                  wasOpenOnPointerDown.current = false;
+                }}
                 title="More output actions"
                 aria-label="More output actions"
                 aria-haspopup="menu"
-                aria-expanded={overflowMenu !== null}
+                aria-expanded={overflowAnchor !== null}
                 className={`icon-btn cy-section-header-btn ${
                   isFindOpen
                     ? "text-widget-highlight-fg hover:text-widget-highlight-fg-hover"
@@ -439,8 +449,13 @@ export const OutputSectionHeader: React.FC<OutputSectionHeaderProps> = ({
           onToggle={onToggleFocusMode}
         />
       </div>
-      {overflowMenu && (
-        <ContextMenu {...overflowMenu} onClose={() => setOverflowMenu(null)} />
+      {overflowAnchor && showOverflowTrigger && (
+        <ContextMenu
+          {...overflowAnchor}
+          label="Output actions"
+          items={overflowActions}
+          onClose={() => setOverflowAnchor(null)}
+        />
       )}
     </div>
   );
