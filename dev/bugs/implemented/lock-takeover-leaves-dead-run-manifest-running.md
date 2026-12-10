@@ -2,7 +2,7 @@
 
 - **Found:** 2026-12-09 by bug-hunt final step (pass 17)
 - **Area:** `src/utils/WorkflowLockManager.ts` (`acquireLock`, `settleDeadRunTree`), `src/core/orchestration/ChildRunDeleter.ts`
-- **Severity:** medium
+- **Resolution:** fixed in this commit
 
 ## Symptom
 

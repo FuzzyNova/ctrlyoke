@@ -40,6 +40,7 @@ import {
 import { generateOwnerToken, isOwnerStale } from "./LockSafetyPrimitives";
 import { hasErrnoCode, getErrnoCode } from "./ErrorUtils";
 import { pollUntil } from "./RetryUtils";
+import { TIMELINE_STORAGE_FILES } from "../types/WorkflowTimelineTypes";
 
 const ACQUIRE_TIMEOUT_MS = 5_000;
 const ACQUIRE_RETRY_DELAY_MS = 50;
@@ -228,6 +229,44 @@ async function settleDeadRunTree(
     workflowKey,
     stale.runRef
   );
+  // The run files are authoritative for execution, but the history manifest
+  // is what deletion and retention inspect. Keep each recovered record in
+  // sync before the stale lock is removed.
+  for (const statePath of [
+    ...stopped,
+    ...(recovered ? [root.runFilePath] : []),
+  ]) {
+    const manifestPath = path.join(
+      path.dirname(statePath),
+      TIMELINE_STORAGE_FILES.MANIFEST
+    );
+    try {
+      const manifest = JSON.parse(
+        await fs.promises.readFile(manifestPath, "utf8")
+      );
+      if (
+        manifest.executionState &&
+        ACTIVE_EXECUTION_STATES.has(manifest.executionState)
+      ) {
+        manifest.executionState = EXECUTION_STATES.STOPPED;
+        await writeFileAtomic(
+          manifestPath,
+          JSON.stringify(manifest, null, 2),
+          runStateWriteOptions(
+            manifestPath,
+            "WorkflowLockManager.settleDeadRunTree"
+          )
+        );
+      }
+    } catch (error) {
+      if (!hasErrnoCode(error, NODE_ERROR_CODES.ENOENT)) {
+        Log.warn(
+          `[WorkflowLockManager] failed to settle recovered manifest ${manifestPath}:`,
+          error
+        );
+      }
+    }
+  }
   return [...stopped, ...(recovered ? [root.runFilePath] : [])];
 }
 

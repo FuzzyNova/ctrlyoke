@@ -2,7 +2,7 @@
 
 - **Found:** 2026-12-09 by bug-hunt final step (pass 17)
 - **Area:** `src/core/orchestration/RunBundleExporter.ts` (`exportRunBundle`), `src/core/orchestration/RunBundleImporter.ts`
-- **Severity:** low
+- **Resolution:** fixed in this commit
 
 ## Symptom
 
