@@ -39,6 +39,23 @@ suite("deriveRunWarnings", () => {
     );
   });
 
+  test("identical warnings collapse, so retried refusals warn once", () => {
+    const warnings = deriveRunWarnings({
+      refusals: [finalRefusal(7), finalRefusal(7), finalRefusal(7)],
+      lastFinalPassIndex: 7,
+    });
+    assert.strictEqual(warnings.length, 1);
+    // A different tool is a different warning.
+    const other = { ...finalRefusal(7), tool: "insert_step" };
+    assert.strictEqual(
+      deriveRunWarnings({
+        refusals: [finalRefusal(7), other, finalRefusal(7)],
+        lastFinalPassIndex: 7,
+      }).length,
+      2
+    );
+  });
+
   test("ignores refusals from earlier passes, queue steps, and runs with no final step", () => {
     assert.deepStrictEqual(
       deriveRunWarnings({

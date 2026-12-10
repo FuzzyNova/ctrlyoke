@@ -1546,6 +1546,36 @@ suite("OutputHistoryManager timeline-backed storage", () => {
     );
   });
 
+  test("records awaiting-input changes in the timeline without adding output", async () => {
+    const historyInit = await initTestRun(
+      manager,
+      tempWorkspace,
+      "wf-awaiting"
+    );
+    const historyFilePath = historyInit.filePath;
+    const target = { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 2 } as const;
+
+    await manager.appendAwaitingInputChange(historyFilePath, target, true);
+    await manager.appendAwaitingInputChange(historyFilePath, target, false);
+
+    const recorded = (await recorder.readEvents(historyFilePath)).filter(
+      (event) => event.eventType === TIMELINE_EVENT_TYPES.AWAITING_INPUT_CHANGED
+    );
+    assert.deepStrictEqual(
+      recorded.map((event) => [event.target, event.payload]),
+      [
+        [target, { awaiting: true }],
+        [target, { awaiting: false }],
+      ]
+    );
+    // Not output, not a warning: history loads as if it were absent.
+    const history = await manager.loadHistory(historyFilePath);
+    assert.strictEqual(history.orderedEntries.length, 0);
+    assert.deepStrictEqual(await manager.findRunWarnings(historyFilePath), []);
+    // No path, no write, no throw.
+    await manager.appendAwaitingInputChange("", target, true);
+  });
+
   test("records authoritative workflow runtime transitions without affecting history projection", async () => {
     const historyInit = await initTestRun(manager, tempWorkspace, "wf-runtime");
     const historyFilePath = historyInit.filePath;

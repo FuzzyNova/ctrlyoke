@@ -1,5 +1,6 @@
 import { Command, InvalidArgumentError, Option } from "commander";
 import {
+  WAIT_EXPECT_START_DEFAULT_SECONDS,
   WAIT_UNTIL_MODES,
   type WaitUntilMode,
 } from "../types/DashboardConstants";
@@ -16,6 +17,8 @@ export interface WaitOptions {
   until?: WaitUntilMode;
   /** Seconds. */
   timeout?: number;
+  /** Seconds, or `true` when given without a value (the default length). */
+  expectStart?: number | true;
   json?: boolean;
 }
 
@@ -48,6 +51,19 @@ export function registerWaitCommand(
       (value: string) => {
         try {
           return parseStrictInteger(value, "--timeout", { minimum: 1 });
+        } catch (error) {
+          throw error instanceof InvalidArgumentError
+            ? error
+            : new InvalidArgumentError(String(error));
+        }
+      }
+    )
+    .option(
+      "--expect-start [seconds]",
+      `Treat a run with no live runner as not yet started for this long (default ${WAIT_EXPECT_START_DEFAULT_SECONDS}), for a restart still in progress`,
+      (value: string) => {
+        try {
+          return parseStrictInteger(value, "--expect-start", { minimum: 1 });
         } catch (error) {
           throw error instanceof InvalidArgumentError
             ? error

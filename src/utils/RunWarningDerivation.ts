@@ -42,6 +42,7 @@ function firstSentence(text: string): string {
 export function deriveRunWarnings(facts: RunWarningFacts): RunWarning[] {
   const last = facts.lastFinalPassIndex;
   if (last === undefined) return [];
+  const seen = new Set<string>();
   return facts.refusals
     .filter(
       (refusal) =>
@@ -52,5 +53,12 @@ export function deriveRunWarnings(facts: RunWarningFacts): RunWarning[] {
       kind: RUN_WARNING_KINDS.FINAL_STEP_QUEUEING_REFUSED,
       step: formatFinalPassStepSelector(last),
       message: `The ${formatFinalPassPhrase(last + 1)} called ${refusal.tool}, but ctrlyoke refused it, so the work it tried to queue was not added and the run may have stopped short of its goal. Reason: ${firstSentence(refusal.reason)}`,
-    }));
+    }))
+    .filter((warning) => {
+      // Three refused retries of one call are one warning.
+      const key = JSON.stringify([warning.kind, warning.step, warning.message]);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
 }

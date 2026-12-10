@@ -11,7 +11,7 @@ import {
 import { readStoredHarnessQuotaSnapshots } from "../core/harness/shared/usage/HarnessUsageService";
 import type { HarnessQuotaSnapshot } from "../types/UsageTypes";
 import type { HarnessId } from "../types/DashboardConstants";
-import type { RunEndReason } from "../types/CtrlYokeTypes";
+import type { RunEndReason, RunWarning } from "../types/CtrlYokeTypes";
 import { linkedPresetName } from "../types/StepPresetLinks";
 import { ChildRunStore } from "../core/orchestration/ChildRunStore";
 import {
@@ -183,8 +183,10 @@ export interface HistoryInspectionLineageRepository extends Pick<
 
 export interface HistoryInspectionOutputHistoryManager extends Pick<
   OutputHistoryManager,
-  "getRunNavigationSummary" | "getRunSummaries"
-> {}
+  "getRunNavigationSummary" | "getRunSummaries" | "findRunWarnings"
+> {
+  getHistoryFilePath(workflowKey: WorkflowKey, runRef: RunRef): string;
+}
 
 export interface HistoryInspectionRunOutputResolver {
   streamAttempts(
@@ -367,9 +369,8 @@ export async function runsHistoryCommand(
     workspace.workspaceRoot,
     workflowKey
   );
-  const summaries = await workspace
-    .createOutputHistoryManager()
-    .getRunSummaries(workflowKey);
+  const historyManager = workspace.createOutputHistoryManager();
+  const summaries = await historyManager.getRunSummaries(workflowKey);
 
   if (options.json) {
     let quotas:
@@ -382,6 +383,7 @@ export async function runsHistoryCommand(
       summaries.map(async (summary) => ({
         ...summary,
         ...(await deriveRunSummaryEndReason(summary, dependencies, readQuotas)),
+        warnings: await readRunSummaryWarnings(summary, historyManager),
       }))
     );
     io.writeOut(JSON.stringify(secretRedactionService.redactValue(rows)));
@@ -395,6 +397,23 @@ export async function runsHistoryCommand(
       io.writeOut(`Run ${summary.runRef}: ${summary.stopReason.message}`);
     }
   }
+}
+
+/**
+ * A row's warnings. They come from a scan of the run's timeline, so only a
+ * run that completed is scanned; any other run has none to report.
+ */
+async function readRunSummaryWarnings(
+  summary: RunSummary,
+  historyManager: HistoryInspectionOutputHistoryManager
+): Promise<RunWarning[]> {
+  if (summary.executionState !== EXECUTION_STATES.COMPLETED) return [];
+  // Best effort: an unreadable timeline must not fail the listing.
+  return historyManager
+    .findRunWarnings(
+      historyManager.getHistoryFilePath(summary.workflowKey, summary.runRef)
+    )
+    .catch(() => []);
 }
 
 /**

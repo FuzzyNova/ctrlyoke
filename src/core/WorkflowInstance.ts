@@ -25,6 +25,7 @@ import { rebaseWorkflowStepPaths } from "./WorkflowStepPathRebaser";
 import { PromptQueue, type ParallelGroupMemberInsertion } from "./PromptQueue";
 import { withPositionalStepIds } from "./StepIdentity";
 import { reserveTestLineage } from "./orchestration/HiddenLineageReservation";
+import { AwaitingInputRecorder } from "./orchestration/AwaitingInputRecorder";
 import { isActiveQueueWorkRunning } from "./ParallelGroupRuntime";
 import {
   WorkingFileManager,
@@ -772,7 +773,23 @@ export class WorkflowInstance
   private setHookAwaitingInput(value: boolean): void {
     if (this.hookAwaitingInput === value) return;
     this.hookAwaitingInput = value;
+    this.fireAttentionChanged();
+  }
+
+  private readonly awaitingInputRecorder = new AwaitingInputRecorder({
+    resolveTarget: () => this.getCurrentCancellationTarget(),
+    resolveHistoryFilePath: () => this.resolveHistoryFilePath(),
+    append: (historyFilePath, target, awaiting) =>
+      this.outputHistoryManager.appendAwaitingInputChange(
+        historyFilePath,
+        target,
+        awaiting
+      ),
+  });
+
+  private fireAttentionChanged(): void {
     this.attentionChangedEmitter.fire();
+    this.awaitingInputRecorder.sync(this.isAwaitingInput);
   }
   private readonly sessionActivityRecorder: SessionActivityRecorder;
   private readonly statusMessageReporter: StatusMessageReporter;
@@ -1051,7 +1068,7 @@ export class WorkflowInstance
     this.headlessApprovalPolicyService = new HeadlessApprovalPolicyService(
       (message) =>
         this.dashboardSink?.updateHeadlessApprovalRequest?.(message) ?? false,
-      () => this.attentionChangedEmitter.fire()
+      () => this.fireAttentionChanged()
     );
 
     // Per-workflow dependencies

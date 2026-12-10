@@ -1,4 +1,5 @@
 import * as fs from "fs/promises";
+import { StringDecoder } from "string_decoder";
 import type { Disposable, FileWatcherFactory } from "../HostPorts";
 import type {
   FinalStepRuntimeState,
@@ -12,14 +13,19 @@ import {
   FINAL_STEP_PHASES,
   HISTORY_SHOW_STEP_SELECTORS,
   PROMPT_TERMINAL_STATUS,
+  RUN_WATCH_READ_ERROR_TOLERANCE_MS,
   STEP_STATUS,
   WAIT_EVENT_KINDS,
+  WORKFLOW_RUNTIME_COMMANDS,
   WORKFLOW_LOCK_LIVENESS,
   type ExecutionState,
   type WaitEventKind,
 } from "../../types/DashboardConstants";
 import { getErrorMessage } from "../../utils/ErrorUtils";
 import { retryOnError } from "../../utils/RetryUtils";
+import { splitCompleteLines } from "../../utils/TextLines";
+import { TIMELINE_EVENT_TYPES } from "../../types/WorkflowTimelineTypes";
+import { formatFinalPassStepSelector } from "../../utils/RunWarningDerivation";
 import { readWorkflowLockInspection } from "../../utils/WorkflowLockInspector";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import type { RunFileEndFields } from "../../utils/RunEndReasonDerivation";
@@ -84,6 +90,14 @@ export interface RunFinalMarker {
   failed: boolean;
 }
 
+/** A step the executing host reported as waiting for input. */
+export interface AwaitingInputState {
+  /** `--step` text of the step or final pass that is waiting. */
+  selector: string;
+  /** Epoch ms of the event that reported it; identifies one wait. */
+  since: number;
+}
+
 export interface RunSnapshot {
   /** Epoch ms of the read. */
   readAt: number;
@@ -95,6 +109,8 @@ export interface RunSnapshot {
   pauseReason?: WorkflowPauseReason;
   stopReason?: WorkflowStopReason;
   lock: RunLockState;
+  /** Set only while a live runner holds the run and reported a wait for input. */
+  awaitingInput?: AwaitingInputState;
 }
 
 /** The pass number a final-step runtime is on (1-based). */
@@ -108,7 +124,8 @@ export function finalPassNumber(runtime: FinalStepRuntimeState): number {
 export function snapshotFromRunFile(
   file: RunWatchFile,
   lock: RunLockState,
-  readAt: number
+  readAt: number,
+  awaitingInput?: AwaitingInputState
 ): RunSnapshot {
   const steps: RunStepMarker[] = (file.steps ?? []).map((step, index) => {
     const runtime = step._runtime;
@@ -151,6 +168,9 @@ export function snapshotFromRunFile(
       ? { stopReason: file._runtime.stopReason }
       : {}),
     lock,
+    ...(awaitingInput && lock === RUN_LOCK_STATES.ACTIVE
+      ? { awaitingInput }
+      : {}),
   };
 }
 
@@ -163,7 +183,143 @@ export interface RunSnapshotSource {
 export interface RunSnapshotReadDependencies {
   readFile?: (filePath: string) => Promise<string>;
   readLockState?: (source: RunSnapshotSource) => Promise<RunLockState>;
+  /** The step the timeline says is waiting for input, if any. */
+  readAwaitingInput?: () => Promise<AwaitingInputState | undefined>;
   now?: () => number;
+}
+
+/** Bytes read from `events.jsonl` per call. */
+const EVENTS_TAIL_CHUNK_BYTES = 1024 * 1024;
+
+export interface EventsChunk {
+  data: Buffer;
+  /** The file's size when read; smaller than the offset means it was replaced. */
+  size: number;
+}
+
+async function readEventsChunk(
+  filePath: string,
+  offset: number
+): Promise<EventsChunk | undefined> {
+  let handle: fs.FileHandle;
+  try {
+    handle = await fs.open(filePath, "r");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
+  }
+  try {
+    const { size } = await handle.stat();
+    if (offset >= size) return { data: Buffer.alloc(0), size };
+    const length = Math.min(EVENTS_TAIL_CHUNK_BYTES, size - offset);
+    const data = Buffer.alloc(length);
+    const { bytesRead } = await handle.read(data, 0, length, offset);
+    return { data: data.subarray(0, bytesRead), size };
+  } finally {
+    await handle.close();
+  }
+}
+
+/**
+ * Follows `events.jsonl` from the byte offset it last reached, keeping the
+ * steps the host reported as waiting for input. The first refresh reads the
+ * whole file once; later ones read only what was appended. Only lines that
+ * name the two event types it cares about are parsed.
+ */
+export class AwaitingInputTail {
+  private offset = 0;
+  private pending = "";
+  private decoder = new StringDecoder("utf8");
+  private readonly waiting = new Map<string, number>();
+
+  constructor(
+    private readonly filePath: string,
+    private readonly readChunk: (
+      filePath: string,
+      offset: number
+    ) => Promise<EventsChunk | undefined> = readEventsChunk
+  ) {}
+
+  async refresh(): Promise<AwaitingInputState | undefined> {
+    for (;;) {
+      const chunk = await this.readChunk(this.filePath, this.offset);
+      if (!chunk) {
+        this.reset();
+        return undefined;
+      }
+      if (chunk.size < this.offset) {
+        // Replaced or truncated: start over.
+        this.reset();
+        continue;
+      }
+      if (chunk.data.length === 0) break;
+      this.offset += chunk.data.length;
+      this.consume(this.pending + this.decoder.write(chunk.data));
+    }
+    let latest: AwaitingInputState | undefined;
+    for (const [selector, since] of this.waiting) {
+      if (!latest || since >= latest.since) latest = { selector, since };
+    }
+    return latest;
+  }
+
+  private reset(): void {
+    this.offset = 0;
+    this.pending = "";
+    this.decoder = new StringDecoder("utf8");
+    this.waiting.clear();
+  }
+
+  private consume(text: string): void {
+    const { lines, remainder } = splitCompleteLines(text);
+    this.pending = remainder;
+    for (const line of lines) {
+      if (
+        !line.includes(TIMELINE_EVENT_TYPES.AWAITING_INPUT_CHANGED) &&
+        !line.includes(
+          TIMELINE_EVENT_TYPES.WORKFLOW_RUNTIME_TRANSITION_RECORDED
+        )
+      ) {
+        continue;
+      }
+      let event: {
+        eventType?: string;
+        timestampMs?: number;
+        target?: { kind?: string; stepIndex?: number; loopIndex?: number };
+        payload?: { awaiting?: boolean; transition?: { command?: string } };
+      };
+      try {
+        event = JSON.parse(line);
+      } catch {
+        continue;
+      }
+      if (event.eventType === TIMELINE_EVENT_TYPES.AWAITING_INPUT_CHANGED) {
+        const target = event.target;
+        const selector =
+          target?.kind === FINAL_STEP_PHASES.FINAL_STEP
+            ? formatFinalPassStepSelector(target.loopIndex ?? 0)
+            : String(target?.stepIndex ?? 0);
+        if (event.payload?.awaiting) {
+          this.waiting.set(selector, event.timestampMs ?? 0);
+        } else {
+          this.waiting.delete(selector);
+        }
+      } else if (
+        event.eventType ===
+        TIMELINE_EVENT_TYPES.WORKFLOW_RUNTIME_TRANSITION_RECORDED
+      ) {
+        // A new host (start or resume) begins with nothing waiting; a host that
+        // died while waiting never wrote the matching "stopped waiting".
+        const command = event.payload?.transition?.command;
+        if (
+          command === WORKFLOW_RUNTIME_COMMANDS.START_EXECUTION ||
+          command === WORKFLOW_RUNTIME_COMMANDS.RESUME
+        ) {
+          this.waiting.clear();
+        }
+      }
+    }
+  }
 }
 
 /** Whether the run's lock is live, dead or missing. Never takes the lock. */
@@ -209,7 +365,8 @@ export async function readRunSnapshot(
     }
   );
   const lock = await (dependencies.readLockState ?? readRunLockState)(source);
-  return snapshotFromRunFile(file, lock, now());
+  const awaitingInput = await dependencies.readAwaitingInput?.();
+  return snapshotFromRunFile(file, lock, now(), awaitingInput);
 }
 
 /** A change between two snapshots of one run. */
@@ -289,6 +446,12 @@ export interface WatchRunOptions extends RunSnapshotSource {
   fileWatcherFactory?: FileWatcherFactory;
   pollIntervalMs?: number;
   read?: (source: RunSnapshotSource) => Promise<RunSnapshot>;
+  /**
+   * How long reads may keep failing, after one succeeded, before `onError`
+   * fires (default 30 s). A rename in flight or a locked file is not an error.
+   */
+  errorToleranceMs?: number;
+  now?: () => number;
 }
 
 /**
@@ -296,9 +459,30 @@ export interface WatchRunOptions extends RunSnapshotSource {
  * timeline change, and on a steady poll. Reads never overlap; a change that
  * lands while a read is in flight triggers exactly one more read after it.
  * The first snapshot is delivered as soon as the first read finishes.
+ *
+ * A failed first read reports at once (a mistyped run should not wait). Once a
+ * read has succeeded, failures are retried on the next poll, with the last
+ * snapshot kept, and only reported after `errorToleranceMs` of them in a row.
  */
 export function watchRun(options: WatchRunOptions): Disposable {
-  const read = options.read ?? ((source) => readRunSnapshot(source));
+  const awaitingTail = new AwaitingInputTail(
+    WorkflowPaths.eventsPath(
+      options.workspaceRoot,
+      options.workflowKey,
+      options.runRef
+    )
+  );
+  const read =
+    options.read ??
+    ((source) =>
+      readRunSnapshot(source, {
+        readAwaitingInput: () => awaitingTail.refresh(),
+      }));
+  const now = options.now ?? Date.now;
+  const tolerance =
+    options.errorToleranceMs ?? RUN_WATCH_READ_ERROR_TOLERANCE_MS;
+  let hadGoodRead = false;
+  let failingSince: number | undefined;
   const disposables: Disposable[] = [];
   let disposed = false;
   let reading = false;
@@ -316,9 +500,17 @@ export function watchRun(options: WatchRunOptions): Disposable {
         dirty = false;
         try {
           const snapshot = await read(options);
+          hadGoodRead = true;
+          failingSince = undefined;
           if (!disposed) options.onSnapshot(snapshot);
         } catch (error) {
-          if (!disposed) options.onError?.(getErrorMessage(error));
+          failingSince ??= now();
+          if (
+            !disposed &&
+            (!hadGoodRead || now() - failingSince >= tolerance)
+          ) {
+            options.onError?.(getErrorMessage(error));
+          }
         }
       } while (dirty && !disposed);
     } finally {

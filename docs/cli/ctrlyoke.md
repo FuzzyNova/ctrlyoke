@@ -6,7 +6,7 @@ the authoritative option list of any command.
 ```text
 ctrlyoke run [file] [--run <ref|runId>] [--child <selector>] [options]
 ctrlyoke status [--workflow <key-or-name>] [--run <ref>] [--cwd <path>] [--json]
-ctrlyoke wait --workflow <key-or-name> [--run <ref|runId>] [--until settled|step-change|attention] [--timeout <seconds>] [--cwd <path>] [--json]
+ctrlyoke wait --workflow <key-or-name> [--run <ref|runId>] [--until settled|step-change|attention] [--timeout <seconds>] [--expect-start [seconds]] [--cwd <path>] [--json]
 ctrlyoke rerun --workflow <key-or-name> [--from <ref|runId>] [options]
 ctrlyoke append [file] --workflow <key-or-name> --run <ref|runId> [--child <selector>] [--prompt <text>] [options]
 ctrlyoke continue --workflow <key-or-name> --run <ref|runId> [--child <selector>] [options]
@@ -182,11 +182,29 @@ the latest run.
   baseline, so only later changes count. If the run settles first, `wait`
   returns as `settled`.
 - `attention`: a step or final-step pass failed while the run is still going,
-  a pause was requested, or the usage guard paused the run. A run that settles
-  returns as `settled`. A sub-workflow lane is seen through its step in the
-  parent run.
+  a pause was requested, the usage guard paused the run, or a step started
+  waiting for input (a permission prompt or a question). Like `step-change`,
+  it reports only what is new: whatever already needed attention when `wait`
+  started is the baseline and does not return, so a supervisor can call
+  `wait --until attention` in a loop without it returning at once for a lane
+  that failed earlier. A run that is already paused, or has already settled,
+  still returns at once as `settled`, and so does one that settles first. A
+  sub-workflow lane is seen through its step in the parent run.
 
 `--timeout <seconds>` gives up after that long. There is no limit by default.
+
+`--expect-start [seconds]` is for waiting on a restart you have just begun,
+for example `ctrlyoke continue ... &` followed by `ctrlyoke wait`. The new
+process takes a moment to claim the run, so `wait` can otherwise read the old
+settled state and return. With this flag, a settled or idle run with no live
+runner counts as not yet started for that many seconds (30 when you give no
+value). `wait` carries on as soon as the run is running, using the state it
+finds then as the baseline, and returns as `settled` if the time passes
+without a runner appearing. Without the flag, a settled run returns at once.
+
+If `wait` cannot read the run for a moment, because a file is being replaced
+or is locked, it keeps the last state it saw and tries again. It exits with
+`2` only after 30 seconds of failed reads in a row.
 
 The exit code says what `wait` returned on:
 
@@ -211,10 +229,17 @@ at the last read), `runnerAlive`, `currentStep` (zero-based), and
 and `step`; `events` lists every change seen in the same read), where `step` is
 spelled as `history show --step` takes it (`3` or `final:2`). A settled run adds
 the same `endReason`, `resumable`, `resumeAt`, and `nextCommand` fields that
-`history runs --json` rows carry.
+`history runs --json` rows carry, plus `warnings` (empty unless the run
+completed with warnings, as described under `run`). In text mode a run that
+completed with warnings prints a yellow `Completed with warnings` line for each
+one after the completion line.
 
-A step that is waiting for input in an interactive terminal is not recorded in
-the run, so `--until attention` cannot see it.
+Whether a step is waiting for input is recorded by the process that executes
+the run, in the run's timeline, as an `awaiting-input` event that names the
+step. `--until attention` can therefore see it, but only for a step whose
+harness reports the wait to ctrlyoke (permission and question notifications,
+or an approval ctrlyoke itself is holding for a headless step). A harness that
+shows its prompt without telling ctrlyoke is not seen.
 
 ## Exit codes
 
@@ -870,7 +895,9 @@ The text output includes each run's numeric ID and stable reference, which can
 be passed to commands that accept `--run` or `--from`. The JSON form is an
 array of the stable `RunSummary` records used by the dashboard. Each record
 also carries `endReason`, `resumable`, `resumeAt`, and `nextCommand`, as
-described under [`run` JSON output](#json-output).
+described under [`run` JSON output](#json-output), and `warnings`. Only a run
+that completed has its timeline read for warnings, so every other run shows an
+empty array.
 
 ## `ctrlyoke history steps`
 

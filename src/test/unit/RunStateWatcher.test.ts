@@ -3,6 +3,7 @@ import * as fs from "fs/promises";
 import * as path from "path";
 import { suite, suiteTeardown, suiteSetup, test } from "mocha";
 import {
+  AwaitingInputTail,
   RUN_LOCK_STATES,
   diffRunSnapshots,
   readRunLockState,
@@ -19,7 +20,9 @@ import {
   RUNNER_IDS,
   STEP_STATUS,
   WAIT_EVENT_KINDS,
+  WORKFLOW_RUNTIME_COMMANDS,
 } from "../../types/DashboardConstants";
+import { TIMELINE_EVENT_TYPES } from "../../types/WorkflowTimelineTypes";
 import type { RunRef, WorkflowKey } from "../../types/CtrlYokeTypes";
 import type {
   Disposable,
@@ -354,6 +357,196 @@ suite("RunStateWatcher", () => {
       });
       await second;
       assert.strictEqual(listeners.length, 3);
+    });
+
+    suite("read errors", () => {
+      /** Runs `watchRun` over scripted reads and a fake clock; resolves on the first error. */
+      function drive(options: {
+        script: Array<"ok" | "fail">;
+        clockStepMs: number;
+        toleranceMs?: number;
+      }): Promise<{ snapshots: number; error?: string }> {
+        return new Promise((resolve) => {
+          let call = 0;
+          let clock = 0;
+          let snapshots = 0;
+          const finish = (error?: string) => {
+            handle.dispose();
+            resolve({ snapshots, error });
+          };
+          const handle = watchRun({
+            ...source(),
+            pollIntervalMs: 1,
+            errorToleranceMs: options.toleranceMs ?? 30_000,
+            now: () => (clock += options.clockStepMs),
+            read: async () => {
+              const step = options.script[call++] ?? "ok";
+              if (step === "fail") throw new Error("EBUSY: resource busy");
+              return snapshot(file([{}]));
+            },
+            onSnapshot: () => {
+              snapshots++;
+              if (call >= options.script.length) finish();
+            },
+            onError: (message) => finish(message),
+          });
+        });
+      }
+
+      test("a read that fails a few times after a good one is retried, not reported", async () => {
+        const result = await drive({
+          script: ["ok", "fail", "fail", "fail", "ok"],
+          clockStepMs: 1_000,
+        });
+        assert.strictEqual(result.error, undefined);
+        assert.strictEqual(result.snapshots, 2);
+      });
+
+      test("failures past the tolerance are reported", async () => {
+        const result = await drive({
+          script: ["ok", ...Array<"fail">(50).fill("fail")],
+          clockStepMs: 1_000,
+          toleranceMs: 5_000,
+        });
+        assert.strictEqual(result.snapshots, 1);
+        assert.match(result.error ?? "", /EBUSY/);
+      });
+
+      test("a success resets the failure window", async () => {
+        // Two short failure runs, each under the tolerance, split by a success.
+        const result = await drive({
+          script: ["ok", "fail", "fail", "ok", "fail", "fail", "ok"],
+          clockStepMs: 1_000,
+          toleranceMs: 4_000,
+        });
+        assert.strictEqual(result.error, undefined);
+      });
+
+      test("a failed first read is reported at once", async () => {
+        const result = await drive({
+          script: ["fail"],
+          clockStepMs: 1,
+        });
+        assert.match(result.error ?? "", /EBUSY/);
+      });
+    });
+  });
+
+  suite("AwaitingInputTail", () => {
+    const eventsFile = () =>
+      WorkflowPaths.eventsPath(root, WORKFLOW_KEY, RUN_REF);
+
+    const awaitingLine = (
+      awaiting: boolean,
+      target: Record<string, unknown>,
+      timestampMs: number
+    ) =>
+      JSON.stringify({
+        eventType: TIMELINE_EVENT_TYPES.AWAITING_INPUT_CHANGED,
+        timestampMs,
+        target,
+        payload: { awaiting },
+      }) + "\n";
+
+    async function reset(content = ""): Promise<void> {
+      await fs.mkdir(path.dirname(eventsFile()), { recursive: true });
+      await fs.writeFile(eventsFile(), content);
+    }
+
+    test("no events file means nothing is waiting", async () => {
+      await fs.rm(eventsFile(), { force: true });
+      assert.strictEqual(
+        await new AwaitingInputTail(eventsFile()).refresh(),
+        undefined
+      );
+    });
+
+    test("follows waiting and stopped-waiting events as they are appended", async () => {
+      await reset(
+        awaitingLine(true, { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 2 }, 10)
+      );
+      const tail = new AwaitingInputTail(eventsFile());
+      assert.deepStrictEqual(await tail.refresh(), {
+        selector: "2",
+        since: 10,
+      });
+      await fs.appendFile(
+        eventsFile(),
+        awaitingLine(false, { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 2 }, 20)
+      );
+      assert.strictEqual(await tail.refresh(), undefined);
+      await fs.appendFile(
+        eventsFile(),
+        awaitingLine(
+          true,
+          { kind: FINAL_STEP_PHASES.FINAL_STEP, loopIndex: 1 },
+          30
+        )
+      );
+      assert.deepStrictEqual(await tail.refresh(), {
+        selector: "final:2",
+        since: 30,
+      });
+    });
+
+    test("a half-written last line waits for its newline; other lines are ignored", async () => {
+      const line = awaitingLine(
+        true,
+        { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+        5
+      );
+      await reset(
+        '{"eventType":"cliOutputRecorded","note":"awaitingInputChanged"}\n' +
+          line.slice(0, 40)
+      );
+      const tail = new AwaitingInputTail(eventsFile());
+      assert.strictEqual(await tail.refresh(), undefined);
+      await fs.appendFile(eventsFile(), line.slice(40));
+      assert.deepStrictEqual(await tail.refresh(), { selector: "0", since: 5 });
+    });
+
+    test("a new start or resume clears a wait the dead host never ended", async () => {
+      await reset(
+        awaitingLine(true, { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 1 }, 5)
+      );
+      const tail = new AwaitingInputTail(eventsFile());
+      assert.ok(await tail.refresh());
+      await fs.appendFile(
+        eventsFile(),
+        JSON.stringify({
+          eventType: TIMELINE_EVENT_TYPES.WORKFLOW_RUNTIME_TRANSITION_RECORDED,
+          timestampMs: 6,
+          payload: {
+            transition: { command: WORKFLOW_RUNTIME_COMMANDS.RESUME },
+          },
+        }) + "\n"
+      );
+      assert.strictEqual(await tail.refresh(), undefined);
+    });
+
+    test("a replaced, shorter file starts over", async () => {
+      await reset(
+        awaitingLine(true, { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 3 }, 5) +
+          awaitingLine(true, { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 4 }, 6)
+      );
+      const tail = new AwaitingInputTail(eventsFile());
+      assert.strictEqual((await tail.refresh())?.selector, "4");
+      await reset("");
+      assert.strictEqual(await tail.refresh(), undefined);
+    });
+
+    test("a snapshot only reports a wait while a live runner holds the run", () => {
+      const waiting = { selector: "0", since: 1 };
+      assert.deepStrictEqual(
+        snapshotFromRunFile(file([{}]), RUN_LOCK_STATES.ACTIVE, 1, waiting)
+          .awaitingInput,
+        waiting
+      );
+      assert.strictEqual(
+        snapshotFromRunFile(file([{}]), RUN_LOCK_STATES.STALE, 1, waiting)
+          .awaitingInput,
+        undefined
+      );
     });
   });
 });

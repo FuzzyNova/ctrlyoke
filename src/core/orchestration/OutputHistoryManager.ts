@@ -1062,6 +1062,36 @@ export class OutputHistoryManager {
     }
   }
 
+  /**
+   * Record that `target` started or stopped waiting for input. The executing
+   * host is the timeline's only writer, so it calls this when its in-memory
+   * awaiting-input flag flips; `ctrlyoke wait` reads it back from the timeline.
+   */
+  async appendAwaitingInputChange(
+    historyFilePath: string,
+    target: OutputExecutionTarget,
+    awaiting: boolean
+  ): Promise<void> {
+    if (!historyFilePath) {
+      return;
+    }
+    try {
+      await this.timelineRecorder.appendEvents(historyFilePath, [
+        {
+          eventType: TIMELINE_EVENT_TYPES.AWAITING_INPUT_CHANGED,
+          timestampMs: Date.now(),
+          target,
+          payload: { awaiting },
+        },
+      ]);
+    } catch (error) {
+      Log.warn(
+        "[OutputHistoryManager] Failed to append awaiting-input change to history:",
+        error
+      );
+    }
+  }
+
   /** Warnings a run's timeline gives it; see `deriveRunWarnings`. */
   async findRunWarnings(historyFilePath: string): Promise<RunWarning[]> {
     if (!historyFilePath) {

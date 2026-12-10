@@ -21,6 +21,7 @@ import type { CliWorkspaceBootstrap } from "../../cli/CliWorkspaceBootstrap";
 import {
   RUN_LOCK_STATES,
   snapshotFromRunFile,
+  type AwaitingInputState,
   type RunLockState,
   type RunSnapshot,
   type RunWatchFile,
@@ -39,7 +40,11 @@ import {
   type ExecutionState,
   type WaitUntilMode,
 } from "../../types/DashboardConstants";
-import type { RunRef, WorkflowKey } from "../../types/CtrlYokeTypes";
+import type {
+  RunRef,
+  RunWarning,
+  WorkflowKey,
+} from "../../types/CtrlYokeTypes";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
 
@@ -60,13 +65,21 @@ function runFile(
 function snap(
   file: RunWatchFile,
   lock: RunLockState = RUN_LOCK_STATES.ACTIVE,
-  readAt = READ_AT
+  readAt = READ_AT,
+  awaitingInput?: AwaitingInputState
 ): RunSnapshot {
-  return snapshotFromRunFile(file, lock, readAt);
+  return snapshotFromRunFile(file, lock, readAt, awaitingInput);
 }
 
 const running = (steps: Array<Record<string, unknown>> = [{ startedAt: 1 }]) =>
   snap(runFile(steps));
+
+/** What a fresh `wait --until attention` sees after its baseline read. */
+function afterAttentionBaseline(next: RunSnapshot) {
+  const evaluator = new RunWaitEvaluator(WAIT_UNTIL_MODES.ATTENTION);
+  assert.strictEqual(evaluator.observe(running()), undefined);
+  return evaluator.observe(next);
+}
 
 suite("RunWaitCommand", () => {
   suite("RunWaitEvaluator", () => {
@@ -187,7 +200,7 @@ suite("RunWaitCommand", () => {
     });
 
     test("attention: a failed step in a still-running run", () => {
-      const decision = new RunWaitEvaluator(WAIT_UNTIL_MODES.ATTENTION).observe(
+      const decision = afterAttentionBaseline(
         running([
           { startedAt: 1 },
           {
@@ -205,7 +218,7 @@ suite("RunWaitCommand", () => {
     });
 
     test("attention: a failed final-step pass", () => {
-      const decision = new RunWaitEvaluator(WAIT_UNTIL_MODES.ATTENTION).observe(
+      const decision = afterAttentionBaseline(
         snap(
           runFile([{}], EXECUTION_STATES.RUNNING, {
             finalStep: {
@@ -224,13 +237,12 @@ suite("RunWaitCommand", () => {
 
     test("attention: a pause being requested, and a usage-guard pause", () => {
       assert.deepStrictEqual(
-        new RunWaitEvaluator(WAIT_UNTIL_MODES.ATTENTION).observe(
-          snap(runFile([{}], EXECUTION_STATES.PAUSING))
-        )?.event,
+        afterAttentionBaseline(snap(runFile([{}], EXECUTION_STATES.PAUSING)))
+          ?.event,
         { kind: WAIT_EVENT_KINDS.PAUSED }
       );
       assert.deepStrictEqual(
-        new RunWaitEvaluator(WAIT_UNTIL_MODES.ATTENTION).observe(
+        afterAttentionBaseline(
           snap(
             runFile([{}], EXECUTION_STATES.RUNNING, {
               pauseReason: {
@@ -242,6 +254,161 @@ suite("RunWaitCommand", () => {
         )?.event,
         { kind: WAIT_EVENT_KINDS.USAGE_GUARD_PAUSE }
       );
+    });
+
+    test("attention: a failure that predates wait is the baseline, a new one returns", () => {
+      const failed = {
+        startedAt: 1,
+        terminalStatus: PROMPT_TERMINAL_STATUS.FAILED,
+      };
+      const evaluator = new RunWaitEvaluator(WAIT_UNTIL_MODES.ATTENTION);
+      // Already failed when wait started: not news, on this read or the next.
+      assert.strictEqual(evaluator.observe(running([failed])), undefined);
+      assert.strictEqual(evaluator.observe(running([failed])), undefined);
+      // A second lane failing afterwards is.
+      const decision = evaluator.observe(running([failed, { ...failed }]));
+      assert.deepStrictEqual(decision?.event, {
+        kind: WAIT_EVENT_KINDS.STEP_FAILED,
+        step: "1",
+      });
+    });
+
+    test("attention: a retried step that fails again is a new failure", () => {
+      const evaluator = new RunWaitEvaluator(WAIT_UNTIL_MODES.ATTENTION);
+      const failedAt = (startedAt: number) =>
+        running([{ startedAt, terminalStatus: PROMPT_TERMINAL_STATUS.FAILED }]);
+      assert.strictEqual(evaluator.observe(failedAt(1)), undefined);
+      assert.strictEqual(
+        evaluator.observe(running([{ startedAt: 2 }])),
+        undefined
+      );
+      assert.strictEqual(
+        evaluator.observe(failedAt(2))?.event?.kind,
+        WAIT_EVENT_KINDS.STEP_FAILED
+      );
+    });
+
+    test("attention: a step that starts waiting for input returns, one already waiting does not", () => {
+      const waiting = (since: number) =>
+        snap(runFile([{ startedAt: 1 }]), RUN_LOCK_STATES.ACTIVE, READ_AT, {
+          selector: "0",
+          since,
+        });
+      const evaluator = new RunWaitEvaluator(WAIT_UNTIL_MODES.ATTENTION);
+      assert.strictEqual(evaluator.observe(waiting(5)), undefined);
+      assert.strictEqual(evaluator.observe(waiting(5)), undefined);
+      assert.strictEqual(evaluator.observe(running()), undefined);
+      // Waiting again later is a new wait.
+      assert.deepStrictEqual(evaluator.observe(waiting(9))?.event, {
+        kind: WAIT_EVENT_KINDS.AWAITING_INPUT,
+        step: "0",
+      });
+    });
+
+    test("attention: a run already paused when wait starts still settles at once", () => {
+      const decision = new RunWaitEvaluator(WAIT_UNTIL_MODES.ATTENTION).observe(
+        snap(runFile([{}], EXECUTION_STATES.PAUSED))
+      );
+      assert.strictEqual(decision?.returnedOn, WAIT_RETURN_REASONS.SETTLED);
+    });
+
+    suite("--expect-start", () => {
+      const EXPECT_MS = 30_000;
+      const ended = (
+        readAt: number,
+        lock: RunLockState = RUN_LOCK_STATES.ABSENT
+      ) =>
+        snap(runFile([{ startedAt: 1 }], EXECUTION_STATES.ERROR), lock, readAt);
+
+      test("a settled run is held until a runner takes it, then follows --until", () => {
+        const evaluator = new RunWaitEvaluator(
+          WAIT_UNTIL_MODES.STEP_CHANGE,
+          EXPECT_MS
+        );
+        assert.strictEqual(evaluator.observe(ended(READ_AT)), undefined);
+        assert.strictEqual(
+          evaluator.observe(ended(READ_AT + 5_000)),
+          undefined
+        );
+        // The lock is live but the run file still says error: not yet started.
+        assert.strictEqual(
+          evaluator.observe(ended(READ_AT + 6_000, RUN_LOCK_STATES.ACTIVE)),
+          undefined
+        );
+        // Running now: this is the baseline for step-change.
+        assert.strictEqual(
+          evaluator.observe(
+            snap(
+              runFile([{ startedAt: 2 }]),
+              RUN_LOCK_STATES.ACTIVE,
+              READ_AT + 7_000
+            )
+          ),
+          undefined
+        );
+        assert.strictEqual(
+          evaluator.observe(
+            snap(
+              runFile([{ startedAt: 2, completedAt: 3 }, { startedAt: 4 }]),
+              RUN_LOCK_STATES.ACTIVE,
+              READ_AT + 8_000
+            )
+          )?.returnedOn,
+          WAIT_RETURN_REASONS.STEP_CHANGE
+        );
+      });
+
+      test("a failure left over from before the restart is not attention", () => {
+        const evaluator = new RunWaitEvaluator(
+          WAIT_UNTIL_MODES.ATTENTION,
+          EXPECT_MS
+        );
+        assert.strictEqual(evaluator.observe(ended(READ_AT)), undefined);
+        const stillFailed = snap(
+          runFile(
+            [{ startedAt: 1, terminalStatus: PROMPT_TERMINAL_STATUS.FAILED }],
+            EXECUTION_STATES.RUNNING
+          ),
+          RUN_LOCK_STATES.ACTIVE,
+          READ_AT + 1_000
+        );
+        assert.strictEqual(evaluator.observe(stillFailed), undefined);
+      });
+
+      test("a run that never starts settles when the time is up", () => {
+        const evaluator = new RunWaitEvaluator(
+          WAIT_UNTIL_MODES.SETTLED,
+          EXPECT_MS
+        );
+        assert.strictEqual(evaluator.observe(ended(READ_AT)), undefined);
+        assert.strictEqual(
+          evaluator.observe(ended(READ_AT + EXPECT_MS - 1)),
+          undefined
+        );
+        const decision = evaluator.observe(ended(READ_AT + EXPECT_MS));
+        assert.strictEqual(decision?.returnedOn, WAIT_RETURN_REASONS.SETTLED);
+        assert.strictEqual(
+          decision?.snapshot.executionState,
+          EXECUTION_STATES.ERROR
+        );
+      });
+
+      test("an idle run with no lock is held too, and a running one is not", () => {
+        const idle = new RunWaitEvaluator(WAIT_UNTIL_MODES.SETTLED, EXPECT_MS);
+        assert.strictEqual(
+          idle.observe(
+            snap(runFile([{}], EXECUTION_STATES.IDLE), RUN_LOCK_STATES.ABSENT)
+          ),
+          undefined
+        );
+        const live = new RunWaitEvaluator(WAIT_UNTIL_MODES.SETTLED, EXPECT_MS);
+        assert.strictEqual(live.observe(running()), undefined);
+        assert.strictEqual(
+          live.observe(snap(runFile([{}], EXECUTION_STATES.COMPLETED)))
+            ?.returnedOn,
+          WAIT_RETURN_REASONS.SETTLED
+        );
+      });
     });
 
     test("attention: a run that settles returns as settled", () => {
@@ -444,7 +611,13 @@ suite("RunWaitCommand", () => {
     async function run(
       until: WaitUntilMode | undefined,
       snapshots: RunSnapshot[],
-      extra: { timeout?: number; json?: boolean; fireTimer?: boolean } = {}
+      extra: {
+        timeout?: number;
+        json?: boolean;
+        fireTimer?: boolean;
+        expectStart?: number | true;
+        readWarnings?: () => Promise<RunWarning[]>;
+      } = {}
     ): Promise<{ out: string[]; code?: number }> {
       const out: string[] = [];
       let code: number | undefined;
@@ -453,12 +626,14 @@ suite("RunWaitCommand", () => {
           workflow: workflowKey,
           until,
           timeout: extra.timeout,
+          expectStart: extra.expectStart,
           json: extra.json,
         },
         { writeOut: (line) => out.push(line), writeErr: () => undefined },
         {
           bootstrapCliWorkspace: async () => workspace(),
           readStoredQuotas: async () => ({}),
+          readWarnings: extra.readWarnings ?? (async () => []),
           setExitCode: (value) => (code = value),
           now: (() => {
             let tick = 0;
@@ -571,6 +746,7 @@ suite("RunWaitCommand", () => {
         },
         resumable: true,
         nextCommand: `ctrlyoke continue --workflow ${workflowKey} --run ${runRef}`,
+        warnings: [],
       });
       assert.strictEqual(result.code, CLI_WAIT_SETTLED_EXIT_CODE);
     });
@@ -597,6 +773,7 @@ suite("RunWaitCommand", () => {
 
     test("attention: text names the failed step, exit 9", async () => {
       const result = await run(WAIT_UNTIL_MODES.ATTENTION, [
+        running(),
         running([
           { startedAt: 1, terminalStatus: PROMPT_TERMINAL_STATUS.FAILED },
           { startedAt: 1 },
@@ -604,6 +781,96 @@ suite("RunWaitCommand", () => {
       ]);
       assert.match(result.out[0], /needs attention: step-failed \(step 0\)/);
       assert.strictEqual(result.code, CLI_WAIT_ATTENTION_EXIT_CODE);
+    });
+
+    const warning: RunWarning = {
+      kind: "finalStepQueueingRefused" as RunWarning["kind"],
+      step: "final:2",
+      message:
+        "The second final-step pass called append_step, but it was refused.",
+    };
+
+    test("a completed run's warnings are in --json and printed after the line", async () => {
+      const completed = [snap(runFile([{}], EXECUTION_STATES.COMPLETED))];
+      const json = JSON.parse(
+        (
+          await run(undefined, completed, {
+            json: true,
+            readWarnings: async () => [warning],
+          })
+        ).out[0]
+      );
+      assert.deepStrictEqual(json.warnings, [warning]);
+
+      const text = await run(undefined, completed, {
+        readWarnings: async () => [warning],
+      });
+      assert.deepStrictEqual(text.out, [
+        `Run ${runRef} completed.`,
+        `⚠ Completed with warnings: ${warning.message}`,
+      ]);
+      assert.strictEqual(text.code, undefined);
+    });
+
+    test("a failed warnings read does not change the result, and other runs have none", async () => {
+      const completed = await run(
+        undefined,
+        [snap(runFile([{}], EXECUTION_STATES.COMPLETED))],
+        {
+          json: true,
+          readWarnings: async () => {
+            throw new Error("unreadable");
+          },
+        }
+      );
+      assert.deepStrictEqual(JSON.parse(completed.out[0]).warnings, []);
+      let reads = 0;
+      const errored = await run(
+        undefined,
+        [snap(runFile([{}], EXECUTION_STATES.ERROR))],
+        {
+          json: true,
+          readWarnings: async () => {
+            reads++;
+            return [warning];
+          },
+        }
+      );
+      assert.deepStrictEqual(JSON.parse(errored.out[0]).warnings, []);
+      assert.strictEqual(reads, 0);
+    });
+
+    test("--expect-start with no value holds a settled run, then the run is picked up", async () => {
+      // The fake clock is 5 s per read: the error snapshot is held, then a
+      // running one arrives and the evaluator follows --until settled.
+      const result = await run(
+        undefined,
+        [
+          snap(runFile([{}], EXECUTION_STATES.ERROR), RUN_LOCK_STATES.ABSENT),
+          running(),
+          snap(runFile([{}], EXECUTION_STATES.COMPLETED)),
+        ],
+        { expectStart: true, json: true }
+      );
+      const document = JSON.parse(result.out[0]);
+      assert.strictEqual(document.status, "completed");
+      assert.strictEqual(result.code, undefined);
+    });
+
+    test("--expect-start on a run that never restarts settles as it stands", async () => {
+      const stale = (readAt: number) =>
+        snap(
+          runFile([{}], EXECUTION_STATES.ERROR),
+          RUN_LOCK_STATES.ABSENT,
+          readAt
+        );
+      const result = await run(
+        undefined,
+        [stale(READ_AT), stale(READ_AT + 10_000), stale(READ_AT + 20_000)],
+        { expectStart: 10, json: true }
+      );
+      assert.strictEqual(JSON.parse(result.out[0]).status, "error");
+      assert.strictEqual(result.code, CLI_WAIT_SETTLED_EXIT_CODE);
     });
 
     test("timeout: reports the last state and exits 10", async () => {

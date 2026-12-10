@@ -1647,7 +1647,14 @@ export const WAIT_EVENT_KINDS = {
   STEP_FAILED: "step-failed",
   PAUSED: "paused",
   USAGE_GUARD_PAUSE: "usage-guard-pause",
+  AWAITING_INPUT: "awaiting-input",
 } as const;
+
+/** `ctrlyoke wait --expect-start` with no value waits this many seconds. */
+export const WAIT_EXPECT_START_DEFAULT_SECONDS = 30;
+
+/** How long `wait` and `watchRun` ride out consecutive failed reads. */
+export const RUN_WATCH_READ_ERROR_TOLERANCE_MS = 30_000;
 
 export type WaitEventKind =
   (typeof WAIT_EVENT_KINDS)[keyof typeof WAIT_EVENT_KINDS];

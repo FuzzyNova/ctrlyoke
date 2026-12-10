@@ -42,6 +42,7 @@ import type {
   WorkflowLineageDescriptor,
 } from "../../types/CtrlYokeTypes";
 import type { RunSummary } from "../../types/WorkflowTimelineTypes";
+import type { RunWarning } from "../../types/CtrlYokeTypes";
 import type { RunNavigationSummary } from "../../core/orchestration/OutputHistoryManager";
 import {
   listHistoryCommand,
@@ -154,6 +155,18 @@ class TestLineageRepository implements HistoryInspectionLineageRepository {
 class TestHistoryManager implements HistoryInspectionOutputHistoryManager {
   navigationCalls: WorkflowKey[] = [];
   runSummaryCalls: WorkflowKey[] = [];
+  /** Warnings per history file path; every other run has none. */
+  warningsByPath = new Map<string, RunWarning[]>();
+  warningReads: string[] = [];
+
+  getHistoryFilePath(workflowKey: WorkflowKey, runRef: RunRef): string {
+    return `${workflowKey}/${runRef}`;
+  }
+
+  async findRunWarnings(historyFilePath: string): Promise<RunWarning[]> {
+    this.warningReads.push(historyFilePath);
+    return this.warningsByPath.get(historyFilePath) ?? [];
+  }
 
   constructor(
     private readonly navigation: Map<WorkflowKey, RunNavigationSummary>,
@@ -2441,6 +2454,7 @@ suite("CLI history inspection command handlers", () => {
           endReason: _endReason,
           resumable: _resumable,
           nextCommand: _nextCommand,
+          warnings: _warnings,
           ...summary
         }: Record<string, unknown>) => summary
       ),
@@ -2522,6 +2536,63 @@ suite("CLI history inspection command handlers", () => {
     assert.deepStrictEqual(reads, ["/workspace/run-3"]);
   });
 
+  test("history runs --json carries warnings, scanning only completed runs", async () => {
+    const key = "release" as WorkflowKey;
+    const summary = (
+      runRef: string,
+      executionState: RunSummary["executionState"]
+    ): RunSummary => ({
+      workflowKey: key,
+      runRef: runRef as RunRef,
+      runDirectory: `/workspace/${runRef}`,
+      runId: 1,
+      startedAt: 1_700_000_000_000,
+      executionState,
+      definitionRevision: 1,
+      stepCount: 2,
+      hasMixedHarnesses: false,
+      hasMixedModels: false,
+    });
+    const manager = new TestHistoryManager(
+      new Map(),
+      new Map([
+        [
+          key,
+          [
+            summary("run-3", EXECUTION_STATES.COMPLETED),
+            summary("run-2", EXECUTION_STATES.STOPPED),
+            summary("run-1", EXECUTION_STATES.COMPLETED),
+          ],
+        ],
+      ])
+    );
+    const warning: RunWarning = {
+      kind: "finalStepQueueingRefused" as RunWarning["kind"],
+      step: "final:2",
+      message: "The final step called append_step, but ctrlyoke refused it.",
+    };
+    manager.warningsByPath.set(`${key}/run-3`, [warning]);
+    const repository = new TestLineageRepository(
+      [key],
+      new Map([[key, descriptor(key, { workflowName: "Release" })]]),
+      new Map([[key, "Release"]])
+    );
+    const io = new TestIo();
+    await runsHistoryCommand({ workflow: key, json: true }, io, {
+      ...dependencies(repository, manager),
+      readStoredQuotas: async () => ({}),
+    });
+    const rows = JSON.parse(io.output[0]);
+    assert.deepStrictEqual(rows[0].warnings, [warning]);
+    assert.deepStrictEqual(rows[1].warnings, []);
+    assert.deepStrictEqual(rows[2].warnings, []);
+    // Only completed runs cost a timeline scan.
+    assert.deepStrictEqual(manager.warningReads.sort(), [
+      `${key}/run-1`,
+      `${key}/run-3`,
+    ]);
+  });
+
   test("an exact lineage key wins over another lineage's matching name", async () => {
     const exactKey = "Release" as WorkflowKey;
     const otherKey = "release-2026-09-20T12-00-00-000Z" as WorkflowKey;
@@ -2588,6 +2659,7 @@ suite("CLI history inspection command handlers", () => {
         },
         resumable: false,
         nextCommand: "Nothing to resume; the run completed.",
+        warnings: [],
       },
     ]);
     assert.deepStrictEqual(io.errors, [`Using lineage ${key}`]);

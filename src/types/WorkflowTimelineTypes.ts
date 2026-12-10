@@ -63,6 +63,7 @@ export const TIMELINE_EVENT_TYPES = {
   RUN_IMPORTED: "runImported",
   STATUS_MESSAGE_RECORDED: "statusMessageRecorded",
   MCP_MUTATION_REFUSED: "mcpMutationRefused",
+  AWAITING_INPUT_CHANGED: "awaitingInputChanged",
   DEFINITION_REVISION_COMMITTED: "definitionRevisionCommitted",
   // Legacy aggregate event retained for read compatibility only.
   STATUS_MESSAGES_UPDATED: "statusMessagesUpdated",
@@ -529,6 +530,19 @@ export interface McpMutationRefusedEventDraft extends TargetedTimelineEventDraft
   };
 }
 
+/**
+ * The step started or stopped waiting for input (a permission prompt or a
+ * question). The target is the step concerned. Written by the executing host,
+ * which is the timeline's only writer, so other processes (`ctrlyoke wait`)
+ * can see a state that otherwise lives only in that host's memory.
+ */
+export interface AwaitingInputChangedEventDraft extends TargetedTimelineEventDraftBase {
+  eventType: typeof TIMELINE_EVENT_TYPES.AWAITING_INPUT_CHANGED;
+  payload: {
+    awaiting: boolean;
+  };
+}
+
 export interface StatusMessagesUpdatedEventDraft extends TargetedTimelineEventDraftBase {
   eventType: typeof TIMELINE_EVENT_TYPES.STATUS_MESSAGES_UPDATED;
   payload: {
@@ -587,6 +601,7 @@ export type WorkflowTimelineEventDraft =
   | RunImportedEventDraft
   | StatusMessageRecordedEventDraft
   | McpMutationRefusedEventDraft
+  | AwaitingInputChangedEventDraft
   | StatusMessagesUpdatedEventDraft
   | WorkspaceSnapshotCapturedEventDraft
   | WorkspaceSnapshotUpdatedEventDraft
@@ -722,6 +737,19 @@ export interface McpMutationRefusedEvent extends TargetedTimelineEventBase {
   };
 }
 
+/**
+ * The step started or stopped waiting for input (a permission prompt or a
+ * question). The target is the step concerned. Written by the executing host,
+ * which is the timeline's only writer, so other processes (`ctrlyoke wait`)
+ * can see a state that otherwise lives only in that host's memory.
+ */
+export interface AwaitingInputChangedEvent extends TargetedTimelineEventBase {
+  eventType: typeof TIMELINE_EVENT_TYPES.AWAITING_INPUT_CHANGED;
+  payload: {
+    awaiting: boolean;
+  };
+}
+
 export interface StatusMessagesUpdatedEvent extends TargetedTimelineEventBase {
   eventType: typeof TIMELINE_EVENT_TYPES.STATUS_MESSAGES_UPDATED;
   payload: {
@@ -794,6 +822,7 @@ export type WorkflowTimelineEvent =
   | RunImportedEvent
   | StatusMessageRecordedEvent
   | McpMutationRefusedEvent
+  | AwaitingInputChangedEvent
   | StatusMessagesUpdatedEvent
   | WorkspaceSnapshotCapturedEvent
   | WorkspaceSnapshotUpdatedEvent

@@ -3,6 +3,7 @@ import {
   PAUSE_REASON_CODES,
   RUN_END_REASON_KINDS,
   WAIT_EVENT_KINDS,
+  WAIT_EXPECT_START_DEFAULT_SECONDS,
   WAIT_RETURN_REASONS,
   WAIT_UNTIL_MODES,
   type ExecutionState,
@@ -12,7 +13,12 @@ import {
   type WaitUntilMode,
 } from "../types/DashboardConstants";
 import type { Disposable } from "../core/HostPorts";
-import type { RunEndReason, RunRef, WorkflowKey } from "../types/CtrlYokeTypes";
+import type {
+  RunEndReason,
+  RunRef,
+  RunWarning,
+  WorkflowKey,
+} from "../types/CtrlYokeTypes";
 import type { HarnessQuotaSnapshot } from "../types/UsageTypes";
 import {
   RUN_LOCK_STATES,
@@ -22,6 +28,7 @@ import {
   type RunSnapshot,
   type WatchRunOptions,
 } from "../core/orchestration/RunStateWatcher";
+import type { OutputHistoryManager } from "../core/orchestration/OutputHistoryManager";
 import { NodeFileWatcherFactory } from "../platform/NodeFileWatcher";
 import { readStoredHarnessQuotaSnapshots } from "../core/harness/shared/usage/HarnessUsageService";
 import { deriveRunEndReasonFromRunFile } from "../utils/RunEndReasonDerivation";
@@ -70,17 +77,37 @@ export interface WaitDecision {
 export class RunWaitEvaluator {
   private previous: RunSnapshot | undefined;
   private lockGoneSince: number | undefined;
+  /** Attention conditions already seen (the baseline, then each new one). */
+  private readonly seenAttention = new Set<string>();
+  /** When `--expect-start` stops waiting for a runner to appear. */
+  private expectStartDeadline: number | undefined;
+  private started = false;
 
-  constructor(private readonly until: WaitUntilMode) {}
+  /**
+   * @param expectStartMs While no live runner holds the run, treat a settled or
+   *   idle run as not yet started for this long (the restart race).
+   */
+  constructor(
+    private readonly until: WaitUntilMode,
+    private readonly expectStartMs?: number
+  ) {}
 
   observe(snapshot: RunSnapshot): WaitDecision | undefined {
+    if (this.holdForStart(snapshot)) return undefined;
     const settled = this.settledDecision(snapshot);
     if (settled) return settled;
 
     const previous = this.previous;
     this.previous = snapshot;
     if (this.until === WAIT_UNTIL_MODES.ATTENTION) {
-      const event = attentionEvent(snapshot);
+      // The first snapshot is the baseline: what already needed attention when
+      // `wait` started does not return again.
+      const isBaseline = previous === undefined;
+      const fresh = attentionEvents(snapshot).filter(
+        ({ key }) => !this.seenAttention.has(key)
+      );
+      for (const { key } of fresh) this.seenAttention.add(key);
+      const event = isBaseline ? undefined : fresh[0]?.event;
       return event
         ? {
             returnedOn: WAIT_RETURN_REASONS.ATTENTION,
@@ -103,6 +130,26 @@ export class RunWaitEvaluator {
       }
     }
     return undefined;
+  }
+
+  /**
+   * True while `--expect-start` is still waiting for a runner to take the run.
+   * A run counts as started once a live lock names it and its state is no
+   * longer an ended one; nothing observed before that becomes the baseline.
+   */
+  private holdForStart(snapshot: RunSnapshot): boolean {
+    if (this.expectStartMs === undefined || this.started) return false;
+    this.expectStartDeadline ??= snapshot.readAt + this.expectStartMs;
+    if (
+      snapshot.lock === RUN_LOCK_STATES.ACTIVE &&
+      !ENDED_STATES.has(snapshot.executionState)
+    ) {
+      this.started = true;
+      return false;
+    }
+    if (snapshot.readAt < this.expectStartDeadline) return true;
+    this.started = true; // time is up: judge the run as it stands
+    return false;
   }
 
   private settledDecision(snapshot: RunSnapshot): WaitDecision | undefined {
@@ -133,25 +180,52 @@ export class RunWaitEvaluator {
   }
 }
 
-/** The first thing in a still-running run that a supervisor should look at. */
-export function attentionEvent(snapshot: RunSnapshot): RunChange | undefined {
+/** One thing in a still-running run that a supervisor should look at. */
+export interface AttentionCondition {
+  /** Identifies this occurrence, so a repeat of the same one is not new. */
+  key: string;
+  event: RunChange;
+}
+
+/** Everything in a still-running run that needs a look, most urgent first. */
+export function attentionEvents(snapshot: RunSnapshot): AttentionCondition[] {
+  const conditions: AttentionCondition[] = [];
   if (snapshot.pauseReason) {
-    return {
-      kind:
-        snapshot.pauseReason.code === PAUSE_REASON_CODES.USAGE_GUARD
+    const usageGuard =
+      snapshot.pauseReason.code === PAUSE_REASON_CODES.USAGE_GUARD;
+    conditions.push({
+      key: usageGuard ? "usage-guard-pause" : "paused",
+      event: {
+        kind: usageGuard
           ? WAIT_EVENT_KINDS.USAGE_GUARD_PAUSE
           : WAIT_EVENT_KINDS.PAUSED,
-    };
+      },
+    });
+  } else if (snapshot.executionState === EXECUTION_STATES.PAUSING) {
+    conditions.push({
+      key: "paused",
+      event: { kind: WAIT_EVENT_KINDS.PAUSED },
+    });
   }
-  if (snapshot.executionState === EXECUTION_STATES.PAUSING) {
-    return { kind: WAIT_EVENT_KINDS.PAUSED };
+  const failed = [
+    ...snapshot.steps.filter((step) => step.failed),
+    ...(snapshot.final?.failed ? [snapshot.final] : []),
+  ];
+  for (const step of failed) {
+    conditions.push({
+      // A retried step that fails again starts again, so it is a new failure.
+      key: `failed:${step.selector}:${step.startedAt ?? ""}`,
+      event: { kind: WAIT_EVENT_KINDS.STEP_FAILED, step: step.selector },
+    });
   }
-  const failed =
-    snapshot.steps.find((step) => step.failed) ??
-    (snapshot.final?.failed ? snapshot.final : undefined);
-  return failed
-    ? { kind: WAIT_EVENT_KINDS.STEP_FAILED, step: failed.selector }
-    : undefined;
+  if (snapshot.awaitingInput) {
+    const { selector, since } = snapshot.awaitingInput;
+    conditions.push({
+      key: `awaiting:${selector}:${since}`,
+      event: { kind: WAIT_EVENT_KINDS.AWAITING_INPUT, step: selector },
+    });
+  }
+  return conditions;
 }
 
 export interface WaitResult {
@@ -173,10 +247,11 @@ export interface WaitForRunDependencies {
 export function waitForRun(
   until: WaitUntilMode,
   timeoutMs: number | undefined,
-  dependencies: WaitForRunDependencies
+  dependencies: WaitForRunDependencies,
+  expectStartMs?: number
 ): Promise<WaitResult> {
   return new Promise<WaitResult>((resolve, reject) => {
-    const evaluator = new RunWaitEvaluator(until);
+    const evaluator = new RunWaitEvaluator(until, expectStartMs);
     let lastSnapshot: RunSnapshot | undefined;
     let finished = false;
     let watcher: Disposable | undefined;
@@ -252,6 +327,8 @@ export interface WaitDocument {
   resumable?: boolean;
   resumeAt?: string;
   nextCommand?: string;
+  /** On a settled run: its warnings (empty unless it completed with some). */
+  warnings?: RunWarning[];
 }
 
 export interface WaitCommandIo {
@@ -269,6 +346,12 @@ export interface WaitCommandDependencies {
   readStoredQuotas?: () => Promise<
     Partial<Record<HarnessId, HarnessQuotaSnapshot>>
   >;
+  /** Warnings the run's timeline gives it; best effort. */
+  readWarnings?: (source: {
+    workspaceRoot: string;
+    workflowKey: WorkflowKey;
+    runRef: RunRef;
+  }) => Promise<RunWarning[]>;
   now?: () => number;
   /** Receives the exit code; the default sets `process.exitCode`. */
   setExitCode?: (code: number) => void;
@@ -290,6 +373,20 @@ function defaultWaitDependencies(source: {
   };
 }
 
+function defaultReadWarnings(workspace: {
+  createOutputHistoryManager(): OutputHistoryManager;
+}): (source: {
+  workflowKey: WorkflowKey;
+  runRef: RunRef;
+}) => Promise<RunWarning[]> {
+  return (source) => {
+    const manager = workspace.createOutputHistoryManager();
+    return manager.findRunWarnings(
+      manager.getHistoryFilePath(source.workflowKey, source.runRef)
+    );
+  };
+}
+
 /** Build the document and, for a settled run, its end-of-run fields. */
 export async function buildWaitDocument(input: {
   result: WaitResult;
@@ -300,6 +397,7 @@ export async function buildWaitDocument(input: {
   readStoredQuotas: () => Promise<
     Partial<Record<HarnessId, HarnessQuotaSnapshot>>
   >;
+  readWarnings?: () => Promise<RunWarning[]>;
 }): Promise<WaitDocument> {
   const { result } = input;
   const snapshot = result.decision?.snapshot ?? result.lastSnapshot;
@@ -337,6 +435,12 @@ export async function buildWaitDocument(input: {
     },
     { storedQuota: (harnessId) => quotas[harnessId as HarnessId] }
   );
+  const warnings =
+    snapshot.executionState === EXECUTION_STATES.COMPLETED
+      ? await Promise.resolve()
+          .then(() => input.readWarnings?.() ?? [])
+          .catch(() => [])
+      : [];
   return {
     ...base,
     endReason,
@@ -345,6 +449,7 @@ export async function buildWaitDocument(input: {
       ? { resumeAt: endReason.resumeAt }
       : {}),
     nextCommand: endReason.nextCommand,
+    warnings,
   };
 }
 
@@ -361,6 +466,10 @@ export function renderWaitText(
     case WAIT_RETURN_REASONS.SETTLED:
       if (document.status === EXECUTION_STATES.COMPLETED) {
         writeLine(`${run} completed.`);
+        CliTerminalFormatter.renderRunWarnings(
+          document.warnings ?? [],
+          writeLine
+        );
         return;
       }
       writeLine(
@@ -414,11 +523,16 @@ export async function waitCommand(
     workflowKey,
     runRef,
   };
+  const expectStartSeconds =
+    options.expectStart === true
+      ? WAIT_EXPECT_START_DEFAULT_SECONDS
+      : options.expectStart;
   const startedAt = now();
   const result = await waitForRun(
     until,
     options.timeout === undefined ? undefined : options.timeout * 1000,
-    (dependencies.waitDependencies ?? defaultWaitDependencies)(source)
+    (dependencies.waitDependencies ?? defaultWaitDependencies)(source),
+    expectStartSeconds === undefined ? undefined : expectStartSeconds * 1000
   );
   const document = await buildWaitDocument({
     result,
@@ -428,6 +542,8 @@ export async function waitCommand(
     waitedSeconds: Math.round((now() - startedAt) / 1000),
     readStoredQuotas:
       dependencies.readStoredQuotas ?? readStoredHarnessQuotaSnapshots,
+    readWarnings: () =>
+      (dependencies.readWarnings ?? defaultReadWarnings(workspace))(source),
   });
   if (options.json) {
     io.writeOut(JSON.stringify(secretRedactionService.redactValue(document)));
