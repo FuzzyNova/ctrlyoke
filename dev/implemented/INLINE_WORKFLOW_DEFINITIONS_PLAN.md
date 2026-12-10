@@ -641,7 +641,7 @@ false`). An isolated test's descendant launches must not switch back to a real
   host-side with a typed allow-list while a client has frames open: definition edits and
   preview are valid; ordinary Run/Continue, scheduling, history deletion, arbitrary Save/Save
   As and runtime tools must not act on a projection. Test/Extract have dedicated handlers.
-  Implementation design: `dev/backlog/INLINE_WORKFLOW_PROJECTION_DESIGN.md`.
+  Implementation design: `dev/implemented/INLINE_WORKFLOW_PROJECTION_DESIGN.md`.
 - **Parent is a run, not a draft.** A pending inline step is editable under the mutable-head
   policy. Once its child has launched, the definition lives in the child's run file: "Edit"
   becomes "Open run →" instead. If the running parent reaches the step while its projection is
@@ -1330,7 +1330,7 @@ the next round.
   - Typed-path validation, cleanup 6 (~a0de51238): `NORMALIZE_SUB_WORKFLOW_STEP_FILE` gains
     additive `validationOnly`/`requestId`, answered by `SUB_WORKFLOW_STEP_FILE_VALIDATED`;
     400 ms debounce and blur, stale replies ignored, advisory only.
-  - Phase 3 design (~01a3c9206): `dev/backlog/INLINE_WORKFLOW_PROJECTION_DESIGN.md`. Its
+  - Phase 3 design (~01a3c9206): `dev/implemented/INLINE_WORKFLOW_PROJECTION_DESIGN.md`. Its
     amendments A–D are folded into "Editing an inline workflow in the dashboard" (see
     Decisions).
   - Review fixes (pass 11): a re-run of a seeded re-run dropped the context because the seed
@@ -2190,9 +2190,9 @@ Run: an inline script step lists a harness, model and session) and
   racing for its draft, and that path was reordered. Not part of this plan.
 - **The Phase 3 design step writes a separate document (pass 10).** Only the orchestrating
   pass edits this plan, so round 10's design step writes
-  `dev/backlog/INLINE_WORKFLOW_PROJECTION_DESIGN.md` and pass 11 reviews it and folds the
+  `dev/implemented/INLINE_WORKFLOW_PROJECTION_DESIGN.md` and pass 11 reviews it and folds the
   decisions in. It changes no code, so it has no test gate.
-- **Phase 3 design adopted (pass 11).** `dev/backlog/INLINE_WORKFLOW_PROJECTION_DESIGN.md` is
+- **Phase 3 design adopted (pass 11).** `dev/implemented/INLINE_WORKFLOW_PROJECTION_DESIGN.md` is
   the implementation design for rounds 11–13; where it and this plan disagree, the amended
   plan sections win. Amendments folded in:
   - **A. No projection lineage on disk.** Opening a projection must already render, preview

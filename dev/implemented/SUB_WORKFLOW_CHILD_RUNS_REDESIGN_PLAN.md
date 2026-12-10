@@ -7,7 +7,7 @@ additive content; check each phase against "Persisted state" in `CLAUDE.md`.
 
 Supersedes the earlier child-editing and file-snapshot proposals (never committed). Changes
 the started-wrapper read-only rule and test-run placement in
-`dev/backlog/INLINE_WORKFLOW_PROJECTION_DESIGN.md`; update that doc as each phase lands.
+`dev/implemented/INLINE_WORKFLOW_PROJECTION_DESIGN.md`; update that doc as each phase lands.
 Related, independent: `dev/backlog/SYNC_WITH_FILE_PLAN.md`.
 
 **Companion:** `dev/implemented/SUB_WORKFLOW_CHILD_RUNS_PHASE2_DESIGN.md` is the reviewed detailed

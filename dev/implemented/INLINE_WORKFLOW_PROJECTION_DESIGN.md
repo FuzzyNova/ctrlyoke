@@ -1,5 +1,10 @@
 # Inline Workflow Projection Design (Phase 3)
 
+**Status:** Implemented. Rounds 11–13 and the Phase 4 copy and extract seams have landed; see
+the Progress section of
+[INLINE_WORKFLOW_DEFINITIONS_PLAN.md](INLINE_WORKFLOW_DEFINITIONS_PLAN.md) (complete at pass 29,
+2026-12-01). Symbol citations below reflect the tree when this design was written.
+
 Implementation design for Phase 3 ("Dashboard editing") of
 [INLINE_WORKFLOW_DEFINITIONS_PLAN.md](../implemented/INLINE_WORKFLOW_DEFINITIONS_PLAN.md). It turns the plan's
 "Editing an inline workflow in the dashboard", "The step editor after this change", the Test
