@@ -195,21 +195,34 @@ to resume.
 
 ### Done
 
-Nothing yet. Pass 1 (2026-12-10) mapped the code and queued round 1.
+- **Round 1 (reviewed 2026-12-10, pass 2):**
+  - Item 2, CLI half (~709d80558, merged in ~b6ea7422e after a CHANGELOG
+    conflict): `RUN_END_REASON_KINDS` in `DashboardConstants.ts`,
+    `RunEndReason` in `CtrlYokeTypes.ts`, the pure classifier
+    `src/utils/HarnessQuotaErrorClassifier.ts`, the derivation
+    `src/utils/RunEndReasonDerivation.ts` (`deriveRunEndReason`,
+    `deriveRunEndReasonFromRunFile`, `RUN_END_REASON_LABELS`), the four
+    fields in the `run`/`continue`/`append`/`rerun` `--json` record and
+    `history runs --json`, and the `Ended: … Next: …` text line. Kinds added
+    beyond the spec: `paused` and `unknown`.
+  - Item 7 (~e1b4cdb47): `ctrlyoke history delete`, with a runner-lock check
+    for a single run; whole-lineage deletes use `trashLineage`, which already
+    checks the lock.
+  - Item 5 (~1af5c077c): `src/core/orchestration/RunProgressRollup.ts`
+    shared by `status` (via `GlobalWorkflowStatusService`, so MCP
+    `global_status` gets it too) and `history steps`. The field is
+    `lastOutputAgoSeconds` (plus `lastOutputAt`), not `lastOutputAgo`.
 
 ### Next
 
-- **Round 1 (queued 2026-12-10, three lanes):**
-  - Item 2, CLI half: the shared `RunEndReason` type, a harness quota-error
-    classifier, and `endReason`/`resumable`/`resumeAt`/`nextCommand` in the
-    final `--json` record of `run`/`continue`/`append`/`rerun`, in
-    `history runs --json`, and as one text line.
-  - Item 7: `ctrlyoke history delete`.
-  - Item 5: lane progress in `status`, and the sub-workflow rollup in
-    `history steps`.
-- **Round 2:** item 2's MCP `workflow_status` and dashboard halves; item 3
-  (refusal timeline event and `warnings`); item 1 (`ctrlyoke wait`, reusing
-  the end-reason record for `--json`).
+- **Round 2 (queued 2026-12-10, three lanes):**
+  - Item 2, the rest: `endReason` (and the flat fields) in MCP
+    `workflow_status`, the dashboard's ended-run display, and a derivable
+    `hostShutdown` (see Decisions). Also single-source the end-condition
+    failure message prefix the derivation matches on.
+  - Item 3: the refusal timeline event, `warnings` in the CLI `--json` record
+    and a yellow text line, and the dashboard final-step card warning.
+  - Item 1: `ctrlyoke wait`.
 - **Round 3:** item 6 (`history show --follow`, sharing item 1's watcher);
   item 4 (`continue`/`append --dry-run`).
 - **Round 4:** item 8 (`--wait-for-quota`, built on item 2's classifier and
@@ -233,13 +246,40 @@ Nothing yet. Pass 1 (2026-12-10) mapped the code and queued round 1.
   exhausted, and falls back to the time parsed from the error text.
 - **New exit codes start at 7**, and only `wait` (item 1) gets new ones.
   `run`/`continue`/`append`/`rerun` keep theirs.
+- **`wait` exit codes:** `0` the run settled `completed`; `7` it settled
+  any other way (error, stopped, paused); `8` `--until step-change` saw a
+  change; `9` `--until attention` saw something needing attention while the
+  run is still going; `10` `--timeout` elapsed. Existing codes keep their
+  meanings (`2` for usage errors, including a workflow or run that doesn't
+  exist).
+  `--until attention` on a run that settles returns `0`/`7` as for `settled`.
+- **Item 3's refusal event is written by the executing host**, the single
+  writer of `events.jsonl`, not by the MCP server process. The refusal text
+  in `mcp-server.ts` becomes an exported constant prefix the host can
+  recognize in the step's ctrlyoke tool results; if the round-2 step finds a
+  cleaner channel that keeps one writer, it may use that and say so.
 - **`history delete` uses the existing trash core**
   (`OutputHistoryManager.deleteRunByRef`, `HistoryTrashRepository`,
   `trashLineage`) with `HISTORY_TRASH_REQUESTERS.CLI`, plus a runner-lock
   check for a single run, because the dashboard's executing-run guard is
   in-process only.
+- **`hostShutdown` gets one optional persisted field.** Round 1 found that a
+  host shutdown and an interruption are stored identically, so the reason
+  can't be derived. Round 2 adds an optional, additive run-runtime field
+  recording that the host's deactivation cancelled the run (older readers
+  ignore it, older runs keep deriving `interrupted`), so no format bump.
+- **`endConditionFailed` is recognized by message prefix** ("End condition
+  failed…" / "End condition validation failed" from `EndConditionHandler.ts`).
+  Adding a `FAILURE_KINDS` value would change a persisted contract for little
+  gain; instead round 2 moves the prefix into one exported constant that both
+  the handler and the derivation use.
+- **On the CLI path the run-level harness is used for the stored-quota
+  lookup**, because `PromptResult` carries no harness; `history runs` uses the
+  failing step's own harness. Acceptable until a step mixes harnesses and hits
+  a quota on a non-default one.
 - **Harness spread:** Codex's weekly window was at 88% on 2026-12-10 (resets
-  2026-12-11 15:47 UTC), so round 1 runs on Claude Code. Later rounds should
-  move work back to Codex once it resets.
+  2026-12-11 15:47 UTC), so rounds 1 and 2 run on Claude Code (55% of its
+  week used at round 2). Round 3 should move work back to Codex once it
+  resets.
 
 No open questions for Nathan yet.
