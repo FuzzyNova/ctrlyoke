@@ -8,6 +8,10 @@ import {
   CONDITION_PRESET_USED_AS,
   CONDITION_USE_SITES,
 } from "../types/DashboardConstants";
+import {
+  COMMITTED_CONDITION_PRESET_NAME,
+  MADE_COMMITS_CONDITION_PRESET_NAME,
+} from "../types/BuiltInConditionPresets";
 import { resolveRetryBudgetMaxRetries } from "./RetryBudget";
 import {
   MCP_WORKFLOW_STATUS_TOOL_NAME,
@@ -66,8 +70,15 @@ function formatPresetList(workingFile: WorkingFile): string {
   );
 }
 
-/** The preset name lane guidance recommends, when the workflow declares it. */
-const LANE_COMMIT_PRESET_NAME = "committed";
+/**
+ * Presets lane guidance recommends, best first. A lane's job is to change
+ * code, so a preset that also requires a new commit comes before the plain
+ * clean-tree check.
+ */
+const LANE_RECOMMENDED_PRESET_NAMES = [
+  MADE_COMMITS_CONDITION_PRESET_NAME,
+  COMMITTED_CONDITION_PRESET_NAME,
+] as const;
 
 function formatIndexList(indices: readonly number[]): string {
   return `${indices.length === 1 ? "Step" : "Steps"} ${indices.join(", ")}`;
@@ -97,17 +108,21 @@ export function formatUngatedAppendedStepsWarning(
   const warning = `${formatIndexList(indices)} will run with no end condition, but this workflow declares condition presets: ${formatPresetList(workingFile)}. To gate a step, call ${MCP_EDIT_STEP_TOOL_NAME} with updates.endCondition: { "use": "<name>" }; ${MCP_WORKFLOW_STATUS_TOOL_NAME} lists each preset under metadata.conditionPresets.`;
   if (ungatedLaneIndices.length === 0) return warning;
   const lanes = [...ungatedLaneIndices].sort((a, b) => a - b);
-  const recommended = getDeclaredPreset(
-    agentVisiblePresets(workingFile.conditions),
-    LANE_COMMIT_PRESET_NAME
-  )
-    ? ` such as { "use": "${LANE_COMMIT_PRESET_NAME}" }`
+  const recommendedName = LANE_RECOMMENDED_PRESET_NAMES.find((name) =>
+    getDeclaredPreset(agentVisiblePresets(workingFile.conditions), name)
+  );
+  const recommended = recommendedName
+    ? ` such as { "use": "${recommendedName}" }`
     : "";
+  const check =
+    recommendedName === MADE_COMMITS_CONDITION_PRESET_NAME
+      ? "checks a commit was made"
+      : "checks the work was committed";
   const lanePhrase =
     lanes.length === 1
       ? "is a lane and runs in its own worktree, so it"
       : "are lanes and run in their own worktree, so they";
-  return `${warning} ${formatIndexList(lanes)} ${lanePhrase} should carry an end condition${recommended} that checks the work was committed.`;
+  return `${warning} ${formatIndexList(lanes)} ${lanePhrase} should carry an end condition${recommended} that ${check}.`;
 }
 
 /**

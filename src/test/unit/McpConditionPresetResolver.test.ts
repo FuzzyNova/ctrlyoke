@@ -60,3 +60,49 @@ suite("McpConditionPresetResolver visibility", () => {
     );
   });
 });
+
+suite("formatUngatedAppendedStepsWarning lane recommendation", () => {
+  const withConditions = (names: string[]): WorkingFile =>
+    ({
+      startedAt: 1,
+      definitionRevision: 1,
+      steps: [],
+      conditions: Object.fromEntries(
+        names.map((name) => [name, { usedAs: "endCondition", script: "true" }])
+      ),
+    }) as WorkingFile;
+
+  test("recommends committed when only committed is declared", () => {
+    const warning = formatUngatedAppendedStepsWarning(
+      withConditions(["committed"]),
+      [],
+      [1]
+    );
+    assert.ok(warning?.includes('such as { "use": "committed" }'));
+    assert.ok(warning?.endsWith("that checks the work was committed."));
+  });
+
+  test("recommends made-commits when both are declared", () => {
+    const warning = formatUngatedAppendedStepsWarning(
+      withConditions(["committed", "made-commits"]),
+      [],
+      [1]
+    );
+    assert.ok(warning?.includes('such as { "use": "made-commits" }'));
+    assert.ok(!warning?.includes('such as { "use": "committed" }'));
+    assert.ok(warning?.endsWith("that checks a commit was made."));
+  });
+
+  test("recommends nothing when neither is declared", () => {
+    const warning = formatUngatedAppendedStepsWarning(
+      withConditions(["inspect"]),
+      [],
+      [1]
+    );
+    assert.ok(warning);
+    assert.ok(!warning.includes("such as"));
+    assert.ok(
+      warning.endsWith("an end condition that checks the work was committed.")
+    );
+  });
+});
