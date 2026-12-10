@@ -677,9 +677,8 @@ export class RunViewPublisher implements RunLifecycleViewPort {
       `${clientId}:summary`,
       `${clientId}:summary-retry`,
     ]) {
-      const timer = this.childRowTimers.get(key);
-      if (timer) clearTimeout(timer);
-      this.childRowTimers.delete(key);
+      // Also settles a pending summary-retry waiter, so its publish returns.
+      this.cancelChildRowTimer(key);
     }
   }
 

@@ -2967,14 +2967,59 @@ suite("RunViewPublisher child row lifecycle", () => {
         });
       await waitForRetryTimer();
 
+      // The immediate push above starts its own publish, which can arm the
+      // same retry key before this one finishes its summary read, so the
+      // timer seen above may not be this waiter's yet. Either way dispose()
+      // must settle it promptly: through the waiter, or through the
+      // disposed check once its read returns.
       publisher.dispose();
-      await new Promise<void>((resolve) => setImmediate(resolve));
+      let deadline: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([
+        secondPublish,
+        new Promise<void>((resolve) => {
+          deadline = setTimeout(resolve, 5000);
+        }),
+      ]);
+      clearTimeout(deadline);
       assert.strictEqual(
         secondSettled,
         true,
         "dispose() must resolve pending summary-retry waiters"
       );
-      await secondPublish;
+    } finally {
+      publisher.dispose();
+    }
+  });
+
+  test("dropping a client's pin resolves its in-flight summary-retry waiter", async () => {
+    const { publisher, parent } = await setUpRun(true);
+    try {
+      await publisher.loadRunViewForClient(
+        parent.runAddress,
+        () => undefined,
+        "client"
+      );
+      const run = {
+        workflowKey: parent.runAddress.workflowKey,
+        runRef: parent.runAddress.runRef,
+      };
+      const retryKey = "client:summary-retry";
+      const waiters: Map<string, () => void> = (publisher as any)
+        .summaryRetryWaiters;
+      let settled = false;
+      const publish: Promise<void> = (publisher as any)
+        .publishShownRunSummary("client", run)
+        .then(() => {
+          settled = true;
+        });
+      while (!waiters.has(retryKey)) {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+      }
+
+      publisher.dropClientPin("client");
+      await publish;
+      assert.strictEqual(settled, true);
+      assert.strictEqual(waiters.has(retryKey), false);
     } finally {
       publisher.dispose();
     }
