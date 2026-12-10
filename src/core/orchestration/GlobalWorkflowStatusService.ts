@@ -1,4 +1,8 @@
 import * as fs from "fs/promises";
+import {
+  isSubWorkflowStep,
+  type FinalStepRuntimeState,
+} from "../../types/CtrlYokeTypes";
 import type {
   WorkflowPauseReason,
   WorkflowStep,
@@ -38,6 +42,20 @@ import {
   type ActiveDescendant,
 } from "./ActiveDescendantScanner";
 import {
+  elapsedSecondsOf,
+  isStepRunning,
+  lastOutputOf,
+  liveEntryTokens,
+  readRunActivity,
+  recordedHarnessModel,
+  rollupChildRunProgress,
+  type RunProgress,
+} from "./RunProgressRollup";
+import {
+  finalPassLiveUsageKey,
+  queueLiveUsageKey,
+} from "../../utils/LiveUsageFile";
+import {
   ChildRunSegmentCollisionError,
   formatChildRunSelector,
   parseChildRunSegment,
@@ -51,7 +69,21 @@ export interface GlobalWorkflowChildStatusRow {
   pauseReason?: WorkflowPauseReason;
   currentStep: number | null;
   totalSteps: number;
+  /**
+   * What the lane is doing now (harness, model, elapsed, tokens, last output);
+   * present only when the service was asked for progress.
+   */
+  progress?: RunProgress;
   children?: GlobalWorkflowChildStatusRow[];
+}
+
+/** A prompt or script step of the run that is executing now. */
+export interface GlobalWorkflowRunningStepRow extends RunProgress {
+  /** 1-based queue position, or null for a final-step pass. */
+  step: number | null;
+  /** 1-based final-step pass, or null for a queue step. */
+  finalStepPass: number | null;
+  name: string | null;
 }
 
 export const MAX_GLOBAL_STATUS_RESULTS = 100;
@@ -86,6 +118,12 @@ export interface GlobalWorkflowStatusRow {
     "mode" | "branchName" | "worktreePath" | "lifecycleState" | "directoryState"
   >;
   worktreeNotice?: string;
+  /**
+   * The run's own executing prompt and script steps (more than one in a
+   * parallel group). Sub-workflow steps appear as `children` instead.
+   * Present only when the service was asked for progress.
+   */
+  runningSteps?: GlobalWorkflowRunningStepRow[];
   /**
    * Set on a test run's row (I4): the root lineage and inline path it tests,
    * and the label `wording.testRunLabel` built for them.
@@ -143,13 +181,24 @@ export const MCP_GLOBAL_STATUS_WORDING: GlobalWorkflowStatusWording = {
   testRunLabel: formatTestRunLabel,
 };
 
+export interface GlobalWorkflowStatusOptions {
+  /**
+   * Add per-step and per-lane progress (`runningSteps`, `children[].progress`).
+   * Off by default: it costs extra reads per row, and MCP `global_status`
+   * keeps its minimal shape.
+   */
+  includeProgress?: boolean;
+  now?: () => number;
+}
+
 /** Collects the read-only executing-workflow projection shared by MCP and CLI. */
 export class GlobalWorkflowStatusService {
   constructor(
     private readonly workspaceRoot: string,
     private readonly lineageRepository = new WorkflowLineageRepository(),
     private readonly wording: GlobalWorkflowStatusWording = MCP_GLOBAL_STATUS_WORDING,
-    private readonly inspectLock = readWorkflowLockInspection
+    private readonly inspectLock = readWorkflowLockInspection,
+    private readonly options: GlobalWorkflowStatusOptions = {}
   ) {}
 
   private async describeTestRun(
@@ -170,6 +219,72 @@ export class GlobalWorkflowStatusService {
         breadcrumb
       ),
     };
+  }
+
+  /**
+   * The run's own executing prompt and script steps with their live facts.
+   * Sub-workflow steps are skipped: their lane is a `children` row.
+   */
+  private async describeRunningSteps(
+    address: { workflowKey: WorkflowKey; runRef: RunRef },
+    data: WorkingFile,
+    finalStep: FinalStepRuntimeState | undefined,
+    now: number
+  ): Promise<GlobalWorkflowRunningStepRow[]> {
+    type Candidate = {
+      step: WorkflowStep;
+      index: number | null;
+      pass: number | null;
+      key: string | undefined;
+      runtime: Parameters<typeof elapsedSecondsOf>[0];
+    };
+    const candidates: Candidate[] = (data.steps ?? []).flatMap((step, index) =>
+      !isSubWorkflowStep(step) && isStepRunning(step)
+        ? [
+            {
+              step,
+              index,
+              pass: null,
+              key: step._runtime?.stepId
+                ? queueLiveUsageKey(step._runtime.stepId)
+                : undefined,
+              runtime: step._runtime,
+            },
+          ]
+        : []
+    );
+    if (
+      finalStep?.phase === FINAL_STEP_PHASES.FINAL_STEP &&
+      data.finalStep &&
+      !isSubWorkflowStep(data.finalStep)
+    ) {
+      const pass = finalStep.loopCount + 1;
+      candidates.push({
+        step: data.finalStep,
+        index: null,
+        pass,
+        key: finalPassLiveUsageKey(pass),
+        runtime: {
+          startedAt: finalStep.startedAt ?? data.finalStep._runtime?.startedAt,
+        },
+      });
+    }
+    if (candidates.length === 0) return [];
+    const activity = await readRunActivity(this.workspaceRoot, address);
+    return candidates.map(({ step, index, pass, key, runtime }) => {
+      const live = key ? activity.liveUsage[key] : undefined;
+      const tokens = live ? liveEntryTokens(live) : undefined;
+      return {
+        step: index === null ? null : index + 1,
+        finalStepPass: pass,
+        name: step.name?.trim() || null,
+        harness: recordedHarnessModel(step).harness ?? data.harness ?? null,
+        model: recordedHarnessModel(step).model ?? data.model ?? null,
+        elapsedSeconds: elapsedSecondsOf(runtime, now),
+        ...(tokens !== undefined ? { tokens } : {}),
+        ...lastOutputOf(activity, key ? [key] : [], now),
+      };
+    });
   }
 
   async getStatus(
@@ -330,6 +445,16 @@ export class GlobalWorkflowStatusService {
               ? { testRunOf: await this.describeTestRun(descriptor.testRunOf) }
               : {}),
           };
+          const now = (this.options.now ?? Date.now)();
+          if (runRef && this.options.includeProgress) {
+            const runningSteps = await this.describeRunningSteps(
+              { workflowKey, runRef },
+              data,
+              runtime.finalStep,
+              now
+            );
+            if (runningSteps.length) row.runningSteps = runningSteps;
+          }
           if (runRef) {
             const lock =
               isActiveLock(lockInspection) &&
@@ -378,6 +503,7 @@ export class GlobalWorkflowStatusService {
                   continue;
                 }
                 const segment = node.path[node.path.length - 1].segment;
+                let wrapper: WorkflowStep | undefined;
                 const parent =
                   node.path.length === 1
                     ? data
@@ -388,13 +514,30 @@ export class GlobalWorkflowStatusService {
                     parseChildRunSegment(segment)?.pass !== undefined
                       ? parent?.finalStep
                       : resolveChildSegmentStep(parent?.steps ?? [], segment);
+                  wrapper = step;
                   stepName = step?.name ?? segment;
                 } catch (error) {
                   if (!(error instanceof ChildRunSegmentCollisionError))
                     throw error;
                 }
-                const totalSteps =
-                  (await readJoinedFile(node.path))?.steps?.length ?? 0;
+                const joined = await readJoinedFile(node.path);
+                const totalSteps = joined?.steps?.length ?? 0;
+                const progress =
+                  this.options.includeProgress && joined
+                    ? await rollupChildRunProgress({
+                        workspaceRoot: this.workspaceRoot,
+                        address: WorkflowPaths.childAddressOf(
+                          { workflowKey, runRef },
+                          node.path
+                        ),
+                        file: joined,
+                        wrapperRuntime: wrapper?._runtime,
+                        attempt: node.path[node.path.length - 1].attempt,
+                        scope: "running",
+                        includeLastOutput: true,
+                        now,
+                      }).catch(() => undefined)
+                    : undefined;
                 rows.push({
                   child: formatChildRunSelector(node.path),
                   stepName,
@@ -411,6 +554,7 @@ export class GlobalWorkflowStatusService {
                           totalSteps
                         ),
                   totalSteps,
+                  ...(progress ? { progress } : {}),
                   ...(nested.length ? { children: nested } : {}),
                 });
               }

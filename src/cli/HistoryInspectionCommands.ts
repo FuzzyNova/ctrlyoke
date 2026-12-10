@@ -39,6 +39,7 @@ import {
 } from "./CliRunSelector";
 import { CliTerminalFormatter } from "./CliTerminalFormatter";
 import type {
+  ChildRunRecord,
   RunRef,
   ScriptRuntimeOutput,
   WorkflowKey,
@@ -103,6 +104,7 @@ import {
   collectLatestAttemptUsage,
   type AttemptUsageProjection,
 } from "../core/orchestration/AttemptUsageProjection";
+import { rollupSubWorkflowStep } from "../core/orchestration/RunProgressRollup";
 import { finalTargetKey, queueTargetKey } from "../utils/OutputTargetKeys";
 import {
   pageOutputText,
@@ -1412,6 +1414,11 @@ interface HistoryStepRow {
   model: string | null;
   elapsedSeconds: number | null;
   attempts: number;
+  /**
+   * A sub-workflow step's child run total across its steps (the plain `tokens`
+   * counts are per attempt, which a child run does not have).
+   */
+  totalTokens?: number;
   prompt: string;
   next?: true;
   tokens?: AttemptUsageProjection["tokens"];
@@ -1441,6 +1448,7 @@ interface HistoryFinalStepRow {
   harness: string | null;
   model: string | null;
   elapsedSeconds: number | null;
+  totalTokens?: number;
   passes: HistoryFinalPassRow[];
   nextPass: number | null;
   prompt: string;
@@ -1496,20 +1504,47 @@ export async function stepsHistoryCommand(
   const isNonTerminalRun = !isTerminalExecutionState(
     definition._runtime?.executionState
   );
+  const now = Date.now();
+  const parentAddress = address;
+  const childProgress = await Promise.all(
+    definition.steps.map((step) =>
+      rollupSubWorkflowStep({
+        workspaceRoot: workspace.workspaceRoot,
+        parent: parentAddress,
+        step,
+        now,
+      })
+    )
+  );
+  const finalChildProgress = definition.finalStep
+    ? await rollupSubWorkflowStep({
+        workspaceRoot: workspace.workspaceRoot,
+        parent: parentAddress,
+        step: definition.finalStep,
+        now,
+      })
+    : undefined;
   const steps: HistoryStepRow[] = definition.steps.map((step, stepIndex) => {
     const isNext = isNonTerminalRun && currentIndex === stepIndex;
+    const child = childProgress[stepIndex];
     return {
       selector: formatCliStepSelector(stepIndex),
       index: stepIndex,
       name: step.name?.trim() || null,
       ...(linkedPresetName(step) ? { preset: linkedPresetName(step) } : {}),
       state: historyWorkingStepState(step._runtime),
-      harness: step._runtime?.harness ?? null,
-      model: step._runtime?.model ?? null,
-      elapsedSeconds: historyElapsedSeconds(step._runtime?.elapsed),
+      // A sub-workflow step has no attempts or harness of its own; it reports
+      // its latest child attempt's rollup instead.
+      harness: child?.harness ?? step._runtime?.harness ?? null,
+      model: child?.model ?? step._runtime?.model ?? null,
+      elapsedSeconds:
+        child?.elapsedSeconds ?? historyElapsedSeconds(step._runtime?.elapsed),
       attempts:
+        child?.attempts ??
         index.targets.get(historyAttemptTargetKey(queueTarget(stepIndex)))
-          ?.attempts ?? 0,
+          ?.attempts ??
+        0,
+      ...(child?.tokens !== undefined ? { totalTokens: child.tokens } : {}),
       prompt: formatStepPrompt(step, options.fullPrompts === true),
       ...(isNext ? { next: true as const } : {}),
       ...usage.get(queueTargetKey(stepIndex)),
@@ -1529,9 +1564,18 @@ export async function stepsHistoryCommand(
         selector: HISTORY_SHOW_STEP_SELECTORS.FINAL,
         name: definition.finalStep.name?.trim() || null,
         state: historyFinalStepState(definition, passes, nextPass),
-        harness: definition.finalStep._runtime?.harness ?? null,
-        model: definition.finalStep._runtime?.model ?? null,
+        harness:
+          finalChildProgress?.harness ??
+          definition.finalStep._runtime?.harness ??
+          null,
+        model:
+          finalChildProgress?.model ??
+          definition.finalStep._runtime?.model ??
+          null,
         elapsedSeconds: historyFinishedPassElapsedSeconds(passes),
+        ...(finalChildProgress?.tokens !== undefined
+          ? { totalTokens: finalChildProgress.tokens }
+          : {}),
         passes,
         nextPass,
         prompt: formatStepPrompt(
@@ -2458,6 +2502,8 @@ interface RunWorkingDefinition {
       completedAt?: number;
       elapsed?: number;
       terminalStatus?: string;
+      childRun?: ChildRunRecord;
+      childRunsByPass?: Record<string, ChildRunRecord>;
     };
   }>;
   finalStep?: RunWorkingDefinition["steps"][number];
