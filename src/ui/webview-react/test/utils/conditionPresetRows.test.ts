@@ -22,12 +22,16 @@ describe("preset rows", () => {
     );
     expect(rows.map((r) => [r.name, r.source, r.included])).toEqual([
       ["committed", PRESET_ROW_SOURCES.LIBRARY, true],
+      ["made-commits", PRESET_ROW_SOURCES.BUILT_IN, false],
+      ["clean-tree", PRESET_ROW_SOURCES.BUILT_IN, false],
+      ["no-git-operation", PRESET_ROW_SOURCES.BUILT_IN, false],
+      ["no-conflict-markers", PRESET_ROW_SOURCES.BUILT_IN, false],
       ["lib", PRESET_ROW_SOURCES.LIBRARY, false],
       ["mine", PRESET_ROW_SOURCES.WORKFLOW_ONLY, true],
     ]);
     expect(rows[0].preset.script).toBe("edited");
     expect(rows[0].sourcePreset?.script).toBe("lib");
-    expect(rows[1].preset.script).toBe("l");
+    expect(rows[5].preset.script).toBe("l");
   });
 
   it("lists every built-in and lets a library entry replace a new one", () => {

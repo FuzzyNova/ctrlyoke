@@ -1029,7 +1029,8 @@ suite("Workflow template schema", () => {
       assert.strictEqual(
         validateSettings({
           conditionPresets: {
-            [name]: { ...BUILT_IN_CONDITION_PRESETS[name], maxRetries: 1 },
+            // An edited copy: a pre-condition preset may not carry maxRetries.
+            [name]: { ...BUILT_IN_CONDITION_PRESETS[name], timeoutSec: 30 },
           },
         }),
         true,

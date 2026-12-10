@@ -386,8 +386,9 @@ behaves the same on Windows, macOS, and Linux, and in the extension, the CLI,
 and the hosted server. It produces output and an exit code like any script, so
 `compareSource`, every operator, and the `$endCondition:*` references work the
 same way. Its params are read directly instead of through environment
-variables. The whole script must be the reference: `ctrlyoke:<name>` followed by
-anything else is an ordinary script.
+variables. The whole script must be the reference: any script that starts with
+`ctrlyoke:` is treated as a built-in check, so `ctrlyoke:<name>` followed by
+anything else is an error, not an ordinary script.
 
 The built-in checkers are `ctrlyoke:made-commits`, `ctrlyoke:clean-tree`,
 `ctrlyoke:no-git-operation`, and `ctrlyoke:no-conflict-markers`.

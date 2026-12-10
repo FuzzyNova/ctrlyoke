@@ -71,6 +71,9 @@ import {
   type ConditionCheckerRegistry,
 } from "./conditions/BuiltInCheckers";
 
+/** Settles the checker timeout race; a symbol so no checker result can match it. */
+const CHECKER_TIMED_OUT: unique symbol = Symbol("checker-timed-out");
+
 export type InterpreterProbe = (
   executable: string,
   args: string[],
@@ -515,11 +518,11 @@ export class EndConditionEvaluator {
     this.checkerAborts.add(abort);
     let timer: NodeJS.Timeout | undefined;
     try {
-      const timedOut = new Promise<"timeout">((resolve) => {
+      const timedOut = new Promise<typeof CHECKER_TIMED_OUT>((resolve) => {
         timer = setTimeout(() => {
           // Settle the race as a timeout before the abort can make the
           // checker reject first.
-          resolve("timeout");
+          resolve(CHECKER_TIMED_OUT);
           abort.abort();
         }, timeoutMs);
       });
@@ -534,7 +537,7 @@ export class EndConditionEvaluator {
         }),
         timedOut,
       ]);
-      if (outcome === "timeout") {
+      if (outcome === CHECKER_TIMED_OUT) {
         return {
           success: false,
           result: "",

@@ -241,6 +241,10 @@ describe("DefaultsValidationPage condition presets card", () => {
     const rows = screen.getAllByTestId(/^global-condition-presets-row-/);
     expect(rows.map((row) => row.dataset.testid)).toEqual([
       "global-condition-presets-row-committed",
+      "global-condition-presets-row-made-commits",
+      "global-condition-presets-row-clean-tree",
+      "global-condition-presets-row-no-git-operation",
+      "global-condition-presets-row-no-conflict-markers",
       "global-condition-presets-row-typecheck",
     ]);
     expect(screen.queryByLabelText("Delete preset committed")).toBeNull();

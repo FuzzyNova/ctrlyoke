@@ -753,6 +753,8 @@ describe("PromptPropertiesDrawer condition presets", () => {
       "None",
       "committed",
       "typecheck",
+      "made-commits",
+      "no-conflict-markers",
       "Custom",
     ]);
     fireEvent.keyDown(document.body, { key: "Escape" });
@@ -765,6 +767,8 @@ describe("PromptPropertiesDrawer condition presets", () => {
       "None",
       "cleanTree",
       "typecheck",
+      "clean-tree",
+      "no-git-operation",
       "Custom",
     ]);
   });
@@ -913,6 +917,8 @@ describe("PromptPropertiesDrawer condition presets", () => {
         "None",
         "committed",
         "typecheck",
+        "made-commits",
+        "no-conflict-markers",
       ]);
     });
   });

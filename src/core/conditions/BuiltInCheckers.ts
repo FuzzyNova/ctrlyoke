@@ -60,9 +60,10 @@ export const BUILT_IN_CONDITION_CHECKERS: ConditionCheckerRegistry = {
 
 /**
  * The checker name in a `ctrlyoke:<name>` script, or `undefined` when the
- * script is not that form. The whole trimmed string must be the reference: a
- * script that merely starts with the prefix but has more (spaces, a second
- * line) is a user script and is left alone.
+ * script is not that form. The whole trimmed string must be the reference. A
+ * script that starts with the prefix but has more (spaces, a second line)
+ * returns `undefined` here, yet `isCheckerScript` still claims it, so it is
+ * reported as an invalid reference rather than run as a user script.
  */
 export function parseCheckerReference(script: string): string | undefined {
   const trimmed = script.trim();

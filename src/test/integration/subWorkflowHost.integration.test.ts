@@ -3008,9 +3008,17 @@ suite("Sub-workflow host end to end", () => {
         continued.promptQueue.getState().results[0].status,
         STEP_STATUS.COMPLETED
       );
+      // Failed once under a full `npm test` (2026-12-10) with "start\ndone\n"
+      // and never reproduced: the message keeps what the next failure needs
+      // to tell "the continuation never re-ran the script" from "the stopped
+      // script outlived its kill".
       assert.strictEqual(
         await fs.readFile(marker, "utf8"),
-        "start\nstart\ndone\n"
+        "start\nstart\ndone\n",
+        JSON.stringify({
+          stopped: stoppedChild.promptQueue.getState().results,
+          continued: continued.promptQueue.getState().results,
+        })
       );
     } finally {
       await disposeAll(instances, workspace);

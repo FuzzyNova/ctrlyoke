@@ -25,7 +25,6 @@ import type {
   WorktreePreset,
 } from "@root/types/CtrlYokeTypes";
 import type { InlineProjectionViewFrame } from "@root/types/WebviewMessageTypes";
-import { SETTINGS_CATALOG } from "@components/settings/settingsCatalog";
 
 vi.mock("@components/shared/ScriptConditionEditor", () => ({
   ScriptConditionEditor: () => <div data-testid="script-editor" />,
@@ -172,18 +171,22 @@ describe("WorkflowPropertiesPanel preset pickers", () => {
   });
 
   describe("Manage presets…", () => {
-    it("reads 'No condition preset…' and opens the condition presets landmark", () => {
+    // The empty state (and its Manage presets… entry) is covered by
+    // ConditionSourceSelect.test.tsx: at the panel, built-in presets fit both
+    // the pre-condition and the end condition, so it never appears here.
+    it("offers the built-in pre-condition presets with an empty library", () => {
       setGlobal({ conditionPresets: {} });
-      const reveal = vi.spyOn(useUiStore.getState(), "revealGlobalSetting");
       render(<WorkflowPropertiesPanel />);
       fireEvent.click(screen.getByRole("button", { name: /^Pre-Condition/ }));
       expect(
-        screen.getByText("No condition preset can be used as a pre-condition")
+        screen.queryByText("No condition preset can be used as a pre-condition")
+      ).toBeNull();
+      expect(
+        screen.getByRole("button", { name: /^clean-tree/ })
       ).toBeInTheDocument();
-      fireEvent.click(screen.getByRole("button", { name: /Manage presets…/ }));
-      expect(reveal).toHaveBeenCalledWith(
-        SETTINGS_CATALOG["landmark:definitions.conditionPresets"]
-      );
+      expect(
+        screen.queryByRole("button", { name: /Manage presets…/ })
+      ).toBeNull();
       expect(propertyUpdates()).toEqual([]);
     });
   });
