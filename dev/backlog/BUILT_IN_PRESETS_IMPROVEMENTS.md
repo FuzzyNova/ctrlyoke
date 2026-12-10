@@ -263,3 +263,51 @@ Decided with Nathan on 2026-12-10.
   to the library's copy (seeding, pickers, settings cards).
 - Orchestrator guidance: the MCP warning text names the right preset for steps that aren't
   gated.
+
+## Progress
+
+### Done
+
+Nothing yet. Pass 1 (2026-12-10) read the code and queued round 1.
+
+### Next
+
+- **Round 1 (queued 2026-12-10):** the foundations and the Tier 1 checkers.
+  1. Foundation 1: record the step's starting commit in `_runtime.stepStartHead` and expose
+     it as `CTRLYOKE_STEP_START_HEAD`.
+  2. Foundation 2: the `ctrlyoke:` checker scheme (registry, in-process dispatch in
+     `EndConditionEvaluator`, load-time warning, run-time internal error).
+  3. Tier 1 checkers and built-in presets: `made-commits`, `clean-tree`,
+     `no-git-operation`, `no-conflict-markers`.
+  4. Docs and `CHANGELOG.md` for the presets, the scheme and the variable.
+- **Round 2:** Rollout step 3: the orchestrator agent, the loop templates in
+  `src/templates/workflows/` and `.ctrlyoke/templates/`, `McpConditionPresetResolver.ts`
+  (`LANE_COMMIT_PRESET_NAME`, `formatUngatedAppendedStepsWarning`), the docs for them
+  (`docs/workflows/templates.md`), and the CHANGELOG. The step preset candidates
+  `fix-build` and `review-changes` can ride along.
+- **Round 3:** audit the whole spec against the code; Tier 2 waits for real workflows
+  to ask for it (Rollout step 4), so it is not part of completing this spec.
+
+### Decisions
+
+Made by the orchestrator where the spec was silent (2026-12-10):
+
+- **Runtime field name:** `_runtime.stepStartHead` (full 40-char SHA), on the step's own
+  runtime block; a `finalStep` pass records its own. It is cleared with the rest of
+  `_runtime` when a step is reset to run again from scratch, and is never re-recorded
+  while it is set (retries, Stop and Continue, crash recovery).
+- **Where the variable is set:** every script ctrlyoke runs for that step: its
+  pre-condition, its end condition, and a `type: script` step's own script. It is the
+  same baseline in all three.
+- **No starting commit** (not a repository, or no commits yet): the variable is unset.
+  `made-commits` then passes only if the tree is clean and the repository now has a
+  `HEAD`; outside a repository every Tier 1 checker fails with a reason saying so.
+  `no-conflict-markers` without a baseline checks the whole tree against the empty tree.
+- **`no-conflict-markers` reports conflict markers only.** It filters
+  `git diff --check` output to the "leftover conflict marker" lines and ignores
+  whitespace errors; there is no whitespace option (no params keeps it simple to use).
+- **Checker contract:** a checker gets `{ cwd, startHead?, params, env }` and returns
+  `{ stdout, stderr, exitCode }`, so `$endCondition:stdout` and every operator work as
+  they do for a shell script.
+- **`review-changes` (step preset), when it is built:** it fixes what it finds and is
+  gated by `committed`, as the candidates table says. No open question for Nathan yet.
