@@ -189,6 +189,7 @@ describe("resolveSettingLayerState", () => {
       resolveSettingLayerState(full, WORKSPACE, "server.port")
     ).toMatchObject({
       hasOwnValue: false,
+      hasLayerValue: false,
       inheritedFrom: "user",
       inheritedValue: 4000,
       // The inherited label already names the user layer.

@@ -919,6 +919,23 @@ describe("EditorSection", () => {
         screen.getByRole("button", { name: "Save as preset" })
       ).toBeEnabled();
     });
+
+    it("updates menu actions when the selected step starts running", () => {
+      headerWidth.value = COMPACT_WIDTH;
+      openQueueStep();
+      render(<EditorSection />);
+
+      fireEvent.click(screen.getByRole("button", { name: "Step actions" }));
+      expect(screen.getByRole("menuitem", { name: "Delete step" })).toBeEnabled();
+
+      act(() => useWorkflowStore.getState().setStepStatus(0, STEP_STATUS.RUNNING));
+
+      expect(screen.getByRole("menuitem", { name: "Delete step" })).toBeDisabled();
+      expect(screen.getByRole("menuitem", { name: "Delete step" })).toHaveAttribute(
+        "title",
+        "Cannot delete a step that is currently running"
+      );
+    });
   });
 
   describe("linked step", () => {

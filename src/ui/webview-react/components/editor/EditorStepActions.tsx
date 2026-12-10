@@ -16,7 +16,6 @@ import { ConfirmDeleteOperationModal } from "../shared/ConfirmDeleteOperationMod
 import {
   ContextMenu,
   type ContextMenuEntry,
-  type ContextMenuState,
 } from "../shared/ContextMenu";
 import { Icon } from "../shared/Icon";
 import type { PromptFileAction } from "./StepEditor";
@@ -76,7 +75,10 @@ export const EditorStepActions: React.FC<EditorStepActionsProps> = ({
   );
   const vscode = useVsCodeApi();
   const [showDeleteModal, setShowDeleteModal] = useState(false);
-  const [menu, setMenu] = useState<ContextMenuState | null>(null);
+  const [menuAnchor, setMenuAnchor] = useState<{
+    x: number;
+    y: number;
+  } | null>(null);
   const menuWasOpenOnPointerDown = useRef(false);
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
 
@@ -168,23 +170,26 @@ export const EditorStepActions: React.FC<EditorStepActionsProps> = ({
   const openMenu = () => {
     const rect = menuTriggerRef.current?.getBoundingClientRect();
     if (!rect) return;
-    const items: ContextMenuEntry[] = [];
-    actions.forEach((action) => {
-      // Delete stays below a divider, apart from the other actions.
-      if (action.danger && items.length > 0) items.push({ type: "divider" });
-      items.push({
-        label: action.label,
-        icon: action.icon,
-        disabled: action.disabled,
-        title: action.title,
-        disabledTitle: action.title,
-        danger: action.danger,
-        onClick: action.onClick,
-      });
-    });
     // ContextMenu clamps to the viewport, so a right-edge trigger still fits.
-    setMenu({ x: rect.left, y: rect.bottom + 2, items, label: "Step actions" });
+    setMenuAnchor({ x: rect.left, y: rect.bottom + 2 });
   };
+
+  const menuItems: ContextMenuEntry[] = [];
+  actions.forEach((action) => {
+    // Delete stays below a divider, apart from the other actions.
+    if (action.danger && menuItems.length > 0) {
+      menuItems.push({ type: "divider" });
+    }
+    menuItems.push({
+      label: action.label,
+      icon: action.icon,
+      disabled: action.disabled,
+      title: action.title,
+      disabledTitle: action.title,
+      danger: action.danger,
+      onClick: action.onClick,
+    });
+  });
 
   return (
     <>
@@ -193,17 +198,17 @@ export const EditorStepActions: React.FC<EditorStepActionsProps> = ({
           ref={menuTriggerRef}
           type="button"
           onPointerDown={() => {
-            menuWasOpenOnPointerDown.current = menu !== null;
+            menuWasOpenOnPointerDown.current = menuAnchor !== null;
           }}
           onClick={() => {
-            if (menuWasOpenOnPointerDown.current || menu) setMenu(null);
+            if (menuWasOpenOnPointerDown.current || menuAnchor) setMenuAnchor(null);
             else openMenu();
             menuWasOpenOnPointerDown.current = false;
           }}
           title="Step actions"
           aria-label="Step actions"
           aria-haspopup="menu"
-          aria-expanded={menu !== null}
+          aria-expanded={menuAnchor !== null}
           className={HEADER_BUTTON_CLASS}
         >
           <Icon name="kebab-vertical" className="codicon-lg" />
@@ -211,7 +216,14 @@ export const EditorStepActions: React.FC<EditorStepActionsProps> = ({
       ) : (
         actions.map(renderIcon)
       )}
-      {menu && <ContextMenu {...menu} onClose={() => setMenu(null)} />}
+      {menuAnchor && (
+        <ContextMenu
+          {...menuAnchor}
+          label="Step actions"
+          items={menuItems}
+          onClose={() => setMenuAnchor(null)}
+        />
+      )}
       {(isQueueStep || isFinalStep) && (
         <ConfirmDeleteOperationModal
           isOpen={showDeleteModal}

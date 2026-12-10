@@ -2,7 +2,7 @@
 
 - **Found:** 2026-12-09 by bug-hunt final step (pass 16)
 - **Area:** `src/ui/webview-react/components/editor/EditorStepActions.tsx` (`openMenu`)
-- **Severity:** low
+- **Resolution:** fixed in this commit
 
 ## Symptom
 

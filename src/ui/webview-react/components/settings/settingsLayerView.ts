@@ -177,6 +177,7 @@ export function resolveSettingLayerState(
   ) {
     return {
       ...resolveSettingLayerState(full, SETTING_SCOPES.USER, path),
+      hasLayerValue: false,
       alsoSetIn: undefined,
     };
   }
