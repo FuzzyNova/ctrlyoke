@@ -110,7 +110,31 @@ workflow author's control while letting an agent choose a gate per step.
 
 Settings can hold a `conditionPresets` library and a `defaults.conditions` list of built-in or library names. When a source workflow omits `conditions`, checked presets are copied into each new run or draft; an explicit map, including an empty one, takes precedence. Unknown names are skipped with a warning. The source file is not rewritten, so save the presets into the workflow for portability.
 
-The built-in `committed` preset checks for a clean Git working tree and retries twice with a prompt to finish, test, and commit the work. Templates can copy it into a new workflow with `_templateMeta.conditions: [committed]`; the workflow holds an editable copy.
+The built-in end-condition preset `committed` checks for a clean Git working tree and retries twice with a prompt to finish, test, and commit the work. Use it for steps that may legitimately change nothing, such as reviews or planning. Use the end-condition preset `made-commits` for steps whose job is to change code: it requires a new commit since the step started and a clean working tree. If the step made no commit or left uncommitted changes, it retries twice and includes the reason in the retry prompt. There is no way for a step to pass by saying that no change was needed.
+
+The pre-condition presets `clean-tree` and `no-git-operation` check the repository before a step starts. `clean-tree` requires no uncommitted changes. `no-git-operation` requires that no merge, rebase, cherry-pick, revert, or `git am` operation is in progress. If either pre-condition fails, it stops the workflow before the prompt runs. The end-condition preset `no-conflict-markers` checks changes since the step started for unresolved Git conflict markers. If it finds any, it retries twice and includes the matching lines in the retry prompt. It ignores other whitespace errors reported by `git diff --check`.
+
+For example, require a clean starting tree, then require the step to make a commit:
+
+```yaml
+conditions:
+  clean-tree:
+    usedAs: preCondition
+    script: ctrlyoke:clean-tree
+    compareSource: stdout
+    operator: isEmpty
+  made-commits:
+    usedAs: endCondition
+    script: ctrlyoke:made-commits
+    compareSource: stdout
+    operator: isEmpty
+steps:
+  - prompt: Implement the requested change and commit it.
+    preCondition: { use: clean-tree }
+    endCondition: { use: made-commits }
+```
+
+Templates can copy built-in presets into a new workflow with `_templateMeta.conditions`; the workflow holds an editable copy.
 
 The condition preset library and defaults for new workflows live in the **Condition Presets** card on **Settings > Workflow > Definitions**. It lists the built-ins first, read-only, then your labelled User and Workspace library presets. Edit, rename or delete a preset in the scope that holds it; Add and Duplicate create presets in the selected scope. If both scopes have the same name, edits and deletes use the selected scope's copy first. Default checkboxes edit the active scope's own list. The checkbox on each row means "default for new workflows": it adds or removes the name in `defaults.conditions`. A checked name that is neither built-in nor in the library is flagged as unknown and ignored, with a **Remove** button. In a wide drawer the list sits beside the selected preset's editor; in a narrow one each row expands in place. Workspace-scope presets are scripts copied into every new workflow, so they need workspace trust like the other workspace condition defaults.
 
@@ -364,6 +388,9 @@ and the hosted server. It produces output and an exit code like any script, so
 same way. Its params are read directly instead of through environment
 variables. The whole script must be the reference: `ctrlyoke:<name>` followed by
 anything else is an ordinary script.
+
+The built-in checkers are `ctrlyoke:made-commits`, `ctrlyoke:clean-tree`,
+`ctrlyoke:no-git-operation`, and `ctrlyoke:no-conflict-markers`.
 
 An unknown name is an error. Loading the workflow warns about it, and the
 condition fails as an internal error when it runs.
