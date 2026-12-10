@@ -1,8 +1,11 @@
 import {
   BUILT_IN_STEP_PRESETS,
-  getReservedStepPresetNames,
+  getBuiltInStepPresetNames,
 } from "../../types/BuiltInStepPresets";
-import { getReservedConditionPresetNames } from "../../types/BuiltInConditionPresets";
+import {
+  BUILT_IN_CONDITION_PRESETS,
+  getBuiltInConditionPresetNames,
+} from "../../types/BuiltInConditionPresets";
 import * as assert from "assert";
 import * as fs from "fs";
 import * as path from "path";
@@ -126,12 +129,14 @@ suite("Workflow template schema", () => {
       true,
       JSON.stringify(settings.errors)
     );
-    assert.deepStrictEqual(
-      settingsSchema.properties.stepPresets.propertyNames.not.enum,
-      getReservedStepPresetNames()
-    );
-    for (const name of getReservedStepPresetNames()) {
-      assert.strictEqual(settings({ stepPresets: { [name]: preset } }), false);
+    // Built-in names are not reserved: a library entry of that name replaces
+    // the built-in, so adding a built-in never needs a settings schema bump.
+    for (const name of getBuiltInStepPresetNames()) {
+      assert.strictEqual(
+        settings({ stepPresets: { [name]: preset } }),
+        true,
+        JSON.stringify(settings.errors)
+      );
     }
     assert.strictEqual(
       settings({ stepPresets: { merge: { description: "missing step" } } }),
@@ -944,10 +949,12 @@ suite("Workflow template schema", () => {
       true,
       JSON.stringify(validateSettings.errors)
     );
+    // Built-in names aren't reserved: a library entry replaces the built-in.
     for (const name of ["isolated", "merge-back"]) {
       assert.strictEqual(
         validateSettings({ worktreePresets: { [name]: { mode: "managed" } } }),
-        false
+        true,
+        JSON.stringify(validateSettings.errors)
       );
     }
     assert.strictEqual(
@@ -960,7 +967,8 @@ suite("Workflow template schema", () => {
     );
     assert.strictEqual(
       validateSettings({ conditionPresets: { committed: preset } }),
-      false
+      true,
+      JSON.stringify(validateSettings.errors)
     );
     assert.strictEqual(
       validateSettings({ conditionPresets: { test: { script: "npm test" } } }),
@@ -1005,10 +1013,29 @@ suite("Workflow template schema", () => {
       true,
       JSON.stringify(validateSettings.errors)
     );
-    assert.deepStrictEqual(
-      settingsSchema.properties.conditionPresets.propertyNames.not.enum,
-      getReservedConditionPresetNames()
-    );
+    // No preset library reserves built-in names (see settingsPresetLibrary).
+    for (const library of [
+      "conditionPresets",
+      "worktreePresets",
+      "stepPresets",
+    ] as const) {
+      assert.strictEqual(
+        settingsSchema.properties[library].propertyNames.not,
+        undefined,
+        `${library} must not reserve built-in names`
+      );
+    }
+    for (const name of getBuiltInConditionPresetNames()) {
+      assert.strictEqual(
+        validateSettings({
+          conditionPresets: {
+            [name]: { ...BUILT_IN_CONDITION_PRESETS[name], maxRetries: 1 },
+          },
+        }),
+        true,
+        JSON.stringify(validateSettings.errors)
+      );
+    }
     assert.strictEqual(
       validateSettings({ defaults: { harness: "not-a-harness" } }),
       false,

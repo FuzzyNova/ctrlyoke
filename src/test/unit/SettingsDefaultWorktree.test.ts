@@ -38,11 +38,11 @@ suite("Settings default worktree preset", () => {
       );
     });
 
-    test("built-in names win over a hand-edited library entry", () => {
+    test("a library entry named like a built-in replaces it", () => {
       assert.deepStrictEqual(
         settingsWorktreeLibrary({ isolated: { mode: "named", branch: "x" } })
           .isolated,
-        { mode: "managed" }
+        { mode: "named", branch: "x" }
       );
     });
 

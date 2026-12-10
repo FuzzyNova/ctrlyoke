@@ -4,10 +4,7 @@ import {
   otherPresetScope,
   type ScopedWriteSetting,
 } from "@utils/presetLibraryWrites";
-import {
-  BUILT_IN_WORKTREE_PRESETS,
-  getReservedWorktreePresetNames,
-} from "@root/types/BuiltInWorktreePresets";
+import { BUILT_IN_WORKTREE_PRESETS } from "@root/types/BuiltInWorktreePresets";
 import type { WorktreePresets } from "@root/types/CtrlYokeTypes";
 import { SETTING_PATHS, SETTING_SCOPES } from "@root/types/DashboardConstants";
 import type {
@@ -26,6 +23,7 @@ import {
   combinePresetLibraries,
   PresetDefaultCheckbox,
   PRESET_DEFAULT_LABEL,
+  unreplacedBuiltInNames,
   usePresetDefaultSelection,
 } from "../../shared/PresetDefaultCheckbox";
 
@@ -35,7 +33,6 @@ interface Props {
   onUpdate: ScopedWriteSetting;
   onReset: (path: string) => void;
 }
-const builtInNames = getReservedWorktreePresetNames();
 const EMPTY_BY_SCOPE = {
   [SETTING_SCOPES.USER]: {},
   [SETTING_SCOPES.WORKSPACE]: {},
@@ -59,11 +56,16 @@ export function WorktreePresetsCard({
     settings.defaultWorktreePresetsByScope ?? {}
   );
   const [containerRef, narrow] = useElementNarrow(560);
+  // A library entry named like a built-in replaces it; the rest stay read-only.
+  const byScope = settings.worktreePresetsByScope ?? EMPTY_BY_SCOPE;
   const combined: WorktreePresets = combinePresetLibraries(
     BUILT_IN_WORKTREE_PRESETS,
-    settings.worktreePresetsByScope ?? EMPTY_BY_SCOPE,
-    activeScope,
-    builtInNames
+    byScope,
+    activeScope
+  );
+  const builtInNames = unreplacedBuiltInNames(
+    BUILT_IN_WORKTREE_PRESETS,
+    byScope
   );
   const withheldWorkspaceNames = useSettingsStore(
     (state) =>
@@ -79,7 +81,7 @@ export function WorktreePresetsCard({
       path: SETTING_PATHS.WORKTREE_PRESETS,
       defaultsPath: SETTING_PATHS.DEFAULTS_WORKTREE_PRESETS,
       activeScope,
-      byScope: settings.worktreePresetsByScope ?? EMPTY_BY_SCOPE,
+      byScope,
       defaultsByScope: settings.defaultWorktreePresetsByScope ?? {},
       builtInNames,
       combined,

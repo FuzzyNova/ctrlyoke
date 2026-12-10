@@ -32,7 +32,7 @@ export const PRESET_NAME_ERRORS = {
   PATTERN:
     "Start with a letter, then use letters, digits, '_' or '-' (no spaces).",
   RESERVED: (name: string) =>
-    `'${name}' is a built-in preset name and is reserved in the library. Choose another name, or save it to this workflow.`,
+    `'${name}' is the name of a built-in preset. Choose another name, or save it to this workflow.`,
 } as const;
 
 /** The error for `name` saved to `target`, or undefined when it is usable. */

@@ -220,8 +220,10 @@ library. Built-in presets are also available in the dashboard. When names
 overlap, the workflow map wins, followed by the workspace library, user
 library, and built-ins.
 
-The built-ins are `fix-tests`, `lint-and-commit` and `merge-branch`. The
-`merge-branch` preset asks for `branch` and defaults it to `main`.
+The built-ins are `fix-tests`, `fix-lint` and `merge-branch`. Each one asks
+the agent to commit its work and ends with the built-in `committed` end
+condition, which is copied into the workflow's `conditions` along with the
+preset. The `merge-branch` preset asks for `branch` and defaults it to `main`.
 
 Save a step with **Save as preset** from its menu or the editor header. Choose
 whether it belongs to this workflow, your user library or the workspace

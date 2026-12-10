@@ -59,33 +59,53 @@ export function PresetDefaultCheckbox({
 
 /**
  * Built-ins, then the user library, then the workspace library, so a preset
- * keeps its position when the settings scope is switched. A name present in
- * both libraries takes the active scope's definition.
+ * keeps its position when the settings scope is switched. A library entry
+ * named like a built-in replaces it in place (`settingsPresetLibrary`), and a
+ * name present in both libraries takes the active scope's definition.
  */
 export function combinePresetLibraries<T>(
-  builtIns: Record<string, T>,
-  byScope: Record<SettingWriteScope, Record<string, T>>,
-  activeScope: SettingWriteScope,
-  builtInNames: readonly string[]
+  builtIns: Readonly<Record<string, T>>,
+  byScope: Readonly<Record<SettingWriteScope, Readonly<Record<string, T>>>>,
+  activeScope: SettingWriteScope
 ): Record<string, T> {
   const combined: Record<string, T> = Object.assign(
     Object.create(null),
     builtIns
   );
+  const fromLibrary = new Set<string>();
   for (const scope of [
     SETTING_SCOPES.USER,
     SETTING_SCOPES.WORKSPACE,
   ] as const) {
     for (const [name, preset] of Object.entries(byScope[scope])) {
-      if (builtInNames.includes(name)) continue;
       // Assigning an existing key keeps its first position.
-      if (
-        scope === activeScope ||
-        !Object.prototype.hasOwnProperty.call(combined, name)
-      ) {
+      if (scope === activeScope || !fromLibrary.has(name)) {
         combined[name] = preset;
+        fromLibrary.add(name);
       }
     }
   }
   return combined;
+}
+
+/**
+ * The built-in names no library scope replaces: the rows a settings card shows
+ * read-only. A built-in a library entry replaces is edited (and deleted, which
+ * brings the built-in back) like any other library entry.
+ */
+export function unreplacedBuiltInNames<T>(
+  builtIns: Readonly<Record<string, T>>,
+  byScope: Readonly<Record<SettingWriteScope, Readonly<Record<string, T>>>>
+): string[] {
+  return Object.keys(builtIns).filter(
+    (name) =>
+      !Object.prototype.hasOwnProperty.call(
+        byScope[SETTING_SCOPES.USER],
+        name
+      ) &&
+      !Object.prototype.hasOwnProperty.call(
+        byScope[SETTING_SCOPES.WORKSPACE],
+        name
+      )
+  );
 }

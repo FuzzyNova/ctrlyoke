@@ -2,7 +2,7 @@ import * as assert from "assert";
 import { suite, test } from "mocha";
 import {
   BUILT_IN_CONDITION_PRESETS,
-  getReservedConditionPresetNames,
+  getBuiltInConditionPresetNames,
 } from "../../types/BuiltInConditionPresets";
 import { seedPresets } from "../../types/PresetSeeding";
 import {
@@ -41,7 +41,7 @@ suite("Condition preset defaults", () => {
       presets: {},
       unknownNames: [],
     });
-    assert.ok(getReservedConditionPresetNames().includes("committed"));
+    assert.ok(getBuiltInConditionPresetNames().includes("committed"));
   });
   test("seeds only when conditions are omitted", () => {
     const library = ConfigurationUtils.getConditionPresets;

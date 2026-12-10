@@ -132,10 +132,10 @@ describe("SaveStepPresetModal", () => {
 
     deliverReload();
     chooseTarget("User library");
-    expect(screen.getByText(/built-in preset name/)).toBeInTheDocument();
+    expect(screen.getByText(/name of a built-in preset/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Save preset" })).toBeDisabled();
     chooseTarget("Workspace library");
-    expect(screen.getByText(/built-in preset name/)).toBeInTheDocument();
+    expect(screen.getByText(/name of a built-in preset/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Save preset" })).toBeDisabled();
   });
 

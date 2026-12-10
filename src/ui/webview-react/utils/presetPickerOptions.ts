@@ -24,8 +24,10 @@ const has = (map: object | undefined, name: string): boolean =>
 /**
  * The presets a picker lists: the workflow's own first, then the library's and
  * built-ins' that the workflow doesn't define, in `library`'s order.
- * `library` is the merge `settingsPresetLibrary` builds (built-ins on top);
- * `builtIns` only tells the two sources apart. `fits` filters every entry.
+ * `library` is the merge `settingsPresetLibrary` builds (library on top);
+ * `builtIns` only tells the two sources apart: an entry is built-in only when
+ * it is the built-in object itself, so a library entry that replaces a
+ * built-in is labelled as the library's. `fits` filters every entry.
  *
  * A workflow name always shadows a library or built-in one, even when the
  * workflow's preset doesn't fit the field: copying the library entry in would
@@ -49,9 +51,10 @@ export function presetPickerEntries<T>(
     entries.push({
       name,
       preset,
-      source: has(builtIns, name)
-        ? PRESET_PICKER_SOURCES.BUILT_IN
-        : PRESET_PICKER_SOURCES.LIBRARY,
+      source:
+        has(builtIns, name) && builtIns[name] === preset
+          ? PRESET_PICKER_SOURCES.BUILT_IN
+          : PRESET_PICKER_SOURCES.LIBRARY,
     });
   }
   return entries;

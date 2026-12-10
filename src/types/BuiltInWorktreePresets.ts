@@ -12,7 +12,7 @@ export const BUILT_IN_WORKTREE_PRESETS: Readonly<
   } satisfies WorktreePreset),
 });
 
-export function getReservedWorktreePresetNames(): string[] {
+export function getBuiltInWorktreePresetNames(): string[] {
   return Object.keys(BUILT_IN_WORKTREE_PRESETS);
 }
 

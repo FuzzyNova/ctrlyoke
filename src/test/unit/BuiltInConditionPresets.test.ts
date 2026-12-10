@@ -7,7 +7,7 @@ import addFormats from "ajv-formats";
 import {
   BUILT_IN_CONDITION_PRESETS,
   COMMITTED_CONDITION_PRESET_NAME,
-  getReservedConditionPresetNames,
+  getBuiltInConditionPresetNames,
 } from "../../types/BuiltInConditionPresets";
 
 suite("Built-in condition presets", () => {
@@ -47,7 +47,7 @@ suite("Built-in condition presets", () => {
     const ajv = new Ajv({ allErrors: true, allowUnionTypes: true });
     addFormats(ajv);
     const validate = ajv.compile(schema);
-    assert.deepStrictEqual(getReservedConditionPresetNames(), [
+    assert.deepStrictEqual(getBuiltInConditionPresetNames(), [
       COMMITTED_CONDITION_PRESET_NAME,
     ]);
     assert.ok(

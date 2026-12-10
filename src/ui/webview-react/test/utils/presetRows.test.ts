@@ -16,7 +16,7 @@ describe("worktree preset rows", () => {
       last: { mode: "managed" },
     };
     const library: Record<string, WorktreePreset> = {
-      isolated: { mode: "named", branch: "ignored" },
+      isolated: { mode: "named", branch: "replaces" },
       lane: { mode: "named", branch: "lane" },
     };
     const rows = buildPresetRows(BUILT_IN_WORKTREE_PRESETS, workflow, library);
@@ -27,11 +27,13 @@ describe("worktree preset rows", () => {
       "mine",
       "last",
     ]);
+    // The library entry replaces the built-in in its position.
     expect(rows[0]).toMatchObject({
-      source: PRESET_ROW_SOURCES.BUILT_IN,
+      source: PRESET_ROW_SOURCES.LIBRARY,
       differs: true,
-      sourcePreset: { mode: "managed" },
+      sourcePreset: { mode: "named", branch: "replaces" },
     });
+    expect(rows[1].source).toBe(PRESET_ROW_SOURCES.BUILT_IN);
     expect(rows[3].source).toBe(PRESET_ROW_SOURCES.WORKFLOW_ONLY);
     const lane = rows[2];
     const added = togglePresetRow(workflow, lane, true);

@@ -12,9 +12,11 @@ interface Fake {
 }
 
 const builtIns = { builtin: { tag: "builtin-lib" } };
+// `library` is the `settingsPresetLibrary` merge, so an unreplaced built-in
+// is the built-in object itself.
 const library: Record<string, Fake> = {
   libA: { tag: "libA" },
-  builtin: { tag: "builtin-lib" },
+  builtin: builtIns.builtin,
   libBad: { tag: "libBad", ok: false },
   shared: { tag: "library shared" },
 };
@@ -44,6 +46,21 @@ describe("presetPickerEntries", () => {
       libA: PRESET_PICKER_SOURCES.LIBRARY,
       builtin: PRESET_PICKER_SOURCES.BUILT_IN,
     });
+  });
+
+  it("labels a library entry that replaces a built-in as the library's", () => {
+    const replaced = presetPickerEntries(
+      undefined,
+      { builtin: { tag: "mine" } },
+      builtIns
+    );
+    expect(replaced).toEqual([
+      {
+        name: "builtin",
+        preset: { tag: "mine" },
+        source: PRESET_PICKER_SOURCES.LIBRARY,
+      },
+    ]);
   });
 
   it("filters every source by fit", () => {

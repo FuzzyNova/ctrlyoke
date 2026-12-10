@@ -78,6 +78,10 @@ export interface ScopedPresetEdit<T> {
   defaultsByScope: Readonly<
     Partial<Record<SettingWriteScope, readonly string[]>>
   >;
+  /**
+   * The read-only built-in rows: built-ins no library entry replaces
+   * (`unreplacedBuiltInNames`). Edits to them are never written.
+   */
   builtInNames: readonly string[];
   /** The merged list the editor showed (built-ins, user, workspace). */
   combined: Readonly<Record<string, T>>;

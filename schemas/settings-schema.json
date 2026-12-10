@@ -19,12 +19,9 @@
     },
     "conditionPresets": {
       "type": "object",
-      "description": "Library of named condition presets. Built-in names are reserved. Each workspace preset requires approval before use. Checked defaults are copied into a run or draft; existing workflows are not changed.",
+      "description": "Library of named condition presets. A library preset with a built-in preset's name replaces that built-in. Each workspace preset requires approval before use. Checked defaults are copied into a run or draft; existing workflows are not changed.",
       "propertyNames": {
-        "pattern": "^[A-Za-z][A-Za-z0-9_-]*$",
-        "not": {
-          "enum": ["committed"]
-        }
+        "pattern": "^[A-Za-z][A-Za-z0-9_-]*$"
       },
       "additionalProperties": {
         "$ref": "../v2/workflow.json#/$defs/conditionPreset"
@@ -32,12 +29,9 @@
     },
     "worktreePresets": {
       "type": "object",
-      "description": "Library of worktree presets copied into new workflows. Built-in names isolated and merge-back are reserved. Workspace presets require approval before use.",
+      "description": "Library of worktree presets copied into new workflows. A library preset with a built-in preset's name (such as isolated or merge-back) replaces that built-in. Workspace presets require approval before use.",
       "propertyNames": {
-        "pattern": "^[A-Za-z][A-Za-z0-9_-]*$",
-        "not": {
-          "enum": ["isolated", "merge-back"]
-        }
+        "pattern": "^[A-Za-z][A-Za-z0-9_-]*$"
       },
       "additionalProperties": {
         "$ref": "../v2/workflow.json#/$defs/worktreePreset"
@@ -1322,10 +1316,9 @@
     },
     "stepPresets": {
       "type": "object",
-      "description": "Library of step presets. Using one copies it into the workflow; a workflow step can then stay linked to the workflow's copy. Built-in names are reserved. Workspace presets require approval before use.",
+      "description": "Library of step presets. Using one copies it into the workflow; a workflow step can then stay linked to the workflow's copy. A library preset with a built-in preset's name replaces that built-in. Workspace presets require approval before use.",
       "propertyNames": {
-        "pattern": "^[A-Za-z][A-Za-z0-9_-]*$",
-        "not": { "enum": ["fix-tests", "lint-and-commit", "merge-branch"] }
+        "pattern": "^[A-Za-z][A-Za-z0-9_-]*$"
       },
       "additionalProperties": {
         "$ref": "../v2/workflow.json#/$defs/stepPreset"

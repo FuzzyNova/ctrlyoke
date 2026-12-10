@@ -14,16 +14,16 @@ const preset: StepPreset = { step: { prompt: "x" } as WorkflowStep };
 const builtIns = { "fix-tests": preset };
 
 describe("saveStepPreset", () => {
-  it("reserves built-in names for library targets only", () => {
+  it("refuses a built-in name for library targets only", () => {
     const { WORKFLOW, USER, WORKSPACE } = STEP_PRESET_SAVE_TARGETS;
     expect(
       validateStepPresetName("fix-tests", WORKFLOW, builtIns)
     ).toBeUndefined();
     expect(validateStepPresetName("fix-tests", USER, builtIns)).toMatch(
-      /reserved/
+      /built-in preset/
     );
     expect(validateStepPresetName("fix-tests", WORKSPACE, builtIns)).toMatch(
-      /reserved/
+      /built-in preset/
     );
     expect(validateStepPresetName("1bad", WORKFLOW, builtIns)).toMatch(
       /letter/

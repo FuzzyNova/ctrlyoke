@@ -3,6 +3,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { LISTBOX_OPTION_VALUE_ATTRIBUTE } from "@hooks/useListboxKeyboardNavigation";
 import { ConditionSourceSelect } from "@components/shared/ConditionSourceSelect";
 import type { ConditionPreset } from "@root/types/CtrlYokeTypes";
+import { BUILT_IN_CONDITION_PRESETS } from "@root/types/BuiltInConditionPresets";
+import { settingsConditionLibrary } from "@root/types/SettingsDefaultConditions";
 import {
   CONDITION_PRESET_USED_AS,
   CONDITION_USE_SITES,
@@ -193,7 +195,7 @@ describe("ConditionSourceSelect", () => {
     it("labels a built-in preset as built-in", () => {
       renderSelect({
         conditions: {},
-        library: { committed: conditions.committed! },
+        library: { committed: BUILT_IN_CONDITION_PRESETS.committed! },
       });
       open();
       const row = optionRows().find(
@@ -201,6 +203,21 @@ describe("ConditionSourceSelect", () => {
           r.getAttribute(LISTBOX_OPTION_VALUE_ATTRIBUTE) === "preset:committed"
       )!;
       expect(row).toHaveTextContent("Built-in");
+    });
+
+    it("labels a library preset that replaces a built-in as the library's", () => {
+      renderSelect({
+        conditions: {},
+        library: settingsConditionLibrary({
+          committed: conditions.committed!,
+        }),
+      });
+      open();
+      const row = optionRows().find(
+        (r) =>
+          r.getAttribute(LISTBOX_OPTION_VALUE_ATTRIBUTE) === "preset:committed"
+      )!;
+      expect(row).toHaveTextContent("From your library");
     });
 
     it("selects a picked library preset without a duplicate or a crash", () => {

@@ -1,7 +1,7 @@
 import React, { type ReactNode } from "react";
 import type { StepPreset } from "@root/types/CtrlYokeTypes";
 import { getStepType } from "@root/types/CtrlYokeTypes";
-import { getReservedStepPresetNames } from "@root/types/BuiltInStepPresets";
+import { getBuiltInStepPresetNames } from "@root/types/BuiltInStepPresets";
 import {
   STEP_TYPES,
   TEMPLATE_VARIABLE_TYPES,
@@ -359,7 +359,7 @@ export const StepPresetsEditor: React.FC<StepPresetsEditorProps> = ({
   renderLeading,
   onEditStep,
   deletableNames,
-  reservedNames = getReservedStepPresetNames(),
+  reservedNames = getBuiltInStepPresetNames(),
   canCreate,
   warnUnusedHidden,
   useCounts,

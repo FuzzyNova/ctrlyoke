@@ -1,4 +1,7 @@
-/** Copy selected presets into a new workflow, reporting unknown names. */
+/**
+ * Copy selected presets into a new workflow, reporting unknown names. A library
+ * entry named like a built-in replaces it (see `settingsPresetLibrary`).
+ */
 export function seedPresets<T>(
   builtIns: Readonly<Record<string, Readonly<T>>>,
   library: Readonly<Record<string, T>>,
@@ -7,10 +10,10 @@ export function seedPresets<T>(
   const presets: Record<string, T> = {};
   const unknownNames: string[] = [];
   for (const name of names) {
-    const preset = Object.prototype.hasOwnProperty.call(builtIns, name)
-      ? builtIns[name]
-      : Object.prototype.hasOwnProperty.call(library, name)
-        ? library[name]
+    const preset = Object.prototype.hasOwnProperty.call(library, name)
+      ? library[name]
+      : Object.prototype.hasOwnProperty.call(builtIns, name)
+        ? builtIns[name]
         : undefined;
     if (preset) presets[name] = structuredClone(preset) as T;
     else unknownNames.push(name);

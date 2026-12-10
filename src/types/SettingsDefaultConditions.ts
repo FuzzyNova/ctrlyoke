@@ -59,8 +59,8 @@ export function isConditionPresetReference(
 }
 
 /**
- * The presets a settings default can name: the library with built-ins on top
- * (built-in names are reserved, so a hand-edited library entry never wins).
+ * The presets a settings default can name: the built-ins with the library on
+ * top, so a library entry named like a built-in replaces it.
  */
 export function settingsConditionLibrary(
   library: PresetMap | undefined

@@ -1,7 +1,4 @@
-import {
-  BUILT_IN_STEP_PRESETS,
-  getReservedStepPresetNames,
-} from "@root/types/BuiltInStepPresets";
+import { BUILT_IN_STEP_PRESETS } from "@root/types/BuiltInStepPresets";
 import type { StepPreset } from "@root/types/CtrlYokeTypes";
 import { SETTING_PATHS, SETTING_SCOPES } from "@root/types/DashboardConstants";
 import type {
@@ -22,6 +19,7 @@ import {
   combinePresetLibraries,
   PresetDefaultCheckbox,
   PRESET_DEFAULT_LABEL,
+  unreplacedBuiltInNames,
   usePresetDefaultSelection,
 } from "../shared/PresetDefaultCheckbox";
 import { Button } from "../shared/Button";
@@ -37,7 +35,6 @@ interface Props {
   onReset: (path: string) => void;
 }
 
-const builtInNames = getReservedStepPresetNames();
 const EMPTY_BY_SCOPE = {
   [SETTING_SCOPES.USER]: {},
   [SETTING_SCOPES.WORKSPACE]: {},
@@ -71,12 +68,14 @@ export function StepPresetsSection({
   const otherScope = otherPresetScope(activeScope);
   const otherLibrary = settings.stepPresetsByScope?.[otherScope] ?? {};
   const [containerRef, narrow] = useElementNarrow(560);
+  // A library entry named like a built-in replaces it; the rest stay read-only.
+  const byScope = settings.stepPresetsByScope ?? EMPTY_BY_SCOPE;
   const combined = combinePresetLibraries<StepPreset>(
     BUILT_IN_STEP_PRESETS,
-    settings.stepPresetsByScope ?? EMPTY_BY_SCOPE,
-    activeScope,
-    builtInNames
+    byScope,
+    activeScope
   );
+  const builtInNames = unreplacedBuiltInNames(BUILT_IN_STEP_PRESETS, byScope);
   const path = SETTING_PATHS.STEP_PRESETS;
   const withheldWorkspaceNames = useSettingsStore(
     (state) =>
@@ -89,7 +88,7 @@ export function StepPresetsSection({
       path,
       defaultsPath: SETTING_PATHS.DEFAULTS_STEP_PRESETS,
       activeScope,
-      byScope: settings.stepPresetsByScope ?? EMPTY_BY_SCOPE,
+      byScope,
       defaultsByScope: settings.defaultStepPresetsByScope ?? {},
       builtInNames,
       combined,

@@ -8,13 +8,11 @@ import {
   combinePresetLibraries,
   PresetDefaultCheckbox,
   PRESET_DEFAULT_LABEL,
+  unreplacedBuiltInNames,
   usePresetDefaultSelection,
 } from "../../shared/PresetDefaultCheckbox";
 import type { ConditionPreset } from "@root/types/CtrlYokeTypes";
-import {
-  BUILT_IN_CONDITION_PRESETS,
-  getReservedConditionPresetNames,
-} from "@root/types/BuiltInConditionPresets";
+import { BUILT_IN_CONDITION_PRESETS } from "@root/types/BuiltInConditionPresets";
 import { SETTING_PATHS, SETTING_SCOPES } from "@root/types/DashboardConstants";
 import type {
   FullGlobalSettings,
@@ -40,7 +38,6 @@ interface Props {
 
 /** Width below which the presets card keeps the single-column accordion. */
 const PRESETS_WIDE_THRESHOLD_PX = 560;
-const BUILT_IN_NAMES = getReservedConditionPresetNames();
 const BUILT_IN_PRESETS = BUILT_IN_CONDITION_PRESETS as Readonly<
   Record<string, ConditionPreset>
 >;
@@ -70,14 +67,15 @@ export function ConditionPresetsCard({
     settings.defaultConditionsByScope ?? {}
   );
   const [containerRef, narrow] = useElementNarrow(PRESETS_WIDE_THRESHOLD_PX);
-  // Built-ins are listed first and win over a hand-edited library entry of the
-  // same name (decision 7); the schema reserves their names.
+  // Built-ins are listed first. A library entry of the same name replaces one
+  // in place and is edited like any library entry; the rest stay read-only.
+  const byScope = settings.conditionPresetsByScope ?? EMPTY_BY_SCOPE;
   const combined = combinePresetLibraries<ConditionPreset>(
     BUILT_IN_PRESETS,
-    settings.conditionPresetsByScope ?? EMPTY_BY_SCOPE,
-    activeScope,
-    BUILT_IN_NAMES
+    byScope,
+    activeScope
   );
+  const builtInNames = unreplacedBuiltInNames(BUILT_IN_PRESETS, byScope);
   const withheldWorkspaceNames = useSettingsStore(
     (state) =>
       state.withheldWorkspaceSettings.find(
@@ -96,9 +94,9 @@ export function ConditionPresetsCard({
       path: SETTING_PATHS.CONDITION_PRESETS,
       defaultsPath: SETTING_PATHS.DEFAULTS_CONDITIONS,
       activeScope,
-      byScope: settings.conditionPresetsByScope ?? EMPTY_BY_SCOPE,
+      byScope,
       defaultsByScope: settings.defaultConditionsByScope ?? {},
-      builtInNames: BUILT_IN_NAMES,
+      builtInNames,
       combined,
       next,
       withheldWorkspaceNames,
@@ -185,10 +183,10 @@ export function ConditionPresetsCard({
           idPrefix="global-condition-presets"
           value={combined}
           onChange={handleChange}
-          readOnly={BUILT_IN_NAMES}
+          readOnly={builtInNames}
           narrow={narrow}
           deletableNames={Object.keys(combined).filter(
-            (name) => !BUILT_IN_NAMES.includes(name)
+            (name) => !builtInNames.includes(name)
           )}
           renderLeading={(name) => (
             <PresetDefaultCheckbox
@@ -199,7 +197,7 @@ export function ConditionPresetsCard({
             />
           )}
           renderDetails={(name) =>
-            !BUILT_IN_NAMES.includes(name) && (
+            !builtInNames.includes(name) && (
               <SettingSourceBadge
                 source={hasOwn(library, name) ? activeScope : otherScope}
               />

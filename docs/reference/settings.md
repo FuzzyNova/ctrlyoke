@@ -1819,7 +1819,7 @@ Settings format version. Absent means format 1. ctrlyoke stamps this field when 
 
 - **Type:** map of `{ mcp?, usedAs, script, … }`
 
-Library of named condition presets. Built-in names are reserved. Each workspace preset requires approval before use. Checked defaults are copied into a run or draft; existing workflows are not changed.
+Library of named condition presets. A library preset with a built-in preset's name replaces that built-in. Each workspace preset requires approval before use. Checked defaults are copied into a run or draft; existing workflows are not changed.
 
 ### `conditionPresets.*.mcp` {#conditionpresets-items-mcp}
 
@@ -1961,7 +1961,7 @@ Environment-variable names whose values MCP agents may supply when attaching thi
 
 - **Type:** map of (`{ mode: "managed", merge?, keep?, … }` or `{ mode: "named", branch, directory?, … }`)
 
-Library of worktree presets copied into new workflows. Built-in names isolated and merge-back are reserved. Workspace presets require approval before use.
+Library of worktree presets copied into new workflows. A library preset with a built-in preset's name (such as isolated or merge-back) replaces that built-in. Workspace presets require approval before use.
 
 **When `mode` is `"managed"`:**
 
@@ -2053,7 +2053,7 @@ Fields:
 
 - **Type:** map of `{ description?, params?, mcp?, … }`
 
-Library of step presets. Using one copies it into the workflow; a workflow step can then stay linked to the workflow's copy. Built-in names are reserved. Workspace presets require approval before use.
+Library of step presets. Using one copies it into the workflow; a workflow step can then stay linked to the workflow's copy. A library preset with a built-in preset's name replaces that built-in. Workspace presets require approval before use.
 
 ### `stepPresets.*.description` {#steppresets-items-description}
 

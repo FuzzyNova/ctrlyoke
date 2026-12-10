@@ -8,6 +8,7 @@ import {
   type WorktreeConfigEditorProps,
 } from "@components/shared/WorktreeConfigEditor";
 import type { WorktreePresets } from "@root/types/CtrlYokeTypes";
+import { BUILT_IN_WORKTREE_PRESETS } from "@root/types/BuiltInWorktreePresets";
 import {
   INLINE_SUB_WORKFLOW_WORKTREE_SELECTION_OPTIONS_META,
   WORKTREE_SELECTION_OPTIONS_META,
@@ -175,7 +176,9 @@ describe("WorktreeConfigEditor presets", () => {
       library: {
         lane: { mode: "named", branch: "shadowed" },
         fromLib: { mode: "named", branch: "lib/x" },
-        isolated: { mode: "managed" },
+        // The library prop is the `settingsWorktreeLibrary` merge, so an
+        // unreplaced built-in is the built-in object itself.
+        isolated: BUILT_IN_WORKTREE_PRESETS.isolated!,
       },
     });
     await user.click(screen.getByRole("button", { name: /^Worktree/ }));

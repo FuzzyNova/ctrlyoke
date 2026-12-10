@@ -173,7 +173,9 @@ library into the selected scope; see
 **Settings → Workflow → Definitions** holds the condition, worktree and step preset
 libraries used by workflows. **Manage presets…** in the [Add step menu](/guide/dashboard#add-step-menu) opens the Step Presets card there. It lists the
 built-in presets, which are read-only but can be duplicated, then the labelled User and Workspace
-library presets. You can edit, rename and delete any library preset in the scope that holds it;
+library presets. A library preset written in `settings.json` under a built-in's name replaces that
+built-in everywhere: the card shows it as an editable library row in the built-in's place, and
+deleting it brings the built-in back. You can edit, rename and delete any library preset in the scope that holds it;
 Add and Duplicate create presets in the selected scope. If both scopes have the same name, the
 row edits or deletes the selected scope's copy first. A row shows the preset's type, description, whether it is hidden
 from agents, and the first line of its step. Expand a row to edit its description, its params

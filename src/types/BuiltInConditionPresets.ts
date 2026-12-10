@@ -19,7 +19,7 @@ export const BUILT_IN_CONDITION_PRESETS: Readonly<
   } satisfies ConditionPreset),
 });
 
-export function getReservedConditionPresetNames(): string[] {
+export function getBuiltInConditionPresetNames(): string[] {
   return Object.keys(BUILT_IN_CONDITION_PRESETS);
 }
 

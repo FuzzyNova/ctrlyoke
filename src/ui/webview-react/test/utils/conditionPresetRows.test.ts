@@ -14,18 +14,19 @@ const preset = (script: string): ConditionPreset => ({
 });
 
 describe("preset rows", () => {
-  it("orders built-in, library, workflow-only and lets a built-in win a clash", () => {
+  it("orders built-in, library, workflow-only and lets a library entry replace a built-in", () => {
     const rows = buildPresetRows(
       BUILT_IN_CONDITION_PRESETS,
       { mine: preset("m"), committed: preset("edited") },
       { committed: preset("lib"), lib: preset("l") }
     );
     expect(rows.map((r) => [r.name, r.source, r.included])).toEqual([
-      ["committed", PRESET_ROW_SOURCES.BUILT_IN, true],
+      ["committed", PRESET_ROW_SOURCES.LIBRARY, true],
       ["lib", PRESET_ROW_SOURCES.LIBRARY, false],
       ["mine", PRESET_ROW_SOURCES.WORKFLOW_ONLY, true],
     ]);
     expect(rows[0].preset.script).toBe("edited");
+    expect(rows[0].sourcePreset?.script).toBe("lib");
     expect(rows[1].preset.script).toBe("l");
   });
 

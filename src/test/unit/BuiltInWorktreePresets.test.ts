@@ -2,12 +2,12 @@ import * as assert from "assert";
 import {
   BUILT_IN_WORKTREE_PRESETS,
   effectiveTemplateWorktreePresets,
-  getReservedWorktreePresetNames,
+  getBuiltInWorktreePresetNames,
 } from "../../types/BuiltInWorktreePresets";
 
 suite("Built-in worktree presets", () => {
   test("reserves frozen presets and copies them into templates", () => {
-    assert.deepStrictEqual(getReservedWorktreePresetNames(), [
+    assert.deepStrictEqual(getBuiltInWorktreePresetNames(), [
       "isolated",
       "merge-back",
     ]);

@@ -1,7 +1,9 @@
-# Built-in Condition Presets Improvements
+# Built-in Presets Improvements
 
-**Status:** Ready to implement. The open questions were decided on 2026-12-10 (see
-[Decisions](#decisions)). Tier 1 is triaged; Tiers 2 and 3 are still a brainstorm.
+**Status:** Ready to implement. Covers built-in **condition presets** (most of this doc) and
+built-in **step presets** ([Step presets](#step-presets)). The condition preset open
+questions were decided on 2026-12-10 (see [Decisions](#decisions)). Tier 1 is triaged;
+Tiers 2 and 3 are still a brainstorm.
 
 Last reviewed against code: 2026-12-10
 
@@ -75,19 +77,22 @@ something.
    built-in's `script` is `ctrlyoke:<name>` (e.g. `script: ctrlyoke:made-commits`), which
    `EndConditionEvaluator` resolves to a checker it runs in-process, in TypeScript, with no
    shell or child process. See [Decision 1](#decisions).
-3. **Reserving new names in the settings schema.** Each new built-in name narrows
-   `conditionPresets.propertyNames` in `schemas/settings-schema.json`, because a user library
-   preset may already use that name.
-   - **While settings `v3` is unreleased** (true as of 2026-12-10: `v0.10.0` ships `v2`, and
-     the settings condition preset library is new in `v3`), add the names to `v3`'s `not.enum`
-     in place. No bump or migration: no released ctrlyoke has written a library preset.
-   - **After a release ships `v3`**, each name needs `npm run schema:bump`, a migration in
-     `src/utils/FormatMigrations.ts` that renames a clashing library preset, and a fixture.
-     See "Changing the schemas" in `CONTRIBUTING.md`.
-   - So reserve all four Tier 1 names (`made-commits`, `clean-tree`, `no-git-operation`,
-     `no-conflict-markers`) before `v3` ships, even if the presets land later.
+3. **No name reservation, so no schema bump (decided 2026-12-10).** Built-in names are not
+   reserved in the settings schema. A library preset with a built-in's name replaces that
+   built-in (`settingsPresetLibrary`, `seedPresets`, `buildPresetRows`,
+   `combinePresetLibraries`), so adding a built-in in any release never invalidates a
+   settings file and never changes what an existing library entry of that name means.
+   - The user who already had a library preset named, say, `made-commits` keeps getting
+     theirs; the settings card shows it as an editable library row in the built-in's
+     place, and deleting it brings the built-in back.
+   - The dashboard still won't create a new library entry under a built-in's name (the
+     settings cards and the Save as preset dialog refuse it), so the replacement only
+     happens for entries written by hand or that predate the built-in.
    - A workflow's own `conditions` map using a built-in name is unchanged: the workflow's
      preset wins, as it does for `committed` today.
+   - Renaming or removing a built-in after a release is still breaking:
+     `_templateMeta.conditions` fails on an unknown name and `defaults.conditions` skips
+     it. See "Changing the schemas" in `CONTRIBUTING.md`.
 
 ## Candidates (brainstorm)
 
@@ -134,22 +139,64 @@ retry prompt shows the reason.
 - **Secret scanning.** It needs a tool such as gitleaks, so it isn't project-agnostic.
   Document it as a library preset recipe instead.
 
+## Step presets
+
+### Current built-ins (2026-12-10)
+
+`BUILT_IN_STEP_PRESETS` (`src/types/BuiltInStepPresets.ts`) holds three presets. Each tells
+the agent to commit, so each carries the built-in `committed` condition preset in its own
+`conditions` map and sets `endCondition: { use: committed }`. Inserting one copies
+`committed` into the workflow unless the workflow already defines that name, in which case
+the workflow's own `committed` is used.
+
+| Name           | Params                    | Prompt (summary)                                                                     |
+| -------------- | ------------------------- | ------------------------------------------------------------------------------------ |
+| `fix-tests`    | none                      | Run the project's tests, fix every failure, commit.                                  |
+| `fix-lint`     | none                      | Run the formatter, then the linter; fix every lint error, commit.                    |
+| `merge-branch` | `branch` (default `main`) | Merge `{branch}`, resolve every conflict, run the tests, fix breakage, commit merge. |
+
+They use `committed`, not the planned `made-commits`: each can legitimately change nothing
+(the tests already pass, lint is already clean, the merge is a no-op).
+
+### Candidates
+
+| Name (working)   | Params                  | Prompt                                                                                    | Gate        |
+| ---------------- | ----------------------- | ----------------------------------------------------------------------------------------- | ----------- |
+| `fix-build`      | none                    | "Run the project's build or type check, fix every error, and commit your changes."        | `committed` |
+| `review-changes` | `base` (default `main`) | "Review the changes since {base} for bugs and fix what you find." Commit what it changes. | `committed` |
+
+- `fix-build` completes the "make the project green" set beside `fix-tests` and `fix-lint`.
+- `review-changes` is the step loops use most. Decide before adding it whether a built-in
+  review fixes what it finds (as above) or only reports; reports would need no gate.
+- **Timing.** None: built-in names aren't reserved (Foundation 3), so both can ship in any
+  release without a schema bump. Choose the names carefully anyway, because renaming or
+  removing a built-in after a release is breaking: `_templateMeta.stepPresets` fails on an
+  unknown name and `defaults.stepPresets` skips it with a warning.
+
+### Not built-ins
+
+- Changelog and docs updates: how they work differs per project. Use the workflow's own map
+  or the user library.
+- An `integrate-lanes` step (merge every lane whose `mergeOutcome` was `conflict`,
+  `blocked` or `abort-failed`, then run the gate): it relies on the ctrlyoke MCP tools and the
+  orchestrator's conventions. It belongs in the loop templates' own `stepPresets`.
+- Worktree presets: `isolated` and `merge-back` cover both managed modes. `setup` is
+  project-specific, which is why the Spec-Driven Loop declares its own `lane` preset.
+
 ## Rollout
 
-1. Reserve the four Tier 1 names in settings `v3` (Foundation 3). Do this before the release
-   that ships `v3`, even if nothing else here is ready.
-2. Add the foundations: the starting commit in `_runtime` and `CTRLYOKE_STEP_START_HEAD`, and
-   the `ctrlyoke:` checker scheme.
-3. Add the Tier 1 presets.
-4. Have the orchestrator use them. In `src/templates/agents/workflow-orchestrator.agent.md`,
+1. Add the foundations: the starting commit in `_runtime` and `CTRLYOKE_STEP_START_HEAD`, and
+   the `ctrlyoke:` checker scheme. No name reservation is needed (Foundation 3).
+2. Add the Tier 1 presets.
+3. Have the orchestrator use them. In `src/templates/agents/workflow-orchestrator.agent.md`,
    attach `made-commits` to implementation and fix steps and to lanes, and keep
    `committed` for steps that may legitimately change nothing (review, planning, bug
    hunting, and loop final steps). Put `clean-tree` on every loop `finalStep`. Add both to `_templateMeta.conditions` in the loop templates under
    `src/templates/workflows/`, and to this repo's own copies in `.ctrlyoke/templates/`.
    Revisit `LANE_COMMIT_PRESET_NAME` and `formatUngatedAppendedStepsWarning` in
    `McpConditionPresetResolver.ts`.
-5. Add Tier 2 presets one at a time, as real workflows ask for them.
-6. Docs: `docs/workflows/end-conditions.md` (each preset, the `ctrlyoke:` scheme and the new
+4. Add Tier 2 presets one at a time, as real workflows ask for them.
+5. Docs: `docs/workflows/end-conditions.md` (each preset, the `ctrlyoke:` scheme and the new
    environment variable), `docs/workflows/templates.md:34-35`, and the script-steps page's
    list of environment variables. `CHANGELOG.md`: **Added** for the presets, the scheme and
    the variable; for the templates and the orchestrator, **Changed** if the loop templates'
@@ -212,7 +259,7 @@ Decided with Nathan on 2026-12-10.
   so the same test covers Windows. `made-commits` fails on a clean tree with no new commit,
   on new commits with a dirty tree, and passes on new commits with a clean tree.
 - Seeding: `_templateMeta.conditions` and `defaults.conditions` copy the new built-ins.
-- Settings schema: the four names are rejected as library preset names. If `v3` has shipped
-  by then, the bump's migration renames a clashing library preset, with a fixture.
+- Library replacement: a library preset already named like a new built-in keeps resolving
+  to the library's copy (seeding, pickers, settings cards).
 - Orchestrator guidance: the MCP warning text names the right preset for steps that aren't
   gated.

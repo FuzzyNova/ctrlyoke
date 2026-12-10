@@ -7,7 +7,7 @@ import {
 /** One row of the properties panel's presets section. */
 export interface PresetRow<T> {
   name: string;
-  /** Where the name comes from; built-in wins over library on a clash. */
+  /** Where the name comes from; a library entry replaces a built-in of its name. */
   source: PresetRowSource;
   /** Whether the workflow's preset map holds this name. */
   included: boolean;
@@ -20,8 +20,8 @@ export interface PresetRow<T> {
 
 /**
  * The union of built-in, library and workflow presets, in that order (built-ins,
- * then library, then workflow-only). Library entries named like a built-in are
- * ignored, as the settings schema reserves those names.
+ * then library, then workflow-only). A library entry named like a built-in
+ * replaces it, keeping the built-in's position (`settingsPresetLibrary`).
  */
 export function buildPresetRows<T>(
   builtIns: Readonly<Record<string, T>>,
@@ -48,7 +48,11 @@ export function buildPresetRows<T>(
     });
   };
   for (const [name, preset] of Object.entries(builtIns)) {
-    add(name, PRESET_ROW_SOURCES.BUILT_IN, preset);
+    if (library && Object.prototype.hasOwnProperty.call(library, name)) {
+      add(name, PRESET_ROW_SOURCES.LIBRARY, library[name]);
+    } else {
+      add(name, PRESET_ROW_SOURCES.BUILT_IN, preset);
+    }
   }
   for (const [name, preset] of Object.entries(library ?? {})) {
     add(name, PRESET_ROW_SOURCES.LIBRARY, preset);

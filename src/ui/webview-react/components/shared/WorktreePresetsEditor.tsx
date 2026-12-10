@@ -4,7 +4,7 @@ import type {
   WorktreePreset,
   WorktreePresets,
 } from "@root/types/CtrlYokeTypes";
-import { getReservedWorktreePresetNames } from "@root/types/BuiltInWorktreePresets";
+import { getBuiltInWorktreePresetNames } from "@root/types/BuiltInWorktreePresets";
 import { WORKTREE_MODES } from "@root/types/DashboardConstants";
 import { worktreePresetWarnings } from "@root/types/WorktreePresetWarnings";
 import {
@@ -84,7 +84,7 @@ export const WorktreePresetsEditor: React.FC<WorktreePresetsEditorProps> = ({
       deletableNames={deletableNames}
       renderLeading={renderLeading}
       renderDetails={renderDetails}
-      reservedNames={getReservedWorktreePresetNames()}
+      reservedNames={getBuiltInWorktreePresetNames()}
       createPreset={() => ({ mode: WORKTREE_MODES.MANAGED })}
       renameLockedTitle={(uses) =>
         `Used by ${uses} ${uses === 1 ? "reference" : "references"}; change those references before renaming`

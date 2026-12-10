@@ -128,7 +128,7 @@ describe("StepPresetsSection", () => {
     setup();
     const userOrder = [
       "global-step-presets-row-fix-tests",
-      "global-step-presets-row-lint-and-commit",
+      "global-step-presets-row-fix-lint",
       "global-step-presets-row-merge-branch",
       "global-step-presets-row-own",
       "global-step-presets-row-hidden",

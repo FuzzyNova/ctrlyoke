@@ -11,14 +11,19 @@ import { stableStringify } from "../utils/StableJson";
 type PresetMap<T> = Readonly<Record<string, Readonly<T>>>;
 
 /**
- * The presets a settings default can name: the library with built-ins on top
- * (built-in names are reserved, so a hand-edited library entry never wins).
+ * The presets a settings default can name: the built-ins with the library on
+ * top. A library entry named like a built-in replaces it. Built-in names are
+ * deliberately not reserved, so adding a built-in in a later release never
+ * invalidates a settings file (no schema bump) and never changes what an
+ * existing library entry of that name means. Built-ins keep their position;
+ * an unshadowed entry is the built-in object itself, so callers can tell the
+ * two apart by identity (`presetPickerEntries`).
  */
 export function settingsPresetLibrary<T>(
   builtIns: PresetMap<T>,
   library: PresetMap<T> | undefined
 ): Record<string, T> {
-  return { ...(library ?? {}), ...builtIns } as Record<string, T>;
+  return { ...builtIns, ...(library ?? {}) } as Record<string, T>;
 }
 
 /**

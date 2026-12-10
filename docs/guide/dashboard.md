@@ -178,7 +178,7 @@ steps you can add in two taps. **Prompt presets**, **Script presets** and
 **Workflow presets** each open a list and appear only when they have something
 to offer. A row shows the preset's name and description, and a prompt preset
 also shows its harness and model when it sets them. Three presets are built in
-(`fix-tests`, `lint-and-commit` and `merge-branch`); others come from the
+(`fix-tests`, `fix-lint` and `merge-branch`); others come from the
 `stepPresets` map in your user or workspace settings, or in the workflow
 itself. **Script presets** also lists, under **Condition presets**, every
 condition preset with `usedAs: any`: the workflow's own first, then those in
@@ -222,8 +222,8 @@ for a multi-selection. The dialog asks for:
 - **Name**: a letter first, then letters, digits, `_` or `-`. You get a warning,
   not an error, when another source already has a preset of that name (the
   lookup order is the workflow, the workspace library, the user library, then
-  the built-ins; the first match wins). The built-in names are reserved in the
-  libraries but can be reused in a workflow's own presets.
+  the built-ins; the first match wins). The dialog won't save a library preset
+  under a built-in's name, but a workflow's own presets can reuse one.
 - **Description**, shown beside the preset in the menu.
 - **Save to**: **This workflow**, **User library** or **Workspace library**.
   Saving over an existing name in the same place asks you to confirm first.

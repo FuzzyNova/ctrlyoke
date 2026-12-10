@@ -402,8 +402,9 @@ review and merge yourself.
 
 In **Settings > Workflow > Definitions**, the **Worktree presets** card
 edits the user or workspace library (`worktreePresets`). The built-in
-`isolated` and `merge-back` presets are read-only, and their names are
-reserved; duplicate one to change it. Check a preset to copy it into new
+`isolated` and `merge-back` presets are read-only; duplicate one to change it.
+A library preset you write in `settings.json` under a built-in's name replaces
+that built-in. Check a preset to copy it into new
 workflows (`defaults.worktreePresets`). A workflow that writes its own
 `worktreePresets` map, even an empty one, gets no defaults, and existing
 workflows keep their own copies.
