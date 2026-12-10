@@ -600,7 +600,10 @@ export interface BuildOutputRowsInput {
    * A child run's attempts (`outputMessageIdentityKey`) whose script output
    * the host cut to its tail; only the build of a child's output sets it.
    */
-  cutScriptOutputKeys?: ReadonlySet<string>;
+  cutScriptOutputKeys?: ReadonlyMap<
+    string,
+    { stdout: boolean; stderr: boolean }
+  >;
 }
 
 export function getParallelGroupForStep(
@@ -2429,7 +2432,17 @@ interface ScriptOutputRowsRequest {
   text: string;
   expansionState?: ReadonlyMap<string, boolean>;
   /** The host cut this output to its tail (`ScriptOutputRow.outputCut`). */
-  outputCut?: boolean;
+  outputCutLine?: number;
+}
+
+function getScriptOutputCutLine(
+  scriptOutput: { stdout?: string; stderr?: string } | undefined,
+  cut: { stdout: boolean; stderr: boolean } | undefined
+): number | undefined {
+  if (!cut || (!cut.stdout && !cut.stderr)) return undefined;
+  if (cut.stdout) return 0;
+  const stdout = sanitizeTerminalOutput(scriptOutput?.stdout ?? "");
+  return stdout ? `${stdout}\n`.trimStart().split("\n").length - 1 : 0;
 }
 
 /**
@@ -2448,7 +2461,7 @@ function pushScriptOutputRows({
   target,
   text,
   expansionState,
-  outputCut,
+  outputCutLine,
 }: ScriptOutputRowsRequest): void {
   // Treat row construction as the final UI boundary. Live dashboard messages
   // are sanitized before delivery, but sanitizing the accumulated text here
@@ -2459,29 +2472,55 @@ function pushScriptOutputRows({
   const tailWindow = expanded
     ? null
     : takeTrailingLines(sanitizedText, SCRIPT_OUTPUT_LINES_PER_ROW);
-  const segments = splitTextIntoLineSegments(
-    tailWindow ? tailWindow.text : sanitizedText,
+  const visibleText = tailWindow ? tailWindow.text : sanitizedText;
+  const hiddenLineCount = tailWindow?.hiddenLineCount ?? 0;
+  let segments = splitTextIntoLineSegments(
+    visibleText,
     SCRIPT_OUTPUT_LINES_PER_ROW
   );
+  const cutLineInWindow =
+    outputCutLine !== undefined ? outputCutLine - hiddenLineCount : -1;
+  const lines =
+    cutLineInWindow > 0 ? stripTrailingNewline(visibleText).split("\n") : [];
+  if (cutLineInWindow > 0 && cutLineInWindow < lines.length) {
+    // Start a new slice at the cut so the marker sits above its first line.
+    const splitSegments: string[] = [];
+    for (let start = 0; start < lines.length;) {
+      const end = Math.min(
+        start + SCRIPT_OUTPUT_LINES_PER_ROW,
+        cutLineInWindow > start ? cutLineInWindow : lines.length
+      );
+      splitSegments.push(lines.slice(start, end).join("\n"));
+      start = end;
+    }
+    segments = splitSegments;
+  }
   if (segments.length === 0) {
     return;
   }
 
-  const hiddenLineCount = tailWindow?.hiddenLineCount ?? 0;
   // The toggle earns its line only when it has something to reveal or undo.
   const showTailToggle = hiddenLineCount > 0 || expanded;
 
   for (const [index, segment] of segments.entries()) {
     const isLastSegment = index === segments.length - 1;
+    const firstVisibleLine =
+      hiddenLineCount +
+      segments
+        .slice(0, index)
+        .reduce((count, item) => count + item.split("\n").length, 0);
     rows.push({
-      key: tailWindow ? `${baseKey}:tail` : `${baseKey}:segment${index}`,
+      // A cut can split the collapsed tail into two slices; keep keys unique.
+      key: tailWindow
+        ? `${baseKey}:tail${index === 0 ? "" : index}`
+        : `${baseKey}:segment${index}`,
       rowKind: OUTPUT_ROW_KINDS.SCRIPT_OUTPUT,
       target,
       text: segment,
       isFirstSegment: index === 0,
       isLastSegment,
       // Above the earliest line kept, so not while lines are hidden.
-      ...(outputCut && index === 0 && hiddenLineCount === 0
+      ...(outputCutLine !== undefined && outputCutLine === firstVisibleLine
         ? { outputCut: true }
         : {}),
       tailToggle:
@@ -2769,7 +2808,12 @@ function buildChildOutputRows(
         outputContentWidth: input.outputContentWidth,
         collapsedToolOutputLineCount: input.collapsedToolOutputLineCount,
         wordWrap: input.wordWrap,
-        cutScriptOutputKeys: new Set(latest.cutScriptOutput),
+        cutScriptOutputKeys: new Map(
+          (latest.cutScriptOutput ?? []).map(({ key, stdout, stderr }) => [
+            key,
+            { stdout, stderr },
+          ])
+        ),
       }).rows
     : [];
   const labelRow = (label: string): SubWorkflowLatestLabelRow => ({
@@ -3674,8 +3718,9 @@ export function buildOutputRows(
               ? getScriptOutputText(output.scriptOutput)
               : (responseText ?? ""),
             expansionState: input.scriptOutputExpansionState,
-            outputCut: input.cutScriptOutputKeys?.has(
-              outputMessageIdentityKey(message)
+            outputCutLine: getScriptOutputCutLine(
+              output.scriptOutput,
+              input.cutScriptOutputKeys?.get(outputMessageIdentityKey(message))
             ),
           });
         } else {

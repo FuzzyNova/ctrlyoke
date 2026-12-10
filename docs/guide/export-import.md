@@ -44,7 +44,10 @@ To keep a run in this workspace's history, use **Import Run…** in the
 dashboard or [`ctrlyoke import`](/cli/ctrlyoke#ctrlyoke-import). Import adds a
 separate, viewable run. It does not start any steps unless you choose **Import
 and Continue** (or pass `--continue`). The preview shows the bundle origin,
-pending steps, session availability, and any blockers before import.
+the pending steps that continuing will run, session availability, and any
+blockers before import. If the bundle's files disagree about which step comes
+next, the preview lists this as a blocker and the run can only be imported
+view-only.
 
 ## Move a pending run to another machine
 

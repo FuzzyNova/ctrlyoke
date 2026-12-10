@@ -1919,6 +1919,13 @@ export function getExecutionRuntime(
   return step._runtime as PromptRuntimeMetadata | undefined;
 }
 
+/** Return lifecycle timestamps for any queue step, including workflow steps. */
+export function getStepLifecycleRuntime(
+  step: { _runtime?: StepLifecycleRuntime } | undefined
+): StepLifecycleRuntime | undefined {
+  return step?._runtime;
+}
+
 /**
  * Return the content an authored workflow step carries: the prompt, the script,
  * or a sub-workflow's path (an inline child's inner prompt or script). This is

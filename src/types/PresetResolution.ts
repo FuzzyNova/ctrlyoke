@@ -4,8 +4,10 @@
  * decide what an unresolved result means (a load warning, a dry-run
  * diagnostic, or a failure where the value is needed).
  *
- * Webview-safe: no imports.
+ * Webview-safe: imports only JSON-safe helpers.
  */
+import { jsonDeepEqual } from "../utils/JsonDeepEqual";
+
 /**
  * Valid preset names, for every kind (the workflow schema's `propertyNames`
  * pattern on `conditions`, `worktreePresets` and `stepPresets`): a letter, then
@@ -48,6 +50,19 @@ export const PRESET_CARRY_DECISIONS = {
 
 export type PresetCarryDecision =
   (typeof PRESET_CARRY_DECISIONS)[keyof typeof PRESET_CARRY_DECISIONS];
+
+/** Compare condition preset bodies while ignoring agent visibility metadata. */
+export function conditionPresetsEquivalent(a: unknown, b: unknown): boolean {
+  const withoutMcp = (value: unknown): unknown => {
+    if (typeof value !== "object" || value === null || Array.isArray(value)) {
+      return value;
+    }
+    const body = { ...(value as Record<string, unknown>) };
+    delete body.mcp;
+    return body;
+  };
+  return jsonDeepEqual(withoutMcp(a), withoutMcp(b));
+}
 
 /** Decide how `preset` moves into a catalog that holds `existing` under its name. */
 export function decidePresetCarry(

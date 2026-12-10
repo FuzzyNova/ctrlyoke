@@ -9,6 +9,7 @@ import {
   installServerShutdown,
   provisionEnvironmentLicense,
   resolveServerSettings,
+  resolvePublicHostnameUrl,
   type ServerSignalSource,
 } from "../../cli/ServerCommand";
 import {
@@ -305,6 +306,18 @@ suite("ServerCommand", () => {
     assert.strictEqual(
       resolveServerSettings({}, "C:/repo", settings).publicHostname,
       null
+    );
+  });
+
+  test("does not replace a specific bind IP with the public hostname", () => {
+    const url = "https://192.168.1.20:4747/?token=secret";
+    assert.strictEqual(
+      resolvePublicHostnameUrl(url, "myhost.example", false),
+      null
+    );
+    assert.strictEqual(
+      resolvePublicHostnameUrl(url, "myhost.example", true),
+      "https://myhost.example:4747/?token=secret"
     );
   });
 

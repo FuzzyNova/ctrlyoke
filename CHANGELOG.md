@@ -9,10 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Saving workspace hooks or MCP servers keeps committed entries that are still awaiting trust approval.
+- A forward `read_notes` cursor no longer marks earlier unread notes as read.
+- Hosted workspace viewer status keeps raw Git paths intact, so quoted filenames display and discard correctly.
+- Run import now validates every path Git will apply, including plain diff sections, and accepts non-ASCII filenames quoted with Git's octal escapes.
+- The run import preview now lists the steps that **Import and Continue** will actually run. A bundle whose manifest names a different next step, including one that claims only the final step is left, is imported view-only.
 - Hosted workspace viewer diffs now include files listed after a rename.
 - Editing a schedule in another process no longer lets its stale timer run the old occurrence.
 - Restoring a workflow from Recently deleted re-arms its schedule.
-- Hosted server URLs now use a specifically configured non-loopback bind address.
+- Hosted server URLs use a specifically configured non-loopback bind address; a public hostname is used only when the server listens on all interfaces.
 - CLI append now preserves parallel groups from appended workflow files, and `validate` applies the configured `queue.maxSteps` limit when reporting warnings.
 - Forced harness notices no longer repeat the word “step”.
 - Editing a step's named worktree now refuses a branch already held by the run or shared with another member of its pending or running parallel group.

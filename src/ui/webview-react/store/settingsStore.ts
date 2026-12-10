@@ -332,6 +332,9 @@ interface SettingsState {
   // Available LAN IPs when binding to 0.0.0.0 (empty when binding to localhost)
   availableIps: string[];
 
+  /** Whether the running server listens on all IPv4 interfaces. */
+  serverBoundToAllInterfaces: boolean;
+
   // The IP currently selected for display in the URL/QR code (null = use serverUrl as-is)
   selectedDisplayIp: string | null;
 
@@ -446,6 +449,7 @@ interface SettingsActions {
 
   // Available IPs + selected display IP
   setAvailableIps: (ips: string[]) => void;
+  setServerBoundToAllInterfaces: (value: boolean) => void;
   setSelectedDisplayIp: (ip: string | null) => void;
 
   // Port-fallback warning (null clears it)
@@ -653,6 +657,7 @@ const initialState: SettingsState = {
   licenseActionResult: null,
   serverUrl: null,
   availableIps: [],
+  serverBoundToAllInterfaces: false,
   selectedDisplayIp: null,
   portFallback: null,
   bindAddressFallback: null,
@@ -955,6 +960,8 @@ export const useSettingsStore = create<SettingsState & SettingsActions>(
     setServerUrl: (url) => set({ serverUrl: url }),
 
     setAvailableIps: (ips) => set({ availableIps: ips }),
+    setServerBoundToAllInterfaces: (value) =>
+      set({ serverBoundToAllInterfaces: value }),
 
     setSelectedDisplayIp: (ip) => set({ selectedDisplayIp: ip }),
 

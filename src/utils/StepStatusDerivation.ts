@@ -53,6 +53,12 @@ export interface TerminalFailureState {
   parallelGroups?: readonly ParallelGroupBounds[];
 }
 
+/** Queue position a continuation will actually enter, including ERROR retry rewind. */
+export function getContinuationQueueStart(state: TerminalFailureState): number {
+  const retry = getTerminalFailureRetry(state);
+  return retry?.headIndex ?? state.currentIndex ?? 0;
+}
+
 /** What continuing a settled ERROR run rewinds. */
 export interface TerminalFailureRetry {
   /** Where the head moves: the failed step, or the failed group's start. */

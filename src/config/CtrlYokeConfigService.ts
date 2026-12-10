@@ -24,6 +24,7 @@ import {
 } from "../types/DashboardConstants";
 import {
   collectWorkspaceSensitiveSettingRequests,
+  getWithheldWorkspaceSensitiveEntries,
   removeUntrustedWorkspaceSensitiveSettings,
   workspaceSensitiveSettingRequestKey,
   type WorkspaceSensitiveSettingRequest,
@@ -34,6 +35,7 @@ import {
   type WorkspaceSettingTrustDecision,
   type WorkspaceSettingsTrustDecisions,
 } from "./WorkspaceSettingsTrustStore";
+import { stableStringify } from "../utils/StableJson";
 
 export type SettingSource = "cli" | SettingScope;
 
@@ -468,7 +470,31 @@ export class CtrlYokeConfigService {
     if (!backend) {
       throw new Error(`No ${scope} backend configured`);
     }
-    const before = await backend.set(path, value);
+    let valueToWrite = value;
+    if (
+      scope === SETTING_SCOPES.WORKSPACE &&
+      value !== undefined &&
+      Array.isArray(value)
+    ) {
+      const workspaceSettings = backend.getAll();
+      const userSettings = this.userBackend?.getAll() ?? {};
+      const identity = this.getWorkspaceTrustIdentity();
+      const withheld = getWithheldWorkspaceSensitiveEntries(
+        workspaceSettings,
+        userSettings,
+        path,
+        (request) =>
+          identity !== undefined &&
+          this.workspaceSettingsTrust.getDecision(identity, request) ===
+            TRUST_DECISIONS.ALLOW
+      );
+      const writtenKeys = new Set(value.map((entry) => stableStringify(entry)));
+      valueToWrite = [
+        ...value,
+        ...withheld.filter((entry) => !writtenKeys.has(stableStringify(entry))),
+      ];
+    }
+    const before = await backend.set(path, valueToWrite);
     if (scope === SETTING_SCOPES.WORKSPACE) {
       const sensitiveBefore =
         this.getWorkspaceSensitiveSettingRequestsFrom(before);

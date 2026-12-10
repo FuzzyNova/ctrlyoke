@@ -32,7 +32,9 @@ import {
   buildSymbolReference,
 } from "../../utils/ContextReferenceBuilder";
 import {
+  getRunBundleContinuationStart,
   readRunBundleHeader,
+  RUN_BUNDLE_CONTINUATION_MISMATCH_REASON,
   streamRunBundleEvents,
   type ReadRunBundleOptions,
 } from "./RunBundleReader";
@@ -136,6 +138,15 @@ export class RunBundleImporter {
       options.workspaceRoot,
       options
     );
+    const continuationMismatch =
+      !!header.manifest.continuation &&
+      getRunBundleContinuationStart(header).mismatch;
+    const warnings = [
+      ...header.warnings,
+      ...(continuationMismatch
+        ? [RUN_BUNDLE_CONTINUATION_MISMATCH_REASON]
+        : []),
+    ];
     const provenance: NonNullable<WorkflowLineageDescriptor["importedFrom"]> = {
       kind: RUN_IMPORT_SOURCE_KINDS.RUN_BUNDLE,
       provenance: header.manifest.provenance,
@@ -227,6 +238,16 @@ export class RunBundleImporter {
           ? {
               beforeEvents: async ({ workflowKey, runRef }) => {
                 const continuation = header.manifest.continuation!;
+                if (continuationMismatch) {
+                  return {
+                    runtimeState: normalizeImportedRuntime(
+                      header.runtime,
+                      header.manifest,
+                      header.runManifest,
+                      { reason: RUN_BUNDLE_CONTINUATION_MISMATCH_REASON }
+                    ),
+                  };
+                }
                 const target =
                   options.changes ??
                   defaultRunChangesTarget(continuation.worktreeMode);
@@ -308,7 +329,7 @@ export class RunBundleImporter {
         status: RUN_IMPORT_STATUSES.IMPORTED,
         workflowKey: materialized.workflowKey,
         runRef: materialized.runRef,
-        ...(header.warnings.length > 0 ? { warnings: header.warnings } : {}),
+        ...(warnings.length > 0 ? { warnings } : {}),
         ...(placement
           ? {
               placement: (({ rollback: _rollback, ...publicPlacement }) =>

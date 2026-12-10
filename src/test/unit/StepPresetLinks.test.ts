@@ -84,6 +84,23 @@ suite("StepPresetLinks", () => {
   });
 
   suite("expand", () => {
+    test("keeps carried condition references when workflow visibility differs", () => {
+      const workflow = {
+        conditions: {
+          committed: { usedAs: "any", script: "true", mcp: false },
+        },
+        stepPresets: {
+          fix: {
+            conditions: { committed: { usedAs: "any", script: "true" } },
+            step: { prompt: "Fix", endCondition: { use: "committed" } },
+          },
+        },
+        steps: [{ preset: "fix" }],
+      };
+      const expanded = steps(expandStepPresetReferences(workflow))[0];
+      assert.deepStrictEqual(expanded.endCondition, { use: "committed" });
+    });
+
     test("returns the input itself when it holds no reference", () => {
       const plain = { steps: [{ prompt: "a" }] };
       assert.strictEqual(expandStepPresetReferences(plain), plain);

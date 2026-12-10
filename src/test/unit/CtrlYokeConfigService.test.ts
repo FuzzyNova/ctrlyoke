@@ -1097,6 +1097,94 @@ suite("CtrlYokeConfigService workspace sensitive settings", () => {
     );
   });
 
+  test("preserves denied and undecided hook entries when writing the visible list", async () => {
+    for (const [name, decision] of [
+      ["denied", "deny"],
+      ["undecided", undefined],
+    ] as const) {
+      const settingsFile = path.join(
+        tempDir,
+        name,
+        ".ctrlyoke",
+        "settings.json"
+      );
+      fs.mkdirSync(path.dirname(settingsFile), { recursive: true });
+      const withheld = { event: "stop", command: `./${name}.sh` };
+      const visible = { event: "stop", command: "./allowed.sh" };
+      fs.writeFileSync(
+        settingsFile,
+        JSON.stringify({ defaults: { hooks: [visible, withheld] } })
+      );
+      const scopedService = new CtrlYokeConfigService();
+      const scopedTrust = new FakeWorkspaceSettingsTrust();
+      scopedService.setWorkspaceSettingsTrust(scopedTrust);
+      scopedService.setUserBackend(makeBackend({}));
+      scopedService.setWorkspaceBackend(
+        new FileConfigBackend(
+          settingsFile,
+          path.dirname(path.dirname(path.dirname(settingsFile)))
+        )
+      );
+      const states = scopedService.getWorkspaceSensitiveSettingStates();
+      const request = states.find((state) =>
+        state.request.summary.endsWith(`${name}.sh`)
+      )!;
+      const allowedRequest = states.find((state) =>
+        state.request.summary.endsWith("allowed.sh")
+      )!;
+      await scopedTrust.setDecisions(
+        scopedService.getWorkspaceTrustIdentity()!,
+        [allowedRequest.request],
+        "allow"
+      );
+      if (decision) {
+        await scopedTrust.setDecisions(
+          scopedService.getWorkspaceTrustIdentity()!,
+          [request.request],
+          decision
+        );
+      }
+      const filtered =
+        scopedService.getLayer("workspace").defaults?.hooks ?? [];
+      assert.deepStrictEqual(filtered, [visible]);
+
+      const added = { event: "stop", command: "./new.sh" };
+      await scopedService.set(
+        "defaults.hooks",
+        [...filtered, added],
+        "workspace"
+      );
+
+      const onDisk = JSON.parse(fs.readFileSync(settingsFile, "utf8"));
+      assert.deepStrictEqual(onDisk.defaults.hooks, [visible, added, withheld]);
+      const after = scopedService
+        .getWorkspaceSensitiveSettingStates()
+        .find((state) => state.request.summary.endsWith(`${name}.sh`))!;
+      assert.strictEqual(after.decision, decision);
+      assert.deepStrictEqual(
+        scopedService.getLayer("workspace").defaults?.hooks ?? [],
+        [visible, added]
+      );
+    }
+  });
+
+  test("deleting a workspace list setting removes withheld entries", async () => {
+    const settingsFile = path.join(tempDir, ".ctrlyoke", "settings.json");
+    fs.mkdirSync(path.dirname(settingsFile), { recursive: true });
+    fs.writeFileSync(
+      settingsFile,
+      JSON.stringify({
+        defaults: { hooks: [{ event: "stop", command: "./pending.sh" }] },
+      })
+    );
+    service.setWorkspaceBackend(new FileConfigBackend(settingsFile, tempDir));
+
+    await service.set("defaults.hooks", undefined, "workspace");
+
+    const onDisk = JSON.parse(fs.readFileSync(settingsFile, "utf8"));
+    assert.deepStrictEqual(onDisk.defaults, {});
+  });
+
   test("a one-entry step preset write keeps a pending entry and approves only the new one", async () => {
     const settingsFile = path.join(tempDir, ".ctrlyoke", "settings.json");
     fs.mkdirSync(path.dirname(settingsFile), { recursive: true });

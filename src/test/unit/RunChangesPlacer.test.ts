@@ -5,6 +5,7 @@ import { suite, suiteSetup, suiteTeardown, setup, teardown, test } from "mocha";
 import { RunChangesPlacer } from "../../core/orchestration/RunChangesPlacer";
 import { WorktreeManager } from "../../core/orchestration/WorktreeManager";
 import { execGit, setGitTimeoutOverridesForTests } from "../../utils/GitUtils";
+import { decodeGitPath } from "../../utils/GitPath";
 import type { RunRef, WorkflowKey } from "../../types/CtrlYokeTypes";
 import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
 
@@ -131,6 +132,44 @@ suite("RunChangesPlacer", function () {
     );
     const result = await placer().place(options("checkout", "none"));
     assert.match(result.warning ?? "", /escapes the target workspace/);
+  });
+
+  test("rejects plain diff sections that write through an ignored symlink", async () => {
+    await fs.writeFile(path.join(workspace, ".gitignore"), "link\n");
+    await execGit(["add", ".gitignore"], { cwd: workspace });
+    await execGit(["commit", "-m", "ignore link"], { cwd: workspace });
+    baseCommit = (
+      await execGit(["rev-parse", "HEAD"], { cwd: workspace })
+    ).stdout.trim();
+    const outside = path.join(temp, "outside");
+    await fs.mkdir(outside);
+    await fs.symlink(outside, path.join(workspace, "link"), "junction");
+    await fs.writeFile(
+      patchFile,
+      "diff --git a/tracked.txt b/tracked.txt\nindex df967b9..0000000 100644\n--- a/tracked.txt\n+++ b/tracked.txt\n@@ -1 +1 @@\n-base\n+changed\n--- /dev/null\n+++ b/link/evil.txt\n@@ -0,0 +1 @@\n+escaped\n"
+    );
+
+    const result = await placer().place(options("checkout", "none"));
+    assert.strictEqual(result.applied, false);
+    assert.match(result.warning ?? "", /resolves outside the target workspace/);
+    await assert.rejects(fs.access(path.join(outside, "evil.txt")));
+  });
+
+  test("applies Git's octal-quoted non-ASCII paths", async () => {
+    await fs.writeFile(
+      patchFile,
+      'diff --git "a/caf\\303\\251.txt" "b/caf\\303\\251.txt"\nnew file mode 100644\n--- /dev/null\n+++ "b/caf\\303\\251.txt"\n@@ -0,0 +1 @@\n+cafe\n'
+    );
+    const result = await placer().place(options("checkout", "none"));
+    assert.strictEqual(result.applied, true);
+    assert.strictEqual(
+      await fs.readFile(path.join(workspace, "café.txt"), "utf8"),
+      "cafe\n"
+    );
+  });
+
+  test("decodes Git octal escapes as UTF-8 bytes", () => {
+    assert.strictEqual(decodeGitPath('"caf\\303\\251.txt"'), "café.txt");
   });
 
   test("rejects dirty checkout with recovery guidance", async () => {

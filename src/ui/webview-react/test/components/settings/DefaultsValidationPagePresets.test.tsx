@@ -16,6 +16,8 @@ import {
 } from "@root/types/CtrlYokeSettings";
 import type { ConditionPreset } from "@root/types/CtrlYokeTypes";
 import type { FullGlobalSettings } from "@root/types/WebviewMessageTypes";
+import { SettingsLayerContext } from "@components/settings/SettingsLayerContext";
+import { buildScopeSettingsView } from "@components/settings/settingsLayerView";
 import {
   CONDITION_ACTIONS,
   CONDITION_PRESET_USED_AS,
@@ -69,6 +71,7 @@ function renderPage(
     scope?: "user" | "workspace";
     endCondition?: CtrlYokeGlobalSettings["defaults"]["endCondition"];
     preCondition?: CtrlYokeGlobalSettings["defaults"]["preCondition"];
+    inherited?: boolean;
   } = {}
 ) {
   const onUpdate = vi.fn();
@@ -100,22 +103,79 @@ function renderPage(
     isMultiRoot: false,
   };
   const pageProps = {
-    settings,
+    settings: options.inherited
+      ? buildScopeSettingsView(
+          {
+            ...settings,
+            settingsByScope: {
+              user: {
+                defaults: { conditions: ["typecheck"] },
+                conditionPresets: { typecheck },
+              },
+              workspace: {
+                conditionPresets: options.library ?? {},
+                defaults: {},
+              },
+            },
+          },
+          SETTING_SCOPES.WORKSPACE
+        )
+      : settings,
     activeScope: options.scope ?? SETTING_SCOPES.WORKSPACE,
     onUpdate,
     onReset: () => undefined,
   };
   // The default cards live on Validation; the library card on Definitions.
   render(
-    <>
-      <DefaultsValidationPage {...pageProps} />
-      <ConditionPresetsCard {...pageProps} />
-    </>
+    <SettingsLayerContext.Provider
+      value={{
+        full: options.inherited
+          ? {
+              ...settings,
+              settingsByScope: {
+                user: {
+                  defaults: { conditions: ["typecheck"] },
+                  conditionPresets: { typecheck },
+                },
+                workspace: {
+                  conditionPresets: options.library ?? {},
+                  defaults: {},
+                },
+              },
+            }
+          : settings,
+        activeScope: options.scope ?? SETTING_SCOPES.WORKSPACE,
+        setActiveScope: vi.fn(),
+      }}
+    >
+      <>
+        <DefaultsValidationPage {...pageProps} />
+        <ConditionPresetsCard {...pageProps} />
+      </>
+    </SettingsLayerContext.Provider>
   );
   return onUpdate;
 }
 
 describe("DefaultsValidationPage condition presets card", () => {
+  it("shows and preserves inherited workspace defaults on the first toggle", () => {
+    const onUpdate = renderPage({
+      inherited: true,
+      library: { typecheck },
+      otherLibrary: { other: typecheck },
+    });
+    const checkboxes = screen.getAllByLabelText(
+      "Add typecheck to new workflows"
+    );
+    expect(checkboxes.every((box) => (box as HTMLInputElement).checked)).toBe(
+      true
+    );
+    fireEvent.click(screen.getAllByLabelText("Add other to new workflows")[0]);
+    expect(onUpdate).toHaveBeenCalledWith(SETTING_PATHS.DEFAULTS_CONDITIONS, [
+      "typecheck",
+      "other",
+    ]);
+  });
   it("resets visible library entries individually", () => {
     const onUpdate = renderPage({ library: { typecheck } });
     fireEvent.click(screen.getByLabelText("Reset Condition Presets"));

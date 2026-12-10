@@ -65,6 +65,30 @@ suite("countPresetReferences", () => {
     assert.deepStrictEqual(countPresetReferences(workflow), { typecheck: 1 });
   });
 
+  test("counts step-preset references that are not carried by that preset", () => {
+    const workflow = {
+      conditions: { committed: { script: "true" } },
+      stepPresets: {
+        fix: {
+          step: { prompt: "fix", endCondition: { use: "committed" } },
+        },
+        copied: {
+          conditions: { committed: { script: "true" } },
+          step: { prompt: "copied", endCondition: { use: "committed" } },
+        },
+        script: { step: { type: "script", use: "committed" } },
+        parallel: {
+          step: {
+            parallel: [
+              { prompt: "parallel", preCondition: { use: "committed" } },
+            ],
+          },
+        },
+      },
+    } as unknown as PromptFile;
+    assert.deepStrictEqual(countPresetReferences(workflow), { committed: 3 });
+  });
+
   test("does not count references inside an inline workflow definition", () => {
     const workflow = {
       steps: [

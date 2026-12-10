@@ -335,56 +335,6 @@ function normalizeScmPath(p: string): string {
   return p.replace(/\\/g, "/").replace(/\/+$/, "");
 }
 
-/** Decode Git's C-quoted path form, including UTF-8 bytes written as octal. */
-function decodeGitPath(p: string): string {
-  if (p.length < 2 || p[0] !== '"' || p[p.length - 1] !== '"') {
-    return p;
-  }
-
-  const bytes: number[] = [];
-  for (let index = 1; index < p.length - 1; index++) {
-    const character = p[index] ?? "";
-    if (character !== "\\") {
-      bytes.push(...Buffer.from(character, "utf8"));
-      continue;
-    }
-
-    const escaped = p[++index] ?? "";
-    const simpleEscapes: Record<string, number> = {
-      a: 0x07,
-      b: 0x08,
-      t: 0x09,
-      n: 0x0a,
-      v: 0x0b,
-      f: 0x0c,
-      r: 0x0d,
-      "\\": 0x5c,
-      '"': 0x22,
-    };
-    if (Object.prototype.hasOwnProperty.call(simpleEscapes, escaped)) {
-      bytes.push(simpleEscapes[escaped] ?? 0);
-      continue;
-    }
-
-    if (/[0-7]/.test(escaped)) {
-      let octal = escaped;
-      for (
-        let digitCount = 1;
-        digitCount < 3 && /[0-7]/.test(p[index + 1] ?? "");
-        digitCount++
-      ) {
-        octal += p[++index] ?? "";
-      }
-      bytes.push(Number.parseInt(octal, 8));
-      continue;
-    }
-
-    bytes.push(...Buffer.from(escaped, "utf8"));
-  }
-
-  return Buffer.from(bytes).toString("utf8");
-}
-
 /**
  * Classifies full `git log` decoration ref names (from `%D`) into typed labels
  * used by the commit-history git-graph pills.
@@ -1886,7 +1836,7 @@ export class HostedWorkspaceViewerService {
       const filePath = entry.path;
       const renamedFrom = entry.originalPath;
 
-      const normalized = normalizeScmPath(decodeGitPath(filePath));
+      const normalized = normalizeScmPath(filePath);
       if (!normalized) {
         continue;
       }
@@ -1920,7 +1870,7 @@ export class HostedWorkspaceViewerService {
       });
 
       if (renamedFrom) {
-        const oldPath = normalizeScmPath(decodeGitPath(renamedFrom));
+        const oldPath = normalizeScmPath(renamedFrom);
         if (oldPath) {
           const oldAbsPath = path.resolve(repoRoot, oldPath);
           if (isPathWithinAnyDirectory(oldAbsPath, trustedRoots)) {

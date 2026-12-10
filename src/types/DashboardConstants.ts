@@ -997,7 +997,7 @@ export const MESSAGE_TYPES = {
   ACTIVE_WORKFLOW_CHANGED: "activeWorkflowChanged", // Active selection changed: { workflowId }
 
   // VS Code-hosted server — Extension → Webview
-  SERVER_STARTED: "serverStarted", // Server started: { url: string; availableIps?: string[]; portFallback?: ServerPortFallbackInfo; bindAddressFallback?: BindAddressFallbackInfo }
+  SERVER_STARTED: "serverStarted", // Server started: { url: string; availableIps?: string[]; allInterfaces?: boolean; portFallback?: ServerPortFallbackInfo; bindAddressFallback?: BindAddressFallbackInfo }
   SERVER_STOPPED: "serverStopped", // Server stopped
   SERVER_TOKEN_REGENERATED: "serverTokenRegenerated", // Token deleted; restart server to apply new token
 

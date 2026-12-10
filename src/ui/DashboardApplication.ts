@@ -64,6 +64,7 @@ export interface DashboardApplicationOptions {
   resolveImageWebviewUri(absolutePath: string): string | undefined;
   getServerUrl(): string | undefined;
   getAvailableIps(): string[];
+  getAllInterfaces?(): boolean;
   getPortFallback():
     import("../types/WebviewMessageTypes").ServerPortFallbackInfo | undefined;
   getBindAddressFallback():
@@ -194,6 +195,7 @@ export class DashboardApplication
         resolveImageWebviewUri: options.resolveImageWebviewUri,
         getServerUrl: options.getServerUrl,
         getAvailableIps: options.getAvailableIps,
+        getAllInterfaces: options.getAllInterfaces,
         getPortFallback: options.getPortFallback,
         getBindAddressFallback: options.getBindAddressFallback,
         onPanelReady: options.onPanelReady,

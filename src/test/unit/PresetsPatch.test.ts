@@ -159,6 +159,20 @@ suite("PresetsPatch", () => {
       );
     });
 
+    test("accepts a condition copy that differs only by mcp visibility", () => {
+      const existing = { ...gate("a"), mcp: false };
+      const patch = { ...gate("a") };
+      assert.strictEqual(
+        mergePresetsPatch(
+          { conditions: { tests: existing } },
+          {
+            conditions: { tests: patch },
+          }
+        ),
+        undefined
+      );
+    });
+
     test("names the operation in the conflict, defaulting to adding the step", () => {
       const clash = (action?: PresetsPatchAction) =>
         mergePresetsPatch(

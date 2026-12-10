@@ -45,7 +45,12 @@ import {
 } from "../../utils/SecretResolver";
 import { parseAtReferences } from "../../utils/FileReferenceParser";
 import { execGit } from "../../utils/GitUtils";
-import { readRunBundleHeader, type RunBundleHeader } from "./RunBundleReader";
+import {
+  getRunBundleContinuationStart,
+  readRunBundleHeader,
+  RUN_BUNDLE_CONTINUATION_MISMATCH_REASON,
+  type RunBundleHeader,
+} from "./RunBundleReader";
 import type { IHarnessAdapter } from "../harness/shared/interfaces/IHarnessAdapter";
 
 interface PreviewRuntime extends PromptFile {
@@ -91,16 +96,15 @@ export class RunImportPreviewService {
     const continuation = header.manifest.continuation;
     const runtime = (header.runtime ?? {}) as PreviewRuntime;
     const workflow = { ...header.definition, ...runtime } as PromptFile;
-    const steps = (runtime.steps ??
-      header.definition.steps ??
-      []) as WorkflowStep[];
     const pendingIndexes = new Set<number>();
-    if (continuation?.nextStep.kind === RUN_BUNDLE_CONTINUATION_KINDS.QUEUE) {
-      for (
-        let index = continuation.nextStep.stepIndex;
-        index < steps.length;
-        index++
-      ) {
+    const { steps, queueStart, mismatch } =
+      getRunBundleContinuationStart(header);
+    const continuationMismatch = !!continuation && mismatch;
+    // Listed from the runtime's resume point, whatever `nextStep` claims:
+    // a mismatched bundle is view-only, but its preview still shows the
+    // work its runtime holds.
+    if (continuation) {
+      for (let index = queueStart; index < steps.length; index++) {
         if (
           steps[index]?._runtime?.completedAt === undefined ||
           steps[index]?._runtime?.terminalStatus === STEP_STATUS.FAILED
@@ -135,7 +139,14 @@ export class RunImportPreviewService {
     );
     if (alreadyImported) provenance.alreadyImported = alreadyImported;
 
-    const blockers: RunImportPreview["blockers"] = [];
+    const blockers: RunImportPreview["blockers"] = continuationMismatch
+      ? [
+          {
+            code: "continuation-mismatch",
+            message: RUN_BUNDLE_CONTINUATION_MISMATCH_REASON,
+          },
+        ]
+      : [];
     let continuationPreview: RunImportPreview["continuation"];
     if (continuation) {
       const baseCommit = continuation.workspace.baseCommit;
@@ -380,7 +391,7 @@ export class RunImportPreviewService {
     sessions.sort((left, right) => left.stepIndex - right.stepIndex);
     return {
       provenance,
-      continuable: !!continuation,
+      continuable: !!continuation && !continuationMismatch,
       ...(continuationPreview ? { continuation: continuationPreview } : {}),
       pendingSteps: previewSteps,
       sessions,

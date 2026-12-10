@@ -72,9 +72,10 @@ function scriptEntry(
   stdout: string,
   extra: Partial<OrderedCliHistoryEntry> & {
     verdict?: boolean;
+    stderr?: string;
   } = {}
 ): OrderedCliHistoryEntry {
-  const { verdict, ...entry } = extra;
+  const { verdict, stderr = "", ...entry } = extra;
   const endCondition = entry.phase === EXECUTION_PHASES.END_CONDITION;
   return {
     kind: OUTPUT_HISTORY_KINDS.CLI,
@@ -88,7 +89,7 @@ function scriptEntry(
       source: endCondition
         ? SCRIPT_OUTPUT_SOURCES.END_CONDITION
         : SCRIPT_OUTPUT_SOURCES.SCRIPT_STEP,
-      scriptOutput: { command: "npm test", stdout, stderr: "", exitCode: 0 },
+      scriptOutput: { command: "npm test", stdout, stderr, exitCode: 0 },
       exitCode: 0,
       elapsed: 1,
       isStreaming: false,
@@ -497,17 +498,89 @@ describe("what a stopped child ended with, in the parent's output", () => {
     });
   });
 
+  it("shows a pre-condition by itself", () => {
+    const rows = latestRows(
+      build(
+        childRow({
+          latestOutput: {
+            orderedEntries: [
+              aggregateOutput([textEvent("Earlier answer")]).orderedEntries[0],
+              scriptEntry("precondition", {
+                phase: EXECUTION_PHASES.PRE_CONDITION,
+                verdict: true,
+              }),
+            ],
+            activityEntries: [],
+          },
+        })
+      )
+    );
+    expect(rows.map((row) => row.rowKind)).toEqual([
+      OUTPUT_ROW_KINDS.SUB_WORKFLOW_LATEST_LABEL,
+      OUTPUT_ROW_KINDS.SCRIPT_COMMAND,
+      OUTPUT_ROW_KINDS.SCRIPT_OUTPUT,
+      OUTPUT_ROW_KINDS.SCRIPT_VERDICT,
+      OUTPUT_ROW_KINDS.STATS,
+    ]);
+  });
+
+  it("skips a status block between an end condition and its response", () => {
+    const prompt = aggregateOutput([textEvent("Checked answer")])
+      .orderedEntries[0];
+    const rows = latestRows(
+      build(
+        childRow({
+          latestOutput: {
+            orderedEntries: [
+              prompt,
+              {
+                kind: OUTPUT_HISTORY_KINDS.STATUS,
+                target: CHILD_STEP,
+                timestampMs: 150,
+                sequence: 2,
+                statusMessage: {
+                  message: "Model fallback",
+                  severity: STATUS_MESSAGE_SEVERITY.INFO,
+                  timestamp: 150,
+                },
+              },
+              scriptEntry("condition", {
+                phase: EXECUTION_PHASES.END_CONDITION,
+                verdict: true,
+                timestampMs: 200,
+                sequence: 3,
+              }),
+            ],
+            activityEntries: [],
+          },
+        })
+      )
+    );
+    expect(rows.some((row) => row.rowKind === OUTPUT_ROW_KINDS.STATUS)).toBe(
+      false
+    );
+    expect(
+      rows.find((row) => row.rowKind === OUTPUT_ROW_KINDS.STRUCTURED_EVENT)
+    ).toMatchObject({
+      event: { data: { text: "Checked answer" } },
+    });
+  });
+
   it("collapses a script's output to its tail and says above the earliest kept line when the host cut it", () => {
     const stdout = lines(SCRIPT_OUTPUT_LINES_PER_ROW + 5);
     const latestOutput: ChildRunLatestOutput = {
       orderedEntries: [scriptEntry(stdout)],
       activityEntries: [],
       cutScriptOutput: [
-        cliEntryIdentityKey({
-          target: CHILD_STEP,
-          runIndex: 0,
-          attemptIndex: 0,
-        }),
+        {
+          key: cliEntryIdentityKey({
+            target: CHILD_STEP,
+            runIndex: 0,
+            attemptIndex: 0,
+          }),
+          stdout: true,
+          stderr: false,
+        },
       ],
     };
     const output = (rows: OutputRenderRow[]) =>
@@ -535,4 +608,56 @@ describe("what a stopped child ended with, in the parent's output", () => {
     expect(expanded[0].outputCut).toBe(true);
     expect(expanded.slice(1).some((row) => row.outputCut)).toBe(false);
   });
+
+  it.each([
+    {
+      name: "stdout only",
+      stdout: "stdout tail",
+      stderr: "stderr tail",
+      cut: { stdout: true, stderr: false },
+      markerText: "stdout tail",
+    },
+    {
+      name: "stderr only",
+      stdout: "stdout kept\n",
+      stderr: "stderr tail",
+      cut: { stdout: false, stderr: true },
+      markerText: "stderr tail",
+    },
+    {
+      name: "both streams",
+      stdout: "stdout tail",
+      stderr: "stderr tail",
+      cut: { stdout: true, stderr: true },
+      markerText: "stdout tail",
+    },
+  ])(
+    "places the cut marker at the start of the cut $name",
+    ({ stdout, stderr, cut, markerText }) => {
+      const key = cliEntryIdentityKey({
+        target: CHILD_STEP,
+        runIndex: 0,
+        attemptIndex: 0,
+      });
+      const latestOutput: ChildRunLatestOutput = {
+        orderedEntries: [scriptEntry(stdout, { stderr })],
+        activityEntries: [],
+        cutScriptOutput: [{ key, ...cut }],
+      };
+      const rows = latestRows(build(childRow({ latestOutput }))).filter(
+        (row): row is ScriptOutputRow =>
+          row.rowKind === OUTPUT_ROW_KINDS.SCRIPT_OUTPUT
+      );
+      expect(rows.find((row) => row.outputCut)?.text).toContain(markerText);
+      expect(new Set(rows.map((row) => row.key)).size).toBe(rows.length);
+      if (cut.stderr && !cut.stdout) {
+        expect(rows.find((row) => row.outputCut)?.text).toContain(
+          "stderr tail"
+        );
+        expect(rows.find((row) => row.outputCut)?.text).not.toContain(
+          "stdout kept"
+        );
+      }
+    }
+  );
 });

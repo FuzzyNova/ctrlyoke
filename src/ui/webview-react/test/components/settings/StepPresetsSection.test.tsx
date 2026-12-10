@@ -20,6 +20,8 @@ import type {
   FullGlobalSettings,
   SettingWriteScope,
 } from "@root/types/WebviewMessageTypes";
+import { SettingsLayerContext } from "@components/settings/SettingsLayerContext";
+import { buildScopeSettingsView } from "@components/settings/settingsLayerView";
 
 vi.mock("@hooks/useElementNarrow", () => ({
   useElementNarrow: () => [() => undefined, false],
@@ -76,6 +78,38 @@ const rows = () =>
     .map((row) => row.dataset.testid);
 
 describe("StepPresetsSection", () => {
+  it("shows and preserves inherited workspace defaults on the first toggle", () => {
+    const update = vi.fn();
+    const full: FullGlobalSettings = {
+      settings: CTRLYOKE_SETTINGS_DEFAULTS,
+      sources: {},
+      isMultiRoot: false,
+      settingsByScope: {
+        user: { defaults: { stepPresets: ["own"] }, stepPresets: { own } },
+        workspace: {},
+      },
+      stepPresetsByScope: { user: { own }, workspace: { theirs: other } },
+      defaultStepPresetsByScope: { user: ["own"], workspace: [] },
+    };
+    render(
+      <SettingsLayerContext.Provider
+        value={{ full, activeScope: "workspace", setActiveScope: vi.fn() }}
+      >
+        <StepPresetsSection
+          settings={buildScopeSettingsView(full, "workspace")}
+          activeScope="workspace"
+          onUpdate={update}
+          onReset={() => undefined}
+        />
+      </SettingsLayerContext.Provider>
+    );
+    expect(screen.getByLabelText("Add own to new workflows")).toBeChecked();
+    fireEvent.click(screen.getByLabelText("Add theirs to new workflows"));
+    expect(update).toHaveBeenCalledWith(SETTING_PATHS.DEFAULTS_STEP_PRESETS, [
+      "own",
+      "theirs",
+    ]);
+  });
   it("updates defaults in the active scope", () => {
     const update = setup(SETTING_SCOPES.WORKSPACE);
     fireEvent.click(screen.getByLabelText("Add own to new workflows"));

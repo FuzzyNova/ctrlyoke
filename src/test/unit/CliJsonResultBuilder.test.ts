@@ -1052,6 +1052,41 @@ suite("CliJsonResultBuilder subWorkflowRuns from timeline events", () => {
     }).subWorkflowRuns;
   }
 
+  test("projects a settled workflow step attempt and its lifecycle timing", async () => {
+    const step = workflowStep("step-a", {
+      startedAt: 1_000,
+      completedAt: 5_000,
+      terminalStatus: "completed",
+    });
+    await startRun([step]);
+    await settle(queue(0), 0, c("step-a", 1), "completed", "step-a");
+    const projection = await new RunOutputResolver(
+      recorder
+    ).resolveAttemptProjection(manifestPath, [queue(0)], [], { workspaceRoot });
+    const result = buildCliJsonResult({
+      state: makeState([step], [], EXECUTION_STATES.COMPLETED, 1_000, 5_000),
+      promptFile: { steps: [step] },
+      workspaceRoot,
+      outputProjection: projection,
+    });
+    assert.strictEqual(result.steps[0].attempts, 1);
+    assert.deepStrictEqual(result.steps[0].lastAttempt, {
+      number: 1,
+      startReason: "initial",
+      terminalState: "completed",
+      reason: null,
+    });
+    assert.strictEqual(
+      result.steps[0].startedAt,
+      new Date(1_000).toISOString()
+    );
+    assert.strictEqual(
+      result.steps[0].completedAt,
+      new Date(5_000).toISOString()
+    );
+    assert.strictEqual(result.steps[0].durationMs, 4_000);
+  });
+
   /** A queue child is its step's segment (a plain stepId is its own) and attempt. */
   const c = (segment: string, attempt: number): ChildRunPathEntry => ({
     segment,

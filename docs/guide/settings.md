@@ -56,9 +56,9 @@ built-in defaults  →  user settings.json  →  workspace settings.json  →  C
   and a workspace rate wins when both files define the same model. The Model Pricing editor
   shows and saves only the selected scope's rates.
 - **Arrays replace.** A list set in the workspace file replaces the user file's list as a whole;
-  the two are not combined. The one exception is `permissions.trustedExternalRoots`: roots from
-  both files are combined, and the workspace's roots still need your approval before ctrlyoke
-  reads from them.
+  the two are not combined. There are two exceptions. `spelling.words` combines the words from
+  both files. `permissions.trustedExternalRoots` combines the roots from both files, and the
+  workspace's roots still need your approval before ctrlyoke reads from them.
 - **CLI flags apply last.** Options such as `--timeout` and `--script-timeout` override both
   files for that one command and are never written back. See [CLI](/cli/ctrlyoke).
 

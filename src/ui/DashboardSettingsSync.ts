@@ -27,7 +27,6 @@ import {
   TRUST_DECISIONS,
   getEffectiveParallelGroupWidth,
   getDashboardHostCapabilities,
-  SERVER_BIND_ADDRESSES,
 } from "../types/DashboardConstants";
 import type {
   DashboardHostActions,
@@ -1873,7 +1872,7 @@ export class DashboardSettingsSync {
     const bindAddress = serverSettings?.bindAddress ?? "127.0.0.1";
     const certificate = await this.certificateService.generate(
       certsDir,
-      bindAddress === SERVER_BIND_ADDRESSES.ALL_INTERFACES,
+      bindAddress,
       serverSettings?.publicHostname
     );
 

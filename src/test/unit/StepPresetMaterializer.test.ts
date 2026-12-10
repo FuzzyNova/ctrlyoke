@@ -277,7 +277,11 @@ suite("StepPresetMaterializer", () => {
     test("a same-key env placeholder is substituted without collision", () => {
       const preset: StepPreset = {
         params: { KEEP: {} },
-        step: { type: "script", script: "x", env: { KEEP: "{KEEP}" } } as ScriptStep,
+        step: {
+          type: "script",
+          script: "x",
+          env: { KEEP: "{KEEP}" },
+        } as ScriptStep,
       };
       const { step, literalEnvKeys } = materializeStepPreset(preset, {
         params: { KEEP: "2" },
@@ -426,6 +430,20 @@ suite("StepPresetMaterializer", () => {
         use: "tests",
         retryPrompt: "again",
       });
+    });
+
+    test("mcp visibility does not bake a carried condition reference", () => {
+      const visible = { ...carried };
+      const hidden = { ...carried, mcp: false };
+      const { step, conditionsPatch } = materializeStepPreset(preset, {
+        workflowConditions: { tests: visible },
+      });
+      assert.deepStrictEqual(conditionsPatch, {});
+      assert.deepStrictEqual((step as { endCondition: unknown }).endCondition, {
+        use: "tests",
+        retryPrompt: "again",
+      });
+      assert.ok(!jsonDeepEqual(visible, hidden));
     });
 
     test("different in the workflow → baked with the reference's overrides", () => {

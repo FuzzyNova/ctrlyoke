@@ -2,7 +2,13 @@ import { Log } from "../../utils/Log";
 import * as fs from "fs";
 import * as path from "path";
 import * as crypto from "crypto";
+import type {
+  ParallelGroupDefinition,
+  WorkflowStep,
+} from "../../types/CtrlYokeTypes";
+import { getContinuationQueueStart } from "../../utils/StepStatusDerivation";
 import {
+  RUN_BUNDLE_CONTINUATION_KINDS,
   RUN_BUNDLE_FILES,
   RUN_BUNDLE_KIND,
   RUN_BUNDLE_SCHEMA_VERSION,
@@ -300,6 +306,67 @@ export async function readRunBundleHeader(
       : {}),
     resolve: <T>(value: unknown): T => mapJsonStrings(value, resolve) as T,
   };
+}
+
+/** Why a bundle whose manifest disagrees with its runtime is view-only. */
+export const RUN_BUNDLE_CONTINUATION_MISMATCH_REASON =
+  "The bundle's continuation step does not match its runtime state, so it can only be imported view-only.";
+
+/** Where a bundle's continuation would really resume, per its runtime file. */
+export interface RunBundleContinuationStart {
+  steps: WorkflowStep[];
+  /** The queue index continuation enters, after any failed-step rewind. */
+  queueStart: number;
+  /**
+   * The manifest's `continuation.nextStep` names a different place than the
+   * runtime resumes from. Preview and import both treat the run as
+   * view-only, so a preview can never hide work continuation would run.
+   */
+  mismatch: boolean;
+}
+
+/**
+ * Derive where continuing an imported bundle starts. Continuation reads only
+ * the runtime file (with the manifest's execution state, as
+ * `normalizeImportedRuntime` writes it); `continuation.nextStep` is advisory
+ * metadata from the same untrusted bundle and is checked against it.
+ */
+export function getRunBundleContinuationStart(
+  header: Pick<
+    RunBundleHeader,
+    "manifest" | "runManifest" | "definition" | "runtime"
+  >
+): RunBundleContinuationStart {
+  const runtime = header.runtime as
+    | {
+        steps?: WorkflowStep[];
+        parallelGroups?: ParallelGroupDefinition[];
+        _runtime?: { currentIndex?: unknown };
+      }
+    | undefined;
+  const steps = (runtime?.steps ??
+    header.definition.steps ??
+    []) as WorkflowStep[];
+  const runtimeIndex = runtime?._runtime?.currentIndex;
+  const continuation = header.manifest.continuation;
+  const queueStart = getContinuationQueueStart({
+    executionState: continuation?.executionState,
+    currentIndex:
+      typeof runtimeIndex === "number"
+        ? runtimeIndex
+        : Array.isArray(runtime?.steps)
+          ? runtime.steps.length
+          : header.runManifest.stepCount,
+    steps,
+    parallelGroups: runtime?.parallelGroups,
+  });
+  const nextStep = continuation?.nextStep;
+  const mismatch =
+    nextStep?.kind === RUN_BUNDLE_CONTINUATION_KINDS.QUEUE
+      ? nextStep.stepIndex !== queueStart
+      : nextStep?.kind === RUN_BUNDLE_CONTINUATION_KINDS.FINAL_STEP &&
+        queueStart < steps.length;
+  return { steps, queueStart, mismatch };
 }
 
 /** Stream validated JSONL events, enforcing line and total event caps. */

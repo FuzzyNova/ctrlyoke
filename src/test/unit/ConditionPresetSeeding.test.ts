@@ -180,6 +180,19 @@ suite("Condition preset defaults", () => {
       assert.deepStrictEqual(clash.conditions, { committed: edited });
     });
 
+    test("keeps a default reference when the workflow preset differs only by mcp", () => {
+      const seeded = seedDefaultCondition(
+        { use: "committed" },
+        CONDITION_USE_SITES.END_CONDITION,
+        {},
+        { committed: { ...committed, mcp: false } }
+      );
+      assert.deepStrictEqual(seeded.condition, { use: "committed" });
+      assert.deepStrictEqual(seeded.conditions, {
+        committed: { ...committed, mcp: false },
+      });
+    });
+
     test("seeds an unresolvable reference as written, with a warning", () => {
       const seeded = seedDefaultCondition(
         { use: "missing" },

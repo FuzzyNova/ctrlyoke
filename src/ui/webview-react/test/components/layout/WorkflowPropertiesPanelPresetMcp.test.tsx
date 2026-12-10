@@ -222,4 +222,20 @@ describe("WorkflowPropertiesPanel preset MCP flag and unused warning", () => {
     expect(screen.queryByTestId("unused-presets-warning-count")).toBeNull();
     expect(screen.queryByRole("button", { name: "Remove unused" })).toBeNull();
   });
+
+  it("keeps a hidden condition used only by a workflow step preset", () => {
+    useSettingsStore.getState().setWorkflowProperties({
+      conditions: { committed: script({ mcp: false }) },
+      stepPresets: {
+        fix: { step: { prompt: "Fix", endCondition: { use: "committed" } } },
+      },
+    });
+    render(<WorkflowPropertiesPanel />);
+    fireEvent.click(toggle(/^Condition presets \(/));
+
+    expect(
+      screen.queryByTestId("condition-presets-committed-warning")
+    ).toBeNull();
+    expect(screen.queryByRole("button", { name: "Remove unused" })).toBeNull();
+  });
 });

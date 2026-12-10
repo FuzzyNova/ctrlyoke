@@ -78,7 +78,10 @@ import type {
   HistorySearchQuery,
   HistorySearchResponse,
 } from "../../types/WorkflowTimelineTypes";
-import { TIMELINE_EVENT_TYPES } from "../../types/WorkflowTimelineTypes";
+import {
+  TIMELINE_ATTEMPT_TERMINAL_STATES,
+  TIMELINE_EVENT_TYPES,
+} from "../../types/WorkflowTimelineTypes";
 import { HistorySearchService } from "../../core/orchestration/HistorySearchService";
 import {
   pageOutputText,
@@ -2480,6 +2483,64 @@ suite("CLI history inspection command handlers", () => {
     } finally {
       CliTerminalFormatter.renderPromptHeader = originalHeader;
       CliTerminalFormatter.renderFinalStepLabel = originalFinalLabel;
+    }
+  });
+
+  test("selects settled workflow attempts and validates their attempt range", async () => {
+    const key = "release" as WorkflowKey;
+    const prior = settledAttempt({
+      kind: FINAL_STEP_PHASES.QUEUE,
+      stepIndex: 0,
+    });
+    const workflow = settledAttempt({
+      kind: FINAL_STEP_PHASES.QUEUE,
+      stepIndex: 1,
+    });
+    const lifecycle: RunAttemptLifecycleEvent[] = [
+      {
+        eventType: TIMELINE_EVENT_TYPES.SUB_WORKFLOW_SETTLED,
+        target: workflow.attempt.target,
+        runIndex: workflow.attempt.runIndex,
+        attemptIndex: workflow.attempt.attemptIndex,
+        timestampMs: 2_000,
+        terminalState: TIMELINE_ATTEMPT_TERMINAL_STATES.COMPLETED,
+      },
+    ];
+    const resolver = new TestRunOutputResolver([prior, workflow], lifecycle);
+    const rendered: number[] = [];
+    const originalHeader = CliTerminalFormatter.renderPromptHeader;
+    CliTerminalFormatter.renderPromptHeader = ((data) => {
+      rendered.push(data.stepIndex);
+    }) as typeof originalHeader;
+    const deps = dependencies(
+      new TestLineageRepository([key], new Map(), new Map()),
+      historyManagerForShow(key),
+      resolver
+    );
+    try {
+      await showHistoryCommand(
+        { workflow: key, run: "3", step: "1", attempt: "1" },
+        new TestIo(),
+        deps
+      );
+      assert.deepStrictEqual(rendered, [1]);
+      rendered.length = 0;
+      await assert.rejects(
+        showHistoryCommand(
+          { workflow: key, run: "3", step: "1", attempt: "99" },
+          new TestIo(),
+          deps
+        ),
+        /valid attempts are 1 to 1/
+      );
+      await showHistoryCommand(
+        { workflow: key, run: "3", step: "latest" },
+        new TestIo(),
+        deps
+      );
+      assert.deepStrictEqual(rendered, [1]);
+    } finally {
+      CliTerminalFormatter.renderPromptHeader = originalHeader;
     }
   });
 

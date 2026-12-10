@@ -25,6 +25,7 @@ import {
   combinePresetLibraries,
   PresetDefaultCheckbox,
   PRESET_DEFAULT_LABEL,
+  usePresetDefaultSelection,
 } from "../../shared/PresetDefaultCheckbox";
 
 interface Props {
@@ -50,7 +51,11 @@ export function WorktreePresetsCard({
   const sources = settings.sources as Record<string, SettingSource>;
   const library = settings.worktreePresetsByScope?.[activeScope] ?? {};
   const otherScope = otherPresetScope(activeScope);
-  const checked = settings.defaultWorktreePresetsByScope?.[activeScope] ?? [];
+  const { checked } = usePresetDefaultSelection(
+    activeScope,
+    SETTING_PATHS.DEFAULTS_WORKTREE_PRESETS,
+    settings.defaultWorktreePresetsByScope ?? {}
+  );
   const [containerRef, narrow] = useElementNarrow(560);
   const combined: WorktreePresets = combinePresetLibraries(
     BUILT_IN_WORKTREE_PRESETS,
@@ -139,6 +144,7 @@ export function WorktreePresetsCard({
               name={name}
               checked={checked}
               onChange={writeDefaults}
+              path={SETTING_PATHS.DEFAULTS_WORKTREE_PRESETS}
             />
           )}
           renderDetails={(name) =>

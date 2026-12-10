@@ -4,7 +4,8 @@
  * `UNIFIED_PRESET_LIBRARY_PLAN.md`). Every write path (draft queue, run file,
  * inline projection) applies it through this one function, so the rule is the
  * same everywhere and is the one `InlineWorkflowExtract` uses
- * (`decidePresetCarry` over `jsonDeepEqual`), for each of the three catalogs:
+ * (`decidePresetCarry`, ignoring condition MCP visibility), for each of the
+ * three catalogs:
  *
  * - a name the target lacks is added;
  * - a name holding identical content is skipped;
@@ -18,6 +19,7 @@ import {
   PRESETS_PATCH_ACTIONS,
   PRESETS_PATCH_KIND_LABELS,
   PRESETS_PATCH_KIND_LIST,
+  PRESETS_PATCH_KINDS,
   type PresetsPatch,
   type PresetsPatchAction,
   type PresetsPatchKind,
@@ -27,6 +29,7 @@ import {
   decidePresetCarry,
   PRESET_CARRY_DECISIONS,
   PRESET_NAME_PATTERN,
+  conditionPresetsEquivalent,
 } from "../types/PresetResolution";
 import { getDeclaredPreset } from "./McpNamedPresets";
 import { jsonDeepEqual } from "./JsonDeepEqual";
@@ -99,7 +102,9 @@ export function mergePresetsPatch(
       const decision = decidePresetCarry(
         getDeclaredPreset(current, name),
         preset,
-        jsonDeepEqual
+        kind === PRESETS_PATCH_KINDS.CONDITIONS
+          ? conditionPresetsEquivalent
+          : jsonDeepEqual
       );
       if (decision === PRESET_CARRY_DECISIONS.BAKE) {
         throw new PresetsPatchConflictError(kind, name, action);

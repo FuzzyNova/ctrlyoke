@@ -187,31 +187,61 @@ suite("ChildRunLatestOutput", () => {
     ]);
   });
 
-  test("names the attempts whose script output it cut to its tail", () => {
-    const script = (stdout: string, attemptIndex: number) =>
+  test("names which script output streams it cut and snaps tails to a newline", () => {
+    const script = (stdout: string, stderr: string, attemptIndex: number) =>
       ({
         ...base(attemptIndex),
         eventType: TIMELINE_EVENT_TYPES.SCRIPT_EXECUTION_RECORDED,
-        payload: { command: "npm test", stdout, stderr: "", exitCode: 0 },
+        payload: { command: "npm test", stdout, stderr, exitCode: 0 },
       }) as WorkflowTimelineEvent;
+    const long = `x${"y".repeat(16 * 1024)}\nwhole kept line`;
     const state = addChildRunLatestOutputEvents(
       emptyChildRunLatestOutputState(),
       [
         aggregate([], false, 0),
-        script("short", 0),
+        script(long, "short", 0),
         aggregate([], false, 1),
-        script("y".repeat(20 * 1024), 1),
+        script("short", long, 1),
+        aggregate([], false, 2),
+        script(long, long, 2),
       ]
     );
     const latest = projectChildRunLatestOutput(state, MANIFEST, adapter);
     assert.deepStrictEqual(latest?.cutScriptOutput, [
-      cliEntryIdentityKey({ target: TARGET, runIndex: 0, attemptIndex: 1 }),
+      {
+        key: cliEntryIdentityKey({
+          target: TARGET,
+          runIndex: 0,
+          attemptIndex: 0,
+        }),
+        stdout: true,
+        stderr: false,
+      },
+      {
+        key: cliEntryIdentityKey({
+          target: TARGET,
+          runIndex: 0,
+          attemptIndex: 1,
+        }),
+        stdout: false,
+        stderr: true,
+      },
+      {
+        key: cliEntryIdentityKey({
+          target: TARGET,
+          runIndex: 0,
+          attemptIndex: 2,
+        }),
+        stdout: true,
+        stderr: true,
+      },
     ]);
     const kept = [...state.scripts.values()].at(-1);
     assert.ok(
       kept?.eventType === TIMELINE_EVENT_TYPES.SCRIPT_EXECUTION_RECORDED
     );
-    assert.strictEqual(kept.payload.stdout?.length, 16 * 1024);
+    assert.strictEqual(kept.payload.stdout, "whole kept line");
+    assert.strictEqual(kept.payload.stderr, "whole kept line");
   });
 
   test("never changes a state it was given", () => {

@@ -735,9 +735,11 @@ export class CoordinationParticipantRegistry {
    * nowhere else to keep it. Without `since`, a participant's first read
    * returns the newest page (older matches are only counted) and later reads
    * return what arrived since. An explicit `since` pages from there instead;
-   * it never moves the cursor backwards. A `from` filter leaves the cursor
-   * alone, since notes it skipped have not been read. A reader's own notes are
-   * left out unless `from` asks for them.
+   * it never moves the cursor backwards. An explicit `since` advances the
+   * cursor only when it is at or before the participant's current cursor, so a
+   * forward read does not mark skipped notes as read. A `from` filter leaves
+   * the cursor alone, since notes it skipped have not been read. A reader's
+   * own notes are left out unless `from` asks for them.
    */
   async readNotes(
     participantId: string,
@@ -761,9 +763,13 @@ export class CoordinationParticipantRegistry {
         0
       );
       const readThrough = result.nextCursor ?? boardHead;
-      const readCursor = filtered
-        ? participant.readCursor
-        : Math.max(participant.readCursor ?? 0, readThrough);
+      const contiguous =
+        options.since === undefined ||
+        options.since <= (participant.readCursor ?? 0);
+      const readCursor =
+        filtered || !contiguous
+          ? participant.readCursor
+          : Math.max(participant.readCursor ?? 0, readThrough);
       await this.refresh(participantId, transaction, {
         ...(readCursor !== undefined ? { readCursor } : {}),
       });
