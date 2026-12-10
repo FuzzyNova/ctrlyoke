@@ -1126,7 +1126,7 @@ function registerCommands(
     }
   );
 
-  // Queue as Sub-workflow (context menu) - appends one workflow step that runs the file as a child run
+  // Append as Sub-workflow (context menu) - appends one workflow step that runs the file as a child run
   const queueAsSubWorkflowFromContextCommand = vscode.commands.registerCommand(
     "ctrlyoke.queueAsSubWorkflowFromContext",
     (uri: vscode.Uri) =>
@@ -1135,7 +1135,7 @@ function registerCommands(
       )
   );
 
-  // Queue Next With ctrlyoke command (context menu) - appends prompts after current position
+  // Insert Steps Next (context menu) - inserts the file's steps after the current position
   const queueNextFromContextCommand = vscode.commands.registerCommand(
     "ctrlyoke.queueNextFromContext",
     async (uri: vscode.Uri) => {

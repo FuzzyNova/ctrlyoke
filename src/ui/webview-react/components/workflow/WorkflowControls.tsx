@@ -18,6 +18,7 @@ import { useQueueFilePicker } from "@hooks/useSubWorkflowFilePicker";
 import { useSubWorkflowChooser } from "@hooks/useSubWorkflowChooser";
 import { startNewBlankWorkflow } from "../../utils/newWorkflow";
 import {
+  APPEND_STEPS_FROM_FILE_LABELS,
   BUTTON_VARIANTS,
   INLINE_PROJECTION_UI_TEXT,
   QUEUE_POSITION,
@@ -44,9 +45,9 @@ interface WorkflowControlsProps {
  * Dropdown options:
  *   - From Template
  *   - Load from File
- *   - Queue File - only when queue exists
- *   - Queue as Sub-workflow (Append and Continue as Sub-workflow on a run)
- *     - only when queue exists
+ *   - Append Steps from File - only when queue exists
+ *   - Append as Sub-workflow - only when queue exists
+ *   Neither append starts the run; the user presses Start/Continue.
  *
  * Ctrl+N (new blank workflow) and Ctrl+Shift+N (new workflow from template)
  * are handled by the webview-level `useNewWorkflowKeyHandler` hook — see
@@ -226,25 +227,22 @@ export const WorkflowControls: React.FC<WorkflowControlsProps> = ({
       onClick: handleImportRun,
     },
     {
-      label: isViewingRun
-        ? "Append and Continue from File..."
-        : "Queue from File...",
+      // Draft or run alike: the file's steps are appended and nothing starts.
+      label: APPEND_STEPS_FROM_FILE_LABELS.menuItem,
       value: WORKFLOW_CONTROLS_MENU_VALUES.QUEUE_FILE,
       icon: <LucideIcon icon={ListEnd} />,
-      title: inlineUnavailableTitle,
+      title: inlineUnavailableTitle ?? APPEND_STEPS_FROM_FILE_LABELS.title,
       onClick: handleQueueFile,
       disabled: queueDisabled,
     },
     {
-      // A run continues with the step, as it does with the inline sibling's.
-      label: isViewingRun
-        ? SUB_WORKFLOW_QUEUE_LABELS.appendAndContinueAsSubWorkflow
-        : SUB_WORKFLOW_QUEUE_LABELS.queueAsSubWorkflow,
+      // Like Append Steps from File, it never starts the run.
+      label: SUB_WORKFLOW_QUEUE_LABELS.appendAsSubWorkflow,
       value: WORKFLOW_CONTROLS_MENU_VALUES.QUEUE_SUB_WORKFLOW,
       icon: <Icon name="list-ordered" />,
       title:
         inlineUnavailableTitle ??
-        SUB_WORKFLOW_QUEUE_LABELS.queueAsSubWorkflowTitle,
+        SUB_WORKFLOW_QUEUE_LABELS.appendAsSubWorkflowTitle,
       onClick: handleQueueSubWorkflow,
       disabled: queueDisabled,
     },

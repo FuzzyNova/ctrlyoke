@@ -2,7 +2,6 @@ import { useCallback } from "react";
 import { type ContextMenuEntry } from "@components/shared/ContextMenu";
 import { sendMessage } from "@messaging/sendMessage";
 import { useVsCodeApi } from "@hooks/useVsCodeApi";
-import { useUiStore } from "@store/uiStore";
 import { useIsViewingInlineProjection } from "./useIsViewingInlineProjection";
 import { MESSAGE_TYPES } from "@/types/messages";
 import {
@@ -11,12 +10,12 @@ import {
 } from "../utils/workflowMutation";
 import { getCtrlYokeFileKind } from "@root/utils/WorkflowFileKind";
 import {
+  APPEND_STEPS_FROM_FILE_LABELS,
   SUB_WORKFLOW_QUEUE_LABELS,
-  WORKFLOW_VIEW_ADDRESS_KIND,
 } from "@root/types/DashboardConstants";
 
 /**
- * Builds the Run/Load/Queue/Queue-as-sub-workflow actions shared by the
+ * Builds the Run/Load/Append Steps/Append-as-sub-workflow actions shared by the
  * workspace editor and explorer context menus. Returns no entries for a non-workflow file, so
  * callers can splice the result in unconditionally. Returns none inside an
  * inline projection either: each action loads, runs or appends to the parent.
@@ -26,10 +25,6 @@ export function useWorkflowFileMenuItems(): (
 ) => ContextMenuEntry[] {
   const vscode = useVsCodeApi();
   const isInlineProjection = useIsViewingInlineProjection();
-  const isRunView = useUiStore(
-    (state) =>
-      state.displayedViewAddress?.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN
-  );
 
   return useCallback(
     (filePath) => {
@@ -55,9 +50,10 @@ export function useWorkflowFileMenuItems(): (
           onClick: loadWorkflow,
         },
         {
-          label: isRunView ? "Append and Continue Workflow" : "Queue Workflow",
+          label: APPEND_STEPS_FROM_FILE_LABELS.fileMenuItem,
           icon: "codicon-list-ordered",
           disabled: false,
+          title: APPEND_STEPS_FROM_FILE_LABELS.title,
           onClick: () =>
             postWorkflowDefinitionMutation(vscode, {
               type: MESSAGE_TYPES.APPEND_FILE,
@@ -65,17 +61,15 @@ export function useWorkflowFileMenuItems(): (
             }),
         },
         {
-          // A run continues with the step, as it does with the inline sibling's.
-          label: isRunView
-            ? SUB_WORKFLOW_QUEUE_LABELS.appendAndContinueFileAsSubWorkflow
-            : SUB_WORKFLOW_QUEUE_LABELS.queueFileAsSubWorkflow,
+          // Like Append Steps to Workflow, it never starts the run.
+          label: SUB_WORKFLOW_QUEUE_LABELS.appendFileAsSubWorkflow,
           icon: "codicon-list-tree",
           disabled: false,
-          title: SUB_WORKFLOW_QUEUE_LABELS.queueFileAsSubWorkflowTitle,
+          title: SUB_WORKFLOW_QUEUE_LABELS.appendFileAsSubWorkflowTitle,
           onClick: () => postSubWorkflowAppend(vscode, { filePath }),
         },
       ];
     },
-    [vscode, isRunView, isInlineProjection]
+    [vscode, isInlineProjection]
   );
 }

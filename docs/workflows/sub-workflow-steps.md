@@ -491,14 +491,14 @@ Lanes from a named preset share that one worktree:
 
 Use a managed preset for parallel lanes.
 
-## Queuing a workflow file as a sub-workflow
+## Appending a workflow file as a sub-workflow {#queuing-a-workflow-file-as-a-sub-workflow}
 
 In VS Code, right-click a workflow file in the Explorer or on its editor tab,
 or use the **Run with ctrlyoke** menu in the editor title bar, and choose
-**Queue as Sub-workflow with ctrlyoke**. Like **Queue Steps with ctrlyoke**,
+**Append as Sub-workflow with ctrlyoke**. Like **Append Steps with ctrlyoke**,
 it appears once the active queue has at least one step.
 This adds one workflow step that runs the file as a child run, instead of
-copying the file's steps into the workflow the way **Queue Steps with
+copying the file's steps into the workflow the way **Append Steps with
 ctrlyoke** does. The child keeps its own settings and `worktree`, and its run is recorded in the parent run.
 
 The step goes onto the workflow the dashboard panel is showing:
@@ -506,7 +506,7 @@ The step goes onto the workflow the dashboard panel is showing:
 - If that workflow is running, pausing or paused, the step is added to the end
   of its queue and runs after the steps already queued.
 - If it is a run that has finished, stopped or failed, the step is added and
-  the run continues with it.
+  nothing starts. Press **Continue** to run it.
 - Otherwise it is added to the queue like any other step.
 
 In the dashboard, the same action is in three places. Each one puts the step on
@@ -514,11 +514,9 @@ the workflow you are viewing. The workspace viewer uses the file you
 right-clicked; the other two ask for the file, through VS Code's file picker in
 the panel or a workspace file list in the browser dashboard:
 
-- **New → Queue as Sub-workflow…**, while a workflow is open. While you view
-  a run it reads **Append and Continue as Sub-workflow…**.
-- In the workspace viewer, right-click a workflow file and choose **Queue as
-  Sub-workflow** (**Append and Continue as Sub-workflow** while you view a
-  run).
+- **New → Append as Sub-workflow…**, while a workflow is open.
+- In the workspace viewer, right-click a workflow file and choose **Append as
+  Sub-workflow**.
 - In the workflow dropdown, right-click the run you are viewing and choose
   **Queue Workflow to Run Next…** while it runs, pauses or once it has
   finished. The item is offered only on that run's row, so open a run before
@@ -563,7 +561,7 @@ File form shows:
   a missing or unusable file shows an advisory error below it. This check does
   not change the path or prevent saving; launch preflight checks it again when
   the step starts.
-  Either way a picked file is written the way **Queue as Sub-workflow** writes
+  Either way a picked file is written the way **Append as Sub-workflow** writes
   it: relative to the workspace when it is inside it, else absolute. A file
   the step could not start from, such as one outside the workspace and its
   trusted external roots, is refused with the message the step would fail
@@ -702,7 +700,7 @@ workflow.
   deleted banner until you restore the workflow or close it.
 - **Run, Pause and Stop act on its Test run.** Run is **Test run** (the bug
   icon), and Pause, Resume and Stop control the inline workflow's active Test
-  run (see [Test run](#test-run)). **Queue from File**, **Queue as
+  run (see [Test run](#test-run)). **Append Steps from File**, **Append as
   Sub-workflow** and **Duplicate Workflow** in the **New** menu are off.
   Browsing for a workflow file is unavailable too, but a typed path is kept.
 

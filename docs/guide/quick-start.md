@@ -40,8 +40,8 @@ Use one of these entry points:
 - `ctrlyoke: Run with ctrlyoke` from the **Run with ctrlyoke** submenu if you want to load and
   start in one step
 
-The **Run with ctrlyoke** submenu groups Run, Load, Queue Steps, and Queue Steps Next in file
-context menus and the editor title toolbar. Queue Steps and Queue Steps Next are hidden until
+The **Run with ctrlyoke** submenu groups Run, Load, Append Steps, and Insert Steps Next in file
+context menus and the editor title toolbar. Append Steps and Insert Steps Next are hidden until
 the active queue already contains at least one step.
 
 ## 4. Run the workflow

@@ -4,7 +4,7 @@ import { getErrorMessage } from "../utils/ErrorUtils";
 import { saveIfDirty } from "./VsCodeDocuments";
 
 /**
- * What the explorer's "Queue as Sub-workflow" command needs from the
+ * What the explorer's "Append as Sub-workflow" command needs from the
  * orchestrator: the sink an auto-save failure is raised on, and the queue
  * action itself.
  */

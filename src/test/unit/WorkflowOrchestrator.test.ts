@@ -7134,7 +7134,7 @@ suite("WorkflowOrchestrator explicit append and continue", () => {
     }
   });
 
-  test("appendFromFileForClient with a run-kind mutation parses the file and continues the addressed run", async () => {
+  test("appendFromFileForClient with a run-kind mutation appends the file's steps to the addressed run without continuing it", async () => {
     const workspace = await fs.mkdtemp(
       path.join(os.tmpdir(), "ctrlyoke-append-file-run-")
     );
@@ -7149,15 +7149,15 @@ suite("WorkflowOrchestrator explicit append and continue", () => {
       internal.promptFileParser = {
         parsePromptFile: async (filePath: string) => {
           parsedPath = filePath;
-          return { steps: [{ prompt: "from file" }] };
+          return {
+            steps: [{ prompt: "from file" }],
+            finalStep: { prompt: "the file's final step" },
+          };
         },
       };
-      let executed: [string, string, number] | undefined;
-      internal.buildWorkflowInstance = () => ({
-        executeContinuationAtRun: async (...args: [string, string, number]) => {
-          executed = args;
-        },
-      });
+      internal.buildWorkflowInstance = () => {
+        throw new Error("appending steps from a file must not run them");
+      };
       const descriptor = await internal.lineageRepository.readDescriptor(
         workspace,
         run.workflowKey
@@ -7178,16 +7178,75 @@ suite("WorkflowOrchestrator explicit append and continue", () => {
       );
 
       assert.strictEqual(parsedPath, "/fake/prompts.ctrlyoke.yaml");
-      assert.deepStrictEqual(executed?.slice(0, 3), [
-        run.workflowKey,
-        run.runRef,
-        2,
-      ]);
       const written = JSON.parse(
         await fs.readFile(run.workingFilePath, "utf8")
       );
       assert.strictEqual(written.steps.length, 2);
       assert.strictEqual(written.steps[1].prompt, "from file");
+      assert.strictEqual(written.definitionRevision, 2);
+      // Only the steps are copied; the file's workflow-level fields are not.
+      assert.strictEqual(written.finalStep, undefined);
+    } finally {
+      await fs.rm(workspace, { recursive: true, force: true });
+    }
+  });
+
+  test("appendFromFileForClient onto a run that is not resident keeps the file's parallel groups", async () => {
+    const workspace = await fs.mkdtemp(
+      path.join(os.tmpdir(), "ctrlyoke-append-file-groups-")
+    );
+    try {
+      const run = await createRun(workspace);
+      const { orchestrator, internal } = createHarness(
+        workspace,
+        run.workflowKey,
+        run.runRef
+      );
+      internal.promptFileParser = {
+        parsePromptFile: async () => ({
+          steps: [
+            { prompt: "lane a" },
+            { prompt: "lane b" },
+            { prompt: "after" },
+          ],
+          parallelGroups: [
+            { id: "lanes", startIndex: 0, endIndex: 1, failFast: false },
+          ],
+        }),
+      };
+      const descriptor = await internal.lineageRepository.readDescriptor(
+        workspace,
+        run.workflowKey
+      );
+
+      await orchestrator.appendFromFileForClient(
+        {
+          address: {
+            workflowKey: run.workflowKey,
+            kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+            runRef: run.runRef,
+          },
+          expectedDefinitionRevision: 1,
+          expectedDescriptorRevision: descriptor.revision,
+        },
+        "/fake/groups.ctrlyoke.yaml",
+        PANEL_CLIENT_ID
+      );
+
+      const written = JSON.parse(
+        await fs.readFile(run.workingFilePath, "utf8")
+      );
+      assert.strictEqual(written.steps.length, 4);
+      // The group now sits after the run's one existing step.
+      assert.deepStrictEqual(
+        (written.parallelGroups ?? []).map(
+          (group: { startIndex: number; endIndex: number }) => [
+            group.startIndex,
+            group.endIndex,
+          ]
+        ),
+        [[1, 2]]
+      );
     } finally {
       await fs.rm(workspace, { recursive: true, force: true });
     }
@@ -7475,7 +7534,7 @@ suite("WorkflowOrchestrator explicit append and continue", () => {
       EXECUTION_STATES.STOPPED,
       EXECUTION_STATES.ERROR,
     ]) {
-      test(`a ${status} run is continued with exactly one workspace-relative workflow step`, async () => {
+      test(`a ${status} run takes exactly one workspace-relative workflow step without being continued`, async () => {
         const run = await createRun(workspace);
         await patchRun(run.workingFilePath, (file) => {
           file._runtime.executionState = status;
@@ -7488,12 +7547,9 @@ suite("WorkflowOrchestrator explicit append and continue", () => {
         const parseCalls = stubParser(internal, {
           steps: [{ prompt: "child one" }, { prompt: "child two" }],
         });
-        let executed: unknown[] | undefined;
-        internal.buildWorkflowInstance = () => ({
-          executeContinuationAtRun: async (...args: unknown[]) => {
-            executed = args;
-          },
-        });
+        internal.buildWorkflowInstance = () => {
+          throw new Error("appending a sub-workflow must not run it");
+        };
 
         await orchestrator.appendFromFileForClient(
           await runMutation(run),
@@ -7504,10 +7560,6 @@ suite("WorkflowOrchestrator explicit append and continue", () => {
         );
 
         assert.deepStrictEqual(parseCalls, [childPath()]);
-        assert.deepStrictEqual(executed?.slice(0, 2), [
-          run.workflowKey,
-          run.runRef,
-        ]);
         const written = await readRun(run.workingFilePath);
         assert.strictEqual(written.steps.length, 2);
         assert.strictEqual(written.steps[1].type, STEP_TYPES.WORKFLOW);
@@ -7629,7 +7681,7 @@ suite("WorkflowOrchestrator explicit append and continue", () => {
         );
       });
 
-      test("a settled run is continued with exactly the one inline step, and its copy source is recorded under that step's key", async () => {
+      test("a settled run takes exactly the one inline step without being continued, and its copy source is recorded under that step's key", async () => {
         const run = await createRun(workspace);
         await patchRun(run.workingFilePath, (file) => {
           file._runtime.executionState = EXECUTION_STATES.COMPLETED;
@@ -7640,12 +7692,9 @@ suite("WorkflowOrchestrator explicit append and continue", () => {
           run.runRef
         );
         const parseCalls = stubParser(internal, undefined);
-        let executed: unknown[] | undefined;
-        internal.buildWorkflowInstance = () => ({
-          executeContinuationAtRun: async (...args: unknown[]) => {
-            executed = args;
-          },
-        });
+        internal.buildWorkflowInstance = () => {
+          throw new Error("appending a sub-workflow must not run it");
+        };
 
         await orchestrator.appendInlineSubWorkflowForClient(
           await runMutation(run),
@@ -7656,10 +7705,6 @@ suite("WorkflowOrchestrator explicit append and continue", () => {
         );
 
         assert.deepStrictEqual(parseCalls, []);
-        assert.deepStrictEqual(executed?.slice(0, 2), [
-          run.workflowKey,
-          run.runRef,
-        ]);
         const written = await readRun(run.workingFilePath);
         assert.strictEqual(written.steps.length, 2);
         assert.strictEqual(written.steps[1].type, STEP_TYPES.WORKFLOW);
@@ -8004,7 +8049,7 @@ suite("WorkflowOrchestrator explicit append and continue", () => {
         const isExpected = (error: unknown) =>
           error instanceof Error && error.message === expected;
 
-        // A settled run's continuation, and an unaddressed in-memory append.
+        // A settled run's addressed append, and an unaddressed in-memory append.
         await assert.rejects(
           orchestrator.appendFromFileForClient(
             await runMutation(run),
@@ -8047,7 +8092,7 @@ suite("WorkflowOrchestrator explicit append and continue", () => {
           APPEND_MODES.SUB_WORKFLOW
         );
 
-        assert.strictEqual(wasContinued(), true);
+        assert.strictEqual(wasContinued(), false);
         const written = await readRun(run.workingFilePath);
         assert.strictEqual(written.steps[1].workflow, outsidePath());
       });

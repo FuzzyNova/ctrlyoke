@@ -4714,7 +4714,7 @@ export function isQueuePosition(value: unknown): value is QueuePosition {
 }
 
 /**
- * How "Queue from File" adds a workflow file to a run: `steps` splices the
+ * How `APPEND_FILE` adds a workflow file to a workflow: `steps` splices the
  * file's steps into the run, `subWorkflow` appends one workflow step that
  * runs the file as a child run.
  */
@@ -7138,6 +7138,21 @@ export type SubWorkflowEditorForm =
   (typeof SUB_WORKFLOW_EDITOR_FORMS)[keyof typeof SUB_WORKFLOW_EDITOR_FORMS];
 
 /**
+ * Dashboard entry points that copy a workflow file's steps onto the displayed
+ * workflow (`APPEND_FILE` with `appendMode: steps`): the New split button and
+ * the workspace viewer's file menu. Only the steps are copied; the file's
+ * workflow-level fields are not, and a run is not continued.
+ */
+export const APPEND_STEPS_FROM_FILE_LABELS = {
+  menuItem: "Append Steps from File...",
+  fileMenuItem: "Append Steps to Workflow",
+  title:
+    "Copy a workflow file's steps onto the end of this workflow. Its workflow-level settings are not copied, and nothing starts",
+  pickerTitle: "Append Steps from Workflow File",
+  pickerAction: "Append Steps",
+} as const;
+
+/**
  * Dashboard entry points that queue a workflow file as one sub-workflow step
  * (`APPEND_FILE` with `appendMode: subWorkflow`): the workflow dropdown's row
  * menu, the New split button and the workspace viewer's file menus.
@@ -7150,21 +7165,19 @@ export const SUB_WORKFLOW_QUEUE_LABELS = {
   runAlongside: "Run Workflow Alongside Current Step…",
   runAlongsideTitle:
     "Pick a workflow file to run as a child run beside the step running now",
-  queueAsSubWorkflow: "Queue as Sub-workflow…",
-  queueAsSubWorkflowTitle:
-    "Add one step that runs a workflow file as a child run, instead of copying its steps",
-  /** The New menu's item while the view is a run: the run continues with it. */
-  appendAndContinueAsSubWorkflow: "Append and Continue as Sub-workflow…",
-  queueFileAsSubWorkflow: "Queue as Sub-workflow",
-  /** The workspace viewer's item while the view is a run. */
-  appendAndContinueFileAsSubWorkflow: "Append and Continue as Sub-workflow",
-  queueFileAsSubWorkflowTitle:
-    "Add one step that runs this file as a child run, instead of copying its steps",
+  /** The New menu's item, on a draft or a run alike: nothing starts. */
+  appendAsSubWorkflow: "Append as Sub-workflow…",
+  appendAsSubWorkflowTitle:
+    "Add one step that runs a workflow as a child run, instead of copying its steps. Nothing starts",
+  /** The workspace viewer's file-menu item, on a draft or a run alike. */
+  appendFileAsSubWorkflow: "Append as Sub-workflow",
+  appendFileAsSubWorkflowTitle:
+    "Add one step that runs this file as a child run, instead of copying its steps. Nothing starts",
   chooserTitle: "Choose a Workflow",
   browseFile: "Browse for a file…",
-  pickerTitle: "Queue Workflow File as Sub-workflow",
+  pickerTitle: "Append Workflow File as Sub-workflow",
   pickerAlongsideTitle: "Run Workflow File Alongside Current Step",
-  pickerAction: "Queue Sub-workflow",
+  pickerAction: "Append Sub-workflow",
   pickerAlongsideAction: "Run Alongside",
   externalRun:
     "This run is executing in another process; only Run Alongside can reach it",

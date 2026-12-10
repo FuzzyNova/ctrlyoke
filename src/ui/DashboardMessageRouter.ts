@@ -1628,7 +1628,7 @@ export class DashboardMessageRouter {
         position === QUEUE_POSITION.PARALLEL_WITH_CURRENT
           ? "run the workflow alongside the current step"
           : appendMode === APPEND_MODES.STEPS
-            ? "append and continue from file"
+            ? "append steps from file"
             : "queue the workflow as a sub-workflow";
       // Refused before any file is picked, on either branch: the steps-mode
       // picker path below has no failure channel of its own.
@@ -1643,64 +1643,40 @@ export class DashboardMessageRouter {
         );
         return;
       }
-      if (message.filePath) {
-        const mutation =
-          this.mutationCoordinator.asWorkflowDefinitionMutation(message);
-        const isRunAddressed =
-          mutation?.address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN;
-        try {
-          await this.getOrchestrator()?.appendFromFileForClient(
-            mutation,
-            this.resolveClientWorkflowFilePath(message.filePath),
-            ctx.clientId,
-            position,
-            appendMode
-          );
-        } catch (error) {
-          // Steps-mode drafts keep their original rethrow; a sub-workflow queue
-          // reports every refusal, since "run alongside" has no other channel.
-          if (!isRunAddressed && appendMode === APPEND_MODES.STEPS) {
-            throw error;
-          }
-          this.mutationCoordinator.showRunActionFailure(
-            ctx,
-            failureAction,
-            error
-          );
+      let filePath = message.filePath;
+      if (!filePath) {
+        const selectPath = this.hostDependencies.actions.selectWorkspacePath;
+        if (!selectPath) {
+          this.replyHostAction(ctx, DASHBOARD_HOST_ACTIONS.APPEND_FILE);
+          return;
         }
-        return;
+        filePath = await selectPath.call(this.hostDependencies.actions, {
+          kind: PATH_SELECTION_KINDS.FILE,
+          title: PATH_SELECTION_TITLES.APPEND_WORKFLOW,
+        });
+        if (!filePath) return;
       }
-      const selectPath = this.hostDependencies.actions.selectWorkspacePath;
-      if (!selectPath) {
-        this.replyHostAction(ctx, DASHBOARD_HOST_ACTIONS.APPEND_FILE);
-        return;
-      }
-      const filePath = await selectPath.call(this.hostDependencies.actions, {
-        kind: PATH_SELECTION_KINDS.FILE,
-        title: PATH_SELECTION_TITLES.APPEND_WORKFLOW,
-      });
-      if (!filePath) return;
-      if (appendMode === APPEND_MODES.STEPS) {
-        await this.getOrchestrator()?.appendFromFileForClient(
-          undefined,
-          this.resolveClientWorkflowFilePath(filePath),
-          ctx.clientId,
-          position
-        );
-        return;
-      }
-      // A sub-workflow queue is routed by its target's state, so it needs
-      // the address the client is viewing; the steps-mode picker path above
-      // keeps its original instance-bound behaviour.
+      // The native picker and the hosted modal take the same path: both carry
+      // the address the client is viewing, so an append onto a viewed run
+      // lands on that run rather than on whatever the client's instance holds.
+      const mutation =
+        this.mutationCoordinator.asWorkflowDefinitionMutation(message);
+      const isRunAddressed =
+        mutation?.address.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN;
       try {
         await this.getOrchestrator()?.appendFromFileForClient(
-          this.mutationCoordinator.asWorkflowDefinitionMutation(message),
+          mutation,
           this.resolveClientWorkflowFilePath(filePath),
           ctx.clientId,
           position,
           appendMode
         );
       } catch (error) {
+        // Steps-mode drafts keep their original rethrow; a sub-workflow queue
+        // reports every refusal, since "run alongside" has no other channel.
+        if (!isRunAddressed && appendMode === APPEND_MODES.STEPS) {
+          throw error;
+        }
         this.mutationCoordinator.showRunActionFailure(
           ctx,
           failureAction,

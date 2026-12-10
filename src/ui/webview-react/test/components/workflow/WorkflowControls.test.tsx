@@ -112,18 +112,20 @@ describe("WorkflowControls — dropdown options", () => {
     });
   });
 
-  it("'Queue from File' is disabled when no workflow is loaded", async () => {
+  it("'Append Steps from File' is disabled when no workflow is loaded", async () => {
     const user = userEvent.setup();
     render(<WorkflowControls />);
     await user.click(
       screen.getByRole("button", { name: /Open workflow menu/i })
     );
-    const queueItem = screen.getByRole("option", { name: /Queue from File/i });
+    const queueItem = screen.getByRole("option", {
+      name: /Append Steps from File/i,
+    });
     // The SplitButton option with disabled:true should render as disabled
     expect(queueItem).toBeDisabled();
   });
 
-  it("posts APPEND_FILE when 'Queue from File' clicked with a loaded workflow", async () => {
+  it("posts APPEND_FILE when 'Append Steps from File' clicked with a loaded workflow", async () => {
     const user = userEvent.setup();
     // Set a fileName so hasQueue = true
     useWorkflowStore.setState({ fileName: "/path/to/workflow.yaml" });
@@ -131,13 +133,15 @@ describe("WorkflowControls — dropdown options", () => {
     await user.click(
       screen.getByRole("button", { name: /Open workflow menu/i })
     );
-    await user.click(screen.getByRole("option", { name: /Queue from File/i }));
+    await user.click(
+      screen.getByRole("option", { name: /Append Steps from File/i })
+    );
     expect(postMessageSpy).toHaveBeenCalledWith({
       type: MESSAGE_TYPES.APPEND_FILE,
     });
   });
 
-  it("'Queue as Sub-workflow' is disabled when no workflow is loaded", async () => {
+  it("'Append as Sub-workflow' is disabled when no workflow is loaded", async () => {
     const user = userEvent.setup();
     render(<WorkflowControls />);
     await user.click(
@@ -145,7 +149,7 @@ describe("WorkflowControls — dropdown options", () => {
     );
     expect(
       screen.getByRole("option", {
-        name: SUB_WORKFLOW_QUEUE_LABELS.queueAsSubWorkflow,
+        name: SUB_WORKFLOW_QUEUE_LABELS.appendAsSubWorkflow,
       })
     ).toBeDisabled();
   });
@@ -166,15 +170,11 @@ describe("WorkflowControls — dropdown options", () => {
     await user.click(
       screen.getByRole("button", { name: /Open workflow menu/i })
     );
-    // Like the inline sibling, it says the run continues with the step.
-    expect(
-      screen.queryByRole("option", {
-        name: SUB_WORKFLOW_QUEUE_LABELS.queueAsSubWorkflow,
-      })
-    ).toBeNull();
+    // The run is not continued, so the label does not change on a run.
+    expect(screen.queryByText(/Continue as Sub-workflow/i)).toBeNull();
     await user.click(
       screen.getByRole("option", {
-        name: SUB_WORKFLOW_QUEUE_LABELS.appendAndContinueAsSubWorkflow,
+        name: SUB_WORKFLOW_QUEUE_LABELS.appendAsSubWorkflow,
       })
     );
     await user.click(screen.getByText(SUB_WORKFLOW_QUEUE_LABELS.browseFile));
@@ -194,7 +194,7 @@ describe("WorkflowControls — dropdown options", () => {
     });
   });
 
-  it("labels the option 'Append and Continue from File...' and attaches the run mutation when a promoted run is displayed", async () => {
+  it("keeps the 'Append Steps from File...' label and attaches the run mutation when a promoted run is displayed", async () => {
     const user = userEvent.setup();
     useWorkflowStore.setState({ fileName: "/path/to/workflow.yaml" });
     useUiStore.setState({
@@ -210,13 +210,11 @@ describe("WorkflowControls — dropdown options", () => {
     await user.click(
       screen.getByRole("button", { name: /Open workflow menu/i })
     );
-    expect(
-      screen.getByRole("option", { name: /Append and Continue from File/i })
-    ).toBeInTheDocument();
-    expect(screen.queryByText(/^Queue from File/i)).not.toBeInTheDocument();
+    // The run is not continued, so the label does not change on a run.
+    expect(screen.queryByText(/Continue from File/i)).not.toBeInTheDocument();
 
     await user.click(
-      screen.getByRole("option", { name: /Append and Continue from File/i })
+      screen.getByRole("option", { name: /Append Steps from File/i })
     );
     expect(postMessageSpy).toHaveBeenCalledWith({
       type: MESSAGE_TYPES.APPEND_FILE,

@@ -2,6 +2,7 @@ import React, { useCallback, useState } from "react";
 import { WorkflowFilePickerModal } from "@components/workflow/WorkflowFilePickerModal";
 import { isStandalone, useVsCodeApi } from "@hooks/useVsCodeApi";
 import {
+  APPEND_STEPS_FROM_FILE_LABELS,
   QUEUE_POSITION,
   SUB_WORKFLOW_QUEUE_LABELS,
   type QueuePosition,
@@ -90,15 +91,15 @@ function captureQueueTarget(): PendingQueueTarget {
   };
 }
 
-/** The hosted modal's labels for "Queue from File". */
+/** The hosted modal's labels for "Append Steps from File". */
 const QUEUE_FILE_PICKER_LABELS = {
-  title: "Queue Workflow File",
-  actionLabel: "Queue File",
+  title: APPEND_STEPS_FROM_FILE_LABELS.pickerTitle,
+  actionLabel: APPEND_STEPS_FROM_FILE_LABELS.pickerAction,
 } as const;
 
 /**
- * Pick a workflow file and queue its steps onto the displayed workflow
- * (New → Queue from File…), through `useWorkflowFilePicker`. Like
+ * Pick a workflow file and append its steps onto the displayed workflow
+ * (New → Append Steps from File…), through `useWorkflowFilePicker`. Like
  * `useSubWorkflowFilePicker`, the hosted modal posts the address and
  * revisions captured when the item was chosen.
  */

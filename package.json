@@ -235,19 +235,19 @@
       },
       {
         "command": "ctrlyoke.queueFromContext",
-        "title": "Queue Steps with ctrlyoke",
+        "title": "Append Steps with ctrlyoke",
         "category": "ctrlyoke",
         "icon": "$(add)"
       },
       {
         "command": "ctrlyoke.queueAsSubWorkflowFromContext",
-        "title": "Queue as Sub-workflow with ctrlyoke",
+        "title": "Append as Sub-workflow with ctrlyoke",
         "category": "ctrlyoke",
         "icon": "$(type-hierarchy-sub)"
       },
       {
         "command": "ctrlyoke.queueNextFromContext",
-        "title": "Queue Steps Next with ctrlyoke",
+        "title": "Insert Steps Next with ctrlyoke",
         "category": "ctrlyoke",
         "icon": "$(insert)"
       },

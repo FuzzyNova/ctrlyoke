@@ -70,10 +70,10 @@ Right-click a file or folder (long-press on a phone) for:
 - **Add File to ctrlyoke** / **Add Directory to ctrlyoke**, which adds a
   reference to the prompt editor
 - **View File History**, which opens the file's commits in Source Control
-- for workflow files: **Run Workflow**, **Load Workflow**, **Queue Workflow**
-  and **Queue as Sub-workflow**, which adds one step that runs the file as a
-  child run. While you view a run they read **Append and Continue Workflow**
-  and **Append and Continue as Sub-workflow**
+- for workflow files: **Run Workflow**, **Load Workflow**, **Append Steps to
+  Workflow**, which copies only the file's steps onto the end of the open
+  workflow, and **Append as Sub-workflow**, which adds one step that runs the
+  file as a child run. Neither starts the workflow
 - **Delete**
 
 ::: danger

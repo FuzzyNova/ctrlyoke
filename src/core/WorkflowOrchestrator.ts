@@ -2637,11 +2637,10 @@ export class WorkflowOrchestrator
   }
 
   /**
-   * A run-addressed mutation re-routes this legacy "Queue from File" action
-   * through the addressed continuation contract: a promoted run has no
-   * pending queue to append into, so appending necessarily means running the
-   * new tail. Draft/ephemeral targets keep the original instance-bound
-   * queue-only behavior.
+   * "Append Steps from File": copy a file's steps (never its workflow-level
+   * fields) onto the addressed workflow. Nothing starts: a run-addressed
+   * append writes the run's definition head and leaves Continue to the user;
+   * draft/ephemeral targets append to the client's instance queue.
    */
   async appendFromFileForClient(
     mutation: WorkflowDefinitionMutation | undefined,
@@ -2697,17 +2696,36 @@ export class WorkflowOrchestrator
           destinationDefinitionPath,
         })
       : parsed.steps;
-    await this.appendAndContinueAtRun(
-      mutation.address,
-      steps,
+    // Append only, as on a draft: the user continues the run when ready. A
+    // resident instance takes the steps in memory; otherwise the run head is
+    // written in place (the prompt editor's run-addressed Queue does the same).
+    const runAddress = {
+      workflowKey: mutation.address.workflowKey,
+      runRef: mutation.address.runRef,
+    };
+    await this.prepareDefinitionMutation(mutation, clientId);
+    await this.applyRunAddressedMutation(
+      runAddress,
+      clientId,
       mutation.expectedDefinitionRevision,
-      mutation.expectedDescriptorRevision,
-      clientId
+      (live) => live.appendFromFile(filePath, position),
+      // The file's parallel groups come along, as they do on the live path.
+      (root) =>
+        RunContinuationService.appendStepsToRun(
+          root,
+          runAddress,
+          { steps, parallelGroups: parsed.parallelGroups ?? [] },
+          mutation.expectedDefinitionRevision,
+          ConfigurationUtils.getGlobalMaxSteps(),
+          this.lineageRepository,
+          undefined,
+          position
+        ).then((written) => written.definitionRevision)
     );
   }
 
   /**
-   * The VS Code explorer's "Queue as Sub-workflow": queue onto whatever the
+   * The VS Code explorer's "Append as Sub-workflow": queue onto whatever the
    * panel is showing, addressed exactly as the dashboard's own queue action
    * would be, so a settled run it shows is continued rather than reopened
    * in memory.
@@ -2857,7 +2875,8 @@ export class WorkflowOrchestrator
    * Queue one sub-workflow step, routed by the target's state: a run
    * executing here (RUNNING/PAUSING/PAUSED) appends in memory and picks the
    * step up at its next boundary; a settled addressed run
-   * (COMPLETED/STOPPED/ERROR) appends and continues; an unaddressed draft
+   * (COMPLETED/STOPPED/ERROR) is appended to without being continued; an
+   * unaddressed draft
    * appends to its queue. `parallelWithCurrent` joins the step that is
    * running now instead. `source` supplies what differs between a file and an
    * inline definition; the routing is the same.
@@ -2897,21 +2916,34 @@ export class WorkflowOrchestrator
       return;
     }
     await source.validate();
-    // A settled run's continuation launches from the instance that holds
-    // it, when one is resident; otherwise from a fresh one.
-    await this.appendAndContinueAtRun(
+    // A settled run is appended to, not continued: the user starts it when
+    // ready. A resident instance takes the step in memory; otherwise the run
+    // head is written in place.
+    const addressed = mutation!;
+    await this.prepareDefinitionMutation(addressed, clientId);
+    await this.applyRunAddressedMutation(
       runAddress,
-      [
-        await source.stepFor(
-          this.findResidentInstanceForRun(
-            runAddress.workflowKey,
-            runAddress.runRef
-          )
+      clientId,
+      addressed.expectedDefinitionRevision,
+      async (resident) =>
+        source.appendToInstance(
+          resident,
+          position,
+          await source.stepFor(resident)
         ),
-      ],
-      mutation!.expectedDefinitionRevision,
-      mutation!.expectedDescriptorRevision,
-      clientId
+      async (root) =>
+        (
+          await RunContinuationService.appendStepsToRun(
+            root,
+            runAddress,
+            [await source.stepFor(undefined)],
+            addressed.expectedDefinitionRevision,
+            ConfigurationUtils.getGlobalMaxSteps(),
+            this.lineageRepository,
+            undefined,
+            position
+          )
+        ).definitionRevision
     );
   }
 

@@ -98,9 +98,9 @@ Focus on input validation and authentication logic.
 - **Panel** — load a workflow file and click Run
 - **Run with ctrlyoke** — right-click any prompt file in the Explorer or editor, or
   use the editor title toolbar, then choose **Run with ctrlyoke**
-- **Queue Steps with ctrlyoke** / **Queue Steps Next with ctrlyoke** — in the same submenu,
-  append a file's steps to an active queue; these actions appear only once the active queue
-  already contains steps
+- **Append Steps with ctrlyoke** / **Insert Steps Next with ctrlyoke** — in the same submenu,
+  add a file's steps to an active queue without starting it; these actions appear only once
+  the active queue already contains steps
 - **Terminal** — `ctrlyoke run <file>` runs a workflow from the [CLI](https://ctrlyoke.dev/docs/cli/), including in CI
 
 ---

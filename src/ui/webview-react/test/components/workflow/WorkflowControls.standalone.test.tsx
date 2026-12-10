@@ -70,7 +70,7 @@ describe("WorkflowControls bundle load choice in hosted mode", () => {
     });
   });
 
-  it("queues a picked file onto the view Queue from File was chosen on", () => {
+  it("queues a picked file onto the view Append Steps from File was chosen on", () => {
     useWorkflowStore.setState({ fileName: "/path/to/workflow.yaml" });
     const chosenOn = {
       workflowKey: "workflow-1" as never,
@@ -87,7 +87,7 @@ describe("WorkflowControls bundle load choice in hosted mode", () => {
       screen.getByRole("button", { name: /Open workflow menu/i })
     );
     fireEvent.click(
-      screen.getByRole("option", { name: /Append and Continue from File/i })
+      screen.getByRole("option", { name: /Append Steps from File/i })
     );
     expect(postMessage).not.toHaveBeenCalled();
 
@@ -106,7 +106,7 @@ describe("WorkflowControls bundle load choice in hosted mode", () => {
     fireEvent.change(screen.getByLabelText("Or enter a path"), {
       target: { value: "flows/steps.ctrlyoke.yaml" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Queue File" }));
+    fireEvent.click(screen.getByRole("button", { name: "Append Steps" }));
 
     expect(postMessage).toHaveBeenCalledWith({
       type: MESSAGE_TYPES.APPEND_FILE,
@@ -138,7 +138,7 @@ describe("WorkflowControls bundle load choice in hosted mode", () => {
     );
     fireEvent.click(
       screen.getByRole("option", {
-        name: SUB_WORKFLOW_QUEUE_LABELS.queueAsSubWorkflow,
+        name: SUB_WORKFLOW_QUEUE_LABELS.appendAsSubWorkflow,
       })
     );
     fireEvent.click(screen.getByText(SUB_WORKFLOW_QUEUE_LABELS.browseFile));

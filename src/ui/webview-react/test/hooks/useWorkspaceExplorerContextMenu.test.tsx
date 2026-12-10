@@ -15,6 +15,7 @@ import { MESSAGE_TYPES } from "@/types/messages";
 import {
   APPEND_MODES,
   QUEUE_POSITION,
+  APPEND_STEPS_FROM_FILE_LABELS,
   SUB_WORKFLOW_QUEUE_LABELS,
   WORKFLOW_VIEW_ADDRESS_KIND,
 } from "@root/types/DashboardConstants";
@@ -107,8 +108,8 @@ describe("useWorkspaceExplorerContextMenu workflow actions", () => {
   const workflowLabels = [
     "Run Workflow",
     "Load Workflow",
-    "Queue Workflow",
-    SUB_WORKFLOW_QUEUE_LABELS.queueFileAsSubWorkflow,
+    APPEND_STEPS_FROM_FILE_LABELS.fileMenuItem,
+    SUB_WORKFLOW_QUEUE_LABELS.appendFileAsSubWorkflow,
   ];
 
   it("offers workflow actions for a workflow file and loads it", () => {
@@ -147,7 +148,7 @@ describe("useWorkspaceExplorerContextMenu workflow actions", () => {
     fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
     fireEvent.click(
       screen.getByRole("menuitem", {
-        name: SUB_WORKFLOW_QUEUE_LABELS.queueFileAsSubWorkflow,
+        name: SUB_WORKFLOW_QUEUE_LABELS.appendFileAsSubWorkflow,
       })
     );
     expect(postMessage).toHaveBeenCalledWith({
@@ -158,7 +159,7 @@ describe("useWorkspaceExplorerContextMenu workflow actions", () => {
     });
   });
 
-  it("says the displayed run continues with the sub-workflow, as its inline sibling does", () => {
+  it("keeps the append labels on a displayed run, since nothing continues", () => {
     useUiStore.setState({
       displayedViewAddress: {
         workflowKey: "wf-1" as never,
@@ -178,18 +179,16 @@ describe("useWorkspaceExplorerContextMenu workflow actions", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
     expect(
-      screen.getByRole("menuitem", { name: "Append and Continue Workflow" })
+      screen.getByRole("menuitem", {
+        name: APPEND_STEPS_FROM_FILE_LABELS.fileMenuItem,
+      })
     ).toBeInTheDocument();
     expect(
       screen.getByRole("menuitem", {
-        name: SUB_WORKFLOW_QUEUE_LABELS.appendAndContinueFileAsSubWorkflow,
+        name: SUB_WORKFLOW_QUEUE_LABELS.appendFileAsSubWorkflow,
       })
     ).toBeInTheDocument();
-    expect(
-      screen.queryByRole("menuitem", {
-        name: SUB_WORKFLOW_QUEUE_LABELS.queueFileAsSubWorkflow,
-      })
-    ).toBeNull();
+    expect(screen.queryByText(/Continue/i)).toBeNull();
     useUiStore.setState({ displayedViewAddress: null });
   });
 

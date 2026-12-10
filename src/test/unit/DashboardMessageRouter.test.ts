@@ -2,7 +2,7 @@
  * DashboardMessageRouter — client-supplied workflow file paths.
  *
  * Dashboard clients name workflow files by path in two messages: LOAD_WORKFLOW
- * ("Load from File") and APPEND_FILE ("Queue from File"). Neither path is
+ * ("Load from File") and APPEND_FILE ("Append Steps from File"). Neither path is
  * guaranteed absolute — `WorkflowFilePickerModal`'s manual field is documented
  * as workspace-relative — and nothing downstream resolves one: the parser does a
  * bare `fs.readFile`, so a relative path silently resolves against the extension
@@ -1731,8 +1731,14 @@ suite("DashboardMessageRouter — client workflow file paths", () => {
         QUEUE_POSITION.NEXT,
         APPEND_MODES.SUB_WORKFLOW,
       ],
-      // The steps-mode picker path keeps its original instance-bound call.
-      [undefined, picked, PANEL_CLIENT_ID, QUEUE_POSITION.END, undefined],
+      // Steps mode carries the viewed address too, like the hosted modal.
+      [
+        mutation,
+        picked,
+        PANEL_CLIENT_ID,
+        QUEUE_POSITION.END,
+        APPEND_MODES.STEPS,
+      ],
     ]);
   });
 
