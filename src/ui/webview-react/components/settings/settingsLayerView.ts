@@ -2,6 +2,7 @@ import {
   SETTING_SCOPES,
   SETTING_SOURCE_CLI,
   type SettingWriteScope,
+  type WithheldSettingState,
 } from "@root/types/DashboardConstants";
 import type {
   FullGlobalSettings,
@@ -34,7 +35,7 @@ export interface SettingLayerState {
    * inherits from that layer: its inherited label already names it.
    */
   alsoSetIn?: SettingWriteScope;
-  withheldState?: "pending" | "denied";
+  withheldState?: WithheldSettingState;
 }
 
 function otherScope(scope: SettingWriteScope): SettingWriteScope {

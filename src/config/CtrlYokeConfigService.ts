@@ -21,10 +21,12 @@ import {
   SERVER_SENSITIVE_SETTING_PATHS,
   TRUST_DECISIONS,
   type SettingScope,
+  type WithheldSettingState,
   type SettingWriteScope,
 } from "../types/DashboardConstants";
 import {
   collectWorkspaceSensitiveSettingRequests,
+  findWithheldWorkspaceReplacement,
   getWithheldWorkspaceSensitiveSettings,
   getWithheldWorkspaceSensitiveEntries,
   removeUntrustedWorkspaceSensitiveSettings,
@@ -71,7 +73,7 @@ export interface WorkspaceSensitiveSettingState {
 export class WithheldWorkspaceSettingReplacementError extends Error {
   constructor(
     readonly settingPath: string,
-    readonly state: "pending" | "denied"
+    readonly state: WithheldSettingState
   ) {
     super(
       `Cannot replace the ${state} workspace value at ${settingPath} without explicit confirmation.`
@@ -508,71 +510,28 @@ export class CtrlYokeConfigService {
     if (
       scope === SETTING_SCOPES.WORKSPACE &&
       !options.replaceWithheld &&
-      !["defaults.hooks", "defaults.mcpServers"].includes(path)
+      // Entry-list settings keep withheld entries by merging them back below.
+      path !== SETTING_PATHS.DEFAULTS_HOOKS &&
+      path !== SETTING_PATHS.DEFAULTS_MCP_SERVERS
     ) {
       const identity = this.getWorkspaceTrustIdentity();
-      const workspace = backend.getAll();
-      const user = this.userBackend?.getAll() ?? {};
-      const withheld = collectWorkspaceSensitiveSettingRequests(
-        filterWorkspaceSettings(workspace as Record<string, unknown>),
-        user
-      ).filter((request) => {
-        const decision = identity
-          ? this.workspaceSettingsTrust.getDecision(identity, request)
-          : undefined;
-        return decision !== TRUST_DECISIONS.ALLOW;
-      });
-      const readAt = (root: unknown, target: string): unknown =>
-        target.split(".").reduce<unknown>((current, part) =>
-          current !== null && typeof current === "object"
-            ? (current as Record<string, unknown>)[part]
-            : undefined,
-          root
+      const replaced = findWithheldWorkspaceReplacement(
+        filterWorkspaceSettings(
+          backend.getAll() as Record<string, unknown>
+        ) as PartialCtrlYokeSettings,
+        this.userBackend?.getAll() ?? {},
+        path,
+        value,
+        (request) =>
+          identity
+            ? this.workspaceSettingsTrust.getDecision(identity, request)
+            : undefined
+      );
+      if (replaced) {
+        throw new WithheldWorkspaceSettingReplacementError(
+          replaced.settingPath,
+          replaced.state
         );
-      const mapRoots = [
-        SETTING_PATHS.CONDITION_PRESETS,
-        SETTING_PATHS.STEP_PRESETS,
-        SETTING_PATHS.WORKTREE_PRESETS,
-      ];
-      const sensitiveValueAt = (root: unknown, target: string): unknown => {
-        const mapRoot = mapRoots.find((candidate) =>
-          target.startsWith(`${candidate}.`)
-        );
-        if (mapRoot) {
-          const map = readAt(root, mapRoot);
-          return isPlainObject(map)
-            ? map[target.slice(mapRoot.length + 1)]
-            : undefined;
-        }
-        return readAt(root, target);
-      };
-      for (const request of withheld) {
-        if (
-          request.settingPath !== path &&
-          !request.settingPath.startsWith(`${path}.`)
-        ) {
-          continue;
-        }
-        const replacement =
-          request.settingPath === path
-            ? value
-            : sensitiveValueAt(
-                value,
-                request.settingPath.slice(path.length + 1)
-              );
-        if (
-          stableStringify(sensitiveValueAt(workspace, request.settingPath)) !==
-          stableStringify(replacement)
-        ) {
-          throw new WithheldWorkspaceSettingReplacementError(
-            request.settingPath,
-            identity &&
-              this.workspaceSettingsTrust.getDecision(identity, request) ===
-                TRUST_DECISIONS.DENY
-              ? "denied"
-              : "pending"
-          );
-        }
       }
     }
     if (

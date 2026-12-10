@@ -202,6 +202,7 @@ import type {
   STEER_ORIGIN_KINDS,
   WorkflowActionFailureReason,
   InsertStepSource,
+  WithheldSettingState,
 } from "./DashboardConstants";
 import type {
   HistoryClearPreview,
@@ -2227,7 +2228,7 @@ export interface FullGlobalSettings {
 /** Workspace sensitive values hidden by the trust filter; never includes values. */
 export interface WithheldWorkspaceSetting {
   settingPath: string;
-  state: "pending" | "denied";
+  state: WithheldSettingState;
   /** Present for withheld entries in a map setting. */
   entryNames?: string[];
 }

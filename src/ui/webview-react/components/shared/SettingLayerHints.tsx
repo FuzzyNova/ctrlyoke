@@ -1,3 +1,4 @@
+import { WITHHELD_SETTING_STATE_LABELS } from "@root/types/DashboardConstants";
 import type { useSettingLayerState } from "@components/settings/SettingsLayerContext";
 import { describeInheritance } from "@components/settings/settingsLayerView";
 import { SettingAlsoSetHint } from "./SettingAlsoSetHint";
@@ -27,8 +28,7 @@ export function SettingLayerHints({ layer }: { layer: LayerState }) {
       )}
       {layer.withheldState && (
         <span className="text-xxs italic text-description-fg" role="status">
-          Workspace value{" "}
-          {layer.withheldState === "pending" ? "pending approval" : "denied"}
+          Workspace value {WITHHELD_SETTING_STATE_LABELS[layer.withheldState]}
         </span>
       )}
       {layer.alsoSetIn && (

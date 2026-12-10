@@ -2,6 +2,9 @@ import {
   GLOBAL_SETTINGS_TABS,
   KEYBOARD_KEYS,
   DASHBOARD_HOST_CAPABILITIES,
+  SETTING_PATHS,
+  WITHHELD_SETTING_STATE_LABELS,
+  type WithheldSettingState,
 } from "@root/types/DashboardConstants";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useUiStore } from "@store/uiStore";
@@ -135,7 +138,7 @@ export function GlobalSettingsDrawer() {
     path: string;
     value: unknown;
     scope: SettingWriteScope;
-    state: "pending" | "denied";
+    state: WithheldSettingState;
     presetName?: string;
   } | null>(null);
   // In the home directory the workspace file is the user file, so there is
@@ -406,8 +409,8 @@ export function GlobalSettingsDrawer() {
       scope === SETTING_SCOPES.WORKSPACE ? withheldForPath(path) : undefined;
     if (
       withheld &&
-      !path.startsWith("defaults.hooks") &&
-      !path.startsWith("defaults.mcpServers")
+      !path.startsWith(SETTING_PATHS.DEFAULTS_HOOKS) &&
+      !path.startsWith(SETTING_PATHS.DEFAULTS_MCP_SERVERS)
     ) {
       const presetName = withheld.entryNames?.find(
         (name) => path === `${withheld.settingPath}.${name}`
@@ -780,7 +783,7 @@ export function GlobalSettingsDrawer() {
       >
         <p className="text-foreground">
           {pendingReplacement?.presetName
-            ? `A committed preset with that name is ${pendingReplacement.state === "pending" ? "pending approval" : "denied"}. Replace it?`
+            ? `A committed preset with that name is ${WITHHELD_SETTING_STATE_LABELS[pendingReplacement.state]}. Replace it?`
             : "This replaces the value committed in .ctrlyoke/settings.json. Replace it?"}
         </p>
       </Modal>

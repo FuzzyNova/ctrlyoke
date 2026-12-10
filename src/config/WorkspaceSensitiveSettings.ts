@@ -13,9 +13,35 @@ import {
   PERMISSION_CAPABILITY_KEYS,
   SANDBOX_MODE_ORDER,
   SETTING_PATHS,
+  TRUST_DECISIONS,
+  WITHHELD_SETTING_STATES,
   WORKSPACE_MCP_REGISTRY_TRUST_PATH,
   isRankNoWiderThan,
 } from "../types/DashboardConstants";
+
+type WorkspaceTrustDecision =
+  (typeof TRUST_DECISIONS)[keyof typeof TRUST_DECISIONS];
+
+/** Settings whose withheld values are tracked per named map entry. */
+const WITHHELD_MAP_SETTING_PATHS = [
+  SETTING_PATHS.CONDITION_PRESETS,
+  SETTING_PATHS.STEP_PRESETS,
+  SETTING_PATHS.WORKTREE_PRESETS,
+] as const;
+
+function withheldMapPathOf(settingPath: string): string | undefined {
+  return WITHHELD_MAP_SETTING_PATHS.find((candidate) =>
+    settingPath.startsWith(`${candidate}.`)
+  );
+}
+
+function withheldStateOf(
+  decision: WorkspaceTrustDecision | undefined
+): WithheldWorkspaceSetting["state"] {
+  return decision === TRUST_DECISIONS.DENY
+    ? WITHHELD_SETTING_STATES.DENIED
+    : WITHHELD_SETTING_STATES.PENDING;
+}
 import { stableStringify } from "../utils/StableJson";
 import { escapeUntrustedDisplayText } from "../utils/EscapeUntrustedDisplayText";
 import { classifyWorktreeDirectoryValue } from "../utils/WorktreeConfigShape";
@@ -748,25 +774,18 @@ export function getWithheldWorkspaceSensitiveSettings(
   user: PartialCtrlYokeSettings,
   getDecision: (
     request: WorkspaceSensitiveSettingRequest
-  ) => "allow" | "deny" | undefined
+  ) => WorkspaceTrustDecision | undefined
 ): WithheldWorkspaceSetting[] {
-  const mapPaths = [
-    SETTING_PATHS.CONDITION_PRESETS,
-    SETTING_PATHS.STEP_PRESETS,
-    SETTING_PATHS.WORKTREE_PRESETS,
-  ];
   const withheld = new Map<string, WithheldWorkspaceSetting>();
   for (const request of collectWorkspaceSensitiveSettingRequests(
     workspace,
     user
   )) {
     const decision = getDecision(request);
-    if (decision === "allow") continue;
-    const mapPath = mapPaths.find((candidate) =>
-      request.settingPath.startsWith(`${candidate}.`)
-    );
+    if (decision === TRUST_DECISIONS.ALLOW) continue;
+    const state = withheldStateOf(decision);
+    const mapPath = withheldMapPathOf(request.settingPath);
     if (mapPath) {
-      const state = decision === "deny" ? "denied" : "pending";
       const itemKey = `${mapPath}\u001f${state}`;
       let item = withheld.get(itemKey);
       if (!item) {
@@ -778,13 +797,58 @@ export function getWithheldWorkspaceSensitiveSettings(
     }
     withheld.set(request.settingPath, {
       settingPath: request.settingPath,
-      state: decision === "deny" ? "denied" : "pending",
+      state,
     });
   }
   return [...withheld.values()].map((item) => ({
     ...item,
     ...(item.entryNames ? { entryNames: item.entryNames.sort() } : {}),
   }));
+}
+
+/** Value of a sensitive setting path; a map entry name may contain dots. */
+function getSensitiveValueAt(root: unknown, settingPath: string): unknown {
+  const mapPath = withheldMapPathOf(settingPath);
+  if (!mapPath) return getAtPath(root, settingPath);
+  const map = getAtPath(root, mapPath);
+  return isPlainObject(map)
+    ? map[settingPath.slice(mapPath.length + 1)]
+    : undefined;
+}
+
+/**
+ * The first withheld workspace value that writing `value` at `path` would
+ * replace with something different, or undefined when the write keeps every
+ * withheld value as it is.
+ */
+export function findWithheldWorkspaceReplacement(
+  workspace: PartialCtrlYokeSettings,
+  user: PartialCtrlYokeSettings,
+  path: string,
+  value: unknown,
+  getDecision: (
+    request: WorkspaceSensitiveSettingRequest
+  ) => WorkspaceTrustDecision | undefined
+): WithheldWorkspaceSetting | undefined {
+  for (const request of collectWorkspaceSensitiveSettingRequests(
+    workspace,
+    user
+  )) {
+    const { settingPath } = request;
+    if (settingPath !== path && !settingPath.startsWith(`${path}.`)) continue;
+    const decision = getDecision(request);
+    if (decision === TRUST_DECISIONS.ALLOW) continue;
+    const replacement =
+      settingPath === path
+        ? value
+        : getSensitiveValueAt(value, settingPath.slice(path.length + 1));
+    if (
+      !valuesEqual(getSensitiveValueAt(workspace, settingPath), replacement)
+    ) {
+      return { settingPath, state: withheldStateOf(decision) };
+    }
+  }
+  return undefined;
 }
 
 /**

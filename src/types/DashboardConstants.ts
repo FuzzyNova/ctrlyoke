@@ -2195,6 +2195,26 @@ export const PREVIEW_PERMISSION_ACTIONS = {
   DENY: "deny",
 } as const;
 
+/**
+ * Why a workspace sensitive setting value is withheld by the trust filter:
+ * awaiting a decision, or denied.
+ */
+export const WITHHELD_SETTING_STATES = {
+  PENDING: "pending",
+  DENIED: "denied",
+} as const;
+export type WithheldSettingState =
+  (typeof WITHHELD_SETTING_STATES)[keyof typeof WITHHELD_SETTING_STATES];
+
+/** Dashboard wording for each withheld state, e.g. "Workspace value denied". */
+export const WITHHELD_SETTING_STATE_LABELS: Record<
+  WithheldSettingState,
+  string
+> = {
+  [WITHHELD_SETTING_STATES.PENDING]: "pending approval",
+  [WITHHELD_SETTING_STATES.DENIED]: "denied",
+};
+
 /** Durable trust-store decisions shared by workspace trust stores. */
 export const TRUST_DECISIONS = {
   ALLOW: "allow",
