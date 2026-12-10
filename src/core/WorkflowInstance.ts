@@ -183,6 +183,7 @@ import {
   type ApprovalDecision,
   INSERT_STEP_SOURCES,
   INSERT_STEP_SOURCE_LABELS,
+  RUN_CANCEL_CAUSES,
   type InsertStepSource,
 } from "../types/DashboardConstants";
 import type { IDashboardSink } from "../types/IDashboardSink";
@@ -1847,12 +1848,14 @@ export class WorkflowInstance
     const preservePausingWorktree =
       Boolean(this.executionWorkspace.worktree) &&
       status === EXECUTION_STATES.PAUSING;
-    if (
+    const cancelsRun =
       (status === EXECUTION_STATES.RUNNING ||
         status === EXECUTION_STATES.PAUSING ||
         this.preDispatchStartup !== undefined) &&
-      !preservePausingWorktree
-    ) {
+      !preservePausingWorktree;
+    // The address is read before stop(): the queue may release it once cancelled.
+    const cancelledRun = cancelsRun ? this.getRunAddress() : undefined;
+    if (cancelsRun) {
       await this.stop().catch((error) =>
         Log.warn(
           `[inst:${this.id.slice(0, 8)}] Failed to request stop during shutdown:`,
@@ -1882,6 +1885,23 @@ export class WorkflowInstance
 
     // Persist whatever the settle window produced (final aggregate, terminal status).
     await this.flushDurableState();
+
+    // Last, so the cancel's own runtime writes cannot drop it. It is how a run
+    // history can tell a host shutdown from a user stop (`hostShutdown`).
+    const stateRoot = this.getStateRoot();
+    if (cancelledRun && stateRoot && !cancelledRun.child) {
+      await WorkingFileManager.markCancelCauseAtRun(
+        stateRoot,
+        cancelledRun.workflowKey,
+        cancelledRun.runRef,
+        RUN_CANCEL_CAUSES.HOST_SHUTDOWN
+      ).catch((error) =>
+        Log.warn(
+          `[inst:${this.id.slice(0, 8)}] Failed to record the shutdown cause:`,
+          error
+        )
+      );
+    }
   }
 
   /**

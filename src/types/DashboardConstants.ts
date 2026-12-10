@@ -5184,7 +5184,7 @@ export const RUN_END_REASON_KINDS = {
   WORKTREE_COLLISION: "worktreeCollision",
   INTERRUPTED: "interrupted",
   GUARDRAIL: "guardrail",
-  /** Reserved: a host shutdown is stored the same as an interruption today. */
+  /** The host's deactivation cancelled the run (`RUN_CANCEL_CAUSES.HOST_SHUTDOWN`). */
   HOST_SHUTDOWN: "hostShutdown",
   PAUSED: "paused",
   UNKNOWN: "unknown",
@@ -5192,6 +5192,26 @@ export const RUN_END_REASON_KINDS = {
 
 export type RunEndReasonKind =
   (typeof RUN_END_REASON_KINDS)[keyof typeof RUN_END_REASON_KINDS];
+
+/**
+ * Why a run was cancelled, when something other than the user did it. Stored
+ * as the optional `_runtime.cancelCause`; it lasts until the run next starts.
+ */
+export const RUN_CANCEL_CAUSES = {
+  HOST_SHUTDOWN: "hostShutdown",
+} as const;
+
+export type RunCancelCause =
+  (typeof RUN_CANCEL_CAUSES)[keyof typeof RUN_CANCEL_CAUSES];
+
+/**
+ * The text a failed end condition's message starts with. The handler builds
+ * the message from these and `RunEndReasonDerivation` recognizes it by them.
+ */
+export const END_CONDITION_FAILURE_TEXT = {
+  PREFIX: "End condition failed",
+  VALIDATION_FAILED: "End condition validation failed.",
+} as const;
 
 /** Where a structured failure was detected. */
 export const FAILURE_SOURCES = {

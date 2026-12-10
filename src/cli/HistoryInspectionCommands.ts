@@ -5,6 +5,7 @@ import { WORKING_FILE_NAME } from "../utils/WorkflowPaths";
 import {
   deriveRunEndReason,
   deriveRunEndReasonFromRunFile,
+  runEndReasonFields,
   type RunFileEndFields,
 } from "../utils/RunEndReasonDerivation";
 import { readStoredHarnessQuotaSnapshots } from "../core/harness/shared/usage/HarnessUsageService";
@@ -439,14 +440,7 @@ async function deriveRunSummaryEndReason(
   } else {
     endReason = deriveRunEndReason(base);
   }
-  return {
-    endReason,
-    resumable: endReason.resumable,
-    ...(endReason.resumeAt !== undefined
-      ? { resumeAt: endReason.resumeAt }
-      : {}),
-    nextCommand: endReason.nextCommand,
-  };
+  return runEndReasonFields(endReason);
 }
 
 async function readRunEndFieldsFromDisk(

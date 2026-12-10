@@ -28,12 +28,14 @@ import type {
   WorkflowStopReason,
   WorkflowPauseReason,
   WorkspaceWorktreeOwnership,
+  RunEndReason,
 } from "@root/types/CtrlYokeTypes";
 import {
   formatRelativeWorktreePath,
   formatWorktreeOutcome,
   type WorktreeOutcomeSeverity,
 } from "@root/utils/formatWorktreeOutcome";
+import { RUN_END_REASON_LABELS } from "@root/utils/RunEndReasonDerivation";
 import { sendMessage } from "@messaging/sendMessage";
 import { worktreeSwitchNotice } from "@root/utils/WorktreeSwitchNotice";
 import { useUiStore } from "@store/uiStore";
@@ -67,6 +69,8 @@ export interface RunBannerData {
   executionState: ExecutionState;
   stopReason?: WorkflowStopReason;
   pauseReason?: WorkflowPauseReason;
+  /** Why the run ended and how to resume it; derived on the extension side. */
+  endReason?: RunEndReason;
   tokenTotals?: WorkflowTokenTotals;
   /** The run's active time; ticking while it is the live run. */
   duration?: RunDurationValue;
@@ -139,6 +143,7 @@ export const RunSummaryBanner: React.FC<RunSummaryBannerProps> = ({
   executionState,
   stopReason,
   pauseReason,
+  endReason,
   tokenTotals,
   duration,
   worktree,
@@ -269,6 +274,9 @@ export const RunSummaryBanner: React.FC<RunSummaryBannerProps> = ({
         >
           {stopReason.message}
         </div>
+      )}
+      {endReason && isEndedWithoutCompleting(executionState) && (
+        <EndReasonNotice reason={endReason} />
       )}
       {worktree && (
         <div className="flex min-w-0 flex-col gap-1 rounded-sm border border-widget-border px-2 py-1.5">
@@ -404,6 +412,73 @@ export const RunSummaryBanner: React.FC<RunSummaryBannerProps> = ({
     </div>
   );
 };
+
+function isEndedWithoutCompleting(state: ExecutionState): boolean {
+  return state === EXECUTION_STATES.ERROR || state === EXECUTION_STATES.STOPPED;
+}
+
+/** The runnable command inside a next-step note, or undefined when it names none. */
+export function runnableCommand(nextCommand: string): string | undefined {
+  const match = /ctrlyoke [^\n]+$/.exec(nextCommand);
+  return match ? match[0] : undefined;
+}
+
+/** Why a run ended and what to do next, as `ctrlyoke continue` would say it. */
+function EndReasonNotice({ reason }: { reason: RunEndReason }) {
+  const [copied, setCopied] = useState(false);
+  const command = runnableCommand(reason.nextCommand);
+  const handleCopy = useCallback(async () => {
+    if (!command) return;
+    try {
+      await writeClipboardText(command);
+    } catch {
+      return;
+    }
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 1200);
+  }, [command]);
+  const label = RUN_END_REASON_LABELS[reason.kind];
+  return (
+    <div
+      className="flex min-w-0 flex-col gap-0.5"
+      data-testid="run-end-reason"
+      role="status"
+    >
+      <div className="min-w-0 truncate text-warning-fg" title={reason.message}>
+        Ended: {label}
+        {reason.resumeAt !== undefined && (
+          <> &middot; resets {new Date(reason.resumeAt).toLocaleString()}</>
+        )}
+      </div>
+      <div className="flex min-w-0 items-center gap-1">
+        <span className="shrink-0">Next:</span>
+        {command ? (
+          <>
+            <code
+              className="min-w-0 truncate font-mono"
+              title={reason.nextCommand}
+            >
+              {reason.nextCommand}
+            </code>
+            <button
+              type="button"
+              onClick={handleCopy}
+              title="Copy the command"
+              aria-label="Copy the command"
+              className="icon-btn shrink-0 py-0 px-1"
+            >
+              <Icon name={copied ? "codicon-check" : "codicon-copy"} />
+            </button>
+          </>
+        ) : (
+          <span className="min-w-0 truncate" title={reason.nextCommand}>
+            {reason.nextCommand}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
 
 function PauseReason({ reason }: { reason: WorkflowPauseReason }) {
   const [now, setNow] = useState(() => Date.now());

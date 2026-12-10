@@ -320,6 +320,7 @@ const OutputSectionInner: React.FC = () => {
         stopReason:
           matchingHistoryMetadata?.stopReason ?? displayedRunSummary.stopReason,
         pauseReason,
+        endReason: displayedRunSummary.endReason,
         tokenTotals: displayedRunSummary.tokenTotals,
         duration: settledRunDuration(displayedRunSummary.activeExecutionMs),
         worktree:
@@ -337,6 +338,13 @@ const OutputSectionInner: React.FC = () => {
       executionState: liveWorkflowSummary?.executionState ?? executionState,
       stopReason: stopReason ?? displayedRunSummary.stopReason,
       pauseReason,
+      // The summary is as old as the view load; it describes this run's end
+      // only while it agrees with the live state, never a state it has left.
+      endReason:
+        displayedRunSummary.executionState ===
+        (liveWorkflowSummary?.executionState ?? executionState)
+          ? displayedRunSummary.endReason
+          : undefined,
       tokenTotals:
         liveWorkflowSummary?.tokenTotals ?? displayedRunSummary.tokenTotals,
       duration: liveWorkflowSummary

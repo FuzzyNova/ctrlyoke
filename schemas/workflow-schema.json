@@ -2049,6 +2049,11 @@
           "required": ["code", "threshold", "observed", "unit", "message"],
           "additionalProperties": false
         },
+        "cancelCause": {
+          "type": "string",
+          "enum": ["hostShutdown"],
+          "description": "Set when the editor or host shut down and cancelled the run, rather than the user stopping it. Cleared the next time the run starts."
+        },
         "pauseReason": {
           "type": "object",
           "description": "Why ctrlyoke itself paused the run at a step boundary. Present only while the run is pausing or paused, and cleared on resume.",

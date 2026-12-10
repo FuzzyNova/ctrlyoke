@@ -79,6 +79,8 @@ import {
   CLI_EVENT_TYPES,
   EXECUTION_MODES,
   EXECUTION_STATES,
+  FAILURE_KINDS,
+  RUN_END_REASON_KINDS,
   FINAL_STEP_PHASES,
   HARNESS_IDS,
   PARALLEL_GROUP_ADMISSION,
@@ -2097,6 +2099,48 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
       unset.steps[1].resumeSession,
       CTRLYOKE_SETTINGS_DEFAULTS.defaults.resumeSession
     );
+  });
+
+  test("workflow_status explains how a run that is not executing ended", async () => {
+    const server = await setup();
+    const run = await createRun("end-reason", "2026-01-01T00-00-00-000Z", {
+      stepCount: 2,
+      executionState: EXECUTION_STATES.ERROR,
+    });
+    const workingFile = JSON.parse(
+      await fs.readFile(run.runFilePath, "utf8")
+    ) as WorkingFile;
+    const failingStep = workingFile.steps![1];
+    failingStep._runtime = {
+      ...failingStep._runtime,
+      terminalStatus: PROMPT_TERMINAL_STATUS.FAILED,
+      failureKind: FAILURE_KINDS.HARNESS_ERROR,
+      failureMessage: "The harness crashed.",
+    };
+    await writeJoinedRunFileFixture(run.runFilePath, workingFile);
+    process.env.CTRLYOKE_WORKING_FILE = run.runFilePath;
+
+    const failed = responseJson(await server.invokeTool("workflow_status", {}));
+
+    assert.strictEqual(
+      failed.metadata.endReason.kind,
+      RUN_END_REASON_KINDS.HARNESS_ERROR
+    );
+    assert.strictEqual(failed.metadata.endReason.step, "1");
+    assert.strictEqual(failed.metadata.resumable, true);
+    assert.strictEqual(failed.metadata.resumeAt, undefined);
+    assert.strictEqual(
+      failed.metadata.nextCommand,
+      `ctrlyoke continue --workflow ${run.workflowKey} --run ${run.runRef}`
+    );
+
+    workingFile._runtime!.executionState = EXECUTION_STATES.RUNNING;
+    await writeJoinedRunFileFixture(run.runFilePath, workingFile);
+    const running = responseJson(
+      await server.invokeTool("workflow_status", {})
+    );
+    assert.strictEqual(running.metadata.endReason, undefined);
+    assert.strictEqual(running.metadata.nextCommand, undefined);
   });
 
   test("workflow_status lists the workflow's condition presets", async () => {

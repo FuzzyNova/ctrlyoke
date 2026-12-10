@@ -18,6 +18,11 @@
 
 import { namedWorktreeAdmissionIssue } from "./core/ParallelGroupPreflight";
 import { isChildRunAddress } from "./types/SubWorkflowTypes";
+import {
+  deriveRunEndReasonFromRunFile,
+  runEndReasonFields,
+  type RunFileEndFields,
+} from "./utils/RunEndReasonDerivation";
 import { ensureMinFsThreadpoolSize } from "./utils/ThreadPoolBootstrap";
 import { toError } from "./utils/ErrorUtils";
 import { Log } from "./utils/Log";
@@ -643,6 +648,14 @@ function gateableAppendOffsets(
   }
   return { steps, lanes };
 }
+
+/** States in which `workflow_status` explains how the run ended. */
+const RUN_NOT_EXECUTING_STATES: ReadonlySet<ExecutionState> = new Set([
+  EXECUTION_STATES.COMPLETED,
+  EXECUTION_STATES.STOPPED,
+  EXECUTION_STATES.ERROR,
+  EXECUTION_STATES.PAUSED,
+]);
 
 /** A running workflow step's child, as `workflow_status` reports it. */
 /** The run a tool resolved: its address, with `workflowKey`/`runRef` always the root run's. */
@@ -1807,6 +1820,33 @@ export class CtrlYokeMCPServer {
   }
 
   /**
+   * Why the selected run is not executing, and how to resume it. Nothing for a
+   * run that is executing, one that never started, or a child run (a child is
+   * resumed through its parent, so a top-level resume command would be wrong).
+   * The stored quota window is not read here: this server must stay free of
+   * the usage store, so a quota stop's reset time comes from the error text.
+   */
+  private endReasonMetadata(
+    selected: { workflowKey: WorkflowKey; runRef: RunRef; address: RunAddress },
+    queueData: RunFileEndFields,
+    executionState: ExecutionState
+  ) {
+    if (
+      selected.address.child ||
+      !RUN_NOT_EXECUTING_STATES.has(executionState)
+    ) {
+      return {};
+    }
+    return runEndReasonFields(
+      deriveRunEndReasonFromRunFile(queueData, {
+        executionState,
+        workflowKey: selected.workflowKey,
+        runRef: selected.runRef,
+      })
+    );
+  }
+
+  /**
    * Handle workflow_status tool invocation
    * Returns queue metadata and a one-row summary per step
    */
@@ -2097,6 +2137,7 @@ export class CtrlYokeMCPServer {
         remainingSteps: isUnlimited(maxSteps) ? -1 : maxSteps - allSteps.length,
         stopReason: runtime.stopReason ?? null,
         ...(runtime.pauseReason ? { pauseReason: runtime.pauseReason } : {}),
+        ...this.endReasonMetadata(selected, queueData, runtime.executionState),
         conditionPresets: summarizeMcpConditionPresets(
           queueData,
           ConfigurationUtils.getDefaultMaxRetries()

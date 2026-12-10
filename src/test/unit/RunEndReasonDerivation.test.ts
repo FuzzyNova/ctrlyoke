@@ -13,7 +13,9 @@ import {
   HARNESS_IDS,
   PAUSE_REASON_CODES,
   PROMPT_TERMINAL_STATUS,
+  RUN_CANCEL_CAUSES,
   RUN_END_REASON_KINDS,
+  END_CONDITION_FAILURE_TEXT,
   STEP_STATUS,
 } from "../../types/DashboardConstants";
 import type { HarnessQuotaSnapshot } from "../../types/UsageTypes";
@@ -294,5 +296,66 @@ suite("RunEndReasonDerivation", () => {
       RUN_END_REASON_KINDS.HARNESS_QUOTA_EXHAUSTED
     );
     assert.strictEqual(reason.step, "1");
+  });
+
+  test("a host shutdown cancel is hostShutdown, and resumable", () => {
+    const reason = deriveRunEndReason({
+      ...base,
+      executionState: EXECUTION_STATES.STOPPED,
+      cancelCause: RUN_CANCEL_CAUSES.HOST_SHUTDOWN,
+    });
+    assert.strictEqual(reason.kind, RUN_END_REASON_KINDS.HOST_SHUTDOWN);
+    assert.strictEqual(reason.resumable, true);
+    assert.strictEqual(reason.nextCommand, RESUME);
+  });
+
+  test("a cancelled step in a host-shutdown run is hostShutdown too", () => {
+    const reason = deriveRunEndReason(
+      failed({ kind: FAILURE_KINDS.USER_CANCELLED })
+    );
+    assert.strictEqual(reason.kind, RUN_END_REASON_KINDS.INTERRUPTED);
+    const shutdown = deriveRunEndReason({
+      ...failed({ kind: FAILURE_KINDS.USER_CANCELLED }),
+      cancelCause: RUN_CANCEL_CAUSES.HOST_SHUTDOWN,
+    });
+    assert.strictEqual(shutdown.kind, RUN_END_REASON_KINDS.HOST_SHUTDOWN);
+  });
+
+  test("a stopped run without a cancel cause stays interrupted", () => {
+    const reason = deriveRunEndReason({
+      ...base,
+      executionState: EXECUTION_STATES.STOPPED,
+    });
+    assert.strictEqual(reason.kind, RUN_END_REASON_KINDS.INTERRUPTED);
+  });
+
+  test("reads the cancel cause from a persisted run file", () => {
+    const reason = deriveRunEndReasonFromRunFile(
+      {
+        _runtime: {
+          executionState: EXECUTION_STATES.STOPPED,
+          cancelCause: RUN_CANCEL_CAUSES.HOST_SHUTDOWN,
+        },
+      },
+      {
+        executionState: EXECUTION_STATES.STOPPED,
+        workflowKey: "wf",
+        runRef: "run-1",
+      }
+    );
+    assert.strictEqual(reason.kind, RUN_END_REASON_KINDS.HOST_SHUTDOWN);
+  });
+
+  test("recognizes the end-condition messages the handler builds", () => {
+    for (const message of [
+      `${END_CONDITION_FAILURE_TEXT.PREFIX} after 3 retries.\n\nExpected: 0`,
+      `${END_CONDITION_FAILURE_TEXT.VALIDATION_FAILED}\n\nExpected: 0`,
+    ]) {
+      const reason = deriveRunEndReason(failed({ message }));
+      assert.strictEqual(
+        reason.kind,
+        RUN_END_REASON_KINDS.END_CONDITION_FAILED
+      );
+    }
   });
 });
