@@ -874,6 +874,99 @@ suite("CLI history inspection command handlers", () => {
       await fs.rm(root, { recursive: true, force: true });
     }
   });
+  test("history steps rolls a sub-workflow step up from its latest child attempt", async () => {
+    const root = await fs.mkdtemp(
+      path.join(os.tmpdir(), "ctrlyoke-history-rollup-")
+    );
+    const originalHome = process.env.CTRLYOKE_HOME;
+    process.env.CTRLYOKE_HOME = path.join(root, "state-home");
+    const savedLevel = chalk.level;
+    chalk.level = 0;
+    const key = "release" as WorkflowKey;
+    const runRef = "run-2026-09-20T12-00-00-000Z" as RunRef;
+    try {
+      const mixedLane = inlineWrapperStep(
+        "p1",
+        [
+          { stepId: "m1", prompt: "first" },
+          { stepId: "m2", prompt: "second" },
+        ],
+        { startedAt: 1_000, completedAt: 91_000, childRun: { attempt: 2 } }
+      );
+      const steadyLane = inlineWrapperStep(
+        "p2",
+        [{ stepId: "s1", prompt: "only" }],
+        { startedAt: 1_000, completedAt: 61_000, childRun: { attempt: 1 } }
+      );
+      await writeRootRunFixture({
+        stateRoot: root,
+        workflowKey: key,
+        runRef,
+        steps: [mixedLane, steadyLane],
+      });
+      // Attempt 1 was superseded; only attempt 2 may be reported.
+      const recorded = (model: string) => ({
+        startedAt: 1,
+        completedAt: 2,
+        harness: "codex-cli",
+        model,
+      });
+      await writeJoinedChildRunFixture({
+        stateRoot: root,
+        workflowKey: key,
+        runRef,
+        child: [{ segment: childSegmentOfInlineSegment("p1"), attempt: 2 }],
+        wrapper: mixedLane,
+        runtimeById: { m1: recorded("gpt-6"), m2: recorded("gpt-6-mini") },
+        runtime: { tokenTotals: { total: 4200, coverage: "complete" } },
+      });
+      await writeJoinedChildRunFixture({
+        stateRoot: root,
+        workflowKey: key,
+        runRef,
+        child: [{ segment: childSegmentOfInlineSegment("p2"), attempt: 1 }],
+        wrapper: steadyLane,
+        runtimeById: { s1: recorded("gpt-6") },
+      });
+      const deps = dependencies(
+        new TestLineageRepository([key], new Map(), new Map()),
+        historyManagerForShow(key),
+        new TestRunOutputResolver([]),
+        undefined,
+        root
+      );
+      const json = new TestIo();
+      await stepsHistoryCommand(
+        { workflow: key, run: "3", json: true },
+        json,
+        deps
+      );
+      const rows = JSON.parse(json.output[0]).steps;
+      assert.deepStrictEqual(
+        rows.map((row: Record<string, unknown>) => [
+          row.harness,
+          row.model,
+          row.elapsedSeconds,
+          row.attempts,
+          row.totalTokens,
+        ]),
+        [
+          ["codex-cli", "mixed", 90, 2, 4200],
+          ["codex-cli", "gpt-6", 60, 1, undefined],
+        ]
+      );
+      const text = new TestIo();
+      await stepsHistoryCommand({ workflow: key, run: "3" }, text, deps);
+      // Output line 0 is the header; the first step row follows it.
+      const mixedRow = text.output[1] ?? "";
+      assert.match(mixedRow, /codex-cli\s+mixed\s+1m30s\s+2\b/);
+    } finally {
+      chalk.level = savedLevel;
+      if (originalHome === undefined) delete process.env.CTRLYOKE_HOME;
+      else process.env.CTRLYOKE_HOME = originalHome;
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
   for (const variant of [
     {
       name: "with a tampered launch record",

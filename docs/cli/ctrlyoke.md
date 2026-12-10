@@ -128,6 +128,28 @@ fields as MCP `global_status` (including its optional recursive `children`), plu
 - `pid`, `lastHeartbeat`, `heartbeatAgeMs`: taken from `runner.json` whenever it
   exists, including stale locks; `null` when it has none.
 
+Each executing step and each running lane (a child run) also shows what it is
+doing, so a silent lane is easy to tell from a busy one. Text output prints
+`harness/model`, elapsed time, tokens so far, and how long ago the last output
+arrived, for example `claude-cli/opus-5  10m  150.0k tokens  last output 5s ago`.
+A `—` means the value is not known yet. JSON adds these optional fields:
+
+- `runningSteps[]` on a row: the run's own executing prompt and script steps
+  (several in a parallel group), each with `step` (1-based, or `null` for a
+  final-step pass), `finalStepPass`, `name`, `harness`, `model`,
+  `elapsedSeconds`, `tokens`, `lastOutputAt` and `lastOutputAgoSeconds`.
+  Sub-workflow steps appear as `children` instead.
+- `progress` on a child row: the same fields for the lane, plus `attempts`. A
+  lane's `harness` and `model` come from its running steps, and are `"mixed"`
+  when they differ. `tokens` is the lane's settled total plus the running
+  step's latest reading from `live-usage.json`.
+
+`lastOutputAt` is the newer of the run's `events.jsonl` modification time and the
+step's latest `live-usage.json` reading (epoch milliseconds). A lane has its own
+timeline, so its value is specific to that lane; steps running side by side in
+one run share a timeline, so their value is run-wide. The fields are left out,
+not zeroed, when unknown. MCP `global_status` does not include them.
+
 Use `--run` with `--workflow` to inspect a specific run.
 
 ## Exit codes
@@ -769,7 +791,7 @@ not counted as attempts of their own.
 
 JSON output is one object with `runRef`, `steps[]`, and `finalStep`. Each queue
 step carries its `selector`, `index`, `name`, `state`, `harness`, `model`,
-`elapsedSeconds`, `attempts`, and `prompt`; a step that is or was linked to a step preset also has `preset`; a queue step that will run next in a
+`elapsedSeconds`, `attempts`, and `prompt`; a sub-workflow step reports its latest child attempt instead of its own (empty) values: `harness` and `model` are the child's steps' recorded values, or `"mixed"` when they differ; `elapsedSeconds` is the step's start-to-finish time, or the time since it started while it runs; `attempts` is the child attempt number; and `totalTokens` is the child run's token total when recorded. A step that is or was linked to a step preset also has `preset`; a queue step that will run next in a
 non-terminal run also has `next: true`. Absent values are `null`.
 `finalStep` uses `selector: "final"` and lists `passes[]`, one per final-step
 pass, each with its own `selector` (`final:1`, `final:2`, …), `pass`, `state`,

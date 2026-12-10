@@ -23,6 +23,7 @@ import {
   inlineWrapperStep,
   writeJoinedChildRunFixture,
 } from "../helpers/childRunTree";
+import { LIVE_USAGE_SCHEMA_VERSION } from "../../utils/LiveUsageFile";
 import { writeTrustedRunFile } from "../helpers/trustedRunFile";
 
 /** A one-level inline wrapper whose body has `count` prompt steps. */
@@ -56,6 +57,8 @@ async function writeJoinedTree(
     wrapper: SubWorkflowStep;
     state: ExecutionState;
     currentIndex?: number;
+    runtimeById?: Record<string, Record<string, unknown>>;
+    runtime?: Record<string, unknown>;
   }[]
 ): Promise<void> {
   const runFile = WorkflowPaths.runFilePath(stateRoot, workflowKey, runRef);
@@ -76,6 +79,8 @@ async function writeJoinedTree(
       wrapper: child.wrapper,
       state: child.state,
       currentIndex: child.currentIndex,
+      runtimeById: child.runtimeById,
+      runtime: child.runtime,
     });
 }
 
@@ -544,5 +549,256 @@ suite("GlobalWorkflowStatusService", () => {
       result.workflows[0].children?.[0].children?.[0].child,
       "abcdef120000#1/nested#1"
     );
+  });
+
+  suite("progress", () => {
+    const NOW = 10_000_000;
+    const workflowKeyFor = (key: string) => key as WorkflowKey;
+
+    /** Writes a live-usage.json holding one running-step reading. */
+    async function writeLiveUsage(
+      runDirectory: string,
+      stepId: string,
+      total: number,
+      asOf: number
+    ): Promise<void> {
+      await fs.writeFile(
+        path.join(runDirectory, "live-usage.json"),
+        JSON.stringify({
+          schemaVersion: LIVE_USAGE_SCHEMA_VERSION,
+          steps: {
+            [stepId]: {
+              target: stepId,
+              attemptIndex: 0,
+              tokens: { prompt: 1, completion: 1, total },
+              asOf,
+            },
+          },
+        })
+      );
+    }
+
+    /** Makes a run's timeline look last written at `at` (epoch ms). */
+    async function touchEvents(runDirectory: string, at: number) {
+      const eventsPath = path.join(runDirectory, "events.jsonl");
+      await fs.appendFile(eventsPath, "");
+      await fs.utimes(eventsPath, new Date(at), new Date(at));
+    }
+
+    async function setup() {
+      root = await fs.mkdtemp(
+        path.join(os.tmpdir(), "ctrlyoke-global-status-progress-")
+      );
+      const repository = new WorkflowLineageRepository();
+      const { workflowKey } = await repository.createLineage(
+        root,
+        "lanes",
+        "Lanes"
+      );
+      const runRef = "run-2026-01-01T00-00-00-000Z" as RunRef;
+      await repository.updateDescriptor(root, workflowKey, (d) => ({
+        ...d,
+        latestRunRef: runRef,
+      }));
+      const laneA = [{ segment: "lane-a", attempt: 1 }];
+      const laneB = [{ segment: "lane-b", attempt: 1 }];
+      const wrapperA = inlineWrapperStep(
+        "lane-a",
+        [
+          { stepId: "lane-a-body-0", prompt: "a0" },
+          { stepId: "lane-a-body-1", prompt: "a1" },
+        ],
+        { startedAt: NOW - 600_000, childRun: { attempt: 1 } }
+      );
+      const wrapperB = inlineWrapperStep(
+        "lane-b",
+        [
+          { stepId: "lane-b-body-0", prompt: "b0" },
+          { stepId: "lane-b-body-1", prompt: "b1" },
+        ],
+        { startedAt: NOW - 3_600_000, childRun: { attempt: 1 } }
+      );
+      const rootStep = {
+        prompt: "root work",
+        name: "Root work",
+        _runtime: {
+          stepId: "root-step",
+          startedAt: NOW - 120_000,
+          harness: "codex-cli" as const,
+          model: "gpt-6",
+        },
+      };
+      await writeJoinedTree(
+        root,
+        workflowKey,
+        runRef,
+        {
+          harness: "codex-cli",
+          model: "gpt-6",
+          steps: [wrapperA, wrapperB, rootStep],
+          _runtime: {
+            currentIndex: 0,
+            executionState: EXECUTION_STATES.RUNNING,
+          },
+        },
+        [
+          {
+            path: laneA,
+            wrapper: wrapperA,
+            state: EXECUTION_STATES.RUNNING,
+            currentIndex: 1,
+            runtimeById: {
+              "lane-a-body-0": {
+                startedAt: 1,
+                completedAt: 2,
+                harness: "codex-cli",
+                model: "gpt-6",
+              },
+              "lane-a-body-1": {
+                startedAt: NOW - 60_000,
+                harness: "claude-cli",
+                model: "opus-5",
+              },
+            },
+            runtime: {
+              tokenTotals: { total: 1000, coverage: "complete" },
+            },
+          },
+          {
+            path: laneB,
+            wrapper: wrapperB,
+            state: EXECUTION_STATES.RUNNING,
+            currentIndex: 0,
+            runtimeById: {
+              "lane-b-body-0": {
+                startedAt: NOW - 3_000_000,
+                harness: "codex-cli",
+                model: "gpt-6",
+              },
+              "lane-b-body-1": {
+                startedAt: NOW - 3_000_000,
+                harness: "codex-cli",
+                model: "gpt-6-mini",
+              },
+            },
+          },
+        ]
+      );
+      await fs.writeFile(
+        WorkflowPaths.runnerLockPath(root, workflowKey),
+        JSON.stringify({
+          schemaVersion: CURRENT_SCHEMA_VERSIONS[PERSISTED_STORES.RUNNER_LOCK],
+          workflowKey,
+          runRef,
+          runner: RUNNER_IDS.CLI,
+          pid: process.pid,
+          ownerToken: "status",
+          startedAt: 1,
+          lastHeartbeat: Date.now(),
+          executingChildren: [laneA, laneB],
+        })
+      );
+      const runDirectory = WorkflowPaths.runDir(root, workflowKey, runRef);
+      const dirOf = (child: typeof laneA) =>
+        WorkflowPaths.childRunDir(root!, workflowKey, runRef, child);
+      return {
+        repository,
+        workflowKey,
+        runRef,
+        runDirectory,
+        laneADir: dirOf(laneA),
+        laneBDir: dirOf(laneB),
+      };
+    }
+
+    test("is off by default so MCP global_status keeps its shape", async () => {
+      const fixture = await setup();
+      const result = await new GlobalWorkflowStatusService(
+        root!,
+        fixture.repository
+      ).getStatus({ workflowKey: fixture.workflowKey });
+      const row = result.workflows[0];
+      assert.strictEqual(row.runningSteps, undefined);
+      assert.ok(row.children?.length);
+      assert.ok(row.children.every((child) => child.progress === undefined));
+    });
+
+    test("reports each lane's harness, model, elapsed, tokens and last output", async () => {
+      const fixture = await setup();
+      await writeLiveUsage(
+        fixture.laneADir,
+        "lane-a-body-1",
+        150,
+        NOW - 30_000
+      );
+      await touchEvents(fixture.laneADir, NOW - 5_000);
+      await touchEvents(fixture.laneBDir, NOW - 1_800_000);
+      const service = new GlobalWorkflowStatusService(
+        root!,
+        fixture.repository,
+        undefined,
+        undefined,
+        { includeProgress: true, now: () => NOW }
+      );
+      const row = (
+        await service.getStatus({ workflowKey: fixture.workflowKey })
+      ).workflows[0];
+      const lane = (name: string) =>
+        row.children?.find((child) => child.stepName === name)?.progress;
+      assert.deepStrictEqual(lane("lane-a"), {
+        harness: "claude-cli",
+        model: "opus-5",
+        elapsedSeconds: 600,
+        attempts: 1,
+        // The child's settled total plus the running step's live reading.
+        tokens: 1150,
+        lastOutputAt: NOW - 5_000,
+        lastOutputAgoSeconds: 5,
+      });
+      // Two running steps on different models roll up as "mixed"; a lane
+      // whose timeline went quiet half an hour ago says so.
+      const quiet = lane("lane-b");
+      assert.strictEqual(quiet?.harness, "codex-cli");
+      assert.strictEqual(quiet?.model, "mixed");
+      assert.strictEqual(quiet?.elapsedSeconds, 3600);
+      assert.strictEqual(quiet?.lastOutputAgoSeconds, 1800);
+      assert.strictEqual(quiet?.tokens, undefined);
+    });
+
+    test("reports the run's own running steps, with the live reading", async () => {
+      const fixture = await setup();
+      await writeLiveUsage(fixture.runDirectory, "root-step", 777, NOW - 2_000);
+      const row = (
+        await new GlobalWorkflowStatusService(
+          root!,
+          fixture.repository,
+          undefined,
+          undefined,
+          { includeProgress: true, now: () => NOW }
+        ).getStatus({ workflowKey: fixture.workflowKey })
+      ).workflows[0];
+      assert.deepStrictEqual(
+        row.runningSteps?.map((step) => ({
+          step: step.step,
+          name: step.name,
+          harness: step.harness,
+          model: step.model,
+          elapsedSeconds: step.elapsedSeconds,
+          tokens: step.tokens,
+        })),
+        [
+          {
+            step: 3,
+            name: "Root work",
+            harness: "codex-cli",
+            model: "gpt-6",
+            elapsedSeconds: 120,
+            tokens: 777,
+          },
+        ]
+      );
+      assert.ok(row.runningSteps?.[0].lastOutputAgoSeconds !== undefined);
+      assert.strictEqual(workflowKeyFor(row.workflowKey), fixture.workflowKey);
+    });
   });
 });

@@ -17,7 +17,15 @@ import type { RunRef, WorkflowKey } from "../../types/CtrlYokeTypes";
 import type { ChildRunAddress } from "../../types/SubWorkflowTypes";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { readWorkflowLockInspection } from "../../utils/WorkflowLockInspector";
-import { childRunFilePath } from "../helpers/childRunTree";
+import {
+  childRunFilePath,
+  inlineWrapperStep,
+  writeJoinedChildRunFixture,
+} from "../helpers/childRunTree";
+import { writeTrustedRunFile } from "../helpers/trustedRunFile";
+import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
+import { LIVE_USAGE_SCHEMA_VERSION } from "../../utils/LiveUsageFile";
+import chalk from "chalk";
 
 suite("CliStatusCommand", () => {
   let root: string;
@@ -510,5 +518,158 @@ suite("CliStatusCommand", () => {
       ),
       { message: "status: --run requires --workflow" }
     );
+  });
+
+  test("shows lane progress and how long each lane has been quiet", async () => {
+    const savedLevel = chalk.level;
+    chalk.level = 0;
+    try {
+      const now = 10_000_000;
+      const laneA = [{ segment: "lane-a", attempt: 1 }];
+      const laneB = [{ segment: "lane-b", attempt: 1 }];
+      const workspace = await createWorkspace(true, {
+        lastHeartbeat: now,
+        executingChildren: [laneA, laneB],
+      });
+      const workflowKey = "status-workflow-2026-01-01T00-00-00" as WorkflowKey;
+      const runRef = "run-2026-01-01T00-00-00-000Z" as RunRef;
+      const wrapperA = inlineWrapperStep(
+        "lane-a",
+        [{ stepId: "lane-a-body-0", prompt: "a0" }],
+        { startedAt: now - 600_000, childRun: { attempt: 1 } }
+      );
+      const wrapperB = inlineWrapperStep(
+        "lane-b",
+        [{ stepId: "lane-b-body-0", prompt: "b0" }],
+        { startedAt: now - 3_600_000, childRun: { attempt: 1 } }
+      );
+      const runFile = WorkflowPaths.runFilePath(root, workflowKey, runRef);
+      await writeTrustedRunFile(runFile, {
+        startedAt: 1_000,
+        definitionRevision: 1,
+        harness: "codex-cli",
+        model: "gpt-6-luna",
+        steps: [wrapperA, wrapperB],
+        _runtime: {
+          currentIndex: 0,
+          executionState: EXECUTION_STATES.RUNNING,
+        },
+      });
+      await new TimelineRecorder().initializeRunAt(
+        path.dirname(runFile),
+        workflowKey,
+        1,
+        1,
+        EXECUTION_STATES.RUNNING
+      );
+      const lanes = [
+        {
+          path: laneA,
+          wrapper: wrapperA,
+          stepId: "lane-a-body-0",
+          model: "gpt-6",
+          tokens: 150_000,
+          quietMs: 5_000,
+        },
+        {
+          path: laneB,
+          wrapper: wrapperB,
+          stepId: "lane-b-body-0",
+          model: "opus-5",
+          tokens: undefined,
+          quietMs: 1_500_000,
+        },
+      ];
+      for (const lane of lanes) {
+        await writeJoinedChildRunFixture({
+          stateRoot: root,
+          workflowKey,
+          runRef,
+          child: lane.path,
+          wrapper: lane.wrapper,
+          state: EXECUTION_STATES.RUNNING,
+          currentIndex: 0,
+          runtimeById: {
+            [lane.stepId]: {
+              startedAt: now - 60_000,
+              harness: "claude-cli",
+              model: lane.model,
+            },
+          },
+        });
+        const dir = WorkflowPaths.childRunDir(
+          root,
+          workflowKey,
+          runRef,
+          lane.path
+        );
+        const eventsPath = path.join(dir, "events.jsonl");
+        await fs.appendFile(eventsPath, "");
+        const at = new Date(now - lane.quietMs);
+        await fs.utimes(eventsPath, at, at);
+        if (lane.tokens !== undefined) {
+          await fs.writeFile(
+            path.join(dir, "live-usage.json"),
+            JSON.stringify({
+              schemaVersion: LIVE_USAGE_SCHEMA_VERSION,
+              steps: {
+                [lane.stepId]: {
+                  target: lane.stepId,
+                  attemptIndex: 0,
+                  tokens: { prompt: 1, completion: 1, total: lane.tokens },
+                  asOf: now - lane.quietMs - 10_000,
+                },
+              },
+            })
+          );
+        }
+      }
+      const output: string[] = [];
+      const deps = {
+        bootstrapCliWorkspace: async () => workspace,
+        now: () => now,
+      };
+      await statusCommand(
+        { json: true },
+        { writeOut: (value) => output.push(value) },
+        deps
+      );
+      const rows: {
+        stepName: string;
+        progress: Record<string, unknown>;
+      }[] = JSON.parse(output[0]).workflows[0].children;
+      assert.deepStrictEqual(
+        rows.find((row) => row.stepName === "lane-a")?.progress,
+        {
+          harness: "claude-cli",
+          model: "gpt-6",
+          elapsedSeconds: 600,
+          attempts: 1,
+          tokens: 150_000,
+          lastOutputAt: now - 5_000,
+          lastOutputAgoSeconds: 5,
+        }
+      );
+      assert.strictEqual(
+        rows.find((row) => row.stepName === "lane-b")?.progress
+          .lastOutputAgoSeconds,
+        1500
+      );
+      await statusCommand(
+        {},
+        { writeOut: (value) => output.push(value) },
+        deps
+      );
+      assert.match(
+        output[1],
+        /lane-a \(lane-a#1\).*claude-cli\/gpt-6  10m  150\.0k tokens  last output 5s ago/
+      );
+      assert.match(
+        output[1],
+        /lane-b \(lane-b#1\).*claude-cli\/opus-5  1h  — tokens  last output 25m ago/
+      );
+    } finally {
+      chalk.level = savedLevel;
+    }
   });
 });
