@@ -471,14 +471,9 @@ const EditorSectionInner: React.FC = () => {
           </span>
         </div>
 
-        {/* Right: step actions (⋮ menu when compact), step overrides, and Git ignore toggle */}
-        <EditorStepActions
-          collapsed={isCompact}
-          isBulkMode={isBulkMode}
-          isExternallyManaged={isExternallyManaged}
-          externalReadOnlyLabel={externalReadOnlyLabel}
-          promptFileAction={isPromptMode ? promptFileAction : null}
-        />
+        {/* Right: execution mode, Git ignore toggle, then the step actions
+            (… menu when compact) last, as VS Code puts "More Actions" at
+            the end of a title bar. */}
         {/* A workflow step has no execution mode of its own: a file child
             runs with the mode its own file resolves, so the picker is hidden.
             An inline prompt is the step it wraps and keeps its own
@@ -498,6 +493,13 @@ const EditorSectionInner: React.FC = () => {
             className="icon-btn cy-section-header-btn"
           />
         )}
+        <EditorStepActions
+          collapsed={isCompact}
+          isBulkMode={isBulkMode}
+          isExternallyManaged={isExternallyManaged}
+          externalReadOnlyLabel={externalReadOnlyLabel}
+          promptFileAction={isPromptMode ? promptFileAction : null}
+        />
       </div>
 
       {presetTarget && (

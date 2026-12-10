@@ -103,9 +103,10 @@ export const OutputSectionHeader: React.FC<OutputSectionHeaderProps> = ({
   );
   const overflowTriggerRef = useRef<HTMLButtonElement>(null);
 
-  // Narrow: Find and Export fold into one ⋮ menu. Expand/collapse diffs and
-  // Focus mode stay visible. Future header actions (such as Filter) join
-  // this list rather than the row.
+  // Narrow: Find and Export fold into one … menu. Expand/collapse diffs and
+  // Focus mode stay visible. Following VS Code's panel title bars, the menu
+  // is last except for Focus mode (our maximize), which stays rightmost.
+  // Future header actions (such as Filter) join this list rather than the row.
   const overflowActions: ContextMenuEntry[] = [
     {
       label: "Find in output",
@@ -339,6 +340,16 @@ export const OutputSectionHeader: React.FC<OutputSectionHeaderProps> = ({
               <Icon name="unmute" className="codicon-lg" />
               <span className="sr-only">Read last response</span>
             </button>
+            {hasOutput && (
+              <ExpandCollapseAllDiffsButton
+                anyDiffCollapsed={anyDiffCollapsed}
+                onExpand={onExpandAllDiffs}
+                onCollapse={onCollapseAllDiffs}
+                className="icon-btn cy-section-header-btn"
+              />
+            )}
+            {/* Find and Export sit where the … menu replaces them, so
+                crossing the narrow tier moves nothing else in the row. */}
             {!isHeaderNarrow && (
               <button
                 type="button"
@@ -354,14 +365,6 @@ export const OutputSectionHeader: React.FC<OutputSectionHeaderProps> = ({
               >
                 <Icon name="search" className="codicon-lg" />
               </button>
-            )}
-            {hasOutput && (
-              <ExpandCollapseAllDiffsButton
-                anyDiffCollapsed={anyDiffCollapsed}
-                onExpand={onExpandAllDiffs}
-                onCollapse={onCollapseAllDiffs}
-                className="icon-btn cy-section-header-btn"
-              />
             )}
             {!isHeaderNarrow && (
               <button
@@ -395,7 +398,7 @@ export const OutputSectionHeader: React.FC<OutputSectionHeaderProps> = ({
                     : ""
                 }`}
               >
-                <Icon name="kebab-vertical" className="codicon-lg" />
+                <Icon name="ellipsis" className="codicon-lg" />
               </button>
             )}
           </>

@@ -1802,7 +1802,7 @@ describe("Header narrow layout", () => {
     resetViewportWidth();
   });
 
-  it("keeps one row: New, the switcher and the ⋮ menu, with the run controls in the footer", () => {
+  it("keeps one row: New, the switcher and the … menu, with the run controls in the footer", () => {
     render(<Header />);
 
     expect(
@@ -1869,7 +1869,7 @@ describe("Header narrow layout", () => {
     ).toHaveAttribute("aria-pressed", "true");
   });
 
-  it("closes on Escape and returns focus to the ⋮ button", async () => {
+  it("closes on Escape and returns focus to the … button", async () => {
     render(<Header />);
     const trigger = screen.getByRole("button", { name: "More actions" });
     fireEvent.click(trigger);

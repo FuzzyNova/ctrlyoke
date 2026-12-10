@@ -24,7 +24,7 @@ chips with **Collapse to sidebar**.
 
 When the dashboard is narrower than 640 px (a typical side bar, or a phone), the
 steps panel and Workflow Properties become drawers, and the header becomes one
-row: **New**, the workflow name and state badge, and **⋮ More actions**. A bar
+row: **New**, the workflow name and state badge, and **… More actions**. A bar
 at the bottom of the screen holds the button that opens the steps drawer on the
 left, the [run controls](#run-controls) in the middle, and the button that opens
 Workflow Properties on the right. On a touchscreen that bar hides while the

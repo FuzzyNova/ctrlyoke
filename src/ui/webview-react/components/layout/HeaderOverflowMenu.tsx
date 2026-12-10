@@ -80,7 +80,7 @@ const MenuRow: React.FC<MenuRowProps> = ({
 );
 
 /**
- * The narrow header's ⋮ menu. On a phone-width layout the header keeps only
+ * The narrow header's … menu. On a phone-width layout the header keeps only
  * New, the workflow switcher and this button; everything else the wide header
  * shows beside them lives here:
  *
@@ -232,7 +232,7 @@ export const HeaderOverflowMenu: React.FC<HeaderOverflowMenuProps> = ({
           aria-expanded={isOpen}
           aria-controls={isOpen ? popupId : undefined}
         >
-          <Icon name="kebab-vertical" className={btnSize.icon} />
+          <Icon name="ellipsis" className={btnSize.icon} />
         </button>
       </div>
 

@@ -65,7 +65,7 @@ that pass's number.
 | **Export output to markdown**                 | Exports the output as a Markdown file. See [Copying and exporting](#copying-and-exporting).                                                                                                                                                                                                       |
 | **Focus mode**                                | Hides the header, side panels and phone footer so the output and step editor fill the dashboard, and you can read and reply without leaving it. Collapse the editor for output alone. Press `Esc` outside the editor, or click the button again (it stays on the collapsed output bar), to leave. |
 
-On a narrow dashboard, some controls show only their icon, and **Find in output** and **Export output to markdown** move into a **⋮** menu at the right of the toolbar.
+On a narrow dashboard, some controls show only their icon, and **Find in output** and **Export output to markdown** move into a **…** menu at the right of the toolbar.
 
 ## The minimap {#minimap}
 

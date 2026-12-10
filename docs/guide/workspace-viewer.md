@@ -14,7 +14,7 @@ serves.
 ## Opening the viewer
 
 - Select **Explore files and changes** (the files icon) at the right of the
-  dashboard header, or in its **⋮ More actions** menu on a narrow screen.
+  dashboard header, or in its **… More actions** menu on a narrow screen.
 - Select a file, folder, line or symbol reference anywhere in the output or in
   a prompt. The viewer opens at that file or folder, scrolled to the line.
 - Select a `~git` reference, such as uncommitted changes or a commit, to open

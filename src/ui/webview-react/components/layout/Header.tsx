@@ -56,9 +56,9 @@ function nextSaveRequestId(): string {
  * Layout (three tiers):
  *   Wide (lg+):     ([WorkflowControls label][action] left) [spacer] [forward/back] [WorkflowSwitcher] [execution] [spacer] ([app nav] right)
  *   Medium (sm–lg): ([WorkflowControls icon][action] left)  ([forward/back][WorkflowSwitcher][execution] center lane) ([app nav] right)
- *   Narrow (< sm):  ([WorkflowControls icon] left) ([WorkflowSwitcher] filling the middle) ([⋮] right)
+ *   Narrow (< sm):  ([WorkflowControls icon] left) ([WorkflowSwitcher] filling the middle) ([…] right)
  *
- * On narrow layouts the header is one row. The ⋮ menu (`HeaderOverflowMenu`)
+ * On narrow layouts the header is one row. The … menu (`HeaderOverflowMenu`)
  * holds the action controls, Back/Forward and the app navigation, in the wide
  * header's order, and `MobileFooterNav` (rendered by App below the content)
  * holds the Steps pull, the execution controls and the Workflow Properties pull.
@@ -227,7 +227,7 @@ export const Header: React.FC = () => {
   );
 
   // Action controls — mutate the workflow (Save · Undo/Redo). Shown inline with
-  // WorkflowControls from sm up, and in the narrow layout's ⋮ menu; only one
+  // WorkflowControls from sm up, and in the narrow layout's … menu; only one
   // of the two is ever mounted. History chevron hidden below lg (handled inside
   // UndoRedoControl).
   const actionControls = (
@@ -348,7 +348,7 @@ export const Header: React.FC = () => {
         </div>
 
         {/* Right Section: App navigation — Search / Workspace Explorer / Settings, or the narrow
-            layout's ⋮ menu that holds them. Top-right at every tier. */}
+            layout's … menu that holds them. Top-right at every tier. */}
         <div className="header-nav flex col-start-3 col-end-4 row-start-1 lg:col-start-7 lg:col-end-8 justify-self-end min-w-0 items-center justify-end pr-1 sm:pr-0">
           {isMobile ? (
             <HeaderOverflowMenu
