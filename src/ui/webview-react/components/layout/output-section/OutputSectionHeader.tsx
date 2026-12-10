@@ -107,18 +107,19 @@ export const OutputSectionHeader: React.FC<OutputSectionHeaderProps> = ({
   } | null>(null);
   const overflowTriggerRef = useRef<HTMLButtonElement>(null);
   const wasOpenOnPointerDown = useRef(false);
-  // Narrow: the menu holds output-only actions, so it shows on the Output tab
-  // only. Minimal: it also carries View changes and Expand/collapse diffs,
-  // which are hidden from the row, so it shows on every tab.
-  const showOverflowMenu = isHeaderNarrow || isHeaderMinimal;
+  // Very narrow (the tier where the font-size buttons go): the menu holds
+  // output-only actions, so it shows on the Output tab only. Minimal: it also
+  // carries View changes and Expand/collapse diffs, which are hidden from the
+  // row, so it shows on every tab.
+  const showOverflowMenu = isHeaderVeryNarrow || isHeaderMinimal;
   const showOverflowTrigger =
     isHeaderMinimal ||
-    (isHeaderNarrow && activeOutputTab === OUTPUT_TABS.OUTPUT);
+    (isHeaderVeryNarrow && activeOutputTab === OUTPUT_TABS.OUTPUT);
   useEffect(() => {
     if (!showOverflowTrigger) setOverflowAnchor(null);
   }, [showOverflowTrigger]);
 
-  // Narrow: Find and Export fold into one … menu. Minimal: View changes and
+  // Very narrow: Find and Export fold into one … menu. Minimal: View changes and
   // Expand/collapse diffs join them, above a divider, in their row order.
   // Focus mode always stays visible. Following VS Code's panel title bars, the
   // menu is last except for Focus mode (our maximize), which stays rightmost.
@@ -382,7 +383,7 @@ export const OutputSectionHeader: React.FC<OutputSectionHeaderProps> = ({
               />
             )}
             {/* Find and Export sit where the … menu replaces them, so
-                crossing the narrow tier moves nothing else in the row. */}
+                crossing the very-narrow tier moves nothing else in the row. */}
             {!showOverflowMenu && (
               <button
                 type="button"

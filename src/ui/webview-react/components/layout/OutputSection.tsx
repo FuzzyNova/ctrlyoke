@@ -42,6 +42,7 @@ import {
   DIFF_SPLIT_VIEW_THRESHOLD,
   OUTPUT_CONTENT_WIDTH_BUCKET,
   OUTPUT_SECTION_HEADER_MINIMAL_THRESHOLD,
+  OUTPUT_SECTION_HEADER_VERY_NARROW_THRESHOLD,
   OUTPUT_SECTION_HEADER_NARROW_THRESHOLD,
 } from "@utils/outputLineMetrics";
 import {
@@ -424,8 +425,9 @@ const OutputSectionInner: React.FC = () => {
   const [headerRef, isHeaderNarrow] = useElementNarrow<HTMLElement>(
     OUTPUT_SECTION_HEADER_NARROW_THRESHOLD
   );
-  const [veryNarrowRef, isHeaderVeryNarrow] =
-    useElementNarrow<HTMLElement>(400);
+  const [veryNarrowRef, isHeaderVeryNarrow] = useElementNarrow<HTMLElement>(
+    OUTPUT_SECTION_HEADER_VERY_NARROW_THRESHOLD
+  );
   const [minimalRef, isHeaderMinimal] = useElementNarrow<HTMLElement>(
     OUTPUT_SECTION_HEADER_MINIMAL_THRESHOLD
   );

@@ -390,7 +390,25 @@ describe("OutputSectionHeader focus mode action", () => {
   });
 });
 
-describe("OutputSectionHeader narrow overflow menu", () => {
+describe("OutputSectionHeader very narrow overflow menu", () => {
+  it("keeps Find and Export in the row at the narrow tier", () => {
+    renderHeader({
+      activeOutputTab: "output",
+      hasOutput: true,
+      isHeaderNarrow: true,
+    });
+
+    expect(
+      screen.getByRole("button", { name: "Find in output" })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Export output to markdown" })
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "More output actions" })
+    ).not.toBeInTheDocument();
+  });
+
   it("folds Find and Export into a menu while diffs and focus mode stay visible", async () => {
     const user = userEvent.setup();
     const onToggleFind = vi.fn();
@@ -399,6 +417,7 @@ describe("OutputSectionHeader narrow overflow menu", () => {
       activeOutputTab: "output",
       hasOutput: true,
       isHeaderNarrow: true,
+      isHeaderVeryNarrow: true,
       onToggleFind,
       onExport,
     });
@@ -437,6 +456,7 @@ describe("OutputSectionHeader narrow overflow menu", () => {
       activeOutputTab: "output",
       hasOutput: false,
       isHeaderNarrow: true,
+      isHeaderVeryNarrow: true,
     });
 
     await user.click(
@@ -453,6 +473,7 @@ describe("OutputSectionHeader narrow overflow menu", () => {
       activeOutputTab: "output",
       hasOutput: false,
       isHeaderNarrow: true,
+      isHeaderVeryNarrow: true,
     });
     await user.click(
       screen.getByRole("button", { name: "More output actions" })
@@ -469,7 +490,11 @@ describe("OutputSectionHeader narrow overflow menu", () => {
     render(
       <ContextMenu x={0} y={0} label="Other" items={[]} onClose={onClose} />
     );
-    renderHeader({ activeOutputTab: "output", isHeaderNarrow: true });
+    renderHeader({
+      activeOutputTab: "output",
+      isHeaderNarrow: true,
+      isHeaderVeryNarrow: true,
+    });
     await user.click(
       screen.getByRole("button", { name: "More output actions" })
     );
@@ -478,7 +503,11 @@ describe("OutputSectionHeader narrow overflow menu", () => {
 
   it("closes the overflow menu when its trigger is tapped again", async () => {
     const user = userEvent.setup();
-    renderHeader({ activeOutputTab: "output", isHeaderNarrow: true });
+    renderHeader({
+      activeOutputTab: "output",
+      isHeaderNarrow: true,
+      isHeaderVeryNarrow: true,
+    });
     const trigger = screen.getByRole("button", { name: "More output actions" });
     await user.click(trigger);
     await user.click(trigger);
@@ -488,7 +517,11 @@ describe("OutputSectionHeader narrow overflow menu", () => {
   });
 
   it("shows no overflow menu on the terminal tab", () => {
-    renderHeader({ activeOutputTab: "terminal", isHeaderNarrow: true });
+    renderHeader({
+      activeOutputTab: "terminal",
+      isHeaderNarrow: true,
+      isHeaderVeryNarrow: true,
+    });
     expect(
       screen.queryByRole("button", { name: "More output actions" })
     ).not.toBeInTheDocument();
@@ -499,6 +532,7 @@ describe("OutputSectionHeader narrow overflow menu", () => {
     const view = renderHeader({
       activeOutputTab: "output",
       isHeaderNarrow: true,
+      isHeaderVeryNarrow: true,
     });
     await user.click(
       screen.getByRole("button", { name: "More output actions" })

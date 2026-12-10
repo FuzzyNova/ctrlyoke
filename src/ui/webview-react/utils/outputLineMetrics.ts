@@ -83,6 +83,12 @@ export function bucketOutputContentWidth(width: number): number {
 export const OUTPUT_SECTION_HEADER_NARROW_THRESHOLD = 650;
 
 /**
+ * Below this header width the font-size buttons leave the header, and Find in
+ * output and Export fold into the header's … menu.
+ */
+export const OUTPUT_SECTION_HEADER_VERY_NARROW_THRESHOLD = 400;
+
+/**
  * Below this header width every output action except Focus mode folds into
  * the header's … menu, since View changes and the diffs toggle no longer fit
  * beside the tabs.
