@@ -31,7 +31,9 @@ The row above the text shows what you are editing and a few controls:
 The step actions (**Save as preset**, **Convert to prompt file** and **Delete
 step**) sit at the right end of the header, with Delete last. On a narrow
 editor they fold into one **… Step actions** menu in the same place. When only
-one of them applies, it stays a plain button.
+one of them applies, it stays a plain button. On a very narrow editor the menu,
+now **… Editor actions**, also takes **Execution mode** (a submenu with the
+current choice checked) and **Respect .gitignore**, above a divider.
 
 The footer's **Cancel** and **Update** sit at its right edge while you edit a
 step, with **Update** where **Run** is for a new prompt.

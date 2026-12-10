@@ -449,3 +449,83 @@ describe("OutputSectionHeader narrow overflow menu", () => {
     ).not.toBeInTheDocument();
   });
 });
+
+describe("OutputSectionHeader minimal overflow menu", () => {
+  it("folds View changes and the diffs toggle in above a divider, keeping Focus mode", async () => {
+    const user = userEvent.setup();
+    const onWorkflowView = vi.fn();
+    const onCollapseAllDiffs = vi.fn();
+    renderHeader({
+      activeOutputTab: "output",
+      hasOutput: true,
+      isHeaderNarrow: true,
+      isHeaderVeryNarrow: true,
+      isHeaderMinimal: true,
+      onWorkflowView,
+      onCollapseAllDiffs,
+      workflowChangeSummary: {
+        total: 4,
+        undoable: 4,
+        undone: 0,
+        blocked: 0,
+        label: "View 4 changes",
+        compactLabel: "View 4",
+        title: "4 files changed",
+      },
+    });
+
+    expect(
+      screen.queryByRole("button", { name: "View 4 changes" })
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Collapse all diffs" })
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Focus mode" })
+    ).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("button", { name: "More output actions" })
+    );
+    const rows = Array.from(
+      screen
+        .getByRole("menu")
+        .querySelectorAll<HTMLElement>('[role="menuitem"], [role="separator"]')
+    ).map((row) =>
+      row.getAttribute("role") === "separator" ? "---" : row.textContent
+    );
+    expect(rows).toEqual([
+      "View 4 changes",
+      "Collapse all diffs",
+      "---",
+      "Find in output",
+      "Export output to markdown",
+    ]);
+
+    await user.click(screen.getByRole("menuitem", { name: "View 4 changes" }));
+    expect(onWorkflowView).toHaveBeenCalledOnce();
+
+    await user.click(
+      screen.getByRole("button", { name: "More output actions" })
+    );
+    await user.click(
+      screen.getByRole("menuitem", { name: "Collapse all diffs" })
+    );
+    expect(onCollapseAllDiffs).toHaveBeenCalledOnce();
+  });
+
+  it("has no divider when nothing joins Find and Export", async () => {
+    const user = userEvent.setup();
+    renderHeader({
+      activeOutputTab: "output",
+      hasOutput: false,
+      isHeaderNarrow: true,
+      isHeaderMinimal: true,
+    });
+
+    await user.click(
+      screen.getByRole("button", { name: "More output actions" })
+    );
+    expect(screen.queryByRole("separator")).not.toBeInTheDocument();
+  });
+});

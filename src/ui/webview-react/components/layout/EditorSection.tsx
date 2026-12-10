@@ -12,7 +12,12 @@ import { useElementTier } from "../../hooks/useElementNarrow";
 import { useAttachmentTokenCount } from "../../hooks/useAttachmentTokenCount";
 import { useVsCodeApi } from "../../hooks/useVsCodeApi";
 import { StepEditor, type PromptFileAction } from "../editor/StepEditor";
-import { ExecutionModeQuickPicker } from "../editor/ExecutionModeQuickPicker";
+import {
+  buildExecutionModeSubmenu,
+  ExecutionModeQuickPicker,
+  useExecutionModeChoice,
+} from "../editor/ExecutionModeQuickPicker";
+import type { ContextMenuEntry } from "../shared/ContextMenu";
 import { StepTypePicker } from "../editor/StepTypePicker";
 import { StepColorSwatch } from "./StepColorSwatch";
 import { PanelBar, IconToggleButton } from "../shared";
@@ -62,6 +67,7 @@ const EDITOR_HEADER_TIERS = {
   WIDE: "wide",
   NARROW: "narrow",
   COMPACT: "compact",
+  MINIMAL: "minimal",
 } as const;
 type EditorHeaderTier =
   (typeof EDITOR_HEADER_TIERS)[keyof typeof EDITOR_HEADER_TIERS];
@@ -70,8 +76,20 @@ const EDITOR_HEADER_NARROW_THRESHOLD = 600;
 // Below this, the name + token count no longer fit on one line without the
 // token count truncating away — stack them into two lines instead.
 const EDITOR_HEADER_COMPACT_THRESHOLD = 460;
+// Below this, the execution mode picker and the .gitignore toggle fold into
+// the step actions' … menu too, leaving room for the step label.
+const EDITOR_HEADER_MINIMAL_THRESHOLD = 280;
+
+/** The .gitignore toggle's name and icons, as a button or a menu row. */
+const GITIGNORE_TOGGLE = {
+  label: "Respect .gitignore for completions",
+  activeIcon: "repo-selected",
+  inactiveIcon: "repo",
+} as const;
 
 function resolveEditorHeaderTier(width: number): EditorHeaderTier {
+  if (width < EDITOR_HEADER_MINIMAL_THRESHOLD)
+    return EDITOR_HEADER_TIERS.MINIMAL;
   if (width < EDITOR_HEADER_COMPACT_THRESHOLD)
     return EDITOR_HEADER_TIERS.COMPACT;
   if (width < EDITOR_HEADER_NARROW_THRESHOLD) return EDITOR_HEADER_TIERS.NARROW;
@@ -208,7 +226,8 @@ const EditorSectionInner: React.FC = () => {
     HTMLElement
   >(resolveEditorHeaderTier, EDITOR_HEADER_TIERS.WIDE);
   const isNarrow = headerTier !== EDITOR_HEADER_TIERS.WIDE;
-  const isCompact = headerTier === EDITOR_HEADER_TIERS.COMPACT;
+  const isMinimal = headerTier === EDITOR_HEADER_TIERS.MINIMAL;
+  const isCompact = isMinimal || headerTier === EDITOR_HEADER_TIERS.COMPACT;
 
   // Inline name editing state
   const [isEditingName, setIsEditingName] = useState(false);
@@ -262,6 +281,30 @@ const EditorSectionInner: React.FC = () => {
   const isSubWorkflowMode = isSubWorkflowEditorStepType(stepType);
   const isPromptMode = isPromptEditorStepType(stepType);
   const isPromptContent = isPromptEditorStepType(stepType);
+  const showExecutionMode =
+    !isExternallyManaged && (!isSubWorkflowMode || isPromptContent);
+
+  // At the minimal tier the execution mode (as a submenu, like the Add step
+  // menu's preset submenus) and the .gitignore toggle join the … menu.
+  const executionModeChoice = useExecutionModeChoice();
+  const minimalMenuEntries: ContextMenuEntry[] = [];
+  if (isMinimal) {
+    if (showExecutionMode) {
+      minimalMenuEntries.push(buildExecutionModeSubmenu(executionModeChoice));
+    }
+    if (!isExternallyManaged) {
+      const respectGitignore = globalSettings.respectGitignore;
+      minimalMenuEntries.push({
+        label: GITIGNORE_TOGGLE.label,
+        icon: respectGitignore
+          ? GITIGNORE_TOGGLE.activeIcon
+          : GITIGNORE_TOGGLE.inactiveIcon,
+        disabled: false,
+        checked: respectGitignore,
+        onClick: () => handleRespectGitignoreChange(!respectGitignore),
+      });
+    }
+  }
 
   // Below EDITOR_HEADER_COMPACT_THRESHOLD the name + token count no longer
   // fit on one line without the token count truncating away, so stack them.
@@ -472,24 +515,23 @@ const EditorSectionInner: React.FC = () => {
         </div>
 
         {/* Right: execution mode, Git ignore toggle, then the step actions
-            (… menu when compact) last, as VS Code puts "More Actions" at
-            the end of a title bar. */}
+            (… menu when compact, which also takes the other two when
+            minimal) last, as VS Code puts "More Actions" at the end of a
+            title bar. */}
         {/* A workflow step has no execution mode of its own: a file child
             runs with the mode its own file resolves, so the picker is hidden.
             An inline prompt is the step it wraps and keeps its own
             `executionMode`, which this picker edits. */}
-        {!isExternallyManaged && (!isSubWorkflowMode || isPromptContent) && (
-          <ExecutionModeQuickPicker />
-        )}
-        {!isExternallyManaged && (
+        {showExecutionMode && !isMinimal && <ExecutionModeQuickPicker />}
+        {!isExternallyManaged && !isMinimal && (
           <IconToggleButton
             active={globalSettings.respectGitignore}
             onToggle={handleRespectGitignoreChange}
-            activeIcon="repo-selected"
-            inactiveIcon="repo"
+            activeIcon={GITIGNORE_TOGGLE.activeIcon}
+            inactiveIcon={GITIGNORE_TOGGLE.inactiveIcon}
             activeTooltip="Respecting .gitignore for completions"
             inactiveTooltip="All files included for completions (ignoring .gitignore)"
-            ariaLabel="Respect .gitignore for completions"
+            ariaLabel={GITIGNORE_TOGGLE.label}
             className="icon-btn cy-section-header-btn"
           />
         )}
@@ -499,6 +541,7 @@ const EditorSectionInner: React.FC = () => {
           isExternallyManaged={isExternallyManaged}
           externalReadOnlyLabel={externalReadOnlyLabel}
           promptFileAction={isPromptMode ? promptFileAction : null}
+          leadingMenuEntries={minimalMenuEntries}
         />
       </div>
 

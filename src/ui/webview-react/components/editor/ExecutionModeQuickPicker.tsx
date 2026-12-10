@@ -14,12 +14,109 @@ import {
   type ExecutionMode,
 } from "@root/types/DashboardConstants";
 import { Icon } from "../shared/Icon";
+import type {
+  ContextMenuEntry,
+  ContextMenuSubmenu,
+} from "../shared/ContextMenu";
 import {
   EXECUTION_MODE_OPTIONS_META,
   toSelectOptions,
 } from "@root/types/SchemaUiMetadata";
 
 const POPUP_MIN_WIDTH = 200;
+
+/** The picker's accessible name, and the menu row standing in for it. */
+export const EXECUTION_MODE_PICKER_LABEL = "Execution mode";
+
+function executionModeIcon(mode: ExecutionMode): string {
+  return mode === EXECUTION_MODES.INTERACTIVE
+    ? "codicon-debug-console"
+    : "codicon-terminal";
+}
+
+/** The edited step's execution mode, its labels and the setter. */
+interface ExecutionModeChoice {
+  /** The step's own override; undefined while it inherits. */
+  override: ExecutionMode | undefined;
+  /** `Inherit (Headless)`, naming what the step inherits. */
+  inheritLabel: string;
+  /** The icon of the mode the step inherits. */
+  inheritIcon: string;
+  /** The label of the mode in effect: the override, else `inheritLabel`. */
+  activeLabel: string;
+  icon: string;
+  tooltip: string;
+  /** Sets an override, or clears it with undefined. */
+  select: (mode: ExecutionMode | undefined) => void;
+}
+
+/**
+ * Single source for the header's execution mode control, drawn either as the
+ * picker or as a submenu of the header's … menu at its minimal width.
+ */
+export function useExecutionModeChoice(): ExecutionModeChoice {
+  const { properties, setProperty } = useEditorStore();
+  const { getEffectiveExecutionMode } = useSettingsStore();
+  const override = properties.executionMode;
+  const resolvedMode = getEffectiveExecutionMode();
+  const activeMode = override ?? resolvedMode;
+  const resolvedLabel =
+    EXECUTION_MODE_OPTIONS_META[resolvedMode]?.label ?? resolvedMode;
+  const inheritLabel = `Inherit (${resolvedLabel})`;
+  const activeLabel =
+    override !== undefined
+      ? (EXECUTION_MODE_OPTIONS_META[override]?.label ?? override)
+      : inheritLabel;
+  return {
+    override,
+    inheritLabel,
+    inheritIcon: executionModeIcon(resolvedMode),
+    activeLabel,
+    icon: executionModeIcon(activeMode),
+    tooltip:
+      override !== undefined
+        ? `Execution mode override: ${activeLabel}\n${EXECUTION_MODE_HELP_TEXT}`
+        : `Execution mode: ${activeLabel}\n${EXECUTION_MODE_HELP_TEXT}`,
+    select: (mode) => setProperty("executionMode", mode),
+  };
+}
+
+/**
+ * The picker as a drill-in submenu: Inherit, then each mode, the current one
+ * checked. The row's description names the mode in effect.
+ */
+export function buildExecutionModeSubmenu(
+  choice: ExecutionModeChoice
+): ContextMenuSubmenu {
+  const modes: ContextMenuEntry[] = Object.values(
+    EXECUTION_MODE_OPTIONS_META
+  ).map((option) => ({
+    label: option.label,
+    icon: executionModeIcon(option.value),
+    disabled: false,
+    checked: choice.override === option.value,
+    radio: true,
+    onClick: () => choice.select(option.value),
+  }));
+  return {
+    label: EXECUTION_MODE_PICKER_LABEL,
+    icon: choice.icon,
+    description: choice.activeLabel,
+    title: choice.tooltip,
+    disabled: false,
+    submenu: [
+      {
+        label: choice.inheritLabel,
+        icon: choice.inheritIcon,
+        disabled: false,
+        checked: choice.override === undefined,
+        radio: true,
+        onClick: () => choice.select(undefined),
+      },
+      ...modes,
+    ],
+  };
+}
 
 interface ExecutionModeQuickPickerProps {
   /** When true, button and popup are disabled (CLI watch mode) */
@@ -42,32 +139,14 @@ interface ExecutionModeQuickPickerProps {
 export const ExecutionModeQuickPicker: React.FC<
   ExecutionModeQuickPickerProps
 > = ({ disabled = false }) => {
-  const { properties, setProperty } = useEditorStore();
-  const { getEffectiveExecutionMode } = useSettingsStore();
+  const choice = useExecutionModeChoice();
   const { footerOpenPicker, setFooterOpenPicker } = useUiStore();
 
   const buttonRef = useRef<HTMLButtonElement>(null);
   const popupRef = useRef<HTMLDivElement>(null);
 
   const isOpen = footerOpenPicker === FOOTER_PICKERS.EXECUTION_MODE;
-  const isOverride = properties.executionMode !== undefined;
-
-  const resolvedMode = getEffectiveExecutionMode();
-  const activeMode = properties.executionMode ?? resolvedMode;
-  const iconClass =
-    activeMode === EXECUTION_MODES.INTERACTIVE
-      ? "codicon-debug-console"
-      : "codicon-terminal";
-
-  const resolvedLabel =
-    EXECUTION_MODE_OPTIONS_META[resolvedMode]?.label ?? resolvedMode;
-  const defaultLabel = `Inherit (${resolvedLabel})`;
-  const activeLabel = isOverride
-    ? (EXECUTION_MODE_OPTIONS_META[activeMode]?.label ?? activeMode)
-    : defaultLabel;
-  const tooltip = isOverride
-    ? `Execution mode override: ${activeLabel}\n${EXECUTION_MODE_HELP_TEXT}`
-    : `Execution mode: ${activeLabel}\n${EXECUTION_MODE_HELP_TEXT}`;
+  const isOverride = choice.override !== undefined;
 
   const rawPosition = useDropdownPortalPosition(buttonRef, isOpen, "300px");
   const popupPos = useMemo(() => {
@@ -100,8 +179,8 @@ export const ExecutionModeQuickPicker: React.FC<
         type="button"
         onClick={disabled ? undefined : toggle}
         disabled={disabled}
-        title={tooltip}
-        aria-label="Execution mode"
+        title={choice.tooltip}
+        aria-label={EXECUTION_MODE_PICKER_LABEL}
         aria-pressed={isOverride}
         className={`icon-btn cy-section-header-btn ${
           isOverride
@@ -109,7 +188,7 @@ export const ExecutionModeQuickPicker: React.FC<
             : "text-description-fg hover:text-foreground"
         }`}
       >
-        <Icon name={iconClass} className="codicon-lg" />
+        <Icon name={choice.icon} className="codicon-lg" />
       </button>
 
       <DropdownPortal
@@ -124,10 +203,9 @@ export const ExecutionModeQuickPicker: React.FC<
         </div>
         <CustomSelect
           schemaPath="executionMode"
-          value={properties.executionMode ?? INHERIT_DEFAULT_OPTION}
+          value={choice.override ?? INHERIT_DEFAULT_OPTION}
           onChange={(v) => {
-            setProperty(
-              "executionMode",
+            choice.select(
               v === INHERIT_DEFAULT_OPTION ? undefined : (v as ExecutionMode)
             );
             setFooterOpenPicker(null);
@@ -135,7 +213,7 @@ export const ExecutionModeQuickPicker: React.FC<
           options={[
             {
               value: INHERIT_DEFAULT_OPTION,
-              label: defaultLabel,
+              label: choice.inheritLabel,
               pseudo: { omit: true },
             },
             ...toSelectOptions(EXECUTION_MODE_OPTIONS_META, "executionMode"),

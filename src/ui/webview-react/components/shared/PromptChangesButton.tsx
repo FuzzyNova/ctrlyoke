@@ -12,6 +12,9 @@ import {
 } from "@utils/promptUndo";
 import { createAnimationFrameResizeObserver } from "@utils/createAnimationFrameResizeObserver";
 
+/** The button's icon; an overflow menu row standing in for it uses it too. */
+export const PROMPT_CHANGES_ICON = "diff";
+
 /** Below this much spare width a label counts as not fitting (sub-pixel noise). */
 const FIT_TOLERANCE_PX = 0.5;
 
@@ -146,7 +149,10 @@ export const PromptChangesButton: React.FC<PromptChangesButtonProps> = ({
           }`}
           data-change-label-step={index === stepIndex ? "active" : undefined}
         >
-          <Icon name="diff" className={`shrink-0 ${iconClassName}`} />
+          <Icon
+            name={PROMPT_CHANGES_ICON}
+            className={`shrink-0 ${iconClassName}`}
+          />
           {step.main && (
             <span>
               {step.main}

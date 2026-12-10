@@ -19,8 +19,20 @@ export type ContextMenuItem = {
   disabledTitle?: string;
   /** Destructive (Delete): drawn in the error colour while enabled. */
   danger?: boolean;
+  /**
+   * Set for a toggle or one choice of several: a check marks it while true,
+   * and it is announced as `menuitemcheckbox` (`menuitemradio` with `radio`).
+   */
+  checked?: boolean;
+  radio?: boolean;
   onClick: () => void;
 };
+
+/** ARIA role of a menu row: a plain item, or a toggle or choice. */
+function menuItemRole(item: ContextMenuItem | ContextMenuSubmenu): string {
+  if (item.checked === undefined) return "menuitem";
+  return item.radio ? "menuitemradio" : "menuitemcheckbox";
+}
 
 export type ContextMenuHeading = {
   type: "heading";
@@ -66,7 +78,9 @@ type ContextMenuProps = ContextMenuState & { onClose: () => void };
 
 const DEFAULT_MENU_LABEL = "Context menu";
 
-function isDividerEntry(item: ContextMenuEntry): item is ContextMenuDivider {
+export function isDividerEntry(
+  item: ContextMenuEntry
+): item is ContextMenuDivider {
   return "type" in item && item.type === "divider";
 }
 
@@ -87,7 +101,9 @@ const MENU_ITEM_DISABLED_CLASS =
 
 function enabledMenuItems(menu: HTMLElement): HTMLButtonElement[] {
   return Array.from(
-    menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)')
+    menu.querySelectorAll<HTMLButtonElement>(
+      ':is([role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]):not(:disabled)'
+    )
   );
 }
 
@@ -294,7 +310,8 @@ export function ContextMenu({
           <button
             key={i}
             type="button"
-            role="menuitem"
+            role={menuItemRole(item)}
+            aria-checked={item.checked}
             tabIndex={-1}
             aria-haspopup={isSubmenuEntry(item) ? "menu" : undefined}
             aria-label={
@@ -350,6 +367,9 @@ export function ContextMenu({
               </span>
             ) : (
               <span className="min-w-0 flex-1 truncate">{item.label}</span>
+            )}
+            {item.checked && !isSubmenuEntry(item) && (
+              <Icon name="codicon-check" className="text-xxs" />
             )}
             {isSubmenuEntry(item) && (
               <Icon name="codicon-chevron-right" className="text-xxs" />

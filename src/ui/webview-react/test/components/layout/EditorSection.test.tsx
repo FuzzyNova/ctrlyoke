@@ -806,9 +806,18 @@ describe("EditorSection", () => {
       render(<EditorSection />);
       const button = screen.getByRole("button", { name: "Delete step" });
       expect(button).toBeDisabled();
+      expect(button).not.toHaveClass("text-error-fg");
       expect(button).toHaveAttribute(
         "title",
         "Cannot delete a step that is currently running"
+      );
+    });
+
+    it("is drawn in the error color while enabled, like the menu row", () => {
+      openStep(0);
+      render(<EditorSection />);
+      expect(screen.getByRole("button", { name: "Delete step" })).toHaveClass(
+        "text-error-fg"
       );
     });
   });
@@ -918,6 +927,100 @@ describe("EditorSection", () => {
       expect(
         screen.getByRole("button", { name: "Save as preset" })
       ).toBeEnabled();
+    });
+  });
+
+  describe("minimal header", () => {
+    const MINIMAL_WIDTH = 250;
+    const postMessage = (
+      window as unknown as { vscodeApi: { postMessage: Mock } }
+    ).vscodeApi.postMessage;
+
+    function openMenu() {
+      fireEvent.click(screen.getByRole("button", { name: "Editor actions" }));
+      return screen.getByRole("menu");
+    }
+
+    it("folds execution mode and .gitignore into the menu ahead of the step actions", () => {
+      headerWidth.value = MINIMAL_WIDTH;
+      useWorkflowStore.getState().loadWorkflow({
+        fileName: "test.prompt.md",
+        steps: [{ prompt: "One" }],
+      });
+      useEditorStore
+        .getState()
+        .selectPrompt(
+          { kind: "queue", index: 0 },
+          useWorkflowStore.getState().steps[0]
+        );
+      render(<EditorSection />);
+
+      expect(
+        screen.queryByRole("button", { name: "Execution mode" })
+      ).toBeNull();
+      expect(
+        screen.queryByRole("button", {
+          name: "Respect .gitignore for completions",
+        })
+      ).toBeNull();
+
+      const menu = openMenu();
+      const rows = Array.from(
+        menu.querySelectorAll<HTMLElement>(
+          '[role^="menuitem"], [role="separator"]'
+        )
+      ).map((row) =>
+        row.getAttribute("role") === "separator"
+          ? "---"
+          : row.textContent?.trim()
+      );
+      expect(rows).toEqual([
+        "Execution modeInherit (Interactive)",
+        "Respect .gitignore for completions",
+        "---",
+        "Save as preset",
+        "---",
+        "Delete step",
+      ]);
+    });
+
+    it("sets the execution mode from a submenu with the current choice checked", () => {
+      headerWidth.value = MINIMAL_WIDTH;
+      render(<EditorSection />);
+
+      openMenu();
+      fireEvent.click(
+        screen.getByRole("menuitem", { name: /^Execution mode/ })
+      );
+      expect(
+        screen.getByRole("menuitemradio", { name: "Inherit (Interactive)" })
+      ).toHaveAttribute("aria-checked", "true");
+      fireEvent.click(screen.getByRole("menuitemradio", { name: "Headless" }));
+
+      expect(useEditorStore.getState().properties.executionMode).toBe(
+        "headless"
+      );
+    });
+
+    it("toggles .gitignore from a checked menu row", () => {
+      headerWidth.value = MINIMAL_WIDTH;
+      postMessage.mockClear();
+      render(<EditorSection />);
+
+      openMenu();
+      const row = screen.getByRole("menuitemcheckbox", {
+        name: "Respect .gitignore for completions",
+      });
+      expect(row).toHaveAttribute("aria-checked", "true");
+      fireEvent.click(row);
+
+      expect(postMessage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: MESSAGE_TYPES.UPDATE_GLOBAL_SETTING,
+          path: "ui.respectGitignoreForCompletions",
+          value: false,
+        })
+      );
     });
   });
 

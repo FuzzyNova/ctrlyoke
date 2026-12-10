@@ -82,6 +82,13 @@ export function bucketOutputContentWidth(width: number): number {
  */
 export const OUTPUT_SECTION_HEADER_NARROW_THRESHOLD = 650;
 
+/**
+ * Below this header width every output action except Focus mode folds into
+ * the header's … menu, since View changes and the diffs toggle no longer fit
+ * beside the tabs.
+ */
+export const OUTPUT_SECTION_HEADER_MINIMAL_THRESHOLD = 280;
+
 /** Usable text width for a row, given the pane width and the row's horizontal chrome. */
 export function resolveOutputContentWidth(
   outputContentWidth: number | undefined,

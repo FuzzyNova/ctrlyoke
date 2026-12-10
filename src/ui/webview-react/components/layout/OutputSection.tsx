@@ -41,6 +41,7 @@ import {
   bucketOutputContentWidth,
   DIFF_SPLIT_VIEW_THRESHOLD,
   OUTPUT_CONTENT_WIDTH_BUCKET,
+  OUTPUT_SECTION_HEADER_MINIMAL_THRESHOLD,
   OUTPUT_SECTION_HEADER_NARROW_THRESHOLD,
 } from "@utils/outputLineMetrics";
 import {
@@ -425,12 +426,16 @@ const OutputSectionInner: React.FC = () => {
   );
   const [veryNarrowRef, isHeaderVeryNarrow] =
     useElementNarrow<HTMLElement>(400);
+  const [minimalRef, isHeaderMinimal] = useElementNarrow<HTMLElement>(
+    OUTPUT_SECTION_HEADER_MINIMAL_THRESHOLD
+  );
   const mergedHeaderRef = useCallback(
     (node: HTMLElement | null) => {
       headerRef(node);
       veryNarrowRef(node);
+      minimalRef(node);
     },
-    [headerRef, veryNarrowRef]
+    [headerRef, veryNarrowRef, minimalRef]
   );
 
   const outputRef = useRef<HTMLDivElement>(null);
@@ -1711,6 +1716,7 @@ const OutputSectionInner: React.FC = () => {
           isFocusMode={focusModeOpen}
           isHeaderNarrow={isHeaderNarrow}
           isHeaderVeryNarrow={isHeaderVeryNarrow}
+          isHeaderMinimal={isHeaderMinimal}
           isTerminalCompact={isTerminalCompact}
           refCallback={mergedHeaderRef}
           showTerminalTab={showTerminalTab}

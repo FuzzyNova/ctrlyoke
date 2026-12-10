@@ -92,6 +92,26 @@ describe("ContextMenu", () => {
     expect(screen.getByRole("menuitem", { name: "Three" })).toHaveFocus();
   });
 
+  it("announces toggles and choices with their checked state and reaches them by arrow key", () => {
+    renderMenu([
+      item("Plain"),
+      item("Toggle", { checked: true }),
+      item("Choice", { checked: false, radio: true }),
+    ]);
+    const toggle = screen.getByRole("menuitemcheckbox", { name: "Toggle" });
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+    expect(toggle.querySelector(".codicon-check")).not.toBeNull();
+    const choice = screen.getByRole("menuitemradio", { name: "Choice" });
+    expect(choice).toHaveAttribute("aria-checked", "false");
+    expect(choice.querySelector(".codicon-check")).toBeNull();
+
+    expect(screen.getByRole("menuitem", { name: "Plain" })).toHaveFocus();
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+    expect(toggle).toHaveFocus();
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+    expect(choice).toHaveFocus();
+  });
+
   it("is non-selectable so a long press does not select item labels on iOS", () => {
     renderMenu([item("Copy")]);
     expect(screen.getByRole("menu")).toHaveClass("cy-no-select");

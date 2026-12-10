@@ -15,6 +15,7 @@ import { getExecutionPreviewEditorSnapshot } from "../../utils/executionPreview"
 import { ConfirmDeleteOperationModal } from "../shared/ConfirmDeleteOperationModal";
 import {
   ContextMenu,
+  isDividerEntry,
   type ContextMenuEntry,
   type ContextMenuState,
 } from "../shared/ContextMenu";
@@ -44,14 +45,24 @@ interface EditorStepActionsProps {
   externalReadOnlyLabel?: string;
   /** Convert to / Open prompt file, for a prompt step; null otherwise. */
   promptFileAction: PromptFileAction | null;
+  /**
+   * Other header controls folded into the menu ahead of the step actions
+   * (the header's minimal tier). Non-empty, the menu always shows.
+   */
+  leadingMenuEntries?: readonly ContextMenuEntry[];
 }
+
+const STEP_ACTIONS_LABEL = "Step actions";
+const EDITOR_ACTIONS_LABEL = "Editor actions";
 
 /**
  * The editor header's actions on the step itself: Save as preset, Convert
  * to / Open prompt file, and Delete (Disable for the final step). Wide, they
  * are icons; at the compact tier they fold into one … Step actions menu, or
- * stay a plain icon when only one applies. Delete sits here rather than
- * beside Update so the footer's rightmost button always commits.
+ * stay a plain icon when only one applies. At the minimal tier the header's
+ * other controls (`leadingMenuEntries`) join that menu above a divider. Delete
+ * sits here rather than beside Update so the footer's rightmost button always
+ * commits.
  */
 export const EditorStepActions: React.FC<EditorStepActionsProps> = ({
   collapsed,
@@ -59,6 +70,7 @@ export const EditorStepActions: React.FC<EditorStepActionsProps> = ({
   isExternallyManaged,
   externalReadOnlyLabel,
   promptFileAction,
+  leadingMenuEntries = [],
 }) => {
   const selectionTarget = useEditorStore((s) => s.selectionTarget);
   const cancelEdit = useEditorStore((s) => s.cancelEdit);
@@ -99,11 +111,10 @@ export const EditorStepActions: React.FC<EditorStepActionsProps> = ({
     cancelEdit();
   }, [queueIndex, vscode, cancelEdit]);
 
-  if (isBulkMode) return null;
-
   const actions: StepAction[] = [];
-  // A preset being edited is saved with the footer's Save, not as a new preset.
-  if (selectionTarget.kind !== EDITOR_TARGET_KINDS.PRESET) {
+  // A preset being edited is saved with the footer's Save, not as a new
+  // preset; a bulk selection has no single step to act on.
+  if (!isBulkMode && selectionTarget.kind !== EDITOR_TARGET_KINDS.PRESET) {
     actions.push({
       key: "save-as-preset",
       label: "Save as preset",
@@ -119,7 +130,7 @@ export const EditorStepActions: React.FC<EditorStepActionsProps> = ({
       },
     });
   }
-  if (!isExternallyManaged && promptFileAction) {
+  if (!isBulkMode && !isExternallyManaged && promptFileAction) {
     actions.push({
       key: "prompt-file",
       label: promptFileAction.tooltip,
@@ -129,7 +140,7 @@ export const EditorStepActions: React.FC<EditorStepActionsProps> = ({
       onClick: promptFileAction.onClick,
     });
   }
-  if (isQueueStep || isFinalStep) {
+  if (!isBulkMode && (isQueueStep || isFinalStep)) {
     const isRunning = selectedStatus === STEP_STATUS.RUNNING;
     const label = isFinalStep ? "Disable final step" : "Delete step";
     actions.push({
@@ -158,7 +169,13 @@ export const EditorStepActions: React.FC<EditorStepActionsProps> = ({
       disabled={action.disabled}
       title={action.title}
       aria-label={action.label}
-      className={HEADER_BUTTON_CLASS}
+      // Red while enabled, as the menu's danger row; a disabled Delete greys
+      // out like the other actions.
+      className={`${HEADER_BUTTON_CLASS}${
+        action.danger && !action.disabled
+          ? " text-error-fg hover:text-error-fg"
+          : ""
+      }`}
     >
       <Icon name={action.icon} className="codicon-lg" />
     </button>
@@ -167,10 +184,16 @@ export const EditorStepActions: React.FC<EditorStepActionsProps> = ({
   const openMenu = () => {
     const rect = menuTriggerRef.current?.getBoundingClientRect();
     if (!rect) return;
-    const items: ContextMenuEntry[] = [];
+    const items: ContextMenuEntry[] = [...leadingMenuEntries];
+    if (items.length > 0 && actions.length > 0) items.push({ type: "divider" });
     actions.forEach((action) => {
       // Delete stays below a divider, apart from the other actions.
-      if (action.danger && items.length > 0) items.push({ type: "divider" });
+      if (
+        action.danger &&
+        items.length > 0 &&
+        !isDividerEntry(items[items.length - 1])
+      )
+        items.push({ type: "divider" });
       items.push({
         label: action.label,
         icon: action.icon,
@@ -182,12 +205,17 @@ export const EditorStepActions: React.FC<EditorStepActionsProps> = ({
       });
     });
     // ContextMenu clamps to the viewport, so a right-edge trigger still fits.
-    setMenu({ x: rect.left, y: rect.bottom + 2, items, label: "Step actions" });
+    setMenu({ x: rect.left, y: rect.bottom + 2, items, label: menuLabel });
   };
+
+  const showMenu =
+    leadingMenuEntries.length > 0 || (collapsed && actions.length > 1);
+  const menuLabel =
+    leadingMenuEntries.length > 0 ? EDITOR_ACTIONS_LABEL : STEP_ACTIONS_LABEL;
 
   return (
     <>
-      {collapsed && actions.length > 1 ? (
+      {showMenu ? (
         <button
           ref={menuTriggerRef}
           type="button"
@@ -195,8 +223,8 @@ export const EditorStepActions: React.FC<EditorStepActionsProps> = ({
           // closing it first so the click below toggles it shut, not reopens it.
           onPointerDown={(e) => e.stopPropagation()}
           onClick={() => (menu ? setMenu(null) : openMenu())}
-          title="Step actions"
-          aria-label="Step actions"
+          title={menuLabel}
+          aria-label={menuLabel}
           aria-haspopup="menu"
           aria-expanded={menu !== null}
           className={HEADER_BUTTON_CLASS}
@@ -207,7 +235,7 @@ export const EditorStepActions: React.FC<EditorStepActionsProps> = ({
         actions.map(renderIcon)
       )}
       {menu && <ContextMenu {...menu} onClose={() => setMenu(null)} />}
-      {(isQueueStep || isFinalStep) && (
+      {!isBulkMode && (isQueueStep || isFinalStep) && (
         <ConfirmDeleteOperationModal
           isOpen={showDeleteModal}
           onCancel={() => setShowDeleteModal(false)}

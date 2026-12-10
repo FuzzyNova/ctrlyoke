@@ -7,7 +7,11 @@ import { withPanelShortcutHint } from "@utils/platform";
 import { FONT_SIZE_LIMITS } from "@root/types/CtrlYokeSettings";
 import React, { useRef, useState } from "react";
 import { ExpandCollapseAllDiffsButton, LiveDot } from "@components/shared";
-import { PromptChangesButton } from "@components/shared/PromptChangesButton";
+import { expandCollapseAllDiffsAction } from "@components/shared/ExpandCollapseAllDiffsButton";
+import {
+  PROMPT_CHANGES_ICON,
+  PromptChangesButton,
+} from "@components/shared/PromptChangesButton";
 import { TerminalSessionIcon } from "@components/output/TerminalSessionIcon";
 import type { PromptChangeSummary } from "@utils/promptUndo";
 import type { TerminalSession } from "@store/terminalStore";
@@ -32,6 +36,8 @@ export interface OutputSectionHeaderProps {
   isFocusMode: boolean;
   isHeaderNarrow: boolean;
   isHeaderVeryNarrow: boolean;
+  /** Below the minimal width: every output action but Focus mode is in the … menu. */
+  isHeaderMinimal?: boolean;
   isTerminalCompact: boolean;
   refCallback: (node: HTMLElement | null) => void;
   showTerminalTab: boolean;
@@ -71,6 +77,7 @@ export const OutputSectionHeader: React.FC<OutputSectionHeaderProps> = ({
   isFocusMode,
   isHeaderNarrow,
   isHeaderVeryNarrow,
+  isHeaderMinimal = false,
   isTerminalCompact,
   refCallback,
   showTerminalTab,
@@ -103,11 +110,35 @@ export const OutputSectionHeader: React.FC<OutputSectionHeaderProps> = ({
   );
   const overflowTriggerRef = useRef<HTMLButtonElement>(null);
 
-  // Narrow: Find and Export fold into one … menu. Expand/collapse diffs and
-  // Focus mode stay visible. Following VS Code's panel title bars, the menu
-  // is last except for Focus mode (our maximize), which stays rightmost.
+  // Narrow: Find and Export fold into one … menu. Minimal: View changes and
+  // Expand/collapse diffs join them, above a divider, in their row order.
+  // Focus mode always stays visible. Following VS Code's panel title bars, the
+  // menu is last except for Focus mode (our maximize), which stays rightmost.
   // Future header actions (such as Filter) join this list rather than the row.
+  const showOverflowMenu = isHeaderNarrow || isHeaderMinimal;
+  const showChangesButton = workflowChangeSummary.total > 0;
+  const minimalActions: ContextMenuEntry[] = [];
+  if (isHeaderMinimal) {
+    if (showChangesButton) {
+      minimalActions.push({
+        label: workflowChangeSummary.label,
+        icon: PROMPT_CHANGES_ICON,
+        title: workflowChangeSummary.title,
+        disabled: false,
+        onClick: onWorkflowView,
+      });
+    }
+    if (hasOutput) {
+      minimalActions.push({
+        ...expandCollapseAllDiffsAction(anyDiffCollapsed),
+        disabled: false,
+        onClick: anyDiffCollapsed ? onExpandAllDiffs : onCollapseAllDiffs,
+      });
+    }
+    if (minimalActions.length > 0) minimalActions.push({ type: "divider" });
+  }
   const overflowActions: ContextMenuEntry[] = [
+    ...minimalActions,
     {
       label: "Find in output",
       icon: "search",
@@ -317,7 +348,7 @@ export const OutputSectionHeader: React.FC<OutputSectionHeaderProps> = ({
                 {hiddenOutputCount} hidden · Show all
               </button>
             )}
-            {workflowChangeSummary.total > 0 && (
+            {showChangesButton && !isHeaderMinimal && (
               <PromptChangesButton
                 summary={workflowChangeSummary}
                 compact={useCompactLabels}
@@ -340,7 +371,7 @@ export const OutputSectionHeader: React.FC<OutputSectionHeaderProps> = ({
               <Icon name="unmute" className="codicon-lg" />
               <span className="sr-only">Read last response</span>
             </button>
-            {hasOutput && (
+            {hasOutput && !isHeaderMinimal && (
               <ExpandCollapseAllDiffsButton
                 anyDiffCollapsed={anyDiffCollapsed}
                 onExpand={onExpandAllDiffs}
@@ -350,7 +381,7 @@ export const OutputSectionHeader: React.FC<OutputSectionHeaderProps> = ({
             )}
             {/* Find and Export sit where the … menu replaces them, so
                 crossing the narrow tier moves nothing else in the row. */}
-            {!isHeaderNarrow && (
+            {!showOverflowMenu && (
               <button
                 type="button"
                 className={`icon-btn cy-section-header-btn ${
@@ -366,7 +397,7 @@ export const OutputSectionHeader: React.FC<OutputSectionHeaderProps> = ({
                 <Icon name="search" className="codicon-lg" />
               </button>
             )}
-            {!isHeaderNarrow && (
+            {!showOverflowMenu && (
               <button
                 className="icon-btn cy-section-header-btn"
                 id="export-btn"
@@ -378,7 +409,7 @@ export const OutputSectionHeader: React.FC<OutputSectionHeaderProps> = ({
                 <Icon name="share" className="codicon-lg" />
               </button>
             )}
-            {isHeaderNarrow && (
+            {showOverflowMenu && (
               <button
                 ref={overflowTriggerRef}
                 type="button"
