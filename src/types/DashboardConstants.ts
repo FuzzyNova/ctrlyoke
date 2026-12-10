@@ -2813,6 +2813,14 @@ export const SETTING_PATHS = {
   DEFAULTS_WORKTREE: "defaults.worktree",
 } as const;
 
+/** Server settings whose workspace-file values require explicit trust. */
+export const SERVER_SENSITIVE_SETTING_PATHS = [
+  SETTING_PATHS.SERVER_AUTO_START,
+  SETTING_PATHS.SERVER_BIND_ADDRESS,
+  SETTING_PATHS.SERVER_TLS_CERT_PATH,
+  SETTING_PATHS.SERVER_TLS_KEY_PATH,
+] as const;
+
 /** Status values emitted by the managed language-server backend. */
 export const LANGUAGE_SERVER_STATUSES = {
   RUNNING: "running",

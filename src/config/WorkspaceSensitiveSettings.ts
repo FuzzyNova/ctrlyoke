@@ -11,7 +11,6 @@ import {
   WORKTREE_DIRECTORY_VALUE_KINDS,
   PERMISSION_CAPABILITY_KEYS,
   SANDBOX_MODE_ORDER,
-  SERVER_BIND_ADDRESSES,
   SETTING_PATHS,
   WORKSPACE_MCP_REGISTRY_TRUST_PATH,
   isRankNoWiderThan,
@@ -19,9 +18,10 @@ import {
 import { stableStringify } from "../utils/StableJson";
 import { escapeUntrustedDisplayText } from "../utils/EscapeUntrustedDisplayText";
 import { classifyWorktreeDirectoryValue } from "../utils/WorktreeConfigShape";
+import { isLoopbackBindAddress } from "../utils/NetworkUtils";
 
 /**
- * One workspace-scoped value that can choose a program for ctrlyoke to run.
+ * One workspace-scoped sensitive value that needs a user decision.
  * A workspace only *requests* these values; they take effect only after a
  * user-local allow decision in `WorkspaceSettingsTrustStore`. The
  * fingerprint covers the whole value, so a later commit that changes it is a
@@ -58,7 +58,7 @@ type SensitiveSettingShape =
 interface SensitiveSettingDescriptor {
   path: string;
   shape: SensitiveSettingShape;
-  /** Whether a leaf value / array entry can actually launch anything. */
+  /** Whether a leaf value / array entry needs a trust decision. */
   isSensitive: (value: unknown) => boolean;
   /**
    * `value` shape only: whether the user's own setting already grants what
@@ -74,16 +74,6 @@ interface SensitiveSettingDescriptor {
 
 function isNonEmptyString(value: unknown): boolean {
   return typeof value === "string" && value.trim().length > 0;
-}
-
-function isNonLoopbackBindAddress(value: unknown): boolean {
-  if (typeof value !== "string") return false;
-  return !(
-    value === SERVER_BIND_ADDRESSES.LOCALHOST ||
-    value === SERVER_BIND_ADDRESSES.IPV6_LOOPBACK ||
-    value === SERVER_BIND_ADDRESSES.LOCALHOST_NAME ||
-    value.startsWith(SERVER_BIND_ADDRESSES.IPV4_LOOPBACK_PREFIX)
-  );
 }
 
 function identicalToUser(workspaceValue: unknown, userValue: unknown): boolean {
@@ -276,7 +266,8 @@ const SENSITIVE_WORKSPACE_SETTINGS: readonly SensitiveSettingDescriptor[] = [
   {
     path: SETTING_PATHS.SERVER_BIND_ADDRESS,
     shape: SENSITIVE_SETTING_SHAPES.VALUE,
-    isSensitive: isNonLoopbackBindAddress,
+    isSensitive: (value) =>
+      typeof value === "string" && !isLoopbackBindAddress(value),
     isCoveredByUser: identicalToUser,
     summaryLabel: "Hosted server bind address",
     summarize: summarizeValue,

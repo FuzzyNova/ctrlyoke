@@ -248,6 +248,26 @@ suite("WorkspaceSensitiveSettings", () => {
       );
     });
 
+    test("recognizes loopback literals without trusting 127-prefixed hostnames", () => {
+      for (const bindAddress of ["LOCALHOST", "[::1]", "127.0.0.2"]) {
+        assert.deepStrictEqual(
+          collectWorkspaceSensitiveSettingRequests(
+            settings({ server: { bindAddress } }),
+            {}
+          ),
+          [],
+          `${bindAddress} should be loopback`
+        );
+      }
+      assert.deepStrictEqual(
+        collectWorkspaceSensitiveSettingRequests(
+          settings({ server: { bindAddress: "127.app.0.0.0.0.nip.io" } }),
+          {}
+        ).map((request) => request.settingPath),
+        [SETTING_PATHS.SERVER_BIND_ADDRESS]
+      );
+    });
+
     test("requests every setting that can choose a program to run", () => {
       const requests = collectWorkspaceSensitiveSettingRequests(
         settings({

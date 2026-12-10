@@ -3593,9 +3593,7 @@ export class CtrlYokeHostedServer
 
     if (
       this.bindAddress === SERVER_BIND_ADDRESSES.ALL_IPV6_INTERFACES ||
-      this.bindAddress === SERVER_BIND_ADDRESSES.IPV6_LOOPBACK ||
-      this.bindAddress === SERVER_BIND_ADDRESSES.LOCALHOST_NAME ||
-      this.bindAddress.startsWith(SERVER_BIND_ADDRESSES.IPV4_LOOPBACK_PREFIX)
+      isLoopbackBindAddress(this.bindAddress)
     ) {
       return { host: SERVER_BIND_ADDRESSES.LOCALHOST_NAME, availableIps: [] };
     }

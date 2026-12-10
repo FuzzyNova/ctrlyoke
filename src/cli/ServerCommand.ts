@@ -41,6 +41,8 @@ import {
   type ShutdownSignalSource,
   type ShutdownTimers,
 } from "./SignalShutdown";
+import { createCliTrustIo } from "./CliTrustGate";
+import { ensureServerWorkspaceSettingsDecided } from "./WorkspaceSettingsTrustCommands";
 import {
   registerServerCommand as registerDefinition,
   type ServerOptions,
@@ -276,6 +278,7 @@ async function serverCommand(options: ServerOptions): Promise<void> {
   const cwd = path.resolve(options.cwd ?? process.cwd());
   configService.setUserBackend(createUserConfigBackend());
   configService.setWorkspaceBackend(createWorkspaceConfigBackend(cwd));
+  await ensureServerWorkspaceSettingsDecided(cwd, createCliTrustIo());
   const initial = resolveServerSettings(options, cwd);
   let certPath = initial.certPath;
   let keyPath = initial.keyPath;

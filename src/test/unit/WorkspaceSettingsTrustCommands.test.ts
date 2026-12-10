@@ -2,6 +2,7 @@ import * as assert from "assert";
 import { suite, test } from "mocha";
 import {
   ensureWorkspaceSettingsDecided,
+  ensureServerWorkspaceSettingsDecided,
   trustWorkspaceSettingsCommand,
 } from "../../cli/WorkspaceSettingsTrustCommands";
 import type { WorkspaceSensitiveSettingState } from "../../config/CtrlYokeConfigService";
@@ -95,6 +96,40 @@ suite("WorkspaceSettingsTrustCommands", () => {
       assert.strictEqual(io.questions.length, 2);
       assert.deepStrictEqual(dependencies.approved, ["first"]);
       assert.deepStrictEqual(dependencies.denied, ["second"]);
+    });
+
+    test("run gate skips pending server settings", async () => {
+      const io = new RecordingCliTrustIo(false);
+      const dependencies = new RecordingDependencies([
+        state("server bind", undefined, SETTING_PATHS.SERVER_BIND_ADDRESS),
+        state("shell"),
+      ]);
+      const result = await ensureWorkspaceSettingsDecided(WORKSPACE, io, dependencies);
+      assert.strictEqual(result, 2);
+      assert.ok(io.err.some((line) => line.includes("shell")));
+      assert.ok(!io.err.some((line) => line.includes("server bind")));
+    });
+
+    test("server gate warns and proceeds with pending values when non-interactive", async () => {
+      const io = new RecordingCliTrustIo(false);
+      const dependencies = new RecordingDependencies([
+        state("bind address", undefined, SETTING_PATHS.SERVER_BIND_ADDRESS),
+      ]);
+      await ensureServerWorkspaceSettingsDecided(WORKSPACE, io, dependencies);
+      assert.ok(io.err.some((line) => line.includes("trust-workspace-settings")));
+      assert.ok(io.err.some((line) => line.includes("safe values")));
+      assert.deepStrictEqual(dependencies.approved, []);
+      assert.deepStrictEqual(dependencies.denied, []);
+    });
+
+    test("server gate asks and records an interactive decision", async () => {
+      const io = new RecordingCliTrustIo(true, [true]);
+      const dependencies = new RecordingDependencies([
+        state("bind address", undefined, SETTING_PATHS.SERVER_BIND_ADDRESS),
+      ]);
+      await ensureServerWorkspaceSettingsDecided(WORKSPACE, io, dependencies);
+      assert.strictEqual(io.questions.length, 1);
+      assert.deepStrictEqual(dependencies.approved, ["bind address"]);
     });
   });
 
