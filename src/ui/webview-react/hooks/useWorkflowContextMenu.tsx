@@ -188,9 +188,8 @@ export function useWorkflowContextMenu({
           ? "Managed automatically by commit message generation"
           : undefined;
       // Queuing a sub-workflow is offered only on the row that addresses the
-      // displayed run: a settled run continues through the revision-checked
-      // append-and-continue path, and the client holds revisions only for
-      // the view it displays.
+      // displayed run: the append is revision-checked, and the client holds
+      // revisions only for the view it displays.
       const subWorkflowRunAddress =
         isDisplayedTarget && runAddress && !target.isUnstarted
           ? runAddress
@@ -204,8 +203,8 @@ export function useWorkflowContextMenu({
       const showQueueNext =
         subWorkflowRunAddress !== null &&
         QUEUE_NEXT_STATES.includes(displayedExecutionState);
-      // An externally executing run has no in-memory queue here, and
-      // append-and-continue refuses an executing run.
+      // An externally executing run has no in-memory queue here to append
+      // to; only Run Alongside's cross-process join can reach it.
       const queueNextDisabledTitle =
         definitionActionDisabledTitle ??
         (isExternallyOwned && isWorkflowActive(displayedExecutionState)

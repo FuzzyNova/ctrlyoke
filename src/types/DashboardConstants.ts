@@ -7161,10 +7161,10 @@ export const SUB_WORKFLOW_QUEUE_LABELS = {
   loading: "Loading workflows…",
   queueNext: "Queue Workflow to Run Next…",
   queueNextTitle:
-    "Pick a workflow file to run as a child run after this run's queued steps",
+    "Choose a workflow, or browse for a file, to run as a child run after this run's queued steps. A finished run does not start; press Continue",
   runAlongside: "Run Workflow Alongside Current Step…",
   runAlongsideTitle:
-    "Pick a workflow file to run as a child run beside the step running now",
+    "Choose a workflow, or browse for a file, to run as a child run beside the step running now",
   /** The New menu's item, on a draft or a run alike: nothing starts. */
   appendAsSubWorkflow: "Append as Sub-workflow…",
   appendAsSubWorkflowTitle:
