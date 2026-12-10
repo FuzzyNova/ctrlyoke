@@ -700,16 +700,14 @@ suite("WorktreeManager", function () {
         "the failed child checkout is removed"
       );
       await assert.rejects(fs.access(childPath));
-      // The branch starts at the parent's commit, which main does not have,
-      // so the safe delete keeps it and the record stays as its tombstone.
-      const record = await worktrees.readManagedWorktreeRecord(
-        repository,
-        CHILD_BRANCH
+      // The branch starts at the parent's commit, which main does not have.
+      // It is still untouched, so it is deleted anyway and its record goes
+      // with it.
+      assert.strictEqual(
+        await worktrees.readManagedWorktreeRecord(repository, CHILD_BRANCH),
+        undefined
       );
-      assert.strictEqual(record?.lifecycleState, "settled");
-      assert.strictEqual(record?.directoryState, "removed");
-      assert.strictEqual(record?.branchState, "present");
-      assert.notStrictEqual(
+      assert.strictEqual(
         gitOutput(repository, "branch", "--list", CHILD_BRANCH),
         ""
       );
