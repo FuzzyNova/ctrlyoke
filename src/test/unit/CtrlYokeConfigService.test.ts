@@ -9,6 +9,7 @@ import {
 import { suite, test, setup, teardown } from "mocha";
 import {
   CtrlYokeConfigService,
+  WithheldWorkspaceSettingReplacementError,
   type ConfigBackend,
 } from "../../config/CtrlYokeConfigService";
 import { FileConfigBackend } from "../../config/FileConfigBackend";
@@ -1296,6 +1297,99 @@ suite("CtrlYokeConfigService workspace sensitive settings", () => {
         [visible, added]
       );
     }
+  });
+
+  test("refuses pending or denied single-value and preset replacements unless confirmed", async () => {
+    const cases = [
+      {
+        label: "pending defaults.conditions",
+        setting: { defaults: { conditions: ["teamA", "teamB"] } },
+        path: "defaults.conditions",
+        replacement: ["mine", "x"],
+      },
+      {
+        label: "pending conditionPresets.deploy",
+        setting: {
+          conditionPresets: {
+            deploy: { usedAs: "any", script: "./team-deploy.sh" },
+          },
+        },
+        path: "conditionPresets.deploy",
+        replacement: { usedAs: "any", script: "./mine.sh" },
+      },
+    ] as const;
+    for (const scenario of cases) {
+      for (const decision of [undefined, TRUST_DECISIONS.DENY] as const) {
+        const settingsFile = path.join(
+          tempDir,
+          `${scenario.label}-${decision ?? "pending"}`,
+          ".ctrlyoke",
+          "settings.json"
+        );
+        fs.mkdirSync(path.dirname(settingsFile), { recursive: true });
+        fs.writeFileSync(settingsFile, JSON.stringify(scenario.setting));
+        const scoped = new CtrlYokeConfigService();
+        const scopedTrust = new FakeWorkspaceSettingsTrust();
+        scoped.setWorkspaceSettingsTrust(scopedTrust);
+        scoped.setUserBackend(makeBackend({}));
+        scoped.setWorkspaceBackend(
+          new FileConfigBackend(
+            settingsFile,
+            path.dirname(path.dirname(path.dirname(settingsFile)))
+          )
+        );
+        const [state] = scoped.getWorkspaceSensitiveSettingStates();
+        if (decision) {
+          await scopedTrust.setDecisions(
+            scoped.getWorkspaceTrustIdentity()!,
+            [state!.request],
+            decision
+          );
+        }
+        const before = fs.readFileSync(settingsFile, "utf8");
+        await assert.rejects(
+          scoped.set(scenario.path, scenario.replacement, "workspace"),
+          (error: unknown) =>
+            error instanceof WithheldWorkspaceSettingReplacementError &&
+            error.message.includes(scenario.path)
+        );
+        assert.strictEqual(fs.readFileSync(settingsFile, "utf8"), before);
+
+        await scoped.set(scenario.path, scenario.replacement, "workspace", {
+          replaceWithheld: true,
+        });
+        assert.deepStrictEqual(
+          scoped.getWorkspaceSensitiveSettingStates().map((item) =>
+            item.decision
+          ),
+          [TRUST_DECISIONS.ALLOW]
+        );
+        const contents = JSON.parse(fs.readFileSync(settingsFile, "utf8"));
+        const actual = scenario.path === "defaults.conditions"
+          ? contents.defaults.conditions
+          : contents.conditionPresets.deploy;
+        assert.deepStrictEqual(actual, scenario.replacement);
+      }
+    }
+  });
+
+  test("allows writing a value identical to a withheld value", async () => {
+    const settingsFile = path.join(tempDir, ".ctrlyoke", "settings.json");
+    fs.mkdirSync(path.dirname(settingsFile), { recursive: true });
+    fs.writeFileSync(
+      settingsFile,
+      JSON.stringify({ defaults: { conditions: ["teamA"] } })
+    );
+    service.setWorkspaceBackend(new FileConfigBackend(settingsFile, tempDir));
+    await service.set("defaults.conditions", ["teamA"], "workspace");
+    assert.deepStrictEqual(
+      JSON.parse(fs.readFileSync(settingsFile, "utf8")).defaults.conditions,
+      ["teamA"]
+    );
+    assert.strictEqual(
+      service.getWorkspaceSensitiveSettingStates()[0]?.decision,
+      undefined
+    );
   });
 
   test("deleting a workspace list setting removes withheld entries", async () => {

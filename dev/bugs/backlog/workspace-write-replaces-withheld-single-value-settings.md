@@ -98,3 +98,12 @@ label and the confirm.
 
 Tests: `src/test/unit/CtrlYokeConfigService.test.ts` next to "preserves denied
 and undecided hook entries…", and `src/ui/webview-react/test/utils/presetLibraryWrites.test.ts`.
+
+## Progress
+
+- Items 1, 4 and 5 are done: `getWithheldWorkspaceSensitiveSettings` exposes
+  withheld paths, states and map entry names without values;
+  `WithheldWorkspaceSettingReplacementError` refuses silent replacements; and
+  the optional `replaceWithheld` write option defaults off. The host sends the
+  additive withheld summary with full settings and refreshes it after trust
+  decisions change.

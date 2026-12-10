@@ -2145,6 +2145,7 @@ export interface GlobalSettingsUpdatedMessage {
   /** The host terminal's font family; "" means use the editor font. */
   terminalFontFamily?: string;
   licenseAccess?: LicenseAccessState;
+  withheldWorkspaceSettings?: WithheldWorkspaceSetting[];
 }
 
 // ============================================================================
@@ -2223,6 +2224,14 @@ export interface FullGlobalSettings {
   workspaceLayerSharedWithUser?: boolean;
 }
 
+/** Workspace sensitive values hidden by the trust filter; never includes values. */
+export interface WithheldWorkspaceSetting {
+  settingPath: string;
+  state: "pending" | "denied";
+  /** Present for withheld entries in a map setting. */
+  entryNames?: string[];
+}
+
 export type { TerminalSettings } from "./CtrlYokeSettings";
 
 /** Webview → Extension: request full settings payload */
@@ -2240,6 +2249,7 @@ export interface OpenGlobalSettingsTabMessage {
 export interface GlobalSettingsLoadedMessage {
   type: typeof MESSAGE_TYPES.GLOBAL_SETTINGS_LOADED;
   settings: FullGlobalSettings;
+  withheldWorkspaceSettings?: WithheldWorkspaceSetting[];
   readOnly?: boolean;
   commitMessageGeneration?: CommitMessageGenerationRecord | null;
 }
@@ -2250,6 +2260,7 @@ export interface UpdateGlobalSettingMessage {
   path: string;
   value: unknown;
   scope: SettingWriteScope;
+  replaceWithheld?: boolean;
 }
 
 /**

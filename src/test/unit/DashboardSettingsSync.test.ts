@@ -1246,6 +1246,39 @@ suite("DashboardSettingsSync", () => {
   });
 
   suite("handleGlobalSettingsLoadRequest", () => {
+    test("includes withheld workspace setting names and states", async () => {
+      const original = configService.getWithheldWorkspaceSettings;
+      configService.getWithheldWorkspaceSettings = (() => [
+        {
+          settingPath: "conditionPresets",
+          state: "pending",
+          entryNames: ["deploy"],
+        },
+      ]) as typeof configService.getWithheldWorkspaceSettings;
+      try {
+        const messages: any[] = [];
+        const sync = new DashboardSettingsSync(
+          (message) => messages.push(message),
+          () => undefined
+        );
+        await sync.handleGlobalSettingsLoadRequest((message) =>
+          messages.push(message)
+        );
+        const loaded = messages.find(
+          (message) => message.type === MESSAGE_TYPES.GLOBAL_SETTINGS_LOADED
+        );
+        assert.deepStrictEqual(loaded.withheldWorkspaceSettings, [
+          {
+            settingPath: "conditionPresets",
+            state: "pending",
+            entryNames: ["deploy"],
+          },
+        ]);
+      } finally {
+        configService.getWithheldWorkspaceSettings = original;
+      }
+    });
+
     test("includes condition libraries and defaults by scope", async () => {
       const original = configService.getScoped;
       configService.getScoped = ((key, scope) => {

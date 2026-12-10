@@ -4,6 +4,7 @@ import { suite, test } from "mocha";
 import {
   collectWorkspaceMcpRegistryRequests,
   collectWorkspaceSensitiveSettingRequests,
+  getWithheldWorkspaceSensitiveSettings,
   removeUntrustedWorkspaceSensitiveSettings,
   workspaceSensitiveSettingRequestKey,
 } from "../../config/WorkspaceSensitiveSettings";
@@ -26,6 +27,36 @@ function settings(value: unknown): PartialCtrlYokeSettings {
 }
 
 suite("WorkspaceSensitiveSettings", () => {
+  test("lists withheld map entry names and states without values", () => {
+    const workspace = settings({
+      conditionPresets: {
+        deploy: { usedAs: "any", script: "./secret-deploy.sh" },
+      },
+      stepPresets: { release: { step: { prompt: "secret prompt" } } },
+    });
+    const requests = collectWorkspaceSensitiveSettingRequests(workspace, {});
+    const result = getWithheldWorkspaceSensitiveSettings(
+      workspace,
+      {},
+      (request) =>
+        request.settingPath.endsWith("release") ? "deny" : undefined
+    );
+    assert.deepStrictEqual(result, [
+      {
+        settingPath: SETTING_PATHS.CONDITION_PRESETS,
+        state: "pending",
+        entryNames: ["deploy"],
+      },
+      {
+        settingPath: SETTING_PATHS.STEP_PRESETS,
+        state: "denied",
+        entryNames: ["release"],
+      },
+    ]);
+    assert.ok(requests.length > 0);
+    assert.ok(!JSON.stringify(result).includes("secret"));
+  });
+
   test("withholds unapproved workspace step presets", () => {
     const workspace = settings({
       stepPresets: { custom: { step: { prompt: "run" } } },

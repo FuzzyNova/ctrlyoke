@@ -5,6 +5,7 @@ import {
   type PartialCtrlYokeSettings,
 } from "../types/CtrlYokeSettings";
 import type { McpServerConfig } from "../types/CtrlYokeTypes";
+import type { WithheldWorkspaceSetting } from "../types/WebviewMessageTypes";
 import type { ToolPermissionConfig } from "../types/ExecutionPropertyTypes";
 import { isToolPermissionConfigNoWiderThan } from "../utils/ToolPermissionUtils";
 import {
@@ -739,6 +740,51 @@ export function getWithheldWorkspaceSensitiveEntries(
     const request = createDescriptorRequest(descriptor, descriptor.path, entry);
     return !isAllowed(request);
   });
+}
+
+/** List withheld paths and map entry names without exposing their values. */
+export function getWithheldWorkspaceSensitiveSettings(
+  workspace: PartialCtrlYokeSettings,
+  user: PartialCtrlYokeSettings,
+  getDecision: (
+    request: WorkspaceSensitiveSettingRequest
+  ) => "allow" | "deny" | undefined
+): WithheldWorkspaceSetting[] {
+  const mapPaths = [
+    SETTING_PATHS.CONDITION_PRESETS,
+    SETTING_PATHS.STEP_PRESETS,
+    SETTING_PATHS.WORKTREE_PRESETS,
+  ];
+  const withheld = new Map<string, WithheldWorkspaceSetting>();
+  for (const request of collectWorkspaceSensitiveSettingRequests(
+    workspace,
+    user
+  )) {
+    const decision = getDecision(request);
+    if (decision === "allow") continue;
+    const mapPath = mapPaths.find((candidate) =>
+      request.settingPath.startsWith(`${candidate}.`)
+    );
+    if (mapPath) {
+      const state = decision === "deny" ? "denied" : "pending";
+      const itemKey = `${mapPath}\u001f${state}`;
+      let item = withheld.get(itemKey);
+      if (!item) {
+        item = { settingPath: mapPath, state, entryNames: [] };
+        withheld.set(itemKey, item);
+      }
+      item.entryNames!.push(request.settingPath.slice(mapPath.length + 1));
+      continue;
+    }
+    withheld.set(request.settingPath, {
+      settingPath: request.settingPath,
+      state: decision === "deny" ? "denied" : "pending",
+    });
+  }
+  return [...withheld.values()].map((item) => ({
+    ...item,
+    ...(item.entryNames ? { entryNames: item.entryNames.sort() } : {}),
+  }));
 }
 
 /**

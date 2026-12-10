@@ -25,6 +25,7 @@ import {
 } from "../types/DashboardConstants";
 import {
   collectWorkspaceSensitiveSettingRequests,
+  getWithheldWorkspaceSensitiveSettings,
   getWithheldWorkspaceSensitiveEntries,
   removeUntrustedWorkspaceSensitiveSettings,
   workspaceSensitiveSettingRequestKey,
@@ -65,6 +66,22 @@ export interface ConfigBackend {
 export interface WorkspaceSensitiveSettingState {
   request: WorkspaceSensitiveSettingRequest;
   decision: WorkspaceSettingTrustDecision | undefined;
+}
+
+export class WithheldWorkspaceSettingReplacementError extends Error {
+  constructor(
+    readonly settingPath: string,
+    readonly state: "pending" | "denied"
+  ) {
+    super(
+      `Cannot replace the ${state} workspace value at ${settingPath} without explicit confirmation.`
+    );
+    this.name = "WithheldWorkspaceSettingReplacementError";
+  }
+}
+
+export interface SettingWriteOptions {
+  replaceWithheld?: boolean;
 }
 
 function hasSettingPath(settings: unknown, settingPath: string): boolean {
@@ -255,6 +272,21 @@ export class CtrlYokeConfigService {
     }));
   }
 
+  getWithheldWorkspaceSettings() {
+    if (!this.workspaceBackend || this.isWorkspaceLayerSharedWithUser()) {
+      return [];
+    }
+    const identity = this.getWorkspaceTrustIdentity();
+    return getWithheldWorkspaceSensitiveSettings(
+      this.getForbiddenFilteredWorkspaceSettings(),
+      this.userBackend?.getAll() ?? {},
+      (request) =>
+        identity
+          ? this.workspaceSettingsTrust.getDecision(identity, request)
+          : undefined
+    );
+  }
+
   /**
    * True when the workspace settings file is the user settings file, which
    * happens when ctrlyoke runs in the home directory. There is then no
@@ -431,7 +463,8 @@ export class CtrlYokeConfigService {
   async set(
     path: string,
     value: unknown,
-    requestedScope: SettingWriteScope
+    requestedScope: SettingWriteScope,
+    options: SettingWriteOptions = {}
   ): Promise<void> {
     // One file, one layer: see isWorkspaceLayerSharedWithUser().
     const scope =
@@ -472,6 +505,76 @@ export class CtrlYokeConfigService {
       throw new Error(`No ${scope} backend configured`);
     }
     let valueToWrite = value;
+    if (
+      scope === SETTING_SCOPES.WORKSPACE &&
+      !options.replaceWithheld &&
+      !["defaults.hooks", "defaults.mcpServers"].includes(path)
+    ) {
+      const identity = this.getWorkspaceTrustIdentity();
+      const workspace = backend.getAll();
+      const user = this.userBackend?.getAll() ?? {};
+      const withheld = collectWorkspaceSensitiveSettingRequests(
+        filterWorkspaceSettings(workspace as Record<string, unknown>),
+        user
+      ).filter((request) => {
+        const decision = identity
+          ? this.workspaceSettingsTrust.getDecision(identity, request)
+          : undefined;
+        return decision !== TRUST_DECISIONS.ALLOW;
+      });
+      const readAt = (root: unknown, target: string): unknown =>
+        target.split(".").reduce<unknown>((current, part) =>
+          current !== null && typeof current === "object"
+            ? (current as Record<string, unknown>)[part]
+            : undefined,
+          root
+        );
+      const mapRoots = [
+        SETTING_PATHS.CONDITION_PRESETS,
+        SETTING_PATHS.STEP_PRESETS,
+        SETTING_PATHS.WORKTREE_PRESETS,
+      ];
+      const sensitiveValueAt = (root: unknown, target: string): unknown => {
+        const mapRoot = mapRoots.find((candidate) =>
+          target.startsWith(`${candidate}.`)
+        );
+        if (mapRoot) {
+          const map = readAt(root, mapRoot);
+          return isPlainObject(map)
+            ? map[target.slice(mapRoot.length + 1)]
+            : undefined;
+        }
+        return readAt(root, target);
+      };
+      for (const request of withheld) {
+        if (
+          request.settingPath !== path &&
+          !request.settingPath.startsWith(`${path}.`)
+        ) {
+          continue;
+        }
+        const replacement =
+          request.settingPath === path
+            ? value
+            : sensitiveValueAt(
+                value,
+                request.settingPath.slice(path.length + 1)
+              );
+        if (
+          stableStringify(sensitiveValueAt(workspace, request.settingPath)) !==
+          stableStringify(replacement)
+        ) {
+          throw new WithheldWorkspaceSettingReplacementError(
+            request.settingPath,
+            identity &&
+              this.workspaceSettingsTrust.getDecision(identity, request) ===
+                TRUST_DECISIONS.DENY
+              ? "denied"
+              : "pending"
+          );
+        }
+      }
+    }
     if (
       scope === SETTING_SCOPES.WORKSPACE &&
       value !== undefined &&

@@ -611,11 +611,16 @@ export async function activate(context: vscode.ExtensionContext) {
     );
     workspaceSettingsTrustPrompter = trustPrompter;
     const promptForWorkspaceSettingsTrust = (): void => {
-      void trustPrompter.prompt().catch((error) => {
-        Log.warn(
-          `[Extension] ctrlyoke: Workspace settings approval failed: ${getErrorMessage(error)}`
-        );
-      });
+      void trustPrompter
+        .prompt()
+        .then((result) => {
+          if (result === "decided") configService.notify();
+        })
+        .catch((error) => {
+          Log.warn(
+            `[Extension] ctrlyoke: Workspace settings approval failed: ${getErrorMessage(error)}`
+          );
+        });
     };
     promptForWorkspaceSettingsTrust();
     context.subscriptions.push(

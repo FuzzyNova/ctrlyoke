@@ -3891,7 +3891,8 @@ export class DashboardMessageRouter {
         message.path,
         message.value,
         message.scope,
-        ctx.postMessage
+        ctx.postMessage,
+        message.replaceWithheld
       );
     });
 

@@ -328,6 +328,8 @@ export class DashboardSettingsSync {
       {
         type: MESSAGE_TYPES.GLOBAL_SETTINGS_UPDATED,
         globalSettings: this.buildGlobalSettings(),
+        withheldWorkspaceSettings:
+          configService.getWithheldWorkspaceSettings(),
         terminalFontFamily: this.getTerminalFontFamily(),
         modelOptions: this.buildModelOptions(),
         licenseAccess: this.licenseAccess,
@@ -350,6 +352,8 @@ export class DashboardSettingsSync {
       {
         type: MESSAGE_TYPES.GLOBAL_SETTINGS_UPDATED,
         globalSettings: this.buildGlobalSettings(),
+        withheldWorkspaceSettings:
+          configService.getWithheldWorkspaceSettings(),
         terminalFontFamily: this.getTerminalFontFamily(),
         modelOptions: this.buildModelOptions(),
         licenseAccess: this.licenseAccess,
@@ -1190,6 +1194,8 @@ export class DashboardSettingsSync {
     this.emitMessage(
       {
         type: MESSAGE_TYPES.GLOBAL_SETTINGS_LOADED,
+        withheldWorkspaceSettings:
+          configService.getWithheldWorkspaceSettings(),
         readOnly: configService.isSettingsReadOnly(),
         settings: {
           settings: allSettings,
@@ -1510,7 +1516,8 @@ export class DashboardSettingsSync {
     path: string,
     value: unknown,
     scope: SettingWriteScope,
-    postMessage: PostMessageFn
+    postMessage: PostMessageFn,
+    replaceWithheld = false
   ): Promise<void> {
     const licenseAccess = await this.resolveLicenseAccess();
     const isRemoteAccessSetting = REMOTE_TLS_SETTING_KEYS.includes(
@@ -1546,7 +1553,7 @@ export class DashboardSettingsSync {
         : [];
     let writeFailed = false;
     try {
-      await configService.set(path, value, scope);
+      await configService.set(path, value, scope, { replaceWithheld });
       if (
         path === CONFIG_KEYS.PERMISSIONS_TRUSTED_EXTERNAL_ROOTS &&
         scope === CONFIG_SCOPE.WORKSPACE &&
