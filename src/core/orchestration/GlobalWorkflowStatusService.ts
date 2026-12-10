@@ -44,6 +44,7 @@ import {
 import {
   elapsedSecondsOf,
   isStepRunning,
+  CHILD_ROLLUP_SCOPES,
   lastOutputOf,
   liveEntryTokens,
   readRunActivity,
@@ -533,7 +534,7 @@ export class GlobalWorkflowStatusService {
                         file: joined,
                         wrapperRuntime: wrapper?._runtime,
                         attempt: node.path[node.path.length - 1].attempt,
-                        scope: "running",
+                        scope: CHILD_ROLLUP_SCOPES.RUNNING,
                         includeLastOutput: true,
                         now,
                       }).catch(() => undefined)

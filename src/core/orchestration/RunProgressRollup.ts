@@ -31,6 +31,14 @@ import * as WorkflowPaths from "../../utils/WorkflowPaths";
 /** Reported for `harness`/`model` when a child's steps ran on different values. */
 export const MIXED_ROLLUP_VALUE = "mixed";
 
+/** Which steps of a child run a rollup summarizes; see {@link ChildRunRollupInput.scope}. */
+export const CHILD_ROLLUP_SCOPES = {
+  RUNNING: "running",
+  STARTED: "started",
+} as const;
+export type ChildRollupScope =
+  (typeof CHILD_ROLLUP_SCOPES)[keyof typeof CHILD_ROLLUP_SCOPES];
+
 /** What a running step or a (sub-workflow) run has been doing. */
 export interface RunProgress {
   /** One value, `"mixed"` when the steps differ, or null when none is known. */
@@ -183,7 +191,7 @@ export interface ChildRunRollupInput {
    * now); `started` summarizes every step that has started (a finished or
    * stopped child, for `history steps`).
    */
-  scope: "running" | "started";
+  scope: ChildRollupScope;
   /** Whether to read the child's activity for `lastOutputAt` (status only). */
   includeLastOutput?: boolean;
   now: number;
@@ -205,7 +213,7 @@ export async function rollupChildRunProgress(
   ];
   const running = steps.filter(isStepRunning);
   const inScope =
-    input.scope === "running"
+    input.scope === CHILD_ROLLUP_SCOPES.RUNNING
       ? running
       : steps.filter(
           (step) => recordedHarnessModel(step).harness !== undefined
@@ -280,7 +288,7 @@ export async function rollupSubWorkflowStep(input: {
       file,
       wrapperRuntime: step._runtime,
       attempt: address.child?.[address.child.length - 1].attempt,
-      scope: "started",
+      scope: CHILD_ROLLUP_SCOPES.STARTED,
       now: input.now,
     });
   } catch {
