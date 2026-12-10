@@ -532,6 +532,16 @@ export class CtrlYokeConfigService {
     );
     const added = this.getWorkspaceSensitiveSettingRequests().filter(
       (request) => {
+        const isServerSetting =
+          request.settingPath === SETTING_PATHS.SERVER_AUTO_START ||
+          request.settingPath === SETTING_PATHS.SERVER_BIND_ADDRESS ||
+          request.settingPath === SETTING_PATHS.SERVER_TLS_CERT_PATH ||
+          request.settingPath === SETTING_PATHS.SERVER_TLS_KEY_PATH;
+        const explicitlyWrittenServerValue =
+          isServerSetting &&
+          (request.settingPath === writtenPath ||
+            request.settingPath.startsWith(`${writtenPath}.`));
+        if (explicitlyWrittenServerValue) return true;
         const writeIsInsideWholeValue = writtenPath.startsWith(
           `${request.settingPath}.`
         );

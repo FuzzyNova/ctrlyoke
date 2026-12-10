@@ -11,6 +11,7 @@ import {
   WORKTREE_DIRECTORY_VALUE_KINDS,
   PERMISSION_CAPABILITY_KEYS,
   SANDBOX_MODE_ORDER,
+  SERVER_BIND_ADDRESSES,
   SETTING_PATHS,
   WORKSPACE_MCP_REGISTRY_TRUST_PATH,
   isRankNoWiderThan,
@@ -73,6 +74,20 @@ interface SensitiveSettingDescriptor {
 
 function isNonEmptyString(value: unknown): boolean {
   return typeof value === "string" && value.trim().length > 0;
+}
+
+function isNonLoopbackBindAddress(value: unknown): boolean {
+  if (typeof value !== "string") return false;
+  return !(
+    value === SERVER_BIND_ADDRESSES.LOCALHOST ||
+    value === SERVER_BIND_ADDRESSES.IPV6_LOOPBACK ||
+    value === SERVER_BIND_ADDRESSES.LOCALHOST_NAME ||
+    value.startsWith(SERVER_BIND_ADDRESSES.IPV4_LOOPBACK_PREFIX)
+  );
+}
+
+function identicalToUser(workspaceValue: unknown, userValue: unknown): boolean {
+  return valuesEqual(workspaceValue, userValue);
 }
 
 function isPresent(value: unknown): boolean {
@@ -250,6 +265,38 @@ function summarizeWorktreeSetup(value: unknown): string {
  *   that omits `worktree` creates its worktree.
  */
 const SENSITIVE_WORKSPACE_SETTINGS: readonly SensitiveSettingDescriptor[] = [
+  {
+    path: SETTING_PATHS.SERVER_AUTO_START,
+    shape: SENSITIVE_SETTING_SHAPES.VALUE,
+    isSensitive: (value) => value === true,
+    isCoveredByUser: (workspace, user) => workspace === true && user === true,
+    summaryLabel: "Start hosted server automatically",
+    summarize: () => "enabled",
+  },
+  {
+    path: SETTING_PATHS.SERVER_BIND_ADDRESS,
+    shape: SENSITIVE_SETTING_SHAPES.VALUE,
+    isSensitive: isNonLoopbackBindAddress,
+    isCoveredByUser: identicalToUser,
+    summaryLabel: "Hosted server bind address",
+    summarize: summarizeValue,
+  },
+  {
+    path: SETTING_PATHS.SERVER_TLS_CERT_PATH,
+    shape: SENSITIVE_SETTING_SHAPES.VALUE,
+    isSensitive: isNonEmptyString,
+    isCoveredByUser: identicalToUser,
+    summaryLabel: "Hosted server TLS certificate path",
+    summarize: summarizeValue,
+  },
+  {
+    path: SETTING_PATHS.SERVER_TLS_KEY_PATH,
+    shape: SENSITIVE_SETTING_SHAPES.VALUE,
+    isSensitive: isNonEmptyString,
+    isCoveredByUser: identicalToUser,
+    summaryLabel: "Hosted server TLS private key path",
+    summarize: summarizeValue,
+  },
   {
     path: SETTING_PATHS.TERMINAL_SHELL_EXECUTABLE,
     shape: SENSITIVE_SETTING_SHAPES.VALUE,

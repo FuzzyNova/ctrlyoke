@@ -37,7 +37,11 @@ the file as plain JSON, so comments in it don't survive an edit from the dashboa
 validates both files against ctrlyoke's settings schema as you type. Changes made by hand, the CLI,
 or another VS Code window are picked up by running commands and refresh the open Settings drawer.
 Settings used to start the hosted server take effect the next time it starts; `server.autoStart`
-is read when the extension activates, so changing it requires reloading the window.
+is read when the extension activates, so changing it requires reloading the window. Server
+settings remain available at workspace scope. Values committed in a workspace settings file that
+enable auto-start, bind beyond loopback, or name TLS certificate/key files need approval before
+they take effect. Values you save from **Settings → Server**, including generated certificate
+paths, are trusted automatically.
 
 If a file isn't valid JSON, ctrlyoke ignores it (as if it were empty) and refuses to save changes
 to it, so it never overwrites the only copy of your settings. Fix the file by hand.
@@ -93,6 +97,9 @@ after you approve them:
 - `defaults.sandbox` and `defaults.sandboxMode`, when they're less contained than your user
   setting; a stricter value applies without asking
 - `defaults.worktree`, when it names a `setup` command different from your user setting's
+- `server.autoStart`, when enabled
+- `server.bindAddress`, when it is not a loopback address
+- `server.tls.certPath` and `server.tls.keyPath`, when non-empty
 
 The first time ctrlyoke finds one, it asks which values to trust and shows each complete value,
 including the full command, arguments and environment variables. Unchecked values stay blocked,

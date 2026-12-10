@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- For security, a server setting committed to a workspace's `.ctrlyoke/settings.json` that enables auto-start, listens beyond loopback, or names TLS certificate/key files now needs approval once before it takes effect. Server settings changed in the dashboard do not need approval.
+
 ### Fixed
 
 - Saving workspace hooks or MCP servers keeps committed entries that are still awaiting trust approval.

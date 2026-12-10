@@ -2,7 +2,7 @@
 
 - **Found:** 2026-12-09 by bug-hunt final step (pass 6)
 - **Area:** `src/utils/SettingsLayerMerge.ts`, `src/config/CtrlYokeConfigService.ts`, `src/extension.ts`
-- **Severity:** medium
+- **Resolution:** fixed in this commit
 
 ## Symptom
 
