@@ -48,6 +48,20 @@ suite("McpMutationRefusal", () => {
     assert.strictEqual(parseMcpMutationRefusal(wrapped)?.tool, "append_step");
   });
 
+  test("ignores a tool result that only quotes an earlier refusal", () => {
+    // A shell or file read of a timeline or log that contains a refusal.
+    const jsonLine = JSON.stringify({ result: { error: REFUSAL } });
+    assert.strictEqual(parseMcpMutationRefusal(jsonLine), undefined);
+    assert.strictEqual(
+      parseMcpMutationRefusal(`     12\u2192${REFUSAL}`),
+      undefined
+    );
+    assert.strictEqual(
+      parseMcpMutationRefusal(`first line\n${REFUSAL}`),
+      undefined
+    );
+  });
+
   test("ignores ordinary errors and missing text", () => {
     assert.strictEqual(parseMcpMutationRefusal(undefined), undefined);
     assert.strictEqual(

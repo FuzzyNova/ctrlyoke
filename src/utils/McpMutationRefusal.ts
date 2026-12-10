@@ -34,6 +34,14 @@ export function buildMcpMutationRefusalMessage(
   return `${MCP_MUTATION_REFUSAL_PREFIX}${tool}: ${reason}`;
 }
 
+/**
+ * What a harness may put before the server's text when it reports a tool
+ * error: a short plain-text label such as `Error: MCP tool error: `. Anything
+ * else in front of the prefix (JSON, a numbered file line, log output) means
+ * the text merely quotes an old refusal, as a shell or file-read result can.
+ */
+const REFUSAL_WRAPPER = /^[A-Za-z0-9 _:.()-]{0,80}$/;
+
 /** The refusal in `text`, if it carries one; a harness may wrap the server's text. */
 export function parseMcpMutationRefusal(
   text: string | undefined
@@ -41,6 +49,7 @@ export function parseMcpMutationRefusal(
   if (!text) return undefined;
   const start = text.indexOf(MCP_MUTATION_REFUSAL_PREFIX);
   if (start < 0) return undefined;
+  if (!REFUSAL_WRAPPER.test(text.slice(0, start).trimStart())) return undefined;
   const body = text.slice(start + MCP_MUTATION_REFUSAL_PREFIX.length);
   const separator = body.indexOf(": ");
   if (separator <= 0) return undefined;
