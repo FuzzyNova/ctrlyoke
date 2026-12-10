@@ -25,7 +25,7 @@ import { FieldDiagnostic } from "./FieldDiagnostic";
 import { Button } from "./Button";
 import { ActionButton } from "./ActionButton";
 import { Icon } from "./Icon";
-import { ContextMenu, type ContextMenuState } from "./ContextMenu";
+import { ContextMenu } from "./ContextMenu";
 import { schemaAriaLabel, schemaTitle } from "@utils/schemaPropertyLabels";
 
 export interface KeyValueRowsEditorProps {
@@ -231,8 +231,10 @@ export function KeyValueRowsEditor({
   // outside tap.
   const [secretMenu, setSecretMenu] = useState<{
     rowId: string;
-    menu: ContextMenuState;
+    x: number;
+    y: number;
   } | null>(null);
+  const secretMenuWasOpenOnPointerDown = useRef(false);
   const entriesByScope = useSecretRegistryStore(
     (state) => state.entriesByScope
   );
@@ -274,6 +276,11 @@ export function KeyValueRowsEditor({
     [allowSecretReferences, entriesByScope]
   );
   const knownSecretNames = useMemo(() => new Set(secretNames), [secretNames]);
+  useEffect(() => {
+    if (secretMenu && !rows.some((row) => row.id === secretMenu.rowId)) {
+      setSecretMenu(null);
+    }
+  }, [rows, secretMenu]);
   const diagnosticsByRowId = useMemo(() => {
     const diagnostics = new Map<string, RowDiagnostics>();
     for (const row of rows) {
@@ -459,42 +466,26 @@ export function KeyValueRowsEditor({
                 disabled={disabled}
                 aria-haspopup="menu"
                 aria-expanded={secretMenu?.rowId === row.id}
-                // The menu closes on any document pointerdown; keep this one
-                // from closing it first so the click toggles it shut.
-                onPointerDown={(event) => event.stopPropagation()}
+                onPointerDown={() => {
+                  secretMenuWasOpenOnPointerDown.current =
+                    secretMenu?.rowId === row.id;
+                }}
                 onClick={(event) => {
-                  if (secretMenu?.rowId === row.id) {
+                  if (
+                    secretMenuWasOpenOnPointerDown.current ||
+                    secretMenu?.rowId === row.id
+                  ) {
                     setSecretMenu(null);
+                    secretMenuWasOpenOnPointerDown.current = false;
                     return;
                   }
                   const rect = event.currentTarget.getBoundingClientRect();
                   setSecretMenu({
                     rowId: row.id,
-                    menu: {
-                      x: rect.left,
-                      y: rect.bottom + 2,
-                      label: `Secrets for ${row.key || "empty row"}`,
-                      items:
-                        secretNames.length > 0
-                          ? secretNames.map((name) => ({
-                              label: `${name} → \${secret:${name}}`,
-                              icon:
-                                row.value === `\${secret:${name}}`
-                                  ? "check"
-                                  : "blank",
-                              disabled: false,
-                              onClick: () => selectSecret(row.id, name),
-                            }))
-                          : [
-                              {
-                                label: "No secrets configured.",
-                                icon: "info",
-                                disabled: true,
-                                onClick: () => undefined,
-                              },
-                            ],
-                    },
+                    x: rect.left,
+                    y: rect.bottom + 2,
                   });
+                  secretMenuWasOpenOnPointerDown.current = false;
                 }}
                 className="inline-flex h-7 w-7 items-center justify-center rounded-sm border border-input-border bg-input-bg text-description-fg hover:text-foreground focus:border-focus-border focus:outline-hidden disabled:cursor-not-allowed disabled:opacity-60"
               >
@@ -630,8 +621,34 @@ export function KeyValueRowsEditor({
           + Add {entryNoun}
         </Button>
       </div>
-      {secretMenu && (
-        <ContextMenu {...secretMenu.menu} onClose={() => setSecretMenu(null)} />
+      {secretMenu && rows.some((row) => row.id === secretMenu.rowId) && (
+        <ContextMenu
+          x={secretMenu.x}
+          y={secretMenu.y}
+          label={`Secrets for ${rows.find((row) => row.id === secretMenu.rowId)?.key || "empty row"}`}
+          items={
+            secretNames.length > 0
+              ? secretNames.map((name) => {
+                  const row = rows.find((item) => item.id === secretMenu.rowId);
+                  return {
+                    label: `${name} → \${secret:${name}}`,
+                    icon:
+                      row?.value === `\${secret:${name}}` ? "check" : "blank",
+                    disabled: false,
+                    onClick: () => selectSecret(secretMenu.rowId, name),
+                  };
+                })
+              : [
+                  {
+                    label: "No secrets configured.",
+                    icon: "info",
+                    disabled: true,
+                    onClick: () => undefined,
+                  },
+                ]
+          }
+          onClose={() => setSecretMenu(null)}
+        />
       )}
     </div>
   );

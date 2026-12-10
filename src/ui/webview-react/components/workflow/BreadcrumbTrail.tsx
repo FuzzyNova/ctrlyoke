@@ -32,26 +32,23 @@ export interface BreadcrumbCrumb {
  * carries a check.
  */
 const CrumbMenu: React.FC<{ menu: BreadcrumbCrumbMenu }> = ({ menu }) => {
-  const [menuState, setMenuState] = React.useState<ContextMenuState | null>(
+  const [anchor, setAnchor] = React.useState<{ x: number; y: number } | null>(
     null
   );
   const triggerRef = React.useRef<HTMLButtonElement>(null);
+  const wasOpenOnPointerDown = React.useRef(false);
 
   const openMenu = () => {
     const rect = triggerRef.current?.getBoundingClientRect();
     if (!rect) return;
-    setMenuState({
-      x: rect.left,
-      y: rect.bottom + 2,
-      label: menu.label,
-      items: menu.items.map((item) => ({
-        label: item.label,
-        icon: item.current ? "check" : "blank",
-        disabled: false,
-        onClick: item.onSelect,
-      })),
-    });
+    setAnchor({ x: rect.left, y: rect.bottom + 2 });
   };
+  const menuItems: ContextMenuState["items"] = menu.items.map((item) => ({
+    label: item.label,
+    icon: item.current ? "check" : "blank",
+    disabled: false,
+    onClick: item.onSelect,
+  }));
 
   return (
     <span className="relative flex shrink-0">
@@ -59,19 +56,28 @@ const CrumbMenu: React.FC<{ menu: BreadcrumbCrumbMenu }> = ({ menu }) => {
         ref={triggerRef}
         type="button"
         className="flex items-center border-0 bg-transparent p-0 text-description-fg hover:text-foreground cursor-pointer"
-        // The menu closes on any document pointerdown; keep this one from
-        // closing it first so the click below toggles it shut, not reopens it.
-        onPointerDown={(e) => e.stopPropagation()}
-        onClick={() => (menuState ? setMenuState(null) : openMenu())}
+        onPointerDown={() => {
+          wasOpenOnPointerDown.current = anchor !== null;
+        }}
+        onClick={() => {
+          if (wasOpenOnPointerDown.current || anchor) setAnchor(null);
+          else openMenu();
+          wasOpenOnPointerDown.current = false;
+        }}
         aria-haspopup="menu"
-        aria-expanded={menuState !== null}
+        aria-expanded={anchor !== null}
         aria-label={menu.label}
         title={menu.label}
       >
         <Icon name="chevron-down" />
       </button>
-      {menuState && (
-        <ContextMenu {...menuState} onClose={() => setMenuState(null)} />
+      {anchor && (
+        <ContextMenu
+          {...anchor}
+          label={menu.label}
+          items={menuItems}
+          onClose={() => setAnchor(null)}
+        />
       )}
     </span>
   );

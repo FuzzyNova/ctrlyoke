@@ -2,7 +2,7 @@
 
 - **Found:** 2026-12-09 by bug-hunt final step (claude-cli)
 - **Area:** `src/ui/webview-react/components/workflow/BreadcrumbTrail.tsx`, `src/ui/webview-react/components/shared/KeyValueRowsEditor.tsx`
-- **Severity:** low
+- **Resolution:** fixed in this commit
 
 ## Symptom
 

@@ -77,6 +77,7 @@ export const EditorStepActions: React.FC<EditorStepActionsProps> = ({
   const vscode = useVsCodeApi();
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
+  const menuWasOpenOnPointerDown = useRef(false);
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
 
   const isQueueStep = selectionTarget.kind === FINAL_STEP_PHASES.QUEUE;
@@ -191,10 +192,14 @@ export const EditorStepActions: React.FC<EditorStepActionsProps> = ({
         <button
           ref={menuTriggerRef}
           type="button"
-          // The menu closes on any document pointerdown; keep this one from
-          // closing it first so the click below toggles it shut, not reopens it.
-          onPointerDown={(e) => e.stopPropagation()}
-          onClick={() => (menu ? setMenu(null) : openMenu())}
+          onPointerDown={() => {
+            menuWasOpenOnPointerDown.current = menu !== null;
+          }}
+          onClick={() => {
+            if (menuWasOpenOnPointerDown.current || menu) setMenu(null);
+            else openMenu();
+            menuWasOpenOnPointerDown.current = false;
+          }}
           title="Step actions"
           aria-label="Step actions"
           aria-haspopup="menu"

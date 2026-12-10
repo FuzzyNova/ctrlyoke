@@ -1,4 +1,10 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { KEY_VALUE_KEY_KINDS } from "@root/utils/KeyValueKeyKinds";
 import {
@@ -6,6 +12,7 @@ import {
   findKeyValueRowValueInput,
 } from "@components/shared/KeyValueRowsEditor";
 import { useSecretRegistryStore } from "@store/secretRegistryStore";
+import { BreadcrumbTrail } from "@components/workflow/BreadcrumbTrail";
 
 const secretEntry = {
   name: "TOKEN",
@@ -339,7 +346,9 @@ describe("KeyValueRowsEditor", () => {
   });
 
   it("sets the selected secret on the active row without changing its key", () => {
-    useSecretRegistryStore.getState().setEntries("workspace", [secretEntry]);
+    act(() => {
+      useSecretRegistryStore.getState().setEntries("workspace", [secretEntry]);
+    });
     const onChange = vi.fn();
     renderEditor({ API_TOKEN: "old" }, onChange, {
       allowSecretReferences: true,
@@ -358,6 +367,84 @@ describe("KeyValueRowsEditor", () => {
     expect(onChange).toHaveBeenLastCalledWith({
       API_TOKEN: "${secret:TOKEN}",
     });
+  });
+
+  it("shows secrets loaded after the picker opens", () => {
+    renderEditor({ API_TOKEN: "old" }, vi.fn(), {
+      allowSecretReferences: true,
+    });
+    const trigger = screen.getByRole("button", {
+      name: "Insert secret reference for API_TOKEN",
+    });
+    fireEvent.click(trigger);
+    expect(
+      screen.getByRole("menuitem", { name: "No secrets configured." })
+    ).toBeInTheDocument();
+
+    act(() => {
+      useSecretRegistryStore.getState().setEntries("workspace", [secretEntry]);
+    });
+
+    expect(
+      screen.getByRole("menuitem", { name: /^TOKEN →/ })
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("menuitem", { name: "No secrets configured." })
+    ).toBeNull();
+  });
+
+  it("closes the open secret picker when its trigger is clicked again", () => {
+    renderEditor({ API_TOKEN: "old" }, vi.fn(), {
+      allowSecretReferences: true,
+    });
+    const trigger = screen.getByRole("button", {
+      name: "Insert secret reference for API_TOKEN",
+    });
+    fireEvent.click(trigger);
+    fireEvent.pointerDown(trigger);
+    fireEvent.click(trigger);
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("closes an open crumb menu when the secret picker opens", () => {
+    render(
+      <>
+        <BreadcrumbTrail
+          navLabel="Run breadcrumb"
+          rootLabel="Parent"
+          rootTitle="Parent"
+          backLabel="Back"
+          crumbs={[
+            {
+              key: "step",
+              label: "Attempt 2",
+              menu: {
+                label: "Other attempts",
+                items: [{ key: 1, label: "Attempt 1", onSelect: vi.fn() }],
+              },
+            },
+          ]}
+        />
+        <KeyValueRowsEditor
+          label="Environment variables"
+          value={{ API_TOKEN: "old" }}
+          onChange={vi.fn()}
+          keyKind={KEY_VALUE_KEY_KINDS.ENV}
+          allowSecretReferences
+        />
+      </>
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Other attempts" }));
+    const picker = screen.getByRole("button", {
+      name: "Insert secret reference for API_TOKEN",
+    });
+    fireEvent.pointerDown(picker);
+    fireEvent.click(picker);
+    expect(screen.queryByRole("menu", { name: "Other attempts" })).toBeNull();
+    expect(
+      screen.getByRole("menu", { name: "Secrets for API_TOKEN" })
+    ).toBeInTheDocument();
   });
 
   it("disables all row controls and add/delete actions", () => {
