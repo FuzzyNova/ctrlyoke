@@ -46,6 +46,7 @@ import {
   type WorkflowValidationWarningCode,
   type GuardrailStopCode,
   type RunEndReasonKind,
+  type RunWarningKind,
   type PauseReasonCode,
   type PriorContextDetail,
   type HeadlessApprovalPolicy,
@@ -1315,6 +1316,15 @@ export interface RunEndReason {
   resumeAt?: string;
   /** The exact resume command, or a short note on what to fix first. */
   nextCommand: string;
+}
+
+/** Something a completed run did that its author probably needs to know. */
+export interface RunWarning {
+  kind: RunWarningKind;
+  /** One sentence, ready to print. */
+  message: string;
+  /** The step the warning is about, as `--step` spells it (`3`, `final:2`). */
+  step?: string;
 }
 
 /**

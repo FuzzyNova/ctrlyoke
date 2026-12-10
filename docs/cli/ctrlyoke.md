@@ -278,6 +278,16 @@ text mode, a run that did not complete ends with one line giving the same
 reason and next command (hidden by `--quiet`). A host shutdown is stored the
 same way as an interruption, so both report `interrupted`.
 
+The record also carries `warnings`, an array that is empty for most runs. Each
+entry has a `kind`, a one-sentence `message`, and the `step` it is about. A
+warning never changes `success` or the exit code. Today the only kind is
+`finalStepQueueingRefused`: the final step's last pass asked ctrlyoke to add,
+edit, remove, or reorder steps and was refused (for example because the run was
+no longer executing), so the work it planned was never queued. In text mode the
+run still prints "Workflow completed successfully", followed by a yellow
+`Completed with warnings` line for each warning (hidden by `--quiet`). The
+dashboard shows the same warning above the final step's status row.
+
 The `workflowKey` and `runRef`
 feed directly into `history show`, `rerun`, `append`, `continue`, and the
 `step` commands. Diagnostics go to `.ctrlyoke/logs/ctrlyoke-cli-<timestamp>.log`,

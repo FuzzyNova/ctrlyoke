@@ -3123,6 +3123,7 @@ export function createMessageHandlers(
     useUiStore.setState({
       shownRunSummary: message.shownRunSummary ?? null,
       childRunRows: message.childRunRows ?? [],
+      runWarnings: message.runWarnings ?? [],
       resolvedWorkflowSources: message.resolvedWorkflowSources ?? {},
       shownRunBoundLive: isInlineRunSnapshot && liveState !== undefined,
     });

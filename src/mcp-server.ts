@@ -20,6 +20,7 @@ import { namedWorktreeAdmissionIssue } from "./core/ParallelGroupPreflight";
 import { isChildRunAddress } from "./types/SubWorkflowTypes";
 import { ensureMinFsThreadpoolSize } from "./utils/ThreadPoolBootstrap";
 import { toError } from "./utils/ErrorUtils";
+import { buildMcpMutationRefusalMessage } from "./utils/McpMutationRefusal";
 import { Log } from "./utils/Log";
 import {
   finalTargetKey,
@@ -499,7 +500,10 @@ function assertRunAcceptsMutation(
   const state = context.runExecutionState;
   if (state !== undefined && ACTIVE_EXECUTION_STATES.has(state)) return;
   throw new Error(
-    `${name}: the attached ctrlyoke workflow run is no longer executing (state: ${state ?? EXECUTION_STATES.IDLE}), so nothing was changed. Its queue can only be added to, edited, reordered, or trimmed while the run is live; a settled run's step list is history, and steps written to it would never execute. If this session is a harness left open after its workflow finished, report the remaining work in your reply instead and let the user start a new workflow.`
+    buildMcpMutationRefusalMessage(
+      name,
+      `the attached ctrlyoke workflow run is no longer executing (state: ${state ?? EXECUTION_STATES.IDLE}), so nothing was changed. Its queue can only be added to, edited, reordered, or trimmed while the run is live; a settled run's step list is history, and steps written to it would never execute. If this session is a harness left open after its workflow finished, report the remaining work in your reply instead and let the user start a new workflow.`
+    )
   );
 }
 
@@ -1072,12 +1076,20 @@ export class CtrlYokeMCPServer {
       throw new Error(`Unknown tool: ${name}`);
     }
     const callingContext = await this.resolveCallingContext(name);
+    const isMutationTool = MCP_WORKFLOW_MUTATION_TOOL_NAMES.some(
+      (toolName) => toolName === name
+    );
     if (!toolAllowed(name, callingContext)) {
-      throw new Error(unavailableToolMessage(name, callingContext));
+      const message = unavailableToolMessage(name, callingContext);
+      // The host recognizes a refused mutation by its prefix (see
+      // `McpMutationRefusal`), so every mutation refusal carries it.
+      throw new Error(
+        isMutationTool
+          ? buildMcpMutationRefusalMessage(name, message.slice(name.length + 2))
+          : message
+      );
     }
-    if (
-      MCP_WORKFLOW_MUTATION_TOOL_NAMES.some((toolName) => toolName === name)
-    ) {
+    if (isMutationTool) {
       assertRunAcceptsMutation(name, callingContext);
     }
     assertMcpSessionIdReferences(name, args);

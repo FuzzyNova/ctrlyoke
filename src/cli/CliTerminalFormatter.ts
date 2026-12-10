@@ -57,6 +57,7 @@ import {
 } from "../utils/DiffLines";
 import {
   type RunEndReason,
+  type RunWarning,
   type WorkflowPauseReason,
   type WorkflowStopReason,
   type ScriptVerdict,
@@ -857,6 +858,16 @@ export class CliTerminalFormatter {
     writeLine(
       `${chalk.yellow(`Ended: ${RUN_END_REASON_LABELS[endReason.kind]}${where}${when}.`)} ${chalk.bold("Next:")} ${endReason.nextCommand}`
     );
+  }
+
+  /** One yellow line per warning a run finished with, after its completion line. */
+  static renderRunWarnings(
+    warnings: readonly RunWarning[],
+    writeLine: (line: string) => void = (line) => console.log(line)
+  ): void {
+    for (const warning of warnings) {
+      writeLine(chalk.yellow(`⚠ Completed with warnings: ${warning.message}`));
+    }
   }
 
   /** Why ctrlyoke paused the run at a step boundary, in the run summary. */

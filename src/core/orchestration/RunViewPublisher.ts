@@ -192,6 +192,7 @@ interface AddressedRunView {
   definitionChangedOutside?: RunViewLoadedMessage["definitionChangedOutside"];
   shownRunSummary?: RunViewLoadedMessage["shownRunSummary"];
   childRunRows?: RunViewLoadedMessage["childRunRows"];
+  runWarnings?: RunViewLoadedMessage["runWarnings"];
   resolvedWorkflowSources?: RunViewLoadedMessage["resolvedWorkflowSources"];
 }
 
@@ -1111,10 +1112,17 @@ export class RunViewPublisher implements RunLifecycleViewPort {
       );
       return undefined;
     });
+    // Display only: a timeline that cannot be read simply shows no warning.
+    const runWarnings = historyRun
+      ? await historyManager
+          .findRunWarnings(historyManager.getHistoryFilePath(historyRun))
+          .catch(() => [])
+      : [];
     return {
       workingFile,
       history,
       runSummaries,
+      ...(runWarnings.length > 0 ? { runWarnings } : {}),
       ...(historyRun
         ? {
             childRunRows: await this.childRunRowReader.read(
@@ -1562,6 +1570,7 @@ export class RunViewPublisher implements RunLifecycleViewPort {
         : {}),
       runSummaries: view.runSummaries,
       childRunRows: view.childRunRows,
+      ...(view.runWarnings ? { runWarnings: view.runWarnings } : {}),
       ...(view.shownRunSummary
         ? { shownRunSummary: view.shownRunSummary }
         : {}),

@@ -23,6 +23,7 @@ import {
   FAILURE_KINDS,
   HARNESS_IDS,
   RUN_END_REASON_KINDS,
+  RUN_WARNING_KINDS,
   PROMPT_TERMINAL_STATUS,
   STEP_KEY_FORMAT,
   WORKTREE_LANDING_OUTCOMES,
@@ -769,6 +770,31 @@ suite("CliJsonResultBuilder", () => {
         status: null,
       },
     ]);
+  });
+
+  test("reports run warnings at the top level without changing success", () => {
+    const warning = {
+      kind: RUN_WARNING_KINDS.FINAL_STEP_QUEUEING_REFUSED,
+      step: "final:8",
+      message: "The final step pass 8 called append_step, but it was refused.",
+    };
+    const warned = buildCliJsonResult({
+      state: makeState([], [], EXECUTION_STATES.COMPLETED, 1_000, 2_000),
+      workspaceRoot,
+      warnings: [warning],
+    });
+    assert.strictEqual(warned.success, true);
+    assert.deepStrictEqual(warned.warnings, [warning]);
+
+    const plain = buildCliJsonResult({
+      state: makeState([], [], EXECUTION_STATES.COMPLETED, 1_000, 2_000),
+      workspaceRoot,
+    });
+    assert.deepStrictEqual(plain.warnings, []);
+    assert.deepStrictEqual(
+      buildCliJsonResult({ workspaceRoot, error: "boom" }).warnings,
+      []
+    );
   });
 
   test("reports the end reason at the top level, additively", () => {

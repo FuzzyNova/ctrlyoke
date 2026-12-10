@@ -50,6 +50,7 @@ import {
   type PromptStep,
   type AuthoredScriptStep,
   getScriptStepDisplayText,
+  type RunWarning,
 } from "@root/types/CtrlYokeTypes";
 import { Icon } from "../shared/Icon";
 import { truncateNormalized } from "@utils/string";
@@ -127,6 +128,8 @@ interface FinalStepFooterProps {
   overrides?: StepOverrideChip[];
   /** Right-click context menu handler */
   onContextMenu?: (x: number, y: number) => void;
+  /** Warnings the run finished with, shown above the footer's status row. */
+  warnings?: readonly RunWarning[];
 }
 
 export const FinalStepFooter: React.FC<FinalStepFooterProps> = ({
@@ -154,6 +157,7 @@ export const FinalStepFooter: React.FC<FinalStepFooterProps> = ({
   liveContextWindow,
   overrides,
   onContextMenu,
+  warnings = [],
 }) => {
   const testRunBadge = useInlineTestRunBadge(
     finalStep && isSubWorkflowStep(finalStep)
@@ -209,6 +213,20 @@ export const FinalStepFooter: React.FC<FinalStepFooterProps> = ({
       {/* Sized from this root, so it wraps the expanded details too. */}
       {hasFinalStep && isExecuting && (
         <ExecutingStepHighlight testId="final-step-executing-highlight" />
+      )}
+      {hasFinalStep && warnings.length > 0 && (
+        <div
+          role="status"
+          data-testid="final-step-warnings"
+          className="flex flex-col gap-0.5 border-b border-panel-border px-3 py-1.5 text-xxs text-warning-fg"
+        >
+          {warnings.map((warning, index) => (
+            <div key={index} className="flex items-start gap-1.5">
+              <Icon name="codicon-warning" className="mt-px text-xs" />
+              <span className="min-w-0">{warning.message}</span>
+            </div>
+          ))}
+        </div>
       )}
       {hasFinalStep && isExpanded && finalStep && (
         <div

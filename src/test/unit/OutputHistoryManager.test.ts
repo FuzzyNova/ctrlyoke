@@ -1495,6 +1495,57 @@ suite("OutputHistoryManager timeline-backed storage", () => {
     assert.strictEqual(output.cliOutput.isStreaming, false);
   });
 
+  test("records an MCP mutation refusal and derives a warning only for the final step's last pass", async () => {
+    const historyInit = await initTestRun(manager, tempWorkspace, "wf-refusal");
+    const historyFilePath = historyInit.filePath;
+
+    // A run with no refusals reads as warning-free.
+    assert.deepStrictEqual(await manager.findRunWarnings(historyFilePath), []);
+
+    const refusal = {
+      tool: "append_step",
+      reason: "the attached run is no longer executing. Nothing changed.",
+    };
+    await manager.appendMcpMutationRefusal(
+      historyFilePath,
+      { kind: FINAL_STEP_PHASES.FINAL_STEP, loopIndex: 0 },
+      refusal
+    );
+    for (const loopIndex of [0, 1]) {
+      await manager.appendStatusMessage(
+        historyFilePath,
+        { kind: FINAL_STEP_PHASES.FINAL_STEP, loopIndex },
+        { message: `pass ${loopIndex + 1}`, severity: "info", timestamp: 200 }
+      );
+    }
+
+    const events = await recorder.readEvents(historyFilePath);
+    const recorded = events.find(
+      (event) => event.eventType === TIMELINE_EVENT_TYPES.MCP_MUTATION_REFUSED
+    );
+    assert.deepStrictEqual(recorded?.payload, refusal);
+    // Pass 2 ran after the refused pass 1, so nothing was left unqueued.
+    assert.deepStrictEqual(await manager.findRunWarnings(historyFilePath), []);
+
+    await manager.appendMcpMutationRefusal(
+      historyFilePath,
+      { kind: FINAL_STEP_PHASES.FINAL_STEP, loopIndex: 1 },
+      refusal
+    );
+    const warnings = await manager.findRunWarnings(historyFilePath);
+    assert.strictEqual(warnings.length, 1);
+    assert.strictEqual(warnings[0].step, "final:2");
+
+    // The refusal is not output: history still loads and drops it.
+    const history = await manager.loadHistory(historyFilePath);
+    assert.strictEqual(
+      history.orderedEntries.some(
+        (entry) => entry.kind !== OUTPUT_HISTORY_KINDS.STATUS
+      ),
+      false
+    );
+  });
+
   test("records authoritative workflow runtime transitions without affecting history projection", async () => {
     const historyInit = await initTestRun(manager, tempWorkspace, "wf-runtime");
     const historyFilePath = historyInit.filePath;
