@@ -285,26 +285,48 @@ to resume.
     `--json` `endReason` share that bug), so a Codex limit under a Claude
     default is never recognized. Reworked in round 5.
 
+- **Round 5 (reviewed 2026-12-10, pass 6; full `npm test` green):**
+  - Item 8 reworked (~d1009d6ef): a quota failure under `--wait-for-quota`
+    with a known future reset now pauses the run (`PAUSE_REASON_CODES.USAGE_GUARD`
+    via `buildQuotaWaitPauseReason`, lock held by `resolveRunEndReservation`),
+    the failed step is rewound (`rewindTerminalFailureForQuotaPause`), and the
+    CLI's usage-guard resume loop runs it again. The opt-in is
+    `WorkflowInstance.setWaitForQuota` → `context.waitForQuota`. Quota failures
+    skip `errorBehavior` retry and `onError: continue`. Announcements go to
+    stderr under `--json`/`--quiet`. Child workflows are documented as not
+    covered. Accepted with follow-ups (see Next, round 6 lane A).
+  - Dashboard live push (~7bdbf19a1, merged in ~ebb9b1324):
+    `SHOWN_RUN_SUMMARY_UPDATED` carries `endReason` and warnings to clients
+    showing the run (in-host and via `ExternalRunWatchCoordinator`);
+    `RunWarningsCache` (stamp-validated LRU, folded incrementally by
+    `TimelineRecorder`). Accepted with follow-ups (round 6 lane B).
+
 ### Next
 
-- **Round 5 (queued 2026-12-10), two lanes:**
-  - Rework item 8 into a real pause: the executor pauses the run (runner lock
-    held, `pauseReason` with `resumeAt`) instead of ending `error`, the CLI's
-    existing usage-guard resume loop resumes the same step, and the quota
-    lookup uses the run's harness (fixing the `Ended:`/`endReason` path too).
-    Announce the wait on stderr under `--json`/`--quiet`. Cover a quota stop
-    inside a child workflow or say in the docs that it is not covered.
-  - Live dashboard push of `endReason` and `warnings` when a run ends while
-    shown (both refresh only on `RUN_VIEW_LOADED` today), with the warnings
-    scan cached per run so the `routeQueue` path doesn't re-scan
-    `events.jsonl` on every view load.
-- **Round 6:** requirement-by-requirement sweep of the whole spec against the
-  code, plus the deferred small items: `AwaitingInputRecorder` holds one flag
-  per instance, so a second lane waiting while the first still waits is not
-  recorded (needs a per-target flag in `WorkflowInstance`); the unused
-  `loopIndex` in `getFinalStepContinuationPlan` disagrees with the real
-  continuation (`loopCount + 1` vs highest history `loopIndex + 1`), so
-  remove it or derive it the same way.
+- **Round 6 (queued 2026-12-10), two lanes:**
+  - **A, quota pause hardening:** pause a parallel group only when every
+    terminally failed lane has a quota pause (a real error or guardrail stop
+    in another lane must still end `error` with its stop reason); fall back
+    to `fail()` when the rewind returns false, and rewind only after the
+    pause is certain; drain `targetQuotaPauses` on every group outcome; keep
+    the anchor snapshot/claims for a group that pauses; resume a final pass
+    before steps it appended (as `continue` would); cap a parsed reset time
+    (a date-less wall-clock time already past must not roll a day or a year
+    ahead and pause that long); the CLI's `Ended:` line and `--json`
+    `endReason` use the failing step's harness, as `history runs` does.
+  - **B, warnings cache hardening + small items:** a cold or evicted cache
+    entry for an executing run must converge back to incremental (scan
+    records the sequence it actually read; coalesce cold notifications per
+    run; notify only when warnings can change); keep a warm incremental
+    entry whose file is merely ahead of the captured stamp; the external
+    watch path scans only when a client shows the run; resolve the
+    cancelled `summary-retry` waiter; a failed view load does not roll back
+    a newer push. Plus the deferred small items: per-target
+    `AwaitingInputRecorder` state in `WorkflowInstance`, and the
+    `getFinalStepContinuationPlan` `loopIndex` (remove or derive as
+    `prepareFinalStepContinuation` does).
+- **Round 7:** requirement-by-requirement sweep of the whole spec against the
+  code; then close the spec.
 
 ### Decisions
 
@@ -353,8 +375,9 @@ to resume.
   the handler and the derivation use.
 - **On the CLI path the run-level harness is used for the stored-quota
   lookup**, because `PromptResult` carries no harness; `history runs` uses the
-  failing step's own harness. Acceptable until a step mixes harnesses and hits
-  a quota on a non-default one.
+  failing step's own harness. Superseded in round 6: a step-level harness
+  that hits a quota made the two disagree, so the CLI moves to the failing
+  step's harness too.
 - **Harness spread:** Codex's weekly window was at 88% on 2026-12-10 (resets
   2026-12-11 15:47 UTC), so rounds 1 and 2 run on Claude Code (55% of its
   week used at round 2). Round 3 should move work back to Codex once it
@@ -420,5 +443,20 @@ to resume.
   2026-12-11 15:47 UTC and Claude Code's 5-hour window is at 77%, so the
   quota rework runs on Claude Code `sonnet` and the dashboard lane on
   Antigravity (`gemini-4-neon-high`).
+
+- **A quota-wait pause reuses `PAUSE_REASON_CODES.USAGE_GUARD`.** The
+  persisted `pauseReason.code` is a closed schema enum, so a new code would
+  need a schema bump; `status`, MCP, `wait`, the banner and the resume loop
+  all handle it unchanged. While paused, `endReason` is `paused`, not
+  `harnessQuotaExhausted`. Known limitation, shared with CLI usage-guard
+  pauses: a VS Code host that rehydrates the paused run arms its own
+  auto-resume timer for it. Not fixed in this spec.
+- **`--quiet` still writes the resume announcement to stderr.** A process
+  that silently blocks for hours is worse than one stderr line; the
+  announcement is the only exception to "errors only".
+- **Harness spread, round 6:** Claude Code's 5-hour window is at 90%, and
+  Codex's week reads 89% (stale) until 2026-12-11 15:47 UTC, so the quota
+  lane runs on Codex `gpt-6.1-terra` and the dashboard lane on Antigravity
+  (`gemini-4-neon-high`).
 
 No open questions for Nathan yet.
