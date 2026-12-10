@@ -92,7 +92,6 @@ export const SUMMARY_ANCHOR = "TEST SUMMARY:";
 const RULE = "=".repeat(72);
 const DETAIL_COLUMN_WIDTH = 36;
 const MAX_LISTED_FAILURES = 25;
-const MAX_CAPTURED_LINES = 50_000;
 
 /** Mirrors CTRLYOKE_DIR/LOGS_DIR (DashboardConstants.ts); a plain .mjs cannot import them. */
 export const RUN_LOG_DIR = join(ROOT_DIR, ".ctrlyoke", "logs", "test-runs");
@@ -435,29 +434,22 @@ export function renderSummary(results, logPath) {
 }
 
 /**
- * Accumulates decoded output a line at a time. Chunks split mid-line, so the
- * trailing partial is held back until the next one completes it.
+ * Accumulates a suite's decoded output. The parsers get every line, not a
+ * capped tail: the raw text is kept whole for replay anyway, and a sharded
+ * extension run prints one epilogue per shard, so dropping the oldest lines
+ * silently dropped the first-finishing shard's counts and failures from the
+ * summary once the output outgrew the cap.
  */
-function createCapture() {
-  const lines = [];
+export function createCapture() {
   const chunks = [];
-  let partial = "";
   return {
     push(text) {
       chunks.push(text);
-      partial += text;
-      const parts = partial.split(/\r?\n/);
-      partial = parts.pop() ?? "";
-      for (const part of parts) {
-        lines.push(stripAnsi(part));
-        if (lines.length > MAX_CAPTURED_LINES) lines.shift();
-      }
     },
+    /** Every line, colour stripped; a trailing partial line counts as one. */
     finish() {
-      if (partial) {
-        lines.push(stripAnsi(partial));
-        partial = "";
-      }
+      const lines = stripAnsi(chunks.join("")).split(/\r?\n/);
+      if (lines.at(-1) === "") lines.pop();
       return lines;
     },
     /** The bytes exactly as they arrived, for replaying a buffered suite. */

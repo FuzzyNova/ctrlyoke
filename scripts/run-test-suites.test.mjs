@@ -16,6 +16,7 @@ import {
   SUITE_STATUS,
   SUMMARY_ANCHOR,
   TEST_SUITES,
+  createCapture,
   createRunLog,
   describeMochaRun,
   describeNodeTestRun,
@@ -47,6 +48,21 @@ describe("test suite reporters", () => {
       describeMochaRun(["  4050 passing (5m)", "  1 pending", "  2 failing"]),
       "4050 passing, 1 pending, 2 failing"
     );
+  });
+
+  it("counts every shard's epilogue however long the captured output is", () => {
+    const capture = createCapture();
+    capture.push("  3300 pass");
+    capture.push("ing (5m)\n  7 pending\n  1 failing\n\n  1) Shard one\n");
+    capture.push("       breaks:\n");
+    capture.push("  test output line\n".repeat(60_000));
+    capture.push("\u001b[32m  2550 passing\u001b[0m (5m)\n  15 pending");
+    const lines = capture.finish();
+    assert.equal(
+      describeMochaRun(lines),
+      "5850 passing, 22 pending, 1 failing"
+    );
+    assert.deepEqual(mochaFailures(lines), ["Shard one > breaks"]);
   });
 
   it("reports zero failures when Mocha prints no failing line", () => {
