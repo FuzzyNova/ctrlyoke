@@ -378,12 +378,11 @@ Right-click a workflow or run for:
 
 - **New Run (Don't Start)**: create the next run from these steps and settings
   without running it, so you can edit it first.
-- **Queue Workflow to Run Next…**: pick a workflow file and add one step that
-  runs it as a child run after the run's queued steps. A finished, stopped or
-  failed run continues with it. Offered for the run you're viewing while it
-  runs, pauses or once it has finished.
-- **Run Workflow Alongside Current Step…**: pick a workflow file and run it as
-  a child run beside the step running now. Offered for the run you're viewing
+- **Append to Open Workflow**: add this workflow as one sub-workflow step at
+  the end of the workflow you're viewing. Nothing starts; a finished run waits
+  for **Continue**. Offered on every workflow except the one you're viewing.
+- **Run Workflow Alongside Current Step…**: choose a workflow, or browse for a
+  file, and run it as a child run beside the step running now. Offered for the run you're viewing
   while it runs; unavailable between steps, in its final step or when
   `queue.maxParallelSteps` is 1. See
   [Appending a workflow file as a sub-workflow](/workflows/sub-workflow-steps#queuing-a-workflow-file-as-a-sub-workflow).

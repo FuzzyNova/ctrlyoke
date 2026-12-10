@@ -510,22 +510,22 @@ The step goes onto the workflow the dashboard panel is showing:
 - Otherwise it is added to the queue like any other step.
 
 In the dashboard, the same action is in three places. Each one puts the step on
-the workflow you are viewing. The workspace viewer uses the file you
-right-clicked; the other two ask for the file, through VS Code's file picker in
-the panel or a workspace file list in the browser dashboard:
+the workflow you are viewing:
 
-- **New → Append as Sub-workflow…**, while a workflow is open.
+- **New → Append as Sub-workflow…**, while a workflow is open. It opens a list
+  of the project's workflows with the same search and filters as the workflow
+  dropdown. Choosing one copies it into an inline workflow step; **Browse for a
+  file…** adds a step that runs a file instead, picked through VS Code's file
+  picker in the panel or a workspace file list in the browser dashboard.
+- In the workflow dropdown, right-click any other workflow and choose **Append
+  to Open Workflow** to copy it in without the list. It is unavailable while
+  the open run is executing in another process (the CLI, or another window).
 - In the workspace viewer, right-click a workflow file and choose **Append as
   Sub-workflow**.
-- In the workflow dropdown, right-click the run you are viewing and choose
-  **Queue Workflow to Run Next…** while it runs, pauses or once it has
-  finished. The item is offered only on that run's row, so open a run before
-  queuing onto it. It is unavailable for a run that another process (the CLI,
-  or another window) is executing.
 
-To run a file beside the step that is running now instead of after it, choose
-**Run Workflow Alongside Current Step…** from the same right-click menu while
-the run is running a step. The step joins the parallel group that is running, or
+To run a workflow beside the step that is running now instead of after it,
+right-click the run you are viewing in the workflow dropdown and choose **Run
+Workflow Alongside Current Step…** while the run is running a step. The step joins the parallel group that is running, or
 turns the running step into a new group with `failFast: false`, and follows
 the [parallel sub-workflow rules](#parallel-sub-workflow-steps): a child that
 sets `merge: true` is refused beside a member that edits the run's checkout,

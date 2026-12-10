@@ -7153,15 +7153,17 @@ export const APPEND_STEPS_FROM_FILE_LABELS = {
 } as const;
 
 /**
- * Dashboard entry points that queue a workflow file as one sub-workflow step
- * (`APPEND_FILE` with `appendMode: subWorkflow`): the workflow dropdown's row
- * menu, the New split button and the workspace viewer's file menus.
+ * Dashboard entry points that add a workflow as one sub-workflow step: the
+ * workflow dropdown's row menu, the New split button's workflow picker and
+ * the workspace viewer's file menus.
  */
 export const SUB_WORKFLOW_QUEUE_LABELS = {
   loading: "Loading workflows…",
-  queueNext: "Queue Workflow to Run Next…",
-  queueNextTitle:
-    "Choose a workflow, or browse for a file, to run as a child run after this run's queued steps. A finished run does not start; press Continue",
+  /** The workflow dropdown's item on any workflow other than the open one. */
+  appendToOpen: "Append to Open Workflow",
+  appendToOpenTitle:
+    "Add this workflow as one sub-workflow step at the end of the open workflow. Nothing starts",
+  appendToOpenNoQueue: "Open a workflow to append to first",
   runAlongside: "Run Workflow Alongside Current Step…",
   runAlongsideTitle:
     "Choose a workflow, or browse for a file, to run as a child run beside the step running now",

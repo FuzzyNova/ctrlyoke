@@ -38,6 +38,11 @@ import {
   RUN_SUMMARY_CACHE_STATUSES,
 } from "@root/types/DashboardConstants";
 import { WorkflowList, type UnifiedWorkflowRow } from "./WorkflowList";
+import { WorkflowFilterControls } from "./WorkflowFilterControls";
+import {
+  sortRecentWorkflows,
+  useWorkflowListFilters,
+} from "@hooks/useWorkflowListFilters";
 import { RunPanel } from "./RunPanel";
 import { SchedulePanel } from "./SchedulePanel";
 import { WORKTREE_MODE_OPTIONS_META } from "@root/types/SchemaUiMetadata";
@@ -78,11 +83,7 @@ import type {
   WorkflowViewAddress,
 } from "@root/types/CtrlYokeTypes";
 import { assertNever } from "@root/types/CtrlYokeTypes";
-import {
-  DateRangeFilterControls,
-  LiveDot,
-  MultiCheckboxDropdown,
-} from "../shared";
+import { LiveDot } from "../shared";
 import { ConfirmDeleteOperationModal } from "../shared/ConfirmDeleteOperationModal";
 import {
   applyPauseRequest,
@@ -104,22 +105,9 @@ import {
   WORKFLOW_DROPDOWN_TARGET_WIDTH,
   WORKFLOW_STATUS_BUTTON_SIZES,
   type WorkflowRowTier,
-  ALL_WORKFLOW_SCHEDULE_FILTERS,
-  WORKFLOW_SCHEDULE_FILTER_OPTIONS,
-  WORKFLOW_SCHEDULE_FILTER_VALUES,
   WORKFLOW_SCHEDULE_LABELS,
 } from "../../constants";
-import {
-  ALL_WORKFLOW_HARNESSES,
-  ALL_WORKFLOW_STATES,
-  DEFAULT_DATE_RANGE_FILTER,
-  getDateEndMs,
-  getDateStartMs,
-  WORKFLOW_HARNESS_OPTIONS,
-  WORKFLOW_STATE_OPTIONS,
-  type DateRangeFilter,
-} from "../../utils/dateRangeFilter";
-import { formatMultiFilterLabel } from "../../utils/filterLabels";
+import { ALL_WORKFLOW_STATES } from "../../utils/dateRangeFilter";
 import { Icon } from "../shared/Icon";
 import { getWorkflowNameFromPath } from "@utils/workflowDisplayName";
 import { upcomingScheduleRunAt } from "@utils/workflowScheduleDisplay";
@@ -156,16 +144,6 @@ const RECENTLY_DELETED_DETAIL =
 
 function roundMetric(value: number): number {
   return Math.round(value * 10) / 10;
-}
-
-function sortRecentWorkflows(workflows: RecentWorkflow[]): RecentWorkflow[] {
-  return [...workflows].sort((a, b) => {
-    if ((a.isFavorite ?? false) !== (b.isFavorite ?? false)) {
-      return (a.isFavorite ?? false) ? -1 : 1;
-    }
-
-    return (b.lastModifiedAt ?? 0) - (a.lastModifiedAt ?? 0);
-  });
 }
 
 /**
@@ -407,21 +385,6 @@ export const WorkflowSwitcher: React.FC<WorkflowSwitcherProps> = ({
   // mounted (with its pre-close content/filters) through the fade so closing
   // animates instead of the list re-filtering out from under it.
   const [isDropdownClosing, setIsDropdownClosing] = useState(false);
-  const [workflowSearch, setWorkflowSearch] = useState("");
-  const [filtersOpen, setFiltersOpen] = useState(false);
-  const [selectedWorkflowStates, setSelectedWorkflowStates] = useState<
-    string[]
-  >(() => [...ALL_WORKFLOW_STATES]);
-  const [selectedWorkflowHarnesses, setSelectedWorkflowHarnesses] = useState<
-    string[]
-  >(() => [...ALL_WORKFLOW_HARNESSES]);
-  const [selectedScheduleStates, setSelectedScheduleStates] = useState<
-    string[]
-  >(() => [...ALL_WORKFLOW_SCHEDULE_FILTERS]);
-  const [workflowDateFilter, setWorkflowDateFilter] = useState<DateRangeFilter>(
-    DEFAULT_DATE_RANGE_FILTER
-  );
-  const [favoriteWorkflowsOnly, setFavoriteWorkflowsOnly] = useState(false);
   // Pending lineage or run address waiting for delete confirmation.
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(
     null
@@ -430,6 +393,8 @@ export const WorkflowSwitcher: React.FC<WorkflowSwitcherProps> = ({
     () => sortRecentWorkflows(recentWorkflows),
     [recentWorkflows]
   );
+  const workflowFilters = useWorkflowListFilters(sortedRecentWorkflows);
+  const { setSearch: setWorkflowSearch } = workflowFilters;
   // Dropdown view state — ephemeral per-open-session, reset on close. Drilling
   // into a lineage swaps the workflow list for its run panel without closing
   // the dropdown; the same two views are what the badge/chevron/back triggers
@@ -778,7 +743,7 @@ export const WorkflowSwitcher: React.FC<WorkflowSwitcherProps> = ({
     setDropdownView(WORKFLOW_DROPDOWN_VIEWS.WORKFLOWS);
     setDrilledWorkflow(null);
     setScheduleTarget(null);
-  }, [resetRunDrawer, resetScheduleDrawer]);
+  }, [resetRunDrawer, resetScheduleDrawer, setWorkflowSearch]);
 
   useEffect(() => {
     return () => {
@@ -815,26 +780,6 @@ export const WorkflowSwitcher: React.FC<WorkflowSwitcherProps> = ({
     },
     [isDropdownClosing, finishClosingDropdown]
   );
-
-  const filtersActive =
-    selectedWorkflowStates.length !== ALL_WORKFLOW_STATES.length ||
-    selectedScheduleStates.length !== ALL_WORKFLOW_SCHEDULE_FILTERS.length ||
-    selectedWorkflowHarnesses.length !== ALL_WORKFLOW_HARNESSES.length ||
-    workflowDateFilter.from.length > 0 ||
-    workflowDateFilter.to.length > 0 ||
-    favoriteWorkflowsOnly;
-
-  const resetWorkflowFilters = useCallback(() => {
-    setSelectedWorkflowStates([...ALL_WORKFLOW_STATES]);
-    setSelectedScheduleStates([...ALL_WORKFLOW_SCHEDULE_FILTERS]);
-    setSelectedWorkflowHarnesses([...ALL_WORKFLOW_HARNESSES]);
-    setWorkflowDateFilter(DEFAULT_DATE_RANGE_FILTER);
-    setFavoriteWorkflowsOnly(false);
-  }, []);
-
-  const handleToggleFilters = useCallback(() => {
-    setFiltersOpen((open) => !open);
-  }, []);
 
   // Close dropdown when clicking outside
   useEffect(() => {
@@ -1088,6 +1033,7 @@ export const WorkflowSwitcher: React.FC<WorkflowSwitcherProps> = ({
     updateDropdownTop,
     closeDropdown,
     handleBackFromTopDrawer,
+    setWorkflowSearch,
     resetRunDrawer,
     resetScheduleDrawer,
   ]);
@@ -1597,106 +1543,10 @@ export const WorkflowSwitcher: React.FC<WorkflowSwitcherProps> = ({
       ? `Show workflows: ${recentWorkflows.length} total`
       : "Show workflows";
 
-  const normalizedWorkflowSearch = workflowSearch.trim().toLowerCase();
-  const isFilteringWorkflows =
-    normalizedWorkflowSearch.length > 0 || filtersActive;
-  const workflowDateStartMs = getDateStartMs(workflowDateFilter.from);
-  const workflowDateEndMs = getDateEndMs(workflowDateFilter.to);
   const scheduleNow = Date.now();
   const hostTimeZone = useUiStore((s) => s.hostTimeZone);
-  const workflowMatchesSearch = (
-    workflow: Pick<
-      RecentWorkflow,
-      | "workflowName"
-      | "executionState"
-      | "harness"
-      | "lastModifiedAt"
-      | "startedAt"
-      | "isFavorite"
-      | "schedule"
-    > & {
-      workflowKey?: string;
-      address?: Pick<RecentWorkflow["address"], "workflowKey">;
-      filePath?: string;
-      workingFilePath?: string;
-      completedAt?: number;
-    }
-  ) => {
-    const isFavorite =
-      workflow.isFavorite ??
-      sortedRecentWorkflows.some(
-        (recentWorkflow) =>
-          recentWorkflow.address.workflowKey === workflow.workflowKey &&
-          (recentWorkflow.isFavorite ?? false)
-      );
-    const workflowKey = workflow.workflowKey ?? workflow.address?.workflowKey;
-    const matchingRecentLineage = sortedRecentWorkflows.find(
-      (recentWorkflow) => recentWorkflow.address.workflowKey === workflowKey
-    );
-    // The recent lineage carries the host's next-run time; a row with no
-    // recent entry falls back to its own schedule.
-    const isScheduled =
-      upcomingScheduleRunAt(
-        matchingRecentLineage ?? workflow,
-        scheduleNow,
-        hostTimeZone
-      ) !== null;
-
-    if (
-      (favoriteWorkflowsOnly && !isFavorite) ||
-      (!selectedScheduleStates.includes(
-        WORKFLOW_SCHEDULE_FILTER_VALUES.SCHEDULED
-      ) &&
-        isScheduled) ||
-      (!selectedScheduleStates.includes(
-        WORKFLOW_SCHEDULE_FILTER_VALUES.UNSCHEDULED
-      ) &&
-        !isScheduled) ||
-      !selectedWorkflowStates.includes(workflow.executionState) ||
-      (workflow.harness
-        ? !selectedWorkflowHarnesses.includes(workflow.harness)
-        : selectedWorkflowHarnesses.length !== ALL_WORKFLOW_HARNESSES.length)
-    ) {
-      return false;
-    }
-
-    const workflowTimestamp =
-      workflow.lastModifiedAt ?? workflow.startedAt ?? workflow.completedAt;
-    if (
-      (workflowDateStartMs !== null || workflowDateEndMs !== null) &&
-      workflowTimestamp === undefined
-    ) {
-      return false;
-    }
-
-    if (
-      workflowTimestamp !== undefined &&
-      workflowDateStartMs !== null &&
-      workflowTimestamp < workflowDateStartMs
-    ) {
-      return false;
-    }
-
-    if (
-      workflowTimestamp !== undefined &&
-      workflowDateEndMs !== null &&
-      workflowTimestamp > workflowDateEndMs
-    ) {
-      return false;
-    }
-
-    if (!normalizedWorkflowSearch) return true;
-
-    return [
-      workflow.workflowName,
-      workflow.workflowKey,
-      workflow.workingFilePath,
-      workflow.executionState,
-    ].some((value) => value?.toLowerCase().includes(normalizedWorkflowSearch));
-  };
-
   const filteredRunningWorkflows = runningSectionWorkflows.filter(
-    workflowMatchesSearch
+    workflowFilters.matches
   );
   // Each lineage has exactly one row, in the first section it belongs to:
   // Running, then Scheduled, then history. Scheduled holds upcoming schedules
@@ -1707,7 +1557,7 @@ export const WorkflowSwitcher: React.FC<WorkflowSwitcherProps> = ({
   for (const recentWorkflow of sortedRecentWorkflows) {
     if (
       runningSectionWorkflowKeys.has(recentWorkflow.address.workflowKey) ||
-      !workflowMatchesSearch(recentWorkflow)
+      !workflowFilters.matches(recentWorkflow)
     ) {
       continue;
     }
@@ -1844,103 +1694,6 @@ export const WorkflowSwitcher: React.FC<WorkflowSwitcherProps> = ({
           ? `run:${runPanelWorkflowKey}:${displayedViewAddress.runRef}`
           : null
       : null;
-
-  const workflowFilterControls = (
-    <div className="flex min-w-0 items-start gap-2">
-      <div className="flex min-w-0 flex-1 flex-wrap items-start gap-2">
-        <div className="shrink-0 text-xs text-description-fg">
-          <MultiCheckboxDropdown
-            id="workflow-state-filter"
-            selectedValues={selectedWorkflowStates}
-            onChange={setSelectedWorkflowStates}
-            options={WORKFLOW_STATE_OPTIONS}
-            placeholder="No States"
-            buttonLabel={formatMultiFilterLabel(
-              selectedWorkflowStates,
-              ALL_WORKFLOW_STATES,
-              "States",
-              WORKFLOW_STATE_OPTIONS
-            )}
-            className="w-fit min-w-[96px]"
-            dropdownMaxHeight="260px"
-          />
-        </div>
-
-        <div className="shrink-0 text-xs text-description-fg">
-          <MultiCheckboxDropdown
-            id="workflow-schedule-filter"
-            selectedValues={selectedScheduleStates}
-            onChange={setSelectedScheduleStates}
-            options={WORKFLOW_SCHEDULE_FILTER_OPTIONS}
-            placeholder="No Schedules"
-            buttonLabel={formatMultiFilterLabel(
-              selectedScheduleStates,
-              ALL_WORKFLOW_SCHEDULE_FILTERS,
-              "Schedules",
-              WORKFLOW_SCHEDULE_FILTER_OPTIONS
-            )}
-            className="w-fit min-w-[112px]"
-            dropdownMaxHeight="260px"
-          />
-        </div>
-
-        <div className="shrink-0 text-xs text-description-fg">
-          <MultiCheckboxDropdown
-            id="workflow-harness-filter"
-            selectedValues={selectedWorkflowHarnesses}
-            onChange={setSelectedWorkflowHarnesses}
-            options={WORKFLOW_HARNESS_OPTIONS}
-            placeholder="No Harnesses"
-            buttonLabel={formatMultiFilterLabel(
-              selectedWorkflowHarnesses,
-              ALL_WORKFLOW_HARNESSES,
-              "Harnesses",
-              WORKFLOW_HARNESS_OPTIONS
-            )}
-            className="w-fit min-w-[116px]"
-            dropdownMaxHeight="260px"
-            dropdownMinWidth={170}
-          />
-        </div>
-
-        <DateRangeFilterControls
-          value={workflowDateFilter}
-          onChange={setWorkflowDateFilter}
-        />
-
-        <button
-          type="button"
-          onClick={() => setFavoriteWorkflowsOnly((only) => !only)}
-          title="Favorites only"
-          aria-label="Favorites only"
-          aria-pressed={favoriteWorkflowsOnly}
-          className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-sm border transition-colors ${
-            favoriteWorkflowsOnly
-              ? "border-focus-border bg-btn-bg text-favorite"
-              : "border-btn-border bg-btn-secondary-bg text-btn-secondary-fg hover:bg-btn-secondary-hover"
-          }`}
-        >
-          <Icon
-            name={
-              favoriteWorkflowsOnly ? "codicon-star-full" : "codicon-star-empty"
-            }
-            className="text-xs"
-          />
-        </button>
-      </div>
-
-      <button
-        type="button"
-        onClick={resetWorkflowFilters}
-        disabled={!filtersActive}
-        title="Clear workflow filters"
-        aria-label="Clear workflow filters"
-        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-sm border border-btn-border bg-btn-secondary-bg text-btn-secondary-fg transition-colors hover:bg-btn-secondary-hover disabled:cursor-default disabled:opacity-50 disabled:hover:bg-btn-secondary-bg"
-      >
-        <Icon name="clear-all" className="text-xxs" />
-      </button>
-    </div>
-  );
 
   return (
     <div ref={containerRef} className={`relative min-w-0 ${className}`}>
@@ -2144,13 +1897,18 @@ export const WorkflowSwitcher: React.FC<WorkflowSwitcherProps> = ({
               onDrillIntoRuns={handleDrillIntoRuns}
               tier={dropdownRowTier}
               onClose={closeDropdown}
-              searchValue={workflowSearch}
+              searchValue={workflowFilters.search}
               onSearchChange={setWorkflowSearch}
-              filtersOpen={filtersOpen}
-              filtersActive={filtersActive}
-              onToggleFilters={handleToggleFilters}
-              filterControls={workflowFilterControls}
-              isFiltering={isFilteringWorkflows}
+              filtersOpen={workflowFilters.filtersOpen}
+              filtersActive={workflowFilters.filtersActive}
+              onToggleFilters={workflowFilters.toggleFiltersOpen}
+              filterControls={
+                <WorkflowFilterControls
+                  filters={workflowFilters}
+                  idPrefix="workflow"
+                />
+              }
+              isFiltering={workflowFilters.isFiltering}
               isLoadingRecent={!recentWorkflowsLoaded}
               onNewWorkflow={() => {
                 setActiveWorkflowWorkingFilePath(null);

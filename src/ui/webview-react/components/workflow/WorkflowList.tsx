@@ -136,7 +136,7 @@ interface WorkflowListProps {
   className?: string;
 }
 
-interface RecentWorkflowRowProps {
+export interface RecentWorkflowRowProps {
   workflow: RecentWorkflow;
   currentAddress: WorkflowViewAddress | null;
   hasActiveTerminal?: (workflow: RecentWorkflow) => boolean;
@@ -206,7 +206,7 @@ const PinnedSectionHeader: React.FC<PinnedSectionHeaderProps> = ({
   );
 };
 
-const RecentWorkflowRow: React.FC<RecentWorkflowRowProps> = ({
+export const RecentWorkflowRow: React.FC<RecentWorkflowRowProps> = ({
   workflow,
   currentAddress,
   hasActiveTerminal,
@@ -356,28 +356,30 @@ const RecentWorkflowRow: React.FC<RecentWorkflowRowProps> = ({
 
       <WorkflowRowTrailing>
         <RowActionRail>
-          <ScheduleRowActionButton
-            schedule={workflow.schedule}
-            scheduleNextRunAt={workflow.scheduleNextRunAt}
-            onOpen={(opener) =>
-              onEditSchedule?.(
-                {
-                  address: workflow.address,
-                  workflowName: workflow.workflowName,
-                  scope: "lineage",
-                  isFavorite: workflow.isFavorite,
-                  schedule: workflow.schedule,
-                  scheduleNextRunAt: workflow.scheduleNextRunAt,
-                  scheduleLastMissedAt: workflow.scheduleLastMissedAt,
-                  scheduleOnOtherHost: workflow.scheduleOnOtherHost,
-                  runDirectory: workflow.runDirectory,
-                  isExecuting: false,
-                  isUnstarted: workflow.unstarted,
-                },
-                opener
-              )
-            }
-          />
+          {onEditSchedule && (
+            <ScheduleRowActionButton
+              schedule={workflow.schedule}
+              scheduleNextRunAt={workflow.scheduleNextRunAt}
+              onOpen={(opener) =>
+                onEditSchedule(
+                  {
+                    address: workflow.address,
+                    workflowName: workflow.workflowName,
+                    scope: "lineage",
+                    isFavorite: workflow.isFavorite,
+                    schedule: workflow.schedule,
+                    scheduleNextRunAt: workflow.scheduleNextRunAt,
+                    scheduleLastMissedAt: workflow.scheduleLastMissedAt,
+                    scheduleOnOtherHost: workflow.scheduleOnOtherHost,
+                    runDirectory: workflow.runDirectory,
+                    isExecuting: false,
+                    isUnstarted: workflow.unstarted,
+                  },
+                  opener
+                )
+              }
+            />
+          )}
           {onToggleFavorite && (
             <RowActionButton
               icon={

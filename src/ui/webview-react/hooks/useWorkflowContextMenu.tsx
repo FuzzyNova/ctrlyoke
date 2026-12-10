@@ -6,6 +6,7 @@ import {
 import type { WorkflowViewAddress } from "@root/types/CtrlYokeTypes";
 import {
   EXECUTION_STATES,
+  INLINE_PROJECTION_UI_TEXT,
   MESSAGE_TYPES,
   PREPARE_NEW_RUN_EXECUTING_ERROR,
   QUEUE_POSITION,
@@ -13,7 +14,6 @@ import {
   USER_FEEDBACK_SEVERITY,
   WORKFLOW_DELETE_SCOPES,
   WORKFLOW_VIEW_ADDRESS_KIND,
-  type ExecutionState,
   type WorkflowDeleteScope,
 } from "@root/types/DashboardConstants";
 import { writeClipboardText } from "@utils/clipboard";
@@ -26,6 +26,7 @@ import { workflowViewAddressKey } from "@utils/viewAddress";
 import { sendMessage } from "@messaging/sendMessage";
 import { useIsViewingDeletedWorkflow } from "@hooks/useIsViewingDeletedWorkflow";
 import { useIsSystemGeneratedWorkflow } from "@hooks/useIsSystemGeneratedWorkflow";
+import { useIsViewingInlineProjection } from "@hooks/useIsViewingInlineProjection";
 import { useSubWorkflowChooser } from "@hooks/useSubWorkflowChooser";
 import { useSettingsStore } from "@store/settingsStore";
 import { useTerminalStore } from "@store/terminalStore";
@@ -88,16 +89,6 @@ const copyRunDirectoryTitle =
 const exitTerminalExplanation =
   "Sends the harness its exit keystroke (Ctrl+C) so the TUI quits, then ends the process. Sessions stay resumable, and a named worktree held only by an open terminal is released.";
 
-/** Displayed-run states a workflow can be queued after (live or settled). */
-const QUEUE_NEXT_STATES: readonly ExecutionState[] = [
-  EXECUTION_STATES.RUNNING,
-  EXECUTION_STATES.PAUSING,
-  EXECUTION_STATES.PAUSED,
-  EXECUTION_STATES.COMPLETED,
-  EXECUTION_STATES.STOPPED,
-  EXECUTION_STATES.ERROR,
-];
-
 function copyToClipboard(text: string, what: string): void {
   void writeClipboardText(text)
     .then(() => {
@@ -138,7 +129,10 @@ export function useWorkflowContextMenu({
     (state) => state.globalSettings.effectiveParallelGroupWidth
   );
   const loadedWorkflows = useUiStore((state) => state.loadedWorkflows);
-  const { requestSubWorkflow, chooserModal } = useSubWorkflowChooser();
+  const hasOpenQueue = useWorkflowStore((state) => state.fileName !== null);
+  const isViewingInlineProjection = useIsViewingInlineProjection();
+  const { requestSubWorkflow, appendWorkflowToDisplayed, chooserModal } =
+    useSubWorkflowChooser();
 
   const openContextMenu = useCallback(
     (
@@ -187,29 +181,39 @@ export function useWorkflowContextMenu({
         : isSystemGeneratedWorkflow
           ? "Managed automatically by commit message generation"
           : undefined;
-      // Queuing a sub-workflow is offered only on the row that addresses the
-      // displayed run: the append is revision-checked, and the client holds
-      // revisions only for the view it displays.
+      // Run Alongside is offered only on the row that addresses the displayed
+      // run: it joins that run's running step.
       const subWorkflowRunAddress =
         isDisplayedTarget && runAddress && !target.isUnstarted
           ? runAddress
           : null;
-      const isExternallyOwned = loadedWorkflows.some(
-        (workflow) =>
-          workflow.externalOwner &&
-          workflow.workflowKey === target.address.workflowKey &&
-          workflow.runRef === runAddress?.runRef
-      );
-      const showQueueNext =
-        subWorkflowRunAddress !== null &&
-        QUEUE_NEXT_STATES.includes(displayedExecutionState);
+      // Any other workflow's row can be appended to the open workflow, which
+      // is the one whose revisions the append is checked against.
+      const showAppendToOpen =
+        target.scope === WORKFLOW_DELETE_SCOPES.LINEAGE &&
+        !target.isTestRun &&
+        displayedViewAddress !== null &&
+        displayedViewAddress.workflowKey !== target.address.workflowKey;
+      const isDisplayedRunExternallyExecuting =
+        displayedViewAddress?.kind === WORKFLOW_VIEW_ADDRESS_KIND.RUN &&
+        isWorkflowActive(displayedExecutionState) &&
+        loadedWorkflows.some(
+          (workflow) =>
+            workflow.externalOwner &&
+            workflow.workflowKey === displayedViewAddress.workflowKey &&
+            workflow.runRef === displayedViewAddress.runRef
+        );
       // An externally executing run has no in-memory queue here to append
       // to; only Run Alongside's cross-process join can reach it.
-      const queueNextDisabledTitle =
+      const appendToOpenDisabledTitle =
         definitionActionDisabledTitle ??
-        (isExternallyOwned && isWorkflowActive(displayedExecutionState)
-          ? SUB_WORKFLOW_QUEUE_LABELS.externalRun
-          : undefined);
+        (isViewingInlineProjection
+          ? INLINE_PROJECTION_UI_TEXT.HEADER_ACTION_UNAVAILABLE
+          : !hasOpenQueue
+            ? SUB_WORKFLOW_QUEUE_LABELS.appendToOpenNoQueue
+            : isDisplayedRunExternallyExecuting
+              ? SUB_WORKFLOW_QUEUE_LABELS.externalRun
+              : undefined);
       const showRunAlongside =
         subWorkflowRunAddress !== null &&
         displayedExecutionState === EXECUTION_STATES.RUNNING;
@@ -255,17 +259,17 @@ export function useWorkflowContextMenu({
                 },
               ]
             : []),
-          ...(showQueueNext
+          ...(showAppendToOpen
             ? [
                 {
-                  label: SUB_WORKFLOW_QUEUE_LABELS.queueNext,
+                  label: SUB_WORKFLOW_QUEUE_LABELS.appendToOpen,
                   icon: "codicon-list-ordered",
-                  disabled: queueNextDisabledTitle !== undefined,
-                  title: SUB_WORKFLOW_QUEUE_LABELS.queueNextTitle,
-                  disabledTitle: queueNextDisabledTitle,
+                  disabled: appendToOpenDisabledTitle !== undefined,
+                  title: SUB_WORKFLOW_QUEUE_LABELS.appendToOpenTitle,
+                  disabledTitle: appendToOpenDisabledTitle,
                   onClick: () => {
                     onCloseDropdown();
-                    requestSubWorkflow(QUEUE_POSITION.END);
+                    appendWorkflowToDisplayed(target.address.workflowKey);
                   },
                 },
               ]
@@ -422,12 +426,15 @@ export function useWorkflowContextMenu({
     [
       activeStepIndices,
       activeTerminalWorkflows,
+      appendWorkflowToDisplayed,
       displayedExecutionState,
       displayedViewAddress,
       effectiveParallelGroupWidth,
       finalStepPhase,
+      hasOpenQueue,
       isSystemGeneratedWorkflow,
       isViewingDeletedWorkflow,
+      isViewingInlineProjection,
       loadedWorkflows,
       onCloseDropdown,
       onDelete,

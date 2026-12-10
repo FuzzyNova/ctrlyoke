@@ -1,6 +1,5 @@
 import { useEffect, useId, useState } from "react";
-import { Modal } from "@components/shared/Modal";
-import { Button } from "@components/shared/Button";
+import { WorkflowPickerModal } from "@components/workflow/WorkflowPickerModal";
 import { InlineCopyConfirmModal } from "@components/editor/InlineCopyConfirmModal";
 import { useInlineCopyStore } from "@store/inlineCopyStore";
 import { useUiStore } from "@store/uiStore";
@@ -11,12 +10,15 @@ import {
   INLINE_COPY_REQUEST_SOURCE_KINDS,
   INLINE_COPY_TARGETS,
   MESSAGE_TYPES,
+  QUEUE_POSITION,
   SUB_WORKFLOW_QUEUE_LABELS,
   type QueuePosition,
 } from "@root/types/DashboardConstants";
-import type { WorkflowViewAddress } from "@root/types/CtrlYokeTypes";
+import type {
+  WorkflowKey,
+  WorkflowViewAddress,
+} from "@root/types/CtrlYokeTypes";
 import type { WorkflowDefinitionMutation } from "@root/types/WebviewMessageTypes";
-import { copyWorkflowOptions } from "./copyWorkflowOptions";
 import { useSubWorkflowFilePicker } from "./useSubWorkflowFilePicker";
 
 export function useSubWorkflowChooser() {
@@ -33,7 +35,6 @@ export function useSubWorkflowChooser() {
   const editorBusy =
     (!!pending && !pending.queue) || (!!outcome && !outcome.queue);
   const displayed = useUiStore((s) => s.displayedViewAddress);
-  const loaded = useUiStore((s) => s.recentWorkflowsLoaded);
   useEffect(() => {
     if (target && !areWorkflowAddressesEqual(target.address, displayed))
       setTarget(null);
@@ -46,7 +47,44 @@ export function useSubWorkflowChooser() {
     if (address && !areWorkflowAddressesEqual(address, displayed))
       state.dismiss(INLINE_COPY_TARGETS.QUEUE);
   }, [displayed, target]);
-  const workflows = useUiStore((s) => s.recentWorkflows);
+  /**
+   * Copy a workflow, once the user confirms, into one inline sub-workflow
+   * step on `address`. Refused if the view has moved on since.
+   */
+  const requestQueueCopy = (
+    workflowKey: WorkflowKey,
+    address: WorkflowViewAddress,
+    position: QueuePosition,
+    mutation: WorkflowDefinitionMutation | undefined
+  ) => {
+    if (
+      !areWorkflowAddressesEqual(
+        address,
+        useUiStore.getState().displayedViewAddress
+      )
+    )
+      return;
+    useInlineCopyStore
+      .getState()
+      .requestQueue(
+        { kind: INLINE_COPY_REQUEST_SOURCE_KINDS.LINEAGE, workflowKey },
+        address,
+        position,
+        mutation,
+        owner
+      );
+  };
+  /** Append one named workflow to the end of the displayed one, skipping the picker. */
+  const appendWorkflowToDisplayed = (workflowKey: WorkflowKey) => {
+    const address = useUiStore.getState().displayedViewAddress;
+    if (!address) return;
+    requestQueueCopy(
+      workflowKey,
+      address,
+      QUEUE_POSITION.END,
+      getWorkflowDefinitionMutation()
+    );
+  };
   const requestSubWorkflow = (position: QueuePosition) => {
     const state = useUiStore.getState();
     if (!state.displayedViewAddress) return;
@@ -61,60 +99,30 @@ export function useSubWorkflowChooser() {
   const chooserModal = (
     <>
       {target && (
-        <Modal
-          isOpen
+        <WorkflowPickerModal
           title={SUB_WORKFLOW_QUEUE_LABELS.chooserTitle}
+          excludeWorkflowKey={target.address.workflowKey}
+          pickDisabled={editorBusy}
+          onPick={(workflow) => {
+            requestQueueCopy(
+              workflow.address.workflowKey,
+              target.address,
+              target.position,
+              target.mutation
+            );
+            setTarget(null);
+          }}
+          browseFileLabel={SUB_WORKFLOW_QUEUE_LABELS.browseFile}
+          onBrowseFile={() => {
+            requestSubWorkflowFile(target.position, target.mutation);
+            setTarget(null);
+          }}
           onClose={() => setTarget(null)}
-          size="sm"
-        >
-          <div className="flex flex-col gap-2">
-            {!loaded && <p>{SUB_WORKFLOW_QUEUE_LABELS.loading}</p>}
-            {copyWorkflowOptions(workflows, target.address.workflowKey).map(
-              (option) => (
-                <Button
-                  key={option.value}
-                  variant="secondary"
-                  disabled={editorBusy}
-                  onClick={() => {
-                    if (
-                      areWorkflowAddressesEqual(
-                        target.address,
-                        useUiStore.getState().displayedViewAddress
-                      )
-                    ) {
-                      useInlineCopyStore.getState().requestQueue(
-                        {
-                          kind: INLINE_COPY_REQUEST_SOURCE_KINDS.LINEAGE,
-                          workflowKey: option.value,
-                        },
-                        target.address,
-                        target.position,
-                        target.mutation,
-                        owner
-                      );
-                    }
-                    setTarget(null);
-                  }}
-                >
-                  {option.label}
-                </Button>
-              )
-            )}
-            <Button
-              variant="secondary"
-              onClick={() => {
-                requestSubWorkflowFile(target.position, target.mutation);
-                setTarget(null);
-              }}
-            >
-              {SUB_WORKFLOW_QUEUE_LABELS.browseFile}
-            </Button>
-          </div>
-        </Modal>
+        />
       )}
       {subWorkflowPickerModal}
       {outcome?.queue?.owner === owner && <InlineCopyConfirmModal queue />}
     </>
   );
-  return { requestSubWorkflow, chooserModal };
+  return { requestSubWorkflow, appendWorkflowToDisplayed, chooserModal };
 }

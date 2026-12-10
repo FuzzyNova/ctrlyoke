@@ -3,8 +3,9 @@ import { CollapsibleRegion, ExitButton } from "@components/shared";
 import { Icon } from "../shared/Icon";
 
 interface WorkflowDropdownHeaderProps {
-  icon: string;
-  title: string;
+  /** Omitted together with `title` when the surrounding dialog already names the list. */
+  icon?: string;
+  title?: string;
   onClose?: () => void;
   searchValue?: string;
   onSearchChange?: (value: string) => void;
@@ -14,6 +15,8 @@ interface WorkflowDropdownHeaderProps {
   filtersActive?: boolean;
   onToggleFilters?: () => void;
   filterControls?: React.ReactNode;
+  /** Lets a picker focus the search field when it opens. */
+  searchInputRef?: React.Ref<HTMLInputElement>;
 }
 
 export const WorkflowDropdownHeader: React.FC<WorkflowDropdownHeaderProps> = ({
@@ -28,13 +31,14 @@ export const WorkflowDropdownHeader: React.FC<WorkflowDropdownHeaderProps> = ({
   filtersActive = false,
   onToggleFilters,
   filterControls,
+  searchInputRef,
 }) => {
   return (
     <div className="workflow-menu-header px-3 py-2 text-xs font-semibold text-description-fg uppercase tracking-wider border-b border-dropdown-border bg-editor-bg shrink-0">
       <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2">
         <div className="flex items-center gap-1.5">
-          <Icon name={icon} className="text-sm" />
-          <span className="whitespace-nowrap">{title}</span>
+          {icon && <Icon name={icon} className="text-sm" />}
+          {title && <span className="whitespace-nowrap">{title}</span>}
         </div>
 
         {showSearch && onSearchChange ? (
@@ -45,6 +49,7 @@ export const WorkflowDropdownHeader: React.FC<WorkflowDropdownHeaderProps> = ({
                 className="absolute left-2 top-1/2 -translate-y-1/2 text-xs text-description-fg pointer-events-none"
               />
               <input
+                ref={searchInputRef}
                 type="search"
                 aria-label="Search workflows"
                 placeholder="Search workflows"

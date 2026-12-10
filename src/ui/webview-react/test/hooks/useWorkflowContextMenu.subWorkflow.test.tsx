@@ -15,10 +15,12 @@ import { useUiStore } from "@store/uiStore";
 import { useWorkflowStore } from "@store/workflowStore";
 import { useSettingsStore } from "@store/settingsStore";
 import { useTerminalStore } from "@store/terminalStore";
+import { useInlineCopyStore } from "@store/inlineCopyStore";
 import {
   APPEND_MODES,
   EXECUTION_STATES,
   FINAL_STEP_PHASES,
+  INLINE_COPY_REQUEST_SOURCE_KINDS,
   MESSAGE_TYPES,
   PARALLEL_DISPATCH_REFUSALS,
   QUEUE_POSITION,
@@ -58,6 +60,17 @@ const target: WorkflowContextMenuTarget = {
   address: runAddress,
   workflowName: "Workflow 1",
   scope: "run",
+  isExecuting: false,
+};
+
+/** Another workflow's row in the dropdown. */
+const otherLineage: WorkflowContextMenuTarget = {
+  address: {
+    workflowKey: "workflow-9" as never,
+    kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT,
+  },
+  workflowName: "Workflow 9",
+  scope: "lineage",
   isExecuting: false,
 };
 
@@ -127,7 +140,7 @@ function setParallelWidth(width: number): void {
   }));
 }
 
-describe("useWorkflowContextMenu sub-workflow queue items", () => {
+describe("useWorkflowContextMenu sub-workflow items", () => {
   let postMessage: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
@@ -137,7 +150,9 @@ describe("useWorkflowContextMenu sub-workflow queue items", () => {
       executionState: EXECUTION_STATES.IDLE,
       finalStepPhase: null,
       activeStepIndices: [],
+      fileName: "Workflow 1",
     });
+    useInlineCopyStore.setState({ pending: null, outcome: null });
     setParallelWidth(4);
     useTerminalStore.getState().setActiveTerminalWorkflows([]);
     postMessage = vi.fn();
@@ -150,51 +165,93 @@ describe("useWorkflowContextMenu sub-workflow queue items", () => {
   afterEach(() => cleanup());
 
   it.each([
-    EXECUTION_STATES.RUNNING,
-    EXECUTION_STATES.PAUSING,
     EXECUTION_STATES.PAUSED,
     EXECUTION_STATES.COMPLETED,
     EXECUTION_STATES.STOPPED,
-    EXECUTION_STATES.ERROR,
-  ])("offers Queue Next on the displayed run while %s", (state) => {
-    displayRun(state);
-    openMenu();
-    expect(menuItem(SUB_WORKFLOW_QUEUE_LABELS.queueNext)).toBeEnabled();
-    expect(Boolean(menuItem(SUB_WORKFLOW_QUEUE_LABELS.runAlongside))).toBe(
-      state === EXECUTION_STATES.RUNNING
-    );
-  });
+  ])(
+    "offers Run Alongside on the displayed run only while running, not while %s",
+    (state) => {
+      displayRun(state);
+      openMenu();
+      expect(menuItem(SUB_WORKFLOW_QUEUE_LABELS.runAlongside)).toBeNull();
+      cleanup();
 
-  it("offers neither item on an idle or unstarted run", () => {
-    displayRun(EXECUTION_STATES.IDLE);
-    openMenu();
-    expect(menuItem(SUB_WORKFLOW_QUEUE_LABELS.queueNext)).toBeNull();
-    cleanup();
+      displayRun(EXECUTION_STATES.RUNNING);
+      openMenu();
+      expect(menuItem(SUB_WORKFLOW_QUEUE_LABELS.runAlongside)).toBeEnabled();
+    }
+  );
 
-    displayRun(EXECUTION_STATES.STOPPED);
-    openMenu({ ...target, isUnstarted: true });
-    expect(menuItem(SUB_WORKFLOW_QUEUE_LABELS.queueNext)).toBeNull();
-  });
-
-  it("offers neither item on a row that is not the displayed run", () => {
+  it("offers Run Alongside only on the displayed run's own row", () => {
     displayRun(EXECUTION_STATES.RUNNING);
     openMenu({
       ...target,
       address: { ...runAddress, runRef: "run-1" as never },
     });
-    expect(menuItem(SUB_WORKFLOW_QUEUE_LABELS.queueNext)).toBeNull();
     expect(menuItem(SUB_WORKFLOW_QUEUE_LABELS.runAlongside)).toBeNull();
   });
 
-  it("offers neither item on a draft", () => {
-    const draft = {
-      workflowKey: "workflow-1" as never,
-      kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT,
-    };
-    useUiStore.setState({ displayedViewAddress: draft });
-    useWorkflowStore.setState({ executionState: EXECUTION_STATES.COMPLETED });
-    openMenu({ ...target, address: draft });
-    expect(menuItem(SUB_WORKFLOW_QUEUE_LABELS.queueNext)).toBeNull();
+  it("appends another workflow to the open one, captured revisions included", () => {
+    displayRun(EXECUTION_STATES.COMPLETED);
+    openMenu(otherLineage);
+    fireEvent.click(menuItem(SUB_WORKFLOW_QUEUE_LABELS.appendToOpen)!);
+
+    expect(postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: MESSAGE_TYPES.COPY_INLINE_DEFINITION,
+        address: runAddress,
+        source: {
+          kind: INLINE_COPY_REQUEST_SOURCE_KINDS.LINEAGE,
+          workflowKey: "workflow-9",
+        },
+      })
+    );
+    expect(useInlineCopyStore.getState().pending?.queue).toMatchObject({
+      address: runAddress,
+      position: QUEUE_POSITION.END,
+    });
+  });
+
+  it("offers Append to Open Workflow while the open workflow is a draft or running", () => {
+    displayRun(EXECUTION_STATES.RUNNING);
+    openMenu(otherLineage);
+    expect(menuItem(SUB_WORKFLOW_QUEUE_LABELS.appendToOpen)).toBeEnabled();
+    cleanup();
+
+    useUiStore.setState({
+      displayedViewAddress: {
+        workflowKey: "workflow-1" as never,
+        kind: WORKFLOW_VIEW_ADDRESS_KIND.DRAFT,
+      },
+    });
+    openMenu(otherLineage);
+    expect(menuItem(SUB_WORKFLOW_QUEUE_LABELS.appendToOpen)).toBeEnabled();
+  });
+
+  it("does not offer Append to Open Workflow on the open workflow, a run row or a Test run", () => {
+    displayRun(EXECUTION_STATES.COMPLETED);
+    openMenu({ ...target, scope: "lineage" });
+    expect(menuItem(SUB_WORKFLOW_QUEUE_LABELS.appendToOpen)).toBeNull();
+    cleanup();
+
+    openMenu({ ...otherLineage, scope: "run" });
+    expect(menuItem(SUB_WORKFLOW_QUEUE_LABELS.appendToOpen)).toBeNull();
+    cleanup();
+
+    openMenu({ ...otherLineage, isTestRun: true });
+    expect(menuItem(SUB_WORKFLOW_QUEUE_LABELS.appendToOpen)).toBeNull();
+  });
+
+  it("disables Append to Open Workflow when nothing is open to append to", () => {
+    displayRun(EXECUTION_STATES.COMPLETED);
+    useWorkflowStore.setState({ fileName: null });
+    openMenu(otherLineage);
+    const item = menuItem(SUB_WORKFLOW_QUEUE_LABELS.appendToOpen)!;
+    expect(item).toBeDisabled();
+    expect(item).toHaveAttribute(
+      "title",
+      SUB_WORKFLOW_QUEUE_LABELS.appendToOpenNoQueue
+    );
   });
 
   it("disables Run Alongside in the final step and at width 1", () => {
@@ -207,7 +264,6 @@ describe("useWorkflowContextMenu sub-workflow queue items", () => {
       "title",
       PARALLEL_DISPATCH_REFUSALS.finalStep
     );
-    expect(menuItem(SUB_WORKFLOW_QUEUE_LABELS.queueNext)).toBeEnabled();
     cleanup();
 
     useWorkflowStore.setState({ finalStepPhase: FINAL_STEP_PHASES.QUEUE });
@@ -230,10 +286,9 @@ describe("useWorkflowContextMenu sub-workflow queue items", () => {
       "title",
       PARALLEL_DISPATCH_REFUSALS.noStepRunning
     );
-    expect(menuItem(SUB_WORKFLOW_QUEUE_LABELS.queueNext)).toBeEnabled();
   });
 
-  it("disables Queue Next, not Run Alongside, on an externally executing run", () => {
+  it("disables Append to Open Workflow, not Run Alongside, while the open run executes in another process", () => {
     displayRun(EXECUTION_STATES.RUNNING);
     useUiStore.setState({
       loadedWorkflows: [
@@ -250,26 +305,15 @@ describe("useWorkflowContextMenu sub-workflow queue items", () => {
         } as unknown as WorkflowSummary,
       ],
     });
-    openMenu();
-    expect(menuItem(SUB_WORKFLOW_QUEUE_LABELS.queueNext)).toBeDisabled();
-    expect(menuItem(SUB_WORKFLOW_QUEUE_LABELS.queueNext)).toHaveAttribute(
+    openMenu(otherLineage);
+    expect(menuItem(SUB_WORKFLOW_QUEUE_LABELS.appendToOpen)).toBeDisabled();
+    expect(menuItem(SUB_WORKFLOW_QUEUE_LABELS.appendToOpen)).toHaveAttribute(
       "title",
       SUB_WORKFLOW_QUEUE_LABELS.externalRun
     );
-    expect(menuItem(SUB_WORKFLOW_QUEUE_LABELS.runAlongside)).toBeEnabled();
-  });
-
-  it("asks the extension's native picker for Queue Next in the VS Code panel", () => {
-    displayRun(EXECUTION_STATES.COMPLETED);
+    cleanup();
     openMenu();
-    fireEvent.click(menuItem(SUB_WORKFLOW_QUEUE_LABELS.queueNext)!);
-    fireEvent.click(screen.getByText(SUB_WORKFLOW_QUEUE_LABELS.browseFile));
-    expect(postMessage).toHaveBeenCalledWith({
-      type: MESSAGE_TYPES.APPEND_FILE,
-      appendMode: APPEND_MODES.SUB_WORKFLOW,
-      position: QUEUE_POSITION.END,
-      mutation,
-    });
+    expect(menuItem(SUB_WORKFLOW_QUEUE_LABELS.runAlongside)).toBeEnabled();
   });
 
   it("asks the native picker for Run Alongside with parallelWithCurrent", () => {
@@ -321,13 +365,13 @@ describe("useWorkflowContextMenu sub-workflow queue items", () => {
 
   it("posts the run the item was chosen on, even after a switch while the picker is open", async () => {
     host.standalone = true;
-    displayRun(EXECUTION_STATES.COMPLETED);
+    displayRun(EXECUTION_STATES.RUNNING);
     openMenu();
-    fireEvent.click(menuItem(SUB_WORKFLOW_QUEUE_LABELS.queueNext)!);
+    fireEvent.click(menuItem(SUB_WORKFLOW_QUEUE_LABELS.runAlongside)!);
     fireEvent.click(screen.getByText(SUB_WORKFLOW_QUEUE_LABELS.browseFile));
     await waitFor(() =>
       expect(
-        screen.getByText(SUB_WORKFLOW_QUEUE_LABELS.pickerTitle)
+        screen.getByText(SUB_WORKFLOW_QUEUE_LABELS.pickerAlongsideTitle)
       ).toBeInTheDocument()
     );
 
@@ -348,14 +392,14 @@ describe("useWorkflowContextMenu sub-workflow queue items", () => {
     });
     fireEvent.click(
       screen.getByRole("button", {
-        name: SUB_WORKFLOW_QUEUE_LABELS.pickerAction,
+        name: SUB_WORKFLOW_QUEUE_LABELS.pickerAlongsideAction,
       })
     );
     expect(postMessage).toHaveBeenCalledWith({
       type: MESSAGE_TYPES.APPEND_FILE,
       filePath: "flows/next.ctrlyoke.yaml",
       appendMode: APPEND_MODES.SUB_WORKFLOW,
-      position: QUEUE_POSITION.END,
+      position: QUEUE_POSITION.PARALLEL_WITH_CURRENT,
       mutation,
     });
   });

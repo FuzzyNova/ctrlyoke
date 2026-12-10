@@ -26,6 +26,8 @@ interface ModalProps {
   bodyClassName?: string;
   /** Ref for the existing scrollable body element. */
   bodyRef?: React.Ref<HTMLDivElement>;
+  /** Focused when the modal opens, instead of the dialog itself. */
+  initialFocusRef?: React.RefObject<HTMLElement | null>;
   /** Restore focus to the control that opened the modal when it closes. */
   restoreFocusOnClose?: boolean;
   /**
@@ -47,6 +49,7 @@ export const Modal: React.FC<ModalProps> = ({
   fullWidthOnNarrow = false,
   bodyClassName = "px-6 py-4",
   bodyRef,
+  initialFocusRef,
   restoreFocusOnClose = false,
   wrapTitle = false,
 }) => {
@@ -95,12 +98,12 @@ export const Modal: React.FC<ModalProps> = ({
       ) {
         previousFocusRef.current = document.activeElement;
       }
-      modalRef.current?.focus();
+      (initialFocusRef?.current ?? modalRef.current)?.focus();
     } else if (restoreFocusOnClose) {
       previousFocusRef.current?.focus();
       previousFocusRef.current = null;
     }
-  }, [isOpen, restoreFocusOnClose]);
+  }, [initialFocusRef, isOpen, restoreFocusOnClose]);
 
   if (!isOpen) return null;
 

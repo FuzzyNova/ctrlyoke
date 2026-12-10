@@ -242,6 +242,7 @@ describe("WorkflowList scheduled section", () => {
         scheduledWorkflows={[makeScheduled("Rail", Date.now() + 100_000)]}
         onToggleFavorite={vi.fn()}
         onRemove={vi.fn()}
+        onEditSchedule={vi.fn()}
       />
     );
     const row = within(
