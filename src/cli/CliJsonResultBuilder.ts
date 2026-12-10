@@ -33,6 +33,7 @@ import type {
   PromptRuntimeMetadata,
   PromptResult,
   QueueState,
+  RunEndReason,
   RunRef,
   SubWorkflowOutput,
   SubWorkflowRuntimeMetadata,
@@ -72,6 +73,11 @@ import type { CompatibilityDiagnostic } from "../types/CompatibilityTypes";
 import { redactExecutionPreview } from "../types/PreviewRedactor";
 import { secretRedactionService } from "../utils/SecretRedactionService";
 import { selectTerminalFailure } from "./CliExitCode";
+import type { HarnessQuotaSnapshot } from "../types/UsageTypes";
+import {
+  deriveRunEndReason,
+  selectQueueRunEndFailure,
+} from "../utils/RunEndReasonDerivation";
 import {
   attributeSubWorkflowSettlements,
   type SubWorkflowSettlement,
@@ -327,6 +333,14 @@ export interface CliJsonResult {
   model: string | null;
   status: ExecutionState;
   stopReason: WorkflowStopReason | null;
+  /** Why the run ended and what to do next; see `RunEndReason`. */
+  endReason: RunEndReason;
+  /** Mirrors `endReason.resumable`, for scripts that read one flag. */
+  resumable: boolean;
+  /** Mirrors `endReason.resumeAt`; present only when a reset time is known. */
+  resumeAt?: string;
+  /** Mirrors `endReason.nextCommand`. */
+  nextCommand: string;
   startedAt: string | null;
   completedAt: string | null;
   durationMs: number | null;
@@ -358,6 +372,54 @@ export interface CliJsonResultInput {
    */
   subWorkflowLevels?: ReadonlyMap<string, CliSubWorkflowLevel>;
   error?: unknown;
+  /**
+   * The harness's stored quota, so a quota stop's `resumeAt` can prefer the
+   * window's own reset time over the time quoted in the error text.
+   */
+  storedQuota?: HarnessQuotaSnapshot;
+  /** Clock override for time-relative derivation; tests only. */
+  now?: number;
+}
+
+/** The end reason of a finished run's queue state, for the JSON record and the text line. */
+export function deriveCliRunEndReason(
+  input: Pick<
+    CliJsonResultInput,
+    | "workflowKey"
+    | "runRef"
+    | "finalStepRuntime"
+    | "harness"
+    | "storedQuota"
+    | "now"
+  >,
+  state: QueueState
+): RunEndReason {
+  return deriveRunEndReason({
+    executionState: state.status,
+    workflowKey: input.workflowKey ?? state.workflowKey ?? undefined,
+    runRef: input.runRef ?? state.runRef ?? undefined,
+    stopReason: state.stopReason,
+    pauseReason: state.pauseReason,
+    failure: selectQueueRunEndFailure(
+      state,
+      input.finalStepRuntime,
+      input.harness
+    ),
+    storedQuota: input.storedQuota,
+    now: input.now,
+  });
+}
+
+/** Spread an end reason into the flat top-level fields of the result. */
+function endReasonFields(endReason: RunEndReason) {
+  return {
+    endReason,
+    resumable: endReason.resumable,
+    ...(endReason.resumeAt !== undefined
+      ? { resumeAt: endReason.resumeAt }
+      : {}),
+    nextCommand: endReason.nextCommand,
+  };
 }
 
 /** Build the stable JSON v1 result without mutating queue or workflow state. */
@@ -383,6 +445,14 @@ export function buildCliJsonResult(input: CliJsonResultInput): CliJsonResult {
       success: false,
       status: EXECUTION_STATES.ERROR,
       stopReason: null,
+      ...endReasonFields(
+        deriveRunEndReason({
+          executionState: EXECUTION_STATES.ERROR,
+          workflowKey: workflowKey ?? undefined,
+          runRef: runRef ?? undefined,
+          now: input.now,
+        })
+      ),
       startedAt: null,
       completedAt: null,
       durationMs: null,
@@ -427,6 +497,7 @@ export function buildCliJsonResult(input: CliJsonResultInput): CliJsonResult {
     success: state.status === EXECUTION_STATES.COMPLETED,
     status: state.status,
     stopReason: state.stopReason ?? null,
+    ...endReasonFields(deriveCliRunEndReason(input, state)),
     startedAt,
     completedAt,
     durationMs: getDuration(state.startTime, state.executionEndTime),

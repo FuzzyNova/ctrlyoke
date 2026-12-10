@@ -1,4 +1,16 @@
+import * as fs from "fs/promises";
+import * as path from "path";
 import type { RunAddress } from "../types/SubWorkflowTypes";
+import { WORKING_FILE_NAME } from "../utils/WorkflowPaths";
+import {
+  deriveRunEndReason,
+  deriveRunEndReasonFromRunFile,
+  type RunFileEndFields,
+} from "../utils/RunEndReasonDerivation";
+import { readStoredHarnessQuotaSnapshots } from "../core/harness/shared/usage/HarnessUsageService";
+import type { HarnessQuotaSnapshot } from "../types/UsageTypes";
+import type { HarnessId } from "../types/DashboardConstants";
+import type { RunEndReason } from "../types/CtrlYokeTypes";
 import { linkedPresetName } from "../types/StepPresetLinks";
 import { ChildRunStore } from "../core/orchestration/ChildRunStore";
 import {
@@ -200,6 +212,14 @@ export interface HistoryInspectionCommandDependencies {
   ) => Promise<HistoryInspectionWorkspace>;
   createRunOutputResolver?: () => HistoryInspectionRunOutputResolver;
   createHistorySearchService?: () => HistorySearchCommandService;
+  /** The persisted run file of one run; `undefined` when unreadable. */
+  readRunEndFields?: (
+    runDirectory: string
+  ) => Promise<RunFileEndFields | undefined>;
+  /** All stored quota windows, read once per command. */
+  readStoredQuotas?: () => Promise<
+    Partial<Record<HarnessId, HarnessQuotaSnapshot>>
+  >;
 }
 
 export interface HistorySearchCommandService {
@@ -349,7 +369,19 @@ export async function runsHistoryCommand(
     .getRunSummaries(workflowKey);
 
   if (options.json) {
-    io.writeOut(JSON.stringify(secretRedactionService.redactValue(summaries)));
+    let quotas:
+      Promise<Partial<Record<HarnessId, HarnessQuotaSnapshot>>> | undefined;
+    const readQuotas = () =>
+      (quotas ??= (
+        dependencies.readStoredQuotas ?? readStoredHarnessQuotaSnapshots
+      )().catch(() => ({})));
+    const rows = await Promise.all(
+      summaries.map(async (summary) => ({
+        ...summary,
+        ...(await deriveRunSummaryEndReason(summary, dependencies, readQuotas)),
+      }))
+    );
+    io.writeOut(JSON.stringify(secretRedactionService.redactValue(rows)));
     return;
   }
 
@@ -359,6 +391,71 @@ export async function runsHistoryCommand(
     if (summary.stopReason) {
       io.writeOut(`Run ${summary.runRef}: ${summary.stopReason.message}`);
     }
+  }
+}
+
+/**
+ * The end-reason fields of one `history runs --json` row. Only an errored or
+ * paused run needs its run file: the failing step and pause reason are not on
+ * the summary. A completed or stopped run derives from the summary alone.
+ */
+async function deriveRunSummaryEndReason(
+  summary: RunSummary,
+  dependencies: HistoryInspectionCommandDependencies,
+  readQuotas: () => Promise<Partial<Record<HarnessId, HarnessQuotaSnapshot>>>
+): Promise<{
+  endReason: RunEndReason;
+  resumable: boolean;
+  resumeAt?: string;
+  nextCommand: string;
+}> {
+  const needsRunFile =
+    summary.executionState === EXECUTION_STATES.ERROR ||
+    summary.executionState === EXECUTION_STATES.PAUSED ||
+    summary.executionState === EXECUTION_STATES.PAUSING;
+  const base = {
+    executionState: summary.executionState,
+    workflowKey: summary.workflowKey,
+    runRef: summary.runRef,
+    stopReason: summary.stopReason,
+  };
+  let endReason: RunEndReason;
+  const runFile = needsRunFile
+    ? await (dependencies.readRunEndFields ?? readRunEndFieldsFromDisk)(
+        summary.runDirectory
+      )
+    : undefined;
+  if (runFile) {
+    // The shared quota store is read once, and only for a run that failed.
+    const quotas =
+      summary.executionState === EXECUTION_STATES.ERROR
+        ? await readQuotas()
+        : {};
+    endReason = deriveRunEndReasonFromRunFile(runFile, base, {
+      storedQuota: (harnessId) => quotas[harnessId as HarnessId],
+    });
+  } else {
+    endReason = deriveRunEndReason(base);
+  }
+  return {
+    endReason,
+    resumable: endReason.resumable,
+    ...(endReason.resumeAt !== undefined
+      ? { resumeAt: endReason.resumeAt }
+      : {}),
+    nextCommand: endReason.nextCommand,
+  };
+}
+
+async function readRunEndFieldsFromDisk(
+  runDirectory: string
+): Promise<RunFileEndFields | undefined> {
+  try {
+    return JSON.parse(
+      await fs.readFile(path.join(runDirectory, WORKING_FILE_NAME), "utf8")
+    ) as RunFileEndFields;
+  } catch {
+    return undefined;
   }
 }
 

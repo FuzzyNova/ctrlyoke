@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `ctrlyoke run`, `continue`, `append`, and `rerun` now say why a run ended and what to do next. The `--json` result gains `endReason`, `resumable`, `resumeAt` (for a usage-limit stop, when the limit resets), and `nextCommand`, `ctrlyoke history runs --json` adds the same fields to each run, and a run that did not complete ends with one line giving the reason and the command to resume. Exit codes are unchanged.
 - For security, a server setting committed to a workspace's `.ctrlyoke/settings.json` that enables auto-start, listens beyond loopback, names TLS certificate/key files, or sets `server.publicHostname` now needs approval once before it takes effect. Disabling HTTPS also needs approval when the user's own settings enable it. `ctrlyoke run` ignores pending server settings, while `ctrlyoke server` asks in a terminal or warns and uses safe values when non-interactive. Server settings changed in the dashboard do not need approval. Trust prompts now describe both program-running and hosted-server settings.
 
 ### Fixed

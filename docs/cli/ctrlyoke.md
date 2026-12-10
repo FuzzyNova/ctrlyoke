@@ -232,7 +232,30 @@ the `finalStep` result, `subWorkflowRuns` for child runs (a child's own children
 `error`. Queue children use `stepId`; a final-step child uses its 1-based
 `pass`. Each child names its `child` selector and `attempt` beneath the top-level
 run, which `--child <child>#<attempt>` selects. This field is additive within
-schema version 1. The `workflowKey` and `runRef`
+schema version 1.
+
+The record also says why the run ended and what to do next:
+
+- `endReason`: an object with `kind` (`completed`, `stepFailed`,
+  `endConditionFailed`, `harnessQuotaExhausted`, `harnessError`,
+  `harnessNotFound`, `worktreeSetup`, `worktreeCollision`, `interrupted`,
+  `guardrail`, `paused`, or `unknown`), the failing step as `--step` spells it
+  (`step`, such as `3` or `final:2`), the harness's own `message` when there is
+  one, `resumable`, `resumeAt`, and `nextCommand`.
+- `resumable`: `true` when `ctrlyoke continue` picks the run up with nothing to
+  fix first.
+- `resumeAt`: when the harness's usage limit resets, as an ISO timestamp.
+  Present only for a usage-limit stop or a usage-guard pause whose time is known.
+- `nextCommand`: the exact `ctrlyoke continue --workflow … --run …` command, or
+  a short note on what to fix first.
+
+The last three repeat the fields of `endReason` at the top level. The reason is
+worked out from what the run already stores, so exit codes are unchanged. In
+text mode, a run that did not complete ends with one line giving the same
+reason and next command (hidden by `--quiet`). A host shutdown is stored the
+same way as an interruption, so both report `interrupted`.
+
+The `workflowKey` and `runRef`
 feed directly into `history show`, `rerun`, `append`, `continue`, and the
 `step` commands. Diagnostics go to `.ctrlyoke/logs/ctrlyoke-cli-<timestamp>.log`,
 never to stdout.
@@ -745,7 +768,9 @@ ctrlyoke history runs --workflow release --json
 
 The text output includes each run's numeric ID and stable reference, which can
 be passed to commands that accept `--run` or `--from`. The JSON form is an
-array of the stable `RunSummary` records used by the dashboard.
+array of the stable `RunSummary` records used by the dashboard. Each record
+also carries `endReason`, `resumable`, `resumeAt`, and `nextCommand`, as
+described under [`run` JSON output](#json-output).
 
 ## `ctrlyoke history steps`
 
