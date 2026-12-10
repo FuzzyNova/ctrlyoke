@@ -62,6 +62,14 @@ import {
 } from "../types/CommandDisplayFormatter";
 import { buildCmdExeVerbatimArgs } from "./harness/shared/WindowsCmdEscaping";
 import { isSubprocessTimeoutError } from "../utils/SubprocessUtils";
+import {
+  BUILT_IN_CONDITION_CHECKERS,
+  describeCheckerProblem,
+  findChecker,
+  isCheckerScript,
+  parseCheckerReference,
+  type ConditionCheckerRegistry,
+} from "./conditions/BuiltInCheckers";
 
 export type InterpreterProbe = (
   executable: string,
@@ -139,15 +147,23 @@ export class EndConditionEvaluator {
   private readonly platform: PlatformAdapter;
   private readonly executionWorkspace: ExecutionWorkspace;
   private readonly processRunners = new Set<ScriptProcessRunner>();
+  private readonly checkerAborts = new Set<AbortController>();
+  private readonly checkers: ConditionCheckerRegistry;
 
+  /**
+   * @param checkers The built-in checkers a `ctrlyoke:<name>` script may name.
+   *   Tests inject their own; production uses the shipped registry.
+   */
   constructor(
     platform: PlatformAdapter,
     executionWorkspace: ExecutionWorkspace = createNoWorktreeExecutionWorkspace(
       platform
-    )
+    ),
+    checkers: ConditionCheckerRegistry = BUILT_IN_CONDITION_CHECKERS
   ) {
     this.platform = platform;
     this.executionWorkspace = executionWorkspace;
+    this.checkers = checkers;
   }
 
   /**
@@ -261,6 +277,21 @@ export class EndConditionEvaluator {
       Log.info(
         `[EndConditionEvaluator] Evaluating end condition script: ${condition.script}`
       );
+
+      // `ctrlyoke:<name>` runs a built-in checker in-process: no path
+      // resolution, shebang or interpreter lookup, shell, or child process.
+      if (isCheckerScript(condition.script)) {
+        const result = await this.runChecker(
+          condition,
+          executionRoot,
+          vars,
+          onOutput,
+          secretNames,
+          workingFilePath,
+          stepStartHead
+        );
+        return await this.finishEvaluation(result, condition, startTime);
+      }
 
       const hasMeaningfulNewline =
         EndConditionEvaluator.isMultilineInlineScript(condition.script);
@@ -380,42 +411,7 @@ export class EndConditionEvaluator {
         stepStartHead
       );
 
-      const normalizedResult = this.normalizeScriptOutput(result);
-
-      if (result.errored) {
-        return {
-          passed: false,
-          actual: "",
-          errored: true,
-          stdout: normalizedResult.stdout,
-          stderr: normalizedResult.stderr,
-          result: normalizedResult.result,
-          error: result.error,
-          timeout: result.timeout,
-          signal: result.signal,
-          duration: Date.now() - startTime,
-          exitCode: result.exitCode,
-        };
-      }
-
-      const comparison = await this.evaluateSuccess(
-        normalizedResult,
-        condition
-      );
-
-      return {
-        ...comparison,
-        errored: comparison.errored ?? result.errored ?? false,
-        stdout: comparison.stdout,
-        stderr: comparison.stderr,
-        result: comparison.result,
-        error: comparison.error ?? result.error,
-        timeout: result.timeout,
-        cancelled: result.cancelled,
-        signal: result.signal,
-        duration: Date.now() - startTime,
-        exitCode: result.exitCode,
-      };
+      return await this.finishEvaluation(result, condition, startTime);
     } catch (error) {
       return {
         passed: false,
@@ -427,6 +423,149 @@ export class EndConditionEvaluator {
         error: getErrorMessage(error),
         duration: Date.now() - startTime,
       };
+    }
+  }
+
+  /** Turn a finished script or checker run into the evaluation result. */
+  private async finishEvaluation(
+    result: ScriptProcessResult,
+    condition: ScriptProperties,
+    startTime: number
+  ): Promise<EvaluationResult> {
+    const normalizedResult = this.normalizeScriptOutput(result);
+
+    if (result.errored) {
+      return {
+        passed: false,
+        actual: "",
+        errored: true,
+        stdout: normalizedResult.stdout,
+        stderr: normalizedResult.stderr,
+        result: normalizedResult.result,
+        error: result.error,
+        timeout: result.timeout,
+        signal: result.signal,
+        duration: Date.now() - startTime,
+        exitCode: result.exitCode,
+      };
+    }
+
+    const comparison = await this.evaluateSuccess(normalizedResult, condition);
+
+    return {
+      ...comparison,
+      errored: comparison.errored ?? result.errored ?? false,
+      stdout: comparison.stdout,
+      stderr: comparison.stderr,
+      result: comparison.result,
+      error: comparison.error ?? result.error,
+      timeout: result.timeout,
+      cancelled: result.cancelled,
+      signal: result.signal,
+      duration: Date.now() - startTime,
+      exitCode: result.exitCode,
+    };
+  }
+
+  /**
+   * Run a `ctrlyoke:<name>` checker in-process and shape its output like a
+   * script's, so the comparison, reporting and substitution paths are shared.
+   * A missing checker or a checker that throws is an internal error, like a
+   * condition that cannot start.
+   */
+  private async runChecker(
+    condition: ScriptProperties,
+    cwd: string,
+    vars: Record<string, string> | undefined,
+    onOutput: ((chunk: string) => void) | undefined,
+    secretNames: readonly string[],
+    workingFilePath: string | undefined,
+    stepStartHead: string | undefined
+  ): Promise<ScriptProcessResult> {
+    const problem = describeCheckerProblem(condition.script, this.checkers);
+    const name = parseCheckerReference(condition.script);
+    const checker =
+      name === undefined ? undefined : findChecker(name, this.checkers);
+    if (problem || !checker) {
+      return {
+        success: false,
+        result: "",
+        errored: true,
+        error: problem ?? `Cannot run '${condition.script}'`,
+      };
+    }
+    const timeoutMs =
+      ConfigurationUtils.secondsToMs(condition.timeoutSec) ??
+      ConfigurationUtils.getScriptTimeoutMs();
+    const env: Record<string, string> = {};
+    for (const [key, value] of Object.entries(vars ?? {})) {
+      env[`CTRLYOKE_VAR_${key.toUpperCase()}`] = value;
+    }
+    Object.assign(
+      env,
+      await this.buildScriptEnvironment(
+        secretNames,
+        condition.env,
+        workingFilePath,
+        stepStartHead
+      )
+    );
+
+    const abort = new AbortController();
+    this.checkerAborts.add(abort);
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      const timedOut = new Promise<"timeout">((resolve) => {
+        timer = setTimeout(() => {
+          // Settle the race as a timeout before the abort can make the
+          // checker reject first.
+          resolve("timeout");
+          abort.abort();
+        }, timeoutMs);
+      });
+      const outcome = await Promise.race([
+        checker({
+          cwd,
+          startHead: stepStartHead || undefined,
+          params: { ...(condition.env ?? {}) },
+          env,
+          timeoutMs,
+          signal: abort.signal,
+        }),
+        timedOut,
+      ]);
+      if (outcome === "timeout") {
+        return {
+          success: false,
+          result: "",
+          errored: true,
+          timeout: true,
+          error: `Script timed out after ${Math.round(timeoutMs / 1000)}s`,
+        };
+      }
+      if (abort.signal.aborted) {
+        return { success: false, result: "", errored: true, cancelled: true };
+      }
+      const stdout = outcome.stdout.trim();
+      if (stdout) onOutput?.(stdout);
+      return {
+        success: outcome.exitCode === 0,
+        result: stdout,
+        stdout,
+        stderr: outcome.stderr.trim(),
+        exitCode: outcome.exitCode,
+        errored: false,
+      };
+    } catch (error) {
+      return {
+        success: false,
+        result: "",
+        errored: true,
+        error: `Built-in check '${condition.script.trim()}' failed: ${getErrorMessage(error)}`,
+      };
+    } finally {
+      if (timer) clearTimeout(timer);
+      this.checkerAborts.delete(abort);
     }
   }
 
@@ -984,25 +1123,15 @@ export class EndConditionEvaluator {
   }
 
   /**
-   * Execute script with timeout.
-   * `viaShell` runs the command through the platform shell — used for the
-   * direct-command fallback where `executable` is the full command string.
+   * The environment ctrlyoke adds for a script: the condition's own `env`,
+   * resolved secrets, the working file path, and the step's starting commit.
    */
-  private async executeScript(
-    executable: string,
-    args: string[],
-    workingDirectory?: string,
-    timeout: number = ConfigurationUtils.getScriptTimeoutMs(),
-    vars?: Record<string, string>,
-    onOutput?: (chunk: string) => void,
-    viaShell: boolean = false,
-    secretNames: readonly string[] = [],
-    processEnv?: Record<string, string>,
-    processRunner?: ScriptProcessRunner,
-    windowsVerbatimArguments: boolean = false,
-    workingFilePath?: string,
-    stepStartHead?: string
-  ): Promise<ScriptProcessResult> {
+  private async buildScriptEnvironment(
+    secretNames: readonly string[],
+    processEnv: Record<string, string> | undefined,
+    workingFilePath: string | undefined,
+    stepStartHead: string | undefined
+  ): Promise<Record<string, string>> {
     const resolvedSecrets = await resolveSecretEnvironment(secretNames, {
       workspaceRoot: requireWorkspaceRoot(this.platform),
       secretStore: this.platform.getSecretStore?.(),
@@ -1022,6 +1151,35 @@ export class EndConditionEvaluator {
     if (stepStartHead) {
       env[CTRLYOKE_ENV_VARS.STEP_START_HEAD] = stepStartHead;
     }
+    return env;
+  }
+
+  /**
+   * Execute script with timeout.
+   * `viaShell` runs the command through the platform shell — used for the
+   * direct-command fallback where `executable` is the full command string.
+   */
+  private async executeScript(
+    executable: string,
+    args: string[],
+    workingDirectory?: string,
+    timeout: number = ConfigurationUtils.getScriptTimeoutMs(),
+    vars?: Record<string, string>,
+    onOutput?: (chunk: string) => void,
+    viaShell: boolean = false,
+    secretNames: readonly string[] = [],
+    processEnv?: Record<string, string>,
+    processRunner?: ScriptProcessRunner,
+    windowsVerbatimArguments: boolean = false,
+    workingFilePath?: string,
+    stepStartHead?: string
+  ): Promise<ScriptProcessResult> {
+    const env = await this.buildScriptEnvironment(
+      secretNames,
+      processEnv,
+      workingFilePath,
+      stepStartHead
+    );
     const ownsRunner = !processRunner;
     const runner =
       processRunner ??
@@ -1308,6 +1466,8 @@ export class EndConditionEvaluator {
       runner.dispose();
     }
     this.processRunners.clear();
+    for (const abort of this.checkerAborts) abort.abort();
+    this.checkerAborts.clear();
     Log.info(
       "[EndConditionEvaluator] Killed all running end condition processes"
     );

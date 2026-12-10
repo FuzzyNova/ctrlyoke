@@ -345,6 +345,29 @@ scripts always run headless. A script that cannot be run at all is an internal
 error handled by `errorBehavior`, not a failed validation. See
 [Script steps and condition scripts: How scripts run](/workflows/script-steps#how-scripts-run).
 
+### Built-in checks {#built-in-checks}
+
+A `script` of the form `ctrlyoke:<name>` runs a check that ctrlyoke ships and
+runs itself, instead of a file or shell command:
+
+```yaml
+endCondition:
+  script: ctrlyoke:<name>
+  compareSource: stdout
+  operator: isEmpty
+```
+
+A built-in check runs inside ctrlyoke with no shell and no child process, so it
+behaves the same on Windows, macOS, and Linux, and in the extension, the CLI,
+and the hosted server. It produces output and an exit code like any script, so
+`compareSource`, every operator, and the `$endCondition:*` references work the
+same way. Its params are read directly instead of through environment
+variables. The whole script must be the reference: `ctrlyoke:<name>` followed by
+anything else is an ordinary script.
+
+An unknown name is an error. Loading the workflow warns about it, and the
+condition fails as an internal error when it runs.
+
 ## Condition output references
 
 Retry templates can use `$endCondition:*` references:

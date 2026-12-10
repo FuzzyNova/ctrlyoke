@@ -5930,6 +5930,11 @@ export const WORKFLOW_VALIDATION_WARNING_CODES = {
   UNKNOWN_PROPERTY: "unknown-property",
   CONDITION_PRESET_UNRESOLVED: "condition-preset-unresolved",
   /**
+   * A condition or script step's `script` is `ctrlyoke:<name>` but ctrlyoke
+   * has no built-in check of that name; the condition errors when it runs.
+   */
+  UNKNOWN_BUILT_IN_CHECK: "unknown-built-in-check",
+  /**
    * A `worktree: { use }` names no preset in the catalog its scope resolves
    * against; the run (or that sub-workflow step) would fail before it starts.
    */

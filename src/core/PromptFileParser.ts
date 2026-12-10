@@ -1,3 +1,4 @@
+import { describeCheckerProblem } from "./conditions/BuiltInCheckers";
 import { effectiveTemplateWorktreePresets } from "../types/BuiltInWorktreePresets";
 import { effectiveTemplateConditions } from "../types/BuiltInConditionPresets";
 import { expandStepPresetReferences } from "../types/StepPresetLinks";
@@ -1214,6 +1215,41 @@ export class PromptFileParser {
             code: WORKFLOW_VALIDATION_WARNING_CODES.CONDITION_PRESET_UNRESOLVED,
             message: result.message,
             propertyPointer: `${pointer}/use`,
+          });
+        }
+      }
+      const checkerScripts: Array<[unknown, string]> = [
+        [node.script, `${pointer}/script`],
+        [
+          isObject(node.preCondition) ? node.preCondition.script : undefined,
+          `${pointer}/preCondition/script`,
+        ],
+        [
+          isObject(node.endCondition) ? node.endCondition.script : undefined,
+          `${pointer}/endCondition/script`,
+        ],
+      ];
+      if (
+        kind === INLINE_BOUNDARY_KINDS.DEFINITION &&
+        isObject(node.conditions)
+      ) {
+        for (const [presetName, preset] of Object.entries(node.conditions)) {
+          checkerScripts.push([
+            isObject(preset) ? preset.script : undefined,
+            `${pointer}/conditions/${presetName.replace(/~/g, "~0").replace(/\//g, "~1")}/script`,
+          ]);
+        }
+      }
+      for (const [script, scriptPointer] of checkerScripts) {
+        const problem =
+          typeof script === "string"
+            ? describeCheckerProblem(script)
+            : undefined;
+        if (problem) {
+          warnings.push({
+            code: WORKFLOW_VALIDATION_WARNING_CODES.UNKNOWN_BUILT_IN_CHECK,
+            message: problem,
+            propertyPointer: scriptPointer,
           });
         }
       }

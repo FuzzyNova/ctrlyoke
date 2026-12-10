@@ -178,6 +178,7 @@ import {
   EndConditionEvaluator,
   type EvaluationResult,
 } from "./EndConditionEvaluator";
+import { isCheckerScript } from "./conditions/BuiltInCheckers";
 import {
   EndConditionHandler,
   type ResolvedEndConditionStep,
@@ -3751,7 +3752,12 @@ export class WorkflowExecutor {
       const requestedInteractive =
         resolvedExecutionMode === EXECUTION_MODES.INTERACTIVE;
       const stderrComparison = step.compareSource === COMPARE_SOURCES.STDERR;
-      const isInteractive = requestedInteractive && !stderrComparison;
+      // A `ctrlyoke:<name>` check runs in-process, so there is no shell to
+      // show in a terminal.
+      const isInteractive =
+        requestedInteractive &&
+        !stderrComparison &&
+        !isCheckerScript(effectiveStep.script);
       if (requestedInteractive && stderrComparison) {
         Log.warn(
           `[script:interactive] compareSource=stderr requires separate stderr; ` +

@@ -2344,6 +2344,42 @@ suite("PromptFileParser Tests", () => {
     assert.match(warnings[1].message, /unknown condition preset 'committed'/);
   });
 
+  test("warns when a ctrlyoke: script names no built-in check", async () => {
+    const parsed = await parser.validateAndNormalize(
+      {
+        schemaVersion: 2,
+        conditions: {
+          ghost: { usedAs: "endCondition", script: "ctrlyoke:ghost" },
+          plain: { usedAs: "endCondition", script: "npm test" },
+        },
+        steps: [
+          {
+            prompt: "gated",
+            preCondition: { script: "ctrlyoke:also-missing" },
+            endCondition: { script: "ctrlyoke:nope" },
+          },
+          { type: "script", script: "ctrlyoke:step-missing" },
+          { type: "script", script: "echo ctrlyoke:not-a-reference" },
+        ],
+      },
+      "unknown-checker.ctrlyoke.yaml"
+    );
+    const warnings = parsed.warnings.filter(
+      ({ code }) =>
+        code === WORKFLOW_VALIDATION_WARNING_CODES.UNKNOWN_BUILT_IN_CHECK
+    );
+    assert.deepStrictEqual(
+      warnings.map(({ propertyPointer }) => propertyPointer).sort(),
+      [
+        "/conditions/ghost/script",
+        "/steps/0/endCondition/script",
+        "/steps/0/preCondition/script",
+        "/steps/1/script",
+      ]
+    );
+    assert.match(warnings[0].message, /unknown built-in check 'ctrlyoke:/);
+  });
+
   test("keeps worktree preset references and warns by their scope: own catalog at the root, the parent's for an inline child", async () => {
     const parsed = await parser.validateAndNormalize(
       {
