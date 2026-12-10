@@ -21,6 +21,8 @@ export function shouldExitFocusModeOnKey(event: KeyboardEvent): boolean {
   }
   const target = event.target;
   return !(
-    target instanceof Element && target.closest(`#${EDITOR_SECTION_ID}`)
+    target instanceof Element &&
+    (target.closest(`#${EDITOR_SECTION_ID}`) ||
+      target.closest('[data-app-view-drawer="open"]'))
   );
 }

@@ -100,9 +100,11 @@ export const OutputSectionHeader: React.FC<OutputSectionHeaderProps> = ({
   } | null>(null);
   const overflowTriggerRef = useRef<HTMLButtonElement>(null);
   const wasOpenOnPointerDown = useRef(false);
+  const showOverflowTrigger =
+    isHeaderNarrow && activeOutputTab === OUTPUT_TABS.OUTPUT;
   useEffect(() => {
-    if (!isHeaderNarrow) setOverflowAnchor(null);
-  }, [isHeaderNarrow]);
+    if (!showOverflowTrigger) setOverflowAnchor(null);
+  }, [showOverflowTrigger]);
 
   // Narrow: Find and Export fold into one ⋮ menu. Expand/collapse diffs and
   // Focus mode stay visible. Future header actions (such as Filter) join
@@ -371,7 +373,7 @@ export const OutputSectionHeader: React.FC<OutputSectionHeaderProps> = ({
                 <Icon name="share" className="codicon-lg" />
               </button>
             )}
-            {isHeaderNarrow && (
+            {showOverflowTrigger && (
               <button
                 ref={overflowTriggerRef}
                 type="button"
@@ -409,7 +411,7 @@ export const OutputSectionHeader: React.FC<OutputSectionHeaderProps> = ({
           onToggle={onToggleFocusMode}
         />
       </div>
-      {overflowAnchor && isHeaderNarrow && (
+      {overflowAnchor && showOverflowTrigger && (
         <ContextMenu
           {...overflowAnchor}
           label="Output actions"

@@ -147,6 +147,7 @@ export const AppViewDrawer: React.FC<AppViewDrawerProps> = ({
     <div
       ref={drawerRef}
       role="dialog"
+      data-app-view-drawer={open ? "open" : undefined}
       aria-labelledby={titleId}
       aria-hidden={!open}
       tabIndex={-1}

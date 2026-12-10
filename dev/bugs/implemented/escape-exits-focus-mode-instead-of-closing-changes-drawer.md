@@ -2,7 +2,7 @@
 
 - **Found:** 2026-12-09 by bug-hunt final step (pass 13)
 - **Area:** `src/ui/webview-react/components/layout/AppViewDrawer.tsx`, `src/ui/webview-react/hooks/useFocusModeEscape.ts`
-- **Severity:** medium
+- **Resolution:** fixed in this commit
 
 ## Symptom
 
