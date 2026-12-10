@@ -218,9 +218,9 @@ export function mergeSettingsLayers(
   userLayer: PartialCtrlYokeSettings | undefined,
   workspaceLayer?: PartialCtrlYokeSettings
 ): CtrlYokeGlobalSettings {
-  let result: CtrlYokeGlobalSettings = {
-    ...CTRLYOKE_SETTINGS_DEFAULTS,
-  } as CtrlYokeGlobalSettings;
+  let result = cloneSettingsValue(
+    CTRLYOKE_SETTINGS_DEFAULTS
+  ) as CtrlYokeGlobalSettings;
   if (userLayer) {
     result = deepMerge(
       result as unknown as Record<string, unknown>,
@@ -239,5 +239,5 @@ export function mergeSettingsLayers(
       workspaceLayer.spelling?.words
     );
   }
-  return result;
+  return cloneSettingsValue(result);
 }

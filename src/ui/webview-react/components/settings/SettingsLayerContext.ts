@@ -41,6 +41,7 @@ export function useSettingLayerState(
   return {
     ...primary,
     hasOwnValue: own !== undefined,
+    hasLayerValue: states.some((state) => state.hasLayerValue),
     ownValue: own?.ownValue,
     alsoSetIn: states.find((state) => state.alsoSetIn)?.alsoSetIn,
     setActiveScope: ctx.setActiveScope,

@@ -96,7 +96,7 @@ export function SettingToggleRow({
         <SettingResetButton
           label={resolvedLabel}
           path={resolvedPath}
-          source={source}
+          source={layer?.hasLayerValue ? activeScope : source}
           activeScope={activeScope}
           onReset={onReset}
           className="shrink-0 mt-0.5"

@@ -9,17 +9,23 @@ import type {
 } from "@root/types/WebviewMessageTypes";
 import type { PartialCtrlYokeSettings } from "@root/types/CtrlYokeSettings";
 import {
+  cloneSettingsValue,
   getSettingDefault,
   getWorkspaceForbiddenSettingRoot,
   mergeSettingsLayers,
 } from "@root/utils/SettingsLayerMerge";
 
 /** Where a layer that does not set a key gets its value from. */
-export type InheritedFrom = typeof SETTING_SCOPES.USER | "default";
+export type InheritedFrom =
+  | typeof SETTING_SCOPES.USER
+  | "default"
+  | "command-line";
 
 export interface SettingLayerState {
   /** The active layer's own file sets this key. */
   hasOwnValue: boolean;
+  /** The active layer's file has a value that Reset can remove. */
+  hasLayerValue: boolean;
   ownValue: unknown;
   /** The one source the value comes from when the active layer sets nothing. */
   inheritedFrom: InheritedFrom;
@@ -66,6 +72,8 @@ function setPath(
     const child = current[part];
     if (child === null || typeof child !== "object" || Array.isArray(child)) {
       current[part] = {};
+    } else {
+      current[part] = cloneSettingsValue(child);
     }
     current = current[part] as Record<string, unknown>;
   }
@@ -172,10 +180,25 @@ export function resolveSettingLayerState(
       alsoSetIn: undefined,
     };
   }
+  const cliValue = (full.cliOverlayPaths ?? []).includes(path)
+    ? lookup(full.settings, path)
+    : { found: false as const };
   const shared = full.workspaceLayerSharedWithUser === true;
   if (!byScope) {
+    const hasLayerValue = full.sources[path] === scope;
+    if (cliValue.found) {
+      return {
+        hasOwnValue: true,
+        hasLayerValue,
+        ownValue: cliValue.value,
+        inheritedFrom: "command-line",
+        inheritedValue: cliValue.value,
+        alsoSetIn: undefined,
+      };
+    }
     return {
-      hasOwnValue: full.sources[path] === scope,
+      hasOwnValue: hasLayerValue,
+      hasLayerValue,
       ownValue: undefined,
       inheritedFrom: "default",
       inheritedValue: getSettingDefault(path),
@@ -191,8 +214,19 @@ export function resolveSettingLayerState(
     !shared &&
     lookup(byScope[other], path).found &&
     (own.found || !inheritsFromUser);
+  if (cliValue.found) {
+    return {
+      hasOwnValue: true,
+      hasLayerValue: own.found,
+      ownValue: cliValue.value,
+      inheritedFrom: "command-line",
+      inheritedValue: cliValue.value,
+      alsoSetIn: alsoSet ? other : undefined,
+    };
+  }
   return {
     hasOwnValue: own.found,
+    hasLayerValue: own.found,
     ownValue: own.value,
     inheritedFrom: inheritsFromUser ? SETTING_SCOPES.USER : "default",
     inheritedValue: inheritsFromUser
@@ -223,6 +257,9 @@ export function describeInheritance(
   state: Pick<SettingLayerState, "inheritedFrom" | "inheritedValue">
 ): InheritanceText {
   const value = formatInheritedValue(state.inheritedValue);
+  if (state.inheritedFrom === "command-line") {
+    return { text: `command line: ${value}`, label: "command line" };
+  }
   return state.inheritedFrom === SETTING_SCOPES.USER
     ? { text: `inherits user: ${value}`, label: "inherited from user" }
     : { text: `default: ${value}`, label: "default" };

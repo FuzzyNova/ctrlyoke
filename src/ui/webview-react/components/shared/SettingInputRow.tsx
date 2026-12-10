@@ -112,7 +112,7 @@ export function SettingInputRow({
             label={resolvedLabel}
             path={resolvedPath}
             source={
-              layer?.hasOwnValue && extraPaths?.length ? activeScope : source
+              layer?.hasLayerValue ? activeScope : source
             }
             activeScope={activeScope}
             onReset={onReset}

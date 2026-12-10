@@ -217,6 +217,68 @@ describe("clearing a text field in the drawer", () => {
     expect(onReset).toHaveBeenCalledWith("server.port");
     expect(onCommit).not.toHaveBeenCalled();
   });
+
+  it("shows command-line values as set and keeps active file values resettable", () => {
+    const full = {
+      ...makeFull({ server: { port: 4000 } }),
+      settings: {
+        ...CTRLYOKE_SETTINGS_DEFAULTS,
+        server: { ...CTRLYOKE_SETTINGS_DEFAULTS.server, port: 9000 },
+      },
+      cliOverlayPaths: ["server.port"],
+    } satisfies FullGlobalSettings;
+    const onReset = vi.fn();
+    inDrawer(full, USER, (view) => (
+      <SettingInputRow
+        label="Port"
+        id="port"
+        path="server.port"
+        sources={view.sources}
+        onReset={onReset}
+        activeScope={USER}
+      >
+        <LocalNumberInput
+          id="port"
+          value={view.settings.server.port}
+          onCommit={vi.fn()}
+        />
+      </SettingInputRow>
+    ));
+    expect(screen.getByLabelText(/^Port/)).toHaveValue(9000);
+    expect(screen.queryByText("default")).not.toBeInTheDocument();
+    const reset = screen.getByRole("button", { name: "Reset Port" });
+    expect(reset).not.toBeDisabled();
+    fireEvent.click(reset);
+    expect(onReset).toHaveBeenCalledWith("server.port");
+  });
+
+  it("does not label an overlay-only value as an inherited default", () => {
+    const full = {
+      ...makeFull({}),
+      settings: {
+        ...CTRLYOKE_SETTINGS_DEFAULTS,
+        server: { ...CTRLYOKE_SETTINGS_DEFAULTS.server, port: 9000 },
+      },
+      cliOverlayPaths: ["server.port"],
+    } satisfies FullGlobalSettings;
+    inDrawer(full, USER, (view) => (
+      <SettingInputRow
+        label="Port"
+        id="port"
+        path="server.port"
+        sources={view.sources}
+        activeScope={USER}
+      >
+        <LocalNumberInput
+          id="port"
+          value={view.settings.server.port}
+          onCommit={vi.fn()}
+        />
+      </SettingInputRow>
+    ));
+    expect(screen.getByLabelText(/^Port/)).toHaveValue(9000);
+    expect(screen.queryByText("default")).not.toBeInTheDocument();
+  });
 });
 
 describe("SettingRowInheritanceBoundary", () => {

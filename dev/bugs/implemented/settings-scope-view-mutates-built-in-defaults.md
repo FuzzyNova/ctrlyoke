@@ -2,7 +2,7 @@
 
 - **Found:** 2026-12-09 by bug-hunt final step (pass 12)
 - **Area:** `src/ui/webview-react/components/settings/settingsLayerView.ts`, `src/utils/SettingsLayerMerge.ts`
-- **Severity:** medium
+- **Resolution:** fixed in this commit
 
 ## Symptom
 
