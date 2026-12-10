@@ -15,6 +15,7 @@ import {
   type FailureSource,
   type RunEndReasonKind,
 } from "../types/DashboardConstants";
+import { isPromptStep } from "../types/CtrlYokeTypes";
 import type {
   FinalStepRuntimeState,
   PromptResult,
@@ -308,7 +309,8 @@ function preferStoredReset(
 
 /** The failing step of a finished CLI run, from its queue state. */
 export function selectQueueRunEndFailure(
-  state: Pick<QueueState, "status" | "results">,
+  state: Pick<QueueState, "status" | "results"> &
+    Partial<Pick<QueueState, "steps">>,
   finalStepRuntime: FinalStepRuntimeState | undefined,
   harnessId: string | undefined
 ): RunEndFailure | undefined {
@@ -316,11 +318,15 @@ export function selectQueueRunEndFailure(
   if (!failure) return undefined;
   if (failure.kind === TERMINAL_FAILURE_KINDS.QUEUE) {
     const result: Pick<PromptResult, "error" | "failureKind"> = failure.result;
+    const step = state.steps?.[failure.index];
     return {
       selector: String(failure.index),
       kind: result.failureKind,
       message: result.error,
-      harnessId,
+      harnessId:
+        (step && isPromptStep(step)
+          ? (step._runtime?.harness ?? step.harness)
+          : undefined) ?? harnessId,
     };
   }
   return {

@@ -1,3 +1,5 @@
+import { isHarnessId } from "./types/DashboardConstants";
+import { selectQueueRunEndFailure } from "./utils/RunEndReasonDerivation";
 import {
   directContinuationOf,
   assertChildRunContinuable,
@@ -1628,17 +1630,26 @@ async function runCommand(
     // change how the run reports.
     // The run's own harness (flag, then workflow, then settings), not the
     // settings default: a Codex limit under a Claude default must be recognized.
-    const runHarness = resolveCliRunHarnessAndModel(
+    const reportingProperties = resolveCliRunHarnessAndModel(
       getCliReportingWorkflow(
         instance.promptQueue.getWorkflowFile(),
         operation,
         options
       ),
       harness
-    ).harness;
+    );
+    const runHarness = reportingProperties.harness;
+    const failureHarness =
+      selectQueueRunEndFailure(
+        state,
+        instance.promptQueue.getFinalStepRuntime(),
+        runHarness
+      )?.harnessId ?? runHarness;
     const storedQuota = completed
       ? undefined
-      : await readStoredHarnessQuota(runHarness).catch(() => undefined);
+      : await readStoredHarnessQuota(
+          isHarnessId(failureHarness) ? failureHarness : runHarness
+        ).catch(() => undefined);
 
     if (options.json) {
       const promptFile = instance.promptQueue.getWorkflowFile();
@@ -1654,14 +1665,7 @@ async function runCommand(
         workflowKey: instance.getRunAddress()?.workflowKey,
         runRef: instance.getRunAddress()?.runRef,
         promptFile,
-        ...resolveCliRunHarnessAndModel(
-          getCliReportingWorkflow(
-            instance.promptQueue.getWorkflowFile(),
-            operation,
-            options
-          ),
-          harness
-        ),
+        ...reportingProperties,
         workflowFileReference: file,
         workspaceRoot: workingDir,
         outputProjection: resolvedOutput?.projection,

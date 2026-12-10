@@ -267,6 +267,21 @@ suite("RunEndReasonDerivation", () => {
     assert.strictEqual(final?.message, "late");
   });
 
+  test("queue failure uses the failing step's effective harness", () => {
+    const failure = selectQueueRunEndFailure(
+      {
+        status: EXECUTION_STATES.ERROR,
+        results: [
+          { prompt: "a", status: STEP_STATUS.FAILED, timestamp: new Date() },
+        ],
+        steps: [{ prompt: "a", harness: HARNESS_IDS.CODEX_CLI }],
+      },
+      undefined,
+      HARNESS_IDS.CLAUDE_CLI
+    );
+    assert.strictEqual(failure?.harnessId, HARNESS_IDS.CODEX_CLI);
+  });
+
   test("derives from a persisted run file, preferring its own state", () => {
     const reason = deriveRunEndReasonFromRunFile(
       {
