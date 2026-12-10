@@ -294,6 +294,13 @@
     transparent
   );
 
+  /* Success toast tint; toasts layer it over an opaque background. */
+  --color-toast-success-tint: color-mix(
+    in srgb,
+    var(--color-status-running) 10%,
+    transparent
+  );
+
   /* ── Property groups (PropertyGroup) ──
      A bordered, lightly tinted box around a cluster of related property
      controls. Both colors derive from the theme foreground so the group reads

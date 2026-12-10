@@ -23,17 +23,28 @@ function getToastTimeout(toast: ToastItem): number {
     : TOAST_INFO_SUCCESS_TIMEOUT_MS;
 }
 
+/**
+ * Toasts float over content, so the severity tint (a translucent color) is
+ * painted as an image layer on top of an opaque editor-background base.
+ * A tint alone lets whatever is underneath show through and hurts legibility.
+ */
+const TOAST_TINT_BASE = "bg-editor-bg";
+
+function tintLayer(tintVar: string): string {
+  return `${TOAST_TINT_BASE} [background-image:linear-gradient(var(${tintVar}),var(${tintVar}))]`;
+}
+
 function getSeverityClasses(toast: ToastItem): string {
   switch (toast.severity) {
     case USER_FEEDBACK_SEVERITY.SUCCESS:
-      return "border-status-running bg-status-running/10";
+      return `border-status-running ${tintLayer("--color-toast-success-tint")}`;
     case USER_FEEDBACK_SEVERITY.WARNING:
-      return "border-severity-warning bg-severity-warning-bg";
+      return `border-severity-warning ${tintLayer("--color-severity-warning-bg")}`;
     case USER_FEEDBACK_SEVERITY.ERROR:
-      return "border-severity-error bg-severity-error-bg";
+      return `border-severity-error ${tintLayer("--color-severity-error-bg")}`;
     case USER_FEEDBACK_SEVERITY.INFO:
     default:
-      return "border-severity-info bg-severity-info-bg";
+      return `border-severity-info ${tintLayer("--color-severity-info-bg")}`;
   }
 }
 
