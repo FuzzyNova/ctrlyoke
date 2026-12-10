@@ -19,6 +19,7 @@ import { stableStringify } from "../utils/StableJson";
 import { escapeUntrustedDisplayText } from "../utils/EscapeUntrustedDisplayText";
 import { classifyWorktreeDirectoryValue } from "../utils/WorktreeConfigShape";
 import { isLoopbackBindAddress } from "../utils/NetworkUtils";
+import { normalizePublicHostname } from "../utils/ServerPublicHostname";
 
 /**
  * One workspace-scoped sensitive value that needs a user decision.
@@ -271,6 +272,31 @@ const SENSITIVE_WORKSPACE_SETTINGS: readonly SensitiveSettingDescriptor[] = [
     isCoveredByUser: identicalToUser,
     summaryLabel: "Hosted server bind address",
     summarize: summarizeValue,
+  },
+  {
+    path: SETTING_PATHS.SERVER_PUBLIC_HOSTNAME,
+    shape: SENSITIVE_SETTING_SHAPES.VALUE,
+    isSensitive: isNonEmptyString,
+    isCoveredByUser: (workspace, user) => {
+      if (typeof workspace !== "string" || typeof user !== "string") {
+        return false;
+      }
+      const normalizedWorkspace = normalizePublicHostname(workspace);
+      return (
+        normalizedWorkspace !== null &&
+        normalizedWorkspace === normalizePublicHostname(user)
+      );
+    },
+    summaryLabel: "Hosted server public hostname",
+    summarize: summarizeValue,
+  },
+  {
+    path: SETTING_PATHS.SERVER_TLS_ENABLED,
+    shape: SENSITIVE_SETTING_SHAPES.VALUE,
+    isSensitive: (value) => value === false,
+    isCoveredByUser: (_workspace, user) => user !== true,
+    summaryLabel: "Hosted server HTTPS",
+    summarize: () => "disabled",
   },
   {
     path: SETTING_PATHS.SERVER_TLS_CERT_PATH,

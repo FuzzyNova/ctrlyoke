@@ -2,7 +2,7 @@
 
 - **Found:** 2026-12-09 by bug-hunt final step (pass 14)
 - **Area:** `src/config/WorkspaceSensitiveSettings.ts` (`SENSITIVE_WORKSPACE_SETTINGS`), `src/cli/ServerCommand.ts` (`resolvePublicHostnameUrl`, QR code), `src/utils/ServerPublicHostname.ts` (`withUrlHostname`), dashboard `ServerSection.tsx` ("Connect via")
-- **Severity:** medium (security)
+- **Resolution:** fixed in this commit
 
 ## Symptom
 

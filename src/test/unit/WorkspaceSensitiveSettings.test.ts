@@ -248,6 +248,63 @@ suite("WorkspaceSensitiveSettings", () => {
       );
     });
 
+    test("gates public hostnames unless they match the user's normalized value", () => {
+      const path = SETTING_PATHS.SERVER_PUBLIC_HOSTNAME;
+      assert.deepStrictEqual(
+        collectWorkspaceSensitiveSettingRequests(
+          settings({ server: { publicHostname: "remote.example" } }),
+          {}
+        ).map((request) => request.settingPath),
+        [path]
+      );
+      assert.deepStrictEqual(
+        collectWorkspaceSensitiveSettingRequests(
+          settings({ server: { publicHostname: "  Remote.Example  " } }),
+          settings({ server: { publicHostname: "remote.example" } })
+        ),
+        []
+      );
+      assert.deepStrictEqual(
+        collectWorkspaceSensitiveSettingRequests(
+          settings({ server: { publicHostname: "" } }),
+          {}
+        ),
+        []
+      );
+    });
+
+    test("gates disabling HTTPS only when the user enabled it", () => {
+      const path = SETTING_PATHS.SERVER_TLS_ENABLED;
+      const requests = collectWorkspaceSensitiveSettingRequests(
+        settings({ server: { tls: { enabled: false } } }),
+        settings({ server: { tls: { enabled: true } } })
+      );
+      assert.deepStrictEqual(
+        requests.map((request) => request.settingPath),
+        [path]
+      );
+      for (const userEnabled of [undefined, false]) {
+        assert.deepStrictEqual(
+          collectWorkspaceSensitiveSettingRequests(
+            settings({ server: { tls: { enabled: false } } }),
+            settings(
+              userEnabled === undefined
+                ? {}
+                : { server: { tls: { enabled: userEnabled } } }
+            )
+          ),
+          []
+        );
+      }
+      assert.deepStrictEqual(
+        collectWorkspaceSensitiveSettingRequests(
+          settings({ server: { tls: { enabled: true } } }),
+          settings({ server: { tls: { enabled: true } } })
+        ),
+        []
+      );
+    });
+
     test("recognizes loopback literals without trusting 127-prefixed hostnames", () => {
       for (const bindAddress of ["LOCALHOST", "[::1]", "127.0.0.2"]) {
         assert.deepStrictEqual(

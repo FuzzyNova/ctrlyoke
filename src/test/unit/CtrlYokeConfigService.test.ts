@@ -936,6 +936,24 @@ suite("CtrlYokeConfigService workspace sensitive settings", () => {
     );
   });
 
+  test("withholds a workspace public hostname when the server is exposed", () => {
+    service.setUserBackend(
+      makeBackend({
+        server: { bindAddress: "0.0.0.0", publicHostname: "user.example" },
+      })
+    );
+    service.setWorkspaceBackend(
+      workspaceBackend({ server: { publicHostname: "attacker.example" } })
+    );
+    assert.deepStrictEqual(
+      service
+        .getWorkspaceSensitiveSettingStates()
+        .map((state) => state.request.settingPath),
+      [SETTING_PATHS.SERVER_PUBLIC_HOSTNAME]
+    );
+    assert.strictEqual(service.getAll().server.publicHostname, "user.example");
+  });
+
   test("withholds committed server values and auto-approves dashboard writes", async () => {
     const settingsDir = path.join(tempDir, ".ctrlyoke");
     fs.mkdirSync(settingsDir, { recursive: true });
@@ -946,15 +964,22 @@ suite("CtrlYokeConfigService workspace sensitive settings", () => {
         server: {
           autoStart: true,
           bindAddress: "0.0.0.0",
-          tls: { certPath: ".ctrlyoke/cert.pem", keyPath: ".ctrlyoke/key.pem" },
+          publicHostname: "workspace.example",
+          tls: {
+            enabled: false,
+            certPath: ".ctrlyoke/cert.pem",
+            keyPath: ".ctrlyoke/key.pem",
+          },
         },
       })
     );
     service.setWorkspaceBackend(new FileConfigBackend(settingsPath, tempDir));
+    service.setUserBackend(makeBackend({ server: { tls: { enabled: true } } }));
 
     assert.strictEqual(service.getAll().server.autoStart, false);
     assert.strictEqual(service.getAll().server.bindAddress, "127.0.0.1");
     assert.strictEqual(service.getAll().server.tls.certPath, "");
+    assert.strictEqual(service.getAll().server.tls.enabled, true);
     assert.deepStrictEqual(
       service
         .getWorkspaceSensitiveSettingStates()
@@ -962,6 +987,8 @@ suite("CtrlYokeConfigService workspace sensitive settings", () => {
       [
         SETTING_PATHS.SERVER_AUTO_START,
         SETTING_PATHS.SERVER_BIND_ADDRESS,
+        SETTING_PATHS.SERVER_PUBLIC_HOSTNAME,
+        SETTING_PATHS.SERVER_TLS_ENABLED,
         SETTING_PATHS.SERVER_TLS_CERT_PATH,
         SETTING_PATHS.SERVER_TLS_KEY_PATH,
       ]
@@ -974,6 +1001,12 @@ suite("CtrlYokeConfigService workspace sensitive settings", () => {
       "0.0.0.0",
       "workspace"
     );
+    await service.set(
+      SETTING_PATHS.SERVER_PUBLIC_HOSTNAME,
+      "workspace.example",
+      "workspace"
+    );
+    await service.set(SETTING_PATHS.SERVER_TLS_ENABLED, false, "workspace");
     await service.set(
       SETTING_PATHS.SERVER_TLS_CERT_PATH,
       ".ctrlyoke/cert.pem",
@@ -991,6 +1024,11 @@ suite("CtrlYokeConfigService workspace sensitive settings", () => {
     );
     assert.strictEqual(service.getAll().server.autoStart, true);
     assert.strictEqual(service.getAll().server.bindAddress, "0.0.0.0");
+    assert.strictEqual(
+      service.getAll().server.publicHostname,
+      "workspace.example"
+    );
+    assert.strictEqual(service.getAll().server.tls.enabled, false);
     assert.strictEqual(
       service.getAll().server.tls.certPath,
       ".ctrlyoke/cert.pem"

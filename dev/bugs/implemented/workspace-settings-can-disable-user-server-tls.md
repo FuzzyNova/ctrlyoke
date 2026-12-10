@@ -2,7 +2,7 @@
 
 - **Found:** 2026-12-09 by bug-hunt final step (pass 12)
 - **Area:** `src/config/WorkspaceSensitiveSettings.ts`, `src/server/HostedServerOptionsFactory.ts`
-- **Severity:** medium
+- **Resolution:** fixed in this commit
 
 ## Symptom
 

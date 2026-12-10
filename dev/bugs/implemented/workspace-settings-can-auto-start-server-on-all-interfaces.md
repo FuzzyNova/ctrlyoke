@@ -75,3 +75,11 @@ auto-start, localhost, and no workspace certificate.
 
 `server.port`, `fallbackPorts`, `publicHostname` (an advertised URL only),
 `theme` and the icon colors expose nothing and stay ungated.
+
+### Decision update (2026-12-09)
+
+Two later decisions amend the server-settings gate above. `server.publicHostname`
+is now gated because the advertised URL carries the server access token. A
+workspace `server.tls.enabled: false` is gated when the user's own value is
+`true`, because it weakens the user's HTTPS setting. Matching user values and
+workspace values that do not weaken the user's TLS setting remain ungated.

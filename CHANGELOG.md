@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- For security, a server setting committed to a workspace's `.ctrlyoke/settings.json` that enables auto-start, listens beyond loopback, names TLS certificate/key files, or sets `server.publicHostname` now needs approval once before it takes effect. Disabling HTTPS also needs approval when the user's own settings enable it. `ctrlyoke run` ignores pending server settings, while `ctrlyoke server` asks in a terminal or warns and uses safe values when non-interactive. Server settings changed in the dashboard do not need approval. Trust prompts now describe both program-running and hosted-server settings.
+
 ### Fixed
 
 - A run interrupted by a crash or killed process can now be imported after being exported as a view-only bundle. When the next run of the same workflow starts before ctrlyoke restarts, the interrupted run is now marked stopped in history, so it can be deleted and is pruned by `runs.maxRuns`.
@@ -14,12 +18,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `run --json` and `continue --json` no longer count worktree setup attempts as step attempts.
 - Untouched managed worktree branches are deleted after no-change runs and failed setup even when their base isn't merged into the source checkout's current branch.
 - Stopping a managed worktree run while Continue is still setting it up no longer merges work from the earlier, unfinished run.
-
-### Changed
-
-- For security, a server setting committed to a workspace's `.ctrlyoke/settings.json` that enables auto-start, listens beyond loopback, or names TLS certificate/key files now needs approval once before it takes effect. `ctrlyoke run` ignores pending server settings, while `ctrlyoke server` asks in a terminal or warns and uses safe values when non-interactive. Server settings changed in the dashboard do not need approval. Trust prompts now describe both program-running and hosted-server settings.
-
-### Fixed
 
 - Saving workspace hooks or MCP servers keeps committed entries that are still awaiting trust approval.
 - A forward `read_notes` cursor no longer marks earlier unread notes as read.
