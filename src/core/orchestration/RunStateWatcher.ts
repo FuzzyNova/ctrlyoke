@@ -197,7 +197,7 @@ export interface EventsChunk {
   size: number;
 }
 
-async function readEventsChunk(
+export async function readEventsChunk(
   filePath: string,
   offset: number
 ): Promise<EventsChunk | undefined> {
@@ -221,41 +221,117 @@ async function readEventsChunk(
 }
 
 /**
+ * Reads the complete lines appended to a JSONL file since the last call, from
+ * a byte offset. A half-written last line is held until its newline arrives,
+ * so a reader never sees a torn record. Read-only; shared by the
+ * waiting-for-input tail below and `history show --follow`.
+ */
+export class JsonlTail {
+  private offsetBytes: number;
+  private pending = "";
+  private decoder = new StringDecoder("utf8");
+
+  constructor(
+    private readonly filePath: string,
+    startOffset = 0,
+    private readonly readChunk: (
+      filePath: string,
+      offset: number
+    ) => Promise<EventsChunk | undefined> = readEventsChunk
+  ) {
+    this.offsetBytes = startOffset;
+  }
+
+  /**
+   * The new complete lines. `restarted` is true when the file was replaced,
+   * truncated or removed after something had been read: lines returned are
+   * then from the start of the new content, and state derived from earlier
+   * lines is stale.
+   */
+  async readNewLines(): Promise<{ lines: string[]; restarted: boolean }> {
+    let lines: string[] = [];
+    let restarted = false;
+    for (;;) {
+      const chunk = await this.readChunk(this.filePath, this.offsetBytes);
+      if (!chunk) {
+        restarted = this.reset() || restarted;
+        return { lines: [], restarted };
+      }
+      if (chunk.size < this.offsetBytes) {
+        // Replaced or truncated: start over.
+        this.reset();
+        restarted = true;
+        lines = [];
+        continue;
+      }
+      if (chunk.data.length === 0) break;
+      this.offsetBytes += chunk.data.length;
+      const split = splitCompleteLines(
+        this.pending + this.decoder.write(chunk.data)
+      );
+      this.pending = split.remainder;
+      lines.push(...split.lines);
+    }
+    return { lines, restarted };
+  }
+
+  /**
+   * Move to the end of the complete lines already in the file without keeping
+   * them, returning only the last one. Bounded by one chunk plus one line.
+   */
+  async skipToEnd(): Promise<string | undefined> {
+    let last: string | undefined;
+    for (;;) {
+      const chunk = await this.readChunk(this.filePath, this.offsetBytes);
+      if (!chunk || chunk.data.length === 0) return last;
+      this.offsetBytes += chunk.data.length;
+      const split = splitCompleteLines(
+        this.pending + this.decoder.write(chunk.data)
+      );
+      this.pending = split.remainder;
+      for (let index = split.lines.length - 1; index >= 0; index--) {
+        if (split.lines[index].trim() !== "") {
+          last = split.lines[index];
+          break;
+        }
+      }
+    }
+  }
+
+  /** Returns whether anything had been read. */
+  private reset(): boolean {
+    const hadState = this.offsetBytes > 0 || this.pending !== "";
+    this.offsetBytes = 0;
+    this.pending = "";
+    this.decoder = new StringDecoder("utf8");
+    return hadState;
+  }
+}
+
+/**
  * Follows `events.jsonl` from the byte offset it last reached, keeping the
  * steps the host reported as waiting for input. The first refresh reads the
  * whole file once; later ones read only what was appended. Only lines that
  * name the two event types it cares about are parsed.
  */
 export class AwaitingInputTail {
-  private offset = 0;
-  private pending = "";
-  private decoder = new StringDecoder("utf8");
+  private readonly tail: JsonlTail;
   private readonly waiting = new Map<string, number>();
 
   constructor(
-    private readonly filePath: string,
-    private readonly readChunk: (
+    filePath: string,
+    readChunk?: (
       filePath: string,
       offset: number
-    ) => Promise<EventsChunk | undefined> = readEventsChunk
-  ) {}
+    ) => Promise<EventsChunk | undefined>
+  ) {
+    this.tail = new JsonlTail(filePath, 0, readChunk);
+  }
 
   async refresh(): Promise<AwaitingInputState | undefined> {
-    for (;;) {
-      const chunk = await this.readChunk(this.filePath, this.offset);
-      if (!chunk) {
-        this.reset();
-        return undefined;
-      }
-      if (chunk.size < this.offset) {
-        // Replaced or truncated: start over.
-        this.reset();
-        continue;
-      }
-      if (chunk.data.length === 0) break;
-      this.offset += chunk.data.length;
-      this.consume(this.pending + this.decoder.write(chunk.data));
-    }
+    const { lines, restarted } = await this.tail.readNewLines();
+    if (restarted) this.waiting.clear();
+    this.consume(lines);
     let latest: AwaitingInputState | undefined;
     for (const [selector, since] of this.waiting) {
       if (!latest || since >= latest.since) latest = { selector, since };
@@ -263,16 +339,7 @@ export class AwaitingInputTail {
     return latest;
   }
 
-  private reset(): void {
-    this.offset = 0;
-    this.pending = "";
-    this.decoder = new StringDecoder("utf8");
-    this.waiting.clear();
-  }
-
-  private consume(text: string): void {
-    const { lines, remainder } = splitCompleteLines(text);
-    this.pending = remainder;
+  private consume(lines: string[]): void {
     for (const line of lines) {
       if (
         !line.includes(TIMELINE_EVENT_TYPES.AWAITING_INPUT_CHANGED) &&
