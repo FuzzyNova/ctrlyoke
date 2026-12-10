@@ -1612,6 +1612,16 @@ suite("OutputHistoryManager timeline-backed storage", () => {
         "utf8"
       );
 
+      const manifest = JSON.parse(await fs.readFile(historyFilePath, "utf8"));
+      const uncommitted = await originalScan.call(
+        new RunMetadataScanner(),
+        historyFilePath
+      );
+      assert.deepStrictEqual(uncommitted.facts.refusals, []);
+      assert.ok(uncommitted.nextSequence! <= manifest.nextSequence);
+      manifest.nextSequence = 100;
+      await fs.writeFile(historyFilePath, JSON.stringify(manifest));
+
       const refreshed = await secondManager.findRunWarnings(historyFilePath);
       assert.strictEqual(
         scanCount,

@@ -70,6 +70,7 @@ interface InFlightScan {
 
 export interface RunWarningsScanResult {
   facts: MutableRunWarningFacts;
+  uncommittedThrough?: number;
   nextSequence?: number;
 }
 
@@ -147,8 +148,7 @@ export async function stampEventsFile(
 }
 
 /**
- * Cached warnings for `manifestPath` if `events.jsonl` still matches `stamp`,
- * or if an incrementally maintained entry is already at or ahead of `stamp`.
+ * Cached warnings for `manifestPath` if `events.jsonl` still matches `stamp`.
  */
 export function lookupRunWarnings(
   manifestPath: string,
@@ -163,17 +163,13 @@ export function lookupRunWarnings(
     entries.get(key);
     return [...entry.warnings];
   }
-  if (entry.incremental) {
-    if (
-      entry.stamp !== null &&
-      (stamp === null || entry.stamp.size >= stamp.size)
-    ) {
-      entries.get(key);
-      return [...entry.warnings];
-    }
-    // Disk is ahead of this incremental entry (e.g. an in-process append is
-    // between `appendFile` and `recordCommittedTimelineEvents`, or an external
-    // writer grew the file): return a miss without deleting the warm entry.
+  if (
+    entry.incremental &&
+    entry.stamp !== null &&
+    stamp !== null &&
+    stamp.size > entry.stamp.size
+  ) {
+    // A pending append may still fold into this entry.
     return undefined;
   }
   entries.delete(key);
@@ -210,12 +206,7 @@ function storeRunWarningsInternal(
     entries.set(key, {
       stamp,
       nextSequence,
-      incremental:
-        incremental ||
-        (existing?.incremental === true &&
-          existing.nextSequence !== undefined &&
-          nextSequence !== undefined &&
-          nextSequence >= existing.nextSequence),
+      incremental,
       facts: cloneFacts(facts),
       warnings,
     });
@@ -260,8 +251,9 @@ export async function getOrScanRunWarnings(
     }
 
     const existingFlight = inFlight.get(key);
-    if (existingFlight?.promise) {
+    if (existingFlight?.promise && !existingFlight.invalidated) {
       const result = await existingFlight.promise;
+      if (existingFlight.invalidated) continue;
       if (sameFileStamp(existingFlight.stamp, stamp)) {
         return [...result];
       }
@@ -291,7 +283,6 @@ export async function getOrScanRunWarnings(
             for (const batch of flight.committedBatches) {
               if (batch.newNextSequence < nextSequence) {
                 effectiveStamp = newerFileStamp(effectiveStamp, batch.stamp);
-                becameIncremental = true;
                 continue;
               }
               if (batch.previousNextSequence <= nextSequence) {
@@ -300,10 +291,10 @@ export async function getOrScanRunWarnings(
                     continue;
                   }
                   foldTimelineEventIntoRunWarningFacts(facts, event);
+                  becameIncremental = true;
                 }
                 nextSequence = batch.newNextSequence;
                 effectiveStamp = newerFileStamp(effectiveStamp, batch.stamp);
-                becameIncremental = true;
                 continue;
               }
               // Gap between scanned sequence and committed batch; stop replaying.
@@ -311,16 +302,30 @@ export async function getOrScanRunWarnings(
             }
           }
 
-          if (flight.invalidated) {
+          if (
+            flight.invalidated ||
+            (result.uncommittedThrough !== undefined &&
+              (nextSequence === undefined ||
+                nextSequence <= result.uncommittedThrough))
+          ) {
             return deriveRunWarnings(facts);
           }
-          return storeRunWarningsInternal(
+          const previous = entries.peek(key);
+          const warnings = storeRunWarningsInternal(
             manifestPath,
             effectiveStamp,
             facts,
             nextSequence,
             becameIncremental
           );
+          if (
+            previous?.incremental &&
+            entries.peek(key) !== previous &&
+            !sameRunWarnings(previous.warnings, warnings)
+          ) {
+            emitWarningsChanged({ manifestPath, warnings });
+          }
+          return warnings;
         })
         .finally(() => {
           if (inFlight.get(key) === flight) {
@@ -334,7 +339,9 @@ export async function getOrScanRunWarnings(
       throw error;
     }
     flight.promise = promise;
-    return [...(await promise)];
+    const result = await promise;
+    if (flight.invalidated) continue;
+    return [...result];
   }
 }
 
@@ -376,7 +383,6 @@ export function recordCommittedTimelineEvents(
   if (entry && entry.nextSequence !== undefined) {
     if (entry.nextSequence > newNextSequence) {
       entry.stamp = newerFileStamp(entry.stamp, newStamp);
-      entry.incremental = true;
       entries.set(key, entry);
       return;
     }
@@ -386,13 +392,13 @@ export function recordCommittedTimelineEvents(
         if (event.sequence < entry.nextSequence) {
           continue;
         }
+        entry.incremental = true;
         if (foldTimelineEventIntoRunWarningFacts(entry.facts, event)) {
           factsChanged = true;
         }
       }
       entry.stamp = newerFileStamp(entry.stamp, newStamp);
       entry.nextSequence = newNextSequence;
-      entry.incremental = true;
       entries.set(key, entry);
       if (entry.facts.lastFinalPassIndex !== undefined) {
         recordObservedFinalPass(key, entry.facts.lastFinalPassIndex);

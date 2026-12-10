@@ -188,13 +188,24 @@ export class RunMetadataScanner {
    * ctrlyoke MCP mutation, the last final-step pass any event targeted, and
    * the next sequence immediately after the highest event actually read.
    */
-  async findRunWarningFacts(
-    manifestPath: string
-  ): Promise<{ facts: MutableRunWarningFacts; nextSequence?: number }> {
+  async findRunWarningFacts(manifestPath: string): Promise<{
+    facts: MutableRunWarningFacts;
+    nextSequence?: number;
+    uncommittedThrough?: number;
+  }> {
+    const manifest = await this.recorder.readManifest(manifestPath);
     const facts = createEmptyRunWarningFacts();
     let maxSequence = 0;
     let sawEventWithoutSequence = false;
+    let uncommittedThrough: number | undefined;
     for await (const event of this.recorder.streamEvents(manifestPath)) {
+      if (
+        typeof event.sequence === "number" &&
+        event.sequence >= manifest.nextSequence
+      ) {
+        uncommittedThrough = Math.max(uncommittedThrough ?? 0, event.sequence);
+        continue;
+      }
       foldTimelineEventIntoRunWarningFacts(facts, event);
       if (
         typeof event.sequence === "number" &&
@@ -210,6 +221,7 @@ export class RunMetadataScanner {
     return {
       facts,
       nextSequence: sawEventWithoutSequence ? undefined : maxSequence + 1,
+      ...(uncommittedThrough !== undefined ? { uncommittedThrough } : {}),
     };
   }
 

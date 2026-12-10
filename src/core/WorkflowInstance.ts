@@ -8368,6 +8368,16 @@ export class WorkflowInstance
 
   private onAttemptTransition(transition: WorkflowAttemptTransition): void {
     const target = transition.current.target;
+    if (
+      transition.command === WORKFLOW_ATTEMPT_COMMANDS.COMPLETE ||
+      transition.command === WORKFLOW_ATTEMPT_COMMANDS.FAIL ||
+      transition.command === WORKFLOW_ATTEMPT_COMMANDS.CANCEL ||
+      transition.command === WORKFLOW_ATTEMPT_COMMANDS.SCHEDULE_RETRY
+    ) {
+      const key = outputTargetKey(target);
+      this.lastHookAwaitingTimestampByTarget.delete(key);
+      if (this.hookAwaitingTargets.delete(key)) this.fireAttentionChanged();
+    }
     if (target.kind === FINAL_STEP_PHASES.QUEUE) {
       this.reportQueueAttemptTransition(transition, target.stepIndex);
     }
@@ -8462,12 +8472,15 @@ export class WorkflowInstance
     }
   }
 
-  /** A queue index, or the final step's current pass while it runs or when `promptIndex` is past the queue. */
+  /** A queue index, or the final step's current pass while it runs. */
   private attemptTargetForPromptIndex(
     promptIndex: number
   ): WorkflowAttemptTarget | undefined {
     const finalStepRuntime = this.promptQueue.getFinalStepRuntime();
-    if (finalStepRuntime?.phase === FINAL_STEP_PHASES.FINAL_STEP) {
+    if (
+      finalStepRuntime?.phase === FINAL_STEP_PHASES.FINAL_STEP &&
+      finalStepRuntime.status === STEP_STATUS.RUNNING
+    ) {
       return {
         kind: FINAL_STEP_PHASES.FINAL_STEP,
         loopIndex: finalStepRuntime.loopCount,
@@ -8479,12 +8492,7 @@ export class WorkflowInstance
     ) {
       return { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: promptIndex };
     }
-    return finalStepRuntime
-      ? {
-          kind: FINAL_STEP_PHASES.FINAL_STEP,
-          loopIndex: finalStepRuntime.loopCount,
-        }
-      : undefined;
+    return undefined;
   }
 
   private getCurrentCancellationTarget(): WorkflowAttemptTarget | undefined {

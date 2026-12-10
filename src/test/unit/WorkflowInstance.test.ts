@@ -33,6 +33,7 @@ import {
   HEADLESS_APPROVAL_POLICIES,
   HEADLESS_STEER_DELIVERIES,
   HOOK_EVENT_NAMES,
+  WORKFLOW_ATTEMPT_COMMANDS,
   MESSAGE_TYPES,
   PARALLEL_GROUP_ADMISSION,
   RUN_CANCEL_CAUSES,
@@ -6819,6 +6820,58 @@ suite("WorkflowInstance per-target awaiting input", () => {
           awaiting: false,
         },
       ]);
+
+      // A failed sequential attempt must stop waiting even while the run continues.
+      instance.promptQueue.setFinalStepRuntime({
+        phase: FINAL_STEP_PHASES.QUEUE,
+        loopCount: 2,
+        status: STEP_STATUS.COMPLETED,
+      });
+      instance.handleHookArtifact(
+        makeArtifact(0, DERIVED_NOTIFICATION_EVENTS.AWAITING_INPUT, 500)
+      );
+      // A parallel sibling is independently waiting when lane 0 settles.
+      instance.handleHookArtifact(
+        makeArtifact(1, DERIVED_NOTIFICATION_EVENTS.AWAITING_INPUT, 500)
+      );
+      (instance as any).onAttemptTransition({
+        command: WORKFLOW_ATTEMPT_COMMANDS.FAIL,
+        current: {
+          target: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+          attemptIndex: 0,
+        },
+      });
+      assert.strictEqual(instance.isAwaitingInput, true);
+      (instance as any).onAttemptTransition({
+        command: WORKFLOW_ATTEMPT_COMMANDS.COMPLETE,
+        current: {
+          target: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 1 },
+          attemptIndex: 0,
+        },
+      });
+      assert.strictEqual(instance.isAwaitingInput, false);
+      assert.deepStrictEqual(recorded.slice(-4), [
+        {
+          target: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+          awaiting: true,
+        },
+        {
+          target: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 1 },
+          awaiting: true,
+        },
+        {
+          target: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+          awaiting: false,
+        },
+        {
+          target: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 1 },
+          awaiting: false,
+        },
+      ]);
+      assert.strictEqual(
+        (instance as any).attemptTargetForPromptIndex(2),
+        undefined
+      );
 
       // Verify persisted timeline events kept the exact additive shape.
       await instance.outputHistoryManager.flushPendingWrites(

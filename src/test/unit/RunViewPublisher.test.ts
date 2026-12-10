@@ -2778,6 +2778,10 @@ suite("RunViewPublisher child row lifecycle", () => {
         "utf8"
       );
 
+      const manifest = JSON.parse(await fs.readFile(manifestPath, "utf8"));
+      manifest.nextSequence = 100;
+      await fs.writeFile(manifestPath, JSON.stringify(manifest));
+
       await publisher.loadRunViewForClient(parent.runAddress, send, "client");
       assert.strictEqual(
         scanCount,

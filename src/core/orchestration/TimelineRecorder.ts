@@ -298,6 +298,7 @@ export class TimelineRecorder {
     try {
       await this.writeManifestDirect(manifestPath, nextManifest);
     } catch (error) {
+      invalidateRunWarningsFor(manifestPath);
       await fs.promises
         .truncate(eventsPath, sizeBeforeAppend)
         .catch((truncateError) =>

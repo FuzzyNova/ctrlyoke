@@ -25,7 +25,10 @@ import {
   TIMELINE_STORAGE_FILES,
   type WorkflowTimelineEvent,
 } from "../../types/WorkflowTimelineTypes";
-import { createEmptyRunWarningFacts } from "../../utils/RunWarningDerivation";
+import {
+  createEmptyRunWarningFacts,
+  foldTimelineEventIntoRunWarningFacts,
+} from "../../utils/RunWarningDerivation";
 
 function makeRefusalEvent(
   sequence: number,
@@ -421,7 +424,7 @@ suite("RunWarningsCache", () => {
     );
   });
 
-  test("preserves a warm incremental entry when lookup uses an older or ahead stamp", async () => {
+  test("invalidates a warm entry on shrink and preserves it for an ahead stamp", async () => {
     const initialStamp = await stampEventsFile(manifestPath);
     seedInitializedRunWarnings(manifestPath, initialStamp, 1);
 
@@ -436,11 +439,12 @@ suite("RunWarningsCache", () => {
       stampAfterRefusal
     );
 
-    // Lookup with an older stamp (captured before the append committed) must hit
-    // and keep the warm entry instead of deleting it.
-    const hitWithOlderStamp = lookupRunWarnings(manifestPath, initialStamp);
-    assert.strictEqual(hitWithOlderStamp?.length, 1);
-    assert.strictEqual(runWarningsCacheSize(), 1);
+    // A smaller file may have been repaired or rolled back.
+    assert.strictEqual(
+      lookupRunWarnings(manifestPath, initialStamp),
+      undefined
+    );
+    seedInitializedRunWarnings(manifestPath, stampAfterRefusal, 2);
 
     // Lookup with a larger stamp (e.g. racing between appendFile and
     // recordCommittedTimelineEvents) must miss without deleting the warm entry.
@@ -457,5 +461,56 @@ suite("RunWarningsCache", () => {
     // The in-flight commit still folds incrementally into the preserved entry.
     recordCommittedTimelineEvents(manifestPath, 2, 3, [pass2], aheadStamp);
     assert.deepStrictEqual(lookupRunWarnings(manifestPath, aheadStamp), []);
+  });
+  test("a waiter after invalidation starts a fresh scan", async () => {
+    const stamp = await stampEventsFile(manifestPath);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const first = getOrScanRunWarnings(manifestPath, stamp, async () => {
+      await gate;
+      return { facts: createEmptyRunWarningFacts(), nextSequence: 1 };
+    });
+    invalidateRunWarningsFor(manifestPath);
+    let scans = 0;
+    const second = getOrScanRunWarnings(manifestPath, stamp, async () => {
+      scans++;
+      const facts = createEmptyRunWarningFacts();
+      facts.lastFinalPassIndex = 0;
+      facts.refusals.push({
+        tool: "append_step",
+        reason: "refused",
+        target: { kind: FINAL_STEP_PHASES.FINAL_STEP, loopIndex: 0 },
+      });
+      return { facts, nextSequence: 2 };
+    });
+    assert.strictEqual((await second).length, 1);
+    release();
+    assert.strictEqual((await first).length, 1);
+    assert.strictEqual(scans, 1);
+  });
+  test("a scan replacing a warm entry pushes a newly observed refusal", async () => {
+    const initial = await stampEventsFile(manifestPath);
+    seedInitializedRunWarnings(manifestPath, initial, 1);
+    const refusal = makeRefusalEvent(1, 0);
+    await fs.appendFile(eventsPath, `${JSON.stringify(refusal)}\n`);
+    const stamp = await stampEventsFile(manifestPath);
+    const notifications: RunWarningsChangedEvent[] = [];
+    const unsubscribe = onRunWarningsChanged((event) =>
+      notifications.push(event)
+    );
+    try {
+      await getOrScanRunWarnings(manifestPath, stamp, async () => {
+        const facts = createEmptyRunWarningFacts();
+        foldTimelineEventIntoRunWarningFacts(facts, refusal);
+        return { facts, nextSequence: 2 };
+      });
+      recordCommittedTimelineEvents(manifestPath, 1, 2, [refusal], stamp);
+      assert.strictEqual(notifications.length, 1);
+      assert.strictEqual(notifications[0].warnings?.length, 1);
+    } finally {
+      unsubscribe();
+    }
   });
 });
