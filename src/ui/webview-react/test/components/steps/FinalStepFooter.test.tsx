@@ -1,9 +1,19 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { FinalStepFooter } from "@components/steps/FinalStepFooter";
-import { FINAL_STEP_PHASES } from "@/types/messages";
-import { RUN_WARNING_KINDS } from "@root/types/DashboardConstants";
+import { FINAL_STEP_PHASES, MESSAGE_TYPES } from "@/types/messages";
+import {
+  RUN_WARNING_KINDS,
+  WORKFLOW_VIEW_ADDRESS_KIND,
+} from "@root/types/DashboardConstants";
 import type { CliOutput, WorkflowStep } from "@store/workflowStore";
+import { useUiStore } from "@store/uiStore";
+import { createMessageHandlers } from "@messaging/inboundMessageRouter";
+import type {
+  RunRef,
+  WorkflowKey,
+  WorkflowViewAddress,
+} from "@root/types/CtrlYokeTypes";
 
 function buildProps() {
   return {
@@ -231,6 +241,58 @@ describe("FinalStepFooter", () => {
   it("renders no warning row without warnings", () => {
     render(<FinalStepFooter {...buildProps()} />);
 
+    expect(screen.queryByTestId("final-step-warnings")).not.toBeInTheDocument();
+  });
+
+  it("re-renders live when SHOWN_RUN_SUMMARY_UPDATED pushes and clears runWarnings", () => {
+    const address: WorkflowViewAddress = {
+      workflowKey: "wf" as WorkflowKey,
+      kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+      runRef: "run-1" as RunRef,
+    };
+    useUiStore.setState({
+      displayedViewAddress: address,
+      appliedViewAddress: address,
+      inlineFrames: [],
+      runWarnings: [],
+    });
+
+    function LiveFinalStepFooterHarness() {
+      const warnings = useUiStore((s) => s.runWarnings);
+      return <FinalStepFooter {...buildProps()} warnings={warnings} />;
+    }
+
+    render(<LiveFinalStepFooterHarness />);
+    expect(screen.queryByTestId("final-step-warnings")).not.toBeInTheDocument();
+
+    const handlers = createMessageHandlers();
+    act(() => {
+      handlers[MESSAGE_TYPES.SHOWN_RUN_SUMMARY_UPDATED]({
+        type: MESSAGE_TYPES.SHOWN_RUN_SUMMARY_UPDATED,
+        run: { workflowKey: "wf", runRef: "run-1" },
+        runWarnings: [
+          {
+            kind: RUN_WARNING_KINDS.FINAL_STEP_QUEUEING_REFUSED,
+            step: "final:2",
+            message:
+              "The final step pass 2 called append_step, but ctrlyoke refused it.",
+          },
+        ],
+      });
+    });
+
+    const warnings = screen.getByTestId("final-step-warnings");
+    expect(warnings).toHaveTextContent(
+      "The final step pass 2 called append_step, but ctrlyoke refused it."
+    );
+
+    act(() => {
+      handlers[MESSAGE_TYPES.SHOWN_RUN_SUMMARY_UPDATED]({
+        type: MESSAGE_TYPES.SHOWN_RUN_SUMMARY_UPDATED,
+        run: { workflowKey: "wf", runRef: "run-1" },
+        runWarnings: [],
+      });
+    });
     expect(screen.queryByTestId("final-step-warnings")).not.toBeInTheDocument();
   });
 });

@@ -68,7 +68,8 @@ import type {
 } from "../../types/SubWorkflowTypes";
 import { RunOutputResolver } from "./RunOutputResolver";
 import { RunMetadataScanner } from "./RunMetadataScanner";
-import { deriveRunWarnings } from "../../utils/RunWarningDerivation";
+import { createEmptyRunWarningFacts } from "../../utils/RunWarningDerivation";
+import { getOrScanRunWarnings, stampEventsFile } from "./RunWarningsCache";
 import type { RunWarning } from "../../types/CtrlYokeTypes";
 import { WorkflowTokenTotalsReducer } from "./WorkflowTokenTotalsReducer";
 import { observedTotalsFromRunTree } from "../harness/shared/usage/RunTreeManifests";
@@ -1099,9 +1100,25 @@ export class OutputHistoryManager {
     }
     // Refusals are appended without awaiting; settle them before reading.
     await this.timelineRecorder.flushPendingOperations(historyFilePath);
-    return deriveRunWarnings(
-      await this.runMetadataScanner.findRunWarningFacts(historyFilePath)
-    );
+    const stamp = await stampEventsFile(historyFilePath);
+    return getOrScanRunWarnings(historyFilePath, stamp, async () => {
+      if (stamp === null) {
+        return { facts: createEmptyRunWarningFacts() };
+      }
+      // Read the manifest before streaming events.jsonl: TimelineRecorder
+      // appends events before committing manifest.json, so every sequence
+      // below nextSequence is already on disk, and stamping beforehand
+      // guarantees a concurrent write only causes a conservative miss next time.
+      const manifest = await this.timelineRecorder
+        .readManifest(historyFilePath)
+        .catch(() => undefined);
+      const facts =
+        await this.runMetadataScanner.findRunWarningFacts(historyFilePath);
+      return {
+        facts,
+        nextSequence: manifest?.nextSequence,
+      };
+    });
   }
 
   /**

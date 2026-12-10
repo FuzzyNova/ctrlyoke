@@ -10,7 +10,11 @@ import type {
 } from "../../types/OutputHistoryTypes";
 import { TIMELINE_EVENT_TYPES } from "../../types/WorkflowTimelineTypes";
 import { TimelineRecorder } from "./TimelineRecorder";
-import type { RunWarningFacts } from "../../utils/RunWarningDerivation";
+import {
+  createEmptyRunWarningFacts,
+  foldTimelineEventIntoRunWarningFacts,
+  type MutableRunWarningFacts,
+} from "../../utils/RunWarningDerivation";
 import { outputTargetKey } from "../../utils/OutputTargetKeys";
 import {
   toSubWorkflowSettlement,
@@ -183,28 +187,14 @@ export class RunMetadataScanner {
    * What run warnings are derived from, in one streaming pass: every refused
    * ctrlyoke MCP mutation, and the last final-step pass any event targeted.
    */
-  async findRunWarningFacts(manifestPath: string): Promise<RunWarningFacts> {
-    const refusals: RunWarningFacts["refusals"][number][] = [];
-    let lastFinalPassIndex: number | undefined;
+  async findRunWarningFacts(
+    manifestPath: string
+  ): Promise<MutableRunWarningFacts> {
+    const facts = createEmptyRunWarningFacts();
     for await (const event of this.recorder.streamEvents(manifestPath)) {
-      if (event.eventType === TIMELINE_EVENT_TYPES.MCP_MUTATION_REFUSED) {
-        refusals.push({
-          tool: event.payload.tool,
-          reason: event.payload.reason,
-          target: event.target,
-        });
-      }
-      if (
-        "target" in event &&
-        event.target.kind === FINAL_STEP_PHASES.FINAL_STEP
-      ) {
-        lastFinalPassIndex = Math.max(
-          lastFinalPassIndex ?? -1,
-          event.target.loopIndex
-        );
-      }
+      foldTimelineEventIntoRunWarningFacts(facts, event);
     }
-    return { refusals, lastFinalPassIndex };
+    return facts;
   }
 
   /** Every sub-workflow settlement the run recorded, in event order. */

@@ -1432,6 +1432,11 @@ interface UiActions {
     runRef: WorkflowRunAddress["runRef"],
     worktree: WorktreeRunProjection
   ) => void;
+  applyShownRunSummaryUpdate: (update: {
+    isChildRun: boolean;
+    summary?: RunSummary;
+    runWarnings?: RunWarning[];
+  }) => void;
   /** Marks `address` and its revision as the content applied to `workflowStore`. */
   markViewAddressApplied: (
     address: WorkflowViewAddress,
@@ -2859,7 +2864,12 @@ export const useUiStore = create<UiState & UiActions>()(
             executionRunRef: runRef,
             runSummaries: state.runSummaries.map((summary) =>
               summary.runRef === runRef
-                ? { ...summary, executionState: EXECUTION_STATES.RUNNING }
+                ? {
+                    ...summary,
+                    executionState: EXECUTION_STATES.RUNNING,
+                    endReason: undefined,
+                    stopReason: undefined,
+                  }
                 : summary
             ),
           };
@@ -2871,6 +2881,37 @@ export const useUiStore = create<UiState & UiActions>()(
             summary.runRef === runRef ? { ...summary, worktree } : summary
           ),
         })),
+
+      applyShownRunSummaryUpdate: ({ isChildRun, summary, runWarnings }) =>
+        set((state) => {
+          const patch: Partial<UiState> = {};
+          if (summary) {
+            if (isChildRun) {
+              patch.shownRunSummary = summary;
+            } else {
+              const existingIndex = state.runSummaries.findIndex(
+                (entry) => entry.runRef === summary.runRef
+              );
+              if (existingIndex >= 0) {
+                const existing = state.runSummaries[existingIndex];
+                const merged: RunSummary =
+                  summary.importedFrom === undefined &&
+                  existing.importedFrom !== undefined
+                    ? { ...summary, importedFrom: existing.importedFrom }
+                    : summary;
+                patch.runSummaries = state.runSummaries.map((entry, idx) =>
+                  idx === existingIndex ? merged : entry
+                );
+              } else {
+                patch.runSummaries = [summary, ...state.runSummaries];
+              }
+            }
+          }
+          if (runWarnings !== undefined) {
+            patch.runWarnings = runWarnings;
+          }
+          return Object.keys(patch).length > 0 ? patch : state;
+        }),
 
       markViewAddressApplied: (address, definitionRevision) =>
         set({

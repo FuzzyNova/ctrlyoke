@@ -1759,8 +1759,9 @@ export function createMessageHandlers(
     useUiStore.setState({ childRunRows: message.rows });
   };
 
-  // The shown child settled: its final summary replaces the load-time one the
-  // banner reads. A push that arrives after the client moved on is dropped.
+  // The shown run (top-level or inline child) settled, paused, or its warnings
+  // changed: update its summary and/or warnings in place without reloading the
+  // view. A push that arrives after the client moved on is dropped.
   handlers[MESSAGE_TYPES.SHOWN_RUN_SUMMARY_UPDATED] = (message) => {
     const ui = useUiStore.getState();
     // Use the applied address: during a load the displayed address is already
@@ -1769,11 +1770,15 @@ export function createMessageHandlers(
     if (
       !shown ||
       !message.run ||
-      !message.summary ||
+      (!message.summary && message.runWarnings === undefined) ||
       !isSameRunAddress(shown, message.run)
     )
       return;
-    useUiStore.setState({ shownRunSummary: message.summary });
+    ui.applyShownRunSummaryUpdate({
+      isChildRun: Boolean(message.run.child?.length),
+      summary: message.summary,
+      runWarnings: message.runWarnings,
+    });
   };
 
   // --------------------------------------------------------------------------

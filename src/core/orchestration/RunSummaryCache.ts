@@ -49,7 +49,7 @@ import type { RunSummaryRecord } from "./OutputHistoryManager";
  */
 
 /** Identity of one file version. */
-interface FileStamp {
+export interface FileStamp {
   mtimeMs: number;
   size: number;
 }
@@ -89,7 +89,7 @@ function cacheKey(runDirectoryPath: string): string {
   return resolvedPathKey(runDirectoryPath);
 }
 
-async function stampFile(filePath: string): Promise<FileStamp | null> {
+export async function stampFile(filePath: string): Promise<FileStamp | null> {
   try {
     const stat = await fs.stat(filePath);
     return { mtimeMs: stat.mtimeMs, size: stat.size };
@@ -118,7 +118,10 @@ export async function stampRunFiles(
   return { manifest, definition };
 }
 
-function sameStamp(a: FileStamp | null, b: FileStamp | null): boolean {
+export function sameFileStamp(
+  a: FileStamp | null,
+  b: FileStamp | null
+): boolean {
   if (a === null || b === null) {
     return a === b;
   }
@@ -136,8 +139,8 @@ export function lookupRunSummary(
     return undefined;
   }
   if (
-    !sameStamp(entry.stamp.manifest, stamp.manifest) ||
-    !sameStamp(entry.stamp.definition, stamp.definition)
+    !sameFileStamp(entry.stamp.manifest, stamp.manifest) ||
+    !sameFileStamp(entry.stamp.definition, stamp.definition)
   ) {
     entries.delete(key);
     return undefined;
