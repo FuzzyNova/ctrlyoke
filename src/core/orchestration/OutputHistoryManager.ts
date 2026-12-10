@@ -265,6 +265,21 @@ export interface RunNavigationSummary {
  * - Outputs stored using existing CliOutput format (zero new types for storage)
  * - History is a self-contained snapshot (renders independently of current prompts)
  */
+/**
+ * Finalize the history of run files a runner-lock takeover stopped
+ * (`WorkflowLockManager.acquireLock`'s return value). A no-op when the lock
+ * was free or held by a live owner.
+ */
+export async function finalizeRecoveredRunFiles(
+  stateRoot: string,
+  recoveredRunFiles: readonly string[]
+): Promise<void> {
+  if (recoveredRunFiles.length === 0) return;
+  await new OutputHistoryManager(stateRoot).recoverInterruptedRunFiles(
+    recoveredRunFiles
+  );
+}
+
 export class OutputHistoryManager {
   private readonly timelineRecorder = new TimelineRecorder();
   private readonly timelineAdapter = new OutputHistoryTimelineAdapter(
@@ -1351,6 +1366,43 @@ export class OutputHistoryManager {
       await this.persistTokenTotals(historyFilePath, totals);
     }
     this.refreshSearchIndex();
+  }
+
+  /**
+   * Finalize the history of every run file a dead owner's settlement stopped
+   * (`WorkflowLockManager.normalizeStaleLocks` at startup, or
+   * `WorkflowLockManager.acquireLock` taking over a stale lock). Paths include
+   * child runs' `run.json` in the dead owner's tree.
+   */
+  async recoverInterruptedRunFiles(
+    recoveredRunFiles: readonly string[]
+  ): Promise<void> {
+    for (const recoveredPath of recoveredRunFiles) {
+      const recoveredAddress = WorkflowPaths.parseRunAddressFromWorkingFile(
+        this._workspaceFolderPath,
+        recoveredPath
+      );
+      if (!recoveredAddress) {
+        continue;
+      }
+      let stepCount = 0;
+      try {
+        // A recovered joined child names its `run.json`, which has no steps:
+        // the store joins its definition from the root run file.
+        const recoveredWorkingFile = recoveredAddress.child
+          ? await ChildRunStore.readRunFileForDisplay(
+              this._workspaceFolderPath,
+              recoveredAddress
+            )
+          : (JSON.parse(await fs.promises.readFile(recoveredPath, "utf8")) as {
+              steps?: unknown[];
+            });
+        stepCount = recoveredWorkingFile.steps?.length ?? 0;
+      } catch {
+        // The history manifest can still be finalized without a step count.
+      }
+      await this.recoverInterruptedRunAt(recoveredAddress, stepCount);
+    }
   }
 
   /** Finalize the exact interrupted root or child run after detecting a dead owner. */

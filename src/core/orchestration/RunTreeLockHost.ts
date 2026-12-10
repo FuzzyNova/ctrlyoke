@@ -35,6 +35,7 @@ import {
   SUB_WORKFLOW_RUNNING_MESSAGE,
 } from "./ChildRunDirectAction";
 import { HeartbeatFailureReporter } from "./RunnerLockCoordinator";
+import { finalizeRecoveredRunFiles } from "./OutputHistoryManager";
 import {
   classifyRunTreeLock,
   RUN_TREE_LOCK_STATES,
@@ -208,7 +209,7 @@ export class RunTreeLockHost {
     if (refusal) throw refusal;
     const ownerToken = WorkflowLockManager.generateOwnerToken();
     const now = Date.now();
-    await WorkflowLockManager.acquireLock(
+    const recoveredRunFiles = await WorkflowLockManager.acquireLock(
       this.stateRoot,
       this.root.workflowKey,
       {
@@ -230,6 +231,7 @@ export class RunTreeLockHost {
     );
     this.ownerToken = ownerToken;
     this.startTimers(ownerToken);
+    await finalizeRecoveredRunFiles(this.stateRoot, recoveredRunFiles);
   }
 
   /** Why a live lock (or none) keeps this host from taking the tree. */

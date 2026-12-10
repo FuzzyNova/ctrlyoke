@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Interrupted runs exported as view-only bundles now carry a settled history state and can be imported. Runs recovered after a dead owner releases their lock can also be deleted and pruned.
+- A run interrupted by a crash or killed process can now be imported after being exported as a view-only bundle. When the next run of the same workflow starts before ctrlyoke restarts, the interrupted run is now marked stopped in history, so it can be deleted and is pruned by `runs.maxRuns`.
 - Final-step retries and continues no longer read their own failed pass as previous final-step context.
 - `run --json` and `continue --json` no longer count worktree setup attempts as step attempts.
 - Untouched managed worktree branches are deleted after no-change runs and failed setup even when their base isn't merged into the source checkout's current branch.

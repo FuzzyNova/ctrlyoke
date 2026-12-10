@@ -8,7 +8,10 @@ import * as path from "path";
 import { execFileSync } from "child_process";
 import { suite, test, setup, teardown } from "mocha";
 import { outputTargetKey } from "../../utils/OutputTargetKeys";
-import { OutputHistoryManager } from "../../core/orchestration/OutputHistoryManager";
+import {
+  finalizeRecoveredRunFiles,
+  OutputHistoryManager,
+} from "../../core/orchestration/OutputHistoryManager";
 import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
 import { LifetimeUsageStore } from "../../core/harness/shared/usage/LifetimeUsageStore";
 import { ObservedHarnessUsageStore } from "../../core/harness/shared/usage/ObservedHarnessUsageStore";
@@ -266,7 +269,10 @@ suite("OutputHistoryManager timeline-backed storage", () => {
     ] as const;
 
     for (const [index, item] of cases.entries()) {
-      const target = { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: index } as const;
+      const target = {
+        kind: FINAL_STEP_PHASES.QUEUE,
+        stepIndex: index,
+      } as const;
       await manager.saveExecutionOutput(
         filePath,
         target,
@@ -1599,6 +1605,36 @@ suite("OutputHistoryManager timeline-backed storage", () => {
     );
     assert.ok(output?.kind === OUTPUT_HISTORY_KINDS.CLI);
     assert.strictEqual(output.cliOutput.isStreaming, false);
+  });
+
+  test("finalizes a run file recovered by a runner-lock takeover", async () => {
+    const { filePath, workflowKey, runRef } = await initTestRun(
+      manager,
+      tempWorkspace,
+      "wf-lock-takeover"
+    );
+    const runFilePath = path.join(
+      WorkflowPaths.runDir(tempWorkspace, workflowKey, runRef),
+      WorkflowPaths.WORKING_FILE_NAME
+    );
+    await fs.writeFile(
+      runFilePath,
+      JSON.stringify({
+        steps: [{ prompt: "one" }, { prompt: "two" }],
+        _runtime: { currentIndex: 1, executionState: EXECUTION_STATES.STOPPED },
+      })
+    );
+    assert.ok(
+      (await recorder.readManifest(filePath)).executionState !==
+        EXECUTION_STATES.STOPPED
+    );
+
+    await finalizeRecoveredRunFiles(tempWorkspace, [runFilePath]);
+
+    const manifest = await recorder.readManifest(filePath);
+    assert.strictEqual(manifest.executionState, EXECUTION_STATES.STOPPED);
+    assert.strictEqual(manifest.stepCount, 2);
+    assert.strictEqual(typeof manifest.completedAt, "number");
   });
 
   test("finalizes an interrupted child run in the tree by address", async () => {

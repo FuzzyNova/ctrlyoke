@@ -20,7 +20,6 @@ import { writeChildRunFixture } from "../helpers/childRunTree";
 import { splitChildRun } from "../../core/ChildDefinitionBuilder";
 import { deleteChildRunAttempt } from "../../core/orchestration/ChildRunDeleter";
 import type { WorkingFile } from "../../types/CtrlYokeTypes";
-import { TIMELINE_STORAGE_FILES } from "../../types/WorkflowTimelineTypes";
 import {
   CURRENT_SCHEMA_VERSIONS,
   PERSISTED_STORES,
@@ -1060,7 +1059,7 @@ suite("WorkflowLockManager executing children", () => {
     pid = process.pid,
     acquiringRunRef: RunRef = runRef
   ) {
-    await WorkflowLockManager.acquireLock(workspaceRoot, workflowKey, {
+    return WorkflowLockManager.acquireLock(workspaceRoot, workflowKey, {
       schemaVersion: 2,
       workflowKey,
       runRef: acquiringRunRef,
@@ -1562,22 +1561,6 @@ suite("WorkflowLockManager executing children", () => {
       steps: [{ prompt: "root" }],
       _runtime: { currentIndex: 0, executionState: EXECUTION_STATES.RUNNING },
     });
-    const rootManifestPath = path.join(
-      path.dirname(tree.rootRun),
-      TIMELINE_STORAGE_FILES.MANIFEST
-    );
-    const childManifestPath = path.join(
-      path.dirname(tree.runningChild),
-      TIMELINE_STORAGE_FILES.MANIFEST
-    );
-    await fs.writeFile(
-      rootManifestPath,
-      JSON.stringify({ executionState: EXECUTION_STATES.RUNNING })
-    );
-    await fs.writeFile(
-      childManifestPath,
-      JSON.stringify({ executionState: EXECUTION_STATES.RUNNING })
-    );
     // Joined children may have only run.json. Reclaim must settle that state,
     // including descendants, rather than relying on a derived working copy.
     const nestedPath = [pathA[0], { segment: "nested", attempt: 1 }] as const;
@@ -1602,17 +1585,19 @@ suite("WorkflowLockManager executing children", () => {
       nestedStatePath,
       JSON.stringify(splitChildRun(nestedFile, "hash"))
     );
-    await acquire("successor", process.pid, acquiringRunRef);
+    const recovered = (
+      await acquire("successor", process.pid, acquiringRunRef)
+    ).map((filePath) => path.resolve(filePath));
     assert.strictEqual(await executionStateOf(tree.rootRun), expectedRootState);
-    const rootManifest = JSON.parse(await fs.readFile(rootManifestPath, "utf8"));
-    const childManifest = JSON.parse(await fs.readFile(childManifestPath, "utf8"));
+    // Every stopped run file is reported so the caller can finalize its
+    // history manifest (finalizeRecoveredRunFiles); the paused child is not.
+    assert.ok(recovered.includes(path.resolve(tree.runningChild)));
+    assert.ok(recovered.includes(path.resolve(nestedStatePath)));
+    assert.ok(!recovered.includes(path.resolve(tree.pausedChild)));
     assert.strictEqual(
-      rootManifest.executionState,
+      recovered.includes(path.resolve(tree.rootRun)),
       expectedRootState === EXECUTION_STATES.STOPPED
-        ? EXECUTION_STATES.STOPPED
-        : EXECUTION_STATES.RUNNING
     );
-    assert.strictEqual(childManifest.executionState, EXECUTION_STATES.STOPPED);
     assert.strictEqual(
       await executionStateOf(tree.runningChild),
       EXECUTION_STATES.STOPPED
