@@ -170,6 +170,11 @@ reproducible. If it comes back, capture the `[WorkingFileManager]` revision
 lines from the session log and reopen.
 
 Separately, after the first round trip on the committed run, the inline step
-list once failed to show the newly queued step until the page was reloaded.
-The tab title did count it, and the step was on disk. The second round trip
-showed it immediately, so this did not reproduce either.
+list once failed to show the newly queued step until the page was reloaded,
+although the tab title counted it and the step was on disk. This was a
+different bug, unrelated to leaving and returning, and it is now fixed. The
+frame was bound to the settled instance left by the earlier `echo two`
+follow-up run. A child definition commit refreshes only active instances, so
+that instance's queue was stale, and `RunViewPublisher.deliverRunView` laid its
+`liveState` over the disk snapshot. Child views now use `liveState` only while
+the bound instance is executing.

@@ -26,6 +26,7 @@ import {
   STEP_KEY_FORMAT,
   WORKFLOW_ACTION_FAILURE_REASONS,
   WORKFLOW_VIEW_ADDRESS_KIND,
+  type ExecutionState,
 } from "../../types/DashboardConstants";
 import type {
   WorkflowKey,
@@ -105,6 +106,31 @@ class FakeInstance implements RunViewPublisherInstance {
       finalStepRuntime: undefined,
       workflowProperties: {},
       schemaWarnings: [],
+    };
+  }
+}
+
+/** A child run's resident instance whose queue and execution state a test sets. */
+class ChildStateFakeInstance extends FakeInstance {
+  executionState: ExecutionState = EXECUTION_STATES.IDLE;
+
+  constructor(id: string, workingFilePath: string, events: string[]) {
+    super(id, workingFilePath, [], events);
+  }
+
+  override getSummary(): WorkflowSummary {
+    return { ...super.getSummary(), executionState: this.executionState };
+  }
+
+  override getRunViewLiveState(): NonNullable<
+    ReturnType<FakeInstance["getRunViewLiveState"]>
+  > {
+    const base = super.getRunViewLiveState();
+    assert.ok(base);
+    return {
+      ...base,
+      executionState: this.executionState,
+      steps: [{ prompt: "stale prompt" }],
     };
   }
 }
@@ -1923,6 +1949,49 @@ suite("RunViewPublisher run-history cache", () => {
           "child-instance"
         );
         assert.ok(events.includes("buffer"));
+      } finally {
+        await fs.rm(root, { recursive: true, force: true });
+      }
+    });
+
+    test("overlays a bound child instance's queue only while it executes", async () => {
+      const { root, publisher, registry, events } = await createPublisher({
+        executionRunRef: runRef,
+      });
+      try {
+        await seedTree(root);
+        // The instance a direct continue left resident: its queue predates the
+        // step since committed to disk through the frame.
+        const child = new ChildStateFakeInstance(
+          "child-instance",
+          "child",
+          events
+        );
+        registry.addRunInstance(childAddress, child);
+        const snapshotFor = async (state: ExecutionState) => {
+          child.executionState = state;
+          const sent: any[] = [];
+          await publisher.loadShownRunViewForClient(
+            inlineAddress,
+            childAddress,
+            (message) => sent.push(message),
+            "client-a"
+          );
+          return sent.find(
+            (message) => message.type === MESSAGE_TYPES.RUN_VIEW_LOADED
+          );
+        };
+
+        const settled = await snapshotFor(EXECUTION_STATES.COMPLETED);
+        assert.strictEqual(settled.liveState, undefined);
+        assert.strictEqual(settled.workingFile.steps[0].prompt, "child prompt");
+        assert.strictEqual(
+          registry.getViewedWorkflowId("client-a"),
+          "child-instance"
+        );
+
+        const running = await snapshotFor(EXECUTION_STATES.RUNNING);
+        assert.strictEqual(running.liveState?.steps[0].prompt, "stale prompt");
       } finally {
         await fs.rm(root, { recursive: true, force: true });
       }

@@ -18,6 +18,7 @@ import {
   type WorkflowRunAddress,
 } from "../../types/CtrlYokeTypes";
 import {
+  ACTIVE_EXECUTION_STATES,
   MESSAGE_TYPES,
   NODE_ERROR_CODES,
   RUN_DEFINITION_INTEGRITY,
@@ -83,6 +84,11 @@ import { RunHistoryCache, type RunHistoryCacheLimits } from "./RunHistoryCache";
 
 /** The active-workflow id announced for a child view no live instance serves. */
 const CHILD_RUN_VIEW_WORKFLOW_ID_PREFIX = "child-run-view:";
+
+/** Whether a live state's execution state is one of {@link ACTIVE_EXECUTION_STATES}. */
+function isActiveExecutionState(state: string): boolean {
+  return [...ACTIVE_EXECUTION_STATES].some((active) => active === state);
+}
 
 export interface DefinitionRollbackInvalidation {
   fromRevision: number;
@@ -1497,6 +1503,18 @@ export class RunViewPublisher implements RunLifecycleViewPort {
     const boundInstance = runtimeWorkflowId
       ? this.host.registry.findInstance(runtimeWorkflowId)
       : undefined;
+    const liveState =
+      boundInstance && isLiveAddress
+        ? boundInstance.getRunViewLiveState()
+        : undefined;
+    // A child instance's queue is the run's only while it executes: a child
+    // definition commit is adopted by active instances alone
+    // (`WorkflowInstanceRegistry.adoptChildDefinitionCommit`), so a settled
+    // one predates every edit made in the frame since. Its binding stays (its
+    // terminal and output still reach the client); the disk file is the run.
+    const servesLiveState =
+      liveState !== undefined &&
+      (!isChildView || isActiveExecutionState(liveState.executionState));
 
     // LOAD_RUN_VIEW carries no restore/deep-link anchor yet; start at the tail.
     const delivery = view.history
@@ -1561,9 +1579,7 @@ export class RunViewPublisher implements RunLifecycleViewPort {
       ...(boundInstance
         ? { activeStepIndices: boundInstance.getActiveStepIndices() }
         : {}),
-      ...(boundInstance && isLiveAddress
-        ? { liveState: boundInstance.getRunViewLiveState() }
-        : {}),
+      ...(servesLiveState ? { liveState } : {}),
       pendingRewind: workingFile._runtime?.pendingRewind,
       descriptorRevision: view.descriptorRevision,
       isSystemGenerated: view.isSystemGenerated,
