@@ -35,16 +35,43 @@ does not gate them behind approval. The settings docs justify user-only
 settings as ones that "describe your machine rather than the project", which
 fits whether and where this machine listens.
 
+The same gap covers `server.tls.certPath` and `server.tls.keyPath`. A workspace
+file can point them at a key pair committed to the repo, so anyone who has the
+repo holds the server's private key and can decrypt or impersonate the HTTPS
+server the user believes is private.
+
+The access token is not part of this: it can't be set from settings. It is a
+random 256-bit value in the secret store (`src/platform/ServerTokenStore.ts`).
+
+## Decision (Nathan, 2026-12-09)
+
+Server settings stay settable per workspace. Different workspaces auto-starting
+or not, and using different server configurations, is a core feature. **Do not
+make them user-only (Option A is rejected).** Use Option B: gate them as
+sensitive workspace settings. They need approval only when the value came from
+the file, for example a cloned or pulled repo. A value the user sets in the
+dashboard (Settings → Server, `ServerSection.tsx`) is trusted automatically and
+must never cause an approval prompt.
+
 ## Suggested Fix
 
-Needs a product decision, because it changes which settings a workspace may
-set:
+Add descriptors to `SENSITIVE_WORKSPACE_SETTINGS` in
+`src/config/WorkspaceSensitiveSettings.ts`. A workspace write made through
+ctrlyoke is already recorded as allowed by
+`CtrlYokeConfigService.approveNewWorkspaceSensitiveValues`, which gives the
+"dashboard edits are trusted" behavior without new plumbing.
 
-- **Option A:** make these keys user-only. Add them to
-  `WORKSPACE_FORBIDDEN_SETTING_ROOTS`, add a refusal branch for each in
-  `CtrlYokeConfigService.set()` so a workspace write isn't silently saved and
-  then ignored, and list them in the docs' user-only settings.
-- **Option B:** gate them as sensitive workspace settings that need approval.
+- `server.autoStart`: sensitive when `true`; covered when the user's own value
+  is `true`.
+- `server.bindAddress`: sensitive when it is not a loopback address; covered
+  when the user's own value is the same.
+- `server.tls.certPath` and `server.tls.keyPath`: sensitive when non-empty;
+  covered when the user's own value is identical. **Generate self-signed
+  certificate** at workspace scope writes these paths, and must be trusted
+  like any other dashboard write.
 
-The server port and icon colors look deliberately per-workspace and can stay
-as they are.
+While a value is withheld, the user value or the default applies: no
+auto-start, localhost, and no workspace certificate.
+
+`server.port`, `fallbackPorts`, `publicHostname` (an advertised URL only),
+`theme` and the icon colors expose nothing and stay ungated.
