@@ -252,6 +252,52 @@ describe("DefaultsValidationPage condition presets card", () => {
     expect(rows[0].textContent).not.toContain("unused");
   });
 
+  it("shows a library preset named like a built-in once, as an editable row", () => {
+    const onUpdate = renderPage({
+      library: {
+        "made-commits": {
+          usedAs: CONDITION_PRESET_USED_AS.END_CONDITION,
+          script: "my-check.sh",
+        },
+      },
+    });
+    const rows = screen.getAllByTestId(/^global-condition-presets-row-/);
+    expect(rows.map((row) => row.dataset.testid)).toEqual([
+      "global-condition-presets-row-committed",
+      "global-condition-presets-row-made-commits",
+      "global-condition-presets-row-clean-tree",
+      "global-condition-presets-row-no-git-operation",
+      "global-condition-presets-row-no-conflict-markers",
+    ]);
+    // The library's row is editable and deletable; the other built-ins aren't.
+    expect(screen.getByLabelText("Delete preset made-commits")).toBeTruthy();
+    for (const name of [
+      "committed",
+      "clean-tree",
+      "no-git-operation",
+      "no-conflict-markers",
+    ]) {
+      expect(screen.queryByLabelText(`Delete preset ${name}`)).toBeNull();
+      expect(screen.getByLabelText(`Duplicate preset ${name}`)).toBeTruthy();
+    }
+    fireEvent.click(
+      screen.getByRole("button", { name: "made-commits preset" })
+    );
+    fireEvent.click(
+      screen.getByTestId("stub-editor-global-condition-presets-made-commits")
+    );
+    const edit = onUpdate.mock.calls.find(
+      ([path]) => path === `${SETTING_PATHS.CONDITION_PRESETS}.made-commits`
+    );
+    expect((edit?.[1] as ConditionPreset).script).toBe("npm run tsc");
+    onUpdate.mockClear();
+    fireEvent.click(screen.getByLabelText("Delete preset made-commits"));
+    expect(onUpdate).toHaveBeenCalledWith(
+      `${SETTING_PATHS.CONDITION_PRESETS}.made-commits`,
+      undefined
+    );
+  });
+
   it("duplicates a built-in into the library under a unique name", () => {
     const onUpdate = renderPage();
     fireEvent.click(screen.getByLabelText("Duplicate preset committed"));

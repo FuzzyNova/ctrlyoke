@@ -220,6 +220,37 @@ describe("ConditionSourceSelect", () => {
       expect(row).toHaveTextContent("From your library");
     });
 
+    it("offers a library preset named like a new built-in once, as the library's", () => {
+      const { onChange } = renderSelect({
+        conditions: {},
+        library: settingsConditionLibrary({
+          "made-commits": {
+            usedAs: CONDITION_PRESET_USED_AS.END_CONDITION,
+            script: "my-check.sh",
+          },
+        }),
+      });
+      open();
+      const rows = optionRows().filter(
+        (r) =>
+          r.getAttribute(LISTBOX_OPTION_VALUE_ATTRIBUTE) ===
+          "preset:made-commits"
+      );
+      expect(rows).toHaveLength(1);
+      expect(
+        optionLabels().filter((l) => l.startsWith("made-commits"))
+      ).toHaveLength(1);
+      expect(rows[0]).toHaveTextContent("From your library · my-check.sh");
+      expect(rows[0]).not.toHaveTextContent("Built-in");
+      // The other built-ins stay offered as built-ins.
+      expect(optionLabels().some((l) => l.startsWith("committed"))).toBe(true);
+      fireEvent.click(rows[0]!.querySelector("button")!);
+      expect(onChange).toHaveBeenCalledWith({
+        kind: CONDITION_SOURCE_KINDS.PRESET,
+        name: "made-commits",
+      } satisfies ConditionSource);
+    });
+
     it("selects a picked library preset without a duplicate or a crash", () => {
       renderSelect({
         conditions: {},
