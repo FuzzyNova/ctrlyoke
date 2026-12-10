@@ -2112,40 +2112,42 @@ export class WorktreeManager {
             record.runRef === identity.runRef &&
             sameManagedChildPath(record.childPath, options.childPath)
         );
-        if (existingRecord) {
-          assertWritableSchema(
-            PERSISTED_STORES.MANAGED_WORKTREE_RECORD,
-            existingRecord,
-            this.recordPath(commonDirectory, existingRecord.branchName)
-          );
-        }
         const generatedBranchName = createManagedBranchName(
           options.workflowName ?? String(identity.workflowKey),
           identity.runRef
         );
         const branchName = existingRecord?.branchName ?? generatedBranchName;
-        await validateBranchName(branchName);
-
         const entries = await listGitWorktrees(sourceCheckoutRoot);
-        if (existingRecord) {
-          assertRecordedSourceCheckoutExists(existingRecord, entries);
-        }
-        let existingCheckout = entries.find(
+        const existingCheckout = entries.find(
           (entry) => entry.branchName === branchName
         );
-        if (
-          existingCheckout &&
-          (pathsEqual(existingCheckout.worktreePath, sourceCheckoutRoot) ||
-            (existingRecord !== undefined &&
-              pathsEqual(
-                existingCheckout.worktreePath,
-                existingRecord.sourceCheckoutRoot
-              )))
-        ) {
-          throw new Error(
-            `Managed branch "${branchName}" is already checked out in the source checkout.`
+        const worktreePath =
+          existingRecord?.worktreePath ??
+          path.join(
+            await this.resolveWorktreeRootFor(
+              sourceCheckoutRoot,
+              commonDirectory
+            ),
+            createWorktreeDirectoryName(
+              options.workflowName ?? String(identity.workflowKey),
+              commonDirectory,
+              {
+                kind: WORKTREE_IDENTITY_KINDS.MANAGED,
+                workflowKey: identity.workflowKey,
+                runRef: identity.runRef,
+              }
+            )
           );
-        }
+        await this.assertManagedCheckoutUsable({
+          commonDirectory,
+          sourceCheckoutRoot,
+          branchName,
+          worktreePath,
+          entries,
+          existingRecord,
+          existingCheckout,
+        });
+        await validateBranchName(branchName);
 
         const baseCommit =
           existingRecord?.baseCommit ??
@@ -2161,42 +2163,6 @@ export class WorktreeManager {
         const sourceCheckoutDirty = existingRecord
           ? undefined
           : await hasUncommittedChanges(sourceCheckoutRoot);
-        const root = await this.resolveWorktreeRootFor(
-          sourceCheckoutRoot,
-          commonDirectory
-        );
-        const worktreePath =
-          existingRecord?.worktreePath ??
-          path.join(
-            root,
-            createWorktreeDirectoryName(
-              options.workflowName ?? String(identity.workflowKey),
-              commonDirectory,
-              {
-                kind: WORKTREE_IDENTITY_KINDS.MANAGED,
-                workflowKey: identity.workflowKey,
-                runRef: identity.runRef,
-              }
-            )
-          );
-
-        if (
-          existingCheckout &&
-          !(await this.pathExists(existingCheckout.worktreePath))
-        ) {
-          throw new Error(
-            `Managed branch "${branchName}" has a stale Git worktree entry at "${existingCheckout.worktreePath}"; explicit repair is required.`
-          );
-        }
-
-        if (
-          existingCheckout &&
-          !pathsEqual(existingCheckout.worktreePath, worktreePath)
-        ) {
-          throw new Error(
-            `Managed branch "${branchName}" is checked out at an unexpected path.`
-          );
-        }
         await this.assertManagedPathIsAvailable(
           sourceCheckoutRoot,
           worktreePath,
@@ -3673,6 +3639,74 @@ export class WorktreeManager {
     await writeFileAtomic(recordPath, `${JSON.stringify(record, null, 2)}\n`);
   }
 
+  protected listManagedWorktrees(
+    repositoryRoot: string
+  ): Promise<GitWorktreeEntry[]> {
+    return listGitWorktrees(repositoryRoot);
+  }
+
+  /**
+   * Read-only validation shared by `ensureManagedWorktree` and
+   * `previewManagedWorktreeForContinuation`. Throws the exact refusal the real
+   * command raises when a managed record or checkout cannot be used.
+   */
+  private async assertManagedCheckoutUsable(options: {
+    commonDirectory: string;
+    sourceCheckoutRoot: string;
+    branchName: string;
+    worktreePath: string;
+    entries: readonly GitWorktreeEntry[];
+    existingRecord?: ManagedWorktreeOwnershipRecord;
+    existingCheckout?: GitWorktreeEntry;
+  }): Promise<void> {
+    const {
+      commonDirectory,
+      sourceCheckoutRoot,
+      branchName,
+      worktreePath,
+      entries,
+      existingRecord,
+      existingCheckout,
+    } = options;
+    if (existingRecord) {
+      assertWritableSchema(
+        PERSISTED_STORES.MANAGED_WORKTREE_RECORD,
+        existingRecord,
+        this.recordPath(commonDirectory, existingRecord.branchName)
+      );
+      assertRecordedSourceCheckoutExists(existingRecord, entries);
+    }
+    if (
+      existingCheckout &&
+      (pathsEqual(existingCheckout.worktreePath, sourceCheckoutRoot) ||
+        (existingRecord !== undefined &&
+          pathsEqual(
+            existingCheckout.worktreePath,
+            existingRecord.sourceCheckoutRoot
+          )))
+    ) {
+      throw new Error(
+        `Managed branch "${branchName}" is already checked out in the source checkout.`
+      );
+    }
+    if (
+      existingCheckout &&
+      !(await this.pathExists(existingCheckout.worktreePath))
+    ) {
+      throw new Error(
+        `Managed branch "${branchName}" has a stale Git worktree entry at "${existingCheckout.worktreePath}"; explicit repair is required.`
+      );
+    }
+    if (
+      existingCheckout &&
+      !pathsEqual(existingCheckout.worktreePath, worktreePath)
+    ) {
+      throw new Error(
+        `Managed branch "${branchName}" is checked out at an unexpected path.`
+      );
+    }
+  }
+
   /**
    * Read-only verdict on a path a managed worktree is about to be created at.
    * `assertManagedPathIsAvailable` acts on it and `continue --dry-run` reports
@@ -3682,47 +3716,46 @@ export class WorktreeManager {
     repositoryRoot: string,
     worktreePath: string
   ): Promise<ManagedPathVerdict> {
-    let stats: import("fs").Stats;
     try {
-      stats = await fs.lstat(worktreePath);
+      const stats = await fs.lstat(worktreePath);
+      if (stats.isSymbolicLink() || !stats.isDirectory()) {
+        return {
+          kind: MANAGED_PATH_VERDICTS.NOT_A_DIRECTORY,
+          message: `Managed worktree path is not an available directory: ${worktreePath}`,
+        };
+      }
+      const registeredWorktree = (
+        await this.listManagedWorktrees(repositoryRoot)
+      ).some((entry) => pathsEqual(entry.worktreePath, worktreePath));
+      if (registeredWorktree) {
+        return {
+          kind: MANAGED_PATH_VERDICTS.REGISTERED,
+          message: `Managed worktree path collision: ${worktreePath}`,
+        };
+      }
+      const entries = await fs.readdir(worktreePath, { withFileTypes: true });
+      if (
+        entries.length > 0 &&
+        (await this.containsOnlyManagedRuntimeLeftovers(worktreePath, entries))
+      ) {
+        return { kind: MANAGED_PATH_VERDICTS.RUNTIME_LEFTOVERS };
+      }
+      const names = entries.slice(0, 10).map((entry) => entry.name);
+      const listed = names.length ? names.join(", ") : "(empty directory)";
+      const more =
+        entries.length > names.length
+          ? `, and ${entries.length - names.length} more`
+          : "";
+      return {
+        kind: MANAGED_PATH_VERDICTS.OCCUPIED,
+        message: `Managed worktree path collision: ${worktreePath}. Top-level entries: ${listed}${more}. Remove the directory and continue again.`,
+      };
     } catch (error) {
       if (hasErrnoCode(error, NODE_ERROR_CODES.ENOENT)) {
         return { kind: MANAGED_PATH_VERDICTS.FREE };
       }
       throw error;
     }
-    if (stats.isSymbolicLink() || !stats.isDirectory()) {
-      return {
-        kind: MANAGED_PATH_VERDICTS.NOT_A_DIRECTORY,
-        message: `Managed worktree path is not an available directory: ${worktreePath}`,
-      };
-    }
-    const registeredWorktree = (await listGitWorktrees(repositoryRoot)).some(
-      (entry) => pathsEqual(entry.worktreePath, worktreePath)
-    );
-    if (registeredWorktree) {
-      return {
-        kind: MANAGED_PATH_VERDICTS.REGISTERED,
-        message: `Managed worktree path collision: ${worktreePath}`,
-      };
-    }
-    const entries = await fs.readdir(worktreePath, { withFileTypes: true });
-    if (
-      entries.length > 0 &&
-      (await this.containsOnlyManagedRuntimeLeftovers(worktreePath, entries))
-    ) {
-      return { kind: MANAGED_PATH_VERDICTS.RUNTIME_LEFTOVERS };
-    }
-    const names = entries.slice(0, 10).map((entry) => entry.name);
-    const listed = names.length ? names.join(", ") : "(empty directory)";
-    const more =
-      entries.length > names.length
-        ? `, and ${entries.length - names.length} more`
-        : "";
-    return {
-      kind: MANAGED_PATH_VERDICTS.OCCUPIED,
-      message: `Managed worktree path collision: ${worktreePath}. Top-level entries: ${listed}${more}. Remove the directory and continue again.`,
-    };
   }
 
   private async assertManagedPathIsAvailable(
@@ -3739,24 +3772,28 @@ export class WorktreeManager {
     if (verdict.kind !== MANAGED_PATH_VERDICTS.RUNTIME_LEFTOVERS) {
       throw new Error(verdict.message);
     }
-    for (const relativePath of MANAGED_WORKTREE_RUNTIME_LEFTOVER_PATHS) {
-      await fs.rm(path.join(worktreePath, relativePath), {
-        recursive: true,
-        force: true,
-      });
-    }
-    await fs.rmdir(path.join(worktreePath, ".ctrlyoke")).catch((error) => {
-      if (
-        !hasErrnoCode(error, NODE_ERROR_CODES.ENOENT) &&
-        !hasErrnoCode(error, NODE_ERROR_CODES.ENOTEMPTY)
-      ) {
-        throw error;
+    try {
+      for (const relativePath of MANAGED_WORKTREE_RUNTIME_LEFTOVER_PATHS) {
+        await fs.rm(path.join(worktreePath, relativePath), {
+          recursive: true,
+          force: true,
+        });
       }
-    });
-    await fs.rmdir(worktreePath);
-    Log.info(
-      `[WorktreeManager] Removed runtime leftovers at managed worktree path ${worktreePath}`
-    );
+      await fs.rmdir(path.join(worktreePath, ".ctrlyoke")).catch((error) => {
+        if (
+          !hasErrnoCode(error, NODE_ERROR_CODES.ENOENT) &&
+          !hasErrnoCode(error, NODE_ERROR_CODES.ENOTEMPTY)
+        ) {
+          throw error;
+        }
+      });
+      await fs.rmdir(worktreePath);
+      Log.info(
+        `[WorktreeManager] Removed runtime leftovers at managed worktree path ${worktreePath}`
+      );
+    } catch (error) {
+      if (!hasErrnoCode(error, NODE_ERROR_CODES.ENOENT)) throw error;
+    }
   }
 
   /**
@@ -3790,7 +3827,39 @@ export class WorktreeManager {
     const checkout = entries.find(
       (entry) => entry.branchName === record.branchName
     );
-    if (checkout && (await this.pathExists(checkout.worktreePath))) {
+    try {
+      await this.assertManagedCheckoutUsable({
+        commonDirectory,
+        sourceCheckoutRoot: repositoryRoot,
+        branchName: record.branchName,
+        worktreePath: record.worktreePath,
+        entries,
+        existingRecord: record,
+        existingCheckout: checkout,
+      });
+    } catch (error) {
+      const reused =
+        checkout !== undefined &&
+        pathsEqual(checkout.worktreePath, record.worktreePath) &&
+        (await this.pathExists(checkout.worktreePath));
+      return {
+        ...base,
+        disposition: reused
+          ? MANAGED_WORKTREE_DISPOSITIONS.REUSED
+          : MANAGED_WORKTREE_DISPOSITIONS.RECREATED,
+        ...(reused
+          ? {}
+          : {
+              branchPresent:
+                (await this.tryResolveLocalBranch(
+                  repositoryRoot,
+                  record.branchName
+                )) !== undefined,
+            }),
+        problem: getErrorMessage(error),
+      };
+    }
+    if (checkout) {
       return {
         ...base,
         disposition: MANAGED_WORKTREE_DISPOSITIONS.REUSED,
@@ -3802,22 +3871,18 @@ export class WorktreeManager {
     const branchPresent =
       (await this.tryResolveLocalBranch(repositoryRoot, record.branchName)) !==
       undefined;
-    const verdict = checkout
-      ? undefined
-      : await this.classifyManagedPath(repositoryRoot, record.worktreePath);
+    const verdict = await this.classifyManagedPath(
+      repositoryRoot,
+      record.worktreePath
+    );
     return {
       ...base,
       disposition: MANAGED_WORKTREE_DISPOSITIONS.RECREATED,
       branchPresent,
-      ...(checkout
-        ? {
-            problem: `Managed branch "${record.branchName}" has a stale Git worktree entry at "${checkout.worktreePath}"; explicit repair is required.`,
-          }
-        : verdict &&
-            verdict.kind !== MANAGED_PATH_VERDICTS.FREE &&
-            verdict.kind !== MANAGED_PATH_VERDICTS.RUNTIME_LEFTOVERS
-          ? { problem: verdict.message }
-          : {}),
+      ...(verdict.kind !== MANAGED_PATH_VERDICTS.FREE &&
+      verdict.kind !== MANAGED_PATH_VERDICTS.RUNTIME_LEFTOVERS
+        ? { problem: verdict.message }
+        : {}),
     };
   }
 

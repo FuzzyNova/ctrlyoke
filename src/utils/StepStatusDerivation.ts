@@ -149,6 +149,119 @@ export function getCancelledContinuationRewind(
   return { headIndex: index, resetIndices: [index] };
 }
 
+/** Minimal final-step runtime shape needed by continuation planning. */
+export interface FinalStepRuntimeLike {
+  phase: FinalStepPhase;
+  loopCount: number;
+  status?: StepStatus;
+  startedAt?: number;
+  completedAt?: number;
+}
+
+/**
+ * Whether `runtime` records a final-step pass that already settled (completed
+ * or skipped in the `finalStep` phase). A multi-pass run sitting in the
+ * `queue` phase after an earlier pass appended steps still has its next pass
+ * ahead of it, even though `status`/`completedAt` carry the previous pass.
+ */
+export function isFinalStepPassSettled(
+  runtime: FinalStepRuntimeLike | undefined
+): boolean {
+  return (
+    runtime !== undefined &&
+    runtime.phase === FINAL_STEP_PHASES.FINAL_STEP &&
+    (runtime.status === STEP_STATUS.COMPLETED ||
+      runtime.status === STEP_STATUS.SKIPPED)
+  );
+}
+
+/**
+ * Next persisted `finalStep` runtime after `prepareFinalStepContinuation`
+ * advances a settled pass to `nextLoopIndex`, or `undefined` when nothing
+ * changes. Shared by `PromptQueue.prepareFinalStepContinuation` and
+ * `getFinalStepContinuationPlan`.
+ */
+export function advanceFinalStepRuntimeForContinuation<
+  T extends FinalStepRuntimeLike,
+>(runtime: T | undefined, nextLoopIndex: number): T | undefined {
+  if (!runtime || nextLoopIndex <= runtime.loopCount) {
+    return undefined;
+  }
+  return {
+    ...runtime,
+    phase: FINAL_STEP_PHASES.QUEUE,
+    loopCount: nextLoopIndex,
+    status: STEP_STATUS.COMPLETED,
+  };
+}
+
+/** Why the final step runs on the next continuation. */
+export const FINAL_STEP_CONTINUATION_OUTCOMES = {
+  PENDING: "pending",
+  FAILED: "failed",
+  CANCELLED: "cancelled",
+  INTERRUPTED: "interrupted",
+} as const;
+export type FinalStepContinuationOutcome =
+  (typeof FINAL_STEP_CONTINUATION_OUTCOMES)[keyof typeof FINAL_STEP_CONTINUATION_OUTCOMES];
+
+export interface FinalStepContinuationPlan {
+  willRun: boolean;
+  loopIndex?: number;
+  outcome?: FinalStepContinuationOutcome;
+}
+
+/**
+ * Whether the workflow's `finalStep` will run on the next continuation, at
+ * which 0-based `loopIndex`, and why. Applies the same phase/settlement rules
+ * as `WorkflowStartupPipeline.prepareFinalStepContinuation`,
+ * `PromptQueue.prepareFinalStepContinuation`, and `WorkflowExecutor`'s loop.
+ */
+export function getFinalStepContinuationPlan(input: {
+  hasEnabledFinalStep: boolean;
+  runtime: FinalStepRuntimeLike | undefined;
+  queueWillRun: boolean;
+}): FinalStepContinuationPlan {
+  if (!input.hasEnabledFinalStep) {
+    return { willRun: false };
+  }
+  const { runtime, queueWillRun } = input;
+  if (runtime && isFinalStepPassSettled(runtime)) {
+    if (!queueWillRun) {
+      return { willRun: false };
+    }
+    const advanced = advanceFinalStepRuntimeForContinuation(
+      runtime,
+      runtime.loopCount + 1
+    );
+    return {
+      willRun: true,
+      loopIndex: advanced?.loopCount ?? runtime.loopCount + 1,
+      outcome: FINAL_STEP_CONTINUATION_OUTCOMES.PENDING,
+    };
+  }
+  if (!runtime || runtime.phase === FINAL_STEP_PHASES.QUEUE) {
+    return {
+      willRun: true,
+      loopIndex: runtime?.loopCount ?? 0,
+      outcome: FINAL_STEP_CONTINUATION_OUTCOMES.PENDING,
+    };
+  }
+  const outcome: FinalStepContinuationOutcome =
+    runtime.status === STEP_STATUS.FAILED
+      ? FINAL_STEP_CONTINUATION_OUTCOMES.FAILED
+      : runtime.status === STEP_STATUS.CANCELLED
+        ? FINAL_STEP_CONTINUATION_OUTCOMES.CANCELLED
+        : runtime.startedAt !== undefined && runtime.completedAt === undefined
+          ? FINAL_STEP_CONTINUATION_OUTCOMES.INTERRUPTED
+          : FINAL_STEP_CONTINUATION_OUTCOMES.PENDING;
+  return {
+    willRun: true,
+    loopIndex: runtime.loopCount,
+    outcome,
+  };
+}
+
 /** Steps whose attempt history must stay attached to their position. */
 export interface ProtectedTerminalFailure {
   indices: readonly number[];

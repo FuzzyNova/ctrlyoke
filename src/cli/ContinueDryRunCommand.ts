@@ -5,6 +5,7 @@ import {
   type ChildRunAddress,
 } from "../types/SubWorkflowTypes";
 import type { WorkflowStep } from "../types/CtrlYokeTypes";
+import type { ParallelGroupTopology } from "../core/ParallelGroupTopology";
 import {
   buildContinuationPreview,
   CONTINUE_STEP_REASONS,
@@ -50,7 +51,9 @@ export interface ContinueDryRunRequest {
   defaultHarness: string;
   observer: ContinuationPreviewDependencies["observer"];
   /** `append`: parse the tail the real command would append to `address`. */
-  loadAppendedSteps?: (address: RunAddress) => Promise<readonly WorkflowStep[]>;
+  loadAppendedSteps?: (
+    address: RunAddress
+  ) => Promise<readonly WorkflowStep[] | ParallelGroupTopology>;
   writeLine?: (line: string) => void;
   /** Test seams. */
   dependencies?: Partial<
@@ -94,14 +97,24 @@ export async function runContinueDryRun(
       )
     );
   }
-  const appendedSteps = request.loadAppendedSteps
+  const appendedTail = request.loadAppendedSteps
     ? await request.loadAppendedSteps(address)
     : undefined;
+  const appendedSteps = appendedTail
+    ? isParallelGroupTopology(appendedTail)
+      ? appendedTail.steps
+      : appendedTail
+    : undefined;
+  const appendedParallelGroups =
+    appendedTail && isParallelGroupTopology(appendedTail)
+      ? appendedTail.parallelGroups
+      : undefined;
   const preview = await buildContinuationPreview({
     workspaceRoot: request.workspaceRoot,
     command: request.command,
     address,
     appendedSteps,
+    appendedParallelGroups,
     observer: request.observer,
     defaultHarness: request.defaultHarness,
     lineageRepository,
@@ -190,7 +203,12 @@ function renderRun(
     }
   }
   if (run.finalStep) {
-    writeLine(`${indent}final step  ${reasonText(run.finalStep.reason)}`);
+    const harness = run.finalStep.harness
+      ? chalk.dim(` ${run.finalStep.harness}`)
+      : "";
+    writeLine(
+      `${indent}final step  ${reasonText(run.finalStep.reason)}${harness}`
+    );
   }
   if (run.worktree) {
     const worktree = run.worktree;
@@ -210,6 +228,12 @@ function renderRun(
       `${indent}worktree: ${worktree.disposition}${where}${branch}${dirty}${branchNote}`
     );
   }
+}
+
+function isParallelGroupTopology(
+  value: readonly WorkflowStep[] | ParallelGroupTopology
+): value is ParallelGroupTopology {
+  return !Array.isArray(value);
 }
 
 function reasonText(reason: string): string {

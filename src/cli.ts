@@ -1251,18 +1251,16 @@ async function runCommand(
       observer: cliRunnerHostIdentity,
       loadAppendedSteps:
         operation.kind === CLI_RUN_OPERATION_KINDS.APPEND
-          ? async (address) =>
-              (
-                await loadAppendTail(
-                  operation,
-                  options as AppendOptions,
-                  workingDir,
-                  platform,
-                  userFeedbackSink,
-                  address,
-                  lineageRepository
-                )
-              ).steps
+          ? (address) =>
+              loadAppendTail(
+                operation,
+                options as AppendOptions,
+                workingDir,
+                platform,
+                userFeedbackSink,
+                address,
+                lineageRepository
+              )
           : undefined,
     }).catch((error: unknown) => {
       reportRunUsageError(error);

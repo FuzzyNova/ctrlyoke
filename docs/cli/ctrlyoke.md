@@ -554,11 +554,13 @@ The preview lists:
   `recreated` (the directory is gone and is rebuilt from its branch), or
   `created` (a new one).
 - **Preflight problems** that would make the real command fail at once: a
-  directory at the managed worktree path that Git does not know, a runner lock
-  held by a live process, a workflow draft or pending edit, a run that cannot be
-  continued (for example, one that has completed), and a stored usage window
-  that is already exhausted for a harness a step will use (with the time it
-  resets).
+  managed worktree conflict (a directory at the managed path that Git does not
+  know, a branch checked out in the source checkout or at an unexpected path, a
+  removed source checkout, or a worktree record written by a newer ctrlyoke
+  version), a runner lock held by a live process, a workflow draft or pending
+  edit, a run that cannot be continued (for example, one that has completed),
+  and a stored usage window that is already exhausted for a harness a step or
+  the final step will use (with the time it resets).
 
 The exit code is `0` when nothing blocks the command and `2`, the code a refused
 `continue` reports, when something does. `--json` prints one object with

@@ -24,9 +24,11 @@ import { setGitTimeoutOverridesForTests } from "../../utils/GitUtils";
 import { runContinueDryRun } from "../../cli/ContinueDryRunCommand";
 import {
   EXECUTION_STATES,
+  FINAL_STEP_PHASES,
   HARNESS_IDS,
   RUNNER_IDS,
   STEP_STATUS,
+  STEP_TYPES,
   type ExecutionState,
 } from "../../types/DashboardConstants";
 import type {
@@ -35,6 +37,11 @@ import type {
   WorkflowStep,
   WorkingFile,
 } from "../../types/CtrlYokeTypes";
+import type { ParallelGroupTopology } from "../../core/ParallelGroupTopology";
+import {
+  FINAL_STEP_CONTINUATION_OUTCOMES,
+  getFinalStepContinuationPlan,
+} from "../../utils/StepStatusDerivation";
 import type { HarnessQuotaSnapshot } from "../../types/UsageTypes";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { childRunAddressOf } from "../../utils/ChildRunIdentity";
@@ -132,6 +139,143 @@ suite("planContinuationSteps", () => {
       { index: 1, reason: CONTINUE_STEP_REASONS.INTERRUPTED },
       { index: 2, reason: CONTINUE_STEP_REASONS.PENDING },
     ]);
+  });
+});
+
+suite("getFinalStepContinuationPlan", () => {
+  test("multi-pass run in queue phase still runs its next pass when no queue steps remain", () => {
+    const result = getFinalStepContinuationPlan({
+      hasEnabledFinalStep: true,
+      runtime: {
+        phase: FINAL_STEP_PHASES.QUEUE,
+        loopCount: 1,
+        status: STEP_STATUS.COMPLETED,
+        startedAt: 1,
+        completedAt: 2,
+      },
+      queueWillRun: false,
+    });
+    assert.deepStrictEqual(result, {
+      willRun: true,
+      loopIndex: 1,
+      outcome: FINAL_STEP_CONTINUATION_OUTCOMES.PENDING,
+    });
+  });
+
+  test("settled final-step pass runs again only when queue work will run", () => {
+    const settled = {
+      phase: FINAL_STEP_PHASES.FINAL_STEP,
+      loopCount: 1,
+      status: STEP_STATUS.COMPLETED,
+      startedAt: 1,
+      completedAt: 2,
+    };
+    assert.deepStrictEqual(
+      getFinalStepContinuationPlan({
+        hasEnabledFinalStep: true,
+        runtime: settled,
+        queueWillRun: false,
+      }),
+      { willRun: false }
+    );
+    assert.deepStrictEqual(
+      getFinalStepContinuationPlan({
+        hasEnabledFinalStep: true,
+        runtime: settled,
+        queueWillRun: true,
+      }),
+      {
+        willRun: true,
+        loopIndex: 2,
+        outcome: FINAL_STEP_CONTINUATION_OUTCOMES.PENDING,
+      }
+    );
+  });
+
+  test("skipped final-step pass behaves like a settled pass", () => {
+    const skipped = {
+      phase: FINAL_STEP_PHASES.FINAL_STEP,
+      loopCount: 0,
+      status: STEP_STATUS.SKIPPED,
+      startedAt: 1,
+      completedAt: 2,
+    };
+    assert.deepStrictEqual(
+      getFinalStepContinuationPlan({
+        hasEnabledFinalStep: true,
+        runtime: skipped,
+        queueWillRun: false,
+      }),
+      { willRun: false }
+    );
+    assert.deepStrictEqual(
+      getFinalStepContinuationPlan({
+        hasEnabledFinalStep: true,
+        runtime: skipped,
+        queueWillRun: true,
+      }),
+      {
+        willRun: true,
+        loopIndex: 1,
+        outcome: FINAL_STEP_CONTINUATION_OUTCOMES.PENDING,
+      }
+    );
+  });
+
+  test("failed, cancelled, and interrupted passes retry at the same loopIndex", () => {
+    assert.deepStrictEqual(
+      getFinalStepContinuationPlan({
+        hasEnabledFinalStep: true,
+        runtime: {
+          phase: FINAL_STEP_PHASES.FINAL_STEP,
+          loopCount: 2,
+          status: STEP_STATUS.FAILED,
+          startedAt: 1,
+          completedAt: 2,
+        },
+        queueWillRun: false,
+      }),
+      {
+        willRun: true,
+        loopIndex: 2,
+        outcome: FINAL_STEP_CONTINUATION_OUTCOMES.FAILED,
+      }
+    );
+    assert.deepStrictEqual(
+      getFinalStepContinuationPlan({
+        hasEnabledFinalStep: true,
+        runtime: {
+          phase: FINAL_STEP_PHASES.FINAL_STEP,
+          loopCount: 2,
+          status: STEP_STATUS.CANCELLED,
+          startedAt: 1,
+          completedAt: 2,
+        },
+        queueWillRun: false,
+      }),
+      {
+        willRun: true,
+        loopIndex: 2,
+        outcome: FINAL_STEP_CONTINUATION_OUTCOMES.CANCELLED,
+      }
+    );
+    assert.deepStrictEqual(
+      getFinalStepContinuationPlan({
+        hasEnabledFinalStep: true,
+        runtime: {
+          phase: FINAL_STEP_PHASES.FINAL_STEP,
+          loopCount: 2,
+          status: STEP_STATUS.RUNNING,
+          startedAt: 1,
+        },
+        queueWillRun: false,
+      }),
+      {
+        willRun: true,
+        loopIndex: 2,
+        outcome: FINAL_STEP_CONTINUATION_OUTCOMES.INTERRUPTED,
+      }
+    );
   });
 });
 
@@ -402,6 +546,120 @@ suite("continuation preview", () => {
     );
   });
 
+  test("appended step indices count disabled steps in the existing queue", async () => {
+    await seedRun(
+      [
+        prompt("done step", DONE),
+        { prompt: "disabled step", enabled: false } as WorkflowStep,
+        prompt("pending step"),
+      ],
+      EXECUTION_STATES.STOPPED,
+      2
+    );
+    const result = await preview({
+      command: CONTINUE_PREVIEW_COMMANDS.APPEND,
+      appendedSteps: [prompt("first appended"), prompt("second appended")],
+    });
+    assert.strictEqual(result.ok, true, JSON.stringify(result.problems));
+    assert.deepStrictEqual(
+      result.run.steps.map((step) => step.index),
+      [2]
+    );
+    assert.deepStrictEqual(
+      result.appended?.map((step) => step.index),
+      [3, 4]
+    );
+  });
+
+  test("appended parallel groups are shifted by the queue length and attached to appended lanes", async () => {
+    await seedRun(
+      [
+        prompt("done step", DONE),
+        { prompt: "disabled step", enabled: false } as WorkflowStep,
+      ],
+      EXECUTION_STATES.COMPLETED,
+      2
+    );
+    const result = await preview({
+      command: CONTINUE_PREVIEW_COMMANDS.APPEND,
+      appendedSteps: [prompt("lane a"), prompt("lane b"), prompt("after")],
+      appendedParallelGroups: [{ startIndex: 0, endIndex: 1 }],
+    });
+    assert.strictEqual(result.ok, true, JSON.stringify(result.problems));
+    assert.deepStrictEqual(
+      result.appended?.map((step) => ({
+        index: step.index,
+        parallelGroup: step.parallelGroup,
+      })),
+      [
+        { index: 2, parallelGroup: { startIndex: 2, endIndex: 3 } },
+        { index: 3, parallelGroup: { startIndex: 2, endIndex: 3 } },
+        { index: 4, parallelGroup: undefined },
+      ]
+    );
+  });
+
+  test("multi-pass run whose pass 1 appended work still previews final step pass 2 when queue steps are settled", async () => {
+    await seedRun(
+      [prompt("step 1", DONE), prompt("step 2", CANCELLED)],
+      EXECUTION_STATES.STOPPED,
+      2,
+      {
+        finalStep: {
+          prompt: "review pass",
+          harness: HARNESS_IDS.CODEX_CLI,
+        } as WorkflowStep,
+        _runtime: {
+          currentIndex: 2,
+          executionState: EXECUTION_STATES.STOPPED,
+          finalStep: {
+            phase: FINAL_STEP_PHASES.QUEUE,
+            loopCount: 1,
+            status: STEP_STATUS.COMPLETED,
+            startedAt: 1,
+            completedAt: 2,
+          },
+        },
+      }
+    );
+    const result = await preview();
+    assert.strictEqual(result.ok, true, JSON.stringify(result.problems));
+    assert.deepStrictEqual(result.run.steps, []);
+    assert.deepStrictEqual(result.run.finalStep, {
+      reason: CONTINUE_STEP_REASONS.PENDING,
+      harness: HARNESS_IDS.CODEX_CLI,
+    });
+  });
+
+  test("appending to a completed run with a settled final step previews the next final-step pass", async () => {
+    await seedRun([prompt("step 1", DONE)], EXECUTION_STATES.COMPLETED, 1, {
+      finalStep: {
+        prompt: "review pass",
+        harness: HARNESS_IDS.CODEX_CLI,
+      } as WorkflowStep,
+      _runtime: {
+        currentIndex: 1,
+        executionState: EXECUTION_STATES.COMPLETED,
+        finalStep: {
+          phase: FINAL_STEP_PHASES.FINAL_STEP,
+          loopCount: 0,
+          status: STEP_STATUS.COMPLETED,
+          startedAt: 1,
+          completedAt: 2,
+        },
+      },
+    });
+    const result = await preview({
+      command: CONTINUE_PREVIEW_COMMANDS.APPEND,
+      appendedSteps: [prompt("follow-up")],
+    });
+    assert.strictEqual(result.ok, true, JSON.stringify(result.problems));
+    assert.deepStrictEqual(result.run.finalStep, {
+      reason: CONTINUE_STEP_REASONS.PENDING,
+      harness: HARNESS_IDS.CODEX_CLI,
+    });
+  });
+
   suite("quota", () => {
     const now = Date.parse("2026-12-10T12:00:00Z");
     const snapshot = (
@@ -454,6 +712,48 @@ suite("continuation preview", () => {
           ),
       });
       assert.strictEqual(result.ok, true);
+    });
+
+    test("an exhausted window on the final step's harness blocks the preview", async () => {
+      await seedRun([prompt("a")], EXECUTION_STATES.STOPPED, 0, {
+        harness: HARNESS_IDS.CLAUDE_CLI,
+        finalStep: {
+          prompt: "verify everything",
+          harness: HARNESS_IDS.CODEX_CLI,
+        } as WorkflowStep,
+      });
+      const resetAt = now + 3_600_000;
+      const result = await preview({
+        now: () => now,
+        readQuota: async (harness) =>
+          snapshot(
+            harness,
+            harness === HARNESS_IDS.CODEX_CLI ? 100 : 5,
+            resetAt
+          ),
+      });
+      assert.strictEqual(result.ok, false);
+      const problem = result.problems.find(
+        (candidate) => candidate.kind === CONTINUE_PROBLEM_KINDS.QUOTA_EXHAUSTED
+      );
+      assert.strictEqual(problem?.harness, HARNESS_IDS.CODEX_CLI);
+      assert.strictEqual(problem?.resumeAt, new Date(resetAt).toISOString());
+    });
+
+    test("a script final step does not trigger a harness quota check", async () => {
+      await seedRun([prompt("a", DONE)], EXECUTION_STATES.STOPPED, 1, {
+        harness: HARNESS_IDS.CODEX_CLI,
+        finalStep: {
+          type: STEP_TYPES.SCRIPT,
+          script: "echo ok",
+        } as WorkflowStep,
+      });
+      const resetAt = now + 3_600_000;
+      const result = await preview({
+        now: () => now,
+        readQuota: async (harness) => snapshot(harness, 100, resetAt),
+      });
+      assert.strictEqual(result.ok, true, JSON.stringify(result.problems));
     });
   });
 
@@ -592,6 +892,107 @@ suite("continuation preview", () => {
       const result = await preview({ worktreeManager: manager() });
       assert.strictEqual(result.run.worktree, undefined);
     });
+
+    test("a branch checked out at an unexpected path blocks the preview instead of reporting reused", async () => {
+      const info = await createManaged();
+      await info.lease.release();
+      const managedPath = info.executionWorkspace.executionRoot;
+      const otherPath = path.join(parent, "elsewhere");
+      git("worktree", "remove", "--force", managedPath);
+      git("worktree", "add", otherPath, info.branchName);
+
+      const result = await preview({ worktreeManager: manager() });
+      assert.strictEqual(result.ok, false);
+      assert.notStrictEqual(
+        result.run.worktree?.disposition,
+        MANAGED_WORKTREE_DISPOSITIONS.REUSED
+      );
+      assert.ok(
+        result.problems.some(
+          (problem) =>
+            problem.kind === CONTINUE_PROBLEM_KINDS.WORKTREE_PATH &&
+            problem.blocking &&
+            /unexpected path/.test(problem.message)
+        ),
+        JSON.stringify(result.problems)
+      );
+    });
+
+    test("a branch checked out in the source checkout blocks the preview instead of reporting reused", async () => {
+      const info = await createManaged();
+      await info.lease.release();
+      const managedPath = info.executionWorkspace.executionRoot;
+      git("worktree", "remove", "--force", managedPath);
+      git("checkout", info.branchName);
+
+      const result = await preview({ worktreeManager: manager() });
+      assert.strictEqual(result.ok, false);
+      assert.notStrictEqual(
+        result.run.worktree?.disposition,
+        MANAGED_WORKTREE_DISPOSITIONS.REUSED
+      );
+      assert.ok(
+        result.problems.some(
+          (problem) =>
+            problem.kind === CONTINUE_PROBLEM_KINDS.WORKTREE_PATH &&
+            problem.blocking &&
+            /already checked out in the source checkout/.test(problem.message)
+        ),
+        JSON.stringify(result.problems)
+      );
+    });
+
+    test("a removed recorded source checkout blocks the preview", async () => {
+      const parentCheckout = path.join(parent, "parent-checkout");
+      git("worktree", "add", "-b", "parent-branch", parentCheckout);
+      const info = await manager().ensureManagedWorktree({
+        sourceCheckoutRoot: parentCheckout,
+        stateRoot: repository,
+        namedWorkspaceRoots: [{ name: "repository", fsPath: parentCheckout }],
+        workflowName: "Preview",
+        ...ADDRESS,
+      });
+      await info.lease.release();
+      git("worktree", "remove", "--force", parentCheckout);
+
+      const result = await preview({ worktreeManager: manager() });
+      assert.strictEqual(result.ok, false);
+      assert.ok(
+        result.problems.some(
+          (problem) =>
+            problem.kind === CONTINUE_PROBLEM_KINDS.WORKTREE_PATH &&
+            problem.blocking &&
+            /no longer a checkout of this repository/.test(problem.message)
+        ),
+        JSON.stringify(result.problems)
+      );
+    });
+
+    test("a newer-schema managed worktree record blocks the preview", async () => {
+      const info = await createManaged();
+      await info.lease.release();
+      const recordPath = await manager().managedWorktreeRecordPath(
+        repository,
+        info.branchName
+      );
+      const record = JSON.parse(await fs.readFile(recordPath, "utf8"));
+      await fs.writeFile(
+        recordPath,
+        JSON.stringify({ ...record, schemaVersion: 2 }, null, 2)
+      );
+
+      const result = await preview({ worktreeManager: manager() });
+      assert.strictEqual(result.ok, false);
+      assert.ok(
+        result.problems.some(
+          (problem) =>
+            problem.kind === CONTINUE_PROBLEM_KINDS.WORKTREE_PATH &&
+            problem.blocking &&
+            /newer version of ctrlyoke/.test(problem.message)
+        ),
+        JSON.stringify(result.problems)
+      );
+    });
   });
 
   suite("CLI output", () => {
@@ -615,7 +1016,7 @@ suite("continuation preview", () => {
 
     async function runCli(
       json: boolean,
-      appended?: WorkflowStep[],
+      appended?: WorkflowStep[] | ParallelGroupTopology,
       readQuota: (
         harness: string
       ) => Promise<HarnessQuotaSnapshot | undefined> = async () => undefined
@@ -669,6 +1070,30 @@ suite("continuation preview", () => {
       );
       assert.match(text, /✓ Nothing blocks this command\./);
       assert.match(text, /Nothing was changed\./);
+    });
+
+    test("append CLI output marks appended parallel lanes with their shifted group bounds", async () => {
+      await seedForCli();
+      const tail: ParallelGroupTopology = {
+        steps: [
+          { prompt: "lane one" } as WorkflowStep,
+          { prompt: "lane two" } as WorkflowStep,
+        ],
+        parallelGroups: [
+          { id: "g-append", startIndex: 0, endIndex: 1, failFast: false },
+        ],
+      };
+      const { exitCode, lines } = await runCli(false, tail);
+      assert.strictEqual(exitCode, 0);
+      const text = lines.join("\n");
+      assert.match(
+        text,
+        /3\s+appended\s+prompt lane one claude-cli \[parallel 3–4\]/
+      );
+      assert.match(
+        text,
+        /4\s+appended\s+prompt lane two claude-cli \[parallel 3–4\]/
+      );
     });
 
     test("a blocking problem exits with the usage code", async () => {
