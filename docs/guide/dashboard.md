@@ -177,13 +177,13 @@ Below the three rows, after a divider, the menu lists **step presets**: saved
 steps you can add in two taps. **Prompt presets**, **Script presets** and
 **Workflow presets** each open a list and appear only when they have something
 to offer. A row shows the preset's name and description, and a prompt preset
-also shows its harness and model when it sets them. Three presets are built in
-(`fix-tests`, `fix-lint` and `merge-branch`); others come from the
-`stepPresets` map in your user or workspace settings, or in the workflow
-itself. **Script presets** also lists, under **Condition presets**, every
-condition preset with `usedAs: any`: the workflow's own first, then those in
-your settings library that the workflow doesn't define. Choosing one adds a
-script step that refers to it, and a library preset is copied into the
+also shows its harness and model when it sets them. Five presets are built in
+(`fix-tests`, `fix-lint`, `fix-build`, `review-changes`, and `merge-branch`);
+others come from the `stepPresets` map in your user or workspace settings, or
+in the workflow itself. **Script presets** also lists, under **Condition
+presets**, every condition preset with `usedAs: any`: the workflow's own first,
+then those in your settings library that the workflow doesn't define. Choosing
+one adds a script step that refers to it, and a library preset is copied into the
 workflow's `conditions` at the same time (one undo removes both). **Workflow
 presets** also lists your **Favorite workflows** (every favorite except the
 workflow you are editing). A favorite that was started from a file adds a

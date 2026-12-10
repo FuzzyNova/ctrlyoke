@@ -248,6 +248,25 @@ suite("StepPresetMaterializer", () => {
       ).step as { name: string; prompt: string };
       assert.strictEqual(merged.name, "Merge release");
       assert.match(merged.prompt, /^Merge release into/);
+
+      const reviewPreset = BUILT_IN_STEP_PRESETS["review-changes"] as StepPreset;
+      const defaultReview = materializeStepPreset(reviewPreset).step as {
+        name: string;
+        prompt: string;
+      };
+      assert.strictEqual(defaultReview.name, "Review changes since main");
+      assert.match(defaultReview.prompt, /^Review the changes since main /);
+      const suppliedReview = materializeStepPreset(reviewPreset, {
+        params: { base: "release/2.x" },
+      }).step as { name: string; prompt: string };
+      assert.strictEqual(
+        suppliedReview.name,
+        "Review changes since release/2.x"
+      );
+      assert.match(
+        suppliedReview.prompt,
+        /^Review the changes since release\/2\.x /
+      );
     });
   });
 

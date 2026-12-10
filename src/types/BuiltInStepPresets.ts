@@ -42,6 +42,27 @@ export const BUILT_IN_STEP_PRESETS: Readonly<
       endCondition: COMMITTED_GATE.endCondition,
     },
   } satisfies StepPreset),
+  "fix-build": Object.freeze({
+    description: "Run the build or type check and fix every error",
+    conditions: COMMITTED_GATE.conditions,
+    step: {
+      name: "Fix build",
+      prompt:
+        "Run the project's build or type check, fix every error, and commit your changes.",
+      endCondition: COMMITTED_GATE.endCondition,
+    },
+  } satisfies StepPreset),
+  "review-changes": Object.freeze({
+    description: "Review changes since a base for bugs and fix what you find",
+    params: { base: { description: "Base branch or commit", default: "main" } },
+    conditions: COMMITTED_GATE.conditions,
+    step: {
+      name: "Review changes since {base}",
+      prompt:
+        "Review the changes since {base} for bugs, fix what you find, make sure the tests still pass, and commit what you change. If nothing needs changing, say so.",
+      endCondition: COMMITTED_GATE.endCondition,
+    },
+  } satisfies StepPreset),
   "merge-branch": Object.freeze({
     description: "Merge a branch, resolve conflicts and commit the merge",
     params: { branch: { description: "Branch to merge", default: "main" } },

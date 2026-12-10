@@ -129,6 +129,8 @@ describe("StepPresetsSection", () => {
     const userOrder = [
       "global-step-presets-row-fix-tests",
       "global-step-presets-row-fix-lint",
+      "global-step-presets-row-fix-build",
+      "global-step-presets-row-review-changes",
       "global-step-presets-row-merge-branch",
       "global-step-presets-row-own",
       "global-step-presets-row-hidden",
@@ -139,9 +141,9 @@ describe("StepPresetsSection", () => {
     cleanup();
     setup(SETTING_SCOPES.WORKSPACE);
     expect(rows()).toEqual([
-      ...userOrder.slice(0, 3),
+      ...userOrder.slice(0, 5),
       "global-step-presets-row-theirs",
-      ...userOrder.slice(3, 6),
+      ...userOrder.slice(5, 8),
     ]);
   });
 
