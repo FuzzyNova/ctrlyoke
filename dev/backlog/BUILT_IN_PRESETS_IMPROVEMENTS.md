@@ -5,7 +5,7 @@ built-in **step presets** ([Step presets](#step-presets)). The condition preset 
 questions were decided on 2026-12-10 (see [Decisions](#decisions)). Tier 1 is triaged;
 Tiers 2 and 3 are still a brainstorm.
 
-Last reviewed against code: 2026-12-10
+Last reviewed against code: 2026-12-10 (pass 2)
 
 **Related:** `dev/implemented/CONDITION_PRESETS_UX_PLAN.md` (the presets UI this extends),
 `dev/implemented/END_CONDITIONS.md`, `dev/implemented/PRE_CONDITION_PLAN.md`,
@@ -268,25 +268,46 @@ Decided with Nathan on 2026-12-10.
 
 ### Done
 
-Nothing yet. Pass 1 (2026-12-10) read the code and queued round 1.
+- **Round 1 (reviewed 2026-12-10, pass 2):** Rollout steps 1, 2 and 5 (docs) for the
+  condition presets.
+  - Foundation 1, ~2bd936394: `_runtime.stepStartHead` (`StepLifecycleRuntime`), recorded
+    by `WorkflowExecutor.ensureStepStartHead` before the pre-condition loop and before a
+    script step's attempts, and passed to pre-conditions, end conditions and script steps
+    as `CTRLYOKE_STEP_START_HEAD`.
+  - Foundation 2, ~8fc48c090: `src/core/conditions/BuiltInCheckers.ts` (registry, parser,
+    `describeCheckerProblem`), in-process dispatch in `EndConditionEvaluator.runChecker`,
+    the `unknown-built-in-check` load warning in `PromptFileParser`. Interactive script
+    steps whose script is `ctrlyoke:` run headless.
+  - Tier 1, ~aa29df16c: `src/core/conditions/GitConditionCheckers.ts` and the four presets
+    in `BUILT_IN_CONDITION_PRESETS`. Seeding, pickers, settings cards and library
+    replacement needed no per-name code.
+  - Docs and CHANGELOG, ~f93bfe2df.
+  - Review fixes, ~c4defe440: the checker timeout race used a `"timeout"` literal
+    (`find-hardcoded-strings` failed); the docs wrongly said a malformed `ctrlyoke:`
+    script runs as an ordinary script; five UI tests and one schema test still assumed
+    `committed` was the only built-in; diagnostics added to a sub-workflow continue test
+    that failed once under the full run and did not reproduce in 5 isolated runs under
+    load.
 
 ### Next
 
-- **Round 1 (queued 2026-12-10):** the foundations and the Tier 1 checkers.
-  1. Foundation 1: record the step's starting commit in `_runtime.stepStartHead` and expose
-     it as `CTRLYOKE_STEP_START_HEAD`.
-  2. Foundation 2: the `ctrlyoke:` checker scheme (registry, in-process dispatch in
-     `EndConditionEvaluator`, load-time warning, run-time internal error).
-  3. Tier 1 checkers and built-in presets: `made-commits`, `clean-tree`,
-     `no-git-operation`, `no-conflict-markers`.
-  4. Docs and `CHANGELOG.md` for the presets, the scheme and the variable.
-- **Round 2:** Rollout step 3: the orchestrator agent, the loop templates in
-  `src/templates/workflows/` and `.ctrlyoke/templates/`, `McpConditionPresetResolver.ts`
-  (`LANE_COMMIT_PRESET_NAME`, `formatUngatedAppendedStepsWarning`), the docs for them
-  (`docs/workflows/templates.md`), and the CHANGELOG. The step preset candidates
-  `fix-build` and `review-changes` can ride along.
-- **Round 3:** audit the whole spec against the code; Tier 2 waits for real workflows
-  to ask for it (Rollout step 4), so it is not part of completing this spec.
+- **Round 2 (queued 2026-12-10):** Rollout step 3 plus the round 1 test gaps.
+  1. Orchestrator: `McpConditionPresetResolver.ts` recommends `made-commits` for lanes
+     (falling back to `committed`), and `workflow-orchestrator.agent.md` attaches
+     `made-commits` to implementation/fix steps and lanes, `committed` to steps that may
+     change nothing.
+  2. Loop templates (`src/templates/workflows/` and `.ctrlyoke/templates/`): declare
+     `made-commits` and `clean-tree` in `_templateMeta.conditions`, replace the
+     hand-written clean-tree pre-conditions with `{ use: clean-tree }`, point their
+     prompts at `made-commits` for fix/implementation steps; `docs/workflows/templates.md`;
+     CHANGELOG **Changed** (the loops' use of `committed` shipped in v0.10.0).
+  3. Tests the spec's Testing section asks for that round 1 skipped: `stepStartHead`
+     survives Stop then Continue (read back from `_runtime`), and each `finalStep` pass
+     records its own.
+  4. Step presets `fix-build` and `review-changes`.
+- **Round 3:** audit the whole spec against the code; then mark it complete. Tier 2 waits
+  for real workflows to ask for it (Rollout step 4), so it is not part of completing this
+  spec.
 
 ### Decisions
 
@@ -310,4 +331,21 @@ Made by the orchestrator where the spec was silent (2026-12-10):
   `{ stdout, stderr, exitCode }`, so `$endCondition:stdout` and every operator work as
   they do for a shell script.
 - **`review-changes` (step preset), when it is built:** it fixes what it finds and is
-  gated by `committed`, as the candidates table says. No open question for Nathan yet.
+  gated by `committed`, as the candidates table says.
+- **`finalStep` passes share one `_runtime`** (found in round 1). `stepStartHead` is
+  cleared when a pass finishes without failing, so the next pass records its own; a
+  failed pass keeps it for Continue.
+- **Any `ctrlyoke:` script is a built-in check.** A name must match
+  `^[a-z][a-z0-9-]*$` and be the whole trimmed script; anything else after the prefix is
+  reported as an invalid reference (load warning, run-time internal error), never run
+  as a shell command.
+- **A checker's `params` are the condition's `env`** (preset params are merged into `env`
+  by `resolveConditionPreset`); its `env` is what ctrlyoke adds for a script
+  (`CTRLYOKE_VAR_*`, secrets, working file, start commit), not the host's `process.env`.
+- **`no-conflict-markers` compares the working tree** with the start commit, so it also
+  sees uncommitted edits to tracked files, but not untracked files.
+- **Open question for Nathan: the "Manage presets…" entry in condition pickers.**
+  `ConditionSourceSelect` shows it only when no preset fits the field. Built-ins now fit
+  both the pre-condition (`clean-tree`, `no-git-operation`) and the end condition, so at
+  the workflow properties panel and step drawer the entry never appears any more. Should
+  it always be offered? Left as is until you decide; nothing else depends on it.
