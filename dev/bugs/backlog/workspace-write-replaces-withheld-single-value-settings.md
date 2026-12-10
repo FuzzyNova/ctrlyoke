@@ -44,19 +44,57 @@ looks absent. `set()` merges withheld values back only for array-of-entries
 settings (`CtrlYokeConfigService.ts` ~474-498);
 `getWithheldWorkspaceSensitiveEntries` returns `[]` for anything else.
 
+## Decision (Nathan, 2026-12-09)
+
+Show the withheld state and ask before replacing it. Editing isn't blocked:
+replacing a committed workspace value is a legitimate action, and a denied value
+would otherwise leave the setting uneditable at Workspace scope forever. The
+replacement must be explicit, though, and never silent. Do not copy the
+entries-list merge: re-inserting withheld names into a single-value list
+changes its fingerprint, and the following `approveNewWorkspaceSensitiveValues`
+would then approve them. The "backstop only" option was considered and rejected
+as poor UX.
+
 ## Suggested Fix
 
-Needs a design decision, so not queued. Copying the entries-list merge is wrong
-here: re-inserting withheld names into a single-value list changes its
-fingerprint, and the following `approveNewWorkspaceSensitiveValues` would then
-approve them. A direction:
+Ready to fix:
 
-1. The host sends the withheld paths and map-entry names (e.g. an additive
-   `withheldWorkspacePaths` field on `GLOBAL_SETTINGS_LOADED`).
-2. The drawer shows "workspace value pending approval" rather than "inherited",
-   and asks before replacing it; the preset editors treat withheld names as taken.
-3. As a backstop, `set()` refuses (or requires an explicit confirm flag for) a
-   workspace write whose target holds a withheld value different from the new one.
+1. **Host → dashboard signal.** Add an additive, optional field to the
+   `GLOBAL_SETTINGS_LOADED` payload (`DashboardSettingsSync.ts`), for example
+   `withheldWorkspaceSettings`. It lists each withheld (pending or denied)
+   setting path and, for map settings (`conditionPresets`, `stepPresets`,
+   `worktreePresets`), the withheld entry names. Each item carries whether it is
+   pending or denied. Compute it in `WorkspaceSensitiveSettings.ts` alongside
+   `getWithheldWorkspaceSensitiveEntries`, so one function decides what is
+   withheld. Send names and states only, never the withheld values themselves.
+   Re-send it whenever trust decisions change.
+2. **Drawer.** For a withheld single-value setting, the Workspace tab shows
+   "Workspace value pending approval" (or "Workspace value denied") instead of
+   "Inherited". The first edit at Workspace scope opens a confirm: "This
+   replaces the value committed in `.ctrlyoke/settings.json`. Replace it?" On
+   confirm, the write goes out with an explicit replace flag (item 4).
+3. **Preset editors.** `applyScopedPresetEdit` (and the Add, Duplicate and
+   rename name checks) treat withheld names as taken at Workspace scope, with a
+   message saying a committed preset with that name is pending approval or was
+   denied. Replacing it on purpose goes through the same confirm and flag.
+4. **Backstop in `set()`.** In `CtrlYokeConfigService.set` (scope `workspace`),
+   refuse a write whose target path, or map entry, holds a withheld value
+   different from the new value, unless the caller passes an explicit
+   `replaceWithheld: true` option. The refusal is a typed error that the
+   dashboard shows as an ordinary settings-write failure. The existing
+   entries-list merge for `defaults.hooks`/`defaults.mcpServers` is unchanged.
+   Once a confirmed replace has written the new value,
+   `approveNewWorkspaceSensitiveValues` approves the new value (the user typed
+   it). The old value's decision record no longer matters.
+5. Keep the webview message contract additive: the new payload field is
+   optional, and the new write option defaults to off.
+
+Tests: `src/test/unit/CtrlYokeConfigService.test.ts` next to "preserves denied
+and undecided hook entries…". Cover both repros: the refusal without the flag,
+the replace with it, and the new value approved afterwards.
+`src/ui/webview-react/test/utils/presetLibraryWrites.test.ts` covers withheld
+names treated as taken. Add a dashboard test for the drawer's pending/denied
+label and the confirm.
 
 Tests: `src/test/unit/CtrlYokeConfigService.test.ts` next to "preserves denied
 and undecided hook entries…", and `src/ui/webview-react/test/utils/presetLibraryWrites.test.ts`.

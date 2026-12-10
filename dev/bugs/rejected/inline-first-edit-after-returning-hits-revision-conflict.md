@@ -2,7 +2,7 @@
 
 - **Found:** 2026-12-01 by the inline-workflow header review (Playwright, hosted dev dashboard)
 - **Area:** `src/core/orchestration/InlineProjectionService.ts`, `src/ui/webview-react/messaging/inlineProjectionMessageHandlers.ts`
-- **Severity:** low
+- **Resolution:** not reproducible: the original hosted-dashboard sequence, on both a draft and a completed run, saves the first edit after returning (2026-12-09)
 
 ## Symptom
 
@@ -145,3 +145,31 @@ throwing check, and no refresh/retry workaround is justified.
 The same-lineage real-run fixture approach is exhausted. The next step needs a
 hosted-dashboard reproduction with `diagnostics.verboseLogging` enabled to
 capture the `[WorkingFileManager]` revision lines.
+
+## Investigation (2026-12-09, hosted dashboard, closed)
+
+Replayed the reported steps in the hosted dev dashboard (Playwright, shared
+state, verbose logging on), checking the definition revision on disk after
+each edit:
+
+- **Draft lineage:** created a workflow with an inline step and queued an inner
+  step (disk revision 3). Clicked **New** from inside the inline view, chose the
+  workflow again in the switcher, reopened the inline view, and queued another
+  step. It saved first time (revision 3 → 4).
+- **Committed run (the state in the report):** an inline workflow of `echo`
+  script steps, run once to completion. An inline follow-up took run 1 to
+  revision 2. The same New → switcher → reopen sequence then queued the next
+  step, which saved first time (2 → 3), exactly where the report had
+  "expected 2, found 3". Repeating the round trip once more also saved
+  (4 → 5).
+
+Today's session logs contain no `Definition revision conflict` or
+`Rejecting local definition mutation` lines. Together with the four fixture
+variants above, none of which reproduced it, the bug is closed as not
+reproducible. If it comes back, capture the `[WorkingFileManager]` revision
+lines from the session log and reopen.
+
+Separately, after the first round trip on the committed run, the inline step
+list once failed to show the newly queued step until the page was reloaded.
+The tab title did count it, and the step was on disk. The second round trip
+showed it immediately, so this did not reproduce either.
