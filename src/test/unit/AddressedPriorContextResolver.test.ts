@@ -3,7 +3,10 @@ import * as fs from "fs/promises";
 import * as os from "os";
 import * as path from "path";
 import { suite, test, setup, teardown } from "mocha";
-import { AddressedPriorContextResolver } from "../../core/orchestration/AddressedPriorContextResolver";
+import {
+  AddressedPriorContextResolver,
+  createPriorContextResolver,
+} from "../../core/orchestration/AddressedPriorContextResolver";
 import { RunOutputResolver } from "../../core/orchestration/RunOutputResolver";
 import { WorkflowLineageRepository } from "../../core/orchestration/WorkflowLineageRepository";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
@@ -139,6 +142,42 @@ suite("AddressedPriorContextResolver", () => {
     }
     assert.strictEqual(sameRunCalls, 0);
     assert.deepStrictEqual(imported, []);
+  });
+
+  test("same-run final-step prior context excludes a settled attempt in its current pass", async () => {
+    const cutoffs: Array<RunReadCutoff | undefined> = [];
+    const outputResolver = {
+      resolvePriorContextItems: async (
+        _manifest: string,
+        _contexts: unknown,
+        _prompts: unknown,
+        _boundary: number,
+        _options: unknown,
+        _visited: unknown,
+        cutoff?: RunReadCutoff
+      ) => {
+        cutoffs.push(cutoff);
+        return cutoff?.finalStepPassesVisible === 1
+          ? [{ index: 0, stepKind: "prompt", prompt: "final", text: "pass 0 output", detail: "full" }]
+          : [];
+      },
+    } as unknown as RunOutputResolver;
+    const resolve = createPriorContextResolver({
+      workspaceRoot,
+      historyFilePath: "run/events.jsonl",
+      outputResolver,
+    });
+    const prompts = [{ prompt: "final" }];
+
+    const passOne = await resolve(["finalStepPrevious"], prompts, 0, 1);
+    const passZero = await resolve(["finalStepPrevious"], prompts, 0, 0);
+
+    assert.deepStrictEqual(passOne.map((item) => item.text), ["pass 0 output"]);
+    assert.deepStrictEqual(passZero, []);
+    assert.deepStrictEqual(cutoffs, [
+      { finalStepPassesVisible: 1 },
+      { finalStepPassesVisible: 0 },
+    ]);
   });
 
   test("an exact test lineage key cannot be imported as prior context", async () => {

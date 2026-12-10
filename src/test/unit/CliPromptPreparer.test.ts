@@ -1914,6 +1914,31 @@ suite("CliPromptPreparer", () => {
       } as unknown as WorkflowContext;
     }
 
+    test("forwards the running final-step pass to prior-context resolution", async () => {
+      let visiblePasses: number | undefined;
+      await createPreparer("use $finalStep").preparePrompt(
+        { prompt: "use $finalStep" } as PromptStep,
+        {
+          workflowName: "test-workflow",
+          promptIndex: 1,
+          allPrompts: [{ prompt: "first" } as PromptStep],
+          finalStepPassesVisible: 2,
+          resolvePriorContextItems: async (
+            _contexts: unknown,
+            _prompts: unknown,
+            _boundary: number,
+            finalStepPassesVisibleArg?: number
+          ) => {
+            visiblePasses = finalStepPassesVisibleArg;
+            return [];
+          },
+        } as unknown as WorkflowContext,
+        undefined,
+        undefined
+      );
+      assert.strictEqual(visiblePasses, 2);
+    });
+
     test("hands parent reads to the resolver as { parent } requests, apart from local ones", async () => {
       for (const [prompt, expected] of [
         [

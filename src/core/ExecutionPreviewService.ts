@@ -243,7 +243,8 @@ export interface ExecutionPreviewServiceOptions {
   readonly resolvePriorContextItems?: (
     contexts: readonly PriorContextRequest[],
     allPrompts: readonly WorkflowStep[],
-    promptIndex: number
+    promptIndex: number,
+    finalStepPassesVisible?: number
   ) => Promise<import("../core/HarnessIntegration").PriorContextItem[]>;
 }
 
@@ -1020,6 +1021,7 @@ export class ExecutionPreviewService {
       resolvedProperties: properties,
       workflowFile: workflow,
       hostCanProvidePty: this.options.hostCanProvidePty,
+      ...(target.isFinalStep ? { finalStepPassesVisible: 0 } : {}),
       ...(preflightMember
         ? {
             groupStartBoundary: this.parallelGroupStartBoundary(

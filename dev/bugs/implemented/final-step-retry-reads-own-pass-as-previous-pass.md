@@ -2,7 +2,7 @@
 
 - **Found:** 2026-12-09 by bug-hunt final step (pass 17)
 - **Area:** `src/core/orchestration/AddressedPriorContextResolver.ts` (`createPriorContextResolver`), `src/core/orchestration/RunOutputResolver.ts` (`resolvePriorContextItems`)
-- **Severity:** medium
+- **Resolution:** fixed in this commit
 
 ## Symptom
 

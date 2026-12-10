@@ -3283,6 +3283,9 @@ export class WorkflowExecutor {
           markNoTurnStarted: () => this.markNoTurnStarted(target),
           analyzeCompatibilityForPrompt: context.analyzeCompatibilityForPrompt,
           resolvePriorContextItems: context.resolvePriorContextItems,
+          ...(target.kind === FINAL_STEP_PHASES.FINAL_STEP
+            ? { finalStepPassesVisible: target.loopIndex }
+            : {}),
           releaseConflictingAiSession: context.releaseConflictingAiSession,
           ...(preflightMember
             ? {
@@ -6376,6 +6379,9 @@ export class WorkflowExecutor {
             analyzeCompatibilityForPrompt:
               context.analyzeCompatibilityForPrompt,
             resolvePriorContextItems: context.resolvePriorContextItems,
+            ...(target.kind === FINAL_STEP_PHASES.FINAL_STEP
+              ? { finalStepPassesVisible: target.loopIndex }
+              : {}),
             releaseConflictingAiSession: context.releaseConflictingAiSession,
             ...(target.kind === FINAL_STEP_PHASES.QUEUE
               ? {

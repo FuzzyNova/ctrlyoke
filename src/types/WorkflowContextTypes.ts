@@ -254,7 +254,8 @@ export interface WorkflowContext {
   resolvePriorContextItems?: (
     contexts: readonly PriorContextRequest[],
     allPrompts: readonly WorkflowStep[],
-    groupStartBoundary: number
+    groupStartBoundary: number,
+    finalStepPassesVisible?: number
   ) => Promise<PriorContextItem[]>;
   /**
    * Retire any *other* live harness process in this workflow that still owns
@@ -271,6 +272,8 @@ export interface WorkflowContext {
   ) => Promise<void>;
   /** Exclusive queue boundary used by grouped prior-context/session lookups. */
   groupStartBoundary?: number;
+  /** Final-step pass index; prior-context reads may see only earlier passes. */
+  finalStepPassesVisible?: number;
   /** Session resolution frozen by parallel-group preflight. */
   preflightSession?: { readonly sessionId?: string };
   /** Session ID from the most recent finalStep execution. Consumed by SessionResolver

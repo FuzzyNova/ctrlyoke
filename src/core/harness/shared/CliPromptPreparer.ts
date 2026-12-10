@@ -505,7 +505,8 @@ export class CliPromptPreparer {
               ...inlineRefs.map((ref) => inlinePriorContextRefToSelection(ref)),
             ],
             allPrompts,
-            workflowContext.groupStartBoundary ?? promptIndex
+            workflowContext.groupStartBoundary ?? promptIndex,
+            workflowContext.finalStepPassesVisible
           )
         : []
       : [];

@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Final-step retries and continues no longer read their own failed pass as previous final-step context.
 - `run --json` and `continue --json` no longer count worktree setup attempts as step attempts.
 - Untouched managed worktree branches are deleted after no-change runs and failed setup even when their base isn't merged into the source checkout's current branch.
 - Stopping a managed worktree run while Continue is still setting it up no longer merges work from the earlier, unfinished run.
