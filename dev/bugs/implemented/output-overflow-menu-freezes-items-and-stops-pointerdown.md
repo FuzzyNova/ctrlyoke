@@ -2,7 +2,7 @@
 
 - **Found:** 2026-12-09 by bug-hunt final step (pass 12)
 - **Area:** `src/ui/webview-react/components/layout/output-section/OutputSectionHeader.tsx`
-- **Severity:** low
+- **Resolution:** fixed in 66f9343e6
 
 ## Symptom
 

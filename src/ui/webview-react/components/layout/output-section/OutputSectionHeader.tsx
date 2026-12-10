@@ -375,8 +375,9 @@ export const OutputSectionHeader: React.FC<OutputSectionHeaderProps> = ({
               <button
                 ref={overflowTriggerRef}
                 type="button"
-                // The menu closes on any document pointerdown; keep this one
-                // from closing it first so the click toggles it shut.
+                // The menu closes on any document pointerdown, which also
+                // closes other open menus. Remember whether it was open so
+                // the click that follows toggles it shut, not open again.
                 onPointerDown={() => {
                   wasOpenOnPointerDown.current = overflowAnchor !== null;
                 }}
