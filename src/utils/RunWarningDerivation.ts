@@ -5,6 +5,10 @@ import {
 } from "../types/DashboardConstants";
 import type { OutputExecutionTarget } from "../types/OutputHistoryTypes";
 import type { RunWarning } from "../types/CtrlYokeTypes";
+import {
+  TIMELINE_EVENT_TYPES,
+  type WorkflowTimelineEvent,
+} from "../types/WorkflowTimelineTypes";
 import { formatFinalPassPhrase } from "./FinalStepLabels";
 
 /** One refused ctrlyoke MCP mutation, as the timeline recorded it. */
@@ -20,6 +24,74 @@ export interface RunWarningFacts {
   refusals: readonly RecordedMcpMutationRefusal[];
   /** Highest 0-based final-step pass the run started, if any ran. */
   lastFinalPassIndex?: number;
+}
+
+/** Mutable accumulator used by both streaming scans and incremental updates. */
+export interface MutableRunWarningFacts {
+  refusals: RecordedMcpMutationRefusal[];
+  lastFinalPassIndex?: number;
+}
+
+export function createEmptyRunWarningFacts(): MutableRunWarningFacts {
+  return { refusals: [] };
+}
+
+/**
+ * Fold one timeline event into `facts` in place. Returns true when the event
+ * changed the warning inputs (an `mcpMutationRefused` event or a higher
+ * final-step pass index).
+ */
+export function foldTimelineEventIntoRunWarningFacts(
+  facts: MutableRunWarningFacts,
+  event: WorkflowTimelineEvent
+): boolean {
+  let changed = false;
+  if (event.eventType === TIMELINE_EVENT_TYPES.MCP_MUTATION_REFUSED) {
+    facts.refusals.push({
+      tool: event.payload.tool,
+      reason: event.payload.reason,
+      target: event.target,
+    });
+    changed = true;
+  }
+  if (
+    "target" in event &&
+    event.target.kind === FINAL_STEP_PHASES.FINAL_STEP &&
+    (facts.lastFinalPassIndex === undefined ||
+      event.target.loopIndex > facts.lastFinalPassIndex)
+  ) {
+    facts.lastFinalPassIndex = event.target.loopIndex;
+    changed = true;
+  }
+  return changed;
+}
+
+/** Whether an event can affect derived warnings (for cold-cache change detection). */
+export function isRunWarningRelevantTimelineEvent(
+  event: WorkflowTimelineEvent
+): boolean {
+  return (
+    event.eventType === TIMELINE_EVENT_TYPES.MCP_MUTATION_REFUSED ||
+    ("target" in event && event.target.kind === FINAL_STEP_PHASES.FINAL_STEP)
+  );
+}
+
+/** Value equality over derived warning lists. */
+export function sameRunWarnings(
+  a: readonly RunWarning[],
+  b: readonly RunWarning[]
+): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (
+      a[i].kind !== b[i].kind ||
+      a[i].step !== b[i].step ||
+      a[i].message !== b[i].message
+    ) {
+      return false;
+    }
+  }
+  return true;
 }
 
 /** The `--step` selector of a final-step pass (1-based pass number). */

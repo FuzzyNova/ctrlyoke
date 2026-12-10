@@ -28,6 +28,8 @@ import { FINAL_STEP_PHASES, MESSAGE_TYPES } from "@/types/messages";
 import {
   EXECUTION_STATES,
   INLINE_FRAME_MODES,
+  RUN_END_REASON_KINDS,
+  RUN_WARNING_KINDS,
   WORKFLOW_VIEW_ADDRESS_KIND,
 } from "@root/types/DashboardConstants";
 import type {
@@ -348,6 +350,124 @@ describe("a run-mode inline frame", () => {
         })
       );
       expect(useUiStore.getState().shownRunSummary).toEqual(settled);
+    });
+
+    it("updates top-level runSummaries endReason and runWarnings in place without reloading the view", () => {
+      const topLevelSummary = {
+        workflowKey: "parent",
+        runRef: "run-1",
+        runDirectory: "/runs/parent/run-1",
+        runId: 1,
+        startedAt: 1000,
+        executionState: EXECUTION_STATES.RUNNING,
+        definitionRevision: 1,
+        stepCount: 1,
+        hasMixedHarnesses: false,
+        hasMixedModels: false,
+        importedFrom: { kind: "runBundle", sourcePath: "/tmp/bundle.zip" },
+      };
+      act(() =>
+        dispatch(MESSAGE_TYPES.RUN_VIEW_LOADED, {
+          address: BASE,
+          workingFile: {
+            steps: [{ prompt: "base" }],
+            definitionRevision: 4,
+            _runtime: { executionState: EXECUTION_STATES.RUNNING },
+          },
+          runSummaries: [topLevelSummary],
+          executionRunRef: "run-1",
+          workflowProperties: {},
+          descriptorRevision: 2,
+        })
+      );
+      expect(useUiStore.getState().runWarnings).toEqual([]);
+      expect(useUiStore.getState().runSummaries[0].endReason).toBeUndefined();
+
+      const warning = {
+        kind: RUN_WARNING_KINDS.FINAL_STEP_QUEUEING_REFUSED,
+        step: "final:1",
+        message:
+          "The final step pass 1 called append_step, but ctrlyoke refused it.",
+      };
+      // Live warnings-only push while the run is still running.
+      act(() =>
+        dispatch(MESSAGE_TYPES.SHOWN_RUN_SUMMARY_UPDATED, {
+          run: { workflowKey: "parent", runRef: "run-1" },
+          runWarnings: [warning],
+        })
+      );
+      expect(useUiStore.getState().runWarnings).toEqual([warning]);
+      expect(useUiStore.getState().runSummaries[0].executionState).toBe(
+        EXECUTION_STATES.RUNNING
+      );
+
+      // Settlement push with endReason and warnings.
+      const endReason = {
+        kind: RUN_END_REASON_KINDS.HARNESS_QUOTA_EXHAUSTED,
+        step: "0",
+        resumable: true,
+        resumeAt: "2026-12-10T19:17:00.000Z",
+        nextCommand: "ctrlyoke continue --workflow parent --run run-1",
+      };
+      act(() =>
+        dispatch(MESSAGE_TYPES.SHOWN_RUN_SUMMARY_UPDATED, {
+          run: { workflowKey: "parent", runRef: "run-1" },
+          summary: {
+            ...topLevelSummary,
+            importedFrom: undefined,
+            executionState: EXECUTION_STATES.ERROR,
+            endReason,
+          },
+          runWarnings: [warning],
+        })
+      );
+      const updated = useUiStore.getState().runSummaries[0];
+      expect(updated.executionState).toBe(EXECUTION_STATES.ERROR);
+      expect(updated.endReason).toEqual(endReason);
+      expect(updated.importedFrom).toEqual(topLevelSummary.importedFrom);
+      expect(useUiStore.getState().runWarnings).toEqual([warning]);
+
+      // Continuing the failed run in place clears the stale endReason immediately.
+      act(() => {
+        useUiStore.getState().markExecutionRunFinished(EXECUTION_STATES.ERROR);
+        useUiStore.getState().markExecutionRunStarted();
+      });
+      expect(useUiStore.getState().runSummaries[0].executionState).toBe(
+        EXECUTION_STATES.RUNNING
+      );
+      expect(useUiStore.getState().runSummaries[0].endReason).toBeUndefined();
+    });
+
+    it("drops a top-level summary push for a run the client is not viewing", () => {
+      act(() =>
+        dispatch(MESSAGE_TYPES.RUN_VIEW_LOADED, {
+          address: BASE,
+          workingFile: { steps: [{ prompt: "base" }], definitionRevision: 4 },
+          runSummaries: [
+            {
+              workflowKey: "parent",
+              runRef: "run-1",
+              runId: 1,
+              executionState: EXECUTION_STATES.COMPLETED,
+            },
+          ],
+          workflowProperties: {},
+          descriptorRevision: 2,
+        })
+      );
+      act(() =>
+        dispatch(MESSAGE_TYPES.SHOWN_RUN_SUMMARY_UPDATED, {
+          run: { workflowKey: "parent", runRef: "run-2" },
+          runWarnings: [
+            {
+              kind: RUN_WARNING_KINDS.FINAL_STEP_QUEUEING_REFUSED,
+              step: "final:1",
+              message: "Refused on another run.",
+            },
+          ],
+        })
+      );
+      expect(useUiStore.getState().runWarnings).toEqual([]);
     });
   });
 

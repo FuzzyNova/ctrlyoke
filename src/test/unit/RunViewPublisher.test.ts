@@ -20,9 +20,13 @@ import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import {
   CLI_EVENT_TYPES,
   EXECUTION_STATES,
+  FAILURE_KINDS,
   MESSAGE_TYPES,
+  PROMPT_TERMINAL_STATUS,
   RESOLVED_WORKFLOW_SOURCE_STATES,
+  RUN_END_REASON_KINDS,
   RUN_UNAVAILABLE_NOTICES,
+  RUN_WARNING_KINDS,
   STEP_KEY_FORMAT,
   WORKFLOW_ACTION_FAILURE_REASONS,
   WORKFLOW_VIEW_ADDRESS_KIND,
@@ -37,6 +41,10 @@ import type {
 import { requireLineageViewAddress } from "../../utils/WorkflowViewAddress";
 import type { RunAddress } from "../../types/SubWorkflowTypes";
 import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
+import { RunMetadataScanner } from "../../core/orchestration/RunMetadataScanner";
+import { clearRunWarningsCache } from "../../core/orchestration/RunWarningsCache";
+import { clearRunSummaryCache } from "../../core/orchestration/RunSummaryCache";
+import { TIMELINE_EVENT_TYPES } from "../../types/WorkflowTimelineTypes";
 import {
   writeJoinedRunFileFixture,
   childRunFilePath,
@@ -2534,5 +2542,254 @@ suite("RunViewPublisher child row lifecycle", () => {
     assert.strictEqual(registry.getViewedWorkflowId("client"), null);
     assert.ok(!(publisher as any).childViewClients.has("client"));
     assert.ok(!(publisher as any).shownRuns.has("client"));
+    publisher.dispose();
+  });
+
+  test("a settled top-level run pushes endReason and warnings to every viewer without reloading the view", async () => {
+    const { publisher, parent, root } = await setUpRun(true);
+    const panelSent: any[] = [];
+    const browserSent: any[] = [];
+    const otherSent: any[] = [];
+    const otherRun = await createRunParent(
+      root,
+      [{ prompt: "other" } as WorkflowStep],
+      0
+    );
+    try {
+      await publisher.loadRunViewForClient(
+        parent.runAddress,
+        (message) => panelSent.push(message),
+        "panel"
+      );
+      await publisher.loadRunViewForClient(
+        parent.runAddress,
+        (message) => browserSent.push(message),
+        "browser-1"
+      );
+      await publisher.loadRunViewForClient(
+        otherRun.runAddress,
+        (message) => otherSent.push(message),
+        "browser-other"
+      );
+      panelSent.length = 0;
+      browserSent.length = 0;
+      otherSent.length = 0;
+
+      // Record a refusal during the final step and settle the run in ERROR.
+      const historyManager = new OutputHistoryManager(root);
+      const manifestPath = historyManager.getHistoryFilePath({
+        workflowKey: parent.runAddress.workflowKey,
+        runRef: parent.runAddress.runRef,
+      });
+      await historyManager.appendMcpMutationRefusal(
+        manifestPath,
+        { kind: FINAL_STEP_PHASES.FINAL_STEP, loopIndex: 0 },
+        {
+          tool: "append_step",
+          reason: "the attached run is no longer executing.",
+        }
+      );
+
+      const workingFile = JSON.parse(await fs.readFile(parent.runPath, "utf8"));
+      workingFile._runtime = {
+        ...workingFile._runtime,
+        executionState: EXECUTION_STATES.ERROR,
+      };
+      workingFile.steps[0]._runtime = {
+        ...workingFile.steps[0]._runtime,
+        terminalStatus: PROMPT_TERMINAL_STATUS.FAILED,
+        failureKind: FAILURE_KINDS.HARNESS_ERROR,
+        failureMessage: "You've hit your usage limit.",
+      };
+      await fs.writeFile(parent.runPath, JSON.stringify(workingFile), "utf8");
+      clearRunSummaryCache();
+
+      publisher.scheduleShownRunSummary(
+        {
+          workflowKey: parent.runAddress.workflowKey,
+          runRef: parent.runAddress.runRef,
+        },
+        { immediate: true }
+      );
+      const hasSummaryUpdate = (messages: any[]) =>
+        messages.some(
+          (m) =>
+            m.type === MESSAGE_TYPES.SHOWN_RUN_SUMMARY_UPDATED &&
+            m.summary !== undefined
+        );
+      for (
+        let waited = 0;
+        (!hasSummaryUpdate(panelSent) || !hasSummaryUpdate(browserSent)) &&
+        waited < 5000;
+        waited += 25
+      ) {
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+
+      for (const sent of [panelSent, browserSent]) {
+        assert.strictEqual(
+          sent.filter((m) => m.type === MESSAGE_TYPES.RUN_VIEW_LOADED).length,
+          0,
+          "live push must not reload the full run view"
+        );
+        const summaryUpdate = sent.find(
+          (m) =>
+            m.type === MESSAGE_TYPES.SHOWN_RUN_SUMMARY_UPDATED &&
+            m.summary !== undefined
+        );
+        assert.ok(summaryUpdate, "expected SHOWN_RUN_SUMMARY_UPDATED push");
+        assert.deepStrictEqual(summaryUpdate.run, {
+          workflowKey: parent.runAddress.workflowKey,
+          runRef: parent.runAddress.runRef,
+        });
+        assert.strictEqual(
+          summaryUpdate.summary.executionState,
+          EXECUTION_STATES.ERROR
+        );
+        assert.strictEqual(
+          summaryUpdate.summary.endReason?.kind,
+          RUN_END_REASON_KINDS.HARNESS_QUOTA_EXHAUSTED
+        );
+        assert.ok(
+          summaryUpdate.summary.endReason?.nextCommand.includes(
+            `ctrlyoke continue --workflow ${parent.runAddress.workflowKey} --run ${parent.runAddress.runRef}`
+          )
+        );
+        assert.strictEqual(summaryUpdate.runWarnings?.length, 1);
+        assert.strictEqual(
+          summaryUpdate.runWarnings?.[0].kind,
+          RUN_WARNING_KINDS.FINAL_STEP_QUEUEING_REFUSED
+        );
+      }
+      assert.deepStrictEqual(
+        otherSent.filter(
+          (m) => m.type === MESSAGE_TYPES.SHOWN_RUN_SUMMARY_UPDATED
+        ),
+        [],
+        "clients viewing another run must not receive the push"
+      );
+    } finally {
+      publisher.dispose();
+    }
+  });
+
+  test("pushes live warnings immediately on mcpMutationRefused and clears them on a later final-step pass", async () => {
+    const { publisher, parent, root } = await setUpRun(true);
+    const sent: any[] = [];
+    try {
+      await publisher.loadRunViewForClient(
+        parent.runAddress,
+        (message) => sent.push(message),
+        "client"
+      );
+      sent.length = 0;
+
+      const historyManager = new OutputHistoryManager(root);
+      const manifestPath = historyManager.getHistoryFilePath({
+        workflowKey: parent.runAddress.workflowKey,
+        runRef: parent.runAddress.runRef,
+      });
+
+      await historyManager.appendMcpMutationRefusal(
+        manifestPath,
+        { kind: FINAL_STEP_PHASES.FINAL_STEP, loopIndex: 0 },
+        {
+          tool: "append_step",
+          reason: "the attached run is no longer executing.",
+        }
+      );
+
+      const added = sent.filter(
+        (m) => m.type === MESSAGE_TYPES.SHOWN_RUN_SUMMARY_UPDATED
+      );
+      assert.strictEqual(added.length, 1);
+      assert.strictEqual(added[0].summary, undefined);
+      assert.strictEqual(added[0].runWarnings?.length, 1);
+      assert.strictEqual(added[0].runWarnings?.[0].step, "final:1");
+
+      await historyManager.appendStatusMessage(
+        manifestPath,
+        { kind: FINAL_STEP_PHASES.FINAL_STEP, loopIndex: 1 },
+        { message: "pass 2", severity: "info", timestamp: 500 }
+      );
+
+      const updates = sent.filter(
+        (m) => m.type === MESSAGE_TYPES.SHOWN_RUN_SUMMARY_UPDATED
+      );
+      assert.strictEqual(updates.length, 2);
+      assert.deepStrictEqual(updates[1].runWarnings, []);
+    } finally {
+      publisher.dispose();
+    }
+  });
+
+  test("repeat loadRunViewForClient does not rescan settled warnings until events.jsonl grows", async () => {
+    const { publisher, parent, root } = await setUpRun(true);
+    clearRunWarningsCache();
+    const originalScan = RunMetadataScanner.prototype.findRunWarningFacts;
+    let scanCount = 0;
+    RunMetadataScanner.prototype.findRunWarningFacts = async function (
+      this: RunMetadataScanner,
+      manifestPath: string
+    ) {
+      scanCount += 1;
+      return originalScan.call(this, manifestPath);
+    };
+    const snapshots: any[] = [];
+    const send = (message: unknown) => {
+      if (
+        (message as { type?: string }).type === MESSAGE_TYPES.RUN_VIEW_LOADED
+      ) {
+        snapshots.push(message);
+      }
+    };
+    try {
+      await publisher.loadRunViewForClient(parent.runAddress, send, "client");
+      assert.strictEqual(scanCount, 1);
+      assert.strictEqual(snapshots[0].runWarnings, undefined);
+
+      await publisher.loadRunViewForClient(parent.runAddress, send, "client");
+      assert.strictEqual(
+        scanCount,
+        1,
+        "repeat view load of unchanged run must reuse cached warnings"
+      );
+
+      const manifestPath = WorkflowPaths.runAddressManifestPath(root, {
+        workflowKey: parent.runAddress.workflowKey,
+        runRef: parent.runAddress.runRef,
+      });
+      const eventsPath =
+        TimelineRecorder.getEventsPathFromManifestPath(manifestPath);
+      await fs.appendFile(
+        eventsPath,
+        `${JSON.stringify({
+          eventType: TIMELINE_EVENT_TYPES.MCP_MUTATION_REFUSED,
+          workflowId: parent.runAddress.workflowKey,
+          runId: 1,
+          sequence: 99,
+          timestampMs: 900,
+          target: { kind: FINAL_STEP_PHASES.FINAL_STEP, loopIndex: 0 },
+          payload: {
+            tool: "append_step",
+            reason: "the attached run is no longer executing.",
+          },
+        })}\n`,
+        "utf8"
+      );
+
+      await publisher.loadRunViewForClient(parent.runAddress, send, "client");
+      assert.strictEqual(
+        scanCount,
+        2,
+        "grown events.jsonl must re-scan on the next view load"
+      );
+      assert.strictEqual(snapshots[2].runWarnings?.length, 1);
+      assert.strictEqual(snapshots[2].runWarnings?.[0].step, "final:1");
+    } finally {
+      RunMetadataScanner.prototype.findRunWarningFacts = originalScan;
+      clearRunWarningsCache();
+      publisher.dispose();
+    }
   });
 });

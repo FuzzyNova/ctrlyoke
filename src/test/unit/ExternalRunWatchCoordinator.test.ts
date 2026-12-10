@@ -19,18 +19,28 @@ import { OutputHistoryManager } from "../../core/orchestration/OutputHistoryMana
 import type {
   QueueState,
   RunRef,
+  RunWarning,
   RunnerHostIdentity,
   WorkflowKey,
+  WorkflowRunAddress,
   WorkflowSummary,
 } from "../../types/CtrlYokeTypes";
 import {
   EXECUTION_STATES,
   FINAL_STEP_PHASES,
   OUTPUT_HISTORY_KINDS,
+  RUN_WARNING_KINDS,
   RUNNER_IDS,
   STEP_STATUS,
   type ExecutionState,
 } from "../../types/DashboardConstants";
+import {
+  clearRunSummaryCache,
+  lookupRunSummary,
+  stampRunFiles,
+  storeRunSummary,
+} from "../../core/orchestration/RunSummaryCache";
+import { clearRunWarningsCache } from "../../core/orchestration/RunWarningsCache";
 import type { IDashboardSink } from "../../types/IDashboardSink";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { WorkflowLockManager } from "../../utils/WorkflowLockManager";
@@ -160,6 +170,14 @@ class TestHost implements ExternalRunWatchHost {
   readonly retired: string[] = [];
   readonly rebound: Array<{ workflowKey: WorkflowKey; runRef: RunRef }> = [];
   readonly refreshed: WorkflowKey[] = [];
+  readonly summaryChanged: Array<{
+    run: WorkflowRunAddress;
+    options?: { immediate?: boolean };
+  }> = [];
+  readonly warningsChanged: Array<{
+    run: WorkflowRunAddress;
+    warnings: RunWarning[];
+  }> = [];
   readonly outputHistoryManager: OutputHistoryManager;
   readonly runnerHostIdentity: RunnerHostIdentity;
   constructor(
@@ -204,6 +222,20 @@ class TestHost implements ExternalRunWatchHost {
 
   async refreshExternalRunViews(workflowKey: WorkflowKey): Promise<void> {
     this.refreshed.push(workflowKey);
+  }
+
+  notifyExternalRunSummaryChanged(
+    run: WorkflowRunAddress,
+    options?: { immediate?: boolean }
+  ): void {
+    this.summaryChanged.push({ run, options });
+  }
+
+  notifyExternalRunWarningsChanged(
+    run: WorkflowRunAddress,
+    warnings: RunWarning[]
+  ): void {
+    this.warningsChanged.push({ run, warnings });
   }
 
   saveState(): Promise<void> {
@@ -1185,7 +1217,116 @@ suite("ExternalRunWatchCoordinator dashboard state", () => {
           { index: 3, state: STEP_STATUS.FAILED },
         ]
       );
+      assert.deepStrictEqual(host.summaryChanged, [
+        {
+          run: { workflowKey: run.workflowKey, runRef: run.runRef },
+          options: { immediate: true },
+        },
+      ]);
     } finally {
+      await fs.rm(workspace, { recursive: true, force: true });
+    }
+  });
+
+  test("invalidates cached summary on lock-deleted finish and pushes live warnings on watch output", async () => {
+    const workspace = await fs.mkdtemp(
+      path.join(os.tmpdir(), "ctrlyoke-coordinator-live-warnings-")
+    );
+    const originalStart = ExternalRunWatchSession.prototype.start;
+    ExternalRunWatchSession.prototype.start = async () => undefined;
+    clearRunSummaryCache();
+    clearRunWarningsCache();
+    try {
+      const run = await createLiveRun(
+        workspace,
+        RUNNER_IDS.CLI,
+        "external-live-warnings"
+      );
+      const { coordinator, host } = createCoordinator(workspace);
+      assert.strictEqual(
+        await coordinator.startExternalRunWatchSessionIfExternal(
+          run.filePath,
+          workspace
+        ),
+        true
+      );
+      const historyManager = host.getOutputHistoryManager();
+      const historyPath = coordinator
+        .getEntry(run.workflowKey)!
+        .session.getActiveHistoryFilePath();
+      const warning: RunWarning = {
+        kind: RUN_WARNING_KINDS.FINAL_STEP_QUEUEING_REFUSED,
+        step: "final:1",
+        message:
+          "The final step pass 1 called append_step, but ctrlyoke refused it.",
+      };
+      let currentWarnings: RunWarning[] = [];
+      historyManager.loadHistory = async () => historyWithCliOutput("step 1");
+      historyManager.findRunWarnings = async () => currentWarnings;
+
+      // No warnings yet -> no warning push.
+      await coordinator.replayExternalWatchHistoryFile(
+        run.workflowKey,
+        historyPath
+      );
+      assert.deepStrictEqual(host.warningsChanged, []);
+
+      // Warning appears -> pushed once; repeat output with same warning does not re-push.
+      currentWarnings = [warning];
+      await coordinator.replayExternalWatchHistoryFile(
+        run.workflowKey,
+        historyPath
+      );
+      await coordinator.replayExternalWatchHistoryFile(
+        run.workflowKey,
+        historyPath
+      );
+      assert.strictEqual(host.warningsChanged.length, 1);
+      assert.deepStrictEqual(host.warningsChanged[0], {
+        run: { workflowKey: run.workflowKey, runRef: run.runRef },
+        warnings: [warning],
+      });
+
+      // Seed RunSummaryCache at the current stamp to verify handleExternalRunFinished drops it.
+      const runDir = path.dirname(run.filePath);
+      const stamp = await stampRunFiles(historyPath, run.filePath);
+      storeRunSummary(runDir, stamp, {
+        manifestExecutionState: EXECUTION_STATES.RUNNING,
+        summary: {
+          workflowKey: run.workflowKey,
+          runRef: run.runRef,
+          runDirectory: runDir,
+          runId: 1,
+          startedAt: 1,
+          executionState: EXECUTION_STATES.RUNNING,
+          definitionRevision: 1,
+          stepCount: 1,
+          hasMixedHarnesses: false,
+          hasMixedModels: false,
+        },
+      });
+      assert.ok(lookupRunSummary(runDir, stamp));
+
+      await coordinator.handleExternalRunFinished(
+        run.workflowKey,
+        run.filePath,
+        "lock-deleted"
+      );
+      assert.strictEqual(
+        lookupRunSummary(runDir, stamp),
+        undefined,
+        "handleExternalRunFinished must invalidate the cached running summary"
+      );
+      assert.deepStrictEqual(host.summaryChanged, [
+        {
+          run: { workflowKey: run.workflowKey, runRef: run.runRef },
+          options: { immediate: true },
+        },
+      ]);
+    } finally {
+      ExternalRunWatchSession.prototype.start = originalStart;
+      clearRunSummaryCache();
+      clearRunWarningsCache();
       await fs.rm(workspace, { recursive: true, force: true });
     }
   });

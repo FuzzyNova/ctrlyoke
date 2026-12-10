@@ -241,6 +241,7 @@ import {
 } from "../utils/SecretResolver";
 import { OutputHistoryManager } from "./orchestration/OutputHistoryManager";
 import { clearRunSummaryCache } from "./orchestration/RunSummaryCache";
+import { clearRunWarningsCache } from "./orchestration/RunWarningsCache";
 import { EndConditionEvaluator } from "./EndConditionEvaluator";
 import * as WorkflowPaths from "../utils/WorkflowPaths";
 import { changesMessageRunAddress } from "../utils/ChangesMessageRunAddress";
@@ -845,6 +846,9 @@ export class WorkflowOrchestrator
           this.runViewPublisherInstance?.scheduleShownChildSummary(child);
         }
       },
+      runSummaryChanged: (run) => {
+        this.runViewPublisherInstance?.scheduleShownRunSummary(run);
+      },
       viewAddressChanged: (clientId) =>
         this.runViewPublisherInstance?.dropClientPin(clientId),
       viewAddressUpdated: (clientId) => {
@@ -1277,6 +1281,12 @@ export class WorkflowOrchestrator
           send,
           this.PANEL_CLIENT_ID
         );
+      },
+      notifyExternalRunSummaryChanged: (run, options) => {
+        this.runViewPublisherInstance?.scheduleShownRunSummary(run, options);
+      },
+      notifyExternalRunWarningsChanged: (run, warnings) => {
+        this.runViewPublisherInstance?.publishShownRunWarnings(run, warnings);
       },
       workspaceRoot: this.currentWorkspaceFolderPath,
       saveState: () => this.saveState(),
@@ -9099,9 +9109,10 @@ export class WorkflowOrchestrator
     // Cancels any in-flight provider quota probe so its subprocess cannot
     // outlive the host (workspace close, extension deactivate).
     this.harnessUsageService?.dispose();
-    // The run-summary cache is module-level, so nothing else drops it when the
-    // host tears down (workspace close, extension deactivate).
+    // The run-summary and warnings caches are module-level, so nothing else
+    // drops them when the host tears down (workspace close, extension deactivate).
     clearRunSummaryCache();
+    clearRunWarningsCache();
     Log.debug("[WorkflowOrchestrator] WorkflowOrchestrator disposed");
   }
 

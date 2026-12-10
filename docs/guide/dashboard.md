@@ -285,7 +285,9 @@ cancelled, skipped or no turn started. “No turn started” means the harness
 handled the submitted input itself (for example, a TUI command such as
 `/config`) before an AI turn began. Disabled steps are greyed out. Parallel groups appear as a
 boxed group with a **Fail Fast** toggle, and the final step sits in its own
-footer at the bottom.
+footer at the bottom. If the final step's last pass tried to queue, edit,
+remove, or reorder steps and ctrlyoke refused the call, a warning appears
+above the final step's status row right away.
 
 - Click a step to open it in the prompt editor.
 - Drag a pending step by its handle to reorder it.

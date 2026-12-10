@@ -40,6 +40,7 @@ import {
   IN_FLIGHT_EXECUTION_STATES,
   TERMINAL_SESSION_STATUS,
   WORKFLOW_VIEW_ADDRESS_KIND,
+  type ExecutionState,
   type HarnessId,
 } from "../../types/DashboardConstants";
 import type { IDashboardSink } from "../../types/IDashboardSink";
@@ -157,10 +158,15 @@ export interface WorkflowInstanceRegistryHost extends WorkflowInstanceRegistryBu
   readonly observeWorkflowActivity: (summary: WorkflowSummary) => void;
   /**
    * A child run's progress changed, so its parent's summary rows refresh.
-   * `settled` is set once the child's execution is over: a client showing that
-   * child needs its final summary too.
+   * `settled` is set once the child's execution is over or paused: a client
+   * showing that child needs its fresh summary and warnings too.
    */
   readonly childProgress?: (child: ChildRunAddress, settled: boolean) => void;
+  /**
+   * A top-level run reached a terminal or paused state: every client showing
+   * it needs its fresh summary (`endReason`, totals) and warnings pushed.
+   */
+  readonly runSummaryChanged?: (run: RunAddress) => void;
   /**
    * A resident instance's queue changed: inline projections open on its draft
    * (`runRef: null`) or run re-resolve against it (design §3).
@@ -933,7 +939,10 @@ export class WorkflowInstanceRegistry
       }
     });
     let lastLineageIdentity = "";
+    let lastStatus: ExecutionState | undefined;
     instance.promptQueue.onDidChangeState((state) => {
+      const previousStatus = lastStatus;
+      lastStatus = state.status;
       host.ensureCoordinationWatchSession(instance.getExecutionRoot());
       if (host.getActiveWorkflowId() === instance.id) {
         host.fireActiveQueueStateChanged(state);
@@ -944,7 +953,8 @@ export class WorkflowInstanceRegistry
         this.foldDescendantAttention(state.childRun);
         host.childProgress?.(
           state.childRun,
-          isSpentExecutionOwnerState(state.status)
+          isSpentExecutionOwnerState(state.status) ||
+            state.status === EXECUTION_STATES.PAUSED
         );
         return;
       }
@@ -1037,6 +1047,18 @@ export class WorkflowInstanceRegistry
         state.status === EXECUTION_STATES.COMPLETED
       ) {
         host.syncExecutingRunViews(instance);
+      }
+      if (
+        state.workflowKey &&
+        state.runRef &&
+        state.status !== previousStatus &&
+        (isSpentExecutionOwnerState(state.status) ||
+          state.status === EXECUTION_STATES.PAUSED)
+      ) {
+        host.runSummaryChanged?.({
+          workflowKey: state.workflowKey,
+          runRef: state.runRef,
+        });
       }
       if (
         inRegistry &&

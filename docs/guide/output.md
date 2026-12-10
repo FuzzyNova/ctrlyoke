@@ -25,10 +25,12 @@ right-click menu. Below it, in the order they happened:
 | Stats                     | Context window use, tokens, an estimated cost, the session ID, the duration, and **Copy response** (**Copy output** for a script step). See [Reading a step's token counts](/guide/usage-and-stats#token-counts). |
 
 A banner at the top names the run, when it started, how long it has run, its
-state and its token total. It scrolls away with the output; click its pin to
+state, and its token total. It scrolls away with the output; click its pin to
 keep it at the top of the pane instead, and click again to unpin it. While you look at an earlier
 run of a workflow that is running now, the banner has a **Back to Live** link.
-For a run in a [worktree](/workflows/worktrees), the banner also shows the
+When a run stops or fails, the banner updates in place with why it ended (including
+a usage-limit reset time when known) and a copyable `ctrlyoke continue` command or
+next step. For a run in a [worktree](/workflows/worktrees), the banner also shows the
 worktree and whether its changes were merged.
 
 Each step header is a single line: a long step name, then the model name, is
