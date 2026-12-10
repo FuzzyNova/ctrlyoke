@@ -549,6 +549,9 @@ export interface SpawnPtyOptions {
  * - User shell sessions (kind: 'shell'): spawned by user clicking "+" in the terminal rail
  */
 export class PtyProcessManager {
+  constructor(
+    private readonly signalGroup: typeof signalProcessGroup = signalProcessGroup
+  ) {}
   /** Live PTYs only — input, resize, claims and steering all read this map. */
   private sessions = new Map<string, PtySession>();
   /**
@@ -1070,9 +1073,17 @@ export class PtyProcessManager {
       try {
         this.streamingFlushes.get(sessionId)?.();
       } finally {
-        this.killPtyProcess(session, pid);
+        try {
+          this.killPtyProcess(session, pid);
+        } catch (error) {
+          Log.warn(
+            `[PtyProcessManager] Failed to kill PTY session ${sessionId}:`,
+            error
+          );
+        } finally {
+          this.retireSession(sessionId);
+        }
       }
-      this.retireSession(sessionId);
     }
   }
 
@@ -1345,9 +1356,25 @@ export class PtyProcessManager {
 
     session.pty.kill();
     if (!pid) return;
-    signalProcessGroup(pid, "SIGTERM");
+    try {
+      this.signalGroup(pid, "SIGTERM");
+    } catch (error) {
+      Log.warn(
+        `[PtyProcessManager] Failed to signal process group ${pid} with SIGTERM:`,
+        error
+      );
+    }
     const escalation = setTimeout(
-      () => signalProcessGroup(pid, "SIGKILL"),
+      () => {
+        try {
+          this.signalGroup(pid, "SIGKILL");
+        } catch (error) {
+          Log.warn(
+            `[PtyProcessManager] Failed to signal process group ${pid} with SIGKILL:`,
+            error
+          );
+        }
+      },
       KILL_ESCALATION_DELAY_MS
     );
     escalation.unref();

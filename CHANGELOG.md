@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Stopping a managed worktree run while Continue is still setting it up no longer merges work from the earlier, unfinished run.
+
 ### Changed
 
 - For security, a server setting committed to a workspace's `.ctrlyoke/settings.json` that enables auto-start, listens beyond loopback, or names TLS certificate/key files now needs approval once before it takes effect. `ctrlyoke run` ignores pending server settings, while `ctrlyoke server` asks in a terminal or warns and uses safe values when non-interactive. Server settings changed in the dashboard do not need approval. Trust prompts now describe both program-running and hosted-server settings.

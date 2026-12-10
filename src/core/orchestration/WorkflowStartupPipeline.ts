@@ -269,7 +269,8 @@ export interface WorkflowStartupWorktreePort {
    */
   readonly settleManagedWorktree: (
     worktree: WorktreeInfo,
-    cleanup: ManagedWorktreeCleanup
+    cleanup: ManagedWorktreeCleanup,
+    settlement?: { readonly merge?: boolean; readonly keep?: boolean }
   ) => Promise<unknown>;
   readonly ensureRunnerLock: (
     workingFilePath: string | undefined
@@ -1613,7 +1614,11 @@ export class WorkflowStartupPipeline {
       this.port.worktree.manager.releaseRuntimeTrust(worktree);
       if (worktree.mode === WORKTREE_MODES.MANAGED) {
         await this.port.worktree
-          .settleManagedWorktree(worktree, { artifactsClean: true })
+          .settleManagedWorktree(
+            worktree,
+            { artifactsClean: true },
+            { merge: false }
+          )
           .catch((error) =>
             Log.warn(
               `[inst:${this.port.id.slice(0, 8)}] Failed to settle worktree after stop during setup:`,

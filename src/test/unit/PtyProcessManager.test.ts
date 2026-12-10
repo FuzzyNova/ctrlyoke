@@ -273,6 +273,10 @@ class FakePtyProcessManager extends PtyProcessManager {
   readonly ptys: FakePty[] = [];
   readonly spawnCwds: Array<string | undefined> = [];
 
+  constructor(signalGroup?: (pid: number, signal: NodeJS.Signals) => void) {
+    super(signalGroup);
+  }
+
   protected override loadNodePty(): Pick<typeof import("node-pty"), "spawn"> {
     return {
       spawn: (_command, _args, options) => {
@@ -312,6 +316,25 @@ suite("PtyProcessManager intentional kills", () => {
     assert.deepStrictEqual(exits, [1]);
     assert.strictEqual(session.status, TERMINAL_SESSION_STATUS.STOPPED);
     assert.strictEqual(session.endReason, TERMINAL_END_REASONS.STOPPED);
+  });
+
+  test("a process-group EPERM does not prevent session retirement", () => {
+    const manager = new FakePtyProcessManager(() => {
+      const error = new Error(
+        "operation not permitted"
+      ) as NodeJS.ErrnoException;
+      error.code = "EPERM";
+      throw error;
+    });
+    const { session } = spawn(manager);
+
+    assert.doesNotThrow(() =>
+      manager.killSession(session.id, TERMINAL_END_REASONS.STOPPED)
+    );
+    assert.strictEqual(manager.getSession(session.id), undefined);
+    assert.deepStrictEqual(manager.getTabsForWorkflow("wf-end-reason"), [
+      session,
+    ]);
   });
 
   test("a graceful kill is labelled even when the CLI exits on the Ctrl+C", async () => {
