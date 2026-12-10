@@ -105,7 +105,11 @@ describe("WorkflowPropertiesPanel library copies, MCP summary and inline roots",
     const input = screen.getByLabelText("Name");
     fireEvent.change(input, { target: { value: "renamed" } });
     fireEvent.blur(input);
-    expect(screen.getByText(/Review changes/)).toBeTruthy();
+    // Anchored on the confirmation text: the built-in `review-changes`
+    // preset's description also contains "Review changes".
+    expect(
+      screen.getByText(/Linked steps using 'mine':\s*Review changes\./)
+    ).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Rename" }));
     expect(postMessage).toHaveBeenCalledWith(
       expect.objectContaining({
