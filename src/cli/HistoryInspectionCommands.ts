@@ -110,9 +110,18 @@ import {
   type RunOutputResolverAttemptEvent,
   type ResolvedRunAttemptIdentity,
   type ResolvedRunAttemptValue,
+  getAttemptKey,
   isStepAttemptKind,
   RunOutputResolver,
+  type ResolvedRunAttempt,
+  type RunOutputResolverEvent,
+  type RunReadCutoff,
 } from "../core/orchestration/RunOutputResolver";
+import { TimelineRecorder } from "../core/orchestration/TimelineRecorder";
+import {
+  HistoryFollowSession,
+  type HistoryFollowDependencies,
+} from "./HistoryFollowSession";
 import {
   collectLatestAttemptUsage,
   type AttemptUsageProjection,
@@ -129,6 +138,7 @@ import {
   TIMELINE_ATTEMPT_KINDS,
   TIMELINE_ATTEMPT_TERMINAL_STATES,
   TIMELINE_EVENT_TYPES,
+  type TimelineAttemptKind,
   type TimelineAttemptTerminalState,
 } from "../types/WorkflowTimelineTypes";
 import * as WorkflowPaths from "../utils/WorkflowPaths";
@@ -190,7 +200,8 @@ export interface HistoryInspectionOutputHistoryManager extends Pick<
 
 export interface HistoryInspectionRunOutputResolver {
   streamAttempts(
-    manifestPath: string
+    manifestPath: string,
+    cutoff?: RunReadCutoff
   ): AsyncGenerator<RunOutputResolverAttemptEvent, void, undefined>;
   streamAttemptLifecycle(
     manifestPath: string
@@ -225,6 +236,8 @@ export interface HistoryInspectionCommandDependencies {
   readStoredQuotas?: () => Promise<
     Partial<Record<HarnessId, HarnessQuotaSnapshot>>
   >;
+  /** How `history show --follow` watches the run; tests inject fast polling. */
+  follow?: HistoryFollowDependencies;
 }
 
 export interface HistorySearchCommandService {
@@ -880,6 +893,9 @@ export async function showHistoryCommand(
     "--kind"
   );
   const pathNeedle = normalizeHistoryPathFilter(options.path);
+  if (options.follow) {
+    assertFollowCompatible(options, paging !== undefined);
+  }
 
   if (options.child && !options.run) throw new Error("--child requires --run");
   const workspace = await (
@@ -922,6 +938,7 @@ export async function showHistoryCommand(
         : `${message}; ${formatValidStepIndexRange(stepCount)}`
     );
   }
+  if (options.follow) assertFollowStepSelector(options, targetFilter);
   if (targetFilter?.kind === FINAL_STEP_PHASES.QUEUE) {
     for (const index of targetFilter.stepIndices) {
       assertStepIndex(stepCount, index, "--step");
@@ -950,6 +967,15 @@ export async function showHistoryCommand(
   );
   const resolver =
     dependencies.createRunOutputResolver?.() ?? new RunOutputResolver();
+  // Taken before anything is read, so the recorded output ends exactly where
+  // the followed output begins.
+  const followSession = options.follow
+    ? await HistoryFollowSession.open(manifestPath)
+    : undefined;
+  const recordedCutoff: RunReadCutoff | undefined =
+    followSession?.handoffSequence !== undefined
+      ? { maxSequence: followSession.handoffSequence }
+      : undefined;
 
   // Paging reads one attempt; without an explicit --attempt it reads the
   // selected step's latest, so a retried step pages like a single one.
@@ -1008,7 +1034,12 @@ export async function showHistoryCommand(
   const selectedTargets = new Set<string>();
   const renderedTargets = new Set<string>();
   let renderedAttempts = 0;
-  for await (const event of resolver.streamAttempts(manifestPath)) {
+  // Attempts the recorded output showed, with how many output events each had.
+  const recordedAttempts = new Map<string, number>();
+  for await (const event of resolver.streamAttempts(
+    manifestPath,
+    recordedCutoff
+  )) {
     if (event.kind === RUN_OUTPUT_RESOLVER_EVENT_KINDS.ATTEMPT_SETTLED) {
       const attempt = event.attempt;
       if (!matchesHistoryShowTarget(attempt, selection)) continue;
@@ -1023,6 +1054,10 @@ export async function showHistoryCommand(
       if (!projection) continue;
       renderedTargets.add(targetKey);
       renderedAttempts++;
+      recordedAttempts.set(
+        getAttemptKey(attempt),
+        attempt.output?.structured?.events?.length ?? 0
+      );
       const page = paging
         ? pageOutputText(
             buildHistoryPageText(projection, showKinds, pathNeedle),
@@ -1041,7 +1076,8 @@ export async function showHistoryCommand(
       } else {
         renderHistoryAttempt(
           projection,
-          event.unterminated,
+          // Following, an attempt that was still running is not unfinished.
+          event.unterminated && !options.follow,
           workingDefinition,
           page,
           maxEvents,
@@ -1156,6 +1192,331 @@ export async function showHistoryCommand(
         STATUS_MESSAGE_SEVERITY.INFO
       );
     }
+  }
+
+  if (followSession) {
+    await followRecordedRun({
+      session: followSession,
+      source: { workspaceRoot: workspace.workspaceRoot, workflowKey, runRef },
+      manifestPath,
+      renderer: new HistoryFollowRenderer({
+        options,
+        runRef,
+        workingDefinition,
+        targetFilter,
+        showKinds,
+        pathNeedle,
+        io,
+        recordedAttempts,
+      }),
+      dependencies: dependencies.follow,
+    });
+  }
+}
+
+/** Flags that have no meaning for a stream that has no end yet. */
+function assertFollowCompatible(
+  options: HistoryShowOptions,
+  isPaging: boolean
+): void {
+  if (options.json && !options.events) {
+    throw new Error("history show: --follow with --json requires --events");
+  }
+  if (options.attempt !== undefined || isPaging) {
+    throw new Error(
+      "history show: --follow cannot be combined with --attempt, --limit, --cursor or --tail"
+    );
+  }
+}
+
+function assertFollowStepSelector(
+  options: HistoryShowOptions,
+  target: CliHistoryShowStepSelector | undefined
+): void {
+  if (
+    target?.kind === HISTORY_SHOW_STEP_SELECTORS.LATEST ||
+    target?.kind === HISTORY_SHOW_STEP_SELECTORS.RUNNING ||
+    (target?.kind === FINAL_STEP_PHASES.FINAL_STEP &&
+      target.passNumber === HISTORY_SHOW_ATTEMPT_SELECTORS.LATEST)
+  ) {
+    throw new Error(
+      `history show: --follow cannot be combined with --step ${options.step}; name the step or pass number`
+    );
+  }
+}
+
+/**
+ * Render what is appended to a run's timeline after the recorded output, until
+ * the run settles or the user interrupts. Ctrl+C ends the follow normally: the
+ * viewer stopping is not a failure of the run.
+ */
+async function followRecordedRun(input: {
+  session: HistoryFollowSession;
+  source: { workspaceRoot: string; workflowKey: WorkflowKey; runRef: RunRef };
+  manifestPath: string;
+  renderer: HistoryFollowRenderer;
+  dependencies?: HistoryFollowDependencies;
+}): Promise<void> {
+  const manifest = await new TimelineRecorder().readManifest(
+    input.manifestPath
+  );
+  const resolver = new RunOutputResolver();
+  const controller = new AbortController();
+  const interrupt = (): void => controller.abort();
+  process.once("SIGINT", interrupt);
+  process.once("SIGTERM", interrupt);
+  try {
+    const decision = await input.session.run({
+      source: input.source,
+      signal: controller.signal,
+      dependencies: input.dependencies,
+      onEvents: async (events) => {
+        for await (const event of resolver.streamFromEvents(manifest, events)) {
+          input.renderer.render(event);
+        }
+      },
+    });
+    input.renderer.finish(decision?.interrupted === true);
+  } finally {
+    process.off("SIGINT", interrupt);
+    process.off("SIGTERM", interrupt);
+  }
+}
+
+interface HistoryFollowRendererInput {
+  options: HistoryShowOptions;
+  runRef: RunRef;
+  workingDefinition: RunWorkingDefinition | undefined;
+  targetFilter: CliHistoryShowStepSelector | undefined;
+  showKinds: readonly string[] | undefined;
+  pathNeedle: string | undefined;
+  io: HistoryInspectionCommandIo;
+  /**
+   * Attempts the recorded output already showed, with the number of output
+   * events each had, so nothing recorded is shown a second time.
+   */
+  recordedAttempts: ReadonlyMap<string, number>;
+}
+
+/**
+ * Renders resolver events as they arrive, applying the same `--step`, `--kind`
+ * and `--path` rules as the recorded output. Text goes through the live
+ * `CliTerminalFormatter` stream for the attempt's target, so parallel members
+ * carry their `[step name]` prefix; `--json --events` writes one record per
+ * output event, as the recorded output does.
+ */
+class HistoryFollowRenderer {
+  private readonly headerPrinted: Set<string>;
+  /**
+   * Output events shown per attempt. An aggregate is cumulative, so only the
+   * events past this count are new, whether or not deltas were shown first.
+   */
+  private readonly eventsShown: Map<string, number>;
+  private readonly prompts = new Map<string, string>();
+  private readonly kinds = new Map<string, TimelineAttemptKind>();
+
+  constructor(private readonly input: HistoryFollowRendererInput) {
+    this.headerPrinted = new Set(input.recordedAttempts.keys());
+    this.eventsShown = new Map(input.recordedAttempts);
+  }
+
+  render(event: RunOutputResolverEvent): void {
+    switch (event.kind) {
+      case RUN_OUTPUT_RESOLVER_EVENT_KINDS.ATTEMPT_STARTED: {
+        if (!this.matches(event.attempt)) return;
+        const key = getAttemptKey(event.attempt);
+        this.prompts.set(key, event.prompt);
+        this.kinds.set(key, event.attemptKind);
+        const delta = this.delta(event.attempt, {
+          prompt: event.prompt,
+          kind: event.attemptKind,
+        });
+        const projection = this.project(delta);
+        if (projection) this.ensureHeader(delta, projection);
+        return;
+      }
+      case RUN_OUTPUT_RESOLVER_EVENT_KINDS.STREAMING_EVENTS:
+        this.renderOutput(event.attempt, event.events);
+        return;
+      case RUN_OUTPUT_RESOLVER_EVENT_KINDS.STREAMING_CHUNK:
+        this.renderOutput(
+          event.attempt,
+          [{ type: CLI_EVENT_TYPES.TEXT, data: { text: event.chunk } }],
+          event.chunk
+        );
+        return;
+      case RUN_OUTPUT_RESOLVER_EVENT_KINDS.OUTPUT: {
+        // A script's output arrives with its script record.
+        if (event.attempt.output.source) return;
+        const structured = event.attempt.output.structured?.events ?? [];
+        const shown = this.eventsShown.get(getAttemptKey(event.attempt)) ?? 0;
+        this.renderOutput(event.attempt, structured.slice(shown));
+        return;
+      }
+      case RUN_OUTPUT_RESOLVER_EVENT_KINDS.SCRIPT_EXECUTION: {
+        if (!this.matches(event.attempt)) return;
+        const key = getAttemptKey(event.attempt);
+        const delta = this.delta(event.attempt, {
+          kind: this.kinds.get(key),
+          scriptOutput: event.scriptOutput,
+        });
+        const projection = this.project(delta);
+        if (!projection) return;
+        this.emit(delta, projection);
+        return;
+      }
+      case RUN_OUTPUT_RESOLVER_EVENT_KINDS.ATTEMPT_TERMINATED: {
+        if (this.input.options.json || !this.matches(event.attempt)) return;
+        const key = getAttemptKey(event.attempt);
+        if (!this.headerPrinted.has(key)) return;
+        const target = createHistoryOutputTarget(this.delta(event.attempt));
+        CliTerminalFormatter.finishEventStream(target);
+        CliTerminalFormatter.renderStatusMessage(
+          `Attempt ${event.terminalState}${event.reason ? `: ${event.reason}` : ""}`,
+          attemptTerminalStateSeverity(event.terminalState)
+        );
+        return;
+      }
+      case RUN_OUTPUT_RESOLVER_EVENT_KINDS.RUN_TERMINATED:
+        if (!this.input.targetFilter && !this.input.options.json) {
+          const isPaused = event.executionState === EXECUTION_STATES.PAUSED;
+          CliTerminalFormatter.renderStatusMessage(
+            isPaused ? "Run paused" : `Run terminated: ${event.executionState}`,
+            historyExecutionStateSeverity(event.executionState)
+          );
+        }
+        return;
+      default:
+        return;
+    }
+  }
+
+  /** Called once, when the run settled or the user interrupted. */
+  finish(interrupted: boolean): void {
+    if (this.input.options.json) return;
+    CliTerminalFormatter.flushStreamingBuffer();
+    if (interrupted) {
+      CliTerminalFormatter.renderStatusMessage(
+        "Run interrupted: its runner is no longer alive",
+        STATUS_MESSAGE_SEVERITY.WARNING
+      );
+    }
+  }
+
+  private matches(attempt: ResolvedRunAttempt): boolean {
+    return matchesHistoryShowTarget(attempt, {
+      attempt: { kind: HISTORY_SHOW_ATTEMPT_SELECTORS.ALL },
+      ...(this.input.targetFilter ? { target: this.input.targetFilter } : {}),
+    });
+  }
+
+  private delta(
+    attempt: ResolvedRunAttempt,
+    fields: Partial<ResolvedRunAttemptValue> = {}
+  ): ResolvedRunAttemptValue {
+    return { ...attempt, ...fields };
+  }
+
+  private project(
+    delta: ResolvedRunAttemptValue
+  ): HistoryAttemptProjection | undefined {
+    return projectHistoryAttempt(
+      delta,
+      this.input.showKinds,
+      this.input.pathNeedle
+    );
+  }
+
+  /** Show one batch of streamed events (or a raw chunk) of a matching attempt. */
+  private renderOutput(
+    attempt: ResolvedRunAttempt,
+    events: CliEvent[],
+    chunk?: string
+  ): void {
+    if (!this.matches(attempt) || events.length === 0) return;
+    const key = getAttemptKey(attempt);
+    if (chunk === undefined) {
+      this.eventsShown.set(
+        key,
+        (this.eventsShown.get(key) ?? 0) + events.length
+      );
+    }
+    const delta = this.delta(attempt, {
+      kind: this.kinds.get(key),
+      output: {
+        elapsed: 0,
+        isStreaming: true,
+        structured: { events, metadata: {} },
+      },
+    });
+    const projection = this.project(delta);
+    if (!projection) return;
+    this.emit(delta, projection, chunk);
+  }
+
+  private emit(
+    delta: ResolvedRunAttemptValue,
+    projection: HistoryAttemptProjection,
+    chunk?: string
+  ): void {
+    const { options, io, runRef } = this.input;
+    if (options.json) {
+      writeHistoryAttemptJson(
+        projection,
+        false,
+        runRef,
+        undefined,
+        options,
+        io
+      );
+      return;
+    }
+    this.ensureHeader(delta, projection);
+    const target = createHistoryOutputTarget(delta);
+    const { attempt } = projection;
+    const events = attempt.output?.structured?.events;
+    if (isHistoryScriptAttempt(attempt)) {
+      if (projection.includeResponse) {
+        CliTerminalFormatter.renderScriptOutput(
+          historyScriptOutput(attempt),
+          target,
+          attempt.scriptOutput
+        );
+      }
+    } else if (chunk !== undefined) {
+      CliTerminalFormatter.renderStreamingChunk(chunk, target);
+    } else if (events?.length) {
+      CliTerminalFormatter.renderEvents(events, target);
+    }
+  }
+
+  private ensureHeader(
+    delta: ResolvedRunAttemptValue,
+    projection: HistoryAttemptProjection
+  ): void {
+    const key = getAttemptKey(delta);
+    if (this.input.options.json || this.headerPrinted.has(key)) return;
+    this.headerPrinted.add(key);
+    const target = createHistoryOutputTarget(delta);
+    if (delta.target.kind === FINAL_STEP_PHASES.FINAL_STEP) {
+      CliTerminalFormatter.renderFinalStepLabel(delta.target.loopIndex);
+    }
+    CliTerminalFormatter.renderPromptHeader({
+      stepIndex: target.stepIndex,
+      totalSteps:
+        this.input.workingDefinition?.steps.length ?? target.stepIndex + 1,
+      stepName: historyStepName(delta, this.input.workingDefinition),
+      promptText: projection.includePrompt
+        ? historyAttemptPrompt({
+            ...delta,
+            prompt: delta.prompt ?? this.prompts.get(key),
+          })
+        : "",
+      attemptIndex: delta.attemptIndex,
+      runIndex: delta.runIndex,
+      stepSelector: formatHistoryTargetSelector(delta.target),
+      includeStepPosition: delta.target.kind === FINAL_STEP_PHASES.QUEUE,
+    });
   }
 }
 

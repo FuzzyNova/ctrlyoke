@@ -51,6 +51,7 @@ export interface HistoryShowOptions {
   maxEvents?: string;
   summary?: boolean;
   events?: boolean;
+  follow?: boolean;
   json?: boolean;
   color?: boolean;
 }
@@ -251,6 +252,10 @@ export function registerHistoryCommands(
     )
     .option("--summary", "With --json, emit compact attempt summaries")
     .option("--events", "With --json, emit one record per output event")
+    .option(
+      "--follow",
+      "After the recorded output, keep printing new output until the run settles"
+    )
     .option("--no-color", "Disable color in formatted output")
     .action(async (options: HistoryShowOptions) => handlers.show(options));
 

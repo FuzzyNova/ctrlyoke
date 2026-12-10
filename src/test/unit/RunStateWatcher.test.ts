@@ -4,6 +4,7 @@ import * as path from "path";
 import { suite, suiteTeardown, suiteSetup, test } from "mocha";
 import {
   AwaitingInputTail,
+  JsonlTail,
   RUN_LOCK_STATES,
   diffRunSnapshots,
   readRunLockState,
@@ -428,6 +429,65 @@ suite("RunStateWatcher", () => {
           clockStepMs: 1,
         });
         assert.match(result.error ?? "", /EBUSY/);
+      });
+    });
+  });
+
+  suite("JsonlTail", () => {
+    const file = () => WorkflowPaths.eventsPath(root, WORKFLOW_KEY, RUN_REF);
+
+    async function reset(content: string): Promise<void> {
+      await fs.mkdir(path.dirname(file()), { recursive: true });
+      await fs.writeFile(file(), content);
+    }
+
+    test("returns only complete lines and holds a torn one", async () => {
+      await reset('{"a":1}\n{"b":');
+      const tail = new JsonlTail(file());
+      assert.deepStrictEqual((await tail.readNewLines()).lines, ['{"a":1}']);
+      await fs.appendFile(file(), "2}\n");
+      assert.deepStrictEqual((await tail.readNewLines()).lines, ['{"b":2}']);
+      assert.deepStrictEqual((await tail.readNewLines()).lines, []);
+    });
+
+    test("skipToEnd keeps only the last line and continues after it", async () => {
+      await reset('{"n":1}\n{"n":2}\n{"n":3}\n{"n"');
+      const tail = new JsonlTail(file());
+      assert.strictEqual(await tail.skipToEnd(), '{"n":3}');
+      await fs.appendFile(file(), ":4}\n");
+      assert.deepStrictEqual((await tail.readNewLines()).lines, ['{"n":4}']);
+    });
+
+    test("a multi-byte character split across reads is kept whole", async () => {
+      const line = JSON.stringify({ text: "héllo wörld" }) + "\n";
+      const bytes = Buffer.from(line);
+      const cut = line.indexOf("é") + 1; // splits the two-byte é
+      await reset("");
+      await fs.writeFile(file(), bytes.subarray(0, cut));
+      const tail = new JsonlTail(file());
+      assert.deepStrictEqual((await tail.readNewLines()).lines, []);
+      await fs.appendFile(file(), bytes.subarray(cut));
+      assert.deepStrictEqual((await tail.readNewLines()).lines, [
+        line.trimEnd(),
+      ]);
+    });
+
+    test("reports a replaced file as restarted and reads it from the top", async () => {
+      await reset('{"old":1}\n{"old":2}\n');
+      const tail = new JsonlTail(file());
+      await tail.readNewLines();
+      await reset('{"new":1}\n');
+      assert.deepStrictEqual(await tail.readNewLines(), {
+        lines: ['{"new":1}'],
+        restarted: true,
+      });
+    });
+
+    test("a file that does not exist yet is not a restart", async () => {
+      await fs.rm(file(), { force: true });
+      assert.deepStrictEqual(await new JsonlTail(file()).readNewLines(), {
+        lines: [],
+        restarted: false,
       });
     });
   });

@@ -23,7 +23,7 @@ ctrlyoke history relink <oldPath> <newPath> [--yes]
 ctrlyoke history list [--cwd <path>] [--all] [--include-tests] [--state <state...>] [--since <when>] [--sort latest|name] [--limit <n>] [--json]
 ctrlyoke history runs --workflow <key-or-name> [--cwd <path>] [--json]
 ctrlyoke history steps --workflow <key-or-name> [--run <ref|runId>] [--child <selector>] [--json] [--full-prompts]
-ctrlyoke history show --workflow <key-or-name> [--run <ref|runId>] [--child <selector>] [--step <selector>] [--attempt <n|latest|all>] [--json] [--summary|--events]
+ctrlyoke history show --workflow <key-or-name> [--run <ref|runId>] [--child <selector>] [--step <selector>] [--attempt <n|latest|all>] [--follow] [--json] [--summary|--events]
 ctrlyoke history search <query> [filters] [--json]
 ctrlyoke history delete --workflow <key-or-name> [--run <ref|runId>] [--cwd <path>] [--json]
 ctrlyoke history trash list|restore <id>|purge <id>|empty [--yes]
@@ -994,6 +994,36 @@ ctrlyoke history show --workflow release --step 2 --path src/core --limit 4000
 ctrlyoke history show --workflow release --step 2 --tail 4000
 ctrlyoke history show --workflow release --step 2 --max-events 20
 ```
+
+### Watching a run as it executes
+
+Add `--follow` to keep watching a run that another process is executing, such
+as a `continue` in a background shell or a run started from VS Code. The command
+first prints exactly what `history show` prints now, then keeps printing new
+output as it arrives, across steps, parallel members (each line prefixed with
+the member's `[N step name]`, as in live `ctrlyoke run` output), and final-step
+passes. It exits `0` when the run settles (completed, failed, stopped, or
+paused) after printing the last output, and also when the run's runner is gone
+while the run still claims to be executing, in which case it prints
+`Run interrupted: its runner is no longer alive`. Press Ctrl+C to stop watching;
+that also exits `0`. On a run that has already settled it prints the recorded
+output and exits at once. It only reads the run's files and never takes the
+runner lock.
+
+```bash
+ctrlyoke history show --workflow release --follow
+ctrlyoke history show --workflow release --run 7 --step 2 --follow
+ctrlyoke history show --workflow release --follow --kind response
+ctrlyoke history show --workflow release --follow --json --events
+```
+
+`--step`, `--kind`, `--path`, `--child` and `--no-color` apply to the followed
+output as they do to the recorded output. With `--json`, `--follow` requires
+`--events` and writes one record per output event, the same shape as
+`history show --json --events`, so the stream can be piped into a processor. A
+selector that has no fixed target (`running`, `latest`, `final:latest`) and the
+`--attempt`, `--limit`, `--cursor` and `--tail` paging flags cannot be combined
+with `--follow` and fail with exit code `2`.
 
 When a selected queue step has no attempt at all, the command reports its
 state from the run's working file, one line per such step, such as
