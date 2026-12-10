@@ -108,6 +108,7 @@ import {
 } from "./cli/CliExitCode";
 import {
   buildCliJsonResult,
+  deriveCliRunEndReason,
   buildCliPreviewJsonResult,
   buildCliValidationJsonResult,
   type CliValidationJsonHarness,
@@ -1550,6 +1551,11 @@ async function runCommand(
       exitCode = CLI_INTERRUPTED_EXIT_CODE;
     }
     const completed = exitCode === 0;
+    // Only a failed run reads the quota store, and a read failure must never
+    // change how the run reports.
+    const storedQuota = completed
+      ? undefined
+      : await readStoredHarnessQuota(harness).catch(() => undefined);
 
     if (options.json) {
       const promptFile = instance.promptQueue.getWorkflowFile();
@@ -1578,6 +1584,7 @@ async function runCommand(
         outputProjection: resolvedOutput?.projection,
         subWorkflowLevels: resolvedOutput?.subWorkflowLevels,
         finalStepRuntime: instance.promptQueue.getFinalStepRuntime(),
+        storedQuota,
       });
       if (emitJsonResult) {
         process.stdout.write(JSON.stringify(result) + "\n");
@@ -1606,6 +1613,20 @@ async function runCommand(
         state.tokenTotals,
         projectWorktreeRuntime(workflowFile._runtime?.worktree)
       );
+      if (!completed) {
+        CliTerminalFormatter.renderRunEndReason(
+          deriveCliRunEndReason(
+            {
+              workflowKey: instance.getRunAddress()?.workflowKey,
+              runRef: instance.getRunAddress()?.runRef,
+              finalStepRuntime: instance.promptQueue.getFinalStepRuntime(),
+              harness,
+              storedQuota,
+            },
+            state
+          )
+        );
+      }
     }
     if (!completed && schemaRefusal) {
       // stderr in every mode: `--json` stdout stays one JSON document.

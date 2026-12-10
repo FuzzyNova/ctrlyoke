@@ -5168,6 +5168,31 @@ export const FAILURE_KINDS = {
 
 export type FailureKind = (typeof FAILURE_KINDS)[keyof typeof FAILURE_KINDS];
 
+/**
+ * Why a run ended, as `run`/`continue`/`append`/`rerun --json` and
+ * `history runs --json` report it. Derived from the run's stored state, never
+ * persisted (`RunEndReasonDerivation`).
+ */
+export const RUN_END_REASON_KINDS = {
+  COMPLETED: "completed",
+  STEP_FAILED: "stepFailed",
+  END_CONDITION_FAILED: "endConditionFailed",
+  HARNESS_QUOTA_EXHAUSTED: "harnessQuotaExhausted",
+  HARNESS_ERROR: "harnessError",
+  HARNESS_NOT_FOUND: "harnessNotFound",
+  WORKTREE_SETUP: "worktreeSetup",
+  WORKTREE_COLLISION: "worktreeCollision",
+  INTERRUPTED: "interrupted",
+  GUARDRAIL: "guardrail",
+  /** Reserved: a host shutdown is stored the same as an interruption today. */
+  HOST_SHUTDOWN: "hostShutdown",
+  PAUSED: "paused",
+  UNKNOWN: "unknown",
+} as const;
+
+export type RunEndReasonKind =
+  (typeof RUN_END_REASON_KINDS)[keyof typeof RUN_END_REASON_KINDS];
+
 /** Where a structured failure was detected. */
 export const FAILURE_SOURCES = {
   HOOK: "hook",

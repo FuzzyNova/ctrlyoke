@@ -2434,8 +2434,92 @@ suite("CLI history inspection command handlers", () => {
       dependencies(repository, manager)
     );
 
-    assert.deepStrictEqual(JSON.parse(io.output[0]), summaries);
+    const rows = JSON.parse(io.output[0]);
+    assert.deepStrictEqual(
+      rows.map(
+        ({
+          endReason: _endReason,
+          resumable: _resumable,
+          nextCommand: _nextCommand,
+          ...summary
+        }: Record<string, unknown>) => summary
+      ),
+      summaries
+    );
+    assert.strictEqual(rows[0].endReason.kind, "completed");
+    assert.strictEqual(rows[0].resumable, false);
     assert.deepStrictEqual(manager.runSummaryCalls, [key]);
+  });
+
+  test("history runs --json derives end reasons from each run's file", async () => {
+    const key = "release" as WorkflowKey;
+    const summary = (
+      runRef: string,
+      executionState: RunSummary["executionState"]
+    ): RunSummary => ({
+      workflowKey: key,
+      runRef: runRef as RunRef,
+      runDirectory: `/workspace/${runRef}`,
+      runId: 1,
+      startedAt: 1_700_000_000_000,
+      executionState,
+      definitionRevision: 1,
+      stepCount: 2,
+      hasMixedHarnesses: false,
+      hasMixedModels: false,
+    });
+    const manager = new TestHistoryManager(
+      new Map(),
+      new Map([
+        [
+          key,
+          [
+            summary("run-3", EXECUTION_STATES.ERROR),
+            summary("run-2", EXECUTION_STATES.STOPPED),
+            summary("run-1", EXECUTION_STATES.COMPLETED),
+          ],
+        ],
+      ])
+    );
+    const repository = new TestLineageRepository(
+      [key],
+      new Map([[key, descriptor(key, { workflowName: "Release" })]]),
+      new Map([[key, "Release"]])
+    );
+    const io = new TestIo();
+    const reads: string[] = [];
+    await runsHistoryCommand({ workflow: key, json: true }, io, {
+      ...dependencies(repository, manager),
+      readRunEndFields: async (runDirectory) => {
+        reads.push(runDirectory);
+        return {
+          harness: "codex-cli",
+          _runtime: { executionState: EXECUTION_STATES.ERROR },
+          steps: [
+            {
+              _runtime: {
+                terminalStatus: "failed",
+                failureMessage:
+                  "You've hit your usage limit. Try again at 7:17 PM.",
+              },
+            },
+          ],
+        };
+      },
+      readStoredQuotas: async () => ({}),
+    });
+    const rows = JSON.parse(io.output[0]);
+    assert.strictEqual(rows[0].endReason.kind, "harnessQuotaExhausted");
+    assert.strictEqual(rows[0].endReason.step, "0");
+    assert.strictEqual(rows[0].resumable, true);
+    assert.ok(rows[0].resumeAt);
+    assert.strictEqual(
+      rows[0].nextCommand,
+      "ctrlyoke continue --workflow release --run run-3"
+    );
+    assert.strictEqual(rows[1].endReason.kind, "interrupted");
+    assert.strictEqual(rows[2].endReason.kind, "completed");
+    assert.deepStrictEqual(reads, ["/workspace/run-3"]);
   });
 
   test("an exact lineage key wins over another lineage's matching name", async () => {
@@ -2494,7 +2578,18 @@ suite("CLI history inspection command handlers", () => {
       dependencies(repository, manager)
     );
 
-    assert.deepStrictEqual(JSON.parse(io.output[0]), [summary]);
+    assert.deepStrictEqual(JSON.parse(io.output[0]), [
+      {
+        ...summary,
+        endReason: {
+          kind: "completed",
+          resumable: false,
+          nextCommand: "Nothing to resume; the run completed.",
+        },
+        resumable: false,
+        nextCommand: "Nothing to resume; the run completed.",
+      },
+    ]);
     assert.deepStrictEqual(io.errors, [`Using lineage ${key}`]);
     assert.deepStrictEqual(manager.runSummaryCalls, [key]);
   });

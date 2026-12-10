@@ -27,9 +27,11 @@ import {
   getBackgroundWorkAbandonedNotice,
 } from "../utils/BackgroundWorkHoldText";
 import { queueTargetKey } from "../utils/OutputTargetKeys";
+import { RUN_END_REASON_LABELS } from "../utils/RunEndReasonDerivation";
 import { worktreeSwitchNotice } from "../utils/WorktreeSwitchNotice";
 import {
   CLI_EVENT_TYPES,
+  RUN_END_REASON_KINDS,
   OPERATION_STATUS,
   SUBAGENT_SPAWN_STATES,
   PREVIEW_PROMPT_CATEGORY_LABELS,
@@ -54,6 +56,7 @@ import {
   type DiffLine,
 } from "../utils/DiffLines";
 import {
+  type RunEndReason,
   type WorkflowPauseReason,
   type WorkflowStopReason,
   type ScriptVerdict,
@@ -841,6 +844,19 @@ export class CliTerminalFormatter {
     writeLine: (line: string) => void = (line) => console.log(line)
   ): void {
     writeLine(chalk.yellow(stopReason.message));
+  }
+
+  /** One line after the failure output: why the run ended and what to do next. */
+  static renderRunEndReason(
+    endReason: RunEndReason,
+    writeLine: (line: string) => void = (line) => console.log(line)
+  ): void {
+    if (endReason.kind === RUN_END_REASON_KINDS.COMPLETED) return;
+    const where = endReason.step ? ` at step ${endReason.step}` : "";
+    const when = endReason.resumeAt ? ` (resets ${endReason.resumeAt})` : "";
+    writeLine(
+      `${chalk.yellow(`Ended: ${RUN_END_REASON_LABELS[endReason.kind]}${where}${when}.`)} ${chalk.bold("Next:")} ${endReason.nextCommand}`
+    );
   }
 
   /** Why ctrlyoke paused the run at a step boundary, in the run summary. */

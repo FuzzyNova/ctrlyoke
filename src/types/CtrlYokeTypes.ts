@@ -45,6 +45,7 @@ import {
   type ParallelGroupAdmission,
   type WorkflowValidationWarningCode,
   type GuardrailStopCode,
+  type RunEndReasonKind,
   type PauseReasonCode,
   type PriorContextDetail,
   type HeadlessApprovalPolicy,
@@ -1296,6 +1297,24 @@ export interface WorkflowStopReason {
   observed: number;
   unit: "steps" | "seconds";
   message: string;
+}
+
+/**
+ * Why a run ended and what to do next. Derived from stored run state, so old
+ * runs answer too; see `RunEndReasonDerivation`.
+ */
+export interface RunEndReason {
+  kind: RunEndReasonKind;
+  /** The failing step, as `--step` spells it (`3`, `final:2`, a lane path). */
+  step?: string;
+  /** The harness's own message, when there is one. */
+  message?: string;
+  /** Whether `continue` picks the run up with nothing to fix first. */
+  resumable: boolean;
+  /** ISO time a quota stop resets; present only when known. */
+  resumeAt?: string;
+  /** The exact resume command, or a short note on what to fix first. */
+  nextCommand: string;
 }
 
 /**
