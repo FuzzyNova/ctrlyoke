@@ -238,22 +238,45 @@ to resume.
     reusable `src/core/orchestration/RunStateWatcher.ts`, exit codes 7–10 in
     `CliExitCode.ts`. Gaps carried into round 3 (see Next).
 
+- **Round 3 (reviewed 2026-12-10, pass 4):**
+  - Item 1 hardened (~823af0835): the `awaitingInputChanged` timeline event
+    (`AwaitingInputRecorder`, read by `AwaitingInputTail`), the attention
+    baseline, `wait --expect-start`, read-error tolerance in `watchRun`,
+    `warnings` in `wait --json` and `history runs --json` (always an array),
+    and deduped warnings. Event kind `awaiting-input` in `WAIT_EVENT_KINDS`.
+  - Item 6 (~1328533e6): `history show --follow`
+    (`src/cli/HistoryFollowSession.ts`) on `watchRun` and `RunWaitEvaluator`,
+    with the byte-offset tail extracted as `JsonlTail`.
+  - Item 4 (~4cef8a6d2): `continue`/`append --dry-run`
+    (`src/core/orchestration/ContinuationPreview.ts`,
+    `src/cli/ContinueDryRunCommand.ts`), sharing
+    `getCancelledContinuationRewind` with `PromptQueue` and
+    `WorktreeManager.classifyManagedPath` with the real check. Review fix
+    ~4e775da66: the preview's binary step-kind branches failed
+    `StepKindBranchGuard` (the round's only `npm test` failure), and its
+    `CONTINUE_STEP_KINDS` duplicated `STEP_TYPES`.
+
 ### Next
 
-- **Round 3 (queued 2026-12-10):**
-  - First, sequential: harden `wait` and finish the round-2 loose ends (see
-    the Decisions below on waiting for input, attention baseline, restart race
-    and read errors): an `awaitingInputChanged` timeline event so `--until
-attention` sees a step waiting for input; `warnings` in `wait --json`
-    and `history runs --json`; dedupe identical warnings; tolerate transient
-    read errors after the first good snapshot.
-  - Then two lanes: item 6 (`history show --follow` on `RunStateWatcher`);
-    item 4 (`continue`/`append --dry-run`).
-- **Round 4:** item 8 (`--wait-for-quota`, built on item 2's classifier and
-  the usage-guard pause path); a live dashboard push of `endReason` and
-  `warnings` when a run ends while shown (both currently refresh only on
-  `RUN_VIEW_LOADED`), moving the warnings scan off the dashboard's
-  `routeQueue` path or caching it; then a requirement-by-requirement sweep.
+- **Round 4 (queued 2026-12-10), three lanes:**
+  - Harden `--follow` and the watcher (review findings): `--follow --child`
+    settles on the root run instead of the child; `JsonlTail` buffers the
+    whole timeline on its first read (OOM risk on a large `events.jsonl`);
+    followed attempts lose the run's current definition (`streamFromEvents`
+    resets it per batch); a timeline rollback makes the follow fail; follow
+    reads don't get the 30 s read-error tolerance; awaiting-input events name
+    the group's index for a lane; `history runs --json` scans every completed
+    run's timeline at once (bound the concurrency).
+  - Harden `--dry-run` (review findings): restore `ENOENT` tolerance in
+    `classifyManagedPath` that the refactor narrowed on the real `continue`
+    path; preview "reused" where `continue` would refuse (branch checked out
+    elsewhere); appended-step index with disabled steps; appended
+    `parallelGroups`; quota check on the final step's harness.
+  - Item 8 (`--wait-for-quota`).
+- **Round 5:** a live dashboard push of `endReason` and `warnings` when a run
+  ends while shown (both refresh only on `RUN_VIEW_LOADED`), with the
+  warnings scan cached or moved off the dashboard's `routeQueue` path; then a
+  requirement-by-requirement sweep of the whole spec.
 
 ### Decisions
 
@@ -338,5 +361,19 @@ attention` sees a step waiting for input; `warnings` in `wait --json`
 - **Harness spread, round 3:** Codex's weekly window still read 88% (stale)
   with a reset at 2026-12-11 15:47 UTC, so round 3 stays on Claude Code
   (`sonnet`; 56% of its week used). Move round 4 to Codex.
+
+- **`--follow` choices accepted in review:** Ctrl+C exits `0` (it is a
+  viewer, not an interrupted run); `--follow --json` requires `--events`;
+  `--attempt`, `--limit`, `--cursor`, `--tail` and the `running`/`latest`
+  step selectors are refused with `--follow` (exit `2`).
+- **`--dry-run` exits `2`** when it finds a blocking problem, the code a
+  refused `continue` already returns. Like `run --dry-run`, it still runs the
+  CLI bootstrap (it may create `.ctrlyoke/` and a log file in a fresh
+  workspace); nothing under the run directory is written. A stale "exhausted"
+  stored quota window still counts as blocking.
+- **Harness spread, round 4:** Codex's week still reads 89% (stale) until
+  2026-12-11 15:47 UTC and Claude Code's 5-hour window is at 63%, so two lanes
+  run on Claude Code `sonnet` and the dry-run lane on Antigravity
+  (`gemini-4-neon-high`).
 
 No open questions for Nathan yet.
