@@ -5248,6 +5248,19 @@ export const END_CONDITION_FAILURE_TEXT = {
   VALIDATION_FAILED: "End condition validation failed.",
 } as const;
 
+/**
+ * Kinds of warning a run can finish with while still reporting success. A
+ * warning never changes `success` or the exit code. Derived from the run's
+ * timeline, never persisted on the run file (`RunWarningDerivation`).
+ */
+export const RUN_WARNING_KINDS = {
+  /** The final step's last pass was refused when it tried to change the queue. */
+  FINAL_STEP_QUEUEING_REFUSED: "finalStepQueueingRefused",
+} as const;
+
+export type RunWarningKind =
+  (typeof RUN_WARNING_KINDS)[keyof typeof RUN_WARNING_KINDS];
+
 /** Where a structured failure was detected. */
 export const FAILURE_SOURCES = {
   HOOK: "hook",

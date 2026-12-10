@@ -1565,6 +1565,16 @@ async function runCommand(
       exitCode = CLI_INTERRUPTED_EXIT_CODE;
     }
     const completed = exitCode === 0;
+    const runAddress = instance.getRunAddress();
+    // Warnings are best effort: a read failure must never change how the run reports.
+    const warnings = runAddress
+      ? await instance
+          .getOutputHistoryManager()
+          .findRunWarnings(
+            instance.getOutputHistoryManager().getHistoryFilePath(runAddress)
+          )
+          .catch(() => [])
+      : [];
     // Only a failed run reads the quota store, and a read failure must never
     // change how the run reports.
     const storedQuota = completed
@@ -1599,6 +1609,7 @@ async function runCommand(
         subWorkflowLevels: resolvedOutput?.subWorkflowLevels,
         finalStepRuntime: instance.promptQueue.getFinalStepRuntime(),
         storedQuota,
+        warnings,
       });
       if (emitJsonResult) {
         process.stdout.write(JSON.stringify(result) + "\n");
@@ -1613,6 +1624,7 @@ async function runCommand(
       console.log(chalk.dim("━".repeat(52)));
       if (completed) {
         console.log(chalk.green("✓ Workflow completed successfully"));
+        CliTerminalFormatter.renderRunWarnings(warnings);
       } else if (state.stopReason) {
         CliTerminalFormatter.renderGuardrailStopReason(state.stopReason);
       } else if (state.pauseReason) {

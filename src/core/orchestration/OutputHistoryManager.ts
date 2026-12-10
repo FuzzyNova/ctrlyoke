@@ -68,6 +68,8 @@ import type {
 } from "../../types/SubWorkflowTypes";
 import { RunOutputResolver } from "./RunOutputResolver";
 import { RunMetadataScanner } from "./RunMetadataScanner";
+import { deriveRunWarnings } from "../../utils/RunWarningDerivation";
+import type { RunWarning } from "../../types/CtrlYokeTypes";
 import { WorkflowTokenTotalsReducer } from "./WorkflowTokenTotalsReducer";
 import { observedTotalsFromRunTree } from "../harness/shared/usage/RunTreeManifests";
 import { ObservedHarnessUsageStore } from "../harness/shared/usage/ObservedHarnessUsageStore";
@@ -1028,6 +1030,48 @@ export class OutputHistoryManager {
         error
       );
     }
+  }
+
+  /**
+   * Record that a ctrlyoke MCP mutation tool refused a call from `target`'s own
+   * harness. The executing host is the timeline's only writer, so the host
+   * calls this when it sees the refusal in the step's tool results.
+   */
+  async appendMcpMutationRefusal(
+    historyFilePath: string,
+    target: OutputExecutionTarget,
+    refusal: { tool: string; reason: string }
+  ): Promise<void> {
+    if (!historyFilePath) {
+      return;
+    }
+    try {
+      await this.timelineRecorder.appendEvents(historyFilePath, [
+        {
+          eventType: TIMELINE_EVENT_TYPES.MCP_MUTATION_REFUSED,
+          timestampMs: Date.now(),
+          target,
+          payload: { tool: refusal.tool, reason: refusal.reason },
+        },
+      ]);
+    } catch (error) {
+      Log.warn(
+        "[OutputHistoryManager] Failed to append MCP mutation refusal to history:",
+        error
+      );
+    }
+  }
+
+  /** Warnings a run's timeline gives it; see `deriveRunWarnings`. */
+  async findRunWarnings(historyFilePath: string): Promise<RunWarning[]> {
+    if (!historyFilePath) {
+      return [];
+    }
+    // Refusals are appended without awaiting; settle them before reading.
+    await this.timelineRecorder.flushPendingOperations(historyFilePath);
+    return deriveRunWarnings(
+      await this.runMetadataScanner.findRunWarningFacts(historyFilePath)
+    );
   }
 
   /**

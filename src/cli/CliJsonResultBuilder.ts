@@ -34,6 +34,7 @@ import type {
   PromptResult,
   QueueState,
   RunEndReason,
+  RunWarning,
   RunRef,
   SubWorkflowOutput,
   SubWorkflowRuntimeMetadata,
@@ -342,6 +343,12 @@ export interface CliJsonResult {
   resumeAt?: string;
   /** Mirrors `endReason.nextCommand`. */
   nextCommand: string;
+  /**
+   * Things a run did that its author probably needs to know, such as a final
+   * step whose last pass was refused when it tried to queue more work. A
+   * warning never changes `success` or the exit code.
+   */
+  warnings: RunWarning[];
   startedAt: string | null;
   completedAt: string | null;
   durationMs: number | null;
@@ -378,6 +385,8 @@ export interface CliJsonResultInput {
    * window's own reset time over the time quoted in the error text.
    */
   storedQuota?: HarnessQuotaSnapshot;
+  /** Run warnings read from the run's timeline (`findRunWarnings`). */
+  warnings?: readonly RunWarning[];
   /** Clock override for time-relative derivation; tests only. */
   now?: number;
 }
@@ -442,6 +451,7 @@ export function buildCliJsonResult(input: CliJsonResultInput): CliJsonResult {
           now: input.now,
         })
       ),
+      warnings: [],
       startedAt: null,
       completedAt: null,
       durationMs: null,
@@ -487,6 +497,7 @@ export function buildCliJsonResult(input: CliJsonResultInput): CliJsonResult {
     status: state.status,
     stopReason: state.stopReason ?? null,
     ...runEndReasonFields(deriveCliRunEndReason(input, state)),
+    warnings: [...(input.warnings ?? [])],
     startedAt,
     completedAt,
     durationMs: getDuration(state.startTime, state.executionEndTime),

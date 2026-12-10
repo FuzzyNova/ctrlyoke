@@ -62,6 +62,7 @@ export const TIMELINE_EVENT_TYPES = {
   RUN_TERMINATED: "runTerminated",
   RUN_IMPORTED: "runImported",
   STATUS_MESSAGE_RECORDED: "statusMessageRecorded",
+  MCP_MUTATION_REFUSED: "mcpMutationRefused",
   DEFINITION_REVISION_COMMITTED: "definitionRevisionCommitted",
   // Legacy aggregate event retained for read compatibility only.
   STATUS_MESSAGES_UPDATED: "statusMessagesUpdated",
@@ -513,6 +514,21 @@ export interface StatusMessageRecordedEventDraft extends TargetedTimelineEventDr
   };
 }
 
+/**
+ * A ctrlyoke MCP mutation tool refused a call from the step's own harness (see
+ * `McpMutationRefusal`). The target is the step that made the call. Written by
+ * the executing host, which is the timeline's only writer.
+ */
+export interface McpMutationRefusedEventDraft extends TargetedTimelineEventDraftBase {
+  eventType: typeof TIMELINE_EVENT_TYPES.MCP_MUTATION_REFUSED;
+  payload: {
+    /** The refused ctrlyoke MCP tool, e.g. `append_step`. */
+    tool: string;
+    /** Why it was refused, in the server's words. */
+    reason: string;
+  };
+}
+
 export interface StatusMessagesUpdatedEventDraft extends TargetedTimelineEventDraftBase {
   eventType: typeof TIMELINE_EVENT_TYPES.STATUS_MESSAGES_UPDATED;
   payload: {
@@ -570,6 +586,7 @@ export type WorkflowTimelineEventDraft =
   | RunTerminatedEventDraft
   | RunImportedEventDraft
   | StatusMessageRecordedEventDraft
+  | McpMutationRefusedEventDraft
   | StatusMessagesUpdatedEventDraft
   | WorkspaceSnapshotCapturedEventDraft
   | WorkspaceSnapshotUpdatedEventDraft
@@ -690,6 +707,21 @@ export interface StatusMessageRecordedEvent extends TargetedTimelineEventBase {
   };
 }
 
+/**
+ * A ctrlyoke MCP mutation tool refused a call from the step's own harness (see
+ * `McpMutationRefusal`). The target is the step that made the call. Written by
+ * the executing host, which is the timeline's only writer.
+ */
+export interface McpMutationRefusedEvent extends TargetedTimelineEventBase {
+  eventType: typeof TIMELINE_EVENT_TYPES.MCP_MUTATION_REFUSED;
+  payload: {
+    /** The refused ctrlyoke MCP tool, e.g. `append_step`. */
+    tool: string;
+    /** Why it was refused, in the server's words. */
+    reason: string;
+  };
+}
+
 export interface StatusMessagesUpdatedEvent extends TargetedTimelineEventBase {
   eventType: typeof TIMELINE_EVENT_TYPES.STATUS_MESSAGES_UPDATED;
   payload: {
@@ -761,6 +793,7 @@ export type WorkflowTimelineEvent =
   | RunTerminatedEvent
   | RunImportedEvent
   | StatusMessageRecordedEvent
+  | McpMutationRefusedEvent
   | StatusMessagesUpdatedEvent
   | WorkspaceSnapshotCapturedEvent
   | WorkspaceSnapshotUpdatedEvent

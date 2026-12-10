@@ -2519,6 +2519,11 @@ export interface RunViewLoadedMessage {
   runSummaries: RunSummary[];
   childRunRows?: ChildRunRowData[];
   /**
+   * Warnings the addressed run finished with, such as a final step whose last
+   * pass was refused when it tried to queue more work. Absent when there are none.
+   */
+  runWarnings?: import("./CtrlYokeTypes").RunWarning[];
+  /**
    * How each file wrapper's recorded copy compares with its file now, keyed by
    * the wrapper's step key (its stable id, or `finalStep`). Only wrappers that
    * hold a copy appear. Display only (design phase 5 §6).

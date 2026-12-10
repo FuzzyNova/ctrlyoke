@@ -133,6 +133,7 @@ import { Log } from "../utils/Log";
 import { McpServerNormalizer } from "../utils/McpServerNormalizer";
 import { calculateAttemptCost } from "../utils/ModelPricing";
 import { outputTargetKey } from "../utils/OutputTargetKeys";
+import { findMcpMutationRefusals } from "../utils/McpMutationRefusal";
 import {
   getEffectiveMaxStepsSource,
   resolveEffectiveMaxSteps,
@@ -4171,6 +4172,35 @@ export class WorkflowExecutor {
     context.onSnapshotCaptured?.(target, snapshot);
   }
 
+  /** Refusals already written to the timeline, so a call seen twice counts once. */
+  private readonly recordedMcpRefusalKeys = new Set<string>();
+
+  /**
+   * Write a timeline event for each ctrlyoke MCP mutation the step's own
+   * harness was refused. The server cannot write the timeline, so this host
+   * (its only writer) finds the refusal in the step's tool results.
+   */
+  private recordMcpMutationRefusals(
+    context: WorkflowExecutionContext,
+    target: ExecutionTarget,
+    events: readonly CliEvent[]
+  ): void {
+    const historyFilePath = context.historyFilePath;
+    const manager = context.outputHistoryManager;
+    if (!historyFilePath || !manager) return;
+    const outputTarget = this.toOutputExecutionTarget(target);
+    for (const refusal of findMcpMutationRefusals(events)) {
+      const key = `${historyFilePath}|${outputTargetKey(outputTarget)}|${refusal.key}`;
+      if (this.recordedMcpRefusalKeys.has(key)) continue;
+      this.recordedMcpRefusalKeys.add(key);
+      void manager.appendMcpMutationRefusal(
+        historyFilePath,
+        outputTarget,
+        refusal
+      );
+    }
+  }
+
   private toOutputExecutionTarget(
     target: ExecutionTarget
   ): OutputExecutionTarget {
@@ -5591,6 +5621,7 @@ export class WorkflowExecutor {
         ]
       : [];
     const structuredEvents = [...(structured?.events ?? []), ...terminalEvent];
+    this.recordMcpMutationRefusals(context, target, structuredEvents);
     if (structuredEvents.length) {
       structured = {
         ...(structured ?? { metadata: {} }),
@@ -6080,6 +6111,7 @@ export class WorkflowExecutor {
     });
 
     structuredStreamingDisposable = integration.onStreamingEvents((events) => {
+      this.recordMcpMutationRefusals(context, target, events);
       context.onTargetStreamingEvents?.({
         ...streamingOutput,
         events,

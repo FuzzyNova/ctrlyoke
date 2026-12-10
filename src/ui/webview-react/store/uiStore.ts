@@ -61,6 +61,7 @@ import type {
   StepChildRunEntry,
   RunViewLoadedMessage,
 } from "@root/types/WebviewMessageTypes";
+import type { RunWarning } from "@root/types/CtrlYokeTypes";
 import type { SaveWorkflowBundlePreview } from "../types/messages";
 import type { RunImportPreview } from "@root/types/RunImportPreviewTypes";
 import type { WorkspaceEntrySort } from "@root/types/HostedWorkspaceViewerTypes";
@@ -128,6 +129,8 @@ export interface RunViewLoadRollback {
    * restores these with it.
    */
   childRunRows: ChildRunRowData[];
+  /** Warnings the run on screen finished with; replaced by every `RUN_VIEW_LOADED`. */
+  runWarnings: RunWarning[];
   resolvedWorkflowSources: NonNullable<
     RunViewLoadedMessage["resolvedWorkflowSources"]
   >;
@@ -750,6 +753,8 @@ interface UiState {
    * `CHILD_RUN_ROWS_UPDATED` while that same run stays shown.
    */
   childRunRows: ChildRunRowData[];
+  /** Warnings the run on screen finished with; replaced by every `RUN_VIEW_LOADED`. */
+  runWarnings: RunWarning[];
   resolvedWorkflowSources: NonNullable<
     RunViewLoadedMessage["resolvedWorkflowSources"]
   >;
@@ -1680,6 +1685,7 @@ const initialState: UiState = {
   runSummaries: [],
   shownRunSummary: null,
   childRunRows: [],
+  runWarnings: [],
   resolvedWorkflowSources: {},
   shownRunBoundLive: false,
   viewedLineageIsSystemGenerated: false,
@@ -3012,6 +3018,7 @@ export const useUiStore = create<UiState & UiActions>()(
           viewedLineageIsSystemGenerated:
             previous.viewedLineageIsSystemGenerated,
           childRunRows: previous.childRunRows,
+          runWarnings: previous.runWarnings,
           resolvedWorkflowSources: previous.resolvedWorkflowSources,
           shownRunSummary: previous.shownRunSummary,
           shownRunBoundLive: previous.shownRunBoundLive,
@@ -3038,6 +3045,7 @@ export const useUiStore = create<UiState & UiActions>()(
           ...(addressChanged
             ? {
                 childRunRows: [],
+                runWarnings: [],
                 resolvedWorkflowSources: {},
                 shownRunSummary: null,
                 shownRunBoundLive: false,
@@ -3374,6 +3382,7 @@ export const useUiStore = create<UiState & UiActions>()(
           contentPreviewModal: null,
           harnessDetectionRetryResult: null,
           childRunRows: [],
+          runWarnings: [],
           resolvedWorkflowSources: {},
           inlineFrames: [],
           inlineProjectionBase: null,

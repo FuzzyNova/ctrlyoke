@@ -114,6 +114,10 @@ import { MCP_NO_WORKTREE_PRESETS_MESSAGE } from "../../utils/McpWorktreePresetRe
 import { MERGE_INTO_SHARED_ROOT_GUIDANCE } from "../../core/ParallelGroupPreflight";
 import { VarSubstitutor } from "../../utils/VarSubstitutor";
 import {
+  MCP_MUTATION_REFUSAL_PREFIX,
+  parseMcpMutationRefusal,
+} from "../../utils/McpMutationRefusal";
+import {
   resolveRetryBudget,
   resolveRetryBudgetMaxRetries,
 } from "../../utils/RetryBudget";
@@ -8737,6 +8741,14 @@ suite("CtrlYokeMCPServer run-addressed contracts", () => {
         await assert.rejects(
           () => server.invokeTool(toolName, args),
           (error: Error) => {
+            assert.ok(
+              error.message.startsWith(MCP_MUTATION_REFUSAL_PREFIX),
+              "a mutation refusal carries the prefix the executing host recognizes"
+            );
+            assert.strictEqual(
+              parseMcpMutationRefusal(error.message)?.tool,
+              toolName
+            );
             assert.match(error.message, /no longer executing/);
             // The state it refused on, so the caller can tell "finished" from
             // "never started" rather than retrying blind.

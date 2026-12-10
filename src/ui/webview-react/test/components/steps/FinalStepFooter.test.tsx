@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { FinalStepFooter } from "@components/steps/FinalStepFooter";
 import { FINAL_STEP_PHASES } from "@/types/messages";
+import { RUN_WARNING_KINDS } from "@root/types/DashboardConstants";
 import type { CliOutput, WorkflowStep } from "@store/workflowStore";
 
 function buildProps() {
@@ -203,5 +204,33 @@ describe("FinalStepFooter", () => {
     expect(
       container.querySelector("[data-context-window-bar]")
     ).not.toBeInTheDocument();
+  });
+
+  it("shows the run's warnings above the status row, even when collapsed", () => {
+    render(
+      <FinalStepFooter
+        {...buildProps()}
+        warnings={[
+          {
+            kind: RUN_WARNING_KINDS.FINAL_STEP_QUEUEING_REFUSED,
+            step: "final:8",
+            message:
+              "The final step pass 8 called append_step, but it was refused.",
+          },
+        ]}
+      />
+    );
+
+    const warnings = screen.getByTestId("final-step-warnings");
+    expect(warnings).toHaveAttribute("role", "status");
+    expect(warnings).toHaveTextContent(
+      "The final step pass 8 called append_step, but it was refused."
+    );
+  });
+
+  it("renders no warning row without warnings", () => {
+    render(<FinalStepFooter {...buildProps()} />);
+
+    expect(screen.queryByTestId("final-step-warnings")).not.toBeInTheDocument();
   });
 });
