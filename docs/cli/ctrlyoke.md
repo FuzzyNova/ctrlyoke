@@ -1063,7 +1063,11 @@ ctrlyoke history show --workflow release --follow --json --events
 ```
 
 `--step`, `--kind`, `--path`, `--child` and `--no-color` apply to the followed
-output as they do to the recorded output. With `--json`, `--follow` requires
+output as they do to the recorded output. With `--child`, the follow tracks that
+child run: it ends when the child settles, whether or not its parent is still
+running, and keeps going while the child runs even if its parent is stopped. A
+child has no runner lock of its own, so whether its runner is alive comes from
+the parent's lock. With `--json`, `--follow` requires
 `--events` and writes one record per output event, the same shape as
 `history show --json --events`, so the stream can be piped into a processor. A
 selector that has no fixed target (`running`, `latest`, `final:latest`) and the

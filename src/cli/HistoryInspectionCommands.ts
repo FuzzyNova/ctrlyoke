@@ -115,8 +115,11 @@ import {
   RunOutputResolver,
   type ResolvedRunAttempt,
   type RunOutputResolverEvent,
+  type ResolverDefinitionState,
   type RunReadCutoff,
 } from "../core/orchestration/RunOutputResolver";
+import type { RunSnapshotSource } from "../core/orchestration/RunStateWatcher";
+import { mapWithConcurrency } from "../utils/MapWithConcurrency";
 import { TimelineRecorder } from "../core/orchestration/TimelineRecorder";
 import {
   HistoryFollowSession,
@@ -392,12 +395,16 @@ export async function runsHistoryCommand(
       (quotas ??= (
         dependencies.readStoredQuotas ?? readStoredHarnessQuotaSnapshots
       )().catch(() => ({})));
-    const rows = await Promise.all(
-      summaries.map(async (summary) => ({
+    // Each completed run's timeline is scanned for warnings; a lineage can
+    // hold thousands of them, so only a few scans are in flight at once.
+    const rows = await mapWithConcurrency(
+      summaries,
+      HISTORY_RUNS_SCAN_CONCURRENCY,
+      async (summary) => ({
         ...summary,
         ...(await deriveRunSummaryEndReason(summary, dependencies, readQuotas)),
         warnings: await readRunSummaryWarnings(summary, historyManager),
-      }))
+      })
     );
     io.writeOut(JSON.stringify(secretRedactionService.redactValue(rows)));
     return;
@@ -411,6 +418,9 @@ export async function runsHistoryCommand(
     }
   }
 }
+
+/** Timeline scans `history runs --json` runs at once. */
+export const HISTORY_RUNS_SCAN_CONCURRENCY = 8;
 
 /**
  * A row's warnings. They come from a scan of the run's timeline, so only a
@@ -1197,7 +1207,14 @@ export async function showHistoryCommand(
   if (followSession) {
     await followRecordedRun({
       session: followSession,
-      source: { workspaceRoot: workspace.workspaceRoot, workflowKey, runRef },
+      // A child is watched through its own files (state, events); only the
+      // runner lock is the root's, because a child runs under it.
+      source: {
+        workspaceRoot: workspace.workspaceRoot,
+        workflowKey,
+        runRef,
+        ...(address.child ? { child: address.child } : {}),
+      },
       manifestPath,
       renderer: new HistoryFollowRenderer({
         options,
@@ -1252,7 +1269,7 @@ function assertFollowStepSelector(
  */
 async function followRecordedRun(input: {
   session: HistoryFollowSession;
-  source: { workspaceRoot: string; workflowKey: WorkflowKey; runRef: RunRef };
+  source: RunSnapshotSource;
   manifestPath: string;
   renderer: HistoryFollowRenderer;
   dependencies?: HistoryFollowDependencies;
@@ -1261,6 +1278,9 @@ async function followRecordedRun(input: {
     input.manifestPath
   );
   const resolver = new RunOutputResolver();
+  // One timeline arrives in many batches: the definition a batch ends on is
+  // the one the next batch starts on.
+  const definitionState: ResolverDefinitionState = {};
   const controller = new AbortController();
   const interrupt = (): void => controller.abort();
   process.once("SIGINT", interrupt);
@@ -1271,7 +1291,13 @@ async function followRecordedRun(input: {
       signal: controller.signal,
       dependencies: input.dependencies,
       onEvents: async (events) => {
-        for await (const event of resolver.streamFromEvents(manifest, events)) {
+        for await (const event of resolver.streamFromEvents(
+          manifest,
+          events,
+          definitionState
+        )) {
+          // Ctrl+C can land while a batch is being rendered.
+          if (controller.signal.aborted) return;
           input.renderer.render(event);
         }
       },

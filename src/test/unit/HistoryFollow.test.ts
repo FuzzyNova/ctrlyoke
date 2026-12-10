@@ -33,6 +33,13 @@ import type { RunSummary } from "../../types/WorkflowTimelineTypes";
 import { TIMELINE_EVENT_TYPES } from "../../types/WorkflowTimelineTypes";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
+import {
+  inlineWrapperStep,
+  writeJoinedChildRunFixture,
+  writeRootRunFixture,
+} from "../helpers/childRunTree";
+import { childSegmentOfInlineSegment } from "../../utils/ChildRunSelector";
+import type { EventsChunk } from "../../core/orchestration/RunStateWatcher";
 
 const KEY = "follow-workflow" as WorkflowKey;
 const RUN_REF = "run-2026-12-10T10-00-00-000Z" as RunRef;
@@ -167,7 +174,10 @@ suite("history show --follow", () => {
   let nextSequence: number;
 
   const runFile = () => WorkflowPaths.runFilePath(root, KEY, RUN_REF);
-  const eventsFile = () => WorkflowPaths.eventsPath(root, KEY, RUN_REF);
+  /** The timeline appended to; a child test points it at the child's. */
+  let eventsPathOverride: string | undefined;
+  const eventsFile = () =>
+    eventsPathOverride ?? WorkflowPaths.eventsPath(root, KEY, RUN_REF);
 
   async function writeRunFile(executionState: ExecutionState): Promise<void> {
     await fs.mkdir(path.dirname(runFile()), { recursive: true });
@@ -185,7 +195,8 @@ suite("history show --follow", () => {
 
   /** The recorded part of the run: written through the real recorder. */
   async function recordRun(
-    events: Array<Record<string, unknown>>
+    events: Array<Record<string, unknown>>,
+    initialDefinition?: Parameters<TimelineRecorder["initializeRunAt"]>[6]
   ): Promise<void> {
     const recorder = new TimelineRecorder();
     const manifestPath = await recorder.initializeRunAt(
@@ -193,7 +204,9 @@ suite("history show --follow", () => {
       KEY,
       1,
       1,
-      EXECUTION_STATES.RUNNING
+      EXECUTION_STATES.RUNNING,
+      1,
+      initialDefinition
     );
     await recorder.appendEvents(manifestPath, events as never);
     // Sequences start at 1.
@@ -295,6 +308,7 @@ suite("history show --follow", () => {
     chalk.level = 0;
     root = await makeTempDir("ctrlyoke-history-follow-");
     lock = { state: RUN_LOCK_STATES.ACTIVE };
+    eventsPathOverride = undefined;
     counter = new SnapshotCounter();
     captured = [];
     restoreStdout = captureTerminalOutput(captured);
@@ -481,6 +495,290 @@ suite("history show --follow", () => {
     await counter.waitFor(2);
     controller.abort();
     assert.strictEqual(await result, undefined);
+  });
+
+  /** A bounded wait on the follower's snapshots, so a regression fails fast. */
+  const snapshotsOrTimeout = (more: number): Promise<void> =>
+    Promise.race([
+      counter.waitFor(more),
+      new Promise<void>((resolve) => setTimeout(resolve, 2_000)),
+    ]);
+
+  test("keeps the run's current definition across batches, so appended steps keep their names", async () => {
+    await recordRun([started(0, "one"), terminated(0)], {
+      workflowName: "Follow",
+      steps: [{ name: "First", prompt: "one" }],
+    } as never);
+    const { stdout } = await follow({}, async () => {
+      await counter.waitFor(2);
+      // A step is appended mid-run; the host commits revision 2 ...
+      await appendLive([
+        timelineEvent(TIMELINE_EVENT_TYPES.DEFINITION_REVISION_COMMITTED, 0, {
+          definitionRevision: 2,
+          definition: {
+            workflowName: "Follow",
+            steps: [
+              { name: "First", prompt: "one" },
+              { name: "Appended while following", prompt: "two" },
+            ],
+          },
+        }),
+      ]);
+      // ... and the step runs in a later batch.
+      await counter.waitFor(3);
+      await appendLive([
+        { ...started(1, "two"), definitionRevision: 2 },
+        { ...streamed(1, [text("appended output")]), definitionRevision: 2 },
+        terminated(1),
+      ]);
+      await completeRun();
+    });
+    assert.match(stdout, /Appended while following/);
+    assert.strictEqual(occurrences(stdout, "appended output"), 1);
+  });
+
+  test("a timeline rollback re-reads the file and renders each event once", async () => {
+    await recordRun([started(0, "one"), terminated(0)]);
+    const longText = "x".repeat(400);
+    const { stdout } = await follow({}, async () => {
+      await counter.waitFor(2);
+      await appendLive([streamed(0, [text("kept " + longText)])]);
+      await counter.waitFor(3);
+      const lines = (await fs.readFile(eventsFile(), "utf8")).split("\n");
+      // Roll back to the recorded events, then append the same sequence again
+      // (shorter, so the file is smaller than what was read) and a new one.
+      const rolledBack =
+        lines.slice(0, 2).join("\n") +
+        "\n" +
+        JSON.stringify({
+          ...streamed(0, [text("replayed")]),
+          sequence: 3,
+        }) +
+        "\n" +
+        JSON.stringify({
+          ...streamed(0, [text("fresh after rollback")]),
+          sequence: 4,
+        }) +
+        "\n";
+      await fs.writeFile(eventsFile(), rolledBack);
+      await counter.waitFor(3);
+      await completeRun();
+    });
+    assert.strictEqual(occurrences(stdout, "kept "), 1);
+    assert.strictEqual(occurrences(stdout, "fresh after rollback"), 1);
+    assert.strictEqual(occurrences(stdout, "replayed"), 0);
+  });
+
+  suite("the session", () => {
+    const manifest = () =>
+      WorkflowPaths.runAddressManifestPath(root, {
+        workflowKey: KEY,
+        runRef: RUN_REF,
+      });
+    const rootSource = () => ({
+      workspaceRoot: root,
+      workflowKey: KEY,
+      runRef: RUN_REF,
+    });
+
+    /** A reader over the real file that serves it in small pieces. */
+    function smallChunks(
+      bytes: number,
+      shouldFail: () => boolean = () => false
+    ): (filePath: string, offset: number) => Promise<EventsChunk | undefined> {
+      return async (filePath, offset) => {
+        if (shouldFail()) throw new Error("EBUSY: simulated");
+        const data = await fs.readFile(filePath);
+        return {
+          data: data.subarray(offset, offset + bytes),
+          size: data.length,
+        };
+      };
+    }
+
+    test("a handoff that cannot be read still renders a re-appended sequence once", async () => {
+      await fs.mkdir(path.dirname(eventsFile()), { recursive: true });
+      await fs.writeFile(eventsFile(), "not json at all\n");
+      await writeRunFile(EXECUTION_STATES.COMPLETED);
+      lock.state = RUN_LOCK_STATES.ABSENT;
+      const session = await HistoryFollowSession.open(manifest());
+      assert.strictEqual(session.handoffSequence, undefined);
+      const event = (sequence: number) =>
+        JSON.stringify({ ...streamed(0, [text("e")]), sequence }) + "\n";
+      await fs.appendFile(eventsFile(), event(1) + event(2));
+      const seen: number[] = [];
+      let appended = false;
+      await session.run({
+        source: rootSource(),
+        dependencies: dependencies().follow,
+        onEvents: async (events) => {
+          seen.push(...events.map((value) => value.sequence));
+          if (appended) return;
+          appended = true;
+          // The timeline is rolled back and the same sequences come again.
+          await fs.writeFile(eventsFile(), event(1) + event(2));
+        },
+      });
+      assert.deepStrictEqual(seen, [1, 2]);
+    });
+
+    test("transient timeline read errors are tolerated", async () => {
+      await recordRun([started(0, "one")]);
+      let armed = false;
+      let failures = 2;
+      const session = await HistoryFollowSession.open(
+        manifest(),
+        smallChunks(1 << 20, () => armed && failures-- > 0)
+      );
+      armed = true;
+      await writeRunFile(EXECUTION_STATES.COMPLETED);
+      lock.state = RUN_LOCK_STATES.ABSENT;
+      await appendLive([streamed(0, [text("after the hiccup")])]);
+      const seen: number[] = [];
+      const decision = await session.run({
+        source: rootSource(),
+        dependencies: {
+          ...dependencies().follow,
+          readErrorToleranceMs: 60_000,
+        },
+        onEvents: (events) => {
+          seen.push(...events.map((value) => value.sequence));
+        },
+      });
+      assert.ok(decision, "the follow settled normally");
+      assert.deepStrictEqual(seen, [2]);
+    });
+
+    test("timeline read errors that persist fail the follow", async () => {
+      await recordRun([started(0, "one")]);
+      let armed = false;
+      const session = await HistoryFollowSession.open(
+        manifest(),
+        smallChunks(1 << 20, () => armed)
+      );
+      armed = true;
+      await assert.rejects(
+        session.run({
+          source: rootSource(),
+          dependencies: {
+            ...dependencies().follow,
+            readErrorToleranceMs: 20,
+          },
+          onEvents: () => {},
+        }),
+        /EBUSY/
+      );
+    });
+
+    test("nothing is rendered after an interrupt that lands mid-batch", async () => {
+      await recordRun([started(0, "one")]);
+      // Small reads, so the events below arrive in separate batches.
+      const session = await HistoryFollowSession.open(
+        manifest(),
+        smallChunks(64)
+      );
+      const controller = new AbortController();
+      await appendLive([
+        streamed(0, [text("a".repeat(100))]),
+        streamed(0, [text("b".repeat(100))]),
+        streamed(0, [text("c".repeat(100))]),
+      ]);
+      const seen: number[] = [];
+      const result = await session.run({
+        source: rootSource(),
+        dependencies: dependencies().follow,
+        signal: controller.signal,
+        onEvents: (events) => {
+          seen.push(...events.map((value) => value.sequence));
+          controller.abort();
+        },
+      });
+      assert.strictEqual(result, undefined);
+      assert.deepStrictEqual(seen, [2], "the batches after the interrupt");
+    });
+  });
+
+  suite("--child", () => {
+    let originalHome: string | undefined;
+    let childStatePath: string;
+
+    setup(() => {
+      originalHome = process.env.CTRLYOKE_HOME;
+      process.env.CTRLYOKE_HOME = path.join(root, "state-home");
+    });
+    teardown(() => {
+      if (originalHome === undefined) delete process.env.CTRLYOKE_HOME;
+      else process.env.CTRLYOKE_HOME = originalHome;
+    });
+
+    async function writeTree(
+      rootState: ExecutionState,
+      childState: ExecutionState
+    ): Promise<void> {
+      const wrapper = inlineWrapperStep(
+        "p1",
+        [{ stepId: "c1", prompt: "child one" }],
+        { startedAt: 1, childRun: { attempt: 1 } }
+      );
+      await writeRootRunFixture({
+        stateRoot: root,
+        workflowKey: KEY,
+        runRef: RUN_REF,
+        steps: [wrapper],
+        state: rootState,
+      });
+      const child = await writeJoinedChildRunFixture({
+        stateRoot: root,
+        workflowKey: KEY,
+        runRef: RUN_REF,
+        child: [{ segment: childSegmentOfInlineSegment("p1"), attempt: 1 }],
+        wrapper,
+        state: childState,
+        currentIndex: 0,
+      });
+      childStatePath = child.statePath;
+      eventsPathOverride = TimelineRecorder.getEventsPathFromManifestPath(
+        child.manifestPath
+      );
+      nextSequence = 1;
+    }
+
+    async function setChildState(state: ExecutionState): Promise<void> {
+      const content = JSON.parse(await fs.readFile(childStatePath, "utf8"));
+      content.runtime = { ...content.runtime, executionState: state };
+      await fs.writeFile(childStatePath, JSON.stringify(content));
+    }
+
+    test("follows a child continued on its own while the root stays stopped", async () => {
+      await writeTree(EXECUTION_STATES.STOPPED, EXECUTION_STATES.RUNNING);
+      const { stdout } = await follow({ child: "p1" }, async () => {
+        await snapshotsOrTimeout(3);
+        await appendLive([
+          started(0, "child one"),
+          streamed(0, [text("child output")]),
+          terminated(0),
+        ]);
+        await snapshotsOrTimeout(3);
+        await setChildState(EXECUTION_STATES.COMPLETED);
+      });
+      assert.strictEqual(occurrences(stdout, "child output"), 1);
+    });
+
+    test("settles when the child settles, while the root keeps running", async () => {
+      await writeTree(EXECUTION_STATES.RUNNING, EXECUTION_STATES.COMPLETED);
+      let timer: NodeJS.Timeout | undefined;
+      const hung = new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error("the follow outlived the child")),
+          5_000
+        );
+      });
+      try {
+        await Promise.race([follow({ child: "p1" }), hung]);
+      } finally {
+        clearTimeout(timer);
+      }
+    });
   });
 
   test("refuses flags that cannot apply to a stream", async () => {

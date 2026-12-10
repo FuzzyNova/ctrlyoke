@@ -45,6 +45,7 @@ import type { RunSummary } from "../../types/WorkflowTimelineTypes";
 import type { RunWarning } from "../../types/CtrlYokeTypes";
 import type { RunNavigationSummary } from "../../core/orchestration/OutputHistoryManager";
 import {
+  HISTORY_RUNS_SCAN_CONCURRENCY,
   listHistoryCommand,
   runsHistoryCommand,
   searchHistoryCommand,
@@ -2534,6 +2535,54 @@ suite("CLI history inspection command handlers", () => {
     assert.strictEqual(rows[1].endReason.kind, "interrupted");
     assert.strictEqual(rows[2].endReason.kind, "completed");
     assert.deepStrictEqual(reads, ["/workspace/run-3"]);
+  });
+
+  test("history runs --json bounds how many timelines it scans at once", async () => {
+    const key = "release" as WorkflowKey;
+    const runCount = HISTORY_RUNS_SCAN_CONCURRENCY * 5;
+    const summaries: RunSummary[] = Array.from(
+      { length: runCount },
+      (_, index) => ({
+        workflowKey: key,
+        runRef: `run-${index}` as RunRef,
+        runDirectory: `/workspace/run-${index}`,
+        runId: index + 1,
+        startedAt: 1_700_000_000_000,
+        executionState: EXECUTION_STATES.COMPLETED,
+        definitionRevision: 1,
+        stepCount: 1,
+        hasMixedHarnesses: false,
+        hasMixedModels: false,
+      })
+    );
+    let inFlight = 0;
+    let maxInFlight = 0;
+    class SlowScanManager extends TestHistoryManager {
+      override async findRunWarnings(): Promise<RunWarning[]> {
+        inFlight++;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        await new Promise((resolve) => setTimeout(resolve, 2));
+        inFlight--;
+        return [];
+      }
+    }
+    const manager = new SlowScanManager(new Map(), new Map([[key, summaries]]));
+    const repository = new TestLineageRepository(
+      [key],
+      new Map([[key, descriptor(key, { workflowName: "Release" })]]),
+      new Map([[key, "Release"]])
+    );
+    const io = new TestIo();
+    await runsHistoryCommand({ workflow: key, json: true }, io, {
+      ...dependencies(repository, manager),
+      readStoredQuotas: async () => ({}),
+    });
+    assert.strictEqual(JSON.parse(io.output[0]).length, runCount);
+    assert.ok(maxInFlight > 1, "scans do run concurrently");
+    assert.ok(
+      maxInFlight <= HISTORY_RUNS_SCAN_CONCURRENCY,
+      `${maxInFlight} scans were in flight at once`
+    );
   });
 
   test("history runs --json carries warnings, scanning only completed runs", async () => {

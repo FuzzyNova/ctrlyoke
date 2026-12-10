@@ -28,6 +28,8 @@ import { TIMELINE_EVENT_TYPES } from "../../types/WorkflowTimelineTypes";
 import { formatFinalPassStepSelector } from "../../utils/RunWarningDerivation";
 import { readWorkflowLockInspection } from "../../utils/WorkflowLockInspector";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
+import type { RunAddress } from "../../types/SubWorkflowTypes";
+import { ChildRunStore } from "./ChildRunStore";
 import type { RunFileEndFields } from "../../utils/RunEndReasonDerivation";
 
 /**
@@ -177,11 +179,31 @@ export function snapshotFromRunFile(
 export interface RunSnapshotSource {
   workspaceRoot: string;
   workflowKey: WorkflowKey;
+  /** The root run; a child is addressed below it by `child`. */
   runRef: RunRef;
+  /**
+   * Observe this child of the run instead of the root. A child runs under its
+   * root's runner lock (it has none of its own), so liveness is read from the
+   * root's lock while its state and timeline are the child's own files.
+   */
+  child?: NonNullable<RunAddress["child"]>;
+}
+
+/** The run (root or child) a source observes. */
+export function runSourceAddress(source: RunSnapshotSource): RunAddress {
+  return source.child
+    ? ({
+        workflowKey: source.workflowKey,
+        runRef: source.runRef,
+        child: source.child,
+      } as RunAddress)
+    : { workflowKey: source.workflowKey, runRef: source.runRef };
 }
 
 export interface RunSnapshotReadDependencies {
   readFile?: (filePath: string) => Promise<string>;
+  /** Reads a child run's state (the join of its definition and `run.json`). */
+  readChildFile?: (source: RunSnapshotSource) => Promise<RunWatchFile>;
   readLockState?: (source: RunSnapshotSource) => Promise<RunLockState>;
   /** The step the timeline says is waiting for input, if any. */
   readAwaitingInput?: () => Promise<AwaitingInputState | undefined>;
@@ -221,10 +243,20 @@ export async function readEventsChunk(
 }
 
 /**
+ * Receives the complete lines of one chunk, in file order. Returning `false`
+ * stops the read; the lines already handed over stay consumed.
+ */
+export type JsonlLinesHandler = (
+  lines: string[]
+) => void | boolean | Promise<void | boolean>;
+
+/**
  * Reads the complete lines appended to a JSONL file since the last call, from
  * a byte offset. A half-written last line is held until its newline arrives,
- * so a reader never sees a torn record. Read-only; shared by the
- * waiting-for-input tail below and `history show --follow`.
+ * so a reader never sees a torn record. Lines are delivered one chunk at a
+ * time, so memory stays bounded by the chunk size however large the file is.
+ * Read-only; shared by the waiting-for-input tail below and
+ * `history show --follow`.
  */
 export class JsonlTail {
   private offsetBytes: number;
@@ -243,25 +275,32 @@ export class JsonlTail {
   }
 
   /**
-   * The new complete lines. `restarted` is true when the file was replaced,
-   * truncated or removed after something had been read: lines returned are
-   * then from the start of the new content, and state derived from earlier
-   * lines is stale.
+   * Hand every new complete line to `onLines`. `restarted` is true when the
+   * file was replaced, truncated or removed after something had been read and
+   * the tail went back to the first byte; `onRestart` is called at that moment,
+   * before any line of the new content, because state derived from earlier
+   * lines is stale from there on.
    */
-  async readNewLines(): Promise<{ lines: string[]; restarted: boolean }> {
-    let lines: string[] = [];
+  async readNewLines(
+    onLines: JsonlLinesHandler,
+    onRestart?: () => void
+  ): Promise<{ restarted: boolean }> {
     let restarted = false;
     for (;;) {
       const chunk = await this.readChunk(this.filePath, this.offsetBytes);
       if (!chunk) {
-        restarted = this.reset() || restarted;
-        return { lines: [], restarted };
+        if (this.reset()) {
+          restarted = true;
+          onRestart?.();
+        }
+        return { restarted };
       }
       if (chunk.size < this.offsetBytes) {
-        // Replaced or truncated: start over.
+        // Replaced or truncated: start over. Where the new content diverges
+        // from the old cannot be known from the size alone.
         this.reset();
         restarted = true;
-        lines = [];
+        onRestart?.();
         continue;
       }
       if (chunk.data.length === 0) break;
@@ -270,17 +309,20 @@ export class JsonlTail {
         this.pending + this.decoder.write(chunk.data)
       );
       this.pending = split.remainder;
-      lines.push(...split.lines);
+      if (split.lines.length > 0 && (await onLines(split.lines)) === false) {
+        break;
+      }
     }
-    return { lines, restarted };
+    return { restarted };
   }
 
   /**
    * Move to the end of the complete lines already in the file without keeping
-   * them, returning only the last one. Bounded by one chunk plus one line.
+   * them, returning only the last `keep` non-empty ones (oldest first).
+   * Bounded by one chunk plus `keep` lines.
    */
-  async skipToEnd(): Promise<string | undefined> {
-    let last: string | undefined;
+  async skipToEnd(keep = 1): Promise<string[]> {
+    let last: string[] = [];
     for (;;) {
       const chunk = await this.readChunk(this.filePath, this.offsetBytes);
       if (!chunk || chunk.data.length === 0) return last;
@@ -289,21 +331,21 @@ export class JsonlTail {
         this.pending + this.decoder.write(chunk.data)
       );
       this.pending = split.remainder;
-      for (let index = split.lines.length - 1; index >= 0; index--) {
-        if (split.lines[index].trim() !== "") {
-          last = split.lines[index];
-          break;
-        }
-      }
+      last = [...last, ...split.lines.filter((line) => line.trim() !== "")];
+      if (last.length > keep) last = last.slice(last.length - keep);
     }
+  }
+
+  private rewindTo(offset: number): void {
+    this.offsetBytes = offset;
+    this.pending = "";
+    this.decoder = new StringDecoder("utf8");
   }
 
   /** Returns whether anything had been read. */
   private reset(): boolean {
     const hadState = this.offsetBytes > 0 || this.pending !== "";
-    this.offsetBytes = 0;
-    this.pending = "";
-    this.decoder = new StringDecoder("utf8");
+    this.rewindTo(0);
     return hadState;
   }
 }
@@ -311,7 +353,7 @@ export class JsonlTail {
 /**
  * Follows `events.jsonl` from the byte offset it last reached, keeping the
  * steps the host reported as waiting for input. The first refresh reads the
- * whole file once; later ones read only what was appended. Only lines that
+ * whole file once, a chunk at a time; later ones read only what was appended. Only lines that
  * name the two event types it cares about are parsed.
  */
 export class AwaitingInputTail {
@@ -329,9 +371,10 @@ export class AwaitingInputTail {
   }
 
   async refresh(): Promise<AwaitingInputState | undefined> {
-    const { lines, restarted } = await this.tail.readNewLines();
-    if (restarted) this.waiting.clear();
-    this.consume(lines);
+    await this.tail.readNewLines(
+      (lines) => this.consume(lines),
+      () => this.waiting.clear()
+    );
     let latest: AwaitingInputState | undefined;
     for (const [selector, since] of this.waiting) {
       if (!latest || since >= latest.since) latest = { selector, since };
@@ -423,8 +466,18 @@ export async function readRunSnapshot(
     source.workflowKey,
     source.runRef
   );
+  const readChild =
+    dependencies.readChildFile ??
+    (async (child: RunSnapshotSource) =>
+      (await ChildRunStore.readRunFileForDisplay(
+        child.workspaceRoot,
+        runSourceAddress(child)
+      )) as RunWatchFile);
   const file = await retryOnError(
-    async () => JSON.parse(await readFile(filePath)) as RunWatchFile,
+    async () =>
+      source.child
+        ? await readChild(source)
+        : (JSON.parse(await readFile(filePath)) as RunWatchFile),
     {
       maxAttempts: RUN_FILE_READ_ATTEMPTS,
       initialDelayMs: RUN_FILE_READ_RETRY_DELAY_MS,
@@ -505,6 +558,36 @@ export function diffRunSnapshots(
   return changes;
 }
 
+/**
+ * Decides when repeated read failures stop being noise. A rename in flight or
+ * a locked file fails a read for a moment; only a failure that persists for
+ * `toleranceMs` after a read last succeeded is worth reporting. A read that
+ * has never succeeded is reported at once, since a mistyped run would
+ * otherwise wait out the tolerance.
+ */
+export class ReadErrorTolerance {
+  private hadGoodRead = false;
+  private failingSince: number | undefined;
+
+  constructor(
+    private readonly toleranceMs: number = RUN_WATCH_READ_ERROR_TOLERANCE_MS,
+    private readonly now: () => number = Date.now
+  ) {}
+
+  succeeded(): void {
+    this.hadGoodRead = true;
+    this.failingSince = undefined;
+  }
+
+  /** Record a failure; true when it should be reported. */
+  failed(): boolean {
+    this.failingSince ??= this.now();
+    return (
+      !this.hadGoodRead || this.now() - this.failingSince >= this.toleranceMs
+    );
+  }
+}
+
 export interface WatchRunOptions extends RunSnapshotSource {
   /** Called with every fresh read, even when nothing changed. */
   onSnapshot(snapshot: RunSnapshot): void;
@@ -533,10 +616,9 @@ export interface WatchRunOptions extends RunSnapshotSource {
  */
 export function watchRun(options: WatchRunOptions): Disposable {
   const awaitingTail = new AwaitingInputTail(
-    WorkflowPaths.eventsPath(
+    WorkflowPaths.runAddressEventsPath(
       options.workspaceRoot,
-      options.workflowKey,
-      options.runRef
+      runSourceAddress(options)
     )
   );
   const read =
@@ -545,11 +627,10 @@ export function watchRun(options: WatchRunOptions): Disposable {
       readRunSnapshot(source, {
         readAwaitingInput: () => awaitingTail.refresh(),
       }));
-  const now = options.now ?? Date.now;
-  const tolerance =
-    options.errorToleranceMs ?? RUN_WATCH_READ_ERROR_TOLERANCE_MS;
-  let hadGoodRead = false;
-  let failingSince: number | undefined;
+  const tolerance = new ReadErrorTolerance(
+    options.errorToleranceMs ?? RUN_WATCH_READ_ERROR_TOLERANCE_MS,
+    options.now ?? Date.now
+  );
   const disposables: Disposable[] = [];
   let disposed = false;
   let reading = false;
@@ -567,15 +648,10 @@ export function watchRun(options: WatchRunOptions): Disposable {
         dirty = false;
         try {
           const snapshot = await read(options);
-          hadGoodRead = true;
-          failingSince = undefined;
+          tolerance.succeeded();
           if (!disposed) options.onSnapshot(snapshot);
         } catch (error) {
-          failingSince ??= now();
-          if (
-            !disposed &&
-            (!hadGoodRead || now() - failingSince >= tolerance)
-          ) {
+          if (tolerance.failed() && !disposed) {
             options.onError?.(getErrorMessage(error));
           }
         }
@@ -589,18 +665,11 @@ export function watchRun(options: WatchRunOptions): Disposable {
     void refresh();
   };
   if (options.fileWatcherFactory) {
+    const address = runSourceAddress(options);
     for (const target of [
-      WorkflowPaths.runFilePath(
-        options.workspaceRoot,
-        options.workflowKey,
-        options.runRef
-      ),
+      WorkflowPaths.runStatePath(options.workspaceRoot, address),
       WorkflowPaths.runnerLockPath(options.workspaceRoot, options.workflowKey),
-      WorkflowPaths.eventsPath(
-        options.workspaceRoot,
-        options.workflowKey,
-        options.runRef
-      ),
+      WorkflowPaths.runAddressEventsPath(options.workspaceRoot, address),
     ]) {
       const watcher = options.fileWatcherFactory.createForFile(target);
       disposables.push(

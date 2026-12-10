@@ -486,6 +486,14 @@ function childRunOfSettlement(
   ]);
 }
 
+/**
+ * The definition a timeline is currently on, carried between calls of
+ * `streamFromEvents` that read one timeline in several batches.
+ */
+export interface ResolverDefinitionState {
+  active?: ResolvedAttemptDefinition;
+}
+
 export class RunOutputResolver {
   constructor(
     private readonly recorder: TimelineRecorder = new TimelineRecorder()
@@ -588,18 +596,23 @@ export class RunOutputResolver {
   async *streamFromEvents(
     manifest: WorkflowRunManifest,
     events:
-      Iterable<WorkflowTimelineEvent> | AsyncIterable<WorkflowTimelineEvent>
+      Iterable<WorkflowTimelineEvent> | AsyncIterable<WorkflowTimelineEvent>,
+    definitionState: ResolverDefinitionState = {}
   ): AsyncGenerator<RunOutputResolverEvent, void, undefined> {
     // The manifest's initial definition is the timeline's first revision. A
     // joined child's own counter starts there regardless of its root's
-    // revision (design §5.5), so this holds for every run.
+    // revision (design §5.5), so this holds for every run. A caller feeding a
+    // timeline in several batches passes the same `definitionState` each time,
+    // so a revision committed in an earlier batch stays active in the next.
     let activeDefinition: ResolvedAttemptDefinition | undefined =
-      manifest.initialDefinition
+      definitionState.active ??
+      (manifest.initialDefinition
         ? {
             definitionRevision: INITIAL_TIMELINE_REVISION,
             definition: manifest.initialDefinition,
           }
-        : undefined;
+        : undefined);
+    definitionState.active = activeDefinition;
 
     for await (const event of events) {
       if (
@@ -609,6 +622,7 @@ export class RunOutputResolver {
           definitionRevision: event.payload.definitionRevision,
           definition: event.payload.definition,
         };
+        definitionState.active = activeDefinition;
         continue;
       }
 
