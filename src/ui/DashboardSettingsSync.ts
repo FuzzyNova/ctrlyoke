@@ -328,8 +328,7 @@ export class DashboardSettingsSync {
       {
         type: MESSAGE_TYPES.GLOBAL_SETTINGS_UPDATED,
         globalSettings: this.buildGlobalSettings(),
-        withheldWorkspaceSettings:
-          configService.getWithheldWorkspaceSettings(),
+        withheldWorkspaceSettings: configService.getWithheldWorkspaceSettings(),
         terminalFontFamily: this.getTerminalFontFamily(),
         modelOptions: this.buildModelOptions(),
         licenseAccess: this.licenseAccess,
@@ -352,8 +351,7 @@ export class DashboardSettingsSync {
       {
         type: MESSAGE_TYPES.GLOBAL_SETTINGS_UPDATED,
         globalSettings: this.buildGlobalSettings(),
-        withheldWorkspaceSettings:
-          configService.getWithheldWorkspaceSettings(),
+        withheldWorkspaceSettings: configService.getWithheldWorkspaceSettings(),
         terminalFontFamily: this.getTerminalFontFamily(),
         modelOptions: this.buildModelOptions(),
         licenseAccess: this.licenseAccess,
@@ -1194,8 +1192,7 @@ export class DashboardSettingsSync {
     this.emitMessage(
       {
         type: MESSAGE_TYPES.GLOBAL_SETTINGS_LOADED,
-        withheldWorkspaceSettings:
-          configService.getWithheldWorkspaceSettings(),
+        withheldWorkspaceSettings: configService.getWithheldWorkspaceSettings(),
         readOnly: configService.isSettingsReadOnly(),
         settings: {
           settings: allSettings,

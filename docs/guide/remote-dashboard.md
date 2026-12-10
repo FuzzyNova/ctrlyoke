@@ -165,15 +165,15 @@ workspaces apart.
 
 ## Settings
 
-| Setting                 | Default     | What it does                                                                                           |
-| ----------------------- | ----------- | ------------------------------------------------------------------------------------------------------ |
-| `server.autoStart`      | `false`     | Start the server when the extension activates.                                                         |
-| `server.port`           | `4747`      | The port to listen on.                                                                                 |
-| `server.fallbackPorts`  | `[]`        | Ports to try, in order, when `port` is taken.                                                          |
-| `server.bindAddress`    | `127.0.0.1` | `127.0.0.1` for this computer only, `0.0.0.0` for every interface.                                     |
+| Setting                 | Default     | What it does                                                                                                                                       |
+| ----------------------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `server.autoStart`      | `false`     | Start the server when the extension activates.                                                                                                     |
+| `server.port`           | `4747`      | The port to listen on.                                                                                                                             |
+| `server.fallbackPorts`  | `[]`        | Ports to try, in order, when `port` is taken.                                                                                                      |
+| `server.bindAddress`    | `127.0.0.1` | `127.0.0.1` for this computer only, `0.0.0.0` for every interface.                                                                                 |
 | `server.publicHostname` | empty       | Name to reach this computer from outside your network ([details](/pro/remote-access#public-hostname)). A non-empty workspace value needs approval. |
-| `server.tls`            | off         | `enabled`, `certPath` and `keyPath` for HTTPS. Disabling HTTPS in a workspace needs approval when enabled in your user settings. |
-| `server.theme`          | `auto`      | `auto`, `light` or `dark`.                                                                             |
+| `server.tls`            | off         | `enabled`, `certPath` and `keyPath` for HTTPS. Disabling HTTPS in a workspace needs approval when enabled in your user settings.                   |
+| `server.theme`          | `auto`      | `auto`, `light` or `dark`.                                                                                                                         |
 
 See the [settings reference](/reference/settings) for the full list and
 [Settings](/guide/settings) for user and workspace scopes.
