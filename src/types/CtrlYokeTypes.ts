@@ -46,6 +46,7 @@ import {
   type WorkflowValidationWarningCode,
   type GuardrailStopCode,
   type RunEndReasonKind,
+  type RunCancelCause,
   type PauseReasonCode,
   type PriorContextDetail,
   type HeadlessApprovalPolicy,
@@ -1171,6 +1172,12 @@ export interface WorkingFileRuntime extends PromptFileRuntime {
   stopReason?: WorkflowStopReason;
   /** Why ctrlyoke itself paused the run; present only while PAUSING or PAUSED. */
   pauseReason?: WorkflowPauseReason;
+  /**
+   * Set when something other than the user cancelled the run (the host's
+   * shutdown). Written once, after the cancel; the next ordinary runtime write
+   * drops it, so it never outlives the stop it describes.
+   */
+  cancelCause?: RunCancelCause;
   /** Durable admission state for the currently executing parallel group. */
   activeParallelGroup?: ActiveParallelGroupRuntime;
   finalStep?: FinalStepRuntimeState;

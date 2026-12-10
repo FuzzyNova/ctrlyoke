@@ -329,7 +329,7 @@ The record also says why the run ended and what to do next:
 - `endReason`: an object with `kind` (`completed`, `stepFailed`,
   `endConditionFailed`, `harnessQuotaExhausted`, `harnessError`,
   `harnessNotFound`, `worktreeSetup`, `worktreeCollision`, `interrupted`,
-  `guardrail`, `paused`, or `unknown`), the failing step as `--step` spells it
+  `guardrail`, `hostShutdown`, `paused`, or `unknown`), the failing step as `--step` spells it
   (`step`, such as `3` or `final:2`), the harness's own `message` when there is
   one, `resumable`, `resumeAt`, and `nextCommand`.
 - `resumable`: `true` when `ctrlyoke continue` picks the run up with nothing to

@@ -31,6 +31,7 @@ import {
   HEADLESS_STEER_DELIVERIES,
   MESSAGE_TYPES,
   PARALLEL_GROUP_ADMISSION,
+  RUN_CANCEL_CAUSES,
   STEP_STATUS,
   HARNESS_IDS,
   STATUS_MESSAGE_SEVERITY,
@@ -63,6 +64,7 @@ import type { HeadlessControlTargetMessage } from "../../types/WebviewMessageTyp
 import { PostMessageDashboardSink } from "../../ui/PostMessageDashboardSink";
 import { TIMELINE_EVENT_TYPES } from "../../types/WorkflowTimelineTypes";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
+import { writeTrustedRunFile } from "../helpers/trustedRunFile";
 import { parseAtReferences } from "../../utils/FileReferenceParser";
 import type { OutputHistoryManager } from "../../core/orchestration/OutputHistoryManager";
 import { WorkflowLineageRepository } from "../../core/orchestration/WorkflowLineageRepository";
@@ -2235,6 +2237,93 @@ suite("WorkflowInstance runtime transitions", () => {
       );
     } finally {
       await instance?.outputHistoryManager.flushPendingIndexRefresh();
+      await fs.rm(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  test("shutdown records the host-shutdown cause on the run it cancelled", async () => {
+    const platform = new MockPlatform();
+    const tempDir = await fs.mkdtemp(
+      path.join(os.tmpdir(), "ctrlyoke-shutdown-cause-")
+    );
+    let instance: WorkflowInstance | undefined;
+
+    try {
+      instance = new WorkflowInstance(
+        platform,
+        undefined,
+        new MockIntegrationFactory(platform),
+        () => new MockHarnessIntegration(undefined, false),
+        () => {},
+        () => {},
+        tempDir
+      );
+      const steps: PromptStep[] = [{ prompt: "one" }, { prompt: "two" }];
+      const workingFilePath = await instance.promptQueue.createWorkingFile(
+        "shutdown-cause",
+        steps,
+        tempDir
+      );
+      instance.promptQueue.loadPrompts({ steps }, workingFilePath);
+      // The run's file lives at its own address, which the queue does not
+      // carry for a draft-built fixture.
+      const workflowKey = "shutdown-cause-2026-01-01T00-00-00" as WorkflowKey;
+      const runRef = "run-2026-01-01T00-00-00-000Z" as RunRef;
+      const runFilePath = WorkflowPaths.runFilePath(
+        tempDir,
+        workflowKey,
+        runRef
+      );
+      await writeTrustedRunFile(runFilePath, {
+        steps,
+        _runtime: { currentIndex: 0, executionState: EXECUTION_STATES.RUNNING },
+      });
+      (instance as any).getRunAddress = () => ({ workflowKey, runRef });
+      await startQueueExecution(instance);
+
+      await instance.shutdown();
+
+      const persisted = JSON.parse(await fs.readFile(runFilePath, "utf8"));
+      assert.strictEqual(
+        persisted._runtime.cancelCause,
+        RUN_CANCEL_CAUSES.HOST_SHUTDOWN
+      );
+    } finally {
+      await instance?.outputHistoryManager.flushPendingIndexRefresh();
+      await fs.rm(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  test("shutdown leaves a run that was not executing without a cancel cause", async () => {
+    const tempDir = await fs.mkdtemp(
+      path.join(os.tmpdir(), "ctrlyoke-shutdown-nocause-")
+    );
+    try {
+      const workflowKey = "nocause-2026-01-01T00-00-00" as WorkflowKey;
+      const runRef = "run-2026-01-01T00-00-00-000Z" as RunRef;
+      const runFilePath = WorkflowPaths.runFilePath(
+        tempDir,
+        workflowKey,
+        runRef
+      );
+      await writeTrustedRunFile(runFilePath, {
+        steps: [{ prompt: "one" }],
+        _runtime: {
+          currentIndex: 1,
+          executionState: EXECUTION_STATES.COMPLETED,
+        },
+      });
+
+      await WorkingFileManager.markCancelCauseAtRun(
+        tempDir,
+        workflowKey,
+        runRef,
+        RUN_CANCEL_CAUSES.HOST_SHUTDOWN
+      );
+
+      const persisted = JSON.parse(await fs.readFile(runFilePath, "utf8"));
+      assert.strictEqual(persisted._runtime.cancelCause, undefined);
+    } finally {
       await fs.rm(tempDir, { recursive: true, force: true });
     }
   });

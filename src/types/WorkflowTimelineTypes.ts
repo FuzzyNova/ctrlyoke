@@ -21,6 +21,7 @@ import type {
   WorktreeConfig,
   WorktreeRunProjection,
   WorkflowStopReason,
+  RunEndReason,
   SubWorkflowOutput,
 } from "./CtrlYokeTypes";
 import type { ChildRunLaunchContext } from "./SubWorkflowTypes";
@@ -173,6 +174,12 @@ export interface RunSummary {
   executionState: ExecutionState;
   /** Structured reason when a run ended because an execution guardrail fired. */
   stopReason?: WorkflowStopReason;
+  /**
+   * Why the run ended and how to resume it, derived from the run file with
+   * `deriveRunEndReasonFromRunFile`. Present only for a stopped or errored
+   * top-level run; the dashboard shows it as written.
+   */
+  endReason?: RunEndReason;
   definitionRevision: number;
   stepCount: number;
   /** Step count from the persisted working file, which is current during a run. */

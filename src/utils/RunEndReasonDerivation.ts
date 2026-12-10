@@ -1,13 +1,16 @@
 import {
+  END_CONDITION_FAILURE_TEXT,
   EXECUTION_STATES,
   FAILURE_KINDS,
   FINAL_STEP_PHASES,
   HARNESS_IDS,
   HISTORY_SHOW_STEP_SELECTORS,
   PROMPT_TERMINAL_STATUS,
+  RUN_CANCEL_CAUSES,
   RUN_END_REASON_KINDS,
   STEP_STATUS,
   type ExecutionState,
+  type RunCancelCause,
   type FailureKind,
   type FailureSource,
   type RunEndReasonKind,
@@ -24,6 +27,7 @@ import type {
   HarnessQuotaSnapshot,
   HarnessUsageWindow,
 } from "../types/UsageTypes";
+import { escapeRegExp } from "./TextUtils";
 import { classifyHarnessQuotaError } from "./HarnessQuotaErrorClassifier";
 import {
   selectTerminalFailure,
@@ -33,8 +37,8 @@ import {
 /**
  * Derives why a run ended from what the run already stores. Nothing here is
  * persisted: an old run answers the same way a new one does. A host shutdown
- * and an interruption are stored identically (stopped, no failure), so both
- * come out as `interrupted`; `hostShutdown` is reserved.
+ * cancels the run and records `_runtime.cancelCause`; without it (older runs, or
+ * a user stop) the run derives as `interrupted`.
  */
 
 /** The step that made a run stop. */
@@ -53,6 +57,8 @@ export interface RunEndReasonInput {
   runRef?: string;
   stopReason?: WorkflowStopReason;
   pauseReason?: WorkflowPauseReason;
+  /** `_runtime.cancelCause`: set when the host's shutdown cancelled the run. */
+  cancelCause?: RunCancelCause;
   failure?: RunEndFailure;
   /** The failing harness's stored quota (`readStoredHarnessQuota`). */
   storedQuota?: HarnessQuotaSnapshot;
@@ -78,13 +84,33 @@ export const RUN_END_REASON_LABELS: Record<RunEndReasonKind, string> = {
   [RUN_END_REASON_KINDS.UNKNOWN]: "the cause was not recorded",
 };
 
-const END_CONDITION_MESSAGE = /^End condition (?:failed|validation failed)/i;
+const END_CONDITION_MESSAGE = new RegExp(
+  `^(?:${escapeRegExp(END_CONDITION_FAILURE_TEXT.PREFIX)}|${escapeRegExp(
+    END_CONDITION_FAILURE_TEXT.VALIDATION_FAILED.replace(/\.$/, "")
+  )})`,
+  "i"
+);
 const WORKTREE_COLLISION_MESSAGE =
   /Managed (?:worktree path|branch) collision|\bnow holds branch\b/i;
 const WORKTREE_SETUP_MESSAGE =
   /Worktree setup failed|Managed worktree path is not an available directory|Directory ".*" has (?:a Git|uncommitted)/i;
 /** Fallback list when the failing harness is unknown. */
 const QUOTA_HARNESSES = [HARNESS_IDS.CODEX_CLI, HARNESS_IDS.CLAUDE_CLI];
+
+/**
+ * An end reason plus the flat `resumable`, `resumeAt` (only when known) and
+ * `nextCommand` fields that sit beside it in every JSON record that carries one.
+ */
+export function runEndReasonFields(endReason: RunEndReason) {
+  return {
+    endReason,
+    resumable: endReason.resumable,
+    ...(endReason.resumeAt !== undefined
+      ? { resumeAt: endReason.resumeAt }
+      : {}),
+    nextCommand: endReason.nextCommand,
+  };
+}
 
 export function continueCommand(
   workflowKey: string | undefined,
@@ -184,7 +210,7 @@ export function deriveRunEndReason(input: RunEndReasonInput): RunEndReason {
     }
     if (failure.kind === FAILURE_KINDS.USER_CANCELLED) {
       return reason(
-        RUN_END_REASON_KINDS.INTERRUPTED,
+        interruptionKind(input.cancelCause),
         true,
         resume,
         withMessage
@@ -222,10 +248,16 @@ export function deriveRunEndReason(input: RunEndReasonInput): RunEndReason {
   }
   // Stopped, cancelling, idle or still marked running with no failure.
   return {
-    kind: RUN_END_REASON_KINDS.INTERRUPTED,
+    kind: interruptionKind(input.cancelCause),
     resumable: true,
     nextCommand: resume,
   };
+}
+
+function interruptionKind(cancelCause: RunCancelCause | undefined) {
+  return cancelCause === RUN_CANCEL_CAUSES.HOST_SHUTDOWN
+    ? RUN_END_REASON_KINDS.HOST_SHUTDOWN
+    : RUN_END_REASON_KINDS.INTERRUPTED;
 }
 
 function classifyQuota(
@@ -306,6 +338,7 @@ export interface RunFileEndFields {
     executionState?: ExecutionState;
     stopReason?: WorkflowStopReason;
     pauseReason?: WorkflowPauseReason;
+    cancelCause?: RunCancelCause;
     finalStep?: FinalStepRuntimeState;
   };
   steps?: Array<{
@@ -371,6 +404,7 @@ export function deriveRunEndReasonFromRunFile(
     runRef: fallback.runRef,
     stopReason: runFile._runtime?.stopReason ?? fallback.stopReason,
     pauseReason: runFile._runtime?.pauseReason,
+    cancelCause: runFile._runtime?.cancelCause,
     failure,
     storedQuota: failure?.harnessId
       ? extras.storedQuota?.(failure.harnessId)

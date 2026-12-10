@@ -43,6 +43,10 @@ import {
   type ExecutionPhase,
 } from "../../types/DashboardConstants";
 import { Log } from "../../utils/Log";
+import {
+  deriveRunEndReasonFromRunFile,
+  type RunFileEndFields,
+} from "../../utils/RunEndReasonDerivation";
 import { getErrorMessage, hasErrnoCode } from "../../utils/ErrorUtils";
 import { isNewerRunFile } from "../../utils/PersistedSchemaGuard";
 import { readWorkflowLockInspection } from "../../utils/WorkflowLockInspector";
@@ -1747,7 +1751,8 @@ export class OutputHistoryManager {
       worktree,
       worktreeNotice,
       stopReason,
-    } = await this.readRunFileSummaryFields(runFilePath);
+      endReason,
+    } = await this.readRunFileSummaryFields(runFilePath, workflowKey, runRef);
     const runActiveExecutionMs =
       activeExecutionMs ?? manifest.activeExecutionMs;
     return {
@@ -1782,6 +1787,7 @@ export class OutputHistoryManager {
       worktree,
       worktreeNotice,
       stopReason: stopReason ?? manifest.stopReason,
+      ...(endReason ? { endReason } : {}),
     };
   }
 
@@ -1823,7 +1829,11 @@ export class OutputHistoryManager {
    * Also returns the run's own lifecycle state, which `readRunSummary` prefers
    * over the manifest's copy — see the divergence note there.
    */
-  private async readRunFileSummaryFields(runFilePath: string): Promise<{
+  private async readRunFileSummaryFields(
+    runFilePath: string,
+    workflowKey: WorkflowKey,
+    runRef: RunRef
+  ): Promise<{
     executionState?: ExecutionState;
     executionEndTime?: number;
     tokenTotals?: WorkflowTokenTotals;
@@ -1831,6 +1841,7 @@ export class OutputHistoryManager {
     worktree?: WorktreeRunProjection;
     worktreeNotice?: string;
     stopReason?: import("../../types/CtrlYokeTypes").WorkflowStopReason;
+    endReason?: import("../../types/CtrlYokeTypes").RunEndReason;
     primaryHarness?: string;
     primaryModel?: string;
     hasMixedHarnesses: boolean;
@@ -1902,6 +1913,20 @@ export class OutputHistoryManager {
         }
       }
 
+      const settledState = workingFile._runtime?.executionState;
+      // A child run is resumed through its parent, so the top-level resume
+      // command would be wrong for it; it gets no end reason here.
+      const endReason =
+        !childAddress?.child &&
+        (settledState === EXECUTION_STATES.ERROR ||
+          settledState === EXECUTION_STATES.STOPPED)
+          ? deriveRunEndReasonFromRunFile(workingFile as RunFileEndFields, {
+              executionState: settledState,
+              workflowKey,
+              runRef,
+            })
+          : undefined;
+
       return {
         executionState: workingFile._runtime?.executionState,
         executionEndTime: workingFile._runtime?.executionEndTime,
@@ -1910,6 +1935,7 @@ export class OutputHistoryManager {
         worktree: projectWorktreeRuntime(workingFile._runtime?.worktree),
         worktreeNotice: workingFile._runtime?.worktreeNotice,
         stopReason: workingFile._runtime?.stopReason,
+        endReason,
         primaryHarness: mostUsedValue(harnesses),
         primaryModel: mostUsedValue(models),
         hasMixedHarnesses: harnesses.size > 1,

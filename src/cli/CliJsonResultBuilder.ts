@@ -76,6 +76,7 @@ import { selectTerminalFailure } from "./CliExitCode";
 import type { HarnessQuotaSnapshot } from "../types/UsageTypes";
 import {
   deriveRunEndReason,
+  runEndReasonFields,
   selectQueueRunEndFailure,
 } from "../utils/RunEndReasonDerivation";
 import {
@@ -410,18 +411,6 @@ export function deriveCliRunEndReason(
   });
 }
 
-/** Spread an end reason into the flat top-level fields of the result. */
-function endReasonFields(endReason: RunEndReason) {
-  return {
-    endReason,
-    resumable: endReason.resumable,
-    ...(endReason.resumeAt !== undefined
-      ? { resumeAt: endReason.resumeAt }
-      : {}),
-    nextCommand: endReason.nextCommand,
-  };
-}
-
 /** Build the stable JSON v1 result without mutating queue or workflow state. */
 export function buildCliJsonResult(input: CliJsonResultInput): CliJsonResult {
   const state = input.state;
@@ -445,7 +434,7 @@ export function buildCliJsonResult(input: CliJsonResultInput): CliJsonResult {
       success: false,
       status: EXECUTION_STATES.ERROR,
       stopReason: null,
-      ...endReasonFields(
+      ...runEndReasonFields(
         deriveRunEndReason({
           executionState: EXECUTION_STATES.ERROR,
           workflowKey: workflowKey ?? undefined,
@@ -497,7 +486,7 @@ export function buildCliJsonResult(input: CliJsonResultInput): CliJsonResult {
     success: state.status === EXECUTION_STATES.COMPLETED,
     status: state.status,
     stopReason: state.stopReason ?? null,
-    ...endReasonFields(deriveCliRunEndReason(input, state)),
+    ...runEndReasonFields(deriveCliRunEndReason(input, state)),
     startedAt,
     completedAt,
     durationMs: getDuration(state.startTime, state.executionEndTime),

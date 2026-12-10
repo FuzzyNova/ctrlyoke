@@ -80,6 +80,7 @@ import {
   TOKEN_TOTAL_CONFIDENCE,
   USAGE_GUARD_ACTIONS,
   WORKFLOW_EXECUTION_OUTCOMES,
+  END_CONDITION_FAILURE_TEXT,
   type ConditionAction,
   type ExecutionMode,
   type StatusMessageSeverity,
@@ -5863,7 +5864,7 @@ export class WorkflowExecutor {
       if (context.dashboardProvider && signedStepIndex !== undefined) {
         context.dashboardProvider.updateStepStatus(signedStepIndex, {
           state: STEP_STATUS.FAILED,
-          message: result.failureReason || "End condition failed",
+          message: result.failureReason || END_CONDITION_FAILURE_TEXT.PREFIX,
           duration,
           endConditionResult: evaluationResult,
         });
