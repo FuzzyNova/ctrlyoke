@@ -2230,6 +2230,14 @@ export interface StepLifecycleRuntime {
   /** False when the failed step was resolved by its per-step continue policy. */
   terminalFailure?: boolean;
   /**
+   * Full SHA `HEAD` pointed at in the step's execution directory when the step
+   * first started. Recorded once and never overwritten while set, so retries,
+   * Stop then Continue and crash recovery keep the original baseline. Absent
+   * outside a git repository or before the first commit. Exposed to the
+   * step's scripts as `CTRLYOKE_STEP_START_HEAD`.
+   */
+  stepStartHead?: string;
+  /**
    * The step preset a linked step was expanded from, set when the step
    * starts and freezes (`freezeLinkedStep`). The step itself is stored in
    * full, as it ran.

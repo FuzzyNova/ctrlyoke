@@ -240,6 +240,8 @@ export class EndConditionEvaluator {
    * @param onOutput Optional streaming callback — called for each stdout chunk as it
    *   arrives so callers can forward live output to the dashboard without waiting for
    *   the process to finish.
+   * @param stepStartHead The commit `HEAD` pointed at when the step started,
+   *   exported as `CTRLYOKE_STEP_START_HEAD`. Absent means the variable is unset.
    */
   async evaluateCondition(
     condition: ScriptProperties,
@@ -248,7 +250,8 @@ export class EndConditionEvaluator {
     onOutput?: (chunk: string) => void,
     secretNames: readonly string[] = [],
     processRunner?: ScriptProcessRunner,
-    workingFilePath?: string
+    workingFilePath?: string,
+    stepStartHead?: string
   ): Promise<EvaluationResult> {
     const startTime = Date.now();
     const executionRoot =
@@ -373,7 +376,8 @@ export class EndConditionEvaluator {
         condition.env,
         processRunner,
         command.windowsVerbatimArguments ?? false,
-        workingFilePath
+        workingFilePath,
+        stepStartHead
       );
 
       const normalizedResult = this.normalizeScriptOutput(result);
@@ -996,7 +1000,8 @@ export class EndConditionEvaluator {
     processEnv?: Record<string, string>,
     processRunner?: ScriptProcessRunner,
     windowsVerbatimArguments: boolean = false,
-    workingFilePath?: string
+    workingFilePath?: string,
+    stepStartHead?: string
   ): Promise<ScriptProcessResult> {
     const resolvedSecrets = await resolveSecretEnvironment(secretNames, {
       workspaceRoot: requireWorkspaceRoot(this.platform),
@@ -1013,6 +1018,9 @@ export class EndConditionEvaluator {
       env[CTRLYOKE_ENV_VARS.WORKING_FILE] = WorkflowPaths.agentWorkingFilePath(
         workingFilePath
       ).replace(/\\/g, "/");
+    }
+    if (stepStartHead) {
+      env[CTRLYOKE_ENV_VARS.STEP_START_HEAD] = stepStartHead;
     }
     const ownsRunner = !processRunner;
     const runner =

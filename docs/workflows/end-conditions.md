@@ -68,6 +68,10 @@ steps:
 This `onPass: retry` plus `onFail: continue` combination is the regression-test
 recipe: keep working while the condition passes, and advance once it fails.
 
+A condition script runs with the workflow's variables and
+[`CTRLYOKE_STEP_START_HEAD`](/workflows/variables#step-start-head), the commit
+`HEAD` pointed at when the step started, as environment variables.
+
 ## Important fields
 
 | Field                  | Meaning                                                                                                                                                                                                                                                                  |

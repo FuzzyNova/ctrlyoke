@@ -490,6 +490,35 @@ suite("EndConditionEvaluator Tests", () => {
   });
 
   suite("evaluateCondition - Integration", () => {
+    test("exports the step's starting commit and leaves the variable out when there is none", async () => {
+      const script = path.join(workspaceRoot, "print-head.js");
+      fs.writeFileSync(
+        script,
+        "process.stdout.write(process.env.CTRLYOKE_STEP_START_HEAD ?? 'unset');"
+      );
+      const condition = {
+        script,
+        compareSource: "stdout" as const,
+        operator: "eq" as const,
+      };
+      const withHead = await evaluator.evaluateCondition(
+        { ...condition, expected: "abc123" },
+        workspaceRoot,
+        undefined,
+        undefined,
+        [],
+        undefined,
+        undefined,
+        "abc123"
+      );
+      assert.strictEqual(withHead.passed, true, withHead.stdout);
+      const without = await evaluator.evaluateCondition(
+        { ...condition, expected: "unset" },
+        workspaceRoot
+      );
+      assert.strictEqual(without.passed, true, without.stdout);
+    });
+
     test("script lookup ignores a workflow folder and uses the execution locations", async () => {
       const flows = path.join(workspaceRoot, "flows");
       fs.mkdirSync(flows);

@@ -201,6 +201,14 @@ contain quotes, spaces or shell metacharacters, because it is never spliced
 into a command line. A key in a step's own `env` with the same name wins over
 the exported variable, and the editor warns when one shadows the other.
 
+### `CTRLYOKE_STEP_START_HEAD` {#step-start-head}
+
+Those same scripts also get `CTRLYOKE_STEP_START_HEAD`, the commit `HEAD`
+pointed at when the step started. It stays the same through retries, Stop and
+Continue, so a condition can compare against it even after the step has made
+commits, for example `git diff "$CTRLYOKE_STEP_START_HEAD"`. It is unset
+outside a git repository and before the first commit.
+
 ## Variables vs template placeholders
 
 [Templates](/workflows/templates) use single braces, `{name}`, and are a

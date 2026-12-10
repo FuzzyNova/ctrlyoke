@@ -118,6 +118,8 @@ export interface ScriptExecutionReportRequest {
   vars?: Record<string, string>;
   secretNames?: readonly string[];
   processRunner?: ScriptProcessRunner;
+  /** The step's starting commit, exported to the script as `CTRLYOKE_STEP_START_HEAD`. */
+  stepStartHead?: string;
   evaluate?: (onOutput: (chunk: string) => void) => Promise<EvaluationResult>;
 }
 
@@ -323,7 +325,8 @@ export class ScriptExecutionReporter {
             onOutput,
             request.secretNames,
             request.processRunner ?? context.getScriptProcessRunner?.(target),
-            context.workingFilePath
+            context.workingFilePath,
+            request.stepStartHead
           );
     } finally {
       // The buffered tail must land before the completed output replaces the

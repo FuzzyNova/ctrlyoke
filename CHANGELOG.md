@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Scripts ctrlyoke runs for a step (its pre-condition, end condition, or a script step) now get `CTRLYOKE_STEP_START_HEAD`, the commit `HEAD` pointed at when the step started. It stays the same through retries, Stop and Continue, and is unset outside a git repository or before the first commit, so a condition can run `git diff "$CTRLYOKE_STEP_START_HEAD"`. See [Environment variables](https://ctrlyoke.dev/docs/workflows/variables#step-start-head).
 - For security, a server setting committed to a workspace's `.ctrlyoke/settings.json` that enables auto-start, listens beyond loopback, names TLS certificate/key files, or sets `server.publicHostname` now needs approval once before it takes effect. Disabling HTTPS also needs approval when the user's own settings enable it. `ctrlyoke run` ignores pending server settings, while `ctrlyoke server` asks in a terminal or warns and uses safe values when non-interactive. Server settings changed in the dashboard do not need approval. Trust prompts now describe both program-running and hosted-server settings.
 
 ### Fixed

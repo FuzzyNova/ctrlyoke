@@ -559,6 +559,12 @@ Set when a failed step was rewound to pending, so its earlier history stays owne
 
 Whether a failed member remains terminal for its parallel group. False when a per-step continue policy resolved the failure.
 
+### `stepStartHead` {#step-runtime-stepstarthead}
+
+- **Type:** `string`
+
+The full commit SHA `HEAD` pointed at in the step's execution directory when the step first started. Recorded once and kept across retries, Stop and Continue, and crash recovery. Absent outside a git repository or before the first commit. Scripts for the step receive it as `CTRLYOKE_STEP_START_HEAD`.
+
 ### `presetLink` {#step-runtime-presetlink}
 
 - **Type:** `{ preset, params? }`

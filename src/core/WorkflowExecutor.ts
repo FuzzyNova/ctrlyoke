@@ -39,6 +39,7 @@ import {
   unresolvedPresetReason,
   type ScriptProperties,
   type StepExecutionOutcome,
+  type StepLifecycleRuntime,
   type WorkflowAttemptTarget,
   type WorkflowPauseReason,
   type WorkflowStopReason,
@@ -117,6 +118,7 @@ import {
 } from "../types/ExecutionPropertyResolver";
 import { assertContextResolutionDiagnosticsAllowed } from "../utils/ContextResolutionPolicy";
 import { getErrorMessage } from "../utils/ErrorUtils";
+import { execGit } from "../utils/GitUtils";
 import { formatParallelStepsLabel } from "../utils/FinalStepLabels";
 import {
   buildPromptTimeoutStopReason,
@@ -2705,6 +2707,14 @@ export class WorkflowExecutor {
         failureReason,
       };
     }
+    if (
+      target.kind === FINAL_STEP_PHASES.FINAL_STEP &&
+      shouldContinue &&
+      this.promptQueue.getFinalStepRuntime()?.status !== STEP_STATUS.FAILED
+    ) {
+      // finalStep passes share one `_runtime`, so the next pass records its own.
+      await this.clearStepStartHead(target);
+    }
     if (target.kind === FINAL_STEP_PHASES.QUEUE) {
       const result = this.promptQueue.getState().results[target.stepIndex];
       if (result?.status === STEP_STATUS.NO_TURN_STARTED) {
@@ -2871,6 +2881,10 @@ export class WorkflowExecutor {
 
     let prompt: PromptStep = authoredStep as PromptStep;
 
+    // After worktree setup, before the first pre-condition: the baseline the
+    // step's scripts see as CTRLYOKE_STEP_START_HEAD.
+    await this.ensureStepStartHead(context, target);
+
     // The attempt loop intentionally encloses the entire step contract:
     // pre-condition -> prompt -> end-condition. A whole-step retry therefore
     // re-runs the gate before spending another harness call.
@@ -2998,6 +3012,7 @@ export class WorkflowExecutor {
                 ) ?? ConfigurationUtils.getScriptTimeoutMs(),
               vars: preVars,
               secretNames: resolvedPreSecretNames,
+              stepStartHead: this.getStepStartHead(target),
               actionForErrored: this.getErrorConditionAction(
                 preErrorBehavior,
                 preConditionErrorRetryCount
@@ -3695,6 +3710,7 @@ export class WorkflowExecutor {
     context.secretRedactor?.addResolvedValues(resolvedSecrets.values);
     const secretNames = resolvedSecrets.resolvedNames;
     Log.info(`[WorkflowExecutor] Executing script step: ${stepLabel}`);
+    await this.ensureStepStartHead(context, target);
 
     // Mark step as running in the dashboard
     if (context.dashboardProvider && stepIndex >= 0) {
@@ -3785,7 +3801,8 @@ export class WorkflowExecutor {
               await this.resolveScriptEnvironment(
                 effectiveStep.env,
                 secretNames,
-                context
+                context,
+                this.getStepStartHead(target)
               )
             ),
             vars: scriptVars,
@@ -3818,7 +3835,8 @@ export class WorkflowExecutor {
             onOutput,
             secretNames,
             context.getScriptProcessRunner?.(target),
-            context.workingFilePath
+            context.workingFilePath,
+            this.getStepStartHead(target)
           );
         }
 
@@ -3882,6 +3900,7 @@ export class WorkflowExecutor {
         timeoutMs: timeout,
         vars: scriptVars,
         secretNames,
+        stepStartHead: this.getStepStartHead(target),
         evaluate: evaluation,
         actionForErrored: this.getErrorConditionAction(
           errorBehavior,
@@ -5047,10 +5066,74 @@ export class WorkflowExecutor {
     );
   }
 
+  /** Where a target's `_runtime` lives: its queue index, or `steps.length` for finalStep. */
+  private getRuntimeIndexForTarget(target: WorkflowAttemptTarget): number {
+    return target.kind === FINAL_STEP_PHASES.QUEUE
+      ? target.stepIndex
+      : this.promptQueue.getState().steps.length;
+  }
+
+  /** The step's recorded starting commit, if any (`_runtime.stepStartHead`). */
+  private getStepStartHead(target: WorkflowAttemptTarget): string | undefined {
+    return (
+      this.promptQueue.getRuntimeStepRuntime(
+        this.getRuntimeIndexForTarget(target)
+      ) as StepLifecycleRuntime | undefined
+    )?.stepStartHead;
+  }
+
+  /**
+   * Record `HEAD` of the step's execution directory as the step's starting
+   * commit, once. Call after worktree setup and before the pre-condition. A
+   * value already in `_runtime` is kept, so retries, Stop then Continue and
+   * crash recovery share the first baseline. Outside a git repository or
+   * before the first commit nothing is recorded; this never throws.
+   */
+  private async ensureStepStartHead(
+    context: WorkflowExecutionContext,
+    target: WorkflowAttemptTarget
+  ): Promise<void> {
+    if (this.getStepStartHead(target)) {
+      return;
+    }
+    let head: string;
+    try {
+      const { stdout } = await execGit(["rev-parse", "--verify", "HEAD"], {
+        cwd: context.executionWorkspace.executionRoot,
+      });
+      head = stdout.trim();
+    } catch (error) {
+      Log.debug(
+        `[WorkflowExecutor] No starting commit for step: ${getErrorMessage(error)}`
+      );
+      return;
+    }
+    if (!/^[0-9a-f]{40,64}$/i.test(head)) {
+      return;
+    }
+    await this.promptQueue.persistRuntimeMetadata(
+      this.getRuntimeIndexForTarget(target),
+      { stepStartHead: head }
+    );
+  }
+
+  private async clearStepStartHead(
+    target: WorkflowAttemptTarget
+  ): Promise<void> {
+    if (!this.getStepStartHead(target)) {
+      return;
+    }
+    await this.promptQueue.persistRuntimeMetadata(
+      this.getRuntimeIndexForTarget(target),
+      { stepStartHead: undefined }
+    );
+  }
+
   private async resolveScriptEnvironment(
     processEnv: Record<string, string> | undefined,
     secretNames: readonly string[],
-    context: WorkflowExecutionContext
+    context: WorkflowExecutionContext,
+    stepStartHead?: string
   ): Promise<Record<string, string> | undefined> {
     const resolvedSecrets = await resolveSecretEnvironment(secretNames, {
       workspaceRoot: requireWorkspaceRoot(this.platform),
@@ -5068,6 +5151,9 @@ export class WorkflowExecutor {
       env[CTRLYOKE_ENV_VARS.WORKING_FILE] = WorkflowPaths.agentWorkingFilePath(
         context.workingFilePath
       ).replace(/\\/g, "/");
+    }
+    if (stepStartHead) {
+      env[CTRLYOKE_ENV_VARS.STEP_START_HEAD] = stepStartHead;
     }
     return env;
   }
@@ -5742,6 +5828,7 @@ export class WorkflowExecutor {
           ConfigurationUtils.getScriptTimeoutMs(),
         vars,
         secretNames,
+        stepStartHead: this.getStepStartHead(target),
         actionDetail: endConditionActionDetail,
       });
 

@@ -131,7 +131,9 @@ always run as an inline shell script, never as a file path:
 
 Scripts run in the execution directory, and workflow
 [variables](/reference/workflow-schema#workflow-file-vars) are exported to them as
-`CTRLYOKE_VAR_<KEY>` environment variables.
+`CTRLYOKE_VAR_<KEY>` environment variables. The script also gets
+[`CTRLYOKE_STEP_START_HEAD`](/workflows/variables#step-start-head), the commit
+`HEAD` pointed at when the step started.
 
 ### Environment, secrets and timeouts
 
