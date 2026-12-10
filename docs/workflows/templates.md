@@ -98,17 +98,17 @@ visible until cleared, so stale settings can be cleaned up.
 
 Both templates are [dynamic workflow](/workflows/dynamic-workflows) loops that keep bug reports as Markdown files in your repo, one file per bug, rather than in an issue tracker. They have no steps up front. Their final step reviews the fixes that landed since its previous pass, then appends new fix steps; the loop ends on the first pass that appends nothing.
 
-| Template       | Each pass                                                                                   | Ends when                                            |
-| -------------- | ------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| Bug Hunt Loop  | Finds and files at least two new bugs, then queues fixes for the ones it is confident about | A pass finds nothing, you stop it, or the step limit |
-| Bug Drain Loop | Queues fixes for every report already in the backlog directory. Never files new bugs        | The backlog is empty                                 |
+| Template       | Each pass                                                                                                                                       | Ends when                                                           |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| Bug Hunt Loop  | Finds and files at least two new bugs, then queues fixes for the ones it is confident about                                                     | A pass finds nothing, you stop it, or the step limit                |
+| Bug Drain Loop | Files any bugs it finds while reviewing fixes, then queues fixes for every report in the backlog directory, except ones that need your decision | The backlog is empty, or holds only reports that need your decision |
 
 Both ask for the same directories, so the hunt can fill a backlog that the drain later clears:
 
 - **`bugBacklogDir`** (default `bugs/backlog`): where open bug reports are filed.
 - **`bugImplementedDir`** (default `bugs/implemented`): where a fix step moves its report once the bug is fixed.
 
-Put a README or template in the backlog directory, or the directory above it, that describes your bug report format. The hunter follows it, so every report has the same sections. Without one, it writes a title, severity, reproduction steps, expected and actual behavior, evidence, and a suggested fix.
+Put a README or template in the backlog directory, or the directory above it, that describes your bug report format. Both loops follow it when they file a bug, so every report has the same sections. Without one, they write a title, severity, reproduction steps, expected and actual behavior, evidence, and a suggested fix.
 
 Both templates also ask for `testCommand`, your full test suite. Each pass runs it once to review the last round of fixes, and the fix steps run only the tests that cover what they changed, as in Large Spec Loop. They also ask for a harness and model for each of two roles: the final step that reviews and queues, and the fix steps. Give the final step your most capable model; a cheaper model is usually enough for the fix steps, because each one gets a self-contained description of its fix. The defaults are `opus` on Claude Code for the final step and `gpt-6-luna` on Codex CLI for the fixes. Each model picker sits beside its harness and lists that harness's models; changing the harness switches the model to that harness's default model. Bug Hunt Loop has no natural end, so set `maxSteps` on the workflow or the `queue.maxSteps` setting if you want to cap how much it runs. Bug Hunt Loop also turns on the [usage guard](/workflows/usage-guard) at 95%, as Large Spec Loop does, so a run waits for a full quota window to reset rather than failing partway through.
 

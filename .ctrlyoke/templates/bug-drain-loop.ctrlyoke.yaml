@@ -1,7 +1,7 @@
 schemaVersion: 2
 _templateMeta:
   name: bug-drain-loop
-  description: Final-step-only loop that reviews the last round of bug fixes, then queues fixes for every bug in dev/bugs/backlog/ until only Blocked bugs remain. Never files new bugs.
+  description: Final-step-only loop that reviews the last round of bug fixes, then files any new bugs it finds along the way, and queues fixes for every bug in dev/bugs/backlog/ until only Blocked bugs (or ones awaiting a decision) remain.
   variables:
     orchestratorHarness:
       type: harness
@@ -85,14 +85,25 @@ finalStep:
     steps run only the tests for what they touched, so this is the round's only full run,
     and a regression one fix caused elsewhere shows up here first. Work out which commit
     caused each failure (fix steps name failures they saw but left alone). Fix the
-    problems you find and commit them. If a follow-up is too big for this session, use append_step to
-    queue it instead.
+    problems you find and commit them. If a follow-up is too big for this session, file it
+    as a bug (section 2) and queue its fix.
 
-    ## 2. Queue the backlog
+    ## 2. File the new bugs you found
 
-    Read every bug in @dev/bugs/backlog/ and the code it touches. Do not file new bugs —
-    this workflow only drains the existing backlog. If you notice a new bug while
-    reviewing, mention it in your summary instead.
+    If you find a bug while you work (in a fix, in the code a fix or a bug doc touches, or
+    in the tooling you ran, such as the `npm test` summary), file it in dev/bugs/backlog/
+    using the template in dev/bugs/README.md; never leave it as a "new bug (not filed)"
+    line in your summary. You don't need to hunt beyond the code you're already reading;
+    that's the bug-hunt loop's job. File only bugs you have confirmed in the code or with
+    a failing test, not style preferences or hypothetical improvements, and check
+    dev/bugs/backlog/ and dev/bugs/implemented/ first so you don't file a duplicate. A
+    small bug you fix yourself in this pass needs no doc. Commit the bug docs you file
+    before you end your turn.
+
+    ## 3. Queue the backlog
+
+    Read every bug in @dev/bugs/backlog/, including the ones you just filed, and the code
+    it touches.
 
     Skip any bug whose header has a `**Blocked:**` line (see dev/bugs/README.md): it
     waits on something outside ctrlyoke, usually a closed-source harness. Do not queue
@@ -119,14 +130,15 @@ finalStep:
       with "Resolution: fixed in this commit"
     - commit its own work before finishing
 
-    If a bug needs my decision on the fix direction, skip it, queue the rest, and list it
-    in your summary with the decision you need from me. If every remaining bug is blocked
-    (on me, or by a `Blocked:` line), queue nothing. If the backlog is empty, or holds only
-    blocked bugs, and your review found nothing left to fix, queue nothing; that ends the
-    workflow.
+    If a bug needs my decision on the fix direction, or its fix would change behavior
+    users rely on, skip it and queue the rest. Write the decision you need into its bug
+    doc so later passes don't work it out again, and list it in your summary. If every
+    remaining bug is blocked (on me, or by a `Blocked:` line), queue nothing. If the
+    backlog is empty, or holds only blocked bugs, and your review found nothing left to
+    fix, queue nothing; that ends the workflow.
 
-    End with a short summary: what you reviewed and fixed, what you queued, and anything
-    that needs my input.
+    End with a short summary: what you reviewed and fixed, the bugs you filed, what you
+    queued, and anything that needs my input.
 
     Note: you are running headless, so you can't ask questions. Use your best judgment,
     and if you truly need my input, say so in your summary. When your turn ends your

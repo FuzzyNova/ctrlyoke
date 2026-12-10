@@ -1,7 +1,7 @@
 schemaVersion: 2
 _templateMeta:
   name: Bug Drain Loop
-  description: "Fixes the bug reports already filed in your repo. Each pass reviews the last round of fixes, then queues fixes for what's left in the backlog directory, until it's empty. Never files new bugs."
+  description: "Fixes the bug reports already filed in your repo. Each pass reviews the last round of fixes, files any new bugs it finds along the way, then queues fixes for what's left in the backlog directory, until it's empty."
   variables:
     bugBacklogDir:
       type: directory
@@ -92,13 +92,29 @@ finalStep:
     tests for what they changed, so this is the round's only full run, and a regression
     one fix caused elsewhere shows up here first. Work out which commit caused each failure
     (fix steps name failures they saw but left alone). Fix the problems you find and commit
-    them. If a follow-up is too big for this session, use append_step to queue it instead.
+    them. If a follow-up is too big for this session, file it as a bug (section 2) and
+    queue its fix.
 
-    ## 2. Queue the backlog
+    ## 2. File the new bugs you found
 
-    Read every bug report in {bugBacklogDir} and the code it touches. Do not file new
-    bugs; this workflow only drains the existing backlog. If you notice a new bug while
-    reviewing, mention it in your summary instead.
+    If you find a bug while you work (in a fix, in the code a fix or a report touches, or
+    in the tooling you ran), file it in {bugBacklogDir}; don't just mention it in your
+    summary. You don't need to hunt beyond the code you're already reading; that's the
+    Bug Hunt Loop's job. File only bugs you have confirmed in the code or with a failing
+    test, not style preferences or hypothetical improvements, and check {bugBacklogDir}
+    and {bugImplementedDir} first so you don't file a duplicate. A small bug you fix
+    yourself in this pass needs no report.
+
+    File each bug as its own Markdown file. If {bugBacklogDir}, or the directory above it,
+    has a README or template for bug reports, follow it. Otherwise give each report a
+    title, a severity, the steps to reproduce, the expected and actual behavior, the
+    evidence (file paths and line numbers), and a suggested fix. Commit the reports you
+    file before you end your turn.
+
+    ## 3. Queue the backlog
+
+    Read every bug report in {bugBacklogDir}, including the ones you just filed, and the
+    code it touches.
 
     If a report's description or suggested fix is clearly wrong, update the report first.
     If a bug needs more thought than you can give it here, make finalizing it the first
@@ -120,13 +136,14 @@ finalStep:
       was fixed in this commit
     - commit its own work before finishing
 
-    If a bug needs my decision on the fix direction, skip it, queue the rest, and list it
-    in your summary with the decision you need from me. If every remaining bug is blocked
-    on me, queue nothing. If the backlog is empty and your review found nothing left to
-    fix, queue nothing; that ends the workflow.
+    If a bug needs my decision on the fix direction, or its fix would change behavior
+    users rely on, skip it and queue the rest. Write the decision you need into its report
+    so later passes don't work it out again, and list it in your summary. If every
+    remaining bug is blocked on me, queue nothing. If the backlog is empty and your review
+    found nothing left to fix, queue nothing; that ends the workflow.
 
-    End with a short summary: what you reviewed and fixed, what you queued, and anything
-    that needs my input.
+    End with a short summary: what you reviewed and fixed, the bugs you filed, what you
+    queued, and anything that needs my input.
 
     You are running headless, so you can't ask questions. Use your best judgment, and if
     you truly need my input, say so in your summary. When your turn ends your process

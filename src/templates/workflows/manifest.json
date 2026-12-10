@@ -77,7 +77,7 @@
     {
       "id": "bug-drain-loop",
       "label": "Bug Drain Loop",
-      "description": "Loop that queues fixes for the bug reports filed in your repo until the backlog is empty",
+      "description": "Loop that queues fixes for the bug reports filed in your repo, filing any new bugs it finds, until the backlog is empty",
       "file": "bug-drain-loop.ctrlyoke.yaml",
       "tags": ["advanced", "loop", "bugs"],
       "icon": "$(checklist)"
