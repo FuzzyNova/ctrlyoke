@@ -45,6 +45,7 @@ import {
   outputTargetKey,
   type OutputTargetKey,
 } from "../../utils/OutputTargetKeys";
+import { isFinalStepPassSettled } from "../../utils/StepStatusDerivation";
 import type { DefinitionRevisionContext } from "./OutputHistoryManager";
 import type { WorkspaceWorktreeResolution } from "../../utils/WorktreeResolution";
 import {
@@ -1288,12 +1289,7 @@ export class WorkflowStartupPipeline {
 
   async prepareFinalStepContinuation(historyFilePath: string): Promise<void> {
     const runtime = this.port.queue.getFinalStepRuntime();
-    if (
-      !runtime ||
-      runtime.phase !== FINAL_STEP_PHASES.FINAL_STEP ||
-      (runtime.status !== STEP_STATUS.COMPLETED &&
-        runtime.status !== STEP_STATUS.SKIPPED)
-    ) {
+    if (!runtime || !isFinalStepPassSettled(runtime)) {
       return;
     }
     const history = await this.port.history.loadHistory(historyFilePath);
@@ -1347,11 +1343,7 @@ export class WorkflowStartupPipeline {
       finalStep !== undefined &&
       finalStep.enabled !== false &&
       isPromptStep(finalStep) &&
-      (restartFromBeginning ||
-        !finalStepRuntime ||
-        finalStepRuntime.phase === FINAL_STEP_PHASES.QUEUE ||
-        (finalStepRuntime.status !== STEP_STATUS.COMPLETED &&
-          finalStepRuntime.status !== STEP_STATUS.SKIPPED));
+      (restartFromBeginning || !isFinalStepPassSettled(finalStepRuntime));
     if (finalStepStillQueued && finalStep) {
       queuedAttempts.push({
         harnessId: SettingsPropertyResolver.resolveHarnessValue(

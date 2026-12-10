@@ -149,6 +149,7 @@ import {
   STEP_MUTATION_ERROR_MESSAGES,
 } from "./StepIdentity";
 import {
+  advanceFinalStepRuntimeForContinuation,
   hasInFlightStep as isStepInFlight,
   hasStarted,
   getProtectedTerminalFailure,
@@ -3099,18 +3100,14 @@ export class PromptQueue implements WorkflowWorkingFilePersistence {
   public async prepareFinalStepContinuation(
     nextLoopIndex: number
   ): Promise<void> {
-    if (
-      !this.finalStepRuntime ||
-      nextLoopIndex <= this.finalStepRuntime.loopCount
-    ) {
+    const next = advanceFinalStepRuntimeForContinuation(
+      this.finalStepRuntime,
+      nextLoopIndex
+    );
+    if (!next) {
       return;
     }
-    this.finalStepRuntime = {
-      ...this.finalStepRuntime,
-      phase: FINAL_STEP_PHASES.QUEUE,
-      loopCount: nextLoopIndex,
-      status: STEP_STATUS.COMPLETED,
-    };
+    this.finalStepRuntime = next;
     await this.updateWorkingFile();
   }
 

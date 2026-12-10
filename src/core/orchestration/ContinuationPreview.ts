@@ -1,12 +1,15 @@
 import {
   EXECUTION_STATES,
+  QUEUE_POSITION,
   STEP_STATUS,
   WORKFLOW_LOCK_LIVENESS,
   STEP_TYPES,
   WORKTREE_MODES,
+  resolveQueueInsertIndex,
   type ExecutionState,
 } from "../../types/DashboardConstants";
 import {
+  assertNever,
   getStepType,
   isPromptStep,
   isScriptStep,
@@ -31,8 +34,11 @@ import {
 import { formatChildRunSelector } from "../../utils/ChildRunSelector";
 import { exhaustedQuotaResetAt } from "../../utils/RunEndReasonDerivation";
 import {
+  FINAL_STEP_CONTINUATION_OUTCOMES,
   getCancelledContinuationRewind,
+  getFinalStepContinuationPlan,
   getTerminalFailureRetry,
+  type FinalStepContinuationOutcome,
   type ParallelGroupBounds,
   type StepWithRuntimeStatus,
 } from "../../utils/StepStatusDerivation";
@@ -134,7 +140,7 @@ export interface ContinuePreviewRun {
   steps: ContinuePreviewStep[];
   /** Enabled steps that keep their recorded result. */
   settledStepCount: number;
-  finalStep?: { reason: ContinueStepReason };
+  finalStep?: { reason: ContinueStepReason; harness?: string };
   worktree?: ContinuePreviewWorktree;
 }
 
@@ -269,6 +275,8 @@ export interface ContinuationPreviewDependencies {
   address: RunAddress;
   /** `append`: the parsed steps the command would add. */
   appendedSteps?: readonly WorkflowStep[];
+  /** `append`: parallel groups among `appendedSteps`, in indices local to `appendedSteps`. */
+  appendedParallelGroups?: readonly ParallelGroupBounds[];
   observer?: RunnerHostIdentity;
   defaultHarness: string;
   worktreeManager?: WorktreeManager;
@@ -293,27 +301,53 @@ export async function buildContinuationPreview(
 
   await collectTargetProblems(deps, lineageRepository, action, problems);
 
-  const run = await previewRun(
+  const hasAppendedSteps = (deps.appendedSteps?.length ?? 0) > 0;
+  const { run, file: rootFile } = await previewRun(
     deps,
     deps.address,
     worktreeManager,
     problems,
-    0
+    0,
+    hasAppendedSteps
   );
+  const existingSteps = rootFile.steps ?? [];
+  const appendedInsertIndex = resolveQueueInsertIndex(
+    QUEUE_POSITION.END,
+    rootFile._runtime?.currentIndex ?? existingSteps.length,
+    existingSteps.length,
+    rootFile.parallelGroups
+  );
+  const appendedParallelGroups = deps.appendedParallelGroups ?? [];
   const appended = deps.appendedSteps
-    ? deps.appendedSteps.map((step, offset) =>
-        describeStep(
+    ? deps.appendedSteps.map((step, offset) => {
+        const described = describeStep(
           step,
-          run.steps.length + run.settledStepCount + offset,
+          appendedInsertIndex + offset,
           CONTINUE_STEP_REASONS.APPENDED,
           run.harness
-        )
-      )
+        );
+        const group = appendedParallelGroups.find(
+          (candidate) =>
+            offset >= candidate.startIndex && offset <= candidate.endIndex
+        );
+        if (group) {
+          described.parallelGroup = {
+            startIndex: group.startIndex + appendedInsertIndex,
+            endIndex: group.endIndex + appendedInsertIndex,
+          };
+        }
+        return described;
+      })
     : undefined;
 
   await collectQuotaProblems(
     deps,
-    [...flattenSteps(run), ...(appended ?? [])],
+    [
+      ...iterateHarnesses(run),
+      ...(appended ?? []).flatMap((step) =>
+        step.harness ? [step.harness] : []
+      ),
+    ],
     now,
     problems
   );
@@ -391,8 +425,9 @@ async function previewRun(
   address: RunAddress,
   worktreeManager: WorktreeManager,
   problems: ContinuePreviewProblem[],
-  depth: number
-): Promise<ContinuePreviewRun> {
+  depth: number,
+  hasAppendedSteps: boolean
+): Promise<{ run: ContinuePreviewRun; file: WorkingFile }> {
   const file = await RunContinuationService.readContinuationTarget(
     deps.workspaceRoot,
     address
@@ -411,15 +446,11 @@ async function previewRun(
       hasRecordedChildRun(steps[index]._runtime),
   });
 
+  const runHarness = file.harness ?? deps.defaultHarness;
   const previewSteps: ContinuePreviewStep[] = [];
   for (const { index, reason } of planned) {
     const step = steps[index];
-    const described = describeStep(
-      step,
-      index,
-      reason,
-      file.harness ?? deps.defaultHarness
-    );
+    const described = describeStep(step, index, reason, runHarness);
     const group = (file.parallelGroups ?? []).find(
       (candidate) =>
         index >= candidate.startIndex && index <= candidate.endIndex
@@ -435,13 +466,15 @@ async function previewRun(
       : undefined;
     if (childAddress && depth < MAX_CHILD_DEPTH) {
       try {
-        described.child = await previewRun(
+        const childPreview = await previewRun(
           deps,
           childAddress,
           worktreeManager,
           problems,
-          depth + 1
+          depth + 1,
+          false
         );
+        described.child = childPreview.run;
       } catch (error) {
         problems.push({
           kind: CONTINUE_PROBLEM_KINDS.CHILD_UNAVAILABLE,
@@ -453,6 +486,7 @@ async function previewRun(
     previewSteps.push(described);
   }
 
+  const queueWillRun = previewSteps.length > 0 || hasAppendedSteps;
   const run: ContinuePreviewRun = {
     workflowKey: address.workflowKey,
     runRef: address.runRef,
@@ -460,12 +494,12 @@ async function previewRun(
       ? { child: formatChildRunSelector(address.child) }
       : {}),
     executionState: file._runtime?.executionState ?? EXECUTION_STATES.IDLE,
-    harness: file.harness ?? deps.defaultHarness,
+    harness: runHarness,
     steps: previewSteps,
     settledStepCount,
-    ...finalStepOf(file, previewSteps.length > 0),
+    ...finalStepOf(file, queueWillRun, runHarness),
   };
-  if (previewSteps.length > 0 || run.finalStep) {
+  if (queueWillRun || run.finalStep) {
     const worktree = await previewWorktree(
       deps,
       file,
@@ -476,30 +510,46 @@ async function previewRun(
     );
     if (worktree) run.worktree = worktree;
   }
-  return run;
+  return { run, file };
 }
 
-/** The final step runs again unless its pass already completed and no queue work remains. */
+function finalStepReason(
+  outcome: FinalStepContinuationOutcome
+): ContinueStepReason {
+  switch (outcome) {
+    case FINAL_STEP_CONTINUATION_OUTCOMES.PENDING:
+      return CONTINUE_STEP_REASONS.PENDING;
+    case FINAL_STEP_CONTINUATION_OUTCOMES.FAILED:
+      return CONTINUE_STEP_REASONS.FAILED;
+    case FINAL_STEP_CONTINUATION_OUTCOMES.CANCELLED:
+      return CONTINUE_STEP_REASONS.CANCELLED;
+    case FINAL_STEP_CONTINUATION_OUTCOMES.INTERRUPTED:
+      return CONTINUE_STEP_REASONS.INTERRUPTED;
+    default:
+      return assertNever(outcome);
+  }
+}
+
+/** Uses the same phase/settlement rules `prepareFinalStepContinuation` and the executor loop apply. */
 function finalStepOf(
   file: WorkingFile,
-  queueWillRun: boolean
-): { finalStep?: { reason: ContinueStepReason } } {
+  queueWillRun: boolean,
+  defaultHarness: string
+): { finalStep?: { reason: ContinueStepReason; harness?: string } } {
   const finalStep = file.finalStep;
-  if (!finalStep || finalStep.enabled === false) return {};
-  const runtime = file._runtime?.finalStep;
-  if (runtime?.status === STEP_STATUS.FAILED) {
-    return { finalStep: { reason: CONTINUE_STEP_REASONS.FAILED } };
-  }
-  if (runtime?.status === STEP_STATUS.CANCELLED) {
-    return { finalStep: { reason: CONTINUE_STEP_REASONS.CANCELLED } };
-  }
-  if (runtime?.startedAt !== undefined && runtime.completedAt === undefined) {
-    return { finalStep: { reason: CONTINUE_STEP_REASONS.INTERRUPTED } };
-  }
-  const settled = runtime?.completedAt !== undefined;
-  return !settled || queueWillRun
-    ? { finalStep: { reason: CONTINUE_STEP_REASONS.PENDING } }
-    : {};
+  const plan = getFinalStepContinuationPlan({
+    hasEnabledFinalStep: Boolean(finalStep && finalStep.enabled !== false),
+    runtime: file._runtime?.finalStep,
+    queueWillRun,
+  });
+  if (!plan.willRun || !finalStep || !plan.outcome) return {};
+  const harness = stepHarness(finalStep, defaultHarness);
+  return {
+    finalStep: {
+      reason: finalStepReason(plan.outcome),
+      ...(harness ? { harness } : {}),
+    },
+  };
 }
 
 async function previewWorktree(
@@ -563,15 +613,12 @@ async function isManagedWorktreeConfigured(
 
 async function collectQuotaProblems(
   deps: ContinuationPreviewDependencies,
-  steps: readonly ContinuePreviewStep[],
+  harnesses: readonly string[],
   now: number,
   problems: ContinuePreviewProblem[]
 ): Promise<void> {
   if (!deps.readQuota) return;
-  const harnesses = new Set(
-    steps.flatMap((step) => (step.harness ? [step.harness] : []))
-  );
-  for (const harness of harnesses) {
+  for (const harness of new Set(harnesses)) {
     const resetAt = exhaustedQuotaResetAt(await deps.readQuota(harness), now);
     if (resetAt === undefined) continue;
     const resumeAt = new Date(resetAt).toISOString();
@@ -585,17 +632,25 @@ async function collectQuotaProblems(
   }
 }
 
-function* iterateSteps(
-  run: ContinuePreviewRun
-): Generator<ContinuePreviewStep> {
+function* iterateHarnesses(run: ContinuePreviewRun): Generator<string> {
   for (const step of run.steps) {
-    yield step;
-    if (step.child) yield* iterateSteps(step.child);
+    if (step.harness) yield step.harness;
+    if (step.child) yield* iterateHarnesses(step.child);
   }
+  if (run.finalStep?.harness) yield run.finalStep.harness;
 }
 
-function flattenSteps(run: ContinuePreviewRun): ContinuePreviewStep[] {
-  return [...iterateSteps(run)];
+function stepHarness(
+  step: WorkflowStep,
+  defaultHarness: string
+): string | undefined {
+  switch (getStepType(step)) {
+    case STEP_TYPES.PROMPT:
+      return (isPromptStep(step) ? step.harness : undefined) ?? defaultHarness;
+    case STEP_TYPES.SCRIPT:
+    case STEP_TYPES.WORKFLOW:
+      return undefined;
+  }
 }
 
 function stepLabelSource(step: WorkflowStep, kind: WorkflowStepType): unknown {
@@ -628,16 +683,12 @@ function describeStep(
     firstLine && firstLine.length > LABEL_LENGTH
       ? `${firstLine.slice(0, LABEL_LENGTH - 1)}…`
       : (firstLine ?? "");
+  const harness = stepHarness(step, defaultHarness);
   return {
     index,
     kind,
     label,
     reason,
-    ...(kind === STEP_TYPES.PROMPT
-      ? {
-          harness:
-            (isPromptStep(step) ? step.harness : undefined) ?? defaultHarness,
-        }
-      : {}),
+    ...(harness ? { harness } : {}),
   };
 }

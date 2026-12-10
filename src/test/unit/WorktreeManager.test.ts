@@ -5,6 +5,7 @@ import * as path from "path";
 import { execFileSync, spawnSync } from "child_process";
 import { suite, suiteSetup, suiteTeardown, teardown, test } from "mocha";
 import {
+  MANAGED_PATH_VERDICTS,
   STOPPED_WAITING_FOR_MERGE_MESSAGE,
   STOPPED_WAITING_FOR_SETTLEMENT_MESSAGE,
   WorktreeManager,
@@ -12,6 +13,7 @@ import {
   buildManagedAutoCommitMessage,
   dirtyParentWorktreeChildMessage,
   prepareParentCheckoutForWorktreeChild,
+  type ManagedPathVerdict,
   type WorktreeMergeOperations,
   type WorktreeMergeResult,
   type WorktreeSetupRunner,
@@ -29,6 +31,7 @@ import {
   mergeFastForward,
   switchBranch,
   setGitTimeoutOverridesForTests,
+  type GitWorktreeEntry,
 } from "../../utils/GitUtils";
 import {
   bareNameDirectoryRoot,
@@ -3760,6 +3763,111 @@ suite("WorktreeManager", function () {
     );
 
     const recreated = await ensureManaged(instance, repository);
+    assert.strictEqual(recreated.worktreePath, initial.worktreePath);
+    assert.ok(await fs.stat(recreated.worktreePath));
+    await recreated.lease.release();
+  });
+
+  test("classifyManagedPath treats a directory removed between lstat and readdir as free", async () => {
+    const { parent, repository } = await makeRepository(
+      "managed-path-vanishes-before-readdir"
+    );
+    const racingPath = path.join(parent, "vanishing-dir");
+    await fs.mkdir(racingPath, { recursive: true });
+    await fs.writeFile(path.join(racingPath, "note.txt"), "gone soon\n");
+
+    class RacingWorktreeManager extends WorktreeManager {
+      protected override async listManagedWorktrees(
+        repositoryRoot: string
+      ): Promise<GitWorktreeEntry[]> {
+        await fs.rm(racingPath, { recursive: true, force: true });
+        return super.listManagedWorktrees(repositoryRoot);
+      }
+    }
+
+    const instance = new RacingWorktreeManager({
+      worktreeRoot: path.join(parent, "worktrees"),
+      updateWorktreeRuntime: async () => {},
+    });
+    const verdict = await instance.classifyManagedPath(repository, racingPath);
+    assert.strictEqual(verdict.kind, MANAGED_PATH_VERDICTS.FREE);
+  });
+
+  test("classifyManagedPath treats a spawn ENOENT from listGitWorktrees as free", async () => {
+    const { parent, repository } = await makeRepository(
+      "managed-path-git-enoent"
+    );
+    const existingDir = path.join(parent, "occupied-dir");
+    await fs.mkdir(existingDir, { recursive: true });
+
+    class SpawnEnoentWorktreeManager extends WorktreeManager {
+      protected override async listManagedWorktrees(): Promise<
+        GitWorktreeEntry[]
+      > {
+        const error: NodeJS.ErrnoException = new Error("spawn git ENOENT");
+        error.code = "ENOENT";
+        throw error;
+      }
+    }
+
+    const instance = new SpawnEnoentWorktreeManager({
+      worktreeRoot: path.join(parent, "worktrees"),
+      updateWorktreeRuntime: async () => {},
+    });
+    const verdict = await instance.classifyManagedPath(repository, existingDir);
+    assert.strictEqual(verdict.kind, MANAGED_PATH_VERDICTS.FREE);
+  });
+
+  test("ensureManagedWorktree tolerates ENOENT when leftover cleanup races a removal", async () => {
+    const { parent, repository } = await makeRepository(
+      "managed-leftover-rmdir-enoent"
+    );
+    const baseInstance = manager(parent);
+    const initial = await ensureManaged(baseInstance, repository);
+    await initial.lease.release();
+    execFileSync(
+      "git",
+      [
+        "-C",
+        repository,
+        "worktree",
+        "remove",
+        "--force",
+        "--",
+        initial.worktreePath,
+      ],
+      { stdio: "ignore" }
+    );
+    await fs.mkdir(path.join(initial.worktreePath, ".ctrlyoke", "temp"), {
+      recursive: true,
+    });
+    await fs.writeFile(
+      path.join(initial.worktreePath, ".ctrlyoke", "temp", "mcp.json"),
+      "{}"
+    );
+
+    class VanishingLeftoverManager extends WorktreeManager {
+      public override async classifyManagedPath(
+        repositoryRoot: string,
+        worktreePath: string
+      ): Promise<ManagedPathVerdict> {
+        const verdict = await super.classifyManagedPath(
+          repositoryRoot,
+          worktreePath
+        );
+        if (verdict.kind === MANAGED_PATH_VERDICTS.RUNTIME_LEFTOVERS) {
+          // Simulate another process finishing directory removal before rmdir.
+          await fs.rm(worktreePath, { recursive: true, force: true });
+        }
+        return verdict;
+      }
+    }
+
+    const racingInstance = new VanishingLeftoverManager({
+      worktreeRoot: path.join(parent, "worktrees"),
+      updateWorktreeRuntime: async () => {},
+    });
+    const recreated = await ensureManaged(racingInstance, repository);
     assert.strictEqual(recreated.worktreePath, initial.worktreePath);
     assert.ok(await fs.stat(recreated.worktreePath));
     await recreated.lease.release();
