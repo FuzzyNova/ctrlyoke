@@ -2,10 +2,12 @@ import {
   EXECUTION_STATES,
   STEP_STATUS,
   WORKFLOW_LOCK_LIVENESS,
+  STEP_TYPES,
   WORKTREE_MODES,
   type ExecutionState,
 } from "../../types/DashboardConstants";
 import {
+  getStepType,
   isPromptStep,
   isScriptStep,
   isSubWorkflowStep,
@@ -14,6 +16,7 @@ import {
   type RunRef,
   type WorkflowKey,
   type WorkflowStep,
+  type WorkflowStepType,
   type WorkingFile,
 } from "../../types/CtrlYokeTypes";
 import type { HarnessQuotaSnapshot } from "../../types/UsageTypes";
@@ -95,21 +98,13 @@ export const CONTINUE_PREVIEW_COMMANDS = {
 export type ContinuePreviewCommand =
   (typeof CONTINUE_PREVIEW_COMMANDS)[keyof typeof CONTINUE_PREVIEW_COMMANDS];
 
-export const CONTINUE_STEP_KINDS = {
-  PROMPT: "prompt",
-  SCRIPT: "script",
-  WORKFLOW: "workflow",
-} as const;
-type ContinueStepKind =
-  (typeof CONTINUE_STEP_KINDS)[keyof typeof CONTINUE_STEP_KINDS];
-
 const MAX_CHILD_DEPTH = 8;
 const LABEL_LENGTH = 60;
 
 export interface ContinuePreviewStep {
   /** Zero-based queue index; appended steps are numbered after the queue. */
   index: number;
-  kind: ContinueStepKind;
+  kind: WorkflowStepType;
   label: string;
   reason: ContinueStepReason;
   harness?: string;
@@ -603,24 +598,28 @@ function flattenSteps(run: ContinuePreviewRun): ContinuePreviewStep[] {
   return [...iterateSteps(run)];
 }
 
+function stepLabelSource(step: WorkflowStep, kind: WorkflowStepType): unknown {
+  switch (kind) {
+    case STEP_TYPES.PROMPT:
+      if (!isPromptStep(step)) return undefined;
+      return step.prompt;
+    case STEP_TYPES.SCRIPT:
+      if (!isScriptStep(step)) return undefined;
+      return getScriptStepLabelText(step);
+    case STEP_TYPES.WORKFLOW:
+      if (!isSubWorkflowStep(step)) return undefined;
+      return step.workflow;
+  }
+}
+
 function describeStep(
   step: WorkflowStep,
   index: number,
   reason: ContinueStepReason,
   defaultHarness: string
 ): ContinuePreviewStep {
-  const kind: ContinueStepKind = isSubWorkflowStep(step)
-    ? CONTINUE_STEP_KINDS.WORKFLOW
-    : isScriptStep(step)
-      ? CONTINUE_STEP_KINDS.SCRIPT
-      : CONTINUE_STEP_KINDS.PROMPT;
-  const text = isPromptStep(step)
-    ? step.prompt
-    : isScriptStep(step)
-      ? getScriptStepLabelText(step)
-      : isSubWorkflowStep(step) && typeof step.workflow === "string"
-        ? step.workflow
-        : undefined;
+  const kind = getStepType(step);
+  const text = stepLabelSource(step, kind);
   const firstLine = (typeof text === "string" ? text : "")
     .split(/\r?\n/)
     .find((line) => line.trim().length > 0)
@@ -634,7 +633,7 @@ function describeStep(
     kind,
     label,
     reason,
-    ...(kind === CONTINUE_STEP_KINDS.PROMPT
+    ...(kind === STEP_TYPES.PROMPT
       ? {
           harness:
             (isPromptStep(step) ? step.harness : undefined) ?? defaultHarness,
