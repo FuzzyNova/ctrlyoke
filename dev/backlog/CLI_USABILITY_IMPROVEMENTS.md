@@ -209,9 +209,10 @@ to resume.
     for a single run; whole-lineage deletes use `trashLineage`, which already
     checks the lock.
   - Item 5 (~1af5c077c): `src/core/orchestration/RunProgressRollup.ts`
-    shared by `status` (via `GlobalWorkflowStatusService`, so MCP
-    `global_status` gets it too) and `history steps`. The field is
-    `lastOutputAgoSeconds` (plus `lastOutputAt`), not `lastOutputAgo`.
+    shared by `status` (via `GlobalWorkflowStatusService`'s opt-in
+    `includeProgress`, which MCP `global_status` does not turn on; see
+    Decisions) and `history steps`. The field is `lastOutputAgoSeconds`
+    (plus `lastOutputAt`), not `lastOutputAgo`.
 
 - **Round 2 (reviewed 2026-12-10, pass 3):**
   - Item 2, the rest (~b5768b8f4, merged in ~113286807): `endReason` and the
@@ -324,25 +325,68 @@ to resume.
     `releaseClientPin` cleared the retry timer without settling its waiter.
     Accepted with follow-ups (round 7 lane B).
 
+- **Round 7 (reviewed 2026-12-10, pass 8; full `npm test` green: extension
+  11,698, UI 6,637, packaging):**
+  - Lane B (~3214b531c): an attempt that completes, fails, is cancelled or
+    schedules a retry clears its target's awaiting-input entry (and writes
+    the stop event); `attemptTargetForPromptIndex` maps to the final step
+    only while the pass is RUNNING; a shrunken `events.jsonl` misses the
+    warm entry and the `TimelineRecorder` rollback invalidates it; an entry
+    is incremental only once this host folds into it; scans ignore events at
+    or past the manifest's committed `nextSequence` and don't cache an
+    uncommitted tail; a scan that changes a warm entry's warnings pushes
+    them; an invalidated flight no longer answers waiters. Accepted. Its
+    awaiting-input test drives `onAttemptTransition` directly rather than a
+    real failing step (gap noted for round 8 lane B).
+  - Lane A, quota pause hardening, re-run on Claude Code `opus` in this
+    checkout after the Antigravity attempt committed nothing (~610f4b728,
+    ~57cbccb9e): a group pauses only when every terminally failed member
+    has a quota pause; PAUSING is entered before the rewind, a failed
+    rewind or an earlier stop ends `error`/`stopped` with the failure kept,
+    and "Paused" is announced only once paused; `targetQuotaPauses` drained
+    on every outcome; a quota-paused group keeps its anchor snapshot and
+    claims; a reset over 8 days ahead, or about a day after this
+    execution's previous reset for the harness, is refused
+    (`UsageSelectionAssist.ts`); `failingStepHarness` single-sources the
+    failing step's harness for queue and final steps in the CLI and
+    `history runs`. The step showed the review's final-pass premise was
+    wrong: `continue` also runs a pass's appended steps before retrying the
+    pass, and the quota resume already matched; it added a merge of
+    on-disk appends before the final-pass rewind. Accepted with follow-ups
+    (round 8 lane A).
+  - Review fix in this pass: `docs/cli/ctrlyoke.md` still said a host
+    shutdown reports `interrupted`; the round-1 note above wrongly said MCP
+    `global_status` gets the progress rollup;
+    `dev/backlog/GLOBAL_STATUS_STEPS_PLAN.md` now points at
+    `RunProgressRollup`.
+  - Requirement sweep (two read-only reviewers, items 1–8): every
+    requirement is implemented and documented. Remaining gaps are tests and
+    doc cross-links, queued as round 8 lane B.
+
 ### Next
 
-- **Round 7 (queued 2026-12-10), two lanes:**
-  - **A, quota pause hardening (re-queued from round 6):** pause a parallel
-    group only when every terminally failed lane has a quota pause; fall
-    back to `fail()` when the rewind returns false, and check the run can
-    pause before rewinding; drain `targetQuotaPauses` on every group
-    outcome; keep the anchor snapshot/claims for a group that pauses; resume
-    a final pass before steps it appended; bound a parsed reset time; a
-    failing final pass reports its own harness (CLI and `history runs`).
-  - **B, awaiting-input and warnings-cache follow-ups:** clear a target's
-    awaiting-input entry (and write its stop event) when its attempt
-    settles, not only when the run leaves RUNNING; a warm incremental entry
-    must not answer for a shrunken file (truncation in `TimelineRecorder`
-    rollback, or another process's tail repair); a scan must not count
-    events past the manifest's committed sequence; a refusal absorbed by a
-    scan still reaches the other clients showing the run.
-- **Round 8:** requirement-by-requirement sweep of the whole spec against the
-  code; then close the spec.
+- **Round 8 (queued 2026-12-10), two lanes:**
+  - **A, quota pause follow-ups** (`WorkflowExecutor.ts`,
+    `UsageSelectionAssist.ts`): a stop or a dashboard Resume landing during
+    the commit after the rewind (between the post-rewind check and
+    `confirmPauseAndStop`) ends the run `error` with the failure already
+    rewound away; announce and record the quota wait only when this call
+    set the pause (a user pause already in progress keeps its own reason);
+    a refused group pause leaves the quota lane's message as a soft
+    warning; remember every limited harness's reset, not only the winning
+    one; share `HOUR_MS`/`DAY_MS`; tests for the on-disk-append merge, the
+    promoted-anchor and stopped-group drains, the kept anchor snapshot and
+    a mixed group's own stop reason.
+  - **B, coverage and docs:** tests for dry-run `created` worktrees,
+    `--follow` across parallel members and a later final pass, `wait`
+    leaving `runner.json` unchanged, `history delete` with a paused child,
+    `--wait-for-quota` registration, and a real sequential step that waits
+    for input then fails; export the worktree collision/setup message text
+    from its producers and match it in `RunEndReasonDerivation`; doc
+    cross-links (`history.md`, `dry-run.md`, `worktrees.md`,
+    `usage-guard.md`) and `command: "wait"` in the `wait --json` field list.
+- **Round 9:** review round 8; if nothing substantial is left, mark the spec
+  complete and move it to `dev/implemented/`.
 
 ### Decisions
 
@@ -486,5 +530,19 @@ to resume.
   Antigravity gets Gemini models only, and Opus work goes to Claude Code
   (Max plan), even near 90% of a window. The quota work was re-queued
   as a sequential step on Claude Code `opus` in this checkout.
+
+- **MCP `global_status` keeps its shape.** Item 5's "share the rollup code"
+  is met by `RunProgressRollup`; adding fields to `global_status` stays in
+  `GLOBAL_STATUS_STEPS_PLAN.md`, which decides how much a sibling step
+  should see. This spec does not change the MCP tool.
+- **A quota-wait reset is bounded in the pause, not the classifier.** Over
+  8 days ahead (a weekly window plus a day), or within an hour of exactly a
+  day after this execution's previous reset for the same harness, ends
+  `error` as without the flag. `history runs` and `ctrlyoke usage` still
+  report the parsed time as-is.
+- **Harness spread, round 8:** Claude Code's 5-hour window is at 13% (week
+  62%) and Codex's week reads 91% until 2026-12-11 15:47 UTC, so both lanes
+  run on Claude Code: the quota race fixes on `opus` (the previous attempts
+  show this code needs it), coverage and docs on `sonnet`.
 
 No open questions for Nathan yet.

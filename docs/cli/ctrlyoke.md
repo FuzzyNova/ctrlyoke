@@ -368,8 +368,10 @@ The record also says why the run ended and what to do next:
 The last three repeat the fields of `endReason` at the top level. The reason is
 worked out from what the run already stores, so exit codes are unchanged. In
 text mode, a run that did not complete ends with one line giving the same
-reason and next command (hidden by `--quiet`). A host shutdown is stored the
-same way as an interruption, so both report `interrupted`.
+reason and next command (hidden by `--quiet`). Stopping a CLI run with Ctrl+C
+reports `interrupted`; `hostShutdown` is reported (for example by `history
+runs`) for a run that VS Code or the hosted dashboard server was executing when
+it shut down.
 
 The record also carries `warnings`, an array that is empty for most runs. Each
 entry has a `kind`, a one-sentence `message`, and the `step` it is about. A
