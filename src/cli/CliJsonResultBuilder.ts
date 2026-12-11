@@ -401,7 +401,8 @@ export function deriveCliRunEndReason(
     | "harness"
     | "storedQuota"
     | "now"
-  >,
+  > &
+    Partial<Pick<CliJsonResultInput, "promptFile">>,
   state: QueueState
 ): RunEndReason {
   return deriveRunEndReason({
@@ -413,7 +414,8 @@ export function deriveCliRunEndReason(
     failure: selectQueueRunEndFailure(
       state,
       input.finalStepRuntime,
-      input.harness
+      input.harness,
+      input.promptFile?.finalStep
     ),
     storedQuota: input.storedQuota,
     now: input.now,

@@ -15,7 +15,6 @@ import {
   type FailureSource,
   type RunEndReasonKind,
 } from "../types/DashboardConstants";
-import { isPromptStep } from "../types/CtrlYokeTypes";
 import type {
   FinalStepRuntimeState,
   PromptResult,
@@ -307,26 +306,48 @@ function preferStoredReset(
   return exhaustedQuotaResetAt(stored, now) ?? parsed;
 }
 
+/** The harness fields of a queue step or final step, live or persisted. */
+export interface StepHarnessFields {
+  harness?: string | null;
+  /** Any step kind's runtime; only a prompt step's carries `harness`. */
+  _runtime?: object;
+}
+
+/**
+ * The harness a failed step ran on: its resolved runtime harness, then its
+ * authored one, then the run's. A script step has neither, so it reports the
+ * run's. Shared by the CLI's end record and `history runs`, for queue steps
+ * and the final step alike.
+ */
+export function failingStepHarness(
+  step: StepHarnessFields | undefined,
+  runHarness: string | undefined
+): string | undefined {
+  const runtime = step?._runtime;
+  const resolved =
+    runtime && "harness" in runtime && typeof runtime.harness === "string"
+      ? runtime.harness
+      : undefined;
+  return resolved ?? step?.harness ?? runHarness;
+}
+
 /** The failing step of a finished CLI run, from its queue state. */
 export function selectQueueRunEndFailure(
   state: Pick<QueueState, "status" | "results"> &
     Partial<Pick<QueueState, "steps">>,
   finalStepRuntime: FinalStepRuntimeState | undefined,
-  harnessId: string | undefined
+  harnessId: string | undefined,
+  finalStep?: StepHarnessFields
 ): RunEndFailure | undefined {
   const failure = selectTerminalFailure(state, finalStepRuntime);
   if (!failure) return undefined;
   if (failure.kind === TERMINAL_FAILURE_KINDS.QUEUE) {
     const result: Pick<PromptResult, "error" | "failureKind"> = failure.result;
-    const step = state.steps?.[failure.index];
     return {
       selector: String(failure.index),
       kind: result.failureKind,
       message: result.error,
-      harnessId:
-        (step && isPromptStep(step)
-          ? (step._runtime?.harness ?? step.harness)
-          : undefined) ?? harnessId,
+      harnessId: failingStepHarness(state.steps?.[failure.index], harnessId),
     };
   }
   return {
@@ -334,7 +355,7 @@ export function selectQueueRunEndFailure(
     kind: failure.runtime.failureKind,
     message: failure.runtime.failureMessage,
     source: failure.runtime.failureSource,
-    harnessId,
+    harnessId: failingStepHarness(finalStep, harnessId),
   };
 }
 
@@ -351,6 +372,7 @@ function finalPassNumber(runtime: FinalStepRuntimeState): number {
 /** The slice of a persisted run file this derivation reads. */
 export interface RunFileEndFields {
   harness?: string;
+  finalStep?: StepHarnessFields;
   _runtime?: {
     executionState?: ExecutionState;
     stopReason?: WorkflowStopReason;
@@ -395,7 +417,7 @@ export function deriveRunEndReasonFromRunFile(
         kind: finalStep.failureKind,
         message: finalStep.failureMessage,
         source: finalStep.failureSource,
-        harnessId: runFile.harness,
+        harnessId: failingStepHarness(runFile.finalStep, runFile.harness),
       };
     } else {
       const steps = runFile.steps ?? [];
@@ -407,8 +429,7 @@ export function deriveRunEndReasonFromRunFile(
             kind: runtime.failureKind,
             message: runtime.failureMessage,
             source: runtime.failureSource,
-            harnessId:
-              runtime.harness ?? steps[index].harness ?? runFile.harness,
+            harnessId: failingStepHarness(steps[index], runFile.harness),
           };
           break;
         }

@@ -1643,7 +1643,8 @@ async function runCommand(
       selectQueueRunEndFailure(
         state,
         instance.promptQueue.getFinalStepRuntime(),
-        runHarness
+        runHarness,
+        instance.promptQueue.getWorkflowFile().finalStep
       )?.harnessId ?? runHarness;
     const storedQuota = completed
       ? undefined
@@ -1710,6 +1711,7 @@ async function runCommand(
               runRef: instance.getRunAddress()?.runRef,
               finalStepRuntime: instance.promptQueue.getFinalStepRuntime(),
               harness: runHarness,
+              promptFile: instance.promptQueue.getWorkflowFile(),
               storedQuota,
             },
             state

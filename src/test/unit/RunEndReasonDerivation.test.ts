@@ -282,6 +282,95 @@ suite("RunEndReasonDerivation", () => {
     assert.strictEqual(failure?.harnessId, HARNESS_IDS.CODEX_CLI);
   });
 
+  test("final-step failure uses the final step's runtime, then authored, then run harness", () => {
+    const failedPass = {
+      phase: "finalStep" as const,
+      loopCount: 0,
+      status: STEP_STATUS.FAILED,
+      failureMessage: "late",
+    };
+    const select = (finalStep?: {
+      harness?: string;
+      _runtime?: { harness?: string };
+    }) =>
+      selectQueueRunEndFailure(
+        { status: EXECUTION_STATES.ERROR, results: [] },
+        failedPass,
+        HARNESS_IDS.CLAUDE_CLI,
+        finalStep
+      )?.harnessId;
+    assert.strictEqual(
+      select({
+        harness: HARNESS_IDS.COPILOT_CLI,
+        _runtime: { harness: HARNESS_IDS.CODEX_CLI },
+      }),
+      HARNESS_IDS.CODEX_CLI
+    );
+    assert.strictEqual(
+      select({ harness: HARNESS_IDS.CODEX_CLI }),
+      HARNESS_IDS.CODEX_CLI
+    );
+    assert.strictEqual(select({}), HARNESS_IDS.CLAUDE_CLI);
+    assert.strictEqual(select(), HARNESS_IDS.CLAUDE_CLI);
+  });
+
+  test("a persisted final-step failure is recognized by the final step's own harness", () => {
+    const runFile = (finalStep?: {
+      harness?: string;
+      _runtime?: { harness?: string };
+    }) => ({
+      harness: HARNESS_IDS.COPILOT_CLI,
+      finalStep,
+      _runtime: {
+        executionState: EXECUTION_STATES.ERROR,
+        finalStep: {
+          phase: "finalStep" as const,
+          loopCount: 0,
+          status: STEP_STATUS.FAILED,
+          failureMessage: "You've hit your usage limit. Try again at 11:59 PM.",
+        },
+      },
+    });
+    const derive = (finalStep?: {
+      harness?: string;
+      _runtime?: { harness?: string };
+    }) => {
+      const reads: string[] = [];
+      const reason = deriveRunEndReasonFromRunFile(
+        runFile(finalStep),
+        {
+          executionState: EXECUTION_STATES.ERROR,
+          workflowKey: "wf",
+          runRef: "run-1",
+        },
+        {
+          now: NOW,
+          storedQuota: (harnessId) => {
+            reads.push(harnessId);
+            return undefined;
+          },
+        }
+      );
+      return { kind: reason.kind, reads };
+    };
+    assert.deepStrictEqual(
+      derive({ _runtime: { harness: HARNESS_IDS.CODEX_CLI } }),
+      {
+        kind: RUN_END_REASON_KINDS.HARNESS_QUOTA_EXHAUSTED,
+        reads: [HARNESS_IDS.CODEX_CLI],
+      }
+    );
+    assert.deepStrictEqual(derive({ harness: HARNESS_IDS.CODEX_CLI }), {
+      kind: RUN_END_REASON_KINDS.HARNESS_QUOTA_EXHAUSTED,
+      reads: [HARNESS_IDS.CODEX_CLI],
+    });
+    // Copilot's text is not a recognized usage limit.
+    assert.deepStrictEqual(derive(undefined), {
+      kind: RUN_END_REASON_KINDS.STEP_FAILED,
+      reads: [HARNESS_IDS.COPILOT_CLI],
+    });
+  });
+
   test("derives from a persisted run file, preferring its own state", () => {
     const reason = deriveRunEndReasonFromRunFile(
       {
