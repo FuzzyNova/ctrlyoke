@@ -14,6 +14,9 @@ import type {
 import {
   buildUsageSelectionWarning,
   findQuotaWindowAtThreshold,
+  isPlausibleQuotaWaitReset,
+  QUOTA_WAIT_LONGEST_WINDOW_MS,
+  QUOTA_WAIT_WINDOW_MARGIN_MS,
 } from "../../core/harness/shared/usage/UsageSelectionAssist";
 import { formatFutureTime } from "../../utils/TimeUtils";
 
@@ -244,5 +247,58 @@ suite("UsageSelectionAssist", () => {
       }),
       undefined
     );
+  });
+
+  suite("isPlausibleQuotaWaitReset", () => {
+    const NOW = Date.UTC(2026, 11, 10, 19, 1);
+    const HOUR = 60 * 60 * 1000;
+    const DAY = 24 * HOUR;
+
+    test("accepts a 5-hour and a weekly window", () => {
+      assert.strictEqual(
+        isPlausibleQuotaWaitReset(NOW + 5 * HOUR, NOW, undefined),
+        true
+      );
+      assert.strictEqual(
+        isPlausibleQuotaWaitReset(NOW + 7 * DAY, NOW, undefined),
+        true
+      );
+    });
+
+    test("refuses a reset beyond the longest window plus its margin, such as a year rollover", () => {
+      const limit = QUOTA_WAIT_LONGEST_WINDOW_MS + QUOTA_WAIT_WINDOW_MARGIN_MS;
+      assert.strictEqual(
+        isPlausibleQuotaWaitReset(NOW + limit, NOW, undefined),
+        true
+      );
+      assert.strictEqual(
+        isPlausibleQuotaWaitReset(NOW + limit + 1, NOW, undefined),
+        false
+      );
+      assert.strictEqual(
+        isPlausibleQuotaWaitReset(NOW + 365 * DAY - HOUR, NOW, undefined),
+        false
+      );
+    });
+
+    test("refuses a reset about a day after the previous pause's reset", () => {
+      const previous = NOW - 60_000;
+      assert.strictEqual(
+        isPlausibleQuotaWaitReset(previous + DAY, NOW, previous),
+        false
+      );
+      assert.strictEqual(
+        isPlausibleQuotaWaitReset(previous + DAY + 30 * 60_000, NOW, previous),
+        false
+      );
+      assert.strictEqual(
+        isPlausibleQuotaWaitReset(previous + 5 * HOUR, NOW, previous),
+        true
+      );
+      assert.strictEqual(
+        isPlausibleQuotaWaitReset(previous + 3 * DAY, NOW, previous),
+        true
+      );
+    });
   });
 });

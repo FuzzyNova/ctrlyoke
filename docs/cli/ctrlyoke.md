@@ -530,6 +530,18 @@ Code today), so a Codex step under a Claude default is handled correctly.
 
 - The pause happens before the step's `errorBehavior` applies: a usage limit
   does not use up retries, and `onError: continue` does not skip the step.
+- In a parallel group, the run pauses only when every lane that failed hit a
+  usage limit. If another lane failed for any other reason, the run ends
+  `error` as it would without the flag. Lanes that were cancelled because the
+  group stops at its first failure run again when the run resumes.
+- A final-step pass that hit the limit runs again under its own pass number.
+  Steps it queued before failing run first, as with `ctrlyoke continue`.
+- A reset time is trusted only if it is at most eight days away (the longest
+  known usage window, a week, plus a day). A run that already paused once does
+  not pause again for the same harness when the new reset is about a day after
+  the previous one, which is what a provider still refusing just after a reset
+  like "7pm" produces. In both cases the run ends `error` as it would without
+  the flag.
 - The flag applies to this invocation only and never writes usage-guard
   settings. Without it, a usage-limit failure ends the run `error` as before,
   and the `endReason`, `resumeAt`, and `nextCommand` fields (see `--json`) say

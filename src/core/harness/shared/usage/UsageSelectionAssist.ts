@@ -114,6 +114,57 @@ export function buildUsageGuardPauseReason(
   };
 }
 
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+
+/**
+ * The longest usage window any supported harness is known to have (Codex and
+ * Claude Code both meter a weekly window). A `--wait-for-quota` reset further
+ * ahead than this plus `QUOTA_WAIT_WINDOW_MARGIN_MS` is not a real window.
+ */
+export const QUOTA_WAIT_LONGEST_WINDOW_MS = 7 * DAY_MS;
+/** Slack on top of the longest window: clock skew and a reset quoted in whole hours. */
+export const QUOTA_WAIT_WINDOW_MARGIN_MS = DAY_MS;
+/**
+ * A date-less reset ("resets 7pm") read a moment after it passed rolls over to
+ * the same time tomorrow. A second pause whose reset sits this far after the
+ * previous pause's reset, within `QUOTA_WAIT_ROLLOVER_TOLERANCE_MS`, is that
+ * rollover rather than a new window.
+ */
+export const QUOTA_WAIT_ROLLOVER_MS = DAY_MS;
+/** How close to a whole day after the previous reset counts as a rollover. */
+export const QUOTA_WAIT_ROLLOVER_TOLERANCE_MS = HOUR_MS;
+
+/**
+ * Whether `--wait-for-quota` may pause until `resetAt`. The shared classifier
+ * (`HarnessQuotaErrorClassifier`, also used by `history runs`) resolves a
+ * date-less time already past to tomorrow and a year-less date already past to
+ * next year, which is right for reporting but would make a provider that still
+ * refuses a moment after its reset pause the run for a day, and a stale dated
+ * message for a year. So a pause is refused, and the run ends `error` as it
+ * would without the flag, when the reset is further ahead than the longest
+ * known window plus a margin (this also covers every year rollover), or when
+ * this run already paused for the same harness and the new reset is about a
+ * day after that pause's reset. A genuine 5-hour or weekly window passes both.
+ */
+export function isPlausibleQuotaWaitReset(
+  resetAt: number,
+  now: number,
+  previousResetAt: number | undefined
+): boolean {
+  if (
+    resetAt - now >
+    QUOTA_WAIT_LONGEST_WINDOW_MS + QUOTA_WAIT_WINDOW_MARGIN_MS
+  ) {
+    return false;
+  }
+  return (
+    previousResetAt === undefined ||
+    Math.abs(resetAt - previousResetAt - QUOTA_WAIT_ROLLOVER_MS) >
+      QUOTA_WAIT_ROLLOVER_TOLERANCE_MS
+  );
+}
+
 /** The label a quota-error pause gives the window, in place of a measured one. */
 export const QUOTA_WAIT_WINDOW_LABEL = "usage limit";
 
