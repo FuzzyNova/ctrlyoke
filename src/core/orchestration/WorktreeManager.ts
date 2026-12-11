@@ -84,6 +84,7 @@ import {
   WORKTREE_MERGE_OUTCOMES,
   WORKTREE_MERGE_LEASE_WAIT_MS,
   EXECUTION_LEASE_PURPOSES,
+  WORKTREE_FAILURE_TEXT,
 } from "../../types/DashboardConstants";
 import { isPathWithinDirectory } from "../../utils/PathSecurity";
 import { pathsEqual } from "../../utils/PathCasing";
@@ -791,7 +792,7 @@ export class WorktreeSetupError extends Error {
   constructor(worktreePath: string, cause: unknown) {
     const causeText = getErrorMessage(cause);
     super(
-      `Worktree setup failed in ${worktreePath}: ${summarizeStatusError(causeText)}`
+      `${WORKTREE_FAILURE_TEXT.SETUP_FAILED} in ${worktreePath}: ${summarizeStatusError(causeText)}`
     );
     this.name = "WorktreeSetupError";
     this.worktreePath = worktreePath;
@@ -2173,7 +2174,7 @@ export class WorktreeManager {
           : await this.tryResolveLocalBranch(sourceCheckoutRoot, branchName);
         if (localBranchCommit && !existingRecord) {
           throw new Error(
-            `Managed branch collision: branch "${branchName}" exists without its ownership record.`
+            `${WORKTREE_FAILURE_TEXT.BRANCH_COLLISION}: branch "${branchName}" exists without its ownership record.`
           );
         }
 
@@ -3721,7 +3722,7 @@ export class WorktreeManager {
       if (stats.isSymbolicLink() || !stats.isDirectory()) {
         return {
           kind: MANAGED_PATH_VERDICTS.NOT_A_DIRECTORY,
-          message: `Managed worktree path is not an available directory: ${worktreePath}`,
+          message: `${WORKTREE_FAILURE_TEXT.PATH_NOT_AVAILABLE}: ${worktreePath}`,
         };
       }
       const registeredWorktree = (
@@ -3730,7 +3731,7 @@ export class WorktreeManager {
       if (registeredWorktree) {
         return {
           kind: MANAGED_PATH_VERDICTS.REGISTERED,
-          message: `Managed worktree path collision: ${worktreePath}`,
+          message: `${WORKTREE_FAILURE_TEXT.PATH_COLLISION}: ${worktreePath}`,
         };
       }
       const entries = await fs.readdir(worktreePath, { withFileTypes: true });
@@ -3748,7 +3749,7 @@ export class WorktreeManager {
           : "";
       return {
         kind: MANAGED_PATH_VERDICTS.OCCUPIED,
-        message: `Managed worktree path collision: ${worktreePath}. Top-level entries: ${listed}${more}. Remove the directory and continue again.`,
+        message: `${WORKTREE_FAILURE_TEXT.PATH_COLLISION}: ${worktreePath}. Top-level entries: ${listed}${more}. Remove the directory and continue again.`,
       };
     } catch (error) {
       if (hasErrnoCode(error, NODE_ERROR_CODES.ENOENT)) {

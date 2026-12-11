@@ -5256,6 +5256,21 @@ export const END_CONDITION_FAILURE_TEXT = {
 } as const;
 
 /**
+ * The text worktree failures are made of. `WorktreeManager` and
+ * `WorktreeUtils` build their messages from these and
+ * `RunEndReasonDerivation` recognizes the messages by them.
+ */
+export const WORKTREE_FAILURE_TEXT = {
+  SETUP_FAILED: "Worktree setup failed",
+  PATH_NOT_AVAILABLE: "Managed worktree path is not an available directory",
+  PATH_COLLISION: "Managed worktree path collision",
+  BRANCH_COLLISION: "Managed branch collision",
+  HAS_GIT_OPERATION: "has a Git",
+  HAS_UNCOMMITTED_CHANGES: "has uncommitted changes",
+  NOW_HOLDS_BRANCH: "now holds branch",
+} as const;
+
+/**
  * Kinds of warning a run can finish with while still reporting success. A
  * warning never changes `success` or the exit code. Derived from the run's
  * timeline, never persisted on the run file (`RunWarningDerivation`).
