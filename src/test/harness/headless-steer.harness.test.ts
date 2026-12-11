@@ -286,10 +286,15 @@ suite("Headless steering harness tests", function () {
       const dashboardMessages: unknown[] = [];
 
       try {
+        // The prompt must not say "reply with only DONE": that conflicts with
+        // the steer, and gpt-6-luna on Codex 0.177.1 kept the original
+        // instruction and dropped the steered word even though the steer
+        // reached the running turn. The case checks delivery, not which of
+        // two conflicting instructions a model follows.
         const prompt: PromptStep = {
           name: "slow command",
           prompt: [
-            "Run this exact shell command, wait for it to finish, then reply with only DONE:",
+            "Run this exact shell command and wait for it to finish. Then reply with DONE, followed by anything else you were asked to include:",
             "node -e \"require('fs').writeFileSync('headless-steer-ready.txt','ready');setTimeout(()=>console.log('SLOW_COMMAND_DONE'),15000)\"",
           ].join("\n"),
         };
