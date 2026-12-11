@@ -222,11 +222,19 @@ function updateDerivedLabels(
     )
   );
   const currentLabels = {};
+  // Hand-written entries keyed by a constant (`[COPILOT_AUTO_MODEL]: "Auto"`)
+  // name pseudo-models that the CLI's model list never includes, so they are
+  // kept verbatim, ahead of the derived entries.
+  const computedEntries = [];
   if (labelsMatch) {
     const kvRegex = /["']([^"']+)["']\s*:\s*["']([^"']+)["']/g;
     let match;
     while ((match = kvRegex.exec(labelsMatch[1])) !== null) {
       currentLabels[match[1]] = match[2];
+    }
+    const computedRegex = /^\s*(\[[A-Za-z_$][\w$]*\]\s*:\s*["'][^"']*["'])/gm;
+    while ((match = computedRegex.exec(labelsMatch[1])) !== null) {
+      computedEntries.push(`  ${match[1]}`);
     }
   }
 
@@ -244,9 +252,12 @@ function updateDerivedLabels(
     );
 
     if (!checkOnly) {
-      const labelEntries = Object.entries(expectedLabels)
-        .map(([id, label]) => `  "${id}": "${label}"`)
-        .join(",\n");
+      const labelEntries = [
+        ...computedEntries,
+        ...Object.entries(expectedLabels).map(
+          ([id, label]) => `  "${id}": "${label}"`
+        ),
+      ].join(",\n");
       const newLabelsBlock = `export const ${labelsConstantName}: Record<string, string> = {\n${labelEntries},\n}`;
 
       content = content.replace(
@@ -422,8 +433,14 @@ function updateSchema(
     if (!checkOnly) {
       modelProperty.examples = allModels;
 
-      // Write back with 2-space indentation
-      writeFileSync(SCHEMA_PATH, JSON.stringify(schema, null, 2) + "\n");
+      // Write back with 2-space indentation. The schema is kept pure ASCII
+      // (non-ASCII as \uXXXX escapes), and JSON.stringify would write those
+      // characters raw, rewriting every description that contains one.
+      const json = JSON.stringify(schema, null, 2).replace(
+        /[\u007f-￿]/g,
+        (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`
+      );
+      writeFileSync(SCHEMA_PATH, json + "\n");
       console.log("  ✓ workflow-schema.json updated");
     }
   } else {

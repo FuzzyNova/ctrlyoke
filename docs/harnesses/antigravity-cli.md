@@ -52,7 +52,7 @@ See [the Antigravity CLI docs](https://antigravity.google/docs/cli-overview) for
 
 ```yaml
 harness: antigravity-cli
-model: gemini-3.8-flash-low
+model: gemini-4-hydrogen-low
 steps:
   - prompt: Update the implementation and run the focused tests.
 ```
@@ -70,17 +70,17 @@ to use categorized temporary files and references instead.
 ## Model selection {#model-selection}
 
 The **Model** picker lists the models that `agy models` reports, with agy's own labels, such as
-"Gemini 3.8 Flash (Low)". ctrlyoke reads that list when it starts, so reload the window after agy
+"Gemini 4 Hydrogen (Low)". ctrlyoke reads that list when it starts, so reload the window after agy
 adds a model. If the command fails, ctrlyoke uses its built-in list instead.
 
-Workflow files and settings use the ID `agy models` prints, such as `gemini-3.8-flash-low` or
+Workflow files and settings use the ID `agy models` prints, such as `gemini-4-hydrogen-low` or
 `claude-sonnet-5-5-medium`, not the label. The effort tier is part of the ID (`-low`, `-medium`, `-high`).
 Set `model` on the workflow or on a step. Without one, ctrlyoke uses
 [`defaults.models["antigravity-cli"]`](/reference/settings#defaults-models), which is `none` out
 of the box: no `--model` flag is passed, so agy uses its own default model. agy's default can be a
 model with a small quota, such as Claude Sonnet, which one long workflow can use up for about a
 day. To avoid that, set `defaults.models["antigravity-cli"]` to a model with more headroom, such
-as `gemini-3.8-flash-medium`. ctrlyoke passes any value to agy as is. agy rejects a model it doesn't know with an error rather than falling back to
+as `gemini-4-hydrogen-medium`. ctrlyoke passes any value to agy as is. agy rejects a model it doesn't know with an error rather than falling back to
 its default, so the step fails.
 
 `model: none` passes no `--model` flag, so agy uses its own default model. See

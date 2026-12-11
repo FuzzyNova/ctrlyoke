@@ -68,10 +68,10 @@ export type { HarnessId };
  * - opencode-cli uses Claude Haiku through OpenCode Zen, a paid model: the free
  *   big-pickle tier has a usage cap that a full suite run can exhaust, after
  *   which every OpenCode case times out. claude-cli uses the haiku alias.
- * - antigravity-cli uses Gemini 3.8 Flash (Medium), which needs a paid Google
- *   plan: on the free plan two full runs exhaust the weekly quota. GPT-OSS
- *   120B, the cheaper alternative, stalled for 5 minutes per request in
- *   November 2026, timing out every case.
+ * - antigravity-cli uses Gemini 4 Hydrogen (Medium), which needs a paid Google
+ *   plan. agy 1.5.29 (December 2026) dropped the Gemini 3.8 Flash models the
+ *   suite used before. GPT-OSS 120B, a cheaper alternative, stalled for 5
+ *   minutes per request in November 2026, timing out every case.
  * - qwen-cli uses qwen3.7-flash: cheaper than qwen3.6-plus, and it follows
  *   the suite's tool instructions where qwen3.5-flash did not (it skipped
  *   commands and repeated MCP calls). The test machine's
@@ -91,7 +91,7 @@ export const HARNESS_MODELS: Record<HarnessId, string | undefined> = {
   "codex-cli": modelFor("codex-cli", "gpt-6-luna"),
   "opencode-cli": modelFor("opencode-cli", "opencode/claude-haiku-5-5"),
   "qwen-cli": modelFor("qwen-cli", "qwen3.7-flash"),
-  "antigravity-cli": modelFor("antigravity-cli", "gemini-3.8-flash-medium"),
+  "antigravity-cli": modelFor("antigravity-cli", "gemini-4-hydrogen-medium"),
 };
 
 /**

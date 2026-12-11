@@ -60,6 +60,9 @@ export const COPILOT_CLI_MODEL_IDS = [
   "grok-4.7",
   "grok-4.6",
   "kimi-k3",
+  "claude-mythos-5",
+  "claude-mythos-5.1",
+  "claude-mythos-5.2",
 ] as const;
 
 /**
@@ -112,6 +115,9 @@ export const COPILOT_CLI_MODEL_LABELS: Record<string, string> = {
   "grok-4.7": "Grok 4.7",
   "grok-4.6": "Grok 4.6",
   "kimi-k3": "Kimi K3",
+  "claude-mythos-5": "Claude Mythos 5",
+  "claude-mythos-5.1": "Claude Mythos 5.1",
+  "claude-mythos-5.2": "Claude Mythos 5.2",
 };
 
 /**
@@ -155,8 +161,6 @@ export const CODEX_CLI_MODELS = [
   "gpt-6-astra",
   "gpt-6-sol",
   "gpt-6-luna",
-  "gpt-5.6-sol",
-  "gpt-5.6-terra",
   "gpt-5.6-luna",
 ] as const;
 
@@ -172,8 +176,6 @@ export const CODEX_CLI_MODEL_LABELS: Record<string, string> = {
   "gpt-6-astra": "GPT-6-Astra",
   "gpt-6-sol": "GPT-6-Sol",
   "gpt-6-luna": "GPT-6-Luna",
-  "gpt-5.6-sol": "GPT-5.6-Sol",
-  "gpt-5.6-terra": "GPT-5.6-Terra",
   "gpt-5.6-luna": "GPT-5.6-Luna",
 };
 
@@ -417,9 +419,6 @@ export const ANTIGRAVITY_CLI_MODELS = [
   "gemini-4-carbon-medium",
   "gemini-4-carbon-high",
   "gemini-4-carbon-low",
-  "gemini-4-argon-medium",
-  "gemini-4-argon-high",
-  "gemini-4-argon-low",
   "gemini-4-hydrogen-high",
   "gemini-4-hydrogen-xhigh",
   "gemini-4-hydrogen-medium",
@@ -427,16 +426,12 @@ export const ANTIGRAVITY_CLI_MODELS = [
   "gemini-pro-orchestrator-neon",
   "gemini-pro-orchestrator",
   "gemini-pro-orchestrator-argon",
-  "gemini-3.8-flash-high",
-  "gemini-3.8-flash-medium",
-  "gemini-3.8-flash-low",
   "claude-opus-5-5-low",
   "claude-opus-5-5-medium",
   "claude-opus-5-5-high",
   "claude-sonnet-5-5-low",
   "claude-sonnet-5-5-medium",
   "claude-sonnet-5-5-high",
-  "gpt-oss-120b-medium",
 ] as const;
 
 /**
@@ -453,9 +448,6 @@ export const ANTIGRAVITY_CLI_MODEL_LABELS: Record<string, string> = {
   "gemini-4-carbon-medium": "Gemini 4 Carbon (Medium)",
   "gemini-4-carbon-high": "Gemini 4 Carbon (High)",
   "gemini-4-carbon-low": "Gemini 4 Carbon (Low)",
-  "gemini-4-argon-medium": "Gemini 4 Argon (Medium)",
-  "gemini-4-argon-high": "Gemini 4 Argon (High)",
-  "gemini-4-argon-low": "Gemini 4 Argon (Low)",
   "gemini-4-hydrogen-high": "Gemini 4 Hydrogen (High)",
   "gemini-4-hydrogen-xhigh": "Gemini 4 Hydrogen (XHigh)",
   "gemini-4-hydrogen-medium": "Gemini 4 Hydrogen (Medium)",
@@ -463,16 +455,12 @@ export const ANTIGRAVITY_CLI_MODEL_LABELS: Record<string, string> = {
   "gemini-pro-orchestrator-neon": "Orchestrator (Neon)",
   "gemini-pro-orchestrator": "Orchestrator (Carbon)",
   "gemini-pro-orchestrator-argon": "Orchestrator (Argon)",
-  "gemini-3.8-flash-high": "Gemini 3.8 Flash (High)",
-  "gemini-3.8-flash-medium": "Gemini 3.8 Flash (Medium)",
-  "gemini-3.8-flash-low": "Gemini 3.8 Flash (Low)",
   "claude-opus-5-5-low": "Claude Opus 5.5 (Low)",
   "claude-opus-5-5-medium": "Claude Opus 5.5 (Medium)",
   "claude-opus-5-5-high": "Claude Opus 5.5 (High)",
   "claude-sonnet-5-5-low": "Claude Sonnet 5.5 (Low)",
   "claude-sonnet-5-5-medium": "Claude Sonnet 5.5 (Medium)",
   "claude-sonnet-5-5-high": "Claude Sonnet 5.5 (High)",
-  "gpt-oss-120b-medium": "GPT-OSS 120B (Medium)",
 };
 
 const MODEL_LABEL_HARNESS_IDS = {
