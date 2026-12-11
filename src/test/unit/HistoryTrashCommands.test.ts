@@ -5,6 +5,7 @@ import * as path from "path";
 import { Command } from "commander";
 import { suite, test, setup, teardown } from "mocha";
 import {
+  deleteHistoryCommand,
   emptyTrashCommand,
   listTrashCommand,
   purgeTrashCommand,
@@ -12,13 +13,21 @@ import {
 } from "../../cli/HistoryTrashCommands";
 import {
   registerHistoryCommands,
+  type HistoryDeleteOptions,
   type HistoryTrashListOptions,
   type HistoryTrashPurgeOptions,
 } from "../../cli/HistoryCommandDefinitions";
 import type { HistoryCommandIo } from "../../cli/HistoryCommands";
 import { HistoryTrashRepository } from "../../core/orchestration/HistoryTrashRepository";
+import { OutputHistoryManager } from "../../core/orchestration/OutputHistoryManager";
+import { TimelineRecorder } from "../../core/orchestration/TimelineRecorder";
 import { WorkflowLineageRepository } from "../../core/orchestration/WorkflowLineageRepository";
+import { clearRunSummaryCache } from "../../core/orchestration/RunSummaryCache";
+import { EXECUTION_STATES, RUNNER_IDS } from "../../types/DashboardConstants";
+import type { RunRef, WorkflowKey } from "../../types/CtrlYokeTypes";
+import { WorkflowLockManager } from "../../utils/WorkflowLockManager";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
+import { removeTempDir } from "../helpers/tempWorkspace";
 
 class RecordingIo implements HistoryCommandIo {
   readonly out: string[] = [];
@@ -149,6 +158,273 @@ suite("CLI history trash commands", () => {
   });
 });
 
+suite("CLI history delete", () => {
+  let workspace: string;
+  let lineages: WorkflowLineageRepository;
+  let ordinal = 0;
+  const dependencies = () => ({
+    bootstrapCliWorkspace: async () => ({ workspaceRoot: workspace }),
+  });
+
+  async function addRun(workflowKey: WorkflowKey, runId: number) {
+    const startedAt = Date.UTC(2026, 0, 1) + ordinal++ * 1000;
+    const runRef = WorkflowPaths.formatRunRef(startedAt);
+    await new TimelineRecorder().initializeRunAt(
+      WorkflowPaths.runDir(workspace, workflowKey, runRef),
+      workflowKey,
+      runId,
+      startedAt,
+      EXECUTION_STATES.COMPLETED
+    );
+    await lineages.updateDescriptor(workspace, workflowKey, (descriptor) => ({
+      ...descriptor,
+      latestRunRef: runRef,
+      nextRunId: Math.max(descriptor.nextRunId, runId + 1),
+    }));
+    return runRef;
+  }
+
+  async function holdRunnerLock(workflowKey: WorkflowKey, runRef: RunRef) {
+    await WorkflowLockManager.acquireLock(workspace, workflowKey, {
+      schemaVersion: 2,
+      workflowKey,
+      runRef,
+      runner: RUNNER_IDS.CLI,
+      pid: process.pid,
+      ownerToken: WorkflowLockManager.generateOwnerToken(),
+      hostInstanceId: "test-host",
+      executionInstanceId: "test-execution",
+      startedAt: Date.now(),
+      lastHeartbeat: Date.now(),
+    });
+  }
+
+  async function runRefs(workflowKey: WorkflowKey): Promise<string[]> {
+    return new OutputHistoryManager(workspace).getRunsForWorkflow(workflowKey);
+  }
+
+  setup(async () => {
+    workspace = await fs.mkdtemp(path.join(os.tmpdir(), "cy-delete-cli-"));
+    lineages = new WorkflowLineageRepository();
+  });
+
+  teardown(async () => {
+    await new OutputHistoryManager(workspace).flushPendingIndexRefresh();
+    clearRunSummaryCache();
+    removeTempDir(path.dirname(WorkflowPaths.runsRoot(workspace)));
+    removeTempDir(workspace);
+  });
+
+  test("deletes one run into Recently deleted and restore brings it back", async () => {
+    const { workflowKey } = await lineages.createLineage(
+      workspace,
+      "del-run",
+      "Del Run"
+    );
+    const first = await addRun(workflowKey, 1);
+    const second = await addRun(workflowKey, 2);
+    const io = new RecordingIo();
+
+    await deleteHistoryCommand(
+      { workflow: workflowKey, run: first },
+      io,
+      dependencies()
+    );
+
+    assert.deepStrictEqual(await runRefs(workflowKey), [second]);
+    assert.match(io.out[0], /Moved .* to Recently deleted\./);
+    assert.match(io.out[0], /ctrlyoke history trash restore \S+/);
+    const [entry] = await new HistoryTrashRepository(workspace).list(30);
+    assert.strictEqual(entry.requestedBy, "cli");
+    assert.ok(io.out[0].includes(entry.id));
+
+    const restore = new RecordingIo();
+    await restoreTrashCommand(entry.id, {}, restore, dependencies());
+    assert.deepStrictEqual(restore.out, ["Restored 1 run"]);
+    assert.deepStrictEqual((await runRefs(workflowKey)).sort(), [
+      first,
+      second,
+    ]);
+  });
+
+  test("with no --run deletes the whole lineage, and --json has a stable envelope", async () => {
+    const { workflowKey } = await lineages.createLineage(
+      workspace,
+      "del-lineage",
+      "Del Lineage"
+    );
+    await addRun(workflowKey, 1);
+    const io = new RecordingIo();
+
+    await deleteHistoryCommand(
+      { workflow: workflowKey, json: true },
+      io,
+      dependencies()
+    );
+
+    const [entry] = await new HistoryTrashRepository(workspace).list(30);
+    assert.deepStrictEqual(JSON.parse(io.out[0]), {
+      schemaVersion: 1,
+      deleted: {
+        kind: "lineage",
+        workflowKey,
+        trashEntryId: entry.id,
+        restoreCommand: `ctrlyoke history trash restore ${entry.id}`,
+      },
+    });
+    assert.deepStrictEqual(await lineages.listLineageKeys(workspace), []);
+  });
+
+  test("--json for one run names the run", async () => {
+    const { workflowKey } = await lineages.createLineage(
+      workspace,
+      "del-json",
+      "Del Json"
+    );
+    const runRef = await addRun(workflowKey, 1);
+    await addRun(workflowKey, 2);
+    const io = new RecordingIo();
+
+    await deleteHistoryCommand(
+      { workflow: workflowKey, run: runRef, json: true },
+      io,
+      dependencies()
+    );
+
+    const parsed = JSON.parse(io.out[0]);
+    assert.strictEqual(parsed.deleted.kind, "run");
+    assert.strictEqual(parsed.deleted.runRef, runRef);
+  });
+
+  test("refuses a run the runner lock says is executing", async () => {
+    const { workflowKey } = await lineages.createLineage(
+      workspace,
+      "del-live",
+      "Del Live"
+    );
+    const runRef = await addRun(workflowKey, 1);
+    await addRun(workflowKey, 2);
+    await holdRunnerLock(workflowKey, runRef);
+
+    await assert.rejects(
+      deleteHistoryCommand(
+        { workflow: workflowKey, run: runRef },
+        new RecordingIo(),
+        dependencies()
+      ),
+      /Cannot delete an executing run/
+    );
+    assert.strictEqual((await runRefs(workflowKey)).length, 2);
+    assert.deepStrictEqual(
+      await new HistoryTrashRepository(workspace).list(30),
+      []
+    );
+  });
+
+  test("refuses a whole lineage with a live runner lock", async () => {
+    const { workflowKey } = await lineages.createLineage(
+      workspace,
+      "del-live-lineage",
+      "Del Live Lineage"
+    );
+    const runRef = await addRun(workflowKey, 1);
+    await holdRunnerLock(workflowKey, runRef);
+
+    await assert.rejects(
+      deleteHistoryCommand(
+        { workflow: workflowKey },
+        new RecordingIo(),
+        dependencies()
+      ),
+      /is running/
+    );
+    assert.deepStrictEqual(await lineages.listLineageKeys(workspace), [
+      workflowKey,
+    ]);
+  });
+
+  test("refuses a run with a running child run", async () => {
+    const { workflowKey } = await lineages.createLineage(
+      workspace,
+      "del-child",
+      "Del Child"
+    );
+    const runRef = await addRun(workflowKey, 1);
+    const statePath = path.join(
+      WorkflowPaths.childRunDir(workspace, workflowKey, runRef, [
+        { segment: "step-a", attempt: 1 },
+      ]),
+      WorkflowPaths.CHILD_RUN_STATE_FILE_NAME
+    );
+    await fs.mkdir(path.dirname(statePath), { recursive: true });
+    await fs.writeFile(
+      statePath,
+      JSON.stringify({
+        runtime: { executionState: EXECUTION_STATES.RUNNING },
+      })
+    );
+
+    await assert.rejects(
+      deleteHistoryCommand(
+        { workflow: workflowKey, run: runRef },
+        new RecordingIo(),
+        dependencies()
+      ),
+      /running or paused/
+    );
+    assert.deepStrictEqual(await runRefs(workflowKey), [runRef]);
+  });
+
+  test("refuses a run with a paused child run", async () => {
+    const { workflowKey } = await lineages.createLineage(
+      workspace,
+      "del-paused-child",
+      "Del Paused Child"
+    );
+    const runRef = await addRun(workflowKey, 1);
+    const statePath = path.join(
+      WorkflowPaths.childRunDir(workspace, workflowKey, runRef, [
+        { segment: "step-a", attempt: 1 },
+      ]),
+      WorkflowPaths.CHILD_RUN_STATE_FILE_NAME
+    );
+    await fs.mkdir(path.dirname(statePath), { recursive: true });
+    await fs.writeFile(
+      statePath,
+      JSON.stringify({
+        runtime: { executionState: EXECUTION_STATES.PAUSED },
+      })
+    );
+
+    await assert.rejects(
+      deleteHistoryCommand(
+        { workflow: workflowKey, run: runRef },
+        new RecordingIo(),
+        dependencies()
+      ),
+      /running or paused/
+    );
+    assert.deepStrictEqual(await runRefs(workflowKey), [runRef]);
+  });
+
+  test("an unknown run selector is an error", async () => {
+    const { workflowKey } = await lineages.createLineage(
+      workspace,
+      "del-missing",
+      "Del Missing"
+    );
+    await addRun(workflowKey, 1);
+    await assert.rejects(
+      deleteHistoryCommand(
+        { workflow: workflowKey, run: "99" },
+        new RecordingIo(),
+        dependencies()
+      ),
+      /was not found/
+    );
+  });
+});
+
 suite("CLI history trash command parser", () => {
   test("registers list, restore, purge, and empty under history trash", async () => {
     const calls: {
@@ -156,6 +432,7 @@ suite("CLI history trash command parser", () => {
       restore?: string;
       purge?: { entryId: string; options: HistoryTrashPurgeOptions };
       empty?: boolean;
+      delete?: HistoryDeleteOptions;
     } = {};
     const noop = async () => {};
     const program = new Command();
@@ -169,6 +446,9 @@ suite("CLI history trash command parser", () => {
       show: noop,
       steps: noop,
       search: noop,
+      delete: async (options) => {
+        calls.delete = options;
+      },
       trash: {
         list: async (options) => {
           calls.list = options;
@@ -185,6 +465,10 @@ suite("CLI history trash command parser", () => {
       },
     });
 
+    await program.parseAsync(
+      ["history", "delete", "--workflow", "wf", "--run", "3", "--json"],
+      { from: "user" }
+    );
     await program.parseAsync(["history", "trash", "list", "--json"], {
       from: "user",
     });
@@ -198,6 +482,9 @@ suite("CLI history trash command parser", () => {
       from: "user",
     });
 
+    assert.strictEqual(calls.delete?.workflow, "wf");
+    assert.strictEqual(calls.delete?.run, "3");
+    assert.strictEqual(calls.delete?.json, true);
     assert.strictEqual(calls.list?.json, true);
     assert.strictEqual(calls.restore, "abc");
     assert.deepStrictEqual(calls.purge, {

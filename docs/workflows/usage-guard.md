@@ -97,6 +97,11 @@ keeps working across a VS Code restart: a paused run that is loaded again
 re-arms its resume, and one whose reset has already passed resumes straight
 away. The CLI waits in the same process until the reset, then resumes; Ctrl+C leaves the run paused. A window with no reset time never resumes by itself, and the CLI exits paused with code 1.
 
+If you haven't turned the guard on, `--wait-for-quota` gives the same wait for
+one command. When a step fails on a usage limit with a known reset time, the
+run pauses until the reset and then runs that step again. See
+[Waiting for a quota reset](/cli/ctrlyoke#waiting-for-a-quota-reset).
+
 Pressing **Resume** or running `ctrlyoke continue` yourself pushes through: the guard then lets that harness
 run until its window resets, even though it is still over the threshold. Other
 harnesses are still checked, and the override isn't saved, so it ends when the

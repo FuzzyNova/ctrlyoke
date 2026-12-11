@@ -1,5 +1,6 @@
 import * as fs from "fs/promises";
 import * as path from "path";
+import { BoundedLruCache } from "../../utils/BoundedLruCache";
 import { resolvedPathKey } from "../../utils/PathCasing";
 import type { RunSummaryRecord } from "./OutputHistoryManager";
 
@@ -49,7 +50,7 @@ import type { RunSummaryRecord } from "./OutputHistoryManager";
  */
 
 /** Identity of one file version. */
-interface FileStamp {
+export interface FileStamp {
   mtimeMs: number;
   size: number;
 }
@@ -77,7 +78,7 @@ interface CacheEntry {
  */
 const MAX_ENTRIES = 500;
 
-const entries = new Map<string, CacheEntry>();
+const entries = new BoundedLruCache<string, CacheEntry>(MAX_ENTRIES);
 
 /**
  * Windows paths compare case-insensitively, and these keys arrive from both
@@ -89,7 +90,7 @@ function cacheKey(runDirectoryPath: string): string {
   return resolvedPathKey(runDirectoryPath);
 }
 
-async function stampFile(filePath: string): Promise<FileStamp | null> {
+export async function stampFile(filePath: string): Promise<FileStamp | null> {
   try {
     const stat = await fs.stat(filePath);
     return { mtimeMs: stat.mtimeMs, size: stat.size };
@@ -118,7 +119,10 @@ export async function stampRunFiles(
   return { manifest, definition };
 }
 
-function sameStamp(a: FileStamp | null, b: FileStamp | null): boolean {
+export function sameFileStamp(
+  a: FileStamp | null,
+  b: FileStamp | null
+): boolean {
   if (a === null || b === null) {
     return a === b;
   }
@@ -131,20 +135,18 @@ export function lookupRunSummary(
   stamp: RunFilesStamp
 ): RunSummaryRecord | undefined {
   const key = cacheKey(runDirectoryPath);
-  const entry = entries.get(key);
+  const entry = entries.peek(key);
   if (!entry) {
     return undefined;
   }
   if (
-    !sameStamp(entry.stamp.manifest, stamp.manifest) ||
-    !sameStamp(entry.stamp.definition, stamp.definition)
+    !sameFileStamp(entry.stamp.manifest, stamp.manifest) ||
+    !sameFileStamp(entry.stamp.definition, stamp.definition)
   ) {
     entries.delete(key);
     return undefined;
   }
-  entries.delete(key);
-  entries.set(key, entry);
-  return entry.record;
+  return entries.get(key)?.record;
 }
 
 /** Stores a freshly read record against the stamp it was read at. */
@@ -153,16 +155,7 @@ export function storeRunSummary(
   stamp: RunFilesStamp,
   record: RunSummaryRecord
 ): void {
-  const key = cacheKey(runDirectoryPath);
-  entries.delete(key);
-  entries.set(key, { stamp, record });
-  while (entries.size > MAX_ENTRIES) {
-    const oldest = entries.keys().next().value;
-    if (oldest === undefined) {
-      break;
-    }
-    entries.delete(oldest);
-  }
+  entries.set(cacheKey(runDirectoryPath), { stamp, record });
 }
 
 /**

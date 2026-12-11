@@ -25,6 +25,11 @@ import { rebaseWorkflowStepPaths } from "./WorkflowStepPathRebaser";
 import { PromptQueue, type ParallelGroupMemberInsertion } from "./PromptQueue";
 import { withPositionalStepIds } from "./StepIdentity";
 import { reserveTestLineage } from "./orchestration/HiddenLineageReservation";
+import { AwaitingInputRecorder } from "./orchestration/AwaitingInputRecorder";
+import {
+  outputTargetKey,
+  type OutputTargetKey,
+} from "../utils/OutputTargetKeys";
 import { isActiveQueueWorkRunning } from "./ParallelGroupRuntime";
 import {
   WorkingFileManager,
@@ -183,6 +188,7 @@ import {
   type ApprovalDecision,
   INSERT_STEP_SOURCES,
   INSERT_STEP_SOURCE_LABELS,
+  type RunCancelCause,
   type InsertStepSource,
 } from "../types/DashboardConstants";
 import type { IDashboardSink } from "../types/IDashboardSink";
@@ -690,6 +696,8 @@ export class WorkflowInstance
    * Memory only; never persisted.
    */
   private readonly usageGuardOverrides = new Map<string, number | undefined>();
+  /** `--wait-for-quota` for this instance's executions. Memory only; never a setting. */
+  private waitForQuotaOnExhaustion = false;
   private readonly runnerLockCoordinator: RunnerLockCoordinator;
   /** Shared lease for the execution root used by this run. */
   private executionLease: ExecutionLeaseHandle | undefined;
@@ -723,19 +731,26 @@ export class WorkflowInstance
   private readonly headlessApprovalPolicyService: HeadlessApprovalPolicyService;
   private readonly attentionChangedEmitter = new TypedEmitter<void>();
   public readonly onAttentionChanged = this.attentionChangedEmitter.event;
-  private hookAwaitingInput = false;
-  private lastAwaitingInputTimestamp = -Infinity;
+  private static readonly UNADDRESSED_AWAITING_KEY = "";
+  private readonly hookAwaitingTargets = new Map<
+    string,
+    WorkflowAttemptTarget | undefined
+  >();
+  private readonly lastHookAwaitingTimestampByTarget = new Map<
+    string,
+    number
+  >();
 
   get isAwaitingInput(): boolean {
     return (
-      this.hookAwaitingInput ||
+      this.hookAwaitingTargets.size > 0 ||
       this.headlessApprovalPolicyService.getPendingRequests().length > 0
     );
   }
   /**
-   * Fold a hook artifact into the awaiting-input state: an awaiting-input
-   * event sets it, a busy event (the AI is working again) clears it, and
-   * another workflow's artifact is ignored.
+   * Fold a hook artifact into the awaiting-input state for its attempt target:
+   * an awaiting-input event sets it, a busy event (the AI is working again)
+   * clears that target only, and another workflow's artifact is ignored.
    */
   protected handleHookArtifact(artifact: HookArtifact): void {
     if (artifact.workflowId !== this.id) return;
@@ -745,14 +760,34 @@ export class WorkflowInstance
       artifact.hookEvent === HOOK_EVENT_NAMES.USER_PROMPT_SUBMIT ||
       artifact.hookEvent === HOOK_EVENT_NAMES.PRE_TOOL_USE ||
       artifact.hookEvent === HOOK_EVENT_NAMES.POST_TOOL_USE;
+    if (!waiting && !busy) return;
+    const target =
+      this.attemptTargetForPromptIndex(artifact.promptIndex) ??
+      this.getCurrentCancellationTarget();
+    const key = target
+      ? outputTargetKey(target)
+      : WorkflowInstance.UNADDRESSED_AWAITING_KEY;
     if (waiting) {
-      this.lastAwaitingInputTimestamp = Math.max(
-        this.lastAwaitingInputTimestamp,
-        artifact.timestamp
+      const previousTimestamp =
+        this.lastHookAwaitingTimestampByTarget.get(key) ?? -Infinity;
+      this.lastHookAwaitingTimestampByTarget.set(
+        key,
+        Math.max(previousTimestamp, artifact.timestamp)
       );
-      this.setHookAwaitingInput(true);
-    } else if (busy && artifact.timestamp >= this.lastAwaitingInputTimestamp) {
-      this.setHookAwaitingInput(false);
+      const alreadyWaiting = this.hookAwaitingTargets.has(key);
+      this.hookAwaitingTargets.set(key, target);
+      if (!alreadyWaiting) {
+        this.fireAttentionChanged();
+      } else {
+        this.syncAwaitingInputRecorder();
+      }
+    } else if (
+      artifact.timestamp >=
+      (this.lastHookAwaitingTimestampByTarget.get(key) ?? -Infinity)
+    ) {
+      if (this.hookAwaitingTargets.delete(key)) {
+        this.fireAttentionChanged();
+      }
     }
   }
 
@@ -768,10 +803,48 @@ export class WorkflowInstance
     );
   }
 
-  private setHookAwaitingInput(value: boolean): void {
-    if (this.hookAwaitingInput === value) return;
-    this.hookAwaitingInput = value;
+  private clearHookAwaitingInput(): void {
+    this.lastHookAwaitingTimestampByTarget.clear();
+    if (this.hookAwaitingTargets.size === 0) return;
+    this.hookAwaitingTargets.clear();
+    this.fireAttentionChanged();
+  }
+
+  private getAwaitingInputTargets(): OutputExecutionTarget[] {
+    const targets = new Map<OutputTargetKey, OutputExecutionTarget>();
+    for (const target of this.hookAwaitingTargets.values()) {
+      if (target) {
+        targets.set(outputTargetKey(target), target);
+      }
+    }
+    for (const pending of this.headlessApprovalPolicyService.getPendingRequests()) {
+      const target =
+        this.attemptTargetForPromptIndex(pending.stepIndex) ??
+        this.getCurrentCancellationTarget();
+      if (target) {
+        targets.set(outputTargetKey(target), target);
+      }
+    }
+    return [...targets.values()];
+  }
+
+  private readonly awaitingInputRecorder = new AwaitingInputRecorder({
+    resolveHistoryFilePath: () => this.resolveHistoryFilePath(),
+    append: (historyFilePath, target, awaiting) =>
+      this.outputHistoryManager.appendAwaitingInputChange(
+        historyFilePath,
+        target,
+        awaiting
+      ),
+  });
+
+  private syncAwaitingInputRecorder(): void {
+    this.awaitingInputRecorder.sync(this.getAwaitingInputTargets());
+  }
+
+  private fireAttentionChanged(): void {
     this.attentionChangedEmitter.fire();
+    this.syncAwaitingInputRecorder();
   }
   private readonly sessionActivityRecorder: SessionActivityRecorder;
   private readonly statusMessageReporter: StatusMessageReporter;
@@ -1050,7 +1123,7 @@ export class WorkflowInstance
     this.headlessApprovalPolicyService = new HeadlessApprovalPolicyService(
       (message) =>
         this.dashboardSink?.updateHeadlessApprovalRequest?.(message) ?? false,
-      () => this.attentionChangedEmitter.fire()
+      () => this.fireAttentionChanged()
     );
 
     // Per-workflow dependencies
@@ -1841,18 +1914,24 @@ export class WorkflowInstance
    * startup normalization, which removes it without touching the paused state.
    *
    * Ordinary view disposal remains synchronous.
+   *
+   * `cause` is recorded on a run this cancels (`_runtime.cancelCause`) so its
+   * history can say why it stopped. Only a host going away passes one; the
+   * CLI's own Ctrl+C does not, so that run keeps deriving `interrupted`.
    */
-  async shutdown(): Promise<void> {
+  async shutdown(cause?: RunCancelCause): Promise<void> {
     const status = this.workflowRuntime.status;
     const preservePausingWorktree =
       Boolean(this.executionWorkspace.worktree) &&
       status === EXECUTION_STATES.PAUSING;
-    if (
+    const cancelsRun =
       (status === EXECUTION_STATES.RUNNING ||
         status === EXECUTION_STATES.PAUSING ||
         this.preDispatchStartup !== undefined) &&
-      !preservePausingWorktree
-    ) {
+      !preservePausingWorktree;
+    // The address is read before stop(): the queue may release it once cancelled.
+    const cancelledRun = cancelsRun ? this.getRunAddress() : undefined;
+    if (cancelsRun) {
       await this.stop().catch((error) =>
         Log.warn(
           `[inst:${this.id.slice(0, 8)}] Failed to request stop during shutdown:`,
@@ -1882,6 +1961,23 @@ export class WorkflowInstance
 
     // Persist whatever the settle window produced (final aggregate, terminal status).
     await this.flushDurableState();
+
+    // Last, so the cancel's own runtime writes cannot drop it. It is how a run
+    // history can tell a host shutdown from a user stop (`hostShutdown`).
+    const stateRoot = this.getStateRoot();
+    if (cause && cancelledRun && stateRoot && !cancelledRun.child) {
+      await WorkingFileManager.markCancelCauseAtRun(
+        stateRoot,
+        cancelledRun.workflowKey,
+        cancelledRun.runRef,
+        cause
+      ).catch((error) =>
+        Log.warn(
+          `[inst:${this.id.slice(0, 8)}] Failed to record the shutdown cause:`,
+          error
+        )
+      );
+    }
   }
 
   /**
@@ -3184,6 +3280,7 @@ export class WorkflowInstance
       readHarnessQuota: this.createHarnessQuotaReader(),
       isUsageGuardOverridden: (harnessId, now) =>
         this.isUsageGuardOverridden(harnessId, now),
+      waitForQuota: this.waitForQuotaOnExhaustion,
       registerActiveTarget: (target, attemptIndex, subWorkflow) =>
         this.registerActiveTarget(target, attemptIndex, subWorkflow),
       registerTargetPtySession: (target, sessionId) =>
@@ -3923,6 +4020,16 @@ export class WorkflowInstance
       return;
     }
     this.usageGuardOverrides.set(reason.harnessId, reason.resetAt);
+  }
+
+  /**
+   * Opt this instance's executions into waiting out a harness usage limit:
+   * a step that fails on one with a known reset time pauses the run until the
+   * reset instead of ending `error`. The CLI's `--wait-for-quota`; per
+   * instance, so a child workflow's own instance does not inherit it.
+   */
+  setWaitForQuota(enabled: boolean): void {
+    this.waitForQuotaOnExhaustion = enabled;
   }
 
   /** Whether the user overrode the usage guard for `harnessId` and it still applies. */
@@ -8261,6 +8368,16 @@ export class WorkflowInstance
 
   private onAttemptTransition(transition: WorkflowAttemptTransition): void {
     const target = transition.current.target;
+    if (
+      transition.command === WORKFLOW_ATTEMPT_COMMANDS.COMPLETE ||
+      transition.command === WORKFLOW_ATTEMPT_COMMANDS.FAIL ||
+      transition.command === WORKFLOW_ATTEMPT_COMMANDS.CANCEL ||
+      transition.command === WORKFLOW_ATTEMPT_COMMANDS.SCHEDULE_RETRY
+    ) {
+      const key = outputTargetKey(target);
+      this.lastHookAwaitingTimestampByTarget.delete(key);
+      if (this.hookAwaitingTargets.delete(key)) this.fireAttentionChanged();
+    }
     if (target.kind === FINAL_STEP_PHASES.QUEUE) {
       this.reportQueueAttemptTransition(transition, target.stepIndex);
     }
@@ -8355,6 +8472,29 @@ export class WorkflowInstance
     }
   }
 
+  /** A queue index, or the final step's current pass while it runs. */
+  private attemptTargetForPromptIndex(
+    promptIndex: number
+  ): WorkflowAttemptTarget | undefined {
+    const finalStepRuntime = this.promptQueue.getFinalStepRuntime();
+    if (
+      finalStepRuntime?.phase === FINAL_STEP_PHASES.FINAL_STEP &&
+      finalStepRuntime.status === STEP_STATUS.RUNNING
+    ) {
+      return {
+        kind: FINAL_STEP_PHASES.FINAL_STEP,
+        loopIndex: finalStepRuntime.loopCount,
+      };
+    }
+    if (
+      promptIndex >= 0 &&
+      promptIndex < this.promptQueue.getState().steps.length
+    ) {
+      return { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: promptIndex };
+    }
+    return undefined;
+  }
+
   private getCurrentCancellationTarget(): WorkflowAttemptTarget | undefined {
     const finalStepRuntime = this.promptQueue.getFinalStepRuntime();
     if (finalStepRuntime?.phase === FINAL_STEP_PHASES.FINAL_STEP) {
@@ -8379,7 +8519,7 @@ export class WorkflowInstance
     const executionState = this.getAuthoritativeExecutionState();
     // An awaiting-input hook only means something while the turn is running.
     if (state.status !== EXECUTION_STATES.RUNNING) {
-      this.setHookAwaitingInput(false);
+      this.clearHookAwaitingInput();
     }
     Log.debug(
       `[inst:${this.id.slice(0, 8)}] Queue state ${executionState} (step ${state.currentIndex}/${state.steps.length})`

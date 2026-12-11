@@ -4,6 +4,7 @@ import type { ExecutionMode } from "../types/DashboardConstants";
 import {
   HOST_KINDS,
   INTERACTIVE_TERMINAL_MODES,
+  RUN_CANCEL_CAUSES,
   RUNNER_IDS,
   WORKSPACE_FILE_CHANGE_KINDS,
 } from "../types/DashboardConstants";
@@ -465,7 +466,7 @@ export async function createNodeHostedServer(options: {
       // session while the workflow instances flush their durable state.
       await Promise.all([
         ptyManager.gracefulShutdownAllAiCliSessions(),
-        orchestrator.shutdown(),
+        orchestrator.shutdown(RUN_CANCEL_CAUSES.HOST_SHUTDOWN),
       ]);
       await orchestrator.disposeAsync();
       services.dispose();

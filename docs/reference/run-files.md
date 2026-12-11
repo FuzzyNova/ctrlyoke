@@ -168,6 +168,12 @@ Observed value in the unit named by `unit`.
 
 Canonical human-readable message for the stop.
 
+### `cancelCause` {#workflow-runtime-cancelcause}
+
+- **Type:** `"hostShutdown"`
+
+Set when the editor or host shut down and cancelled the run, rather than the user stopping it. Cleared the next time the run starts.
+
 ### `pauseReason` {#workflow-runtime-pausereason}
 
 - **Type:** `{ code, harnessId, windowLabel, … }`

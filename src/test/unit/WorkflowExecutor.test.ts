@@ -1,4 +1,5 @@
 import { writeTrustedRunFile } from "../helpers/trustedRunFile";
+import { selectQueueRunEndFailure } from "../../utils/RunEndReasonDerivation";
 import * as assert from "assert";
 import { executionRuntime } from "../helpers/stepAssertions";
 import { execFileSync } from "child_process";
@@ -36,6 +37,7 @@ import {
   type SubWorkflowRuntimeMetadata,
   type WorkflowKey,
   type WorkflowStep,
+  type WorkflowAttemptTarget,
   type SubWorkflowStep,
   isSubWorkflowStep,
   getExecutionRuntime,
@@ -59,6 +61,7 @@ import {
   TOKEN_TOTAL_CONFIDENCE,
   FAILURE_KINDS,
   GUARDRAIL_STOP_CODES,
+  STATUS_MESSAGE_SEVERITY,
   WORKFLOW_ATTEMPT_STATUS,
   StepOutputTextMode,
   SNAPSHOT_STRATEGIES,
@@ -10500,5 +10503,1182 @@ suite("WorkflowExecutor usage guard", () => {
 
     assert.deepStrictEqual(integration.sentPrompts, ["first"]);
     assert.strictEqual(queue.getState().status, EXECUTION_STATES.COMPLETED);
+  });
+  suite("--wait-for-quota", () => {
+    const TEXT_RESET_AT = NOW + 60 * 60 * 1000;
+    const LIMIT_TEXT = `You've hit your usage limit. Try again at ${new Date(TEXT_RESET_AT).toISOString()}.`;
+    const LIMIT_TEXT_NO_RESET = "You've hit your usage limit.";
+
+    /** A harness that fails its first `failures` sends with `text`, then succeeds. */
+    function limitedIntegration(
+      failures: number,
+      text: string = LIMIT_TEXT
+    ): MockHarnessIntegration {
+      const integration = new MockHarnessIntegration(undefined, false);
+      let sends = 0;
+      integration.onSend = async () => {
+        sends += 1;
+        const failing = sends <= failures;
+        integration.harnessErrorFailure = failing;
+        (integration as any).lastFailureReason = failing ? text : undefined;
+        return failing ? { success: false } : { responseText: "ok" };
+      };
+      return integration;
+    }
+
+    function waitContext(
+      integration: MockHarnessIntegration,
+      quotas: Map<HarnessId, HarnessQuotaSnapshot | undefined> = new Map(),
+      base?: WorkflowExecutionContext
+    ): WorkflowExecutionContext {
+      const context = guardedContext(integration, quotas, [], base);
+      context.waitForQuota = true;
+      return context;
+    }
+
+    test("pauses with the parsed reset time and resumes the same step", async () => {
+      const queue = new PromptQueue();
+      queue.loadPrompts({
+        harness: HARNESS_IDS.CODEX_CLI,
+        steps: [{ prompt: "first" }],
+      });
+      const integration = limitedIntegration(1);
+      const context = waitContext(integration);
+
+      await new ClockedWorkflowExecutor(queue).execute(integration, context);
+
+      const state = queue.getState();
+      assert.strictEqual(state.status, EXECUTION_STATES.PAUSED);
+      assert.deepStrictEqual(integration.sentPrompts, ["first"]);
+      assert.strictEqual(state.currentIndex, 0);
+      assert.strictEqual(state.results[0]?.status, STEP_STATUS.PENDING);
+      const reason = pauseReason(queue);
+      assert.ok(reason);
+      assert.strictEqual(reason.code, PAUSE_REASON_CODES.USAGE_GUARD);
+      assert.strictEqual(reason.harnessId, HARNESS_IDS.CODEX_CLI);
+      assert.strictEqual(reason.resetAt, TEXT_RESET_AT);
+      assert.strictEqual(reason.resumeAt, TEXT_RESET_AT + 60_000);
+
+      await resumeQueueExecution(queue);
+      assert.strictEqual(pauseReason(queue), undefined);
+      await new ClockedWorkflowExecutor(queue).execute(integration, context);
+
+      assert.deepStrictEqual(integration.sentPrompts, ["first", "first"]);
+      assert.strictEqual(queue.getState().status, EXECUTION_STATES.COMPLETED);
+    });
+
+    test("without the option the same failure ends the run in error", async () => {
+      const queue = new PromptQueue();
+      queue.loadPrompts({
+        harness: HARNESS_IDS.CODEX_CLI,
+        steps: [{ prompt: "first" }],
+      });
+      const integration = limitedIntegration(1);
+
+      await new ClockedWorkflowExecutor(queue).execute(
+        integration,
+        guardedContext(integration, new Map())
+      );
+
+      assert.strictEqual(queue.getState().status, EXECUTION_STATES.ERROR);
+      assert.strictEqual(pauseReason(queue), undefined);
+      assert.strictEqual(
+        queue.getState().results[0]?.status,
+        STEP_STATUS.FAILED
+      );
+    });
+
+    test("an exhausted stored window's reset wins over the time in the error text", async () => {
+      const queue = new PromptQueue();
+      queue.loadPrompts({
+        harness: HARNESS_IDS.CODEX_CLI,
+        steps: [{ prompt: "first" }],
+      });
+      const integration = limitedIntegration(1);
+
+      await new ClockedWorkflowExecutor(queue).execute(
+        integration,
+        waitContext(
+          integration,
+          new Map([[HARNESS_IDS.CODEX_CLI, quota(HARNESS_IDS.CODEX_CLI, 100)]])
+        )
+      );
+
+      assert.strictEqual(queue.getState().status, EXECUTION_STATES.PAUSED);
+      assert.strictEqual(pauseReason(queue)?.resumeAt, RESET_AT + 60_000);
+    });
+
+    test("an unknown reset time ends the run in error as before", async () => {
+      const queue = new PromptQueue();
+      queue.loadPrompts({
+        harness: HARNESS_IDS.CODEX_CLI,
+        steps: [{ prompt: "first" }],
+      });
+      const integration = limitedIntegration(1, LIMIT_TEXT_NO_RESET);
+
+      await new ClockedWorkflowExecutor(queue).execute(
+        integration,
+        waitContext(integration)
+      );
+
+      assert.strictEqual(queue.getState().status, EXECUTION_STATES.ERROR);
+      assert.strictEqual(pauseReason(queue), undefined);
+    });
+
+    test("recognizes the error by the step's own harness, not by trying every harness", async () => {
+      const queue = new PromptQueue();
+      queue.loadPrompts({
+        harness: HARNESS_IDS.COPILOT_CLI,
+        steps: [{ prompt: "first" }],
+      });
+      const integration = limitedIntegration(1);
+
+      await new ClockedWorkflowExecutor(queue).execute(
+        integration,
+        waitContext(integration)
+      );
+
+      assert.strictEqual(queue.getState().status, EXECUTION_STATES.ERROR);
+
+      const stepQueue = new PromptQueue();
+      stepQueue.loadPrompts({
+        harness: HARNESS_IDS.COPILOT_CLI,
+        steps: [{ prompt: "on codex", harness: HARNESS_IDS.CODEX_CLI }],
+      });
+      const stepIntegration = limitedIntegration(1);
+      await new ClockedWorkflowExecutor(stepQueue).execute(
+        stepIntegration,
+        waitContext(stepIntegration)
+      );
+      assert.strictEqual(stepQueue.getState().status, EXECUTION_STATES.PAUSED);
+      assert.strictEqual(
+        pauseReason(stepQueue)?.harnessId,
+        HARNESS_IDS.CODEX_CLI
+      );
+    });
+
+    test("a usage limit spends none of the step's error retries", async () => {
+      const queue = new PromptQueue();
+      queue.loadPrompts({
+        harness: HARNESS_IDS.CODEX_CLI,
+        steps: [
+          {
+            prompt: "first",
+            errorBehavior: { onError: CONDITION_ACTIONS.RETRY, maxRetries: 3 },
+          },
+        ],
+      });
+      const integration = limitedIntegration(1);
+
+      await new ClockedWorkflowExecutor(queue).execute(
+        integration,
+        waitContext(integration)
+      );
+
+      assert.deepStrictEqual(integration.sentPrompts, ["first"]);
+      assert.strictEqual(queue.getState().status, EXECUTION_STATES.PAUSED);
+    });
+
+    test("onError continue does not skip a step that hit the limit", async () => {
+      const queue = new PromptQueue();
+      queue.loadPrompts({
+        harness: HARNESS_IDS.CODEX_CLI,
+        steps: [
+          {
+            prompt: "first",
+            errorBehavior: { onError: CONDITION_ACTIONS.CONTINUE },
+          },
+          { prompt: "second" },
+        ],
+      });
+      const integration = limitedIntegration(1);
+
+      await new ClockedWorkflowExecutor(queue).execute(
+        integration,
+        waitContext(integration)
+      );
+
+      assert.deepStrictEqual(integration.sentPrompts, ["first"]);
+      assert.strictEqual(queue.getState().status, EXECUTION_STATES.PAUSED);
+      assert.strictEqual(queue.getState().currentIndex, 0);
+    });
+
+    test("a lane that hits the limit pauses the group; resuming re-runs only that lane", async () => {
+      const queue = new PromptQueue();
+      const limited = limitedIntegration(1);
+      const steady = limitedIntegration(0);
+      const integrations = new Map([
+        [0, limited],
+        [1, steady],
+      ]);
+      queue.loadPrompts({
+        harness: HARNESS_IDS.CODEX_CLI,
+        steps: [{ prompt: "lane-one" }, { prompt: "lane-two" }],
+        parallelGroups: [
+          { id: "quota-lanes", startIndex: 0, endIndex: 1, failFast: false },
+        ],
+      });
+      const context = waitContext(
+        limited,
+        new Map(),
+        makeParallelContext(integrations)
+      );
+
+      await new ClockedWorkflowExecutor(queue).execute(limited, context);
+
+      assert.strictEqual(queue.getState().status, EXECUTION_STATES.PAUSED);
+      assert.strictEqual(pauseReason(queue)?.resumeAt, TEXT_RESET_AT + 60_000);
+      assert.strictEqual(
+        queue.getState().results[0]?.status,
+        STEP_STATUS.PENDING
+      );
+      assert.strictEqual(
+        queue.getState().results[1]?.status,
+        STEP_STATUS.COMPLETED
+      );
+
+      await resumeQueueExecution(queue);
+      await new ClockedWorkflowExecutor(queue).execute(limited, context);
+
+      assert.deepStrictEqual(limited.sentPrompts, ["lane-one", "lane-one"]);
+      assert.deepStrictEqual(steady.sentPrompts, ["lane-two"]);
+      assert.strictEqual(queue.getState().status, EXECUTION_STATES.COMPLETED);
+    });
+
+    test("a final-step pass that hits the limit pauses and runs again at the same pass", async () => {
+      const queue = new PromptQueue();
+      queue.loadPrompts({
+        harness: HARNESS_IDS.CODEX_CLI,
+        finalStep: { prompt: "final" },
+      });
+      const integration = limitedIntegration(1);
+      const context = waitContext(integration);
+
+      await new ClockedWorkflowExecutor(queue).execute(integration, context);
+
+      assert.strictEqual(queue.getState().status, EXECUTION_STATES.PAUSED);
+      assert.strictEqual(pauseReason(queue)?.resumeAt, TEXT_RESET_AT + 60_000);
+      assert.strictEqual(queue.getFinalStepRuntime()?.loopCount, 0);
+
+      await resumeQueueExecution(queue);
+      await new ClockedWorkflowExecutor(queue).execute(integration, context);
+
+      assert.deepStrictEqual(integration.sentPrompts, ["final", "final"]);
+      assert.strictEqual(queue.getState().status, EXECUTION_STATES.COMPLETED);
+    });
+
+    /** Lane integrations for a two-member group, with lane 0 hitting the limit. */
+    function quotaLaneContext(
+      lanes: ReadonlyMap<number, MockHarnessIntegration>
+    ): WorkflowExecutionContext {
+      return waitContext(lanes.get(0)!, new Map(), makeParallelContext(lanes));
+    }
+
+    function leftoverQuotaPauses(executor: WorkflowExecutor): number {
+      return (executor as any).targetQuotaPauses.size;
+    }
+
+    test("a group whose other lane failed for a real reason ends in error, not paused", async () => {
+      const queue = new PromptQueue();
+      const lanes = new Map([
+        [0, limitedIntegration(1)],
+        [1, limitedIntegration(1, "Something else broke")],
+      ]);
+      queue.loadPrompts({
+        harness: HARNESS_IDS.CODEX_CLI,
+        steps: [{ prompt: "lane-one" }, { prompt: "lane-two" }],
+        parallelGroups: [
+          { id: "mixed", startIndex: 0, endIndex: 1, failFast: false },
+        ],
+      });
+      const context = quotaLaneContext(lanes);
+      const released: string[] = [];
+      context.releaseCoordinationGroupClaims = async (group) => {
+        released.push(group.id);
+      };
+      const executor = new ClockedWorkflowExecutor(queue);
+
+      await executor.execute(lanes.get(0)!, context);
+
+      assert.strictEqual(queue.getState().status, EXECUTION_STATES.ERROR);
+      assert.strictEqual(pauseReason(queue), undefined);
+      assert.deepStrictEqual(
+        queue.getState().results.map((result) => result.status),
+        [STEP_STATUS.FAILED, STEP_STATUS.FAILED]
+      );
+      assert.deepStrictEqual(released, ["mixed"]);
+      assert.strictEqual(leftoverQuotaPauses(executor), 0);
+    });
+
+    test("a lane resolved by onError continue does not keep the group from pausing", async () => {
+      const queue = new PromptQueue();
+      const lanes = new Map([
+        [0, limitedIntegration(1)],
+        [1, limitedIntegration(1, "Something else broke")],
+      ]);
+      queue.loadPrompts({
+        harness: HARNESS_IDS.CODEX_CLI,
+        steps: [
+          { prompt: "lane-one" },
+          {
+            prompt: "lane-two",
+            errorBehavior: { onError: CONDITION_ACTIONS.CONTINUE },
+          },
+        ],
+        parallelGroups: [
+          { id: "lenient", startIndex: 0, endIndex: 1, failFast: false },
+        ],
+      });
+
+      await new ClockedWorkflowExecutor(queue).execute(
+        lanes.get(0)!,
+        quotaLaneContext(lanes)
+      );
+
+      assert.strictEqual(queue.getState().status, EXECUTION_STATES.PAUSED);
+      assert.strictEqual(pauseReason(queue)?.resumeAt, TEXT_RESET_AT + 60_000);
+    });
+
+    test("a fail-fast group pauses with its cancelled siblings and re-runs them on resume", async () => {
+      const queue = new PromptQueue();
+      let releaseSibling!: () => void;
+      let siblingSends = 0;
+      const limited = new MockHarnessIntegration(undefined, false);
+      let limitedSends = 0;
+      limited.onSend = async () => {
+        limitedSends += 1;
+        if (limitedSends > 1) {
+          limited.harnessErrorFailure = false;
+          (limited as any).lastFailureReason = undefined;
+          return { responseText: "ok" };
+        }
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        limited.harnessErrorFailure = true;
+        (limited as any).lastFailureReason = LIMIT_TEXT;
+        return { success: false };
+      };
+      const sibling = new MockHarnessIntegration(undefined, false);
+      sibling.onSend = async () => {
+        siblingSends += 1;
+        if (siblingSends > 1) return { responseText: "ok" };
+        await new Promise<void>((resolve) => {
+          releaseSibling = resolve;
+        });
+        return { success: false };
+      };
+      const lanes = new Map([
+        [0, limited],
+        [1, sibling],
+      ]);
+      queue.loadPrompts({
+        harness: HARNESS_IDS.CODEX_CLI,
+        steps: [{ prompt: "lane-one" }, { prompt: "lane-two" }],
+        parallelGroups: [
+          { id: "fail-fast", startIndex: 0, endIndex: 1, failFast: true },
+        ],
+      });
+      const context = quotaLaneContext(lanes);
+      context.cancelTarget = async (target) => {
+        if (target.kind === FINAL_STEP_PHASES.QUEUE && target.stepIndex === 1) {
+          releaseSibling?.();
+        }
+        if (target.kind === FINAL_STEP_PHASES.QUEUE) {
+          await lanes.get(target.stepIndex)?.cancel();
+        }
+      };
+      const executor = new ClockedWorkflowExecutor(queue);
+
+      await executor.execute(limited, context);
+
+      assert.strictEqual(queue.getState().status, EXECUTION_STATES.PAUSED);
+      assert.deepStrictEqual(
+        queue.getState().results.map((result) => result.status),
+        // The rewind returns the cancelled sibling to pending with the failed lane.
+        [STEP_STATUS.PENDING, STEP_STATUS.PENDING]
+      );
+
+      await resumeQueueExecution(queue);
+      await executor.execute(limited, context);
+
+      assert.deepStrictEqual(limited.sentPrompts, ["lane-one", "lane-one"]);
+      assert.deepStrictEqual(sibling.sentPrompts, ["lane-two", "lane-two"]);
+      assert.strictEqual(queue.getState().status, EXECUTION_STATES.COMPLETED);
+    });
+
+    test("a group paused on a usage limit keeps its coordination claims until it joins", async () => {
+      const queue = new PromptQueue();
+      const lanes = new Map([
+        [0, limitedIntegration(1)],
+        [1, limitedIntegration(0)],
+      ]);
+      queue.loadPrompts({
+        harness: HARNESS_IDS.CODEX_CLI,
+        steps: [{ prompt: "lane-one" }, { prompt: "lane-two" }],
+        parallelGroups: [
+          { id: "claims", startIndex: 0, endIndex: 1, failFast: false },
+        ],
+      });
+      const context = quotaLaneContext(lanes);
+      const released: string[] = [];
+      context.releaseCoordinationGroupClaims = async (group) => {
+        released.push(group.id);
+      };
+      const executor = new ClockedWorkflowExecutor(queue);
+
+      await executor.execute(lanes.get(0)!, context);
+      assert.strictEqual(queue.getState().status, EXECUTION_STATES.PAUSED);
+      assert.deepStrictEqual(released, []);
+
+      await resumeQueueExecution(queue);
+      await executor.execute(lanes.get(0)!, context);
+      assert.strictEqual(queue.getState().status, EXECUTION_STATES.COMPLETED);
+      assert.deepStrictEqual(released, ["claims"]);
+    });
+
+    test("a group paused by the user drops the usage-limit pause its failed lane recorded", async () => {
+      const queue = new PromptQueue();
+      const limited = limitedIntegration(1);
+      const steady = new MockHarnessIntegration(undefined, false);
+      steady.onSend = async () => {
+        while (limited.sentPrompts.length === 0) {
+          await new Promise((resolve) => setTimeout(resolve, 5));
+        }
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        await requestQueuePause(queue);
+        return { responseText: "ok" };
+      };
+      const lanes = new Map([
+        [0, limited],
+        [1, steady],
+      ]);
+      queue.loadPrompts({
+        harness: HARNESS_IDS.CODEX_CLI,
+        steps: [{ prompt: "lane-one" }, { prompt: "lane-two" }],
+        parallelGroups: [
+          { id: "user-paused", startIndex: 0, endIndex: 1, failFast: false },
+        ],
+      });
+      const executor = new ClockedWorkflowExecutor(queue);
+
+      await executor.execute(limited, quotaLaneContext(lanes));
+
+      assert.strictEqual(queue.getState().status, EXECUTION_STATES.PAUSED);
+      assert.strictEqual(leftoverQuotaPauses(executor), 0);
+    });
+
+    test("ends in error, with the failure recorded, when the rewind finds nothing to re-run", async () => {
+      const queue = new PromptQueue();
+      queue.loadPrompts({
+        harness: HARNESS_IDS.CODEX_CLI,
+        steps: [{ prompt: "first" }],
+      });
+      (queue as any).rewindTerminalFailureForQuotaPause = async () => false;
+      const integration = limitedIntegration(1);
+
+      await new ClockedWorkflowExecutor(queue).execute(
+        integration,
+        waitContext(integration)
+      );
+
+      assert.strictEqual(queue.getState().status, EXECUTION_STATES.ERROR);
+      assert.strictEqual(pauseReason(queue), undefined);
+      assert.strictEqual(
+        queue.getState().results[0]?.status,
+        STEP_STATUS.FAILED
+      );
+      assert.strictEqual(
+        selectQueueRunEndFailure(
+          queue.getState(),
+          queue.getFinalStepRuntime(),
+          undefined
+        )?.selector,
+        "0"
+      );
+    });
+
+    test("a stop that reaches the run first leaves the failure recorded and nothing rewound", async () => {
+      const queue = new PromptQueue();
+      queue.loadPrompts({
+        harness: HARNESS_IDS.CODEX_CLI,
+        steps: [{ prompt: "first" }, { prompt: "second" }],
+      });
+      const integration = limitedIntegration(1);
+      const context = waitContext(integration);
+      const messages: string[] = [];
+      const report = context.statusReporter.report.bind(context.statusReporter);
+      context.statusReporter.report = (target, message, ...rest) => {
+        messages.push(message);
+        return report(target, message, ...rest);
+      };
+      // Settling the coordination participant runs just before the decision.
+      context.closeCoordinationParticipant = async () => {
+        queue.getRuntimeStateMachine().requestStop();
+      };
+
+      await new ClockedWorkflowExecutor(queue).execute(integration, context);
+
+      assert.strictEqual(queue.getState().status, EXECUTION_STATES.ERROR);
+      assert.strictEqual(
+        queue.getState().results[0]?.status,
+        STEP_STATUS.FAILED
+      );
+      assert.strictEqual(queue.getState().currentIndex, 1);
+      assert.deepStrictEqual(integration.sentPrompts, ["first"]);
+      assert.ok(!messages.some((message) => message.startsWith("Paused:")));
+    });
+
+    test("a stop that races the rewind stops the run instead of failing it", async () => {
+      const queue = new PromptQueue();
+      queue.loadPrompts({
+        harness: HARNESS_IDS.CODEX_CLI,
+        steps: [{ prompt: "first" }],
+      });
+      const rewind = queue.rewindTerminalFailureForQuotaPause.bind(queue);
+      (queue as any).rewindTerminalFailureForQuotaPause = async () => {
+        const rewound = await rewind();
+        queue.getRuntimeStateMachine().requestStop();
+        return rewound;
+      };
+      const integration = limitedIntegration(1);
+
+      await new ClockedWorkflowExecutor(queue).execute(
+        integration,
+        waitContext(integration)
+      );
+
+      assert.strictEqual(queue.getState().status, EXECUTION_STATES.STOPPED);
+      assert.strictEqual(pauseReason(queue), undefined);
+    });
+
+    test("reports the pause only once the run has paused", async () => {
+      const queue = new PromptQueue();
+      queue.loadPrompts({
+        harness: HARNESS_IDS.CODEX_CLI,
+        steps: [{ prompt: "first" }],
+      });
+      const integration = limitedIntegration(1);
+      const context = waitContext(integration);
+      const messages: string[] = [];
+      const report = context.statusReporter.report.bind(context.statusReporter);
+      context.statusReporter.report = (target, message, ...rest) => {
+        messages.push(message);
+        return report(target, message, ...rest);
+      };
+
+      await new ClockedWorkflowExecutor(queue).execute(integration, context);
+
+      assert.strictEqual(queue.getState().status, EXECUTION_STATES.PAUSED);
+      assert.strictEqual(
+        messages.filter((message) => message.startsWith("Paused:")).length,
+        1
+      );
+      assert.ok(
+        !messages.some((message) => message.includes("Stopping workflow"))
+      );
+    });
+
+    test("refuses a reset further ahead than any usage window", async () => {
+      const queue = new PromptQueue();
+      queue.loadPrompts({
+        harness: HARNESS_IDS.CODEX_CLI,
+        steps: [{ prompt: "first" }],
+      });
+      const farReset = NOW + 300 * 24 * 60 * 60 * 1000;
+      const integration = limitedIntegration(
+        1,
+        `You've hit your usage limit. Try again at ${new Date(farReset).toISOString()}.`
+      );
+
+      await new ClockedWorkflowExecutor(queue).execute(
+        integration,
+        waitContext(integration)
+      );
+
+      assert.strictEqual(queue.getState().status, EXECUTION_STATES.ERROR);
+      assert.strictEqual(pauseReason(queue), undefined);
+    });
+
+    test("refuses a second pause whose reset is the first one rolled over a day", async () => {
+      const queue = new PromptQueue();
+      queue.loadPrompts({
+        harness: HARNESS_IDS.CODEX_CLI,
+        steps: [{ prompt: "first" }],
+      });
+      const rolled = new Date(TEXT_RESET_AT + 24 * 60 * 60 * 1000);
+      const integration = new MockHarnessIntegration(undefined, false);
+      let sends = 0;
+      integration.onSend = async () => {
+        sends += 1;
+        integration.harnessErrorFailure = true;
+        (integration as any).lastFailureReason =
+          sends === 1
+            ? LIMIT_TEXT
+            : `You've hit your usage limit. Try again at ${rolled.toISOString()}.`;
+        return { success: false };
+      };
+      const context = waitContext(integration);
+      const executor = new ClockedWorkflowExecutor(queue);
+
+      await executor.execute(integration, context);
+      assert.strictEqual(queue.getState().status, EXECUTION_STATES.PAUSED);
+
+      await resumeQueueExecution(queue);
+      await executor.execute(integration, context);
+
+      assert.deepStrictEqual(integration.sentPrompts, ["first", "first"]);
+      assert.strictEqual(queue.getState().status, EXECUTION_STATES.ERROR);
+    });
+
+    /**
+     * A final step whose second pass appends a step and then fails on the
+     * harness's usage limit. `failPass` says how the failure is handled.
+     */
+    async function failSecondFinalPass(waitForQuota: boolean): Promise<{
+      queue: PromptQueue;
+      integration: MockHarnessIntegration;
+      context: WorkflowExecutionContext;
+      executor: WorkflowExecutor;
+    }> {
+      const queue = new PromptQueue();
+      queue.loadPrompts({
+        harness: HARNESS_IDS.CODEX_CLI,
+        steps: [{ prompt: "queue-1" }],
+        finalStep: { prompt: "final", mcpServers: ["ctrlyoke"] },
+      });
+      const integration = new MockHarnessIntegration(undefined, false);
+      let finalSends = 0;
+      integration.onSend = async (prompt) => {
+        integration.harnessErrorFailure = false;
+        (integration as any).lastFailureReason = undefined;
+        if (prompt.prompt !== "final") return { responseText: "ok" };
+        finalSends += 1;
+        if (finalSends <= 2) {
+          await queue.appendSteps([{ prompt: `appended-${finalSends}` }], "t");
+        }
+        if (finalSends === 2) {
+          integration.harnessErrorFailure = true;
+          (integration as any).lastFailureReason = LIMIT_TEXT;
+          return { success: false };
+        }
+        return { responseText: "ok" };
+      };
+      const context = waitForQuota
+        ? waitContext(integration)
+        : guardedContext(integration, new Map());
+      const executor = new ClockedWorkflowExecutor(queue);
+      await executor.execute(integration, context);
+      return { queue, integration, context, executor };
+    }
+
+    const BEFORE_FAILURE = ["queue-1", "final", "appended-1", "final"];
+
+    test("continue after a failed later final pass drains the steps it appended, then re-runs it under its number", async () => {
+      const { queue, integration, context, executor } =
+        await failSecondFinalPass(false);
+      assert.strictEqual(queue.getState().status, EXECUTION_STATES.ERROR);
+      assert.deepStrictEqual(integration.sentPrompts, BEFORE_FAILURE);
+
+      // What `ctrlyoke continue` applies to the run before executing it.
+      await queue.rewindTerminalFailureForContinuation();
+      await executor.execute(integration, context);
+
+      assert.deepStrictEqual(integration.sentPrompts, [
+        ...BEFORE_FAILURE,
+        "appended-2",
+        "final",
+      ]);
+      assert.strictEqual(queue.getFinalStepRuntime()?.loopCount, 1);
+      assert.strictEqual(queue.getState().status, EXECUTION_STATES.COMPLETED);
+    });
+
+    test("resuming a usage-limit pause of a later final pass runs exactly what continue runs", async () => {
+      const { queue, integration, context, executor } =
+        await failSecondFinalPass(true);
+      assert.strictEqual(queue.getState().status, EXECUTION_STATES.PAUSED);
+      assert.deepStrictEqual(integration.sentPrompts, BEFORE_FAILURE);
+      assert.strictEqual(queue.getFinalStepRuntime()?.loopCount, 1);
+
+      await resumeQueueExecution(queue);
+      await executor.execute(integration, context);
+
+      assert.deepStrictEqual(integration.sentPrompts, [
+        ...BEFORE_FAILURE,
+        "appended-2",
+        "final",
+      ]);
+      assert.strictEqual(queue.getFinalStepRuntime()?.loopCount, 1);
+      assert.strictEqual(queue.getState().status, EXECUTION_STATES.COMPLETED);
+    });
+
+    /** Every status message the executor posts, with its target and severity. */
+    function captureMessages(
+      context: WorkflowExecutionContext
+    ): Array<{ stepIndex?: number; message: string; severity: string }> {
+      const messages: Array<{
+        stepIndex?: number;
+        message: string;
+        severity: string;
+      }> = [];
+      const report = context.statusReporter.report.bind(context.statusReporter);
+      context.statusReporter.report = (target, message, severity, options) => {
+        messages.push({
+          stepIndex:
+            target.kind === FINAL_STEP_PHASES.QUEUE
+              ? target.stepIndex
+              : undefined,
+          message,
+          severity,
+        });
+        return report(target, message, severity, options);
+      };
+      return messages;
+    }
+
+    function recordedQuotaResets(
+      executor: WorkflowExecutor
+    ): Map<string, number> {
+      return (executor as any).quotaWaitResetsByHarness;
+    }
+
+    /**
+     * Run `flip` inside the first runtime commit after the quota rewind: the
+     * window in which a stop or a dashboard Resume can reach a pausing run
+     * before the pause is confirmed.
+     */
+    function flipDuringPostRewindCommit(
+      queue: PromptQueue,
+      flip: () => void
+    ): void {
+      let armed = false;
+      const rewind = queue.rewindTerminalFailureForQuotaPause.bind(queue);
+      (queue as any).rewindTerminalFailureForQuotaPause = async () => {
+        const rewound = await rewind();
+        armed = true;
+        return rewound;
+      };
+      const commit = queue.commitRuntimeTransition.bind(queue);
+      (queue as any).commitRuntimeTransition = async (
+        ...args: Parameters<PromptQueue["commitRuntimeTransition"]>
+      ) => {
+        if (armed) {
+          armed = false;
+          flip();
+        }
+        return commit(...args);
+      };
+    }
+
+    test("a stop during the commit after the rewind stops the run instead of failing it", async () => {
+      const queue = new PromptQueue();
+      queue.loadPrompts({
+        harness: HARNESS_IDS.CODEX_CLI,
+        steps: [{ prompt: "first" }],
+      });
+      flipDuringPostRewindCommit(queue, () => {
+        queue.getRuntimeStateMachine().requestStop();
+      });
+      const integration = limitedIntegration(1);
+      const context = waitContext(integration);
+      const messages = captureMessages(context);
+
+      await new ClockedWorkflowExecutor(queue).execute(integration, context);
+
+      assert.strictEqual(queue.getState().status, EXECUTION_STATES.STOPPED);
+      assert.strictEqual(pauseReason(queue), undefined);
+      // Rewound before the stop: Continue runs the step again.
+      assert.strictEqual(
+        queue.getState().results[0]?.status,
+        STEP_STATUS.PENDING
+      );
+      assert.deepStrictEqual(integration.sentPrompts, ["first"]);
+      assert.ok(!messages.some(({ message }) => message.startsWith("Paused:")));
+    });
+
+    test("a resume during the commit after the rewind runs the failed step again", async () => {
+      const queue = new PromptQueue();
+      queue.loadPrompts({
+        harness: HARNESS_IDS.CODEX_CLI,
+        steps: [{ prompt: "first" }, { prompt: "second" }],
+      });
+      flipDuringPostRewindCommit(queue, () => {
+        queue.getRuntimeStateMachine().cancelPause();
+      });
+      const integration = limitedIntegration(1);
+      const executor = new ClockedWorkflowExecutor(queue);
+
+      await executor.execute(integration, waitContext(integration));
+
+      assert.strictEqual(queue.getState().status, EXECUTION_STATES.COMPLETED);
+      assert.deepStrictEqual(integration.sentPrompts, [
+        "first",
+        "first",
+        "second",
+      ]);
+      assert.strictEqual(recordedQuotaResets(executor).size, 0);
+    });
+
+    test("a resume during the commit after a final pass's rewind runs the pass again", async () => {
+      const queue = new PromptQueue();
+      queue.loadPrompts({
+        harness: HARNESS_IDS.CODEX_CLI,
+        finalStep: { prompt: "final" },
+      });
+      let armed = false;
+      const setRuntime = (WorkflowExecutor.prototype as any)
+        .rewindFinalPassForQuotaPause;
+      const executor = new ClockedWorkflowExecutor(queue);
+      (executor as any).rewindFinalPassForQuotaPause = async function (
+        this: WorkflowExecutor,
+        ...args: unknown[]
+      ) {
+        const rewound = await setRuntime.apply(this, args);
+        armed = true;
+        return rewound;
+      };
+      const commit = queue.commitRuntimeTransition.bind(queue);
+      (queue as any).commitRuntimeTransition = async (
+        ...args: Parameters<PromptQueue["commitRuntimeTransition"]>
+      ) => {
+        if (armed) {
+          armed = false;
+          queue.getRuntimeStateMachine().cancelPause();
+        }
+        return commit(...args);
+      };
+      const integration = limitedIntegration(1);
+
+      await executor.execute(integration, waitContext(integration));
+
+      assert.strictEqual(queue.getState().status, EXECUTION_STATES.COMPLETED);
+      assert.deepStrictEqual(integration.sentPrompts, ["final", "final"]);
+      assert.strictEqual(queue.getFinalStepRuntime()?.loopCount, 0);
+    });
+
+    test("a user pause already under way keeps its reason; no usage-limit pause is announced or recorded", async () => {
+      const queue = new PromptQueue();
+      queue.loadPrompts({
+        harness: HARNESS_IDS.CODEX_CLI,
+        steps: [{ prompt: "first" }],
+      });
+      const integration = limitedIntegration(1);
+      const context = waitContext(integration);
+      const messages = captureMessages(context);
+      // Settling the coordination participant runs just before the decision.
+      context.closeCoordinationParticipant = async () => {
+        queue.getRuntimeStateMachine().pause();
+      };
+      const executor = new ClockedWorkflowExecutor(queue);
+
+      await executor.execute(integration, context);
+
+      assert.strictEqual(queue.getState().status, EXECUTION_STATES.PAUSED);
+      assert.strictEqual(pauseReason(queue), undefined);
+      assert.strictEqual(
+        queue.getState().results[0]?.status,
+        STEP_STATUS.PENDING
+      );
+      assert.ok(!messages.some(({ message }) => message.startsWith("Paused:")));
+      assert.strictEqual(recordedQuotaResets(executor).size, 0);
+    });
+
+    test("a mixed group reports the limited lane as a stop and ends with the real lane's own stop reason", async () => {
+      configService.setCliOverlay({
+        usageTracking: { enabled: true },
+        execution: { maxPromptTimeoutSec: 5 },
+      });
+      const queue = new PromptQueue();
+      const timedOut = new MockHarnessIntegration(undefined, false);
+      timedOut.onSend = async () => {
+        timedOut.timeoutFailure = true;
+        return { success: false };
+      };
+      const lanes = new Map([
+        [0, limitedIntegration(1)],
+        [1, timedOut],
+      ]);
+      queue.loadPrompts({
+        harness: HARNESS_IDS.CODEX_CLI,
+        steps: [{ prompt: "lane-one" }, { prompt: "lane-two" }],
+        parallelGroups: [
+          { id: "mixed", startIndex: 0, endIndex: 1, failFast: false },
+        ],
+      });
+      const context = quotaLaneContext(lanes);
+      const messages = captureMessages(context);
+
+      await new ClockedWorkflowExecutor(queue).execute(lanes.get(0)!, context);
+
+      const state = queue.getState();
+      assert.strictEqual(state.status, EXECUTION_STATES.ERROR);
+      assert.strictEqual(
+        state.stopReason?.code,
+        GUARDRAIL_STOP_CODES.PROMPT_TIMEOUT
+      );
+      const limitedLane = messages.filter(
+        ({ stepIndex, message }) =>
+          stepIndex === 0 && message.includes(LIMIT_TEXT)
+      );
+      assert.strictEqual(limitedLane.length, 1);
+      assert.match(limitedLane[0].message, /Stopping workflow\./);
+      assert.strictEqual(
+        limitedLane[0].severity,
+        STATUS_MESSAGE_SEVERITY.ERROR
+      );
+    });
+
+    test("a paused group records the reset of every limited harness", async () => {
+      const queue = new PromptQueue();
+      const lanes = new Map([
+        [0, limitedIntegration(1)],
+        [1, limitedIntegration(1)],
+      ]);
+      queue.loadPrompts({
+        harness: HARNESS_IDS.CODEX_CLI,
+        steps: [
+          { prompt: "on codex" },
+          { prompt: "on claude", harness: HARNESS_IDS.CLAUDE_CLI },
+        ],
+        parallelGroups: [
+          { id: "two-harnesses", startIndex: 0, endIndex: 1, failFast: false },
+        ],
+      });
+      const executor = new ClockedWorkflowExecutor(queue);
+
+      await executor.execute(lanes.get(0)!, quotaLaneContext(lanes));
+
+      assert.strictEqual(queue.getState().status, EXECUTION_STATES.PAUSED);
+      assert.deepStrictEqual(
+        [...recordedQuotaResets(executor).entries()].sort(),
+        [
+          [HARNESS_IDS.CLAUDE_CLI, TEXT_RESET_AT],
+          [HARNESS_IDS.CODEX_CLI, TEXT_RESET_AT],
+        ]
+      );
+    });
+
+    test("an anchor promoted while it ran drains its usage-limit pause when it settles", async () => {
+      const queue = new PromptQueue();
+      const anchor = new MockHarnessIntegration(undefined, false);
+      anchor.onSend = async () => {
+        await queue.promoteStepToParallelGroup(0, {
+          prompt: "promoted-sibling",
+        });
+        anchor.harnessErrorFailure = true;
+        (anchor as any).lastFailureReason = LIMIT_TEXT;
+        return { success: false };
+      };
+      const lanes = new Map([
+        [0, anchor],
+        [1, limitedIntegration(0)],
+      ]);
+      queue.loadPrompts({
+        harness: HARNESS_IDS.CODEX_CLI,
+        steps: [{ prompt: "anchor" }],
+      });
+      const context = quotaLaneContext(lanes);
+      const drained: number[] = [];
+      const executor = new ClockedWorkflowExecutor(queue);
+      const take = (executor as any).takeQuotaPauses.bind(executor);
+      (executor as any).takeQuotaPauses = (
+        targets: readonly WorkflowAttemptTarget[]
+      ) => {
+        const taken = take(targets);
+        for (const pause of taken.values()) {
+          if (pause.target.kind === FINAL_STEP_PHASES.QUEUE) {
+            drained.push(pause.target.stepIndex);
+          }
+        }
+        return taken;
+      };
+
+      await executor.execute(anchor, context);
+
+      assert.deepStrictEqual(anchor.sentPrompts, ["anchor"]);
+      assert.deepStrictEqual(drained, [0]);
+      assert.strictEqual(leftoverQuotaPauses(executor), 0);
+    });
+
+    test("a group stopped by the user drains the usage-limit pause its failed lane recorded", async () => {
+      const queue = new PromptQueue();
+      const limited = limitedIntegration(1);
+      const stopping = new MockHarnessIntegration(undefined, false);
+      stopping.onSend = async () => {
+        while (limited.sentPrompts.length === 0) {
+          await new Promise((resolve) => setTimeout(resolve, 5));
+        }
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        await requestQueueStop(queue);
+        return { responseText: "ok" };
+      };
+      const lanes = new Map([
+        [0, limited],
+        [1, stopping],
+      ]);
+      queue.loadPrompts({
+        harness: HARNESS_IDS.CODEX_CLI,
+        steps: [{ prompt: "lane-one" }, { prompt: "lane-two" }],
+        parallelGroups: [
+          { id: "user-stopped", startIndex: 0, endIndex: 1, failFast: false },
+        ],
+      });
+      const context = quotaLaneContext(lanes);
+      const messages = captureMessages(context);
+      const executor = new ClockedWorkflowExecutor(queue);
+
+      await executor.execute(limited, context);
+
+      assert.strictEqual(queue.getState().status, EXECUTION_STATES.STOPPED);
+      assert.strictEqual(pauseReason(queue), undefined);
+      assert.strictEqual(leftoverQuotaPauses(executor), 0);
+      // Without a pause decision the failure reads as it would without the flag.
+      assert.ok(
+        messages.some(
+          ({ stepIndex, message }) =>
+            stepIndex === 0 &&
+            message.includes("Stopping workflow.") &&
+            message.includes(LIMIT_TEXT)
+        )
+      );
+    });
+
+    test("a group whose run rejects still drains its members' usage-limit pauses", async () => {
+      const queue = new PromptQueue();
+      const lanes = new Map([
+        [0, limitedIntegration(1)],
+        [1, limitedIntegration(0)],
+      ]);
+      queue.loadPrompts({
+        harness: HARNESS_IDS.CODEX_CLI,
+        steps: [{ prompt: "lane-one" }, { prompt: "lane-two" }],
+        parallelGroups: [
+          { id: "rejects", startIndex: 0, endIndex: 1, failFast: false },
+        ],
+      });
+      const context = quotaLaneContext(lanes);
+      context.releaseTargetResources = async (target) => {
+        if (target.kind === FINAL_STEP_PHASES.QUEUE && target.stepIndex === 0) {
+          throw new Error("release failed");
+        }
+      };
+      const executor = new ClockedWorkflowExecutor(queue);
+
+      await assert.rejects(
+        executor.execute(lanes.get(0)!, context),
+        /release failed/
+      );
+
+      assert.strictEqual(leftoverQuotaPauses(executor), 0);
+    });
+
+    test("a group paused on a usage limit keeps the promoted anchor's held snapshot until it joins", async () => {
+      const queue = new PromptQueue();
+      const lanes = new Map([
+        [0, limitedIntegration(1)],
+        [1, limitedIntegration(0)],
+      ]);
+      queue.loadPrompts({
+        harness: HARNESS_IDS.CODEX_CLI,
+        steps: [{ prompt: "lane-one" }, { prompt: "lane-two" }],
+        parallelGroups: [
+          { id: "held", startIndex: 0, endIndex: 1, failFast: false },
+        ],
+      });
+      const anchorId = queue.getState().steps[0]?._runtime?.stepId;
+      assert.ok(anchorId);
+      const context = quotaLaneContext(lanes);
+      const executor = new ClockedWorkflowExecutor(queue);
+      const held: Map<string, unknown> = (executor as any)
+        .pendingSequentialSnapshotBeforeStates;
+      held.set(anchorId, { files: new Map() });
+
+      await executor.execute(lanes.get(0)!, context);
+      assert.strictEqual(queue.getState().status, EXECUTION_STATES.PAUSED);
+      assert.strictEqual(held.has(anchorId), true);
+
+      await resumeQueueExecution(queue);
+      await executor.execute(lanes.get(0)!, context);
+      assert.strictEqual(queue.getState().status, EXECUTION_STATES.COMPLETED);
+      assert.strictEqual(held.has(anchorId), false);
+    });
+
+    test("merges a step appended on disk before rewinding a failed final pass, so it runs first", async () => {
+      const workspace = await fs.mkdtemp(
+        path.join(os.tmpdir(), "ctrlyoke-quota-final-disk-append-")
+      );
+      try {
+        const queue = new PromptQueue();
+        const steps = [{ prompt: "queue-1" }];
+        const finalStep = { prompt: "final" };
+        const draftPath = await queue.createWorkingFile(
+          "quota-final-disk-append",
+          steps,
+          workspace
+        );
+        queue.loadPrompts(
+          { harness: HARNESS_IDS.CODEX_CLI, steps, finalStep },
+          draftPath
+        );
+        const promotion = await queue.promoteToNewRun(workspace, 100);
+        assert.ok(promotion);
+        const workflowKey = queue.getState().workflowKey!;
+
+        const integration = new MockHarnessIntegration(undefined, false);
+        let finalSends = 0;
+        integration.onSend = async (prompt) => {
+          integration.harnessErrorFailure = false;
+          (integration as any).lastFailureReason = undefined;
+          if (prompt.prompt !== finalStep.prompt) {
+            return { responseText: `ok:${prompt.prompt}` };
+          }
+          if (++finalSends > 1) return { responseText: "ok:final" };
+          integration.harnessErrorFailure = true;
+          (integration as any).lastFailureReason = LIMIT_TEXT;
+          return { success: false };
+        };
+
+        const base = makeContext(integration);
+        base.workspaceFolderPath = workspace;
+        base.executionWorkspace = createNoWorktreeExecutionWorkspace(
+          new MockPlatform(workspace)
+        );
+        const context = waitContext(integration, new Map(), base);
+        // Another process appends after the pass's failure was written and
+        // before the pause is decided. No watcher merges it: the rewind must,
+        // so that it runs ahead of the retried pass on resume.
+        let appended = false;
+        context.closeCoordinationParticipant = async (target) => {
+          if (target.kind !== FINAL_STEP_PHASES.FINAL_STEP || appended) return;
+          appended = true;
+          await RunContinuationService.appendStepsToRun(
+            workspace,
+            { workflowKey, runRef: promotion.runRef },
+            [{ prompt: "disk-appended" }],
+            queue.getState().definitionRevision,
+            100,
+            undefined,
+            true
+          );
+          assert.strictEqual(queue.getState().steps.length, 1);
+        };
+        const executor = new ClockedWorkflowExecutor(queue);
+
+        await executor.execute(integration, context);
+        assert.strictEqual(queue.getState().status, EXECUTION_STATES.PAUSED);
+
+        await resumeQueueExecution(queue);
+        await executor.execute(integration, context);
+
+        assert.deepStrictEqual(integration.sentPrompts, [
+          "queue-1",
+          "final",
+          "disk-appended",
+          "final",
+        ]);
+        assert.strictEqual(queue.getFinalStepRuntime()?.loopCount, 0);
+        assert.strictEqual(queue.getState().status, EXECUTION_STATES.COMPLETED);
+      } finally {
+        await fs.rm(workspace, { recursive: true, force: true });
+      }
+    });
   });
 });

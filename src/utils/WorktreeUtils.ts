@@ -14,6 +14,7 @@ import {
   type GitWorktreeEntry,
   validateBranchName,
 } from "./GitUtils";
+import { WORKTREE_FAILURE_TEXT } from "../types/DashboardConstants";
 import { withFileLock, type FileLockOptions } from "./FileLockUtils";
 import { discoverRepos } from "./WorkspaceRepoDiscovery";
 import { isPathWithinDirectory } from "./PathSecurity";
@@ -257,13 +258,13 @@ function mainCheckoutName(commonDirectory: string): string {
 
 export const worktreeDirectoryBlockers = {
   operation: (directory: string, operation: string) =>
-    `Directory "${directory}" has a Git ${operation} in progress. Finish or abort it, then run again.`,
+    `Directory "${directory}" ${WORKTREE_FAILURE_TEXT.HAS_GIT_OPERATION} ${operation} in progress. Finish or abort it, then run again.`,
   dirty: (directory: string, branch: string) =>
-    `Directory "${directory}" has uncommitted changes on branch "${branch}". Commit or stash them, then run again.`,
+    `Directory "${directory}" ${WORKTREE_FAILURE_TEXT.HAS_UNCOMMITTED_CHANGES} on branch "${branch}". Commit or stash them, then run again.`,
   branchElsewhere: (branch: string, directory: string, path: string) =>
     `Branch "${branch}" is checked out in "${path}", not in directory "${directory}".`,
   pathCollision: (worktreePath: string, otherBranch: string, branch: string) =>
-    `"${worktreePath}" now holds branch "${otherBranch}". Add directory: ${path.basename(worktreePath)} to run "${branch}" in it.`,
+    `"${worktreePath}" ${WORKTREE_FAILURE_TEXT.NOW_HOLDS_BRANCH} "${otherBranch}". Add directory: ${path.basename(worktreePath)} to run "${branch}" in it.`,
 };
 
 /**

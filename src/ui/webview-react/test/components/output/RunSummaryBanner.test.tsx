@@ -18,6 +18,7 @@ import {
   WORKFLOW_VIEW_ADDRESS_KIND,
 } from "@root/types/DashboardConstants";
 import { useUiStore } from "@store/uiStore";
+import { createMessageHandlers } from "@messaging/inboundMessageRouter";
 
 const tokenTotals: WorkflowTokenTotals = {
   total: 410_000,
@@ -429,5 +430,149 @@ describe("RunSummaryBanner", () => {
       )
     ).toBeInTheDocument();
     expect(screen.getByText("C:/repo")).toBeInTheDocument();
+  });
+});
+
+describe("RunSummaryBanner end reason", () => {
+  const endReason = {
+    kind: "harnessQuotaExhausted" as const,
+    step: "2",
+    message: "You've hit your usage limit.",
+    resumable: true,
+    resumeAt: "2026-12-10T19:17:00.000Z",
+    nextCommand: "ctrlyoke continue --workflow wf --run run-1",
+  };
+
+  it("shows why the run ended and a copyable next command", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+    renderBanner({ executionState: EXECUTION_STATES.ERROR, endReason });
+
+    const notice = screen.getByTestId("run-end-reason");
+    expect(notice).toHaveTextContent(
+      "Ended: the harness usage limit was reached"
+    );
+    expect(notice).toHaveTextContent("ctrlyoke continue --workflow wf");
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Copy the command" }));
+    });
+    expect(writeText).toHaveBeenCalledWith(endReason.nextCommand);
+  });
+
+  it("copies only the command out of a fix-first note", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+    renderBanner({
+      executionState: EXECUTION_STATES.ERROR,
+      endReason: {
+        ...endReason,
+        kind: "worktreeCollision",
+        resumeAt: undefined,
+        nextCommand:
+          "Remove the conflicting worktree directory, then run: ctrlyoke continue --workflow wf --run run-1",
+      },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Copy the command" }));
+    });
+    expect(writeText).toHaveBeenCalledWith(
+      "ctrlyoke continue --workflow wf --run run-1"
+    );
+  });
+
+  it("shows no end reason for a run that completed or is running", () => {
+    const { rerender } = renderBanner({
+      executionState: EXECUTION_STATES.COMPLETED,
+      endReason,
+    });
+    expect(screen.queryByTestId("run-end-reason")).toBeNull();
+    rerender(
+      <RunSummaryBanner
+        runId={14}
+        startedAt={0}
+        executionState={EXECUTION_STATES.RUNNING}
+        endReason={endReason}
+        isPinned={true}
+        onTogglePinned={vi.fn()}
+        showBackToLive={false}
+      />
+    );
+    expect(screen.queryByTestId("run-end-reason")).toBeNull();
+  });
+
+  it("re-renders live with endReason and copyable command when SHOWN_RUN_SUMMARY_UPDATED arrives", () => {
+    const address: WorkflowViewAddress = {
+      workflowKey: "wf" as WorkflowKey,
+      kind: WORKFLOW_VIEW_ADDRESS_KIND.RUN,
+      runRef: "run-1" as RunRef,
+    };
+    const runningSummary = {
+      workflowKey: "wf" as WorkflowKey,
+      runRef: "run-1" as RunRef,
+      runDirectory: "/runs/wf/run-1",
+      runId: 14,
+      startedAt: Date.parse("2026-08-10T12:10:23Z"),
+      executionState: EXECUTION_STATES.RUNNING,
+      definitionRevision: 1,
+      stepCount: 1,
+      hasMixedHarnesses: false,
+      hasMixedModels: false,
+    };
+    useUiStore.setState({
+      displayedViewAddress: address,
+      appliedViewAddress: address,
+      inlineFrames: [],
+      runSummaries: [runningSummary],
+      executionRunRef: "run-1" as RunRef,
+    });
+
+    function LiveBannerHarness() {
+      const summary = useUiStore((s) =>
+        s.runSummaries.find((entry) => entry.runRef === "run-1")
+      )!;
+      return (
+        <RunSummaryBanner
+          runId={summary.runId}
+          startedAt={summary.startedAt}
+          executionState={summary.executionState}
+          endReason={summary.endReason}
+          isPinned={true}
+          onTogglePinned={vi.fn()}
+          showBackToLive={false}
+        />
+      );
+    }
+
+    render(<LiveBannerHarness />);
+    expect(screen.queryByTestId("run-end-reason")).toBeNull();
+
+    const handlers = createMessageHandlers();
+    act(() => {
+      handlers[MESSAGE_TYPES.SHOWN_RUN_SUMMARY_UPDATED]({
+        type: MESSAGE_TYPES.SHOWN_RUN_SUMMARY_UPDATED,
+        run: { workflowKey: "wf", runRef: "run-1" },
+        summary: {
+          ...runningSummary,
+          executionState: EXECUTION_STATES.ERROR,
+          endReason,
+        },
+        runWarnings: [],
+      });
+    });
+
+    const notice = screen.getByTestId("run-end-reason");
+    expect(notice).toHaveTextContent(
+      "Ended: the harness usage limit was reached"
+    );
+    expect(notice).toHaveTextContent(endReason.nextCommand);
+    expect(
+      screen.getByRole("button", { name: "Copy the command" })
+    ).toBeInTheDocument();
   });
 });

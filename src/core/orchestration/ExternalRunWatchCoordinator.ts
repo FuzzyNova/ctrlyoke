@@ -13,8 +13,10 @@ import {
   deriveWorkflowFinalStepSummary,
   type QueueState,
   type RunRef,
+  type RunWarning,
   type RunnerHostIdentity,
   type WorkflowKey,
+  type WorkflowRunAddress,
   type WorkflowStep,
   type WorkflowSummary,
   type WorkingFile,
@@ -46,6 +48,8 @@ import {
   type StepWithRuntimeStatus,
 } from "../../utils/StepStatusDerivation";
 import { Log } from "../../utils/Log";
+import { sameRunWarnings } from "../../utils/RunWarningDerivation";
+import { invalidateRunSummaryFor } from "./RunSummaryCache";
 import { repoToplevel } from "../../utils/GitUtils";
 import {
   assertWritableSchema,
@@ -193,6 +197,15 @@ export interface ExternalRunWatchHost {
     workingFilePath: string
   ): Promise<void>;
   refreshExternalRunViews(workflowKey: WorkflowKey): Promise<void>;
+  notifyExternalRunSummaryChanged?(
+    run: WorkflowRunAddress,
+    options?: { immediate?: boolean }
+  ): void;
+  notifyExternalRunWarningsChanged?(
+    run: WorkflowRunAddress,
+    warnings: RunWarning[]
+  ): void;
+  hasExternalRunViewer?(run: WorkflowRunAddress): boolean;
   workspaceRoot: string | undefined;
   saveState(): Promise<void>;
   getOutputHistoryManager(): OutputHistoryManager;
@@ -205,6 +218,8 @@ export interface ExternalRunWatchEntry {
   summary: WorkflowSummary;
   /** Last per-step statuses broadcast for this run. */
   lastStepStatuses: StepStatus[];
+  /** Last derived warnings pushed for this watched run, for change detection. */
+  lastWarnings?: RunWarning[];
   /** Serializes history snapshots so older reads cannot replace newer output. */
   historyLoadPromise: Promise<void>;
   /** Prevents watcher callbacks from queuing reads after the final snapshot. */
@@ -803,6 +818,7 @@ export class ExternalRunWatchCoordinator implements RunViewPublisherExternalRunW
         const entry = this.externalRunSessions.get(workflowId);
         if (!entry) return;
         const prevTotalSteps = entry.summary.totalSteps;
+        const prevExecutionState = entry.summary.executionState;
         const updatedSummary: WorkflowSummary = {
           ...entry.summary,
           ...partialSummary,
@@ -816,6 +832,17 @@ export class ExternalRunWatchCoordinator implements RunViewPublisherExternalRunW
           updatedSteps,
           updatedSummary
         );
+        if (
+          updatedSummary.executionState === EXECUTION_STATES.PAUSED &&
+          prevExecutionState !== EXECUTION_STATES.PAUSED &&
+          updatedSummary.workflowKey &&
+          updatedSummary.runRef
+        ) {
+          this.host.notifyExternalRunSummaryChanged?.({
+            workflowKey: updatedSummary.workflowKey,
+            runRef: updatedSummary.runRef,
+          });
+        }
         if (updatedSummary.totalSteps > prevTotalSteps) {
           const provider = this.host.broadcast;
           fs.promises
@@ -1040,10 +1067,37 @@ export class ExternalRunWatchCoordinator implements RunViewPublisherExternalRunW
     const load = entry.historyLoadPromise.then(async () => {
       if (this.externalRunSessions.get(workflowId) !== entry) return;
       try {
-        const history = await this.host
-          .getOutputHistoryManager()
-          .loadHistory(historyFilePath);
+        const historyManager = this.host.getOutputHistoryManager();
+        const history = await historyManager.loadHistory(historyFilePath);
         this.broadcastChangedCliWatchOutputs(workflowId, entry, history);
+        if (
+          this.externalRunSessions.get(workflowId) === entry &&
+          entry.summary.workflowKey &&
+          entry.summary.runRef
+        ) {
+          const run: WorkflowRunAddress = {
+            workflowKey: entry.summary.workflowKey,
+            runRef: entry.summary.runRef,
+          };
+          if (
+            this.host.notifyExternalRunWarningsChanged &&
+            (this.host.hasExternalRunViewer?.(run) ?? false)
+          ) {
+            const warnings = await historyManager
+              .findRunWarnings(historyFilePath)
+              .catch(() => undefined);
+            if (
+              warnings !== undefined &&
+              this.externalRunSessions.get(workflowId) === entry &&
+              (entry.lastWarnings === undefined
+                ? warnings.length > 0
+                : !sameRunWarnings(entry.lastWarnings, warnings))
+            ) {
+              entry.lastWarnings = warnings;
+              this.host.notifyExternalRunWarningsChanged(run, warnings);
+            }
+          }
+        }
       } catch (err) {
         Log.warn(
           `[WorkflowOrchestrator] replayExternalWatchHistoryFile: failed to read history file:`,
@@ -1146,6 +1200,10 @@ export class ExternalRunWatchCoordinator implements RunViewPublisherExternalRunW
       return;
     }
 
+    // On the lock-deleted path, handleExternalRunFinished runs before the
+    // throttled working-file watcher sees the final write. Drop any cached
+    // pre-terminal summary before reading/pushing so endReason is derived fresh.
+    invalidateRunSummaryFor(workingFilePath);
     try {
       const content = await fs.promises.readFile(workingFilePath, "utf8");
       const workingFile = JSON.parse(content) as {
@@ -1213,6 +1271,15 @@ export class ExternalRunWatchCoordinator implements RunViewPublisherExternalRunW
       );
       this.host.broadcast.notifyWorkflowSummaryUpdated(finalSummary);
       this.host.broadcast.notifyWorkflowDismissed(workflowId);
+      if (finalSummary.workflowKey && finalSummary.runRef) {
+        this.host.notifyExternalRunSummaryChanged?.(
+          {
+            workflowKey: finalSummary.workflowKey,
+            runRef: finalSummary.runRef,
+          },
+          { immediate: true }
+        );
+      }
       if (finalSummary.workflowKey) {
         await this.host.refreshExternalRunViews(finalSummary.workflowKey);
       }

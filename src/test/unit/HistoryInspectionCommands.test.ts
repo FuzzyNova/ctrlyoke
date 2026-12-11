@@ -42,8 +42,10 @@ import type {
   WorkflowLineageDescriptor,
 } from "../../types/CtrlYokeTypes";
 import type { RunSummary } from "../../types/WorkflowTimelineTypes";
+import type { RunWarning } from "../../types/CtrlYokeTypes";
 import type { RunNavigationSummary } from "../../core/orchestration/OutputHistoryManager";
 import {
+  HISTORY_RUNS_SCAN_CONCURRENCY,
   listHistoryCommand,
   runsHistoryCommand,
   searchHistoryCommand,
@@ -154,6 +156,18 @@ class TestLineageRepository implements HistoryInspectionLineageRepository {
 class TestHistoryManager implements HistoryInspectionOutputHistoryManager {
   navigationCalls: WorkflowKey[] = [];
   runSummaryCalls: WorkflowKey[] = [];
+  /** Warnings per history file path; every other run has none. */
+  warningsByPath = new Map<string, RunWarning[]>();
+  warningReads: string[] = [];
+
+  getHistoryFilePath(workflowKey: WorkflowKey, runRef: RunRef): string {
+    return `${workflowKey}/${runRef}`;
+  }
+
+  async findRunWarnings(historyFilePath: string): Promise<RunWarning[]> {
+    this.warningReads.push(historyFilePath);
+    return this.warningsByPath.get(historyFilePath) ?? [];
+  }
 
   constructor(
     private readonly navigation: Map<WorkflowKey, RunNavigationSummary>,
@@ -428,6 +442,7 @@ suite("CLI history inspection command parser", () => {
         calls.show = options;
       },
       search: async () => {},
+      delete: async () => {},
       trash: NOOP_TRASH_HANDLERS,
     });
 
@@ -519,6 +534,7 @@ suite("CLI history inspection command parser", () => {
       },
       steps: async () => {},
       search: async () => {},
+      delete: async () => {},
       trash: NOOP_TRASH_HANDLERS,
     });
 
@@ -564,6 +580,7 @@ suite("CLI history inspection command parser", () => {
         searchQuery = query;
         searchOptions = options;
       },
+      delete: async () => {},
       trash: NOOP_TRASH_HANDLERS,
     });
 
@@ -869,6 +886,99 @@ suite("CLI history inspection command handlers", () => {
       );
       assert.strictEqual(JSON.parse(show.output[0]).child, "p1");
     } finally {
+      if (originalHome === undefined) delete process.env.CTRLYOKE_HOME;
+      else process.env.CTRLYOKE_HOME = originalHome;
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+  test("history steps rolls a sub-workflow step up from its latest child attempt", async () => {
+    const root = await fs.mkdtemp(
+      path.join(os.tmpdir(), "ctrlyoke-history-rollup-")
+    );
+    const originalHome = process.env.CTRLYOKE_HOME;
+    process.env.CTRLYOKE_HOME = path.join(root, "state-home");
+    const savedLevel = chalk.level;
+    chalk.level = 0;
+    const key = "release" as WorkflowKey;
+    const runRef = "run-2026-09-20T12-00-00-000Z" as RunRef;
+    try {
+      const mixedLane = inlineWrapperStep(
+        "p1",
+        [
+          { stepId: "m1", prompt: "first" },
+          { stepId: "m2", prompt: "second" },
+        ],
+        { startedAt: 1_000, completedAt: 91_000, childRun: { attempt: 2 } }
+      );
+      const steadyLane = inlineWrapperStep(
+        "p2",
+        [{ stepId: "s1", prompt: "only" }],
+        { startedAt: 1_000, completedAt: 61_000, childRun: { attempt: 1 } }
+      );
+      await writeRootRunFixture({
+        stateRoot: root,
+        workflowKey: key,
+        runRef,
+        steps: [mixedLane, steadyLane],
+      });
+      // Attempt 1 was superseded; only attempt 2 may be reported.
+      const recorded = (model: string) => ({
+        startedAt: 1,
+        completedAt: 2,
+        harness: "codex-cli",
+        model,
+      });
+      await writeJoinedChildRunFixture({
+        stateRoot: root,
+        workflowKey: key,
+        runRef,
+        child: [{ segment: childSegmentOfInlineSegment("p1"), attempt: 2 }],
+        wrapper: mixedLane,
+        runtimeById: { m1: recorded("gpt-6"), m2: recorded("gpt-6-mini") },
+        runtime: { tokenTotals: { total: 4200, coverage: "complete" } },
+      });
+      await writeJoinedChildRunFixture({
+        stateRoot: root,
+        workflowKey: key,
+        runRef,
+        child: [{ segment: childSegmentOfInlineSegment("p2"), attempt: 1 }],
+        wrapper: steadyLane,
+        runtimeById: { s1: recorded("gpt-6") },
+      });
+      const deps = dependencies(
+        new TestLineageRepository([key], new Map(), new Map()),
+        historyManagerForShow(key),
+        new TestRunOutputResolver([]),
+        undefined,
+        root
+      );
+      const json = new TestIo();
+      await stepsHistoryCommand(
+        { workflow: key, run: "3", json: true },
+        json,
+        deps
+      );
+      const rows = JSON.parse(json.output[0]).steps;
+      assert.deepStrictEqual(
+        rows.map((row: Record<string, unknown>) => [
+          row.harness,
+          row.model,
+          row.elapsedSeconds,
+          row.attempts,
+          row.totalTokens,
+        ]),
+        [
+          ["codex-cli", "mixed", 90, 2, 4200],
+          ["codex-cli", "gpt-6", 60, 1, undefined],
+        ]
+      );
+      const text = new TestIo();
+      await stepsHistoryCommand({ workflow: key, run: "3" }, text, deps);
+      // Output line 0 is the header; the first step row follows it.
+      const mixedRow = text.output[1] ?? "";
+      assert.match(mixedRow, /codex-cli\s+mixed\s+1m30s\s+2\b/);
+    } finally {
+      chalk.level = savedLevel;
       if (originalHome === undefined) delete process.env.CTRLYOKE_HOME;
       else process.env.CTRLYOKE_HOME = originalHome;
       await fs.rm(root, { recursive: true, force: true });
@@ -2338,8 +2448,198 @@ suite("CLI history inspection command handlers", () => {
       dependencies(repository, manager)
     );
 
-    assert.deepStrictEqual(JSON.parse(io.output[0]), summaries);
+    const rows = JSON.parse(io.output[0]);
+    assert.deepStrictEqual(
+      rows.map(
+        ({
+          endReason: _endReason,
+          resumable: _resumable,
+          nextCommand: _nextCommand,
+          warnings: _warnings,
+          ...summary
+        }: Record<string, unknown>) => summary
+      ),
+      summaries
+    );
+    assert.strictEqual(rows[0].endReason.kind, "completed");
+    assert.strictEqual(rows[0].resumable, false);
     assert.deepStrictEqual(manager.runSummaryCalls, [key]);
+  });
+
+  test("history runs --json derives end reasons from each run's file", async () => {
+    const key = "release" as WorkflowKey;
+    const summary = (
+      runRef: string,
+      executionState: RunSummary["executionState"]
+    ): RunSummary => ({
+      workflowKey: key,
+      runRef: runRef as RunRef,
+      runDirectory: `/workspace/${runRef}`,
+      runId: 1,
+      startedAt: 1_700_000_000_000,
+      executionState,
+      definitionRevision: 1,
+      stepCount: 2,
+      hasMixedHarnesses: false,
+      hasMixedModels: false,
+    });
+    const manager = new TestHistoryManager(
+      new Map(),
+      new Map([
+        [
+          key,
+          [
+            summary("run-3", EXECUTION_STATES.ERROR),
+            summary("run-2", EXECUTION_STATES.STOPPED),
+            summary("run-1", EXECUTION_STATES.COMPLETED),
+          ],
+        ],
+      ])
+    );
+    const repository = new TestLineageRepository(
+      [key],
+      new Map([[key, descriptor(key, { workflowName: "Release" })]]),
+      new Map([[key, "Release"]])
+    );
+    const io = new TestIo();
+    const reads: string[] = [];
+    await runsHistoryCommand({ workflow: key, json: true }, io, {
+      ...dependencies(repository, manager),
+      readRunEndFields: async (runDirectory) => {
+        reads.push(runDirectory);
+        return {
+          harness: "codex-cli",
+          _runtime: { executionState: EXECUTION_STATES.ERROR },
+          steps: [
+            {
+              _runtime: {
+                terminalStatus: "failed",
+                failureMessage:
+                  "You've hit your usage limit. Try again at 7:17 PM.",
+              },
+            },
+          ],
+        };
+      },
+      readStoredQuotas: async () => ({}),
+    });
+    const rows = JSON.parse(io.output[0]);
+    assert.strictEqual(rows[0].endReason.kind, "harnessQuotaExhausted");
+    assert.strictEqual(rows[0].endReason.step, "0");
+    assert.strictEqual(rows[0].resumable, true);
+    assert.ok(rows[0].resumeAt);
+    assert.strictEqual(
+      rows[0].nextCommand,
+      "ctrlyoke continue --workflow release --run run-3"
+    );
+    assert.strictEqual(rows[1].endReason.kind, "interrupted");
+    assert.strictEqual(rows[2].endReason.kind, "completed");
+    assert.deepStrictEqual(reads, ["/workspace/run-3"]);
+  });
+
+  test("history runs --json bounds how many timelines it scans at once", async () => {
+    const key = "release" as WorkflowKey;
+    const runCount = HISTORY_RUNS_SCAN_CONCURRENCY * 5;
+    const summaries: RunSummary[] = Array.from(
+      { length: runCount },
+      (_, index) => ({
+        workflowKey: key,
+        runRef: `run-${index}` as RunRef,
+        runDirectory: `/workspace/run-${index}`,
+        runId: index + 1,
+        startedAt: 1_700_000_000_000,
+        executionState: EXECUTION_STATES.COMPLETED,
+        definitionRevision: 1,
+        stepCount: 1,
+        hasMixedHarnesses: false,
+        hasMixedModels: false,
+      })
+    );
+    let inFlight = 0;
+    let maxInFlight = 0;
+    class SlowScanManager extends TestHistoryManager {
+      override async findRunWarnings(): Promise<RunWarning[]> {
+        inFlight++;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        await new Promise((resolve) => setTimeout(resolve, 2));
+        inFlight--;
+        return [];
+      }
+    }
+    const manager = new SlowScanManager(new Map(), new Map([[key, summaries]]));
+    const repository = new TestLineageRepository(
+      [key],
+      new Map([[key, descriptor(key, { workflowName: "Release" })]]),
+      new Map([[key, "Release"]])
+    );
+    const io = new TestIo();
+    await runsHistoryCommand({ workflow: key, json: true }, io, {
+      ...dependencies(repository, manager),
+      readStoredQuotas: async () => ({}),
+    });
+    assert.strictEqual(JSON.parse(io.output[0]).length, runCount);
+    assert.ok(maxInFlight > 1, "scans do run concurrently");
+    assert.ok(
+      maxInFlight <= HISTORY_RUNS_SCAN_CONCURRENCY,
+      `${maxInFlight} scans were in flight at once`
+    );
+  });
+
+  test("history runs --json carries warnings, scanning only completed runs", async () => {
+    const key = "release" as WorkflowKey;
+    const summary = (
+      runRef: string,
+      executionState: RunSummary["executionState"]
+    ): RunSummary => ({
+      workflowKey: key,
+      runRef: runRef as RunRef,
+      runDirectory: `/workspace/${runRef}`,
+      runId: 1,
+      startedAt: 1_700_000_000_000,
+      executionState,
+      definitionRevision: 1,
+      stepCount: 2,
+      hasMixedHarnesses: false,
+      hasMixedModels: false,
+    });
+    const manager = new TestHistoryManager(
+      new Map(),
+      new Map([
+        [
+          key,
+          [
+            summary("run-3", EXECUTION_STATES.COMPLETED),
+            summary("run-2", EXECUTION_STATES.STOPPED),
+            summary("run-1", EXECUTION_STATES.COMPLETED),
+          ],
+        ],
+      ])
+    );
+    const warning: RunWarning = {
+      kind: "finalStepQueueingRefused" as RunWarning["kind"],
+      step: "final:2",
+      message: "The final step called append_step, but ctrlyoke refused it.",
+    };
+    manager.warningsByPath.set(`${key}/run-3`, [warning]);
+    const repository = new TestLineageRepository(
+      [key],
+      new Map([[key, descriptor(key, { workflowName: "Release" })]]),
+      new Map([[key, "Release"]])
+    );
+    const io = new TestIo();
+    await runsHistoryCommand({ workflow: key, json: true }, io, {
+      ...dependencies(repository, manager),
+      readStoredQuotas: async () => ({}),
+    });
+    const rows = JSON.parse(io.output[0]);
+    assert.deepStrictEqual(rows[0].warnings, [warning]);
+    assert.deepStrictEqual(rows[1].warnings, []);
+    assert.deepStrictEqual(rows[2].warnings, []);
+    // Only completed runs cost a timeline scan.
+    assert.deepStrictEqual(manager.warningReads.sort(), [
+      `${key}/run-1`,
+      `${key}/run-3`,
+    ]);
   });
 
   test("an exact lineage key wins over another lineage's matching name", async () => {
@@ -2398,7 +2698,19 @@ suite("CLI history inspection command handlers", () => {
       dependencies(repository, manager)
     );
 
-    assert.deepStrictEqual(JSON.parse(io.output[0]), [summary]);
+    assert.deepStrictEqual(JSON.parse(io.output[0]), [
+      {
+        ...summary,
+        endReason: {
+          kind: "completed",
+          resumable: false,
+          nextCommand: "Nothing to resume; the run completed.",
+        },
+        resumable: false,
+        nextCommand: "Nothing to resume; the run completed.",
+        warnings: [],
+      },
+    ]);
     assert.deepStrictEqual(io.errors, [`Using lineage ${key}`]);
     assert.deepStrictEqual(manager.runSummaryCalls, [key]);
   });

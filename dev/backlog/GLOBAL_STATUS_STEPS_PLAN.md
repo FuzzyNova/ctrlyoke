@@ -8,6 +8,14 @@ handlers in `src/mcp-server.ts`. The CLI half shipped on `main`:
 `ctrlyoke status` now prints the `ctrlyoke history steps` command below its
 table (`formatStepsHint` in `src/cli/CliStatusCommand.ts`).
 
+Update 2026-12-10: `CLI_USABILITY_IMPROVEMENTS.md` item 5 added
+`src/core/orchestration/RunProgressRollup.ts`, which computes per-step and
+per-lane harness, model, elapsed time, tokens and `lastOutputAgoSeconds`.
+`GlobalWorkflowStatusService` exposes it behind an `includeProgress` option
+that only `ctrlyoke status` turns on, so MCP `global_status` keeps its current
+shape. This plan should build its MCP fields on that rollup (a reduced subset,
+per "Where the line sits") instead of computing step detail a second way.
+
 ## Problem
 
 `global_status` is the only MCP tool that reports on other workflows. Each row

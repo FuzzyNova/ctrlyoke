@@ -10,6 +10,11 @@ import type {
 } from "../../types/OutputHistoryTypes";
 import { TIMELINE_EVENT_TYPES } from "../../types/WorkflowTimelineTypes";
 import { TimelineRecorder } from "./TimelineRecorder";
+import {
+  createEmptyRunWarningFacts,
+  foldTimelineEventIntoRunWarningFacts,
+  type MutableRunWarningFacts,
+} from "../../utils/RunWarningDerivation";
 import { outputTargetKey } from "../../utils/OutputTargetKeys";
 import {
   toSubWorkflowSettlement,
@@ -176,6 +181,48 @@ export class RunMetadataScanner {
       nextRunIndexByTarget.set(key, maxRunIndex + 1);
     }
     return nextRunIndexByTarget;
+  }
+
+  /**
+   * What run warnings are derived from, in one streaming pass: every refused
+   * ctrlyoke MCP mutation, the last final-step pass any event targeted, and
+   * the next sequence immediately after the highest event actually read.
+   */
+  async findRunWarningFacts(manifestPath: string): Promise<{
+    facts: MutableRunWarningFacts;
+    nextSequence?: number;
+    uncommittedThrough?: number;
+  }> {
+    const manifest = await this.recorder.readManifest(manifestPath);
+    const facts = createEmptyRunWarningFacts();
+    let maxSequence = 0;
+    let sawEventWithoutSequence = false;
+    let uncommittedThrough: number | undefined;
+    for await (const event of this.recorder.streamEvents(manifestPath)) {
+      if (
+        typeof event.sequence === "number" &&
+        event.sequence >= manifest.nextSequence
+      ) {
+        uncommittedThrough = Math.max(uncommittedThrough ?? 0, event.sequence);
+        continue;
+      }
+      foldTimelineEventIntoRunWarningFacts(facts, event);
+      if (
+        typeof event.sequence === "number" &&
+        Number.isFinite(event.sequence)
+      ) {
+        if (event.sequence > maxSequence) {
+          maxSequence = event.sequence;
+        }
+      } else {
+        sawEventWithoutSequence = true;
+      }
+    }
+    return {
+      facts,
+      nextSequence: sawEventWithoutSequence ? undefined : maxSequence + 1,
+      ...(uncommittedThrough !== undefined ? { uncommittedThrough } : {}),
+    };
   }
 
   /** Every sub-workflow settlement the run recorded, in event order. */

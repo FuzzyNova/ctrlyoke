@@ -6,6 +6,7 @@ export const SCHEMA_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "_runtime.activeParallelGroup": "Durable admission state for the currently executing parallel group",
   "_runtime.additionalArgs": "Additional CLI flags appended to ctrlyoke's standard argument set. ctrlyoke continues to manage model, permissions, workspace dirs, and session flags normally. Tokens are injected before the tool permission args. Applies to all harnesses (copilot-cli, claude-cli, codex-cli, opencode-cli, qwen-cli, antigravity-cli). Flags are harness-specific, so workflow-level additionalArgs apply only to steps that run on the workflow's harness; a step on another harness that omits additionalArgs uses that harness's defaults.additionalArgs setting. On a step, null (None in the step properties) disables additional args even if the workflow or settings define some. Example: \"--effort high --max-turns 10\"",
   "_runtime.agent": "Portable ctrlyoke prompt attachment. Specify ONLY the agent name without file extensions (e.g., 'ctrlyoke-workflow-composer' for file 'ctrlyoke-workflow-composer.agent.md'). ctrlyoke attaches the agent's content to the prompt wrapped in <agentInstructions> tags, so it works the same on every harness. Native harness agent discovery is managed separately in the Agents & Skills settings page and does not determine workflow agent support. On a step, null (None in the step properties) disables the agent inherited from the workflow. Variable substitution: step text accepts {{name}} and resolves at dispatch; unresolved placeholders fail before execution.",
+  "_runtime.cancelCause": "Set when the editor or host shut down and cancelled the run, rather than the user stopping it. Cleared the next time the run starts.",
   "_runtime.childRun": "The child attempt recorded for this execution.",
   "_runtime.childRun.attempt": "Child attempt number.",
   "_runtime.childRun.resolvedWorkflowPath": "Resolved child workflow path.",
@@ -4410,6 +4411,9 @@ export const SCHEMA_ENUMS: Readonly<Record<string, readonly (string | number | b
   ],
   "_runtime.agent": [
     ""
+  ],
+  "_runtime.cancelCause": [
+    "hostShutdown"
   ],
   "_runtime.endCondition.compareSource": [
     "stdout",

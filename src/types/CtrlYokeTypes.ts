@@ -45,6 +45,9 @@ import {
   type ParallelGroupAdmission,
   type WorkflowValidationWarningCode,
   type GuardrailStopCode,
+  type RunEndReasonKind,
+  type RunCancelCause,
+  type RunWarningKind,
   type PauseReasonCode,
   type PriorContextDetail,
   type HeadlessApprovalPolicy,
@@ -1170,6 +1173,12 @@ export interface WorkingFileRuntime extends PromptFileRuntime {
   stopReason?: WorkflowStopReason;
   /** Why ctrlyoke itself paused the run; present only while PAUSING or PAUSED. */
   pauseReason?: WorkflowPauseReason;
+  /**
+   * Set when something other than the user cancelled the run (the host's
+   * shutdown). Written once, after the cancel; the next ordinary runtime write
+   * drops it, so it never outlives the stop it describes.
+   */
+  cancelCause?: RunCancelCause;
   /** Durable admission state for the currently executing parallel group. */
   activeParallelGroup?: ActiveParallelGroupRuntime;
   finalStep?: FinalStepRuntimeState;
@@ -1296,6 +1305,33 @@ export interface WorkflowStopReason {
   observed: number;
   unit: "steps" | "seconds";
   message: string;
+}
+
+/**
+ * Why a run ended and what to do next. Derived from stored run state, so old
+ * runs answer too; see `RunEndReasonDerivation`.
+ */
+export interface RunEndReason {
+  kind: RunEndReasonKind;
+  /** The failing step, as `--step` spells it (`3`, `final:2`, a lane path). */
+  step?: string;
+  /** The harness's own message, when there is one. */
+  message?: string;
+  /** Whether `continue` picks the run up with nothing to fix first. */
+  resumable: boolean;
+  /** ISO time a quota stop resets; present only when known. */
+  resumeAt?: string;
+  /** The exact resume command, or a short note on what to fix first. */
+  nextCommand: string;
+}
+
+/** Something a completed run did that its author probably needs to know. */
+export interface RunWarning {
+  kind: RunWarningKind;
+  /** One sentence, ready to print. */
+  message: string;
+  /** The step the warning is about, as `--step` spells it (`3`, `final:2`). */
+  step?: string;
 }
 
 /**

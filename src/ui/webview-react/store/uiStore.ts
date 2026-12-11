@@ -30,8 +30,10 @@ import type {
   OutputExecutionTarget,
   WorkflowOutputHistory,
 } from "@root/types/OutputHistoryTypes";
-import type { ChildRunAddress } from "@root/types/SubWorkflowTypes";
+import type { ChildRunAddress, RunAddress } from "@root/types/SubWorkflowTypes";
+import { isSameRunAddress } from "@root/utils/ChildRunIdentity";
 import { childPathKey } from "@root/utils/ChildRunSelector";
+import { shownRunAddressOfView } from "@utils/inlineAddressNavigation";
 import type {
   HistorySearchCountState,
   HistorySearchIndexState,
@@ -61,6 +63,7 @@ import type {
   StepChildRunEntry,
   RunViewLoadedMessage,
 } from "@root/types/WebviewMessageTypes";
+import type { RunWarning } from "@root/types/CtrlYokeTypes";
 import type { SaveWorkflowBundlePreview } from "../types/messages";
 import type { RunImportPreview } from "@root/types/RunImportPreviewTypes";
 import type { WorkspaceEntrySort } from "@root/types/HostedWorkspaceViewerTypes";
@@ -128,6 +131,8 @@ export interface RunViewLoadRollback {
    * restores these with it.
    */
   childRunRows: ChildRunRowData[];
+  /** Warnings the run on screen finished with; replaced by every `RUN_VIEW_LOADED`. */
+  runWarnings: RunWarning[];
   resolvedWorkflowSources: NonNullable<
     RunViewLoadedMessage["resolvedWorkflowSources"]
   >;
@@ -163,6 +168,27 @@ export interface ToastOptions {
   detail?: string;
   action?: ToastItem["action"];
   dedupeKey?: string;
+}
+
+/** Patch or prepend one `RunSummary` while preserving client-side `importedFrom`. */
+function mergeRunSummaryEntry(
+  summaries: RunSummary[],
+  summary: RunSummary
+): RunSummary[] {
+  const existingIndex = summaries.findIndex(
+    (entry) => entry.runRef === summary.runRef
+  );
+  if (existingIndex >= 0) {
+    const existing = summaries[existingIndex];
+    const merged: RunSummary =
+      summary.importedFrom === undefined && existing.importedFrom !== undefined
+        ? { ...summary, importedFrom: existing.importedFrom }
+        : summary;
+    return summaries.map((entry, idx) =>
+      idx === existingIndex ? merged : entry
+    );
+  }
+  return [summary, ...summaries];
 }
 
 /**
@@ -750,6 +776,8 @@ interface UiState {
    * `CHILD_RUN_ROWS_UPDATED` while that same run stays shown.
    */
   childRunRows: ChildRunRowData[];
+  /** Warnings the run on screen finished with; replaced by every `RUN_VIEW_LOADED`. */
+  runWarnings: RunWarning[];
   resolvedWorkflowSources: NonNullable<
     RunViewLoadedMessage["resolvedWorkflowSources"]
   >;
@@ -1427,6 +1455,12 @@ interface UiActions {
     runRef: WorkflowRunAddress["runRef"],
     worktree: WorktreeRunProjection
   ) => void;
+  applyShownRunSummaryUpdate: (update: {
+    run?: RunAddress;
+    isChildRun: boolean;
+    summary?: RunSummary;
+    runWarnings?: RunWarning[];
+  }) => void;
   /** Marks `address` and its revision as the content applied to `workflowStore`. */
   markViewAddressApplied: (
     address: WorkflowViewAddress,
@@ -1680,6 +1714,7 @@ const initialState: UiState = {
   runSummaries: [],
   shownRunSummary: null,
   childRunRows: [],
+  runWarnings: [],
   resolvedWorkflowSources: {},
   shownRunBoundLive: false,
   viewedLineageIsSystemGenerated: false,
@@ -2853,7 +2888,12 @@ export const useUiStore = create<UiState & UiActions>()(
             executionRunRef: runRef,
             runSummaries: state.runSummaries.map((summary) =>
               summary.runRef === runRef
-                ? { ...summary, executionState: EXECUTION_STATES.RUNNING }
+                ? {
+                    ...summary,
+                    executionState: EXECUTION_STATES.RUNNING,
+                    endReason: undefined,
+                    stopReason: undefined,
+                  }
                 : summary
             ),
           };
@@ -2865,6 +2905,66 @@ export const useUiStore = create<UiState & UiActions>()(
             summary.runRef === runRef ? { ...summary, worktree } : summary
           ),
         })),
+
+      applyShownRunSummaryUpdate: ({ run, isChildRun, summary, runWarnings }) =>
+        set((state) => {
+          const targetRun =
+            run ??
+            shownRunAddressOfView(state.appliedViewAddress, state.inlineFrames);
+          const patch: Partial<UiState> = {};
+          if (summary) {
+            if (isChildRun) {
+              patch.shownRunSummary = summary;
+            } else if (
+              !state.displayedViewAddress ||
+              state.displayedViewAddress.workflowKey === summary.workflowKey
+            ) {
+              patch.runSummaries = mergeRunSummaryEntry(
+                state.runSummaries,
+                summary
+              );
+            }
+          }
+          if (runWarnings !== undefined) {
+            patch.runWarnings = runWarnings;
+          }
+          const rollback = state.runViewLoadRollback;
+          if (rollback) {
+            const rollbackShown = shownRunAddressOfView(
+              rollback.displayedViewAddress,
+              state.inlineFrames
+            );
+            const rollbackMatchesRun =
+              Boolean(targetRun && rollbackShown) &&
+              isSameRunAddress(rollbackShown!, targetRun!);
+            let nextRollback = rollback;
+            if (summary) {
+              if (isChildRun) {
+                if (rollbackMatchesRun) {
+                  nextRollback = { ...nextRollback, shownRunSummary: summary };
+                }
+              } else if (
+                rollback.displayedViewAddress?.workflowKey ===
+                summary.workflowKey
+              ) {
+                nextRollback = {
+                  ...nextRollback,
+                  runSummaries: mergeRunSummaryEntry(
+                    nextRollback.runSummaries,
+                    summary
+                  ),
+                };
+              }
+            }
+            if (runWarnings !== undefined && rollbackMatchesRun) {
+              nextRollback = { ...nextRollback, runWarnings };
+            }
+            if (nextRollback !== rollback) {
+              patch.runViewLoadRollback = nextRollback;
+            }
+          }
+          return Object.keys(patch).length > 0 ? patch : state;
+        }),
 
       markViewAddressApplied: (address, definitionRevision) =>
         set({
@@ -3012,6 +3112,7 @@ export const useUiStore = create<UiState & UiActions>()(
           viewedLineageIsSystemGenerated:
             previous.viewedLineageIsSystemGenerated,
           childRunRows: previous.childRunRows,
+          runWarnings: previous.runWarnings,
           resolvedWorkflowSources: previous.resolvedWorkflowSources,
           shownRunSummary: previous.shownRunSummary,
           shownRunBoundLive: previous.shownRunBoundLive,
@@ -3038,6 +3139,7 @@ export const useUiStore = create<UiState & UiActions>()(
           ...(addressChanged
             ? {
                 childRunRows: [],
+                runWarnings: [],
                 resolvedWorkflowSources: {},
                 shownRunSummary: null,
                 shownRunBoundLive: false,
@@ -3374,6 +3476,7 @@ export const useUiStore = create<UiState & UiActions>()(
           contentPreviewModal: null,
           harnessDetectionRetryResult: null,
           childRunRows: [],
+          runWarnings: [],
           resolvedWorkflowSources: {},
           inlineFrames: [],
           inlineProjectionBase: null,

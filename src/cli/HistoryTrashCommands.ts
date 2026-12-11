@@ -1,6 +1,7 @@
 import { bootstrapCliWorkspace } from "./CliWorkspaceBootstrap";
 import type { HistoryCommandIo } from "./HistoryCommands";
 import type {
+  HistoryDeleteOptions,
   HistoryTrashEmptyOptions,
   HistoryTrashListOptions,
   HistoryTrashPurgeOptions,
@@ -10,6 +11,15 @@ import {
   HISTORY_TRASH_REQUESTERS,
   HistoryTrashRepository,
 } from "../core/orchestration/HistoryTrashRepository";
+import { OutputHistoryManager } from "../core/orchestration/OutputHistoryManager";
+import { WorkflowLineageRepository } from "../core/orchestration/WorkflowLineageRepository";
+import { resolveCliRunRef, resolveCliWorkflowKey } from "./CliRunSelector";
+import {
+  HISTORY_TRASH_ENTRY_KINDS,
+  WORKFLOW_LOCK_LIVENESS,
+} from "../types/DashboardConstants";
+import type { HistoryTrashEntry } from "../types/HistoryTrashTypes";
+import { readWorkflowLockInspection } from "../utils/WorkflowLockInspector";
 import { ConfigurationUtils } from "../utils/ConfigurationUtils";
 import { formatBytes } from "../utils/ByteFormat";
 import {
@@ -144,5 +154,110 @@ export async function emptyTrashCommand(
   );
   io.writeOut(
     `Permanently deleted ${count} ${count === 1 ? "item" : "items"}.`
+  );
+}
+
+/** Versioned `--json` document printed by `history delete`. */
+export interface HistoryDeleteResult {
+  schemaVersion: 1;
+  deleted: {
+    kind:
+      | typeof HISTORY_TRASH_ENTRY_KINDS.RUN
+      | typeof HISTORY_TRASH_ENTRY_KINDS.LINEAGE;
+    workflowKey: string;
+    runRef?: string;
+    trashEntryId: string;
+    restoreCommand: string;
+  };
+}
+
+function restoreCommandFor(entryId: string): string {
+  return `ctrlyoke history trash restore ${entryId}`;
+}
+
+/**
+ * `history delete`: moves one run, or with no `--run` the whole lineage, to
+ * Recently deleted. Nothing is erased, so it does not ask first.
+ *
+ * The dashboard's own "is it executing" check only sees runs hosted by its
+ * process, so the runner lock is read here as well. Everything else (active
+ * child runs, pending rewinds, prior-context references) is enforced by the
+ * shared trash core that the dashboard also uses.
+ */
+export async function deleteHistoryCommand(
+  options: HistoryDeleteOptions,
+  io: Pick<HistoryCommandIo, "writeOut" | "writeErr">,
+  dependencies: HistoryTrashCommandDependencies = {}
+): Promise<void> {
+  const workspace = await (
+    dependencies.bootstrapCliWorkspace ?? bootstrapCliWorkspace
+  )(options);
+  const workspaceRoot = workspace.workspaceRoot;
+  const lineageRepository = new WorkflowLineageRepository();
+  const workflowKey = await resolveCliWorkflowKey(
+    workspaceRoot,
+    lineageRepository,
+    options.workflow,
+    (message) => io.writeErr(message)
+  );
+  const trash = new HistoryTrashRepository(workspaceRoot, lineageRepository);
+  const workflowName = await lineageRepository.readWorkflowDisplayName(
+    workspaceRoot,
+    workflowKey
+  );
+
+  let entry: HistoryTrashEntry | undefined;
+  let runRef: string | undefined;
+  if (options.run !== undefined) {
+    const history = new OutputHistoryManager(workspaceRoot);
+    const resolved = await resolveCliRunRef(
+      history,
+      workflowKey,
+      options.run,
+      "--run"
+    );
+    runRef = resolved;
+    const lock = await readWorkflowLockInspection(workspaceRoot, workflowKey);
+    if (
+      lock.liveness === WORKFLOW_LOCK_LIVENESS.ACTIVE &&
+      lock.lock.runRef === resolved
+    ) {
+      throw new Error(
+        `Cannot delete an executing run: ${resolved} of "${workflowName}" is running. Stop it first.`
+      );
+    }
+    const batch = trash.begin(
+      HISTORY_TRASH_ENTRY_KINDS.RUN,
+      HISTORY_TRASH_REQUESTERS.CLI
+    );
+    await history.deleteRunByRef(workflowKey, resolved, batch);
+    entry = await batch.commit();
+  } else {
+    entry = await trash.trashLineage(workflowKey, HISTORY_TRASH_REQUESTERS.CLI);
+  }
+  if (!entry) {
+    throw new Error(`Nothing was deleted: "${workflowName}" has no history.`);
+  }
+
+  const restoreCommand = restoreCommandFor(entry.id);
+  if (options.json) {
+    const result: HistoryDeleteResult = {
+      schemaVersion: 1,
+      deleted: {
+        kind:
+          runRef === undefined
+            ? HISTORY_TRASH_ENTRY_KINDS.LINEAGE
+            : HISTORY_TRASH_ENTRY_KINDS.RUN,
+        workflowKey,
+        ...(runRef === undefined ? {} : { runRef }),
+        trashEntryId: entry.id,
+        restoreCommand,
+      },
+    };
+    io.writeOut(JSON.stringify(result));
+    return;
+  }
+  io.writeOut(
+    `Moved ${describeTrashEntry(entry)} to Recently deleted. Restore it with: ${restoreCommand}`
   );
 }

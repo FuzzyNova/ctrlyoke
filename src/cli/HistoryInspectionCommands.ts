@@ -1,4 +1,17 @@
+import * as fs from "fs/promises";
+import * as path from "path";
 import type { RunAddress } from "../types/SubWorkflowTypes";
+import { WORKING_FILE_NAME } from "../utils/WorkflowPaths";
+import {
+  deriveRunEndReason,
+  deriveRunEndReasonFromRunFile,
+  runEndReasonFields,
+  type RunFileEndFields,
+} from "../utils/RunEndReasonDerivation";
+import { readStoredHarnessQuotaSnapshots } from "../core/harness/shared/usage/HarnessUsageService";
+import type { HarnessQuotaSnapshot } from "../types/UsageTypes";
+import type { HarnessId } from "../types/DashboardConstants";
+import type { RunEndReason, RunWarning } from "../types/CtrlYokeTypes";
 import { linkedPresetName } from "../types/StepPresetLinks";
 import { ChildRunStore } from "../core/orchestration/ChildRunStore";
 import {
@@ -39,6 +52,7 @@ import {
 } from "./CliRunSelector";
 import { CliTerminalFormatter } from "./CliTerminalFormatter";
 import type {
+  ChildRunRecord,
   RunRef,
   ScriptRuntimeOutput,
   WorkflowKey,
@@ -96,13 +110,26 @@ import {
   type RunOutputResolverAttemptEvent,
   type ResolvedRunAttemptIdentity,
   type ResolvedRunAttemptValue,
+  getAttemptKey,
   isStepAttemptKind,
   RunOutputResolver,
+  type ResolvedRunAttempt,
+  type RunOutputResolverEvent,
+  type ResolverDefinitionState,
+  type RunReadCutoff,
 } from "../core/orchestration/RunOutputResolver";
+import type { RunSnapshotSource } from "../core/orchestration/RunStateWatcher";
+import { mapWithConcurrency } from "../utils/MapWithConcurrency";
+import { TimelineRecorder } from "../core/orchestration/TimelineRecorder";
+import {
+  HistoryFollowSession,
+  type HistoryFollowDependencies,
+} from "./HistoryFollowSession";
 import {
   collectLatestAttemptUsage,
   type AttemptUsageProjection,
 } from "../core/orchestration/AttemptUsageProjection";
+import { rollupSubWorkflowStep } from "../core/orchestration/RunProgressRollup";
 import { finalTargetKey, queueTargetKey } from "../utils/OutputTargetKeys";
 import {
   pageOutputText,
@@ -114,6 +141,7 @@ import {
   TIMELINE_ATTEMPT_KINDS,
   TIMELINE_ATTEMPT_TERMINAL_STATES,
   TIMELINE_EVENT_TYPES,
+  type TimelineAttemptKind,
   type TimelineAttemptTerminalState,
 } from "../types/WorkflowTimelineTypes";
 import * as WorkflowPaths from "../utils/WorkflowPaths";
@@ -168,12 +196,15 @@ export interface HistoryInspectionLineageRepository extends Pick<
 
 export interface HistoryInspectionOutputHistoryManager extends Pick<
   OutputHistoryManager,
-  "getRunNavigationSummary" | "getRunSummaries"
-> {}
+  "getRunNavigationSummary" | "getRunSummaries" | "findRunWarnings"
+> {
+  getHistoryFilePath(workflowKey: WorkflowKey, runRef: RunRef): string;
+}
 
 export interface HistoryInspectionRunOutputResolver {
   streamAttempts(
-    manifestPath: string
+    manifestPath: string,
+    cutoff?: RunReadCutoff
   ): AsyncGenerator<RunOutputResolverAttemptEvent, void, undefined>;
   streamAttemptLifecycle(
     manifestPath: string
@@ -200,6 +231,16 @@ export interface HistoryInspectionCommandDependencies {
   ) => Promise<HistoryInspectionWorkspace>;
   createRunOutputResolver?: () => HistoryInspectionRunOutputResolver;
   createHistorySearchService?: () => HistorySearchCommandService;
+  /** The persisted run file of one run; `undefined` when unreadable. */
+  readRunEndFields?: (
+    runDirectory: string
+  ) => Promise<RunFileEndFields | undefined>;
+  /** All stored quota windows, read once per command. */
+  readStoredQuotas?: () => Promise<
+    Partial<Record<HarnessId, HarnessQuotaSnapshot>>
+  >;
+  /** How `history show --follow` watches the run; tests inject fast polling. */
+  follow?: HistoryFollowDependencies;
 }
 
 export interface HistorySearchCommandService {
@@ -344,12 +385,28 @@ export async function runsHistoryCommand(
     workspace.workspaceRoot,
     workflowKey
   );
-  const summaries = await workspace
-    .createOutputHistoryManager()
-    .getRunSummaries(workflowKey);
+  const historyManager = workspace.createOutputHistoryManager();
+  const summaries = await historyManager.getRunSummaries(workflowKey);
 
   if (options.json) {
-    io.writeOut(JSON.stringify(secretRedactionService.redactValue(summaries)));
+    let quotas:
+      Promise<Partial<Record<HarnessId, HarnessQuotaSnapshot>>> | undefined;
+    const readQuotas = () =>
+      (quotas ??= (
+        dependencies.readStoredQuotas ?? readStoredHarnessQuotaSnapshots
+      )().catch(() => ({})));
+    // Each completed run's timeline is scanned for warnings; a lineage can
+    // hold thousands of them, so only a few scans are in flight at once.
+    const rows = await mapWithConcurrency(
+      summaries,
+      HISTORY_RUNS_SCAN_CONCURRENCY,
+      async (summary) => ({
+        ...summary,
+        ...(await deriveRunSummaryEndReason(summary, dependencies, readQuotas)),
+        warnings: await readRunSummaryWarnings(summary, historyManager),
+      })
+    );
+    io.writeOut(JSON.stringify(secretRedactionService.redactValue(rows)));
     return;
   }
 
@@ -359,6 +416,84 @@ export async function runsHistoryCommand(
     if (summary.stopReason) {
       io.writeOut(`Run ${summary.runRef}: ${summary.stopReason.message}`);
     }
+  }
+}
+
+/** Timeline scans `history runs --json` runs at once. */
+export const HISTORY_RUNS_SCAN_CONCURRENCY = 8;
+
+/**
+ * A row's warnings. They come from a scan of the run's timeline, so only a
+ * run that completed is scanned; any other run has none to report.
+ */
+async function readRunSummaryWarnings(
+  summary: RunSummary,
+  historyManager: HistoryInspectionOutputHistoryManager
+): Promise<RunWarning[]> {
+  if (summary.executionState !== EXECUTION_STATES.COMPLETED) return [];
+  // Best effort: an unreadable timeline must not fail the listing.
+  return historyManager
+    .findRunWarnings(
+      historyManager.getHistoryFilePath(summary.workflowKey, summary.runRef)
+    )
+    .catch(() => []);
+}
+
+/**
+ * The end-reason fields of one `history runs --json` row. Only an errored or
+ * paused run needs its run file: the failing step and pause reason are not on
+ * the summary. A completed or stopped run derives from the summary alone.
+ */
+async function deriveRunSummaryEndReason(
+  summary: RunSummary,
+  dependencies: HistoryInspectionCommandDependencies,
+  readQuotas: () => Promise<Partial<Record<HarnessId, HarnessQuotaSnapshot>>>
+): Promise<{
+  endReason: RunEndReason;
+  resumable: boolean;
+  resumeAt?: string;
+  nextCommand: string;
+}> {
+  const needsRunFile =
+    summary.executionState === EXECUTION_STATES.ERROR ||
+    summary.executionState === EXECUTION_STATES.PAUSED ||
+    summary.executionState === EXECUTION_STATES.PAUSING;
+  const base = {
+    executionState: summary.executionState,
+    workflowKey: summary.workflowKey,
+    runRef: summary.runRef,
+    stopReason: summary.stopReason,
+  };
+  let endReason: RunEndReason;
+  const runFile = needsRunFile
+    ? await (dependencies.readRunEndFields ?? readRunEndFieldsFromDisk)(
+        summary.runDirectory
+      )
+    : undefined;
+  if (runFile) {
+    // The shared quota store is read once, and only for a run that failed.
+    const quotas =
+      summary.executionState === EXECUTION_STATES.ERROR
+        ? await readQuotas()
+        : {};
+    endReason = deriveRunEndReasonFromRunFile(runFile, base, {
+      storedQuota: (harnessId) => quotas[harnessId as HarnessId],
+    });
+  } else {
+    endReason = deriveRunEndReason(base);
+  }
+  return runEndReasonFields(endReason);
+}
+
+async function readRunEndFieldsFromDisk(
+  runDirectory: string
+): Promise<RunFileEndFields | undefined> {
+  try {
+    return JSON.parse(
+      await fs.readFile(path.join(runDirectory, WORKING_FILE_NAME), "utf8")
+    ) as RunFileEndFields;
+  } catch {
+    return undefined;
   }
 }
 
@@ -768,6 +903,9 @@ export async function showHistoryCommand(
     "--kind"
   );
   const pathNeedle = normalizeHistoryPathFilter(options.path);
+  if (options.follow) {
+    assertFollowCompatible(options, paging !== undefined);
+  }
 
   if (options.child && !options.run) throw new Error("--child requires --run");
   const workspace = await (
@@ -810,6 +948,7 @@ export async function showHistoryCommand(
         : `${message}; ${formatValidStepIndexRange(stepCount)}`
     );
   }
+  if (options.follow) assertFollowStepSelector(options, targetFilter);
   if (targetFilter?.kind === FINAL_STEP_PHASES.QUEUE) {
     for (const index of targetFilter.stepIndices) {
       assertStepIndex(stepCount, index, "--step");
@@ -838,6 +977,15 @@ export async function showHistoryCommand(
   );
   const resolver =
     dependencies.createRunOutputResolver?.() ?? new RunOutputResolver();
+  // Taken before anything is read, so the recorded output ends exactly where
+  // the followed output begins.
+  const followSession = options.follow
+    ? await HistoryFollowSession.open(manifestPath)
+    : undefined;
+  const recordedCutoff: RunReadCutoff | undefined =
+    followSession?.handoffSequence !== undefined
+      ? { maxSequence: followSession.handoffSequence }
+      : undefined;
 
   // Paging reads one attempt; without an explicit --attempt it reads the
   // selected step's latest, so a retried step pages like a single one.
@@ -896,7 +1044,12 @@ export async function showHistoryCommand(
   const selectedTargets = new Set<string>();
   const renderedTargets = new Set<string>();
   let renderedAttempts = 0;
-  for await (const event of resolver.streamAttempts(manifestPath)) {
+  // Attempts the recorded output showed, with how many output events each had.
+  const recordedAttempts = new Map<string, number>();
+  for await (const event of resolver.streamAttempts(
+    manifestPath,
+    recordedCutoff
+  )) {
     if (event.kind === RUN_OUTPUT_RESOLVER_EVENT_KINDS.ATTEMPT_SETTLED) {
       const attempt = event.attempt;
       if (!matchesHistoryShowTarget(attempt, selection)) continue;
@@ -911,6 +1064,10 @@ export async function showHistoryCommand(
       if (!projection) continue;
       renderedTargets.add(targetKey);
       renderedAttempts++;
+      recordedAttempts.set(
+        getAttemptKey(attempt),
+        attempt.output?.structured?.events?.length ?? 0
+      );
       const page = paging
         ? pageOutputText(
             buildHistoryPageText(projection, showKinds, pathNeedle),
@@ -929,7 +1086,8 @@ export async function showHistoryCommand(
       } else {
         renderHistoryAttempt(
           projection,
-          event.unterminated,
+          // Following, an attempt that was still running is not unfinished.
+          event.unterminated && !options.follow,
           workingDefinition,
           page,
           maxEvents,
@@ -1044,6 +1202,347 @@ export async function showHistoryCommand(
         STATUS_MESSAGE_SEVERITY.INFO
       );
     }
+  }
+
+  if (followSession) {
+    await followRecordedRun({
+      session: followSession,
+      // A child is watched through its own files (state, events); only the
+      // runner lock is the root's, because a child runs under it.
+      source: {
+        workspaceRoot: workspace.workspaceRoot,
+        workflowKey,
+        runRef,
+        ...(address.child ? { child: address.child } : {}),
+      },
+      manifestPath,
+      renderer: new HistoryFollowRenderer({
+        options,
+        runRef,
+        workingDefinition,
+        targetFilter,
+        showKinds,
+        pathNeedle,
+        io,
+        recordedAttempts,
+      }),
+      dependencies: dependencies.follow,
+    });
+  }
+}
+
+/** Flags that have no meaning for a stream that has no end yet. */
+function assertFollowCompatible(
+  options: HistoryShowOptions,
+  isPaging: boolean
+): void {
+  if (options.json && !options.events) {
+    throw new Error("history show: --follow with --json requires --events");
+  }
+  if (options.attempt !== undefined || isPaging) {
+    throw new Error(
+      "history show: --follow cannot be combined with --attempt, --limit, --cursor or --tail"
+    );
+  }
+}
+
+function assertFollowStepSelector(
+  options: HistoryShowOptions,
+  target: CliHistoryShowStepSelector | undefined
+): void {
+  if (
+    target?.kind === HISTORY_SHOW_STEP_SELECTORS.LATEST ||
+    target?.kind === HISTORY_SHOW_STEP_SELECTORS.RUNNING ||
+    (target?.kind === FINAL_STEP_PHASES.FINAL_STEP &&
+      target.passNumber === HISTORY_SHOW_ATTEMPT_SELECTORS.LATEST)
+  ) {
+    throw new Error(
+      `history show: --follow cannot be combined with --step ${options.step}; name the step or pass number`
+    );
+  }
+}
+
+/**
+ * Render what is appended to a run's timeline after the recorded output, until
+ * the run settles or the user interrupts. Ctrl+C ends the follow normally: the
+ * viewer stopping is not a failure of the run.
+ */
+async function followRecordedRun(input: {
+  session: HistoryFollowSession;
+  source: RunSnapshotSource;
+  manifestPath: string;
+  renderer: HistoryFollowRenderer;
+  dependencies?: HistoryFollowDependencies;
+}): Promise<void> {
+  const manifest = await new TimelineRecorder().readManifest(
+    input.manifestPath
+  );
+  const resolver = new RunOutputResolver();
+  // One timeline arrives in many batches: the definition a batch ends on is
+  // the one the next batch starts on.
+  const definitionState: ResolverDefinitionState = {};
+  const controller = new AbortController();
+  const interrupt = (): void => controller.abort();
+  process.once("SIGINT", interrupt);
+  process.once("SIGTERM", interrupt);
+  try {
+    const decision = await input.session.run({
+      source: input.source,
+      signal: controller.signal,
+      dependencies: input.dependencies,
+      onEvents: async (events) => {
+        for await (const event of resolver.streamFromEvents(
+          manifest,
+          events,
+          definitionState
+        )) {
+          // Ctrl+C can land while a batch is being rendered.
+          if (controller.signal.aborted) return;
+          input.renderer.render(event);
+        }
+      },
+    });
+    input.renderer.finish(decision?.interrupted === true);
+  } finally {
+    process.off("SIGINT", interrupt);
+    process.off("SIGTERM", interrupt);
+  }
+}
+
+interface HistoryFollowRendererInput {
+  options: HistoryShowOptions;
+  runRef: RunRef;
+  workingDefinition: RunWorkingDefinition | undefined;
+  targetFilter: CliHistoryShowStepSelector | undefined;
+  showKinds: readonly string[] | undefined;
+  pathNeedle: string | undefined;
+  io: HistoryInspectionCommandIo;
+  /**
+   * Attempts the recorded output already showed, with the number of output
+   * events each had, so nothing recorded is shown a second time.
+   */
+  recordedAttempts: ReadonlyMap<string, number>;
+}
+
+/**
+ * Renders resolver events as they arrive, applying the same `--step`, `--kind`
+ * and `--path` rules as the recorded output. Text goes through the live
+ * `CliTerminalFormatter` stream for the attempt's target, so parallel members
+ * carry their `[step name]` prefix; `--json --events` writes one record per
+ * output event, as the recorded output does.
+ */
+class HistoryFollowRenderer {
+  private readonly headerPrinted: Set<string>;
+  /**
+   * Output events shown per attempt. An aggregate is cumulative, so only the
+   * events past this count are new, whether or not deltas were shown first.
+   */
+  private readonly eventsShown: Map<string, number>;
+  private readonly prompts = new Map<string, string>();
+  private readonly kinds = new Map<string, TimelineAttemptKind>();
+
+  constructor(private readonly input: HistoryFollowRendererInput) {
+    this.headerPrinted = new Set(input.recordedAttempts.keys());
+    this.eventsShown = new Map(input.recordedAttempts);
+  }
+
+  render(event: RunOutputResolverEvent): void {
+    switch (event.kind) {
+      case RUN_OUTPUT_RESOLVER_EVENT_KINDS.ATTEMPT_STARTED: {
+        if (!this.matches(event.attempt)) return;
+        const key = getAttemptKey(event.attempt);
+        this.prompts.set(key, event.prompt);
+        this.kinds.set(key, event.attemptKind);
+        const delta = this.delta(event.attempt, {
+          prompt: event.prompt,
+          kind: event.attemptKind,
+        });
+        const projection = this.project(delta);
+        if (projection) this.ensureHeader(delta, projection);
+        return;
+      }
+      case RUN_OUTPUT_RESOLVER_EVENT_KINDS.STREAMING_EVENTS:
+        this.renderOutput(event.attempt, event.events);
+        return;
+      case RUN_OUTPUT_RESOLVER_EVENT_KINDS.STREAMING_CHUNK:
+        this.renderOutput(
+          event.attempt,
+          [{ type: CLI_EVENT_TYPES.TEXT, data: { text: event.chunk } }],
+          event.chunk
+        );
+        return;
+      case RUN_OUTPUT_RESOLVER_EVENT_KINDS.OUTPUT: {
+        // A script's output arrives with its script record.
+        if (event.attempt.output.source) return;
+        const structured = event.attempt.output.structured?.events ?? [];
+        const shown = this.eventsShown.get(getAttemptKey(event.attempt)) ?? 0;
+        this.renderOutput(event.attempt, structured.slice(shown));
+        return;
+      }
+      case RUN_OUTPUT_RESOLVER_EVENT_KINDS.SCRIPT_EXECUTION: {
+        if (!this.matches(event.attempt)) return;
+        const key = getAttemptKey(event.attempt);
+        const delta = this.delta(event.attempt, {
+          kind: this.kinds.get(key),
+          scriptOutput: event.scriptOutput,
+        });
+        const projection = this.project(delta);
+        if (!projection) return;
+        this.emit(delta, projection);
+        return;
+      }
+      case RUN_OUTPUT_RESOLVER_EVENT_KINDS.ATTEMPT_TERMINATED: {
+        if (this.input.options.json || !this.matches(event.attempt)) return;
+        const key = getAttemptKey(event.attempt);
+        if (!this.headerPrinted.has(key)) return;
+        const target = createHistoryOutputTarget(this.delta(event.attempt));
+        CliTerminalFormatter.finishEventStream(target);
+        CliTerminalFormatter.renderStatusMessage(
+          `Attempt ${event.terminalState}${event.reason ? `: ${event.reason}` : ""}`,
+          attemptTerminalStateSeverity(event.terminalState)
+        );
+        return;
+      }
+      case RUN_OUTPUT_RESOLVER_EVENT_KINDS.RUN_TERMINATED:
+        if (!this.input.targetFilter && !this.input.options.json) {
+          const isPaused = event.executionState === EXECUTION_STATES.PAUSED;
+          CliTerminalFormatter.renderStatusMessage(
+            isPaused ? "Run paused" : `Run terminated: ${event.executionState}`,
+            historyExecutionStateSeverity(event.executionState)
+          );
+        }
+        return;
+      default:
+        return;
+    }
+  }
+
+  /** Called once, when the run settled or the user interrupted. */
+  finish(interrupted: boolean): void {
+    if (this.input.options.json) return;
+    CliTerminalFormatter.flushStreamingBuffer();
+    if (interrupted) {
+      CliTerminalFormatter.renderStatusMessage(
+        "Run interrupted: its runner is no longer alive",
+        STATUS_MESSAGE_SEVERITY.WARNING
+      );
+    }
+  }
+
+  private matches(attempt: ResolvedRunAttempt): boolean {
+    return matchesHistoryShowTarget(attempt, {
+      attempt: { kind: HISTORY_SHOW_ATTEMPT_SELECTORS.ALL },
+      ...(this.input.targetFilter ? { target: this.input.targetFilter } : {}),
+    });
+  }
+
+  private delta(
+    attempt: ResolvedRunAttempt,
+    fields: Partial<ResolvedRunAttemptValue> = {}
+  ): ResolvedRunAttemptValue {
+    return { ...attempt, ...fields };
+  }
+
+  private project(
+    delta: ResolvedRunAttemptValue
+  ): HistoryAttemptProjection | undefined {
+    return projectHistoryAttempt(
+      delta,
+      this.input.showKinds,
+      this.input.pathNeedle
+    );
+  }
+
+  /** Show one batch of streamed events (or a raw chunk) of a matching attempt. */
+  private renderOutput(
+    attempt: ResolvedRunAttempt,
+    events: CliEvent[],
+    chunk?: string
+  ): void {
+    if (!this.matches(attempt) || events.length === 0) return;
+    const key = getAttemptKey(attempt);
+    if (chunk === undefined) {
+      this.eventsShown.set(
+        key,
+        (this.eventsShown.get(key) ?? 0) + events.length
+      );
+    }
+    const delta = this.delta(attempt, {
+      kind: this.kinds.get(key),
+      output: {
+        elapsed: 0,
+        isStreaming: true,
+        structured: { events, metadata: {} },
+      },
+    });
+    const projection = this.project(delta);
+    if (!projection) return;
+    this.emit(delta, projection, chunk);
+  }
+
+  private emit(
+    delta: ResolvedRunAttemptValue,
+    projection: HistoryAttemptProjection,
+    chunk?: string
+  ): void {
+    const { options, io, runRef } = this.input;
+    if (options.json) {
+      writeHistoryAttemptJson(
+        projection,
+        false,
+        runRef,
+        undefined,
+        options,
+        io
+      );
+      return;
+    }
+    this.ensureHeader(delta, projection);
+    const target = createHistoryOutputTarget(delta);
+    const { attempt } = projection;
+    const events = attempt.output?.structured?.events;
+    if (isHistoryScriptAttempt(attempt)) {
+      if (projection.includeResponse) {
+        CliTerminalFormatter.renderScriptOutput(
+          historyScriptOutput(attempt),
+          target,
+          attempt.scriptOutput
+        );
+      }
+    } else if (chunk !== undefined) {
+      CliTerminalFormatter.renderStreamingChunk(chunk, target);
+    } else if (events?.length) {
+      CliTerminalFormatter.renderEvents(events, target);
+    }
+  }
+
+  private ensureHeader(
+    delta: ResolvedRunAttemptValue,
+    projection: HistoryAttemptProjection
+  ): void {
+    const key = getAttemptKey(delta);
+    if (this.input.options.json || this.headerPrinted.has(key)) return;
+    this.headerPrinted.add(key);
+    const target = createHistoryOutputTarget(delta);
+    if (delta.target.kind === FINAL_STEP_PHASES.FINAL_STEP) {
+      CliTerminalFormatter.renderFinalStepLabel(delta.target.loopIndex);
+    }
+    CliTerminalFormatter.renderPromptHeader({
+      stepIndex: target.stepIndex,
+      totalSteps:
+        this.input.workingDefinition?.steps.length ?? target.stepIndex + 1,
+      stepName: historyStepName(delta, this.input.workingDefinition),
+      promptText: projection.includePrompt
+        ? historyAttemptPrompt({
+            ...delta,
+            prompt: delta.prompt ?? this.prompts.get(key),
+          })
+        : "",
+      attemptIndex: delta.attemptIndex,
+      runIndex: delta.runIndex,
+      stepSelector: formatHistoryTargetSelector(delta.target),
+      includeStepPosition: delta.target.kind === FINAL_STEP_PHASES.QUEUE,
+    });
   }
 }
 
@@ -1412,6 +1911,11 @@ interface HistoryStepRow {
   model: string | null;
   elapsedSeconds: number | null;
   attempts: number;
+  /**
+   * A sub-workflow step's child run total across its steps (the plain `tokens`
+   * counts are per attempt, which a child run does not have).
+   */
+  totalTokens?: number;
   prompt: string;
   next?: true;
   tokens?: AttemptUsageProjection["tokens"];
@@ -1441,6 +1945,7 @@ interface HistoryFinalStepRow {
   harness: string | null;
   model: string | null;
   elapsedSeconds: number | null;
+  totalTokens?: number;
   passes: HistoryFinalPassRow[];
   nextPass: number | null;
   prompt: string;
@@ -1496,20 +2001,47 @@ export async function stepsHistoryCommand(
   const isNonTerminalRun = !isTerminalExecutionState(
     definition._runtime?.executionState
   );
+  const now = Date.now();
+  const parentAddress = address;
+  const childProgress = await Promise.all(
+    definition.steps.map((step) =>
+      rollupSubWorkflowStep({
+        workspaceRoot: workspace.workspaceRoot,
+        parent: parentAddress,
+        step,
+        now,
+      })
+    )
+  );
+  const finalChildProgress = definition.finalStep
+    ? await rollupSubWorkflowStep({
+        workspaceRoot: workspace.workspaceRoot,
+        parent: parentAddress,
+        step: definition.finalStep,
+        now,
+      })
+    : undefined;
   const steps: HistoryStepRow[] = definition.steps.map((step, stepIndex) => {
     const isNext = isNonTerminalRun && currentIndex === stepIndex;
+    const child = childProgress[stepIndex];
     return {
       selector: formatCliStepSelector(stepIndex),
       index: stepIndex,
       name: step.name?.trim() || null,
       ...(linkedPresetName(step) ? { preset: linkedPresetName(step) } : {}),
       state: historyWorkingStepState(step._runtime),
-      harness: step._runtime?.harness ?? null,
-      model: step._runtime?.model ?? null,
-      elapsedSeconds: historyElapsedSeconds(step._runtime?.elapsed),
+      // A sub-workflow step has no attempts or harness of its own; it reports
+      // its latest child attempt's rollup instead.
+      harness: child?.harness ?? step._runtime?.harness ?? null,
+      model: child?.model ?? step._runtime?.model ?? null,
+      elapsedSeconds:
+        child?.elapsedSeconds ?? historyElapsedSeconds(step._runtime?.elapsed),
       attempts:
+        child?.attempts ??
         index.targets.get(historyAttemptTargetKey(queueTarget(stepIndex)))
-          ?.attempts ?? 0,
+          ?.attempts ??
+        0,
+      ...(child?.tokens !== undefined ? { totalTokens: child.tokens } : {}),
       prompt: formatStepPrompt(step, options.fullPrompts === true),
       ...(isNext ? { next: true as const } : {}),
       ...usage.get(queueTargetKey(stepIndex)),
@@ -1529,9 +2061,18 @@ export async function stepsHistoryCommand(
         selector: HISTORY_SHOW_STEP_SELECTORS.FINAL,
         name: definition.finalStep.name?.trim() || null,
         state: historyFinalStepState(definition, passes, nextPass),
-        harness: definition.finalStep._runtime?.harness ?? null,
-        model: definition.finalStep._runtime?.model ?? null,
+        harness:
+          finalChildProgress?.harness ??
+          definition.finalStep._runtime?.harness ??
+          null,
+        model:
+          finalChildProgress?.model ??
+          definition.finalStep._runtime?.model ??
+          null,
         elapsedSeconds: historyFinishedPassElapsedSeconds(passes),
+        ...(finalChildProgress?.tokens !== undefined
+          ? { totalTokens: finalChildProgress.tokens }
+          : {}),
         passes,
         nextPass,
         prompt: formatStepPrompt(
@@ -2458,6 +2999,8 @@ interface RunWorkingDefinition {
       completedAt?: number;
       elapsed?: number;
       terminalStatus?: string;
+      childRun?: ChildRunRecord;
+      childRunsByPass?: Record<string, ChildRunRecord>;
     };
   }>;
   finalStep?: RunWorkingDefinition["steps"][number];

@@ -41,6 +41,7 @@ import {
   getErrnoCode,
 } from "../../utils/ErrorUtils";
 import { Log } from "../../utils/Log";
+import { DAY_MS } from "../../utils/TimeUtils";
 import { findActiveDescendant } from "./ActiveDescendantScanner";
 import {
   WorkflowLineageRepository,
@@ -54,7 +55,6 @@ const PAYLOAD_DIR_NAME = "payload";
 const RUN_MANIFEST_FILE_NAME = "manifest.json";
 const ENTRY_SCHEMA_VERSION =
   CURRENT_SCHEMA_VERSIONS[PERSISTED_STORES.HISTORY_TRASH_ENTRY];
-const DAY_MS = 24 * 60 * 60 * 1000;
 /**
  * A `.pending` entry untouched for this long belongs to a delete that crashed
  * part-way. Anything younger may be another process still moving files in.

@@ -20,6 +20,10 @@ import {
   STEP_TYPES,
   WORKFLOW_VALIDATION_WARNING_CODES,
   GUARDRAIL_STOP_CODES,
+  FAILURE_KINDS,
+  HARNESS_IDS,
+  RUN_END_REASON_KINDS,
+  RUN_WARNING_KINDS,
   PROMPT_TERMINAL_STATUS,
   STEP_KEY_FORMAT,
   WORKTREE_LANDING_OUTCOMES,
@@ -766,6 +770,75 @@ suite("CliJsonResultBuilder", () => {
         status: null,
       },
     ]);
+  });
+
+  test("reports run warnings at the top level without changing success", () => {
+    const warning = {
+      kind: RUN_WARNING_KINDS.FINAL_STEP_QUEUEING_REFUSED,
+      step: "final:8",
+      message: "The final step pass 8 called append_step, but it was refused.",
+    };
+    const warned = buildCliJsonResult({
+      state: makeState([], [], EXECUTION_STATES.COMPLETED, 1_000, 2_000),
+      workspaceRoot,
+      warnings: [warning],
+    });
+    assert.strictEqual(warned.success, true);
+    assert.deepStrictEqual(warned.warnings, [warning]);
+
+    const plain = buildCliJsonResult({
+      state: makeState([], [], EXECUTION_STATES.COMPLETED, 1_000, 2_000),
+      workspaceRoot,
+    });
+    assert.deepStrictEqual(plain.warnings, []);
+    assert.deepStrictEqual(
+      buildCliJsonResult({ workspaceRoot, error: "boom" }).warnings,
+      []
+    );
+  });
+
+  test("reports the end reason at the top level, additively", () => {
+    const completed = buildCliJsonResult({
+      state: makeState([], [], EXECUTION_STATES.COMPLETED, 1_000, 2_000),
+      workspaceRoot,
+    });
+    assert.strictEqual(
+      completed.endReason.kind,
+      RUN_END_REASON_KINDS.COMPLETED
+    );
+    assert.strictEqual(completed.resumable, false);
+    assert.ok(!("resumeAt" in completed));
+
+    const step: WorkflowStep = { prompt: "go" };
+    const quota = buildCliJsonResult({
+      state: makeState(
+        [step],
+        [
+          promptResult(step, STEP_STATUS.FAILED, {
+            error: "You've hit your usage limit. Try again at 7:17 PM.",
+            failureKind: FAILURE_KINDS.HARNESS_ERROR,
+          }),
+        ],
+        EXECUTION_STATES.ERROR,
+        1_000,
+        2_000
+      ),
+      harness: HARNESS_IDS.CODEX_CLI,
+      workspaceRoot,
+    });
+    assert.strictEqual(
+      quota.endReason.kind,
+      RUN_END_REASON_KINDS.HARNESS_QUOTA_EXHAUSTED
+    );
+    assert.strictEqual(quota.endReason.step, "0");
+    assert.strictEqual(quota.resumable, true);
+    assert.ok(quota.resumeAt);
+    assert.strictEqual(quota.nextCommand, quota.endReason.nextCommand);
+    assert.match(quota.nextCommand, /^ctrlyoke continue --workflow /);
+
+    const setup = buildCliJsonResult({ workspaceRoot, error: "bad" });
+    assert.strictEqual(setup.endReason.kind, RUN_END_REASON_KINDS.UNKNOWN);
+    assert.strictEqual(setup.resumable, false);
   });
 
   test("serializes each guardrail stop reason at the run level", () => {

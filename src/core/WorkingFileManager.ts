@@ -73,7 +73,10 @@ import {
   type StepPresetMutation,
 } from "../utils/StepPresetMutation";
 import { pathsEqual } from "../utils/PathCasing";
-import type { ExecutionState } from "../types/DashboardConstants";
+import type {
+  ExecutionState,
+  RunCancelCause,
+} from "../types/DashboardConstants";
 import { Log } from "../utils/Log";
 import { getErrorMessage, hasErrnoCode } from "../utils/ErrorUtils";
 import { ConfigurationUtils } from "../utils/ConfigurationUtils";
@@ -3962,6 +3965,7 @@ export class WorkingFileManager {
         executionEndTime: _diskExecutionEndTime,
         stopReason: _diskStopReason,
         pauseReason: _diskPauseReason,
+        cancelCause: _diskCancelCause,
         ...diskRuntime
       } = workingFile._runtime ?? {};
       void _diskFinalStep;
@@ -3974,6 +3978,7 @@ export class WorkingFileManager {
       void _diskExecutionEndTime;
       void _diskStopReason;
       void _diskPauseReason;
+      void _diskCancelCause;
       workingFile._runtime = {
         ...diskRuntime,
         currentIndex: this.queueAccess.getCurrentIndex(),
@@ -4038,6 +4043,41 @@ export class WorkingFileManager {
       ...(stopReason !== undefined ? { stopReason } : {}),
       ...(pauseReason !== undefined ? { pauseReason } : {}),
     };
+  }
+
+  /**
+   * Record why a run was cancelled, after the cancel has settled. The ordinary
+   * runtime write (`updateWorkingFileDirect`) drops the field, so it ends as
+   * soon as the run starts again. A completed run has nothing to explain and
+   * is left alone.
+   */
+  public static async markCancelCauseAtRun(
+    workspaceFolderPath: string,
+    workflowKey: WorkflowKey,
+    runRef: RunRef,
+    cancelCause: RunCancelCause
+  ): Promise<void> {
+    const workingFilePath = WorkflowPaths.runFilePath(
+      workspaceFolderPath,
+      workflowKey,
+      runRef
+    );
+    await withFileLock(workingFilePath, async () => {
+      const workingFile = await readWorkingFileFromDisk(workingFilePath);
+      const currentRuntime = workingFile._runtime;
+      if (
+        !currentRuntime ||
+        currentRuntime.executionState === EXECUTION_STATES.COMPLETED
+      ) {
+        return;
+      }
+      workingFile._runtime = { ...currentRuntime, cancelCause };
+      await writeWorkingFileAtomicTo(workingFilePath, workingFile, {
+        skipLock: true,
+        operation: "markCancelCauseAtRun",
+        attemptedFields: ["_runtime.cancelCause"],
+      });
+    });
   }
 
   /** Patch persisted worktree lifecycle metadata for an addressed run. */

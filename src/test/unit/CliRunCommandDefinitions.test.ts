@@ -2,7 +2,10 @@ import * as assert from "assert";
 import * as fs from "fs";
 import * as path from "path";
 import { Command } from "commander";
-import { registerRunCommand } from "../../cli/CliRunCommandDefinitions";
+import {
+  registerRunCommand,
+  registerRunScopedCommands,
+} from "../../cli/CliRunCommandDefinitions";
 import { VAR_SUBSTITUTION_POLICY } from "../../utils/VarSubstitutionPolicy";
 
 suite("CLI run command definitions", () => {
@@ -55,6 +58,25 @@ suite("CLI run command definitions", () => {
     const help = runCommand.helpInformation();
     for (const field of Object.keys(VAR_SUBSTITUTION_POLICY)) {
       assert.ok(help.includes(field), `--var help omits ${field}`);
+    }
+  });
+
+  test("--wait-for-quota is registered on run, rerun, continue, and append", () => {
+    const program = new Command();
+    const noop = async () => {};
+    registerRunCommand(program, noop);
+    registerRunScopedCommands(program, {
+      rerun: noop,
+      append: noop,
+      continue: noop,
+    });
+    for (const name of ["run", "rerun", "continue", "append"]) {
+      const command = program.commands.find((entry) => entry.name() === name);
+      assert.ok(command, `${name} should be registered`);
+      assert.ok(
+        command.options.some((option) => option.long === "--wait-for-quota"),
+        `${name} should accept --wait-for-quota`
+      );
     }
   });
 });

@@ -990,7 +990,8 @@ export class RunContinuationService {
    * the one `ChildDefinitionTransaction` checks. A joined child has no file
    * of its own to echo a revision from. Untrusted or orphaned joins are refused before validation.
    */
-  private static async readContinuationTarget(
+  /** Read the run (or joined child) a continuation targets; changes nothing. */
+  static async readContinuationTarget(
     workspaceRoot: string,
     address: RunAddress
   ): Promise<WorkingFile> {

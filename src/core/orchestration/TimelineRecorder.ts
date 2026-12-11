@@ -15,6 +15,12 @@ import { NODE_ERROR_CODES } from "../../types/DashboardConstants";
 import { withFileLock } from "../../utils/FileLockUtils";
 import { streamFileLines } from "../../utils/TextLines";
 import { invalidateRunSummaryFor } from "./RunSummaryCache";
+import {
+  invalidateRunWarningsFor,
+  recordCommittedTimelineEvents,
+  seedInitializedRunWarnings,
+  stampEventsFile,
+} from "./RunWarningsCache";
 import { secretRedactionService } from "../../utils/SecretRedactionService";
 import {
   assertWritableSchema,
@@ -25,6 +31,7 @@ import { migrateToCurrent } from "../../utils/FormatMigrations";
 import { truncateCliEventTextFields } from "../../utils/CliEventText";
 import { writeFileAtomic } from "../../utils/AtomicFileUtils";
 import { runStateWriteOptions } from "../../utils/RunStateWrites";
+import { eventsPathFromManifestPath } from "../../utils/WorkflowPaths";
 import { Log } from "../../utils/Log";
 import { hasErrnoCode, getErrnoCode } from "../../utils/ErrorUtils";
 import type { ChildRunLaunchContext } from "../../types/SubWorkflowTypes";
@@ -43,7 +50,7 @@ export class TimelineRecorder {
   }
 
   static getEventsPathFromManifestPath(manifestPath: string): string {
-    return path.join(path.dirname(manifestPath), this.EVENTS_FILE_NAME);
+    return eventsPathFromManifestPath(manifestPath);
   }
 
   /**
@@ -105,6 +112,11 @@ export class TimelineRecorder {
     await fs.promises.mkdir(runDirectoryPath, { recursive: true });
     await this.writeManifestDirect(manifestPath, manifest);
     await fs.promises.writeFile(eventsPath, "", "utf8");
+    seedInitializedRunWarnings(
+      manifestPath,
+      await stampEventsFile(manifestPath),
+      manifest.nextSequence
+    );
 
     return manifestPath;
   }
@@ -161,7 +173,10 @@ export class TimelineRecorder {
         if (TimelineRecorder.isCommittedRecord(text, nextSequence)) break;
         truncateAt = start;
       }
-      if (truncateAt < size) await handle.truncate(truncateAt);
+      if (truncateAt < size) {
+        await handle.truncate(truncateAt);
+        invalidateRunWarningsFor(manifestPath);
+      }
     } finally {
       await handle.close();
     }
@@ -283,6 +298,7 @@ export class TimelineRecorder {
     try {
       await this.writeManifestDirect(manifestPath, nextManifest);
     } catch (error) {
+      invalidateRunWarningsFor(manifestPath);
       await fs.promises
         .truncate(eventsPath, sizeBeforeAppend)
         .catch((truncateError) =>
@@ -295,6 +311,13 @@ export class TimelineRecorder {
         );
       throw error;
     }
+    recordCommittedTimelineEvents(
+      manifestPath,
+      nextManifest.nextSequence - events.length,
+      nextManifest.nextSequence,
+      events,
+      await stampEventsFile(manifestPath)
+    );
   }
 
   async readEvents(manifestPath: string): Promise<WorkflowTimelineEvent[]> {

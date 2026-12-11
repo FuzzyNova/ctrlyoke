@@ -2489,15 +2489,18 @@ export interface ChildRunRowsUpdatedMessage {
 }
 
 /**
- * The shown child run's summary after it settled. The load-time summary of a
- * bound child reads running, and a settled child is no longer in the live
- * workflow list, so the host sends the final one. Applied only while `run` is
+ * Fresh summary and/or warnings for the run a client is showing (a top-level
+ * run or a run-mode inline child), pushed when it settles, pauses, or its
+ * warnings change without reloading the full view. Applied only while `run` is
  * still the run on screen.
  */
 export interface ShownRunSummaryUpdatedMessage {
   type: typeof MESSAGE_TYPES.SHOWN_RUN_SUMMARY_UPDATED;
   run: import("./SubWorkflowTypes").RunAddress;
-  summary: RunSummary;
+  /** Present when the run's summary changed (settled, paused, etc.). */
+  summary?: RunSummary;
+  /** Present when warnings were refreshed with the summary or changed live. */
+  runWarnings?: import("./CtrlYokeTypes").RunWarning[];
 }
 
 /** One coherent, client-local view of either a lineage draft or a promoted run. */
@@ -2518,6 +2521,11 @@ export interface RunViewLoadedMessage {
   initialPages?: import("../utils/RunViewPagedHistory").RunViewPages;
   runSummaries: RunSummary[];
   childRunRows?: ChildRunRowData[];
+  /**
+   * Warnings the addressed run finished with, such as a final step whose last
+   * pass was refused when it tried to queue more work. Absent when there are none.
+   */
+  runWarnings?: import("./CtrlYokeTypes").RunWarning[];
   /**
    * How each file wrapper's recorded copy compares with its file now, keyed by
    * the wrapper's step key (its stable id, or `finalStep`). Only wrappers that
@@ -4958,6 +4966,7 @@ export type IncomingMessage =
   | RecentWorkflowsMessage
   | RecentWorkflowUpdatedMessage
   | RunSummariesLoadedMessage
+  | ShownRunSummaryUpdatedMessage
   | { type: typeof MESSAGE_TYPES.TEMPLATE_INFO; template: any }
   | TemplateCatalogLoadedMessage
   | {

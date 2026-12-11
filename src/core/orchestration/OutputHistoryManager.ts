@@ -43,6 +43,10 @@ import {
   type ExecutionPhase,
 } from "../../types/DashboardConstants";
 import { Log } from "../../utils/Log";
+import {
+  deriveRunEndReasonFromRunFile,
+  type RunFileEndFields,
+} from "../../utils/RunEndReasonDerivation";
 import { getErrorMessage, hasErrnoCode } from "../../utils/ErrorUtils";
 import { isNewerRunFile } from "../../utils/PersistedSchemaGuard";
 import { readWorkflowLockInspection } from "../../utils/WorkflowLockInspector";
@@ -64,6 +68,9 @@ import type {
 } from "../../types/SubWorkflowTypes";
 import { RunOutputResolver } from "./RunOutputResolver";
 import { RunMetadataScanner } from "./RunMetadataScanner";
+import { createEmptyRunWarningFacts } from "../../utils/RunWarningDerivation";
+import { getOrScanRunWarnings, stampEventsFile } from "./RunWarningsCache";
+import type { RunWarning } from "../../types/CtrlYokeTypes";
 import { WorkflowTokenTotalsReducer } from "./WorkflowTokenTotalsReducer";
 import { observedTotalsFromRunTree } from "../harness/shared/usage/RunTreeManifests";
 import { ObservedHarnessUsageStore } from "../harness/shared/usage/ObservedHarnessUsageStore";
@@ -1027,6 +1034,86 @@ export class OutputHistoryManager {
   }
 
   /**
+   * Record that a ctrlyoke MCP mutation tool refused a call from `target`'s own
+   * harness. The executing host is the timeline's only writer, so the host
+   * calls this when it sees the refusal in the step's tool results.
+   */
+  async appendMcpMutationRefusal(
+    historyFilePath: string,
+    target: OutputExecutionTarget,
+    refusal: { tool: string; reason: string }
+  ): Promise<void> {
+    if (!historyFilePath) {
+      return;
+    }
+    try {
+      await this.timelineRecorder.appendEvents(historyFilePath, [
+        {
+          eventType: TIMELINE_EVENT_TYPES.MCP_MUTATION_REFUSED,
+          timestampMs: Date.now(),
+          target,
+          payload: { tool: refusal.tool, reason: refusal.reason },
+        },
+      ]);
+    } catch (error) {
+      Log.warn(
+        "[OutputHistoryManager] Failed to append MCP mutation refusal to history:",
+        error
+      );
+    }
+  }
+
+  /**
+   * Record that `target` started or stopped waiting for input. The executing
+   * host is the timeline's only writer, so it calls this when its in-memory
+   * awaiting-input flag flips; `ctrlyoke wait` reads it back from the timeline.
+   */
+  async appendAwaitingInputChange(
+    historyFilePath: string,
+    target: OutputExecutionTarget,
+    awaiting: boolean
+  ): Promise<void> {
+    if (!historyFilePath) {
+      return;
+    }
+    try {
+      await this.timelineRecorder.appendEvents(historyFilePath, [
+        {
+          eventType: TIMELINE_EVENT_TYPES.AWAITING_INPUT_CHANGED,
+          timestampMs: Date.now(),
+          target,
+          payload: { awaiting },
+        },
+      ]);
+    } catch (error) {
+      Log.warn(
+        "[OutputHistoryManager] Failed to append awaiting-input change to history:",
+        error
+      );
+    }
+  }
+
+  /** Warnings a run's timeline gives it; see `deriveRunWarnings`. */
+  async findRunWarnings(historyFilePath: string): Promise<RunWarning[]> {
+    if (!historyFilePath) {
+      return [];
+    }
+    // Refusals are appended without awaiting; settle them before reading.
+    await this.timelineRecorder.flushPendingOperations(historyFilePath);
+    const stamp = await stampEventsFile(historyFilePath);
+    return getOrScanRunWarnings(historyFilePath, stamp, async () => {
+      if (stamp === null) {
+        return { facts: createEmptyRunWarningFacts() };
+      }
+      // Recording the next sequence from the events actually streamed keeps an
+      // executing run on the incremental path even if appends land during the
+      // scan, and stamping beforehand guarantees an external write only causes
+      // a conservative miss on the next read.
+      return this.runMetadataScanner.findRunWarningFacts(historyFilePath);
+    });
+  }
+
+  /**
    * Append an authoritative workflow runtime transition.
    */
   async appendRuntimeTransition(
@@ -1747,7 +1834,8 @@ export class OutputHistoryManager {
       worktree,
       worktreeNotice,
       stopReason,
-    } = await this.readRunFileSummaryFields(runFilePath);
+      endReason,
+    } = await this.readRunFileSummaryFields(runFilePath, workflowKey, runRef);
     const runActiveExecutionMs =
       activeExecutionMs ?? manifest.activeExecutionMs;
     return {
@@ -1782,6 +1870,7 @@ export class OutputHistoryManager {
       worktree,
       worktreeNotice,
       stopReason: stopReason ?? manifest.stopReason,
+      ...(endReason ? { endReason } : {}),
     };
   }
 
@@ -1823,7 +1912,11 @@ export class OutputHistoryManager {
    * Also returns the run's own lifecycle state, which `readRunSummary` prefers
    * over the manifest's copy — see the divergence note there.
    */
-  private async readRunFileSummaryFields(runFilePath: string): Promise<{
+  private async readRunFileSummaryFields(
+    runFilePath: string,
+    workflowKey: WorkflowKey,
+    runRef: RunRef
+  ): Promise<{
     executionState?: ExecutionState;
     executionEndTime?: number;
     tokenTotals?: WorkflowTokenTotals;
@@ -1831,6 +1924,7 @@ export class OutputHistoryManager {
     worktree?: WorktreeRunProjection;
     worktreeNotice?: string;
     stopReason?: import("../../types/CtrlYokeTypes").WorkflowStopReason;
+    endReason?: import("../../types/CtrlYokeTypes").RunEndReason;
     primaryHarness?: string;
     primaryModel?: string;
     hasMixedHarnesses: boolean;
@@ -1902,6 +1996,20 @@ export class OutputHistoryManager {
         }
       }
 
+      const settledState = workingFile._runtime?.executionState;
+      // A child run is resumed through its parent, so the top-level resume
+      // command would be wrong for it; it gets no end reason here.
+      const endReason =
+        !childAddress?.child &&
+        (settledState === EXECUTION_STATES.ERROR ||
+          settledState === EXECUTION_STATES.STOPPED)
+          ? deriveRunEndReasonFromRunFile(workingFile as RunFileEndFields, {
+              executionState: settledState,
+              workflowKey,
+              runRef,
+            })
+          : undefined;
+
       return {
         executionState: workingFile._runtime?.executionState,
         executionEndTime: workingFile._runtime?.executionEndTime,
@@ -1910,6 +2018,7 @@ export class OutputHistoryManager {
         worktree: projectWorktreeRuntime(workingFile._runtime?.worktree),
         worktreeNotice: workingFile._runtime?.worktreeNotice,
         stopReason: workingFile._runtime?.stopReason,
+        endReason,
         primaryHarness: mostUsedValue(harnesses),
         primaryModel: mostUsedValue(models),
         hasMixedHarnesses: harnesses.size > 1,

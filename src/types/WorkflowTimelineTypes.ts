@@ -21,6 +21,7 @@ import type {
   WorktreeConfig,
   WorktreeRunProjection,
   WorkflowStopReason,
+  RunEndReason,
   SubWorkflowOutput,
 } from "./CtrlYokeTypes";
 import type { ChildRunLaunchContext } from "./SubWorkflowTypes";
@@ -61,6 +62,8 @@ export const TIMELINE_EVENT_TYPES = {
   RUN_TERMINATED: "runTerminated",
   RUN_IMPORTED: "runImported",
   STATUS_MESSAGE_RECORDED: "statusMessageRecorded",
+  MCP_MUTATION_REFUSED: "mcpMutationRefused",
+  AWAITING_INPUT_CHANGED: "awaitingInputChanged",
   DEFINITION_REVISION_COMMITTED: "definitionRevisionCommitted",
   // Legacy aggregate event retained for read compatibility only.
   STATUS_MESSAGES_UPDATED: "statusMessagesUpdated",
@@ -173,6 +176,12 @@ export interface RunSummary {
   executionState: ExecutionState;
   /** Structured reason when a run ended because an execution guardrail fired. */
   stopReason?: WorkflowStopReason;
+  /**
+   * Why the run ended and how to resume it, derived from the run file with
+   * `deriveRunEndReasonFromRunFile`. Present only for a stopped or errored
+   * top-level run; the dashboard shows it as written.
+   */
+  endReason?: RunEndReason;
   definitionRevision: number;
   stepCount: number;
   /** Step count from the persisted working file, which is current during a run. */
@@ -506,6 +515,34 @@ export interface StatusMessageRecordedEventDraft extends TargetedTimelineEventDr
   };
 }
 
+/**
+ * A ctrlyoke MCP mutation tool refused a call from the step's own harness (see
+ * `McpMutationRefusal`). The target is the step that made the call. Written by
+ * the executing host, which is the timeline's only writer.
+ */
+export interface McpMutationRefusedEventDraft extends TargetedTimelineEventDraftBase {
+  eventType: typeof TIMELINE_EVENT_TYPES.MCP_MUTATION_REFUSED;
+  payload: {
+    /** The refused ctrlyoke MCP tool, e.g. `append_step`. */
+    tool: string;
+    /** Why it was refused, in the server's words. */
+    reason: string;
+  };
+}
+
+/**
+ * The step started or stopped waiting for input (a permission prompt or a
+ * question). The target is the step concerned. Written by the executing host,
+ * which is the timeline's only writer, so other processes (`ctrlyoke wait`)
+ * can see a state that otherwise lives only in that host's memory.
+ */
+export interface AwaitingInputChangedEventDraft extends TargetedTimelineEventDraftBase {
+  eventType: typeof TIMELINE_EVENT_TYPES.AWAITING_INPUT_CHANGED;
+  payload: {
+    awaiting: boolean;
+  };
+}
+
 export interface StatusMessagesUpdatedEventDraft extends TargetedTimelineEventDraftBase {
   eventType: typeof TIMELINE_EVENT_TYPES.STATUS_MESSAGES_UPDATED;
   payload: {
@@ -563,6 +600,8 @@ export type WorkflowTimelineEventDraft =
   | RunTerminatedEventDraft
   | RunImportedEventDraft
   | StatusMessageRecordedEventDraft
+  | McpMutationRefusedEventDraft
+  | AwaitingInputChangedEventDraft
   | StatusMessagesUpdatedEventDraft
   | WorkspaceSnapshotCapturedEventDraft
   | WorkspaceSnapshotUpdatedEventDraft
@@ -683,6 +722,34 @@ export interface StatusMessageRecordedEvent extends TargetedTimelineEventBase {
   };
 }
 
+/**
+ * A ctrlyoke MCP mutation tool refused a call from the step's own harness (see
+ * `McpMutationRefusal`). The target is the step that made the call. Written by
+ * the executing host, which is the timeline's only writer.
+ */
+export interface McpMutationRefusedEvent extends TargetedTimelineEventBase {
+  eventType: typeof TIMELINE_EVENT_TYPES.MCP_MUTATION_REFUSED;
+  payload: {
+    /** The refused ctrlyoke MCP tool, e.g. `append_step`. */
+    tool: string;
+    /** Why it was refused, in the server's words. */
+    reason: string;
+  };
+}
+
+/**
+ * The step started or stopped waiting for input (a permission prompt or a
+ * question). The target is the step concerned. Written by the executing host,
+ * which is the timeline's only writer, so other processes (`ctrlyoke wait`)
+ * can see a state that otherwise lives only in that host's memory.
+ */
+export interface AwaitingInputChangedEvent extends TargetedTimelineEventBase {
+  eventType: typeof TIMELINE_EVENT_TYPES.AWAITING_INPUT_CHANGED;
+  payload: {
+    awaiting: boolean;
+  };
+}
+
 export interface StatusMessagesUpdatedEvent extends TargetedTimelineEventBase {
   eventType: typeof TIMELINE_EVENT_TYPES.STATUS_MESSAGES_UPDATED;
   payload: {
@@ -754,6 +821,8 @@ export type WorkflowTimelineEvent =
   | RunTerminatedEvent
   | RunImportedEvent
   | StatusMessageRecordedEvent
+  | McpMutationRefusedEvent
+  | AwaitingInputChangedEvent
   | StatusMessagesUpdatedEvent
   | WorkspaceSnapshotCapturedEvent
   | WorkspaceSnapshotUpdatedEvent

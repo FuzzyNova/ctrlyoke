@@ -2480,6 +2480,25 @@ export async function hasUncommittedChanges(dir: string): Promise<boolean> {
   return stdout.length > 0;
 }
 
+/**
+ * {@link hasUncommittedChanges} for callers that must not write anything:
+ * `--no-optional-locks` stops `git status` from refreshing the index.
+ */
+export async function hasUncommittedChangesReadOnly(
+  dir: string
+): Promise<boolean> {
+  const { stdout } = await execGit([
+    "--no-optional-locks",
+    "-C",
+    dir,
+    "status",
+    "--porcelain=v1",
+    "--untracked-files=all",
+    "-z",
+  ]);
+  return stdout.length > 0;
+}
+
 /** Count a checkout's staged, unstaged, untracked and conflicted paths. */
 export async function getWorkingTreeCounts(
   dir: string

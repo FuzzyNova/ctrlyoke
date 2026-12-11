@@ -51,6 +51,7 @@ export interface HistoryShowOptions {
   maxEvents?: string;
   summary?: boolean;
   events?: boolean;
+  follow?: boolean;
   json?: boolean;
   color?: boolean;
 }
@@ -84,6 +85,13 @@ export interface HistorySearchOptions {
   fallback?: boolean;
   json?: boolean;
   color?: boolean;
+}
+
+export interface HistoryDeleteOptions {
+  cwd?: string;
+  workflow: string;
+  run?: string;
+  json?: boolean;
 }
 
 export interface HistoryTrashListOptions {
@@ -123,6 +131,7 @@ export interface HistoryCommandHandlers {
   runs(options: HistoryRunsOptions): Promise<void>;
   show(options: HistoryShowOptions): Promise<void>;
   steps(options: HistoryStepsOptions): Promise<void>;
+  delete(options: HistoryDeleteOptions): Promise<void>;
   search(query: string, options: HistorySearchOptions): Promise<void>;
   trash: HistoryTrashCommandHandlers;
 }
@@ -243,6 +252,10 @@ export function registerHistoryCommands(
     )
     .option("--summary", "With --json, emit compact attempt summaries")
     .option("--events", "With --json, emit one record per output event")
+    .option(
+      "--follow",
+      "After the recorded output, keep printing new output until the run settles"
+    )
     .option("--no-color", "Disable color in formatted output")
     .action(async (options: HistoryShowOptions) => handlers.show(options));
 
@@ -314,6 +327,20 @@ export function registerHistoryCommands(
     .action(async (query: string, options: HistorySearchOptions) =>
       handlers.search(query, options)
     );
+
+  history
+    .command("delete")
+    .description(
+      "Move a run, or a whole workflow, to Recently deleted (restore with `history trash restore`)"
+    )
+    .requiredOption(CLI_WORKFLOW_OPTION_FLAGS, CLI_WORKFLOW_OPTION_DESCRIPTION)
+    .option(
+      "--run <ref|runId>",
+      "Run to delete (default: the whole workflow, every run)"
+    )
+    .option(CWD_OPTION_FLAGS, CWD_OPTION_DESCRIPTION)
+    .option("--json", "Output as JSON")
+    .action(async (options: HistoryDeleteOptions) => handlers.delete(options));
 
   registerHistoryTrashCommands(history, handlers.trash);
 }

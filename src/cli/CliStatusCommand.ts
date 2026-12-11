@@ -7,6 +7,7 @@ import {
   type GlobalWorkflowStatusRow,
   type GlobalWorkflowChildStatusRow,
   type GlobalWorkflowStatusWording,
+  type GlobalWorkflowRunningStepRow,
 } from "../core/orchestration/GlobalWorkflowStatusService";
 import { resolveCliWorkflowKey } from "./CliRunSelector";
 import type { RunRef, WorkflowKey } from "../types/CtrlYokeTypes";
@@ -22,6 +23,7 @@ import {
   readWorkflowLockInspection,
 } from "../utils/WorkflowLockInspector";
 import type { WorkflowLockInspection } from "../utils/WorkflowLockInspector";
+import type { RunProgress } from "../core/orchestration/RunProgressRollup";
 import { globalStatusProgressLabel } from "../utils/ctrlyokeToolViews/globalStatusModel";
 import {
   isProcessAlive,
@@ -101,7 +103,8 @@ export async function statusCommand(
     workspace.workspaceRoot,
     workspace.createLineageRepository(),
     CLI_STATUS_WORDING,
-    inspectOnce
+    inspectOnce,
+    { includeProgress: true, now: () => now }
   ).getStatus({
     ...(workflowKey && { workflowKey }),
     ...(options.run && { runRef: options.run as RunRef }),
@@ -245,16 +248,51 @@ function formatStatusTable(workflows: readonly CliStatusWorkflow[]): string {
     depth: number
   ): string[] =>
     children.flatMap((child) => [
-      `${"  ".repeat(depth)}${child.stepName} (${child.child})  ${child.executionState}  ${child.currentStep ?? "—"}/${child.totalSteps}${child.pauseReason ? `  ${child.pauseReason.message}` : ""}`,
+      `${"  ".repeat(depth)}${child.stepName} (${child.child})  ${child.executionState}  ${child.currentStep ?? "—"}/${child.totalSteps}${child.pauseReason ? `  ${child.pauseReason.message}` : ""}${child.progress ? `  ${formatProgress(child.progress)}` : ""}`,
       ...renderChildren(child.children ?? [], depth + 1),
     ]);
   return [
     render(columns),
     ...rows.flatMap((row, index) => [
       render(row),
+      ...(workflows[index].runningSteps ?? []).map(
+        (step) => `  ${formatRunningStep(step)}`
+      ),
       ...renderChildren(workflows[index].children ?? [], 1),
     ]),
   ].join("\n");
+}
+
+/** One running step: where it is, then its progress. */
+function formatRunningStep(step: GlobalWorkflowRunningStepRow): string {
+  const where =
+    step.step === null
+      ? `final pass ${step.finalStepPass}`
+      : `step ${step.step}`;
+  return `${where}${step.name ? ` ${step.name}` : ""}  ${formatProgress(step)}`;
+}
+
+/** `harness/model  elapsed  tokens  last output`, with "—" for what is unknown. */
+function formatProgress(progress: RunProgress): string {
+  const parts = [
+    `${progress.harness ?? "—"}/${progress.model ?? "—"}`,
+    progress.elapsedSeconds === null
+      ? "—"
+      : formatAge(progress.elapsedSeconds * 1000),
+    progress.tokens === undefined
+      ? "— tokens"
+      : `${formatTokenCount(progress.tokens)} tokens`,
+    progress.lastOutputAgoSeconds === undefined
+      ? "no output seen"
+      : `last output ${formatAge(progress.lastOutputAgoSeconds * 1000)} ago`,
+  ];
+  return parts.join("  ");
+}
+
+function formatTokenCount(tokens: number): string {
+  if (tokens < 1000) return String(tokens);
+  if (tokens < 1_000_000) return `${(tokens / 1000).toFixed(1)}k`;
+  return `${(tokens / 1_000_000).toFixed(1)}M`;
 }
 
 /**

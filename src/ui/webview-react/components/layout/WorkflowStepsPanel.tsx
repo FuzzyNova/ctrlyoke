@@ -887,6 +887,7 @@ const WorkflowStepsPanelInner: React.FC<{
     toggleFinalStepFooterExpanded,
   } = useUiStore();
   const isInlineProjection = useIsViewingInlineProjection();
+  const runWarnings = useUiStore((state) => state.runWarnings);
   const {
     isExternallyManaged,
     isLineageReadOnly,
@@ -2266,6 +2267,7 @@ const WorkflowStepsPanelInner: React.FC<{
         onContextMenu={openFinalStepContextMenu}
         {...getFinalStepHarnessModel()}
         latestOutput={finalStepLatestOutput}
+        warnings={runWarnings}
         liveContextWindow={liveFinalStepContextWindow[finalStepLoopCount]}
         overrides={finalStepOverrides}
       />

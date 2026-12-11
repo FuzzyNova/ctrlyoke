@@ -18,8 +18,14 @@
 
 import { namedWorktreeAdmissionIssue } from "./core/ParallelGroupPreflight";
 import { isChildRunAddress } from "./types/SubWorkflowTypes";
+import {
+  deriveRunEndReasonFromRunFile,
+  runEndReasonFields,
+  type RunFileEndFields,
+} from "./utils/RunEndReasonDerivation";
 import { ensureMinFsThreadpoolSize } from "./utils/ThreadPoolBootstrap";
 import { toError } from "./utils/ErrorUtils";
+import { buildMcpMutationRefusalMessage } from "./utils/McpMutationRefusal";
 import { Log } from "./utils/Log";
 import {
   finalTargetKey,
@@ -499,7 +505,10 @@ function assertRunAcceptsMutation(
   const state = context.runExecutionState;
   if (state !== undefined && ACTIVE_EXECUTION_STATES.has(state)) return;
   throw new Error(
-    `${name}: the attached ctrlyoke workflow run is no longer executing (state: ${state ?? EXECUTION_STATES.IDLE}), so nothing was changed. Its queue can only be added to, edited, reordered, or trimmed while the run is live; a settled run's step list is history, and steps written to it would never execute. If this session is a harness left open after its workflow finished, report the remaining work in your reply instead and let the user start a new workflow.`
+    buildMcpMutationRefusalMessage(
+      name,
+      `the attached ctrlyoke workflow run is no longer executing (state: ${state ?? EXECUTION_STATES.IDLE}), so nothing was changed. Its queue can only be added to, edited, reordered, or trimmed while the run is live; a settled run's step list is history, and steps written to it would never execute. If this session is a harness left open after its workflow finished, report the remaining work in your reply instead and let the user start a new workflow.`
+    )
   );
 }
 
@@ -643,6 +652,14 @@ function gateableAppendOffsets(
   }
   return { steps, lanes };
 }
+
+/** States in which `workflow_status` explains how the run ended. */
+const RUN_NOT_EXECUTING_STATES: ReadonlySet<ExecutionState> = new Set([
+  EXECUTION_STATES.COMPLETED,
+  EXECUTION_STATES.STOPPED,
+  EXECUTION_STATES.ERROR,
+  EXECUTION_STATES.PAUSED,
+]);
 
 /** A running workflow step's child, as `workflow_status` reports it. */
 /** The run a tool resolved: its address, with `workflowKey`/`runRef` always the root run's. */
@@ -1072,12 +1089,20 @@ export class CtrlYokeMCPServer {
       throw new Error(`Unknown tool: ${name}`);
     }
     const callingContext = await this.resolveCallingContext(name);
+    const isMutationTool = MCP_WORKFLOW_MUTATION_TOOL_NAMES.some(
+      (toolName) => toolName === name
+    );
     if (!toolAllowed(name, callingContext)) {
-      throw new Error(unavailableToolMessage(name, callingContext));
+      const message = unavailableToolMessage(name, callingContext);
+      // The host recognizes a refused mutation by its prefix (see
+      // `McpMutationRefusal`), so every mutation refusal carries it.
+      throw new Error(
+        isMutationTool
+          ? buildMcpMutationRefusalMessage(name, message.slice(name.length + 2))
+          : message
+      );
     }
-    if (
-      MCP_WORKFLOW_MUTATION_TOOL_NAMES.some((toolName) => toolName === name)
-    ) {
+    if (isMutationTool) {
       assertRunAcceptsMutation(name, callingContext);
     }
     assertMcpSessionIdReferences(name, args);
@@ -1807,6 +1832,33 @@ export class CtrlYokeMCPServer {
   }
 
   /**
+   * Why the selected run is not executing, and how to resume it. Nothing for a
+   * run that is executing, one that never started, or a child run (a child is
+   * resumed through its parent, so a top-level resume command would be wrong).
+   * The stored quota window is not read here: this server must stay free of
+   * the usage store, so a quota stop's reset time comes from the error text.
+   */
+  private endReasonMetadata(
+    selected: { workflowKey: WorkflowKey; runRef: RunRef; address: RunAddress },
+    queueData: RunFileEndFields,
+    executionState: ExecutionState
+  ) {
+    if (
+      selected.address.child ||
+      !RUN_NOT_EXECUTING_STATES.has(executionState)
+    ) {
+      return {};
+    }
+    return runEndReasonFields(
+      deriveRunEndReasonFromRunFile(queueData, {
+        executionState,
+        workflowKey: selected.workflowKey,
+        runRef: selected.runRef,
+      })
+    );
+  }
+
+  /**
    * Handle workflow_status tool invocation
    * Returns queue metadata and a one-row summary per step
    */
@@ -2097,6 +2149,7 @@ export class CtrlYokeMCPServer {
         remainingSteps: isUnlimited(maxSteps) ? -1 : maxSteps - allSteps.length,
         stopReason: runtime.stopReason ?? null,
         ...(runtime.pauseReason ? { pauseReason: runtime.pauseReason } : {}),
+        ...this.endReasonMetadata(selected, queueData, runtime.executionState),
         conditionPresets: summarizeMcpConditionPresets(
           queueData,
           ConfigurationUtils.getDefaultMaxRetries()

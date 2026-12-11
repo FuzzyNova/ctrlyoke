@@ -24,6 +24,8 @@ import { buildDefinitionSnapshot } from "../../core/WorkflowStepSanitizer";
 import { RunContinuationService } from "../../core/orchestration/RunContinuationService";
 import { ConfigurationUtils } from "../../utils/ConfigurationUtils";
 import { clearRunSummaryCache } from "../../core/orchestration/RunSummaryCache";
+import { clearRunWarningsCache } from "../../core/orchestration/RunWarningsCache";
+import { RunMetadataScanner } from "../../core/orchestration/RunMetadataScanner";
 import {
   EXECUTION_PHASES,
   EXECUTION_STATES,
@@ -175,6 +177,7 @@ suite("OutputHistoryManager timeline-backed storage", () => {
   teardown(async () => {
     await manager.flushPendingIndexRefresh();
     clearRunSummaryCache();
+    clearRunWarningsCache();
     await fs.rm(tempWorkspace, { recursive: true, force: true });
   });
 
@@ -1493,6 +1496,320 @@ suite("OutputHistoryManager timeline-backed storage", () => {
       },
     ]);
     assert.strictEqual(output.cliOutput.isStreaming, false);
+  });
+
+  test("records an MCP mutation refusal and derives a warning only for the final step's last pass", async () => {
+    const historyInit = await initTestRun(manager, tempWorkspace, "wf-refusal");
+    const historyFilePath = historyInit.filePath;
+
+    // A run with no refusals reads as warning-free.
+    assert.deepStrictEqual(await manager.findRunWarnings(historyFilePath), []);
+
+    const refusal = {
+      tool: "append_step",
+      reason: "the attached run is no longer executing. Nothing changed.",
+    };
+    await manager.appendMcpMutationRefusal(
+      historyFilePath,
+      { kind: FINAL_STEP_PHASES.FINAL_STEP, loopIndex: 0 },
+      refusal
+    );
+    for (const loopIndex of [0, 1]) {
+      await manager.appendStatusMessage(
+        historyFilePath,
+        { kind: FINAL_STEP_PHASES.FINAL_STEP, loopIndex },
+        { message: `pass ${loopIndex + 1}`, severity: "info", timestamp: 200 }
+      );
+    }
+
+    const events = await recorder.readEvents(historyFilePath);
+    const recorded = events.find(
+      (event) => event.eventType === TIMELINE_EVENT_TYPES.MCP_MUTATION_REFUSED
+    );
+    assert.deepStrictEqual(recorded?.payload, refusal);
+    // Pass 2 ran after the refused pass 1, so nothing was left unqueued.
+    assert.deepStrictEqual(await manager.findRunWarnings(historyFilePath), []);
+
+    await manager.appendMcpMutationRefusal(
+      historyFilePath,
+      { kind: FINAL_STEP_PHASES.FINAL_STEP, loopIndex: 1 },
+      refusal
+    );
+    const warnings = await manager.findRunWarnings(historyFilePath);
+    assert.strictEqual(warnings.length, 1);
+    assert.strictEqual(warnings[0].step, "final:2");
+
+    // The refusal is not output: history still loads and drops it.
+    const history = await manager.loadHistory(historyFilePath);
+    assert.strictEqual(
+      history.orderedEntries.some(
+        (entry) => entry.kind !== OUTPUT_HISTORY_KINDS.STATUS
+      ),
+      false
+    );
+  });
+
+  test("caches settled run warnings across repeat loads and rescans when events.jsonl grows", async () => {
+    const historyInit = await initTestRun(
+      manager,
+      tempWorkspace,
+      "wf-refusal-cache"
+    );
+    const historyFilePath = historyInit.filePath;
+    await manager.appendStatusMessage(
+      historyFilePath,
+      { kind: FINAL_STEP_PHASES.FINAL_STEP, loopIndex: 0 },
+      { message: "pass 1", severity: "info", timestamp: 200 }
+    );
+    // Start cold (simulating a settled run loaded after restart or eviction).
+    clearRunWarningsCache();
+
+    const originalScan = RunMetadataScanner.prototype.findRunWarningFacts;
+    let scanCount = 0;
+    RunMetadataScanner.prototype.findRunWarningFacts = async function (
+      this: RunMetadataScanner,
+      manifestPath: string
+    ) {
+      scanCount += 1;
+      return originalScan.call(this, manifestPath);
+    };
+    try {
+      assert.deepStrictEqual(
+        await manager.findRunWarnings(historyFilePath),
+        []
+      );
+      assert.strictEqual(scanCount, 1, "first cold load scans once");
+
+      // Second load of the unchanged settled run must hit the cache.
+      const secondManager = new OutputHistoryManager(tempWorkspace);
+      assert.deepStrictEqual(
+        await secondManager.findRunWarnings(historyFilePath),
+        []
+      );
+      assert.strictEqual(
+        scanCount,
+        1,
+        "repeat load of an unchanged settled run must not re-scan the timeline"
+      );
+
+      // Simulate another process (e.g. CLI) growing events.jsonl with a refusal.
+      const eventsPath =
+        TimelineRecorder.getEventsPathFromManifestPath(historyFilePath);
+      await fs.appendFile(
+        eventsPath,
+        `${JSON.stringify({
+          eventType: TIMELINE_EVENT_TYPES.MCP_MUTATION_REFUSED,
+          workflowId: historyInit.workflowKey,
+          runId: 1,
+          sequence: 99,
+          timestampMs: 300,
+          target: { kind: FINAL_STEP_PHASES.FINAL_STEP, loopIndex: 0 },
+          payload: {
+            tool: "append_step",
+            reason: "the attached run is no longer executing.",
+          },
+        })}\n`,
+        "utf8"
+      );
+
+      const manifest = JSON.parse(await fs.readFile(historyFilePath, "utf8"));
+      const uncommitted = await originalScan.call(
+        new RunMetadataScanner(),
+        historyFilePath
+      );
+      assert.deepStrictEqual(uncommitted.facts.refusals, []);
+      assert.ok(uncommitted.nextSequence! <= manifest.nextSequence);
+      manifest.nextSequence = 100;
+      await fs.writeFile(historyFilePath, JSON.stringify(manifest));
+
+      const refreshed = await secondManager.findRunWarnings(historyFilePath);
+      assert.strictEqual(
+        scanCount,
+        2,
+        "growing events.jsonl must trigger a rescan"
+      );
+      assert.strictEqual(refreshed.length, 1);
+      assert.strictEqual(refreshed[0].step, "final:1");
+
+      // Subsequent load of the now-settled grown timeline hits the cache again.
+      assert.strictEqual(
+        (await secondManager.findRunWarnings(historyFilePath)).length,
+        1
+      );
+      assert.strictEqual(scanCount, 2);
+    } finally {
+      RunMetadataScanner.prototype.findRunWarningFacts = originalScan;
+    }
+  });
+
+  test("derives warnings incrementally for an executing run without scanning events.jsonl", async () => {
+    const originalScan = RunMetadataScanner.prototype.findRunWarningFacts;
+    let scanCount = 0;
+    RunMetadataScanner.prototype.findRunWarningFacts = async function (
+      this: RunMetadataScanner,
+      manifestPath: string
+    ) {
+      scanCount += 1;
+      return originalScan.call(this, manifestPath);
+    };
+    try {
+      const historyInit = await initTestRun(
+        manager,
+        tempWorkspace,
+        "wf-incremental-warnings"
+      );
+      const historyFilePath = historyInit.filePath;
+      const reader = new OutputHistoryManager(tempWorkspace);
+
+      assert.deepStrictEqual(await reader.findRunWarnings(historyFilePath), []);
+      assert.strictEqual(scanCount, 0);
+
+      await manager.appendMcpMutationRefusal(
+        historyFilePath,
+        { kind: FINAL_STEP_PHASES.FINAL_STEP, loopIndex: 0 },
+        {
+          tool: "append_step",
+          reason: "the attached run is no longer executing.",
+        }
+      );
+
+      const warnings = await reader.findRunWarnings(historyFilePath);
+      assert.strictEqual(warnings.length, 1);
+      assert.strictEqual(warnings[0].step, "final:1");
+      assert.strictEqual(
+        scanCount,
+        0,
+        "in-process appends must update warnings incrementally without scanning"
+      );
+
+      // A later final-step pass clears the warning incrementally too.
+      await manager.appendStatusMessage(
+        historyFilePath,
+        { kind: FINAL_STEP_PHASES.FINAL_STEP, loopIndex: 1 },
+        { message: "pass 2", severity: "info", timestamp: 400 }
+      );
+      assert.deepStrictEqual(await reader.findRunWarnings(historyFilePath), []);
+      assert.strictEqual(scanCount, 0);
+    } finally {
+      RunMetadataScanner.prototype.findRunWarningFacts = originalScan;
+    }
+  });
+
+  test("converges an unseeded executing run back onto the incremental path in one scan even when appends land mid-scan", async () => {
+    const historyInit = await initTestRun(
+      manager,
+      tempWorkspace,
+      "wf-cold-converge"
+    );
+    const historyFilePath = historyInit.filePath;
+    await manager.appendStatusMessage(
+      historyFilePath,
+      { kind: FINAL_STEP_PHASES.FINAL_STEP, loopIndex: 0 },
+      { message: "pass 1 start", severity: "info", timestamp: 200 }
+    );
+    // Drop the seeded entry to simulate a resumed run, host reload, or LRU eviction.
+    clearRunWarningsCache();
+
+    const originalScan = RunMetadataScanner.prototype.findRunWarningFacts;
+    let scanCount = 0;
+    let enteredScan!: () => void;
+    const scanStarted = new Promise<void>((resolve) => {
+      enteredScan = resolve;
+    });
+    let releaseScan!: () => void;
+    const scanGate = new Promise<void>((resolve) => {
+      releaseScan = resolve;
+    });
+
+    RunMetadataScanner.prototype.findRunWarningFacts = async function (
+      this: RunMetadataScanner,
+      manifestPath: string
+    ) {
+      scanCount += 1;
+      const result = await originalScan.call(this, manifestPath);
+      if (scanCount === 1) {
+        enteredScan();
+        await scanGate;
+      }
+      return result;
+    };
+
+    try {
+      const reader = new OutputHistoryManager(tempWorkspace);
+      const firstRead = reader.findRunWarnings(historyFilePath);
+      await scanStarted;
+
+      // Appends land while the cold scan is in flight (after the scan already
+      // reached EOF on pass 1 start).
+      await manager.appendMcpMutationRefusal(
+        historyFilePath,
+        { kind: FINAL_STEP_PHASES.FINAL_STEP, loopIndex: 0 },
+        {
+          tool: "append_step",
+          reason: "the attached run is no longer executing.",
+        }
+      );
+      await manager.appendStatusMessage(
+        historyFilePath,
+        { kind: FINAL_STEP_PHASES.FINAL_STEP, loopIndex: 0 },
+        { message: "pass 1 chunk", severity: "info", timestamp: 300 }
+      );
+
+      releaseScan();
+      const afterConverge = await firstRead;
+      assert.strictEqual(scanCount, 1);
+      assert.strictEqual(afterConverge.length, 1);
+      assert.strictEqual(afterConverge[0].step, "final:1");
+
+      // Subsequent reads and appends stay on the incremental path with zero new scans.
+      assert.strictEqual(
+        (await reader.findRunWarnings(historyFilePath)).length,
+        1
+      );
+      await manager.appendStatusMessage(
+        historyFilePath,
+        { kind: FINAL_STEP_PHASES.FINAL_STEP, loopIndex: 1 },
+        { message: "pass 2", severity: "info", timestamp: 400 }
+      );
+      assert.deepStrictEqual(await reader.findRunWarnings(historyFilePath), []);
+      assert.strictEqual(
+        scanCount,
+        1,
+        "an unseeded executing run must converge to incremental updates with exactly one scan"
+      );
+    } finally {
+      RunMetadataScanner.prototype.findRunWarningFacts = originalScan;
+    }
+  });
+
+  test("records awaiting-input changes in the timeline without adding output", async () => {
+    const historyInit = await initTestRun(
+      manager,
+      tempWorkspace,
+      "wf-awaiting"
+    );
+    const historyFilePath = historyInit.filePath;
+    const target = { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 2 } as const;
+
+    await manager.appendAwaitingInputChange(historyFilePath, target, true);
+    await manager.appendAwaitingInputChange(historyFilePath, target, false);
+
+    const recorded = (await recorder.readEvents(historyFilePath)).filter(
+      (event) => event.eventType === TIMELINE_EVENT_TYPES.AWAITING_INPUT_CHANGED
+    );
+    assert.deepStrictEqual(
+      recorded.map((event) => [event.target, event.payload]),
+      [
+        [target, { awaiting: true }],
+        [target, { awaiting: false }],
+      ]
+    );
+    // Not output, not a warning: history loads as if it were absent.
+    const history = await manager.loadHistory(historyFilePath);
+    assert.strictEqual(history.orderedEntries.length, 0);
+    assert.deepStrictEqual(await manager.findRunWarnings(historyFilePath), []);
+    // No path, no write, no throw.
+    await manager.appendAwaitingInputChange("", target, true);
   });
 
   test("records authoritative workflow runtime transitions without affecting history projection", async () => {

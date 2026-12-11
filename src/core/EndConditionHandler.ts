@@ -10,6 +10,7 @@ import {
   CONDITION_ACTIONS,
   DEFAULT_COMPARE_SOURCE,
   DEFAULT_SCRIPT_OPERATOR,
+  END_CONDITION_FAILURE_TEXT,
   FINAL_STEP_PHASES,
   RETRY_KINDS,
   RETRY_PROMPT_SEND_DISPOSITIONS,
@@ -302,8 +303,8 @@ export class EndConditionHandler {
         );
         const headline =
           maxRetries > 0 || retryCount > 0
-            ? `End condition failed after ${retryCount} retries.`
-            : "End condition validation failed.";
+            ? `${END_CONDITION_FAILURE_TEXT.PREFIX} after ${retryCount} retries.`
+            : END_CONDITION_FAILURE_TEXT.VALIDATION_FAILED;
         const comparisonReason = evaluationResult.comparisonReason
           ? `${evaluationResult.comparisonReason}\n\n`
           : "";

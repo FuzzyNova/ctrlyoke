@@ -166,6 +166,7 @@ import {
   INSERT_STEP_SOURCES,
   INSERT_STEP_SOURCE_LABELS,
   type InsertStepSource,
+  type RunCancelCause,
 } from "../types/DashboardConstants";
 import {
   buildSubWorkflowReferenceStep,
@@ -240,6 +241,7 @@ import {
 } from "../utils/SecretResolver";
 import { OutputHistoryManager } from "./orchestration/OutputHistoryManager";
 import { clearRunSummaryCache } from "./orchestration/RunSummaryCache";
+import { clearRunWarningsCache } from "./orchestration/RunWarningsCache";
 import { EndConditionEvaluator } from "./EndConditionEvaluator";
 import * as WorkflowPaths from "../utils/WorkflowPaths";
 import { changesMessageRunAddress } from "../utils/ChangesMessageRunAddress";
@@ -844,6 +846,9 @@ export class WorkflowOrchestrator
           this.runViewPublisherInstance?.scheduleShownChildSummary(child);
         }
       },
+      runSummaryChanged: (run) => {
+        this.runViewPublisherInstance?.scheduleShownRunSummary(run);
+      },
       viewAddressChanged: (clientId) =>
         this.runViewPublisherInstance?.dropClientPin(clientId),
       viewAddressUpdated: (clientId) => {
@@ -1277,6 +1282,14 @@ export class WorkflowOrchestrator
           this.PANEL_CLIENT_ID
         );
       },
+      notifyExternalRunSummaryChanged: (run, options) => {
+        this.runViewPublisherInstance?.scheduleShownRunSummary(run, options);
+      },
+      notifyExternalRunWarningsChanged: (run, warnings) => {
+        this.runViewPublisherInstance?.publishShownRunWarnings(run, warnings);
+      },
+      hasExternalRunViewer: (run) =>
+        this.runViewPublisherInstance?.hasViewerForRun(run) ?? false,
       workspaceRoot: this.currentWorkspaceFolderPath,
       saveState: () => this.saveState(),
       getOutputHistoryManager: () => this.getOutputHistoryManager(),
@@ -9009,14 +9022,17 @@ export class WorkflowOrchestrator
   // Dispose
   // ─────────────────────────────────────────────────────────────────────────
 
-  /** Gracefully stop active instances and flush durable state before disposal. */
-  async shutdown(): Promise<void> {
+  /**
+   * Gracefully stop active instances and flush durable state before disposal.
+   * `cause` is recorded on each run this cancels (see `WorkflowInstance.shutdown`).
+   */
+  async shutdown(cause?: RunCancelCause): Promise<void> {
     const instances = new Set([
       ...this.instances.values(),
       ...this.retiredInstances.values(),
     ]);
     const results = await Promise.allSettled(
-      [...instances].map((instance) => instance.shutdown())
+      [...instances].map((instance) => instance.shutdown(cause))
     );
     for (const result of results) {
       if (result.status === "rejected") {
@@ -9095,9 +9111,10 @@ export class WorkflowOrchestrator
     // Cancels any in-flight provider quota probe so its subprocess cannot
     // outlive the host (workspace close, extension deactivate).
     this.harnessUsageService?.dispose();
-    // The run-summary cache is module-level, so nothing else drops it when the
-    // host tears down (workspace close, extension deactivate).
+    // The run-summary and warnings caches are module-level, so nothing else
+    // drops them when the host tears down (workspace close, extension deactivate).
     clearRunSummaryCache();
+    clearRunWarningsCache();
     Log.debug("[WorkflowOrchestrator] WorkflowOrchestrator disposed");
   }
 

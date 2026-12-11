@@ -9,6 +9,7 @@ import * as fs from "fs";
 import * as path from "path";
 import {
   type RunRef,
+  type RunWarning,
   type WorkflowKey,
   type WorkflowLineageViewAddress,
   type WorkflowViewAddress,
@@ -19,11 +20,13 @@ import {
 } from "../../types/CtrlYokeTypes";
 import {
   ACTIVE_EXECUTION_STATES,
+  EXECUTION_STATES,
   MESSAGE_TYPES,
   NODE_ERROR_CODES,
   RUN_DEFINITION_INTEGRITY,
   RUN_UNAVAILABLE_NOTICES,
   WORKFLOW_VIEW_ADDRESS_KIND,
+  type ExecutionState,
 } from "../../types/DashboardConstants";
 import { WorkingFileManager } from "../WorkingFileManager";
 import {
@@ -36,9 +39,12 @@ import type {
   RunSummariesLoadedMessage,
   RunViewLoadedMessage,
   RunViewPagesLoadedMessage,
+  ShownRunSummaryUpdatedMessage,
   WorkflowViewIdentityMessage,
 } from "../../types/WebviewMessageTypes";
 import { Log } from "../../utils/Log";
+import { pathsEqual, resolvedPathKey } from "../../utils/PathCasing";
+import { sameRunWarnings } from "../../utils/RunWarningDerivation";
 import { noteMemoryActivity } from "../../utils/MemoryDiagnostics";
 import { getErrorMessage, hasErrnoCode } from "../../utils/ErrorUtils";
 import { secretRedactionService } from "../../utils/SecretRedactionService";
@@ -81,6 +87,10 @@ import {
 } from "../../utils/WorkingFileMetadata";
 import type { RunLifecycleViewPort } from "./RunLifecycleService";
 import { RunHistoryCache, type RunHistoryCacheLimits } from "./RunHistoryCache";
+import {
+  onRunWarningsChanged,
+  type RunWarningsChangedEvent,
+} from "./RunWarningsCache";
 
 /** The active-workflow id announced for a child view no live instance serves. */
 const CHILD_RUN_VIEW_WORKFLOW_ID_PREFIX = "child-run-view:";
@@ -88,6 +98,11 @@ const CHILD_RUN_VIEW_WORKFLOW_ID_PREFIX = "child-run-view:";
 /** Whether a live state's execution state is one of {@link ACTIVE_EXECUTION_STATES}. */
 function isActiveExecutionState(state: string): boolean {
   return [...ACTIVE_EXECUTION_STATES].some((active) => active === state);
+}
+
+/** Whether a run has reached a state whose summary push is ready without retrying. */
+function isSettledOrPausedExecutionState(state: ExecutionState): boolean {
+  return isTerminalExecutionState(state) || state === EXECUTION_STATES.PAUSED;
 }
 
 export interface DefinitionRollbackInvalidation {
@@ -192,6 +207,7 @@ interface AddressedRunView {
   definitionChangedOutside?: RunViewLoadedMessage["definitionChangedOutside"];
   shownRunSummary?: RunViewLoadedMessage["shownRunSummary"];
   childRunRows?: RunViewLoadedMessage["childRunRows"];
+  runWarnings?: RunViewLoadedMessage["runWarnings"];
   resolvedWorkflowSources?: RunViewLoadedMessage["resolvedWorkflowSources"];
 }
 
@@ -280,6 +296,33 @@ export class RunViewPublisher implements RunLifecycleViewPort {
     string,
     ReturnType<typeof setTimeout>
   >();
+  private readonly summaryRetryWaiters = new Map<string, () => void>();
+  private readonly coldWarningScansInFlight = new Map<
+    string,
+    { rerun: boolean; run: RunAddress; manifestPath: string }
+  >();
+
+  private cancelChildRowTimer(key: string): void {
+    const pending = this.childRowTimers.get(key);
+    if (pending) clearTimeout(pending);
+    this.childRowTimers.delete(key);
+    const cancelWaiter = this.summaryRetryWaiters.get(key);
+    if (cancelWaiter) {
+      this.summaryRetryWaiters.delete(key);
+      cancelWaiter();
+    }
+  }
+
+  /** Whether any connected dashboard client currently displays `run`. */
+  hasViewerForRun(run: RunAddress): boolean {
+    for (const [clientId] of this.host.registry.getViewMessageSinks()) {
+      const shown = this.shownRunOfClient(clientId);
+      if (shown && WorkflowPaths.isSameRunAddress(shown, run)) {
+        return true;
+      }
+    }
+    return false;
+  }
 
   /** A child attempt was deleted: drop its cached row and the rows of anything beneath it. */
   forgetChildRun(child: ChildRunAddress): void {
@@ -305,32 +348,127 @@ export class RunViewPublisher implements RunLifecycleViewPort {
 
   /**
    * A child run settled: send its final summary to every client showing it.
-   * Coalesced like the rows, which also lets the run file's final write land
-   * before it is read.
+   * Delegates to {@link scheduleShownRunSummary}.
    */
   scheduleShownChildSummary(child: ChildRunAddress): void {
+    this.scheduleShownRunSummary(child);
+  }
+
+  /**
+   * A run (top-level or inline child) settled or paused: send its fresh
+   * summary (including `endReason`) and warnings to every client showing it.
+   * Coalesced by default, which also lets the run file's final write land
+   * before it is read.
+   */
+  scheduleShownRunSummary(
+    run: RunAddress,
+    options?: { immediate?: boolean }
+  ): void {
+    if (this.disposed) return;
     for (const [clientId] of this.host.registry.getViewMessageSinks()) {
       const shown = this.shownRunOfClient(clientId);
+      if (!shown || !WorkflowPaths.isSameRunAddress(shown, run)) continue;
       const timerKey = `${clientId}:summary`;
-      if (
-        !shown ||
-        !WorkflowPaths.isSameRunAddress(shown, child) ||
-        this.childRowTimers.has(timerKey)
-      )
+      if (options?.immediate) {
+        this.cancelChildRowTimer(timerKey);
+        this.cancelChildRowTimer(`${clientId}:summary-retry`);
+        void this.publishShownRunSummary(clientId, run);
         continue;
+      }
+      if (this.childRowTimers.has(timerKey)) continue;
       this.childRowTimers.set(
         timerKey,
         setTimeout(() => {
           this.childRowTimers.delete(timerKey);
-          void this.publishShownChildSummary(clientId, child);
+          void this.publishShownRunSummary(clientId, run);
         }, CHILD_ROWS_THROTTLE_MS)
       );
     }
   }
 
-  private async publishShownChildSummary(
+  /** Push live warning updates directly to every client showing `run`. */
+  publishShownRunWarnings(run: RunAddress, runWarnings: RunWarning[]): void {
+    if (this.disposed) return;
+    const message: ShownRunSummaryUpdatedMessage = {
+      type: MESSAGE_TYPES.SHOWN_RUN_SUMMARY_UPDATED,
+      run,
+      runWarnings,
+    };
+    for (const [clientId, send] of this.host.registry.getViewMessageSinks()) {
+      const shown = this.shownRunOfClient(clientId);
+      if (!shown || !WorkflowPaths.isSameRunAddress(shown, run)) continue;
+      send(message);
+    }
+  }
+
+  private handleRunWarningsChanged(event: RunWarningsChangedEvent): void {
+    if (this.disposed || !this.host.workspaceRoot) return;
+    const run = WorkflowPaths.runAddressOfManifestPath(event.manifestPath);
+    if (!run) return;
+    const expectedManifest = WorkflowPaths.runAddressManifestPath(
+      this.host.workspaceRoot,
+      run
+    );
+    if (!pathsEqual(event.manifestPath, expectedManifest)) return;
+
+    if (!this.hasViewerForRun(run)) return;
+
+    if (event.warnings !== undefined) {
+      this.publishShownRunWarnings(run, event.warnings);
+      return;
+    }
+    const key = resolvedPathKey(event.manifestPath);
+    const existing = this.coldWarningScansInFlight.get(key);
+    if (existing) {
+      existing.rerun = true;
+      return;
+    }
+    const state = { rerun: false, run, manifestPath: event.manifestPath };
+    this.coldWarningScansInFlight.set(key, state);
+    void this.drainColdWarningScan(key, state);
+  }
+
+  private async drainColdWarningScan(
+    key: string,
+    state: { rerun: boolean; run: RunAddress; manifestPath: string }
+  ): Promise<void> {
+    let lastPublished: RunWarning[] | undefined;
+    try {
+      for (;;) {
+        state.rerun = false;
+        const root = this.host.workspaceRoot;
+        if (this.disposed || !root || !this.hasViewerForRun(state.run)) {
+          return;
+        }
+        const history = new OutputHistoryManager(root);
+        const warnings = await history
+          .findRunWarnings(state.manifestPath)
+          .catch(() => undefined);
+        if (this.disposed) {
+          return;
+        }
+        if (
+          warnings !== undefined &&
+          (lastPublished === undefined ||
+            !sameRunWarnings(lastPublished, warnings))
+        ) {
+          lastPublished = warnings;
+          this.publishShownRunWarnings(state.run, warnings);
+        }
+        if (!state.rerun) {
+          return;
+        }
+      }
+    } finally {
+      if (this.coldWarningScansInFlight.get(key) === state) {
+        this.coldWarningScansInFlight.delete(key);
+      }
+    }
+  }
+
+  private async publishShownRunSummary(
     clientId: string,
-    child: ChildRunAddress
+    run: RunAddress
   ): Promise<void> {
     const root = this.host.workspaceRoot;
     if (!root) return;
@@ -338,33 +476,42 @@ export class RunViewPublisher implements RunLifecycleViewPort {
       // A dispose() while a read is in flight must not arm the retry or push.
       if (this.disposed) return false;
       const shown = this.shownRunOfClient(clientId);
-      return !!shown && WorkflowPaths.isSameRunAddress(shown, child);
+      return !!shown && WorkflowPaths.isSameRunAddress(shown, run);
     };
     if (!stillShown()) return;
     const history = new OutputHistoryManager(root);
-    let summary = await history.getRunSummaryAtAddress(child);
+    let summary = await history.getRunSummaryAtAddress(run);
     if (
       summary &&
-      !isTerminalExecutionState(summary.executionState) &&
+      !isSettledOrPausedExecutionState(summary.executionState) &&
       stillShown()
     ) {
       const timerKey = `${clientId}:summary-retry`;
-      await new Promise<void>((resolve) => {
+      this.cancelChildRowTimer(timerKey);
+      const shouldRetry = await new Promise<boolean>((resolve) => {
         const timer = setTimeout(() => {
           this.childRowTimers.delete(timerKey);
-          resolve();
+          this.summaryRetryWaiters.delete(timerKey);
+          resolve(true);
         }, CHILD_ROWS_THROTTLE_MS);
         this.childRowTimers.set(timerKey, timer);
+        this.summaryRetryWaiters.set(timerKey, () => resolve(false));
       });
-      if (!stillShown()) return;
-      summary = await history.getRunSummaryAtAddress(child);
+      if (!shouldRetry || !stillShown()) return;
+      summary = await history.getRunSummaryAtAddress(run);
     }
     if (!summary || !stillShown()) return;
-    this.host.registry.getViewMessageSinks().get(clientId)?.({
+    const runWarnings = await history
+      .findRunWarnings(history.getHistoryFilePath(run))
+      .catch(() => []);
+    if (!stillShown()) return;
+    const message: ShownRunSummaryUpdatedMessage = {
       type: MESSAGE_TYPES.SHOWN_RUN_SUMMARY_UPDATED,
-      run: child,
+      run,
       summary,
-    });
+      runWarnings,
+    };
+    this.host.registry.getViewMessageSinks().get(clientId)?.(message);
   }
 
   private scheduleRowsForClient(clientId: string, run: RunAddress): void {
@@ -424,6 +571,7 @@ export class RunViewPublisher implements RunLifecycleViewPort {
   >();
 
   private readonly sourceCheck: Pick<ResolvedWorkflowSourceCheck, "check">;
+  private readonly unsubscribeWarningsChanged: () => void;
 
   constructor(
     private readonly host: RunViewPublisherHost,
@@ -438,6 +586,9 @@ export class RunViewPublisher implements RunLifecycleViewPort {
       options.historyCacheLimits,
       options.pagingThresholdBytes
     );
+    this.unsubscribeWarningsChanged = onRunWarningsChanged((event) => {
+      this.handleRunWarningsChanged(event);
+    });
   }
 
   private beginLoad(clientId: string): symbol {
@@ -470,8 +621,15 @@ export class RunViewPublisher implements RunLifecycleViewPort {
 
   dispose(): void {
     this.disposed = true;
-    for (const timer of this.childRowTimers.values()) clearTimeout(timer);
-    this.childRowTimers.clear();
+    this.unsubscribeWarningsChanged();
+    for (const key of [...this.childRowTimers.keys()]) {
+      this.cancelChildRowTimer(key);
+    }
+    for (const cancelWaiter of this.summaryRetryWaiters.values()) {
+      cancelWaiter();
+    }
+    this.summaryRetryWaiters.clear();
+    this.coldWarningScansInFlight.clear();
     this.rowRuns.clear();
     this.deferredRowEvictions.clear();
     this.loadTokens.clear();
@@ -519,9 +677,8 @@ export class RunViewPublisher implements RunLifecycleViewPort {
       `${clientId}:summary`,
       `${clientId}:summary-retry`,
     ]) {
-      const timer = this.childRowTimers.get(key);
-      if (timer) clearTimeout(timer);
-      this.childRowTimers.delete(key);
+      // Also settles a pending summary-retry waiter, so its publish returns.
+      this.cancelChildRowTimer(key);
     }
   }
 
@@ -1111,10 +1268,17 @@ export class RunViewPublisher implements RunLifecycleViewPort {
       );
       return undefined;
     });
+    // Display only: a timeline that cannot be read simply shows no warning.
+    const runWarnings = historyRun
+      ? await historyManager
+          .findRunWarnings(historyManager.getHistoryFilePath(historyRun))
+          .catch(() => [])
+      : [];
     return {
       workingFile,
       history,
       runSummaries,
+      ...(runWarnings.length > 0 ? { runWarnings } : {}),
       ...(historyRun
         ? {
             childRunRows: await this.childRunRowReader.read(
@@ -1562,6 +1726,7 @@ export class RunViewPublisher implements RunLifecycleViewPort {
         : {}),
       runSummaries: view.runSummaries,
       childRunRows: view.childRunRows,
+      ...(view.runWarnings ? { runWarnings: view.runWarnings } : {}),
       ...(view.shownRunSummary
         ? { shownRunSummary: view.shownRunSummary }
         : {}),

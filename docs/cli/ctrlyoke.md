@@ -6,9 +6,10 @@ the authoritative option list of any command.
 ```text
 ctrlyoke run [file] [--run <ref|runId>] [--child <selector>] [options]
 ctrlyoke status [--workflow <key-or-name>] [--run <ref>] [--cwd <path>] [--json]
+ctrlyoke wait --workflow <key-or-name> [--run <ref|runId>] [--until settled|step-change|attention] [--timeout <seconds>] [--expect-start [seconds]] [--cwd <path>] [--json]
 ctrlyoke rerun --workflow <key-or-name> [--from <ref|runId>] [options]
-ctrlyoke append [file] --workflow <key-or-name> --run <ref|runId> [--child <selector>] [--prompt <text>] [options]
-ctrlyoke continue --workflow <key-or-name> --run <ref|runId> [--child <selector>] [options]
+ctrlyoke append [file] --workflow <key-or-name> --run <ref|runId> [--child <selector>] [--prompt <text>] [--dry-run] [--json] [options]
+ctrlyoke continue --workflow <key-or-name> --run <ref|runId> [--child <selector>] [--dry-run] [--json] [options]
 ctrlyoke validate <file> [--harness <id> | --all-installed-harnesses] [--strict [policy]] [--json]
 ctrlyoke commit [--model <model>] [--hint <text>] [--print-only] [--all] [--yes] [--cwd <path>]
 ctrlyoke about [--json]
@@ -22,8 +23,9 @@ ctrlyoke history relink <oldPath> <newPath> [--yes]
 ctrlyoke history list [--cwd <path>] [--all] [--include-tests] [--state <state...>] [--since <when>] [--sort latest|name] [--limit <n>] [--json]
 ctrlyoke history runs --workflow <key-or-name> [--cwd <path>] [--json]
 ctrlyoke history steps --workflow <key-or-name> [--run <ref|runId>] [--child <selector>] [--json] [--full-prompts]
-ctrlyoke history show --workflow <key-or-name> [--run <ref|runId>] [--child <selector>] [--step <selector>] [--attempt <n|latest|all>] [--json] [--summary|--events]
+ctrlyoke history show --workflow <key-or-name> [--run <ref|runId>] [--child <selector>] [--step <selector>] [--attempt <n|latest|all>] [--follow] [--json] [--summary|--events]
 ctrlyoke history search <query> [filters] [--json]
+ctrlyoke history delete --workflow <key-or-name> [--run <ref|runId>] [--cwd <path>] [--json]
 ctrlyoke history trash list|restore <id>|purge <id>|empty [--yes]
 ctrlyoke export --workflow <key-or-name> [--run <ref|runId>] --out <dir> [--with-snapshots] [--with-stream-deltas] [--no-changes] [--force] [--cwd <path>] [--json]
 ctrlyoke import <bundleDir> [--name <name>] [--again] [--continue] [--changes <worktree|checkout|skip>] [--cwd <path>] [--json]
@@ -128,7 +130,116 @@ fields as MCP `global_status` (including its optional recursive `children`), plu
 - `pid`, `lastHeartbeat`, `heartbeatAgeMs`: taken from `runner.json` whenever it
   exists, including stale locks; `null` when it has none.
 
+Each executing step and each running lane (a child run) also shows what it is
+doing, so a silent lane is easy to tell from a busy one. Text output prints
+`harness/model`, elapsed time, tokens so far, and how long ago the last output
+arrived, for example `claude-cli/opus-5  10m  150.0k tokens  last output 5s ago`.
+A `—` means the value is not known yet. JSON adds these optional fields:
+
+- `runningSteps[]` on a row: the run's own executing prompt and script steps
+  (several in a parallel group), each with `step` (1-based, or `null` for a
+  final-step pass), `finalStepPass`, `name`, `harness`, `model`,
+  `elapsedSeconds`, `tokens`, `lastOutputAt` and `lastOutputAgoSeconds`.
+  Sub-workflow steps appear as `children` instead.
+- `progress` on a child row: the same fields for the lane, plus `attempts`. A
+  lane's `harness` and `model` come from its running steps, and are `"mixed"`
+  when they differ. `tokens` is the lane's settled total plus the running
+  step's latest reading from `live-usage.json`.
+
+`lastOutputAt` is the newer of the run's `events.jsonl` modification time and the
+step's latest `live-usage.json` reading (epoch milliseconds). A lane has its own
+timeline, so its value is specific to that lane; steps running side by side in
+one run share a timeline, so their value is run-wide. The fields are left out,
+not zeroed, when unknown. MCP `global_status` does not include them.
+
 Use `--run` with `--workflow` to inspect a specific run.
+
+## `ctrlyoke wait`
+
+Block until a run that another process owns settles, changes step, or needs
+attention. Use it when something else (the dashboard, a terminal, a CI job)
+executes a run and you want to know when to act, without polling `status`.
+
+```bash
+ctrlyoke wait --workflow release
+ctrlyoke wait --workflow release --run run-2026-10-03T12-00-00-000Z --until attention --timeout 600
+ctrlyoke wait --workflow release --until step-change --json
+```
+
+`wait` only reads: it watches the run file, `runner.json`, and the timeline,
+and never takes the runner lock or changes the run. Without `--run` it watches
+the latest run.
+
+`--until` chooses what ends the wait:
+
+- `settled` (the default): the run completed, ended with an error or a stop,
+  or paused. A run that has already settled returns at once. A run that still
+  says it is running but whose runner has gone (a dead process or a heartbeat
+  older than 30 seconds, or no lock for a few seconds) counts as settled and
+  interrupted.
+- `step-change`: a step, a member of a parallel group, a sub-workflow step, or
+  a final-step pass started or ended. The state when `wait` starts is the
+  baseline, so only later changes count. If the run settles first, `wait`
+  returns as `settled`.
+- `attention`: a step or final-step pass failed while the run is still going,
+  a pause was requested, the usage guard paused the run, or a step started
+  waiting for input (a permission prompt or a question). Like `step-change`,
+  it reports only what is new: whatever already needed attention when `wait`
+  started is the baseline and does not return, so a supervisor can call
+  `wait --until attention` in a loop without it returning at once for a lane
+  that failed earlier. A run that is already paused, or has already settled,
+  still returns at once as `settled`, and so does one that settles first. A
+  sub-workflow lane is seen through its step in the parent run.
+
+`--timeout <seconds>` gives up after that long. There is no limit by default.
+
+`--expect-start [seconds]` is for waiting on a restart you have just begun,
+for example `ctrlyoke continue ... &` followed by `ctrlyoke wait`. The new
+process takes a moment to claim the run, so `wait` can otherwise read the old
+settled state and return. With this flag, a settled or idle run with no live
+runner counts as not yet started for that many seconds (30 when you give no
+value). `wait` carries on as soon as the run is running, using the state it
+finds then as the baseline, and returns as `settled` if the time passes
+without a runner appearing. Without the flag, a settled run returns at once.
+
+If `wait` cannot read the run for a moment, because a file is being replaced
+or is locked, it keeps the last state it saw and tries again. It exits with
+`2` only after 30 seconds of failed reads in a row.
+
+The exit code says what `wait` returned on:
+
+| Code | Meaning                                                              |
+| ---- | -------------------------------------------------------------------- |
+| `0`  | The run settled as completed                                         |
+| `7`  | The run settled any other way (error, stopped, paused, interrupted)  |
+| `8`  | `--until step-change` saw a change                                   |
+| `9`  | `--until attention` saw something needing attention, run still going |
+| `10` | `--timeout` elapsed                                                  |
+| `2`  | Usage error, including a workflow or run that does not exist         |
+
+Text output is one line, for example `Run run-2026-10-03T12-00-00-000Z
+completed.`. When the run settled without completing, a second line gives the
+reason and the command that resumes it, as `run` and `continue` print.
+
+With `--json`, `wait` prints one document with `schemaVersion: 1`,
+`success`, `command` (always `"wait"`), `workflowKey`, `runRef`, `until`, `returnedOn` (`settled`,
+`step-change`, `attention`, or `timeout`), `status` (the run's execution state
+at the last read), `runnerAlive`, `currentStep` (zero-based), and
+`waitedSeconds`. A `step-change` or `attention` return adds `event` (`kind`
+and `step`; `events` lists every change seen in the same read), where `step` is
+spelled as `history show --step` takes it (`3` or `final:2`). A settled run adds
+the same `endReason`, `resumable`, `resumeAt`, and `nextCommand` fields that
+`history runs --json` rows carry, plus `warnings` (empty unless the run
+completed with warnings, as described under `run`). In text mode a run that
+completed with warnings prints a yellow `Completed with warnings` line for each
+one after the completion line.
+
+Whether a step is waiting for input is recorded by the process that executes
+the run, in the run's timeline, as an `awaiting-input` event that names the
+step. `--until attention` can therefore see it, but only for a step whose
+harness reports the wait to ctrlyoke (permission and question notifications,
+or an approval ctrlyoke itself is holding for a headless step). A harness that
+shows its prompt without telling ctrlyoke is not seen.
 
 ## Exit codes
 
@@ -141,6 +252,10 @@ Use `--run` with `--workflow` to inspect a specific run.
 | `4`  | A step failed with a timeout that is not a configured execution guardrail                                                                                                                       |
 | `5`  | Interrupted with Ctrl+C, `SIGTERM` or a closed output pipe; the run is stopped and its runner lock released                                                                                     |
 | `6`  | The run stopped after reaching a configured execution guardrail                                                                                                                                 |
+| `7`  | `ctrlyoke wait` only: the run settled in any state other than completed (error, stopped, paused, or interrupted)                                                                                |
+| `8`  | `ctrlyoke wait` only: `--until step-change` saw a step, lane, or final-step pass start or end                                                                                                   |
+| `9`  | `ctrlyoke wait` only: `--until attention` saw something that needs a look while the run is still going                                                                                          |
+| `10` | `ctrlyoke wait` only: `--timeout` elapsed first                                                                                                                                                 |
 
 ## `ctrlyoke run`
 
@@ -166,6 +281,7 @@ Pass either a file or `--prompt`, not both. `--run` and `--child` are accepted o
 | `--resume-session`           | Resume the existing session by default; workflow level, add `--force resume-session` to apply to every step                                                                                                                                                                                                |
 | `--no-resume-session`        | Start a new session by default, ignoring any existing session; workflow level, add `--force resume-session` to apply to every step                                                                                                                                                                         |
 | `--dry-run`                  | Print the redacted execution preview and its diagnostics without starting a harness                                                                                                                                                                                                                        |
+| `--wait-for-quota`           | If a step fails on a harness usage limit with a known reset time, pause the run until the reset and then run that step again, for this invocation only. See [Waiting for a quota reset](#waiting-for-a-quota-reset). Also on `rerun`, `append`, and `continue`                                             |
 | `--headless`                 | Force headless mode at workflow level; add `--force headless` to apply to every step                                                                                                                                                                                                                       |
 | `--interactive`              | Force interactive mode at workflow level; add `--force interactive` to apply to every step                                                                                                                                                                                                                 |
 | `--sandbox` / `--no-sandbox` | Turn ctrlyoke's terminal sandbox on or off at workflow level; add `--force sandbox` to apply to every step. `--sandbox` fails on a harness that can't sandbox; `--no-sandbox` passes each harness's off switch. See [Sandboxing](/workflows/permissions#sandboxing)                                        |
@@ -232,7 +348,42 @@ the `finalStep` result, `subWorkflowRuns` for child runs (a child's own children
 `error`. Queue children use `stepId`; a final-step child uses its 1-based
 `pass`. Each child names its `child` selector and `attempt` beneath the top-level
 run, which `--child <child>#<attempt>` selects. This field is additive within
-schema version 1. The `workflowKey` and `runRef`
+schema version 1.
+
+The record also says why the run ended and what to do next:
+
+- `endReason`: an object with `kind` (`completed`, `stepFailed`,
+  `endConditionFailed`, `harnessQuotaExhausted`, `harnessError`,
+  `harnessNotFound`, `worktreeSetup`, `worktreeCollision`, `interrupted`,
+  `guardrail`, `hostShutdown`, `paused`, or `unknown`), the failing step as `--step` spells it
+  (`step`, such as `3` or `final:2`), the harness's own `message` when there is
+  one, `resumable`, `resumeAt`, and `nextCommand`.
+- `resumable`: `true` when `ctrlyoke continue` picks the run up with nothing to
+  fix first.
+- `resumeAt`: when the harness's usage limit resets, as an ISO timestamp.
+  Present only for a usage-limit stop or a usage-guard pause whose time is known.
+- `nextCommand`: the exact `ctrlyoke continue --workflow … --run …` command, or
+  a short note on what to fix first.
+
+The last three repeat the fields of `endReason` at the top level. The reason is
+worked out from what the run already stores, so exit codes are unchanged. In
+text mode, a run that did not complete ends with one line giving the same
+reason and next command (hidden by `--quiet`). Stopping a CLI run with Ctrl+C
+reports `interrupted`; `hostShutdown` is reported (for example by `history
+runs`) for a run that VS Code or the hosted dashboard server was executing when
+it shut down.
+
+The record also carries `warnings`, an array that is empty for most runs. Each
+entry has a `kind`, a one-sentence `message`, and the `step` it is about. A
+warning never changes `success` or the exit code. Today the only kind is
+`finalStepQueueingRefused`: the final step's last pass asked ctrlyoke to add,
+edit, remove, or reorder steps and was refused (for example because the run was
+no longer executing), so the work it planned was never queued. In text mode the
+run still prints "Workflow completed successfully", followed by a yellow
+`Completed with warnings` line for each warning (hidden by `--quiet`). The
+dashboard shows the same warning above the final step's status row.
+
+The `workflowKey` and `runRef`
 feed directly into `history show`, `rerun`, `append`, `continue`, and the
 `step` commands. Diagnostics go to `.ctrlyoke/logs/ctrlyoke-cli-<timestamp>.log`,
 never to stdout.
@@ -324,6 +475,13 @@ the child, running the appended steps. The JSON result includes a pasteable
 `child` selector.
 File-child follow-ups stay in this run only; Re-run of the parent reads the file again.
 
+### Preview an append
+
+Add `--dry-run` to see what the append would run and what would stop it,
+without changing anything. It reads the file or prompt, shows the new steps
+after the steps the run would resume, and reports the same preflight problems
+as `ctrlyoke continue --dry-run` (see below). The run file is not written.
+
 ## `ctrlyoke continue`
 
 Continuing a usage-guard pause pushes through the affected harness window until it resets. With automatic resume enabled, a CLI run waits in process until reset; Ctrl+C leaves it paused.
@@ -352,6 +510,92 @@ Session options are available on `run` only. For `run`, property overrides set
 workflow values by default, and `--force <flag>` applies selected flags to
 every step. For `append` and `continue`, shared execution overrides affect
 pending work at workflow scope without `--force`.
+
+### Waiting for a quota reset
+
+Add `--wait-for-quota` to `run`, `rerun`, `append`, or `continue` to ride out a
+harness usage limit without turning on the usage guard. When a step, a parallel
+lane, or a final-step pass fails with its harness's own usage-limit error and
+the reset time is known, the run **pauses** instead of ending `error`. The
+failed attempt is recorded, and the step goes back to pending. The run holds
+its runner lock while it waits, so `ctrlyoke status`, `ctrlyoke wait`, the MCP
+server, and the dashboard show a paused run with a `resumeAt` time, and a second
+`ctrlyoke continue` is refused as for any live run. At the reset time (plus the
+one-minute margin the usage guard uses), the same process resumes the run and
+the step runs again as a new attempt. If it hits the limit again, the run
+pauses again for the new reset time.
+
+The reset time is the harness's stored quota window when it reports the window
+exhausted, and otherwise the time named in the error text ("try again at
+7:17 PM"). The error is recognized by the step's own harness (Codex and Claude
+Code today), so a Codex step under a Claude default is handled correctly.
+
+- The pause happens before the step's `errorBehavior` applies: a usage limit
+  does not use up retries, and `onError: continue` does not skip the step.
+- In a parallel group, the run pauses only when every lane that failed hit a
+  usage limit. If another lane failed for any other reason, the run ends
+  `error` as it would without the flag. Lanes that were cancelled because the
+  group stops at its first failure run again when the run resumes.
+- A final-step pass that hit the limit runs again under its own pass number.
+  Steps it queued before failing run first, as with `ctrlyoke continue`.
+- A reset time is trusted only if it is at most eight days away (the longest
+  known usage window, a week, plus a day). A run that already paused once does
+  not pause again for the same harness when the new reset is about a day after
+  the previous one, which is what a provider still refusing just after a reset
+  like "7pm" produces. In both cases the run ends `error` as it would without
+  the flag.
+- The flag applies to this invocation only and never writes usage-guard
+  settings. Without it, a usage-limit failure ends the run `error` as before,
+  and the `endReason`, `resumeAt`, and `nextCommand` fields (see `--json`) say
+  when and how to resume. With the flag but no known reset time, the run also
+  ends `error`, and its closing line says the reset time is unknown.
+- The "will resume at" line goes to stdout, or to stderr under `--json` and
+  `--quiet`, so a script sees why the process is waiting.
+- Ctrl+C while waiting stops the wait and exits. The run stays paused, and you
+  can resume it later with `ctrlyoke continue`.
+- It covers the run's own steps, lanes, and final-step passes. A usage limit
+  inside a [sub-workflow](/workflows/sub-workflow-steps) step is not covered: the
+  child run ends `error` and the parent step fails as it would without the flag.
+
+### Preview what `continue` will do
+
+`--dry-run` shows what `continue` would run, and why, without changing
+anything: it takes no runner lock, writes no run file, creates no worktree, and
+runs no Git command that writes.
+
+```bash
+ctrlyoke continue --workflow release --run 7 --dry-run
+ctrlyoke continue --workflow release --run 7 --dry-run --json
+```
+
+The preview lists:
+
+- **Steps to run**, with the reason for each: `pending` (not started),
+  `cancelled` (stopped mid-step; a cancelled workflow step reattaches to its
+  child run), `failed` (rewound to be retried), or `interrupted` (started by a
+  process that has since exited). It uses the same rules `continue` applies, so
+  a parallel group shows only the lanes that run again, and a stopped child run
+  is listed with its own steps.
+- **Managed worktrees**, for each run or child that uses one: `reused` (the
+  checkout is still there, with whether it has uncommitted changes),
+  `recreated` (the directory is gone and is rebuilt from its branch), or
+  `created` (a new one).
+- **Preflight problems** that would make the real command fail at once: a
+  managed worktree conflict (a directory at the managed path that Git does not
+  know, a branch checked out in the source checkout or at an unexpected path, a
+  removed source checkout, or a worktree record written by a newer ctrlyoke
+  version), a runner lock held by a live process, a workflow draft or pending
+  edit, a run that cannot be continued (for example, one that has completed),
+  and a stored usage window that is already exhausted for a harness a step or
+  the final step will use (with the time it resets).
+
+The exit code is `0` when nothing blocks the command and `2`, the code a refused
+`continue` reports, when something does. `--json` prints one object with
+`schemaVersion: 1`, `dryRun`, `command`, `workflowKey`, `runRef`, `run` (its
+`steps`, `settledStepCount`, `finalStep`, `worktree`, and each reattached
+child), `appended` (`append` only), `problems`, and `ok`. A problem has a
+`kind`, a `message`, `blocking`, and, for an exhausted usage window, `harness`
+and `resumeAt`.
 
 ### Continue after a stop and edit pending work
 
@@ -745,7 +989,11 @@ ctrlyoke history runs --workflow release --json
 
 The text output includes each run's numeric ID and stable reference, which can
 be passed to commands that accept `--run` or `--from`. The JSON form is an
-array of the stable `RunSummary` records used by the dashboard.
+array of the stable `RunSummary` records used by the dashboard. Each record
+also carries `endReason`, `resumable`, `resumeAt`, and `nextCommand`, as
+described under [`run` JSON output](#json-output), and `warnings`. Only a run
+that completed has its timeline read for warnings, so every other run shows an
+empty array.
 
 ## `ctrlyoke history steps`
 
@@ -769,7 +1017,7 @@ not counted as attempts of their own.
 
 JSON output is one object with `runRef`, `steps[]`, and `finalStep`. Each queue
 step carries its `selector`, `index`, `name`, `state`, `harness`, `model`,
-`elapsedSeconds`, `attempts`, and `prompt`; a step that is or was linked to a step preset also has `preset`; a queue step that will run next in a
+`elapsedSeconds`, `attempts`, and `prompt`; a sub-workflow step reports its latest child attempt instead of its own (empty) values: `harness` and `model` are the child's steps' recorded values, or `"mixed"` when they differ; `elapsedSeconds` is the step's start-to-finish time, or the time since it started while it runs; `attempts` is the child attempt number; and `totalTokens` is the child run's token total when recorded. A step that is or was linked to a step preset also has `preset`; a queue step that will run next in a
 non-terminal run also has `next: true`. Absent values are `null`.
 `finalStep` uses `selector: "final"` and lists `passes[]`, one per final-step
 pass, each with its own `selector` (`final:1`, `final:2`, …), `pass`, `state`,
@@ -842,6 +1090,40 @@ ctrlyoke history show --workflow release --step 2 --path src/core --limit 4000
 ctrlyoke history show --workflow release --step 2 --tail 4000
 ctrlyoke history show --workflow release --step 2 --max-events 20
 ```
+
+### Watching a run as it executes
+
+Add `--follow` to keep watching a run that another process is executing, such
+as a `continue` in a background shell or a run started from VS Code. The command
+first prints exactly what `history show` prints now, then keeps printing new
+output as it arrives, across steps, parallel members (each line prefixed with
+the member's `[N step name]`, as in live `ctrlyoke run` output), and final-step
+passes. It exits `0` when the run settles (completed, failed, stopped, or
+paused) after printing the last output, and also when the run's runner is gone
+while the run still claims to be executing, in which case it prints
+`Run interrupted: its runner is no longer alive`. Press Ctrl+C to stop watching;
+that also exits `0`. On a run that has already settled it prints the recorded
+output and exits at once. It only reads the run's files and never takes the
+runner lock.
+
+```bash
+ctrlyoke history show --workflow release --follow
+ctrlyoke history show --workflow release --run 7 --step 2 --follow
+ctrlyoke history show --workflow release --follow --kind response
+ctrlyoke history show --workflow release --follow --json --events
+```
+
+`--step`, `--kind`, `--path`, `--child` and `--no-color` apply to the followed
+output as they do to the recorded output. With `--child`, the follow tracks that
+child run: it ends when the child settles, whether or not its parent is still
+running, and keeps going while the child runs even if its parent is stopped. A
+child has no runner lock of its own, so whether its runner is alive comes from
+the parent's lock. With `--json`, `--follow` requires
+`--events` and writes one record per output event, the same shape as
+`history show --json --events`, so the stream can be piped into a processor. A
+selector that has no fixed target (`running`, `latest`, `final:latest`) and the
+`--attempt`, `--limit`, `--cursor` and `--tail` paging flags cannot be combined
+with `--follow` and fail with exit code `2`.
 
 When a selected queue step has no attempt at all, the command reports its
 state from the run's working file, one line per such step, such as
@@ -934,6 +1216,44 @@ required literal may parse every candidate document.
 `--json` emits one versioned JSON result blob bounded by `--limit` (up to 100
 results). This is deliberately different from `history show --json`, which
 emits NDJSON because a run can contain an unbounded stream of attempts.
+
+## `ctrlyoke history delete`
+
+Move one run, or a whole workflow, to Recently deleted without opening the
+dashboard:
+
+```bash
+ctrlyoke history delete --workflow release --run 7
+ctrlyoke history delete --workflow release
+```
+
+With `--run`, only that run moves. Without it, the whole workflow and every run
+in it moves, so `--run` is never defaulted to the latest run here. Nothing is
+erased: the command prints an entry id and the matching
+`ctrlyoke history trash restore <id>` command, so it does not ask first.
+
+It refuses a run that is executing, including one running in another process
+or in the dashboard, and a run with a running or paused sub-workflow run. Stop
+it first, then delete. A run that another workflow uses as prior context, or
+that has a pending rewind, is refused too. Usage errors and refusals exit with
+code `2`.
+
+`--json` prints one document:
+
+```json
+{
+  "schemaVersion": 1,
+  "deleted": {
+    "kind": "run",
+    "workflowKey": "release-2026-09-30T00-02-13-403",
+    "runRef": "run-2026-09-30T00-02-13-403Z",
+    "trashEntryId": "2026-09-30T00-02-13-403Z-1a2b3c4d",
+    "restoreCommand": "ctrlyoke history trash restore 2026-09-30T00-02-13-403Z-1a2b3c4d"
+  }
+}
+```
+
+`kind` is `run` or `lineage`; `runRef` is present only for a run.
 
 ## `ctrlyoke history trash`
 

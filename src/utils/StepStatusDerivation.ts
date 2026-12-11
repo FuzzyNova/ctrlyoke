@@ -90,6 +90,169 @@ export function getTerminalFailureRetry(
     : { headIndex: index, resetIndices: [index], inParallelGroup: false };
 }
 
+/**
+ * What continuing a STOPPED run rewinds: the cancelled steps that return to
+ * pending and the queue index the run re-enters at.
+ */
+export interface CancelledContinuationRewind {
+  headIndex: number;
+  resetIndices: number[];
+}
+
+/**
+ * The rewind that continuation applies to a stopped run's cancelled steps, or
+ * `undefined` when nothing is rewound. `isRewound(index)` says whether the
+ * step at `index` returns to pending: a cancelled workflow step with a
+ * recorded child run, or any cancelled step when a child itself is continued.
+ *
+ * A parallel group is re-entered when the run stopped at its join (the step
+ * before the head is its last member) or inside it; the group open at the head
+ * is checked first, because it may start right after a joined group. Outside a
+ * group only the step before the head can be rewound. The live queue and the
+ * `continue --dry-run` preview both apply this one plan.
+ */
+export function getCancelledContinuationRewind(
+  state: {
+    currentIndex: number;
+    steps: readonly unknown[];
+    parallelGroups: readonly ParallelGroupBounds[];
+  },
+  isRewound: (index: number) => boolean
+): CancelledContinuationRewind | undefined {
+  const head = state.currentIndex;
+  const index = head - 1;
+  const joinedGroup = state.parallelGroups.find(
+    (candidate) => candidate.endIndex === index
+  );
+  const openGroup = state.parallelGroups.find(
+    (candidate) => head >= candidate.startIndex && head <= candidate.endIndex
+  );
+  for (const group of [openGroup, joinedGroup]) {
+    if (!group) continue;
+    const members: number[] = [];
+    for (let member = group.startIndex; member <= group.endIndex; member++) {
+      if (isRewound(member)) members.push(member);
+    }
+    if (members.length > 0) {
+      return { headIndex: group.startIndex, resetIndices: members };
+    }
+  }
+  if (
+    state.steps[index] === undefined ||
+    state.parallelGroups.some(
+      (group) => index >= group.startIndex && index <= group.endIndex
+    ) ||
+    !isRewound(index)
+  ) {
+    return undefined;
+  }
+  return { headIndex: index, resetIndices: [index] };
+}
+
+/** Minimal final-step runtime shape needed by continuation planning. */
+export interface FinalStepRuntimeLike {
+  phase: FinalStepPhase;
+  loopCount: number;
+  status?: StepStatus;
+  startedAt?: number;
+  completedAt?: number;
+}
+
+/**
+ * Whether `runtime` records a final-step pass that already settled (completed
+ * or skipped in the `finalStep` phase). A multi-pass run sitting in the
+ * `queue` phase after an earlier pass appended steps still has its next pass
+ * ahead of it, even though `status`/`completedAt` carry the previous pass.
+ */
+export function isFinalStepPassSettled(
+  runtime: FinalStepRuntimeLike | undefined
+): boolean {
+  return (
+    runtime !== undefined &&
+    runtime.phase === FINAL_STEP_PHASES.FINAL_STEP &&
+    (runtime.status === STEP_STATUS.COMPLETED ||
+      runtime.status === STEP_STATUS.SKIPPED)
+  );
+}
+
+/**
+ * Next persisted `finalStep` runtime after `prepareFinalStepContinuation`
+ * advances a settled pass to `nextLoopIndex`, or `undefined` when nothing
+ * changes. Used by `PromptQueue.prepareFinalStepContinuation`.
+ */
+export function advanceFinalStepRuntimeForContinuation<
+  T extends FinalStepRuntimeLike,
+>(runtime: T | undefined, nextLoopIndex: number): T | undefined {
+  if (!runtime || nextLoopIndex <= runtime.loopCount) {
+    return undefined;
+  }
+  return {
+    ...runtime,
+    phase: FINAL_STEP_PHASES.QUEUE,
+    loopCount: nextLoopIndex,
+    status: STEP_STATUS.COMPLETED,
+  };
+}
+
+/** Why the final step runs on the next continuation. */
+export const FINAL_STEP_CONTINUATION_OUTCOMES = {
+  PENDING: "pending",
+  FAILED: "failed",
+  CANCELLED: "cancelled",
+  INTERRUPTED: "interrupted",
+} as const;
+export type FinalStepContinuationOutcome =
+  (typeof FINAL_STEP_CONTINUATION_OUTCOMES)[keyof typeof FINAL_STEP_CONTINUATION_OUTCOMES];
+
+export interface FinalStepContinuationPlan {
+  willRun: boolean;
+  outcome?: FinalStepContinuationOutcome;
+}
+
+/**
+ * Whether the workflow's `finalStep` will run on the next continuation and
+ * why. Applies the same phase/settlement rules as
+ * `WorkflowStartupPipeline.prepareFinalStepContinuation`,
+ * `PromptQueue.prepareFinalStepContinuation`, and `WorkflowExecutor`'s loop.
+ */
+export function getFinalStepContinuationPlan(input: {
+  hasEnabledFinalStep: boolean;
+  runtime: FinalStepRuntimeLike | undefined;
+  queueWillRun: boolean;
+}): FinalStepContinuationPlan {
+  if (!input.hasEnabledFinalStep) {
+    return { willRun: false };
+  }
+  const { runtime, queueWillRun } = input;
+  if (runtime && isFinalStepPassSettled(runtime)) {
+    if (!queueWillRun) {
+      return { willRun: false };
+    }
+    return {
+      willRun: true,
+      outcome: FINAL_STEP_CONTINUATION_OUTCOMES.PENDING,
+    };
+  }
+  if (!runtime || runtime.phase === FINAL_STEP_PHASES.QUEUE) {
+    return {
+      willRun: true,
+      outcome: FINAL_STEP_CONTINUATION_OUTCOMES.PENDING,
+    };
+  }
+  const outcome: FinalStepContinuationOutcome =
+    runtime.status === STEP_STATUS.FAILED
+      ? FINAL_STEP_CONTINUATION_OUTCOMES.FAILED
+      : runtime.status === STEP_STATUS.CANCELLED
+        ? FINAL_STEP_CONTINUATION_OUTCOMES.CANCELLED
+        : runtime.startedAt !== undefined && runtime.completedAt === undefined
+          ? FINAL_STEP_CONTINUATION_OUTCOMES.INTERRUPTED
+          : FINAL_STEP_CONTINUATION_OUTCOMES.PENDING;
+  return {
+    willRun: true,
+    outcome,
+  };
+}
+
 /** Steps whose attempt history must stay attached to their position. */
 export interface ProtectedTerminalFailure {
   indices: readonly number[];

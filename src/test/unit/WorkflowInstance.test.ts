@@ -21,16 +21,22 @@ import { ScriptProcessRunner } from "../../core/orchestration/ScriptProcessRunne
 import { WorkflowStartupPipeline } from "../../core/orchestration/WorkflowStartupPipeline";
 import { PlatformAdapter } from "../../platform/PlatformAdapter";
 import {
+  APPROVAL_DECISIONS,
   CLI_EVENT_TYPES,
   ACTION_TYPES,
   CONTEXT_RESOLUTION_FAILURE_MODES,
+  DERIVED_NOTIFICATION_EVENTS,
   EXECUTION_MODES,
   EXECUTION_PHASES,
   EXECUTION_STATES,
   FINAL_STEP_PHASES,
+  HEADLESS_APPROVAL_POLICIES,
   HEADLESS_STEER_DELIVERIES,
+  HOOK_EVENT_NAMES,
+  WORKFLOW_ATTEMPT_COMMANDS,
   MESSAGE_TYPES,
   PARALLEL_GROUP_ADMISSION,
+  RUN_CANCEL_CAUSES,
   STEP_STATUS,
   HARNESS_IDS,
   STATUS_MESSAGE_SEVERITY,
@@ -63,6 +69,7 @@ import type { HeadlessControlTargetMessage } from "../../types/WebviewMessageTyp
 import { PostMessageDashboardSink } from "../../ui/PostMessageDashboardSink";
 import { TIMELINE_EVENT_TYPES } from "../../types/WorkflowTimelineTypes";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
+import { writeTrustedRunFile } from "../helpers/trustedRunFile";
 import { parseAtReferences } from "../../utils/FileReferenceParser";
 import type { OutputHistoryManager } from "../../core/orchestration/OutputHistoryManager";
 import { WorkflowLineageRepository } from "../../core/orchestration/WorkflowLineageRepository";
@@ -2235,6 +2242,141 @@ suite("WorkflowInstance runtime transitions", () => {
       );
     } finally {
       await instance?.outputHistoryManager.flushPendingIndexRefresh();
+      await fs.rm(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  test("shutdown records the host-shutdown cause on the run it cancelled", async () => {
+    const platform = new MockPlatform();
+    const tempDir = await fs.mkdtemp(
+      path.join(os.tmpdir(), "ctrlyoke-shutdown-cause-")
+    );
+    let instance: WorkflowInstance | undefined;
+
+    try {
+      instance = new WorkflowInstance(
+        platform,
+        undefined,
+        new MockIntegrationFactory(platform),
+        () => new MockHarnessIntegration(undefined, false),
+        () => {},
+        () => {},
+        tempDir
+      );
+      const steps: PromptStep[] = [{ prompt: "one" }, { prompt: "two" }];
+      const workingFilePath = await instance.promptQueue.createWorkingFile(
+        "shutdown-cause",
+        steps,
+        tempDir
+      );
+      instance.promptQueue.loadPrompts({ steps }, workingFilePath);
+      // The run's file lives at its own address, which the queue does not
+      // carry for a draft-built fixture.
+      const workflowKey = "shutdown-cause-2026-01-01T00-00-00" as WorkflowKey;
+      const runRef = "run-2026-01-01T00-00-00-000Z" as RunRef;
+      const runFilePath = WorkflowPaths.runFilePath(
+        tempDir,
+        workflowKey,
+        runRef
+      );
+      await writeTrustedRunFile(runFilePath, {
+        steps,
+        _runtime: { currentIndex: 0, executionState: EXECUTION_STATES.RUNNING },
+      });
+      (instance as any).getRunAddress = () => ({ workflowKey, runRef });
+      await startQueueExecution(instance);
+
+      await instance.shutdown(RUN_CANCEL_CAUSES.HOST_SHUTDOWN);
+
+      const persisted = JSON.parse(await fs.readFile(runFilePath, "utf8"));
+      assert.strictEqual(
+        persisted._runtime.cancelCause,
+        RUN_CANCEL_CAUSES.HOST_SHUTDOWN
+      );
+    } finally {
+      await instance?.outputHistoryManager.flushPendingIndexRefresh();
+      await fs.rm(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  test("shutdown without a cause (the CLI's Ctrl+C) records no cancel cause", async () => {
+    const platform = new MockPlatform();
+    const tempDir = await fs.mkdtemp(
+      path.join(os.tmpdir(), "ctrlyoke-shutdown-nocause-cli-")
+    );
+    let instance: WorkflowInstance | undefined;
+
+    try {
+      instance = new WorkflowInstance(
+        platform,
+        undefined,
+        new MockIntegrationFactory(platform),
+        () => new MockHarnessIntegration(undefined, false),
+        () => {},
+        () => {},
+        tempDir
+      );
+      const steps: PromptStep[] = [{ prompt: "one" }, { prompt: "two" }];
+      const workingFilePath = await instance.promptQueue.createWorkingFile(
+        "shutdown-nocause-cli",
+        steps,
+        tempDir
+      );
+      instance.promptQueue.loadPrompts({ steps }, workingFilePath);
+      const workflowKey = "shutdown-nocause-2026-01-01T00-00-00" as WorkflowKey;
+      const runRef = "run-2026-01-01T00-00-00-000Z" as RunRef;
+      const runFilePath = WorkflowPaths.runFilePath(
+        tempDir,
+        workflowKey,
+        runRef
+      );
+      await writeTrustedRunFile(runFilePath, {
+        steps,
+        _runtime: { currentIndex: 0, executionState: EXECUTION_STATES.RUNNING },
+      });
+      (instance as any).getRunAddress = () => ({ workflowKey, runRef });
+      await startQueueExecution(instance);
+
+      await instance.shutdown();
+
+      const persisted = JSON.parse(await fs.readFile(runFilePath, "utf8"));
+      assert.strictEqual(persisted._runtime.cancelCause, undefined);
+    } finally {
+      await instance?.outputHistoryManager.flushPendingIndexRefresh();
+      await fs.rm(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  test("shutdown leaves a run that was not executing without a cancel cause", async () => {
+    const tempDir = await fs.mkdtemp(
+      path.join(os.tmpdir(), "ctrlyoke-shutdown-nocause-")
+    );
+    try {
+      const workflowKey = "nocause-2026-01-01T00-00-00" as WorkflowKey;
+      const runRef = "run-2026-01-01T00-00-00-000Z" as RunRef;
+      const runFilePath = WorkflowPaths.runFilePath(
+        tempDir,
+        workflowKey,
+        runRef
+      );
+      await writeTrustedRunFile(runFilePath, {
+        steps: [{ prompt: "one" }],
+        _runtime: {
+          currentIndex: 1,
+          executionState: EXECUTION_STATES.COMPLETED,
+        },
+      });
+
+      await WorkingFileManager.markCancelCauseAtRun(
+        tempDir,
+        workflowKey,
+        runRef,
+        RUN_CANCEL_CAUSES.HOST_SHUTDOWN
+      );
+
+      const persisted = JSON.parse(await fs.readFile(runFilePath, "utf8"));
+      assert.strictEqual(persisted._runtime.cancelCause, undefined);
+    } finally {
       await fs.rm(tempDir, { recursive: true, force: true });
     }
   });
@@ -6454,6 +6596,420 @@ suite("WorkflowInstance pending rewind at execution start", () => {
       assert.strictEqual(instance.getQueueState().pendingRewind, undefined);
     } finally {
       (instance as any).releaseActiveRunRedactor?.();
+    }
+  });
+});
+
+suite("WorkflowInstance per-target awaiting input", () => {
+  class AwaitingInputTestInstance extends WorkflowInstance {
+    public override handleHookArtifact = super.handleHookArtifact;
+    public override requestHeadlessApproval = super.requestHeadlessApproval;
+  }
+
+  test("records concurrent hook and approval waits per lane and resolves final-step targets", async () => {
+    const tempWorkspace = await fs.mkdtemp(
+      path.join(os.tmpdir(), "cy-awaiting-input-targets-")
+    );
+    const platform = new MockPlatform();
+    const publishedApprovals: Array<{ approvalId: string; stepIndex: number }> =
+      [];
+    const dashboardSink: IDashboardSink = new PostMessageDashboardSink(
+      (message) => {
+        if (
+          message &&
+          typeof message === "object" &&
+          (message as { type?: string }).type ===
+            MESSAGE_TYPES.HEADLESS_APPROVAL_REQUEST_CHANGED &&
+          (message as { isPending?: boolean }).isPending
+        ) {
+          const approval = message as { approvalId: string; stepIndex: number };
+          publishedApprovals.push({
+            approvalId: approval.approvalId,
+            stepIndex: approval.stepIndex,
+          });
+        }
+      }
+    );
+
+    const instance = new AwaitingInputTestInstance(
+      platform,
+      dashboardSink,
+      new MockIntegrationFactory(platform),
+      () => new MockHarnessIntegration(undefined, false),
+      () => {},
+      () => {},
+      tempWorkspace
+    );
+
+    const controller = new AbortController();
+    try {
+      const historyInit = await initTestRun(
+        instance.outputHistoryManager,
+        tempWorkspace,
+        "wf-awaiting-per-target"
+      );
+      (instance as any).activeHistoryFilePath = historyInit.filePath;
+      instance.promptQueue.loadPrompts({
+        steps: [{ prompt: "lane A" }, { prompt: "lane B" }],
+        finalStep: { prompt: "review" },
+      });
+
+      const recorded: Array<{
+        target: unknown;
+        awaiting: boolean;
+      }> = [];
+      const originalAppend =
+        instance.outputHistoryManager.appendAwaitingInputChange.bind(
+          instance.outputHistoryManager
+        );
+      instance.outputHistoryManager.appendAwaitingInputChange = async (
+        historyFilePath,
+        target,
+        awaiting
+      ) => {
+        recorded.push({ target, awaiting });
+        await originalAppend(historyFilePath, target, awaiting);
+      };
+
+      const makeArtifact = (
+        promptIndex: number,
+        hookEvent:
+          | typeof DERIVED_NOTIFICATION_EVENTS.AWAITING_INPUT
+          | typeof HOOK_EVENT_NAMES.POST_TOOL_USE,
+        timestamp: number
+      ) => ({
+        runId: "run-1",
+        timestamp,
+        workflowId: instance.id,
+        workflowName: "test",
+        promptIndex,
+        promptName: `step-${promptIndex}`,
+        hookEvent,
+        nativeHookEvent: hookEvent,
+        harnessId: HARNESS_IDS.CLAUDE_CLI,
+        rawHookData: {},
+      });
+
+      // Lane A (step 0) waits on a hook.
+      instance.handleHookArtifact(
+        makeArtifact(0, DERIVED_NOTIFICATION_EVENTS.AWAITING_INPUT, 100)
+      );
+      assert.strictEqual(instance.isAwaitingInput, true);
+
+      // Lane B (step 1) requests headless approval concurrently.
+      const approvalB = instance.requestHeadlessApproval(
+        {
+          policy: HEADLESS_APPROVAL_POLICIES.ASK,
+          workflowId: instance.id,
+          controlSessionId: "ctrl-b",
+          stepIndex: 1,
+          harnessId: HARNESS_IDS.CLAUDE_CLI,
+          requestId: "req-b",
+          toolName: "Bash",
+          inputSummary: "ls",
+          timeoutMs: 10_000,
+        },
+        controller.signal
+      );
+
+      // Resolving lane B writes "stopped" for lane B only; lane A remains waiting.
+      assert.strictEqual(publishedApprovals.length, 1);
+      assert.strictEqual(
+        instance.respondToHeadlessApproval(
+          "ctrl-b",
+          publishedApprovals[0].approvalId,
+          APPROVAL_DECISIONS.ALLOW_ONCE
+        ),
+        true
+      );
+      await approvalB;
+      assert.strictEqual(instance.isAwaitingInput, true);
+
+      // A busy hook on lane B cannot clear lane A's wait; lane A clears on its own hook.
+      instance.handleHookArtifact(
+        makeArtifact(1, HOOK_EVENT_NAMES.POST_TOOL_USE, 200)
+      );
+      assert.strictEqual(instance.isAwaitingInput, true);
+      instance.handleHookArtifact(
+        makeArtifact(0, HOOK_EVENT_NAMES.POST_TOOL_USE, 200)
+      );
+      assert.strictEqual(instance.isAwaitingInput, false);
+
+      // Verify attemptTargetForPromptIndex resolves queue steps, approval stepIndex,
+      // and final-step passes (including when queue steps grow during the final step).
+      assert.deepStrictEqual((instance as any).attemptTargetForPromptIndex(0), {
+        kind: FINAL_STEP_PHASES.QUEUE,
+        stepIndex: 0,
+      });
+      assert.deepStrictEqual((instance as any).attemptTargetForPromptIndex(1), {
+        kind: FINAL_STEP_PHASES.QUEUE,
+        stepIndex: 1,
+      });
+      // Final-step pass (loopCount 2, active phase): both hook promptIndex (even if
+      // queue steps were appended so promptIndex < steps.length) and approval
+      // stepIndex resolve to finalStep:2.
+      instance.promptQueue.setFinalStepRuntime({
+        phase: FINAL_STEP_PHASES.FINAL_STEP,
+        loopCount: 2,
+        status: STEP_STATUS.RUNNING,
+      });
+      assert.deepStrictEqual((instance as any).attemptTargetForPromptIndex(1), {
+        kind: FINAL_STEP_PHASES.FINAL_STEP,
+        loopIndex: 2,
+      });
+      assert.deepStrictEqual((instance as any).attemptTargetForPromptIndex(2), {
+        kind: FINAL_STEP_PHASES.FINAL_STEP,
+        loopIndex: 2,
+      });
+      instance.handleHookArtifact(
+        makeArtifact(2, DERIVED_NOTIFICATION_EVENTS.AWAITING_INPUT, 300)
+      );
+      const finalApproval = instance.requestHeadlessApproval(
+        {
+          policy: HEADLESS_APPROVAL_POLICIES.ASK,
+          workflowId: instance.id,
+          controlSessionId: "ctrl-final",
+          stepIndex: 2,
+          harnessId: HARNESS_IDS.CLAUDE_CLI,
+          requestId: "req-final",
+          toolName: "Bash",
+          inputSummary: "git status",
+          timeoutMs: 10_000,
+        },
+        controller.signal
+      );
+      // Clearing the hook while the approval is still pending keeps final:2 waiting.
+      instance.handleHookArtifact(
+        makeArtifact(2, HOOK_EVENT_NAMES.POST_TOOL_USE, 400)
+      );
+      assert.strictEqual(instance.isAwaitingInput, true);
+      assert.strictEqual(
+        instance.respondToHeadlessApproval(
+          "ctrl-final",
+          publishedApprovals[1].approvalId,
+          APPROVAL_DECISIONS.ALLOW_ONCE
+        ),
+        true
+      );
+      await finalApproval;
+      assert.strictEqual(instance.isAwaitingInput, false);
+
+      assert.deepStrictEqual(recorded, [
+        {
+          target: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+          awaiting: true,
+        },
+        {
+          target: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 1 },
+          awaiting: true,
+        },
+        {
+          target: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 1 },
+          awaiting: false,
+        },
+        {
+          target: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+          awaiting: false,
+        },
+        {
+          target: { kind: FINAL_STEP_PHASES.FINAL_STEP, loopIndex: 2 },
+          awaiting: true,
+        },
+        {
+          target: { kind: FINAL_STEP_PHASES.FINAL_STEP, loopIndex: 2 },
+          awaiting: false,
+        },
+      ]);
+
+      // A failed sequential attempt must stop waiting even while the run continues.
+      instance.promptQueue.setFinalStepRuntime({
+        phase: FINAL_STEP_PHASES.QUEUE,
+        loopCount: 2,
+        status: STEP_STATUS.COMPLETED,
+      });
+      instance.handleHookArtifact(
+        makeArtifact(0, DERIVED_NOTIFICATION_EVENTS.AWAITING_INPUT, 500)
+      );
+      // A parallel sibling is independently waiting when lane 0 settles.
+      instance.handleHookArtifact(
+        makeArtifact(1, DERIVED_NOTIFICATION_EVENTS.AWAITING_INPUT, 500)
+      );
+      (instance as any).onAttemptTransition({
+        command: WORKFLOW_ATTEMPT_COMMANDS.FAIL,
+        current: {
+          target: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+          attemptIndex: 0,
+        },
+      });
+      assert.strictEqual(instance.isAwaitingInput, true);
+      (instance as any).onAttemptTransition({
+        command: WORKFLOW_ATTEMPT_COMMANDS.COMPLETE,
+        current: {
+          target: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 1 },
+          attemptIndex: 0,
+        },
+      });
+      assert.strictEqual(instance.isAwaitingInput, false);
+      assert.deepStrictEqual(recorded.slice(-4), [
+        {
+          target: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+          awaiting: true,
+        },
+        {
+          target: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 1 },
+          awaiting: true,
+        },
+        {
+          target: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+          awaiting: false,
+        },
+        {
+          target: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 1 },
+          awaiting: false,
+        },
+      ]);
+      assert.strictEqual(
+        (instance as any).attemptTargetForPromptIndex(2),
+        undefined
+      );
+
+      // Verify persisted timeline events kept the exact additive shape.
+      await instance.outputHistoryManager.flushPendingWrites(
+        historyInit.filePath
+      );
+      const events = await new TimelineRecorder().readEvents(
+        historyInit.filePath
+      );
+      const awaitingEvents = events.filter(
+        (event) =>
+          event.eventType === TIMELINE_EVENT_TYPES.AWAITING_INPUT_CHANGED
+      );
+      assert.deepStrictEqual(
+        awaitingEvents.map((event) => ({
+          target: event.target,
+          awaiting: event.payload.awaiting,
+        })),
+        recorded
+      );
+    } finally {
+      controller.abort();
+      instance.dispose();
+      await instance.outputHistoryManager.flushPendingIndexRefresh();
+      await fs.rm(tempWorkspace, { recursive: true, force: true });
+    }
+  });
+
+  test("a real sequential step that waits for input and then fails stops waiting and records the stop", async () => {
+    const tempWorkspace = await fs.mkdtemp(
+      path.join(os.tmpdir(), "cy-awaiting-input-fail-")
+    );
+    const platform = new MockPlatform();
+    let instance: AwaitingInputTestInstance | undefined;
+    try {
+      const authored = path.join(tempWorkspace, "waits.ctrlyoke.json");
+      await fs.writeFile(
+        authored,
+        JSON.stringify({
+          steps: [
+            {
+              prompt: "ask, then fail",
+              errorBehavior: { onError: "continue" },
+            },
+            { prompt: "next step" },
+          ],
+        }),
+        "utf8"
+      );
+      // A harness per call, as concurrent instances would need.
+      class AwaitingThenFailingHarness extends MockHarnessIntegration {
+        override async sendPrompt(): Promise<boolean> {
+          sendCount++;
+          if (sendCount > 1) {
+            // The run went on to the next step: the failed one no longer waits.
+            awaitingAtNextStep = instance!.isAwaitingInput;
+            this.promptReadyEmitter.fire({ fullPrompt: "next step" });
+            this.responseCompleteEmitter.fire(undefined);
+            return true;
+          }
+          instance!.handleHookArtifact({
+            runId: "run-1",
+            timestamp: 100,
+            workflowId: instance!.id,
+            workflowName: "test",
+            promptIndex: 0,
+            promptName: "step-0",
+            hookEvent: DERIVED_NOTIFICATION_EVENTS.AWAITING_INPUT,
+            nativeHookEvent: DERIVED_NOTIFICATION_EVENTS.AWAITING_INPUT,
+            harnessId: HARNESS_IDS.CLAUDE_CLI,
+            rawHookData: {},
+          });
+          awaitingWhileRunning = instance!.isAwaitingInput;
+          return false;
+        }
+        override wasLastFailureHarnessError(): boolean {
+          return true;
+        }
+      }
+      let awaitingWhileRunning = false;
+      let awaitingAtNextStep: boolean | undefined;
+      let sendCount = 0;
+      class FailingFactory extends MockIntegrationFactory {
+        override createForExecution(): HarnessIntegration {
+          return new AwaitingThenFailingHarness(undefined, false);
+        }
+      }
+      instance = new AwaitingInputTestInstance(
+        platform,
+        undefined,
+        new FailingFactory(platform),
+        () => new MockHarnessIntegration(undefined, false),
+        () => {},
+        () => {},
+        tempWorkspace
+      );
+      assert.strictEqual(await instance.loadPromptFile(authored), true);
+      await instance.executeLoadedPromptFile().catch(() => undefined);
+
+      assert.strictEqual(
+        awaitingWhileRunning,
+        true,
+        "the step reported awaiting input while it ran"
+      );
+      assert.strictEqual(
+        awaitingAtNextStep,
+        false,
+        "the failed step stopped waiting before the run went on"
+      );
+      assert.strictEqual(instance.isAwaitingInput, false);
+      const historyFilePath = (instance as any).activeHistoryFilePath as string;
+      assert.ok(historyFilePath, "the run recorded a timeline");
+      await instance.outputHistoryManager.flushPendingWrites(historyFilePath);
+      const events = await new TimelineRecorder().readEvents(historyFilePath);
+      assert.deepStrictEqual(
+        events
+          .filter(
+            (event) =>
+              event.eventType === TIMELINE_EVENT_TYPES.AWAITING_INPUT_CHANGED
+          )
+          .map((event) => ({
+            target: event.target,
+            awaiting: event.payload.awaiting,
+          })),
+        [
+          {
+            target: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+            awaiting: true,
+          },
+          {
+            target: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+            awaiting: false,
+          },
+        ]
+      );
+    } finally {
+      instance?.dispose();
+      await instance?.outputHistoryManager.flushPendingIndexRefresh();
+      await fs.rm(tempWorkspace, { recursive: true, force: true });
     }
   });
 });

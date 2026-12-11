@@ -930,7 +930,7 @@ export const MESSAGE_TYPES = {
   DELETE_RUN_HISTORY: "deleteRunHistory", // Webview -> Extension: Delete a single run by address, any run in the lineage (not required to be the viewed run)
   DELETE_ALL_RUNS_FOR_LINEAGE: "deleteAllRunsForLineage", // Webview -> Extension: Delete every non-executing run of an explicit lineage (run-navigation panel's "Delete all runs")
   CHILD_RUN_ROWS_UPDATED: "childRunRowsUpdated", // Extension -> Webview: refreshed child attempt rows
-  SHOWN_RUN_SUMMARY_UPDATED: "shownRunSummaryUpdated", // Extension -> Webview: fresh summary of the child run a run-mode frame shows, pushed when it settles
+  SHOWN_RUN_SUMMARY_UPDATED: "shownRunSummaryUpdated", // Extension -> Webview: fresh summary and/or warnings of the shown run (top-level or inline child), pushed when it settles, pauses, or its warnings change
   RUN_VIEW_LOADED: "runViewLoaded", // Extension -> Webview: Atomic definition/settings/output snapshot for a view address
   REQUEST_WORKSPACE_SNAPSHOT_CONTENT: "requestWorkspaceSnapshotContent", // Webview -> Extension: Fetch one changed file's captured snapshot content
   WORKSPACE_SNAPSHOT_CONTENT: "workspaceSnapshotContent", // Extension -> Webview: Request-correlated snapshot content
@@ -1617,6 +1617,48 @@ export const HISTORY_SHOW_STEP_SELECTORS = {
   RUNNING: "running",
   LATEST: "latest",
 } as const;
+
+/** What `ctrlyoke wait --until` waits for. */
+export const WAIT_UNTIL_MODES = {
+  SETTLED: "settled",
+  STEP_CHANGE: "step-change",
+  ATTENTION: "attention",
+} as const;
+
+export type WaitUntilMode =
+  (typeof WAIT_UNTIL_MODES)[keyof typeof WAIT_UNTIL_MODES];
+
+/** What `ctrlyoke wait` returned on (`returnedOn` in its `--json` document). */
+export const WAIT_RETURN_REASONS = {
+  SETTLED: "settled",
+  STEP_CHANGE: "step-change",
+  ATTENTION: "attention",
+  TIMEOUT: "timeout",
+} as const;
+
+export type WaitReturnReason =
+  (typeof WAIT_RETURN_REASONS)[keyof typeof WAIT_RETURN_REASONS];
+
+/** The change or condition behind a `ctrlyoke wait` step-change or attention return. */
+export const WAIT_EVENT_KINDS = {
+  STEP_STARTED: "step-started",
+  STEP_ENDED: "step-ended",
+  FINAL_PASS_STARTED: "final-pass-started",
+  FINAL_PASS_ENDED: "final-pass-ended",
+  STEP_FAILED: "step-failed",
+  PAUSED: "paused",
+  USAGE_GUARD_PAUSE: "usage-guard-pause",
+  AWAITING_INPUT: "awaiting-input",
+} as const;
+
+/** `ctrlyoke wait --expect-start` with no value waits this many seconds. */
+export const WAIT_EXPECT_START_DEFAULT_SECONDS = 30;
+
+/** How long `wait` and `watchRun` ride out consecutive failed reads. */
+export const RUN_WATCH_READ_ERROR_TOLERANCE_MS = 30_000;
+
+export type WaitEventKind =
+  (typeof WAIT_EVENT_KINDS)[keyof typeof WAIT_EVENT_KINDS];
 
 export const HISTORY_SHOW_ATTEMPT_SELECTORS = {
   ALL: "all",
@@ -5168,6 +5210,79 @@ export const FAILURE_KINDS = {
 } as const;
 
 export type FailureKind = (typeof FAILURE_KINDS)[keyof typeof FAILURE_KINDS];
+
+/**
+ * Why a run ended, as `run`/`continue`/`append`/`rerun --json` and
+ * `history runs --json` report it. Derived from the run's stored state, never
+ * persisted (`RunEndReasonDerivation`).
+ */
+export const RUN_END_REASON_KINDS = {
+  COMPLETED: "completed",
+  STEP_FAILED: "stepFailed",
+  END_CONDITION_FAILED: "endConditionFailed",
+  HARNESS_QUOTA_EXHAUSTED: "harnessQuotaExhausted",
+  HARNESS_ERROR: "harnessError",
+  HARNESS_NOT_FOUND: "harnessNotFound",
+  WORKTREE_SETUP: "worktreeSetup",
+  WORKTREE_COLLISION: "worktreeCollision",
+  INTERRUPTED: "interrupted",
+  GUARDRAIL: "guardrail",
+  /** The host's deactivation cancelled the run (`RUN_CANCEL_CAUSES.HOST_SHUTDOWN`). */
+  HOST_SHUTDOWN: "hostShutdown",
+  PAUSED: "paused",
+  UNKNOWN: "unknown",
+} as const;
+
+export type RunEndReasonKind =
+  (typeof RUN_END_REASON_KINDS)[keyof typeof RUN_END_REASON_KINDS];
+
+/**
+ * Why a run was cancelled, when something other than the user did it. Stored
+ * as the optional `_runtime.cancelCause`; it lasts until the run next starts.
+ */
+export const RUN_CANCEL_CAUSES = {
+  HOST_SHUTDOWN: "hostShutdown",
+} as const;
+
+export type RunCancelCause =
+  (typeof RUN_CANCEL_CAUSES)[keyof typeof RUN_CANCEL_CAUSES];
+
+/**
+ * The text a failed end condition's message starts with. The handler builds
+ * the message from these and `RunEndReasonDerivation` recognizes it by them.
+ */
+export const END_CONDITION_FAILURE_TEXT = {
+  PREFIX: "End condition failed",
+  VALIDATION_FAILED: "End condition validation failed.",
+} as const;
+
+/**
+ * The text worktree failures are made of. `WorktreeManager` and
+ * `WorktreeUtils` build their messages from these and
+ * `RunEndReasonDerivation` recognizes the messages by them.
+ */
+export const WORKTREE_FAILURE_TEXT = {
+  SETUP_FAILED: "Worktree setup failed",
+  PATH_NOT_AVAILABLE: "Managed worktree path is not an available directory",
+  PATH_COLLISION: "Managed worktree path collision",
+  BRANCH_COLLISION: "Managed branch collision",
+  HAS_GIT_OPERATION: "has a Git",
+  HAS_UNCOMMITTED_CHANGES: "has uncommitted changes",
+  NOW_HOLDS_BRANCH: "now holds branch",
+} as const;
+
+/**
+ * Kinds of warning a run can finish with while still reporting success. A
+ * warning never changes `success` or the exit code. Derived from the run's
+ * timeline, never persisted on the run file (`RunWarningDerivation`).
+ */
+export const RUN_WARNING_KINDS = {
+  /** The final step's last pass was refused when it tried to change the queue. */
+  FINAL_STEP_QUEUEING_REFUSED: "finalStepQueueingRefused",
+} as const;
+
+export type RunWarningKind =
+  (typeof RUN_WARNING_KINDS)[keyof typeof RUN_WARNING_KINDS];
 
 /** Where a structured failure was detected. */
 export const FAILURE_SOURCES = {
