@@ -829,6 +829,9 @@ $defs:
           - claude-fable-5.2
           - claude-haiku-4.5
           - claude-haiku-5.5
+          - claude-mythos-5
+          - claude-mythos-5.1
+          - claude-mythos-5.2
           - claude-opus-4.8
           - claude-opus-4.8-fast
           - claude-opus-5-5-high
@@ -843,13 +846,7 @@ $defs:
           - claude-sonnet-5.5
           - fable
           - gemini-3.8-flash
-          - gemini-3.8-flash-high
-          - gemini-3.8-flash-low
-          - gemini-3.8-flash-medium
           - gemini-4-argon
-          - gemini-4-argon-high
-          - gemini-4-argon-low
-          - gemini-4-argon-medium
           - gemini-4-carbon
           - gemini-4-carbon-high
           - gemini-4-carbon-low
@@ -870,7 +867,6 @@ $defs:
           - gpt-5.3-codex
           - gpt-5.6-luna
           - gpt-5.6-sol
-          - gpt-5.6-terra
           - gpt-6-astra
           - gpt-6-luna
           - gpt-6-sol
@@ -878,7 +874,6 @@ $defs:
           - gpt-6.1-terra
           - gpt-6.2-astra
           - gpt-6.2-sol
-          - gpt-oss-120b-medium
           - grok-4.6
           - grok-4.7
           - haiku

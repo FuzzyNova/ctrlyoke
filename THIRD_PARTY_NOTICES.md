@@ -1,6 +1,6 @@
 # Third-Party Notices
 
-This product includes third-party software and assets. This inventory was audited on **2026-11-24** from the production dependency tree and the extension and webview bundles shipped in the VSIX.
+This product includes third-party software and assets. This inventory was audited on **2026-12-11** from the production dependency tree and the extension and webview bundles shipped in the VSIX.
 
 ## Commercial Distribution
 
@@ -43,7 +43,7 @@ Commercial distribution is subject to the terms of each component license. The p
 
 | Package | Version  | License   | Copyright | Source                            |
 | ------- | -------- | --------- | --------- | --------------------------------- |
-| `elkjs` | `0.12.1` | `EPL-2.0` | Ulf Rüegg | <https://github.com/kieler/elkjs> |
+| `elkjs` | `0.12.2` | `EPL-2.0` | Ulf Rüegg | <https://github.com/kieler/elkjs> |
 
 EPL-2.0 license: <https://www.eclipse.org/legal/epl-2.0/>
 
@@ -61,45 +61,45 @@ The production dependency tree contains **419 packages**. Each package is listed
 | `@chevrotain/types`                         | `13.2.0`        | `Apache-2.0`                  | Shahar Soel                                                                                                                                                                 |
 | `@chevrotain/utils`                         | `13.2.0`        | `Apache-2.0`                  | Shahar Soel                                                                                                                                                                 |
 | `@codemirror/autocomplete`                  | `6.20.4`        | `MIT`                         | Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others                                                                                            |
-| `@codemirror/commands`                      | `6.11.1`        | `MIT`                         | Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others                                                                                            |
+| `@codemirror/commands`                      | `6.11.2`        | `MIT`                         | Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others                                                                                            |
 | `@codemirror/lang-cpp`                      | `6.0.3`         | `MIT`                         | Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others                                                                                            |
 | `@codemirror/lang-css`                      | `6.3.1`         | `MIT`                         | Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others                                                                                            |
 | `@codemirror/lang-html`                     | `6.4.12`        | `MIT`                         | Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others                                                                                            |
-| `@codemirror/lang-java`                     | `6.0.2`         | `MIT`                         | Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others                                                                                            |
+| `@codemirror/lang-java`                     | `6.0.3`         | `MIT`                         | Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others                                                                                            |
 | `@codemirror/lang-javascript`               | `6.2.5`         | `MIT`                         | Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others                                                                                            |
 | `@codemirror/lang-json`                     | `6.0.2`         | `MIT`                         | Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others                                                                                            |
-| `@codemirror/lang-markdown`                 | `6.5.2`         | `MIT`                         | Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others                                                                                            |
+| `@codemirror/lang-markdown`                 | `6.5.3`         | `MIT`                         | Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others                                                                                            |
 | `@codemirror/lang-php`                      | `6.0.2`         | `MIT`                         | Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others                                                                                            |
 | `@codemirror/lang-python`                   | `6.2.1`         | `MIT`                         | Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others                                                                                            |
 | `@codemirror/lang-rust`                     | `6.0.2`         | `MIT`                         | Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others                                                                                            |
 | `@codemirror/lang-yaml`                     | `6.1.3`         | `MIT`                         | Copyright (C) 2024 by Marijn Haverbeke <marijn@haverbeke.berlin> and others                                                                                                 |
 | `@codemirror/language`                      | `6.13.1`        | `MIT`                         | Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others                                                                                            |
 | `@codemirror/lint`                          | `6.9.8`         | `MIT`                         | Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others                                                                                            |
-| `@codemirror/lsp-client`                    | `6.3.1`         | `MIT`                         | Copyright (C) 2025 by Marijn Haverbeke <marijn@haverbeke.berlin> and others                                                                                                 |
-| `@codemirror/search`                        | `6.7.2`         | `MIT`                         | Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others                                                                                            |
+| `@codemirror/lsp-client`                    | `6.3.2`         | `MIT`                         | Copyright (C) 2025 by Marijn Haverbeke <marijn@haverbeke.berlin> and others                                                                                                 |
+| `@codemirror/search`                        | `6.7.3`         | `MIT`                         | Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others                                                                                            |
 | `@codemirror/state`                         | `6.7.6`         | `MIT`                         | Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others                                                                                            |
-| `@codemirror/view`                          | `6.43.15`       | `MIT`                         | Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others                                                                                            |
+| `@codemirror/view`                          | `6.44.3`        | `MIT`                         | Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others                                                                                            |
 | `@dnd-kit/accessibility`                    | `3.1.1`         | `MIT`                         | Copyright (c) 2021, Claudéric Demers                                                                                                                                        |
 | `@dnd-kit/core`                             | `6.3.1`         | `MIT`                         | Copyright (c) 2021, Claudéric Demers                                                                                                                                        |
 | `@dnd-kit/sortable`                         | `10.0.0`        | `MIT`                         | Copyright (c) 2021, Claudéric Demers                                                                                                                                        |
 | `@dnd-kit/utilities`                        | `3.2.2`         | `MIT`                         | Copyright (c) 2021, Claudéric Demers                                                                                                                                        |
-| `@emnapi/core`                              | `1.11.2`        | `MIT`                         | Copyright (c) 2021-present Toyobayashi                                                                                                                                      |
-| `@emnapi/runtime`                           | `1.11.2`        | `MIT`                         | Copyright (c) 2021-present Toyobayashi                                                                                                                                      |
-| `@emnapi/wasi-threads`                      | `1.2.2`         | `MIT`                         | Copyright (c) 2021-present Toyobayashi                                                                                                                                      |
+| `@emnapi/core`                              | `2.0.0-beta.3`  | `MIT`                         | Copyright (c) 2021-present Toyobayashi                                                                                                                                      |
+| `@emnapi/runtime`                           | `2.0.0-beta.3`  | `MIT`                         | Copyright (c) 2021-present Toyobayashi                                                                                                                                      |
+| `@emnapi/wasi-threads`                      | `2.2.0`         | `MIT`                         | Copyright (c) 2021-present Toyobayashi                                                                                                                                      |
 | `@hono/node-server`                         | `2.1.11`        | `MIT`                         | Copyright (c) 2022 - present, Yusuke Wada and Hono contributors                                                                                                             |
 | `@iconify/types`                            | `2.0.0`         | `MIT`                         | Copyright (c) 2021 - 2022 Vjacheslav Trushkin / Iconify OÜ                                                                                                                  |
-| `@iconify/utils`                            | `3.1.7`         | `MIT`                         | Copyright (c) 2021-PRESENT Vjacheslav Trushkin                                                                                                                              |
-| `@lezer/common`                             | `1.5.6`         | `MIT`                         | Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin> and others                                                                                                 |
+| `@iconify/utils`                            | `3.1.8`         | `MIT`                         | Copyright (c) 2021-PRESENT Vjacheslav Trushkin                                                                                                                              |
+| `@lezer/common`                             | `1.5.7`         | `MIT`                         | Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin> and others                                                                                                 |
 | `@lezer/cpp`                                | `1.1.6`         | `MIT`                         | Copyright (C) 2020 by Marijn Haverbeke <marijn@haverbeke.berlin> and others                                                                                                 |
 | `@lezer/css`                                | `1.3.9`         | `MIT`                         | Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin> and others                                                                                                 |
 | `@lezer/highlight`                          | `1.2.5`         | `MIT`                         | Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin> and others                                                                                                 |
-| `@lezer/html`                               | `1.3.13`        | `MIT`                         | Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin> and others                                                                                                 |
-| `@lezer/java`                               | `1.2.0`         | `MIT`                         | Copyright (C) 2020 by Marijn Haverbeke <marijn@haverbeke.berlin> and others                                                                                                 |
+| `@lezer/html`                               | `1.3.14`        | `MIT`                         | Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin> and others                                                                                                 |
+| `@lezer/java`                               | `1.2.4`         | `MIT`                         | Copyright (C) 2020 by Marijn Haverbeke <marijn@haverbeke.berlin> and others                                                                                                 |
 | `@lezer/json`                               | `1.0.3`         | `MIT`                         | Copyright (C) 2020 by Marijn Haverbeke <marijn@haverbeke.berlin>, Arun Srinivasan <rulfzid@gmail.com>, and others                                                           |
-| `@lezer/lr`                                 | `1.4.12`        | `MIT`                         | Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin> and others                                                                                                 |
-| `@lezer/markdown`                           | `1.8.1`         | `MIT`                         | Copyright (C) 2020 by Marijn Haverbeke <marijn@haverbeke.berlin> and others                                                                                                 |
+| `@lezer/lr`                                 | `1.4.13`        | `MIT`                         | Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin> and others                                                                                                 |
+| `@lezer/markdown`                           | `1.8.3`         | `MIT`                         | Copyright (C) 2020 by Marijn Haverbeke <marijn@haverbeke.berlin> and others                                                                                                 |
 | `@lezer/php`                                | `1.0.6`         | `MIT`                         | Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin> and others                                                                                                 |
-| `@lezer/python`                             | `1.1.19`        | `MIT`                         | Copyright (C) 2020 by Marijn Haverbeke <marijn@haverbeke.berlin> and others                                                                                                 |
+| `@lezer/python`                             | `1.1.22`        | `MIT`                         | Copyright (C) 2020 by Marijn Haverbeke <marijn@haverbeke.berlin> and others                                                                                                 |
 | `@lezer/rust`                               | `1.0.3`         | `MIT`                         | Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin> and others                                                                                                 |
 | `@lezer/yaml`                               | `1.0.4`         | `MIT`                         | Copyright (C) 2024 by Marijn Haverbeke <marijnh@gmail.com> and others                                                                                                       |
 | `@mermaid-js/parser`                        | `2.0.1`         | `MIT`                         | Copyright (c) 2023 Yokozuna59                                                                                                                                               |
@@ -112,10 +112,10 @@ The production dependency tree contains **419 packages**. Each package is listed
 | `@microsoft/applicationinsights-web-basic`  | `3.4.6`         | `MIT`                         | Copyright (c) Microsoft Corporation                                                                                                                                         |
 | `@microsoft/dynamicproto-js`                | `2.0.5`         | `MIT`                         | Microsoft Application Insights Team                                                                                                                                         |
 | `@modelcontextprotocol/sdk`                 | `1.32.2`        | `MIT`                         | Copyright (c) 2024 Anthropic, PBC                                                                                                                                           |
-| `@napi-rs/canvas`                           | `1.2.0`         | `MIT`                         | Copyright (c) 2020 lynweklm@gmail.com                                                                                                                                       |
+| `@napi-rs/canvas`                           | `1.2.1`         | `MIT`                         | Copyright (c) 2020 lynweklm@gmail.com                                                                                                                                       |
 | `@napi-rs/wasm-runtime`                     | `1.2.7`         | `MIT`                         | LongYinan                                                                                                                                                                   |
 | `@nevware21/ts-async`                       | `0.5.5`         | `MIT`                         | Copyright (c) 2022 NevWare21 Solutions LLC                                                                                                                                  |
-| `@nevware21/ts-utils`                       | `0.16.0`        | `MIT`                         | Copyright (c) 2022 NevWare21 Solutions LLC                                                                                                                                  |
+| `@nevware21/ts-utils`                       | `0.20.1`        | `MIT`                         | Copyright (c) 2022 NevWare21 Solutions LLC                                                                                                                                  |
 | `@noble/hashes`                             | `1.8.0`         | `MIT`                         | Copyright (c) 2022 Paul Miller (https://paulmillr.com)                                                                                                                      |
 | `@peculiar/asn1-cms`                        | `2.11.1`        | `MIT`                         | Copyright (c) 2020                                                                                                                                                          |
 | `@peculiar/asn1-csr`                        | `2.11.1`        | `MIT`                         | Copyright (c) 2020                                                                                                                                                          |
@@ -130,10 +130,10 @@ The production dependency tree contains **419 packages**. Each package is listed
 | `@peculiar/x509`                            | `1.14.3`        | `MIT`                         | Copyright (c) Peculiar Ventures. All rights reserved.                                                                                                                       |
 | `@pushforge/builder`                        | `2.0.5`         | `MIT`                         | Copyright (c) 2025 David Raphi                                                                                                                                              |
 | `@resvg/resvg-wasm`                         | `2.6.2`         | `MPL-2.0`                     | resvg-js contributors                                                                                                                                                       |
-| `@tanstack/react-virtual`                   | `3.14.28`       | `MIT`                         | Copyright (c) 2021-present Tanner Linsley                                                                                                                                   |
-| `@tanstack/virtual-core`                    | `3.19.13`       | `MIT`                         | Copyright (c) 2021-present Tanner Linsley                                                                                                                                   |
+| `@tanstack/react-virtual`                   | `3.14.34`       | `MIT`                         | Copyright (c) 2021-present Tanner Linsley                                                                                                                                   |
+| `@tanstack/virtual-core`                    | `3.20.0`        | `MIT`                         | Copyright (c) 2021-present Tanner Linsley                                                                                                                                   |
 | `@tybys/wasm-util`                          | `0.10.5`        | `MIT`                         | Copyright (c) 2022-present Toyobayashi                                                                                                                                      |
-| `@types/body-parser`                        | `1.19.6`        | `MIT`                         | Copyright (c) Microsoft Corporation.                                                                                                                                        |
+| `@types/body-parser`                        | `2.2.0`         | `MIT`                         | Copyright (c) Microsoft Corporation.                                                                                                                                        |
 | `@types/connect`                            | `3.4.38`        | `MIT`                         | Copyright (c) Microsoft Corporation.                                                                                                                                        |
 | `@types/d3`                                 | `7.4.3`         | `MIT`                         | Copyright (c) Microsoft Corporation.                                                                                                                                        |
 | `@types/d3-array`                           | `3.2.2`         | `MIT`                         | Copyright (c) Microsoft Corporation.                                                                                                                                        |
@@ -159,26 +159,26 @@ The production dependency tree contains **419 packages**. Each package is listed
 | `@types/d3-random`                          | `3.0.4`         | `MIT`                         | Copyright (c) Microsoft Corporation.                                                                                                                                        |
 | `@types/d3-scale`                           | `4.0.9`         | `MIT`                         | Copyright (c) Microsoft Corporation.                                                                                                                                        |
 | `@types/d3-scale-chromatic`                 | `3.1.0`         | `MIT`                         | Copyright (c) Microsoft Corporation.                                                                                                                                        |
-| `@types/d3-selection`                       | `3.0.12`        | `MIT`                         | Copyright (c) Microsoft Corporation.                                                                                                                                        |
+| `@types/d3-selection`                       | `3.0.14`        | `MIT`                         | Copyright (c) Microsoft Corporation.                                                                                                                                        |
 | `@types/d3-shape`                           | `3.2.0`         | `MIT`                         | Copyright (c) Microsoft Corporation.                                                                                                                                        |
 | `@types/d3-time`                            | `3.0.4`         | `MIT`                         | Copyright (c) Microsoft Corporation.                                                                                                                                        |
 | `@types/d3-time-format`                     | `4.0.3`         | `MIT`                         | Copyright (c) Microsoft Corporation.                                                                                                                                        |
 | `@types/d3-timer`                           | `3.0.2`         | `MIT`                         | Copyright (c) Microsoft Corporation.                                                                                                                                        |
 | `@types/d3-transition`                      | `3.0.9`         | `MIT`                         | Copyright (c) Microsoft Corporation.                                                                                                                                        |
 | `@types/d3-zoom`                            | `3.0.9`         | `MIT`                         | Copyright (c) Microsoft Corporation.                                                                                                                                        |
-| `@types/estree`                             | `1.0.10`        | `MIT`                         | Copyright (c) Microsoft Corporation.                                                                                                                                        |
+| `@types/estree`                             | `1.0.11`        | `MIT`                         | Copyright (c) Microsoft Corporation.                                                                                                                                        |
 | `@types/estree-jsx`                         | `1.0.5`         | `MIT`                         | Copyright (c) Microsoft Corporation.                                                                                                                                        |
 | `@types/express`                            | `5.0.6`         | `MIT`                         | Copyright (c) Microsoft Corporation.                                                                                                                                        |
-| `@types/express-serve-static-core`          | `5.1.3`         | `MIT`                         | Copyright (c) Microsoft Corporation.                                                                                                                                        |
+| `@types/express-serve-static-core`          | `5.1.4`         | `MIT`                         | Copyright (c) Microsoft Corporation.                                                                                                                                        |
 | `@types/geojson`                            | `7946.0.16`     | `MIT`                         | Copyright (c) Microsoft Corporation.                                                                                                                                        |
 | `@types/hast`                               | `3.0.5`         | `MIT`                         | Copyright (c) Microsoft Corporation.                                                                                                                                        |
 | `@types/http-errors`                        | `2.0.5`         | `MIT`                         | Copyright (c) Microsoft Corporation.                                                                                                                                        |
 | `@types/mdast`                              | `4.0.4`         | `MIT`                         | Copyright (c) Microsoft Corporation.                                                                                                                                        |
-| `@types/node`                               | `26.6.7`        | `MIT`                         | Copyright (c) Microsoft Corporation.                                                                                                                                        |
+| `@types/node`                               | `26.6.12`       | `MIT`                         | Copyright (c) Microsoft Corporation.                                                                                                                                        |
 | `@types/prismjs`                            | `1.26.6`        | `MIT`                         | Copyright (c) Microsoft Corporation.                                                                                                                                        |
 | `@types/qs`                                 | `6.15.1`        | `MIT`                         | Copyright (c) Microsoft Corporation.                                                                                                                                        |
 | `@types/range-parser`                       | `1.2.7`         | `MIT`                         | Copyright (c) Microsoft Corporation.                                                                                                                                        |
-| `@types/react`                              | `19.3.1`        | `MIT`                         | Copyright (c) Microsoft Corporation.                                                                                                                                        |
+| `@types/react`                              | `19.3.3`        | `MIT`                         | Copyright (c) Microsoft Corporation.                                                                                                                                        |
 | `@types/send`                               | `1.2.1`         | `MIT`                         | Copyright (c) Microsoft Corporation.                                                                                                                                        |
 | `@types/serve-static`                       | `2.2.0`         | `MIT`                         | Copyright (c) Microsoft Corporation.                                                                                                                                        |
 | `@types/trusted-types`                      | `2.0.7`         | `MIT`                         | Copyright (c) Microsoft Corporation.                                                                                                                                        |
@@ -222,9 +222,9 @@ The production dependency tree contains **419 packages**. Each package is listed
 | `cose-base`                                 | `1.0.3`         | `MIT`                         | Copyright (c) 2019 - present, iVis@Bilkent.                                                                                                                                 |
 | `cose-base`                                 | `2.2.0`         | `MIT`                         | Copyright (c) 2019 - present, iVis@Bilkent.                                                                                                                                 |
 | `crelt`                                     | `1.0.7`         | `MIT`                         | Copyright (C) 2020 by Marijn Haverbeke <marijn@haverbeke.berlin>                                                                                                            |
-| `cross-spawn`                               | `7.0.6`         | `MIT`                         | Copyright (c) 2018 Made With MOXY Lda <hello@moxy.studio>                                                                                                                   |
+| `cross-spawn`                               | `7.1.2`         | `MIT`                         | Copyright (c) 2018 Made With MOXY Lda <hello@moxy.studio>                                                                                                                   |
 | `csstype`                                   | `3.2.4`         | `MIT`                         | Copyright (c) 2017-2018 Fredrik Nicol                                                                                                                                       |
-| `cytoscape`                                 | `3.35.0`        | `MIT`                         | Copyright (c) 2016-2026, The Cytoscape Consortium.                                                                                                                          |
+| `cytoscape`                                 | `3.35.1`        | `MIT`                         | Copyright (c) 2016-2026, The Cytoscape Consortium.                                                                                                                          |
 | `cytoscape-cose-bilkent`                    | `4.1.0`         | `MIT`                         | Copyright (c) 2016-2018, The Cytoscape Consortium.                                                                                                                          |
 | `cytoscape-fcose`                           | `2.2.0`         | `MIT`                         | Copyright (c) 2018 - present, iVis-at-Bilkent.                                                                                                                              |
 | `d3`                                        | `7.9.2`         | `ISC`                         | Copyright 2010-2026 Mike Bostock                                                                                                                                            |
@@ -273,32 +273,32 @@ The production dependency tree contains **419 packages**. Each package is listed
 | `diff`                                      | `9.0.0`         | `BSD-3-Clause`                | Copyright (c) 2009-2015, Kevin Decker <kpdecker@gmail.com>                                                                                                                  |
 | `diff-match-patch`                          | `1.0.5`         | `Apache-2.0`                  | Not stated in package metadata or license file                                                                                                                              |
 | `dijkstrajs`                                | `1.0.3`         | `MIT`                         | Copyright (C) 2008                                                                                                                                                          |
-| `dompurify`                                 | `3.5.0`         | `(MPL-2.0 OR Apache-2.0)`     | Dr.-Ing. Mario Heiderich, Cure53 <mario@cure53.de> (https://cure53.de/)                                                                                                     |
-| `elkjs`                                     | `0.12.1`        | `EPL-2.0 OR GPL-3.0-or-later` | Ulf Rüegg                                                                                                                                                                   |
+| `dompurify`                                 | `3.5.1`         | `(MPL-2.0 OR Apache-2.0)`     | Dr.-Ing. Mario Heiderich, Cure53 <mario@cure53.de> (https://cure53.de/)                                                                                                     |
+| `elkjs`                                     | `0.12.2`        | `EPL-2.0 OR GPL-3.0-or-later` | Ulf Rüegg                                                                                                                                                                   |
 | `entities`                                  | `9.0.0`         | `BSD-2-Clause`                | Copyright (c) Felix Böhm                                                                                                                                                    |
-| `es-toolkit`                                | `1.53.2`        | `MIT`                         | Copyright (c) 2024 Viva Republica, Inc.                                                                                                                                     |
+| `es-toolkit`                                | `1.54.0`        | `MIT`                         | Copyright (c) 2024 Viva Republica, Inc.                                                                                                                                     |
 | `escape-string-regexp`                      | `5.0.0`         | `MIT`                         | Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com)                                                                                             |
 | `estree-util-is-identifier-name`            | `3.0.0`         | `MIT`                         | Copyright (c) 2020 Titus Wormer <tituswormer@gmail.com>                                                                                                                     |
 | `eventsource`                               | `3.0.7`         | `MIT`                         | Copyright (c) EventSource GitHub organisation                                                                                                                               |
 | `eventsource-parser`                        | `3.1.1`         | `MIT`                         | Copyright (c) 2026 Espen Hovlandsdal <espen@hovlandsdal.com>                                                                                                                |
 | `express`                                   | `5.3.0`         | `MIT`                         | Copyright (c) 2009-2014 TJ Holowaychuk <tj@vision-media.ca>                                                                                                                 |
-| `express-rate-limit`                        | `8.7.5`         | `MIT`                         | Copyright 2023 Nathan Friedly, Vedant K                                                                                                                                     |
+| `express-rate-limit`                        | `8.7.6`         | `MIT`                         | Copyright 2023 Nathan Friedly, Vedant K                                                                                                                                     |
 | `find-up`                                   | `4.1.0`         | `MIT`                         | Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)                                                                                                     |
 | `fuzzysort`                                 | `4.0.2`         | `MIT`                         | Copyright (c) 2018 Stephen Kamenar                                                                                                                                          |
 | `get-caller-file`                           | `2.0.5`         | `ISC`                         | Copyright 2018 Stefan Penner                                                                                                                                                |
 | `gitdiff-parser`                            | `0.3.1`         | `MIT`                         | Copyright (c) 2020 Baidu EFE                                                                                                                                                |
-| `glob`                                      | `14.0.6`        | `BlueOak-1.0.0`               | Isaac Z. Schlueter <i@izs.me> (https://blog.izs.me/)                                                                                                                        |
+| `glob`                                      | `14.0.9`        | `BlueOak-1.0.0`               | Isaac Z. Schlueter <i@izs.me> (https://blog.izs.me/)                                                                                                                        |
 | `gpt-tokenizer`                             | `4.1.2`         | `MIT`                         | Copyright (c) 2023-2024 Bazyli Brzoska                                                                                                                                      |
 | `hachure-fill`                              | `0.5.2`         | `MIT`                         | Copyright (c) 2023 Preet Shihn                                                                                                                                              |
 | `hast-util-from-parse5`                     | `8.0.4`         | `MIT`                         | Copyright (c) Titus Wormer <tituswormer@gmail.com>                                                                                                                          |
 | `hast-util-parse-selector`                  | `4.0.0`         | `MIT`                         | Copyright (c) 2016 Titus Wormer <tituswormer@gmail.com>                                                                                                                     |
-| `hast-util-raw`                             | `9.2.1`         | `MIT`                         | Copyright (c) Titus Wormer <tituswormer@gmail.com>                                                                                                                          |
+| `hast-util-raw`                             | `9.2.2`         | `MIT`                         | Copyright (c) Titus Wormer <tituswormer@gmail.com>                                                                                                                          |
 | `hast-util-sanitize`                        | `5.0.2`         | `MIT`                         | Copyright (c) Titus Wormer <tituswormer@gmail.com>                                                                                                                          |
 | `hast-util-to-jsx-runtime`                  | `2.3.7`         | `MIT`                         | Copyright (c) Titus Wormer <tituswormer@gmail.com>                                                                                                                          |
-| `hast-util-to-parse5`                       | `8.0.1`         | `MIT`                         | Copyright (c) Titus Wormer <tituswormer@gmail.com>                                                                                                                          |
+| `hast-util-to-parse5`                       | `8.0.2`         | `MIT`                         | Copyright (c) Titus Wormer <tituswormer@gmail.com>                                                                                                                          |
 | `hast-util-whitespace`                      | `3.0.0`         | `MIT`                         | Copyright (c) 2016 Titus Wormer <tituswormer@gmail.com>                                                                                                                     |
 | `hastscript`                                | `9.0.3`         | `MIT`                         | Copyright (c) Titus Wormer <tituswormer@gmail.com>                                                                                                                          |
-| `hono`                                      | `4.13.21`       | `MIT`                         | Copyright (c) 2021 - present, Yusuke Wada and Hono contributors                                                                                                             |
+| `hono`                                      | `4.13.24`       | `MIT`                         | Copyright (c) 2021 - present, Yusuke Wada and Hono contributors                                                                                                             |
 | `html-url-attributes`                       | `3.0.1`         | `MIT`                         | Copyright (c) Titus Wormer                                                                                                                                                  |
 | `html-void-elements`                        | `3.0.0`         | `MIT`                         | Copyright (c) 2016 Titus Wormer <tituswormer@gmail.com>                                                                                                                     |
 | `http-errors`                               | `2.0.1`         | `MIT`                         | Copyright (c) 2014 Jonathan Ong me@jongleberry.com                                                                                                                          |
@@ -308,15 +308,15 @@ The production dependency tree contains **419 packages**. Each package is listed
 | `inline-style-parser`                       | `0.2.9`         | `MIT`                         | Copyright (c) 2012 TJ Holowaychuk <tj@vision-media.ca>                                                                                                                      |
 | `internmap`                                 | `1.0.1`         | `ISC`                         | Copyright 2021 Mike Bostock                                                                                                                                                 |
 | `internmap`                                 | `2.0.3`         | `ISC`                         | Copyright 2021 Mike Bostock                                                                                                                                                 |
-| `ip-address`                                | `10.7.6`        | `MIT`                         | Copyright (C) 2011 by Beau Gunderson                                                                                                                                        |
+| `ip-address`                                | `10.7.7`        | `MIT`                         | Copyright (C) 2011 by Beau Gunderson                                                                                                                                        |
 | `is-alphabetical`                           | `2.0.1`         | `MIT`                         | Copyright (c) 2016 Titus Wormer <tituswormer@gmail.com>                                                                                                                     |
 | `is-alphanumerical`                         | `2.0.1`         | `MIT`                         | Copyright (c) 2016 Titus Wormer <tituswormer@gmail.com>                                                                                                                     |
 | `is-decimal`                                | `2.0.1`         | `MIT`                         | Copyright (c) 2016 Titus Wormer <tituswormer@gmail.com>                                                                                                                     |
 | `is-hexadecimal`                            | `2.0.1`         | `MIT`                         | Copyright (c) 2016 Titus Wormer <tituswormer@gmail.com>                                                                                                                     |
 | `isexe`                                     | `2.0.0`         | `ISC`                         | Copyright (c) Isaac Z. Schlueter and Contributors                                                                                                                           |
-| `jose`                                      | `6.2.18`        | `MIT`                         | Copyright (c) 2018 Filip Skokan                                                                                                                                             |
+| `jose`                                      | `6.3.1`         | `MIT`                         | Copyright (c) 2018 Filip Skokan                                                                                                                                             |
 | `js-tokens`                                 | `4.0.0`         | `MIT`                         | Copyright (c) 2014, 2015, 2016, 2017, 2018 Simon Lydell                                                                                                                     |
-| `js-yaml`                                   | `5.5.0`         | `MIT`                         | Copyright (C) 2011-2015 by Vitaly Puzrin                                                                                                                                    |
+| `js-yaml`                                   | `5.6.0`         | `MIT`                         | Copyright (C) 2011-2015 by Vitaly Puzrin                                                                                                                                    |
 | `json-schema-typed`                         | `8.0.2`         | `BSD-2-Clause`                | Remy Rylan                                                                                                                                                                  |
 | `jsonc-parser`                              | `3.3.1`         | `MIT`                         | Copyright (c) Microsoft                                                                                                                                                     |
 | `katex`                                     | `0.18.10`       | `MIT`                         | Copyright (c) 2013-2020 Khan Academy and other contributors                                                                                                                 |
@@ -328,12 +328,12 @@ The production dependency tree contains **419 packages**. Each package is listed
 | `lodash-es`                                 | `4.18.1`        | `MIT`                         | John-David Dalton <john.david.dalton@gmail.com>                                                                                                                             |
 | `longest-streak`                            | `3.1.0`         | `MIT`                         | Copyright (c) 2015 Titus Wormer <mailto:tituswormer@gmail.com>                                                                                                              |
 | `loose-envify`                              | `1.4.0`         | `MIT`                         | Copyright (c) 2015 Andres Suarez <zertosh@gmail.com>                                                                                                                        |
-| `lru-cache`                                 | `11.5.3`        | `BlueOak-1.0.0`               | Isaac Z. Schlueter <i@izs.me>                                                                                                                                               |
-| `lucide-react`                              | `1.79.0`        | `ISC`                         | Copyright (c) 2026 Lucide Icons and Contributors                                                                                                                            |
+| `lru-cache`                                 | `11.6.0`        | `BlueOak-1.0.0`               | Isaac Z. Schlueter <i@izs.me>                                                                                                                                               |
+| `lucide-react`                              | `1.90.0`        | `ISC`                         | Copyright (c) 2026 Lucide Icons and Contributors                                                                                                                            |
 | `markdown-table`                            | `3.1.0`         | `MIT`                         | Copyright (c) Titus Wormer <tituswormer@gmail.com>                                                                                                                          |
 | `marked`                                    | `15.0.12`       | `MIT`                         | Copyright (c) 2018+, MarkedJS (https://github.com/markedjs/)                                                                                                                |
 | `marked`                                    | `16.4.2`        | `MIT`                         | Copyright (c) 2018+, MarkedJS (https://github.com/markedjs/)                                                                                                                |
-| `marked`                                    | `18.3.0`        | `MIT`                         | Copyright (c) 2018+, MarkedJS (https://github.com/markedjs/)                                                                                                                |
+| `marked`                                    | `18.4.1`        | `MIT`                         | Copyright (c) 2018+, MarkedJS (https://github.com/markedjs/)                                                                                                                |
 | `mdast-util-find-and-replace`               | `3.0.5`         | `MIT`                         | Copyright (c) Titus Wormer <tituswormer@gmail.com>                                                                                                                          |
 | `mdast-util-from-markdown`                  | `2.1.0`         | `MIT`                         | Copyright (c) Titus Wormer <tituswormer@gmail.com>                                                                                                                          |
 | `mdast-util-gfm`                            | `3.1.0`         | `MIT`                         | Copyright (c) Titus Wormer <tituswormer@gmail.com>                                                                                                                          |
@@ -347,9 +347,9 @@ The production dependency tree contains **419 packages**. Each package is listed
 | `mdast-util-mdxjs-esm`                      | `2.0.1`         | `MIT`                         | Copyright (c) 2020 Titus Wormer <tituswormer@gmail.com>                                                                                                                     |
 | `mdast-util-phrasing`                       | `4.1.0`         | `MIT`                         | Copyright (c) 2017 Titus Wormer <tituswormer@gmail.com>                                                                                                                     |
 | `mdast-util-to-hast`                        | `13.2.2`        | `MIT`                         | Copyright (c) Titus Wormer <tituswormer@gmail.com>                                                                                                                          |
-| `mdast-util-to-markdown`                    | `2.2.4`         | `MIT`                         | Copyright (c) Titus Wormer <tituswormer@gmail.com>                                                                                                                          |
+| `mdast-util-to-markdown`                    | `2.2.6`         | `MIT`                         | Copyright (c) Titus Wormer <tituswormer@gmail.com>                                                                                                                          |
 | `mdast-util-to-string`                      | `4.0.0`         | `MIT`                         | Copyright (c) 2015 Titus Wormer <tituswormer@gmail.com>                                                                                                                     |
-| `mermaid`                                   | `12.3.0`        | `MIT`                         | Copyright (c) 2014 - 2022 Knut Sveidqvist                                                                                                                                   |
+| `mermaid`                                   | `12.4.1`        | `MIT`                         | Copyright (c) 2014 - 2022 Knut Sveidqvist                                                                                                                                   |
 | `micromark-core-commonmark`                 | `2.0.4`         | `MIT`                         | Copyright (c) Titus Wormer <tituswormer@gmail.com>                                                                                                                          |
 | `micromark-extension-gfm`                   | `3.0.0`         | `MIT`                         | Copyright (c) 2020 Titus Wormer <tituswormer@gmail.com>                                                                                                                     |
 | `micromark-extension-gfm-autolink-literal`  | `2.1.0`         | `MIT`                         | Copyright (c) 2020 Titus Wormer <tituswormer@gmail.com>                                                                                                                     |
@@ -376,21 +376,21 @@ The production dependency tree contains **419 packages**. Each package is listed
 | `micromark-util-subtokenize`                | `2.1.0`         | `MIT`                         | Copyright (c) Titus Wormer <tituswormer@gmail.com>                                                                                                                          |
 | `micromark-util-symbol`                     | `2.0.1`         | `MIT`                         | Copyright (c) Titus Wormer <tituswormer@gmail.com>                                                                                                                          |
 | `micromark-util-types`                      | `2.0.3`         | `MIT`                         | Copyright (c) Titus Wormer <tituswormer@gmail.com>                                                                                                                          |
-| `minimatch`                                 | `11.0.9`        | `BlueOak-1.0.0`               | Isaac Z. Schlueter <i@izs.me> (http://blog.izs.me)                                                                                                                          |
+| `minimatch`                                 | `11.0.12`       | `BlueOak-1.0.0`               | Isaac Z. Schlueter <i@izs.me> (http://blog.izs.me)                                                                                                                          |
 | `minipass`                                  | `7.1.3`         | `BlueOak-1.0.0`               | Isaac Z. Schlueter <i@izs.me> (http://blog.izs.me/)                                                                                                                         |
 | `node-addon-api`                            | `7.1.1`         | `MIT`                         | Copyright (c) 2017 [Node.js API collaborators](https://github.com/nodejs/node-addon-api#collaborators)                                                                      |
-| `node-pty`                                  | `1.2.0-beta.18` | `MIT`                         | Copyright (c) 2012-2015, Christopher Jeffrey (https://github.com/chjj/)                                                                                                     |
+| `node-pty`                                  | `1.2.0-beta.19` | `MIT`                         | Copyright (c) 2012-2015, Christopher Jeffrey (https://github.com/chjj/)                                                                                                     |
 | `object-assign`                             | `4.1.1`         | `MIT`                         | Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)                                                                                                     |
 | `p-limit`                                   | `2.3.0`         | `MIT`                         | Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)                                                                                                     |
 | `p-locate`                                  | `4.1.0`         | `MIT`                         | Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)                                                                                                     |
 | `p-try`                                     | `2.2.0`         | `MIT`                         | Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)                                                                                                     |
-| `package-manager-detector`                  | `1.9.0`         | `MIT`                         | Copyright (c) 2020-PRESENT Anthony Fu <https://github.com/antfu>                                                                                                            |
+| `package-manager-detector`                  | `1.10.0`        | `MIT`                         | Copyright (c) 2020-PRESENT Anthony Fu <https://github.com/antfu>                                                                                                            |
 | `parse-entities`                            | `4.0.2`         | `MIT`                         | Copyright (c) Titus Wormer <mailto:tituswormer@gmail.com>                                                                                                                   |
 | `parse5`                                    | `8.1.1`         | `MIT`                         | Copyright (c) 2013-2019 Ivan Nikulin (ifaaan@gmail.com, https://github.com/inikulin)                                                                                        |
 | `path-data-parser`                          | `0.1.0`         | `MIT`                         | Copyright (c) 2020 Preet Shihn                                                                                                                                              |
 | `path-exists`                               | `4.0.0`         | `MIT`                         | Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)                                                                                                     |
 | `path-key`                                  | `3.1.1`         | `MIT`                         | Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)                                                                                                     |
-| `path-scurry`                               | `3.0.0`         | `BlueOak-1.0.0`               | Isaac Z. Schlueter <i@izs.me> (https://blog.izs.me)                                                                                                                         |
+| `path-scurry`                               | `3.0.3`         | `BlueOak-1.0.0`               | Isaac Z. Schlueter <i@izs.me> (https://blog.izs.me)                                                                                                                         |
 | `pdfjs-dist`                                | `6.5.438`       | `Apache-2.0`                  | Not stated in package metadata or license file                                                                                                                              |
 | `pkce-challenge`                            | `5.0.2`         | `MIT`                         | Copyright (c) 2019                                                                                                                                                          |
 | `pkijs`                                     | `3.4.3`         | `BSD-3-Clause`                | Copyright (c) 2014, GlobalSign                                                                                                                                              |
@@ -405,7 +405,7 @@ The production dependency tree contains **419 packages**. Each package is listed
 | `react`                                     | `19.3.1`        | `MIT`                         | Copyright (c) Meta Platforms, Inc. and affiliates.                                                                                                                          |
 | `react-diff-view`                           | `3.3.3`         | `MIT`                         | Copyright (c) 2017 Gray Zhang                                                                                                                                               |
 | `react-dom`                                 | `19.3.1`        | `MIT`                         | Copyright (c) Meta Platforms, Inc. and affiliates.                                                                                                                          |
-| `react-resizable-panels`                    | `4.24.2`        | `MIT`                         | Copyright (c) 2018 Brian Vaughn                                                                                                                                             |
+| `react-resizable-panels`                    | `4.27.2`        | `MIT`                         | Copyright (c) 2018 Brian Vaughn                                                                                                                                             |
 | `readdirp`                                  | `5.1.1`         | `MIT`                         | Copyright (c) 2012-2019 Thorsten Lorenz, Paul Miller (https://paulmillr.com)                                                                                                |
 | `reflect-metadata`                          | `0.2.2`         | `Apache-2.0`                  | Ron Buckton                                                                                                                                                                 |
 | `refractor`                                 | `5.0.0`         | `MIT`                         | Copyright (c) Titus Wormer <tituswormer@gmail.com>                                                                                                                          |
@@ -416,7 +416,7 @@ The production dependency tree contains **419 packages**. Each package is listed
 | `remark-parse`                              | `11.0.0`        | `MIT`                         | Copyright (c) 2014 Titus Wormer <tituswormer@gmail.com>                                                                                                                     |
 | `remark-rehype`                             | `11.1.2`        | `MIT`                         | Copyright (c) Titus Wormer <tituswormer@gmail.com>                                                                                                                          |
 | `remark-stringify`                          | `11.0.0`        | `MIT`                         | Copyright (c) 2014 Titus Wormer <tituswormer@gmail.com>                                                                                                                     |
-| `remend`                                    | `1.5.1`         | `Apache-2.0`                  | Copyright 2023 Vercel, Inc.                                                                                                                                                 |
+| `remend`                                    | `1.5.2`         | `Apache-2.0`                  | Copyright 2023 Vercel, Inc.                                                                                                                                                 |
 | `require-directory`                         | `2.1.1`         | `MIT`                         | Copyright (c) 2011 Troy Goode <troygoode@gmail.com>                                                                                                                         |
 | `require-main-filename`                     | `2.0.0`         | `ISC`                         | Copyright (c) 2016, Contributors                                                                                                                                            |
 | `robust-predicates`                         | `3.0.3`         | `Unlicense`                   | Vladimir Agafonkin                                                                                                                                                          |
@@ -429,14 +429,14 @@ The production dependency tree contains **419 packages**. Each package is listed
 | `shebang-command`                           | `2.0.0`         | `MIT`                         | Copyright (c) Kevin Mårtensson <kevinmartensson@gmail.com> (github.com/kevva)                                                                                               |
 | `shebang-regex`                             | `3.0.0`         | `MIT`                         | Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)                                                                                                     |
 | `space-separated-tokens`                    | `2.0.2`         | `MIT`                         | Copyright (c) 2016 Titus Wormer <tituswormer@gmail.com>                                                                                                                     |
-| `streamdown`                                | `2.8.1`         | `Apache-2.0`                  | Copyright 2023 Vercel, Inc.                                                                                                                                                 |
+| `streamdown`                                | `2.8.2`         | `Apache-2.0`                  | Copyright 2023 Vercel, Inc.                                                                                                                                                 |
 | `string-width`                              | `4.2.3`         | `MIT`                         | Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)                                                                                                     |
 | `stringify-entities`                        | `4.0.5`         | `MIT`                         | Copyright (c) Titus Wormer <mailto:tituswormer@gmail.com>                                                                                                                   |
 | `strip-ansi`                                | `6.0.1`         | `MIT`                         | Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)                                                                                                     |
 | `style-to-object`                           | `2.0.2`         | `MIT`                         | Copyright (c) 2017 Menglin "Mark" Xu <mark@remarkablemark.org>                                                                                                              |
 | `stylis`                                    | `4.4.0`         | `MIT`                         | Copyright (c) 2016-present Sultan Tarimo                                                                                                                                    |
-| `tailwind-merge`                            | `3.7.1`         | `MIT`                         | Copyright (c) 2021 Dany Castillo                                                                                                                                            |
-| `tinyexec`                                  | `1.4.0`         | `MIT`                         | Copyright (c) 2024 Tinylibs                                                                                                                                                 |
+| `tailwind-merge`                            | `3.7.3`         | `MIT`                         | Copyright (c) 2021 Dany Castillo                                                                                                                                            |
+| `tinyexec`                                  | `1.5.1`         | `MIT`                         | Copyright (c) 2024 Tinylibs                                                                                                                                                 |
 | `tree-kill`                                 | `1.2.2`         | `MIT`                         | Copyright (c) 2018 Peter Krumins                                                                                                                                            |
 | `ts-dedent`                                 | `2.3.0`         | `MIT`                         | Copyright (c) 2018 Tamino Martinius                                                                                                                                         |
 | `tslib`                                     | `1.14.1`        | `0BSD`                        | Copyright (c) Microsoft Corporation.                                                                                                                                        |
@@ -454,15 +454,15 @@ The production dependency tree contains **419 packages**. Each package is listed
 | `vfile`                                     | `6.0.3`         | `MIT`                         | Copyright (c) 2015 Titus Wormer <tituswormer@gmail.com>                                                                                                                     |
 | `vfile-location`                            | `5.0.4`         | `MIT`                         | Copyright (c) Titus Wormer <tituswormer@gmail.com>                                                                                                                          |
 | `vfile-message`                             | `4.0.4`         | `MIT`                         | Copyright (c) Titus Wormer <tituswormer@gmail.com>                                                                                                                          |
-| `vscode-jsonrpc`                            | `10.0.1`        | `MIT`                         | Copyright (c) Microsoft Corporation                                                                                                                                         |
-| `vscode-languageserver-protocol`            | `3.18.6`        | `MIT`                         | Copyright (c) Microsoft Corporation                                                                                                                                         |
+| `vscode-jsonrpc`                            | `10.0.2`        | `MIT`                         | Copyright (c) Microsoft Corporation                                                                                                                                         |
+| `vscode-languageserver-protocol`            | `3.18.7`        | `MIT`                         | Copyright (c) Microsoft Corporation                                                                                                                                         |
 | `vscode-languageserver-types`               | `3.18.6`        | `MIT`                         | Copyright (c) Microsoft Corporation                                                                                                                                         |
 | `warning`                                   | `4.0.3`         | `MIT`                         | Copyright (c) 2013-present, Facebook, Inc.                                                                                                                                  |
 | `web-namespaces`                            | `2.0.1`         | `MIT`                         | Copyright (c) 2016 Titus Wormer <tituswormer@gmail.com>                                                                                                                     |
 | `which`                                     | `2.0.2`         | `ISC`                         | Copyright (c) Isaac Z. Schlueter and Contributors                                                                                                                           |
 | `which-module`                              | `2.0.1`         | `ISC`                         | Copyright (c) 2016, Contributors                                                                                                                                            |
 | `wrap-ansi`                                 | `6.2.0`         | `MIT`                         | Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)                                                                                                     |
-| `ws`                                        | `8.23.0`        | `MIT`                         | Copyright (c) 2011 Einar Otto Stangvik <einaros@gmail.com>                                                                                                                  |
+| `ws`                                        | `8.23.2`        | `MIT`                         | Copyright (c) 2011 Einar Otto Stangvik <einaros@gmail.com>                                                                                                                  |
 | `y18n`                                      | `4.0.3`         | `ISC`                         | Copyright (c) 2015, Contributors                                                                                                                                            |
 | `yaml`                                      | `2.9.1`         | `ISC`                         | Eemeli Aro <eemeli@gmail.com>                                                                                                                                               |
 | `yargs`                                     | `15.4.1`        | `MIT`                         | Copyright 2010 James Halliday (mail@substack.net); Modified work Copyright 2014 Contributors (ben@npmjs.com)                                                                |
@@ -548,7 +548,7 @@ SOFTWARE.
 
 ### License text 3: Apache-2.0
 
-Packages: @chevrotain/cst-dts-gen@13.2.0, @chevrotain/gast@13.2.0, @chevrotain/regexp-to-ast@13.2.0, @chevrotain/types@13.2.0, @chevrotain/utils@13.2.0, chevrotain@13.2.0, diff-match-patch@1.0.5, dompurify@3.5.0
+Packages: @chevrotain/cst-dts-gen@13.2.0, @chevrotain/gast@13.2.0, @chevrotain/regexp-to-ast@13.2.0, @chevrotain/types@13.2.0, @chevrotain/utils@13.2.0, chevrotain@13.2.0, diff-match-patch@1.0.5, dompurify@3.5.1
 
 ```text
                                  Apache License
@@ -756,7 +756,7 @@ Packages: @chevrotain/cst-dts-gen@13.2.0, @chevrotain/gast@13.2.0, @chevrotain/r
 
 ### License text 4: MIT
 
-Packages: @codemirror/autocomplete@6.20.4, @codemirror/commands@6.11.1, @codemirror/lang-cpp@6.0.3, @codemirror/lang-css@6.3.1, @codemirror/lang-html@6.4.12, @codemirror/lang-java@6.0.2, @codemirror/lang-javascript@6.2.5, @codemirror/lang-json@6.0.2, @codemirror/lang-markdown@6.5.2, @codemirror/lang-php@6.0.2, @codemirror/lang-python@6.2.1, @codemirror/lang-rust@6.0.2, @codemirror/language@6.13.1, @codemirror/lint@6.9.8, @codemirror/search@6.7.2, @codemirror/state@6.7.6, @codemirror/view@6.43.15, codemirror@6.0.2
+Packages: @codemirror/autocomplete@6.20.4, @codemirror/commands@6.11.2, @codemirror/lang-cpp@6.0.3, @codemirror/lang-css@6.3.1, @codemirror/lang-html@6.4.12, @codemirror/lang-java@6.0.3, @codemirror/lang-javascript@6.2.5, @codemirror/lang-json@6.0.2, @codemirror/lang-markdown@6.5.3, @codemirror/lang-php@6.0.2, @codemirror/lang-python@6.2.1, @codemirror/lang-rust@6.0.2, @codemirror/language@6.13.1, @codemirror/lint@6.9.8, @codemirror/search@6.7.3, @codemirror/state@6.7.6, @codemirror/view@6.44.3, codemirror@6.0.2
 
 ```text
 MIT License
@@ -812,7 +812,7 @@ THE SOFTWARE.
 
 ### License text 6: MIT
 
-Packages: @codemirror/lsp-client@6.3.1
+Packages: @codemirror/lsp-client@6.3.2
 
 ```text
 MIT License
@@ -868,7 +868,7 @@ SOFTWARE.
 
 ### License text 8: MIT
 
-Packages: @emnapi/core@1.11.2, @emnapi/runtime@1.11.2, @emnapi/wasi-threads@1.2.2
+Packages: @emnapi/core@2.0.0-beta.3, @emnapi/runtime@2.0.0-beta.3, @emnapi/wasi-threads@2.2.0
 
 ```text
 MIT License
@@ -952,7 +952,7 @@ SOFTWARE.
 
 ### License text 11: MIT
 
-Packages: @iconify/utils@3.1.7
+Packages: @iconify/utils@3.1.8
 
 ```text
 MIT License
@@ -980,7 +980,7 @@ SOFTWARE.
 
 ### License text 12: MIT
 
-Packages: @lezer/common@1.5.6, @lezer/css@1.3.9, @lezer/highlight@1.2.5, @lezer/html@1.3.13, @lezer/lr@1.4.12, @lezer/php@1.0.6, @lezer/rust@1.0.3
+Packages: @lezer/common@1.5.7, @lezer/css@1.3.9, @lezer/highlight@1.2.5, @lezer/html@1.3.14, @lezer/lr@1.4.13, @lezer/php@1.0.6, @lezer/rust@1.0.3
 
 ```text
 MIT License
@@ -1008,7 +1008,7 @@ THE SOFTWARE.
 
 ### License text 13: MIT
 
-Packages: @lezer/cpp@1.1.6, @lezer/java@1.2.0, @lezer/markdown@1.8.1, @lezer/python@1.1.19
+Packages: @lezer/cpp@1.1.6, @lezer/java@1.2.4, @lezer/markdown@1.8.3, @lezer/python@1.1.22
 
 ```text
 MIT License
@@ -1204,7 +1204,7 @@ SOFTWARE.
 
 ### License text 20: MIT
 
-Packages: @napi-rs/canvas@1.2.0
+Packages: @napi-rs/canvas@1.2.1
 
 ```text
 MIT License
@@ -1294,7 +1294,7 @@ SOFTWARE.
 
 ### License text 22: MIT
 
-Packages: @nevware21/ts-async@0.5.5, @nevware21/ts-utils@0.16.0
+Packages: @nevware21/ts-async@0.5.5, @nevware21/ts-utils@0.20.1
 
 ```text
 MIT License
@@ -1440,7 +1440,7 @@ No license text file was present in the package. Declared license: `MPL-2.0`.
 
 ### License text 28: MIT
 
-Packages: @tanstack/react-virtual@3.14.28, @tanstack/virtual-core@3.19.13
+Packages: @tanstack/react-virtual@3.14.34, @tanstack/virtual-core@3.20.0
 
 ```text
 MIT License
@@ -1496,7 +1496,7 @@ SOFTWARE.
 
 ### License text 30: MIT
 
-Packages: @types/body-parser@1.19.6, @types/connect@3.4.38, @types/d3@7.4.3, @types/d3-array@3.2.2, @types/d3-axis@3.0.6, @types/d3-brush@3.0.6, @types/d3-chord@3.0.6, @types/d3-color@3.1.3, @types/d3-contour@3.0.6, @types/d3-delaunay@6.0.4, @types/d3-dispatch@3.0.7, @types/d3-drag@3.0.7, @types/d3-dsv@3.0.7, @types/d3-ease@3.0.2, @types/d3-fetch@3.0.7, @types/d3-force@3.0.10, @types/d3-format@3.0.4, @types/d3-geo@3.1.1, @types/d3-hierarchy@3.1.7, @types/d3-interpolate@3.0.4, @types/d3-path@3.1.1, @types/d3-polygon@3.0.2, @types/d3-quadtree@3.0.6, @types/d3-random@3.0.4, @types/d3-scale@4.0.9, @types/d3-scale-chromatic@3.1.0, @types/d3-selection@3.0.12, @types/d3-shape@3.2.0, @types/d3-time@3.0.4, @types/d3-time-format@4.0.3, @types/d3-timer@3.0.2, @types/d3-transition@3.0.9, @types/d3-zoom@3.0.9, @types/estree@1.0.10, @types/estree-jsx@1.0.5, @types/express@5.0.6, @types/express-serve-static-core@5.1.3, @types/geojson@7946.0.16, @types/hast@3.0.5, @types/http-errors@2.0.5, @types/mdast@4.0.4, @types/node@26.6.7, @types/prismjs@1.26.6, @types/qs@6.15.1, @types/range-parser@1.2.7, @types/react@19.3.1, @types/send@1.2.1, @types/serve-static@2.2.0, @types/trusted-types@2.0.7, @types/unist@2.0.11, @types/unist@3.0.3, @types/ws@8.18.2
+Packages: @types/body-parser@2.2.0, @types/connect@3.4.38, @types/d3@7.4.3, @types/d3-array@3.2.2, @types/d3-axis@3.0.6, @types/d3-brush@3.0.6, @types/d3-chord@3.0.6, @types/d3-color@3.1.3, @types/d3-contour@3.0.6, @types/d3-delaunay@6.0.4, @types/d3-dispatch@3.0.7, @types/d3-drag@3.0.7, @types/d3-dsv@3.0.7, @types/d3-ease@3.0.2, @types/d3-fetch@3.0.7, @types/d3-force@3.0.10, @types/d3-format@3.0.4, @types/d3-geo@3.1.1, @types/d3-hierarchy@3.1.7, @types/d3-interpolate@3.0.4, @types/d3-path@3.1.1, @types/d3-polygon@3.0.2, @types/d3-quadtree@3.0.6, @types/d3-random@3.0.4, @types/d3-scale@4.0.9, @types/d3-scale-chromatic@3.1.0, @types/d3-selection@3.0.14, @types/d3-shape@3.2.0, @types/d3-time@3.0.4, @types/d3-time-format@4.0.3, @types/d3-timer@3.0.2, @types/d3-transition@3.0.9, @types/d3-zoom@3.0.9, @types/estree@1.0.11, @types/estree-jsx@1.0.5, @types/express@5.0.6, @types/express-serve-static-core@5.1.4, @types/geojson@7946.0.16, @types/hast@3.0.5, @types/http-errors@2.0.5, @types/mdast@4.0.4, @types/node@26.6.12, @types/prismjs@1.26.6, @types/qs@6.15.1, @types/range-parser@1.2.7, @types/react@19.3.3, @types/send@1.2.1, @types/serve-static@2.2.0, @types/trusted-types@2.0.7, @types/unist@2.0.11, @types/unist@3.0.3, @types/ws@8.18.2
 
 ```text
     MIT License
@@ -2692,7 +2692,7 @@ THE SOFTWARE.
 
 ### License text 59: MIT
 
-Packages: cross-spawn@7.0.6
+Packages: cross-spawn@7.1.2
 
 ```text
 The MIT License (MIT)
@@ -2746,7 +2746,7 @@ SOFTWARE.
 
 ### License text 61: MIT
 
-Packages: cytoscape@3.35.0
+Packages: cytoscape@3.35.1
 
 ```text
 Copyright (c) 2016-2026, The Cytoscape Consortium.
@@ -3304,7 +3304,7 @@ THE SOFTWARE.
 
 ### License text 81: MIT
 
-Packages: decode-named-character-reference@1.3.0, hast-util-from-parse5@8.0.4, hast-util-raw@9.2.1, hast-util-sanitize@5.0.2, hast-util-to-jsx-runtime@2.3.7, hast-util-to-parse5@8.0.1, hastscript@9.0.3, markdown-table@3.1.0, mdast-util-find-and-replace@3.0.5, mdast-util-from-markdown@2.1.0, mdast-util-gfm@3.1.0, mdast-util-gfm-autolink-literal@2.1.2, mdast-util-gfm-footnote@2.1.0, mdast-util-gfm-strikethrough@2.0.1, mdast-util-gfm-table@2.0.1, mdast-util-gfm-task-list-item@2.0.1, mdast-util-mdx-jsx@3.2.2, mdast-util-to-hast@13.2.2, mdast-util-to-markdown@2.2.4, micromark-core-commonmark@2.0.4, micromark-extension-gfm-table@2.1.2, micromark-factory-destination@2.0.1, micromark-factory-label@2.0.1, micromark-factory-space@2.1.0, micromark-factory-title@2.0.1, micromark-factory-whitespace@2.0.1, micromark-util-character@2.1.1, micromark-util-chunked@2.0.1, micromark-util-classify-character@2.0.1, micromark-util-combine-extensions@2.0.1, micromark-util-decode-string@2.0.1, micromark-util-edit-map@1.0.0, micromark-util-html-tag-name@2.0.1, micromark-util-normalize-identifier@2.0.1, micromark-util-resolve-all@2.0.1, micromark-util-sanitize-uri@2.0.1, micromark-util-subtokenize@2.1.0, micromark-util-symbol@2.0.1, micromark-util-types@2.0.3, remark-gfm@4.0.1, remark-rehype@11.1.2, unist-util-visit@5.2.0, unist-util-visit-parents@6.1.0, vfile-location@5.0.4, vfile-message@4.0.4
+Packages: decode-named-character-reference@1.3.0, hast-util-from-parse5@8.0.4, hast-util-raw@9.2.2, hast-util-sanitize@5.0.2, hast-util-to-jsx-runtime@2.3.7, hast-util-to-parse5@8.0.2, hastscript@9.0.3, markdown-table@3.1.0, mdast-util-find-and-replace@3.0.5, mdast-util-from-markdown@2.1.0, mdast-util-gfm@3.1.0, mdast-util-gfm-autolink-literal@2.1.2, mdast-util-gfm-footnote@2.1.0, mdast-util-gfm-strikethrough@2.0.1, mdast-util-gfm-table@2.0.1, mdast-util-gfm-task-list-item@2.0.1, mdast-util-mdx-jsx@3.2.2, mdast-util-to-hast@13.2.2, mdast-util-to-markdown@2.2.6, micromark-core-commonmark@2.0.4, micromark-extension-gfm-table@2.1.2, micromark-factory-destination@2.0.1, micromark-factory-label@2.0.1, micromark-factory-space@2.1.0, micromark-factory-title@2.0.1, micromark-factory-whitespace@2.0.1, micromark-util-character@2.1.1, micromark-util-chunked@2.0.1, micromark-util-classify-character@2.0.1, micromark-util-combine-extensions@2.0.1, micromark-util-decode-string@2.0.1, micromark-util-edit-map@1.0.0, micromark-util-html-tag-name@2.0.1, micromark-util-normalize-identifier@2.0.1, micromark-util-resolve-all@2.0.1, micromark-util-sanitize-uri@2.0.1, micromark-util-subtokenize@2.1.0, micromark-util-symbol@2.0.1, micromark-util-types@2.0.3, remark-gfm@4.0.1, remark-rehype@11.1.2, unist-util-visit@5.2.0, unist-util-visit-parents@6.1.0, vfile-location@5.0.4, vfile-message@4.0.4
 
 ```text
 (The MIT License)
@@ -3474,7 +3474,7 @@ THE SOFTWARE.
 
 ### License text 87: EPL-2.0 OR GPL-3.0-or-later
 
-Packages: elkjs@0.12.1
+Packages: elkjs@0.12.2
 
 ```text
 # Eclipse Public License - v 2.0
@@ -3762,7 +3762,7 @@ EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ### License text 89: MIT
 
-Packages: es-toolkit@1.53.2
+Packages: es-toolkit@1.54.0
 
 ```text
 MIT License
@@ -3907,7 +3907,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### License text 94: MIT
 
-Packages: express-rate-limit@8.7.5
+Packages: express-rate-limit@8.7.6
 
 ```text
 MIT License
@@ -4004,7 +4004,7 @@ SOFTWARE.
 
 ### License text 98: BlueOak-1.0.0
 
-Packages: glob@14.0.6
+Packages: glob@14.0.9
 
 ```text
 All packages under `src/` are licensed according to the terms in
@@ -4130,7 +4130,7 @@ SOFTWARE.
 
 ### License text 101: MIT
 
-Packages: hono@4.13.21
+Packages: hono@4.13.24
 
 ```text
 MIT License
@@ -4359,7 +4359,7 @@ THIS SOFTWARE.
 
 ### License text 108: MIT
 
-Packages: ip-address@10.7.6
+Packages: ip-address@10.7.7
 
 ```text
 Copyright (C) 2011 by Beau Gunderson
@@ -4407,7 +4407,7 @@ IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ### License text 110: MIT
 
-Packages: jose@6.2.18
+Packages: jose@6.3.1
 
 ```text
 The MIT License (MIT)
@@ -4463,7 +4463,7 @@ THE SOFTWARE.
 
 ### License text 112: MIT
 
-Packages: js-yaml@5.5.0
+Packages: js-yaml@5.6.0
 
 ```text
 (The MIT License)
@@ -4778,7 +4778,7 @@ THE SOFTWARE.
 
 ### License text 121: BlueOak-1.0.0
 
-Packages: lru-cache@11.5.3, minipass@7.1.3, path-scurry@3.0.0
+Packages: lru-cache@11.6.0, minipass@7.1.3, path-scurry@3.0.3
 
 ```text
 # Blue Oak Model License
@@ -4840,7 +4840,7 @@ software or this license, under any kind of legal claim.***
 
 ### License text 122: ISC
 
-Packages: lucide-react@1.79.0
+Packages: lucide-react@1.90.0
 
 ```text
 ISC License
@@ -4890,7 +4890,7 @@ SOFTWARE.
 
 ### License text 123: MIT
 
-Packages: marked@15.0.12, marked@16.4.2, marked@18.3.0
+Packages: marked@15.0.12, marked@16.4.2, marked@18.4.1
 
 ```text
 # License information
@@ -4971,7 +4971,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### License text 125: MIT
 
-Packages: mermaid@12.3.0
+Packages: mermaid@12.4.1
 
 ```text
 The MIT License (MIT)
@@ -5028,7 +5028,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### License text 127: BlueOak-1.0.0
 
-Packages: minimatch@11.0.9
+Packages: minimatch@11.0.12
 
 ```text
 # Blue Oak Model License
@@ -5106,7 +5106,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### License text 129: MIT
 
-Packages: node-pty@1.2.0-beta.18
+Packages: node-pty@1.2.0-beta.19
 
 ```text
 Copyright (c) 2012-2015, Christopher Jeffrey (https://github.com/chjj/)
@@ -5182,7 +5182,7 @@ SOFTWARE.
 
 ### License text 130: MIT
 
-Packages: package-manager-detector@1.9.0
+Packages: package-manager-detector@1.10.0
 
 ```text
 MIT License
@@ -5756,7 +5756,7 @@ SOFTWARE.
 
 ### License text 145: MIT
 
-Packages: react-resizable-panels@4.24.2
+Packages: react-resizable-panels@4.27.2
 
 ```text
 The MIT License (MIT)
@@ -5960,7 +5960,7 @@ THE SOFTWARE.
 
 ### License text 151: Apache-2.0
 
-Packages: remend@1.5.1, streamdown@2.8.1
+Packages: remend@1.5.2, streamdown@2.8.2
 
 ```text
 Copyright 2023 Vercel, Inc.
@@ -6279,7 +6279,7 @@ SOFTWARE.
 
 ### License text 163: MIT
 
-Packages: tailwind-merge@3.7.1
+Packages: tailwind-merge@3.7.3
 
 ```text
 MIT License
@@ -6307,7 +6307,7 @@ SOFTWARE.
 
 ### License text 164: MIT
 
-Packages: tinyexec@1.4.0
+Packages: tinyexec@1.5.1
 
 ```text
 MIT License
@@ -6588,7 +6588,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### License text 174: MIT
 
-Packages: vscode-jsonrpc@10.0.1, vscode-languageserver-protocol@3.18.6, vscode-languageserver-types@3.18.6
+Packages: vscode-jsonrpc@10.0.2, vscode-languageserver-protocol@3.18.7, vscode-languageserver-types@3.18.6
 
 ```text
 Copyright (c) Microsoft Corporation
@@ -6654,7 +6654,7 @@ THIS SOFTWARE.
 
 ### License text 177: MIT
 
-Packages: ws@8.23.0
+Packages: ws@8.23.2
 
 ```text
 Copyright (c) 2011 Einar Otto Stangvik <einaros@gmail.com>
