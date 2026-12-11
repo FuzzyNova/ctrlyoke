@@ -2,7 +2,7 @@
 
 - **Found:** 2026-12-11 by Claude Code, verifying the 0.11.0 release fixes in a Linux container
 - **Area:** `src/test/integration/cli-subworkflow.integration.test.ts`
-- **Severity:** low
+- **Resolution:** fixed in this commit
 
 ## Symptom
 

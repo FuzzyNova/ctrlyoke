@@ -63,6 +63,21 @@ function isShippable(relativePath) {
   return !relativePath.endsWith(".map");
 }
 
+/**
+ * The root `repository` in the form npm publishes. Given the plain GitHub URL
+ * the root package.json carries for vsce, `npm stage publish` rewrites it to
+ * `git+https://….git` and warns "npm auto-corrected some errors". Writing
+ * npm's form here keeps the published manifest the one this script built.
+ */
+export function npmRepository(repository) {
+  const match = /^https:\/\/github\.com\/([^/]+\/[^/]+?)(?:\.git)?\/?$/.exec(
+    repository?.url ?? ""
+  );
+  return match
+    ? { ...repository, url: `git+https://github.com/${match[1]}.git` }
+    : repository;
+}
+
 /** The published package.json, derived from the root one. */
 export function buildNpmPackageJson(rootPackage) {
   return {
@@ -72,7 +87,7 @@ export function buildNpmPackageJson(rootPackage) {
       "Command-line runner and MCP server for ctrlyoke workflows across AI coding harnesses.",
     license: rootPackage.license,
     homepage: rootPackage.homepage,
-    repository: rootPackage.repository,
+    repository: npmRepository(rootPackage.repository),
     bugs: rootPackage.bugs,
     keywords: ["ctrlyoke", "ai", "cli", "workflow", "mcp", "agents"],
     bin: {

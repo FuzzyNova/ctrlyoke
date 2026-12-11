@@ -2,7 +2,7 @@
 
 - **Found:** 2026-12-11 by Claude Code, in the 0.11.0 release run's "Stage npm CLI package" step
 - **Area:** `scripts/build-npm-package.mjs`
-- **Severity:** low
+- **Resolution:** fixed in this commit
 
 ## Symptom
 

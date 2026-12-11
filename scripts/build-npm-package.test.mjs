@@ -71,7 +71,11 @@ test("generated package.json is standalone and mirrors the root version", () => 
   );
   assert.equal(manifest.engines.node, ROOT_PACKAGE.engines.node);
   assert.equal(manifest.license, ROOT_PACKAGE.license);
-  assert.deepEqual(manifest.repository, ROOT_PACKAGE.repository);
+  // npm's own normalized form, so `npm stage publish` has nothing to correct.
+  assert.deepEqual(manifest.repository, {
+    type: "git",
+    url: "git+https://github.com/FuzzyNova/ctrlyoke.git",
+  });
   assert.equal(manifest.homepage, ROOT_PACKAGE.homepage);
   assert.deepEqual(manifest.bugs, ROOT_PACKAGE.bugs);
   for (const field of [

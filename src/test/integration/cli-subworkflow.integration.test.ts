@@ -1009,6 +1009,15 @@ suite("CLI sub-workflow runs", () => {
       ],
       finalStep: { type: "script", name: "wrap", script: markerScript("wrap") },
     });
+    // The first Copilot run in a COPILOT_HOME may print a one-time statusline
+    // notice, depending on the user's statusline settings. Spend it here so
+    // the golden comparison below never depends on test order or machine.
+    const warmUp = await runCli(
+      ["run", workflow, "--headless", "--cwd", root],
+      root,
+      env
+    );
+    assert.strictEqual(warmUp.code, 0, warmUp.stderr);
 
     const run = await runCli(
       ["run", workflow, "--headless", "--cwd", root],
@@ -2054,6 +2063,9 @@ async function fakeCopilotEnv(root: string): Promise<NodeJS.ProcessEnv> {
   }
   return {
     CTRLYOKE_HOME: path.join(root, "state"),
+    // ctrlyoke installs its statusline into Copilot's settings on the first
+    // Copilot run. Without this it wrote the developer's real ~/.copilot.
+    COPILOT_HOME: path.join(root, "copilot-home"),
     PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}`,
   };
 }
