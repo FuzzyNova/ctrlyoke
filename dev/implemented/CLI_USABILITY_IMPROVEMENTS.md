@@ -1,6 +1,6 @@
 # CLI usability: driving and supervising a run from the terminal
 
-**Status:** in progress (written 2026-12-08; implementation started 2026-12-10). See Progress.
+**Status:** complete (written 2026-12-08; implemented 2026-12-10). See Progress.
 
 ## Background
 
@@ -363,30 +363,35 @@ to resume.
     requirement is implemented and documented. Remaining gaps are tests and
     doc cross-links, queued as round 8 lane B.
 
+- **Round 8 (reviewed 2026-12-10, pass 9; full `npm test` green: extension
+  11,717, UI 6,637, packaging):**
+  - Lane A (~8783309d8, ~894ede456): `HOUR_MS`/`DAY_MS` exported from
+    `src/utils/TimeUtils.ts` and used by the four former private copies;
+    `pauseForQuotaFailure` returns not handled / paused / stopped / resumed,
+    so a stop during the post-rewind commit ends `stopped` and a Resume that
+    cancelled the pause re-runs the rewound step, group (snapshot and claims
+    kept) or final pass; the pause is announced and recorded only when this
+    call's reason is the one confirmed; a limited lane's message is held
+    until the pause is decided, so a refused pause reads as the usual
+    "Stopping workflow." error; every limited harness's reset is recorded;
+    a rejected group run drains its pauses (a bug the new test found). The
+    on-disk-append test passes with or without `mergeDiskStepsUnderLock()`,
+    because `setFinalStepRuntime` → `updateWorkingFile()` already merges;
+    the call is kept as harmless. An independent review found the flag-off
+    path unchanged and no important bugs (nits under Decisions).
+  - Lane B (~b80359414, ~db2cdc836, ~58c6707b6, ~b83bf7192, merged in
+    ~5da579b89): the six coverage tests; the `created` test exposed a real
+    bug, fixed in ~db2cdc836 (the preview resolved the worktree setting with
+    no workspace roots, so `created` was never reported);
+    `WORKTREE_FAILURE_TEXT` shared by `WorktreeManager`, `WorktreeUtils` and
+    `RunEndReasonDerivation`; the guide cross-links and `command: "wait"`.
+  - **Spec complete.** Round 7's requirement sweep found every item
+    implemented; round 8 closed its test and doc gaps. Moved to
+    `dev/implemented/`.
+
 ### Next
 
-- **Round 8 (queued 2026-12-10), two lanes:**
-  - **A, quota pause follow-ups** (`WorkflowExecutor.ts`,
-    `UsageSelectionAssist.ts`): a stop or a dashboard Resume landing during
-    the commit after the rewind (between the post-rewind check and
-    `confirmPauseAndStop`) ends the run `error` with the failure already
-    rewound away; announce and record the quota wait only when this call
-    set the pause (a user pause already in progress keeps its own reason);
-    a refused group pause leaves the quota lane's message as a soft
-    warning; remember every limited harness's reset, not only the winning
-    one; share `HOUR_MS`/`DAY_MS`; tests for the on-disk-append merge, the
-    promoted-anchor and stopped-group drains, the kept anchor snapshot and
-    a mixed group's own stop reason.
-  - **B, coverage and docs:** tests for dry-run `created` worktrees,
-    `--follow` across parallel members and a later final pass, `wait`
-    leaving `runner.json` unchanged, `history delete` with a paused child,
-    `--wait-for-quota` registration, and a real sequential step that waits
-    for input then fails; export the worktree collision/setup message text
-    from its producers and match it in `RunEndReasonDerivation`; doc
-    cross-links (`history.md`, `dry-run.md`, `worktrees.md`,
-    `usage-guard.md`) and `command: "wait"` in the `wait --json` field list.
-- **Round 9:** review round 8; if nothing substantial is left, mark the spec
-  complete and move it to `dev/implemented/`.
+Nothing. Known limitations are recorded under Decisions.
 
 ### Decisions
 
@@ -545,4 +550,18 @@ to resume.
   run on Claude Code: the quota race fixes on `opus` (the previous attempts
   show this code needs it), coverage and docs on `sonnet`.
 
-No open questions for Nathan yet.
+- **Known `--wait-for-quota` limitations, left open** (edge cases of an
+  opt-in flag; file a bug in `dev/bugs/` if one shows up in practice):
+  - A step promoted to a parallel group's anchor while running that then
+    hits a limit ends `error` instead of pausing (its recorded pause is
+    drained when it settles, before the group decides).
+  - In `pauseForQuotaFailure`, a held message for a member whose outcome is
+    not a terminal failure (for example a fail-fast cancel of a lane that
+    had already printed a limit error) is posted only when the pause is not
+    handled; after a pause, stop or resume it is dropped.
+  - If another actor moved the run to ERROR, COMPLETED or IDLE during the
+    post-rewind commit, the switch's `default` would end it `error` with the
+    work already rewound. Nothing does this today.
+  - Children of a workflow step are not covered (round 5).
+
+No open questions for Nathan.
