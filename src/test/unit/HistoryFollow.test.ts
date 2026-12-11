@@ -366,6 +366,61 @@ suite("history show --follow", () => {
     assert.strictEqual(occurrences(stdout, "torn then whole"), 1);
   });
 
+  test("interleaved events from two parallel members carry their member prefix", async () => {
+    await recordRun([started(0, "one"), terminated(0)]);
+    const { stdout } = await follow({}, async () => {
+      await counter.waitFor(2);
+      await appendLive([
+        started(0, "lane a"),
+        started(1, "lane b"),
+        streamed(0, [text("from member a")]),
+        streamed(1, [text("from member b")]),
+        streamed(0, [text("a again")]),
+      ]);
+      await counter.waitFor(3);
+      await appendLive([terminated(0), terminated(1)]);
+      await completeRun();
+    });
+    // Each member's output starts with its own `[n name]` prefix, as live.
+    assert.ok(stdout.includes("[1 Step 1] from member a"), stdout);
+    assert.ok(stdout.includes("[2 Step 2] from member b"), stdout);
+    assert.strictEqual(occurrences(stdout, "a again"), 1);
+  });
+
+  test("a later final-step pass is followed and rendered", async () => {
+    const finalPass = (
+      eventType: string,
+      payload: Record<string, unknown>
+    ): Record<string, unknown> => ({
+      ...timelineEvent(eventType, 0, payload),
+      target: { kind: FINAL_STEP_PHASES.FINAL_STEP, loopIndex: 1 },
+    });
+    await recordRun([started(0, "one"), terminated(0)]);
+    const { stdout } = await follow({}, async () => {
+      await counter.waitFor(2);
+      await appendLive([
+        finalPass(TIMELINE_EVENT_TYPES.ATTEMPT_STARTED, {
+          kind: "ai",
+          startReason: "initial",
+          prompt: "verify",
+        }),
+        finalPass(TIMELINE_EVENT_TYPES.CLI_OUTPUT_EVENTS_APPENDED, {
+          events: [text("pass two verdict")],
+        }),
+        finalPass(TIMELINE_EVENT_TYPES.ATTEMPT_TERMINATED, {
+          terminalState: "completed",
+        }),
+      ]);
+      await completeRun();
+    });
+    assert.strictEqual(occurrences(stdout, "pass two verdict"), 1);
+    assert.ok(stdout.includes("(--step final:2)"), stdout);
+    assert.ok(
+      stdout.includes("[2 Final Step Pass 2] pass two verdict"),
+      stdout
+    );
+  });
+
   test("--step applies to followed events", async () => {
     await recordRun([started(0, "one"), terminated(0)]);
     const { stdout } = await follow({ step: "1" }, async () => {

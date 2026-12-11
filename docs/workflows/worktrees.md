@@ -197,6 +197,10 @@ even if the workflow's current defaults have changed. ctrlyoke leaves the
 directory on the selected branch when the run ends; it never switches back or
 pushes. Commit and push the branch yourself when it is ready for review.
 
+To see which worktrees a continued run will reuse, recreate, or create, run
+[`ctrlyoke continue --dry-run`](/cli/ctrlyoke#preview-what-continue-will-do)
+first.
+
 ## Worktree presets {#worktree-presets}
 
 In Workflow Properties, workflow-defined rows with no references show **Unused**.

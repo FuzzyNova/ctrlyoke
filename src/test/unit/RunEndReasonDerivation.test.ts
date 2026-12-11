@@ -17,7 +17,10 @@ import {
   RUN_END_REASON_KINDS,
   END_CONDITION_FAILURE_TEXT,
   STEP_STATUS,
+  WORKTREE_FAILURE_TEXT,
 } from "../../types/DashboardConstants";
+import { WorktreeSetupError } from "../../core/orchestration/WorktreeManager";
+import { worktreeDirectoryBlockers } from "../../utils/WorktreeUtils";
 import type { HarnessQuotaSnapshot } from "../../types/UsageTypes";
 
 const NOW = new Date(2026, 11, 10, 12, 0, 0, 0).getTime();
@@ -168,6 +171,40 @@ suite("RunEndReasonDerivation", () => {
     );
     assert.strictEqual(setup.kind, RUN_END_REASON_KINDS.WORKTREE_SETUP);
     assert.strictEqual(setup.resumable, false);
+  });
+
+  test("derives the worktree kinds from the producers' real messages", () => {
+    const kindOf = (message: string) =>
+      deriveRunEndReason(failed({ message })).kind;
+    assert.strictEqual(
+      kindOf(new WorktreeSetupError("/tmp/wt", new Error("boom")).message),
+      RUN_END_REASON_KINDS.WORKTREE_SETUP
+    );
+    assert.strictEqual(
+      kindOf(worktreeDirectoryBlockers.operation("/tmp/wt", "rebase")),
+      RUN_END_REASON_KINDS.WORKTREE_SETUP
+    );
+    assert.strictEqual(
+      kindOf(worktreeDirectoryBlockers.dirty("/tmp/wt", "main")),
+      RUN_END_REASON_KINDS.WORKTREE_SETUP
+    );
+    assert.strictEqual(
+      kindOf(worktreeDirectoryBlockers.pathCollision("/tmp/wt", "other", "b")),
+      RUN_END_REASON_KINDS.WORKTREE_COLLISION
+    );
+    for (const text of [
+      WORKTREE_FAILURE_TEXT.PATH_COLLISION,
+      WORKTREE_FAILURE_TEXT.BRANCH_COLLISION,
+    ]) {
+      assert.strictEqual(
+        kindOf(`${text}: /tmp/wt`),
+        RUN_END_REASON_KINDS.WORKTREE_COLLISION
+      );
+    }
+    assert.strictEqual(
+      kindOf(`${WORKTREE_FAILURE_TEXT.PATH_NOT_AVAILABLE}: /tmp/wt`),
+      RUN_END_REASON_KINDS.WORKTREE_SETUP
+    );
   });
 
   test("guardrail stop", () => {

@@ -178,7 +178,9 @@ History is always on, and by default every run is kept.
 - Deleting a run or workflow yourself, from the Workflows menu or with **Clear
   all history…**, moves it to **Recently deleted**. It stays there for
   [`storage.trashRetentionDays`](/reference/settings#storage-trashretentiondays)
-  days (30 by default).
+  days (30 by default). From a terminal,
+  [`ctrlyoke history delete`](/cli/ctrlyoke#ctrlyoke-history-delete) does the
+  same for one run or a whole workflow.
 
 To restore a deleted run, open **Settings → Advanced**, find **Run History**,
 and click **View** next to **Recently deleted**. Each entry has a **Restore**

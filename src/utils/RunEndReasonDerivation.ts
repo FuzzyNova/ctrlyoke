@@ -9,6 +9,7 @@ import {
   RUN_CANCEL_CAUSES,
   RUN_END_REASON_KINDS,
   STEP_STATUS,
+  WORKTREE_FAILURE_TEXT,
   type ExecutionState,
   type RunCancelCause,
   type FailureKind,
@@ -90,10 +91,22 @@ const END_CONDITION_MESSAGE = new RegExp(
   )})`,
   "i"
 );
-const WORKTREE_COLLISION_MESSAGE =
-  /Managed (?:worktree path|branch) collision|\bnow holds branch\b/i;
-const WORKTREE_SETUP_MESSAGE =
-  /Worktree setup failed|Managed worktree path is not an available directory|Directory ".*" has (?:a Git|uncommitted)/i;
+const WORKTREE_COLLISION_MESSAGE = new RegExp(
+  [
+    escapeRegExp(WORKTREE_FAILURE_TEXT.PATH_COLLISION),
+    escapeRegExp(WORKTREE_FAILURE_TEXT.BRANCH_COLLISION),
+    escapeRegExp(WORKTREE_FAILURE_TEXT.NOW_HOLDS_BRANCH),
+  ].join("|"),
+  "i"
+);
+const WORKTREE_SETUP_MESSAGE = new RegExp(
+  [
+    escapeRegExp(WORKTREE_FAILURE_TEXT.SETUP_FAILED),
+    escapeRegExp(WORKTREE_FAILURE_TEXT.PATH_NOT_AVAILABLE),
+    `Directory ".*" (?:${escapeRegExp(WORKTREE_FAILURE_TEXT.HAS_GIT_OPERATION)}|${escapeRegExp(WORKTREE_FAILURE_TEXT.HAS_UNCOMMITTED_CHANGES)})`,
+  ].join("|"),
+  "i"
+);
 /** Fallback list when the failing harness is unknown. */
 const QUOTA_HARNESSES = [HARNESS_IDS.CODEX_CLI, HARNESS_IDS.CLAUDE_CLI];
 

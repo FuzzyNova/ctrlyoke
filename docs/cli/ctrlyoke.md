@@ -222,7 +222,7 @@ completed.`. When the run settled without completing, a second line gives the
 reason and the command that resumes it, as `run` and `continue` print.
 
 With `--json`, `wait` prints one document with `schemaVersion: 1`,
-`success`, `workflowKey`, `runRef`, `until`, `returnedOn` (`settled`,
+`success`, `command` (always `"wait"`), `workflowKey`, `runRef`, `until`, `returnedOn` (`settled`,
 `step-change`, `attention`, or `timeout`), `status` (the run's execution state
 at the last read), `runnerAlive`, `currentStep` (zero-based), and
 `waitedSeconds`. A `step-change` or `attention` return adds `event` (`kind`

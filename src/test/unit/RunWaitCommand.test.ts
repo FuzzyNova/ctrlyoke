@@ -897,6 +897,56 @@ suite("RunWaitCommand", () => {
       assert.strictEqual(result.code, CLI_WAIT_TIMEOUT_EXIT_CODE);
     });
 
+    test("a wait that returns leaves runner.json unchanged, and creates none when absent", async () => {
+      const runFilePath = WorkflowPaths.runFilePath(root, workflowKey, runRef);
+      const lockPath = WorkflowPaths.runnerLockPath(root, workflowKey);
+      await fs.writeFile(
+        runFilePath,
+        JSON.stringify({
+          steps: [{ _runtime: { startedAt: 1 } }],
+          _runtime: {
+            executionState: EXECUTION_STATES.COMPLETED,
+            currentIndex: 0,
+          },
+        })
+      );
+      const waitOnce = async () => {
+        const out: string[] = [];
+        await waitCommand(
+          { workflow: workflowKey, timeout: 30 },
+          { writeOut: (line) => out.push(line), writeErr: () => undefined },
+          {
+            bootstrapCliWorkspace: async () => workspace(),
+            readStoredQuotas: async () => ({}),
+            readWarnings: async () => [],
+            setExitCode: () => undefined,
+          }
+        );
+        return out;
+      };
+      try {
+        // No lock file: waiting must not create one.
+        assert.match((await waitOnce())[0], /completed/);
+        await assert.rejects(fs.stat(lockPath), { code: "ENOENT" });
+
+        // A dead owner's lock: waiting must not reclaim, rewrite, or delete it.
+        const staleLock = JSON.stringify({
+          schemaVersion: 1,
+          pid: 2_147_483_646,
+          lastHeartbeat: 1,
+          ownerToken: "not-the-waiters-token",
+        });
+        await fs.writeFile(lockPath, staleLock);
+        const before = await fs.stat(lockPath);
+        assert.match((await waitOnce())[0], /completed|interrupted/);
+        assert.strictEqual(await fs.readFile(lockPath, "utf8"), staleLock);
+        assert.strictEqual((await fs.stat(lockPath)).mtimeMs, before.mtimeMs);
+      } finally {
+        await fs.rm(lockPath, { force: true });
+        await fs.rm(runFilePath, { force: true });
+      }
+    });
+
     test("an unknown workflow is a usage-style error", async () => {
       await assert.rejects(
         waitCommand(

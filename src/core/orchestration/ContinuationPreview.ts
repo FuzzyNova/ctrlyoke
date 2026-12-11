@@ -1,3 +1,4 @@
+import * as path from "path";
 import {
   EXECUTION_STATES,
   QUEUE_POSITION,
@@ -573,7 +574,7 @@ async function previewWorktree(
     // Without a record, only a run that asks for a managed worktree creates one.
     if (
       preview.disposition === MANAGED_WORKTREE_DISPOSITIONS.CREATED &&
-      !(await isManagedWorktreeConfigured(file, isChild))
+      !(await isManagedWorktreeConfigured(file, isChild, deps.workspaceRoot))
     ) {
       return undefined;
     }
@@ -594,14 +595,17 @@ async function previewWorktree(
 
 async function isManagedWorktreeConfigured(
   file: WorkingFile,
-  isChild: boolean
+  isChild: boolean,
+  workspaceRoot: string
 ): Promise<boolean> {
   try {
     const inherits = inheritsParentExecutionRoot(file, isChild);
     const resolution = await resolveWorktreeForStart(
       inherits ? false : file.worktree,
       inherits ? false : ConfigurationUtils.getDefaultWorktree(),
-      [],
+      // The eligibility guard needs a root to find the repository; the CLI
+      // continues with the workspace root as its one named root.
+      [{ name: path.basename(workspaceRoot), fsPath: workspaceRoot }],
       file._runtime?.worktree,
       true
     );
