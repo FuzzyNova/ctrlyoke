@@ -1,6 +1,7 @@
 import { DashboardBroadcastHub } from "../../ui/DashboardBroadcastHub";
 import { CompositeUserFeedbackSink } from "../../core/CompositeUserFeedbackSink";
 import { HarnessCapabilityRegistry } from "../../core/HarnessCapabilityRegistry";
+import { IntegrationFactory } from "../../core/IntegrationFactory";
 import {
   MockHarnessIntegration,
   MockIntegrationFactory,
@@ -34,7 +35,25 @@ export class TestWorkflowInstanceRegistryHost implements WorkflowInstanceRegistr
   readonly dashboardBroadcast = new DashboardBroadcastHub();
   readonly dashboardSink = this.dashboardBroadcast;
   readonly integrationFactory: MockIntegrationFactory;
-  readonly compatibilityRegistry = new HarnessCapabilityRegistry();
+  /**
+   * Every harness reads as installed at its `testedWith` version, so a prompt
+   * step passes the compatibility preflight whatever CLIs this machine has.
+   * The default registry probes the real CLIs: on CI, with none installed, a
+   * child's prompt step failed preflight before it reached the mock harness.
+   */
+  readonly compatibilityRegistry = new HarnessCapabilityRegistry({
+    sourceFactory: (harnessId) => {
+      const provider = IntegrationFactory.createCapabilityProvider(harnessId);
+      return {
+        provider: {
+          config: provider.config,
+          capabilities: provider.capabilities,
+          checkAvailability: async () => true,
+          getVersion: async () => provider.config.versionPolicy.testedWith,
+        },
+      };
+    },
+  });
   readonly userFeedbackSink = new CompositeUserFeedbackSink([]);
   readonly currentWorkspaceFolderPath: string | undefined;
   readonly panelClientId = "panel";

@@ -68,7 +68,22 @@ interface FileLeakGuard {
   current: FileLeakRecord;
   initialHref: string;
   prototypeSnapshots: Array<[object, DescriptorSnapshot]>;
+  /** The timer and frame functions every file must start with (see tearDownFile). */
+  schedulingGlobals: SchedulingGlobals;
 }
+
+const SCHEDULING_GLOBAL_KEYS = [
+  "setTimeout",
+  "clearTimeout",
+  "setInterval",
+  "clearInterval",
+  "requestAnimationFrame",
+  "cancelAnimationFrame",
+] as const;
+type SchedulingGlobals = Pick<
+  typeof globalThis,
+  (typeof SCHEDULING_GLOBAL_KEYS)[number]
+>;
 
 // The guard outlives `vi.resetModules()` — this module is re-evaluated for
 // every file — so it lives on the worker's global, installed exactly once.
@@ -109,6 +124,8 @@ function installFileLeakGuard(): FileLeakGuard {
       proto,
       Object.getOwnPropertyDescriptors(proto) as DescriptorSnapshot,
     ]),
+    // Filled in below, once the recording wrappers are installed.
+    schedulingGlobals: {} as SchedulingGlobals,
   };
   guarded[LEAK_GUARD_KEY] = guard;
 
@@ -147,7 +164,31 @@ function installFileLeakGuard(): FileLeakGuard {
     return id;
   };
 
+  for (const key of SCHEDULING_GLOBAL_KEYS) {
+    Object.assign(guard.schedulingGlobals, { [key]: globalThis[key] });
+  }
   return guard;
+}
+
+/**
+ * Puts back the timer and frame functions a file replaced by plain assignment
+ * (`window.requestAnimationFrame = …`) or left faked. `vi.unstubAllGlobals()`
+ * and `vi.useRealTimers()` only undo their own stubs. A file that saved
+ * `requestAnimationFrame` after `vi.useFakeTimers()` restored the fake one
+ * after real timers returned, leaving a rAF that never fires. On CI the next
+ * file in that worker to await a frame inside `act()` hung for the whole test
+ * timeout, and the unfinished `act()` left every later file in the worker
+ * rendering an empty container.
+ */
+function restoreSchedulingGlobals(guard: FileLeakGuard): void {
+  for (const key of SCHEDULING_GLOBAL_KEYS) {
+    const pristine = guard.schedulingGlobals[key];
+    for (const target of new Set<object>([globalThis, window])) {
+      if (Reflect.get(target, key) !== pristine) {
+        Reflect.set(target, key, pristine);
+      }
+    }
+  }
 }
 
 function restorePrototype(proto: object, pristine: DescriptorSnapshot): void {
@@ -192,6 +233,7 @@ function tearDownFile(guard: FileLeakGuard): void {
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   vi.useRealTimers();
+  restoreSchedulingGlobals(guard);
 
   // Nodes rendered outside a Testing Library container (mermaid's measuring
   // div, hand-built portal roots) survive `cleanup()`.

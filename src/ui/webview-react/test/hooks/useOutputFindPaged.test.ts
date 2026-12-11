@@ -132,12 +132,15 @@ describe("useOutputFind on a paged run view", () => {
   let originalRaf: typeof window.requestAnimationFrame;
 
   beforeEach(() => {
+    // Save the real rAF before faking timers: saved after, it is the fake
+    // one, which afterEach would put back once real timers return, leaving a
+    // rAF that never fires for every later file in the worker.
+    originalRaf = window.requestAnimationFrame;
     vi.useFakeTimers();
     postMessage.mockReset();
     ensureRunViewPages.mockReset();
     reportFailure.mockReset();
     onReveal.mockReset();
-    originalRaf = window.requestAnimationFrame;
     window.requestAnimationFrame = ((cb: FrameRequestCallback) => {
       cb(0);
       return 0;
@@ -147,8 +150,8 @@ describe("useOutputFind on a paged run view", () => {
   });
 
   afterEach(() => {
-    vi.useRealTimers();
     window.requestAnimationFrame = originalRaf;
+    vi.useRealTimers();
   });
 
   it("merges candidates in row order with an approximate total", () => {

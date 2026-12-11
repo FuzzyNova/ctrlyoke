@@ -801,18 +801,24 @@ suite("CLI sub-workflow runs", () => {
     }
     assert.strictEqual(await fs.readFile(rootFile, "utf8"), before);
     // An append reaches the file child through its snapshot in the root run
-    // file, where its definition lives.
+    // file, where its definition lives. `append` continues the child, so the
+    // appended step is a script: a prompt would launch a real harness, which
+    // CI does not have.
+    const extra = await writeWorkflow(root, "extra.ctrlyoke.json", {
+      steps: [
+        { type: "script", name: "extra step", script: markerScript("extra") },
+      ],
+    });
     const appended = await runCli(
       [
         "append",
+        extra,
         "--workflow",
         result.workflowKey,
         "--run",
         result.runRef,
         "--child",
         file.child,
-        "--prompt",
-        "extra step",
         "--json",
         "-d",
         root,
