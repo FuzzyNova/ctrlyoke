@@ -580,6 +580,34 @@ type FinalPassTarget = Extract<
   { kind: typeof FINAL_STEP_PHASES.FINAL_STEP }
 >;
 
+/**
+ * A usage-limit pause a failed target asks for under `--wait-for-quota`, with
+ * the failure status message it held back: the message reads as a normal
+ * "Stopping workflow" failure unless the run then pauses (or stops or resumes)
+ * instead of ending `error`.
+ */
+interface TargetQuotaPause {
+  readonly reason: WorkflowPauseReason;
+  readonly target: ExecutionTarget;
+  readonly failureLabel: string;
+  readonly failureReason: string;
+  readonly timestampMs: number;
+}
+
+/** What `pauseForQuotaFailure` did with a failure that would end the run `error`. */
+const QUOTA_FAILURE_OUTCOMES = {
+  /** No pause: the caller ends the run `error` as without the flag. */
+  NOT_HANDLED: "notHandled",
+  /** The run paused (with this or a user pause's reason). */
+  PAUSED: "paused",
+  /** A stop reached the run while it paused; it is now stopped. */
+  STOPPED: "stopped",
+  /** A resume cancelled the pause; the rewound work runs again now. */
+  RESUMED: "resumed",
+} as const;
+type QuotaFailureOutcome =
+  (typeof QUOTA_FAILURE_OUTCOMES)[keyof typeof QUOTA_FAILURE_OUTCOMES];
+
 function getExecutionTargetRunKey(target: ExecutionTarget): string {
   return outputTargetKey(target);
 }
@@ -725,7 +753,7 @@ export class WorkflowExecutor {
   private readonly targetExecutionErrors = new Map<string, unknown>();
   private readonly targetRunStopReasons = new Map<string, WorkflowStopReason>();
   /** Usage-limit pauses recorded by a failed target, taken where the run would end `error`. */
-  private readonly targetQuotaPauses = new Map<string, WorkflowPauseReason>();
+  private readonly targetQuotaPauses = new Map<string, TargetQuotaPause>();
   /**
    * The reset each `--wait-for-quota` pause of this run waited for, by
    * harness. Kept across the CLI's resumes (the executor is reused) and
@@ -946,15 +974,52 @@ export class WorkflowExecutor {
    */
   private takeQuotaPauses(
     targets: readonly ExecutionTarget[]
-  ): Map<string, WorkflowPauseReason> {
-    const taken = new Map<string, WorkflowPauseReason>();
+  ): Map<string, TargetQuotaPause> {
+    const taken = new Map<string, TargetQuotaPause>();
     for (const target of targets) {
       const key = getExecutionTargetRunKey(target);
-      const reason = this.targetQuotaPauses.get(key);
+      const pause = this.targetQuotaPauses.get(key);
       this.targetQuotaPauses.delete(key);
-      if (reason) taken.set(key, reason);
+      if (pause) taken.set(key, pause);
     }
     return taken;
+  }
+
+  /**
+   * Post the failure messages `pauses` held back. `stopping`: the run ends
+   * `error` after all, so each reads as it would without `--wait-for-quota`;
+   * otherwise each reads as a plain failure the run is about to wait out.
+   */
+  private async reportHeldQuotaFailures(
+    pauses: Iterable<TargetQuotaPause>,
+    context: WorkflowExecutionContext,
+    stopping: boolean
+  ): Promise<void> {
+    for (const pause of pauses) {
+      await this.trackStatusMessage(
+        context,
+        pause.target,
+        stopping
+          ? `${pause.failureLabel}. Stopping workflow. ${pause.failureReason}`
+          : `${pause.failureLabel}. ${pause.failureReason}`,
+        stopping
+          ? STATUS_MESSAGE_SEVERITY.ERROR
+          : STATUS_MESSAGE_SEVERITY.WARNING,
+        pause.timestampMs
+      );
+    }
+  }
+
+  /** Drain `targets`' usage-limit pauses where no pause is decided: they end as plain failures. */
+  private async dropQuotaPauses(
+    targets: readonly ExecutionTarget[],
+    context: WorkflowExecutionContext
+  ): Promise<void> {
+    await this.reportHeldQuotaFailures(
+      this.takeQuotaPauses(targets).values(),
+      context,
+      true
+    );
   }
 
   /**
@@ -965,32 +1030,47 @@ export class WorkflowExecutor {
    * `onError: continue` is not terminal, and a fail-fast sibling cancelled by
    * the failure is not a failure (it re-runs on resume like any cancelled
    * member). One terminal failure for another reason keeps the run ending
-   * `error` with that failure's stop reason. Every outcome's entry is drained.
+   * `error` with that failure's stop reason. Every outcome's entry is drained,
+   * and the failure messages they held back are posted.
    *
-   * Returns whether the run no longer ends `error`: it is paused, or a stop
-   * that raced the rewind stopped it.
+   * Once the work is rewound the failure is gone, so the run must not end
+   * `error` any more: a stop that reaches it while it pauses stops it, and a
+   * resume that cancels the pause runs the rewound work again.
    */
   private async pauseForQuotaFailure(
     outcomes: readonly StepExecutionOutcome[],
     context: WorkflowExecutionContext
-  ): Promise<boolean> {
+  ): Promise<QuotaFailureOutcome> {
     const pauses = this.takeQuotaPauses(
       outcomes.map((outcome) => outcome.target)
     );
+    const outcome = await this.decideQuotaPause(outcomes, pauses, context);
+    if (outcome === QUOTA_FAILURE_OUTCOMES.NOT_HANDLED) {
+      await this.reportHeldQuotaFailures(pauses.values(), context, true);
+    }
+    return outcome;
+  }
+
+  private async decideQuotaPause(
+    outcomes: readonly StepExecutionOutcome[],
+    pauses: Map<string, TargetQuotaPause>,
+    context: WorkflowExecutionContext
+  ): Promise<QuotaFailureOutcome> {
     const failed = outcomes.filter(
       (outcome) =>
         outcome.status === PROMPT_TERMINAL_STATUS.FAILED &&
         outcome.terminalFailure !== false
     );
-    const reasons = failed.map((outcome) =>
+    const failedPauses = failed.map((outcome) =>
       pauses.get(getExecutionTargetRunKey(outcome.target))
     );
     if (
-      reasons.length === 0 ||
-      reasons.some((reason) => reason === undefined)
+      failedPauses.length === 0 ||
+      failedPauses.some((pause) => pause === undefined)
     ) {
-      return false;
+      return QUOTA_FAILURE_OUTCOMES.NOT_HANDLED;
     }
+    const limited = failedPauses as TargetQuotaPause[];
     const runtime = this.getRuntime();
     // Only a running (or already pausing) run can pause. A stop that got here
     // first must leave the failure recorded, so nothing is rewound.
@@ -998,13 +1078,17 @@ export class WorkflowExecutor {
       runtime.status !== EXECUTION_STATES.RUNNING &&
       runtime.status !== EXECUTION_STATES.PAUSING
     ) {
-      return false;
+      return QUOTA_FAILURE_OUTCOMES.NOT_HANDLED;
     }
-    const reason = (reasons as WorkflowPauseReason[]).reduce((latest, next) =>
-      (next.resumeAt ?? 0) > (latest.resumeAt ?? 0) ? next : latest
-    );
+    const reason = limited
+      .map((pause) => pause.reason)
+      .reduce((latest, next) =>
+        (next.resumeAt ?? 0) > (latest.resumeAt ?? 0) ? next : latest
+      );
     // Enter PAUSING before the queue changes, so a stop racing the rewind
-    // meets a pausing run. A user pause already under way keeps its reason.
+    // meets a pausing run. A user pause already under way keeps its reason,
+    // and then this is not a usage-limit pause: nothing below announces or
+    // records one.
     runtime.pause(reason);
     const finalTarget = failed
       .map((outcome) => outcome.target)
@@ -1017,33 +1101,63 @@ export class WorkflowExecutor {
       : await this.promptQueue.rewindTerminalFailureForQuotaPause();
     if (!rewound) {
       // Nothing to re-run on resume; the caller ends the run `error`.
-      return false;
+      return QUOTA_FAILURE_OUTCOMES.NOT_HANDLED;
     }
-    // Re-read: the rewind awaited, and a stop may have reached the run.
-    if (this.getRuntime().status === EXECUTION_STATES.CANCELLING) {
-      if (runtime.confirmStopped()) {
-        await this.promptQueue.commitRuntimeTransition();
-      }
-      return true;
+    // From here the failures are no longer the run's end: post them as such
+    // (and take them out of `pauses`, which still owes a message only for
+    // what is left).
+    await this.reportHeldQuotaFailures(limited, context, false);
+    for (const pause of limited) {
+      pauses.delete(getExecutionTargetRunKey(pause.target));
     }
-    await this.promptQueue.commitRuntimeTransition();
+    // Re-read after every await: the rewind and the commit both write, and a
+    // stop or a resume may reach the run during either.
+    if (this.getRuntime().status !== EXECUTION_STATES.CANCELLING) {
+      await this.promptQueue.commitRuntimeTransition();
+    }
+    switch (this.getRuntime().status) {
+      case EXECUTION_STATES.CANCELLING:
+        if (runtime.confirmStopped()) {
+          await this.promptQueue.commitRuntimeTransition();
+        }
+        return QUOTA_FAILURE_OUTCOMES.STOPPED;
+      case EXECUTION_STATES.STOPPED:
+        return QUOTA_FAILURE_OUTCOMES.STOPPED;
+      case EXECUTION_STATES.RUNNING:
+        Log.info(
+          "[WorkflowExecutor] Usage-limit pause cancelled by a resume; running the failed work again"
+        );
+        return QUOTA_FAILURE_OUTCOMES.RESUMED;
+      default:
+        break;
+    }
+    // Whether the pause about to be confirmed is this call's: a user pause
+    // that was under way, or one requested after a resume cancelled this one,
+    // carries its own reason.
+    const ownsPause = runtime.getSnapshot().pauseReason === reason;
     if (
       !(await this.confirmPauseAndStop(
         "[WorkflowExecutor] Workflow paused on a usage limit"
       ))
     ) {
-      return false;
+      return QUOTA_FAILURE_OUTCOMES.NOT_HANDLED;
     }
-    if (reason.harnessId && reason.resetAt !== undefined) {
-      this.quotaWaitResetsByHarness.set(reason.harnessId, reason.resetAt);
+    if (!ownsPause) {
+      return QUOTA_FAILURE_OUTCOMES.PAUSED;
+    }
+    // Every limited member's harness, so the rollover check covers each.
+    for (const { reason: limit } of limited) {
+      if (limit.harnessId && limit.resetAt !== undefined) {
+        const previous = this.quotaWaitResetsByHarness.get(limit.harnessId);
+        if (previous === undefined || limit.resetAt > previous) {
+          this.quotaWaitResetsByHarness.set(limit.harnessId, limit.resetAt);
+        }
+      }
     }
     Log.info(
       `[WorkflowExecutor] Pausing until ${new Date(reason.resumeAt ?? 0).toISOString()}: ${reason.message}`
     );
-    const announced = failed.find(
-      (outcome) =>
-        pauses.get(getExecutionTargetRunKey(outcome.target)) === reason
-    );
+    const announced = limited.find((pause) => pause.reason === reason);
     if (announced && reason.message) {
       await this.trackStatusMessage(
         context,
@@ -1052,7 +1166,7 @@ export class WorkflowExecutor {
         STATUS_MESSAGE_SEVERITY.WARNING
       );
     }
-    return true;
+    return QUOTA_FAILURE_OUTCOMES.PAUSED;
   }
 
   /**
@@ -1377,7 +1491,7 @@ export class WorkflowExecutor {
         const shouldContinue =
           finalOutcome.status === PROMPT_TERMINAL_STATUS.COMPLETED;
         if (finalOutcome.status !== PROMPT_TERMINAL_STATUS.FAILED) {
-          this.takeQuotaPauses([finalOutcome.target]);
+          await this.dropQuotaPauses([finalOutcome.target], context);
         }
 
         if (finalOutcome.status === PROMPT_TERMINAL_STATUS.NO_TURN_STARTED) {
@@ -1390,7 +1504,16 @@ export class WorkflowExecutor {
             const stopReason = this.takeTargetRunStopReason(
               finalOutcome.target
             );
-            if (await this.pauseForQuotaFailure([finalOutcome], context)) {
+            const quotaOutcome = await this.pauseForQuotaFailure(
+              [finalOutcome],
+              context
+            );
+            if (quotaOutcome === QUOTA_FAILURE_OUTCOMES.RESUMED) {
+              // The pass was rewound and the pause cancelled: drain what it
+              // appended, then run it again, as on a resume.
+              continue;
+            }
+            if (quotaOutcome !== QUOTA_FAILURE_OUTCOMES.NOT_HANDLED) {
               break;
             }
             runtime.fail(stopReason);
@@ -2097,6 +2220,7 @@ export class WorkflowExecutor {
       const groupOutcome = await runOutcome;
       settledOutcome = groupOutcome;
       let result = groupOutcome;
+      let resumedAfterQuotaPause = false;
       if (!groupOutcome.paused) {
         if (groupOutcome.stopped) {
           // A lane stopped directly asked for no stop while its siblings
@@ -2120,12 +2244,18 @@ export class WorkflowExecutor {
           .map((outcome) => this.takeTargetRunStopReason(outcome.target))
           .find((reason) => reason !== undefined);
         if (groupOutcome.terminalFailure && !groupOutcome.stopped) {
-          if (await this.pauseForQuotaFailure(groupOutcome.outcomes, context)) {
-            const status = this.getRuntime().status;
+          const quotaOutcome = await this.pauseForQuotaFailure(
+            groupOutcome.outcomes,
+            context
+          );
+          if (quotaOutcome !== QUOTA_FAILURE_OUTCOMES.NOT_HANDLED) {
+            // RESUMED: the loop re-enters the rewound group at once.
+            resumedAfterQuotaPause =
+              quotaOutcome === QUOTA_FAILURE_OUTCOMES.RESUMED;
             result = {
               ...groupOutcome,
-              paused: status === EXECUTION_STATES.PAUSED,
-              stopped: status === EXECUTION_STATES.STOPPED,
+              paused: quotaOutcome === QUOTA_FAILURE_OUTCOMES.PAUSED,
+              stopped: quotaOutcome === QUOTA_FAILURE_OUTCOMES.STOPPED,
               terminalFailure: false,
             };
           } else {
@@ -2134,12 +2264,13 @@ export class WorkflowExecutor {
           }
         }
       }
-      if (!result.paused) {
+      if (!result.paused && !resumedAfterQuotaPause) {
         // The promoted anchor's held before-state has now been consumed as the
         // group snapshot. Release it here rather than leaving a workspace
         // capture pinned for the lifetime of the executor. A paused group
-        // (user, usage guard or usage limit) is re-entered on resume and still
-        // needs it and its coordination claims, so both are kept in that case.
+        // (user, usage guard or usage limit), or one whose usage-limit pause a
+        // resume cancelled, is re-entered and still needs it and its
+        // coordination claims, so both are kept in that case.
         if (anchorSnapshotId) {
           this.pendingSequentialSnapshotBeforeStates.delete(anchorSnapshotId);
         }
@@ -2157,13 +2288,16 @@ export class WorkflowExecutor {
       }
       return result;
     } finally {
-      // Whatever the group's end (paused, stopped, failed, or a rejection),
-      // no member's usage-limit pause may outlive it.
-      if (settledOutcome) {
-        this.takeQuotaPauses(
-          settledOutcome.outcomes.map((outcome) => outcome.target)
-        );
+      // Whatever the group's end (paused, stopped, failed, or a rejection,
+      // which leaves no outcomes to read), no member's usage-limit pause may
+      // outlive it.
+      const memberTargets: ExecutionTarget[] = [
+        ...(settledOutcome?.outcomes.map((outcome) => outcome.target) ?? []),
+      ];
+      for (let index = group.startIndex; index <= group.endIndex; index++) {
+        memberTargets.push({ kind: FINAL_STEP_PHASES.QUEUE, stepIndex: index });
       }
+      await this.dropQuotaPauses(memberTargets, context);
       if (this.activeParallelGroupRun === groupRun) {
         this.activeParallelGroupRun = undefined;
         this.activeParallelGroupPreflightMembers = undefined;
@@ -2675,7 +2809,7 @@ export class WorkflowExecutor {
       outcome.status === PROMPT_TERMINAL_STATUS.FAILED &&
       outcome.terminalFailure !== false;
     if (!terminalFailure) {
-      this.takeQuotaPauses([outcome.target]);
+      await this.dropQuotaPauses([outcome.target], context);
     }
     await this.settleCoordinationParticipant(outcome.target, context);
     this.broadcastProgress(context);
@@ -2743,11 +2877,16 @@ export class WorkflowExecutor {
       // Always drain so an `onError: continue` failure leaves no stale reason.
       const stopReason = this.takeTargetRunStopReason(outcome.target);
       if (outcome.terminalFailure !== false) {
-        if (await this.pauseForQuotaFailure([outcome], context)) {
+        const quotaOutcome = await this.pauseForQuotaFailure(
+          [outcome],
+          context
+        );
+        if (quotaOutcome !== QUOTA_FAILURE_OUTCOMES.NOT_HANDLED) {
           this.targetExecutionErrors.delete(
             getExecutionTargetRunKey(outcome.target)
           );
-          return false;
+          // RESUMED: the rewound step is next in the queue; run it now.
+          return quotaOutcome === QUOTA_FAILURE_OUTCOMES.RESUMED;
         }
         this.getRuntime().fail(stopReason);
         await this.promptQueue.commitRuntimeTransition();
@@ -7400,7 +7539,13 @@ export class WorkflowExecutor {
         : undefined;
     const quotaKey = getExecutionTargetRunKey(target);
     if (quotaPause) {
-      this.targetQuotaPauses.set(quotaKey, quotaPause);
+      this.targetQuotaPauses.set(quotaKey, {
+        reason: quotaPause,
+        target,
+        failureLabel,
+        failureReason,
+        timestampMs: statusTimestampMs,
+      });
     } else {
       this.targetQuotaPauses.delete(quotaKey);
     }
@@ -7518,19 +7663,18 @@ export class WorkflowExecutor {
       return { outcome: WORKFLOW_EXECUTION_OUTCOMES.CONTINUE };
     }
 
-    await this.trackStatusMessage(
-      context,
-      target,
-      // Whether the run pauses is decided where the outcome settles
-      // (`pauseForQuotaFailure`), which reports the pause once it happens.
-      quotaPause
-        ? `${failureLabel}. ${failureReason}`
-        : `${failureLabel}. Stopping workflow. ${failureReason}`,
-      quotaPause
-        ? STATUS_MESSAGE_SEVERITY.WARNING
-        : STATUS_MESSAGE_SEVERITY.ERROR,
-      statusTimestampMs
-    );
+    // Whether the run pauses is decided where the outcome settles
+    // (`pauseForQuotaFailure`, or a drain that decides nothing), which posts
+    // this message then: as a stop unless the run pauses instead.
+    if (!quotaPause) {
+      await this.trackStatusMessage(
+        context,
+        target,
+        `${failureLabel}. Stopping workflow. ${failureReason}`,
+        STATUS_MESSAGE_SEVERITY.ERROR,
+        statusTimestampMs
+      );
+    }
 
     await persistFailureOutput();
 
