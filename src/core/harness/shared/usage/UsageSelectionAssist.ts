@@ -17,7 +17,7 @@ import {
   isHarnessQuotaStale,
   isHarnessUsageWindowStale,
 } from "../../../../types/UsageTypes";
-import { formatFutureTime } from "../../../../utils/TimeUtils";
+import { DAY_MS, formatFutureTime, HOUR_MS } from "../../../../utils/TimeUtils";
 
 export interface QueuedHarnessAttempt {
   harnessId: HarnessId;
@@ -113,9 +113,6 @@ export function buildUsageGuardPauseReason(
     message,
   };
 }
-
-const HOUR_MS = 60 * 60 * 1000;
-const DAY_MS = 24 * HOUR_MS;
 
 /**
  * The longest usage window any supported harness is known to have (Codex and

@@ -13,6 +13,7 @@ import {
 import { withFileLock } from "../../utils/FileLockUtils";
 import { writeFileAtomic } from "../../utils/AtomicFileUtils";
 import { Log } from "../../utils/Log";
+import { HOUR_MS } from "../../utils/TimeUtils";
 import { splitLines } from "../../utils/TextLines";
 import { claimPathForCompare } from "../../utils/CoordinationClaimPath";
 import {
@@ -45,8 +46,6 @@ export type CoordinationRetentionOptions = Pick<
   | "maxBoardBytes"
   | "maxNoteAgeHours"
 >;
-
-const HOUR_MS = 60 * 60 * 1_000;
 
 export interface CoordinationStoreOptions {
   retention?: Partial<CoordinationRetentionOptions>;

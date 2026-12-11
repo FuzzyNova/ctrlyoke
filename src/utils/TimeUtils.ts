@@ -1,3 +1,8 @@
+/** One hour in milliseconds. */
+export const HOUR_MS = 60 * 60 * 1000;
+/** One day (24 hours) in milliseconds. */
+export const DAY_MS = 24 * HOUR_MS;
+
 /**
  * Format a future timestamp for compact display, e.g. in a reset-time tooltip.
  *

@@ -7,6 +7,8 @@
  * imports.
  */
 
+import { DAY_MS } from "./TimeUtils";
+
 /** The local-time subset of `Date` the schedule helpers use. `Date` itself satisfies it. */
 export interface CalendarDate {
   getTime(): number;
@@ -54,8 +56,6 @@ export const LOCAL_CALENDAR: ScheduleCalendar = {
 export function localTimeZone(): string {
   return Intl.DateTimeFormat().resolvedOptions().timeZone;
 }
-
-const MS_PER_DAY = 86_400_000;
 
 interface WallFields {
   year: number;
@@ -122,8 +122,8 @@ class ZoneReader {
    * read with the offset in force before the transition, so it lands after it.
    */
   instant(wall: number): number {
-    const before = this.offset(wall - MS_PER_DAY);
-    const after = this.offset(wall + MS_PER_DAY);
+    const before = this.offset(wall - DAY_MS);
+    const after = this.offset(wall + DAY_MS);
     const candidates = [wall - before, wall - after].filter(
       (ms) => this.offset(ms) === wall - ms
     );
