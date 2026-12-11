@@ -6898,4 +6898,118 @@ suite("WorkflowInstance per-target awaiting input", () => {
       await fs.rm(tempWorkspace, { recursive: true, force: true });
     }
   });
+
+  test("a real sequential step that waits for input and then fails stops waiting and records the stop", async () => {
+    const tempWorkspace = await fs.mkdtemp(
+      path.join(os.tmpdir(), "cy-awaiting-input-fail-")
+    );
+    const platform = new MockPlatform();
+    let instance: AwaitingInputTestInstance | undefined;
+    try {
+      const authored = path.join(tempWorkspace, "waits.ctrlyoke.json");
+      await fs.writeFile(
+        authored,
+        JSON.stringify({
+          steps: [
+            {
+              prompt: "ask, then fail",
+              errorBehavior: { onError: "continue" },
+            },
+            { prompt: "next step" },
+          ],
+        }),
+        "utf8"
+      );
+      // A harness per call, as concurrent instances would need.
+      class AwaitingThenFailingHarness extends MockHarnessIntegration {
+        override async sendPrompt(): Promise<boolean> {
+          sendCount++;
+          if (sendCount > 1) {
+            // The run went on to the next step: the failed one no longer waits.
+            awaitingAtNextStep = instance!.isAwaitingInput;
+            this.promptReadyEmitter.fire({ fullPrompt: "next step" });
+            this.responseCompleteEmitter.fire(undefined);
+            return true;
+          }
+          instance!.handleHookArtifact({
+            runId: "run-1",
+            timestamp: 100,
+            workflowId: instance!.id,
+            workflowName: "test",
+            promptIndex: 0,
+            promptName: "step-0",
+            hookEvent: DERIVED_NOTIFICATION_EVENTS.AWAITING_INPUT,
+            nativeHookEvent: DERIVED_NOTIFICATION_EVENTS.AWAITING_INPUT,
+            harnessId: HARNESS_IDS.CLAUDE_CLI,
+            rawHookData: {},
+          });
+          awaitingWhileRunning = instance!.isAwaitingInput;
+          return false;
+        }
+        override wasLastFailureHarnessError(): boolean {
+          return true;
+        }
+      }
+      let awaitingWhileRunning = false;
+      let awaitingAtNextStep: boolean | undefined;
+      let sendCount = 0;
+      class FailingFactory extends MockIntegrationFactory {
+        override createForExecution(): HarnessIntegration {
+          return new AwaitingThenFailingHarness(undefined, false);
+        }
+      }
+      instance = new AwaitingInputTestInstance(
+        platform,
+        undefined,
+        new FailingFactory(platform),
+        () => new MockHarnessIntegration(undefined, false),
+        () => {},
+        () => {},
+        tempWorkspace
+      );
+      assert.strictEqual(await instance.loadPromptFile(authored), true);
+      await instance.executeLoadedPromptFile().catch(() => undefined);
+
+      assert.strictEqual(
+        awaitingWhileRunning,
+        true,
+        "the step reported awaiting input while it ran"
+      );
+      assert.strictEqual(
+        awaitingAtNextStep,
+        false,
+        "the failed step stopped waiting before the run went on"
+      );
+      assert.strictEqual(instance.isAwaitingInput, false);
+      const historyFilePath = (instance as any).activeHistoryFilePath as string;
+      assert.ok(historyFilePath, "the run recorded a timeline");
+      await instance.outputHistoryManager.flushPendingWrites(historyFilePath);
+      const events = await new TimelineRecorder().readEvents(historyFilePath);
+      assert.deepStrictEqual(
+        events
+          .filter(
+            (event) =>
+              event.eventType === TIMELINE_EVENT_TYPES.AWAITING_INPUT_CHANGED
+          )
+          .map((event) => ({
+            target: event.target,
+            awaiting: event.payload.awaiting,
+          })),
+        [
+          {
+            target: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+            awaiting: true,
+          },
+          {
+            target: { kind: FINAL_STEP_PHASES.QUEUE, stepIndex: 0 },
+            awaiting: false,
+          },
+        ]
+      );
+    } finally {
+      instance?.dispose();
+      await instance?.outputHistoryManager.flushPendingIndexRefresh();
+      await fs.rm(tempWorkspace, { recursive: true, force: true });
+    }
+  });
 });

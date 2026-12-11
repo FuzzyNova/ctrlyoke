@@ -375,6 +375,38 @@ suite("CLI history delete", () => {
     assert.deepStrictEqual(await runRefs(workflowKey), [runRef]);
   });
 
+  test("refuses a run with a paused child run", async () => {
+    const { workflowKey } = await lineages.createLineage(
+      workspace,
+      "del-paused-child",
+      "Del Paused Child"
+    );
+    const runRef = await addRun(workflowKey, 1);
+    const statePath = path.join(
+      WorkflowPaths.childRunDir(workspace, workflowKey, runRef, [
+        { segment: "step-a", attempt: 1 },
+      ]),
+      WorkflowPaths.CHILD_RUN_STATE_FILE_NAME
+    );
+    await fs.mkdir(path.dirname(statePath), { recursive: true });
+    await fs.writeFile(
+      statePath,
+      JSON.stringify({
+        runtime: { executionState: EXECUTION_STATES.PAUSED },
+      })
+    );
+
+    await assert.rejects(
+      deleteHistoryCommand(
+        { workflow: workflowKey, run: runRef },
+        new RecordingIo(),
+        dependencies()
+      ),
+      /running or paused/
+    );
+    assert.deepStrictEqual(await runRefs(workflowKey), [runRef]);
+  });
+
   test("an unknown run selector is an error", async () => {
     const { workflowKey } = await lineages.createLineage(
       workspace,

@@ -29,6 +29,7 @@ import {
   RUNNER_IDS,
   STEP_STATUS,
   STEP_TYPES,
+  WORKTREE_MODES,
   type ExecutionState,
 } from "../../types/DashboardConstants";
 import type {
@@ -880,6 +881,20 @@ suite("continuation preview", () => {
           await fs.stat(path.join(managedPath, ".ctrlyoke", "temp", "mcp.json"))
         ).isFile()
       );
+    });
+
+    test("a managed-worktree run that never had a worktree reports created and changes nothing", async () => {
+      await seedRun([prompt("a")], EXECUTION_STATES.STOPPED, 0, {
+        worktree: { mode: WORKTREE_MODES.MANAGED },
+      });
+      const worktreesBefore = git("worktree", "list");
+      const result = await preview({ worktreeManager: manager() });
+      assert.strictEqual(
+        result.run.worktree?.disposition,
+        MANAGED_WORKTREE_DISPOSITIONS.CREATED
+      );
+      assert.strictEqual(result.ok, true, JSON.stringify(result.problems));
+      assert.strictEqual(git("worktree", "list"), worktreesBefore);
     });
 
     test("a run with no record and no managed worktree setting reports none", async () => {
