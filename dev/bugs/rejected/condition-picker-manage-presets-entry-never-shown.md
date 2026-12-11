@@ -2,8 +2,7 @@
 
 - **Found:** 2026-12-10 by the Large Spec Loop orchestrator (built-in presets improvements, round 2 audit)
 - **Area:** `src/ui/webview-react/components/shared/ConditionSourceSelect.tsx`
-- **Severity:** low
-- **Blocked:** needs Nathan's decision on the intended behavior (see Suggested Fix). Re-check once decided.
+- **Resolution:** as designed. The always-visible **Manage presets** link under each condition picker (`ManagePresetsLink` in `WorkflowPropertiesPanel.tsx`) already gives the shortcut; the in-list entry only exists for an empty list and stays for that case.
 
 ## Symptom
 
