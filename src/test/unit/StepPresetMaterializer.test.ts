@@ -249,7 +249,9 @@ suite("StepPresetMaterializer", () => {
       assert.strictEqual(merged.name, "Merge release");
       assert.match(merged.prompt, /^Merge release into/);
 
-      const reviewPreset = BUILT_IN_STEP_PRESETS["review-changes"] as StepPreset;
+      const reviewPreset = BUILT_IN_STEP_PRESETS[
+        "review-changes"
+      ] as StepPreset;
       const defaultReview = materializeStepPreset(reviewPreset).step as {
         name: string;
         prompt: string;
