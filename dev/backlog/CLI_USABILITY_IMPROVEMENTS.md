@@ -478,8 +478,13 @@ to resume.
 - **Harness spread, round 7:** Codex `gpt-6.1-terra` stopped round 6 lane A
   after one of seven items with no error, and Codex's week is at 89% (live)
   until 2026-12-11 15:47 UTC; Claude Code's 5-hour window is at 92%. The
-  quota lane, the round's hardest, runs on Antigravity's
-  `claude-opus-5-5-high` (third-party window at 0%), and the smaller
-  follow-up lane on Codex `gpt-6.1-terra`.
+  quota lane, the round's hardest, ran on Antigravity's
+  `claude-opus-5-5-high` (third-party window at 0%) and the smaller
+  follow-up lane on Codex `gpt-6.1-terra`. The quota lane hit Antigravity's
+  third-party 5-hour limit while still reading code and committed nothing.
+  Nathan's rule since then (recorded in `.github/copilot-instructions.md`):
+  Antigravity gets Gemini models only, and Opus work goes to Claude Code
+  (Max plan), even near 90% of a window. The quota work was re-queued
+  as a sequential step on Claude Code `opus` in this checkout.
 
 No open questions for Nathan yet.
