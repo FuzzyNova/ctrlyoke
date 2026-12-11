@@ -148,6 +148,11 @@ exits `1` if the preview has an error diagnostic or an `unfinishedSteps` entry
 wrote by hand. See
 [`ctrlyoke run`](/cli/ctrlyoke).
 
+To see what a stopped or failed run would do before you resume it, use
+`ctrlyoke continue --dry-run` or `ctrlyoke append --dry-run`. They list the
+steps that will run and why, and report problems that would stop the command.
+See [Preview what `continue` will do](/cli/ctrlyoke#preview-what-continue-will-do).
+
 ## Related
 
 - [The dashboard](/guide/dashboard)
