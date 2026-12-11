@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-11
+
 ### Added
 
 - **Settings in `ctrlyoke server` show command-line overrides as active values.** The Settings drawer keeps the built-in defaults unchanged and lets you reset a value held by the selected settings file even when a command-line option overrides it.
@@ -55,6 +57,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Tested with Copilot CLI 1.0.125, Claude Code 2.1.345, Codex CLI 0.177.1, OpenCode 2.5.1, Qwen Code 0.29.9 and Antigravity CLI 1.5.29.
 - Step headers and parallel-group headers in the output pane are now a borderless shaded band, which also shows in high-contrast themes. Step headers separate the step label, name, harness and model with `·` and no longer show the start time, which is under **Details** in the right-click menu.
 - The Settings drawer's User and Workspace tabs show each layer's own scalar values, with inherited values dimmed or shown as placeholders and labelled with their source. An **also set in** hint switches to the other layer, and Reset removes the selected layer's value even when both layers set it. Clearing a text field keeps an empty override when inheriting would reveal a non-empty value; the font size stepper starts from the inherited value.
 - The **Bug Hunt Loop** and **Bug Drain Loop** templates no longer have every fix step run the full `testCommand`. Each fix step runs the tests that cover what it changed and reports any unrelated failure it finds, and each review pass runs `testCommand` once for the whole round, so a round of five fixes runs the suite once instead of five times. Workflows already created from these templates are unchanged.
