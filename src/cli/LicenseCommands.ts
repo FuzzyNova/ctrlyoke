@@ -1,4 +1,5 @@
 import { LICENSE_TIERS, LicenseService } from "../license/LicenseService";
+import { createNodeLicenseService } from "../license/MachineTrialState";
 import { LICENSE_SOURCES, type LicenseSource } from "../license/LicenseSources";
 import {
   createNodeSecretStore,
@@ -51,7 +52,7 @@ export function createCliLicenseCommandDependencies(): LicenseCommandDependencie
   const secretStore = createNodeSecretStore({
     warn: (message) => console.error(message),
   });
-  const licenseService = new LicenseService(secretStore);
+  const licenseService = createNodeLicenseService(secretStore);
   return {
     secretStore,
     licenseService,

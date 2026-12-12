@@ -7,6 +7,7 @@ import {
   VSCODE_COMMANDS,
 } from "@root/types/DashboardConstants";
 import { LICENSE_SOURCES } from "../../../../license/LicenseSources";
+import { remoteAccessTrialDaysLeft } from "../../../../license/RemoteAccessTrial";
 import type {
   LicenseMachineSummary,
   LicenseSeatUsage,
@@ -23,8 +24,6 @@ import { Button } from "../shared/Button";
 import { Modal } from "../shared/Modal";
 import { Icon } from "../shared/Icon";
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-
 function formatDate(value: number | string | undefined): string {
   if (!value) return "—";
   const date = new Date(value);
@@ -35,11 +34,6 @@ function formatDate(value: number | string | undefined): string {
         day: "numeric",
         year: "numeric",
       });
-}
-
-function trialDaysLeft(trialEndsAt: number | null, now: number): number | null {
-  if (trialEndsAt === null || trialEndsAt <= now) return null;
-  return Math.ceil((trialEndsAt - now) / DAY_MS);
 }
 
 function machineLabel(machine: LicenseMachineSummary): string {
@@ -273,7 +267,7 @@ export function LicenseSection() {
     [clearFeedback, postAction]
   );
 
-  const trialLeft = trialDaysLeft(licenseAccess.trialEndsAt, now);
+  const trialLeft = remoteAccessTrialDaysLeft(licenseAccess.trialEndsAt, now);
   const expiry = licenseAccess.expiresAt
     ? formatDate(licenseAccess.expiresAt)
     : "Perpetual";

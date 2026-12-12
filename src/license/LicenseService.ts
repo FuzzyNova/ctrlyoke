@@ -15,6 +15,12 @@ import type { SecretStore } from "../platform/SecretStore";
 import { PRO_FEATURES } from "../types/DashboardConstants";
 import { TypedEmitter } from "../utils/TypedEmitter";
 import { LICENSE_SOURCES, type LicenseSource } from "./LicenseSources";
+import {
+  REMOTE_ACCESS_TRIAL_MS,
+  REMOTE_ACCESS_TRIAL_START_KEY,
+} from "./RemoteAccessTrial";
+
+export { REMOTE_ACCESS_TRIAL_START_KEY };
 
 export {
   KEYGEN_ACCOUNT_PUBLIC_KEY_HEX,
@@ -36,9 +42,6 @@ export const LICENSE_MACHINE_FINGERPRINT_SECRET_KEY =
 
 const LICENSE_OFFLINE_GRACE_MS = 14 * 24 * 60 * 60 * 1000;
 const LICENSE_REFRESH_LEAD_MS = 7 * 24 * 60 * 60 * 1000;
-const REMOTE_ACCESS_TRIAL_MS = 14 * 24 * 60 * 60 * 1000;
-export const REMOTE_ACCESS_TRIAL_START_KEY =
-  "ctrlyoke.remoteAccessTrialStartedAt";
 /** Allow normal client/server clock skew without weakening the file TTL. */
 const LICENSE_CLOCK_SKEW_MS = 5 * 60 * 1000;
 /** Background refresh cadence for long-lived extension hosts. */
@@ -140,7 +143,11 @@ export interface LicenseServiceOptions {
   readonly fetch?: typeof fetch;
   /** Test seam for the stable machine fingerprint. */
   readonly machineFingerprint?: string | (() => Promise<string>);
-  /** VS Code globalState-like store for the extension-only remote-access trial. */
+  /**
+   * Where the remote-access trial start is kept: the machine-wide file on every
+   * Node host (`createMachineTrialStateStore`), plus `globalState` in the
+   * extension. Without one, remote access fails closed.
+   */
   readonly trialState?: LicenseTrialStateStore;
   /** Test seams for the owned background refresh schedule. */
   readonly setTimeout?: typeof setTimeout;

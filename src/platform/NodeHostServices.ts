@@ -21,7 +21,8 @@ import { ConsoleUserFeedbackSink } from "./ConsoleUserFeedbackSink";
 import { CompositeUserFeedbackSink } from "../core/CompositeUserFeedbackSink";
 import { HostedWebSocketUserFeedbackSink } from "../server/HostedWebSocketUserFeedbackSink";
 import { resolveServerToken, ServerTokenStore } from "./ServerTokenStore";
-import { LicenseService } from "../license/LicenseService";
+import type { LicenseService } from "../license/LicenseService";
+import { createNodeLicenseService } from "../license/MachineTrialState";
 import { CompletionCore } from "../completions/CompletionCore";
 import {
   WorkspaceFileIndex,
@@ -116,7 +117,7 @@ async function createNodeHostServices(options: {
     interactiveTerminal: INTERACTIVE_TERMINAL_MODES.EMBEDDED_PTY,
   };
   const platform = new NodePlatformAdapter(config, secretStore);
-  const licenseService = new LicenseService(secretStore);
+  const licenseService = createNodeLicenseService(secretStore);
   disposables.push(licenseService);
   void licenseService.refresh();
   // Starting the server is an explicit choice to use ctrlyoke here, so it
@@ -255,6 +256,11 @@ export async function createNodeHostedServer(options: {
   secretStore?: SecretStore;
   regenerateToken?: boolean;
   strictPort?: boolean;
+  /**
+   * Replaces the default "remote access is a Pro feature" notification, so
+   * `ctrlyoke server` can report it in its own startup output instead.
+   */
+  onRemoteAccessBlocked?: () => void;
 }): Promise<NodeHostedServerRuntime> {
   let phaseStartedAt = Date.now();
   const services = await createNodeHostServices(options);
@@ -406,6 +412,7 @@ export async function createNodeHostedServer(options: {
       fileWatcherFactory: services.fileWatcherFactory,
       languageIntelligenceHost,
       strictPort: options.strictPort,
+      onRemoteAccessBlocked: options.onRemoteAccessBlocked,
     })
   );
   let runningUrl: string;

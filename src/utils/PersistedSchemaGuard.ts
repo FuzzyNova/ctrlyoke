@@ -47,6 +47,7 @@ export const PERSISTED_STORES = {
   RUN_DEFINITION_ANCHOR: "run-definition-anchor",
   RUN_DEFINITION_BASELINE: "run-definition-baseline",
   LIVE_USAGE: "live-usage",
+  REMOTE_ACCESS_TRIAL: "remote-access-trial",
 } as const;
 
 export type PersistedStore =
@@ -81,6 +82,7 @@ export const CURRENT_SCHEMA_VERSIONS = {
   [PERSISTED_STORES.RUN_DEFINITION_ANCHOR]: 1,
   [PERSISTED_STORES.RUN_DEFINITION_BASELINE]: 1,
   [PERSISTED_STORES.LIVE_USAGE]: 1,
+  [PERSISTED_STORES.REMOTE_ACCESS_TRIAL]: 1,
 } as const satisfies Record<PersistedStore, number>;
 
 const STORE_LABELS: Record<PersistedStore, string> = {
@@ -108,6 +110,7 @@ const STORE_LABELS: Record<PersistedStore, string> = {
   [PERSISTED_STORES.RUN_DEFINITION_ANCHOR]: "run definition anchor",
   [PERSISTED_STORES.RUN_DEFINITION_BASELINE]: "run definition baseline",
   [PERSISTED_STORES.LIVE_USAGE]: "live usage readings",
+  [PERSISTED_STORES.REMOTE_ACCESS_TRIAL]: "remote-access trial record",
 };
 
 /** Thrown instead of writing a store that a newer ctrlyoke version owns. */

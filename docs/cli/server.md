@@ -66,7 +66,15 @@ phone while continuing to edit files and run harness CLIs on a laptop:
    laptop.
 
 Non-loopback binds are protected by the ctrlyoke Pro remote-access gate. A
-LAN address does not bypass that gate. The server checks the Pro license for
+LAN address does not bypass that gate. Without Pro, the first time you bind to
+a network address the [remote-access trial](/pro/#try-remote-access-free) is
+available: the server listens where you asked, generates the LAN certificate
+for `--https`, and the 14 days start when another device first opens the
+dashboard. The startup output says whether the trial is waiting to start or
+how many days are left. Once remote access isn't available, the server listens
+on the loopback address only, and its startup output names the ways to activate
+a license from the terminal (see [Activate a license at
+startup](#activate-a-license-at-startup)). The server checks the Pro license for
 remote access, including when generating a certificate for LAN HTTPS, and may
 contact Keygen to refresh a cached online Pro license. When push notifications
 are enabled, notifications go through browser push services. See the [privacy
@@ -110,11 +118,13 @@ container is the one the server resolves.
 
 ### Activate a license at startup
 
-On Docker's default bridge network every browser is a remote client, and
-remote access needs Pro, so a fresh container cannot be activated from its own
-dashboard. Activate it with
-[`ctrlyoke license activate`](/cli/ctrlyoke#ctrlyoke-license) from a shell in
-the container, or give the server the license key at startup:
+On a headless machine, or on Docker's default bridge network, every browser is
+a remote client. Once the remote-access trial is over, remote access needs Pro,
+so the dashboard cannot be reached to activate a license from it. Activate
+from a terminal instead: run
+[`ctrlyoke license activate`](/cli/ctrlyoke#ctrlyoke-license) in a shell on the
+machine (an SSH session works), or in the container, or give the server the
+license key at startup:
 
 | Variable                    | Effect                                                                                                                                      |
 | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -135,19 +145,19 @@ the old one from the **Activated machines** list on the License tab.
 
 ## Options
 
-| Option                  | Description                                                                              |
-| ----------------------- | ---------------------------------------------------------------------------------------- |
-| `-d, --cwd <path>`      | Workspace root; defaults to the current directory.                                       |
-| `-p, --port <n>`        | Decimal integer port from 0 to 65535; defaults to `server.port` (4747).                  |
-| `--strict-port`         | Exit if the requested port is occupied instead of trying fallback ports.                 |
-| `--bind <addr>`         | Bind address; defaults to `127.0.0.1`. Non-loopback addresses require Pro remote access. |
-| `--https`, `--no-https` | Enable or disable HTTPS, overriding `server.tls.enabled`.                                |
-| `--cert <path>`         | TLS certificate path, overriding `server.tls.certPath`.                                  |
-| `--key <path>`          | TLS private key path, overriding `server.tls.keyPath`.                                   |
-| `--theme <mode>`        | Select `auto`, `light`, or `dark`.                                                       |
-| `--open`                | Open the tokenized URL in the default browser.                                           |
-| `--regenerate-token`    | Rotate this workspace's persisted server token before starting.                          |
-| `--verbose`             | Write diagnostic file logging.                                                           |
+| Option                  | Description                                                                                           |
+| ----------------------- | ----------------------------------------------------------------------------------------------------- |
+| `-d, --cwd <path>`      | Workspace root; defaults to the current directory.                                                    |
+| `-p, --port <n>`        | Decimal integer port from 0 to 65535; defaults to `server.port` (4747).                               |
+| `--strict-port`         | Exit if the requested port is occupied instead of trying fallback ports.                              |
+| `--bind <addr>`         | Bind address; defaults to `127.0.0.1`. Non-loopback addresses require Pro or the remote-access trial. |
+| `--https`, `--no-https` | Enable or disable HTTPS, overriding `server.tls.enabled`.                                             |
+| `--cert <path>`         | TLS certificate path, overriding `server.tls.certPath`.                                               |
+| `--key <path>`          | TLS private key path, overriding `server.tls.keyPath`.                                                |
+| `--theme <mode>`        | Select `auto`, `light`, or `dark`.                                                                    |
+| `--open`                | Open the tokenized URL in the default browser.                                                        |
+| `--regenerate-token`    | Rotate this workspace's persisted server token before starting.                                       |
+| `--verbose`             | Write diagnostic file logging.                                                                        |
 
 Options override the matching `server.*` settings in
 `.ctrlyoke/settings.json`. See the [settings reference](/reference/settings)

@@ -1,6 +1,8 @@
 # Headless `ctrlyoke server` first run: trial and activation gate
 
-**Status:** proposal, not started.
+**Status:** phases 1–2 (CLI trial and startup messaging) implemented on
+2026-12-12. Phase 3 (LICENSE 2.5) is with counsel. Phase 4 (gate mode) is not
+started and waits for 2.5.
 
 ## Problem
 
@@ -56,30 +58,36 @@ activate`, `CTRLYOKE_LICENSE_KEY_FILE`, and Remote Session use.
 
 ## Design
 
-### 1. A persistent trial store for Node hosts
+### 1. A persistent trial store for Node hosts (done)
 
-Add `FileTrialStateStore implements LicenseTrialStateStore`, persisted as
-`<ctrlyokeStateHome>/license/trial.json`:
+Implemented in `src/license/MachineTrialState.ts`, with the trial constants and
+days-left arithmetic in the Node-free `src/license/RemoteAccessTrial.ts` (shared
+with the dashboard's License tab).
 
-```json
-{ "schemaVersion": 1, "remoteAccessTrialStartedAt": 1765500000000 }
-```
+- `FileTrialStateStore` persists `<ctrlyokeStateHome>/license/trial.json` as a
+  versioned store (`PERSISTED_STORES.REMOTE_ACCESS_TRIAL`, fixture under
+  `src/test/fixtures/formats/remote-access-trial/v1/`):
 
-- Write it atomically with the existing helper in `src/utils/` (search for the
-  atomic-write helper; don't write a new one). It is persisted state, so a
-  file from a newer version stays read-only (`PersistedSchemaGuard`).
-- A read error keeps the current fail-closed behavior: `readable: false`.
-- Wire it into every `new LicenseService(...)` on the Node side
-  (`NodeHostServices`, `ServerCommand`'s pre-start check, `LicenseCommands`) so
-  they all see the same answer. Prefer a single factory
-  (`createNodeLicenseService(secretStore)`) over three call sites that each
-  remember to pass the store.
-- **One trial per machine, not per host.** The extension should read this file
-  as well, taking the earlier start time of `globalState` and the file and
-  writing back to both. Otherwise a user who tried the extension's remote
-  access gets a second 14 days from `ctrlyoke server` on the same machine,
-  which §4(c) forbids. That makes `CompositeTrialStateStore` (earliest wins) the
-  extension's store and `FileTrialStateStore` the CLI's.
+  ```json
+  {
+    "schemaVersion": 1,
+    "values": { "ctrlyoke.remoteAccessTrialStartedAt": 1765500000000 }
+  }
+  ```
+
+  A missing file reads as "no trial yet". A malformed or unreadable file
+  throws, so `LicenseService` fails closed. A newer-version file reads but
+  refuses writes. Reads go to disk until a value appears, because another
+  process on the machine may start the trial.
+
+- `createNodeLicenseService(secretStore)` is the only way Node hosts build the
+  service (`NodeHostServices`, `ServerCommand`'s pre-start check,
+  `LicenseCommands`).
+- **One trial per machine.** The extension uses
+  `createMachineTrialStateStore(context.globalState)`, an
+  `EarliestTrialStateStore` over the file and `globalState`: it reads the
+  earlier start and writes both. A trial the extension started before this
+  file existed therefore still counts for `ctrlyoke server`.
 
 With only this step, the original scenario works: `canUseRemoteAccess()` is
 true while the trial is unused, so the bind is not coerced and the certificate
@@ -88,24 +96,29 @@ existing `isClientAllowed → beginRemoteAccess` path. Starting there, instead o
 at bind time, means a misconfigured server that nobody reaches doesn't burn the
 trial, and it matches §2(d): "beginning when that capability is first used".
 
-### 2. Startup banner states the remote-access situation
+### 2. Startup banner states the remote-access situation (done)
 
-`ServerCommand` prints one line after the URLs, built from
-`LicenseService` state. The strings go in `LICENSE_UI` (single source; the
-extension's upsell already lives there).
+`resolveRemoteAccessStatus` and `formatRemoteAccessStatus` in
+`src/cli/ServerCommand.ts` add one line above "Press Ctrl+C" in the banner. The
+states are `REMOTE_ACCESS_STATUSES` and the strings are in `LICENSE_UI`
+(`DashboardConstants.ts`). A loopback bind never reads the license.
 
-| State                    | Line                                                                                                                                                         |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Pro                      | none                                                                                                                                                         |
-| Trial unused             | `Remote access: your 14-day trial starts when another device first opens this dashboard.`                                                                    |
-| Trial active             | `Remote access trial: N days left.`                                                                                                                          |
-| Trial over or unreadable | `Remote access needs Pro. Other devices that open this URL can only activate a license. To activate from this shell instead, run: ctrlyoke license activate` |
-| Loopback bind, not Pro   | none (nothing remote was asked for)                                                                                                                          |
+| State                    | Line                                                                                                                                                                  |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Loopback bind            | none (nothing remote was asked for)                                                                                                                                   |
+| Pro                      | none                                                                                                                                                                  |
+| Trial unused             | `LICENSE_UI.SERVER_REMOTE_TRIAL_AVAILABLE`                                                                                                                            |
+| Trial active             | `Remote access trial: N days left.`                                                                                                                                   |
+| Trial over or unreadable | `LICENSE_UI.SERVER_REMOTE_ACCESS_BLOCKED`: the dashboard accepts only this machine; run `ctrlyoke license activate` or set `CTRLYOKE_LICENSE_KEY_FILE`; pricing link. |
 
-Also do this immediately, independent of the rest: whatever ships, the
-localhost-fallback warning should name `ctrlyoke license activate` and
-`CTRLYOKE_LICENSE_KEY_FILE`. It's a one-string change that fixes the
-discoverability gap in the scenario even before the trial store lands.
+`ctrlyoke server` passes `onRemoteAccessBlocked` through
+`createNodeHostedServer`. It suppresses the generic upsell during startup,
+because the banner reports it, and prints the blocked line for a refusal after
+startup, such as a trial that ends while the server runs.
+
+**Phase 4 changes the blocked line.** Once remote clients get the activation
+page instead of the localhost fallback, the line becomes "Other devices that
+open this URL can only activate a license…".
 
 ### 3. Activation gate mode for unentitled remote clients
 
@@ -211,19 +224,22 @@ first.
 
 ## Phasing
 
-1. **Messaging only**: the localhost-fallback warning names
-   `ctrlyoke license activate` and `CTRLYOKE_LICENSE_KEY_FILE`.
-2. **CLI trial**: `FileTrialStateStore`, the shared factory, the extension's
-   earliest-wins composite, and the banner lines. This alone fixes the
-   reported first-run scenario.
-3. **LICENSE 2.5** drafted, reviewed and adopted.
-4. **Gate mode and TLS in gate mode**, shipped no earlier than 2.5.
+1. **Messaging** (done): the startup line names `ctrlyoke license activate`
+   and `CTRLYOKE_LICENSE_KEY_FILE`.
+2. **CLI trial** (done): `FileTrialStateStore`, `createNodeLicenseService`,
+   the extension's `EarliestTrialStateStore`, and the banner lines. This alone
+   fixes the reported first-run scenario.
+3. **LICENSE 2.5**: drafted and sent to counsel; adopt per `legal/README.md`.
+   It can be published as soon as it is approved, ahead of phase 4.
+4. **Gate mode and TLS in gate mode** (sections 3–5), shipped no earlier than
+   2.5, in 0.12.0.
 
 ## Tests
 
-- `LicenseService`: file store unused / active / expired / unreadable /
-  newer-schema; composite takes the earliest start and writes both stores.
-- `CtrlYokeHostedServer`: an unentitled remote client gets the gate HTML on a
+- Done for phases 1–2: `MachineTrialState.test.ts` (file store, composite,
+  LicenseService on the file store, days left) and `ServerCommand.test.ts`
+  (status per state, banner placement).
+- Phase 4, `CtrlYokeHostedServer`: an unentitled remote client gets the gate HTML on a
   page route, 403 on `/ws`, `/ws/lsp`, API routes and `/cert`, and a working
   `/ws/license`. A loopback client is unaffected. A broadcast from the hub never
   reaches a `/ws/license` socket. Entitlement change sends
@@ -235,13 +251,13 @@ first.
 
 ## Docs and changelog
 
-- `docs/cli/server.md`: rewrite "Activate a license at startup" (it currently
-  says a fresh container cannot be activated from its own dashboard), and add
-  the first-run trial and gate behavior. Update the `--bind` row.
-- `docs/pro/remote-access.md`, `docs/pro/index.md`: the trial is available from
-  `ctrlyoke server`; what an expired-trial remote browser sees.
-- `CHANGELOG.md`: `ctrlyoke server` and remote access have shipped (v0.11.0
-  and earlier), so these go under **Changed** / **Fixed** (the CLI never
-  offering the §2(d) trial is a fix).
+- Done for phases 1–2: `docs/cli/server.md` (trial on first network bind,
+  terminal activation for headless hosts, `--bind` row), `docs/pro/index.md`
+  (one trial per computer), and `CHANGELOG.md` **Changed** / **Fixed** under
+  Unreleased.
+- Phase 4: `docs/cli/server.md` and `docs/pro/remote-access.md` describe what
+  an expired-trial remote browser sees (the activation page), and "Activate a
+  license at startup" gains the browser route. Rewrite the phase 1–2 changelog
+  entries if they are still unreleased then; otherwise add new ones.
 - Related: `DOCKER_SERVER_IMAGE_PLAN.md`. On a bridge network every browser is
   remote, so gate mode becomes the activation path for a fresh container.

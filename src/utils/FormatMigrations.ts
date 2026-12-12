@@ -48,6 +48,7 @@ export const BASELINE_SCHEMA_VERSIONS: Record<PersistedStore, number> = {
   [PERSISTED_STORES.RUN_DEFINITION_ANCHOR]: 1,
   [PERSISTED_STORES.RUN_DEFINITION_BASELINE]: 1,
   [PERSISTED_STORES.LIVE_USAGE]: 1,
+  [PERSISTED_STORES.REMOTE_ACCESS_TRIAL]: 1,
 };
 
 type JsonObject = Record<string, unknown>;
@@ -251,6 +252,7 @@ export const MIGRATIONS: Record<PersistedStore, readonly FormatMigration[]> = {
   [PERSISTED_STORES.RUN_DEFINITION_ANCHOR]: [],
   [PERSISTED_STORES.RUN_DEFINITION_BASELINE]: [],
   [PERSISTED_STORES.LIVE_USAGE]: [],
+  [PERSISTED_STORES.REMOTE_ACCESS_TRIAL]: [],
 };
 
 export class MigrationError extends Error {

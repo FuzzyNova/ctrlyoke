@@ -4,7 +4,9 @@ import { suite, test } from "mocha";
 import { Command } from "commander";
 import {
   checkHttpsRemoteAccess,
+  formatRemoteAccessStatus,
   formatServerBanner,
+  resolveRemoteAccessStatus,
   getUrlOpener,
   installServerShutdown,
   provisionEnvironmentLicense,
@@ -33,7 +35,11 @@ import {
 } from "../../platform/SecretStore";
 import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
 import type { ShutdownSignal, ShutdownTimers } from "../../cli/SignalShutdown";
-import { PROCESS_SIGNALS } from "../../types/DashboardConstants";
+import {
+  LICENSE_UI,
+  PROCESS_SIGNALS,
+  REMOTE_ACCESS_STATUSES,
+} from "../../types/DashboardConstants";
 import { registerServerCommand } from "../../cli/ServerCommandDefinitions";
 
 const settings = {
@@ -264,6 +270,112 @@ suite("ServerCommand", () => {
     assert.ok(tty.includes("https://192.168.1.4:4747/?token=secret"));
     assert.ok(tty.includes("/cert"));
     assert.ok(tty.endsWith("Press Ctrl+C to stop the server."));
+  });
+
+  test("puts the remote-access line just above the stop hint", () => {
+    const lines = formatServerBanner(
+      "http://localhost:4747/?token=secret",
+      [],
+      false,
+      "QR",
+      false,
+      null,
+      LICENSE_UI.SERVER_REMOTE_ACCESS_BLOCKED
+    ).split("\n");
+    assert.deepStrictEqual(lines.slice(-2), [
+      LICENSE_UI.SERVER_REMOTE_ACCESS_BLOCKED,
+      "Press Ctrl+C to stop the server.",
+    ]);
+  });
+
+  suite("remote-access status", () => {
+    const DAY = 24 * 60 * 60 * 1000;
+    const NOW = Date.parse("2026-12-12T12:00:00.000Z");
+    const license = (state: {
+      pro?: boolean;
+      canUse?: boolean;
+      trialEndsAt?: number | null;
+    }) => {
+      let reads = 0;
+      return {
+        get reads() {
+          return reads;
+        },
+        isPro: async () => (reads++, state.pro ?? false),
+        canUseRemoteAccess: async () => (reads++, state.canUse ?? false),
+        getRemoteAccessTrialEndsAt: async () => (
+          reads++,
+          state.trialEndsAt ?? null
+        ),
+      };
+    };
+
+    test("never reads the license for a loopback bind", async () => {
+      const service = license({ pro: true });
+      const status = await resolveRemoteAccessStatus(service, "127.0.0.1", NOW);
+      assert.strictEqual(status.kind, REMOTE_ACCESS_STATUSES.NOT_REQUESTED);
+      assert.strictEqual(service.reads, 0);
+      assert.strictEqual(formatRemoteAccessStatus(status), undefined);
+    });
+
+    test("says nothing for Pro", async () => {
+      const status = await resolveRemoteAccessStatus(
+        license({ pro: true }),
+        "0.0.0.0",
+        NOW
+      );
+      assert.strictEqual(status.kind, REMOTE_ACCESS_STATUSES.PRO);
+      assert.strictEqual(formatRemoteAccessStatus(status), undefined);
+    });
+
+    test("explains when the trial will start", async () => {
+      const status = await resolveRemoteAccessStatus(
+        license({ canUse: true, trialEndsAt: null }),
+        "192.168.1.4",
+        NOW
+      );
+      assert.strictEqual(status.kind, REMOTE_ACCESS_STATUSES.TRIAL_AVAILABLE);
+      assert.strictEqual(
+        formatRemoteAccessStatus(status),
+        LICENSE_UI.SERVER_REMOTE_TRIAL_AVAILABLE
+      );
+    });
+
+    test("counts down an active trial", async () => {
+      const status = await resolveRemoteAccessStatus(
+        license({ canUse: true, trialEndsAt: NOW + 3 * DAY }),
+        "0.0.0.0",
+        NOW
+      );
+      assert.deepStrictEqual(status, {
+        kind: REMOTE_ACCESS_STATUSES.TRIAL_ACTIVE,
+        daysLeft: 3,
+      });
+      assert.strictEqual(
+        formatRemoteAccessStatus(status),
+        "Remote access trial: 3 days left."
+      );
+      assert.strictEqual(
+        formatRemoteAccessStatus({
+          kind: REMOTE_ACCESS_STATUSES.TRIAL_ACTIVE,
+          daysLeft: 1,
+        }),
+        "Remote access trial: 1 day left."
+      );
+    });
+
+    test("names the free ways to activate once remote access is unavailable", async () => {
+      const status = await resolveRemoteAccessStatus(
+        license({ canUse: false, trialEndsAt: NOW - DAY }),
+        "0.0.0.0",
+        NOW
+      );
+      assert.strictEqual(status.kind, REMOTE_ACCESS_STATUSES.BLOCKED);
+      const line = formatRemoteAccessStatus(status) ?? "";
+      assert.ok(line.includes("ctrlyoke license activate"));
+      assert.ok(line.includes(LICENSE_KEY_FILE_ENV));
+      assert.ok(line.includes(LICENSE_UI.PRICING_URL));
+    });
   });
 
   test("lists the public hostname URL ahead of the LAN URLs", () => {

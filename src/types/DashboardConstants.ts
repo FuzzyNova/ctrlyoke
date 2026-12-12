@@ -643,10 +643,12 @@ export const SKILL_UPDATE_STATUSES = {
 export type SkillUpdateStatus =
   (typeof SKILL_UPDATE_STATUSES)[keyof typeof SKILL_UPDATE_STATUSES];
 
+const LICENSE_PRICING_URL = "https://ctrlyoke.dev/pricing/";
+
 /** User-facing licensing command actions and destinations. */
 export const LICENSE_UI = {
   OPEN_PRICING: "Open pricing",
-  PRICING_URL: "https://ctrlyoke.dev/pricing/",
+  PRICING_URL: LICENSE_PRICING_URL,
   SUPPORT_EMAIL: "support@ctrlyoke.dev",
   REMOTE_ACCESS_UPSELL:
     "Remote access is a Pro feature. Your localhost dashboard remains free; start a 14-day trial or view Pro pricing.",
@@ -654,7 +656,28 @@ export const LICENSE_UI = {
     "Your 14-day remote-access trial starts the first time you enable it.",
   CUSTOM_ICON_UPSELL:
     "Custom icon colors are a Pro thank-you perk. View Pro pricing to unlock them.",
+  /** `ctrlyoke server` startup line when the trial has not started yet. */
+  SERVER_REMOTE_TRIAL_AVAILABLE:
+    "Remote access: your 14-day trial starts when another device first opens this dashboard.",
+  /**
+   * `ctrlyoke server` line when remote access is not available. It names the
+   * free ways to activate, because a headless machine has no local browser.
+   */
+  SERVER_REMOTE_ACCESS_BLOCKED: `Remote access needs Pro, so this dashboard accepts connections only from this machine. To activate a license from this shell, run "ctrlyoke license activate", or set CTRLYOKE_LICENSE_KEY_FILE before starting the server. Pricing: ${LICENSE_PRICING_URL}`,
 } as const;
+
+/** What `ctrlyoke server` reports about remote access at startup. */
+export const REMOTE_ACCESS_STATUSES = {
+  /** The server was asked to listen only on this machine. */
+  NOT_REQUESTED: "not-requested",
+  PRO: "pro",
+  TRIAL_AVAILABLE: "trial-available",
+  TRIAL_ACTIVE: "trial-active",
+  BLOCKED: "blocked",
+} as const;
+
+export type RemoteAccessStatusKind =
+  (typeof REMOTE_ACCESS_STATUSES)[keyof typeof REMOTE_ACCESS_STATUSES];
 
 // ============================================================================
 // MESSAGE TYPES - Communication between extension and webview

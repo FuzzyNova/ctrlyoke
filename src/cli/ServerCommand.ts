@@ -4,6 +4,8 @@ import { Command } from "commander";
 import QRCode from "qrcode";
 import {
   EXECUTION_MODES,
+  LICENSE_UI,
+  REMOTE_ACCESS_STATUSES,
   type ServerThemeMode,
   SETTING_PATHS,
 } from "../types/DashboardConstants";
@@ -18,7 +20,9 @@ import {
   createNodeSecretStore,
   type NodeSecretStore,
 } from "../platform/NodeSecretStore";
-import { LicenseService } from "../license/LicenseService";
+import type { LicenseService } from "../license/LicenseService";
+import { createNodeLicenseService } from "../license/MachineTrialState";
+import { remoteAccessTrialDaysLeft } from "../license/RemoteAccessTrial";
 import {
   applyEnvironmentLicenseKey,
   LICENSE_KEY_FILE_ENV,
@@ -103,13 +107,69 @@ export function resolvePublicHostnameUrl(
     : null;
 }
 
+export type RemoteAccessStatus =
+  | { kind: typeof REMOTE_ACCESS_STATUSES.NOT_REQUESTED }
+  | { kind: typeof REMOTE_ACCESS_STATUSES.PRO }
+  | { kind: typeof REMOTE_ACCESS_STATUSES.TRIAL_AVAILABLE }
+  | { kind: typeof REMOTE_ACCESS_STATUSES.TRIAL_ACTIVE; daysLeft: number }
+  | { kind: typeof REMOTE_ACCESS_STATUSES.BLOCKED };
+
+type RemoteAccessLicense = Pick<
+  LicenseService,
+  "isPro" | "canUseRemoteAccess" | "getRemoteAccessTrialEndsAt"
+>;
+
+/**
+ * What the startup output says about remote access. A loopback bind never
+ * reads the license: on the Node host that spawns a credential-store process
+ * per read, for an answer a loopback server does not need.
+ */
+export async function resolveRemoteAccessStatus(
+  license: RemoteAccessLicense,
+  requestedBindAddress: string,
+  now: number = Date.now()
+): Promise<RemoteAccessStatus> {
+  if (isLoopbackBindAddress(requestedBindAddress)) {
+    return { kind: REMOTE_ACCESS_STATUSES.NOT_REQUESTED };
+  }
+  if (await license.isPro()) return { kind: REMOTE_ACCESS_STATUSES.PRO };
+  if (!(await license.canUseRemoteAccess())) {
+    return { kind: REMOTE_ACCESS_STATUSES.BLOCKED };
+  }
+  const daysLeft = remoteAccessTrialDaysLeft(
+    await license.getRemoteAccessTrialEndsAt(),
+    now
+  );
+  return daysLeft === null
+    ? { kind: REMOTE_ACCESS_STATUSES.TRIAL_AVAILABLE }
+    : { kind: REMOTE_ACCESS_STATUSES.TRIAL_ACTIVE, daysLeft };
+}
+
+/** The startup line for a remote-access status, or undefined for none. */
+export function formatRemoteAccessStatus(
+  status: RemoteAccessStatus
+): string | undefined {
+  switch (status.kind) {
+    case REMOTE_ACCESS_STATUSES.NOT_REQUESTED:
+    case REMOTE_ACCESS_STATUSES.PRO:
+      return undefined;
+    case REMOTE_ACCESS_STATUSES.TRIAL_AVAILABLE:
+      return LICENSE_UI.SERVER_REMOTE_TRIAL_AVAILABLE;
+    case REMOTE_ACCESS_STATUSES.TRIAL_ACTIVE:
+      return `Remote access trial: ${status.daysLeft} ${status.daysLeft === 1 ? "day" : "days"} left.`;
+    case REMOTE_ACCESS_STATUSES.BLOCKED:
+      return LICENSE_UI.SERVER_REMOTE_ACCESS_BLOCKED;
+  }
+}
+
 export function formatServerBanner(
   url: string,
   lanIps: readonly string[],
   isTty: boolean,
   qr: string,
   https: boolean,
-  publicUrl: string | null = null
+  publicUrl: string | null = null,
+  remoteAccessNotice?: string
 ): string {
   const link = isTty ? `\u001b]8;;${url}\u001b\\${url}\u001b]8;;\u001b\\` : url;
   const lines = [`ctrlyoke dashboard: ${link}`];
@@ -121,6 +181,7 @@ export function formatServerBanner(
   lines.push(qr);
   if (https)
     lines.push("Install the HTTPS certificate on your phone from /cert.");
+  if (remoteAccessNotice) lines.push(remoteAccessNotice);
   lines.push("Press Ctrl+C to stop the server.");
   return lines.join("\n");
 }
@@ -305,7 +366,7 @@ async function serverCommand(options: ServerOptions): Promise<void> {
   const secretStore = createNodeSecretStore({ warn });
   const needsCertificate = initial.https && (!certPath || !keyPath);
   if (environmentLicense || needsCertificate) {
-    const service = new LicenseService(secretStore);
+    const service = createNodeLicenseService(secretStore);
     try {
       if (environmentLicense) {
         await provisionEnvironmentLicense(service, environmentLicense, warn);
@@ -334,12 +395,19 @@ async function serverCommand(options: ServerOptions): Promise<void> {
     }
   }
 
+  // The startup banner reports remote access, so a refusal while starting
+  // (the bind falling back to localhost) is not printed twice. A refusal
+  // after startup, such as a trial that ends while the server runs, is.
+  let bannerPrinted = false;
   const runtime = await createNodeHostedServer({
     cwd,
     mode: EXECUTION_MODES.HEADLESS,
     secretStore,
     regenerateToken: options.regenerateToken,
     strictPort: options.strictPort,
+    onRemoteAccessBlocked: () => {
+      if (bannerPrinted) warn(LICENSE_UI.SERVER_REMOTE_ACCESS_BLOCKED);
+    },
   });
   installServerShutdown(runtime, {
     countRunningWorkflows: () => runtime.orchestrator.countRunningWorkflows(),
@@ -360,6 +428,14 @@ async function serverCommand(options: ServerOptions): Promise<void> {
     type: "terminal",
     small: true,
   });
+  const remoteAccessNotice = formatRemoteAccessStatus(
+    await resolveRemoteAccessStatus(
+      runtime.services.licenseService,
+      initial.bindAddress
+    ).catch((): RemoteAccessStatus => ({
+      kind: REMOTE_ACCESS_STATUSES.BLOCKED,
+    }))
+  );
   console.log(
     formatServerBanner(
       runtime.url,
@@ -367,9 +443,11 @@ async function serverCommand(options: ServerOptions): Promise<void> {
       !!process.stdout.isTTY,
       qr,
       runtime.url.startsWith("https:"),
-      publicUrl
+      publicUrl,
+      remoteAccessNotice
     )
   );
+  bannerPrinted = true;
   if (options.open) {
     await openUrl(runtime.url);
   }

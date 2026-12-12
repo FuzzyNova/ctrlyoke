@@ -142,6 +142,7 @@ import { ctrlyokeStateHome } from "./utils/ProjectStatePaths";
 import { initializeRunHistoryLocation } from "./utils/RunHistoryStoragePolicy";
 import { scheduleTrashPurge } from "./core/orchestration/HistoryTrashRepository";
 import { LicenseService, LICENSE_TIERS } from "./license/LicenseService";
+import { createMachineTrialStateStore } from "./license/MachineTrialState";
 import { registerNativeOutputCaptureCommand } from "./ui/NativeOutputCaptureCommand";
 import { StatusBarManager } from "./ui/StatusBarManager";
 import {
@@ -407,8 +408,10 @@ export async function activate(context: vscode.ExtensionContext) {
     }
     // License state is extension-host-owned so commands and the status bar
     // share one service instance and update immediately after activation.
+    // One trial per machine (LICENSE §2(d)): the extension shares the CLI's
+    // trial file and still honors a start recorded only in globalState.
     licenseService = new LicenseService(machineSecretStore, {
-      trialState: context.globalState,
+      trialState: createMachineTrialStateStore(context.globalState),
     });
     context.subscriptions.push(licenseService);
     void licenseService.refresh();
