@@ -2,7 +2,7 @@
 
 **Licensor:** Fuzzy Nova LLC
 **Product:** ctrlyoke VS Code Extension and companion binaries
-**Effective Date:** [Publication date to be inserted on adoption]
+**Effective Date:** December 12, 2026
 **Version:** 2.5
 
 ## 0. Acceptance

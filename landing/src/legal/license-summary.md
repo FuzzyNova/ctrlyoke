@@ -2,7 +2,7 @@
 # The LICENSE.md version this summary was checked against. terms.astro fails
 # the build when LICENSE.md moves to another version, so a license change
 # can't ship without this summary being reviewed against it.
-licenseVersion: "2.4"
+licenseVersion: "2.5"
 ---
 
 ## Plain-language summary
@@ -24,8 +24,9 @@ The free tier includes running workflows, custom hooks, the MCP and agent manage
 ### When you need a Pro license
 
 - **Larger organizations.** If your organization has USD $10 million or more in annual revenue, or 250 or more people, every person affiliated with it who uses ctrlyoke needs a Pro license, even for the free features. That can be a personal Pro license or an Enterprise license bought by the organization. This is an honor-system check: you assess your own organization.
-- **Pro features.** Anyone who wants the Pro features needs a Pro license: opening the dashboard from another device (by any route, including tunnels, proxies, and port forwarding), HTTPS certificates for remote connections, push notifications, air-gapped activation, and custom icon colors.
-- **Free trial.** Each new installation gets one 14-day trial of remote dashboard access, starting the first time you use it. No payment or account is needed.
+- **Pro features.** Anyone who wants the Pro features needs a Pro license: opening the dashboard from another device (by any route, including tunnels, proxies, and port forwarding), HTTPS certificates for opening the dashboard from another device, push notifications, air-gapped activation, and custom icon colors.
+- **Free trial.** Eligible users get a 14-day trial of opening the dashboard from another device, including HTTPS certificates: one for the VS Code extension and one for the CLI on each computer or cloud development host. The trial starts the first time you use the dashboard from another device. Setting up certificates beforehand doesn't start it. Reinstalling, switching profiles, or running another copy doesn't give you a new trial. No payment or account is needed.
+- **Activate from another device.** When the server offers an activation page in place of the dashboard, you can check your license status, activate or import a license, manage activated machines, or find purchase and activation help. You can use the page over HTTPS, including if your organization requires Pro and you are setting it up.
 
 ### Pro and Enterprise licenses
 

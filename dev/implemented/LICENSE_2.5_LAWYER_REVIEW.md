@@ -9,6 +9,14 @@
 
 Counsel review round 1 on 12-12-2026 added answers. Fuzzy Nova's round 2 changes, listed in [Changes since round 1](#changes-since-round-1), respond to those answers.
 
+Approved by counsel 12-12-2026
+
+**Adopted December 12, 2026** as root `LICENSE.md` v2.5, archived at `legal/archive/eula/2.5.md`,
+together with the plain-language summary changes below. v2.4 stays at its permanent URL. The
+open items in the [adoption checklist](#adoption-checklist-for-fuzzy-nova) (test-mode checkouts,
+the activation page and its verification, trial verification, and CLI and Pro documentation) are
+release and product work, not further legal review.
+
 **Requested decision.** Please approve the attached v2.5 text, companion summary, and rollout below. A single approval reply is sufficient if all three are acceptable. The answers to Q2 and Q3 are reflected in the draft. Fuzzy Nova resolved Q1 by keeping the trial per installation; see round 2 change R1.
 
 ## What is changing

@@ -2,8 +2,8 @@
 
 **Licensor:** Fuzzy Nova LLC
 **Product:** ctrlyoke VS Code Extension and companion binaries
-**Effective Date:** November 22, 2026
-**Version:** 2.4
+**Effective Date:** December 12, 2026
+**Version:** 2.5
 
 ## 0. Acceptance
 
@@ -29,7 +29,9 @@ Any material identified as subject to separate third-party terms remains subject
 
 **"Host Machine"** means the physical computer on which a given installation of the Software runs, including when it runs in a local virtual machine, container, or subsystem on that computer. For an installation running in a cloud virtual machine or a cloud development environment, the Host Machine is the cloud instance or environment running that installation. A browser running on the same physical computer as a local virtual machine, container, or subsystem is on the Host Machine for that installation.
 
-**"Hosted Dashboard"** means the browser-based dashboard served by the Software's built-in web server, whether started from the VS Code extension or the companion CLI (for example, through `ctrlyoke server`). It does not include the dashboard panel displayed inside Visual Studio Code itself.
+**"Hosted Dashboard"** means the browser-based dashboard served by the Software's built-in web server, whether started from the VS Code extension or the companion CLI (for example, through `ctrlyoke server`). The dashboard panel inside Visual Studio Code and the License Activation Page fall outside this definition.
+
+**"License Activation Page"** means the page the Software's built-in web server presents, in place of the Hosted Dashboard, to a browser or other client on a device other than the Host Machine when no valid, unrevoked Pro License authorizes Remote Dashboard Access for that installation and that installation's Evaluation Trial has ended or cannot be verified. The page is limited to showing license status, accepting a Pro License key or signed license file, viewing and deactivating machines activated under that Pro License, and linking to purchase and licensing help. It may display and accept only information needed for those functions. Your workflows, runs, workspace files, terminals, and other Your Content are outside those functions, except for license credentials and signed license files You submit to the page.
 
 **"Remote Dashboard Access"** means loading or interacting with the Hosted Dashboard from a browser, application, or other client running on any device other than the Host Machine, by any means, including binding the Software's server to a network interface, a virtual private network, port forwarding, a reverse proxy, or a tunnel or other mechanism that relays the Hosted Dashboard's network traffic to another device.
 
@@ -37,10 +39,11 @@ Any material identified as subject to separate third-party terms remains subject
 
 - **Remote Sessions and local dashboard use:** A browser running on the Host Machine remains on it when You view it over Remote Desktop or VNC. Running the CLI over SSH and using the in-editor dashboard panel in VS Code Remote Development (including Remote SSH, WSL, Dev Containers, and Codespaces) do not constitute Remote Dashboard Access. A browser on the same physical computer as a local WSL installation, dev container, or VM may open the Hosted Dashboard as local use.
 - **Remote Dashboard Access:** Opening the Hosted Dashboard in a browser on another device through SSH local port forwarding (`ssh -L`), VS Code or Codespaces port forwarding, a VPN or mesh network, a tunnel service, or a network-accessible server address constitutes Remote Dashboard Access. The location of the browser or other client controls even if the URL displayed on that device uses `localhost`.
+- **License Activation Page:** Loading or interacting with the License Activation Page from another device, by any of the means above, does not constitute Remote Dashboard Access.
 
 **"Pro License"** means a license key or signed license file issued by Licensor through its authorized licensing system that unlocks Pro Tier capabilities.
 
-**"Pro Tier"** means the capabilities available only to holders of a valid Pro License, or available during an Evaluation Trial to the extent stated in Section 2(d). Pro Tier capabilities currently include Remote Dashboard Access, HTTPS and self-signed certificate generation for remote connections, browser and mobile push notifications, air-gapped activation from a signed license file, and custom icon colors, together with any future capabilities designated as Pro by Licensor. Capabilities not designated as Pro remain available under the Free Tier, including workflow execution, custom execution hooks, the MCP and agent managers, the companion CLI and MCP server binaries, and the dashboard and Hosted Dashboard when viewed on the Host Machine, including on the Host Machine during a Remote Session.
+**"Pro Tier"** means the capabilities available only to holders of a valid Pro License, or available during an Evaluation Trial to the extent stated in Section 2(d). Pro Tier capabilities currently include Remote Dashboard Access, HTTPS and self-signed certificate generation for Remote Dashboard Access, browser and mobile push notifications, air-gapped activation from a signed license file, and custom icon colors, together with any future capabilities designated as Pro by Licensor. Capabilities not designated as Pro remain available under the Free Tier, including workflow execution, custom execution hooks, the MCP and agent managers, the companion CLI and MCP server binaries, the dashboard and Hosted Dashboard when viewed on the Host Machine, including on the Host Machine during a Remote Session, and the License Activation Page. HTTPS and self-signed certificate generation for local Hosted Dashboard access or the License Activation Page are Free Tier capabilities. Section 2(e) permits the licensing steps needed to import a signed license file.
 
 **"You"** or **"Your"** means the individual or legal entity exercising rights under this License.
 
@@ -72,9 +75,11 @@ Subject to the terms and conditions of this License, Licensor grants You a limit
 
 (b) **Read and fork** the source code for personal evaluation, security review, internal non-redistributed adaptation, or contribution to the canonical repository;
 
-(c) **Access Pro Tier capabilities** if and only if You hold a valid, unrevoked Pro License for each authorized user using Pro Tier capabilities, subject to any machine activation limits stated at purchase; and
+(c) **Access Pro Tier capabilities** if You hold a valid, unrevoked Pro License for each authorized user using Pro Tier capabilities, subject to any machine activation limits stated at purchase, or during an Evaluation Trial as stated in Section 2(d);
 
-(d) **Evaluate Pro Tier capabilities during an Evaluation Trial.** Each new installation of the Software includes a one-time, fourteen (14) day evaluation trial of Remote Dashboard Access (an **Evaluation Trial**), beginning when that capability is first used on that installation. No purchase, payment method, or account registration is required. An Evaluation Trial is offered at Licensor's discretion, extends only to the capabilities Licensor designates for trial, is limited to one trial per installation, and may be modified or discontinued for future installations. Use of Pro Tier capabilities during a valid Evaluation Trial is permitted under Sections 2(c) and 4(c). When an Evaluation Trial ends, Free Tier rights continue and any further use of Pro Tier capabilities requires a valid Pro License. **AN EVALUATION TRIAL IS PROVIDED "AS IS" AND WITHOUT WARRANTY OF ANY KIND, AS FURTHER STATED IN SECTION 12.**
+(d) **Evaluate Pro Tier capabilities during an Evaluation Trial.** Each new installation of the Software includes a one-time, fourteen (14) day evaluation trial of Remote Dashboard Access, together with HTTPS and self-signed certificate generation for Remote Dashboard Access (an **Evaluation Trial**), beginning when Remote Dashboard Access is first used on that installation. For an Evaluation Trial, the VS Code extension and the companion CLI on a Host Machine are separate installations, and reinstalling, updating, or running another copy of either on the same Host Machine does not create a new installation. While an installation's Evaluation Trial is unused, You may generate and install certificates for Remote Dashboard Access without starting it. No purchase, payment method, or account registration is required. Licensor may modify or discontinue the trial for future installations. Subject to Section 3, an active Evaluation Trial permits use of the capabilities listed in this Section 2(d) under Sections 2(c) and 4(c). When the trial ends, users eligible under Section 3 may continue to use Free Tier capabilities, and further use of Pro Tier capabilities requires a valid Pro License. Section 16(e) preserves the terms governing earlier copies. Any Evaluation Trial validly started under an earlier license version keeps its original expiration date and counts as that installation's one trial under this License. **AN EVALUATION TRIAL IS PROVIDED "AS IS" AND WITHOUT WARRANTY OF ANY KIND, AS FURTHER STATED IN SECTION 12.**
+
+(e) **Set up and manage a Pro License.** Notwithstanding Section 3(b), You may install, configure, and start the Software solely as necessary to purchase, activate, or manage a Pro License using the Software's licensing commands, controls, or License Activation Page, including HTTPS and self-signed certificate generation for the License Activation Page. This permission covers only those licensing functions. The permission for the License Activation Page and its necessary setup also applies independently to any copy that Licensor distributes with that page, including a copy otherwise governed by an earlier version of this License under Section 16(e). That independent permission does not require acceptance of this License.
 
 ## 3. Free Tier Eligibility
 
@@ -126,7 +131,7 @@ You may use the Software as an internal development tool under Section 2(a), inc
 
 ### (c) Circumvent licensing
 
-Circumvent, disable, or defeat the Software's license verification mechanisms, or use Pro Tier capabilities without either a valid, unrevoked Pro License or an active Evaluation Trial. For clarity, Remote Dashboard Access obtained by relaying the Hosted Dashboard to another device through a proxy, tunnel, port forward, or similar mechanism, rather than through the Software's own settings, is use of a Pro Tier capability. You may not restart, extend, or obtain more than one Evaluation Trial for the same installation, user, or machine.
+Circumvent, disable, or defeat the Software's license verification mechanisms, or use Pro Tier capabilities without either a valid, unrevoked Pro License or an active Evaluation Trial. For clarity, Remote Dashboard Access obtained by relaying the Hosted Dashboard to another device through a proxy, tunnel, port forward, or similar mechanism, rather than through the Software's own settings, is use of a Pro Tier capability. You may not restart or extend an Evaluation Trial, or obtain more than one Evaluation Trial for the same installation by reinstalling the Software, changing users or profiles, or otherwise.
 
 ### (d) Offer as a hosted service
 
@@ -322,7 +327,7 @@ Failure by Licensor to enforce any provision shall not constitute a waiver of fu
 
 ### (e) Updates to license
 
-Licensor may update this License for future versions of the Software. The version in effect when You obtained Your copy governs Your use of that copy unless You choose to adopt a later version. The independent permission for Open Materials in earlier releases is described in Section 5(e).
+Licensor may update this License for future versions of the Software. The version in effect when You obtained Your copy governs Your use of that copy unless You choose to adopt a later version. Sections 2(e) and 5(e) describe independent permissions for the License Activation Page and Open Materials, respectively.
 
 ### (f) Contact
 

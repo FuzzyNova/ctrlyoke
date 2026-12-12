@@ -109,6 +109,12 @@
       "version": "1.8",
       "published": "2026-11-22",
       "sha256": "4795c17c3d10093e7992e972144fcb3edc95a13614b122f465da9b39ea5a3658"
+    },
+    {
+      "document": "eula",
+      "version": "2.5",
+      "published": "2026-12-12",
+      "sha256": "19f6af246f97b72080ccc31c7ff6705cc2243b696584dd64521193beba9cbb9d"
     }
   ]
 }
