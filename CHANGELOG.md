@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-12
+
 ### Added
 
 - **Restart the hosted server from the dashboard.** The Server tab has a **Restart server** button that applies changed server settings, and lists the changes waiting for a restart. The Command Palette has `ctrlyoke: Restart Hosted Dashboard Server`. With `ctrlyoke server`, the process keeps running and workflows continue; the terminal prints the new link and QR code. If the server can't start with the new settings, it starts again with the previous ones. See [Change settings from the browser](https://ctrlyoke.dev/docs/cli/server#change-settings-from-the-browser).
