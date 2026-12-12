@@ -77,6 +77,7 @@ import {
   StepChipRail,
   GlobalSettingsDrawer,
   StartupOverlay,
+  ServerRestartOverlay,
   WorkflowSwitchOverlay,
 } from "./components/layout";
 import { WorkspaceViewerModal } from "./components/workspace-viewer/WorkspaceViewerModal";
@@ -883,6 +884,7 @@ function App() {
 
         {/* Startup overlay — covers full layout (header + content) until STARTUP_COMPLETE arrives */}
         <StartupOverlay />
+        <ServerRestartOverlay />
 
         <WorkspaceRenameConfirmationModal />
 
@@ -1164,6 +1166,7 @@ function App() {
 
       {/* Startup overlay — covers full layout (header + content) until STARTUP_COMPLETE arrives */}
       <StartupOverlay />
+      <ServerRestartOverlay />
 
       <WorkspaceRenameConfirmationModal />
 

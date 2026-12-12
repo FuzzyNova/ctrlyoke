@@ -36,8 +36,12 @@ import type {
   CliOutput,
   HeadlessApprovalRequestMessage,
   HeadlessControlTargetMessage,
+  HostedClientInfoMessage,
+  HostedServerRunningInfo,
   LicenseGateBootstrap,
+  RunningServerSettings,
   ServerPortFallbackInfo,
+  ServerRestartingMessage,
   UndoExecutionTarget,
   UserFeedbackMessage,
 } from "../types/WebviewMessageTypes";
@@ -336,6 +340,11 @@ export interface HostedServerOptions {
   themeDefaults: HostedThemeDefaults;
   fileWatcherFactory: FileWatcherFactory;
   languageIntelligenceHost?: LanguageIntelligenceHost;
+  /**
+   * The saved server settings these options were built from, reported to the
+   * dashboard so it can list the changes a restart would apply.
+   */
+  startedWith?: RunningServerSettings;
 }
 
 function createSecretRedactingLineTransform(): Transform {
@@ -411,6 +420,8 @@ export class CtrlYokeHostedServer
   private readonly isTls: boolean;
   private readonly tlsCertPath: string | undefined;
   private publicUrl?: string;
+  private readonly startedWith?: RunningServerSettings;
+  private startedAt?: number;
   private availableIps: string[] = [];
   private requestedPort?: number;
   private portFellBack = false;
@@ -462,6 +473,7 @@ export class CtrlYokeHostedServer
       themeDefaults,
       fileWatcherFactory,
       languageIntelligenceHost,
+      startedWith,
     } = options;
     if (token.length === 0) {
       throw new Error("Hosted server access token must not be empty.");
@@ -478,6 +490,7 @@ export class CtrlYokeHostedServer
     this.token = token;
     this.onSiblingServerDetected = onSiblingServerDetected;
     this.hostKind = hostKind;
+    this.startedWith = startedWith;
     this.themeDefaults = themeDefaults;
     this.fileWatcherFactory = fileWatcherFactory;
     this.languageIntelligenceHost =
@@ -3066,6 +3079,11 @@ export class CtrlYokeHostedServer
           }
           if (msg?.type === MESSAGE_TYPES.READY) {
             sawReady = true;
+            const clientInfo: HostedClientInfoMessage = {
+              type: MESSAGE_TYPES.HOSTED_CLIENT_INFO,
+              clientIsLocal: isLoopbackClientAddress(req.socket.remoteAddress),
+            };
+            send(clientInfo);
             Log.debug(
               `[hosted-server] WebSocket READY clientId=${clientTag} afterMs=${Date.now() - connectedAt} preferredViewAddress=${JSON.stringify(msg.preferredViewAddress ?? null)}`
             );
@@ -3533,6 +3551,7 @@ export class CtrlYokeHostedServer
             this.availableIps = publicHosts.availableIps;
             const host = publicHosts.host;
             this.publicUrl = `${scheme}://${host}:${this.port}/?token=${this.token}`;
+            this.startedAt = Date.now();
             this.writeDevServerUrlFile(this.publicUrl);
             resolve(this.publicUrl);
           };
@@ -3605,6 +3624,34 @@ export class CtrlYokeHostedServer
 
   getAvailableIps(): string[] {
     return this.availableIps;
+  }
+
+  /** Whether this server was started with `token`. */
+  usesToken(token: string): boolean {
+    return token === this.token;
+  }
+
+  /** What is running, once `listen()` has succeeded; sent with SERVER_STARTED. */
+  getRunningInfo(): HostedServerRunningInfo | undefined {
+    if (this.startedAt === undefined || !this.startedWith) return undefined;
+    return {
+      hostKind: this.hostKind,
+      startedAt: this.startedAt,
+      settings: this.startedWith,
+    };
+  }
+
+  /**
+   * Tells every dashboard socket where the server is about to come back, so
+   * a browser whose address changes can say so instead of retrying forever.
+   * Never sent to the license activation page, which has nothing to keep.
+   */
+  announceRestart(next: Omit<ServerRestartingMessage, "type">): void {
+    const message: ServerRestartingMessage = {
+      type: MESSAGE_TYPES.SERVER_RESTARTING,
+      ...next,
+    };
+    this.broadcast(message);
   }
 
   isBoundToAllInterfaces(): boolean {

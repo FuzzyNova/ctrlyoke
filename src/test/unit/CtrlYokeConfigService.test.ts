@@ -359,6 +359,31 @@ suite("CtrlYokeConfigService", () => {
     assert.strictEqual(service.get("server").port, 5010);
   });
 
+  test("values seeded after the overlay was set are starting values too", async () => {
+    const user: PartialCtrlYokeSettings = { server: { port: 4747 } };
+    service.setUserBackend({
+      getAll: () => user,
+      set: async (_path: string, value: unknown) => {
+        const before = structuredClone(user);
+        user.server = { ...user.server, port: value as number };
+        return before;
+      },
+    });
+    service.setCliOverlay({ diagnostics: { verboseLogging: true } });
+    service.seedCliOverlayValues({
+      "server.port": 5010,
+      "server.tls.certPath": "/certs/server.crt",
+    });
+    assert.strictEqual(service.get("server").port, 5010);
+    assert.strictEqual(service.get("server").tls.certPath, "/certs/server.crt");
+
+    await service.set("server.port", 4800, "user");
+
+    assert.strictEqual(service.get("server").port, 4800);
+    assert.strictEqual(service.get("server").tls.certPath, "/certs/server.crt");
+    assert.strictEqual(service.get("diagnostics").verboseLogging, true);
+  });
+
   test("a write to an unseeded CLI overlay path leaves the overlay in force", async () => {
     service.setUserBackend(makeBackend({}));
     service.setCliOverlay({ server: { theme: "light" } });

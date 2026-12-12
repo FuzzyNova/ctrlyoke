@@ -8,6 +8,8 @@ import {
   USER_FEEDBACK_SEVERITY,
 } from "../types/DashboardConstants";
 import type { RunnerHostIdentity } from "../types/CtrlYokeTypes";
+import type { ServerRestartingMessage } from "../types/WebviewMessageTypes";
+import { isLoopbackBindAddress } from "../utils/NetworkUtils";
 import type { FileWatcherFactory } from "../core/HostPorts";
 import { loadHostedThemeDefaults } from "./HostedThemeDefaults";
 
@@ -67,6 +69,35 @@ export function createHostedServerOptions(
     fileWatcherFactory: overrides.fileWatcherFactory,
     languageIntelligenceHost: overrides.languageIntelligenceHost,
     themeDefaults: loadHostedThemeDefaults(),
+    startedWith: {
+      port: server.port,
+      fallbackPorts: [...server.fallbackPorts],
+      bindAddress: server.bindAddress,
+      tls: {
+        enabled: server.tls.enabled,
+        certPath: server.tls.certPath,
+        keyPath: server.tls.keyPath,
+      },
+    },
+  };
+}
+
+/**
+ * Where a restart will bring the server back, from the saved settings the
+ * restart reads. Call it after anything that changes them, such as
+ * generating a certificate.
+ */
+export function buildServerRestartAnnouncement(
+  tokenChanged: boolean
+): Omit<ServerRestartingMessage, "type"> {
+  const server = configService.getAll().server;
+  return {
+    port: server.port,
+    https: Boolean(
+      server.tls.enabled && server.tls.certPath && server.tls.keyPath
+    ),
+    loopbackOnly: isLoopbackBindAddress(server.bindAddress),
+    tokenChanged,
   };
 }
 

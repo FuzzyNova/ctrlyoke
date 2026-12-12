@@ -693,6 +693,7 @@ export function GlobalSettingsDrawer() {
                       effectiveActiveTab === GLOBAL_SETTINGS_TABS.SERVER && (
                         <ServerSection
                           settings={scopedSettings ?? fullSettings}
+                          effectiveSettings={fullSettings}
                           {...sectionProps}
                         />
                       )}

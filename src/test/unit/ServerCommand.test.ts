@@ -12,6 +12,7 @@ import {
   provisionEnvironmentLicense,
   resolveServerSettings,
   resolvePublicHostnameUrl,
+  serverFlagValues,
   type ServerSignalSource,
 } from "../../cli/ServerCommand";
 import {
@@ -197,6 +198,32 @@ suite("ServerCommand", () => {
     assert.strictEqual(
       resolveServerSettings({}, "C:/repo", settings).theme,
       undefined
+    );
+  });
+
+  test("lists only the server flags actually passed, so the rest come from saved settings", () => {
+    assert.deepStrictEqual(serverFlagValues({}), {});
+    assert.deepStrictEqual(
+      serverFlagValues({ strictPort: true, open: true }),
+      {}
+    );
+    assert.deepStrictEqual(
+      serverFlagValues({
+        port: 5010,
+        bind: "0.0.0.0",
+        https: false,
+        cert: "/c.pem",
+        key: "/k.pem",
+        theme: "dark",
+      }),
+      {
+        "server.port": 5010,
+        "server.bindAddress": "0.0.0.0",
+        "server.tls.enabled": false,
+        "server.tls.certPath": "/c.pem",
+        "server.tls.keyPath": "/k.pem",
+        "server.theme": "dark",
+      }
     );
   });
 

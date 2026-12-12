@@ -46,6 +46,8 @@ import type {
   DiscoveredFileLocationInfo,
   ExternalFileRootsByScope,
   FullGlobalSettings,
+  HostedServerRunningInfo,
+  ServerRestartingMessage,
   WithheldWorkspaceSetting,
   InlineProjectionInheritedLayer,
   PreCondition,
@@ -344,6 +346,16 @@ interface SettingsState {
   // SERVER_STOPPED or once a start succeeds on the configured port.
   portFallback: ServerPortFallbackInfo | null;
 
+  // What the running server started with, and on which host. Saved settings
+  // that differ take effect at the next restart.
+  serverRunningInfo: HostedServerRunningInfo | null;
+  // False only for a browser on another device, which a change to the
+  // server's address can lock out. The VS Code panel is always local.
+  clientIsLocal: boolean;
+  // Set when the server announced a restart to this browser; cleared by the
+  // SERVER_STARTED it sends once this browser reconnects.
+  serverRestart: Omit<ServerRestartingMessage, "type"> | null;
+
   // Last generated self-signed cert metadata (generatedAt/expiresAt are ISO strings)
   lastCertGenerated: {
     generatedAt: string;
@@ -453,6 +465,11 @@ interface SettingsActions {
 
   // Port-fallback warning (null clears it)
   setPortFallback: (info: ServerPortFallbackInfo | null) => void;
+  setServerRunningInfo: (info: HostedServerRunningInfo | null) => void;
+  setClientIsLocal: (isLocal: boolean) => void;
+  setServerRestart: (
+    restart: Omit<ServerRestartingMessage, "type"> | null
+  ) => void;
 
   // Cert / token feedback signals
   setLastCertGenerated: (
@@ -659,6 +676,9 @@ const initialState: SettingsState = {
   serverBoundToAllInterfaces: false,
   selectedDisplayIp: null,
   portFallback: null,
+  serverRunningInfo: null,
+  clientIsLocal: true,
+  serverRestart: null,
   lastCertGenerated: null,
   certFlashCount: 0,
   lastTokenRegenerated: null,
@@ -966,6 +986,9 @@ export const useSettingsStore = create<SettingsState & SettingsActions>(
     setSelectedDisplayIp: (ip) => set({ selectedDisplayIp: ip }),
 
     setPortFallback: (info) => set({ portFallback: info }),
+    setServerRunningInfo: (info) => set({ serverRunningInfo: info }),
+    setClientIsLocal: (isLocal) => set({ clientIsLocal: isLocal }),
+    setServerRestart: (restart) => set({ serverRestart: restart }),
 
     setLastCertGenerated: (info) => set({ lastCertGenerated: info }),
     bumpCertFlashCount: () =>

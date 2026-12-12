@@ -111,6 +111,11 @@
         "category": "ctrlyoke"
       },
       {
+        "command": "ctrlyoke.restartServer",
+        "title": "Restart Hosted Dashboard Server",
+        "category": "ctrlyoke"
+      },
+      {
         "command": "ctrlyoke.manageWorktrees",
         "title": "Manage Worktrees",
         "category": "ctrlyoke",

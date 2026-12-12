@@ -10,6 +10,7 @@ import { useSettingsStore } from "@store/settingsStore";
 import { useUiStore } from "@store/uiStore";
 import { useVsCodeApi, isStandalone } from "@hooks/useVsCodeApi";
 import {
+  HOST_KINDS,
   HOSTED_CERT_DOWNLOAD,
   LICENSE_UI,
   MESSAGE_TYPES,
@@ -35,6 +36,13 @@ import { InheritedDim } from "../shared/InheritedDim";
 import { SettingRowInheritanceBoundary } from "../shared/SettingRowInheritanceBoundary";
 import { SettingColorInput } from "../shared/SettingColorInput";
 import { SettingToggleRow } from "../shared/SettingToggleRow";
+import { Modal } from "../shared/Modal";
+import { Button } from "../shared/Button";
+import {
+  describePendingRestart,
+  isLoopbackAddress,
+  toRunningServerSettings,
+} from "./serverRestartPlan";
 import appIconSvg from "../../../../../images/ctrlyoke-app-icon.svg?raw";
 import { Icon } from "../shared/Icon";
 import { LucideIcon } from "../shared/LucideIcon";
@@ -61,6 +69,11 @@ function buildIconPreviewDataUrl(bgColor: string, fgColor: string): string {
 
 interface Props {
   settings: FullGlobalSettings;
+  /**
+   * The merged settings the server reads at its next start. `settings` is the
+   * selected scope's own view, which a workspace value can override.
+   */
+  effectiveSettings?: FullGlobalSettings;
   activeScope: SettingWriteScope;
   onUpdate: (path: string, value: unknown) => void;
   onReset: (path: string) => void;
@@ -68,11 +81,13 @@ interface Props {
 
 export function ServerSection({
   settings,
+  effectiveSettings,
   activeScope,
   onUpdate,
   onReset,
 }: Props) {
   const server = settings.settings.server;
+  const effectiveServer = (effectiveSettings ?? settings).settings.server;
   const sources = settings.sources as Record<string, SettingSource>;
 
   const serverRunning = useSettingsStore((state) => state.serverRunning);
@@ -87,6 +102,10 @@ export function ServerSection({
     (state) => state.selectedDisplayIp
   );
   const portFallback = useSettingsStore((state) => state.portFallback);
+  const serverRunningInfo = useSettingsStore(
+    (state) => state.serverRunningInfo
+  );
+  const clientIsLocal = useSettingsStore((state) => state.clientIsLocal);
   const setSelectedDisplayIp = useSettingsStore(
     (state) => state.setSelectedDisplayIp
   );
@@ -192,13 +211,12 @@ export function ServerSection({
     : null;
 
   const handleGenerateCert = useCallback(() => {
-    if (!licenseAccess.hasRemoteAccess) return;
     setCertPending(true);
     vscode.postMessage({
       type: MESSAGE_TYPES.GENERATE_SERVER_CERT,
       scope: activeScope,
     });
-  }, [vscode, activeScope, licenseAccess.hasRemoteAccess]);
+  }, [vscode, activeScope]);
 
   const handleRegenerateToken = useCallback(() => {
     setTokenPending(true);
@@ -347,9 +365,8 @@ export function ServerSection({
       label:
         "All interfaces (0.0.0.0) — LAN access (WAN access with VPN or port forwarding)",
       value: SERVER_BIND_ADDRESSES.ALL_INTERFACES,
-      disabled: !licenseAccess.hasRemoteAccess,
       description:
-        "Pro feature — unlocks with a Pro license or an active remote-access trial",
+        "Pro feature — without Pro or an active remote-access trial, other devices get only the license activation page",
       descriptionClassName: "text-pro-brand font-bold",
     },
   ];
@@ -385,6 +402,56 @@ export function ServerSection({
     });
   }
 
+  // `ctrlyoke server` never reads autoStart; it starts when the command runs.
+  const showAutoStart = serverRunningInfo
+    ? serverRunningInfo.hostKind === HOST_KINDS.VSCODE
+    : !isStandalone;
+  const pendingChanges = useMemo(
+    () =>
+      serverRunning && serverRunningInfo
+        ? describePendingRestart({
+            running: serverRunningInfo.settings,
+            saved: toRunningServerSettings(effectiveServer),
+            certificateGeneratedSinceStart:
+              lastCertGenerated != null &&
+              Date.parse(lastCertGenerated.generatedAt) >
+                serverRunningInfo.startedAt,
+            tokenRegenerated: lastTokenRegenerated !== null,
+            isBrowser: isStandalone,
+            clientIsLocal,
+          })
+        : [],
+    [
+      serverRunning,
+      serverRunningInfo,
+      effectiveServer,
+      lastCertGenerated,
+      lastTokenRegenerated,
+      clientIsLocal,
+    ]
+  );
+  const restartWarnings = pendingChanges.flatMap((change) =>
+    change.warning ? [change.warning] : []
+  );
+  const [confirmRestartOpen, setConfirmRestartOpen] = useState(false);
+  const sendRestart = () => {
+    setConfirmRestartOpen(false);
+    vscode.postMessage({ type: MESSAGE_TYPES.RESTART_SERVER });
+  };
+  // A browser confirms a restart that changes its own address or cuts it off.
+  const requestRestart = () => {
+    if (restartWarnings.length > 0) setConfirmRestartOpen(true);
+    else sendRestart();
+  };
+  const bindCutsOffThisDevice =
+    isStandalone &&
+    !clientIsLocal &&
+    serverRunningInfo !== null &&
+    isLoopbackAddress(
+      effectiveServer.bindAddress ?? SERVER_BIND_ADDRESSES.LOCALHOST
+    ) &&
+    !isLoopbackAddress(serverRunningInfo.settings.bindAddress);
+
   return (
     <div className="space-y-4">
       {!licenseAccess.isPro && (
@@ -409,8 +476,8 @@ export function ServerSection({
       )}
 
       <div className="space-y-3">
-        {/* Enable on launch — server-side only; browser clients cannot change server startup */}
-        {!isStandalone && (
+        {/* Enable on launch — the VS Code extension reads it; ctrlyoke server doesn't */}
+        {showAutoStart && (
           <SettingToggleRow
             settingKey="server.autoStart"
             checked={server.autoStart}
@@ -421,31 +488,91 @@ export function ServerSection({
           />
         )}
 
-        {/* Start/stop — server-side only */}
-        {!isStandalone && (
-          <div className="rounded-sm border border-panel-border p-3 space-y-3">
-            <div className="flex items-center justify-between gap-3">
-              <div className="min-w-0">
-                <div className="text-sm text-foreground">Current session</div>
-                <div className="text-xs text-description-fg">
-                  {serverRunning
+        {/* Start, stop and restart. A browser can only restart: stopping
+            the server would cut it off with no way to start it again. */}
+        <div className="rounded-sm border border-panel-border p-3 space-y-3">
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="text-sm text-foreground">Current session</div>
+              <div className="text-xs text-description-fg">
+                {isStandalone
+                  ? "Most server settings take effect when the server restarts."
+                  : serverRunning
                     ? "Server is running for this VS Code session."
                     : "Server is stopped for this VS Code session."}
-                </div>
               </div>
-              <button
-                type="button"
-                onClick={() => toggleServer(!serverRunning)}
-                className="px-2 py-1 text-xs bg-btn-secondary-bg text-btn-secondary-fg border border-btn-border rounded-sm hover:bg-btn-secondary-hover"
-              >
-                {serverRunning ? "Stop server" : "Start server"}
-              </button>
+            </div>
+            <div className="flex shrink-0 gap-2">
+              {serverRunning && (
+                <button
+                  type="button"
+                  onClick={requestRestart}
+                  className={SECONDARY_BUTTON_CLASS}
+                >
+                  Restart server
+                </button>
+              )}
+              {!isStandalone && (
+                <button
+                  type="button"
+                  onClick={() => toggleServer(!serverRunning)}
+                  className={SECONDARY_BUTTON_CLASS}
+                >
+                  {serverRunning ? "Stop server" : "Start server"}
+                </button>
+              )}
             </div>
           </div>
-        )}
+          {pendingChanges.length > 0 && (
+            <div
+              className="space-y-1 border-t border-panel-border pt-2 text-xs"
+              data-testid="server-pending-restart"
+            >
+              <p className="text-foreground">
+                Restart the server to apply:{" "}
+                {pendingChanges.map((change) => change.label).join(", ")}.
+              </p>
+              {restartWarnings.map((warning) => (
+                <p
+                  key={warning.text}
+                  className={`flex items-baseline gap-1 ${warning.lockout ? "text-error-fg" : "text-warning-fg"}`}
+                >
+                  <Icon name="warning" className="shrink-0 translate-y-px" />
+                  <span>{warning.text}</span>
+                </p>
+              ))}
+            </div>
+          )}
+        </div>
+        <Modal
+          isOpen={confirmRestartOpen}
+          onClose={() => setConfirmRestartOpen(false)}
+          title="Restart the server?"
+          size="sm"
+          footer={
+            <>
+              <Button
+                variant="secondary"
+                size="md"
+                onClick={() => setConfirmRestartOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button variant="primary" size="md" onClick={sendRestart}>
+                Restart server
+              </Button>
+            </>
+          }
+        >
+          <ul className="list-disc space-y-1 pl-5 text-sm text-foreground">
+            {restartWarnings.map((warning) => (
+              <li key={warning.text}>{warning.text}</li>
+            ))}
+          </ul>
+        </Modal>
 
-        {/* URL display, copy, QR, regenerate token — server-side only */}
-        {!isStandalone && serverRunning && displayUrl && (
+        {/* URL display, copy, QR, regenerate token */}
+        {serverRunning && displayUrl && (
           <div>
             {showIpSelector && (
               <SettingInputRow
@@ -487,20 +614,13 @@ export function ServerSection({
               <button
                 type="button"
                 onClick={() => setShowQr((v) => !v)}
-                disabled={!licenseAccess.hasRemoteAccess}
                 title="Show QR code to open on your phone"
                 aria-label="Show QR code to open on your phone"
-                className="shrink-0 text-description-fg hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+                className="shrink-0 text-description-fg hover:text-foreground"
               >
                 <LucideIcon icon={QrCode} />
               </button>
             </div>
-            {!licenseAccess.hasRemoteAccess && (
-              <ProUpsellNote className="mt-1">
-                QR-to-phone is available during the remote-access trial and with
-                Pro.
-              </ProUpsellNote>
-            )}
 
             <div className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-1">
               <ActionButton
@@ -549,89 +669,88 @@ export function ServerSection({
           </div>
         )}
 
-        {/* Port, standalone port, bind address — server-side only; changing these could lock out browser clients */}
-        {!isStandalone && (
-          <div>
-            <SettingInputRow
-              settingKey="server.port"
-              id="server-port"
-              {...rowProps}
-            >
-              <LocalNumberInput
-                id="server-port"
-                value={server.port}
-                onCommit={(v) => onUpdate("server.port", v)}
-                className="w-full bg-input-bg border border-input-border rounded-sm px-2 py-1 text-sm text-foreground focus:outline-hidden focus:border-focus-border"
-              />
-            </SettingInputRow>
-            {portFallbackForCurrentSetting && (
-              <p className="mt-1 flex items-baseline gap-1 text-xs text-error-fg">
-                <Icon name="warning" className="shrink-0 translate-y-px" />
-                <span>
-                  Port {portFallbackForCurrentSetting.requestedPort} was already
-                  in use by another process — ctrlyoke started on port{" "}
-                  {portFallbackForCurrentSetting.actualPort} instead. Restart
-                  the server to try binding to port{" "}
-                  {portFallbackForCurrentSetting.requestedPort} again.
-                </span>
-              </p>
-            )}
-          </div>
-        )}
-
-        {/* Fallback ports — tried in order before an OS-assigned port; lets a
-            workspace pin a stable, bookmarkable URL. Server-side only. */}
-        {!isStandalone && (
+        {/* Port, fallback ports, bind address — apply on restart; the
+            restart bar above warns a browser about its address changing */}
+        <div>
           <SettingInputRow
-            settingKey="server.fallbackPorts"
-            id="server-fallback-ports"
+            settingKey="server.port"
+            id="server-port"
             {...rowProps}
           >
-            <InheritedDim>
-              <SettingRowInheritanceBoundary>
-                <PortListEditor
-                  inputId="server-fallback-ports"
-                  ports={fallbackPorts}
-                  onAdd={handleAddFallbackPort}
-                  onRemove={handleRemoveFallbackPort}
-                />
-              </SettingRowInheritanceBoundary>
-            </InheritedDim>
+            <LocalNumberInput
+              id="server-port"
+              value={server.port}
+              onCommit={(v) => onUpdate("server.port", v)}
+              className="w-full bg-input-bg border border-input-border rounded-sm px-2 py-1 text-sm text-foreground focus:outline-hidden focus:border-focus-border"
+            />
           </SettingInputRow>
-        )}
+          {portFallbackForCurrentSetting && (
+            <p className="mt-1 flex items-baseline gap-1 text-xs text-error-fg">
+              <Icon name="warning" className="shrink-0 translate-y-px" />
+              <span>
+                Port {portFallbackForCurrentSetting.requestedPort} was already
+                in use by another process — ctrlyoke started on port{" "}
+                {portFallbackForCurrentSetting.actualPort} instead. Restart the
+                server to try binding to port{" "}
+                {portFallbackForCurrentSetting.requestedPort} again.
+              </span>
+            </p>
+          )}
+        </div>
 
-        {!isStandalone && (
-          <div>
-            <SettingInputRow
-              settingKey="server.bindAddress"
-              id="server-bind"
-              {...rowProps}
-            >
-              <CustomSelect
-                id="server-bind"
-                value={server.bindAddress ?? SERVER_BIND_ADDRESSES.LOCALHOST}
-                onChange={(value) => onUpdate("server.bindAddress", value)}
-                schemaPath="server.bindAddress"
-                options={bindAddressOptions}
-                triggerAriaLabel="Choose server bind address"
-                triggerTitle="Choose whether the server listens only on localhost or all interfaces"
+        {/* Fallback ports — tried in order before an OS-assigned port; lets a
+            workspace pin a stable, bookmarkable URL. */}
+        <SettingInputRow
+          settingKey="server.fallbackPorts"
+          id="server-fallback-ports"
+          {...rowProps}
+        >
+          <InheritedDim>
+            <SettingRowInheritanceBoundary>
+              <PortListEditor
+                inputId="server-fallback-ports"
+                ports={fallbackPorts}
+                onAdd={handleAddFallbackPort}
+                onRemove={handleRemoveFallbackPort}
               />
-            </SettingInputRow>
-            {!licenseAccess.hasRemoteAccess && (
-              <ProUpsellNote className="mt-1">
-                {LICENSE_UI.REMOTE_ACCESS_UPSELL}
-              </ProUpsellNote>
-            )}
-            {!licenseAccess.hasRemoteAccess && listensOnAllInterfaces && (
-              <p className="mt-1 text-xs text-description-fg">
-                {LICENSE_UI.REMOTE_CLIENTS_GATED}
-              </p>
-            )}
-          </div>
-        )}
+            </SettingRowInheritanceBoundary>
+          </InheritedDim>
+        </SettingInputRow>
+
+        <div>
+          <SettingInputRow
+            settingKey="server.bindAddress"
+            id="server-bind"
+            {...rowProps}
+          >
+            <CustomSelect
+              id="server-bind"
+              value={server.bindAddress ?? SERVER_BIND_ADDRESSES.LOCALHOST}
+              onChange={(value) => onUpdate("server.bindAddress", value)}
+              schemaPath="server.bindAddress"
+              options={bindAddressOptions}
+              triggerAriaLabel="Choose server bind address"
+              triggerTitle="Choose whether the server listens only on localhost or all interfaces"
+            />
+          </SettingInputRow>
+          {bindCutsOffThisDevice && (
+            <p className="mt-1 flex items-baseline gap-1 text-xs text-error-fg">
+              <Icon name="warning" className="shrink-0 translate-y-px" />
+              <span>
+                After a restart this device can&apos;t reconnect: only a browser
+                on the computer running ctrlyoke can.
+              </span>
+            </p>
+          )}
+          {!licenseAccess.hasRemoteAccess && listensOnAllInterfaces && (
+            <ProUpsellNote className="mt-1">
+              {LICENSE_UI.REMOTE_CLIENTS_GATED}
+            </ProUpsellNote>
+          )}
+        </div>
 
         {/* Public hostname — only meaningful for an all-interfaces server */}
-        {!isStandalone && listensOnAllInterfaces && (
+        {listensOnAllInterfaces && (
           <div className="relative rounded-sm border border-pro-brand px-3 pb-3 pt-2">
             <span className="absolute -top-2 right-2 bg-panel-bg px-1 text-xxs text-pro-brand">
               Pro Feature
@@ -646,7 +765,6 @@ export function ServerSection({
                 value={server.publicHostname ?? ""}
                 placeholder="my-pc.example.ts.net"
                 onCommit={handlePublicHostnameCommit}
-                disabled={!licenseAccess.hasRemoteAccess}
                 aria-invalid={publicHostnameError || undefined}
                 spellCheck={false}
                 className="w-full bg-input-bg border border-input-border rounded-sm px-2 py-1 text-sm text-foreground font-mono focus:outline-hidden focus:border-focus-border disabled:cursor-not-allowed disabled:opacity-50"
@@ -660,11 +778,6 @@ export function ServerSection({
                   my-pc.example.ts.net, without https://, a port, or a path.
                 </span>
               </p>
-            )}
-            {!licenseAccess.hasRemoteAccess && (
-              <ProUpsellNote className="mt-1">
-                {LICENSE_UI.REMOTE_ACCESS_UPSELL}
-              </ProUpsellNote>
             )}
           </div>
         )}
@@ -755,122 +868,97 @@ export function ServerSection({
         )}
       </div>
 
-      {/* HTTPS / TLS — full config shown to VS Code panel only */}
-      {!isStandalone && (
-        <fieldset
-          disabled={!licenseAccess.hasRemoteAccess}
-          className={`relative mt-3 rounded-sm border border-pro-brand px-3 pb-3 pt-2 ${!licenseAccess.hasRemoteAccess ? "opacity-50" : ""}`}
-        >
-          <span className="absolute -top-2 right-2 bg-panel-bg px-1 text-xxs text-pro-brand">
-            Pro Feature
-          </span>
-          <h3 className="text-xs font-semibold uppercase text-description-fg mb-3 tracking-wide">
-            HTTPS / TLS
-          </h3>
-          {!licenseAccess.hasRemoteAccess && (
-            <ProUpsellNote className="mb-2 not-italic">
-              {LICENSE_UI.REMOTE_ACCESS_UPSELL}
-            </ProUpsellNote>
-          )}
+      {/* HTTPS / TLS */}
+      <fieldset className="relative mt-3 rounded-sm border border-pro-brand px-3 pb-3 pt-2">
+        <span className="absolute -top-2 right-2 bg-panel-bg px-1 text-xxs text-pro-brand">
+          Pro Feature
+        </span>
+        <h3 className="text-xs font-semibold uppercase text-description-fg mb-3 tracking-wide">
+          HTTPS / TLS
+        </h3>
+        <SettingToggleRow
+          settingKey="server.tls.enabled"
+          checked={server.tls?.enabled ?? false}
+          onChange={(v) => onUpdate("server.tls.enabled", v)}
+          {...rowProps}
+        />
+        <div className="text-xs text-description-fg italic">
+          HTTPS is required for push notifications on mobile browsers, and is
+          generally recommended for secure communication. You can provide your
+          own TLS certificate and private key, or generate a self-signed
+          certificate directly from the dashboard. Changes take effect on server
+          restart.
+        </div>
 
-          <SettingToggleRow
-            settingKey="server.tls.enabled"
-            checked={server.tls?.enabled ?? false}
-            onChange={(v) => onUpdate("server.tls.enabled", v)}
-            disabled={!licenseAccess.hasRemoteAccess}
-            {...rowProps}
-          />
-          <div className="text-xs text-description-fg italic">
-            HTTPS is required for push notifications on mobile browsers, and is
-            generally recommended for secure communication. You can provide your
-            own TLS certificate and private key, or generate a self-signed
-            certificate directly from the dashboard. Changes take effect on
-            server restart.
-          </div>
-
-          {server.tls?.enabled && (
-            <div className="space-y-3 mt-3">
-              <SettingInputRow
-                settingKey="server.tls.certPath"
+        {server.tls?.enabled && (
+          <div className="space-y-3 mt-3">
+            <SettingInputRow
+              settingKey="server.tls.certPath"
+              id="tls-cert-path"
+              {...rowProps}
+            >
+              <LocalTextInput
                 id="tls-cert-path"
-                {...rowProps}
-              >
-                <LocalTextInput
-                  id="tls-cert-path"
-                  value={server.tls?.certPath ?? ""}
-                  placeholder="/path/to/cert.pem"
-                  onCommit={(v) => onUpdate("server.tls.certPath", v)}
-                  className="w-full bg-input-bg border border-input-border rounded-sm px-2 py-1 text-sm text-foreground font-mono focus:outline-hidden focus:border-focus-border"
-                />
-              </SettingInputRow>
-              <SettingInputRow
-                settingKey="server.tls.keyPath"
+                value={server.tls?.certPath ?? ""}
+                placeholder="/path/to/cert.pem"
+                onCommit={(v) => onUpdate("server.tls.certPath", v)}
+                className="w-full bg-input-bg border border-input-border rounded-sm px-2 py-1 text-sm text-foreground font-mono focus:outline-hidden focus:border-focus-border"
+              />
+            </SettingInputRow>
+            <SettingInputRow
+              settingKey="server.tls.keyPath"
+              id="tls-key-path"
+              {...rowProps}
+            >
+              <LocalTextInput
                 id="tls-key-path"
-                {...rowProps}
-              >
-                <LocalTextInput
-                  id="tls-key-path"
-                  value={server.tls?.keyPath ?? ""}
-                  placeholder="/path/to/key.pem"
-                  onCommit={(v) => onUpdate("server.tls.keyPath", v)}
-                  className="w-full bg-input-bg border border-input-border rounded-sm px-2 py-1 text-sm text-foreground font-mono focus:outline-hidden focus:border-focus-border"
+                value={server.tls?.keyPath ?? ""}
+                placeholder="/path/to/key.pem"
+                onCommit={(v) => onUpdate("server.tls.keyPath", v)}
+                className="w-full bg-input-bg border border-input-border rounded-sm px-2 py-1 text-sm text-foreground font-mono focus:outline-hidden focus:border-focus-border"
+              />
+            </SettingInputRow>
+            <div className="flex flex-col gap-1.5">
+              <div className="flex flex-wrap items-start gap-2">
+                <ActionButton
+                  label="Generate self-signed certificate"
+                  pendingLabel="Generating…"
+                  successLabel="Cert generated"
+                  icon="key"
+                  pending={certPending}
+                  success={certFlash}
+                  onClick={handleGenerateCert}
                 />
-              </SettingInputRow>
-              <div className="flex flex-col gap-1.5">
-                <div className="flex flex-wrap items-start gap-2">
+                {certDownloadUrl && !certFlash && (
                   <ActionButton
-                    label="Generate self-signed certificate"
-                    pendingLabel="Generating…"
-                    successLabel="Cert generated"
-                    icon="key"
-                    pending={certPending}
-                    success={certFlash}
-                    onClick={handleGenerateCert}
-                    disabled={!licenseAccess.hasRemoteAccess}
+                    label="Download certificate"
+                    pendingLabel="Saving…"
+                    successLabel="Certificate saved"
+                    icon="download"
+                    pending={certDownloadPending}
+                    success={certDownloadFlash}
+                    onClick={
+                      isStandalone
+                        ? () => void handleDownloadCert()
+                        : handleDownloadCertInPanel
+                    }
+                    title={
+                      isStandalone
+                        ? "Download the server certificate to install on this device"
+                        : "Save the server certificate to install on a phone or tablet"
+                    }
                   />
-                  {certDownloadUrl && !certFlash && (
-                    <ActionButton
-                      label="Download certificate"
-                      pendingLabel="Saving…"
-                      successLabel="Certificate saved"
-                      icon="download"
-                      pending={certDownloadPending}
-                      success={certDownloadFlash}
-                      onClick={handleDownloadCertInPanel}
-                      disabled={!licenseAccess.hasRemoteAccess}
-                      title="Save the server certificate to install on a phone or tablet"
-                    />
-                  )}
-                </div>
-                {lastCertGenerated && (
-                  <div
-                    className={`text-xs space-y-0.5 ${certFlash ? "text-indicator-success" : ""}`}
-                  >
-                    {certExpired ? (
-                      <p className="flex items-baseline gap-1 text-error-fg font-medium">
-                        <Icon name="warning" />
-                        <span>
-                          Certificate expired{" "}
-                          {new Date(
-                            lastCertGenerated.expiresAt
-                          ).toLocaleDateString(undefined, {
-                            month: "short",
-                            day: "numeric",
-                            year: "numeric",
-                          })}
-                        </span>
-                      </p>
-                    ) : (
-                      <p className={certFlash ? "" : "text-description-fg"}>
-                        Valid{" "}
-                        {new Date(
-                          lastCertGenerated.generatedAt
-                        ).toLocaleDateString(undefined, {
-                          month: "short",
-                          day: "numeric",
-                          year: "numeric",
-                        })}
-                        {" → "}
+                )}
+              </div>
+              {lastCertGenerated && (
+                <div
+                  className={`text-xs space-y-0.5 ${certFlash ? "text-indicator-success" : ""}`}
+                >
+                  {certExpired ? (
+                    <p className="flex items-baseline gap-1 text-error-fg font-medium">
+                      <Icon name="warning" />
+                      <span>
+                        Certificate expired{" "}
                         {new Date(
                           lastCertGenerated.expiresAt
                         ).toLocaleDateString(undefined, {
@@ -878,69 +966,70 @@ export function ServerSection({
                           day: "numeric",
                           year: "numeric",
                         })}
-                      </p>
-                    )}
-                    {lastCertGenerated.sans.length > 0 && (
-                      <p
-                        className={`font-mono ${certFlash ? "" : "text-description-fg"}`}
-                      >
-                        {lastCertGenerated.sans.join(" · ")}
-                      </p>
-                    )}
-                    {certLanCoverage && !certLanCoverage.covered && (
-                      <p className="flex items-baseline gap-1 text-warning-fg">
-                        <Icon name="warning" />
-                        <span>
-                          {certLanCoverage.address
-                            ? `This certificate doesn't cover ${certLanCoverage.address}, so phones connecting to it will show a certificate warning.`
-                            : "This certificate only covers this computer, so phones on your network will show a certificate warning."}{" "}
-                          Generate the certificate again, then restart the
-                          server and reinstall it on your phone.
-                        </span>
-                      </p>
-                    )}
-                  </div>
-                )}
-              </div>
-              <p className="text-xs text-description-fg italic">
-                The generated cert is saved to{" "}
-                <code>{generatedCertLocation}</code>
-                {activeScope === SETTING_SCOPES.WORKSPACE
-                  ? " in the current workspace and gitignored."
-                  : " in your user ctrlyoke folder."}{" "}
-                Browsers will show a warning on first visit — click proceed to
-                continue. Changes take effect on server restart.
-              </p>
-              <CertInstallHelp onDevice={false} />
+                      </span>
+                    </p>
+                  ) : (
+                    <p className={certFlash ? "" : "text-description-fg"}>
+                      Valid{" "}
+                      {new Date(
+                        lastCertGenerated.generatedAt
+                      ).toLocaleDateString(undefined, {
+                        month: "short",
+                        day: "numeric",
+                        year: "numeric",
+                      })}
+                      {" → "}
+                      {new Date(lastCertGenerated.expiresAt).toLocaleDateString(
+                        undefined,
+                        {
+                          month: "short",
+                          day: "numeric",
+                          year: "numeric",
+                        }
+                      )}
+                    </p>
+                  )}
+                  {lastCertGenerated.sans.length > 0 && (
+                    <p
+                      className={`font-mono ${certFlash ? "" : "text-description-fg"}`}
+                    >
+                      {lastCertGenerated.sans.join(" · ")}
+                    </p>
+                  )}
+                  {certLanCoverage && !certLanCoverage.covered && (
+                    <p className="flex items-baseline gap-1 text-warning-fg">
+                      <Icon name="warning" />
+                      <span>
+                        {certLanCoverage.address
+                          ? `This certificate doesn't cover ${certLanCoverage.address}, so phones connecting to it will show a certificate warning.`
+                          : "This certificate only covers this computer, so phones on your network will show a certificate warning."}{" "}
+                        Generate the certificate again, then restart the server
+                        and reinstall it on your phone.
+                      </span>
+                    </p>
+                  )}
+                </div>
+              )}
             </div>
-          )}
-        </fieldset>
-      )}
-
-      {/* Certificate download — browser clients only; VS Code panel shows this inside the TLS section above */}
-      {isStandalone && certDownloadUrl && (
-        <div className="pt-3 border-t border-panel-border mt-3">
-          <h3 className="text-xs font-semibold uppercase text-description-fg mb-3 tracking-wide">
-            HTTPS / TLS
-          </h3>
-          <ActionButton
-            label="Download certificate"
-            icon="download"
-            onClick={() => void handleDownloadCert()}
-            disabled={!licenseAccess.hasRemoteAccess}
-            title="Download the server certificate to install on this device"
-          />
-          {!licenseAccess.hasRemoteAccess && (
-            <ProUpsellNote className="mt-2">
-              {LICENSE_UI.REMOTE_ACCESS_UPSELL}
-            </ProUpsellNote>
-          )}
-          <CertInstallHelp onDevice className="mt-2" />
-        </div>
-      )}
+            <p className="text-xs text-description-fg italic">
+              The generated cert is saved to{" "}
+              <code>{generatedCertLocation}</code>
+              {activeScope === SETTING_SCOPES.WORKSPACE
+                ? " in the current workspace and gitignored."
+                : " in your user ctrlyoke folder."}{" "}
+              Browsers will show a warning on first visit — click proceed to
+              continue. Changes take effect on server restart.
+            </p>
+            <CertInstallHelp onDevice={isStandalone} />
+          </div>
+        )}
+      </fieldset>
     </div>
   );
 }
+
+const SECONDARY_BUTTON_CLASS =
+  "px-2 py-1 text-xs bg-btn-secondary-bg text-btn-secondary-fg border border-btn-border rounded-sm hover:bg-btn-secondary-hover";
 
 /** A gated feature's upsell message followed by the Pro pricing link. */
 function ProUpsellNote({

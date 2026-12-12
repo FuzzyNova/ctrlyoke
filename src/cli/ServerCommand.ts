@@ -15,7 +15,10 @@ import {
   createUserConfigBackend,
   createWorkspaceConfigBackend,
 } from "../config/FileConfigBackend";
-import { createNodeHostedServer } from "../platform/NodeHostServices";
+import {
+  createNodeHostedServer,
+  type NodeHostedServerRuntime,
+} from "../platform/NodeHostServices";
 import {
   createNodeSecretStore,
   type NodeSecretStore,
@@ -352,26 +355,13 @@ async function serverCommand(options: ServerOptions): Promise<void> {
   configService.setWorkspaceBackend(createWorkspaceConfigBackend(cwd));
   await ensureServerWorkspaceSettingsDecided(cwd, createCliTrustIo());
   const initial = resolveServerSettings(options, cwd);
-  let certPath = initial.certPath;
-  let keyPath = initial.keyPath;
-  const serverSettings = {
-    port: initial.port,
-    fallbackPorts: initial.fallbackPorts,
-    bindAddress: initial.bindAddress,
-    ...(initial.theme ? { theme: initial.theme } : {}),
-    tls: { enabled: initial.https, certPath, keyPath },
-  };
-  // `--theme` only picks the starting theme; changing it in the dashboard's
-  // settings releases the override.
-  const applyOverlay = (tls: typeof serverSettings.tls): void =>
-    configService.setCliOverlay(
-      {
-        diagnostics: { verboseLogging: initial.verbose },
-        server: { ...serverSettings, tls },
-      },
-      [SETTING_PATHS.SERVER_THEME]
-    );
-  applyOverlay(serverSettings.tls);
+  // A flag only picks a starting value. Changing that setting in the
+  // dashboard releases the flag, so a restart from the dashboard applies the
+  // saved setting for the rest of this process.
+  configService.setCliOverlay({
+    diagnostics: { verboseLogging: initial.verbose },
+  });
+  configService.seedCliOverlayValues(serverFlagValues(options));
 
   const warn = (message: string): void => console.warn(message);
   const secretStore = createNodeSecretStore({ warn });
@@ -383,25 +373,62 @@ async function serverCommand(options: ServerOptions): Promise<void> {
       service.dispose();
     }
   }
-  // The certificate is generated with or without entitlement. Generating it
-  // leaves an unused trial unused (LICENSE 2.5 §2(d)), and without Pro or a
-  // trial it encrypts the license activation page, which is free (§2(e)).
-  if (initial.https && (!certPath || !keyPath)) {
-    const generated = await new ServerCertificateService().generate(
-      path.join(ctrlyokeStateHome(), "certs"),
-      initial.bindAddress,
-      initial.publicHostname
-    );
-    certPath = generated.certPath;
-    keyPath = generated.keyPath;
-    applyOverlay({ enabled: true, certPath, keyPath });
-  }
+  await ensureServerCertificate();
 
   // The startup banner reports remote access. The first gated request after
   // startup prints the blocked line, unless the banner already said it; a
   // trial that ends while the server runs is reported that way.
   let bannerStatus: RemoteAccessStatus | undefined;
   let lineContext: RemoteAccessLineContext = { https: initial.https };
+  const printBanner = async (
+    runtime: NodeHostedServerRuntime
+  ): Promise<void> => {
+    const settings = configService.getAll().server;
+    const lanIps = runtime.server.getAvailableIps();
+    const allInterfaces = runtime.server.isBoundToAllInterfaces();
+    const status = await resolveRemoteAccessStatus(
+      runtime.services.licenseService,
+      settings.bindAddress
+    ).catch((): RemoteAccessStatus => ({
+      kind: REMOTE_ACCESS_STATUSES.BLOCKED,
+    }));
+    lineContext = {
+      https: runtime.url.startsWith("https:"),
+      ...(status.kind === REMOTE_ACCESS_STATUSES.BLOCKED
+        ? {
+            licenseStorageProblem:
+              await describeLicenseStorageProblem(secretStore),
+          }
+        : {}),
+    };
+    // The public hostname applies only when the server listens on all
+    // interfaces. It is a Pro feature, so it is listed only with remote access.
+    const publicUrl =
+      status.kind === REMOTE_ACCESS_STATUSES.BLOCKED
+        ? null
+        : resolvePublicHostnameUrl(
+            runtime.url,
+            normalizePublicHostname(settings.publicHostname),
+            allInterfaces
+          );
+    const qr = await QRCode.toString(publicUrl ?? runtime.url, {
+      type: "terminal",
+      small: true,
+    });
+    const remoteAccessNotice = formatRemoteAccessStatus(status, lineContext);
+    console.log(
+      formatServerBanner(
+        runtime.url,
+        lanIps,
+        !!process.stdout.isTTY,
+        qr,
+        runtime.url.startsWith("https:"),
+        publicUrl,
+        remoteAccessNotice
+      )
+    );
+    bannerStatus = status;
+  };
   const runtime = await createNodeHostedServer({
     cwd,
     mode: EXECUTION_MODES.HEADLESS,
@@ -416,58 +443,70 @@ async function serverCommand(options: ServerOptions): Promise<void> {
         warn(formatRemoteAccessBlocked(lineContext));
       }
     },
+    beforeRestart: ensureServerCertificate,
+    onRestarted: (restarted) => {
+      console.log(SERVER_RESTARTED_LINE);
+      void printBanner(restarted);
+    },
+    // The failure itself reaches the terminal as user feedback.
+    onRestartFailed: (restored) => {
+      void printBanner(restored);
+    },
   });
   installServerShutdown(runtime, {
     countRunningWorkflows: () => runtime.orchestrator.countRunningWorkflows(),
   });
-
-  const lanIps = runtime.server.getAvailableIps();
-  const allInterfaces = runtime.server.isBoundToAllInterfaces();
-  const status = await resolveRemoteAccessStatus(
-    runtime.services.licenseService,
-    initial.bindAddress
-  ).catch((): RemoteAccessStatus => ({
-    kind: REMOTE_ACCESS_STATUSES.BLOCKED,
-  }));
-  lineContext = {
-    https: runtime.url.startsWith("https:"),
-    ...(status.kind === REMOTE_ACCESS_STATUSES.BLOCKED
-      ? {
-          licenseStorageProblem:
-            await describeLicenseStorageProblem(secretStore),
-        }
-      : {}),
-  };
-  // The public hostname applies only when the server listens on all
-  // interfaces. It is a Pro feature, so it is listed only with remote access.
-  const publicUrl =
-    status.kind === REMOTE_ACCESS_STATUSES.BLOCKED
-      ? null
-      : resolvePublicHostnameUrl(
-          runtime.url,
-          initial.publicHostname,
-          allInterfaces
-        );
-  const qr = await QRCode.toString(publicUrl ?? runtime.url, {
-    type: "terminal",
-    small: true,
-  });
-  const remoteAccessNotice = formatRemoteAccessStatus(status, lineContext);
-  console.log(
-    formatServerBanner(
-      runtime.url,
-      lanIps,
-      !!process.stdout.isTTY,
-      qr,
-      runtime.url.startsWith("https:"),
-      publicUrl,
-      remoteAccessNotice
-    )
-  );
-  bannerStatus = status;
+  await printBanner(runtime);
   if (options.open) {
     await openUrl(runtime.url);
   }
+}
+
+export const SERVER_RESTARTED_LINE =
+  "Server restarted with the saved settings.";
+
+/**
+ * The server settings passed as flags, keyed by setting path. Only flags
+ * actually passed are listed, so an unset flag never hides a saved setting.
+ */
+export function serverFlagValues(
+  options: ServerOptions
+): Record<string, unknown> {
+  const values: Record<string, unknown> = {};
+  if (options.port !== undefined)
+    values[SETTING_PATHS.SERVER_PORT] = options.port;
+  if (options.bind !== undefined)
+    values[SETTING_PATHS.SERVER_BIND_ADDRESS] = options.bind;
+  if (options.https !== undefined)
+    values[SETTING_PATHS.SERVER_TLS_ENABLED] = options.https;
+  if (options.cert !== undefined)
+    values[SETTING_PATHS.SERVER_TLS_CERT_PATH] = options.cert;
+  if (options.key !== undefined)
+    values[SETTING_PATHS.SERVER_TLS_KEY_PATH] = options.key;
+  if (options.theme !== undefined)
+    values[SETTING_PATHS.SERVER_THEME] = options.theme;
+  return values;
+}
+
+/**
+ * With HTTPS on but no certificate set, generates one and uses it while the
+ * process runs. Generating needs no license: it leaves an unused trial unused
+ * (LICENSE 2.5 §2(d)), and without Pro or a trial it encrypts the license
+ * activation page, which is free (§2(e)).
+ */
+async function ensureServerCertificate(): Promise<void> {
+  const server = configService.getAll().server;
+  if (!server.tls.enabled || (server.tls.certPath && server.tls.keyPath))
+    return;
+  const generated = await new ServerCertificateService().generate(
+    path.join(ctrlyokeStateHome(), "certs"),
+    server.bindAddress,
+    normalizePublicHostname(server.publicHostname)
+  );
+  configService.seedCliOverlayValues({
+    [SETTING_PATHS.SERVER_TLS_CERT_PATH]: generated.certPath,
+    [SETTING_PATHS.SERVER_TLS_KEY_PATH]: generated.keyPath,
+  });
 }
 
 export function registerServerCommand(program: Command): void {

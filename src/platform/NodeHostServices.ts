@@ -4,10 +4,15 @@ import type { ExecutionMode } from "../types/DashboardConstants";
 import {
   HOST_KINDS,
   INTERACTIVE_TERMINAL_MODES,
+  MESSAGE_TYPES,
   RUN_CANCEL_CAUSES,
   RUNNER_IDS,
+  USER_FEEDBACK_SEVERITY,
   WORKSPACE_FILE_CHANGE_KINDS,
 } from "../types/DashboardConstants";
+import type { HostedServerControl } from "../core/HostPorts";
+import { notifyUserFeedback } from "../core/UserFeedbackSink";
+import { getErrorMessage } from "../utils/ErrorUtils";
 import {
   NodePlatformAdapter,
   type ResolvedCliConfig,
@@ -52,8 +57,14 @@ import {
   createPtyDimensionsPersistence,
   initPtyProcessManager,
 } from "../core/harness/PtyProcessManager";
-import { CtrlYokeHostedServer } from "../server/CtrlYokeHostedServer";
-import { createHostedServerOptions } from "../server/HostedServerOptionsFactory";
+import {
+  CtrlYokeHostedServer,
+  type HostedServerOptions,
+} from "../server/CtrlYokeHostedServer";
+import {
+  buildServerRestartAnnouncement,
+  createHostedServerOptions,
+} from "../server/HostedServerOptionsFactory";
 import { LanguageIntelligenceHost } from "../server/lsp/LanguageIntelligenceHost";
 import { ManagedLanguageServerBackend } from "../server/lsp/ManagedLanguageServerBackend";
 import { createLanguageServerSettingsReaders } from "../server/lsp/LanguageServerSettingsAccess";
@@ -226,8 +237,11 @@ export interface NodeHostedServerRuntime {
   readonly services: NodeHostServices;
   readonly orchestrator: WorkflowOrchestrator;
   readonly dashboardApplication: DashboardApplication;
+  /** The running server; a restart replaces it. */
   readonly server: CtrlYokeHostedServer;
   readonly url: string;
+  /** Restarts the server with the saved settings, as the dashboard does. */
+  restart(): Promise<void>;
   dispose(): Promise<void>;
 }
 
@@ -261,6 +275,12 @@ export async function createNodeHostedServer(options: {
    * `ctrlyoke server` can report it in its own startup output instead.
    */
   onRemoteAccessBlocked?: () => void;
+  /** Runs before a restart reads the saved settings, e.g. to make a certificate. */
+  beforeRestart?: () => Promise<void>;
+  /** After a restart, with the runtime's new `server` and `url`. */
+  onRestarted?: (runtime: NodeHostedServerRuntime) => void;
+  /** After a failed restart brought the previous settings back up. */
+  onRestartFailed?: (runtime: NodeHostedServerRuntime) => void;
 }): Promise<NodeHostedServerRuntime> {
   let phaseStartedAt = Date.now();
   const services = await createNodeHostServices(options);
@@ -269,6 +289,8 @@ export async function createNodeHostedServer(options: {
   setRuntimeMode(RUNNER_IDS.SERVER);
   let hub = services.hub;
   let server: CtrlYokeHostedServer | undefined;
+  // Filled in once the server exists; the dashboard reaches it through this.
+  const serverControl: HostedServerControl = {};
   const actions = services.dashboardHostActions;
   const namedRoots = [{ name: path.basename(cwd), fsPath: cwd }];
   const postMessage = (_message: unknown): void => undefined;
@@ -290,6 +312,8 @@ export async function createNodeHostedServer(options: {
     getServerUrl: () => server?.getServerUrl(),
     getAvailableIps: () => server?.getAvailableIps() ?? [],
     getPortFallback: () => server?.getPortFallbackInfo() ?? undefined,
+    getServerRunningInfo: () => server?.getRunningInfo(),
+    serverControl,
     keyValueStore: services.workspaceState,
     secretStore: services.secretStore,
     getWorkspaceRoot: () => cwd,
@@ -358,67 +382,123 @@ export async function createNodeHostedServer(options: {
   });
 
   phaseStartedAt = logStartupPhase("orchestrator composition", phaseStartedAt);
-  const token = await resolveServerToken(
+  // Read once: a restart must keep using a token pinned by the environment.
+  const configuredToken = process.env.CTRLYOKE_SERVER_TOKEN;
+  let token = await resolveServerToken(
     services.tokenStore,
-    process.env.CTRLYOKE_SERVER_TOKEN,
+    configuredToken,
     options.regenerateToken
   );
   phaseStartedAt = logStartupPhase("server token", phaseStartedAt);
   // Exempt the connection token from heuristic redaction while the server is
   // up, as the VS Code host does, so dashboard URLs and QR codes stay intact.
-  const unprotectToken = secretRedactionService.protectValue(token);
+  let unprotectToken = secretRedactionService.protectValue(token);
   const languageServerSettings =
     createLanguageServerSettingsReaders(configService);
-  const languageServerBackend = new ManagedLanguageServerBackend({
-    workspaceRoot: cwd,
-    ...languageServerSettings,
-    // Approval hashes are machine/user trust decisions, never workspace data.
-    approvalStore: new FileKeyValueStore(ctrlyokeStateHome()),
-    interactionPort: dashboardApplication.interactionPort,
-    isWorkspaceTrusted: () => orchestrator.isWorkspaceTrusted(),
-  });
-  const languageIntelligenceHost = new LanguageIntelligenceHost({
-    backend: languageServerBackend,
-    workspaceRoot: cwd,
-    namedWorkspaceRoots: namedRoots,
-    isWorkspaceTrusted: () => true,
-  });
-  const lspSymbolIndex = new LspSymbolIndex(
-    cwd,
-    services.getSourceFiles,
-    languageIntelligenceHost
-  );
-  services.completionCore.setSymbolIndex(
-    new FallbackSymbolIndex(
-      lspSymbolIndex,
-      services.regexSymbolIndex,
-      (symbol) => lspSymbolIndex.shouldUseRegexFallback(symbol)
-    )
-  );
-  dashboardApplication.setLanguageIntelligenceHost(languageIntelligenceHost);
-  server = new CtrlYokeHostedServer(
+  // A hosted server disposes its language intelligence host with it, so each
+  // server, including one started by a restart, gets a new one.
+  const createLanguageIntelligence = (): LanguageIntelligenceHost => {
+    const host = new LanguageIntelligenceHost({
+      backend: new ManagedLanguageServerBackend({
+        workspaceRoot: cwd,
+        ...languageServerSettings,
+        // Approval hashes are machine/user trust decisions, never workspace data.
+        approvalStore: new FileKeyValueStore(ctrlyokeStateHome()),
+        interactionPort: dashboardApplication.interactionPort,
+        isWorkspaceTrusted: () => orchestrator.isWorkspaceTrusted(),
+      }),
+      workspaceRoot: cwd,
+      namedWorkspaceRoots: namedRoots,
+      isWorkspaceTrusted: () => true,
+    });
+    const lspSymbolIndex = new LspSymbolIndex(
+      cwd,
+      services.getSourceFiles,
+      host
+    );
+    services.completionCore.setSymbolIndex(
+      new FallbackSymbolIndex(
+        lspSymbolIndex,
+        services.regexSymbolIndex,
+        (symbol) => lspSymbolIndex.shouldUseRegexFallback(symbol)
+      )
+    );
+    dashboardApplication.setLanguageIntelligenceHost(host);
+    return host;
+  };
+  const startDetectedLanguageServers = async (
+    host: LanguageIntelligenceHost
+  ): Promise<void> => {
+    if (!configService.get("languageServers").startOnLaunch) return;
+    const files = await getGitTrackedFiles(cwd).catch(() => []);
+    const extensions = new Set(
+      files.map((file) => path.extname(file).slice(1).toLowerCase())
+    );
+    const detectedLanguages = [
+      ...new Set(
+        LANGUAGE_SERVER_CATALOG.filter((entry) =>
+          entry.extensions.some((extension) =>
+            extensions.has(extension.toLowerCase())
+          )
+        ).flatMap((entry) => entry.languages)
+      ),
+    ];
+    void host.startLanguages(detectedLanguages).catch((error: unknown) => {
+      Log.warn(
+        "[NodeHostServices] Could not start detected language servers:",
+        error
+      );
+    });
+  };
+  /** Builds a server from the saved settings as they are now. */
+  const buildServerOptions = (serverToken: string): HostedServerOptions =>
     createHostedServerOptions({
       hub: orchestrator.getDashboardBroadcastHub(),
       endpoint: dashboardApplication,
       getOrchestrator: () => orchestrator,
       workspaceRoot: cwd,
       namedWorkspaceRoots: namedRoots,
-      token,
+      token: serverToken,
       licenseService: services.licenseService,
       getUserFeedbackSink: () => orchestrator.getUserFeedbackSink(),
       hostKind: HOST_KINDS.STANDALONE,
       fileWatcherFactory: services.fileWatcherFactory,
-      languageIntelligenceHost,
       strictPort: options.strictPort,
       onRemoteAccessBlocked: options.onRemoteAccessBlocked,
-    })
-  );
+    });
+  /** Starts a server; on failure it is disposed and the error rethrown. */
+  const startServer = async (
+    serverOptions: HostedServerOptions
+  ): Promise<{
+    server: CtrlYokeHostedServer;
+    url: string;
+    languageIntelligenceHost: LanguageIntelligenceHost;
+  }> => {
+    const languageIntelligenceHost = createLanguageIntelligence();
+    let started: CtrlYokeHostedServer | undefined;
+    try {
+      started = new CtrlYokeHostedServer({
+        ...serverOptions,
+        languageIntelligenceHost,
+      });
+      const url = await started.listen();
+      if (!url) throw new Error("The hosted server did not start.");
+      return { server: started, url, languageIntelligenceHost };
+    } catch (error) {
+      if (started) started.dispose();
+      else void languageIntelligenceHost.dispose().catch(() => undefined);
+      throw error;
+    }
+  };
+
+  let serverOptions = buildServerOptions(token);
   let runningUrl: string;
   try {
-    const url = await server.listen();
+    const started = await startServer(serverOptions);
     logStartupPhase("listen", phaseStartedAt);
-    if (!url) throw new Error("The hosted server did not start.");
-    runningUrl = url;
+    await startDetectedLanguageServers(started.languageIntelligenceHost);
+    server = started.server;
+    runningUrl = started.url;
     const completionBuildTimer = setTimeout(
       () => services.startCompletionIndexBuild(),
       2000
@@ -426,45 +506,87 @@ export async function createNodeHostedServer(options: {
     services.disposableRegistry.add({
       dispose: () => clearTimeout(completionBuildTimer),
     });
-    if (configService.get("languageServers").startOnLaunch) {
-      const files = await getGitTrackedFiles(cwd).catch(() => []);
-      const extensions = new Set(
-        files.map((file) => path.extname(file).slice(1).toLowerCase())
-      );
-      const detectedLanguages = [
-        ...new Set(
-          LANGUAGE_SERVER_CATALOG.filter((entry) =>
-            entry.extensions.some((extension) =>
-              extensions.has(extension.toLowerCase())
-            )
-          ).flatMap((entry) => entry.languages)
-        ),
-      ];
-      void languageIntelligenceHost
-        .startLanguages(detectedLanguages)
-        .catch((error: unknown) => {
-          Log.warn(
-            "[NodeHostServices] Could not start detected language servers:",
-            error
-          );
-        });
-    }
   } catch (error) {
     unprotectToken();
-    server.dispose();
     dashboardApplication.dispose();
     orchestrator.dispose();
     services.dispose();
     throw error;
   }
 
-  return {
+  /**
+   * Stops the server and starts it with the saved settings and token. If the
+   * new server can't start, the previous settings are started again, so a
+   * headless machine is never left with no server to reach.
+   */
+  let restarting: Promise<void> | undefined;
+  const restartServer = async (): Promise<void> => {
+    const previous = server;
+    if (!previous) return;
+    await options.beforeRestart?.();
+    const nextToken = await resolveServerToken(
+      services.tokenStore,
+      configuredToken
+    );
+    previous.announceRestart(
+      buildServerRestartAnnouncement(!previous.usesToken(nextToken))
+    );
+    previous.dispose();
+    server = undefined;
+    const nextOptions = buildServerOptions(nextToken);
+    try {
+      const started = await startServer(nextOptions);
+      void startDetectedLanguageServers(started.languageIntelligenceHost);
+      unprotectToken();
+      unprotectToken = secretRedactionService.protectValue(nextToken);
+      token = nextToken;
+      serverOptions = nextOptions;
+      server = started.server;
+      runningUrl = started.url;
+      options.onRestarted?.(runtime);
+    } catch (error) {
+      Log.warn(
+        `[NodeHostServices] Restart failed; starting the previous settings again: ${getErrorMessage(error)}`
+      );
+      const restored = await startServer(serverOptions);
+      void startDetectedLanguageServers(restored.languageIntelligenceHost);
+      server = restored.server;
+      runningUrl = restored.url;
+      options.onRestartFailed?.(runtime);
+      notifyUserFeedback(
+        orchestrator.getUserFeedbackSink(),
+        USER_FEEDBACK_SEVERITY.ERROR,
+        "ctrlyoke: The server couldn't restart with the saved settings, so it started again with the previous ones. Fix the setting, then restart again.",
+        getErrorMessage(error),
+        error
+      );
+    }
+  };
+  serverControl.restart = () => {
+    restarting ??= restartServer().finally(() => {
+      restarting = undefined;
+    });
+    return restarting;
+  };
+  serverControl.regenerateToken = async () => {
+    await services.tokenStore.regenerate();
+    hub.postMessage({ type: MESSAGE_TYPES.SERVER_TOKEN_REGENERATED });
+  };
+
+  const runtime: NodeHostedServerRuntime = {
     services,
     orchestrator,
     dashboardApplication,
-    server,
-    url: runningUrl,
+    get server() {
+      // Set again before a restart resolves, and on its rollback.
+      return server!;
+    },
+    get url() {
+      return runningUrl;
+    },
+    restart: () => serverControl.restart!(),
     dispose: async () => {
+      await restarting?.catch(() => undefined);
       server?.dispose();
       dashboardApplication.dispose();
       // Concurrent, as in the extension's deactivate(): Ctrl+C every AI CLI
@@ -478,4 +600,5 @@ export async function createNodeHostedServer(options: {
       unprotectToken();
     },
   };
+  return runtime;
 }

@@ -12,9 +12,12 @@ and `main.tsx` installs `licenseGateTransport` as `window.vscodeApi` over
 `BindAddressFallbackInfo` chain is removed; the Server tab shows
 `LICENSE_UI.REMOTE_CLIENTS_GATED` instead.
 
-Phase 5 (the Server tab for every client and host) is planned below in
-[The Server tab for every client](#6-the-server-tab-for-every-client); it opens
-up the server settings that still require remote-access entitlement.
+Phase 5 ([The Server tab for every client](#6-the-server-tab-for-every-client))
+implemented on 2026-12-12: 6a–6e as planned, with one gap. The extension host's
+restart (`ctrlyoke.restartServer`) is stop-then-start with no rollback, because
+the VS Code panel is always local and can fix a setting that fails to start;
+only the CLI host rolls back. Also not done: the moved-server notice shows the
+new link but no QR code.
 
 ## Problem
 

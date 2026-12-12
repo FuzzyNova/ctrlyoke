@@ -6645,3 +6645,54 @@ describe("attempt prompt on live CLI entries", () => {
     expect(livePrompts()).toEqual(["Fix the bug"]);
   });
 });
+
+describe("SERVER_RESTARTING in the browser dashboard", () => {
+  const restart = {
+    type: MESSAGE_TYPES.SERVER_RESTARTING,
+    https: false,
+    loopbackOnly: false,
+    tokenChanged: false,
+  };
+  const expectRestart = vi.fn();
+
+  beforeEach(() => {
+    expectRestart.mockClear();
+    window.__cyExpectServerRestart = expectRestart;
+    window.history.replaceState(null, "", "/?token=abc");
+    useSettingsStore.setState({ clientIsLocal: false, serverRestart: null });
+  });
+
+  afterEach(() => {
+    delete window.__cyExpectServerRestart;
+  });
+
+  const currentPort = () =>
+    Number(
+      window.location.port || (window.location.protocol === "https:" ? 443 : 80)
+    );
+
+  it("keeps the connection banner away while the server comes back at the same address", () => {
+    createMessageHandlers(true)[MESSAGE_TYPES.SERVER_RESTARTING]({
+      ...restart,
+      port: currentPort(),
+    });
+    expect(useSettingsStore.getState().serverRestart).not.toBeNull();
+    expect(expectRestart).toHaveBeenCalledWith(120_000);
+  });
+
+  it("keeps it away for good when the server moves, so it can't cover the notice", () => {
+    createMessageHandlers(true)[MESSAGE_TYPES.SERVER_RESTARTING]({
+      ...restart,
+      port: currentPort() + 1,
+    });
+    expect(expectRestart).toHaveBeenCalledWith(24 * 60 * 60 * 1000);
+  });
+
+  it("leaves the VS Code panel's connection alone", () => {
+    createMessageHandlers(false)[MESSAGE_TYPES.SERVER_RESTARTING]({
+      ...restart,
+      port: currentPort() + 1,
+    });
+    expect(expectRestart).not.toHaveBeenCalled();
+  });
+});

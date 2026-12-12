@@ -10,4 +10,5 @@ export { StepChipRail } from "../steps/StepChipRail";
 export { GlobalSettingsDrawer } from "./GlobalSettingsDrawer";
 export { GlobalSettingsVerticalTabBar } from "./GlobalSettingsVerticalTabBar";
 export { StartupOverlay } from "./StartupOverlay";
+export { ServerRestartOverlay } from "./ServerRestartOverlay";
 export { WorkflowSwitchOverlay } from "./WorkflowSwitchOverlay";

@@ -32,10 +32,12 @@ suite("VsCodeHostedServerControl", () => {
 
     await control.enable();
     await control.disable();
+    await control.restart();
 
     assert.deepStrictEqual(calls, [
       [VSCODE_COMMANDS.ENABLE_SERVER, QUIET_SERVER_COMMAND],
       [VSCODE_COMMANDS.DISABLE_SERVER, QUIET_SERVER_COMMAND],
+      [VSCODE_COMMANDS.RESTART_SERVER, QUIET_SERVER_COMMAND],
     ]);
   });
 });

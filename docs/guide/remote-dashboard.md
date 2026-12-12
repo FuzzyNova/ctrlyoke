@@ -16,7 +16,7 @@ view and a remote control. To serve a workspace without VS Code, use
 | ------------------------------------------------------- | ---- | ------------ |
 | Dashboard in a browser on the same computer (localhost) | ✓    | ✓            |
 | Connections from other devices (LAN, VPN)               |      | ✓            |
-| HTTPS, certificate download, and the QR code            |      | ✓            |
+| Server settings, including HTTPS and the QR code        | ✓    | ✓            |
 | License activation page on other devices, with HTTPS    | ✓    | ✓            |
 | Custom app icon colors                                  |      | Pro only     |
 
@@ -34,9 +34,10 @@ Use any of these:
 
 - **From the dashboard:** select the gear icon (**Global Settings**), open the
   **Server** tab, and select **Start server**. Select **Stop server** to stop
-  it.
-- **From the Command Palette:** run `ctrlyoke: Start Hosted Dashboard Server`
-  or `ctrlyoke: Stop Hosted Dashboard Server`. Both confirm with a
+  it, or **Restart server** to apply changed settings.
+- **From the Command Palette:** run `ctrlyoke: Start Hosted Dashboard Server`,
+  `ctrlyoke: Stop Hosted Dashboard Server`, or
+  `ctrlyoke: Restart Hosted Dashboard Server`. Each confirms with a
   notification. The start notification shows the URL with the access token
   hidden; the full link is on the Server tab.
 - **Automatically:** turn on **Auto Start** (`server.autoStart`) on the
@@ -49,8 +50,11 @@ the link to open it, or the copy button to copy it. Stopping the server
 disconnects every browser.
 
 Server settings take effect the next time the server starts. After changing
-the port, bind address or HTTPS settings, select **Stop server**, then **Start
-server**.
+the port, bind address or HTTPS settings, select **Restart server**; the Server
+tab lists the changes waiting for it. A browser has the same Server tab, with
+**Restart server** but no **Stop server**, and asks before a restart that
+changes its own address or cuts it off. See
+[Change settings from the browser](/cli/server#change-settings-from-the-browser).
 
 ## The access link
 
@@ -88,7 +92,9 @@ want each workspace's link to stay the same across restarts.
 By default the server only accepts connections from the same computer
 (**Bind address**: **Localhost only (127.0.0.1)**). To reach it from a phone,
 tablet or another computer, set **Bind address** to **All interfaces
-(0.0.0.0)** and restart the server. This option needs Pro or an active trial.
+(0.0.0.0)** and restart the server. Without Pro or an active trial, other
+devices that open the link get only the
+[license activation page](/cli/server#license-activation-page).
 
 The server then listens on every network interface of your computer. If your
 computer has more than one network address, choose the one other devices can
@@ -106,7 +112,8 @@ awake.
 
 Without HTTPS, the dashboard on another device works over plain HTTP, but the
 connection isn't encrypted, and phones can't install ctrlyoke as an app or
-receive push notifications. HTTPS needs Pro or an active trial.
+receive push notifications. You can set up HTTPS without Pro; another device
+needs Pro or an active trial to use the dashboard over it, as over HTTP.
 
 In the **HTTPS / TLS** section of the Server tab, turn on **Enable HTTPS**,
 then either:
@@ -138,8 +145,8 @@ app.
 ## Open it on a phone
 
 Select the QR code button next to the server link and scan the code with the
-phone's camera. The code contains the full link, including the token. The QR
-code needs Pro or an active trial. Follow
+phone's camera. The code contains the full link, including the token. Without
+Pro or an active trial, the phone gets the license activation page. Follow
 [Use ctrlyoke on your phone](/pro/mobile-setup) for certificates and app
 install.
 

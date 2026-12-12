@@ -51,7 +51,10 @@ import {
   CtrlYokeHostedServer,
   maskHostedServerUrlToken,
 } from "./server/CtrlYokeHostedServer";
-import { createHostedServerOptions } from "./server/HostedServerOptionsFactory";
+import {
+  buildServerRestartAnnouncement,
+  createHostedServerOptions,
+} from "./server/HostedServerOptionsFactory";
 import { LanguageIntelligenceHost } from "./server/lsp/LanguageIntelligenceHost";
 import { ManagedLanguageServerBackend } from "./server/lsp/ManagedLanguageServerBackend";
 import { createLanguageServerSettingsReaders } from "./server/lsp/LanguageServerSettingsAccess";
@@ -543,6 +546,7 @@ export async function activate(context: vscode.ExtensionContext) {
       getAvailableIps: () => webviewProvider.getRunningServerAvailableIps(),
       getAllInterfaces: () => webviewProvider.getRunningServerAllInterfaces(),
       getPortFallback: () => webviewProvider.getRunningServerPortFallback(),
+      getServerRunningInfo: () => hostedServer?.getRunningInfo(),
       keyValueStore: new VsCodeKeyValueStore(context.workspaceState),
       secretStore: platform.getSecretStore(),
       getWorkspaceRoot: webviewHostDependencies.getWorkspaceRoot,
@@ -1888,12 +1892,14 @@ function registerCommands(
         allInterfaces,
         portFallback
       );
+      const running = server.getRunningInfo();
       webviewProvider.postMessage({
         type: MESSAGE_TYPES.SERVER_STARTED,
         url,
         availableIps,
         allInterfaces,
         ...(portFallback ? { portFallback } : {}),
+        ...(running ? { running } : {}),
       });
       webviewProvider.setThemeVarsCapturedCallback((vars) =>
         hostedServer?.updateThemeVars(vars)
@@ -1932,6 +1938,33 @@ function registerCommands(
     }
   );
 
+  // Stop, then start with the saved settings. Browsers are told first where
+  // the server is coming back, since their address may change.
+  const restartServerCommand = vscode.commands.registerCommand(
+    VSCODE_COMMANDS.RESTART_SERVER,
+    async (options?: ServerCommandOptions) => {
+      const running = hostedServer;
+      const stateRoot = getVsCodeWorkspaceRoot();
+      if (running && stateRoot) {
+        const nextToken = await new ServerTokenStore(
+          machineSecretStore,
+          stateRoot
+        ).getOrCreate();
+        running.announceRestart(
+          buildServerRestartAnnouncement(!running.usesToken(nextToken))
+        );
+      }
+      await vscode.commands.executeCommand(
+        VSCODE_COMMANDS.DISABLE_SERVER,
+        QUIET_SERVER_COMMAND
+      );
+      await vscode.commands.executeCommand(
+        VSCODE_COMMANDS.ENABLE_SERVER,
+        options
+      );
+    }
+  );
+
   const regenerateServerTokenCommand = vscode.commands.registerCommand(
     VSCODE_COMMANDS.REGENERATE_SERVER_TOKEN,
     async () => {
@@ -1941,7 +1974,9 @@ function registerCommands(
         return;
       }
       await new ServerTokenStore(machineSecretStore, stateRoot).regenerate();
-      webviewProvider.postMessage({
+      // Every client, browsers included: each needs the new link after the
+      // restart, and a browser may be the one that asked.
+      workflowOrchestrator.getDashboardBroadcastHub().postMessage({
         type: MESSAGE_TYPES.SERVER_TOKEN_REGENERATED,
       });
       Log.info("[Extension] ctrlyoke: Server token regenerated");
@@ -2038,6 +2073,7 @@ function registerCommands(
     initWorkspaceCommand,
     enableServerCommand,
     disableServerCommand,
+    restartServerCommand,
     regenerateServerTokenCommand,
     refreshHarnessUsageCommand,
     refreshWorkspaceStatsCommand,

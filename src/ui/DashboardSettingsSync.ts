@@ -78,7 +78,6 @@ import type {
 import type { StatusLineHarnessSettings } from "../types/CtrlYokeSettings";
 import { isDefaultStatusLineFormat } from "../utils/StatuslineFormat";
 import { commitMessageGenerationTracker } from "../git/CommitMessageGenerationTracker";
-import { isLoopbackBindAddress } from "../utils/NetworkUtils";
 import {
   appendSpellingWord,
   getSpellingWordError,
@@ -116,12 +115,6 @@ export interface DashboardSettingsSyncHost {
   readonly actions?: DashboardHostActions;
   readonly terminalFontFamily?: TerminalFontFamilySource;
 }
-
-const REMOTE_TLS_SETTING_KEYS = [
-  CONFIG_KEYS.SERVER_TLS_ENABLED,
-  CONFIG_KEYS.SERVER_TLS_CERT_PATH,
-  CONFIG_KEYS.SERVER_TLS_KEY_PATH,
-] as const;
 
 /**
  * DashboardSettingsSync
@@ -1516,31 +1509,15 @@ export class DashboardSettingsSync {
     postMessage: PostMessageFn,
     replaceWithheld = false
   ): Promise<void> {
-    const licenseAccess = await this.resolveLicenseAccess();
-    const isRemoteAccessSetting = REMOTE_TLS_SETTING_KEYS.includes(
-      path as (typeof REMOTE_TLS_SETTING_KEYS)[number]
-    );
-    const isBindAddressSetting = path === CONFIG_KEYS.SERVER_BIND_ADDRESS;
-    // Clearing the public hostname is always allowed, like a loopback bind.
-    const isPublicHostnameWrite =
-      path === CONFIG_KEYS.SERVER_PUBLIC_HOSTNAME && value !== "";
-    const isRemoteAccessWrite =
-      isRemoteAccessSetting ||
-      isPublicHostnameWrite ||
-      (isBindAddressSetting &&
-        (typeof value !== "string" || !isLoopbackBindAddress(value)));
-    if (
-      (isRemoteAccessWrite && !licenseAccess.hasRemoteAccess) ||
-      ((path === CONFIG_KEYS.SERVER_ICON_BG_COLOR ||
-        path === CONFIG_KEYS.SERVER_ICON_FG_COLOR) &&
-        !licenseAccess.isPro)
-    ) {
-      this.reportProUpsell(
-        postMessage,
-        isRemoteAccessWrite
-          ? LICENSE_UI.REMOTE_ACCESS_UPSELL
-          : LICENSE_UI.CUSTOM_ICON_UPSELL
-      );
+    // Server settings (bind address, HTTPS, public hostname) need no license:
+    // without remote access, other devices get only the license activation
+    // page whatever they are set to. Custom icon colors are a Pro feature.
+    // The license is read only for those, because a read can spawn a process.
+    const isIconColor =
+      path === CONFIG_KEYS.SERVER_ICON_BG_COLOR ||
+      path === CONFIG_KEYS.SERVER_ICON_FG_COLOR;
+    if (isIconColor && !(await this.resolveLicenseAccess()).isPro) {
+      this.reportProUpsell(postMessage, LICENSE_UI.CUSTOM_ICON_UPSELL);
       return;
     }
     const currentWorkspaceRoots =
@@ -1846,6 +1823,23 @@ export class DashboardSettingsSync {
     await this.host.serverControl?.disable?.();
   }
 
+  async handleRestartServer(postMessage: PostMessageFn): Promise<void> {
+    try {
+      await this.host.serverControl?.restart?.();
+    } catch (error) {
+      // Reaches the client only if it asked from the VS Code panel: a browser
+      // lost its connection with the server it asked to restart.
+      notifyUserFeedback(
+        this.getOrchestrator()?.getUserFeedbackSink?.(),
+        USER_FEEDBACK_SEVERITY.ERROR,
+        "ctrlyoke: The server couldn't restart.",
+        getErrorMessage(error),
+        error
+      );
+      postMessage({ type: MESSAGE_TYPES.SERVER_STOPPED });
+    }
+  }
+
   async handleRegenerateServerToken(
     _postMessage: PostMessageFn
   ): Promise<void> {
@@ -1857,10 +1851,6 @@ export class DashboardSettingsSync {
     scope: SettingWriteScope,
     homedirFn: () => string = os.homedir
   ): Promise<void> {
-    if (!(await this.resolveLicenseAccess()).hasRemoteAccess) {
-      this.reportProUpsell(postMessage, LICENSE_UI.REMOTE_ACCESS_UPSELL);
-      return;
-    }
     const baseDir =
       scope === CONFIG_SCOPE.USER ? homedirFn() : this.host.getWorkspaceRoot();
     if (!baseDir)

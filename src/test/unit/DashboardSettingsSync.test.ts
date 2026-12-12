@@ -1556,9 +1556,10 @@ suite("DashboardSettingsSync", () => {
           () => undefined,
           undefined,
           undefined,
+          // Generating a certificate needs no license.
           async () => ({
-            isPro: true,
-            hasRemoteAccess: true,
+            isPro: false,
+            hasRemoteAccess: false,
             trialEndsAt: null,
           })
         );
@@ -2605,6 +2606,45 @@ suite("DashboardSettingsSync", () => {
     });
   });
 
+  suite("DashboardMessageRouter — server start, stop and restart", () => {
+    function routerWith(calls: string[]): DashboardMessageRouter {
+      const mockSettingsSync = {
+        handleDisableServer: async () => {
+          calls.push("disable");
+        },
+        handleRestartServer: async () => {
+          calls.push("restart");
+        },
+      } as any;
+      return new DashboardMessageRouter(
+        () => {},
+        mockSettingsSync,
+        {} as any,
+        () => undefined,
+        {} as any,
+        { handleClearWorkflow: async () => {}, updateWorkflowName: () => {} }
+      );
+    }
+
+    test("a browser can restart the server but not stop it", async () => {
+      const calls: string[] = [];
+      const router = routerWith(calls);
+      const browser = { postMessage: () => {}, clientTag: "browser:1" };
+
+      await router.route({ type: MESSAGE_TYPES.DISABLE_SERVER }, browser);
+      await router.route({ type: MESSAGE_TYPES.RESTART_SERVER }, browser);
+      await new Promise((resolve) => setImmediate(resolve));
+
+      assert.deepStrictEqual(calls, ["restart"]);
+    });
+
+    test("the panel can stop the server", async () => {
+      const calls: string[] = [];
+      await routerWith(calls).route({ type: MESSAGE_TYPES.DISABLE_SERVER });
+      assert.deepStrictEqual(calls, ["disable"]);
+    });
+  });
+
   suite("DashboardMessageRouter — DOWNLOAD_SERVER_CERT handler", () => {
     test("should forward the requesting client's postMessage to DashboardSettingsSync", async () => {
       let received: any;
@@ -3006,123 +3046,73 @@ suite("DashboardSettingsSync", () => {
   });
 });
 
-suite("DashboardSettingsSync bind-address licensing gate", () => {
-  test("only permits non-loopback bind writes with remote access", async () => {
+suite("DashboardSettingsSync server setting licensing", () => {
+  /** Writes each value without remote access and returns what was saved. */
+  async function writeWithoutLicense(
+    writes: Array<[string, unknown]>,
+    isPro = false
+  ): Promise<{ saved: string[]; licenseReads: number; feedback: number }> {
     const originalSet = configService.set;
-    const writes: Array<{ key: string; value: unknown }> = [];
-
+    const saved: string[] = [];
+    let licenseReads = 0;
+    let feedback = 0;
     try {
-      configService.set = (async (key, value) => {
-        writes.push({ key, value });
+      configService.set = (async (key) => {
+        saved.push(key);
       }) as typeof configService.set;
-
-      const cases = [
-        { value: "0.0.0.0", hasRemoteAccess: false, shouldWrite: false },
-        { value: "0.0.0.0", hasRemoteAccess: true, shouldWrite: true },
-        { value: "192.168.1.10", hasRemoteAccess: false, shouldWrite: false },
-        { value: "192.168.1.10", hasRemoteAccess: true, shouldWrite: true },
-        { value: "127.0.0.2", hasRemoteAccess: false, shouldWrite: true },
-        { value: "::1", hasRemoteAccess: false, shouldWrite: true },
-      ];
-
-      for (const testCase of cases) {
-        const messages: unknown[] = [];
-        const sync = new DashboardSettingsSync(
-          (message) => messages.push(message),
-          () => undefined,
-          undefined,
-          undefined,
-          async () => ({
-            isPro: false,
-            hasRemoteAccess: testCase.hasRemoteAccess,
-            trialEndsAt: null,
-          })
-        );
-        sync.handleGlobalSettingsLoadRequest = async () => {};
-
-        const writesBefore = writes.length;
-        await sync.handleUpdateGlobalSetting(
-          CONFIG_KEYS.SERVER_BIND_ADDRESS,
-          testCase.value,
-          "user",
-          (message) => messages.push(message)
-        );
-
-        assert.strictEqual(
-          writes.length > writesBefore,
-          testCase.shouldWrite,
-          `unexpected write result for ${testCase.value} with remote access=${testCase.hasRemoteAccess}`
-        );
-        if (!testCase.shouldWrite) {
-          assert.ok(
-            messages.some(
-              (message) =>
-                (message as { type?: string }).type ===
-                MESSAGE_TYPES.USER_FEEDBACK
-            ),
-            "a rejected remote bind write should report the Pro upsell"
-          );
+      const sync = new DashboardSettingsSync(
+        () => undefined,
+        () => undefined,
+        undefined,
+        undefined,
+        async () => {
+          licenseReads++;
+          return { isPro, hasRemoteAccess: false, trialEndsAt: null };
         }
+      );
+      sync.handleGlobalSettingsLoadRequest = async () => {};
+      for (const [key, value] of writes) {
+        await sync.handleUpdateGlobalSetting(key, value, "user", (message) => {
+          if (
+            (message as { type?: string }).type === MESSAGE_TYPES.USER_FEEDBACK
+          )
+            feedback++;
+        });
       }
     } finally {
       configService.set = originalSet;
     }
+    return { saved, licenseReads, feedback };
+  }
+
+  test("saves network, HTTPS, and hostname settings without remote access, and reads no license for them", async () => {
+    const writes: Array<[string, unknown]> = [
+      [CONFIG_KEYS.SERVER_BIND_ADDRESS, "0.0.0.0"],
+      [CONFIG_KEYS.SERVER_BIND_ADDRESS, "192.168.1.10"],
+      [CONFIG_KEYS.SERVER_PUBLIC_HOSTNAME, "my-pc.example.ts.net"],
+      [CONFIG_KEYS.SERVER_TLS_ENABLED, true],
+      [CONFIG_KEYS.SERVER_TLS_CERT_PATH, "/certs/server.crt"],
+      [CONFIG_KEYS.SERVER_TLS_KEY_PATH, "/certs/server.key"],
+    ];
+    const result = await writeWithoutLicense(writes);
+    assert.deepStrictEqual(
+      result.saved,
+      writes.map(([key]) => key)
+    );
+    assert.strictEqual(result.licenseReads, 0);
+    assert.strictEqual(result.feedback, 0);
   });
 
-  test("only permits setting a public hostname with remote access", async () => {
-    const originalSet = configService.set;
-    const writes: Array<{ key: string; value: unknown }> = [];
-
-    try {
-      configService.set = (async (key, value) => {
-        writes.push({ key, value });
-      }) as typeof configService.set;
-
-      const cases = [
-        {
-          value: "my-pc.example.ts.net",
-          hasRemoteAccess: false,
-          shouldWrite: false,
-        },
-        {
-          value: "my-pc.example.ts.net",
-          hasRemoteAccess: true,
-          shouldWrite: true,
-        },
-        { value: "", hasRemoteAccess: false, shouldWrite: true },
-      ];
-
-      for (const testCase of cases) {
-        const sync = new DashboardSettingsSync(
-          () => undefined,
-          () => undefined,
-          undefined,
-          undefined,
-          async () => ({
-            isPro: false,
-            hasRemoteAccess: testCase.hasRemoteAccess,
-            trialEndsAt: null,
-          })
-        );
-        sync.handleGlobalSettingsLoadRequest = async () => {};
-
-        const writesBefore = writes.length;
-        await sync.handleUpdateGlobalSetting(
-          CONFIG_KEYS.SERVER_PUBLIC_HOSTNAME,
-          testCase.value,
-          "user",
-          () => undefined
-        );
-
-        assert.strictEqual(
-          writes.length > writesBefore,
-          testCase.shouldWrite,
-          `unexpected write result for "${testCase.value}" with remote access=${testCase.hasRemoteAccess}`
-        );
-      }
-    } finally {
-      configService.set = originalSet;
-    }
+  test("custom icon colors still need Pro", async () => {
+    const writes: Array<[string, unknown]> = [
+      [CONFIG_KEYS.SERVER_ICON_BG_COLOR, "#1076ba"],
+      [CONFIG_KEYS.SERVER_ICON_FG_COLOR, "#ffffff"],
+    ];
+    const free = await writeWithoutLicense(writes);
+    assert.deepStrictEqual(free.saved, []);
+    assert.strictEqual(free.feedback, 2);
+    const pro = await writeWithoutLicense(writes, true);
+    assert.strictEqual(pro.saved.length, 2);
   });
 });
 

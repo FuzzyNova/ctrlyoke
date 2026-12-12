@@ -68,6 +68,8 @@ export interface DashboardApplicationOptions {
   getAllInterfaces?(): boolean;
   getPortFallback():
     import("../types/WebviewMessageTypes").ServerPortFallbackInfo | undefined;
+  getServerRunningInfo?():
+    import("../types/WebviewMessageTypes").HostedServerRunningInfo | undefined;
   keyValueStore: KeyValueStore;
   secretStore: SecretStore;
   getWorkspaceRoot(): string | undefined;
@@ -184,6 +186,7 @@ export class DashboardApplication
         getAvailableIps: options.getAvailableIps,
         getAllInterfaces: options.getAllInterfaces,
         getPortFallback: options.getPortFallback,
+        getServerRunningInfo: options.getServerRunningInfo,
         onPanelReady: options.onPanelReady,
         handleBatchApprovalResponse: (id, result) =>
           this.interactionPort.handleResponse(id, result ?? undefined),

@@ -1366,6 +1366,89 @@ suite("CtrlYokeHostedServer theme defaults", () => {
   });
 });
 
+suite("CtrlYokeHostedServer restart support", () => {
+  test("tells a browser it is local, reports what it started with, and announces a restart to dashboard sockets only", async () => {
+    const token = "0123456789abcdef0123456789abcdef";
+    const workspaceRoot = makeTempDir("ctrlyoke-hosted-restart-");
+    const startedWith = {
+      port: 0,
+      fallbackPorts: [],
+      bindAddress: "127.0.0.1",
+      tls: { enabled: false, certPath: "", keyPath: "" },
+    };
+    const server = createHostedServer({
+      endpoint: {
+        requestThemeCapture: () => undefined,
+        disconnectClient: () => undefined,
+        routeClientMessage: async () => undefined,
+      } as never,
+      workspaceRoot,
+      token,
+      hostKind: HOST_KINDS.STANDALONE,
+      startedWith,
+    });
+    const connect = (socketPath: string) =>
+      new Promise<{ ws: WebSocket; received: Array<Record<string, unknown>> }>(
+        (resolve, reject) => {
+          const ws = new WebSocket(
+            `ws://127.0.0.1:${new URL(server.getServerUrl()!).port}${socketPath}?token=${token}`
+          );
+          const received: Array<Record<string, unknown>> = [];
+          ws.on("message", (data) =>
+            received.push(JSON.parse(data.toString()))
+          );
+          ws.once("open", () => resolve({ ws, received }));
+          ws.once("error", reject);
+        }
+      );
+    try {
+      assert.strictEqual(server.getRunningInfo(), undefined);
+      const before = Date.now();
+      await server.listen();
+      const info = server.getRunningInfo();
+      assert.strictEqual(info?.hostKind, HOST_KINDS.STANDALONE);
+      assert.deepStrictEqual(info?.settings, startedWith);
+      assert.ok(info.startedAt >= before);
+      assert.ok(server.usesToken(token));
+      assert.ok(!server.usesToken("other"));
+
+      const dashboard = await connect("/ws");
+      const gate = await connect(HOSTED_LICENSE_GATE.SOCKET_PATH);
+      dashboard.ws.send(JSON.stringify({ type: MESSAGE_TYPES.READY }));
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      const announcement = {
+        port: 4800,
+        https: true,
+        loopbackOnly: false,
+        tokenChanged: false,
+      };
+      server.announceRestart(announcement);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+
+      assert.deepStrictEqual(
+        dashboard.received.find(
+          (m) => m.type === MESSAGE_TYPES.HOSTED_CLIENT_INFO
+        ),
+        { type: MESSAGE_TYPES.HOSTED_CLIENT_INFO, clientIsLocal: true }
+      );
+      assert.deepStrictEqual(
+        dashboard.received.find(
+          (m) => m.type === MESSAGE_TYPES.SERVER_RESTARTING
+        ),
+        { type: MESSAGE_TYPES.SERVER_RESTARTING, ...announcement }
+      );
+      assert.ok(
+        !gate.received.some((m) => m.type === MESSAGE_TYPES.SERVER_RESTARTING)
+      );
+      dashboard.ws.close();
+      gate.ws.close();
+    } finally {
+      server.dispose();
+      removeTempDir(workspaceRoot);
+    }
+  });
+});
+
 suite("CtrlYokeHostedServer WebSocket security", () => {
   async function withServer(
     testBody: (

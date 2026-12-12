@@ -152,6 +152,7 @@ import type {
   HeadlessApprovalResponseMessage,
   ChoiceResponseMessage,
   ServerPortFallbackInfo,
+  HostedServerRunningInfo,
   DashboardHostActionResultMessage,
   WorktreeManagementActionResultMessage,
   SaveLspDefinitionMessage,
@@ -1218,22 +1219,29 @@ export class DashboardMessageRouter {
             this.settingsSync.sendStartupComplete(ctx.postMessage);
           }
         }
-        // Reconnect server running state (handles webview reload while server is up)
-        const serverUrl = this.callbacks.getServerUrl?.();
-        if (serverUrl) {
-          const availableIps = this.callbacks.getAvailableIps?.() ?? [];
-          const allInterfaces = this.callbacks.getAllInterfaces?.() ?? false;
-          const portFallback = this.callbacks.getPortFallback?.();
-          ctx.emit({
-            type: MESSAGE_TYPES.SERVER_STARTED,
-            url: serverUrl,
-            availableIps,
-            allInterfaces,
-            ...(portFallback ? { portFallback } : {}),
-          });
-        }
         this.terminalHandlers.reconnectPanel(ctx);
       }
+      // Every client: the panel after a webview reload while the server is
+      // up, and a browser, whose Server tab shows the same controls.
+      this.emitServerState(ctx);
+    });
+  }
+
+  /** The running server's address and settings, if it is running. */
+  private emitServerState(ctx: DashboardClientContext): void {
+    const serverUrl = this.callbacks.getServerUrl?.();
+    if (!serverUrl) return;
+    const availableIps = this.callbacks.getAvailableIps?.() ?? [];
+    const allInterfaces = this.callbacks.getAllInterfaces?.() ?? false;
+    const portFallback = this.callbacks.getPortFallback?.();
+    const running = this.callbacks.getServerRunningInfo?.();
+    ctx.emit({
+      type: MESSAGE_TYPES.SERVER_STARTED,
+      url: serverUrl,
+      availableIps,
+      allInterfaces,
+      ...(portFallback ? { portFallback } : {}),
+      ...(running ? { running } : {}),
     });
   }
 
@@ -4180,7 +4188,14 @@ export class DashboardMessageRouter {
     });
 
     table.set(MESSAGE_TYPES.DISABLE_SERVER, (_message, ctx) => {
+      // A browser is connected through the server, so stopping it from there
+      // would cut that browser off with no way to start it again.
+      if (ctx.clientId !== PANEL_CLIENT_ID) return;
       this.settingsSync.handleDisableServer(ctx.postMessage);
+    });
+
+    table.set(MESSAGE_TYPES.RESTART_SERVER, (_message, ctx) => {
+      void this.settingsSync.handleRestartServer(ctx.postMessage);
     });
 
     table.set(MESSAGE_TYPES.REGENERATE_SERVER_TOKEN, (_message, ctx) => {
@@ -4876,6 +4891,8 @@ export interface WebviewRouterCallbacks {
   getAllInterfaces?: () => boolean;
   /** Returns port-fallback info if the running server couldn't bind its configured port. */
   getPortFallback?: () => ServerPortFallbackInfo | undefined;
+  /** What the running server started with, sent with SERVER_STARTED. */
+  getServerRunningInfo?: () => HostedServerRunningInfo | undefined;
   /**
    * Called synchronously when the VS Code panel sends READY.
    * Used by CtrlYokeWebviewProvider to cancel pending RECONNECT retries

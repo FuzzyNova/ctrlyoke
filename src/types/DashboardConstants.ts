@@ -699,6 +699,21 @@ export const HOSTED_CLIENT_ACCESS = {
   LICENSE_GATE: "license-gate",
 } as const;
 
+/** What a browser does after the server it is connected to restarts. */
+export const SERVER_RESTART_OUTCOMES = {
+  /** Its address still works: wait for the reconnect. */
+  RECONNECT: "reconnect",
+  /** The port or scheme changed: offer the new address. */
+  MOVED: "moved",
+  /** The server now listens only on its own machine. */
+  LOCKED_OUT: "lockedOut",
+  /** The token was regenerated: the new link is on the machine. */
+  NEW_TOKEN: "newToken",
+} as const;
+
+export type ServerRestartOutcomeKind =
+  (typeof SERVER_RESTART_OUTCOMES)[keyof typeof SERVER_RESTART_OUTCOMES];
+
 export type HostedClientAccess =
   (typeof HOSTED_CLIENT_ACCESS)[keyof typeof HOSTED_CLIENT_ACCESS];
 
@@ -789,7 +804,8 @@ export const MESSAGE_TYPES = {
   EDIT_FILE: "editFile",
   CLEAR_WORKFLOW: "clearWorkflow", // Clear current workflow, start blank
   ENABLE_SERVER: "enableServer",
-  DISABLE_SERVER: "disableServer",
+  DISABLE_SERVER: "disableServer", // Refused from a browser client: it would cut that client off
+  RESTART_SERVER: "restartServer", // Webview -> host: restart the hosted server so changed settings apply
   RUN: "run",
   PAUSE: "pause",
   RESUME: "resume",
@@ -1075,6 +1091,8 @@ export const MESSAGE_TYPES = {
   SERVER_STARTED: "serverStarted", // Server started: { url: string; availableIps?: string[]; allInterfaces?: boolean; portFallback?: ServerPortFallbackInfo }
   SERVER_STOPPED: "serverStopped", // Server stopped
   SERVER_TOKEN_REGENERATED: "serverTokenRegenerated", // Token deleted; restart server to apply new token
+  SERVER_RESTARTING: "serverRestarting", // Host -> every browser client, just before a restart: ServerRestartingMessage
+  HOSTED_CLIENT_INFO: "hostedClientInfo", // Hosted server -> one browser client on READY: HostedClientInfoMessage
 
   // VS Code-hosted server — Webview → Extension
   REGENERATE_SERVER_TOKEN: "regenerateServerToken", // Request token regeneration
@@ -2887,6 +2905,8 @@ export const SETTING_PATHS = {
   SPELLING_ENABLED: "spelling.enabled",
   SPELLING_WORDS: "spelling.words",
   SERVER_AUTO_START: "server.autoStart",
+  SERVER_PORT: "server.port",
+  SERVER_FALLBACK_PORTS: "server.fallbackPorts",
   SERVER_BIND_ADDRESS: "server.bindAddress",
   SERVER_TLS_CERT_PATH: "server.tls.certPath",
   SERVER_TLS_KEY_PATH: "server.tls.keyPath",
@@ -3973,6 +3993,7 @@ export const INLINE_PROJECTION_MESSAGE_POLICY = {
   [MESSAGE_TYPES.BROWSE_AND_ADD_EXTERNAL_ROOT]: IP.CONDITIONAL,
   [MESSAGE_TYPES.ENABLE_SERVER]: IP.WORKSPACE_GLOBAL,
   [MESSAGE_TYPES.DISABLE_SERVER]: IP.WORKSPACE_GLOBAL,
+  [MESSAGE_TYPES.RESTART_SERVER]: IP.WORKSPACE_GLOBAL,
   [MESSAGE_TYPES.REGENERATE_SERVER_TOKEN]: IP.WORKSPACE_GLOBAL,
   [MESSAGE_TYPES.GENERATE_SERVER_CERT]: IP.WORKSPACE_GLOBAL,
   [MESSAGE_TYPES.DOWNLOAD_SERVER_CERT]: IP.WORKSPACE_GLOBAL,
@@ -8538,6 +8559,7 @@ export const VSCODE_COMMANDS = {
   REVIEW_WORKSPACE_SETTINGS_TRUST: "ctrlyoke.reviewWorkspaceSettingsTrust",
   ENABLE_SERVER: "ctrlyoke.enableServer",
   DISABLE_SERVER: "ctrlyoke.disableServer",
+  RESTART_SERVER: "ctrlyoke.restartServer",
   REGENERATE_SERVER_TOKEN: "ctrlyoke.regenerateServerToken",
   ACTIVATE_PRO: "ctrlyoke.activatePro",
   ACTIVATE_OFFLINE_PRO: "ctrlyoke.activateOfflinePro",

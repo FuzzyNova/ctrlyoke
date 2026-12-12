@@ -2,7 +2,9 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ServerSection } from "@components/settings/ServerSection";
 import {
+  HOST_KINDS,
   LICENSE_UI,
+  MESSAGE_TYPES,
   SERVER_THEME_MODES,
   SETTING_SCOPES,
 } from "@root/types/DashboardConstants";
@@ -101,7 +103,7 @@ describe("ServerSection", () => {
     );
     expect(
       screen.getByText(
-        "Pro feature — unlocks with a Pro license or an active remote-access trial"
+        "Pro feature — without Pro or an active remote-access trial, other devices get only the license activation page"
       )
     ).toBeInTheDocument();
 
@@ -218,7 +220,7 @@ describe("ServerSection", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("ignores a stored public hostname and disables the field without remote access", () => {
+  it("leaves a stored public hostname out of the addresses, but editable, without remote access", () => {
     const settings = createSettings("0.0.0.0");
     settings.settings.server = {
       ...settings.settings.server,
@@ -250,7 +252,7 @@ describe("ServerSection", () => {
     expect(
       screen.queryByRole("link", { name: /my-pc\.example\.ts\.net/ })
     ).not.toBeInTheDocument();
-    expect(screen.getByLabelText(/^Public hostname/)).toBeDisabled();
+    expect(screen.getByLabelText(/^Public hostname/)).toBeEnabled();
   });
 
   it("saves a normalized public hostname and rejects a URL", () => {
@@ -394,5 +396,40 @@ describe("ServerSection", () => {
     expect(
       screen.getAllByRole("img", { name: "the QR code button" })
     ).toHaveLength(2);
+  });
+
+  it("in the panel, lists changes a restart applies and restarts without asking", () => {
+    const settings = createSettings("0.0.0.0");
+    settings.settings.server = { ...settings.settings.server, port: 4800 };
+    useSettingsStore.setState({
+      serverRunningInfo: {
+        hostKind: HOST_KINDS.VSCODE,
+        startedAt: Date.now(),
+        settings: {
+          port: CTRLYOKE_SETTINGS_DEFAULTS.server.port,
+          fallbackPorts: CTRLYOKE_SETTINGS_DEFAULTS.server.fallbackPorts,
+          bindAddress: "0.0.0.0",
+          tls: { enabled: false, certPath: "", keyPath: "" },
+        },
+      },
+    });
+    render(
+      <ServerSection
+        settings={settings}
+        activeScope={SETTING_SCOPES.USER}
+        onUpdate={vi.fn()}
+        onReset={vi.fn()}
+      />
+    );
+    expect(screen.getByTestId("server-pending-restart")).toHaveTextContent(
+      "Restart the server to apply: Port."
+    );
+    expect(screen.getByRole("button", { name: "Stop server" })).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "Restart server" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(window.vscodeApi?.postMessage).toHaveBeenCalledWith({
+      type: MESSAGE_TYPES.RESTART_SERVER,
+    });
+    useSettingsStore.setState({ serverRunningInfo: null });
   });
 });

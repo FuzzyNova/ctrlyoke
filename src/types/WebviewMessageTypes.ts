@@ -46,6 +46,7 @@ import {
   type UserFeedbackSeverity,
   type DashboardHostAction,
   type DashboardHostCapability,
+  type HostKind,
   type EndConditionScriptType,
   type DerivedNotificationEvent,
   type HookEvent,
@@ -444,6 +445,49 @@ export type StructuredOutput = UniversalCliOutput;
 export interface ServerPortFallbackInfo {
   requestedPort: number;
   actualPort: number;
+}
+
+/**
+ * The server settings a running hosted server was started with. A saved
+ * setting that differs takes effect only when the server restarts.
+ */
+export interface RunningServerSettings {
+  port: number;
+  fallbackPorts: number[];
+  bindAddress: string;
+  tls: { enabled: boolean; certPath: string; keyPath: string };
+}
+
+/** Sent with SERVER_STARTED: what is running, and on which host. */
+export interface HostedServerRunningInfo {
+  hostKind: HostKind;
+  /** Epoch ms of the start. A certificate generated later needs a restart. */
+  startedAt: number;
+  settings: RunningServerSettings;
+}
+
+/**
+ * Hosted server -> one browser client, on READY. Only a browser on another
+ * device can lock itself out by changing the server's settings.
+ */
+export interface HostedClientInfoMessage {
+  type: typeof MESSAGE_TYPES.HOSTED_CLIENT_INFO;
+  clientIsLocal: boolean;
+}
+
+/**
+ * Host -> every browser client, just before the server restarts. Carries no
+ * token: a regenerated token exists to cut off whoever holds the old link, so
+ * connected clients never receive it.
+ */
+export interface ServerRestartingMessage {
+  type: typeof MESSAGE_TYPES.SERVER_RESTARTING;
+  /** The first port the restarted server tries. Fallback ports may differ. */
+  port: number;
+  https: boolean;
+  /** True when the server will listen only on this machine's loopback. */
+  loopbackOnly: boolean;
+  tokenChanged: boolean;
 }
 
 /**

@@ -158,6 +158,22 @@ function withoutPath(
     : others;
 }
 
+/** Copy of `obj` with `value` at `pathParts`, creating parents as needed. */
+function withPath(
+  obj: Record<string, unknown>,
+  pathParts: readonly string[],
+  value: unknown
+): Record<string, unknown> {
+  const [head, ...rest] = pathParts;
+  if (head === undefined) return obj;
+  if (rest.length === 0) return { ...obj, [head]: value };
+  const child = obj[head];
+  return {
+    ...obj,
+    [head]: withPath(isPlainObject(child) ? child : {}, rest, value),
+  };
+}
+
 export class CtrlYokeConfigService {
   private workspaceBackend?: ConfigBackend;
   private userBackend?: ConfigBackend;
@@ -216,6 +232,21 @@ export class CtrlYokeConfigService {
   ): void {
     this.cliOverlay = overlay;
     this.cliOverlaySeedPaths = new Set(seedPaths);
+    this.invalidateMergedSettings();
+  }
+
+  /**
+   * Adds starting values to the CLI overlay after it was set, such as the
+   * paths of a certificate `ctrlyoke server` generated. Each is released by
+   * its first `set()`, like a seed path given to `setCliOverlay`.
+   */
+  seedCliOverlayValues(values: Readonly<Record<string, unknown>>): void {
+    let overlay = (this.cliOverlay ?? {}) as Record<string, unknown>;
+    for (const [path, value] of Object.entries(values)) {
+      overlay = withPath(overlay, path.split("."), value);
+      this.cliOverlaySeedPaths.add(path);
+    }
+    this.cliOverlay = overlay as PartialCtrlYokeSettings;
     this.invalidateMergedSettings();
   }
 

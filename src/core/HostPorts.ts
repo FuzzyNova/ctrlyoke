@@ -97,6 +97,8 @@ export interface TerminalFontFamilySource {
 export interface HostedServerControl {
   enable?(): Promise<void>;
   disable?(): Promise<void>;
+  /** Stops and starts the server with the saved settings and token. */
+  restart?(): Promise<void>;
   regenerateToken?(): Promise<void>;
 }
 

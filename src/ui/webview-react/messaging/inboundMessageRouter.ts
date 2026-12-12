@@ -122,7 +122,9 @@ import {
   UX_SNAPSHOT_STATUSES,
   type UserFeedbackSeverity,
   WORKFLOW_VIEW_ADDRESS_KIND,
+  SERVER_RESTART_OUTCOMES,
 } from "@root/types/DashboardConstants";
+import { resolveServerRestartOutcome } from "@/components/settings/serverRestartPlan";
 import type {
   CompletionNotificationEventPayload,
   UserFeedbackMessage,
@@ -169,6 +171,27 @@ import { sendMessage, captureAndSendThemeVars } from "./sendMessage";
 
 export type MessageHandler = (message: any) => void;
 export type MessageHandlerMap = Record<string, MessageHandler>;
+
+declare global {
+  interface Window {
+    /** Set by `standalone-shim.js`: keep reconnecting quietly for this long. */
+    __cyExpectServerRestart?: (durationMs: number) => void;
+  }
+}
+
+/** How long the browser keeps retrying a server that is rebuilding or restarting. */
+const EXPECTED_SERVER_RESTART_MS = 120_000;
+/**
+ * A restart the browser can't reconnect to (a new address, a new token, or a
+ * loopback bind) shows its own notice, so the shim's connection error banner
+ * must not cover it for as long as the page stays open.
+ */
+const UNREACHABLE_SERVER_RESTART_MS = 24 * 60 * 60 * 1000;
+
+function expectStandaloneServerRestart(durationMs: number): void {
+  if (typeof window === "undefined") return;
+  window.__cyExpectServerRestart?.(durationMs);
+}
 
 function openWorkflowAddressInNewTab(address: WorkflowViewAddress): void {
   if (typeof window === "undefined") return;
@@ -847,12 +870,7 @@ export function createMessageHandlers(
       // rebuild + window reload cycle, which can take 20-60+ seconds.
       // Without this the shim exhausts its 5 consecutive-failure limit (~5 s)
       // and shows a permanent error banner before the server comes back.
-      const expectFn = (window as unknown as Record<string, unknown>)[
-        "__cyExpectServerRestart"
-      ];
-      if (typeof expectFn === "function") {
-        (expectFn as (ms: number) => void)(120000);
-      }
+      expectStandaloneServerRestart(EXPECTED_SERVER_RESTART_MS);
     }
   };
 
@@ -3836,8 +3854,37 @@ export function createMessageHandlers(
     // only when the running server is bound to all interfaces.
     settingsStore.setSelectedDisplayIp(null);
     settingsStore.setPortFallback(message.portFallback ?? null);
+    settingsStore.setServerRunningInfo(message.running ?? null);
+    // A browser gets this once it has reconnected after a restart.
+    settingsStore.setServerRestart(null);
     // Server started — any previously regenerated token is now in effect
     settingsStore.setLastTokenRegenerated(null);
+  };
+
+  handlers[MESSAGE_TYPES.HOSTED_CLIENT_INFO] = (message) => {
+    useSettingsStore.getState().setClientIsLocal(message.clientIsLocal);
+  };
+
+  handlers[MESSAGE_TYPES.SERVER_RESTARTING] = (message) => {
+    const restart = {
+      port: message.port,
+      https: message.https,
+      loopbackOnly: message.loopbackOnly,
+      tokenChanged: message.tokenChanged,
+    };
+    const settingsState = useSettingsStore.getState();
+    settingsState.setServerRestart(restart);
+    if (!standalone) return;
+    const outcome = resolveServerRestartOutcome(
+      restart,
+      window.location,
+      settingsState.clientIsLocal
+    );
+    expectStandaloneServerRestart(
+      outcome.kind === SERVER_RESTART_OUTCOMES.RECONNECT
+        ? EXPECTED_SERVER_RESTART_MS
+        : UNREACHABLE_SERVER_RESTART_MS
+    );
   };
 
   // --------------------------------------------------------------------------
@@ -3851,6 +3898,7 @@ export function createMessageHandlers(
     settingsStore.setServerBoundToAllInterfaces(false);
     settingsStore.setSelectedDisplayIp(null);
     settingsStore.setPortFallback(null);
+    settingsStore.setServerRunningInfo(null);
   };
 
   // --------------------------------------------------------------------------

@@ -32,10 +32,14 @@ Use `--open` to open that URL in your default desktop browser:
 ctrlyoke server --open
 ```
 
-Server flags such as `--port`, `--bind`, `--https`, and `--verbose` override
-their settings-file values while this server process runs. The Settings drawer
-shows those values on both scope tabs with a **command line** source badge;
-`--theme` is shown the same way until the theme is changed in Settings.
+Server flags such as `--port`, `--bind`, `--https`, and `--theme` choose
+starting values for this server process; a flag you leave out takes the
+settings-file value. The Settings drawer shows a flag's value on both scope
+tabs with a **command line** source badge until you change that setting in
+Settings. From then on the saved setting applies for the rest of the process,
+including after a [restart](#change-settings-from-the-browser). The next time
+you start the server with that flag, the flag applies again. `--verbose` stays
+in force for the whole process.
 
 Keep the tokenized URL private. Requests without the token are rejected. The
 server token persists so a saved bookmark or scanned QR code remains usable
@@ -46,6 +50,33 @@ the link stays the same whichever one serves it. `--regenerate-token` rotates
 only this workspace's token. For scripted use, `CTRLYOKE_SERVER_TOKEN` supplies
 the token without putting it in visible process arguments; while it is set the
 persisted token is not used.
+
+## Change settings from the browser
+
+Every server setting is on the browser dashboard's **Settings → Server** tab,
+so a machine with no VS Code doesn't need its settings file edited by hand.
+Most of them, such as the port, bind address, and HTTPS, take effect when the
+server restarts. The tab lists the changes waiting for a restart, and
+**Restart server** applies them without stopping the `ctrlyoke server`
+process. Workflows keep running, and the terminal prints the new link and QR
+code. The browser dashboard has no **Stop server** button; stop the server
+with Ctrl+C in its terminal.
+
+A restart that changes the browser's own address asks first:
+
+- A new port, or turning HTTPS on or off, changes the link on every device.
+  Bookmarks and installed apps stop working until they use the new link. After
+  the restart, the page shows the new address to open.
+- A **Bind address** of localhost cuts off every other device, including the
+  browser that asked if it is on another device. Only a browser on the server's
+  computer can then change it back.
+- After **Regenerate token**, every device needs the new link from the terminal
+  or from the Server tab on the server's computer. The page never receives the
+  new token, since regenerating is how you cut off whoever holds the old link.
+
+If the server can't start with the new settings, for example because the new
+port is taken under `--strict-port`, it starts again with the settings it had,
+and says so in the terminal and the dashboard.
 
 ## Work from a phone and laptop
 
@@ -180,9 +211,10 @@ the old one from the **Activated machines** list on the License tab.
 | `--regenerate-token`    | Rotate this workspace's persisted server token before starting.                                                                    |
 | `--verbose`             | Write diagnostic file logging.                                                                                                     |
 
-Options override the matching `server.*` settings in
-`.ctrlyoke/settings.json`. See the [settings reference](/reference/settings)
-for the full configuration shape.
+Options set the starting value of the matching `server.*` settings in
+`.ctrlyoke/settings.json`, until you change that setting in the dashboard. See
+the [settings reference](/reference/settings) for the full configuration
+shape.
 
 ## Themes and browser storage
 

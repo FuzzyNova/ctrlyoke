@@ -29,6 +29,13 @@ export class VsCodeHostedServerControl implements HostedServerControl {
     );
   }
 
+  async restart(): Promise<void> {
+    await vscode.commands.executeCommand(
+      VSCODE_COMMANDS.RESTART_SERVER,
+      QUIET_SERVER_COMMAND
+    );
+  }
+
   async regenerateToken(): Promise<void> {
     await vscode.commands.executeCommand(
       VSCODE_COMMANDS.REGENERATE_SERVER_TOKEN
