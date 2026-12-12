@@ -40,6 +40,21 @@ export function useFakeUserHome(
   return () => applyEnv(previous);
 }
 
+/**
+ * The environment for a child process (such as the CLI under test) that must
+ * see `home` as the user's home: `HOME`/`USERPROFILE` point there and every
+ * harness home override is blanked (an empty override reads as unset).
+ * Without it, the first harness run in a test installed ctrlyoke's statusline
+ * and hooks into the developer's real `~/.copilot`, `~/.claude`, ….
+ */
+export function fakeUserHomeEnv(home: string): NodeJS.ProcessEnv {
+  return {
+    HOME: home,
+    USERPROFILE: home,
+    ...Object.fromEntries(HOME_OVERRIDE_ENV_VARS.map((name) => [name, ""])),
+  };
+}
+
 function applyEnv(values: Readonly<Record<string, string | undefined>>): void {
   for (const [name, value] of Object.entries(values)) {
     if (value === undefined) delete process.env[name];

@@ -3,6 +3,7 @@ import * as path from "path";
 import * as fs from "fs";
 import * as os from "os";
 import { makeTempDir, removeTempDir } from "../../helpers/tempWorkspace";
+import { useFakeUserHome } from "../../helpers/fakeUserHome";
 import {
   ClaudeLogParser,
   normalizeClaudeWorkspacePath,
@@ -10112,6 +10113,24 @@ suite("Antigravity subagent attribution", () => {
 });
 
 suite("QwenLogParser", () => {
+  // Sidechain fixtures are written under `~/.qwen/projects`, where the parser
+  // reads them. Point the home at a temp dir so they never land in (or leave
+  // an empty `projects` folder in) the developer's real ~/.qwen.
+  let fakeHome: string | undefined;
+  let restoreHome: (() => void) | undefined;
+  setup(() => {
+    fakeHome = fs.mkdtempSync(path.join(os.tmpdir(), "qwen-home-"));
+    restoreHome = useFakeUserHome(fakeHome);
+  });
+  teardown(() => {
+    restoreHome?.();
+    restoreHome = undefined;
+    if (fakeHome) {
+      fs.rmSync(fakeHome, { recursive: true, force: true });
+      fakeHome = undefined;
+    }
+  });
+
   test("classifies bridged, bare and background agent calls as subagent spawns", () => {
     const parser = new QwenLogParser();
     const calls = [

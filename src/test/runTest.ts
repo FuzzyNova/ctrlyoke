@@ -75,6 +75,16 @@ async function runShard(
   const userDataDir = await fs.mkdtemp(
     path.join(os.tmpdir(), `ctrlyoke-ud-${index}-`)
   );
+  // VS Code's built-in AI features start a Copilot agent host in the test
+  // instance, which creates its home (chats, logs, session-state) in the real
+  // ~/.copilot even when no test touches Copilot. Turn them off, as the dev
+  // host does (scripts/reset-dev-tempdir.mjs).
+  await fs.mkdir(path.join(userDataDir, "User"), { recursive: true });
+  await fs.writeFile(
+    path.join(userDataDir, "User", "settings.json"),
+    JSON.stringify({ "chat.disableAIFeatures": true }, null, 2),
+    "utf8"
+  );
   const stallReportPath = path.join(stateHome, "event-loop-stall.txt");
   // On macOS `os.tmpdir()` is `/var/folders/...`, a symlink to `/private/var/...`,
   // and Git (like `fs.realpath`) always reports the resolved form. Tests that

@@ -3,7 +3,7 @@ import { execFileSync } from "child_process";
 import * as fs from "fs/promises";
 import * as os from "os";
 import * as path from "path";
-import { suite, test } from "mocha";
+import { setup, suite, teardown, test } from "mocha";
 import { CopilotHarnessAdapter } from "../../core/harness/copilot/CopilotHarnessAdapter";
 import {
   EXECUTION_MODES,
@@ -15,6 +15,7 @@ import {
 import type { PromptStep } from "../../types/CtrlYokeTypes";
 import type { ResolvedProperties } from "../../types/ExecutionPropertyTypes";
 import { makeTempDir, removeTempDir } from "../helpers/tempWorkspace";
+import { useFakeUserHome } from "../helpers/fakeUserHome";
 import { getCopilotHomeDir } from "../../utils/HarnessHome";
 import { HarnessAdapterUtils } from "../../core/harness/shared/HarnessAdapterUtils";
 
@@ -33,6 +34,23 @@ function createProperties(
 }
 
 suite("CopilotHarnessAdapter", () => {
+  // Several tests apply a step's mutations, and the first Copilot step in a
+  // process installs ctrlyoke's statusline: launcher scripts in
+  // ~/.ctrlyoke/bin and a `statusLine` in ~/.copilot/settings.json. Give every
+  // test a fake home so none of that reaches the developer's real files.
+  let fakeHome: string | undefined;
+  let restoreHome: (() => void) | undefined;
+  setup(() => {
+    fakeHome = makeTempDir("copilot-adapter-home-");
+    restoreHome = useFakeUserHome(fakeHome);
+  });
+  teardown(() => {
+    restoreHome?.();
+    restoreHome = undefined;
+    removeTempDir(fakeHome);
+    fakeHome = undefined;
+  });
+
   test("uses piped stdin for non-empty headless prompts without --prompt", () => {
     const provider = new CopilotHarnessAdapter();
     assert.strictEqual(provider.config.inlinesGeneratedPromptOnStdin, true);
@@ -302,42 +320,53 @@ suite("CopilotHarnessAdapter", () => {
   });
 
   test("reads session state from the --config-dir a step passes", async () => {
-    const provider = new CopilotHarnessAdapter();
-    const workspaceRoot = process.cwd();
-    const plan = (additionalArgs?: string) =>
-      provider.planCliArgs(
-        { prompt: "moved home" } as PromptStep,
-        false,
-        workspaceRoot,
-        workspaceRoot,
-        undefined,
-        {
-          promptIndex: 0,
-          allPrompts: [],
-          workingFilePath: "workflow.ctrlyoke.json",
-          resolvedProperties: { ...createProperties(), additionalArgs },
-        }
+    // Applying the step's mutations installs ctrlyoke's statusline (launcher
+    // scripts in ~/.ctrlyoke/bin, settings in ~/.copilot), so run them against
+    // a fake home and a temp workspace, never the developer's real ones.
+    const sandbox = makeTempDir("copilot-config-");
+    const restoreHome = useFakeUserHome(path.join(sandbox, "home"));
+    try {
+      const provider = new CopilotHarnessAdapter();
+      const workspaceRoot = path.join(sandbox, "workspace");
+      await fs.mkdir(workspaceRoot, { recursive: true });
+      const plan = (additionalArgs?: string) =>
+        provider.planCliArgs(
+          { prompt: "moved home" } as PromptStep,
+          false,
+          workspaceRoot,
+          workspaceRoot,
+          undefined,
+          {
+            promptIndex: 0,
+            allPrompts: [],
+            workingFilePath: "workflow.ctrlyoke.json",
+            resolvedProperties: { ...createProperties(), additionalArgs },
+          }
+        );
+      const apply = async (additionalArgs?: string) => {
+        const preparation = await plan(additionalArgs);
+        for (const mutation of preparation.mutations) await mutation.apply();
+        return preparation;
+      };
+
+      const absolute = path.join(sandbox, "copilot-config-dir");
+      const preparation = await apply(`--config-dir "${absolute}"`);
+      assert.ok(preparation.cliArgs.includes("--config-dir"));
+      assert.strictEqual(provider.logParser.getHomeDir(), absolute);
+
+      await apply("--config-dir=relative/home --config-dir=last/home");
+      assert.strictEqual(
+        provider.logParser.getHomeDir(),
+        path.resolve(workspaceRoot, "last/home")
       );
-    const apply = async (additionalArgs?: string) => {
-      const preparation = await plan(additionalArgs);
-      for (const mutation of preparation.mutations) await mutation.apply();
-      return preparation;
-    };
 
-    const absolute = path.join(os.tmpdir(), "copilot-config-dir");
-    const preparation = await apply(`--config-dir "${absolute}"`);
-    assert.ok(preparation.cliArgs.includes("--config-dir"));
-    assert.strictEqual(provider.logParser.getHomeDir(), absolute);
-
-    await apply("--config-dir=relative/home --config-dir=last/home");
-    assert.strictEqual(
-      provider.logParser.getHomeDir(),
-      path.resolve(workspaceRoot, "last/home")
-    );
-
-    // The next step without the flag goes back to COPILOT_HOME / ~/.copilot.
-    await apply();
-    assert.strictEqual(provider.logParser.getHomeDir(), getCopilotHomeDir());
+      // The next step without the flag goes back to COPILOT_HOME / ~/.copilot.
+      await apply();
+      assert.strictEqual(provider.logParser.getHomeDir(), getCopilotHomeDir());
+    } finally {
+      restoreHome();
+      removeTempDir(sandbox);
+    }
   });
 
   test("uses a unique OTel path per invocation and cleans up every path", async () => {

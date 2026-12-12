@@ -4,6 +4,7 @@ import * as os from "os";
 import * as path from "path";
 import { suite, teardown, test } from "mocha";
 import { runCli } from "./helpers/cliProcess";
+import { fakeUserHomeEnv } from "../helpers/fakeUserHome";
 import { PromptFileParser } from "../../core/PromptFileParser";
 import { VarSubstitutor } from "../../utils/VarSubstitutor";
 import { DOCS_URLS } from "../../types/DashboardConstants";
@@ -625,7 +626,8 @@ suite("CLI dry-run process", () => {
 
     const blocked = await runCli(
       ["run", workflow, "--dry-run", "--json", "--cwd", root],
-      root
+      root,
+      fakeUserHomeEnv(path.join(root, ".home"))
     );
     assert.strictEqual(blocked.code, 2, blocked.stderr);
     assert.match(
@@ -647,14 +649,16 @@ suite("CLI dry-run process", () => {
 
     const trusted = await runCli(
       ["trust-workflow-external-roots", workflow, "--cwd", root, "--yes"],
-      root
+      root,
+      fakeUserHomeEnv(path.join(root, ".home"))
     );
     assert.strictEqual(trusted.code, 0, trusted.stderr);
     assert.doesNotMatch(trusted.stdout, /\[y\/N\]/u);
 
     const allowed = await runCli(
       ["run", workflow, "--dry-run", "--json", "--cwd", root],
-      root
+      root,
+      fakeUserHomeEnv(path.join(root, ".home"))
     );
     assert.strictEqual(allowed.code, 0, allowed.stderr);
   });
@@ -684,7 +688,8 @@ suite("CLI dry-run process", () => {
 
     const workspaceRoots = await runCli(
       ["run", workflow, "--dry-run", "--json", "--cwd", root],
-      root
+      root,
+      fakeUserHomeEnv(path.join(root, ".home"))
     );
     assert.strictEqual(workspaceRoots.code, 2, workspaceRoots.stderr);
     const rootsReport = JSON.parse(workspaceRoots.stdout) as {
@@ -696,7 +701,8 @@ suite("CLI dry-run process", () => {
 
     const trustRoots = await runCli(
       ["trust-external-roots", "--cwd", root, "--yes"],
-      root
+      root,
+      fakeUserHomeEnv(path.join(root, ".home"))
     );
     assert.strictEqual(trustRoots.code, 0, trustRoots.stderr);
     await fs.writeFile(
@@ -706,7 +712,8 @@ suite("CLI dry-run process", () => {
     );
     const workspaceSettings = await runCli(
       ["run", workflow, "--dry-run", "--json", "--cwd", root],
-      root
+      root,
+      fakeUserHomeEnv(path.join(root, ".home"))
     );
     assert.strictEqual(workspaceSettings.code, 2, workspaceSettings.stderr);
     const settingsReport = JSON.parse(workspaceSettings.stdout) as {
@@ -737,7 +744,8 @@ suite("CLI dry-run process", () => {
 
     const workspaceTrust = await runCli(
       ["trust-external-roots", "--cwd", root, "--yes"],
-      root
+      root,
+      fakeUserHomeEnv(path.join(root, ".home"))
     );
     assert.strictEqual(workspaceTrust.code, 0, workspaceTrust.stderr);
 
@@ -752,7 +760,8 @@ suite("CLI dry-run process", () => {
     );
     const nullResult = await runCli(
       ["run", nullWorkflow, "--dry-run", "--json", "--cwd", root],
-      root
+      root,
+      fakeUserHomeEnv(path.join(root, ".home"))
     );
     assert.strictEqual(nullResult.code, 0, nullResult.stderr);
 
@@ -764,7 +773,8 @@ suite("CLI dry-run process", () => {
     );
     const inheritedResult = await runCli(
       ["run", inheritedWorkflow, "--dry-run", "--json", "--cwd", root],
-      root
+      root,
+      fakeUserHomeEnv(path.join(root, ".home"))
     );
     assert.strictEqual(inheritedResult.code, 0, inheritedResult.stderr);
   });

@@ -4,6 +4,7 @@ import * as os from "os";
 import * as path from "path";
 import { suite, teardown, test } from "mocha";
 import { runCli } from "./helpers/cliProcess";
+import { fakeUserHomeEnv } from "../helpers/fakeUserHome";
 
 const temporaryRoots: string[] = [];
 
@@ -32,6 +33,7 @@ suite("CLI workflow property overrides", () => {
     const logPath = path.join(root, "spawned-harness.txt");
     const env = {
       CTRLYOKE_HOME: path.join(root, "state"),
+      ...fakeUserHomeEnv(path.join(root, "home")),
       CTRLYOKE_FAKE_HARNESS_LOG: logPath,
       PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}`,
     };
@@ -241,6 +243,7 @@ suite("CLI workflow property overrides", () => {
       root,
       {
         CTRLYOKE_HOME: path.join(root, "state"),
+        ...fakeUserHomeEnv(path.join(root, "home")),
         PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}`,
       }
     );

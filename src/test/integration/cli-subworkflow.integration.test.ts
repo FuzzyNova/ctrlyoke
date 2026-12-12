@@ -5,6 +5,7 @@ import * as os from "os";
 import * as path from "path";
 import { suite, teardown, test } from "mocha";
 import { runCli } from "./helpers/cliProcess";
+import { fakeUserHomeEnv } from "../helpers/fakeUserHome";
 import { projectKey } from "../../utils/ProjectStatePaths";
 import * as WorkflowPaths from "../../utils/WorkflowPaths";
 import { WorkingFileManager } from "../../core/WorkingFileManager";
@@ -1009,7 +1010,7 @@ suite("CLI sub-workflow runs", () => {
       ],
       finalStep: { type: "script", name: "wrap", script: markerScript("wrap") },
     });
-    // The first Copilot run in a COPILOT_HOME may print a one-time statusline
+    // The first Copilot run in a home may print a one-time statusline
     // notice, depending on the user's statusline settings. Spend it here so
     // the golden comparison below never depends on test order or machine.
     const warmUp = await runCli(
@@ -2064,8 +2065,8 @@ async function fakeCopilotEnv(root: string): Promise<NodeJS.ProcessEnv> {
   return {
     CTRLYOKE_HOME: path.join(root, "state"),
     // ctrlyoke installs its statusline into Copilot's settings on the first
-    // Copilot run. Without this it wrote the developer's real ~/.copilot.
-    COPILOT_HOME: path.join(root, "copilot-home"),
+    // Copilot run. Without a fake home it wrote the developer's real ~/.copilot.
+    ...fakeUserHomeEnv(path.join(root, "home")),
     PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}`,
   };
 }
