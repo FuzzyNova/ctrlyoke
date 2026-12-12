@@ -7,7 +7,7 @@
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-export const REMOTE_ACCESS_TRIAL_DAYS = 14;
+const REMOTE_ACCESS_TRIAL_DAYS = 14;
 export const REMOTE_ACCESS_TRIAL_MS = REMOTE_ACCESS_TRIAL_DAYS * DAY_MS;
 export const REMOTE_ACCESS_TRIAL_START_KEY =
   "ctrlyoke.remoteAccessTrialStartedAt";

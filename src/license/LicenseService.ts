@@ -144,9 +144,9 @@ export interface LicenseServiceOptions {
   /** Test seam for the stable machine fingerprint. */
   readonly machineFingerprint?: string | (() => Promise<string>);
   /**
-   * Where the remote-access trial start is kept: the machine-wide file on every
-   * Node host (`createMachineTrialStateStore`), plus `globalState` in the
-   * extension. Without one, remote access fails closed.
+   * Where the remote-access trial start is kept: `globalState` in the
+   * extension, the CLI's trial file on Node hosts (`createNodeLicenseService`).
+   * Without one, remote access fails closed.
    */
   readonly trialState?: LicenseTrialStateStore;
   /** Test seams for the owned background refresh schedule. */

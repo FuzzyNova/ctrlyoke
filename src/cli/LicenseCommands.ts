@@ -1,5 +1,5 @@
 import { LICENSE_TIERS, LicenseService } from "../license/LicenseService";
-import { createNodeLicenseService } from "../license/MachineTrialState";
+import { createNodeLicenseService } from "../license/CliTrialState";
 import { LICENSE_SOURCES, type LicenseSource } from "../license/LicenseSources";
 import {
   createNodeSecretStore,

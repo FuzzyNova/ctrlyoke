@@ -22,7 +22,7 @@ import { CompositeUserFeedbackSink } from "../core/CompositeUserFeedbackSink";
 import { HostedWebSocketUserFeedbackSink } from "../server/HostedWebSocketUserFeedbackSink";
 import { resolveServerToken, ServerTokenStore } from "./ServerTokenStore";
 import type { LicenseService } from "../license/LicenseService";
-import { createNodeLicenseService } from "../license/MachineTrialState";
+import { createNodeLicenseService } from "../license/CliTrialState";
 import { CompletionCore } from "../completions/CompletionCore";
 import {
   WorkspaceFileIndex,

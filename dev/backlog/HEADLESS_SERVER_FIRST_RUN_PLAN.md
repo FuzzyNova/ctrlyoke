@@ -60,7 +60,7 @@ activate`, `CTRLYOKE_LICENSE_KEY_FILE`, and Remote Session use.
 
 ### 1. A persistent trial store for Node hosts (done)
 
-Implemented in `src/license/MachineTrialState.ts`, with the trial constants and
+Implemented in `src/license/CliTrialState.ts`, with the trial constants and
 days-left arithmetic in the Node-free `src/license/RemoteAccessTrial.ts` (shared
 with the dashboard's License tab).
 
@@ -83,11 +83,12 @@ with the dashboard's License tab).
 - `createNodeLicenseService(secretStore)` is the only way Node hosts build the
   service (`NodeHostServices`, `ServerCommand`'s pre-start check,
   `LicenseCommands`).
-- **One trial per machine.** The extension uses
-  `createMachineTrialStateStore(context.globalState)`, an
-  `EarliestTrialStateStore` over the file and `globalState`: it reads the
-  earlier start and writes both. A trial the extension started before this
-  file existed therefore still counts for `ctrlyoke server`.
+- **One trial per installation.** LICENSE 2.5 §2(d) counts the extension and
+  the CLI on a machine as separate installations, so they keep separate trials:
+  the extension in `globalState`, every CLI copy in this file. An earlier
+  version of this step shared one trial across both (earliest start wins). It
+  was reverted because counsel advised that applying a per-machine trial to
+  copies obtained under v2.4 would need affirmative acceptance (memo Q1/R1).
 
 With only this step, the original scenario works: `canUseRemoteAccess()` is
 true while the trial is unused, so the bind is not coerced and the certificate
@@ -178,12 +179,19 @@ the same API backed by the license socket, so the component needs no fork.
 ### 4. HTTPS in gate mode
 
 If `--https` (or `server.tls.enabled`) was requested, generate the
-certificate and serve TLS **even when not entitled**. Otherwise the gate takes
-a license key over plain HTTP on the LAN. Encryption here protects the key; it
-is not the Pro "HTTPS for remote connections" feature. This needs the license
-wording in the next section. `checkHttpsRemoteAccess` then stops being a gate,
-and its useful part, the message about the unreadable secret store, moves into
-the banner.
+certificate and serve TLS **even when not entitled**. Encryption here protects
+the key; it is not the Pro "HTTPS for Remote Dashboard Access" feature
+(LICENSE 2.5 §§1, 2(e)). `checkHttpsRemoteAccess` then stops being a gate, and
+its useful part, the message about the unreadable secret store, moves into the
+banner.
+
+**Over plain HTTP the gate never accepts credentials.** Counsel's checklist
+requires HTTPS or "a secure licensing route". A gate served over HTTP to a
+remote client shows license status, disables the key field and the license-file
+import (the server also rejects `ACTIVATE_LICENSE_KEY` and
+`IMPORT_LICENSE_FILE` from such a socket), and tells the user to run
+`ctrlyoke license activate` in a terminal on the machine, or restart the server
+with `--https`. Loopback clients are unaffected.
 
 ### 5. The extension host
 
@@ -212,10 +220,14 @@ the counsel memo with the proposed wording and open questions is at
    It must never show anything from the user's workspace.
 2. **C2**: HTTPS is Pro only "for Remote Dashboard Access", so TLS on the gate
    is free.
-3. **C3**: the trial names HTTPS, and there is one trial per Host Machine,
-   shared by the extension and the CLI (design step 1). If counsel answers Q1
-   by keeping "per installation", drop the extension's earliest-wins composite
-   store and give each host its own trial.
+3. **C3**: the trial names HTTPS and stays per installation, with the
+   extension and the CLI counted as separate installations (round 2 change
+   R1). Generating certificates while the trial is unused doesn't start it
+   (R3). The startup certificate generation in `ServerCommand` relies on that.
+4. **When the page appears (R2)**: only when no Pro License covers the
+   installation and its trial has ended or can't be verified. With an unused
+   trial, a remote client gets the full dashboard and starts the trial. The
+   gate must follow that rule, or the trial could never start.
 
 The gate (step 3) must ship in a release that carries 2.5, never earlier.
 
@@ -227,23 +239,25 @@ first.
 1. **Messaging** (done): the startup line names `ctrlyoke license activate`
    and `CTRLYOKE_LICENSE_KEY_FILE`.
 2. **CLI trial** (done): `FileTrialStateStore`, `createNodeLicenseService`,
-   the extension's `EarliestTrialStateStore`, and the banner lines. This alone
-   fixes the reported first-run scenario.
-3. **LICENSE 2.5**: drafted and sent to counsel; adopt per `legal/README.md`.
-   It can be published as soon as it is approved, ahead of phase 4.
+   and the banner lines. This alone fixes the reported first-run scenario.
+3. **LICENSE 2.5**: counsel's round 1 is done; the round 2 changes (R1–R4 in
+   the memo) await final approval. Adopt per `legal/README.md`. It can be
+   published as soon as it is approved, ahead of phase 4.
 4. **Gate mode and TLS in gate mode** (sections 3–5), shipped no earlier than
    2.5, in 0.12.0.
 
 ## Tests
 
-- Done for phases 1–2: `MachineTrialState.test.ts` (file store, composite,
-  LicenseService on the file store, days left) and `ServerCommand.test.ts`
+- Done for phases 1–2: `CliTrialState.test.ts` (file store, LicenseService
+  on the file store, days left) and `ServerCommand.test.ts`
   (status per state, banner placement).
 - Phase 4, `CtrlYokeHostedServer`: an unentitled remote client gets the gate HTML on a
   page route, 403 on `/ws`, `/ws/lsp`, API routes and `/cert`, and a working
   `/ws/license`. A loopback client is unaffected. A broadcast from the hub never
   reaches a `/ws/license` socket. Entitlement change sends
-  `LICENSE_GATE_ENTITLED`. The rate limit triggers.
+  `LICENSE_GATE_ENTITLED`. The rate limit triggers. Over plain HTTP the gate
+  socket rejects key and license-file messages. With an unused trial a remote
+  client gets the dashboard, not the gate.
 - `ServerCommand`: banner line per state. No bind coercion; certificate
   generated when `--https` is passed without entitlement (phase 4).
 - UI: `LicenseGateView` renders `LicenseSection` and the purchase link, and
@@ -253,8 +267,9 @@ first.
 
 - Done for phases 1–2: `docs/cli/server.md` (trial on first network bind,
   terminal activation for headless hosts, `--bind` row), `docs/pro/index.md`
-  (one trial per computer), and `CHANGELOG.md` **Changed** / **Fixed** under
-  Unreleased.
+  (separate extension and CLI trials, where the CLI's is kept, and why another
+  home folder or container doesn't get a new one), and `CHANGELOG.md`
+  **Changed** / **Fixed** under Unreleased.
 - Phase 4: `docs/cli/server.md` and `docs/pro/remote-access.md` describe what
   an expired-trial remote browser sees (the activation page), and "Activate a
   license at startup" gains the browser route. Rewrite the phase 1–2 changelog

@@ -21,7 +21,7 @@ import {
   type NodeSecretStore,
 } from "../platform/NodeSecretStore";
 import type { LicenseService } from "../license/LicenseService";
-import { createNodeLicenseService } from "../license/MachineTrialState";
+import { createNodeLicenseService } from "../license/CliTrialState";
 import { remoteAccessTrialDaysLeft } from "../license/RemoteAccessTrial";
 import {
   applyEnvironmentLicenseKey,

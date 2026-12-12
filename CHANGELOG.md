@@ -9,12 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- The 14-day remote-access trial is now one per computer, shared by the VS Code extension and `ctrlyoke server`. Its start is recorded in `license/trial.json` in your ctrlyoke home folder, and a trial the extension started earlier still counts. See [Try remote access free](https://ctrlyoke.dev/docs/pro/#try-remote-access-free).
 - `ctrlyoke server` bound to a network address now says in its startup output whether the remote-access trial is waiting to start or how many days are left. When remote access isn't available, it explains that the dashboard accepts connections only from that machine and names the ways to activate a license from the terminal: `ctrlyoke license activate` and `CTRLYOKE_LICENSE_KEY_FILE`.
 
 ### Fixed
 
-- `ctrlyoke server` now offers the remote-access trial. Before, it never did: a first `--bind <LAN address>` or `--https` without a Pro license fell back to localhost, which left a headless machine with no browser that could open the dashboard. See [`ctrlyoke server`](https://ctrlyoke.dev/docs/cli/server).
+- `ctrlyoke server` now offers the CLI's 14-day remote-access trial, separate from the VS Code extension's and recorded in `license/trial.json` in your ctrlyoke home folder. See [Try remote access free](https://ctrlyoke.dev/docs/pro/#try-remote-access-free). Before, it never did: a first `--bind <LAN address>` or `--https` without a Pro license fell back to localhost, which left a headless machine with no browser that could open the dashboard. See [`ctrlyoke server`](https://ctrlyoke.dev/docs/cli/server).
 
 ## [0.11.0] - 2026-12-11
 

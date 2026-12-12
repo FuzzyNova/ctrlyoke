@@ -1,20 +1,19 @@
 /**
- * Machine-wide storage for the remote-access Evaluation Trial.
+ * Storage for the companion CLI's remote-access Evaluation Trial.
  *
- * LICENSE §2(d) gives one trial per Host Machine, shared by every ctrlyoke
- * installation on it. The CLI and the extension therefore both record the
- * trial start in `<ctrlyokeStateHome>/license/trial.json`. The extension also
- * keeps its older `globalState` copy, and {@link EarliestTrialStateStore}
- * reads the earlier of the two, so a trial started before this file existed
- * still counts.
+ * LICENSE §2(d) gives each installation one trial, and counts the VS Code
+ * extension and the companion CLI on a Host Machine as separate installations.
+ * The extension keeps its trial in `globalState`. Every copy of the CLI on the
+ * machine (npm, the copy bundled in the VSIX, `npx`) records it in
+ * `<ctrlyokeStateHome>/license/trial.json`.
  *
  * Node-only.
  */
 
 import * as fs from "fs";
 import * as path from "path";
-import { writeFileAtomic } from "../utils/AtomicFileUtils";
 import { NODE_ERROR_CODES } from "../types/DashboardConstants";
+import { writeFileAtomic } from "../utils/AtomicFileUtils";
 import { hasErrnoCode } from "../utils/ErrorUtils";
 import {
   CURRENT_SCHEMA_VERSIONS,
@@ -33,7 +32,7 @@ interface TrialStateFile {
   values: Record<string, unknown>;
 }
 
-export function machineTrialStateFilePath(): string {
+function cliTrialStateFilePath(): string {
   return path.join(ctrlyokeStateHome(), "license", "trial.json");
 }
 
@@ -50,9 +49,7 @@ export class FileTrialStateStore implements LicenseTrialStateStore {
   private readonly cached = new Map<string, unknown>();
   private pendingWrite: Promise<void> = Promise.resolve();
 
-  constructor(
-    private readonly filePath: string = machineTrialStateFilePath()
-  ) {}
+  constructor(private readonly filePath: string = cliTrialStateFilePath()) {}
 
   get<T>(key: string): T | undefined {
     if (this.cached.has(key)) return this.cached.get(key) as T;
@@ -113,74 +110,11 @@ export class FileTrialStateStore implements LicenseTrialStateStore {
   }
 }
 
-/**
- * Combines trial stores: reads the earliest numeric value any of them holds
- * and writes to all of them. A store that fails to read is skipped while
- * another can still be read; when every store fails, the read throws so the
- * trial fails closed. A write succeeds when at least one store took it.
- */
-export class EarliestTrialStateStore implements LicenseTrialStateStore {
-  private readonly stores: readonly LicenseTrialStateStore[];
-
-  constructor(stores: readonly LicenseTrialStateStore[]) {
-    if (stores.length === 0) {
-      throw new Error("EarliestTrialStateStore needs at least one store.");
-    }
-    this.stores = stores;
-  }
-
-  get<T>(key: string): T | undefined {
-    let earliest: number | undefined;
-    let other: unknown;
-    let firstError: unknown;
-    let readable = false;
-    for (const store of this.stores) {
-      let value: unknown;
-      try {
-        value = store.get<unknown>(key);
-        readable = true;
-      } catch (error) {
-        firstError ??= error;
-        continue;
-      }
-      if (typeof value === "number" && Number.isFinite(value)) {
-        earliest = earliest === undefined ? value : Math.min(earliest, value);
-      } else if (value !== undefined) {
-        other ??= value;
-      }
-    }
-    if (!readable) throw firstError;
-    return (earliest ?? other) as T | undefined;
-  }
-
-  async update(key: string, value: unknown): Promise<void> {
-    const results = await Promise.allSettled(
-      this.stores.map((store) => Promise.resolve(store.update(key, value)))
-    );
-    if (results.every((result) => result.status === "rejected")) {
-      throw (results[0] as PromiseRejectedResult).reason;
-    }
-  }
-}
-
-/**
- * The trial store for a host: the machine-wide file, combined with the host's
- * own store when it has one (the extension's `globalState`).
- */
-export function createMachineTrialStateStore(
-  hostStore?: LicenseTrialStateStore
-): LicenseTrialStateStore {
-  const fileStore = new FileTrialStateStore();
-  return hostStore
-    ? new EarliestTrialStateStore([fileStore, hostStore])
-    : fileStore;
-}
-
 /** The license service every Node host (CLI, server) uses. */
 export function createNodeLicenseService(
   secretStore: SecretStore
 ): LicenseService {
   return new LicenseService(secretStore, {
-    trialState: createMachineTrialStateStore(),
+    trialState: new FileTrialStateStore(),
   });
 }

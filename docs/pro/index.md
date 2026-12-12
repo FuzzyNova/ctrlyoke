@@ -60,12 +60,19 @@ dashboard, so it stays free in VS Code remote development.
 
 ## Try remote access free
 
-Each computer gets a one-time 14-day remote-access trial, shared by the VS Code
-extension and [`ctrlyoke server`](/cli/server) on it. The 14 days start when a
+The VS Code extension and the [CLI's `ctrlyoke server`](/cli/server) each include
+a one-time 14-day remote-access trial on every computer. The 14 days start when a
 browser or phone first connects from another device, not when you install
-ctrlyoke or start the server. No credit card or account is required. After the
-trial, the local and `localhost` dashboard keeps working for free; only remote
-reach requires Pro.
+ctrlyoke, start the server, or set up its HTTPS certificate. No credit card or
+account is required. After the trial, the local and `localhost` dashboard keeps
+working for free; only remote reach requires Pro.
+
+Reinstalling, switching VS Code profiles, or running another copy of the CLI on
+the same computer doesn't start a new trial. The CLI records its trial in
+`license/trial.json` in your ctrlyoke home folder (`~/.ctrlyoke`, or the folder
+`CTRLYOKE_HOME` names). A container or a separate `CTRLYOKE_HOME` on the same
+computer has its own copy of that file, but it's still the same computer's CLI
+and doesn't get another trial.
 
 ## Buy Pro
 
