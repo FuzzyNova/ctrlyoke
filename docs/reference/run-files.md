@@ -632,12 +632,6 @@ Absolute path the workflow reference resolved to when the child launched.
 
 Child attempt number.
 
-### `resolvedWorkflowPath` {#step-runtime-resolvedworkflowpath}
-
-- **Type:** `string`
-
-Resolved child workflow path.
-
 ### `definition` {#step-runtime-definition}
 
 - **Type:** [Step runtime](#step-runtime)

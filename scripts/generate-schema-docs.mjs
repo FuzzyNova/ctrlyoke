@@ -1173,7 +1173,30 @@ function workflowRefTargets() {
   return targets;
 }
 
+/**
+ * A section can merge several definitions that share a field name (a step's
+ * sub-workflow metadata and its child-run record both carry
+ * `resolvedWorkflowPath`). One heading per name keeps anchors unique, which
+ * the VitePress build requires; the first definition's text is the one shown.
+ */
 function sectionProperties(workflowSchema, section) {
+  const seen = new Map();
+  return sectionPropertyList(workflowSchema, section).filter((property) => {
+    const earlier = seen.get(property.name);
+    if (!earlier) {
+      seen.set(property.name, property);
+      return true;
+    }
+    if (earlier.schema.type !== property.schema.type) {
+      throw new Error(
+        `Section "${section.id}" lists "${property.name}" twice with different types`
+      );
+    }
+    return false;
+  });
+}
+
+function sectionPropertyList(workflowSchema, section) {
   return (section.properties ?? []).flatMap(({ pointer, include }) => {
     const properties = resolvePointer(workflowSchema, pointer);
     const parent = resolvePointer(
