@@ -7,17 +7,19 @@
 [Previous approval memo](../implemented/LICENSE_2.4_LAWYER_REVIEW.md) ·
 [Headless server product plan](../backlog/HEADLESS_SERVER_FIRST_RUN_PLAN.md)
 
+Counsel review round 1 on 12-13-2026 added answers. Make any final changes before sending it back for final approval.
+
 **Requested decision.** Please approve the attached v2.5 text, companion summary, and rollout below. A single approval reply is sufficient if all three are acceptable. The proposed answers to Q1–Q3 are reflected in the draft.
 
 ## What is changing
 
 The v0.9.0, v0.10.0, and v0.11.0 release tags carry v2.4. The existing CLI server has no way to start the promised remote dashboard trial. An operator can activate Pro by running the licensing command over SSH, but opening the dashboard from a laptop through an SSH port forward requires Pro or an active trial. The planned release gives the extension and CLI a shared trial and, when the server cannot verify remote dashboard entitlement, offers a token-protected licensing page instead of the full dashboard.
 
-| Change | Proposed treatment |
-| --- | --- |
-| C1 · License Activation Page (§§1, 2(e), 16(e)) | The page is a Free Tier capability and falls outside Remote Dashboard Access, including through a port forward or tunnel. It can show license status, accept a key or signed license file, manage machines activated under the license, and link to purchasing and activation help. Workflow and workspace access remain subject to the existing entitlement rules. |
-| C2 · HTTPS (§§1, 2(d)–(e)) | HTTPS and self-signed certificate generation are Pro features when used for Remote Dashboard Access, and are included in its trial. Both can be used for licensing on the activation page or for dashboard access on the Host Machine. |
-| C3 · Trial (§§2(d), 4(c)) | The first use of Remote Dashboard Access starts a single 14-day trial shared by all installations on that Host Machine. A qualifying cloud instance or cloud development environment is its own Host Machine. Local VMs, containers, and subsystems share the physical machine’s trial. A user may evaluate on a distinct Host Machine. Reinstalling or changing users or profiles cannot renew a trial. |
+| Change                                          | Proposed treatment                                                                                                                                                                                                                                                                                                                                                                                       |
+| ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| C1 · License Activation Page (§§1, 2(e), 16(e)) | The page is a Free Tier capability and falls outside Remote Dashboard Access, including through a port forward or tunnel. It can show license status, accept a key or signed license file, manage machines activated under the license, and link to purchasing and activation help. Workflow and workspace access remain subject to the existing entitlement rules.                                      |
+| C2 · HTTPS (§§1, 2(d)–(e))                      | HTTPS and self-signed certificate generation are Pro features when used for Remote Dashboard Access, and are included in its trial. Both can be used for licensing on the activation page or for dashboard access on the Host Machine.                                                                                                                                                                   |
+| C3 · Trial (§§2(d), 4(c))                       | The first use of Remote Dashboard Access starts a single 14-day trial shared by all installations on that Host Machine. A qualifying cloud instance or cloud development environment is its own Host Machine. Local VMs, containers, and subsystems share the physical machine’s trial. A user may evaluate on a distinct Host Machine. Reinstalling or changing users or profiles cannot renew a trial. |
 
 ## Recommended answers
 
