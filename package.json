@@ -793,6 +793,7 @@
     "dev:webview": "npm run generate-custom-icons && vite --config src/ui/webview-react/vite.config.ts",
     "dev:host:start": "node scripts/dev-host.mjs start",
     "dev:host:stop": "node scripts/dev-host.mjs stop",
+    "dev:license-gate": "node scripts/dev-license-gate.mjs",
     "dev:host:profile": "node scripts/profile-dev-host.mjs",
     "dev:host:profile:startup": "node scripts/profile-dev-host.mjs --launch shared",
     "dev:host:restart": "node scripts/dev-host.mjs restart",
