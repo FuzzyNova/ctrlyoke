@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Tested with Copilot CLI 1.0.125, Claude Code 2.1.346, Codex CLI 0.177.3, OpenCode 2.5.1, Qwen Code 0.29.9 and Antigravity CLI 1.5.30.
 - **The browser dashboard's Server tab has every server setting.** A browser can now change the port, fallback ports, bind address, public hostname, and HTTPS settings, generate a certificate, regenerate the token, and restart the server, so a `ctrlyoke server` machine no longer needs its settings file edited by hand. It still can't stop the server. Before a restart that would change its own address or cut it off, the browser asks, and afterward it shows the new address. **Enable on launch** is hidden for `ctrlyoke server`, which never read it.
 - Changing the bind address, public hostname, or HTTPS settings, generating a certificate, and showing the QR code no longer need Pro or an active remote-access trial. Without one, other devices that reach the server get only the license activation page.
 - `ctrlyoke server` flags such as `--port`, `--bind`, and `--https` are now starting values: changing that setting in the dashboard replaces the flag's value for the rest of the process. A flag you leave out no longer pins the setting's value for the process, so a saved change applies at the next restart.

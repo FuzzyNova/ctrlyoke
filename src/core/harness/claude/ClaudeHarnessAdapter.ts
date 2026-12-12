@@ -193,7 +193,7 @@ export class ClaudeHarnessAdapter implements IHarnessAdapter {
     npmPackage: "@anthropic-ai/claude-code",
     versionPolicy: {
       minimum: "2.1.94",
-      testedWith: "2.1.345",
+      testedWith: "2.1.346",
       updateCommand: "claude update",
     },
     shouldStreamHeadlessOutput: true,
