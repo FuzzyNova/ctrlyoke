@@ -10,11 +10,11 @@ without the standalone shim: `buildHtml` injects `window.__ctrlyokeLicenseGate`
 and `main.tsx` installs `licenseGateTransport` as `window.vscodeApi` over
 `/ws/license`, so `LicenseSection` is reused through a `licenseGate` prop. The
 `BindAddressFallbackInfo` chain is removed; the Server tab shows
-`LICENSE_UI.REMOTE_CLIENTS_GATED` instead. Still open: the dashboard's settings
-writes for `server.bindAddress` and HTTPS certificate generation in the
-extension still require remote-access entitlement (`DashboardSettingsSync`), so
-an unentitled extension user can't newly switch to a network bind from the UI;
-decide whether that should open up now that the gate exists.
+`LICENSE_UI.REMOTE_CLIENTS_GATED` instead.
+
+Phase 5 (the Server tab for every client and host) is planned below in
+[The Server tab for every client](#6-the-server-tab-for-every-client); it opens
+up the server settings that still require remote-access entitlement.
 
 ## Problem
 
@@ -213,6 +213,168 @@ gets gate mode too. `BindAddressFallbackInfo` and its two consumers
 are gated" notice. The upsell notification (`notifyRemoteAccessBlocked`)
 stays, and fires on the first gated request.
 
+### 6. The Server tab for every client
+
+**Why.** A `ctrlyoke server` user has no VS Code panel. Their only way to change
+the port, bind address, public hostname or HTTPS today is `settings.json` or a
+restart with different flags, because the browser dashboard hides those rows
+(`!isStandalone` in `ServerSection.tsx`). Separately, the extension still
+refuses those writes without remote-access entitlement, which made sense
+before the activation page existed and doesn't now.
+
+**Decided (Nathan, 2026-12-12):**
+
+- Server settings are no longer gated on remote access. Without entitlement
+  the only browser that can reach the full Server tab is a local one, and it
+  keeps working after any of these changes; other devices get the activation
+  page. The rows keep their "Pro feature" labels.
+- Every Server tab setting is editable from a remote browser too. Most take
+  effect on the next start, and a warning covers a change that could lock the
+  user out.
+- A remote browser can't stop the server. Every client can restart it, so a
+  changed setting can take effect.
+
+#### 6a. Remove the remote-access gates on server settings
+
+- `DashboardSettingsSync.handleUpdateGlobalSetting`: drop the
+  `isRemoteAccessWrite` check (`REMOTE_TLS_SETTING_KEYS`, a non-loopback
+  `server.bindAddress`, a non-empty `server.publicHostname`). Icon colors keep
+  their `isPro` check: they are a Pro feature, not remote access.
+- `DashboardSettingsSync.handleGenerateServerCert`: drop the entitlement check,
+  as `ctrlyoke server --https` already did in phase 4.
+- `ServerSection.tsx`: drop `disabled={!licenseAccess.hasRemoteAccess}` from the
+  HTTPS block, certificate generation and download, public hostname and the
+  QR button. The QR code and the certificate download point at a URL that
+  serves the activation page to an unentitled device, which is fine. Reword
+  the upsell notes from "available with Pro" to "other devices get the
+  license activation page until you activate Pro" (`LICENSE_UI`).
+- Both gates shipped in 0.11.0, so this is a **Changed** entry.
+
+#### 6b. Show the Server tab to remote browsers
+
+The browser gets every row the panel gets, except:
+
+| Row                                 | Remote browser                   | Why                                                                         |
+| ----------------------------------- | -------------------------------- | --------------------------------------------------------------------------- |
+| Stop server                         | Hidden                           | It would cut off the browser asking, with no way back from it.              |
+| Start server                        | Hidden                           | A browser is only connected while the server runs.                          |
+| Restart server                      | Shown                            | New (6d).                                                                   |
+| Enable on launch (`autoStart`)      | Shown on the extension host only | `ctrlyoke server` never reads it. Hide it on the CLI host for every client. |
+| URL, copy, QR, regenerate token     | Shown                            | Useful for opening the dashboard on a phone from a laptop browser.          |
+| Port, fallback ports, bind address  | Shown                            | With the lockout warnings in 6c.                                            |
+| Public hostname, HTTPS, certificate | Shown                            | With the lockout warnings in 6c.                                            |
+
+The client needs two facts it doesn't have today, sent on connect (an additive
+field on the existing settings or server-info message, not a new protocol):
+
+- **The host kind** (`HOST_KINDS.STANDALONE` or the extension), to hide
+  `autoStart` on the CLI host. The webview has no `hostKind` today.
+- **Whether this browser is local** (`isLoopbackClientAddress` of its socket),
+  because the lockout warnings in 6c apply only to a remote browser. A local
+  browser can't lock itself out of a server it reaches over loopback.
+
+`isStandalone` keeps meaning "this is the browser dashboard". Replace each
+`!isStandalone &&` on the Server tab with a named capability, so the reason
+for each hidden row is in one place.
+
+#### 6c. Pending restart and lockout warnings
+
+- **Pending changes.** The server records the settings it started with. When the
+  saved settings differ in a restart-only field (`port`, `fallbackPorts`,
+  `bindAddress`, `publicHostname`, `tls.*`, the token), the Server tab shows a
+  "Restart the server to apply: <fields>" bar with the Restart button. Theme
+  and icon colors apply immediately and never show it.
+- **Lockout warnings**, shown next to the row and repeated in a confirmation
+  when a remote browser presses Restart:
+  - `bindAddress` set to a loopback address: "This device can't reconnect after
+    the restart. Only a browser on <machine> can." The one change that cuts a
+    remote browser off for good; recovering needs the machine's terminal.
+  - `port` or `fallbackPorts`: the address changes, so bookmarks and the
+    home-screen app on every device stop working.
+  - `tls.enabled` turned off from an HTTPS page, or on from an HTTP page: the
+    address scheme changes, and a home-screen app installed from the old
+    address stops working. Turning it on: devices must trust the new
+    certificate first (link to the download).
+  - `publicHostname` with HTTPS: the certificate doesn't name the new host
+    until it is regenerated; offer "Generate certificate" next to it.
+  - Regenerate token: every device, including this one, needs the new link
+    after the restart.
+
+#### 6d. Restart server
+
+- `HostedServerControl` gains `restart()`. The extension implements it with a
+  new command, `ctrlyoke.restartServer` (an additive command ID): stop and
+  start with the current settings. The Server tab in the panel shows Restart
+  next to Stop while the server runs.
+- The CLI host gets a `HostedServerControl` for the first time
+  (`NodeHostServices` passes none today). `restart()` disposes the
+  `CtrlYokeHostedServer`, re-resolves the server settings, creates a new one on
+  the same hub, endpoint and orchestrator, listens, and reprints the startup
+  banner (URL, QR, remote-access line) to the terminal. Workflows keep running:
+  verify that nothing in `CtrlYokeHostedServer.dispose()` reaches past the
+  server (it only removes its clients from the hub today).
+- **A failed restart must not leave a headless machine with no server.** If
+  the new `listen()` fails (port taken under `--strict-port`, an unreadable
+  certificate, an address not on this machine), start again with the settings
+  the server was running with, then report the failure to the terminal and to
+  the clients that reconnect. Same on the extension host.
+- **Sending the browser to the new address.** Before closing, the server sends
+  every dashboard socket a `SERVER_RESTARTING` message with the URL it expects
+  to listen on (same token unless regenerated). A client whose address is
+  unchanged reconnects as it does after any drop. A client whose address
+  changed shows "The server moved to <url>" with an Open link and the QR code;
+  it can't probe a different origin reliably before navigating (an untrusted
+  certificate fails the fetch), so it doesn't navigate on its own. With
+  fallback ports the final port isn't known in advance: the message carries
+  the first port it will try, and the banner on the terminal stays the source
+  of truth.
+
+#### 6e. CLI flags and the saved settings
+
+Today `serverCommand` puts `port`, `fallbackPorts`, `bindAddress` and `tls` in
+the CLI overlay whether or not a flag was passed, so a dashboard edit is saved
+but the overlay keeps winning, even after a restart. Change it so the overlay
+holds only the flags actually passed, and treat them like `--theme`: a starting
+value that a dashboard edit releases (`setCliOverlay`'s seed paths). The
+settings view already marks a value that comes from the CLI
+(`SETTING_SOURCE_CLI` in `settingsLayerView.ts`); the row says "Started with
+`--port 4800`. A change here applies after a restart, until the server is next
+started with that flag." `restart()` re-resolves from the overlay that remains.
+A certificate generated at startup by `--https` is a file on disk, not a flag,
+and its paths are written to the overlay only while `--https` is in force.
+
+#### 6f. Decisions
+
+Settled by Nathan on 2026-12-12:
+
+1. **Flag precedence (6e).** A dashboard edit releases a flag for the rest of
+   that process, as `--theme` does. Flags are starting values.
+2. **Address change on restart (6d).** The browser shows the new URL and QR
+   code and the user follows it. It never navigates on its own.
+3. **Loopback bind from a remote browser (6c).** Allowed after a confirmation.
+4. **Regenerate token from a remote browser.** Allowed, with the warning.
+
+#### 6g. Tests, docs and changelog
+
+- Extension: `DashboardSettingsSync` writes the formerly gated settings and
+  generates a certificate without entitlement; icon colors stay Pro.
+  `CtrlYokeHostedServer` restart keeps hub clients, workflows and the token,
+  sends `SERVER_RESTARTING` with the expected URL, and rolls back when the new
+  listen fails. `ServerCommand`: the overlay holds only passed flags, and a
+  dashboard edit releases one.
+- UI: a remote browser sees every row but Start/Stop, `autoStart` is hidden on
+  the CLI host, the pending-restart bar lists changed fields, each lockout
+  warning appears only for a remote browser, and the moved-server notice
+  renders the new URL.
+- Docs: `docs/cli/server.md` (change settings and restart from the browser;
+  flags as starting values), `docs/guide/remote-dashboard.md` (Free/Pro table,
+  restart), and the `server.*` schema descriptions that say "restart the
+  hosted server after changing it", which should mention the Restart button.
+  Regenerate the reference docs with `npm run schema:update`.
+- `CHANGELOG.md` **Changed**: server settings no longer need Pro to edit, the
+  browser dashboard can edit them and restart the server, and `ctrlyoke server`
+  flags are starting values.
+
 ## Licensing: LICENSE 2.4 does not permit the gate as written
 
 Under 2.4, a browser on another device loading anything the hosted server
@@ -255,8 +417,11 @@ first.
 3. **LICENSE 2.5**: counsel's round 1 is done; the round 2 changes (R1–R4 in
    the memo) await final approval. Adopt per `legal/README.md`. It can be
    published as soon as it is approved, ahead of phase 4.
-4. **Gate mode and TLS in gate mode** (sections 3–5), shipped no earlier than
-   2.5, in 0.12.0.
+4. **Gate mode and TLS in gate mode** (sections 3–5, done), shipped no earlier
+   than 2.5, in 0.12.0.
+5. **The Server tab for every client** (section 6): 6a can ship alone; 6b–6e
+   go together, because remote editing without Restart and the warnings would
+   strand changes or lock users out.
 
 ## Tests
 
