@@ -1,6 +1,6 @@
 # Third-Party Notices
 
-This product includes third-party software and assets. This inventory was audited on **2026-12-11** from the production dependency tree and the extension and webview bundles shipped in the VSIX.
+This product includes third-party software and assets. This inventory was audited on **2026-12-12** from the production dependency tree and the extension and webview bundles shipped in the VSIX.
 
 ## Commercial Distribution
 
@@ -103,13 +103,13 @@ The production dependency tree contains **419 packages**. Each package is listed
 | `@lezer/rust`                               | `1.0.3`         | `MIT`                         | Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin> and others                                                                                                 |
 | `@lezer/yaml`                               | `1.0.4`         | `MIT`                         | Copyright (C) 2024 by Marijn Haverbeke <marijnh@gmail.com> and others                                                                                                       |
 | `@mermaid-js/parser`                        | `2.0.1`         | `MIT`                         | Copyright (c) 2023 Yokozuna59                                                                                                                                               |
-| `@microsoft/1ds-core-js`                    | `4.4.6`         | `MIT`                         | Copyright (c) Microsoft Corporation                                                                                                                                         |
-| `@microsoft/1ds-post-js`                    | `4.4.6`         | `MIT`                         | Copyright (c) Microsoft Corporation                                                                                                                                         |
-| `@microsoft/applicationinsights-channel-js` | `3.4.6`         | `MIT`                         | Copyright (c) Microsoft Corporation                                                                                                                                         |
-| `@microsoft/applicationinsights-common`     | `3.4.6`         | `MIT`                         | Copyright (c) Microsoft Corporation                                                                                                                                         |
-| `@microsoft/applicationinsights-core-js`    | `3.4.6`         | `MIT`                         | Copyright (c) Microsoft Corporation                                                                                                                                         |
+| `@microsoft/1ds-core-js`                    | `4.4.7`         | `MIT`                         | Copyright (c) Microsoft Corporation                                                                                                                                         |
+| `@microsoft/1ds-post-js`                    | `4.4.7`         | `MIT`                         | Copyright (c) Microsoft Corporation                                                                                                                                         |
+| `@microsoft/applicationinsights-channel-js` | `3.4.7`         | `MIT`                         | Copyright (c) Microsoft Corporation                                                                                                                                         |
+| `@microsoft/applicationinsights-common`     | `3.4.7`         | `MIT`                         | Copyright (c) Microsoft Corporation                                                                                                                                         |
+| `@microsoft/applicationinsights-core-js`    | `3.4.7`         | `MIT`                         | Copyright (c) Microsoft Corporation                                                                                                                                         |
 | `@microsoft/applicationinsights-shims`      | `3.0.1`         | `MIT`                         | Copyright (c) Microsoft Corporation                                                                                                                                         |
-| `@microsoft/applicationinsights-web-basic`  | `3.4.6`         | `MIT`                         | Copyright (c) Microsoft Corporation                                                                                                                                         |
+| `@microsoft/applicationinsights-web-basic`  | `3.4.7`         | `MIT`                         | Copyright (c) Microsoft Corporation                                                                                                                                         |
 | `@microsoft/dynamicproto-js`                | `2.0.5`         | `MIT`                         | Microsoft Application Insights Team                                                                                                                                         |
 | `@modelcontextprotocol/sdk`                 | `1.32.2`        | `MIT`                         | Copyright (c) 2024 Anthropic, PBC                                                                                                                                           |
 | `@napi-rs/canvas`                           | `1.2.1`         | `MIT`                         | Copyright (c) 2020 lynweklm@gmail.com                                                                                                                                       |
@@ -298,7 +298,7 @@ The production dependency tree contains **419 packages**. Each package is listed
 | `hast-util-to-parse5`                       | `8.0.2`         | `MIT`                         | Copyright (c) Titus Wormer <tituswormer@gmail.com>                                                                                                                          |
 | `hast-util-whitespace`                      | `3.0.0`         | `MIT`                         | Copyright (c) 2016 Titus Wormer <tituswormer@gmail.com>                                                                                                                     |
 | `hastscript`                                | `9.0.3`         | `MIT`                         | Copyright (c) Titus Wormer <tituswormer@gmail.com>                                                                                                                          |
-| `hono`                                      | `4.13.24`       | `MIT`                         | Copyright (c) 2021 - present, Yusuke Wada and Hono contributors                                                                                                             |
+| `hono`                                      | `4.13.26`       | `MIT`                         | Copyright (c) 2021 - present, Yusuke Wada and Hono contributors                                                                                                             |
 | `html-url-attributes`                       | `3.0.1`         | `MIT`                         | Copyright (c) Titus Wormer                                                                                                                                                  |
 | `html-void-elements`                        | `3.0.0`         | `MIT`                         | Copyright (c) 2016 Titus Wormer <tituswormer@gmail.com>                                                                                                                     |
 | `http-errors`                               | `2.0.1`         | `MIT`                         | Copyright (c) 2014 Jonathan Ong me@jongleberry.com                                                                                                                          |
@@ -329,7 +329,7 @@ The production dependency tree contains **419 packages**. Each package is listed
 | `longest-streak`                            | `3.1.0`         | `MIT`                         | Copyright (c) 2015 Titus Wormer <mailto:tituswormer@gmail.com>                                                                                                              |
 | `loose-envify`                              | `1.4.0`         | `MIT`                         | Copyright (c) 2015 Andres Suarez <zertosh@gmail.com>                                                                                                                        |
 | `lru-cache`                                 | `11.6.0`        | `BlueOak-1.0.0`               | Isaac Z. Schlueter <i@izs.me>                                                                                                                                               |
-| `lucide-react`                              | `1.90.0`        | `ISC`                         | Copyright (c) 2026 Lucide Icons and Contributors                                                                                                                            |
+| `lucide-react`                              | `1.91.0`        | `ISC`                         | Copyright (c) 2026 Lucide Icons and Contributors                                                                                                                            |
 | `markdown-table`                            | `3.1.0`         | `MIT`                         | Copyright (c) Titus Wormer <tituswormer@gmail.com>                                                                                                                          |
 | `marked`                                    | `15.0.12`       | `MIT`                         | Copyright (c) 2018+, MarkedJS (https://github.com/markedjs/)                                                                                                                |
 | `marked`                                    | `16.4.2`        | `MIT`                         | Copyright (c) 2018+, MarkedJS (https://github.com/markedjs/)                                                                                                                |
@@ -405,7 +405,7 @@ The production dependency tree contains **419 packages**. Each package is listed
 | `react`                                     | `19.3.1`        | `MIT`                         | Copyright (c) Meta Platforms, Inc. and affiliates.                                                                                                                          |
 | `react-diff-view`                           | `3.3.3`         | `MIT`                         | Copyright (c) 2017 Gray Zhang                                                                                                                                               |
 | `react-dom`                                 | `19.3.1`        | `MIT`                         | Copyright (c) Meta Platforms, Inc. and affiliates.                                                                                                                          |
-| `react-resizable-panels`                    | `4.27.2`        | `MIT`                         | Copyright (c) 2018 Brian Vaughn                                                                                                                                             |
+| `react-resizable-panels`                    | `4.27.3`        | `MIT`                         | Copyright (c) 2018 Brian Vaughn                                                                                                                                             |
 | `readdirp`                                  | `5.1.1`         | `MIT`                         | Copyright (c) 2012-2019 Thorsten Lorenz, Paul Miller (https://paulmillr.com)                                                                                                |
 | `reflect-metadata`                          | `0.2.2`         | `Apache-2.0`                  | Ron Buckton                                                                                                                                                                 |
 | `refractor`                                 | `5.0.0`         | `MIT`                         | Copyright (c) Titus Wormer <tituswormer@gmail.com>                                                                                                                          |
@@ -1120,7 +1120,7 @@ SOFTWARE.
 
 ### License text 17: MIT
 
-Packages: @microsoft/1ds-core-js@4.4.6, @microsoft/1ds-post-js@4.4.6, @microsoft/applicationinsights-channel-js@3.4.6, @microsoft/applicationinsights-common@3.4.6, @microsoft/applicationinsights-core-js@3.4.6, @microsoft/applicationinsights-shims@3.0.1, @microsoft/applicationinsights-web-basic@3.4.6
+Packages: @microsoft/1ds-core-js@4.4.7, @microsoft/1ds-post-js@4.4.7, @microsoft/applicationinsights-channel-js@3.4.7, @microsoft/applicationinsights-common@3.4.7, @microsoft/applicationinsights-core-js@3.4.7, @microsoft/applicationinsights-shims@3.0.1, @microsoft/applicationinsights-web-basic@3.4.7
 
 ```text
 The MIT License (MIT)
@@ -4130,7 +4130,7 @@ SOFTWARE.
 
 ### License text 101: MIT
 
-Packages: hono@4.13.24
+Packages: hono@4.13.26
 
 ```text
 MIT License
@@ -4840,7 +4840,7 @@ software or this license, under any kind of legal claim.***
 
 ### License text 122: ISC
 
-Packages: lucide-react@1.90.0
+Packages: lucide-react@1.91.0
 
 ```text
 ISC License
@@ -5756,7 +5756,7 @@ SOFTWARE.
 
 ### License text 145: MIT
 
-Packages: react-resizable-panels@4.27.2
+Packages: react-resizable-panels@4.27.3
 
 ```text
 The MIT License (MIT)
