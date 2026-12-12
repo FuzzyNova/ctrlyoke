@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ServerSection } from "@components/settings/ServerSection";
 import {
+  LICENSE_UI,
   SERVER_THEME_MODES,
   SETTING_SCOPES,
 } from "@root/types/DashboardConstants";
@@ -42,10 +43,6 @@ describe("ServerSection", () => {
       serverBoundToAllInterfaces: false,
       selectedDisplayIp: null,
       portFallback: null,
-      bindAddressFallback: {
-        requestedBindAddress: "0.0.0.0",
-        actualBindAddress: "127.0.0.1",
-      },
     });
   });
 
@@ -57,7 +54,6 @@ describe("ServerSection", () => {
       serverBoundToAllInterfaces: false,
       selectedDisplayIp: null,
       portFallback: null,
-      bindAddressFallback: null,
     });
   });
 
@@ -84,7 +80,7 @@ describe("ServerSection", () => {
     );
   });
 
-  it("shows the bind fallback only for the still-configured address and labels the Pro option", () => {
+  it("says other devices get the activation page on a network bind without remote access, and labels the Pro option", () => {
     const props = {
       activeScope: SETTING_SCOPES.USER,
       onUpdate: vi.fn(),
@@ -95,9 +91,7 @@ describe("ServerSection", () => {
     );
 
     expect(
-      screen.getByText(
-        /ctrlyoke started on localhost only.*All Interfaces \(0\.0\.0\.0\)/
-      )
+      screen.getByText(LICENSE_UI.REMOTE_CLIENTS_GATED)
     ).toBeInTheDocument();
 
     fireEvent.click(
@@ -115,7 +109,7 @@ describe("ServerSection", () => {
       <ServerSection {...props} settings={createSettings("127.0.0.1")} />
     );
     expect(
-      screen.queryByText(/ctrlyoke started on localhost only/)
+      screen.queryByText(LICENSE_UI.REMOTE_CLIENTS_GATED)
     ).not.toBeInTheDocument();
   });
 
@@ -140,7 +134,6 @@ describe("ServerSection", () => {
     };
     useSettingsStore.setState({
       licenseAccess: { isPro: true, hasRemoteAccess: true, trialEndsAt: null },
-      bindAddressFallback: null,
       availableIps: ["192.168.55.25"],
       serverBoundToAllInterfaces: true,
       lastCertGenerated: {
@@ -171,7 +164,6 @@ describe("ServerSection", () => {
     };
     useSettingsStore.setState({
       licenseAccess: { isPro: true, hasRemoteAccess: true, trialEndsAt: null },
-      bindAddressFallback: null,
       serverUrl: "http://192.168.55.25:4747/?token=test",
       availableIps: ["192.168.55.25"],
       serverBoundToAllInterfaces: true,
@@ -200,7 +192,6 @@ describe("ServerSection", () => {
     settings.settings.server.publicHostname = "my-pc.example.ts.net";
     useSettingsStore.setState({
       licenseAccess: { isPro: true, hasRemoteAccess: true, trialEndsAt: null },
-      bindAddressFallback: null,
       serverUrl: "http://192.168.55.25:4747/?token=test",
       availableIps: ["192.168.55.25"],
       serverBoundToAllInterfaces: false,
@@ -239,7 +230,6 @@ describe("ServerSection", () => {
         hasRemoteAccess: false,
         trialEndsAt: null,
       },
-      bindAddressFallback: null,
       serverUrl: "http://192.168.55.25:4747/?token=test",
       availableIps: ["192.168.55.25"],
     });
@@ -267,7 +257,6 @@ describe("ServerSection", () => {
     const onUpdate = vi.fn();
     useSettingsStore.setState({
       licenseAccess: { isPro: true, hasRemoteAccess: true, trialEndsAt: null },
-      bindAddressFallback: null,
     });
     render(
       <ServerSection

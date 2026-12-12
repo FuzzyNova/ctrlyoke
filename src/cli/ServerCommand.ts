@@ -145,9 +145,30 @@ export async function resolveRemoteAccessStatus(
     : { kind: REMOTE_ACCESS_STATUSES.TRIAL_ACTIVE, daysLeft };
 }
 
+/** Facts about this server that change what the remote-access line says. */
+export interface RemoteAccessLineContext {
+  /** Whether the server speaks HTTPS, so the activation page takes a license. */
+  https: boolean;
+  /** Why a license this machine had activated may not have been kept. */
+  licenseStorageProblem?: string;
+}
+
+/** The line `ctrlyoke server` prints when other devices get the activation page. */
+export function formatRemoteAccessBlocked(
+  context: RemoteAccessLineContext
+): string {
+  const line = context.https
+    ? LICENSE_UI.SERVER_REMOTE_ACCESS_BLOCKED
+    : LICENSE_UI.SERVER_REMOTE_ACCESS_BLOCKED_HTTP;
+  return context.licenseStorageProblem
+    ? `${context.licenseStorageProblem} ${line}`
+    : line;
+}
+
 /** The startup line for a remote-access status, or undefined for none. */
 export function formatRemoteAccessStatus(
-  status: RemoteAccessStatus
+  status: RemoteAccessStatus,
+  context: RemoteAccessLineContext
 ): string | undefined {
   switch (status.kind) {
     case REMOTE_ACCESS_STATUSES.NOT_REQUESTED:
@@ -158,7 +179,7 @@ export function formatRemoteAccessStatus(
     case REMOTE_ACCESS_STATUSES.TRIAL_ACTIVE:
       return `Remote access trial: ${status.daysLeft} ${status.daysLeft === 1 ? "day" : "days"} left.`;
     case REMOTE_ACCESS_STATUSES.BLOCKED:
-      return LICENSE_UI.SERVER_REMOTE_ACCESS_BLOCKED;
+      return formatRemoteAccessBlocked(context);
   }
 }
 
@@ -304,33 +325,23 @@ export async function provisionEnvironmentLicense(
 }
 
 /**
- * Decides whether `--https` may generate a LAN certificate. Returns the
- * message explaining why not, or undefined when it may. The message names the
- * storage problem when there is one, because "Pro feature" alone reads as
- * "you have no license" to someone whose license was activated but could not
- * be kept.
+ * Why this machine may have no usable license although one was activated, or
+ * undefined when its secret storage is fine. Remote access being unavailable
+ * reads as "you have no license" otherwise, which misleads someone whose
+ * license was activated but could not be kept.
  */
-export async function checkHttpsRemoteAccess(
-  secretStore: NodeSecretStore,
-  licenseService: ServerLicenseService,
-  bindAddress: string
+export async function describeLicenseStorageProblem(
+  secretStore: NodeSecretStore
 ): Promise<string | undefined> {
-  if (
-    isLoopbackBindAddress(bindAddress) ||
-    (await licenseService.canUseRemoteAccess())
-  ) {
-    return undefined;
-  }
-  const skipped = "HTTPS LAN certificate generation was skipped.";
   try {
     await secretStore.keys();
   } catch (error) {
-    return `Remote access is a Pro feature, and the stored license could not be read: ${getErrorMessage(error)} ${skipped}`;
+    return `The stored license could not be read: ${getErrorMessage(error)}`;
   }
   if (secretStore.isUsingFallback) {
-    return `Remote access is a Pro feature, and no Pro license is saved in ${secretStore.fileStore.filePath}, which holds this machine's secrets because it has no OS credential store. Set ${LICENSE_KEY_FILE_ENV} to activate a license at startup. ${skipped}`;
+    return `No Pro license is saved in ${secretStore.fileStore.filePath}, which holds this machine's secrets because it has no OS credential store. Set ${LICENSE_KEY_FILE_ENV} to activate a license at startup.`;
   }
-  return `Remote access is a Pro feature. ${skipped}`;
+  return undefined;
 }
 
 async function serverCommand(options: ServerOptions): Promise<void> {
@@ -364,41 +375,33 @@ async function serverCommand(options: ServerOptions): Promise<void> {
 
   const warn = (message: string): void => console.warn(message);
   const secretStore = createNodeSecretStore({ warn });
-  const needsCertificate = initial.https && (!certPath || !keyPath);
-  if (environmentLicense || needsCertificate) {
+  if (environmentLicense) {
     const service = createNodeLicenseService(secretStore);
     try {
-      if (environmentLicense) {
-        await provisionEnvironmentLicense(service, environmentLicense, warn);
-      }
-      if (needsCertificate) {
-        const skippedMessage = await checkHttpsRemoteAccess(
-          secretStore,
-          service,
-          initial.bindAddress
-        );
-        if (skippedMessage) {
-          warn(skippedMessage);
-        } else {
-          const generated = await new ServerCertificateService().generate(
-            path.join(ctrlyokeStateHome(), "certs"),
-            initial.bindAddress,
-            initial.publicHostname
-          );
-          certPath = generated.certPath;
-          keyPath = generated.keyPath;
-          applyOverlay({ enabled: true, certPath, keyPath });
-        }
-      }
+      await provisionEnvironmentLicense(service, environmentLicense, warn);
     } finally {
       service.dispose();
     }
   }
+  // The certificate is generated with or without entitlement. Generating it
+  // leaves an unused trial unused (LICENSE 2.5 §2(d)), and without Pro or a
+  // trial it encrypts the license activation page, which is free (§2(e)).
+  if (initial.https && (!certPath || !keyPath)) {
+    const generated = await new ServerCertificateService().generate(
+      path.join(ctrlyokeStateHome(), "certs"),
+      initial.bindAddress,
+      initial.publicHostname
+    );
+    certPath = generated.certPath;
+    keyPath = generated.keyPath;
+    applyOverlay({ enabled: true, certPath, keyPath });
+  }
 
-  // The startup banner reports remote access, so a refusal while starting
-  // (the bind falling back to localhost) is not printed twice. A refusal
-  // after startup, such as a trial that ends while the server runs, is.
-  let bannerPrinted = false;
+  // The startup banner reports remote access. The first gated request after
+  // startup prints the blocked line, unless the banner already said it; a
+  // trial that ends while the server runs is reported that way.
+  let bannerStatus: RemoteAccessStatus | undefined;
+  let lineContext: RemoteAccessLineContext = { https: initial.https };
   const runtime = await createNodeHostedServer({
     cwd,
     mode: EXECUTION_MODES.HEADLESS,
@@ -406,7 +409,12 @@ async function serverCommand(options: ServerOptions): Promise<void> {
     regenerateToken: options.regenerateToken,
     strictPort: options.strictPort,
     onRemoteAccessBlocked: () => {
-      if (bannerPrinted) warn(LICENSE_UI.SERVER_REMOTE_ACCESS_BLOCKED);
+      if (
+        bannerStatus &&
+        bannerStatus.kind !== REMOTE_ACCESS_STATUSES.BLOCKED
+      ) {
+        warn(formatRemoteAccessBlocked(lineContext));
+      }
     },
   });
   installServerShutdown(runtime, {
@@ -415,27 +423,36 @@ async function serverCommand(options: ServerOptions): Promise<void> {
 
   const lanIps = runtime.server.getAvailableIps();
   const allInterfaces = runtime.server.isBoundToAllInterfaces();
-  // LAN addresses are reported only when the server really listens on all
-  // interfaces, which is also the only case where the public hostname applies.
-  // The server falls back to localhost without Pro or a trial, so this also
-  // keeps the public hostname behind the remote-access license gate.
-  const publicUrl = resolvePublicHostnameUrl(
-    runtime.url,
-    initial.publicHostname,
-    allInterfaces
-  );
+  const status = await resolveRemoteAccessStatus(
+    runtime.services.licenseService,
+    initial.bindAddress
+  ).catch((): RemoteAccessStatus => ({
+    kind: REMOTE_ACCESS_STATUSES.BLOCKED,
+  }));
+  lineContext = {
+    https: runtime.url.startsWith("https:"),
+    ...(status.kind === REMOTE_ACCESS_STATUSES.BLOCKED
+      ? {
+          licenseStorageProblem:
+            await describeLicenseStorageProblem(secretStore),
+        }
+      : {}),
+  };
+  // The public hostname applies only when the server listens on all
+  // interfaces. It is a Pro feature, so it is listed only with remote access.
+  const publicUrl =
+    status.kind === REMOTE_ACCESS_STATUSES.BLOCKED
+      ? null
+      : resolvePublicHostnameUrl(
+          runtime.url,
+          initial.publicHostname,
+          allInterfaces
+        );
   const qr = await QRCode.toString(publicUrl ?? runtime.url, {
     type: "terminal",
     small: true,
   });
-  const remoteAccessNotice = formatRemoteAccessStatus(
-    await resolveRemoteAccessStatus(
-      runtime.services.licenseService,
-      initial.bindAddress
-    ).catch((): RemoteAccessStatus => ({
-      kind: REMOTE_ACCESS_STATUSES.BLOCKED,
-    }))
-  );
+  const remoteAccessNotice = formatRemoteAccessStatus(status, lineContext);
   console.log(
     formatServerBanner(
       runtime.url,
@@ -447,7 +464,7 @@ async function serverCommand(options: ServerOptions): Promise<void> {
       remoteAccessNotice
     )
   );
-  bannerPrinted = true;
+  bannerStatus = status;
   if (options.open) {
     await openUrl(runtime.url);
   }

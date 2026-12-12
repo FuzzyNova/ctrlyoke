@@ -13,6 +13,11 @@ proxy you set up yourself. Start with
 yet, and [Use ctrlyoke on your phone](/pro/mobile-setup) for certificates and
 installing the app.
 
+Without Pro, once the trial is over, another device that opens the dashboard
+gets a free [license activation page](/cli/server#license-activation-page)
+instead, where you can activate a license over HTTPS. Nothing from your
+workspace is shown there.
+
 ## What has to stay running
 
 - **Your computer is on, awake and online.** A sleeping computer drops every

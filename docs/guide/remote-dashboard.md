@@ -17,14 +17,16 @@ view and a remote control. To serve a workspace without VS Code, use
 | Dashboard in a browser on the same computer (localhost) | ✓    | ✓            |
 | Connections from other devices (LAN, VPN)               |      | ✓            |
 | HTTPS, certificate download, and the QR code            |      | ✓            |
+| License activation page on other devices, with HTTPS    | ✓    | ✓            |
 | Custom app icon colors                                  |      | Pro only     |
 
 Each installation gets a one-time **14-day remote-access trial**. The 14 days
 start the first time a browser or phone on another device connects, or makes an
 authenticated HTTP request, not when you start the server or switch **Bind
 address** to all interfaces. When the trial ends without a Pro license, the
-next server start binds to localhost only, and the Server tab says so. The
-localhost dashboard keeps working. See [ctrlyoke Pro](/pro/) for licensing.
+server keeps listening where you set it, but other devices get only a free
+[license activation page](/cli/server#license-activation-page), and the Server
+tab says so. The localhost dashboard keeps working. See [ctrlyoke Pro](/pro/) for licensing.
 
 ## Start the server
 

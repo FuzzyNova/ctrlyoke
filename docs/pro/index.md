@@ -65,7 +65,9 @@ a one-time 14-day remote-access trial on every computer. The 14 days start when 
 browser or phone first connects from another device, not when you install
 ctrlyoke, start the server, or set up its HTTPS certificate. No credit card or
 account is required. After the trial, the local and `localhost` dashboard keeps
-working for free; only remote reach requires Pro.
+working for free; only remote reach requires Pro. Another device that opens the
+dashboard then gets a free [license activation page](/cli/server#license-activation-page),
+where you can activate a license over HTTPS.
 
 Reinstalling, switching VS Code profiles, or running another copy of the CLI on
 the same computer doesn't start a new trial. The CLI records its trial in

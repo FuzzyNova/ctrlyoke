@@ -256,7 +256,6 @@ export {
   type ChoiceResponseMessage,
   type WorkflowExternalRootsApprovalRequiredMessage,
   type ServerPortFallbackInfo,
-  type BindAddressFallbackInfo,
   type LicenseAccessState,
   type LicenseActionResultMessage,
   type LicenseMachineSummary,

@@ -660,10 +660,61 @@ export const LICENSE_UI = {
   SERVER_REMOTE_TRIAL_AVAILABLE:
     "Remote access: your 14-day trial starts when another device first opens this dashboard.",
   /**
-   * `ctrlyoke server` line when remote access is not available. It names the
-   * free ways to activate, because a headless machine has no local browser.
+   * `ctrlyoke server` line when remote access is not available over HTTPS.
+   * It names every free way to activate, because a headless machine has no
+   * local browser.
    */
-  SERVER_REMOTE_ACCESS_BLOCKED: `Remote access needs Pro, so this dashboard accepts connections only from this machine. To activate a license from this shell, run "ctrlyoke license activate", or set CTRLYOKE_LICENSE_KEY_FILE before starting the server. Pricing: ${LICENSE_PRICING_URL}`,
+  SERVER_REMOTE_ACCESS_BLOCKED: `Remote access needs Pro. Other devices that open this URL can only activate a license there; this machine's own browser gets the full dashboard. You can also run "ctrlyoke license activate" in this shell, or set CTRLYOKE_LICENSE_KEY_FILE before starting the server. Pricing: ${LICENSE_PRICING_URL}`,
+  /**
+   * The same line over plain HTTP, where the activation page refuses license
+   * keys and files so they never cross the network unencrypted.
+   */
+  SERVER_REMOTE_ACCESS_BLOCKED_HTTP: `Remote access needs Pro. Other devices that open this URL see only a license activation page, which accepts a license only over HTTPS (restart with --https); this machine's own browser gets the full dashboard. To activate from this shell, run "ctrlyoke license activate", or set CTRLYOKE_LICENSE_KEY_FILE before starting the server. Pricing: ${LICENSE_PRICING_URL}`,
+  /** Settings note for a network bind without remote-access entitlement. */
+  REMOTE_CLIENTS_GATED:
+    "Without Pro or an active trial, other devices that open the dashboard see only a license activation page.",
+  /** Activation page: why this device sees it instead of the dashboard. */
+  LICENSE_GATE_INTRO:
+    "Opening the ctrlyoke dashboard from another device needs ctrlyoke Pro, and the free remote-access trial for this ctrlyoke installation has ended.",
+  /** Activation page over plain HTTP, where it accepts no license. */
+  LICENSE_GATE_INSECURE:
+    'This connection is not encrypted, so this page doesn\'t accept a license key or license file. Run "ctrlyoke license activate" in a terminal on the machine running ctrlyoke, or restart the server with --https and reload this page.',
+  /** Activation page: the routes that need no license. */
+  LICENSE_GATE_FREE_ROUTES:
+    'You can also run "ctrlyoke license activate" in a terminal on that machine, or use the dashboard in a browser on that machine, which is free.',
+  LICENSE_GATE_RATE_LIMITED:
+    "Too many license requests from this page. Wait a minute, then try again.",
+  LICENSE_GATE_HTTPS_REQUIRED:
+    "This page accepts a license key or license file only over HTTPS.",
+  LICENSE_GATE_UNSUPPORTED: "The license activation page can't do that.",
+} as const;
+
+/**
+ * What the hosted server gives a client with a valid token. A remote client
+ * without Pro or an active trial gets only the license activation page
+ * (LICENSE 2.5 §§1, 2(e)), never anything from the workspace.
+ */
+export const HOSTED_CLIENT_ACCESS = {
+  FULL: "full",
+  LICENSE_GATE: "license-gate",
+} as const;
+
+export type HostedClientAccess =
+  (typeof HOSTED_CLIENT_ACCESS)[keyof typeof HOSTED_CLIENT_ACCESS];
+
+/** The license activation page's own socket and limits. */
+export const HOSTED_LICENSE_GATE = {
+  SOCKET_PATH: "/ws/license",
+  /**
+   * Page global the server injects in place of the standalone shim. Its value
+   * is a `LicenseGateBootstrap`.
+   */
+  BOOTSTRAP_GLOBAL: "__ctrlyokeLicenseGate",
+  /** License requests one gate socket may make per window. */
+  MAX_REQUESTS_PER_WINDOW: 5,
+  RATE_WINDOW_MS: 60_000,
+  MAX_PAYLOAD_BYTES: 256 * 1024,
+  RECONNECT_DELAY_MS: 3_000,
 } as const;
 
 /** What `ctrlyoke server` reports about remote access at startup. */
@@ -1021,7 +1072,7 @@ export const MESSAGE_TYPES = {
   ACTIVE_WORKFLOW_CHANGED: "activeWorkflowChanged", // Active selection changed: { workflowId }
 
   // VS Code-hosted server — Extension → Webview
-  SERVER_STARTED: "serverStarted", // Server started: { url: string; availableIps?: string[]; allInterfaces?: boolean; portFallback?: ServerPortFallbackInfo; bindAddressFallback?: BindAddressFallbackInfo }
+  SERVER_STARTED: "serverStarted", // Server started: { url: string; availableIps?: string[]; allInterfaces?: boolean; portFallback?: ServerPortFallbackInfo }
   SERVER_STOPPED: "serverStopped", // Server stopped
   SERVER_TOKEN_REGENERATED: "serverTokenRegenerated", // Token deleted; restart server to apply new token
 
@@ -1042,6 +1093,9 @@ export const MESSAGE_TYPES = {
   LICENSE_MACHINES_UPDATED: "licenseMachinesUpdated",
   LICENSE_SEAT_USAGE_UPDATED: "licenseSeatUsageUpdated",
   LICENSE_ACTION_RESULT: "licenseActionResult",
+  // License activation page (`/ws/license`) — Server → Page
+  LICENSE_GATE_STATE: "licenseGateState", // { licenseAccess, acceptsCredentials }
+  LICENSE_GATE_ENTITLED: "licenseGateEntitled", // Remote access is now allowed: reload into the dashboard
 
   // VS Code-hosted server — Extension → Webview
   SERVER_CERT_GENERATED: "serverCertGenerated", // Cert generated; settings updated with new paths

@@ -23,7 +23,6 @@ import type {
   DevDashboardAction,
   DevStatus,
   PromptEditorInsertRequest,
-  BindAddressFallbackInfo,
   ServerPortFallbackInfo,
   UndoExecutionTarget,
 } from "../types/WebviewMessageTypes";
@@ -90,7 +89,6 @@ export class CtrlYokeWebviewProvider
   private runningServerAvailableIps: string[] = [];
   private runningServerAllInterfaces = false;
   private runningServerPortFallback?: ServerPortFallbackInfo;
-  private runningServerBindAddressFallback?: BindAddressFallbackInfo;
   private panelReady = false;
   private panelReadyWaiters: Array<() => void> = [];
   // The pageLoadId of the panel page whose READY was last accepted. Compared
@@ -943,11 +941,6 @@ export class CtrlYokeWebviewProvider
     return this.runningServerPortFallback;
   }
 
-  public getRunningServerBindAddressFallback():
-    BindAddressFallbackInfo | undefined {
-    return this.runningServerBindAddressFallback;
-  }
-
   public async routeExternalMessage(
     message: any,
     postMessage: PostMessageFn,
@@ -1001,14 +994,12 @@ export class CtrlYokeWebviewProvider
     url: string | undefined,
     availableIps?: string[],
     allInterfaces = false,
-    portFallback?: ServerPortFallbackInfo,
-    bindAddressFallback?: BindAddressFallbackInfo
+    portFallback?: ServerPortFallbackInfo
   ): void {
     this.runningServerUrl = url;
     this.runningServerAvailableIps = availableIps ?? [];
     this.runningServerAllInterfaces = allInterfaces;
     this.runningServerPortFallback = portFallback;
-    this.runningServerBindAddressFallback = bindAddressFallback;
   }
 
   /**

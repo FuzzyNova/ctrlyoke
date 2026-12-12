@@ -447,15 +447,6 @@ export interface ServerPortFallbackInfo {
 }
 
 /**
- * Reported alongside SERVER_STARTED when the configured server bind address
- * was not entitled for remote access and the server listened on localhost.
- */
-export interface BindAddressFallbackInfo {
-  requestedBindAddress: string;
-  actualBindAddress: string;
-}
-
-/**
  * Status message for output display
  */
 export interface OutputStatusMessage {
@@ -553,6 +544,24 @@ export interface LicenseAccessState {
   expiresAt?: number | null;
   /** True when the active Pro entitlement was issued under the Enterprise policy. */
   isEnterprise?: boolean;
+}
+
+/** Page global the hosted server injects for the license activation page. */
+export interface LicenseGateBootstrap {
+  /** False over plain HTTP to another device: the page accepts no license. */
+  acceptsCredentials: boolean;
+}
+
+/** Server → activation page: the license state it shows. */
+export interface LicenseGateStateMessage {
+  type: typeof MESSAGE_TYPES.LICENSE_GATE_STATE;
+  licenseAccess: LicenseAccessState;
+  acceptsCredentials: boolean;
+}
+
+/** Server → activation page: remote access is allowed now; load the dashboard. */
+export interface LicenseGateEntitledMessage {
+  type: typeof MESSAGE_TYPES.LICENSE_GATE_ENTITLED;
 }
 
 /** Webview → Extension: activate this machine with an online license key. */

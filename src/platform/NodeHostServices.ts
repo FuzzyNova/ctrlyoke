@@ -290,8 +290,6 @@ export async function createNodeHostedServer(options: {
     getServerUrl: () => server?.getServerUrl(),
     getAvailableIps: () => server?.getAvailableIps() ?? [],
     getPortFallback: () => server?.getPortFallbackInfo() ?? undefined,
-    getBindAddressFallback: () =>
-      server?.getBindAddressFallbackInfo() ?? undefined,
     keyValueStore: services.workspaceState,
     secretStore: services.secretStore,
     getWorkspaceRoot: () => cwd,

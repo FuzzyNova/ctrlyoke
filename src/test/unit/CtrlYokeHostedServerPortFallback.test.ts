@@ -82,10 +82,6 @@ interface HostedServerListenInternals {
   listen(): Promise<string | undefined>;
   dispose(): void;
   getPortFallbackInfo(): { requestedPort: number; actualPort: number } | null;
-  getBindAddressFallbackInfo(): {
-    requestedBindAddress: string;
-    actualBindAddress: string;
-  } | null;
 }
 
 function createListenHarness(
@@ -191,23 +187,6 @@ function setDevMode(value: boolean): () => void {
 }
 
 suite("CtrlYokeHostedServer.listen port fallback", () => {
-  test("does not listen when disposed during the remote-access check", async () => {
-    let resolveRemoteAccess!: (allowed: boolean) => void;
-    const remoteAccessCheck = new Promise<boolean>((resolve) => {
-      resolveRemoteAccess = resolve;
-    });
-    const fakeHttpServer = new FakeHttpServer(null, 51234);
-    const server = createListenHarness(4747, fakeHttpServer);
-    server.canUseRemoteAccess = () => remoteAccessCheck;
-
-    const listenPromise = server.listen();
-    server.dispose();
-    resolveRemoteAccess(true);
-
-    assert.strictEqual(await listenPromise, undefined);
-    assert.deepStrictEqual(fakeHttpServer.listenCalls, []);
-  });
-
   test("retries on port 0 and records fallback info when the configured port is taken", async () => {
     const fakeHttpServer = new FakeHttpServer(4747, 51234);
     const server = createListenHarness(4747, fakeHttpServer);
@@ -290,51 +269,31 @@ suite("CtrlYokeHostedServer.listen port fallback", () => {
     assert.strictEqual(server.port, 4747);
     assert.ok(url.includes(":4747/"));
     assert.strictEqual(server.getPortFallbackInfo(), null);
-    assert.strictEqual(server.getBindAddressFallbackInfo(), null);
   });
 
-  test("coerces a non-loopback bind to localhost when remote access is gated", async () => {
+  test("binds a network address as asked without remote access, and reads no license to do so", async () => {
+    // Unentitled remote clients get the license activation page per request,
+    // so listening never depends on the license. The entitlement read hits
+    // the OS credential store, so listen() must not pay for it.
     const fakeHttpServer = new FakeHttpServer(null, 4747);
     const server = createListenHarness(4747, fakeHttpServer);
     server.bindAddress = "0.0.0.0";
+    let entitlementChecks = 0;
     let blocked = 0;
-    server.canUseRemoteAccess = async () => false;
+    server.canUseRemoteAccess = async () => {
+      entitlementChecks++;
+      return false;
+    };
     server.onRemoteAccessBlocked = () => {
       blocked += 1;
     };
 
     await server.listen();
 
-    assert.strictEqual(server.bindAddress, "127.0.0.1");
-    assert.deepStrictEqual(server.getBindAddressFallbackInfo(), {
-      requestedBindAddress: "0.0.0.0",
-      actualBindAddress: "127.0.0.1",
-    });
-    // The requested value is retained in the fallback info; the settings file
-    // is never rewritten when the in-memory listener is coerced.
+    assert.strictEqual(server.bindAddress, "0.0.0.0");
     assert.deepStrictEqual(fakeHttpServer.listenCalls, [4747]);
-    assert.strictEqual(blocked, 1);
-  });
-
-  test("does not consult the remote-access entitlement for a loopback bind", async () => {
-    const fakeHttpServer = new FakeHttpServer(null, 4747);
-    const server = createListenHarness(4747, fakeHttpServer);
-    server.bindAddress = "127.0.0.1";
-    let entitlementChecks = 0;
-    server.canUseRemoteAccess = async () => {
-      entitlementChecks++;
-      return false;
-    };
-
-    await server.listen();
-
-    assert.strictEqual(server.bindAddress, "127.0.0.1");
-    assert.strictEqual(server.getBindAddressFallbackInfo(), null);
-    assert.strictEqual(
-      entitlementChecks,
-      0,
-      "the entitlement read hits the OS credential store; a loopback bind must not pay for it"
-    );
+    assert.strictEqual(entitlementChecks, 0);
+    assert.strictEqual(blocked, 0);
   });
 
   test("allows an unused trial to bind remotely without starting it", async () => {

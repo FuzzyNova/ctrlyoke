@@ -543,8 +543,6 @@ export async function activate(context: vscode.ExtensionContext) {
       getAvailableIps: () => webviewProvider.getRunningServerAvailableIps(),
       getAllInterfaces: () => webviewProvider.getRunningServerAllInterfaces(),
       getPortFallback: () => webviewProvider.getRunningServerPortFallback(),
-      getBindAddressFallback: () =>
-        webviewProvider.getRunningServerBindAddressFallback(),
       keyValueStore: new VsCodeKeyValueStore(context.workspaceState),
       secretStore: platform.getSecretStore(),
       getWorkspaceRoot: webviewHostDependencies.getWorkspaceRoot,
@@ -1884,14 +1882,11 @@ function registerCommands(
       const availableIps = server.getAvailableIps();
       const allInterfaces = server.isBoundToAllInterfaces();
       const portFallback = server.getPortFallbackInfo() ?? undefined;
-      const bindAddressFallback =
-        server.getBindAddressFallbackInfo() ?? undefined;
       webviewProvider.setRunningServerUrl(
         url,
         availableIps,
         allInterfaces,
-        portFallback,
-        bindAddressFallback
+        portFallback
       );
       webviewProvider.postMessage({
         type: MESSAGE_TYPES.SERVER_STARTED,
@@ -1899,7 +1894,6 @@ function registerCommands(
         availableIps,
         allInterfaces,
         ...(portFallback ? { portFallback } : {}),
-        ...(bindAddressFallback ? { bindAddressFallback } : {}),
       });
       webviewProvider.setThemeVarsCapturedCallback((vars) =>
         hostedServer?.updateThemeVars(vars)

@@ -59,6 +59,7 @@ export function createHostedServerOptions(
       onBlocked:
         overrides.onRemoteAccessBlocked ??
         (() => notifyRemoteAccessBlocked(overrides.getUserFeedbackSink())),
+      licenseService: overrides.licenseService,
     },
     runnerHostIdentity: overrides.runnerHostIdentity,
     onSiblingServerDetected: overrides.onSiblingServerDetected,

@@ -1,8 +1,20 @@
 # Headless `ctrlyoke server` first run: trial and activation gate
 
 **Status:** phases 1–2 (CLI trial and startup messaging) implemented on
-2026-12-12. Phase 3 (LICENSE 2.5) is with counsel. Phase 4 (gate mode) is not
-started and waits for 2.5.
+2026-12-12. Phase 3 (LICENSE 2.5) adopted on 2026-12-12. Phase 4 (gate mode,
+TLS in gate mode, extension host) implemented on 2026-12-12; ship it no earlier
+than the first release that carries LICENSE 2.5 (0.12.0).
+
+**Implementation notes (phase 4).** The gate page is the normal bundle booted
+without the standalone shim: `buildHtml` injects `window.__ctrlyokeLicenseGate`
+and `main.tsx` installs `licenseGateTransport` as `window.vscodeApi` over
+`/ws/license`, so `LicenseSection` is reused through a `licenseGate` prop. The
+`BindAddressFallbackInfo` chain is removed; the Server tab shows
+`LICENSE_UI.REMOTE_CLIENTS_GATED` instead. Still open: the dashboard's settings
+writes for `server.bindAddress` and HTTPS certificate generation in the
+extension still require remote-access entitlement (`DashboardSettingsSync`), so
+an unentitled extension user can't newly switch to a network bind from the UI;
+decide whether that should open up now that the gate exists.
 
 ## Problem
 

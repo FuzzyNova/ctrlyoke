@@ -87,9 +87,6 @@ export function ServerSection({
     (state) => state.selectedDisplayIp
   );
   const portFallback = useSettingsStore((state) => state.portFallback);
-  const bindAddressFallback = useSettingsStore(
-    (state) => state.bindAddressFallback
-  );
   const setSelectedDisplayIp = useSettingsStore(
     (state) => state.setSelectedDisplayIp
   );
@@ -236,11 +233,6 @@ export function ServerSection({
   const portFallbackForCurrentSetting =
     portFallback && portFallback.requestedPort === server.port
       ? portFallback
-      : null;
-  const bindAddressFallbackForCurrentSetting =
-    bindAddressFallback &&
-    bindAddressFallback.requestedBindAddress === server.bindAddress
-      ? bindAddressFallback
       : null;
 
   const listensOnAllInterfaces =
@@ -630,14 +622,9 @@ export function ServerSection({
                 {LICENSE_UI.REMOTE_ACCESS_UPSELL}
               </ProUpsellNote>
             )}
-            {bindAddressFallbackForCurrentSetting && (
-              <p className="mt-1 flex items-baseline gap-1 text-xs text-error-fg">
-                <Icon name="warning" className="shrink-0 translate-y-px" />
-                <span>
-                  ctrlyoke started on localhost only — a Pro license or active
-                  remote-access trial is required for All Interfaces (
-                  {bindAddressFallbackForCurrentSetting.requestedBindAddress}).
-                </span>
+            {!licenseAccess.hasRemoteAccess && listensOnAllInterfaces && (
+              <p className="mt-1 text-xs text-description-fg">
+                {LICENSE_UI.REMOTE_CLIENTS_GATED}
               </p>
             )}
           </div>

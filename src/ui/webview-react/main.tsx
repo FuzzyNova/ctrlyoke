@@ -12,8 +12,16 @@ import { usePromptHistoryStore } from "@store/promptHistoryStore";
 import { installPerformanceProfiler } from "@utils/performanceProfiler";
 import "./styles/globals.css";
 import { getErrorMessage } from "@root/utils/ErrorUtils";
+import {
+  installLicenseGateTransport,
+  readLicenseGateBootstrap,
+} from "@messaging/licenseGateTransport";
 
 const root = document.getElementById("root");
+// The license activation page has no standalone shim: its transport must
+// exist before anything resolves the VS Code API.
+const licenseGate = readLicenseGateBootstrap();
+if (licenseGate) installLicenseGateTransport(licenseGate);
 window.__ctrlyokeReactMounted = true;
 installPerformanceProfiler();
 // Diagnostic: logs writes to these frequently-over-subscribed stores and

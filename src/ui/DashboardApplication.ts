@@ -52,6 +52,7 @@ import { configService } from "../config/CtrlYokeConfigService";
 import { harnessAvailability } from "../utils/HarnessAvailability";
 import { commitMessageGenerationTracker } from "../git/CommitMessageGenerationTracker";
 import type { DashboardBroadcastHub } from "./DashboardBroadcastHub";
+import { readLicenseAccessState } from "../license/LicenseAccess";
 import type { LanguageIntelligenceHost } from "../server/lsp/LanguageIntelligenceHost";
 
 /** Host services and view callbacks needed to compose the shared dashboard. */
@@ -67,8 +68,6 @@ export interface DashboardApplicationOptions {
   getAllInterfaces?(): boolean;
   getPortFallback():
     import("../types/WebviewMessageTypes").ServerPortFallbackInfo | undefined;
-  getBindAddressFallback():
-    import("../types/WebviewMessageTypes").BindAddressFallbackInfo | undefined;
   keyValueStore: KeyValueStore;
   secretStore: SecretStore;
   getWorkspaceRoot(): string | undefined;
@@ -138,19 +137,7 @@ export class DashboardApplication
       getOrchestrator,
       options.getDevStatus,
       undefined,
-      licenseService
-        ? async () => {
-            const entitlement = await licenseService.getEntitlement();
-            return {
-              isPro: await licenseService.isPro(),
-              hasRemoteAccess: await licenseService.canUseRemoteAccess(),
-              trialEndsAt: await licenseService.getRemoteAccessTrialEndsAt(),
-              source: entitlement.source ?? null,
-              expiresAt: entitlement.expiresAt,
-              isEnterprise: entitlement.isEnterprise ?? false,
-            };
-          }
-        : undefined,
+      licenseService ? () => readLicenseAccessState(licenseService) : undefined,
       {
         getWorkspaceRoot: options.getWorkspaceRoot,
         getNamedRoots: options.getNamedRoots,
@@ -197,7 +184,6 @@ export class DashboardApplication
         getAvailableIps: options.getAvailableIps,
         getAllInterfaces: options.getAllInterfaces,
         getPortFallback: options.getPortFallback,
-        getBindAddressFallback: options.getBindAddressFallback,
         onPanelReady: options.onPanelReady,
         handleBatchApprovalResponse: (id, result) =>
           this.interactionPort.handleResponse(id, result ?? undefined),

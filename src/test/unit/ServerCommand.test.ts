@@ -3,7 +3,7 @@ import * as path from "path";
 import { suite, test } from "mocha";
 import { Command } from "commander";
 import {
-  checkHttpsRemoteAccess,
+  describeLicenseStorageProblem,
   formatRemoteAccessStatus,
   formatServerBanner,
   resolveRemoteAccessStatus,
@@ -289,6 +289,7 @@ suite("ServerCommand", () => {
   });
 
   suite("remote-access status", () => {
+    const HTTPS = { https: true };
     const DAY = 24 * 60 * 60 * 1000;
     const NOW = Date.parse("2026-12-12T12:00:00.000Z");
     const license = (state: {
@@ -315,7 +316,7 @@ suite("ServerCommand", () => {
       const status = await resolveRemoteAccessStatus(service, "127.0.0.1", NOW);
       assert.strictEqual(status.kind, REMOTE_ACCESS_STATUSES.NOT_REQUESTED);
       assert.strictEqual(service.reads, 0);
-      assert.strictEqual(formatRemoteAccessStatus(status), undefined);
+      assert.strictEqual(formatRemoteAccessStatus(status, HTTPS), undefined);
     });
 
     test("says nothing for Pro", async () => {
@@ -325,7 +326,7 @@ suite("ServerCommand", () => {
         NOW
       );
       assert.strictEqual(status.kind, REMOTE_ACCESS_STATUSES.PRO);
-      assert.strictEqual(formatRemoteAccessStatus(status), undefined);
+      assert.strictEqual(formatRemoteAccessStatus(status, HTTPS), undefined);
     });
 
     test("explains when the trial will start", async () => {
@@ -336,7 +337,7 @@ suite("ServerCommand", () => {
       );
       assert.strictEqual(status.kind, REMOTE_ACCESS_STATUSES.TRIAL_AVAILABLE);
       assert.strictEqual(
-        formatRemoteAccessStatus(status),
+        formatRemoteAccessStatus(status, HTTPS),
         LICENSE_UI.SERVER_REMOTE_TRIAL_AVAILABLE
       );
     });
@@ -352,14 +353,14 @@ suite("ServerCommand", () => {
         daysLeft: 3,
       });
       assert.strictEqual(
-        formatRemoteAccessStatus(status),
+        formatRemoteAccessStatus(status, HTTPS),
         "Remote access trial: 3 days left."
       );
       assert.strictEqual(
-        formatRemoteAccessStatus({
-          kind: REMOTE_ACCESS_STATUSES.TRIAL_ACTIVE,
-          daysLeft: 1,
-        }),
+        formatRemoteAccessStatus(
+          { kind: REMOTE_ACCESS_STATUSES.TRIAL_ACTIVE, daysLeft: 1 },
+          HTTPS
+        ),
         "Remote access trial: 1 day left."
       );
     });
@@ -371,10 +372,33 @@ suite("ServerCommand", () => {
         NOW
       );
       assert.strictEqual(status.kind, REMOTE_ACCESS_STATUSES.BLOCKED);
-      const line = formatRemoteAccessStatus(status) ?? "";
-      assert.ok(line.includes("ctrlyoke license activate"));
-      assert.ok(line.includes(LICENSE_KEY_FILE_ENV));
-      assert.ok(line.includes(LICENSE_UI.PRICING_URL));
+      for (const https of [true, false]) {
+        const line: string = formatRemoteAccessStatus(status, { https }) ?? "";
+        assert.ok(line.includes("Other devices that open this URL"), line);
+        assert.ok(line.includes("ctrlyoke license activate"));
+        assert.ok(line.includes(LICENSE_KEY_FILE_ENV));
+        assert.ok(line.includes(LICENSE_UI.PRICING_URL));
+      }
+      // Over plain HTTP the activation page takes no license, and says how to fix that.
+      assert.ok(
+        (formatRemoteAccessStatus(status, { https: false }) ?? "").includes(
+          "--https"
+        )
+      );
+    });
+
+    test("puts a license storage problem ahead of the blocked line", () => {
+      const line = formatRemoteAccessStatus(
+        { kind: REMOTE_ACCESS_STATUSES.BLOCKED },
+        {
+          https: true,
+          licenseStorageProblem: "The stored license could not be read.",
+        }
+      );
+      assert.strictEqual(
+        line,
+        `The stored license could not be read. ${LICENSE_UI.SERVER_REMOTE_ACCESS_BLOCKED}`
+      );
     });
   });
 
@@ -705,7 +729,7 @@ suite("ServerCommand", () => {
   });
 
   suite("pre-start license check", () => {
-    test("a license saved by an earlier run on a keyringless machine allows the LAN certificate", async () => {
+    test("a license saved by an earlier run on a keyringless machine survives a restart", async () => {
       const tempDir = makeTempDir("ctrlyoke-server-license-");
       try {
         const filePath = path.join(tempDir, "secrets.json");
@@ -717,54 +741,27 @@ suite("ServerCommand", () => {
         );
 
         const restarted = createKeyringlessStore(filePath);
-        const message = await checkHttpsRemoteAccess(
-          restarted,
-          new StoreBackedLicenseService(restarted),
-          "0.0.0.0"
+        assert.strictEqual(
+          await new StoreBackedLicenseService(restarted).canUseRemoteAccess(),
+          true
         );
-
-        assert.strictEqual(message, undefined);
       } finally {
         removeTempDir(tempDir);
       }
     });
 
-    test("names the secret file when a keyringless machine has no license", async () => {
+    test("names the secret file when a keyringless machine keeps its secrets there", async () => {
       const tempDir = makeTempDir("ctrlyoke-server-license-");
       try {
         const filePath = path.join(tempDir, "secrets.json");
-        const store = createKeyringlessStore(filePath);
-
-        const message = await checkHttpsRemoteAccess(
-          store,
-          new StoreBackedLicenseService(store),
-          "0.0.0.0"
+        const message = await describeLicenseStorageProblem(
+          createKeyringlessStore(filePath)
         );
 
         assert.ok(message);
         assert.ok(message.includes(filePath), message);
         assert.ok(message.includes("no OS credential store"), message);
         assert.ok(message.includes(LICENSE_KEY_FILE_ENV), message);
-        assert.ok(message.includes("was skipped"), message);
-      } finally {
-        removeTempDir(tempDir);
-      }
-    });
-
-    test("a loopback bind needs no license", async () => {
-      const tempDir = makeTempDir("ctrlyoke-server-license-");
-      try {
-        const store = createKeyringlessStore(
-          path.join(tempDir, "secrets.json")
-        );
-        assert.strictEqual(
-          await checkHttpsRemoteAccess(
-            store,
-            new StoreBackedLicenseService(store),
-            "127.0.0.1"
-          ),
-          undefined
-        );
       } finally {
         removeTempDir(tempDir);
       }

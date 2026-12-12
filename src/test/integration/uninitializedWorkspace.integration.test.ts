@@ -100,7 +100,6 @@ suite("Uninitialized workspace startup", function () {
       getServerUrl: () => undefined,
       getAvailableIps: () => [],
       getPortFallback: () => undefined,
-      getBindAddressFallback: () => undefined,
       keyValueStore: workspaceState,
       secretStore: new MemorySecretStore(),
       getWorkspaceRoot: () => workspaceRoot,

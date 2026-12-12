@@ -36,7 +36,7 @@ import type {
   CliOutput,
   HeadlessApprovalRequestMessage,
   HeadlessControlTargetMessage,
-  BindAddressFallbackInfo,
+  LicenseGateBootstrap,
   ServerPortFallbackInfo,
   UndoExecutionTarget,
   UserFeedbackMessage,
@@ -52,6 +52,9 @@ import {
 } from "../ui/DashboardProviderMessages";
 import {
   BROWSER_NOTIFICATION_MODES,
+  HOSTED_CLIENT_ACCESS,
+  HOSTED_LICENSE_GATE,
+  type HostedClientAccess,
   LICENSE_UI,
   HOSTED_ICON_FILES,
   HOSTED_ICON_PATHS,
@@ -142,6 +145,10 @@ import { secretRedactionService } from "../utils/SecretRedactionService";
 import { installSecretRedactionMiddleware } from "./SecretRedactionMiddleware";
 
 import { buildHostedErrorPage } from "./HostedErrorPageTemplate";
+import {
+  HostedLicenseGateEndpoint,
+  type HostedLicenseGateService,
+} from "./HostedLicenseGateEndpoint";
 import type { HostedThemeDefaults } from "./HostedThemeDefaults";
 import { IS_DEV_MODE } from "../utils/BuildConfig";
 import {
@@ -316,6 +323,12 @@ export interface HostedServerOptions {
     canUse: () => Promise<boolean>;
     begin: () => Promise<boolean>;
     onBlocked: () => void;
+    /**
+     * Serves the license activation page that a remote client without Pro
+     * or an active trial gets in place of the dashboard. Without it the page
+     * still loads, but it can only show the Free tier.
+     */
+    licenseService?: HostedLicenseGateService;
   };
   runnerHostIdentity?: RunnerHostIdentity;
   onSiblingServerDetected?: (url: string) => void;
@@ -371,6 +384,7 @@ export class CtrlYokeHostedServer
   private httpServer: Server;
   private wss: WebSocketServer;
   private lspWss: WebSocketServer;
+  private readonly licenseGate: HostedLicenseGateEndpoint;
   private connections = new Set<WebSocket>();
   private readonly unregisterMemoryContext: () => void;
   private readonly socketLiveness = new WeakMap<WebSocket, boolean>();
@@ -400,7 +414,6 @@ export class CtrlYokeHostedServer
   private availableIps: string[] = [];
   private requestedPort?: number;
   private portFellBack = false;
-  private bindAddressFallback?: BindAddressFallbackInfo;
   private devServerUrlFileOwned = false;
   private readonly viewerService: HostedWorkspaceViewerService;
   private readonly languageIntelligenceHost: LanguageIntelligenceHost;
@@ -478,6 +491,9 @@ export class CtrlYokeHostedServer
     this.canUseRemoteAccess = remoteAccess.canUse;
     this.beginRemoteAccess = remoteAccess.begin;
     this.onRemoteAccessBlocked = remoteAccess.onBlocked;
+    this.licenseGate = new HostedLicenseGateEndpoint(
+      remoteAccess.licenseService
+    );
     this.sink = new PostMessageDashboardSink((msg) => this.broadcast(msg));
     this.webPushService = new WebPushService({
       workspaceKey: this.workspaceKey,
@@ -516,7 +532,11 @@ export class CtrlYokeHostedServer
     this.httpServer.on("upgrade", (req, socket, head) => {
       const handleUpgrade = async (): Promise<void> => {
         const url = new URL(req.url ?? "", "http://localhost");
-        if (url.pathname !== "/ws" && url.pathname !== "/ws/lsp") {
+        if (
+          url.pathname !== "/ws" &&
+          url.pathname !== "/ws/lsp" &&
+          url.pathname !== HOSTED_LICENSE_GATE.SOCKET_PATH
+        ) {
           socket.write("HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n");
           socket.destroy();
           return;
@@ -533,7 +553,22 @@ export class CtrlYokeHostedServer
           socket.destroy();
           return;
         }
-        if (!(await this.isClientAllowed(req.socket.remoteAddress))) {
+        // The activation page's socket needs only the token: it is the Free
+        // License Activation Page (LICENSE 2.5 §2(e)), and connecting to it
+        // must leave an unused remote-access trial unused.
+        if (url.pathname === HOSTED_LICENSE_GATE.SOCKET_PATH) {
+          this.licenseGate.handleUpgrade(
+            req,
+            socket,
+            head,
+            this.acceptsLicenseCredentials(req.socket.remoteAddress)
+          );
+          return;
+        }
+        if (
+          (await this.resolveClientAccess(req.socket.remoteAddress)) !==
+          HOSTED_CLIENT_ACCESS.FULL
+        ) {
           socket.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
           socket.destroy();
           return;
@@ -1405,15 +1440,18 @@ export class CtrlYokeHostedServer
       void this.serveColorizedPng(svgPath, "large", res);
     });
     // Remote-access entitlement gate shared by every token-checked route (the
-    // WebSocket upgrade path applies the same isClientAllowed check).
+    // WebSocket upgrade path applies the same resolveClientAccess check). A
+    // gated client's page routes get the license activation page; everything
+    // else refuses it.
     const continueIfClientAllowed = (
       req: express.Request,
       res: express.Response,
-      next: express.NextFunction
+      next: express.NextFunction,
+      onGated: () => void = () => res.status(403).send("Forbidden")
     ): void => {
-      void this.isClientAllowed(req.socket.remoteAddress).then((allowed) => {
-        if (allowed) next();
-        else res.status(403).send("Forbidden");
+      void this.resolveClientAccess(req.socket.remoteAddress).then((access) => {
+        if (access === HOSTED_CLIENT_ACCESS.FULL) next();
+        else onGated();
       });
     };
     // Token is required for the HTML entry point and all API routes.
@@ -1432,7 +1470,22 @@ export class CtrlYokeHostedServer
         this.sendUnauthorizedPage(res, this.getThemeOverride(req));
         return;
       }
-      continueIfClientAllowed(req, res, next);
+      continueIfClientAllowed(req, res, next, () => {
+        this.setNoStore(res);
+        res.locals.skipSecretRedaction = true;
+        res.send(
+          this.buildHtml(
+            webviewDist,
+            req.get("host"),
+            this.getThemeOverride(req),
+            {
+              acceptsCredentials: this.acceptsLicenseCredentials(
+                req.socket.remoteAddress
+              ),
+            }
+          )
+        );
+      });
     };
     this.app.get("/manifest.webmanifest", requireToken, (_req, res) => {
       this.setNoStore(res);
@@ -2551,10 +2604,16 @@ export class CtrlYokeHostedServer
     res.set("Pragma", "no-cache");
   }
 
+  /**
+   * Builds the hosted page. With `licenseGate` it is the license activation
+   * page: the same bundle, booted without the standalone shim (so it never
+   * opens the dashboard socket) and told to render only the activation view.
+   */
   private buildHtml(
     webviewDist: string,
     requestHost?: string,
-    themeOverride?: Exclude<ServerThemeMode, typeof SERVER_THEME_MODES.AUTO>
+    themeOverride?: Exclude<ServerThemeMode, typeof SERVER_THEME_MODES.AUTO>,
+    licenseGate?: LicenseGateBootstrap
   ): string {
     const indexPath = path.join(webviewDist, "index.html");
     let html = fs.readFileSync(indexPath, "utf8");
@@ -2648,6 +2707,13 @@ export class CtrlYokeHostedServer
       `<meta name="apple-mobile-web-app-capable" content="yes" />`,
       `<meta name="apple-mobile-web-app-title" content="ctrlyoke" />`,
     ].join("");
+    if (licenseGate) {
+      const bootstrap = JSON.stringify(licenseGate).replace(/</g, "\\u003c");
+      return html.replace(
+        "</head>",
+        `${themeBlock}${hostedIconLinks}<script>window.__ctrlyokeStandalone=true;window.${HOSTED_LICENSE_GATE.BOOTSTRAP_GLOBAL}=${bootstrap};</script></head>`
+      );
+    }
     return html.replace(
       "</head>",
       `${themeBlock}${hostedIconLinks}<link rel="manifest" href="/manifest.webmanifest?token=${encodeURIComponent(this.token)}" /><script src="/standalone-shim.js"></script></head>`
@@ -3410,11 +3476,8 @@ export class CtrlYokeHostedServer
   async listen(): Promise<string | undefined> {
     this.requestedPort = this.port;
     this.portFellBack = false;
-    this.bindAddressFallback = undefined;
     if (this.disposed) return undefined;
     try {
-      await this.enforceRemoteBindBeforeListen();
-      if (this.disposed) return undefined;
       // In strict mode, try only the requested port. Otherwise try configured
       // fallbacks in order, then an OS-assigned port.
       const candidatePorts = this.strictPort
@@ -3488,26 +3551,6 @@ export class CtrlYokeHostedServer
     }
   }
 
-  private async enforceRemoteBindBeforeListen(): Promise<void> {
-    // Loopback first: the entitlement check reads the OS credential store,
-    // which spawns a process per read on the Node host (seconds in total, and
-    // over a minute under load) for an answer a loopback bind never needs.
-    if (
-      isLoopbackBindAddress(this.bindAddress) ||
-      (await this.resolveRemoteAccess())
-    ) {
-      return;
-    }
-
-    const requestedBindAddress = this.bindAddress;
-    this.bindAddress = SERVER_BIND_ADDRESSES.LOCALHOST;
-    this.bindAddressFallback = {
-      requestedBindAddress,
-      actualBindAddress: this.bindAddress,
-    };
-    this.notifyRemoteAccessBlocked();
-  }
-
   private notifyRemoteAccessBlocked(): void {
     if (this.remoteAccessUpsellShown) return;
     this.remoteAccessUpsellShown = true;
@@ -3527,18 +3570,37 @@ export class CtrlYokeHostedServer
     }
   }
 
-  protected async isClientAllowed(
+  /**
+   * What a token-holding client gets. A loopback client always gets the full
+   * Free dashboard. A remote one gets it with Pro or the trial, and its first
+   * request starts an unused trial (LICENSE 2.5 §2(d)). Otherwise, with no Pro
+   * License and a trial that has ended or cannot be verified, it gets only the
+   * license activation page.
+   */
+  protected async resolveClientAccess(
     remoteAddress: string | undefined
-  ): Promise<boolean> {
-    if (isLoopbackClientAddress(remoteAddress)) return true;
-    if (!this.beginRemoteAccess) return false;
+  ): Promise<HostedClientAccess> {
+    if (isLoopbackClientAddress(remoteAddress))
+      return HOSTED_CLIENT_ACCESS.FULL;
+    let allowed = false;
     try {
-      const allowed = await this.beginRemoteAccess();
-      if (!allowed) this.notifyRemoteAccessBlocked();
-      return allowed;
+      allowed = (await this.beginRemoteAccess?.()) ?? false;
     } catch {
-      return false;
+      allowed = false;
     }
+    if (allowed) return HOSTED_CLIENT_ACCESS.FULL;
+    this.notifyRemoteAccessBlocked();
+    return HOSTED_CLIENT_ACCESS.LICENSE_GATE;
+  }
+
+  /**
+   * The activation page accepts a license key or file only over an encrypted
+   * connection, or from this machine, where nothing crosses the network.
+   */
+  protected acceptsLicenseCredentials(
+    remoteAddress: string | undefined
+  ): boolean {
+    return this.isTls || isLoopbackClientAddress(remoteAddress);
   }
 
   getAvailableIps(): string[] {
@@ -3568,14 +3630,6 @@ export class CtrlYokeHostedServer
       return null;
     }
     return { requestedPort: this.requestedPort, actualPort: this.port };
-  }
-
-  /**
-   * Non-null when a non-loopback configured bind address was coerced to
-   * localhost because remote access was not entitled.
-   */
-  getBindAddressFallbackInfo(): BindAddressFallbackInfo | null {
-    return this.bindAddressFallback ?? null;
   }
 
   private buildPublicUrl(port: number): string {
@@ -3754,6 +3808,7 @@ export class CtrlYokeHostedServer
       if (ws.readyState === WebSocket.OPEN) ws.close(1001, "going away");
     }
     this.lspWss.close();
+    this.licenseGate.dispose();
     this.httpServer.close();
   }
 

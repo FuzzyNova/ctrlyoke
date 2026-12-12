@@ -31,6 +31,9 @@ import {
   VSCODE_THEME_BODY_CLASSES,
   EXECUTION_STATES,
   SERVER_BIND_ADDRESSES,
+  HOSTED_CLIENT_ACCESS,
+  HOSTED_LICENSE_GATE,
+  type HostedClientAccess,
 } from "../../types/DashboardConstants";
 import type { WorkflowSummary } from "../../types/CtrlYokeTypes";
 import { configService } from "../../config/CtrlYokeConfigService";
@@ -88,16 +91,24 @@ function createHostedServer(options: Partial<HostedServerOptions> = {}) {
 }
 
 class TestableHostedServer extends CtrlYokeHostedServer {
-  allowClient(remoteAddress: string | undefined): Promise<boolean> {
-    return this.isClientAllowed(remoteAddress);
+  async allowClient(remoteAddress: string | undefined): Promise<boolean> {
+    return (
+      (await this.resolveClientAccess(remoteAddress)) ===
+      HOSTED_CLIENT_ACCESS.FULL
+    );
   }
 }
 
+/** Treats every request as coming from another device over plain HTTP. */
 class RemoteRequestTestHostedServer extends CtrlYokeHostedServer {
-  protected override isClientAllowed(
+  protected override resolveClientAccess(
     _remoteAddress: string | undefined
-  ): Promise<boolean> {
-    return super.isClientAllowed("192.0.2.1");
+  ): Promise<HostedClientAccess> {
+    return super.resolveClientAccess("192.0.2.1");
+  }
+
+  protected override acceptsLicenseCredentials(): boolean {
+    return super.acceptsLicenseCredentials("192.0.2.1");
   }
 }
 
@@ -313,6 +324,138 @@ suite("CtrlYokeHostedServer remote access trial", () => {
         removeTempDir(workspaceRoot);
       }
     }
+  });
+});
+
+suite("CtrlYokeHostedServer license activation page", () => {
+  const token = "0123456789abcdef0123456789abcdef";
+
+  async function withRemoteServer(
+    entitled: boolean,
+    testBody: (port: number, blockedCount: () => number) => Promise<void>
+  ): Promise<void> {
+    const workspaceRoot = makeTempDir("ctrlyoke-hosted-license-gate-");
+    let blocked = 0;
+    const server = new RemoteRequestTestHostedServer(
+      hostedServerOptions({
+        workspaceRoot,
+        token,
+        bindAddress: SERVER_BIND_ADDRESSES.ALL_INTERFACES,
+        remoteAccess: {
+          canUse: async () => entitled,
+          begin: async () => entitled,
+          onBlocked: () => blocked++,
+        },
+      })
+    );
+    try {
+      const serverUrl = await server.listen();
+      if (!serverUrl) throw new Error("Hosted server did not start");
+      // The server listens where it was asked to, entitled or not.
+      assert.strictEqual(server.isBoundToAllInterfaces(), true);
+      await testBody(Number(new URL(serverUrl).port), () => blocked);
+    } finally {
+      server.dispose();
+      removeTempDir(workspaceRoot);
+    }
+  }
+
+  function upgradeStatus(url: string): Promise<number> {
+    return new Promise((resolve, reject) => {
+      const ws = new WebSocket(url);
+      ws.on("error", () => undefined);
+      ws.on("unexpected-response", (_request, response) => {
+        response.resume();
+        resolve(response.statusCode ?? 0);
+      });
+      ws.on("open", () => {
+        ws.terminate();
+        resolve(101);
+      });
+      setTimeout(() => reject(new Error("no upgrade answer")), 3000);
+    });
+  }
+
+  test("an unentitled remote browser gets only the activation page", async () => {
+    await withRemoteServer(false, async (port, blockedCount) => {
+      const page = await sendGetRequest(port, `/?token=${token}`);
+      assert.strictEqual(page.statusCode, 200);
+      assert.ok(page.body.includes(HOSTED_LICENSE_GATE.BOOTSTRAP_GLOBAL));
+      assert.ok(page.body.includes('"acceptsCredentials":false'));
+      assert.ok(!page.body.includes("standalone-shim.js"));
+      assert.ok(!page.body.includes("manifest.webmanifest"));
+      const spaPage = await sendGetRequest(port, `/some/route?token=${token}`);
+      assert.ok(spaPage.body.includes(HOSTED_LICENSE_GATE.BOOTSTRAP_GLOBAL));
+
+      for (const route of [
+        "/manifest.webmanifest",
+        "/api/workflow-files",
+        "/api/notifications/subscriptions",
+      ]) {
+        const response = await sendGetRequest(port, `${route}?token=${token}`);
+        assert.strictEqual(response.statusCode, 403, route);
+      }
+      const base = `ws://127.0.0.1:${port}`;
+      assert.strictEqual(await upgradeStatus(`${base}/ws?token=${token}`), 403);
+      assert.strictEqual(
+        await upgradeStatus(`${base}/ws/lsp?server=ts&token=${token}`),
+        403
+      );
+      assert.strictEqual(
+        await upgradeStatus(`${base}${HOSTED_LICENSE_GATE.SOCKET_PATH}`),
+        401
+      );
+      assert.strictEqual(
+        await upgradeStatus(
+          `${base}${HOSTED_LICENSE_GATE.SOCKET_PATH}?token=${token}`
+        ),
+        101
+      );
+      // The upsell is reported once, not per request.
+      assert.strictEqual(blockedCount(), 1);
+    });
+  });
+
+  test("the activation page socket never receives dashboard broadcasts", async () => {
+    const workspaceRoot = makeTempDir("ctrlyoke-hosted-license-gate-");
+    const hub = new DashboardBroadcastHub();
+    const server = new RemoteRequestTestHostedServer(
+      hostedServerOptions({ workspaceRoot, token, hub })
+    );
+    try {
+      const serverUrl = await server.listen();
+      if (!serverUrl) throw new Error("Hosted server did not start");
+      const ws = new WebSocket(
+        `ws://127.0.0.1:${new URL(serverUrl).port}${HOSTED_LICENSE_GATE.SOCKET_PATH}?token=${token}`
+      );
+      const received: string[] = [];
+      ws.on("message", (data) =>
+        received.push(
+          String((JSON.parse(data.toString()) as { type: string }).type)
+        )
+      );
+      await new Promise<void>((resolve, reject) => {
+        ws.once("open", resolve);
+        ws.once("error", reject);
+      });
+      hub.postMessage({ type: MESSAGE_TYPES.WORKFLOWS_LIST, workflows: [] });
+      hub.notifyStartupComplete();
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      assert.deepStrictEqual(received, [MESSAGE_TYPES.LICENSE_GATE_STATE]);
+      ws.close();
+    } finally {
+      server.dispose();
+      removeTempDir(workspaceRoot);
+    }
+  });
+
+  test("an entitled remote browser, including one starting the trial, gets the dashboard", async () => {
+    await withRemoteServer(true, async (port, blockedCount) => {
+      const page = await sendGetRequest(port, `/?token=${token}`);
+      assert.ok(page.body.includes("standalone-shim.js"));
+      assert.ok(!page.body.includes(HOSTED_LICENSE_GATE.BOOTSTRAP_GLOBAL));
+      assert.strictEqual(blockedCount(), 0);
+    });
   });
 });
 

@@ -12,6 +12,7 @@ import { startPanelInboundBuffer } from "@messaging/panelInboundBuffer";
 import { installPanelHandshakeRetry } from "@messaging/panelHandshake";
 import { getErrorMessage } from "@root/utils/ErrorUtils";
 import { captureAndSendThemeVars } from "@messaging/sendMessage";
+import { readLicenseGateBootstrap } from "@messaging/licenseGateTransport";
 
 type DashboardAppComponent = ComponentType;
 
@@ -57,7 +58,11 @@ export default function BootstrapApp() {
     let cancelled = false;
     const loadDashboardApp = async () => {
       try {
-        const module = await import("./App");
+        // A remote browser without remote-access entitlement gets only the
+        // license activation page; the dashboard bundle is never loaded.
+        const module = readLicenseGateBootstrap()
+          ? await import("./components/settings/LicenseGateView")
+          : await import("./App");
         if (!cancelled) {
           setDashboardApp(() => module.default);
         }

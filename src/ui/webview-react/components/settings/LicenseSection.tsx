@@ -75,8 +75,18 @@ function SeatUsageMeter({ usage }: { usage: LicenseSeatUsage }) {
   );
 }
 
-export function LicenseSection() {
+export interface LicenseSectionProps {
+  /**
+   * Set on the license activation page a remote browser gets without Pro or
+   * an active trial. There the trial is over, so the section says nothing
+   * about starting one, and over plain HTTP it takes no license key or file.
+   */
+  licenseGate?: { acceptsCredentials: boolean };
+}
+
+export function LicenseSection({ licenseGate }: LicenseSectionProps = {}) {
   const vscode = useVsCodeApi();
+  const acceptsCredentials = licenseGate?.acceptsCredentials ?? true;
   const licenseAccess = useSettingsStore((state) => state.licenseAccess);
   const machines = useSettingsStore((state) => state.licenseMachines);
   const seatUsage = useSettingsStore((state) => state.licenseSeatUsage);
@@ -340,11 +350,13 @@ export function LicenseSection() {
             left
           </p>
         )}
-        {!licenseAccess.isPro && licenseAccess.trialEndsAt === null && (
-          <p className="mt-3 text-xs text-description-fg">
-            {LICENSE_UI.REMOTE_ACCESS_TRIAL_AVAILABLE}
-          </p>
-        )}
+        {!licenseGate &&
+          !licenseAccess.isPro &&
+          licenseAccess.trialEndsAt === null && (
+            <p className="mt-3 text-xs text-description-fg">
+              {LICENSE_UI.REMOTE_ACCESS_TRIAL_AVAILABLE}
+            </p>
+          )}
       </section>
 
       <section className="space-y-2" aria-labelledby="activate-license-heading">
@@ -373,6 +385,7 @@ export function LicenseSection() {
             value={licenseKey}
             onCommit={setLicenseKey}
             onValueChange={setLicenseKey}
+            disabled={!acceptsCredentials}
             placeholder="Paste your Pro license key"
             className="min-w-0 basis-64 flex-1 bg-input-bg border border-input-border rounded-sm px-2 py-1 text-sm text-foreground font-mono focus:outline-hidden focus:border-focus-border"
           />
@@ -382,7 +395,7 @@ export function LicenseSection() {
             icon="key"
             pending={pendingAction === MESSAGE_TYPES.ACTIVATE_LICENSE_KEY}
             feedback={activateFeedback}
-            disabled={!licenseKey.trim()}
+            disabled={!acceptsCredentials || !licenseKey.trim()}
             onClick={() =>
               postAction(MESSAGE_TYPES.ACTIVATE_LICENSE_KEY, {
                 key: licenseKey,
@@ -448,6 +461,7 @@ export function LicenseSection() {
             aria-label="Offline license file"
             value={licenseBlob}
             onChange={(event) => setLicenseBlob(event.target.value)}
+            disabled={!acceptsCredentials}
             placeholder="-----BEGIN LICENSE FILE-----"
             rows={5}
             className="w-full resize-y bg-input-bg border border-input-border rounded-sm px-2 py-1 text-xs text-foreground font-mono focus:outline-hidden focus:border-focus-border"
@@ -458,7 +472,7 @@ export function LicenseSection() {
             icon="file-add"
             pending={pendingAction === MESSAGE_TYPES.IMPORT_LICENSE_FILE}
             feedback={importFeedback}
-            disabled={!licenseBlob.trim()}
+            disabled={!acceptsCredentials || !licenseBlob.trim()}
             onClick={() =>
               postAction(MESSAGE_TYPES.IMPORT_LICENSE_FILE, {
                 blob: licenseBlob,
