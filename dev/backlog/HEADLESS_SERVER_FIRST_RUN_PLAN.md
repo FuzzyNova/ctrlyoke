@@ -417,13 +417,11 @@ first.
    and `CTRLYOKE_LICENSE_KEY_FILE`.
 2. **CLI trial** (done): `FileTrialStateStore`, `createNodeLicenseService`,
    and the banner lines. This alone fixes the reported first-run scenario.
-3. **LICENSE 2.5**: counsel's round 1 is done; the round 2 changes (R1–R4 in
-   the memo) await final approval. Adopt per `legal/README.md`. It can be
-   published as soon as it is approved, ahead of phase 4.
+3. **LICENSE 2.5** (done): approved by counsel and adopted on 2026-12-12.
 4. **Gate mode and TLS in gate mode** (sections 3–5, done), shipped no earlier
    than 2.5, in 0.12.0.
-5. **The Server tab for every client** (section 6): 6a can ship alone; 6b–6e
-   go together, because remote editing without Restart and the warnings would
+5. **The Server tab for every client** (section 6, done): 6a–6e shipped
+   together, because remote editing without Restart and the warnings would
    strand changes or lock users out.
 
 ## Tests
