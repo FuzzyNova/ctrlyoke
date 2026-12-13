@@ -206,7 +206,10 @@ describe("WorkspaceDiffPane worktree diff paging", () => {
       20,
       undefined
     );
-    expect(screen.getByText("Branch feature/worktree")).toBeInTheDocument();
+    // The viewer's title bar names the diff.
+    expect(useWorkspaceViewerStore.getState().diffTitle?.label).toBe(
+      "Branch feature/worktree"
+    );
     await userEvent
       .setup()
       .click(screen.getByRole("button", { name: "Load next diff page" }));
@@ -490,7 +493,10 @@ describe("WorkspaceDiffPane commit diff controls", () => {
       undefined
     );
     expect(workspaceGitRefDiff).not.toHaveBeenCalled();
-    expect(screen.getByText("1000 files")).toBeInTheDocument();
+    expect(useWorkspaceViewerStore.getState().diffTitle).toEqual({
+      label: expect.any(String),
+      fileCount: 1000,
+    });
   });
 });
 
@@ -552,6 +558,42 @@ describe("WorkspaceDiffPane single-file mode", () => {
       type: MESSAGE_TYPES.OPEN_FILE,
       path: "src/new.ts",
     });
+  });
+});
+
+describe("WorkspaceDiffPane mobile Back", () => {
+  it("puts Back in the commit header's row and shows Download as an icon", async () => {
+    const user = userEvent.setup();
+    const onBack = vi.fn();
+    vi.mocked(workspaceGitRefDiffPage).mockResolvedValue(
+      pageResponse([textEntry("src/file.ts")], 1, 0, commitInfo)
+    );
+    useWorkspaceViewerStore.setState({ diffRef: "~abc1234" });
+
+    render(<WorkspaceDiffPane onBack={onBack} />);
+
+    const download = await screen.findByRole("button", { name: "Download" });
+    const back = screen.getByRole("button", { name: "Back to source control" });
+    expect(screen.getAllByRole("button", { name: /^Back/ })).toHaveLength(1);
+    expect(back.closest(".cy-touch-toolbar")).toBe(
+      download.closest(".cy-touch-toolbar")
+    );
+    expect(download).toHaveTextContent("");
+    expect(download).toHaveAttribute("title", "Download as .diff file");
+
+    await user.click(back);
+    expect(onBack).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives a view without a header its own Back row", () => {
+    render(<WorkspaceDiffPane onBack={vi.fn()} />);
+
+    expect(
+      screen.getByRole("button", { name: "Back to source control" })
+    ).toHaveTextContent("Back");
+    expect(
+      screen.getByText("Select a file to see its diff")
+    ).toBeInTheDocument();
   });
 });
 

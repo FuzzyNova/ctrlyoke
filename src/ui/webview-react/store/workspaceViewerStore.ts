@@ -211,6 +211,12 @@ interface WorkspaceViewerState {
   diffRef: string | null;
   /** Worktree snapshot parameters used by the paged diff fetcher. */
   worktreeDiffRequest: WorktreeDiffRequest | null;
+  /**
+   * What the diff pane's multi-file ref diff is showing, for the viewer's
+   * title bar: published by `WorkspaceDiffPane` while the diff is on screen
+   * (the paged diff's label and count live in that pane's hook), else null.
+   */
+  diffTitle: WorkspaceDiffTitle | null;
 
   // Pending navigation (set externally, consumed by WorkspaceExplorerPane)
   pendingNavigation: PendingNavigation | null;
@@ -225,6 +231,12 @@ interface WorkspaceViewerState {
 
   // General
   error: string | null;
+}
+
+export interface WorkspaceDiffTitle {
+  /** e.g. "Commit abc1234", "Staged Changes" or "Branch feature". */
+  label: string;
+  fileCount: number;
 }
 
 // ============================================================================
@@ -269,6 +281,7 @@ interface WorkspaceViewerActions {
   // Mobile editor visibility
   setMobileEditorVisible(v: boolean): void;
   setMobileDiffVisible(v: boolean): void;
+  setDiffTitle(title: WorkspaceDiffTitle | null): void;
 
   // Repos
   setRepos(repos: WorkspaceRepo[], prefixRepoIds: Record<string, string>): void;
@@ -415,6 +428,7 @@ const INITIAL_STATE: WorkspaceViewerState = {
   diffCommitInfo: null,
   diffRef: null,
   worktreeDiffRequest: null,
+  diffTitle: null,
 
   pendingNavigation: null,
   pendingDiff: null,
@@ -716,6 +730,20 @@ export const useWorkspaceViewerStore = create<
 
       setMobileDiffVisible(v) {
         set({ mobileDiffVisible: v });
+      },
+
+      setDiffTitle(title) {
+        const current = get().diffTitle;
+        if (
+          current === title ||
+          (current !== null &&
+            title !== null &&
+            current.label === title.label &&
+            current.fileCount === title.fileCount)
+        ) {
+          return;
+        }
+        set({ diffTitle: title });
       },
 
       // --- Repos ---

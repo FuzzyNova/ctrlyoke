@@ -5,8 +5,6 @@ import { reflowCommitBody } from "@utils/commitMessageReflow";
 import { Icon } from "../shared/Icon";
 
 interface WorkspaceDiffRefHeaderProps {
-  /** The commit, ref range or worktree the diff shows. */
-  label: string | null;
   fileCount: number;
   anyDiffCollapsed: boolean;
   onExpandAll: () => void;
@@ -17,11 +15,35 @@ interface WorkspaceDiffRefHeaderProps {
   commitInfo: WorkspaceCommitInfo | null;
   commitDetailsExpanded: boolean;
   onToggleCommitDetails: () => void;
+  /** Puts a Back button at the start of the row (the mobile layout). */
+  onBack?: () => void;
 }
 
+interface DiffBackButtonProps {
+  onClick: () => void;
+  ariaLabel?: string;
+}
+
+/** The Back button of the mobile diff views. */
+export const DiffBackButton: React.FC<DiffBackButtonProps> = ({
+  onClick,
+  ariaLabel = "Back to source control",
+}) => (
+  <button
+    type="button"
+    onClick={onClick}
+    aria-label={ariaLabel}
+    title="Back"
+    className="flex shrink-0 items-center gap-1 text-sm text-editor-fg hover:opacity-80 transition-opacity"
+  >
+    <Icon name="arrow-left" />
+    <span>Back</span>
+  </button>
+);
+
 /**
- * The banner above a multi-file diff in Source Control: the ref and its file
- * count, the expand/collapse-all and Download buttons, and the commit's
+ * The banner above a multi-file diff in Source Control: Back on mobile, the
+ * expand/collapse-all and Download buttons, and the commit's
  * collapsible message and metadata. On a touchscreen the banner is a touch
  * toolbar, and the commit message reads one size larger than the rest of
  * the viewer's text.
@@ -33,7 +55,6 @@ interface WorkspaceDiffRefHeaderProps {
  * would offset every row.)
  */
 export const WorkspaceDiffRefHeader: React.FC<WorkspaceDiffRefHeaderProps> = ({
-  label,
   fileCount,
   anyDiffCollapsed,
   onExpandAll,
@@ -43,20 +64,12 @@ export const WorkspaceDiffRefHeader: React.FC<WorkspaceDiffRefHeaderProps> = ({
   commitInfo,
   commitDetailsExpanded,
   onToggleCommitDetails,
+  onBack,
 }) => (
   <>
-    <div className="cy-touch-toolbar flex items-center justify-between px-3 py-1.5 border-b border-panel-border shrink-0">
+    <div className="cy-touch-toolbar flex items-center justify-between gap-2 px-3 py-1.5 border-b border-panel-border shrink-0">
       <div className="flex items-center gap-2 min-w-0">
-        <Icon
-          name="git-commit"
-          className="shrink-0 text-sm text-editor-fg opacity-60"
-        />
-        <span className="text-xs font-semibold text-editor-fg truncate">
-          {label}
-        </span>
-        <span className="text-xs text-editor-fg opacity-40 shrink-0">
-          {fileCount === 1 ? "1 file" : `${fileCount} files`}
-        </span>
+        {onBack && <DiffBackButton onClick={onBack} />}
       </div>
       <div className="flex items-center gap-2 shrink-0">
         {fileCount > 0 && (
@@ -70,14 +83,14 @@ export const WorkspaceDiffRefHeader: React.FC<WorkspaceDiffRefHeaderProps> = ({
           <button
             onClick={onDownload}
             disabled={downloading}
-            className="flex items-center gap-1 text-xs text-editor-fg opacity-60 hover:opacity-100 transition-opacity disabled:opacity-30"
+            className="icon-btn px-1 py-1"
             title="Download as .diff file"
+            aria-label="Download"
           >
             <Icon
               name={downloading ? "loading" : "cloud-download"}
-              className={downloading ? "animate-spin" : undefined}
+              className={`codicon-lg${downloading ? " animate-spin" : ""}`}
             />
-            Download
           </button>
         )}
       </div>

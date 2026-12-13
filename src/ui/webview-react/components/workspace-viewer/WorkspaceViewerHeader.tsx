@@ -43,6 +43,9 @@ export const WorkspaceViewerHeader: React.FC<WorkspaceViewerHeaderProps> = ({
   );
   const selectedDiffPath = useWorkspaceViewerStore((s) => s.selectedDiffPath);
   const mobileDiffVisible = useWorkspaceViewerStore((s) => s.mobileDiffVisible);
+  const diffTitle = useWorkspaceViewerStore((s) => s.diffTitle);
+  const fileHistoryActive = useWorkspaceViewerStore((s) => s.fileHistoryActive);
+  const fileHistoryPath = useWorkspaceViewerStore((s) => s.fileHistoryPath);
   const isMobile = useIsMobile();
 
   const workspaceRootName = workspacePath
@@ -53,19 +56,44 @@ export const WorkspaceViewerHeader: React.FC<WorkspaceViewerHeaderProps> = ({
     activeTab === WORKSPACE_VIEWER_TABS.EXPLORER &&
     selectedFilePath !== null &&
     (!isMobile || mobileEditorVisible);
-  const diffFileVisible =
+  // Source Control's diff pane decides what it shows, in this order: a
+  // file's history, a multi-file ref diff (named through `diffTitle`), or one
+  // file's working-tree diff.
+  const diffPaneVisible =
     activeTab === WORKSPACE_VIEWER_TABS.SOURCE_CONTROL &&
-    selectedDiffPath !== null &&
     (!isMobile || mobileDiffVisible);
+  const historyPath =
+    diffPaneVisible && fileHistoryActive ? fileHistoryPath : null;
+  const refTitle = diffPaneVisible && !historyPath ? diffTitle : null;
+  const diffFileVisible =
+    diffPaneVisible && !historyPath && !refTitle && selectedDiffPath !== null;
   const titleFilePath = explorerFileVisible
     ? selectedFilePath
     : diffFileVisible
       ? selectedDiffPath
-      : null;
+      : historyPath;
   const showDirtyDot = explorerFileVisible && fileDirty;
-  const subtitle = titleFilePath
-    ? getWorkspaceFilePath(workspaceRootName, titleFilePath, workspacePath)
-    : workspacePath;
+  const title = historyPath
+    ? `File History: ${getFileName(historyPath)}`
+    : refTitle
+      ? refTitle.label
+      : titleFilePath
+        ? getFileName(titleFilePath)
+        : `Workspace: ${workspaceName}`;
+  const titleIcon = historyPath
+    ? "codicon-history"
+    : refTitle
+      ? "codicon-git-commit"
+      : titleFilePath
+        ? "codicon-file"
+        : "codicon-project";
+  const subtitle = refTitle
+    ? refTitle.fileCount === 1
+      ? "1 file"
+      : `${refTitle.fileCount} files`
+    : titleFilePath
+      ? getWorkspaceFilePath(workspaceRootName, titleFilePath, workspacePath)
+      : workspacePath;
 
   return (
     <div className="cy-touch-toolbar flex items-center px-3 py-1.5 border-b border-panel-border bg-sidebar-bg shrink-0">
@@ -109,14 +137,9 @@ export const WorkspaceViewerHeader: React.FC<WorkspaceViewerHeaderProps> = ({
       {/* Title — takes remaining space, truncates before touching side elements */}
       <div className="flex-1 min-w-0 flex flex-col items-center px-2 select-none pointer-events-none">
         <div className="flex items-center gap-1 text-sm font-medium text-editor-fg opacity-70 max-w-full min-w-0">
-          <Icon
-            name={titleFilePath ? "codicon-file" : "codicon-project"}
-            className="codicon-sm shrink-0"
-          />
+          <Icon name={titleIcon} className="codicon-sm shrink-0" />
           <span className="truncate" data-testid="workspace-name">
-            {titleFilePath
-              ? getFileName(titleFilePath)
-              : `Workspace: ${workspaceName}`}
+            {title}
           </span>
           {showDirtyDot && (
             <span

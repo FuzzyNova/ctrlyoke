@@ -202,6 +202,42 @@ describe("WorkspaceViewerModal — header title", () => {
     expect(screen.getByText("ctrlyoke/src/fileA.ts")).toBeInTheDocument();
   });
 
+  it("names the commit and its file count while a ref diff is shown", () => {
+    useWorkspaceViewerStore.setState({
+      isOpen: true,
+      activeTab: "sourceControl",
+      selectedDiffPath: "src/fileA.ts",
+      diffTitle: { label: "Commit abc1234", fileCount: 3 },
+    });
+
+    render(<WorkspaceViewerModal />);
+
+    expect(screen.getByTestId("workspace-name")).toHaveTextContent(
+      "Commit abc1234"
+    );
+    expect(screen.getByText("3 files")).toBeInTheDocument();
+  });
+
+  it("names the file and its path while its history is shown", () => {
+    useWorkspaceViewerStore.setState({
+      isOpen: true,
+      activeTab: "sourceControl",
+      fileHistoryActive: true,
+      fileHistoryPath: "src/fileA.ts",
+      diffTitle: { label: "Commit abc1234", fileCount: 3 },
+    });
+    useSettingsStore
+      .getState()
+      .updateGlobalSetting("workspaceRoot", "C:\\dev\\ctrlyoke");
+
+    render(<WorkspaceViewerModal />);
+
+    expect(screen.getByTestId("workspace-name")).toHaveTextContent(
+      "File History: fileA.ts"
+    );
+    expect(screen.getByText("ctrlyoke/src/fileA.ts")).toBeInTheDocument();
+  });
+
   it("normalizes a Windows path when the drive letter casing differs", () => {
     useWorkspaceViewerStore.setState({
       isOpen: true,

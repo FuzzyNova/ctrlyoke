@@ -606,20 +606,8 @@ export const WorkspaceSourceControlPane: React.FC = () => {
 
   if (isMobile && mobileDiffVisible) {
     return (
-      <div className="flex flex-col h-full overflow-hidden">
-        <div className="cy-touch-toolbar flex items-center gap-2 px-3 py-2 border-b border-panel-border shrink-0">
-          <button
-            onClick={handleDiffBack}
-            aria-label="Back to source control"
-            className="flex items-center gap-1 text-editor-fg hover:opacity-80 transition-opacity"
-          >
-            <Icon name="arrow-left" className="text-sm" />
-            <span className="text-sm">Back</span>
-          </button>
-        </div>
-        <div className="flex-1 overflow-auto">
-          <WorkspaceDiffPane />
-        </div>
+      <div className="h-full overflow-hidden">
+        <WorkspaceDiffPane onBack={handleDiffBack} />
       </div>
     );
   }

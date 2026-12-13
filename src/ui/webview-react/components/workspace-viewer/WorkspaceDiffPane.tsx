@@ -37,9 +37,23 @@ import {
   type ParsedDiffFile,
 } from "@utils/rdvAdapter";
 import { Icon } from "../shared/Icon";
-import { WorkspaceDiffRefHeader } from "./WorkspaceDiffRefHeader";
+import {
+  DiffBackButton,
+  WorkspaceDiffRefHeader,
+} from "./WorkspaceDiffRefHeader";
 
-export const WorkspaceDiffPane: React.FC = () => {
+interface WorkspaceDiffPaneProps {
+  /**
+   * Shows a Back button (the mobile layout, where the diff covers the file
+   * list). It sits in the commit header's row when there is one, and in a
+   * row of its own otherwise. File history has its own Back.
+   */
+  onBack?: () => void;
+}
+
+export const WorkspaceDiffPane: React.FC<WorkspaceDiffPaneProps> = ({
+  onBack,
+}) => {
   const selectedDiffPath = useWorkspaceViewerStore((s) => s.selectedDiffPath);
   const diffOldContent = useWorkspaceViewerStore((s) => s.diffOldContent);
   const diffNewContent = useWorkspaceViewerStore((s) => s.diffNewContent);
@@ -275,22 +289,52 @@ export const WorkspaceDiffPane: React.FC = () => {
     setMobileDiffVisible(false);
   }, [closeFileHistoryView, setMobileDiffVisible]);
 
+  // The viewer's title bar names the ref diff on screen (WorkspaceViewerHeader
+  // reads it back), so this header row holds only its buttons. Mirrors the
+  // branch order of the render below.
+  const refDiffActive = diffRef !== null || worktreeDiffRequest !== null;
+  const titleSource =
+    fileHistoryActive && fileHistoryPath
+      ? null
+      : refDiffActive
+        ? pagedGitRefDiff.initialLoading
+          ? null
+          : { label: activeDiffLabel, fileCount: pagedGitRefDiff.totalCount }
+        : !diffRefLoading && diffFiles !== null
+          ? { label: diffRefLabel, fileCount: visibleFiles.length }
+          : null;
+  const titleLabel = titleSource?.label ?? null;
+  const titleFileCount = titleSource?.fileCount ?? 0;
+  const setDiffTitle = useWorkspaceViewerStore((s) => s.setDiffTitle);
+  useEffect(() => {
+    setDiffTitle(
+      titleLabel ? { label: titleLabel, fileCount: titleFileCount } : null
+    );
+  }, [setDiffTitle, titleLabel, titleFileCount]);
+  useEffect(() => () => setDiffTitle(null), [setDiffTitle]);
+
+  const withBackRow = (content: React.ReactElement): React.ReactElement =>
+    onBack ? (
+      <div className="flex h-full flex-col overflow-hidden">
+        <div className="cy-touch-toolbar flex items-center px-3 py-1.5 border-b border-panel-border shrink-0">
+          <DiffBackButton onClick={onBack} />
+        </div>
+        <div className="min-h-0 flex-1">{content}</div>
+      </div>
+    ) : (
+      content
+    );
+
   if (fileHistoryActive && fileHistoryPath) {
     return (
       <div className="flex flex-col h-full overflow-hidden">
         <div className="cy-touch-toolbar flex items-center gap-2 px-3 py-1.5 border-b border-panel-border shrink-0">
-          <button
-            type="button"
+          <DiffBackButton
             onClick={handleFileHistoryBack}
-            className="flex items-center gap-1 text-xs text-editor-fg hover:opacity-80 transition-opacity"
-            aria-label="Back to source control files"
-          >
-            <Icon name="arrow-left" className="text-sm" />
-            <span>Back</span>
-          </button>
-          <span className="min-w-0 flex-1 truncate text-xs font-semibold text-editor-fg">
-            File History: {fileHistoryPath}
-          </span>
+            ariaLabel="Back to source control files"
+          />
+          {/* The viewer's title bar names the file. */}
+          <span className="flex-1" />
           <ExpandCollapseAllDiffsButton
             anyDiffCollapsed={historyDiffsCollapsed}
             onExpand={handleExpandAllHistoryDiffs}
@@ -322,7 +366,7 @@ export const WorkspaceDiffPane: React.FC = () => {
     (diffRef !== null || worktreeDiffRequest !== null) &&
     pagedGitRefDiff.initialLoading
   ) {
-    return (
+    return withBackRow(
       <div className="flex items-center justify-center h-full gap-2 text-editor-fg opacity-50">
         <Icon name="loading" className="animate-spin" />
         <span className="text-sm">Loading diff…</span>
@@ -334,7 +378,6 @@ export const WorkspaceDiffPane: React.FC = () => {
     return (
       <div className="flex flex-col h-full overflow-hidden">
         <WorkspaceDiffRefHeader
-          label={activeDiffLabel}
           fileCount={pagedGitRefDiff.totalCount}
           anyDiffCollapsed={commitDiffsCollapsed}
           onExpandAll={handleExpandAllDiffs}
@@ -344,6 +387,7 @@ export const WorkspaceDiffPane: React.FC = () => {
           commitInfo={pagedGitRefDiff.commitInfo}
           commitDetailsExpanded={commitDetailsExpanded}
           onToggleCommitDetails={toggleCommitDetails}
+          onBack={onBack}
         />
 
         {/* File list */}
@@ -368,7 +412,7 @@ export const WorkspaceDiffPane: React.FC = () => {
   }
 
   if (diffRefLoading) {
-    return (
+    return withBackRow(
       <div className="flex items-center justify-center h-full gap-2 text-editor-fg opacity-50">
         <Icon name="loading" className="animate-spin" />
         <span className="text-sm">Loading diff…</span>
@@ -380,7 +424,6 @@ export const WorkspaceDiffPane: React.FC = () => {
     return (
       <div className="flex flex-col h-full overflow-hidden">
         <WorkspaceDiffRefHeader
-          label={diffRefLabel}
           fileCount={visibleFiles.length}
           anyDiffCollapsed={commitDiffsCollapsed}
           onExpandAll={handleExpandAllDiffs}
@@ -390,6 +433,7 @@ export const WorkspaceDiffPane: React.FC = () => {
           commitInfo={diffCommitInfo}
           commitDetailsExpanded={commitDetailsExpanded}
           onToggleCommitDetails={toggleCommitDetails}
+          onBack={onBack}
         />
 
         {/* File list */}
@@ -415,7 +459,7 @@ export const WorkspaceDiffPane: React.FC = () => {
   // ── Single-file working-tree diff mode (existing) ─────────────────────────
 
   if (!selectedDiffPath) {
-    return (
+    return withBackRow(
       <div className="flex items-center justify-center h-full text-editor-fg opacity-40 select-none">
         <p className="text-sm">Select a file to see its diff</p>
       </div>
@@ -423,7 +467,7 @@ export const WorkspaceDiffPane: React.FC = () => {
   }
 
   if (diffLoading) {
-    return (
+    return withBackRow(
       <div className="flex items-center justify-center h-full gap-2 text-editor-fg opacity-50">
         <Icon name="loading" className="animate-spin" />
         <span className="text-sm">Loading diff…</span>
@@ -431,7 +475,7 @@ export const WorkspaceDiffPane: React.FC = () => {
     );
   }
 
-  return (
+  return withBackRow(
     <div ref={scrollContainerRef} className="h-full overflow-auto px-3 py-2">
       <DiffFileList
         ref={diffFileListRef}

@@ -118,9 +118,7 @@ describe("WorkspaceDiffPane file-history flow", () => {
     useWorkspaceViewerStore.getState().openToFileHistory("assets\\logo.png");
     render(<WorkspaceDiffPane />);
 
-    expect(
-      screen.getByText("File History: assets/logo.png")
-    ).toBeInTheDocument();
+    expect(useWorkspaceViewerStore.getState().diffTitle).toBeNull();
     expect(
       screen.getByText(/Update logo · commit-i · Author · today/)
     ).toBeInTheDocument();
