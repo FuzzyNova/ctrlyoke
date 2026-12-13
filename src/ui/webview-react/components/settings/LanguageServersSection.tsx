@@ -393,11 +393,16 @@ export function LanguageServersSection({ activeScope }: Props) {
                 liveStatus === LANGUAGE_SERVER_STATUSES.NEEDS_APPROVAL
                   ? LANGUAGE_SERVER_STATUSES.STOPPED
                   : liveStatus;
-              const canRestart =
+              const isLive =
                 status === LANGUAGE_SERVER_STATUSES.RUNNING ||
                 status === LANGUAGE_SERVER_STATUSES.IDLE ||
-                status === LANGUAGE_SERVER_STATUSES.CRASHED ||
-                row.status?.status === LANGUAGE_SERVER_STATUSES.STOPPED;
+                status === LANGUAGE_SERVER_STATUSES.CRASHED;
+              // Servers start on demand when a file opens, so an installed
+              // server that never ran reports Stopped and still needs a way
+              // to start it from here.
+              const canStart =
+                status === LANGUAGE_SERVER_STATUSES.STOPPED &&
+                Boolean(row.probe?.detected || row.managed);
               const definition = row.managed?.definition ?? row.catalogEntry;
               const exportGroups = buildManagerExportGroups({
                 hasWorkspaceRoot,
@@ -485,27 +490,23 @@ export function LanguageServersSection({ activeScope }: Props) {
                             Approve
                           </button>
                         )}
-                      {canRestart && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => restart(row.id)}
-                            className="rounded-sm border border-panel-border px-1.5 py-0.5 text-xxs"
-                          >
-                            Restart
-                          </button>
-                          {(status === LANGUAGE_SERVER_STATUSES.RUNNING ||
-                            status === LANGUAGE_SERVER_STATUSES.IDLE ||
-                            status === LANGUAGE_SERVER_STATUSES.CRASHED) && (
-                            <button
-                              type="button"
-                              onClick={() => stop(row.id)}
-                              className="rounded-sm border border-panel-border px-1.5 py-0.5 text-xxs"
-                            >
-                              Stop
-                            </button>
-                          )}
-                        </>
+                      {(isLive || canStart) && (
+                        <button
+                          type="button"
+                          onClick={() => restart(row.id)}
+                          className="rounded-sm border border-panel-border px-1.5 py-0.5 text-xxs"
+                        >
+                          {isLive ? "Restart" : "Start"}
+                        </button>
+                      )}
+                      {isLive && (
+                        <button
+                          type="button"
+                          onClick={() => stop(row.id)}
+                          className="rounded-sm border border-panel-border px-1.5 py-0.5 text-xxs"
+                        >
+                          Stop
+                        </button>
                       )}
                       {row.managed && (
                         <>
@@ -591,14 +592,20 @@ export function LanguageServersSection({ activeScope }: Props) {
                     </div>
                   )}
                   {expanded === row.id && (
-                    <div className="grid gap-1 border-t border-panel-border px-2 py-2 text-xxs text-description-fg sm:grid-cols-2">
+                    // Grid items default to min-width: auto, so a long path or
+                    // command would otherwise widen the card past its column.
+                    <div className="grid gap-1 border-t border-panel-border px-2 py-2 text-xxs text-description-fg sm:grid-cols-2 *:min-w-0 *:wrap-break-word">
                       <div>
                         Command:{" "}
-                        <code>{formatArgv(definition?.command ?? [])}</code>
+                        <code className="break-all">
+                          {formatArgv(definition?.command ?? [])}
+                        </code>
                       </div>
                       <div>
                         Resolved:{" "}
-                        <code>{row.probe?.resolvedPath ?? "not found"}</code>
+                        <code className="break-all">
+                          {row.probe?.resolvedPath ?? "not found"}
+                        </code>
                       </div>
                       <div>
                         Root markers:{" "}

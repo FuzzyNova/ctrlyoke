@@ -7,6 +7,7 @@ import {
 import { acquireLanguageIntelligenceClient } from "@utils/languageIntelligenceClient";
 import type { LspWebSocket } from "@utils/languageIntelligenceTransport";
 import { WebviewLog } from "@utils/logger";
+import { useLanguageServerStore } from "@store/languageServerStore";
 import { LSP_SESSION_LOOKUP_REASONS } from "../../../types/DashboardConstants";
 
 export interface LanguageIntelligenceState {
@@ -100,6 +101,25 @@ export function useLanguageIntelligence(
       release?.();
     };
   }, [filePath, sessionGeneration]);
+
+  // The workspace viewer keeps its editor mounted while closed, so a file
+  // that found no server would keep that answer for the life of the page.
+  // Any change to what is installed, configured, approved or running can
+  // change the answer, so look again then.
+  const hasSession = state.filePath === filePath && state.sessionId !== null;
+  useEffect(() => {
+    if (hasSession) return undefined;
+    return useLanguageServerStore.subscribe((next, previous) => {
+      if (
+        next.probes !== previous.probes ||
+        next.definitions !== previous.definitions ||
+        next.statuses !== previous.statuses ||
+        next.approvedWorkspaceDefinitionIds !==
+          previous.approvedWorkspaceDefinitionIds
+      )
+        setSessionGeneration((generation) => generation + 1);
+    });
+  }, [filePath, hasSession]);
 
   return state.filePath === filePath
     ? state

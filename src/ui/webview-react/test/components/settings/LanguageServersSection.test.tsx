@@ -206,18 +206,30 @@ describe("LanguageServersSection", () => {
     expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
   });
 
-  it("offers restart after a server was stopped by the user", () => {
+  it("offers start after a server was stopped by the user", () => {
     seed(LANGUAGE_SERVER_STATUSES.STOPPED);
     render(<LanguageServersSection activeScope={SETTING_SCOPES.WORKSPACE} />);
-    expect(screen.getByRole("button", { name: "Restart" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Start" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Restart" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
   });
 
-  it("does not offer restart for a detected server that has never started", () => {
+  it("offers start for a detected server that has never started", () => {
     seed();
     render(<LanguageServersSection activeScope={SETTING_SCOPES.WORKSPACE} />);
     expect(screen.getByText("Stopped")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Restart" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    expect(sendMessageMock).toHaveBeenLastCalledWith(
+      MESSAGE_TYPES.RESTART_LSP_SERVER,
+      { id: "pyright" }
+    );
+  });
+
+  it("offers restart and stop while a server is running", () => {
+    seed(LANGUAGE_SERVER_STATUSES.RUNNING);
+    render(<LanguageServersSection activeScope={SETTING_SCOPES.WORKSPACE} />);
+    expect(screen.getByRole("button", { name: "Restart" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Stop" })).toBeTruthy();
   });
 
   it("parses environment values at the first equals sign from a multiline field", () => {

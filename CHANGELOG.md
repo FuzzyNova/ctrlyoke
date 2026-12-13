@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Settings > Language Servers** now has a **Start** button for an installed server that isn't running, including one that hasn't started yet. Before, only a server you had stopped yourself could be started from there. A server's expanded details now wrap long commands and paths instead of running off the edge of the card. A file already open in the workspace viewer now picks up a language server you install, start or approve, so **Find All References** and the other language features appear without reloading the page.
 - In the workspace viewer's commit view, an expanded commit's subject now wraps instead of being cut off, and a long commit message scrolls within the top part of the pane, so the diff below it always stays reachable. Before, a message taller than the screen covered the diff and it could not be scrolled into view.
 
 ## [0.12.1] - 2026-12-12
