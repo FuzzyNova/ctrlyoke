@@ -37,5 +37,6 @@ would stack sooner on phones).
   `WORKFLOW_STEP_PANEL_IMPROVEMENTS.md`, "Touch sizing".)
 - **Hover-only row controls**: the steps panel's set-start-position button
   and drag grabber appear only on hover, so a phone shows them only after a
-  tap, and the step's long-press menu has no Set Start Position item. Decide
-  whether to show them always on touch or add a menu item.
+  tap. That is acceptable because the step's long-press menu
+  (`hooks/useStepContextMenu.tsx`) covers both: **Set Start Position**, and
+  **Move Up** / **Move Down** for reordering.
