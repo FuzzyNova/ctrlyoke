@@ -1,6 +1,11 @@
 import React from "react";
 import { Icon } from "../shared/Icon";
-import { ContextMenu, type ContextMenuState } from "../shared/ContextMenu";
+import {
+  ContextMenu,
+  contextMenuAnchorFor,
+  type ContextMenuAnchor,
+  type ContextMenuState,
+} from "../shared/ContextMenu";
 
 /** A crumb's chevron menu: other attempts (or passes) of the same step. */
 export interface BreadcrumbCrumbMenu {
@@ -32,16 +37,13 @@ export interface BreadcrumbCrumb {
  * carries a check.
  */
 const CrumbMenu: React.FC<{ menu: BreadcrumbCrumbMenu }> = ({ menu }) => {
-  const [anchor, setAnchor] = React.useState<{ x: number; y: number } | null>(
-    null
-  );
+  const [anchor, setAnchor] = React.useState<ContextMenuAnchor | null>(null);
   const triggerRef = React.useRef<HTMLButtonElement>(null);
   const wasOpenOnPointerDown = React.useRef(false);
 
   const openMenu = () => {
-    const rect = triggerRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    setAnchor({ x: rect.left, y: rect.bottom + 2 });
+    if (!triggerRef.current) return;
+    setAnchor(contextMenuAnchorFor(triggerRef.current));
   };
   const menuItems: ContextMenuState["items"] = menu.items.map((item) => ({
     label: item.label,

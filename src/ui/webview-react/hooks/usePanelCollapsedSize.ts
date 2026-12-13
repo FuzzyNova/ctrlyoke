@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { PANEL_COLLAPSED_SIZE_DEFAULT_PX } from "@/constants";
-import { useMediaQuery } from "@hooks/useMediaQuery";
+import { useIsCoarsePointer } from "@hooks/useMediaQuery";
 
 /**
  * The CSS custom property holding the Output and Editor section header height
@@ -30,7 +30,7 @@ export function readPanelCollapsedSizePx(): number {
  * (the only thing that changes the header height).
  */
 export function usePanelCollapsedSizePx(): number {
-  const isCoarsePointer = useMediaQuery("(pointer: coarse)");
+  const isCoarsePointer = useIsCoarsePointer();
   // The media query is what changes the CSS value, so it is the dependency.
   return useMemo(() => readPanelCollapsedSizePx(), [isCoarsePointer]);
 }

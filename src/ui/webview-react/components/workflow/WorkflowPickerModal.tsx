@@ -1,4 +1,5 @@
 import React, { useMemo, useRef } from "react";
+import { useWorkflowRowHeightEstimate } from "@hooks/useWorkflowRowHeightEstimate";
 import { Modal } from "../shared/Modal";
 import { Button } from "../shared/Button";
 import { Icon } from "../shared/Icon";
@@ -9,11 +10,7 @@ import {
   sortRecentWorkflows,
   useWorkflowListFilters,
 } from "@hooks/useWorkflowListFilters";
-import {
-  resolveWorkflowRowTier,
-  WORKFLOW_DROPDOWN_ROW_HEIGHT_ESTIMATE,
-  type WorkflowRowTier,
-} from "../../constants";
+import { resolveWorkflowRowTier, type WorkflowRowTier } from "../../constants";
 import { WORKFLOW_ROW_TIERS } from "@root/types/DashboardConstants";
 import { WorkflowDropdownHeader } from "./WorkflowDropdownHeader";
 import { WorkflowFilterControls } from "./WorkflowFilterControls";
@@ -62,6 +59,7 @@ export const WorkflowPickerModal: React.FC<WorkflowPickerModalProps> = ({
   );
   const filters = useWorkflowListFilters(sorted);
   const seen = new Set<string>();
+  const estimatedRowHeight = useWorkflowRowHeightEstimate();
   const rows = sorted.filter((workflow) => {
     const key = workflow.address.workflowKey;
     if (key === excludeWorkflowKey || seen.has(key)) return false;
@@ -125,7 +123,7 @@ export const WorkflowPickerModal: React.FC<WorkflowPickerModalProps> = ({
             items={rows}
             getItemKey={(workflow) => workflow.address.workflowKey}
             scrollContainerRef={scrollRef}
-            estimatedRowHeight={WORKFLOW_DROPDOWN_ROW_HEIGHT_ESTIMATE}
+            estimatedRowHeight={estimatedRowHeight}
             renderItem={(workflow) => (
               <RecentWorkflowRow
                 workflow={workflow}

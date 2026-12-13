@@ -141,13 +141,16 @@ export const RowActionRail: React.FC<{ children?: React.ReactNode }> = ({
 
 /**
  * Shape and hover treatment of every icon button in a {@link RowActionRail}.
- * One fixed 30px box for all row kinds, so a running row's pause/stop sit
- * exactly over a recent row's favourite/remove in the region beneath, and one
- * hover background so no button drifts from its neighbours. Use it through
+ * One fixed box for all row kinds, so a running row's pause/stop sit exactly
+ * over a recent row's favourite/remove in the region beneath, and one hover
+ * background so no button drifts from its neighbours. It is 30px square, and
+ * on a touchscreen 40px (`--cy-touch-target`) tall but still 30px wide: the
+ * row tiers' breakpoints are derived from the fixed widths in
+ * `WORKFLOW_ROW_TRACKS`, so only the height may grow. Use it through
  * {@link RowActionButton}; it is exported for tests.
  */
 export const ROW_ACTION_BUTTON_CLASS =
-  "flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-sm px-0 py-0 leading-none transition-colors hover:bg-toolbar-hover-bg";
+  "flex h-(--cy-touch-target) w-[30px] shrink-0 items-center justify-center rounded-sm px-0 py-0 leading-none transition-colors hover:bg-toolbar-hover-bg";
 
 /** Hides an optional action until its row is hovered or the button focused. */
 const ROW_ACTION_REVEAL_CLASS =

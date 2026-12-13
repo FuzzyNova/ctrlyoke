@@ -305,7 +305,7 @@ describe("InheritedDim", () => {
         activeScope={scope}
       >
         <InheritedDim>
-          <select data-testid="sel" aria-label="Template" />
+          <input type="color" data-testid="sel" aria-label="Template" />
         </InheritedDim>
       </SettingInputRow>
     );

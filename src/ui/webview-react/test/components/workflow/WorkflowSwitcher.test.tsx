@@ -1879,10 +1879,8 @@ describe("WorkflowSwitcher — loaded state", () => {
 
     await user.click(screen.getByRole("button", { name: /Show workflows/i }));
     await user.click(screen.getByRole("button", { name: "Filter workflows" }));
-    await user.selectOptions(
-      screen.getByLabelText("Workflow date preset"),
-      "last7"
-    );
+    await user.click(screen.getByLabelText("Workflow date preset"));
+    await user.click(screen.getByRole("button", { name: "Last 7 days" }));
 
     expect(screen.getByText("Recent Workflow")).toBeInTheDocument();
     expect(screen.queryByText("Old Workflow")).not.toBeInTheDocument();

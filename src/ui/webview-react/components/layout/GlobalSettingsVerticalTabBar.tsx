@@ -102,7 +102,7 @@ export function GlobalSettingsVerticalTabBar({
           </span>
           {!iconOnly && <span className="min-w-0 flex-1">{tab.label}</span>}
           {!iconOnly && tab.matchCount !== undefined && (
-            <span className="rounded-full bg-badge-bg px-1.5 py-0.5 text-[10px] leading-none text-badge-fg tabular-nums">
+            <span className="rounded-full bg-badge-bg px-1.5 py-0.5 text-xxs leading-none text-badge-fg tabular-nums">
               {tab.matchCount}
             </span>
           )}

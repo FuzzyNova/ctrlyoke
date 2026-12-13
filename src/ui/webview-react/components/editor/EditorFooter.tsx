@@ -433,7 +433,6 @@ export const EditorFooter: React.FC<EditorFooterProps> = ({
                 dropdownClassName="btn-editor-run-menu"
                 size="compact"
                 menuPlacement="top"
-                portal
                 hideMenuButton={isSmallWidth}
                 options={[
                   ...steerTargets.map((steerTarget) => ({

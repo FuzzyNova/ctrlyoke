@@ -6,6 +6,10 @@ import { LISTBOX_OPTION_VALUE_ATTRIBUTE } from "@hooks/useListboxKeyboardNavigat
 import { DropdownPortal } from "./DropdownPortal";
 import { DropdownHiddenToggle } from "./DropdownHiddenToggle";
 import {
+  DROPDOWN_OPTION_CONTENT_CLASS,
+  dropdownOptionRowClass,
+} from "@utils/dropdownUtils";
+import {
   HARNESS_STATUS_STRINGS,
   type HarnessId,
   type HarnessStatusString,
@@ -140,7 +144,7 @@ const HarnessRow: React.FC<HarnessRowProps> = ({
     return (
       <div
         title={rowTooltip}
-        className="group flex items-center opacity-60 italic hover:bg-list-hover-bg cursor-pointer cy-dropdown-row"
+        className={`group flex items-center ${dropdownOptionRowClass({ hidden: true })}`}
       >
         <button
           type="button"
@@ -173,13 +177,11 @@ const HarnessRow: React.FC<HarnessRowProps> = ({
     <div
       title={rowTooltip}
       {...{ [LISTBOX_OPTION_VALUE_ATTRIBUTE]: harness }}
-      className={`group flex items-center pr-2 gap-1 ${
-        isSelected
-          ? "bg-dropdown-selected-bg text-list-active-fg cy-dropdown-row-selected"
-          : !isSelectable
-            ? "opacity-50 cursor-not-allowed"
-            : "hover:bg-list-hover-bg hover:text-list-highlight-fg cursor-pointer cy-dropdown-row"
-      }${isActive ? " cy-dropdown-row-active" : ""}`}
+      className={`group flex items-center pr-2 gap-1 ${dropdownOptionRowClass({
+        selected: isSelected,
+        disabled: !isSelectable,
+        active: isActive,
+      })}`}
     >
       <button
         type="button"
@@ -187,7 +189,7 @@ const HarnessRow: React.FC<HarnessRowProps> = ({
         aria-label={schemaAriaLabel(name, schemaPath, harness)}
         onClick={() => (isSelectable ? onSelect(harness) : undefined)}
         disabled={!isSelectable}
-        className="flex-1 min-w-0 px-2 py-1.5 text-xs text-left focus:outline-hidden border-none bg-transparent disabled:cursor-not-allowed cursor-inherit flex items-center gap-1.5"
+        className={`flex-1 min-w-0 ${DROPDOWN_OPTION_CONTENT_CLASS} focus:outline-hidden border-none bg-transparent disabled:cursor-not-allowed cursor-inherit flex items-center gap-1.5`}
       >
         <HarnessIcon harnessId={harness} size={13} />
         {name}
@@ -363,8 +365,7 @@ export const HarnessDropdown: React.FC<HarnessDropdownProps> = ({
     onCommit: handleSelect,
     onDismiss: inline ? () => onRequestClose?.() : closeDropdown,
   });
-  const activeRowClass = (rowValue: string) =>
-    navigation.activeValue === rowValue ? " cy-dropdown-row-active" : "";
+  const isActiveRow = (rowValue: string) => navigation.activeValue === rowValue;
 
   const canHide = (h: HarnessId) =>
     !NON_HIDEABLE.includes(h) &&
@@ -426,13 +427,16 @@ export const HarnessDropdown: React.FC<HarnessDropdownProps> = ({
       {value === BULK_MIXED_OPTION && (
         <div
           {...{ [LISTBOX_OPTION_VALUE_ATTRIBUTE]: BULK_MIXED_OPTION }}
-          className={`flex items-center${activeRowClass(BULK_MIXED_OPTION)}`}
+          className={`flex items-center ${dropdownOptionRowClass({
+            selected: true,
+            active: isActiveRow(BULK_MIXED_OPTION),
+          })}`}
         >
           <button
             type="button"
             onClick={() => handleSelect(BULK_MIXED_OPTION)}
             aria-label="(mixed), harness"
-            className="flex-1 px-2 py-1.5 text-xs text-left bg-dropdown-selected-bg"
+            className={`flex-1 ${DROPDOWN_OPTION_CONTENT_CLASS} border-none bg-transparent cursor-inherit`}
           >
             (mixed)
           </button>
@@ -442,11 +446,10 @@ export const HarnessDropdown: React.FC<HarnessDropdownProps> = ({
       {showDefault && (
         <div
           {...{ [LISTBOX_OPTION_VALUE_ATTRIBUTE]: INHERIT_DEFAULT_OPTION }}
-          className={`flex items-center ${
-            value === INHERIT_DEFAULT_OPTION
-              ? "bg-dropdown-selected-bg text-list-active-fg cy-dropdown-row-selected"
-              : "hover:bg-list-hover-bg hover:text-list-highlight-fg cursor-pointer cy-dropdown-row"
-          }${activeRowClass(INHERIT_DEFAULT_OPTION)}`}
+          className={`flex items-center ${dropdownOptionRowClass({
+            selected: value === INHERIT_DEFAULT_OPTION,
+            active: isActiveRow(INHERIT_DEFAULT_OPTION),
+          })}`}
         >
           <button
             type="button"
@@ -460,7 +463,7 @@ export const HarnessDropdown: React.FC<HarnessDropdownProps> = ({
               schemaPath,
               { omit: true }
             )}
-            className="flex-1 min-w-0 px-2 py-1.5 text-xs text-left focus:outline-hidden border-none bg-transparent cursor-inherit flex items-center"
+            className={`flex-1 min-w-0 ${DROPDOWN_OPTION_CONTENT_CLASS} focus:outline-hidden border-none bg-transparent cursor-inherit flex items-center`}
           >
             {defaultSentinelContent}
           </button>

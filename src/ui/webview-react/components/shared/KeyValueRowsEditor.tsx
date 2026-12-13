@@ -25,7 +25,11 @@ import { FieldDiagnostic } from "./FieldDiagnostic";
 import { Button } from "./Button";
 import { ActionButton } from "./ActionButton";
 import { Icon } from "./Icon";
-import { ContextMenu } from "./ContextMenu";
+import {
+  ContextMenu,
+  contextMenuAnchorFor,
+  type ContextMenuAnchor,
+} from "./ContextMenu";
 import { schemaAriaLabel, schemaTitle } from "@utils/schemaPropertyLabels";
 
 export interface KeyValueRowsEditorProps {
@@ -229,11 +233,9 @@ export function KeyValueRowsEditor({
   // The secret picker of one row: a ContextMenu anchored under its key
   // button, so it escapes the scrolling panel and closes on Escape or an
   // outside tap.
-  const [secretMenu, setSecretMenu] = useState<{
-    rowId: string;
-    x: number;
-    y: number;
-  } | null>(null);
+  const [secretMenu, setSecretMenu] = useState<
+    ({ rowId: string } & ContextMenuAnchor) | null
+  >(null);
   const secretMenuWasOpenOnPointerDown = useRef(false);
   const entriesByScope = useSecretRegistryStore(
     (state) => state.entriesByScope
@@ -455,7 +457,7 @@ export function KeyValueRowsEditor({
                 addRow();
               }
             }}
-            className={`h-7 min-w-0 flex-1 rounded-sm border bg-input-bg px-2 py-1 font-mono text-xs text-input-fg focus:border-focus-border focus:outline-hidden disabled:cursor-not-allowed disabled:opacity-60 ${fieldValidationBorderClass(rowDiagnostics.value)}`}
+            className={`h-(--cy-input-height) min-w-0 flex-1 rounded-sm border bg-input-bg px-2 py-1 font-mono text-xs text-input-fg focus:border-focus-border focus:outline-hidden disabled:cursor-not-allowed disabled:opacity-60 ${fieldValidationBorderClass(rowDiagnostics.value)}`}
           />
           {allowSecretReferences && (
             <div className="relative shrink-0">
@@ -479,15 +481,13 @@ export function KeyValueRowsEditor({
                     secretMenuWasOpenOnPointerDown.current = false;
                     return;
                   }
-                  const rect = event.currentTarget.getBoundingClientRect();
                   setSecretMenu({
                     rowId: row.id,
-                    x: rect.left,
-                    y: rect.bottom + 2,
+                    ...contextMenuAnchorFor(event.currentTarget),
                   });
                   secretMenuWasOpenOnPointerDown.current = false;
                 }}
-                className="inline-flex h-7 w-7 items-center justify-center rounded-sm border border-input-border bg-input-bg text-description-fg hover:text-foreground focus:border-focus-border focus:outline-hidden disabled:cursor-not-allowed disabled:opacity-60"
+                className="inline-flex h-(--cy-input-height) w-(--cy-input-height) items-center justify-center rounded-sm border border-input-border bg-input-bg text-description-fg hover:text-foreground focus:border-focus-border focus:outline-hidden disabled:cursor-not-allowed disabled:opacity-60"
               >
                 <Icon name="key" />
               </button>
@@ -584,7 +584,7 @@ export function KeyValueRowsEditor({
                       }
                       onPaste={(event) => handleKeyPaste(row.id, event)}
                       onBlur={() => commitRows(rowsRef.current)}
-                      className={`h-7 w-full min-w-0 rounded-sm border bg-input-bg px-2 py-1 font-mono text-xs text-input-fg focus:border-focus-border focus:outline-hidden disabled:cursor-not-allowed disabled:opacity-60 ${fieldValidationBorderClass(rowDiagnostics.key)}`}
+                      className={`h-(--cy-input-height) w-full min-w-0 rounded-sm border bg-input-bg px-2 py-1 font-mono text-xs text-input-fg focus:border-focus-border focus:outline-hidden disabled:cursor-not-allowed disabled:opacity-60 ${fieldValidationBorderClass(rowDiagnostics.key)}`}
                     />
                     <FieldDiagnostic
                       id={keyDiagnosticId}
@@ -625,6 +625,8 @@ export function KeyValueRowsEditor({
         <ContextMenu
           x={secretMenu.x}
           y={secretMenu.y}
+          alignEnd={secretMenu.alignEnd}
+          flipAboveY={secretMenu.flipAboveY}
           label={`Secrets for ${rows.find((row) => row.id === secretMenu.rowId)?.key || "empty row"}`}
           items={
             secretNames.length > 0

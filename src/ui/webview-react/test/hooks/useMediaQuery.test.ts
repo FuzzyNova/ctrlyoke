@@ -7,7 +7,13 @@ import {
   useMediaQuery,
   useIsMobile,
   useIsNarrowMobile,
+  useIsCoarsePointer,
 } from "@hooks/useMediaQuery";
+import { useWorkflowRowHeightEstimate } from "@hooks/useWorkflowRowHeightEstimate";
+import {
+  WORKFLOW_DROPDOWN_ROW_HEIGHT_ESTIMATE,
+  WORKFLOW_DROPDOWN_ROW_HEIGHT_ESTIMATE_TOUCH,
+} from "@/constants";
 
 // ---------------------------------------------------------------------------
 // matchMedia mock
@@ -179,5 +185,40 @@ describe("useIsNarrowMobile", () => {
     const { result } = renderHook(() => useIsNarrowMobile());
 
     expect(result.current).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// useIsCoarsePointer / useWorkflowRowHeightEstimate
+// ---------------------------------------------------------------------------
+
+describe("useIsCoarsePointer", () => {
+  let originalMatchMedia: typeof window.matchMedia;
+
+  beforeEach(() => {
+    originalMatchMedia = window.matchMedia;
+  });
+
+  afterEach(() => {
+    window.matchMedia = originalMatchMedia;
+  });
+
+  it("queries the same pointer condition as the touch CSS", () => {
+    mockMatchMedia(true);
+    const { result } = renderHook(() => useIsCoarsePointer());
+
+    expect(result.current).toBe(true);
+    expect(window.matchMedia).toHaveBeenCalledWith("(pointer: coarse)");
+  });
+
+  it("estimates taller workflow rows on a touchscreen", () => {
+    mockMatchMedia(true);
+    expect(
+      renderHook(() => useWorkflowRowHeightEstimate()).result.current
+    ).toBe(WORKFLOW_DROPDOWN_ROW_HEIGHT_ESTIMATE_TOUCH);
+    mockMatchMedia(false);
+    expect(
+      renderHook(() => useWorkflowRowHeightEstimate()).result.current
+    ).toBe(WORKFLOW_DROPDOWN_ROW_HEIGHT_ESTIMATE);
   });
 });

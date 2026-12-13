@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { useSettingsStore } from "@store/settingsStore";
 import { TERMINAL_MOBILE_CONTROL_BAR } from "@root/types/DashboardConstants";
 import { isStandalone } from "./useVsCodeApi";
-import { useMediaQuery } from "./useMediaQuery";
+import { useIsCoarsePointer } from "./useMediaQuery";
 
 export interface MobileTerminalBarState {
   shouldShow: boolean;
@@ -21,7 +21,7 @@ export function useMobileTerminalBar(): MobileTerminalBarState {
       s.globalSettings.terminal?.mobileControlBar ??
       TERMINAL_MOBILE_CONTROL_BAR.AUTO
   );
-  const isCoarsePointer = useMediaQuery("(pointer: coarse)");
+  const isCoarsePointer = useIsCoarsePointer();
   const hasTouchCapability = useMemo(
     () => typeof navigator !== "undefined" && navigator.maxTouchPoints > 0,
     []

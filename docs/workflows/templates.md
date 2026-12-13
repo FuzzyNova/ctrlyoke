@@ -47,9 +47,9 @@ Open the **Create Workflow from Template** dialog in any of these ways:
 
 ![The Create Workflow from Template dialog with Full Feature Pipeline selected and Set as Default beside the Template label. Under its description, the Variables form has featureDescription in a multi-line box, planDocument ".ctrlyoke/plans/plan.md", reviewHarness set to Codex in a harness picker, testCommand changed to "npm run test:unit" with Save as Default beside its label, and formatCommand "npm run format", each with helper text. Workflow Name is "notes-tags", and the footer has Cancel, Create and Create & Run](/screenshots/template-modal-full-feature-840x1119.png)
 
-1. Pick a template under **Template**. The list groups **Built-in Templates**,
-   **Custom Templates (Workspace)** and **Custom Templates (User)**. It starts on
-   your default template.
+1. Pick a template under **Template**. The list groups templates under
+   **Built-in**, **Custom (Workspace)** and **Custom (User)**. It starts on your
+   default template.
 2. Read the description under the picker, then fill in the **Variables**. Each
    field's helper text comes from the template, and fields with a `default`
    start filled in. Required fields have a `*`; **Create** stays disabled

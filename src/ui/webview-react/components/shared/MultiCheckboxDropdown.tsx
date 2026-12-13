@@ -5,7 +5,11 @@ import { useClickOutside } from "@hooks/useClickOutside";
 import { useHideableOptions } from "@hooks/useHideableOptions";
 import { DropdownPortal } from "./DropdownPortal";
 import { DropdownHiddenToggle } from "./DropdownHiddenToggle";
-import { constrainPopupToViewport } from "@utils/dropdownUtils";
+import {
+  constrainPopupToViewport,
+  DROPDOWN_OPTION_CONTENT_CLASS,
+  dropdownOptionRowClass,
+} from "@utils/dropdownUtils";
 import {
   dropdownBorderClass,
   dropdownWarningClass,
@@ -185,11 +189,9 @@ export const MultiCheckboxDropdown: React.FC<MultiCheckboxDropdownProps> = ({
     return (
       <div
         key={option.value}
-        className={`group w-full flex items-start focus:outline-hidden border-none cursor-pointer ${
-          isSelected
-            ? "bg-dropdown-selected-bg text-list-active-fg cy-dropdown-row-selected"
-            : "hover:bg-list-hover-bg hover:text-list-highlight-fg cy-dropdown-row"
-        }`}
+        className={`group w-full flex items-start focus:outline-hidden border-none ${dropdownOptionRowClass(
+          { selected: isSelected }
+        )}`}
       >
         <button
           type="button"
@@ -197,7 +199,7 @@ export const MultiCheckboxDropdown: React.FC<MultiCheckboxDropdownProps> = ({
           disabled={isLocked}
           aria-disabled={isLocked}
           title={optionTitle(option)}
-          className={`flex-1 min-w-0 px-2 py-1.5 text-xs text-left flex items-start gap-2 focus:outline-hidden border-none bg-transparent ${isLocked ? "cursor-not-allowed opacity-80" : "cursor-pointer"}`}
+          className={`flex-1 min-w-0 ${DROPDOWN_OPTION_CONTENT_CLASS} flex items-start gap-2 focus:outline-hidden border-none bg-transparent ${isLocked ? "cursor-not-allowed opacity-80" : "cursor-pointer"}`}
         >
           <input
             type="checkbox"
@@ -497,7 +499,7 @@ export const MultiCheckboxDropdown: React.FC<MultiCheckboxDropdownProps> = ({
                 return (
                   <div
                     key={option.value}
-                    className="group w-full flex items-start opacity-60 italic hover:bg-list-hover-bg cursor-pointer cy-dropdown-row"
+                    className={`group w-full flex items-start ${dropdownOptionRowClass({ hidden: true })}`}
                   >
                     {/* Eye icon at far left — unhide action */}
                     <button

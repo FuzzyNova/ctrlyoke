@@ -15,6 +15,8 @@ import { getExecutionPreviewEditorSnapshot } from "../../utils/executionPreview"
 import { ConfirmDeleteOperationModal } from "../shared/ConfirmDeleteOperationModal";
 import {
   ContextMenu,
+  contextMenuAnchorFor,
+  type ContextMenuAnchor,
   isDividerEntry,
   type ContextMenuEntry,
 } from "../shared/ContextMenu";
@@ -87,10 +89,7 @@ export const EditorStepActions: React.FC<EditorStepActionsProps> = ({
   );
   const vscode = useVsCodeApi();
   const [showDeleteModal, setShowDeleteModal] = useState(false);
-  const [menuAnchor, setMenuAnchor] = useState<{
-    x: number;
-    y: number;
-  } | null>(null);
+  const [menuAnchor, setMenuAnchor] = useState<ContextMenuAnchor | null>(null);
   const menuWasOpenOnPointerDown = useRef(false);
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
 
@@ -185,10 +184,8 @@ export const EditorStepActions: React.FC<EditorStepActionsProps> = ({
   );
 
   const openMenu = () => {
-    const rect = menuTriggerRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    // ContextMenu clamps to the viewport, so a right-edge trigger still fits.
-    setMenuAnchor({ x: rect.left, y: rect.bottom + 2 });
+    if (!menuTriggerRef.current) return;
+    setMenuAnchor(contextMenuAnchorFor(menuTriggerRef.current));
   };
 
   const showMenu =

@@ -68,8 +68,6 @@ export interface SplitButtonProps {
   dropdownClassName?: string;
   /** Button size variant; header preserves the existing responsive sizing. */
   size?: typeof DEFAULT_BUTTON_SIZE | typeof COMPACT_BUTTON_SIZE;
-  /** Whether to render the menu in document.body through DropdownPortal. */
-  portal?: boolean;
   /** Whether the menu opens above or below the button group. */
   menuPlacement?: AnchoredPopupPlacement;
   /**
@@ -106,7 +104,6 @@ export const SplitButton: React.FC<SplitButtonProps> = ({
   mainClassName = "",
   dropdownClassName = "",
   size = DEFAULT_BUTTON_SIZE,
-  portal = false,
   menuPlacement = DEFAULT_MENU_PLACEMENT,
   hideMenuButton = false,
 }) => {
@@ -142,16 +139,16 @@ export const SplitButton: React.FC<SplitButtonProps> = ({
 
   const [popupPos] = useAnchoredPopupPosition(
     buttonGroupRef,
-    portal && isOpen,
+    isOpen,
     menuPlacement,
     "200px"
   );
-  // A portaled menu is not in the DOM until its position is measured, so the
+  // The menu is not in the DOM until its position is measured, so the
   // focus effect below has to re-run once it mounts. Depend on this boolean
   // rather than on `popupPos` itself: every scroll and resize re-measures and
   // hands back a fresh object, which would re-run the effect and yank keyboard
   // focus back to the first item mid-navigation.
-  const isMenuMounted = !portal || popupPos !== null;
+  const isMenuMounted = popupPos !== null;
 
   // Browsers dispatch no pointer events on a disabled control, so in collapsed
   // mode a disabled main action would take its own menu down with it. Keep the
@@ -166,13 +163,9 @@ export const SplitButton: React.FC<SplitButtonProps> = ({
     setFocusedIndex(-1);
   }, []);
 
-  // The portal menu is outside containerRef, so include its ref in the
-  // inside-click set. In-flow menus remain descendants of containerRef.
-  useClickOutside(
-    portal ? [containerRef, dropdownRef] : [containerRef],
-    isOpen,
-    closeMenu
-  );
+  // The menu is portaled outside containerRef, so include its ref in the
+  // inside-click set.
+  useClickOutside([containerRef, dropdownRef], isOpen, closeMenu);
 
   // Focus management when dropdown opens - only auto-highlight first item
   // when opened via keyboard (arrow/enter), not on mouse click.
@@ -398,11 +391,6 @@ ${MENU_GESTURE_HINT}`
     )
   );
 
-  const inFlowMenuClass =
-    menuPlacement === MENU_PLACEMENTS.TOP
-      ? `cy-menu absolute bottom-full left-0 mb-1 min-w-[200px] bg-dropdown-bg border border-dropdown-border rounded-sm shadow-lg z-floating overflow-hidden transition-all duration-150 origin-bottom ${isOpen ? "opacity-100 translate-y-0 visible" : "opacity-0 translate-y-1 invisible pointer-events-none"}`
-      : `cy-menu absolute top-full left-0 mt-1 min-w-[200px] bg-dropdown-bg border border-dropdown-border rounded-sm shadow-lg z-floating overflow-hidden transition-all duration-150 origin-top ${isOpen ? "opacity-100 translate-y-0 visible" : "opacity-0 -translate-y-1 invisible pointer-events-none"}`;
-
   return (
     /* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- keyboard handler manages split button group navigation across child controls */
     <div
@@ -488,22 +476,16 @@ ${MENU_GESTURE_HINT}`
         )}
       </div>
 
-      {portal ? (
-        <DropdownPortal
-          ref={dropdownRef}
-          isOpen={isOpen}
-          popupPos={popupPos}
-          role="listbox"
-          className="min-w-[200px] rounded-sm shadow-lg overflow-hidden"
-        >
-          {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions -- keyboard handler keeps navigation working when the menu is portaled away from the split-button group */}
-          <div onKeyDown={handleMenuKeyDown}>{menuItems}</div>
-        </DropdownPortal>
-      ) : (
-        <div ref={dropdownRef} role="listbox" className={inFlowMenuClass}>
-          {menuItems}
-        </div>
-      )}
+      <DropdownPortal
+        ref={dropdownRef}
+        isOpen={isOpen}
+        popupPos={popupPos}
+        role="listbox"
+        className="min-w-[200px] rounded-sm shadow-lg overflow-hidden"
+      >
+        {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions -- keyboard handler keeps navigation working when the menu is portaled away from the split-button group */}
+        <div onKeyDown={handleMenuKeyDown}>{menuItems}</div>
+      </DropdownPortal>
     </div>
   );
 };

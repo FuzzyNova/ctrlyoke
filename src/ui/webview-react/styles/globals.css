@@ -1317,7 +1317,10 @@ body.vscode-high-contrast-light {
    they are 8px shorter than the header's.
    Every dropdown follows the overflow menu: on a touchscreen each row is at
    least --cy-touch-target tall, and the closed select (`.cy-select-trigger`)
-   is --cy-select-trigger-height. Text grows with its container: inside a
+   is --cy-select-trigger-height. A fixed-height text, number or date field
+   (`h-(--cy-input-height)`, and SingleLineCompletionEditor) is
+   --cy-input-height, the same as a closed select, so a row of fields and
+   selects stays one height. Text grows with its container: inside a
    touch-text scope (see "Touch typography" below) text-xxs/xs/sm are one
    step larger.
    ============================================================================ */
@@ -1332,6 +1335,7 @@ body.vscode-high-contrast-light {
   --cy-section-header-button: 24px;
   --cy-exit-button-size: var(--cy-section-header-button);
   --cy-select-trigger-height: 1.75rem;
+  --cy-input-height: var(--cy-select-trigger-height);
 }
 
 @media (pointer: coarse) {
@@ -1386,7 +1390,8 @@ body.vscode-high-contrast-light {
      switcher button, every dropdown popup and closed select, and any surface
      marked `.cy-touch-text` (the Workflow and Prompt Properties panels).
      Popups portal to document.body, so they are scopes of their own.
-     Arbitrary sizes such as text-[10px] are fixed and do not grow. */
+     Use the text-* scale rather than arbitrary sizes such as text-[10px],
+     which are fixed and do not grow. */
   :is(
     .cy-touch-text,
     .cy-section-header,
@@ -1395,7 +1400,6 @@ body.vscode-high-contrast-light {
     .workflow-split-button,
     .cy-select-trigger,
     .cy-dropdown-popup,
-    .cy-menu,
     .context-menu,
     .workflow-dropdown-menu
   ) {
@@ -1407,22 +1411,20 @@ body.vscode-high-contrast-light {
   /* Dropdown rows are touch targets, like the overflow menu's: at least
      --cy-touch-target tall (40px; 48px in `.cy-overflow-menu`, which
      re-points it). A popup is `.cy-dropdown-popup` (DropdownPortal),
-     `.context-menu` (ContextMenu), `.workflow-dropdown-menu`
-     (WorkflowSwitcher), or `.cy-menu` (a hand-rolled in-flow popup); a row is
-     `.cy-dropdown-row` or `.cy-dropdown-row-selected`, or, whatever its
-     state, an option of a keyboard-navigable listbox (`[data-listbox-value]`,
-     LISTBOX_OPTION_VALUE_ATTRIBUTE: CustomSelect, HarnessDropdown, whose
-     disabled rows carry neither class). align-content centers a block row's text in the extra
-     height. A row that wraps its own buttons (CustomSelect's option and eye
-     toggle) stretches them to its full height so the whole row is tappable. */
-  :is(.cy-dropdown-popup, .cy-menu, .context-menu, .workflow-dropdown-menu)
-    :is(.cy-dropdown-row, .cy-dropdown-row-selected, [data-listbox-value]) {
+     `.context-menu` (ContextMenu), or `.workflow-dropdown-menu`
+     (WorkflowSwitcher); a row is
+     `.cy-dropdown-row` or `.cy-dropdown-row-selected`. Every select's option
+     row carries `.cy-dropdown-row` in every state (dropdownOptionRowClass in
+     utils/dropdownUtils.ts). align-content centers a block row's text in the
+     extra height. A row that wraps its own buttons (CustomSelect's option and
+     eye toggle) stretches them to its full height so the whole row is
+     tappable. */
+  :is(.cy-dropdown-popup, .context-menu, .workflow-dropdown-menu)
+    :is(.cy-dropdown-row, .cy-dropdown-row-selected) {
     min-height: var(--cy-touch-target);
     align-content: center;
   }
-  :is(.cy-dropdown-popup, .cy-menu)
-    :is(.cy-dropdown-row, .cy-dropdown-row-selected, [data-listbox-value])
-    > button {
+  .cy-dropdown-popup :is(.cy-dropdown-row, .cy-dropdown-row-selected) > button {
     align-self: stretch;
   }
 
@@ -1956,12 +1958,15 @@ button .cy-lucide-icon {
      unset) are visually unchanged, then light it up on hover. outline-offset
      of -1px draws the outline inside the element so it never shifts layout or
      gets clipped by the scrolling list container. cy-dropdown-row-selected
-     keeps the outline lit for the currently-selected row. */
+     keeps the outline lit for the currently-selected row, and
+     cy-dropdown-row-disabled marks an option row that cannot be chosen (a
+     div, so :disabled does not match it). The option rows' state classes come
+     from dropdownOptionRowClass (utils/dropdownUtils.ts). */
   .cy-dropdown-row {
     outline: 1px solid transparent;
     outline-offset: -1px;
   }
-  .cy-dropdown-row:hover:not(:disabled) {
+  .cy-dropdown-row:hover:not(:disabled, .cy-dropdown-row-disabled) {
     outline-color: var(--vscode-contrastActiveBorder, transparent);
   }
   .cy-dropdown-row-selected {

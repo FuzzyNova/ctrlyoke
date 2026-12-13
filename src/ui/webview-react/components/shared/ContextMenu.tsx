@@ -60,8 +60,18 @@ export type ContextMenuEntry =
   | ContextMenuHeading;
 
 export type ContextMenuState = {
+  /** Left edge of the menu (its right edge with `alignEnd`). */
   x: number;
+  /** Top edge of the menu. */
   y: number;
+  /** `x` is the menu's right edge, for a trigger at the right of a row. */
+  alignEnd?: boolean;
+  /**
+   * Bottom edge for the menu when it does not fit below `y`: the top of the
+   * trigger it hangs from, so it opens above the trigger instead of being
+   * clamped over it. Set by {@link contextMenuAnchorFor}.
+   */
+  flipAboveY?: number;
   items: ContextMenuEntry[];
   /** Accessible name of the menu; defaults to {@link DEFAULT_MENU_LABEL}. */
   label?: string;
@@ -76,7 +86,33 @@ export type ContextMenuState = {
 
 type ContextMenuProps = ContextMenuState & { onClose: () => void };
 
+/** Where a menu opens: the position fields of {@link ContextMenuState}. */
+export type ContextMenuAnchor = Pick<
+  ContextMenuState,
+  "x" | "y" | "alignEnd" | "flipAboveY"
+>;
+
 const DEFAULT_MENU_LABEL = "Context menu";
+const MENU_ANCHOR_GAP = 2;
+const VIEWPORT_MARGIN = 4;
+
+/**
+ * Position for a menu opened from a trigger button: just below it, or just
+ * above it when there is no room below, left-aligned with it (right-aligned
+ * with `alignEnd`, for a trigger at the right of a row).
+ */
+export function contextMenuAnchorFor(
+  trigger: Element,
+  { alignEnd = false }: { alignEnd?: boolean } = {}
+): ContextMenuAnchor {
+  const rect = trigger.getBoundingClientRect();
+  return {
+    x: alignEnd ? rect.right : rect.left,
+    y: rect.bottom + MENU_ANCHOR_GAP,
+    alignEnd: alignEnd || undefined,
+    flipAboveY: rect.top - MENU_ANCHOR_GAP,
+  };
+}
 
 export function isDividerEntry(
   item: ContextMenuEntry
@@ -156,6 +192,8 @@ function nextMenuItemIndex(
 export function ContextMenu({
   x,
   y,
+  alignEnd = false,
+  flipAboveY,
   items,
   label = DEFAULT_MENU_LABEL,
   keepInvokerFocus = false,
@@ -179,10 +217,21 @@ export function ContextMenu({
   useLayoutEffect(() => {
     if (!menuRef.current) return;
     const { width, height } = menuRef.current.getBoundingClientRect();
-    const clampedX = Math.max(4, Math.min(x, window.innerWidth - width - 4));
-    const clampedY = Math.max(4, Math.min(y, window.innerHeight - height - 4));
+    const left = alignEnd ? x - width : x;
+    const fitsBelow = y + height <= window.innerHeight - VIEWPORT_MARGIN;
+    const fitsAbove =
+      flipAboveY !== undefined && flipAboveY - height >= VIEWPORT_MARGIN;
+    const top = !fitsBelow && fitsAbove ? flipAboveY - height : y;
+    const clampedX = Math.max(
+      VIEWPORT_MARGIN,
+      Math.min(left, window.innerWidth - width - VIEWPORT_MARGIN)
+    );
+    const clampedY = Math.max(
+      VIEWPORT_MARGIN,
+      Math.min(top, window.innerHeight - height - VIEWPORT_MARGIN)
+    );
     setPos({ x: clampedX, y: clampedY });
-  }, [x, y, openSubmenus]);
+  }, [x, y, alignEnd, flipAboveY, openSubmenus]);
 
   // A `visibility: hidden` element cannot take focus, so wait for the
   // measured position before focusing the first item.

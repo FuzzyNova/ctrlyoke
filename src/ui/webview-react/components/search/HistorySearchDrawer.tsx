@@ -600,14 +600,14 @@ export function HistorySearchDrawer() {
                 across the row and read as unrelated columns. */}
             <div className="flex shrink-0 items-start gap-2">
               <span
-                className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${EVENT_KIND_BADGES[result.eventKind]}`}
+                className={`rounded-full px-2 py-0.5 text-xxs font-medium ${EVENT_KIND_BADGES[result.eventKind]}`}
               >
                 {EVENT_KIND_LABELS[result.eventKind]}
               </span>
-              <span className="pt-0.5 text-[11px] text-description-fg">
+              <span className="pt-0.5 text-xxs text-description-fg">
                 · {result.matchField}
               </span>
-              <span className="pt-0.5 text-[11px] tabular-nums text-description-fg/70">
+              <span className="pt-0.5 text-xxs tabular-nums text-description-fg/70">
                 {formatResultOrdinal(index)}
               </span>
             </div>
@@ -636,7 +636,7 @@ export function HistorySearchDrawer() {
             not-yet-fetched rows still reads as a position in the listing. */}
         <div className="flex items-start justify-between gap-3">
           <div className="h-3 w-2/5 animate-pulse rounded-sm bg-description-fg/20" />
-          <span className="shrink-0 text-[11px] tabular-nums text-description-fg/70">
+          <span className="shrink-0 text-xxs tabular-nums text-description-fg/70">
             {formatResultOrdinal(index)}
           </span>
         </div>
@@ -768,7 +768,7 @@ export function HistorySearchDrawer() {
               {activeFilterCount > 0 && (
                 <span
                   aria-hidden="true"
-                  className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-btn-bg px-1 text-[10px] font-semibold text-btn-fg"
+                  className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-btn-bg px-1 text-xxs font-semibold text-btn-fg"
                 >
                   {activeFilterCount}
                 </span>
@@ -876,12 +876,12 @@ export function HistorySearchDrawer() {
                     }
                     placeholder="File path contains..."
                     aria-label="File path contains"
-                    className="h-7 w-full rounded-sm border border-input-border bg-input-bg pl-7 pr-2 text-xs text-input-fg outline-hidden focus:border-focus-border"
+                    className="h-(--cy-input-height) w-full rounded-sm border border-input-border bg-input-bg pl-7 pr-2 text-xs text-input-fg outline-hidden focus:border-focus-border"
                   />
                 </div>
 
                 {workflowScopeAvailable && workflowName && (
-                  <label className="flex h-7 shrink-0 items-center gap-1.5 rounded-sm border border-input-border bg-input-bg px-2 text-xs text-input-fg">
+                  <label className="flex h-(--cy-input-height) shrink-0 items-center gap-1.5 rounded-sm border border-input-border bg-input-bg px-2 text-xs text-input-fg">
                     <input
                       type="checkbox"
                       checked={historySearchFilters.workflowOnly}

@@ -353,7 +353,7 @@ describe("WorkspaceCommitArea", () => {
       renderCommitArea();
 
       expect(
-        screen.queryByRole("combobox", { name: "Select repository" })
+        screen.queryByRole("button", { name: "Select repository" })
       ).toBeNull();
     });
 
@@ -372,10 +372,10 @@ describe("WorkspaceCommitArea", () => {
       });
       renderCommitArea();
 
-      const select = screen.getByRole("combobox", {
-        name: "Select repository",
-      });
-      await user.selectOptions(select, "beta");
+      await user.click(
+        screen.getByRole("button", { name: "Select repository" })
+      );
+      await user.click(screen.getByRole("button", { name: "beta" }));
       expect(useWorkspaceViewerStore.getState().selectedRepoId).toBe("beta");
 
       await user.click(screen.getByRole("button", { name: /Push/ }));

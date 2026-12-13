@@ -651,3 +651,87 @@ describe("CustomSelect — picker shortcut and keyboard navigation", () => {
     expect(useUiStore.getState().pickerShortcutRequest).toBeNull();
   });
 });
+
+describe("CustomSelect — option groups", () => {
+  const GROUPED: SelectOption[] = [
+    { value: "plain", label: "Ungrouped" },
+    { value: "b1", label: "Built-in one", group: "Built-in" },
+    { value: "b2", label: "Built-in two", group: "Built-in" },
+    { value: "u1", label: "User one", group: "Custom (User)" },
+  ];
+
+  it("lists each run of one group under a single heading", async () => {
+    const user = userEvent.setup();
+    render(
+      <CustomSelect
+        triggerAriaLabel="Template"
+        value="b1"
+        onChange={vi.fn()}
+        options={GROUPED}
+      />
+    );
+    await user.click(screen.getByRole("button", { name: "Template" }));
+
+    const builtIn = screen.getByRole("group", { name: "Built-in" });
+    expect(builtIn).toHaveTextContent("Built-in one");
+    expect(builtIn).toHaveTextContent("Built-in two");
+    expect(builtIn).not.toHaveTextContent("User one");
+    expect(
+      screen.getByRole("group", { name: "Custom (User)" })
+    ).toHaveTextContent("User one");
+    expect(screen.getAllByRole("group")).toHaveLength(2);
+  });
+
+  it("moves the keyboard highlight across group boundaries", async () => {
+    useUiStore.setState({ pickerShortcutRequest: null });
+    const onChange = vi.fn();
+    render(
+      <CustomSelect
+        triggerAriaLabel="Template"
+        value="b2"
+        onChange={onChange}
+        options={GROUPED}
+        shortcutTarget={PICKER_SHORTCUT_TARGETS.WORKFLOW_MODEL}
+      />
+    );
+    act(() => {
+      useUiStore
+        .getState()
+        .requestPickerShortcut(PICKER_SHORTCUT_TARGETS.WORKFLOW_MODEL, {
+          mobile: false,
+        });
+    });
+    const listbox = await screen.findByRole("listbox");
+    await waitFor(() => expect(listbox).toHaveFocus());
+
+    fireEvent.keyDown(listbox, { key: "ArrowDown" });
+    fireEvent.keyDown(listbox, { key: "Enter" });
+
+    expect(onChange).toHaveBeenCalledWith("u1");
+  });
+});
+
+describe("CustomSelect — Escape on the trigger", () => {
+  it("closes an open list without letting Escape reach the page", async () => {
+    const user = userEvent.setup();
+    const pageEscape = vi.fn((event: KeyboardEvent) => event.defaultPrevented);
+    document.addEventListener("keydown", pageEscape);
+    render(
+      <CustomSelect
+        triggerAriaLabel="Model"
+        value="a"
+        onChange={vi.fn()}
+        options={OPTIONS}
+      />
+    );
+    const trigger = screen.getByRole("button", { name: "Model" });
+    await user.click(trigger);
+    expect(screen.getByRole("listbox")).toBeInTheDocument();
+
+    fireEvent.keyDown(trigger, { key: "Escape" });
+
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(pageEscape).not.toHaveReturnedWith(false);
+    document.removeEventListener("keydown", pageEscape);
+  });
+});

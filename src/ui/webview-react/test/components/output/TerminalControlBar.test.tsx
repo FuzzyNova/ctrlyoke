@@ -160,7 +160,7 @@ describe("TerminalControlBar", () => {
     // An absolutely positioned menu inside the `overflow-x-auto` row is
     // clipped to invisibility, so the menu must not live inside the bar.
     expect(container.contains(menu)).toBe(false);
-    expect(menu).toHaveClass("fixed");
+    expect(menu).toHaveStyle({ position: "fixed" });
     expect(
       screen.getByRole("menuitem", { name: "Ctrl+C" })
     ).toBeInTheDocument();
@@ -175,7 +175,7 @@ describe("TerminalControlBar", () => {
 
     await user.click(screen.getByRole("button", { name: "More shortcuts" }));
     expect(screen.getByRole("menu")).toBeInTheDocument();
-    fireEvent.mouseDown(document.body);
+    fireEvent.pointerDown(document.body);
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
   });
 
@@ -207,6 +207,30 @@ describe("TerminalControlBar", () => {
     expect(fireEvent.mouseDown(screen.getByText("Add shortcuts..."))).toBe(
       false
     );
+  });
+
+  it("moves focus into the More menu only when it is opened from the keyboard", async () => {
+    const user = userEvent.setup();
+    renderBar({
+      bar: [...DEFAULT_TERMINAL_BAR_LAYOUT.bar],
+      popup: [...DEFAULT_TERMINAL_BAR_LAYOUT.popup],
+      hidden: [],
+    });
+    const more = screen.getByRole("button", { name: "More shortcuts" });
+
+    await user.click(more);
+    expect(screen.getByRole("menu")).not.toContainElement(
+      document.activeElement as HTMLElement
+    );
+    await user.click(more);
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+
+    more.focus();
+    await user.keyboard("{Enter}");
+    const items = screen.getAllByRole("menuitem");
+    expect(items[0]).toHaveFocus();
+    await user.keyboard("{ArrowDown}");
+    expect(items[1]).toHaveFocus();
   });
 
   it("does not focus the terminal after a tap, so mobile does not collapse the editor", async () => {
@@ -314,6 +338,6 @@ describe("TerminalControlBar", () => {
       .querySelectorAll('[role="menuitem"]');
     expect(
       Array.from(popupItems).map((item) => item.textContent?.trim())
-    ).toEqual(["Custom", "Ctrl+C"]);
+    ).toEqual(["Custom", "Ctrl+C", "Add shortcuts..."]);
   });
 });

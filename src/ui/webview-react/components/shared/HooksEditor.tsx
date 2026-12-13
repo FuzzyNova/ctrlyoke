@@ -17,6 +17,7 @@ import { KeyValueRowsEditor } from "../shared/KeyValueRowsEditor";
 import { ScriptCommandEditor } from "../shared/ScriptCommandEditor";
 import { Button, FullWidthButton } from "../shared/Button";
 import { Icon } from "../shared/Icon";
+import { CustomSelect } from "../shared/CustomSelect";
 import { PropertyGroup } from "../shared/PropertyGroup";
 import { useLocalValue } from "@hooks/useLocalInput";
 
@@ -220,36 +221,21 @@ export const HooksEditor: React.FC<HooksEditorProps> = ({
                 >
                   Event
                 </label>
-                <select
+                <CustomSelect
                   id={`hook-${index}-event`}
-                  aria-label={schemaAriaLabel("Event", `${schemaPath}[].event`)}
-                  title={schemaTitle(`${schemaPath}[].event`)}
+                  triggerAriaLabel="Event"
+                  schemaPath={`${schemaPath}[].event`}
                   value={hook.event}
-                  onChange={(e) =>
+                  onChange={(next) =>
                     handleUpdateHook(index, {
-                      event: e.target.value as UserHookConfig["event"],
+                      event: next as UserHookConfig["event"],
                     })
                   }
-                  className="h-7 w-full min-w-0 rounded-sm border border-input-border bg-input-bg px-1 py-0.5 text-xs text-input-fg"
-                >
-                  {toSelectOptions(
+                  options={toSelectOptions(
                     HOOK_EVENT_OPTIONS_META,
                     `${schemaPath}[].event`
-                  ).map((option) => (
-                    <option
-                      key={option.value}
-                      value={option.value}
-                      aria-label={schemaAriaLabel(
-                        option.label,
-                        `${schemaPath}[].event`,
-                        option.value
-                      )}
-                      title={schemaTitle(`${schemaPath}[].event`, option.value)}
-                    >
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
+                  )}
+                />
               </div>
               <div className="flex min-w-0 flex-col gap-1">
                 <label
@@ -283,7 +269,7 @@ export const HooksEditor: React.FC<HooksEditorProps> = ({
                     handleUpdateHook(index, { timeoutSec });
                   }}
                   placeholder="Default"
-                  className="h-7 w-full min-w-0 rounded-sm border border-input-border bg-input-bg px-2 py-0.5 text-xs text-input-fg"
+                  className="h-(--cy-input-height) w-full min-w-0 rounded-sm border border-input-border bg-input-bg px-2 py-0.5 text-xs text-input-fg"
                 />
               </div>
               <Button
@@ -293,7 +279,7 @@ export const HooksEditor: React.FC<HooksEditorProps> = ({
                 size="sm"
                 aria-label="Remove hook"
                 title="Remove hook"
-                className="h-7 shrink-0 self-end px-1.5"
+                className="h-(--cy-input-height) shrink-0 self-end px-1.5"
               >
                 <Icon name="trash" />
               </Button>

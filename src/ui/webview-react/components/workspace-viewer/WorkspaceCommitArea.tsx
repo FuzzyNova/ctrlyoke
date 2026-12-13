@@ -9,6 +9,7 @@ import {
   workspaceGenerateCommitMessage,
 } from "@utils/hostedApi";
 import { Icon } from "../shared/Icon";
+import { RepoSelect } from "./RepoSelect";
 
 interface WorkspaceCommitAreaProps {
   incomingCommitCount: number;
@@ -189,33 +190,19 @@ export const WorkspaceCommitArea: React.FC<WorkspaceCommitAreaProps> = ({
   return (
     <div className="flex flex-col gap-2 p-3 shrink-0">
       {repos.length > 1 && (
-        <label className="flex flex-col gap-1">
-          <span className="text-xxs font-semibold uppercase tracking-wide text-editor-fg opacity-50">
+        <div className="flex flex-col gap-1">
+          <span
+            aria-hidden="true"
+            className="text-xxs font-semibold uppercase tracking-wide text-editor-fg opacity-50"
+          >
             Repository
           </span>
-          <div className="relative">
-            <Icon
-              name="repo"
-              className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-xs text-editor-fg opacity-60"
-            />
-            <select
-              value={selectedRepoId ?? ""}
-              onChange={(e) => setSelectedRepoId(e.target.value || null)}
-              aria-label="Select repository"
-              className="w-full appearance-none rounded-sm border border-panel-border bg-input-bg pl-7 pr-7 py-1 text-xs text-editor-fg focus:outline-hidden focus:border-focus-border"
-            >
-              {repos.map((repo) => (
-                <option key={repo.id} value={repo.id}>
-                  {repo.label}
-                </option>
-              ))}
-            </select>
-            <Icon
-              name="chevron-down"
-              className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-xs text-editor-fg opacity-60"
-            />
-          </div>
-        </label>
+          <RepoSelect
+            repos={repos}
+            selectedRepoId={selectedRepoId}
+            onSelect={setSelectedRepoId}
+          />
+        </div>
       )}
 
       <div className="grid grid-cols-2 gap-2">

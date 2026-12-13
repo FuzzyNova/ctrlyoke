@@ -436,7 +436,7 @@ export const UndoChangesDialog: React.FC<UndoChangesDialogProps> = ({
           } = row;
           const stateChip =
             row.direction === UNDO_REDO_DIRECTIONS.REDO ? (
-              <span className="rounded-sm bg-severity-info-bg px-1.5 py-0.5 text-[10px] font-sans font-medium text-terminal-ansiGreen">
+              <span className="rounded-sm bg-severity-info-bg px-1.5 py-0.5 text-xxs font-sans font-medium text-terminal-ansiGreen">
                 Undone
               </span>
             ) : undefined;

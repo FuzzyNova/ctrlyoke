@@ -11,6 +11,11 @@ export interface SelectOption {
   /** Optional className override for the secondary text. */
   descriptionClassName?: string;
   disabled?: boolean;
+  /**
+   * Heading this option is listed under. Consecutive options with the same
+   * group share one heading; options without a group get none.
+   */
+  group?: string;
   /** Schema path used to add property-aware title and accessible text. */
   schemaPath?: string;
   /** YAML emitted by an option that is a UI-only sentinel rather than a schema value. */

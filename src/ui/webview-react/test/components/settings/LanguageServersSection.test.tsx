@@ -6,6 +6,10 @@ vi.mock("@messaging/sendMessage", () => ({ sendMessage: sendMessageMock }));
 
 import { LanguageServersSection } from "@components/settings/LanguageServersSection";
 import {
+  chooseCustomSelectOption,
+  customSelectOptionLabels,
+} from "../../fixtures/customSelect";
+import {
   useLanguageServerStore,
   LANGUAGE_SERVER_TABS,
 } from "@store/languageServerStore";
@@ -117,9 +121,10 @@ describe("LanguageServersSection", () => {
 
   it("writes the selected language server to the active scope", () => {
     render(<LanguageServersSection activeScope={SETTING_SCOPES.USER} />);
-    fireEvent.change(screen.getByLabelText("python language server"), {
-      target: { value: "pyright" },
-    });
+    chooseCustomSelectOption(
+      screen.getByLabelText("python language server"),
+      "Pyright"
+    );
     expect(sendMessageMock).toHaveBeenCalledWith(
       MESSAGE_TYPES.UPDATE_GLOBAL_SETTING,
       {
@@ -139,13 +144,13 @@ describe("LanguageServersSection", () => {
       } as never,
     }));
     render(<LanguageServersSection activeScope={SETTING_SCOPES.USER} />);
-    expect(
-      (screen.getByLabelText("python language server") as HTMLSelectElement)
-        .value
-    ).toBe("off");
-    fireEvent.change(screen.getByLabelText("python language server"), {
-      target: { value: "auto" },
-    });
+    expect(screen.getByLabelText("python language server")).toHaveTextContent(
+      "Off"
+    );
+    chooseCustomSelectOption(
+      screen.getByLabelText("python language server"),
+      "Automatic"
+    );
     expect(sendMessageMock).toHaveBeenCalledWith(
       MESSAGE_TYPES.UPDATE_GLOBAL_SETTING,
       {
@@ -186,8 +191,8 @@ describe("LanguageServersSection", () => {
     seed(LANGUAGE_SERVER_STATUSES.NEEDS_APPROVAL);
     render(<LanguageServersSection activeScope={SETTING_SCOPES.WORKSPACE} />);
     expect(
-      screen.getByRole("option", { name: "pyright (managed)" })
-    ).toBeTruthy();
+      customSelectOptionLabels(screen.getByLabelText("python language server"))
+    ).toContain("pyright (managed)");
   });
 
   it("keeps approved workspace definitions from showing an approval action", () => {

@@ -7,6 +7,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { StepPresetsSection } from "@components/settings/StepPresetsSection";
+import { chooseCustomSelectOption } from "../../fixtures/customSelect";
 import { CTRLYOKE_SETTINGS_DEFAULTS } from "@root/types/CtrlYokeSettings";
 import type { StepPreset } from "@root/types/CtrlYokeTypes";
 import {
@@ -409,9 +410,10 @@ describe("StepPresetsSection", () => {
       params: { branch: { description: "Branch", default: "main" } },
     });
 
-    fireEvent.change(screen.getByLabelText("Type of param branch"), {
-      target: { value: "select" },
-    });
+    chooseCustomSelectOption(
+      screen.getByRole("button", { name: "Type of param branch" }),
+      "select"
+    );
     expect(update).toHaveBeenLastCalledWith(
       `${P}.withParams`,
       expect.objectContaining({

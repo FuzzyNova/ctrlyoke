@@ -105,8 +105,6 @@ export const TemplateVariableField: React.FC<TemplateVariableFieldProps> = ({
   const paired = isHarness && pairedModels.length > 0;
   const inputClass =
     "w-full min-w-0 px-2 py-1.5 rounded-sm bg-input-bg text-input-fg border border-input-border focus:outline-hidden focus:border-focus-border font-mono text-xs";
-  const selectClass =
-    "w-full px-2 py-1.5 rounded-sm bg-dropdown-bg text-dropdown-fg border border-dropdown-border focus:outline-hidden focus:border-focus-border";
 
   const renderModel = (model: TemplateVariable) => {
     const harness = (value || HARNESS_IDS.CLAUDE_CLI) as HarnessId;
@@ -166,25 +164,23 @@ export const TemplateVariableField: React.FC<TemplateVariableFieldProps> = ({
   };
 
   const control = isSelect ? (
-    <select
-      aria-label={variable.name}
+    <CustomSelect
       id={id}
+      triggerAriaLabel={variable.name}
+      ariaRequired={variable.required}
+      ariaDescribedBy={error ? errorId : undefined}
+      placeholder="Choose an option"
       value={value}
-      onChange={(event) => {
-        onChange(variable.name, event.target.value);
-        onCommit?.(variable.name, event.target.value);
+      onChange={(next) => {
+        onChange(variable.name, next);
+        onCommit?.(variable.name, next);
       }}
       onBlur={() => onBlur?.(variable.name)}
-      aria-required={variable.required || undefined}
-      {...errorAria}
-      className={selectClass}
-    >
-      {(variable.options ?? []).map((option) => (
-        <option key={option} value={option}>
-          {option}
-        </option>
-      ))}
-    </select>
+      options={(variable.options ?? []).map((option) => ({
+        value: option,
+        label: option,
+      }))}
+    />
   ) : isHarness ? (
     <HarnessDropdown
       id={id}

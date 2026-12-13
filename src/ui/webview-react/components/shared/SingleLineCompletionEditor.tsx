@@ -100,10 +100,10 @@ const singleLineTransactionFilter = EditorState.transactionFilter.of(
   }
 );
 
-// Fixed to 26px (not 28px) so that adding the wrapper's 1px top/bottom
-// border (see callers' `border` class) brings the *rendered* total to 28px —
-// matching the `h-7` height Tailwind utility used by sibling plain `<input>`
-// fields. Callers must not add vertical padding (e.g. `py-1`) to the wrapper
+// Fixed to 2px under --cy-input-height so that adding the wrapper's 1px
+// top/bottom border (see callers' `border` class) brings the *rendered* total
+// to --cy-input-height — matching sibling plain `<input>` fields, which use
+// `h-(--cy-input-height)` (28px, taller on a touchscreen). Callers must not add vertical padding (e.g. `py-1`) to the wrapper
 // className: this editor's height is fully fixed here, so any wrapper
 // padding only adds extra height on top of it instead of being absorbed.
 //
@@ -123,11 +123,12 @@ const singleLineTransactionFilter = EditorState.transactionFilter.of(
 // class only this editor's own scroll container carries) is what actually
 // needs to clip this field's oversized content, and does so on its own —
 // this rule doesn't need its own `overflow` to achieve that.
+const SINGLE_LINE_INNER_HEIGHT = "calc(var(--cy-input-height) - 2px)";
 const singleLineTheme = EditorView.theme({
   "&": {
-    height: "26px",
-    minHeight: "26px",
-    maxHeight: "26px",
+    height: SINGLE_LINE_INNER_HEIGHT,
+    minHeight: SINGLE_LINE_INNER_HEIGHT,
+    maxHeight: SINGLE_LINE_INNER_HEIGHT,
   },
   ".cm-scroller": {
     overflow: "hidden",
@@ -176,14 +177,14 @@ const multilineTheme = EditorView.theme({
   },
 });
 
-// Grows from the same 26px single-line baseline up to ~4 lines, then
+// Grows from the same single-line baseline up to ~4 lines, then
 // scrolls vertically — replaces singleLineTheme's forced nowrap/horizontal
 // overflow with soft-wrap while keeping the transaction filter's single
 // logical line (no `whiteSpace: nowrap`, unlike singleLineTheme above).
 const wrapSingleLineTheme = EditorView.theme({
   "&": {
     height: "auto",
-    minHeight: "26px",
+    minHeight: SINGLE_LINE_INNER_HEIGHT,
     maxHeight: "92px",
   },
   ".cm-scroller": {

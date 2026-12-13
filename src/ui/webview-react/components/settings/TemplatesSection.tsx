@@ -20,11 +20,11 @@ import { useVsCodeApi } from "@hooks/useVsCodeApi";
 import { classifyTemplateVariableDefaults } from "@root/utils/TemplateVariableDefaults";
 import { defaultModelForHarness } from "@utils/harnessChangeCascade";
 import { SettingInputRow } from "../shared/SettingInputRow";
-import { InheritedDim } from "../shared/InheritedDim";
 import { TemplateVariableField } from "../workflow/TemplateVariableField";
 import { Icon } from "../shared/Icon";
 import { COLUMN_HEADING_CLASS } from "../shared/headingStyles";
 import { CustomSelect } from "../shared/CustomSelect";
+import { templateSelectOptions } from "@utils/templateSelectOptions";
 import type { FullGlobalSettings } from "@root/types/WebviewMessageTypes";
 import { FieldDiagnostic } from "../shared/FieldDiagnostic";
 import { CommunityTemplatesPage } from "./CommunityTemplatesPage";
@@ -163,7 +163,7 @@ function TemplateDefaultsPanel({
   const [extraCards, setExtraCards] = useState<CardState[]>([]);
   const [drafts, setDrafts] = useState<DraftValues>({});
   const [focusTarget, setFocusTarget] = useState<string | null>(null);
-  const selectRefs = useRef<Record<string, HTMLSelectElement | null>>({});
+  const selectRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const pendingBrowse = useRef<{ templateId: string; variable: string } | null>(
     null
   );
@@ -293,13 +293,9 @@ function TemplateDefaultsPanel({
     requestAnimationFrame(() => {
       const picker = selectRefs.current[templateId];
       picker?.focus();
-      try {
-        (
-          picker as (HTMLSelectElement & { showPicker?: () => void }) | null
-        )?.showPicker?.();
-      } catch {
-        // Some browsers require the picker to be opened directly in the input event.
-      }
+      // Open the new card's value picker (mounted closed) so it asks for its
+      // first value.
+      picker?.click();
     });
   }
 
@@ -447,15 +443,6 @@ function TemplateDefaultsPanel({
     }
   }
 
-  const optionsForDefault = (group: "builtIn" | "workspace" | "user") =>
-    sortedTemplates.filter((template) =>
-      group === "builtIn"
-        ? template.isBuiltIn
-        : !template.isBuiltIn &&
-          (group === "workspace"
-            ? template.source !== TEMPLATE_SOURCES.USER
-            : template.source === TEMPLATE_SOURCES.USER)
-    );
   // A community template's "Set defaults" opens the installed template's card once the
   // refreshed catalog lists it.
   useEffect(() => {
@@ -479,34 +466,14 @@ function TemplateDefaultsPanel({
         onReset={onReset}
         activeScope={activeScope}
       >
-        <InheritedDim>
-          <select
-            id="general-default-template"
-            value={settings.settings.general.defaultTemplate}
-            onChange={(event) =>
-              onUpdate("general.defaultTemplate", event.target.value)
-            }
-            className="w-full bg-input-bg border border-input-border rounded-sm px-2 py-1.5 text-sm text-foreground focus:outline-hidden focus:border-focus-border"
-          >
-            {(
-              [
-                ["Built-in", optionsForDefault("builtIn")],
-                ["Custom (Workspace)", optionsForDefault("workspace")],
-                ["Custom (User)", optionsForDefault("user")],
-              ] as const
-            ).map(([label, entries]) =>
-              entries.length ? (
-                <optgroup key={label} label={label}>
-                  {entries.map((template) => (
-                    <option key={template.id} value={template.id}>
-                      {template.name}
-                    </option>
-                  ))}
-                </optgroup>
-              ) : null
-            )}
-          </select>
-        </InheritedDim>
+        <CustomSelect
+          id="general-default-template"
+          value={settings.settings.general.defaultTemplate}
+          onChange={(next) => onUpdate("general.defaultTemplate", next)}
+          triggerAriaLabel="Default template"
+          schemaPath="general.defaultTemplate"
+          options={templateSelectOptions(sortedTemplates)}
+        />
       </SettingInputRow>
 
       <section
@@ -790,36 +757,30 @@ function TemplateDefaultsPanel({
                   </div>
                 ))}
               {template && (
-                <div className="border-t border-panel-border pt-3">
-                  <label
-                    className="sr-only"
-                    htmlFor={`add-value-${templateId}`}
-                  >
-                    Add value
-                  </label>
-                  <select
-                    ref={(node) => {
-                      selectRefs.current[templateId] = node;
-                    }}
-                    id={`add-value-${templateId}`}
-                    value=""
-                    onChange={(event) => {
-                      const chosen = available.find(
-                        (entry) => entry.name === event.target.value
-                      );
-                      if (chosen) addRow(template, chosen);
-                    }}
-                    className="bg-input-bg border border-input-border rounded-sm px-2 py-1 text-xs text-foreground"
-                  >
-                    <option value="">+ Add value</option>
-                    {available.map((variable) => (
-                      <option key={variable.name} value={variable.name}>
-                        {variable.name}
-                      </option>
-                    ))}
-                  </select>
+                <div className="flex items-center gap-2 border-t border-panel-border pt-3">
+                  <div className="w-48 shrink-0">
+                    <CustomSelect
+                      triggerRef={(node) => {
+                        selectRefs.current[templateId] = node;
+                      }}
+                      id={`add-value-${templateId}`}
+                      triggerAriaLabel="Add value"
+                      placeholder="+ Add value"
+                      value=""
+                      onChange={(next) => {
+                        const chosen = available.find(
+                          (entry) => entry.name === next
+                        );
+                        if (chosen) addRow(template, chosen);
+                      }}
+                      options={available.map((variable) => ({
+                        value: variable.name,
+                        label: variable.name,
+                      }))}
+                    />
+                  </div>
                   {card?.adding && (
-                    <span className="ml-2 text-xs text-description-fg">
+                    <span className="text-xs text-description-fg">
                       Choose a variable to add.
                     </span>
                   )}
@@ -828,26 +789,22 @@ function TemplateDefaultsPanel({
             </article>
           );
         })}
-        <label className="sr-only" htmlFor="add-template">
-          Add template
-        </label>
-        <select
-          id="add-template"
-          value=""
-          onChange={(event) => {
-            if (event.target.value) addCard(event.target.value);
-          }}
-          className="bg-input-bg border border-input-border rounded-sm px-2 py-1.5 text-sm text-foreground"
-        >
-          <option value="">+ Add template</option>
-          {sortedTemplates
-            .filter((template) => !cardIds.includes(template.id))
-            .map((template) => (
-              <option key={template.id} value={template.id}>
-                {template.name}
-              </option>
-            ))}
-        </select>
+        <div className="w-56">
+          <CustomSelect
+            id="add-template"
+            triggerAriaLabel="Add template"
+            placeholder="+ Add template"
+            value=""
+            onChange={(next) => {
+              if (next) addCard(next);
+            }}
+            options={templateSelectOptions(
+              sortedTemplates.filter(
+                (template) => !cardIds.includes(template.id)
+              )
+            )}
+          />
+        </div>
       </section>
     </div>
   );

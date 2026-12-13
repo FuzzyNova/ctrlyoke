@@ -2,6 +2,10 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TemplateVariableField } from "@components/workflow/TemplateVariableField";
 import type { TemplateVariable } from "@store/uiStore";
+import {
+  chooseCustomSelectOption,
+  customSelectOptionLabels,
+} from "../../fixtures/customSelect";
 
 const change = vi.fn();
 const browse = vi.fn();
@@ -85,9 +89,10 @@ describe("TemplateVariableField", () => {
 
   it("renders select options and reports changes immediately", () => {
     renderField({ name: "choice", type: "select", options: ["one", "two"] });
-    fireEvent.change(screen.getByRole("combobox", { name: "choice" }), {
-      target: { value: "two" },
-    });
+    const trigger = screen.getByRole("button", { name: "choice" });
+    expect(trigger).toHaveTextContent("Choose an option");
+    expect(customSelectOptionLabels(trigger)).toEqual(["one", "two"]);
+    chooseCustomSelectOption(trigger, "two");
     expect(change).toHaveBeenCalledWith("choice", "two");
     expect(commit).toHaveBeenCalledWith("choice", "two");
   });

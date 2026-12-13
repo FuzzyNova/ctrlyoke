@@ -12,6 +12,10 @@ import { useSettingsStore } from "@store/settingsStore";
 import { CTRLYOKE_SETTINGS_DEFAULTS } from "@root/types/CtrlYokeSettings";
 import type { FullGlobalSettings } from "@root/types/WebviewMessageTypes";
 import { MESSAGE_TYPES, SETTING_SCOPES } from "@/types/messages";
+import {
+  chooseCustomSelectOption,
+  customSelectOptionLabels,
+} from "../../fixtures/customSelect";
 
 const postMessage = vi.fn();
 const onUpdate = vi.fn();
@@ -178,23 +182,13 @@ describe("TemplatesSection", () => {
       ],
     });
     mount({ templates: [valueTemplate] });
-    fireEvent.change(screen.getByRole("combobox", { name: "Add template" }), {
-      target: { value: "sample" },
-    });
-    const add = screen.getByRole("combobox", { name: "Add value" });
-    expect(
-      within(add).getByRole("option", { name: "text" })
-    ).toBeInTheDocument();
-    expect(
-      within(add).queryByRole("option", { name: "notes" })
-    ).not.toBeInTheDocument();
-    expect(
-      within(add).queryByRole("option", { name: "model" })
-    ).not.toBeInTheDocument();
-    expect(
-      within(add).getByRole("option", { name: "runner" })
-    ).toBeInTheDocument();
-    fireEvent.change(add, { target: { value: "text" } });
+    chooseCustomSelectOption(
+      screen.getByRole("button", { name: "Add template" }),
+      "Sample"
+    );
+    const add = screen.getByRole("button", { name: "Add value" });
+    expect(customSelectOptionLabels(add)).toEqual(["text", "runner"]);
+    chooseCustomSelectOption(add, "text");
     const input = screen.getByRole("textbox", { name: "text" });
     expect(input).toHaveValue("seed");
     fireEvent.change(input, { target: { value: "" } });
@@ -204,12 +198,14 @@ describe("TemplatesSection", () => {
 
   it("saves and keeps showing a value equal to the template's default", () => {
     mount();
-    fireEvent.change(screen.getByRole("combobox", { name: "Add template" }), {
-      target: { value: "sample" },
-    });
-    fireEvent.change(screen.getByRole("combobox", { name: "Add value" }), {
-      target: { value: "path" },
-    });
+    chooseCustomSelectOption(
+      screen.getByRole("button", { name: "Add template" }),
+      "Sample"
+    );
+    chooseCustomSelectOption(
+      screen.getByRole("button", { name: "Add value" }),
+      "path"
+    );
     expect(lastWrite()).toMatchObject({
       templateId: "sample",
       values: { path: "src" },
@@ -233,9 +229,10 @@ describe("TemplatesSection", () => {
 
   it("saves nothing for a template card with no variable chosen", () => {
     mount();
-    fireEvent.change(screen.getByRole("combobox", { name: "Add template" }), {
-      target: { value: "sample" },
-    });
+    chooseCustomSelectOption(
+      screen.getByRole("button", { name: "Add template" }),
+      "Sample"
+    );
     expect(screen.getByText("Choose a variable to add.")).toBeInTheDocument();
     expect(writes()).toHaveLength(0);
   });
@@ -249,19 +246,18 @@ describe("TemplatesSection", () => {
       ],
     });
     mount({ templates: [three] });
-    fireEvent.change(screen.getByRole("combobox", { name: "Add template" }), {
-      target: { value: "sample" },
-    });
-    const add = () => screen.getByRole("combobox", { name: "Add value" });
-    fireEvent.change(add(), { target: { value: "first" } });
-    fireEvent.change(add(), { target: { value: "second" } });
+    chooseCustomSelectOption(
+      screen.getByRole("button", { name: "Add template" }),
+      "Sample"
+    );
+    const add = () => screen.getByRole("button", { name: "Add value" });
+    chooseCustomSelectOption(add(), "first");
+    chooseCustomSelectOption(add(), "second");
     const second = screen.getByRole("textbox", { name: "second" });
     fireEvent.focus(second);
     fireEvent.blur(second);
-    expect(
-      within(add()).queryByRole("option", { name: "second" })
-    ).not.toBeInTheDocument();
-    fireEvent.change(add(), { target: { value: "blank" } });
+    expect(customSelectOptionLabels(add())).not.toContain("second");
+    chooseCustomSelectOption(add(), "blank");
     // A blank value has nothing to pin; it waits for the user to type one.
     expect(writes().map((write) => write.values)).toEqual([
       { first: "a" },
@@ -280,12 +276,14 @@ describe("TemplatesSection", () => {
       ],
     });
     mount({ templates: [paired] });
-    fireEvent.change(screen.getByRole("combobox", { name: "Add template" }), {
-      target: { value: "sample" },
-    });
-    fireEvent.change(screen.getByRole("combobox", { name: "Add value" }), {
-      target: { value: "runner" },
-    });
+    chooseCustomSelectOption(
+      screen.getByRole("button", { name: "Add template" }),
+      "Sample"
+    );
+    chooseCustomSelectOption(
+      screen.getByRole("button", { name: "Add value" }),
+      "runner"
+    );
     expect(lastWrite()).toMatchObject({
       values: { runner: "claude-cli", model: "opus" },
     });
@@ -333,9 +331,10 @@ describe("TemplatesSection", () => {
       templates: [two],
       values: { user: { sample: { path: "lib" } }, workspace: {} },
     });
-    fireEvent.change(screen.getByRole("combobox", { name: "Add value" }), {
-      target: { value: "task" },
-    });
+    chooseCustomSelectOption(
+      screen.getByRole("button", { name: "Add value" }),
+      "task"
+    );
     expect(lastWrite()).toMatchObject({ values: { task: "build" } });
     fireEvent.click(screen.getByRole("button", { name: "Clear all sample" }));
     // The just-added row was already written, so Clear all clears it too.
@@ -349,13 +348,15 @@ describe("TemplatesSection", () => {
     mount({
       templates: [template({ variables: [{ name: "path", type: "text" }] })],
     });
-    fireEvent.change(screen.getByRole("combobox", { name: "Add template" }), {
-      target: { value: "sample" },
-    });
+    chooseCustomSelectOption(
+      screen.getByRole("button", { name: "Add template" }),
+      "Sample"
+    );
     // A blank value is never written, so there is nothing to clear.
-    fireEvent.change(screen.getByRole("combobox", { name: "Add value" }), {
-      target: { value: "path" },
-    });
+    chooseCustomSelectOption(
+      screen.getByRole("button", { name: "Add value" }),
+      "path"
+    );
     fireEvent.click(screen.getByRole("button", { name: "Clear all sample" }));
     expect(writes()).toHaveLength(0);
     expect(
@@ -483,9 +484,9 @@ describe("TemplatesSection", () => {
 
   it("writes the default template to the selected scope", () => {
     mount({ scope: "workspace" });
-    fireEvent.change(
-      screen.getByRole("combobox", { name: /Default template/ }),
-      { target: { value: "sample" } }
+    chooseCustomSelectOption(
+      screen.getByRole("button", { name: /^Default template, property/ }),
+      "Sample"
     );
     expect(onUpdate).toHaveBeenCalledWith("general.defaultTemplate", "sample");
   });

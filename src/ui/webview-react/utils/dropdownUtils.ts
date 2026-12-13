@@ -96,3 +96,85 @@ export function constrainPopupToViewport({
     maxWidth: Math.min(effectiveMaxWidth, roomToRight),
   };
 }
+
+/** The state of one option row in a select's open list. */
+export interface DropdownOptionRowState {
+  /** The row is the current value (or a checked item of a multi-select). */
+  selected?: boolean;
+  /** The row cannot be chosen. */
+  disabled?: boolean;
+  /** The row has the keyboard highlight (usePickerListbox's activeValue). */
+  active?: boolean;
+  /** The row is in the "Show hidden" section of a hideable select. */
+  hidden?: boolean;
+}
+
+/**
+ * Padding and type of an option row's label: on the row itself, or on the
+ * row's primary button when the row also holds secondary buttons.
+ */
+export const DROPDOWN_OPTION_CONTENT_CLASS = "px-2 py-1.5 text-xs text-left";
+
+/**
+ * Chrome of one option row in CustomSelect, HarnessDropdown,
+ * MultiCheckboxDropdown, SkillsSelect and PriorContextSelect: the single
+ * source for its background, hover and cursor in each state.
+ *
+ * Every row carries `cy-dropdown-row` whatever its state, so the touch row
+ * rule and the high-contrast outline in globals.css can key on that class
+ * alone. A selected row adds `cy-dropdown-row-selected` (outline kept lit), a
+ * disabled row `cy-dropdown-row-disabled` (no hover outline), and the
+ * keyboard-highlighted row `cy-dropdown-row-active`.
+ */
+export function dropdownOptionRowClass({
+  selected = false,
+  disabled = false,
+  active = false,
+  hidden = false,
+}: DropdownOptionRowState = {}): string {
+  const classes = ["cy-dropdown-row"];
+  if (selected) {
+    classes.push(
+      "bg-dropdown-selected-bg text-list-active-fg cy-dropdown-row-selected"
+    );
+  } else if (disabled) {
+    classes.push("opacity-50 cursor-not-allowed cy-dropdown-row-disabled");
+  } else if (hidden) {
+    classes.push("opacity-60 italic hover:bg-list-hover-bg cursor-pointer");
+  } else {
+    classes.push(
+      "hover:bg-list-hover-bg hover:text-list-highlight-fg cursor-pointer"
+    );
+  }
+  if (active) classes.push("cy-dropdown-row-active");
+  return classes.join(" ");
+}
+
+/** Heading above a group of options (CustomSelect groups, SkillsSelect). */
+export const DROPDOWN_GROUP_HEADER_CLASS =
+  "px-2 py-1 text-xxs text-description-fg uppercase font-semibold tracking-wide";
+
+/** A run of consecutive options that share one `group` (or have none). */
+export interface DropdownOptionSegment<T> {
+  group?: string;
+  items: { option: T; index: number }[];
+}
+
+/**
+ * Split options into runs of consecutive options with the same `group`,
+ * keeping each option's index in the flat list (for the keyboard highlight).
+ */
+export function groupDropdownOptions<T extends { group?: string }>(
+  options: readonly T[]
+): DropdownOptionSegment<T>[] {
+  const segments: DropdownOptionSegment<T>[] = [];
+  options.forEach((option, index) => {
+    const last = segments[segments.length - 1];
+    if (last && last.group === option.group) {
+      last.items.push({ option, index });
+    } else {
+      segments.push({ group: option.group, items: [{ option, index }] });
+    }
+  });
+  return segments;
+}

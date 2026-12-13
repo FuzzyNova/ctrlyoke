@@ -1,4 +1,5 @@
 import React, { useImperativeHandle, useRef } from "react";
+import { useWorkflowRowHeightEstimate } from "@hooks/useWorkflowRowHeightEstimate";
 import { formatRelativeTimeVerbose } from "../../utils/time";
 import { WorkflowDropdownHeader } from "./WorkflowDropdownHeader";
 import { RunningWorkflowItem } from "./RunningWorkflowItem";
@@ -26,7 +27,6 @@ import {
 } from "./WorkflowTokenUsage";
 import { RunDuration, runDurationAccessibleLabel } from "./RunDuration";
 import {
-  WORKFLOW_DROPDOWN_ROW_HEIGHT_ESTIMATE,
   WORKFLOW_ROW_KINDS,
   WORKFLOW_ROW_TIERS,
   WORKFLOW_SCHEDULE_LABELS,
@@ -543,7 +543,7 @@ export const WorkflowList = React.forwardRef<
     `cy-collapsible-cap ${
       !expanded ? "shrink-0" : hasRecentRows ? pinnedCapClass : "flex-1 min-h-0"
     }`;
-  const estimatedRowHeight = WORKFLOW_DROPDOWN_ROW_HEIGHT_ESTIMATE;
+  const estimatedRowHeight = useWorkflowRowHeightEstimate();
   return (
     <div className={`recent-workflows flex flex-col h-full ${className}`}>
       {/* Header — owns search/filter/close for both regions below */}

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { COLUMN_HEADING_CLASS } from "../shared/headingStyles";
+import { CustomSelect } from "../shared/CustomSelect";
 import {
   MESSAGE_TYPES,
   SETTING_SCOPES,
@@ -313,53 +314,53 @@ export function LanguageServersSection({ activeScope }: Props) {
               {AUTOMATIC_DESCRIPTION}
             </p>
             {languages.map((language) => (
-              <label
+              <div
                 key={language}
                 className="flex items-center justify-between gap-2 text-xs"
               >
-                <span className="min-w-0 truncate font-mono text-foreground">
+                <span
+                  aria-hidden="true"
+                  className="min-w-0 truncate font-mono text-foreground"
+                >
                   {language}
                 </span>
-                <select
-                  aria-label={`${language} language server`}
-                  title={automaticTooltip(language)}
-                  value={
-                    selections[language] === false
-                      ? LANGUAGE_SERVER_SELECTIONS.OFF
-                      : typeof selections[language] === "string"
-                        ? selections[language]
-                        : LANGUAGE_SERVER_SELECTIONS.AUTOMATIC
-                  }
-                  onChange={(event) =>
-                    requestSelectWrite(language, event.target.value)
-                  }
-                  className="w-48 shrink-0 rounded-sm border border-input-border bg-input-bg px-2 py-1 text-xs text-input-fg"
-                >
-                  <option
-                    value={LANGUAGE_SERVER_SELECTIONS.AUTOMATIC}
-                    title={automaticTooltip(language)}
-                  >
-                    Automatic
-                  </option>
-                  <option value={LANGUAGE_SERVER_SELECTIONS.OFF}>Off</option>
-                  {catalog
-                    .filter((entry) => entry.languages.includes(language))
-                    .map((entry) => (
-                      <option key={entry.id} value={entry.id}>
-                        {entry.displayName}
-                      </option>
-                    ))}
-                  {definitions
-                    .filter((entry) =>
-                      entry.definition.languages.includes(language)
-                    )
-                    .map((entry) => (
-                      <option key={entry.id} value={entry.id}>
-                        {entry.id} (managed)
-                      </option>
-                    ))}
-                </select>
-              </label>
+                <div className="w-48 shrink-0">
+                  <CustomSelect
+                    triggerAriaLabel={`${language} language server`}
+                    triggerTitle={automaticTooltip(language)}
+                    value={
+                      selections[language] === false
+                        ? LANGUAGE_SERVER_SELECTIONS.OFF
+                        : typeof selections[language] === "string"
+                          ? selections[language]
+                          : LANGUAGE_SERVER_SELECTIONS.AUTOMATIC
+                    }
+                    onChange={(next) => requestSelectWrite(language, next)}
+                    options={[
+                      {
+                        value: LANGUAGE_SERVER_SELECTIONS.AUTOMATIC,
+                        label: "Automatic",
+                        tooltipDetail: automaticTooltip(language),
+                      },
+                      { value: LANGUAGE_SERVER_SELECTIONS.OFF, label: "Off" },
+                      ...catalog
+                        .filter((entry) => entry.languages.includes(language))
+                        .map((entry) => ({
+                          value: entry.id,
+                          label: entry.displayName,
+                        })),
+                      ...definitions
+                        .filter((entry) =>
+                          entry.definition.languages.includes(language)
+                        )
+                        .map((entry) => ({
+                          value: entry.id,
+                          label: `${entry.id} (managed)`,
+                        })),
+                    ]}
+                  />
+                </div>
+              </div>
             ))}
           </div>
           <div className="flex items-center justify-between">

@@ -211,7 +211,7 @@ export function FlyoutActionDropdown({
         </span>
         <Icon
           name={`chevron-${isLevelOneOpen ? "up" : "down"}`}
-          className="text-[10px]"
+          className="text-xxs"
         />
       </button>
 
@@ -234,10 +234,7 @@ export function FlyoutActionDropdown({
               }`}
           >
             <span>{group.label}</span>
-            <Icon
-              name="chevron-right"
-              className="text-[10px] opacity-60 ml-3"
-            />
+            <Icon name="chevron-right" className="text-xxs opacity-60 ml-3" />
           </button>
         ))}
       </DropdownPortal>

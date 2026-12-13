@@ -17,7 +17,7 @@ import {
 } from "@utils/panelSync";
 import { isEditableElement } from "@utils/domFocus";
 import { triggerPanelAnimation } from "@utils/panelAnimation";
-import { useMediaQuery } from "@hooks/useMediaQuery";
+import { useIsCoarsePointer } from "@hooks/useMediaQuery";
 
 interface MobileLayoutParams {
   isMobile: boolean;
@@ -120,7 +120,7 @@ export function useMobileLayout({
   // pure regression. Gate on touch capability too (same
   // pointer:coarse + maxTouchPoints combo used by useMobileTerminalBar.ts) so
   // this only fires on devices that actually raise a virtual keyboard.
-  const isCoarsePointer = useMediaQuery("(pointer: coarse)");
+  const isCoarsePointer = useIsCoarsePointer();
   const hasTouchCapability = useMemo(
     () => typeof navigator !== "undefined" && navigator.maxTouchPoints > 0,
     []

@@ -427,6 +427,12 @@ const CUSTOM_SELECT_ALLOWLIST: Readonly<Record<string, string>> = {
     "Picks an existing workflow to copy into the step (an action list, not a schema enum).",
   "layout/WorkflowPropertiesPanel.tsx#0":
     "Selects the tri-state boolean sandbox override (inherit/on/off).",
+  "settings/LanguageServersSection.tsx#0":
+    "Selects the server for one language in the dynamic languageServers.use map.",
+  "settings/TemplatesSection.tsx#0":
+    "Picks a template variable to add a saved value for (an action list, not a schema enum).",
+  "settings/TemplatesSection.tsx#1":
+    "Picks a template to add saved values for (an action list, not a schema enum).",
   "settings/SecretsSection.tsx#0":
     "Selects the scope for a secret editor, not a schema enum.",
   "settings/ServerSection.tsx#0":
@@ -435,6 +441,8 @@ const CUSTOM_SELECT_ALLOWLIST: Readonly<Record<string, string>> = {
     "Selects a workflow condition preset's usedAs; a workflow-schema enum, not a global setting.",
   "shared/CreateScriptModal.tsx#0":
     "Selects the script creation mode in a UI-only modal.",
+  "shared/DateRangeFilterControls.tsx#0":
+    "Selects a date range preset for a history filter, not a setting.",
   "shared/DryRunModal.tsx#0":
     "Selects a section of the dry-run preview, not a workflow property.",
   "shared/ModelPricingEditor.tsx#0":
@@ -443,6 +451,8 @@ const CUSTOM_SELECT_ALLOWLIST: Readonly<Record<string, string>> = {
     "Selects a model ID in a dynamic pricing map.",
   "shared/PresetRowControls.tsx#0":
     "Selects the scope for saving a condition preset, not a schema enum.",
+  "shared/StepPresetsEditor.tsx#0":
+    "Selects a step preset param's type; a workflow-schema enum, not a global setting.",
 };
 
 function assertCustomSelectCoverage(): void {

@@ -11,6 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The harness picker has a **Refresh** button at the bottom of its list that checks every harness CLI again, so a harness you install while ctrlyoke is running appears without a restart. Before, the only way to check again was **Retry**, which shows only when the selected harness is unavailable, so installing Codex while Claude Code was selected left Codex marked unavailable.
 
+### Changed
+
+- Every dropdown in the dashboard is now a themed ctrlyoke dropdown, including those that used the browser's own list: the default template and template pickers, **+ Add template** and **+ Add value** in template settings, a template's choice fields, the hook **Event**, a step preset param's type, the language server per language, the workflow date filter, the repository picker in the workspace viewer, and **Where changes will land** when importing a run. On a touchscreen their rows are as tall as every other dropdown's. The template pickers list templates under **Built-in**, **Custom (Workspace)** and **Custom (User)** headings.
+- On a touchscreen, text, number and date fields that sit beside dropdowns (hook timeout, environment rows, Prior Context, schedule, history and workflow filters, settings search) are 36px tall, the same as a closed dropdown, and small labels inside dropdowns that kept a fixed size, such as the quick pickers' hints, grow with the rest of the text. The buttons at the right of each row in the workflow dropdown (favorite, remove, pause, stop) are 40px tall, keeping their width so the rows lay out as before. The **New** menu in the header and the terminal key bar's **…** menu now open the way other menus do; the **…** menu opens above the key bar and supports the arrow keys.
+
 ## [0.12.1] - 2026-12-12
 
 ### Fixed

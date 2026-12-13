@@ -22,6 +22,7 @@ import {
   type VirtualizedListRange,
 } from "@components/shared";
 import { Icon } from "../shared/Icon";
+import { RepoSelect } from "./RepoSelect";
 
 export const WORKSPACE_SEARCH_DEBOUNCE_MS = 400;
 export const WORKSPACE_SEARCH_PAGE_SIZE = 50;
@@ -382,33 +383,13 @@ export const WorkspaceSearchPane: React.FC = () => {
           </label>
 
           {repos.length > 1 && (
-            <label className="flex min-w-[160px] flex-1 items-center gap-2 sm:flex-initial">
-              <span className="sr-only">Repository</span>
-              <div className="relative w-full">
-                <Icon
-                  name="repo"
-                  className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-xs text-editor-fg opacity-60"
-                />
-                <select
-                  value={selectedRepoId ?? ""}
-                  onChange={(event) =>
-                    setSelectedRepoId(event.target.value || null)
-                  }
-                  aria-label="Select repository"
-                  className="h-8 w-full appearance-none rounded-sm border border-input-border bg-input-bg pl-7 pr-7 text-xs text-input-fg outline-hidden focus:border-focus-border"
-                >
-                  {repos.map((repo) => (
-                    <option key={repo.id} value={repo.id}>
-                      {repo.label}
-                    </option>
-                  ))}
-                </select>
-                <Icon
-                  name="chevron-down"
-                  className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-xs text-editor-fg opacity-60"
-                />
-              </div>
-            </label>
+            <div className="flex min-w-[160px] flex-1 items-center sm:flex-initial">
+              <RepoSelect
+                repos={repos}
+                selectedRepoId={selectedRepoId}
+                onSelect={setSelectedRepoId}
+              />
+            </div>
           )}
         </div>
 

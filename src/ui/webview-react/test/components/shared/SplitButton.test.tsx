@@ -262,7 +262,6 @@ describe("SplitButton — footer form", () => {
     const user = userEvent.setup();
     const { container } = renderSplitButton({
       menuPlacement: "top",
-      portal: true,
     });
 
     await user.click(queryChevron()!);
@@ -288,7 +287,7 @@ describe("SplitButton — footer form", () => {
 
   it("keeps click-outside and Escape closing a portaled menu", async () => {
     const user = userEvent.setup();
-    renderSplitButton({ portal: true });
+    renderSplitButton();
 
     await user.click(queryChevron()!);
     await screen.findByRole("option", { name: "First option" });
@@ -307,7 +306,7 @@ describe("SplitButton — footer form", () => {
 
   it("supports keyboard navigation in a portaled menu", async () => {
     const user = userEvent.setup();
-    renderSplitButton({ portal: true });
+    renderSplitButton();
 
     await user.click(queryChevron()!);
     await screen.findByRole("option", { name: "First option" });
@@ -325,7 +324,7 @@ describe("SplitButton — footer form", () => {
 describe("SplitButton — portaled menu keyboard focus survives repositioning", () => {
   it("keeps the highlighted item when a scroll or resize re-measures the popup", async () => {
     const user = userEvent.setup();
-    renderSplitButton({ portal: true, menuPlacement: "top" });
+    renderSplitButton({ menuPlacement: "top" });
 
     queryChevron()!.focus();
     await user.keyboard("{Enter}");

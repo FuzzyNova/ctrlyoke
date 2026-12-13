@@ -1,7 +1,6 @@
 import {
   KEYBOARD_KEYS,
   TEMPLATE_IDS,
-  TEMPLATE_SOURCES,
   TEMPLATE_VARIABLE_TYPES,
   WORKSPACE_ENTRY_KINDS,
   DASHBOARD_HOST_CAPABILITIES,
@@ -45,6 +44,8 @@ import { type TemplateScope, TEMPLATE_SCOPE_OPTIONS } from "./templateScope";
 import { TEMPLATE_FORMAT_OPTIONS } from "./templateFormat";
 import { Icon } from "../shared/Icon";
 import { TemplateVariableField } from "./TemplateVariableField";
+import { CustomSelect } from "../shared/CustomSelect";
+import { templateSelectOptions } from "@utils/templateSelectOptions";
 
 /** Below this content width the header's scope toggle drops its labels. */
 const TEMPLATE_MODAL_NARROW_PX = 480;
@@ -651,15 +652,6 @@ export const TemplateModal: React.FC<TemplateModalProps> = ({
     [handleSubmit]
   );
 
-  // Group templates for display
-  const builtInTemplates = templates.filter((t) => t.isBuiltIn);
-  const workspaceTemplates = templates.filter(
-    (t) => !t.isBuiltIn && t.source !== TEMPLATE_SOURCES.USER
-  );
-  const userTemplates = templates.filter(
-    (t) => !t.isBuiltIn && t.source === TEMPLATE_SOURCES.USER
-  );
-
   // Set as Default acts on the picked template, so it sits on the Template
   // label row; once the picked template is the default, a marker replaces it.
   const renderDefaultTemplateControl = () => {
@@ -797,42 +789,12 @@ export const TemplateModal: React.FC<TemplateModalProps> = ({
           >
             Template
           </FieldLabelRow>
-          <select
+          <CustomSelect
             id="template-select"
             value={selectedTemplateId}
-            onChange={(e) => handleTemplateChange(e.target.value)}
-            className="w-full px-2 py-1.5 rounded-sm bg-dropdown-bg text-dropdown-fg border border-dropdown-border focus:outline-hidden focus:border-focus-border"
-          >
-            {builtInTemplates.length > 0 && (
-              <optgroup label="Built-in Templates">
-                {builtInTemplates.map((template) => (
-                  <option key={template.id} value={template.id}>
-                    {template.name}
-                  </option>
-                ))}
-              </optgroup>
-            )}
-
-            {workspaceTemplates.length > 0 && (
-              <optgroup label="Custom Templates (Workspace)">
-                {workspaceTemplates.map((template) => (
-                  <option key={template.id} value={template.id}>
-                    {template.name}
-                  </option>
-                ))}
-              </optgroup>
-            )}
-
-            {userTemplates.length > 0 && (
-              <optgroup label="Custom Templates (User)">
-                {userTemplates.map((template) => (
-                  <option key={template.id} value={template.id}>
-                    {template.name}
-                  </option>
-                ))}
-              </optgroup>
-            )}
-          </select>
+            onChange={handleTemplateChange}
+            options={templateSelectOptions(templates)}
+          />
           <button
             type="button"
             onClick={handleToggleCreateTemplateForm}

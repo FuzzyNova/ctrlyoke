@@ -5,6 +5,16 @@ import {
   type DateRangeFilter,
   type DateRangePreset,
 } from "../../utils/dateRangeFilter";
+import type { SelectOption } from "@root/types/SelectOption";
+import { CustomSelect } from "./CustomSelect";
+
+const DATE_PRESET_OPTIONS: SelectOption[] = [
+  { value: DATE_RANGE_PRESETS.ALL, label: "Any time" },
+  { value: "last7", label: "Last 7 days" },
+  { value: "last30", label: "Last 30 days" },
+  { value: "lastMonth", label: "Last month" },
+  { value: DATE_RANGE_PRESETS.CUSTOM, label: "Custom range" },
+];
 
 export interface DateRangeFilterControlsProps {
   value: DateRangeFilter;
@@ -47,20 +57,14 @@ export const DateRangeFilterControls: React.FC<
 
   return (
     <>
-      <select
-        aria-label="Workflow date preset"
-        value={value.preset}
-        onChange={(event) =>
-          handleDatePresetChange(event.target.value as DateRangePreset)
-        }
-        className="h-7 min-w-[112px] shrink-0 rounded-sm border border-input-border bg-input-bg px-1.5 text-xs text-input-fg outline-hidden focus:border-focus-border"
-      >
-        <option value={DATE_RANGE_PRESETS.ALL}>Any time</option>
-        <option value="last7">Last 7 days</option>
-        <option value="last30">Last 30 days</option>
-        <option value="lastMonth">Last month</option>
-        <option value={DATE_RANGE_PRESETS.CUSTOM}>Custom range</option>
-      </select>
+      <div className="w-32 shrink-0">
+        <CustomSelect
+          triggerAriaLabel="Workflow date preset"
+          value={value.preset}
+          onChange={(next) => handleDatePresetChange(next as DateRangePreset)}
+          options={DATE_PRESET_OPTIONS}
+        />
+      </div>
 
       {value.preset === DATE_RANGE_PRESETS.CUSTOM && (
         <>
@@ -71,7 +75,7 @@ export const DateRangeFilterControls: React.FC<
             onChange={(event) =>
               handleDateBoundChange("from", event.target.value)
             }
-            className="h-7 w-[128px] shrink-0 rounded-sm border border-input-border bg-input-bg px-1.5 text-xs text-input-fg outline-hidden focus:border-focus-border"
+            className="h-(--cy-input-height) w-[128px] shrink-0 rounded-sm border border-input-border bg-input-bg px-1.5 text-xs text-input-fg outline-hidden focus:border-focus-border"
           />
           <input
             type="date"
@@ -80,7 +84,7 @@ export const DateRangeFilterControls: React.FC<
             onChange={(event) =>
               handleDateBoundChange("to", event.target.value)
             }
-            className="h-7 w-[128px] shrink-0 rounded-sm border border-input-border bg-input-bg px-1.5 text-xs text-input-fg outline-hidden focus:border-focus-border"
+            className="h-(--cy-input-height) w-[128px] shrink-0 rounded-sm border border-input-border bg-input-bg px-1.5 text-xs text-input-fg outline-hidden focus:border-focus-border"
           />
         </>
       )}

@@ -10,6 +10,7 @@ import { STEP_PRESET_PARAM_NAME_PATTERN } from "@root/utils/TemplatePlaceholders
 import { stepPresetFirstLine } from "@utils/stepPresetSummary";
 import { Button } from "./Button";
 import { Icon } from "./Icon";
+import { CustomSelect } from "./CustomSelect";
 import { LocalTextInput } from "./LocalInputs";
 import { PresetCatalogEditor } from "./PresetCatalogEditor";
 import {
@@ -133,13 +134,14 @@ const ParamRow: React.FC<{
             setError(problem ?? onRename(trimmed));
           }}
         />
-        <select
-          aria-label={`Type of param ${name}`}
-          className={`${INPUT_BASE_CLASS} w-24 shrink-0`}
+        <CustomSelect
+          triggerAriaLabel={`Type of param ${name}`}
+          className="w-24! shrink-0"
           value={type}
           disabled={readOnly}
-          onChange={(event) => {
-            const next = event.target.value as (typeof PARAM_TYPES)[number];
+          options={PARAM_TYPES.map((value) => ({ value, label: value }))}
+          onChange={(raw) => {
+            const next = raw as (typeof PARAM_TYPES)[number];
             const updated = withOptional(
               { ...param },
               "type",
@@ -149,13 +151,7 @@ const ParamRow: React.FC<{
             if (next !== TEMPLATE_VARIABLE_TYPES.TEXT) delete updated.multiline;
             onChange(updated);
           }}
-        >
-          {PARAM_TYPES.map((value) => (
-            <option key={value} value={value}>
-              {value}
-            </option>
-          ))}
-        </select>
+        />
         {required && (
           <span className={`${CHIP} shrink-0 whitespace-nowrap`}>Required</span>
         )}

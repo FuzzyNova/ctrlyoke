@@ -189,6 +189,8 @@ export default [
   },
   // All codicons in React markup must go through Icon so decorative glyphs
   // stay hidden from the accessibility tree and their class shape is shared.
+  // Native <select> is banned for the same single-source reason: the OS draws
+  // its popup, so it cannot be themed or grown for touch.
   {
     files: ["src/ui/webview-react/**/*.tsx"],
     rules: {
@@ -211,6 +213,11 @@ export default [
             "JSXOpeningElement[name.name=/^(i|span)$/] > JSXAttribute[name.name='className'] JSXExpressionContainer > Literal[value=/codicon/]",
           message:
             "Use components/shared/Icon.tsx instead of raw codicon JSX elements.",
+        },
+        {
+          selector: "JSXOpeningElement[name.name='select']",
+          message:
+            "Use components/shared/CustomSelect.tsx instead of a native <select>: the OS draws its popup, so it cannot be themed or sized for touch.",
         },
       ],
     },

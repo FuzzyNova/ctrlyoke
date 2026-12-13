@@ -130,9 +130,9 @@ function pickerFor(
 
 const FIELD_LABEL_CLASS = "mb-1 block text-xs text-description-fg";
 const INPUT_CLASS =
-  "h-7 rounded-sm border border-input-border bg-input-bg px-1.5 text-xs text-input-fg outline-hidden focus:border-focus-border";
+  "h-(--cy-input-height) rounded-sm border border-input-border bg-input-bg px-1.5 text-xs text-input-fg outline-hidden focus:border-focus-border";
 const SEGMENT_CLASS =
-  "h-7 flex-1 border-y border-l border-btn-border px-2 text-xs transition-colors first:rounded-l-sm last:rounded-r-sm last:border-r";
+  "h-(--cy-input-height) flex-1 border-y border-l border-btn-border px-2 text-xs transition-colors first:rounded-l-sm last:rounded-r-sm last:border-r";
 const segmentStateClass = (selected: boolean) =>
   selected
     ? "bg-btn-bg text-btn-fg"

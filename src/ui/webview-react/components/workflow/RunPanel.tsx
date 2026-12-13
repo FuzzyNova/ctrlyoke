@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { useWorkflowRowHeightEstimate } from "@hooks/useWorkflowRowHeightEstimate";
 import {
   DropdownDrawerHeader,
   DROPDOWN_DRAWER_HEADER_BUTTON_CLASS,
@@ -7,10 +8,7 @@ import { ConfirmDeleteOperationModal } from "../shared/ConfirmDeleteOperationMod
 import { VirtualizedDropdownList } from "../shared";
 import { RunSummaryRow, type RunPanelRow } from "./RunSummaryRow";
 import { areWorkflowAddressesEqual } from "@utils/viewAddress";
-import {
-  WORKFLOW_DROPDOWN_ROW_HEIGHT_ESTIMATE,
-  type WorkflowRowTier,
-} from "../../constants";
+import { type WorkflowRowTier } from "../../constants";
 import type {
   WorkflowKey,
   RunRef,
@@ -147,6 +145,7 @@ export const RunPanel: React.FC<RunPanelProps> = ({
           displayedAddress
         ));
 
+  const estimatedRowHeight = useWorkflowRowHeightEstimate();
   const viewedIndex = useMemo(() => {
     if (!isDisplayedLineage) return -1;
     return rows.findIndex(isRowViewed);
@@ -271,7 +270,7 @@ export const RunPanel: React.FC<RunPanelProps> = ({
             getItemKey={(row) => runPanelRowKey(workflowKey, row)}
             scrollContainerRef={scrollContainerRef}
             scrollToKey={scrollToKey}
-            estimatedRowHeight={WORKFLOW_DROPDOWN_ROW_HEIGHT_ESTIMATE}
+            estimatedRowHeight={estimatedRowHeight}
             renderItem={(row) => {
               const rowKey = runPanelRowKey(workflowKey, row);
               const isViewed = isRowViewed(row);

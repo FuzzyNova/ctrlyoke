@@ -238,8 +238,8 @@ describe("row action buttons", () => {
     }
   );
 
-  it("is a 30px box with a hover background", () => {
-    expect(ROW_ACTION_BUTTON_CLASS).toContain("h-[30px]");
+  it("is 30px wide, touch-target tall, with a hover background", () => {
+    expect(ROW_ACTION_BUTTON_CLASS).toContain("h-(--cy-touch-target)");
     expect(ROW_ACTION_BUTTON_CLASS).toContain("w-[30px]");
     expect(ROW_ACTION_BUTTON_CLASS).toContain("hover:bg-toolbar-hover-bg");
   });

@@ -6,6 +6,10 @@ import { HooksEditor } from "@components/shared/HooksEditor";
 import { HARNESS_IDS } from "@root/types/DashboardConstants";
 import { COMPATIBILITY_DIAGNOSTIC_CODES } from "@root/types/CompatibilityTypes";
 import type { UserHookConfig } from "@root/types/CtrlYokeTypes";
+import {
+  chooseCustomSelectOption,
+  openCustomSelect,
+} from "../../fixtures/customSelect";
 
 describe("HooksEditor compatibility diagnostics", () => {
   beforeAll(() => {
@@ -39,14 +43,14 @@ describe("HooksEditor compatibility diagnostics", () => {
 
     render(<ControlledEditor />);
 
+    const event = screen.getByLabelText("Event");
+    openCustomSelect(event);
     expect(
-      screen.getByRole("option", {
+      screen.getByRole("button", {
         name: "Notification, hooks[].event: notification",
       })
     ).toBeInTheDocument();
-    fireEvent.change(screen.getByRole("combobox"), {
-      target: { value: "notification" },
-    });
+    chooseCustomSelectOption(event, "Notification");
     const command = screen.getByLabelText("hook-0-command");
     await user.click(command);
     fireEvent.paste(command, {
@@ -221,11 +225,17 @@ describe("HooksEditor compatibility diagnostics", () => {
       .getByLabelText("hook-0-command")
       .closest(".cm-editor");
     expect(editor?.parentElement).toHaveClass("w-full", "min-w-0");
-    expect(screen.getByLabelText("Event")).toHaveClass("h-7");
-    expect(screen.getByLabelText("Timeout (seconds)")).toHaveClass("h-7");
+    expect(screen.getByLabelText("Event")).toHaveClass("cy-select-trigger");
+    expect(screen.getByLabelText("Timeout (seconds)")).toHaveClass(
+      "h-(--cy-input-height)"
+    );
 
     const removeButton = screen.getByRole("button", { name: "Remove hook" });
-    expect(removeButton).toHaveClass("bg-indicator-error", "h-7", "self-end");
+    expect(removeButton).toHaveClass(
+      "bg-indicator-error",
+      "h-(--cy-input-height)",
+      "self-end"
+    );
     expect(removeButton.querySelector(".codicon-trash")).toBeInTheDocument();
   });
 

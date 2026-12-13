@@ -123,7 +123,7 @@ export const ExportOutputModal: React.FC<ExportOutputModalProps> = ({
             totalCliSteps > 1 ? `e.g. 1-${totalCliSteps}` : "e.g. 1,2,4-10"
           }
           aria-label="Step range (e.g. 1,2,4-10)"
-          className={`w-full px-2 text-xs bg-input-bg text-input-fg border rounded-sm focus:outline-hidden focus:border-focus-border h-7 ${
+          className={`w-full px-2 text-xs bg-input-bg text-input-fg border rounded-sm focus:outline-hidden focus:border-focus-border h-(--cy-input-height) ${
             stepRangeError ? "border-input-error-border" : "border-input-border"
           }`}
         />

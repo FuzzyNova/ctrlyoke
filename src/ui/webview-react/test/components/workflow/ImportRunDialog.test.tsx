@@ -8,6 +8,7 @@ import {
   RUN_BUNDLE_WORKTREE_MODES,
   RUN_CHANGES_TARGETS,
 } from "@root/types/RunBundleTypes";
+import { customSelectOptionLabels } from "../../fixtures/customSelect";
 
 const postMessage = vi.fn();
 const preview: RunImportPreview = {
@@ -118,12 +119,11 @@ describe("ImportRunDialog", () => {
       },
     });
     render(<ImportRunDialog />);
-    expect(
-      screen.getByRole("combobox", { name: /Where changes will land/ })
-    ).toHaveValue(RUN_CHANGES_TARGETS.WORKTREE);
-    expect(
-      screen.queryByRole("option", { name: "This checkout" })
-    ).not.toBeInTheDocument();
+    const changes = screen.getByRole("button", {
+      name: "Where changes will land",
+    });
+    expect(changes).toHaveTextContent("A new managed worktree");
+    expect(customSelectOptionLabels(changes)).not.toContain("This checkout");
     fireEvent.click(
       screen.getByRole("button", { name: "Import and Continue" })
     );

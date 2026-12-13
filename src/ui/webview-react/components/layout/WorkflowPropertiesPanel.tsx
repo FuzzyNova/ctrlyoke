@@ -2352,7 +2352,7 @@ const WorkflowPropertiesPanelInner: React.FC<{
                             e.currentTarget.blur();
                         }}
                         placeholder="Session ID, prompt number, or blank for auto-resume"
-                        className="w-full px-2 text-xs bg-input-bg text-input-fg border border-input-border rounded-sm focus:outline-hidden focus:border-focus-border h-7"
+                        className="w-full px-2 text-xs bg-input-bg text-input-fg border border-input-border rounded-sm focus:outline-hidden focus:border-focus-border h-(--cy-input-height)"
                         title="Enter session ID (UUID), prompt number (e.g., 1, 2, 3), or leave blank for auto-resume. Auto-resume continues the most recent session from an earlier prompt using the same harness."
                       />
                       {effectiveResumeSession &&

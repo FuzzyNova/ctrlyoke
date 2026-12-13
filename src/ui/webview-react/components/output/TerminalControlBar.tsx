@@ -6,10 +6,12 @@ import React, {
   useState,
 } from "react";
 import { sendMessage } from "@messaging/sendMessage";
-import { useDropdownPortalPosition } from "@hooks/useDropdownPortalPosition";
-import { useClickOutside } from "@hooks/useClickOutside";
-import { constrainPopupToViewport } from "@utils/dropdownUtils";
-import { DropdownPortal } from "../shared/DropdownPortal";
+import {
+  ContextMenu,
+  contextMenuAnchorFor,
+  type ContextMenuAnchor,
+  type ContextMenuEntry,
+} from "../shared/ContextMenu";
 import { useSettingsStore } from "@store/settingsStore";
 import { useUiStore } from "@store/uiStore";
 import { MESSAGE_TYPES } from "@/types/messages";
@@ -39,8 +41,6 @@ const EMPTY_BAR_LAYOUT: TerminalMobileBarLayout = {
   popup: [],
   hidden: [],
 };
-
-const MORE_POPUP_WIDTH = 192;
 
 /** Key height: the touch-target height on a touchscreen (see globals.css). */
 const KEY_HEIGHT_CLASS = "h-8 pointer-coarse:h-(--cy-touch-target)";
@@ -141,10 +141,16 @@ export const TerminalControlBar: React.FC<TerminalControlBarProps> = ({
   sessionId,
 }) => {
   const [ctrlActive, setCtrlActive] = useState(false);
-  const [moreOpen, setMoreOpen] = useState(false);
+  // Where the "more shortcuts" menu is open. A tap opens it without taking
+  // focus (keepInvokerFocus), so the on-screen keyboard stays up; opened from
+  // the keyboard, it takes focus for arrow-key navigation.
+  const [moreMenu, setMoreMenu] = useState<
+    (ContextMenuAnchor & { keepInvokerFocus: boolean }) | null
+  >(null);
+  const moreOpen = moreMenu !== null;
   const barRef = useRef<HTMLDivElement>(null);
   const moreButtonRef = useRef<HTMLButtonElement>(null);
-  const morePopupRef = useRef<HTMLDivElement>(null);
+  const moreWasOpenOnPointerDown = useRef(false);
   const customShortcuts = useSettingsStore(
     (s) =>
       s.fullGlobalSettings?.settings.terminal.mobileCustomShortcuts ??
@@ -209,10 +215,10 @@ export const TerminalControlBar: React.FC<TerminalControlBarProps> = ({
   // synchronously: choosing a menu item unmounts the menu before the frame.
   const restoreTerminalFocus = useCallback(() => {
     const active = document.activeElement;
+    // ContextMenu hands focus back to the "..." button, in the bar, before an
+    // item's action runs.
     const barControlHasFocus =
-      active instanceof Node &&
-      (barRef.current?.contains(active) ||
-        morePopupRef.current?.contains(active));
+      active instanceof Node && barRef.current?.contains(active);
     if (!barControlHasFocus) return;
     requestAnimationFrame(() =>
       terminalRegistry.get(workflowId, sessionId)?.term.focus()
@@ -228,7 +234,7 @@ export const TerminalControlBar: React.FC<TerminalControlBarProps> = ({
       });
       restoreTerminalFocus();
       setCtrlActive(false);
-      setMoreOpen(false);
+      setMoreMenu(null);
     },
     [restoreTerminalFocus, sessionId, workflowId]
   );
@@ -254,47 +260,45 @@ export const TerminalControlBar: React.FC<TerminalControlBarProps> = ({
   }, [ctrlActive, sessionId, workflowId]);
 
   // The bar row scrolls horizontally, and `overflow-x: auto` forces
-  // `overflow-y` to clip as well, so an absolutely positioned menu inside it
-  // is cut off and never shows. Portal it out with fixed coordinates instead,
-  // right-aligned to the "..." button (which sits at the row's right edge).
-  const rawMorePos = useDropdownPortalPosition(moreButtonRef, moreOpen);
-  const morePopupPos = useMemo(() => {
-    if (!rawMorePos || !moreButtonRef.current) return null;
-    const rect = moreButtonRef.current.getBoundingClientRect();
-    const constrained = constrainPopupToViewport({
-      left: rect.right - MORE_POPUP_WIDTH,
-      width: MORE_POPUP_WIDTH,
+  // `overflow-y` to clip as well, so the menu is portaled out (ContextMenu),
+  // right-aligned to the "..." button at the row's right edge and opening
+  // above the bar when there is no room below it.
+  const toggleMoreMenu = (event: React.MouseEvent<HTMLButtonElement>) => {
+    if (moreWasOpenOnPointerDown.current || moreMenu) {
+      moreWasOpenOnPointerDown.current = false;
+      setMoreMenu(null);
+      return;
+    }
+    setMoreMenu({
+      ...contextMenuAnchorFor(event.currentTarget, { alignEnd: true }),
+      // A pointer click has a detail count; Enter or Space on the button has 0.
+      keepInvokerFocus: event.detail > 0,
     });
-    return {
-      ...rawMorePos,
-      left: constrained.left,
-      width: constrained.width,
-      maxWidth: constrained.maxWidth,
-    };
-  }, [rawMorePos]);
-
-  useClickOutside([moreButtonRef, morePopupRef], moreOpen, () =>
-    setMoreOpen(false)
-  );
-
-  // If the on-screen keyboard opens or closes anyway, the layout moves and
-  // the menu's fixed position no longer points at the bar: close it rather
-  // than leave it dangling (same rule as ContextMenu's keepInvokerFocus).
-  useEffect(() => {
-    const viewport = window.visualViewport;
-    if (!moreOpen || !viewport) return;
-    const close = () => setMoreOpen(false);
-    viewport.addEventListener("resize", close);
-    return () => viewport.removeEventListener("resize", close);
-  }, [moreOpen]);
+  };
 
   const openShortcutSettings = () => {
-    setMoreOpen(false);
+    setMoreMenu(null);
     setGlobalSettingsTab("terminal");
     if (!globalSettingsOpen) {
       toggleGlobalSettings();
     }
   };
+
+  const moreMenuItems: ContextMenuEntry[] = [
+    ...resolvedPopupItems.map((item) => ({
+      label: item.label,
+      icon: "blank",
+      disabled: false,
+      onClick: () => sendKey(item.sequence),
+    })),
+    { type: "divider" },
+    {
+      label: "Add shortcuts...",
+      icon: "add",
+      disabled: false,
+      onClick: openShortcutSettings,
+    },
+  ];
 
   return (
     <div
@@ -355,47 +359,22 @@ export const TerminalControlBar: React.FC<TerminalControlBarProps> = ({
               aria-expanded={moreOpen}
               title="More shortcuts"
               aria-label="More shortcuts"
-              onClick={() => setMoreOpen((open) => !open)}
+              onPointerDown={() => {
+                moreWasOpenOnPointerDown.current = moreOpen;
+              }}
+              onClick={toggleMoreMenu}
             >
               ...
             </button>
 
-            <DropdownPortal
-              ref={morePopupRef}
-              isOpen={moreOpen}
-              popupPos={morePopupPos}
-              role="menu"
-            >
-              <div
-                role="presentation"
-                className="flex min-h-0 flex-col"
-                onMouseDown={keepTerminalFocus}
-              >
-                <div className="min-h-0 overflow-y-auto">
-                  <div className="p-1 space-y-1">
-                    {resolvedPopupItems.map((item) => (
-                      <button
-                        key={item.id}
-                        type="button"
-                        role="menuitem"
-                        className="cy-dropdown-row w-full px-2 py-1.5 text-left text-xs rounded-sm text-foreground hover:bg-list-hover-bg"
-                        onClick={() => sendKey(item.sequence)}
-                      >
-                        {item.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  className="cy-dropdown-row w-full shrink-0 border-t border-dropdown-border px-2 py-1.5 text-left text-xs text-link-fg hover:bg-list-hover-bg"
-                  onClick={openShortcutSettings}
-                >
-                  Add shortcuts...
-                </button>
-              </div>
-            </DropdownPortal>
+            {moreMenu && (
+              <ContextMenu
+                {...moreMenu}
+                label="More shortcuts"
+                items={moreMenuItems}
+                onClose={() => setMoreMenu(null)}
+              />
+            )}
           </div>
         )}
       </div>

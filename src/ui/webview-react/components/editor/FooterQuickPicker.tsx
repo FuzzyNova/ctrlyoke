@@ -134,7 +134,7 @@ export const FooterQuickPicker: React.FC<FooterQuickPickerProps> = ({
           </span>
         )}
         {!isNarrow && showLabel && badgeLabel && (
-          <span className="text-[10px] text-description-fg opacity-80">
+          <span className="text-xxs text-description-fg opacity-80">
             {badgeLabel}
           </span>
         )}

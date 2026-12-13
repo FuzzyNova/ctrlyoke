@@ -187,7 +187,7 @@ describe("WorkspaceSearchPane", () => {
     });
     const { rerender } = render(<WorkspaceSearchPane />);
     expect(
-      screen.queryByRole("combobox", { name: "Select repository" })
+      screen.queryByRole("button", { name: "Select repository" })
     ).not.toBeInTheDocument();
 
     useWorkspaceViewerStore.setState({
@@ -199,8 +199,8 @@ describe("WorkspaceSearchPane", () => {
     });
     rerender(<WorkspaceSearchPane />);
     expect(
-      screen.getByRole("combobox", { name: "Select repository" })
-    ).toHaveValue("two");
+      screen.getByRole("button", { name: "Select repository" })
+    ).toHaveTextContent("Two");
   });
 
   it("discovers repos on mount so the picker works without opening SCM", async () => {
@@ -219,7 +219,7 @@ describe("WorkspaceSearchPane", () => {
 
     expect(workspaceReposMock).toHaveBeenCalledOnce();
     expect(
-      screen.getByRole("combobox", { name: "Select repository" })
+      screen.getByRole("button", { name: "Select repository" })
     ).toBeInTheDocument();
   });
 

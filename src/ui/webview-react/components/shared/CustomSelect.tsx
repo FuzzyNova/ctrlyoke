@@ -4,10 +4,19 @@ import { useClickOutside } from "@hooks/useClickOutside";
 import { useHideableOptions } from "@hooks/useHideableOptions";
 import { usePickerListbox } from "@hooks/usePickerListbox";
 import { LISTBOX_OPTION_VALUE_ATTRIBUTE } from "@hooks/useListboxKeyboardNavigation";
-import type { PickerShortcutTarget } from "@root/types/DashboardConstants";
+import {
+  KEYBOARD_KEYS,
+  type PickerShortcutTarget,
+} from "@root/types/DashboardConstants";
 import { withPickerShortcutHint } from "@utils/platform";
 import { DropdownPortal } from "./DropdownPortal";
 import { DropdownHiddenToggle } from "./DropdownHiddenToggle";
+import {
+  DROPDOWN_GROUP_HEADER_CLASS,
+  DROPDOWN_OPTION_CONTENT_CLASS,
+  dropdownOptionRowClass,
+  groupDropdownOptions,
+} from "@utils/dropdownUtils";
 import {
   dropdownBorderClass,
   dropdownWarningClass,
@@ -83,6 +92,17 @@ interface CustomSelectProps extends HideableProps {
   shortcutTarget?: PickerShortcutTarget;
   /** Inline mode: close the host popup (Escape/Tab from the keyboard). */
   onRequestClose?: () => void;
+  /**
+   * Trigger text while `value` matches no option, e.g. "+ Add value" for a
+   * select that acts on a choice and then resets to "".
+   */
+  placeholder?: string;
+  /** Codicon shown before the trigger's label. */
+  triggerIcon?: string;
+  /** The trigger button, for callers that focus or open the select. */
+  triggerRef?: React.Ref<HTMLButtonElement>;
+  /** Id of a caller-rendered message that describes the trigger. */
+  ariaDescribedBy?: string;
 }
 
 const DEFAULT_NON_HIDEABLE = ["default", ""];
@@ -123,6 +143,10 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
   warningId,
   shortcutTarget,
   onRequestClose,
+  placeholder,
+  triggerIcon,
+  triggerRef,
+  ariaDescribedBy,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const reactId = useId();
@@ -138,7 +162,8 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
   const nonHideable = nonHideableValues ?? DEFAULT_NON_HIDEABLE;
 
   const selectedOption = options.find((o) => o.value === value);
-  const triggerLabel = triggerAriaLabel ?? selectedOption?.label ?? value;
+  const triggerLabel =
+    triggerAriaLabel ?? selectedOption?.label ?? placeholder ?? value;
   const optionSchemaPath = (option: CustomSelectOption) =>
     option.schemaPath ?? schemaPath;
   const optionTitle = (option: CustomSelectOption) => {
@@ -232,6 +257,63 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
     !option.disabled;
 
   // ── Shared parts ─────────────────────────────────────────────────────────
+  const renderVisibleOption = (option: CustomSelectOption, index: number) => {
+    const isSelected = value === option.value;
+    return (
+      <div
+        key={option.value}
+        {...{ [LISTBOX_OPTION_VALUE_ATTRIBUTE]: option.value }}
+        className={`group w-full flex items-center focus:outline-hidden border-none ${dropdownOptionRowClass(
+          {
+            selected: isSelected,
+            disabled: option.disabled,
+            active: index === activeOptionIndex,
+          }
+        )}`}
+      >
+        <button
+          type="button"
+          onClick={() => !option.disabled && handleSelect(option.value)}
+          disabled={option.disabled}
+          aria-label={optionAriaLabel(option)}
+          title={optionTitle(option)}
+          className={`flex-1 min-w-0 ${DROPDOWN_OPTION_CONTENT_CLASS} focus:outline-hidden border-none bg-transparent cursor-inherit disabled:cursor-not-allowed`}
+        >
+          <span className="flex items-center gap-2 min-w-0">
+            {option.icon && (
+              <Icon name={option.icon} className="text-sm shrink-0" />
+            )}
+            <span className="flex flex-col min-w-0">
+              <span className="truncate">{option.label}</span>
+              {option.description && (
+                <span
+                  className={`text-xxs truncate ${option.descriptionClassName ?? "text-description-fg"}`}
+                >
+                  {option.description}
+                </span>
+              )}
+            </span>
+          </span>
+        </button>
+        {/* Eye-closed hide button — hover-only, excluded on selected/non-hideable/disabled */}
+        {canHide(option) && (
+          <button
+            type="button"
+            title="Hide this option"
+            aria-label="Hide this option"
+            onClick={(e) => {
+              e.stopPropagation();
+              onHideOption?.(option.value);
+            }}
+            className="shrink-0 px-1.5 py-1.5 opacity-0 group-hover:opacity-100 focus:opacity-100 text-description-fg hover:text-foreground focus:outline-hidden border-none bg-transparent transition-opacity"
+          >
+            <Icon name="eye-closed" className="text-xs" />
+          </button>
+        )}
+      </div>
+    );
+  };
+
   const scrollableList = (
     <div
       ref={navigation.listRef}
@@ -241,63 +323,29 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
       onKeyDown={navigation.onKeyDown}
       className="overflow-y-auto min-h-0 flex-1 outline-hidden"
     >
-      {/* Visible options */}
-      {visibleOptions.map((option, index) => {
-        const isSelected = value === option.value;
-        return (
+      {/* Visible options, with a header above each run of one group */}
+      {groupDropdownOptions(visibleOptions).map((segment) =>
+        segment.group === undefined ? (
+          <React.Fragment key={`ungrouped:${segment.items[0].index}`}>
+            {segment.items.map(({ option, index }) =>
+              renderVisibleOption(option, index)
+            )}
+          </React.Fragment>
+        ) : (
           <div
-            key={option.value}
-            {...{ [LISTBOX_OPTION_VALUE_ATTRIBUTE]: option.value }}
-            className={`group w-full flex items-center focus:outline-hidden border-none ${
-              isSelected
-                ? "bg-dropdown-selected-bg text-list-active-fg cy-dropdown-row-selected"
-                : option.disabled
-                  ? "opacity-50 cursor-not-allowed"
-                  : "hover:bg-list-hover-bg hover:text-list-highlight-fg cursor-pointer cy-dropdown-row"
-            }${index === activeOptionIndex ? " cy-dropdown-row-active" : ""}`}
+            key={`group:${segment.group}:${segment.items[0].index}`}
+            role="group"
+            aria-label={segment.group}
           >
-            <button
-              type="button"
-              onClick={() => !option.disabled && handleSelect(option.value)}
-              disabled={option.disabled}
-              aria-label={optionAriaLabel(option)}
-              title={optionTitle(option)}
-              className="flex-1 min-w-0 px-2 py-1.5 text-xs text-left focus:outline-hidden border-none bg-transparent cursor-inherit disabled:cursor-not-allowed"
-            >
-              <span className="flex items-center gap-2 min-w-0">
-                {option.icon && (
-                  <Icon name={option.icon} className="text-sm shrink-0" />
-                )}
-                <span className="flex flex-col min-w-0">
-                  <span className="truncate">{option.label}</span>
-                  {option.description && (
-                    <span
-                      className={`text-xxs truncate ${option.descriptionClassName ?? "text-description-fg"}`}
-                    >
-                      {option.description}
-                    </span>
-                  )}
-                </span>
-              </span>
-            </button>
-            {/* Eye-closed hide button — hover-only, excluded on selected/non-hideable/disabled */}
-            {canHide(option) && (
-              <button
-                type="button"
-                title="Hide this option"
-                aria-label="Hide this option"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onHideOption?.(option.value);
-                }}
-                className="shrink-0 px-1.5 py-1.5 opacity-0 group-hover:opacity-100 focus:opacity-100 text-description-fg hover:text-foreground focus:outline-hidden border-none bg-transparent transition-opacity"
-              >
-                <Icon name="eye-closed" className="text-xs" />
-              </button>
+            <div aria-hidden="true" className={DROPDOWN_GROUP_HEADER_CLASS}>
+              {segment.group}
+            </div>
+            {segment.items.map(({ option, index }) =>
+              renderVisibleOption(option, index)
             )}
           </div>
-        );
-      })}
+        )
+      )}
 
       {/* Separator + hidden section (inside scroll area) */}
       {hideEnabled && showHidden && hiddenOptions.length > 0 && (
@@ -306,7 +354,7 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
           {hiddenOptions.map((option) => (
             <div
               key={option.value}
-              className="group w-full flex items-center opacity-60 italic hover:bg-list-hover-bg cursor-pointer cy-dropdown-row"
+              className={`group w-full flex items-center ${dropdownOptionRowClass({ hidden: true })}`}
             >
               {/* Eye icon at far left — primary unhide action */}
               <button
@@ -375,11 +423,24 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
   return (
     <div className={`relative inline-block w-full ${className}`}>
       <button
-        ref={buttonRef}
+        ref={(node) => {
+          buttonRef.current = node;
+          if (typeof triggerRef === "function") triggerRef(node);
+          else if (triggerRef) triggerRef.current = node;
+        }}
         id={id}
         type="button"
         disabled={disabled}
         onClick={handleToggle}
+        onKeyDown={(event) => {
+          // An open list keeps focus on the trigger after a click: Escape
+          // closes the list only, not the drawer or modal around it.
+          if (isOpen && event.key === KEYBOARD_KEYS.ESCAPE) {
+            event.preventDefault();
+            event.stopPropagation();
+            closeDropdown();
+          }
+        }}
         aria-expanded={isOpen}
         aria-haspopup="listbox"
         aria-controls={listboxId}
@@ -394,7 +455,11 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
               ? `${triggerAriaLabel ?? triggerLabel} (required)`
               : triggerAriaLabel
         }
-        aria-describedby={warning ? warningId : undefined}
+        aria-describedby={
+          [ariaDescribedBy, warning ? warningId : undefined]
+            .filter(Boolean)
+            .join(" ") || undefined
+        }
         title={withPickerShortcutHint(
           schemaPath
             ? schemaTitle(schemaPath, undefined, triggerTitle)
@@ -406,7 +471,16 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
           warningSeverity
         )}${inheriting ? " opacity-60" : ""}`}
       >
-        <span className="truncate">{selectedOption?.label ?? value}</span>
+        <span className="flex items-center gap-1.5 min-w-0">
+          {triggerIcon && (
+            <Icon name={triggerIcon} className="text-xs shrink-0 opacity-60" />
+          )}
+          <span
+            className={`truncate${selectedOption || placeholder === undefined ? "" : " text-description-fg"}`}
+          >
+            {selectedOption?.label ?? placeholder ?? value}
+          </span>
+        </span>
         <Icon
           name={`chevron-${isOpen ? "up" : "down"}`}
           className="text-xxs shrink-0 ml-1"

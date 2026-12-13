@@ -258,7 +258,7 @@ export function WorkspaceLanguageReferencesPanel() {
                   <span className="min-w-0 flex-1 truncate text-xs text-description-fg">
                     {dir}
                   </span>
-                  <span className="shrink-0 rounded-full bg-badge-bg px-1.5 text-[10px] leading-4 text-badge-fg">
+                  <span className="shrink-0 rounded-full bg-badge-bg px-1.5 text-xxs leading-4 text-badge-fg">
                     {group.references.length}
                   </span>
                 </h3>

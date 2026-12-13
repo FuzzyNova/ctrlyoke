@@ -6,9 +6,11 @@ import { describe, it, expect, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import {
   ContextMenu,
+  contextMenuAnchorFor,
   type ContextMenuEntry,
   type ContextMenuItem,
 } from "@components/shared/ContextMenu";
+import { stubBoundingClientRect } from "../../fixtures/elementLayout";
 
 function item(
   label: string,
@@ -339,5 +341,56 @@ describe("ContextMenu", () => {
       fireEvent.click(recent);
       expect(screen.queryByText("Hidden")).not.toBeInTheDocument();
     });
+  });
+});
+
+describe("ContextMenu anchored to a trigger", () => {
+  const MENU = { width: 160, height: 100 };
+
+  function renderAnchored(
+    trigger: { left: number; top: number; right: number; bottom: number },
+    alignEnd = false
+  ) {
+    const button = document.createElement("button");
+    const restore = stubBoundingClientRect((element) =>
+      element === button
+        ? DOMRect.fromRect({
+            x: trigger.left,
+            y: trigger.top,
+            width: trigger.right - trigger.left,
+            height: trigger.bottom - trigger.top,
+          })
+        : DOMRect.fromRect(MENU)
+    );
+    const anchor = contextMenuAnchorFor(button, { alignEnd });
+    render(
+      <ContextMenu {...anchor} items={[item("Copy")]} onClose={vi.fn()} />
+    );
+    restore();
+    return screen.getByRole("menu");
+  }
+
+  it("opens below the trigger when it fits", () => {
+    const menu = renderAnchored({ left: 20, top: 40, right: 60, bottom: 60 });
+    expect(menu).toHaveStyle({ left: "20px", top: "62px" });
+  });
+
+  it("opens above the trigger when there is no room below", () => {
+    const bottom = window.innerHeight - 10;
+    const menu = renderAnchored({
+      left: 20,
+      top: bottom - 20,
+      right: 60,
+      bottom,
+    });
+    expect(menu).toHaveStyle({ top: `${bottom - 20 - 2 - MENU.height}px` });
+  });
+
+  it("right-aligns with the trigger for align end", () => {
+    const menu = renderAnchored(
+      { left: 200, top: 40, right: 240, bottom: 60 },
+      true
+    );
+    expect(menu).toHaveStyle({ left: `${240 - MENU.width}px` });
   });
 });

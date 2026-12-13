@@ -12,6 +12,11 @@ import {
   dropdownBorderClass,
   dropdownWarningClass,
 } from "@utils/dropdownValidation";
+import {
+  DROPDOWN_GROUP_HEADER_CLASS,
+  DROPDOWN_OPTION_CONTENT_CLASS,
+  dropdownOptionRowClass,
+} from "@utils/dropdownUtils";
 import type { HideableProps } from "./CustomSelect";
 import { Icon } from "./Icon";
 import {
@@ -188,7 +193,7 @@ export const SkillsSelect: React.FC<SkillsSelectProps> = ({
             setIsOpen(false);
           }}
           aria-label="(mixed), skills"
-          className="w-full px-2 py-1.5 text-xs text-left"
+          className={`w-full ${DROPDOWN_OPTION_CONTENT_CLASS} border-none ${dropdownOptionRowClass({ selected: true })}`}
         >
           (mixed)
         </button>
@@ -218,11 +223,9 @@ export const SkillsSelect: React.FC<SkillsSelectProps> = ({
                 schemaPath,
                 schemaValue
               )}
-              className={`w-full px-2 py-1.5 text-xs text-left flex items-center gap-2 focus:outline-hidden border-none ${
-                isSelected
-                  ? "bg-dropdown-selected-bg text-list-active-fg cy-dropdown-row-selected"
-                  : "hover:bg-list-hover-bg cursor-pointer cy-dropdown-row"
-              }`}
+              className={`w-full ${DROPDOWN_OPTION_CONTENT_CLASS} flex items-center gap-2 focus:outline-hidden border-none ${dropdownOptionRowClass(
+                { selected: isSelected }
+              )}`}
             >
               <Icon
                 name="check"
@@ -247,9 +250,7 @@ export const SkillsSelect: React.FC<SkillsSelectProps> = ({
       {availableSkills.length > 0 && (
         <>
           <div className="border-t border-dropdown-border" />
-          <div className="px-2 py-1 text-xxs text-description-fg uppercase font-semibold tracking-wide">
-            Select skills:
-          </div>
+          <div className={DROPDOWN_GROUP_HEADER_CLASS}>Select skills:</div>
           {visibleSkills.map((skill) => {
             const isChecked = selectedSkills.includes(skill.name);
             return (
@@ -262,17 +263,15 @@ export const SkillsSelect: React.FC<SkillsSelectProps> = ({
                   undefined,
                   skill.tooltipDetail
                 )}
-                className={`group w-full flex items-start focus:outline-hidden border-none ${
-                  isChecked
-                    ? "bg-dropdown-selected-bg text-list-active-fg cy-dropdown-row-selected"
-                    : "hover:bg-list-hover-bg cy-dropdown-row"
-                }`}
+                className={`group w-full flex items-start focus:outline-hidden border-none ${dropdownOptionRowClass(
+                  { selected: isChecked }
+                )}`}
               >
                 <button
                   type="button"
                   disabled={disabled}
                   onClick={() => toggleSkill(skill.name)}
-                  className="flex-1 min-w-0 px-2 py-1.5 text-xs text-left flex items-start gap-2 focus:outline-hidden border-none bg-transparent cursor-pointer"
+                  className={`flex-1 min-w-0 ${DROPDOWN_OPTION_CONTENT_CLASS} flex items-start gap-2 focus:outline-hidden border-none bg-transparent cursor-pointer`}
                 >
                   <input
                     type="checkbox"
@@ -325,7 +324,7 @@ export const SkillsSelect: React.FC<SkillsSelectProps> = ({
                       undefined,
                       skill.tooltipDetail
                     )}
-                    className="group w-full flex items-start opacity-60 italic hover:bg-list-hover-bg cy-dropdown-row"
+                    className={`group w-full flex items-start ${dropdownOptionRowClass({ hidden: true })}`}
                   >
                     <button
                       type="button"

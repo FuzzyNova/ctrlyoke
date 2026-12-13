@@ -34,6 +34,10 @@ import {
   parseRangeNotation,
 } from "@root/utils/RangeNotationParser";
 import { dropdownBorderClass } from "@utils/dropdownValidation";
+import {
+  DROPDOWN_OPTION_CONTENT_CLASS,
+  dropdownOptionRowClass,
+} from "@utils/dropdownUtils";
 import { Icon } from "./Icon";
 
 interface PriorContextSelectProps {
@@ -396,11 +400,9 @@ export const PriorContextSelect: React.FC<PriorContextSelectProps> = ({
                     schemaPath,
                     PRIOR_CONTEXT_SELECT_OPTIONS_META[k].pseudo ?? k
                   )}
-                  className={`w-full px-2 py-1.5 text-xs text-left flex items-center gap-2 focus:outline-hidden border-none ${
-                    isSelected
-                      ? "bg-dropdown-selected-bg text-list-active-fg cy-dropdown-row-selected"
-                      : "hover:bg-list-hover-bg cursor-pointer cy-dropdown-row"
-                  }`}
+                  className={`w-full ${DROPDOWN_OPTION_CONTENT_CLASS} flex items-center gap-2 focus:outline-hidden border-none ${dropdownOptionRowClass(
+                    { selected: isSelected }
+                  )}`}
                 >
                   <Icon
                     name="check"
@@ -458,7 +460,7 @@ export const PriorContextSelect: React.FC<PriorContextSelectProps> = ({
               onChange={handlePreviousCountChange}
               placeholder="e.g. 3"
               aria-label="Number of previous step outputs"
-              className={`w-full px-2 text-xs bg-input-bg text-input-fg border rounded-sm focus:outline-hidden focus:border-focus-border h-7 ${dropdownBorderClass(
+              className={`w-full px-2 text-xs bg-input-bg text-input-fg border rounded-sm focus:outline-hidden focus:border-focus-border h-(--cy-input-height) ${dropdownBorderClass(
                 parsePositiveCount(previousCountText) === undefined,
                 "error"
               )}`}
@@ -477,7 +479,7 @@ export const PriorContextSelect: React.FC<PriorContextSelectProps> = ({
             onChange={(event) => updateRunSource(event.target.value, runText)}
             placeholder="Workflow key or name"
             aria-label="Prior-context workflow"
-            className="w-full px-2 text-xs bg-input-bg text-input-fg border rounded-sm focus:outline-hidden focus:border-focus-border h-7"
+            className="w-full px-2 text-xs bg-input-bg text-input-fg border rounded-sm focus:outline-hidden focus:border-focus-border h-(--cy-input-height)"
           />
           <input
             value={runText}
@@ -486,7 +488,7 @@ export const PriorContextSelect: React.FC<PriorContextSelectProps> = ({
             }
             placeholder="Run # (blank = latest)"
             aria-label="Prior-context run number"
-            className={`w-full px-2 text-xs bg-input-bg text-input-fg border rounded-sm focus:outline-hidden focus:border-focus-border h-7 ${dropdownBorderClass(
+            className={`w-full px-2 text-xs bg-input-bg text-input-fg border rounded-sm focus:outline-hidden focus:border-focus-border h-(--cy-input-height) ${dropdownBorderClass(
               runTextInvalid,
               "error"
             )}`}
@@ -507,7 +509,7 @@ export const PriorContextSelect: React.FC<PriorContextSelectProps> = ({
             onChange={handleCustomTextChange}
             placeholder="e.g. 1,2,4-10"
             aria-label="Custom step range (e.g. 1,2,4-10)"
-            className={`w-full px-2 text-xs bg-input-bg text-input-fg border rounded-sm focus:outline-hidden focus:border-focus-border h-7 ${dropdownBorderClass(
+            className={`w-full px-2 text-xs bg-input-bg text-input-fg border rounded-sm focus:outline-hidden focus:border-focus-border h-(--cy-input-height) ${dropdownBorderClass(
               customError,
               "error"
             )}`}

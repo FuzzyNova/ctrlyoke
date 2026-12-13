@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Button } from "@components/shared/Button";
 import { Modal } from "@components/shared/Modal";
+import { CustomSelect } from "@components/shared/CustomSelect";
 import { useUiStore } from "@store/uiStore";
 import { useVsCodeApi } from "@hooks/useVsCodeApi";
 import { MESSAGE_TYPES } from "@root/types/DashboardConstants";
@@ -127,22 +128,22 @@ export const ImportRunDialog: React.FC = () => {
                   : preview.continuation.baseCommit.instruction}
               </p>
               <p>{preview.continuation.patchFileCount} changed files.</p>
-              <label className="block">
-                Where changes will land
-                <select
-                  value={selectedChanges}
-                  onChange={(event) =>
-                    setChanges(event.target.value as RunChangesTarget)
-                  }
-                  className="ml-2"
-                >
-                  {preview.continuation.allowedChangesTargets.map((target) => (
-                    <option key={target} value={target}>
-                      {CHANGES_TARGET_LABELS[target]}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <div className="flex flex-wrap items-center gap-2">
+                <span aria-hidden="true">Where changes will land</span>
+                <div className="w-64 max-w-full">
+                  <CustomSelect
+                    triggerAriaLabel="Where changes will land"
+                    value={selectedChanges ?? ""}
+                    onChange={(next) => setChanges(next as RunChangesTarget)}
+                    options={preview.continuation.allowedChangesTargets.map(
+                      (target) => ({
+                        value: target,
+                        label: CHANGES_TARGET_LABELS[target],
+                      })
+                    )}
+                  />
+                </div>
+              </div>
               <p>
                 Checkout{" "}
                 {preview.continuation.checkoutClean

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { isEditableElement } from "@utils/domFocus";
-import { useMediaQuery } from "@hooks/useMediaQuery";
+import { useIsCoarsePointer } from "@hooks/useMediaQuery";
 
 /** Input types that take focus without bringing up a text keyboard. */
 const NON_TEXT_INPUT_TYPES = new Set([
@@ -36,7 +36,7 @@ function bringsUpKeyboard(element: Element | null): boolean {
  * With a mouse (a narrow VS Code panel, a desktop browser) it is always false.
  */
 export function useIsSoftKeyboardLikelyOpen(): boolean {
-  const isCoarsePointer = useMediaQuery("(pointer: coarse)");
+  const isCoarsePointer = useIsCoarsePointer();
   const [textFocused, setTextFocused] = useState(() =>
     bringsUpKeyboard(document.activeElement)
   );

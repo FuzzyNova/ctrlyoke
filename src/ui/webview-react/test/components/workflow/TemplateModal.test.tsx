@@ -17,6 +17,10 @@ import {
 } from "@root/types/DashboardConstants";
 import { MESSAGE_TYPES } from "@/types/messages";
 import { createMessageHandlers } from "@messaging/inboundMessageRouter";
+import {
+  chooseCustomSelectOption,
+  openCustomSelect,
+} from "../../fixtures/customSelect";
 
 const postMessage = vi.fn();
 
@@ -516,6 +520,7 @@ describe("TemplateModal variable defaults", () => {
     const optionalTemplate = {
       ...template([{ name: "notes", type: "text" }]),
       id: "optional",
+      name: "Optional",
     };
     openModal(requiredTemplate);
     act(() => {
@@ -523,9 +528,40 @@ describe("TemplateModal variable defaults", () => {
     });
     fireEvent.blur(screen.getByRole("textbox", { name: "feature" }));
     expect(screen.getByText("This field is required")).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("Template"), {
-      target: { value: "optional" },
-    });
+    chooseCustomSelectOption(screen.getByLabelText("Template"), "Optional");
     expect(screen.queryByText("This field is required")).toBeNull();
+  });
+
+  it("lists templates under built-in, workspace, and user headings", () => {
+    const builtIn = template([]);
+    openModal(builtIn);
+    act(() => {
+      useUiStore.setState({
+        templates: [
+          {
+            ...builtIn,
+            id: "mine",
+            name: "Mine",
+            isBuiltIn: false,
+            source: "user",
+          },
+          builtIn,
+          { ...builtIn, id: "team", name: "Team", isBuiltIn: false },
+        ],
+      });
+    });
+    const listbox = openCustomSelect(screen.getByLabelText("Template"));
+    expect(
+      within(listbox)
+        .getAllByRole("group")
+        .map((group) => [
+          group.getAttribute("aria-label"),
+          (group.textContent ?? "").trim(),
+        ])
+    ).toEqual([
+      ["Built-in", "Built-inExample"],
+      ["Custom (Workspace)", "Custom (Workspace)Team"],
+      ["Custom (User)", "Custom (User)Mine"],
+    ]);
   });
 });

@@ -16,7 +16,12 @@ import { TerminalSessionIcon } from "@components/output/TerminalSessionIcon";
 import type { PromptChangeSummary } from "@utils/promptUndo";
 import type { TerminalSession } from "@store/terminalStore";
 import { Icon } from "../../shared/Icon";
-import { ContextMenu, type ContextMenuEntry } from "../../shared/ContextMenu";
+import {
+  ContextMenu,
+  contextMenuAnchorFor,
+  type ContextMenuAnchor,
+  type ContextMenuEntry,
+} from "../../shared/ContextMenu";
 import { FocusModeButton } from "./FocusModeButton";
 import { READ_LAST_RESPONSE_SHORTCUT } from "@hooks/useReadLastResponseKeyHandler";
 import { useTouchTap } from "@hooks/useTouchTap";
@@ -101,10 +106,8 @@ export const OutputSectionHeader: React.FC<OutputSectionHeaderProps> = ({
   onOutputFontSizeChange,
 }) => {
   const collapseTap = useTouchTap(onToggleCollapse);
-  const [overflowAnchor, setOverflowAnchor] = useState<{
-    x: number;
-    y: number;
-  } | null>(null);
+  const [overflowAnchor, setOverflowAnchor] =
+    useState<ContextMenuAnchor | null>(null);
   const overflowTriggerRef = useRef<HTMLButtonElement>(null);
   const wasOpenOnPointerDown = useRef(false);
   // Very narrow (the tier where the font-size buttons go): the menu holds
@@ -162,10 +165,8 @@ export const OutputSectionHeader: React.FC<OutputSectionHeaderProps> = ({
   ];
 
   const openOverflowMenu = () => {
-    const rect = overflowTriggerRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    // ContextMenu clamps to the viewport, so a right-edge trigger still fits.
-    setOverflowAnchor({ x: rect.left, y: rect.bottom + 2 });
+    if (!overflowTriggerRef.current) return;
+    setOverflowAnchor(contextMenuAnchorFor(overflowTriggerRef.current));
   };
   return (
     <div

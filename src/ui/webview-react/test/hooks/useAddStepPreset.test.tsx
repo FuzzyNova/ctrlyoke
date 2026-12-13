@@ -21,6 +21,7 @@ import {
   type StepPresetEntry,
 } from "@root/types/StepPresetMaterializer";
 import type { StepPreset } from "@root/types/CtrlYokeTypes";
+import { chooseCustomSelectOption } from "../fixtures/customSelect";
 
 const notifyUser = vi.hoisted(() => vi.fn());
 vi.mock("@utils/notifyUser", () => ({ notifyUser }));
@@ -385,9 +386,9 @@ describe("useAddStepPreset", () => {
           0
         )
       );
-      const select = screen.getByLabelText("kind") as HTMLSelectElement;
-      expect(select.value).toBe("a");
-      fireEvent.change(select, { target: { value: "b" } });
+      const select = screen.getByRole("button", { name: /^kind/ });
+      expect(select).toHaveTextContent("a");
+      chooseCustomSelectOption(select, "b");
       fireEvent.click(screen.getByRole("button", { name: "Add step" }));
       expect(contentOf(insertCalls()[0].step)).toEqual({ prompt: "b" });
     });

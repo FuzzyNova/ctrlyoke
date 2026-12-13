@@ -110,10 +110,7 @@ export function ActionDropdown({
           {icon && <Icon name={icon} className="text-xxs" />}
           {!iconOnly && <span className="truncate">{label}</span>}
         </span>
-        <Icon
-          name={`chevron-${open ? "up" : "down"}`}
-          className="text-[10px]"
-        />
+        <Icon name={`chevron-${open ? "up" : "down"}`} className="text-xxs" />
       </button>
 
       <DropdownPortal isOpen={open} popupPos={popupPos} ref={popupRef}>

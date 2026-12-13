@@ -322,6 +322,13 @@ export function resolveWorkflowRowTier(width: number): WorkflowRowTier {
 export const WORKFLOW_DROPDOWN_ROW_HEIGHT_ESTIMATE = 70;
 
 /**
+ * {@link WORKFLOW_DROPDOWN_ROW_HEIGHT_ESTIMATE} on a touchscreen, where the
+ * row's action buttons are `--cy-touch-target` (40px) tall and the row
+ * measures about 77px. Read both through `useWorkflowRowHeightEstimate`.
+ */
+export const WORKFLOW_DROPDOWN_ROW_HEIGHT_ESTIMATE_TOUCH = 78;
+
+/**
  * Highest workflow count the header's count badge renders as a literal
  * number. Above this, the badge caps at `${WORKFLOW_COUNT_BADGE_MAX}+` so an
  * unbounded workflow history can't keep widening the header — the tooltip
