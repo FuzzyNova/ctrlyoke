@@ -2089,7 +2089,6 @@ suite("WorkflowExecutor finalStep phase 2", () => {
     });
     await lateStarted.promise;
     assert.strictEqual(executionSettled, false);
-    assert.strictEqual(boundaries.get("sibling"), 0);
     assert.strictEqual(boundaries.get("late"), 0);
 
     firstRelease.resolve();
@@ -2098,6 +2097,9 @@ suite("WorkflowExecutor finalStep phase 2", () => {
     lateRelease.resolve();
     await execution;
     assert.strictEqual(executionSettled, true);
+    // Nothing orders the sibling's start before the late member's, and under
+    // load it can start after, so check its boundary once the group settles.
+    assert.strictEqual(boundaries.get("sibling"), 0);
     assert.deepStrictEqual(late.sentPrompts, ["late"]);
   });
 
