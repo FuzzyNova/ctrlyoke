@@ -288,6 +288,9 @@ export const HarnessDropdown: React.FC<HarnessDropdownProps> = ({
       ? undefined
       : (value as HarnessId)
   );
+  // Re-detects every harness, so a CLI installed after startup shows up
+  // without restarting. Unfocused, its toast lists everything now detected.
+  const listRefresh = useHarnessDetectionRetry();
   const [narrowRef, isNarrow] = useElementNarrow<HTMLDivElement>(180);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const popupRef = useRef<HTMLDivElement>(null);
@@ -473,6 +476,26 @@ export const HarnessDropdown: React.FC<HarnessDropdownProps> = ({
       hiddenCount={totalHidden}
       showHidden={showHidden}
       onToggle={() => setShowHidden((s) => !s)}
+      trailingAction={
+        <button
+          type="button"
+          onClick={listRefresh.retry}
+          disabled={listRefresh.retrying}
+          aria-label={
+            listRefresh.retrying
+              ? "Checking for installed harnesses"
+              : "Refresh harness list"
+          }
+          title="Check again for installed harnesses"
+          className="shrink-0 flex items-center gap-1 px-2 py-1.5 text-xs text-description-fg border-l border-dropdown-border hover:enabled:bg-list-hover-bg hover:enabled:text-foreground disabled:cursor-wait focus:outline-hidden border-y-0 border-r-0 bg-transparent transition-colors"
+        >
+          <Icon
+            name={listRefresh.retrying ? "loading" : "refresh"}
+            className={`text-xxs ${listRefresh.retrying ? "codicon-modifier-spin" : ""}`}
+          />
+          {!isNarrow && (listRefresh.retrying ? "Checking…" : "Refresh")}
+        </button>
+      }
     />
   );
 

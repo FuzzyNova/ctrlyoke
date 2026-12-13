@@ -21,6 +21,8 @@ interface DropdownHiddenToggleProps {
    * header bar rendered above an upward-opening list (MultiCheckboxDropdown).
    */
   dividerSide?: DropdownDividerSide;
+  /** Extra control rendered at the bar's right edge (HarnessDropdown's refresh). */
+  trailingAction?: React.ReactNode;
 }
 
 /**
@@ -36,15 +38,16 @@ export const DropdownHiddenToggle: React.FC<DropdownHiddenToggleProps> = ({
   showHidden,
   onToggle,
   dividerSide = DROPDOWN_DIVIDER_SIDES.TOP,
+  trailingAction,
 }) => (
   <div
-    className={`${dividerSide === DROPDOWN_DIVIDER_SIDES.BOTTOM ? "border-b" : "border-t"} border-dropdown-border bg-editor-bg shrink-0`}
+    className={`${dividerSide === DROPDOWN_DIVIDER_SIDES.BOTTOM ? "border-b" : "border-t"} border-dropdown-border bg-editor-bg shrink-0 flex items-stretch`}
   >
     <button
       type="button"
       disabled={hiddenCount === 0}
       onClick={onToggle}
-      className="w-full px-2 py-1.5 text-xs text-center text-description-fg disabled:opacity-40 hover:enabled:bg-list-hover-bg focus:outline-hidden border-none bg-transparent transition-colors"
+      className="flex-1 min-w-0 px-2 py-1.5 text-xs text-center text-description-fg disabled:opacity-40 hover:enabled:bg-list-hover-bg focus:outline-hidden border-none bg-transparent transition-colors"
     >
       {showHidden
         ? "Hide hidden"
@@ -52,5 +55,6 @@ export const DropdownHiddenToggle: React.FC<DropdownHiddenToggleProps> = ({
           ? `Show hidden (${hiddenCount})`
           : "Show hidden"}
     </button>
+    {trailingAction}
   </div>
 );

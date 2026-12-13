@@ -517,6 +517,83 @@ describe("HarnessDropdown", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("refreshes the harness list from the open dropdown while another harness is available", async () => {
+    const initial = {
+      ...originalHarnessStatus,
+      [HARNESS_IDS.CLAUDE_CLI]: {
+        available: true,
+        status: HARNESS_STATUS_STRINGS.AVAILABLE,
+      },
+      [HARNESS_IDS.CODEX_CLI]: {
+        available: false,
+        status: HARNESS_STATUS_STRINGS.UNAVAILABLE,
+      },
+    } as typeof originalHarnessStatus;
+    const { rerender } = render(
+      <HarnessDropdown
+        value={HARNESS_IDS.CLAUDE_CLI}
+        onChange={vi.fn()}
+        harnessStatus={initial}
+      />
+    );
+
+    // The selected harness is available, so the trigger offers no retry...
+    expect(
+      screen.queryByRole("button", { name: "Retry harness detection" })
+    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Claude Code/ }));
+    expect(
+      screen.getByRole("button", { name: /Codex/ }).closest("button")
+    ).toBeDisabled();
+
+    // ...but the open list always can re-detect.
+    fireEvent.click(
+      screen.getByRole("button", { name: "Refresh harness list" })
+    );
+    expect(
+      screen.getByRole("button", { name: "Checking for installed harnesses" })
+    ).toBeDisabled();
+    const calls = vi.mocked(window.vscodeApi!.postMessage).mock.calls;
+    const request = calls[calls.length - 1]?.[0] as {
+      type: string;
+      requestId: string;
+    };
+    expect(request.type).toBe(MESSAGE_TYPES.RETRY_HARNESS_DETECTION);
+
+    const refreshed = {
+      ...initial,
+      [HARNESS_IDS.CODEX_CLI]: {
+        available: true,
+        status: HARNESS_STATUS_STRINGS.AVAILABLE,
+      },
+    } as typeof originalHarnessStatus;
+    rerender(
+      <HarnessDropdown
+        value={HARNESS_IDS.CLAUDE_CLI}
+        onChange={vi.fn()}
+        harnessStatus={refreshed}
+      />
+    );
+    act(() => {
+      useUiStore.getState().setHarnessDetectionRetryResult({
+        requestId: request.requestId,
+        success: true,
+        availableHarnesses: [HARNESS_IDS.CLAUDE_CLI, HARNESS_IDS.CODEX_CLI],
+      });
+    });
+
+    await waitFor(() => {
+      expect(notifyUserMock).toHaveBeenCalledWith(
+        "Detected: Claude Code, Codex.",
+        "success"
+      );
+    });
+    expect(screen.getByRole("button", { name: /Codex/ })).toBeEnabled();
+    expect(
+      screen.getByRole("button", { name: "Refresh harness list" })
+    ).toBeEnabled();
+  });
+
   it("warns from preflight when re-detection still finds nothing", async () => {
     useSettingsStore.setState({
       harnessStatus: Object.fromEntries(
