@@ -7,6 +7,7 @@ import React, {
 } from "react";
 import { Group, Panel, Separator } from "react-resizable-panels";
 import {
+  HEADER_BUTTON_SIZES,
   SEPARATOR_VERTICAL,
   WORKSPACE_VIEWER_SIDE_PANEL_DEFAULT_SIZE,
   WORKSPACE_VIEWER_SIDE_PANEL_MAX_SIZE,
@@ -76,6 +77,7 @@ import { getPromptMarkdownText } from "@root/utils/MarkdownFrontmatter";
 import { useAttachmentTokenCount } from "@hooks/useAttachmentTokenCount";
 import { isTouchContextMenuEvent } from "@hooks/useLongPress";
 import { Icon } from "../shared/Icon";
+import { ButtonGroupButton } from "../shared/ButtonGroupButton";
 import { PromptTokenCount } from "../shared/PromptTokenCount";
 
 /**
@@ -608,14 +610,36 @@ export const WorkspaceExplorerPane: React.FC = () => {
     loadDirectory(parentDir, normalizedPath);
   }, [loadDirectory, selectedFileExternal, selectedFilePath, workspacePath]);
 
-  const { clipboard, openContextMenu, explorerContextMenuPortal } =
-    useWorkspaceExplorerContextMenu({
-      explorerPath,
-      isRootsList,
-      onRefresh: handleRefresh,
-      onOpenFile: openFile,
-      onViewFileHistory: openToFileHistory,
-    });
+  const {
+    clipboard,
+    openContextMenu,
+    getEntryActions,
+    explorerContextMenuPortal,
+  } = useWorkspaceExplorerContextMenu({
+    explorerPath,
+    isRootsList,
+    onRefresh: handleRefresh,
+    onOpenFile: openFile,
+    onViewFileHistory: openToFileHistory,
+  });
+
+  // The open file's Add/History/Delete, shared with the explorer's context
+  // menu. A file outside the workspace has no entry to act on.
+  const selectedFileActions = useMemo(
+    () =>
+      selectedFilePath && !selectedFileExternal
+        ? getEntryActions({
+            name: selectedFilePath.slice(selectedFilePath.lastIndexOf("/") + 1),
+            path: selectedFilePath,
+            kind: WORKSPACE_ENTRY_KINDS.FILE,
+          })
+        : null,
+    [getEntryActions, selectedFileExternal, selectedFilePath]
+  );
+  const showPreviewToggle = isMarkdownFile && !fileReadOnly;
+  const btnSize = isMobile
+    ? HEADER_BUTTON_SIZES.touch
+    : HEADER_BUTTON_SIZES.default;
 
   const handleMobileBack = useCallback(() => {
     setMobileEditorVisible(false);
@@ -957,129 +981,78 @@ export const WorkspaceExplorerPane: React.FC = () => {
 
   const fileEditorColumn = (
     <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden relative">
-      {/* File toolbar */}
-      <div className="cy-touch-toolbar flex items-center gap-2 px-3 py-1 border-b border-panel-border shrink-0 min-h-9">
+      {/* File toolbar: the buffer's actions grouped on the left (save, undo,
+          redo, discard), the file's own actions grouped on the right (the
+          same entries as the explorer's context menu). */}
+      <div className="cy-touch-toolbar flex flex-wrap items-center gap-2 px-3 py-1 border-b border-panel-border shrink-0 min-h-9">
         {isMobile && (
           <button
+            type="button"
             onClick={handleMobileBack}
             aria-label="Back to file list"
-            className="flex items-center gap-1 text-editor-fg hover:opacity-80 transition-opacity"
+            title="Back to file list"
+            className="flex shrink-0 items-center justify-center text-editor-fg hover:opacity-80 transition-opacity"
           >
             <Icon name="arrow-left" className="text-sm" />
-            <span className="text-sm">Back</span>
           </button>
         )}
         {selectedFilePath ? (
           <>
             {!fileReadOnly && (
-              <>
-                <button
-                  onClick={handleSave}
+              <div
+                className={`cy-button-group ${btnSize.groupContainer}`}
+                role="group"
+                aria-label="File edit controls"
+              >
+                <ButtonGroupButton
+                  icon={fileSaving ? "loading" : "save"}
+                  spin={fileSaving}
+                  label={fileDirty ? "Save file" : "No changes to save"}
+                  onClick={() => void handleSave()}
                   disabled={fileSaving || !fileDirty}
-                  className={`flex items-center gap-1 px-2 py-1 text-xs rounded-sm border transition-colors shrink-0 ${
-                    fileDirty && !fileSaving
-                      ? "border-btn-border bg-btn-bg text-btn-fg hover:opacity-80"
-                      : "border-transparent bg-transparent text-editor-fg opacity-40 cursor-default"
-                  }`}
-                  title={fileDirty ? "Save file" : "No changes to save"}
-                  aria-label={fileDirty ? "Save file" : "No changes to save"}
-                >
-                  {fileSaving ? (
-                    <Icon name="loading" className="animate-spin" />
-                  ) : (
-                    <Icon name="save" />
-                  )}
-                  Save
-                </button>
-                {/* Undo / Redo merged control */}
-                <div
-                  className="cy-button-group"
-                  role="group"
-                  aria-label="Undo / Redo"
-                >
-                  <button
-                    type="button"
-                    onClick={handleUndo}
-                    disabled={!canUndo}
-                    title="Undo"
-                    aria-label="Undo"
-                    className={`inline-flex items-center justify-center min-w-[24px] px-1.5 py-1 text-xs transition-colors focus:outline-hidden focus-visible:ring-1 ${
-                      canUndo
-                        ? "bg-btn-secondary-bg text-btn-secondary-fg hover:bg-btn-secondary-hover"
-                        : "bg-btn-secondary-bg text-btn-secondary-fg opacity-40 cursor-not-allowed"
-                    }`}
-                  >
-                    <Icon name="discard" />
-                  </button>
-                  <div className="bg-btn-secondary-bg text-btn-secondary-fg py-1 shrink-0">
-                    <div className="w-px h-full bg-current opacity-40" />
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleRedo}
-                    disabled={!canRedo}
-                    title="Redo"
-                    aria-label="Redo"
-                    className={`inline-flex items-center justify-center min-w-[24px] px-1.5 py-1 text-xs transition-colors focus:outline-hidden focus-visible:ring-1 ${
-                      canRedo
-                        ? "bg-btn-secondary-bg text-btn-secondary-fg hover:bg-btn-secondary-hover"
-                        : "bg-btn-secondary-bg text-btn-secondary-fg opacity-40 cursor-not-allowed"
-                    }`}
-                  >
-                    <Icon name="redo" />
-                  </button>
-                </div>
-                {isMarkdownFile && (
-                  <button
-                    type="button"
-                    onClick={() => setPreviewMode((p) => !p)}
-                    aria-pressed={previewMode}
-                    aria-label={previewMode ? "Edit file" : "Preview file"}
-                    className={`flex items-center gap-1 px-2 py-1 text-xs rounded-sm border transition-colors shrink-0 ${
-                      previewMode
-                        ? "border-btn-border bg-btn-bg text-btn-fg hover:opacity-80"
-                        : "border-btn-border bg-btn-secondary-bg text-btn-secondary-fg hover:bg-btn-secondary-hover"
-                    }`}
-                    title={
-                      previewMode
-                        ? "Show the editor"
-                        : "Preview rendered markdown"
-                    }
-                  >
-                    <Icon
-                      name={
-                        previewMode ? "codicon-code" : "codicon-open-preview"
-                      }
-                    />
-                    {previewMode ? "Edit" : "Preview"}
-                  </button>
-                )}
-                {isPromptMarkdownFile && !fileLoading && (
-                  <span className="shrink-0 text-xs text-description-fg">
-                    <PromptTokenCount
-                      tokenCount={promptTokenCount}
-                      compact={isMobile}
-                    />
-                  </span>
-                )}
-                <button
-                  onClick={handleDiscardUnsaved}
-                  disabled={fileSaving || fileLoading || !fileDirty}
-                  className={`ml-auto flex items-center gap-1 px-2 py-1 text-xs rounded-sm border transition-colors shrink-0 ${
-                    fileDirty && !fileSaving && !fileLoading
-                      ? "border-btn-border bg-btn-secondary-bg text-btn-secondary-fg hover:bg-btn-secondary-hover"
-                      : "border-transparent bg-transparent text-editor-fg opacity-40 cursor-default"
-                  }`}
+                  active={fileDirty}
+                  btnSize={btnSize}
+                />
+                <div className="cy-button-group-divider" />
+                <ButtonGroupButton
+                  icon="discard"
+                  label="Undo"
+                  onClick={handleUndo}
+                  disabled={!canUndo}
+                  btnSize={btnSize}
+                />
+                <div className="cy-button-group-divider" />
+                <ButtonGroupButton
+                  icon="redo"
+                  label="Redo"
+                  onClick={handleRedo}
+                  disabled={!canRedo}
+                  btnSize={btnSize}
+                />
+                <div className="cy-button-group-divider" />
+                <ButtonGroupButton
+                  icon="debug-restart"
+                  label={
+                    fileDirty ? "Discard changes" : "No changes to discard"
+                  }
                   title={
                     fileDirty
                       ? "Discard unsaved changes and reload from disk"
-                      : "No unsaved changes to discard"
+                      : "No changes to discard"
                   }
-                >
-                  <Icon name="debug-restart" />
-                  Discard
-                </button>
-              </>
+                  onClick={() => void handleDiscardUnsaved()}
+                  disabled={fileSaving || fileLoading || !fileDirty}
+                  btnSize={btnSize}
+                />
+              </div>
+            )}
+            {isPromptMarkdownFile && !fileReadOnly && !fileLoading && (
+              <span className="shrink-0 text-xs text-description-fg">
+                <PromptTokenCount
+                  tokenCount={promptTokenCount}
+                  compact={isMobile}
+                />
+              </span>
             )}
           </>
         ) : (
@@ -1089,22 +1062,71 @@ export const WorkspaceExplorerPane: React.FC = () => {
             </span>
           )
         )}
-        {/* On mobile the references panel covers the viewer, so it hides once
-            a reference is opened; this brings the results back. */}
-        {isMobile && hasLanguageReferences && (
-          <button
-            type="button"
-            onClick={() => setLanguageReferencesPanelOpen(true)}
-            className={`flex shrink-0 items-center gap-1 px-2 py-1 text-xs rounded-sm border border-btn-border bg-btn-secondary-bg text-btn-secondary-fg hover:bg-btn-secondary-hover ${
-              selectedFilePath && !fileReadOnly ? "" : "ml-auto"
-            }`}
-            title="Show references"
-            aria-label="Show references"
-          >
-            <Icon name="references" />
-            {languageReferenceCount}
-          </button>
-        )}
+        <div className="ml-auto flex shrink-0 items-center gap-2">
+          {/* On mobile the references panel covers the viewer, so it hides
+              once a reference is opened; this brings the results back. */}
+          {isMobile && hasLanguageReferences && (
+            <button
+              type="button"
+              onClick={() => setLanguageReferencesPanelOpen(true)}
+              className="flex shrink-0 items-center gap-1 px-2 py-1 text-xs rounded-sm border border-btn-border bg-btn-secondary-bg text-btn-secondary-fg hover:bg-btn-secondary-hover"
+              title="Show references"
+              aria-label="Show references"
+            >
+              <Icon name="references" />
+              {languageReferenceCount}
+            </button>
+          )}
+          {(showPreviewToggle || selectedFileActions) && (
+            <div
+              className={`cy-button-group ${btnSize.groupContainer}`}
+              role="group"
+              aria-label="File actions"
+            >
+              {showPreviewToggle && (
+                <>
+                  <ButtonGroupButton
+                    icon={previewMode ? "codicon-code" : "codicon-preview"}
+                    label={previewMode ? "Edit file" : "Preview file"}
+                    title={
+                      previewMode
+                        ? "Show the editor"
+                        : "Preview rendered markdown"
+                    }
+                    onClick={() => setPreviewMode((p) => !p)}
+                    active={previewMode}
+                    pressed={previewMode}
+                    btnSize={btnSize}
+                  />
+                  {selectedFileActions && (
+                    <div className="cy-button-group-divider" />
+                  )}
+                </>
+              )}
+              {[
+                selectedFileActions?.addToCtrlYoke ?? null,
+                selectedFileActions?.viewFileHistory ?? null,
+                selectedFileActions?.delete ?? null,
+              ]
+                .filter((action) => action !== null)
+                .map((action, index) => (
+                  <React.Fragment key={action.label}>
+                    {index > 0 && <div className="cy-button-group-divider" />}
+                    <ButtonGroupButton
+                      icon={action.icon}
+                      label={action.label}
+                      title={
+                        action.disabled ? action.disabledTitle : action.label
+                      }
+                      onClick={action.onClick}
+                      disabled={action.disabled}
+                      btnSize={btnSize}
+                    />
+                  </React.Fragment>
+                ))}
+            </div>
+          )}
+        </div>
       </div>
 
       {externalChange !== undefined && (

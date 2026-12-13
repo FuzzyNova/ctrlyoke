@@ -42,6 +42,7 @@ vi.mock("@hooks/useWorkspaceExplorerContextMenu", () => ({
   useWorkspaceExplorerContextMenu: () => ({
     clipboard: null,
     openContextMenu: vi.fn(),
+    getEntryActions: () => null,
     explorerContextMenuPortal: null,
   }),
 }));

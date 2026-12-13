@@ -1,6 +1,7 @@
 import { useCallback, useState } from "react";
 import {
   ContextMenu,
+  type ContextMenuItem,
   type ContextMenuState,
 } from "@components/shared/ContextMenu";
 import { useWorkflowFileMenuItems } from "@hooks/useWorkflowFileMenuItems";
@@ -47,6 +48,19 @@ export interface UseWorkspaceExplorerContextMenuOptions {
   onOpenFile: (path: string) => void;
   onViewFileHistory: (path: string) => void;
 }
+
+/**
+ * The entry actions the explorer's context menu shares with the file
+ * toolbar, so both show the same labels, icons and disabled states.
+ */
+export interface WorkspaceEntryActions {
+  addToCtrlYoke: ContextMenuItem;
+  /** Null for a directory. */
+  viewFileHistory: ContextMenuItem | null;
+  delete: ContextMenuItem;
+}
+
+const ROOT_DISABLED_TITLE = "Cannot modify a workspace root folder";
 
 function buildPastedFilePath(sourcePath: string, destDir: string): string {
   const normalizedSourcePath = sourcePath.replace(/\\/g, "/");
@@ -172,15 +186,49 @@ export function useWorkspaceExplorerContextMenu({
     }
   }, [clipboard, explorerPath, isRootsList, onOpenFile, onRefresh]);
 
+  const getEntryActions = useCallback(
+    (entry: WorkspaceEntry, isRootEntry = false): WorkspaceEntryActions => ({
+      addToCtrlYoke: {
+        label:
+          entry.kind === WORKSPACE_ENTRY_KINDS.FILE
+            ? "Add File to ctrlyoke"
+            : "Add Directory to ctrlyoke",
+        icon: "codicon-add",
+        disabled: false,
+        onClick: () => handleAddToCtrlYoke(entry),
+      },
+      viewFileHistory:
+        entry.kind === WORKSPACE_ENTRY_KINDS.FILE
+          ? {
+              label: "View File History",
+              icon: "codicon-history",
+              disabled: false,
+              onClick: () => handleViewFileHistory(entry),
+            }
+          : null,
+      delete: {
+        label: "Delete",
+        icon: "codicon-trash",
+        disabled: entry.path.length === 0 || isRootEntry,
+        disabledTitle:
+          entry.path.length === 0
+            ? "Cannot delete workspace root"
+            : isRootEntry
+              ? ROOT_DISABLED_TITLE
+              : undefined,
+        onClick: () => {
+          if (!entry.path) return;
+          handleDelete(entry);
+        },
+      },
+    }),
+    [handleAddToCtrlYoke, handleDelete, handleViewFileHistory]
+  );
+
   const openContextMenu = useCallback(
     (x: number, y: number, entry: WorkspaceEntry) => {
-      const addLabel =
-        entry.kind === WORKSPACE_ENTRY_KINDS.FILE
-          ? "Add File to ctrlyoke"
-          : "Add Directory to ctrlyoke";
-      const rootDisabledTitle = isRootsList
-        ? "Cannot modify a workspace root folder"
-        : undefined;
+      const rootDisabledTitle = isRootsList ? ROOT_DISABLED_TITLE : undefined;
+      const actions = getEntryActions(entry, isRootsList);
 
       setContextMenu({
         x,
@@ -226,51 +274,21 @@ export function useWorkspaceExplorerContextMenu({
             },
           },
           { type: "divider" },
-          {
-            label: addLabel,
-            icon: "codicon-add",
-            disabled: false,
-            onClick: () => {
-              handleAddToCtrlYoke(entry);
-            },
-          },
-          ...(entry.kind === WORKSPACE_ENTRY_KINDS.FILE
-            ? [
-                {
-                  label: "View File History",
-                  icon: "codicon-history",
-                  disabled: false,
-                  onClick: () => handleViewFileHistory(entry),
-                },
-              ]
-            : []),
+          actions.addToCtrlYoke,
+          ...(actions.viewFileHistory ? [actions.viewFileHistory] : []),
           ...(entry.kind === WORKSPACE_ENTRY_KINDS.FILE
             ? buildWorkflowFileMenuItems(normalizePagedPath(entry.path))
             : []),
           { type: "divider" },
-          {
-            label: "Delete",
-            icon: "codicon-trash",
-            disabled: entry.path.length === 0 || isRootsList,
-            disabledTitle:
-              entry.path.length === 0
-                ? "Cannot delete workspace root"
-                : rootDisabledTitle,
-            onClick: () => {
-              if (!entry.path) return;
-              handleDelete(entry);
-            },
-          },
+          actions.delete,
         ],
       });
     },
     [
       buildWorkflowFileMenuItems,
       clipboard,
-      handleAddToCtrlYoke,
-      handleDelete,
+      getEntryActions,
       handlePaste,
-      handleViewFileHistory,
       isRootsList,
     ]
   );
@@ -307,6 +325,7 @@ export function useWorkspaceExplorerContextMenu({
   return {
     clipboard,
     openContextMenu,
+    getEntryActions,
     explorerContextMenuPortal,
   };
 }

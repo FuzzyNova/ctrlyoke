@@ -36,7 +36,7 @@ import {
   INLINE_PROJECTION_UI_TEXT,
   PANEL_SHORTCUT_TARGETS,
 } from "@root/types/DashboardConstants";
-import { Icon } from "../shared/Icon";
+import { ButtonGroupButton } from "../shared/ButtonGroupButton";
 
 let saveRequestSequence = 0;
 
@@ -237,19 +237,14 @@ export const Header: React.FC = () => {
       aria-label="Workflow action controls"
     >
       {/* Save button — writes a copy of what is shown, a sub-workflow included. */}
-      <button
-        className={`control-button flex h-full self-stretch items-center justify-center ${btnSize.iconButton} rounded-none border-0 transition-colors ${
-          canSave
-            ? "bg-btn-secondary-bg text-btn-secondary-fg hover:bg-btn-secondary-hover"
-            : "bg-btn-secondary-bg text-btn-secondary-fg opacity-50 cursor-not-allowed"
-        }`}
+      <ButtonGroupButton
+        icon="save"
+        label="Save workflow"
+        title={saveTitle}
         onClick={handleSave}
         disabled={!canSave}
-        title={saveTitle}
-        aria-label="Save workflow"
-      >
-        <Icon name="save" className={`${btnSize.icon}`} />
-      </button>
+        btnSize={btnSize}
+      />
       <div className="cy-button-group-divider" />
 
       <UndoRedoControl
@@ -362,71 +357,53 @@ export const Header: React.FC = () => {
               aria-label="App navigation controls"
             >
               {/* Search */}
-              <button
-                className={`control-button flex h-full self-stretch items-center justify-center ${btnSize.iconButton} rounded-none border-0 transition-colors ${
-                  isHistorySearchOpen ? "cy-contrast-active " : ""
-                }${
-                  isHistorySearchOpen
-                    ? "bg-btn-bg text-btn-fg hover:bg-btn-hover"
-                    : "bg-btn-secondary-bg text-btn-secondary-fg hover:bg-btn-secondary-hover"
-                }`}
-                onClick={toggleHistorySearch}
+              <ButtonGroupButton
+                icon="search"
+                label="Search history"
                 title={withPanelShortcutHint(
                   "Search History",
                   PANEL_SHORTCUT_TARGETS.HISTORY_SEARCH
                 )}
-                aria-label="Search history"
-                aria-pressed={isHistorySearchOpen}
-              >
-                <Icon name="search" className={`${btnSize.icon}`} />
-              </button>
+                onClick={toggleHistorySearch}
+                active={isHistorySearchOpen}
+                pressed={isHistorySearchOpen}
+                btnSize={btnSize}
+              />
 
               {/* Workspace Explorer — standalone (browser) mode only */}
               {isStandalone && (
                 <>
                   <div className="cy-button-group-divider" />
-                  <button
-                    className={`control-button flex h-full self-stretch items-center justify-center ${btnSize.iconButton} rounded-none border-0 transition-colors ${
-                      workspaceViewerOpen ? "cy-contrast-active " : ""
-                    }${
-                      workspaceViewerOpen
-                        ? "bg-btn-bg text-btn-fg hover:bg-btn-hover"
-                        : "bg-btn-secondary-bg text-btn-secondary-fg hover:bg-btn-secondary-hover"
-                    }`}
-                    onClick={toggleWorkspaceViewer}
+                  <ButtonGroupButton
+                    icon="files"
+                    label="Files and changes"
                     title={withPanelShortcutHint(
                       "Files and changes",
                       PANEL_SHORTCUT_TARGETS.WORKSPACE_VIEWER
                     )}
-                    aria-label="Files and changes"
-                    aria-pressed={workspaceViewerOpen}
-                  >
-                    <Icon name="files" className={`${btnSize.icon}`} />
-                  </button>
+                    onClick={toggleWorkspaceViewer}
+                    active={workspaceViewerOpen}
+                    pressed={workspaceViewerOpen}
+                    btnSize={btnSize}
+                  />
                 </>
               )}
 
               <div className="cy-button-group-divider" />
 
               {/* Settings button */}
-              <button
-                className={`control-button flex h-full self-stretch items-center justify-center ${btnSize.iconButton} rounded-none border-0 transition-colors ${
-                  globalSettingsOpen ? "cy-contrast-active " : ""
-                }${
-                  globalSettingsOpen
-                    ? "bg-btn-bg text-btn-fg hover:bg-btn-hover"
-                    : "bg-btn-secondary-bg text-btn-secondary-fg hover:bg-btn-secondary-hover"
-                }`}
-                onClick={toggleGlobalSettings}
+              <ButtonGroupButton
+                icon="settings-gear"
+                label="Open settings"
                 title={withPanelShortcutHint(
                   "Settings",
                   PANEL_SHORTCUT_TARGETS.GLOBAL_SETTINGS
                 )}
-                aria-label="Open settings"
-                aria-pressed={globalSettingsOpen}
-              >
-                <Icon name="settings-gear" className={`${btnSize.icon}`} />
-              </button>
+                onClick={toggleGlobalSettings}
+                active={globalSettingsOpen}
+                pressed={globalSettingsOpen}
+                btnSize={btnSize}
+              />
             </div>
           )}
         </div>

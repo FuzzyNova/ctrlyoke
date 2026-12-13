@@ -9,14 +9,17 @@
  * already-open file, render, and assert the toggle behaviour.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { WorkspaceExplorerPane } from "@components/workspace-viewer/WorkspaceExplorerPane";
 import { useWorkspaceViewerStore } from "@store/workspaceViewerStore";
 import { useSettingsStore } from "@store/settingsStore";
 import { useUiStore } from "@store/uiStore";
 import { workspaceFile } from "@utils/hostedApi";
-import { HOSTED_WORKSPACE_FILE_CHANGED_EVENT } from "@root/types/DashboardConstants";
+import {
+  HOSTED_WORKSPACE_FILE_CHANGED_EVENT,
+  WORKSPACE_VIEWER_TABS,
+} from "@root/types/DashboardConstants";
 
 // ---------------------------------------------------------------------------
 // Module mocks
@@ -180,6 +183,56 @@ describe("WorkspaceExplorerPane — markdown preview toggle", () => {
   });
 });
 
+describe("WorkspaceExplorerPane — file toolbar groups", () => {
+  it("groups the buffer controls on the left and the file's actions, preview first, on the right", () => {
+    openFileInStore("docs/readme.md", "# Hello");
+    render(<WorkspaceExplorerPane />);
+
+    const names = (group: HTMLElement) =>
+      within(group)
+        .getAllByRole("button")
+        .map((button) => button.getAttribute("aria-label"));
+    expect(
+      names(screen.getByRole("group", { name: "File edit controls" }))
+    ).toEqual(["No changes to save", "Undo", "Redo", "No changes to discard"]);
+    expect(names(screen.getByRole("group", { name: "File actions" }))).toEqual([
+      "Preview file",
+      "Add File to ctrlyoke",
+      "View File History",
+      "Delete",
+    ]);
+  });
+
+  it("highlights the preview toggle and swaps its icon while previewing", async () => {
+    const user = userEvent.setup();
+    openFileInStore("docs/readme.md", "# Hello");
+    render(<WorkspaceExplorerPane />);
+
+    const toggle = screen.getByRole("button", { name: "Preview file" });
+    expect(toggle.querySelector(".codicon-preview")).not.toBeNull();
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+
+    await user.click(toggle);
+
+    const editToggle = screen.getByRole("button", { name: "Edit file" });
+    expect(editToggle.querySelector(".codicon-code")).not.toBeNull();
+    expect(editToggle).toHaveAttribute("aria-pressed", "true");
+    expect(editToggle).toHaveClass("bg-btn-bg");
+  });
+
+  it("opens the open file's history from the toolbar", async () => {
+    const user = userEvent.setup();
+    openFileInStore("docs/readme.md", "# Hello");
+    render(<WorkspaceExplorerPane />);
+
+    await user.click(screen.getByRole("button", { name: "View File History" }));
+
+    expect(useWorkspaceViewerStore.getState().activeTab).toBe(
+      WORKSPACE_VIEWER_TABS.SOURCE_CONTROL
+    );
+  });
+});
+
 describe("WorkspaceExplorerPane — prompt file token count", () => {
   beforeEach(() => {
     countedText.value = undefined;
@@ -197,9 +250,10 @@ describe("WorkspaceExplorerPane — prompt file token count", () => {
     expect(countedBase.value).toBe(".ctrlyoke/prompts/review.prompt.md");
     const count = screen.getByTestId("prompt-token-count");
     expect(count).toHaveTextContent("18 tokens");
-    // Sits immediately after the Preview toggle in the toolbar.
+    // Sits immediately after the file edit controls in the toolbar.
     expect(
-      screen.getByRole("button", { name: /preview/i }).nextElementSibling
+      screen.getByRole("group", { name: "File edit controls" })
+        .nextElementSibling
     ).toContainElement(count);
   });
 

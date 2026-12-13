@@ -87,16 +87,25 @@ The Explorer can't create new files or folders, or rename them.
 ## Editing files
 
 Select a file to open it in the editor. It has syntax highlighting, follows your
-`ui.wordWrap` and `ui.editorFontSize` settings, and has these buttons above it:
+`ui.wordWrap` and `ui.editorFontSize` settings, and has two groups of icon
+buttons above it. On the left are the buttons for your edits:
 
-- **Save** (`Ctrl+S`, or `Cmd+S` on a Mac)
+- **Save** (`Ctrl+S`, or `Cmd+S` on a Mac), highlighted while you have unsaved
+  changes
 - **Undo** and **Redo**
-- **Preview** / **Edit**, for markdown files, to switch between the rendered page
-  and its source. A `.prompt.md` file also shows an estimate of the tokens it
-  sends beside it: its text without the frontmatter, plus the files and other
-  references it attaches. The estimate treats the file as run on its own, so a
-  `./` or `../` reference is counted relative to the file's own folder.
 - **Discard**, which drops your unsaved changes and reloads the file from disk
+
+On the right are the buttons for the file itself:
+
+- **Preview**, for markdown files, which switches between the rendered page and
+  its source. It stays highlighted while the preview is showing.
+- **Add File to ctrlyoke**, **View File History** and **Delete**, the same as in
+  the Explorer's right-click menu
+
+A `.prompt.md` file also shows an estimate of the tokens it sends beside the
+left group: its text without the frontmatter, plus the files and other
+references it attaches. The estimate treats the file as run on its own, so a
+`./` or `../` reference is counted relative to the file's own folder.
 
 Saving keeps the file's line endings. Your unsaved edits survive closing the
 viewer and reloading the page.
