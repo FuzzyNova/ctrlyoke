@@ -3,6 +3,7 @@ import {
   ACTIVE_EXECUTION_STATES,
   formatStepChildRunsButton,
   joinStepChildRunLabel,
+  KEYBOARD_KEYS,
   SUB_WORKFLOW_DASHBOARD_LABELS,
   type ExecutionState,
 } from "@root/types/DashboardConstants";
@@ -12,6 +13,7 @@ import { getVsCodeApi } from "@hooks/useVsCodeApi";
 import { useClickOutside } from "@hooks/useClickOutside";
 import { useDropdownPortalPosition } from "@hooks/useDropdownPortalPosition";
 import { constrainPopupToViewport } from "@utils/dropdownUtils";
+import { enabledMenuItems, moveMenuFocus } from "@utils/menuKeyboardNavigation";
 import { useUiStore } from "@store/uiStore";
 import { openChildRunAddress } from "@utils/inlineAddressNavigation";
 import {
@@ -122,12 +124,38 @@ export const StepChildRunsMenu: React.FC<{ menu: StepChildRunsMenuInput }> = ({
     }
   }, [identity, close]);
 
+  // Opened from the keyboard (a click with no pointer, detail 0): focus moves
+  // into the list once its entries arrive, as in any menu.
+  const focusOnOpenRef = React.useRef(false);
+  React.useEffect(() => {
+    if (!open || entries === null || !focusOnOpenRef.current) return;
+    const popup = popupRef.current;
+    if (!popup) return;
+    focusOnOpenRef.current = false;
+    enabledMenuItems(popup)[0]?.focus({ preventScroll: true });
+  }, [open, entries, popupPos]);
+
+  const closeToButton = () => {
+    close();
+    buttonRef.current?.focus({ preventScroll: true });
+  };
+  const handleMenuKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === KEYBOARD_KEYS.ESCAPE || event.key === KEYBOARD_KEYS.TAB) {
+      event.preventDefault();
+      event.stopPropagation();
+      closeToButton();
+      return;
+    }
+    moveMenuFocus(event, event.currentTarget);
+  };
+
   const toggle = (event: React.MouseEvent) => {
     event.stopPropagation();
     if (open) {
       close();
       return;
     }
+    focusOnOpenRef.current = event.detail === 0;
     requestRef.current = requestStepChildRuns(menu);
     useUiStore.getState().beginStepChildRuns(requestRef.current);
     setRequestId(requestRef.current);
@@ -160,11 +188,13 @@ export const StepChildRunsMenu: React.FC<{ menu: StepChildRunsMenuInput }> = ({
     const entryName = entryLabel(entry);
     return (
       <li
+        role="none"
         key={`${entry.runRef}/${entry.child.map((c) => `${c.segment}#${c.attempt}`).join("/")}`}
         className="flex items-center gap-1"
       >
         <button
           type="button"
+          role="menuitem"
           className="cy-dropdown-row flex min-w-0 flex-1 items-center gap-2 rounded-sm border-0 bg-transparent px-2 py-1 text-left text-sm text-foreground hover:bg-list-hover-bg"
           onClick={() => choose(entry)}
         >
@@ -183,6 +213,7 @@ export const StepChildRunsMenu: React.FC<{ menu: StepChildRunsMenuInput }> = ({
         </button>
         <button
           type="button"
+          role="menuitem"
           className="shrink-0 rounded-sm border-0 bg-transparent px-1 text-description-fg hover:text-error-fg disabled:opacity-40"
           aria-label={`${LABELS.runsDelete} ${entryName}`}
           title={LABELS.runsDeleteTitle}
@@ -197,16 +228,21 @@ export const StepChildRunsMenu: React.FC<{ menu: StepChildRunsMenuInput }> = ({
 
   const section = (title: string, rows: StepChildRunEntry[], empty?: string) =>
     (rows.length > 0 || empty) && (
-      <section aria-label={title}>
-        <h4 className="px-2 pt-1 text-xxs uppercase text-description-fg">
+      <div role="group" aria-label={title}>
+        <h4
+          aria-hidden="true"
+          className="px-2 pt-1 text-xxs uppercase text-description-fg"
+        >
           {title}
         </h4>
         {rows.length === 0 ? (
           <p className="px-2 py-1 text-sm text-description-fg">{empty}</p>
         ) : (
-          <ul className="m-0 list-none p-0">{rows.map(renderEntry)}</ul>
+          <ul role="none" className="m-0 list-none p-0">
+            {rows.map(renderEntry)}
+          </ul>
         )}
-      </section>
+      </div>
     );
 
   return (
@@ -234,6 +270,8 @@ export const StepChildRunsMenu: React.FC<{ menu: StepChildRunsMenuInput }> = ({
         popupPos={popupPos}
         ref={popupRef}
         role="menu"
+        ariaLabel={label}
+        onKeyDown={handleMenuKeyDown}
         className="w-max overflow-y-auto p-1"
       >
         {entries === null ? (

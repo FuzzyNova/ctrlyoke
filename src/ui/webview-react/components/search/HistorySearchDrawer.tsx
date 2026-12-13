@@ -709,7 +709,7 @@ export function HistorySearchDrawer() {
 
   return (
     <div
-      className={`absolute inset-0 z-drawer flex flex-col bg-panel-bg border-t border-panel-border
+      className={`cy-touch-text absolute inset-0 z-drawer flex flex-col bg-panel-bg border-t border-panel-border
         transition-transform duration-200 ease-out
         ${isOpen ? "translate-y-0" : "-translate-y-full pointer-events-none"}`}
       aria-hidden={!isOpen}

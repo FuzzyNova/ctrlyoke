@@ -9,6 +9,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "./Icon";
+import { enabledMenuItems, moveMenuFocus } from "@utils/menuKeyboardNavigation";
 
 export type ContextMenuItem = {
   label: string;
@@ -135,34 +136,6 @@ const MENU_ITEM_DANGER_CLASS =
 const MENU_ITEM_DISABLED_CLASS =
   "text-description-fg cursor-not-allowed opacity-50";
 
-function enabledMenuItems(menu: HTMLElement): HTMLButtonElement[] {
-  return Array.from(
-    menu.querySelectorAll<HTMLButtonElement>(
-      ':is([role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]):not(:disabled)'
-    )
-  );
-}
-
-/** Index of the item a navigation key moves to, or null for other keys. */
-function nextMenuItemIndex(
-  key: string,
-  current: number,
-  count: number
-): number | null {
-  switch (key) {
-    case KEYBOARD_KEYS.ARROW_DOWN:
-      return current < 0 ? 0 : (current + 1) % count;
-    case KEYBOARD_KEYS.ARROW_UP:
-      return current < 0 ? count - 1 : (current - 1 + count) % count;
-    case KEYBOARD_KEYS.HOME:
-      return 0;
-    case KEYBOARD_KEYS.END:
-      return count - 1;
-    default:
-      return null;
-  }
-}
-
 /**
  * Fixed-position context menu rendered into document.body via portal.
  *
@@ -284,16 +257,7 @@ export function ContextMenu({
       leaveSubmenu();
       return;
     }
-    const menuItems = enabledMenuItems(e.currentTarget);
-    if (menuItems.length === 0) return;
-    const next = nextMenuItemIndex(
-      e.key,
-      menuItems.indexOf(document.activeElement as HTMLButtonElement),
-      menuItems.length
-    );
-    if (next === null) return;
-    e.preventDefault();
-    menuItems[next].focus({ preventScroll: true });
+    moveMenuFocus(e, e.currentTarget);
   };
 
   return createPortal(

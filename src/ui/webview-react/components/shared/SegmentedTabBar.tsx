@@ -1,7 +1,7 @@
 import React from "react";
 import { HarnessIcon } from "./HarnessIcon";
 import type { HarnessId } from "../../types/messages";
-import type { TabIconOverride } from "./tabBadgeUtils";
+import { TAB_COUNT_BADGE_CLASS, type TabIconOverride } from "./tabBadgeUtils";
 import { Icon } from "./Icon";
 
 /**
@@ -137,7 +137,7 @@ export function SegmentedTabBar<Id extends string>({
             {count !== undefined && (
               <span
                 aria-hidden="true"
-                className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-badge-bg px-1 text-[9px] leading-none text-badge-fg"
+                className={`absolute right-1 top-1 ${TAB_COUNT_BADGE_CLASS}`}
               >
                 {count}
               </span>

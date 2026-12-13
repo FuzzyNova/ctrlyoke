@@ -38,6 +38,15 @@ export interface TabIconOverride {
   badgeColor?: string;
 }
 
+/**
+ * The round count badge on an icon-only tab (search match counts, item
+ * counts). Callers add its position. It is 16px with 9px text, and on a
+ * touchscreen 20px with `text-xxs`, so the number stays legible beside the
+ * larger touch icons.
+ */
+export const TAB_COUNT_BADGE_CLASS =
+  "flex h-4 min-w-4 items-center justify-center rounded-full bg-badge-bg px-1 text-[9px] leading-none text-badge-fg pointer-coarse:h-5 pointer-coarse:min-w-5 pointer-coarse:text-xxs";
+
 export const FOCUS_TAB_OVERRIDE: TabIconOverride = {
   color: "text-focus-border",
   hoverColor: "hover:text-focus-highlight",

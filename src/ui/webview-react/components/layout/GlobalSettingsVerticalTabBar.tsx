@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { Icon } from "../shared/Icon";
 import { LucideIcon } from "../shared/LucideIcon";
 import { ScrollOverflowRail } from "../shared/ScrollOverflowRail";
+import { TAB_COUNT_BADGE_CLASS } from "../shared/tabBadgeUtils";
 import type { SettingsTab } from "../settings/settingsTabs";
 interface Tab extends SettingsTab {
   indicator?: boolean;
@@ -93,7 +94,9 @@ export function GlobalSettingsVerticalTabBar({
               <LucideIcon icon={tab.icon} size={iconOnly ? "lg" : "md"} />
             )}
             {iconOnly && tab.matchCount !== undefined ? (
-              <span className="absolute -right-2 -top-2 flex min-w-4 h-4 items-center justify-center rounded-full bg-badge-bg px-1 text-[9px] leading-none text-badge-fg">
+              <span
+                className={`absolute -right-2 -top-2 ${TAB_COUNT_BADGE_CLASS}`}
+              >
                 {tab.matchCount}
               </span>
             ) : tab.indicator ? (

@@ -1,5 +1,10 @@
 import { forwardRef, useState } from "react";
-import type { AriaRole, CSSProperties, ReactNode } from "react";
+import type {
+  AriaRole,
+  CSSProperties,
+  KeyboardEventHandler,
+  ReactNode,
+} from "react";
 import { createPortal } from "react-dom";
 import { usePresence } from "@hooks/usePresence";
 import type { PopupPosition } from "@utils/dropdownUtils";
@@ -17,6 +22,8 @@ interface DropdownPortalProps {
   className?: string;
   /** Extra inline styles, merged after the computed position. */
   style?: CSSProperties;
+  /** Key handler for a popup that manages focus inside itself (a menu). */
+  onKeyDown?: KeyboardEventHandler<HTMLDivElement>;
 }
 
 /** What the popup last showed while open, replayed while it animates closed. */
@@ -47,7 +54,17 @@ interface OpenSnapshot {
  */
 export const DropdownPortal = forwardRef<HTMLDivElement, DropdownPortalProps>(
   (
-    { isOpen, popupPos, children, id, role, ariaLabel, className, style },
+    {
+      isOpen,
+      popupPos,
+      children,
+      id,
+      role,
+      ariaLabel,
+      className,
+      style,
+      onKeyDown,
+    },
     ref
   ) => {
     const { rendered, closing, onAnimationEnd } = usePresence(
@@ -72,6 +89,7 @@ export const DropdownPortal = forwardRef<HTMLDivElement, DropdownPortalProps>(
     const opensUpward = position.bottom !== undefined;
 
     return createPortal(
+      // eslint-disable-next-line jsx-a11y/no-static-element-interactions -- onKeyDown is only passed with an interactive role (menu, listbox)
       <div
         ref={ref}
         id={id}
@@ -80,6 +98,7 @@ export const DropdownPortal = forwardRef<HTMLDivElement, DropdownPortalProps>(
         aria-hidden={closing || undefined}
         inert={closing}
         onAnimationEnd={onAnimationEnd}
+        onKeyDown={onKeyDown}
         className={[
           "cy-dropdown-popup cy-no-select fixed bg-dropdown-bg border border-dropdown-border z-popover flex flex-col",
           closing ? "cy-dropdown-exit" : "cy-dropdown-enter",

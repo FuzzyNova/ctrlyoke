@@ -481,10 +481,12 @@ ${MENU_GESTURE_HINT}`
         isOpen={isOpen}
         popupPos={popupPos}
         role="listbox"
+        // Keeps navigation working while the menu is portaled away from the
+        // split-button group.
+        onKeyDown={handleMenuKeyDown}
         className="min-w-[200px] rounded-sm shadow-lg overflow-hidden"
       >
-        {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions -- keyboard handler keeps navigation working when the menu is portaled away from the split-button group */}
-        <div onKeyDown={handleMenuKeyDown}>{menuItems}</div>
+        {menuItems}
       </DropdownPortal>
     </div>
   );

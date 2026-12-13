@@ -1388,7 +1388,8 @@ body.vscode-high-contrast-light {
      step larger. The scopes are the containers that grow on a touchscreen:
      section headers and panel title bars, the editor footer, the workflow
      switcher button, every dropdown popup and closed select, and any surface
-     marked `.cy-touch-text` (the Workflow and Prompt Properties panels).
+     marked `.cy-touch-text` (the Workflow and Prompt Properties panels and
+     the Global Settings and Search History drawers).
      Popups portal to document.body, so they are scopes of their own.
      Use the text-* scale rather than arbitrary sizes such as text-[10px],
      which are fixed and do not grow. */

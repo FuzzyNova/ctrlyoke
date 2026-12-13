@@ -443,7 +443,7 @@ export function GlobalSettingsDrawer() {
   return (
     <div
       ref={mergedDrawerRef}
-      className={`absolute inset-0 flex flex-col z-drawer bg-panel-bg border-t border-panel-border
+      className={`cy-touch-text absolute inset-0 flex flex-col z-drawer bg-panel-bg border-t border-panel-border
         transition-transform duration-200 ease-out
         ${isSlidIn ? "translate-y-0" : "-translate-y-full pointer-events-none"}`}
       aria-hidden={!globalSettingsOpen}

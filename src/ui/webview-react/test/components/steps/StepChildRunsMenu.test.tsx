@@ -85,8 +85,8 @@ describe("StepChildRunsMenu", () => {
   it("splits the list into This run and Other runs, marking the current attempt", () => {
     answer(open());
 
-    const thisRun = screen.getByRole("region", { name: LABELS.runsThisRun });
-    const otherRuns = screen.getByRole("region", {
+    const thisRun = screen.getByRole("group", { name: LABELS.runsThisRun });
+    const otherRuns = screen.getByRole("group", {
       name: LABELS.runsOtherRuns,
     });
     expect(thisRun).toHaveTextContent("Attempt 2");
@@ -122,17 +122,17 @@ describe("StepChildRunsMenu", () => {
       [ENTRIES[2]]
     );
     expect(
-      screen.queryByRole("region", { name: LABELS.runsThisRun })
+      screen.queryByRole("group", { name: LABELS.runsThisRun })
     ).toBeNull();
     expect(
-      screen.getByRole("region", { name: LABELS.runsOtherRuns })
+      screen.getByRole("group", { name: LABELS.runsOtherRuns })
     ).toBeInTheDocument();
   });
 
   it("says a run has no attempts yet when only other runs have them", () => {
     answer(open(), [ENTRIES[2]]);
     expect(
-      screen.getByRole("region", { name: LABELS.runsThisRun })
+      screen.getByRole("group", { name: LABELS.runsThisRun })
     ).toHaveTextContent(LABELS.runsEmptyThisRun);
   });
 
@@ -158,7 +158,7 @@ describe("StepChildRunsMenu", () => {
       },
     });
     expect(
-      screen.queryByRole("region", { name: LABELS.runsThisRun })
+      screen.queryByRole("group", { name: LABELS.runsThisRun })
     ).toBeNull();
     expect(useUiStore.getState().stepChildRuns).toBeNull();
   });
@@ -167,7 +167,7 @@ describe("StepChildRunsMenu", () => {
     answer(open());
     postMessage.mockClear();
     fireEvent.click(
-      screen.getByRole("button", { name: `${LABELS.runsDelete} Attempt 1` })
+      screen.getByRole("menuitem", { name: `${LABELS.runsDelete} Attempt 1` })
     );
 
     expect(screen.getByText(LABELS.runsDeleteDialogTitle)).toBeInTheDocument();
@@ -181,7 +181,7 @@ describe("StepChildRunsMenu", () => {
     expect(screen.queryByText(LABELS.runsDeleteDialogTitle)).toBeNull();
 
     fireEvent.click(
-      screen.getByRole("button", { name: `${LABELS.runsDelete} Attempt 1` })
+      screen.getByRole("menuitem", { name: `${LABELS.runsDelete} Attempt 1` })
     );
     fireEvent.click(
       screen.getByRole("button", { name: LABELS.runsDeleteConfirm })
@@ -210,12 +210,12 @@ describe("StepChildRunsMenu", () => {
         },
       } as never)
     );
-    const thisRun = screen.getByRole("region", { name: LABELS.runsThisRun });
+    const thisRun = screen.getByRole("group", { name: LABELS.runsThisRun });
     expect(thisRun).not.toHaveTextContent("Attempt 1");
     expect(thisRun).toHaveTextContent("Attempt 2");
     // The same attempt number in another run is a different attempt.
     expect(
-      screen.getByRole("region", { name: LABELS.runsOtherRuns })
+      screen.getByRole("group", { name: LABELS.runsOtherRuns })
     ).toHaveTextContent("Run 1 · Attempt 3");
   });
 
@@ -245,7 +245,7 @@ describe("StepChildRunsMenu", () => {
   it("cannot delete an attempt that is still running", () => {
     answer(open(), [entry({ attempt: 1, executionState: "running" })]);
     expect(
-      screen.getByRole("button", { name: `${LABELS.runsDelete} Attempt 1` })
+      screen.getByRole("menuitem", { name: `${LABELS.runsDelete} Attempt 1` })
     ).toBeDisabled();
   });
   it("does not clear another menu's request when unmounted", () => {
@@ -302,5 +302,65 @@ describe("StepChildRunsMenu", () => {
       "false"
     );
     expect(useUiStore.getState().stepChildRuns).toBeNull();
+  });
+});
+
+describe("StepChildRunsMenu keyboard", () => {
+  it("moves focus into the list when opened from the keyboard and walks it with the arrow keys", () => {
+    render(
+      <StepChildRunsMenu menu={{ parent: RUN_PARENT, stepKey: "step-a" }} />
+    );
+    const trigger = screen.getByRole("button", { name: /^Runs/ });
+    // A keyboard-activated click carries detail 0.
+    fireEvent.click(trigger, { detail: 0 });
+    const request = postMessage.mock.calls
+      .map(([message]) => message)
+      .find((message) => message.type === MESSAGE_TYPES.LIST_STEP_CHILD_RUNS);
+    answer(request);
+
+    const items = screen.getAllByRole("menuitem");
+    expect(items[0]).toHaveFocus();
+    fireEvent.keyDown(items[0], { key: "ArrowDown" });
+    expect(items[1]).toHaveFocus();
+    fireEvent.keyDown(items[1], { key: "End" });
+    expect(items[items.length - 1]).toHaveFocus();
+    fireEvent.keyDown(items[items.length - 1], { key: "ArrowDown" });
+    expect(items[0]).toHaveFocus();
+
+    fireEvent.keyDown(items[0], { key: "Escape" });
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(trigger).toHaveFocus();
+  });
+
+  it("leaves focus on the button when opened with the pointer", () => {
+    render(
+      <StepChildRunsMenu menu={{ parent: RUN_PARENT, stepKey: "step-a" }} />
+    );
+    const trigger = screen.getByRole("button", { name: /^Runs/ });
+    trigger.focus();
+    fireEvent.click(trigger, { detail: 1 });
+    const request = postMessage.mock.calls
+      .map(([message]) => message)
+      .find((message) => message.type === MESSAGE_TYPES.LIST_STEP_CHILD_RUNS);
+    answer(request);
+    expect(trigger).toHaveFocus();
+  });
+
+  it("skips a running attempt's disabled Delete", () => {
+    render(
+      <StepChildRunsMenu menu={{ parent: RUN_PARENT, stepKey: "step-a" }} />
+    );
+    fireEvent.click(screen.getByRole("button", { name: /^Runs/ }), {
+      detail: 0,
+    });
+    const request = postMessage.mock.calls
+      .map(([message]) => message)
+      .find((message) => message.type === MESSAGE_TYPES.LIST_STEP_CHILD_RUNS);
+    answer(request, [entry({ attempt: 1, executionState: "running" })]);
+
+    const [openItem, deleteItem] = screen.getAllByRole("menuitem");
+    expect(deleteItem).toBeDisabled();
+    fireEvent.keyDown(openItem, { key: "ArrowDown" });
+    expect(openItem).toHaveFocus();
   });
 });
