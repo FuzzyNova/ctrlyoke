@@ -395,10 +395,10 @@ export const Header: React.FC = () => {
                     }`}
                     onClick={toggleWorkspaceViewer}
                     title={withPanelShortcutHint(
-                      "Explore files and changes",
+                      "Files and changes",
                       PANEL_SHORTCUT_TARGETS.WORKSPACE_VIEWER
                     )}
-                    aria-label="Explore files and changes"
+                    aria-label="Files and changes"
                     aria-pressed={workspaceViewerOpen}
                   >
                     <Icon name="files" className={`${btnSize.icon}`} />
@@ -419,10 +419,10 @@ export const Header: React.FC = () => {
                 }`}
                 onClick={toggleGlobalSettings}
                 title={withPanelShortcutHint(
-                  "Global Settings",
+                  "Settings",
                   PANEL_SHORTCUT_TARGETS.GLOBAL_SETTINGS
                 )}
-                aria-label="Open global settings"
+                aria-label="Open settings"
                 aria-pressed={globalSettingsOpen}
               >
                 <Icon name="settings-gear" className={`${btnSize.icon}`} />

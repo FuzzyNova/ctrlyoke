@@ -33,7 +33,7 @@ keyboard is open.
 **More actions** holds the rest of the header, in the same order as on a wide
 window: **Save workflow**, **Undo**, **Redo**, **Back** and **Forward** in a row
 at the top (the menu stays open while you tap them), then **Search history**,
-**Explore files and changes** (browser dashboard only) and **Global settings**.
+**Files and changes** (browser dashboard only) and **Settings**.
 
 ### The header
 
@@ -63,9 +63,9 @@ From left to right:
   when it has none. Renaming doesn't edit the file; the next Save writes the
   new name into it.
 - The [run controls](#run-controls).
-- **Search History** (`Alt+K`), **Explore files and changes** (`Alt+X`,
+- **Search History** (`Alt+K`), **Files and changes** (`Alt+X`,
   browser dashboard only; see [Workspace viewer](/guide/workspace-viewer)) and
-  **Global Settings** (`Alt+G`). See [Settings](/guide/settings).
+  **Settings** (`Alt+G`). See [Settings](/guide/settings).
 
 The state badge reads **Ready**, **Running**, **Pausing...**, **Paused**,
 **Stopped**, **Cancelling...**, **Completed** or **Error**.
@@ -557,7 +557,7 @@ These work while the dashboard has focus. On macOS, use `Cmd` for `Ctrl` and
 | `Alt+O`            | Expand or collapse the output                                                          |
 | `Alt+P`            | Expand or collapse Workflow Properties                                                 |
 | `Alt+Shift+P`      | Open or close the properties drawer of the prompt you're editing                       |
-| `Alt+G`            | Open or close Global Settings                                                          |
+| `Alt+G`            | Open or close Settings                                                                 |
 | `Alt+K`            | Open or close Search History                                                           |
 | `Alt+X`            | Open or close the [workspace viewer](/guide/workspace-viewer) (browser dashboard only) |
 | `Alt+H`            | Pick the workflow harness                                                              |

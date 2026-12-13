@@ -32,7 +32,7 @@ tab says so. The localhost dashboard keeps working. See [ctrlyoke Pro](/pro/) fo
 
 Use any of these:
 
-- **From the dashboard:** select the gear icon (**Global Settings**), open the
+- **From the dashboard:** select the gear icon (**Settings**), open the
   **Server** tab, and select **Start server**. Select **Stop server** to stop
   it, or **Restart server** to apply changed settings.
 - **From the Command Palette:** run `ctrlyoke: Start Hosted Dashboard Server`,

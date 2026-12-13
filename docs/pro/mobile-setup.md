@@ -96,7 +96,7 @@ in step 4.
 
 ### Trust the certificate
 
-1. In the dashboard on the phone, open **Global Settings → Server** and tap
+1. In the dashboard on the phone, open **Settings → Server** and tap
    **Download certificate**. Tap **Allow** to download the configuration
    profile, then **Close**.
 
@@ -183,7 +183,7 @@ variations.
 Tapping the downloaded file doesn't install it: Android only installs CA
 certificates from the Settings app.
 
-1. In the dashboard on the phone, open **Global Settings → Server** and tap
+1. In the dashboard on the phone, open **Settings → Server** and tap
    **Download certificate**. Chrome saves `ctrlyoke.crt` to Downloads.
 
    <div class="device-shots">

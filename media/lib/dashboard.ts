@@ -125,7 +125,7 @@ function escapeRegExp(text: string): string {
 
 /**
  * Opens a workspace file in the workspace viewer the way a person would:
- * Explore files and changes, then each folder and the file in the Explorer.
+ * Files and changes, then each folder and the file in the Explorer.
  * Returns the viewer's file editor once it shows the file.
  */
 export async function openWorkspaceFile(
@@ -133,7 +133,7 @@ export async function openWorkspaceFile(
   relativePath: string
 ): Promise<Locator> {
   await waitForDashboard(page);
-  await page.getByRole("button", { name: "Explore files and changes" }).click();
+  await page.getByRole("button", { name: "Files and changes" }).click();
   const parts = relativePath.split("/");
   for (const [index, part] of parts.entries()) {
     const isFolder = index < parts.length - 1;

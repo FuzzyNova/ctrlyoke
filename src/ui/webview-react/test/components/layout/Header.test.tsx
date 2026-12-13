@@ -1837,7 +1837,7 @@ describe("Header narrow layout", () => {
       "Go back",
       "Go forward",
       "Search history",
-      "Global settings",
+      "Settings",
     ]);
   });
 

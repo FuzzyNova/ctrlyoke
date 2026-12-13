@@ -1116,7 +1116,7 @@ function CertDownloadSteps({
         device&apos;s camera to open ctrlyoke in its browser.
       </li>
       <li>
-        On the device, open <MenuPath>Global Settings → Server</MenuPath> and
+        On the device, open <MenuPath>Settings → Server</MenuPath> and
         tap <MenuPath>Download certificate</MenuPath>
         {afterDownload}.
       </li>

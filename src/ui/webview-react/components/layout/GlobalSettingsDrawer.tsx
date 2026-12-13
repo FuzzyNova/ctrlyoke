@@ -507,8 +507,8 @@ export function GlobalSettingsDrawer() {
 
           <ExitButton
             onClick={closeGlobalSettings}
-            title="Close Global Settings"
-            aria-label="Close Global Settings"
+            title="Close Settings"
+            aria-label="Close Settings"
           />
         </div>
       </div>

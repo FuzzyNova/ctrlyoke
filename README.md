@@ -320,7 +320,7 @@ See [The prompt editor](https://ctrlyoke.dev/docs/guide/prompt-editor) for detai
 
 ### Browser dashboard
 
-The same dashboard can be served to a web browser, from VS Code (**Global Settings → Server**) or without VS Code using [`ctrlyoke server`](https://ctrlyoke.dev/docs/cli/server). Alongside workflows, output, and the live terminal, it adds a **workspace viewer**:
+The same dashboard can be served to a web browser, from VS Code (**Settings → Server**) or without VS Code using [`ctrlyoke server`](https://ctrlyoke.dev/docs/cli/server). Alongside workflows, output, and the live terminal, it adds a **workspace viewer**:
 
 - **Explorer and Search** — browse, search, and edit workspace files
 - **Source Control** — view working, staged, stash, and commit diffs; stage, unstage, or discard changes; commit, pull, and push; browse history; check out branches or commits; and [generate commit messages](https://ctrlyoke.dev/docs/guide/commit-messages) with a harness

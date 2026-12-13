@@ -54,14 +54,14 @@ Desktop layout:
 - Output / Terminal: center top. The Output tab shows live and historical output, tool calls, diffs, undo/redo affordances, run history, search/find, export, and a minimap. The Terminal tab hosts AI CLI and shell sessions.
 - Editor: center bottom. CodeMirror editor for a new prompt, an existing prompt step, a final step, or a script step. It includes Prompt/Script mode, step enable toggle, optional step name, token count for prompt steps, and `.gitignore` completion behavior toggle.
 - Workflow Properties: right column. Tabs are Harness, Context, Validation, MCP, Hooks, and Permissions.
-- Global Settings: opened with the gear button in the header. It has User/Workspace scope controls and sections for General, Workflow Defaults, Templates, Execution, Worktrees, Terminal, Status Line, Commit Message, Secrets, Server, Agent & Skills Manager, MCP Manager, Language Servers, Notifications, Stats & Usage, Advanced, License, and Developer when dev mode is enabled.
+- Settings: opened with the gear button in the header. It has User/Workspace scope controls and sections for General, Workflow Defaults, Templates, Execution, Worktrees, Terminal, Status Line, Commit Message, Secrets, Server, Agent & Skills Manager, MCP Manager, Language Servers, Notifications, Stats & Usage, Advanced, License, and Developer when dev mode is enabled.
 
 Mobile layout:
 
 - The header keeps workflow status and run controls compact.
 - The Steps button opens the steps view as a drawer/overlay.
 - The Workflow Properties button opens the properties drawer.
-- Save, undo/redo, search, workspace explorer when hosted, and global settings live in the compact header controls.
+- Save, undo/redo, search, workspace explorer when hosted, and settings live in the compact header controls.
   </dashboardNavigation>
 
 <remoteAccessServer>
@@ -76,7 +76,7 @@ What the hosted server provides:
 
 Where to configure it:
 
-- Open Global Settings with the gear button.
+- Open Settings with the gear button.
 - Go to the Server section.
 - From the VS Code panel, use Enable on launch or Start server for the current session.
 - Set Server port if needed.
@@ -97,7 +97,7 @@ Security and tokens:
 HTTPS and notifications:
 
 - HTTPS is required for push notifications on mobile browsers and is recommended for secure communication.
-- In Global Settings -> Server -> HTTPS / TLS, enable HTTPS.
+- In Settings -> Server -> HTTPS / TLS, enable HTTPS.
 - The user can provide their own certificate/key paths or generate a self-signed certificate from the dashboard.
 - Certificate and TLS changes take effect after restarting the server.
 - Generated certificates are saved under `~/.ctrlyoke/certs/` for user scope or `.ctrlyoke/certs/` for workspace scope; workspace certs are gitignored.
@@ -107,7 +107,7 @@ HTTPS and notifications:
 
 A practical LAN setup answer:
 
-1. In VS Code, open ctrlyoke Global Settings -> Server.
+1. In VS Code, open ctrlyoke Settings -> Server.
 2. Start the server and set Bind address to All interfaces (`0.0.0.0`).
 3. Enable HTTPS, generate a self-signed certificate or point to a trusted cert/key, then restart the server.
 4. Pick the LAN IP under Connect via, open the URL or scan the QR code on the phone.
@@ -177,7 +177,7 @@ In the dashboard editor, completions are triggered by `@`, `#`, `~`, `$`, `/`, a
 Agents:
 - Agent files are `.agent.md` instruction files. ctrlyoke discovers them and can inject an agent into prompts regardless of harness.
 - The workflow properties Harness tab has an Agent selector and Skills selector.
-- Global defaults are managed under Global Settings -> Workflow Defaults and Agent & Skills Manager.
+- Defaults are managed under Settings -> Workflow Defaults and Agent & Skills Manager.
 
 Skills:
 
@@ -188,18 +188,18 @@ MCP:
 
 - Add `mcpServers: [ctrlyoke]` to give the model ctrlyoke queue tools such as queue status and append queue.
 - Use this on a final step for spec-driven/dynamic workflow loops.
-- Global Settings -> MCP Manager can manage local registry entries, scan local configs, import registry entries, and export servers to supported harness config locations.
+- Settings -> MCP Manager can manage local registry entries, scan local configs, import registry entries, and export servers to supported harness config locations.
 
 Agent & Skills Manager:
 
-- Open Global Settings -> Agent & Skills Manager when users ask how ctrlyoke acts as one place for agents and skills.
+- Open Settings -> Agent & Skills Manager when users ask how ctrlyoke acts as one place for agents and skills.
 - Use the Agents/Skills switch to view discovered `.agent.md` files or skill folders across ctrlyoke, workspace, user, and supported harness locations.
 - Use Save to copy an agent or skill to a target location, Set default to make it the default selection, Edit to open the source file, Open Folder to inspect target directories, and Delete to remove a selected copy.
 - Explain scope clearly: workspace locations are project-specific; user locations apply globally; harness locations make native agents/skills visible to that harness. Saving to ctrlyoke keeps them available through ctrlyoke workflow properties and footer selectors.
 
 MCP Manager:
 
-- Open Global Settings -> MCP Manager when users want one place to manage MCP servers for ctrlyoke and supported harnesses.
+- Open Settings -> MCP Manager when users want one place to manage MCP servers for ctrlyoke and supported harnesses.
 - Add server creates or edits a ctrlyoke registry entry. Local configs can scan existing VS Code, Claude, Copilot, Codex, OpenCode, Qwen, and Antigravity MCP configs and import entries into the selected User or Workspace registry. Registry search can import public registry entries.
 - Export copies a selected server to target harness config files, such as VS Code, Claude, Copilot, Codex, OpenCode, Qwen, or Antigravity locations. Locations shown in the row explain where each server currently exists.
 - Use ctrlyoke workflow properties or workflow `mcpServers` to select which registered servers a workflow/step should request. Export is still needed when the underlying harness expects its own native MCP config file.
@@ -251,7 +251,7 @@ Troubleshooting checklist:
 
 1. Confirm a workspace folder is open and `.ctrlyoke/` has been initialized if the user is creating local workflows/scripts.
 2. Confirm the selected harness is installed, on PATH, and authenticated.
-3. Check Global Settings -> Workflow Defaults for default harness/model and per-harness extra args.
+3. Check Settings -> Workflow Defaults for default harness/model and per-harness extra args.
 4. Check Workflow Properties -> Harness for workflow-level overrides and the effective model.
 5. If a prompt never completes, check the harness hook debug log and whether interactive/headless mode matches the harness behavior.
 6. If a workflow appears stuck or already running, inspect the run-storage `<workflowKey>/runner.json` for a stale lock.
@@ -277,7 +277,7 @@ Use these patterns when relevant:
 - Steps continue the previous step's conversation by default (`defaults.resumeSession` is `true` out of the box; without a `sessionId` a step resumes the most recent earlier step on the same harness). That suits small related chains that fit one conversation. For larger work, set `resumeSession: false` at the workflow level, write a plan file, and reference it from each step.
 - To include previous outputs without resuming the same conversation: use `priorContext: previous`, `priorContext: all`, or `$previous` / `$all` references. Use `$previous:summary` or `priorContextDetail: summary` when a hand-off needs the prompt, changed files, and text outcome without the full transcript; keep full detail for reviews of diffs, commands, or tool calls.
 - To let the AI append more work: use a `finalStep` with `mcpServers: [ctrlyoke]` and ask it to call the queue append tool only when follow-up work is required.
-- To choose where defaults are stored: open Global Settings, use the User/Workspace scope toggle, then edit Workflow Defaults or the relevant settings section.
+- To choose where defaults are stored: open Settings, use the User/Workspace scope toggle, then edit Workflow Defaults or the relevant settings section.
   </commonAnswers>
 
 <boundaries>

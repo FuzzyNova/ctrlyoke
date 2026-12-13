@@ -29,7 +29,7 @@ export const license: Shot = {
           async setup(page) {
             await waitForDashboard(page);
             await page
-              .getByRole("button", { name: "Open global settings" })
+              .getByRole("button", { name: "Open settings" })
               .click();
             const tab = page.getByRole("button", {
               name: "License",

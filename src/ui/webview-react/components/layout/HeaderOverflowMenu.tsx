@@ -86,7 +86,7 @@ const MenuRow: React.FC<MenuRowProps> = ({
  *
  *   [ Save │ Undo Redo │ Back Forward ]   ← the wide header's order; these keep the menu open
  *   ─────────────────────────────────
- *   Search history / Explore files / Global settings   ← each opens its view and closes the menu
+ *   Search history / Files and changes / Settings   ← each opens its view and closes the menu
  *
  * Undo, Redo, Back and Forward leave the menu open because they are tapped
  * several times in a row.
@@ -268,9 +268,9 @@ export const HeaderOverflowMenu: React.FC<HeaderOverflowMenuProps> = ({
         {isStandalone && (
           <MenuRow
             icon="files"
-            label="Explore files and changes"
+            label="Files and changes"
             title={withPanelShortcutHint(
-              "Explore files and changes",
+              "Files and changes",
               PANEL_SHORTCUT_TARGETS.WORKSPACE_VIEWER
             )}
             active={workspaceViewerOpen}
@@ -279,9 +279,9 @@ export const HeaderOverflowMenu: React.FC<HeaderOverflowMenuProps> = ({
         )}
         <MenuRow
           icon="settings-gear"
-          label="Global settings"
+          label="Settings"
           title={withPanelShortcutHint(
-            "Global Settings",
+            "Settings",
             PANEL_SHORTCUT_TARGETS.GLOBAL_SETTINGS
           )}
           active={globalSettingsOpen}

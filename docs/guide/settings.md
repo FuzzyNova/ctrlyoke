@@ -111,7 +111,7 @@ Programs**.
 
 ## The Settings drawer
 
-Open it from the gear button (**Global Settings**) in the dashboard header.
+Open it from the gear button (**Settings**) in the dashboard header.
 
 ![Settings on the General tab with the scope switch on Workspace: Step identity colors shows a workspace badge with its Reset button](/screenshots/settings-scopes-1075x720.png)
 

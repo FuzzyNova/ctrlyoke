@@ -1491,7 +1491,7 @@ export class DashboardSettingsSync {
   }
 
   private reportGlobalSettingFailure(error: unknown): void {
-    const message = "Could not update the global setting.";
+    const message = "Could not update the setting.";
     const detail = getErrorMessage(error);
     notifyUserFeedback(
       this.getOrchestrator()?.getUserFeedbackSink?.(),
