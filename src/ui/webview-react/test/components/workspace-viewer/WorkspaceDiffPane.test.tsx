@@ -206,9 +206,13 @@ describe("WorkspaceDiffPane worktree diff paging", () => {
       20,
       undefined
     );
-    // The viewer's title bar names the diff.
-    expect(useWorkspaceViewerStore.getState().diffTitle?.label).toBe(
-      "Branch feature/worktree"
+    // The viewer's title bar names the diff. The pane publishes the title
+    // from an effect once the first page has settled, which can land a
+    // render after the entries appear, so wait for it.
+    await waitFor(() =>
+      expect(useWorkspaceViewerStore.getState().diffTitle?.label).toBe(
+        "Branch feature/worktree"
+      )
     );
     await userEvent
       .setup()
@@ -493,10 +497,12 @@ describe("WorkspaceDiffPane commit diff controls", () => {
       undefined
     );
     expect(workspaceGitRefDiff).not.toHaveBeenCalled();
-    expect(useWorkspaceViewerStore.getState().diffTitle).toEqual({
-      label: expect.any(String),
-      fileCount: 1000,
-    });
+    await waitFor(() =>
+      expect(useWorkspaceViewerStore.getState().diffTitle).toEqual({
+        label: expect.any(String),
+        fileCount: 1000,
+      })
+    );
   });
 });
 
