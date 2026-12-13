@@ -64,6 +64,14 @@ describe("WorkspaceViewerModal — visibility", () => {
     render(<WorkspaceViewerModal />);
 
     expect(screen.getByTestId("workspace-name")).toBeInTheDocument();
+    // Text grows on a touchscreen across the viewer, and the title bar's
+    // icons grow with it.
+    expect(
+      screen.getByTestId("workspace-name").closest(".cy-touch-text")
+    ).not.toBeNull();
+    expect(
+      screen.getByTestId("workspace-name").closest(".cy-touch-toolbar")
+    ).not.toBeNull();
   });
 
   it("shows the explorer pane by default", () => {

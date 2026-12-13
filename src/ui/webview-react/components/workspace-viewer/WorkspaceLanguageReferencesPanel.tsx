@@ -195,7 +195,7 @@ export function WorkspaceLanguageReferencesPanel() {
         setShownView(null);
       }}
     >
-      <header className="cy-no-select flex items-center gap-2 border-b border-panel-border px-3 py-1.5">
+      <header className="cy-no-select cy-touch-toolbar flex items-center gap-2 border-b border-panel-border px-3 py-1.5">
         {/* Collapse on the far side from Close, like the other drawers. */}
         {isMobile && (
           <button

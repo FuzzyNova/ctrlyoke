@@ -609,5 +609,9 @@ describe("WorkspaceDiffPane commit details section", () => {
     expect(screen.getByText(/Jane Doe/)).toBeInTheDocument();
     expect(screen.getByText(/jane@example.com/)).toBeInTheDocument();
     expect(screen.getByText("abc1234567890")).toBeInTheDocument();
+    // The commit message reads one size larger on a touchscreen.
+    expect(
+      screen.getByText("This is the detailed description.").parentElement
+    ).toHaveClass("pointer-coarse:text-sm");
   });
 });

@@ -607,7 +607,7 @@ export const WorkspaceSourceControlPane: React.FC = () => {
   if (isMobile && mobileDiffVisible) {
     return (
       <div className="flex flex-col h-full overflow-hidden">
-        <div className="flex items-center gap-2 px-3 py-2 border-b border-panel-border shrink-0">
+        <div className="cy-touch-toolbar flex items-center gap-2 px-3 py-2 border-b border-panel-border shrink-0">
           <button
             onClick={handleDiffBack}
             aria-label="Back to source control"

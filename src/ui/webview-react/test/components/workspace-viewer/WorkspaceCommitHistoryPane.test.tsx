@@ -343,6 +343,47 @@ describe("WorkspaceCommitHistoryPane", () => {
     ).toBe(2);
   });
 
+  it("makes rows, hit areas and the graph touch-target tall on a touchscreen", () => {
+    const desktopMatchMedia = vi
+      .mocked(window.matchMedia)
+      .getMockImplementation();
+    vi.mocked(window.matchMedia).mockImplementation((query: string) => ({
+      matches: query.includes("pointer: coarse"),
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+    try {
+      const parent = {
+        ...commit,
+        hash: "parent",
+        shortHash: "parent0",
+        subject: "parent commit",
+        isHead: false,
+        refs: [],
+      };
+      renderPane([{ ...commit, parentHashes: ["parent"] }, parent]);
+
+      expect(commitRow().style.height).toBe("40px");
+      expect(
+        screen.getByTestId("commit-graph-surface").getAttribute("viewBox")
+      ).toMatch(/ 80$/);
+      // The node sits in the middle of the taller row.
+      expect(
+        screen
+          .getByTestId(`commit-graph-svg-${commit.hash}`)
+          .querySelector("circle")
+          ?.getAttribute("cy")
+      ).toBe("20");
+    } finally {
+      vi.mocked(window.matchMedia).mockImplementation(desktopMatchMedia!);
+    }
+  });
+
   it("falls back to a fixed lane cap before the pane width is measured", () => {
     // jsdom reports zero layout size until something stubs
     // getBoundingClientRect, so this exercises the pre-measurement fallback

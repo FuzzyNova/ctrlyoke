@@ -68,7 +68,7 @@ export const WorkspaceViewerHeader: React.FC<WorkspaceViewerHeaderProps> = ({
     : workspacePath;
 
   return (
-    <div className="flex items-center px-3 py-1.5 border-b border-panel-border bg-sidebar-bg shrink-0">
+    <div className="cy-touch-toolbar flex items-center px-3 py-1.5 border-b border-panel-border bg-sidebar-bg shrink-0">
       {/* Tab buttons — fixed left, never shrink */}
       <div className="flex items-center shrink-0" role="tablist">
         <button

@@ -37,6 +37,7 @@ import {
   type ParsedDiffFile,
 } from "@utils/rdvAdapter";
 import { Icon } from "../shared/Icon";
+import { WorkspaceDiffRefHeader } from "./WorkspaceDiffRefHeader";
 
 export const WorkspaceDiffPane: React.FC = () => {
   const selectedDiffPath = useWorkspaceViewerStore((s) => s.selectedDiffPath);
@@ -262,6 +263,12 @@ export const WorkspaceDiffPane: React.FC = () => {
     pagedGitRefDiff.refLabel,
     selectedRepoId,
   ]);
+  const handleDownloadClick = useCallback(() => {
+    void handleDownload();
+  }, [handleDownload]);
+  const toggleCommitDetails = useCallback(() => {
+    setCommitDetailsExpanded((expanded) => !expanded);
+  }, []);
 
   const handleFileHistoryBack = useCallback(() => {
     closeFileHistoryView();
@@ -271,7 +278,7 @@ export const WorkspaceDiffPane: React.FC = () => {
   if (fileHistoryActive && fileHistoryPath) {
     return (
       <div className="flex flex-col h-full overflow-hidden">
-        <div className="flex items-center gap-2 px-3 py-1.5 border-b border-panel-border shrink-0">
+        <div className="cy-touch-toolbar flex items-center gap-2 px-3 py-1.5 border-b border-panel-border shrink-0">
           <button
             type="button"
             onClick={handleFileHistoryBack}
@@ -326,91 +333,18 @@ export const WorkspaceDiffPane: React.FC = () => {
   if (diffRef !== null || worktreeDiffRequest !== null) {
     return (
       <div className="flex flex-col h-full overflow-hidden">
-        {/* Ref header banner */}
-        <div className="flex items-center justify-between px-3 py-1.5 border-b border-panel-border shrink-0">
-          <div className="flex items-center gap-2 min-w-0">
-            <Icon
-              name="git-commit"
-              className="shrink-0 text-sm text-editor-fg opacity-60"
-            />
-            <span className="text-xs font-semibold text-editor-fg truncate">
-              {activeDiffLabel}
-            </span>
-            <span className="text-xs text-editor-fg opacity-40 shrink-0">
-              {pagedGitRefDiff.totalCount === 1
-                ? "1 file"
-                : `${pagedGitRefDiff.totalCount} files`}
-            </span>
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            {pagedGitRefDiff.totalCount > 0 && (
-              <ExpandCollapseAllDiffsButton
-                anyDiffCollapsed={commitDiffsCollapsed}
-                onExpand={handleExpandAllDiffs}
-                onCollapse={handleCollapseAllDiffs}
-              />
-            )}
-            {diffRef !== null && (
-              <button
-                onClick={() => void handleDownload()}
-                disabled={downloading}
-                className="flex items-center gap-1 text-xs text-editor-fg opacity-60 hover:opacity-100 transition-opacity disabled:opacity-30"
-                title="Download as .diff file"
-              >
-                <Icon
-                  name={downloading ? "loading" : "cloud-download"}
-                  className={downloading ? "animate-spin" : undefined}
-                />
-                Download
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* Commit details (collapsible) */}
-        {pagedGitRefDiff.commitInfo && (
-          <div className="border-b border-panel-border shrink-0">
-            <button
-              onClick={() => setCommitDetailsExpanded((v) => !v)}
-              aria-label="Toggle commit details"
-              className="flex w-full items-center gap-1.5 px-3 py-1.5 text-left text-xs text-editor-fg hover:bg-list-hover-bg transition-colors"
-              title={
-                commitDetailsExpanded
-                  ? "Hide commit details"
-                  : "Show commit details"
-              }
-            >
-              <Icon
-                name="chevron-right"
-                className={`text-xs shrink-0 transition-transform duration-150 ${commitDetailsExpanded ? "rotate-90" : ""}`}
-              />
-              <span className="truncate font-medium">
-                {pagedGitRefDiff.commitInfo.subject}
-              </span>
-            </button>
-            {commitDetailsExpanded && (
-              <div className="px-3 pb-2 pl-7 text-xs text-editor-fg">
-                {pagedGitRefDiff.commitInfo.body && (
-                  <p className="whitespace-pre-wrap opacity-80 mb-2">
-                    {pagedGitRefDiff.commitInfo.body}
-                  </p>
-                )}
-                <div className="opacity-50 font-mono text-xxs space-y-0.5">
-                  <div>
-                    {pagedGitRefDiff.commitInfo.author} &lt;
-                    {pagedGitRefDiff.commitInfo.authorEmail}
-                    &gt;
-                  </div>
-                  <div>
-                    {pagedGitRefDiff.commitInfo.date} (
-                    {pagedGitRefDiff.commitInfo.relativeDate})
-                  </div>
-                  <div>{pagedGitRefDiff.commitInfo.hash}</div>
-                </div>
-              </div>
-            )}
-          </div>
-        )}
+        <WorkspaceDiffRefHeader
+          label={activeDiffLabel}
+          fileCount={pagedGitRefDiff.totalCount}
+          anyDiffCollapsed={commitDiffsCollapsed}
+          onExpandAll={handleExpandAllDiffs}
+          onCollapseAll={handleCollapseAllDiffs}
+          onDownload={diffRef !== null ? handleDownloadClick : undefined}
+          downloading={downloading}
+          commitInfo={pagedGitRefDiff.commitInfo}
+          commitDetailsExpanded={commitDetailsExpanded}
+          onToggleCommitDetails={toggleCommitDetails}
+        />
 
         {/* File list */}
         <div
@@ -445,87 +379,18 @@ export const WorkspaceDiffPane: React.FC = () => {
   if (diffFiles !== null) {
     return (
       <div className="flex flex-col h-full overflow-hidden">
-        {/* Ref header banner */}
-        <div className="flex items-center justify-between px-3 py-1.5 border-b border-panel-border shrink-0">
-          <div className="flex items-center gap-2 min-w-0">
-            <Icon
-              name="git-commit"
-              className="shrink-0 text-sm text-editor-fg opacity-60"
-            />
-            <span className="text-xs font-semibold text-editor-fg truncate">
-              {diffRefLabel}
-            </span>
-            <span className="text-xs text-editor-fg opacity-40 shrink-0">
-              {visibleFiles.length === 1
-                ? "1 file"
-                : `${visibleFiles.length} files`}
-            </span>
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            {visibleFiles.length > 0 && (
-              <ExpandCollapseAllDiffsButton
-                anyDiffCollapsed={commitDiffsCollapsed}
-                onExpand={handleExpandAllDiffs}
-                onCollapse={handleCollapseAllDiffs}
-              />
-            )}
-            <button
-              onClick={() => void handleDownload()}
-              disabled={downloading}
-              className="flex items-center gap-1 text-xs text-editor-fg opacity-60 hover:opacity-100 transition-opacity disabled:opacity-30"
-              title="Download as .diff file"
-            >
-              <Icon
-                name={downloading ? "loading" : "cloud-download"}
-                className={downloading ? "animate-spin" : undefined}
-              />
-              Download
-            </button>
-          </div>
-        </div>
-
-        {/* Commit details (collapsible) */}
-        {diffCommitInfo && (
-          <div className="border-b border-panel-border shrink-0">
-            <button
-              onClick={() => setCommitDetailsExpanded((v) => !v)}
-              aria-label="Toggle commit details"
-              className="flex w-full items-center gap-1.5 px-3 py-1.5 text-left text-xs text-editor-fg hover:bg-list-hover-bg transition-colors"
-              title={
-                commitDetailsExpanded
-                  ? "Hide commit details"
-                  : "Show commit details"
-              }
-            >
-              <Icon
-                name="chevron-right"
-                className={`text-xs shrink-0 transition-transform duration-150 ${commitDetailsExpanded ? "rotate-90" : ""}`}
-              />
-              <span className="truncate font-medium">
-                {diffCommitInfo.subject}
-              </span>
-            </button>
-            {commitDetailsExpanded && (
-              <div className="px-3 pb-2 pl-7 text-xs text-editor-fg">
-                {diffCommitInfo.body && (
-                  <p className="whitespace-pre-wrap opacity-80 mb-2">
-                    {diffCommitInfo.body}
-                  </p>
-                )}
-                <div className="opacity-50 font-mono text-xxs space-y-0.5">
-                  <div>
-                    {diffCommitInfo.author} &lt;{diffCommitInfo.authorEmail}
-                    &gt;
-                  </div>
-                  <div>
-                    {diffCommitInfo.date} ({diffCommitInfo.relativeDate})
-                  </div>
-                  <div>{diffCommitInfo.hash}</div>
-                </div>
-              </div>
-            )}
-          </div>
-        )}
+        <WorkspaceDiffRefHeader
+          label={diffRefLabel}
+          fileCount={visibleFiles.length}
+          anyDiffCollapsed={commitDiffsCollapsed}
+          onExpandAll={handleExpandAllDiffs}
+          onCollapseAll={handleCollapseAllDiffs}
+          onDownload={handleDownloadClick}
+          downloading={downloading}
+          commitInfo={diffCommitInfo}
+          commitDetailsExpanded={commitDetailsExpanded}
+          onToggleCommitDetails={toggleCommitDetails}
+        />
 
         {/* File list */}
         <div

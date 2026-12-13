@@ -756,7 +756,7 @@ export const WorkspaceExplorerPane: React.FC = () => {
       className="flex flex-col h-full w-full overflow-hidden cy-no-select"
     >
       {/* Navigation toolbar */}
-      <div className="flex items-center gap-1 px-2 py-1.5 border-b border-panel-border shrink-0">
+      <div className="cy-touch-toolbar flex items-center gap-1 px-2 py-1.5 border-b border-panel-border shrink-0">
         <button
           onClick={handleBack}
           disabled={parentPath === null}
@@ -958,7 +958,7 @@ export const WorkspaceExplorerPane: React.FC = () => {
   const fileEditorColumn = (
     <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden relative">
       {/* File toolbar */}
-      <div className="flex items-center gap-2 px-3 py-1 border-b border-panel-border shrink-0 min-h-9">
+      <div className="cy-touch-toolbar flex items-center gap-2 px-3 py-1 border-b border-panel-border shrink-0 min-h-9">
         {isMobile && (
           <button
             onClick={handleMobileBack}

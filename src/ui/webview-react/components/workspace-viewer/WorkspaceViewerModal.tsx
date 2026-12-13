@@ -75,7 +75,7 @@ export const WorkspaceViewerModal: React.FC = () => {
 
   return (
     <div
-      className={`absolute inset-0 z-drawer flex flex-col bg-sidebar-bg ${
+      className={`cy-touch-text absolute inset-0 z-drawer flex flex-col bg-sidebar-bg ${
         closing
           ? "animate-modal-exit"
           : isOpen

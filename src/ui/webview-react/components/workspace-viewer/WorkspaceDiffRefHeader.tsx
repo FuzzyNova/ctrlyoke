@@ -1,0 +1,119 @@
+import React from "react";
+import type { WorkspaceCommitInfo } from "@root/types/HostedWorkspaceViewerTypes";
+import { ExpandCollapseAllDiffsButton } from "@components/shared";
+import { reflowCommitBody } from "@utils/commitMessageReflow";
+import { Icon } from "../shared/Icon";
+
+interface WorkspaceDiffRefHeaderProps {
+  /** The commit, ref range or worktree the diff shows. */
+  label: string | null;
+  fileCount: number;
+  anyDiffCollapsed: boolean;
+  onExpandAll: () => void;
+  onCollapseAll: () => void;
+  /** Omit to hide Download (a worktree diff has no downloadable ref). */
+  onDownload?: () => void;
+  downloading: boolean;
+  commitInfo: WorkspaceCommitInfo | null;
+  commitDetailsExpanded: boolean;
+  onToggleCommitDetails: () => void;
+}
+
+/**
+ * The banner above a multi-file diff in Source Control: the ref and its file
+ * count, the expand/collapse-all and Download buttons, and the commit's
+ * collapsible message and metadata. On a touchscreen the banner is a touch
+ * toolbar, and the commit message reads one size larger than the rest of
+ * the viewer's text.
+ */
+export const WorkspaceDiffRefHeader: React.FC<WorkspaceDiffRefHeaderProps> = ({
+  label,
+  fileCount,
+  anyDiffCollapsed,
+  onExpandAll,
+  onCollapseAll,
+  onDownload,
+  downloading,
+  commitInfo,
+  commitDetailsExpanded,
+  onToggleCommitDetails,
+}) => (
+  <>
+    <div className="cy-touch-toolbar flex items-center justify-between px-3 py-1.5 border-b border-panel-border shrink-0">
+      <div className="flex items-center gap-2 min-w-0">
+        <Icon
+          name="git-commit"
+          className="shrink-0 text-sm text-editor-fg opacity-60"
+        />
+        <span className="text-xs font-semibold text-editor-fg truncate">
+          {label}
+        </span>
+        <span className="text-xs text-editor-fg opacity-40 shrink-0">
+          {fileCount === 1 ? "1 file" : `${fileCount} files`}
+        </span>
+      </div>
+      <div className="flex items-center gap-2 shrink-0">
+        {fileCount > 0 && (
+          <ExpandCollapseAllDiffsButton
+            anyDiffCollapsed={anyDiffCollapsed}
+            onExpand={onExpandAll}
+            onCollapse={onCollapseAll}
+          />
+        )}
+        {onDownload && (
+          <button
+            onClick={onDownload}
+            disabled={downloading}
+            className="flex items-center gap-1 text-xs text-editor-fg opacity-60 hover:opacity-100 transition-opacity disabled:opacity-30"
+            title="Download as .diff file"
+          >
+            <Icon
+              name={downloading ? "loading" : "cloud-download"}
+              className={downloading ? "animate-spin" : undefined}
+            />
+            Download
+          </button>
+        )}
+      </div>
+    </div>
+
+    {commitInfo && (
+      <div className="border-b border-panel-border shrink-0">
+        <button
+          onClick={onToggleCommitDetails}
+          aria-label="Toggle commit details"
+          className="flex w-full items-center gap-1.5 px-3 py-1.5 text-left text-xs text-editor-fg hover:bg-list-hover-bg transition-colors pointer-coarse:min-h-(--cy-touch-target) pointer-coarse:text-sm"
+          title={
+            commitDetailsExpanded
+              ? "Hide commit details"
+              : "Show commit details"
+          }
+        >
+          <Icon
+            name="chevron-right"
+            className={`text-xs shrink-0 transition-transform duration-150 ${commitDetailsExpanded ? "rotate-90" : ""}`}
+          />
+          <span className="truncate font-medium">{commitInfo.subject}</span>
+        </button>
+        {commitDetailsExpanded && (
+          <div className="px-3 pb-2 pl-7 text-xs text-editor-fg pointer-coarse:text-sm">
+            {commitInfo.body && (
+              <p className="whitespace-pre-wrap opacity-80 mb-2">
+                {reflowCommitBody(commitInfo.body)}
+              </p>
+            )}
+            <div className="opacity-50 font-mono text-xxs space-y-0.5">
+              <div>
+                {commitInfo.author} &lt;{commitInfo.authorEmail}&gt;
+              </div>
+              <div>
+                {commitInfo.date} ({commitInfo.relativeDate})
+              </div>
+              <div>{commitInfo.hash}</div>
+            </div>
+          </div>
+        )}
+      </div>
+    )}
+  </>
+);

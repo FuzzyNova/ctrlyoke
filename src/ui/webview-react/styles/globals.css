@@ -1351,6 +1351,7 @@ body.vscode-high-contrast-light {
     --cy-section-header-button: 32px;
     --cy-section-header-icon: 22px;
     --cy-editor-footer-icon: 20px;
+    --cy-toolbar-icon: 20px;
     --cy-select-trigger-height: calc(var(--cy-touch-target) - 4px);
   }
 
@@ -1383,13 +1384,33 @@ body.vscode-high-contrast-light {
     height: var(--cy-editor-footer-icon) !important;
   }
 
+  /* A toolbar row marked `.cy-touch-toolbar` (the workspace viewer's title
+     bar, file and directory toolbars, and diff headers): every icon in one of
+     its buttons takes --cy-toolbar-icon, and every button that has an icon is
+     at least a section header button tall. Text-only buttons, such as
+     breadcrumb segments, keep their height so a wrapped breadcrumb stays
+     compact. Carets and ExitButton's icon keep their size, as above. */
+  .cy-touch-toolbar
+    button
+    .codicon:not(
+      .codicon-chevron-down,
+      .codicon-chevron-up,
+      .cy-exit-button *
+    ) {
+    font-size: var(--cy-toolbar-icon) !important;
+  }
+  .cy-touch-toolbar button:has(.codicon) {
+    min-height: var(--cy-section-header-button);
+  }
+
   /* Touch typography. Tailwind's text-* utilities read --text-*, so
      redefining them on a container makes every text-xxs/xs/sm inside it one
      step larger. The scopes are the containers that grow on a touchscreen:
      section headers and panel title bars, the editor footer, the workflow
      switcher button, every dropdown popup and closed select, and any surface
      marked `.cy-touch-text` (the Steps, Workflow Properties and Prompt
-     Properties panels and the Global Settings and Search History drawers).
+     Properties panels, the Settings and Search History drawers, and the
+     workspace viewer).
      Popups portal to document.body, so they are scopes of their own.
      Use the text-* scale rather than arbitrary sizes such as text-[10px],
      which are fixed and do not grow. */

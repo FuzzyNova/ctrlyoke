@@ -8,6 +8,7 @@ import type {
 import { useCommitHistoryContextMenu } from "@hooks/useCommitHistoryContextMenu";
 import { useLongPress } from "@hooks/useLongPress";
 import { useElementTier } from "@hooks/useElementNarrow";
+import { useIsCoarsePointer } from "@hooks/useMediaQuery";
 import {
   usePagedCommitHistory,
   type PagedCommitHistoryController,
@@ -49,7 +50,17 @@ export interface WorkspaceCommitHistoryPaneProps {
 type HeadRelation =
   (typeof GIT_HEAD_RELATIONS)[keyof typeof GIT_HEAD_RELATIONS];
 
+/**
+ * A commit row's height, which the graph's curves, the hit areas and the
+ * virtualizer all share. On a touchscreen a row is a tap target, so it is
+ * --cy-touch-target tall; read it through `useCommitRowHeight`.
+ */
 const ROW_HEIGHT = 24;
+const TOUCH_ROW_HEIGHT = 40;
+
+function useCommitRowHeight(): number {
+  return useIsCoarsePointer() ? TOUCH_ROW_HEIGHT : ROW_HEIGHT;
+}
 const GRAPH_LANE_WIDTH = 14;
 const DESKTOP_INLINE_LANE_CAP = 5;
 const MOBILE_INLINE_LANE_CAP = 3;
@@ -78,26 +89,36 @@ function resolveLaneColorClass(
   return scmGraphBranchColorClass(lane.colorIndex);
 }
 
-function topTransitionPath(fromX: number, toX: number): string {
-  if (fromX === toX) return `M ${fromX} 0 V ${ROW_HEIGHT / 2}`;
+function topTransitionPath(
+  fromX: number,
+  toX: number,
+  rowHeight: number
+): string {
+  const midY = rowHeight / 2;
+  if (fromX === toX) return `M ${fromX} 0 V ${midY}`;
   const direction = toX > fromX ? 1 : -1;
-  const radius = Math.min(Math.abs(toX - fromX), ROW_HEIGHT / 2);
+  const radius = Math.min(Math.abs(toX - fromX), midY);
   const turnX = fromX + direction * radius;
   const sweep = direction > 0 ? 0 : 1;
-  return `M ${fromX} 0 V ${ROW_HEIGHT / 2 - radius} A ${radius} ${radius} 0 0 ${sweep} ${turnX} ${ROW_HEIGHT / 2} H ${toX}`;
+  return `M ${fromX} 0 V ${midY - radius} A ${radius} ${radius} 0 0 ${sweep} ${turnX} ${midY} H ${toX}`;
 }
 
-function bottomTransitionPath(fromX: number, toX: number): string {
-  if (fromX === toX) return `M ${fromX} ${ROW_HEIGHT / 2} V ${ROW_HEIGHT}`;
+function bottomTransitionPath(
+  fromX: number,
+  toX: number,
+  rowHeight: number
+): string {
+  const midY = rowHeight / 2;
+  if (fromX === toX) return `M ${fromX} ${midY} V ${rowHeight}`;
   const direction = toX > fromX ? 1 : -1;
-  const radius = Math.min(Math.abs(toX - fromX), ROW_HEIGHT / 2);
+  const radius = Math.min(Math.abs(toX - fromX), midY);
   const turnX = toX - direction * radius;
   const sweep = direction > 0 ? 1 : 0;
-  return `M ${fromX} ${ROW_HEIGHT / 2} H ${turnX} A ${radius} ${radius} 0 0 ${sweep} ${toX} ${ROW_HEIGHT}`;
+  return `M ${fromX} ${midY} H ${turnX} A ${radius} ${radius} 0 0 ${sweep} ${toX} ${rowHeight}`;
 }
 
-function straightBottomHalfPath(x: number): string {
-  return `M ${x} ${ROW_HEIGHT / 2} V ${ROW_HEIGHT}`;
+function straightBottomHalfPath(x: number, rowHeight: number): string {
+  return `M ${x} ${rowHeight / 2} V ${rowHeight}`;
 }
 
 function lanePathClass(lane: CommitGraphLane, trunkColorClass: string): string {
@@ -111,6 +132,7 @@ interface CommitGraphRowSvgProps {
   relation: HeadRelation;
   isSelected: boolean;
   rowTop: number;
+  rowHeight: number;
 }
 
 /** Draws a realized row inside the pane's single tall SVG surface. */
@@ -121,10 +143,11 @@ const CommitGraphRowSvg: React.FC<CommitGraphRowSvgProps> = ({
   relation,
   isSelected,
   rowTop,
+  rowHeight,
 }) => {
   const circleIndex = layout.laneIndex;
   const nodeX = laneX(circleIndex);
-  const nodeY = ROW_HEIGHT / 2;
+  const nodeY = rowHeight / 2;
   const nodeSource =
     layout.inputLanes[circleIndex] ??
     ({
@@ -149,7 +172,7 @@ const CommitGraphRowSvg: React.FC<CommitGraphRowSvgProps> = ({
       if (inputIndex === circleIndex) outputPointer += 1;
       return {
         key: `incoming-node-${inputIndex}`,
-        d: topTransitionPath(inputX, nodeX),
+        d: topTransitionPath(inputX, nodeX, rowHeight),
         lane,
       };
     }
@@ -161,7 +184,7 @@ const CommitGraphRowSvg: React.FC<CommitGraphRowSvgProps> = ({
       outputPointer += 1;
       return {
         key: `incoming-${inputIndex}-${outputIndex}`,
-        d: topTransitionPath(inputX, laneX(outputIndex)),
+        d: topTransitionPath(inputX, laneX(outputIndex), rowHeight),
         lane,
       };
     }
@@ -220,8 +243,8 @@ const CommitGraphRowSvg: React.FC<CommitGraphRowSvgProps> = ({
       key: `outgoing-${outputIndex}`,
       d:
         nodeParentIndex >= 0
-          ? bottomTransitionPath(nodeX, outputX)
-          : straightBottomHalfPath(outputX),
+          ? bottomTransitionPath(nodeX, outputX, rowHeight)
+          : straightBottomHalfPath(outputX, rowHeight),
       lane,
     };
   });
@@ -293,6 +316,7 @@ interface CommitGraphHitAreaProps {
   relation: HeadRelation;
   isSelected: boolean;
   rowTop: number;
+  rowHeight: number;
   onClick: (commit: WorkspaceCommitLogEntry) => void;
   onContextMenu: (e: React.MouseEvent, commit: WorkspaceCommitLogEntry) => void;
   onLongPressContextMenu: (
@@ -309,6 +333,7 @@ const CommitGraphHitArea: React.FC<CommitGraphHitAreaProps> = ({
   relation,
   isSelected,
   rowTop,
+  rowHeight,
   onClick,
   onContextMenu,
   onLongPressContextMenu,
@@ -318,7 +343,7 @@ const CommitGraphHitArea: React.FC<CommitGraphHitAreaProps> = ({
     ignoreNextClickRef.current = true;
     onLongPressContextMenu(x, y, commit);
   });
-  const rowClass = `flex items-center justify-center h-6 transition-colors ${
+  const rowClass = `flex items-center justify-center transition-colors ${
     isSelected
       ? "bg-list-active-bg"
       : `hover:bg-list-hover-bg${commit.isHead ? " bg-list-active-bg/40" : ""}`
@@ -329,7 +354,7 @@ const CommitGraphHitArea: React.FC<CommitGraphHitAreaProps> = ({
       className={rowClass}
       style={{
         width: graphWidth,
-        height: ROW_HEIGHT,
+        height: rowHeight,
         top: rowTop,
         left: 0,
         position: "absolute",
@@ -391,6 +416,7 @@ const CommitHistoryVirtualizedRows: React.FC<
   onContextMenu,
   onLongPressContextMenu,
 }) => {
+  const rowHeight = useCommitRowHeight();
   const getCommit = useCallback(
     (index: number): WorkspaceCommitLogEntry | undefined => commits[index],
     [commits]
@@ -403,9 +429,9 @@ const CommitHistoryVirtualizedRows: React.FC<
   const { rowVirtualizer } = useVirtualizedListFoundation({
     count: controller.totalCount,
     scrollContainerRef,
-    estimateSize: () => ROW_HEIGHT,
+    estimateSize: () => rowHeight,
     overscan: GRAPH_OVERSCAN,
-    layoutResetKey: `${controller.listingId ?? "pending"}:${controller.pageSize}`,
+    layoutResetKey: `${controller.listingId ?? "pending"}:${controller.pageSize}:${rowHeight}`,
     rangeNotificationKey: controller.listingId ?? "commit-history-pending",
     onRangeChange,
     getItemKey,
@@ -423,13 +449,13 @@ const CommitHistoryVirtualizedRows: React.FC<
           (_unused, index) => ({
             index,
             key: getItemKey(index),
-            start: index * ROW_HEIGHT,
+            start: index * rowHeight,
           })
         )
       : measuredVirtualItems;
   const totalHeight = Math.max(
     rowVirtualizer.getTotalSize(),
-    controller.totalCount * ROW_HEIGHT
+    controller.totalCount * rowHeight
   );
 
   return (
@@ -471,6 +497,7 @@ const CommitHistoryVirtualizedRows: React.FC<
                 relation={relationForIndex(commits, virtualRow.index)}
                 isSelected={diffRef === `~${commit.hash}`}
                 rowTop={virtualRow.start}
+                rowHeight={rowHeight}
               />
             );
           })}
@@ -490,6 +517,7 @@ const CommitHistoryVirtualizedRows: React.FC<
               relation={relationForIndex(commits, virtualRow.index)}
               isSelected={diffRef === `~${commit.hash}`}
               rowTop={virtualRow.start}
+              rowHeight={rowHeight}
               onClick={onClick}
               onContextMenu={onContextMenu}
               onLongPressContextMenu={onLongPressContextMenu}
@@ -516,7 +544,7 @@ const CommitHistoryVirtualizedRows: React.FC<
             className="absolute right-0"
             style={{
               top: virtualRow.start,
-              minHeight: ROW_HEIGHT,
+              minHeight: rowHeight,
               left: graphRailWidth,
             }}
           >
@@ -525,14 +553,15 @@ const CommitHistoryVirtualizedRows: React.FC<
                 commit={commit}
                 colorClass={presentation.nodeColorClass}
                 isSelected={diffRef === `~${commit.hash}`}
+                rowHeight={rowHeight}
                 onClick={onClick}
                 onContextMenu={onContextMenu}
                 onLongPressContextMenu={onLongPressContextMenu}
               />
             ) : (
               <div
-                className="flex h-6 items-center px-2 text-xs text-editor-fg opacity-40"
-                style={{ height: ROW_HEIGHT }}
+                className="flex items-center px-2 text-xs text-editor-fg opacity-40"
+                style={{ height: rowHeight }}
               >
                 Loading…
               </div>
@@ -597,6 +626,7 @@ interface CommitRowProps {
   commit: WorkspaceCommitLogEntry;
   colorClass: string;
   isSelected: boolean;
+  rowHeight: number;
   onClick: (commit: WorkspaceCommitLogEntry) => void;
   onContextMenu: (e: React.MouseEvent, commit: WorkspaceCommitLogEntry) => void;
   onLongPressContextMenu: (
@@ -610,6 +640,7 @@ const CommitRow: React.FC<CommitRowProps> = ({
   commit,
   colorClass,
   isSelected,
+  rowHeight,
   onClick,
   onContextMenu,
   onLongPressContextMenu,
@@ -623,7 +654,7 @@ const CommitRow: React.FC<CommitRowProps> = ({
   return (
     <button
       data-testid={`commit-row-${commit.hash}`}
-      className={`cy-list-row flex items-center gap-2 px-2 text-left transition-colors w-full min-w-0 h-6 overflow-hidden ${
+      className={`cy-list-row flex items-center gap-2 px-2 text-left transition-colors w-full min-w-0 overflow-hidden ${
         isSelected
           ? "cy-list-row-selected bg-list-active-bg"
           : `hover:bg-list-hover-bg${commit.isHead ? " bg-list-active-bg/40" : ""}`
@@ -638,7 +669,7 @@ const CommitRow: React.FC<CommitRowProps> = ({
       }}
       onContextMenu={(e) => onContextMenu(e, commit)}
       {...longPressHandlers}
-      style={{ height: ROW_HEIGHT }}
+      style={{ height: rowHeight }}
       title={`${commit.hash}\n${commit.subject}\n${commit.author} · ${commit.relativeDate}${
         commit.pushed ? "" : "\nNot yet pushed"
       }`}
@@ -854,7 +885,7 @@ export const WorkspaceCommitHistoryPane: React.FC<
 
   return (
     <div className="flex h-full min-h-0 flex-col cy-no-select">
-      <div className="flex items-center justify-between gap-2 px-3 py-1.5 shrink-0">
+      <div className="cy-touch-toolbar flex items-center justify-between gap-2 px-3 py-1.5 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
           <span className="text-xs font-semibold uppercase text-editor-fg opacity-60">
             History
@@ -876,10 +907,12 @@ export const WorkspaceCommitHistoryPane: React.FC<
         </div>
         <button
           onClick={handleRefresh}
-          className="codicon codicon-refresh text-xs text-editor-fg opacity-60 hover:opacity-100 transition-opacity shrink-0"
+          className="flex shrink-0 items-center text-editor-fg opacity-60 transition-opacity hover:opacity-100"
           title="Refresh commit history"
           aria-label="Refresh commit history"
-        />
+        >
+          <Icon name="refresh" className="text-xs" />
+        </button>
       </div>
 
       {detached && (

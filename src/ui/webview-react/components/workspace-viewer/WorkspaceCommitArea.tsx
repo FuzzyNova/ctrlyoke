@@ -11,6 +11,11 @@ import {
 import { Icon } from "../shared/Icon";
 import { RepoSelect } from "./RepoSelect";
 
+/** Push and Pull. On a touchscreen they, Commit and the generate button are
+ *  as tall as a text field. */
+const SYNC_BUTTON_CLASS =
+  "flex w-full items-center justify-center gap-1 rounded-sm border border-btn-border bg-btn-secondary-bg px-2 py-1 text-xs text-btn-secondary-fg transition-colors hover:bg-btn-secondary-hover disabled:opacity-50 pointer-coarse:min-h-(--cy-input-height)";
+
 interface WorkspaceCommitAreaProps {
   incomingCommitCount: number;
   onRefresh: () => Promise<unknown>;
@@ -210,7 +215,7 @@ export const WorkspaceCommitArea: React.FC<WorkspaceCommitAreaProps> = ({
           onClick={handlePush}
           disabled={pushing}
           aria-label="Push commits"
-          className="flex w-full items-center justify-center gap-1 rounded-sm border border-btn-border bg-btn-secondary-bg px-2 py-1 text-xs text-btn-secondary-fg transition-colors hover:bg-btn-secondary-hover disabled:opacity-50"
+          className={SYNC_BUTTON_CLASS}
         >
           {pushing ? (
             <Icon name="loading" className="animate-spin" />
@@ -224,7 +229,7 @@ export const WorkspaceCommitArea: React.FC<WorkspaceCommitAreaProps> = ({
           onClick={handlePull}
           disabled={pulling}
           aria-label="Pull commits"
-          className="flex w-full items-center justify-center gap-1 rounded-sm border border-btn-border bg-btn-secondary-bg px-2 py-1 text-xs text-btn-secondary-fg transition-colors hover:bg-btn-secondary-hover disabled:opacity-50"
+          className={SYNC_BUTTON_CLASS}
         >
           {pulling ? (
             <Icon name="loading" className="animate-spin" />
@@ -279,7 +284,7 @@ export const WorkspaceCommitArea: React.FC<WorkspaceCommitAreaProps> = ({
               : "Generate commit message"
           }
           data-testid="generate-commit-message-btn"
-          className="shrink-0 w-8 flex items-center justify-center self-stretch rounded-sm border border-btn-border bg-btn-secondary-bg text-btn-secondary-fg transition-colors hover:bg-btn-secondary-hover"
+          className="shrink-0 w-8 pointer-coarse:w-(--cy-input-height) flex items-center justify-center self-stretch rounded-sm border border-btn-border bg-btn-secondary-bg text-btn-secondary-fg transition-colors hover:bg-btn-secondary-hover"
         >
           {generatingCommitMessage ? (
             <Icon name="stop-circle" />
@@ -295,7 +300,7 @@ export const WorkspaceCommitArea: React.FC<WorkspaceCommitAreaProps> = ({
       <button
         onClick={handleCommit}
         disabled={commitMessage.trim() === "" || committing}
-        className="flex w-full items-center justify-center gap-1 rounded-sm border border-btn-border bg-btn-bg px-3 py-1 text-xs text-btn-fg transition-opacity hover:opacity-80 disabled:cursor-not-allowed disabled:opacity-40"
+        className="flex w-full items-center justify-center gap-1 rounded-sm border border-btn-border bg-btn-bg px-3 py-1 text-xs text-btn-fg transition-opacity hover:opacity-80 disabled:cursor-not-allowed disabled:opacity-40 pointer-coarse:min-h-(--cy-input-height)"
       >
         {committing ? (
           <Icon name="loading" className="animate-spin" />

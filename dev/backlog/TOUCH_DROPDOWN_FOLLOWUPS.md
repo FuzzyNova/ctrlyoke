@@ -30,11 +30,12 @@ would stack sooner on phones).
 
 ## Still to check
 
-- **Other surfaces without touch text**: the workspace viewer and the collapsed
-  `StepChipRail` are not `.cy-touch-text` scopes. Check each on a phone before
-  adding it: text should grow only where the controls around it did. (The
-  Steps panel is one; its constraints for the planned virtualization are in
-  `WORKFLOW_STEP_PANEL_IMPROVEMENTS.md`, "Touch sizing".)
+- **Other surfaces without touch text**: the collapsed `StepChipRail` is not
+  a `.cy-touch-text` scope. Check it on a phone before adding it: text should
+  grow only where the controls around it did. (The Steps panel and the
+  workspace viewer are scopes; the Steps panel's constraints for the planned
+  virtualization are in `WORKFLOW_STEP_PANEL_IMPROVEMENTS.md`, "Touch
+  sizing".)
 - **Hover-only row controls**: the steps panel's set-start-position button
   and drag grabber appear only on hover, so a phone shows them only after a
   tap. That is acceptable because the step's long-press menu
