@@ -78,6 +78,7 @@ import { useAttachmentTokenCount } from "@hooks/useAttachmentTokenCount";
 import { isTouchContextMenuEvent } from "@hooks/useLongPress";
 import { Icon } from "../shared/Icon";
 import { ButtonGroupButton } from "../shared/ButtonGroupButton";
+import { WorkspaceLanguageReferencesBar } from "./WorkspaceLanguageReferencesPanel";
 import { PromptTokenCount } from "../shared/PromptTokenCount";
 
 /**
@@ -165,15 +166,6 @@ export const WorkspaceExplorerPane: React.FC = () => {
     (s) => s.setMobileEditorVisible
   );
   const openToFileHistory = useWorkspaceViewerStore((s) => s.openToFileHistory);
-  const hasLanguageReferences = useWorkspaceViewerStore(
-    (s) => s.languageReferences !== null
-  );
-  const languageReferenceCount = useWorkspaceViewerStore(
-    (s) => s.languageReferences?.results?.length
-  );
-  const setLanguageReferencesPanelOpen = useWorkspaceViewerStore(
-    (s) => s.setLanguageReferencesPanelOpen
-  );
   const setError = useWorkspaceViewerStore((s) => s.setError);
 
   const pendingNavigation = useWorkspaceViewerStore((s) => s.pendingNavigation);
@@ -1063,20 +1055,6 @@ export const WorkspaceExplorerPane: React.FC = () => {
           )
         )}
         <div className="ml-auto flex shrink-0 items-center gap-2">
-          {/* On mobile the references panel covers the viewer, so it hides
-              once a reference is opened; this brings the results back. */}
-          {isMobile && hasLanguageReferences && (
-            <button
-              type="button"
-              onClick={() => setLanguageReferencesPanelOpen(true)}
-              className="flex shrink-0 items-center gap-1 px-2 py-1 text-xs rounded-sm border border-btn-border bg-btn-secondary-bg text-btn-secondary-fg hover:bg-btn-secondary-hover"
-              title="Show references"
-              aria-label="Show references"
-            >
-              <Icon name="references" />
-              {languageReferenceCount}
-            </button>
-          )}
           {(showPreviewToggle || selectedFileActions) && (
             <div
               className={`cy-button-group ${btnSize.groupContainer}`}
@@ -1128,6 +1106,8 @@ export const WorkspaceExplorerPane: React.FC = () => {
           )}
         </div>
       </div>
+
+      {isMobile && <WorkspaceLanguageReferencesBar />}
 
       {externalChange !== undefined && (
         <div

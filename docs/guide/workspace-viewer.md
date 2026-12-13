@@ -161,7 +161,9 @@ approval, a note under the editor says so.
 
 **Find All References** opens a **References** panel beside the editor (over it,
 on a phone) listing each result by file and line. Select a result to jump to
-it, or **Add reference to ctrlyoke** to use it in a prompt.
+it, or **Add reference to ctrlyoke** to use it in a prompt. On a phone the panel
+hides when you jump to a result; select the **References** row under the
+editor's buttons to bring it back.
 
 **Rename Symbol** asks for the new name. If the rename would change files you
 don't have open, the viewer lists them and asks you to confirm with **Apply

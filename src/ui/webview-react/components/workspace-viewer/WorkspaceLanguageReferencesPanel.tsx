@@ -134,6 +134,66 @@ function ReferenceRow({
   );
 }
 
+function summarizeReferences(
+  results: LanguageReferenceResult[] | null,
+  fileCount: number
+): string {
+  if (!results) return "Searching…";
+  return `${results.length} ${results.length === 1 ? "result" : "results"} in ${fileCount} ${fileCount === 1 ? "file" : "files"}`;
+}
+
+function ReferencesTitle({ symbolName }: { symbolName: string | null }) {
+  return symbolName ? (
+    <>
+      References to <code className="font-mono">{symbolName}</code>
+    </>
+  ) : (
+    "References"
+  );
+}
+
+/**
+ * On mobile the References panel covers the viewer and hides once a result
+ * is opened. This row, under the file toolbar, names the search and brings
+ * the panel back. Desktop shows the panel beside the editor, so it has none.
+ */
+export function WorkspaceLanguageReferencesBar() {
+  const view = useWorkspaceViewerStore((state) => state.languageReferences);
+  const setPanelOpen = useWorkspaceViewerStore(
+    (state) => state.setLanguageReferencesPanelOpen
+  );
+  const results = view?.results ?? null;
+  const fileCount = useMemo(
+    () => (results ? groupByFile(results).length : 0),
+    [results]
+  );
+  if (!view) return null;
+  const symbolName = results
+    ? languageReferenceSymbolName(view.origin, results)
+    : null;
+
+  return (
+    <div className="cy-no-select cy-touch-toolbar shrink-0 border-b border-panel-border">
+      <button
+        type="button"
+        className="flex min-h-(--cy-touch-target) w-full items-center gap-2 px-3 py-1 text-left text-sm hover:bg-list-hover-bg"
+        aria-label="Show references"
+        title="Show references"
+        onClick={() => setPanelOpen(true)}
+      >
+        <Icon name="references" />
+        <span className="min-w-0 flex-1 truncate">
+          <ReferencesTitle symbolName={symbolName} />
+        </span>
+        <span className="shrink-0 text-xs text-description-fg">
+          {view.error ? "Failed" : summarizeReferences(results, fileCount)}
+        </span>
+        <Icon name="chevron-left" />
+      </button>
+    </div>
+  );
+}
+
 export function WorkspaceLanguageReferencesPanel() {
   const liveView = useWorkspaceViewerStore((state) => state.languageReferences);
   const panelOpen = useWorkspaceViewerStore(
@@ -176,9 +236,7 @@ export function WorkspaceLanguageReferencesPanel() {
   const symbolName = results
     ? languageReferenceSymbolName(view.origin, results)
     : null;
-  const summary = results
-    ? `${results.length} ${results.length === 1 ? "result" : "results"} in ${groups.length} ${groups.length === 1 ? "file" : "files"}`
-    : "Searching…";
+  const summary = summarizeReferences(results, groups.length);
 
   return (
     <section
@@ -210,13 +268,7 @@ export function WorkspaceLanguageReferencesPanel() {
         )}
         <div className="min-w-0 flex-1">
           <h2 className="truncate text-sm font-medium">
-            {symbolName ? (
-              <>
-                References to <code className="font-mono">{symbolName}</code>
-              </>
-            ) : (
-              "References"
-            )}
+            <ReferencesTitle symbolName={symbolName} />
           </h2>
           <p className="truncate text-xs text-description-fg" role="status">
             {summary}

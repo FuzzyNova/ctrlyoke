@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  WorkspaceLanguageReferencesBar,
   WorkspaceLanguageReferencesPanel,
   referencePreviewParts,
 } from "@components/workspace-viewer/WorkspaceLanguageReferencesPanel";
@@ -173,5 +174,31 @@ describe("referencePreviewParts", () => {
     const parts = referencePreviewParts(line, 60, 66);
     expect(parts.before).toBe(`…${"x".repeat(24)}`);
     expect(parts.match).toBe("target");
+  });
+});
+
+describe("workspace language references bar", () => {
+  beforeEach(() => {
+    useWorkspaceViewerStore.getState().reset();
+  });
+
+  it("renders nothing without a search", () => {
+    const { container } = render(<WorkspaceLanguageReferencesBar />);
+    expect(container.firstChild).toBeNull();
+  });
+
+  it("names the search and reopens the panel", () => {
+    showResults({ path: "src/App.tsx", line: 9 });
+    useWorkspaceViewerStore.getState().setLanguageReferencesPanelOpen(false);
+    render(<WorkspaceLanguageReferencesBar />);
+
+    const bar = screen.getByRole("button", { name: "Show references" });
+    expect(bar.textContent).toContain("References to isMobile");
+    expect(bar.textContent).toContain("3 results in 2 files");
+
+    fireEvent.click(bar);
+    expect(useWorkspaceViewerStore.getState().languageReferencesPanelOpen).toBe(
+      true
+    );
   });
 });
