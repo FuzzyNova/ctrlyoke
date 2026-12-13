@@ -22,7 +22,7 @@ interface CopyButtonProps {
 export function CopyButton({
   text,
   label,
-  className = "icon-btn py-0 px-0.5",
+  className = "icon-btn cy-touch-hit py-0 px-0.5",
   iconClassName = "text-xxs",
 }: CopyButtonProps) {
   const [copied, setCopied] = useState(false);

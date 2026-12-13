@@ -628,10 +628,16 @@ describe("WorkflowStepsPanel keyboard shortcuts", () => {
     for (const number of ["1", "2"]) {
       expect(within(screen.getByRole("listbox")).getByText(number)).toHaveClass(
         "w-[26px]",
+        "pointer-coarse:w-8",
         "justify-center",
         "text-sm"
       );
     }
+    // The panel is a touch-text scope, so text-sm grows on a touchscreen and
+    // the number column widens with it.
+    expect(
+      screen.getByRole("listbox").closest(".cy-touch-text")
+    ).not.toBeNull();
   });
 
   it("shows compact runtime stats for failed steps", () => {

@@ -435,7 +435,7 @@ export const FinalStepFooter: React.FC<FinalStepFooterProps> = ({
           {hasFinalStep && !isReadOnly && (
             <button
               type="button"
-              className={`icon-btn py-0 px-1 ${isDisabled ? "text-warning-fg hover:text-warning-fg" : ""}`}
+              className={`icon-btn cy-section-header-btn ${isDisabled ? "text-warning-fg hover:text-warning-fg" : ""}`}
               onClick={(e) => {
                 e.stopPropagation();
                 onToggleEnabled();
@@ -460,7 +460,7 @@ export const FinalStepFooter: React.FC<FinalStepFooterProps> = ({
           {hasFinalStep && (
             <button
               type="button"
-              className="icon-btn py-0 px-1"
+              className="icon-btn cy-section-header-btn"
               onClick={(e) => {
                 e.stopPropagation();
                 onToggleExpanded();

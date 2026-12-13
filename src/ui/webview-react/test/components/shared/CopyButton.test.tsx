@@ -34,6 +34,13 @@ describe("CopyButton", () => {
     expect(button.querySelector(".codicon-copy")).not.toBeNull();
   });
 
+  it("has a touch-sized hit area by default", () => {
+    render(<CopyButton text="x" label="Copy session ID" />);
+    expect(screen.getByRole("button", { name: "Copy session ID" })).toHaveClass(
+      "cy-touch-hit"
+    );
+  });
+
   it("does not let the click reach a clickable parent row", async () => {
     vi.mocked(writeClipboardText).mockResolvedValue();
     const onRowClick = vi.fn();

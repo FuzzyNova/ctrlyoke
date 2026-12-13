@@ -606,6 +606,45 @@ within a short window counts as manual. A scroll event with no recent user input
 
 ---
 
+## Touch sizing: constraints for Parts 2, 2b, 4 and 5
+
+The panel already grows on a touchscreen (`pointer: coarse`, done 2026-12-13). Anything built
+here has to keep that working, and every height estimate has to allow for it.
+
+- **Row height depends on the pointer type.** `WorkflowStepsPanel`'s root is a `.cy-touch-text`
+  scope, so on touch `text-xxs`/`text-xs`/`text-sm` are 12/14/16px instead of 10/12/14px. A done
+  prompt row (title, harness line, stats line) measured 76px on a 375px touch viewport. Measure
+  the desktop height and every new row kind on both before writing estimates. Part 4's
+  per-item estimates, Part 2's accordion cap ("5 × 22px") and Part 2b's divider estimate must
+  read the pointer type, the way the workflow dropdown does
+  (`hooks/useWorkflowRowHeightEstimate.ts` over `useIsCoarsePointer`). A single desktop
+  constant would come up short on every touch row, and the instructions bullet on
+  `WORKFLOW_DROPDOWN_ROW_HEIGHT_ESTIMATE` explains why a short estimate is the harmful
+  direction (the scrollbar lies and `scrollToIndex` lands short, which Part 5 relies on).
+- **Drive heights from CSS variables, not literals.** If attempt rows get a touch height, put
+  it in a variable (for example `--cy-step-attempt-row-height`, defined beside
+  `--cy-touch-target` in `globals.css`) and derive the accordion's `max-height` from it
+  (`calc(5 * var(...))`), so the cap and the rows can't disagree. JS estimates then mirror the
+  same two values.
+- **Small icon buttons use `.cy-touch-hit`, which doesn't change height.** It centres an
+  invisible box of at least `--cy-touch-target` on the button, so the session copy button and
+  the set-start-position button are tappable without making the row taller, and estimates
+  stay valid. Use it for icon buttons inside dense rows (attempt-row actions, the divider).
+  Two catches: it sets `position: relative`, and a parent with `overflow: hidden` clips the box
+  (`WorkflowStepItem`'s content column is one). A whole row that is itself the click target
+  (an attempt row, a pass row) should instead have a real touch-sized `min-height`.
+- **Nothing that matters may be hover-only.** The set-start-position button and the drag
+  grabber are `opacity-0 group-hover:opacity-100`, so on a phone they show only after a tap
+  leaves sticky hover. The accordion chevron and the header's navigate label must be always
+  visible.
+- **The number column is 26px, 32px on touch** (`WorkflowStepRow`: `w-[26px]
+pointer-coarse:w-8`). Indent attempt rows and pass dividers with the same classes, never a
+  hard-coded 26px, or they misalign on a phone.
+- **The final-step bar** is a fixed `h-[39px]`, and its buttons are `cy-section-header-btn`
+  (24px, 32px on touch). Pass mode in the footer must keep the bar at that height.
+- **The collapsed `StepChipRail` is not a touch-text scope.** It returns before the panel root
+  that carries `.cy-touch-text`. The chip-rail follow-ups need their own touch pass.
+
 ## Phasing
 
 Each phase ships on its own, with tests and a `CHANGELOG.md` **Changed** entry where users

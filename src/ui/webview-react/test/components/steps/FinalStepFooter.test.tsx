@@ -86,6 +86,16 @@ describe("FinalStepFooter", () => {
     expect(toggle.querySelector(".codicon-check")).toBeInTheDocument();
   });
 
+  it("sizes its bar buttons like a section header's, so they grow on touch", () => {
+    render(<FinalStepFooter {...buildProps()} isReadOnly={false} />);
+
+    for (const name of ["Disable final step", /final step details/]) {
+      expect(screen.getByRole("button", { name })).toHaveClass(
+        "cy-section-header-btn"
+      );
+    }
+  });
+
   it("shows the disabled state by icon, toggle and tooltip, not a label", () => {
     render(
       <FinalStepFooter

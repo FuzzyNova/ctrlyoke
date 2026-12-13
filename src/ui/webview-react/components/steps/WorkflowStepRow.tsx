@@ -358,7 +358,7 @@ export function WorkflowStepRowFrame({
       {/* In-view rows draw a bar on the number column's left edge, flush
           against the identity rail (as the chip rail and final step footer do). */}
       <div
-        className={`relative shrink-0 w-[26px] flex items-start justify-center pt-2 text-sm select-none ${
+        className={`relative shrink-0 w-[26px] pointer-coarse:w-8 flex items-start justify-center pt-2 text-sm select-none ${
           isInOutputView ? "text-foreground" : "text-description-fg"
         }`}
         style={displacementStyle}
