@@ -577,7 +577,10 @@ async function main() {
     target: "node22",
     mainFields,
     outfile: "out/cli.js",
-    external: ["node-pty"], // optional native dep; not used by CLI paths
+    // Native; loaded lazily for embedded-terminal steps. The npm package
+    // declares it as a dependency (NPM_RUNTIME_DEPENDENCIES in
+    // scripts/build-npm-package.mjs).
+    external: ["node-pty"],
     metafile: true,
     plugins: [copyServerPlugin, nodeBundleVscodeGuardPlugin("cli")],
     logLevel: "silent",

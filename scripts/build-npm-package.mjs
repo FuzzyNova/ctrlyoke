@@ -8,9 +8,10 @@
  * Run after a production build (`npm run build:extension`, or `npm run package`
  * in release.yml). The package reuses the extension's `out/` layout because the
  * CLI finds its runtime assets relative to the package root
- * (`NodePlatformAdapter.getExtensionPath()`). It gets a generated package.json with no
- * dependencies; the root package.json is extension-only and is never published.
- * See dev/backlog/CLI_DISTRIBUTION_PLAN.md §3.2.
+ * (`NodePlatformAdapter.getExtensionPath()`). It gets a generated package.json;
+ * the root package.json is extension-only and is never published. Everything
+ * is bundled except the native modules in NPM_RUNTIME_DEPENDENCIES.
+ * See dev/implemented/CLI_DISTRIBUTION_PLAN.md §3.2.
  */
 
 import fs from "node:fs";
@@ -58,6 +59,31 @@ export const NPM_PACKAGE_ENTRIES = [
   "THIRD_PARTY_NOTICES.md",
 ];
 
+/**
+ * Native modules esbuild leaves external (esbuild.js) that the CLI loads at
+ * runtime, so npm must install them next to the package. node-pty runs every
+ * embedded-terminal step, including those the headless server starts, and
+ * ships prebuilt binaries for all six platforms, so installing it compiles
+ * nothing. Each one is pinned to the exact version in the root lockfile: the
+ * one the release's tests ran against.
+ */
+export const NPM_RUNTIME_DEPENDENCIES = ["node-pty"];
+
+/** `{ name: exactVersion }` for NPM_RUNTIME_DEPENDENCIES, from package-lock.json. */
+export function npmRuntimeDependencies(rootLock) {
+  return Object.fromEntries(
+    NPM_RUNTIME_DEPENDENCIES.map((name) => {
+      const version = rootLock?.packages?.[`node_modules/${name}`]?.version;
+      if (!version) {
+        throw new Error(
+          `build-npm-package: package-lock.json has no node_modules/${name}. Run npm install first.`
+        );
+      }
+      return [name, version];
+    })
+  );
+}
+
 /** Build output that must not ship: source maps and dev-only sources. */
 function isShippable(relativePath) {
   return !relativePath.endsWith(".map");
@@ -79,7 +105,7 @@ export function npmRepository(repository) {
 }
 
 /** The published package.json, derived from the root one. */
-export function buildNpmPackageJson(rootPackage) {
+export function buildNpmPackageJson(rootPackage, rootLock) {
   return {
     name: NPM_PACKAGE_NAME,
     version: rootPackage.version,
@@ -95,6 +121,7 @@ export function buildNpmPackageJson(rootPackage) {
       "ctrlyoke-mcp": "out/mcp-server.js",
     },
     engines: { node: rootPackage.engines.node },
+    dependencies: npmRuntimeDependencies(rootLock),
     files: [
       "out/",
       "bin/",
@@ -134,7 +161,10 @@ export function buildNpmPackage({
   }
   fs.copyFileSync(NPM_README_SOURCE, path.join(outDir, "README.md"));
 
-  const npmPackage = buildNpmPackageJson(rootPackage);
+  const rootLock = JSON.parse(
+    fs.readFileSync(path.join(rootDir, "package-lock.json"), "utf8")
+  );
+  const npmPackage = buildNpmPackageJson(rootPackage, rootLock);
   fs.writeFileSync(
     path.join(outDir, "package.json"),
     `${JSON.stringify(npmPackage, null, 2)}\n`

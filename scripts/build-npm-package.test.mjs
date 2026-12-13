@@ -1,4 +1,4 @@
-// Guards the npm package from dev/backlog/CLI_DISTRIBUTION_PLAN.md §3.2: the
+// Guards the npm package from dev/implemented/CLI_DISTRIBUTION_PLAN.md §3.2: the
 // generated manifest, the packed file list, and an installed tarball that
 // actually runs `ctrlyoke --version` and `ctrlyoke validate`.
 import assert from "node:assert/strict";
@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import {
   NPM_PACKAGE_ENTRIES,
   NPM_PACKAGE_NAME,
+  NPM_RUNTIME_DEPENDENCIES,
   buildNpmPackage,
   buildNpmPackageJson,
 } from "./build-npm-package.mjs";
@@ -22,6 +23,9 @@ const ROOT_DIR = path.resolve(
 );
 const ROOT_PACKAGE = JSON.parse(
   fs.readFileSync(path.join(ROOT_DIR, "package.json"), "utf8")
+);
+const ROOT_LOCK = JSON.parse(
+  fs.readFileSync(path.join(ROOT_DIR, "package-lock.json"), "utf8")
 );
 const IS_WINDOWS = process.platform === "win32";
 
@@ -53,8 +57,28 @@ function makeTempDir(t) {
   return dir;
 }
 
+test("every module esbuild leaves external from the CLI is a runtime dependency", () => {
+  const esbuildConfig = fs.readFileSync(
+    path.join(ROOT_DIR, "esbuild.js"),
+    "utf8"
+  );
+  const cliBuild = esbuildConfig.slice(
+    esbuildConfig.indexOf('entryPoints: ["src/cli.ts"]')
+  );
+  const external = /external:\s*\[([^\]]*)\]/.exec(cliBuild)?.[1] ?? "";
+  const names = [...external.matchAll(/"([^"]+)"/g)].map((match) => match[1]);
+  assert.deepEqual(names, NPM_RUNTIME_DEPENDENCIES);
+});
+
+test("a missing lockfile entry fails the build", () => {
+  assert.throws(
+    () => buildNpmPackageJson(ROOT_PACKAGE, { packages: {} }),
+    /package-lock\.json has no node_modules\/node-pty/
+  );
+});
+
 test("generated package.json is standalone and mirrors the root version", () => {
-  const manifest = buildNpmPackageJson(ROOT_PACKAGE);
+  const manifest = buildNpmPackageJson(ROOT_PACKAGE, ROOT_LOCK);
   assert.equal(manifest.name, NPM_PACKAGE_NAME);
   assert.equal(manifest.version, ROOT_PACKAGE.version);
   assert.deepEqual(manifest.bin, {
@@ -78,12 +102,15 @@ test("generated package.json is standalone and mirrors the root version", () => 
   });
   assert.equal(manifest.homepage, ROOT_PACKAGE.homepage);
   assert.deepEqual(manifest.bugs, ROOT_PACKAGE.bugs);
-  for (const field of [
-    "dependencies",
-    "devDependencies",
-    "contributes",
-    "scripts",
-  ]) {
+  // Only the native modules esbuild leaves external, pinned to the lockfile.
+  assert.deepEqual(
+    Object.keys(manifest.dependencies),
+    NPM_RUNTIME_DEPENDENCIES
+  );
+  for (const [name, version] of Object.entries(manifest.dependencies)) {
+    assert.equal(version, ROOT_LOCK.packages[`node_modules/${name}`].version);
+  }
+  for (const field of ["devDependencies", "contributes", "scripts"]) {
     assert.equal(manifest[field], undefined, `${field} must not be published`);
   }
 });
@@ -190,9 +217,34 @@ test("the packed tarball installs and runs", async (t) => {
           tarball,
           "--no-audit",
           "--no-fund",
+          // node-pty is already in the cache from the root install.
+          "--prefer-offline",
         ],
         { encoding: "utf8" }
       );
+
+      // The CLI's own require("node-pty") resolves from the installed
+      // package, and the native binary opens a real terminal.
+      const installedPackage = IS_WINDOWS
+        ? path.join(prefix, "node_modules", NPM_PACKAGE_NAME)
+        : path.join(prefix, "lib", "node_modules", NPM_PACKAGE_NAME);
+      const pty = spawnSync(
+        process.execPath,
+        [
+          "-e",
+          [
+            "const { createRequire } = require('node:module');",
+            "const pty = createRequire(process.argv[1])('node-pty');",
+            "const term = pty.spawn(process.execPath, ['-e', 'process.stdout.write(\"pty-ok\")'], {});",
+            "let out = '';",
+            "term.onData((data) => { out += data; });",
+            "term.onExit(({ exitCode }) => { process.stdout.write(out.includes('pty-ok') && exitCode === 0 ? 'ok' : `bad:${exitCode}:${out}`); });",
+          ].join("\n"),
+          path.join(installedPackage, "out", "cli.js"),
+        ],
+        { encoding: "utf8", timeout: 30_000 }
+      );
+      assert.equal(pty.stdout, "ok", pty.stderr);
 
       const workspace = path.join(tempDir, "workspace");
       fs.mkdirSync(workspace);

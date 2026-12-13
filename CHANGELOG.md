@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The npm package now installs `node-pty`, so steps that use the embedded terminal run from `ctrlyoke run` and `ctrlyoke server`. Before, they failed with "Embedded terminal support is unavailable because the node-pty native module could not be loaded." `node-pty` comes with prebuilt binaries for Windows, macOS, and Linux on x64 and arm64, so installing compiles nothing.
+
 ## [0.12.0] - 2026-12-12
 
 ### Added
