@@ -25,6 +25,12 @@ interface WorkspaceDiffRefHeaderProps {
  * collapsible message and metadata. On a touchscreen the banner is a touch
  * toolbar, and the commit message reads one size larger than the rest of
  * the viewer's text.
+ *
+ * Expanded, the subject wraps instead of truncating, and the details take at
+ * most 40% of the pane and scroll on their own, so a long message can never
+ * cover the diff below. (The details stay outside the diff's scroll
+ * container: the diff lists virtualize against it, and content above them
+ * would offset every row.)
  */
 export const WorkspaceDiffRefHeader: React.FC<WorkspaceDiffRefHeaderProps> = ({
   label,
@@ -78,11 +84,15 @@ export const WorkspaceDiffRefHeader: React.FC<WorkspaceDiffRefHeaderProps> = ({
     </div>
 
     {commitInfo && (
-      <div className="border-b border-panel-border shrink-0">
+      <div
+        className={`border-b border-panel-border shrink-0 ${
+          commitDetailsExpanded ? "flex max-h-[40%] min-h-0 flex-col" : ""
+        }`}
+      >
         <button
           onClick={onToggleCommitDetails}
           aria-label="Toggle commit details"
-          className="flex w-full items-center gap-1.5 px-3 py-1.5 text-left text-xs text-editor-fg hover:bg-list-hover-bg transition-colors pointer-coarse:min-h-(--cy-touch-target) pointer-coarse:text-sm"
+          className="flex w-full shrink-0 items-center gap-1.5 px-3 py-1.5 text-left text-xs text-editor-fg hover:bg-list-hover-bg transition-colors pointer-coarse:min-h-(--cy-touch-target) pointer-coarse:text-sm"
           title={
             commitDetailsExpanded
               ? "Hide commit details"
@@ -93,10 +103,19 @@ export const WorkspaceDiffRefHeader: React.FC<WorkspaceDiffRefHeaderProps> = ({
             name="chevron-right"
             className={`text-xs shrink-0 transition-transform duration-150 ${commitDetailsExpanded ? "rotate-90" : ""}`}
           />
-          <span className="truncate font-medium">{commitInfo.subject}</span>
+          <span
+            className={`min-w-0 font-medium ${
+              commitDetailsExpanded ? "wrap-break-word" : "truncate"
+            }`}
+          >
+            {commitInfo.subject}
+          </span>
         </button>
         {commitDetailsExpanded && (
-          <div className="px-3 pb-2 pl-7 text-xs text-editor-fg pointer-coarse:text-sm">
+          <div
+            data-testid="commit-details-body"
+            className="min-h-0 overflow-y-auto px-3 pb-2 pl-7 text-xs text-editor-fg pointer-coarse:text-sm"
+          >
             {commitInfo.body && (
               <p className="whitespace-pre-wrap opacity-80 mb-2">
                 {reflowCommitBody(commitInfo.body)}

@@ -609,6 +609,15 @@ describe("WorkspaceDiffPane commit details section", () => {
     expect(screen.getByText(/Jane Doe/)).toBeInTheDocument();
     expect(screen.getByText(/jane@example.com/)).toBeInTheDocument();
     expect(screen.getByText("abc1234567890")).toBeInTheDocument();
+    // Expanded, the subject wraps rather than truncating, and the details
+    // scroll inside a capped region so the diff below stays reachable.
+    expect(screen.getByText("Add new feature")).not.toHaveClass("truncate");
+    expect(screen.getByTestId("commit-details-body")).toHaveClass(
+      "overflow-y-auto"
+    );
+    expect(screen.getByTestId("commit-details-body").parentElement).toHaveClass(
+      "max-h-[40%]"
+    );
     // The commit message reads one size larger on a touchscreen.
     expect(
       screen.getByText("This is the detailed description.").parentElement
