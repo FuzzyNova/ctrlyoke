@@ -6266,6 +6266,14 @@ export const RUN_FILE_CHANGE_SCOPES = {
 export type RunFileChangeScope =
   (typeof RUN_FILE_CHANGE_SCOPES)[keyof typeof RUN_FILE_CHANGE_SCOPES];
 
+export const OUTPUT_SUBAGENT_SCOPES = {
+  ALL: "all",
+  MAIN: "main",
+  SUBAGENTS: "subagents",
+} as const;
+export type OutputSubagentScope =
+  (typeof OUTPUT_SUBAGENT_SCOPES)[keyof typeof OUTPUT_SUBAGENT_SCOPES];
+
 // ============================================================================
 // HISTORY SEARCH TAXONOMY - Independent event and matched-field dimensions
 // ============================================================================

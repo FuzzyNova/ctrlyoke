@@ -165,7 +165,7 @@ export function useStepContextMenu({
   const activeWorkflowId = useUiStore((s) => s.activeWorkflowId);
   const steerTargets = useSteerTargets(activeWorkflowId);
   const isInlineProjection = useIsViewingInlineProjection();
-  const hiddenOutputTargets = useUiStore((s) => s.hiddenOutputTargets);
+  const outputFilters = useUiStore((s) => s.outputFilters);
   const toggleHiddenOutputTarget = useUiStore(
     (s) => s.toggleHiddenOutputTarget
   );
@@ -180,7 +180,7 @@ export function useStepContextMenu({
     ? workflowViewAddressKey(displayedViewAddress)
     : SHELL_WORKFLOW_ID;
   const hiddenOutputKeys =
-    hiddenOutputTargets[outputFilterWorkflowKey]?.keys ?? EMPTY_TARGET_KEYS;
+    outputFilters[outputFilterWorkflowKey]?.hiddenTargetKeys ?? EMPTY_TARGET_KEYS;
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [setPositionIndex, setSetPositionIndex] = useState<number | null>(null);
   const [pendingDeleteIndices, setPendingDeleteIndices] = useState<

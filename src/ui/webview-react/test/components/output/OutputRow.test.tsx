@@ -910,11 +910,11 @@ describe("OutputRow hidden steps", () => {
     expect(showButtons).toHaveLength(2);
 
     fireEvent.click(showButtons[0]);
-    expect(useUiStore.getState().hiddenOutputTargets._shell?.keys).toEqual([
+    expect(useUiStore.getState().outputFilters._shell?.hiddenTargetKeys).toEqual([
       "queue:2",
     ]);
     fireEvent.click(showButtons[1]);
-    expect(useUiStore.getState().hiddenOutputTargets).toEqual({});
+    expect(useUiStore.getState().outputFilters).toEqual({});
   });
 
   it("reveals the activity indicator only while the hidden step is active", () => {

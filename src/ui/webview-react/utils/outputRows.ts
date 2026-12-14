@@ -247,7 +247,7 @@ export interface HeadlessApprovalRow extends OutputRowBase<
 /** One member chip of a parallel group's output header. */
 export interface ParallelGroupHeaderMember {
   stepIndex: number;
-  /** `getTargetKey` form, so the chip writes `uiStore.hiddenOutputTargets` directly. */
+  /** `getTargetKey` form, so the chip writes `uiStore.outputFilters` directly. */
   targetKey: string;
   label: string;
   /** True when this member alone is visible — the chip's pressed state. */

@@ -21,6 +21,8 @@ import type {
   WorkflowListSection,
 } from "@root/types/DashboardConstants";
 import {
+  OUTPUT_SUBAGENT_SCOPES,
+  type OutputSubagentScope,
   INLINE_FRAME_MODES,
   PICKER_SHORTCUT_BINDINGS,
   SETTING_SCOPES,
@@ -476,37 +478,68 @@ export type OutputScrollTarget =
     }
   | { kind: typeof OUTPUT_SCROLL_TARGET_KINDS.BOTTOM };
 
-export interface HiddenOutputTargetsEntry {
-  /** getTargetKey() strings. */
-  keys: readonly string[];
-  /** When each key was hidden; drives the "hidden but active" indicator. */
+export interface OutputFilterEntry {
+  hiddenTargetKeys: readonly string[];
   hiddenAtMs: Readonly<Record<string, number>>;
+  subagentScope: OutputSubagentScope;
+  hiddenSubagentKeys: readonly string[];
+  hiddenChildOutputKeys: readonly string[];
+  expandedHiddenRunKeys: readonly string[];
 }
 
-/**
- * Replace a view address's hidden-target set with `nextKeys`, keeping the
- * original hide timestamp of any key that stays hidden and stamping newly
- * hidden keys with now. Writing drops every other address's entry.
- */
-function withHiddenOutputKeys(
-  state: Pick<UiState, "hiddenOutputTargets" | "outputStepFilterVersion">,
-  workflowKey: string,
-  nextKeys: readonly string[]
-): Pick<UiState, "hiddenOutputTargets" | "outputStepFilterVersion"> {
-  const current = state.hiddenOutputTargets[workflowKey];
-  const now = Date.now();
-  const hiddenAtMs: Record<string, number> = {};
-  for (const key of nextKeys) {
-    hiddenAtMs[key] = current?.hiddenAtMs[key] ?? now;
-  }
+const EMPTY_OUTPUT_FILTER: OutputFilterEntry = {
+  hiddenTargetKeys: [],
+  hiddenAtMs: {},
+  subagentScope: OUTPUT_SUBAGENT_SCOPES.ALL,
+  hiddenSubagentKeys: [],
+  hiddenChildOutputKeys: [],
+  expandedHiddenRunKeys: [],
+};
 
+export function getOutputFilterEntry(
+  filters: Readonly<Record<string, OutputFilterEntry>>,
+  address: string
+): OutputFilterEntry {
+  return filters[address] ?? EMPTY_OUTPUT_FILTER;
+}
+
+export function hasActiveOutputFilters(entry: OutputFilterEntry): boolean {
+  return (
+    entry.hiddenTargetKeys.length > 0 ||
+    entry.subagentScope !== OUTPUT_SUBAGENT_SCOPES.ALL ||
+    entry.hiddenSubagentKeys.length > 0 ||
+    entry.hiddenChildOutputKeys.length > 0 ||
+    entry.expandedHiddenRunKeys.length > 0
+  );
+}
+
+function withOutputFilter(
+  state: Pick<UiState, "outputFilters" | "outputFilterVersion">,
+  address: string,
+  patch: Partial<OutputFilterEntry>
+): Pick<UiState, "outputFilters" | "outputFilterVersion"> {
+  const current = getOutputFilterEntry(state.outputFilters, address);
+  const entry = { ...current, ...patch };
+  if (patch.hiddenTargetKeys) {
+    const now = Date.now();
+    entry.hiddenAtMs = Object.fromEntries(
+      patch.hiddenTargetKeys.map((key) => [key, current.hiddenAtMs[key] ?? now])
+    );
+  }
   return {
-    hiddenOutputTargets:
-      nextKeys.length > 0
-        ? { [workflowKey]: { keys: nextKeys, hiddenAtMs } }
-        : {},
-    outputStepFilterVersion: state.outputStepFilterVersion + 1,
+    outputFilters: hasActiveOutputFilters(entry) ? { [address]: entry } : {},
+    outputFilterVersion: state.outputFilterVersion + 1,
   };
+}
+
+function updateFilterKeys(
+  current: readonly string[],
+  keys: readonly string[],
+  hidden: boolean
+): readonly string[] {
+  return hidden
+    ? [...new Set([...current, ...keys])]
+    : current.filter((key) => !keys.includes(key));
 }
 
 /**
@@ -702,8 +735,8 @@ interface UiState {
 
   // Output panel state
   outputScrollTargets: Record<string, OutputScrollTarget>; // transient per-workflow output scroll memory
-  hiddenOutputTargets: Record<string, HiddenOutputTargetsEntry>;
-  outputStepFilterVersion: number;
+  outputFilters: Record<string, OutputFilterEntry>;
+  outputFilterVersion: number;
   pendingFindRequest: PendingOutputFindRequest | null;
   /**
    * Bumped by a user gesture that starts a blank workflow (see
@@ -1220,8 +1253,30 @@ interface UiActions {
   clearHiddenOutputTargets: (workflowKey: string) => void;
   pruneHiddenOutputTargets: (
     workflowKey: string,
-    presentTargetKeys: ReadonlySet<string>
+    presentTargetKeys: ReadonlySet<string>,
+    presentSubagentKeys?: ReadonlySet<string>,
+    presentChildOutputKeys?: ReadonlySet<string>
   ) => void;
+  setSubagentScope: (address: string, scope: OutputSubagentScope) => void;
+  toggleHiddenSubagent: (address: string, key: string) => void;
+  setHiddenSubagents: (
+    address: string,
+    keys: readonly string[],
+    hidden: boolean
+  ) => void;
+  soloSubagent: (
+    address: string,
+    key: string,
+    allKeys: readonly string[]
+  ) => void;
+  toggleHiddenChildOutput: (address: string, key: string) => void;
+  setHiddenChildOutputs: (
+    address: string,
+    keys: readonly string[],
+    hidden: boolean
+  ) => void;
+  toggleExpandedHiddenRun: (address: string, key: string) => void;
+  clearOutputFilters: (address: string) => void;
   setPendingFindRequest: (request: PendingOutputFindRequest | null) => void;
   requestNewWorkflowNaming: () => void;
   setFocusModeOpen: (open: boolean) => void;
@@ -1651,8 +1706,8 @@ const initialState: UiState = {
   workflowPropertiesActivePage: DRAWER_PAGES.HARNESS,
   settingsCollapsed: false,
   outputScrollTargets: {},
-  hiddenOutputTargets: {},
-  outputStepFilterVersion: 0,
+  outputFilters: {},
+  outputFilterVersion: 0,
   pendingFindRequest: null,
   newWorkflowNamingRequest: 0,
   focusModeOpen: false,
@@ -1970,27 +2025,31 @@ export const useUiStore = create<UiState & UiActions>()(
       toggleHiddenOutputTarget: (workflowKey, targetKey) =>
         set((state) => {
           const currentKeys =
-            state.hiddenOutputTargets[workflowKey]?.keys ?? [];
+            state.outputFilters[workflowKey]?.hiddenTargetKeys ?? [];
           const nextKeys = currentKeys.includes(targetKey)
             ? currentKeys.filter((key) => key !== targetKey)
             : [...currentKeys, targetKey];
-          return withHiddenOutputKeys(state, workflowKey, nextKeys);
+          return withOutputFilter(state, workflowKey, {
+            hiddenTargetKeys: nextKeys,
+          });
         }),
 
       setOutputTargetsHidden: (workflowKey, targetKeys, hidden) =>
         set((state) => {
           const currentKeys =
-            state.hiddenOutputTargets[workflowKey]?.keys ?? [];
+            state.outputFilters[workflowKey]?.hiddenTargetKeys ?? [];
           const nextKeys = hidden
             ? [...new Set([...currentKeys, ...targetKeys])]
             : currentKeys.filter((key) => !targetKeys.includes(key));
-          return withHiddenOutputKeys(state, workflowKey, nextKeys);
+          return withOutputFilter(state, workflowKey, {
+            hiddenTargetKeys: nextKeys,
+          });
         }),
 
       soloOutputTargets: (workflowKey, soloTargetKeys, allPresentTargetKeys) =>
         set((state) => {
           const currentKeys =
-            state.hiddenOutputTargets[workflowKey]?.keys ?? [];
+            state.outputFilters[workflowKey]?.hiddenTargetKeys ?? [];
           const nextKeys = [...new Set(allPresentTargetKeys)].filter(
             (key) => !soloTargetKeys.includes(key)
           );
@@ -1998,54 +2057,140 @@ export const useUiStore = create<UiState & UiActions>()(
             currentKeys.length === nextKeys.length &&
             nextKeys.every((key) => currentKeys.includes(key));
 
-          return withHiddenOutputKeys(
-            state,
-            workflowKey,
-            isAlreadySoloed ? [] : nextKeys
-          );
+          return withOutputFilter(state, workflowKey, {
+            hiddenTargetKeys: isAlreadySoloed ? [] : nextKeys,
+          });
         }),
 
-      clearHiddenOutputTargets: (_workflowKey) =>
-        set((state) => ({
-          hiddenOutputTargets: {},
-          outputStepFilterVersion: state.outputStepFilterVersion + 1,
-        })),
+      clearHiddenOutputTargets: (workflowKey) =>
+        set((state) =>
+          withOutputFilter(state, workflowKey, { hiddenTargetKeys: [] })
+        ),
 
-      pruneHiddenOutputTargets: (workflowKey, presentTargetKeys) =>
+      setSubagentScope: (address, subagentScope) =>
+        set((state) => withOutputFilter(state, address, { subagentScope })),
+      toggleHiddenSubagent: (address, key) =>
         set((state) => {
-          const current = state.hiddenOutputTargets[workflowKey];
+          const keys = getOutputFilterEntry(
+            state.outputFilters,
+            address
+          ).hiddenSubagentKeys;
+          return withOutputFilter(state, address, {
+            hiddenSubagentKeys: updateFilterKeys(
+              keys,
+              [key],
+              !keys.includes(key)
+            ),
+          });
+        }),
+      setHiddenSubagents: (address, keys, hidden) =>
+        set((state) =>
+          withOutputFilter(state, address, {
+            hiddenSubagentKeys: updateFilterKeys(
+              getOutputFilterEntry(state.outputFilters, address)
+                .hiddenSubagentKeys,
+              keys,
+              hidden
+            ),
+          })
+        ),
+      soloSubagent: (address, key, allKeys) =>
+        set((state) =>
+          withOutputFilter(state, address, {
+            hiddenSubagentKeys: [...new Set(allKeys)].filter(
+              (item) => item !== key
+            ),
+          })
+        ),
+      toggleHiddenChildOutput: (address, key) =>
+        set((state) => {
+          const keys = getOutputFilterEntry(
+            state.outputFilters,
+            address
+          ).hiddenChildOutputKeys;
+          return withOutputFilter(state, address, {
+            hiddenChildOutputKeys: updateFilterKeys(
+              keys,
+              [key],
+              !keys.includes(key)
+            ),
+          });
+        }),
+      setHiddenChildOutputs: (address, keys, hidden) =>
+        set((state) =>
+          withOutputFilter(state, address, {
+            hiddenChildOutputKeys: updateFilterKeys(
+              getOutputFilterEntry(state.outputFilters, address)
+                .hiddenChildOutputKeys,
+              keys,
+              hidden
+            ),
+          })
+        ),
+      toggleExpandedHiddenRun: (address, key) =>
+        set((state) => {
+          const keys = getOutputFilterEntry(
+            state.outputFilters,
+            address
+          ).expandedHiddenRunKeys;
+          return withOutputFilter(state, address, {
+            expandedHiddenRunKeys: updateFilterKeys(
+              keys,
+              [key],
+              !keys.includes(key)
+            ),
+          });
+        }),
+      // The kind-filter hook also clears its setting when calling this action.
+      clearOutputFilters: (address) =>
+        set((state) => withOutputFilter(state, address, EMPTY_OUTPUT_FILTER)),
 
-          // A hidden set belongs to exactly one viewed address. Writes already
-          // drop other addresses, but rendering a different address must drop
-          // them too, or navigating away and back silently restores a filter
-          // the user has no reason to expect.
-          const hasForeignEntries = Object.keys(state.hiddenOutputTargets).some(
+      pruneHiddenOutputTargets: (
+        workflowKey,
+        presentTargetKeys,
+        presentSubagentKeys,
+        presentChildOutputKeys
+      ) =>
+        set((state) => {
+          const current = state.outputFilters[workflowKey];
+          const hasForeignEntries = Object.keys(state.outputFilters).some(
             (key) => key !== workflowKey
           );
-
-          // With nothing rendered there is no way to judge staleness, and a
-          // replay that momentarily empties the output would otherwise wipe a
-          // filter set on a still-running step.
-          const nextKeys =
-            current && presentTargetKeys.size > 0
-              ? current.keys.filter((key) => presentTargetKeys.has(key))
-              : (current?.keys ?? []);
-          const keysChanged = nextKeys.length !== (current?.keys.length ?? 0);
-          if (!hasForeignEntries && !keysChanged) return state;
-
-          const hiddenAtMs: Record<string, number> = {};
-          for (const key of nextKeys) {
-            const timestamp = current?.hiddenAtMs[key];
-            if (timestamp !== undefined) hiddenAtMs[key] = timestamp;
-          }
-
-          return {
-            hiddenOutputTargets:
-              nextKeys.length > 0
-                ? { [workflowKey]: { keys: nextKeys, hiddenAtMs } }
-                : {},
-            outputStepFilterVersion: state.outputStepFilterVersion + 1,
-          };
+          if (!current)
+            return hasForeignEntries
+              ? withOutputFilter(state, workflowKey, {})
+              : state;
+          // An empty rendered output is transient during replay, so preserve all dimensions.
+          if (presentTargetKeys.size === 0)
+            return hasForeignEntries
+              ? withOutputFilter(state, workflowKey, {})
+              : state;
+          const hiddenTargetKeys = current.hiddenTargetKeys.filter((key) =>
+            presentTargetKeys.has(key)
+          );
+          const hiddenSubagentKeys = presentSubagentKeys
+            ? current.hiddenSubagentKeys.filter((key) =>
+                presentSubagentKeys.has(key)
+              )
+            : current.hiddenSubagentKeys;
+          const hiddenChildOutputKeys = presentChildOutputKeys
+            ? current.hiddenChildOutputKeys.filter((key) =>
+                presentChildOutputKeys.has(key)
+              )
+            : current.hiddenChildOutputKeys;
+          if (
+            !hasForeignEntries &&
+            hiddenTargetKeys.length === current.hiddenTargetKeys.length &&
+            hiddenSubagentKeys.length === current.hiddenSubagentKeys.length &&
+            hiddenChildOutputKeys.length ===
+              current.hiddenChildOutputKeys.length
+          )
+            return state;
+          return withOutputFilter(state, workflowKey, {
+            hiddenTargetKeys,
+            hiddenSubagentKeys,
+            hiddenChildOutputKeys,
+          });
         }),
 
       setPendingFindRequest: (request) => set({ pendingFindRequest: request }),
@@ -3468,8 +3613,8 @@ export const useUiStore = create<UiState & UiActions>()(
           isLoading: false,
           loadingMessage: null,
           outputScrollTargets: {},
-          hiddenOutputTargets: {},
-          outputStepFilterVersion: initialState.outputStepFilterVersion,
+          outputFilters: {},
+          outputFilterVersion: initialState.outputFilterVersion,
           toastQueue: [],
           footerOpenPicker: null,
           suffixEditConfirmation: null,

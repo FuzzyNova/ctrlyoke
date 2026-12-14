@@ -68,7 +68,7 @@ function seedLoopedFinalStepOutput() {
 }
 
 function hiddenKeys(): readonly string[] {
-  return useUiStore.getState().hiddenOutputTargets._shell?.keys ?? [];
+  return useUiStore.getState().outputFilters._shell?.hiddenTargetKeys ?? [];
 }
 
 function TestHarness({

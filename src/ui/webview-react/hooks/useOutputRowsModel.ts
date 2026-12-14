@@ -163,7 +163,7 @@ export function useOutputRowsModel({
     if (isViewingHistory) return EMPTY_HEADLESS_APPROVALS;
     return Object.values(pendingHeadlessApprovalsByStep).flat();
   }, [isViewingHistory, pendingHeadlessApprovalsByStep]);
-  const hiddenOutputTargets = useUiStore((state) => state.hiddenOutputTargets);
+  const outputFilters = useUiStore((state) => state.outputFilters);
   const hiddenOutputAddressKey = useMemo(
     () =>
       displayedViewAddress
@@ -172,8 +172,8 @@ export function useOutputRowsModel({
     [displayedViewAddress]
   );
   const hiddenTargetKeys = useMemo(
-    () => new Set(hiddenOutputTargets[hiddenOutputAddressKey]?.keys ?? []),
-    [hiddenOutputAddressKey, hiddenOutputTargets]
+    () => new Set(outputFilters[hiddenOutputAddressKey]?.hiddenTargetKeys ?? []),
+    [hiddenOutputAddressKey, outputFilters]
   );
   const [diffCollapseState, setDiffCollapseState] = useState<
     Map<string, boolean>
@@ -571,7 +571,7 @@ export function useOutputRowsModel({
   }, [
     diffsCollapsed,
     hiddenOutputAddressKey,
-    hiddenOutputTargets,
+    outputFilters,
     rows,
     uniqueStepTargets,
   ]);

@@ -194,8 +194,8 @@ const OutputSectionInner: React.FC = () => {
   const undoRecords = useWorkflowStore((s) => s.undoRecords);
 
   const outputCollapsed = useUiStore((s) => s.outputCollapsed);
-  const outputStepFilterVersion = useUiStore((s) => s.outputStepFilterVersion);
-  const hiddenOutputTargets = useUiStore((s) => s.hiddenOutputTargets);
+  const outputFilterVersion = useUiStore((s) => s.outputFilterVersion);
+  const outputFilters = useUiStore((s) => s.outputFilters);
   const toggleHiddenOutputTarget = useUiStore(
     (s) => s.toggleHiddenOutputTarget
   );
@@ -265,7 +265,7 @@ const OutputSectionInner: React.FC = () => {
   const outputFilterAddressKey = displayedAddress
     ? workflowViewAddressKey(displayedAddress)
     : SHELL_WORKFLOW_ID;
-  const hiddenOutputEntry = hiddenOutputTargets[outputFilterAddressKey];
+  const hiddenOutputEntry = outputFilters[outputFilterAddressKey];
   const liveWorkflowSummary = useUiStore((s) =>
     s.loadedWorkflows.find((w) => w.id === s.activeWorkflowId)
   );
@@ -641,7 +641,7 @@ const OutputSectionInner: React.FC = () => {
     finalStep,
     historyOrderedEntries: historyOutputs?.orderedEntries,
     liveOrderedEntries,
-    hiddenTargetKeys: hiddenOutputEntry?.keys ?? EMPTY_HIDDEN_TARGET_KEYS,
+    hiddenTargetKeys: hiddenOutputEntry?.hiddenTargetKeys ?? EMPTY_HIDDEN_TARGET_KEYS,
     isViewingHistory,
     steps,
     totalSteps,
@@ -651,7 +651,7 @@ const OutputSectionInner: React.FC = () => {
     isViewingHistory,
     displayedRunRef,
   });
-  const rowRenderIdentity = `${fileName ?? ""}:${outputViewKey}:${outputStepFilterVersion}`;
+  const rowRenderIdentity = `${fileName ?? ""}:${outputViewKey}:${outputFilterVersion}`;
   const scrollSeekRowsRef = useRef(rows);
   scrollSeekRowsRef.current = rows;
   const isOutputVirtualizedRef = useRef(false);
@@ -1434,7 +1434,7 @@ const OutputSectionInner: React.FC = () => {
     anchorRowIndexByTarget,
     firstRowIndexByTarget,
     hiddenAtMs: hiddenOutputEntry?.hiddenAtMs ?? EMPTY_HIDDEN_AT_MS,
-    hiddenTargetKeys: hiddenOutputEntry?.keys ?? EMPTY_HIDDEN_TARGET_KEYS,
+    hiddenTargetKeys: hiddenOutputEntry?.hiddenTargetKeys ?? EMPTY_HIDDEN_TARGET_KEYS,
     historyOutputs,
     isViewingHistory,
     lastCliIndexPerStep,
@@ -1485,7 +1485,7 @@ const OutputSectionInner: React.FC = () => {
   const { openContextMenu, outputContextMenuPortal } = useOutputContextMenu({
     anchorScrollFractions: stepScrollFractions,
     allMessages,
-    hiddenTargetKeys: hiddenOutputEntry?.keys ?? EMPTY_HIDDEN_TARGET_KEYS,
+    hiddenTargetKeys: hiddenOutputEntry?.hiddenTargetKeys ?? EMPTY_HIDDEN_TARGET_KEYS,
     stepScrollFractions,
     lastCliIndexPerStep,
     rows,

@@ -1959,7 +1959,7 @@ describe("OUTPUT_HISTORY_LOADED", () => {
     });
     expect(useUiStore.getState().pendingHistorySearchNavigation).toBeNull();
     expect(
-      useUiStore.getState().hiddenOutputTargets[workflowViewAddressKey(address)]
+      useUiStore.getState().outputFilters[workflowViewAddressKey(address)]
     ).toBeUndefined();
   });
 
