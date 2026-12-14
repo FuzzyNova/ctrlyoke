@@ -548,7 +548,7 @@ Each item is one session and leaves `npm run typecheck`, `npm run lint` and
       rendering without buttons, and scroll anchoring to the new stub on an inline Hide. Tests:
       `OutputRow`, `SubagentSpawnOutput` and `ChildRunRowView`-area component tests for
       accessible names, toggling and fixed heights.
-- [ ] 5. **Facets and drawer.** `useOutputFilterFacets`, `OutputFilterDrawer`,
+- [x] 5. **Facets and drawer.** `useOutputFilterFacets`, `OutputFilterDrawer`,
       header button and badge, generalized pill, docking and narrow layout.
       Tests: drawer render, tick and solo per section, counts stay fixed while
       filtered, accessible names, `Esc` closes, badge shows for a kind setting on a freshly
@@ -651,16 +651,33 @@ spawned two parallel subagents, a script step, and a sub-workflow step.
     favour of the one above) and made `WorkflowExecutor.test.ts`'s "pauses at the group join"
     case wait on a promise instead of timers, which was kept. Merge: `2acb94b3a`.
 
+- **Round 4** (reviewed in pass 5, 2026-12-14). Item 5 is built; part of item 6 is done. Full
+  `npm test` green (11,803 extension, 6,855 UI, packaging).
+  - Facets and header: `55b10f542`. `computeOutputFilterFacets` (`utils/outputFilterFacets.ts`)
+    and `useOutputFilterFacets`; the header **Filter** button with its active-dimension badge
+    (`countActiveOutputFilterDimensions` in uiStore) and `aria-pressed`, also in the narrow
+    overflow menu; the pill reads `N hidden · Show all` only when steps are the sole dimension,
+    else `Filtered · Clear`, and both call `clearAll`. `structuredEventKind` was extracted from
+    `outputRowEventKind`, and `childRunRowTarget` exported.
+  - Drawer: `39e7520d2`. `OutputFilterDrawer` with Event types, Subagents, Sub-workflows and
+    Steps sections and the `Showing N of M events · K steps hidden` footer.
+  - Sticky preview skips stubs, minimap dims filtered-out edits (collapsed stubs carry
+    `hiddenDiffRows` references), find shows `Filtered: matches may be hidden` with **Clear
+    filters**: `6e460cfb2`.
+  - Review findings, queued as round 5's first step: the drawer stays mounted over the Terminal
+    tab and sits above the find bar; its `Esc` handler compares a literal `"Escape"`, does not
+    `preventDefault`, and loses to focus mode's `Esc`; facets count only structured events, so
+    Prompt, CLI Command, Script and Status read 0 (dimmed) and Response misses plain responses;
+    facets recompute on every chunk while the drawer is closed; the child-output key is built
+    in two places; the drawer parses the handle string; going to a subagent whose card is not
+    rendered does nothing.
+
 ### Next
 
-- **Round 4 (queued).** Item 5, sequential: (1) `useOutputFilterFacets`, the header Filter
-  button and badge, and the generalized pill; (2) `OutputFilterDrawer`, mounted from the header
-  button. Then the self-contained part of item 6: the sticky preview skipping stubs, minimap
-  dimming of filtered-out edits, and the find bar's "Filtered: matches may be hidden" hint.
-- **Round 5.** The rest of item 6 (history-search navigation expanding the narrowest hide,
-  `Copy All (filtered)` and its cache bypass, the export checkbox), then item 7 (docs and
-  changelog).
-- **Round 6.** Whole-spec review and the manual test script in the dev host.
+- **Round 5 (queued).** Sequential: (1) drawer and facet fixes from the round 4 review;
+  (2) history-search navigation expanding the narrowest hide; (3) `Copy All (filtered)` with its
+  cache bypass and the export **Apply output filters** checkbox; (4) item 7, docs and changelog.
+- **Round 6.** Whole-spec review against the code and the manual test script in the dev host.
 
 ### Decisions
 
@@ -700,4 +717,18 @@ spawned two parallel subagents, a script step, and a sub-workflow step.
   `Hide` / `Show` in the label list. The `hidden` marker shows only when every child is hidden.
 - **Drawer work goes to Claude Code.** The round 3 Codex lane for item 5 treated its prompt as a
   "review and commit" task and built nothing, so round 4's drawer steps run on `claude-cli`.
+- **Facets count from messages, one per row the builder would emit.** Structured events use
+  `structuredEventKind`; a prompt, a CLI command line per attempt, script rows through
+  `SCRIPT_EVENT_KIND_BY_SOURCE`, non-error status lines and a plain response (text with no
+  structured response event) are counted from message fields. Approximate counts are acceptable
+  (a script message may count once); a kind that has rows must never read 0.
+- **Facets are computed only while the drawer is open**, so a streaming run does not pay for a
+  pass nobody reads. The header badge does not need facets.
+- **Going to a subagent whose spawn card is not rendered** first reveals it with the narrowest
+  change (un-hide the step, the ancestor subagent, or expand the containing stub), then scrolls,
+  the same rule as history-search navigation (Decision 10).
+- **History-search hits in a child run open the child's `INLINE` address** (the existing
+  `openChildRunAddress` path), so "a hit in a hidden child tail un-hides that attempt's output"
+  only applies if a hit can land on a parent-view tail row. Round 5 checks this and drops the
+  case if it cannot happen.
 - No open questions for Nathan.
