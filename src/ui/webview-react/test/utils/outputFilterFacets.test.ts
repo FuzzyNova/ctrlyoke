@@ -1,11 +1,17 @@
 import { describe, expect, it } from "vitest";
 import type { WorkflowStep } from "@store/workflowStore";
-import { computeOutputFilterFacets } from "@utils/outputFilterFacets";
+import {
+  computeOutputFilterFacets,
+  subagentAncestorKeys,
+} from "@utils/outputFilterFacets";
+import { childOutputKey } from "@utils/outputRows";
 import type { OutputMessage } from "@utils/outputProjection";
 import { CLI_EVENT_TYPES } from "@/types/cliEvents";
 import { EXECUTION_STATES, FINAL_STEP_PHASES } from "@/types/messages";
 import {
   HISTORY_EVENT_KINDS,
+  SCRIPT_OUTPUT_SOURCES,
+  STATUS_MESSAGE_SEVERITY,
   SUBAGENT_SPAWN_STATES,
 } from "@root/types/DashboardConstants";
 import type { CliEvent } from "@root/types/CliOutputTypes";
@@ -73,7 +79,139 @@ function cliMessage(events: CliEvent[], stepIndex: number): OutputMessage {
   } as OutputMessage;
 }
 
+function rawMessage(
+  fields: Record<string, unknown>,
+  data: Record<string, unknown>,
+  stepIndex = 0
+): OutputMessage {
+  return {
+    type: "cli",
+    target: { kind: FINAL_STEP_PHASES.QUEUE, index: stepIndex },
+    timestamp: 1000,
+    attemptIndex: 0,
+    runIndex: 0,
+    data: { elapsed: 1, isStreaming: false, ...data },
+    ...fields,
+  } as OutputMessage;
+}
+
+function statusMessage(severity: string, stepIndex = 0): OutputMessage {
+  return {
+    type: "status",
+    target: { kind: FINAL_STEP_PHASES.QUEUE, index: stepIndex },
+    timestamp: 1000,
+    data: { message: "note", severity, timestamp: "", timestampMs: 1000 },
+  } as OutputMessage;
+}
+
 describe("computeOutputFilterFacets", () => {
+  describe("rows that are not structured events", () => {
+    const kindTotal = (
+      messages: OutputMessage[],
+      kind: (typeof HISTORY_EVENT_KINDS)[keyof typeof HISTORY_EVENT_KINDS]
+    ) =>
+      computeOutputFilterFacets({ allMessages: messages, steps }).kinds.get(
+        kind
+      )?.total ?? 0;
+
+    it("counts a prompt and a CLI command line once per attempt", () => {
+      const slice = (sequence: number) =>
+        rawMessage(
+          {
+            prompt: "do it",
+            isActivity: true,
+            activityKey: `a${sequence}`,
+            activityEvents: [text("x")],
+          },
+          { cliCommand: "claude -p", structured: { events: [], metadata: {} } }
+        );
+      const messages = [slice(1), slice(2)];
+      expect(kindTotal(messages, HISTORY_EVENT_KINDS.PROMPT)).toBe(1);
+      expect(kindTotal(messages, HISTORY_EVENT_KINDS.CLI_COMMAND)).toBe(1);
+    });
+
+    it("counts a plain response with no structured events", () => {
+      const messages = [rawMessage({}, { response: "hello" })];
+      expect(kindTotal(messages, HISTORY_EVENT_KINDS.RESPONSE)).toBe(1);
+    });
+
+    it("does not count an empty plain response", () => {
+      expect(
+        kindTotal(
+          [rawMessage({}, { response: "" })],
+          HISTORY_EVENT_KINDS.RESPONSE
+        )
+      ).toBe(0);
+    });
+
+    it("counts a script's command, output and verdict under its source's kind", () => {
+      const messages = [
+        rawMessage(
+          { prompt: "ignored for scripts" },
+          {
+            source: SCRIPT_OUTPUT_SOURCES.END_CONDITION,
+            cliCommand: "node check.js",
+            response: "ok",
+            scriptVerdict: { passed: true },
+          }
+        ),
+      ];
+      expect(kindTotal(messages, HISTORY_EVENT_KINDS.END_CONDITION)).toBe(3);
+      expect(kindTotal(messages, HISTORY_EVENT_KINDS.PROMPT)).toBe(0);
+      expect(kindTotal(messages, HISTORY_EVENT_KINDS.SCRIPT)).toBe(0);
+    });
+
+    it("counts a plain script step under Script", () => {
+      const messages = [
+        rawMessage(
+          {},
+          { source: SCRIPT_OUTPUT_SOURCES.SCRIPT_STEP, response: "out" }
+        ),
+      ];
+      expect(kindTotal(messages, HISTORY_EVENT_KINDS.SCRIPT)).toBe(1);
+    });
+
+    it("counts non-error status lines only", () => {
+      const messages = [
+        statusMessage(STATUS_MESSAGE_SEVERITY.INFO),
+        statusMessage(STATUS_MESSAGE_SEVERITY.ERROR),
+      ];
+      expect(kindTotal(messages, HISTORY_EVENT_KINDS.STATUS)).toBe(1);
+    });
+
+    it("counts an aggregate once when an activity superseded it", () => {
+      const aggregate = rawMessage(
+        { prompt: "p" },
+        { response: "all of it", cliCommand: "claude" }
+      );
+      const activity = rawMessage(
+        { isActivity: true, activityKey: "k", activityText: "part" },
+        {}
+      );
+      const facets = computeOutputFilterFacets({
+        allMessages: [aggregate, activity],
+        steps,
+      });
+      expect(facets.kinds.get(HISTORY_EVENT_KINDS.RESPONSE)?.total).toBe(1);
+    });
+
+    it("counts per step target", () => {
+      const facets = computeOutputFilterFacets({
+        allMessages: [
+          rawMessage({}, { response: "a" }, 0),
+          rawMessage({}, { response: "b" }, 1),
+        ],
+        steps,
+      });
+      expect(facets.kinds.get(HISTORY_EVENT_KINDS.RESPONSE)?.byTarget).toEqual(
+        new Map([
+          ["queue:0", 1],
+          ["queue:1", 1],
+        ])
+      );
+    });
+  });
+
   it("counts kinds overall and per step target", () => {
     const facets = computeOutputFilterFacets({
       allMessages: [
@@ -201,6 +339,7 @@ describe("computeOutputFilterFacets", () => {
       childRunRows: [child],
     });
 
+    expect(facets.childAttempts[0].key).toBe(childOutputKey("queue:2", child));
     expect(facets.childAttempts).toEqual([
       expect.objectContaining({
         key: expect.stringMatching(/^queue:2:child:/),
@@ -210,6 +349,22 @@ describe("computeOutputFilterFacets", () => {
         state: EXECUTION_STATES.RUNNING,
       }),
     ]);
+  });
+
+  it("exposes the ordinal and step label, and finds ancestors by ordinal", () => {
+    const facets = computeOutputFilterFacets({
+      allMessages: [
+        cliMessage([spawn(), nestedSpawn(), bash("deep", NESTED)], 1),
+      ],
+      steps,
+    });
+    const nested = facets.subagents.find((item) => item.name === "Nested");
+    const alpha = facets.subagents.find((item) => item.name === "Alpha");
+    expect(nested).toMatchObject({ ordinal: "1.1", stepLabel: "Step 2" });
+    expect(subagentAncestorKeys(facets.subagents, nested!)).toEqual([
+      alpha!.groupKey,
+    ]);
+    expect(subagentAncestorKeys(facets.subagents, alpha!)).toEqual([]);
   });
 
   it("is a function of messages alone, so a filter cannot change it", () => {

@@ -67,8 +67,10 @@ import {
 } from "@root/types/DashboardConstants";
 import { type MinimapStep } from "../output/OutputMinimap";
 import { OutputFindBar } from "../output";
+import { FIND_BAR_DRAWER_PLACEMENTS } from "../output/OutputFindBar";
 import { OutputFilterDrawer } from "../output/OutputFilterDrawer";
 import { useOutputFilterFacets } from "@hooks/useOutputFilterFacets";
+import { subagentAncestorKeys } from "@utils/outputFilterFacets";
 import {
   isManagedWorktreeUndoUnavailable,
   type RunBannerData,
@@ -1564,9 +1566,23 @@ const OutputSectionInner: React.FC = () => {
     setIsFilterDrawerOpen((open) => !open);
   }, []);
   const childRunRows = useUiStore((s) => s.childRunRows);
-  const filterFacets = useOutputFilterFacets(allMessages, steps, childRunRows);
+  // The drawer belongs to the Output tab: on the Terminal tab it stays closed
+  // behind the terminal, and its open state returns with the tab.
+  const showFilterDrawer =
+    isFilterDrawerOpen &&
+    !outputCollapsed &&
+    activeOutputTab === OUTPUT_TABS.OUTPUT;
+  const filterFacets = useOutputFilterFacets(
+    allMessages,
+    steps,
+    childRunRows,
+    showFilterDrawer
+  );
   const handleCloseFilterDrawer = useCallback(() => {
     setIsFilterDrawerOpen(false);
+    sectionRef.current
+      ?.querySelector<HTMLElement>("[data-output-filter-trigger]")
+      ?.focus();
   }, []);
   const filterDrawerSteps = useMemo(
     () =>
@@ -1578,22 +1594,67 @@ const OutputSectionInner: React.FC = () => {
     [minimapSteps]
   );
   // A subagent's spawn card is the row whose `spawnGroups` names its group.
-  const handleScrollToSubagent = useCallback(
-    (groupKey: string) => {
+  const scrollToSubagentCard = useCallback(
+    (groupKey: string): boolean => {
       const card = rows.find(
         (row) =>
           row.rowKind === OUTPUT_ROW_KINDS.STRUCTURED_EVENT &&
           row.spawnGroups?.some((group) => group.groupKey === groupKey)
       );
-      if (!card) return;
+      if (!card) return false;
       settleGlide();
       setCurrentScrollTarget(
         { kind: "row", rowKey: card.key, viewportOffsetPx: 0 },
         "subagent-visibility"
       );
+      return true;
     },
     [rows, setCurrentScrollTarget, settleGlide]
   );
+  // A card that is not rendered is hidden by its step or by an ancestor
+  // subagent (a card is never filtered by kind or scope). The request waits
+  // here for the rows that the reveal rebuilds.
+  const pendingSubagentRef = useRef<{
+    groupKey: string;
+    rows: typeof rows;
+  } | null>(null);
+  const handleScrollToSubagent = useCallback(
+    (groupKey: string) => {
+      if (scrollToSubagentCard(groupKey)) return;
+      const subagent = filterFacets.subagents.find(
+        (item) => item.groupKey === groupKey
+      );
+      if (!subagent) return;
+      const ui = useUiStore.getState();
+      const entry = getOutputFilterEntry(
+        ui.outputFilters,
+        outputFilterAddressKey
+      );
+      let revealed = false;
+      if (entry.hiddenTargetKeys.includes(subagent.targetKey)) {
+        ui.toggleHiddenOutputTarget(outputFilterAddressKey, subagent.targetKey);
+        revealed = true;
+      }
+      const hiddenAncestors = subagentAncestorKeys(
+        filterFacets.subagents,
+        subagent
+      ).filter((key) => entry.hiddenSubagentKeys.includes(key));
+      if (hiddenAncestors.length > 0) {
+        ui.setHiddenSubagents(outputFilterAddressKey, hiddenAncestors, false);
+        revealed = true;
+      }
+      // Nothing to un-hide (for example a collapsed retry attempt group): the
+      // card stays where it is.
+      if (revealed) pendingSubagentRef.current = { groupKey, rows };
+    },
+    [filterFacets.subagents, outputFilterAddressKey, rows, scrollToSubagentCard]
+  );
+  useEffect(() => {
+    const pending = pendingSubagentRef.current;
+    if (!pending || pending.rows === rows) return;
+    pendingSubagentRef.current = null;
+    scrollToSubagentCard(pending.groupKey);
+  }, [rows, scrollToSubagentCard]);
 
   const { openContextMenu, outputContextMenuPortal } = useOutputContextMenu({
     anchorScrollFractions: stepScrollFractions,
@@ -1766,6 +1827,13 @@ const OutputSectionInner: React.FC = () => {
   const findBar = (
     <OutputFindBar
       state={findState}
+      drawerPlacement={
+        showFilterDrawer
+          ? isHeaderNarrow
+            ? FIND_BAR_DRAWER_PLACEMENTS.OVER
+            : FIND_BAR_DRAWER_PLACEMENTS.BESIDE
+          : undefined
+      }
       hasActiveFilters={activeFilterCount > 0}
       onClearFilters={handleClearOutputFilters}
       onQueryChange={handleFindQueryChange}
@@ -1892,7 +1960,7 @@ const OutputSectionInner: React.FC = () => {
         >
           <TerminalView workflowId={terminalWorkflowId} />
         </div>
-        {isFilterDrawerOpen && !outputCollapsed && (
+        {showFilterDrawer && (
           <OutputFilterDrawer
             addressKey={outputFilterAddressKey}
             facets={filterFacets}

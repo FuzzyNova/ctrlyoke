@@ -2981,6 +2981,18 @@ export function messageEvents(message: OutputMessage): readonly CliEvent[] {
     : ((message.data as CliOutputType).structured?.events ?? []);
 }
 
+/**
+ * The key a child attempt's output is hidden under (`hiddenChildOutputKeys`),
+ * and the prefix of every row the attempt emits. One builder for the row
+ * builder and the Filter drawer's facets.
+ */
+export function childOutputKey(
+  targetKey: string,
+  child: Pick<ChildRunRowData, "child">
+): string {
+  return `${targetKey}:child:${formatChildRunSelector([child.child])}`;
+}
+
 /** One subagent in a row's parent chain, innermost first. */
 interface SubagentChainLink {
   groupKey: string;
@@ -3419,7 +3431,7 @@ export function buildOutputRows(
     if (!group) return;
     const { stepLabel, stepName } = getStepTargetIdentity(input, target);
     for (const child of group.rows) {
-      const childKey = `${targetKey}:child:${formatChildRunSelector([child.child])}`;
+      const childKey = childOutputKey(targetKey, child);
       presentChildOutputKeys.add(childKey);
       // Each attempt opens its own header, as a prompt step's retries do, and
       // the two rows frame one block like a CLI attempt's rows.

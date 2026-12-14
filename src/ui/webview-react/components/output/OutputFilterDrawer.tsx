@@ -1,13 +1,22 @@
 import React, { useEffect, useMemo, useRef } from "react";
 import {
+  EXECUTION_STATES,
+  KEYBOARD_KEYS,
   OUTPUT_SUBAGENT_SCOPES,
   SUBAGENT_SPAWN_STATES,
+  type ExecutionState,
   type OutputSubagentScope,
   type SubagentSpawnState,
 } from "@root/types/DashboardConstants";
 import type { HistoryEventKind } from "@root/types/WorkflowTimelineTypes";
 import { useOutputEventKindFilter } from "@hooks/useOutputEventKindFilter";
-import { getOutputFilterEntry, useUiStore } from "@store/uiStore";
+import { formatSubagentShortHandle } from "@root/utils/SubagentAttribution";
+import {
+  countActiveOutputFilterDimensions,
+  getOutputFilterEntry,
+  useUiStore,
+} from "@store/uiStore";
+import { EDITOR_SECTION_ID } from "@utils/focusMode";
 import type { OutputFilterFacets } from "@utils/outputFilterFacets";
 import {
   EVENT_KIND_BADGES,
@@ -52,6 +61,61 @@ const STATE_DOT_CLASS: Record<SubagentSpawnState, string> = {
   [SUBAGENT_SPAWN_STATES.COMPLETED]: "bg-(--status-success)",
   [SUBAGENT_SPAWN_STATES.FAILED]: "bg-(--status-error)",
 };
+
+const SUBAGENT_STATE_LABELS: Record<SubagentSpawnState, string> = {
+  [SUBAGENT_SPAWN_STATES.RUNNING]: "Running",
+  [SUBAGENT_SPAWN_STATES.COMPLETED]: "Completed",
+  [SUBAGENT_SPAWN_STATES.FAILED]: "Failed",
+};
+
+/** A child attempt's state in the subagents' vocabulary: dot colour and label. */
+function childStateDisplay(state: ExecutionState): {
+  label: string;
+  dotClass: string;
+} {
+  switch (state) {
+    case EXECUTION_STATES.COMPLETED:
+      return {
+        label: "Completed",
+        dotClass: STATE_DOT_CLASS[SUBAGENT_SPAWN_STATES.COMPLETED],
+      };
+    case EXECUTION_STATES.ERROR:
+      return {
+        label: "Failed",
+        dotClass: STATE_DOT_CLASS[SUBAGENT_SPAWN_STATES.FAILED],
+      };
+    case EXECUTION_STATES.RUNNING:
+    case EXECUTION_STATES.PAUSING:
+    case EXECUTION_STATES.CANCELLING:
+      return {
+        label: state === EXECUTION_STATES.RUNNING ? "Running" : "Stopping",
+        dotClass: STATE_DOT_CLASS[SUBAGENT_SPAWN_STATES.RUNNING],
+      };
+    case EXECUTION_STATES.PAUSED:
+      return { label: "Paused", dotClass: "bg-description-fg" };
+    case EXECUTION_STATES.STOPPED:
+      return { label: "Stopped", dotClass: "bg-description-fg" };
+    default:
+      return { label: "Idle", dotClass: "bg-description-fg" };
+  }
+}
+
+/**
+ * An Escape that belongs to the drawer: one not pressed inside a dialog or the
+ * step editor, which keep their own Escape.
+ */
+function isDrawerEscape(event: KeyboardEvent): boolean {
+  if (event.key !== KEYBOARD_KEYS.ESCAPE || event.defaultPrevented) {
+    return false;
+  }
+  const target = event.target;
+  return !(
+    target instanceof Element &&
+    target.closest(
+      `[role="dialog"], [aria-modal="true"], #${EDITOR_SECTION_ID}`
+    )
+  );
+}
 
 const ONLY_BUTTON_CLASS =
   "shrink-0 rounded-sm px-1 text-xxs text-link-fg opacity-0 hover:underline focus:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100";
@@ -151,13 +215,23 @@ export const OutputFilterDrawer: React.FC<OutputFilterDrawerProps> = ({
   const { hiddenEventKinds, toggle, set, solo, clear, clearAll } =
     useOutputEventKindFilter();
 
+  // Capture phase and preventDefault: focus mode's own Escape handler runs on
+  // the same document and skips a key already claimed, so Escape closes the
+  // drawer first and a second press leaves focus mode.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !event.defaultPrevented) onClose();
+      if (!isDrawerEscape(event)) return;
+      event.preventDefault();
+      onClose();
     };
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => document.removeEventListener("keydown", onKeyDown, true);
   }, [onClose]);
+
+  const drawerRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    drawerRef.current?.focus({ preventScroll: true });
+  }, []);
 
   const hiddenKinds = useMemo(
     () => new Set<HistoryEventKind>(hiddenEventKinds),
@@ -215,16 +289,14 @@ export const OutputFilterDrawer: React.FC<OutputFilterDrawerProps> = ({
 
   const hiddenStepCount = steps.filter((step) => step.hidden).length;
   const hasActiveFilter =
-    hiddenEventKinds.length > 0 ||
-    entry.hiddenTargetKeys.length > 0 ||
-    entry.subagentScope !== OUTPUT_SUBAGENT_SCOPES.ALL ||
-    entry.hiddenSubagentKeys.length > 0 ||
-    entry.hiddenChildOutputKeys.length > 0;
+    countActiveOutputFilterDimensions(entry, hiddenEventKinds.length) > 0;
 
   return (
     <aside
+      ref={drawerRef}
+      tabIndex={-1}
       aria-label="Output filters"
-      className={`cy-touch-text absolute inset-y-0 z-drawer flex flex-col border-l border-panel-border bg-panel-bg ${
+      className={`cy-touch-text absolute inset-y-0 z-drawer flex flex-col border-l border-panel-border bg-panel-bg outline-hidden ${
         isNarrow ? "inset-x-0" : "right-(--cy-output-minimap-width) w-70"
       }`}
     >
@@ -292,6 +364,7 @@ export const OutputFilterDrawer: React.FC<OutputFilterDrawerProps> = ({
                         checked={!hiddenKinds.has(option.value)}
                         onChange={() => toggle(option.value)}
                         aria-label={option.label}
+                        aria-describedby={`${id}-count`}
                         className="shrink-0"
                       />
                       <label
@@ -301,8 +374,9 @@ export const OutputFilterDrawer: React.FC<OutputFilterDrawerProps> = ({
                         {option.label}
                       </label>
                       <span
+                        id={`${id}-count`}
                         className="text-xxs tabular-nums text-description-fg"
-                        aria-label={`${count} events`}
+                        title={`${count} ${count === 1 ? "event" : "events"}`}
                       >
                         {count}
                       </span>
@@ -355,7 +429,7 @@ export const OutputFilterDrawer: React.FC<OutputFilterDrawerProps> = ({
             {subagentsByStep.map((group) => (
               <div key={group[0].targetKey} className="mb-1">
                 <div className="text-xs font-medium text-description-fg">
-                  {group[0].handle.split(" · ")[0]}
+                  {group[0].stepLabel}
                 </div>
                 {group.map((subagent) => {
                   const id = `output-filter-subagent-${subagent.groupKey}`;
@@ -372,8 +446,16 @@ export const OutputFilterDrawer: React.FC<OutputFilterDrawerProps> = ({
                     >
                       <span
                         role="img"
-                        aria-label={subagent.state ?? "running"}
-                        title={subagent.state ?? "running"}
+                        aria-label={
+                          SUBAGENT_STATE_LABELS[
+                            subagent.state ?? SUBAGENT_SPAWN_STATES.RUNNING
+                          ]
+                        }
+                        title={
+                          SUBAGENT_STATE_LABELS[
+                            subagent.state ?? SUBAGENT_SPAWN_STATES.RUNNING
+                          ]
+                        }
                         className={`h-2 w-2 shrink-0 rounded-full ${
                           STATE_DOT_CLASS[
                             subagent.state ?? SUBAGENT_SPAWN_STATES.RUNNING
@@ -389,12 +471,12 @@ export const OutputFilterDrawer: React.FC<OutputFilterDrawerProps> = ({
                       >
                         {subagent.name}
                         <span className="ml-1 text-xxs text-description-fg">
-                          {subagent.handle.split(" · ")[1] ?? subagent.handle}
+                          {formatSubagentShortHandle(subagent.ordinal)}
                         </span>
                       </button>
                       <span
                         className="text-xxs tabular-nums text-description-fg"
-                        aria-label={`${subagent.rowCount} events`}
+                        title={`${subagent.rowCount} events`}
                       >
                         {subagent.rowCount}
                       </span>
@@ -439,32 +521,41 @@ export const OutputFilterDrawer: React.FC<OutputFilterDrawerProps> = ({
                 Sub-workflows
               </h3>
             </div>
-            {facets.childAttempts.map((attempt) => (
-              <div
-                key={attempt.key}
-                className="flex min-h-6 items-center gap-1.5"
-              >
-                <input
-                  id={`output-filter-child-${attempt.key}`}
-                  type="checkbox"
-                  checked={!hiddenChildKeys.has(attempt.key)}
-                  onChange={() =>
-                    toggleHiddenChildOutput(addressKey, attempt.key)
-                  }
-                  aria-label={`Show output of ${attempt.name}, ${attempt.stepHandle}, attempt ${attempt.attempt}`}
-                  className="shrink-0"
-                />
-                <label
-                  htmlFor={`output-filter-child-${attempt.key}`}
-                  className="min-w-0 flex-1 truncate"
+            {facets.childAttempts.map((attempt) => {
+              const state = childStateDisplay(attempt.state);
+              return (
+                <div
+                  key={attempt.key}
+                  className="flex min-h-6 items-center gap-1.5"
                 >
-                  {attempt.stepHandle} · {attempt.name}
-                  <span className="ml-1 text-xxs text-description-fg">
-                    attempt {attempt.attempt} · {attempt.state}
-                  </span>
-                </label>
-              </div>
-            ))}
+                  <input
+                    id={`output-filter-child-${attempt.key}`}
+                    type="checkbox"
+                    checked={!hiddenChildKeys.has(attempt.key)}
+                    onChange={() =>
+                      toggleHiddenChildOutput(addressKey, attempt.key)
+                    }
+                    aria-label={`Show output of ${attempt.name}, ${attempt.stepHandle}, attempt ${attempt.attempt}`}
+                    className="shrink-0"
+                  />
+                  <span
+                    role="img"
+                    aria-label={state.label}
+                    title={state.label}
+                    className={`h-2 w-2 shrink-0 rounded-full ${state.dotClass}`}
+                  />
+                  <label
+                    htmlFor={`output-filter-child-${attempt.key}`}
+                    className="min-w-0 flex-1 truncate"
+                  >
+                    {attempt.stepHandle} · {attempt.name}
+                    <span className="ml-1 text-xxs text-description-fg">
+                      attempt {attempt.attempt} · {state.label}
+                    </span>
+                  </label>
+                </div>
+              );
+            })}
           </section>
         )}
 

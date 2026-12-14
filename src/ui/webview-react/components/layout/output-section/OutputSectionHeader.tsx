@@ -424,6 +424,7 @@ export const OutputSectionHeader: React.FC<OutputSectionHeaderProps> = ({
                     : ""
                 }`}
                 title="Filter output"
+                data-output-filter-trigger=""
                 aria-label={`Filter output${activeFilterCount > 0 ? ` (${activeFilterCount} active)` : ""}`}
                 aria-pressed={isFilterDrawerOpen}
                 onClick={onToggleFilterDrawer}

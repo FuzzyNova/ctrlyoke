@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { OutputFindBar } from "@components/output";
+import { FIND_BAR_DRAWER_PLACEMENTS } from "@components/output/OutputFindBar";
 import type { OutputFindState } from "@hooks/useOutputFind";
 import { useElementNarrow } from "@hooks/useElementNarrow";
 
@@ -173,5 +174,77 @@ describe("OutputFindBar", () => {
 
     expect(screen.getByText("3/12")).toBeInTheDocument();
     expect(screen.queryByText("3 of 12")).not.toBeInTheDocument();
+  });
+
+  describe("beside the Filter drawer", () => {
+    const props = {
+      onQueryChange: vi.fn(),
+      onNavigate: vi.fn(),
+      onToggleCaseSensitive: vi.fn(),
+      onClose: vi.fn(),
+      onKeyDown: vi.fn(),
+    };
+    const open = createState({ isOpen: true, query: "x" });
+
+    it("offsets itself by the drawer's width and stays under it in z-order", () => {
+      render(
+        <OutputFindBar
+          {...props}
+          state={open}
+          drawerPlacement={FIND_BAR_DRAWER_PLACEMENTS.BESIDE}
+        />
+      );
+      const bar = screen.getByRole("search");
+      expect(bar.className).toContain("17.5rem");
+      expect(bar).toHaveClass("z-content-floating");
+    });
+
+    it("lifts above a full-width drawer", () => {
+      render(
+        <OutputFindBar
+          {...props}
+          state={open}
+          drawerPlacement={FIND_BAR_DRAWER_PLACEMENTS.OVER}
+        />
+      );
+      const bar = screen.getByRole("search");
+      expect(bar).toHaveClass("z-floating");
+      expect(bar.className).not.toContain("17.5rem");
+    });
+
+    it("keeps its usual place with no drawer", () => {
+      render(<OutputFindBar {...props} state={open} />);
+      const bar = screen.getByRole("search");
+      expect(bar).toHaveClass("z-content-floating");
+      expect(bar.className).not.toContain("17.5rem");
+    });
+  });
+
+  it("announces the filtered hint politely, from a region that is always present", () => {
+    const props = {
+      hasActiveFilters: true,
+      onQueryChange: vi.fn(),
+      onNavigate: vi.fn(),
+      onToggleCaseSensitive: vi.fn(),
+      onClose: vi.fn(),
+      onKeyDown: vi.fn(),
+    };
+    const { container, rerender } = render(
+      <OutputFindBar
+        {...props}
+        state={createState({ isOpen: true, query: "found", matchCount: 1 })}
+      />
+    );
+    const region = container.querySelector("[aria-live='polite']");
+    expect(region).not.toBeNull();
+    expect(region).toBeEmptyDOMElement();
+    rerender(
+      <OutputFindBar
+        {...props}
+        state={createState({ isOpen: true, query: "missing" })}
+      />
+    );
+    expect(container.querySelector("[aria-live='polite']")).toBe(region);
+    expect(region).toHaveTextContent("Filtered: matches may be hidden");
   });
 });

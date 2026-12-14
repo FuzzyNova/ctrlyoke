@@ -7,15 +7,24 @@ import { useSettingsStore } from "@store/settingsStore";
 import { useTerminalStore } from "@store/terminalStore";
 import { useUiStore } from "@store/uiStore";
 import { useWorkflowStore } from "@store/workflowStore";
-import { WORKFLOW_VIEW_ADDRESS_KIND } from "@root/types/DashboardConstants";
+import {
+  OUTPUT_ROW_KINDS,
+  OUTPUT_TABS,
+  WORKFLOW_VIEW_ADDRESS_KIND,
+} from "@root/types/DashboardConstants";
+import { getOutputFilterEntry } from "@store/uiStore";
 
 const applyScrollTargetSpy = vi.fn();
+const setScrollTargetSpy = vi.fn();
 const closeFindSpy = vi.fn();
 const openFindSpy = vi.fn();
 let outputWidth = 1200;
 let resizeObserverCallback: (() => void) | null = null;
 let outputFindIsOpen = false;
-let outputRows = [{ key: "row-1" }];
+let outputRows: Array<Record<string, unknown>> = [{ key: "row-1" }];
+const facetsEnabledCalls: boolean[] = [];
+// OutputSection's key when no workflow is displayed.
+const SHELL_WORKFLOW_ID = "_shell";
 let outputIsVirtualized = false;
 let outputVirtualRows: Array<{ index: number }> = [];
 
@@ -131,7 +140,7 @@ vi.mock("@hooks/useOutputScrollTarget", () => ({
   useOutputScrollTarget: () => ({
     applyScrollTarget: applyScrollTargetSpy,
     scheduleScrollTargetCommit: vi.fn(),
-    setCurrentScrollTarget: vi.fn(),
+    setCurrentScrollTarget: setScrollTargetSpy,
   }),
 }));
 
@@ -262,6 +271,7 @@ vi.mock("@components/layout/output-section/OutputSectionHeader", () => ({
         type="button"
         aria-label="Filter output"
         aria-pressed={isFilterDrawerOpen}
+        data-output-filter-trigger=""
         onClick={onToggleFilterDrawer}
       >
         Toggle output filters
@@ -286,20 +296,66 @@ vi.mock("@components/layout/output-section/OutputSectionHeader", () => ({
   ),
 }));
 
+vi.mock("@hooks/useOutputFilterFacets", () => ({
+  useOutputFilterFacets: (
+    _messages: unknown,
+    _steps: unknown,
+    _children: unknown,
+    enabled: boolean
+  ) => {
+    facetsEnabledCalls.push(enabled);
+    return {
+      kinds: new Map(),
+      childAttempts: [],
+      subagents: enabled
+        ? [
+            {
+              groupKey: "outer",
+              name: "Outer",
+              handle: "Step 2 · #1",
+              ordinal: "1",
+              stepLabel: "Step 2",
+              depth: 1,
+              state: "running",
+              rowCount: 1,
+              targetKey: "queue:1",
+            },
+            {
+              groupKey: "inner",
+              name: "Inner",
+              handle: "Step 2 · #1.1",
+              ordinal: "1.1",
+              stepLabel: "Step 2",
+              depth: 2,
+              state: "running",
+              rowCount: 1,
+              targetKey: "queue:1",
+            },
+          ]
+        : [],
+    };
+  },
+}));
+
 vi.mock("@components/output/OutputFilterDrawer", () => ({
   OutputFilterDrawer: ({
     contentRowCount,
     visibleContentRowCount,
     onClose,
+    onScrollToSubagent,
   }: {
     contentRowCount: number;
     visibleContentRowCount: number;
     onClose: () => void;
+    onScrollToSubagent: (groupKey: string) => void;
   }) => (
     <div data-testid="output-filter-drawer">
       {visibleContentRowCount} of {contentRowCount}
       <button type="button" onClick={onClose}>
         Close drawer
+      </button>
+      <button type="button" onClick={() => onScrollToSubagent("inner")}>
+        Go to inner
       </button>
     </div>
   ),
@@ -411,11 +467,13 @@ describe("OutputSection", () => {
   beforeEach(() => {
     resetStores();
     applyScrollTargetSpy.mockReset();
+    setScrollTargetSpy.mockReset();
     closeFindSpy.mockReset();
     openFindSpy.mockReset();
     outputWidth = 1200;
     outputFindIsOpen = false;
     outputRows = [{ key: "row-1" }];
+    facetsEnabledCalls.length = 0;
     outputIsVirtualized = false;
     outputVirtualRows = [];
     resizeObserverCallback = null;
@@ -551,6 +609,115 @@ describe("OutputSection", () => {
     fireEvent.click(filterButton);
     fireEvent.click(screen.getByRole("button", { name: "Close drawer" }));
     expect(screen.queryByTestId("output-filter-drawer")).toBeNull();
+  });
+
+  it("does not compute facets until the drawer opens", () => {
+    render(<OutputSection />);
+    expect(facetsEnabledCalls.length).toBeGreaterThan(0);
+    expect(facetsEnabledCalls.every((enabled) => !enabled)).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: "Filter output" }));
+    expect(facetsEnabledCalls[facetsEnabledCalls.length - 1]).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: "Filter output" }));
+    expect(facetsEnabledCalls[facetsEnabledCalls.length - 1]).toBe(false);
+  });
+
+  it("hides the filter drawer on the Terminal tab and restores it with the Output tab", () => {
+    render(<OutputSection />);
+    fireEvent.click(screen.getByRole("button", { name: "Filter output" }));
+    expect(screen.getByTestId("output-filter-drawer")).toBeInTheDocument();
+
+    act(() => {
+      useUiStore
+        .getState()
+        .setActiveOutputTab(SHELL_WORKFLOW_ID, OUTPUT_TABS.TERMINAL);
+    });
+    expect(screen.queryByTestId("output-filter-drawer")).toBeNull();
+
+    act(() => {
+      useUiStore
+        .getState()
+        .setActiveOutputTab(SHELL_WORKFLOW_ID, OUTPUT_TABS.OUTPUT);
+    });
+    expect(screen.getByTestId("output-filter-drawer")).toBeInTheDocument();
+  });
+
+  it("returns focus to the Filter button when the drawer closes", () => {
+    render(<OutputSection />);
+    const filterButton = screen.getByRole("button", { name: "Filter output" });
+    fireEvent.click(filterButton);
+    fireEvent.click(screen.getByRole("button", { name: "Close drawer" }));
+    expect(filterButton).toHaveFocus();
+  });
+
+  describe("going to a subagent whose card is not rendered", () => {
+    const spawnCard = {
+      key: "spawn-inner",
+      rowKind: OUTPUT_ROW_KINDS.STRUCTURED_EVENT,
+      spawnGroups: [{ groupKey: "inner" }],
+    };
+
+    const subagentScrolls = () =>
+      setScrollTargetSpy.mock.calls.filter(
+        ([, reason]) => reason === "subagent-visibility"
+      );
+
+    function addressKey(): string {
+      return SHELL_WORKFLOW_ID;
+    }
+
+    it("un-hides its step and scrolls once the card renders", () => {
+      useUiStore.getState().toggleHiddenOutputTarget(addressKey(), "queue:1");
+      render(<OutputSection />);
+      fireEvent.click(screen.getByRole("button", { name: "Filter output" }));
+      fireEvent.click(screen.getByRole("button", { name: "Go to inner" }));
+
+      expect(
+        getOutputFilterEntry(useUiStore.getState().outputFilters, addressKey())
+          .hiddenTargetKeys
+      ).toEqual([]);
+
+      // The rebuilt rows now carry the card.
+      outputRows = [{ key: "row-1" }, spawnCard];
+      // OutputSection is memoized, so any store write it reads re-renders it.
+      act(() => {
+        useUiStore.getState().toggleHiddenOutputTarget(addressKey(), "queue:9");
+      });
+      expect(setScrollTargetSpy).toHaveBeenCalledWith(
+        { kind: "row", rowKey: "spawn-inner", viewportOffsetPx: 0 },
+        "subagent-visibility"
+      );
+    });
+
+    it("un-hides a hidden ancestor subagent, not the subagent itself", () => {
+      useUiStore.getState().toggleHiddenSubagent(addressKey(), "outer");
+      useUiStore.getState().toggleHiddenSubagent(addressKey(), "inner");
+      render(<OutputSection />);
+      fireEvent.click(screen.getByRole("button", { name: "Filter output" }));
+      fireEvent.click(screen.getByRole("button", { name: "Go to inner" }));
+
+      expect(
+        getOutputFilterEntry(useUiStore.getState().outputFilters, addressKey())
+          .hiddenSubagentKeys
+      ).toEqual(["inner"]);
+    });
+
+    it("scrolls straight to a card that is already rendered", () => {
+      outputRows = [{ key: "row-1" }, spawnCard];
+      render(<OutputSection />);
+      fireEvent.click(screen.getByRole("button", { name: "Filter output" }));
+      fireEvent.click(screen.getByRole("button", { name: "Go to inner" }));
+      expect(subagentScrolls()).toHaveLength(1);
+    });
+
+    it("changes nothing when nothing is hiding the card", () => {
+      render(<OutputSection />);
+      fireEvent.click(screen.getByRole("button", { name: "Filter output" }));
+      fireEvent.click(screen.getByRole("button", { name: "Go to inner" }));
+      expect(subagentScrolls()).toHaveLength(0);
+      expect(useUiStore.getState().outputFilters).toEqual({});
+    });
   });
 
   it("routes Ctrl+F to output find while global settings are closed", () => {

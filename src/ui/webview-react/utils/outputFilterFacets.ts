@@ -1,14 +1,20 @@
 import {
   CLI_EVENT_TYPES,
   FINAL_STEP_PHASES,
+  HISTORY_EVENT_KINDS,
   OUTPUT_MESSAGE_TYPES,
+  STATUS_MESSAGE_SEVERITY,
+  StepOutputTextMode,
   type ExecutionState,
   type SubagentSpawnState,
 } from "@root/types/DashboardConstants";
 import type { CliEvent, ToolCall } from "@root/types/CliOutputTypes";
+import type { CliOutput } from "@/types/messages";
 import type { ChildRunRowData } from "@root/types/WebviewMessageTypes";
 import type { HistoryEventKind } from "@root/types/WorkflowTimelineTypes";
 import { formatStepTargetLabel } from "@root/utils/FinalStepLabels";
+import { SCRIPT_EVENT_KIND_BY_SOURCE } from "@root/utils/HistoryEventKinds";
+import { getStepOutputText } from "@root/utils/StepOutputText";
 import {
   assignSubagentOrdinals,
   formatSubagentHandle,
@@ -17,7 +23,6 @@ import {
   spawnGroupKeys,
   subagentGroupKey,
 } from "@root/utils/SubagentAttribution";
-import { formatChildRunSelector } from "@root/utils/ChildRunSelector";
 import type { WorkflowStep } from "@store/workflowStore";
 import {
   getTargetKey,
@@ -27,8 +32,9 @@ import {
 import {
   getVisibleStructuredEvents,
   isRenderableStructuredEvent,
+  isScriptOutput,
 } from "./outputRenderUtils";
-import { childRunRowTarget, messageEvents } from "./outputRows";
+import { childOutputKey, childRunRowTarget, messageEvents } from "./outputRows";
 import { indexToolCallKinds, structuredEventKind } from "./outputRowEventKind";
 
 /** Event counts of one kind: overall and per step target (`getTargetKey`). */
@@ -43,6 +49,10 @@ export interface SubagentFacet {
   name: string;
   /** `Step 2 · #3`, or `Final Step Pass 1 · #3`. */
   handle: string;
+  /** `3` or `3.1`; render it with `formatSubagentShortHandle`. */
+  ordinal: string;
+  /** `Step 2` or `Final Step Pass 1`: the step the subagent belongs to. */
+  stepLabel: string;
   /** 1 for a direct child of the main agent, 2 for a grandchild, and so on. */
   depth: number;
   /** The spawn call's state; running until the spawn call is seen to settle. */
@@ -76,50 +86,89 @@ export const EMPTY_OUTPUT_FILTER_FACETS: OutputFilterFacets = {
   childAttempts: [],
 };
 
-interface FacetInput {
+interface MessageFacetInput {
   allMessages: readonly OutputMessage[];
+}
+
+interface ChildFacetInput {
   steps: readonly WorkflowStep[];
   childRunRows?: readonly ChildRunRowData[];
 }
 
+type FacetInput = MessageFacetInput & ChildFacetInput;
+
+/** Adds one row of `kind` to the totals. */
+function countKind(
+  kinds: Map<
+    HistoryEventKind,
+    { total: number; byTarget: Map<string, number> }
+  >,
+  kind: HistoryEventKind,
+  targetKey: string
+): void {
+  let facet = kinds.get(kind);
+  if (!facet) {
+    facet = { total: 0, byTarget: new Map() };
+    kinds.set(kind, facet);
+  }
+  facet.total += 1;
+  facet.byTarget.set(targetKey, (facet.byTarget.get(targetKey) ?? 0) + 1);
+}
+
 /**
  * The drawer's counts, from messages and never from rows, so toggling a filter
- * cannot change them. One linear pass plus a lookup per distinct step target.
+ * cannot change them. Linear in the messages, with `messageEvents` read once
+ * per message. This mirrors the conditions `buildOutputRows` emits rows under:
+ * structured events, an attempt's prompt and CLI command line (once per
+ * attempt), script output and verdict rows, non-error status lines and plain
+ * responses.
  *
  * Approximations against the row builder, which has per-row detail messages
  * do not:
- * - Only structured events count (the rows a harness's tool, bash, edit,
- *   thinking, response and similar events become). A plain-text response, a
- *   prompt, a CLI command line, a script's output and a status line are not
- *   counted, so the Response, Prompt, Script and Status totals can read
- *   lower than the rows they filter.
+ * - A script's response is counted once however many rows it wraps to, and a
+ *   response still streaming counts only once it has text.
  * - A subagent's row count is its structured events, spawn cards excluded.
  * - Child attempt tails are never counted, as the filters do not reach them.
  */
-export function computeOutputFilterFacets(
-  input: FacetInput
-): OutputFilterFacets {
-  const messages = input.allMessages.filter(
-    (message) => message.type === OUTPUT_MESSAGE_TYPES.CLI
-  );
+export function computeMessageFacets(
+  input: MessageFacetInput
+): Pick<OutputFilterFacets, "kinds" | "subagents"> {
   // An activity slice supersedes the aggregate of its own identity.
   const activityIdentities = new Set<string>();
-  for (const message of messages) {
-    if (message.isActivity)
+  for (const message of input.allMessages) {
+    if (message.type === OUTPUT_MESSAGE_TYPES.CLI && message.isActivity) {
       activityIdentities.add(outputMessageIdentityKey(message));
+    }
   }
-  const counted = messages.filter(
-    (message) =>
-      message.isActivity ||
-      !activityIdentities.has(outputMessageIdentityKey(message))
-  );
+  const counted: { message: OutputMessage; events: readonly CliEvent[] }[] = [];
+  const statuses: OutputMessage[] = [];
+  for (const message of input.allMessages) {
+    if (message.type === OUTPUT_MESSAGE_TYPES.STATUS) {
+      if (
+        !message.isChildRunPlaceholder &&
+        !message.isSubWorkflowSettlement &&
+        (message.data as { severity?: string }).severity !==
+          STATUS_MESSAGE_SEVERITY.ERROR
+      ) {
+        statuses.push(message);
+      }
+      continue;
+    }
+    if (message.type !== OUTPUT_MESSAGE_TYPES.CLI) continue;
+    if (
+      !message.isActivity &&
+      activityIdentities.has(outputMessageIdentityKey(message))
+    ) {
+      continue;
+    }
+    counted.push({ message, events: messageEvents(message) });
+  }
 
   const spawnEvents = new Map<string, CliEvent>();
   const toolCallKinds = new Map<string, HistoryEventKind>();
   const targetEvents = new Map<string, CliEvent[]>();
   const targetOrder: { key: string; message: OutputMessage }[] = [];
-  for (const message of counted) {
-    const events = messageEvents(message);
+  for (const { message, events } of counted) {
     indexSubagentSpawns(events, spawnEvents);
     indexToolCallKinds(events, toolCallKinds);
     const key = getTargetKey(message.target);
@@ -138,22 +187,50 @@ export function computeOutputFilterFacets(
   >();
   const rowsByGroup = new Map<string, number>();
   const toolCallKind = (id: string) => toolCallKinds.get(id);
-  for (const message of counted) {
+  // An attempt's prompt and command line are leading chrome: one row each, on
+  // the attempt's first slice, however many slices it streams as.
+  const attemptsWithPrompt = new Set<string>();
+  const attemptsWithCommand = new Set<string>();
+  const attemptsWithVerdict = new Set<string>();
+  for (const { message, events } of counted) {
     const targetKey = getTargetKey(message.target);
-    for (const { event } of getVisibleStructuredEvents(
-      messageEvents(message)
-    )) {
+    const output = message.data as CliOutput;
+    const aggregate = message.aggregate ?? output;
+    const scriptish = isScriptOutput(output);
+    const scriptKind =
+      scriptish && output.source
+        ? SCRIPT_EVENT_KIND_BY_SOURCE[output.source]
+        : undefined;
+    const attemptKey = outputMessageIdentityKey(message);
+
+    if (message.prompt && !scriptish && !attemptsWithPrompt.has(attemptKey)) {
+      attemptsWithPrompt.add(attemptKey);
+      countKind(kinds, HISTORY_EVENT_KINDS.PROMPT, targetKey);
+    }
+    const cliCommand = output.cliCommand ?? aggregate.cliCommand;
+    if (cliCommand && !attemptsWithCommand.has(attemptKey)) {
+      attemptsWithCommand.add(attemptKey);
+      countKind(
+        kinds,
+        scriptKind ?? HISTORY_EVENT_KINDS.CLI_COMMAND,
+        targetKey
+      );
+    }
+    if (
+      scriptKind &&
+      aggregate.scriptVerdict &&
+      !attemptsWithVerdict.has(attemptKey)
+    ) {
+      attemptsWithVerdict.add(attemptKey);
+      countKind(kinds, scriptKind, targetKey);
+    }
+
+    let structuredCount = 0;
+    for (const { event } of getVisibleStructuredEvents(events)) {
       if (!isRenderableStructuredEvent(event)) continue;
+      structuredCount += 1;
       const kind = structuredEventKind(event, toolCallKind);
-      if (kind) {
-        let facet = kinds.get(kind);
-        if (!facet) {
-          facet = { total: 0, byTarget: new Map() };
-          kinds.set(kind, facet);
-        }
-        facet.total += 1;
-        facet.byTarget.set(targetKey, (facet.byTarget.get(targetKey) ?? 0) + 1);
-      }
+      if (kind) countKind(kinds, kind, targetKey);
       // A spawn card carries the parent's attribution but is its child's
       // header, not one of the child's rows.
       if (event.subagent && kind) {
@@ -161,6 +238,24 @@ export function computeOutputFilterFacets(
         rowsByGroup.set(key, (rowsByGroup.get(key) ?? 0) + 1);
       }
     }
+
+    // Text with no structured events is a plain response (or, for a script,
+    // its output rows).
+    if (structuredCount === 0) {
+      const hasText = message.isActivity
+        ? !!message.activityText
+        : (scriptish && !!output.scriptOutput) ||
+          !!getStepOutputText(
+            { output, scriptOutput: output.scriptOutput },
+            StepOutputTextMode.TRANSCRIPT
+          );
+      if (hasText) {
+        countKind(kinds, scriptKind ?? HISTORY_EVENT_KINDS.RESPONSE, targetKey);
+      }
+    }
+  }
+  for (const message of statuses) {
+    countKind(kinds, HISTORY_EVENT_KINDS.STATUS, getTargetKey(message.target));
   }
 
   const subagents: SubagentFacet[] = [];
@@ -168,10 +263,11 @@ export function computeOutputFilterFacets(
     const events = targetEvents.get(targetKey) ?? [];
     const ordinals = assignSubagentOrdinals(events);
     if (ordinals.size === 0) continue;
-    const handleTarget =
-      message.target.kind === FINAL_STEP_PHASES.FINAL_STEP
-        ? { passNumber: message.target.index + 1 }
-        : { stepIndex: message.target.index };
+    const isFinal = message.target.kind === FINAL_STEP_PHASES.FINAL_STEP;
+    const stepLabel = formatStepTargetLabel(isFinal, message.target.index);
+    const handleTarget = isFinal
+      ? { passNumber: message.target.index + 1 }
+      : { stepIndex: message.target.index };
     const attributions = new Map<string, CliEvent["subagent"]>();
     for (const event of events) {
       if (event.subagent) {
@@ -205,6 +301,8 @@ export function computeOutputFilterFacets(
         groupKey,
         name: resolveSubagentLabel(attribution, spawn),
         handle: formatSubagentHandle(handleTarget, ordinal),
+        ordinal,
+        stepLabel,
         depth: ordinal.split(".").length,
         state: spawn?.state,
         rowCount: rowsByGroup.get(`${targetKey}\u0000${groupKey}`) ?? 0,
@@ -213,13 +311,38 @@ export function computeOutputFilterFacets(
     }
   }
 
+  return { kinds, subagents };
+}
+
+/**
+ * The groups that contain `subagent`: every other subagent of its step whose
+ * ordinal is a dotted prefix of its own (`3` for `3.1`). Hiding one of them
+ * hides the subagent's spawn card.
+ */
+export function subagentAncestorKeys(
+  subagents: readonly SubagentFacet[],
+  subagent: SubagentFacet
+): string[] {
+  return subagents
+    .filter(
+      (other) =>
+        other.targetKey === subagent.targetKey &&
+        subagent.ordinal.startsWith(`${other.ordinal}.`)
+    )
+    .map((other) => other.groupKey);
+}
+
+/** One entry per child attempt row; its own memo, as the rows rarely change. */
+export function computeChildAttemptFacets(
+  input: ChildFacetInput
+): readonly ChildAttemptFacet[] {
   const childAttempts: ChildAttemptFacet[] = [];
   for (const row of input.childRunRows ?? []) {
     const target = childRunRowTarget(row, input.steps);
     if (!target) continue;
     const targetKey = getTargetKey(target);
     childAttempts.push({
-      key: `${targetKey}:child:${formatChildRunSelector([row.child])}`,
+      key: childOutputKey(targetKey, row),
       targetKey,
       stepHandle: formatStepTargetLabel(
         target.kind === FINAL_STEP_PHASES.FINAL_STEP,
@@ -230,6 +353,14 @@ export function computeOutputFilterFacets(
       state: row.executionState,
     });
   }
+  return childAttempts;
+}
 
-  return { kinds, subagents, childAttempts };
+export function computeOutputFilterFacets(
+  input: FacetInput
+): OutputFilterFacets {
+  return {
+    ...computeMessageFacets(input),
+    childAttempts: computeChildAttemptFacets(input),
+  };
 }

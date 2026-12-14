@@ -14,8 +14,10 @@ import {
   EMPTY_OUTPUT_FILTER_FACETS,
   type OutputFilterFacets,
 } from "@utils/outputFilterFacets";
+import { shouldExitFocusModeOnKey } from "@utils/focusMode";
 import {
   HISTORY_EVENT_KINDS,
+  KEYBOARD_KEYS,
   MESSAGE_TYPES,
   OUTPUT_SUBAGENT_SCOPES,
   SUBAGENT_SPAWN_STATES,
@@ -41,6 +43,8 @@ const FACETS: OutputFilterFacets = {
       groupKey: "g1",
       name: "Reviewer",
       handle: "Step 2 · #1",
+      ordinal: "1",
+      stepLabel: "Step 2",
       depth: 1,
       state: SUBAGENT_SPAWN_STATES.RUNNING,
       rowCount: 5,
@@ -50,6 +54,8 @@ const FACETS: OutputFilterFacets = {
       groupKey: "g2",
       name: "Linter",
       handle: "Step 2 · #2",
+      ordinal: "2",
+      stepLabel: "Step 2",
       depth: 1,
       state: SUBAGENT_SPAWN_STATES.FAILED,
       rowCount: 2,
@@ -162,9 +168,7 @@ describe("OutputFilterDrawer", () => {
       renderDrawer();
       const response = screen.getByRole("checkbox", { name: "Response" });
       expect(response.parentElement).not.toHaveAttribute("data-dimmed");
-      expect(
-        response.parentElement?.querySelector("[aria-label='7 events']")
-      ).not.toBeNull();
+      expect(response).toHaveAccessibleDescription("7");
       const thinking = screen.getByRole("checkbox", { name: "Thinking" });
       expect(thinking).toBeInTheDocument();
       expect(thinking.parentElement).toHaveAttribute("data-dimmed", "true");
@@ -261,9 +265,25 @@ describe("OutputFilterDrawer", () => {
     it("groups under the step heading and shows state and count", () => {
       renderDrawer();
       expect(screen.getAllByText("Step 2").length).toBeGreaterThan(1);
-      expect(screen.getByRole("img", { name: "failed" })).toBeInTheDocument();
-      expect(screen.getByRole("img", { name: "running" })).toBeInTheDocument();
-      expect(screen.getAllByLabelText("5 events").length).toBeGreaterThan(0);
+      expect(screen.getByRole("img", { name: "Failed" })).toBeInTheDocument();
+      expect(screen.getAllByTitle("5 events").length).toBeGreaterThan(0);
+    });
+
+    it("renders the short handle from the ordinal", () => {
+      renderDrawer();
+      const goTo = screen.getByRole("button", {
+        name: "Go to subagent Reviewer",
+      });
+      expect(goTo).toHaveTextContent("Reviewer#1");
+      expect(goTo).not.toHaveTextContent("Step 2");
+    });
+
+    it("labels subagent state in words", () => {
+      renderDrawer();
+      expect(screen.getByRole("img", { name: "Failed" })).toBeInTheDocument();
+      expect(
+        screen.getAllByRole("img", { name: "Running" }).length
+      ).toBeGreaterThan(0);
     });
 
     it("scrolls to the spawn card from the name", () => {
@@ -276,6 +296,14 @@ describe("OutputFilterDrawer", () => {
   });
 
   describe("sub-workflows", () => {
+    it("shows each attempt's state as a label with a dot", () => {
+      renderDrawer();
+      expect(screen.getByText(/attempt 1 · Completed/)).toBeInTheDocument();
+      expect(screen.getByText(/attempt 2 · Running/)).toBeInTheDocument();
+      // One dot per subagent plus one per attempt.
+      expect(screen.getAllByRole("img", { name: "Running" })).toHaveLength(2);
+    });
+
     it("hides one attempt's output", () => {
       renderDrawer();
       fireEvent.click(
@@ -365,10 +393,49 @@ describe("OutputFilterDrawer", () => {
   });
 
   describe("closing", () => {
-    it("closes on Escape", () => {
+    it("closes on Escape and claims the key", () => {
       const { props } = renderDrawer();
-      fireEvent.keyDown(document, { key: "Escape" });
+      const event = new KeyboardEvent("keydown", {
+        key: KEYBOARD_KEYS.ESCAPE,
+        bubbles: true,
+        cancelable: true,
+      });
+      act(() => {
+        document.body.dispatchEvent(event);
+      });
       expect(props.onClose).toHaveBeenCalledTimes(1);
+      expect(event.defaultPrevented).toBe(true);
+    });
+
+    it("closes before focus mode, which skips a claimed Escape", () => {
+      const { props } = renderDrawer();
+      const seenByFocusMode: boolean[] = [];
+      const listener = (event: KeyboardEvent) =>
+        seenByFocusMode.push(shouldExitFocusModeOnKey(event));
+      document.addEventListener("keydown", listener);
+      fireEvent.keyDown(document.body, { key: KEYBOARD_KEYS.ESCAPE });
+      document.removeEventListener("keydown", listener);
+      expect(props.onClose).toHaveBeenCalledTimes(1);
+      expect(seenByFocusMode).toEqual([false]);
+    });
+
+    it("ignores an Escape pressed inside an unrelated dialog", () => {
+      const { props } = renderDrawer();
+      const dialog = document.createElement("div");
+      dialog.setAttribute("role", "dialog");
+      const input = document.createElement("input");
+      dialog.appendChild(input);
+      document.body.appendChild(dialog);
+      fireEvent.keyDown(input, { key: KEYBOARD_KEYS.ESCAPE });
+      dialog.remove();
+      expect(props.onClose).not.toHaveBeenCalled();
+    });
+
+    it("moves focus into the drawer when it opens", () => {
+      renderDrawer();
+      expect(
+        screen.getByRole("complementary", { name: "Output filters" })
+      ).toHaveFocus();
     });
 
     it("closes from the exit button and keeps the filter", () => {
