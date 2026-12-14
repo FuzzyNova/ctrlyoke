@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import {
   DEFAULT_HISTORY_SEARCH_FILTERS,
+  countActiveOutputFilterDimensions,
   getHistorySearchActiveFilterCount,
   getOutputFilterEntry,
   hasActiveOutputFilters,
@@ -329,6 +330,23 @@ describe("hidden output targets", () => {
     expect(hasActiveOutputFilters(entry)).toBe(false);
     store().toggleExpandedHiddenRun(runKey, "stub:filtered");
     expect(store().outputFilters).toEqual({});
+  });
+
+  it("counts active filter dimensions without expanded stubs", () => {
+    const empty = getOutputFilterEntry(store().outputFilters, runKey);
+    expect(countActiveOutputFilterDimensions(empty)).toBe(0);
+    // The kind setting is one dimension however many kinds it hides.
+    expect(countActiveOutputFilterDimensions(empty, 4)).toBe(1);
+
+    store().toggleExpandedHiddenRun(runKey, "stub:filtered");
+    store().toggleHiddenOutputTarget(runKey, "queue:0");
+    store().toggleHiddenOutputTarget(runKey, "queue:1");
+    store().setSubagentScope(runKey, "main");
+    store().toggleHiddenSubagent(runKey, '["a",null]');
+    store().toggleHiddenChildOutput(runKey, "queue:2:child:lane");
+    const entry = getOutputFilterEntry(store().outputFilters, runKey);
+    expect(countActiveOutputFilterDimensions(entry)).toBe(4);
+    expect(countActiveOutputFilterDimensions(entry, 1)).toBe(5);
   });
 
   it("updates each filter dimension independently and clears them together", () => {

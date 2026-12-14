@@ -73,6 +73,29 @@ export function indexToolCallKinds(
 }
 
 /**
+ * The kind a structured event is filtered by, or undefined for a spawn card
+ * and a question still waiting on the user. Shared by the row classifier and
+ * the facet counts so both name an event the same way.
+ */
+export function structuredEventKind(
+  event: CliEvent,
+  toolCallKind?: ToolCallKindLookup
+): HistoryEventKind | undefined {
+  if (
+    (event.type === CLI_EVENT_TYPES.TOOL_CALL &&
+      !!(event.data as ToolCall).subagentSpawn) ||
+    isAwaitingAnswer(event)
+  ) {
+    return undefined;
+  }
+  if (event.type === CLI_EVENT_TYPES.TOOL_RESULT) {
+    const id = (event.data as Partial<ToolResultData>).toolCallId;
+    return (id && toolCallKind?.(id)) || HISTORY_EVENT_KINDS.TOOL;
+  }
+  return historyEventKindForCliEventType(event.type);
+}
+
+/**
  * The history event kind an output row is filtered by, or undefined for a
  * row no kind filter may hide: structural rows, errors, approvals, a question
  * still waiting on the user, the `FOLLOW_UP_RESUMED` divider and a subagent's
@@ -84,15 +107,8 @@ export function outputRowEventKind(
   toolCallKind?: ToolCallKindLookup
 ): HistoryEventKind | undefined {
   switch (row.rowKind) {
-    case OUTPUT_ROW_KINDS.STRUCTURED_EVENT: {
-      const { event } = row;
-      if (isSubagentSpawnRow(row) || isAwaitingAnswer(event)) return undefined;
-      if (event.type === CLI_EVENT_TYPES.TOOL_RESULT) {
-        const id = (event.data as Partial<ToolResultData>).toolCallId;
-        return (id && toolCallKind?.(id)) || HISTORY_EVENT_KINDS.TOOL;
-      }
-      return historyEventKindForCliEventType(event.type);
-    }
+    case OUTPUT_ROW_KINDS.STRUCTURED_EVENT:
+      return structuredEventKind(row.event, toolCallKind);
     case OUTPUT_ROW_KINDS.PLAIN_RESPONSE:
       return HISTORY_EVENT_KINDS.RESPONSE;
     case OUTPUT_ROW_KINDS.PROMPT:

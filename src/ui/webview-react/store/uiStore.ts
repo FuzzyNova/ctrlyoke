@@ -516,6 +516,25 @@ export function hasActiveOutputFilters(entry: OutputFilterEntry): boolean {
   );
 }
 
+/**
+ * How many filter dimensions are active, for the header badge: steps,
+ * subagent scope, hidden subagents, hidden child outputs, and the kind
+ * setting (`hiddenKindCount`, passed in because it is not per address) as one
+ * each. Expanded stubs are not a filter and never count.
+ */
+export function countActiveOutputFilterDimensions(
+  entry: OutputFilterEntry,
+  hiddenKindCount = 0
+): number {
+  return [
+    entry.hiddenTargetKeys.length > 0,
+    entry.subagentScope !== OUTPUT_SUBAGENT_SCOPES.ALL,
+    entry.hiddenSubagentKeys.length > 0,
+    entry.hiddenChildOutputKeys.length > 0,
+    hiddenKindCount > 0,
+  ].filter(Boolean).length;
+}
+
 function withOutputFilter(
   state: Pick<UiState, "outputFilters" | "outputFilterVersion">,
   address: string,

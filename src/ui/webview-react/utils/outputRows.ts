@@ -2174,7 +2174,7 @@ interface ChildRunRowGroup {
 }
 
 /** The output target a child row belongs to: its launching step or finalStep pass. */
-function childRunRowTarget(
+export function childRunRowTarget(
   row: ChildRunRowData,
   steps: readonly WorkflowStep[]
 ): OutputMessageTarget | undefined {

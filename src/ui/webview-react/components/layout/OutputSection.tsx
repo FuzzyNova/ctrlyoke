@@ -3,10 +3,17 @@ import React, {
   useLayoutEffect,
   useMemo,
   useRef,
+  useState,
   useCallback,
 } from "react";
 import { useWorkflowStore } from "@store/workflowStore";
-import { useUiStore, type OutputScrollTarget } from "@store/uiStore";
+import {
+  countActiveOutputFilterDimensions,
+  getOutputFilterEntry,
+  useUiStore,
+  type OutputScrollTarget,
+} from "@store/uiStore";
+import { useOutputEventKindFilter } from "@hooks/useOutputEventKindFilter";
 import { isFindShortcut } from "@utils/findShortcut";
 import { isExecutionFinished, isWorkflowActive } from "@utils/status";
 import { useSettingsStore } from "@store/settingsStore";
@@ -201,9 +208,6 @@ const OutputSectionInner: React.FC = () => {
     (s) => s.toggleHiddenOutputTarget
   );
   const soloOutputTargets = useUiStore((s) => s.soloOutputTargets);
-  const clearHiddenOutputTargets = useUiStore(
-    (s) => s.clearHiddenOutputTargets
-  );
   const editorCollapsed = useUiStore((s) => s.editorCollapsed);
   const toggleOutputCollapse = useUiStore((s) => s.toggleOutputCollapse);
   const isViewingHistory = useUiStore((s) => s.isViewingHistory);
@@ -1533,9 +1537,27 @@ const OutputSectionInner: React.FC = () => {
     },
     [minimapSteps, outputFilterAddressKey, soloOutputTargets]
   );
-  const handleClearHiddenOutputTargets = useCallback(() => {
-    clearHiddenOutputTargets(outputFilterAddressKey);
-  }, [clearHiddenOutputTargets, outputFilterAddressKey]);
+  // The kind filter is a setting, so it counts toward the badge on a run that
+  // was just opened. Clearing writes `[]` to it and clears every address
+  // dimension too.
+  const { hiddenEventKinds, clearAll: clearAllOutputFilters } =
+    useOutputEventKindFilter();
+  const activeFilterCount = countActiveOutputFilterDimensions(
+    getOutputFilterEntry(outputFilters, outputFilterAddressKey),
+    hiddenEventKinds.length
+  );
+  const onlyStepsFiltered =
+    activeFilterCount === 1 &&
+    (hiddenOutputEntry?.hiddenTargetKeys.length ?? 0) > 0;
+  const handleClearOutputFilters = useCallback(() => {
+    clearAllOutputFilters(outputFilterAddressKey);
+  }, [clearAllOutputFilters, outputFilterAddressKey]);
+  const [isFilterDrawerOpen, setIsFilterDrawerOpen] = useState(false);
+  const handleToggleFilterDrawer = useCallback(() => {
+    setIsFilterDrawerOpen((open) => !open);
+  }, []);
+  // The next step mounts OutputFilterDrawer where `isFilterDrawerOpen` is true,
+  // fed by useOutputFilterFacets(allMessages, steps, childRunRows).
 
   const { openContextMenu, outputContextMenuPortal } = useOutputContextMenu({
     anchorScrollFractions: stepScrollFractions,
@@ -1777,6 +1799,9 @@ const OutputSectionInner: React.FC = () => {
           anyDiffCollapsed={anyDiffCollapsed}
           hasOutput={hasOutput}
           hiddenOutputCount={hiddenOutputCount}
+          activeFilterCount={activeFilterCount}
+          onlyStepsFiltered={onlyStepsFiltered}
+          isFilterDrawerOpen={isFilterDrawerOpen}
           isFindOpen={findState.isOpen}
           isExecutionActive={isExecutionActive}
           isFocusMode={focusModeOpen}
@@ -1797,7 +1822,8 @@ const OutputSectionInner: React.FC = () => {
           onExport={outputExport.openModal}
           onReadLastResponse={announceLastResponse}
           onToggleFind={handleToggleFind}
-          onClearHiddenOutputTargets={handleClearHiddenOutputTargets}
+          onClearOutputFilters={handleClearOutputFilters}
+          onToggleFilterDrawer={handleToggleFilterDrawer}
           onNewTerminal={handleSpawnTerminal}
           onOutputFontSizeChange={setOutputFontSize}
           onSelectOutputTab={handleSelectOutputTab}
