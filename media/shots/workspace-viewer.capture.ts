@@ -74,9 +74,7 @@ export const workspaceViewer: Shot = {
         }),
         still("workspace-viewer-commit-2560x1600.png", async (page) => {
           await waitForDashboard(page);
-          await page
-            .getByRole("button", { name: "Files and changes" })
-            .click();
+          await page.getByRole("button", { name: "Files and changes" }).click();
           await page.getByRole("tab", { name: "Source Control" }).click();
           await page.getByRole("button", { name: "Stage All" }).click();
           await page.getByText("Staged (5)").waitFor();

@@ -28,9 +28,7 @@ export const license: Shot = {
           viewport: VIEWPORT,
           async setup(page) {
             await waitForDashboard(page);
-            await page
-              .getByRole("button", { name: "Open settings" })
-              .click();
+            await page.getByRole("button", { name: "Open settings" }).click();
             const tab = page.getByRole("button", {
               name: "License",
               exact: true,

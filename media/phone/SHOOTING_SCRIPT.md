@@ -161,12 +161,12 @@ overview: 15-25 s (part B only).
 
 **Part A: stills tour (not in the clip)**
 
-| Beat | Phone                                                                                                                                          |
-| ---- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1    | Start recording on the Home Screen, 2 s. Switch to Safari.                                                                                     |
+| Beat | Phone                                                                                                                                  |
+| ---- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| 1    | Start recording on the Home Screen, 2 s. Switch to Safari.                                                                             |
 | 2    | Tap **Files and changes** (the files icon in the header). **Explorer** tab: expand `src`, then `store`. 📸 `phone-workspace-explorer`. |
-| 3    | Tap `notesStore.ts` and scroll to the tag-count function Claude added. 📸 `phone-workspace-file`. Tap **Back to file list**.                   |
-| 4    | **Search** tab: type `tags`, then tap away so the keyboard closes and the results fill the screen. 📸 `phone-workspace-search`.                |
+| 3    | Tap `notesStore.ts` and scroll to the tag-count function Claude added. 📸 `phone-workspace-file`. Tap **Back to file list**.           |
+| 4    | **Search** tab: type `tags`, then tap away so the keyboard closes and the results fill the screen. 📸 `phone-workspace-search`.        |
 
 **Part B: edit and commit (the clip)**
 
