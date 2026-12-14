@@ -1,9 +1,20 @@
-# Output Pane Event-Type and Subagent Filter Plan
+# Output Pane Event-Type, Subagent and Sub-Workflow Filter Plan
 
-**Status:** Not started (2026-10-23).
+**Status:** Ready to implement (2026-12-14).
 
-Last reviewed against code: 2026-10-26. Every cited symbol and file still matches; see the
-copy-text cache note under "Copy All and export".
+Last reviewed against code: 2026-12-14 (`82534ba87`). Every cited symbol and file matches. Since the
+first draft (2026-10-23) sub-workflow steps shipped. They add four row kinds (`SUB_WORKFLOW_HEADER`,
+`SUB_WORKFLOW_CHILD`, `SUB_WORKFLOW_LATEST_LABEL`, `SUB_WORKFLOW_LIVE_WINDOW`), a child-run view
+under its own `INLINE` view address, and `HEADLESS_APPROVAL` rows. This revision covers them and
+adds three decisions Nathan made on 2026-12-14:
+
+- A **Hide/Show toggle on each subagent's header** (spawn card and in-stream label) that hides
+  that subagent's events but keeps its header. This is what the rejected collapsible-groups plan
+  was meant to deliver.
+- **Hidden rows collapse to a stub everywhere.** One rule for every dimension, matching how a
+  hidden step already leaves one `STEP_HIDDEN` line.
+- **The event-kind filter is a setting**, `ui.outputHiddenEventKinds`, because "responses only"
+  will be the everyday filter. The drawer writes the setting.
 
 Builds on `dev/implemented/OUTPUT_STEP_FILTER_PLAN.md` (step hide/solo, shipped)
 and `dev/implemented/SUBAGENT_OUTPUT_ATTRIBUTION_PLAN.md` (subagent attribution
@@ -12,17 +23,17 @@ and indented rows, shipped). Replaces the rejected
 
 ## Goal
 
-Let a user narrow the Output pane of one run along two more dimensions besides
-step:
+Let a user narrow the Output pane along more dimensions than step:
 
-- **Event type**: for example, only file edits across the whole run, or
-  everything except thinking.
-- **Subagent**: main agent only, subagents only, or hide or keep particular
-  subagents.
+- **Event type**: for example, only responses, only file edits, or everything except thinking.
+- **Subagent**: main agent only, subagents only, or hide or keep particular subagents, from the
+  drawer or straight from the subagent's header while scrolling.
+- **Sub-workflow output**: hide a child attempt's live window or latest-output tail while keeping
+  its step header and summary row.
 
-All three dimensions are set from one new **Filter** drawer opened from the
-output header. The existing step controls (minimap eye, step context menu,
-parallel-group chips) keep working and write the same state.
+All dimensions are set from one new **Filter** drawer opened from the output header. The existing
+step controls (minimap eye, step context menu, parallel-group chips) keep working and write the
+same state. The subagent and sub-workflow toggles are also inline on their rows.
 
 ## Why filtering, not collapsible groups
 
@@ -34,32 +45,60 @@ order, works through the existing projection in `buildOutputRows`, and is the
 same mechanism the step filter already uses. The spawn card already summarizes
 a child: description, live status line, state and result.
 
+The stubs (Decision 5) come close to "fold each contiguous run separately", but they are not a
+grouping pass. Each stub is one leaf row the row builder emits in place of rows it already skips,
+so nothing is reordered and virtualization is unchanged.
+
 ## What already exists
 
 - **Step filter state.** `uiStore.hiddenOutputTargets`, keyed by
-  `workflowViewAddressKey()`, holding `{ keys, hiddenAtMs }`, with
-  `toggleHiddenOutputTarget`, `soloOutputTargets`, `clearHiddenOutputTargets`
-  and `pruneHiddenOutputTargets`. Every change bumps `outputStepFilterVersion`,
-  which `OutputSection` folds into `rowRenderIdentity` to force a bulk remeasure.
-  Not persisted.
+  `workflowViewAddressKey()` (`utils/viewAddress.ts`), holding `HiddenOutputTargetsEntry`
+  `{ keys, hiddenAtMs }`, with `toggleHiddenOutputTarget`, `soloOutputTargets`,
+  `clearHiddenOutputTargets` and `pruneHiddenOutputTargets`. `withHiddenOutputKeys` writes the
+  entry, drops every other address's entry, and bumps `outputStepFilterVersion`, which
+  `OutputSection` folds into `rowRenderIdentity` to force a bulk remeasure. Not persisted.
+  `useOutputRowsModel` reads it into `hiddenTargetKeys`.
 - **Step filtering in the row builder.** `buildOutputRows` keeps a hidden step's
-  `STEP_ANCHOR` row, emits one `STEP_HIDDEN` placeholder and skips the rest
-  (`src/ui/webview-react/utils/outputRows.ts`, the `hiddenTargetKeys` checks).
+  `STEP_ANCHOR` row, emits one `STEP_HIDDEN` row (`STEP_HIDDEN_ROW_HEIGHT`) and skips the rest
+  (`src/ui/webview-react/utils/outputRows.ts`, the `input.hiddenTargetKeys` checks).
+- **Output display settings.** `ui.showCliCommand`, `ui.wordWrap`, `ui.outputFontSize` and
+  `ui.collapsedToolOutputLineCount` in `schemas/settings-schema.json`, read in the webview from
+  `useSettingsStore` (`globalSettings`) and written with `UPDATE_GLOBAL_SETTING`
+  (`{ path, value, scope }`, allowed for hosted clients). `uiStore`'s `persistedFields`
+  (`vscode.getState()`) is per-webview view state and is not used here.
 - **Event-type taxonomy.** `HISTORY_EVENT_KINDS` in `src/types/DashboardConstants.ts`
   (prompt, response, thinking, bash, fileRead/Write/Edit/Delete, tool, mcpTool,
   webSearch, compaction, cliCommand, status, script, preCondition,
   endCondition). `historyEventKindForCliEventType` and
   `SCRIPT_EVENT_KIND_BY_SOURCE` in `src/core/orchestration/HistoryCandidateExtractor.ts`
   map CLI event types and script sources onto it, and both history search and
-  `ctrlyoke history show --kind` already read that one map.
+  `ctrlyoke history show --kind` (`src/cli/HistoryInspectionCommands.ts`) read that one map.
+  Six rendered event types (`isRenderableStructuredEvent`) are not in the map: `USER_STEER`,
+  `TERMINAL_OUTPUT`, `ASK_USER_QUESTION`, `FOLLOW_UP_RESUMED`, `BACKGROUND_WORK_HOLD` and
+  `BACKGROUND_WORK_ABANDONED`. History search does not index them, and `history show --kind`
+  cannot select them.
 - **Event-kind UI vocabulary.** `HistorySearchDrawer.tsx` holds
   `EVENT_KIND_LABELS`, `EVENT_KIND_BADGES` and the grouped `EVENT_KIND_OPTIONS`
   (File / Execution / Conversation / Script / Run), rendered with
   `MultiCheckboxDropdown`.
 - **Subagent identity.** `subagentGroupKey(attribution)` in
-  `src/utils/SubagentAttribution.ts`, and the row builder's
-  `resolveSubagentMetadata`, which computes `depth`, `label` and `showLabel` per
-  structured-event row by walking `spawnEvents` up the parent chain.
+  `src/utils/SubagentAttribution.ts` (a JSON `[parentToolCallId, agentId]` pair, or `"parent"`),
+  and the row builder's `resolveSubagentMetadata`, which computes `depth`, `label`, `groupKey`
+  and `showLabel` per structured-event row by walking `spawnEvents` up the parent chain.
+- **Subagent header.** A spawn is the parent's `TOOL_CALL` with `subagentSpawn`, rendered by
+  `components/output/SubagentSpawnOutput.tsx` (description, child labels, agent type, state,
+  status line, prompt/response disclosures). A spawn can name several children
+  (`subagentSpawn.children`), each its own group key. Child rows render in `OutputRow` inside an
+  indented `role="group"` wrapper whose first row of each run shows an `aria-hidden`
+  `Subagent: <label>` line (`SUBAGENT_LABEL_PREFIX`).
+- **Sub-workflow rows.** `appendChildRunRows` emits, per child attempt, `SUB_WORKFLOW_HEADER`,
+  `SUB_WORKFLOW_CHILD` (`ChildRunRowView`), then `buildChildOutputRows`: a
+  `SUB_WORKFLOW_LATEST_LABEL` ("Live output" / "Latest output") followed by either one
+  fixed-height `SUB_WORKFLOW_LIVE_WINDOW` or the settled tail rows
+  (`childRunLatestRows.ts`, `selectChildLiveRows`/`selectChildSettledRows`). The child key is
+  `${targetKey}:child:${formatChildRunSelector([child.child])}`. The tail is built by a nested
+  `buildOutputRows` call over the child's latest entries. Opening the child shows its full output
+  under an `INLINE` view address, which gets its own filter entry like any address.
 
 ## Decisions
 
@@ -69,6 +108,30 @@ Classify every output row into a `HistoryEventKind`. Do not invent a second
 taxonomy: users then see the same names in history search, `history show
 --kind` and the output filter, and a new CLI event type gets a kind in one place.
 
+**Every rendered event type has a kind, and there is no "Other" bucket.** ctrlyoke owns
+`CLI_EVENT_TYPES`, so leaving types unclassified only hides them from the filter. The six
+unmapped types (see "What already exists") are covered like this:
+
+| Event type                                          | Kind                                                                                                  |
+| --------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `USER_STEER`                                        | new `STEER` (`"steer"`), label **Steer Message**, Conversation group                                  |
+| `ASK_USER_QUESTION`                                 | new `QUESTION` (`"question"`), label **Question**, Conversation group                                 |
+| `TERMINAL_OUTPUT`                                   | new `TERMINAL_OUTPUT` (`"terminalOutput"`), label **Terminal Output**, Execution group                |
+| `BACKGROUND_WORK_HOLD`, `BACKGROUND_WORK_ABANDONED` | existing `STATUS`: display-only lines saying why a step is still running or what it left behind       |
+| `FOLLOW_UP_RESUMED`                                 | none: a structural divider marking where follow-up activity begins, never filtered, like a CLI header |
+
+The three new kinds go into `HISTORY_EVENT_KINDS` itself, not an output-only list, so history
+search and `history show --kind` gain them too:
+
+- `HistoryCandidateExtractor` indexes them: a steer's text and a terminal output's text as
+  `CONTENT`, and a question's question text plus its resolved answer (or decline) as `CONTENT`
+  and `RESPONSE`. Background-work lines are indexed as `STATUS` content.
+- `--kind steer|question|terminalOutput` and the `eventKind` values in `history` JSON output are
+  additive within the current `schemaVersion`.
+- A unit test asserts that every `CLI_EVENT_TYPES` value except the never-rendered
+  `CONTEXT_WINDOW_SYNC` either maps to a kind or is on an explicit structural list
+  (`FOLLOW_UP_RESUMED`). A new event type then fails the test until someone classifies it.
+
 - Move `historyEventKindForCliEventType` and `SCRIPT_EVENT_KIND_BY_SOURCE` out of
   `src/core/orchestration/HistoryCandidateExtractor.ts` into
   `src/utils/HistoryEventKinds.ts`, so the webview can import them without
@@ -77,51 +140,65 @@ taxonomy: users then see the same names in history search, `history show
 - Move `EVENT_KIND_LABELS`, `EVENT_KIND_BADGES` and `EVENT_KIND_OPTIONS` out of
   `HistorySearchDrawer.tsx` into `src/ui/webview-react/utils/historyEventKindOptions.ts`,
   shared by both drawers.
-- Add `outputRowEventKind(row): HistoryEventKind | undefined` in
-  `utils/outputRows.ts` (or a sibling module):
+- Add `outputRowEventKind(row): HistoryEventKind | undefined` in a sibling module of
+  `utils/outputRows.ts`:
 
-  | Row kind                                                                                                            | Kind                                              |
-  | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
-  | `STRUCTURED_EVENT`                                                                                                  | `historyEventKindForCliEventType(row.event.type)` |
-  | `PLAIN_RESPONSE`                                                                                                    | `RESPONSE`                                        |
-  | `PROMPT`                                                                                                            | `PROMPT`                                          |
-  | `CLI_COMMAND`                                                                                                       | `CLI_COMMAND`                                     |
-  | `SCRIPT_COMMAND`, `SCRIPT_OUTPUT`, `SCRIPT_VERDICT`                                                                 | `SCRIPT_EVENT_KIND_BY_SOURCE[source]`             |
-  | `STATUS`                                                                                                            | `STATUS`                                          |
-  | structural rows (anchor, hidden placeholder, final-step label, parallel header, CLI header, attempt summary, stats) | `undefined`: never filtered by kind               |
-  | `ERROR`                                                                                                             | `undefined`: errors are never filtered out        |
+  | Row kind                                                                                                                                     | Kind                                                   |
+  | -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+  | `STRUCTURED_EVENT`                                                                                                                           | `historyEventKindForCliEventType(row.event.type)`      |
+  | `PLAIN_RESPONSE`                                                                                                                             | `RESPONSE`                                             |
+  | `PROMPT`                                                                                                                                     | `PROMPT`                                               |
+  | `CLI_COMMAND`                                                                                                                                | `CLI_COMMAND`                                          |
+  | `SCRIPT_COMMAND`, `SCRIPT_OUTPUT`, `SCRIPT_VERDICT`                                                                                          | `SCRIPT_EVENT_KIND_BY_SOURCE[source]`                  |
+  | `STATUS` (non-error)                                                                                                                         | `STATUS`                                               |
+  | spawn card (`TOOL_CALL` with `subagentSpawn`)                                                                                                | `undefined`: it is the subagent's header (Decision 2)  |
+  | `ASK_USER_QUESTION` event still awaiting an answer (`status` initiated)                                                                      | `undefined`: a question waiting on you is never hidden |
+  | `FOLLOW_UP_RESUMED` divider                                                                                                                  | `undefined`: structural                                |
+  | structural rows: anchor, step-hidden, final-step label, parallel header, CLI header, attempt summary, stats, all four `SUB_WORKFLOW_*` kinds | `undefined`: never filtered by kind                    |
+  | `ERROR`, error-severity `STATUS`, `HEADLESS_APPROVAL`                                                                                        | `undefined`: never filtered                            |
 
-  Errors stay visible because a filter that hides the reason a run failed is
-  worse than a noisy view. The CLI header stays so each surviving row still
+  Errors, approvals and unanswered questions stay visible because a filter that hides why a run
+  failed, or that it is waiting on you, is worse than a noisy view. An answered or declined
+  question follows the **Question** checkbox. The CLI header stays so each surviving row still
   shows which attempt and harness produced it.
 
-- Structured events the taxonomy does not index (`historyEventKindForCliEventType`
-  returns undefined) are treated as "Other": visible unless the user unticks an
-  **Other** option. This is output-filter-only and needs no new history kind.
-- **Tool results.** `TOOL_RESULT` maps to `TOOL` today, but a result that belongs
-  to a file-edit or bash call should follow its call. Check while implementing
-  whether results are merged into the call row by id (`CliEventNormalizer`); if
-  any render as their own row, classify them by their call's kind.
+- **Tool results.** `TOOL_RESULT` maps to `TOOL`, but a result that belongs to a file-edit or bash
+  call should follow its call. `getVisibleStructuredEvents` runs `normalizeCliEvents`
+  (`utils/outputRenderUtils.ts`), and `isRenderableStructuredEvent` still renders a standalone
+  `TOOL_RESULT` that carries a result. Check while implementing which results survive
+  normalization as their own row, and classify those by their call's kind (matched by id).
 
-### 2. Subagents: a scope plus per-subagent hiding
+### 2. Subagents: a scope, per-subagent hiding, and an inline toggle
 
-Two controls, both stored per view address:
+Two filter controls, both stored per view address:
 
 - **Scope** (`OUTPUT_SUBAGENT_SCOPES` in `DashboardConstants.ts`): `all`
   (default), `main` (hide every attributed row), `subagents` (hide every
   unattributed content row; structural rows stay). Scope covers subagents that
   have not been spawned yet, which per-subagent keys cannot.
 - **Hidden subagents**: a set of `subagentGroupKey` strings. Hiding a subagent
-  also hides its descendants. The row builder already walks the parent chain in
-  `resolveSubagentMetadata`; extend that walk to return the ancestor group keys
-  and test each against the set.
+  also hides its descendants. Extend the `resolveSubagentMetadata` parent-chain walk to return
+  the ancestor group keys, and test each against the set. The outermost hidden key is the row's
+  **hidden root**, which Decision 5 uses to group stubs.
 
-**Spawn cards follow the parent.** A spawn card is the parent's tool call, so it
-carries the parent's attribution (or none). Under `subagents` scope, keep spawn
-cards visible anyway: they are the headers that say what each child was asked to
-do. Hiding a subagent leaves its spawn card visible with a `hidden` marker and a
-**Show** button, the subagent equivalent of `STEP_HIDDEN`, rendered on the card
-instead of as a new row.
+**The subagent header always shows.** The spawn card is the subagent's header. It carries the
+parent's attribution (or none), and it is never filtered by kind or scope. It is hidden only when
+its own step is hidden or one of its ancestor subagents is hidden. Hiding a subagent never hides
+its own card.
+
+**Inline Hide/Show toggle.** This is the per-subagent hide, surfaced where you meet the subagent
+while scrolling. It writes the same `hiddenSubagentKeys` as the drawer checkbox, so every surface
+always shows one state.
+
+- **On the spawn card.** A `Hide output` / `Show output` button in the card's header, beside the
+  state label. Hidden, the card adds a `hidden` marker. A multi-child spawn gets one toggle per
+  child in its child-label list, plus the header button, which hides all children: shown when
+  any child is visible, Show when all are hidden.
+- **On the in-stream label.** The `Subagent: <name>` line on a run's first row becomes a small
+  header strip: name, handle (Decision 3) and the same toggle. It is no longer `aria-hidden`. The
+  button's accessible name is `Hide output of subagent <name>`. After a hide, that run turns into
+  a subagent stub (Decision 5), which keeps the strip and its **Show subagent** toggle in the
+  same place, so the line under the cursor stays and only the rows below it move up.
 
 ### 3. Naming subagents
 
@@ -138,7 +215,8 @@ shown. What the user sees:
   message order within the step target. A nested child gets a dotted ordinal,
   `#3.1`. The handle separates subagents that share a description (two
   `general-purpose` children with no description) and gives a short reference to
-  use in conversation.
+  use in conversation. Inside a step the in-stream strip shows only `#3`, and the drawer shows
+  the full handle.
 
 Not `Step2Subagent3`: a handle with no spaces reads like an identifier the user
 could type somewhere, and nothing accepts one. If a CLI flag or MCP argument for
@@ -146,94 +224,197 @@ filtering a subagent is ever added, it takes the spawn's tool-call id.
 
 Move name and ordinal resolution out of `buildOutputRows` into
 `src/utils/SubagentAttribution.ts` (`resolveSubagentLabel`,
-`assignSubagentOrdinals`) so `CliTerminalFormatter`'s `subagentPrefix` and the
-dashboard name children the same way. Ordinals may shift when a rewind deletes
-an earlier spawn. That is acceptable, because the filter state uses group keys,
-not ordinals.
+`assignSubagentOrdinals`) so `CliTerminalFormatter`'s `subagentPrefix` (also used by
+`CliEventStream`) and the dashboard name children the same way. Ordinals may shift when a rewind
+deletes an earlier spawn. That is acceptable, because the filter state uses group keys, not
+ordinals.
 
-### 4. One filter state per view address
+### 4. Sub-workflow output: a per-attempt toggle
 
-Generalize the step filter's entry instead of adding a parallel record:
+A workflow step's child attempt is summarized by its header and `SUB_WORKFLOW_CHILD` row, then
+its live window or latest-output tail. The parent's view gets one new dimension, the same shape as
+the subagent toggle:
+
+- **Hidden child output**: a per-address set of child keys
+  (`${targetKey}:child:${selector}`). A hidden attempt keeps its `SUB_WORKFLOW_HEADER` and
+  `SUB_WORKFLOW_CHILD` rows. The `SUB_WORKFLOW_LATEST_LABEL` row stays as its stub, reading
+  `Live output · hidden · Show` (or `Latest output · …`). The window or tail rows are skipped.
+  `buildChildOutputRows` must still emit the label row while hidden whenever it would have had
+  rows to show.
+- **Inline toggle.** The latest-output label row gets a `Hide` / `Show` button, the
+  sub-workflow equivalent of the subagent strip. It is fixed height in both states, so a toggle
+  never changes that row's own height.
+- **Drawer.** A **Sub-workflows** section, shown only when the run has child rows: one checkbox
+  per attempt (step handle, child name, attempt, state), with the section heading toggling all.
+- **Other filters don't reach in.** Kind, scope and subagent filters do not apply inside the
+  live window or tail. They are a short summary, not the child's output, and filtering a
+  four-event window would mostly empty it. To filter the child's own output, open it: its
+  `INLINE` address has its own filter entry, and the kind filter setting (Decision 6) applies
+  there too.
+
+### 5. Hidden rows collapse to stubs
+
+Every contiguous run of filtered-out content rows becomes one fixed-height
+`OUTPUT_ROW_KINDS.FILTERED_RUN` row, for every dimension. This matches how a hidden step already
+leaves one `STEP_HIDDEN` line. It means a responses-only view still moves while the agent works
+(the stub's count ticks up as bash, edit and tool events stream in), and any hidden run can be
+opened inline without scrolling to a header or opening the drawer.
+
+**Run boundaries.** A run of hidden rows ends at any visible row, at an attempt boundary (CLI
+header or stats row), and at a step boundary. A run also ends where the **reason** changes:
+
+- **Filter-hidden** rows (kind or scope) merge into one stub even across subagent groups, so
+  interleaved parallel children do not produce a stub per switch. The stub is indented at the
+  shallowest depth among its rows. It carries that subagent's strip only when all its rows share
+  one group.
+- **Subagent-hidden** rows group by their hidden root (Decision 2), so a hidden child's whole
+  subtree, grandchildren included, collapses into one stub per contiguous run.
+
+**Content.** One line, never wrapped:
+
+- Filter stub: `12 hidden · Bash 5 · File Edit 4 · Tool 3 · Show`. The breakdown uses the shared
+  kind labels and badges in descending count order, and drops trailing kinds on a narrow pane.
+- Subagent stub: the subagent strip (`Subagent: <name> #3 · hidden`, with **Show subagent**),
+  then `12 events · Show`.
+
+**Actions.**
+
+- **Show** on any stub expands that run only, in place. Its key is added to the address's
+  `expandedHiddenRunKeys`, and the rows render with their usual keys under the stub. The stub
+  stays as their header and reads `12 hidden events shown · Hide`. This is the same for every
+  reason.
+- **Show subagent** on a subagent stub (and on the card) un-hides the subagent everywhere. It is
+  the reverse of the Hide that created it.
+
+**Keys and heights.** A stub's key is `${firstHiddenRowKey}:filtered`. It is stable while the run
+grows at its tail during a live run. Visible rows keep their keys before and after a filter
+change, so the virtualizer's `measurementCacheRef` restores heights on unfilter, as it does for
+steps today. A filter change that hides an earlier neighbour re-keys the stub and drops its
+expansion. That is acceptable: stale expansion keys are harmless and are cleared with the
+filters. `FILTERED_RUN` is a fixed-height leaf like `STEP_HIDDEN`, so add it to
+`estimateOutputRowHeight`, `getRowHeightBucket` (`useOutputVirtualization.ts`), `outputFind`'s
+no-segment list, and `childRunLatestRows`' `FRAMING_ROW_KINDS`. The previous draft's
+`FILTERED_EMPTY` row is gone: an attempt whose content is all filtered out now shows one stub.
+
+### 6. Filter state
+
+The kind filter is a setting. Everything else is per view address and not persisted, as the step
+plan decided.
+
+**Setting `ui.outputHiddenEventKinds`** (`schemas/settings-schema.json`, `CtrlYokeSettings.ts`):
+an array of unique strings, with an enum of the `HISTORY_EVENT_KINDS` values, and default
+`[]`. Its description says these are the event types
+the Output pane hides in every run, edited from the pane's **Filter** drawer.
+
+- **Why a setting, not `persistedFields`.** `vscode.getState()` is stored per webview, so the
+  panel and each hosted browser tab would keep separate filters, and none would reach another
+  machine. A "responses only" view is a reading preference, like `ui.showCliCommand` or
+  `ui.wordWrap`. As a setting it applies on every surface, appears in Settings search, and
+  follows the settings hierarchy.
+- **Contract.** Adding the optional field is additive, so it needs no `schema:bump`; run
+  `npm run schema:update` for the generated reference docs and descriptions. Adding a kind to the
+  enum later is additive too. Removing or renaming one is a bump with a migration
+  (`FormatMigrations.ts`), so the enum must follow `HISTORY_EVENT_KINDS`. The webview drops any
+  value it does not know when reading.
+- **Writes.** The drawer's kind checkboxes, **Only**, the group headers and **Clear all** send
+  `UPDATE_GLOBAL_SETTING` for `ui.outputHiddenEventKinds`. They write to the scope that supplies
+  the current value, else user scope, so a workspace value is never shadowed by a write that
+  then does nothing. Rows re-filter at once from a local optimistic copy. The write is debounced
+  (about 300 ms) so ticking several boxes makes one settings.json write. The optimistic copy
+  gives way to the settings store once its echo arrives.
+- **Settings page.** A `settingsCatalog.ts` entry and a `MultiCheckboxDropdown` built from the
+  shared `EVENT_KIND_OPTIONS`, next to the other output settings, so the filter can be found and
+  reset from Settings too.
 
 ```ts
-// uiStore — keyed by workflowViewAddressKey(), as hiddenOutputTargets is today.
+// uiStore — keyed by workflowViewAddressKey(), as hiddenOutputTargets is today. Not persisted.
 outputFilters: Record<string, OutputFilterEntry>;
 interface OutputFilterEntry {
   hiddenTargetKeys: readonly string[];
   hiddenAtMs: Readonly<Record<string, number>>;
-  /** Kinds the user unticked. Empty = no kind filter; a new kind shows by default. */
-  hiddenEventKinds: readonly OutputFilterEventKind[];
   subagentScope: OutputSubagentScope;
   hiddenSubagentKeys: readonly string[];
+  hiddenChildOutputKeys: readonly string[];
+  /** FILTERED_RUN keys the user expanded with Show. */
+  expandedHiddenRunKeys: readonly string[];
 }
 ```
 
-- Rename `hiddenOutputTargets` → `outputFilters` and `outputStepFilterVersion` →
-  `outputFilterVersion`. These are internal and not persisted, so the rename
-  costs nothing. The existing step actions keep their names and touch only
-  `hiddenTargetKeys`.
-- Kinds are stored as a **hidden** set, not a shown set, so "empty means
-  unfiltered" holds and a kind added in a later release shows by default.
-  "Only file edits" is a solo: hide every other kind.
-- New actions: `setHiddenEventKinds`, `soloEventKind`, `setSubagentScope`,
-  `toggleHiddenSubagent`, `soloSubagent`, `clearOutputFilters` (all dimensions).
-  Each bumps `outputFilterVersion`.
-- `pruneHiddenOutputTargets` prunes `hiddenSubagentKeys` against the group keys
-  present too, with the same "skip while nothing is rendered" guard.
-- Still not persisted, still cleared by address change, as the step plan
-  decided.
+- **Why only kinds outlive the address.** "Responses only" is the everyday filter, and
+  re-applying it on every run switch would make it unusable. Kinds mean the same thing in every
+  run. Step, subagent and child keys do not, so those stay per address.
+- Kinds are stored as a **hidden** set, not a shown set, so "empty means unfiltered" holds and a
+  kind added in a later release shows by default. "Only responses" is a solo: hide every other
+  kind.
+- Rename `hiddenOutputTargets` → `outputFilters`, `HiddenOutputTargetsEntry` →
+  `OutputFilterEntry` and `outputStepFilterVersion` → `outputFilterVersion`. These are internal
+  and not persisted, so the rename costs nothing. The existing step actions keep their names and
+  touch only `hiddenTargetKeys`. `withHiddenOutputKeys` generalizes into one entry writer that
+  keeps the other fields of the address's entry.
+- New actions: `setSubagentScope`, `toggleHiddenSubagent`, `setHiddenSubagents` (multi-child
+  card button), `soloSubagent`, `toggleHiddenChildOutput`, `setHiddenChildOutputs`,
+  `toggleExpandedHiddenRun`, and `clearOutputFilters`, which clears every per-address dimension
+  and also writes `[]` to the kind setting. Kind edits go through one `useOutputEventKindFilter`
+  hook (read the setting, keep the optimistic copy, debounce the write, `solo`/`set`), not
+  through uiStore. Each change bumps `outputFilterVersion`, including the setting's value
+  changing, so a kind change made in Settings or another surface remeasures too.
+- `pruneHiddenOutputTargets` also prunes `hiddenSubagentKeys` and `hiddenChildOutputKeys`
+  against the keys present, with the same "skip while nothing is rendered" guard.
+- Because the kind setting can be active on a run you just opened, the header badge and pill
+  (Decision 9) must show whenever any dimension is active, kinds included.
 
-`OutputFilterEventKind` is `HistoryEventKind | typeof OUTPUT_FILTER_OTHER_KIND`.
+The kind filter's values are plain `HistoryEventKind`s. There is no output-only kind type.
 
-### 5. Row building
+### 7. Row building
 
-Inside the existing `buildOutputRows` loop, after the step check, for each
-content row:
+Inside the existing `buildOutputRows` loop, after the step check, for each content row:
 
-1. Skip it when its kind is in `hiddenEventKinds`.
-2. Skip it when the subagent scope or `hiddenSubagentKeys` (with ancestors)
-   excludes it, except for spawn cards (Decision 2).
-3. **Compute `showLabel` from the previous visible row, not the previous built
-   row.** Today `previousSubagentGroup` is updated as rows are built. With
-   filtering, a subagent's first surviving row must show its label even when
-   the row that used to show it was filtered out.
-4. Keep the step's anchor and CLI header rows. When every content row of a step
-   attempt is filtered out, emit one fixed-height `OUTPUT_ROW_KINDS.FILTERED_EMPTY`
-   row ("No matching output") instead of an empty header, so a run filtered to
-   file edits reads as a list of steps with their edits and a clear line for
-   steps without any. This is the only new row kind, and it is a fixed-height
-   leaf row like `STEP_HIDDEN`: add it to `estimateOutputRowHeight`,
-   `getRowHeightBucket` and `outputFind`'s no-segment list.
+1. Decide whether it is hidden, and why: a hidden root subagent (ancestors included), else
+   scope, else its kind in the `hiddenEventKinds` input (from `ui.outputHiddenEventKinds`). Spawn cards, errors, approvals, questions
+   and structural rows are never hidden by these (Decisions 1 and 2).
+2. Hidden: open or extend the current stub, following Decision 5's boundaries, and add the row's
+   kind to the stub's counts. If the stub's key is in `expandedHiddenRunKeys`, emit the row as
+   usual after the stub.
+3. **Compute `showLabel` from the previous emitted row, not the previous built row.** Today
+   `previousSubagentGroup` is updated as rows are built. With filtering, a subagent's first
+   surviving row must show its strip even when the row that used to show it was filtered out. A
+   stub counts as a row of its group, so the row after a single-group stub does not repeat the
+   strip.
+4. Keep the step's anchor and CLI header rows, and the stats row.
 
-Visible-row keys must stay identical before and after a filter change so the
-virtualizer's `measurementCacheRef` restores heights on unfilter, as it does for
-steps today.
+Child-run rows (`appendChildRunRows`) check `hiddenChildOutputKeys` only. The nested
+`buildOutputRows` call for a child's tail passes no kind, scope or subagent filter (Decision 4).
 
 Attempt groups: a collapsed retry group (`collapsedAttemptGroupKeys`) still
 collapses. The filter applies inside whichever attempt is rendered.
 
-### 6. Facet counts
+`buildOutputRows` also returns `visibleContentRowCount` and `contentRowCount` for the drawer's
+footer. Count content rows only, so stubs and structural rows are left out.
+
+### 8. Facet counts
 
 A `useOutputFilterFacets(allMessages)` hook makes one pass over messages and
 returns, for the drawer:
 
 - per kind: the count of rows of that kind, overall and per step;
 - per subagent: name, handle, depth, state (`subagentSpawn.state`), row count,
-  and the step it belongs to.
+  and the step it belongs to;
+- per child attempt: step handle, child name, attempt and state, from `childRunRows`.
 
 Counts are computed from messages, not rendered rows, so they do not change as
 the filter changes ("File Edit 12" still reads 12 while it is unticked). The
 hook is memoized on the message list and must not rebuild rows. During a live
 run it recomputes on each appended entry, so keep it linear and allocation-light.
-Measure with `measurePhase` as `buildOutputRows` does.
+Measure with `measurePhase` as `useOutputRowsModel` does for `buildOutputRows`. Child tails are
+not counted, as they are not filtered.
 
-### 7. UI: a Filter button and a Filter drawer
+### 9. UI: a Filter button and a Filter drawer
 
 **Header (`OutputSectionHeader.tsx`).** Add a **Filter** icon button (`filter`
 codicon, `filter-filled` when active) beside **Find in output**, with a count
 badge giving the number of active dimensions, the same pattern as
 `HistorySearchDrawer`'s filter badge. `aria-pressed` reflects whether the drawer
-is open. Replace the `N hidden · Show all` pill with a generalized pill:
+is open. Replace the `N hidden · Show all` pill (`hiddenOutputCount`) with a generalized pill:
 `N hidden · Show all` when only steps are filtered (the current text, so the
 docs and muscle memory hold), otherwise `Filtered · Clear`. The pill calls
 `clearOutputFilters`.
@@ -242,10 +423,10 @@ docs and muscle memory hold), otherwise `Filtered · Clear`. The pill calls
 `HistorySearchDrawer` (same section headings, `ExitButton`, checkbox rows,
 badges, `Reset` link) but scoped to the output pane, not the whole app:
 
-- It docks to the right edge **inside** the output section, over the output
-  list, around 280 px wide, so the user can watch rows appear and disappear as
-  they tick boxes. On a narrow output section (`isHeaderNarrow`) it takes the
-  full width of the pane. In full-screen output it docks the same way.
+- It docks to the right edge **inside** the output section, over the output list and left of
+  the minimap, around 280 px wide, so the user can watch rows turn into stubs as they tick
+  boxes. On a narrow output section (`isHeaderNarrow`) it takes the full width of the pane. In
+  focus mode (full-screen output) it docks the same way.
 - `Esc` and the **Filter** button close it. Closing keeps the filter.
 - The drawer's open state is local to `OutputSection`, not stored, like the find
   bar.
@@ -255,57 +436,71 @@ Sections, top to bottom:
 1. **Event types.** Grouped checkboxes from the shared `EVENT_KIND_OPTIONS`,
    each with its badge colour and facet count. Zero-count kinds are shown dimmed,
    so the layout stays put while a run streams. Group headers toggle their whole
-   group. Each row gets an **Only** button on hover/focus (solo). Plus **Other**
-   for unclassified events.
+   group. Each row gets an **Only** button on hover/focus (solo). A note under the heading says these apply to every run and are
+   saved as the `ui.outputHiddenEventKinds` setting.
 2. **Subagents.** Shown only when the run has at least one spawn. A segmented
    control for scope (**All · Main agent · Subagents**), then a tree of
    subagents grouped under step headings: checkbox, name, handle, state dot
    (running / completed / failed), row count, **Only** on hover. Clicking a name
    scrolls to its spawn card through the existing scroll-target path.
-3. **Steps.** The present step targets as checkboxes, writing
+3. **Sub-workflows.** Shown only when the run has child rows (Decision 4).
+4. **Steps.** The present step targets as checkboxes, writing
    `hiddenTargetKeys` through the existing actions. This gives the drawer one
    place for every filter. The minimap and context-menu controls stay.
 
-Footer: `Showing N of M rows` (from the row builder) and **Clear all**.
+Footer: `Showing N of M events` (from the row builder's counts) and **Clear all**.
 
-### 8. Interactions with existing behavior
+**Inline row views.** `FilteredRunRowView` (the stub, in `components/output/`), the subagent
+strip in `OutputRow`'s subagent wrapper, the toggle in `SubagentSpawnOutput`'s header, and the
+toggle on the latest-output label row. All four render in the sticky step-header copy
+(`isStickyCopy`) without their buttons, as other sticky copies do.
+
+### 10. Interactions with existing behavior
 
 The step plan's rules carry over unchanged, applied to the new dimensions:
 
-- **Find** searches rendered rows, so it respects the filter. When a filter is
-  active and find has no matches, the find bar shows "Filtered: matches may be
+- **Find** searches rendered rows, so it respects the filter. Stubs have no searchable text. When
+  a filter is active and find has no matches, the find bar shows "Filtered: matches may be
   hidden" with a **Clear filters** link.
 - **Status and progress** read entries, not rows, so they are unaffected.
-- **History search navigation** to a hit that is filtered out clears the
-  dimension that hides it (unhides the step, the kind or the subagent) before it
-  scrolls. Explicit navigation still beats the filter.
+- **History search navigation** to a hit that is filtered out opens it with the narrowest change:
+  a hit in a stub expands that stub's run, a hit in a hidden child tail un-hides that attempt's
+  output, and a hit in a hidden step un-hides the step (as today). It then scrolls. Explicit
+  navigation still beats the filter, but it never clears a whole dimension.
 - **Scroll anchoring**: a filter change bumps `outputFilterVersion` and goes
-  through the existing `rowRenderIdentity` remeasure and anchor path. If the
-  anchor row was filtered out, re-anchor to the nearest earlier visible row in
-  the same step, else that step's anchor.
-- **Copy All and export**: `Copy All` copies only rows that pass every
-  dimension; its label becomes `Copy All (filtered)`. Export keeps its step-range
-  pre-fill and adds an **Apply output filters** checkbox, ticked by default when
-  a kind or subagent filter is active. Check `generateMarkdownExport`'s input
-  while implementing; if it only takes messages, filter structured events out of
-  a copy of each message rather than teaching the exporter about rows. Since `bf0ed0557`,
-  `buildOutputRows` computes an attempt's copy text (`getStepAssistantTextForCopy`) once, on the stats
-  row, and caches it per finished output; a filtered copy must bypass or key that cache by the
-  filter, not reuse the unfiltered text.
+  through the existing `rowRenderIdentity` remeasure and anchor path. If the anchor row was
+  filtered out, re-anchor to the stub that now contains it. A Hide clicked on a subagent strip
+  anchors to the resulting stub, so the clicked line keeps its viewport position.
+- **Copy All and export**: `Copy All` copies only the rows that render (expanded runs included,
+  stubs contribute nothing). Its label becomes `Copy All (filtered)`. Export keeps its step-range
+  pre-fill and adds an **Apply output filters** checkbox, ticked by default when a kind, subagent
+  or child-output filter is active. `generateMarkdownExport` (`utils/markdownExport.ts`, paged
+  variant in `markdownExportPaged.ts`) takes messages. Filter structured events out of a copy of
+  each message rather than teaching the exporter about rows. `buildOutputRows` computes an
+  attempt's copy text (`getStepAssistantTextForCopy`, `outputRows.ts` stats row) once and caches
+  it per finished output. A filtered copy must bypass that cache or key it by the filter, not
+  reuse the unfiltered text.
 - **Minimap**: unchanged. It stays step-level. File-edit marks for filtered-out
   edits are dimmed, not removed, so the minimap still maps the whole run.
-- **Hosted dashboard**: all of this is webview-local state and reads, so the
-  hosted browser gets it with no server or message changes.
+- **Sticky step header** (`useOutputViewportSteps`): its preview row must skip stubs, as it skips
+  other non-lead rows. Check `outputViewportSteps.ts` while implementing.
+- **Hosted dashboard**: the per-address filters are webview-local state, so the hosted browser
+  gets them with no server or message changes. The kind setting uses the existing
+  `UPDATE_GLOBAL_SETTING` path, which hosted clients may already send, so a filter set in a
+  browser tab applies in the VS Code panel too.
 
-### 9. Out of scope
+### 11. Out of scope
 
 - A filter in the CLI terminal formatter or a `--subagent` flag on
   `history show`. `history show --kind` already covers event kinds there.
 - Filtering by file path. `HistorySearchDrawer` has `pathContains`, and it would
   pair well with **File Edit** ("only edits under `src/core/`"). It is cheap to
   add to the drawer later, as one more `OutputFilterEntry` field and row check.
-  Left out to keep this plan to the two dimensions asked for.
-- Persisting filters across runs or reloads.
+- A switch to make hidden rows vanish instead of collapsing to stubs. Considered and declined:
+  one behavior for every dimension. If stubs prove noisy under a narrow kind filter, revisit as
+  one drawer checkbox that applies to every dimension at once.
+- Kind, scope or subagent filtering inside a sub-workflow's live window or tail (Decision 4).
+- Persisting step, subagent or child-output hides across runs or reloads.
 - Collapsible subagent groups (rejected).
 
 ## Implementation order
@@ -317,50 +512,80 @@ Each item is one session and leaves `npm run typecheck`, `npm run lint` and
       `src/utils/HistoryEventKinds.ts` and the UI option lists to
       `utils/historyEventKindOptions.ts`; add `resolveSubagentLabel` /
       `assignSubagentOrdinals` to `SubagentAttribution.ts` and switch
-      `buildOutputRows` and `CliTerminalFormatter` to them. No behavior change.
-      Tests: existing history-search and `history show --kind` tests stay green;
-      new unit tests for ordinals (siblings, nesting, final-step pass, a spawn
-      seen after its child's rows).
-- [ ] 2. **State.** `outputFilters` rename and new fields and actions,
-      `OUTPUT_SUBAGENT_SCOPES`, `OUTPUT_FILTER_OTHER_KIND`, pruning. Tests in
-      `test/store/uiStore.test.ts`: solo and clear per dimension, a different
-      address sees an empty entry, pruning of subagent keys, not persisted.
-- [ ] 3. **Row building.** `outputRowEventKind`, kind and subagent skips,
-      ancestor hiding, spawn-card exception, `showLabel` over visible rows,
-      `FILTERED_EMPTY` row plus height estimate, bucket and find entry. Tests in
-      `test/utils/outputRows.test.ts`: file-edit-only keeps anchors, headers and
-      errors; main-only and subagents-only; hiding a child hides a grandchild;
-      label reappears on the first surviving row; visible row keys unchanged
-      across a filter toggle.
-- [ ] 4. **Facets and drawer.** `useOutputFilterFacets`, `OutputFilterDrawer`,
+      `buildOutputRows`, `CliTerminalFormatter` and `CliEventStream` to them. Add the `STEER`,
+      `QUESTION` and `TERMINAL_OUTPUT` kinds with their labels, badges and groups, map the six
+      unmapped event types (Decision 1), and index the new kinds in `HistoryCandidateExtractor`.
+      Tests: existing history-search and `history show --kind` tests stay green; new tests that
+      history search finds a steer, a question's answer and terminal output, and that
+      `--kind steer` selects only steers; the every-event-type-is-classified test; ordinal tests
+      (siblings, nesting, final-step pass, a spawn seen after its child's rows).
+- [ ] 2. **State and setting.** `outputFilters` rename and new fields and actions,
+      `OUTPUT_SUBAGENT_SCOPES`, pruning. The
+      `ui.outputHiddenEventKinds` setting (schema, `CtrlYokeSettings.ts`, `npm run schema:update`,
+      `settingsCatalog.ts` entry and Settings page dropdown) and `useOutputEventKindFilter`
+      (optimistic copy, debounced scoped write, unknown-value dropping). Tests in
+      `test/store/uiStore.test.ts`: solo and clear per dimension, a different address sees an
+      empty entry, not persisted, pruning of subagent and child keys. Hook tests: several ticks make
+      one write, the write goes to the scope supplying the value, an unknown stored kind is
+      ignored, `clearOutputFilters` writes `[]`. Settings schema tests stay green.
+- [ ] 3. **Row building.** `outputRowEventKind`, hide reasons, ancestor hiding and hidden roots,
+      spawn-card exception, `FILTERED_RUN` stubs with boundaries, counts and expansion,
+      `showLabel` over emitted rows, child-output hiding, content-row counts, height estimate,
+      bucket, find and framing entries. Tests in `test/utils/outputRows.test.ts`: responses-only
+      keeps anchors, headers, errors, approvals and spawn cards and stubs the rest per attempt;
+      interleaved parallel children under a kind filter make one stub, not one per switch;
+      main-only and subagents-only; hiding a child stubs its grandchild in the same stub; an
+      expanded stub emits its rows with unchanged keys; the strip reappears on the first
+      surviving row; a stub's key holds while its run grows; visible row keys unchanged across a
+      filter toggle; a hidden child attempt keeps header, summary and label row.
+- [ ] 4. **Inline controls.** `FilteredRunRowView`, the subagent strip and its toggle, the
+      spawn-card toggle (single and multi-child), the latest-output label toggle, sticky-copy
+      rendering without buttons, and scroll anchoring to the new stub on an inline Hide. Tests:
+      `OutputRow`, `SubagentSpawnOutput` and `ChildRunRowView`-area component tests for
+      accessible names, toggling and fixed heights.
+- [ ] 5. **Facets and drawer.** `useOutputFilterFacets`, `OutputFilterDrawer`,
       header button and badge, generalized pill, docking and narrow layout.
       Tests: drawer render, tick and solo per section, counts stay fixed while
-      filtered, accessible names, `Esc` closes.
-- [ ] 5. **Interactions.** Find hint, history-search navigation clearing the
-      hiding dimension, scroll re-anchoring, `Copy All (filtered)`, export
-      checkbox, minimap dimming. Tests in the matching hook test files.
-- [ ] 6. **Docs and changelog.** `docs/guide/output.md`: a "Filtering output"
-      section beside "Hiding steps", the header table's **Filter** row and pill
-      text. `CHANGELOG.md` **Changed**: the pill text and the new drawer.
+      filtered, accessible names, `Esc` closes, badge shows for a kind setting on a freshly
+      opened run.
+- [ ] 6. **Interactions.** Find hint, history-search navigation expanding the narrowest hide,
+      `Copy All (filtered)`, export checkbox, minimap dimming, sticky preview skipping stubs.
+      Tests in the matching hook test files.
+- [ ] 7. **Docs and changelog.** `docs/guide/output.md`: a "Filtering output" section beside
+      "Hiding steps" (kinds, stubs, subagent and sub-workflow toggles, and that kinds are saved
+      as a setting), the toolbar table's **Filter** row and pill text. The settings reference
+      page is generated by `schema:update`; add a `_partials` note there only if it needs a link
+      to the guide section. `docs/workflows/sub-workflow-steps.md`: the
+      latest-output Hide toggle. The history search and `history show` docs: the three new kinds.
+      `CHANGELOG.md` under `## [Unreleased]`: **Added** for the drawer, stubs, inline toggles and
+      the new history kinds; **Changed** for the pill text (step hiding has shipped, so check the
+      latest `v*` tag's changelog first, per `CLAUDE.md`).
 
 ## Manual test script
 
 Run in the dev host against a run with at least three steps, one Claude step that
-spawned two parallel subagents, and a script step.
+spawned two parallel subagents, a script step, and a sub-workflow step.
 
-1. Open **Filter**, click **Only** on File Edit. Expect every step's anchor and
-   header, its file edits, any errors, and "No matching output" for steps with no
-   edits. The header shows the filter badge and `Filtered · Clear`.
-2. Tick Bash as well. Expect Bash rows to return in time order between the edits.
-3. Under Subagents choose **Main agent**. Expect both children's rows gone and
-   their spawn cards still present.
-4. Choose **All**, untick one subagent. Expect its spawn card with a `hidden`
-   marker and **Show**; the sibling's rows still show their label on their first
-   row.
-5. While a run streams, set File Edit only. Expect counts to tick up and new
-   edits to appear with no scroll jump.
-6. Search history for a hit inside a filtered-out kind. Expect that kind to be
-   unhidden and the row scrolled into view.
-7. Switch runs and back. Expect every filter cleared.
-8. Narrow the dashboard. Expect the drawer at full pane width and the pill still
-   visible.
+1. Open **Filter**, click **Only** on Response. Expect every step's anchor and header, the
+   responses, any errors, the spawn cards, and one stub per hidden run with its counts. The
+   header shows the filter badge and `Filtered · Clear`.
+2. Click **Show** on a stub. Expect its rows in place and the stub reading `… shown · Hide`.
+3. Tick Bash as well. Expect Bash rows to return in time order and the stubs to recount.
+4. Reload the dashboard, open another run, and open the hosted dashboard in a browser. Expect the
+   Response + Bash filter applied in both, the badge showing, `ui.outputHiddenEventKinds` in
+   settings.json written once, and the same values in Settings.
+5. Scroll to a subagent's rows and click **Hide** on its strip. Expect the strip to stay where it
+   was as a subagent stub, its spawn card marked `hidden`, and the sibling's rows still showing
+   their strip on their first row. **Show subagent** brings it back.
+6. Under Subagents choose **Main agent**. Expect both children's rows stubbed and their spawn
+   cards present.
+7. On the sub-workflow step, click **Hide** on "Latest output". Expect the header, summary and
+   label row to stay and the tail to go. While a child runs, expect the same for "Live output".
+8. While a run streams with Response only, expect stub counts to tick up and new responses to
+   appear with no scroll jump.
+9. Search history for a hit inside a stub. Expect that stub's run expanded, the kind filter
+   unchanged, and the row scrolled into view.
+10. Switch runs and back. Expect step, subagent and sub-workflow hides cleared and the kind
+    filter kept. **Clear all** clears the kind filter too and writes `[]` to the setting.
+11. Narrow the dashboard. Expect the drawer at full pane width, the pill still visible, and stub
+    breakdowns shortened to fit on one line.
