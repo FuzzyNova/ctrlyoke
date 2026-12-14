@@ -160,6 +160,9 @@ for example **12 hidden · Bash 5 · File Edit 4 · Tool 3**, so you can see wha
 is there and that more is arriving while the step runs. Click **Show** on a line
 to reveal those events in place, and **Hide** to fold them away again.
 
+Opening a [history search](/guide/history) result that is hidden opens only the
+hidden line that holds it. Your filters stay as they are.
+
 ### Hiding a subagent {#hiding-a-subagent}
 
 Each subagent has a **Hide output** button on its [spawn card](#tool-calls) and a

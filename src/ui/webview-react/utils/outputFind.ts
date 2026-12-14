@@ -24,7 +24,7 @@ import {
   normalizeStructuredPatch,
 } from "@root/utils/DiffLines";
 import type { OutputMessageTarget } from "./outputProjection";
-import type { OutputRenderRow } from "./outputRows";
+import type { FilteredRunRow, OutputRenderRow } from "./outputRows";
 import { getCliCommandDisplayParts } from "../../../utils/outputCommandDisplay";
 import { buildAskUserQuestionSearchSegments } from "./askUserQuestionLayout";
 import { getGenericToolCallParamsText } from "./toolCallLayout";
@@ -549,4 +549,53 @@ export function mergeCandidateMatches(
     .map((match, order) => ({ match, order }))
     .sort((a, b) => a.match.rowIndex - b.match.rowIndex || a.order - b.order)
     .map(({ match }) => match);
+}
+
+function rowHasMatch(
+  row: OutputRenderRow,
+  query: string,
+  caseSensitive: boolean
+): boolean {
+  return getOutputRowSearchSegments(row).some(
+    (segment) => findOccurrences(segment.text, query, caseSensitive).length > 0
+  );
+}
+
+function isCollapsedStub(row: OutputRenderRow): row is FilteredRunRow {
+  return row.rowKind === OUTPUT_ROW_KINDS.FILTERED_RUN && !row.expanded;
+}
+
+/**
+ * The key of the first collapsed stub whose hidden rows hold `query` in
+ * `target`: the one hide to open so find can land on the match. Find itself
+ * searches rendered rows only, so this is how navigation reaches a hit that a
+ * filter folded away. Matching goes through the same segment extraction as
+ * `findOutputMatches`.
+ */
+export function findCollapsedRunHoldingMatch(
+  rows: readonly OutputRenderRow[],
+  query: string,
+  caseSensitive: boolean,
+  target: OutputMessageTarget
+): string | undefined {
+  if (!query) return undefined;
+  return rows.find(
+    (row) =>
+      isCollapsedStub(row) &&
+      row.target.kind === target.kind &&
+      row.target.index === target.index &&
+      row.hiddenRows?.some((hidden) =>
+        rowHasMatch(hidden, query, caseSensitive)
+      )
+  )?.key;
+}
+
+/** The key of the first collapsed stub hiding a row that satisfies `matches`. */
+export function findCollapsedRunHoldingRow(
+  rows: readonly OutputRenderRow[],
+  matches: (row: OutputRenderRow) => boolean
+): string | undefined {
+  return rows.find(
+    (row) => isCollapsedStub(row) && row.hiddenRows?.some(matches)
+  )?.key;
 }

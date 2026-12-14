@@ -4,12 +4,15 @@ import type { CliOutput, FileEditData } from "@/types/cliEvents";
 import { CLI_EVENT_TYPES } from "@/types/cliEvents";
 import { FINAL_STEP_PHASES } from "@/types/messages";
 import {
+  findCollapsedRunHoldingMatch,
+  findCollapsedRunHoldingRow,
   findOutputMatches,
   getOutputRowSearchSegments,
   highlightText,
 } from "@utils/outputFind";
 import { locateActiveDiffMatch } from "@utils/rdvAdapter";
 import type {
+  FilteredRunRow,
   OutputRenderRow,
   ScriptVerdictRow,
   StructuredEventRow,
@@ -500,5 +503,72 @@ describe("outputFind", () => {
         "ring-find-match-border"
       );
     });
+  });
+});
+
+describe("collapsed stub lookup", () => {
+  const response = (key: string, text: string) =>
+    ({
+      key,
+      rowKind: OUTPUT_ROW_KINDS.PLAIN_RESPONSE,
+      target,
+      text,
+    }) as unknown as OutputRenderRow;
+  const stub = (
+    key: string,
+    hiddenRows: OutputRenderRow[] | undefined,
+    stubTarget: FilteredRunRow["target"] = target
+  ) =>
+    ({
+      key,
+      rowKind: OUTPUT_ROW_KINDS.FILTERED_RUN,
+      target: stubTarget,
+      expanded: hiddenRows === undefined,
+      hiddenRows,
+    }) as unknown as FilteredRunRow;
+
+  it("returns the first collapsed stub in the target whose hidden rows match", () => {
+    const rows = [
+      stub("a:filtered", [response("r1", "nothing")]),
+      stub("b:filtered", [response("r2", "A Needle")]),
+      stub("c:filtered", [response("r3", "needle again")]),
+    ];
+    expect(findCollapsedRunHoldingMatch(rows, "needle", false, target)).toBe(
+      "b:filtered"
+    );
+    expect(findCollapsedRunHoldingMatch(rows, "needle", true, target)).toBe(
+      "c:filtered"
+    );
+  });
+
+  it("ignores other targets, expanded stubs and an empty query", () => {
+    const rows = [
+      stub("other:filtered", [response("r1", "needle")], {
+        kind: FINAL_STEP_PHASES.QUEUE,
+        index: 1,
+      }),
+      stub("open:filtered", undefined),
+    ];
+    expect(
+      findCollapsedRunHoldingMatch(rows, "needle", false, target)
+    ).toBeUndefined();
+    expect(
+      findCollapsedRunHoldingMatch(
+        [stub("a:filtered", [response("r1", "needle")])],
+        "",
+        false,
+        target
+      )
+    ).toBeUndefined();
+  });
+
+  it("finds the stub hiding a row by predicate", () => {
+    const rows = [stub("a:filtered", [response("r1", "x")])];
+    expect(findCollapsedRunHoldingRow(rows, (row) => row.key === "r1")).toBe(
+      "a:filtered"
+    );
+    expect(
+      findCollapsedRunHoldingRow(rows, (row) => row.key === "nope")
+    ).toBeUndefined();
   });
 });

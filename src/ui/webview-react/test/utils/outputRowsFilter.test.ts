@@ -359,6 +359,30 @@ describe("buildOutputRows output filters", () => {
     ).toBe(true);
   });
 
+  it("exposes the rows a collapsed stub hides, and none once it is expanded", () => {
+    const messages = [cliMessage([text("one"), bash("ls"), text("two")])];
+    const filters = {
+      hiddenEventKinds: new Set([HISTORY_EVENT_KINDS.BASH]),
+    };
+    const unfiltered = build(messages).rows;
+    const collapsed = build(messages, filters).rows;
+    const stub = collapsed.find(isStub)!;
+    expect(stub.hiddenRows).toHaveLength(1);
+    // A reference to the built row, with its unfiltered key.
+    expect(stub.hiddenRows![0].key).toBe(
+      unfiltered.find(
+        (row) =>
+          row.rowKind === OUTPUT_ROW_KINDS.STRUCTURED_EVENT &&
+          row.event.type === CLI_EVENT_TYPES.BASH_COMMAND
+      )!.key
+    );
+    const expanded = build(messages, {
+      ...filters,
+      expandedHiddenRunKeys: new Set([stub.key]),
+    }).rows;
+    expect(expanded.find(isStub)?.hiddenRows).toBeUndefined();
+  });
+
   it("emits an expanded stub's rows after it with their unfiltered keys", () => {
     const unfiltered = build(subtreeRun()).rows;
     const collapsed = build(subtreeRun(), {

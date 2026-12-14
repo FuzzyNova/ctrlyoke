@@ -414,6 +414,12 @@ export interface FilteredRunRow extends OutputRowBase<
   expanded: boolean;
   /** Diff rows represented by a collapsed stub, for the minimap. */
   hiddenDiffRows?: StructuredEventRow[];
+  /**
+   * The rows a collapsed stub hides, as references to the built rows (no
+   * copies). History-search and subagent navigation read it to find the one
+   * stub to expand. An expanded stub shows its rows, so it carries none.
+   */
+  hiddenRows?: OutputRenderRow[];
   /** The shallowest subagent depth among its rows; 0 for the main agent. */
   depth: number;
   /**
@@ -3385,12 +3391,11 @@ function applyOutputRowFilters(
     }
     stub.depth = Math.min(stub.depth, rowDepth);
     if (rowGroupKey !== run.groupKey) run.mixedGroups = true;
-    if (
-      !stub.expanded &&
-      row.rowKind === OUTPUT_ROW_KINDS.STRUCTURED_EVENT &&
-      row.diff
-    ) {
-      (stub.hiddenDiffRows ??= []).push(row);
+    if (!stub.expanded) {
+      (stub.hiddenRows ??= []).push(row);
+      if (row.rowKind === OUTPUT_ROW_KINDS.STRUCTURED_EVENT && row.diff) {
+        (stub.hiddenDiffRows ??= []).push(row);
+      }
     }
     if (stub.expanded) {
       emit(row, index);

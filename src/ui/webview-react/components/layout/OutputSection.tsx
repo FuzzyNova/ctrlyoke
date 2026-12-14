@@ -96,6 +96,11 @@ import { useLongPress } from "@hooks/useLongPress";
 import { useDelayedFlag } from "@hooks/useDelayedFlag";
 import { toOutputMessageTarget } from "@utils/outputProjection";
 import {
+  findCollapsedRunHoldingMatch,
+  findCollapsedRunHoldingRow,
+  findOutputMatches,
+} from "@utils/outputFind";
+import {
   getProfilerState,
   logProfilerEvent,
   shouldLogScrollAttribution,
@@ -1252,6 +1257,27 @@ const OutputSectionInner: React.FC = () => {
       setCurrentScrollTarget,
     });
 
+  // A history-search hit that a filter folded into a collapsed stub is not in
+  // any rendered row, so find cannot land on it. The request waits while the
+  // one stub holding the hit opens, and reaches find once the rows rebuild.
+  const findCaseSensitiveRef = useRef(false);
+  const stubToExpandForFind = useMemo(() => {
+    const target = pendingFindRequest?.preferredTarget
+      ? toOutputMessageTarget(pendingFindRequest.preferredTarget)
+      : undefined;
+    if (!pendingFindRequest || !target) return undefined;
+    const { query } = pendingFindRequest;
+    const caseSensitive = findCaseSensitiveRef.current;
+    const renderedInTarget = findOutputMatches(rows, query, caseSensitive).some(
+      (match) =>
+        match.target?.kind === target.kind &&
+        match.target.index === target.index
+    );
+    return renderedInTarget
+      ? undefined
+      : findCollapsedRunHoldingMatch(rows, query, caseSensitive, target);
+  }, [pendingFindRequest, rows]);
+
   const {
     state: findState,
     setState: setFindState,
@@ -1269,7 +1295,7 @@ const OutputSectionInner: React.FC = () => {
         align: "center",
         revealActiveFindMatch: true,
       }),
-    pendingFindRequest
+    pendingFindRequest && !stubToExpandForFind
       ? {
           query: pendingFindRequest.query,
           preferredTarget: pendingFindRequest.preferredTarget
@@ -1278,12 +1304,24 @@ const OutputSectionInner: React.FC = () => {
         }
       : null
   );
+  findCaseSensitiveRef.current = findState.caseSensitive;
 
   useEffect(() => {
+    if (stubToExpandForFind) {
+      useUiStore
+        .getState()
+        .toggleExpandedHiddenRun(outputFilterAddressKey, stubToExpandForFind);
+      return;
+    }
     if (pendingFindRequest !== null) {
       setPendingFindRequest(null);
     }
-  }, [pendingFindRequest, setPendingFindRequest]);
+  }, [
+    outputFilterAddressKey,
+    pendingFindRequest,
+    setPendingFindRequest,
+    stubToExpandForFind,
+  ]);
 
   const handleOpenFind = useCallback(() => {
     if (activeOutputTab !== OUTPUT_TABS.OUTPUT) {
@@ -1630,22 +1668,36 @@ const OutputSectionInner: React.FC = () => {
         ui.outputFilters,
         outputFilterAddressKey
       );
-      let revealed = false;
+      // Narrowest change first: a hidden step holds every row, so open it and
+      // look again once its rows exist.
       if (entry.hiddenTargetKeys.includes(subagent.targetKey)) {
         ui.toggleHiddenOutputTarget(outputFilterAddressKey, subagent.targetKey);
-        revealed = true;
+        pendingSubagentRef.current = { groupKey, rows };
+        return;
+      }
+      // A card folded into a collapsed stub opens only that stub; the
+      // subagent's hide stays.
+      const stubKey = findCollapsedRunHoldingRow(
+        rows,
+        (row) =>
+          row.rowKind === OUTPUT_ROW_KINDS.STRUCTURED_EVENT &&
+          row.spawnGroups?.some((group) => group.groupKey === groupKey) === true
+      );
+      if (stubKey) {
+        ui.toggleExpandedHiddenRun(outputFilterAddressKey, stubKey);
+        pendingSubagentRef.current = { groupKey, rows };
+        return;
       }
       const hiddenAncestors = subagentAncestorKeys(
         filterFacets.subagents,
         subagent
       ).filter((key) => entry.hiddenSubagentKeys.includes(key));
-      if (hiddenAncestors.length > 0) {
-        ui.setHiddenSubagents(outputFilterAddressKey, hiddenAncestors, false);
-        revealed = true;
-      }
       // Nothing to un-hide (for example a collapsed retry attempt group): the
       // card stays where it is.
-      if (revealed) pendingSubagentRef.current = { groupKey, rows };
+      if (hiddenAncestors.length > 0) {
+        ui.setHiddenSubagents(outputFilterAddressKey, hiddenAncestors, false);
+        pendingSubagentRef.current = { groupKey, rows };
+      }
     },
     [filterFacets.subagents, outputFilterAddressKey, rows, scrollToSubagentCard]
   );
@@ -1653,8 +1705,9 @@ const OutputSectionInner: React.FC = () => {
     const pending = pendingSubagentRef.current;
     if (!pending || pending.rows === rows) return;
     pendingSubagentRef.current = null;
-    scrollToSubagentCard(pending.groupKey);
-  }, [rows, scrollToSubagentCard]);
+    // Each pass reveals one more hide or finds the card, so this ends.
+    handleScrollToSubagent(pending.groupKey);
+  }, [rows, handleScrollToSubagent]);
 
   const { openContextMenu, outputContextMenuPortal } = useOutputContextMenu({
     anchorScrollFractions: stepScrollFractions,

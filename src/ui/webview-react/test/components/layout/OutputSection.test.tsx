@@ -23,6 +23,8 @@ let resizeObserverCallback: (() => void) | null = null;
 let outputFindIsOpen = false;
 let outputRows: Array<Record<string, unknown>> = [{ key: "row-1" }];
 const facetsEnabledCalls: boolean[] = [];
+// The external request each render handed to useOutputFind.
+const findRequests: unknown[] = [];
 // OutputSection's key when no workflow is displayed.
 const SHELL_WORKFLOW_ID = "_shell";
 let outputIsVirtualized = false;
@@ -202,17 +204,20 @@ vi.mock("@hooks/useOutputVirtualization", () => ({
 }));
 
 vi.mock("@hooks/useOutputFind", () => ({
-  useOutputFind: () => ({
-    state: { isOpen: outputFindIsOpen, query: "", caseSensitive: false },
-    setState: vi.fn(),
-    open: openFindSpy,
-    close: closeFindSpy,
-    search: vi.fn(),
-    navigate: vi.fn(),
-    handleKeyDown: vi.fn(),
-    rowDecorations: new Map(),
-    activeMatch: null,
-  }),
+  useOutputFind: (_rows: unknown, _reveal: unknown, request: unknown) => {
+    findRequests.push(request);
+    return {
+      state: { isOpen: outputFindIsOpen, query: "", caseSensitive: false },
+      setState: vi.fn(),
+      open: openFindSpy,
+      close: closeFindSpy,
+      search: vi.fn(),
+      navigate: vi.fn(),
+      handleKeyDown: vi.fn(),
+      rowDecorations: new Map(),
+      activeMatch: null,
+    };
+  },
 }));
 
 vi.mock("@utils/createAnimationFrameResizeObserver", () => ({
@@ -429,7 +434,10 @@ vi.mock("@hooks/useLongPress", () => ({
 }));
 
 vi.mock("@utils/outputProjection", () => ({
-  toOutputMessageTarget: (target: unknown) => target,
+  toOutputMessageTarget: (target: { kind: string; stepIndex?: number }) => ({
+    kind: target.kind,
+    index: target.stepIndex,
+  }),
 }));
 
 vi.mock("@utils/performanceProfiler", () => ({
@@ -474,6 +482,7 @@ describe("OutputSection", () => {
     outputFindIsOpen = false;
     outputRows = [{ key: "row-1" }];
     facetsEnabledCalls.length = 0;
+    findRequests.length = 0;
     outputIsVirtualized = false;
     outputVirtualRows = [];
     resizeObserverCallback = null;
@@ -717,6 +726,131 @@ describe("OutputSection", () => {
       fireEvent.click(screen.getByRole("button", { name: "Go to inner" }));
       expect(subagentScrolls()).toHaveLength(0);
       expect(useUiStore.getState().outputFilters).toEqual({});
+    });
+  });
+
+  describe("going to a subagent whose card is inside a collapsed stub", () => {
+    const spawnCard = {
+      key: "spawn-inner",
+      rowKind: OUTPUT_ROW_KINDS.STRUCTURED_EVENT,
+      spawnGroups: [{ groupKey: "inner" }],
+    };
+    const stub = {
+      key: "spawn-inner:filtered",
+      rowKind: OUTPUT_ROW_KINDS.FILTERED_RUN,
+      expanded: false,
+      target: { kind: "queue", index: 1 },
+      hiddenRows: [spawnCard],
+    };
+
+    it("expands that stub and leaves the subagent hide alone", () => {
+      outputRows = [{ key: "row-1" }, stub];
+      useUiStore.getState().toggleHiddenSubagent(SHELL_WORKFLOW_ID, "outer");
+      render(<OutputSection />);
+      fireEvent.click(screen.getByRole("button", { name: "Filter output" }));
+      fireEvent.click(screen.getByRole("button", { name: "Go to inner" }));
+
+      const entry = getOutputFilterEntry(
+        useUiStore.getState().outputFilters,
+        SHELL_WORKFLOW_ID
+      );
+      expect(entry.expandedHiddenRunKeys).toEqual([stub.key]);
+      expect(entry.hiddenSubagentKeys).toEqual(["outer"]);
+    });
+  });
+
+  describe("a pending find request from history search", () => {
+    const target = { kind: "queue", index: 0 };
+    const hiddenResponse = {
+      key: "hidden-response",
+      rowKind: OUTPUT_ROW_KINDS.PLAIN_RESPONSE,
+      target,
+      text: "the needle is here",
+    };
+    const stub = (key: string, rowTarget = target) => ({
+      key,
+      rowKind: OUTPUT_ROW_KINDS.FILTERED_RUN,
+      expanded: false,
+      target: rowTarget,
+      hiddenRows: [hiddenResponse],
+    });
+    const request = {
+      query: "needle",
+      preferredTarget: { kind: "queue", stepIndex: 0 } as const,
+    };
+
+    it("expands only the stub holding the hit and holds the request until rows rebuild", () => {
+      outputRows = [
+        stub("a:filtered"),
+        stub("b:filtered", { kind: "queue", index: 1 }),
+      ];
+      useUiStore.getState().setPendingFindRequest(request);
+      render(<OutputSection />);
+
+      const entry = getOutputFilterEntry(
+        useUiStore.getState().outputFilters,
+        SHELL_WORKFLOW_ID
+      );
+      expect(entry.expandedHiddenRunKeys).toEqual(["a:filtered"]);
+      // Kept, and not yet handed to find: the match row does not exist.
+      expect(useUiStore.getState().pendingFindRequest).toEqual(request);
+      expect(findRequests.every((value) => value === null)).toBe(true);
+
+      // The rebuilt rows show the hit; the request now reaches find once.
+      outputRows = [
+        { ...stub("a:filtered"), expanded: true, hiddenRows: undefined },
+        hiddenResponse,
+      ];
+      act(() => {
+        useUiStore.getState().setPendingFindRequest({ ...request });
+      });
+      expect(findRequests).toContainEqual(
+        expect.objectContaining({ query: "needle" })
+      );
+      expect(useUiStore.getState().pendingFindRequest).toBeNull();
+      expect(
+        getOutputFilterEntry(
+          useUiStore.getState().outputFilters,
+          SHELL_WORKFLOW_ID
+        ).expandedHiddenRunKeys
+      ).toEqual(["a:filtered"]);
+    });
+
+    it("does not touch the kind setting or other dimensions", () => {
+      outputRows = [stub("a:filtered")];
+      useUiStore.getState().toggleHiddenSubagent(SHELL_WORKFLOW_ID, "outer");
+      useUiStore.getState().setPendingFindRequest(request);
+      render(<OutputSection />);
+      const entry = getOutputFilterEntry(
+        useUiStore.getState().outputFilters,
+        SHELL_WORKFLOW_ID
+      );
+      expect(entry.hiddenSubagentKeys).toEqual(["outer"]);
+      expect(entry.hiddenTargetKeys).toEqual([]);
+      expect(useUiStore.getState().outputHiddenKindsDraft).toBeNull();
+    });
+
+    it("expands nothing when a rendered row already holds the hit", () => {
+      outputRows = [hiddenResponse, stub("a:filtered")];
+      useUiStore.getState().setPendingFindRequest(request);
+      render(<OutputSection />);
+      expect(useUiStore.getState().outputFilters).toEqual({});
+      expect(useUiStore.getState().pendingFindRequest).toBeNull();
+    });
+
+    it("never expands a stub for ordinary find without a pending request", () => {
+      outputRows = [stub("a:filtered")];
+      render(<OutputSection />);
+      expect(useUiStore.getState().outputFilters).toEqual({});
+      expect(findRequests.every((value) => value === null)).toBe(true);
+    });
+
+    it("expands nothing when no stub holds the hit", () => {
+      outputRows = [{ ...hiddenResponse, text: "unrelated" }];
+      useUiStore.getState().setPendingFindRequest(request);
+      render(<OutputSection />);
+      expect(useUiStore.getState().outputFilters).toEqual({});
+      expect(useUiStore.getState().pendingFindRequest).toBeNull();
     });
   });
 
