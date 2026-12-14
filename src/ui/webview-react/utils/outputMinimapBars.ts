@@ -115,10 +115,18 @@ function addCoverage(
 
   for (const { row, weight } of rows) {
     const bar = bars[row];
+    // A single rail pixel cannot show both brightness levels. Give visible
+    // edits precedence without letting hidden edits change their color.
+    if (filtered && !bar.filtered) continue;
+    if (!filtered && bar.filtered) {
+      bar.addedCoverage = 0;
+      bar.removedCoverage = 0;
+      bar.mixed = false;
+      bar.filtered = false;
+    }
     bar.addedCoverage += (weight * added) / changed;
     bar.removedCoverage += (weight * removed) / changed;
     if (isMixedSource) bar.mixed = true;
-    if (!filtered) bar.filtered = false;
   }
 }
 

@@ -32,6 +32,27 @@ describe("filtered minimap marks", () => {
       )[0].filtered
     ).toBeUndefined();
   });
+
+  it("keeps visible edit colors when filtered edits overlap, in either order", () => {
+    const hidden = makeBlock({
+      removedLines: 1,
+      isCollapsed: true,
+      filtered: true,
+    });
+    const visible = makeBlock({ addedLines: 1, heightFraction: 0.1 });
+    for (const diffBlocks of [
+      [hidden, visible],
+      [visible, hidden],
+    ]) {
+      const bar = quantizeOutputMinimapBars([{ diffBlocks }], 20)[0];
+      expect(bar).toMatchObject({
+        addedCoverage: 1,
+        removedCoverage: 0,
+        mixed: false,
+      });
+      expect(bar.filtered).toBeUndefined();
+    }
+  });
 });
 
 describe("quantizeOutputMinimapBars", () => {
